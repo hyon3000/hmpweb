@@ -16,8 +16,6 @@ Rather than requiring every MIDI event to be synthesized in real time, HMP can p
 
 HMP can read MIDI files containing millions of notes, without a hard-coded limit on the total number of input notes. The score renderer displays dense MIDI passages on traditional five-line staves instead of only as a piano roll. It is an inferred, quantized visualization of the MIDI, not a lossless reconstruction of the composer's original notation.
 
-The paged MIDI reader has been exercised on CANNON100 (approximately **10.9 million note-on events**; 83.4 MiB). It uses a bounded input-page cache of up to 8 MiB per cursor rather than copying the entire local MIDI into each worker. Overall memory use still depends on the track count, MEV and PCM caches, score images, SoundFont and worker count. Browser and hardware limits apply.
-
 ## Features
 
 ### MIDI and Black MIDI
@@ -116,9 +114,7 @@ Use the status bar to monitor preparation and export audio to WAV. Conversion ma
 |G|Graphic settings|
 |Tab|Play settings|
 
-## Implementation and limitations
 
-HMP is optimized for large, densely packed MIDI files, but it is not a claim of unlimited simultaneous polyphony or constant memory for the entire program. MIDI parsing, MEV preparation, PCM rendering and score preparation have different memory and performance characteristics. The current SF2 implementation is not fully SoundFont 2.04 compliant; some generators, modulators, layered regions and sample formats are incomplete. The score and chord labels are estimates. Audio transcription and singing are experimental. WebGPU is used by supported ONNX inference paths; the main SF2 synthesis remains CPU/WASM-based. Local media are processed in the browser rather than uploaded by the playback/transcription pipeline; hosted resources and optional dependencies can still generate network requests.
 
 ## Related projects
 
