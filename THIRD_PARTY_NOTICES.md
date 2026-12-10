@@ -15,7 +15,7 @@ License: MIT. See the [upstream MIT license](https://github.com/microsoft/onnxru
 
 ## Dettato / Dettato ONNX
 
-Original author: Nathan Mills / KobiMusic (Copyright 2026 KobiMusic). ONNX conversion: fpp-ableton. HMP uses the `transcriber-taps.onnx`, `grouper.onnx` and `drums.onnx` exports, with its own browser-side loading, inference orchestration and MIDI generation. The evidence-repair stage is not included. This is an independent integration, not an official Dettato release.
+Original author: Nathan Mills / KobiMusic (Copyright 2026 KobiMusic). ONNX conversion: fpp-ableton. HMP uses the `transcriber-taps.onnx`, `grouper.onnx` and `drums.onnx` exports, with its own browser-side loading, inference orchestration and MIDI generation. The evidence-repair stage is not included. `transcriber-taps-gpu.onnx` is a modified version of `transcriber-taps.onnx` made by HMP: the GRU layers are unrolled into elementary operators and the first convolution's input is zero-padded from 9 to 12 channels, so the model runs entirely on WebGPU; weights and outputs are unchanged. This is an independent integration, not an official Dettato release.
 
 License: Apache License, Version 2.0 ([full license text](https://www.apache.org/licenses/LICENSE-2.0)).
 
