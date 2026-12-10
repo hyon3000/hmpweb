@@ -1,4 +1,4 @@
-# HMP Web — hyon's Media Player (Black) midi/media player
+# HMP Web — (Black) midi/media player
 
 **Black MIDI on real musical staves — 100+ million notes, in your browser, no installation.**
 
