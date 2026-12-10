@@ -57,3 +57,10 @@ The player includes an SF2 bank inherited from the original HMP. Its inspected m
 - Keep documentation consistent with the version actually deployed.
 
 This file documents known components identified in HMP Web v82. It is not a certification that every embedded dependency or asset has been fully audited.
+
+## HT-Demucs (MR making / vocal removal) — bundled in `assets/demucs/`
+
+- Model: [facebookresearch/demucs](https://github.com/facebookresearch/demucs) `htdemucs`, MIT, © Meta Platforms, Inc. and affiliates.
+- ONNX export: [monteslu/htdemucs-web-onnx](https://huggingface.co/monteslu/htdemucs-web-onnx), MIT (21 unmodified pieces + manifest).
+- Pre/post-processing adapted from [timcsy/demucs-web](https://github.com/timcsy/demucs-web), MIT.
+- Full license text: `assets/demucs/LICENSE.txt`.
