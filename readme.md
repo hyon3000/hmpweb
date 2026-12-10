@@ -1,4 +1,4 @@
-# HMP Web — (Black) midi/media player
+# HMP Web — midi/media player
 
 **Black MIDI on real musical staves — 100+ million notes, in your browser, no installation.**
 
@@ -6,7 +6,7 @@
 
 ![Project license: Beer-Ware](https://img.shields.io/badge/project%20code-Beer--Ware%20Rev.%2042-blue) ![Platform: Web](https://img.shields.io/badge/platform-Web-2563eb) ![WebAssembly](https://img.shields.io/badge/engine-WebAssembly-654ff0) ![Version](https://img.shields.io/badge/version-v82-informational)
 
-HMP Web is the browser-based successor to HFBMP (later HMP). It is one application with four parts: a high-density MIDI player, an automatically generated musical score, a 3D falling-note view, and a general audio/video player.
+HMP (hyon's media player) Web is the browser-based successor to HFBMP (later HMP). It is one application with four parts: a high-density MIDI player, an automatically generated musical score, a 3D falling-note view, and a general audio/video player.
 
 HMP doesn't try to synthesize every MIDI event in real time. It renders PCM audio ahead of playback, which lets it play Black MIDI files too dense for any real-time synthesizer.
 
