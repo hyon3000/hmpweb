@@ -49,6 +49,17 @@ The player includes an SF2 bank inherited from the original HMP. Its inspected m
 
 **Unresolved:** the original sample provenance and redistribution permission have not been established. Beer-Ware does not establish rights to these samples. Confirm those rights with the owner or replace the embedded bank with a verified redistributable SoundFont before distributing the HTML publicly. If replaced, include the replacement bank's full license and required attribution.
 
+## Lyrics transcription (optional) — bundled in `assets/lyrics/`, model downloaded on demand
+
+Used only when the user ticks "Transcribe lyrics (vocals)" in the Audio → MIDI transcription dialog. Speech recognition runs entirely in the browser (CPU / WebAssembly, in a Web Worker that is terminated afterwards); the audio never leaves the computer. Only the model weights are downloaded, once, from Hugging Face and then kept by the browser (Cache API, `transformers-cache`).
+
+- **Transformers.js** (`@huggingface/transformers` 4.3.2) — Apache-2.0, © Hugging Face. `assets/lyrics/transformers.min.js` is the unmodified `dist/transformers.min.js` of that release (it contains a bundled copy of onnxruntime-web, MIT). Full license text: `assets/lyrics/LICENSE-transformers.js.txt`. [Source](https://github.com/huggingface/transformers.js/tree/4.3.2) / [LICENSE](https://github.com/huggingface/transformers.js/blob/main/LICENSE).
+- **ONNX Runtime Web** `1.31.0-dev.20260914-8d85527a0` — MIT, © Microsoft Corporation. `assets/lyrics/ort-wasm-simd-threaded.asyncify.mjs` and `.wasm` (26.9 MB) are the unmodified files from that npm package; this is exactly the version Transformers.js 4.3.2 is built against and is a **second** ONNX Runtime next to the 1.23.2 one in `ort/` (the two are not interchangeable). License text: `assets/lyrics/LICENSE-onnxruntime-web.txt`. [Upstream LICENSE](https://github.com/microsoft/onnxruntime/blob/main/LICENSE) / [third-party notices](https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt). The same caveat as for 1.23.2 applies: retain the exact version-specific upstream third-party notices when redistributing.
+- **Whisper large-v3-turbo** — MIT, © 2022 OpenAI. The weights are **not** stored in this repository or on the HMP site. They are fetched at run time by the user's browser from [onnx-community/whisper-large-v3-turbo](https://huggingface.co/onnx-community/whisper-large-v3-turbo) (ONNX export, 4-bit `q4` quantisation: about 760 MB) and are an ONNX/quantised conversion of [openai/whisper-large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo); the onnx-community model card states no separate license of its own. Original code and model: [openai/whisper](https://github.com/openai/whisper) / [LICENSE](https://github.com/openai/whisper/blob/main/LICENSE). Reference copy of the MIT text: `assets/lyrics/LICENSE-whisper.txt`.
+- `assets/lyrics/lyrics-client.js` and `lyrics-worker.js` are HMP code (voice-activity detection, language detection, line timing and hallucination filtering around the model); see the root [license](license).
+
+Release checklist addition: keep the `assets/lyrics/` license files with the release; if the model host or revision is changed, update the link above.
+
 ## Release checklist
 
 - Keep the root HMP LICENSE and the applicable third-party license texts with the release.

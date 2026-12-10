@@ -1,0 +1,19 @@
+Third-party files in this folder
+================================
+
+transformers.min.js            @huggingface/transformers 4.3.2 (dist/transformers.min.js, unmodified)
+                               License: Apache-2.0 (see LICENSE-transformers.js.txt)
+                               https://github.com/huggingface/transformers.js
+                               The file also contains a bundled copy of onnxruntime-web (MIT, Copyright (c) Microsoft Corporation).
+
+ort-wasm-simd-threaded.asyncify.mjs / .wasm
+                               onnxruntime-web 1.31.0-dev.20260914-8d85527a0 (dist/, unmodified) = exactly the version
+                               transformers.js 4.3.2 is built against (env.versions.web).
+                               License: MIT, Copyright (c) Microsoft Corporation (see LICENSE-onnxruntime-web.txt)
+                               https://github.com/microsoft/onnxruntime/blob/main/LICENSE
+
+lyrics-worker.js, lyrics-client.js   project code (HMP Web).
+
+Model weights (NOT in this folder; downloaded at run time from huggingface.co and cached by the browser)
+    onnx-community/whisper-large-v3-turbo   ONNX/quantised export of openai/whisper-large-v3-turbo
+    Base model license: MIT (OpenAI), see LICENSE-whisper.txt. The onnx-community repo card states no separate license.
