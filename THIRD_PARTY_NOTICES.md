@@ -1,12 +1,12 @@
 # Third-party notices and redistribution notes
 
-The root [LICENSE](LICENSE) retains the original HMP Beer-Ware license for HMP-owned code. It does not relicense third-party libraries, model weights, sound samples or other third-party assets. Keep the original copyright and license notices when redistributing HMP Web.
+The root [license](license) retains the original HMP Beer-Ware license for HMP-owned code. It does not relicense third-party libraries, model weights, sound samples or other third-party assets. Keep the original copyright and license notices when redistributing HMP Web.
 
 ## ONNX Runtime Web — 1.23.2
 
 Copyright (c) Microsoft Corporation.
 
-License: MIT. The [versioned MIT license](licenses/ONNXRuntime-MIT.txt) is included. HMP embeds ONNX Runtime Web JavaScript and WASM artifacts to allow local operation and uses the WebGPU and WASM execution providers.
+License: MIT. See the [upstream MIT license](https://github.com/microsoft/onnxruntime/blob/v1.23.2/LICENSE). HMP embeds ONNX Runtime Web JavaScript and WASM artifacts to allow local operation and uses the WebGPU and WASM execution providers.
 
 - [Upstream source and license](https://github.com/microsoft/onnxruntime/tree/v1.23.2)
 - [Upstream third-party notices](https://github.com/microsoft/onnxruntime/blob/v1.23.2/ThirdPartyNotices.txt)
@@ -17,7 +17,7 @@ License: MIT. The [versioned MIT license](licenses/ONNXRuntime-MIT.txt) is inclu
 
 Original author: Nathan Mills / KobiMusic (Copyright 2026 KobiMusic). ONNX conversion: fpp-ableton. HMP uses the `transcriber-taps.onnx`, `grouper.onnx` and `drums.onnx` exports, with its own browser-side loading, inference orchestration and MIDI generation. The evidence-repair stage is not included. This is an independent integration, not an official Dettato release.
 
-License: Apache License, Version 2.0 ([full license text](licenses/Apache-2.0.txt)).
+License: Apache License, Version 2.0 ([full license text](https://www.apache.org/licenses/LICENSE-2.0)).
 
 - [Dettato source](https://github.com/kobimusic/dettato) / [LICENSE](https://github.com/kobimusic/dettato/blob/main/LICENSE) / [NOTICE](https://github.com/kobimusic/dettato/blob/main/NOTICE)
 - [Dettato ONNX model repository](https://huggingface.co/fpp-ableton/dettato-onnx) / [LICENSE](https://huggingface.co/fpp-ableton/dettato-onnx/blob/main/LICENSE) / [NOTICE](https://huggingface.co/fpp-ableton/dettato-onnx/blob/main/NOTICE)
@@ -46,4 +46,4 @@ The player includes an SF2 bank inherited from the original HMP. Its inspected m
 - Resolve the embedded SoundFont's redistribution rights; do not assume the project's code license covers it.
 - Keep documentation consistent with the version actually deployed.
 
-This file documents known components identified in HMP Web v79. It is not a certification that every embedded dependency or asset has been fully audited.
+This file documents known components identified in HMP Web v82. It is not a certification that every embedded dependency or asset has been fully audited.

@@ -1,68 +1,85 @@
 # HMP Web — hyon's Media Player
 
-**Black MIDI, on actual musical staves. No installation required.**
+**Black MIDI on real musical staves — 100+ million notes, in your browser, no installation.**
 
-[**Launch HMP Web**](https://hyon3000.github.io/hmpweb/) · [Original HMP / HFBMP](https://github.com/hyon3000/hmp) · [Report an issue](https://github.com/hyon3000/hmpweb/issues)
+[**▶ Launch HMP Web**](https://hyon3000.github.io/hmpweb/) · [Original HMP / HFBMP](https://github.com/hyon3000/hmp) · [Report an issue](https://github.com/hyon3000/hmpweb/issues)
 
-!\[Project license: Beer-Ware](https://img.shields.io/badge/project%20code-Beer--Ware%20Rev.%2042-blue) !\[Platform: Web](https://img.shields.io/badge/platform-Web-2563eb) !\[WebAssembly](https://img.shields.io/badge/engine-WebAssembly-654ff0)
+![Project license: Beer-Ware](https://img.shields.io/badge/project%20code-Beer--Ware%20Rev.%2042-blue) ![Platform: Web](https://img.shields.io/badge/platform-Web-2563eb) ![WebAssembly](https://img.shields.io/badge/engine-WebAssembly-654ff0) ![Version](https://img.shields.io/badge/version-v82-informational)
 
-HMP Web is the browser-based successor to HFBMP, later known as HMP. It combines a high-density MIDI player, an automatically generated musical score, a 3D falling-note visualization, and a general-purpose audio/video player in one application.
+HMP Web is the browser-based successor to HFBMP (later HMP). It is one application with four parts: a high-density MIDI player, an automatically generated musical score, a 3D falling-note view, and a general audio/video player.
 
-Rather than requiring every MIDI event to be synthesized in real time, HMP can prepare PCM audio ahead of playback. This is especially useful for Black MIDI files whose note density exceeds the capacity of a real-time synthesizer.
+HMP doesn't try to synthesize every MIDI event in real time. It renders PCM audio ahead of playback, which lets it play Black MIDI files too dense for any real-time synthesizer.
 
 ## Black MIDI — as sheet music
 
-!\[High-density MIDI displayed as sheet music](black-midi-sheet.png)
+![113 million-note Black MIDI rendered as sheet music](black-midi-sheet.png)
 
-HMP can read MIDI files containing millions of notes, without a hard-coded limit on the total number of input notes. The score renderer displays dense MIDI passages on traditional five-line staves instead of only as a piano roll. It is an inferred, quantized visualization of the MIDI, not a lossless reconstruction of the composer's original notation.
+*Last Brutal Sister Flandre S — 113,547,979 notes, 515 tracks, played and engraved in the browser.*
+
+HMP reads MIDI files containing over a hundred million notes, with no hard-coded note limit. The score renderer draws dense passages on ordinary five-line staves instead of only a piano roll. The score is an inferred, quantized picture of the MIDI, not a reconstruction of the composer's notation.
+
+![3D falling-note visualization of the same file](3d-fall.png)
 
 ## Features
 
 ### MIDI and Black MIDI
 
-* WebAssembly-based MIDI parsing and SoundFont synthesis.
-* Direct MIDI-to-WAV and MEV-based preparation, with CPU worker parallelism across active channels.
-* Paged reading of local MIDI files; fixed-size event batches rather than an unbounded array of note objects.
-* Seek, playback speed, transposition, fractional pitch adjustment, tuning, per-channel controls and WAV export.
-* Optional external MIDI output where the browser supports Web MIDI.
-* Reuse of prepared MEV data when changing synthesis settings; PCM is regenerated as needed, prioritizing the current playback position.
+* Streaming WebAssembly track parsing, fixed-size MEV event compression, and parallel PCM synthesis across CPU workers.
+* Two internal output paths: **MIDI Event Based Internal** (MIDI → MEV → WAV) and **Wave Based Internal** (direct MIDI → WAV). See [MIDI output modes](#midi-output-modes).
+* MIDI file cache of 500 MiB to 16 GiB, or a custom size from 16 MiB to 64 GiB. It is allocated only as needed and shared with direct-WAV workers.
+* Seek, speed (10–500 %), transposition, per-channel controls, WAV export and **PCM Play**.
+* Tuning: equal temperament, Pythagorean tuning or just intonation, with optional auto modulation and a custom reference frequency (Hz).
+* Sampling rate 22050 / 44100 / 48000 / 96000 Hz. WAV channels can be mono or 2-channel (dual mono), with mirror and reverse options.
+* Load your own SF2 SoundFont, or use the embedded default GM bank.
+* Optional external MIDI output through Web MIDI. The internal modes need no MIDI permission.
+* Changing pitch or speed reuses the prepared MEV data. Only the PCM is regenerated, starting from the current playback position.
 
-### Sheet music and 3D Fall
+### Sheet music
 
-* Automatic clef selection for each track/channel subtrack, minimizing the total number of ledger lines.
-* Configurable staff groups, with treble and bass layers combined separately; melodic channels share a group by default, and percussion is separated.
-* Key and time signatures, dynamics, articulation and ornament inference, optional chord symbols, and repeat detection using 128-bit measure hashes.
-* Parallel score-image rendering, synchronized playback cursor, zoom and score PDF export.
-* 3D falling notes with adjustable camera, channel colors and extended keyboard view.
-* Scores are prepared only when needed and reused when switching visualization modes.
+* Sheet is the default MIDI view. Zoom with the mouse wheel; a cursor follows playback.
+* Clef is chosen automatically for each track/channel subtrack to minimize ledger lines.
+* **Staff groups** (Settings → Graphic): assign channels 1–16 to groups. Melodic channels share a group by default, and CH 10 is a separate percussion staff.
+* Key and time signatures, accidentals, quarter-beat triplets, stem lanes for overlapping voices, staccato with metrical beams, and dynamics/articulation/ornament inference.
+* Optional chord symbols (Settings → Settings). Uncertain chords are shown as `?`.
+* Repeat detection with 128-bit measure hashes folds adjacent repeats and D.C./D.S. returns, including a coda, without changing the playback timeline.
+* **Skip Notation Details Threshold**: at or above this many notes per measure (minimum 50,000), ornament/articulation inference, ties and detailed notation are skipped so huge files stay fast.
+* **Save Score PDF…**: exports every prepared page, up to four measures per page, without the playback cursor.
 
-!\[3D falling-note visualization](3d-fall.png)
+### 3D Fall
 
-### Audio transcription
+* Falling notes over a 3D keyboard. Drag to rotate, right-drag to pan, wheel to zoom.
+* Extended keyboard view, per-channel or RGB block colors, display time, and an on-screen text overlay with configurable font, size, direction and position.
+* No score is prepared until you switch to Sheet. Prepared score pages are reused when switching back and forth.
 
-Use **File → Transcribe Audio to MIDI…** to estimate MIDI notes, instruments and percussion from an audio recording. The generated MIDI is added to the playlist, played and offered as an automatic download.
+### Audio transcription (Audio → MIDI)
 
-Transcription uses Dettato-derived ONNX models and ONNX Runtime Web. WebGPU is attempted when available; CPU/WASM is used as a fallback. Not every operation is necessarily GPU-accelerated, and processing time and accuracy depend on the recording and hardware.
+**File → Transcribe Audio to MIDI…** estimates notes, instruments (up to 15 melodic) and channel-10 drums from a recording. The new MIDI is added to the playlist, played and offered as a download.
+
+It runs Dettato-derived ONNX models through ONNX Runtime Web, all locally; your audio never leaves the browser. WebGPU is used when available, with CPU/WASM as the fallback. Speed and accuracy depend on the recording and the hardware.
 
 ### General media player
 
-* Audio and video formats supported by the browser; drag-and-drop opening and playlists.
-* Playback order, shuffle, repeat, bookmarks and file metadata.
-* Embedded MIDI lyrics and external subtitles (LRC, SMI, SRT, VTT, ASS and SSA).
-* Speed, pitch, volume and continuous stereo balance from −100 to +100.
-* Audio spectrogram, FFT equalizer, noise reduction, compressor, chorus and reverb.
-* Video color adjustment and an experimental user-supplied DiffSinger voicebank workflow.
+* Any audio/video format your browser can decode. Open files with drag-and-drop or the Open dialog.
+* Playlist: drag to reorder, double-click to play, with **Normal / Shuffle / Loop / Repeat one** modes.
+* Bookmarks (stored locally per file), recent files, and File Information with embedded tags and album art.
+* Embedded MIDI lyrics (FF 05) and Soft Karaoke text (FF 01). External LRC, SMI, SRT, VTT, ASS and SSA subtitles are matched by filename.
+* Speed, independent pitch (a streaming phase vocoder for video), volume, and stereo balance from −100 to +100.
+* Chorus, convolution reverb, compressor (threshold/ratio), and for audio files a WASM FFT **noise reduction** and a drag-point **FFT equalizer** (20 Hz–20 kHz, ±24 dB).
+* Live spectrogram with adjustable STFT window (256–32768 samples) and overlap.
+* Video color: brightness, contrast, saturation, gamma and hue.
+* Custom background image, and full-screen mode (□ button in the title bar).
+* Experimental singing voice: import a compatible DiffSinger voicebank (for example CHiAKi) and HMP sings MIDI lyrics in Korean, Chinese, Japanese or English.
 
-!\[Audio spectrogram, effects and playlist](audio-effects.png)
+![Audio spectrogram, effects and playlist](audio-effects.png)
 
 <details>
 <summary>More screenshots</summary>
 
-!\[Sheet mode and playlist](sheet-playlist.png)
+![Sheet mode and playlist](sheet-playlist.png)
 
-!\[Video player and color controls](video-player.png)
+![Video player and color controls](video-player.png)
 
-The screenshots are from development builds; the current interface may differ.
+Some screenshots are from earlier builds (v62), so the current interface may differ slightly.
 
 </details>
 
@@ -70,16 +87,16 @@ The screenshots are from development builds; the current interface may differ.
 
 ### Use online
 
-1. Open [hyon3000.github.io/hmpweb/](https://hyon3000.github.io/hmpweb/) in a recent desktop Chromium-based browser (Chrome or Edge) or Firefox.
-2. Choose **File → Open**, or drop a local MIDI/audio/video file onto the player.
-3. Choose **Settings → Graphic** to switch between Sheet and 3D Fall.
-4. For very dense MIDI, use the **Wave Based Internal** output option if event-based playback stutters.
+1. Open [hyon3000.github.io/hmpweb](https://hyon3000.github.io/hmpweb/) in a recent desktop Chrome or Edge, or in Firefox.
+2. Choose **File → Open… (Ctrl+O)**, or drop MIDI/audio/video files onto the window.
+3. Press **G** (Settings → Graphic…) to switch between Sheet and 3D Fall.
+4. If a very dense MIDI stutters, choose **Wave Based Internal** under *MIDI output device* in Settings → Settings….
 
-Audio/video decoding, Web MIDI, WebGPU and download behavior vary by browser. No Python installation or separate server is required to use the hosted player.
+Decoding, Web MIDI, WebGPU and download behavior vary by browser. Nothing has to be installed, and no server is needed.
 
 ### Run locally or self-host
 
-Keep the HTML file and the three ONNX model files together. A downloaded versioned HTML file can be used in place of `index.html`.
+`index.html` is self-contained (WASM engine, ONNX Runtime and default SoundFont are embedded). The three ONNX files are only needed for audio transcription:
 
 ```text
 hmpweb/
@@ -89,42 +106,45 @@ hmpweb/
 └── drums.onnx
 ```
 
-Open the HTML directly, or serve the directory with a static HTTPS web server (GitHub Pages works). The core player does not require the transcription models unless that feature is used. The ONNX runtime is embedded in the HTML. HMP tries to load the models from the same directory first; if the browser blocks local `file://` requests or a model is unavailable, it asks you to select the missing file(s). Select the correct model from the same folder. Experimental singing may require additional downloads, including its YAML parser and user-provided voicebank files.
+Open the HTML file directly, or serve the folder from any static HTTPS host (GitHub Pages works). HMP looks for the models in the same folder and checks their SHA-256 hashes. If the browser blocks `file://` requests, HMP asks you to pick the files. The experimental singing feature downloads js-yaml from jsDelivr on first use and needs a voicebank you provide.
 
-For self-hosted redistribution, include the accompanying license and notice files. Obtain the exact upstream notices described in [THIRD\_PARTY\_NOTICES.md](THIRD_PARTY_NOTICES.md) and verify the embedded SoundFont's redistribution rights first.
+For redistribution, include the license and notice files and read [THIRD\_PARTY\_NOTICES.md](THIRD_PARTY_NOTICES.md) first.
 
 ## MIDI output modes
 
-|Output option|Purpose|
+| Output option | Purpose |
 |-|-|
-|**MIDI Event Based Internal**|MEV-based preparation and internal playback. Reuses the processed event data when synthesis settings change.|
-|**Wave Based Internal**|Direct MIDI-to-WAV path without requiring MEV conversion first. Recommended if high-density event-based playback stutters.|
-|External MIDI device|Sends MIDI to a compatible device via Web MIDI, when available.|
+| **MIDI Event Based Internal** | Compresses the entire MIDI to MEV, then synthesizes PCM. Playback starts once the remaining synthesis estimate is under 25 % of the duration. Pitch/speed changes reuse the MEV data. |
+| **Wave Based Internal** | Direct MIDI → WAV, with no MEV pass. Starts at a 50 % threshold. Recommended when event-based playback stutters. |
+| External MIDI device | Sends MIDI to a Web MIDI device. Press **Browse** to discover devices. |
 
-Use the status bar to monitor preparation and export audio to WAV. Conversion may take longer than the music's duration for very dense files. When changing from 3D Fall to a score that has not been prepared, playback pauses until the score is ready; existing score images are reused.
+The status bar shows preparation progress and offers **PCM Play**, **Export WAV** and **Cancel conversion**. Very dense files can take longer to prepare than the song lasts. If you switch to Sheet before its score is ready, playback pauses until the score is ready.
 
 ## Keyboard shortcuts
 
-|Key|Action|
+| Key | Action |
 |-|-|
-|Ctrl+O|Open files|
-|Space|Toggle playback|
-|P / A / S / R|Play / pause / stop / replay|
-|Left / Right|Seek|
-|G|Graphic settings|
-|Tab|Play settings|
-
-
+| Ctrl+O | Open files |
+| Space | Play / pause |
+| P or 1 / A or 2 / S or 3 / R or 4 | Play / Pause / Stop / Replay |
+| Esc | Stop |
+| ← / → or 8 / 7 | Skip back / forward |
+| ↑ / ↓ or 5 / 6 | Volume up / down |
+| 9 / 0 | Pitch up / down |
+| − / = | Speed up / down |
+| G | Graphic settings |
+| Tab | Play settings |
+| I | Load background image |
 
 ## Related projects
 
-* [**Minesweeper**](https://hyon3000.github.io/) — sister project by hyon3000.
+* [**hyon3000.github.io**](https://hyon3000.github.io/): Minesweeper and other browser games by the same author.
+* [**HMP / HFBMP**](https://github.com/hyon3000/hmp): the original desktop player.
 
 ## Credits and license
 
-Developed by **hyon3000**. The original HMP project code is distributed under [THE BEER-WARE LICENSE (Revision 42)](LICENSE), retained for HMP Web's own code. Third-party code, models and sound assets are governed by their respective terms, not by Beer-Ware. See [third-party notices and redistribution notes](THIRD_PARTY_NOTICES.md).
+Developed by **hyon3000**. HMP's own code is under [THE BEER-WARE LICENSE (Revision 42)](license). Third-party code, models and sound assets keep their own terms, which Beer-Ware does not cover. See [THIRD\_PARTY\_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-Audio transcription is based on [Dettato](https://github.com/kobimusic/dettato) by Nathan Mills / KobiMusic, [ONNX exports by fpp-ableton](https://huggingface.co/fpp-ableton/dettato-onnx), and [ONNX Runtime Web](https://github.com/microsoft/onnxruntime). This project is independent of those upstream projects.
+Audio transcription is based on [Dettato](https://github.com/kobimusic/dettato) by Nathan Mills / KobiMusic, the [ONNX exports by fpp-ableton](https://huggingface.co/fpp-ableton/dettato-onnx) and [ONNX Runtime Web](https://github.com/microsoft/onnxruntime). This project is independent of those upstream projects.
 
 **Contact:** [fwe9849@naver.com](mailto:fwe9849@naver.com) · [GitHub Issues](https://github.com/hyon3000/hmpweb/issues)
-
