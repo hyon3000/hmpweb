@@ -29,9 +29,19 @@ License: Apache License, Version 2.0 ([full license text](https://www.apache.org
 
 The optional singing workflow loads js-yaml from jsDelivr. Copyright (C) 2011–2015 by Vitaly Puzrin. License: MIT. See the [upstream license](https://github.com/nodeca/js-yaml/blob/4.1.0/LICENSE). If bundling this library in a future release, include its complete license with the bundle.
 
-## DiffSinger / CHiAKi (optional, user-provided)
+## CHiAKi DiffSinger voicebank — v1.8 (bundled companion assets)
 
-HMP can import a compatible extracted voicebank. CHiAKi (voice by Suzukaze Chiaki) is referenced as an experimental example. Model weights and voicebank files are not included by HMP's import feature. Their use and redistribution are governed by the relevant voicebank-specific terms. See the [CHiAKi voicebank repository](https://huggingface.co/chiakic/chiaki-diffsinger) for its terms.
+Vocal: CHiAKi (DiffSinger), voice by Suzukaze Chiaki. Character design: Suzukaze Chiaki, ArmeCyan. Illustration: shONe.
+
+HMP ships the parts of the official CHiAKi v1.8 `Chiaki.zip` it needs for singing (`assets/chiaki/parts/`). The files are unmodified: each part is a slice of the compressed ZIP entry, and HMP checks the SHA-256 of every part and every rebuilt file. They are downloaded only when singing is actually used. The voicebank is distributed embedded in HMP as the CHiAKi terms permit for apps; it is not offered on its own. To get the voicebank by itself, use the [official download](https://huggingface.co/chiakic/chiaki-diffsinger).
+
+- Terms: [assets/chiaki/legal/terms.txt](assets/chiaki/legal/terms.txt) (copied from the voicebank) and [chiaki.ch](https://chiaki.ch/character/chiaki#chiaki-terms). Extracting the weights for training, fine-tuning, merging or porting into other models is not permitted.
+- The bundled vocoder `chiaki_vocoder 2026.12.1` is licensed separately under Apache-2.0.
+- Source archive: `Chiaki.zip` v1.8, SHA-256 `ff2579d02554d253ee95b4e53d16a0918d82afeed23ad35b7a0ea904c8b9c89e`.
+
+## FFmpeg.wasm core — 0.12.10 (codec fallback)
+
+`ffmpeg/ffmpeg-core.js` and `ffmpeg/ffmpeg-core.wasm` are the unmodified single-thread build from npm `@ffmpeg/core@0.12.10`. They are loaded from HMP's own folder only when a file needs the codec fallback; no CDN is contacted. The core is FFmpeg built with GPL components such as libx264, so it is distributed under the GNU GPL v2 or later. The ffmpeg.wasm wrapper is MIT. Corresponding source and build scripts: [ffmpegwasm/ffmpeg.wasm v0.12.10](https://github.com/ffmpegwasm/ffmpeg.wasm/tree/v0.12.10). See [ffmpeg/README.txt](ffmpeg/README.txt) and [FFmpeg legal](https://ffmpeg.org/legal.html).
 
 ## Embedded General MIDI SoundFont — `gm.sf2`
 
