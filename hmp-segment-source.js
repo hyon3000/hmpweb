@@ -38,7 +38,7 @@ class Pool{
  close(){this.closed=true;for(const j of this.queue.splice(0)){j.opts.signal?.removeEventListener('abort',j.cancel);j.reject(abort());}for(const s of this.slots)s.rpc.close();}
  stats(){return {workers:this.slots.length,active:this.active,peak:this.peak,queued:this.queue.length,limit:this.size};}
 }
-async function open(file,{rate=48000,channels=2,bits=32,workerURL='./hmp-segment-worker.js',pcmWorkerURL='./hmp-pcm-worker.js',coreURL='./ffmpeg/ffmpeg-core.js',core,pcmWorkers,ffmpegWorkers=2,readAhead=true,audioStreamIndex,gapPolicy='strict',sourceKind='auto'}={}){
+async function open(file,{rate=48000,channels=2,bits=32,workerURL=new URL('./hmp-ffmpeg-worker.js',g.location.href).href,pcmWorkerURL='./hmp-pcm-worker.js',coreURL=new URL('./ffmpeg/ffmpeg-core.js',g.location.href).href,core,pcmWorkers,ffmpegWorkers=2,readAhead=true,audioStreamIndex,gapPolicy='strict',sourceKind='auto'}={}){
  const hw=g.navigator?.hardwareConcurrency||2,mem=g.navigator?.deviceMemory||4;
  const pcmN=limit(pcmWorkers??Math.min(hw>2?hw-1:hw,mem<=2?2:4),8);
  const ffN=limit(ffmpegWorkers,Math.min(hw,mem<=2?1:2));
@@ -79,7 +79,7 @@ async function open(file,{rate=48000,channels=2,bits=32,workerURL='./hmp-segment
    decode:(start,count,opts={})=>count===0?Promise.resolve(Array.from({length:channels},()=>new Float32Array(0))):pool.call('decode',{start,count,rate,channels,bits},opts),stats:()=>pool.stats(),close:()=>pool.close()};
  }catch(e){pool?.close();throw e;}
 }
-async function openVideo(file,{workerURL='./hmp-segment-worker.js',coreURL='./ffmpeg/ffmpeg-core.js',core,videoWorkers=2}={}){
+async function openVideo(file,{workerURL=new URL('./hmp-ffmpeg-worker.js',g.location.href).href,coreURL=new URL('./ffmpeg/ffmpeg-core.js',g.location.href).href,core,videoWorkers=2}={}){
  const pool=new Pool(workerURL,{file,coreURL,core},limit(videoWorkers,Math.min(g.navigator?.hardwareConcurrency||2,(g.navigator?.deviceMemory||4)<=2?1:2)));try{const info=await pool.first();if(!info.video)throw Error('No video stream');return {...info,parallelism:pool.size,decode:(at,seconds,width,height,fps,opts={})=>pool.call('video',{at,seconds,width,height,fps},opts),stats:()=>pool.stats(),close:()=>pool.close()};}catch(e){pool.close();throw e;}
 }
 g.HMPSegmentSource={open,openVideo,Pool};
