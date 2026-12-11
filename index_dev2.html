@@ -977,7 +977,7 @@ $('subtitle-offset').addEventListener('input',e=>{const v=parseFloat(e.target.va
 $('subtitle-offset-apply').addEventListener('click',()=>run(hmpApplySubtitleOffset));
 $('subtitle-offset-undo').addEventListener('click',()=>run(hmpUndoSubtitleOffset));
 async function hmpWalkFolder(dir,prefix,out,depth=0){if(depth>16)return;for await(const h of dir.values()){const p=prefix+h.name;if(h.kind==='file'){try{out.push([p,hmpTagHandle(await h.getFile(),h)]);}catch(e){console.warn('Skipped',p,e);}}else if(h.kind==='directory')await hmpWalkFolder(h,p+'/',out,depth+1);}}
-$('music-folder').addEventListener('click',e=>{if(!hmpCanPick()||typeof globalThis.showDirectoryPicker!=='function')return;e.preventDefault();run(async()=>{let dir;try{dir=await globalThis.showDirectoryPicker({id:'hmp-folder',mode:'readwrite'});}catch(err){if(err?.name!=='AbortError'){hmpFsBroken=true;console.warn('Folder picker unavailable, using the standard dialog:',err);status('Please click Open Folder again to choose the folder.');}return;}status('Reading folder "'+dir.name+'" …');const found=[];await hmpWalkFolder(dir,dir.name+'/',found);const keep=found.filter(([,f])=>/\.midi?$/i.test(f.name)||(0,media_view_js_1.isAudioFile)(f)||(0,playlist_js_1.isVideoFile)(f)||(0,subtitles_js_1.isSubtitleFile)(f));keep.sort((x,y)=>x[0].localeCompare(y[0],undefined,{numeric:true}));if(keep.length)await files(keep.map(x=>x[1]));else status('No media files found in "'+dir.name+'".');});});
+$('music-folder').addEventListener('click',e=>{if(!hmpCanPick()||typeof globalThis.showDirectoryPicker!=='function')return;e.preventDefault();run(async()=>{let dir;try{dir=await globalThis.showDirectoryPicker({id:'hmp-folder',mode:'readwrite'});}catch(err){if(err?.name!=='AbortError'){hmpFsBroken=true;console.warn('Folder picker unavailable, using the standard dialog:',err);status('Please click Open Folder again to choose the folder.');}return;}status('Reading folder "'+dir.name+'" …');const found=[];await hmpWalkFolder(dir,dir.name+'/',found);const keep=found.filter(([,f])=>hmpVisualMountFor(f)||/\.midi?$/i.test(f.name)||(0,media_view_js_1.isAudioFile)(f)||(0,playlist_js_1.isVideoFile)(f)||(0,subtitles_js_1.isSubtitleFile)(f));keep.sort((x,y)=>x[0].localeCompare(y[0],undefined,{numeric:true}));if(keep.length)await files(keep.map(x=>x[1]));else status('No media files found in "'+dir.name+'".');});});
 
 setInterval(()=>{const b=$('subtitle-offset-apply');const off=!hmpCurrentSubtitleItem();if(b.disabled!==off)b.disabled=off;},400);
 
@@ -1726,6 +1726,7 @@ for (const mode of ['normal', 'shuffle', 'loop'])
 $('playlistrepeat').onchange = e => {invalidateAudioPrefetch();playlist.repeatOne = e.target.checked;};
 async function files(list, opts = {}) {
     invalidateAudioPrefetch();
+    hmpClearSubtitleUndo();
     const arr = [...list];
     const isSoundfont = f => !hmpVisualMountFor(f) && /\.sf2$/i.test(f.name);
     const isSubtitle = f => !hmpVisualMountFor(f) && (0, subtitles_js_1.isSubtitleFile)(f);
