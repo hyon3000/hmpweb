@@ -13,25 +13,25 @@ const groups = [
 ];
 export function rangeFilter(ext, start, end) {
   if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<1||end<start||end-start>10)
-    throw new RangeError('잘못된 PDF 페이지 구간 (최대 11페이지)');
+    throw new RangeError('Invalid PDF page range (up to 11 pages)');
   const filter=groups.find(([,extensions])=>extensions.split(' ').includes(ext))?.[0];
-  if(!filter)throw new Error('지원하지 않는 문서 형식: '+ext);
+  if(!filter)throw new Error('This file type is not supported: '+ext);
   return 'pdf:'+filter+':'+JSON.stringify({PageRange:{type:'string',value:`${start}-${end}`}});
 }
 async function prepare() {
-  if(!isSecureContext||!navigator.serviceWorker)throw new Error('Office 문서를 열려면 HTTPS 주소와 Service Worker가 필요합니다. 최신 Chrome, Edge 또는 Firefox에서 https 주소로 접속해 주세요. / Opening Office documents needs HTTPS and Service Workers; please use a recent Chrome, Edge or Firefox.');
+  if(!isSecureContext||!navigator.serviceWorker)throw new Error('Opening Office documents needs HTTPS and Service Workers; please use a recent Chrome, Edge or Firefox.');
   if(typeof WebAssembly.Suspending!=='function'||typeof WebAssembly.promising!=='function')
-    throw new Error('이 브라우저에서는 Office 문서를 열 수 없습니다. 최신 Chrome·Edge(137 이상) 또는 Firefox(153 이상)를 사용해 주세요. 다른 기능은 그대로 사용할 수 있습니다. / This browser cannot open Office documents. Please use a recent Chrome or Edge (137+) or Firefox (153+). Everything else still works.');
-  if(typeof DecompressionStream!=='function')throw new Error('gzip 스트리밍 해제를 지원하는 브라우저가 필요합니다.');
+    throw new Error('This browser cannot open Office documents. Please use a recent Chrome or Edge (137+) or Firefox (153+). Everything else still works.');
+  if(typeof DecompressionStream!=='function')throw new Error('Your browser is too old to open Office documents. Please update it.');
   const manifest=await fetch(new URL('assets.json',engineBase),{cache:'no-cache'});
-  if(!manifest.ok)throw new Error('Office WASM 배포 파일이 설치되지 않았습니다.');
+  if(!manifest.ok)throw new Error('The Office viewer files are not installed.');
   const data=await manifest.json();
-  if(data.version!==version)throw new Error('Office WASM 버전 불일치');
+  if(data.version!==version)throw new Error('The Office viewer is out of date. Please reload the page.');
   const reg=await navigator.serviceWorker.register(new URL('office-assets-sw.js',engineBase),{scope:engineBase.href,updateViaCache:'none'});
   // navigator.serviceWorker.ready refers to the parent scope, not this engine scope.
   const until=Date.now()+30000;
   while(!reg.active || reg.active.state!=='activated') {
-    if(Date.now()>until)throw new Error('Office 정적 리소스 Service Worker 초기화 실패');
+    if(Date.now()>until)throw new Error('Could not start the Office viewer. Please reload the page.');
     await new Promise(r=>setTimeout(r,100));
   }
 }
@@ -44,7 +44,7 @@ function run(file,filter,signal) {
     await ensure();signal.throwIfAborted();
     const ext=file.name.split('.').at(-1).toLowerCase();
     const name='document.'+ext; // no untrusted file paths
-    if(file.size>OFFICE_LAYOUT_LIMIT)throw new Error('문서 영역 보기 필요 / Region view required');
+    if(file.size>OFFICE_LAYOUT_LIMIT)throw new Error('Region view required');
     signal.throwIfAborted();
     const frame=document.createElement('iframe');
     frame.hidden=true;frame.title='Office WASM conversion';
@@ -59,7 +59,7 @@ function run(file,filter,signal) {
         if(error)reject(error);else resolve(value);
       }
       function cancel(){finish(signal.reason??new DOMException('Aborted','AbortError'));}
-      const timer=setTimeout(()=>finish(new Error('Office WASM 변환 시간 초과')),3*60*1000);
+      const timer=setTimeout(()=>finish(new Error('Office conversion took too long')),3*60*1000);
       function onMessage(e){
         if(e.origin!==engineBase.origin||e.source!==frame.contentWindow||!e.data)return;
         const d=e.data;
@@ -69,7 +69,7 @@ function run(file,filter,signal) {
           frame.contentWindow.postMessage({type:'lo-run',id,args,files:[{name,blob:file}]},engineBase.origin);
         }else if(d.type==='lo-done'&&d.id===id){
           const result=d.files?.find(f=>f.name==='document.pdf'&&f.bytes instanceof ArrayBuffer);
-          if(d.code!==0||!result?.bytes.byteLength)finish(new Error('지정 페이지 PDF 변환 실패 (범위 또는 문서 형식 확인)'));
+          if(d.code!==0||!result?.bytes.byteLength)finish(new Error('Could not convert the selected pages to PDF (check the page range or file type)'));
           else finish(null,result.bytes);
         }
       }
@@ -91,13 +91,13 @@ async function inspectPdf(bytes,limit){
   try{
     const doc=await task.promise,count=doc.numPages;
     if(!Number.isSafeInteger(count)||count<1||count>limit)
-      throw new Error('PDF 변환기의 페이지 범위 계약 위반');
+      throw new Error('The PDF converter returned an unexpected page range');
     return {blob,count};
   }finally{await task.destroy();}
 }
 export function openOfficeSession(file) {
-  if(!file?.size)throw new Error('빈 문서입니다.');
-  if(file.size>OFFICE_LAYOUT_LIMIT)throw new Error('문서 영역 보기 필요 / Region view required');
+  if(!file?.size)throw new Error('This file is empty.');
+  if(file.size>OFFICE_LAYOUT_LIMIT)throw new Error('Region view required');
   const controller=new AbortController();
   const ext=file.name.split('.').at(-1).toLowerCase();
   return {

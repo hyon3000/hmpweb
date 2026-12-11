@@ -17,27 +17,27 @@ export function mountHmpPdfReader(container, {viewerUrl = DEFAULT_VIEWER.href} =
   let destroyed = false, currentFile = null, sequence = 0, speechToken=0;
   function button(text, action) { const el=document.createElement('button'); el.type='button'; el.textContent=text; el.addEventListener('click',()=>Promise.resolve().then(action).catch(report)); bar.append(el); return el; }
   function report(error) { status.textContent=String(error?.message || error); }
-  button('PDF 열기',()=>picker.click());
-  button('원본 저장',()=>{const file=frame.contentWindow?.HMPPdfBridge?.getFile();if(!file) return; const href=URL.createObjectURL(file);const a=document.createElement('a');a.href=href;a.download=file.name||'document.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(href),60000);});
-  button('현재 페이지 읽기',()=>readPage());
-  button('낭독 중지',stopSpeech);
-  button('전체 화면',()=>root.requestFullscreen());
+  button('Open PDF',()=>picker.click());
+  button('Save original',()=>{const file=frame.contentWindow?.HMPPdfBridge?.getFile();if(!file) return; const href=URL.createObjectURL(file);const a=document.createElement('a');a.href=href;a.download=file.name||'document.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(href),60000);});
+  button('Read current page',()=>readPage());
+  button('Stop reading',stopSpeech);
+  button('Full screen',()=>root.requestFullscreen());
   bar.append(picker,status);root.append(bar,frame);container.append(root);
   frame.addEventListener('load',()=>{try {frame.contentWindow.addEventListener('hmp-pdf-error',e=>report(e.detail));} catch(e) {report(e);}});
   function configureViewer(event) {
     if(event.detail?.source !== frame.contentWindow) return;
     const options = frame.contentWindow.PDFViewerApplicationOptions;
-    options?.set('enableScripting', false);
+    options?.set('enableScripting', false);options?.set('localeProperties', {lang:'en-US'});
     options?.set('enableGuessAltText', false);
     options?.set('enableNewAltTextWhenAddingImage', false);
     options?.set('maxCanvasPixels', 4194304);
   }
   document.addEventListener('webviewerloaded',configureViewer);
   frame.src=url.href;
-  async function bridge() { for(let i=0;i<300 && !destroyed;i++){const b=frame.contentWindow?.HMPPdfBridge;if(b)return b;await new Promise(r=>setTimeout(r,50));}throw new Error('로컬 PDF.js 번들 초기화 실패'); }
+  async function bridge() { for(let i=0;i<300 && !destroyed;i++){const b=frame.contentWindow?.HMPPdfBridge;if(b)return b;await new Promise(r=>setTimeout(r,50));}throw new Error('The PDF viewer failed to start'); }
   function stopSpeech(){speechToken++;if('speechSynthesis' in window) window.speechSynthesis.cancel();}
   async function readPage(){
-    if(!('speechSynthesis' in window)) throw new Error('이 브라우저는 음성 낭독을 지원하지 않습니다');
+    if(!('speechSynthesis' in window)) throw new Error('This browser does not support reading aloud');
     stopSpeech(); const token=speechToken;
     const app=frame.contentWindow?.PDFViewerApplication;
     if(!app?.pdfDocument) return;
@@ -45,14 +45,14 @@ export function mountHmpPdfReader(container, {viewerUrl = DEFAULT_VIEWER.href} =
     const {items}=await page.getTextContent();
     if(token!==speechToken)return;
     const text=items.map(i=>typeof i.str==='string'?i.str+(i.hasEOL?'\n':' '):'').join('').trim();
-    if(!text)throw new Error('텍스트가 없습니다. 스캔 문서는 OCR이 필요합니다.');
+    if(!text)throw new Error('No text found. Scanned documents need OCR first.');
     const voice=window.speechSynthesis.getVoices().find(v=>v.localService && (/[가-힣]/.test(text)?v.lang.startsWith('ko'):v.lang.startsWith('en')));
-    if(!voice)throw new Error('오프라인 시스템 음성이 설치되어 있지 않습니다');
+    if(!voice)throw new Error('No offline voice is installed on this device');
     const utterance=new SpeechSynthesisUtterance(text);utterance.voice=voice;utterance.lang=voice.lang;window.speechSynthesis.speak(utterance);
   }
   async function open(file){
     if(destroyed) throw new Error('PDF reader is disposed');
-    const token=++sequence;stopSpeech();currentFile=file;status.textContent=`${file.name||'PDF'} — 여는 중`;
+    const token=++sequence;stopSpeech();currentFile=file;status.textContent=`${file.name||'PDF'} — opening...`;
     try{const b=await bridge();if(token!==sequence)return;await b.openFile(file);if(token===sequence) status.textContent=file.name||'PDF';}
     catch(error){if(token===sequence) report(error);throw error;}
   }
@@ -82,16 +82,16 @@ export const officeExtensions = new Set('hwp hwpx doc docx docm dot dotx odt ott
 function extension(file) { return (file.name || '').split('.').at(-1).toLowerCase(); }
 export async function mountOfficeWholeLayoutFile(file, container, { signal } = {}) {
   signal?.throwIfAborted();
-  if (!officeExtensions.has(extension(file))) throw new Error('지원하지 않는 문서 확장자');
+  if (!officeExtensions.has(extension(file))) throw new Error('This file type is not supported');
   const root=document.createElement('section');
   Object.assign(root.style,{display:'flex',flexDirection:'column',width:'100%',height:'100%',minHeight:'0',overflow:'hidden'});
   const bar=document.createElement('div');
   Object.assign(bar.style,{display:'flex',alignItems:'center',flexWrap:'wrap',gap:'6px',padding:'5px',flex:'0 0 auto'});
-  const label=document.createElement('span');label.textContent=file.name+' — 브라우저 WASM 변환 준비 중';
-  const input=document.createElement('input');input.type='number';input.min='1';input.value='1';input.style.width='72px';input.setAttribute('aria-label','원본 페이지');
-  const prev=document.createElement('button');prev.textContent='이전 구간';
-  const next=document.createElement('button');next.textContent='다음 구간';
-  const jump=document.createElement('button');jump.textContent='페이지 이동';
+  const label=document.createElement('span');label.textContent=file.name+' — getting ready to convert in your browser';
+  const input=document.createElement('input');input.type='number';input.min='1';input.value='1';input.style.width='72px';input.setAttribute('aria-label','Original page');
+  const prev=document.createElement('button');prev.textContent='Previous range';
+  const next=document.createElement('button');next.textContent='Next range';
+  const jump=document.createElement('button');jump.textContent='Go to page';
   bar.append(prev,input,jump,next,label);
   const holder=document.createElement('div');Object.assign(holder.style,{flex:'1 1 0',minHeight:'0',overflow:'hidden'});
   root.append(bar,holder);container.append(root);
@@ -109,8 +109,8 @@ export async function mountOfficeWholeLayoutFile(file, container, { signal } = {
   });
   // The original-file and Open buttons in the inner PDF viewer operate on the converted slice.
   let disposed=false,session=null,start=0,end=0,current=1,busy=false,epoch=0,bus=null,pageListener=null,wheelContainer=null,queuedPage=null;
-  function report(e){if(!disposed){label.textContent='이 페이지 구간을 표시하지 못했습니다. / Unable to display this page range.';console.debug('Office range:',e);}}
-  function setLabel(){label.textContent=`원본 ${current} / ${session.pages??'?'}쪽 · 변환 ${start}–${end}쪽 (저장·인쇄·검색은 현재 구간)`;
+  function report(e){if(!disposed){label.textContent='Unable to display this page range.';console.debug('Office range:',e);}}
+  function setLabel(){label.textContent=`Original page ${current} of ${session.pages??'?'} · converted pages ${start}–${end} (saving, printing and search use this range)`;
     input.value=String(current);prev.disabled=busy||start<=1;next.disabled=busy||(session.pages!==null&&end>=session.pages);jump.disabled=false;}
   function detach(){if(bus&&pageListener)bus.off('pagechanging',pageListener);if(wheelContainer)wheelContainer.removeEventListener('wheel',onWheel);bus=null;wheelContainer=null;}
   function onWheel(e) {
@@ -122,7 +122,7 @@ export async function mountOfficeWholeLayoutFile(file, container, { signal } = {
   async function goto(value) {
     if(disposed||!session)return;
     const requested=Number(value);
-    if(!Number.isSafeInteger(requested)||requested<1)throw new Error('올바른 원본 페이지 번호를 입력하십시오.');
+    if(!Number.isSafeInteger(requested)||requested<1)throw new Error('Please enter a valid page number.');
     const page=Math.min(session.pages??Number.MAX_SAFE_INTEGER-10,requested);
     if(busy){queuedPage=page;return;}
     if(start&&page>=start&&page<=end) {
@@ -132,7 +132,7 @@ export async function mountOfficeWholeLayoutFile(file, container, { signal } = {
     busy=true;setLabel();const token=++epoch;
     // Eleven-page aligned blocks. For every current page all resident pages lie within ±10.
     const low=Math.floor((page-1)/11)*11+1,high=Math.min(session.pages??Number.MAX_SAFE_INTEGER,low+10);
-    label.textContent=`${low}–${high}쪽 PDF 변환 중`;
+    label.textContent=`Converting pages ${low}–${high} to PDF`;
     try {
       const {blob,count}=await session.range(low,high);
       if(disposed||token!==epoch)return;
@@ -144,7 +144,7 @@ export async function mountOfficeWholeLayoutFile(file, container, { signal } = {
       await reader.open(slice);
       if(disposed||token!==epoch)return;
       const app=frame.contentWindow.PDFViewerApplication;
-      if(!app?.pdfDocument||app.pdfDocument.numPages!==count)throw new Error('변환기 페이지 수 불일치');
+      if(!app?.pdfDocument||app.pdfDocument.numPages!==count)throw new Error('The converter returned an unexpected page count');
       await app.pdfViewer.firstPagePromise;
       start=low;end=actualHigh;current=Math.min(page,end);
       app.pdfViewer.currentPageNumber=current-low+1;
@@ -201,7 +201,7 @@ export async function mountOfficeFile(file,container,{signal}={}) {
     signal?.throwIfAborted();
     console.debug('Office region fallback:',e);
   }}
-  throw new Error('이 문서를 표시하지 못했습니다. 보호된 문서이거나 현재 지원하지 않는 구조일 수 있습니다. / Unable to display this document.');
+  throw new Error('Unable to display this document.');
 }
 export async function mountDocumentFile(file,container,options) {
   return extension(file)==='pdf'?mountPdfFile(file,container):mountOfficeFile(file,container,options);

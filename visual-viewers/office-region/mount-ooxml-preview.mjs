@@ -10,24 +10,24 @@ export async function mountOoxmlPreview(file,container,kind,{awaitFirst=false}={
  Object.assign(holder.style,{position:'relative',flex:'1 1 0',minHeight:'0',overflow:'hidden',background:'white',touchAction:'none'});
  Object.assign(canvas.style,{display:'block',width:'100%',height:'100%'});
  status.setAttribute('role','status');status.style.overflowWrap='anywhere';
- const input=document.createElement('input');input.type='number';input.min='1';input.value='1';input.setAttribute('aria-label',(kind==='pptx'||kind==='odp')?'슬라이드 번호':'문단 번호 (페이지 아님)');
- const go=document.createElement('button');go.textContent='이동';
- const prev=document.createElement('button');prev.textContent='이전';
- const next=document.createElement('button');next.textContent='다음';
- const sectionInput=document.createElement('input');sectionInput.type='number';sectionInput.min='1';sectionInput.value='1';sectionInput.setAttribute('aria-label','HWPX 구역 번호');
- if(kind==='hwpx')bar.append('구역 번호',sectionInput);
- bar.append((kind==='pptx'||kind==='odp')?'슬라이드 번호':'문단 번호 (페이지 아님)',input,go,prev,next);
+ const input=document.createElement('input');input.type='number';input.min='1';input.value='1';input.setAttribute('aria-label',(kind==='pptx'||kind==='odp')?'Slide number':'Paragraph number (not a page)');
+ const go=document.createElement('button');go.textContent='Go';
+ const prev=document.createElement('button');prev.textContent='Previous';
+ const next=document.createElement('button');next.textContent='Next';
+ const sectionInput=document.createElement('input');sectionInput.type='number';sectionInput.min='1';sectionInput.value='1';sectionInput.setAttribute('aria-label','HWPX section number');
+ if(kind==='hwpx')bar.append('Section number',sectionInput);
+ bar.append((kind==='pptx'||kind==='odp')?'Slide number':'Paragraph number (not a page)',input,go,prev,next);
  holder.append(canvas);root.append(bar,status,holder);container.append(root);
  let index=1,x=0,y=0,zoom=1,epoch=0,closed=false,timer=null,task=null,paint=null,drag=null;
  const paragraphCount=8;
- function report(e){if(!closed&&e?.name!=='AbortError'&&e?.name!=='RenderingCancelledException'){if(kind==='hwpx'){status.textContent='이 구역을 표시하지 못했습니다. 구역 또는 문단 번호를 바꿔 주세요. / Unable to display this section.';console.debug('HWPX preview:',e)}else status.textContent=String(e?.message??e)}}
+ function report(e){if(!closed&&e?.name!=='AbortError'&&e?.name!=='RenderingCancelledException'){if(kind==='hwpx'){status.textContent='Unable to display this section.';console.debug('HWPX preview:',e)}else status.textContent=String(e?.message??e)}}
  async function draw(){
   if(closed||!holder.clientWidth||!holder.clientHeight)return;
   const id=++epoch;paint?.cancel();paint=null;
   const old=task;task=null;if(old)await old.destroy().catch(()=>{});
   if(closed||id!==epoch)return;
   const w=holder.clientWidth/zoom,h=holder.clientHeight/zoom,scale=Math.min(zoom,4095/w,4095/h,Math.sqrt(4190000/(w*h)));
-  status.textContent='실험용 영역 PDF 준비 중 — 원본 레이아웃 복원 미완료';
+  status.textContent='Preparing an experimental preview, original layout not restored yet';
   const result=await session.render({x,y,w,h,scale,slide:index,section:Number(sectionInput.value),first:index,last:index+paragraphCount-1});
   if(closed||id!==epoch)return;
   const data=new Uint8Array(await result.pdf.arrayBuffer());
@@ -39,7 +39,7 @@ export async function mountOoxmlPreview(file,container,kind,{awaitFirst=false}={
    const viewport=page.getViewport({scale:scale/.75});canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
    paint=page.render({canvas,viewport});await paint.promise;
    if(closed||id!==epoch)return;
-   status.textContent=((kind==='pptx'||kind==='odp')?`슬라이드 ${index} 부분 도형 미리보기`:`${kind==='hwpx'?'구역 '+result.details.section+' · ':''}문단 ${result.details.paragraphs.join(', ')} 텍스트 미리보기 (페이지 아님)`)+(kind==='hwpx'?' · 원본 쪽 배치·표·그림 미복원 / Text preview':' · 불완전: '+result.details.unsupported.join(', '));
+   status.textContent=((kind==='pptx'||kind==='odp')?`Slide ${index} partial shape preview`:`${kind==='hwpx'?'Section '+result.details.section+' · ':''}paragraphs ${result.details.paragraphs.join(', ')} text preview (not pages)`)+(kind==='hwpx'?' · original page layout, tables and pictures not restored':' · Incomplete: '+result.details.unsupported.join(', '));
   }finally{if(task===local){task=null;paint=null;await local.destroy().catch(()=>{})}}
  }
  function schedule(){epoch++;session.cancel();paint?.cancel();clearTimeout(timer);timer=setTimeout(()=>draw().catch(report),120)}

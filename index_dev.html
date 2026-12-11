@@ -5,7 +5,7 @@ if(globalThis.crossOriginIsolated){try{sessionStorage.removeItem(k)}catch{}retur
 if(!('serviceWorker' in navigator)||!globalThis.isSecureContext)return;
 navigator.serviceWorker.register('hmp-coi-sw.js',{scope:location.pathname}).then(()=>navigator.serviceWorker.ready).then(()=>{
 let tried=false;try{tried=sessionStorage.getItem(k)==='1';sessionStorage.setItem(k,'1')}catch{tried=true}
-if(!tried)location.reload();}).catch(e=>console.warn('HMP isolation service worker unavailable:',e));})();</script><title>HMP Web v128 — huge media player</title><style>*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}body{display:flex;flex-direction:column;background:#f0f0f0;color:#111;font:12px 'Segoe UI',Tahoma,Arial,sans-serif}button,input,select{font:inherit;color:inherit}button{border:1px solid #999;background:linear-gradient(#fdfdfd,#e5e5e5);border-radius:2px;padding:3px 9px;min-height:24px;cursor:pointer;white-space:nowrap}button:hover:not(:disabled){background:#e5f1fb;border-color:#0078d7}button:active:not(:disabled){background:#cce4f7}button:disabled{color:#888;cursor:default}button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid #0078d7;outline-offset:1px}input[type=number]{width:76px}input[type=number],select{height:24px;border:1px solid #999;background:#fff;padding:2px 4px}input[type=checkbox]{vertical-align:middle;margin:0 3px 0 0}input[type=color]{width:42px;height:24px;padding:2px;border:1px solid #999;background:#eee;vertical-align:middle}.titlebar{height:30px;flex:none;display:flex;align-items:center;gap:7px;background:#fff;padding:0 8px;border-bottom:1px solid #d0d0d0;font-size:12px}.titlebar button{margin-left:auto;border:0;background:transparent;font-size:17px}.appicon{color:#174a91;font-weight:bold;font-size:17px}.menubar{display:flex;position:relative;z-index:5;flex:none;height:25px;align-items:stretch;background:#f5f5f5;border-bottom:1px solid #aaa;padding-left:3px}.menu{position:relative}.menu summary{list-style:none;padding:5px 10px;cursor:default;line-height:14px}.menu summary::-webkit-details-marker{display:none}.menu[open] summary,.menu summary:hover{background:#cce4f7}.popup{position:absolute;left:0;top:100%;min-width:215px;padding:3px;background:#f5f5f5;border:1px solid #999;box-shadow:2px 3px 6px #0005;display:grid;gap:0;z-index:10}.popup button,.popup a{display:flex;justify-content:space-between;text-align:left;text-decoration:none;color:inherit;min-height:23px;border:0;background:none;padding:4px 10px 4px 20px;border-radius:0;gap:12px}.popup button:hover,.popup a:hover{background:#cce4f7}.popup hr{border:0;border-top:1px solid #ccc;margin:3px 2px 3px 18px}.popup label{padding:3px 6px;display:flex;gap:5px;align-items:center}.popup select{max-width:155px}.popup kbd{font:inherit;color:#555}main{position:relative;flex:1;min-height:0;background:#000 center/cover}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}#stage{--t1:#e4e6ea;--t2:#d9c09b;--t3:#7f8590;--t4:#767c87;--rule:rgba(255,255,255,.18);--sh:0 1px 3px rgba(0,0,0,.85),0 0 10px rgba(0,0,0,.45)}#stage:has(#sheet:not([hidden])){--t1:#272b33;--t2:#85571a;--t3:#656b76;--t4:#6e747f;--rule:rgba(0,0,0,.2);--sh:0 0 3px #fff,0 0 9px #fff}#info,#error,#lyrics{position:absolute;pointer-events:none}#lyrics{color:white;text-shadow:0 1px 2px black;bottom:12px;left:0;max-width:96%;white-space:pre-wrap}#info,#error{font-family:'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;line-height:18px;background:none;text-shadow:var(--sh)}#info{top:7px;left:8px;font-size:13px;letter-spacing:.025em;color:var(--t1)}#error{top:27px;left:8px;font-size:12px;letter-spacing:.03em;color:var(--t2)}#stage.idle{display:flex;flex-direction:column;align-items:center;justify-content:center;justify-content:safe center;padding:0 32px 5vh;text-align:center}#stage.idle:has(#scene:not([hidden])){padding-bottom:calc((100vh - 120px)*.36)}#stage.idle #info,#stage.idle #error,#stage.idle #start-note{position:relative;top:auto;left:auto;z-index:3;margin:0;max-width:640px}#stage.idle #info{order:1;font-weight:300;font-size:clamp(20px,2.7vw,30px);line-height:1.3;letter-spacing:.045em}#stage.idle #error{order:2;margin-top:10px;font-size:12.5px;line-height:1.5;letter-spacing:.1em}#stage.idle #error:empty{display:none}#stage.idle #start-note{order:3;margin-top:30px}#lyrics.sheet-info:empty{background:none;padding:0}#start-note{max-width:600px;font:13px/1.9 'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;letter-spacing:.02em;color:var(--t3);text-shadow:var(--sh);pointer-events:none}#start-note::before{content:'';display:block;width:44px;height:1px;margin:0 auto 22px;background:var(--rule)}#start-note>span{display:block;margin-top:12px;font-size:11.5px!important;line-height:1.7;color:var(--t4)}footer{flex:none;background:#f0f0f0;border-top:1px solid #aaa}.transport,.statusbar{display:flex;align-items:center;gap:4px;padding:4px 5px;flex-wrap:wrap}.transport button{min-width:37px}#seek{flex:1;min-width:90px;margin:0 5px;accent-color:#666}#clock{font-variant-numeric:tabular-nums;white-space:nowrap}.statusbar{border-top:1px solid #ccc;padding:3px 5px}.statusbar span{flex:1;min-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#load-progress{flex:1 1 0;width:auto;min-width:120px}dialog progress{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:6px 0}#recording-dialog{min-width:min(420px,calc(100vw - 16px))}.statusbar button{min-height:22px;padding:2px 8px}dialog{border:1px solid #777;background:#f0f0f0;color:#111;padding:0;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);width:max-content;box-shadow:0 5px 20px #0005}dialog::backdrop{background:#0003}.caption{background:#fff;display:flex;align-items:center;justify-content:space-between;padding:4px 8px;border-bottom:1px solid #ccc;font-size:12px}.caption button{background:transparent;border:0;font-size:17px;padding:0 5px}.dialogbody{padding:10px 12px;overflow:auto}.settingrow{display:flex;align-items:center;gap:6px;margin:4px 0;flex-wrap:wrap}.settingrow>span:first-child,.settingrow>label:first-child:not(:only-child){min-width:110px}.inset{display:block;border:1px solid #aaa;border-top-color:#777;background:#fff;padding:4px;min-width:130px;flex:1;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dialogbottom{display:flex;align-items:center;gap:8px;margin-top:9px;flex-wrap:wrap}.dialogbottom button:last-child{margin-left:auto;min-width:78px}.camera-grid{display:grid;grid-template-columns:repeat(6,minmax(46px,1fr));gap:5px}.camera-grid label{display:flex;flex-direction:column;text-align:center;gap:2px}.camera-grid input{width:100%}.mixer-grid{display:grid;grid-template-columns:repeat(2,minmax(170px,1fr));gap:5px 16px}.mixer-grid label,.playglobal label{display:flex;align-items:center;justify-content:space-between;gap:5px}.playglobal{display:grid;grid-template-columns:1fr 1fr;gap:5px 16px;margin-top:10px}fieldset{border:1px solid #aaa;margin:7px 0;padding:5px 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}legend{padding:0 4px}#settings{width:540px}#graphic{width:420px}#playsettings{width:690px}#guide{width:480px}@media(max-width:540px){.camera-grid{grid-template-columns:repeat(3,1fr)}.mixer-grid,.playglobal{grid-template-columns:1fr}.transport button{padding:3px 6px}.popup{min-width:180px}.menu:last-child .popup{left:auto;right:0}}
+if(!tried)location.reload();}).catch(e=>console.warn('HMP isolation service worker unavailable:',e));})();</script><title>HMP Web v131 — huge media player</title><style>*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}body{display:flex;flex-direction:column;background:#f0f0f0;color:#111;font:12px 'Segoe UI',Tahoma,Arial,sans-serif}button,input,select{font:inherit;color:inherit}button{border:1px solid #999;background:linear-gradient(#fdfdfd,#e5e5e5);border-radius:2px;padding:3px 9px;min-height:24px;cursor:pointer;white-space:nowrap}button:hover:not(:disabled){background:#e5f1fb;border-color:#0078d7}button:active:not(:disabled){background:#cce4f7}button:disabled{color:#888;cursor:default}button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid #0078d7;outline-offset:1px}input[type=number]{width:76px}input[type=number],select{height:24px;border:1px solid #999;background:#fff;padding:2px 4px}input[type=checkbox]{vertical-align:middle;margin:0 3px 0 0}input[type=color]{width:42px;height:24px;padding:2px;border:1px solid #999;background:#eee;vertical-align:middle}.titlebar{height:30px;flex:none;display:flex;align-items:center;gap:7px;background:#fff;padding:0 8px;border-bottom:1px solid #d0d0d0;font-size:12px}.titlebar button{margin-left:auto;border:0;background:transparent;font-size:17px}.appicon{color:#174a91;font-weight:bold;font-size:17px}.menubar{display:flex;position:relative;z-index:5;flex:none;height:25px;align-items:stretch;background:#f5f5f5;border-bottom:1px solid #aaa;padding-left:3px}.menu{position:relative}.menu summary{list-style:none;padding:5px 10px;cursor:default;line-height:14px}.menu summary::-webkit-details-marker{display:none}.menu[open] summary,.menu summary:hover{background:#cce4f7}.popup{position:absolute;left:0;top:100%;min-width:215px;padding:3px;background:#f5f5f5;border:1px solid #999;box-shadow:2px 3px 6px #0005;display:grid;gap:0;z-index:10}.popup button,.popup a{display:flex;justify-content:space-between;text-align:left;text-decoration:none;color:inherit;min-height:23px;border:0;background:none;padding:4px 10px 4px 20px;border-radius:0;gap:12px}.popup button:hover,.popup a:hover{background:#cce4f7}.popup hr{border:0;border-top:1px solid #ccc;margin:3px 2px 3px 18px}.popup label{padding:3px 6px;display:flex;gap:5px;align-items:center}.popup select{max-width:155px}.popup kbd{font:inherit;color:#555}main{position:relative;flex:1;min-height:0;background:#000 center/cover}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}#stage{--t1:#e4e6ea;--t2:#d9c09b;--t3:#7f8590;--t4:#767c87;--rule:rgba(255,255,255,.18);--sh:0 1px 3px rgba(0,0,0,.85),0 0 10px rgba(0,0,0,.45)}#stage:has(#sheet:not([hidden])){--t1:#272b33;--t2:#85571a;--t3:#656b76;--t4:#6e747f;--rule:rgba(0,0,0,.2);--sh:0 0 3px #fff,0 0 9px #fff}#info,#error,#lyrics{position:absolute;pointer-events:none}#lyrics{color:white;text-shadow:0 1px 2px black;bottom:12px;left:0;max-width:96%;white-space:pre-wrap}#info,#error{font-family:'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;line-height:18px;background:none;text-shadow:var(--sh)}#info{top:7px;left:8px;font-size:13px;letter-spacing:.025em;color:var(--t1)}#error{top:27px;left:8px;font-size:12px;letter-spacing:.03em;color:var(--t2)}#stage.idle{display:flex;flex-direction:column;align-items:center;justify-content:center;justify-content:safe center;padding:0 32px 5vh;text-align:center}#stage.idle:has(#scene:not([hidden])){padding-bottom:calc((100vh - 120px)*.36)}#stage.idle #info,#stage.idle #error,#stage.idle #start-note{position:relative;top:auto;left:auto;z-index:3;margin:0;max-width:640px}#stage.idle #info{order:1;font-weight:300;font-size:clamp(20px,2.7vw,30px);line-height:1.3;letter-spacing:.045em}#stage.idle #error{order:2;margin-top:10px;font-size:12.5px;line-height:1.5;letter-spacing:.1em}#stage.idle #error:empty{display:none}#stage.idle #start-note{order:3;margin-top:30px}#lyrics.sheet-info:empty{background:none;padding:0}#start-note{max-width:600px;font:13px/1.9 'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;letter-spacing:.02em;color:var(--t3);text-shadow:var(--sh);pointer-events:none}#start-note::before{content:'';display:block;width:44px;height:1px;margin:0 auto 22px;background:var(--rule)}#start-note>span{display:block;margin-top:12px;font-size:11.5px!important;line-height:1.7;color:var(--t4)}footer{flex:none;background:#f0f0f0;border-top:1px solid #aaa}.transport,.statusbar{display:flex;align-items:center;gap:4px;padding:4px 5px;flex-wrap:wrap}.transport button{min-width:37px}#seek{flex:1;min-width:90px;margin:0 5px;accent-color:#666}#clock{font-variant-numeric:tabular-nums;white-space:nowrap}.statusbar{border-top:1px solid #ccc;padding:3px 5px}.statusbar span{flex:1;min-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#load-progress{flex:1 1 0;width:auto;min-width:120px}dialog progress{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:6px 0}#recording-dialog{min-width:min(420px,calc(100vw - 16px))}.statusbar button{min-height:22px;padding:2px 8px}dialog{border:1px solid #777;background:#f0f0f0;color:#111;padding:0;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);width:max-content;box-shadow:0 5px 20px #0005}dialog::backdrop{background:#0003}.caption{background:#fff;display:flex;align-items:center;justify-content:space-between;padding:4px 8px;border-bottom:1px solid #ccc;font-size:12px}.caption button{background:transparent;border:0;font-size:17px;padding:0 5px}.dialogbody{padding:10px 12px;overflow:auto}.settingrow{display:flex;align-items:center;gap:6px;margin:4px 0;flex-wrap:wrap}.settingrow>span:first-child,.settingrow>label:first-child:not(:only-child){min-width:110px}.inset{display:block;border:1px solid #aaa;border-top-color:#777;background:#fff;padding:4px;min-width:130px;flex:1;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dialogbottom{display:flex;align-items:center;gap:8px;margin-top:9px;flex-wrap:wrap}.dialogbottom button:last-child{margin-left:auto;min-width:78px}.camera-grid{display:grid;grid-template-columns:repeat(6,minmax(46px,1fr));gap:5px}.camera-grid label{display:flex;flex-direction:column;text-align:center;gap:2px}.camera-grid input{width:100%}.mixer-grid{display:grid;grid-template-columns:repeat(2,minmax(170px,1fr));gap:5px 16px}.mixer-grid label,.playglobal label{display:flex;align-items:center;justify-content:space-between;gap:5px}.playglobal{display:grid;grid-template-columns:1fr 1fr;gap:5px 16px;margin-top:10px}fieldset{border:1px solid #aaa;margin:7px 0;padding:5px 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}legend{padding:0 4px}#settings{width:540px}#graphic{width:420px}#playsettings{width:690px}#guide{width:480px}@media(max-width:540px){.camera-grid{grid-template-columns:repeat(3,1fr)}.mixer-grid,.playglobal{grid-template-columns:1fr}.transport button{padding:3px 6px}.popup{min-width:180px}.menu:last-child .popup{left:auto;right:0}}
 
 /* Explicit visibility and native file activation, independent of module startup. */
 .menu:not([open])>.popup{display:none}.menubar{z-index:100}.popup{z-index:101}.native-file{position:fixed;width:1px;height:1px;opacity:0;clip-path:inset(50%);pointer-events:none;overflow:hidden}.popup label.file-command{display:flex;justify-content:space-between;padding:4px 10px 4px 20px;min-height:23px;cursor:pointer}.file-command:hover{background:#cce4f7}.transport-open{display:inline-flex;align-items:center;justify-content:center;min-height:24px;border:1px solid #999;border-radius:2px;padding:3px 9px;background:linear-gradient(#fdfdfd,#e5e5e5);cursor:pointer}.transport-open:hover{background:#e5f1fb;border-color:#0078d7}
@@ -50,7 +50,7 @@ button[hidden]{display:none!important}</style><script src="./visual-viewers/vend
 <script type="module" src="./visual-viewers/pdf-viewer.mjs" onload="hmpViewerState.pdf='loaded';hmpViewerState.done()" onerror="hmpViewerState.pdf='failed';console.warn('pdf-viewer.mjs failed to load');hmpViewerState.done()"></script>
 </head>
 <body>
-<header class="titlebar"><span class="appicon">♫</span><span>HMP Web v128 — huge media player</span><button id="fullscreen" title="Full screen" aria-label="Full screen">□</button></header>
+<header class="titlebar"><span class="appicon">♫</span><span>HMP Web v131 — huge media player</span><button id="fullscreen" title="Full screen" aria-label="Full screen">□</button></header>
 <nav class="menubar" aria-label="Main menu">
 <details class="menu"><summary><u>F</u>ile</summary><div class="popup"><label class="file-command" for="midi">Open… <kbd>Ctrl+O</kbd></label><label class="file-command" for="music-folder">Open Folder…</label><label class="file-command" for="reverse-recording">Transcribe Audio to MIDI…</label><button id="make-mr" hidden>Make MR (remove vocals)…</button><button id="save-lrc" hidden>Save lyrics (.lrc)…</button><button id="fileplaylist" data-dialog="playlist" aria-haspopup="dialog" aria-controls="playlist">Playlist…</button><hr><label>Recent <select id="recent"><option value="">Select</option></select></label><button id="clearrecent">Clear All</button><hr><button data-click="wav" hidden>Save WAV…</button><button id="score-pdf" hidden disabled>Save Score PDF…</button><button data-dialog="metadata">File Information…</button></div></details>
 <details class="menu"><summary><u>P</u>lay</summary><div class="popup"><button data-key="KeyP">Play <kbd>1</kbd></button><button data-key="KeyA">Pause <kbd>2</kbd></button><button data-click="stop">Stop <kbd>3</kbd></button><button data-click="replay">Replay <kbd>4</kbd></button><hr><button data-key="ArrowUp">Volume Up <kbd>5</kbd></button><button data-key="ArrowDown">Volume Down <kbd>6</kbd></button><button data-click="forward">Skip Forward <kbd>7</kbd></button><button data-click="back">Skip Back <kbd>8</kbd></button><hr><button data-key="Digit9">Pitch Up <kbd>9</kbd></button><button data-key="Digit0">Pitch Down <kbd>0</kbd></button><button data-key="Minus">Speed Up <kbd>-</kbd></button><button data-key="Equal">Speed Down <kbd>=</kbd></button><hr><button id="bookmark-add">Add Bookmark</button><button data-dialog="bookmarks">Bookmarks…</button><hr><button data-click="resetplay">Reset</button><button data-dialog="playsettings">Settings… <kbd>Tab</kbd></button></div></details>
@@ -1860,7 +1860,7 @@ const HMP_XAUDIO_EXT=new Set('mpc mp1 xm s3m it 669 mtm stm umx gsm dss shn ofr 
 const HMP_XVIDEO_EXT=new Set('m1v m2v mpe mj2 swf bik smk ivf y4m h264 264 h265 265 hevc avs trp tp m2t mod mp4v m4s wtv dv dif gxf'.split(' '));
 const hmpRouteCache=new WeakMap();
 const hmpExtOf=f=>/\.([^.\\/]+)$/.exec(f.name||'')?.[1].toLowerCase()||'';
-const hmpFeatureName=k=>k==='image'?'이미지 보기 / image viewer':k==='cad'?'CAD·도면 보기 / CAD viewer':'PDF·문서 보기 / document viewer';
+const hmpFeatureName=k=>k==='image'?'image viewer':k==='cad'?'CAD viewer':'document viewer';
 const hmpViewerKind=e=>HMP_DOC_EXT.has(e)?'document':HMP_IMG_EXT.has(e)?'image':HMP_CAD_EXT.has(e)?'cad':(globalThis.hmpVisualViewers?.has(e)?'document':null);
 // Synchronous routing by extension/type tables. Same priority as before: viewer, soundfont, subtitle, midi, video, audio.
 function hmpRouteExt(f){
@@ -1974,13 +1974,13 @@ async function hmpRouteCompute(file){
 function hmpRoute(file){let p=hmpRouteCache.get(file);if(!p){p=hmpRouteCompute(file);hmpRouteCache.set(file,p);p.then(r=>{if(r.file&&r.file!==file)hmpRouteCache.set(r.file,Promise.resolve(r));});}return p;}
 globalThis.hmpRoute=hmpRoute;
 // Friendly bilingual messages (Korean first). Raw details stay in the console.
-const hmpUnsupportedText=(name,ext)=>'이 형식'+(ext?'(.'+ext+')':'')+'은 열 수 없습니다 / This file type'+(ext?' (.'+ext+')':'')+" can't be opened here"+(name?': '+name:'');
+const hmpUnsupportedText=(name,ext)=>'This file type'+(ext?' (.'+ext+')':'')+" can't be opened here"+(name?': '+name:'');
 function hmpRouteMessage(r,file){
     const name=(r?.file||file)?.name||'';
-    if(r?.missing)return '"'+name+'" — '+r.feature+' 기능을 불러오지 못했습니다. 페이지를 새로고침하거나 브라우저를 최신 버전으로 업데이트해 주세요. / The '+r.feature.split(' / ')[1]+' could not be loaded. Please reload the page or update your browser.';
-    if(r?.reason==='empty')return '비어 있는 파일입니다 / This file is empty: '+name;
-    if(r?.reason==='damaged')return '"'+name+'" 파일이 손상되었거나 .'+r.ext+' 형식이 아닙니다 / This file looks damaged or is not a real .'+r.ext+' file';
-    if(r?.reason==='unreadable')return '"'+name+'" 파일을 읽을 수 없습니다 / This file could not be read';
+    if(r?.missing)return '"'+name+'" — the '+r.feature+' could not be loaded. Please reload the page or update your browser.';
+    if(r?.reason==='empty')return 'This file is empty: '+name;
+    if(r?.reason==='damaged')return 'This file looks damaged or is not a real .'+r.ext+' file: '+name;
+    if(r?.reason==='unreadable')return 'This file could not be read: '+name;
     return hmpUnsupportedText(name,r?.ext??hmpExtOf(file));
 }
 const hmpFriendlyError=(msg,e)=>Object.assign(Error(msg,{cause:e}),{hmpFriendly:true});
@@ -1998,8 +1998,8 @@ function hmpReportSkipped(skipped,opened){
     let msg;
     if(skipped.length===1)msg=hmpRouteMessage(skipped[0].route,skipped[0].file);
     else if(skipped.every(s=>s.route.missing&&s.route.feature===skipped[0].route.feature))msg=hmpRouteMessage(skipped[0].route,skipped[0].file)+' ('+skipped.length+')';
-    else msg=skipped.length+'개 파일은 열 수 없어 건너뛰었습니다 / '+skipped.length+' files were skipped: '+skipped.slice(0,5).map(s=>s.file.name).join(', ')+(skipped.length>5?' …':'');
-    status((opened?opened+'개는 정상적으로 열었습니다 / '+opened+' opened. ':'')+msg);
+    else msg=skipped.length+' files were skipped: '+skipped.slice(0,5).map(s=>s.file.name).join(', ')+(skipped.length>5?' …':'');
+    status((opened?opened+' opened. ':'')+msg);
 }
 async function files(list, opts = {}) {
     invalidateAudioPrefetch();
@@ -6942,7 +6942,7 @@ const HMP_PK = {
 };
 const HMP_NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 class Spectrogram {
-    constructor(canvas) { this.canvas = canvas; this.g = canvas.getContext('2d'); this.buf = document.createElement('canvas'); this.bg = this.buf.getContext('2d'); this.span = 10; this.off = 0; this.fz = null; this.nyq = 22050; this.tClock = 0; this.Tv = 0; this.zoomDirty = false; this.peaksOn = false; this.peakLabel = 'freq'; this.refHz = 440; this.refFn = null; this.pk = []; this.trk = []; this.lblAcc = []; this.lblDirty = false; this.cand = []; this.win = new Uint8Array(33); this.initInput(); this.config = (0, stft_js_1.stftConfig)(); this.base = null; this.pw = this.ph = this.BW = 0; this.pps = 1; this.bufCh = this.bufRate = 0; this.rowKey = ''; this.layoutGen = 0; this.hud = []; this.scale = 'log'; this.needReplay = false; this.trimTick = 0; this.reset(); }
+    constructor(canvas) { this.canvas = canvas; this.g = canvas.getContext('2d'); this.buf = document.createElement('canvas'); this.bg = this.buf.getContext('2d'); this.span = 10; this.off = 0; this.fz = null; this.nyq = 22050; this.tClock = 0; this.Tv = 0; this.zoomDirty = false; this.peaksOn = false; this.peakLabel = 'freq'; this.refHz = 440; this.refFn = null; this.pk = []; this.trk = []; this.lblAcc = []; this.lblDirty = false; this.cand = []; this.win = new Uint8Array(33); this.initInput(); this.config = (0, stft_js_1.stftConfig)(); this.base = null; this.pw = this.ph = this.BW = 0; this.pps = 1; this.bufCh = this.bufRate = 0; this.chOff = 0; this.chAcc = 0; this.rowKey = ''; this.layoutGen = 0; this.hud = []; this.scale = 'log'; this.needReplay = false; this.trimTick = 0; this.reset(); }
     // wipe: forget every painted column. reset: new media (or leaving the mode). start: a new feed session; the painted
     // columns are kept (they are still correct for the same media), so a pause/seek does not blank the picture.
     // The world buffer is opaque (blank columns are the background colour): an opaque blit is much cheaper than a blended one.
@@ -6950,8 +6950,8 @@ class Spectrogram {
     wipe() { this.blank(0, this.buf.width); this.queue = []; this.hist = []; this.prev = null; this.needReplay = false; this.dirty = true; this.pk = []; this.trk = []; this.lblAcc = []; this.pkT = undefined; this.pkF = 0; this.pkN = 0; }
     // Frequency axis: 'log' (default) or 'linear'. Columns are kept (hist), so switching re-maps them without a new STFT.
     setScale(v) { v = v === 'linear' ? 'linear' : 'log'; if (v === this.scale) return; this.scale = v; this.lblDirty = true; this.rowKey = ''; this.needReplay = true; this.dirty = true; }
-    reset() { this.worker?.terminate(); this.worker = null; this.session = null; this.pending = 0; this.bufCh = 0; this.wipe(); this.resetZoom(); }
-    start(rate, channels, position, speed, clear) { this.worker?.terminate(); this.worker = null; this.pending = 0; this.queue = []; this.prev = null; if (clear || channels !== this.bufCh || rate !== this.bufRate) this.wipe(); this.bufCh = channels; this.bufRate = rate; this.session = { rate, channels, position, speed }; this.channels = channels; this.openWorker(); }
+    reset() { this.worker?.terminate(); this.worker = null; this.session = null; this.pending = 0; this.bufCh = 0; this.chOff = 0; this.chAcc = 0; this.wipe(); this.resetZoom(); }
+    start(rate, channels, position, speed, clear) { this.worker?.terminate(); this.worker = null; this.pending = 0; this.queue = []; this.prev = null; if (channels !== this.bufCh) this.chOff = 0; if (clear || channels !== this.bufCh || rate !== this.bufRate) this.wipe(); this.bufCh = channels; this.bufRate = rate; this.session = { rate, channels, position, speed }; this.channels = channels; this.openWorker(); }
     configure(size, overlap) { const next = (0, stft_js_1.stftConfig)(size, overlap); if (next.size === this.config.size && next.overlap === this.config.overlap)
         return; this.config = next; this.worker?.terminate(); this.worker = null; this.pending = 0; this.rowKey = ''; this.wipe(); if (this.session)
         this.openWorker(); }
@@ -6993,10 +6993,24 @@ class Spectrogram {
     this.base = nb; }
     // Output row -> the db index range of a column that feeds it (one band per channel). Log: the sample point of the
     // log axis (unchanged look). Linear: the maximum over the bins the row spans.
-    rk(n, bc) { return this.ph + ':' + n + ':' + bc + ':' + this.scale + ':' + (this.fz ? this.fz[0].toFixed(3) + '-' + this.fz[1].toFixed(3) : ''); }
+    // Channel window: at most 3 channel bands are shown (each band >= 1/3 of the plot height). With n > 3 channels, chOff is the first
+    // visible channel; band k (0..vis-1) shows channel off + k. With n <= 3 everything is shown and chOff is 0.
+    vis(n) { return n <= 3 ? n : 3; }
+    chFirst(n) { return n <= 3 ? 0 : Math.max(0, Math.min(n - 3, this.chOff | 0)); }
+    setChOff(v) { const n = this.channels || 1; v = n <= 3 ? 0 : Math.max(0, Math.min(n - 3, Math.round(v))); if (v === this.chOff) return; this.chOff = v; this.zoomDirty = true; this.lblDirty = true; this.dirty = true; }
+    // Scrollbar geometry (canvas pixels) or null when all channels fit.
+    sbGeom() { const n = this.channels || 1, ph = this.ph; if (n <= 3 || !(ph > 24)) return null; const tl = Math.max(16, Math.min(ph, ph * 3 / n)), W = 9; return { x: this.canvas.width - W, w: W, tl, ty: this.chFirst(n) / (n - 3) * (ph - tl), n }; }
+    sbDrag(yTop) { const g = this.sbGeom(); if (!g) return; this.setChOff(yTop / Math.max(1, this.ph - g.tl) * (g.n - 3)); }
+    drawChBar(g, w, left, ph, txt) {
+        const n = this.channels || 1; if (n <= 3) return; const c0 = this.chFirst(n), sb = this.sbGeom();
+        g.fillStyle = '#ffffff22'; g.fillRect(sb.x, 0, sb.w, ph); g.fillStyle = '#ffffffa0'; g.fillRect(sb.x + 1, Math.round(sb.ty), sb.w - 2, Math.round(sb.tl));
+        const lab = 'ch ' + (c0 + 1) + '-' + (c0 + 3) + ' / ' + n; g.font = '10px Arial'; g.fillStyle = '#ffe066'; txt(lab, 3, ph + 20); g.font = '11px Arial';
+    }
+    rk(n, bc) { return this.ph + ':' + n + ':' + this.vis(n) + ':' + this.chFirst(n) + ':' + bc + ':' + this.scale + ':' + (this.fz ? this.fz[0].toFixed(3) + '-' + this.fz[1].toFixed(3) : ''); }
     buildRows(n, binCount) { const ph = this.ph, ri = this.rowIdx = new Int32Array(ph), rc = this.rowCnt = new Int32Array(ph), lin = this.scale === 'linear', zoomed = !!this.fz, rf = this.rowFrac = zoomed ? new Uint8Array(ph) : null, [u0, u1] = this.zoomRange(), L = u1 - u0;
-        for (let ch = 0; ch < n; ch++) {
-            const y0 = Math.floor(ch * ph / n), y1 = Math.floor((ch + 1) * ph / n), den = Math.max(1, y1 - y0 - 1);
+        const nv = this.vis(n), c0 = this.chFirst(n);
+        for (let k = 0; k < nv; k++) {
+            const ch = c0 + k, y0 = Math.floor(k * ph / nv), y1 = Math.floor((k + 1) * ph / nv), den = Math.max(1, y1 - y0 - 1);
             for (let y = y0; y < y1; y++) {
                 const j = y1 - 1 - y;
                 if (zoomed) { // frequency zoom: the visible range [u0, u1] of the axis; rows narrower than a bin interpolate between neighbouring bins
@@ -7091,7 +7105,7 @@ class Spectrogram {
             if (ns !== this.span) { this.off = Math.max(-300, Math.min(ns * .6, s + (w - xx) * ns / pw - this.tClock)); this.span = ns; this.pps = pw / ns; this.Tv = this.tClock + this.off; ch = true; } // mapping updated now: several wheel events can arrive per frame
         }
         if (ff !== 1) {
-            const n = this.channels || 1, band = Math.max(0, Math.min(n - 1, Math.floor(Math.max(0, y) * n / ph))), y0 = Math.floor(band * ph / n), y1 = Math.floor((band + 1) * ph / n), den = Math.max(1, y1 - y0 - 1);
+            const n = this.vis(this.channels || 1), band = Math.max(0, Math.min(n - 1, Math.floor(Math.max(0, y) * n / ph))), y0 = Math.floor(band * ph / n), y1 = Math.floor((band + 1) * ph / n), den = Math.max(1, y1 - y0 - 1);
             const frac = Math.max(0, Math.min(1, (y1 - 1 - y) / den)), [u0, u1] = this.zoomRange(), L = u1 - u0, us = u0 + frac * L, bc = this.config.size / 2 + 1;
             const nL = Math.max(this.scale === 'linear' ? 6 / (bc - 1) : .006, Math.min(1, L / ff));
             if (Math.abs(nL - L) > 1e-9) {
@@ -7108,9 +7122,15 @@ class Spectrogram {
         const c = this.canvas, pos = t => { const r = c.getBoundingClientRect(); return [(t.clientX - r.left) * c.width / (r.width || 1), (t.clientY - r.top) * c.height / (r.height || 1)]; };
         c.addEventListener('wheel', e => {
             if (!this.ph || c.hidden) return;
-            let dy = e.deltaY; if (e.deltaMode === 1) dy *= 40; else if (e.deltaMode === 2) dy *= 400;
+            let dy = e.deltaY; if (!dy && e.shiftKey) dy = e.deltaX; if (e.deltaMode === 1) dy *= 40; else if (e.deltaMode === 2) dy *= 400;
             e.preventDefault(); if (!dy) return;
-            const [x, y] = pos(e), z = Math.exp(-Math.max(-300, Math.min(300, dy)) * .0016);
+            const [x, y] = pos(e);
+            if ((this.channels || 1) > 3 && (e.shiftKey || (y < this.ph && x < this.leftPx()))) { // channel scroll: one channel per wheel notch
+                this.chAcc = (Math.sign(this.chAcc) === Math.sign(dy) ? this.chAcc : 0) + dy;
+                if (Math.abs(this.chAcc) >= 40) { this.setChOff(this.chFirst(this.channels || 1) + Math.sign(dy)); this.chAcc = 0; }
+                return;
+            }
+            const z = Math.exp(-Math.max(-300, Math.min(300, dy)) * .0016);
             this.zoomRegion(x, y, z, z);
         }, { passive: false });
         c.addEventListener('dblclick', () => this.resetZoom());
@@ -7128,20 +7148,26 @@ class Spectrogram {
         // Panning only moves the view (this.off, this.fz), it never seeks. A second finger cancels the pan and the pinch above takes over;
         // a finger that is not the first pointer (e.g. the other hand is dragging #lyrics/#subtitle, which sit above this canvas) is ignored.
         c.style.touchAction = 'none'; c.style.userSelect = 'none';
-        const hover = (x, y) => { c.style.cursor = !this.ph ? '' : y >= this.ph ? 'ew-resize' : x < this.leftPx() ? 'ns-resize' : 'grab'; };
+        const hover = (x, y) => { const sb = this.sbGeom(); c.style.cursor = !this.ph ? '' : sb && y < this.ph && x >= sb.x ? 'default' : y >= this.ph ? 'ew-resize' : x < this.leftPx() ? 'ns-resize' : 'grab'; };
         const pts = new Set(); let drag = null;
         c.addEventListener('pointerdown', e => {
             if (e.pointerType === 'mouse') pts.clear();
             pts.add(e.pointerId);
             if (pts.size > 1 || e.isPrimary === false) { drag = null; return; }
             if (e.button !== 0 || !this.ph || c.hidden) return;
-            const [x, y] = pos(e), n = this.channels || 1;
+            const [x, y] = pos(e), n = this.vis(this.channels || 1), sb = this.sbGeom();
+            if (sb && y < this.ph && x >= sb.x) { // scrollbar: drag the thumb, or click the track to page by 3 channels
+                if (y >= sb.ty && y <= sb.ty + sb.tl) { drag = { id: e.pointerId, sb: true, go: true, grab: y - sb.ty, x0: x, y0: y, x, y }; try { c.setPointerCapture(e.pointerId); } catch { } }
+                else this.setChOff(this.chFirst(sb.n) + (y < sb.ty ? -3 : 3));
+                return;
+            }
             drag = { id: e.pointerId, x0: x, y0: y, x, y, go: false, reg: y >= this.ph ? 'time' : x < this.leftPx() ? 'freq' : 'both', band: Math.max(0, Math.min(n - 1, Math.floor(Math.max(0, y) * n / this.ph))) };
             try { c.setPointerCapture(e.pointerId); } catch { }
         });
         c.addEventListener('pointermove', e => {
             const [x, y] = pos(e), d = drag;
             if (!d || e.pointerId !== d.id) { if (!pts.size) hover(x, y); return; }
+            if (d.sb) { this.sbDrag(y - d.grab); return; }
             if (!d.go) { if (Math.hypot(x - d.x0, y - d.y0) < 4) return; d.go = true; c.style.cursor = 'grabbing'; }
             this.panBy(x - d.x, y - d.y, d); d.x = x; d.y = y;
         });
@@ -7163,7 +7189,7 @@ class Spectrogram {
             if (off !== this.off) { this.off = off; this.Tv = this.tClock + off; this.lblDirty = true; ch = true; }
         }
         if (d.reg !== 'time' && dy && this.fz) {
-            const n = this.channels || 1, ph = this.ph, y0 = Math.floor(d.band * ph / n), y1 = Math.floor((d.band + 1) * ph / n), den = Math.max(1, y1 - y0 - 1);
+            const n = this.vis(this.channels || 1), ph = this.ph, y0 = Math.floor(d.band * ph / n), y1 = Math.floor((d.band + 1) * ph / n), den = Math.max(1, y1 - y0 - 1);
             const [u0, u1] = this.zoomRange(), L = u1 - u0, a = Math.max(0, Math.min(1 - L, u0 + dy / den * L)), b = a + L;
             if (Math.abs(a - u0) > 1e-12) { this.fz = [a < 1e-6 ? 0 : this.hzOfU(a), b > 1 - 1e-6 ? this.nyq : this.hzOfU(b)]; this.zoomDirty = true; ch = true; }
         }
@@ -7189,7 +7215,7 @@ class Spectrogram {
         return hz < 1000 ? Math.round(hz) + ' Hz' : (hz >= 9950 ? Math.round(hz / 1000) : (hz / 1000).toFixed(1)) + 'k';
     }
     yOfHz(ch, hz) {
-        const n = this.channels || 1, ph = this.ph, y0 = Math.floor(ch * ph / n), y1 = Math.floor((ch + 1) * ph / n), den = Math.max(1, y1 - y0 - 1), [u0, u1] = this.zoomRange(), u = this.uOfHz(hz);
+        const N = this.channels || 1, n = this.vis(N), k = ch - this.chFirst(N); if (k < 0 || k >= n) return null; const ph = this.ph, y0 = Math.floor(k * ph / n), y1 = Math.floor((k + 1) * ph / n), den = Math.max(1, y1 - y0 - 1), [u0, u1] = this.zoomRange(), u = this.uOfHz(hz);
         if (u < u0 - 1e-9 || u > u1 + 1e-9) return null;
         return y1 - 1 - (u - u0) / (u1 - u0) * den;
     }
@@ -7286,8 +7312,9 @@ class Spectrogram {
     drawFreqGrid(g, line, txt, w, left, ph, n, nyquist, binCount, minHz) {
         const [u0, u1] = this.zoomRange(), L = u1 - u0, lin = this.scale === 'linear', fmin = this.fz ? this.fz[0] : 0, fmax = this.fz ? this.fz[1] : nyquist;
         const hzLabel = hz => hz >= 1000 ? +(hz / 1000).toFixed(2) + ' kHz' : +hz.toFixed(1) + ' Hz';
-        for (let ch = 0; ch < n; ch++) {
-            const y0 = Math.floor(ch * ph / n), y1 = Math.floor((ch + 1) * ph / n), H = y1 - y0 - 1, yOf = hz => y1 - 1 - (this.uOfHz(hz) - u0) / L * H;
+        const nv = this.vis(n), c0 = this.chFirst(n);
+        for (let k = 0; k < nv; k++) {
+            const ch = c0 + k, y0 = Math.floor(k * ph / nv), y1 = Math.floor((k + 1) * ph / nv), H = y1 - y0 - 1, yOf = hz => y1 - 1 - (this.uOfHz(hz) - u0) / L * H;
             g.strokeStyle = '#d5d5d5'; line(0, y0 + .5, w, y0 + .5); g.fillStyle = '#fff'; txt('CH ' + (ch + 1), 3, y0 + 8);
             if (lin) { // evenly spaced Hz labels at a step that leaves >= 32 px between them
                 const steps = this.fz ? [.1, .2, .25, .5, 1, 2, 2.5, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000] : [10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000];
@@ -7410,6 +7437,7 @@ class Spectrogram {
         if (this.lblDirty) { this.lblDirty = false; this.layoutPeaks(T); }
         this.drawPeaks(g, w, left, pw, ph, T, pps);
         this.drawZoomMarks(g, w, left, ph, pps, txt);
+        this.drawChBar(g, w, left, ph, txt);
         g.strokeStyle = '#bbb';
         line(left, 0, left, ph);
         line(left, ph, w, ph);
@@ -9475,7 +9503,7 @@ class View {
         const quad = (x0, y0, z0, x1, y1, z1, col) => { for (const p of [[x0, y0, z0], [x1, y0, z0], [x1, y1, z1], [x0, y0, z0], [x1, y1, z1], [x0, y1, z1]])
             vertex(p, ...col); };
         // Source DrawScene: 268 semitone slots, 16 channel planes, 500 frames at 100 Hz.
-        let low = -60, high = 207, active = new Map();
+        const low = -60, high = 207, active = new Map(), endChannels = new Map();
         if (song !== this.lastSong || this.mirror !== this.lastMirror) {
             this.lastSong = song;
             this.lastMirror = this.mirror;
@@ -9491,28 +9519,46 @@ class View {
             if (!contact)
                 continue;
             let color = (0, hmp_rules_js_1.trackColor)(this.colors[n.ch], n.track), x = -3.365 + .025 * (k + 61);
-            if (contact.active)
+            if (contact.active) {
                 active.set(k * 16 + n.ch, color);
+                const ends = endChannels.get(k);
+                if (ends) {
+                    ends.lowest = Math.min(ends.lowest, n.ch);
+                    ends.highest = Math.max(ends.highest, n.ch);
+                } else {
+                    endChannels.set(k, { lowest: n.ch, highest: n.ch });
+                }
+            }
             const y = (0, hmp_rules_js_1.keyGeometry)(k).black ? .001 : 0;
             quad(x, -1 + (contact.y0 + 1) / 1.5 + y, contact.z, x + .025, -1 + (contact.y1 + 1) / 1.5 + y, contact.z, [...color, this.alpha[n.ch] ?? 1]);
         }
         for (let k = low; k <= high; k++) {
             const { black } = (0, hmp_rules_js_1.keyGeometry)(k), normal = k >= 0 && k < 128, base = black ? [0, 0, 0, 1] : [1, 1, 1, normal ? 1 : .1];
+            const ends = endChannels.get(k);
             for (let ch = 0; ch < 16; ch++) {
                 const c = active.get(k * 16 + ch);
                 if (!normal && !this.extended && !c)
                     continue;
-                const col = c ? [...c, 1] : base, { p, faces } = (0, hmp_rules_js_1.keySliceGeometry)(k, ch, this.upper, this.lower);
-                for (const [name, indices] of Object.entries(faces)) {
+                const { faces } = (0, hmp_rules_js_1.keySliceGeometry)(k, ch, this.upper, this.lower);
+                for (const name of Object.keys(faces)) {
                     // Interior channel boundaries need no duplicate coplanar faces.
                     if (name === 'front' && ch !== 15 && (normal || this.extended || active.has(k * 16 + ch + 1)))
                         continue;
                     if (name === 'back' && ch !== 0 && (normal || this.extended || active.has(k * 16 + ch - 1)))
                         continue;
+                    let faceColor = c;
+                    if (ends && (normal || this.extended)) {
+                        // The default camera faces the positive-Z 'back' geometry at channel 0.
+                        if (name === 'back')
+                            faceColor = active.get(k * 16 + ends.lowest);
+                        else if (name === 'front')
+                            faceColor = active.get(k * 16 + ends.highest);
+                    }
+                    const col = faceColor ?? base;
                     const shade = name === 'top' ? 1 : name === 'bottom' ? .75 : .88;
                     for (const q of (0, hmp_rules_js_1.keyFaceQuads)(k, ch, this.upper, this.lower, name))
                         for (const i of [0, 1, 2, 0, 2, 3])
-                            vertex(q[i], col[0] * shade, col[1] * shade, col[2] * shade, col[3]);
+                            vertex(q[i], col[0] * shade, col[1] * shade, col[2] * shade, col[3] ?? 1);
                 }
             }
         }

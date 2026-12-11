@@ -78,7 +78,7 @@ function layout(section,styles){
  check(width>0&&height>0&&width<=216000&&height<=216000,'Page size budget');
  const left=num(margin,'left'),top=num(margin,'top')+num(margin,'header'),right=num(margin,'right'),bottom=num(margin,'bottom')+num(margin,'footer');
  check(left>=0&&top>=0&&right>=0&&bottom>=0&&left+right<width&&top+bottom<height,'Invalid page margins');
- const ops=[],warnings=new Set(['저장된 줄 좌표 기반 부분 조판','글꼴 대체·자간·양쪽 정렬의 시각적 차이 가능','래스터 PDF: 검색·텍스트 선택 미지원']);
+ const ops=[],warnings=new Set(['Partial layout based on saved line positions','Fonts, letter spacing and justified text may look slightly different','Image-based PDF: search and text selection not supported']);
  let count=0,tableCount=0,lastY=-1,pageNumber=1;
  const add=op=>ops.push({...op,pageNumber});
  const rect=(x,y,w,h)=>({x:x*U,y:y*U,w:w*U,h:h*U});
@@ -160,7 +160,7 @@ function layout(section,styles){
     const line={...ls[1],a:{...ls[1].a,textpos:'0'}};
     const pseudo={...p,children:[...kids(p,'run'),{...child(p,'linesegarray'),children:[line]}]};
     paragraph(pseudo,left,top);
-    warnings.add('표 다음 줄의 저장 좌표 초기화로 다음 쪽 추정 (실제 페이지 수 미검증)');
+    warnings.add('Next page estimated after resetting saved line positions at a table (actual page count not verified)');
    }
   }else{
    if(textRuns(p).some(r=>r.text.trim())){const y=num(ls[0],'vertpos');check(y>=lastY,'Page reset unsupported');lastY=y}

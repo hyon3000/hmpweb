@@ -6,7 +6,7 @@ import {readHwpRegion,openHwpRegion} from './hwp-region.mjs';
 let doc=null,layout=null,busy=false,regionFile=null,regionSession=null,metrics=null;
 const MAXFILE=8*1024*1024,MAXSVG=8*1024*1024;
 export const MAX_SMALL_HWP_BYTES=MAXFILE;
-export function checkSmallFile(file){if(!file||!Number.isSafeInteger(file.size)||file.size<1||file.size>MAXFILE)throw new Error('본문 엔진은 전체 파싱 방식이므로 8MiB 이하에서만 사용합니다.');}
+export function checkSmallFile(file){if(!file||!Number.isSafeInteger(file.size)||file.size<1||file.size>MAXFILE)throw new Error('The document view only works for files up to 8 MiB because it reads the whole file.');}
 self.onmessage=async ({data:m})=>{
  if(busy){self.postMessage({id:m.id,error:'Worker busy'});return}
  busy=true;
