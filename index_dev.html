@@ -4,7 +4,7 @@
 if(!('serviceWorker' in navigator)||!globalThis.isSecureContext)return;
 navigator.serviceWorker.register('hmp-coi-sw.js',{scope:location.pathname}).then(()=>navigator.serviceWorker.ready).then(()=>{
 let tried=false;try{tried=sessionStorage.getItem(k)==='1';sessionStorage.setItem(k,'1')}catch{tried=true}
-if(!tried)location.reload();}).catch(e=>console.warn('HMP isolation service worker unavailable:',e));})();</script><title>HMP Web v116 — midi/media player</title><style>*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}body{display:flex;flex-direction:column;background:#f0f0f0;color:#111;font:12px 'Segoe UI',Tahoma,Arial,sans-serif}button,input,select{font:inherit;color:inherit}button{border:1px solid #999;background:linear-gradient(#fdfdfd,#e5e5e5);border-radius:2px;padding:3px 9px;min-height:24px;cursor:pointer;white-space:nowrap}button:hover:not(:disabled){background:#e5f1fb;border-color:#0078d7}button:active:not(:disabled){background:#cce4f7}button:disabled{color:#888;cursor:default}button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid #0078d7;outline-offset:1px}input[type=number]{width:76px}input[type=number],select{height:24px;border:1px solid #999;background:#fff;padding:2px 4px}input[type=checkbox]{vertical-align:middle;margin:0 3px 0 0}input[type=color]{width:42px;height:24px;padding:2px;border:1px solid #999;background:#eee;vertical-align:middle}.titlebar{height:30px;flex:none;display:flex;align-items:center;gap:7px;background:#fff;padding:0 8px;border-bottom:1px solid #d0d0d0;font-size:12px}.titlebar button{margin-left:auto;border:0;background:transparent;font-size:17px}.appicon{color:#174a91;font-weight:bold;font-size:17px}.menubar{display:flex;position:relative;z-index:5;flex:none;height:25px;align-items:stretch;background:#f5f5f5;border-bottom:1px solid #aaa;padding-left:3px}.menu{position:relative}.menu summary{list-style:none;padding:5px 10px;cursor:default;line-height:14px}.menu summary::-webkit-details-marker{display:none}.menu[open] summary,.menu summary:hover{background:#cce4f7}.popup{position:absolute;left:0;top:100%;min-width:215px;padding:3px;background:#f5f5f5;border:1px solid #999;box-shadow:2px 3px 6px #0005;display:grid;gap:0;z-index:10}.popup button,.popup a{display:flex;justify-content:space-between;text-align:left;text-decoration:none;color:inherit;min-height:23px;border:0;background:none;padding:4px 10px 4px 20px;border-radius:0;gap:12px}.popup button:hover,.popup a:hover{background:#cce4f7}.popup hr{border:0;border-top:1px solid #ccc;margin:3px 2px 3px 18px}.popup label{padding:3px 6px;display:flex;gap:5px;align-items:center}.popup select{max-width:155px}.popup kbd{font:inherit;color:#555}main{position:relative;flex:1;min-height:0;background:#000 center/cover}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}#stage{--t1:#e4e6ea;--t2:#d9c09b;--t3:#7f8590;--t4:#767c87;--rule:rgba(255,255,255,.18);--sh:0 1px 3px rgba(0,0,0,.85),0 0 10px rgba(0,0,0,.45)}#stage:has(#sheet:not([hidden])){--t1:#272b33;--t2:#85571a;--t3:#656b76;--t4:#6e747f;--rule:rgba(0,0,0,.2);--sh:0 0 3px #fff,0 0 9px #fff}#info,#error,#lyrics{position:absolute;pointer-events:none}#lyrics{color:white;text-shadow:0 1px 2px black;bottom:12px;left:0;max-width:96%;white-space:pre-wrap}#info,#error{font-family:'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;line-height:18px;background:none;text-shadow:var(--sh)}#info{top:7px;left:8px;font-size:13px;letter-spacing:.025em;color:var(--t1)}#error{top:27px;left:8px;font-size:12px;letter-spacing:.03em;color:var(--t2)}#stage.idle{display:flex;flex-direction:column;align-items:center;justify-content:center;justify-content:safe center;padding:0 32px 5vh;text-align:center}#stage.idle:has(#scene:not([hidden])){padding-bottom:calc((100vh - 120px)*.36)}#stage.idle #info,#stage.idle #error,#stage.idle #start-note{position:relative;top:auto;left:auto;z-index:3;margin:0;max-width:640px}#stage.idle #info{order:1;font-weight:300;font-size:clamp(20px,2.7vw,30px);line-height:1.3;letter-spacing:.045em}#stage.idle #error{order:2;margin-top:10px;font-size:12.5px;line-height:1.5;letter-spacing:.1em}#stage.idle #error:empty{display:none}#stage.idle #start-note{order:3;margin-top:30px}#lyrics.sheet-info:empty{background:none;padding:0}#start-note{max-width:600px;font:13px/1.9 'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;letter-spacing:.02em;color:var(--t3);text-shadow:var(--sh);pointer-events:none}#start-note::before{content:'';display:block;width:44px;height:1px;margin:0 auto 22px;background:var(--rule)}#start-note>span{display:block;margin-top:12px;font-size:11.5px!important;line-height:1.7;color:var(--t4)}footer{flex:none;background:#f0f0f0;border-top:1px solid #aaa}.transport,.statusbar{display:flex;align-items:center;gap:4px;padding:4px 5px;flex-wrap:wrap}.transport button{min-width:37px}#seek{flex:1;min-width:90px;margin:0 5px;accent-color:#666}#clock{font-variant-numeric:tabular-nums;white-space:nowrap}.statusbar{border-top:1px solid #ccc;padding:3px 5px}.statusbar span{flex:1;min-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#load-progress{flex:1 1 0;width:auto;min-width:120px}dialog progress{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:6px 0}#recording-dialog{min-width:min(420px,calc(100vw - 16px))}.statusbar button{min-height:22px;padding:2px 8px}dialog{border:1px solid #777;background:#f0f0f0;color:#111;padding:0;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);width:max-content;box-shadow:0 5px 20px #0005}dialog::backdrop{background:#0003}.caption{background:#fff;display:flex;align-items:center;justify-content:space-between;padding:4px 8px;border-bottom:1px solid #ccc;font-size:12px}.caption button{background:transparent;border:0;font-size:17px;padding:0 5px}.dialogbody{padding:10px 12px;overflow:auto}.settingrow{display:flex;align-items:center;gap:6px;margin:4px 0;flex-wrap:wrap}.settingrow>span:first-child,.settingrow>label:first-child:not(:only-child){min-width:110px}.inset{display:block;border:1px solid #aaa;border-top-color:#777;background:#fff;padding:4px;min-width:130px;flex:1;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dialogbottom{display:flex;align-items:center;gap:8px;margin-top:9px;flex-wrap:wrap}.dialogbottom button:last-child{margin-left:auto;min-width:78px}.camera-grid{display:grid;grid-template-columns:repeat(6,minmax(46px,1fr));gap:5px}.camera-grid label{display:flex;flex-direction:column;text-align:center;gap:2px}.camera-grid input{width:100%}.mixer-grid{display:grid;grid-template-columns:repeat(2,minmax(170px,1fr));gap:5px 16px}.mixer-grid label,.playglobal label{display:flex;align-items:center;justify-content:space-between;gap:5px}.playglobal{display:grid;grid-template-columns:1fr 1fr;gap:5px 16px;margin-top:10px}fieldset{border:1px solid #aaa;margin:7px 0;padding:5px 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}legend{padding:0 4px}#settings{width:540px}#graphic{width:420px}#playsettings{width:690px}#guide{width:480px}@media(max-width:540px){.camera-grid{grid-template-columns:repeat(3,1fr)}.mixer-grid,.playglobal{grid-template-columns:1fr}.transport button{padding:3px 6px}.popup{min-width:180px}.menu:last-child .popup{left:auto;right:0}}
+if(!tried)location.reload();}).catch(e=>console.warn('HMP isolation service worker unavailable:',e));})();</script><title>HMP Web v117 — midi/media player</title><style>*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}body{display:flex;flex-direction:column;background:#f0f0f0;color:#111;font:12px 'Segoe UI',Tahoma,Arial,sans-serif}button,input,select{font:inherit;color:inherit}button{border:1px solid #999;background:linear-gradient(#fdfdfd,#e5e5e5);border-radius:2px;padding:3px 9px;min-height:24px;cursor:pointer;white-space:nowrap}button:hover:not(:disabled){background:#e5f1fb;border-color:#0078d7}button:active:not(:disabled){background:#cce4f7}button:disabled{color:#888;cursor:default}button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid #0078d7;outline-offset:1px}input[type=number]{width:76px}input[type=number],select{height:24px;border:1px solid #999;background:#fff;padding:2px 4px}input[type=checkbox]{vertical-align:middle;margin:0 3px 0 0}input[type=color]{width:42px;height:24px;padding:2px;border:1px solid #999;background:#eee;vertical-align:middle}.titlebar{height:30px;flex:none;display:flex;align-items:center;gap:7px;background:#fff;padding:0 8px;border-bottom:1px solid #d0d0d0;font-size:12px}.titlebar button{margin-left:auto;border:0;background:transparent;font-size:17px}.appicon{color:#174a91;font-weight:bold;font-size:17px}.menubar{display:flex;position:relative;z-index:5;flex:none;height:25px;align-items:stretch;background:#f5f5f5;border-bottom:1px solid #aaa;padding-left:3px}.menu{position:relative}.menu summary{list-style:none;padding:5px 10px;cursor:default;line-height:14px}.menu summary::-webkit-details-marker{display:none}.menu[open] summary,.menu summary:hover{background:#cce4f7}.popup{position:absolute;left:0;top:100%;min-width:215px;padding:3px;background:#f5f5f5;border:1px solid #999;box-shadow:2px 3px 6px #0005;display:grid;gap:0;z-index:10}.popup button,.popup a{display:flex;justify-content:space-between;text-align:left;text-decoration:none;color:inherit;min-height:23px;border:0;background:none;padding:4px 10px 4px 20px;border-radius:0;gap:12px}.popup button:hover,.popup a:hover{background:#cce4f7}.popup hr{border:0;border-top:1px solid #ccc;margin:3px 2px 3px 18px}.popup label{padding:3px 6px;display:flex;gap:5px;align-items:center}.popup select{max-width:155px}.popup kbd{font:inherit;color:#555}main{position:relative;flex:1;min-height:0;background:#000 center/cover}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}#stage{--t1:#e4e6ea;--t2:#d9c09b;--t3:#7f8590;--t4:#767c87;--rule:rgba(255,255,255,.18);--sh:0 1px 3px rgba(0,0,0,.85),0 0 10px rgba(0,0,0,.45)}#stage:has(#sheet:not([hidden])){--t1:#272b33;--t2:#85571a;--t3:#656b76;--t4:#6e747f;--rule:rgba(0,0,0,.2);--sh:0 0 3px #fff,0 0 9px #fff}#info,#error,#lyrics{position:absolute;pointer-events:none}#lyrics{color:white;text-shadow:0 1px 2px black;bottom:12px;left:0;max-width:96%;white-space:pre-wrap}#info,#error{font-family:'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;line-height:18px;background:none;text-shadow:var(--sh)}#info{top:7px;left:8px;font-size:13px;letter-spacing:.025em;color:var(--t1)}#error{top:27px;left:8px;font-size:12px;letter-spacing:.03em;color:var(--t2)}#stage.idle{display:flex;flex-direction:column;align-items:center;justify-content:center;justify-content:safe center;padding:0 32px 5vh;text-align:center}#stage.idle:has(#scene:not([hidden])){padding-bottom:calc((100vh - 120px)*.36)}#stage.idle #info,#stage.idle #error,#stage.idle #start-note{position:relative;top:auto;left:auto;z-index:3;margin:0;max-width:640px}#stage.idle #info{order:1;font-weight:300;font-size:clamp(20px,2.7vw,30px);line-height:1.3;letter-spacing:.045em}#stage.idle #error{order:2;margin-top:10px;font-size:12.5px;line-height:1.5;letter-spacing:.1em}#stage.idle #error:empty{display:none}#stage.idle #start-note{order:3;margin-top:30px}#lyrics.sheet-info:empty{background:none;padding:0}#start-note{max-width:600px;font:13px/1.9 'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;letter-spacing:.02em;color:var(--t3);text-shadow:var(--sh);pointer-events:none}#start-note::before{content:'';display:block;width:44px;height:1px;margin:0 auto 22px;background:var(--rule)}#start-note>span{display:block;margin-top:12px;font-size:11.5px!important;line-height:1.7;color:var(--t4)}footer{flex:none;background:#f0f0f0;border-top:1px solid #aaa}.transport,.statusbar{display:flex;align-items:center;gap:4px;padding:4px 5px;flex-wrap:wrap}.transport button{min-width:37px}#seek{flex:1;min-width:90px;margin:0 5px;accent-color:#666}#clock{font-variant-numeric:tabular-nums;white-space:nowrap}.statusbar{border-top:1px solid #ccc;padding:3px 5px}.statusbar span{flex:1;min-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#load-progress{flex:1 1 0;width:auto;min-width:120px}dialog progress{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:6px 0}#recording-dialog{min-width:min(420px,calc(100vw - 16px))}.statusbar button{min-height:22px;padding:2px 8px}dialog{border:1px solid #777;background:#f0f0f0;color:#111;padding:0;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);width:max-content;box-shadow:0 5px 20px #0005}dialog::backdrop{background:#0003}.caption{background:#fff;display:flex;align-items:center;justify-content:space-between;padding:4px 8px;border-bottom:1px solid #ccc;font-size:12px}.caption button{background:transparent;border:0;font-size:17px;padding:0 5px}.dialogbody{padding:10px 12px;overflow:auto}.settingrow{display:flex;align-items:center;gap:6px;margin:4px 0;flex-wrap:wrap}.settingrow>span:first-child,.settingrow>label:first-child:not(:only-child){min-width:110px}.inset{display:block;border:1px solid #aaa;border-top-color:#777;background:#fff;padding:4px;min-width:130px;flex:1;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dialogbottom{display:flex;align-items:center;gap:8px;margin-top:9px;flex-wrap:wrap}.dialogbottom button:last-child{margin-left:auto;min-width:78px}.camera-grid{display:grid;grid-template-columns:repeat(6,minmax(46px,1fr));gap:5px}.camera-grid label{display:flex;flex-direction:column;text-align:center;gap:2px}.camera-grid input{width:100%}.mixer-grid{display:grid;grid-template-columns:repeat(2,minmax(170px,1fr));gap:5px 16px}.mixer-grid label,.playglobal label{display:flex;align-items:center;justify-content:space-between;gap:5px}.playglobal{display:grid;grid-template-columns:1fr 1fr;gap:5px 16px;margin-top:10px}fieldset{border:1px solid #aaa;margin:7px 0;padding:5px 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}legend{padding:0 4px}#settings{width:540px}#graphic{width:420px}#playsettings{width:690px}#guide{width:480px}@media(max-width:540px){.camera-grid{grid-template-columns:repeat(3,1fr)}.mixer-grid,.playglobal{grid-template-columns:1fr}.transport button{padding:3px 6px}.popup{min-width:180px}.menu:last-child .popup{left:auto;right:0}}
 
 /* Explicit visibility and native file activation, independent of module startup. */
 .menu:not([open])>.popup{display:none}.menubar{z-index:100}.popup{z-index:101}.native-file{position:fixed;width:1px;height:1px;opacity:0;clip-path:inset(50%);pointer-events:none;overflow:hidden}.popup label.file-command{display:flex;justify-content:space-between;padding:4px 10px 4px 20px;min-height:23px;cursor:pointer}.file-command:hover{background:#cce4f7}.transport-open{display:inline-flex;align-items:center;justify-content:center;min-height:24px;border:1px solid #999;border-radius:2px;padding:3px 9px;background:linear-gradient(#fdfdfd,#e5e5e5);cursor:pointer}.transport-open:hover{background:#e5f1fb;border-color:#0078d7}
@@ -34,7 +34,7 @@ dialog>.caption,#hmp-note{cursor:move;touch-action:none;user-select:none;-webkit
 #corner-cover{position:absolute;right:12px;top:12px;width:clamp(64px,12vw,150px);height:auto;max-height:24%;object-fit:contain;z-index:2;pointer-events:none;border:1px solid #555;box-shadow:0 2px 8px #0008}#corner-cover[hidden]{display:none!important}
 button[hidden]{display:none!important}</style></head>
 <body>
-<header class="titlebar"><span class="appicon">♫</span><span>HMP Web v116 — midi/media player</span><button id="fullscreen" title="Full screen" aria-label="Full screen">□</button></header>
+<header class="titlebar"><span class="appicon">♫</span><span>HMP Web v117 — midi/media player</span><button id="fullscreen" title="Full screen" aria-label="Full screen">□</button></header>
 <nav class="menubar" aria-label="Main menu">
 <details class="menu"><summary><u>F</u>ile</summary><div class="popup"><label class="file-command" for="midi">Open… <kbd>Ctrl+O</kbd></label><label class="file-command" for="music-folder">Open Folder…</label><label class="file-command" for="reverse-recording">Transcribe Audio to MIDI…</label><button id="make-mr" hidden>Make MR (remove vocals)…</button><button id="save-lrc" hidden>Save lyrics (.lrc)…</button><button id="fileplaylist" data-dialog="playlist" aria-haspopup="dialog" aria-controls="playlist">Playlist…</button><hr><label>Recent <select id="recent"><option value="">Select</option></select></label><button id="clearrecent">Clear All</button><hr><button data-click="wav" hidden>Save WAV…</button><button id="score-pdf" hidden disabled>Save Score PDF…</button><button data-dialog="metadata">File Information…</button></div></details>
 <details class="menu"><summary><u>P</u>lay</summary><div class="popup"><button data-key="KeyP">Play <kbd>1</kbd></button><button data-key="KeyA">Pause <kbd>2</kbd></button><button data-click="stop">Stop <kbd>3</kbd></button><button data-click="replay">Replay <kbd>4</kbd></button><hr><button data-key="ArrowUp">Volume Up <kbd>5</kbd></button><button data-key="ArrowDown">Volume Down <kbd>6</kbd></button><button data-click="forward">Skip Forward <kbd>7</kbd></button><button data-click="back">Skip Back <kbd>8</kbd></button><hr><button data-key="Digit9">Pitch Up <kbd>9</kbd></button><button data-key="Digit0">Pitch Down <kbd>0</kbd></button><button data-key="Minus">Speed Up <kbd>-</kbd></button><button data-key="Equal">Speed Down <kbd>=</kbd></button><hr><button id="bookmark-add">Add Bookmark</button><button data-dialog="bookmarks">Bookmarks…</button><hr><button data-click="resetplay">Reset</button><button data-dialog="playsettings">Settings… <kbd>Tab</kbd></button></div></details>
@@ -45,7 +45,7 @@ button[hidden]{display:none!important}</style></head>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><filter id="video-gamma-filter" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR type="gamma" amplitude="1" exponent="1" offset="0"/><feFuncG type="gamma" amplitude="1" exponent="1" offset="0"/><feFuncB type="gamma" amplitude="1" exponent="1" offset="0"/></feComponentTransfer></filter></defs></svg><main id="stage" class="idle"><canvas id="scene" hidden></canvas><section id="sheet"><div id="sheet-score"></div><div id="sheet-lyrics" hidden></div></section><canvas id="spectrum" hidden></canvas><img id="corner-cover" hidden alt="Album cover"><video id="video" hidden playsinline preload="metadata"></video><div id="info">Select a media file.</div><div id="start-note">This is a static web page.<br>Your files are processed on this computer and are never uploaded.<br>Once the page is open, playback keeps working without a network connection.<br><span style="font-size:12px">(AI features download their models from this site on first use. The optional lyrics feature downloads a speech model (about 760 MB) once from Hugging Face; your audio still never leaves this computer.)</span></div><div id="lyrics"></div><div id="subtitle" hidden></div><div id="error" role="status"></div><div id="mev-warning" role="status" hidden>High MIDI event density — select Wave Based Internal under MIDI output device if playback stutters.</div></main>
 <footer><div class="transport"><label class="file-command transport-open" for="midi">Open</label><button id="play">Play</button><button id="stop">Stop</button><button id="replay">Replay</button><button id="back">&lt;&lt;</button><button id="forward">&gt;&gt;</button><button id="next">Next</button><button id="playlistbutton">Playlist</button><button data-dialog="bookmarks">Bookmarks</button><input id="seek" aria-label="Position" type="range" min="0" max="1" step=".01" value="0"><span id="clock">0:00 / 0:00</span></div><div class="statusbar"><span id="file-status">Starting Media Player…</span><progress id="load-progress" max="100" value="0" hidden aria-label="Loading progress"></progress><button id="pcm" disabled>PCM Play</button><button id="wav" hidden disabled>Export WAV</button><button id="cancelwav" disabled>Cancel conversion</button></div></footer>
 <dialog id="settings"><div class="caption">Settings <button data-close aria-label="Close">×</button></div><div class="dialogbody" id="subtitle-settings" style="padding-bottom:0"><div class="settingrow"><label for="subtitle-offset">Subtitle offset</label><input id="subtitle-offset" type="number" step="0.1" value="0" style="width:90px" title="Seconds. Positive shows subtitles later, negative earlier."> s <button id="subtitle-offset-apply" type="button" disabled title="Shift the timing of the subtitle file linked to the current media and reset the offset to 0. Saves into the original file when the browser allows it; otherwise downloads a corrected copy with the same name.">Apply to subtitle file</button> <button id="subtitle-offset-undo" type="button" hidden title="Put the previous subtitle timing back">Undo</button></div><div id="subtitle-offset-note" role="status" hidden style="color:#555;margin:-2px 0 8px;white-space:normal"></div></div><div class="dialogbody" id="hud-settings" style="padding-bottom:0"><fieldset><legend>Stage text</legend><label><input type="checkbox" id="hud-time" checked> Playback time</label><label><input type="checkbox" id="hud-count" checked> Note count</label><label title="Notes per second (NPS): note-ons during the last second of playback, at the current speed"><input type="checkbox" id="hud-density" checked> Note density</label></fieldset><p style="margin:4px 0 8px;color:#555">Drag the time or subtitle text on the stage to move it. Note count and density apply to MIDI files.</p></div><div class="dialogbody" id="midi-settings"><div class="settingrow"><label for="transcription-backend">Transcription backend</label><select id="transcription-backend"><option value="gpu" selected>WebGPU JSEP (required)</option><option value="native">WebGPU native (required)</option><option value="cpu">WASM CPU</option></select></div><p style="margin:4px 0 8px;color:#555">WebGPU mode stops on GPU failure instead of switching the entire model to CPU. Some individual operators may still use CPU.</p><div class="settingrow"><label for="midi-file-cache">MIDI File Cache</label><select id="midi-file-cache"><option value="500">500 MiB</option><option value="1024" selected>1 GiB</option><option value="2048">2 GiB</option><option value="4096">4 GiB</option><option value="8192">8 GiB</option><option value="16384">16 GiB</option><option value="custom">Custom</option></select><label id="midi-cache-custom-row" hidden><input id="midi-cache-custom" type="number" min="16" max="65536" step="1" value="1024" aria-label="Custom MIDI file cache in MiB"> MiB</label></div><p style="margin:4px 0 8px;color:#555">File cache cap, allocated as needed. Direct WAV workers share this allowance. Changes apply to new MIDI jobs; reopen a MIDI to refresh active readers.</p><div class="settingrow"><label><input type="checkbox" id="score-chords" checked> Show chord symbols (Sheet)</label></div><div class="settingrow"><label for="notation-details-threshold">Skip Notation Details Threshold</label><input id="notation-details-threshold" type="number" min="50000" step="1" value="50000" style="width:140px"> notes / measure</div><p style="margin:4px 0 8px;color:#555">Skip ornament and articulation inference, ties and detailed notation at or above this note count. Minimum 50,000; no fixed maximum. Rebuilds the current score only.</p><fieldset id="vocal-settings"><legend>Singing voice (DiffSinger basic)</legend><div class="settingrow"><label><input type="checkbox" id="vocal-enabled"> Enable CHiAKi singing</label></div><p id="vocal-download-help" style="margin:4px 0 8px;line-height:1.5;color:#444">Vocal: CHiAKi v1.8 (DiffSinger). Model files are HMP companion assets and are downloaded only when singing is actually rendered or the test button is pressed. <a href="assets/chiaki/legal/terms.txt" target="_blank" rel="noopener">Terms of use</a> · <a href="https://huggingface.co/chiakic/chiaki-diffsinger" target="_blank" rel="noopener">Official voicebank</a>.</p><div class="settingrow"><label>Lyric language <select id="vocal-language"><option value="auto">Auto</option><option value="ko">Korean</option><option value="zh">Chinese</option><option value="ja">Japanese</option><option value="en">English</option></select></label><label>Melody channel <select id="vocal-channel"><option value="-1">Auto</option><option value="0">1</option><option value="1">2</option><option value="2">3</option><option value="3">4</option><option value="4">5</option><option value="5">6</option><option value="6">7</option><option value="7">8</option><option value="8">9</option><option value="10">11</option><option value="11">12</option><option value="12">13</option><option value="13">14</option><option value="14">15</option><option value="15">16</option></select></label></div><p><a href="https://huggingface.co/chiakic/chiaki-diffsinger" target="_blank" rel="noopener">Official CHiAKi voicebank</a></p><div class="settingrow"><label>Attach lyrics to current MIDI <input id="vocal-lyrics-file" type="file" accept=".lrc,.srt,.smi,.sami,.vtt,.ass,.ssa"></label></div><div class="settingrow"><button id="vocal-align" type="button">Preview lyric-to-note mapping</button><button id="vocal-test" type="button">Test voicebank / play sample</button></div><p id="vocal-status" role="status">Singing disabled</p><pre id="vocal-alignment" style="max-height:150px;overflow:auto;white-space:pre-wrap;font-size:11px" hidden></pre></fieldset><div class="settingrow"><span>Soundfont</span><output id="sfname" class="inset">Default GM</output><label class="file-command transport-open" for="sf">Browse</label><button id="clearfont">Erase</button></div><div class="settingrow"><label for="tuning">Temperament</label><select id="tuning"><option value="equal">Equal</option><option value="pyth">Pythagorean tuning</option><option value="just">Just intonation</option></select><label><input id="autoTuning" type="checkbox"> auto modulation</label></div><div class="settingrow"><label for="reference">Tuning frequency</label><input id="reference" type="number" min="20" max="2000" value="440"> Hz</div><div class="settingrow"><label for="rate">Sampling rate</label><select id="rate"><option>22050</option><option selected>44100</option><option>48000</option><option>96000</option></select></div><div class="settingrow"><label for="midioutput">MIDI output device</label><select id="midioutput"><option value="">Wave Based Internal</option><option value="internal-mev" selected>MIDI Event Based Internal</option></select><button id="midiaccess">Browse</button></div><p id="midistatus" role="status" aria-live="polite" style="margin:4px 0;max-width:520px;overflow-wrap:anywhere">MIDI Event Based Internal and Wave Based Internal need no MIDI permission. Browse discovers external devices.</p><div class="settingrow"><label for="midi-stereo-mode">MIDI channels</label><select id="midi-stereo-mode"><option value="auto" selected>Auto (stereo / large MIDI mono)</option><option value="stereo">Stereo (SF2 Pan)</option><option value="mono">Mono (performance)</option></select></div><div class="settingrow"><label for="wavchannels">WAV channels</label><select id="wavchannels"><option value="1">Mono (WASM)</option><option value="2" selected>Stereo (SF2 Pan)</option></select></div><div class="dialogbottom"><label><input id="mirror" type="checkbox"> mirror mode</label><label><input id="reverse" type="checkbox"> reverse</label><button data-close>Close</button></div></div><div class="dialogbody" id="stft-settings" hidden><div class="settingrow"><label><input type="checkbox" id="mr-detect" checked> Detect vocals for “Make MR” (downloads the 126 MB HT-Demucs model once)</label></div><div class="settingrow"><label><input type="checkbox" id="audio-analysis" checked> Show chords, key and BPM (detected from FFT)</label></div><div class="settingrow"><label for="stftsize">STFT window size</label><select id="stftsize"><option>256</option><option>512</option><option>1024</option><option selected>2048</option><option>4096</option><option>8192</option><option>16384</option><option>32768</option></select> samples</div><div class="settingrow"><label for="stftoverlap">Overlap</label><input id="stftoverlap" type="number" min="0" max="95" step="0.5" value="75" required> %</div><div class="dialogbottom"><button data-close>Close</button></div></div></dialog>
-<dialog id="graphic"><div class="caption">Graphic <button data-close aria-label="Close">×</button></div><div class="dialogbody"><div id="midi-graphic-mode" class="settingrow"><label for="graphic-mode">Mode</label><select id="graphic-mode"><option value="fall">3D Fall</option><option value="sheet" selected>Sheet</option><option value="spectrogram">Spectrogram</option></select></div><div id="spectrum-scale-row" class="settingrow" style="display:none"><label for="spectrum-scale">Spectrogram frequency axis</label><select id="spectrum-scale"><option value="log" selected>Log scale</option><option value="linear">Linear scale</option></select></div><fieldset id="sheet-staff-groups"><legend>Sheet staff groups</legend><div style="width:100%">Group order: 1–16. Same group and clef share a staff. CH 10 is percussion.</div><div class="staff-group-grid" id="staff-group-grid"></div><button type="button" id="staff-group-default">Same group (except CH 10)</button><button type="button" id="staff-group-separate">Separate groups</button><button type="button" id="staff-group-apply">Apply groups</button></fieldset><div id="video-color-controls" hidden><fieldset><legend>Video color</legend><label>Brightness <input id="video-brightness" type="range" min="0" max="200" value="100" step="1"></label><output id="video-brightness-value">100</output><label>Contrast <input id="video-contrast" type="range" min="0" max="200" value="100" step="1"></label><output id="video-contrast-value">100</output><label>Saturation <input id="video-saturation" type="range" min="0" max="200" value="100" step="1"></label><output id="video-saturation-value">100</output><label>Gamma <input id="video-gamma" type="range" min="0.2" max="3" value="1" step="0.05"></label><output id="video-gamma-value">1</output><label>Hue <input id="video-hue" type="range" min="-180" max="180" value="0" step="1"></label><output id="video-hue-value">0</output><button id="video-color-reset" type="button">Reset color</button></fieldset></div><div id="fall-controls" hidden><div id="camera" class="camera-grid"></div><div class="settingrow"><span>position</span><button id="angle">up</button><button id="front">front</button><button id="reset">Reset</button></div><div class="settingrow"><label><input id="extended" type="checkbox"> view extend keyboard</label><label>Display time <input id="span" type="number" min="1" max="15" step="0.5" value="15"></label></div><fieldset><legend>block color</legend><label>channel <select id="channel"></select></label><label>RGB <input id="color" type="color" value="#88aaff"></label></fieldset></div><fieldset><legend>text color / font</legend><label>RGB <input id="textcolor" type="color" value="#ffffff"></label><label>size <input id="textsize" type="number" min="8" max="60" value="16"></label><label><input id="textbold" type="checkbox"> bold</label><label><input id="textitalic" type="checkbox"> italic</label><div class="settingrow"><label>text direction <select id="textdirection"><option value="horizontal-tb">horizontal</option><option value="vertical-rl">vertical</option></select></label></div><label title="Playback text: drag it on the stage to move it">time x(%) <input id="textx" type="number" min="0" max="100" step="0.1" value="2"></label><label>time y(%) <input id="texty" type="number" min="0" max="100" step="0.1" value="85"></label><span class="subpos"><label title="Subtitle text: drag it on the stage to move it. Empty = below the time text">subtitle x(%) <input id="subx" type="number" min="0" max="100" step="0.1" placeholder="auto"></label><label>subtitle y(%) <input id="suby" type="number" min="0" max="100" step="0.1" placeholder="auto"></label><button id="subpos-auto" type="button" title="Put the subtitle back below the time text">auto</button></span></fieldset><div class="dialogbottom"><button id="save">Save settings</button><button id="restore">Restore</button><button data-close>close</button></div></div></dialog>
+<dialog id="graphic"><div class="caption">Graphic <button data-close aria-label="Close">×</button></div><div class="dialogbody"><div id="midi-graphic-mode" class="settingrow"><label for="graphic-mode">Mode</label><select id="graphic-mode"><option value="fall">3D Fall</option><option value="sheet" selected>Sheet</option><option value="spectrogram">Spectrogram</option></select></div><div id="spectrum-scale-row" class="settingrow" style="display:none"><label for="spectrum-scale">Spectrogram frequency axis</label><select id="spectrum-scale"><option value="log" selected>Log scale</option><option value="linear">Linear scale</option></select><div class="settingrow" style="flex-basis:100%"><label><input id="spectrum-peaks" type="checkbox"> Peak detection</label></div><div class="settingrow" style="flex-basis:100%"><label for="spectrum-peak-label">Peak label</label><select id="spectrum-peak-label" disabled><option value="freq" selected>Frequency (440 Hz, 1.2k)</option><option value="note">Key name (A4, C#5)</option></select></div></div><fieldset id="sheet-staff-groups"><legend>Sheet staff groups</legend><div style="width:100%">Group order: 1–16. Same group and clef share a staff. CH 10 is percussion.</div><div class="staff-group-grid" id="staff-group-grid"></div><button type="button" id="staff-group-default">Same group (except CH 10)</button><button type="button" id="staff-group-separate">Separate groups</button><button type="button" id="staff-group-apply">Apply groups</button></fieldset><div id="video-color-controls" hidden><fieldset><legend>Video color</legend><label>Brightness <input id="video-brightness" type="range" min="0" max="200" value="100" step="1"></label><output id="video-brightness-value">100</output><label>Contrast <input id="video-contrast" type="range" min="0" max="200" value="100" step="1"></label><output id="video-contrast-value">100</output><label>Saturation <input id="video-saturation" type="range" min="0" max="200" value="100" step="1"></label><output id="video-saturation-value">100</output><label>Gamma <input id="video-gamma" type="range" min="0.2" max="3" value="1" step="0.05"></label><output id="video-gamma-value">1</output><label>Hue <input id="video-hue" type="range" min="-180" max="180" value="0" step="1"></label><output id="video-hue-value">0</output><button id="video-color-reset" type="button">Reset color</button></fieldset></div><div id="fall-controls" hidden><div id="camera" class="camera-grid"></div><div class="settingrow"><span>position</span><button id="angle">up</button><button id="front">front</button><button id="reset">Reset</button></div><div class="settingrow"><label><input id="extended" type="checkbox"> view extend keyboard</label><label>Display time <input id="span" type="number" min="1" max="15" step="0.5" value="15"></label></div><fieldset><legend>block color</legend><label>channel <select id="channel"></select></label><label>RGB <input id="color" type="color" value="#88aaff"></label></fieldset></div><fieldset><legend>text color / font</legend><label>RGB <input id="textcolor" type="color" value="#ffffff"></label><label>size <input id="textsize" type="number" min="8" max="60" value="16"></label><label><input id="textbold" type="checkbox"> bold</label><label><input id="textitalic" type="checkbox"> italic</label><div class="settingrow"><label>text direction <select id="textdirection"><option value="horizontal-tb">horizontal</option><option value="vertical-rl">vertical</option></select></label></div><label title="Playback text: drag it on the stage to move it">time x(%) <input id="textx" type="number" min="0" max="100" step="0.1" value="2"></label><label>time y(%) <input id="texty" type="number" min="0" max="100" step="0.1" value="85"></label><span class="subpos"><label title="Subtitle text: drag it on the stage to move it. Empty = below the time text">subtitle x(%) <input id="subx" type="number" min="0" max="100" step="0.1" placeholder="auto"></label><label>subtitle y(%) <input id="suby" type="number" min="0" max="100" step="0.1" placeholder="auto"></label><button id="subpos-auto" type="button" title="Put the subtitle back below the time text">auto</button></span></fieldset><div class="dialogbottom"><button id="save">Save settings</button><button id="restore">Restore</button><button data-close>close</button></div></div></dialog>
 <dialog id="playsettings"><div class="caption">Play Settings <button data-close aria-label="Close">×</button></div><div class="dialogbody"><div id="midi-play-controls"><div class="settingrow"><label>channel <select id="mixchannel"></select></label><button id="resetplay">Reset</button></div><div id="mixer" class="mixer-grid"></div></div><div class="playglobal"><label>speed (10~500) <input id="speed" type="number" min="10" max="500" value="100"> %</label><label>pitch (semitones) <input id="pitch" type="number" min="-48" max="48" step="any" value="0"></label><label>Volume <input id="volume" type="range" min="0" max="1" step=".01" value=".5"></label><label id="media-balance-row" hidden>Sound balance <input id="media-balance" type="range" min="-100" max="100" step="1" value="0" aria-label="Sound balance"><output id="media-balance-value" for="media-balance" style="min-width:34px;text-align:right">0</output></label><label id="media-chorus-row" hidden>Chorus <input id="media-chorus" type="range" min="0" max="100" step="1" value="0"> <output id="media-chorus-value" for="media-chorus">0%</output></label><label id="media-reverb-row" hidden>Reverb <input id="media-reverb" type="range" min="0" max="100" step="1" value="0"> <output id="media-reverb-value" for="media-reverb">0%</output></label><label id="media-noise-row" hidden>Noise reduction <input id="media-noise" type="range" min="0" max="100" step="1" value="0"> <output id="media-noise-value" for="media-noise">0%</output></label><label id="media-compressor-row" hidden>Compressor <input id="media-compressor" type="checkbox"> Enable</label><fieldset id="media-compressor-settings" hidden><legend>Compressor</legend><label>Threshold (dB) <input id="compressor-threshold" type="number" min="-60" max="0" value="-24"></label><label>Ratio <input id="compressor-ratio" type="number" min="1" max="20" step="0.5" value="4"></label></fieldset><fieldset id="media-eq-row" hidden><legend>FFT Equalizer</legend><svg id="media-eq" aria-label="Equalizer frequency response, click empty spot to add point (drag to place it), click point to delete, drag point to move"></svg><div class="eq-hint">Click empty spot: add (drag to place) · Click point: delete · Drag point: move</div><button id="media-eq-reset" type="button">Reset EQ</button></fieldset></div><div class="dialogbottom"><span>Changes apply immediately.</span><button data-close>ok</button></div></div></dialog>
 <dialog id="mr-dialog"><div class="caption">Make MR (remove vocals) <button data-close aria-label="Close">×</button></div><div class="dialogbody"><p id="mr-status" style="max-width:460px">Ready.</p><progress id="mr-progress" max="1" value="0" style="width:100%"></progress><div id="mr-downloads" style="margin:6px 0"></div><p style="font-size:11px;color:#555;max-width:460px">HT-Demucs (MIT, Meta AI) runs on this computer's GPU (WebGPU). The audio never leaves your device. Output: 44.1 kHz 16-bit stereo WAV.</p><div class="dialogbottom"><button id="mr-cancel" disabled>Cancel</button><button data-close>Close</button></div></div></dialog><dialog id="playlist"><div class="caption">Playlist <button data-close aria-label="Close">×</button></div><div class="dialogbody"><p>Drag to reorder · Double-click to play</p><ol id="playlistitems" aria-label="Playlist"></ol><div class="settingrow playlist-modes" role="radiogroup" aria-label="Playback order"><label><input type="radio" name="playlist-mode" id="playlistnormal" checked>Normal</label><label><input type="radio" name="playlist-mode" id="playlistshuffle">Shuffle</label><label><input type="radio" name="playlist-mode" id="playlistloop">Loop</label><label><input type="checkbox" id="playlistrepeat">Repeat one</label></div><div class="settingrow"><label><input type="checkbox" id="audio-crossfade">Crossfade audio tracks</label><label><input type="number" id="audio-crossfade-seconds" min="0.5" max="12" step="0.5" value="3" style="width:55px"> s</label></div><div class="dialogbottom"><button id="playlistup">Move up</button><button id="playlistdown">Move down</button><button id="playlistplay">Play selected</button><button data-close>Close</button></div></div></dialog><dialog id="metadata"><div class="caption">File Information <button data-close>×</button></div><div class="dialogbody"><img id="metadata-cover" hidden alt="Album cover"><dl id="metadata-fields"></dl><div class="dialogbottom"><button data-close>Close</button></div></div></dialog><dialog id="bookmarks"><div class="caption">Bookmarks <button data-close>×</button></div><div class="dialogbody"><button id="bookmark-save">Add current position</button><ol id="bookmark-list"></ol><div class="dialogbottom"><button data-close>Close</button></div></div></dialog><dialog id="recording-dialog"><div class="caption">Audio Transcription</div><div class="dialogbody"><p id="recording-status" role="status" aria-live="polite" style="white-space:pre-line">Preparing…</p><progress aria-label="Transcription in progress"></progress><div id="lyrics-option" style="margin:12px 0 0;max-width:32em"><label><input type="checkbox" id="transcribe-lyrics"> Transcribe lyrics (vocals)</label><label id="lyrics-lang-row" style="display:none;margin-left:12px">Language <select id="lyrics-language" aria-label="Lyrics language"><option value="auto" selected>Automatic (Korean, Japanese, English)</option><option value="auto-any">Automatic (any language)</option><option value="ko">Korean</option><option value="ja">Japanese</option><option value="en">English</option><option value="zh">Chinese</option><option value="es">Spanish</option><option value="fr">French</option><option value="de">German</option></select></label><p id="lyrics-note" style="display:none;margin:6px 0 0;font-size:12px;line-height:1.45;color:#444">Optional. The first time, this downloads a speech model of about 760 MB from Hugging Face. It is kept in this browser, so it is downloaded only once. Reading the lyrics takes roughly 1–3 times the length of the song and uses about 3 GB of memory. Your audio never leaves this computer. If anything goes wrong or you cancel the lyrics step, you still get the MIDI.</p></div><div class="dialogbottom"><button id="recording-cancel" autofocus>Cancel</button></div></div></dialog><dialog id="guide"><div class="caption">User Guide <button data-close>×</button></div><div class="dialogbody"><p><b>HMP</b> = <b>hyon's media player</b>: a MIDI, audio and video player that runs entirely in your browser.</p><p>File → Open: MIDI, audio or video. Open files to append to the playlist. Embedded MIDI Lyrics (FF 05) and legacy Text (FF 01 / Soft Karaoke) are displayed at their original MIDI time. Matching LRC, SMI, SRT, VTT, ASS and SSA subtitles are attached by filename and take precedence. Settings → Settings: MIDI soundfont or audio STFT window size and overlap.</p><p>P / 1: Play · A / 2: Pause · S / 3: Stop · R / 4: Replay<br>G: Graphic · Tab: Play Settings · Ctrl+O: Open</p><p>Sheet is the default MIDI graphics mode. Use the wheel to zoom the score. Select 3D Fall in Settings → Graphic to show the keyboard and camera controls. In 3D Fall: drag to rotate, right drag to move, wheel to zoom.</p><p>Export WAV and Cancel conversion are available in the status bar. For audio and video, Play Settings shows only Speed, Pitch, Volume and Sound balance (-100 left, 0 stereo, +100 right). Independent pitch adjustment is available for audio and video (video uses a browser AudioWorklet or local fallback).</p><p>For audio and video, Play Settings provides Pitch, Speed, Volume, Sound balance, Chorus and Reverb. Chorus uses modulated stereo delays; Reverb uses a stereo room impulse response. Both effects default to 0% and are applied live without altering the source file or MIDI channel settings.</p><h3>Media audio effects</h3><p>Chorus and stereo convolution Reverb apply to audio and video. Natural playback endings preserve the room response; pause and seek stop it immediately. Noise reduction (audio files and internal MIDI playback) uses local WASM FFT spectral suppression with an estimated broadband noise profile. Set to 0% for bypass; high levels can attenuate quiet musical details. The source file is not modified.</p><p>Audio files and internal MIDI playback (Wave Based / MIDI Event Based Internal; disabled for external MIDI devices): FFT Equalizer and Noise reduction share one forward and inverse WASM FFT per channel and processing frame. Click the EQ line to add a point, click a point to remove it, or drag it in both axes without crossing adjacent points. The frequency axis is logarithmic (20 Hz–20 kHz), gain is ±24 dB, and an empty curve is flat. Changes apply during playback.</p><h3>Additional controls</h3><p>Drop local files to open them. Remove files using the playlist X button. Repeat one overrides automatic advancement; Next still follows the selected playlist order. Bookmarks are stored locally by file name, size and modification time. File Information reads supported embedded tags and album art. Audio-only Compressor uses a threshold and ratio. Video color controls are under Graphic. Video pitch uses a streaming FFT phase-vocoder and may introduce small audio latency or artifacts. Save Score PDF exports the prepared score as images, without the playback cursor, on A4 portrait pages with 15 mm margins, the title on the first page and page numbers at the bottom. The score is rendered again for print (about 260 DPI) with four measures per line and a staff space of about 1.4 mm; empty space above, between and below the staves is trimmed, lines are scaled to the printable width without stretching, and a new page starts when the next line does not fit. This takes about as long as preparing the score; if it fails, the on-screen pages are used with two measures per line. Sheet chord symbols are optional in Settings → Settings. Two half-measure estimates use a shared top-five candidate if possible; uncertain estimates use ?. Automatic repeats require four common measures (D.C./D.S. eight). The score follows MIDI key-signature events, uses natural/sharp/flat accidentals, detects clear quarter-beat triplets in simple quarter-note meters, and separates overlapping note groups into stem lanes. Complex rhythmic notation and enharmonic spelling remain approximate.</p><h3>Score notation and repeats</h3><p>Time and key signatures are printed at the beginning and when they change. Regular short-gated notes and chords can be written as staccato notes with continuous metrical beams; playback is unchanged. Exact measure event comparisons can fold adjacent repeats and a terminal D.C./D.S. return, including a coda, while preserving the original playback timeline. Repeated measures are compared by 128-bit hashes without collision verification or note-density limits. Inferred notation is not a reconstruction of the original score.</p><h3>Singing voice (DiffSinger basic)</h3><p>Vocal: CHiAKi v1.8 (DiffSinger), voice by CHiAKi. <a href="assets/chiaki/legal/terms.txt" target="_blank" rel="noopener">Terms of use</a> · <a href="assets/chiaki/legal/credits.txt" target="_blank" rel="noopener">Credits</a>. Enable singing and play or export MIDI with mapped lyrics. Only then are required compressed model parts loaded from HMP's own assets directory; SHA-256 checks verify the reconstructed files. Ordinary playback and lyric mapping do not load the voicebank. The local singing path uses approximate phoneme durations and does not implement all OpenUtau pitch/variance predictors. Vocal PCM is mixed at playback and WAV export.</p><h3>Codec compatibility</h3><p>Native decoding is tried first. The single-thread FFmpeg.wasm 0.12.10 fallback loads its core and WASM from HMP's own ffmpeg/ folder on first use (no CDN access) for PCM WAV or H.264/AAC MP4 conversion up to 512 MiB. File → Open tries the browser first and switches to FFmpeg automatically when the browser cannot open a file, including unknown extensions (video first, then audio). If those files are missing it reports an error rather than downloading code from elsewhere. <a href="https://github.com/ffmpegwasm/ffmpeg.wasm" target="_blank" rel="noopener">FFmpeg.wasm source and licensing</a>.</p><h3>MIDI and SoundFont compatibility</h3><p>Auto MIDI channels uses SF2 stereo pan for files smaller than 16 MiB and mono for large MIDI to preserve performance. Stereo and Mono can be selected manually. WAV Stereo exports independent channels. Large compressed MEV may merge events and limits sounding voices to 256 per channel; Wave Based Internal retains raw timing and event order. The internal renderer uses the existing WASM DSP and supports GM/GS/XG reset and bank compatibility, not complete vendor-specific SysEx or all SoundFont features.</p><h3>Black MIDI optimization</h3><p>HMP is optimized for Black MIDI and other high-density MIDI files using streaming WASM track parsing, sample-timed MEV events (under 16 MiB) or legacy high-density MEV compression (16 MiB and above), parallel PCM synthesis and pre-rendered graphics. Extremely dense files can still require substantial preparation time and memory.</p><h3>Audio Transcription / Open-source licenses</h3><p>Audio-to-MIDI inference uses <a href="https://github.com/kobimusic/dettato" target="_blank" rel="noopener">Dettato</a> by Nathan Mills / KobiMusic (Apache-2.0). <a href="https://github.com/kobimusic/dettato/blob/main/LICENSE" target="_blank" rel="noopener">LICENSE</a> · <a href="https://github.com/kobimusic/dettato/blob/main/NOTICE" target="_blank" rel="noopener">NOTICE</a>.</p><p>ONNX conversion: <a href="https://huggingface.co/fpp-ableton/dettato-onnx" target="_blank" rel="noopener">fpp-ableton/dettato-onnx</a> (Apache-2.0; <a href="https://huggingface.co/fpp-ableton/dettato-onnx/blob/main/NOTICE" target="_blank" rel="noopener">NOTICE</a>). Inference: <a href="https://github.com/microsoft/onnxruntime" target="_blank" rel="noopener">ONNX Runtime Web</a> 1.23.2 (MIT; <a href="https://github.com/microsoft/onnxruntime/blob/v1.23.2/LICENSE" target="_blank" rel="noopener">LICENSE</a>). Models and runtime load from HMP's own folder; audio stays local. Experimental: evidence repair and original track clustering are not included. Up to 15 melodic instruments and channel 10 drums. First use needs internet.</p><p>Optional lyrics (tick “Transcribe lyrics (vocals)” in the transcription dialog): speech recognition with <a href="https://huggingface.co/openai/whisper-large-v3-turbo" target="_blank" rel="noopener">Whisper large-v3-turbo</a> (MIT, OpenAI; ONNX export by <a href="https://huggingface.co/onnx-community/whisper-large-v3-turbo" target="_blank" rel="noopener">onnx-community</a>), run by <a href="https://github.com/huggingface/transformers.js" target="_blank" rel="noopener">Transformers.js</a> 4.3.2 (Apache-2.0) and ONNX Runtime Web 1.31 (MIT), both from HMP’s own assets/lyrics/ folder. The speech model (about 760 MB) is downloaded once from Hugging Face and kept by the browser; the audio stays on this computer. Lyrics are added to the MIDI as lyric events and offered as an .lrc file.</p><p>MEV mode completes the entire MIDI-to-MEV compression pass before starting PCM synthesis. Changing pitch or speed reuses the fixed MEV data and regenerates only PCM. MEV-to-WAV playback begins only when the remaining PCM synthesis estimate is below 25% of the playback duration and sufficient PCM is ready. Wave Based Internal (direct MIDI-to-WAV) retains the 50% threshold. MIDI Event Based Internal uses MEV-to-WAV. In 3D Fall the default lookahead (Display time) is 15 seconds and can be raised up to 15 seconds. MIDI files opened in Sheet mode render the score in parallel with audio preparation. Playback does not wait for the complete score: it starts as soon as 2 × the estimated remaining score-rendering time is shorter than the remaining playback duration (from the current position, divided by the playback speed). The estimate is elapsed time ÷ progress × (1 − progress) from the measured rendering progress after a short warm-up and is re-evaluated continuously; until the rule holds, Play keeps waiting. While the rest of the score is still rendering in the background (at reduced priority while audio plays), pages that already exist follow the playback cursor, and a “Rendering score… N%” placeholder is shown for any page that is not ready yet, also when jumping ahead; nothing can be viewed ahead of the rendering. Save Score PDF stays disabled until the score is 100% rendered. Files opened in 3D Fall do not prepare a score until Sheet is selected. Entering Sheet without a prepared score pauses playback at its current position, unless the score is already rendering after an early start; press Play after the score is ready. Switching between modes with a prepared score reuses the same images without pausing or preparing them again. A new MIDI file clears the previous score. Sheet mode splits each physical MIDI track into channel-specific subtracks, selects the treble or bass clef minimizing total ledger lines independently for every melodic subtrack, and overlays staff layers with matching group and clef. The default puts melodic channels in Group 1 and drums in Group 10; Separate groups assigns one group per MIDI channel. Separate drum groups use X-shaped noteheads, and displays four fixed-width measures at 1/64-note resolution. Notes are beamed within beats. A red line follows playback. Fixed-layout score rendering is built in; all pages are prerendered to PNG images in a worker before playback. Playback only displays the prepared images, the time and note-count HUD, the red cursor and subtitles. Earlier versions used abcjs (MIT); this fixed-layout renderer does not load abcjs at runtime. Score notation recognizes clear same-track triplets, short approach grace notes, and regular monophonic staccato patterns. MIDI text and markers, CC68 legato and CC64 sustain pedal are shown when available. Dynamics and hairpins are estimated from note velocity and expression where explicit dynamics are absent; they are not guaranteed to match the original score. Very large MIDI files skip grace-note inference, and dense passages retain the original 1/64-note grid.</p><div class="dialogbottom"><button data-close>OK</button></div></div></dialog>
 <script>(()=>{
@@ -1003,7 +1003,14 @@ $('midioutput').addEventListener('change',()=>setTimeout(hmpMidiFxSync,0));
 setInterval(hmpMidiFxSync,500);
 // Chords, key and BPM for audio files, computed from FFT spectra in a worker (no MIDI transcription).
 const HMP_ANALYSIS_WORKER=String.raw`// HMP audio analysis worker: BPM, beats, key and chords straight from FFT spectra (no MIDI step).
-self.onmessage=e=>{try{postMessage({ok:true,result:analyze(e.data.x,e.data.rate,e.data.opts||{})});}catch(err){postMessage({ok:false,error:String(err&&err.message||err)});}};
+// Progressive: the per-frame spectral work (onset flux, spectral peaks of the long and the half window) is cached per ~2 s block and
+// the blocks can be computed in any order (the block at the playback position first). The global stages (tempo, beats, tuning, key,
+// chord Viterbi) are one function of a time REGION = a run of finished blocks, so partial results are posted while the work goes on.
+// The final result is the same code on the whole file, so it is identical to a one-shot analysis.
+let HJOB=null;
+self.onmessage=e=>{const d=e.data;
+ if(d.x){try{HJOB=analyzeJob(d.x,d.rate,d.opts||{},+d.pos||0);HJOB.run().catch(err=>postMessage({ok:false,error:String(err&&err.message||err)}));}catch(err){postMessage({ok:false,error:String(err&&err.message||err)});}}
+ else if(HJOB&&d.focus!==undefined)HJOB.focus=+d.focus||0;};
 function tables(n){const cs=new Float64Array(n/2),sn=new Float64Array(n/2),rev=new Uint32Array(n),win=new Float64Array(n);
  for(let i=0;i<n/2;i++){cs[i]=Math.cos(2*Math.PI*i/n);sn[i]=-Math.sin(2*Math.PI*i/n);}
  for(let i=0,j=0;i<n;i++){rev[i]=j;let b=n>>1;while(b&&(j&b)){j^=b;b>>=1;}j^=b;}
@@ -1016,141 +1023,201 @@ function spectrum(T,x,at){const {n,cs,sn,rev,win,re,im,mag}=T;
    const tr=re[b]*c-im[b]*s,ti=re[b]*s+im[b]*c;re[b]=re[a]-tr;im[b]=im[a]-ti;re[a]+=tr;im[a]+=ti;}}
  for(let k=0;k<=n/2;k++)mag[k]=Math.hypot(re[k],im[k]);return mag;}
 const SHARP=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'],FLAT=['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B'];
-function analyze(x,rate,opts){
- const progress=p=>postMessage({progress:p});
- // ---------- onset strength (spectral flux) ----------
+function analyzeJob(x,rate,opts,pos0){
+ const len=x.length,dur=len/rate,prog=opts.progressive===true,MARGIN=.4;
+ // ---------- cached per-frame work ----------
  const n1=1024,h1=256,T1=tables(n1),kmax1=Math.min(n1/2,Math.floor(8000*n1/rate));
- const F1=Math.max(0,Math.floor((x.length-n1)/h1)+1),fps=rate/h1;
+ const F1all=Math.max(0,Math.floor((len-n1)/h1)+1),fps=rate/h1;
  // 40 mel bands (30 Hz .. 8 kHz) so broadband hi-hats do not outweigh kick/bass/chord onsets
  const NB=40,mel=f=>2595*Math.log10(1+f/700),imel=m=>700*(10**(m/2595)-1),edges=[];
  for(let i=0;i<=NB+1;i++)edges.push(imel(mel(30)+(mel(Math.min(8000,rate/2-1))-mel(30))*i/(NB+1))*n1/rate);
- const env=new Float64Array(F1);let prev=new Float64Array(NB),cur=new Float64Array(NB);
- for(let f=0;f<F1;f++){const m=spectrum(T1,x,f*h1);let flux=0;
-  for(let b=0;b<NB;b++){const lo=edges[b],mid=edges[b+1],hi=edges[b+2];let e=0;
-   for(let k=Math.max(1,Math.ceil(lo));k<=Math.min(kmax1,Math.floor(hi));k++){const w=k<=mid?(k-lo)/(mid-lo):(hi-k)/(hi-mid);e+=w*m[k]*m[k];}
-   cur[b]=Math.log(1+1000*e);const d=cur[b]-prev[b];if(d>0&&f)flux+=d;}
-  env[f]=flux;const t=prev;prev=cur;cur=t;if((f&1023)===0)progress(.3*f/Math.max(1,F1));}
- // high-pass (subtract ~1 s moving mean), rectify, unit variance
- const W=Math.max(1,Math.round(fps*.5));const cum=new Float64Array(F1+1);for(let i=0;i<F1;i++)cum[i+1]=cum[i]+env[i];
- const on=new Float64Array(F1);let ss=0;
- for(let i=0;i<F1;i++){const a=Math.max(0,i-W),b=Math.min(F1,i+W+1);const v=Math.max(0,env[i]-(cum[b]-cum[a])/(b-a));on[i]=v;ss+=v*v;}
- const sd=Math.sqrt(ss/Math.max(1,F1))||1;for(let i=0;i<F1;i++)on[i]/=sd;
- // ---------- tempo: autocorrelation with a log-tempo prior around 120 BPM ----------
- const minL=Math.max(2,Math.floor(fps*60/240)),maxL=Math.min(F1-1,Math.ceil(fps*60/40));
- const ac=new Float64Array(maxL+2);
- for(let l=minL-1;l<=maxL+1&&l<F1;l++){let s=0;for(let i=0;i+l<F1;i++)s+=on[i]*on[i+l];ac[l]=s/(F1-l);}
- let best=-1,bl=0;
- for(let l=minL;l<=maxL;l++){const bpm=60*fps/l,w=Math.exp(-.5*(Math.log2(bpm/120)/.9)**2);
-  // comb: a true beat period also correlates at 2x and 3x the lag
-  const comb=ac[l]+.5*(ac[2*l]||0)+.33*(ac[3*l]||0);const sc=comb*w;if(sc>best){best=sc;bl=l;}}
- let lag=bl;if(bl>minL&&bl<maxL){const a=ac[bl-1],b=ac[bl],c=ac[bl+1],d=a-2*b+c;if(d<0)lag=bl+.5*(a-c)/d;}
- const bpm=F1>fps*4&&bl?60*fps/lag:0;
- // ---------- beat tracking: dynamic programming (Ellis 2007) ----------
- const track=p=>{const out=[],tight=100,score=new Float64Array(F1),back=new Int32Array(F1).fill(-1);
-  for(let t=0;t<F1;t++){let bv=-Infinity,arg=-1;const lo=Math.max(0,Math.round(t-2*p)),hi=Math.min(t-1,Math.round(t-p/2));
-   for(let u=lo;u<=hi;u++){const v=score[u]-tight*Math.log((t-u)/p)**2;if(v>bv){bv=v;arg=u;}}
-   if(arg>=0&&bv>0){score[t]=on[t]+bv;back[t]=arg;}else score[t]=on[t];}
-  let end=0,ev=-Infinity;for(let t=Math.max(0,F1-Math.round(p));t<F1;t++)if(score[t]>ev){ev=score[t];end=t;}
-  for(let t=end;t>=0;t=back[t])out.push(t);return out.reverse();};
- let beatFrames=bpm?track(lag):[],finalBpm=bpm;
- // Strong/weak alternation means the tracked pulse is the half-beat: use the slower tempo when it stays >= 50 BPM.
- if(bpm&&60*fps/(2*lag)>=50&&beatFrames.length>8){const strength=fr=>{let s=0;for(let d=-2;d<=2;d++)s+=on[Math.min(F1-1,Math.max(0,fr+d))];return s;};
-  let ev=0,od=0;beatFrames.forEach((fr,i)=>{if(i&1)od+=strength(fr);else ev+=strength(fr);});
-  if(Math.max(ev,od)>1.6*Math.min(ev,od)){const keep=ev>=od?0:1;beatFrames=beatFrames.filter((_,i)=>(i&1)===keep);finalBpm=bpm/2;}}
- const beats=beatFrames.map(t=>(t*h1+n1/2)/rate);
- progress(.35);
- // ---------- spectral peaks -> tuning -> chroma ----------
  // Pass A (long window, 8192 at 22 kHz = 0.37 s) gives tuning, bass and beat-level chroma. Pass B (half that window)
  // is only used for sub-beat chord segments: it resolves chord changes shorter than one beat.
- const peakPass=(n,h,p0,p1)=>{const T=tables(n),F=Math.max(0,Math.floor((x.length-n)/h)+1),kLo=Math.max(2,Math.floor(40*n/rate)),kHi=Math.min(n/2-1,Math.ceil(2100*n/rate));
-  const pf=[],pm=[],pi=new Uint32Array(F+1),energy=new Float64Array(F);let tw=0,tc=0,ts=0;
-  for(let f=0;f<F;f++){const m=spectrum(T,x,f*h);let mx=0,e=0;for(let k=kLo;k<=kHi;k++){if(m[k]>mx)mx=m[k];e+=m[k]*m[k];}energy[f]=e;
-   for(let k=kLo;k<=kHi;k++){const b=m[k];if(b<=mx*.02||b<=m[k-1]||b<m[k+1])continue;
-    const la=Math.log(m[k-1]+1e-12),lb=Math.log(b+1e-12),lc=Math.log(m[k+1]+1e-12),d=la-2*lb+lc,delta=d<0?.5*(la-lc)/d:0;
-    const hz=(k+delta)*rate/n;pf.push(hz);pm.push(b);
-    if(hz>100&&hz<2000){const q=12*Math.log2(hz/440),dev=q-Math.round(q);tc+=b*Math.cos(2*Math.PI*dev);ts+=b*Math.sin(2*Math.PI*dev);tw+=b;}}
-   pi[f+1]=pf.length;if((f&255)===0)progress(p0+(p1-p0)*f/Math.max(1,F));}
-  return {n,h,F,pf,pm,pi,energy,tw,tc,ts,ft:f=>(f*h+n/2)/rate};};
- const toChroma=(P,tune)=>{const chroma=new Float64Array(P.F*12),bass=new Float64Array(P.F*12);
-  for(let f=0;f<P.F;f++)for(let j=P.pi[f];j<P.pi[f+1];j++){const hz=P.pf[j],q=12*Math.log2(hz/440)+69-tune,r=Math.round(q),pc=((r%12)+12)%12,w=P.pm[j]*Math.cos(Math.PI*(q-r))**2;
-   if(hz>=(opts.trebleLo??110)&&hz<=(opts.trebleHi??1000))chroma[f*12+pc]+=w;if(hz<=(opts.bassHi??220))bass[f*12+pc]+=w;}
-  return {chroma,bass};};
  const n2=8192*(rate>32000?2:1),useB=(opts.shortWin??1)!==0&&(opts.sub??2)>1;
- const PA=peakPass(n2,n2/8,.35,useB?.7:.9),tune=PA.tw?Math.atan2(PA.ts,PA.tc)/(2*Math.PI):0,CA=toChroma(PA,tune);
- const F2=PA.F,chroma=CA.chroma,bass=CA.bass,energy=PA.energy,ftime=PA.ft;
- let PB=null,CB=null;if(useB){PB=peakPass(n2/2,n2/16,.7,.9);CB=toChroma(PB,tune);}
- // ---------- beat-synchronous segments ----------
- const dur=x.length/rate;
- let grid=beats.length>=8?beats.slice():[],tracked=grid.length>0;
- if(!grid.length)for(let t=0;t<dur;t+=.5)grid.push(t);
- if(grid[0]>.05)grid.unshift(0);if(grid[grid.length-1]<dur-.05)grid.push(dur);
- // Average frames whose centre lies inside each segment [g[s], g[s+1]).
- const segAvg=(g,ft,F,arr)=>{const S=g.length-1,out=new Float64Array(S*12),en=new Float64Array(S);let f=0;
-  for(let s=0;s<S;s++){const a=g[s],b=g[s+1];while(f<F&&ft(f)<a)f++;let q=f,cnt=0;
-   for(;q<F&&ft(q)<b;q++,cnt++)for(let c=0;c<12;c++)out[s*12+c]+=arr[q*12+c];
-   if(cnt)for(let c=0;c<12;c++)out[s*12+c]/=cnt;}
-  return out;};
- const segEnergy=(g,ft,F,e)=>{const S=g.length-1,out=new Float64Array(S);let f=0;for(let s=0;s<S;s++){const a=g[s],b=g[s+1];while(f<F&&ft(f)<a)f++;let q=f,cnt=0;for(;q<F&&ft(q)<b;q++,cnt++)out[s]+=e[q];if(cnt)out[s]/=cnt;}return out;};
- const S=grid.length-1,sc=segAvg(grid,ftime,F2,chroma),sb=segAvg(grid,ftime,F2,bass),se=segEnergy(grid,ftime,F2,energy);
- const sortedE=Array.from(se).filter(v=>v>0).sort((a,b)=>a-b),medE=sortedE[sortedE.length>>1]||0;
- const unit=(arr,s)=>{let n=0;for(let c=0;c<12;c++){arr[s*12+c]=Math.sqrt(arr[s*12+c]);n+=arr[s*12+c]**2;}n=Math.sqrt(n)||1;for(let c=0;c<12;c++)arr[s*12+c]/=n;};
- for(let s=0;s<S;s++){unit(sc,s);unit(sb,s);}
- // ---------- key: Krumhansl-Kessler profiles on the duration-weighted chroma ----------
- const KMAJ=[6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88],KMIN=[6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17];
- const gc=new Float64Array(12);for(let s=0;s<S;s++)if(se[s]>medE*.05)for(let c=0;c<12;c++)gc[c]+=sc[s*12+c]*(grid[s+1]-grid[s]);
- const corr=(prof,r)=>{const m1=gc.reduce((a,b)=>a+b)/12,m2=prof.reduce((a,b)=>a+b)/12;let xy=0,xx=0,yy=0;for(let c=0;c<12;c++){const a=gc[(c+r)%12]-m1,b=prof[c]-m2;xy+=a*b;xx+=a*a;yy+=b*b;}return xy/Math.sqrt(xx*yy||1);};
- const keys=[];for(let r=0;r<12;r++){keys.push({tonic:r,mode:'major',r:corr(KMAJ,r)});keys.push({tonic:r,mode:'minor',r:corr(KMIN,r)});}
- keys.sort((a,b)=>b.r-a.r);const key=keys[0];
- const flats=key.mode==='major'?[5,10,3,8,1].includes(key.tonic):[2,7,0,5,10,3].includes(key.tonic);
- const NAMES=flats?FLAT:SHARP;
- const keyName=(key.mode==='major'?['C','Db','D','Eb','E','F','F#','G','Ab','A','Bb','B']:['C','C#','D','Eb','E','F','F#','G','G#','A','Bb','B'])[key.tonic]+(key.mode==='major'?' major':' minor');
- // ---------- chords: triad templates + bass, Viterbi smoothing ----------
- // Segment unit: a half beat (sub=2; one beat when the tempo is >166 BPM, when there is no tracked beat grid, or sub=1).
- // Before: one segment per beat, so a chord could never be shorter than a beat (and the 0.37 s chroma window blurred it further).
- const gdur=[];for(let i=0;i<S;i++)gdur.push(grid[i+1]-grid[i]);gdur.sort((a,b)=>a-b);const medBeat=gdur[gdur.length>>1]||.5;
- const sub=(opts.sub??2)>1&&tracked&&medBeat>=.36&&PB?2:1;
- let fg=grid,fsc=sc,fsb=sb,fse=se;
- if(sub===2){fg=[];for(let i=0;i<S;i++){fg.push(grid[i]);fg.push((grid[i]+grid[i+1])/2);}fg.push(grid[S]);
-  fsc=segAvg(fg,PB.ft,PB.F,CB.chroma);fsb=(opts.bassB??0)?segAvg(fg,PB.ft,PB.F,CB.bass):segAvg(fg,ftime,F2,bass);fse=segEnergy(fg,ftime,F2,energy);
-  for(let s=0;s<fg.length-1;s++){unit(fsc,s);unit(fsb,s);}}
- const FS=fg.length-1;
- const states=[];for(let r=0;r<12;r++){states.push({root:r,iv:[0,4,7],q:''});states.push({root:r,iv:[0,3,7],q:'m'});}
- const K=states.length,NS=K+1,change=opts.change??.12,ew=sub===2?(opts.ew??.5):1,emit=new Float64Array(FS*NS);
- for(let s=0;s<FS;s++){const quiet=!(fse[s]>medE*.02);
-  for(let k=0;k<K;k++){const st=states[k];let v=0;for(const i of st.iv)v+=fsc[s*12+(st.root+i)%12];v/=Math.sqrt(3);v+=(opts.bassW??.5)*fsb[s*12+st.root];emit[s*NS+k]=ew*(quiet?0:v);}
-  emit[s*NS+K]=ew*(quiet?2:.55);}
- // Tie-break prior (progression formulas). Observation first: this is only an EXTRA switch cost of 0..PM (PM=0.04, about a third of the
- // normal switch cost .12 and far below a clear chroma difference, which also accumulates over every segment of the chord). It never rewards
- // a switch, so it cannot create chords; it only decides between candidates whose evidence is nearly equal, preferring the one that
- // follows the previous chord (and leads to the next one) by a common progression in the detected key.
- // Plausibility 0..1 of root-position triad p -> k, in the relative-major frame (A minor = C major shifted by 3): degrees I=0 ii=2 iii=4 IV=5 V=7 vi=9.
- //   named: V-I, ii-V, IV-V, I-IV, IV-I, I-V, vi-IV, I-vi, vi-ii, iii-vi, V-vi, circle of fifths (root up a fourth) .9, minor: V(major)-i, iv-V, VI-III-VII;
- //   secondary dominant V/x -> x: major chord a fifth above a diatonic chord, resolving to it .9; borrowed chords bVII bIII bVI iv .55; other chromatic .4; N neutral .6.
- const PM=opts.prior??.04,pen=new Float64Array(NS*NS);
- // plausibility of root-position triad p -> k (see above); the same table is used for the MIDI chords
- const progPlaus=(rp,mp,rk,mk,tonic,minorKey)=>{
-  const ton=minorKey?(tonic+3)%12:tonic,dp_=(rp-ton+12)%12,dk=(rk-ton+12)%12,iv=(dk-dp_+12)%12;
-  const dia=(d,m)=>(d===0||d===5||d===7)?!m:(d===2||d===4||d===9)?(m||(minorKey&&d===4)):false,bor=(d,m)=>((d===10||d===3||d===8)&&!m)||((d===5||d===7)&&m);
-  const gen=[.2,.15,.65,.6,.5,.9,.15,.8,.5,.7,.5,.2],named={'7M>0M':1,'2m>7M':1,'5M>7M':.9,'0M>5M':.9,'5M>0M':.85,'0M>7M':.85,'9m>5M':.9,'0M>9m':.8,'9m>2m':.85,'4m>9m':.8,'7M>9m':.7,'4M>9m':1,'2m>4M':.9};
-  let pl=gen[iv];const nv=named[dp_+(mp?'m':'M')+'>'+dk+(mk?'m':'M')];if(nv!==undefined)pl=Math.max(pl,nv);
-  const a=dia(dp_,mp),b=dia(dk,mk);
-  if(!a&&!mp&&b&&iv===5)return Math.max(pl,.9);
-  return (a&&b)?pl:pl*(((a||bor(dp_,mp))&&(b||bor(dk,mk)))?.55:.4);};
- if(PM>0){const minorKey=key.mode==='minor';
-  for(let p=0;p<K;p++)for(let k=0;k<K;k++)if(p!==k)pen[p*NS+k]=PM*(1-progPlaus(states[p].root,states[p].q==='m',states[k].root,states[k].q==='m',key.tonic,minorKey));
-  for(let i=0;i<K;i++){pen[i*NS+K]=PM*.4;pen[K*NS+i]=PM*.4;}}
- const dp=new Float64Array(NS),nd=new Float64Array(NS),bp=new Uint8Array(FS*NS);
- for(let k=0;k<NS;k++)dp[k]=emit[k];
- // A switch at a half-beat position that is not a beat boundary costs change*1.3 (chords rather change on the beat; keeps real-music noise down).
- for(let s=1;s<FS;s++){const cs=change*(sub===2&&(s&1)?(opts.chSub??1.3):1);
-  for(let k=0;k<NS;k++){let bv=dp[k],bi=k;for(let p=0;p<NS;p++){if(p===k)continue;const v=dp[p]-cs-pen[p*NS+k];if(v>bv){bv=v;bi=p;}}nd[k]=bv+emit[s*NS+k];bp[s*NS+k]=bi;}
-  dp.set(nd);}
- let last=0;for(let k=1;k<NS;k++)if(dp[k]>dp[last])last=k;
- const path=new Uint8Array(FS);for(let s=FS-1;s>=0;s--){path[s]=last;last=bp[s*NS+last];}
- const chords=[];for(let s=0;s<FS;s++){const k=path[s],name=k===K?'N':NAMES[states[k].root]+states[k].q;
-  const prevC=chords[chords.length-1];if(prevC&&prevC.name===name)prevC.end=fg[s+1];else chords.push({start:fg[s],end:fg[s+1],name});}
- progress(1);
- return {bpm:Math.round(finalBpm*10)/10,beats,key:{tonic:key.tonic,mode:key.mode,name:keyName,confidence:key.r-keys[1].r},chords,tuningCents:Math.round(tune*1000)/10,duration:dur,v:2,unit:medBeat/sub};
+ const peakCfg=(n,h)=>({n,h,T:tables(n),F:Math.max(0,Math.floor((len-n)/h)+1),kLo:Math.max(2,Math.floor(40*n/rate)),kHi:Math.min(n/2-1,Math.ceil(2100*n/rate))});
+ const CA_=peakCfg(n2,n2/8),CB_=useB?peakCfg(n2/2,n2/16):null;
+ const envAll=new Float64Array(F1all),enAll=new Float64Array(CA_.F),pfA=new Array(CA_.F),pmA=new Array(CA_.F),pfB=new Array(CB_?CB_.F:0),pmB=new Array(CB_?CB_.F:0);
+ const BL=2048*Math.max(1,Math.round(2*rate/2048)),NBLK=Math.max(1,Math.ceil(len/BL)),done=new Uint8Array(NBLK);
+ const bandVec=(f,out)=>{const m=spectrum(T1,x,f*h1);
+  for(let b=0;b<NB;b++){const lo=edges[b],mid=edges[b+1],hi=edges[b+2];let e=0;
+   for(let k=Math.max(1,Math.ceil(lo));k<=Math.min(kmax1,Math.floor(hi));k++){const w=k<=mid?(k-lo)/(mid-lo):(hi-k)/(hi-mid);e+=w*m[k]*m[k];}
+   out[b]=Math.log(1+1000*e);}};
+ let bvPrev=new Float64Array(NB),bvCur=new Float64Array(NB);
+ const peakFrame=(C,f)=>{const {n,h,T,kLo,kHi}=C,m=spectrum(T,x,f*h);let mx=0,e=0;for(let k=kLo;k<=kHi;k++){if(m[k]>mx)mx=m[k];e+=m[k]*m[k];}
+  const pf=[],pm=[];
+  for(let k=kLo;k<=kHi;k++){const b=m[k];if(b<=mx*.02||b<=m[k-1]||b<m[k+1])continue;
+   const la=Math.log(m[k-1]+1e-12),lb=Math.log(b+1e-12),lc=Math.log(m[k+1]+1e-12),d=la-2*lb+lc,delta=d<0?.5*(la-lc)/d:0;
+   pf.push((k+delta)*rate/n);pm.push(b);}
+  return {pf:Float64Array.from(pf),pm:Float64Array.from(pm),e};};
+ const doBlock=b=>{
+  // onset strength (spectral flux) of the frames that start in this block
+  const fa=b*BL/h1,fb=Math.min(F1all,(b+1)*BL/h1);
+  if(fa<fb){let prv=bvPrev,cur=bvCur;if(fa>0)bandVec(fa-1,prv);
+   for(let f=fa;f<fb;f++){bandVec(f,cur);let flux=0;if(f>0)for(let q=0;q<NB;q++){const d=cur[q]-prv[q];if(d>0)flux+=d;}envAll[f]=flux;const t=prv;prv=cur;cur=t;}
+   bvPrev=prv;bvCur=cur;}
+  const ga=b*BL/CA_.h,gb=Math.min(CA_.F,(b+1)*BL/CA_.h);
+  for(let f=ga;f<gb;f++){const r=peakFrame(CA_,f);pfA[f]=r.pf;pmA[f]=r.pm;enAll[f]=r.e;}
+  if(CB_){const ha=b*BL/CB_.h,hb=Math.min(CB_.F,(b+1)*BL/CB_.h);for(let f=ha;f<hb;f++){const r=peakFrame(CB_,f);pfB[f]=r.pf;pmB[f]=r.pm;}}};
+ // Region peaks: frames whose centre lies in [ra,rb], concatenated in frame order.
+ const regionPeaks=(C,pfc,pmc,ra,rb,atS,atE)=>{const {n,h,F}=C,fA=atS?0:Math.max(0,Math.ceil((ra*rate-n/2)/h)),fB=atE?F:Math.min(F,Math.floor((rb*rate-n/2)/h)+1),Fr=Math.max(0,fB-fA);
+  let tot=0;for(let f=0;f<Fr;f++)tot+=pfc[fA+f].length;
+  const pf=new Float64Array(tot),pm=new Float64Array(tot),pi=new Uint32Array(Fr+1);
+  for(let f=0,o=0;f<Fr;f++){pf.set(pfc[fA+f],o);pm.set(pmc[fA+f],o);o+=pfc[fA+f].length;pi[f+1]=o;}
+  return {n,h,F:Fr,fA,fB,pf,pm,pi,ft:f=>((f+fA)*h+n/2)/rate};};
+ // ---------- the global stages on a time region [ra,rb] (atS/atE: the region touches the start/end of the file) ----------
+ const stage=(ra,rb,atS,atE)=>{
+  const fa1=atS?0:Math.ceil(ra*rate/h1),fb1=atE?F1all:Math.min(F1all,Math.floor((rb*rate-n1)/h1)+1);
+  const F1=Math.max(0,fb1-fa1),env=envAll.subarray(fa1,fb1);
+ // high-pass (subtract ~1 s moving mean), rectify, unit variance
+  const W=Math.max(1,Math.round(fps*.5));const cum=new Float64Array(F1+1);for(let i=0;i<F1;i++)cum[i+1]=cum[i]+env[i];
+  const on=new Float64Array(F1);let ss=0;
+  for(let i=0;i<F1;i++){const a=Math.max(0,i-W),b=Math.min(F1,i+W+1);const v=Math.max(0,env[i]-(cum[b]-cum[a])/(b-a));on[i]=v;ss+=v*v;}
+  const sd=Math.sqrt(ss/Math.max(1,F1))||1;for(let i=0;i<F1;i++)on[i]/=sd;
+  // ---------- tempo: autocorrelation with a log-tempo prior around 120 BPM ----------
+  const minL=Math.max(2,Math.floor(fps*60/240)),maxL=Math.min(F1-1,Math.ceil(fps*60/40));
+  const ac=new Float64Array(maxL+2);
+  for(let l=minL-1;l<=maxL+1&&l<F1;l++){let s=0;for(let i=0;i+l<F1;i++)s+=on[i]*on[i+l];ac[l]=s/(F1-l);}
+  let best=-1,bl=0;
+  for(let l=minL;l<=maxL;l++){const bpm=60*fps/l,w=Math.exp(-.5*(Math.log2(bpm/120)/.9)**2);
+   // comb: a true beat period also correlates at 2x and 3x the lag
+   const comb=ac[l]+.5*(ac[2*l]||0)+.33*(ac[3*l]||0);const sc=comb*w;if(sc>best){best=sc;bl=l;}}
+  let lag=bl;if(bl>minL&&bl<maxL){const a=ac[bl-1],b=ac[bl],c=ac[bl+1],d=a-2*b+c;if(d<0)lag=bl+.5*(a-c)/d;}
+  const bpm=F1>fps*4&&bl?60*fps/lag:0;
+  // ---------- beat tracking: dynamic programming (Ellis 2007) ----------
+  const track=p=>{const out=[],tight=100,score=new Float64Array(F1),back=new Int32Array(F1).fill(-1);
+   for(let t=0;t<F1;t++){let bv=-Infinity,arg=-1;const lo=Math.max(0,Math.round(t-2*p)),hi=Math.min(t-1,Math.round(t-p/2));
+    for(let u=lo;u<=hi;u++){const v=score[u]-tight*Math.log((t-u)/p)**2;if(v>bv){bv=v;arg=u;}}
+    if(arg>=0&&bv>0){score[t]=on[t]+bv;back[t]=arg;}else score[t]=on[t];}
+   let end=0,ev=-Infinity;for(let t=Math.max(0,F1-Math.round(p));t<F1;t++)if(score[t]>ev){ev=score[t];end=t;}
+   for(let t=end;t>=0;t=back[t])out.push(t);return out.reverse();};
+  let beatFrames=bpm?track(lag):[],finalBpm=bpm;
+  // Strong/weak alternation means the tracked pulse is the half-beat: use the slower tempo when it stays >= 50 BPM.
+  if(bpm&&60*fps/(2*lag)>=50&&beatFrames.length>8){const strength=fr=>{let s=0;for(let d=-2;d<=2;d++)s+=on[Math.min(F1-1,Math.max(0,fr+d))];return s;};
+   let ev=0,od=0;beatFrames.forEach((fr,i)=>{if(i&1)od+=strength(fr);else ev+=strength(fr);});
+   if(Math.max(ev,od)>1.6*Math.min(ev,od)){const keep=ev>=od?0:1;beatFrames=beatFrames.filter((_,i)=>(i&1)===keep);finalBpm=bpm/2;}}
+  const beats=beatFrames.map(t=>((t+fa1)*h1+n1/2)/rate);
+  // ---------- spectral peaks -> tuning -> chroma ----------
+  const PA=regionPeaks(CA_,pfA,pmA,ra,rb,atS,atE);let tw=0,tc=0,ts=0;
+  for(let j=0;j<PA.pf.length;j++){const hz=PA.pf[j];if(hz>100&&hz<2000){const b=PA.pm[j],q=12*Math.log2(hz/440),dev=q-Math.round(q);tc+=b*Math.cos(2*Math.PI*dev);ts+=b*Math.sin(2*Math.PI*dev);tw+=b;}}
+  const toChroma=(P,tune)=>{const chroma=new Float64Array(P.F*12),bass=new Float64Array(P.F*12);
+   for(let f=0;f<P.F;f++)for(let j=P.pi[f];j<P.pi[f+1];j++){const hz=P.pf[j],q=12*Math.log2(hz/440)+69-tune,r=Math.round(q),pc=((r%12)+12)%12,w=P.pm[j]*Math.cos(Math.PI*(q-r))**2;
+    if(hz>=(opts.trebleLo??110)&&hz<=(opts.trebleHi??1000))chroma[f*12+pc]+=w;if(hz<=(opts.bassHi??220))bass[f*12+pc]+=w;}
+   return {chroma,bass};};
+  const tune=tw?Math.atan2(ts,tc)/(2*Math.PI):0,CA=toChroma(PA,tune);
+  const F2=PA.F,chroma=CA.chroma,bass=CA.bass,energy=enAll.subarray(PA.fA,PA.fB),ftime=PA.ft;
+  let PB=null,CB=null;if(useB){PB=regionPeaks(CB_,pfB,pmB,ra,rb,atS,atE);CB=toChroma(PB,tune);}
+  // ---------- beat-synchronous segments ----------
+  let grid=beats.length>=8?beats.slice():[],tracked=grid.length>0;
+  if(!grid.length)for(let t=ra;t<rb;t+=.5)grid.push(t);
+  if(grid[0]>ra+.05)grid.unshift(ra);if(grid[grid.length-1]<rb-.05)grid.push(rb);
+  // Average frames whose centre lies inside each segment [g[s], g[s+1]).
+  const segAvg=(g,ft,F,arr)=>{const S=g.length-1,out=new Float64Array(S*12),en=new Float64Array(S);let f=0;
+   for(let s=0;s<S;s++){const a=g[s],b=g[s+1];while(f<F&&ft(f)<a)f++;let q=f,cnt=0;
+    for(;q<F&&ft(q)<b;q++,cnt++)for(let c=0;c<12;c++)out[s*12+c]+=arr[q*12+c];
+    if(cnt)for(let c=0;c<12;c++)out[s*12+c]/=cnt;}
+   return out;};
+  const segEnergy=(g,ft,F,e)=>{const S=g.length-1,out=new Float64Array(S);let f=0;for(let s=0;s<S;s++){const a=g[s],b=g[s+1];while(f<F&&ft(f)<a)f++;let q=f,cnt=0;for(;q<F&&ft(q)<b;q++,cnt++)out[s]+=e[q];if(cnt)out[s]/=cnt;}return out;};
+  const S=grid.length-1,sc=segAvg(grid,ftime,F2,chroma),sb=segAvg(grid,ftime,F2,bass),se=segEnergy(grid,ftime,F2,energy);
+  const sortedE=Array.from(se).filter(v=>v>0).sort((a,b)=>a-b),medE=sortedE[sortedE.length>>1]||0;
+  const unit=(arr,s)=>{let n=0;for(let c=0;c<12;c++){arr[s*12+c]=Math.sqrt(arr[s*12+c]);n+=arr[s*12+c]**2;}n=Math.sqrt(n)||1;for(let c=0;c<12;c++)arr[s*12+c]/=n;};
+  for(let s=0;s<S;s++){unit(sc,s);unit(sb,s);}
+  // ---------- key: Krumhansl-Kessler profiles on the duration-weighted chroma ----------
+  const KMAJ=[6.35,2.23,3.48,2.33,4.38,4.09,2.52,5.19,2.39,3.66,2.29,2.88],KMIN=[6.33,2.68,3.52,5.38,2.60,3.53,2.54,4.75,3.98,2.69,3.34,3.17];
+  const gc=new Float64Array(12);for(let s=0;s<S;s++)if(se[s]>medE*.05)for(let c=0;c<12;c++)gc[c]+=sc[s*12+c]*(grid[s+1]-grid[s]);
+  const corr=(prof,r)=>{const m1=gc.reduce((a,b)=>a+b)/12,m2=prof.reduce((a,b)=>a+b)/12;let xy=0,xx=0,yy=0;for(let c=0;c<12;c++){const a=gc[(c+r)%12]-m1,b=prof[c]-m2;xy+=a*b;xx+=a*a;yy+=b*b;}return xy/Math.sqrt(xx*yy||1);};
+  const keys=[];for(let r=0;r<12;r++){keys.push({tonic:r,mode:'major',r:corr(KMAJ,r)});keys.push({tonic:r,mode:'minor',r:corr(KMIN,r)});}
+  keys.sort((a,b)=>b.r-a.r);const key=keys[0];
+  const flats=key.mode==='major'?[5,10,3,8,1].includes(key.tonic):[2,7,0,5,10,3].includes(key.tonic);
+  const NAMES=flats?FLAT:SHARP;
+  const keyName=(key.mode==='major'?['C','Db','D','Eb','E','F','F#','G','Ab','A','Bb','B']:['C','C#','D','Eb','E','F','F#','G','G#','A','Bb','B'])[key.tonic]+(key.mode==='major'?' major':' minor');
+  // ---------- chords: triad templates + bass, Viterbi smoothing ----------
+  // Segment unit: a half beat (sub=2; one beat when the tempo is >166 BPM, when there is no tracked beat grid, or sub=1).
+  // Before: one segment per beat, so a chord could never be shorter than a beat (and the 0.37 s chroma window blurred it further).
+  const gdur=[];for(let i=0;i<S;i++)gdur.push(grid[i+1]-grid[i]);gdur.sort((a,b)=>a-b);const medBeat=gdur[gdur.length>>1]||.5;
+  const sub=(opts.sub??2)>1&&tracked&&medBeat>=.36&&PB?2:1;
+  let fg=grid,fsc=sc,fsb=sb,fse=se;
+  if(sub===2){fg=[];for(let i=0;i<S;i++){fg.push(grid[i]);fg.push((grid[i]+grid[i+1])/2);}fg.push(grid[S]);
+   fsc=segAvg(fg,PB.ft,PB.F,CB.chroma);fsb=(opts.bassB??0)?segAvg(fg,PB.ft,PB.F,CB.bass):segAvg(fg,ftime,F2,bass);fse=segEnergy(fg,ftime,F2,energy);
+   for(let s=0;s<fg.length-1;s++){unit(fsc,s);unit(fsb,s);}}
+  const FS=fg.length-1;
+  const states=[];for(let r=0;r<12;r++){states.push({root:r,iv:[0,4,7],q:''});states.push({root:r,iv:[0,3,7],q:'m'});}
+  const K=states.length,NS=K+1,change=opts.change??.12,ew=sub===2?(opts.ew??.5):1,emit=new Float64Array(FS*NS);
+  for(let s=0;s<FS;s++){const quiet=!(fse[s]>medE*.02);
+   for(let k=0;k<K;k++){const st=states[k];let v=0;for(const i of st.iv)v+=fsc[s*12+(st.root+i)%12];v/=Math.sqrt(3);v+=(opts.bassW??.5)*fsb[s*12+st.root];emit[s*NS+k]=ew*(quiet?0:v);}
+   emit[s*NS+K]=ew*(quiet?2:.55);}
+  // Tie-break prior (progression formulas). Observation first: this is only an EXTRA switch cost of 0..PM (PM=0.04, about a third of the
+  // normal switch cost .12 and far below a clear chroma difference, which also accumulates over every segment of the chord). It never rewards
+  // a switch, so it cannot create chords; it only decides between candidates whose evidence is nearly equal, preferring the one that
+  // follows the previous chord (and leads to the next one) by a common progression in the detected key.
+  // Plausibility 0..1 of root-position triad p -> k, in the relative-major frame (A minor = C major shifted by 3): degrees I=0 ii=2 iii=4 IV=5 V=7 vi=9.
+  //   named: V-I, ii-V, IV-V, I-IV, IV-I, I-V, vi-IV, I-vi, vi-ii, iii-vi, V-vi, circle of fifths (root up a fourth) .9, minor: V(major)-i, iv-V, VI-III-VII;
+  //   secondary dominant V/x -> x: major chord a fifth above a diatonic chord, resolving to it .9; borrowed chords bVII bIII bVI iv .55; other chromatic .4; N neutral .6.
+  const PM=opts.prior??.04,pen=new Float64Array(NS*NS);
+  // plausibility of root-position triad p -> k (see above); the same table is used for the MIDI chords
+  const progPlaus=(rp,mp,rk,mk,tonic,minorKey)=>{
+   const ton=minorKey?(tonic+3)%12:tonic,dp_=(rp-ton+12)%12,dk=(rk-ton+12)%12,iv=(dk-dp_+12)%12;
+   const dia=(d,m)=>(d===0||d===5||d===7)?!m:(d===2||d===4||d===9)?(m||(minorKey&&d===4)):false,bor=(d,m)=>((d===10||d===3||d===8)&&!m)||((d===5||d===7)&&m);
+   const gen=[.2,.15,.65,.6,.5,.9,.15,.8,.5,.7,.5,.2],named={'7M>0M':1,'2m>7M':1,'5M>7M':.9,'0M>5M':.9,'5M>0M':.85,'0M>7M':.85,'9m>5M':.9,'0M>9m':.8,'9m>2m':.85,'4m>9m':.8,'7M>9m':.7,'4M>9m':1,'2m>4M':.9};
+   let pl=gen[iv];const nv=named[dp_+(mp?'m':'M')+'>'+dk+(mk?'m':'M')];if(nv!==undefined)pl=Math.max(pl,nv);
+   const a=dia(dp_,mp),b=dia(dk,mk);
+   if(!a&&!mp&&b&&iv===5)return Math.max(pl,.9);
+   return (a&&b)?pl:pl*(((a||bor(dp_,mp))&&(b||bor(dk,mk)))?.55:.4);};
+  if(PM>0){const minorKey=key.mode==='minor';
+   for(let p=0;p<K;p++)for(let k=0;k<K;k++)if(p!==k)pen[p*NS+k]=PM*(1-progPlaus(states[p].root,states[p].q==='m',states[k].root,states[k].q==='m',key.tonic,minorKey));
+   for(let i=0;i<K;i++){pen[i*NS+K]=PM*.4;pen[K*NS+i]=PM*.4;}}
+  const dp=new Float64Array(NS),nd=new Float64Array(NS),bp=new Uint8Array(FS*NS);
+  for(let k=0;k<NS;k++)dp[k]=emit[k];
+  // A switch at a half-beat position that is not a beat boundary costs change*1.3 (chords rather change on the beat; keeps real-music noise down).
+  for(let s=1;s<FS;s++){const cs=change*(sub===2&&(s&1)?(opts.chSub??1.3):1);
+   for(let k=0;k<NS;k++){let bv=dp[k],bi=k;for(let p=0;p<NS;p++){if(p===k)continue;const v=dp[p]-cs-pen[p*NS+k];if(v>bv){bv=v;bi=p;}}nd[k]=bv+emit[s*NS+k];bp[s*NS+k]=bi;}
+   dp.set(nd);}
+  let last=0;for(let k=1;k<NS;k++)if(dp[k]>dp[last])last=k;
+  const path=new Uint8Array(FS);for(let s=FS-1;s>=0;s--){path[s]=last;last=bp[s*NS+last];}
+  const chords=[];for(let s=0;s<FS;s++){const k=path[s],name=k===K?'N':NAMES[states[k].root]+states[k].q;
+   const prevC=chords[chords.length-1];if(prevC&&prevC.name===name)prevC.end=fg[s+1];else chords.push({start:fg[s],end:fg[s+1],name});}
+  return {bpm:Math.round(finalBpm*10)/10,beats,key:{tonic:key.tonic,mode:key.mode,name:keyName,confidence:key.r-keys[1].r},chords,tuningCents:Math.round(tune*1000)/10,duration:dur,v:2,unit:medBeat/sub};
+ };
+ // ---------- scheduling: which block next, partial results ----------
+ const job={focus:pos0};
+ const pick=()=>{const P=Math.min(NBLK-1,Math.max(0,Math.floor(job.focus*rate/BL)));
+  if(!done[P]){if(P>0&&!done[P-1]&&job.focus*rate-P*BL<MARGIN*rate)return P-1;return P;}
+  for(let q=P+1;q<NBLK;q++)if(!done[q])return q;
+  for(let q=0;q<NBLK;q++)if(!done[q])return q;
+  return -1;};
+ const runs=()=>{const out=[];for(let b=0;b<NBLK;b++)if(done[b]){let e=b;while(e+1<NBLK&&done[e+1])e++;out.push([b,e]);b=e;}return out;};
+ const MINB=opts.minBlocks??3,FREEZE=opts.freeze??6,rstate=new Map();let stageMs=0,stages=0;
+ // Partial chords must not churn between emissions: chords that ended more than FREEZE s before the previous end of the run are kept
+ // as they were emitted (snapped to a chord boundary); the new output only replaces the tail, stitched at the seam.
+ const stitch=(prev,res)=>{if(!prev||!FREEZE)return res;const lim=prev.rb-FREEZE;let k=prev.out.chords.length;while(k>0&&prev.out.chords[k-1].end>lim)k--;
+  if(k===0)return res;const C=prev.out.chords[k-1].end,nc=res.chords;let i=0;while(i<nc.length&&nc[i].end<=C+.12)i++;
+  if(i>=nc.length)return res;
+  const out=prev.out.chords.slice(0,k),first={start:C,end:nc[i].end,name:nc[i].name},last=out[k-1];
+  if(last.name===first.name)out[k-1]={start:last.start,end:first.end,name:last.name};else out.push(first);
+  for(let j=i+1;j<nc.length;j++)out.push(nc[j]);
+  return {...res,chords:out,beats:prev.out.beats.filter(t=>t<=C).concat(res.beats.filter(t=>t>C))};};
+ const runResult=(b0,b1)=>{const old=rstate.get(b0);if(old&&old.b1===b1)return old;
+  const atS=b0===0,atE=b1===NBLK-1,S=b0*BL,E=Math.min(len,(b1+1)*BL),ra=atS?0:S/rate+MARGIN,rb=atE?dur:E/rate-MARGIN,t=performance.now();
+  const res=stage(ra,rb,atS,atE);stageMs+=performance.now()-t;stages++;
+  const st={b1,ra,rb,res,out:stitch(old,res)};rstate.set(b0,st);return st;};
+ let nDone=0,lastEmit=-1e9,tStart=performance.now(),emits=0;
+ const emit=()=>{const rs=runs().filter(([b0,b1])=>b1-b0+1>=MINB||(b0===0&&b1===NBLK-1));if(!rs.length)return false;
+  const outs=rs.map(([b0,b1])=>runResult(b0,b1));let act=outs[0],bd=1e9;
+  outs.forEach(o=>{const d=job.focus<o.ra?o.ra-job.focus:job.focus>o.rb?job.focus-o.rb:0;if(d<bd){bd=d;act=o;}});
+  const chords=[],beats=[];for(const o of outs){for(const c of o.out.chords)chords.push(c);for(const t of o.out.beats)beats.push(t);}
+  const a=act.out;
+  postMessage({partial:{bpm:a.bpm,beats,key:a.key,chords,tuningCents:a.tuningCents,duration:dur,v:2,unit:a.unit,cover:nDone/NBLK,activeRun:[act.ra,act.rb],stageMs,stages,workMs:performance.now()-tStart,emits:++emits}});
+  lastEmit=performance.now();return true;};
+ const mc=new MessageChannel();let wake=null;mc.port1.onmessage=()=>{const f=wake;wake=null;if(f)f();};
+ const tick=()=>new Promise(r=>{wake=r;mc.port2.postMessage(0);});
+ job.run=async()=>{const emitMs=opts.emitMs??1000,delay=opts.blockDelayMs||0;
+  while(nDone<NBLK){const b=pick();doBlock(b);done[b]=1;nDone++;
+   if(prog&&nDone<NBLK){postMessage({progress:.9*nDone/NBLK});
+    if(performance.now()-lastEmit>=emitMs)emit();
+    if(delay)await new Promise(r=>setTimeout(r,delay));else await tick();}
+   else if(!prog&&(nDone&7)===0)postMessage({progress:.9*nDone/NBLK});}
+  const t=performance.now(),result=stage(0,dur,true,true);if(opts.debug){result.finalStageMs=performance.now()-t;result.workMs=performance.now()-tStart;}
+  postMessage({ok:true,result});};
+ return job;
 }
 `;
 const hmpAudioAnalysis=new WeakMap();
@@ -1162,12 +1229,13 @@ function hmpAnalyzeBuffer(buf,job){return new Promise((resolve,reject)=>{let w=n
  (async()=>{const fct=Math.max(1,Math.floor(buf.sampleRate/20000)),n=buf.numberOfChannels,x=new Float32Array(Math.floor(buf.length/fct)),STEP=65536,chs=[];
  // copyFromChannel per slice: getChannelData() would copy the whole decode on the main thread at once (~35 ms for 3 min stereo).
  for(let c=0;c<n;c++)chs.push(new Float32Array(STEP*fct));
+ let ts=performance.now();const mc=new MessageChannel();
  for(let j0=0;j0<x.length;j0+=STEP){const j1=Math.min(x.length,j0+STEP);for(let c=0;c<n;c++)buf.copyFromChannel(chs[c],c,j0*fct);for(let j=j0,i=0;j<j1;j++){let s=0;for(let k=0;k<fct;k++,i++)for(let c=0;c<n;c++)s+=chs[c][i];x[j]=s/(fct*n);}
-  if(j1<x.length){await new Promise(r=>setTimeout(r,0));if(dead)return;}}
+  if(j1<x.length&&performance.now()-ts>=3){await new Promise(r=>{mc.port1.onmessage=()=>r();mc.port2.postMessage(0);});ts=performance.now();if(dead)return;}}
  const url=URL.createObjectURL(new Blob([HMP_ANALYSIS_WORKER],{type:'text/javascript'}));w=new Worker(url);URL.revokeObjectURL(url);
- w.onmessage=e=>{const d=e.data;if(d.progress!==undefined){job.progress=d.progress;return;}w.terminate();if(d.ok)resolve(d.result);else reject(Error(d.error));};
+ mc.port1.close();job.w=w;w.onmessage=e=>{const d=e.data;if(d.progress!==undefined){job.progress=d.progress;return;}if(d.partial){if('partial' in job){job.partial=d.partial;job.rev=(job.rev||0)+1;}return;}w.terminate();if(d.ok)resolve(d.result);else reject(Error(d.error));};
  w.onerror=e=>{w.terminate();reject(Error(e.message||'analysis failed'));};
- w.postMessage({x,rate:buf.sampleRate/fct},[x.buffer]);})().catch(reject);});}
+ w.postMessage({x,rate:buf.sampleRate/fct,pos:job.pos||0,opts:{progressive:'partial' in job}},[x.buffer]);})().catch(reject);});}
 function hmpRunAudioAnalysis(job,x,rate,done){
  const url=URL.createObjectURL(new Blob([HMP_ANALYSIS_WORKER],{type:'text/javascript'})),w=new Worker(url);URL.revokeObjectURL(url);
  w.onmessage=e=>{const d=e.data;if(d.progress!==undefined){job.progress=d.progress;return;}w.terminate();if(d.ok)job.result=done?done(d.result):d.result;else job.error=d.error;};
@@ -1175,8 +1243,8 @@ function hmpRunAudioAnalysis(job,x,rate,done){
  w.postMessage({x,rate},[x.buffer]);
  return job;
 }
-function hmpStartAudioAnalysis(buf){
- const job={progress:0,result:null,error:null};hmpAudioAnalysis.set(buf,job);
+function hmpStartAudioAnalysis(buf,t){
+ const job={progress:0,result:null,error:null,partial:null,rev:0,pos:Number.isFinite(t)?t:0,focusT:Number.isFinite(t)?t:0,focusAt:0};hmpAudioAnalysis.set(buf,job);
  hmpAnalyzeBuffer(buf,job).then(result=>{job.result=result;const f=hmpAudioFiles.get(buf);if(f){bgRec(f).analysis=result;hmpSmallPut(f,{analysis:result});}}).catch(e=>{if(e.name!=='AbortError')job.error=e.message||String(e);});
  return job;
 }
@@ -1207,11 +1275,51 @@ function hmpChordAt(chords, t) { let lo = 0, hi = chords.length; while (lo < hi)
 // 'N' (audio) and '?' (MIDI, silent bar) mean no chord.
 const hmpNoChord = n => n === 'N' || n === '?';
 function hmpChordRoot(n) { const m = /^[A-G][#b]?/.exec(n); return m ? m[0] : n; }
+// Progressive analysis. The worker analyses the block at the playback position first, so it is told where playback is (at most every
+// ~0.5 s; at once after a jump). Before the worker exists the position is just remembered for its start message.
+function hmpAnaFocus(job, t) {
+ if (!('partial' in job) || job.result || job.error) return;
+ if (!job.w) { job.pos = job.focusT = t; return; }
+ const now = performance.now(), d = Math.abs(t - (job.focusT ?? 0)), gap = now - (job.focusAt || 0);
+ if ((d > .75 && gap >= 500) || (d > 2 && gap >= 100)) { job.focusT = t; job.focusAt = now; job.w.postMessage({ focus: t }); }
+}
+// Smooth hand-over from the chords on screen to a newer provisional (or the final) result, so nothing blinks: each new chord is
+// matched with a displayed one of the same name that overlaps it, which then glides to its new start/end over ~450 ms (a chord that
+// did not change stays put); a chord without a partner fades in, a displayed chord that has no partner fades out.
+function hmpMorphBuild(from, to) {
+ from = from.slice().sort((a, b) => a.start - b.start); const items = [], used = new Uint8Array(from.length); let j0 = 0;
+ for (const c of to) {
+  while (j0 < from.length && from[j0].end <= c.start - 4) j0++;
+  let best = -1, bo = 0;
+  for (let j = j0; j < from.length && from[j].start < c.end; j++) { const o = from[j]; if (used[j] || o.name !== c.name) continue; const ov = Math.min(c.end, o.end) - Math.max(c.start, o.start); if (ov > bo) { bo = ov; best = j; } }
+  if (best >= 0 && bo >= .35 * Math.min(c.end - c.start, from[best].end - from[best].start)) { const o = from[best]; used[best] = 1; items.push({ name: c.name, s0: o.start, e0: o.end, a0: o.al, s1: c.start, e1: c.end, a1: 1 }); }
+  else items.push({ name: c.name, s0: c.start, e0: c.end, a0: 0, s1: c.start, e1: c.end, a1: 1 });
+ }
+ for (let j = 0; j < from.length; j++) if (!used[j] && from[j].al > 0) items.push({ name: from[j].name, s0: from[j].start, e0: from[j].end, a0: from[j].al, s1: from[j].start, e1: from[j].end, a1: 0 });
+ return items;
+}
+function hmpMorphList(v, now) {
+ const u = Math.min(1, (now - v.t0) / 450), e = u * u * (3 - 2 * u), out = [];
+ for (const m of v.items) { const al = m.a0 + (m.a1 - m.a0) * e; if (al > .004) out.push({ start: m.s0 + (m.s1 - m.s0) * e, end: m.e0 + (m.e1 - m.e0) * e, name: m.name, al }); }
+ return out;
+}
+// The result a progressive job currently shows: its provisional or final chords, plus the morph state while they change.
+function hmpAnaView(job) {
+ const next = job.result || job.partial; if (!next) return null;
+ let v = job.vw; if (!v) return job.vw = { cur: next, items: null, list: null, t0: 0 };
+ const now = performance.now();
+ if (v.cur !== next) {
+  const from = v.items ? hmpMorphList(v, now) : v.cur.chords.map(c => ({ start: c.start, end: c.end, name: c.name, al: 1 }));
+  v.items = hmpMorphBuild(from, next.chords); v.cur = next; v.t0 = now;
+ }
+ if (v.items) { if (now - v.t0 >= 450) { v.items = null; v.list = null; } else v.list = hmpMorphList(v, now); }
+ return v;
+}
 // What the overlay depends on besides the time: lets a paused view repaint when the analysis state changes.
 function hmpAnalysisSig(midiJob) {
  const buf = player.audioBuffer; if ((!buf && !midiJob) || !$('audio-analysis').checked) return '';
  const job = midiJob || hmpAudioAnalysis.get(buf); if (!job) return 'new'; const r = job.result;
- return (job.error || '') + '|' + (job.wait || '') + '|' + (r ? 1 : 0) + '|' + Math.round((job.progress || 0) * 100) + '|' + (r?.key?.name || '') + '|' + (r ? Math.round(r.bpm || 0) : '') + '|' + ($('corner-cover').hidden ? 0 : 1);
+ return (job.error || '') + '|' + (job.wait || '') + '|' + (r ? 1 : 0) + '|' + Math.round((job.progress || 0) * 100) + '|' + (r?.key?.name || '') + '|' + (r ? Math.round(r.bpm || 0) : '') + '|' + ($('corner-cover').hidden ? 0 : 1) + '|' + (job.rev || 0) + '|' + (job.vw?.items ? Math.floor((performance.now() - job.vw.t0) / 30) : '');
 }
 // Chord/key/BPM overlay. t is the smooth view time; every x is X(s) = w - (t - s) * pps, the same continuous time mapping
 // as the spectrogram image, so the chord boxes, names and beat ticks scroll rigidly with it.
@@ -1220,35 +1328,55 @@ function hmpAnalysisSig(midiJob) {
 // too narrow for any label is still drawn as a mark, so no chord change is ever invisible.
 function hmpAudioAnalysisFrame(t, midiJob) {
  const buf = player.audioBuffer, c = $('spectrum'); if ((!buf && !midiJob) || c.hidden || !$('audio-analysis').checked) return;
- const job = midiJob || hmpAudioAnalysis.get(buf) || hmpStartAudioAnalysis(buf);
+ const job = midiJob || hmpAudioAnalysis.get(buf) || hmpStartAudioAnalysis(buf, spectrum.tClock ?? t);
+ if (!midiJob) hmpAnaFocus(job, spectrum.tClock ?? t); // the analysis follows the playback clock (the view time t differs from it while zoomed)
  const g = c.getContext('2d'), w = c.width, h = c.height; if (!g || w < 120 || h < 80) return;
  const left = Math.min(74, Math.floor(w / 3)), pw = w - left, ph = h - 26, span = spectrum.span || 10, pps = pw / span, start = t - span, X = s => w - (t - s) * pps, cvr = $('corner-cover'), lim = cvr.hidden ? w - 60 : Math.min(w - 60, cvr.offsetLeft - 10), hud = spectrum.hud || [];
  // Header text: never silently skipped. If it would overlap the HUD text it is shifted right of that text.
  const put = (s, x, y) => { const wd = spectrum.width(g.font, s); for (let n = 0; n < hud.length; n++) { const r = hud.find(r => x < r[2] && x + wd > r[0] && y - 9 < r[3] && y + 9 > r[1]); if (!r) break; x = r[2] + 6; } g.fillText(s, x, y); return x + wd; };
  g.save(); g.textBaseline = 'middle'; g.fillStyle = '#000c'; g.fillRect(left, 0, pw, 24); g.font = '12px Arial'; g.fillStyle = '#ddd';
  if (job.error) { put('Chord/key/BPM analysis failed: ' + job.error, left + 6, 12); g.restore(); return; }
- if (!job.result) { put(job.wait || 'Analyzing chords · key · BPM… ' + Math.round(job.progress * 100) + '%', left + 6, 12); g.restore(); return; }
- const r = job.result, i = hmpChordAt(r.chords, t), cur = r.chords[i];
+ const prog = 'partial' in job, vw = prog ? hmpAnaView(job) : null, r = prog ? vw?.cur : job.result;
+ if (!r) { put(job.wait || 'Analyzing chords · key · BPM… ' + Math.round(job.progress * 100) + '%', left + 6, 12); g.restore(); return; }
+ // A progressive analysis shows its provisional result (the analysed spans only; key/BPM refine later) until the final one arrives.
+ // fin: final or non-progressive. morph: the interpolated list while the previous chords move over to a new result.
+ const fin = !prog || r === job.result, morph = vw?.items ? vw.list : null, L = morph || r.chords, NL = r.chords, ni = hmpChordAt(NL, t);
+ let i = -1, cur;
+ if (morph) { let ba = -1; for (let k = 0; k < L.length; k++) { const c = L[k]; if (c.start <= t + 1e-6 && t < c.end && c.al > ba) { ba = c.al; i = k; } } cur = L[i]; }
+ else { i = hmpChordAt(L, t); cur = L[i]; if (!fin && cur && t > cur.end + 1e-3) cur = null; }
  const head = (r.key?.name ? 'Key ' + r.key.name : '') + (r.bpm ? ' · ' + Math.round(r.bpm) + ' BPM' : '');
- let x = put(head, left + 6, 12) + 20;
+ let x = put(head, left + 6, 12);
+ if (!fin) { g.fillStyle = '#888'; x = put(' …', x, 12); }
+ x += 20;
  if (cur) { g.font = 'bold 16px Arial'; g.fillStyle = '#ffe066'; x = put(hmpNoChord(cur.name) ? '—' : cur.name, x, 12) + 14; }
+ else if (!fin) { g.font = '12px Arial'; g.fillStyle = '#777'; x = put('analysing…', x, 12) + 14; }
  g.font = '12px Arial'; g.fillStyle = '#aaa';
- for (let k = i + 1, shown = 0; k < r.chords.length && shown < 4 && x < lim; k++) {
-  const ch = r.chords[k];
+ const nc = NL[ni] && (fin || t <= NL[ni].end + 1e-3) ? NL[ni] : null; let pe = nc ? nc.end : t;
+ for (let k = ni + 1, shown = 0; k < NL.length && shown < 4 && x < lim; k++) {
+  const ch = NL[k]; if (!fin && ch.start > pe + .05) break; pe = ch.end; // the next-chord labels stop at the first unanalysed gap
   const label = '→ ' + (hmpNoChord(ch.name) ? '—' : ch.name) + (shown ? '' : ' ' + Math.max(0, ch.start - t).toFixed(1) + 's'), lw = spectrum.width(g.font, label);
   if (!cvr.hidden && x + lw > lim) break; x = put(label, x, 12) + 10; shown++;
  }
- const ly = ph - 18; g.fillStyle = '#000c'; g.fillRect(left, ly, pw, 18); g.font = '11px Arial';
- for (let k = Math.max(0, hmpChordAt(r.chords, start)); k < r.chords.length; k++) {
-  const ch = r.chords[k]; if (ch.start > t) break; if (ch.end < start) continue;
-  const a = Math.max(left, X(ch.start)), b = Math.min(w, X(ch.end)), bw = b - a; if (bw <= 0) continue;
-  const on = ch === cur;
+ if (!fin) { const s = 'analysing ' + Math.min(99, Math.round(job.progress / .9 * 100)) + '%'; g.font = '11px Arial'; g.fillStyle = '#6f7686'; const ax = lim - spectrum.width(g.font, s); if (ax > x + 6) put(s, ax, 12); }
+ const ly = ph - 18; g.fillStyle = '#000c'; g.fillRect(left, ly, pw, 18);
+ if (!fin) { // spans that are not analysed yet: a very faint fill, and a small label when the span is wide enough
+  const gap = (s0, s1) => { const a = Math.max(left, X(s0)), b = Math.min(w, X(s1)); if (b - a < 1) return; g.fillStyle = '#ffffff0c'; g.fillRect(a, ly + 1, b - a, 16);
+   if (b - a >= 90 && X(s0) >= left) { g.font = '10px Arial'; g.fillStyle = '#7a8296'; spectrum.label(g, 'analysing…', X(s0) + 6, ly + 9, 'left'); } };
+  let cursor = Math.max(0, start); for (let k = Math.max(0, hmpChordAt(NL, start)); k < NL.length; k++) { const ch = NL[k]; if (ch.end <= start) continue; if (ch.start > t) break; if (ch.start > cursor + 1e-3) gap(cursor, ch.start); cursor = Math.max(cursor, ch.end); }
+  if (cursor < t - 1e-3) gap(cursor, t);
+ }
+ g.font = '11px Arial';
+ const box = ch => {
+  const a = Math.max(left, X(ch.start)), b = Math.min(w, X(ch.end)), bw = b - a; if (bw <= 0) return;
+  const on = ch === cur; if (ch.al !== undefined) g.globalAlpha = ch.al;
   if (bw >= 3) { g.fillStyle = on ? '#5a4a10' : '#1d2b45'; g.fillRect(a + 1, ly + 1, bw - 2, 16); }
   else { g.fillStyle = on ? '#c9a62a' : '#5b7fc7'; g.fillRect(a, ly + 1, Math.max(1, bw), 16); } // too narrow for a box: a visible mark
-  if (hmpNoChord(ch.name) || bw < 8) continue;
-  for (const [f, s] of [['11px Arial', ch.name], ['11px Arial', hmpChordRoot(ch.name)], ['9px Arial', ch.name], ['9px Arial', hmpChordRoot(ch.name)], ['8px Arial', hmpChordRoot(ch.name)]]) {
+  if (!hmpNoChord(ch.name) && bw >= 8) for (const [f, s] of [['11px Arial', ch.name], ['11px Arial', hmpChordRoot(ch.name)], ['9px Arial', ch.name], ['9px Arial', hmpChordRoot(ch.name)], ['8px Arial', hmpChordRoot(ch.name)]]) {
    if (spectrum.width(f, s) > bw - 6) continue; g.font = f; g.fillStyle = '#fff'; spectrum.label(g, s, a + 4, ly + 9, 'left'); break; }
- }
+  g.globalAlpha = 1;
+ };
+ if (morph) { for (let k = 0; k < L.length; k++) { const ch = L[k]; if (ch.start > t || ch.end < start) continue; box(ch); } }
+ else for (let k = Math.max(0, hmpChordAt(L, start)); k < L.length; k++) { const ch = L[k]; if (ch.start > t) break; if (ch.end < start) continue; box(ch); }
  g.fillStyle = '#ffffffb0'; const bs = r.beats; let lo = 0, hi = bs.length; while (lo < hi) { const m = (lo + hi) >> 1; if (bs[m] < start) lo = m + 1; else hi = m; }
  for (let k = lo; k < bs.length && bs[k] <= t; k++) g.fillRect(X(bs[k]) - .5, ly - 4, 1, 4);
  g.restore();
@@ -1323,7 +1451,7 @@ function hmpMidiChordFrameJob(t){
 }
 function hmpMidiSpectrumFrame(t){
  hmpMidiSpectrumEnsurePCM();hmpMidiSpectrumFeed(t);
- {const T=hmpClk.T,mj=hmpMidiChordFrameJob(T);if(spectrum.draw(T,player.pcmJob?.rate||+$('rate').value||44100,hmpAnalysisSig(mj)))hmpAudioAnalysisFrame(T,mj);}
+ {const T=hmpClk.T,mj=hmpMidiChordFrameJob(T);if(spectrum.draw(T,player.pcmJob?.rate||+$('rate').value||44100,hmpAnalysisSig(mj)))hmpAudioAnalysisFrame(spectrum.Tv,mj);}
 }
 // MR making (vocal removal) with HT-Demucs, offered for download only. The File menu item appears only
 // while an audio file is playing and Demucs found vocals in three short excerpts of it.
@@ -1841,6 +1969,11 @@ $('stftsize').onchange = changeSTFT;
 $('stftoverlap').onchange = changeSTFT;
 try { if (localStorage.getItem('hmp.spectrumScale') === 'linear') { $('spectrum-scale').value = 'linear'; spectrum.setScale('linear'); } } catch { }
 $('spectrum-scale').onchange = () => { const v = $('spectrum-scale').value === 'linear' ? 'linear' : 'log'; spectrum.setScale(v); try { localStorage.setItem('hmp.spectrumScale', v); } catch { } };
+spectrum.refFn = () => synth.reference || 440;
+try { if (localStorage.getItem('hmp.spectrumPeaks') === 'true') { $('spectrum-peaks').checked = true; spectrum.setPeaks(true); } if (localStorage.getItem('hmp.peakLabel') === 'note') { $('spectrum-peak-label').value = 'note'; spectrum.setPeakLabel('note'); } } catch { }
+const hmpPeakUI = () => { $('spectrum-peak-label').disabled = !$('spectrum-peaks').checked; }; hmpPeakUI();
+$('spectrum-peaks').onchange = () => { const on = $('spectrum-peaks').checked; spectrum.setPeaks(on); hmpPeakUI(); try { localStorage.setItem('hmp.spectrumPeaks', String(on)); } catch { } };
+$('spectrum-peak-label').onchange = () => { const v = $('spectrum-peak-label').value === 'note' ? 'note' : 'freq'; spectrum.setPeakLabel(v); try { localStorage.setItem('hmp.peakLabel', v); } catch { } };
 const fmt = t => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 let lyricSong, embedded = [], noteTimes = [];
 const hmpSetText = (el, v) => { v = String(v); if (el.textContent !== v)
@@ -1972,7 +2105,7 @@ function hmpHudUpdate(t, sheetMode, subtitle, notesText) {
 })();
 function frame(ts) { const t = player.time || 0, T = hmpViewTime(t, typeof ts === 'number' ? ts : performance.now()); view.channelPitch = synth.options.map(o => o.pitch); syncSettingsMode(); const sheetMode = !player.audioBuffer && !player.video && $('graphic-mode').value === 'sheet' && (!player.song || player.song.streaming); const midiSpec = hmpMidiSpectrumMode(); if (!midiSpec && hmpMidiSpec.session) hmpMidiSpectrumStop(); $('sheet').hidden = !sheetMode; $('scene').hidden = sheetMode || midiSpec || !!player.audioBuffer || !!player.video; $('spectrum').hidden = !player.audioBuffer && !midiSpec; $('video').hidden = !player.video; try {
     if (player.video) { }
-    else if (player.audioBuffer) { if (spectrum.draw(T, player.audioBuffer.sampleRate, hmpAnalysisSig(null))) hmpAudioAnalysisFrame(T); }
+    else if (player.audioBuffer) { if (spectrum.draw(T, player.audioBuffer.sampleRate, hmpAnalysisSig(null))) hmpAudioAnalysisFrame(spectrum.Tv); }
     else if (midiSpec) hmpMidiSpectrumFrame(t);
     else {
         const song = player.song;
@@ -6281,16 +6414,35 @@ const hmpSpecLUT = (() => { const lut = new Uint32Array(256), le = new Uint8Arra
 const hmpTextSprites = new Map(), hmpTextWidths = new Map();
 let hmpMeasureCtx = null;
 function hmpTextWidth(font, s) { const key = font + '|' + s; let w = hmpTextWidths.get(key); if (w === undefined) { if (hmpTextWidths.size > 3000) hmpTextWidths.clear(); const m = hmpMeasureCtx ??= document.createElement('canvas').getContext('2d'); m.font = font; w = m.measureText(s).width; hmpTextWidths.set(key, w); } return w; }
+// Peak detection / track thresholds (raw column units: 1 unit = 1/2.55 dB, 255 = 0 dBFS, 0 = -100 dBFS).
+const HMP_PK = {
+    abs: 56,        // a peak must be at least -78 dBFS
+    rel: 90,        // ... and within 35 dB of the loudest bin of its column
+    prom: 46,       // ... and at least 18 dB above the median of the 33 bins around it (the local noise floor)
+    skirt: 76,      // ... and no bin within +-8 bins may be more than 30 dB above it (window side lobes of a loud neighbour)
+    kmin: 40,       // Hz range searched
+    kmax: 12000,
+    perFrame: 16,   // strongest peaks kept per column and channel
+    confirm: .03,   // a track must live this long (>= 1, <= 3 frames) before its dot is made: noise peaks last 1 frame
+    gap: .045,      // a track survives this long without a peak (frames); then it ends and a later peak is a NEW sound
+    tolBins: 1.2,   // frame-to-frame frequency tolerance: max(1.2 bins, 30 cents)
+    tolCents: 30,
+    dip: 46,        // re-attack of a continuing track: level fell >= 18 dB below its maximum ...
+    rise: 38,       // ... and rose >= 15 dB above the lowest point: a new onset of the same pitch
+    warm: .25,      // after a seek / switch-on, tracks already sounding are not onsets for this long
+    cap: 8,         // labels per second at 90 px per second (scaled with the zoom)
+};
+const HMP_NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 class Spectrogram {
-    constructor(canvas) { this.canvas = canvas; this.g = canvas.getContext('2d'); this.buf = document.createElement('canvas'); this.bg = this.buf.getContext('2d'); this.span = 10; this.config = (0, stft_js_1.stftConfig)(); this.base = null; this.pw = this.ph = this.BW = 0; this.pps = 1; this.bufCh = this.bufRate = 0; this.rowKey = ''; this.layoutGen = 0; this.hud = []; this.scale = 'log'; this.needReplay = false; this.trimTick = 0; this.reset(); }
+    constructor(canvas) { this.canvas = canvas; this.g = canvas.getContext('2d'); this.buf = document.createElement('canvas'); this.bg = this.buf.getContext('2d'); this.span = 10; this.off = 0; this.fz = null; this.nyq = 22050; this.tClock = 0; this.Tv = 0; this.zoomDirty = false; this.peaksOn = false; this.peakLabel = 'freq'; this.refHz = 440; this.refFn = null; this.pk = []; this.trk = []; this.lblAcc = []; this.lblDirty = false; this.cand = []; this.win = new Uint8Array(33); this.initInput(); this.config = (0, stft_js_1.stftConfig)(); this.base = null; this.pw = this.ph = this.BW = 0; this.pps = 1; this.bufCh = this.bufRate = 0; this.rowKey = ''; this.layoutGen = 0; this.hud = []; this.scale = 'log'; this.needReplay = false; this.trimTick = 0; this.reset(); }
     // wipe: forget every painted column. reset: new media (or leaving the mode). start: a new feed session; the painted
     // columns are kept (they are still correct for the same media), so a pause/seek does not blank the picture.
     // The world buffer is opaque (blank columns are the background colour): an opaque blit is much cheaper than a blended one.
     blank(x, wd) { this.bg.fillStyle = '#080a12'; this.bg.fillRect(x, 0, wd, this.buf.height); }
-    wipe() { this.blank(0, this.buf.width); this.queue = []; this.hist = []; this.prev = null; this.needReplay = false; this.dirty = true; }
+    wipe() { this.blank(0, this.buf.width); this.queue = []; this.hist = []; this.prev = null; this.needReplay = false; this.dirty = true; this.pk = []; this.trk = []; this.lblAcc = []; this.pkT = undefined; this.pkF = 0; this.pkN = 0; }
     // Frequency axis: 'log' (default) or 'linear'. Columns are kept (hist), so switching re-maps them without a new STFT.
-    setScale(v) { v = v === 'linear' ? 'linear' : 'log'; if (v === this.scale) return; this.scale = v; this.rowKey = ''; this.needReplay = true; this.dirty = true; }
-    reset() { this.worker?.terminate(); this.worker = null; this.session = null; this.pending = 0; this.bufCh = 0; this.wipe(); }
+    setScale(v) { v = v === 'linear' ? 'linear' : 'log'; if (v === this.scale) return; this.scale = v; this.lblDirty = true; this.rowKey = ''; this.needReplay = true; this.dirty = true; }
+    reset() { this.worker?.terminate(); this.worker = null; this.session = null; this.pending = 0; this.bufCh = 0; this.wipe(); this.resetZoom(); }
     start(rate, channels, position, speed, clear) { this.worker?.terminate(); this.worker = null; this.pending = 0; this.queue = []; this.prev = null; if (clear || channels !== this.bufCh || rate !== this.bufRate) this.wipe(); this.bufCh = channels; this.bufRate = rate; this.session = { rate, channels, position, speed }; this.channels = channels; this.openWorker(); }
     configure(size, overlap) { const next = (0, stft_js_1.stftConfig)(size, overlap); if (next.size === this.config.size && next.overlap === this.config.overlap)
         return; this.config = next; this.worker?.terminate(); this.worker = null; this.pending = 0; this.rowKey = ''; this.wipe(); if (this.session)
@@ -6325,7 +6477,7 @@ class Spectrogram {
         return; this.pending++; const worker = this.worker; this.workerReady.then(() => { if (this.worker === worker)
         worker.postMessage({ type: 'pcm', data, offset }, data.map(a => a.buffer)); }); }
     hudRects() { const c = this.canvas, out = []; let cb = null; for (const id of ['lyrics', 'subtitle']) { const el = document.getElementById(id); if (!el || el.hidden || !el.textContent) continue; cb = cb || c.getBoundingClientRect(); const rg = document.createRange(); rg.selectNodeContents(el); for (const r of rg.getClientRects()) { const q = [r.left - cb.left - 3, r.top - cb.top - 2, r.right - cb.left + 3, r.bottom - cb.top + 2]; if (q[2] > q[0] && q[3] > q[1]) out.push(q); } } return out; }
-    layout(pw, ph) { this.pw = pw; this.ph = ph; this.pps = pw / this.span; this.BW = Math.ceil(pw * 2.5) + 64; this.buf.width = this.BW; this.buf.height = ph; this.blank(0, this.BW); this.base = null; this.rowKey = ''; this.dirty = true; this.layoutGen++; }
+    layout(pw, ph) { this.pw = pw; this.ph = ph; this.pps = pw / this.span; this.BW = Math.ceil(pw * 2.5) + 64; this.buf.width = this.BW; this.buf.height = ph; this.blank(0, this.BW); this.base = null; this.rowKey = ''; this.dirty = true; this.lblDirty = true; this.layoutGen++; }
     // Move the buffer's world origin (rare: every ~15 s of playback, a resize, or a seek outside the buffer). Normal forward
     // motion shifts the painted pixels; anything else clears and repaints from the retained columns (hist).
     rebase(nb) { const bg = this.bg, bw = this.BW, ph = this.ph, sh = this.base === null ? 0 : nb - this.base; if (sh > 0 && sh < bw) { bg.drawImage(this.buf, sh, 0, bw - sh, ph, 0, 0, bw - sh, ph); this.blank(bw - sh, sh); }
@@ -6333,12 +6485,18 @@ class Spectrogram {
     this.base = nb; }
     // Output row -> the db index range of a column that feeds it (one band per channel). Log: the sample point of the
     // log axis (unchanged look). Linear: the maximum over the bins the row spans.
-    buildRows(n, binCount) { const ph = this.ph, ri = this.rowIdx = new Int32Array(ph), rc = this.rowCnt = new Int32Array(ph), lin = this.scale === 'linear';
+    rk(n, bc) { return this.ph + ':' + n + ':' + bc + ':' + this.scale + ':' + (this.fz ? this.fz[0].toFixed(3) + '-' + this.fz[1].toFixed(3) : ''); }
+    buildRows(n, binCount) { const ph = this.ph, ri = this.rowIdx = new Int32Array(ph), rc = this.rowCnt = new Int32Array(ph), lin = this.scale === 'linear', zoomed = !!this.fz, rf = this.rowFrac = zoomed ? new Uint8Array(ph) : null, [u0, u1] = this.zoomRange(), L = u1 - u0;
         for (let ch = 0; ch < n; ch++) {
             const y0 = Math.floor(ch * ph / n), y1 = Math.floor((ch + 1) * ph / n), den = Math.max(1, y1 - y0 - 1);
             for (let y = y0; y < y1; y++) {
                 const j = y1 - 1 - y;
-                if (lin) {
+                if (zoomed) { // frequency zoom: the visible range [u0, u1] of the axis; rows narrower than a bin interpolate between neighbouring bins
+                    const u = u0 + j / den * L, bf = lin ? u * (binCount - 1) : Math.pow(binCount, u) - 1, half = lin ? L * (binCount - 1) / (2 * den) : 0;
+                    if (lin && half >= .5) { const lo = Math.max(0, Math.round(bf - half)), hi = Math.min(binCount - 1, Math.round(bf + half)); ri[y] = ch * binCount + lo; rc[y] = hi - lo + 1; }
+                    else { let i = Math.floor(bf), fr = Math.min(255, Math.round((bf - i) * 256)); if (i >= binCount - 1) { i = binCount - 1; fr = 0; } else if (i < 0) { i = 0; fr = 0; } ri[y] = ch * binCount + i; rc[y] = 1; rf[y] = fr; }
+                }
+                else if (lin) {
                     const c = j / den * (binCount - 1), half = (binCount - 1) / (2 * den);
                     let lo = Math.round(c), hi = lo;
                     if (half >= .5) { lo = Math.max(0, Math.round(c - half)); hi = Math.min(binCount - 1, Math.round(c + half)); }
@@ -6351,23 +6509,24 @@ class Spectrogram {
                 }
             }
         }
-        this.rowKey = ph + ':' + n + ':' + binCount + ':' + this.scale; }
+        this.rowKey = this.rk(n, binCount); }
+
     // Paint STFT columns. Column k covers world pixels [round(lo*pps), round(time*pps)); a pixel therefore belongs to
     // one column whatever the order or batching of arrivals. Contiguous runs go in with one putImageData. Columns that
     // own at least one pixel are remembered in hist (bounded by the window), for repaints after a resize/scale switch.
     paintItems(items, record) { if (!items.length || this.base === null)
         return; const pps = this.pps, base = this.base, end = base + this.BW, ph = this.ph, n = this.bufCh || 1, binCount = this.config.size / 2 + 1;
-        if (this.rowKey !== ph + ':' + n + ':' + binCount + ':' + this.scale)
+        if (this.rowKey !== this.rk(n, binCount))
             this.buildRows(n, binCount);
-        const ri = this.rowIdx, rc = this.rowCnt, bg = this.bg;
+        const ri = this.rowIdx, rc = this.rowCnt, rf = this.rowFrac, bg = this.bg;
         let run = [], x0 = 0, x1 = 0;
         const flush = () => { if (!run.length)
             return; const wd = x1 - x0, img = new ImageData(wd, ph), u = new Uint32Array(img.data.buffer);
             for (let y = 0; y < ph; y++) {
-                const row = y * wd - x0, i0 = ri[y], cnt = rc[y];
+                const row = y * wd - x0, i0 = ri[y], cnt = rc[y], fr = rf ? rf[y] : 0;
                 for (const c of run) {
                     const db = c[2];
-                    let m = db[i0];
+                    let m = db[i0]; if (fr) m = (m * (256 - fr) + db[i0 + 1] * fr) >> 8;
                     for (let k = 1; k < cnt; k++) { const q = db[i0 + k]; if (q > m) m = q; }
                     const v = hmpSpecLUT[m];
                     for (let x = c[0]; x < c[1]; x++)
@@ -6379,10 +6538,10 @@ class Spectrogram {
         };
         for (const f of items) {
             const p0 = Math.round(f.lo * pps), p1 = Math.round(f.time * pps);
-            if (p1 <= p0)
-                continue;
             if (record)
                 this.hist.push(f);
+            if (p1 <= p0)
+                continue;
             if (p1 <= base || p0 >= end) { flush(); continue; }
             const a = Math.max(p0, base), b = Math.min(p1, end);
             if (run.length && (a !== x1 || b - x0 > 2048))
@@ -6400,8 +6559,232 @@ class Spectrogram {
             this.prev = f.time;
             items.push({ time: f.time, lo, db: f.db });
         }
-        this.paintItems(items, true); }
-    trimHist(T) { const a = T - this.span * 1.3 - 1, b = T + 6; if (this.hist.length) this.hist = this.hist.filter(f => f.time >= a && f.time <= b); }
+        this.paintItems(items, true);
+        if (this.peaksOn) this.detect(items);
+        if (this.hist.length > 40000) this.hist.splice(0, 10000); }
+    trimHist(Tc) { const a = Math.min(Tc - Math.max(this.span * 1.3 + 1, 30), this.Tv - this.span * 1.3 - 1), b = Math.max(Tc, this.Tv) + 6; if (this.hist.length) this.hist = this.hist.filter(f => f.time >= a && f.time <= b); if (this.pk.length) this.pk = this.pk.filter(p => p.t >= a && p.t <= b); }
+        // ---------------------------------------------------------------------------------------------------------------
+    // Zoom. span = visible seconds (1..60). off = (time at the right edge of the view) - (playback clock): 0 is the usual
+    // "now at the right edge" view. A zoom anchored away from the right edge moves it so that the time under the cursor
+    // stays under the cursor; the view then keeps scrolling at the new scale (off is constant). fz = [fmin, fmax] in Hz, or
+    // null for 0..Nyquist. Zooming only changes the mapping: the stored columns (hist) and peaks are re-mapped, nothing is
+    // recomputed (a finer resolution would need a new STFT).
+    leftPx() { return Math.min(74, Math.floor(this.canvas.width / 3)); }
+    uOfHz(hz) { const bc = this.config.size / 2 + 1, bin = Math.max(0, Math.min(bc - 1, hz / this.nyq * (bc - 1))); return this.scale === 'linear' ? bin / (bc - 1) : Math.log(bin + 1) / Math.log(bc); }
+    hzOfU(u) { const bc = this.config.size / 2 + 1; u = Math.max(0, Math.min(1, u)); return (this.scale === 'linear' ? u * (bc - 1) : Math.pow(bc, u) - 1) / (bc - 1) * this.nyq; }
+    zoomRange() { return this.fz ? [this.uOfHz(this.fz[0]), this.uOfHz(this.fz[1])] : [0, 1]; }
+    // ft / ff > 1 zoom in (time / frequency). (x, y): canvas pixels of the point that must stay under the cursor.
+    zoomAt(x, y, ft, ff) {
+        const w = this.canvas.width, left = this.leftPx(), pw = w - left, ph = this.ph;
+        if (!(pw > 8 && ph > 16 && this.pps > 0)) return;
+        let ch = false;
+        if (ft !== 1) {
+            const xx = Math.max(left, Math.min(w, x)), s = this.Tv - (w - xx) / this.pps, ns = Math.max(1, Math.min(60, this.span / ft));
+            if (ns !== this.span) { this.off = Math.max(-300, Math.min(ns * .6, s + (w - xx) * ns / pw - this.tClock)); this.span = ns; this.pps = pw / ns; this.Tv = this.tClock + this.off; ch = true; } // mapping updated now: several wheel events can arrive per frame
+        }
+        if (ff !== 1) {
+            const n = this.channels || 1, band = Math.max(0, Math.min(n - 1, Math.floor(Math.max(0, y) * n / ph))), y0 = Math.floor(band * ph / n), y1 = Math.floor((band + 1) * ph / n), den = Math.max(1, y1 - y0 - 1);
+            const frac = Math.max(0, Math.min(1, (y1 - 1 - y) / den)), [u0, u1] = this.zoomRange(), L = u1 - u0, us = u0 + frac * L, bc = this.config.size / 2 + 1;
+            const nL = Math.max(this.scale === 'linear' ? 6 / (bc - 1) : .006, Math.min(1, L / ff));
+            if (Math.abs(nL - L) > 1e-9) {
+                let a = us - frac * nL, b = a + nL; if (a < 0) { b -= a; a = 0; } if (b > 1) { a = Math.max(0, a - (b - 1)); b = 1; }
+                this.fz = (a < 1e-6 && b > 1 - 1e-6) ? null : [a < 1e-6 ? 0 : this.hzOfU(a), b > 1 - 1e-6 ? this.nyq : this.hzOfU(b)]; ch = true;
+            }
+        }
+        if (ch) { this.zoomDirty = true; this.dirty = true; }
+    }
+    // Which axes a gesture at (x, y) zooms: time axis (bottom strip) = time only, frequency axis (left column) = frequency only, plot = both.
+    zoomRegion(x, y, ft, ff) { const ph = this.ph; if (y >= ph) ff = 1; else if (x < this.leftPx()) ft = 1; this.zoomAt(x, y, ft, ff); }
+    resetZoom() { if (this.span === 10 && !this.off && !this.fz) return; this.span = 10; this.off = 0; this.fz = null; this.zoomDirty = true; this.dirty = true; }
+    initInput() {
+        const c = this.canvas, pos = t => { const r = c.getBoundingClientRect(); return [(t.clientX - r.left) * c.width / (r.width || 1), (t.clientY - r.top) * c.height / (r.height || 1)]; };
+        c.addEventListener('wheel', e => {
+            if (!this.ph || c.hidden) return;
+            let dy = e.deltaY; if (e.deltaMode === 1) dy *= 40; else if (e.deltaMode === 2) dy *= 400;
+            e.preventDefault(); if (!dy) return;
+            const [x, y] = pos(e), z = Math.exp(-Math.max(-300, Math.min(300, dy)) * .0016);
+            this.zoomRegion(x, y, z, z);
+        }, { passive: false });
+        c.addEventListener('dblclick', () => this.resetZoom());
+        let pinch = null; // two-finger pinch: horizontal spread zooms time, vertical spread zooms frequency (by where the fingers are, as the wheel)
+        const spread = e => { const a = pos(e.targetTouches[0]), b = pos(e.targetTouches[1]); return { dx: Math.max(24, Math.abs(a[0] - b[0])), dy: Math.max(24, Math.abs(a[1] - b[1])), x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 }; };
+        c.addEventListener('touchstart', e => { if (e.targetTouches.length === 2) { /* only two fingers that both started on the plot (a finger dragging the HUD text does not count) */ pinch = spread(e); e.preventDefault(); } else pinch = null; }, { passive: false });
+        c.addEventListener('touchmove', e => {
+            if (!pinch || e.targetTouches.length !== 2) return; e.preventDefault();
+            const s = spread(e), lim = v => Math.max(.5, Math.min(2, v));
+            this.zoomRegion(s.x, s.y, lim(s.dx / pinch.dx), lim(s.dy / pinch.dy)); pinch = s;
+        }, { passive: false });
+        c.addEventListener('touchend', e => { if (e.targetTouches.length < 2) pinch = null; });
+    }
+    // ---------------------------------------------------------------------------------------------------------------
+    // Peak detection. Every STFT column is searched for spectral peaks; peaks are tracked from column to column and a dot is
+    // made ONLY where a sound first appears (a new track), with its frequency (or note name) beside it. Peaks are stored as
+    // (time, Hz, channel) and drawn every frame from that list at x = w - (T - t) * pps, y = row of Hz, i.e. on the same
+    // continuous mapping as the image, so they scroll with it and follow the axis scale / zoom without recomputing the STFT.
+    // Peak (per column and channel): local maximum over +-4 bins (rejects Hann side lobes), >= HMP_PK.abs, within HMP_PK.rel of the
+    // column maximum, >= HMP_PK.prom above the median of the 33 bins around it, no bin within +-8 more than HMP_PK.skirt above it,
+    // 40 Hz..12 kHz, strongest HMP_PK.perFrame. Track: a peak joins the track of the previous column within max(1.2 bins, 30 cents);
+    // the track is confirmed (dot made, anchored at its first column) after 1..3 columns (30 ms), survives gaps up to 45 ms, and a
+    // continuing track gets a new dot only when it re-attacks (level fell 18 dB, then rose 15 dB).
+    setPeaks(on) {
+        on = !!on; if (on === this.peaksOn) return; this.peaksOn = on; this.pk = []; this.trk = []; this.lblAcc = []; this.pkT = undefined; this.pkF = 0; this.pkN = 0; this.lblDirty = true; this.dirty = true;
+        if (on && this.hist.length) this.detect(this.hist.slice().sort((a, b) => a.time - b.time));
+    }
+    setPeakLabel(v) { v = v === 'note' ? 'note' : 'freq'; if (v === this.peakLabel) return; this.peakLabel = v; this.lblDirty = true; this.dirty = true; }
+    labelText(hz) {
+        if (this.peakLabel === 'note') { const m = Math.round(69 + 12 * Math.log2(hz / (this.refHz || 440))); return HMP_NOTE_NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1); }
+        return hz < 1000 ? Math.round(hz) + ' Hz' : (hz >= 9950 ? Math.round(hz / 1000) : (hz / 1000).toFixed(1)) + 'k';
+    }
+    yOfHz(ch, hz) {
+        const n = this.channels || 1, ph = this.ph, y0 = Math.floor(ch * ph / n), y1 = Math.floor((ch + 1) * ph / n), den = Math.max(1, y1 - y0 - 1), [u0, u1] = this.zoomRange(), u = this.uOfHz(hz);
+        if (u < u0 - 1e-9 || u > u1 + 1e-9) return null;
+        return y1 - 1 - (u - u0) / (u1 - u0) * den;
+    }
+    // Peaks of one column channel (db[o .. o+bc)) into out as {bin (fractional), a}, strongest first.
+    peaksOf(db, o, bc, kLo, kHi, out) {
+        out.length = 0; let cmax = 0;
+        for (let k = kLo; k <= kHi; k++) { const v = db[o + k]; if (v > cmax) cmax = v; }
+        const floor = Math.max(HMP_PK.abs, cmax - HMP_PK.rel), win = this.win;
+        for (let k = Math.max(kLo, 9), e = Math.min(kHi, bc - 10); k <= e; k++) {
+            const v = db[o + k];
+            if (v < floor || v <= db[o + k - 1] || v < db[o + k + 1]) continue;
+            let ok = true;
+            for (let d = 2; d <= 4 && ok; d++) if (db[o + k - d] >= v || db[o + k + d] > v) ok = false;
+            for (let d = 5; d <= 8 && ok; d++) if (db[o + k - d] - v > HMP_PK.skirt || db[o + k + d] - v > HMP_PK.skirt) ok = false;
+            if (!ok) continue;
+            let m = 0; for (let d = -16; d <= 16; d++) { const q = k + d; if (q >= 0 && q < bc) win[m++] = db[o + q]; }
+            for (let i = 1; i < m; i++) { const x = win[i]; let j = i - 1; while (j >= 0 && win[j] > x) { win[j + 1] = win[j]; j--; } win[j + 1] = x; }
+            if (v - win[m >> 1] < HMP_PK.prom) continue;
+            const la = db[o + k - 1], lc = db[o + k + 1], dd = la - 2 * v + lc;
+            out.push({ bin: k + (dd < 0 ? Math.max(-.5, Math.min(.5, .5 * (la - lc) / dd)) : 0), a: v });
+        }
+        out.sort((p, q) => q.a - p.a); if (out.length > HMP_PK.perFrame) out.length = HMP_PK.perFrame;
+    }
+    // items: columns {time, lo, db} in time order (new columns, or the retained history when switched on).
+    detect(items) {
+        if (!this.peaksOn || !items.length) return;
+        const n = this.channels || 1, bc = this.config.size / 2 + 1, rate = this.session?.rate || this.bufRate || 44100, hopT = this.config.hop / rate * (this.session?.speed || 1), binHz = this.nyq / (bc - 1);
+        const stride = Math.max(1, Math.floor(1 / hopT / 100)), eff = hopT * stride, confirm = Math.max(1, Math.min(3, Math.ceil(HMP_PK.confirm / eff))), gapF = Math.floor(HMP_PK.gap / eff);
+        const kLo = Math.max(2, Math.ceil(HMP_PK.kmin / binHz)), kHi = Math.min(bc - 2, Math.floor(HMP_PK.kmax / binHz)), cand = this.cand, trk = this.trk, octave = Math.pow(2, HMP_PK.tolCents / 1200) - 1;
+        for (const f of items) {
+            if (this.pkT === undefined) this.pkWarm = f.time > .5 ? f.time + HMP_PK.warm : -1;
+            else if (f.time <= this.pkT + hopT * .01) { if (f.time >= this.pkT - hopT * .5) continue; const lo = f.lo; this.pk = this.pk.filter(p => p.t < lo); this.lblDirty = true; trk.length = 0; this.pkWarm = f.time + HMP_PK.warm; } // went back (seek): forget what lies ahead
+            else if (f.time - this.pkT > hopT * 3.5) { trk.length = 0; this.pkWarm = f.time + HMP_PK.warm; }                                                                          // jumped ahead (seek)
+            this.pkT = f.time;
+            if ((this.pkN = (this.pkN || 0) + 1) % stride) continue;
+            const fid = this.pkF = (this.pkF || 0) + 1, silent = f.time < this.pkWarm;
+            for (let ch = 0; ch < n; ch++) {
+                this.peaksOf(f.db, ch * bc, bc, kLo, kHi, cand);
+                for (const p of cand) {
+                    const tol = Math.max(HMP_PK.tolBins, p.bin * octave);
+                    let best = null, bd = 1e9;
+                    for (const t of trk) { if (t.ch !== ch || t.used === fid) continue; const dd = Math.abs(t.bin - p.bin); if (dd <= tol && dd < bd) { bd = dd; best = t; } }
+                    if (best) {
+                        const t = best; t.used = t.last = fid; t.bin = p.bin; t.sum += p.bin; t.n++;
+                        if (!t.dot) { if (p.a > t.hi) t.hi = t.lo = p.a; if (t.n >= confirm) { t.dot = true; if (!t.silent) this.addPeak(t.t0, t.sum / t.n * binHz, ch, t.hi, 'n'); } }
+                        else if (t.armed && p.a - t.lo >= HMP_PK.rise) { this.addPeak(f.lo, p.bin * binHz, ch, p.a, 'r'); t.hi = t.lo = p.a; t.armed = false; }
+                        else if (p.a >= t.hi) t.hi = t.lo = p.a;
+                        else { if (p.a < t.lo) t.lo = p.a; if (t.hi - t.lo >= HMP_PK.dip) t.armed = true; }
+                    } else {
+                        const t = { ch, bin: p.bin, sum: p.bin, n: 1, t0: f.lo, used: fid, last: fid, hi: p.a, lo: p.a, armed: false, dot: false, silent };
+                        trk.push(t); if (confirm <= 1) { t.dot = true; if (!silent) this.addPeak(t.t0, p.bin * binHz, ch, p.a, 'n'); }
+                    }
+                }
+            }
+            let m = 0; for (let i = 0; i < trk.length; i++) if (fid - trk[i].last <= gapF) trk[m++] = trk[i]; trk.length = Math.min(m, 400);
+        }
+    }
+    addPeak(t, hz, ch, a, k) {
+        const p = { t, hz, ch, a, k, y: null, show: false, txt: '', tw: 0 }; this.pk.push(p);
+        if (this.pk.length > 20000) this.pk.splice(0, 5000);
+        if (!this.lblDirty) this.placeLabel(p);
+    }
+    // Label placement is decided once per peak in world pixels (so it never changes while scrolling): skipped when it would
+    // overlap a label already placed, or when more than cap labels were placed in the last second. The dot is kept either way.
+    placeLabel(p) {
+        p.show = false; p.y = this.yOfHz(p.ch, p.hz); if (p.y === null) return;
+        const pps = this.pps, txt = p.txt = this.labelText(p.hz), tw = p.tw = hmpTextWidth('10px Arial', txt) + 6, x0 = p.t * pps + 3, x1 = x0 + tw, acc = this.lblAcc, cap = Math.ceil(HMP_PK.cap * Math.max(1, pps / 90));
+        let cnt = 0;
+        for (let i = acc.length - 1; i >= 0; i--) { const a = acc[i]; if (a.t < p.t - 3) break; if (a.t > p.t - 1) cnt++; if (a.x0 < x1 && a.x1 > x0 && Math.abs(a.y - p.y) < 11) return; }
+        if (cnt >= cap) return;
+        acc.push({ x0, x1, y: p.y, t: p.t }); if (acc.length > 800) acc.splice(0, 400); p.show = true;
+    }
+    layoutPeaks(T) { this.lblAcc = []; const a = T - this.span - 2, b = T + 2; for (const p of this.pk) { if (p.t < a || p.t > b) { p.show = false; continue; } this.placeLabel(p); } }
+    drawPeaks(g, w, left, pw, ph, T, pps) {
+        const list = this.pk; if (!this.peaksOn || !list.length) return;
+        // the list is in (nearly) time order: start at the first peak that can be on screen (small margin for the out-of-order ones)
+        const tmin = T - this.span - 1.5; let lo = 0, hi = list.length; while (lo < hi) { const q = (lo + hi) >> 1; if (list[q].t < tmin) lo = q + 1; else hi = q; }
+        const i0 = Math.max(0, lo - 80);
+        let dot = this.dotCv; // dot sprite (white, dark ring), drawn at a fractional position: much cheaper than 800 arcs per frame
+        if (!dot) { dot = this.dotCv = document.createElement('canvas'); dot.width = dot.height = 9; const q = dot.getContext('2d'); q.beginPath(); q.arc(4.5, 4.5, 3.4, 0, 6.2832); q.fillStyle = '#000d'; q.fill(); q.beginPath(); q.arc(4.5, 4.5, 2.5, 0, 6.2832); q.fillStyle = '#fff'; q.fill(); }
+        g.save(); g.beginPath(); g.rect(left, 0, pw, ph); g.clip();
+        for (let i = i0; i < list.length; i++) { const p = list[i]; if (p.y === null) continue; const x = w - (T - p.t) * pps; if (x < left - 5 || x > w + 5) continue; g.drawImage(dot, x - 4.5, p.y - 4.5); }
+        g.font = '10px Arial'; g.textBaseline = 'middle'; g.fillStyle = '#000a';
+        const lab = [];
+        for (let i = i0; i < list.length; i++) {
+            const p = list[i]; if (!p.show || p.y === null) continue; const x = w - (T - p.t) * pps; if (x < left - 90 || x > w) continue;
+            if (this.hud.some(r => x + 3 < r[2] && x + 3 + p.tw > r[0] && p.y - 7 < r[3] && p.y + 7 > r[1])) continue; // not over the HUD text (the dot stays)
+            g.fillRect(x + 3, p.y - 6, p.tw, 12); lab.push(p, x);
+        }
+        g.fillStyle = '#fff'; for (let k = 0; k < lab.length; k += 2) this.label(g, lab[k].txt, lab[k + 1] + 6, lab[k].y, 'left');
+        g.restore();
+    }
+    // Frequency grid and labels (static; drawn after the image, never copied into the scrolling pixels). Unzoomed: the original ticks.
+    drawFreqGrid(g, line, txt, w, left, ph, n, nyquist, binCount, minHz) {
+        const [u0, u1] = this.zoomRange(), L = u1 - u0, lin = this.scale === 'linear', fmin = this.fz ? this.fz[0] : 0, fmax = this.fz ? this.fz[1] : nyquist;
+        const hzLabel = hz => hz >= 1000 ? +(hz / 1000).toFixed(2) + ' kHz' : +hz.toFixed(1) + ' Hz';
+        for (let ch = 0; ch < n; ch++) {
+            const y0 = Math.floor(ch * ph / n), y1 = Math.floor((ch + 1) * ph / n), H = y1 - y0 - 1, yOf = hz => y1 - 1 - (this.uOfHz(hz) - u0) / L * H;
+            g.strokeStyle = '#d5d5d5'; line(0, y0 + .5, w, y0 + .5); g.fillStyle = '#fff'; txt('CH ' + (ch + 1), 3, y0 + 8);
+            if (lin) { // evenly spaced Hz labels at a step that leaves >= 32 px between them
+                const steps = this.fz ? [.1, .2, .25, .5, 1, 2, 2.5, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000] : [10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000];
+                const step = steps.find(s => s / (fmax - fmin) * H >= 32) || 20000;
+                for (let k = Math.ceil(fmin / step - 1e-9), hz; (hz = k * step) <= fmax + 1e-9; k++) {
+                    const y = yOf(hz); if (y < y0 + 18) continue;
+                    if (hz) { g.strokeStyle = '#ffffff36'; line(left, y, w, y); }
+                    g.fillStyle = '#ddd'; txt(hz ? hzLabel(hz) : '0 Hz', 3, hz ? Math.min(y, y1 - 7) : y1 - 7);
+                }
+                continue;
+            }
+            if (!this.fz) {
+                for (const hz of [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]) {
+                    if (hz < minHz || hz > nyquist) continue;
+                    const y = y1 - 1 - Math.log(hz / minHz + 1) / Math.log(binCount) * (y1 - y0 - 1);
+                    if (y < y0 + 18 || y > y1 - 4) continue;
+                    g.strokeStyle = '#ffffff36'; line(left, y, w, y); g.fillStyle = '#ddd'; txt(hzLabel(hz), 3, y);
+                }
+                continue;
+            }
+            // zoomed log axis: 1-2-5 ticks first, then 1.5/3/4/6/7/8/9 where there is room (>= 26 px between labels)
+            const cands = []; for (let e = -1; e <= 5; e++) { const b = Math.pow(10, e); for (const m of [1, 2, 5]) cands.push([b * m, 0]); for (const m of [1.5, 2.5, 3, 4, 6, 7, 8, 9]) cands.push([b * m, 1]); }
+            cands.sort((p, q) => p[1] - q[1] || p[0] - q[0]);
+            const placed = [];
+            for (const [hz] of cands) {
+                if (hz < Math.max(fmin, minHz) || hz > fmax) continue;
+                const y = yOf(hz); if (y < y0 + 18 || y > y1 - 4 || placed.some(q => Math.abs(q - y) < 26)) continue;
+                placed.push(y); g.strokeStyle = '#ffffff36'; line(left, y, w, y); g.fillStyle = '#ddd'; txt(hzLabel(hz), 3, y);
+            }
+        }
+    }
+    // Time grid and labels: x = w - (T - sec) * pps, the same continuous mapping as the image (fractional, never rounded); the step follows the zoom.
+    drawTimeGrid(g, w, left, ph, T, pps) {
+        const start = T - this.span, step = [.05, .1, .2, .5, 1, 2, 5, 10, 15, 30, 60, 120].find(s => s * pps >= 48) || 120;
+        for (let k = Math.ceil(start / step - 1e-9); k * step <= T + 1e-9; k++) {
+            const sec = k * step; if (sec < 0) continue;
+            const x = w - (T - sec) * pps;
+            g.fillStyle = '#ffffff36'; g.fillRect(x - .5, 0, 1, ph);
+            if (x > left + 14 && x < w - 15) { g.fillStyle = '#ddd'; this.label(g, +sec.toFixed(2) + 's', x, ph + 12, 'center'); }
+        }
+    }
+    // While zoomed: a thin playhead line (the playback position, when it is inside the view) and a small badge.
+    drawZoomMarks(g, w, left, ph, pps, txt) {
+        if (!this.fz && this.span === 10 && !this.off) return;
+        if (this.off) { const xp = w - this.off * pps; if (xp > left && xp < w) { g.fillStyle = '#ffe066b0'; g.fillRect(xp - .5, 0, 1, ph); } }
+        const hzs = hz => hz >= 1000 ? +(hz / 1000).toFixed(2) + ' kHz' : Math.round(hz) + ' Hz';
+        g.font = '10px Arial'; g.fillStyle = '#ffe066';
+        txt('zoom ' + +this.span.toFixed(1) + ' s' + (this.fz ? ' · ' + hzs(this.fz[0]) + '–' + hzs(this.fz[1]) : '') + ' (double-click to reset)', left + 8, 40);
+        g.font = '11px Arial';
+    }
     width(font, s) { return hmpTextWidth(font, s); }
     // Sprite-drawn text with a fractional x (align 'left' or 'center'); skipped where it would collide with the HUD
     // text, like the other canvas text. Returns whether it was drawn.
@@ -6421,6 +6804,10 @@ class Spectrogram {
             return false;
         if (!Number.isFinite(T))
             T = 0;
+        this.tClock = T;
+        T += this.off;
+        this.Tv = T;
+        this.nyq = (this.session?.rate || rate) / 2;
         const w = Math.max(1, c.clientWidth), h = Math.max(1, c.clientHeight), left = Math.min(74, Math.floor(w / 3)), bottom = 26, pw = w - left, ph = h - bottom;
         if (pw < 8 || ph < 16)
             return false;
@@ -6429,6 +6816,7 @@ class Spectrogram {
             c.height = h;
             this.layout(pw, ph);
         }
+        if (this.zoomDirty) { this.zoomDirty = false; this.pps = pw / this.span; this.base = null; this.rowKey = ''; this.needReplay = true; this.lblDirty = true; }
         const hud = this.hud = this.hudRects(), hudSig = hud.map(r => r.map(Math.round)).join(';');
         if (!this.dirty && !this.queue.length && this.lastT === T && this.lastChannels === this.channels && this.lastHud === hudSig && this.lastSig === sig)
             return false;
@@ -6447,7 +6835,7 @@ class Spectrogram {
         }
         this.paintQueue();
         if (++this.trimTick % 90 === 0)
-            this.trimHist(T);
+            this.trimHist(this.tClock);
         const n = this.channels || 1, nyquist = (this.session?.rate || rate) / 2, binCount = this.config.size / 2 + 1, minHz = nyquist / (binCount - 1);
         const txt = (s, x, y) => { const wd = hmpTextWidth(g.font, s); if (!hud.some(r => x < r[2] && x + wd > r[0] && y - 7 < r[3] && y + 7 > r[1])) g.fillText(s, x, y); };
         // The visible window: world pixel Tpx maps to the right edge, so world pixel p is at x = w - (Tpx - p),
@@ -6462,53 +6850,13 @@ class Spectrogram {
         g.lineWidth = 1;
         const line = (x1, y1, x2, y2) => { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
         // Frequency grid and labels are static. Grid is drawn after the image, never copied into the scrolling pixels.
-        for (let ch = 0; ch < n; ch++) {
-            const y0 = Math.floor(ch * ph / n), y1 = Math.floor((ch + 1) * ph / n);
-            g.strokeStyle = '#d5d5d5';
-            line(0, y0 + .5, w, y0 + .5);
-            g.fillStyle = '#fff';
-            txt('CH ' + (ch + 1), 3, y0 + 8);
-            const hzLabel = hz => hz >= 1000 ? hz / 1000 + ' kHz' : hz + ' Hz';
-            if (this.scale === 'linear') { // evenly spaced Hz labels at a step that leaves >= 32 px between them
-                const H = y1 - y0 - 1, step = [10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000].find(s => s / nyquist * H >= 32) || 20000;
-                for (let hz = 0; hz <= nyquist; hz += step) {
-                    const y = y1 - 1 - hz / nyquist * H;
-                    if (y < y0 + 18)
-                        continue;
-                    if (hz) {
-                        g.strokeStyle = '#ffffff36';
-                        line(left, y, w, y);
-                    }
-                    g.fillStyle = '#ddd';
-                    txt(hz ? hzLabel(hz) : '0 Hz', 3, hz ? y : y1 - 7);
-                }
-                continue;
-            }
-            for (const hz of [50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]) {
-                if (hz < minHz || hz > nyquist)
-                    continue;
-                const y = y1 - 1 - Math.log(hz / minHz + 1) / Math.log(binCount) * (y1 - y0 - 1);
-                if (y < y0 + 18 || y > y1 - 4)
-                    continue;
-                g.strokeStyle = '#ffffff36';
-                line(left, y, w, y);
-                g.fillStyle = '#ddd';
-                txt(hzLabel(hz), 3, y);
-            }
-        }
-        // Time grid and labels: x = w - (T - sec) * pps, the same continuous mapping as the image (fractional, never rounded).
-        const start = T - this.span, step = pw < 420 ? 2 : 1;
-        for (let sec = Math.ceil(start / step) * step; sec <= T; sec += step) {
-            if (sec < 0)
-                continue;
-            const x = w - (T - sec) * pps;
-            g.fillStyle = '#ffffff36';
-            g.fillRect(x - .5, 0, 1, ph);
-            if (x > left + 14 && x < w - 15) {
-                g.fillStyle = '#ddd';
-                this.label(g, sec + 's', x, ph + 12, 'center');
-            }
-        }
+        this.drawFreqGrid(g, line, txt, w, left, ph, n, nyquist, binCount, minHz);
+        // Time grid and labels (follow the zoom), then peaks and the zoom marks.
+        this.drawTimeGrid(g, w, left, ph, T, pps);
+        { const ref = this.refFn ? +this.refFn() || 440 : 440; if (ref !== this.refHz) { this.refHz = ref; if (this.peakLabel === 'note') this.lblDirty = true; } }
+        if (this.lblDirty) { this.lblDirty = false; this.layoutPeaks(T); }
+        this.drawPeaks(g, w, left, pw, ph, T, pps);
+        this.drawZoomMarks(g, w, left, ph, pps, txt);
         g.strokeStyle = '#bbb';
         line(left, 0, left, ph);
         line(left, ph, w, ph);
