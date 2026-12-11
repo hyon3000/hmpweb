@@ -23,6 +23,28 @@ async function renderPreview(kind,result,v){
     let line=top+3;for(const text of shape.text.split('\n')){if(line>=top+height)break;ctx.fillText(text,left+3,line);line+=18}
     ctx.restore();
    }
+   if(kind==='pptx')for(const obj of result.objects??[]){
+    const {x:left,y:top,w:width,h:height}=Object.fromEntries(Object.entries(obj.box).map(([k,n])=>[k,n/emu]));
+    ctx.save();ctx.beginPath();ctx.rect(left,top,width,height);ctx.clip();
+    try{
+     if(obj.kind==='image'){
+      const bmp=await createImageBitmap(obj.blob);
+      try{ctx.drawImage(bmp,left,top,width,height)}finally{bmp.close?.()}
+     }else if(obj.kind==='table'){
+      for(const row of obj.rows){
+       const yy=top+row.y/emu,hh=row.h/emu;
+       for(const cell of row.cells){
+        const xx=left+cell.x/emu,ww=cell.w/emu;
+        if(xx<x+w&&xx+ww>x&&yy<y+h&&yy+hh>y){
+         ctx.save();ctx.beginPath();ctx.rect(xx,yy,ww,hh);ctx.clip();ctx.strokeStyle='#777';ctx.strokeRect(xx,yy,ww,hh);
+         let ty=yy+4;for(const text of cell.text.split('\\n')){if(ty>=yy+hh)break;ctx.fillText(text,xx+4,ty);ty+=18}
+         ctx.restore();
+        }
+       }
+      }
+     }
+    }catch(e){result.unsupported.push('object rendering: '+String(e?.message??e))}finally{ctx.restore()}
+   }
   }else{
    // Logical paragraph preview only: never label these blocks as original pages.
    let top=8;

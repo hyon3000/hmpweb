@@ -2,6 +2,8 @@
 const engineBase = new URL('./vendor/office-wasm/', import.meta.url);
 const pdfBase = new URL('./vendor/pdfjs/build/', import.meta.url);
 const version = 'v0.2.0';
+// Explicit small-document compatibility limit; large inputs use region engines.
+export const OFFICE_LAYOUT_LIMIT=8*1024*1024;
 let boot, chain = Promise.resolve();
 const groups = [
   ['writer_pdf_Export','doc docx docm dot dotx odt ott rtf txt wps wpd html htm fodt'],
@@ -42,7 +44,8 @@ function run(file,filter,signal) {
     await ensure();signal.throwIfAborted();
     const ext=file.name.split('.').at(-1).toLowerCase();
     const name='document.'+ext; // no untrusted file paths
-    const bytes=await file.arrayBuffer();signal.throwIfAborted();
+    if(file.size>OFFICE_LAYOUT_LIMIT)throw new Error('문서 영역 보기 필요 / Region view required');
+    signal.throwIfAborted();
     const frame=document.createElement('iframe');
     frame.hidden=true;frame.title='Office WASM conversion';
     const url=new URL('engine.html',engineBase);url.searchParams.set('v',version);
@@ -56,14 +59,14 @@ function run(file,filter,signal) {
         if(error)reject(error);else resolve(value);
       }
       function cancel(){finish(signal.reason??new DOMException('Aborted','AbortError'));}
-      const timer=setTimeout(()=>finish(new Error('Office WASM 변환 시간 초과')),10*60*1000);
+      const timer=setTimeout(()=>finish(new Error('Office WASM 변환 시간 초과')),3*60*1000);
       function onMessage(e){
         if(e.origin!==engineBase.origin||e.source!==frame.contentWindow||!e.data)return;
         const d=e.data;
         if(d.type==='lo-ready'&&!sent){
           sent=true;
           const args=['--headless','--norestore','--convert-to',filter,'--outdir','/tmp/out','/tmp/in/'+name];
-          frame.contentWindow.postMessage({type:'lo-run',id,args,files:[{name,bytes}]},engineBase.origin,[bytes]);
+          frame.contentWindow.postMessage({type:'lo-run',id,args,files:[{name,blob:file}]},engineBase.origin);
         }else if(d.type==='lo-done'&&d.id===id){
           const result=d.files?.find(f=>f.name==='document.pdf'&&f.bytes instanceof ArrayBuffer);
           if(d.code!==0||!result?.bytes.byteLength)finish(new Error('지정 페이지 PDF 변환 실패 (범위 또는 문서 형식 확인)'));
@@ -94,6 +97,7 @@ async function inspectPdf(bytes,limit){
 }
 export function openOfficeSession(file) {
   if(!file?.size)throw new Error('빈 문서입니다.');
+  if(file.size>OFFICE_LAYOUT_LIMIT)throw new Error('문서 영역 보기 필요 / Region view required');
   const controller=new AbortController();
   const ext=file.name.split('.').at(-1).toLowerCase();
   return {

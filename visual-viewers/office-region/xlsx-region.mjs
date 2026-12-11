@@ -55,14 +55,16 @@ export async function openZip(file,signal){
       out.set(name,{local,csize,usize,method});
     }return out;
   }
-  async function stream(entry){
-    check(entry,'ZIP member not found');
+  const cacheKey=e=>`${e.local}:${e.csize}:${e.usize}`;
+  function canSeek(e,offset){return !!e&&Number.isSafeInteger(offset)&&offset>=0&&offset<=e.usize&&(e.method===0||!!prefixCacheFor(file)?.canSeek(cacheKey(e),e.usize,offset))}
+  async function stream(entry,offset=0){
+    check(entry,'ZIP member not found');check(offset===0||canSeek(entry,offset),'ZIP seek unavailable');
     const h=await read(file,entry.local,30,signal);check(u32(h,0)===0x04034b50,'Invalid local ZIP header');
     check(u16(h,8)===entry.method&&!(u16(h,6)&1),'ZIP header mismatch');
     const start=entry.local+30+u16(h,26)+u16(h,28);
     check(Number.isSafeInteger(start+entry.csize)&&start+entry.csize<=file.size,'ZIP member out of range');
     function sourceFor(inputSignal,block=65536){
-      let pos=start;
+      let pos=start+(entry.method===0?offset:0);
       const source=new ReadableStream({async pull(ctrl){
         try{inputSignal?.throwIfAborted();if(pos>=start+entry.csize){ctrl.close();return}
         const n=Math.min(block,start+entry.csize-pos);const b=await read(file,pos,n,inputSignal);pos+=n;ctrl.enqueue(b)}catch(e){ctrl.error(e)}
@@ -70,16 +72,17 @@ export async function openZip(file,signal){
       return entry.method===8?source.pipeThrough(new DecompressionStream('deflate-raw')):source;
     }
     const cache=entry.method===8?prefixCacheFor(file):null;
-    if(cache)return cache.stream(`${entry.local}:${entry.csize}:${entry.usize}`,entry.usize,()=>sourceFor(undefined,4096),signal);
+    if(cache)return cache.stream(cacheKey(entry),entry.usize,()=>sourceFor(undefined,4096),signal,offset);
     return sourceFor(signal);
   }
-  return {find,stream};
+  return {find,stream,canSeek};
 }
 // Shared namespace-aware XML scanner, with OPC root relationship discovery.
 import {scanXml,openPackage,attr} from './ooxml-parts.mjs';
+import {getIndex} from './xml-position-index.mjs';
 const S=new Set(['http://schemas.openxmlformats.org/spreadsheetml/2006/main','http://purl.oclc.org/ooxml/spreadsheetml/main']);
 const R='http://schemas.openxmlformats.org/package/2006/relationships';
-async function scan(stream,visit,signal){
+async function scan(stream,visit,signal,options){
  return scanXml(stream,t=>{
   if(t.type==='start'&&t.depth===0)check(S.has(t.uri),'Invalid SpreadsheetML namespace');
   if(t.type==='text')return visit({text:t.text});
@@ -87,7 +90,7 @@ async function scan(stream,visit,signal){
   const attrs=Object.create(null);
   for(const a of t.attributes??[])if(!a.uri)attrs[a.local]=a.value;
   return visit({name:t.local,attrs,end:t.type==='end',depth:t.depth});
- },signal);
+ },signal,options);
 }
 export async function discoverSheets(file,signal){
  const pkg=await openPackage(file,signal),sheets=[],rels=new Map();
@@ -117,7 +120,10 @@ function validRegion(r){check(['r1','r2','c1','c2'].every(k=>Number.isSafeIntege
 export async function readRegion(file,region,{sheetPart='xl/worksheets/sheet1.xml',sharedPart='xl/sharedStrings.xml',signal}={}){
   validRegion(region);const zip=await openZip(file,signal),parts=await zip.find([sheetPart,sharedPart]);
   const cells=[],needed=new Set();let totalChars=0;let cell=null,field='',inSheet=false,inRow=false,row=0,col=0,phonetic=0;
-  await scan(await zip.stream(parts.get(sheetPart)),t=>{
+  const sheetEntry=parts.get(sheetPart),index=getIndex(file,sheetPart),resume=index.find(region.r1,cp=>zip.canSeek(sheetEntry,cp.offset));
+  if(resume){inSheet=true;row=resume.previous}
+  let lastMark=resume?.number??-128;
+  await scan(await zip.stream(sheetEntry,resume?.offset??0),t=>{
     if(t.text!==undefined){if(cell&&field)cell[field]=boundedAppend(cell[field],t.text);return}
     if(t.name==='sheetData'){inSheet=!t.end;if(t.end)return false;return}
     if(!inSheet)return;
@@ -131,15 +137,26 @@ export async function readRegion(file,region,{sheetPart='xl/worksheets/sheet1.xm
     if(phonetic)return;
     if(cell&&t.name==='v')field=t.end?'':'v';
     if(cell&&t.name==='t'&&cell.type==='inlineStr')field=t.end?'':'text';
-  },signal);
+  },signal,{resume,onCheckpoint(t,snapshot){
+    if(t.type!=='start'||!inSheet||!S.has(t.uri)||t.local!=='row'||t.depth!==2)return;
+    const number=Number(attr(t,null,'r')??row+1);
+    if(number-lastMark>=128&&Number.isSafeInteger(number)&&number>=1&&number<=1048576){
+      index.add(number,row,snapshot);lastMark=number;
+    }
+  }});
   const shared=new Map();
   if(needed.size){let id=-1,collect=false,field=false,text='',phonetic=0;
-    await scan(await zip.stream(parts.get(sharedPart)),t=>{
+    const entry=parts.get(sharedPart),siIndex=getIndex(file,sharedPart),target=Math.min(...needed),saved=siIndex.find(target,cp=>zip.canSeek(entry,cp.offset));
+    if(saved)id=saved.previous;
+    let lastSi=saved?.number??-128;
+    await scan(await zip.stream(entry,saved?.offset??0),t=>{
       if(t.text!==undefined){if(collect&&field)text=boundedAppend(text,t.text);return}
       if(t.name==='si'){if(!t.end){id++;collect=needed.has(id);text=''}else{if(collect){totalChars+=text.length;check(totalChars<=2*1024*1024,'Shared text budget exceeded');shared.set(id,text);needed.delete(id)}collect=false;if(!needed.size)return false}}
       if(t.name==='rPh'){phonetic+=t.end?-1:1;return}
       if(!phonetic&&t.name==='t')field=!t.end;
-    },signal);check(!needed.size,'Shared strings missing');
+    },signal,{resume:saved,onCheckpoint(t,snapshot){
+      if(t.type==='start'&&S.has(t.uri)&&t.local==='si'&&t.depth===1&&id+1-lastSi>=128){siIndex.add(id+1,id,snapshot);lastSi=id+1}
+    }});check(!needed.size,'Shared strings missing');
   }
   let expandedChars=0;
   return cells.map(c=>{const value=c.type==='s'?shared.get(c.id):c.type==='inlineStr'?c.text:c.v;expandedChars+=value.length;check(expandedChars<=2*1024*1024,'Expanded visible cell text budget exceeded');return {row:c.r,col:c.c,value,type:c.type}});

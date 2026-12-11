@@ -180,9 +180,18 @@ async function decodeJS(file,m,start,count,rate,channels,bits=32,signal){
  let view,base=-1,end=-1;
  async function load(i){base=Math.floor(i/framesPerRead)*framesPerRead;end=Math.min(m.frames,base+framesPerRead);view=await read(file,m.offset+base*m.align,(end-base)*m.align,signal);}
  function mixed(i,target){
-  const p=(i-base)*m.align;let extra=0;
+  const p=(i-base)*m.align;
+  if(m.channels===1&&channels>1){
+   target.fill(0);target[0]=target[1]=sample(view,p,m);return;
+  }
+  if(channels===1&&m.channels>1){
+   let total=0;for(let c=0;c<m.channels;c++)total+=sample(view,p+c*bps,m);
+   target[0]=total/m.channels;return;
+  }
+  let extra=0;
+  const extraChannels=Math.max(0,m.channels-channels),gain=1/(1+extraChannels*.5);
   for(let c=channels;c<m.channels;c++)extra+=sample(view,p+c*bps,m)*.5;
-  for(let c=0;c<channels;c++)target[c]=(c<m.channels?sample(view,p+c*bps,m):0)+extra;
+  for(let c=0;c<channels;c++)target[c]=((c<m.channels?sample(view,p+c*bps,m):0)+extra)*gain;
  }
  const sum=new Float64Array(channels),next=new Float64Array(channels);
  for(let o=0;o<count;o++){
@@ -228,6 +237,12 @@ async function decodeFast(file,m,start,count,rate,channels,bits=32,signal,readAh
  if(m.littleEndian===false||m.valid&&m.valid!==m.bits||m.bits===8&&m.unsigned8===false)return decodeJS(file,m,start,count,rate,channels,bits,signal);
  if(!Number.isSafeInteger(start)||start<0||!Number.isInteger(count)||count<0||count>Math.ceil(rate*2)||!Number.isInteger(rate)||rate<1||rate>384000||!Number.isInteger(channels)||channels<1||channels>32)throw Error('Invalid output block');
  count=Math.max(0,Math.min(count,Math.ceil(m.duration*rate)-start));
+ // The existing WASM kernels accept matching channel counts without applying their legacy downmix.
+ if(m.channels===1&&channels>1){
+  const [mono]=await decodeFast(file,m,start,count,rate,1,bits,signal,readAhead);
+  return [mono,mono.slice(),...Array.from({length:channels-2},()=>new Float32Array(count))];
+ }
+ if(m.channels>channels)return decodeJS(file,m,start,count,rate,channels,bits,signal);
  const out=Array.from({length:channels},()=>new Float32Array(count));if(!count)return out;
  let k=idleKernel;idleKernel=null;if(!k)k=await kernel();
  if(!k)return decodeJS(file,m,start,count,rate,channels,bits,signal);

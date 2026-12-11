@@ -64,8 +64,10 @@ export function createPrefixCache(store,{maxBytes=MAX_BYTES,maxMembers=MAX_MEMBE
  }
  function direct(factory,signal){signal?.throwIfAborted();return factory()}
  return {
-  async stream(key,size,factory,signal){
+  canSeek(key,size,offset){const e=entries.get(key);return !closed&&!disabled&&!!e&&!e.active&&e.size===size&&offset<=e.length&&offset>=0},
+  async stream(key,size,factory,signal,offset=0){
    signal?.throwIfAborted();
+   if(offset&&!this.canSeek(key,size,offset))throw Error('Prefix seek unavailable');
    if(closed||disabled||!store||maxBytes===0)return direct(factory,signal);
    let e=entries.get(key);
    if(e?.active)throw Error('Concurrent ZIP prefix read');
@@ -85,7 +87,7 @@ export function createPrefixCache(store,{maxBytes=MAX_BYTES,maxMembers=MAX_MEMBE
     entries.set(key,e);
    }
    entries.delete(key);entries.set(key,e);e.active=true;
-   let pos=0,released=false,inFlight=null,cancelled=false;
+   let pos=offset,released=false,inFlight=null,cancelled=false;
    async function release(bad=false){
     if(released)return;
     released=true;e.active=false;

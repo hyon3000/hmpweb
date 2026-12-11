@@ -1,6 +1,6 @@
 // Experimental partial preview, not a standards-conformant Office renderer.
 import {openRegionSession} from './region-client.mjs';
-export async function mountOoxmlPreview(file,container,kind){
+export async function mountOoxmlPreview(file,container,kind,{awaitFirst=false}={}){
  const pdfjs=await import('../vendor/pdfjs/build/pdf.mjs');
  pdfjs.GlobalWorkerOptions.workerSrc=new URL('../vendor/pdfjs/build/pdf.worker.mjs',import.meta.url).href;
  const session=openRegionSession(file,{kind});
@@ -20,7 +20,7 @@ export async function mountOoxmlPreview(file,container,kind){
  holder.append(canvas);root.append(bar,status,holder);container.append(root);
  let index=1,x=0,y=0,zoom=1,epoch=0,closed=false,timer=null,task=null,paint=null,drag=null;
  const paragraphCount=8;
- function report(e){if(!closed&&e?.name!=='AbortError'&&e?.name!=='RenderingCancelledException')status.textContent=String(e?.message??e)}
+ function report(e){if(!closed&&e?.name!=='AbortError'&&e?.name!=='RenderingCancelledException'){if(kind==='hwpx'){status.textContent='이 구역을 표시하지 못했습니다. 구역 또는 문단 번호를 바꿔 주세요. / Unable to display this section.';console.debug('HWPX preview:',e)}else status.textContent=String(e?.message??e)}}
  async function draw(){
   if(closed||!holder.clientWidth||!holder.clientHeight)return;
   const id=++epoch;paint?.cancel();paint=null;
@@ -39,7 +39,7 @@ export async function mountOoxmlPreview(file,container,kind){
    const viewport=page.getViewport({scale:scale/.75});canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
    paint=page.render({canvas,viewport});await paint.promise;
    if(closed||id!==epoch)return;
-   status.textContent=((kind==='pptx'||kind==='odp')?`슬라이드 ${index} 부분 도형 미리보기`:`${kind==='hwpx'?'구역 '+result.details.section+' · ':''}문단 ${result.details.paragraphs.join(', ')} 텍스트 미리보기 (페이지 아님)`)+' · 불완전: '+result.details.unsupported.join(', ');
+   status.textContent=((kind==='pptx'||kind==='odp')?`슬라이드 ${index} 부분 도형 미리보기`:`${kind==='hwpx'?'구역 '+result.details.section+' · ':''}문단 ${result.details.paragraphs.join(', ')} 텍스트 미리보기 (페이지 아님)`)+(kind==='hwpx'?' · 원본 쪽 배치·표·그림 미복원 / Text preview':' · 불완전: '+result.details.unsupported.join(', '));
   }finally{if(task===local){task=null;paint=null;await local.destroy().catch(()=>{})}}
  }
  function schedule(){epoch++;session.cancel();paint?.cancel();clearTimeout(timer);timer=setTimeout(()=>draw().catch(report),120)}
@@ -52,6 +52,9 @@ export async function mountOoxmlPreview(file,container,kind){
  holder.addEventListener('pointermove',e=>{if(drag?.id!==e.pointerId)return;x=Math.max(0,x-(e.clientX-drag.x)/zoom);y=Math.max(0,y-(e.clientY-drag.y)/zoom);drag.x=e.clientX;drag.y=e.clientY;schedule()});
  for(const event of ['pointerup','pointercancel','lostpointercapture'])holder.addEventListener(event,()=>{drag=null});
  }
- const observer=new ResizeObserver(schedule);observer.observe(holder);schedule();
- return ()=>{closed=true;epoch++;clearTimeout(timer);observer.disconnect();session.close();paint?.cancel();task?.destroy().catch(()=>{});root.remove()};
+ const observer=new ResizeObserver(schedule);
+ const cleanup=()=>{closed=true;epoch++;clearTimeout(timer);observer.disconnect();session.close();paint?.cancel();task?.destroy().catch(()=>{});root.remove()};
+ if(awaitFirst){let deadline;try{if(!holder.clientWidth||!holder.clientHeight)throw new Error('Preview viewport unavailable');await Promise.race([draw(),new Promise((_,reject)=>{deadline=setTimeout(()=>reject(new Error('Preview timeout')),30000)})]);}catch(e){cleanup();throw e}finally{clearTimeout(deadline)}}
+ observer.observe(holder);if(!awaitFirst)schedule();
+ return cleanup;
 }

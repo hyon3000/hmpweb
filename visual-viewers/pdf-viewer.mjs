@@ -73,10 +73,12 @@ export async function mountPdfFile(file, container) {
 (globalThis.hmpVisualViewers ??= new Map()).set('pdf', mountPdfFile);
 
 // Office conversions execute inside a same-origin browser WASM engine.
-import { openOfficeSession } from './office-wasm.mjs';
+import { openOfficeSession, OFFICE_LAYOUT_LIMIT } from './office-wasm.mjs';
 import { mountXlsxRegionPreview } from './office-region/mount-region-preview.mjs';
 import { mountOoxmlPreview } from './office-region/mount-ooxml-preview.mjs';
-export const officeExtensions = new Set('hwpx doc docx docm dot dotx odt ott rtf txt wps wpd html htm fodt xls xlsx xlsm xlsb xlt xltx ods ots csv tsv fods ppt pptx pptm pps ppsx odp otp fodp odg otg fodg vsd vsdx pub'.split(' '));
+import { mountHwpReader } from './office-region/mount-hwp-reader.mjs';
+import { mountLegacyRegion } from './office-region/mount-legacy-region.mjs';
+export const officeExtensions = new Set('hwp hwpx doc docx docm dot dotx odt ott rtf txt wps wpd html htm fodt xls xlsx xlsm xlsb xlt xltx ods ots csv tsv fods ppt pptx pptm pps ppsx odp otp fodp odg otg fodg vsd vsdx pub'.split(' '));
 function extension(file) { return (file.name || '').split('.').at(-1).toLowerCase(); }
 export async function mountOfficeWholeLayoutFile(file, container) {
   if (!officeExtensions.has(extension(file))) throw new Error('지원하지 않는 문서 확장자');
@@ -106,7 +108,7 @@ export async function mountOfficeWholeLayoutFile(file, container) {
   });
   // The original-file and Open buttons in the inner PDF viewer operate on the converted slice.
   let disposed=false,session=null,start=0,end=0,current=1,busy=false,epoch=0,bus=null,pageListener=null,wheelContainer=null,queuedPage=null;
-  function report(e){if(!disposed)label.textContent=String(e?.message||e);}
+  function report(e){if(!disposed){label.textContent='이 페이지 구간을 표시하지 못했습니다. / Unable to display this page range.';console.debug('Office range:',e);}}
   function setLabel(){label.textContent=`원본 ${current} / ${session.pages??'?'}쪽 · 변환 ${start}–${end}쪽 (저장·인쇄·검색은 현재 구간)`;
     input.value=String(current);prev.disabled=busy||start<=1;next.disabled=busy||(session.pages!==null&&end>=session.pages);jump.disabled=false;}
   function detach(){if(bus&&pageListener)bus.off('pagechanging',pageListener);if(wheelContainer)wheelContainer.removeEventListener('wheel',onWheel);bus=null;wheelContainer=null;}
@@ -167,17 +169,24 @@ export async function mountOfficeWholeLayoutFile(file, container) {
   } catch(error){cleanup();throw error;}
   return cleanup;
 }
-// Strict region mode: never silently invoke a whole-file Office converter.
+// Quality-first for explicitly bounded small documents; region path for large files.
 export async function mountOfficeFile(file,container) {
   const ext=extension(file);
-  if(['xlsx','xlsm','xltx'].includes(ext)) return mountXlsxRegionPreview(file,container);
-  if(['pptx','pptm','ppsx'].includes(ext)) return mountOoxmlPreview(file,container,'pptx');
-  if(['odt','ott','fodt'].includes(ext)) return mountOoxmlPreview(file,container,'odt');
-  if(['ods','ots','fods'].includes(ext)) return mountXlsxRegionPreview(file,container,{kind:'ods'});
-  if(['odp','otp','fodp'].includes(ext)) return mountOoxmlPreview(file,container,'odp');
-  if(ext==='hwpx') return mountOoxmlPreview(file,container,'hwpx');
-  if(['docx','docm','dotx'].includes(ext)) return mountOoxmlPreview(file,container,'docx');
-  throw new Error('이 문서 형식의 화면 영역 전용 변환 엔진은 아직 구현되지 않았습니다. 전체 파일 변환은 자동 실행하지 않습니다.');
+  if(ext==='hwp'||ext==='hwpx') return mountHwpReader(file,container,{mountPdf:mountPdfFile});
+  const legacy=['doc','dot','xls','xlt','ppt','pps'].includes(ext);
+  let region=null;
+  if(['xlsx','xlsm','xltx'].includes(ext)) region=()=>mountXlsxRegionPreview(file,container);
+  else if(['pptx','pptm','ppsx'].includes(ext)) region=()=>mountOoxmlPreview(file,container,'pptx',{awaitFirst:true});
+  else if(['odt','ott','fodt'].includes(ext)) region=()=>mountOoxmlPreview(file,container,'odt',{awaitFirst:true});
+  else if(['ods','ots','fods'].includes(ext)) region=()=>mountXlsxRegionPreview(file,container,{kind:'ods'});
+  else if(['odp','otp','fodp'].includes(ext)) region=()=>mountOoxmlPreview(file,container,'odp',{awaitFirst:true});
+  else if(['docx','docm','dotx'].includes(ext)) region=()=>mountOoxmlPreview(file,container,'docx',{awaitFirst:true});
+  else if(legacy) region=()=>mountLegacyRegion(file,container);
+  if(file.size<=OFFICE_LAYOUT_LIMIT&&typeof WebAssembly.Suspending==='function'&&typeof WebAssembly.promising==='function'){
+    try{return await mountOfficeWholeLayoutFile(file,container);}catch(e){console.debug('Office layout fallback:',e);}
+  }
+  if(region){try{return await region()}catch(e){console.debug('Office region fallback:',e);}}
+  const message=document.createElement('p');message.setAttribute('role','status');message.textContent='이 문서를 표시하지 못했습니다. 보호된 문서이거나 현재 지원하지 않는 구조일 수 있습니다. / Unable to display this document.';container.append(message);return ()=>message.remove();
 }
 export async function mountDocumentFile(file,container) {
   return extension(file)==='pdf'?mountPdfFile(file,container):mountOfficeFile(file,container);

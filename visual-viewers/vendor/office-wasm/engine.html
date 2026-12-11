@@ -96,7 +96,22 @@
       preRun: [() => {
         const FS = window.FS;
         FS.mkdirTree('/tmp/in'); FS.mkdirTree('/tmp/out');
-        for (const f of d.files || []) FS.writeFile('/tmp/in/' + f.name, new Uint8Array(f.bytes));
+        // Blob input avoids a whole-file ArrayBuffer in the caller. MEMFS and LibreOffice
+        // still retain the complete small document; this is NOT the large-file engine.
+        const dep='hmp-input-chunks';
+        Module.addRunDependency(dep);
+        (async()=>{
+          for (const f of d.files || []) {
+            const path='/tmp/in/'+f.name;
+            if(f.blob instanceof Blob){
+              if(f.blob.size>8*1024*1024)throw Error('Input budget');
+              const stream=FS.open(path,'w');
+              try{for(let p=0;p<f.blob.size;p+=65536){const b=new Uint8Array(await f.blob.slice(p,p+65536).arrayBuffer());FS.write(stream,b,0,b.length,p);}}
+              finally{FS.close(stream)}
+            }else if(f.bytes instanceof ArrayBuffer&&f.bytes.byteLength<=8*1024*1024){FS.writeFile(path,new Uint8Array(f.bytes));}
+            else throw Error('Unsupported input');
+          }
+        })().then(()=>Module.removeRunDependency(dep),e=>finish(-1,String(e)));
         if (d.fonts && d.fonts.length) {
           const fd = '/instdir/share/fonts/truetype';
           try { FS.mkdirTree(fd); } catch (_) {}

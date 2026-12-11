@@ -72,3 +72,10 @@ Integration (verified): `index_dev2.html` loads `vendor/tiff-libraries.js`, `ima
 - Provide the corresponding source (or a written offer) for LibreDWG and the LibreOffice binaries, as the root GPL and MPL notes describe.
 - Resolve the license of `web/compressed.tracemonkey-pldi-09.pdf` or remove it.
 - Verify the license of each LibreOffice bundled font family.
+
+## rHWP / @rhwp/core 0.8.7 — MIT
+
+- Copyright (c) 2025-2026 Edward Kim. License text: `vendor/rhwp/LICENSE` (present). Upstream: https://github.com/edwardkim/rhwp and https://www.npmjs.com/package/@rhwp/core.
+- Files: `vendor/rhwp/rhwp.js`, `rhwp_bg.wasm` (11,821,756 bytes), declarations, README, LICENSE, package.json and HMP-UPSTREAM.json. No vendor bytes changed in this patch; original upstream tarball comparison UNVERIFIED.
+- HMP integration: `office-region/rhwp-worker-canvas.mjs` provides a worker-local OffscreenCanvas adapter; `rhwp-body-worker.mjs` loads the same-origin assets. Small-file compatibility only, not streaming. No bundled fonts or external font requests.
+- Keep MIT copyright and license in distributions. Compiled Rust dependency notices, including encoding_rs BSD-3-Clause notice, remain **UNVERIFIED**; obtain the upstream version-specific THIRD_PARTY_LICENSES.md and missing notice texts before release. See root notice for details. rHWP is not affiliated with Hancom Inc.

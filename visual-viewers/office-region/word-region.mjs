@@ -1,11 +1,13 @@
 // WordprocessingML logical paragraph interval reader.
 // A paragraph number is NOT a printed page number. A true layout engine must
 // resolve sections, styles, fonts, tables and flow before requesting paper regions.
+import {getIndex} from './xml-position-index.mjs';
 import {openPackage,is,attr} from './ooxml-parts.mjs';
 export async function readWordParagraphRange(file,first,last,{signal}={}){
  if(!Number.isSafeInteger(first)||!Number.isSafeInteger(last)||first<1||last<first||last-first>=1024)throw new Error('Invalid paragraph range');
  const pkg=await openPackage(file,signal);let idx=0,p=null,text=false,chars=0,body=false,pDepth=-1;
  const paragraphs=[],unsupported=new Set(['pagination, style inheritance, font metrics and layout not implemented']);
+ const index=getIndex(file,'word:'+pkg.main);let lastMark=-128;
  await pkg.scanPart(pkg.main,t=>{
   const add=s=>{chars+=s.length;if(chars>1048576)throw new Error('Visible paragraph text budget');p.text+=s};
   if(t.type==='text'){if(p&&text)add(t.text);return}
@@ -19,6 +21,8 @@ export async function readWordParagraphRange(file,first,last,{signal}={}){
   if(t.type==='start'&&is(t,'w','tab'))add('\t');
   if(t.type==='start'&&(is(t,'w','br')||is(t,'w','cr'))){add('\n');if(attr(t,'w','type')==='page')p.explicitPageBreaks++}
   if(t.type==='start'&&['drawing','object','fldSimple','fldChar','ins','del','sdt'].some(n=>is(t,'w',n)))unsupported.add(t.local);
- });
+ },{index,target:first,onResume(cp){if(cp){idx=cp.previous;body=true;lastMark=cp.number}},onCheckpoint(t,snapshot){
+  if(body&&pDepth===-1&&is(t,'w','p')&&idx+1-lastMark>=128){index.add(idx+1,idx,snapshot);lastMark=idx+1}
+ }});
  return {part:pkg.main,first,last,paragraphs,unsupported:[...unsupported],complete:false};
 }

@@ -22,6 +22,7 @@ The visual viewers (PDF.js, LibreOffice WASM, CADView, UTIF.js, pako, LibreDWG) 
 | LibreDWG (via libredwg-web) | 0.9.11 (per notes) | GPL-3.0 | `visual-viewers/cad-assets/libredwg/` | Adapter `dwg-to-dxf.js` is HMP code | GPL module, see below |
 | js-yaml | 4.1.0 (per notes) | MIT | not in repo | n/a | Not referenced by shipped HTML |
 | Visual viewers (PDF.js, LibreOffice WASM, CADView, UTIF.js, pako) | see visual-viewers notice | Apache-2.0, MPL-2.0, MIT, ISC, and others | `visual-viewers/` | Yes for PDF.js and LibreOffice WASM | See [visual-viewers notice](visual-viewers/THIRD_PARTY_NOTICES.md) |
+| rHWP / @rhwp/core | 0.8.7 | MIT | `visual-viewers/vendor/rhwp/` | No (per maintainer; not diffed against upstream tarball) | Optional lazy WASM renderer; no bundled fonts; compiled-in crate license texts UNVERIFIED |
 
 ## GPL modules (kept separate from HMP's own code)
 
@@ -144,6 +145,19 @@ These are HMP code, under MIT OR Beerware. Verified from the embedded binaries a
 ### Visual viewers
 
 See [visual-viewers/THIRD_PARTY_NOTICES.md](visual-viewers/THIRD_PARTY_NOTICES.md) for PDF.js 6.5.438, LibreOffice WASM v0.2.0, CADView 0.5.0, UTIF.js, pako and the bundled PDF fonts, CMaps and ICC profile. LibreDWG is described in the GPL section above.
+
+### rHWP / @rhwp/core 0.8.7 (optional HWP/HWPX renderer)
+
+Copyright (c) 2025-2026 Edward Kim. License: MIT. Text: [visual-viewers/vendor/rhwp/LICENSE](visual-viewers/vendor/rhwp/LICENSE) (verified on disk: copyright line and MIT text).
+
+- **Files:** `visual-viewers/vendor/rhwp/`: `rhwp.js`, `rhwp_bg.wasm` (11,821,756 bytes), `rhwp.d.ts`, `rhwp_bg.wasm.d.ts`, `README.md`, `LICENSE`, `package.json` (name `@rhwp/core`, version 0.8.7, license MIT), `HMP-UPSTREAM.json` (tarball SHA-256 `30e8a17400583570afec9169baeef3f0785e023e2a51344ed44eb8539a60e6a6`).
+- **Upstream:** [edwardkim/rhwp](https://github.com/edwardkim/rhwp) and npm [@rhwp/core](https://www.npmjs.com/package/@rhwp/core). The npm integrity check of the tarball was done against the registry by the maintainer; the tarball is not on disk, so it was not re-run here.
+- **Modified by HMP:** none, per the maintainer. **UNVERIFIED** against the upstream tarball, because the tarball is not on disk and `HMP-UPSTREAM.json` records only the tarball hash.
+- **Use in HMP:** optional and same-origin only. `visual-viewers/office-region/rhwp-body-worker.mjs` loads `../vendor/rhwp/rhwp.js` and `rhwp_bg.wasm` inside a Worker. `mount-hwp-reader.mjs` automatically tries it for small files when applicable (HWPX saved-layout fallback, HWP body), and permits explicit body selection. Worker-local OffscreenCanvas compatibility adapter; vendor bytes unchanged.
+- **Bundled fonts:** none. The vendor folder has no font files. The README only suggests optional external fonts (Noto Sans KR, Noto Serif KR, Nanum, Pretendard), and none of them are in the repo.
+- **Third-party notices (from the README, not verified against the WASM):** the README lists these Rust crates as compiled into the WASM: wasm-bindgen / web-sys / js-sys (MIT OR Apache-2.0), quick-xml (MIT), cfb (MIT), flate2 (MIT OR Apache-2.0), encoding_rs ((Apache-2.0 OR MIT) AND BSD-3-Clause), usvg / svg2pdf (Apache-2.0 OR MIT), pdf-writer (MIT OR Apache-2.0), unicode-segmentation / unicode-width (MIT OR Apache-2.0), image (MIT OR Apache-2.0). The full list is in upstream `THIRD_PARTY_LICENSES.md`, which is not on disk: **UNVERIFIED**. The BSD-3-Clause term (encoding_rs) requires its copyright notice to be kept in redistribution; that notice text is not on disk: **UNVERIFIED**.
+- **Trademarks (from the README):** "한글", "한컴", "HWP" and "HWPX" are registered trademarks of 주식회사 한글과컴퓨터 (Hancom Inc.). The README says rHWP has no affiliation with Hancom. Keep that statement if the package is redistributed.
+- **Obligations:** keep `LICENSE` with the vendor folder (it is there). For a release, obtain upstream `THIRD_PARTY_LICENSES.md` for 0.8.7 and keep it with the release, and keep the BSD-3-Clause notice for encoding_rs.
 
 ## Release checklist
 

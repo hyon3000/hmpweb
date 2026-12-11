@@ -1,0 +1,46 @@
+// Optional locally bundled @rhwp/core. No network other than same-origin static assets.
+// This upstream engine parses a complete *small* document. It is not a streaming engine.
+import {readHwpxSavedLayout,renderHwpxLayoutModel} from './hwpx-saved-layout.mjs';
+import {installRhwpWorkerCanvas} from './rhwp-worker-canvas.mjs';
+import {readHwpRegion,openHwpRegion} from './hwp-region.mjs';
+let doc=null,layout=null,busy=false,regionFile=null,regionSession=null,metrics=null;
+const MAXFILE=8*1024*1024,MAXSVG=8*1024*1024;
+export const MAX_SMALL_HWP_BYTES=MAXFILE;
+export function checkSmallFile(file){if(!file||!Number.isSafeInteger(file.size)||file.size<1||file.size>MAXFILE)throw new Error('본문 엔진은 전체 파싱 방식이므로 8MiB 이하에서만 사용합니다.');}
+self.onmessage=async ({data:m})=>{
+ if(busy){self.postMessage({id:m.id,error:'Worker busy'});return}
+ busy=true;
+ try{
+  if(m.type==='open-saved-layout'){
+   if(!/\.hwpx$/i.test(m.file?.name??''))throw new Error('Saved-layout engine requires HWPX');
+   const next=await readHwpxSavedLayout(m.file);
+   doc?.free();doc=null;regionFile=regionSession=null;layout=next;self.postMessage({id:m.id,pages:layout.pages,estimated:true,warnings:layout.warnings});
+  }else if(m.type==='open'){
+   checkSmallFile(m.file);
+   if(!metrics)metrics=installRhwpWorkerCanvas();
+   const {default:init,HwpDocument}=await import('../vendor/rhwp/rhwp.js');
+   await init({module_or_path:new URL('../vendor/rhwp/rhwp_bg.wasm',import.meta.url)});
+   doc?.free();doc=null;layout=null;regionFile=regionSession=null;
+   // Explicit bounded compatibility exception: upstream constructor still needs a contiguous copy.
+   const bytes=new Uint8Array(m.file.size);
+   const chunk=Math.min(65536,Math.max(1,Math.ceil(bytes.length/2)));
+   for(let p=0;p<bytes.length;p+=chunk)bytes.set(new Uint8Array(await m.file.slice(p,Math.min(p+chunk,bytes.length)).arrayBuffer()),p);
+   doc=new HwpDocument(bytes);
+   const pages=doc.pageCount();if(!Number.isSafeInteger(pages)||pages<1)throw new Error('Invalid page count');
+   self.postMessage({id:m.id,pages,metrics:{...metrics}});
+  }else if(m.type==='open-region'){
+   doc?.free();doc=null;layout=null;regionFile=m.file;regionSession=await openHwpRegion(regionFile);
+   const result=await readHwpRegion(regionFile,1,1,8,{session:regionSession});self.postMessage({id:m.id,...result});
+  }else if(m.type==='range'){
+   if(!regionFile)throw new Error('No HWP region');
+   self.postMessage({id:m.id,...await readHwpRegion(regionFile,m.section,m.first,m.first+7,{session:regionSession})});
+  }else if(m.type==='page'){
+   if(layout){const r=await renderHwpxLayoutModel(layout,{page:m.page,viewport:m.viewport});self.postMessage({id:m.id,pdf:r.pdf,details:r.details});return;}
+   if(!doc||!Number.isSafeInteger(m.page)||m.page<1||m.page>doc.pageCount())throw new Error('Invalid original page');
+   const svg=doc.renderPageSvg(m.page-1);if(typeof svg!=='string'||!svg||svg.length>MAXSVG)throw new Error('Page SVG budget exceeded');
+   self.postMessage({id:m.id,svg,metrics:{...metrics}});
+  }else if(m.type==='close'){doc?.free();doc=null;layout=null;regionFile=regionSession=null;self.postMessage({id:m.id,closed:true})}
+  else throw new Error('Unknown request');
+ }catch(e){self.postMessage({id:m.id,error:String(e?.message??e)})}
+ finally{busy=false}
+};
