@@ -5,7 +5,7 @@ if(globalThis.crossOriginIsolated){try{sessionStorage.removeItem(k)}catch{}retur
 if(!('serviceWorker' in navigator)||!globalThis.isSecureContext)return;
 navigator.serviceWorker.register('hmp-coi-sw.js',{scope:location.pathname}).then(()=>navigator.serviceWorker.ready).then(()=>{
 let tried=false;try{tried=sessionStorage.getItem(k)==='1';sessionStorage.setItem(k,'1')}catch{tried=true}
-if(!tried)location.reload();}).catch(e=>console.warn('HMP isolation service worker unavailable:',e));})();</script><title>HMP Web v131 — huge media player</title><style>*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}body{display:flex;flex-direction:column;background:#f0f0f0;color:#111;font:12px 'Segoe UI',Tahoma,Arial,sans-serif}button,input,select{font:inherit;color:inherit}button{border:1px solid #999;background:linear-gradient(#fdfdfd,#e5e5e5);border-radius:2px;padding:3px 9px;min-height:24px;cursor:pointer;white-space:nowrap}button:hover:not(:disabled){background:#e5f1fb;border-color:#0078d7}button:active:not(:disabled){background:#cce4f7}button:disabled{color:#888;cursor:default}button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid #0078d7;outline-offset:1px}input[type=number]{width:76px}input[type=number],select{height:24px;border:1px solid #999;background:#fff;padding:2px 4px}input[type=checkbox]{vertical-align:middle;margin:0 3px 0 0}input[type=color]{width:42px;height:24px;padding:2px;border:1px solid #999;background:#eee;vertical-align:middle}.titlebar{height:30px;flex:none;display:flex;align-items:center;gap:7px;background:#fff;padding:0 8px;border-bottom:1px solid #d0d0d0;font-size:12px}.titlebar button{margin-left:auto;border:0;background:transparent;font-size:17px}.appicon{color:#174a91;font-weight:bold;font-size:17px}.menubar{display:flex;position:relative;z-index:5;flex:none;height:25px;align-items:stretch;background:#f5f5f5;border-bottom:1px solid #aaa;padding-left:3px}.menu{position:relative}.menu summary{list-style:none;padding:5px 10px;cursor:default;line-height:14px}.menu summary::-webkit-details-marker{display:none}.menu[open] summary,.menu summary:hover{background:#cce4f7}.popup{position:absolute;left:0;top:100%;min-width:215px;padding:3px;background:#f5f5f5;border:1px solid #999;box-shadow:2px 3px 6px #0005;display:grid;gap:0;z-index:10}.popup button,.popup a{display:flex;justify-content:space-between;text-align:left;text-decoration:none;color:inherit;min-height:23px;border:0;background:none;padding:4px 10px 4px 20px;border-radius:0;gap:12px}.popup button:hover,.popup a:hover{background:#cce4f7}.popup hr{border:0;border-top:1px solid #ccc;margin:3px 2px 3px 18px}.popup label{padding:3px 6px;display:flex;gap:5px;align-items:center}.popup select{max-width:155px}.popup kbd{font:inherit;color:#555}main{position:relative;flex:1;min-height:0;background:#000 center/cover}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}#stage{--t1:#e4e6ea;--t2:#d9c09b;--t3:#7f8590;--t4:#767c87;--rule:rgba(255,255,255,.18);--sh:0 1px 3px rgba(0,0,0,.85),0 0 10px rgba(0,0,0,.45)}#stage:has(#sheet:not([hidden])){--t1:#272b33;--t2:#85571a;--t3:#656b76;--t4:#6e747f;--rule:rgba(0,0,0,.2);--sh:0 0 3px #fff,0 0 9px #fff}#info,#error,#lyrics{position:absolute;pointer-events:none}#lyrics{color:white;text-shadow:0 1px 2px black;bottom:12px;left:0;max-width:96%;white-space:pre-wrap}#info,#error{font-family:'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;line-height:18px;background:none;text-shadow:var(--sh)}#info{top:7px;left:8px;font-size:13px;letter-spacing:.025em;color:var(--t1)}#error{top:27px;left:8px;font-size:12px;letter-spacing:.03em;color:var(--t2)}#stage.idle{display:flex;flex-direction:column;align-items:center;justify-content:center;justify-content:safe center;padding:0 32px 5vh;text-align:center}#stage.idle:has(#scene:not([hidden])){padding-bottom:calc((100vh - 120px)*.36)}#stage.idle #info,#stage.idle #error,#stage.idle #start-note{position:relative;top:auto;left:auto;z-index:3;margin:0;max-width:640px}#stage.idle #info{order:1;font-weight:300;font-size:clamp(20px,2.7vw,30px);line-height:1.3;letter-spacing:.045em}#stage.idle #error{order:2;margin-top:10px;font-size:12.5px;line-height:1.5;letter-spacing:.1em}#stage.idle #error:empty{display:none}#stage.idle #start-note{order:3;margin-top:30px}#lyrics.sheet-info:empty{background:none;padding:0}#start-note{max-width:600px;font:13px/1.9 'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;letter-spacing:.02em;color:var(--t3);text-shadow:var(--sh);pointer-events:none}#start-note::before{content:'';display:block;width:44px;height:1px;margin:0 auto 22px;background:var(--rule)}#start-note>span{display:block;margin-top:12px;font-size:11.5px!important;line-height:1.7;color:var(--t4)}footer{flex:none;background:#f0f0f0;border-top:1px solid #aaa}.transport,.statusbar{display:flex;align-items:center;gap:4px;padding:4px 5px;flex-wrap:wrap}.transport button{min-width:37px}#seek{flex:1;min-width:90px;margin:0 5px;accent-color:#666}#clock{font-variant-numeric:tabular-nums;white-space:nowrap}.statusbar{border-top:1px solid #ccc;padding:3px 5px}.statusbar span{flex:1;min-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#load-progress{flex:1 1 0;width:auto;min-width:120px}dialog progress{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:6px 0}#recording-dialog{min-width:min(420px,calc(100vw - 16px))}.statusbar button{min-height:22px;padding:2px 8px}dialog{border:1px solid #777;background:#f0f0f0;color:#111;padding:0;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);width:max-content;box-shadow:0 5px 20px #0005}dialog::backdrop{background:#0003}.caption{background:#fff;display:flex;align-items:center;justify-content:space-between;padding:4px 8px;border-bottom:1px solid #ccc;font-size:12px}.caption button{background:transparent;border:0;font-size:17px;padding:0 5px}.dialogbody{padding:10px 12px;overflow:auto}.settingrow{display:flex;align-items:center;gap:6px;margin:4px 0;flex-wrap:wrap}.settingrow>span:first-child,.settingrow>label:first-child:not(:only-child){min-width:110px}.inset{display:block;border:1px solid #aaa;border-top-color:#777;background:#fff;padding:4px;min-width:130px;flex:1;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dialogbottom{display:flex;align-items:center;gap:8px;margin-top:9px;flex-wrap:wrap}.dialogbottom button:last-child{margin-left:auto;min-width:78px}.camera-grid{display:grid;grid-template-columns:repeat(6,minmax(46px,1fr));gap:5px}.camera-grid label{display:flex;flex-direction:column;text-align:center;gap:2px}.camera-grid input{width:100%}.mixer-grid{display:grid;grid-template-columns:repeat(2,minmax(170px,1fr));gap:5px 16px}.mixer-grid label,.playglobal label{display:flex;align-items:center;justify-content:space-between;gap:5px}.playglobal{display:grid;grid-template-columns:1fr 1fr;gap:5px 16px;margin-top:10px}fieldset{border:1px solid #aaa;margin:7px 0;padding:5px 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}legend{padding:0 4px}#settings{width:540px}#graphic{width:420px}#playsettings{width:690px}#guide{width:480px}@media(max-width:540px){.camera-grid{grid-template-columns:repeat(3,1fr)}.mixer-grid,.playglobal{grid-template-columns:1fr}.transport button{padding:3px 6px}.popup{min-width:180px}.menu:last-child .popup{left:auto;right:0}}
+if(!tried)location.reload();}).catch(e=>console.warn('HMP isolation service worker unavailable:',e));})();</script><title>HMP Web v132 — huge media player</title><style>*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}body{display:flex;flex-direction:column;background:#f0f0f0;color:#111;font:12px 'Segoe UI',Tahoma,Arial,sans-serif}button,input,select{font:inherit;color:inherit}button{border:1px solid #999;background:linear-gradient(#fdfdfd,#e5e5e5);border-radius:2px;padding:3px 9px;min-height:24px;cursor:pointer;white-space:nowrap}button:hover:not(:disabled){background:#e5f1fb;border-color:#0078d7}button:active:not(:disabled){background:#cce4f7}button:disabled{color:#888;cursor:default}button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid #0078d7;outline-offset:1px}input[type=number]{width:76px}input[type=number],select{height:24px;border:1px solid #999;background:#fff;padding:2px 4px}input[type=checkbox]{vertical-align:middle;margin:0 3px 0 0}input[type=color]{width:42px;height:24px;padding:2px;border:1px solid #999;background:#eee;vertical-align:middle}.titlebar{height:30px;flex:none;display:flex;align-items:center;gap:7px;background:#fff;padding:0 8px;border-bottom:1px solid #d0d0d0;font-size:12px}.titlebar button{margin-left:auto;border:0;background:transparent;font-size:17px}.appicon{color:#174a91;font-weight:bold;font-size:17px}.menubar{display:flex;position:relative;z-index:5;flex:none;height:25px;align-items:stretch;background:#f5f5f5;border-bottom:1px solid #aaa;padding-left:3px}.menu{position:relative}.menu summary{list-style:none;padding:5px 10px;cursor:default;line-height:14px}.menu summary::-webkit-details-marker{display:none}.menu[open] summary,.menu summary:hover{background:#cce4f7}.popup{position:absolute;left:0;top:100%;min-width:215px;padding:3px;background:#f5f5f5;border:1px solid #999;box-shadow:2px 3px 6px #0005;display:grid;gap:0;z-index:10}.popup button,.popup a{display:flex;justify-content:space-between;text-align:left;text-decoration:none;color:inherit;min-height:23px;border:0;background:none;padding:4px 10px 4px 20px;border-radius:0;gap:12px}.popup button:hover,.popup a:hover{background:#cce4f7}.popup hr{border:0;border-top:1px solid #ccc;margin:3px 2px 3px 18px}.popup label{padding:3px 6px;display:flex;gap:5px;align-items:center}.popup select{max-width:155px}.popup kbd{font:inherit;color:#555}main{position:relative;flex:1;min-height:0;background:#000 center/cover}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}#stage{--t1:#e4e6ea;--t2:#d9c09b;--t3:#7f8590;--t4:#767c87;--rule:rgba(255,255,255,.18);--sh:0 1px 3px rgba(0,0,0,.85),0 0 10px rgba(0,0,0,.45)}#stage:has(#sheet:not([hidden])){--t1:#272b33;--t2:#85571a;--t3:#656b76;--t4:#6e747f;--rule:rgba(0,0,0,.2);--sh:0 0 3px #fff,0 0 9px #fff}#info,#error,#lyrics{position:absolute;pointer-events:none}#lyrics{color:white;text-shadow:0 1px 2px black;bottom:12px;left:0;max-width:96%;white-space:pre-wrap}#info,#error{font-family:'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;line-height:18px;background:none;text-shadow:var(--sh)}#info{top:7px;left:8px;font-size:13px;letter-spacing:.025em;color:var(--t1)}#error{top:27px;left:8px;font-size:12px;letter-spacing:.03em;color:var(--t2)}#stage.idle{display:flex;flex-direction:column;align-items:center;justify-content:center;justify-content:safe center;padding:0 32px 5vh;text-align:center}#stage.idle:has(#scene:not([hidden])){padding-bottom:calc((100vh - 120px)*.36)}#stage.idle #info,#stage.idle #error,#stage.idle #start-note{position:relative;top:auto;left:auto;z-index:3;margin:0;max-width:640px}#stage.idle #info{order:1;font-weight:300;font-size:clamp(20px,2.7vw,30px);line-height:1.3;letter-spacing:.045em}#stage.idle #error{order:2;margin-top:10px;font-size:12.5px;line-height:1.5;letter-spacing:.1em}#stage.idle #error:empty{display:none}#stage.idle #start-note{order:3;margin-top:30px}#lyrics.sheet-info:empty{background:none;padding:0}#start-note{max-width:600px;font:13px/1.9 'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;letter-spacing:.02em;color:var(--t3);text-shadow:var(--sh);pointer-events:none}#start-note::before{content:'';display:block;width:44px;height:1px;margin:0 auto 22px;background:var(--rule)}#start-note>span{display:block;margin-top:12px;font-size:11.5px!important;line-height:1.7;color:var(--t4)}footer{flex:none;background:#f0f0f0;border-top:1px solid #aaa}.transport,.statusbar{display:flex;align-items:center;gap:4px;padding:4px 5px;flex-wrap:wrap}.transport button{min-width:37px}#seek{flex:1;min-width:90px;margin:0 5px;accent-color:#666}#clock{font-variant-numeric:tabular-nums;white-space:nowrap}.statusbar{border-top:1px solid #ccc;padding:3px 5px}.statusbar span{flex:1;min-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#load-progress{flex:1 1 0;width:auto;min-width:120px}dialog progress{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:6px 0}#recording-dialog{min-width:min(420px,calc(100vw - 16px))}.statusbar button{min-height:22px;padding:2px 8px}dialog{border:1px solid #777;background:#f0f0f0;color:#111;padding:0;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);width:max-content;box-shadow:0 5px 20px #0005}dialog::backdrop{background:#0003}.caption{background:#fff;display:flex;align-items:center;justify-content:space-between;padding:4px 8px;border-bottom:1px solid #ccc;font-size:12px}.caption button{background:transparent;border:0;font-size:17px;padding:0 5px}.dialogbody{padding:10px 12px;overflow:auto}.settingrow{display:flex;align-items:center;gap:6px;margin:4px 0;flex-wrap:wrap}.settingrow>span:first-child,.settingrow>label:first-child:not(:only-child){min-width:110px}.inset{display:block;border:1px solid #aaa;border-top-color:#777;background:#fff;padding:4px;min-width:130px;flex:1;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dialogbottom{display:flex;align-items:center;gap:8px;margin-top:9px;flex-wrap:wrap}.dialogbottom button:last-child{margin-left:auto;min-width:78px}.camera-grid{display:grid;grid-template-columns:repeat(6,minmax(46px,1fr));gap:5px}.camera-grid label{display:flex;flex-direction:column;text-align:center;gap:2px}.camera-grid input{width:100%}.mixer-grid{display:grid;grid-template-columns:repeat(2,minmax(170px,1fr));gap:5px 16px}.mixer-grid label,.playglobal label{display:flex;align-items:center;justify-content:space-between;gap:5px}.playglobal{display:grid;grid-template-columns:1fr 1fr;gap:5px 16px;margin-top:10px}fieldset{border:1px solid #aaa;margin:7px 0;padding:5px 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}legend{padding:0 4px}#settings{width:540px}#graphic{width:420px}#playsettings{width:690px}#guide{width:480px}@media(max-width:540px){.camera-grid{grid-template-columns:repeat(3,1fr)}.mixer-grid,.playglobal{grid-template-columns:1fr}.transport button{padding:3px 6px}.popup{min-width:180px}.menu:last-child .popup{left:auto;right:0}}
 
 /* Explicit visibility and native file activation, independent of module startup. */
 .menu:not([open])>.popup{display:none}.menubar{z-index:100}.popup{z-index:101}.native-file{position:fixed;width:1px;height:1px;opacity:0;clip-path:inset(50%);pointer-events:none;overflow:hidden}.popup label.file-command{display:flex;justify-content:space-between;padding:4px 10px 4px 20px;min-height:23px;cursor:pointer}.file-command:hover{background:#cce4f7}.transport-open{display:inline-flex;align-items:center;justify-content:center;min-height:24px;border:1px solid #999;border-radius:2px;padding:3px 9px;background:linear-gradient(#fdfdfd,#e5e5e5);cursor:pointer}.transport-open:hover{background:#e5f1fb;border-color:#0078d7}
@@ -50,7 +50,7 @@ button[hidden]{display:none!important}</style><script src="./visual-viewers/vend
 <script type="module" src="./visual-viewers/pdf-viewer.mjs" onload="hmpViewerState.pdf='loaded';hmpViewerState.done()" onerror="hmpViewerState.pdf='failed';console.warn('pdf-viewer.mjs failed to load');hmpViewerState.done()"></script>
 </head>
 <body>
-<header class="titlebar"><span class="appicon">♫</span><span>HMP Web v131 — huge media player</span><button id="fullscreen" title="Full screen" aria-label="Full screen">□</button></header>
+<header class="titlebar"><span class="appicon">♫</span><span>HMP Web v132 — huge media player</span><button id="fullscreen" title="Full screen" aria-label="Full screen">□</button></header>
 <nav class="menubar" aria-label="Main menu">
 <details class="menu"><summary><u>F</u>ile</summary><div class="popup"><label class="file-command" for="midi">Open… <kbd>Ctrl+O</kbd></label><label class="file-command" for="music-folder">Open Folder…</label><label class="file-command" for="reverse-recording">Transcribe Audio to MIDI…</label><button id="make-mr" hidden>Make MR (remove vocals)…</button><button id="save-lrc" hidden>Save lyrics (.lrc)…</button><button id="fileplaylist" data-dialog="playlist" aria-haspopup="dialog" aria-controls="playlist">Playlist…</button><hr><label>Recent <select id="recent"><option value="">Select</option></select></label><button id="clearrecent">Clear All</button><hr><button data-click="wav" hidden>Save WAV…</button><button id="score-pdf" hidden disabled>Save Score PDF…</button><button data-dialog="metadata">File Information…</button></div></details>
 <details class="menu"><summary><u>P</u>lay</summary><div class="popup"><button data-key="KeyP">Play <kbd>1</kbd></button><button data-key="KeyA">Pause <kbd>2</kbd></button><button data-click="stop">Stop <kbd>3</kbd></button><button data-click="replay">Replay <kbd>4</kbd></button><hr><button data-key="ArrowUp">Volume Up <kbd>5</kbd></button><button data-key="ArrowDown">Volume Down <kbd>6</kbd></button><button data-click="forward">Skip Forward <kbd>7</kbd></button><button data-click="back">Skip Back <kbd>8</kbd></button><hr><button data-key="Digit9">Pitch Up <kbd>9</kbd></button><button data-key="Digit0">Pitch Down <kbd>0</kbd></button><button data-key="Minus">Speed Up <kbd>-</kbd></button><button data-key="Equal">Speed Down <kbd>=</kbd></button><hr><button id="bookmark-add">Add Bookmark</button><button data-dialog="bookmarks">Bookmarks…</button><hr><button data-click="resetplay">Reset</button><button data-dialog="playsettings">Settings… <kbd>Tab</kbd></button></div></details>
@@ -654,12 +654,61 @@ async function decodeFallback(file,video,signal,quiet){
 // A native decode that never settles must not hang a load: give up after max(60 s, 3 s per MB).
 function hmpDecodeAudio(buf,size){let timer;return Promise.race([ctx.decodeAudioData(buf),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Audio decoder did not respond')),Math.max(60000,(size||0)/1048576*3000));})]).finally(()=>clearTimeout(timer));}
 async function decodeMediaAudio(file,signal){
-    if(hmpForcedCodecs.get(file)==='audio'){const blob=await decodeFallback(file,false,signal);return hmpDecodeAudio(await blob.arrayBuffer(),blob.size);}
+    if(hmpForcedCodecs.get(file)==='audio'){const blob=await decodeFallback(file,false,signal);return hmpDecodeFallbackBlob(blob);}
     try{return await hmpDecodeAudio(await file.arrayBuffer(),file.size);}
     catch(nativeError){signal?.throwIfAborted();try{
         const blob=await decodeFallback(file,false,signal);
-        return await hmpDecodeAudio(await blob.arrayBuffer(),blob.size);
+        return await hmpDecodeFallbackBlob(blob);
     }catch(e){if(e.name==='AbortError')throw e;throw Error('Native audio decoder and local FFmpeg fallback failed: '+e.message);}}
+}
+// Many-channel audio (more than the 32 channels WebAudio decodes): a small file (<= 8 MiB, the whole-read limit) is decoded
+// by FFmpeg keeping every channel. Playback gets a stereo mix; the spectrogram is fed every channel from the playhead.
+const HMP_MC_MAX=8*1048576,hmpMC=new WeakMap(),hmpMCSpec={session:null,job:null,worker:null,base:0,cursor:0,t:-1};
+async function hmpWavLayout(blob){
+    const d=new DataView(await blob.slice(0,65536).arrayBuffer()),str=(o,n)=>String.fromCharCode(...new Uint8Array(d.buffer,o,n));
+    if(d.byteLength<12||str(0,4)!=='RIFF'||str(8,4)!=='WAVE')return null;
+    let fmt=null;
+    for(let o=12;o+8<=d.byteLength;){
+        const id=str(o,4),n=d.getUint32(o+4,true);
+        if(id==='fmt '&&o+24<=d.byteLength)fmt={tag:d.getUint16(o+8,true),channels:d.getUint16(o+10,true),rate:d.getUint32(o+12,true),bits:d.getUint16(o+22,true)};
+        if(id==='data')return fmt&&fmt.channels?{...fmt,offset:o+8,size:Math.min(n,blob.size-o-8)}:null;
+        o+=8+n+(n&1);
+    }
+    return null;
+}
+// Stereo mix of N channels: extra channels at half weight, normalised (the same weights as the segmented engine's downmix).
+function hmpMCMix(p){
+    const N=p.length,n=p[0].length,g=1/(1+(N-2)*.5),L=new Float32Array(n),R=new Float32Array(n);
+    for(let i=0;i<n;i++){let e=0;for(let c=2;c<N;c++)e+=p[c][i]*.5;L[i]=(p[0][i]+e)*g;R[i]=(p[1][i]+e)*g;}
+    return [L,R];
+}
+// FFmpeg's WAV output. WebAudio decodes at most 32 channels: more than that is kept whole for the spectrogram, played as stereo.
+async function hmpDecodeFallbackBlob(blob){
+    const w=await hmpWavLayout(blob);
+    if(!w||w.channels<=32)return hmpDecodeAudio(await blob.arrayBuffer(),blob.size);
+    if(w.bits!==16||w.tag!==1&&w.tag!==0xFFFE)throw Error(w.channels+' channels in an unsupported decoded layout');
+    if(blob.size>HMP_MC_MAX)throw Error(w.channels+' channels: file too large to decode whole');
+    const dv=new DataView(await blob.arrayBuffer()),N=w.channels,frames=Math.floor(w.size/(2*N)),planes=Array.from({length:N},()=>new Float32Array(frames));
+    for(let i=0,k=w.offset;i<frames;i++)for(let c=0;c<N;c++,k+=2)planes[c][i]=dv.getInt16(k,true)/32768;
+    const [L,R]=hmpMCMix(planes),audio=new AudioBuffer({numberOfChannels:2,length:frames,sampleRate:w.rate});
+    audio.copyToChannel(L,0);audio.copyToChannel(R,1);hmpMC.set(audio,{planes,rate:w.rate,channels:N});
+    return audio;
+}
+const hmpChannelCount=a=>hmpMC.get(a)?.channels??a.numberOfChannels;
+function hmpMCActive(){return hmpMC.has(player.audioBuffer);}
+// One block per animation frame from the playhead (like the MIDI spectrum feed): restart on a seek, a new buffer or an STFT rebuild.
+function hmpMCPump(t){
+    const s=hmpMCSpec,buf=player.audioBuffer,m=hmpMC.get(buf);if(!m)return;
+    const rate=m.rate,full=m.planes[0].length;
+    if(s.session!==spectrum.session||!s.session||s.job!==buf||s.worker!==spectrum.worker||t<s.t-.05||Math.abs(t*rate-s.cursor)>rate*spectrum.span){
+        const from=Math.max(0,Math.min(full,Math.floor((t-spectrum.span)*rate)));
+        spectrum.start(rate,m.channels,from/rate,1,s.job!==buf||!s.session);
+        s.session=spectrum.session;s.job=buf;s.worker=spectrum.worker;s.base=s.cursor=from;}
+    s.t=t;
+    const target=Math.min(full,Math.floor((t+.3)*rate));
+    if(s.cursor<target&&spectrum.worker&&spectrum.pending<2){
+        const len=Math.min(2048,target-s.cursor),data=m.planes.map(p=>p.slice(s.cursor,s.cursor+len));
+        spectrum.feed(data,s.cursor-s.base);s.cursor+=len;}
 }
 async function readVideoMetadata(v,url,signal){
     signal.throwIfAborted();
@@ -731,7 +780,7 @@ function hmpSegAvailable(){return typeof HMPV120SegmentBridge==='object'&&typeof
 function hmpSegForced(){try{return localStorage.getItem('hmp.segmentedAlways')==='1';}catch{return false;}}
 // Prefetch/background hint: files the whole-file decoders must not read whole.
 function hmpSegLikely(f){return !!f&&f.size>HMP_SEG_LARGE;}
-function hmpSegDetach(){if(typeof HMPV120SegmentBridge!=='object')return hmpSegDetaching;const prev=hmpSegDetaching,p=HMPV120SegmentBridge.detach().catch(e=>console.warn('Large-file engine cleanup:',e));hmpSegDetaching=Promise.all([prev,p]).then(()=>{});return hmpSegDetaching;}
+function hmpSegDetach(){hmpTapClose();if(typeof HMPV120SegmentBridge!=='object')return hmpSegDetaching;const prev=hmpSegDetaching,p=HMPV120SegmentBridge.detach().catch(e=>console.warn('Large-file engine cleanup:',e));hmpSegDetaching=Promise.all([prev,p]).then(()=>{});return hmpSegDetaching;}
 addEventListener('pagehide',e=>{if(!e.persisted)hmpSegDetach();});
 function hmpAttachLargeMedia(file,videoElement,onState,opt={}){
  const modelAPI={
@@ -749,6 +798,40 @@ function hmpAttachLargeMedia(file,videoElement,onState,opt={}){
  const effectAPI={createMediaEffects:require('./media-effects.js').createMediaEffects,eqBins:require('./media-eq.js').eqBins};
  return HMPV120SegmentBridge.attach({player,file,videoElement,onState,modelAPI,effectAPI,autoBackground:true,...(opt.ramBytes?{ramBytes:opt.ramBytes}:{}),...('diskBytes' in opt?{diskBytes:opt.diskBytes}:{}),parallelOptions:{gapPolicy:'strict',readAhead:true,...opt.par}});
 }
+// Large-file audio with more than 2 channels: the playback engine mixes to stereo, so the spectrogram gets its own full-channel
+// decoder (same file, read around the playhead in blocks of 0.25 s: memory stays bounded by one block).
+let hmpTap=null,hmpTapGen=0;const hmpTapSpec={session:null,gen:-1,worker:null,base:0,cursor:0,t:-1,busy:false,epoch:0};
+function hmpSegChannels(seg){return seg.source.sourceChannels||seg.source.channels;}
+function hmpTapOn(){return !!hmpTap&&!hmpTap.dead&&hmpTap.sm===player.segmentedMedia;}
+function hmpTapClose(){const t=hmpTap;hmpTap=null;if(t){t.dead=true;t.src.close();}}
+async function hmpTapOpen(file,seg){
+    const ch=hmpSegChannels(seg),rate=seg.source.sourceRate||seg.source.rate;
+    if(seg.video||ch<=2||!rate)return;
+    try{
+        const src=await HMPSegmentSource.open(file,{rate,channels:ch,bits:32,pcmWorkers:1,ffmpegWorkers:1,readAhead:false,gapPolicy:'strict'});
+        if(player.segmentedMedia!==seg){src.close();return;}
+        hmpTapClose();hmpTap={sm:seg,src,rate,channels:ch,dead:false,gen:++hmpTapGen};hmpTapSpec.session=null;
+    }catch(e){console.warn('Spectrogram feed for '+file.name+' is not available:',e);}
+}
+// One 0.25 s block per animation frame, requested ahead of the playhead; restart on a seek or a new source (like the MIDI feed).
+function hmpTapFrame(t){
+    const tap=hmpTap,s=hmpTapSpec,rate=tap.rate,total=Math.ceil(tap.src.duration*rate);
+    if(s.session!==spectrum.session||!s.session||s.gen!==tap.gen||s.worker!==spectrum.worker||t<s.t-.05||Math.abs(t*rate-s.cursor)>rate*spectrum.span){
+        const from=Math.max(0,Math.min(total,Math.floor((t-spectrum.span)*rate)));
+        s.epoch++;s.busy=false;spectrum.start(rate,tap.channels,from/rate,1,s.gen!==tap.gen||!s.session);
+        s.session=spectrum.session;s.gen=tap.gen;s.worker=spectrum.worker;s.base=s.cursor=from;}
+    s.t=t;
+    const target=Math.min(total,Math.floor((t+.3)*rate));
+    if(!s.busy&&s.cursor<target&&spectrum.worker&&spectrum.pending<2){
+        const from=s.cursor,len=Math.min(Math.floor(rate*.25),target-from),ep=s.epoch,w=spectrum.worker;s.busy=true;
+        tap.src.decode(from,len).then(planes=>{
+            if(ep!==s.epoch||w!==spectrum.worker)return;
+            const n=planes[0]?.length||0;if(!n)throw Error('no samples at '+from);
+            spectrum.feed(planes,from-s.base);s.cursor=from+n;
+        }).catch(e=>{if(ep===s.epoch&&!tap.dead){tap.dead=true;console.warn('Spectrogram feed stopped:',e);}}).finally(()=>{if(ep===s.epoch)s.busy=false;});
+    }
+}
+function hmpTapDraw(t,T){hmpTapFrame(t);spectrum.draw(T,hmpTap.rate,'');}
 function hmpSegState(s,token){if(token!==mediaGeneration)return;const now=performance.now();
  if(s.error){status('Playback paused: part of '+name+' could not be prepared ('+s.error+'). Seek or press Play to retry.');return;}
  if(s.videoError&&!hmpSegVideoWarned){hmpSegVideoWarned=true;console.warn('Large-file video picture:',s.videoError);status('The picture of '+name+' cannot be shown; the sound keeps playing.');return;}
@@ -786,8 +869,8 @@ async function hmpSegTry(file,isVideo,token,mode){
    const seg=await hmpAttachLargeMedia(file,isVideo&&!opt.audioOnly?$('video'):null,s=>hmpSegState(s,token),opt);
    if(token!==mediaGeneration||controller.signal.aborted)return 'cancelled';
    hmpSegProgressAt=0;hmpSegVideoWarned=hmpSegWasBuffering=false;rawSong=original=null;lyrics=[];name=file.name;
-   $('seek').max=seg.source.duration||1;spectrum.reset();spectrum.channels=seg.source.channels;
-   status('Loaded: '+name+' — '+(seg.video?'Video, ':'')+seg.source.channels+' channels (large-file mode)'+(fails.length?' ['+label+']':''));
+   $('seek').max=seg.source.duration||1;spectrum.reset();spectrum.channels=hmpSegChannels(seg);hmpTapOpen(file,seg);
+   status('Loaded: '+name+' — '+(seg.video?'Video, ':'')+hmpSegChannels(seg)+' channels (large-file mode)'+(fails.length?' ['+label+']':''));
    if(fails.length)console.warn('Large-file engine opened '+file.name+' after retry ('+label+'):',fails.join(' | '));
    (0, recent_js_1.rememberFile)(file).then(refreshRecent).catch(()=>{});return true;
   }catch(e){
@@ -941,9 +1024,9 @@ async function load(file) { hmpLoadName = file.name; { const rt = hmpRouteExt(fi
         name = file.name;
         $('seek').max = audio.duration || 1;
         spectrum.reset();
-        spectrum.channels = audio.numberOfChannels;
+        spectrum.channels = hmpChannelCount(audio);
         conversionUI();
-        status('Loaded: ' + name + ' — ' + audio.numberOfChannels + ' channels');
+        status('Loaded: ' + name + ' — ' + hmpChannelCount(audio) + ' channels');
         (0, recent_js_1.rememberFile)(file).then(refreshRecent).catch(() => { });
     }
     else
@@ -2344,8 +2427,8 @@ document.addEventListener('keydown', e => { if (document.querySelector('dialog[o
 function syncSettingsMode() { const audio = !!player.audioBuffer || !!player.segmentedMedia, video = !!player.video, locked = video && player.playing; const media = audio || video; $('playsettings').dataset.mode = media ? 'media' : 'midi'; $('midi-play-controls').hidden = media; $('media-balance-row').hidden = false; $('media-chorus-row').hidden = $('media-reverb-row').hidden = false; $('media-noise-row').hidden = video; $('media-eq-row').hidden = video; $('pitch').disabled = false; $('pitch').title = ''; $('media-compressor-row').hidden = video; $('media-compressor-settings').hidden = video || !$('media-compressor').checked; hmpMidiFxSync(); $('video-color-controls').hidden = !video; $('midi-graphic-mode').hidden = media; hmpBgSync(media); hmpHudSync(media); { const sp = audio || (!video && !!player.song && $('graphic-mode').value === 'spectrogram'), el = $('spectrum-scale-row'), disp = sp ? '' : 'none'; if (el.style.display !== disp) el.style.display = disp; } $('sheet-staff-groups').hidden=media||$('graphic-mode').value!=='sheet'; $('fall-controls').hidden = media || $('graphic-mode').value !== 'fall'; const mode = audio ? 'audio' : 'midi'; $('settings').dataset.mode = mode; $('midi-settings').hidden = audio; $('vocal-settings').hidden = media; $('stft-settings').hidden = !audio; for (const b of document.querySelectorAll('[data-dialog="settings"]'))
     b.disabled = locked; if (locked && $('settings').open)
     $('settings').close(); }
-player.onAudioStart = (rate, channels, position, speed) => spectrum.start(rate, channels, position, speed);
-player.onAudioPCM = (data, offset) => spectrum.feed(data, offset);
+player.onAudioStart = (rate, channels, position, speed) => { if (!hmpMCActive()) spectrum.start(rate, channels, position, speed); };
+player.onAudioPCM = (data, offset) => { if (!hmpMCActive()) spectrum.feed(data, offset); };
 spectrum.onerror = error;
 function changeSTFT() { try {
     spectrum.configure(+$('stftsize').value, +$('stftoverlap').value);
@@ -2597,11 +2680,11 @@ function hmpCoverArt(has) { hmpCover.art = has; hmpCover.hide = false; hmpCoverS
     requestAnimationFrame(function loop(ts) { if (!cv.hidden && ts - last > 100) { last = ts; hmpCoverLayout(); } requestAnimationFrame(loop); });
     hmpCoverShow();
 })();
-function frame(ts) { const t = player.time || 0, T = hmpViewTime(t, typeof ts === 'number' ? ts : performance.now()); view.channelPitch = synth.options.map(o => o.pitch); syncSettingsMode(); const sheetMode = !hmpVisualSession && !player.audioBuffer && !player.video && $('graphic-mode').value === 'sheet' && (!player.song || player.song.streaming); const midiSpec = hmpMidiSpectrumMode(); if (!midiSpec && hmpMidiSpec.session) hmpMidiSpectrumStop(); $('sheet').hidden = !sheetMode; $('scene').hidden = !!hmpVisualSession || sheetMode || midiSpec || !!player.audioBuffer || !!player.video || !!player.segmentedMedia; $('spectrum').hidden = !player.audioBuffer && !midiSpec; $('video').hidden = !player.video && player.segmentedMedia?.video?.mode !== 'native'; try {
+function frame(ts) { const t = player.time || 0, T = hmpViewTime(t, typeof ts === 'number' ? ts : performance.now()); view.channelPitch = synth.options.map(o => o.pitch); syncSettingsMode(); const sheetMode = !hmpVisualSession && !player.audioBuffer && !player.video && $('graphic-mode').value === 'sheet' && (!player.song || player.song.streaming); const midiSpec = hmpMidiSpectrumMode(); if (!midiSpec && hmpMidiSpec.session) hmpMidiSpectrumStop(); $('sheet').hidden = !sheetMode; $('scene').hidden = !!hmpVisualSession || sheetMode || midiSpec || !!player.audioBuffer || !!player.video || !!player.segmentedMedia; $('spectrum').hidden = !player.audioBuffer && !midiSpec && !hmpTapOn(); $('video').hidden = !player.video && player.segmentedMedia?.video?.mode !== 'native'; try {
     if (hmpVisualSession || player.video) { }
-    else if (player.audioBuffer) { if (spectrum.draw(T, player.audioBuffer.sampleRate, hmpAnalysisSig(null))) hmpAudioAnalysisFrame(spectrum.Tv); }
+    else if (player.audioBuffer) { if (hmpMCActive()) hmpMCPump(t); if (spectrum.draw(T, player.audioBuffer.sampleRate, hmpAnalysisSig(null))) hmpAudioAnalysisFrame(spectrum.Tv); }
     else if (midiSpec) hmpMidiSpectrumFrame(t);
-    else if (player.segmentedMedia) { }
+    else if (player.segmentedMedia) { if (hmpTapOn()) hmpTapDraw(t, T); }
     else {
         const song = player.song;
         if (!sheetMode && song?.streaming && visualClient) {
@@ -2637,7 +2720,7 @@ catch (e) {
         view.failed = true;
         error(e);
     }
-} hmpSetText($('play'), player.playing || player.starting || player.liveStream ? 'Pause' : 'Play'); $('seek').value = t; hmpSetText($('clock'), hmpVisualSession ? '' : `${fmt(t)} / ${fmt(player.song?.duration || 0)}`); hmpSetText($('sfname'), font || 'Default GM'); hmpSetText($('file-status'), $('error').textContent || name || 'Ready'); hmpSetText($('info'), hmpVisualSession ? name : player.video ? `${name} · ${player.video.videoWidth} × ${player.video.videoHeight}` : player.segmentedMedia ? hmpSegInfo() : player.audioBuffer ? `${name} · ${player.audioBuffer.numberOfChannels} audio channels` : name && player.song ? `${name} · ${(player.song.noteCount ?? player.song.notes.length).toLocaleString()} notes · ${player.song.tracks} tracks · ${font || 'Default sine wave'}` : 'Select a media file.'); if (lyricSong !== player.song) {
+} hmpSetText($('play'), player.playing || player.starting || player.liveStream ? 'Pause' : 'Play'); $('seek').value = t; hmpSetText($('clock'), hmpVisualSession ? '' : `${fmt(t)} / ${fmt(player.song?.duration || 0)}`); hmpSetText($('sfname'), font || 'Default GM'); hmpSetText($('file-status'), $('error').textContent || name || 'Ready'); hmpSetText($('info'), hmpVisualSession ? name : player.video ? `${name} · ${player.video.videoWidth} × ${player.video.videoHeight}` : player.segmentedMedia ? hmpSegInfo() : player.audioBuffer ? `${name} · ${hmpChannelCount(player.audioBuffer)} audio channels` : name && player.song ? `${name} · ${(player.song.noteCount ?? player.song.notes.length).toLocaleString()} notes · ${player.song.tracks} tracks · ${font || 'Default sine wave'}` : 'Select a media file.'); if (lyricSong !== player.song) {
     lyricSong = player.song;
     noteTimes = (lyricSong?.events || []).filter(e => (e.s >> 4) === 9 && e.b > 0).map(e => e.time).sort((a, b) => a - b);
     embedded = lyricSong?.lyrics || (lyricSong?.events || []).filter(e => (e.meta === 5 || e.meta === 1) && e.text);

@@ -172,7 +172,7 @@ function outputSample(x,bits){x=Math.max(-1,Math.min(1,x));if(bits===16||bits===
 /* Downsampling uses weighted box integration, bounded memory; not a mastering-grade FIR.
    Upsampling uses linear interpolation. Output is Float32 for Web Audio. */
 async function decodeJS(file,m,start,count,rate,channels,bits=32,signal){
- if(!Number.isSafeInteger(start)||start<0||!Number.isInteger(count)||count<0||count>Math.ceil(rate*2)||!Number.isInteger(rate)||rate<1||rate>384000||!Number.isInteger(channels)||channels<1||channels>32)throw Error('Invalid output block');
+ if(!Number.isSafeInteger(start)||start<0||!Number.isInteger(count)||count<0||count>Math.ceil(rate*2)||!Number.isInteger(rate)||rate<1||rate>384000||!Number.isInteger(channels)||channels<1||channels>64)throw Error('Invalid output block');
  const total=Math.ceil(m.duration*rate);count=Math.max(0,Math.min(count,total-start));
  const out=Array.from({length:channels},()=>new Float32Array(count));if(!count)return out;
  const ratio=m.rate/rate, bps=m.bits/8, mix=new Float64Array(channels);
@@ -234,7 +234,7 @@ async function kernel(){
 let idleKernel=null;
 async function backend(){const k=await kernel();return k?k.mode:'javascript';}
 async function decodeFast(file,m,start,count,rate,channels,bits=32,signal,readAhead=true){
- if(m.littleEndian===false||m.valid&&m.valid!==m.bits||m.bits===8&&m.unsigned8===false)return decodeJS(file,m,start,count,rate,channels,bits,signal);
+ if(m.littleEndian===false||m.valid&&m.valid!==m.bits||m.bits===8&&m.unsigned8===false||channels>32)return decodeJS(file,m,start,count,rate,channels,bits,signal);
  if(!Number.isSafeInteger(start)||start<0||!Number.isInteger(count)||count<0||count>Math.ceil(rate*2)||!Number.isInteger(rate)||rate<1||rate>384000||!Number.isInteger(channels)||channels<1||channels>32)throw Error('Invalid output block');
  count=Math.max(0,Math.min(count,Math.ceil(m.duration*rate)-start));
  // The existing WASM kernels accept matching channel counts without applying their legacy downmix.

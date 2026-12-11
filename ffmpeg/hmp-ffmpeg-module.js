@@ -99,7 +99,7 @@ async function open(m) {
 
 function decode(m) {
   const { start, count, rate, channels, bits = 32 } = m;
-  if (!Number.isSafeInteger(start) || start < 0 || !Number.isInteger(count) || count < 1 || count > rate * 2 || !Number.isInteger(rate) || rate < 8000 || rate > 192000 || !Number.isInteger(channels) || channels < 1 || channels > 32) throw Error('Invalid block');
+  if (!Number.isSafeInteger(start) || start < 0 || !Number.isInteger(count) || count < 1 || count > rate * 2 || !Number.isInteger(rate) || rate < 8000 || rate > 192000 || !Number.isInteger(channels) || channels < 1 || channels > 64) throw Error('Invalid block');
   if (!audio) {
     const planes = Array.from({ length: channels }, () => new Float32Array(count));
     post({ id: m.id, result: planes }, planes.map((p) => p.buffer));
