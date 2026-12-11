@@ -82,15 +82,27 @@
     post({ type: 'lo-done', id: job.id, code, files, log: log.slice(-200) }, files.map(f => f.bytes));
   }
 
-  window.addEventListener('message', (e) => {
+  window.addEventListener('message', async (e) => {
     const d = e.data;
     if (e.source !== parent || e.origin !== location.origin || !d || d.type !== 'lo-run' || job) return;
     job = d;
     if (typeof WebAssembly.Suspending !== 'function') { finish(-1, 'this browser has no WebAssembly JSPI (WebAssembly.Suspending), which the engine needs'); return; }
+    const scriptUrl = new URL(BIN + 'soffice.js?v=' + V, location.href);
+    let workerScript;
+    try {
+      // The virtual asset is served by a Service Worker. A document's sync XHR can bypass it.
+      const response = await fetch(scriptUrl);
+      if (!response.ok) throw new Error('Office script HTTP ' + response.status);
+      workerScript = await response.blob();
+    } catch (error) {
+      finish(-1, String(error));
+      return;
+    }
+    window.__coopWorkerLoadError = error => finish(-1, 'could not start Office worker: ' + error);
     window.Module = {
       arguments: d.args,
       locateFile: (p) => new URL(BIN + p + '?v=' + V, location.href).href,
-      mainScriptUrlOrBlob: new Blob(["importScripts('" + new URL(BIN + 'soffice.js?v=' + V, location.href).href + "');"], { type: 'text/javascript' }),
+      mainScriptUrlOrBlob: workerScript,
       print: (t) => onLine(String(t)),
       printErr: (t) => { t = String(t); if (!/^warn:|^info:/.test(t)) onLine(t); },
       preRun: [() => {
@@ -122,7 +134,7 @@
       onAbort: (what) => finish(-1, 'aborted: ' + what),
     };
     const s = document.createElement('script');
-    s.src = BIN + 'soffice.js?v=' + V;
+    s.src = scriptUrl.href;
     s.onerror = () => finish(-1, 'could not load ' + s.src);
     document.body.appendChild(s);
     setInterval(checkDone, 300);

@@ -80,7 +80,8 @@ import { mountHwpReader } from './office-region/mount-hwp-reader.mjs';
 import { mountLegacyRegion } from './office-region/mount-legacy-region.mjs';
 export const officeExtensions = new Set('hwp hwpx doc docx docm dot dotx odt ott rtf txt wps wpd html htm fodt xls xlsx xlsm xlsb xlt xltx ods ots csv tsv fods ppt pptx pptm pps ppsx odp otp fodp odg otg fodg vsd vsdx pub'.split(' '));
 function extension(file) { return (file.name || '').split('.').at(-1).toLowerCase(); }
-export async function mountOfficeWholeLayoutFile(file, container) {
+export async function mountOfficeWholeLayoutFile(file, container, { signal } = {}) {
+  signal?.throwIfAborted();
   if (!officeExtensions.has(extension(file))) throw new Error('지원하지 않는 문서 확장자');
   const root=document.createElement('section');
   Object.assign(root.style,{display:'flex',flexDirection:'column',width:'100%',height:'100%',minHeight:'0',overflow:'hidden'});
@@ -162,15 +163,23 @@ export async function mountOfficeWholeLayoutFile(file, container) {
   }
   prev.onclick=()=>goto(start-1).catch(report);next.onclick=()=>goto(end+1).catch(report);jump.onclick=()=>goto(input.value).catch(report);
   input.addEventListener('keydown',e=>{if(e.key==='Enter')goto(input.value).catch(report);});
-  function cleanup(){disposed=true;epoch++;detach();reader.destroy();root.remove();session?.close();}
+  function cleanup(){
+    if(disposed)return;
+    disposed=true;epoch++;
+    signal?.removeEventListener('abort',cleanup);
+    session?.close();detach();reader.destroy();root.remove();
+  }
   try {
     session=openOfficeSession(file);
+    signal?.addEventListener('abort',cleanup,{once:true});
     await goto(1);
+    signal?.throwIfAborted();
   } catch(error){cleanup();throw error;}
   return cleanup;
 }
 // Quality-first for explicitly bounded small documents; region path for large files.
-export async function mountOfficeFile(file,container) {
+export async function mountOfficeFile(file,container,{signal}={}) {
+  signal?.throwIfAborted();
   const ext=extension(file);
   if(ext==='hwp'||ext==='hwpx') return mountHwpReader(file,container,{mountPdf:mountPdfFile});
   const legacy=['doc','dot','xls','xlt','ppt','pps'].includes(ext);
@@ -183,12 +192,18 @@ export async function mountOfficeFile(file,container) {
   else if(['docx','docm','dotx'].includes(ext)) region=()=>mountOoxmlPreview(file,container,'docx',{awaitFirst:true});
   else if(legacy) region=()=>mountLegacyRegion(file,container);
   if(file.size<=OFFICE_LAYOUT_LIMIT&&typeof WebAssembly.Suspending==='function'&&typeof WebAssembly.promising==='function'){
-    try{return await mountOfficeWholeLayoutFile(file,container);}catch(e){console.debug('Office layout fallback:',e);}
+    try{return await mountOfficeWholeLayoutFile(file,container,{signal});}catch(e){
+      signal?.throwIfAborted();
+      console.debug('Office layout fallback:',e);
+    }
   }
-  if(region){try{return await region()}catch(e){console.debug('Office region fallback:',e);}}
-  const message=document.createElement('p');message.setAttribute('role','status');message.textContent='이 문서를 표시하지 못했습니다. 보호된 문서이거나 현재 지원하지 않는 구조일 수 있습니다. / Unable to display this document.';container.append(message);return ()=>message.remove();
+  if(region){try{return await region()}catch(e){
+    signal?.throwIfAborted();
+    console.debug('Office region fallback:',e);
+  }}
+  throw new Error('이 문서를 표시하지 못했습니다. 보호된 문서이거나 현재 지원하지 않는 구조일 수 있습니다. / Unable to display this document.');
 }
-export async function mountDocumentFile(file,container) {
-  return extension(file)==='pdf'?mountPdfFile(file,container):mountOfficeFile(file,container);
+export async function mountDocumentFile(file,container,options) {
+  return extension(file)==='pdf'?mountPdfFile(file,container):mountOfficeFile(file,container,options);
 }
 for(const ext of officeExtensions) globalThis.hmpVisualViewers.set(ext,mountOfficeFile);

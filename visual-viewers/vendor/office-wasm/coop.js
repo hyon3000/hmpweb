@@ -80,7 +80,14 @@
       w.WorkerGlobalScope = function WorkerGlobalScope() {};
       w.Worker = CoopWorker;
       if (typeof w.SharedArrayBuffer === 'undefined') w.SharedArrayBuffer = window.SharedArrayBuffer;
-      setTimeout(() => { try { w.importScripts(url); } catch (e) { log('worker load failed', e && e.stack || e); self.onerror && self.onerror(e); } }, 0);
+      setTimeout(() => {
+        try { w.importScripts(url); }
+        catch (error) {
+          log('worker load failed', error && error.stack || error);
+          if (window.__coopWorkerLoadError) window.__coopWorkerLoadError(error);
+          else self.onerror?.(error);
+        }
+      }, 0);
     }
     postMessage(msg, tr) { const w = this.win, ports = (Array.isArray(tr) ? tr : (tr && tr.transfer) || []).filter((x) => x instanceof MessagePort); setTimeout(() => { try { if (msg && msg.wasmMemory) window.__coop.setMemory(msg.wasmMemory); w.onmessage && w.onmessage({ data: msg, ports }); } catch (e) { log('worker onmessage threw', e && e.stack || e); } }, 0); }
     terminate() { const r = window.__coopRealms; if (r) { const i = r.indexOf(this.win); if (i >= 0) r.splice(i, 1); } try { this.frame.remove(); } catch (_) {} }
