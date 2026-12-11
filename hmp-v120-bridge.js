@@ -1,0 +1,46 @@
+/* HMP v120 integration helper. Call in main script load(file), before legacy audio/video branches.
+   Existing MIDI/SF2 paths are untouched. */
+(function(g){'use strict';
+let active=null,epoch=0;
+async function detach(){
+ ++epoch;const a=active;active=null;if(!a)return;
+ a.analysis.close();a.ai?.cancel();a.video?.close();a.effects?.close();
+ for(const [k,d] of a.original){if(d)Object.defineProperty(a.player,k,d);else delete a.player[k];}
+ a.player.playing=false;a.player.pos=a.engine.time;a.player.segmentedMedia=null;
+ await a.engine.close();
+}
+async function attach({player,file,ctx=player.synth.ctx,videoElement=null,core,ramBytes=128*1024**2,diskBytes=2*1024**3,bits=32,onState=()=>{},destination=player.synth.master||ctx.destination,autoBackground=false,modelAPI=null,effectAPI=null,parallelOptions={}}){
+ await detach();const token=++epoch;
+ const channels=Math.max(1,Math.min(32,ctx.destination.channelCount||2));
+ const source=await HMPSegmentSource.open(file,{rate:ctx.sampleRate,channels,bits,core,...parallelOptions});
+ if(token!==epoch){source.close();throw new DOMException('Cancelled','AbortError');}
+ player.pause();player.load({duration:source.duration,notes:[],events:[],tracks:channels});
+ let ended=false,engine,effects=null;
+ if(effectAPI){try{effects=await HMPWindowEffects.open(ctx,destination,channels,effectAPI);effects.update(player);}catch(e){source.close();effects?.close();throw e;}}
+ engine=await HMPWindowEngine.Engine.open(source,ctx,{ramBytes,diskBytes,destination:effects?.input||destination,stretch:g.HMPMediaStretch,onState:s=>{
+  player.playing=s.playing;player.pos=s.time;onState(s);
+  if(!s.playing&&s.time>=s.duration&&!ended){ended=true;queueMicrotask(()=>{if(active?.engine===engine)player.onended?.();});}
+ }});
+ if(token!==epoch){effects?.close();await engine.close();throw new DOMException('Cancelled','AbortError');}
+ const analysis=new HMPWindowAnalysis.Analysis(engine),video=source.video&&videoElement?new HMPVideoSync(videoElement,engine,file,{core,...parallelOptions,onError:e=>onState({...engine.state(),videoError:e.message})}):null;
+ const ai=modelAPI?new HMPWindowAI.WindowAI(engine,modelAPI):null;
+ const original=new Map(),replace=(k,d)=>{original.set(k,Object.getOwnPropertyDescriptor(player,k));Object.defineProperty(player,k,{configurable:true,...d});};
+ replace('time',{get:()=>engine.time});
+ replace('play',{value:async()=>{ended=false;if(engine.pos>=engine.total)await engine.seek(0);return engine.play();},writable:true});
+ replace('pause',{value:()=>engine.pause(),writable:true});
+ replace('seek',{value:t=>{ended=false;analysis.cancel();ai?.cancel();return engine.seek(t);},writable:true});
+ replace('schedule',{value:()=>{},writable:true});
+ replace('setSpeed',{value:s=>{player.speed=s;return engine.setPlayback(s,engine.pitch);},writable:true});
+ replace('setPitch',{value:p=>{player.pitch=p;return engine.setPlayback(engine.speed,p);},writable:true});
+ if(effects){for(const k of ['setMediaBalance','setMediaEffects','setMediaNoise','setMediaEQ','setCompressor']){
+  const prior=player[k];if(typeof prior!=='function')continue;
+  replace(k,{value:(...args)=>{const r=prior.apply(player,args);effects.update(player);return r;},writable:true});
+ }}
+ player.segmentedMedia={engine,analysis,source,video,ai,effects};active={player,engine,analysis,video,ai,effects,original};
+ await engine.setPlayback(player.speed||1,player.pitch||0);
+ if(video)videoElement.hidden=false;
+ if(autoBackground)engine.startBackground();
+ return player.segmentedMedia;
+}
+g.HMPV120SegmentBridge={attach,detach,get active(){return active?.player.segmentedMedia||null;}};
+})(globalThis);

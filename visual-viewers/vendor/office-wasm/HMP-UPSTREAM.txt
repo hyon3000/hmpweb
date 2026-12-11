@@ -1,0 +1,6 @@
+LibreOffice WASM v0.2.0 (f01a182)
+https://github.com/eze-paz/libreoffice-wasm/tree/v0.2.0
+LibreOffice core 7528c0d406012e10c6ce34c3f24bf277302ec695
+https://git.libreoffice.org/core/
+HMP modifies engine.html: CSP and same-origin message checks.
+Preserve upstream source, build scripts, patches and all license notices.

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=HMP image viewer
+GenericName=Image viewer
+Comment=Open images in HMP
+Exec=/usr/bin/python3 -I "/home/a/Desktop/stuff/hmpweb/hmp-launcher.py" %f
+Terminal=false
+Categories=Graphics;Viewer;
+MimeType=image/png;image/jpeg;image/gif;image/webp;image/bmp;image/tiff;

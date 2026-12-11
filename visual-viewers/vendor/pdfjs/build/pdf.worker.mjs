@@ -9777,6 +9777,35 @@ class LZWStream extends DecodeStream {
 
 
 
+// HMP: local, synchronous SIMD PNG predictor. No network or external imports.
+let hmpPredictorEnabled = true;
+let hmpPredictorInstance;
+function hmpPngPredictor(raw, prev, buffer, offset, n, bpp, filter) {
+  if (!hmpPredictorEnabled || n < 512 || n > 1048576 || raw.length !== n ||
+      prev.length !== n || bpp < 1 || bpp > n || (filter !== 2 && filter !== 4)) return false;
+  try {
+    if (hmpPredictorInstance === undefined) {
+      const bytes = Uint8Array.from(atob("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"), c => c.charCodeAt(0));
+      hmpPredictorInstance = new WebAssembly.Instance(new WebAssembly.Module(bytes)).exports;
+    }
+    const e = hmpPredictorInstance;
+    const base = Number(e.__heap_base.value);
+    const end = base + 3*n;
+    if (end > e.memory.buffer.byteLength) e.memory.grow(Math.ceil((end-e.memory.buffer.byteLength)/65536));
+    const mem = new Uint8Array(e.memory.buffer);
+    mem.set(raw,base+n); mem.set(prev,base+2*n);
+    if (filter === 2) e.up(base,base+n,base+2*n,n);
+    else e.paeth(base,base+n,base+2*n,n,bpp);
+    buffer.set(mem.subarray(base,base+n),offset);
+    return true;
+  } catch (_) {
+    // SIMD/CSP/memory restrictions: preserve the standard JS implementation.
+    hmpPredictorEnabled = false;
+    hmpPredictorInstance = undefined;
+    return false;
+  }
+}
+
 class PredictorStream extends DecodeStream {
   constructor(str, maybeLength, params) {
     super(maybeLength);
@@ -9886,6 +9915,10 @@ class PredictorStream extends DecodeStream {
     let prevRow = buffer.subarray(bufferLength - rowBytes, bufferLength);
     if (prevRow.length === 0) {
       prevRow = new Uint8Array(rowBytes);
+    }
+    if (hmpPngPredictor(rawBytes, prevRow, buffer, bufferLength, rowBytes, pixBytes, predictor)) {
+      this.bufferLength += rowBytes;
+      return;
     }
     let i,
       j = bufferLength,
@@ -60894,6 +60927,7 @@ class BasePdfManager {
     CmykICCBasedCS.setOptions(options);
     PDFFunctionFactory.setOptions(options);
     WasmImage.setOptions(options);
+    hmpPredictorEnabled = options.useWasm !== false;
   }
   get docId() {
     return this._docId;

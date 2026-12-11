@@ -1,0 +1,57 @@
+// Experimental partial preview, not a standards-conformant Office renderer.
+import {openRegionSession} from './region-client.mjs';
+export async function mountOoxmlPreview(file,container,kind){
+ const pdfjs=await import('../vendor/pdfjs/build/pdf.mjs');
+ pdfjs.GlobalWorkerOptions.workerSrc=new URL('../vendor/pdfjs/build/pdf.worker.mjs',import.meta.url).href;
+ const session=openRegionSession(file,{kind});
+ const root=document.createElement('section'),bar=document.createElement('div'),status=document.createElement('div'),holder=document.createElement('div'),canvas=document.createElement('canvas');
+ Object.assign(root.style,{width:'100%',height:'100%',display:'flex',flexDirection:'column',minHeight:'0'});
+ Object.assign(bar.style,{display:'flex',gap:'8px',alignItems:'center',flexWrap:'wrap'});
+ Object.assign(holder.style,{position:'relative',flex:'1 1 0',minHeight:'0',overflow:'hidden',background:'white',touchAction:'none'});
+ Object.assign(canvas.style,{display:'block',width:'100%',height:'100%'});
+ status.setAttribute('role','status');status.style.overflowWrap='anywhere';
+ const input=document.createElement('input');input.type='number';input.min='1';input.value='1';input.setAttribute('aria-label',(kind==='pptx'||kind==='odp')?'슬라이드 번호':'문단 번호 (페이지 아님)');
+ const go=document.createElement('button');go.textContent='이동';
+ const prev=document.createElement('button');prev.textContent='이전';
+ const next=document.createElement('button');next.textContent='다음';
+ const sectionInput=document.createElement('input');sectionInput.type='number';sectionInput.min='1';sectionInput.value='1';sectionInput.setAttribute('aria-label','HWPX 구역 번호');
+ if(kind==='hwpx')bar.append('구역 번호',sectionInput);
+ bar.append((kind==='pptx'||kind==='odp')?'슬라이드 번호':'문단 번호 (페이지 아님)',input,go,prev,next);
+ holder.append(canvas);root.append(bar,status,holder);container.append(root);
+ let index=1,x=0,y=0,zoom=1,epoch=0,closed=false,timer=null,task=null,paint=null,drag=null;
+ const paragraphCount=8;
+ function report(e){if(!closed&&e?.name!=='AbortError'&&e?.name!=='RenderingCancelledException')status.textContent=String(e?.message??e)}
+ async function draw(){
+  if(closed||!holder.clientWidth||!holder.clientHeight)return;
+  const id=++epoch;paint?.cancel();paint=null;
+  const old=task;task=null;if(old)await old.destroy().catch(()=>{});
+  if(closed||id!==epoch)return;
+  const w=holder.clientWidth/zoom,h=holder.clientHeight/zoom,scale=Math.min(zoom,4095/w,4095/h,Math.sqrt(4190000/(w*h)));
+  status.textContent='실험용 영역 PDF 준비 중 — 원본 레이아웃 복원 미완료';
+  const result=await session.render({x,y,w,h,scale,slide:index,section:Number(sectionInput.value),first:index,last:index+paragraphCount-1});
+  if(closed||id!==epoch)return;
+  const data=new Uint8Array(await result.pdf.arrayBuffer());
+  if(closed||id!==epoch)return;
+  const local=pdfjs.getDocument({data,disableAutoFetch:true,isEvalSupported:false});task=local;
+  try{
+   const doc=await local.promise;if(closed||id!==epoch)return;
+   const page=await doc.getPage(1);if(closed||id!==epoch)return;
+   const viewport=page.getViewport({scale:scale/.75});canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
+   paint=page.render({canvas,viewport});await paint.promise;
+   if(closed||id!==epoch)return;
+   status.textContent=((kind==='pptx'||kind==='odp')?`슬라이드 ${index} 부분 도형 미리보기`:`${kind==='hwpx'?'구역 '+result.details.section+' · ':''}문단 ${result.details.paragraphs.join(', ')} 텍스트 미리보기 (페이지 아님)`)+' · 불완전: '+result.details.unsupported.join(', ');
+  }finally{if(task===local){task=null;paint=null;await local.destroy().catch(()=>{})}}
+ }
+ function schedule(){epoch++;session.cancel();paint?.cancel();clearTimeout(timer);timer=setTimeout(()=>draw().catch(report),120)}
+ function jump(value){const n=Number(value);if(!Number.isSafeInteger(n)||n<1||n>Number.MAX_SAFE_INTEGER-8)return;index=n;input.value=n;x=y=0;schedule()}
+ sectionInput.onchange=()=>jump(1);go.onclick=()=>jump(input.value);prev.onclick=()=>jump(Math.max(1,index-((kind==='pptx'||kind==='odp')?1:paragraphCount)));next.onclick=()=>jump(index+((kind==='pptx'||kind==='odp')?1:paragraphCount));
+ input.addEventListener('keydown',e=>{if(e.key==='Enter')jump(input.value)});
+ if((kind==='pptx'||kind==='odp')){
+ holder.addEventListener('wheel',e=>{e.preventDefault();if(e.ctrlKey){const box=holder.getBoundingClientRect(),px=e.clientX-box.left,py=e.clientY-box.top,old=zoom;zoom=Math.max(.5,Math.min(8,zoom*Math.exp(-e.deltaY*.003)));x+=px/old-px/zoom;y+=py/old-py/zoom}else{x+=e.deltaX/zoom;y+=e.deltaY/zoom}x=Math.max(0,x);y=Math.max(0,y);schedule()},{passive:false});
+ holder.addEventListener('pointerdown',e=>{if(e.button!==0)return;drag={id:e.pointerId,x:e.clientX,y:e.clientY};holder.setPointerCapture(e.pointerId)});
+ holder.addEventListener('pointermove',e=>{if(drag?.id!==e.pointerId)return;x=Math.max(0,x-(e.clientX-drag.x)/zoom);y=Math.max(0,y-(e.clientY-drag.y)/zoom);drag.x=e.clientX;drag.y=e.clientY;schedule()});
+ for(const event of ['pointerup','pointercancel','lostpointercapture'])holder.addEventListener(event,()=>{drag=null});
+ }
+ const observer=new ResizeObserver(schedule);observer.observe(holder);schedule();
+ return ()=>{closed=true;epoch++;clearTimeout(timer);observer.disconnect();session.close();paint?.cancel();task?.destroy().catch(()=>{});root.remove()};
+}

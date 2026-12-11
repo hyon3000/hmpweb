@@ -316,6 +316,12 @@ function parseBaseEntity(tags) {
       case 48:
         base.lineTypeScale = parseFloat(tag.value);
         break;
+      case 67:
+        base.paperSpace = parseInt(tag.value,10) === 1;
+        break;
+      case 39:
+        base.thickness = parseFloat(tag.value);
+        break;
       case 60:
         base.visible = tag.value === "0" || tag.value === "";
         break;
@@ -498,8 +504,11 @@ function parsePolyline(tags) {
   };
   for (const tag of tags) {
     switch (tag.code) {
+      case 30:
+        entity.elevation = parseFloat(tag.value); break;
       case 70: {
         const flags = parseInt(tag.value, 10);
+        entity.flags = flags;
         entity.closed = (flags & 1) !== 0;
         entity.is3d = (flags & 8) !== 0;
         break;
@@ -807,7 +816,7 @@ function parseInsert(tags) {
   for (const tag of tags) {
     switch (tag.code) {
       case 2:
-        entity.blockName = tag.value;
+        entity.blockName = tag.value.toUpperCase();
         break;
       case 10:
         entity.insertionPoint.x = parseFloat(tag.value);
@@ -869,7 +878,7 @@ function parseDimension(tags) {
         entity.textOverride = tag.value;
         break;
       case 2:
-        entity.blockName = tag.value;
+        entity.blockName = tag.value.toUpperCase();
         break;
       case 3:
         entity.dimStyle = tag.value;
@@ -1299,6 +1308,20 @@ function parseEntities(tokens, i, entities) {
       i++;
     }
     switch (type) {
+      case "3DFACE":
+      case "SOLID":
+      case "TRACE": {
+        const points = Array.from({length:4},()=>({x:0,y:0,z:0}));
+        for(const t of entityTags) {
+          const axis = Math.floor(t.code/10);
+          const k = t.code%10;
+          if(axis>=1&&axis<=3&&k<4) points[k]["xyz"[axis-1]]=Number(t.value)||0;
+        }
+        if(!entityTags.some(t=>t.code===13)) points[3]={...points[2]};
+        if(type!=="3DFACE") [points[2],points[3]]=[points[3],points[2]];
+        entities.push({...parseBaseEntity(entityTags),type,points});
+        break;
+      }
       case "LINE":
         entities.push(parseLine(entityTags));
         break;
@@ -1362,7 +1385,7 @@ function parseVertices(tokens, i, vertices) {
     if (type === "ENDSEC" || type === "ENDBLK") return i;
     if (type === "VERTEX") {
       i++;
-      const vertex = { x: 0, y: 0, bulge: 0, startWidth: 0, endWidth: 0 };
+      const vertex = { x: 0, y: 0, z: 0, bulge: 0, startWidth: 0, endWidth: 0 };
       while (i < tokens.length && tokens[i].code !== 0) {
         const tag = tokens[i];
         switch (tag.code) {
@@ -1372,6 +1395,10 @@ function parseVertices(tokens, i, vertices) {
           case 20:
             vertex.y = parseFloat(tag.value);
             break;
+          case 30:
+            vertex.z = parseFloat(tag.value); break;
+          case 70:
+            vertex.flags = parseInt(tag.value,10); break;
           case 42:
             vertex.bulge = parseFloat(tag.value);
             break;
@@ -1475,7 +1502,7 @@ function parseBlocks(tokens, i, blocks) {
         const tag = tokens[i];
         switch (tag.code) {
           case 2:
-            block.name = tag.value;
+            block.name = tag.value.toUpperCase();
             break;
           case 8:
             break;
@@ -2794,13 +2821,14 @@ function computeInsertBBox(entity, doc, cache, depth = 0) {
       { x: gridExtentX, y: gridExtentY },
       { x: 0, y: gridExtentY }
     ];
+    const baseMinX=rMinX,baseMinY=rMinY,baseMaxX=rMaxX,baseMaxY=rMaxY;
     for (const gc of gridCorners) {
       const grx = gc.x * cos - gc.y * sin;
       const gry = gc.x * sin + gc.y * cos;
-      rMinX = Math.min(rMinX, rMinX + grx);
-      rMinY = Math.min(rMinY, rMinY + gry);
-      rMaxX = Math.max(rMaxX, rMaxX + grx);
-      rMaxY = Math.max(rMaxY, rMaxY + gry);
+      rMinX = Math.min(rMinX, baseMinX + grx);
+      rMinY = Math.min(rMinY, baseMinY + gry);
+      rMaxX = Math.max(rMaxX, baseMaxX + grx);
+      rMaxY = Math.max(rMaxY, baseMaxY + gry);
     }
   }
   return { minX: rMinX, minY: rMinY, maxX: rMaxX, maxY: rMaxY };
@@ -2847,6 +2875,9 @@ function getBlockEntityBBox(doc, blockName, index) {
 }
 function computeEntityBBox(entity) {
   switch (entity.type) {
+    case "3DFACE": case "SOLID": case "TRACE":
+      return {minX:Math.min(...entity.points.map(p=>p.x)),minY:Math.min(...entity.points.map(p=>p.y)),maxX:Math.max(...entity.points.map(p=>p.x)),maxY:Math.max(...entity.points.map(p=>p.y))};
+
     case "LINE":
       return {
         minX: Math.min(entity.start.x, entity.end.x),
@@ -3092,18 +3123,17 @@ var MIN_BLOCK_ENTITY_EXTENT = 0.5;
 function drawInsert(ctx, entity, doc, vt, theme, pixelSize, depth = 0, stats) {
   if (depth > MAX_INSERT_DEPTH) return;
   const block = doc.blocks.get(entity.blockName);
-  if (!block) return;
+  if (!block || (block.flags & 12)) return;
   const cols = Math.max(1, entity.columnCount);
   const rows = Math.max(1, entity.rowCount);
   for (let row = 0; row < rows; row++) {
     for (let col = 0; col < cols; col++) {
       ctx.save();
-      const ox = entity.insertionPoint.x + col * entity.columnSpacing;
-      const oy = entity.insertionPoint.y + row * entity.rowSpacing;
-      ctx.translate(ox, oy);
+      ctx.translate(entity.insertionPoint.x, entity.insertionPoint.y);
       if (entity.rotation) {
         ctx.rotate(entity.rotation * Math.PI / 180);
       }
+      ctx.translate(col * entity.columnSpacing, row * entity.rowSpacing);
       ctx.scale(entity.scaleX, entity.scaleY);
       ctx.translate(-block.basePoint.x, -block.basePoint.y);
       const scaleCompensation = Math.max(Math.abs(entity.scaleX), Math.abs(entity.scaleY));
@@ -3111,7 +3141,11 @@ function drawInsert(ctx, entity, doc, vt, theme, pixelSize, depth = 0, stats) {
       let batchColor = null;
       const blockEntities = block.entities;
       for (let ei = 0; ei < blockEntities.length; ei++) {
-        const blockEntity = blockEntities[ei];
+        const rawEntity = blockEntities[ei];
+        const layerName = rawEntity.layer === "0" ? entity.layer : rawEntity.layer;
+        const layer = doc.layers.get(layerName);
+        if (rawEntity.visible === false || rawEntity.paperSpace || rawEntity.color < 0 || layer?.isOff || layer?.isFrozen) continue;
+        const blockEntity = layerName === rawEntity.layer ? rawEntity : {...rawEntity,layer:layerName};
         if (blockEntity.type !== "INSERT") {
           const cached = getBlockEntityBBox(doc, entity.blockName, ei);
           const beBBox = cached !== void 0 ? cached : computeEntityBBox(blockEntity);
@@ -3122,7 +3156,7 @@ function drawInsert(ctx, entity, doc, vt, theme, pixelSize, depth = 0, stats) {
             }
           }
         }
-        const color = resolveEntityColor(blockEntity, doc.layers, theme);
+        const color = blockEntity.color===0 ? resolveEntityColor(entity,doc.layers,theme) : resolveEntityColor(blockEntity, doc.layers, theme);
         if (blockEntity.type !== "INSERT" && isBatchableStroke(blockEntity.type)) {
           if (color !== batchColor) {
             if (batchColor !== null) {
@@ -3256,6 +3290,9 @@ function drawEntity(ctx, entity, doc, vt, theme, pixelSize, stats) {
     stats.byType[entity.type] = (stats.byType[entity.type] ?? 0) + 1;
   }
   switch (entity.type) {
+    case "3DFACE": case "SOLID": case "TRACE":
+      ctx.beginPath(); entity.points.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y));ctx.closePath();ctx.fill();ctx.stroke();break;
+
     case "LINE":
       drawLine(ctx, entity);
       break;

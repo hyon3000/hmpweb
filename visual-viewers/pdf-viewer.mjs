@@ -1,153 +1,185 @@
-import { getDocument, GlobalWorkerOptions, PasswordResponses } from './vendor/pdfjs/build/pdf.mjs';
-
-const assetUrl = path => new URL(`./vendor/pdfjs/${path}`, import.meta.url).href;
-const workerUrl = assetUrl('build/pdf.worker.mjs');
-
-function openError(error) {
-    if (error?.name === 'PasswordException') {
-        return error.code === PasswordResponses.NEED_PASSWORD
-            ? 'This PDF is password protected.'
-            : 'The PDF password is incorrect.';
-    }
-    if (error?.name === 'InvalidPDFException') return 'The file is not a valid PDF or is damaged.';
-    return `Could not open the PDF${error?.message ? `: ${error.message}` : '.'}`;
+// HMP host adapter; no CDN requests. The supplied container must have a height.
+const DEFAULT_VIEWER = new URL('./vendor/pdfjs/web/viewer.html?file=', import.meta.url);
+export function mountHmpPdfReader(container, {viewerUrl = DEFAULT_VIEWER.href} = {}) {
+  if (!(container instanceof Element)) throw new TypeError('A document viewer container is required');
+  const url = new URL(viewerUrl, document.baseURI);
+  if (url.origin !== location.origin || !/^https?:$/.test(url.protocol)) throw new Error('Serve HMP and the bundled PDF viewer from the same HTTP(S) origin');
+  url.searchParams.set('file', '');
+  const root = document.createElement('section');
+  Object.assign(root.style, {display:'flex', flexDirection:'column', width:'100%', height:'100%', minHeight:'0', minWidth:'0', overflow:'hidden', background:'#303134'});
+  const bar = document.createElement('div');
+  Object.assign(bar.style, {display:'flex', flexWrap:'wrap', alignItems:'center', gap:'6px', padding:'5px', flex:'0 0 auto', color:'white', font:'13px system-ui'});
+  const picker = document.createElement('input'); picker.type='file'; picker.accept='.pdf,application/pdf'; picker.hidden=true;
+  const status = document.createElement('span'); status.setAttribute('role','status'); status.style.overflowWrap='anywhere';
+  const frame = document.createElement('iframe'); frame.title='PDF document reader';
+  Object.assign(frame.style, {display:'block', border:'0', flex:'1 1 0', width:'100%', minHeight:'0', minWidth:'0', background:'#fff', pointerEvents:'auto'});
+  frame.allowFullscreen = true;
+  let destroyed = false, currentFile = null, sequence = 0, speechToken=0;
+  function button(text, action) { const el=document.createElement('button'); el.type='button'; el.textContent=text; el.addEventListener('click',()=>Promise.resolve().then(action).catch(report)); bar.append(el); return el; }
+  function report(error) { status.textContent=String(error?.message || error); }
+  button('PDF 열기',()=>picker.click());
+  button('원본 저장',()=>{const file=frame.contentWindow?.HMPPdfBridge?.getFile();if(!file) return; const href=URL.createObjectURL(file);const a=document.createElement('a');a.href=href;a.download=file.name||'document.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(href),60000);});
+  button('현재 페이지 읽기',()=>readPage());
+  button('낭독 중지',stopSpeech);
+  button('전체 화면',()=>root.requestFullscreen());
+  bar.append(picker,status);root.append(bar,frame);container.append(root);
+  frame.addEventListener('load',()=>{try {frame.contentWindow.addEventListener('hmp-pdf-error',e=>report(e.detail));} catch(e) {report(e);}});
+  function configureViewer(event) {
+    if(event.detail?.source !== frame.contentWindow) return;
+    const options = frame.contentWindow.PDFViewerApplicationOptions;
+    options?.set('enableScripting', false);
+    options?.set('enableGuessAltText', false);
+    options?.set('enableNewAltTextWhenAddingImage', false);
+    options?.set('maxCanvasPixels', 4194304);
+  }
+  document.addEventListener('webviewerloaded',configureViewer);
+  frame.src=url.href;
+  async function bridge() { for(let i=0;i<300 && !destroyed;i++){const b=frame.contentWindow?.HMPPdfBridge;if(b)return b;await new Promise(r=>setTimeout(r,50));}throw new Error('로컬 PDF.js 번들 초기화 실패'); }
+  function stopSpeech(){speechToken++;if('speechSynthesis' in window) window.speechSynthesis.cancel();}
+  async function readPage(){
+    if(!('speechSynthesis' in window)) throw new Error('이 브라우저는 음성 낭독을 지원하지 않습니다');
+    stopSpeech(); const token=speechToken;
+    const app=frame.contentWindow?.PDFViewerApplication;
+    if(!app?.pdfDocument) return;
+    const page=await app.pdfDocument.getPage(app.pdfViewer.currentPageNumber);
+    const {items}=await page.getTextContent();
+    if(token!==speechToken)return;
+    const text=items.map(i=>typeof i.str==='string'?i.str+(i.hasEOL?'\n':' '):'').join('').trim();
+    if(!text)throw new Error('텍스트가 없습니다. 스캔 문서는 OCR이 필요합니다.');
+    const voice=window.speechSynthesis.getVoices().find(v=>v.localService && (/[가-힣]/.test(text)?v.lang.startsWith('ko'):v.lang.startsWith('en')));
+    if(!voice)throw new Error('오프라인 시스템 음성이 설치되어 있지 않습니다');
+    const utterance=new SpeechSynthesisUtterance(text);utterance.voice=voice;utterance.lang=voice.lang;window.speechSynthesis.speak(utterance);
+  }
+  async function open(file){
+    if(destroyed) throw new Error('PDF reader is disposed');
+    const token=++sequence;stopSpeech();currentFile=file;status.textContent=`${file.name||'PDF'} — 여는 중`;
+    try{const b=await bridge();if(token!==sequence)return;await b.openFile(file);if(token===sequence) status.textContent=file.name||'PDF';}
+    catch(error){if(token===sequence) report(error);throw error;}
+  }
+  picker.addEventListener('change',()=>{const f=picker.files?.[0];picker.value='';if(f)open(f).catch(report);});
+  root.addEventListener('dragover',e=>{if(e.dataTransfer.types.includes('Files'))e.preventDefault();});
+  root.addEventListener('drop',e=>{const f=e.dataTransfer.files?.[0];if(f && /\.pdf$/i.test(f.name)){e.preventDefault();open(f).catch(report);}});
+  return {element:root,open,async close(){sequence++;stopSpeech();currentFile=null;status.textContent='';await (await bridge()).closeFile();},destroy(){destroyed=true;sequence++;stopSpeech();document.removeEventListener('webviewerloaded',configureViewer);try{frame.contentWindow?.HMPPdfBridge?.closeFile().catch(()=>{});}catch{}root.remove();}};
 }
 
+// Existing HMP visual-viewer registration contract (drop-in replacement).
 export async function mountPdfFile(file, container) {
-    if (!file?.arrayBuffer) throw new Error('Choose a local PDF file.');
-    if (!file.size) throw new Error('The PDF file is empty.');
-
-    let bytes;
-    try {
-        bytes = new Uint8Array(await file.arrayBuffer());
-    } catch (error) {
-        throw new Error('Could not read the local PDF file.', { cause: error });
-    }
-
-    const document = container.ownerDocument;
-    const root = document.createElement('section');
-    const controls = document.createElement('div');
-    const previous = document.createElement('button');
-    const next = document.createElement('button');
-    const pageCount = document.createElement('span');
-    const status = document.createElement('div');
-    const viewport = document.createElement('div');
-
-    root.setAttribute('aria-label', file.name || 'PDF viewer');
-    root.style.cssText = 'display:flex;flex-direction:column;gap:.5rem;inline-size:100%;block-size:100%;min-block-size:0';
-    controls.style.cssText = 'display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:.5rem';
-    viewport.style.cssText = 'flex:1 1 auto;overflow:auto;min-block-size:0';
-    previous.type = next.type = 'button';
-    previous.textContent = 'Previous page';
-    next.textContent = 'Next page';
-    status.setAttribute('role', 'status');
-    status.style.textAlign = 'center';
-    controls.append(previous, pageCount, next);
-    root.append(controls, status, viewport);
-
-    let loadingTask;
-    let pdf;
-    let renderTask;
-    let canvas;
-    let currentPage = 0;
-    let busy = false;
-    let disposed = false;
-    let disposal;
-
-    function cleanup() {
-        if (disposed) return disposal;
-        disposed = true;
-        renderTask?.cancel();
-        previous.onclick = next.onclick = null;
-        root.remove();
-        if (canvas) canvas.width = canvas.height = 0;
-        canvas = undefined;
-        pdf = undefined;
-        disposal = loadingTask?.destroy().catch(error => console.error('PDF cleanup failed.', error));
-        return disposal;
-    }
-
-    function updateControls() {
-        previous.disabled = busy || currentPage <= 1;
-        next.disabled = busy || currentPage >= pdf.numPages;
-        pageCount.textContent = `${currentPage || 1} / ${pdf.numPages}`;
-    }
-
-    async function showPage(pageNumber) {
-        if (disposed || busy || pageNumber < 1 || pageNumber > pdf.numPages) return;
-        busy = true;
-        updateControls();
-        status.textContent = `Loading page ${pageNumber}…`;
-        let page;
-        let pendingCanvas;
-        try {
-            page = await pdf.getPage(pageNumber);
-            if (disposed) return;
-
-            const display = page.getViewport({ scale: 96 / 72 });
-            // Bound the backing canvas while allowing any document page count.
-            const scale = Math.min(document.defaultView?.devicePixelRatio || 1, 2,
-                8192 / Math.max(display.width, display.height),
-                Math.sqrt(16_777_216 / (display.width * display.height)));
-            const renderViewport = page.getViewport({ scale: (96 / 72) * scale });
-            pendingCanvas = document.createElement('canvas');
-            pendingCanvas.width = Math.max(1, Math.floor(renderViewport.width));
-            pendingCanvas.height = Math.max(1, Math.floor(renderViewport.height));
-            pendingCanvas.style.cssText = `display:block;margin-inline:auto;width:${display.width}px;max-width:100%;height:auto;background:white`;
-            pendingCanvas.setAttribute('role', 'img');
-            pendingCanvas.setAttribute('aria-label', `PDF page ${pageNumber} of ${pdf.numPages}`);
-            const canvasContext = pendingCanvas.getContext('2d', { alpha: false });
-            if (!canvasContext) throw new Error('Could not create a PDF canvas.');
-
-            renderTask = page.render({ canvasContext, viewport: renderViewport });
-            await renderTask.promise;
-            if (disposed) return;
-
-            viewport.replaceChildren(pendingCanvas);
-            if (canvas) canvas.width = canvas.height = 0;
-            canvas = pendingCanvas;
-            pendingCanvas = undefined;
-            viewport.scrollTop = 0;
-            currentPage = pageNumber;
-            status.textContent = '';
-        } catch (error) {
-            if (!disposed) {
-                status.textContent = `Could not display page ${pageNumber}${error?.message ? `: ${error.message}` : '.'}`;
-            }
-        } finally {
-            renderTask = undefined;
-            if (pendingCanvas) pendingCanvas.width = pendingCanvas.height = 0;
-            if (!disposed) {
-                page?.cleanup();
-                busy = false;
-                updateControls();
-            }
-        }
-    }
-
-    try {
-        GlobalWorkerOptions.workerSrc = workerUrl;
-        loadingTask = getDocument({
-            data: bytes,
-            cMapUrl: assetUrl('cmaps/'),
-            cMapPacked: true,
-            standardFontDataUrl: assetUrl('standard_fonts/'),
-            wasmUrl: assetUrl('wasm/'),
-            iccUrl: assetUrl('iccs/'),
-            disableWorkerRendering: true,
-            ownerDocument: document,
-        });
-        pdf = await loadingTask.promise;
-    } catch (error) {
-        await cleanup();
-        throw new Error(openError(error), { cause: error });
-    }
-
-    previous.onclick = () => showPage(currentPage - 1);
-    next.onclick = () => showPage(currentPage + 1);
-    container.append(root);
-    void showPage(1);
-    return cleanup;
+  if (!file || !file.size) throw new Error('Choose a nonempty PDF file.');
+  const viewer = mountHmpPdfReader(container);
+  try { await viewer.open(file); }
+  catch (error) { viewer.destroy(); throw error; }
+  return () => viewer.destroy();
 }
-
 (globalThis.hmpVisualViewers ??= new Map()).set('pdf', mountPdfFile);
+
+// Office conversions execute inside a same-origin browser WASM engine.
+import { openOfficeSession } from './office-wasm.mjs';
+import { mountXlsxRegionPreview } from './office-region/mount-region-preview.mjs';
+import { mountOoxmlPreview } from './office-region/mount-ooxml-preview.mjs';
+export const officeExtensions = new Set('hwpx doc docx docm dot dotx odt ott rtf txt wps wpd html htm fodt xls xlsx xlsm xlsb xlt xltx ods ots csv tsv fods ppt pptx pptm pps ppsx odp otp fodp odg otg fodg vsd vsdx pub'.split(' '));
+function extension(file) { return (file.name || '').split('.').at(-1).toLowerCase(); }
+export async function mountOfficeWholeLayoutFile(file, container) {
+  if (!officeExtensions.has(extension(file))) throw new Error('지원하지 않는 문서 확장자');
+  const root=document.createElement('section');
+  Object.assign(root.style,{display:'flex',flexDirection:'column',width:'100%',height:'100%',minHeight:'0',overflow:'hidden'});
+  const bar=document.createElement('div');
+  Object.assign(bar.style,{display:'flex',alignItems:'center',flexWrap:'wrap',gap:'6px',padding:'5px',flex:'0 0 auto'});
+  const label=document.createElement('span');label.textContent=file.name+' — 브라우저 WASM 변환 준비 중';
+  const input=document.createElement('input');input.type='number';input.min='1';input.value='1';input.style.width='72px';input.setAttribute('aria-label','원본 페이지');
+  const prev=document.createElement('button');prev.textContent='이전 구간';
+  const next=document.createElement('button');next.textContent='다음 구간';
+  const jump=document.createElement('button');jump.textContent='페이지 이동';
+  bar.append(prev,input,jump,next,label);
+  const holder=document.createElement('div');Object.assign(holder.style,{flex:'1 1 0',minHeight:'0',overflow:'hidden'});
+  root.append(bar,holder);container.append(root);
+  const reader=mountHmpPdfReader(holder);
+  const frame=holder.querySelector('iframe');
+  holder.querySelector('button')?.setAttribute('hidden','');
+  frame.addEventListener('load',()=>{
+    try{
+      const inner=frame.contentDocument;
+      for(const id of ['openFile','secondaryOpenFile','fileInput']) {
+        const el=inner.getElementById(id);if(el){el.hidden=true;el.disabled=true;}
+      }
+      frame.contentWindow.addEventListener('drop',e=>{if(e.dataTransfer?.types.includes('Files')){e.preventDefault();e.stopImmediatePropagation();}},true);
+    }catch{}
+  });
+  // The original-file and Open buttons in the inner PDF viewer operate on the converted slice.
+  let disposed=false,session=null,start=0,end=0,current=1,busy=false,epoch=0,bus=null,pageListener=null,wheelContainer=null,queuedPage=null;
+  function report(e){if(!disposed)label.textContent=String(e?.message||e);}
+  function setLabel(){label.textContent=`원본 ${current} / ${session.pages??'?'}쪽 · 변환 ${start}–${end}쪽 (저장·인쇄·검색은 현재 구간)`;
+    input.value=String(current);prev.disabled=busy||start<=1;next.disabled=busy||(session.pages!==null&&end>=session.pages);jump.disabled=false;}
+  function detach(){if(bus&&pageListener)bus.off('pagechanging',pageListener);if(wheelContainer)wheelContainer.removeEventListener('wheel',onWheel);bus=null;wheelContainer=null;}
+  function onWheel(e) {
+    if(busy||!wheelContainer||e.ctrlKey||!session)return;
+    const c=wheelContainer;
+    if(e.deltaY>0 && current===end && (session.pages===null||end<session.pages) && c.scrollTop+c.clientHeight>=c.scrollHeight-2) {e.preventDefault();goto(end+1).catch(report);}
+    else if(e.deltaY<0&&current===start&&start>1&&c.scrollTop<=2){e.preventDefault();goto(start-1).catch(report);}
+  }
+  async function goto(value) {
+    if(disposed||!session)return;
+    const requested=Number(value);
+    if(!Number.isSafeInteger(requested)||requested<1)throw new Error('올바른 원본 페이지 번호를 입력하십시오.');
+    const page=Math.min(session.pages??Number.MAX_SAFE_INTEGER-10,requested);
+    if(busy){queuedPage=page;return;}
+    if(start&&page>=start&&page<=end) {
+      frame.contentWindow.PDFViewerApplication.pdfViewer.currentPageNumber=page-start+1;
+      current=page;setLabel();return;
+    }
+    busy=true;setLabel();const token=++epoch;
+    // Eleven-page aligned blocks. For every current page all resident pages lie within ±10.
+    const low=Math.floor((page-1)/11)*11+1,high=Math.min(session.pages??Number.MAX_SAFE_INTEGER,low+10);
+    label.textContent=`${low}–${high}쪽 PDF 변환 중`;
+    try {
+      const {blob,count}=await session.range(low,high);
+      if(disposed||token!==epoch)return;
+      if(count<high-low+1) {session.pages=low+count-1; input.max=String(session.pages);}
+      const actualHigh=low+count-1;
+      if(disposed||token!==epoch||queuedPage!==null)return;
+      detach();
+      const slice=new File([blob],`${file.name} [${low}-${actualHigh}].pdf`,{type:'application/pdf'});
+      await reader.open(slice);
+      if(disposed||token!==epoch)return;
+      const app=frame.contentWindow.PDFViewerApplication;
+      if(!app?.pdfDocument||app.pdfDocument.numPages!==count)throw new Error('변환기 페이지 수 불일치');
+      await app.pdfViewer.firstPagePromise;
+      start=low;end=actualHigh;current=Math.min(page,end);
+      app.pdfViewer.currentPageNumber=current-low+1;
+      bus=app.eventBus;
+      pageListener=evt=>{if(disposed||busy)return;current=start+evt.pageNumber-1;setLabel();};
+      bus.on('pagechanging',pageListener);
+      wheelContainer=app.pdfViewer.container;wheelContainer.addEventListener('wheel',onWheel,{passive:false});
+    } finally {
+      busy=false;
+      if(!disposed&&session){
+        setLabel();
+        const pending=queuedPage;queuedPage=null;
+        if(pending!==null) queueMicrotask(()=>goto(pending).catch(report));
+      }
+    }
+  }
+  prev.onclick=()=>goto(start-1).catch(report);next.onclick=()=>goto(end+1).catch(report);jump.onclick=()=>goto(input.value).catch(report);
+  input.addEventListener('keydown',e=>{if(e.key==='Enter')goto(input.value).catch(report);});
+  function cleanup(){disposed=true;epoch++;detach();reader.destroy();root.remove();session?.close();}
+  try {
+    session=openOfficeSession(file);
+    await goto(1);
+  } catch(error){cleanup();throw error;}
+  return cleanup;
+}
+// Strict region mode: never silently invoke a whole-file Office converter.
+export async function mountOfficeFile(file,container) {
+  const ext=extension(file);
+  if(['xlsx','xlsm','xltx'].includes(ext)) return mountXlsxRegionPreview(file,container);
+  if(['pptx','pptm','ppsx'].includes(ext)) return mountOoxmlPreview(file,container,'pptx');
+  if(['odt','ott','fodt'].includes(ext)) return mountOoxmlPreview(file,container,'odt');
+  if(['ods','ots','fods'].includes(ext)) return mountXlsxRegionPreview(file,container,{kind:'ods'});
+  if(['odp','otp','fodp'].includes(ext)) return mountOoxmlPreview(file,container,'odp');
+  if(ext==='hwpx') return mountOoxmlPreview(file,container,'hwpx');
+  if(['docx','docm','dotx'].includes(ext)) return mountOoxmlPreview(file,container,'docx');
+  throw new Error('이 문서 형식의 화면 영역 전용 변환 엔진은 아직 구현되지 않았습니다. 전체 파일 변환은 자동 실행하지 않습니다.');
+}
+export async function mountDocumentFile(file,container) {
+  return extension(file)==='pdf'?mountPdfFile(file,container):mountOfficeFile(file,container);
+}
+for(const ext of officeExtensions) globalThis.hmpVisualViewers.set(ext,mountOfficeFile);

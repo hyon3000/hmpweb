@@ -1,0 +1,25 @@
+{
+  "version": "v0.2.0",
+  "files": {
+    "soffice.data": {
+      "sha256Gzip": "853808776c063a5a9d3268edeef8b935c2e8642cb1b39f69136b1c75f72876eb",
+      "rawSize": 96342279,
+      "gzipSize": 27545260
+    },
+    "soffice.data.js.metadata": {
+      "sha256Gzip": "3fd87295c32661396afe619810b604761520c1c56061f7a90d1690546c587c30",
+      "rawSize": 213558,
+      "gzipSize": 26985
+    },
+    "soffice.js": {
+      "sha256Gzip": "edac977a054d0368bcb888dde14dd0316dd7b3239b893f1477996d8f44ea1fb6",
+      "rawSize": 753992,
+      "gzipSize": 135829
+    },
+    "soffice.wasm": {
+      "sha256Gzip": "e1c64d5c9b6064165c5db990f4ec7906c33808dab7e1e54a77e1f77d7f4b91d4",
+      "rawSize": 162341125,
+      "gzipSize": 52721317
+    }
+  }
+}

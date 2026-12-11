@@ -1,3 +1,139 @@
+/* Bounded 8/16-bit grayscale/RGB TIFF/BigTIFF; raw, independently bounded Deflate/PackBits blocks. */
+(function(g){
+'use strict';
+const LIMIT=1024*1024, TILE_LIMIT=16*1024*1024;
+const safe=x=>{if(x>BigInt(Number.MAX_SAFE_INTEGER))throw Error('TIFF offset is too large');return Number(x)};
+async function read(file,p,n,signal){
+ signal?.throwIfAborted();
+ if(!Number.isSafeInteger(p)||!Number.isSafeInteger(n)||p<0||n<0||n>LIMIT||p+n>file.size)throw Error('Invalid TIFF range');
+ const b=await file.slice(p,p+n).arrayBuffer();signal?.throwIfAborted();if(b.byteLength!==n)throw Error('Truncated TIFF');return new DataView(b);
+}
+async function open(file,signal){
+ const h=await read(file,0,Math.min(16,file.size),signal);
+ const byteorder=h.getUint16(0),le=byteorder===0x4949;
+ if(!le&&byteorder!==0x4d4d)throw Error('Not TIFF');
+ const magic=h.getUint16(2,le),big=magic===43;
+ if(!big&&magic!==42)throw Error('Not TIFF');
+ if(big&&(h.getUint16(4,le)!==8||h.getUint16(6,le)!==0))throw Error('Unsupported BigTIFF offset format');
+ const off=(v,p)=>big?safe(v.getBigUint64(p,le)):v.getUint32(p,le),size=big?20:12,head=big?8:2,inline=big?8:4;
+ const tags=new Map();let pos=off(h,big?8:4);
+ const num=await read(file,pos,head,signal),n=big?safe(num.getBigUint64(0,le)):num.getUint16(0,le);
+ if(n>65536)throw Error('Too many TIFF tags');
+ const typeSize={1:1,3:2,4:4,16:8,18:8};
+ for(let i=0;i<n;i++){
+  const v=await read(file,pos+head+i*size,size,signal),tag=v.getUint16(0,le),type=v.getUint16(2,le),len=typeSize[type];
+  if(!len)continue;
+  const count=big?safe(v.getBigUint64(4,le)):v.getUint32(4,le),at=big?12:8;
+  if(!Number.isSafeInteger(count*len))throw Error('Invalid TIFF tag');
+  tags.set(tag,{type,len,count,v,at,external:count*len>inline?off(v,at):null});
+ }
+ const pageCache=new Map();
+ async function val(tag,i=0,def){
+  const a=tags.get(tag);if(!a)return def;if(i>=a.count)throw Error('Invalid TIFF index');
+  let v=a.v,p=a.at+i*a.len;
+  if(a.external!==null){
+   const byte=i*a.len,base=Math.floor(byte/65536)*65536,key=tag+':'+base;
+   v=pageCache.get(key);
+   if(!v){v=await read(file,a.external+base,Math.min(65536,a.count*a.len-base),signal);if(pageCache.size>=16)pageCache.delete(pageCache.keys().next().value);pageCache.set(key,v);}
+   p=byte-base;
+  }
+  return a.type===1?v.getUint8(p):a.type===3?v.getUint16(p,le):a.type===4?v.getUint32(p,le):safe(v.getBigUint64(p,le));
+ }
+ const width=await val(256),height=await val(257),channels=await val(277,0,1),photo=await val(262,0,1);
+ const compression=await val(259,0,1),predictor=await val(317,0,1);
+ if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<1||height<1||![1,3].includes(channels)||![0,1,2].includes(photo)||(photo===2)!==(channels===3)||![1,5,8,32946,32773].includes(compression)||await val(284,0,1)!==1||await val(274,0,1)!==1||![1,2].includes(predictor)||(compression===1&&predictor!==1)||await val(339,0,1)!==1)throw Error('Viewport TIFF supports raw/LZW/Deflate/PackBits 8/16-bit grayscale/RGB, chunky, top-left');
+ const bits=await val(258,0,1),bps=bits/8,pixelBytes=channels*bps;
+ if(![8,16].includes(bits))throw Error('Unsupported TIFF bit depth');
+ for(let c=0;c<(tags.get(258)?.count||1);c++)if(await val(258,c,1)!==bits)throw Error('Mixed TIFF bit depths unsupported');
+ for(let c=0;c<(tags.get(339)?.count||1);c++)if(await val(339,c,1)!==1)throw Error('Unsupported TIFF sample format');
+ const tiled=tags.has(324),tw=tiled?await val(322):width,th=tiled?await val(323):Math.min(height,await val(278,0,height)),across=Math.ceil(width/tw),offsetTag=tiled?324:273,countTag=tiled?325:279;
+ if(!tw||!th||!tags.has(offsetTag)||!tags.has(countTag)||!Number.isSafeInteger(tw*th*pixelBytes))throw Error('Invalid TIFF blocks');
+ // Small row fragments, not full strips/tiles. Can access an uncompressed terabyte TIFF.
+ const bytesCache=new Map();let cacheBytes=0;
+ const decoded=new Map();let decodedBytes=0,disk=null,diskBytes=0;
+ const stored=new Set();const diskLimit=2*1024**3;
+ if(compression!==1&&g.navigator?.storage?.getDirectory){
+  try{const root=await navigator.storage.getDirectory(),name='hmp-tiff-'+crypto.randomUUID();disk={root,name,dir:await root.getDirectoryHandle(name,{create:true})};}catch{}
+ }
+ async function close(){decoded.clear();bytesCache.clear();if(disk)try{await disk.root.removeEntry(disk.name,{recursive:true});}catch{}disk=null;}
+ async function tile(idx,base,length,ty){
+  if(decoded.has(idx)){const a=decoded.get(idx);decoded.delete(idx);decoded.set(idx,a);return a;}
+  const rows=tiled?th:Math.min(th,height-ty*th),expected=tw*rows*pixelBytes;
+  if(expected>TILE_LIMIT||length>TILE_LIMIT)throw Error('Compressed TIFF block exceeds 16 MiB; smaller tiled source required');
+  let a;
+  if(disk&&stored.has(idx))try{const f=await(await disk.dir.getFileHandle('t'+idx)).getFile();a=new Uint8Array(await f.arrayBuffer());if(a.length!==expected)throw Error('Invalid cached tile');}catch{stored.delete(idx);a=null;}
+  if(!a){
+   const input=new Uint8Array(length);for(let o=0;o<length;o+=LIMIT){const n=Math.min(LIMIT,length-o),v=await read(file,base+o,n,signal);input.set(new Uint8Array(v.buffer),o);}
+   a=new Uint8Array(expected);let o=0;
+   if(compression===5){
+    // TIFF LZW MSB-first, early-change 1. Dictionary bounded to 4096 codes.
+    const prefix=new Uint16Array(4096),suffix=new Uint8Array(4096),stack=new Uint8Array(4097);let bit=0,width=9,next=258,prev=-1,first=0,ended=false;
+    function code(){if(bit+width>input.length*8)return -1;let v=0;for(let k=0;k<width;k++,bit++)v=(v<<1)|((input[bit>>3]>>(7-(bit&7)))&1);return v;}
+    while(o<expected){const c=code();if(c===-1||c===257){ended=true;break;}if(c===256){width=9;next=258;prev=-1;continue;}
+     if(c>next||c===next&&prev<0)throw Error('Invalid LZW code');let v=c,n=0;if(c===next){stack[n++]=first;v=prev;}
+     while(v>=258){if(v>=next||n>=4096)throw Error('Invalid LZW chain');stack[n++]=suffix[v];v=prefix[v];}
+     if(v>255)throw Error('Invalid LZW literal');first=v;stack[n++]=v;if(o+n>expected)throw Error('LZW output exceeds block');while(n)a[o++]=stack[--n];
+     if(prev>=0&&next<4096){prefix[next]=prev;suffix[next]=first;next++;if(next===(1<<width)-1&&width<12)width++;}prev=c;
+    }
+   }else if(compression===32773){
+    for(let p=0;p<input.length&&o<expected;){let n=input[p++];if(n<=127){n++;if(p+n>input.length||o+n>expected)throw Error('Invalid PackBits literal');a.set(input.subarray(p,p+n),o);p+=n;o+=n;}else if(n>=129){n=257-n;if(p>=input.length||o+n>expected)throw Error('Invalid PackBits run');a.fill(input[p++],o,o+n);o+=n;}}
+   }else{
+    const reader=new Blob([input]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
+    try{for(;;){const {value,done}=await reader.read();if(done)break;if(o+value.length>expected)throw Error('TIFF decompression limit exceeded');a.set(value,o);o+=value.length;}}finally{await reader.cancel().catch(()=>{});}
+   }
+   if(o!==expected)throw Error('Truncated TIFF decoded block');
+   if(predictor===2){const stride=tw*pixelBytes,v=new DataView(a.buffer,a.byteOffset,a.byteLength);
+    for(let row=0;row<rows;row++)for(let x=pixelBytes;x<stride;x+=bps){const p=row*stride+x;
+     if(bits===8)a[p]=(a[p]+a[p-pixelBytes])&255;
+     else v.setUint16(p,(v.getUint16(p,le)+v.getUint16(p-pixelBytes,le))&65535,le);
+    }}
+   if(disk&&diskBytes+expected<=diskLimit)try{const w=await(await disk.dir.getFileHandle('t'+idx,{create:true})).createWritable();await w.write(a);await w.close();stored.add(idx);diskBytes+=expected;}catch{}
+  }
+  while(decodedBytes+a.byteLength>32*1024*1024&&decoded.size){const k=decoded.keys().next().value;decodedBytes-=decoded.get(k).byteLength;decoded.delete(k);}
+  decoded.set(idx,a);decodedBytes+=a.byteLength;return a;
+ }
+ async function pixel(x,y){
+  const tx=Math.floor(x/tw),ty=Math.floor(y/th),idx=ty*across+tx;
+  const base=await val(offsetTag,idx),length=await val(countTag,idx);
+  const relative=((y-ty*th)*tw+(x-tx*tw))*pixelBytes;
+  function rgb(v,p){const get=c=>bits===8?v.getUint8(p+c):Math.round(v.getUint16(p+c*2,le)/257);
+   if(channels===3)return [get(0),get(1),get(2)];
+   let z=get(0);if(photo===0)z=255-z;return [z,z,z];}
+  if(compression!==1){const a=await tile(idx,base,length,ty);if(relative+pixelBytes>a.length)throw Error('Invalid TIFF tile pixel');return rgb(new DataView(a.buffer,a.byteOffset,a.byteLength),relative);}
+  if(relative+pixelBytes>length)throw Error('Invalid TIFF pixel range');
+  const chunk=Math.floor(relative/4096)*4096,key=idx+':'+chunk;
+  let b=bytesCache.get(key);
+  if(!b){
+   b=await read(file,base+chunk,Math.min(4096+pixelBytes,length-chunk),signal);
+   bytesCache.set(key,b);cacheBytes+=b.byteLength;
+   while(cacheBytes>8*1024*1024){const k=bytesCache.keys().next().value;cacheBytes-=bytesCache.get(k).byteLength;bytesCache.delete(k);}
+  }else{bytesCache.delete(key);bytesCache.set(key,b);}
+  const p=relative-chunk;
+  return rgb(b,p);
+ }
+ async function render({x,y,w,h,cols,rows},abort){
+  if(!Number.isInteger(cols)||!Number.isInteger(rows)||cols<1||rows<1||cols*rows>1024*1024)throw Error('Viewport too large');
+  const rgba=new Uint8ClampedArray(cols*rows*4);
+  for(let j=0;j<rows;j++){
+   abort?.throwIfAborted();
+   const iy=Math.floor(y+(j+.5)*h/rows);
+   for(let i=0;i<cols;i++){
+    abort?.throwIfAborted();
+    const ix=Math.floor(x+(i+.5)*w/cols),p=(j*cols+i)*4;
+    if(ix<0||iy<0||ix>=width||iy>=height)continue;
+    const rgb=await pixel(ix,iy);rgba.set(rgb,p);rgba[p+3]=255;
+   }
+  }
+  return rgba;
+ }
+ return {width,height,render,big,close};
+}
+g.HMPViewportTIFF={open};
+})(globalThis);
+
+
+
+
 (() => {
     'use strict';
 
@@ -87,6 +223,22 @@
     async function mountImageFile(file, container) {
         const mime = imageMime(file);
         if (!mime) throw new TypeError('Unsupported image file.');
+        if (mime === 'image/tiff' && globalThis.HMPViewportTIFF) {
+            let info;
+            const lifetime=new AbortController();
+            try { info=await HMPViewportTIFF.open(file,lifetime.signal); }
+            catch(e) {
+                if(file.size>128*1024*1024)throw Error('Large TIFF needs a supported viewport decoder: '+e.message);
+            }
+            if(info) return mountBoundedTiff(info,container,lifetime);
+        }
+        if (['image/png','image/bmp'].includes(mime) && globalThis.HMPViewportRaster) {
+            const lifetime=new AbortController();let info;
+            try {info=await HMPViewportRaster.open(file,lifetime.signal);}
+            catch(e){if(file.size>128*1024*1024)throw e;}
+            if(info)return mountBoundedTiff(info,container,lifetime);
+        }
+        if(file.size>128*1024*1024)throw Error('No safe incremental decoder for this image layout');
         const root = document.createElement('div');
         const viewport = document.createElement('div');
         Object.assign(root.style, {
@@ -94,7 +246,7 @@
         });
         Object.assign(viewport.style, {
             flex: '1 1 0', minHeight: '0', minWidth: '0', display: 'grid', placeItems: 'center',
-            gridTemplate: 'minmax(0, 1fr) / minmax(0, 1fr)',
+            gridTemplate: 'minmax(0, 1fr) / minmax(0, 1fr)', overflow: 'hidden', touchAction: 'none', cursor: 'grab',
         });
         const tiff = mime === 'image/tiff';
         const surface = document.createElement(tiff ? 'canvas' : 'img');
@@ -108,6 +260,19 @@
         } else {
             surface.alt = file.name || 'Image';
         }
+        let zoom=1, panX=0, panY=0, drag=null;
+        const updateTransform=()=>{surface.style.transform=`translate(${panX}px,${panY}px) scale(${zoom})`;};
+        viewport.addEventListener('wheel', e=>{
+            e.preventDefault();
+            const r=viewport.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2;
+            const z=Math.max(.1,Math.min(512,zoom*Math.exp(-e.deltaY*.0015)));
+            panX=x-(x-panX)*z/zoom;panY=y-(y-panY)*z/zoom;zoom=z;updateTransform();
+        },{passive:false});
+        viewport.addEventListener('pointerdown',e=>{if(e.button!==0)return;drag={x:e.clientX,y:e.clientY,px:panX,py:panY};viewport.setPointerCapture(e.pointerId);viewport.style.cursor='grabbing';});
+        viewport.addEventListener('pointermove',e=>{if(!drag)return;panX=drag.px+e.clientX-drag.x;panY=drag.py+e.clientY-drag.y;updateTransform();});
+        const stopDrag=()=>{drag=null;viewport.style.cursor='grab';};
+        viewport.addEventListener('pointerup',stopDrag);viewport.addEventListener('pointercancel',stopDrag);
+        surface.draggable=false;
         viewport.append(surface);
         root.append(viewport);
         container.append(root);
@@ -247,6 +412,49 @@
             unmount();
             throw error;
         }
+    }
+
+
+    function mountBoundedTiff(info,container,lifetime){
+        const cv=document.createElement('canvas'),ctx=cv.getContext('2d'),tmp=document.createElement('canvas'),tc=tmp.getContext('2d');
+        Object.assign(cv.style,{width:'100%',height:'100%',display:'block',touchAction:'none',cursor:'grab'});
+        container.append(cv);
+        let x=0,y=0,scale=0,drag=null,controller=null,revision=0,timer=0,preview=null;
+        function paint(){
+            ctx.clearRect(0,0,cv.width,cv.height);
+            if(preview){const p=preview;ctx.drawImage(tmp,(p.x-x)*scale,(p.y-y)*scale,p.w*scale,p.h*scale);}
+        }
+        function size(){
+            const r=cv.getBoundingClientRect(),w=Math.max(1,Math.min(2048,Math.round(r.width))),h=Math.max(1,Math.min(2048,Math.round(r.height)));
+            if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h;}
+            if(!scale){scale=Math.min(w/info.width,h/info.height);x=(info.width-w/scale)/2;y=(info.height-h/scale)/2;}
+        }
+        async function draw(){
+            size();const id=++revision;controller?.abort();controller=new AbortController();
+            const sig=controller.signal,rect={x,y,w:cv.width/scale,h:cv.height/scale};
+            // Bounded preview first. At high magnification refine to display pixels.
+            const coarse=Math.min(1,64/Math.max(cv.width,cv.height));
+            const detail=Math.min(1,1024/Math.max(cv.width,cv.height));
+            for(const q of [...new Set([coarse,Math.max(coarse,detail)])]){
+                const cols=Math.max(1,Math.round(cv.width*q)),rows=Math.max(1,Math.round(cv.height*q));
+                try{
+                    const show=rgba=>{if(sig.aborted||id!==revision||lifetime.signal.aborted)return;tmp.width=cols;tmp.height=rows;tc.putImageData(new ImageData(rgba,cols,rows),0,0);preview=rect;paint();};
+                    const rgba=await info.render({...rect,cols,rows,onProgress:show},sig);
+                    if(sig.aborted||id!==revision||lifetime.signal.aborted)return;
+                    tmp.width=cols;tmp.height=rows;tc.putImageData(new ImageData(rgba,cols,rows),0,0);
+                    preview=rect;paint();
+                }catch(e){if(!sig.aborted&&!lifetime.signal.aborted){console.error(e);cv.title=e.message;}return;}
+            }
+        }
+        function request(){controller?.abort();++revision;clearTimeout(timer);paint();timer=setTimeout(draw,30);}
+        const xy=e=>{const r=cv.getBoundingClientRect();return [(e.clientX-r.left)*cv.width/r.width,(e.clientY-r.top)*cv.height/r.height];};
+        cv.addEventListener('wheel',e=>{e.preventDefault();const [px,py]=xy(e),ax=x+px/scale,ay=y+py/scale;scale=Math.max(Math.min(cv.width/info.width,cv.height/info.height)/8,Math.min(64,scale*Math.exp(-e.deltaY*.0015)));x=ax-px/scale;y=ay-py/scale;request();},{passive:false});
+        cv.addEventListener('pointerdown',e=>{if(e.button!==0)return;drag={p:xy(e),x,y};cv.setPointerCapture(e.pointerId);cv.style.cursor='grabbing';});
+        cv.addEventListener('pointermove',e=>{if(!drag)return;const p=xy(e);x=drag.x-(p[0]-drag.p[0])/scale;y=drag.y-(p[1]-drag.p[1])/scale;request();});
+        const up=()=>{drag=null;cv.style.cursor='grab';};
+        cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+        const ro=new ResizeObserver(()=>{size();request();});ro.observe(cv);draw();
+        return ()=>{lifetime.abort();controller?.abort();clearTimeout(timer);ro.disconnect();info.close?.();cv.remove();};
     }
 
     const viewers = globalThis.hmpVisualViewers ??= new Map();

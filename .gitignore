@@ -1,2 +1,11 @@
 # local test media (never push)
 /dev/
+
+# Development-only files (not part of the deployed site)
+/performance/
+/test-pdf-range.mjs
+/pdf-test.html
+/hmp-media-lab.html
+/build-pcm-wasm.py
+/hmp-pcm-kernel.c
+/hmp-document-notes/

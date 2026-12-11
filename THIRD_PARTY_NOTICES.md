@@ -1,77 +1,156 @@
 # Third-party notices and redistribution notes
 
-The root [license](license) retains the original HMP Beer-Ware license for HMP-owned code. It does not relicense third-party libraries, model weights, sound samples or other third-party assets. Keep the original copyright and license notices when redistributing HMP Web.
+Audit date: 2026-12-11. Claims below were checked against files in this repository unless marked **UNVERIFIED**. UNVERIFIED means the claim could not be confirmed from files on disk; the item lists what is needed to confirm it. This is the maintainer's documentation, not a certification and not legal advice.
 
-## ONNX Runtime Web — 1.23.2
+HMP-owned code is licensed under MIT OR Beerware (see [license](license)). It does not relicense third-party libraries, model weights, sound samples, fonts or other third-party assets; each keeps its own license, listed below. Keep the original copyright and license notices when redistributing HMP Web.
 
-Copyright (c) Microsoft Corporation.
+The visual viewers (PDF.js, LibreOffice WASM, CADView, UTIF.js, pako, LibreDWG) are documented in [visual-viewers/THIRD_PARTY_NOTICES.md](visual-viewers/THIRD_PARTY_NOTICES.md). License texts added by this audit are in [licenses/](licenses/): `GPL-2.0.txt`, `Apache-2.0.txt`, `ONNXRuntime-Web-MIT.txt`.
 
-License: MIT. See the [upstream MIT license](https://github.com/microsoft/onnxruntime/blob/v1.23.2/LICENSE). HMP embeds ONNX Runtime Web JavaScript and WASM artifacts to allow local operation and uses the WebGPU and WASM execution providers.
+## Summary
 
-- [Upstream source and license](https://github.com/microsoft/onnxruntime/tree/v1.23.2)
-- [Upstream third-party notices](https://github.com/microsoft/onnxruntime/blob/v1.23.2/ThirdPartyNotices.txt)
+| Component | Version | License (SPDX) | Location | Modified by HMP | Status |
+|---|---|---|---|---|---|
+| ONNX Runtime Web | 1.23.2 | MIT | `ort/` | No (per `ort/README.txt`) | Runtime-loaded; upstream ThirdPartyNotices UNVERIFIED |
+| ONNX Runtime Web (lyrics) | 1.31.0-dev.20260914-8d85527a0 | MIT | `assets/lyrics/` | No (per notes) | Version of the .mjs/.wasm UNVERIFIED on disk |
+| Transformers.js | 4.3.2 | Apache-2.0 | `assets/lyrics/transformers.min.js` | No (per notes) | Verified |
+| Dettato models and ONNX export | per Dettato | Apache-2.0 | root `*.onnx` | `transcriber-taps-gpu.onnx`: yes | Upstream NOTICE UNVERIFIED |
+| Whisper large-v3-turbo | per OpenAI | MIT (code); weights license UNVERIFIED | fetched at run time | n/a | Weights not in repo |
+| HT-Demucs | htdemucs | MIT | `assets/demucs/` | Yes (fp16 re-export, 21 pieces) | Verified |
+| CHiAKi voicebank | v1.8 | CHiAKi terms (not an open-source license); vocoder Apache-2.0 | `assets/chiaki/` | Parts unmodified (per notes) | Terms obligations apply |
+| Embedded GM SoundFont | not stated | UNRESOLVED | embedded in `index*.html` | n/a | Redistribution rights unresolved |
+| FFmpeg core (ffmpeg.wasm) | 0.12.10 (FFmpeg 5.1 series) | GPL-2.0-or-later | `ffmpeg/` | No (hashes match README) | GPL module, see below |
+| LibreDWG (via libredwg-web) | 0.9.11 (per notes) | GPL-3.0 | `visual-viewers/cad-assets/libredwg/` | Adapter `dwg-to-dxf.js` is HMP code | GPL module, see below |
+| js-yaml | 4.1.0 (per notes) | MIT | not in repo | n/a | Not referenced by shipped HTML |
+| Visual viewers (PDF.js, LibreOffice WASM, CADView, UTIF.js, pako) | see visual-viewers notice | Apache-2.0, MPL-2.0, MIT, ISC, and others | `visual-viewers/` | Yes for PDF.js and LibreOffice WASM | See [visual-viewers notice](visual-viewers/THIRD_PARTY_NOTICES.md) |
 
-**Before redistribution:** obtain and retain the complete version-specific upstream third-party notices. They were not present in the supplied npm archive and could not be retrieved during this documentation pass. The MIT license alone is not a substitute for those notices.
+## GPL modules (kept separate from HMP's own code)
 
-## Dettato / Dettato ONNX
+Maintainer's position: HMP's own code (MIT OR Beerware) is not a derivative of the GPL components below. Each one is a separate file set in its own folder, is loaded only at run time when its feature is used, and runs in its own dedicated Web Worker. HMP code talks to it through `postMessage` (file bytes in, converted bytes or messages out). GPL code is not merged into HMP's bundle, and HMP code is not linked into the GPL binaries. The verification below shows where this holds and where the integration is closer than a pure message boundary; those points are listed as open questions.
 
-Original author: Nathan Mills / KobiMusic (Copyright 2026 KobiMusic). ONNX conversion: fpp-ableton. HMP uses the `transcriber-taps.onnx`, `grouper.onnx` and `drums.onnx` exports, with its own browser-side loading, inference orchestration and MIDI generation. The evidence-repair stage is not included. `transcriber-taps-gpu.onnx` is a modified version of `transcriber-taps.onnx` made by HMP: the GRU layers are unrolled into elementary operators and the first convolution's input is zero-padded from 9 to 12 channels, so the model runs entirely on WebGPU; weights and outputs are unchanged. This is an independent integration, not an official Dettato release.
+### FFmpeg core 0.12.10 (GPL-2.0-or-later)
 
-License: Apache License, Version 2.0 ([full license text](https://www.apache.org/licenses/LICENSE-2.0)).
+- **Files:** `ffmpeg/ffmpeg-core.js` (112,059 bytes), `ffmpeg/ffmpeg-core.wasm` (32,232,419 bytes), `ffmpeg/README.txt`. SHA-256 values in `ffmpeg/README.txt` match the files on disk: `ffmpeg-core.js` `b266ab5b…a37ac2b21`, `ffmpeg-core.wasm` `9f57947a…a8656d0a6b7b7`. The upstream npm package `@ffmpeg/core@0.12.10` is not on disk, so "unmodified" is UNVERIFIED beyond the hash match.
+- **What the binary is (verified from strings):** built with `--enable-gpl` and `--enable-libx264`, `--enable-libx265`, plus `--enable-libmp3lame`, `--enable-libfribidi`, `--enable-libvpx`, `--enable-libtheora`, `--enable-libfreetype`, `--enable-libass`, `--enable-libwebp`, `--enable-libopus`, `--enable-libvorbis`, `--enable-libzimg`, `--enable-zlib`. libavformat is `Lavf59.27.100` (FFmpeg 5.1 series). No `--enable-nonfree` flag was found. The exact FFmpeg tag and the per-library versions are UNVERIFIED on disk.
+- **Integration (verified in code):**
+  - The core is **not** embedded in any `index*.html`. The `embeddedAssets` map in `index.html` (line 107; `index_dev.html` line 107; `index_dev2.html` line 122) holds only `assets/gm.sf2` and `wasm/core.wasm`, `wasm/stft.wasm`, `wasm/noise.wasm`.
+  - At use time, `hmpBundledCodecCore()` (`index.html` line 559; `index_dev2.html` line 603; the `HMP_FFMPEG_FILES` table is at line 557 and line 601) fetches `ffmpeg/ffmpeg-core.js` and `.wasm`, checks their SHA-256, and wraps them in Blob URLs.
+  - They are handed to a dedicated Worker created by `makeWorker('codec-worker.js')` (`index.html` line 147; `index_dev2.html` line 170). The worker's source is HMP glue embedded as a string literal in the HTML (`index.html` line 108; `index_dev2.html` line 123). The worker calls `importScripts(coreURL)` and then `createFFmpegCore`, `ff.FS` and `ff.exec` directly.
+  - The page and the worker communicate by message. Inside the worker, the HMP glue and the GPL core share one JavaScript realm, and the glue calls the core's API directly. See open question 1.
+  - The ffmpeg.wasm JavaScript wrapper (`@ffmpeg/ffmpeg`, MIT) is **not** shipped: no reference to it exists in `index.html`, `index_dev.html` or `index_dev2.html`.
+  - Caution: the loader has an `embeddedAssets['ffmpeg/core.js.gz']` branch (`index.html` line 559). If those keys were ever added to the map, the GPL core would be inlined into the HTML. Do not add them while this separation is claimed.
+- **Obligations (maintainer's position):**
+  - Keep the GPL-2.0 license text: [licenses/GPL-2.0.txt](licenses/GPL-2.0.txt) (added by this audit) and [ffmpeg/README.txt](ffmpeg/README.txt).
+  - Provide corresponding source, or a written offer, for the core as distributed: ffmpeg.wasm v0.12.10 [source and build scripts](https://github.com/ffmpegwasm/ffmpeg.wasm/tree/v0.12.10/build), the FFmpeg source of the matching release (exact tag to be recorded; [FFmpeg legal](https://ffmpeg.org/legal.html)), and the source of libx264, libx265 and the other linked libraries at the versions built. GPL-2.0 section 3 is the relevant clause.
+  - Libraries inside the core under LGPL (for example libmp3lame and libfribidi) have their own notices, which are not on disk: UNVERIFIED.
 
-- [Dettato source](https://github.com/kobimusic/dettato) / [LICENSE](https://github.com/kobimusic/dettato/blob/main/LICENSE) / [NOTICE](https://github.com/kobimusic/dettato/blob/main/NOTICE)
-- [Dettato ONNX model repository](https://huggingface.co/fpp-ableton/dettato-onnx) / [LICENSE](https://huggingface.co/fpp-ableton/dettato-onnx/blob/main/LICENSE) / [NOTICE](https://huggingface.co/fpp-ableton/dettato-onnx/blob/main/NOTICE)
-- Original models: [transcriber](https://huggingface.co/kobimusic/dettato), [drums](https://huggingface.co/kobimusic/dettato-drums), [grouper](https://huggingface.co/kobimusic/dettato-grouper).
+### LibreDWG via `@mlightcad/libredwg-web` 0.9.11 (GPL-3.0)
 
-**Before redistribution:** retain the exact upstream NOTICE files accompanying the model weights, including conversion-specific attribution and change notices. The upstream ONNX NOTICE could not be retrieved in this documentation pass; this summary does not replace it. The model weights are not included in this documentation package.
+- **Files:** `visual-viewers/cad-assets/libredwg/COPYING` (GPL-3.0 full text, on disk), `dist/libredwg-web.js` (308,449 bytes), `wasm/libredwg-web.js` (110,386 bytes), `wasm/libredwg-web.wasm` (7,879,291 bytes). No version string was found in the binary or the JavaScript; the version 0.9.11 and the upstream commit are from the earlier documentation pass and are UNVERIFIED on disk. The wrapper's own license (`@mlightcad/libredwg-web`) is not on disk: UNVERIFIED.
+- **Integration (verified in code):**
+  - `visual-viewers/cad-viewer.js` line 36 starts `new Worker(new URL('dwg-to-dxf.js', assets))`. `visual-viewers/cad-assets/dwg-to-dxf.js` (HMP adapter, line 2) imports `./libredwg/dist/libredwg-web.js`.
+  - The main thread does not import LibreDWG. `cad-viewer.js` imports only CADView (`cadview/cadview.js`, MIT) at line 85. The direct DWG worker (`dwg-direct-worker.mjs`) does not import LibreDWG.
+  - As with FFmpeg, inside the worker the HMP adapter calls the library directly. See open question 2.
+  - The viewers are wired only in `index_dev2.html` (script tags at lines 36–38 and 49). `index.html` and `index_dev.html` do not reference the visual viewers. The folder is still published with the repository, so the obligations below apply to what is in the repo.
+- **Obligations (maintainer's position):** keep `COPYING` with the release. Provide the corresponding source of `libredwg-web.wasm` (LibreDWG source at the exact version used, plus the build scripts and the wrapper source), either with the release or via a written offer. The "or later" grant is not verifiable on disk.
 
-## js-yaml — 4.1.0
+### Liberation fonts (GPL-2.0 with font exception): data, not a module
 
-The optional singing workflow loads js-yaml from jsDelivr. Copyright (C) 2011–2015 by Vitaly Puzrin. License: MIT. See the [upstream license](https://github.com/nodeca/js-yaml/blob/4.1.0/LICENSE). If bundling this library in a future release, include its complete license with the bundle.
+- **Files:** `visual-viewers/vendor/pdfjs/standard_fonts/LiberationSans-*.ttf` (name table: "Liberation Sans", version 1.07.4) and `LICENSE_LIBERATION` (GPL-2.0 with two exceptions). A copy of the fonts is also in `visual-viewers/vendor/pdfjs/web/standard_fonts/` (not compared byte for byte).
+- **Obligations (maintainer's position):** keep `LICENSE_LIBERATION` with the fonts. Exception (a) covers documents that embed the font. Exception (b) concerns object-code distribution in a physical product and is not obviously relevant to a web distribution. Font source is not in the repo: UNVERIFIED.
+- The LibreOffice bundle also contains Liberation fonts (see the [visual-viewers notice](visual-viewers/THIRD_PARTY_NOTICES.md)).
 
-## CHiAKi DiffSinger voicebank — v1.8 (bundled companion assets)
+### Open questions for the GPL modules
+
+1. **FFmpeg core runs in the same worker as HMP's glue.** The page-to-worker boundary is a message boundary, and the GPL core is loaded as a separate file. Inside the worker, the HMP glue calls the core's API directly. Whether this counts as a separate program or a combined work under GPL-2.0 is the maintainer's decision. A stricter option is to run the core in its own worker and exchange only file messages, or to keep the core behind a standalone program.
+2. **LibreDWG has the same shape** (HMP adapter calls the library inside `dwg-to-dxf.js`'s worker). The same decision applies under GPL-3.0.
+3. **Three GPL license-header strings appear in `soffice.wasm`** (for example "GNU General Public License for more details"). The component they come from is not identified; see the visual-viewers notice.
+4. **Source offers** for the FFmpeg core, LibreDWG and the Liberation fonts must be prepared before distribution. Exact upstream versions are recorded above where verified; the rest is UNVERIFIED.
+
+## Components
+
+### ONNX Runtime Web 1.23.2 (`ort/`)
+
+Copyright (c) Microsoft Corporation. License: MIT, text in [licenses/ONNXRuntime-Web-MIT.txt](licenses/ONNXRuntime-Web-MIT.txt) (added by this audit, because `ort/` had no license file). Verified: `ort.all.min.mjs` and `ort.webgpu.min.mjs` headers read "ONNX Runtime Web v1.23.2 ... Licensed under the MIT License"; the `jsep` WASM contains the string 1.23.2.
+
+The files are loaded from `ort/` at run time and are not embedded in `index.html`; `index.html` line 9138 says so explicitly ("no longer embedded in the HTML"). The earlier text saying HMP "embeds" them was out of date.
+
+- Files: `ort/ort.all.min.mjs`, `ort/ort.webgpu.min.mjs`, `ort/ort-wasm-simd-threaded.jsep.{mjs,wasm}`, `ort/ort-wasm-simd-threaded.asyncify.{mjs,wasm}`.
+- Upstream: [source](https://github.com/microsoft/onnxruntime/tree/v1.23.2), [LICENSE](https://github.com/microsoft/onnxruntime/blob/v1.23.2/LICENSE), [ThirdPartyNotices](https://github.com/microsoft/onnxruntime/blob/v1.23.2/ThirdPartyNotices.txt).
+- Obligation: retain the MIT notice. Before redistribution, obtain and keep the version-specific ThirdPartyNotices.txt. **UNVERIFIED:** it is not on disk.
+
+### Dettato / Dettato ONNX
+
+Original author: Nathan Mills / KobiMusic. Copyright 2026 KobiMusic, Apache-2.0 (the copyright line is in a code comment in `index_dev2.html` line 123). ONNX conversion: fpp-ableton. HMP uses the `transcriber-taps.onnx`, `grouper.onnx` and `drums.onnx` exports, with its own browser-side loading, inference orchestration and MIDI generation. The evidence-repair stage is not included. `transcriber-taps-gpu.onnx` is a modified version of `transcriber-taps.onnx` made by HMP: the GRU layers are unrolled into elementary operators and the first convolution's input is zero-padded from 9 to 12 channels; weights and outputs are unchanged (per the earlier notes; not re-verified). This is an independent integration, not an official Dettato release.
+
+License: Apache-2.0. Text: [licenses/Apache-2.0.txt](licenses/Apache-2.0.txt) (added by this audit, because the Dettato LICENSE/NOTICE files are not on disk).
+
+- Upstream: [Dettato source](https://github.com/kobimusic/dettato) / [LICENSE](https://github.com/kobimusic/dettato/blob/main/LICENSE) / [NOTICE](https://github.com/kobimusic/dettato/blob/main/NOTICE); [Dettato ONNX repository](https://huggingface.co/fpp-ableton/dettato-onnx) / [LICENSE](https://huggingface.co/fpp-ableton/dettato-onnx/blob/main/LICENSE) / [NOTICE](https://huggingface.co/fpp-ableton/dettato-onnx/blob/main/NOTICE); original models: [transcriber](https://huggingface.co/kobimusic/dettato), [drums](https://huggingface.co/kobimusic/dettato-drums), [grouper](https://huggingface.co/kobimusic/dettato-grouper).
+- Before redistribution: retain the exact upstream NOTICE files, including conversion attribution and change notices. **UNVERIFIED:** not on disk. The model weights are present at the repo root.
+
+### js-yaml 4.1.0 (not currently referenced)
+
+Copyright (C) 2011–2015 by Vitaly Puzrin. License: MIT. [Upstream license](https://github.com/nodeca/js-yaml/blob/4.1.0/LICENSE).
+
+The earlier note said the singing workflow loads js-yaml from jsDelivr. No `js-yaml`, `jsyaml` or `jsdelivr` reference exists in `index.html`, `index_dev.html` or `index_dev2.html`, and there is no js-yaml file in the repo. Treat this entry as inactive until a reference is found. If it is bundled later, include its complete license with the bundle.
+
+### CHiAKi DiffSinger voicebank — v1.8 (companion assets)
 
 Vocal: CHiAKi (DiffSinger), voice by Suzukaze Chiaki. Character design: Suzukaze Chiaki, ArmeCyan. Illustration: shONe.
 
-HMP ships the parts of the official CHiAKi v1.8 `Chiaki.zip` it needs for singing (`assets/chiaki/parts/`). The files are unmodified: each part is a slice of the compressed ZIP entry, and HMP checks the SHA-256 of every part and every rebuilt file. They are downloaded only when singing is actually used. The voicebank is distributed embedded in HMP as the CHiAKi terms permit for apps; it is not offered on its own. To get the voicebank by itself, use the [official download](https://huggingface.co/chiakic/chiaki-diffsinger).
+HMP ships the parts of the official CHiAKi v1.8 `Chiaki.zip` that it needs for singing (`assets/chiaki/parts/`, slices of the compressed ZIP entry). The parts are loaded at run time only when singing is used, and the loader checks SHA-256 values. The voicebank is distributed embedded in HMP as the CHiAKi terms permit; it is not offered on its own. To get it by itself, use the [official download](https://huggingface.co/chiakic/chiaki-diffsinger).
 
-- Terms: [assets/chiaki/legal/terms.txt](assets/chiaki/legal/terms.txt) (copied from the voicebank) and [chiaki.ch](https://chiaki.ch/character/chiaki#chiaki-terms). Extracting the weights for training, fine-tuning, merging or porting into other models is not permitted.
-- The bundled vocoder `chiaki_vocoder 2026.12.1` is licensed separately under Apache-2.0.
-- Source archive: `Chiaki.zip` v1.8, SHA-256 `ff2579d02554d253ee95b4e53d16a0918d82afeed23ad35b7a0ea904c8b9c89e`.
+- Terms: [assets/chiaki/legal/terms.txt](assets/chiaki/legal/terms.txt) (the English section, lines 115–133, is the relevant part) and [chiaki.ch](https://chiaki.ch/character/chiaki#chiaki-terms).
+- Obligations from the terms (verified in `terms.txt`):
+  - Credit the voicebank and its version in the work or its documentation, and include the terms or a link to them.
+  - Do not modify the model files (`.onnx` and `embeds/`) or deliberately change the voice. Format conversion or optimization to run them is allowed.
+  - If a work that embeds the voicebank charges its users, email voice@chiaki.ch with the work's name, publisher and a link.
+  - Do not extract the weights for training, fine-tuning, merging or porting; do not sell or distribute the voicebank alone.
+- The bundled vocoder `chiaki_vocoder 2026.12.1` is Apache-2.0: [assets/chiaki/legal/vocoder/LICENSE](assets/chiaki/legal/vocoder/LICENSE) and [NOTICE.txt](assets/chiaki/legal/vocoder/NOTICE.txt). Its training data (VocalSet, CC BY 4.0; NIT SONG070 F001, CC BY 3.0) is not redistributed.
+- Source archive: `Chiaki.zip` v1.8, SHA-256 `ff2579d02554d253ee95b4e53d16a0918d82afeed23ad35b7a0ea904c8b9c89e` (as documented; the archive itself is not on disk, so UNVERIFIED here).
 
-## FFmpeg.wasm core — 0.12.10 (codec fallback)
+### Embedded General MIDI SoundFont — `gm.sf2` (redistribution UNRESOLVED)
 
-`ffmpeg/ffmpeg-core.js` and `ffmpeg/ffmpeg-core.wasm` are the unmodified single-thread build from npm `@ffmpeg/core@0.12.10`. They are loaded from HMP's own folder only when a file needs the codec fallback; no CDN is contacted. The core is FFmpeg built with GPL components such as libx264, so it is distributed under the GNU GPL v2 or later. The ffmpeg.wasm wrapper is MIT. Corresponding source and build scripts: [ffmpegwasm/ffmpeg.wasm v0.12.10](https://github.com/ffmpegwasm/ffmpeg.wasm/tree/v0.12.10). See [ffmpeg/README.txt](ffmpeg/README.txt) and [FFmpeg legal](https://ffmpeg.org/legal.html).
+The player includes an SF2 bank inherited from the original HMP. It is embedded as base64 in `index.html` (`embeddedAssets` key `assets/gm.sf2`, line 107; `index_dev.html` line 107; `index_dev2.html` line 122). There is no `gm.sf2` file in the repo.
 
-## Embedded General MIDI SoundFont — `gm.sf2`
+Verified from the decoded bytes (3,245,590 bytes, RIFF/sfbk, SF 2.01): INFO chunk `INAM` = `gm`, `ISFT` = `Virtual Sampler`, `isng` = `E-mu 10K1`. No `ICOP`, `ICMT`, `IENG` or `ICRD` field was found. This metadata is not proof of ownership or a redistribution license.
 
-The player includes an SF2 bank inherited from the original HMP. Its inspected metadata identifies the bank as `gm`, created using `Virtual Sampler`, with an `E-mu 10K1` target engine. No author or copyright field was found in the inspected INFO chunk. This metadata is not proof of ownership or a redistribution license.
+**Unresolved:** the original sample provenance and redistribution permission have not been established. HMP's own license (MIT OR Beerware, see [license](license)) does not establish rights to these samples. Confirm those rights with the owner, or replace the embedded bank with a verified redistributable SoundFont before distributing the HTML publicly. If replaced, include the replacement bank's full license and required attribution.
 
-**Unresolved:** the original sample provenance and redistribution permission have not been established. Beer-Ware does not establish rights to these samples. Confirm those rights with the owner or replace the embedded bank with a verified redistributable SoundFont before distributing the HTML publicly. If replaced, include the replacement bank's full license and required attribution.
+### Transformers.js 4.3.2 and Whisper large-v3-turbo (lyrics, optional)
 
-## Lyrics transcription (optional) — bundled in `assets/lyrics/`, model downloaded on demand
+Used only when the user ticks "Transcribe lyrics (vocals)". Speech recognition runs in the browser in a Web Worker; the audio never leaves the computer. Only the model weights are downloaded, once, from Hugging Face and kept in the browser cache.
 
-Used only when the user ticks "Transcribe lyrics (vocals)" in the Audio → MIDI transcription dialog. Speech recognition runs entirely in the browser (CPU / WebAssembly, in a Web Worker that is terminated afterwards); the audio never leaves the computer. Only the model weights are downloaded, once, from Hugging Face and then kept by the browser (Cache API, `transformers-cache`).
+- **Transformers.js** (`@huggingface/transformers` 4.3.2), Apache-2.0, © Hugging Face. `assets/lyrics/transformers.min.js` contains the 4.3.2 string and a bundled copy of onnxruntime-web (MIT). Full license text: `assets/lyrics/LICENSE-transformers.js.txt` (Apache-2.0). [Source](https://github.com/huggingface/transformers.js/tree/4.3.2) / [LICENSE](https://github.com/huggingface/transformers.js/blob/main/LICENSE). "Unmodified" is per the earlier notes; not compared with upstream.
+- **ONNX Runtime Web** 1.31.0-dev.20260914-8d85527a0, MIT, © Microsoft Corporation. `assets/lyrics/ort-wasm-simd-threaded.asyncify.mjs` (53,057 bytes) and `.wasm` (26,861,777 bytes) are a second ONNX Runtime, next to the 1.23.2 one in `ort/`; the two are not interchangeable. Verified: `transformers.min.js` contains the string `1.31.0-dev` (two matches). **UNVERIFIED:** that the separate `.mjs`/`.wasm` are exactly build 8d85527a0, since they carry no version string on disk. License text: `assets/lyrics/LICENSE-onnxruntime-web.txt`. Upstream: [LICENSE](https://github.com/microsoft/onnxruntime/blob/main/LICENSE) / [ThirdPartyNotices](https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt). The same caveat as for 1.23.2 applies.
+- **Whisper large-v3-turbo**, OpenAI code and weights under MIT (© 2022 OpenAI). The weights are **not** stored in this repository or on the HMP site. The browser fetches them at run time from [onnx-community/whisper-large-v3-turbo](https://huggingface.co/onnx-community/whisper-large-v3-turbo) (ONNX export, 4-bit `q4`, about 760 MB), a conversion of [openai/whisper-large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo) (`index.html` line 5264; `index_dev2.html` line 5469). **UNVERIFIED:** the onnx-community model card was not on disk, so its license claim is taken from the earlier notes. Reference copy of the MIT text: `assets/lyrics/LICENSE-whisper.txt`.
+- `assets/lyrics/lyrics-client.js` and `lyrics-worker.js` are HMP code (voice-activity detection, language detection, line timing and hallucination filtering around the model).
 
-- **Transformers.js** (`@huggingface/transformers` 4.3.2) — Apache-2.0, © Hugging Face. `assets/lyrics/transformers.min.js` is the unmodified `dist/transformers.min.js` of that release (it contains a bundled copy of onnxruntime-web, MIT). Full license text: `assets/lyrics/LICENSE-transformers.js.txt`. [Source](https://github.com/huggingface/transformers.js/tree/4.3.2) / [LICENSE](https://github.com/huggingface/transformers.js/blob/main/LICENSE).
-- **ONNX Runtime Web** `1.31.0-dev.20260914-8d85527a0` — MIT, © Microsoft Corporation. `assets/lyrics/ort-wasm-simd-threaded.asyncify.mjs` and `.wasm` (26.9 MB) are the unmodified files from that npm package; this is exactly the version Transformers.js 4.3.2 is built against and is a **second** ONNX Runtime next to the 1.23.2 one in `ort/` (the two are not interchangeable). License text: `assets/lyrics/LICENSE-onnxruntime-web.txt`. [Upstream LICENSE](https://github.com/microsoft/onnxruntime/blob/main/LICENSE) / [third-party notices](https://github.com/microsoft/onnxruntime/blob/main/ThirdPartyNotices.txt). The same caveat as for 1.23.2 applies: retain the exact version-specific upstream third-party notices when redistributing.
-- **Whisper large-v3-turbo** — MIT, © 2022 OpenAI. The weights are **not** stored in this repository or on the HMP site. They are fetched at run time by the user's browser from [onnx-community/whisper-large-v3-turbo](https://huggingface.co/onnx-community/whisper-large-v3-turbo) (ONNX export, 4-bit `q4` quantisation: about 760 MB) and are an ONNX/quantised conversion of [openai/whisper-large-v3-turbo](https://huggingface.co/openai/whisper-large-v3-turbo); the onnx-community model card states no separate license of its own. Original code and model: [openai/whisper](https://github.com/openai/whisper) / [LICENSE](https://github.com/openai/whisper/blob/main/LICENSE). Reference copy of the MIT text: `assets/lyrics/LICENSE-whisper.txt`.
-- `assets/lyrics/lyrics-client.js` and `lyrics-worker.js` are HMP code (voice-activity detection, language detection, line timing and hallucination filtering around the model); see the root [license](license).
+### HT-Demucs (MR making / vocal removal) — `assets/demucs/`
 
-Release checklist addition: keep the `assets/lyrics/` license files with the release; if the model host or revision is changed, update the link above.
+- Model: [facebookresearch/demucs](https://github.com/facebookresearch/demucs) `htdemucs`, MIT, © Meta Platforms, Inc. and affiliates.
+- ONNX export: [monteslu/htdemucs-web-onnx](https://huggingface.co/monteslu/htdemucs-web-onnx), MIT (named in `assets/demucs/LICENSE.txt`).
+- **Modified:** yes. `assets/demucs/MODEL_README.md` describes a mixed-precision re-export: fp16 everywhere except Conv/ConvTranspose, constants folded, and a dependency-bounded split into 21 pieces (`htdemucs_p00.onnx` to `htdemucs_p20.onnx`). The earlier wording "21 unmodified pieces" was wrong and is corrected here. Whether HMP or the upstream author made this conversion is not stated in the files.
+- Pre/post-processing is documented as following [timcsy/demucs-web](https://github.com/timcsy/demucs-web), MIT.
+- License text: `assets/demucs/LICENSE.txt` (MIT).
+
+### HMP's own WebAssembly modules (not third-party)
+
+These are HMP code, under MIT OR Beerware. Verified from the embedded binaries and build files:
+
+- `index.html` line 107 embeds `wasm/core.wasm` (8,947 bytes), `wasm/stft.wasm` (938 bytes) and `wasm/noise.wasm` (1,103 bytes). All three are produced by clang 17.0.0 (swiftlang LLVM fork); no Rust producer was found. Their imports are only `math.log10`, `math.pow`, `math.sin` and `env.memset`, which HMP's JavaScript provides. **UNVERIFIED:** the source of these three modules is not in the repo.
+- `hmp-pcm-scalar.wasm` and `hmp-pcm-simd.wasm` are built from `hmp-pcm-kernel.c` by `build-pcm-wasm.py` (clang, `nostdlib`).
+- `performance/png-predictor.c` builds `performance/png-predictor.wasm` (1,938 bytes). The same bytes are embedded in `visual-viewers/vendor/pdfjs/build/pdf.worker.mjs` (verified byte for byte).
+
+### Visual viewers
+
+See [visual-viewers/THIRD_PARTY_NOTICES.md](visual-viewers/THIRD_PARTY_NOTICES.md) for PDF.js 6.5.438, LibreOffice WASM v0.2.0, CADView 0.5.0, UTIF.js, pako and the bundled PDF fonts, CMaps and ICC profile. LibreDWG is described in the GPL section above.
 
 ## Release checklist
 
-- Keep the root HMP LICENSE and the applicable third-party license texts with the release.
-- Include the exact ONNX Runtime third-party notices and the original Dettato / ONNX export NOTICE files.
-- Resolve the embedded SoundFont's redistribution rights; do not assume the project's code license covers it.
-- Keep documentation consistent with the version actually deployed.
-
-This file documents known components identified in HMP Web v82. It is not a certification that every embedded dependency or asset has been fully audited.
-
-## HT-Demucs (MR making / vocal removal) — bundled in `assets/demucs/`
-
-- Model: [facebookresearch/demucs](https://github.com/facebookresearch/demucs) `htdemucs`, MIT, © Meta Platforms, Inc. and affiliates.
-- ONNX export: [monteslu/htdemucs-web-onnx](https://huggingface.co/monteslu/htdemucs-web-onnx), MIT (21 unmodified pieces + manifest).
-- Pre/post-processing adapted from [timcsy/demucs-web](https://github.com/timcsy/demucs-web), MIT.
-- Full license text: `assets/demucs/LICENSE.txt`.
+- Keep the root [license](license), the texts in [licenses/](licenses/) and each component's license text with the release.
+- GPL modules: keep the GPL-2.0 and GPL-3.0 texts, and provide the corresponding source or written offer described above, including for the FFmpeg core and LibreDWG.
+- Resolve the embedded SoundFont's redistribution rights; do not assume the HMP license covers it.
+- Include the exact ONNX Runtime ThirdPartyNotices (1.23.2 and 1.31.0-dev) and the Dettato / ONNX export NOTICE files.
+- CHiAKi: keep the credit and version line and the terms link in the work or its documentation. If a paid work embeds the voicebank, send the voice@chiaki.ch notice.
+- Keep the FFmpeg codec fallback's embedded-asset map free of `ffmpeg/core.*` entries, so the GPL core stays a separate file.
+- Re-check this file after any change to `ort/`, `ffmpeg/`, `assets/` or the visual-viewer folders.
