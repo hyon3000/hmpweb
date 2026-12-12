@@ -124,9 +124,10 @@
     const open = $('photo-open') || make('button', { id: 'photo-open', type: 'button', text: 'Open in player' });
     const retake = $('photo-retake') || make('button', { id: 'photo-retake', type: 'button', text: 'Retake' });
     const actions = make('div', { class: 'hmp-ph-row' }, take, save, open, retake);
-    const srcRow = make('div', { class: 'hmp-ph-row' }, lbl('Take a photo of:', 'photo-source'), source);
-
-    const wrap = make('div', { class: 'hmp-ph', id: 'photo-tool' }, srcRow, optRow, deviceRow, stage, warn, cropRow, result, actions);
+    if (source.closest('p')) source.closest('p').hidden = true;
+    const preview = make('button', { id: 'photo-preview-source', type: 'button', text: 'Preview input' });
+    deviceRow.append(preview);
+    const wrap = make('div', { class: 'hmp-ph', id: 'photo-tool' }, deviceRow, optRow, stage, warn, cropRow, result, actions);
     mark.replaceWith(wrap);
     if (!status.isConnected) dlg.append(status);
     take.disabled = false;
@@ -137,6 +138,7 @@
     S.ui = ui;
     source.addEventListener('change', onSourceChange);
     device.addEventListener('change', onDeviceChange);
+    preview.addEventListener('click', () => beginStart(S.source));
     format.addEventListener('change', syncFormat);
     quality.addEventListener('input', syncFormat);
     take.addEventListener('click', takePhoto);
@@ -168,7 +170,7 @@
     const ui = S.ui;
     if (!ui) return;
     ui.hint.textContent = S.source === 'screen'
-      ? 'Press Take photo, then choose the window or screen to capture.'
+      ? 'Choose Preview input to share a screen, window or tab.'
       : 'Your camera picture will appear here.';
     ui.hint.hidden = !!S.stream;
   }
@@ -369,17 +371,16 @@
   async function refreshDevices() {
     const sel = S.ui.device;
     if (!navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
-    try {
-      const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
-      sel.textContent = '';
-      if (!cams.length) { sel.append(make('option', { value: '', text: 'No camera found' })); return; }
-      cams.forEach((d, i) => sel.append(make('option', { value: d.deviceId, text: d.label || 'Camera ' + (i + 1) })));
-      if (S.deviceId) sel.value = S.deviceId;
-    } catch { /* keep the list as it is */ }
+    let cams = [];
+    try { cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput'); } catch {}
+    sel.replaceChildren(new Option('Default camera', ''));
+    cams.forEach((d, i) => { if (d.deviceId) sel.add(new Option(d.label || 'Camera ' + (i + 1), d.deviceId)); });
+    if (navigator.mediaDevices.getDisplayMedia) sel.add(new Option('Screen, window or tab (loopback)', 'hmp-display'));
+    const value = S.source === 'screen' ? 'hmp-display' : S.deviceId;
+    if ([...sel.options].some(o => o.value === value)) sel.value = value;
   }
   function onSourceChange() {
     S.source = S.ui.source.value === 'screen' ? 'screen' : 'camera';
-    S.ui.deviceRow.hidden = S.source !== 'camera';
     S.gen++;
     S.startPromise = null;
     stopCurrent();
@@ -388,9 +389,11 @@
   }
   function onDeviceChange() {
     const id = S.ui.device.value;
-    if (!id) return;
-    S.deviceId = id;
-    if (S.source === 'camera' && S.dlg.open) beginStart('camera');
+    S.source = id === 'hmp-display' ? 'screen' : 'camera';
+    S.ui.source.value = S.source;
+    if (S.source === 'camera') S.deviceId = id;
+    clearPhoto();
+    if (S.dlg.open) beginStart(S.source);
   }
 
   // ---------- Taking the photo ----------
@@ -538,10 +541,10 @@
     const ui = ensureUI(dialog);
     if (!dialog.open && typeof dialog.showModal === 'function') { try { dialog.showModal(); } catch { /* already open */ } }
     S.source = ui.source.value === 'screen' ? 'screen' : 'camera';
-    ui.deviceRow.hidden = S.source !== 'camera';
+    refreshDevices();
     updateHint();
     if (S.source === 'camera') { if (!S.stream) beginStart('camera'); }
-    else say('Press Take photo to choose a window or screen to capture.');
+    else say('Choose Preview input to share a screen, window or tab.');
   }
 
   function init() {

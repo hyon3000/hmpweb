@@ -5,13 +5,17 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 import mimetypes
+import os
 import secrets
 import shutil
 import subprocess
 import sys
 import time
 
-PAGE = 'index.html'
+capture_dev2 = len(sys.argv) > 1 and sys.argv[1] == '--capture-dev2'
+if capture_dev2 and os.name != 'nt':
+    sys.exit('The global F2 capture launcher requires Windows.')
+PAGE = 'index_dev2.html' if capture_dev2 else 'index.html'
 MEDIA = {
     '.mid': 'audio/midi', '.midi': 'audio/midi',
     '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
@@ -23,13 +27,56 @@ root = Path(__file__).resolve().parent
 index = root / PAGE
 if not index.is_file():
     sys.exit(f'Put this launcher next to {PAGE}.')
-arg = sys.argv[1] if len(sys.argv) > 1 else None
+arg = sys.argv[1] if not capture_dev2 and len(sys.argv) > 1 else None
 if arg and arg.startswith('file://'):
     arg = unquote(urlsplit(arg).path)
 media = Path(arg).resolve() if arg else None
 if media and (media.suffix.lower() not in MEDIA or not media.is_file()):
     sys.exit('Choose an existing image (png, jpg, gif, webp, bmp, tif) or MIDI file.')
 token = secrets.token_hex(16)
+hotkey_route = '/__hmp_global_f2/' + token
+
+
+def send_capture_hotkey(request):
+    import ctypes
+    from ctypes import wintypes
+
+    wm_hotkey = 0x0312
+    user32 = ctypes.windll.user32
+    message = wintypes.MSG()
+    registered = user32.RegisterHotKey(None, 1, 0x4000, 0x71)  # MOD_NOREPEAT, VK_F2
+    try:
+        request.send_response(200)
+        request.send_header('Content-Type', 'text/event-stream')
+        request.send_header('Cache-Control', 'no-store')
+        request.send_header('Cross-Origin-Resource-Policy', 'same-origin')
+        request.end_headers()
+        request.close_connection = True
+        request.connection.settimeout(3)
+
+        def notify(data):
+            request.wfile.write(data)
+            request.wfile.flush()
+
+        notify(b'data: ready\n\n' if registered else b'data: unavailable\n\n')
+        if not registered:
+            return
+        heartbeat = time.monotonic()
+        while True:
+            while user32.PeekMessageW(ctypes.byref(message), None, wm_hotkey, wm_hotkey, 1):
+                if message.wParam == 1:
+                    notify(b'data: toggle\n\n')
+            now = time.monotonic()
+            if now >= heartbeat:
+                notify(b': alive\n\n')
+                request.server.last_request = now
+                heartbeat = now + 1
+            time.sleep(.025)
+    except OSError:
+        pass
+    finally:
+        if registered:
+            user32.UnregisterHotKey(None, 1)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -45,6 +92,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         route = unquote(urlsplit(self.path).path)
         self.server.last_request = time.monotonic()
+        if capture_dev2 and route == hotkey_route:
+            if not body or self.headers.get('Sec-Fetch-Site') != 'same-origin':
+                self.send_error(403)
+            else:
+                send_capture_hotkey(self)
+            return
         if route == '/__hmp_launcher_ping':
             self.send_response(204)
             self.end_headers()
@@ -76,6 +129,8 @@ class Handler(BaseHTTPRequestHandler):
                             '.js': 'text/javascript'}.get(path.suffix, mimetypes.guess_type(str(path))[0])
             if path == index:
                 data = source.read() + b'\n<script src="/__hmp_launcher.js"></script>\n'
+                if capture_dev2:
+                    data += f'<script>globalThis.hmpRecordHotkeyURL="{hotkey_route}";</script>\n'.encode('ascii')
             elif route == '/ffmpeg/ffmpeg-core.js' or (route.startswith('/ort/') and route.endswith('.mjs')):
                 data = source.read().replace(b'\r\n', b'\n')
             self.send_response(200)
@@ -100,7 +155,16 @@ class Handler(BaseHTTPRequestHandler):
 
 browser = next((p for name in ('chromium', 'chromium-browser', 'google-chrome', 'microsoft-edge')
                 if (p := shutil.which(name))), None)
-opener = browser or shutil.which('xdg-open')
+if capture_dev2 and not browser:
+    for env, app in (('ProgramFiles(x86)', 'Microsoft/Edge/Application/msedge.exe'),
+                     ('ProgramFiles', 'Google/Chrome/Application/chrome.exe'),
+                     ('ProgramFiles', 'Microsoft/Edge/Application/msedge.exe')):
+        if os.environ.get(env):
+            candidate = Path(os.environ[env]) / app
+            if candidate.is_file():
+                browser = str(candidate)
+                break
+opener = browser if capture_dev2 else browser or shutil.which('xdg-open')
 if not opener:
     sys.exit('Install Chromium or a desktop browser to open HMP.')
 with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
@@ -108,6 +172,11 @@ with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
     server.last_request = time.monotonic()
     host = f'127.0.0.1:{server.server_port}'
     url = f'http://{host}/{PAGE}' + ('#hmp-open=' + token if media else '')
-    subprocess.Popen([opener, '--app=' + url if browser else url])
+    args = [opener, '--app=' + url if browser else url]
+    if capture_dev2:
+        profile = Path(os.environ['LOCALAPPDATA']) / 'HMP' / 'CaptureBrowser'
+        args.extend(['--user-data-dir=' + str(profile), '--disable-background-timer-throttling',
+                     '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'])
+    subprocess.Popen(args)
     while time.monotonic() - server.last_request < 12 * 60:
         server.handle_request()

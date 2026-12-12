@@ -27,7 +27,7 @@
     const mime = opts.mime || 'application/octet-stream';
     let size = 0;
     // 1) Save picker: the user chooses where; chunks go straight to disk.
-    if (typeof globalThis.showSaveFilePicker === 'function') {
+    if (!opts.skipPicker && typeof globalThis.showSaveFilePicker === 'function') {
       try {
         const h = await showSaveFilePicker({ suggestedName: name, types: [{ description: opts.description || 'Recording', accept: { [mime.split(';')[0]]: ['.' + (opts.ext || 'webm')] } }] });
         const w = await h.createWritable();

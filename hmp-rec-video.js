@@ -30,7 +30,7 @@
   const F2_HINT = 'F2 starts and stops recording while this page is focused';
   const WARN_SAME_TAB = 'You are sharing this page itself, which will show it inside the recording; choose another window or screen';
   const MSG_CAMERA_READY = 'Camera is on. Press Start recording when you are ready.';
-  const MSG_SCREEN_READY = 'Press Start recording. Your browser will ask which screen or window to share.';
+  const MSG_SCREEN_READY = 'Choose Preview input to share a screen, window or tab and select an area.';
   const MSG_DRAG = 'Drag a box on the picture to choose the area to record, or press Full area. Then press Start recording.';
   const MSG_NO_RECORDER = 'This browser cannot record video here. Please use a recent Chrome, Edge or Firefox.';
   const MSG_CANCEL_SAVE = 'Saving was cancelled. Your recording is still here: choose Save again.';
@@ -63,7 +63,7 @@
   const opt = (v, t) => mk('option', { value: v, textContent: t });
 
   // Work items run one after another, so a Stop never overlaps a Start. Errors are swallowed into a friendly line.
-  let chain = Promise.resolve(), pendingScreen = null;
+  let chain = Promise.resolve(), pendingScreen = null, hotkeyFeed = null, hotkeyReady = false;
   const serial = fn => {
     const p = chain.then(fn).catch(err => {
       console.warn('[rec-video]', err);
@@ -90,7 +90,7 @@
   const srcKind = () => (ui && ui.src.value === 'screen') ? 'screen' : 'camera';
   const hasDisplay = () => !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
   const canRecord = () => typeof MediaRecorder === 'function' && !!navigator.mediaDevices && !!navigator.mediaDevices.getUserMedia;
-  const sysAudioOK = () => !!window.chrome || /Edg\//.test(navigator.userAgent);
+  const loopbackSelected = () => ui.micCb.checked && ui.micSel.value === 'hmp-loopback';
   const fpsVal = () => (ui && Number(ui.fps.value)) || 30;
   const micConstraint = () => { const id = ui.micSel.value; return id ? { deviceId: { ideal: id } } : true; };
   const pickFormat = () => {
@@ -148,7 +148,6 @@
     const camSel = q('rec-video-device') || mk('select', { id: 'rec-video-device', 'aria-label': 'Camera' });
     const micCb = q('rec-video-mic') || mk('input', { id: 'rec-video-mic', type: 'checkbox', checked: true });
     const micSel = q('rec-video-mic-device') || mk('select', { id: 'rec-video-mic-device', 'aria-label': 'Microphone' });
-    const sysCb = q('rec-video-sysaudio') || mk('input', { id: 'rec-video-sysaudio', type: 'checkbox' });
     const regionCb = q('rec-video-region') || mk('input', { id: 'rec-video-region', type: 'checkbox' });
     const fpsEl = q('rec-video-fps');
     const fps = fpsEl || mk('select', { id: 'rec-video-fps' }, [opt('15', '15'), opt('30', '30'), opt('60', '60')]);
@@ -170,9 +169,11 @@
     const regionRow = mk('p', { className: 'rv-row', hidden: true }, [readout, ' ', fullBtn]);
     const camWrap = field('Camera', camSel, false);
     const micWrap = mk('span', {}, [field('Microphone', micCb, true), ' ', micSel]);
-    const sysWrap = mk('span', { hidden: true }, [field('Include computer audio', sysCb, true)]);
-    const regionWrap = mk('span', { hidden: true }, [field('Record only a region', regionCb, true)]);
-    const settings = mk('div', { className: 'rv-row' }, [camWrap, micWrap, sysWrap, regionWrap,
+    if (src.closest('p')) src.closest('p').hidden = true;
+    const preview = mk('button', { type: 'button', id: 'rec-video-preview-source', textContent: 'Preview input' });
+    const hotkey = mk('button', { type: 'button', id: 'rec-video-global-f2', textContent: 'Enable global F2', hidden: true });
+    const regionWrap = mk('span', {}, [field('Record only a region', regionCb, true)]);
+    const settings = mk('div', { className: 'rv-row' }, [camWrap, preview, micWrap, regionWrap, hotkey,
       field('Frame rate', fps, false), field('Quality', quality, false)]);
     const timeP = mk('p', { className: 'rv-note' }, ['Elapsed time: ', time]);
     const hint = mk('p', { className: 'rv-note', textContent: F2_HINT });
@@ -190,15 +191,16 @@
     if (!hasDisplay()) [...src.options].filter(o => o.value === 'screen').forEach(o => o.remove());
     else if (![...src.options].some(o => o.value === 'screen')) src.add(new Option('Screen, window or tab', 'screen'));
 
-    ui = { src, start, pause, stop, status, camSel, micCb, micSel, sysCb, regionCb, fps, quality, video, stage, box,
-      readout, fullBtn, regionRow, camWrap, sysWrap, regionWrap, micWrap, time, hint, warn, resultText, result,
+    ui = { src, start, pause, stop, status, camSel, micCb, micSel, regionCb, fps, quality, video, stage, box,
+      readout, fullBtn, regionRow, regionWrap, micWrap, time, hint, warn, resultText, result, preview, hotkey,
       openBtn, againBtn, saveAgainBtn };
 
     src.addEventListener('change', onSourceChange);
     camSel.addEventListener('change', onDeviceChange);
+    preview.addEventListener('click', previewInput);
+    hotkey.addEventListener('click', toggleGlobalHotkey);
     micCb.addEventListener('change', onMicChange);
     micSel.addEventListener('change', onMicChange);
-    sysCb.addEventListener('change', onSysChange);
     regionCb.addEventListener('change', onRegionToggle);
     fullBtn.addEventListener('click', setFull);
     start.addEventListener('click', () => HMPRecVideo.start());
@@ -222,10 +224,7 @@
 
   function updateSourceUI() {
     if (!ui) return;
-    const scr = srcKind() === 'screen';
-    ui.camWrap.hidden = scr;
-    ui.sysWrap.hidden = !(scr && sysAudioOK());
-    ui.regionWrap.hidden = !scr;
+    ui.hotkey.hidden = !globalThis.hmpRecordHotkeyURL;
     renderOverlay();
   }
 
@@ -233,11 +232,13 @@
     if (!ui) return;
     const act = isActive(), busy = !!pendingScreen || state === 'starting' || state === 'saving', lock = act || busy;
     ui.start.disabled = lock;
+    ui.preview.disabled = lock;
+    ui.hotkey.disabled = busy;
     ui.pause.disabled = !act;
     ui.pause.textContent = state === 'paused' ? 'Resume' : 'Pause';
     ui.stop.disabled = !act;
     ui.src.disabled = lock; ui.camSel.disabled = lock; ui.micCb.disabled = lock;
-    ui.micSel.disabled = lock || !ui.micCb.checked; ui.sysCb.disabled = lock; ui.regionCb.disabled = lock;
+    ui.micSel.disabled = lock || !ui.micCb.checked; ui.regionCb.disabled = lock;
     ui.fps.disabled = lock; ui.quality.disabled = lock; ui.againBtn.disabled = lock;
     ui.saveAgainBtn.hidden = !held; ui.saveAgainBtn.disabled = busy;
     renderOverlay();
@@ -245,7 +246,7 @@
 
   function readoutText(L, on) {
     if (!on) return '';
-    if (!capStream) return 'Press Start recording to choose the screen first.';
+    if (!capStream) return 'Choose Preview input to see the picture first.';
     if (!L) return 'Waiting for the picture...';
     if (!region) return 'No area yet. Drag a box on the picture, or press Full area.';
     return 'Area: x ' + region.x + ', y ' + region.y + ', width ' + region.w + ', height ' + region.h + ' (picture pixels)';
@@ -253,7 +254,7 @@
 
   function renderOverlay() {
     if (!ui) return;
-    const on = ui.regionCb.checked && srcKind() === 'screen';
+    const on = ui.regionCb.checked;
     const L = layout();
     if (L && on && region) region = normRegion(region, L.vw, L.vh);
     ui.regionRow.hidden = !on;
@@ -276,9 +277,10 @@
     const r = ui.stage.getBoundingClientRect();
     return { x: clamp((e.clientX - r.left - L.ox) / L.s, 0, L.vw), y: clamp((e.clientY - r.top - L.oy) / L.s, 0, L.vh), L };
   }
-  const editable = () => !!ui && ui.regionCb.checked && srcKind() === 'screen' && !!capStream && state === 'idle' && !!layout();
+  const editable = () => !!ui && !pendingScreen && !!capStream && state === 'idle' && !!layout();
   function onDown(e) {
-    if (!editable()) return;
+    if (!editable() || e.button !== 0) return;
+    ui.regionCb.checked = true;
     const p = toPicture(e);
     if (!p) return;
     const c = e.target && e.target.dataset ? e.target.dataset.c : '';
@@ -288,7 +290,7 @@
         sw: { x: region.x + region.w, y: region.y }, se: { x: region.x, y: region.y }
       }[c];
       drag = { mode: 'corner', a: anchor };
-    } else if (region && e.target === ui.box) {
+    } else if (region && e.target === ui.box && (region.w !== p.L.vw || region.h !== p.L.vh)) {
       drag = { mode: 'move', p0: { x: p.x, y: p.y }, orig: { ...region } };
     } else {
       drag = { mode: 'new', p0: { x: p.x, y: p.y } };
@@ -317,27 +319,30 @@
   }
 
   // ---- devices and capture --------------------------------------------------------------------------
-  function fillSelect(sel, devs, base) {
+  function fillSelect(sel, devs, base, extra) {
     const prev = sel.value;
-    sel.textContent = '';
-    devs.forEach((d, i) => sel.add(new Option(d.label || (base + ' ' + (i + 1)), d.deviceId)));
+    sel.replaceChildren(new Option('Default ' + base.toLowerCase(), ''));
+    devs.forEach((d, i) => { if (d.deviceId) sel.add(new Option(d.label || (base + ' ' + (i + 1)), d.deviceId)); });
+    if (hasDisplay()) sel.add(new Option(extra.label, extra.value));
     if ([...sel.options].some(o => o.value === prev)) sel.value = prev;
   }
   async function refreshDevices() {
     if (!ui || !navigator.mediaDevices || !navigator.mediaDevices.enumerateDevices) return;
     let list = [];
     try { list = await navigator.mediaDevices.enumerateDevices(); } catch (e) { list = []; }
-    fillSelect(ui.camSel, list.filter(d => d.kind === 'videoinput'), 'Camera');
-    fillSelect(ui.micSel, list.filter(d => d.kind === 'audioinput'), 'Microphone');
+    fillSelect(ui.camSel, list.filter(d => d.kind === 'videoinput'), 'Camera', { label: 'Screen, window or tab (loopback)', value: 'hmp-display' });
+    fillSelect(ui.micSel, list.filter(d => d.kind === 'audioinput'), 'Microphone', { label: 'System audio (loopback)', value: 'hmp-loopback' });
+    if (srcKind() === 'screen' && hasDisplay()) ui.camSel.value = 'hmp-display';
   }
 
   // The onended property (not addEventListener): every browser fires it when the user stops sharing or unplugs a device.
   function attachEnd(stream) {
-    stream.getTracks().forEach(t => { t.onended = onTrackEnded; });
+    stream.getTracks().forEach(t => { t.onended = () => onTrackEnded(stream); });
   }
-  function onTrackEnded() {
+  function onTrackEnded(stream) {
     serial(async () => {
-      if (!capStream) return;
+      if (!capStream || (stream !== capStream && stream !== micStream)) return;
+      closeGlobalHotkey();
       if (isActive()) { await doStop('Recording stopped, because the camera, microphone or screen sharing was turned off.'); return; }
       releaseCapture();
       say('The camera or screen sharing was turned off. Press Start recording to begin again.');
@@ -362,10 +367,11 @@
   function getMic() { return navigator.mediaDevices.getUserMedia({ audio: micConstraint() }); }
 
   // Opens the source. Camera: getUserMedia (+ mic in the same call). Screen: getDisplayMedia (+ mic separately).
-  function requestDisplay() {
+  function requestDisplay(audioOnly = false) {
     return navigator.mediaDevices.getDisplayMedia({
       video: { frameRate: { ideal: fpsVal() } },
-      audio: !!(ui.sysCb.checked && sysAudioOK())
+      audio: audioOnly || loopbackSelected(),
+      systemAudio: 'include'
     });
   }
 
@@ -381,14 +387,15 @@
         C.stopStream(s);
         throw new DOMException('Screen recording was cancelled.', 'AbortError');
       }
-      if (ui.micCb.checked) {
+      if (ui.micCb.checked && !loopbackSelected()) {
         try { m = await getMic(); } catch (e) { C.stopStream(s); throw wrapWhat(e, 'microphone'); }
       }
     } else {
       const video = { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: fps } };
       if (ui.camSel.value) video.deviceId = { ideal: ui.camSel.value };
-      const what = ui.micCb.checked ? 'camera and microphone' : 'camera';
-      try { s = await navigator.mediaDevices.getUserMedia({ video, audio: ui.micCb.checked ? micConstraint() : false }); }
+      const mic = ui.micCb.checked && !loopbackSelected();
+      const what = mic ? 'camera and microphone' : 'camera';
+      try { s = await navigator.mediaDevices.getUserMedia({ video, audio: mic ? micConstraint() : false }); }
       catch (e) { throw wrapWhat(e, what); }
     }
     if (!s || !s.getVideoTracks().length) {
@@ -408,13 +415,20 @@
   }
 
   // Stops every device, the mixer and the crop loop. Safe to call at any time.
-  function releaseCapture() {
+  function releaseRecording() {
     if (cropStop) { cropStop(); cropStop = null; }
-    [capStream, micStream, canvasStream, outStream].forEach(st => C.stopStream(st));
-    capStream = micStream = canvasStream = outStream = null;
-    capKind = '';
+    C.stopStream(canvasStream);
+    canvasStream = outStream = null;
     cropCanvas = cropCtx = null;
-    if (audioCtx) { try { audioCtx.close().catch(() => {}); } catch (e) { /* already closed */ } audioCtx = null; }
+    if (audioCtx) { audioCtx.close().catch(() => {}); audioCtx = null; }
+  }
+
+  function releaseCapture() {
+    releaseRecording();
+    C.stopStream(capStream);
+    C.stopStream(micStream);
+    capStream = micStream = null;
+    capKind = '';
     if (ui) { ui.video.srcObject = null; ui.warn.hidden = true; renderOverlay(); }
   }
 
@@ -513,7 +527,7 @@
     });
   }
 
-  async function doStart(screenRequest) {
+  async function doStart(screenRequest, background = false) {
     const u = ui || buildUI(document.getElementById(DIALOG_ID));
     if (!u) return false;
     if (isActive()) return true;
@@ -544,17 +558,24 @@
 
     const L = layout();
     let rect = null;
-    if (kind === 'screen' && ui.regionCb.checked) {
+    if (ui.regionCb.checked) {
       if (!L) { state = 'idle'; say('Waiting for the picture. Try again in a moment.'); updateUI(); return false; }
       if (!region) { state = 'idle'; say(MSG_DRAG); updateUI(); return false; }
       rect = normRegion(region, L.vw, L.vh);
       if (rect.x === 0 && rect.y === 0 && rect.w === L.vw && rect.h === L.vh) rect = null;
     }
 
+    if (loopbackSelected() && !((kind === 'screen' ? capStream : micStream)?.getAudioTracks().length)) {
+      state = 'idle';
+      say('No system audio was shared. Choose Preview input and enable audio in the sharing dialog.');
+      updateUI();
+      return false;
+    }
+
     const fmt = pickFormat();
     try {
       sink = await C.createSink({ suggestedName: 'video-' + C.stamp() + '.' + fmt.ext, mime: fmt.base, ext: fmt.ext,
-        description: 'Video recording', onWarn: say });
+        description: 'Video recording', skipPicker: background, onWarn: say });
     } catch (e) {
       state = 'idle';
       say(e && e.name === 'AbortError' ? 'No save location was chosen, so nothing was recorded. Press Start recording to try again.' : C.friendlyError(e, 'the video file'));
@@ -564,7 +585,9 @@
 
     try {
       const vTrack = rect ? startCrop(rect, fpsVal()) : capStream.getVideoTracks()[0];
-      const aTracks = [...capStream.getAudioTracks(), ...(micStream ? micStream.getAudioTracks() : [])];
+      const aTracks = loopbackSelected()
+        ? (kind === 'screen' ? capStream : micStream).getAudioTracks()
+        : [...capStream.getAudioTracks(), ...(micStream ? micStream.getAudioTracks() : [])];
       const aTrack = aTracks.length > 1 ? mixAudio(aTracks) : (aTracks[0] || null);
       outStream = new MediaStream(aTrack ? [vTrack, aTrack] : [vTrack]);
       const W = rect ? rect.w : (L ? L.vw : 1280), H = rect ? rect.h : (L ? L.vh : 720);
@@ -626,7 +649,8 @@
     try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) { /* already stopping */ }
     if (recStopped) await Promise.race([recStopped, delay(SAVE_TIMEOUT_MS)]);
     recorder = null;
-    releaseCapture();                       // devices off as soon as recording has stopped
+    if (hotkeyReady && !closing && !note) releaseRecording();
+    else releaseCapture();
     await writeChain;                       // every chunk is on disk before the file is closed
     const s = sink;
     sink = null;
@@ -688,13 +712,14 @@
     if (state !== 'idle') return;
     resultRow(false);
     if (srcKind() === 'camera' && !capStream) await previewCamera();
-    else say(MSG_SCREEN_READY);
+    else say(capStream ? MSG_CAMERA_READY : MSG_SCREEN_READY);
     updateUI();
   }
 
   // Closing the dialog (or leaving the page) stops a recording, keeps what was written, and releases devices.
   async function teardown() {
     closing = true;
+    closeGlobalHotkey();
     try {
       if (isActive()) await doStop();
       if (held) await saveHeld().catch(() => {});
@@ -719,36 +744,51 @@
     });
   }
   function onDeviceChange() {
-    serial(async () => {
-      if (state !== 'idle' || srcKind() !== 'camera') return;
-      releaseCapture();
-      await previewCamera();
-      updateUI();
+    ui.src.value = ui.camSel.value === 'hmp-display' ? 'screen' : 'camera';
+    region = null;
+    previewInput();
+  }
+
+  function previewInput() {
+    if (state !== 'idle' || pendingScreen) return;
+    closeGlobalHotkey();
+    if (srcKind() === 'camera' && !loopbackSelected()) {
+      return serial(async () => { releaseCapture(); await previewCamera(); updateUI(); });
+    }
+    const camera = srcKind() === 'camera';
+    const request = pendingScreen = requestDisplay(camera).then(stream => ({ stream }), error => ({ error }));
+    updateUI();
+    return serial(async () => {
+      let stream;
+      try {
+        const result = await request;
+        stream = result.stream;
+        if (!dlg?.open || camera !== (srcKind() === 'camera')) return;
+        if (result.error) throw result.error;
+        releaseCapture();
+        if (camera) {
+          await acquire('camera');
+          micStream = stream;
+          attachEnd(stream);
+        } else {
+          await acquire('screen', request);
+        }
+        stream = null;
+        say(loopbackSelected() && !(camera ? micStream : capStream).getAudioTracks().length
+          ? 'No system audio was shared. Choose Preview input and enable audio in the sharing dialog.'
+          : 'Preview is ready. Enable Record only a region and drag a rectangle, or record the full picture.');
+      } catch (e) {
+        say(explain(e, camera ? 'system audio' : 'screen'));
+      } finally {
+        C.stopStream(stream);
+        pendingScreen = null;
+        updateUI();
+      }
     });
   }
   function onMicChange() {
     updateUI();
-    serial(async () => {
-      if (state !== 'idle' || !capStream) return;
-      if (capKind === 'camera') { releaseCapture(); await previewCamera(); }
-      else {
-        C.stopStream(micStream); micStream = null;
-        if (ui.micCb.checked) {
-          try { micStream = await getMic(); attachEnd(micStream); }
-          catch (e) { say(explain(wrapWhat(e, 'microphone'), 'microphone')); }
-        }
-      }
-      updateUI();
-    });
-  }
-  function onSysChange() {
-    serial(async () => {
-      if (state === 'idle' && capKind === 'screen') {
-        releaseCapture();
-        say('Press Start recording to share the screen again with the new audio setting.');
-      }
-      updateUI();
-    });
+    if (state === 'idle' && (capStream || loopbackSelected())) previewInput();
   }
   function onRegionToggle() {
     if (ui.regionCb.checked && capStream && !region) say(MSG_DRAG);
@@ -764,9 +804,48 @@
   }
   function onKey(e) {
     if (e.key !== 'F2' || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
-    if (!dlg || !dlg.open || typing(e.target)) return;
+    if (!dlg || !dlg.open || hotkeyReady || typing(e.target)) return;
     e.preventDefault();
     HMPRecVideo.onHotkey();
+  }
+
+  function closeGlobalHotkey() {
+    hotkeyFeed?.close();
+    hotkeyFeed = null;
+    hotkeyReady = false;
+    if (ui) ui.hotkey.textContent = 'Enable global F2';
+  }
+
+  function toggleGlobalHotkey() {
+    if (hotkeyFeed) { closeGlobalHotkey(); return; }
+    if (!capStream || !layout() || (ui.regionCb.checked && !region)) {
+      say('Preview the input and choose the recording area before enabling global F2.');
+      return;
+    }
+    const feed = hotkeyFeed = new EventSource(globalThis.hmpRecordHotkeyURL);
+    ui.hotkey.textContent = 'Connecting global F2…';
+    feed.onmessage = ({ data }) => {
+      if (hotkeyFeed !== feed) return;
+      if (data === 'ready') {
+        hotkeyReady = true;
+        ui.hotkey.textContent = 'Disable global F2';
+        say('Global F2 is ready. It starts and stops recording even when this window is minimized.');
+      } else if (data === 'unavailable') {
+        closeGlobalHotkey();
+        say('Windows could not register F2. It may be in use by another app.');
+      } else if (data === 'toggle' && hotkeyReady && dlg?.open) {
+        serial(() => {
+          if (!hotkeyReady || !dlg?.open) return;
+          if (isActive()) return doStop();
+          if (state === 'idle' && capStream && !held) return doStart(undefined, true);
+        });
+      }
+    };
+    feed.onerror = () => {
+      if (hotkeyFeed !== feed) return;
+      closeGlobalHotkey();
+      say('The desktop hotkey connection ended. Enable global F2 to reconnect.');
+    };
   }
 
   function setCaptureHandle() {

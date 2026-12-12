@@ -101,8 +101,8 @@
     const format = $('rec-audio-format') || mk('select', { id: 'rec-audio-format', 'aria-label': 'File format' }, [
       mk('option', { value: 'compressed', text: 'Compressed (WebM/Opus or MP4/AAC, smallest)' }),
       mk('option', { value: 'wav', text: 'WAV (uncompressed)' })]);
+    const inputRow = mk('p', {}, [mk('label', {}, ['Microphone: ', device])]);
     const micBox = mk('div', { id: 'rec-audio-mic-opts', class: 'rec-audio-opts' }, [
-      mk('p', {}, [mk('label', {}, ['Microphone: ', device])]),
       mk('p', {}, [mk('label', {}, [aec, ' Reduce echo'])]),
       mk('p', {}, [mk('label', {}, [ns, ' Reduce background noise'])]),
       mk('p', {}, [mk('label', {}, [agc, ' Keep the volume steady'])]),
@@ -111,8 +111,8 @@
     const fmtBox = mk('div', { class: 'rec-audio-opts' }, [mk('p', {}, [mk('label', {}, ['File format: ', format])]), fmtHint]);
 
     const hint = $('rec-audio-hint') || mk('p', { id: 'rec-audio-hint', class: 'rec-audio-hint' });
-    if (!hint.isConnected) (source.closest('label') || source).after(hint);
-    row.before(micBox, fmtBox, panel);
+    source.closest('p').hidden = true;
+    row.before(inputRow, hint, micBox, fmtBox, panel);
 
     const saved = mk('p', { id: 'rec-audio-saved', class: 'rec-audio-saved' });
     const where = mk('p', { id: 'rec-audio-where', class: 'rec-audio-hint' });
@@ -132,6 +132,10 @@
     openBtn.addEventListener('click', openInPlayer);
     saveAgainBtn.addEventListener('click', saveAgain);
     again.addEventListener('click', recordAgain);
+    device.addEventListener('change', () => {
+      source.value = device.value === 'hmp-loopback' ? 'loopback' : 'microphone';
+      onSource();
+    });
     source.addEventListener('change', onSource);
     format.addEventListener('change', onFormat);
     dlg.addEventListener('close', closeTool);
@@ -194,13 +198,14 @@
 
   async function refreshDevices() {
     const md = navigator.mediaDevices;
-    if (!ui || !md || !md.enumerateDevices) return;
-    let list;
-    try { list = (await md.enumerateDevices()).filter(d => d.kind === 'audioinput'); } catch { return; }
+    if (!ui || !md) return;
+    let list = [];
+    try { list = (await md.enumerateDevices()).filter(d => d.kind === 'audioinput'); } catch {}
     const keep = ui.device.value;
     ui.device.textContent = '';
     ui.device.append(new Option('Default microphone', ''));
     list.forEach((d, i) => ui.device.append(new Option(d.label || 'Microphone ' + (i + 1), d.deviceId)));
+    if (md.getDisplayMedia) ui.device.append(new Option('System audio (loopback)', 'hmp-loopback'));
     ui.device.value = [...ui.device.options].some(o => o.value === keep) ? keep : '';
   }
 
@@ -261,7 +266,7 @@
 
   // Computer sound: ask for a tab/screen with audio, drop the video part, keep only the audio track.
   async function getShared() {
-    const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+    const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true, systemAudio: 'include' });
     stream.getVideoTracks().forEach(t => { t.stop(); stream.removeTrack(t); });
     if (!stream.getAudioTracks().length) { H().stopStream(stream); throw NOSOUND; }
     return stream;
