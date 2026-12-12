@@ -1,0 +1,645 @@
+/* HMP Web - "Record audio" tool. Plain browser JS: no modules, no build step.
+ * SPDX-License-Identifier: MIT OR Beerware
+ * Needs hmp-rec-common.js (globalThis.HMPRecCommon) loaded first, and the #dlg-rec-audio shell from index_dev.html.
+ * Nothing is uploaded. The recording is written to a local file while it is made (picker, else browser storage,
+ * else memory as a last resort), so memory use stays small for long recordings.
+ */
+(() => {
+  'use strict';
+  const ID = 'rec-audio';
+  const MIMES = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus', 'audio/mp4;codecs=mp4a.40.2', 'audio/mp4'];
+  const WAV_LIMIT = 4000000000;        // WAV sizes are 32-bit; stop well before 4 GB
+  const MEM_WARN = 200 * 1024 * 1024;  // only the last-resort in-memory WAV path uses this
+  const READY = 'Press Start to record. Nothing is uploaded: the file is saved on this computer while you record.';
+  const NO_SOUND = 'No sound was shared. In the sharing window choose a tab or screen and tick Share audio.';
+  const QUIET = { quiet: true }, NOSOUND = { nosound: true };
+  // AudioWorklet that turns the input into interleaved 16-bit PCM in batches of 4096 frames.
+  const WORKLET_SRC = `
+    const BATCH = 4096;
+    class HmpRecPcm extends AudioWorkletProcessor {
+      constructor() {
+        super();
+        this.ch = 0; this.buf = null; this.fill = 0; this.paused = false;
+        this.port.onmessage = e => {
+          const d = e.data || {};
+          if ('paused' in d) { if (d.paused) this.flush(); this.paused = !!d.paused; }
+          if (d.stop) { this.flush(); this.paused = true; this.port.postMessage({ done: true }); }
+        };
+      }
+      flush() {
+        if (this.buf && this.fill > 0) {
+          const out = this.buf.slice(0, this.fill);
+          this.port.postMessage({ ch: this.ch, pcm: out.buffer }, [out.buffer]);
+        }
+        this.fill = 0;
+      }
+      process(inputs) {
+        const inp = inputs[0];
+        if (this.paused || !inp || !inp.length || !inp[0] || !inp[0].length) return true;
+        const ch = inp.length, len = inp[0].length;
+        if (ch !== this.ch || !this.buf) { this.flush(); this.ch = ch; this.buf = new Int16Array(BATCH * ch); this.fill = 0; }
+        for (let i = 0; i < len; i++) {
+          for (let c = 0; c < ch; c++) {
+            let s = inp[c][i]; s = s > 1 ? 1 : s < -1 ? -1 : s;
+            this.buf[this.fill++] = s < 0 ? s * 32768 : s * 32767;
+          }
+          if (this.fill >= this.buf.length) this.flush();
+        }
+        return true;
+      }
+    }
+    registerProcessor('hmp-rec-pcm', HmpRecPcm);
+  `;
+
+  const $ = id => document.getElementById(id);
+  const H = () => globalThis.HMPRecCommon;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const extOf = m => /ogg/.test(m) ? 'ogg' : /mp4/.test(m) ? 'm4a' : 'webm';
+
+  let ui = null;            // element references, built once
+  let st = 'idle';          // idle | starting | recording | paused | finishing | done
+  let S = null;             // the live recording session
+  let lastRes = null;       // the finished file, kept until "Record again" or the page is left
+  let canRecord = false;
+  let cancelStart = false;  // dialog closed while Start was still waiting for a picker or permission
+
+  // Small element builder: attrs {text, true => boolean attribute, false/null => omitted}.
+  function mk(tag, attrs, kids) {
+    const e = document.createElement(tag);
+    for (const k of Object.keys(attrs || {})) {
+      const v = attrs[k];
+      if (k === 'text') e.textContent = v;
+      else if (v === true) e.setAttribute(k, '');
+      else if (v !== false && v != null) e.setAttribute(k, v);
+    }
+    for (const c of kids || []) e.append(c);
+    return e;
+  }
+
+  // Adds whatever the shell does not already provide. Existing elements with our ids are reused.
+  function ensureUI() {
+    if (ui) return true;
+    const dlg = $('dlg-rec-audio'), start = $('rec-audio-start'), status = $('rec-audio-status'), source = $('rec-audio-source');
+    if (!dlg || !start || !status || !source) return false;
+    const row = start.parentElement;
+    let pause = $('rec-audio-pause'), stop = $('rec-audio-stop');
+    if (!pause) {
+      pause = mk('button', { id: 'rec-audio-pause', type: 'button', disabled: true, text: 'Pause' });
+      if (stop) stop.before(pause); else row.append(pause);
+    }
+    if (!stop) { stop = mk('button', { id: 'rec-audio-stop', type: 'button', disabled: true, text: 'Stop' }); row.append(stop); }
+
+    const time = $('rec-audio-time') || mk('strong', { id: 'rec-audio-time', text: '0:00' });
+    const size = $('rec-audio-size') || mk('span', { id: 'rec-audio-size' });
+    const meter = $('rec-audio-meter') || mk('meter', { id: 'rec-audio-meter', min: 0, max: 1, low: 0.6, high: 0.85, optimum: 0.4, value: 0, 'aria-label': 'Input level' });
+    const panel = mk('div', { class: 'rec-audio-panel' }, [mk('p', {}, [time, ' ', size]), mk('p', {}, ['Input level: ', meter])]);
+
+    const device = $('rec-audio-device') || mk('select', { id: 'rec-audio-device', 'aria-label': 'Microphone' });
+    const aec = $('rec-audio-aec') || mk('input', { type: 'checkbox', id: 'rec-audio-aec' });
+    const ns = $('rec-audio-ns') || mk('input', { type: 'checkbox', id: 'rec-audio-ns' });
+    const agc = $('rec-audio-agc') || mk('input', { type: 'checkbox', id: 'rec-audio-agc' });
+    const format = $('rec-audio-format') || mk('select', { id: 'rec-audio-format', 'aria-label': 'File format' }, [
+      mk('option', { value: 'compressed', text: 'Compressed (WebM/Opus or MP4/AAC, smallest)' }),
+      mk('option', { value: 'wav', text: 'WAV (uncompressed)' })]);
+    const micBox = mk('div', { id: 'rec-audio-mic-opts', class: 'rec-audio-opts' }, [
+      mk('p', {}, [mk('label', {}, ['Microphone: ', device])]),
+      mk('p', {}, [mk('label', {}, [aec, ' Reduce echo'])]),
+      mk('p', {}, [mk('label', {}, [ns, ' Reduce background noise'])]),
+      mk('p', {}, [mk('label', {}, [agc, ' Keep the volume steady'])]),
+      mk('p', { class: 'rec-audio-hint', text: 'All three are off by default, which keeps music natural. Turn one on only if speech is hard to hear or the room is noisy.' })]);
+    const fmtHint = mk('p', { id: 'rec-audio-format-hint', class: 'rec-audio-hint' });
+    const fmtBox = mk('div', { class: 'rec-audio-opts' }, [mk('p', {}, [mk('label', {}, ['File format: ', format])]), fmtHint]);
+
+    const hint = $('rec-audio-hint') || mk('p', { id: 'rec-audio-hint', class: 'rec-audio-hint' });
+    if (!hint.isConnected) (source.closest('label') || source).after(hint);
+    row.before(micBox, fmtBox, panel);
+
+    const saved = mk('p', { id: 'rec-audio-saved', class: 'rec-audio-saved' });
+    const where = mk('p', { id: 'rec-audio-where', class: 'rec-audio-hint' });
+    const openBtn = mk('button', { id: 'rec-audio-open', type: 'button', text: 'Open in player' });
+    const saveAgainBtn = mk('button', { id: 'rec-audio-save-again', type: 'button', text: 'Save again', hidden: true });
+    const again = mk('button', { id: 'rec-audio-again', type: 'button', text: 'Record again' });
+    const result = mk('div', { id: 'rec-audio-result', class: 'rec-audio-result', hidden: true },
+      [saved, where, mk('p', {}, [openBtn, ' ', saveAgainBtn, ' ', again])]);
+    status.after(result);
+
+    ui = { dlg, start, pause, stop, source, status, time, size, meter, device, aec, ns, agc, format, fmtHint, hint,
+      micBox, saved, where, openBtn, saveAgainBtn, again, result };
+
+    start.addEventListener('click', startRec);
+    pause.addEventListener('click', togglePause);
+    stop.addEventListener('click', () => stopRecording('button'));
+    openBtn.addEventListener('click', openInPlayer);
+    saveAgainBtn.addEventListener('click', saveAgain);
+    again.addEventListener('click', recordAgain);
+    source.addEventListener('change', onSource);
+    format.addEventListener('change', onFormat);
+    dlg.addEventListener('close', closeTool);
+    if (navigator.mediaDevices && navigator.mediaDevices.addEventListener) {
+      navigator.mediaDevices.addEventListener('devicechange', () => { if (dlg.open) refreshDevices(); });
+    }
+    if (!$('rec-audio-style')) {
+      document.head.append(mk('style', { id: 'rec-audio-style', text: '.rec-audio-panel meter{width:100%;height:1.2em}.rec-audio-hint{font-size:90%;color:#555;margin:.2em 0}.rec-audio-opts p{margin:.35em 0}.rec-audio-saved{font-weight:bold;margin:.3em 0}.rec-audio-result{margin-top:.5em}.rec-audio-warn{color:#8a4b00}' }));
+    }
+    onSource(); onFormat();
+    return true;
+  }
+
+  function say(msg, kind) {
+    ui.status.textContent = msg;
+    ui.status.classList.toggle('rec-audio-warn', kind === 'warn');
+  }
+
+  function setState(s) {
+    st = s;
+    const live = s === 'recording' || s === 'paused', locked = s === 'starting' || s === 'finishing' || live;
+    ui.start.disabled = locked || s === 'done' || !canRecord;
+    ui.pause.disabled = !live;
+    ui.pause.textContent = s === 'paused' ? 'Resume' : 'Pause';
+    ui.stop.disabled = !live;
+    for (const c of [ui.source, ui.format, ui.device, ui.aec, ui.ns, ui.agc]) c.disabled = locked;
+    ui.result.hidden = s !== 'done';
+  }
+
+  function onSource() {
+    const mic = ui.source.value !== 'loopback';
+    ui.micBox.hidden = !mic;
+    ui.hint.textContent = mic
+      ? 'Records from a microphone connected to this computer.'
+      : 'Records the sound this computer plays, for example a video or music in a browser tab. Works best in Chrome or Edge on a computer. Firefox and phones usually cannot share computer sound.';
+  }
+
+  function onFormat() {
+    ui.fmtHint.textContent = ui.format.value === 'wav'
+      ? 'Keeps every detail, but makes big files (about 6 to 12 MB per minute).'
+      : 'Makes small files that are good for speech and most music.';
+  }
+
+  function checkSupport() {
+    const md = navigator.mediaDevices || {};
+    canRecord = !!(md.getUserMedia && (globalThis.AudioContext || globalThis.webkitAudioContext));
+    const loop = [...ui.source.options].find(o => o.value === 'loopback');
+    if (loop) {
+      const can = !!md.getDisplayMedia;
+      loop.disabled = !can;
+      loop.textContent = can ? 'Computer sound' : 'Computer sound (not available in this browser)';
+      if (!can && ui.source.value === 'loopback') ui.source.value = 'microphone';
+    }
+    const comp = [...ui.format.options].find(o => o.value === 'compressed');
+    if (comp) comp.disabled = !globalThis.MediaRecorder;
+    if (!globalThis.MediaRecorder) ui.format.value = 'wav';
+    onSource(); onFormat();
+    if (!canRecord) say('Recording is not possible in this browser. Please use a recent Chrome, Edge or Firefox, on a secure (https) page.', 'warn');
+  }
+
+  async function refreshDevices() {
+    const md = navigator.mediaDevices;
+    if (!ui || !md || !md.enumerateDevices) return;
+    let list;
+    try { list = (await md.enumerateDevices()).filter(d => d.kind === 'audioinput'); } catch { return; }
+    const keep = ui.device.value;
+    ui.device.textContent = '';
+    ui.device.append(new Option('Default microphone', ''));
+    list.forEach((d, i) => ui.device.append(new Option(d.label || 'Microphone ' + (i + 1), d.deviceId)));
+    ui.device.value = [...ui.device.options].some(o => o.value === keep) ? keep : '';
+  }
+
+  function openTool() {
+    if (!ensureUI()) return;
+    if (!ui.dlg.open) { try { ui.dlg.showModal(); } catch { /* already shown */ } }
+    if (!H()) {
+      say('Recording could not start because a helper file did not load. Reload the page and try again.', 'warn');
+      setState(st);
+      return;
+    }
+    checkSupport();
+    refreshDevices();
+    if (st === 'idle' && canRecord) say(READY);
+    setState(st);
+  }
+
+  // Called when the dialog closes (Close button, Escape, or the tool registry).
+  function closeTool() {
+    if (st === 'starting') { cancelStart = true; return; }
+    if (st === 'recording' || st === 'paused') stopRecording('closed');
+  }
+
+  function elapsedMs() {
+    const s = S;
+    return s ? s.acc + (s.seg ? performance.now() - s.seg : 0) : 0;
+  }
+
+  function levelNow() {
+    const s = S;
+    if (!s || !s.an) return 0;
+    if (!s.fbuf) s.fbuf = new Float32Array(s.an.fftSize);
+    s.an.getFloatTimeDomainData(s.fbuf);
+    let sum = 0;
+    for (let i = 0; i < s.fbuf.length; i++) sum += s.fbuf[i] * s.fbuf[i];
+    return Math.min(1, Math.sqrt(sum / s.fbuf.length) * 3);
+  }
+
+  function tick() {
+    const s = S;
+    if (!s || !ui) return;
+    ui.time.textContent = H().fmtTime(elapsedMs() / 1000);
+    ui.size.textContent = s.bytes ? ' Saved so far: ' + H().fmtSize(s.bytes) : '';
+    ui.meter.value = levelNow();
+  }
+
+  function fmtOf(s) {
+    if (s.fmt === 'wav') { s.ext = 'wav'; s.mime = 'audio/wav'; }
+    else { s.mime = s.pick || 'audio/webm'; s.ext = extOf(s.mime); }
+    s.name = 'recording-' + H().stamp() + '.' + s.ext;
+  }
+
+  function micConstraints() {
+    const audio = { echoCancellation: !!ui.aec.checked, noiseSuppression: !!ui.ns.checked, autoGainControl: !!ui.agc.checked };
+    if (ui.device.value) audio.deviceId = { ideal: ui.device.value };
+    return { audio };
+  }
+
+  // Computer sound: ask for a tab/screen with audio, drop the video part, keep only the audio track.
+  async function getShared() {
+    const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+    stream.getVideoTracks().forEach(t => { t.stop(); stream.removeTrack(t); });
+    if (!stream.getAudioTracks().length) { H().stopStream(stream); throw NOSOUND; }
+    return stream;
+  }
+
+  function startError(e, phase) {
+    const n = e && e.name;
+    if (phase === 'save' && n === 'AbortError') return 'Saving was cancelled. Nothing has been recorded. Press Start to try again.';
+    if (phase === 'share' && (n === 'NotAllowedError' || n === 'AbortError')) return 'Sharing was cancelled. Press Start to try again, then choose a tab or screen and tick Share audio.';
+    return H().friendlyError(e, phase === 'share' ? 'the shared sound' : phase === 'mic' ? 'the microphone' : 'the recording');
+  }
+
+  function checkCancel() { if (cancelStart) throw QUIET; }
+
+  async function startRec() {
+    if (!ensureUI() || st !== 'idle' || !canRecord) return;
+    cancelStart = false;
+    lastRes = null;
+    setState('starting');
+    say('Getting ready. If a window asks for permission, please choose Allow.');
+    const loopback = ui.source.value === 'loopback';
+    const fmt = ui.format.value === 'wav' ? 'wav' : 'compressed';
+    let note = '';
+    const s = {
+      fmt, pick: fmt === 'compressed' ? H().pickMime(MIMES) : '', ext: 'wav', mime: 'audio/wav', name: '',
+      acc: 0, seg: 0, bytes: 0, chan: 0, rate: 0, chain: Promise.resolve(), werr: null, doneFn: null, closed: false,
+      sink: null, stream: null, ctx: null, rec: null, wk: null, sp: null, src: null, an: null, gain: null,
+      timer: 0, paused: false, fbuf: null, started: false
+    };
+    if (fmt === 'compressed' && !globalThis.MediaRecorder) {
+      s.fmt = 'wav';
+      note = 'Compressed recording is not possible here, so this one is saved as WAV. ';
+    }
+    fmtOf(s);
+    S = s;
+    let phase = 'share';
+    try {
+      if (loopback) {
+        s.stream = await getShared();
+        checkCancel();
+      }
+      phase = 'save';
+      s.sink = s.fmt === 'wav' ? await openWavSink(s.name)
+        : await H().createSink({ suggestedName: s.name, mime: s.mime, ext: s.ext, description: 'Audio recording', onWarn: w => say(w, 'warn') });
+      checkCancel();
+      if (!loopback) {
+        phase = 'mic';
+        s.stream = await navigator.mediaDevices.getUserMedia(micConstraints());
+        checkCancel();
+      }
+      phase = 'go';
+      note = (await beginCapture(s)) || note;
+      checkCancel();
+      s.started = true;
+      s.seg = performance.now();
+      s.timer = setInterval(tick, 200);
+      setState('recording');
+      say(note + 'Recording. Press Pause or Stop when you are done.');
+    } catch (e) {
+      releaseSession(s);
+      if (s.sink && !s.started) { try { await s.sink.abort(); } catch { /* nothing more to do */ } }
+      S = null;
+      setState('idle');
+      if (e === NOSOUND) say(NO_SOUND, 'warn');
+      else if (e !== QUIET) say(startError(e, phase), 'warn');
+    }
+  }
+
+  // Builds the audio graph, then starts the MediaRecorder (compressed) or the PCM capture (WAV).
+  async function beginCapture(s) {
+    let note = '';
+    const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
+    s.ctx = new AC();
+    s.rate = s.ctx.sampleRate;
+    if (s.ctx.state !== 'running') await Promise.race([s.ctx.resume().catch(() => {}), sleep(1500)]);  // never block Start on audio
+    s.src = s.ctx.createMediaStreamSource(s.stream);
+    s.an = s.ctx.createAnalyser();
+    s.an.fftSize = 1024;
+    s.gain = s.ctx.createGain();
+    s.gain.gain.value = 0;  // silent link to the output keeps the graph running without any sound
+    s.src.connect(s.an);
+    s.an.connect(s.gain);
+    s.gain.connect(s.ctx.destination);
+    if (s.fmt === 'compressed') {
+      try {
+        s.rec = new MediaRecorder(s.stream, s.pick ? { mimeType: s.pick } : undefined);
+        s.rec.ondataavailable = e => { if (e.data && e.data.size) { s.bytes += e.data.size; enqueue(s, () => s.sink.write(e.data)); } };
+        s.rec.onerror = () => stopRecording('error');
+        s.rec.start(1000);
+      } catch {
+        // This browser will not record compressed audio here: switch to WAV so the recording still happens.
+        s.rec = null;
+        s.fmt = 'wav';
+        try { await s.sink.abort(); } catch { /* ignore */ }
+        fmtOf(s);
+        s.sink = await openWavSink(s.name);
+        note = 'Compressed recording is not possible here, so this one is saved as WAV. ';
+      }
+    }
+    if (s.fmt === 'wav') await attachPcm(s);
+    s.stream.getTracks().forEach(t => t.addEventListener('ended', () => {
+      if (S === s && (st === 'recording' || st === 'paused')) stopRecording('ended');
+    }));
+    return note;
+  }
+
+  async function attachPcm(s) {
+    try {
+      if (!s.ctx.audioWorklet || !globalThis.AudioWorkletNode) throw new Error('no audio worklet');
+      const url = URL.createObjectURL(new Blob([WORKLET_SRC], { type: 'text/javascript' }));
+      try { await s.ctx.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
+      s.wk = new AudioWorkletNode(s.ctx, 'hmp-rec-pcm', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+      s.wk.port.onmessage = m => onPcm(s, m.data);
+      s.src.connect(s.wk);
+      s.wk.connect(s.gain);
+    } catch {
+      // Fallback for browsers without AudioWorklet: ScriptProcessorNode (deprecated, but works everywhere).
+      const tr = s.stream.getAudioTracks()[0];
+      const nch = Math.min(2, (tr && tr.getSettings && tr.getSettings().channelCount) || 1);
+      s.sp = s.ctx.createScriptProcessor(4096, nch, nch);
+      s.sp.onaudioprocess = e => {
+        if (s.paused || s.closed) return;
+        const ib = e.inputBuffer, ch = ib.numberOfChannels, len = ib.length;
+        const out = new Int16Array(len * ch), data = [];
+        for (let c = 0; c < ch; c++) data.push(ib.getChannelData(c));
+        let k = 0;
+        for (let i = 0; i < len; i++) {
+          for (let c = 0; c < ch; c++) {
+            const v = Math.max(-1, Math.min(1, data[c][i]));
+            out[k++] = v < 0 ? v * 32768 : v * 32767;
+          }
+        }
+        if (ch) onPcm(s, { ch, pcm: out.buffer });
+      };
+      s.src.connect(s.sp);
+      s.sp.connect(s.gain);
+    }
+  }
+
+  function onPcm(s, d) {
+    if (d.done) { if (s.doneFn) s.doneFn(); return; }
+    if (s.closed || !d.pcm || !d.pcm.byteLength) return;
+    if (!s.chan) s.chan = d.ch;
+    if (d.ch !== s.chan) return;
+    s.bytes += d.pcm.byteLength;
+    enqueue(s, () => s.sink.write(d.pcm));
+    if (s.bytes > WAV_LIMIT && S === s) stopRecording('limit');
+  }
+
+  // Writes happen one after another, in order. A failed write (for example a full disk) stops the recording
+  // but keeps everything written so far.
+  function enqueue(s, fn) {
+    s.chain = s.chain.then(() => (s.werr ? null : fn())).catch(e => {
+      if (!s.werr) s.werr = e;
+      if (S === s && (st === 'recording' || st === 'paused')) stopRecording('write');
+    });
+  }
+
+  function togglePause() {
+    const s = S;
+    if (!s) return;
+    if (st === 'recording') {
+      s.acc = elapsedMs();
+      s.seg = 0;
+      s.paused = true;
+      try { if (s.rec) s.rec.pause(); } catch { /* already paused */ }
+      if (s.wk) s.wk.port.postMessage({ paused: true });
+      setState('paused');
+      say('Paused. Press Resume to continue, or Stop to finish.');
+    } else if (st === 'paused') {
+      s.paused = false;
+      s.seg = performance.now();
+      try { if (s.rec) s.rec.resume(); } catch { /* not paused */ }
+      if (s.wk) s.wk.port.postMessage({ paused: false });
+      setState('recording');
+      say('Recording. Press Pause or Stop when you are done.');
+    }
+  }
+
+  function endText(reason, werr) {
+    if (reason === 'ended') return 'The sound stopped or sharing ended, so the recording finished here. Everything up to this point is saved.';
+    if (reason === 'limit') return 'The WAV file reached its size limit (about 4 GB) and was saved. Choose Compressed for longer recordings.';
+    if (reason === 'error') return 'Recording stopped unexpectedly. Everything up to this point is saved.';
+    if (reason === 'write') return 'Recording stopped: ' + H().friendlyError(werr, 'the recording') + ' Everything up to this point is saved.';
+    return 'Recording saved.';
+  }
+
+  // Stops capture, releases the devices, then finishes the file. Data written so far always stays.
+  async function stopRecording(reason) {
+    const s = S;
+    if (!s || (st !== 'recording' && st !== 'paused')) return;
+    s.acc = elapsedMs();
+    s.seg = 0;
+    clearInterval(s.timer);
+    setState('finishing');
+    say('Saving the file. Please wait a moment...');
+    try {
+      if (s.rec && s.rec.state !== 'inactive') {
+        const stopped = new Promise(r => s.rec.addEventListener('stop', r, { once: true }));
+        s.rec.stop();
+        await Promise.race([stopped, sleep(4000)]);
+      }
+      if (s.wk) {
+        const drained = new Promise(r => { s.doneFn = r; });
+        s.wk.port.postMessage({ stop: true });
+        await Promise.race([drained, sleep(3000)]);
+      }
+    } catch { /* keep whatever was written */ }
+    s.closed = true;
+    try { await s.chain; } catch { /* ignore */ }
+    releaseSession(s);
+    let res;
+    try {
+      res = s.fmt === 'wav' ? await s.sink.finish(n => wavHeader(n, s.rate, s.chan || 1)) : await s.sink.finish();
+    } catch (e) {
+      S = null;
+      setState('idle');
+      say('The recording could not be saved completely. ' + H().friendlyError(e, 'the recording'), 'warn');
+      return;
+    }
+    S = null;
+    lastRes = { file: res.file, name: res.name, size: res.size, where: res.where, ext: s.ext, mime: s.mime };
+    showResult();
+    setState('done');
+    say(endText(reason, s.werr));
+  }
+
+  function releaseSession(s) {
+    clearInterval(s.timer);
+    H().stopStream(s.stream);
+    try { if (s.wk) { s.wk.port.onmessage = null; s.wk.disconnect(); } } catch { /* ignore */ }
+    try { if (s.sp) { s.sp.onaudioprocess = null; s.sp.disconnect(); } } catch { /* ignore */ }
+    try { if (s.src) s.src.disconnect(); if (s.an) s.an.disconnect(); if (s.gain) s.gain.disconnect(); } catch { /* ignore */ }
+    try { if (s.ctx && s.ctx.state !== 'closed') s.ctx.close(); } catch { /* ignore */ }
+  }
+
+  function showResult() {
+    const r = lastRes;
+    ui.saved.textContent = 'Saved: ' + r.name + ' (' + H().fmtSize(r.size) + ')';
+    ui.where.textContent = r.where === 'disk'
+      ? 'It was saved to the place you chose.'
+      : 'Your browser downloaded the file. Look in your Downloads folder.';
+    ui.saveAgainBtn.hidden = !(r.where !== 'disk' && typeof globalThis.showSaveFilePicker === 'function');
+  }
+
+  async function saveAgain() {
+    const r = lastRes;
+    if (!r) return;
+    const type = (r.file.type || r.mime || 'application/octet-stream').split(';')[0];
+    try {
+      const got = await H().saveBlob(new File([r.file], r.name, { type }), r.name, r.ext, 'Audio recording');
+      if (!got) { say('Saving was cancelled. Your recording is still here: choose Save again.', 'warn'); return; }
+      r.name = got.name; r.size = got.size; r.where = got.where;
+      showResult();
+      say(got.where === 'disk' ? 'Saved to the place you chose.' : 'Your browser downloaded the file. Look in your Downloads folder.');
+    } catch (e) {
+      say(H().friendlyError(e, 'the file'), 'warn');
+    }
+  }
+
+  function openInPlayer() {
+    if (!lastRes) return;
+    const hm = globalThis.hmpTools;
+    if (!hm || typeof hm.openFile !== 'function') { say('The player is not ready yet. Reload the page and try again.', 'warn'); return; }
+    try { hm.openFile(lastRes.file); } catch { say('The player could not open this file. The recording is still saved.', 'warn'); return; }
+    if (ui.dlg.open) ui.dlg.close();
+  }
+
+  function recordAgain() {
+    if (st !== 'done') return;
+    lastRes = null;
+    ui.time.textContent = '0:00';
+    ui.size.textContent = '';
+    ui.meter.value = 0;
+    setState('idle');
+    say(READY);
+  }
+
+  // ---- Storage sinks for WAV (the shared helper cannot patch the header, so WAV has its own sink) ----
+
+  // 16-bit PCM WAV header for `data` bytes of samples.
+  function wavHeader(data, rate, ch) {
+    const b = new ArrayBuffer(44), v = new DataView(b);
+    const tag = (o, t) => { for (let i = 0; i < 4; i++) v.setUint8(o + i, t.charCodeAt(i)); };
+    tag(0, 'RIFF'); v.setUint32(4, 36 + data, true); tag(8, 'WAVE'); tag(12, 'fmt ');
+    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, ch, true);
+    v.setUint32(24, rate, true); v.setUint32(28, rate * ch * 2, true);
+    v.setUint16(32, ch * 2, true); v.setUint16(34, 16, true);
+    tag(36, 'data'); v.setUint32(40, data, true);
+    return new Uint8Array(b);
+  }
+
+  // Returns an object with write(ArrayBuffer), finish(makeHeader) -> {file,name,size,where}, abort().
+  // Preference: save picker (header patched in place at the end), else browser storage (header added when
+  // finishing, so the file is never rewritten), else memory (last resort, warned above 200 MB).
+  async function openWavSink(name) {
+    if (typeof globalThis.showSaveFilePicker === 'function') {
+      try {
+        const h = await showSaveFilePicker({ suggestedName: name, types: [{ description: 'WAV audio', accept: { 'audio/wav': ['.wav'] } }] });
+        const w = await h.createWritable();
+        await w.write(new Uint8Array(44));  // placeholder header, rewritten with the real sizes at the end
+        let bytes = 0;
+        return {
+          where: 'disk',
+          write: async buf => { await w.write(buf); bytes += buf.byteLength; },
+          finish: async mkHeader => {
+            await w.write({ type: 'write', position: 0, data: mkHeader(bytes) });
+            await w.close();
+            const file = await h.getFile();
+            return { file, name: h.name, size: file.size, where: 'disk' };
+          },
+          abort: async () => { try { await w.abort(); } catch { /* nothing to undo */ } }
+        };
+      } catch (e) {
+        if (e && e.name === 'AbortError') throw e;  // the user cancelled: the caller reports it
+        // any other picker problem: fall through to browser storage
+      }
+    }
+    if (navigator.storage && navigator.storage.getDirectory) {
+      try {
+        const dir = await navigator.storage.getDirectory();
+        const fh = await dir.getFileHandle('hmp-rec-' + H().stamp() + '-' + Math.random().toString(36).slice(2, 8) + '.pcm', { create: true });
+        const w = await fh.createWritable();
+        let bytes = 0;
+        return {
+          where: 'browser',
+          write: async buf => { await w.write(buf); bytes += buf.byteLength; },
+          finish: async mkHeader => {
+            await w.close();
+            const pcm = await fh.getFile();
+            const file = new File([mkHeader(bytes), pcm], name, { type: 'audio/wav' });
+            H().download(file);
+            return { file, name, size: file.size, where: 'download' };
+          },
+          abort: async () => { try { await w.abort(); } catch { /* nothing to undo */ } }
+        };
+      } catch { /* no browser storage here: use memory */ }
+    }
+    const parts = [];
+    let bytes = 0, warned = false;
+    return {
+      where: 'memory',
+      write: async buf => {
+        parts.push(buf);
+        bytes += buf.byteLength;
+        if (!warned && bytes > MEM_WARN) {
+          warned = true;
+          say('This recording is getting large (' + H().fmtSize(bytes) + ') and is held in memory. Stop soon to save it.', 'warn');
+        }
+      },
+      finish: async mkHeader => {
+        const file = new File([mkHeader(bytes), ...parts], name, { type: 'audio/wav' });
+        H().download(file);
+        return { file, name, size: file.size, where: 'download' };
+      },
+      abort: async () => { parts.length = 0; }
+    };
+  }
+
+  // Releases everything the page holds for this session: called on dialog close and when the page is left.
+  function leaveSafely() {
+    if (st === 'recording' || st === 'paused') stopRecording('closed');
+  }
+
+  let boots = 0;
+  function boot() {
+    const hm = globalThis.hmpTools;
+    if (!hm || typeof hm.register !== 'function') {
+      if (++boots < 40) setTimeout(boot, 150);
+      return;
+    }
+    hm.register(ID, { open: openTool, close: closeTool });
+    ensureUI();
+    window.addEventListener('pagehide', leaveSafely);
+    window.addEventListener('beforeunload', e => {
+      if (st === 'recording' || st === 'paused') { e.preventDefault(); e.returnValue = ''; }
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
