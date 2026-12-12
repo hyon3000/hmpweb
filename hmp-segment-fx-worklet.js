@@ -1,12 +1,12 @@
 
 class HmpMidiFx extends AudioWorkletProcessor{
- constructor(){super();const n=this.n=2048,h=this.h=1024;this.amount=0;this.eq=null;
+ constructor(options){super();const n=this.n=2048,h=this.h=1024;this.amount=0;this.eq=null;
   this.win=new Float32Array(n);for(let i=0;i<n;i++)this.win[i]=Math.sin(Math.PI*(i+.5)/n);
   this.cs=new Float32Array(n/2);this.sn=new Float32Array(n/2);for(let i=0;i<n/2;i++){this.cs[i]=Math.cos(2*Math.PI*i/n);this.sn[i]=-Math.sin(2*Math.PI*i/n);}
   this.rev=new Uint32Array(n);for(let i=0,j=0;i<n;i++){this.rev[i]=j;let b=n>>1;while(b&&(j&b)){j^=b;b>>=1;}j^=b;}
   this.re=new Float32Array(n);this.im=new Float32Array(n);this.vals=new Float32Array(48);
   this.reset();
-  this.active=false;this.port.onmessage=e=>{const d=e.data;if('amount' in d)this.amount=d.amount;if('eq' in d)this.eq=d.eq;if('active' in d)this.active=d.active;if(d.reset)this.reset();};
+  Object.assign(this,{active:false},options?.processorOptions);this.port.onmessage=e=>{const d=e.data;if('amount' in d)this.amount=d.amount;if('eq' in d)this.eq=d.eq;if('active' in d)this.active=d.active;if(d.reset)this.reset();};
  }
  reset(){const h=this.h;this.fill=0;this.frame=0;
   this.ch=[0,1].map(()=>({prev:new Float32Array(h),next:new Float32Array(h),tail:new Float32Array(h),gain:new Float32Array(h+1).fill(1),hist:Array.from({length:48},()=>new Float32Array(h+1)),histN:0,histI:0,floor:null,quiet:new Float32Array(h+1)}));

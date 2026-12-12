@@ -44,7 +44,7 @@ button[hidden]{display:none!important}</style><script src="./visual-viewers/vend
 <script src="./visual-viewers/image-viewer.js"></script>
 <script src="./visual-viewers/cad-viewer.js"></script>
 <script src="./hmp-segment-source.js"></script>
-<script src="./hmp-v120-stretch.js"></script>
+<script src="./hmp-v120-stretch.js"></script><script src="./hmp-video-color.js"></script>
 <script src="./hmp-window-engine.js"></script>
 <script src="./hmp-window-analysis.js"></script>
 <script src="./hmp-window-ai.js"></script>
@@ -87,7 +87,7 @@ button[hidden]{display:none!important}</style><script src="./visual-viewers/vend
         <label id="ed-source-time-row" hidden>Source preview time (s)
           <input type="range" id="ed-source-time" min="0" max="1" step="0.01" value="0">
         </label>
-        <p id="ed-source-help" class="ed-dim" hidden>Drag a rectangle on the source to crop it.</p>
+        <p id="ed-source-help" class="ed-dim" hidden>Draw a crop rectangle, or drag any of its four edges.</p>
       </section>
       <section class="ed-panel" aria-label="Output preview">
         <div class="ed-panel-head">
@@ -109,9 +109,20 @@ button[hidden]{display:none!important}</style><script src="./visual-viewers/vend
         <h3>Selected clip</h3>
         <p id="ed-clip-name"></p>
         <div id="ed-clip-settings" hidden>
+          <div id="ed-opacity-controls" data-ed-visual>
+            <label for="ed-opacity">Opacity (%)</label>
+            <div class="ed-opacity-inputs">
+              <input id="ed-opacity-slider" type="range" min="0" max="100" step="0.1" value="100" aria-label="Opacity slider" data-ed-mutate>
+              <input id="ed-opacity" type="number" min="0" max="100" step="any" value="100" data-ed-mutate>
+            </div>
+          </div>
           <div class="ed-fields">
             <label>Timeline start (s) <input id="ed-start" type="number" min="0" step="0.01" data-ed-field="start" data-ed-mutate></label>
-            <label id="ed-volume-label">Volume (%) <input id="ed-volume" type="number" min="0" max="200" step="1" data-ed-field="volume" data-ed-mutate></label>
+            <label id="ed-volume-label">Volume multiplier <input id="ed-volume" type="number" min="0" max="8" step="0.05" data-ed-field="volume" data-ed-mutate></label>
+            <label data-ed-temporal>Time stretch (% of source length) <input id="ed-stretch" type="number" min="20" max="1000" step="any" data-ed-field="stretch" data-ed-mutate></label>
+            <label data-ed-audio>Pitch shift (semitones) <input id="ed-pitch" type="number" min="-48" max="48" step="0.1" data-ed-field="pitch" data-ed-mutate></label>
+            <label>Fade in (s) <input type="number" min="0" step="0.01" data-ed-field="fadeIn" data-ed-mutate></label>
+            <label>Fade out (s) <input type="number" min="0" step="0.01" data-ed-field="fadeOut" data-ed-mutate></label>
             <label data-ed-temporal>Trim in (s) <input id="ed-in" type="number" min="0" step="0.01" data-ed-field="in" data-ed-mutate></label>
             <label data-ed-temporal>Trim out (s) <input id="ed-out" type="number" min="0" step="0.01" data-ed-field="out" data-ed-mutate></label>
             <label id="ed-photo-duration-label">Photo duration (s) <input id="ed-length" type="number" min="0.01" step="0.01" data-ed-field="length" data-ed-mutate></label>
@@ -119,23 +130,54 @@ button[hidden]{display:none!important}</style><script src="./visual-viewers/vend
             <label data-ed-visual>Output Y (px) <input id="ed-y" type="number" step="1" data-ed-field="y" data-ed-mutate></label>
             <label data-ed-visual>Width (px) <input id="ed-w" type="number" min="1" step="1" data-ed-field="w" data-ed-mutate></label>
             <label data-ed-visual>Height (px) <input id="ed-h" type="number" min="1" step="1" data-ed-field="h" data-ed-mutate></label>
-            <label data-ed-visual>Crop X (px) <input id="ed-crop-x" type="number" min="0" step="1" data-ed-field="cropX" data-ed-mutate></label>
-            <label data-ed-visual>Crop Y (px) <input id="ed-crop-y" type="number" min="0" step="1" data-ed-field="cropY" data-ed-mutate></label>
-            <label data-ed-visual>Crop width (px) <input id="ed-crop-w" type="number" min="1" step="1" data-ed-field="cropW" data-ed-mutate></label>
-            <label data-ed-visual>Crop height (px) <input id="ed-crop-h" type="number" min="1" step="1" data-ed-field="cropH" data-ed-mutate></label>
+            <label data-ed-visual>Crop left (px) <input id="ed-crop-left" type="number" min="0" step="1" data-ed-field="cropLeft" data-ed-mutate></label>
+            <label data-ed-visual>Crop top (px) <input id="ed-crop-top" type="number" min="0" step="1" data-ed-field="cropTop" data-ed-mutate></label>
+            <label data-ed-visual>Crop right (px) <input id="ed-crop-right" type="number" min="0" step="1" data-ed-field="cropRight" data-ed-mutate></label>
+            <label data-ed-visual>Crop bottom (px) <input id="ed-crop-bottom" type="number" min="0" step="1" data-ed-field="cropBottom" data-ed-mutate></label>
           </div>
+          <div id="ed-text-settings" class="ed-fields" hidden>
+            <label>Overlay text <textarea id="ed-text" rows="2" maxlength="1000" data-ed-mutate></textarea></label>
+            <label>Font size (px) <input id="ed-text-size" type="number" min="8" max="300" step="1" data-ed-mutate></label>
+            <label>Text color <input id="ed-text-color" type="color" data-ed-mutate></label>
+          </div>
+          <details id="ed-automation">
+            <summary>Keyframes</summary>
+            <label>Parameter <select id="ed-curve-mode" data-ed-mutate></select></label>
+            <div id="ed-curve"></div>
+          </details>
+          <details id="ed-audio-effects" data-ed-temporal>
+            <summary>Audio effects</summary>
+            <div id="ed-audio-fields" class="ed-fields"></div>
+            <div id="ed-audio-eq"></div>
+          </details>
+          <details id="ed-color-settings" data-ed-video>
+            <summary>Video color</summary>
+            <div id="ed-color-controls" class="ed-fields"></div>
+            <button id="ed-color-reset" type="button" data-ed-mutate>Reset color</button>
+          </details>
           <div class="ed-actions ed-clip-actions">
             <button id="ed-crop-reset" type="button" data-ed-clip-action data-ed-visual>Reset crop</button>
             <button id="ed-front" type="button" data-ed-clip-action data-ed-visual>Forward</button>
             <button id="ed-back" type="button" data-ed-clip-action data-ed-visual>Backward</button>
-            <button id="ed-remove" type="button" data-ed-clip-action>Remove</button>
+            <button id="ed-remove" type="button" data-ed-clip-action>Delete</button>
+            <button id="ed-ripple" type="button" data-ed-clip-action>Ripple delete</button>
+            <button id="ed-close-gap" type="button" data-ed-clip-action>Close preceding gap</button>
+            <button id="ed-split" type="button" data-ed-clip-action>Split at playhead</button>
+            <button id="ed-detach" type="button" data-ed-clip-action>Separate audio</button>
+            <button id="ed-crossfade" type="button" data-ed-clip-action>Crossfade from previous clip</button>
           </div>
         </div>
       </section>
     </div>
     <section class="ed-panel" aria-label="Timeline">
       <div class="ed-panel-head"><h3>Timeline</h3><span id="ed-scale" class="ed-dim"></span></div>
-      <p id="ed-empty" class="ed-dim">Add a file to begin editing.</p>
+      <p id="ed-empty" class="ed-dim">Add a file to begin editing.</p><p id="ed-trim-hint" class="ed-dim" hidden>Drag a clip to move it. Drag either side grip to trim, or the lower-right square to stretch time.</p>
+      <div class="ed-actions">
+        <label><input id="ed-snap" type="checkbox" data-ed-mutate> Snap to edges and playhead</label>
+        <label>Transition (s) <input id="ed-transition-time" type="number" min="0.01" max="60" step="0.01" value="0.5" data-ed-mutate></label>
+        <button id="ed-add-title" type="button" data-ed-mutate>Add title</button>
+        <button id="ed-add-subtitle" type="button" data-ed-mutate>Add subtitle</button>
+      </div>
       <div id="ed-timeline"></div>
     </section>
     <footer class="ed-panel-head">
@@ -2982,12 +3024,12 @@ document.addEventListener('drop', e => { if (e.dataTransfer?.files.length) {
 const compressorUpdate = () => { player.setCompressor($('media-compressor').checked, Number($('compressor-threshold').value), Number($('compressor-ratio').value)); };
 for (const id of ['media-compressor', 'compressor-threshold', 'compressor-ratio'])
     $(id).oninput = compressorUpdate;
-const colorDefaults = { brightness: 100, contrast: 100, saturation: 100, gamma: 1, hue: 0 };
+const colorDefaults = globalThis.HMPVideoColor.defaults;
+globalThis.HMPEditorFx = { createMediaEffects: require('./media-effects.js').createMediaEffects, eqBins: require('./media-eq.js').eqBins };
 function applyVideoColor() { const v = {}; for (const k of Object.keys(colorDefaults)) {
     v[k] = Number($('video-' + k).value);
     $('video-' + k + '-value').textContent = v[k];
-} for (const e of document.querySelectorAll('#video-gamma-filter feComponentTransfer > *'))
-    e.setAttribute('exponent', String(1 / v.gamma)); $('video').style.filter = `brightness(${v.brightness}%) contrast(${v.contrast}%) saturate(${v.saturation}%) hue-rotate(${v.hue}deg)${v.gamma === 1 ? '' : ' url(#video-gamma-filter)'}`; }
+} $('video').style.filter = globalThis.HMPVideoColor.filter(v, $('video-gamma-filter')); }
 for (const k of Object.keys(colorDefaults))
     $('video-' + k).oninput = applyVideoColor;
 $('video-color-reset').onclick = () => { for (const [k, v] of Object.entries(colorDefaults))
@@ -9465,7 +9507,7 @@ function roomImpulse(ctx) {
     impulses.set(ctx, impulse);
     return impulse;
 }
-function createMediaEffects(ctx, destination, balance = 0, chorus = 0, reverb = 0) {
+function createMediaEffects(ctx, destination, balance = 0, chorus = 0, reverb = 0, phaseOrigin = 0) {
     const output = (0, media_balance_js_1.createMediaBalance)(ctx, destination, balance);
     const compressed = ctx.createDynamicsCompressor(), dry = ctx.createGain(), wet = ctx.createGain(), mix = ctx.createGain();
     compressed.threshold.value = -24;
@@ -9491,6 +9533,10 @@ function createMediaEffects(ctx, destination, balance = 0, chorus = 0, reverb = 
         const delay = ctx.createDelay(.06), lfo = ctx.createOscillator(), depth = ctx.createGain();
         delay.delayTime.value = ch === 0 ? .018 : .024;
         lfo.frequency.value = ch === 0 ? .75 : .92;
+        if (phaseOrigin) {
+            const phase = 2 * Math.PI * ((lfo.frequency.value * phaseOrigin) % 1);
+            lfo.setPeriodicWave(ctx.createPeriodicWave([0, Math.sin(phase)], [0, Math.cos(phase)], { disableNormalization: true }));
+        }
         depth.gain.value = ch === 0 ? .003 : -.003;
         split.connect(delay, ch);
         delay.connect(merge, 0, ch);
@@ -10003,4 +10049,4 @@ exports.getLocalOrt=async function(signal,mode="native"){if(saved.has(mode))retu
     window.addEventListener('unhandledrejection',e=>status(e.reason?.hmpFriendly?e.reason.message:(globalThis.hmpFriendlyMessage?.(e.reason)||'Error: '+(e.reason?.message||e.reason))));
  window.addEventListener('error',e=>{if(e.message)status('Error: '+e.message)});
 })();
-})();</script><script src="hmp-rec-common.js"></script><script src="hmp-rec-audio.js"></script><script src="hmp-rec-photo.js"></script><script src="hmp-rec-video.js"></script><script src="hmp-media-editor.js"></script></body></html>
+})();</script><script src="hmp-rec-common.js"></script><script src="hmp-rec-audio.js"></script><script src="hmp-rec-photo.js"></script><script src="hmp-rec-video.js"></script><script src="hmp-editor-curves.js"></script><script src="hmp-editor-graph.js"></script><script src="hmp-media-editor.js"></script></body></html>

@@ -1,6 +1,6 @@
 (function(g){'use strict';
 class MediaStretch {
-    constructor(channels, rate, start = 0, speed = 1, semitones = 0) {
+    constructor(channels, rate, start = 0, speed = 1, semitones = 0, timing) {
         this.channels = channels;
         this.rate = rate;
         this.start = Math.min(channels[0].length, Math.max(0, start));
@@ -8,7 +8,8 @@ class MediaStretch {
         this.pitch = 2 ** (semitones / 12);
         this.hop = Math.max(128, Math.round(rate * .025));
         this.search = Math.round(rate * .012);
-        this.total = Math.ceil((channels[0].length - this.start) / speed);
+        this.timing = timing;
+        this.total = timing?.frames ?? Math.ceil((channels[0].length - this.start) / speed);
         this.cursor = 0;
         this.tail = null;
         this.grain = null;
@@ -36,11 +37,13 @@ class MediaStretch {
             best = p;
         }
     } return best; }
-    nextGrain() { const h = this.hop, n = this.start + this.cursor * this.speed, p = this.align(n); const out = this.channels.map((_, c) => { const a = new Float32Array(h); for (let j = 0; j < h; j++) {
+    nextGrain() {
+        if (this.timing) this.pitch = this.timing.pitch(this.cursor);
+        const h = this.hop, n = this.timing ? this.timing.position(this.cursor) : this.start + this.cursor * this.speed, p = this.align(n); const out = this.channels.map((_, c) => { const a = new Float32Array(h); for (let j = 0; j < h; j++) {
         const x = this.sample(c, p + j * this.pitch), w = .5 - .5 * Math.cos(Math.PI * (j + .5) / h);
         a[j] = this.tail ? this.tail[c][j] * (1 - w) + x * w : x;
     } return a; }); this.tail = this.channels.map((_, c) => Float32Array.from({ length: h }, (_, j) => this.sample(c, p + (j + h) * this.pitch))); this.grain = out; this.offset = 0; }
-    read(count) { count = Math.min(count, this.total - this.cursor); const out = this.channels.map(() => new Float32Array(count)); if (Math.abs(this.speed - this.pitch) < 1e-9) {
+    read(count) { count = Math.min(count, this.total - this.cursor); const out = this.channels.map(() => new Float32Array(count)); if (!this.timing && Math.abs(this.speed - this.pitch) < 1e-9) {
         for (let c = 0; c < out.length; c++)
             for (let j = 0; j < count; j++)
                 out[c][j] = this.sample(c, this.start + (this.cursor + j) * this.speed);

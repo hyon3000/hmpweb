@@ -7,7 +7,35 @@
   const MAX_SIZE = 4096;
   const C = globalThis.HMPRecCommon;
   const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
-  const endOf = clip => clip.start + clip.out - clip.in;
+  const COLORS = globalThis.HMPVideoColor;
+  const Curves = globalThis.HMPEditCurves;
+  const kindOf = clip => clip.kind ?? clip.asset.kind;
+  const hasSound = clip => kindOf(clip) !== 'image' && !clip.silent && !clip.fx?.mute &&
+    (clip.volume > 0 || clip.curves?.volume?.some(point => point.y > 0));
+  const integrals = new WeakMap(), linear = Curves.integral();
+  function speedMap(clip) {
+    const points = clip.curves?.speed;
+    if (!points?.length) return linear;
+    if (!integrals.has(points)) integrals.set(points, Curves.integral(points));
+    return integrals.get(points);
+  }
+  const lengthOf = clip => (clip.out - clip.in) * clip.stretch / speedMap(clip).mean;
+  const endOf = clip => clip.start + lengthOf(clip);
+  const fraction = (clip, time) => (time - clip.start) / lengthOf(clip);
+  const baseValue = (clip, key) => key === 'speed' ? 1 : clip[key];
+  const valueAt = (clip, key, time) => Curves.value(clip.curves?.[key], fraction(clip, time), baseValue(clip, key));
+  function sourceTime(clip, time) {
+    const speed = speedMap(clip);
+    return clip.in + (clip.out - clip.in) * speed.at(fraction(clip, time)) / speed.mean;
+  }
+  function fadeAt(clip, time, visual = false) {
+    const fade = clip.fade || {};
+    const pos = time - clip.start + (fade.offset || 0);
+    const remaining = (fade.length ?? lengthOf(clip)) - pos;
+    const fadeOut = visual && fade.audioOut ? 0 : fade.out;
+    return (fade.in ? clamp(pos / fade.in, 0, 1) : 1) * (fadeOut ? clamp(remaining / fadeOut, 0, 1) : 1);
+  }
+  const milliseconds = value => Math.round(value * 1000) / 1000;
   const stamp = () => C.stamp();
   const displayTime = value => value.toFixed(2) + ' s';
   const abortError = () => new DOMException('Export cancelled', 'AbortError');
@@ -100,31 +128,104 @@
     return header;
   }
 
-  function pcm16(buffer) {
-    const bytes = new Uint8Array(buffer.length * 4);
+  function pcm16(buffer, offset = 0) {
+    const bytes = new Uint8Array((buffer.length - offset) * 4);
     const output = new DataView(bytes.buffer);
     const left = buffer.getChannelData(0), right = buffer.getChannelData(1);
     const sample = value => clamp(Math.round(value * 32768), -32768, 32767);
-    for (let frame = 0; frame < buffer.length; frame++) {
-      output.setInt16(frame * 4, sample(left[frame]), true);
-      output.setInt16(frame * 4 + 2, sample(right[frame]), true);
+    for (let frame = offset; frame < buffer.length; frame++) {
+      const position = (frame - offset) * 4;
+      output.setInt16(position, sample(left[frame]), true);
+      output.setInt16(position + 2, sample(right[frame]), true);
     }
     return bytes;
+  }
+
+  async function spectralAudio(buffer, fx, signal) {
+    // The shared player worklet emits a 2048-frame delayed signal.
+    const delay = 2048, channels = buffer.numberOfChannels;
+    const context = new OfflineAudioContext(channels, buffer.length + delay, buffer.sampleRate);
+    await context.audioWorklet.addModule('./hmp-segment-fx-worklet.js');
+    signal.throwIfAborted();
+    const source = context.createBufferSource(), split = context.createChannelSplitter(channels);
+    const result = context.createChannelMerger(channels);
+    const eq = fx.eq?.length ? HMPEditorFx.eqBins(fx.eq.map(({ x, y }) => ({ x, db: y })), 2048, buffer.sampleRate) : null;
+    source.buffer = buffer;
+    source.connect(split);
+    for (let ch = 0; ch < channels; ch += 2) {
+      const pair = context.createChannelMerger(2), unpair = context.createChannelSplitter(2);
+      const node = new AudioWorkletNode(context, 'hmp-segment-fx', { outputChannelCount: [2],
+        channelCount: 2, channelCountMode: 'explicit', processorOptions: { active: true, amount: (fx.noise || 0) / 100, eq } });
+      split.connect(pair, ch, 0);
+      split.connect(pair, Math.min(ch + 1, channels - 1), 1);
+      pair.connect(node).connect(unpair);
+      unpair.connect(result, 0, ch);
+      if (ch + 1 < channels) unpair.connect(result, 1, ch + 1);
+    }
+    result.connect(context.destination);
+    source.start();
+    const rendered = await context.startRendering();
+    signal.throwIfAborted();
+    for (let ch = 0; ch < channels; ch++) buffer.copyToChannel(rendered.getChannelData(ch).subarray(delay), ch);
+    return buffer;
+  }
+
+  function audioRoute(context, input, destination, fx, phaseOrigin) {
+    if (fx?.balance || fx?.chorus || fx?.reverb || fx?.compressor) {
+      const route = HMPEditorFx.createMediaEffects(context, destination, fx.balance || 0, fx.chorus || 0, fx.reverb || 0, phaseOrigin);
+      route.setCompressor(!!fx.compressor, fx.threshold ?? -24, fx.ratio ?? 4);
+      destination = route.input;
+    }
+    for (const [key, type, hz] of [['bass', 'lowshelf', 160], ['mid', 'peaking', 1000], ['treble', 'highshelf', 5000]]) {
+      if (!fx?.[key]) continue;
+      const filter = context.createBiquadFilter();
+      filter.type = type;
+      filter.frequency.value = hz;
+      filter.gain.value = fx[key];
+      input.connect(filter);
+      input = filter;
+    }
+    input.connect(destination);
+  }
+
+  function setClipGain(param, clip, begin, length, clock) {
+    const gainAt = time => valueAt(clip, 'volume', time) * fadeAt(clip, time);
+    param.setValueAtTime(gainAt(begin), clock);
+    if (!clip.fade && !clip.curves?.volume?.length) return;
+    const finish = begin + length;
+    const fade = clip.fade || {};
+    const origin = clip.start - (fade.offset || 0);
+    const tail = origin + (fade.length ?? lengthOf(clip));
+    const candidates = [origin, origin + (fade.in || 0), tail - (fade.out || 0), tail,
+      ...(clip.curves?.volume || []).map(point => clip.start + point.x * lengthOf(clip))];
+    const edges = [...new Set(candidates.filter(edge => edge > begin && edge < finish))].sort((a, b) => a - b);
+    let from = begin;
+    for (const to of [...edges, finish]) {
+      // Sample the product of the fades and the piecewise linear volume envelope.
+      for (let step = 1; step <= 12; step++) {
+        const time = from + (to - from) * step / 12;
+        param.linearRampToValueAtTime(gainAt(time), clock + time - begin);
+      }
+      from = to;
+    }
   }
 
   function queueAudio(context, destination, clips, start, end, clock) {
     const sources = [];
     for (const clip of clips) {
-      const buffer = clip.asset.audioBuffer;
+      const transformed = clip.renderedAudio?.buffer;
+      const buffer = transformed ?? clip.asset.audioBuffer;
       const begin = Math.max(start, clip.start);
-      const from = clip.in + begin - clip.start;
+      const from = (transformed ? 0 : clip.in) + begin - clip.start;
       const length = Math.min(end, endOf(clip)) - begin;
-      if (!buffer || !clip.volume || length <= 0 || from >= buffer.duration) continue;
+      if (!buffer || !hasSound(clip) || length <= 0 || from >= buffer.duration) continue;
       const source = context.createBufferSource(), gain = context.createGain();
       source.buffer = buffer;
-      gain.gain.value = clip.volume;
-      source.connect(gain).connect(destination);
-      source.start(clock + begin - start, from, Math.min(length, buffer.duration - from));
+      const startAt = Math.max(0, clock + begin - start);
+      setClipGain(gain.gain, clip, begin, length, startAt);
+      source.connect(gain);
+      audioRoute(context, gain, destination, clip.fx, Math.max(0, start - clock));
+      source.start(startAt, from, Math.min(length, buffer.duration - from));
       sources.push(source);
     }
     return sources;
@@ -132,7 +233,7 @@
 
   async function inspectAudioTracks(clips, signal) {
     const failed = [];
-    const audio = [...new Set(clips.filter(c => c.volume && c.asset.kind !== 'image').map(c => c.asset))];
+    const audio = [...new Set(clips.filter(c => hasSound(c)).map(c => c.asset))];
     for (const asset of audio) {
       signal?.throwIfAborted();
       if (asset.audioBuffer) continue;
@@ -155,19 +256,153 @@
     return failed;
   }
 
+  async function transformAudio(clip, signal) {
+    const source = clip.asset.audioBuffer;
+    const { speed, pitch } = clip.curves || {};
+    const spectral = clip.fx?.eq?.some(point => point.y !== 0) || clip.fx?.noise;
+    if (!source || !hasSound(clip) || (clip.stretch === 1 && clip.pitch === 0 && !speed?.length && !pitch?.length && !spectral)) {
+      clip.renderedAudio = null;
+      return;
+    }
+    const key = JSON.stringify([clip.in, clip.out, clip.stretch, clip.pitch, speed, pitch, clip.fx?.eq, clip.fx?.noise]);
+    if (clip.renderedAudio?.key === key) return;
+    clip.renderedAudio = null;
+    const rate = source.sampleRate;
+    const from = Math.round(clip.in * rate);
+    const to = Math.min(source.length, Math.max(from + 1, Math.round(clip.out * rate)));
+    const frames = Math.max(1, Math.ceil(lengthOf(clip) * rate));
+    if (to <= from) return;
+    if ((frames + to - from) * source.numberOfChannels * 4 > 512 * 1024 * 1024) {
+      throw new Error('Trim this clip to a shorter segment before applying stretch or pitch.');
+    }
+    signal.throwIfAborted();
+    const planes = Array.from({ length: source.numberOfChannels }, (_, index) => source.getChannelData(index).slice(from, to));
+    const worker = new Worker('hmp-media-edit-stretch-worker.js');
+    try {
+      const output = await new Promise((resolve, reject) => {
+        const abort = () => finish(signal.reason);
+        function finish(error, result) {
+          signal.removeEventListener('abort', abort);
+          if (error) reject(error); else resolve(result);
+        }
+        signal.addEventListener('abort', abort, { once: true });
+        worker.onmessage = ({ data }) => finish(data.error ? new Error(data.error) : null, data.output);
+        worker.onerror = event => finish(new Error(event.message || 'Audio processing failed.'));
+        try { worker.postMessage({ planes, sampleRate: rate, stretch: clip.stretch, pitch: clip.pitch, frames, curves: { speed, pitch } }, planes.map(p => p.buffer)); }
+        catch (error) { finish(error); }
+      });
+      const buffer = new AudioBuffer({ length: frames, numberOfChannels: output.length, sampleRate: rate });
+      output.forEach((channel, index) => buffer.copyToChannel(channel, index));
+      clip.renderedAudio = { key, buffer: spectral ? await spectralAudio(buffer, clip.fx, signal) : buffer };
+    } finally {
+      worker.terminate();
+    }
+  }
+
   function createEditor(dialog) {
     const $ = id => dialog.querySelector('#' + id);
     const canvas = $('ed-output'), source = $('ed-source'), ctx = canvas.getContext('2d'), srcCtx = source.getContext('2d');
     const project = { assets: [], clips: [], selectedAsset: null, selected: null, time: 0, nextId: 1 };
     const inputs = new Map(Array.from(dialog.querySelectorAll('[data-ed-field]'), el => [el.dataset.edField, el]));
     const status = $('ed-status');
+    const colorInputs = new Map(Object.entries(COLORS.controls).map(([key, spec]) => {
+      const input = element('input', { id: 'ed-color-' + key, type: 'range', min: spec.min, max: spec.max,
+        step: spec.step, value: spec.value });
+      input.dataset.edMutate = '';
+      const readout = element('output', { textContent: String(spec.value) });
+      $('ed-color-controls').append(element('label', {}, element('span', {}, spec.label + ' ', readout), input));
+      input.oninput = () => {
+        const clip = project.selected;
+        if (busy() || !clip?.color) return;
+        clip.color[key] = input.valueAsNumber;
+        readout.textContent = input.value;
+        applyClipColor(clip);
+        drawScene(playableTime(project.time), true);
+      };
+      return [key, { input, readout }];
+    }));
     let play = null, task = null, imports = null, pendingImports = false, previewEpoch = 0;
     const setStatus = text => { status.textContent = text; };
     const duration = () => project.clips.reduce((max, clip) => Math.max(max, endOf(clip)), 0);
     const at = (clip, time) => time >= clip.start && time < endOf(clip);
-    const visualClips = () => project.clips.filter(clip => clip.asset.kind !== 'audio');
+    const visualClips = () => project.clips.filter(clip => kindOf(clip) !== 'audio');
     const playableTime = time => Math.max(0, Math.min(time, duration() - 0.0001));
     const busy = () => !!task || !!play || pendingImports;
+
+    const keyframes = {
+      speed: ['Playback speed multiplier (×)', 0.25, 4, 'temporal'], pitch: ['Pitch (semitones)', -48, 48, 'temporal'],
+      volume: ['Volume (×)', 0, 8, 'temporal'], x: ['Position X (px)', -8192, 8192, 'visual'],
+      y: ['Position Y (px)', -8192, 8192, 'visual'], w: ['Width (px)', 1, 8192, 'visual'],
+      h: ['Height (px)', 1, 8192, 'visual'], opacity: ['Opacity (0–1)', 0, 1, 'visual'],
+    };
+    const curveMode = $('ed-curve-mode');
+    const timingGraph = HMPEditorGraph($('ed-curve'), { busy, change(points, dragging) {
+      const clip = project.selected;
+      if (!clip || busy()) return;
+      clip.curves = { ...clip.curves, [curveMode.value]: points };
+      if (!dragging) {
+        project.time = Math.min(project.time, duration());
+        showGraphs(clip);
+        drawTimeline();
+        syncControls();
+        void stillPreview();
+      }
+      else drawScene(playableTime(project.time), true);
+    } });
+    let previousCurveClip, previousCurveKey, previousFxClip;
+    const effectControls = [
+      ['balance', 'Sound balance', -100, 100, 0], ['chorus', 'Chorus (%)', 0, 100, 0],
+      ['reverb', 'Reverb (%)', 0, 100, 0], ['noise', 'Noise reduction (%)', 0, 100, 0],
+      ['bass', 'Bass (dB)', -24, 24, 0], ['mid', 'Mid (dB)', -24, 24, 0],
+      ['treble', 'Treble (dB)', -24, 24, 0], ['threshold', 'Compressor threshold (dB)', -60, 0, -24],
+      ['ratio', 'Compressor ratio', 1, 20, 4], ['compressor', 'Compressor'], ['mute', 'Mute'],
+    ].map(([key, title, min, max, initial]) => {
+      const input = element('input', min === undefined ? { type: 'checkbox' } : { type: 'number', min, max, step: 'any', value: initial });
+      input.id = 'ed-fx-' + key;
+      input.dataset.edMutate = '';
+      $('ed-audio-fields').append(element('label', {}, title, input));
+      input.onchange = () => {
+        const clip = project.selected;
+        if (!clip || busy()) return;
+        const value = min === undefined ? input.checked : clamp(input.valueAsNumber, min, max);
+        if (typeof value === 'boolean' || Number.isFinite(value)) clip.fx = { ...clip.fx, [key]: value };
+        showProperties();
+      };
+      return { key, input, initial };
+    });
+    const eqGraph = HMPEditorGraph($('ed-audio-eq'), { busy, change(points) {
+      const clip = project.selected;
+      if (clip && !busy()) clip.fx = { ...clip.fx, eq: points };
+    } });
+
+    function showGraphs(clip) {
+      const keys = Object.keys(keyframes).filter(key => keyframes[key][3] === (kindOf(clip) === 'audio' ? 'temporal' : 'visual') || kindOf(clip) === 'video');
+      const current = curveMode.value;
+      if ([...curveMode.options].map(option => option.value).join(',') !== keys.join(',')) {
+        curveMode.replaceChildren(...keys.map(key => element('option', { value: key, textContent: keyframes[key][0] })));
+        if (keys.includes(current)) curveMode.value = current;
+      }
+      const key = curveMode.value;
+      let [ylabel, min, max] = keyframes[key];
+      if (['x', 'y'].includes(key)) {
+        const size = key === 'x' ? canvas.width : canvas.height;
+        min = Math.min(-size, clip[key], ...(clip.curves?.[key] || []).map(p => p.y));
+        max = Math.max(size, clip[key], ...(clip.curves?.[key] || []).map(p => p.y));
+      } else if (key === 'w' || key === 'h') {
+        max = Math.max((key === 'w' ? canvas.width : canvas.height) * 2, clip[key], ...(clip.curves?.[key] || []).map(p => p.y));
+      }
+      const length = lengthOf(clip);
+      timingGraph.show({ xlabel: 'Clip time (s)', ylabel, min, max, base: baseValue(clip, key),
+        position: clamp(fraction(clip, project.time), 0, 1), toDisplay: x => x * length, fromDisplay: time => time / length,
+      }, clip.curves?.[key], previousCurveClip !== clip || previousCurveKey !== key);
+      previousCurveClip = clip;
+      previousCurveKey = key;
+      if (kindOf(clip) === 'image') return;
+      eqGraph.show({ xlabel: 'FFT EQ frequency (Hz)', ylabel: 'Gain (dB)', min: -24, max: 24, base: 0,
+        position: 1 / 3, toDisplay: x => 20 * 1000 ** x, fromDisplay: hz => Math.log(Math.max(20, hz) / 20) / Math.log(1000),
+      }, clip.fx?.eq, previousFxClip !== clip);
+      previousFxClip = clip;
+    }
 
     function syncControls() {
       const locked = busy();
@@ -175,6 +410,9 @@
       const clip = project.selected;
       $('ed-add').disabled = locked || !project.selectedAsset;
       for (const button of dialog.querySelectorAll('[data-ed-clip-action]')) button.disabled = locked || !clip;
+      $('ed-detach').hidden = !clip || kindOf(clip) !== 'video' || !!clip.silent;
+      $('ed-crossfade').hidden = !clip || kindOf(clip) === 'audio';
+      $('ed-split').disabled = locked || !clip || project.time - clip.start < 0.01 || endOf(clip) - project.time < 0.01;
       $('ed-play').disabled = !!task || pendingImports || !project.clips.length;
       $('ed-play').textContent = play ? 'Pause' : 'Play';
       $('ed-export').disabled = locked || !project.clips.length;
@@ -202,16 +440,36 @@
       $('ed-clip-settings').hidden = !clip;
       $('ed-clip-name').textContent = clip?.asset.file.name ?? '';
       if (!clip) return;
-      const visual = clip.asset.kind !== 'audio';
-      const photo = clip.asset.kind === 'image';
+      const visual = kindOf(clip) !== 'audio';
+      const photo = kindOf(clip) === 'image';
       for (const node of dialog.querySelectorAll('[data-ed-visual]')) node.hidden = !visual;
       for (const node of dialog.querySelectorAll('[data-ed-temporal]')) node.hidden = photo;
       $('ed-photo-duration-label').hidden = !photo;
       $('ed-volume-label').hidden = photo;
+      for (const node of dialog.querySelectorAll('[data-ed-audio]')) node.hidden = photo;
+      for (const node of dialog.querySelectorAll('[data-ed-video]')) node.hidden = !clip.color;
+      if (visual) syncOpacity(clip);
+      $('ed-text-settings').hidden = !clip.asset.text;
+      if (clip.asset.text) {
+        $('ed-text').value = clip.asset.text.value;
+        $('ed-text-size').value = clip.asset.text.size;
+        $('ed-text-color').value = clip.asset.text.color;
+      }
+      for (const { key, input, initial } of effectControls) {
+        if (initial === undefined) input.checked = !!clip.fx?.[key];
+        else input.value = clip.fx?.[key] ?? initial;
+      }
+      showGraphs(clip);
+      if (clip.color) for (const [key, { input, readout }] of colorInputs) {
+        input.value = clip.color[key];
+        readout.textContent = input.value;
+      }
+      const crop = clip.crop;
       const values = {
-        start: clip.start, in: clip.in, out: clip.out, length: clip.out - clip.in, volume: clip.volume * 100,
-        x: clip.x, y: clip.y, w: clip.w, h: clip.h, cropX: clip.crop?.x, cropY: clip.crop?.y,
-        cropW: clip.crop?.w, cropH: clip.crop?.h
+        start: clip.start, in: clip.in, out: clip.out, length: lengthOf(clip), volume: clip.volume,
+        fadeIn: clip.fade?.in ?? 0, fadeOut: clip.fade?.out ?? 0, stretch: clip.stretch * 100, pitch: clip.pitch, x: clip.x, y: clip.y, w: clip.w, h: clip.h,
+        cropLeft: crop?.x, cropTop: crop?.y, cropRight: crop ? clip.asset.width - crop.x - crop.w : undefined,
+        cropBottom: crop ? clip.asset.height - crop.y - crop.h : undefined,
       };
       for (const [key, input] of inputs) if (values[key] !== undefined) input.value = Number(values[key].toFixed(3));
       inputs.get('in').max = clip.asset.length;
@@ -219,16 +477,16 @@
     }
 
     function timelineScale() {
-      return Math.max(1, Math.ceil(duration() * 1.15));
+      return Math.max(5, Math.ceil(duration() * 1.3));
     }
 
-    function updateTimeDisplay() {
+    function updateTimeDisplay(scale = timelineScale()) {
       const total = duration();
       const scrub = $('ed-time');
       scrub.max = total || 1;
       scrub.value = project.time;
       $('ed-time-text').textContent = displayTime(project.time) + ' / ' + displayTime(total);
-      for (const indicator of dialog.querySelectorAll('.ed-track i')) indicator.style.left = Math.min(100, 100 * project.time / timelineScale()) + '%';
+      for (const indicator of dialog.querySelectorAll('.ed-track i')) indicator.style.left = Math.min(100, 100 * project.time / scale) + '%';
     }
 
     function selectClip(clip) {
@@ -238,33 +496,142 @@
       if (!at(clip, project.time)) project.time = clip.start;
     }
 
+    function snapTime(clip, time, scale, width, matchEnd = false, playhead = project.time) {
+      if (!$('ed-snap').checked || !width) return time;
+      const targets = [0, playhead];
+      for (const other of project.clips) if (clip !== other) targets.push(other.start, endOf(other));
+      let best = time, distance = 8 * scale / width;
+      for (const target of targets) for (const offset of matchEnd ? [0, lengthOf(clip)] : [0]) {
+        const candidate = target - offset, gap = Math.abs(time - candidate);
+        if (candidate >= 0 && gap < distance) { distance = gap; best = candidate; }
+      }
+      return best;
+    }
+
+    function setClipSection(clip, initial, from, to) {
+      const length = lengthOf(initial);
+      clip.start = initial.start + from * length;
+      clip.in = sourceTime(initial, clip.start);
+      clip.out = sourceTime(initial, initial.start + to * length);
+      clip.curves = Object.fromEntries(Object.entries(initial.curves || {}).map(([key, points]) => [key, Curves.slice(points, from, to)]));
+      if (initial.fade) clip.fade = { ...initial.fade, offset: (initial.fade.offset || 0) + from * length,
+        length: initial.fade.length ?? length };
+      clip.renderedAudio = null;
+    }
+
+    function changeTrim(clip, edge, delta, initial) {
+      const gap = Math.min(0.01, clip.asset.length);
+      if (kindOf(clip) === 'image' || Object.values(initial.curves || {}).some(points => points.length) || initial.fade) {
+        const length = lengthOf(initial), unit = Math.min(1, gap / length);
+        const map = speedMap(initial);
+        const factor = (initial.out - initial.in) / map.mean;
+        const lower = Math.max(-initial.start / length, kindOf(clip) === 'image' ? -Infinity : initial.in / (factor * map.at(-1)));
+        const upper = 1 + ((kindOf(clip) === 'image' ? 86400 : clip.asset.length) - initial.out) / (factor * (map.at(2) - map.mean));
+        const from = edge === 'left' ? clamp(delta / length, lower, 1 - unit) : 0;
+        const to = edge === 'right' ? clamp(1 + delta / length, unit, upper) : 1;
+        setClipSection(clip, initial, from, to);
+        project.time = edge === 'left' ? clip.start : Math.max(clip.start, endOf(clip) - 0.001);
+        return;
+      }
+      if (edge === 'left') {
+        const next = clamp(milliseconds(initial.in + delta / clip.stretch),
+          Math.max(0, initial.in - initial.start / clip.stretch), initial.out - gap);
+        clip.start = initial.start + (next - initial.in) * clip.stretch;
+        clip.in = next;
+        project.time = clip.start;
+      } else {
+        clip.out = clamp(milliseconds(initial.out + delta / clip.stretch), initial.in + gap, clip.asset.length);
+        project.time = Math.max(clip.start, endOf(clip) - 0.001);
+      }
+      clip.renderedAudio = null;
+    }
+
+    function resizeTime(clip, initialLength, delta) {
+      clip.stretch = clamp(milliseconds(initialLength + delta) * speedMap(clip).mean / (clip.out - clip.in), 0.2, 10);
+      clip.renderedAudio = null;
+      project.time = clamp(project.time, clip.start, Math.max(clip.start, endOf(clip) - 0.001));
+    }
+
     function drawTimeline() {
       const scale = timelineScale(), timeline = $('ed-timeline');
       $('ed-scale').textContent = '0 – ' + displayTime(scale);
       timeline.replaceChildren(...project.clips.map(clip => {
         const label = element('label', { textContent: clip.asset.file.name, title: clip.asset.file.name });
-        const bar = element('button', { type: 'button', textContent: clip.asset.file.name });
-        bar.dataset.kind = clip.asset.kind;
+        const bar = element('button', { type: 'button', className: 'ed-clip-move', textContent: clip.asset.file.name });
+        const box = element('div', { className: 'ed-clip-bar' });
+        box.dataset.kind = kindOf(clip);
         bar.dataset.edClip = String(clip.id);
         bar.setAttribute('aria-pressed', clip === project.selected);
-        const track = element('div', { className: 'ed-track' }, bar, element('i'));
+        const track = element('div', { className: 'ed-track' }, box, element('i'));
         const fitBar = () => {
-          bar.style.left = (clip.start / scale * 100) + '%';
-          bar.style.width = ((clip.out - clip.in) / scale * 100) + '%';
+          box.style.left = (clip.start / scale * 100) + '%';
+          box.style.width = (lengthOf(clip) / scale * 100) + '%';
           bar.title = displayTime(clip.start) + ' – ' + displayTime(endOf(clip));
         };
+        const handle = edge => {
+          const resize = edge === 'resize';
+          const title = resize ? 'Stretch clip duration' : 'Trim ' + edge + ' edge';
+          const button = element('button', { type: 'button', className: resize ? 'ed-time-resize' : 'ed-trim',
+            textContent: resize ? '' : '⋮', title });
+          button.setAttribute('aria-label', title + ' of ' + clip.asset.file.name);
+          if (resize) button.dataset.edTimeResize = '';
+          else button.dataset.edTrim = edge;
+          const adjust = (delta, initial) => {
+            if (resize) resizeTime(clip, initial.length, delta);
+            else changeTrim(clip, edge, delta, initial);
+          };
+          const snapshot = () => ({ ...clip, length: lengthOf(clip) });
+          const handleSelector = resize ? '[data-ed-time-resize]' : '[data-ed-trim="' + edge + '"]';
+          const restoreFocus = () => timeline.querySelector('[data-ed-clip="' + clip.id + '"]')?.parentElement
+            .querySelector(handleSelector)?.focus({ preventScroll: true });
+          button.onpointerdown = event => {
+            if (event.button !== 0 || busy()) return;
+            const playhead = project.time;
+            selectClip(clip);
+            const initial = snapshot();
+            const width = track.clientWidth;
+            button.setPointerCapture(event.pointerId);
+            button.onpointermove = move => {
+              if (move.pointerId !== event.pointerId || !width) return;
+              const delta = (move.clientX - event.clientX) / width * scale;
+              const edgeTime = edge === 'left' ? initial.start : endOf(initial);
+              adjust(snapTime(clip, edgeTime + delta, scale, width, false, playhead) - edgeTime, initial);
+              fitBar();
+              showProperties();
+              updateTimeDisplay(scale);
+              void stillPreview();
+            };
+            button.onpointerup = button.onpointercancel = () => {
+              button.onpointermove = button.onpointerup = button.onpointercancel = null;
+              refresh();
+              restoreFocus();
+            };
+          };
+          button.onkeydown = event => {
+            if (busy() || !['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+            event.preventDefault();
+            selectClip(clip);
+            adjust((event.key === 'ArrowLeft' ? -1 : 1) * (event.shiftKey ? 0.5 : 0.05), snapshot());
+            refresh();
+            restoreFocus();
+          };
+          return button;
+        };
+        box.append(handle('left'), bar, handle('right'));
+        if (kindOf(clip) !== 'image') box.append(handle('resize'));
         fitBar();
         bar.onclick = event => {
           if (event.detail === 0 && !busy()) { selectClip(clip); refresh(); }
         };
         bar.onpointerdown = event => {
           if (event.button !== 0 || busy()) return;
-          const x = event.clientX, initial = clip.start, width = track.clientWidth;
+          const x = event.clientX, initial = clip.start, width = track.clientWidth, playhead = project.time;
           selectClip(clip);
           bar.setPointerCapture(event.pointerId);
           bar.onpointermove = e => {
             if (e.pointerId !== event.pointerId) return;
-            clip.start = Math.round(clamp(initial + (e.clientX - x) / width * scale, 0, scale) * 1000) / 1000;
+            const target = snapTime(clip, initial + (e.clientX - x) / width * scale, scale, width, true, playhead);
+            clip.start = milliseconds(clamp(target, 0, scale));
             project.time = clip.start;
             fitBar();
             showProperties();
@@ -278,6 +645,7 @@
         return element('div', { className: 'ed-lane' }, label, track);
       }));
       $('ed-empty').hidden = project.clips.length > 0;
+      $('ed-trim-hint').hidden = !project.clips.length;
       updateTimeDisplay();
     }
 
@@ -292,7 +660,37 @@
       })();
     }
 
+    function applyClipColor(clip) {
+      if (clip.color.gamma !== 1 && !clip.gamma) {
+        const template = document.getElementById('video-gamma-filter');
+        clip.gamma = template.cloneNode(true);
+        clip.gamma.id = 'ed-gamma-' + clip.id;
+        template.parentNode.append(clip.gamma);
+      }
+      const adjusted = Object.keys(COLORS.defaults).some(key => clip.color[key] !== COLORS.defaults[key]);
+      clip.colorFilter = adjusted ? COLORS.filter(clip.color, clip.gamma) : 'none';
+    }
+
+    const seekFrames = new WeakMap();
+
+    function seekDuringPlayback(media, time) {
+      if (media.seeking || media.readyState < 2 || !media.videoWidth) return;
+      let snapshot = seekFrames.get(media);
+      if (!snapshot) {
+        snapshot = element('canvas');
+        seekFrames.set(media, snapshot);
+      }
+      if (snapshot.width !== media.videoWidth || snapshot.height !== media.videoHeight) {
+        snapshot.width = media.videoWidth;
+        snapshot.height = media.videoHeight;
+      }
+      snapshot.getContext('2d').drawImage(media, 0, 0);
+      media.currentTime = time;
+    }
+
     function drawScene(time, editOverlay = false, updateVideo = false) {
+      ctx.globalAlpha = 1;
+      ctx.filter = 'none';
       ctx.fillStyle = '#000';
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       for (const clip of visualClips()) {
@@ -302,23 +700,38 @@
           if (!visible) {
             if (!media.paused) media.pause();
           } else if (media.readyState >= 2) {
-            const target = clip.in + time - clip.start;
-            if (!media.seeking && Math.abs(media.currentTime - target) > 0.3) media.currentTime = target;
-            if (media.paused) media.play().catch(() => {});
+            const target = sourceTime(clip, time);
+            const rate = valueAt(clip, 'speed', time) / clip.stretch;
+            if (rate < 0.0625 || rate > 16) {
+              if (!media.paused) media.pause();
+              if (Math.abs(media.currentTime - target) > Math.max(0.005, rate / FPS)) seekDuringPlayback(media, target);
+            } else {
+              if (Math.abs(media.playbackRate - rate) > 0.005) media.playbackRate = rate;
+              if (Math.abs(media.currentTime - target) / rate > 0.12) seekDuringPlayback(media, target);
+              if (media.paused) media.play().catch(() => {});
+            }
           }
         }
-        if (!visible || (media instanceof HTMLVideoElement && media.readyState < 2)) continue;
+        if (!visible) continue;
+        const image = media instanceof HTMLVideoElement && media.readyState < 2 ? seekFrames.get(media) : media;
+        if (!image) continue;
         const r = clip.crop;
-        ctx.drawImage(media, r.x, r.y, r.w, r.h, clip.x, clip.y, clip.w, clip.h);
+        ctx.filter = clip.colorFilter ?? 'none';
+        ctx.globalAlpha = valueAt(clip, 'opacity', time) * fadeAt(clip, time, true);
+        const bounds = ['x', 'y', 'w', 'h'].map(key => valueAt(clip, key, time));
+        ctx.drawImage(image, r.x, r.y, r.w, r.h, ...bounds);
       }
+      ctx.filter = 'none';
+      ctx.globalAlpha = 1;
       const clip = project.selected;
       if (editOverlay && clip && clip.crop) {
         ctx.strokeStyle = '#9cc7ff';
         ctx.lineWidth = Math.max(2, canvas.width / 450);
-        ctx.strokeRect(clip.x, clip.y, clip.w, clip.h);
+        const [x, y, w, h] = ['x', 'y', 'w', 'h'].map(key => valueAt(clip, key, time));
+        ctx.strokeRect(x, y, w, h);
         ctx.fillStyle = '#9cc7ff';
         const handle = canvas.width / 80;
-        ctx.fillRect(clip.x + clip.w - handle / 2, clip.y + clip.h - handle / 2, handle, handle);
+        ctx.fillRect(x + w - handle / 2, y + h - handle / 2, handle, handle);
       }
     }
 
@@ -342,15 +755,21 @@
       if (r) {
         srcCtx.strokeStyle = '#9cc7ff';
         srcCtx.lineWidth = Math.max(2, source.width / 300);
-        srcCtx.strokeRect(r.x * source.width / asset.width, r.y * source.height / asset.height,
-          r.w * source.width / asset.width, r.h * source.height / asset.height);
+        const x = r.x * source.width / asset.width, y = r.y * source.height / asset.height;
+        const w = r.w * source.width / asset.width, h = r.h * source.height / asset.height;
+        srcCtx.strokeRect(x, y, w, h);
+        srcCtx.fillStyle = '#9cc7ff';
+        const size = Math.max(3, source.width * 0.017);
+        for (const [cx, cy] of [[x, y + h / 2], [x + w, y + h / 2], [x + w / 2, y], [x + w / 2, y + h]]) {
+          srcCtx.fillRect(cx - size / 2, cy - size / 2, size, size);
+        }
       }
     }
 
     async function stillPreview() {
       const epoch = ++previewEpoch, time = playableTime(project.time);
       const asset = project.selectedAsset;
-      const targets = visualClips().filter(clip => at(clip, time)).map(clip => frame(clip.preview, clip.in + time - clip.start));
+      const targets = visualClips().filter(clip => at(clip, time)).map(clip => frame(clip.preview, sourceTime(clip, time)));
       if (asset?.kind === 'video') {
         $('ed-source-time').max = asset.length;
         const input = Number($('ed-source-time').value);
@@ -375,6 +794,8 @@
       if (busy()) return;
       project.time = clamp(time, 0, duration());
       updateTimeDisplay();
+      if (project.selected && $('ed-automation').open) showGraphs(project.selected);
+      syncControls();
       void stillPreview();
     }
 
@@ -411,15 +832,15 @@
       }
     }
 
-    function insertClip() {
-      const asset = project.selectedAsset;
+    function insertClip(asset = project.selectedAsset) {
       if (!asset || busy()) return;
       const scale = Math.min(canvas.width / (asset.width || canvas.width), canvas.height / (asset.height || canvas.height));
       const w = Math.round((asset.width || canvas.width) * scale), h = Math.round((asset.height || canvas.height) * scale);
       const clip = { id: project.nextId++, asset, start: project.time, in: 0, out: asset.length, volume: 1,
         preview: asset.kind === 'video' ? videoElement(asset.url) : asset.media,
         x: Math.round((canvas.width - w) / 2), y: Math.round((canvas.height - h) / 2), w, h,
-        crop: asset.kind !== 'audio' ? { x: 0, y: 0, w: asset.width, h: asset.height } : null };
+        crop: asset.kind !== 'audio' ? { x: 0, y: 0, w: asset.width, h: asset.height } : null,
+        color: asset.kind === 'video' ? { ...COLORS.defaults } : null, stretch: 1, pitch: 0, opacity: 1 };
       project.clips.push(clip);
       selectClip(clip);
       $('ed-source-time').value = 0;
@@ -437,18 +858,30 @@
         clip.in = clamp(value, 0, clip.out - gap);
         $('ed-source-time').value = clip.in;
       } else if (key === 'out') clip.out = clamp(value, clip.in + gap, clip.asset.length);
-      else if (key === 'length') clip.out = clamp(value, 0.01, 86400);
+      else if (key === 'length') clip.out = clip.in + clamp(value, 0.01, 86400);
       else if (key === 'start') { clip.start = clamp(value, 0, 86400); project.time = clip.start; }
-      else if (key === 'volume') clip.volume = clamp(value, 0, 200) / 100;
+      else if (key === 'fadeIn' || key === 'fadeOut') clip.fade = { in: clip.fade?.in ?? 0, out: clip.fade?.out ?? 0,
+        [key === 'fadeIn' ? 'in' : 'out']: clamp(value, 0, lengthOf(clip)) };
+      else if (key === 'volume') clip.volume = clamp(value, 0, 8);
+      else if (key === 'stretch') clip.stretch = clamp(value, 20, 1000) / 100;
+      else if (key === 'pitch') clip.pitch = clamp(value, -48, 48);
       else if (key.startsWith('crop') && clip.crop) {
-        const r = clip.crop, asset = clip.asset, n = Math.round(value);
-        if (key === 'cropX') r.x = clamp(n, 0, asset.width - r.w);
-        if (key === 'cropY') r.y = clamp(n, 0, asset.height - r.h);
-        if (key === 'cropW') r.w = clamp(n, 1, asset.width - r.x);
-        if (key === 'cropH') r.h = clamp(n, 1, asset.height - r.y);
+        const { width, height } = clip.asset;
+        const edge = key.slice(4).toLowerCase();
+        const coordinate = edge === 'right' ? width - value : edge === 'bottom' ? height - value : value;
+        trimCrop(clip, edge, coordinate);
       } else if (key === 'x' || key === 'y') clip[key] = Math.round(clamp(value, -MAX_SIZE * 2, MAX_SIZE * 2));
       else if (key === 'w' || key === 'h') clip[key] = Math.round(clamp(value, 1, MAX_SIZE * 2));
       refresh();
+    }
+
+    function trimCrop(clip, edge, coordinate) {
+      const r = clip.crop, { width, height } = clip.asset, value = Math.round(coordinate);
+      const right = r.x + r.w, bottom = r.y + r.h;
+      if (edge === 'left') { r.x = clamp(value, 0, right - 1); r.w = right - r.x; }
+      else if (edge === 'top') { r.y = clamp(value, 0, bottom - 1); r.h = bottom - r.y; }
+      else if (edge === 'right') r.w = clamp(value, r.x + 1, width) - r.x;
+      else if (edge === 'bottom') r.h = clamp(value, r.y + 1, height) - r.y;
     }
 
     function dragArea(target, isSource) {
@@ -465,7 +898,17 @@
         const handle = Math.max(12, canvas.width / 65);
         const resize = Math.abs(p.x - clip.x - clip.w) < handle && Math.abs(p.y - clip.y - clip.h) < handle;
         if (!isSource && !resize && (p.x < clip.x || p.y < clip.y || p.x > clip.x + clip.w || p.y > clip.y + clip.h)) return;
-        drag = { clip, p, w, h, pointer: event.pointerId, resize, x: clip.x, y: clip.y, width: clip.w, height: clip.h };
+        let edge = null;
+        if (isSource) {
+          const r = clip.crop, rect = target.getBoundingClientRect();
+          const sides = [
+            ['left', r.x, r.y + r.h / 2], ['right', r.x + r.w, r.y + r.h / 2],
+            ['top', r.x + r.w / 2, r.y], ['bottom', r.x + r.w / 2, r.y + r.h],
+          ];
+          edge = sides.find(([, sx, sy]) =>
+            Math.abs(p.x - sx) * rect.width / w <= 8 && Math.abs(p.y - sy) * rect.height / h <= 8)?.[0];
+        }
+        drag = { clip, p, w, h, edge, pointer: event.pointerId, resize, x: clip.x, y: clip.y, width: clip.w, height: clip.h };
         target.setPointerCapture(event.pointerId);
       });
       target.addEventListener('pointermove', event => {
@@ -473,10 +916,15 @@
         const { clip, p, w, h } = drag;
         const current = point(event, w, h);
         if (isSource) {
-          const x = clamp(Math.round(Math.min(p.x, current.x)), 0, w - 1);
-          const y = clamp(Math.round(Math.min(p.y, current.y)), 0, h - 1);
-          clip.crop = { x, y, w: clamp(Math.round(Math.abs(current.x - p.x)), 1, w - x),
-            h: clamp(Math.round(Math.abs(current.y - p.y)), 1, h - y) };
+          if (drag.edge) {
+            const horizontal = drag.edge === 'left' || drag.edge === 'right';
+            trimCrop(clip, drag.edge, horizontal ? current.x : current.y);
+          } else {
+            const x = clamp(Math.round(Math.min(p.x, current.x)), 0, w - 1);
+            const y = clamp(Math.round(Math.min(p.y, current.y)), 0, h - 1);
+            clip.crop = { x, y, w: clamp(Math.round(Math.abs(current.x - p.x)), 1, w - x),
+              h: clamp(Math.round(Math.abs(current.y - p.y)), 1, h - y) };
+          }
           drawSource();
         } else if (drag.resize) {
           clip.w = clamp(Math.round(drag.width + current.x - p.x), 1, MAX_SIZE * 2);
@@ -499,8 +947,8 @@
     }
 
     async function preparePictures(time, signal) {
-      await Promise.all(visualClips().filter(clip => clip.asset.kind === 'video').map(clip =>
-        frame(clip.preview, at(clip, time) ? clip.in + time - clip.start : clip.in, signal)));
+      await Promise.all(visualClips().filter(clip => kindOf(clip) === 'video').map(clip =>
+        frame(clip.preview, at(clip, time) ? sourceTime(clip, time) : clip.in, signal)));
     }
 
     function runScene({ from, until, clock, zero, signal, editing, onFrame }) {
@@ -530,6 +978,12 @@
       });
     }
 
+    async function prepareAudio(signal) {
+      const failed = await inspectAudioTracks(project.clips, signal);
+      for (const clip of project.clips) await transformAudio(clip, signal);
+      return failed;
+    }
+
     async function togglePlayback() {
       if (play) { play.abort(abortError()); return; }
       if (busy() || !duration()) return;
@@ -541,7 +995,7 @@
       try {
         await ac.resume();
         const from = project.time >= duration() ? 0 : project.time;
-        const failed = await inspectAudioTracks(project.clips, controller.signal);
+        const failed = await prepareAudio(controller.signal);
         await preparePictures(from, controller.signal);
         const zero = ac.currentTime + 0.04;
         queueAudio(ac, ac.destination, project.clips, from, duration(), zero);
@@ -561,16 +1015,19 @@
     async function exportWav(sink, signal) {
       const frames = Math.ceil(duration() * RATE);
       if (frames * 4 > 0xffffffff - 36) throw new Error('This timeline is too long for a single WAV file.');
-      if (!project.clips.some(clip => clip.asset.audioBuffer && clip.volume)) throw new Error('There is no decodable audio on the timeline.');
+      if (!project.clips.some(clip => clip.asset.audioBuffer && hasSound(clip))) throw new Error('There is no decodable audio on the timeline.');
       await sink.write(wavHeader(frames));
       const block = 8 * RATE;
       for (let offset = 0; offset < frames; offset += block) {
         signal.throwIfAborted();
-        const length = Math.min(block, frames - offset), ac = new OfflineAudioContext(2, length, RATE);
-        queueAudio(ac, ac.destination, project.clips, offset / RATE, (offset + length) / RATE, 0);
+        const length = Math.min(block, frames - offset);
+        const preroll = project.clips.some(clip => clip.fx?.reverb || clip.fx?.chorus || clip.fx?.compressor ||
+          clip.fx?.bass || clip.fx?.mid || clip.fx?.treble) ? Math.min(offset, 2 * RATE) : 0;
+        const ac = new OfflineAudioContext(2, length + preroll, RATE);
+        queueAudio(ac, ac.destination, project.clips, (offset - preroll) / RATE, (offset + length) / RATE, 0);
         const buffer = await ac.startRendering();
         signal.throwIfAborted();
-        await sink.write(pcm16(buffer));
+        await sink.write(pcm16(buffer, preroll));
         setStatus('Saving WAV… ' + Math.floor(100 * (offset + length) / frames) + '%');
       }
     }
@@ -589,7 +1046,7 @@
         drawScene(0);
         stream = canvas.captureStream(FPS);
         const audio = ac.createMediaStreamDestination();
-        if (project.clips.some(clip => clip.asset.audioBuffer && clip.volume)) stream.addTrack(audio.stream.getAudioTracks()[0]);
+        if (project.clips.some(clip => clip.asset.audioBuffer && hasSound(clip))) stream.addTrack(audio.stream.getAudioTracks()[0]);
         recorder = new MediaRecorder(stream, { mimeType: fmt.mime, videoBitsPerSecond: 6000000 });
         stopped = new Promise(resolve => recorder.addEventListener('stop', resolve, { once: true }));
         recorder.ondataavailable = event => {
@@ -650,7 +1107,7 @@
           const ext = kind === 'audio' ? 'wav' : base === 'video/mp4' ? 'mp4' : 'webm';
           sink = await C.createSink({ suggestedName: 'media-edit-' + stamp() + '.' + ext, mime: base, ext,
             description: kind === 'audio' ? 'WAV audio' : 'Edited video', onWarn: setStatus });
-          const failed = await inspectAudioTracks(project.clips, signal);
+          const failed = await prepareAudio(signal);
           if (failed.length) throw new Error('Audio could not be decoded for ' + failed.join(', ') + '. Set its volume to 0 to export without it.');
           if (kind === 'audio') await exportWav(sink, signal);
           else await exportVideo(sink, { mime }, signal);
@@ -676,21 +1133,144 @@
       event.target.value = '';
       void addFiles(files);
     };
-    $('ed-add').onclick = insertClip;
+    $('ed-add').onclick = () => insertClip();
     $('ed-time').oninput = event => scrubTo(Number(event.target.value));
     $('ed-source-time').oninput = () => { if (!busy()) void stillPreview(); };
     $('ed-play').onclick = togglePlayback;
     $('ed-export').onclick = save;
     $('ed-cancel').onclick = () => task?.abort(abortError());
-    $('ed-remove').onclick = () => {
-      if (!project.selected || busy()) return;
+    function removeClip(ripple) {
       const clip = project.selected;
+      if (!clip || busy()) return;
+      const end = endOf(clip);
       project.clips.splice(project.clips.indexOf(clip), 1);
-      if (clip.asset.kind === 'video') disposeMedia(clip.preview);
+      if (ripple) {
+        // Close only the gap exposed by this deletion, across all lanes.
+        const before = project.clips.filter(other => other.start < end);
+        const edge = Math.min(end, Math.max(clip.start, ...before.map(endOf)));
+        if (edge < end) for (const other of project.clips) if (other.start >= end - 1e-7) other.start -= end - edge;
+        project.time = edge;
+      }
+      clip.gamma?.remove();
+      if (kindOf(clip) === 'video') disposeMedia(clip.preview);
       project.selected = null;
       project.time = Math.min(project.time, duration());
       refresh();
+    }
+
+    $('ed-remove').onclick = () => removeClip(false);
+    $('ed-ripple').onclick = () => removeClip(true);
+    $('ed-close-gap').onclick = () => {
+      const clip = project.selected;
+      if (!clip || busy()) return;
+      const start = clip.start;
+      const edge = Math.max(0, ...project.clips.filter(other => other.start < start).map(endOf));
+      if (edge >= start) { setStatus('There is no empty gap before this clip.'); return; }
+      for (const other of project.clips) if (other.start >= start) other.start -= start - edge;
+      project.time = edge;
+      refresh();
     };
+    $('ed-curve-mode').onchange = () => { if (project.selected) showGraphs(project.selected); };
+    $('ed-split').onclick = () => {
+      const clip = project.selected;
+      if (!clip || busy() || $('ed-split').disabled) return;
+      const time = project.time, part = fraction(clip, time);
+      const right = { ...clip, id: project.nextId++, gamma: null, crop: clip.crop && { ...clip.crop },
+        color: clip.color && { ...clip.color }, preview: kindOf(clip) === 'video' ? videoElement(clip.asset.url) : clip.preview };
+      if (clip.asset.text) {
+        right.asset = { ...clip.asset, text: { ...clip.asset.text }, media: element('canvas', { width: clip.asset.width, height: clip.asset.height }) };
+        right.preview = right.asset.media;
+        drawText(right.asset);
+      }
+      setClipSection(right, clip, part, 1);
+      setClipSection(clip, { ...clip }, 0, part);
+      project.clips.splice(project.clips.indexOf(clip) + 1, 0, right);
+      if (right.color) applyClipColor(right);
+      selectClip(right);
+      refresh();
+    };
+    $('ed-detach').onclick = async () => {
+      const clip = project.selected;
+      if (!clip || busy() || kindOf(clip) !== 'video' || clip.silent) return;
+      const controller = imports = new AbortController();
+      pendingImports = true;
+      syncControls();
+      setStatus('Checking embedded audio…');
+      try {
+        const failed = await inspectAudioTracks([{ ...clip, volume: 1, fx: null }], controller.signal);
+        if (!clip.asset.audioBuffer) throw new Error(failed.length ? 'Embedded audio could not be decoded.' : 'This video has no embedded audio.');
+        const audio = { ...clip, id: project.nextId++, kind: 'audio', preview: null, color: null, gamma: null, crop: null };
+        clip.silent = true;
+        clip.renderedAudio = null;
+        project.clips.splice(project.clips.indexOf(clip) + 1, 0, audio);
+        selectClip(audio);
+        setStatus('Embedded audio added as a separate clip.');
+      } catch (error) { setStatus(error.message); }
+      finally { pendingImports = false; imports = null; refresh(); }
+    };
+    $('ed-crossfade').onclick = () => {
+      const clip = project.selected;
+      if (!clip || busy() || kindOf(clip) === 'audio') return;
+      const previous = visualClips().filter(other => other !== clip && other.start <= clip.start && !other.asset.text)
+        .sort((a, b) => endOf(b) - endOf(a))[0];
+      if (!previous) { setStatus('Add a preceding visual clip for the transition.'); return; }
+      const requested = $('ed-transition-time').valueAsNumber || 0.5;
+      const transition = clamp(requested, 0.01, Math.min(lengthOf(previous), lengthOf(clip)));
+      clip.start = endOf(previous) - transition;
+      clip.fade = { in: transition, out: clip.fade?.out ?? 0 };
+      previous.fade = { in: previous.fade?.in ?? 0, out: transition, audioOut: true };
+      const index = project.clips.indexOf(clip), before = project.clips.indexOf(previous);
+      if (index < before) { project.clips.splice(index, 1); project.clips.splice(before, 0, clip); }
+      project.time = clip.start;
+      refresh();
+    };
+
+    function drawText(asset) {
+      const { media, text } = asset;
+      const g = media.getContext('2d');
+      g.clearRect(0, 0, media.width, media.height);
+      g.font = `600 ${text.size}px sans-serif`;
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.lineJoin = 'round';
+      g.lineWidth = Math.max(2, text.size / 11);
+      g.strokeStyle = '#000';
+      g.fillStyle = text.color;
+      const lines = text.value.split('\n');
+      const height = text.size * 1.18;
+      const top = text.subtitle ? media.height * 0.9 - (lines.length - 1) * height : (media.height - (lines.length - 1) * height) / 2;
+      lines.forEach((line, index) => {
+        const y = top + index * height;
+        g.strokeText(line, media.width / 2, y, media.width * 0.94);
+        g.fillText(line, media.width / 2, y, media.width * 0.94);
+      });
+    }
+
+    function addText(subtitle) {
+      if (busy()) return;
+      const title = subtitle ? 'Subtitle' : 'Title', width = canvas.width, height = canvas.height;
+      const asset = { kind: 'image', file: { name: title }, width, height, length: 3,
+        text: { value: title, size: Math.round(clamp(height * (subtitle ? 0.05 : 0.1), 8, 300)), color: '#ffffff', subtitle },
+        media: element('canvas', { width, height }) };
+      drawText(asset);
+      insertClip(asset);
+      $('ed-text').focus();
+      $('ed-text').select();
+    }
+    $('ed-add-title').onclick = () => addText(false);
+    $('ed-add-subtitle').onclick = () => addText(true);
+    for (const [id, key] of [['ed-text', 'value'], ['ed-text-size', 'size'], ['ed-text-color', 'color']]) {
+      $(id).oninput = event => {
+        const asset = project.selected?.asset;
+        if (!asset?.text || busy()) return;
+        const value = key === 'size' ? clamp(event.target.valueAsNumber, 8, 300) : event.target.value;
+        if (key === 'size' && !Number.isFinite(value)) return;
+        asset.text[key] = value;
+        drawText(asset);
+        drawScene(playableTime(project.time), true);
+        drawSource();
+      };
+    }
     for (const [id, direction] of [['ed-front', 1], ['ed-back', -1]]) {
       $(id).onclick = () => {
         if (busy() || !project.selected) return;
@@ -700,12 +1280,39 @@
         refresh();
       };
     }
+    $('ed-color-reset').onclick = () => {
+      const clip = project.selected;
+      if (busy() || !clip?.color) return;
+      clip.color = { ...COLORS.defaults };
+      applyClipColor(clip);
+      refresh();
+    };
     $('ed-crop-reset').onclick = () => {
       const clip = project.selected;
       if (busy() || !clip?.crop) return;
       clip.crop = { x: 0, y: 0, w: clip.asset.width, h: clip.asset.height };
       refresh();
     };
+    function syncOpacity(clip) {
+      const value = Number((clip.opacity * 100).toFixed(8));
+      $('ed-opacity').value = value;
+      $('ed-opacity-slider').value = value;
+    }
+    function setOpacity(value) {
+      const clip = project.selected;
+      if (busy() || !clip?.crop) return;
+      if (Number.isFinite(value)) clip.opacity = clamp(value, 0, 100) / 100;
+      syncOpacity(clip);
+      drawScene(playableTime(project.time), true);
+    }
+    $('ed-opacity').onchange = event => setOpacity(event.target.valueAsNumber);
+    $('ed-opacity-slider').oninput = event => setOpacity(event.target.valueAsNumber);
+    $('ed-opacity-slider').addEventListener('wheel', event => {
+      if (busy() || !project.selected?.crop || !event.deltaY) return;
+      event.preventDefault();
+      const step = event.altKey ? 0.1 : event.shiftKey ? 5 : 1;
+      setOpacity(project.selected.opacity * 100 - Math.sign(event.deltaY) * step);
+    }, { passive: false });
     for (const [key, input] of inputs) input.onchange = () => updateField(key, input);
     for (const [id, dimension] of [['ed-canvas-w', 'width'], ['ed-canvas-h', 'height']]) {
       $(id).onchange = event => {
@@ -723,7 +1330,7 @@
       imports?.abort(abortError());
       play?.abort(abortError());
       task?.abort(abortError());
-      for (const clip of project.clips) if (clip.asset.kind === 'video') disposeMedia(clip.preview);
+      for (const clip of project.clips) if (kindOf(clip) === 'video') disposeMedia(clip.preview);
       for (const asset of project.assets) {
         disposeMedia(asset.media);
         URL.revokeObjectURL(asset.url);
