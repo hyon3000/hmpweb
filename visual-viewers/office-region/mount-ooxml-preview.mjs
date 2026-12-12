@@ -9,7 +9,8 @@ export async function mountOoxmlPreview(file,container,kind,{awaitFirst=false}={
  Object.assign(bar.style,{display:'flex',gap:'8px',alignItems:'center',flexWrap:'wrap'});
  Object.assign(holder.style,{position:'relative',flex:'1 1 0',minHeight:'0',overflow:'hidden',background:'white',touchAction:'none'});
  Object.assign(canvas.style,{display:'block',width:'100%',height:'100%'});
- status.setAttribute('role','status');status.style.overflowWrap='anywhere';
+ // One fixed line: a status message that wraps would change the holder height and re-trigger the resize loop.
+ status.setAttribute('role','status');Object.assign(status.style,{flex:'0 0 1.6em',height:'1.6em',lineHeight:'1.6em',overflow:'hidden',whiteSpace:'nowrap',textOverflow:'ellipsis'});
  const input=document.createElement('input');input.type='number';input.min='1';input.value='1';input.setAttribute('aria-label',(kind==='pptx'||kind==='odp')?'Slide number':'Paragraph number (not a page)');
  const go=document.createElement('button');go.textContent='Go';
  const prev=document.createElement('button');prev.textContent='Previous';
@@ -52,9 +53,11 @@ export async function mountOoxmlPreview(file,container,kind,{awaitFirst=false}={
  holder.addEventListener('pointermove',e=>{if(drag?.id!==e.pointerId)return;x=Math.max(0,x-(e.clientX-drag.x)/zoom);y=Math.max(0,y-(e.clientY-drag.y)/zoom);drag.x=e.clientX;drag.y=e.clientY;schedule()});
  for(const event of ['pointerup','pointercancel','lostpointercapture'])holder.addEventListener(event,()=>{drag=null});
  }
- const observer=new ResizeObserver(schedule);
+ // Re-render only when the holder really changed size (a 1 px tolerance absorbs rounding).
+ let sizeW=-1,sizeH=-1;
+ const observer=new ResizeObserver(()=>{const w=holder.clientWidth,h=holder.clientHeight;if(Math.abs(w-sizeW)<=1&&Math.abs(h-sizeH)<=1)return;sizeW=w;sizeH=h;schedule()});
  const cleanup=()=>{closed=true;epoch++;clearTimeout(timer);observer.disconnect();session.close();paint?.cancel();task?.destroy().catch(()=>{});root.remove()};
  if(awaitFirst){let deadline;try{if(!holder.clientWidth||!holder.clientHeight)throw new Error('Preview viewport unavailable');await Promise.race([draw(),new Promise((_,reject)=>{deadline=setTimeout(()=>reject(new Error('Preview timeout')),30000)})]);}catch(e){cleanup();throw e}finally{clearTimeout(deadline)}}
- observer.observe(holder);if(!awaitFirst)schedule();
+ sizeW=holder.clientWidth;sizeH=holder.clientHeight;observer.observe(holder);if(!awaitFirst)schedule();
  return cleanup;
 }

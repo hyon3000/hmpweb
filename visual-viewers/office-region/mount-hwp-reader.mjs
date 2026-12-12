@@ -27,12 +27,11 @@ export async function mountHwpReader(file,container,{mountPdf,workerFactory=()=>
  const sectionInput=document.createElement('input'),sectionLabel=document.createElement('label');sectionInput.type='number';sectionInput.min='1';sectionInput.value='1';sectionInput.style.width='64px';sectionInput.setAttribute('aria-label','HWP section number');sectionLabel.textContent='Section';
  input.type='number';input.min='1';input.value='1';input.style.width='72px';input.setAttribute('aria-label','Original page number');
  if(isHwpx)bar.append(native);bar.append(body,region,saved,prev,input,go,next,status);bar.insertBefore(sectionLabel,prev);bar.insertBefore(sectionInput,prev);root.append(bar,holder);container.append(root);
- let vectorImage=null,vectorWidth=0;
- let closed=false,worker=null,pending=null,serial=0,cleanupPdf=null,busy=false,pages=0,page=1,mode='',previewPdf=null,previewUnavailable=false,section=1,first=1,cleanupRegion=null;
+ let closed=false,worker=null,pending=null,serial=0,cleanupPdf=null,busy=false,pages=0,page=1,mode='',previewPdf=null,previewUnavailable=false,section=1,first=1,cleanupRegion=null,view=null;
  const ac=new AbortController();
  const report=e=>{if(!closed){status.textContent='Unable to display this part.';console.debug('HWP viewer:',e)}};
  function controls(){
-  zoom.hidden=mode!=='rhwp'||!vectorImage;zoom.disabled=busy;
+  zoom.hidden=mode!=='rhwp'||!view;zoom.disabled=busy;
   const ranged=mode==='hwp-region';body.disabled=busy||mode==='rhwp'||file.size>SMALL_LIMIT;native.disabled=busy||mode==='layout';region.disabled=busy||mode==='region'||ranged;saved.disabled=busy||previewUnavailable||mode==='preview';
   prev.textContent=ranged?'Previous paragraph':'Previous page';next.textContent=ranged?'Next paragraph':'Next page';prev.disabled=busy||(ranged?first<=1:page<=1||!pages);next.disabled=busy||(!ranged&&(page>=pages||!pages));go.disabled=input.disabled=busy||(!ranged&&!pages);input.value=String(ranged?first:page);if(ranged)input.removeAttribute('max');else input.max=String(pages||1);
   input.setAttribute('aria-label',ranged?'Paragraph number':'Original page number');sectionInput.disabled=busy||!ranged;sectionInput.hidden=!ranged;sectionLabel.hidden=!ranged;
@@ -63,18 +62,82 @@ export async function mountHwpReader(file,container,{mountPdf,workerFactory=()=>
    cleanupPdf=()=>{fn?.();stage.remove()};stage.style.visibility='visible';
   }catch(e){fn?.();stage.remove();throw e}
  }
- function resizeVector(){if(!vectorImage)return;vectorImage.style.width=zoom.value==='fit'?'100%':`${Math.round(vectorWidth*Number(zoom.value))}px`;vectorImage.style.maxWidth=zoom.value==='fit'?`${vectorWidth}px`:'none'}
+ function resizeVector(){view?.setZoom(zoom.value)}
  zoom.onchange=resizeVector;
- async function showVector(svg){
-  pageSvgSize(svg);const url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));
-  const stage=document.createElement('div'),img=document.createElement('img');Object.assign(stage.style,{position:'absolute',inset:'0',overflow:'auto',background:'#eee',textAlign:'center'});Object.assign(img.style,{display:'inline-block',height:'auto',background:'#fff'});img.alt='Original document page';
-  try{img.src=url;await img.decode();if(closed){URL.revokeObjectURL(url);return}cleanupRegion?.();cleanupRegion=null;cleanupPdf?.();holder.replaceChildren(stage);stage.append(img);vectorImage=img;vectorWidth=img.naturalWidth||794;resizeVector();cleanupPdf=()=>{URL.revokeObjectURL(url);stage.remove();if(vectorImage===img)vectorImage=null};}catch(e){URL.revokeObjectURL(url);throw e}
+ function setCurrent(n){page=n;status.textContent=`Original page ${n}/${pages} · rendered with rHWP · ${view?.ready(n)?'sharp vector (SVG) output':'rendering this page'}`;controls()}
+ function fail(e){console.debug('HWP page:',e);cleanupPdf?.();void fallback([openRegion,openPreview])}
+ // rHWP body: one placeholder per page. Only the viewport pages plus one neighbour per side hold an SVG; the rest are released.
+ function pageView(size){
+  const scroller=document.createElement('div'),column=document.createElement('div'),slots=[],live=new Set();
+  let zoomValue=zoom.value,lo=0,hi=-1,queue=[],pumping=false,inflight=-1,dead=false,frame=0;
+  scroller.tabIndex=0;scroller.dataset.hmpScroll='hwp-pages';scroller.setAttribute('role','region');scroller.setAttribute('aria-label','Original document pages');
+  Object.assign(scroller.style,{position:'absolute',inset:'0',overflow:'auto',background:'#eee'});
+  Object.assign(column.style,{position:'relative',display:'flex',flexDirection:'column',alignItems:'center',gap:'10px',padding:'10px 0',boxSizing:'border-box'});
+  scroller.append(column);holder.append(scroller);
+  for(let i=0;i<pages;i++){const el=document.createElement('div');el.dataset.page=String(i+1);el.textContent=`Page ${i+1}`;Object.assign(el.style,{flex:'none',display:'flex',alignItems:'center',justifyContent:'center',boxSizing:'border-box',background:'#fff',color:'#666',font:'13px system-ui'});column.append(el);slots.push({el,w:size.width,h:size.height,url:null,state:0})}
+  // state: 0 empty, 1 wanted or loading, 2 attached
+  const inWindow=i=>i>=lo&&i<=hi;
+  function layoutSlot(s){const fit=zoomValue==='fit';Object.assign(s.el.style,{width:fit?'100%':`${Math.round(s.w*Number(zoomValue))}px`,maxWidth:fit?`${s.w}px`:'none',aspectRatio:`${s.w} / ${s.h}`})}
+  slots.forEach(layoutSlot);
+  function release(i){const s=slots[i];if(s.url)URL.revokeObjectURL(s.url);s.url=null;s.state=0;live.delete(i);s.el.replaceChildren(`Page ${i+1}`)}
+  function pageAt(y){let a=0,b=slots.length-1;while(a<b){const m=(a+b+1)>>1;if(slots[m].el.offsetTop<=y)a=m;else b=m-1}return a}
+  async function attach(i,svg){
+   if(dead)return;const s=slots[i],size=pageSvgSize(svg);let url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));
+   try{
+    const img=new Image();img.alt='Original document page';img.src=url;await img.decode();
+    if(dead)return;
+    s.w=size.width;s.h=size.height;layoutSlot(s);Object.assign(img.style,{display:'block',width:'100%',height:'auto'});
+    if(s.url)URL.revokeObjectURL(s.url);s.url=url;url=null;s.state=2;live.add(i);s.el.replaceChildren(img);
+    if(i+1===page)setCurrent(page);
+   }finally{if(url)URL.revokeObjectURL(url)}
+  }
+  function sync(){
+   frame=0;if(dead||!slots.length)return;
+   const top=scroller.scrollTop,bottom=top+scroller.clientHeight,c=pageAt(top+scroller.clientHeight/2);
+   let a=pageAt(top);if(a<slots.length-1&&slots[a].el.offsetTop+slots[a].el.offsetHeight<=top)a++;
+   lo=Math.max(0,a-1);hi=Math.min(slots.length-1,pageAt(Math.max(top,bottom-1))+1);
+   for(const i of [...live])if(!inWindow(i)&&i!==inflight)release(i);
+   for(let i=lo;i<=hi;i++)if(slots[i].state===0){slots[i].state=1;live.add(i)}
+   queue=[...live].filter(i=>slots[i].state===1&&i!==inflight).sort((a,b)=>Math.abs(a-c)-Math.abs(b-c));
+   setCurrent(c+1);void pump();
+  }
+  async function pump(){
+   if(pumping)return;pumping=true;
+   try{
+    while(!dead&&queue.length){
+     const i=queue.shift(),s=slots[i];
+     if(s.state!==1||i===inflight)continue;
+     if(!inWindow(i)){release(i);continue}
+     inflight=i;
+     try{const r=await request('page',{page:i+1});if(!dead&&inWindow(i))await attach(i,r.svg)}
+     catch(e){
+      if(dead||closed)return;
+      release(i);
+      if(e?.name==='AbortError'){queue=[];return}
+      fail(e);return;
+     }
+     finally{inflight=-1}
+     if(dead)return;
+     if(!inWindow(i)||s.state!==2)release(i);
+    }
+   }finally{pumping=false}
+  }
+  const schedule=()=>{if(!frame&&!dead)frame=requestAnimationFrame(sync)};
+  scroller.addEventListener('scroll',schedule,{passive:true});
+  const ro=new ResizeObserver(schedule);ro.observe(scroller);
+  scroller.addEventListener('keydown',e=>{
+   const step=Math.max(40,scroller.clientHeight*.9);
+   const moves={PageDown:()=>scroller.scrollBy(0,step),PageUp:()=>scroller.scrollBy(0,-step),Home:()=>{scroller.scrollTop=0},End:()=>{scroller.scrollTop=scroller.scrollHeight}};
+   if(e.altKey||e.ctrlKey||e.metaKey||!Object.hasOwn(moves,e.key))return;
+   e.preventDefault();moves[e.key]();schedule();
+  });
+  function dispose(){if(dead)return;dead=true;cancelAnimationFrame(frame);ro.disconnect();queue=[];for(const i of [...live])release(i);scroller.remove()}
+  return {scroller,attach,sync,ready:n=>slots[n-1]?.state===2,goto(n){scroller.scrollTop=slots[n-1].el.offsetTop;sync()},setZoom(v){const c=pageAt(scroller.scrollTop+scroller.clientHeight/2);zoomValue=v;slots.forEach(layoutSlot);scroller.scrollTop=slots[c].el.offsetTop;schedule()},dispose};
  }
  async function draw(n){
-  if(!pages||!Number.isSafeInteger(n)||n<1||n>pages)throw new Error('Please enter a valid page number.');
-  const result=await request('page',{page:n});if(closed)return;
-  if(mode==='layout')await show(result.pdf,`page ${n}`);else {try{await showVector(result.svg)}catch(e){console.debug('HWP vector fallback:',e);await show(await imageToPdf(new Blob([result.svg],{type:'image/svg+xml'}),pageSvgSize(result.svg)),`page ${n}`)}}
-  if(closed)return;page=n;status.textContent=mode==='layout'?`Estimated page ${page}/${pages} · experimental layout from the XML text · tables and fonts may differ · shown as an image`:`Original page ${page}/${pages} · rendered with rHWP · ${vectorImage?'sharp vector (SVG)':'image fallback'} output`;
+  if(mode!=='layout'||!pages||!Number.isSafeInteger(n)||n<1||n>pages)throw new Error('Please enter a valid page number.');
+  const result=await request('page',{page:n});if(closed)return;await show(result.pdf,`page ${n}`);
+  if(closed)return;page=n;status.textContent=`Estimated page ${page}/${pages} · experimental layout from the XML text · tables and fonts may differ · shown as an image`;
  }
  async function action(fn){if(closed||busy)return;busy=true;controls();try{await fn()}catch(e){report(e)}finally{busy=false;controls()}}
  async function openLayout(){
@@ -83,7 +146,16 @@ export async function mountHwpReader(file,container,{mountPdf,workerFactory=()=>
  }
  async function openBody(){
   disposeWorker();pages=0;mode='';status.textContent='Preparing document';
-  const r=await request('open',{file});if(closed)return;pages=r.pages;mode='rhwp';await draw(1);
+  const r=await request('open',{file});if(closed)return;pages=r.pages;mode='rhwp';page=1;await startView();
+ }
+ // Page 1 is rendered first: its size shapes the placeholders. The previous preview stays until this succeeds.
+ async function startView(){
+  const first=await request('page',{page:1});if(closed)return;
+  const size=pageSvgSize(first.svg);
+  cleanupRegion?.();cleanupRegion=null;cleanupPdf?.();cleanupPdf=null;for(const el of [...holder.children])el.remove();
+  const v=pageView(size);view=v;cleanupPdf=()=>{v.dispose();if(view===v)view=null};
+  try{await v.attach(0,first.svg);if(closed)return;v.sync();v.scroller.focus({preventScroll:true})}
+  catch(e){cleanupPdf?.();cleanupPdf=null;throw e}
  }
  function displayText(r){
   if(closed)return;const stage=document.createElement('div');Object.assign(stage.style,{height:'100%',overflow:'auto',padding:'12px',whiteSpace:'pre-wrap',overflowWrap:'anywhere'});
@@ -107,7 +179,7 @@ export async function mountHwpReader(file,container,{mountPdf,workerFactory=()=>
  body.onclick=()=>action(()=>fallback([openBody,openRegion,openPreview]));
  region.onclick=()=>action(()=>fallback([openRegion,openPreview]));
  saved.onclick=()=>action(openPreview);
- async function navigate(n){if(mode==='hwp-region'){if(!Number.isSafeInteger(n)||n<1||n>Number.MAX_SAFE_INTEGER-7)throw new Error('Invalid range');displayText(await request('range',{section:Number(sectionInput.value),first:n}));}else{if(!Number.isSafeInteger(n)||n<1||n>pages){status.textContent='Enter a valid page number.';return}try{await draw(n)}catch(e){console.debug('HWP page:',e);await fallback([openRegion,openPreview])}}}
+ async function navigate(n){if(mode==='hwp-region'){if(!Number.isSafeInteger(n)||n<1||n>Number.MAX_SAFE_INTEGER-7)throw new Error('Invalid range');displayText(await request('range',{section:Number(sectionInput.value),first:n}));}else{if(!Number.isSafeInteger(n)||n<1||n>pages){status.textContent='Enter a valid page number.';return}if(view){view.goto(n);return}try{await draw(n)}catch(e){console.debug('HWP page:',e);await fallback([openRegion,openPreview])}}}
  prev.onclick=()=>action(()=>navigate(mode==='hwp-region'?Math.max(1,first-8):page-1));next.onclick=()=>action(()=>navigate(mode==='hwp-region'?first+8:page+1));go.onclick=()=>{const n=Number(input.value);return action(()=>navigate(n))};sectionInput.onchange=()=>action(()=>navigate(1));
  input.onkeydown=e=>{if(e.key==='Enter')go.click()};
  busy=true;controls();

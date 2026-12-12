@@ -14,7 +14,7 @@ function imageSize(b){
 export async function readSlideObjects(pkg,part,rect){
  const objects=[],warnings=new Set();let groups=0,s=null,cell=null,row=null,inText=false,total=0,images=0,tableCells=0;
  const overlap=b=>b&&b.w>0&&b.h>0&&b.x<rect.x+rect.w&&b.x+b.w>rect.x&&b.y<rect.y+rect.h&&b.y+b.h>rect.y;
- await pkg.scanPart(part,t=>{
+ const visit=t=>{
   if(t.type==='text'){if(cell&&inText){total+=t.text.length;if(total>1048576)throw Error('Slide table text budget');cell.text+=t.text}return}
   const start=t.type==='start';
   if(is(t,'p','grpSp')){groups+=start?1:-1;return}
@@ -30,7 +30,8 @@ export async function readSlideObjects(pkg,part,rect){
     if(s.kind==='table'&&s.table&&s.rows.length&&s.cols.length)objects.push({kind:'table',box,cols:s.cols,rows:s.rows});
     if(objects.length>128)throw Error('Visible slide object budget');
    }
-   if(s.bad)warnings.add('transformed or cropped picture/table not supported');
+   if(s.invalid)warnings.add('picture or table with invalid geometry skipped');
+   else if(s.bad)warnings.add('transformed or cropped picture/table not supported');
    s=null;cell=null;row=null;inText=false;return;
   }
   if(is(t,'a','xfrm')||is(t,'p','xfrm')){
@@ -64,6 +65,13 @@ export async function readSlideObjects(pkg,part,rect){
   }
   if(cell&&is(t,'a','t'))inText=start;
   if(cell&&start&&is(t,'a','p')&&cell.text)cell.text+='\n';
+ };
+ await pkg.scanPart(part,t=>{
+  try{visit(t)}catch(e){
+   // A malformed picture/table skips only that object; budget errors still fail the slide.
+   if(/budget/i.test(String(e?.message)))throw e;
+   if(s){s.bad=true;s.invalid=true}else warnings.add(String(e?.message??e));
+  }
  });
  let bytes=0,pixels=0;
  for(const o of objects)if(o.kind==='image'){

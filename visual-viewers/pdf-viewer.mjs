@@ -177,6 +177,16 @@ export async function mountOfficeWholeLayoutFile(file, container, { signal } = {
   } catch(error){cleanup();throw error;}
   return cleanup;
 }
+// Set by the first LibreOffice out-of-memory in this page session; later documents then skip LibreOffice (when a region preview exists).
+let officeOutOfMemory=false;
+const OFFICE_NOTE_LOW_MEMORY='This device has little memory, so a quick preview is shown instead of the full layout.';
+const OFFICE_NOTE_OOM='LibreOffice ran out of memory, so a quick preview is shown instead of the full layout.';
+function officeNote(container,text) {
+  container.style.position='relative';
+  const note=document.createElement('div');note.setAttribute('role','status');note.textContent=text;
+  Object.assign(note.style,{position:'absolute',left:'0',right:'0',bottom:'0',padding:'3px 8px',background:'rgba(0,0,0,.75)',color:'#fff',font:'12px system-ui,sans-serif',pointerEvents:'none',zIndex:'1'});
+  container.append(note);
+}
 // Quality-first for explicitly bounded small documents; region path for large files.
 export async function mountOfficeFile(file,container,{signal}={}) {
   signal?.throwIfAborted();
@@ -191,17 +201,23 @@ export async function mountOfficeFile(file,container,{signal}={}) {
   else if(['odp','otp','fodp'].includes(ext)) region=()=>mountOoxmlPreview(file,container,'odp',{awaitFirst:true});
   else if(['docx','docm','dotx'].includes(ext)) region=()=>mountOoxmlPreview(file,container,'docx',{awaitFirst:true});
   else if(legacy) region=()=>mountLegacyRegion(file,container);
+  let note='',oomCause=false;
+  const lowMemory=typeof navigator.deviceMemory==='number'&&navigator.deviceMemory<=2;
   if(file.size<=OFFICE_LAYOUT_LIMIT&&typeof WebAssembly.Suspending==='function'&&typeof WebAssembly.promising==='function'){
-    try{return await mountOfficeWholeLayoutFile(file,container,{signal});}catch(e){
+    // Low-memory devices, and sessions after one LibreOffice out-of-memory, go straight to the region preview when one exists.
+    if(region&&lowMemory)note=OFFICE_NOTE_LOW_MEMORY;
+    else if(region&&officeOutOfMemory){note=OFFICE_NOTE_OOM;oomCause=true}
+    else try{return await mountOfficeWholeLayoutFile(file,container,{signal});}catch(e){
       signal?.throwIfAborted();
+      if(e?.outOfMemory){officeOutOfMemory=true;oomCause=true;if(region)note=OFFICE_NOTE_OOM}
       console.debug('Office layout fallback:',e);
     }
   }
-  if(region){try{return await region()}catch(e){
+  if(region){try{const cleanup=await region();if(note)officeNote(container,note);return cleanup}catch(e){
     signal?.throwIfAborted();
     console.debug('Office region fallback:',e);
   }}
-  throw new Error('Unable to display this document.');
+  throw new Error(oomCause?'Unable to display this document. Try closing other documents or reloading the page.':'Unable to display this document. Try reloading the page or saving the file again.');
 }
 export async function mountDocumentFile(file,container,options) {
   return extension(file)==='pdf'?mountPdfFile(file,container):mountOfficeFile(file,container,options);

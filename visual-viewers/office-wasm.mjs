@@ -69,7 +69,12 @@ function run(file,filter,signal) {
           frame.contentWindow.postMessage({type:'lo-run',id,args,files:[{name,blob:file}]},engineBase.origin);
         }else if(d.type==='lo-done'&&d.id===id){
           const result=d.files?.find(f=>f.name==='document.pdf'&&f.bytes instanceof ArrayBuffer);
-          if(d.code!==0||!result?.bytes.byteLength)finish(new Error('Could not convert the selected pages to PDF (check the page range or file type)'));
+          if(d.code!==0||!result?.bytes.byteLength){
+            const error=new Error('Could not convert the selected pages to PDF (check the page range or file type)');
+            // The engine reports wasm allocation failures in its log (e.g. "InternalError: out of memory").
+            error.outOfMemory=/out of memory/i.test((d.log||[]).join('\n'));
+            finish(error);
+          }
           else finish(null,result.bytes);
         }
       }
