@@ -61,6 +61,8 @@
   let S = null;             // the live recording session
   let lastRes = null;       // the finished file, kept until "Record again" or the page is left
   let canRecord = false;
+  let exitAfterSave = false;
+  let playerConfig = null;
   let cancelStart = false;  // dialog closed while Start was still waiting for a picker or permission
 
   // Small element builder: attrs {text, true => boolean attribute, false/null => omitted}.
@@ -80,14 +82,15 @@
   function ensureUI() {
     if (ui) return true;
     const dlg = $('dlg-rec-audio'), start = $('rec-audio-start'), status = $('rec-audio-status'), source = $('rec-audio-source');
-    if (!dlg || !start || !status || !source) return false;
-    const row = start.parentElement;
+    const apply = $('rec-audio-apply');
+    if (!dlg || (!start && !apply) || !status || !source) return false;
+    const row = (apply || start).parentElement;
     let pause = $('rec-audio-pause'), stop = $('rec-audio-stop');
-    if (!pause) {
+    if (!apply && !pause) {
       pause = mk('button', { id: 'rec-audio-pause', type: 'button', disabled: true, text: 'Pause' });
       if (stop) stop.before(pause); else row.append(pause);
     }
-    if (!stop) { stop = mk('button', { id: 'rec-audio-stop', type: 'button', disabled: true, text: 'Stop' }); row.append(stop); }
+    if (!apply && !stop) { stop = mk('button', { id: 'rec-audio-stop', type: 'button', disabled: true, text: 'Stop' }); row.append(stop); }
 
     const time = $('rec-audio-time') || mk('strong', { id: 'rec-audio-time', text: '0:00' });
     const size = $('rec-audio-size') || mk('span', { id: 'rec-audio-size' });
@@ -112,7 +115,8 @@
 
     const hint = $('rec-audio-hint') || mk('p', { id: 'rec-audio-hint', class: 'rec-audio-hint' });
     source.closest('p').hidden = true;
-    row.before(inputRow, hint, micBox, fmtBox, panel);
+    row.before(inputRow, hint, micBox, fmtBox);
+    if (!apply) row.before(panel);
 
     const saved = mk('p', { id: 'rec-audio-saved', class: 'rec-audio-saved' });
     const where = mk('p', { id: 'rec-audio-where', class: 'rec-audio-hint' });
@@ -123,12 +127,15 @@
       [saved, where, mk('p', {}, [openBtn, ' ', saveAgainBtn, ' ', again])]);
     status.after(result);
 
-    ui = { dlg, start, pause, stop, source, status, time, size, meter, device, aec, ns, agc, format, fmtHint, hint,
+    ui = { dlg, apply, start, pause, stop, source, status, time, size, meter, device, aec, ns, agc, format, fmtHint, hint,
       micBox, saved, where, openBtn, saveAgainBtn, again, result };
 
-    start.addEventListener('click', startRec);
-    pause.addEventListener('click', togglePause);
-    stop.addEventListener('click', () => stopRecording('button'));
+    if (apply) apply.addEventListener('click', applyInPlayer);
+    else {
+      start.addEventListener('click', startRec);
+      pause.addEventListener('click', togglePause);
+      stop.addEventListener('click', () => stopRecording('button'));
+    }
     openBtn.addEventListener('click', openInPlayer);
     saveAgainBtn.addEventListener('click', saveAgain);
     again.addEventListener('click', recordAgain);
@@ -149,20 +156,68 @@
     return true;
   }
 
+  const host = () => ui?.apply ? globalThis.HMPRecAudioHost : null;
+
+  function publish() {
+    host()?.update(st, ui.status.textContent, S ? elapsedMs() / 1000 : (lastRes?.duration || 0), lastRes?.name);
+  }
+
+  function applyInPlayer() {
+    const view = host();
+    if (!view || !canRecord || !['idle', 'done'].includes(st)) return;
+    lastRes = null;
+    playerConfig = { source: ui.source.value, format: ui.format.value, constraints: micConstraints() };
+    view.enter({ toggle: toggleInPlayer, stop: () => stopRecording('button'), exit: exitPlayerMode });
+    setState('idle');
+    say('Ready to record. Press Record to capture the selected input.');
+    ui.dlg.close();
+    $('play').focus();
+  }
+
+  function toggleInPlayer() {
+    if (st === 'done') { lastRes = null; setState('idle'); }
+    if (st === 'idle') startRec();
+    else if (st === 'recording' || st === 'paused') togglePause();
+  }
+
+  function exitPlayerMode() {
+    if (st === 'recording' || st === 'paused' || st === 'finishing') {
+      exitAfterSave = true;
+      if (st !== 'finishing') stopRecording('button');
+      return;
+    }
+    if (st === 'starting') {
+      cancelStart = true;
+      H().stopStream(S?.stream);
+    }
+    host()?.leave();
+  }
+
+  function completeModeExit() {
+    if (!exitAfterSave) return;
+    exitAfterSave = false;
+    host()?.leave();
+  }
+
   function say(msg, kind) {
     ui.status.textContent = msg;
     ui.status.classList.toggle('rec-audio-warn', kind === 'warn');
+    publish();
   }
 
   function setState(s) {
     st = s;
     const live = s === 'recording' || s === 'paused', locked = s === 'starting' || s === 'finishing' || live;
-    ui.start.disabled = locked || s === 'done' || !canRecord;
-    ui.pause.disabled = !live;
-    ui.pause.textContent = s === 'paused' ? 'Resume' : 'Pause';
-    ui.stop.disabled = !live;
+    if (ui.apply) ui.apply.disabled = locked || !canRecord;
+    else {
+      ui.start.disabled = locked || s === 'done' || !canRecord;
+      ui.pause.disabled = !live;
+      ui.pause.textContent = s === 'paused' ? 'Resume' : 'Pause';
+      ui.stop.disabled = !live;
+    }
     for (const c of [ui.source, ui.format, ui.device, ui.aec, ui.ns, ui.agc]) c.disabled = locked;
     ui.result.hidden = s !== 'done';
+    publish();
   }
 
   function onSource() {
@@ -219,12 +274,13 @@
     }
     checkSupport();
     refreshDevices();
-    if (st === 'idle' && canRecord) say(READY);
+    if (st === 'idle' && canRecord) say(ui.apply ? 'Choose an input and a format, then click Apply.' : READY);
     setState(st);
   }
 
   // Called when the dialog closes (Close button, Escape, or the tool registry).
   function closeTool() {
+    if (ui?.apply) return;
     if (st === 'starting') { cancelStart = true; return; }
     if (st === 'recording' || st === 'paused') stopRecording('closed');
   }
@@ -249,7 +305,8 @@
     if (!s || !ui) return;
     ui.time.textContent = H().fmtTime(elapsedMs() / 1000);
     ui.size.textContent = s.bytes ? ' Saved so far: ' + H().fmtSize(s.bytes) : '';
-    ui.meter.value = levelNow();
+    if (ui.apply) publish();
+    else ui.meter.value = levelNow();
   }
 
   function fmtOf(s) {
@@ -287,8 +344,9 @@
     lastRes = null;
     setState('starting');
     say('Getting ready. If a window asks for permission, please choose Allow.');
-    const loopback = ui.source.value === 'loopback';
-    const fmt = ui.format.value === 'wav' ? 'wav' : 'compressed';
+    const selected = host() ? playerConfig : null;
+    const loopback = (selected?.source ?? ui.source.value) === 'loopback';
+    const fmt = (selected?.format ?? ui.format.value) === 'wav' ? 'wav' : 'compressed';
     let note = '';
     const s = {
       fmt, pick: fmt === 'compressed' ? H().pickMime(MIMES) : '', ext: 'wav', mime: 'audio/wav', name: '',
@@ -314,7 +372,7 @@
       checkCancel();
       if (!loopback) {
         phase = 'mic';
-        s.stream = await navigator.mediaDevices.getUserMedia(micConstraints());
+        s.stream = await navigator.mediaDevices.getUserMedia(selected?.constraints ?? micConstraints());
         checkCancel();
       }
       phase = 'go';
@@ -350,6 +408,10 @@
     s.src.connect(s.an);
     s.an.connect(s.gain);
     s.gain.connect(s.ctx.destination);
+    if (host() && s.fmt === 'compressed') {
+      try { await attachPcm(s); } catch { /* compressed capture can still run without a PCM monitor */ }
+    }
+    checkCancel();
     if (s.fmt === 'compressed') {
       try {
         s.rec = new MediaRecorder(s.stream, s.pick ? { mimeType: s.pick } : undefined);
@@ -366,7 +428,7 @@
         note = 'Compressed recording is not possible here, so this one is saved as WAV. ';
       }
     }
-    if (s.fmt === 'wav') await attachPcm(s);
+    if (s.fmt === 'wav' && !s.wk && !s.sp) await attachPcm(s);
     s.stream.getTracks().forEach(t => t.addEventListener('ended', () => {
       if (S === s && (st === 'recording' || st === 'paused')) stopRecording('ended');
     }));
@@ -416,6 +478,8 @@
   function onPcm(s, d) {
     if (d.done) { if (s.doneFn) s.doneFn(); return; }
     if (s.closed || !d.pcm || !d.pcm.byteLength) return;
+    if (S === s && s.started) host()?.feed(s, s.rate, d.ch, d.pcm);
+    if (s.fmt !== 'wav') return;
     if (!s.chan) s.chan = d.ch;
     if (d.ch !== s.chan) return;
     s.bytes += d.pcm.byteLength;
@@ -492,13 +556,15 @@
       S = null;
       setState('idle');
       say('The recording could not be saved completely. ' + H().friendlyError(e, 'the recording'), 'warn');
+      completeModeExit();
       return;
     }
     S = null;
-    lastRes = { file: res.file, name: res.name, size: res.size, where: res.where, ext: s.ext, mime: s.mime };
+    lastRes = { file: res.file, name: res.name, size: res.size, where: res.where, ext: s.ext, mime: s.mime, duration: s.acc / 1000 };
     showResult();
     setState('done');
     say(endText(reason, s.werr));
+    completeModeExit();
   }
 
   function releaseSession(s) {

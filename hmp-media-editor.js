@@ -806,6 +806,38 @@
       ctx.drawImage(imageLayer, 0, 0, width, height, x, y, w, h);
     }
 
+    function outputBounds(clip, time) {
+      const [x, y, w, h] = ['x', 'y', 'w', 'h'].map(key => valueAt(clip, key, time));
+      return { x, y, w, h };
+    }
+
+    function outputHandles({ x, y, w, h }) {
+      return [
+        { x, y, corner: 'nw' }, { x: x + w, y, corner: 'ne' },
+        { x, y: y + h, corner: 'sw' }, { x: x + w, y: y + h, corner: 'se' },
+        { x, y: y + h / 2, edge: 'left' }, { x: x + w, y: y + h / 2, edge: 'right' },
+        { x: x + w / 2, y, edge: 'top' }, { x: x + w / 2, y: y + h, edge: 'bottom' },
+      ];
+    }
+
+    function drawOutputHandles(bounds) {
+      const { x, y, w, h } = bounds;
+      const display = canvas.getBoundingClientRect();
+      if (!display.width || !display.height) return;
+      const px = canvas.width / display.width, py = canvas.height / display.height;
+      ctx.strokeStyle = '#9cc7ff';
+      ctx.lineWidth = px * 1.5;
+      ctx.strokeRect(x, y, w, h);
+      for (const handle of outputHandles(bounds)) {
+        const wide = handle.corner ? 8 : handle.edge === 'top' || handle.edge === 'bottom' ? 11 : 6;
+        const tall = handle.corner ? 8 : wide === 11 ? 6 : 11;
+        const box = [handle.x - wide * px / 2, handle.y - tall * py / 2, wide * px, tall * py];
+        ctx.fillStyle = handle.corner ? '#9cc7ff' : '#172c47';
+        ctx.fillRect(...box);
+        ctx.strokeRect(...box);
+      }
+    }
+
     function drawScene(time, editOverlay = false, updateVideo = false) {
       ctx.globalAlpha = 1;
       ctx.filter = 'none';
@@ -843,15 +875,7 @@
       ctx.filter = 'none';
       ctx.globalAlpha = 1;
       const clip = project.selected;
-      if (editOverlay && clip && clip.crop) {
-        ctx.strokeStyle = '#9cc7ff';
-        ctx.lineWidth = Math.max(2, canvas.width / 450);
-        const [x, y, w, h] = ['x', 'y', 'w', 'h'].map(key => valueAt(clip, key, time));
-        ctx.strokeRect(x, y, w, h);
-        ctx.fillStyle = '#9cc7ff';
-        const handle = canvas.width / 80;
-        ctx.fillRect(x + w - handle / 2, y + h - handle / 2, handle, handle);
-      }
+      if (editOverlay && clip?.crop) drawOutputHandles(outputBounds(clip, time));
     }
 
     function drawSource() {
@@ -1012,39 +1036,115 @@
       clip.curves = { ...clip.curves, [key]: next };
     }
 
+    function outputHit(point, bounds, rect) {
+      const { x, y, w, h } = bounds;
+      const toX = rect.width / canvas.width, toY = rect.height / canvas.height;
+      let nearest = null, distance = Infinity;
+      for (const handle of outputHandles(bounds)) {
+        if (!handle.corner) continue;
+        const dx = Math.abs(point.x - handle.x) * toX, dy = Math.abs(point.y - handle.y) * toY;
+        if (dx <= 8 && dy <= 8 && dx * dx + dy * dy < distance) {
+          nearest = handle.corner;
+          distance = dx * dx + dy * dy;
+        }
+      }
+      if (nearest) return { corner: nearest, cursor: nearest === 'nw' || nearest === 'se' ? 'nwse-resize' : 'nesw-resize' };
+      const horizontal = point.x >= x && point.x <= x + w;
+      const vertical = point.y >= y && point.y <= y + h;
+      const sides = [
+        ['left', vertical, Math.abs(point.x - x) * toX, 'ew-resize'],
+        ['right', vertical, Math.abs(point.x - x - w) * toX, 'ew-resize'],
+        ['top', horizontal, Math.abs(point.y - y) * toY, 'ns-resize'],
+        ['bottom', horizontal, Math.abs(point.y - y - h) * toY, 'ns-resize'],
+      ];
+      const edge = sides.filter(side => side[1] && side[2] <= 6).sort((a, b) => a[2] - b[2])[0];
+      if (edge) return { edge: edge[0], cursor: edge[3] };
+      if (horizontal && vertical) return { cursor: 'move' };
+      return null;
+    }
+
+    function rebaseCropGeometry(clip, initial, positionKey, sizeKey, shift, ratio) {
+      // Apply the same source-region change at every keyframe so the remaining pixels stay in place.
+      const position = initial.curves?.[positionKey], size = initial.curves?.[sizeKey];
+      clip[positionKey] = initial[positionKey] + shift * initial[sizeKey];
+      clip[sizeKey] = initial[sizeKey] * ratio;
+      if (shift && (position?.length || size?.length)) {
+        const times = new Set([...(position || []).map(p => p.x), ...(size || []).map(p => p.x)]);
+        clip.curves = { ...clip.curves, [positionKey]: [...times].sort((a, b) => a - b).map(x => ({ x,
+          y: Curves.value(position, x, initial[positionKey]) + shift * Curves.value(size, x, initial[sizeKey]),
+        })) };
+      }
+      if (ratio !== 1 && size?.length) clip.curves = { ...clip.curves, [sizeKey]: size.map(({ x, y }) => ({ x, y: y * ratio })) };
+    }
+
+    function dragOutputCrop(drag, dx, dy) {
+      const { clip, bounds, initial, edge } = drag, original = initial.crop;
+      const horizontal = edge === 'left' || edge === 'right';
+      const leading = edge === 'left' || edge === 'top';
+      const positionKey = horizontal ? 'x' : 'y', sizeKey = horizontal ? 'w' : 'h';
+      const first = original[positionKey], length = original[sizeKey];
+      const distance = (horizontal ? dx : dy) * length / bounds[sizeKey];
+      clip.crop = { ...original };
+      trimCrop(clip, edge, first + (leading ? 0 : length) + distance);
+      clip.outputCropped = initial.outputCropped || clip.crop[sizeKey] !== length;
+      rebaseCropGeometry(clip, initial, positionKey, sizeKey, (clip.crop[positionKey] - first) / length, clip.crop[sizeKey] / length);
+      drawSource();
+    }
+
+    function dragOutputCorner(drag, dx, dy) {
+      const { clip, bounds, position, corner } = drag;
+      const west = corner.includes('w'), north = corner.includes('n');
+      const w = clamp(Math.round(bounds.w + (west ? -dx : dx)), 1, MAX_SIZE * 2);
+      const h = clamp(Math.round(bounds.h + (north ? -dy : dy)), 1, MAX_SIZE * 2);
+      if (dx) {
+        editGeometry(clip, 'w', position, w);
+        if (west) editGeometry(clip, 'x', position, bounds.x + bounds.w - w);
+      }
+      if (dy) {
+        editGeometry(clip, 'h', position, h);
+        if (north) editGeometry(clip, 'y', position, bounds.y + bounds.h - h);
+      }
+    }
+
     function dragArea(target, isSource) {
       let drag = null;
-      const point = (event, width, height) => {
-        const rect = target.getBoundingClientRect();
-        return { x: (event.clientX - rect.left) / rect.width * width, y: (event.clientY - rect.top) / rect.height * height };
-      };
+      const point = (event, rect, w, h) => ({ x: (event.clientX - rect.left) / rect.width * w,
+        y: (event.clientY - rect.top) / rect.height * h });
+      function sourceEdge(p, crop, rect, w, h) {
+        const { x, y, w: width, h: height } = crop;
+        const sides = [['left', x, y + height / 2], ['right', x + width, y + height / 2],
+          ['top', x + width / 2, y], ['bottom', x + width / 2, y + height]];
+        return sides.find(([, sx, sy]) =>
+          Math.abs(p.x - sx) * rect.width / w <= 8 && Math.abs(p.y - sy) * rect.height / h <= 8)?.[0];
+      }
       target.addEventListener('pointerdown', event => {
         const clip = project.selected;
         if (event.button !== 0 || !clip?.crop || busy()) return;
+        const rect = target.getBoundingClientRect();
         const w = isSource ? clip.asset.width : canvas.width, h = isSource ? clip.asset.height : canvas.height;
-        const p = point(event, w, h);
-        const handle = Math.max(12, canvas.width / 65);
-        const time = playableTime(project.time);
-        const [x, y, width, height] = ['x', 'y', 'w', 'h'].map(key => valueAt(clip, key, time));
-        const resize = Math.abs(p.x - x - width) < handle && Math.abs(p.y - y - height) < handle;
-        if (!isSource && !resize && (p.x < x || p.y < y || p.x > x + width || p.y > y + height)) return;
-        let edge = null;
-        if (isSource) {
-          const r = clip.crop, rect = target.getBoundingClientRect();
-          const sides = [
-            ['left', r.x, r.y + r.h / 2], ['right', r.x + r.w, r.y + r.h / 2],
-            ['top', r.x + r.w / 2, r.y], ['bottom', r.x + r.w / 2, r.y + r.h],
-          ];
-          edge = sides.find(([, sx, sy]) =>
-            Math.abs(p.x - sx) * rect.width / w <= 8 && Math.abs(p.y - sy) * rect.height / h <= 8)?.[0];
-        }
-        drag = { clip, p, w, h, edge, pointer: event.pointerId, resize, x, y, width, height, position: clamp(fraction(clip, time), 0, 1) };
+        const p = point(event, rect, w, h), time = playableTime(project.time);
+        const bounds = outputBounds(clip, time);
+        const hit = isSource ? { edge: sourceEdge(p, clip.crop, rect, w, h) } : outputHit(p, bounds, rect);
+        if (!hit) return;
+        const initial = { x: clip.x, y: clip.y, w: clip.w, h: clip.h, curves: clip.curves,
+          crop: { ...clip.crop }, outputCropped: clip.outputCropped };
+        drag = { ...hit, clip, p, w, h, bounds, initial, pointer: event.pointerId, position: clamp(fraction(clip, time), 0, 1) };
+        if (!isSource) target.style.cursor = hit.cursor;
         target.setPointerCapture(event.pointerId);
       });
       target.addEventListener('pointermove', event => {
-        if (!drag || drag.pointer !== event.pointerId || busy()) return;
-        const { clip, p, w, h } = drag;
-        const current = point(event, w, h);
+        if (busy()) return;
+        const rect = target.getBoundingClientRect();
+        if (!drag) {
+          const clip = project.selected;
+          if (!isSource) target.style.cursor = clip?.crop ? outputHit(point(event, rect, canvas.width, canvas.height),
+            outputBounds(clip, playableTime(project.time)), rect)?.cursor || '' : '';
+          return;
+        }
+        if (drag.pointer !== event.pointerId) return;
+        const { clip, p, w, h, bounds, initial } = drag;
+        const current = point(event, rect, w, h);
+        const dx = current.x - p.x, dy = current.y - p.y;
         if (isSource) {
           if (drag.edge) {
             const horizontal = drag.edge === 'left' || drag.edge === 'right';
@@ -1052,24 +1152,31 @@
           } else {
             const x = clamp(Math.round(Math.min(p.x, current.x)), 0, w - 1);
             const y = clamp(Math.round(Math.min(p.y, current.y)), 0, h - 1);
-            clip.crop = { x, y, w: clamp(Math.round(Math.abs(current.x - p.x)), 1, w - x),
-              h: clamp(Math.round(Math.abs(current.y - p.y)), 1, h - y) };
+            clip.crop = { x, y, w: clamp(Math.round(Math.abs(dx)), 1, w - x),
+              h: clamp(Math.round(Math.abs(dy)), 1, h - y) };
           }
           drawSource();
-        } else if (drag.resize) {
-          editGeometry(clip, 'w', drag.position, clamp(Math.round(drag.width + current.x - p.x), 1, MAX_SIZE * 2));
-          editGeometry(clip, 'h', drag.position, clamp(Math.round(drag.height + current.y - p.y), 1, MAX_SIZE * 2));
         } else {
-          editGeometry(clip, 'x', drag.position, Math.round(drag.x + current.x - p.x));
-          editGeometry(clip, 'y', drag.position, Math.round(drag.y + current.y - p.y));
+          Object.assign(clip, { x: initial.x, y: initial.y, w: initial.w, h: initial.h, curves: initial.curves });
+          if (drag.edge) dragOutputCrop(drag, dx, dy);
+          else if (drag.corner) dragOutputCorner(drag, dx, dy);
+          else {
+            if (dx) editGeometry(clip, 'x', drag.position, Math.round(bounds.x + dx));
+            if (dy) editGeometry(clip, 'y', drag.position, Math.round(bounds.y + dy));
+          }
         }
         drawScene(playableTime(project.time), true);
         showProperties();
       });
-      const finish = () => { drag = null; };
+      const finish = event => {
+        if (drag?.pointer !== event.pointerId) return;
+        drag = null;
+        if (!isSource) target.style.cursor = '';
+      };
       target.addEventListener('pointerup', finish);
       target.addEventListener('pointercancel', finish);
       target.addEventListener('lostpointercapture', finish);
+      if (!isSource) target.addEventListener('pointerleave', () => { if (!drag) target.style.cursor = ''; });
     }
 
     function pauseVideoElements() {
@@ -1421,7 +1528,14 @@
     $('ed-crop-reset').onclick = () => {
       const clip = project.selected;
       if (busy() || !clip?.crop) return;
-      clip.crop = { x: 0, y: 0, w: clip.asset.width, h: clip.asset.height };
+      const { crop, asset } = clip;
+      if (clip.outputCropped) {
+        const initial = { ...clip };
+        rebaseCropGeometry(clip, initial, 'x', 'w', -crop.x / crop.w, asset.width / crop.w);
+        rebaseCropGeometry(clip, initial, 'y', 'h', -crop.y / crop.h, asset.height / crop.h);
+        clip.outputCropped = false;
+      }
+      clip.crop = { x: 0, y: 0, w: asset.width, h: asset.height };
       refresh();
     };
     function syncOpacity(clip) {
