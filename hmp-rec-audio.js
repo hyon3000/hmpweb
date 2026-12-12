@@ -369,18 +369,25 @@
   }
 
   async function attachPcm(s) {
+    const track = s.stream.getAudioTracks()[0];
+    const reported = track?.getSettings?.().channelCount;
+    const channels = Number.isInteger(reported) && reported > 0 ? Math.min(32, reported) : 0;
     try {
       if (!s.ctx.audioWorklet || !globalThis.AudioWorkletNode) throw new Error('no audio worklet');
       const url = URL.createObjectURL(new Blob([WORKLET_SRC], { type: 'text/javascript' }));
       try { await s.ctx.audioWorklet.addModule(url); } finally { URL.revokeObjectURL(url); }
-      s.wk = new AudioWorkletNode(s.ctx, 'hmp-rec-pcm', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+      const options = { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] };
+      if (channels) {
+        options.channelCount = channels;
+        options.channelCountMode = 'explicit';
+      }
+      s.wk = new AudioWorkletNode(s.ctx, 'hmp-rec-pcm', options);
       s.wk.port.onmessage = m => onPcm(s, m.data);
       s.src.connect(s.wk);
       s.wk.connect(s.gain);
     } catch {
       // Fallback for browsers without AudioWorklet: ScriptProcessorNode (deprecated, but works everywhere).
-      const tr = s.stream.getAudioTracks()[0];
-      const nch = Math.min(2, (tr && tr.getSettings && tr.getSettings().channelCount) || 1);
+      const nch = channels || 1;
       s.sp = s.ctx.createScriptProcessor(4096, nch, nch);
       s.sp.onaudioprocess = e => {
         if (s.paused || s.closed) return;

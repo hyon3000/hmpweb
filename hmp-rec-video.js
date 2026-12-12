@@ -63,7 +63,7 @@
   const opt = (v, t) => mk('option', { value: v, textContent: t });
 
   // Work items run one after another, so a Stop never overlaps a Start. Errors are swallowed into a friendly line.
-  let chain = Promise.resolve();
+  let chain = Promise.resolve(), pendingScreen = null;
   const serial = fn => {
     const p = chain.then(fn).catch(err => {
       console.warn('[rec-video]', err);
@@ -231,7 +231,7 @@
 
   function updateUI() {
     if (!ui) return;
-    const act = isActive(), busy = state === 'starting' || state === 'saving', lock = act || busy;
+    const act = isActive(), busy = !!pendingScreen || state === 'starting' || state === 'saving', lock = act || busy;
     ui.start.disabled = lock;
     ui.pause.disabled = !act;
     ui.pause.textContent = state === 'paused' ? 'Resume' : 'Pause';
@@ -362,12 +362,25 @@
   function getMic() { return navigator.mediaDevices.getUserMedia({ audio: micConstraint() }); }
 
   // Opens the source. Camera: getUserMedia (+ mic in the same call). Screen: getDisplayMedia (+ mic separately).
-  async function acquire(kind) {
+  function requestDisplay() {
+    return navigator.mediaDevices.getDisplayMedia({
+      video: { frameRate: { ideal: fpsVal() } },
+      audio: !!(ui.sysCb.checked && sysAudioOK())
+    });
+  }
+
+  async function acquire(kind, screenRequest) {
     const fps = fpsVal();
     if (!navigator.mediaDevices) throw new TypeError('no mediaDevices');
     let s = null, m = null;
     if (kind === 'screen') {
-      s = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: fps } }, audio: !!(ui.sysCb.checked && sysAudioOK()) });
+      const result = await screenRequest;
+      if (result?.error) throw result.error;
+      s = result ? result.stream : await requestDisplay();
+      if (!dlg?.open || srcKind() !== 'screen') {
+        C.stopStream(s);
+        throw new DOMException('Screen recording was cancelled.', 'AbortError');
+      }
       if (ui.micCb.checked) {
         try { m = await getMic(); } catch (e) { C.stopStream(s); throw wrapWhat(e, 'microphone'); }
       }
@@ -481,7 +494,26 @@
   }
 
   // ---- start / stop / pause -------------------------------------------------------------------------
-  async function doStart() {
+  function startVideo() {
+    if (pendingScreen || state !== 'idle') return Promise.resolve(isActive());
+    if (srcKind() !== 'screen' || capKind === 'screen' || !hasDisplay() || !canRecord() || held)
+      return serial(doStart);
+
+    // The chooser needs the original click even while the camera preview is pending.
+    const request = pendingScreen = requestDisplay().then(stream => ({ stream }), error => ({ error }));
+    updateUI();
+    return serial(async () => {
+      try {
+        if (!dlg?.open || srcKind() !== 'screen') {
+          C.stopStream((await request).stream);
+          return false;
+        }
+        return await doStart(request);
+      } finally { pendingScreen = null; updateUI(); }
+    });
+  }
+
+  async function doStart(screenRequest) {
     const u = ui || buildUI(document.getElementById(DIALOG_ID));
     if (!u) return false;
     if (isActive()) return true;
@@ -491,6 +523,7 @@
     if (kind === 'screen' && !hasDisplay()) { say('Screen recording is not available in this browser. Choose Camera instead.'); return false; }
     if (held) { try { await saveHeld(); } catch (e) { updateUI(); return false; } }
 
+    if (screenRequest && capStream) releaseCapture();
     state = 'starting';
     ui.result.hidden = true;
     updateUI();
@@ -500,7 +533,7 @@
     if (audioCtx) audioCtx.resume().catch(() => {});
 
     try {
-      if (!capStream) await acquire(kind);
+      if (!capStream) await acquire(kind, screenRequest);
     } catch (e) {
       state = 'idle';
       releaseCapture();
@@ -758,9 +791,9 @@
 
   const HMPRecVideo = {
     setRegion: setRegionApi,
-    start: () => serial(doStart),
+    start: startVideo,
     stop: () => serial(() => doStop()),
-    onHotkey: () => serial(async () => { if (isActive()) await doStop(); else await doStart(); }),
+    onHotkey: () => isActive() ? serial(doStop) : startVideo(),
     state: () => state
   };
   globalThis.HMPRecVideo = HMPRecVideo;
