@@ -122,3 +122,7 @@
 #dlg-media-editor .ed-graph .ed-actions { margin-top: 4px; }
 #dlg-media-editor #ed-transition-time { width: 5rem; }
 #dlg-media-editor #ed-text { width: 100%; resize: vertical; box-sizing: border-box; }
+
+#dlg-media-editor #ed-image-effects { margin-top: 10px; }
+#dlg-media-editor #ed-image-effects summary { cursor: pointer; margin-bottom: 6px; }
+#dlg-media-editor #ed-image-effects button { margin-top: 6px; }

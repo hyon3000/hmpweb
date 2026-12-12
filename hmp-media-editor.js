@@ -35,6 +35,23 @@
     const fadeOut = visual && fade.audioOut ? 0 : fade.out;
     return (fade.in ? clamp(pos / fade.in, 0, 1) : 1) * (fadeOut ? clamp(remaining / fadeOut, 0, 1) : 1);
   }
+  const imageEffects = [
+    ['blur', 'Blur (px)', 32], ['pixelate', 'Pixel size (px)', 64], ['vignette', 'Vignette (%)', 100],
+    ['grayscale', 'Grayscale (%)', 100], ['sepia', 'Sepia (%)', 100], ['invert', 'Invert (%)', 100],
+  ];
+
+  function scaleFade(clip, ratio) {
+    if (!clip.fade || ratio === 1) return;
+    const fade = { ...clip.fade };
+    for (const key of ['in', 'out', 'offset', 'length']) if (fade[key] !== undefined) fade[key] *= ratio;
+    clip.fade = fade;
+  }
+
+  function setStretch(clip, stretch) {
+    scaleFade(clip, stretch / clip.stretch);
+    clip.stretch = stretch;
+  }
+
   const milliseconds = value => Math.round(value * 1000) / 1000;
   const stamp = () => C.stamp();
   const displayTime = value => value.toFixed(2) + ' s';
@@ -269,14 +286,21 @@
     clip.renderedAudio = null;
     const rate = source.sampleRate;
     const from = Math.round(clip.in * rate);
-    const to = Math.min(source.length, Math.max(from + 1, Math.round(clip.out * rate)));
+    const to = Math.max(from + 1, Math.round(clip.out * rate));
     const frames = Math.max(1, Math.ceil(lengthOf(clip) * rate));
-    if (to <= from) return;
+    if (from >= source.length) return;
     if ((frames + to - from) * source.numberOfChannels * 4 > 512 * 1024 * 1024) {
       throw new Error('Trim this clip to a shorter segment before applying stretch or pitch.');
     }
     signal.throwIfAborted();
-    const planes = Array.from({ length: source.numberOfChannels }, (_, index) => source.getChannelData(index).slice(from, to));
+    // A video can outlast its audio track. Preserve the source clock through that silence.
+    const planes = Array.from({ length: source.numberOfChannels }, (_, index) => {
+      const samples = source.getChannelData(index).subarray(from, to);
+      if (samples.length === to - from) return samples.slice();
+      const plane = new Float32Array(to - from);
+      plane.set(samples);
+      return plane;
+    });
     const worker = new Worker('hmp-media-edit-stretch-worker.js');
     try {
       const output = await new Promise((resolve, reject) => {
@@ -321,6 +345,21 @@
       };
       return [key, { input, readout }];
     }));
+    const imageEffectInputs = imageEffects.map(([key, label, max]) => {
+      const input = element('input', { id: 'ed-image-' + key, type: 'range', min: 0, max, step: 1, value: 0 });
+      const readout = element('output', { textContent: '0' });
+      input.dataset.edMutate = '';
+      $('ed-image-effect-controls').append(element('label', {}, element('span', {}, label + ' ', readout), input));
+      input.oninput = () => {
+        const clip = project.selected;
+        if (!clip || busy() || kindOf(clip) !== 'image' || clip.asset.text) return;
+        clip.imageFx = { ...clip.imageFx, [key]: input.valueAsNumber };
+        readout.textContent = input.value;
+        drawScene(playableTime(project.time), true);
+      };
+      return { key, input, readout };
+    });
+    let imageLayer, pixelLayer;
     let play = null, task = null, imports = null, pendingImports = false, previewEpoch = 0;
     const setStatus = text => { status.textContent = text; };
     const duration = () => project.clips.reduce((max, clip) => Math.max(max, endOf(clip)), 0);
@@ -339,10 +378,12 @@
     const timingGraph = HMPEditorGraph($('ed-curve'), { busy, change(points, dragging) {
       const clip = project.selected;
       if (!clip || busy()) return;
+      const length = lengthOf(clip);
       clip.curves = { ...clip.curves, [curveMode.value]: points };
+      if (curveMode.value === 'speed') scaleFade(clip, lengthOf(clip) / length);
       if (!dragging) {
         project.time = Math.min(project.time, duration());
-        showGraphs(clip);
+        showProperties();
         drawTimeline();
         syncControls();
         void stillPreview();
@@ -446,6 +487,11 @@
       for (const node of dialog.querySelectorAll('[data-ed-temporal]')) node.hidden = photo;
       $('ed-photo-duration-label').hidden = !photo;
       $('ed-volume-label').hidden = photo;
+      $('ed-image-effects').hidden = !photo || !!clip.asset.text;
+      if (photo && !clip.asset.text) for (const { key, input, readout } of imageEffectInputs) {
+        input.value = clip.imageFx?.[key] ?? 0;
+        readout.textContent = input.value;
+      }
       for (const node of dialog.querySelectorAll('[data-ed-audio]')) node.hidden = photo;
       for (const node of dialog.querySelectorAll('[data-ed-video]')) node.hidden = !clip.color;
       if (visual) syncOpacity(clip);
@@ -569,7 +615,7 @@
     }
 
     function resizeTime(clip, initialLength, delta) {
-      clip.stretch = clamp(milliseconds(initialLength + delta) * speedMap(clip).mean / (clip.out - clip.in), 0.2, 10);
+      setStretch(clip, clamp(milliseconds(initialLength + delta) * speedMap(clip).mean / (clip.out - clip.in), 0.2, 10));
       clip.renderedAudio = null;
       project.time = clamp(project.time, clip.start, Math.max(clip.start, endOf(clip) - 0.001));
     }
@@ -710,6 +756,56 @@
       media.currentTime = time;
     }
 
+    function layerContext(layer, width, height) {
+      if (layer.width < width) layer.width = Math.ceil(width / 64) * 64;
+      if (layer.height < height) layer.height = Math.ceil(height / 64) * 64;
+      const context = layer.getContext('2d');
+      context.clearRect(0, 0, width, height);
+      return context;
+    }
+
+    function drawImageEffects(image, crop, bounds, effects) {
+      const [x, y, w, h] = bounds;
+      const { blur, pixelate, vignette, grayscale, sepia, invert } = effects;
+      const filters = [];
+      if (blur) filters.push(`blur(${blur}px)`);
+      if (grayscale) filters.push(`grayscale(${grayscale}%)`);
+      if (sepia) filters.push(`sepia(${sepia}%)`);
+      if (invert) filters.push(`invert(${invert}%)`);
+      ctx.filter = filters.join(' ') || 'none';
+      if (!(pixelate > 1 || vignette)) {
+        ctx.drawImage(image, crop.x, crop.y, crop.w, crop.h, x, y, w, h);
+        return;
+      }
+      const width = Math.min(MAX_SIZE, Math.max(1, Math.round(w)));
+      const height = Math.min(MAX_SIZE, Math.max(1, Math.round(h)));
+      imageLayer ??= element('canvas', { width: 1, height: 1 });
+      const layer = layerContext(imageLayer, width, height);
+      if (pixelate > 1) {
+        const columns = Math.max(1, Math.ceil(width / pixelate)), rows = Math.max(1, Math.ceil(height / pixelate));
+        pixelLayer ??= element('canvas', { width: 1, height: 1 });
+        const pixels = layerContext(pixelLayer, columns, rows);
+        pixels.drawImage(image, crop.x, crop.y, crop.w, crop.h, 0, 0, columns, rows);
+        layer.imageSmoothingEnabled = false;
+        layer.drawImage(pixelLayer, 0, 0, columns, rows, 0, 0, width, height);
+        layer.imageSmoothingEnabled = true;
+      } else {
+        layer.drawImage(image, crop.x, crop.y, crop.w, crop.h, 0, 0, width, height);
+      }
+      if (vignette) {
+        layer.save();
+        layer.globalCompositeOperation = 'source-atop';
+        layer.setTransform(width / 2, 0, 0, height / 2, width / 2, height / 2);
+        const gradient = layer.createRadialGradient(0, 0, 0.3, 0, 0, 1.4);
+        gradient.addColorStop(0, 'rgba(0,0,0,0)');
+        gradient.addColorStop(1, `rgba(0,0,0,${vignette / 100})`);
+        layer.fillStyle = gradient;
+        layer.fillRect(-1, -1, 2, 2);
+        layer.restore();
+      }
+      ctx.drawImage(imageLayer, 0, 0, width, height, x, y, w, h);
+    }
+
     function drawScene(time, editOverlay = false, updateVideo = false) {
       ctx.globalAlpha = 1;
       ctx.filter = 'none';
@@ -741,7 +837,8 @@
         ctx.filter = clip.colorFilter ?? 'none';
         ctx.globalAlpha = valueAt(clip, 'opacity', time) * fadeAt(clip, time, true);
         const bounds = ['x', 'y', 'w', 'h'].map(key => valueAt(clip, key, time));
-        ctx.drawImage(image, r.x, r.y, r.w, r.h, ...bounds);
+        if (clip.imageFx && Object.values(clip.imageFx).some(Boolean)) drawImageEffects(image, r, bounds, clip.imageFx);
+        else ctx.drawImage(image, r.x, r.y, r.w, r.h, ...bounds);
       }
       ctx.filter = 'none';
       ctx.globalAlpha = 1;
@@ -885,7 +982,7 @@
       else if (key === 'fadeIn' || key === 'fadeOut') clip.fade = { in: clip.fade?.in ?? 0, out: clip.fade?.out ?? 0,
         [key === 'fadeIn' ? 'in' : 'out']: clamp(value, 0, lengthOf(clip)) };
       else if (key === 'volume') clip.volume = clamp(value, 0, 8);
-      else if (key === 'stretch') clip.stretch = clamp(value, 20, 1000) / 100;
+      else if (key === 'stretch') setStretch(clip, clamp(value, 20, 1000) / 100);
       else if (key === 'pitch') clip.pitch = clamp(value, -48, 48);
       else if (key.startsWith('crop') && clip.crop) {
         const { width, height } = clip.asset;
@@ -1117,7 +1214,7 @@
           sink = await C.createSink({ suggestedName: 'media-edit-' + stamp() + '.' + ext, mime, ext,
             description: kind === 'audio' ? 'WAV audio' : 'Edited video', onWarn: setStatus });
           const failed = await prepareAudio(signal);
-          if (failed.length) throw new Error('Audio could not be decoded for ' + failed.join(', ') + '. Set its volume to 0 to export without it.');
+          if (failed.length) throw new Error('Audio could not be decoded for ' + failed.join(', ') + '. Use Mute under Audio effects to export without it.');
           if (kind === 'audio') await exportWav(sink, signal);
           else await exportVideo(sink, signal);
           signal.throwIfAborted();
@@ -1193,6 +1290,9 @@
       }
       setClipSection(right, clip, part, 1);
       setClipSection(clip, { ...clip }, 0, part);
+      // Splitting just the picture leaves the separated audio as an independent clip.
+      delete clip.detachedAudioId;
+      delete right.detachedAudioId;
       project.clips.splice(project.clips.indexOf(clip) + 1, 0, right);
       if (right.color) applyClipColor(right);
       selectClip(right);
@@ -1210,6 +1310,7 @@
         if (!clip.asset.audioBuffer) throw new Error(failed.length ? 'Embedded audio could not be decoded.' : 'This video has no embedded audio.');
         const audio = { ...clip, id: project.nextId++, kind: 'audio', preview: null, color: null, gamma: null, crop: null };
         clip.silent = true;
+        clip.detachedAudioId = audio.id;
         clip.renderedAudio = null;
         project.clips.splice(project.clips.indexOf(clip) + 1, 0, audio);
         selectClip(audio);
@@ -1217,6 +1318,13 @@
       } catch (error) { setStatus(error.message); }
       finally { pendingImports = false; imports = null; refresh(); }
     };
+    function alignedDetachedAudio(clip) {
+      const audio = project.clips.find(other => other.id === clip.detachedAudioId);
+      if (!audio || Math.abs(audio.start - clip.start) > 0.001 || audio.in !== clip.in || audio.out !== clip.out ||
+          audio.stretch !== clip.stretch || audio.curves?.speed !== clip.curves?.speed) return null;
+      return audio;
+    }
+
     $('ed-crossfade').onclick = () => {
       const clip = project.selected;
       if (!clip || busy() || kindOf(clip) === 'audio') return;
@@ -1226,9 +1334,15 @@
       if (!previous) { setStatus('Add a preceding visual clip for the transition.'); return; }
       const requested = $('ed-transition-time').valueAsNumber || 0.5;
       const transition = clamp(requested, 0.01, Math.min(lengthOf(previous), lengthOf(clip)));
-      clip.start = endOf(previous) - transition;
-      clip.fade = { in: transition, out: clip.fade?.out ?? 0 };
-      previous.fade = { in: previous.fade?.in ?? 0, out: transition, audioOut: true };
+      const incomingAudio = alignedDetachedAudio(clip), outgoingAudio = alignedDetachedAudio(previous);
+      const start = endOf(previous) - transition;
+      for (const incoming of [clip, incomingAudio]) if (incoming) {
+        incoming.start = start;
+        incoming.fade = { in: transition, out: incoming.fade?.out ?? 0 };
+      }
+      for (const outgoing of [previous, outgoingAudio]) if (outgoing) {
+        outgoing.fade = { in: outgoing.fade?.in ?? 0, out: transition, audioOut: true };
+      }
       const index = project.clips.indexOf(clip), before = project.clips.indexOf(previous);
       if (index < before) { project.clips.splice(index, 1); project.clips.splice(before, 0, clip); }
       project.time = clip.start;
@@ -1290,6 +1404,13 @@
         refresh();
       };
     }
+    $('ed-image-effects-reset').onclick = () => {
+      const clip = project.selected;
+      if (!clip || busy() || kindOf(clip) !== 'image' || clip.asset.text) return;
+      clip.imageFx = null;
+      showProperties();
+      drawScene(playableTime(project.time), true);
+    };
     $('ed-color-reset').onclick = () => {
       const clip = project.selected;
       if (busy() || !clip?.color) return;
