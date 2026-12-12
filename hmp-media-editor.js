@@ -519,6 +519,28 @@
       clip.renderedAudio = null;
     }
 
+    function trimBySource(clip, edge, boundary) {
+      const map = speedMap(clip);
+      const area = (boundary - clip.in) / (clip.out - clip.in) * map.mean;
+      let point;
+      if (area <= 0) point = area / -map.at(-1);
+      else if (area >= map.mean) point = 1 + (area - map.mean) / (map.at(2) - map.mean);
+      else {
+        let low = 0, high = 1;
+        for (let i = 0; i < 48; i++) {
+          const mid = (low + high) / 2;
+          if (map.at(mid) < area) low = mid;
+          else high = mid;
+        }
+        point = (low + high) / 2;
+      }
+      const initial = { ...clip };
+      setClipSection(clip, initial, edge === 'left' ? point : 0, edge === 'right' ? point : 1);
+      // Editing source times in the inspector keeps the timeline start pinned.
+      clip.start = initial.start;
+      clip[edge === 'left' ? 'in' : 'out'] = boundary;
+    }
+
     function changeTrim(clip, edge, delta, initial) {
       const gap = Math.min(0.01, clip.asset.length);
       if (kindOf(clip) === 'image' || Object.values(initial.curves || {}).some(points => points.length) || initial.fade) {
@@ -649,12 +671,12 @@
       updateTimeDisplay();
     }
 
-    function frame(target, clipTime, signal) {
+    function frame(target, clipTime, signal, tolerance = 0.01) {
       if (!(target instanceof HTMLVideoElement)) return Promise.resolve();
       return (async () => {
         await waitFor(target, 'loadedmetadata', () => target.readyState >= 1, signal);
         const time = clamp(clipTime, 0, Math.max(0, target.duration - 0.002));
-        if (Math.abs(target.currentTime - time) > 0.01) target.currentTime = time;
+        if (Math.abs(target.currentTime - time) > tolerance) target.currentTime = time;
         if (target.seeking) await waitFor(target, 'seeked', () => !target.seeking, signal);
         await waitFor(target, 'loadeddata', () => target.readyState >= 2, signal);
       })();
@@ -853,11 +875,11 @@
       if (!clip || busy()) return;
       const value = input.valueAsNumber;
       if (!Number.isFinite(value)) { showProperties(); return; }
-      const gap = Math.min(0.01, clip.asset.length);
+      const gap = Math.min(0.01, clip.asset.length, clip.out - clip.in);
       if (key === 'in') {
-        clip.in = clamp(value, 0, clip.out - gap);
+        trimBySource(clip, 'left', clamp(value, 0, clip.out - gap));
         $('ed-source-time').value = clip.in;
-      } else if (key === 'out') clip.out = clamp(value, clip.in + gap, clip.asset.length);
+      } else if (key === 'out') trimBySource(clip, 'right', clamp(value, clip.in + gap, clip.asset.length));
       else if (key === 'length') clip.out = clip.in + clamp(value, 0.01, 86400);
       else if (key === 'start') { clip.start = clamp(value, 0, 86400); project.time = clip.start; }
       else if (key === 'fadeIn' || key === 'fadeOut') clip.fade = { in: clip.fade?.in ?? 0, out: clip.fade?.out ?? 0,
@@ -884,6 +906,15 @@
       else if (edge === 'bottom') r.h = clamp(value, r.y + 1, height) - r.y;
     }
 
+    function editGeometry(clip, key, position, value) {
+      const points = clip.curves?.[key];
+      if (!points?.length) { clip[key] = value; return; }
+      const next = points.filter(point => Math.abs(point.x - position) >= 0.0001);
+      next.push({ x: position, y: value });
+      next.sort((a, b) => a.x - b.x);
+      clip.curves = { ...clip.curves, [key]: next };
+    }
+
     function dragArea(target, isSource) {
       let drag = null;
       const point = (event, width, height) => {
@@ -896,8 +927,10 @@
         const w = isSource ? clip.asset.width : canvas.width, h = isSource ? clip.asset.height : canvas.height;
         const p = point(event, w, h);
         const handle = Math.max(12, canvas.width / 65);
-        const resize = Math.abs(p.x - clip.x - clip.w) < handle && Math.abs(p.y - clip.y - clip.h) < handle;
-        if (!isSource && !resize && (p.x < clip.x || p.y < clip.y || p.x > clip.x + clip.w || p.y > clip.y + clip.h)) return;
+        const time = playableTime(project.time);
+        const [x, y, width, height] = ['x', 'y', 'w', 'h'].map(key => valueAt(clip, key, time));
+        const resize = Math.abs(p.x - x - width) < handle && Math.abs(p.y - y - height) < handle;
+        if (!isSource && !resize && (p.x < x || p.y < y || p.x > x + width || p.y > y + height)) return;
         let edge = null;
         if (isSource) {
           const r = clip.crop, rect = target.getBoundingClientRect();
@@ -908,7 +941,7 @@
           edge = sides.find(([, sx, sy]) =>
             Math.abs(p.x - sx) * rect.width / w <= 8 && Math.abs(p.y - sy) * rect.height / h <= 8)?.[0];
         }
-        drag = { clip, p, w, h, edge, pointer: event.pointerId, resize, x: clip.x, y: clip.y, width: clip.w, height: clip.h };
+        drag = { clip, p, w, h, edge, pointer: event.pointerId, resize, x, y, width, height, position: clamp(fraction(clip, time), 0, 1) };
         target.setPointerCapture(event.pointerId);
       });
       target.addEventListener('pointermove', event => {
@@ -927,11 +960,11 @@
           }
           drawSource();
         } else if (drag.resize) {
-          clip.w = clamp(Math.round(drag.width + current.x - p.x), 1, MAX_SIZE * 2);
-          clip.h = clamp(Math.round(drag.height + current.y - p.y), 1, MAX_SIZE * 2);
+          editGeometry(clip, 'w', drag.position, clamp(Math.round(drag.width + current.x - p.x), 1, MAX_SIZE * 2));
+          editGeometry(clip, 'h', drag.position, clamp(Math.round(drag.height + current.y - p.y), 1, MAX_SIZE * 2));
         } else {
-          clip.x = Math.round(drag.x + current.x - p.x);
-          clip.y = Math.round(drag.y + current.y - p.y);
+          editGeometry(clip, 'x', drag.position, Math.round(drag.x + current.x - p.x));
+          editGeometry(clip, 'y', drag.position, Math.round(drag.y + current.y - p.y));
         }
         drawScene(playableTime(project.time), true);
         showProperties();
@@ -1021,62 +1054,41 @@
       for (let offset = 0; offset < frames; offset += block) {
         signal.throwIfAborted();
         const length = Math.min(block, frames - offset);
-        const preroll = project.clips.some(clip => clip.fx?.reverb || clip.fx?.chorus || clip.fx?.compressor ||
-          clip.fx?.bass || clip.fx?.mid || clip.fx?.treble) ? Math.min(offset, 2 * RATE) : 0;
-        const ac = new OfflineAudioContext(2, length + preroll, RATE);
-        queueAudio(ac, ac.destination, project.clips, (offset - preroll) / RATE, (offset + length) / RATE, 0);
-        const buffer = await ac.startRendering();
-        signal.throwIfAborted();
+        const { buffer, preroll } = await renderAudioBlock(offset, length, signal);
         await sink.write(pcm16(buffer, preroll));
         setStatus('Saving WAV… ' + Math.floor(100 * (offset + length) / frames) + '%');
       }
     }
 
-    async function exportVideo(sink, fmt, signal) {
-      if (!visualClips().length) throw new Error('Add a video or photo to export a video.');
-      if (!canvas.captureStream || !globalThis.MediaRecorder) throw new Error('Video export is unavailable in this browser.');
-      const ac = new AudioContext({ sampleRate: RATE });
-      let stream, recorder, stopped, write = Promise.resolve(), fault = null;
-      const render = new AbortController();
-      const abort = () => render.abort(signal.reason);
-      signal.addEventListener('abort', abort, { once: true });
-      try {
-        await ac.resume();
-        await preparePictures(0, render.signal);
-        drawScene(0);
-        stream = canvas.captureStream(FPS);
-        const audio = ac.createMediaStreamDestination();
-        if (project.clips.some(clip => clip.asset.audioBuffer && hasSound(clip))) stream.addTrack(audio.stream.getAudioTracks()[0]);
-        recorder = new MediaRecorder(stream, { mimeType: fmt.mime, videoBitsPerSecond: 6000000 });
-        stopped = new Promise(resolve => recorder.addEventListener('stop', resolve, { once: true }));
-        recorder.ondataavailable = event => {
-          if (event.data.size && !fault) write = write.then(() => sink.write(event.data)).catch(error => {
-            fault = error;
-            render.abort(error);
-          });
-        };
-        recorder.onerror = event => {
-          fault = event.error || new Error('Video encoder stopped.');
-          render.abort(fault);
-        };
-        render.signal.throwIfAborted();
-        recorder.start(500);
-        // Repaint after attaching the recorder so the first frame isn't lost before capture starts.
-        drawScene(0);
-        const zero = ac.currentTime;
-        queueAudio(ac, audio, project.clips, 0, duration(), zero);
-        await runScene({ from: 0, until: duration(), clock: () => ac.currentTime, zero, signal: render.signal,
-          onFrame: t => setStatus('Exporting video… ' + Math.floor(100 * t / duration()) + '%') });
-      } finally {
-        signal.removeEventListener('abort', abort);
-        if (recorder?.state !== 'inactive' && recorder) recorder.stop();
-        if (stopped) await Promise.race([stopped, new Promise(resolve => setTimeout(resolve, 2500))]);
-        await write;
-        C.stopStream(stream);
-        await ac.close().catch(() => {});
-      }
-      if (fault) throw fault;
+    async function renderAudioBlock(offset, length, signal) {
       signal.throwIfAborted();
+      const preroll = project.clips.some(clip => clip.fx?.reverb || clip.fx?.chorus || clip.fx?.compressor ||
+        clip.fx?.bass || clip.fx?.mid || clip.fx?.treble) ? Math.min(offset, 2 * RATE) : 0;
+      const context = new OfflineAudioContext(2, length + preroll, RATE);
+      queueAudio(context, context.destination, project.clips, (offset - preroll) / RATE, (offset + length) / RATE, 0);
+      const buffer = await context.startRendering();
+      signal.throwIfAborted();
+      return { buffer, preroll };
+    }
+
+    async function exportVideo(sink, signal) {
+      const visuals = visualClips();
+      if (!visuals.length) throw new Error('Add a video or photo to export a video.');
+      const videos = visuals.filter(clip => kindOf(clip) === 'video');
+      const hasAudio = project.clips.some(clip => clip.asset.audioBuffer && hasSound(clip));
+      pauseVideoElements();
+      await HMPEditorWebM.encode({ sink, canvas, fps: FPS, duration: duration(), signal,
+        async draw(time) {
+          await Promise.all(videos.filter(clip => at(clip, time)).map(clip => frame(clip.preview, sourceTime(clip, time), signal, 0.000001)));
+          signal.throwIfAborted();
+          drawScene(time);
+        },
+        renderAudio: hasAudio ? async (offset, length) => {
+          const { buffer, preroll } = await renderAudioBlock(offset, length, signal);
+          return [buffer.getChannelData(0).subarray(preroll), buffer.getChannelData(1).subarray(preroll)];
+        } : null,
+        progress: value => setStatus('Exporting video… ' + Math.floor(100 * value) + '%'),
+      });
     }
 
     async function save() {
@@ -1100,17 +1112,14 @@
           const file = await C.saveBlob(png, 'media-edit-' + stamp() + '.png', 'png', 'PNG image');
           setStatus(file ? 'Saved ' + file.name : 'Save cancelled.');
         } else {
-          const mime = kind === 'audio' ? 'audio/wav' :
-            C.pickMime(['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']);
-          if (!mime) throw new Error('This browser has no supported video encoder.');
-          const base = mime.split(';')[0];
-          const ext = kind === 'audio' ? 'wav' : base === 'video/mp4' ? 'mp4' : 'webm';
-          sink = await C.createSink({ suggestedName: 'media-edit-' + stamp() + '.' + ext, mime: base, ext,
+          const mime = kind === 'audio' ? 'audio/wav' : 'video/webm';
+          const ext = kind === 'audio' ? 'wav' : 'webm';
+          sink = await C.createSink({ suggestedName: 'media-edit-' + stamp() + '.' + ext, mime, ext,
             description: kind === 'audio' ? 'WAV audio' : 'Edited video', onWarn: setStatus });
           const failed = await prepareAudio(signal);
           if (failed.length) throw new Error('Audio could not be decoded for ' + failed.join(', ') + '. Set its volume to 0 to export without it.');
           if (kind === 'audio') await exportWav(sink, signal);
-          else await exportVideo(sink, { mime }, signal);
+          else await exportVideo(sink, signal);
           signal.throwIfAborted();
           const file = await sink.finish();
           sink = null;
@@ -1211,8 +1220,9 @@
     $('ed-crossfade').onclick = () => {
       const clip = project.selected;
       if (!clip || busy() || kindOf(clip) === 'audio') return;
-      const previous = visualClips().filter(other => other !== clip && other.start <= clip.start && !other.asset.text)
-        .sort((a, b) => endOf(b) - endOf(a))[0];
+      const previous = visualClips().filter(other => other !== clip && !other.asset.text &&
+        (other.start < clip.start || (other.start === clip.start && project.clips.indexOf(other) < project.clips.indexOf(clip))))
+        .sort((a, b) => b.start - a.start || project.clips.indexOf(b) - project.clips.indexOf(a))[0];
       if (!previous) { setStatus('Add a preceding visual clip for the transition.'); return; }
       const requested = $('ed-transition-time').valueAsNumber || 0.5;
       const transition = clamp(requested, 0.01, Math.min(lengthOf(previous), lengthOf(clip)));
