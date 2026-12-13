@@ -63,7 +63,6 @@
   let canRecord = false;
   let exitAfterSave = false;
   let playerConfig = null;
-  let cancelStart = false;  // dialog closed while Start was still waiting for a picker or permission
 
   // Small element builder: attrs {text, true => boolean attribute, false/null => omitted}.
   function mk(tag, attrs, kids) {
@@ -186,9 +185,12 @@
       if (st !== 'finishing') stopRecording('button');
       return;
     }
-    if (st === 'starting') {
-      cancelStart = true;
-      H().stopStream(S?.stream);
+    if (st === 'starting' && S) {
+      const pending = S;
+      pending.cancelled = true;
+      S = null;
+      releaseSession(pending);
+      setState('idle');
     }
     host()?.leave();
   }
@@ -281,13 +283,15 @@
   // Called when the dialog closes (Close button, Escape, or the tool registry).
   function closeTool() {
     if (ui?.apply) return;
-    if (st === 'starting') { cancelStart = true; return; }
+    if (st === 'starting') { if (S) S.cancelled = true; return; }
     if (st === 'recording' || st === 'paused') stopRecording('closed');
   }
 
   function elapsedMs() {
     const s = S;
-    return s ? s.acc + (s.seg ? performance.now() - s.seg : 0) : 0;
+    if (!s) return 0;
+    if (s.fmt === 'wav') return s.chan ? s.bytes / (2 * s.chan * s.rate) * 1000 : 0;
+    return s.acc + (s.seg ? performance.now() - s.seg : 0);
   }
 
   function levelNow() {
@@ -331,19 +335,20 @@
 
   function startError(e, phase) {
     const n = e && e.name;
-    if (phase === 'save' && n === 'AbortError') return 'Saving was cancelled. Nothing has been recorded. Press Start to try again.';
-    if (phase === 'share' && (n === 'NotAllowedError' || n === 'AbortError')) return 'Sharing was cancelled. Press Start to try again, then choose a tab or screen and tick Share audio.';
+    const button = host() ? 'Record' : 'Start';
+    if (phase === 'save' && n === 'AbortError') return 'Saving was cancelled. Press ' + button + ' to try again.';
+    if (phase === 'share' && (n === 'NotAllowedError' || n === 'AbortError')) return 'Sharing was cancelled. Press ' + button + ' again, then choose a tab or screen and tick Share audio.';
+    if (n === 'RecordingAudioPaused') return 'The audio input could not start. Focus this tab and press ' + button + ' again.';
     return H().friendlyError(e, phase === 'share' ? 'the shared sound' : phase === 'mic' ? 'the microphone' : 'the recording');
   }
 
-  function checkCancel() { if (cancelStart) throw QUIET; }
+  function checkCancel(s) { if (s.cancelled || S !== s) throw QUIET; }
 
   async function startRec() {
     if (!ensureUI() || st !== 'idle' || !canRecord) return;
-    cancelStart = false;
     lastRes = null;
     setState('starting');
-    say('Getting ready. If a window asks for permission, please choose Allow.');
+    say('Preparing the audio input…');
     const selected = host() ? playerConfig : null;
     const loopback = (selected?.source ?? ui.source.value) === 'loopback';
     const fmt = (selected?.format ?? ui.format.value) === 'wav' ? 'wav' : 'compressed';
@@ -352,7 +357,7 @@
       fmt, pick: fmt === 'compressed' ? H().pickMime(MIMES) : '', ext: 'wav', mime: 'audio/wav', name: '',
       acc: 0, seg: 0, bytes: 0, chan: 0, rate: 0, chain: Promise.resolve(), werr: null, doneFn: null, closed: false,
       sink: null, stream: null, ctx: null, rec: null, wk: null, sp: null, src: null, an: null, gain: null,
-      timer: 0, paused: false, fbuf: null, started: false
+      timer: 0, paused: false, fbuf: null, started: false, cancelled: false, skipPicker: !!selected
     };
     if (fmt === 'compressed' && !globalThis.MediaRecorder) {
       s.fmt = 'wav';
@@ -361,23 +366,36 @@
     fmtOf(s);
     S = s;
     let phase = 'share';
+    const getMicrophone = () => navigator.mediaDevices.getUserMedia(selected?.constraints ?? micConstraints());
     try {
-      if (loopback) {
-        s.stream = await getShared();
-        checkCancel();
+      if (selected) {
+        // Unlock live analysis from the Record gesture, before a permission sheet can consume it.
+        const AudioContext = globalThis.AudioContext || globalThis.webkitAudioContext;
+        s.ctx = new AudioContext();
+        void s.ctx.resume().catch(() => {});
+      }
+      if (loopback || selected) {
+        phase = loopback ? 'share' : 'mic';
+        say(loopback ? 'Choose a tab or screen and enable audio sharing.' : 'Waiting for microphone access…');
+        s.stream = await (loopback ? getShared() : getMicrophone());
+        checkCancel(s);
       }
       phase = 'save';
-      s.sink = s.fmt === 'wav' ? await openWavSink(s.name)
-        : await H().createSink({ suggestedName: s.name, mime: s.mime, ext: s.ext, description: 'Audio recording', onWarn: w => say(w, 'warn') });
-      checkCancel();
-      if (!loopback) {
+      if (selected) say('Preparing recording storage…');
+      // In the player, write to local temporary storage and offer the file on Stop.
+      s.sink = s.fmt === 'wav' ? await openWavSink(s.name, s.skipPicker)
+        : await H().createSink({ suggestedName: s.name, mime: s.mime, ext: s.ext, description: 'Audio recording',
+          skipPicker: s.skipPicker, onWarn: w => { if (S === s) say(w, 'warn'); } });
+      checkCancel(s);
+      if (!s.stream) {
         phase = 'mic';
-        s.stream = await navigator.mediaDevices.getUserMedia(selected?.constraints ?? micConstraints());
-        checkCancel();
+        s.stream = await getMicrophone();
+        checkCancel(s);
       }
       phase = 'go';
+      if (selected) say('Starting capture and spectrogram…');
       note = (await beginCapture(s)) || note;
-      checkCancel();
+      checkCancel(s);
       s.started = true;
       s.seg = performance.now();
       s.timer = setInterval(tick, 200);
@@ -386,6 +404,7 @@
     } catch (e) {
       releaseSession(s);
       if (s.sink && !s.started) { try { await s.sink.abort(); } catch { /* nothing more to do */ } }
+      if (S !== s) return;
       S = null;
       setState('idle');
       if (e === NOSOUND) say(NO_SOUND, 'warn');
@@ -397,9 +416,11 @@
   async function beginCapture(s) {
     let note = '';
     const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
-    s.ctx = new AC();
+    s.ctx ??= new AC();
     s.rate = s.ctx.sampleRate;
-    if (s.ctx.state !== 'running') await Promise.race([s.ctx.resume().catch(() => {}), sleep(1500)]);  // never block Start on audio
+    if (s.ctx.state !== 'running') await Promise.race([s.ctx.resume().catch(() => {}), sleep(1500)]);
+    checkCancel(s);
+    if (s.skipPicker && s.ctx.state !== 'running') throw new DOMException('Audio input context suspended', 'RecordingAudioPaused');
     s.src = s.ctx.createMediaStreamSource(s.stream);
     s.an = s.ctx.createAnalyser();
     s.an.fftSize = 1024;
@@ -411,7 +432,7 @@
     if (host() && s.fmt === 'compressed') {
       try { await attachPcm(s); } catch { /* compressed capture can still run without a PCM monitor */ }
     }
-    checkCancel();
+    checkCancel(s);
     if (s.fmt === 'compressed') {
       try {
         s.rec = new MediaRecorder(s.stream, s.pick ? { mimeType: s.pick } : undefined);
@@ -424,7 +445,8 @@
         s.fmt = 'wav';
         try { await s.sink.abort(); } catch { /* ignore */ }
         fmtOf(s);
-        s.sink = await openWavSink(s.name);
+        checkCancel(s);
+        s.sink = await openWavSink(s.name, s.skipPicker);
         note = 'Compressed recording is not possible here, so this one is saved as WAV. ';
       }
     }
@@ -560,7 +582,8 @@
       return;
     }
     S = null;
-    lastRes = { file: res.file, name: res.name, size: res.size, where: res.where, ext: s.ext, mime: s.mime, duration: s.acc / 1000 };
+    const duration = s.fmt === 'wav' ? Math.max(0, res.size - 44) / (2 * s.rate * (s.chan || 1)) : s.acc / 1000;
+    lastRes = { file: res.file, name: res.name, size: res.size, where: res.where, ext: s.ext, mime: s.mime, duration };
     showResult();
     setState('done');
     say(endText(reason, s.werr));
@@ -635,8 +658,8 @@
   // Returns an object with write(ArrayBuffer), finish(makeHeader) -> {file,name,size,where}, abort().
   // Preference: save picker (header patched in place at the end), else browser storage (header added when
   // finishing, so the file is never rewritten), else memory (last resort, warned above 200 MB).
-  async function openWavSink(name) {
-    if (typeof globalThis.showSaveFilePicker === 'function') {
+  async function openWavSink(name, skipPicker = false) {
+    if (!skipPicker && typeof globalThis.showSaveFilePicker === 'function') {
       try {
         const h = await showSaveFilePicker({ suggestedName: name, types: [{ description: 'WAV audio', accept: { 'audio/wav': ['.wav'] } }] });
         const w = await h.createWritable();
