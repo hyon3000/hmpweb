@@ -191,6 +191,109 @@ async function legacy(m) {
   post({ data: data.buffer, type: wantVideo ? 'video/mp4' : 'audio/wav' }, [data.buffer]);
 }
 
+// Encode a recorder-produced WAV without pulling the input into a JS ArrayBuffer.
+// WORKERFS reads the File lazily; only bounded MP3 output blocks cross postMessage.
+async function encodeMp3(m) {
+  if (!(m.file instanceof File) || m.file.size < 44) throw Error('Temporary WAV is missing or empty');
+  if (!m.outputHandle || typeof m.outputHandle.createSyncAccessHandle !== 'function') throw Error('Streaming OPFS output is unavailable');
+  await loadCore(m.core, m.coreURL);
+  const inputPath = mountFile(m.file);
+  const probePath = '/recording-probe.json';
+  const outputPath = '/dev/hmp-mp3-stream.mp3';
+  let output = null;
+  post({ id: m.id, stage: 'Encoding MP3 locally…' });
+  try {
+    ff.ffprobe('-v', 'error', '-show_entries', 'format=duration:stream=sample_rate,channels', '-of', 'json', '-o', probePath, inputPath);
+    const probeRet = ff.ret;
+    ff.reset();
+    if (probeRet !== 0 && !ff.FS.analyzePath(probePath).exists) throw Error('Could not inspect the temporary WAV');
+    const meta = JSON.parse(ff.FS.readFile(probePath, { encoding: 'utf8' }));
+    unlink(probePath);
+    const audioInfo = meta.streams?.find(s => Number(s.sample_rate) > 0 && Number(s.channels) > 0);
+    const duration = Number(audioInfo?.duration || meta.format?.duration);
+    const rate = Number(audioInfo?.sample_rate), channels = Number(audioInfo?.channels);
+    if (!Number.isFinite(duration) || duration <= 0 || !Number.isFinite(rate) || !channels) throw Error('Could not read the temporary WAV audio format');
+    // One FFmpeg invocation keeps libmp3lame's encoder delay/padding state continuous.
+    // Its non-seekable MP3 output device writes directly to OPFS; no full output resides in MEMFS.
+    try { output = await m.outputHandle.createSyncAccessHandle(); output.truncate(0); }
+    catch (e) { throw Error('OPFS sync handle: ' + String(e?.stack || e)); }
+    let outputBytes = 0, outputWriteError = null;
+    let deviceNode;
+    try { deviceNode = ff.FS.createDevice('/dev', 'hmp-mp3-stream.mp3', null, () => {}); }
+    catch (e) { throw Error('FFmpeg output device create: ' + String(e?.stack || e)); }
+    if (!deviceNode?.rdev) throw Error('FFmpeg output device was not created');
+    try { ff.FS.registerDevice(deviceNode.rdev, {
+      open: stream => { stream.seekable = true; },
+      close: () => {},
+      llseek: (stream, offset, whence) => whence === 0 ? offset : whence === 1 ? stream.position + offset : outputBytes + offset,
+      write: (_stream, buffer, offset, length, position) => {
+      try {
+        const written = output.write(buffer.subarray(offset, offset + length), { at: position });
+        if (written !== length) throw Error('Short write to temporary MP3 file');
+        outputBytes = Math.max(outputBytes, position + written);
+      } catch (e) { outputWriteError ||= e; }
+      return length;
+      }
+    }); } catch (e) { throw Error('FFmpeg device registration: ' + String(e?.stack || e)); }
+    ff.setProgress(({ progress }) => {
+      if (Number.isFinite(progress)) post({ id: m.id, progress: Math.max(0, Math.min(1, progress)) });
+    });
+    try {
+      run('exec', ['-hide_banner', '-nostdin', '-y', '-i', inputPath, '-map', '0:a:0', '-vn', '-c:a', 'libmp3lame', '-b:a', '128k',
+        '-id3v2_version', '0', '-write_id3v1', '0', '-f', 'mp3', outputPath]);
+    } catch (e) { throw Error('MP3 file output failed: ' + String(e?.stack || e) + ' | ' + tail(12)); }
+    if (outputWriteError) throw Error('Could not stream MP3 to OPFS: ' + String(outputWriteError.message || outputWriteError));
+    if (!outputBytes) throw Error('FFmpeg produced an empty MP3: ' + tail(20));
+    output.flush();
+    output.close();
+    output = null;
+    post({ id: m.id, done: true, size: outputBytes, duration });
+  } finally {
+    if (output) { try { output.close(); } catch {} }
+    unlink(probePath);
+    try { ff.FS.unmount('/input'); } catch {}
+    try { ff.FS.rmdir('/input'); } catch {}
+  }
+}
+
+// Whole-file format conversion, isolated in its own short-lived worker.
+async function saveAs(m) {
+  const audio = {
+    wav: ['audio/wav', 'wav', '-c:a', 'pcm_s16le'],
+    mp3: ['audio/mpeg', 'mp3', '-c:a', 'libmp3lame', '-ac', '2', '-q:a', '2'],
+    webm: ['audio/webm', 'webm', '-c:a', 'libvorbis', '-ac', '2', '-q:a', '5'],
+  };
+  const video = {
+    avi: ['video/x-msvideo', 'avi', '-c:v', 'mpeg4', '-q:v', '4', '-c:a', 'pcm_s16le', '-ac', '2'],
+    mp4: ['video/mp4', 'mp4', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '22', '-c:a', 'aac', '-ac', '2', '-b:a', '192k', '-movflags', '+faststart'],
+    webm: ['video/webm', 'webm', '-c:v', 'libvpx', '-deadline', 'realtime', '-cpu-used', '6', '-crf', '12', '-b:v', '2M', '-c:a', 'libvorbis', '-ac', '2', '-q:a', '5'],
+  };
+  const image = {
+    bmp: ['image/bmp', 'image2', '-c:v', 'bmp', '-pix_fmt', 'bgr24'],
+    tif: ['image/tiff', 'image2', '-c:v', 'tiff', '-pix_fmt', 'rgba'],
+  };
+  const table = { audio, video, image };
+  if (!Object.hasOwn(table, m.kind) || !Object.hasOwn(table[m.kind], m.ext)) throw Error('Unsupported export format.');
+  const [type, muxer, ...codec] = table[m.kind][m.ext];
+  const maps = {
+    audio: ['-map', '0:a:0', '-vn'],
+    video: ['-map', '0:V:0', '-map', '0:a:0?', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-pix_fmt', 'yuv420p'],
+    image: ['-map', '0:v:0', '-frames:v', '1', '-update', '1'],
+  };
+  const limit = 256 * 1024 ** 2;
+  post({ stage: 'Loading FFmpeg…' });
+  await loadCore(m.core);
+  const source = mountFile(m.file), output = '/export.' + m.ext;
+  post({ stage: 'Encoding .' + m.ext + ' locally…' });
+  run('exec', ['-hide_banner', '-nostdin', '-y', '-i', source, ...maps[m.kind], '-sn', '-dn',
+    ...codec, '-threads', '1', '-f', muxer, '-fs', String(limit), output]);
+  const size = ff.FS.stat(output).size;
+  if (!size || size >= limit) throw Error('Export is empty or exceeds the 256 MiB output limit.');
+  const data = ff.FS.readFile(output);
+  const bytes = data.byteOffset === 0 && data.byteLength === data.buffer.byteLength ? data : data.slice();
+  post({ data: bytes.buffer, type }, [bytes.buffer]);
+}
+
 self.onmessage = async ({ data: m }) => {
   try {
     switch (m.op) {
@@ -198,6 +301,8 @@ self.onmessage = async ({ data: m }) => {
       case 'decode': decode(m); break;
       case 'video': video(m); break;
       case 'legacy': await legacy(m); break;
+      case 'save-as': await saveAs(m); break;
+      case 'encode-mp3': await encodeMp3(m); break;
       default: throw Error('Unknown command');
     }
   } catch (e) {

@@ -62,6 +62,7 @@
   let lastRes = null;       // the finished file, kept until "Record again" or the page is left
   let canRecord = false;
   let exitAfterSave = false;
+  let exitWaiters = [];
   let playerConfig = null;
 
   // Small element builder: attrs {text, true => boolean attribute, false/null => omitted}.
@@ -101,8 +102,14 @@
     const ns = $('rec-audio-ns') || mk('input', { type: 'checkbox', id: 'rec-audio-ns' });
     const agc = $('rec-audio-agc') || mk('input', { type: 'checkbox', id: 'rec-audio-agc' });
     const format = $('rec-audio-format') || mk('select', { id: 'rec-audio-format', 'aria-label': 'File format' }, [
-      mk('option', { value: 'compressed', text: 'Compressed (WebM/Opus or MP4/AAC, smallest)' }),
-      mk('option', { value: 'wav', text: 'WAV (uncompressed)' })]);
+      mk('option', { value: 'wav', text: 'WAV (uncompressed)' }),
+      mk('option', { value: 'webm', text: 'WebM (Opus)' }),
+      mk('option', { value: 'mp3', text: 'MP3' })]);
+    if (![...format.options].some(o => o.value === 'mp3')) {
+      format.textContent = '';
+      format.append(mk('option', { value: 'wav', text: 'WAV (uncompressed)' }),
+        mk('option', { value: 'webm', text: 'WebM (Opus)' }), mk('option', { value: 'mp3', text: 'MP3' }));
+    }
     const inputRow = mk('p', {}, [mk('label', {}, ['Microphone: ', device])]);
     const micBox = mk('div', { id: 'rec-audio-mic-opts', class: 'rec-audio-opts' }, [
       mk('p', {}, [mk('label', {}, [aec, ' Reduce echo'])]),
@@ -182,8 +189,9 @@
   function exitPlayerMode() {
     if (st === 'recording' || st === 'paused' || st === 'finishing') {
       exitAfterSave = true;
+      const done = new Promise(resolve => exitWaiters.push(resolve));
       if (st !== 'finishing') stopRecording('button');
-      return;
+      return done;
     }
     if (st === 'starting' && S) {
       const pending = S;
@@ -193,12 +201,14 @@
       setState('idle');
     }
     host()?.leave();
+    return Promise.resolve(true);
   }
 
-  function completeModeExit() {
+  function completeModeExit(saved = true) {
     if (!exitAfterSave) return;
     exitAfterSave = false;
-    host()?.leave();
+    if (saved) host()?.leave();
+    for (const resolve of exitWaiters.splice(0)) resolve(saved);
   }
 
   function say(msg, kind) {
@@ -233,7 +243,8 @@
   function onFormat() {
     ui.fmtHint.textContent = ui.format.value === 'wav'
       ? 'Keeps every detail, but makes big files (about 6 to 12 MB per minute).'
-      : 'Makes small files that are good for speech and most music.';
+      : ui.format.value === 'mp3' ? 'MP3 is encoded locally with FFmpeg. A temporary WAV is kept in local browser storage until encoding finishes.'
+        : 'Small WebM audio using Opus. Good for speech and most music.';
   }
 
   function checkSupport() {
@@ -246,9 +257,12 @@
       loop.textContent = can ? 'Computer sound' : 'Computer sound (not available in this browser)';
       if (!can && ui.source.value === 'loopback') ui.source.value = 'microphone';
     }
-    const comp = [...ui.format.options].find(o => o.value === 'compressed');
-    if (comp) comp.disabled = !globalThis.MediaRecorder;
-    if (!globalThis.MediaRecorder) ui.format.value = 'wav';
+    const webm = [...ui.format.options].find(o => o.value === 'webm');
+    const mp3 = [...ui.format.options].find(o => o.value === 'mp3');
+    if (webm) webm.disabled = !globalThis.MediaRecorder || !MediaRecorder.isTypeSupported?.('audio/webm;codecs=opus');
+    if (mp3) mp3.disabled = typeof Worker !== 'function' || typeof File !== 'function'
+      || typeof navigator.storage?.getDirectory !== 'function';
+    if (!globalThis.MediaRecorder && ui.format.value !== 'wav') ui.format.value = 'wav';
     onSource(); onFormat();
     if (!canRecord) say('Recording is not possible in this browser. Please use a recent Chrome, Edge or Firefox, on a secure (https) page.', 'warn');
   }
@@ -290,7 +304,8 @@
   function elapsedMs() {
     const s = S;
     if (!s) return 0;
-    if (s.fmt === 'wav') return s.chan ? s.bytes / (2 * s.chan * s.rate) * 1000 : 0;
+    if (s.paused) return s.acc;
+    if (s.raw) return s.chan ? s.bytes / (2 * s.chan * s.rate) * 1000 : 0;
     return s.acc + (s.seg ? performance.now() - s.seg : 0);
   }
 
@@ -315,7 +330,8 @@
 
   function fmtOf(s) {
     if (s.fmt === 'wav') { s.ext = 'wav'; s.mime = 'audio/wav'; }
-    else { s.mime = s.pick || 'audio/webm'; s.ext = extOf(s.mime); }
+    else if (s.fmt === 'mp3') { s.mime = 'audio/mpeg'; s.ext = 'mp3'; }
+    else { s.mime = s.pick || 'audio/webm'; s.ext = 'webm'; }
     s.name = 'recording-' + H().stamp() + '.' + s.ext;
   }
 
@@ -351,17 +367,19 @@
     say('Preparing the audio input…');
     const selected = host() ? playerConfig : null;
     const loopback = (selected?.source ?? ui.source.value) === 'loopback';
-    const fmt = (selected?.format ?? ui.format.value) === 'wav' ? 'wav' : 'compressed';
+    const requested = selected?.format ?? ui.format.value;
+    const fmt = requested === 'webm' || requested === 'mp3' ? requested : 'wav';
     let note = '';
     const s = {
-      fmt, pick: fmt === 'compressed' ? H().pickMime(MIMES) : '', ext: 'wav', mime: 'audio/wav', name: '',
+      fmt, pick: fmt === 'webm' ? (H().pickMime(['audio/webm;codecs=opus']) || 'audio/webm') : fmt === 'mp3' ? 'audio/mpeg' : '', ext: 'wav', mime: 'audio/wav', name: '',
       acc: 0, seg: 0, bytes: 0, chan: 0, rate: 0, chain: Promise.resolve(), werr: null, doneFn: null, closed: false,
-      sink: null, stream: null, ctx: null, rec: null, wk: null, sp: null, src: null, an: null, gain: null,
+      raw: fmt !== 'webm', sink: null, outputSink: null, mp3TempName: '', mp3TempHandle: null, stream: null, ctx: null, rec: null, wk: null, sp: null, src: null, an: null, gain: null,
       timer: 0, paused: false, fbuf: null, started: false, cancelled: false, skipPicker: !!selected
     };
-    if (fmt === 'compressed' && !globalThis.MediaRecorder) {
-      s.fmt = 'wav';
-      note = 'Compressed recording is not possible here, so this one is saved as WAV. ';
+    if (fmt === 'webm' && (!globalThis.MediaRecorder || !MediaRecorder.isTypeSupported?.(s.pick))) {
+      setState('idle');
+      say(fmt.toUpperCase() + ' recording is not supported in this browser. Choose WAV or another available format.', 'warn');
+      return;
     }
     fmtOf(s);
     S = s;
@@ -383,9 +401,16 @@
       phase = 'save';
       if (selected) say('Preparing recording storage…');
       // In the player, write to local temporary storage and offer the file on Stop.
-      s.sink = s.fmt === 'wav' ? await openWavSink(s.name, s.skipPicker)
+      s.sink = s.raw ? await openWavSink(s.fmt === 'mp3' ? s.name.replace(/\.mp3$/i, '.wav') : s.name, s.fmt === 'mp3' || s.skipPicker, s.fmt === 'mp3')
         : await H().createSink({ suggestedName: s.name, mime: s.mime, ext: s.ext, description: 'Audio recording',
           skipPicker: s.skipPicker, onWarn: w => { if (S === s) say(w, 'warn'); } });
+      if (s.fmt === 'mp3') s.outputSink = await H().createSink({ suggestedName: s.name, mime: s.mime, ext: s.ext,
+        description: 'MP3 audio', skipPicker: s.skipPicker, requireStreaming: true, onWarn: w => { if (S === s) say(w, 'warn'); } });
+      if (s.fmt === 'mp3') {
+        const dir = await navigator.storage.getDirectory();
+        s.mp3TempName = 'hmp-mp3-' + H().stamp() + '-' + Math.random().toString(36).slice(2, 8) + '.tmp';
+        s.mp3TempHandle = await dir.getFileHandle(s.mp3TempName, { create: true });
+      }
       checkCancel(s);
       if (!s.stream) {
         phase = 'mic';
@@ -404,6 +429,8 @@
     } catch (e) {
       releaseSession(s);
       if (s.sink && !s.started) { try { await s.sink.abort(); } catch { /* nothing more to do */ } }
+      if (s.outputSink && !s.started) { try { await s.outputSink.abort(); } catch { /* nothing more to do */ } }
+      if (s.mp3TempName) { try { await (await navigator.storage.getDirectory()).removeEntry(s.mp3TempName); } catch { /* cleanup is best effort */ } }
       if (S !== s) return;
       S = null;
       setState('idle');
@@ -429,28 +456,23 @@
     s.src.connect(s.an);
     s.an.connect(s.gain);
     s.gain.connect(s.ctx.destination);
-    if (host() && s.fmt === 'compressed') {
+    if (host() && s.fmt === 'webm') {
       try { await attachPcm(s); } catch { /* compressed capture can still run without a PCM monitor */ }
     }
     checkCancel(s);
-    if (s.fmt === 'compressed') {
+    if (s.fmt === 'webm') {
       try {
         s.rec = new MediaRecorder(s.stream, s.pick ? { mimeType: s.pick } : undefined);
         s.rec.ondataavailable = e => { if (e.data && e.data.size) { s.bytes += e.data.size; enqueue(s, () => s.sink.write(e.data)); } };
         s.rec.onerror = () => stopRecording('error');
         s.rec.start(1000);
       } catch {
-        // This browser will not record compressed audio here: switch to WAV so the recording still happens.
+        // Do not silently write WAV with a compressed filename.
         s.rec = null;
-        s.fmt = 'wav';
-        try { await s.sink.abort(); } catch { /* ignore */ }
-        fmtOf(s);
-        checkCancel(s);
-        s.sink = await openWavSink(s.name, s.skipPicker);
-        note = 'Compressed recording is not possible here, so this one is saved as WAV. ';
+        throw new DOMException('Selected recording format is not supported', 'NotSupportedError');
       }
     }
-    if (s.fmt === 'wav' && !s.wk && !s.sp) await attachPcm(s);
+    if (s.raw && !s.wk && !s.sp) await attachPcm(s);
     s.stream.getTracks().forEach(t => t.addEventListener('ended', () => {
       if (S === s && (st === 'recording' || st === 'paused')) stopRecording('ended');
     }));
@@ -501,7 +523,7 @@
     if (d.done) { if (s.doneFn) s.doneFn(); return; }
     if (s.closed || !d.pcm || !d.pcm.byteLength) return;
     if (S === s && s.started) host()?.feed(s, s.rate, d.ch, d.pcm);
-    if (s.fmt !== 'wav') return;
+    if (!s.raw) return;
     if (!s.chan) s.chan = d.ch;
     if (d.ch !== s.chan) return;
     s.bytes += d.pcm.byteLength;
@@ -539,9 +561,45 @@
     }
   }
 
+  function encodeMp3File(file, outputHandle, sink) {
+    return new Promise((resolve, reject) => {
+      const workerUrl = new URL('hmp-ffmpeg-worker.js', document.baseURI);
+      const coreUrl = new URL('ffmpeg/ffmpeg-core.js', document.baseURI).href;
+      const worker = new Worker(workerUrl);
+      let settled = false;
+      const finish = (err, value) => {
+        if (settled) return;
+        settled = true;
+        worker.terminate();
+        err ? reject(err) : resolve(value);
+      };
+      worker.onerror = e => finish(new Error(e.message || 'FFmpeg worker failed'));
+      worker.onmessage = e => {
+        const m = e.data || {};
+        if (m.error) { finish(new Error(m.error)); return; }
+        if (m.stage) { if (S) say('Encoding MP3 locally…'); return; }
+        if (Number.isFinite(m.progress) && S) say('Encoding MP3 locally… ' + Math.round(m.progress * 100) + '%');
+        if (m.done) (async () => {
+          const encoded = await outputHandle.getFile();
+          if (encoded.size !== m.size) throw new Error('Temporary MP3 size did not match encoder output');
+          const reader = encoded.stream().getReader();
+          try {
+            while (true) {
+              const part = await reader.read();
+              if (part.done) break;
+              await sink.write(part.value);
+            }
+          } finally { reader.releaseLock(); }
+          finish(null, m.size);
+        })().catch(err => finish(err));
+      };
+      worker.postMessage({ id: 1, op: 'encode-mp3', file, outputHandle, coreURL: coreUrl });
+    });
+  }
+
   function endText(reason, werr) {
     if (reason === 'ended') return 'The sound stopped or sharing ended, so the recording finished here. Everything up to this point is saved.';
-    if (reason === 'limit') return 'The WAV file reached its size limit (about 4 GB) and was saved. Choose Compressed for longer recordings.';
+    if (reason === 'limit') return 'The temporary WAV reached its 4 GB format limit. The recording up to that point was saved.';
     if (reason === 'error') return 'Recording stopped unexpectedly. Everything up to this point is saved.';
     if (reason === 'write') return 'Recording stopped: ' + H().friendlyError(werr, 'the recording') + ' Everything up to this point is saved.';
     return 'Recording saved.';
@@ -571,22 +629,43 @@
     s.closed = true;
     try { await s.chain; } catch { /* ignore */ }
     releaseSession(s);
-    let res;
+    let res, fallbackMessage = '';
     try {
-      res = s.fmt === 'wav' ? await s.sink.finish(n => wavHeader(n, s.rate, s.chan || 1)) : await s.sink.finish();
+      if (s.raw) {
+        const wavName = s.fmt === 'mp3' ? s.name.replace(/\.mp3$/i, '.wav') : s.name;
+        const wavRes = await s.sink.finish(n => wavHeader(n, s.rate, s.chan || 1), s.fmt === 'mp3');
+        if (s.fmt === 'mp3') {
+          try {
+            await encodeMp3File(wavRes.file, s.mp3TempHandle, s.outputSink);
+            res = await s.outputSink.finish();
+            try { await wavRes.cleanup?.(); } catch { /* temporary storage cleanup is best effort */ }
+            try { await (await navigator.storage.getDirectory()).removeEntry(s.mp3TempName); } catch { /* cleanup is best effort */ }
+          } catch (e) {
+            try { await s.outputSink.abort(); } catch { /* keep the original WAV */ }
+            const file = new File([wavRes.file], wavName, { type: 'audio/wav' });
+            H().download(file);
+            res = { file, name: wavName, size: file.size, where: 'download' };
+            console.error('MP3 encoding failed; preserving the original WAV', e);
+            fallbackMessage = 'MP3 encoding failed; the complete WAV was saved instead.';
+            try { await (await navigator.storage.getDirectory()).removeEntry(s.mp3TempName); } catch { /* cleanup is best effort */ }
+          }
+        } else res = wavRes;
+      } else res = await s.sink.finish();
     } catch (e) {
       S = null;
       setState('idle');
       say('The recording could not be saved completely. ' + H().friendlyError(e, 'the recording'), 'warn');
-      completeModeExit();
+      completeModeExit(false);
       return;
     }
     S = null;
-    const duration = s.fmt === 'wav' ? Math.max(0, res.size - 44) / (2 * s.rate * (s.chan || 1)) : s.acc / 1000;
+    const duration = s.raw ? s.bytes / (2 * (s.chan || 1) * s.rate) : s.acc / 1000;
+    if (fallbackMessage) { s.ext = 'wav'; s.mime = 'audio/wav'; }
     lastRes = { file: res.file, name: res.name, size: res.size, where: res.where, ext: s.ext, mime: s.mime, duration };
+    try { host()?.addRecording(res.file); } catch (error) { console.error('Adding recording to playlist failed', error); }
     showResult();
     setState('done');
-    say(endText(reason, s.werr));
+    say(fallbackMessage || endText(reason, s.werr), fallbackMessage ? 'warn' : undefined);
     completeModeExit();
   }
 
@@ -658,7 +737,7 @@
   // Returns an object with write(ArrayBuffer), finish(makeHeader) -> {file,name,size,where}, abort().
   // Preference: save picker (header patched in place at the end), else browser storage (header added when
   // finishing, so the file is never rewritten), else memory (last resort, warned above 200 MB).
-  async function openWavSink(name, skipPicker = false) {
+  async function openWavSink(name, skipPicker = false, requireStreaming = false) {
     if (!skipPicker && typeof globalThis.showSaveFilePicker === 'function') {
       try {
         const h = await showSaveFilePicker({ suggestedName: name, types: [{ description: 'WAV audio', accept: { 'audio/wav': ['.wav'] } }] });
@@ -668,7 +747,7 @@
         return {
           where: 'disk',
           write: async buf => { await w.write(buf); bytes += buf.byteLength; },
-          finish: async mkHeader => {
+          finish: async (mkHeader, keepPrivate = false) => {
             await w.write({ type: 'write', position: 0, data: mkHeader(bytes) });
             await w.close();
             const file = await h.getFile();
@@ -690,17 +769,18 @@
         return {
           where: 'browser',
           write: async buf => { await w.write(buf); bytes += buf.byteLength; },
-          finish: async mkHeader => {
+          finish: async (mkHeader, keepPrivate = false) => {
             await w.close();
             const pcm = await fh.getFile();
             const file = new File([mkHeader(bytes), pcm], name, { type: 'audio/wav' });
-            H().download(file);
-            return { file, name, size: file.size, where: 'download' };
+            if (!keepPrivate) H().download(file);
+            return { file, name, size: file.size, where: keepPrivate ? 'browser' : 'download', cleanup: async () => { try { await dir.removeEntry(fh.name); } catch {} } };
           },
           abort: async () => { try { await w.abort(); } catch { /* nothing to undo */ } }
         };
-      } catch { /* no browser storage here: use memory */ }
+      } catch { /* no browser storage here */ }
     }
+    if (requireStreaming) throw new DOMException('MP3 needs local OPFS storage for bounded-memory encoding.', 'NotSupportedError');
     const parts = [];
     let bytes = 0, warned = false;
     return {
@@ -713,9 +793,9 @@
           say('This recording is getting large (' + H().fmtSize(bytes) + ') and is held in memory. Stop soon to save it.', 'warn');
         }
       },
-      finish: async mkHeader => {
+      finish: async (mkHeader, keepPrivate = false) => {
         const file = new File([mkHeader(bytes), ...parts], name, { type: 'audio/wav' });
-        H().download(file);
+        if (!keepPrivate) H().download(file);
         return { file, name, size: file.size, where: 'download' };
       },
       abort: async () => { parts.length = 0; }

@@ -1,6 +1,10 @@
 /* Bounded, priority-aware Worker pool. Each FFmpeg instance has its own FS. */
 (function(g){'use strict';
 const abort=()=>new DOMException('Cancelled','AbortError');
+const fatalWasm=e=>/memory access out of bounds|unreachable executed|RuntimeError/i.test(String(e?.message||e));
+// FFmpeg.wasm's reusable core traps after repeated invocations on some builds.
+// Retire it before accumulation reaches the observed failure; PCM workers are unaffected.
+const FFMPEG_WORKER_CALL_LIMIT=32;
 class RPC{
  constructor(url){this.worker=new Worker(url);this.id=0;this.pending=new Map();
   this.worker.onmessage=({data:m})=>{const p=this.pending.get(m.id);if(!p)return;this.pending.delete(m.id);clearTimeout(p.timer);m.error?p.reject(Error(m.error)):p.resolve(m.result);};
@@ -10,9 +14,9 @@ class RPC{
 }
 function limit(n,max){return Math.max(1,Math.min(max,Math.floor(Number(n)||1)));}
 class Pool{
- constructor(url,init,size){this.url=url;this.init=init;this.size=size;this.slots=[];this.queue=[];this.closed=false;this.active=0;this.peak=0;}
+ constructor(url,init,size,maxCalls=Infinity){this.url=url;this.init=init;this.size=size;this.maxCalls=maxCalls;this.slots=[];this.queue=[];this.closed=false;this.active=0;this.peak=0;this.recycled=0;}
  async first(){const s=this.make();s.busy=true;try{return await s.ready;}finally{s.busy=false;this.pump();}}
- make(){const rpc=new RPC(this.url),s={rpc,busy:false,ready:rpc.call('open',this.init).catch(e=>{rpc.close(e);throw e;})};this.slots.push(s);return s;}
+ make(){const rpc=new RPC(this.url),s={rpc,busy:false,calls:0,ready:rpc.call('open',this.init).catch(e=>{rpc.close(e);throw e;})};this.slots.push(s);return s;}
  call(op,data,opts={}){
   if(this.closed||opts.signal?.aborted)return Promise.reject(abort());
   if(this.queue.length>=64)return Promise.reject(Error('Decoder queue full'));
@@ -29,14 +33,20 @@ class Pool{
    if(!s&&this.slots.length<this.size){try{s=this.make();}catch(e){const j=this.queue.shift();j.opts.signal?.removeEventListener('abort',j.cancel);j.reject(e);continue;}}
    if(!s){if(!this.slots.some(x=>x.busy)){for(const j of this.queue.splice(0)){j.opts.signal?.removeEventListener('abort',j.cancel);j.reject(Error('No decoder worker available'));}}return;}
    const j=this.queue.shift();j.started=true;s.busy=true;this.active++;this.peak=Math.max(this.peak,this.active);
-   s.ready.then(()=>{j.opts.signal?.throwIfAborted();return s.rpc.call(j.op,j.data);}).then(x=>{j.opts.signal?.throwIfAborted();j.resolve(x);}).catch(e=>j.reject(e)).finally(()=>{
-    j.opts.signal?.removeEventListener('abort',j.cancel);s.busy=false;this.active--;
-    if(!s.rpc.worker||this.closed){s.rpc.close();this.slots=this.slots.filter(x=>x!==s);}this.pump();
+   let retry=false;
+   s.ready.then(()=>{j.opts.signal?.throwIfAborted();return s.rpc.call(j.op,j.data);}).then(x=>{j.opts.signal?.throwIfAborted();j.resolve(x);}).catch(e=>{
+    if(!this.closed&&!j.opts.signal?.aborted&&!j.retried&&fatalWasm(e)){j.retried=true;retry=true;s.rpc.close(e);}
+    else j.reject(e);
+   }).finally(()=>{
+    j.opts.signal?.removeEventListener('abort',j.cancel);s.busy=false;this.active--;s.calls++;
+    if(!s.rpc.worker||this.closed||s.calls>=this.maxCalls){s.rpc.close();this.slots=this.slots.filter(x=>x!==s);this.recycled++;}
+    if(retry){if(this.closed||j.opts.signal?.aborted)j.reject(abort());else{j.started=false;j.opts.signal?.addEventListener('abort',j.cancel,{once:true});this.queue.push(j);this.queue.sort((a,b)=>(a.opts.priority??0)-(b.opts.priority??0));}}
+    this.pump();
    });
   }
  }
  close(){this.closed=true;for(const j of this.queue.splice(0)){j.opts.signal?.removeEventListener('abort',j.cancel);j.reject(abort());}for(const s of this.slots)s.rpc.close();}
- stats(){return {workers:this.slots.length,active:this.active,peak:this.peak,queued:this.queue.length,limit:this.size};}
+ stats(){return {workers:this.slots.length,active:this.active,peak:this.peak,queued:this.queue.length,limit:this.size,recycled:this.recycled};}
 }
 async function open(file,{rate=48000,channels=2,bits=32,workerURL=new URL('./hmp-ffmpeg-worker.js',g.location.href).href,pcmWorkerURL='./hmp-pcm-worker.js',coreURL=new URL('./ffmpeg/ffmpeg-core.js',g.location.href).href,core,pcmWorkers,ffmpegWorkers=2,readAhead=true,audioStreamIndex,gapPolicy='strict',sourceKind='auto'}={}){
  const hw=g.navigator?.hardwareConcurrency||2,mem=g.navigator?.deviceMemory||4;
@@ -74,13 +84,13 @@ async function open(file,{rate=48000,channels=2,bits=32,workerURL=new URL('./hmp
    }catch(e){pool.close();if(sourceKind==='pcm'||!/^Unsupported (WAVE|CAF|AIFF) codec/.test(String(e?.message||e)))throw e;}
   }
   if(sourceKind==='pcm')throw Error('Not a PCM container (paged PCM decoder not applicable)');
-  pool=new Pool(workerURL,{file,coreURL,core,audioStreamIndex,gapPolicy},ffN);const info=await pool.first();
+  pool=new Pool(workerURL,{file,coreURL,core,audioStreamIndex,gapPolicy},ffN,FFMPEG_WORKER_CALL_LIMIT);const info=await pool.first();
   return {...info,sourceRate:info.rate,sourceChannels:info.channels,rate,channels,bits,kind:'ffmpeg',parallelism:ffN,
    decode:(start,count,opts={})=>count===0?Promise.resolve(Array.from({length:channels},()=>new Float32Array(0))):pool.call('decode',{start,count,rate,channels,bits},opts),stats:()=>pool.stats(),close:()=>pool.close()};
  }catch(e){pool?.close();throw e;}
 }
 async function openVideo(file,{workerURL=new URL('./hmp-ffmpeg-worker.js',g.location.href).href,coreURL=new URL('./ffmpeg/ffmpeg-core.js',g.location.href).href,core,videoWorkers=2}={}){
- const pool=new Pool(workerURL,{file,coreURL,core},limit(videoWorkers,Math.min(g.navigator?.hardwareConcurrency||2,(g.navigator?.deviceMemory||4)<=2?1:2)));try{const info=await pool.first();if(!info.video)throw Error('No video stream');return {...info,parallelism:pool.size,decode:(at,seconds,width,height,fps,opts={})=>pool.call('video',{at,seconds,width,height,fps},opts),stats:()=>pool.stats(),close:()=>pool.close()};}catch(e){pool.close();throw e;}
+ const pool=new Pool(workerURL,{file,coreURL,core},limit(videoWorkers,Math.min(g.navigator?.hardwareConcurrency||2,(g.navigator?.deviceMemory||4)<=2?1:2)),FFMPEG_WORKER_CALL_LIMIT);try{const info=await pool.first();if(!info.video)throw Error('No video stream');return {...info,parallelism:pool.size,decode:(at,seconds,width,height,fps,opts={})=>pool.call('video',{at,seconds,width,height,fps},opts),stats:()=>pool.stats(),close:()=>pool.close()};}catch(e){pool.close();throw e;}
 }
 g.HMPSegmentSource={open,openVideo,Pool};
 })(globalThis);

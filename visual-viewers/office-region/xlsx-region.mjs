@@ -26,8 +26,9 @@ export async function openZip(file,signal){
   }
   check(Number.isSafeInteger(off+size)&&off+size<=file.size,'Invalid central directory');
   // Scan central directory, keeping only matching entries. No global entry table.
-  async function find(names){
-    const wanted=new Set(names),out=new Map();
+  async function find(names,expandedBudget){
+    const tally=expandedBudget!==undefined;
+    const wanted=tally?null:new Set(names),out=new Map();let expanded=0,k=0;
     let pos=off,cache=null,base=-1;
     async function directoryRead(at,n){
       if(n===0)return new Uint8Array();
@@ -37,13 +38,13 @@ export async function openZip(file,signal){
       check(cache.length>=n,'Truncated central directory');
       return cache.subarray(0,n);
     }
-    for(let k=0;k<count&&pos<off+size&&out.size<wanted.size;k++){
+    for(;k<count&&pos<off+size&&(tally||out.size<wanted.size);k++){
       const h=await directoryRead(pos,46);check(u32(h,0)===0x02014b50,'Invalid central directory entry');
       const n=u16(h,28),x=u16(h,30),c=u16(h,32);
       check(pos+46+n+x+c<=off+size,'Truncated central directory');
       const b=await directoryRead(pos+46,n+x);
       const name=td.decode(b.subarray(0,n));pos+=46+n+x+c;
-      if(!wanted.has(name))continue;
+      if(wanted&&!wanted.has(name))continue;
       let usize=u32(h,24),csize=u32(h,20),local=u32(h,42);
       check(u16(h,34)===0,'Multi-disk entry unsupported');
       if([usize,csize,local].includes(0xffffffff)){
@@ -52,8 +53,13 @@ export async function openZip(file,signal){
       }
       check(!(u16(h,8)&1),'Encrypted ZIP unsupported');
       const method=u16(h,10);check(method===0||method===8,'Unsupported ZIP compression');
-      out.set(name,{local,csize,usize,method});
-    }return out;
+      if(tally){
+        expanded+=usize;
+        check(expanded<=expandedBudget,'Expanded document archive exceeds the '+expandedBudget/1048576+' MiB PDF export budget.');
+      }else out.set(name,{local,csize,usize,method});
+    }
+    if(tally)check(k===count&&pos===off+size,'Incomplete ZIP central directory');
+    return out;
   }
   const cacheKey=e=>`${e.local}:${e.csize}:${e.usize}`;
   function canSeek(e,offset){return !!e&&Number.isSafeInteger(offset)&&offset>=0&&offset<=e.usize&&(e.method===0||!!prefixCacheFor(file)?.canSeek(cacheKey(e),e.usize,offset))}
@@ -75,7 +81,7 @@ export async function openZip(file,signal){
     if(cache)return cache.stream(cacheKey(entry),entry.usize,()=>sourceFor(undefined,4096),signal,offset);
     return sourceFor(signal);
   }
-  return {find,stream,canSeek};
+  return {find,stream,canSeek,assertExpandedBudget:limit=>find(null,limit)};
 }
 // Shared namespace-aware XML scanner, with OPC root relationship discovery.
 import {scanXml,openPackage,attr} from './ooxml-parts.mjs';

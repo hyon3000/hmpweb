@@ -3,7 +3,8 @@
 import {readHwpxSavedLayout,renderHwpxLayoutModel} from './hwpx-saved-layout.mjs';
 import {installRhwpWorkerCanvas} from './rhwp-worker-canvas.mjs';
 import {readHwpRegion,openHwpRegion} from './hwp-region.mjs';
-let doc=null,layout=null,busy=false,regionFile=null,regionSession=null,metrics=null;
+import {validateFullPdfInput,FULL_PDF_PAGE_SVG_LIMIT} from '../document-pdf-budget.mjs';
+let doc=null,layout=null,busy=false,regionFile=null,regionSession=null,metrics=null,largePdf=false;
 const MAXFILE=8*1024*1024,MAXSVG=8*1024*1024;
 export const MAX_SMALL_HWP_BYTES=MAXFILE;
 export function checkSmallFile(file){if(!file||!Number.isSafeInteger(file.size)||file.size<1||file.size>MAXFILE)throw new Error('The document view only works for files up to 8 MiB because it reads the whole file.');}
@@ -15,13 +16,15 @@ self.onmessage=async ({data:m})=>{
    if(!/\.hwpx$/i.test(m.file?.name??''))throw new Error('Saved-layout engine requires HWPX');
    const next=await readHwpxSavedLayout(m.file);
    doc?.free();doc=null;regionFile=regionSession=null;layout=next;self.postMessage({id:m.id,pages:layout.pages,estimated:true,warnings:layout.warnings});
-  }else if(m.type==='open'){
-   checkSmallFile(m.file);
+  }else if(m.type==='open'||m.type==='open-full-pdf'){
+   if(m.type==='open-full-pdf')await validateFullPdfInput(m.file,undefined,MAXFILE,m.staged===true);
+   else checkSmallFile(m.file);
+   largePdf=m.type==='open-full-pdf'&&m.file.size>MAXFILE;
    if(!metrics)metrics=installRhwpWorkerCanvas();
    const {default:init,HwpDocument}=await import('../vendor/rhwp/rhwp.js');
    await init({module_or_path:new URL('../vendor/rhwp/rhwp_bg.wasm',import.meta.url)});
    doc?.free();doc=null;layout=null;regionFile=regionSession=null;
-   // Explicit bounded compatibility exception: upstream constructor still needs a contiguous copy.
+   // The upstream constructor needs a contiguous buffer for both preview and full export.
    const bytes=new Uint8Array(m.file.size);
    const chunk=Math.min(65536,Math.max(1,Math.ceil(bytes.length/2)));
    for(let p=0;p<bytes.length;p+=chunk)bytes.set(new Uint8Array(await m.file.slice(p,Math.min(p+chunk,bytes.length)).arrayBuffer()),p);
@@ -37,7 +40,8 @@ self.onmessage=async ({data:m})=>{
   }else if(m.type==='page'){
    if(layout){const r=await renderHwpxLayoutModel(layout,{page:m.page,viewport:m.viewport});self.postMessage({id:m.id,pdf:r.pdf,details:r.details});return;}
    if(!doc||!Number.isSafeInteger(m.page)||m.page<1||m.page>doc.pageCount())throw new Error('Invalid original page');
-   const svg=doc.renderPageSvg(m.page-1);if(typeof svg!=='string'||!svg||svg.length>MAXSVG)throw new Error('Page SVG budget exceeded');
+   const svg=doc.renderPageSvg(m.page-1),limit=largePdf?FULL_PDF_PAGE_SVG_LIMIT:MAXSVG;
+   if(typeof svg!=='string'||!svg||svg.length>limit)throw new Error('Page '+m.page+' exceeds the '+limit/1048576+' Mi-character SVG budget.');
    self.postMessage({id:m.id,svg,metrics:{...metrics}});
   }else if(m.type==='close'){doc?.free();doc=null;layout=null;regionFile=regionSession=null;self.postMessage({id:m.id,closed:true})}
   else throw new Error('Unknown request');

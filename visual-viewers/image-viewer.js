@@ -418,6 +418,7 @@ g.HMPViewportTIFF={open};
     function mountBoundedTiff(info,container,lifetime){
         const cv=document.createElement('canvas'),ctx=cv.getContext('2d'),tmp=document.createElement('canvas'),tc=tmp.getContext('2d');
         Object.assign(cv.style,{width:'100%',height:'100%',display:'block',touchAction:'none',cursor:'grab'});
+        cv.hmpSaveAsRaster = { width: info.width, height: info.height, render: info.render };
         container.append(cv);
         let x=0,y=0,scale=0,drag=null,controller=null,revision=0,timer=0,preview=null;
         function paint(){

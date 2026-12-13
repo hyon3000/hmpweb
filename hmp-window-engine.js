@@ -10,22 +10,25 @@ function windowAt(t,duration,old){
  return Math.max(0,Math.min(a,Math.max(0,Math.ceil((duration-WINDOW)/HOP)*HOP)));
 }
 class Disk{
- static async create(maxBytes){if(!maxBytes||!navigator.storage?.getDirectory)return null;
-  try{const root=await navigator.storage.getDirectory(),name='hmp-session-'+crypto.randomUUID(),dir=await root.getDirectoryHandle(name,{create:true});return new Disk(root,name,dir,maxBytes);}catch{return null;}}
- constructor(root,name,dir,max){Object.assign(this,{root,name,dir,max,bytes:0,reserved:0,writes:new Map(),keys:new Map(),closed:false});}
+ static async create(maxBytes,windowed=false){if(!maxBytes||!navigator.storage?.getDirectory)return null;
+  try{const root=await navigator.storage.getDirectory(),name='hmp-session-'+crypto.randomUUID(),dir=await root.getDirectoryHandle(name,{create:true});return new Disk(root,name,dir,maxBytes,windowed);}catch{return null;}}
+ constructor(root,name,dir,max,windowed=false){Object.assign(this,{root,name,dir,max,windowed,low:0,high:Infinity,bytes:0,reserved:0,writes:new Map(),keys:new Map(),removals:new Map(),closed:false});}
+ inWindow(i){return !this.windowed||(i>=this.low&&i<this.high);}
+ setWindow(low,high){if(!this.windowed)return;this.low=low;this.high=high;for(const [i,n] of this.keys){if(this.inWindow(i))continue;this.keys.delete(i);this.bytes-=n;const task=this.dir.removeEntry('p'+i).catch(()=>{}).finally(()=>{if(this.removals.get(i)===task)this.removals.delete(i);});this.removals.set(i,task);}}
  async get(i,channels){if(this.closed||!this.keys.has(i))return null;try{const f=await(await this.dir.getFileHandle('p'+i)).getFile(),a=new Float32Array(await f.arrayBuffer()),n=a.length/channels;if(!Number.isInteger(n))throw Error('invalid cache');return Array.from({length:channels},(_,c)=>a.slice(c*n,(c+1)*n));}catch{this.bytes-=this.keys.get(i)||0;this.keys.delete(i);return null;}}
  async put(i,planes){
-  if(this.closed||this.keys.has(i))return false;if(this.writes.has(i))return this.writes.get(i);
+  if(this.closed||!this.inWindow(i)||this.keys.has(i))return false;if(this.writes.has(i))return this.writes.get(i);
+  const pendingRemoval=this.removals.get(i);if(pendingRemoval)await pendingRemoval;if(this.closed||!this.inWindow(i)||this.keys.has(i))return false;if(this.writes.has(i))return this.writes.get(i);
   const bytes=planes.reduce((n,p)=>n+p.byteLength,0);if(this.bytes+this.reserved+bytes>this.max)return false;this.reserved+=bytes;
-  const task=(async()=>{let w;try{w=await(await this.dir.getFileHandle('p'+i,{create:true})).createWritable();for(const a of planes)await w.write(a);await w.close();this.keys.set(i,bytes);this.bytes+=bytes;return true;}catch{try{await w?.abort();}catch{}try{await this.dir.removeEntry('p'+i);}catch{}return false;}finally{this.reserved-=bytes;this.writes.delete(i);}})();
+  const task=(async()=>{let w;try{w=await(await this.dir.getFileHandle('p'+i,{create:true})).createWritable();for(const a of planes)await w.write(a);await w.close();if(this.closed||!this.inWindow(i)){try{await this.dir.removeEntry('p'+i);}catch{}return false;}this.keys.set(i,bytes);this.bytes+=bytes;return true;}catch{try{await w?.abort();}catch{}try{await this.dir.removeEntry('p'+i);}catch{}return false;}finally{this.reserved-=bytes;this.writes.delete(i);}})();
   this.writes.set(i,task);return task;
  }
- async close(){this.closed=true;try{await this.root.removeEntry(this.name,{recursive:true});}catch{}}
+ async close(){this.closed=true;await Promise.allSettled([...this.writes.values(),...this.removals.values()]);try{await this.root.removeEntry(this.name,{recursive:true});}catch{}}
 }
 class Engine{
- static async open(source,ctx,opts={}){const e=new Engine(source,ctx,opts);e.disk=await Disk.create(e.diskLimit);return e;}
- constructor(source,ctx,{ramBytes=128*1024*1024,diskBytes=2*1024**3,onState=()=>{},destination=ctx.destination,background=false,stretch=null}={}){
-  this.source=source;this.parallelism=Math.max(1,Math.min(8,source.parallelism||1));this.ctx=ctx;this.destination=destination;this.rate=source.rate;this.channels=source.channels;this.duration=source.duration;
+ static async open(source,ctx,opts={}){const e=new Engine(source,ctx,opts);e.disk=await Disk.create(e.diskLimit,e.diskWindowOnly);if(e.diskWindowOnly)e.disk?.setWindow(0,Math.ceil(Math.min(e.total,WINDOW*e.rate)/e.page));return e;}
+ constructor(source,ctx,{ramBytes=128*1024*1024,diskBytes=2*1024**3,onState=()=>{},destination=ctx.destination,background=false,stretch=null,diskWindowOnly=false}={}){
+  this.diskWindowOnly=diskWindowOnly;this.source=source;this.parallelism=Math.max(1,Math.min(8,source.parallelism||1));this.ctx=ctx;this.destination=destination;this.rate=source.rate;this.channels=source.channels;this.duration=source.duration;
   this.total=Math.ceil(this.duration*this.rate);this.page=Math.max(1,Math.min(this.rate,Math.floor(ramBytes/Math.max(1,this.channels*4*8))));this.ramLimit=ramBytes;this.diskLimit=diskBytes;
   this.ram=new Map();this.bytes=0;this.onState=onState;this.pos=0;this.start=0;this.generation=0;this.queue=Promise.resolve();this.jobs=new Map();this.waiting=[];this.running=0;this.cancelGeneration=new AbortController();this.nodes=new Set();this.playing=false;this.closed=false;this.background=background;this.diskCursor=0;this.preparing=false;
   this.speed=1;this.pitch=0;this.stretch=stretch;this.gate=null;this.etaRate=0;this.scheduled=0;this.anchor=null;this.timer=null;this.bgTimer=null;
@@ -33,7 +36,7 @@ class Engine{
  get time(){return this.anchor?Math.min(this.duration,Math.min(this.scheduled/this.rate,this.anchor.frame/this.rate+Math.max(0,this.ctx.currentTime-this.anchor.clock)*this.speed)):this.pos/this.rate;}
  state(){return {time:this.time,duration:this.duration,playing:this.playing,buffering:this.playing&&!this.anchor,start:this.start,end:Math.min(this.start+WINDOW,this.duration),ramBytes:this.bytes,diskBytes:this.disk?.bytes||0,decodeWallSecondsPerMediaSecond:this.etaRate,estimatedWindowRemainingSeconds:Math.max(0,Math.min(this.duration,this.start+WINDOW)-this.time)*this.etaRate,earlyStartEligible:this.gate?.eligible??false,preparation:this.gate,speed:this.speed,pitch:this.pitch,parallelism:this.parallelism,activePages:this.running,decoderWorkers:this.source.stats?.()};}
  notify(){this.onState(this.state());}
- updateWindow(t){const a=windowAt(t,this.duration,this.start);this.start=a;const lo=a*this.rate,hi=Math.min(this.total,(a+WINDOW)*this.rate);for(const [i,p] of this.ram){if((i+1)*this.page<=lo||i*this.page>=hi){this.ram.delete(i);this.bytes-=p.reduce((n,x)=>n+x.byteLength,0);}}}
+ updateWindow(t){const a=windowAt(t,this.duration,this.start),changed=a!==this.start;this.start=a;const lo=a*this.rate,hi=Math.min(this.total,(a+WINDOW)*this.rate);if(changed&&this.diskWindowOnly)this.disk?.setWindow(Math.floor(lo/this.page),Math.ceil(hi/this.page));for(const [i,p] of this.ram){if((i+1)*this.page<=lo||i*this.page>=hi){this.ram.delete(i);this.bytes-=p.reduce((n,x)=>n+x.byteLength,0);}}}
  inWindow(i){return i*this.page<(this.start+WINDOW)*this.rate&&(i+1)*this.page>this.start*this.rate;}
  remember(i,p){if(!this.inWindow(i)||this.closed||this.ram.has(i))return;const n=p.reduce((s,x)=>s+x.byteLength,0);while(this.bytes+n>this.ramLimit&&this.ram.size){const k=this.ram.keys().next().value;this.bytes-=this.ram.get(k).reduce((s,x)=>s+x.byteLength,0);this.ram.delete(k);}if(n<=this.ramLimit){this.ram.set(i,p);this.bytes+=n;}}
  getPage(i,{diskOnly=false,generation=this.generation,priority=diskOnly?10:0}={}){

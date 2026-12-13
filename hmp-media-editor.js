@@ -367,6 +367,258 @@
     const visualClips = () => project.clips.filter(clip => kindOf(clip) !== 'audio');
     const playableTime = time => Math.max(0, Math.min(time, duration() - 0.0001));
     const busy = () => !!task || !!play || pendingImports;
+    const PROJECT_DB = 'hmp-media-editor-workspace-v1', PROJECT_KEY = 'current';
+    const PROJECT_MAGIC = new TextEncoder().encode('HMPEDT1\n'), PROJECT_CHUNK = 4 * 1024 * 1024;
+    let workspaceReady = false, autosaveTimer = null, autosaveRevision = 0, autosavedRevision = 0;
+    let autosaveChain = Promise.resolve(), projectWrite = null, closePreparation = null;
+    const persistedAssetIds = new Set();
+
+    function openWorkspaceDB() {
+      return new Promise((resolve, reject) => {
+        const request = indexedDB.open(PROJECT_DB, 1);
+        request.onupgradeneeded = () => {
+          const db = request.result;
+          if (!db.objectStoreNames.contains('workspace')) db.createObjectStore('workspace');
+          if (!db.objectStoreNames.contains('assets')) db.createObjectStore('assets');
+        };
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error || new Error('Workspace storage could not be opened.'));
+        request.onblocked = () => reject(new Error('Workspace storage is blocked by another tab.'));
+      });
+    }
+    const allAssets = () => [...new Set([...project.assets, ...project.clips.map(clip => clip.asset)])];
+    function workspaceSnapshot() {
+      const sourceAssets = allAssets();
+      const assetIndex = new Map(sourceAssets.map((asset, index) => [asset, index]));
+      const assets = sourceAssets.map(asset => {
+        asset.persistId ||= crypto.randomUUID();
+        return { id: asset.persistId, name: asset.file?.name || 'Untitled', kind: asset.kind,
+          width: asset.width, height: asset.height, length: asset.length, text: asset.text || null,
+          type: asset.file?.type || '', lastModified: asset.file?.lastModified || 0 };
+      });
+      const clips = project.clips.map(clip => {
+        const { asset, preview, gamma, renderedAudio, ...props } = clip;
+        return { ...props, asset: assetIndex.get(asset) };
+      });
+      return { version: 1, width: canvas.width, height: canvas.height, time: project.time,
+        nextId: project.nextId, selectedAsset: assetIndex.get(project.selectedAsset) ?? null,
+        selectedClip: project.clips.indexOf(project.selected), assets, clips };
+    }
+    function queueWorkspaceSave() {
+      if (!workspaceReady) return;
+      autosaveRevision++;
+      clearTimeout(autosaveTimer);
+      autosaveTimer = setTimeout(() => { void flushWorkspaceSave().catch(error => setStatus('Workspace autosave failed: ' + error.message)); }, 450);
+    }
+    async function persistWorkspaceSnapshot(snapshot) {
+      const db = await openWorkspaceDB();
+      try {
+        await new Promise((resolve, reject) => {
+          const tx = db.transaction(['workspace', 'assets'], 'readwrite');
+          const ws = tx.objectStore('workspace'), files = tx.objectStore('assets');
+          const keep = new Set(snapshot.assets.map(asset => asset.id));
+          for (const asset of allAssets()) {
+            if (asset.file instanceof Blob && !persistedAssetIds.has(asset.persistId)) files.put(asset.file, asset.persistId);
+          }
+          ws.put(snapshot, PROJECT_KEY);
+          const keys = files.getAllKeys();
+          keys.onsuccess = () => { for (const key of keys.result) if (!keep.has(key)) files.delete(key); };
+          tx.oncomplete = () => resolve();
+          tx.onabort = tx.onerror = () => reject(tx.error || new Error('Workspace autosave failed.'));
+        });
+        for (const asset of allAssets()) if (asset.file instanceof Blob) persistedAssetIds.add(asset.persistId);
+      } finally { db.close(); }
+    }
+    async function flushWorkspaceSave() {
+      clearTimeout(autosaveTimer); autosaveTimer = null;
+      if (!workspaceReady) return;
+      autosaveChain = autosaveChain.catch(() => {}).then(async () => {
+        while (autosavedRevision < autosaveRevision) {
+          const revision = autosaveRevision;
+          await persistWorkspaceSnapshot(workspaceSnapshot());
+          autosavedRevision = revision;
+        }
+      });
+      await autosaveChain;
+    }
+    function projectAssetFromText(desc) {
+      const media = element('canvas', { width: desc.width, height: desc.height });
+      const asset = { file: { name: desc.name }, kind: 'image', width: desc.width, height: desc.height,
+        length: desc.length, text: desc.text, media, persistId: desc.id };
+      drawText(asset);
+      return asset;
+    }
+    async function materializeProject(snapshot, fileForAsset) {
+      if (!snapshot || snapshot.version !== 1 || !Array.isArray(snapshot.assets) || !Array.isArray(snapshot.clips) ||
+          snapshot.assets.length > 10000 || snapshot.clips.length > 50000)
+        throw new Error('Workspace manifest has an unsupported or excessive item count.');
+      const staged = [];
+      try {
+        for (const desc of snapshot.assets) {
+          if (desc.text) { staged.push(projectAssetFromText(desc)); continue; }
+          const file = await fileForAsset(desc);
+          if (!(file instanceof Blob) || file.size !== desc.size && desc.size !== undefined)
+            throw new Error('Project media is missing or incomplete: ' + desc.name);
+          const restoredFile = new File([file], desc.name, { type: desc.type || file.type, lastModified: desc.lastModified || Date.now() });
+          const asset = await mediaAsset(restoredFile, new AbortController().signal);
+          asset.persistId = desc.id || crypto.randomUUID();
+          staged.push(asset);
+        }
+        const clips = snapshot.clips.map(clip => {
+          const asset = staged[clip.asset];
+          if (!asset) throw new Error('Project references a missing media item.');
+          const { asset: ignored, ...props } = clip;
+          const restored = { ...props, asset, preview: asset.kind === 'video' ? videoElement(asset.url) : asset.media,
+            gamma: null, renderedAudio: null };
+          if (restored.color) applyClipColor(restored);
+          return restored;
+        });
+        return { assets: staged, clips };
+      } catch (error) {
+        for (const asset of staged) { disposeMedia(asset.media); URL.revokeObjectURL(asset.url); }
+        throw error;
+      }
+    }
+    function installProject(snapshot, staged) {
+      for (const asset of project.assets) { disposeMedia(asset.media); if (asset.url) URL.revokeObjectURL(asset.url); }
+      project.assets = staged.assets;
+      project.clips = staged.clips;
+      project.time = Number.isFinite(snapshot.time) ? snapshot.time : 0;
+      project.nextId = project.clips.reduce((next, clip) => Math.max(next, Number(clip.id) + 1 || 1), Number(snapshot.nextId) || 1);
+      canvas.width = Math.round(clamp(snapshot.width || 1280, 16, MAX_SIZE) / 2) * 2;
+      canvas.height = Math.round(clamp(snapshot.height || 720, 16, MAX_SIZE) / 2) * 2;
+      project.selectedAsset = staged.assets[snapshot.selectedAsset] || null;
+      project.selected = project.clips[snapshot.selectedClip] || null;
+      if (project.selected) project.selectedAsset = project.selected.asset;
+      refresh();
+    }
+    async function restoreWorkspace() {
+      const db = await openWorkspaceDB();
+      let snapshot;
+      try {
+        snapshot = await new Promise((resolve, reject) => {
+          const tx = db.transaction(['workspace'], 'readonly'), request = tx.objectStore('workspace').get(PROJECT_KEY);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        if (!snapshot) { workspaceReady = true; return false; }
+        pendingImports = true; syncControls(); setStatus('Restoring saved workspace…');
+        const staged = await materializeProject(snapshot, async desc => {
+          const requestDb = db;
+          return new Promise((resolve, reject) => {
+            const request = requestDb.transaction('assets', 'readonly').objectStore('assets').get(desc.id);
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error || new Error('Saved media could not be read.'));
+          });
+        });
+        installProject(snapshot, staged);
+        for (const desc of snapshot.assets) if (!desc.text) persistedAssetIds.add(desc.id);
+        workspaceReady = true;
+        setStatus('Restored saved workspace.');
+        return true;
+      } finally { pendingImports = false; db.close(); syncControls(); }
+    }
+    async function writeProjectFile() {
+      if (task || pendingImports) throw new Error('Wait for the current editor operation to finish before saving the workspace.');
+      if (typeof globalThis.showSaveFilePicker !== 'function')
+        throw new Error('This browser cannot write large .hmpeditor files directly. Use a browser with file save support.');
+      const snapshot = workspaceSnapshot(), payloads = [];
+      const sourceAssets = allAssets();
+      for (let i = 0; i < sourceAssets.length; i++) {
+        const asset = sourceAssets[i];
+        let blob = asset.text ? null : asset.file;
+        if (!asset.text && !(blob instanceof Blob)) throw new Error('Original media is unavailable: ' + (asset.file?.name || 'asset'));
+        payloads.push(blob);
+        snapshot.assets[i].size = blob?.size || 0;
+      }
+      const manifest = new TextEncoder().encode(JSON.stringify(snapshot));
+      if (manifest.byteLength > 32 * 1024 * 1024) throw new Error('Workspace metadata is too large to save.');
+      const name = 'HMP-workspace-' + stamp() + '.hmpeditor';
+      const handle = await globalThis.showSaveFilePicker({ suggestedName: name,
+        types: [{ description: 'HMP editor workspace', accept: { 'application/x-hmp-editor': ['.hmpeditor'] } }] });
+      let writer;
+      try {
+        writer = await handle.createWritable();
+        const header = new Uint8Array(12); header.set(PROJECT_MAGIC); new DataView(header.buffer).setUint32(8, manifest.byteLength, true);
+        await writer.write(header); await writer.write(manifest);
+        for (let i = 0; i < payloads.length; i++) {
+          const blob = payloads[i]; if (!blob) continue;
+          for (let offset = 0; offset < blob.size; offset += PROJECT_CHUNK) {
+            await writer.write(blob.slice(offset, Math.min(blob.size, offset + PROJECT_CHUNK)));
+          }
+          setStatus('Saving workspace media… ' + (i + 1) + ' / ' + payloads.length);
+        }
+        await writer.close(); writer = null;
+        try { await flushWorkspaceSave(); setStatus('Saved workspace ' + handle.name + '.'); }
+        catch (error) { setStatus('Saved workspace ' + handle.name + '; temporary autosave failed. ' + error.message); }
+        return true;
+      } catch (error) {
+        try { await writer?.abort(); } catch {}
+        throw error;
+      }
+    }
+    function saveProjectFile() {
+      if (!projectWrite) projectWrite = writeProjectFile().finally(() => { projectWrite = null; });
+      return projectWrite;
+    }
+    async function readProjectFile(file) {
+      if (!(file instanceof Blob) || file.size < 12) throw new Error('This is not a valid .hmpeditor workspace.');
+      const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+      if (PROJECT_MAGIC.some((byte, index) => header[index] !== byte)) throw new Error('Unsupported .hmpeditor file.');
+      const manifestLength = new DataView(header.buffer).getUint32(8, true);
+      if (!manifestLength || manifestLength > 32 * 1024 * 1024 || 12 + manifestLength > file.size) throw new Error('Invalid workspace manifest.');
+      const snapshot = JSON.parse(await file.slice(12, 12 + manifestLength).text());
+      if (snapshot.version !== 1 || !Array.isArray(snapshot.assets) || !Array.isArray(snapshot.clips) ||
+          snapshot.assets.length > 10000 || snapshot.clips.length > 50000) throw new Error('Unsupported workspace version or item count.');
+      let offset = 12 + manifestLength;
+      const staged = await materializeProject(snapshot, async desc => {
+        const size = Number(desc.size);
+        if (!Number.isSafeInteger(size) || size < 0 || offset + size > file.size) throw new Error('Workspace media is truncated: ' + desc.name);
+        const blob = size ? file.slice(offset, offset + size, desc.type || 'application/octet-stream') : new Blob([]);
+        offset += size;
+        return blob;
+      });
+      if (offset !== file.size) {
+        for (const asset of staged.assets) { disposeMedia(asset.media); if (asset.url) URL.revokeObjectURL(asset.url); }
+        throw new Error('Workspace contains unexpected trailing data.');
+      }
+      installProject(snapshot, staged);
+      persistedAssetIds.clear();
+      workspaceReady = true;
+      queueWorkspaceSave();
+      try {
+        await flushWorkspaceSave();
+        setStatus('Opened workspace ' + file.name + '.');
+      } catch (error) {
+        setStatus('Opened workspace ' + file.name + ', but temporary autosave failed. Keep the editor open or use Save workspace. ' + error.message);
+      }
+    }
+    async function performBeforeClose(options = {}) {
+      if (task || pendingImports) { setStatus('Finish or cancel the current editor operation before switching files.'); return false; }
+      if (options.portable !== false && allAssets().length) {
+        try { await saveProjectFile(); }
+        catch (error) {
+          setStatus(error.name === 'AbortError' ? 'Workspace save cancelled; the editor remains open.' : 'Workspace save failed; the editor remains open. ' + error.message);
+          return false;
+        }
+      }
+      if (play) {
+        play.abort(abortError());
+        const deadline = Date.now() + 10000;
+        while (play && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 20));
+        if (play) { setStatus('Preview is still stopping; the editor remains open.'); return false; }
+      }
+      if (!workspaceReady && (project.assets.length || project.clips.length)) {
+        setStatus('Workspace storage is unavailable; save a .hmpeditor file before switching.');
+        return false;
+      }
+      try { await flushWorkspaceSave(); return true; }
+      catch (error) { setStatus('Could not save the workspace; it remains open. ' + error.message); return false; }
+    }
+    function beforeClose(options = {}) {
+      if (!closePreparation) closePreparation = performBeforeClose(options).finally(() => { closePreparation = null; });
+      return closePreparation;
+    }
 
     const keyframes = {
       speed: ['Playback speed multiplier (×)', 0.25, 4, 'temporal'], pitch: ['Pitch (semitones)', -48, 48, 'temporal'],
@@ -458,7 +710,10 @@
       $('ed-play').textContent = play ? 'Pause' : 'Play';
       $('ed-export').disabled = locked || !project.clips.length;
       $('ed-cancel').hidden = !task;
-      $('ed-close').disabled = !!task;
+      $('ed-project-open').disabled = locked;
+      $('ed-project-save').disabled = !!task || pendingImports;
+      $('ed-project-file').disabled = locked;
+      $('ed-close').disabled = !!task || pendingImports;
     }
 
     function drawAssets() {
@@ -685,7 +940,14 @@
           };
           return button;
         };
-        box.append(handle('left'), bar, handle('right'));
+        const remove = element('button', { type: 'button', className: 'ed-lane-remove', textContent: '×',
+          title: 'Delete clip', ariaLabel: 'Delete ' + clip.asset.file.name });
+        remove.onpointerdown = event => event.stopPropagation();
+        remove.onclick = event => {
+          event.stopPropagation();
+          if (!busy()) { selectClip(clip); removeClip(false); }
+        };
+        box.append(handle('left'), bar, handle('right'), remove);
         if (kindOf(clip) !== 'image') box.append(handle('resize'));
         fitBar();
         bar.onclick = event => {
@@ -875,7 +1137,15 @@
       ctx.filter = 'none';
       ctx.globalAlpha = 1;
       const clip = project.selected;
-      if (editOverlay && clip?.crop) drawOutputHandles(outputBounds(clip, time));
+      const remove = $('ed-output-remove');
+      remove.hidden = !editOverlay || !clip?.crop || !at(clip, time);
+      if (!remove.hidden) {
+        const bounds = outputBounds(clip, time), rect = canvas.getBoundingClientRect();
+        const parent = remove.parentElement.getBoundingClientRect();
+        remove.style.left = clamp(rect.left - parent.left + (bounds.x + bounds.w) * rect.width / canvas.width - 18, 0, rect.width - 18) + 'px';
+        remove.style.top = clamp(rect.top - parent.top + bounds.y * rect.height / canvas.height, 0, rect.height - 18) + 'px';
+        drawOutputHandles(bounds);
+      }
     }
 
     function drawSource() {
@@ -931,6 +1201,7 @@
       drawTimeline();
       syncControls();
       void stillPreview();
+      queueWorkspaceSave();
     }
 
     function scrubTo(time) {
@@ -948,7 +1219,7 @@
       pendingImports = true;
       syncControls();
       setStatus('Reading media files…');
-      const errors = [];
+      const errors = [], added = [];
       try {
         for (const file of files) {
           try {
@@ -959,6 +1230,7 @@
               break;
             }
             project.assets.push(asset);
+            added.push(asset);
             project.selectedAsset = asset;
             project.selected = null;
           } catch (error) {
@@ -966,11 +1238,17 @@
             errors.push(file.name + ' — ' + error.message);
           }
         }
-        if (!controller.signal.aborted)
-          setStatus(errors.length ? errors.join(' ') : 'Select a file and choose Add at playhead.');
       } finally {
         pendingImports = false;
         imports = null;
+        if (!controller.signal.aborted) {
+          for (const asset of added) {
+            insertClip(asset);
+            project.time = endOf(project.selected);
+          }
+          if (added.length) project.time = project.selected.start;
+          setStatus(errors.length ? errors.join(' ') : added.length + ' clip(s) added.');
+        }
         refresh();
       }
     }
@@ -1118,9 +1396,18 @@
           Math.abs(p.x - sx) * rect.width / w <= 8 && Math.abs(p.y - sy) * rect.height / h <= 8)?.[0];
       }
       target.addEventListener('pointerdown', event => {
-        const clip = project.selected;
-        if (event.button !== 0 || !clip?.crop || busy()) return;
+        let clip = project.selected;
+        if (event.button !== 0 || busy()) return;
         const rect = target.getBoundingClientRect();
+        if (!isSource) {
+          const p = point(event, rect, canvas.width, canvas.height), time = playableTime(project.time);
+          if (!clip?.crop || !outputHit(p, outputBounds(clip, time), rect)) {
+            const hit = visualClips().slice().reverse().find(candidate => at(candidate, time) &&
+              outputHit(p, outputBounds(candidate, time), rect));
+            if (hit) { selectClip(hit); clip = hit; refresh(); }
+          }
+        }
+        if (!clip?.crop) return;
         const w = isSource ? clip.asset.width : canvas.width, h = isSource ? clip.asset.height : canvas.height;
         const p = point(event, rect, w, h), time = playableTime(project.time);
         const bounds = outputBounds(clip, time);
@@ -1346,6 +1633,29 @@
       event.target.value = '';
       void addFiles(files);
     };
+    $('ed-project-save').onclick = () => saveProjectFile().catch(error => {
+      setStatus(error.name === 'AbortError' ? 'Workspace save cancelled; the editor is still open.' : 'Workspace save failed: ' + error.message);
+    });
+    $('ed-project-open').onclick = () => $('ed-project-file').click();
+    $('ed-project-file').onchange = event => {
+      const file = event.target.files?.[0]; event.target.value = '';
+      if (file) {
+        pendingImports = true; syncControls(); setStatus('Opening workspace…');
+        void readProjectFile(file).catch(error => setStatus('Workspace open failed; current edits are unchanged. ' + error.message))
+          .finally(() => { pendingImports = false; syncControls(); });
+      }
+    };
+    $('ed-close').onclick = () => { void globalThis.hmpTools?.close?.('media-editor'); };
+    dialog.addEventListener('cancel', event => {
+      event.preventDefault();
+      void globalThis.hmpTools?.close?.('media-editor');
+    });
+    dialog.addEventListener('input', event => {
+      if (event.target.id !== 'ed-files' && event.target.id !== 'ed-project-file') queueWorkspaceSave();
+    });
+    dialog.addEventListener('change', event => {
+      if (event.target.id !== 'ed-files' && event.target.id !== 'ed-project-file') queueWorkspaceSave();
+    });
     $('ed-add').onclick = () => insertClip();
     $('ed-time').oninput = event => scrubTo(Number(event.target.value));
     $('ed-source-time').oninput = () => { if (!busy()) void stillPreview(); };
@@ -1371,6 +1681,52 @@
       refresh();
     }
 
+    let copiedClip = null;
+    function copyClip(clip) {
+      if (!clip) return;
+      copiedClip = { ...clip,
+        imageFx: clip.imageFx && { ...clip.imageFx }, crop: clip.crop && { ...clip.crop }, color: clip.color && { ...clip.color },
+        fx: clip.fx && structuredClone(clip.fx), fade: clip.fade && { ...clip.fade },
+        curves: clip.curves && Object.fromEntries(Object.entries(clip.curves).map(([key, points]) =>
+          [key, points.map(point => ({ ...point }))])),
+        gamma: null, preview: kindOf(clip) === 'video' ? null : clip.preview };
+    }
+    function pasteClip() {
+      if (!copiedClip || busy()) return;
+      const sourceClip = copiedClip;
+      const clip = { ...sourceClip, id: project.nextId++, start: milliseconds(project.time), gamma: null,
+        imageFx: sourceClip.imageFx && { ...sourceClip.imageFx }, crop: sourceClip.crop && { ...sourceClip.crop }, color: sourceClip.color && { ...sourceClip.color },
+        fx: sourceClip.fx && structuredClone(sourceClip.fx), fade: sourceClip.fade && { ...sourceClip.fade },
+        curves: sourceClip.curves && Object.fromEntries(Object.entries(sourceClip.curves).map(([key, points]) =>
+          [key, points.map(point => ({ ...point }))])), renderedAudio: null,
+        preview: kindOf(sourceClip) === 'video' ? videoElement(sourceClip.asset.url) : sourceClip.preview };
+      if (sourceClip.asset.text) {
+        clip.asset = { ...sourceClip.asset, text: { ...sourceClip.asset.text },
+          media: element('canvas', { width: sourceClip.asset.width, height: sourceClip.asset.height }) };
+        clip.preview = clip.asset.media;
+        drawText(clip.asset);
+      }
+      if (clip.color) applyClipColor(clip);
+      delete clip.detachedAudioId;
+      project.clips.push(clip);
+      selectClip(clip);
+      project.selectedAsset = clip.asset;
+      refresh();
+    }
+    dialog.addEventListener('keydown', event => {
+      if (event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey) && event.key.toLowerCase() !== 'x') return;
+      const target = event.target;
+      if (target?.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target?.tagName || '') || target?.type === 'text') return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'c') {
+        if (project.selected) { event.preventDefault(); copyClip(project.selected); }
+      } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'v') {
+        event.preventDefault(); pasteClip();
+      } else if (!event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'x') {
+        if (project.selected && !busy()) { event.preventDefault(); removeClip(false); }
+      }
+    });
+
+    $('ed-output-remove').onclick = () => removeClip(false);
     $('ed-remove').onclick = () => removeClip(false);
     $('ed-ripple').onclick = () => removeClip(true);
     $('ed-close-gap').onclick = () => {
@@ -1581,12 +1937,40 @@
         URL.revokeObjectURL(asset.url);
       }
     });
-    return { open: refresh, close() { ++previewEpoch; play?.abort(abortError()); imports?.abort(abortError()); } };
+    let opening;
+    return {
+      open() {
+        if (!workspaceReady) {
+          opening ||= restoreWorkspace().catch(error => { opening = null; setStatus('Saved workspace could not be restored: ' + error.message); throw error; });
+          return opening.then(() => refresh());
+        }
+        refresh();
+        return Promise.resolve();
+      },
+      beforeClose,
+      close() { ++previewEpoch; play?.abort(abortError()); imports?.abort(abortError()); },
+    };
   }
 
   let editor;
   globalThis.hmpTools.register('media-editor', {
-    open(dialog) { editor ??= createEditor(dialog); editor.open(); },
+    open(dialog) {
+      editor ??= createEditor(dialog);
+      const stage = document.getElementById('stage');
+      const position = () => {
+        if (!dialog.open) return;
+        const rect = stage.getBoundingClientRect();
+        Object.assign(dialog.style, { top: rect.top + 'px', left: rect.left + 'px',
+          width: rect.width + 'px', height: rect.height + 'px', right: 'auto', bottom: 'auto' });
+      };
+      position();
+      if (!dialog._stageObserver) {
+        dialog._stageObserver = new ResizeObserver(position);
+        dialog._stageObserver.observe(stage);
+      }
+      void editor.open().catch(() => {});
+    },
+    beforeClose(_dialog, options) { return editor?.beforeClose(options) ?? true; },
     close() { editor?.close(); },
   });
 })();

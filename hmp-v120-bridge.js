@@ -17,7 +17,7 @@ async function attach({player,file,ctx=player.synth.ctx,videoElement=null,core,r
  player.pause();player.load({duration:source.duration,notes:[],events:[],tracks:channels});
  let ended=false,engine,effects=null;
  if(effectAPI){try{effects=await HMPWindowEffects.open(ctx,destination,channels,effectAPI);effects.update(player);}catch(e){source.close();effects?.close();throw e;}}
- engine=await HMPWindowEngine.Engine.open(source,ctx,{ramBytes,diskBytes,destination:effects?.input||destination,stretch:g.HMPMediaStretch,onState:s=>{
+ engine=await HMPWindowEngine.Engine.open(source,ctx,{ramBytes,diskBytes,diskWindowOnly:!!source.video,destination:effects?.input||destination,stretch:g.HMPMediaStretch,onState:s=>{
   player.playing=s.playing;player.pos=s.time;onState(s);
   if(!s.playing&&s.time>=s.duration&&!ended){ended=true;queueMicrotask(()=>{if(active?.engine===engine)player.onended?.();});}
  }});
@@ -39,7 +39,9 @@ async function attach({player,file,ctx=player.synth.ctx,videoElement=null,core,r
  player.segmentedMedia={engine,analysis,source,video,ai,effects};active={player,engine,analysis,video,ai,effects,original};
  await engine.setPlayback(player.speed||1,player.pitch||0);
  if(video)videoElement.hidden=false;
- if(autoBackground)engine.startBackground();
+ // Video playback prepares audio near the playhead only. Full-file background
+ // decoding would traverse even a paused multi-gigabyte video and fill the disk cache.
+ if(autoBackground&&!source.video)engine.startBackground();
  return player.segmentedMedia;
 }
 g.HMPV120SegmentBridge={attach,detach,get active(){return active?.player.segmentedMedia||null;}};

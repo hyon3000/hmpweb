@@ -3,8 +3,8 @@ import {readSavedHwpPreview} from './hwp-preview.mjs';
 import {imageToPdf} from './hwp-raster-pdf.mjs';
 const SMALL_LIMIT=8*1024*1024,MAXPIX=4194304;
 // No DOM insertion. The SVG is used in image mode, never as executable markup.
-export function pageSvgSize(svg){
- if(typeof svg!=='string'||svg.length>8*1024*1024)throw new Error('Invalid page SVG');
+export function pageSvgSize(svg,limit=8*1024*1024){
+ if(typeof svg!=='string'||svg.length>limit)throw new Error('Invalid page SVG');
  const d=new DOMParser().parseFromString(svg,'image/svg+xml'),r=d.documentElement;
  if(r.localName!=='svg'||r.namespaceURI!=='http://www.w3.org/2000/svg'||d.querySelector('parsererror')||d.doctype)throw new Error('Invalid page SVG');
  const parse=s=>{const m=/^([0-9]+(?:\.[0-9]+)?)(px)?$/.exec(s??'');return m?Number(m[1]):NaN};

@@ -49,7 +49,13 @@
 .rv-h[data-c=se]{left:100%;top:100%;cursor:nwse-resize}
 .rv-note{margin:4px 0}
 .rv-warn{font-weight:bold}
-.rv-result{margin:6px 0;padding:6px;border:1px solid #888}`;
+.rv-result{margin:6px 0;padding:6px;border:1px solid #888}
+[data-hmp-record-video] #stage > :not(.rv-stage){display:none!important}
+[data-hmp-record-video] #stage .rv-stage{position:absolute;inset:0;margin:0}
+[data-hmp-record-video] #stage .rv-stage video{width:100%;height:100%;max-height:none;object-fit:contain}
+[data-hmp-record-video] footer > .transport{display:none!important}
+.rv-player-controls{display:flex;align-items:center;gap:6px;padding:4px;flex-wrap:wrap}
+.rv-player-controls [role=status]{flex:1;min-width:120px}`;
 
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
   const num = v => { const n = Number(v); return Number.isFinite(n) ? Math.round(n) : 0; };
@@ -75,7 +81,7 @@
     return p;
   };
 
-  let ui = null, dlg = null, registered = false, closing = false;
+  let ui = null, dlg = null, registered = false, closing = false, playerMode = false, applying = false;
   let state = 'idle';                  // idle | starting | recording | paused | saving
   let capStream = null, capKind = '', micStream = null, outStream = null, canvasStream = null, audioCtx = null;
   let cropCanvas = null, cropCtx = null, cropStop = null, cropTimer = 0, cropOn = false, cropLast = 0;
@@ -169,7 +175,7 @@
     const regionRow = mk('p', { className: 'rv-row', hidden: true }, [readout, ' ', fullBtn]);
     const camWrap = field('Camera', camSel, false);
     const micWrap = mk('span', {}, [field('Microphone', micCb, true), ' ', micSel]);
-    if (src.closest('p')) src.closest('p').hidden = true;
+
     const preview = mk('button', { type: 'button', id: 'rec-video-preview-source', textContent: 'Preview input' });
     const hotkey = mk('button', { type: 'button', id: 'rec-video-global-f2', textContent: 'Enable global F2', hidden: true });
     const regionWrap = mk('span', {}, [field('Record only a region', regionCb, true)]);
@@ -178,6 +184,7 @@
     const timeP = mk('p', { className: 'rv-note' }, ['Elapsed time: ', time]);
     const hint = mk('p', { className: 'rv-note', textContent: F2_HINT });
     const warn = mk('p', { className: 'rv-note rv-warn', hidden: true, role: 'alert' });
+    const apply = mk('button', { type: 'button', id: 'rec-video-apply', textContent: 'Apply' });
     const body = mk('div', { id: 'rec-video-body', className: 'rv-body' }, [settings, stage, regionRow, timeP, hint, warn]);
     const resultText = mk('p', { className: 'rv-note' });
     const openBtn = mk('button', { type: 'button', id: 'rec-video-open', textContent: 'Open in player' });
@@ -185,6 +192,8 @@
     const result = mk('div', { id: 'rec-video-result', className: 'rv-result', hidden: true }, [resultText, ' ', openBtn, ' ', againBtn]);
     const saveAgainBtn = mk('button', { type: 'button', id: 'rec-video-save-again', textContent: 'Save again', hidden: true });
     status.before(body);
+    status.after(apply);
+    apply.addEventListener('click', applyPlayerMode);
     status.after(result, saveAgainBtn);
 
     // Screen sharing is hidden where the browser has no getDisplayMedia (phones, old browsers).
@@ -214,7 +223,7 @@
     stage.addEventListener('pointerup', onUp);
     stage.addEventListener('pointercancel', onUp);
     video.addEventListener('loadedmetadata', renderOverlay);
-    d.addEventListener('close', () => serial(teardown));
+    d.addEventListener('close', () => { if (!playerMode) serial(teardown); });
 
     start.disabled = false;
     updateSourceUI();
@@ -383,7 +392,7 @@
       const result = await screenRequest;
       if (result?.error) throw result.error;
       s = result ? result.stream : await requestDisplay();
-      if (!dlg?.open || srcKind() !== 'screen') {
+      if ((!dlg?.open && !playerMode) || srcKind() !== 'screen') {
         C.stopStream(s);
         throw new DOMException('Screen recording was cancelled.', 'AbortError');
       }
@@ -518,7 +527,7 @@
     updateUI();
     return serial(async () => {
       try {
-        if (!dlg?.open || srcKind() !== 'screen') {
+        if ((!dlg?.open && !playerMode) || srcKind() !== 'screen') {
           C.stopStream((await request).stream);
           return false;
         }
@@ -657,7 +666,7 @@
     if (s) await finishSink(s, note);
     state = 'idle';
     updateUI();
-    if (!closing && dlg && dlg.open && srcKind() === 'camera') await previewCamera(true);
+    if (!closing && (playerMode || (dlg && dlg.open)) && srcKind() === 'camera') await previewCamera(true);
     updateUI();
   }
 
@@ -666,6 +675,7 @@
       const r = await s.finish();
       held = null;
       lastResult = r;
+      try { globalThis.HMPRecAudioHost?.addRecording(r.file); } catch (e) { console.warn('[rec-video] playlist', e); }
       showResult(r);
       const pre = failNote || note;
       say(pre ? pre + ' The part recorded so far is saved.' : 'Done. Your video is saved.');
@@ -684,6 +694,7 @@
       const r = await s.finish();
       held = null;
       lastResult = r;
+      try { globalThis.HMPRecAudioHost?.addRecording(r.file); } catch (e) { console.warn('[rec-video] playlist', e); }
       showResult(r);
       say('Saved. Your video is on this computer.');
     } catch (e) {
@@ -763,7 +774,7 @@
       try {
         const result = await request;
         stream = result.stream;
-        if (!dlg?.open || camera !== (srcKind() === 'camera')) return;
+        if ((!dlg?.open && !playerMode) || camera !== (srcKind() === 'camera')) return;
         if (result.error) throw result.error;
         releaseCapture();
         if (camera) {
@@ -804,7 +815,7 @@
   }
   function onKey(e) {
     if (e.key !== 'F2' || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
-    if (!dlg || !dlg.open || hotkeyReady || typing(e.target)) return;
+    if (!dlg || (!dlg.open && !playerMode) || hotkeyReady || typing(e.target)) return;
     e.preventDefault();
     HMPRecVideo.onHotkey();
   }
@@ -872,11 +883,64 @@
     setRegion: setRegionApi,
     start: startVideo,
     stop: () => serial(() => doStop()),
+    exit: async () => {
+      if (isActive()) await serial(() => doStop());
+      return await exitPlayerMode();
+    },
     onHotkey: () => isActive() ? serial(doStop) : startVideo(),
     state: () => state
   };
   globalThis.HMPRecVideo = HMPRecVideo;
 
+  let playerBar = null, original = null;
+  async function applyPlayerMode() {
+    if (applying || state !== 'idle') return;
+    applying = true;
+    try {
+      if (!capStream || (srcKind() === 'screen' && capKind !== 'screen')) {
+        await previewInput();
+        if (!capStream) return;
+      }
+      const stage = document.getElementById('stage'), footer = document.querySelector('footer');
+      if (!stage || !footer) { say('The main player is not available.'); return; }
+      original = { stageParent: ui.stage.parentNode, stageNext: ui.stage.nextSibling,
+        statusParent: ui.status.parentNode, statusNext: ui.status.nextSibling,
+        resultParent: ui.result.parentNode, resultNext: ui.result.nextSibling,
+        timeParent: ui.time.parentNode, timeNext: ui.time.nextSibling,
+        saveParent: ui.saveAgainBtn.parentNode, saveNext: ui.saveAgainBtn.nextSibling,
+        startParent: ui.start.parentNode, startNext: ui.start.nextSibling,
+        pauseParent: ui.pause.parentNode, pauseNext: ui.pause.nextSibling,
+        stopParent: ui.stop.parentNode, stopNext: ui.stop.nextSibling };
+      globalThis.HMPRecVideoPausePlayer?.();
+      playerMode = true;
+      document.body.dataset.hmpRecordVideo = '';
+      stage.append(ui.stage);
+      playerBar = mk('div', { className: 'rv-player-controls' });
+      const exit = mk('button', { type: 'button', textContent: 'Exit recording mode' });
+      exit.addEventListener('click', exitPlayerMode);
+      ui.start.textContent = 'Record';
+      playerBar.append(exit, ui.start, ui.pause, ui.stop, ui.time, ui.status, ui.result, ui.saveAgainBtn);
+      footer.prepend(playerBar);
+      dlg.close();
+      updateUI();
+    } finally { applying = false; }
+  }
+  async function exitPlayerMode() {
+    if (!playerMode) return true;
+    await serial(teardown);
+    if (held) return false;
+    playerMode = false;
+    delete document.body.dataset.hmpRecordVideo;
+    const restore = (node, name) => {
+      const parent = original[name + 'Parent'], next = original[name + 'Next'];
+      parent.insertBefore(node, next && next.parentNode === parent ? next : null);
+    };
+    restore(ui.stage, 'stage'); restore(ui.status, 'status'); restore(ui.result, 'result');
+    restore(ui.saveAgainBtn, 'save'); restore(ui.start, 'start'); restore(ui.pause, 'pause'); restore(ui.stop, 'stop');
+    restore(ui.time, 'time');
+    playerBar.remove(); playerBar = null; original = null;
+    return true;
+  }
   function openTool(d) {
     const u = buildUI(d || document.getElementById(DIALOG_ID));
     if (!u) return;
@@ -888,6 +952,7 @@
     if (srcKind() === 'camera') serial(() => previewCamera());
   }
   function closeTool() {
+    if (playerMode) return;
     serial(teardown).then(() => { if (dlg && dlg.open) { try { dlg.close(); } catch (e) { /* closed */ } } });
   }
 

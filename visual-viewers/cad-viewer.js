@@ -61,12 +61,14 @@ async function mountSvg(file,container){
   if(closed)return;cancelAnimationFrame(raf);const ticket=++generation;
   raf=requestAnimationFrame(async()=>{
    if(closed||ticket!==generation)return;
+   delete canvas.dataset.hmpSaveAsReady;
    const {w,h,d}=size(canvas);
    const xml=`<svg xmlns="http://www.w3.org/2000/svg" width="${canvas.width}" height="${canvas.height}" viewBox="${-x/scale} ${-y/scale} ${w/scale} ${h/scale}" preserveAspectRatio="none">${vector}</svg>`;
    if(activeUrl)URL.revokeObjectURL(activeUrl);
    const u=URL.createObjectURL(new Blob([xml],{type:'image/svg+xml'}));activeUrl=u;const img=new Image();img.src=u;
    try{await img.decode();if(closed||ticket!==generation)return;
     ctx.setTransform(d,0,0,d,0,0);ctx.fillStyle='#171c24';ctx.fillRect(0,0,w,h);ctx.drawImage(img,0,0,w,h);
+    canvas.dataset.hmpSaveAsReady = "true";
     status.textContent=`SVG · 2D · ${Math.round(scale*100)}% · drag / wheel / double-click fit`;
    }catch(e){if(!closed&&ticket===generation)status.textContent='SVG viewport render failed.';}
    finally{URL.revokeObjectURL(u);if(activeUrl===u)activeUrl=null;}
@@ -125,7 +127,7 @@ async function mountCad(file,container){
   const heap=performance.memory,pressure=heap&&heap.usedJSHeapSize/heap.jsHeapSizeLimit>.7;const ram=navigator.deviceMemory||8;
   worker.postMessage({type:'view',id:++seq,view:q,minPx,limit:pressure?3000:ram<=4?12000:100000});
  }
- function change(){if(mode===2)render2();else render3();cancelAnimationFrame(raf);raf=requestAnimationFrame(query);}
+ function change(){if(mode===2)render2();else render3();canvas.dataset.hmpSaveAsReady="true";cancelAnimationFrame(raf);raf=requestAnimationFrame(query);}
  function fit(){const {w,h}=size(canvas),b=meta.bounds;
   if(mode===2)vt=lib.fitToView(w,h,b[0],b[1],b[3],b[4]);
   else{const center=b.slice(0,3).map((x,i)=>(x+b[i+3])/2),r=Math.hypot(...sub(b.slice(3),b.slice(0,3)))||1;const forward=norm([1,-1,1]),right=norm(cross([0,0,1],forward)),up=norm(cross(forward,right));view={center,forward,right,up,scale:.85*Math.min(w,h)/r,w,h};}

@@ -46,6 +46,7 @@
           abort: async () => { try { await w.abort(); } catch {} } };
       } catch { /* fall through */ }
     }
+    if (opts.requireStreaming) throw new DOMException('Streaming file storage is unavailable.', 'NotSupportedError');
     // 3) Memory (bounded warning), then download.
     const parts = []; let warned = false;
     return { where: 'memory', name, warn: () => size > MEM_WARN, write: async c => { parts.push(c); size += c.size ?? c.byteLength ?? 0; if (!warned && size > MEM_WARN) { warned = true; opts.onWarn && opts.onWarn('This recording is getting large (' + fmtSize(size) + ') and is held in memory. Stop soon to save it.'); } },
