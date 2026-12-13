@@ -33,7 +33,7 @@ export async function exportHwpPdf(file, signal, progress = () => {}, write) {
         });
     }
     try {
-        const { pages } = await request('open-full-pdf', { file, staged: !!write });
+        const { pages } = await request('open-full-pdf', { file });
         if (!Number.isSafeInteger(pages) || pages < 1) throw Error('rHWP returned an invalid page count.');
         async function* originalPages() {
             for (let n = 1; n <= pages; n++) {

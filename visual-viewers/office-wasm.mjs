@@ -1,5 +1,5 @@
 // HMP static Office adapter, no local server or network document upload.
-import { validateFullPdfInput, FULL_PDF_BLOCK_SIZE, FULL_PDF_RESULT_LIMIT } from './document-pdf-budget.mjs';
+import { validateFullPdfInput, FULL_PDF_BLOCK_SIZE } from './document-pdf-budget.mjs';
 import { receiveOfficePdf } from './office-pdf-chunks.mjs';
 import { inspectStagedPdf } from './staged-pdf-inspection.mjs';
 const engineBase = new URL('./vendor/office-wasm/', import.meta.url);
@@ -65,7 +65,7 @@ function run(file,filter,signal,{fullPdf=false,write}={}) {
       const timer=setTimeout(()=>finish(new Error('Office conversion took too long')), (write ? 5 : 3)*60*1000);
       const receive = write && receiveOfficePdf(write, data => {
         if (!done) frame.contentWindow.postMessage({...data,id},engineBase.origin);
-      }, finish, signal, FULL_PDF_BLOCK_SIZE, FULL_PDF_RESULT_LIMIT);
+      }, finish, signal, FULL_PDF_BLOCK_SIZE);
       function onMessage(e){
         if(e.origin!==engineBase.origin||e.source!==frame.contentWindow||!e.data)return;
         const d=e.data;
@@ -79,8 +79,9 @@ function run(file,filter,signal,{fullPdf=false,write}={}) {
           if(d.code!==0||!result?.bytes.byteLength){
             const error=new Error(fullPdf?'LibreOffice could not produce a full PDF for this document.':'Could not convert the selected pages to PDF (check the page range or file type)');
             // The engine reports wasm allocation failures in its log (e.g. "InternalError: out of memory").
-            error.outOfMemory=/out of memory|memory access out of bounds|Cannot enlarge memory|allocation failed/i.test((d.log||[]).join('\n'));
-            if(fullPdf&&error.outOfMemory)error.message='LibreOffice ran out of memory or trapped while using its WASM heap.';
+            error.outOfMemory=/out of memory|memory access out of bounds|Cannot enlarge memory|Cannot grow memory|OOM|allocation failed/i.test((d.log||[]).join('\n'));
+            if(fullPdf&&error.outOfMemory)error.message='LibreOffice ran out of memory or trapped in its fixed WASM heap (1 GiB). Save the original document or convert it with desktop LibreOffice.';
+            else if(fullPdf&&d.inputError)error.message=d.inputError;
             finish(error);
           }
           else if(write)finish(new Error('The installed Office engine did not provide chunked PDF output.'));
@@ -113,7 +114,7 @@ export async function exportOfficePdf(file, signal, write) {
   const ext = file.name.split('.').at(-1).toLowerCase();
   const filter = groups.find(([, extensions]) => extensions.split(' ').includes(ext))?.[0];
   if (!filter) throw new Error('PDF conversion is unavailable for .' + ext + '.');
-  await validateFullPdfInput(file, signal, OFFICE_LAYOUT_LIMIT, !!write);
+  validateFullPdfInput(file, signal);
   const bytes = await run(file, 'pdf:' + filter, signal, {fullPdf:true, write});
   signal.throwIfAborted();
   if (write) return;

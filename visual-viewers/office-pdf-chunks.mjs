@@ -1,7 +1,7 @@
 // The cooperative Office iframe can only address its output in MEMFS. Pull
 // one block at a time so neither the message queue nor the caller keeps a copy
 // of the complete output.
-export function receiveOfficePdf(write, send, finish, signal, chunkSize, maxBytes) {
+export function receiveOfficePdf(write, send, finish, signal, chunkSize) {
     let length = 0, offset = 0, pending = 0, writing = false;
     function pull() {
         pending = Math.min(chunkSize, length - offset);
@@ -9,8 +9,8 @@ export function receiveOfficePdf(write, send, finish, signal, chunkSize, maxByte
     }
     return message => {
         if (message.type === 'lo-pdf-start') {
-            if (length || !Number.isSafeInteger(message.size) || message.size < 1 || message.size > maxBytes) {
-                finish(Error('LibreOffice PDF output is empty or exceeds the 256 MiB staging budget.'));
+            if (length || !Number.isSafeInteger(message.size) || message.size < 1) {
+                finish(Error('LibreOffice did not report a valid PDF output length.'));
             } else {
                 length = message.size;
                 pull();

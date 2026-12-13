@@ -701,7 +701,6 @@
       const locked = busy();
       for (const el of dialog.querySelectorAll('[data-ed-mutate]')) el.disabled = locked;
       const clip = project.selected;
-      $('ed-add').disabled = locked || !project.selectedAsset;
       for (const button of dialog.querySelectorAll('[data-ed-clip-action]')) button.disabled = locked || !clip;
       $('ed-detach').hidden = !clip || kindOf(clip) !== 'video' || !!clip.silent;
       $('ed-crossfade').hidden = !clip || kindOf(clip) === 'audio';
@@ -787,7 +786,7 @@
       scrub.max = total || 1;
       scrub.value = project.time;
       $('ed-time-text').textContent = displayTime(project.time) + ' / ' + displayTime(total);
-      for (const indicator of dialog.querySelectorAll('.ed-track i')) indicator.style.left = Math.min(100, 100 * project.time / scale) + '%';
+      for (const indicator of dialog.querySelectorAll('.ed-track i, .ed-ruler-playhead')) indicator.style.left = Math.min(100, 100 * project.time / scale) + '%';
     }
 
     function selectClip(clip) {
@@ -878,7 +877,11 @@
     function drawTimeline() {
       const scale = timelineScale(), timeline = $('ed-timeline');
       $('ed-scale').textContent = '0 – ' + displayTime(scale);
-      timeline.replaceChildren(...project.clips.map(clip => {
+      const ruler = element('div', { className: 'ed-ruler' },
+        element('span', { className: 'ed-ruler-label', textContent: 'Time' }),
+        element('div', { className: 'ed-ruler-track' }));
+      const rulerTrack = ruler.lastElementChild;
+      timeline.replaceChildren(ruler, ...project.clips.map(clip => {
         const label = element('label', { textContent: clip.asset.file.name, title: clip.asset.file.name });
         const bar = element('button', { type: 'button', className: 'ed-clip-move', textContent: clip.asset.file.name });
         const box = element('div', { className: 'ed-clip-bar' });
@@ -974,6 +977,15 @@
         };
         return element('div', { className: 'ed-lane' }, label, track);
       }));
+      const targetStep = scale * 80 / Math.max(1, rulerTrack.clientWidth), power = 10 ** Math.floor(Math.log10(Math.max(.01, targetStep)));
+      const step = [1, 2, 5, 10].map(n => n * power).find(n => n >= targetStep) || 10 * power;
+      for (let time = 0; time <= scale + step * 1e-6; time += step) {
+        const tick = element('span', { className: 'ed-ruler-tick', textContent: displayTime(time) });
+        tick.style.left = (100 * Math.min(scale, time) / scale) + '%';
+        tick.dataset.edge = time <= 0 ? 'start' : time >= scale ? 'end' : '';
+        rulerTrack.append(tick);
+      }
+      rulerTrack.append(element('i', { className: 'ed-ruler-playhead' }));
       $('ed-empty').hidden = project.clips.length > 0;
       $('ed-trim-hint').hidden = !project.clips.length;
       updateTimeDisplay();
@@ -1656,7 +1668,6 @@
     dialog.addEventListener('change', event => {
       if (event.target.id !== 'ed-files' && event.target.id !== 'ed-project-file') queueWorkspaceSave();
     });
-    $('ed-add').onclick = () => insertClip();
     $('ed-time').oninput = event => scrubTo(Number(event.target.value));
     $('ed-source-time').oninput = () => { if (!busy()) void stillPreview(); };
     $('ed-play').onclick = togglePlayback;

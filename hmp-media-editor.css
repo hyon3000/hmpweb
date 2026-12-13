@@ -57,7 +57,17 @@
 #dlg-media-editor .ed-preview-bar { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; align-items: center; }
 #dlg-media-editor .ed-preview-bar input { width: 100%; min-width: 0; }
 #dlg-media-editor #ed-time-text { font-variant-numeric: tabular-nums; white-space: nowrap; }
-#dlg-media-editor #ed-timeline { display: grid; gap: 4px; max-height: 220px; overflow: auto; }
+#dlg-media-editor #ed-timeline { display: grid; gap: 4px; max-height: 220px; overflow: auto; position: relative; }
+#dlg-media-editor .ed-ruler { position: sticky; top: 0; z-index: 4; display: grid; grid-template-columns: minmax(75px, 120px) 1fr; gap: 8px; align-items: end; min-height: 28px; padding: 2px 0 3px; background: var(--ed-panel); }
+#dlg-media-editor .ed-ruler-label { color: var(--ed-soft); font-size: 11px; text-align: right; padding-right: 4px; }
+#dlg-media-editor .ed-ruler-track { position: relative; height: 24px; border-bottom: 1px solid var(--ed-edge); background: repeating-linear-gradient(90deg, #ffffff08 0, #ffffff08 1px, transparent 1px, transparent 10%); }
+#dlg-media-editor .ed-ruler-tick { position: absolute; bottom: 8px; transform: translateX(-50%); color: var(--ed-soft); font-size: 10px; line-height: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#dlg-media-editor .ed-ruler-tick::after { content: ''; position: absolute; left: 50%; top: 12px; height: 7px; border-left: 1px solid #8592a6; }
+#dlg-media-editor .ed-ruler-tick[data-edge=start] { transform: none; }
+#dlg-media-editor .ed-ruler-tick[data-edge=start]::after { left: 0; }
+#dlg-media-editor .ed-ruler-tick[data-edge=end] { transform: translateX(-100%); }
+#dlg-media-editor .ed-ruler-tick[data-edge=end]::after { left: 100%; }
+#dlg-media-editor .ed-ruler-playhead { position: absolute; z-index: 2; top: 0; bottom: -1px; width: 2px; background: #ffd78c; pointer-events: none; }
 #dlg-media-editor .ed-lane { display: grid; grid-template-columns: minmax(75px, 120px) 1fr; gap: 8px; align-items: center; }
 #dlg-media-editor .ed-lane label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
 #dlg-media-editor .ed-track { position: relative; height: 32px; background: #161b24; border-radius: 4px; }

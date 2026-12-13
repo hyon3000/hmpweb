@@ -26,9 +26,10 @@ export async function openZip(file,signal){
   }
   check(Number.isSafeInteger(off+size)&&off+size<=file.size,'Invalid central directory');
   // Scan central directory, keeping only matching entries. No global entry table.
-  async function find(names,expandedBudget){
+  async function find(names,expandedBudget,repackLimit){
     const tally=expandedBudget!==undefined;
     const wanted=tally?null:new Set(names),out=new Map();let expanded=0,k=0;
+    if(repackLimit!==undefined)check(count<=repackLimit,'Too many ZIP entries for lossless PDF input repacking.');
     let pos=off,cache=null,base=-1;
     async function directoryRead(at,n){
       if(n===0)return new Uint8Array();
@@ -56,6 +57,12 @@ export async function openZip(file,signal){
       if(tally){
         expanded+=usize;
         check(expanded<=expandedBudget,'Expanded document archive exceeds the '+expandedBudget/1048576+' MiB PDF export budget.');
+        if(repackLimit!==undefined){
+          check(!out.has(name),'Duplicate ZIP entry; cannot repack without changing the package.');
+          check(n>0&&!(b[0]===0xef&&b[1]===0xbb&&b[2]===0xbf)&&!name.includes(String.fromCharCode(0)),'Unsupported ZIP entry name for repacking.');
+          check(method!==0||csize===usize,'Invalid stored ZIP member size.');
+          out.set(name,{local,csize,usize,method,crc:u32(h,16),attributes:u32(h,38)});
+        }
       }else out.set(name,{local,csize,usize,method});
     }
     if(tally)check(k===count&&pos===off+size,'Incomplete ZIP central directory');
@@ -63,12 +70,21 @@ export async function openZip(file,signal){
   }
   const cacheKey=e=>`${e.local}:${e.csize}:${e.usize}`;
   function canSeek(e,offset){return !!e&&Number.isSafeInteger(offset)&&offset>=0&&offset<=e.usize&&(e.method===0||!!prefixCacheFor(file)?.canSeek(cacheKey(e),e.usize,offset))}
-  async function stream(entry,offset=0){
-    check(entry,'ZIP member not found');check(offset===0||canSeek(entry,offset),'ZIP seek unavailable');
+  async function memberStart(entry,expectedName){
+    check(entry,'ZIP member not found');
     const h=await read(file,entry.local,30,signal);check(u32(h,0)===0x04034b50,'Invalid local ZIP header');
     check(u16(h,8)===entry.method&&!(u16(h,6)&1),'ZIP header mismatch');
     const start=entry.local+30+u16(h,26)+u16(h,28);
-    check(Number.isSafeInteger(start+entry.csize)&&start+entry.csize<=file.size,'ZIP member out of range');
+    check(Number.isSafeInteger(start+entry.csize)&&start+entry.csize<=off,'ZIP member out of range');
+    if(expectedName!==undefined){
+      const name=td.decode(await read(file,entry.local+30,u16(h,26),signal));
+      check(name===expectedName,'ZIP local and central names differ; cannot repack the package.');
+    }
+    return start;
+  }
+  async function stream(entry,offset=0){
+    check(offset===0||canSeek(entry,offset),'ZIP seek unavailable');
+    const start=await memberStart(entry);
     function sourceFor(inputSignal,block=65536){
       let pos=start+(entry.method===0?offset:0);
       const source=new ReadableStream({async pull(ctrl){
@@ -81,7 +97,8 @@ export async function openZip(file,signal){
     if(cache)return cache.stream(cacheKey(entry),entry.usize,()=>sourceFor(undefined,4096),signal,offset);
     return sourceFor(signal);
   }
-  return {find,stream,canSeek,assertExpandedBudget:limit=>find(null,limit)};
+  return {find,stream,canSeek,memberStart,assertExpandedBudget:limit=>find(null,limit),
+    repackEntries:(limit,maxEntries)=>find(null,limit,maxEntries)};
 }
 // Shared namespace-aware XML scanner, with OPC root relationship discovery.
 import {scanXml,openPackage,attr} from './ooxml-parts.mjs';

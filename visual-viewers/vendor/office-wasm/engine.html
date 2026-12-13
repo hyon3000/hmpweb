@@ -73,7 +73,7 @@
     return acc;
   }
 
-  function finish(code, why) {
+  function finish(code, why, inputError) {
     if (done) return;
     done = true;
     if (why) log.push(why);
@@ -81,8 +81,8 @@
       try {
         const FS = window.FS, path = '/tmp/out/document.pdf';
         const size = FS.stat(path).size;
-        if (!Number.isSafeInteger(size) || size < 1 || size > pdfBudget.FULL_PDF_RESULT_LIMIT)
-          throw Error('LibreOffice PDF output is empty or exceeds the 256 MiB staging budget.');
+        if (!Number.isSafeInteger(size) || size < 1)
+          throw Error('LibreOffice did not produce a valid PDF output length.');
         stagedOutput = { stream: FS.open(path,'r'), offset: 0, size };
         post({ type:'lo-pdf-start', id:job.id, size });
       } catch (e) {
@@ -92,7 +92,7 @@
     }
     let files = [];
     try { if(!job.chunkedPdf)files = listOut(window.FS, '/tmp/out', '', []); } catch (e) { log.push('could not read /tmp/out: ' + ((e && e.message) || e)); }
-    post({ type: 'lo-done', id: job.id, code, files, log: log.slice(-200) }, files.map(f => f.bytes));
+    post({ type: 'lo-done', id: job.id, code, files, inputError, log: log.slice(-200) }, files.map(f => f.bytes));
   }
 
   window.addEventListener('message', async (e) => {
@@ -133,6 +133,16 @@
     window.__coopWorkerLoadError = error => finish(-1, 'could not start Office worker: ' + error);
     window.Module = {
       arguments: d.args,
+      noInitialRun: d.chunkedPdf===true,
+      onRuntimeInitialized: d.chunkedPdf===true ? () => {
+        (async()=>{
+          if (d.fullPdf!==true || d.files?.length!==1 || !(d.files[0]?.blob instanceof Blob))
+            throw Error('Invalid full PDF input.');
+          const {mountOfficeHeapInput}=await import('../../office-heap-input.mjs');
+          await mountOfficeHeapInput(window,d.files[0].blob,'/tmp/in/'+d.files[0].name);
+          if(!done)window.callMain([...d.args]);
+        })().catch(e=>finish(-1,String(e),e.message));
+      } : undefined,
       locateFile: (p) => new URL(BIN + p + '?v=' + V, location.href).href,
       mainScriptUrlOrBlob: workerScript,
       print: (t) => onLine(String(t)),
@@ -147,14 +157,14 @@
         (async()=>{
           const previewLimit=8*1024*1024;
           if(d.fullPdf===true)pdfBudget=await import('../../document-pdf-budget.mjs');
-          const inputLimit=pdfBudget
-            ? (d.chunkedPdf===true ? pdfBudget.FULL_PDF_INPUT_LIMIT : pdfBudget.FULL_PDF_BUFFER_LIMIT)
-            : previewLimit;
+          // Staged full export reserves input from the initialized engine's
+          // own allocator. Preview continues to use its small compatibility path.
+          if(d.chunkedPdf===true)return;
           if(d.fullPdf===true&&(d.files?.length!==1||!(d.files[0]?.blob instanceof Blob)))throw Error('Invalid full PDF input');
           for (const f of d.files || []) {
             const path='/tmp/in/'+f.name;
             if(f.blob instanceof Blob){
-              if(f.blob.size>inputLimit)throw Error('Office input exceeds the selected conversion budget');
+              if(d.fullPdf!==true&&f.blob.size>previewLimit)throw Error('Office preview requires the region viewer for this file.');
               const stream=FS.open(path,'w');
               try{
                 // Reserve the large input once where MEMFS exposes allocation.

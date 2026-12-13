@@ -145,9 +145,12 @@
     if (ui) return ui;
     if (!d) return null;
     const q = id => d.querySelector('#' + id) || document.getElementById(id);
-    const src = q('rec-video-source'), start = q('rec-video-start'), pause = q('rec-video-pause');
-    const stop = q('rec-video-stop'), status = q('rec-video-status');
-    if (!src || !start || !pause || !stop || !status) return null;
+    const src = q('rec-video-source'), status = q('rec-video-status');
+    if (!src || !status) return null;
+    // Recording controls live in the main player after Apply; keep them detached in settings.
+    const start = q('rec-video-start') || mk('button', { type: 'button', id: 'rec-video-start', textContent: 'Record', disabled: true });
+    const pause = q('rec-video-pause') || mk('button', { type: 'button', id: 'rec-video-pause', textContent: 'Pause', disabled: true });
+    const stop = q('rec-video-stop') || mk('button', { type: 'button', id: 'rec-video-stop', textContent: 'Stop', disabled: true });
     dlg = d;
     injectStyle();
 
@@ -576,9 +579,17 @@
 
     if (loopbackSelected() && !((kind === 'screen' ? capStream : micStream)?.getAudioTracks().length)) {
       state = 'idle';
-      say('No system audio was shared. Choose Preview input and enable audio in the sharing dialog.');
-      updateUI();
-      return false;
+      const recordSilent = window.confirm(
+        'The selected screen share did not provide system audio.\n\n' +
+        'Choose OK only if you explicitly want to record video without audio. ' +
+        'Choose Cancel to stop and use Preview input to select a shared tab/window with audio enabled.'
+      );
+      if (!recordSilent) {
+        say('Recording cancelled. Choose Preview input and enable audio in the sharing dialog, then try again.');
+        updateUI();
+        return false;
+      }
+      say('Recording video without audio, as requested.');
     }
 
     const fmt = pickFormat();
