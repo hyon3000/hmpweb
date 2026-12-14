@@ -77,6 +77,7 @@ import { openOfficeSession, OFFICE_LAYOUT_LIMIT } from './office-wasm.mjs';
 import { mountXlsxRegionPreview } from './office-region/mount-region-preview.mjs';
 import { mountOoxmlPreview } from './office-region/mount-ooxml-preview.mjs';
 import { mountHwpReader } from './office-region/mount-hwp-reader.mjs';
+import { mountHwpxWindow as mountLargeHwpxDev2 } from './office-region/mount-hwpx-window-dev2.mjs';
 import { mountLegacyRegion } from './office-region/mount-legacy-region.mjs';
 export const officeExtensions = new Set('hwp hwpx doc docx docm dot dotx odt ott rtf txt wps wpd html htm fodt xls xlsx xlsm xlsb xlt xltx ods ots csv tsv fods ppt pptx pptm pps ppsx odp otp fodp odg otg fodg vsd vsdx pub'.split(' '));
 function extension(file) { return (file.name || '').split('.').at(-1).toLowerCase(); }
@@ -191,7 +192,7 @@ function officeNote(container,text) {
 export async function mountOfficeFile(file,container,{signal}={}) {
   signal?.throwIfAborted();
   const ext=extension(file);
-  if(ext==='hwp'||ext==='hwpx') return mountHwpReader(file,container,{mountPdf:mountPdfFile,signal});
+  if(ext==='hwp'||ext==='hwpx') return mountHwpReader(file,container,{mountPdf:mountPdfFile,signal,mountLargeHwpx:mountLargeHwpxDev2});
   const legacy=['doc','dot','xls','xlt','ppt','pps'].includes(ext);
   let region=null;
   if(['xlsx','xlsm','xltx'].includes(ext)) region=()=>mountXlsxRegionPreview(file,container);
