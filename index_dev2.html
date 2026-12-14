@@ -5082,7 +5082,27 @@ function scoreDurations(n, at, beat, scale, triplets) { if (scale === 1)
     at += len;
     n -= len;
 } return out; }
-function segs(cells, attacks, prev, next, staff, beat, scale = 1, triplets = new Set(), usedPitches = null) { const result = [], length = cells.length, used = new Uint8Array(length); for (let k = 0; k < 128; k++) {
+function percussionRestDurations(n, at, beat, scale, triplets) {
+    // Percussion notation is intentionally conservative: a beat-sized empty
+    // span is one rest, not a chain of small rests inherited from the melodic
+    // rhythm splitter.  Keep scoreDurations only for partial-beat gaps.
+    const out = [];
+    while (n > 0) {
+        const local = at % beat, toBeat = local ? beat - local : beat;
+        if (n >= beat && local === 0) {
+            out.push({ len: beat, written: beat, triplet: false });
+            at += beat;
+            n -= beat;
+            continue;
+        }
+        const part = Math.min(n, toBeat);
+        out.push(...scoreDurations(part, at, beat, scale, triplets));
+        at += part;
+        n -= part;
+    }
+    return out;
+}
+function segs(cells, attacks, prev, next, staff, beat, scale = 1, triplets = new Set(), usedPitches = null, percussion = false) { const result = [], length = cells.length, used = new Uint8Array(length); const tieBoundary = at => at % beat === 0 || at === length; for (let k = 0; k < 128; k++) {
     let i = 0;
     const idx = staff * 128 + k;
     if(usedPitches && !usedPitches[idx])continue;
@@ -5097,7 +5117,10 @@ function segs(cells, attacks, prev, next, staff, beat, scale = 1, triplets = new
         let at = i;
         for (const d of scoreDurations(j - i, i, beat, scale, triplets)) {
             const { len } = d, end = at + len;
-            result.push({ at, ...d, k, tieIn: at > i || (i === 0 && !!prev[idx] && !attacks[0][idx]), tieOut: end < j || (end === length && !!next?.[idx]) });
+            // Only expose ties at real metrical boundaries.  This prevents
+            // renderer-created 32nd/64th fragments from producing a forest of
+            // ties while preserving genuine held notes across beats/bars.
+            result.push({ at, ...d, k, tieIn: (at > i && tieBoundary(at)) || (i === 0 && !!prev[idx] && !attacks[0][idx]), tieOut: (end < j && tieBoundary(end)) || (end === length && !!next?.[idx] && !attacks[length - 1][idx]) });
             used.fill(1, at, end);
             at = end;
         }
@@ -5112,7 +5135,7 @@ function segs(cells, attacks, prev, next, staff, beat, scale = 1, triplets = new
     while (j < length && !used[j])
         j++;
     let at = i;
-    for (const d of scoreDurations(j - i, i, beat, scale, triplets)) {
+    for (const d of percussion ? percussionRestDurations(j - i, i, beat, scale, triplets) : scoreDurations(j - i, i, beat, scale, triplets)) {
         result.push({ at, ...d, k: -1 });
         at += d.len;
     }
@@ -5488,7 +5511,7 @@ async function prepareScore(file, wasm, rate, duration, progress = () => { }, ra
             clock[clock.length - 1] = [cells.length, time];
         }
         const beat = (md === 8 && mn % 3 === 0 ? 24 : Math.max(1, 64 / md)) * scale;
-        const rows = retained ? defs.map((d, i) => { if(dense){const r=[];const base=i*128;for(let j=0;j<cells.length;j++){const cell=cells[j],hit=attacks[j],prior=j?cells[j-1]:null;for(let k=0;k<128;k++){const at=base+k;if(cell[at]&&(hit[at]||!prior||!prior[at]))r.push({at:j,k,len:1});}}return r;} const r = segs(cells, attacks, prev, next, i, beat, scale, triplets,usedPitches); return d.clef === 'perc' || r.length > 512 ? r : (0, score_notation_js_1.refineRhythm)(r, cells.length, beat, scale, triplets, scoreDurations, !e || finalHold); }) : null;
+        const rows = retained ? defs.map((d, i) => { if(dense){const r=[];const base=i*128;for(let j=0;j<cells.length;j++){const cell=cells[j],hit=attacks[j],prior=j?cells[j-1]:null;for(let k=0;k<128;k++){const at=base+k;if(cell[at]&&(hit[at]||!prior||!prior[at]))r.push({at:j,k,len:1});}}return r;} const r = segs(cells, attacks, prev, next, i, beat, scale, triplets,usedPitches,d.clef === 'perc'); if (d.clef === 'perc' && !r.some(s => s.k >= 0)) return [{ at: 0, len: cells.length, written: 64, k: -1, measureRest: true }]; return d.clef === 'perc' || r.length > 512 ? r : (0, score_notation_js_1.refineRhythm)(r, cells.length, beat, scale, triplets, scoreDurations, !e || finalHold); }) : null;
         if (fermataHold && rows)
             rows.forEach((r, i) => { if (!r || defs[i].clef === 'perc')
                 return; let last = -1; for (const s of r)
