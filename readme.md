@@ -19,6 +19,40 @@ HMP (huge media player) Web is the browser-based successor to HFBMP (later HMP).
 
 HMP doesn't try to synthesize every MIDI event in real time. It renders PCM audio ahead of playback, which lets it play Black MIDI files too dense for any real-time synthesizer.
 
+## Project showcase
+
+HMP is designed as a single browser workspace for music, media, documents and unusually large files. These captures show the breadth of the application; the screenshots come from development builds, so labels and layout may differ slightly from the current release.
+
+### Screen and camera recording
+
+The recording mode can preview a shared screen, select a region, and record the result while keeping the media-player controls visible.
+
+![HMP screen-recording preview](assets/project-showcase/remote-screen-recording.png)
+
+### 3D media and playlist
+
+The same playlist can contain ordinary media and 3D assets. STL files open in the interactive 3D viewer and can be rotated, panned and zoomed.
+
+![HMP 3D STL viewer with playlist](assets/project-showcase/stl-3d-playlist.png)
+
+### Multichannel audio
+
+Audio is treated as a first-class medium: channel-aware waveform/spectrogram views, playback controls and metadata remain available for multichannel files.
+
+![HMP multichannel waveform view](assets/project-showcase/multichannel-waveform.png)
+
+### Large documents
+
+HWP and HWPX documents are rendered as scrollable pages with bounded nearby-page rendering, preserving tables and text layout as far as the source format and available renderer allow.
+
+![HMP HWP document viewer](assets/project-showcase/hwp-layout.png)
+
+### Nonlinear media editing
+
+The media editor combines video, audio and still-image clips on a timeline with trimming, time stretching, pitch and volume controls, keyframes, titles and subtitles.
+
+![HMP media editor](assets/project-showcase/media-editor.png)
+
 ## Black MIDI — as sheet music
 
 ![113 million-note Black MIDI rendered as sheet music](black-midi-sheet.png)
