@@ -53,7 +53,17 @@ export async function buildHwpxWindow(file,section,first,{signal,count=32,maxPac
  },{onCheckpoint(t,cp){if(t.depth===1&&t.local==='p'&&index===0)ser.captureScope(cp().scope)}});
  check(rootSeen&&fragments.length,'HWPX paragraph range is empty');const last=first+fragments.length-1;
  // Supply section and column geometry for a later window, without duplicating earlier body text.
- if(first>1&&secProps.length){const props=secProps.join('')+(firstCol.length?'<hp:ctrl>'+firstCol.join('')+'</hp:ctrl>':'');const p=fragments[0],at=p.indexOf('>')+1;check(at>0,'HWPX paragraph wrapper');fragments[0]=p.slice(0,at)+`<hp:run${xmlAttrs((firstRunAttrs??[]).filter(a=>!a.uri))}>${props}</hp:run>`+p.slice(at)}
+ // A sliced window still needs the section properties, but they must retain
+ // their original HWPX hierarchy.  secPr is inside a run; colPr is a sibling
+ // control of that run.  Putting ctrl inside run makes rHWP's layout state
+ // invalid (and, on later pages, can trap in WASM as `unreachable executed`),
+ // while also shifting table/text origins.
+ if(first>1&&(secProps.length||firstCol.length)){
+  const p=fragments[0],at=p.indexOf('>')+1;check(at>0,'HWPX paragraph wrapper');
+  const sectionRun=secProps.length?`<hp:run${xmlAttrs((firstRunAttrs??[]).filter(a=>!a.uri))}>${secProps.join('')}</hp:run>`:'';
+  const columnCtrl=firstCol.length?`<hp:ctrl>${firstCol.join('')}</hp:ctrl>`:'';
+  fragments[0]=p.slice(0,at)+sectionRun+columnCtrl+p.slice(at);
+ }
  const secXml=`<?xml version="1.0" encoding="UTF-8"?><hs:sec${ser.declarations()}>${fragments.join('')}</hs:sec>`;
  // HWPX header is shared, but its section count must match the isolated package.
  let headerXml=await readText(headerPath);headerXml=headerXml.replace(/(<(?:[\w.-]+:)?head\b[^>]*\bsecCnt\s*=\s*)(["'])\d+\2/, '$1"1"');
