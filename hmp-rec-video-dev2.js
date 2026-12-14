@@ -27,6 +27,9 @@
     'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'];
   const BITS_PER_PIXEL = { low: 0.03, medium: 0.08, high: 0.13, veryhigh: 0.26 };
   const AUDIO_BPS = 128000, TIMESLICE_MS = 1000, MIN_REGION = 16, SAVE_TIMEOUT_MS = 4000;
+  // Bound Blobs retained behind a slow disk write. At the maximum configured
+  // bitrate this permits several seconds of backlog before stopping capture.
+  const MAX_PENDING_WRITE_BYTES = 32 * 1024 * 1024, MAX_PENDING_WRITE_CHUNKS = 64;
   const F2_HINT = 'F2 starts and stops recording while this page is focused';
   const WARN_SAME_TAB = 'You are sharing this page itself, which will show it inside the recording; choose another window or screen';
   const MSG_CAMERA_READY = 'Camera is on. Press Start recording when you are ready.';
@@ -86,7 +89,7 @@
   let capStream = null, capKind = '', micStream = null, outStream = null, canvasStream = null, audioCtx = null;
   let cropCanvas = null, cropCtx = null, cropStop = null, cropTimer = 0, cropOn = false, cropLast = 0;
   let recorder = null, recStopped = null, sink = null, held = null, writeChain = Promise.resolve();
-  let writeFailed = false, failNote = '', lastResult = null, region = null;
+  let writeFailed = false, queueOverflow = false, pendingWriteBytes = 0, pendingWriteChunks = 0, failNote = '', lastResult = null, region = null;
   let accMs = 0, segT0 = 0, tickId = 0, drag = null;
   const ownHandle = 'hmp-rec-video-' + Math.random().toString(36).slice(2);
 
@@ -548,14 +551,27 @@
   }
 
   function enqueue(blob) {
+    if (writeFailed || queueOverflow || !sink) return;
+    if (pendingWriteBytes + blob.size > MAX_PENDING_WRITE_BYTES || pendingWriteChunks + 1 > MAX_PENDING_WRITE_CHUNKS) {
+      queueOverflow = true;
+      failNote = 'Recording stopped because the save location could not keep up. The saved portion is being finalized.';
+      say(failNote);
+      try { if (recorder && recorder.state !== 'inactive') recorder.stop(); } catch (e) { /* finalize below */ }
+      serial(() => doStop());
+      return;
+    }
+    pendingWriteBytes += blob.size;
+    pendingWriteChunks++;
     writeChain = writeChain.then(async () => {
-      if (writeFailed || !sink) return;
-      try { await sink.write(blob); }
-      catch (e) {
+      try {
+        if (!writeFailed && sink) await sink.write(blob);
+      } catch (e) {
         writeFailed = true;
-        failNote = 'Recording stopped. ' + C.friendlyError(e, 'the video file');
+        failNote = 'Recording stopped because writing failed. ' + C.friendlyError(e, 'the video file');
+        say(failNote);
         try { if (recorder && recorder.state !== 'inactive') recorder.stop(); } catch (err) { /* stopping anyway */ }
-      }
+        serial(() => doStop());
+      } finally { pendingWriteBytes -= blob.size; pendingWriteChunks--; }
     });
   }
 
@@ -655,7 +671,7 @@
       const W = rect ? rect.w : (L ? L.vw : 1280), H = rect ? rect.h : (L ? L.vh : 720);
       const bps = clamp(Math.round(W * H * fpsVal() * (BITS_PER_PIXEL[ui.quality.value] || 0.08)), 300000, 40000000);
       recorder = makeRecorder(outStream, fmt.mime, bps);
-      writeFailed = false; failNote = ''; writeChain = Promise.resolve();
+      writeFailed = false; queueOverflow = false; pendingWriteBytes = 0; pendingWriteChunks = 0; failNote = ''; writeChain = Promise.resolve();
       recStopped = new Promise(res => recorder.addEventListener('stop', res, { once: true }));
       recorder.addEventListener('dataavailable', e => { if (e.data && e.data.size) enqueue(e.data); });
       recorder.addEventListener('error', () => { failNote = 'Recording stopped unexpectedly.'; serial(() => doStop()); });
@@ -734,7 +750,7 @@
           r.file = mp4; r.name = mp4.name; r.size = mp4.size; r.where = 'download';
         } catch (error) {
           C.download(r.file);
-          say('MP4 conversion failed; the original WebM was saved. ' + (error?.message || ''));
+          say('MP4 conversion failed; the original WebM was saved. ' + (error?.message || '') + (failNote ? ' ' + failNote : ''));
         }
       }
       return r;
