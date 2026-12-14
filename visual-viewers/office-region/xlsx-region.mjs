@@ -63,7 +63,7 @@ export async function openZip(file,signal){
           check(method!==0||csize===usize,'Invalid stored ZIP member size.');
           out.set(name,{local,csize,usize,method,crc:u32(h,16),attributes:u32(h,38)});
         }
-      }else out.set(name,{local,csize,usize,method});
+      }else out.set(name,{local,csize,usize,method,crc:u32(h,16)});
     }
     if(tally)check(k===count&&pos===off+size,'Incomplete ZIP central directory');
     return out;

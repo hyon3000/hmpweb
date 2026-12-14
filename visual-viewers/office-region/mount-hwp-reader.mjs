@@ -1,3 +1,4 @@
+import {mountHwpxWindow} from './mount-hwpx-window.mjs';
 import {mountOoxmlPreview} from './mount-ooxml-preview.mjs';
 import {readSavedHwpPreview} from './hwp-preview.mjs';
 import {imageToPdf} from './hwp-raster-pdf.mjs';
@@ -14,7 +15,8 @@ export function pageSvgSize(svg,limit=8*1024*1024){
  if(![w,h].every(n=>Number.isFinite(n)&&n>0&&n<=4096)||w*h>MAXPIX)throw new Error('Page raster budget exceeded');
  return {width:Math.ceil(w),height:Math.ceil(h),widthPt:w*.75,heightPt:h*.75};
 }
-export async function mountHwpReader(file,container,{mountPdf,workerFactory=()=>new Worker(new URL('./rhwp-body-worker.mjs',import.meta.url),{type:'module'})}={}){
+export async function mountHwpReader(file,container,{mountPdf,signal,workerFactory=()=>new Worker(new URL('./rhwp-body-worker.mjs',import.meta.url),{type:'module'})}={}){
+ if(/\.hwpx$/i.test(file.name)&&file.size>SMALL_LIMIT)return mountHwpxWindow(file,container,{signal});
  if(!mountPdf){({mountPdfFile:mountPdf}=await import('../pdf-viewer.mjs'))}
  const root=document.createElement('section'),bar=document.createElement('div'),holder=document.createElement('div'),status=document.createElement('span');
  Object.assign(root.style,{display:'flex',flexDirection:'column',width:'100%',height:'100%',minHeight:'0',overflow:'hidden'});
