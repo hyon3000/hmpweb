@@ -110,6 +110,7 @@ button[hidden]{display:none!important}</style><script src="./visual-viewers/vend
 (()=>{const v=globalThis.hmpVisualViewers;if(v?.get('psd'))v.set('psb',v.get('psd'));})();
 </script>
 <script src="./visual-viewers/cad-viewer.js"></script>
+<script src="./visual-viewers/kicad-viewer.js"></script>
 <script src="./hmp-segment-source.js"></script>
 <script src="./hmp-v120-stretch.js"></script><script src="./hmp-video-color.js"></script>
 <script src="./hmp-window-engine.js"></script>
@@ -389,7 +390,8 @@ g('MIDI and lyrics','mid midi kar rmi lrc'),
 g('Audio and lyrics','mp3 wav wave flac ogg oga opus m4a aac aif aiff aifc wma ac3 eac3 ape wv mka amr mp2 au caf dts tta mpc lrc'),
 g('Video and subtitles','mp4 m4v mkv webm avi mov wmv flv mpg mpeg ts m2ts mts 3gp 3g2 ogv vob asf f4v rm rmvb smi sami srt vtt ass ssa'),
 g('Images and drawings','jpg jpeg png gif webp bmp tif tiff psd psb svg dxf dwg stl'),
-g('Documents','pdf doc docx docm odt rtf txt hwp hwpx xls xlsx xlsm ods csv ppt pptx pptm odp html htm')];})();
+g('Documents','pdf doc docx odt rtf txt hwp hwpx xls xlsx xlsm ods csv ppt pptx pptm odp html htm'),
+g('KiCad and Gerber','kicad_sch sch kicad_pcb gbr ger gm1 gko gtl gbl gts gbs gto gbo g2 g3 drl xln hmpgerber')];})();
 let hmpFsBroken=false;
 function hmpCanPick(){return !hmpFsBroken&&typeof globalThis.showOpenFilePicker==='function';}
 function hmpFsNote(m){for(const id of ['error','file-status']){const el=document.getElementById(id);if(el)el.textContent=m;}}
@@ -1004,7 +1006,7 @@ async function hmpOpenVisual(file, mount) {
     hmpSettingsVisibility();
     try {
         const largeHwpx = /\.hwpx$/i.test(file.name) && file.size > 8 * 1024 * 1024;
-        if (session.kind !== 'image' && !largeHwpx) await globalThis.hmpViewerSw;
+        if (session.kind !== 'image' && !HMP_KICAD_EXT.has(hmpExtOf(file)) && !largeHwpx) await globalThis.hmpViewerSw;
         controller.signal.throwIfAborted();
         const cleanup = await mount(file, container, { signal: controller.signal });
         if (typeof cleanup !== 'function') throw new TypeError('Visual viewer must return a cleanup function.');
@@ -2212,8 +2214,11 @@ $('playlistrepeat').onchange = e => {invalidateAudioPrefetch();playlist.repeatOn
 // ===== HMP central file router: hmpRoute(file) -> {kind, via, ext, file, ...} =====
 // kind: midi | sf2 | subtitle | audio | video | image | cad | document | unsupported ; via: ext | sniff.
 // Only audio/video are ever sent to FFmpeg. Unknown files are sniffed (first 4 KiB only), never read whole.
-const HMP_DOC_EXT=new Set('pdf hwp hwpx doc docx docm dot dotx odt ott rtf txt wps wpd html htm fodt xls xlsx xlsm xlsb xlt xltx ods ots csv tsv fods ppt pptx pptm pps ppsx odp otp fodp odg otg fodg vsd vsdx pub'.split(' '));
+const HMP_DOC_EXT=new Set('kicad_sch sch kicad_pcb gbr ger gm1 gko gtl gbl gts gbs gto gbo g2 g3 drl xln hmpgerber pdf hwp hwpx doc docx docm dot dotx odt ott rtf txt wps wpd html htm fodt xls xlsx xlsm xlsb xlt xltx ods ots csv tsv fods ppt pptx pptm pps ppsx odp otp fodp odg otg fodg vsd vsdx pub'.split(' '));
 const HMP_IMG_EXT=new Set('jpg jpeg png gif webp bmp tif tiff psd psb'.split(' '));
+const HMP_KICAD_EXT=new Set('kicad_sch sch kicad_pcb gbr ger gm1 gko gtl gbl gts gbs gto gbo g2 g3 drl xln hmpgerber'.split(' '));
+const hmpKiCadInput=document.getElementById('midi');
+if(hmpKiCadInput){const extra=[...HMP_KICAD_EXT].map(x=>'.'+x);if(!extra.every(x=>hmpKiCadInput.accept.toLowerCase().includes(x)))hmpKiCadInput.accept+=','+extra.join(',');}
 const hmpImageInput=document.getElementById('midi');if(hmpImageInput&&!/\.psd/.test(hmpImageInput.accept))hmpImageInput.accept+=',.psd,.psb';
 const HMP_CAD_EXT=new Set('stl dxf dwg svg'.split(' '));
 const HMP_XAUDIO_EXT=new Set('mpc mp1 xm s3m it 669 mtm stm umx gsm dss shn ofr sln sph'.split(' '));
@@ -2366,7 +2371,7 @@ async function files(list, opts = {}) {
     invalidateAudioPrefetch();
     hmpClearSubtitleUndo();
     const arr = [], routes = new Map(), skipped = [];
-    for (const f0 of [...list]) {
+    for (const f0 of (globalThis.hmpGroupGerberFiles?.(Array.from(list), opts.paths) || Array.from(list))) {
         let r;
         try { r = await hmpRoute(f0); } catch (e) { console.warn('[HMP] routing failed', f0.name, e); r = { kind: 'unsupported', via: 'sniff', ext: hmpExtOf(f0), file: f0 }; }
         if (r.kind === 'unsupported' || r.missing) { skipped.push({ file: f0, route: r }); continue; }
