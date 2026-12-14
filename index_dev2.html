@@ -136,7 +136,7 @@ button[hidden]{display:none!important}</style><script src="./visual-viewers/vend
 </style>
 </head>
 <body><dialog id="dlg-recording" aria-labelledby="recording-host-title"><div class="caption"><span id="recording-host-title">Recording</span><button id="recording-host-close" data-close aria-label="Close">×</button></div><div class="dialogbody"><div id="recording-chooser"><p>Choose what to record:</p><div class="tool-actions"><button type="button" data-recording-tool="rec-audio">Record audio</button><button type="button" data-recording-tool="rec-video">Record video</button><button type="button" data-recording-tool="photo">Take photo</button></div></div><div id="recording-panels"></div></div></dialog>
-<header class="titlebar"><span class="appicon">♫</span><span>HMP Web v164 — huge media player</span><button id="fullscreen" title="Full screen" aria-label="Full screen">□</button></header>
+<header class="titlebar"><span class="appicon">♫</span><span>HMP Web v165 — huge media player</span><button id="fullscreen" title="Full screen" aria-label="Full screen">□</button></header>
 <nav class="menubar" aria-label="Main menu">
 <details class="menu"><summary><u>F</u>ile</summary><div class="popup"><label class="file-command" for="midi">Open… <kbd>Ctrl+O</kbd></label><label class="file-command" for="music-folder">Open Folder…</label><button id="file-save-as" type="button">Save As…</button><button id="make-mr" hidden>Make MR (remove vocals)…</button><button id="fileplaylist" data-dialog="playlist" aria-haspopup="dialog" aria-controls="playlist">Playlist…</button><hr><label>Recent <select id="recent"><option value="">Select</option></select></label><button id="clearrecent">Clear All</button><hr><details class="tools-group" id="tools-group"><summary>Tools ▸</summary><div class="tools-items"><details class="tools-group" id="tools-transcribe"><summary>Transcribe audio to new MIDI / lyrics…</summary><div class="tools-items"><label class="file-command" for="reverse-recording">Transcribe Audio to MIDI…</label><button id="save-lrc" hidden>Save lyrics (.lrc)…</button></div></details><button id="tool-recording" data-tool="recording" aria-haspopup="dialog" aria-controls="dlg-recording">Recording…</button><button id="tool-media-editor" data-tool="media-editor" aria-haspopup="dialog" aria-controls="dlg-media-editor">Media editor&hellip;</button></div></details><hr><button data-dialog="metadata">File Information…</button></div></details>
 <details class="menu" id="play-menu"><summary><u>P</u>lay</summary><div class="popup"><button data-key="KeyP">Play <kbd>1</kbd></button><button data-key="KeyA">Pause <kbd>2</kbd></button><button data-click="stop">Stop <kbd>3</kbd></button><button data-click="replay">Replay <kbd>4</kbd></button><hr><button data-key="ArrowUp">Volume Up <kbd>5</kbd></button><button data-key="ArrowDown">Volume Down <kbd>6</kbd></button><button data-click="forward">Skip Forward <kbd>7</kbd></button><button data-click="back">Skip Back <kbd>8</kbd></button><hr><button data-key="Digit9">Pitch Up <kbd>9</kbd></button><button data-key="Digit0">Pitch Down <kbd>0</kbd></button><button data-key="Minus">Speed Up <kbd>-</kbd></button><button data-key="Equal">Speed Down <kbd>=</kbd></button><hr><button id="bookmark-add">Add Bookmark</button><button data-dialog="bookmarks">Bookmarks…</button><hr><button data-click="resetplay">Reset</button><button data-dialog="playsettings" data-media="playback">Settings… <kbd>Tab</kbd></button></div></details>
@@ -4751,8 +4751,43 @@ exports.scoreLayerPlan=scoreLayerPlan;
 // Both copies are patched at build time; the worker string is the single
 // source passed to the preparation, page-rendering and export workers.
 function hmpScoreWorkerSource() {
-    const src = workerSources["sheet-worker.js"];
+    let src = workerSources["sheet-worker.js"];
     if (!src.includes("function reconcileScoreTies(left,right)")) throw Error("Score worker policy mismatch");
+    const begin = src.indexOf("const defs = [], mapping = new Map(), ranges = [], byStaff = new Map(), trackClefs=new Map();");
+    const end = src.indexOf("const repeatIds=repeatScan.finish();return { defs, mapping, ranges,", begin);
+    if (begin < 0 || end < 0) throw Error("Score pitch split policy mismatch");
+    const layout = `const defs = [], mapping = new Map(), pitchSplit = new Map(), ranges = [], byStaff = new Map(), trackClefs=new Map();
+    for(const [track,t] of tracks)trackClefs.set(track,{...t,clef:classify(t.treble,t.bass,0,t.trebleDistance,t.bassDistance)});
+    for (const [id,s] of stats) {
+        const clef=s.ch===9?'perc':trackClefs.get(clefId(s.track,s.ch)).clef,staffId=s.ch+':'+clef;let staff=byStaff.get(staffId);
+        if(!staff)byStaff.set(staffId,staff={staffId,ch:s.ch,clef,tracks:new Set(),keys:new Uint8Array(128)});
+        staff.tracks.add(s.track);mapping.set(id,staffId);for(let k=0;k<128;k++)if(s.keys[k])staff.keys[k]=1;
+    }
+    for(const staff of [...byStaff.values()].sort((a,b)=>a.ch-b.ch||a.clef.localeCompare(b.clef))){
+        const low=staff.ch!==9&&staff.keys.slice(0,60).some(Boolean), high=staff.ch!==9&&staff.keys.slice(60).some(Boolean);
+        if(low&&high){
+            const lo={...staff,staffId:staff.staffId+':bass',clef:'bass',keys:staff.keys.slice(),tracks:new Set(staff.tracks)};
+            const hi={...staff,staffId:staff.staffId+':treble',clef:'treble',keys:staff.keys.slice(),tracks:new Set(staff.tracks)};
+            lo.keys.fill(0,60);hi.keys.fill(0,0,60);
+            for(const track of staff.tracks)pitchSplit.set(track*16+staff.ch,[lo.staffId,hi.staffId]);
+            defs.push({staffId:lo.staffId,group:groups[staff.ch],ch:staff.ch,channels:[staff.ch],clef:lo.clef,tracks:[...lo.tracks].sort((a,b)=>a-b),pitchMin:0,pitchMax:59});
+            ranges.push(lo.keys);
+            defs.push({staffId:hi.staffId,group:groups[staff.ch],ch:staff.ch,channels:[staff.ch],clef:hi.clef,tracks:[...hi.tracks].sort((a,b)=>a-b),pitchMin:60,pitchMax:127});
+            ranges.push(hi.keys);
+        }else{
+            defs.push({staffId:staff.staffId,group:groups[staff.ch],ch:staff.ch,channels:[staff.ch],clef:staff.clef,tracks:[...staff.tracks].sort((a,b)=>a-b)});
+            ranges.push(staff.keys);
+        }
+    }
+    `;
+    src = src.slice(0, begin) + layout + src.slice(end);
+    src = src.replace("const repeatIds=repeatScan.finish();return { defs, mapping, ranges,", "const repeatIds=repeatScan.finish();return { defs, mapping, pitchSplit, ranges,");
+    src = src.replace("const { repeatIds, defs, mapping, ranges,", "const { repeatIds, defs, mapping, pitchSplit = new Map(), ranges,");
+    src = src.replace("const staffIndex=new Map([...mapping].map(([id,s])=>[id,index.get(s)]));", "const staffIndex=new Map([...mapping].map(([id,s])=>[id,index.get(s)]));\n    const splitIndex=new Map([...pitchSplit].map(([id,[lo,hi]])=>[id,[index.get(lo),index.get(hi)]]));");
+    const note = "const si = staffIndex.get(e[1] * 16 + ch);";
+    const ni = src.indexOf(note);
+    if (ni < 0) throw Error("Score pitch note routing mismatch");
+    src = src.slice(0, ni) + "const split = splitIndex.get(e[1] * 16 + ch); const si = split ? (k < 60 ? split[0] : split[1]) : staffIndex.get(e[1] * 16 + ch);" + src.slice(ni + note.length);
     return src;
 }
 class SheetView {
@@ -5062,15 +5097,30 @@ async function scoreLayout(file, wasm, rate, progress = () => { }, options = {})
     }
     // Clef unit: MIDI subtrack (physical track + channel), all formats.
     // Channel -> group; channel+clef -> source staff layer, independent of clef selection.
-    const defs = [], mapping = new Map(), ranges = [], byStaff = new Map(), trackClefs=new Map();
+    const defs = [], mapping = new Map(), pitchSplit = new Map(), ranges = [], byStaff = new Map(), trackClefs=new Map();
     for(const [track,t] of tracks)trackClefs.set(track,{...t,clef:classify(t.treble,t.bass,0,t.trebleDistance,t.bassDistance)});
     for (const [id,s] of stats) {
         const clef=s.ch===9?'perc':trackClefs.get(clefId(s.track,s.ch)).clef,staffId=s.ch+':'+clef;let staff=byStaff.get(staffId);
         if(!staff)byStaff.set(staffId,staff={staffId,ch:s.ch,clef,tracks:new Set(),keys:new Uint8Array(128)});
         staff.tracks.add(s.track);mapping.set(id,staffId);for(let k=0;k<128;k++)if(s.keys[k])staff.keys[k]=1;
     }
-    for(const {staffId,ch,clef,tracks,keys} of [...byStaff.values()].sort((a,b)=>a.ch-b.ch||a.clef.localeCompare(b.clef))){defs.push({staffId,group:groups[ch],ch,channels:[ch],clef,tracks:[...tracks].sort((a,b)=>a-b)});ranges.push(keys);}
-    const repeatIds=repeatScan.finish();return { defs, mapping, ranges, trackClefs, repeatIds:options.collectRepeats?repeatIds:undefined, denseMeasures, lastOn, tempoEvents, ...performance.finish() };
+    for(const staff of [...byStaff.values()].sort((a,b)=>a.ch-b.ch||a.clef.localeCompare(b.clef))){
+        const low=staff.ch!==9&&staff.keys.slice(0,60).some(Boolean), high=staff.ch!==9&&staff.keys.slice(60).some(Boolean);
+        if(low&&high){
+            const lo={...staff,staffId:staff.staffId+':bass',clef:'bass',keys:staff.keys.slice(),tracks:new Set(staff.tracks)};
+            const hi={...staff,staffId:staff.staffId+':treble',clef:'treble',keys:staff.keys.slice(),tracks:new Set(staff.tracks)};
+            lo.keys.fill(0,60);hi.keys.fill(0,0,60);
+            for(const track of staff.tracks)pitchSplit.set(track*16+staff.ch,[lo.staffId,hi.staffId]);
+            defs.push({staffId:lo.staffId,group:groups[staff.ch],ch:staff.ch,channels:[staff.ch],clef:lo.clef,tracks:[...lo.tracks].sort((a,b)=>a-b),pitchMin:0,pitchMax:59});
+            ranges.push(lo.keys);
+            defs.push({staffId:hi.staffId,group:groups[staff.ch],ch:staff.ch,channels:[staff.ch],clef:hi.clef,tracks:[...hi.tracks].sort((a,b)=>a-b),pitchMin:60,pitchMax:127});
+            ranges.push(hi.keys);
+        }else{
+            defs.push({staffId:staff.staffId,group:groups[staff.ch],ch:staff.ch,channels:[staff.ch],clef:staff.clef,tracks:[...staff.tracks].sort((a,b)=>a-b)});
+            ranges.push(staff.keys);
+        }
+    }
+    const repeatIds=repeatScan.finish();return { defs, mapping, pitchSplit, ranges, trackClefs, repeatIds:options.collectRepeats?repeatIds:undefined, denseMeasures, lastOn, tempoEvents, ...performance.finish() };
 }
 const flags = n => Math.max(0, Math.round(Math.log2(16 / baseLength(n))));
 const baseLength = n => [64, 32, 16, 8, 4, 2, 1].find(v => v <= n);
@@ -5287,7 +5337,7 @@ class DenseNoteState {
  *[Symbol.iterator](){const a=this.slots;for(let i=0;i<a.length;i++)if(a[i])yield [i,a[i]-1];}
 }
 async function prepareScore(file, wasm, rate, duration, progress = () => { }, raster = false, options = {}) {
-    const { repeatIds, defs, mapping, ranges, tripletBeats, graces, ornamentOn, ornamentOff, denseMeasures, lastOn = -1, tempoEvents = [] } = await scoreLayout(file, wasm, rate, progress, {...options,collectRepeats:true});
+    const { repeatIds, defs, mapping, pitchSplit = new Map(), ranges, tripletBeats, graces, ornamentOn, ornamentOff, denseMeasures, lastOn = -1, tempoEvents = [] } = await scoreLayout(file, wasm, rate, progress, {...options,collectRepeats:true});
     progress(.18);
     function denseAt(t){let lo=0,hi=denseMeasures.length;while(lo<hi){const m=(lo+hi)>>>1;if(denseMeasures[m].end<=t)lo=m+1;else hi=m;}const m=denseMeasures[lo];return m&&m.start<=t?m:null;}
     const identities = repeatIds, plan = (0, score_repeats_js_1.repeatPlan)(identities), keep = new Set(plan.keep), timeline = [];
@@ -5327,6 +5377,7 @@ async function prepareScore(file, wasm, rate, duration, progress = () => { }, ra
     const state=()=>file.size>16*1024*1024&&c.tracks<=512?new DenseNoteState(c.tracks*2048):new Map();
     const size = defs.length * 128, held = new Uint32Array(size), hits = new Uint8Array(size), active = state(), index = new Map(defs.map((d, i) => [d.staffId, i]));
     const staffIndex=new Map([...mapping].map(([id,s])=>[id,index.get(s)]));
+    const splitIndex=new Map([...pitchSplit].map(([id,[lo,hi]])=>[id,[index.get(lo),index.get(hi)]]));
     let tick = 0, time = 0, tempo = 120, num = 4, den = 4, key = 0, minor = false, bar = 1, processed = 0, prev = new Uint8Array(size);
     const chordState={prev:null,fired:0,examples:[]},chordCutsByDisplay=[];let chordOnsets=new Map(),onsetTick=NaN,onsetCounts=null;const chordPC=new Uint32Array(192),channelMasks=new Uint16Array(16);function pressed(ch,k,delta){const p=k%12,i=ch*12+p;chordPC[i]+=delta;if(chordPC[i])channelMasks[ch]|=1<<p;else channelMasks[ch]&=~(1<<p);}const chordEnabled=options.chords!==false, chordKeys=new Uint32Array(128), chordActive=state(), chordSustain=state(), chordPedal=new Uint8Array(16);
     function chordEvent(type,ch,k,id,vel){if(!chordEnabled||ch===9)return;
@@ -5346,7 +5397,8 @@ async function prepareScore(file, wasm, rate, duration, progress = () => { }, ra
         chordEvent(type,ch,k,id,e[4]);if(chordEnabled&&ch!==9&&type===9&&e[4]){const bucket=dense?(t<(dense.start+dense.end)/2?dense.start:(dense.start+dense.end)/2):t;if(bucket!==onsetTick||!onsetCounts){onsetTick=bucket;onsetCounts=chordOnsets.get(bucket);if(!onsetCounts)chordOnsets.set(bucket,onsetCounts=new Float64Array(192));}onsetCounts[ch*12+k%12]++;}
         if (type === 9 && e[4]) {
             counts[Math.min(counts.length - 1, Math.max(0, Math.ceil(e[10] * 100 - 1e-8)))]++;
-            const si = staffIndex.get(e[1] * 16 + ch);
+            const split = splitIndex.get(e[1] * 16 + ch);
+            const si = split ? (k < 60 ? split[0] : split[1]) : staffIndex.get(e[1] * 16 + ch);
             if (si !== undefined) {
                 const g = !dense && graces.size && graces.get((0, score_notation_js_1.graceId)(e[1], ch, k, t));
                 const orn=!dense&&ornamentOn.size&&ornamentOn.get((0, score_notation_js_1.graceId)(e[1],ch,k,t));
