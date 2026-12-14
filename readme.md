@@ -61,7 +61,13 @@ HMP reads MIDI files containing over a hundred million notes, with no hard-coded
 * Extended keyboard view (*view extend keyboard*), per-channel or RGB block colors, display time (lookahead up to 15 seconds), and an on-screen text overlay with configurable font, size, direction and position.
 * No score is prepared until you switch to Sheet. Prepared score pages are reused when switching back and forth.
 
-### 4. Audio/media player
+### 4. Huge image loading
+
+HMP opens very large TIFF/BigTIFF, PSD and PSB images with bounded-memory tiled rendering. The image viewer shows file metadata immediately, keeps the UI responsive while refining the visible region, and replaces the temporary preview with full-resolution tiles in the background.
+
+![Huge TIFF image loaded and refined in HMP Web](image-load.png)
+
+### 5. Audio/media player
 
 * Any audio/video format your browser can decode, with a single-thread FFmpeg.wasm fallback for codecs the browser cannot decode. Open files with drag-and-drop or the Open dialog.
 * **Playlist**: drag to reorder, double-click to play, with **Normal / Shuffle / Loop / Repeat one** modes. Remove files with the X button on each entry.
@@ -92,7 +98,7 @@ Some screenshots are from earlier builds (v62), so the current interface may dif
 
 </details>
 
-### 5. Audio → MIDI transcription
+### 6. Audio → MIDI transcription
 
 **File → Transcribe Audio to MIDI…** estimates notes, instruments (up to 15 melodic) and channel-10 drums from a recording. The new MIDI is added to the playlist, played and offered as a download.
 
