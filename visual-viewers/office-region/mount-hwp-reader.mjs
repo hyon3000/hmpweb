@@ -16,7 +16,7 @@ export function pageSvgSize(svg,limit=8*1024*1024){
  return {width:Math.ceil(w),height:Math.ceil(h),widthPt:w*.75,heightPt:h*.75};
 }
 export async function mountHwpReader(file,container,{mountPdf,signal,mountLargeHwpx=mountHwpxWindow,workerFactory=()=>new Worker(new URL('./rhwp-body-worker.mjs',import.meta.url),{type:'module'})}={}){
- if(/\.hwpx$/i.test(file.name)&&file.size>SMALL_LIMIT)return mountLargeHwpx(file,container,{signal});
+ if(/\.hwpx$/i.test(file.name))return mountLargeHwpx(file,container,{signal});
  if(!mountPdf){({mountPdfFile:mountPdf}=await import('../pdf-viewer.mjs'))}
  const root=document.createElement('section'),bar=document.createElement('div'),holder=document.createElement('div'),status=document.createElement('span');
  Object.assign(root.style,{display:'flex',flexDirection:'column',width:'100%',height:'100%',minHeight:'0',overflow:'hidden'});
@@ -29,6 +29,9 @@ export async function mountHwpReader(file,container,{mountPdf,signal,mountLargeH
  const sectionInput=document.createElement('input'),sectionLabel=document.createElement('label');sectionInput.type='number';sectionInput.min='1';sectionInput.value='1';sectionInput.style.width='64px';sectionInput.setAttribute('aria-label','HWP section number');sectionLabel.textContent='Section';
  input.type='number';input.min='1';input.value='1';input.style.width='72px';input.setAttribute('aria-label','Original page number');
  if(isHwpx)bar.append(native);bar.append(body,region,saved,prev,input,go,next,status);bar.insertBefore(sectionLabel,prev);bar.insertBefore(sectionInput,prev);root.append(bar,holder);container.append(root);
+ // Dev2 document navigation is scroll-only. Keep the controls in the internal
+ // state machine for compatibility, but never expose page/range navigation UI.
+ for(const el of [prev,input,go,next,sectionInput,sectionLabel])el.hidden=true;
  let closed=false,worker=null,pending=null,serial=0,cleanupPdf=null,busy=false,pages=0,page=1,mode='',previewPdf=null,previewUnavailable=false,section=1,first=1,cleanupRegion=null,view=null;
  const ac=new AbortController();
  const report=e=>{if(!closed){status.textContent='Unable to display this part.';console.debug('HWP viewer:',e)}};

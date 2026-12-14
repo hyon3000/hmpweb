@@ -63,12 +63,26 @@ export function mountHmpPdfReader(container, {viewerUrl = DEFAULT_VIEWER.href} =
 }
 
 // Existing HMP visual-viewer registration contract (drop-in replacement).
-export async function mountPdfFile(file, container) {
+export async function mountPdfFile(file, container, {signal}={}) {
+  signal?.throwIfAborted();
   if (!file || !file.size) throw new Error('Choose a nonempty PDF file.');
   const viewer = mountHmpPdfReader(container);
-  try { await viewer.open(file); }
-  catch (error) { viewer.destroy(); throw error; }
-  return () => viewer.destroy();
+  const frame=viewer.element.querySelector('iframe');
+  const hideNavigation=()=>{
+    try{
+      const doc=frame?.contentDocument,app=frame?.contentWindow?.PDFViewerApplication;
+      if(!doc)return;
+      if(app?.pdfViewer)try{app.pdfViewer.scrollMode=0;}catch{}
+      let style=doc.getElementById('hmpContinuousPdfControls');
+      if(!style){style=doc.createElement('style');style.id='hmpContinuousPdfControls';style.textContent='#previous,#next,#firstPage,#lastPage,#pageNumber,#pageNumberLabel,#secondaryToolbarToggle,#secondaryToolbar{display:none!important}';doc.head.append(style)}
+    }catch{}
+  };
+  frame?.addEventListener('load',hideNavigation);
+  const abort=()=>viewer.destroy();signal?.addEventListener('abort',abort,{once:true});
+  try { await viewer.open(file);signal?.throwIfAborted(); }
+  catch (error) { signal?.removeEventListener('abort',abort);viewer.destroy();throw error; }
+  hideNavigation();
+  return () => {signal?.removeEventListener('abort',abort);viewer.destroy()};
 }
 (globalThis.hmpVisualViewers ??= new Map()).set('pdf', mountPdfFile);
 
@@ -76,6 +90,7 @@ export async function mountPdfFile(file, container) {
 import { openOfficeSession, OFFICE_LAYOUT_LIMIT } from './office-wasm.mjs';
 import { mountXlsxRegionPreview } from './office-region/mount-region-preview.mjs';
 import { mountOoxmlPreview } from './office-region/mount-ooxml-preview.mjs';
+import { mountContinuousOfficeDev2 } from './office-region/mount-continuous-office-dev2.mjs';
 import { mountHwpReader } from './office-region/mount-hwp-reader.mjs';
 import { mountHwpxWindow as mountLargeHwpxDev2 } from './office-region/mount-hwpx-window-dev2.mjs';
 import { mountLegacyRegion } from './office-region/mount-legacy-region.mjs';
@@ -192,19 +207,27 @@ function officeNote(container,text) {
 export async function mountOfficeFile(file,container,{signal}={}) {
   signal?.throwIfAborted();
   const ext=extension(file);
-  if(ext==='hwp'||ext==='hwpx') return mountHwpReader(file,container,{mountPdf:mountPdfFile,signal,mountLargeHwpx:mountLargeHwpxDev2});
+  if(ext==='pdf') return mountPdfFile(file,container,{signal});
+  if(ext==='hwp'||ext==='hwpx') {
+    const cleanup=await mountHwpReader(file,container,{mountPdf:mountPdfFile,signal,mountLargeHwpx:mountLargeHwpxDev2});
+    for(const el of container.querySelectorAll('button,input[type="number"]')){
+      const label=(el.textContent||el.getAttribute('aria-label')||'').trim().toLowerCase();
+      if(el.matches('input[type="number"]')||label==='previous page'||label==='next page'||label==='go')el.hidden=true;
+    }
+    return cleanup;
+  }
   const legacy=['doc','dot','xls','xlt','ppt','pps'].includes(ext);
   let region=null;
-  if(['xlsx','xlsm','xltx'].includes(ext)) region=()=>mountXlsxRegionPreview(file,container);
-  else if(['pptx','pptm','ppsx'].includes(ext)) region=()=>mountOoxmlPreview(file,container,'pptx',{awaitFirst:true});
-  else if(['odt','ott','fodt'].includes(ext)) region=()=>mountOoxmlPreview(file,container,'odt',{awaitFirst:true});
-  else if(['ods','ots','fods'].includes(ext)) region=()=>mountXlsxRegionPreview(file,container,{kind:'ods'});
-  else if(['odp','otp','fodp'].includes(ext)) region=()=>mountOoxmlPreview(file,container,'odp',{awaitFirst:true});
-  else if(['docx','docm','dotx'].includes(ext)) region=()=>mountOoxmlPreview(file,container,'docx',{awaitFirst:true});
-  else if(legacy) region=()=>mountLegacyRegion(file,container);
+  if(['xlsx','xlsm','xltx'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'xlsx',signal});
+  else if(['pptx','pptm','ppsx'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'pptx',signal});
+  else if(['odt','ott','fodt'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'odt',signal});
+  else if(['ods','ots','fods'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'ods',signal});
+  else if(['odp','otp','fodp'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'odp',signal});
+  else if(['docx','docm','dotx'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'docx',signal});
+  else if(legacy) region=()=>mountContinuousOfficeDev2(file,container,{kind:ext,signal});
   let note='',oomCause=false;
   const lowMemory=typeof navigator.deviceMemory==='number'&&navigator.deviceMemory<=2;
-  if(file.size<=OFFICE_LAYOUT_LIMIT&&typeof WebAssembly.Suspending==='function'&&typeof WebAssembly.promising==='function'){
+  if(false && file.size<=OFFICE_LAYOUT_LIMIT&&typeof WebAssembly.Suspending==='function'&&typeof WebAssembly.promising==='function'){
     // Low-memory devices, and sessions after one LibreOffice out-of-memory, go straight to the region preview when one exists.
     if(region&&lowMemory)note=OFFICE_NOTE_LOW_MEMORY;
     else if(region&&officeOutOfMemory){note=OFFICE_NOTE_OOM;oomCause=true}
@@ -221,6 +244,6 @@ export async function mountOfficeFile(file,container,{signal}={}) {
   throw new Error(oomCause?'Unable to display this document. Try closing other documents or reloading the page.':'Unable to display this document. Try reloading the page or saving the file again.');
 }
 export async function mountDocumentFile(file,container,options) {
-  return extension(file)==='pdf'?mountPdfFile(file,container):mountOfficeFile(file,container,options);
+  return extension(file)==='pdf'?mountPdfFile(file,container,options):mountOfficeFile(file,container,options);
 }
 for(const ext of officeExtensions) globalThis.hmpVisualViewers.set(ext,mountOfficeFile);

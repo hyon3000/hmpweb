@@ -425,9 +425,33 @@
   function requestDisplay(audioOnly = false) {
     return navigator.mediaDevices.getDisplayMedia({
       video: { frameRate: { ideal: fpsVal() } },
-      audio: audioOnly || loopbackSelected(),
-      systemAudio: 'include'
+      // The synthetic hmp-loopback entry is not a getUserMedia audioinput.  It
+      // means that the chooser must return the system-audio track from the
+      // display stream.  Keep this boolean true even when the video is going
+      // to come from a camera (camera video + display audio).
+      audio: !!(audioOnly || loopbackSelected()),
+      systemAudio: 'include',
+      windowAudio: 'system'
     });
+  }
+
+  function liveAudioTracks(stream) {
+    return stream?.getAudioTracks().filter(t => t.readyState !== 'ended') || [];
+  }
+
+  // Select the source explicitly.  In camera + loopback mode the display
+  // stream is stored in micStream and its video track must never reach the
+  // recorder; in screen mode the display stream is capStream.  For ordinary
+  // microphone recording both streams may contribute audio.
+  function recordingAudioTracks(kind) {
+    const streams = loopbackSelected()
+      ? (kind === 'screen' ? [capStream] : [micStream])
+      : [capStream, micStream];
+    const tracks = [];
+    for (const stream of streams) for (const track of liveAudioTracks(stream)) {
+      if (!tracks.includes(track)) tracks.push(track);
+    }
+    return tracks;
   }
 
   async function acquire(kind, screenRequest) {
@@ -538,7 +562,8 @@
 
   // Two or more audio sources (computer audio + microphone) go through an AudioContext into one track.
   function mixAudio(tracks) {
-    if (!audioCtx) return tracks[0];
+    if (tracks.length < 2) return tracks[0] || null;
+    if (!audioCtx) return tracks[0] || null;
     const dest = audioCtx.createMediaStreamDestination();
     tracks.forEach(t => audioCtx.createMediaStreamSource(new MediaStream([t])).connect(dest));
     return dest.stream.getAudioTracks()[0];
@@ -633,7 +658,7 @@
       if (rect.x === 0 && rect.y === 0 && rect.w === L.vw && rect.h === L.vh) rect = null;
     }
 
-    if (loopbackSelected() && !((kind === 'screen' ? capStream : micStream)?.getAudioTracks().length)) {
+    if (loopbackSelected() && !recordingAudioTracks(kind).length) {
       state = 'idle';
       const recordSilent = window.confirm(
         'The selected screen share did not provide system audio.\n\n' +
@@ -663,11 +688,12 @@
 
     try {
       const vTrack = rect ? startCrop(rect, fpsVal()) : capStream.getVideoTracks()[0];
-      const aTracks = loopbackSelected()
-        ? (kind === 'screen' ? capStream : micStream).getAudioTracks()
-        : [...capStream.getAudioTracks(), ...(micStream ? micStream.getAudioTracks() : [])];
-      const aTrack = aTracks.length > 1 ? mixAudio(aTracks) : (aTracks[0] || null);
+      const aTracks = recordingAudioTracks(kind);
+      const aTrack = mixAudio(aTracks);
       outStream = new MediaStream(aTrack ? [vTrack, aTrack] : [vTrack]);
+      if (loopbackSelected() && !outStream.getAudioTracks().length) {
+        throw new Error('The selected display did not provide a live system-audio track.');
+      }
       const W = rect ? rect.w : (L ? L.vw : 1280), H = rect ? rect.h : (L ? L.vh : 720);
       const bps = clamp(Math.round(W * H * fpsVal() * (BITS_PER_PIXEL[ui.quality.value] || 0.08)), 300000, 40000000);
       recorder = makeRecorder(outStream, fmt.mime, bps);
