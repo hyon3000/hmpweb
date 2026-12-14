@@ -111,15 +111,42 @@ async function open(file,signal){
   const p=relative-chunk;
   return rgb(b,p);
  }
- async function render({x,y,w,h,cols,rows},abort){
+ async function render({x,y,w,h,cols,rows,quality='final'},abort){
   if(!Number.isInteger(cols)||!Number.isInteger(rows)||cols<1||rows<1||cols*rows>1024*1024)throw Error('Viewport too large');
   const rgba=new Uint8ClampedArray(cols*rows*4);
   // Approximate each output pixel's source footprint with a bounded,
   // stratified area average. This suppresses point-sample aliasing in dense
   // images while keeping only three running channel sums in working memory.
   const shrinkX=w/cols, shrinkY=h/rows;
-  const samplesX=shrinkX>2?Math.min(16,Math.ceil(shrinkX/8)):1;
-  const samplesY=shrinkY>2?Math.min(16,Math.ceil(shrinkY/8)):1;
+  // The first pass must become visible quickly even for a 40k-wide source.
+  // It is deliberately one bounded source sample per output pixel; the
+  // second pass replaces it with a small area average.  Neither pass stores
+  // the source image or an unbounded intermediate buffer.
+  // Two-by-two is the bounded quality/performance floor for the full-size
+  // publication: use a bounded 4-by-4 stratified area sample for the
+  // refined preview and background tiles. Keeping both passes identical
+  // prevents a visible quality seam while the grid is being filled.
+  const samplesX=quality==='preview'?1:(shrinkX>2?Math.min(4,Math.ceil(shrinkX/32)):1);
+  const samplesY=quality==='preview'?1:(shrinkY>2?Math.min(4,Math.ceil(shrinkY/32)):1);
+  // A viewport usually touches thousands of two-row TIFF strips. Reusing
+  // decoded blocks for the current output row avoids re-reading the same
+  // compressed strip once per sample while keeping the working set bounded.
+  const rowBlocks=new Map();
+  // Loading a compressed strip is asynchronous, but reading its pixels is
+  // deliberately synchronous. An async function per sample made a 4x4
+  // average create millions of Promise continuations for a single viewport.
+  async function ensureBlock(idx,ty){
+   let a=rowBlocks.get(idx);
+   if(!a){const base=await val(offsetTag,idx),length=await val(countTag,idx);a=await tile(idx,base,length,ty);rowBlocks.set(idx,a);if(rowBlocks.size>64)rowBlocks.delete(rowBlocks.keys().next().value);}
+   return a;
+  }
+  function sampleBlock(a,ix,iy,tx,ty){
+   const p=((iy-ty*th)*tw+(ix-tx*tw))*pixelBytes;
+   if(p<0||p+pixelBytes>a.length)return null;
+   const v=new DataView(a.buffer,a.byteOffset,a.byteLength),get=c=>bits===8?v.getUint8(p+c):Math.round(v.getUint16(p+c*2,le)/257);
+   if(channels===3)return [get(0),get(1),get(2)];
+   let z=get(0);if(photo===0)z=255-z;return [z,z,z];
+  }
   for(let j=0;j<rows;j++){
    abort?.throwIfAborted();
    for(let i=0;i<cols;i++){
@@ -129,7 +156,9 @@ async function open(file,signal){
      const ix=Math.floor(x+(i+(sx+.5)/samplesX)*w/cols),
        iy2=Math.floor(y+(j+(sy+.5)/samplesY)*h/rows);
      if(ix<0||iy2<0||ix>=width||iy2>=height)continue;
-     const rgb=await pixel(ix,iy2);red+=rgb[0];green+=rgb[1];blue+=rgb[2];count++;
+     const tx=Math.floor(ix/tw),ty=Math.floor(iy2/th),idx=ty*across+tx;
+     const a=await ensureBlock(idx,ty);
+     const rgb=sampleBlock(a,ix,iy2,tx,ty);if(rgb){red+=rgb[0];green+=rgb[1];blue+=rgb[2];count++;}
     }
     if(count){rgba[p]=Math.round(red/count);rgba[p+1]=Math.round(green/count);rgba[p+2]=Math.round(blue/count);rgba[p+3]=255;}
    }
@@ -460,12 +489,48 @@ g.HMPViewportTIFF={open};
             ctx.clearRect(0,0,cv.width,cv.height); paint();
             const cell=256;
             try {
+                // Do not make the first visible frame wait for a viewport-sized
+                // grid.  A 128x128 whole-view pass touches at most 16,384
+                // source samples and is enough to give immediate orientation
+                // even when the source has 40,000 x 30,131 pixels.  It is
+                // drawn scaled to the canvas first; the old frame remains the
+                // fallback while this bounded preview is being read.
+                const pw=Math.min(128,cv.width),ph=Math.min(128,cv.height);
+                const quick=await info.render({...rect,cols:pw,rows:ph,quality:'preview'},sig);
+                if(sig.aborted||id!==revision||lifetime.signal.aborted)return;
+                const qcv=document.createElement('canvas');qcv.width=pw;qcv.height=ph;
+                qcv.getContext('2d').putImageData(new ImageData(quick,pw,ph),0,0);
+                ctx.imageSmoothingEnabled=true;
+                ctx.drawImage(qcv,0,0,cv.width,cv.height);
+                // The completed preview is also a valid frame to reuse during
+                // wheel/pan requests. It is deliberately bounded by canvas
+                // dimensions, never by source dimensions.
+                tmp.width=cv.width;tmp.height=cv.height;tc.clearRect(0,0,cv.width,cv.height);tc.drawImage(cv,0,0);
+                preview=rect;
+                // Before starting the full-resolution grid, replace the
+                // one-sample image with a bounded 4x4 whole-view pass. This
+                // removes the visible salt-and-pepper preview over the entire
+                // viewport, so unfinished 8x8 tiles never expose black or a
+                // radically different image around the tile being refined.
+                const rw=Math.min(256,cv.width),rh=Math.min(256,cv.height);
+                const refined=await info.render({...rect,cols:rw,rows:rh,quality:'preview-refine'},sig);
+                if(sig.aborted||id!==revision||lifetime.signal.aborted)return;
+                const rcv=document.createElement('canvas');rcv.width=rw;rcv.height=rh;
+                rcv.getContext('2d').putImageData(new ImageData(refined,rw,rh),0,0);
+                ctx.drawImage(rcv,0,0,cv.width,cv.height);
+                tmp.width=cv.width;tmp.height=cv.height;tc.clearRect(0,0,cv.width,cv.height);tc.drawImage(cv,0,0);
+                const cells=[];
                 for(let top=0;top<cv.height;top+=cell) for(let left=0;left<cv.width;left+=cell){
-                    sig.throwIfAborted(); if(id!==revision)return;
                     const tw=Math.min(cell,cv.width-left),th=Math.min(cell,cv.height-top);
-                    const rgba=await info.render({x:x+left/scale,y:y+top/scale,w:tw/scale,h:th/scale,cols:tw,rows:th},sig);
+                    cells.push({left,top,tw,th,args:{x:x+left/scale,y:y+top/scale,w:tw/scale,h:th/scale,cols:tw,rows:th}});
+                }
+                // Refine one bounded tile at a time. The preview above means
+                // this work can never block the first frame.
+                for(const c of cells){
+                    sig.throwIfAborted(); if(id!==revision)return;
+                    const rgba=await info.render(c.args,sig);
                     if(sig.aborted||id!==revision||lifetime.signal.aborted)return;
-                    ctx.putImageData(new ImageData(rgba,tw,th),left,top);
+                    ctx.putImageData(new ImageData(rgba,c.tw,c.th),c.left,c.top);
                 }
                 if(sig.aborted||id!==revision)return;
                 tmp.width=cv.width;tmp.height=cv.height;tc.clearRect(0,0,cv.width,cv.height);tc.drawImage(cv,0,0);
