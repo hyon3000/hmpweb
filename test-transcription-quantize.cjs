@@ -2,7 +2,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const html = fs.readFileSync(require('node:path').join(__dirname, 'index_dev2.html'), 'utf8');
+const html = fs.readFileSync(process.env.HMP_TRANSCRIPTION_TEST_HTML ||
+  require('node:path').join(__dirname, 'index_dev2.html'), 'utf8');
 const functionAt = html.indexOf('function hmpQuantize');
 const keyAt = html.lastIndexOf('"reverse-worker.js":"', functionAt);
 assert.notEqual(functionAt, -1, 'embedded reverse worker contains quantizer');
@@ -15,7 +16,7 @@ assert.ok(next, 'reverse worker source has a following worker boundary');
 const worker = Function('return "' + html.slice(valueStart, next.index) + '"')();
 const qStart = worker.indexOf('function hmpQuantize');
 const qEnd = worker.indexOf('\n\nfunction quantizeTranscription', qStart);
-const eStart = worker.indexOf('function encodeMidi', qEnd);
+const eStart = worker.indexOf('function projectDetectedNotes', qEnd);
 const eEnd = worker.indexOf('\nasync function transcribe', eStart);
 assert.ok(qStart >= 0 && qEnd > qStart && eStart > qEnd && eEnd > eStart, 'extracts actual quantizer and MIDI encoder');
 
@@ -69,4 +70,43 @@ const at = pitch => ensemble.notes.find(n => n.pitch === pitch).ta;
 assert.equal(at(60), at(64), 'chord pitches keep a shared onset');
 assert.equal(at(60), at(36), 'drum hit stays aligned with the chord attack');
 assert.ok(at(62) > at(60), 'later melody attack is preserved');
+{
+  const attacks = [
+    note(.021, 60, { end: .0212 }),
+    note(.13, 67),
+    note(.131, 67, { velocity: undefined }),
+    note(.39, 69),
+    note(1.74, 72),
+  ];
+  const delayedBeats = [.062, .562, 1.092, 1.552, 2.091, 2.582, 3.1];
+  const timed = hmpQuantize(attacks, { beats: delayedBeats }, 4, { grid: 1 });
+  capturedTracks.length = 0;
+  encodeMidi(attacks, timed);
+  const tempo = capturedTracks[0].filter(e => e[2][0] === 255 && e[2][1] === 81);
+  function secondsAt(target) {
+    let previous = 0, seconds = 0, micros = 500000;
+    for (const [tick, , bytes] of tempo) {
+      if (tick > target) break;
+      seconds += (tick - previous) * micros / 480e6;
+      previous = tick;
+      micros = bytes[3] * 65536 + bytes[4] * 256 + bytes[5];
+    }
+    return seconds + (target - previous) * micros / 480e6;
+  }
+  const actual = capturedTracks.slice(1).flat().filter(e => e[2][0] >> 4 === 9);
+  assert.equal(actual.length, 4, 'same-pitch duplicates within 15 ms collapse once');
+  for (const [tick, , bytes] of actual) {
+    const source = attacks.find(n => n.pitch === bytes[1]);
+    assert.ok(Math.abs(secondsAt(tick) - source.start) < .001,
+      'playback start has less than 1 ms error on the emitted tempo map');
+  }
+  const shortOn = actual.find(e => e[2][1] === 60);
+  const shortOff = capturedTracks.slice(1).flat().find(e => e[2][0] >> 4 === 8 && e[2][1] === 60);
+  assert.ok(shortOff[0] > shortOn[0], 'note shorter than one tick still has an audible start');
+  capturedTracks.length = 0;
+  const weakDuplicate = [note(.25, 71, { velocity: 0 }), note(.26, 71, { velocity: undefined })];
+  encodeMidi(weakDuplicate, timed);
+  assert.ok(capturedTracks.slice(1).flat().find(e => e[2][0] >> 4 === 9)[2][2] > 1,
+    'merging missing and zero velocities uses confidence');
+}
 console.log('transcription quantizer/encoder regressions passed');
