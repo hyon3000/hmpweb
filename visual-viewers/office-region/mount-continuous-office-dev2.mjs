@@ -17,6 +17,7 @@ function shell(container,label){
 
 export async function mountContinuousOfficeDev2(file,container,{kind='docx',sheetPart,sharedPart,signal}={}){
   signal?.throwIfAborted();
+  if(kind==='pptx'){try{const {mountPptxPages}=await import('./mount-pptx-pages-dev2.mjs');return await mountPptxPages(file,container,{signal});}catch(e){if(signal?.aborted||e.name==='AbortError')throw e;console.warn('Native slide layout unavailable; using existing bounded preview:',e.message);}}
   const pdfjs=await import('../vendor/pdfjs/build/pdf.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc=new URL('../vendor/pdfjs/build/pdf.worker.mjs',import.meta.url).href;
   const ui=shell(container,`${file.name} · continuous scroll`);

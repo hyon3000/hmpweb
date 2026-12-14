@@ -372,6 +372,13 @@ function getMidiCacheBytes(){return normalizeMidiCacheMiB(globalThis.__hmpMidiCa
 })();
 const hmpForcedCodecs=new WeakMap();
 globalThis.hmpVisualViewers ??= new Map();
+// Dev2 bounded document page paths. Register after the outer viewer completes.
+const hmpDev2PageMounts = new Map([
+    ['hwpx', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-hwpx-window-dev2.mjs')).mountHwpxWindow(file, container, opts)],
+    ['pptx', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-continuous-office-dev2.mjs')).mountContinuousOfficeDev2(file, container, {...opts, kind: 'pptx'})]
+]);
+for (const [extension, mount] of hmpDev2PageMounts) globalThis.hmpVisualViewers.set(extension, mount);
+globalThis.hmpViewersReady?.then(() => { for (const [extension, mount] of hmpDev2PageMounts) globalThis.hmpVisualViewers.set(extension, mount); });
 function hmpVisualMountFor(file) {
     const extension = /\.([^.]+)$/.exec(file.name)?.[1].toLowerCase();
     const mount = globalThis.hmpVisualViewers.get(extension);

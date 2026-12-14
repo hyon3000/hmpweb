@@ -16,7 +16,7 @@ function zipBlob(entries,max){let offset=0,centralBytes=0;const body=[],central=
 function serializer(){const ns=new Map([['http://www.w3.org/XML/1998/namespace','xml'],[HP,'hp'],[HS,'hs'],[HH,'hh']]);const used=new Map([...ns].map(([u,p])=>[p,u]));
  function q(uri,local){if(!uri)return local;let p=ns.get(uri);if(!p){p='hmpns'+ns.size;ns.set(uri,p);used.set(p,uri)}return p+':'+local}
  function captureScope(scope){for(let s=scope;s;s=Object.getPrototypeOf(s))for(const [p,u] of Object.entries(s)){if(!p||p==='xml'||p==='xmlns')continue;if(!used.has(p)){used.set(p,u);if(!ns.has(u))ns.set(u,p)}}}
- return {captureScope,tag(t){if(t.type==='text')return esc(t.text);const n=q(t.uri,t.local);if(t.type==='end')return `</${n}>`;return `<${n}${(t.attributes??[]).map(a=>` ${q(a.uri,a.local)}="${esc(a.value)}"`).join('')}>`},declarations(){return [...used].filter(([p])=>p!=='xml').map(([p,u])=>` xmlns:${p}="${esc(u)}"`).join('')}};
+ return {captureScope,tag(t){if(t.type==='text')return esc(t.text);const n=q(t.uri,t.local);if(t.type==='end')return `</${n}>`;return `<${n}${(t.attributes??[]).map(a=>{const v=t.uri===HP&&t.local==='cellSz'&&a.local==='height'&&!a.uri&&/^\d+$/.test(a.value)&&Number(a.value)>0x7fffffff&&Number(a.value)<=0xffffffff?'0':a.value;return ` ${q(a.uri,a.local)}="${esc(v)}"`}).join('')}>`},declarations(){return [...used].filter(([p])=>p!=='xml').map(([p,u])=>` xmlns:${p}="${esc(u)}"`).join('')}};
 }
 // Per-request bounded metadata: larger manifests use the existing text fallback rather than exhausting RAM.
 export async function buildHwpxWindow(file,section,first,{signal,count=32,maxPackage=HWPX_WINDOW_LIMIT,maxExpanded=48*1048576}={}){
@@ -33,7 +33,7 @@ export async function buildHwpxWindow(file,section,first,{signal,count=32,maxPac
  await scan(root,t=>{if(t.type!=='start'||t.uri.replace(/\/$/,'')!==OPF.replace(/\/$/,''))return;if(t.local==='item'){const id=attr(t,null,'id'),href=attr(t,null,'href');check(id&&href&&!manifest.has(id)&&manifest.size<MAX_PARTS,'HWPX manifest budget');const attributes=t.attributes??[];metadataBytes+=attributes.reduce((n,a)=>n+a.qname.length+a.value.length+32,0);check(metadataBytes<=XML_LIMIT,'HWPX manifest byte budget');manifest.set(id,{id,href,attributes})}else if(t.local==='itemref'){check(spine.length<MAX_PARTS,'HWPX spine budget');spine.push(attr(t,null,'idref'))}});
  const sections=spine.map(id=>manifest.get(id)).filter(x=>x&&/(?:^|\/)section[^/]*\.xml$/i.test(x.href));check(section<=sections.length,'HWPX section not found');const selected=sections[section-1],header=[...manifest.values()].find(x=>/(?:^|\/)header\.xml$/i.test(x.href));check(header,'HWPX header missing');
  async function path(item){const a=resolvePart('',item.href),b=resolvePart(root,item.href),found=await zip.find([...new Set([a,b])]);check(found.size===1,'Missing or ambiguous HWPX dependency');return found.keys().next().value}
- const secPath=await path(selected),headerPath=await path(header);const ser=serializer(),fragments=[];let index=0,seenNext=false,active=false,current=[],currentBytes=0,retained=0,secProps=[],propDepth=-1,firstRunDepth=-1,firstRunAttrs=null,firstParaAttrs=null,colDepth=-1,firstCol=[],rootSeen=false;
+ const secPath=await path(selected),headerPath=await path(header);const ser=serializer(),fragments=[];let index=0,seenNext=false,active=false,current=[],currentBytes=0,retained=0,secProps=[],propDepth=-1,firstRunDepth=-1,firstRunAttrs=null,firstParaAttrs=null,colDepth=-1,firstCol=[],rootSeen=false,controlOrder=[];
  function push(a,s){a.push(s)}
  function collectRefs(t,set=refs){if(t.type==='start')for(const a of t.attributes??[])if(/binary.*ref/i.test(a.local)&&manifest.has(a.value))set.add(a.value)}
  await scan(secPath,t=>{
@@ -42,8 +42,8 @@ export async function buildHwpxWindow(file,section,first,{signal,count=32,maxPac
   if(t.type==='start'&&t.depth===1){check(t.uri===HP&&t.local==='p','Unsupported top-level HWPX item');index++;if(index>first+count-1){seenNext=true;return false}active=index>=first;current=[];currentBytes=0;if(index===1)firstParaAttrs=t.attributes??[];}
   if(index===1){
    if(t.type==='start'&&t.depth===2&&t.uri===HP&&t.local==='run'&&firstRunDepth<0){firstRunDepth=2;firstRunAttrs=t.attributes??[]}
-   if(t.type==='start'&&t.uri===HP&&t.local==='secPr'&&propDepth<0)propDepth=t.depth;
-   if(t.type==='start'&&t.uri===HP&&t.local==='colPr'&&colDepth<0)colDepth=t.depth;
+   if(t.type==='start'&&t.uri===HP&&t.local==='secPr'&&t.depth===3&&!secProps.length){propDepth=t.depth;controlOrder.push('section');}
+   if(t.type==='start'&&t.uri===HP&&t.local==='colPr'&&t.depth===4&&!firstCol.length){colDepth=t.depth;controlOrder.push('column');}
    if(propDepth>=0){push(secProps,ser.tag(t));collectRefs(t);if(t.type==='end'&&t.depth===propDepth)propDepth=-1;}
    if(colDepth>=0){push(firstCol,ser.tag(t));if(t.type==='end'&&t.depth===colDepth)colDepth=-1;}
    check(secProps.reduce((n,s)=>n+s.length,0)<=262144&&firstCol.reduce((n,s)=>n+s.length,0)<=32768,'HWPX section properties budget');
@@ -53,16 +53,12 @@ export async function buildHwpxWindow(file,section,first,{signal,count=32,maxPac
  },{onCheckpoint(t,cp){if(t.depth===1&&t.local==='p'&&index===0)ser.captureScope(cp().scope)}});
  check(rootSeen&&fragments.length,'HWPX paragraph range is empty');const last=first+fragments.length-1;
  // Supply section and column geometry for a later window, without duplicating earlier body text.
- // A sliced window still needs the section properties, but they must retain
- // their original HWPX hierarchy.  secPr is inside a run; colPr is a sibling
- // control of that run.  Putting ctrl inside run makes rHWP's layout state
- // invalid (and, on later pages, can trap in WASM as `unreachable executed`),
- // while also shifting table/text origins.
+ // Preserve the original order of section properties and column controls,
+ // both children of hp:run in the source. Do not put hp:ctrl under hp:p.
  if(first>1&&(secProps.length||firstCol.length)){
   const p=fragments[0],at=p.indexOf('>')+1;check(at>0,'HWPX paragraph wrapper');
-  const sectionRun=secProps.length?`<hp:run${xmlAttrs((firstRunAttrs??[]).filter(a=>!a.uri))}>${secProps.join('')}</hp:run>`:'';
-  const columnCtrl=firstCol.length?`<hp:ctrl>${firstCol.join('')}</hp:ctrl>`:'';
-  fragments[0]=p.slice(0,at)+sectionRun+columnCtrl+p.slice(at);
+  const sectionRun=`<hp:run${xmlAttrs((firstRunAttrs??[]).filter(a=>!a.uri))}>${controlOrder.map(k=>k==='section'?secProps.join(''):`<hp:ctrl>${firstCol.join('')}</hp:ctrl>`).join('')}</hp:run>`;
+  fragments[0]=p.slice(0,at)+sectionRun+p.slice(at);
  }
  const secXml=`<?xml version="1.0" encoding="UTF-8"?><hs:sec${ser.declarations()}>${fragments.join('')}</hs:sec>`;
  // HWPX header is shared, but its section count must match the isolated package.
