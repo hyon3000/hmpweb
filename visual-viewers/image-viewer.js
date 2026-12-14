@@ -114,14 +114,24 @@ async function open(file,signal){
  async function render({x,y,w,h,cols,rows},abort){
   if(!Number.isInteger(cols)||!Number.isInteger(rows)||cols<1||rows<1||cols*rows>1024*1024)throw Error('Viewport too large');
   const rgba=new Uint8ClampedArray(cols*rows*4);
+  // Approximate each output pixel's source footprint with a bounded,
+  // stratified area average. This suppresses point-sample aliasing in dense
+  // images while keeping only three running channel sums in working memory.
+  const shrinkX=w/cols, shrinkY=h/rows;
+  const samplesX=shrinkX>2?Math.min(16,Math.ceil(shrinkX/8)):1;
+  const samplesY=shrinkY>2?Math.min(16,Math.ceil(shrinkY/8)):1;
   for(let j=0;j<rows;j++){
    abort?.throwIfAborted();
-   const iy=Math.floor(y+(j+.5)*h/rows);
    for(let i=0;i<cols;i++){
     abort?.throwIfAborted();
-    const ix=Math.floor(x+(i+.5)*w/cols),p=(j*cols+i)*4;
-    if(ix<0||iy<0||ix>=width||iy>=height)continue;
-    const rgb=await pixel(ix,iy);rgba.set(rgb,p);rgba[p+3]=255;
+    const p=(j*cols+i)*4;let red=0,green=0,blue=0,count=0;
+    for(let sy=0;sy<samplesY;sy++)for(let sx=0;sx<samplesX;sx++){
+     const ix=Math.floor(x+(i+(sx+.5)/samplesX)*w/cols),
+       iy2=Math.floor(y+(j+(sy+.5)/samplesY)*h/rows);
+     if(ix<0||iy2<0||ix>=width||iy2>=height)continue;
+     const rgb=await pixel(ix,iy2);red+=rgb[0];green+=rgb[1];blue+=rgb[2];count++;
+    }
+    if(count){rgba[p]=Math.round(red/count);rgba[p+1]=Math.round(green/count);rgba[p+2]=Math.round(blue/count);rgba[p+3]=255;}
    }
   }
   return rgba;
