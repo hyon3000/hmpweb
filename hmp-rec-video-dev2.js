@@ -103,8 +103,46 @@
     const mime = C.pickMime(MIMES);
     if (!mime) return null;
     const base = mime.split(';')[0];
-    return { mime, base, ext: base === 'video/mp4' ? 'mp4' : 'webm' };
+    return { mime, base, ext: base === 'video/mp4' ? 'mp4' : 'webm', convert: base !== 'video/mp4' };
   };
+
+  async function convertWebmToMp4(file) {
+    if (!navigator.storage?.getDirectory)
+      throw Error('MP4 conversion needs browser private file storage (OPFS).');
+    const get = async (path, type, expected) => {
+      const response = await fetch(new URL(path, location.href));
+      if (!response.ok) throw Error('FFmpeg file unavailable: ' + path);
+      const bytes = await response.arrayBuffer();
+      const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(x => x.toString(16).padStart(2, '0')).join('');
+      if (digest !== expected) throw Error('FFmpeg file integrity check failed: ' + path);
+      return new Blob([bytes], { type });
+    };
+    const core = {
+      js: await get('ffmpeg/ffmpeg-core.js', 'text/javascript', '5b797173e07352d7d04c0f51afed47d2e39962bbff7f1cb07193b084ae55dc94'),
+      wasm: await get('ffmpeg/ffmpeg-core.wasm', 'application/wasm', '9f57947a5bd530d8f00c5b3f2cb2a3492faa7e5d823315342d6a8656d0a6b7b7'),
+    };
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('hmp-save-as', { create: true });
+    const name = 'stage-' + Date.now() + '-' + crypto.randomUUID() + '.mp4';
+    const target = await dir.getFileHandle(name, { create: true });
+    const worker = new Worker(new URL('hmp-save-as-worker.js', location.href));
+    let completed = false;
+    try {
+      const meta = await new Promise((resolve, reject) => {
+        worker.onmessage = ({ data }) => data.error ? reject(Error(data.error)) : data.size ? resolve(data) : data.stage && say(data.stage);
+        worker.onerror = e => reject(Error(e.message || 'MP4 encoder failed.'));
+        worker.postMessage({ file, kind: 'video', ext: 'mp4', core, target });
+      });
+      const converted = await target.getFile();
+      if (converted.size !== meta.size || !converted.size) throw Error('MP4 output is incomplete.');
+      const result = new File([converted], file.name.replace(/\.webm$/i, '.mp4'), { type: 'video/mp4' });
+      completed = true;
+      return result;
+    } finally {
+      worker.terminate();
+      // Keep successful OPFS outputs alive: File snapshots feed downloads and the recording playlist.
+      if (!completed) await dir.removeEntry(name).catch(() => {});
+    }
+  }
   // Friendly English text for a failed capture. what = 'camera' | 'microphone' | 'screen' (+ combined forms).
   function explain(e, what) {
     const n = (e && e.name) || '';
@@ -598,7 +636,8 @@
     if (!fmt) { state = 'idle'; say(MSG_NO_RECORDER); updateUI(); return false; }
     try {
       sink = await C.createSink({ suggestedName: 'video-' + C.stamp() + '.' + fmt.ext, mime: fmt.base, ext: fmt.ext,
-        description: 'Video recording', skipPicker: background, onWarn: say });
+        description: 'Video recording', skipPicker: background || fmt.convert, requireStreaming: fmt.convert, deferDownload: fmt.convert, onWarn: say });
+      if (fmt.convert) sink.convert = true;
     } catch (e) {
       state = 'idle';
       say(e && e.name === 'AbortError' ? 'No save location was chosen, so nothing was recorded. Press Start recording to try again.' : C.friendlyError(e, 'the video file'));
@@ -636,7 +675,7 @@
     state = 'recording';
     showTime();
     say(fmt.ext === 'mp4' ? 'Recording MP4. Press Stop when you are finished.' :
-      'MP4 recording is unavailable in this browser; recording WebM instead. Press Stop when you are finished.');
+      'Recording locally; MP4 will be prepared when you stop. Press Stop when you are finished.');
     updateUI();
     return true;
   }
@@ -685,15 +724,31 @@
     updateUI();
   }
 
+  async function prepareRecordingResult(s, r) {
+      if (s.convert) {
+        try {
+          say('Converting the recording to MP4 locally…');
+          const mp4 = await convertWebmToMp4(r.file);
+          C.download(mp4);
+          try { await r.cleanup?.(); } catch { /* best-effort cleanup of the intermediate recording */ }
+          r.file = mp4; r.name = mp4.name; r.size = mp4.size; r.where = 'download';
+        } catch (error) {
+          C.download(r.file);
+          say('MP4 conversion failed; the original WebM was saved. ' + (error?.message || ''));
+        }
+      }
+      return r;
+  }
+
   async function finishSink(s, note) {
     try {
-      const r = await s.finish();
+      const r = await prepareRecordingResult(s, await s.finish());
       held = null;
       lastResult = r;
       try { globalThis.HMPRecAudioHost?.addRecording(r.file); } catch (e) { console.warn('[rec-video] playlist', e); }
       showResult(r);
       const pre = failNote || note;
-      say(pre ? pre + ' The part recorded so far is saved.' : 'Done. Your video is saved.');
+      if (!s.convert || r.file.type === 'video/mp4') say(pre ? pre + ' The part recorded so far is saved.' : 'Done. Your video is saved.');
     } catch (e) {
       held = s;
       say(saveMsg(e));
@@ -706,12 +761,12 @@
     const s = held;
     if (!s) return;
     try {
-      const r = await s.finish();
+      const r = await prepareRecordingResult(s, await s.finish());
       held = null;
       lastResult = r;
       try { globalThis.HMPRecAudioHost?.addRecording(r.file); } catch (e) { console.warn('[rec-video] playlist', e); }
       showResult(r);
-      say('Saved. Your video is on this computer.');
+      if (!s.convert || r.file.type === 'video/mp4') say('Saved. Your video is on this computer.');
     } catch (e) {
       say(saveMsg(e));
       throw e;

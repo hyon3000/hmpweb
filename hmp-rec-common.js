@@ -42,7 +42,7 @@
         const dir = await navigator.storage.getDirectory(), fh = await dir.getFileHandle('hmp-rec-' + stamp() + '-' + Math.random().toString(36).slice(2, 6), { create: true });
         const w = typeof fh.createWritable === 'function' ? await fh.createWritable() : null;
         if (w) return { where: 'browser', name, write: async c => { await w.write(c); size += c.size ?? c.byteLength ?? 0; },
-          finish: async () => { await w.close(); const f = await fh.getFile(); const file = new File([f], name, { type: mime }); download(file); return { file, name, size: file.size, where: 'download' }; },
+          finish: async () => { await w.close(); const f = await fh.getFile(); const file = new File([f], name, { type: mime }); if (!opts.deferDownload) download(file); return { file, name, size: file.size, where: opts.deferDownload ? 'browser' : 'download', cleanup: opts.deferDownload ? () => dir.removeEntry(fh.name) : undefined }; },
           abort: async () => { try { await w.abort(); } catch {} } };
       } catch { /* fall through */ }
     }
