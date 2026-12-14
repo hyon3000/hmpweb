@@ -2,7 +2,7 @@
 
 *An O(1) media processor for every ultra-huge media file*
 
-**Black MIDI on real musical staves — 100+ million notes, in your browser, no installation.**
+**Huge music, audio, video, documents and images — in your browser, with no installation.**
 
 [**▶ Launch HMP Web**](https://hyon3000.github.io/hmpweb/) · [Original HMP / HFBMP](https://github.com/hyon3000/hmp) · [Report an issue](https://github.com/hyon3000/hmpweb/issues)
 
@@ -12,12 +12,12 @@
 
 HMP (huge media player) Web is the browser-based successor to HFBMP (later HMP). It is one application with four parts:
 
-1. **High-density MIDI player** — plays Black MIDI files too dense for real-time synthesis, with a sheet view and a 3D falling-note view.
+1. **Huge MIDI player** — plays ordinary MIDI and extremely dense Black MIDI files, with a sheet view and a 3D falling-note view.
 2. **Audio/media player** — plays audio and video with a spectrogram, FFT equalizer, effects, playlist and subtitles.
 3. **Audio → MIDI transcription** — estimates MIDI notes from a recording, with optional lyrics recognition.
 4. **Sheet music (score)** — engraves MIDI on ordinary five-line staves and exports them as A4 PDF.
 
-HMP doesn't try to synthesize every MIDI event in real time. It renders PCM audio ahead of playback, which lets it play Black MIDI files too dense for any real-time synthesizer.
+HMP is a general huge-media workspace, not a Black MIDI-only player. For MIDI, it renders PCM audio ahead of playback, which lets it handle ordinary files as well as Black MIDI files too dense for real-time synthesis.
 
 ## Project showcase
 
@@ -53,9 +53,9 @@ The media editor combines video, audio and still-image clips on a timeline with 
 
 ![HMP media editor](assets/project-showcase/media-editor.png)
 
-## Black MIDI — as sheet music
+## Huge MIDI — including Black MIDI — as sheet music
 
-![113 million-note Black MIDI rendered as sheet music](black-midi-sheet.png)
+![113 million-note Black MIDI, a huge-MIDI case, rendered as sheet music](black-midi-sheet.png)
 
 *Last Brutal Sister Flandre S — 113,547,979 notes, 515 tracks, played and engraved in the browser.*
 
@@ -145,7 +145,7 @@ Some screenshots are from earlier builds (v62), so the current interface may dif
 
 | Type | Formats |
 |-|-|
-| MIDI | Standard MIDI files, including Black MIDI files with over 100 million notes |
+| MIDI | Standard MIDI files, including huge/Black MIDI files with over 100 million notes |
 | Audio | MP3, WAV, OGG, Opus, FLAC, M4A, AAC, AIFF, WMA, and any other non-MIDI audio your browser decodes (any non-MIDI audio is treated as "mp3" in this project's terms) |
 | Video | Anything the browser decodes; FFmpeg.wasm fallback for other codecs |
 | Subtitles | LRC, SMI, SRT, VTT, ASS, SSA (matched by filename) |
