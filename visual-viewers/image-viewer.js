@@ -512,7 +512,8 @@ g.HMPViewportTIFF={open};
                 // removes the visible salt-and-pepper preview over the entire
                 // viewport, so unfinished 8x8 tiles never expose black or a
                 // radically different image around the tile being refined.
-                const rw=Math.min(256,cv.width),rh=Math.min(256,cv.height);
+                const previewScale=Math.min(1,256/Math.max(cv.width,cv.height));
+                const rw=Math.max(1,Math.round(cv.width*previewScale)),rh=Math.max(1,Math.round(cv.height*previewScale));
                 const refined=await info.render({...rect,cols:rw,rows:rh,quality:'preview-refine'},sig);
                 if(sig.aborted||id!==revision||lifetime.signal.aborted)return;
                 const rcv=document.createElement('canvas');rcv.width=rw;rcv.height=rh;
