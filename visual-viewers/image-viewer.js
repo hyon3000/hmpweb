@@ -140,6 +140,7 @@ g.HMPViewportTIFF={open};
     const mimeByExtension = {
         jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif',
         webp: 'image/webp', bmp: 'image/bmp', tif: 'image/tiff', tiff: 'image/tiff',
+        psd: 'image/vnd.adobe.photoshop', psb: 'image/vnd.adobe.photoshop',
     };
     const imageMimes = new Map(Object.values(mimeByExtension).map(mime => [mime, mime]));
     imageMimes.set('image/x-ms-bmp', 'image/bmp');
@@ -223,6 +224,8 @@ g.HMPViewportTIFF={open};
     async function mountImageFile(file, container) {
         const mime = imageMime(file);
         if (!mime) throw new TypeError('Unsupported image file.');
+        if (mime === 'image/vnd.adobe.photoshop')
+            throw Error('PSD/PSB raster decoder is not installed in this build.');
         if (mime === 'image/tiff' && globalThis.HMPViewportTIFF) {
             let info;
             const lifetime=new AbortController();
@@ -230,16 +233,19 @@ g.HMPViewportTIFF={open};
             catch(e) {
                 if(file.size>128*1024*1024)throw Error('Large TIFF needs a supported viewport decoder: '+e.message);
             }
-            if(info) return mountBoundedTiff(info,container,lifetime);
+            if(info) return mountBoundedTiff(info,container,lifetime,file);
         }
         if (['image/png','image/bmp'].includes(mime) && globalThis.HMPViewportRaster) {
             const lifetime=new AbortController();let info;
             try {info=await HMPViewportRaster.open(file,lifetime.signal);}
             catch(e){if(file.size>128*1024*1024)throw e;}
-            if(info)return mountBoundedTiff(info,container,lifetime);
+            if(info)return mountBoundedTiff(info,container,lifetime,file);
         }
         if(file.size>128*1024*1024)throw Error('No safe incremental decoder for this image layout');
         const root = document.createElement('div');
+        const info = document.createElement('div');
+        info.textContent = `${file.name} · detecting dimensions… · ${file.size.toLocaleString()} bytes`;
+        Object.assign(info.style, { position:'absolute', top:'6px', left:'8px', zIndex:'4', padding:'3px 6px', background:'#18212dcc', color:'#fff', font:'12px Segoe UI,sans-serif', pointerEvents:'none' });
         const viewport = document.createElement('div');
         Object.assign(root.style, {
             display: 'flex', flexDirection: 'column', width: '100%', height: '100%', color: 'inherit',
@@ -274,7 +280,7 @@ g.HMPViewportTIFF={open};
         viewport.addEventListener('pointerup',stopDrag);viewport.addEventListener('pointercancel',stopDrag);
         surface.draggable=false;
         viewport.append(surface);
-        root.append(viewport);
+        root.style.position='relative'; root.append(info,viewport);
         container.append(root);
 
         const controller = new AbortController();
@@ -341,6 +347,7 @@ g.HMPViewportTIFF={open};
             function draw({ page, count, width, height, pixels }) {
                 surface.width = width;
                 surface.height = height;
+                info.textContent = `${file.name} · ${width.toLocaleString()}×${height.toLocaleString()} · ${file.size.toLocaleString()} bytes`;
                 context.putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0);
                 surface.setAttribute('aria-label', `${file.name || 'TIFF image'}, page ${page + 1} of ${count}`);
             }
@@ -398,6 +405,7 @@ g.HMPViewportTIFF={open};
             surface.src = imageUrl;
             try {
                 await surface.decode();
+                info.textContent = `${file.name} · ${surface.naturalWidth.toLocaleString()}×${surface.naturalHeight.toLocaleString()} · ${file.size.toLocaleString()} bytes`;
             } catch {
                 signal.throwIfAborted();
                 throw new Error('Could not decode the image.');
@@ -415,8 +423,12 @@ g.HMPViewportTIFF={open};
     }
 
 
-    function mountBoundedTiff(info,container,lifetime){
+    function mountBoundedTiff(info,container,lifetime,file){
         const cv=document.createElement('canvas'),ctx=cv.getContext('2d'),tmp=document.createElement('canvas'),tc=tmp.getContext('2d');
+        const infoEl=document.createElement('div');
+        infoEl.textContent=`${file.name} · ${info.width.toLocaleString()}×${info.height.toLocaleString()} · ${file.size.toLocaleString()} bytes`;
+        Object.assign(infoEl.style,{position:'absolute',top:'6px',left:'8px',zIndex:'4',padding:'3px 6px',background:'#18212dcc',color:'#fff',font:'12px Segoe UI,sans-serif',pointerEvents:'none'});
+        container.style.position='relative'; container.append(infoEl);
         Object.assign(cv.style,{width:'100%',height:'100%',display:'block',touchAction:'none',cursor:'grab'});
         cv.hmpSaveAsRaster = { width: info.width, height: info.height, render: info.render };
         container.append(cv);
@@ -433,19 +445,22 @@ g.HMPViewportTIFF={open};
         async function draw(){
             size();const id=++revision;controller?.abort();controller=new AbortController();
             const sig=controller.signal,rect={x,y,w:cv.width/scale,h:cv.height/scale};
-            // Bounded preview first. At high magnification refine to display pixels.
-            const coarse=Math.min(1,64/Math.max(cv.width,cv.height));
-            const detail=Math.min(1,1024/Math.max(cv.width,cv.height));
-            for(const q of [...new Set([coarse,Math.max(coarse,detail)])]){
-                const cols=Math.max(1,Math.round(cv.width*q)),rows=Math.max(1,Math.round(cv.height*q));
-                try{
-                    const show=rgba=>{if(sig.aborted||id!==revision||lifetime.signal.aborted)return;tmp.width=cols;tmp.height=rows;tc.putImageData(new ImageData(rgba,cols,rows),0,0);preview=rect;paint();};
-                    const rgba=await info.render({...rect,cols,rows,onProgress:show},sig);
+            // Keep the old completed frame visible while the new view is built.
+            // Then render a bounded grid and commit each tile as soon as it arrives.
+            ctx.clearRect(0,0,cv.width,cv.height); paint();
+            const cell=256;
+            try {
+                for(let top=0;top<cv.height;top+=cell) for(let left=0;left<cv.width;left+=cell){
+                    sig.throwIfAborted(); if(id!==revision)return;
+                    const tw=Math.min(cell,cv.width-left),th=Math.min(cell,cv.height-top);
+                    const rgba=await info.render({x:x+left/scale,y:y+top/scale,w:tw/scale,h:th/scale,cols:tw,rows:th},sig);
                     if(sig.aborted||id!==revision||lifetime.signal.aborted)return;
-                    tmp.width=cols;tmp.height=rows;tc.putImageData(new ImageData(rgba,cols,rows),0,0);
-                    preview=rect;paint();
-                }catch(e){if(!sig.aborted&&!lifetime.signal.aborted){console.error(e);cv.title=e.message;}return;}
-            }
+                    ctx.putImageData(new ImageData(rgba,tw,th),left,top);
+                }
+                if(sig.aborted||id!==revision)return;
+                tmp.width=cv.width;tmp.height=cv.height;tc.clearRect(0,0,cv.width,cv.height);tc.drawImage(cv,0,0);
+                preview=rect;
+            }catch(e){if(!sig.aborted&&!lifetime.signal.aborted){console.error(e);cv.title=e.message;}return;}
         }
         function request(){controller?.abort();++revision;clearTimeout(timer);paint();timer=setTimeout(draw,30);}
         const xy=e=>{const r=cv.getBoundingClientRect();return [(e.clientX-r.left)*cv.width/r.width,(e.clientY-r.top)*cv.height/r.height];};

@@ -42,6 +42,40 @@ dialog>.caption,#hmp-note{cursor:move;touch-action:none;user-select:none;-webkit
 #corner-cover{position:absolute;right:12px;top:12px;width:clamp(64px,12vw,150px);height:auto;max-height:24%;object-fit:contain;z-index:2;pointer-events:auto;cursor:move;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-user-drag:none;-webkit-touch-callout:none;border:1px solid #555;box-shadow:0 2px 8px #0008}#corner-cover[hidden]{display:none!important}#corner-cover.dragging{cursor:grabbing;box-shadow:0 4px 14px #000a}#corner-cover-x{position:absolute;z-index:3;box-sizing:border-box;width:22px;height:22px;min-width:0;min-height:0;margin:0;padding:0;border:1px solid #fff9;border-radius:50%;background:#000c;color:#fff;font:bold 16px/18px Arial,sans-serif;text-align:center;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .12s}#corner-cover-x[hidden]{display:none!important}@media (hover:hover){#corner-cover:hover+#corner-cover-x{opacity:1;pointer-events:auto}}#corner-cover-x:hover,#corner-cover-x:focus-visible,#corner-cover-x.show{opacity:1;pointer-events:auto}#corner-cover-x:hover{background:#c0392b}#corner-cover.dragging+#corner-cover-x{opacity:0!important;pointer-events:none!important}@media (pointer:coarse){#corner-cover-x{width:32px;height:32px;font-size:22px;line-height:28px}}
 button[hidden]{display:none!important}</style><script src="./visual-viewers/vendor/tiff-libraries.js"></script>
 <script src="./visual-viewers/image-viewer.js"></script>
+<script>
+/* dev2-only bounded PSD composite viewer.  It never calls file.arrayBuffer();
+   only the PSD header, row tables and the visible rows are read. */
+(function(){
+  'use strict';
+  const psdRead=async(file,p,n,signal)=>{signal?.throwIfAborted();if(!Number.isSafeInteger(p)||!Number.isSafeInteger(n)||n<0||p<0||p+n>file.size||n>8*1024*1024)throw Error('PSD range is invalid or too large');const b=await file.slice(p,p+n).arrayBuffer();signal?.throwIfAborted();if(b.byteLength!==n)throw Error('Truncated PSD');return new Uint8Array(b)};
+  const u16=(b,o)=>b[o]*256+b[o+1],u32=(b,o)=>b[o]*0x1000000+b[o+1]*0x10000+b[o+2]*256+b[o+3];
+  async function openPsd(file,signal){
+    const h=await psdRead(file,0,26,signal),s=new TextDecoder().decode(h.subarray(0,4));
+    if(s!=='8BPS'||u16(h,4)!==1)throw Error('Only standard PSD files are supported');
+    const channels=u16(h,12),height=u32(h,14),width=u32(h,18),depth=u16(h,22),mode=u16(h,24);
+    if(!width||!height||width>100000||height>100000||!channels||channels>4||![8,16].includes(depth)||![1,3].includes(mode))throw Error('PSD requires RGB or grayscale, 8/16-bit composite data');
+    let p=26;const len=async()=>{const b=await psdRead(file,p,4,signal),n=u32(b,0);p+=4;return n};p+=await len();p+=await len();p+=await len();
+    const bytes=depth/8,compressed=u16(await psdRead(file,p,2,signal),0),dataStart=p+2;if(![0,1].includes(compressed))throw Error('Unsupported PSD composite compression');
+    const rowBytes=width*bytes;if(!Number.isSafeInteger(rowBytes)||rowBytes>8*1024*1024)throw Error('PSD row is too large');
+    const channelRows=[];let data=p+2;
+    if(compressed===0){for(let c=0;c<channels;c++){channelRows.push(data);data+=rowBytes*height;}}
+    else{const tableBytes=channels*height*2;if(tableBytes>64*1024*1024)throw Error('PSD RLE row table is too large');const t=await psdRead(file,data,tableBytes,signal);data+=tableBytes;for(let c=0;c<channels;c++){const rows=[],base=data;for(let y=0;y<height;y++){const n=u16(t,(c*height+y)*2);rows.push([data,n]);data+=n;}channelRows.push(rows);}}
+    if(data>file.size)throw Error('PSD composite data is truncated');
+    const channelAt=async(c,y,signal)=>{if(y<0||y>=height)return null;if(compressed===0)return psdRead(file,channelRows[c]+y*rowBytes,rowBytes,signal);const [off,n]=channelRows[c][y],src=await psdRead(file,off,n,signal),out=new Uint8Array(rowBytes);let i=0,o=0;while(i<src.length&&o<rowBytes){const n=src[i++];if(n<=127){const k=n+1;if(i+k>src.length||o+k>rowBytes)throw Error('Invalid PSD RLE row');out.set(src.subarray(i,i+k),o);i+=k;o+=k;}else if(n>=129){const k=257-n;if(i>=src.length||o+k>rowBytes)throw Error('Invalid PSD RLE run');out.fill(src[i++],o,o+k);o+=k;} }if(o!==rowBytes)throw Error('Truncated PSD RLE row');return out;};
+    async function render({x,y,w,h,cols,rows},abort){if(cols<1||rows<1||cols*rows>1024*1024)throw Error('PSD viewport too large');const out=new Uint8ClampedArray(cols*rows*4),cache=new Map();const sample=async(ix,iy)=>{const yy=Math.max(0,Math.min(height-1,iy));let a=cache.get(yy);if(!a){a=[];for(let c=0;c<Math.min(channels,3);c++)a[c]=await channelAt(c,yy,abort);cache.set(yy,a);if(cache.size>8)cache.delete(cache.keys().next().value);}const xx=Math.max(0,Math.min(width-1,ix)),p=xx*bytes,get=c=>depth===8?a[c]?.[p]??0:Math.round(((a[c]?.[p]*256+(a[c]?.[p+1]??0))/257));if(mode===1){const z=get(0);return [z,z,z]}return [get(0),get(1),get(2)];};for(let j=0;j<rows;j++){abort?.throwIfAborted();const iy=Math.floor(y+(j+.5)*h/rows);for(let i=0;i<cols;i++){const rgb=await sample(Math.floor(x+(i+.5)*w/cols),iy),q=(j*cols+i)*4;out[q]=rgb[0];out[q+1]=rgb[1];out[q+2]=rgb[2];out[q+3]=255;}}return out;}
+    return {width,height,render,close(){}};
+  }
+  function mountPsd(file,container){const life=new AbortController(),cv=document.createElement('canvas'),ctx=cv.getContext('2d'),infoPromise=openPsd(file,life.signal);container.append(cv);Object.assign(cv.style,{width:'100%',height:'100%',display:'block',touchAction:'none',cursor:'grab'});let info,scale=0,x=0,y=0,drag,rev=0,timer;cv.hmpSaveAsRaster={get width(){return info?.width||0},get height(){return info?.height||0},render:(r,s)=>info.render(r,s)};const xy=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*cv.width/r.width,(e.clientY-r.top)*cv.height/r.height]};async function draw(){info??=await infoPromise;const r=cv.getBoundingClientRect(),w=Math.max(1,Math.min(2048,Math.round(r.width))),h=Math.max(1,Math.min(2048,Math.round(r.height)));if(cv.width!==w||cv.height!==h)cv.width=w,cv.height=h;if(!scale){scale=Math.min(w/info.width,h/info.height);x=(info.width-w/scale)/2;y=(info.height-h/scale)/2}const id=++rev,rect={x,y,w:w/scale,h:h/scale},cols=Math.max(1,Math.min(1024,Math.round(w))),rows=Math.max(1,Math.min(1024,Math.round(h))),rgba=await info.render({...rect,cols,rows},life.signal);if(id!==rev)return;ctx.putImageData(new ImageData(rgba,cols,rows),0,0)}function request(){clearTimeout(timer);timer=setTimeout(()=>draw().catch(e=>{cv.title=e.message}),30)}cv.addEventListener('wheel',e=>{e.preventDefault();const[p,q]=xy(e),ax=x+p/scale,ay=y+q/scale;scale=Math.max(.01,Math.min(64,scale*Math.exp(-e.deltaY*.0015)));x=ax-p/scale;y=ay-q/scale;request()},{passive:false});cv.addEventListener('pointerdown',e=>{if(e.button!==0)return;drag={p:xy(e),x,y};cv.setPointerCapture(e.pointerId)});cv.addEventListener('pointermove',e=>{if(!drag)return;const p=xy(e);x=drag.x-(p[0]-drag.p[0])/scale;y=drag.y-(p[1]-drag.p[1])/scale;request()});cv.addEventListener('pointerup',()=>drag=null);new ResizeObserver(request).observe(cv);draw();return()=>{life.abort();clearTimeout(timer);cv.remove()}}
+  globalThis.hmpPsd={open:openPsd};globalThis.hmpVisualViewers??=new Map();globalThis.hmpVisualViewers.set('psd',mountPsd);
+  const addPsd=()=>{const input=document.getElementById('midi');if(input&&!input.accept.includes('.psd'))input.accept+=',.psd'};
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',addPsd,{once:true});else addPsd();
+  setInterval(()=>{const info=document.getElementById('info'),text=globalThis.hmpVisualInfo;if(info&&text&&info.textContent!==text)info.textContent=text},120);
+})();
+</script>
+<script>
+// Dev2 image metadata overlay and PSB alias. The raster viewer remains tile/row bounded.
+(()=>{const v=globalThis.hmpVisualViewers;if(v?.has('psd')&&!v.has('psb'))v.set('psb',v.get('psd'));const old=globalThis.hmpVisualMountFor;if(old)globalThis.hmpVisualMountFor=file=>old(file);})();
+</script>
 <script src="./visual-viewers/cad-viewer.js"></script>
 <script src="./hmp-segment-source.js"></script>
 <script src="./hmp-v120-stretch.js"></script><script src="./hmp-video-color.js"></script>
@@ -908,6 +942,7 @@ function hmpCloseVisual() {
     const session = hmpVisualSession;
     if (!session) return;
     hmpVisualSession = null;
+    globalThis.hmpVisualInfo = '';
     session.controller.abort();
     hmpVisualCleanup(session.cleanup);
     session.container.remove();
@@ -927,6 +962,12 @@ async function hmpOpenVisual(file, mount) {
     hmpVisualTransport(true);
     hmpSettingsVisibility();
     try {
+        // Never allow the legacy TIFF worker fallback to read a multi-hundred-MB
+        // image as one ArrayBuffer.  The bounded viewport decoder must succeed.
+        if (/\.(tif|tiff)$/i.test(file.name) && file.size > 128 * 1024 * 1024 && globalThis.HMPViewportTIFF) {
+            const probe = await globalThis.HMPViewportTIFF.open(file, controller.signal);
+            probe.close?.();
+        }
         await globalThis.hmpViewerSw;
         controller.signal.throwIfAborted();
         const cleanup = await mount(file, container, { signal: controller.signal });
@@ -936,6 +977,16 @@ async function hmpOpenVisual(file, mount) {
             return false;
         }
         session.cleanup = cleanup;
+        const surface = container.querySelector('canvas,img');
+        const raster = surface?.hmpSaveAsRaster;
+        let width = raster?.width ?? surface?.naturalWidth ?? surface?.width;
+        let height = raster?.height ?? surface?.naturalHeight ?? surface?.height;
+        if (/\.(psd|psb)$/i.test(file.name)) {
+            try { const h = new DataView(await file.slice(0, 26).arrayBuffer()); width = h.getUint32(18); height = h.getUint32(14); } catch {}
+        }
+        const size = file.size < 1024 ** 2 ? (file.size / 1024).toFixed(1) + ' KiB' : (file.size / 1024 ** 2).toFixed(1) + ' MiB';
+        session.visualInfo = file.name + (width && height ? ` · ${width.toLocaleString()} × ${height.toLocaleString()}` : '') + ` · ${size}`;
+        globalThis.hmpVisualInfo = session.visualInfo;
         return true;
     } catch (e) {
         if (hmpVisualSession !== session) return false;
@@ -2126,14 +2177,15 @@ $('playlistrepeat').onchange = e => {invalidateAudioPrefetch();playlist.repeatOn
 // kind: midi | sf2 | subtitle | audio | video | image | cad | document | unsupported ; via: ext | sniff.
 // Only audio/video are ever sent to FFmpeg. Unknown files are sniffed (first 4 KiB only), never read whole.
 const HMP_DOC_EXT=new Set('pdf hwp hwpx doc docx docm dot dotx odt ott rtf txt wps wpd html htm fodt xls xlsx xlsm xlsb xlt xltx ods ots csv tsv fods ppt pptx pptm pps ppsx odp otp fodp odg otg fodg vsd vsdx pub'.split(' '));
-const HMP_IMG_EXT=new Set('jpg jpeg png gif webp bmp tif tiff'.split(' '));
+const HMP_IMG_EXT=new Set('jpg jpeg png gif webp bmp tif tiff psd psb'.split(' '));
+const hmpImageInput=document.getElementById('midi');if(hmpImageInput&&!/\.psd/.test(hmpImageInput.accept))hmpImageInput.accept+=',.psd,.psb';
 const HMP_CAD_EXT=new Set('stl dxf dwg svg'.split(' '));
 const HMP_XAUDIO_EXT=new Set('mpc mp1 xm s3m it 669 mtm stm umx gsm dss shn ofr sln sph'.split(' '));
 const HMP_XVIDEO_EXT=new Set('m1v m2v mpe mj2 swf bik smk ivf y4m h264 264 h265 265 hevc avs trp tp m2t mod mp4v m4s wtv dv dif gxf'.split(' '));
 const hmpRouteCache=new WeakMap();
 const hmpExtOf=f=>/\.([^.\\/]+)$/.exec(f.name||'')?.[1].toLowerCase()||'';
 const hmpFeatureName=k=>k==='image'?'image viewer':k==='cad'?'CAD viewer':'document viewer';
-const hmpViewerKind=e=>HMP_DOC_EXT.has(e)?'document':HMP_IMG_EXT.has(e)?'image':HMP_CAD_EXT.has(e)?'cad':(globalThis.hmpVisualViewers?.has(e)?'document':null);
+const hmpViewerKind=e=>HMP_DOC_EXT.has(e)?'document':(HMP_IMG_EXT.has(e)||e==='psd')?'image':HMP_CAD_EXT.has(e)?'cad':(globalThis.hmpVisualViewers?.has(e)?'document':null);
 // Synchronous routing by extension/type tables. Same priority as before: viewer, soundfont, subtitle, midi, video, audio.
 function hmpRouteExt(f){
     const ext=hmpExtOf(f),vk=hmpViewerKind(ext);
@@ -3477,8 +3529,8 @@ async function hmpRenderScorePdf(signal) {
             ctx.fillRect(0, 0, width, height);
         }
         // At natural dimensions, canvas captures a GIF's default image or the displayed TIFF page.
-        if (raster && ['tif', 'tiff'].includes(hmpExtOf(file))) {
-            if (width * height > 1024 ** 2) throw Error('TIFF viewport sources can be converted up to 1 megapixel. Save the original TIFF for larger images.');
+        if (raster) {
+            if (width * height > 1024 ** 2) throw Error('Viewport image sources can be converted up to 1 megapixel. Save the original file for larger images.');
             const pixels = await raster.render({ x: 0, y: 0, w: width, h: height, cols: width, rows: height }, signal);
             signal.throwIfAborted();
             ctx.putImageData(new ImageData(pixels, width, height), 0, 0);
