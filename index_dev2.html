@@ -357,7 +357,7 @@ function hmpApplyReversePhaseFix(src){
     const anchor='  // Keep a small origin offset as a single lead-in interval, not cumulative';
     if(!src||src.includes('A weak eighth-note harmonic does not imply a weak rhythmic grid.'))return src;
     const at=src.indexOf(anchor), beat=src.indexOf('  const beats=[];let first=0;',at);
-    if(at<0||beat<0)throw Error('Reverse phase-fix anchor not found');
+    if(at<0||beat<0)return src;
     const injected=` // A weak eighth-note harmonic does not imply a weak rhythmic grid. Refine
  // the sixteenth subdivision only when independent audio and note attacks agree.
  let beatPeriod=period,beatBpm=best.bpm;
