@@ -58,8 +58,8 @@ document.addEventListener('DOMContentLoaded',()=>{
     const tokens=el.dataset.media?.split(/\s+/)||[];
     if(!tokens.includes('image')) el.dataset.media=(el.dataset.media+' image').trim();
   });
-  document.title='HMP Web v170 — huge media player';
-  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v170 — huge media player';
+  document.title='HMP Web v171 — huge media player';
+  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v171 — huge media player';
   if(location.protocol==='file:' && 'showDirectoryPicker' in window) hmpOfferLocalStorageV2();
 });
 const HMP_STORAGE_FILES_TO_MATERIALIZE=[
