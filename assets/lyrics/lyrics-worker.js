@@ -26,6 +26,114 @@
 
 const SR = 16000;
 
+// HMP v193: these are the official self-contained Q4 ONNX files (not LFS pointers).
+const HMP_WHISPER_CACHE = 'hmp-whisper-verified-v194';
+const HMP_WHISPER_Q4 = Object.freeze({
+  'encoder_model_q4.onnx': { size:424942775, sha256:'7e64b20dd7b556cb7a2c1c65d9fbf31af985323c006f993d2a9dd10083547d78' },
+  'decoder_model_merged_q4.onnx': { size:334147222, sha256:'8b933ac24074a24a1635084d06a4ed37e387ef22d980f184a5fc27418e9ceeb8' }
+});
+const hmpModelName = url => String(url).split(/[?#]/)[0].split('/').pop();
+const hmpHex = bytes => Array.from(bytes.subarray(0,16),x=>x.toString(16).padStart(2,'0')).join(' ');
+const hmpModelSources = new Map();
+const hmpRejectedModelSources = new Map();
+function hmpModelSpec(url) { const name=hmpModelName(url); return Object.hasOwn(HMP_WHISPER_Q4,name)?HMP_WHISPER_Q4[name]:undefined; }
+async function hmpVerifyBytes(bytes, spec, label) {
+  if (!(bytes instanceof Uint8Array) || bytes.byteLength !== spec.size)
+    throw new Error('Invalid ONNX length: '+label+'; expected '+spec.size+', got '+(bytes?.byteLength??'unknown')+'; first16='+ (bytes instanceof Uint8Array?hmpHex(bytes):'?'));
+  if (!globalThis.crypto?.subtle) throw new Error('ONNX integrity verification requires a secure context (HTTPS).');
+  const hash = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
+  if(hash!==spec.sha256) throw new Error('ONNX SHA-256 mismatch: '+label+'; got '+hash+'; first16='+hmpHex(bytes));
+}
+// Called by the vendored loader on the exact bytes passed to ORT, before cache write.
+globalThis.__hmpWhisperValidateModel = async (name, bytes, info) => {
+  const spec=hmpModelSpec(name);
+  if(!spec) return;
+  const label=(info?.cached?'cache: ': '')+(hmpModelSources.get(hmpModelName(name))||info?.url||name);
+  await hmpVerifyBytes(bytes,spec,label);
+  log('Verified ONNX '+hmpModelName(name)+' ('+bytes.byteLength+' bytes; '+(info?.cached?'cache':'network')+')');
+};
+// A bad full download must not be retried against the same source indefinitely.
+globalThis.__hmpWhisperRetryModel = (name,url) => {
+  if(!hmpModelSpec(name)) return false;
+  const key=hmpModelName(name), failed=hmpModelSources.get(key);
+  if(!failed) return false;
+  let rejected=hmpRejectedModelSources.get(key);
+  if(!rejected) hmpRejectedModelSources.set(key,rejected=new Set());
+  rejected.add(failed);
+  const remaining=hmpWhisperSources(url).some(s=>!rejected.has(s));
+  if(remaining) log('Retrying '+key+' from alternate binary source after integrity/read failure.');
+  return remaining;
+};
+function hmpWhisperSources(url) {
+  const u=new URL(url);
+  // Only rewrite the known storage repo. Other hosts (e.g. a local test server) are left alone.
+  if(u.hostname==='raw.githubusercontent.com' && u.pathname.startsWith('/hyon3000/hmpweb_storage/main/')) {
+    const tail=u.pathname.slice('/hyon3000/hmpweb_storage/main/'.length);
+    return [
+      'https://media.githubusercontent.com/media/hyon3000/hmpweb_storage/main/'+tail+u.search,
+      'https://huggingface.co/'+tail+u.search
+    ];
+  }
+  return [url];
+}
+async function hmpWhisperFetch(fetcher,input,init) {
+  const url=String(input?.url||input), spec=hmpModelSpec(url);
+  if(!spec) return fetcher(input,init);
+  const attempts=[];
+  const requestHeaders=new Headers(init?.headers||input?.headers);
+  const range=requestHeaders.get('range');
+  for(const source of hmpWhisperSources(url)) {
+    if(hmpRejectedModelSources.get(hmpModelName(url))?.has(source)) continue;
+    let res, reader;
+    try {
+      // Bypass browser HTTP cache, while Transformers' verified Cache API remains enabled.
+      res=await fetcher(source,{...init,cache:'no-store'});
+      const lengthHeader=res.headers.get('content-length'), length=lengthHeader===null?null:Number(lengthHeader);
+      if(range && res.status===206) {
+        const total=Number((res.headers.get('content-range')||'').split('/').pop());
+        if(total!==spec.size) throw Error('invalid Content-Range '+res.headers.get('content-range'));
+        return res;
+      }
+      if(res.status!==200) throw Error('HTTP '+res.status);
+      const encoding=res.headers.get('content-encoding');
+      if(!res.body) throw Error('missing response body');
+      // Check a small prefix; never decode a model binary as text.
+      reader=res.body.getReader();
+      const first=await reader.read();
+      const prefix=first.value||new Uint8Array();
+      const starts=pattern=>prefix.length>=pattern.length&&pattern.every((v,i)=>prefix[i]===v);
+      const pointer=starts([118,101,114,115,105,111,110,32,104,116,116,112]); // "version http"
+      if(first.done||pointer||prefix[0]===60 || ((encoding===null||encoding==='identity')&&length!==null&&length!==spec.size))
+        throw Error('not a complete ONNX: length='+length+'; first16='+hmpHex(prefix));
+      // Replay the prefix without buffering the entire file a second time.
+      let seen=prefix.length;
+      if(seen>spec.size) throw Error('response exceeds expected model length');
+      const body=new ReadableStream({
+        start(c){if(prefix.length)c.enqueue(prefix);},
+        async pull(c){try{
+          const part=await reader.read();
+          if(part.done){if(seen!==spec.size)throw Error('truncated ONNX: '+seen+' / '+spec.size+' bytes');c.close();}
+          else {seen+=part.value.length;if(seen>spec.size)throw Error('oversized ONNX: '+seen+' / '+spec.size+' bytes');c.enqueue(part.value);}
+        }catch(e){try{await reader.cancel();}catch(_){}c.error(e);}},
+        cancel(reason){return reader.cancel(reason);}
+      });
+      const headers=new Headers(res.headers);
+      headers.delete('content-encoding'); headers.set('content-length',String(spec.size));
+      hmpModelSources.set(hmpModelName(url),source);
+      fetchedBytes+=spec.size; fetchedFiles[hmpModelName(url)]=spec.size;
+      log('ONNX source '+source+' HTTP '+res.status+' first16='+hmpHex(prefix));
+      return new Response(body,{status:200,headers});
+    } catch(e) {
+      attempts.push(source+': '+e.message);
+      try { if(reader) await reader.cancel(); else if(res?.body) await res.body.cancel(); } catch(_){}
+      log('ONNX source rejected: '+attempts[attempts.length-1]);
+      if(init?.signal?.aborted) throw e;
+    }
+  }
+  throw Error('Whisper ONNX download failed ('+hmpModelName(url)+'): '+attempts.join(' | '));
+}
+
+
 /* ----------------------------------------------------------------------------------------------- *
  * defaults (every key can be overridden through run opts)
  * ----------------------------------------------------------------------------------------------- */
@@ -139,12 +247,12 @@ async function doInit(m) {
     env.allowLocalModels = false;
     if (cfg.remoteHost) {
       env.remoteHost = cfg.remoteHost;
-      env.remotePathTemplate = cfg.remotePathTemplate || '{model}/resolve/{revision}/{path}';
+      env.remotePathTemplate = cfg.remotePathTemplate || '{model}/resolve/{revision}/';
     }
     env.useBrowserCache = true;
     // Keep this cache namespace separate from v191/v192, which could contain
     // responses produced while the storage URL template was malformed.
-    env.cacheKey = 'transformers-cache-v193';
+    env.cacheKey = HMP_WHISPER_CACHE;
     if (cfg.ortUrl) env.useWasmCache = false;      // external ORT loads its own mjs/wasm from the absolute urls below
     // vendored ORT wasm: absolute URLs (a Blob worker cannot resolve relative ones)
     const base = cfg.wasmBase.endsWith('/') ? cfg.wasmBase : cfg.wasmBase + '/';
@@ -152,17 +260,10 @@ async function doInit(m) {
     env.backends.onnx.wasm.wasmPaths = { mjs: base + wf.mjs, wasm: base + wf.wasm };
     env.backends.onnx.wasm.numThreads = cfg.numThreads || (device === 'wasm' ? Math.max(1, Math.min(4, self.navigator && navigator.hardwareConcurrency || 2)) : 1);
     env.backends.onnx.wasm.proxy = false;
-    // count the bytes that really go over the network (cache hits do not pass through fetch)
-    const f0 = env.fetch;
-    if (f0) env.fetch = async (input, init) => {
-      const url = String(input && input.url ? input.url : input);
-      const res = await f0(input, init);
-      if (/huggingface\.co/.test(url) && res.ok) {
-        const n = +res.headers.get('content-length') || 0;
-        fetchedBytes += n; fetchedFiles[url.split('/').slice(-1)[0].split('?')[0]] = n;
-      }
-      return res;
-    };
+    // Validate actual model downloads and allow fallback to the official source.
+    const f0 = env.fetch || globalThis.fetch.bind(globalThis);
+    env.fetch = (input, init) => hmpWhisperFetch(f0, input, init);
+
   }
   cfg.device = device; cfg.dtype = dtype;
   loadedInfo = {

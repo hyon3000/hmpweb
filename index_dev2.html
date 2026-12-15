@@ -219,7 +219,7 @@ async function hmpOfferLocalStorageV2(){
 <body><dialog id="dlg-recording" aria-labelledby="recording-host-title"><div class="caption"><span id="recording-host-title">Recording</span><button id="recording-host-close" data-close aria-label="Close">×</button></div><div class="dialogbody"><div id="recording-chooser"><p>Choose what to record:</p><div class="tool-actions"><button type="button" data-recording-tool="rec-audio">Record audio</button><button type="button" data-recording-tool="rec-video">Record video</button><button type="button" data-recording-tool="photo">Take photo</button></div></div><div id="recording-panels"></div></div></dialog>
 <header class="titlebar"><span class="appicon">♫</span><span>HMP Web v191 — huge media player</span><button id="fullscreen" title="Full screen" aria-label="Full screen">□</button></header>
 <nav class="menubar" aria-label="Main menu">
-<details class="menu"><summary><u>F</u>ile</summary><div class="popup"><label class="file-command" for="midi">Open… <kbd>Ctrl+O</kbd></label><label class="file-command" for="music-folder">Open Folder…</label><button id="file-save-as" type="button">Save As…</button><button id="make-mr" hidden>Make MR (remove vocals)…</button><button id="fileplaylist" data-dialog="playlist" aria-haspopup="dialog" aria-controls="playlist">Playlist…</button><hr><label>Recent <select id="recent"><option value="">Select</option></select></label><button id="clearrecent">Clear All</button><hr><details class="tools-group" id="tools-group"><summary>Tools ▸</summary><div class="tools-items"><details class="tools-group" id="tools-transcribe"><summary>Transcribe audio to new MIDI / lyrics…</summary><div class="tools-items"><label class="file-command" for="reverse-recording">Transcribe Audio to MIDI…</label><label class="file-command" for="voice-recording">Transcribe speech / lyrics…</label><button id="save-lrc" hidden>Save transcription (.lrc)…</button><button id="save-smi" hidden>Save transcription (.smi)…</button><button id="save-txt" hidden>Save transcription (.txt)…</button></div></details><button id="tool-recording" data-tool="recording" aria-haspopup="dialog" aria-controls="dlg-recording">Recording…</button><button id="tool-media-editor" data-tool="media-editor" aria-haspopup="dialog" aria-controls="dlg-media-editor">Media editor&hellip;</button></div></details><hr><button data-dialog="metadata">File Information…</button></div></details>
+<details class="menu"><summary><u>F</u>ile</summary><div class="popup"><label class="file-command" for="midi">Open… <kbd>Ctrl+O</kbd></label><label class="file-command" for="music-folder">Open Folder…</label><button id="file-save-as" type="button">Save As…</button><button id="make-mr" hidden>Make MR (remove vocals)…</button><button id="fileplaylist" data-dialog="playlist" aria-haspopup="dialog" aria-controls="playlist">Playlist…</button><hr><label>Recent <select id="recent"><option value="">Select</option></select></label><button id="clearrecent">Clear All</button><hr><details class="tools-group" id="tools-group"><summary>Tools ▸</summary><div class="tools-items"><details class="tools-group" id="tools-transcribe"><summary>Transcribe</summary><div class="tools-items"><label class="file-command" for="reverse-recording">Transcribe MIDI/lyrics</label><label class="file-command" for="voice-recording">Transcribe Speech</label><button id="save-lrc" hidden>Save transcription (.lrc)…</button><button id="save-smi" hidden>Save transcription (.smi)…</button><button id="save-txt" hidden>Save transcription (.txt)…</button></div></details><button id="tool-recording" data-tool="recording" aria-haspopup="dialog" aria-controls="dlg-recording">Recording…</button><button id="tool-media-editor" data-tool="media-editor" aria-haspopup="dialog" aria-controls="dlg-media-editor">Media editor&hellip;</button></div></details><hr><button data-dialog="metadata">File Information…</button></div></details>
 <details class="menu" id="play-menu"><summary><u>P</u>lay</summary><div class="popup"><button data-key="KeyP">Play <kbd>1</kbd></button><button data-key="KeyA">Pause <kbd>2</kbd></button><button data-click="stop">Stop <kbd>3</kbd></button><button data-click="replay">Replay <kbd>4</kbd></button><hr><button data-key="ArrowUp">Volume Up <kbd>5</kbd></button><button data-key="ArrowDown">Volume Down <kbd>6</kbd></button><button data-click="forward">Skip Forward <kbd>7</kbd></button><button data-click="back">Skip Back <kbd>8</kbd></button><hr><button data-key="Digit9">Pitch Up <kbd>9</kbd></button><button data-key="Digit0">Pitch Down <kbd>0</kbd></button><button data-key="Minus">Speed Up <kbd>-</kbd></button><button data-key="Equal">Speed Down <kbd>=</kbd></button><hr><button id="bookmark-add">Add Bookmark</button><button data-dialog="bookmarks">Bookmarks…</button><hr><button data-click="resetplay">Reset</button><button data-dialog="playsettings" data-media="playback">Settings… <kbd>Tab</kbd></button></div></details>
 <details class="menu" data-media-group><summary><u>S</u>ettings</summary><div class="popup"><label class="file-command" data-media="midi" for="bg" id="bg-command" hidden>Load background Image…</label><button data-dialog="graphic" data-media="midi audio video cad">Graphic… <kbd>G</kbd></button><hr data-media="midi audio video"><button data-dialog="settings" data-media="midi audio video">Settings…</button></div></details>
 <details class="menu"><summary><u>H</u>elp</summary><div class="popup"><button data-dialog="guide">View User Guide</button><a href="https://github.com/hyon3000/hmp" target="_blank" rel="noopener">Visit developer's site</a></div></details>
@@ -2936,12 +2936,10 @@ const hmpLyricsUI = (() => {
   const saves = ['lrc','smi','txt'].map(f => [f, $('save-'+f)]);
   let result = null, voiceOnly = false;
   try { box.checked = localStorage.getItem('hmp.transcribeLyrics') === '1'; const l = localStorage.getItem('hmp.lyricsLanguage'); if (l && Array.from(lang.options).some(o => o.value === l)) lang.value = l; } catch { }
-  try { const f = localStorage.getItem('hmp.lyricsFormat'); if (['lrc','smi','txt'].includes(f)) format.value = f; } catch {}
   try { sep.checked=localStorage.getItem('hmp.lyricsSeparate')==='1'; } catch {}
   sep.onchange=()=>{try{localStorage.setItem('hmp.lyricsSeparate',sep.checked?'1':'0');}catch{}};
   const defaultNote = note.textContent;
   const sync = () => { langRow.style.display = formatRow.style.display = sepRow.style.display = note.style.display = voiceOnly || box.checked ? '' : 'none'; $('lyrics-checkbox-row').hidden = voiceOnly; note.textContent = voiceOnly ? 'Speech recognition runs locally. First use downloads the speech model. Select a file format and language, then start.' : defaultNote; };
-  format.onchange = () => { try { localStorage.setItem('hmp.lyricsFormat', format.value); } catch {} };
   box.onchange = () => { try { localStorage.setItem('hmp.transcribeLyrics', box.checked ? '1' : '0'); } catch { } sync(); };
   lang.onchange = () => { try { localStorage.setItem('hmp.lyricsLanguage', lang.value); } catch { } };
   sync();
@@ -2960,15 +2958,16 @@ const hmpLyricsUI = (() => {
   return {
     toast,
     lock(on) { box.disabled = lang.disabled = format.disabled = sep.disabled = on; },
-    options() { return {lyrics:box.checked,format:format.value,language:lang.value,separate:sep.checked}; },
-    mode(voice) { voiceOnly = voice; sync(); },
+    options() { return {lyrics:!voiceOnly && box.checked,format:format.value,language:lang.value,separate:sep.checked}; },
+    mode(voice) { voiceOnly = voice; format.value = voice ? "smi" : "lrc"; sync(); },
+    restore(o) { if(!voiceOnly) box.checked=!!o.lyrics; format.value=o.format; lang.value=o.language; sep.checked=!!o.separate; sync(); },
     reset() { $('recording-cancel').textContent = 'Cancel'; this.lock(false); },
     offer(r, f) { const file = exportFile(r, f); result = r; for (const [,save] of saves) save.hidden = false; try { download(file); } catch (e) { console.warn('Automatic transcription download failed', e); } return file; },
   };
 })();
 const tb=$('transcription-backend');try{const stored=localStorage.getItem('hmp.transcriptionBackend');tb.value=['gpu','native','cpu'].includes(stored)?stored:'gpu';}catch{}tb.onchange=()=>{try{localStorage.setItem('hmp.transcriptionBackend',tb.value);}catch{}};
 async function hmpGetTranscriptionOptions(batch, signal, message, file) {
-    if(batch.options) return batch.options;
+    if(batch.options) { hmpLyricsUI.restore(batch.options); return batch.options; }
     const start=$('voice-start');
     message('Choose transcription options for '+file.name+' then press Start transcription.');
     start.hidden=false;
@@ -8012,7 +8011,7 @@ function loadLyricsClient() {
   if (globalThis.LyricsTranscriber) return Promise.resolve();
   if (!lyricsClientLoad) lyricsClientLoad = new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = new URL('assets/lyrics/lyrics-client.js', document.baseURI).href;
+    s.src = new URL('assets/lyrics/lyrics-client.js?v=194-whisper-fix1', document.baseURI).href;
     s.onload = () => resolve();
     s.onerror = () => { lyricsClientLoad = null; s.remove(); reject(Error('the lyrics files (assets/lyrics/) could not be loaded')); };
     document.head.append(s);
@@ -8022,7 +8021,7 @@ function loadLyricsClient() {
 async function lyricsModelCached() {
   try {
     if (!globalThis.caches) return false;
-    const c = await caches.open('transformers-cache');
+    const c = await caches.open('hmp-whisper-verified-v194');
     return !!(await c.match(LYRICS_HF + 'encoder_model_q4.onnx')) && !!(await c.match(LYRICS_HF + 'decoder_model_merged_q4.onnx'));
   } catch { return false; }
 }
@@ -8051,7 +8050,7 @@ async function transcribeLyrics(a16, { signal, onStage = () => { }, language = '
   signal?.throwIfAborted();
   // Transformers.js appends the requested filename itself.  Including {path}
   // here makes it request .../{path}/config.json literally.
-  const lt = new LyricsTranscriber({ baseUrl: new URL('assets/lyrics/', document.baseURI).href, useBlob: false, wasmBase: location.protocol==='file:' ? new URL('assets/lyrics/', document.baseURI).href : HMP_STORAGE_BASE+'ort/', wasmFiles: { mjs: 'ort-wasm-simd-threaded.asyncify.mjs', wasm: 'ort-wasm-simd-threaded.asyncify.wasm' }, device: 'wasm', dtype: 'q4', remoteHost: LYRICS_MODEL_ROOT.replace(/onnx-community\/whisper-large-v3-turbo\/resolve\/main\/$/, ''), remotePathTemplate: '{model}/resolve/{revision}/', retries: 0, fallbackToWasm: false });
+  const lt = new LyricsTranscriber({ baseUrl: new URL('assets/lyrics/', document.baseURI).href, useBlob: false, workerUrl: new URL('assets/lyrics/lyrics-worker.js?v=194-whisper-fix1',document.baseURI).href, transformersUrl: new URL('assets/lyrics/transformers.min.js?v=194-whisper-fix1',document.baseURI).href, wasmBase: location.protocol==='file:' ? new URL('assets/lyrics/', document.baseURI).href : HMP_STORAGE_BASE+'ort/', wasmFiles: { mjs: 'ort-wasm-simd-threaded.asyncify.mjs', wasm: 'ort-wasm-simd-threaded.asyncify.wasm' }, device: 'wasm', dtype: 'q4', remoteHost: LYRICS_MODEL_ROOT.replace(/onnx-community\/whisper-large-v3-turbo\/resolve\/main\/$/, ''), remotePathTemplate: '{model}/resolve/{revision}/', retries: 0, fallbackToWasm: false });
   const t0 = performance.now(), est = (40 + dur * 1.5) * 1000, WATCHDOG = 15 * 60000;
   const st = { stage: 'vad', loaded: 0, total: 0, dl: t0, runStart: 0, f: 0, evAt: 0 };
   let last = t0, dead = false, timedOut = false, timer = 0;
@@ -8082,7 +8081,7 @@ async function transcribeLyrics(a16, { signal, onStage = () => { }, language = '
   try {
     return await lt.transcribe(a16, {
       ...lang, signal, transfer: true,
-      onLog: () => { last = performance.now(); },
+      onLog: msg => { last = performance.now(); console.info('[Whisper]',msg); },
       onProgress: p => {
         last = performance.now();
         if (p.stage === 'load') { if (st.stage !== 'load') { st.stage = 'load'; st.dl = last; } if (p.total) { st.loaded = p.loaded || 0; st.total = p.total; } }
@@ -8172,7 +8171,7 @@ async function addLyrics(midi, a16, { signal, onStage = () => { }, language = 'a
       console.warn('Lyrics failed', e);
       const m = String(e?.message || e);
       const why = /memory|alloc|RangeError|out of/i.test(m) ? 'there was not enough memory' : /no progress|timed out/i.test(m) ? 'it stopped responding' : /fetch|network|load|import|HTTP|file/i.test(m) ? 'the speech model or its files could not be loaded (check the internet connection)' : 'something went wrong';
-      out.note = 'Lyrics could not be created: ' + why + '. The MIDI is ready without lyrics.';
+      out.note = 'Lyrics could not be created: ' + why + '. The MIDI is ready without lyrics.' + (/protobuf|ONNX|SHA-256/i.test(m) ? ' Details: '+m : '');
     }
   }
   return out;
