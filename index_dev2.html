@@ -58,17 +58,24 @@ document.addEventListener('DOMContentLoaded',()=>{
     const tokens=el.dataset.media?.split(/\s+/)||[];
     if(!tokens.includes('image')) el.dataset.media=(el.dataset.media+' image').trim();
   });
-  document.title='HMP Web v178 — huge media player';
-  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v178 — huge media player';
-  const midiRow=document.querySelector('#midi-play-controls .settingrow');if(midiRow&&!document.getElementById('midi-automation-open')){const b=document.createElement('button');b.id='midi-automation-open';b.type='button';b.textContent='… MIDI automation';b.title='Animate the whole MIDI file';midiRow.append(b)}
-  const openMainCurve=key=>{const specs={speed:['Speed (×)',.05,5,1],pitch:['Pitch (semitones)',-48,48,0],volume:['Volume (×)',0,8,1],brightness:['Brightness (%)',0,200,100],contrast:['Contrast (%)',0,200,100],saturation:['Saturation (%)',0,200,100],gamma:['Gamma',.2,3,1],hue:['Hue (°)',-180,180,0],rotation:['Rotation (°)',0,360,0],scaleX:['Horizontal size (%)',10,400,100],scaleY:['Vertical size (%)',10,400,100]};const s=specs[key];if(!s||!globalThis.HMPEditorGraph)return;let d=document.getElementById('hmp-main-curve-dialog');if(d)d.remove();d=document.createElement('dialog');d.id='hmp-main-curve-dialog';d.style.cssText='width:380px;max-width:calc(100vw - 24px);padding:0';d.innerHTML='<div class="caption"><span></span><button type="button">×</button></div><div class="dialogbody"><div class="hmp-main-curve-graph"></div><div class="dialogbottom"><button type="button" data-curve-reset>Reset</button><button type="button" data-curve-done>Done</button></div></div>';d.querySelector('.caption span').textContent=s[0];d.querySelector('.caption button').onclick=()=>d.close();document.body.append(d);const curves=globalThis.HMPMainCurves??=Object.create(null),graph=globalThis.HMPEditorGraph(d.querySelector('.hmp-main-curve-graph'),{busy:()=>false,change:p=>{curves[key]=p.map(x=>({...x}));}});graph.show({xlabel:'Time (%)',ylabel:s[0],min:s[1],max:s[2],base:s[3],position:0,toDisplay:x=>x*100,fromDisplay:x=>x/100},curves[key]||[],true);d.querySelector('[data-curve-reset]').onclick=()=>{delete curves[key];graph.show({xlabel:'Time (%)',ylabel:s[0],min:s[1],max:s[2],base:s[3],position:0,toDisplay:x=>x*100,fromDisplay:x=>x/100},[],true)};d.querySelector('[data-curve-done]').onclick=()=>d.close();d.addEventListener('close',()=>d.remove(),{once:true});d.showModal()};
-  for(const id of ['speed','pitch','volume']){const input=document.getElementById(id),label=input?.closest('label');if(input&&label&&!label.querySelector('.hmp-main-curve')){const b=document.createElement('button');b.type='button';b.className='hmp-main-curve';b.textContent='…';b.title='Open the small time graph';b.onclick=()=>openMainCurve(id);label.append(b)}}
-  for(const id of ['video-brightness','video-contrast','video-saturation','video-gamma','video-hue']){const input=document.getElementById(id),label=input?.closest('label');if(input&&label&&!label.querySelector('.hmp-main-curve')){const b=document.createElement('button');b.type='button';b.className='hmp-main-curve';b.textContent='…';b.title='Open the small time graph';b.onclick=()=>openMainCurve(id.replace('video-',''));label.append(b)}}
+  document.title='HMP Web v179 — huge media player';
+  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v179 — huge media player';
+  const midiControls = document.getElementById('midi-play-controls');
+  if (midiControls) {
+    const button = document.createElement('button');
+    button.id = 'midi-automation-open';
+    button.type = 'button';
+    button.textContent = '… MIDI automation';
+    button.title = 'Animate the whole MIDI file';
+    const row = document.createElement('div');
+    row.className = 'settingrow';
+    row.append(button);
+    midiControls.prepend(row);
+  }
   globalThis.HMPImageFx={brightness:100,contrast:100,saturation:100,gamma:1,hue:0};
   globalThis.HMPImageFxCss=v=>`brightness(${v.brightness/100}) contrast(${v.contrast/100}) saturate(${v.saturation/100}) hue-rotate(${v.hue}deg)`;
   const ib=document.querySelector('#graphic .dialogbody');if(ib&&!document.getElementById('image-graphic-controls')){const f=document.createElement('fieldset');f.id='image-graphic-controls';f.innerHTML='<legend>Image graphics</legend><label>Brightness <input id="image-brightness" type="range" min="0" max="200" value="100"></label><output id="image-brightness-value">100</output><label>Contrast <input id="image-contrast" type="range" min="0" max="200" value="100"></label><output id="image-contrast-value">100</output><label>Saturation <input id="image-saturation" type="range" min="0" max="200" value="100"></label><output id="image-saturation-value">100</output><label>Gamma <input id="image-gamma" type="range" min="0.2" max="3" step="0.05" value="1"></label><output id="image-gamma-value">1</output><label>Hue <input id="image-hue" type="range" min="-180" max="180" value="0"></label><output id="image-hue-value">0</output><button id="image-graphic-reset" type="button">Reset</button><button id="image-graphic-save-as" type="button">Save as</button>';ib.prepend(f);const apply=()=>{const v=globalThis.HMPImageFx;for(const k of Object.keys(v)){v[k]=Number(document.getElementById('image-'+k).value);document.getElementById('image-'+k+'-value').textContent=v[k]}const s=document.querySelector('#hmp-visual-stage img,#hmp-visual-stage canvas');if(s){let gamma=document.getElementById('image-gamma-filter');if(!gamma){const base=document.getElementById('video-gamma-filter');if(base){gamma=base.cloneNode(true);gamma.id='image-gamma-filter';base.parentNode.append(gamma)}}s.style.filter=globalThis.HMPVideoColor?.filter(v,gamma)||globalThis.HMPImageFxCss(v)}};for(const k of Object.keys(globalThis.HMPImageFx))document.getElementById('image-'+k).oninput=apply;document.getElementById('image-graphic-reset').onclick=()=>{for(const [k,v] of Object.entries({brightness:100,contrast:100,saturation:100,gamma:1,hue:0}))document.getElementById('image-'+k).value=v;apply()};document.getElementById('image-graphic-save-as').onclick=()=>{document.getElementById('file-save-as')?.click();const m=document.getElementById('save-as-mode');if(m){m.value='effects';const f=document.getElementById('save-as-format');if(f&&Array.from(f.options).some(o=>o.value==='png'))f.value='png';m.dispatchEvent(new Event('change'))}}}
   const vc=document.querySelector('#video-color-controls fieldset');if(vc&&!document.getElementById('video-transform-controls')){const f=document.createElement('fieldset');f.id='video-transform-controls';f.innerHTML='<legend>Video transform</legend><label>Rotation <input id="video-rotation" type="range" min="0" max="360" step="1" value="0"></label><output id="video-rotation-value">0°</output><label>Horizontal size (%) <input id="video-scale-x" type="range" min="10" max="400" step="1" value="100"></label><output id="video-scale-x-value">100%</output><label>Vertical size (%) <input id="video-scale-y" type="range" min="10" max="400" step="1" value="100"></label><output id="video-scale-y-value">100%</output><button id="video-transform-reset" type="button">Reset transform</button>';vc.after(f);const apply=()=>{const r=+document.getElementById('video-rotation').value,x=+document.getElementById('video-scale-x').value,y=+document.getElementById('video-scale-y').value;document.getElementById('video-rotation-value').textContent=r+'°';document.getElementById('video-scale-x-value').textContent=x+'%';document.getElementById('video-scale-y-value').textContent=y+'%';const v=document.getElementById('video');if(v)v.style.transform=`rotate(${r}deg) scale(${x/100},${y/100})`};for(const id of ['video-rotation','video-scale-x','video-scale-y'])document.getElementById(id).oninput=apply;document.getElementById('video-transform-reset').onclick=()=>{document.getElementById('video-rotation').value=0;document.getElementById('video-scale-x').value=100;document.getElementById('video-scale-y').value=100;apply()}}
-  for(const [id,key] of [['video-rotation','rotation'],['video-scale-x','scaleX'],['video-scale-y','scaleY']]){const input=document.getElementById(id),label=input?.closest('label');if(input&&label&&!label.querySelector('.hmp-main-curve')){const b=document.createElement('button');b.type='button';b.className='hmp-main-curve';b.textContent='…';b.title='Open the small time graph';b.onclick=()=>openMainCurve(key);label.append(b)}}
   if(vc&&!document.getElementById('video-graphic-save-as')){const b=document.createElement('button');b.id='video-graphic-save-as';b.type='button';b.textContent='Save as';vc.append(b);b.onclick=()=>{document.getElementById('file-save-as')?.click();const m=document.getElementById('save-as-mode'),f=document.getElementById('save-as-format');if(m&&f){m.value='effects';if(!['avi','mp4','webm'].includes(f.value))f.value='mp4';m.dispatchEvent(new Event('change'));}};}
   document.getElementById('image-graphic-controls')?.setAttribute('data-media','image');
   if(typeof hmpSettingsVisibility==='function')hmpSettingsVisibility();
@@ -3000,6 +3007,8 @@ function hmpMediaKind() {
 }
 function hmpSettingsVisibility() {
     const recording = !!recAudioMode.controls, kind = hmpMediaKind(), seg = !recording && !!player.segmentedMedia, all = kind === 'nothing';
+    const imageControls = $('image-graphic-controls');
+    if (imageControls) imageControls.hidden = kind !== 'image';
     const use = {
         midi: kind === 'midi', audio: kind === 'audio', video: kind === 'video', image: kind === 'image', document: kind === 'document', cad: kind === 'cad',
         playback: kind === 'midi' || kind === 'audio' || kind === 'video', // speed, pitch, volume, balance, stage text, subtitles
@@ -3274,7 +3283,123 @@ function hmpCoverArt(has) { hmpCover.art = has; hmpCover.hide = false; hmpCoverS
     requestAnimationFrame(function loop(ts) { if (!cv.hidden && ts - last > 100) { last = ts; hmpCoverLayout(); } requestAnimationFrame(loop); });
     hmpCoverShow();
 })();
+const playbackCurves = new WeakMap();
+const playbackCurveControls = {
+    speed: 'Speed (%)', pitch: 'Pitch (semitones)', volume: 'Volume',
+    'video-brightness': 'Brightness (%)', 'video-contrast': 'Contrast (%)',
+    'video-saturation': 'Saturation (%)', 'video-gamma': 'Gamma', 'video-hue': 'Hue (°)',
+    'video-rotation': 'Rotation (°)', 'video-scale-x': 'Horizontal size (%)', 'video-scale-y': 'Vertical size (%)',
+};
+function playbackCurveFile() {
+    return playlist.items.find(item => item.id === loadedEntry)?.file;
+}
+function stylePlaybackGraph(dialog) {
+    dialog.classList.add('hmp-compact-graph');
+    if ($('hmp-compact-graph-style')) return;
+    const style = document.createElement('style');
+    style.id = 'hmp-compact-graph-style';
+    style.textContent = `
+        .hmp-compact-graph { width: 360px; max-width: calc(100vw - 16px); }
+        .hmp-compact-graph .dialogbody { max-height: 75dvh; }
+        .hmp-compact-graph svg { display: block; width: 100%; background: #fafafa; touch-action: none; }
+        .hmp-compact-graph .ed-gridline { stroke: #ccd4dd; }
+        .hmp-compact-graph polyline { fill: none; stroke: #185cad; stroke-width: 2; }
+        .hmp-compact-graph circle { fill: #185cad; cursor: grab; }
+        .hmp-compact-graph .ed-chosen { fill: #b64d00; }
+        .hmp-compact-graph :is(.ed-actions,.ed-fields) { display:flex; flex-wrap:wrap; gap:5px; margin-top:6px; }
+    `;
+    document.head.append(style);
+}
+function openPlaybackCurve(id) {
+    const file = playbackCurveFile(), duration = player.song?.duration;
+    if (!file || !(duration > 0) || !globalThis.HMPEditorGraph) return;
+    const input = $(id), label = playbackCurveControls[id];
+    const curves = playbackCurves.get(file) || Object.create(null);
+    const dialog = document.createElement('dialog');
+    stylePlaybackGraph(dialog);
+    dialog.innerHTML = '<div class="caption"><span id="hmp-curve-title"></span><button type="button" aria-label="Close">×</button></div><div class="dialogbody"><div></div></div>';
+    dialog.setAttribute('aria-labelledby', 'hmp-curve-title');
+    dialog.querySelector('span').textContent = label;
+    dialog.querySelector('button').onclick = () => dialog.close();
+    dialog.addEventListener('close', () => dialog.remove(), { once: true });
+    document.body.append(dialog);
+    HMPEditorGraph(dialog.querySelector('.dialogbody > div'), {
+        busy: () => playbackCurveFile() !== file,
+        change(points) {
+            if (playbackCurveFile() !== file) return;
+            if (points.length) curves[id] = points;
+            else delete curves[id];
+            playbackCurves.set(file, curves);
+        },
+    }).show({
+        xlabel: 'Source time (s)', ylabel: label, min: id === 'speed' ? 10 : Number(input.min),
+        max: Number(input.max), base: id === 'speed' ? Math.max(10, Number(input.value)) : Number(input.value),
+        position: Math.min(1, Math.max(0, player.time / duration)),
+        toDisplay: x => x * duration, fromDisplay: seconds => seconds / duration,
+    }, curves[id], true);
+    dialog.showModal();
+}
+const playbackCurveButtons = new Map();
+document.addEventListener('DOMContentLoaded', () => {
+    for (const [id, label] of Object.entries(playbackCurveControls)) {
+        const input = $(id), row = input?.closest('label');
+        if (!row) continue;
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = '…';
+        button.setAttribute('aria-label', label + ' time graph');
+        button.onclick = () => openPlaybackCurve(id);
+        row.append(button);
+        playbackCurveButtons.set(id, button);
+    }
+    const saveAs = document.createElement('button');
+    saveAs.type = 'button';
+    saveAs.textContent = 'Save as';
+    saveAs.onclick = () => $('file-save-as').click();
+    $('playsettings').querySelector('.dialogbottom').prepend(saveAs);
+    updatePlaybackCurves();
+});
+const appliedPlaybackCurves = new Set();
+function updatePlaybackCurves() {
+    const kind = hmpMediaKind(), av = kind === 'audio' || kind === 'video';
+    const nativeVideo = kind === 'video' && !!player.video && !player.segmentedMedia;
+    const file = av && playbackCurveFile();
+    const duration = player.song?.duration;
+    const curves = file && playbackCurves.get(file);
+    const fraction = duration > 0 ? Math.min(1, Math.max(0, player.time / duration)) : 0;
+    const enabled = id => id === 'speed' ? nativeVideo :
+        id === 'pitch' ? nativeVideo && (!player.playing || !!player.videoPitch) : av;
+    const values = {};
+    for (const [id, button] of playbackCurveButtons) {
+        const visible = id.startsWith('video-') ? kind === 'video' : av;
+        button.hidden = !visible;
+        button.disabled = !file || !(duration > 0) || !enabled(id);
+        button.title = visible && !enabled(id) ? 'Requires native video playback' : playbackCurveControls[id] + ' time graph';
+        const points = enabled(id) && curves?.[id];
+        if (points?.length) {
+            values[id] = HMPEditCurves.value(points, fraction, Number($(id).value));
+            appliedPlaybackCurves.add(id);
+        } else if (appliedPlaybackCurves.delete(id)) {
+            values[id] = Number($(id).value);
+        }
+    }
+    if (values.volume !== undefined) $('volume').oninput({ target: { value: values.volume } });
+    if (nativeVideo && values.speed > 0 && Math.abs(player.video.playbackRate - values.speed / 100) > .001)
+        player.video.playbackRate = values.speed / 100;
+    if (nativeVideo && values.pitch !== undefined && player.videoPitch) {
+        const pitch = player.videoPitch.parameters.get('semitones');
+        if (pitch.value !== values.pitch) pitch.value = values.pitch;
+    }
+    if (Object.keys(values).some(id => id.startsWith('video-'))) {
+        const setting = id => values[id] ?? Number($(id).value);
+        const color = Object.fromEntries(Object.keys(colorDefaults).map(key => [key, setting('video-' + key)]));
+        const video = $('video');
+        video.style.filter = HMPVideoColor.filter(color, $('video-gamma-filter'));
+        video.style.transform = `rotate(${setting('video-rotation')}deg) scale(${setting('video-scale-x') / 100},${setting('video-scale-y') / 100})`;
+    }
+}
 function frame(ts) {
+    updatePlaybackCurves();
     if (recAudioMode.controls) {
         requestAnimationFrame(frame);
         const rate = recAudioMode.rate || +$('rate').value || 44100;
@@ -3583,11 +3708,12 @@ async function hmpRenderScorePdf(signal) {
         const wasPlaying=player.playing||player.starting;player.pause();let changed=false;
         const panel = document.createElement('dialog');
         panel.innerHTML = '<div class="caption">MIDI automation</div><div class="dialogbody"><p>Global MIDI curves — percent of original song time. The internal PCM player prepares the same automation events used by Save As. Editing pauses playback; closing the graph prepares and resumes it. Positive speed keyframes are required for finite playback.</p><label>Parameter <select></select></label><div class="hmp-midi-curve"></div><p><button type="button" data-reset>Clear all</button> <button type="button" data-close-panel>Done</button></p></div>';
+        stylePlaybackGraph(panel);
         document.body.append(panel);
         const sel = panel.querySelector('select'), spec = HMPMidiAutomation.specs;
         for (const [k,label] of Object.entries({speed:'Speed (×)',pitch:'Pitch (semitones)',chorus:'Chorus (CC93)',reverb:'Reverb (CC91)'})) sel.add(new Option(label,k));
         const graph = HMPEditorGraph(panel.querySelector('.hmp-midi-curve'), {busy:()=>!!job,change(points){state[sel.value]=points.map(p=>({...p}));automationByFile.set(current.file,state);changed=true;}});
-        const show = () => graph.show({...spec[sel.value],xlabel:'Original time (%)',ylabel:sel.selectedOptions[0].textContent,toDisplay:x=>x*100,fromDisplay:x=>x/100},state[sel.value],true);
+        const show = () => graph.show({...spec[sel.value],min:sel.value==='speed'?.1:spec[sel.value].min,xlabel:'Original time (%)',ylabel:sel.selectedOptions[0].textContent,toDisplay:x=>x*100,fromDisplay:x=>x/100},state[sel.value],true);
         sel.onchange=show; panel.querySelector('[data-reset]').onclick=()=>{Object.assign(state,emptyCurves());automationByFile.set(current.file,state);changed=true;show()};
         panel.querySelector('[data-close-panel]').onclick=()=>panel.close();panel.addEventListener('close',()=>{panel.remove();if(currentSource()?.file!==current.file)return;if(changed){cancelBackground();player.invalidatePCM();hmpMidiSpectrumStop();}if(wasPlaying&&player.signedSpeed>0)player.play().catch(error);},{once:true});
         show();panel.showModal();
@@ -3969,6 +4095,8 @@ async function hmpRenderScorePdf(signal) {
         format.replaceChildren(...[...new Set([ext, ...formats[source.kind]].filter(Boolean))].map(value =>
             new Option(value.toUpperCase(), value)));
         saveMode.value = ['audio','video'].includes(source.kind) && (player.signedSpeed!==1||player.pitch!==0||player.mediaChorus||player.mediaReverb||player.mediaNoise||player.mediaBalance||player.mediaCompressor||player.mediaEQ?.some(p=>p.db!==0)||source.kind==='video'&&(Object.entries(colorDefaults).some(([k,v])=>Number($('video-'+k).value)!==v)||Number($('video-rotation')?.value??0)!==0||Number($('video-scale-x')?.value??100)!==100||Number($('video-scale-y')?.value??100)!==100)) || source.kind === 'midi' && player.signedSpeed!==0 && globalThis.HMPMidiAutomation && Object.values(midiCurves(source.file)).some(a=>a.length) || source.kind === 'image' && Object.entries(globalThis.HMPImageFx||{}).some(([k,v])=>v!==({gamma:1,hue:0}[k]??100)) ? 'effects' : 'original';
+        if (['audio', 'video'].includes(source.kind) && Object.keys(playbackCurves.get(source.file) || {}).length)
+            saveMode.value = 'effects';
         updateFormat();
         dialog.showModal();
         filename.select();
@@ -4012,7 +4140,11 @@ async function hmpRenderScorePdf(signal) {
                 if(!settings.effects&&settings.streamWav){settings.gain=1;settings.limited=false;settings.synthesis={options:Array.from({length:16},()=>extras_js_1.channelDefaults()),tuning:'equal',reference:440,autoTuning:false,mirror:false};}
                 settings.mixerChanged=synth.options.some(o=>JSON.stringify(o)!==JSON.stringify(extras_js_1.channelDefaults())) || synth.mirror || synth.tuning!=='equal' || synth.reference!==440 || synth.autoTuning;
             }
-            if (settings.effects && ['audio','video'].includes(source.kind)) settings.mediaFx=mediaFxSnapshot();
+            if (settings.effects && ['audio','video'].includes(source.kind)) {
+                if (Object.values(playbackCurves.get(source.file) || {}).some(points => points.length))
+                    throw Error('Save As supports fixed audio/video effects only. Clear the time graphs to export with fixed effects, or choose Original.');
+                settings.mediaFx=mediaFxSnapshot();
+            }
             if (!matches()) throw Error('The open file changed. Reopen Save As for the current file.');
             const convertsAv = (['audio', 'video'].includes(source.kind) && (settings.effects || ext !== hmpExtOf(source.file))) || (source.kind==='midi' && (settings.streamWav || settings.effects && ['mid','midi','wav'].includes(ext)));
             let destination;
