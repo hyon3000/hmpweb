@@ -426,7 +426,7 @@ g('MIDI and lyrics','mid midi kar rmi lrc'),
 g('Audio and lyrics','mp3 wav wave flac ogg oga opus m4a aac aif aiff aifc wma ac3 eac3 ape wv mka amr mp2 au caf dts tta mpc lrc'),
 g('Video and subtitles','mp4 m4v mkv webm avi mov wmv flv mpg mpeg ts m2ts mts 3gp 3g2 ogv vob asf f4v rm rmvb smi sami srt vtt ass ssa'),
 g('Images and drawings','jpg jpeg png gif webp bmp tif tiff psd psb svg dxf dwg stl'),
-g('Documents','pdf doc docx odt rtf txt hwp hwpx xls xlsx xlsm ods csv ppt pptx pptm odp html htm'),
+g('Documents','pdf doc docx odt rtf txt hwp hwpx xls xlsx xlsm ods csv ppt pptx pptm odp'),
 g('KiCad and Gerber','kicad_sch sch kicad_pcb gbr ger gm1 gko gtl gbl gts gbs gto gbo g2 g3 drl xln hmpgerber')];})();
 let hmpFsBroken=false;
 function hmpCanPick(){return !hmpFsBroken&&typeof globalThis.showOpenFilePicker==='function';}
@@ -2250,7 +2250,7 @@ $('playlistrepeat').onchange = e => {invalidateAudioPrefetch();playlist.repeatOn
 // ===== HMP central file router: hmpRoute(file) -> {kind, via, ext, file, ...} =====
 // kind: midi | sf2 | subtitle | audio | video | image | cad | document | unsupported ; via: ext | sniff.
 // Only audio/video are ever sent to FFmpeg. Unknown files are sniffed (first 4 KiB only), never read whole.
-const HMP_DOC_EXT=new Set('kicad_sch sch kicad_pcb gbr ger gm1 gko gtl gbl gts gbs gto gbo g2 g3 drl xln hmpgerber pdf hwp hwpx doc docx docm dot dotx odt ott rtf txt wps wpd html htm fodt xls xlsx xlsm xlsb xlt xltx ods ots csv tsv fods ppt pptx pptm pps ppsx odp otp fodp odg otg fodg vsd vsdx pub'.split(' '));
+const HMP_DOC_EXT=new Set('kicad_sch sch kicad_pcb gbr ger gm1 gko gtl gbl gts gbs gto gbo g2 g3 drl xln hmpgerber pdf hwp hwpx doc docx docm dot dotx odt ott rtf txt fodt xls xlsx xlsm xlt xltx ods ots csv tsv fods ppt pptx pptm pps ppsx odp otp fodp otg fodg'.split(' '));
 const HMP_IMG_EXT=new Set('jpg jpeg png gif webp bmp tif tiff psd psb'.split(' '));
 const HMP_KICAD_EXT=new Set('kicad_sch sch kicad_pcb gbr ger gm1 gko gtl gbl gts gbs gto gbo g2 g3 drl xln hmpgerber'.split(' '));
 const hmpKiCadInput=document.getElementById('midi');
