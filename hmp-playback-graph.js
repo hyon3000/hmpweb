@@ -22,7 +22,7 @@
         host.innerHTML = '<svg viewBox="0 0 320 120" role="img" aria-label="Time curve"><path class="ed-gridline" d="M10 10H310V110H10ZM85 10V110M160 10V110M235 10V110M10 60H310"></path><polyline></polyline><g></g></svg><div class="ed-fields"><label><span></span> <input type="number" step="any"></label><label><span></span> <input type="number" step="any"></label></div><div class="ed-actions"><button type="button">Set point</button><button type="button">Delete point</button><button type="button">Clear graph</button></div>';
         const svg = host.querySelector('svg'), line = svg.querySelector('polyline'), dots = svg.querySelector('g');
         const [time, amount] = host.querySelectorAll('input'), [set, drop, clear] = host.querySelectorAll('button');
-        let spec, points = [], selected, pointer;
+        let spec, points = [], selected, pointer, press, lastClick, modified;
         function draw() {
             const pixel = p => [10 + 300 * p.x, 110 - 100 * (p.y - spec.min) / (spec.max - spec.min)];
             line.setAttribute('points', [{ x: 0, y: value(points, 0, spec.base) }, ...points, { x: 1, y: value(points, 1, spec.base) }].map(pixel).join(' '));
@@ -54,17 +54,36 @@
         }
         svg.onpointerdown = event => {
             if (busy() || pointer !== undefined || event.button !== 0) return;
+            const hit = points.find(p => p.x === Number(event.target.dataset.x));
+            const now = performance.now();
+            if (event.pointerType === 'mouse' && hit && lastClick?.point === hit &&
+                now - lastClick.time < 500 && Math.hypot(event.clientX - lastClick.x, event.clientY - lastClick.y) < 6) {
+                lastClick = undefined;
+                selected = hit;
+                remove(false);
+                return;
+            }
+            lastClick = undefined;
             pointer = event.pointerId;
+            press = { x: event.clientX, y: event.clientY, hit, type: event.pointerType };
+            modified = false;
             svg.setPointerCapture(pointer);
-            selected = points.find(p => p.x === Number(event.target.dataset.x));
+            selected = hit;
             if (selected) draw();
-            else move(event);
+            else { move(event); modified = true; }
         };
-        svg.onpointermove = event => { if (pointer === event.pointerId) move(event); };
+        svg.onpointermove = event => {
+            if (pointer !== event.pointerId) return;
+            if (!modified && Math.hypot(event.clientX - press.x, event.clientY - press.y) < 3) return;
+            modified = true;
+            move(event);
+        };
         svg.onlostpointercapture = event => {
             if (pointer !== event.pointerId) return;
+            if (!modified && press.hit && press.type === 'mouse')
+                lastClick = { point: press.hit, time: performance.now(), x: press.x, y: press.y };
             pointer = undefined;
-            if (!busy()) change(points, false);
+            if (modified && !busy()) change(points, false);
         };
         set.onclick = () => {
             if (!Number.isFinite(time.valueAsNumber) || !Number.isFinite(amount.valueAsNumber)) return;
