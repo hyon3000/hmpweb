@@ -2622,9 +2622,10 @@ finally {
         dialog.close();
 }
 }
+const hmpIsRecordingAudio=file=>!!file&&/\.(mp3|wav|wave|ogg|oga|opus|flac|m4a|aac|aif|aiff|wma)$/i.test(file.name)&&!/^video\//i.test(file.type||'');
 let hmpTranscriptionQueue=[];let hmpTranscriptionQueueRunning=false;
 async function hmpRunTranscriptionQueue(){if(hmpTranscriptionQueueRunning)return;hmpTranscriptionQueueRunning=true;let position=0;try{while(hmpTranscriptionQueue.length){const file=hmpTranscriptionQueue.shift();position++;globalThis.__hmpTranscriptionQueueState={position,total:position+hmpTranscriptionQueue.length};await hmpTranscribeOne(file);}}finally{hmpTranscriptionQueueRunning=false;globalThis.__hmpTranscriptionQueueState=null;}}
-$('reverse-recording').onchange=e=>{const files=Array.from(e.target.files||[]).filter(isRecordingAudio);e.target.value='';if(!files.length)return;hmpTranscriptionQueue.push(...files);void hmpRunTranscriptionQueue();};
+$('reverse-recording').onchange=e=>{const files=Array.from(e.target.files||[]).filter(hmpIsRecordingAudio);e.target.value='';if(!files.length)return;hmpTranscriptionQueue.push(...files);void hmpRunTranscriptionQueue();};
 $('stage').ondragover = e => e.preventDefault();
 $('bg').onchange = e => { if (bgURL)
     URL.revokeObjectURL(bgURL); if (e.target.files[0])
