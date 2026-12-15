@@ -58,8 +58,8 @@ document.addEventListener('DOMContentLoaded',()=>{
     const tokens=el.dataset.media?.split(/\s+/)||[];
     if(!tokens.includes('image')) el.dataset.media=(el.dataset.media+' image').trim();
   });
-  document.title='HMP Web v191 — huge media player';
-  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v191 — huge media player';
+  document.title='HMP Web v192 — huge media player';
+  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v192 — huge media player';
   const volume=document.getElementById('volume');
   if(volume)Object.assign(volume,{type:'number',min:'-1',max:'1',step:'.01'});
   for(const [id,min,max,step] of [['media-balance',-100,100,1],['media-chorus',0,100,1],['media-reverb',0,100,1]]){
@@ -8051,7 +8051,7 @@ async function transcribeLyrics(a16, { signal, onStage = () => { }, language = '
   signal?.throwIfAborted();
   // Transformers.js appends the requested filename itself.  Including {path}
   // here makes it request .../{path}/config.json literally.
-  const lt = new LyricsTranscriber({ baseUrl: new URL('assets/lyrics/', document.baseURI).href, wasmBase: location.protocol==='file:' ? new URL('assets/lyrics/', document.baseURI).href : HMP_STORAGE_BASE+'assets/lyrics/', device: 'wasm', dtype: 'q4', remoteHost: LYRICS_MODEL_ROOT.replace(/onnx-community\/whisper-large-v3-turbo\/resolve\/main\/$/, ''), remotePathTemplate: '{model}/resolve/{revision}', retries: 0, fallbackToWasm: false });
+  const lt = new LyricsTranscriber({ baseUrl: new URL('assets/lyrics/', document.baseURI).href, useBlob: false, wasmBase: location.protocol==='file:' ? new URL('assets/lyrics/', document.baseURI).href : HMP_STORAGE_BASE+'ort/', wasmFiles: { mjs: 'ort-wasm-simd-threaded.asyncify.mjs', wasm: 'ort-wasm-simd-threaded.asyncify.wasm' }, device: 'wasm', dtype: 'q4', remoteHost: LYRICS_MODEL_ROOT.replace(/onnx-community\/whisper-large-v3-turbo\/resolve\/main\/$/, ''), remotePathTemplate: '{model}/resolve/{revision}', retries: 0, fallbackToWasm: false });
   const t0 = performance.now(), est = (40 + dur * 1.5) * 1000, WATCHDOG = 15 * 60000;
   const st = { stage: 'vad', loaded: 0, total: 0, dl: t0, runStart: 0, f: 0, evAt: 0 };
   let last = t0, dead = false, timedOut = false, timer = 0;
