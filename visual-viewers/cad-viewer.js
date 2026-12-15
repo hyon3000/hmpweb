@@ -80,11 +80,11 @@ async function mountSvg(file,container){
  }catch(e){cleanup();throw e;}
 }
 async function mountCad(file,container){
- const format=/\.(dxf|dwg|stl)$/i.exec(file.name)[1].toLowerCase();
+ const format=/\.(dxf|dwg|stl|obj|off|ply|gcode|nc|ngc)$/i.exec(file.name)[1].toLowerCase();
  if(location.protocol==='file:')throw Error('CAD modules need HTTP(S). Start a local static server (python -m http.server 8000) or use GitHub Pages.');
  const {canvas,status}=makeSurface(container,file.name);
  let cacheName=null,worker,observer,off,closed=false,resolveReady,rejectReady,ready=false,seq=0,raf=0,mode=0,meta,renderer,doc,vt,view,objects=[],projected=[],limited=false,paused=false,pauseButton=null,userMoved=false,latestMeta=null,stats=null,graphicOff=null;
- const libPromise=format==='stl'?Promise.resolve(null):import(moduleUrl.href);
+ const libPromise=!['dxf','dwg'].includes(format)?Promise.resolve(null):import(moduleUrl.href);
  const cleanCache=()=>{if(cacheName){const name=cacheName;cacheName=null;navigator.storage?.getDirectory?.().then(r=>r.removeEntry(name,{recursive:true})).catch(()=>{});}};
  const cleanup=()=>{if(closed)return;closed=true;cleanCache();observer?.disconnect();off?.();cancelAnimationFrame(raf);pauseButton?.remove();graphicOff?.();if(worker){worker.postMessage({type:'close'});const w=worker;setTimeout(()=>w.terminate(),2000);}canvas.remove();status.remove();};
  try{
@@ -106,7 +106,7 @@ async function mountCad(file,container){
   if(m.type==='frame'&&m.id===seq){limited=m.limited;stats=m;if(mode===2){doc.entities=m.entities;render2();}else{objects=m.objects;render3();}info();}
  };
  worker.onerror=e=>{e.preventDefault();if(!ready)rejectReady(Error(e.message||'CAD worker could not start.'));else status.textContent=e.message||'CAD worker stopped.';};
- worker.postMessage({type:'open',format:directDwg?'dwg':format==='stl'?'stl':'dxf',file:input.file,force3:!!input.solidInfo?.solidCount,solidGeometry:input.solidGeometry,solidInfo:input.solidInfo});
+ worker.postMessage({type:'open',format:directDwg?'dwg':format==='dwg'?'dxf':format,file:input.file,force3:!!input.solidInfo?.solidCount,solidGeometry:input.solidGeometry,solidInfo:input.solidInfo});
  meta=await initial;if(latestMeta)Object.assign(meta,latestMeta,{doc:meta.doc});cleanCache();ready=true;mode=meta.mode;
  canvas.dataset.cadMode=String(mode);canvas.dataset.cadCount=String(meta.total);canvas.dataset.cadStorage=meta.disk?'OPFS':'Blob';
  const ctx=mode===3?canvas.getContext('2d',{alpha:false}):null;
@@ -150,5 +150,5 @@ async function mountCad(file,container){
  if(directDwg){pauseButton=document.createElement('button');pauseButton.textContent='Pause indexing';pauseButton.hidden=!meta.indexing;pauseButton.style.cssText='position:absolute;right:8px;top:8px;z-index:4';container.append(pauseButton);pauseButton.onclick=()=>{paused=!paused;worker.postMessage({type:paused?'pause':'resume'});pauseButton.textContent=paused?'Resume indexing':'Pause indexing';info();};}observer=new ResizeObserver(change);observer.observe(canvas);fit();info();return cleanup;
  }catch(e){cleanup();throw e;}
 }
-registry.set('svg',mountSvg);for(const ext of ['stl','dxf','dwg'])registry.set(ext,mountCad);
+registry.set('svg',mountSvg);for(const ext of ['stl','dxf','dwg','obj','off','ply','gcode','nc','ngc'])registry.set(ext,mountCad);
 })();

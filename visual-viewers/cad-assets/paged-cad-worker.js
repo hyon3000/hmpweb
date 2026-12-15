@@ -1,3 +1,4 @@
+import {parseMesh,parseGcode,parsePly} from './extra-geometry.mjs';
 import {displayPrimitives} from './dxf-standard-geometry.mjs';
 import {openMeshDxf,UnsupportedMesh} from './mesh-dxf-index.mjs';
 import {selectVisible3} from './cad-visibility.mjs';
@@ -15,6 +16,7 @@ async function store(data,b){
  if(dir){const handle=await dir.getFileHandle(name,{create:true});const w=await handle.createWritable();await w.write(blob);await w.close();blob=null;}
  pages.push({b,name,blob});total+=data.length;
 }
+async function extra(file,format){mode=3;let a=[],b=empty();async function flush(){if(!dir&&pages.length>=128)throw Error("OPFS required for larger geometry");await store(a,b);a=[];b=empty();}async function emit(p){for(const x of p){extend(b,x);extend(bounds,x);}a.push({p});if(a.length>=CHUNK)await flush();}unsupported+=await (["gcode","nc","ngc"].includes(format)?parseGcode(file,emit,()=>closed):format==="ply"?parsePly(file,dir,emit,()=>closed):parseMesh(file,format,dir,emit,()=>closed));await flush();}
 async function read(p){return JSON.parse(await (p.blob||await (await dir.getFileHandle(p.name)).getFile()).text());}
 async function disk(){try{root=await navigator.storage.getDirectory(); const name='hmp-cad-'+crypto.randomUUID();dir=await root.getDirectoryHandle(name,{create:true});self.diskName=name;}catch{}}
 async function cleanup(){closed=true;await mesh?.scratch.close();mesh=null;if(root&&self.diskName)await root.removeEntry(self.diskName,{recursive:true}).catch(()=>{});}
@@ -95,6 +97,6 @@ self.onmessage=async({data:m})=>{try{
    if(closed){await mesh.scratch.close();mesh=null;return;}mode=3;total=mesh.index.total;bounds=mesh.index.bounds;postMessage({type:'ready',mode,bounds,total,unsupported:mesh.paper||0,partial:!!mesh.paper,disk:true,doc:null});return;
   }catch(e){if(!(e instanceof UnsupportedMesh))throw e;}
  }
- await disk();if(m.format==='stl')await stl(m.file);else await dxf(m.file,m.force3,m.solidGeometry,m.solidInfo);if(!total)throw Error('No supported geometry. ACIS solids and proprietary objects may require tessellation.');postMessage({type:'ready',mode,bounds,total,unsupported,partial:unsupported>0||!!m.solidInfo?.solidCount,disk:!!dir,doc:mode===2?doc:null});}
+ await disk();if(m.format==='stl')await stl(m.file);else if(['obj','off','ply','gcode','nc','ngc'].includes(m.format))await extra(m.file,m.format);else await dxf(m.file,m.force3,m.solidGeometry,m.solidInfo);if(!total)throw Error('No supported geometry. ACIS solids and proprietary objects may require tessellation.');postMessage({type:'ready',mode,bounds,total,unsupported,partial:unsupported>0||!!m.solidInfo?.solidCount,disk:!!dir,doc:mode===2?doc:null});}
  if(m.type==='view'){pending=m;void drain();}
  }catch(e){postMessage({type:'error',error:e.message||String(e)});}};
