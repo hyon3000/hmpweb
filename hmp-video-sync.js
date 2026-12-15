@@ -11,7 +11,10 @@ class VideoSync{
  constructor(video,engine,file,opts={}){
   Object.assign(this,{video,engine,file,opts,closed:false,mode:'native',lastPlay:false,blocks:new Map(),loading:new Set(),epoch:0});
   this.url=URL.createObjectURL(file);video.muted=true;video.preload='metadata';
-  this.error=()=>this.fallback().catch(e=>{if(!this.closed){this.mode='error';opts.onError?.(e);}});
+  // MediaElement reports MEDIA_ERR_ABORTED when the engine intentionally
+  // pauses/restarts while applying a playback curve. It is not a decode
+  // failure and must not switch the bounded video path into fallback mode.
+  this.error=()=>{if(this.video.error?.code===1)return;this.fallback().catch(e=>{if(!this.closed){this.mode='error';opts.onError?.(e);}});};
   video.addEventListener('error',this.error);video.src=this.url;this.timer=setInterval(()=>this.tick(),16);
  }
  async fallback(){
@@ -28,7 +31,7 @@ class VideoSync{
    if(e.speed<0){v.pause();const target=Math.max(0,Math.min(v.duration,t));if(!v.seeking&&Math.abs(v.currentTime-target)>.008)v.currentTime=target;return;}
    if(Math.abs(v.currentTime-t)>.18&&!v.seeking)v.currentTime=Math.min(v.duration,t);
    v.playbackRate=Math.abs(e.speed)||1;if(!active)this.playBlocked=false;
-   if(active&&v.paused&&!this.lastPlay&&!this.playBlocked){this.lastPlay=true;v.play().then(()=>{if(this.closed||!e.playing||!e.anchor||e.speed<0)v.pause();}).catch(err=>{if(!this.closed&&e.playing&&e.anchor&&e.speed>=0){this.opts.onError?.(err);this.playBlocked=true;}}).finally(()=>{this.lastPlay=false;});}
+   if(active&&v.paused&&!this.lastPlay&&!this.playBlocked){this.lastPlay=true;v.play().then(()=>{if(this.closed||!e.playing||!e.anchor||e.speed<0)v.pause();}).catch(err=>{if(err?.name==='AbortError')return;if(!this.closed&&e.playing&&e.anchor&&e.speed>=0){this.opts.onError?.(err);this.playBlocked=true;}}).finally(()=>{this.lastPlay=false;});}
    else if(!active&&!v.paused)v.pause();return;
   }
   if(this.mode!=='wasm')return;

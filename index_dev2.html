@@ -58,8 +58,13 @@ document.addEventListener('DOMContentLoaded',()=>{
     const tokens=el.dataset.media?.split(/\s+/)||[];
     if(!tokens.includes('image')) el.dataset.media=(el.dataset.media+' image').trim();
   });
-  document.title='HMP Web v182 — huge media player';
-  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v182 — huge media player';
+  document.title='HMP Web v183 — huge media player';
+  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v183 — huge media player';
+  const volume=document.getElementById('volume');
+  if(volume)Object.assign(volume,{type:'number',min:'-1',max:'1',step:'.01'});
+  for(const [id,min,max,step] of [['media-balance',-100,100,1],['media-chorus',0,100,1],['media-reverb',0,100,1]]){
+    const input=document.getElementById(id);if(input)Object.assign(input,{type:'number',min,max,step});
+  }
   const midiControls = document.getElementById('midi-play-controls');
   if (midiControls) {
     const button = document.createElement('button');
@@ -2892,8 +2897,10 @@ $('pitch').onchange = e => run(() => {
     return player.setPitch(Math.max(-48, Math.min(48, (+e.target.value || 0))));
 });
 function applyPlaybackVolume(value) {
-    synth.master.gain.value = value;
-    if (player.video && !player.videoSource) player.video.volume = value;
+    const v = Math.max(-1, Math.min(1, Number(value) || 0));
+    // Negative gain keeps the level and reverses waveform phase.
+    synth.master.gain.value = v;
+    if (player.video && !player.videoSource) player.video.volume = Math.abs(v);
 }
 $('volume').oninput = e => { clearPlaybackCurve('volume'); applyPlaybackVolume(+e.target.value); };
 $('media-balance').oninput = e => { const v = +e.target.value; $('media-balance-value').textContent = (v > 0 ? '+' : '') + v; player.setMediaBalance(v); };
@@ -3332,6 +3339,7 @@ const playbackCurves = new WeakMap();
 const midiAutomationCurves = new WeakMap();
 const playbackCurveControls = {
     speed: 'Speed (%)', pitch: 'Pitch (semitones)', volume: 'Volume',
+    'media-balance': 'Balance (%)', 'media-chorus': 'Chorus (%)', 'media-reverb': 'Reverb (%)',
     'video-brightness': 'Brightness (%)', 'video-contrast': 'Contrast (%)',
     'video-saturation': 'Saturation (%)', 'video-gamma': 'Gamma', 'video-hue': 'Hue (°)',
     'video-rotation': 'Rotation (°)', 'video-scale-x': 'Horizontal size (%)', 'video-scale-y': 'Vertical size (%)',
@@ -3500,6 +3508,13 @@ function updatePlaybackCurves() {
         }
     }
     if (values.volume !== undefined) applyPlaybackVolume(values.volume);
+    if (values['media-balance'] !== undefined && values['media-balance'] !== player.mediaBalance)
+        player.setMediaBalance(values['media-balance']);
+    const chorus = values['media-chorus'] ?? player.mediaChorus;
+    const reverb = values['media-reverb'] ?? player.mediaReverb;
+    if ((values['media-chorus'] !== undefined || values['media-reverb'] !== undefined) &&
+        (chorus !== player.mediaChorus || reverb !== player.mediaReverb))
+        player.setMediaEffects(chorus, reverb);
     if (nativeVideo && values.speed > 0 && Math.abs(player.video.playbackRate - values.speed / 100) > .001)
         player.video.playbackRate = values.speed / 100;
     if (nativeVideo && values.pitch !== undefined && player.videoPitch) {
