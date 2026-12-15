@@ -4,10 +4,10 @@
  *   const lt = new LyricsTranscriber({
  *     baseUrl: 'lyrics/',              // folder with lyrics-worker.js, transformers.min.js and the two ort-wasm-simd-threaded.asyncify.* files
  *     model: 'onnx-community/whisper-large-v3-turbo',   // default
- *     device: 'auto',                  // 'auto' (= WebGPU if present and it passes a smoke test, else wasm) | 'webgpu' | 'wasm'
+ *     device: 'webgpu',                // hardware WebGPU; use 'wasm' only by explicit choice
  *     dtype: 'auto',                   // 'auto' = q4f16 (webgpu + shader-f16) | q4 (everything else) | any transformers.js dtype
  *     retries: 1,                      // re-tries after a lost / invalid WebGPU device
- *     fallbackToWasm: true,            // after that, continue on the CPU instead of failing
+ *     fallbackToWasm: false,           // do not silently switch to the CPU
  *   });
  *   const res = await lt.transcribe(float32Mono16k, {
  *     language: null,                  // null = auto-detect once per song ('ko', 'ja', 'en', ... forces it)
@@ -35,7 +35,7 @@
       this.baseUrl = new URL(o.baseUrl || './', global.location && global.location.href).href;
       if (!this.baseUrl.endsWith('/')) this.baseUrl += '/';
       this.cfg = {
-        model: o.model, device: o.device, dtype: o.dtype, numThreads: o.numThreads, debugGpu: o.debugGpu, wasmFiles: o.wasmFiles,
+        model: o.model, device: o.device === 'wasm' ? 'wasm' : 'webgpu', dtype: o.dtype, numThreads: o.numThreads, debugGpu: o.debugGpu, wasmFiles: o.wasmFiles,
         remoteHost: o.remoteHost, remotePathTemplate: o.remotePathTemplate,
         transformersUrl: o.transformersUrl || (this.baseUrl + 'transformers.min.js'),
         wasmBase: o.wasmBase ? new URL(o.wasmBase, global.location.href).href : this.baseUrl,
@@ -44,7 +44,7 @@
       this.workerUrl = o.workerUrl || (this.baseUrl + 'lyrics-worker.js');
       this.useBlob = o.useBlob !== false;     // true: fetch the worker source and start it from a Blob URL
       this.retries = o.retries != null ? o.retries : 1;      // automatic retries after a GPU device loss / invalid GPU output
-      this.fallbackToWasm = o.fallbackToWasm !== false;      // then continue on the CPU (wasm threads) instead of failing
+      this.fallbackToWasm = false;      // then continue on the CPU (wasm threads) instead of failing
       this._worker = null; this._nextId = 1; this._pending = new Map(); this._inited = null; this.info = null;
     }
 
@@ -122,16 +122,7 @@
               await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)));
               continue;
             }
-            if (this.fallbackToWasm) {
-              // WebGPU unusable here (lost device / zeroed output): continue on the CPU (wasm threads), q4 weights
-              if (onLog) onLog('WebGPU unusable, falling back to wasm: ' + String(e.message).slice(0, 120));
-              if (onProgress) onProgress({ stage: 'fallback', fraction: 0, reason: String(e.message).slice(0, 200) });
-              this.terminate();
-              this.cfg.device = 'wasm'; this.cfg.dtype = 'auto';
-              attempt = -1; maxRetries = 0;
-              this.fallbackToWasm = false;
-              continue;
-            }
+
           }
           throw e;
         }

@@ -194,12 +194,63 @@ const now = () => performance.now();
 /* ----------------------------------------------------------------------------------------------- *
  * init / load
  * ----------------------------------------------------------------------------------------------- */
+// This worker is dedicated to speech inference. Count submitted WebGPU compute
+// dispatches, rather than claiming GPU execution solely because device='webgpu'.
+let hmpGpuAudit = null;
+function hmpIsSoftwareAdapter(a) {
+  return a?.isFallbackAdapter === true || a?.info?.isFallbackAdapter === true ||
+    /swiftshader|llvmpipe|lavapipe|software rasterizer|basic render driver/i.test(
+      [a?.info?.vendor,a?.info?.architecture,a?.info?.device,a?.info?.description].filter(Boolean).join(' '));
+}
+function hmpInstallGpuAudit() {
+  if (hmpGpuAudit) return hmpGpuAudit;
+  const audit = { dispatches:0, submits:0, hardwareAdapters:0 };
+  const patches=[];
+  const wrap=(proto,key,factory,optional=false)=>{
+    const original=proto?.[key];
+    if(typeof original!=='function') {
+      if(optional)return;
+      throw new Error('Cannot verify WebGPU execution: missing '+key);
+    }
+    const wrapped=factory(original);
+    proto[key]=wrapped;
+    if(proto[key]!==wrapped)throw new Error('Cannot verify WebGPU execution: '+key);
+    patches.push([proto,key,original]);
+  };
+  try {
+    // ORT's internal adapter requests may bypass its public env.adapter option.
+    // Enforce a hardware adapter on those requests too.
+    wrap(Object.getPrototypeOf(navigator.gpu),'requestAdapter',original=>async function(options) {
+      const adapter=await original.call(this,{...options,powerPreference:'high-performance',forceFallbackAdapter:false});
+      if(!adapter||hmpIsSoftwareAdapter(adapter))throw new Error('WebGPU hardware adapter unavailable (software adapter rejected).');
+      audit.hardwareAdapters++;
+      return adapter;
+    });
+    const compute=globalThis.GPUComputePassEncoder?.prototype;
+    wrap(compute,'dispatchWorkgroups',original=>function(...args){const r=original.apply(this,args);audit.dispatches++;return r;});
+    wrap(compute,'dispatchWorkgroupsIndirect',original=>function(...args){const r=original.apply(this,args);audit.dispatches++;return r;},true);
+    wrap(globalThis.GPUQueue?.prototype,'submit',original=>function(...args){const r=original.apply(this,args);audit.submits++;return r;});
+  }catch(e){
+    for(const [proto,key,original] of patches.reverse()){try{proto[key]=original;}catch{}}
+    throw e;
+  }
+  return hmpGpuAudit=audit;
+}
+function hmpGpuSnapshot(){return hmpGpuAudit?{...hmpGpuAudit}:null;}
+function hmpRequireGpuWork(before,stage){
+  if(cfg.device!=='webgpu')return;
+  if(!before||!hmpGpuAudit||hmpGpuAudit.hardwareAdapters<1||
+    hmpGpuAudit.dispatches<=before.dispatches||hmpGpuAudit.submits<=before.submits)
+    throw new Error('GpuBroken: '+stage+' did not submit WebGPU compute work; CPU-only transcription rejected.');
+}
 async function webgpuInfo() {
   const r = { available: false, shaderF16: false, adapter: null, limits: null };
   try {
     if (!('gpu' in navigator)) return r;
-    const a = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+    const a = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance', forceFallbackAdapter: false });
     if (!a) return r;
+    r.fallbackAdapter = hmpIsSoftwareAdapter(a);
+    if(r.fallbackAdapter)return r;
     r.available = true;
     r.shaderF16 = a.features.has('shader-f16');
     r.limits = { maxBufferSize: a.limits.maxBufferSize, maxStorageBufferBindingSize: a.limits.maxStorageBufferBindingSize };
@@ -214,7 +265,7 @@ async function doInit(m) {
   for (const k in m) if (m[k] !== undefined && m[k] !== null) given[k] = m[k];     // undefined must not override defaults
   cfg = Object.assign({
     model: 'onnx-community/whisper-large-v3-turbo',
-    device: 'auto',       // 'auto' = webgpu when available else wasm; or 'webgpu' | 'wasm'
+    device: 'webgpu',     // WebGPU required unless the user explicitly chooses WASM CPU
     dtype: 'auto',        // 'auto' = q4f16 when shader-f16 else q4; or 'q4f16' | 'q4' | 'fp16' | 'q8' ... | {encoder_model, decoder_model_merged}
     numThreads: 0,        // 0 = auto: 1 for webgpu, min(4, hardwareConcurrency) for wasm
     debugGpu: false,
@@ -237,9 +288,12 @@ async function doInit(m) {
   }
   const gpu = cfg.device === 'wasm' ? { available: false, shaderF16: false, adapter: null, limits: null, skipped: true } : await webgpuInfo();
   let device = cfg.device, dtype = cfg.dtype;
-  if (device === 'auto') device = gpu.available ? 'webgpu' : 'wasm';
-  if (device === 'webgpu' && !gpu.available) throw new Error('WebGPU is not available in this browser');
-  if (dtype === 'auto') dtype = gpu.shaderF16 && device === 'webgpu' ? 'q4f16' : 'q4';
+  if (device === 'auto') device = 'webgpu';
+  if (device !== 'webgpu' && device !== 'wasm') throw new Error('Unsupported speech backend: '+device);
+  if (device === 'webgpu' && !gpu.available) throw new Error(gpu.fallbackAdapter?'WebGPU returned a software adapter; choose WASM CPU explicitly or enable a hardware GPU.':'WebGPU hardware adapter is not available. Enable hardware acceleration or choose WASM CPU explicitly.');
+  if (device === 'webgpu') hmpInstallGpuAudit();
+  // Only these Q4 weights have a pinned byte length and SHA-256 in this handoff.
+  if (dtype === 'auto') dtype = 'q4';
   if (!T) {
     if (cfg.ortUrl) { const ort = await import(cfg.ortUrl); globalThis[Symbol.for('onnxruntime')] = ort; }   // transformers.js picks this ORT up instead of its bundled one
     T = await import(cfg.transformersUrl);
@@ -260,6 +314,10 @@ async function doInit(m) {
     env.backends.onnx.wasm.wasmPaths = { mjs: base + wf.mjs, wasm: base + wf.wasm };
     env.backends.onnx.wasm.numThreads = cfg.numThreads || (device === 'wasm' ? Math.max(1, Math.min(4, self.navigator && navigator.hardwareConcurrency || 2)) : 1);
     env.backends.onnx.wasm.proxy = false;
+    if(device==='webgpu'){
+      env.backends.onnx.webgpu.powerPreference='high-performance';
+      env.backends.onnx.webgpu.forceFallbackAdapter=false;
+    }
     // Validate actual model downloads and allow fallback to the official source.
     const f0 = env.fetch || globalThis.fetch.bind(globalThis);
     env.fetch = (input, init) => hmpWhisperFetch(f0, input, init);
@@ -281,7 +339,10 @@ async function ensureLoaded(id) {
     : cfg.dtype;
   const files = {};
   // with an external ORT (cfg.ortUrl) transformers.js cannot enumerate devices: pass the execution provider explicitly
-  const ext = cfg.ortUrl ? { device: 'auto', session_options: { executionProviders: [cfg.device === 'webgpu' ? 'webgpu' : 'wasm'] } } : { device: cfg.device };
+  const ext = {
+    device: cfg.ortUrl ? 'auto' : cfg.device,
+    session_options: { executionProviders: [cfg.device === 'webgpu' ? 'webgpu' : 'wasm'] }
+  };
   pipe = await T.pipeline('automatic-speech-recognition', cfg.model, {
     ...ext,
     dtype: dt,
@@ -294,6 +355,7 @@ async function ensureLoaded(id) {
       }
     },
   });
+  log('Whisper session created with requested backend '+cfg.device+(loadedInfo.webgpu?.adapter?' ('+loadedInfo.webgpu.adapter+')':''));
   loadedInfo.loadMs = now() - t0;
   loadedInfo.networkBytes = fetchedBytes;
   loadedInfo.networkFiles = Object.assign({}, fetchedFiles);
@@ -534,6 +596,7 @@ async function asrOnce(id, audio, seg, plan, language, o, extra) {
   const lo = Math.max(0, Math.round(seg.start * SR)), hi = Math.min(audio.length, Math.round(seg.end * SR));
   const a = audio.subarray(lo, hi), origin = lo / SR, segDur = a.length / SR;
   const cap = makeCapture();
+  const gpuBefore=hmpGpuSnapshot();
   const out = await pipe(a, Object.assign({
     language, task: o.task, return_timestamps: !!o.returnTimestamps,
     max_new_tokens: o.maxNewTokens, num_beams: 1, do_sample: false,
@@ -541,6 +604,7 @@ async function asrOnce(id, audio, seg, plan, language, o, extra) {
     stopping_criteria: [(ids) => ids.map(() => isCancelled(id))],
   }, extra || {}));
   checkAbort(id);
+  hmpRequireGpuWork(gpuBefore,'Whisper inference');
   const avgLogprob = cap.st.n ? cap.st.sum / cap.st.n : 0;
   const chunks = o.returnTimestamps && out.chunks?.length ? out.chunks : [{text: out.text, timestamp: [null,null]}];
   const lines = [];
@@ -799,6 +863,10 @@ async function doRun(id, audio, userOpts) {
   }
   meta.timings.totalMs = now() - T0;
   meta.rtf = meta.timings.asrMs / 1000 / dur;
+  if(cfg.device==='webgpu'){
+    meta.gpuExecution={...hmpGpuSnapshot(),verified:true};
+    log('Verified WebGPU compute: '+meta.gpuExecution.dispatches+' dispatches, '+meta.gpuExecution.submits+' submissions');
+  }
   return { lines: final, meta };
 }
 
