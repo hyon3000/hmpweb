@@ -22,7 +22,7 @@
   const lengthOf = clip => (clip.out - clip.in) * clip.stretch / speedMap(clip).mean;
   const endOf = clip => clip.start + lengthOf(clip);
   const fraction = (clip, time) => (time - clip.start) / lengthOf(clip);
-  const baseValue = (clip, key) => key === 'speed' ? 1 : clip[key];
+    const baseValue = (clip, key) => key === 'speed' ? 1 : (clip.color && Object.hasOwn(clip.color, key) ? clip.color[key] : clip[key]);
   const valueAt = (clip, key, time) => Curves.value(clip.curves?.[key], fraction(clip, time), baseValue(clip, key));
   function sourceTime(clip, time) {
     const speed = speedMap(clip);
@@ -334,7 +334,11 @@
         step: spec.step, value: spec.value });
       input.dataset.edMutate = '';
       const readout = element('output', { textContent: String(spec.value) });
-      $('ed-color-controls').append(element('label', {}, element('span', {}, spec.label + ' ', readout), input));
+      const label = element('label', {}, element('span', {}, spec.label + ' ', readout), input);
+      const curveButton = element('button', { type: 'button', className: 'ed-curve-button', textContent: '…', title: 'Animate ' + spec.label + ' over clip time' });
+      curveButton.dataset.edCurve = key;
+      label.append(curveButton);
+      $('ed-color-controls').append(label);
       input.oninput = () => {
         const clip = project.selected;
         if (busy() || !clip?.color) return;
@@ -625,6 +629,8 @@
       volume: ['Volume (×)', 0, 8, 'temporal'], x: ['Position X (px)', -8192, 8192, 'visual'],
       y: ['Position Y (px)', -8192, 8192, 'visual'], w: ['Width (px)', 1, 8192, 'visual'],
       h: ['Height (px)', 1, 8192, 'visual'], opacity: ['Opacity (0–1)', 0, 1, 'visual'],
+      brightness: ['Brightness (%)', 0, 200, 'color'], contrast: ['Contrast (%)', 0, 200, 'color'],
+      saturation: ['Saturation (%)', 0, 200, 'color'], gamma: ['Gamma', .2, 3, 'color'], hue: ['Hue (°)', -180, 180, 'color'],
     };
     const curveMode = $('ed-curve-mode');
     const timingGraph = HMPEditorGraph($('ed-curve'), { busy, change(points, dragging) {
@@ -669,7 +675,8 @@
     } });
 
     function showGraphs(clip) {
-      const keys = Object.keys(keyframes).filter(key => keyframes[key][3] === (kindOf(clip) === 'audio' ? 'temporal' : 'visual') || kindOf(clip) === 'video');
+      const kind = kindOf(clip);
+      const keys = Object.keys(keyframes).filter(key => keyframes[key][3] === (kind === 'audio' ? 'temporal' : 'visual') || (kind === 'video' && ['temporal', 'color', 'visual'].includes(keyframes[key][3])));
       const current = curveMode.value;
       if ([...curveMode.options].map(option => option.value).join(',') !== keys.join(',')) {
         curveMode.replaceChildren(...keys.map(key => element('option', { value: key, textContent: keyframes[key][0] })));
@@ -696,6 +703,16 @@
       }, clip.fx?.eq, previousFxClip !== clip);
       previousFxClip = clip;
     }
+
+    function openCurve(key) {
+      const clip = project.selected;
+      if (!clip || !keyframes[key] || (keyframes[key][3] === 'color' && kindOf(clip) !== 'video')) return;
+      curveMode.value = key;
+      $('ed-automation').open = true;
+      showGraphs(clip);
+      $('ed-curve').scrollIntoView({ block: 'nearest' });
+    }
+    dialog.querySelectorAll('[data-ed-curve]').forEach(button => button.onclick = () => openCurve(button.dataset.edCurve));
 
     function syncControls() {
       const locked = busy();
@@ -1140,7 +1157,9 @@
         const image = media instanceof HTMLVideoElement && media.readyState < 2 ? seekFrames.get(media) : media;
         if (!image) continue;
         const r = clip.crop;
-        ctx.filter = clip.colorFilter ?? 'none';
+        const color = clip.color ? { ...clip.color } : null;
+        if (color) for (const key of ['brightness', 'contrast', 'saturation', 'gamma', 'hue']) color[key] = valueAt(clip, key, time);
+        ctx.filter = color ? COLORS.filter(color, clip.gamma) : (clip.colorFilter ?? 'none');
         ctx.globalAlpha = valueAt(clip, 'opacity', time) * fadeAt(clip, time, true);
         const bounds = ['x', 'y', 'w', 'h'].map(key => valueAt(clip, key, time));
         if (clip.imageFx && Object.values(clip.imageFx).some(Boolean)) drawImageEffects(image, r, bounds, clip.imageFx);

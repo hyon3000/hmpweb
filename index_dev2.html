@@ -254,9 +254,9 @@ async function hmpOfferLocalStorageV2(){
           </div>
           <div class="ed-fields">
             <label>Timeline start (s) <input id="ed-start" type="number" min="0" step="0.01" data-ed-field="start" data-ed-mutate></label>
-            <label id="ed-volume-label">Volume multiplier <input id="ed-volume" type="number" min="0" max="8" step="0.05" data-ed-field="volume" data-ed-mutate></label>
-            <label data-ed-temporal>Time stretch (% of source length) <input id="ed-stretch" type="number" min="20" max="1000" step="any" data-ed-field="stretch" data-ed-mutate></label>
-            <label data-ed-audio>Pitch shift (semitones) <input id="ed-pitch" type="number" min="-48" max="48" step="0.1" data-ed-field="pitch" data-ed-mutate></label>
+            <label id="ed-volume-label">Volume multiplier <input id="ed-volume" type="number" min="0" max="8" step="0.05" data-ed-field="volume" data-ed-mutate><button type="button" class="ed-curve-button" data-ed-curve="volume" title="Animate volume over clip time">…</button></label>
+            <label data-ed-temporal>Time stretch (% of source length) <input id="ed-stretch" type="number" min="20" max="1000" step="any" data-ed-field="stretch" data-ed-mutate><button type="button" class="ed-curve-button" data-ed-curve="speed" title="Animate playback speed over clip time">…</button></label>
+            <label data-ed-audio>Pitch shift (semitones) <input id="ed-pitch" type="number" min="-48" max="48" step="0.1" data-ed-field="pitch" data-ed-mutate><button type="button" class="ed-curve-button" data-ed-curve="pitch" title="Animate pitch over clip time">…</button></label>
             <label>Fade in (s) <input type="number" min="0" step="0.01" data-ed-field="fadeIn" data-ed-mutate></label>
             <label>Fade out (s) <input type="number" min="0" step="0.01" data-ed-field="fadeOut" data-ed-mutate></label>
             <label data-ed-temporal>Trim in (s) <input id="ed-in" type="number" min="0" step="0.01" data-ed-field="in" data-ed-mutate></label>
