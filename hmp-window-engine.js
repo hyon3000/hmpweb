@@ -33,7 +33,14 @@ class Engine{
   this.ram=new Map();this.bytes=0;this.onState=onState;this.pos=0;this.start=0;this.generation=0;this.queue=Promise.resolve();this.jobs=new Map();this.waiting=[];this.running=0;this.cancelGeneration=new AbortController();this.nodes=new Set();this.playing=false;this.closed=false;this.background=background;this.diskCursor=0;this.preparing=false;
   this.speed=1;this.pitch=0;this.stretch=stretch;this.gate=null;this.etaRate=0;this.scheduled=0;this.anchor=null;this.timer=null;this.bgTimer=null;
  }
- get time(){if(!this.anchor)return this.pos/this.rate;const t=this.anchor.frame+Math.max(0,this.ctx.currentTime-this.anchor.clock)*this.speed*this.rate;return Math.max(0,Math.min(this.duration,(this.speed<0?Math.max(this.scheduled,t):Math.min(this.scheduled,t))/this.rate));}
+ get time(){if(!this.anchor)return this.pos/this.rate;const elapsed=Math.max(0,this.ctx.currentTime-this.anchor.clock);
+  if(this.automationClock)return Math.min(this.scheduled/this.rate,this.automationClock.source(this.automationClock.output(this.anchor.frame/this.rate)+elapsed));
+  const t=this.anchor.frame+elapsed*this.speed*this.rate;return Math.max(0,Math.min(this.duration,(this.speed<0?Math.max(this.scheduled,t):Math.min(this.scheduled,t))/this.rate));}
+ scheduledSeconds(frame){
+  const clock=this.automationClock;
+  return clock?Math.round((clock.output(frame/this.rate)-clock.output(this.anchor.frame/this.rate))*this.rate)/this.rate:
+   Math.round(this.distance(this.anchor.frame,frame)/this.magnitude)/this.rate;
+ }
  get direction(){return this.speed<0?-1:1;}
  get magnitude(){return Math.abs(this.speed);}
  get atEnd(){return this.speed<0?this.pos<=0:this.pos>=this.total;}
@@ -80,7 +87,7 @@ class Engine{
  stopNodes(){for(const n of this.nodes){try{n.stop();}catch{}n.disconnect();}this.nodes.clear();this.anchor=null;this.scheduled=this.pos;}
  pause(){this.pos=Math.min(this.total,Math.floor(this.time*this.rate));this.playing=false;this.gate=null;++this.generation;this.cancelGeneration.abort();this.cancelGeneration=new AbortController();this.drain();this.stopNodes();clearTimeout(this.timer);this.notify();}
  seek(t){const was=this.playing;this.pause();this.pos=Math.max(0,Math.min(this.total,Math.floor(t*this.rate)));this.updateWindow(this.pos/this.rate);this.scheduled=this.pos;this.diskCursor=Math.floor(this.pos/this.page);this.notify();if(was)return this.play();return Promise.resolve();}
- async play(){if(this.closed||this.playing||this.atEnd||!this.speed)return;const pendingGeneration=++this.generation;await this.ctx.resume();if(this.closed||pendingGeneration!==this.generation||this.playing||this.atEnd||!this.speed)return;this.playing=true;this.scheduled=this.pos;this.diskCursor=Math.floor(this.pos/this.page);const gen=++this.generation;this.updateWindow(this.pos/this.rate);this.pump(gen);}
+ async play(){if(this.closed||this.playing||this.atEnd||!this.speed)return;const pendingGeneration=++this.generation;await this.ctx.resume();if(this.closed||pendingGeneration!==this.generation||this.playing||this.atEnd||!this.speed)return;this.automationClock=this.speed>0?this.makeAutomationClock?.():null;this.playing=true;this.scheduled=this.pos;this.diskCursor=Math.floor(this.pos/this.page);const gen=++this.generation;this.updateWindow(this.pos/this.rate);this.pump(gen);}
  async setPlayback(speed=this.speed,pitch=this.pitch){
   if(!Number.isFinite(speed)||Math.abs(speed)>5||(speed!==0&&Math.abs(speed)<.1)||!Number.isFinite(pitch)||Math.abs(pitch)>48)throw Error('Invalid playback setting');
   if((speed!==0&&Math.abs(speed)!==1||pitch!==0)&&!this.stretch)throw Error('MediaStretch adapter required');
@@ -112,32 +119,38 @@ class Engine{
  async renderPage(i,p,offset,n,gen){
   const rev=this.speed<0, mag=this.magnitude;
   const current=rev?p.map(a=>a.slice(0,offset).reverse()):p.map(a=>a.subarray(offset));
-  if(mag===1&&!this.pitch)return current;
+  const clock=this.automationClock;
+  if(!clock&&mag===1&&!this.pitch)return current;
   const need=Math.ceil(this.rate*.85), edge=rev?i*this.page:Math.min(this.total,i*this.page+p[0].length),extra=Math.min(need,rev?edge:this.total-edge);
   const all=current.map(a=>{const b=new Float32Array(a.length+extra);b.set(a);return b;});let copied=0;
   for(let k=i+this.direction;copied<extra;k+=this.direction){
    const next=await this.getPage(k,{generation:gen}),take=Math.min(extra-copied,next[0].length);if(!take)break;
    next.forEach((a,c)=>all[c].set(rev?a.slice(a.length-take).reverse():a.subarray(0,take),n+copied));copied+=take;
   }
-  const st=new this.stretch(all,this.rate,0,mag,this.pitch),a=this.distance(this.anchor.frame,this.scheduled),count=Math.max(1,Math.round((a+n)/mag)-Math.round(a/mag));
+  const a=this.distance(this.anchor.frame,this.scheduled);
+  const count=Math.max(1,clock?Math.round((this.scheduledSeconds(this.scheduled+n)-this.scheduledSeconds(this.scheduled))*this.rate):Math.round((a+n)/mag)-Math.round(a/mag));
+  const sourceStart=this.scheduled/this.rate, outputStart=clock?.output(sourceStart);
+  const sourceAt=frame=>clock.source(outputStart+frame/this.rate);
+  const timing=clock?{frames:count,position:frame=>Math.max(0,(sourceAt(frame)-sourceStart)*this.rate),pitch:frame=>clock.pitch(sourceAt(frame))}:undefined;
+  const st=new this.stretch(all,this.rate,0,mag,this.pitch,timing);
   return st.read(count).map(x=>{if(x.length===count)return x;const b=new Float32Array(count);b.set(x.subarray(0,count));return b;});
  }
  async pump(gen){
   if(this.closed||!this.playing||gen!==this.generation)return;
   try{
-   const mag=this.magnitude,dir=this.direction,finished=()=>dir<0?this.scheduled<=0:this.scheduled>=this.total;
+   const dir=this.direction,finished=()=>dir<0?this.scheduled<=0:this.scheduled>=this.total;
    if(this.anchor&&this.distance(this.time*this.rate,this.scheduled)<=1e-6){this.pos=this.scheduled;this.anchor=null;}
    if(finished()&&!this.anchor){this.pos=this.scheduled;this.pause();this.onState({...this.state(),ended:true});return;}
    this.updateWindow(this.time);
    const now=this.ctx.currentTime;
-   while(!finished()&&(!this.anchor||this.anchor.clock+this.distance(this.anchor.frame,this.scheduled)/(this.rate*mag)-now<2)){
+   while(!finished()&&(!this.anchor||this.anchor.clock+this.scheduledSeconds(this.scheduled)-now<2)){
     const i=Math.floor((this.scheduled-(dir<0?1:0))/this.page),offset=this.scheduled-i*this.page,p=await this.getPage(i,{generation:gen});if(gen!==this.generation||!this.playing)return;
     if(p[0].length<this.page&&i*this.page+p[0].length<this.total){this.total=i*this.page+p[0].length;this.duration=this.total/this.rate;this.scheduled=Math.min(this.scheduled,this.total);}
-    if(this.anchor&&this.ctx.currentTime>=this.anchor.clock+this.distance(this.anchor.frame,this.scheduled)/(this.rate*mag)){this.pos=this.scheduled;this.anchor=null;}
+    if(this.anchor&&this.ctx.currentTime>=this.anchor.clock+this.scheduledSeconds(this.scheduled)){this.pos=this.scheduled;this.anchor=null;}
     const end=Math.min(offset,p[0].length),n=dir<0?end:p[0].length-offset;if(n<=0)throw Error('Empty PCM playback block');
     if(!this.anchor){await this.prepareGate(gen,i);if(gen!==this.generation||!this.playing)return;this.anchor={frame:this.scheduled,clock:this.ctx.currentTime+.08};}
     const output=await this.renderPage(i,p,dir<0?end:offset,n,gen);if(gen!==this.generation||!this.playing)return;
-    const dt=Math.round(this.distance(this.anchor.frame,this.scheduled)/mag)/this.rate,at=this.anchor.clock+dt;
+    const dt=this.scheduledSeconds(this.scheduled),at=this.anchor.clock+dt;
     if(at<this.ctx.currentTime+.008)this.anchor.clock+=this.ctx.currentTime+.02-at;
     const buf=this.ctx.createBuffer(this.channels,output[0].length,this.rate);output.forEach((a,c)=>buf.copyToChannel(a,c));
     const node=this.ctx.createBufferSource();node.buffer=buf;node.connect(this.destination);this.nodes.add(node);node.onended=()=>{this.nodes.delete(node);node.disconnect();};node.start(this.anchor.clock+dt);this.scheduled+=dir*n;

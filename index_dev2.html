@@ -58,8 +58,8 @@ document.addEventListener('DOMContentLoaded',()=>{
     const tokens=el.dataset.media?.split(/\s+/)||[];
     if(!tokens.includes('image')) el.dataset.media=(el.dataset.media+' image').trim();
   });
-  document.title='HMP Web v180 — huge media player';
-  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v180 — huge media player';
+  document.title='HMP Web v181 — huge media player';
+  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v181 — huge media player';
   const midiControls = document.getElementById('midi-play-controls');
   if (midiControls) {
     const button = document.createElement('button');
@@ -1265,6 +1265,7 @@ async function hmpSegTry(file,isVideo,token,mode){
    ensureLiveAudioContext();
    const seg=await hmpAttachLargeMedia(file,isVideo&&!opt.audioOnly?$('video'):null,s=>hmpSegState(s,token),opt);
    if(token!==mediaGeneration||controller.signal.aborted)return 'cancelled';
+   if(!seg.video)seg.engine.makeAutomationClock = () => audioPlaybackClock(file, seg.engine.duration, seg.engine.speed, seg.engine.pitch);
    hmpSegProgressAt=0;hmpSegVideoWarned=hmpSegWasBuffering=false;rawSong=original=null;lyrics=[];name=file.name;
    $('seek').max=seg.source.duration||1;spectrum.reset();spectrum.channels=hmpSegChannels(seg);hmpTapOpen(file,seg);
    status('Loaded: '+name+' — '+(seg.video?'Video, ':'')+hmpSegChannels(seg)+' channels (large-file mode)'+(fails.length?' ['+label+']':''));
@@ -2645,7 +2646,7 @@ function upcomingAudio(){
 }
 player.onAudioNext=upcomingAudio;
 player.onAudioNextValid=job=>audioPrefetch===job&&job.revision===audioPrefetchRevision&&job.current===loadedEntry;
-player.onAudioAdvance=job=>{const item=job.item;audioPrefetch=null;audioPrefetchRevision++;playlist.select(item.id);selectedEntry=loadedEntry=item.id;++mediaGeneration;const token=mediaGeneration;
+player.onAudioAdvance=job=>{const item=job.item;hmpAudioFiles.set(job.buffer,item.file);audioPrefetch=null;audioPrefetchRevision++;playlist.select(item.id);selectedEntry=loadedEntry=item.id;++mediaGeneration;const token=mediaGeneration;
     clearMetadata();name=item.file.name;rawSong=original=null;lyrics=[];externalLyrics=null; $('seek').max=job.buffer.duration||1;
     spectrum.reset();spectrum.channels=job.buffer.numberOfChannels;spectrum.setWaveSource(hmpAudioWaveSource(job.buffer),false);renderPlaylist();renderBookmarks();conversionUI();status('Playing: '+name);
     showMetadata(item.file,token).catch(console.warn);applySubtitle(item).catch(console.warn);(0,recent_js_1.rememberFile)(item.file).then(refreshRecent).catch(()=>{});
@@ -2876,12 +2877,30 @@ player.onended = () => run(async () => { if (recAudioMode.controls || !await hmp
 $('back').onclick = () => hmpTransportSeek(hmpDisplayTime(player.time) - 10);
 $('forward').onclick = () => hmpTransportSeek(hmpDisplayTime(player.time) + 10);
 $('seek').oninput = e => hmpTransportSeek(+e.target.value);
-$('speed').onchange = e => run(() => {if(e.target.value.trim()===''){e.target.value=String(player.signedSpeed*100);return;}return hmpSetSignedSpeed(Number(e.target.value)/100);});
-$('pitch').onchange = e => run(() => { return player.setPitch(Math.max(-48, Math.min(48, (+e.target.value || 0)))); });
-$('volume').oninput = e => { synth.master.gain.value = +e.target.value; if (player.video && !player.videoSource)
-    player.video.volume = +e.target.value; };
+$('speed').onchange = e => run(async () => {
+    if (e.target.value.trim()===''){e.target.value=String(player.signedSpeed*100);return;}
+    const value = Number(e.target.value) / 100;
+    const cleared = clearPlaybackCurve('speed');
+    if (cleared && value === player.signedSpeed) await restartCurvePlayback();
+    return hmpSetSignedSpeed(value);
+});
+$('pitch').onchange = e => run(() => {
+    clearPlaybackCurve('pitch');
+    return player.setPitch(Math.max(-48, Math.min(48, (+e.target.value || 0))));
+});
+function applyPlaybackVolume(value) {
+    synth.master.gain.value = value;
+    if (player.video && !player.videoSource) player.video.volume = value;
+}
+$('volume').oninput = e => { clearPlaybackCurve('volume'); applyPlaybackVolume(+e.target.value); };
 $('media-balance').oninput = e => { const v = +e.target.value; $('media-balance-value').textContent = (v > 0 ? '+' : '') + v; player.setMediaBalance(v); };
-const updateMediaEffects = () => { player.setMediaEffects(+$('media-chorus').value, +$('media-reverb').value); $('media-chorus-value').textContent = $('media-chorus').value + '%'; $('media-reverb-value').textContent = $('media-reverb').value + '%'; };
+const updateMediaEffects = event => {
+    const cleared = event?.target && clearPlaybackCurve(event.target.id);
+    player.setMediaEffects(+$('media-chorus').value, +$('media-reverb').value);
+    $('media-chorus-value').textContent = $('media-chorus').value + '%';
+    $('media-reverb-value').textContent = $('media-reverb').value + '%';
+    if (cleared) run(restartCurvePlayback);
+};
 $('media-chorus').oninput = $('media-reverb').oninput = updateMediaEffects;
 $('media-noise').oninput = e => { player.setMediaNoise(+e.target.value); $('media-noise-value').textContent = e.target.value + '%'; };
 const eqEditor = new eq_editor_js_1.EQEditor($('media-eq'), points => player.setMediaEQ(points));
@@ -2935,7 +2954,18 @@ $('pcm').onclick = () => run(async () => { if (player.output)
     player.invalidatePCM(); player.realtimeMode = false; $('midioutput').value = ''; player.pcm = null; player.pos = 0; await player.play(); });
 $('autoTuning').onchange = e => player.change(() => synth.autoTuning = e.target.checked);
 $('clearfont').onclick = () => player.change(() => { synth.font = defaultFont; font = defaultFont ? 'gm.sf2 (Default GM)' : ''; });
-$('resetplay').onclick = () => run(async()=>{ await hmpSetSignedSpeed(1); await player.change(() => { player.pitch = 0; synth.options = Array.from({ length: 16 }, extras_js_1.channelDefaults); synth.master.gain.value = 1; }); $('pitch').value = 0; $('speed').value = 100; $('volume').value = 1; $('mixchannel').value = '*'; mixUI(); });
+$('resetplay').onclick = () => run(async()=>{
+    const clearedSpeed = clearPlaybackCurve('speed');
+    clearPlaybackCurve('pitch');
+    clearPlaybackCurve('volume');
+    if (clearedSpeed && player.signedSpeed === 1) await restartCurvePlayback();
+    await hmpSetSignedSpeed(1);
+    await player.setPitch(0);
+    if (hmpMediaKind() === 'midi')
+        await player.change(() => { synth.options = Array.from({ length: 16 }, extras_js_1.channelDefaults); });
+    applyPlaybackVolume(1);
+    $('pitch').value = 0; $('speed').value = 100; $('volume').value = 1; $('mixchannel').value = '*'; mixUI();
+});
 $('cancelwav').onclick = () => { if(codecLoadAbort||videoLoadAbort){cancelMediaLoad();status('Media decoding cancelled');return;}if (vocalJob?.client) {
     clearVocal();
     player.pause();
@@ -3032,7 +3062,11 @@ function syncSettingsMode() { hmpSyncAutomationButton(); const recording = !!rec
     for (const b of document.querySelectorAll('[data-dialog="settings"]'))
     b.disabled = locked; if (locked && $('settings').open)
     $('settings').close(); }
-player.onAudioStart = (rate, channels, position, speed) => { if (!hmpMCActive()) spectrum.start(rate, channels, position, speed); };
+player.onAudioStart = (rate, channels, position, speed, stream = player.mediaStream) => {
+    if (hmpMCActive()) return;
+    spectrum.start(rate, channels, position, speed, !!stream?.clock);
+    if (stream?.clock) spectrum.session.timeAt = elapsed => stream.clock.source(stream.outputStart + elapsed);
+};
 player.onAudioPCM = (data, offset) => { if (!hmpMCActive()) spectrum.feed(data, offset); };
 spectrum.onerror = error;
 function changeSTFT() { try {
@@ -3292,6 +3326,7 @@ function hmpCoverArt(has) { hmpCover.art = has; hmpCover.hide = false; hmpCoverS
     hmpCoverShow();
 })();
 const playbackCurves = new WeakMap();
+const midiAutomationCurves = new WeakMap();
 const playbackCurveControls = {
     speed: 'Speed (%)', pitch: 'Pitch (semitones)', volume: 'Volume',
     'video-brightness': 'Brightness (%)', 'video-contrast': 'Contrast (%)',
@@ -3301,6 +3336,37 @@ const playbackCurveControls = {
 function playbackCurveFile() {
     return playlist.items.find(item => item.id === loadedEntry)?.file;
 }
+function clearPlaybackCurve(id) {
+    const file = playbackCurveFile();
+    const curves = playbackCurves.get(file);
+    const midi = midiAutomationCurves.get(file);
+    const midiKey = id === 'media-chorus' ? 'chorus' : id === 'media-reverb' ? 'reverb' : id;
+    let cleared = false;
+    if (curves?.[id]?.length) {
+        delete curves[id];
+        cleared = true;
+    }
+    if (midi?.[midiKey]?.length) {
+        midi[midiKey] = [];
+        if (!player.playing && !player.starting) player.invalidatePCM();
+        cleared = true;
+    }
+    return cleared;
+}
+async function restartCurvePlayback() {
+    const playing = player.playing || player.starting;
+    player.pause();
+    invalidateAudioPrefetch();
+    if (hmpMediaKind() === 'midi') player.invalidatePCM();
+    if (playing && player.signedSpeed !== 0) await player.play();
+}
+function audioPlaybackClock(file, duration, speed, pitch) {
+    const { speed: speedCurve, pitch: pitchCurve } = playbackCurves.get(file) || {};
+    if (!(duration > 0 && speed > 0) || !(speedCurve?.length || pitchCurve?.length)) return null;
+    return HMPPlaybackGraph.audioClock(duration, { speed: speedCurve, pitch: pitchCurve }, speed, pitch);
+}
+player.audioPlaybackClock = (buffer, speed, pitch, file) =>
+    audioPlaybackClock(file || hmpAudioFiles.get(buffer), buffer.duration, speed, pitch);
 function stylePlaybackGraph(dialog) {
     dialog.classList.add('hmp-compact-graph');
     if ($('hmp-compact-graph-style')) return;
@@ -3333,11 +3399,13 @@ function openPlaybackCurve(id) {
     document.body.append(dialog);
     HMPPlaybackGraph.create(dialog.querySelector('.dialogbody > div'), {
         busy: () => playbackCurveFile() !== file,
-        change(points) {
+        change(points, dragging) {
             if (playbackCurveFile() !== file) return;
             if (points.length) curves[id] = points;
             else delete curves[id];
             playbackCurves.set(file, curves);
+            if (!dragging && hmpMediaKind() === 'audio' && (id === 'speed' || id === 'pitch'))
+                run(restartCurvePlayback);
         },
     }).show({
         xlabel: 'Source time (s)', ylabel: label, min: id === 'speed' ? 10 : Number(input.min),
@@ -3365,6 +3433,16 @@ document.addEventListener('DOMContentLoaded', () => {
     saveAs.textContent = 'Save as';
     saveAs.onclick = () => $('file-save-as').click();
     $('playsettings').querySelector('.dialogbottom').prepend(saveAs);
+    $('graphic').addEventListener('input', event => {
+        const id = event.target.id;
+        if (id.startsWith('video-')) clearPlaybackCurve(id);
+    }, true);
+    $('video-transform-reset').addEventListener('click', () => {
+        for (const id of ['video-rotation', 'video-scale-x', 'video-scale-y']) clearPlaybackCurve(id);
+    }, true);
+    $('video-color-reset').addEventListener('click', () => {
+        for (const key of Object.keys(colorDefaults)) clearPlaybackCurve('video-' + key);
+    }, true);
     updatePlaybackCurves();
 });
 const appliedPlaybackCurves = new Set();
@@ -3375,14 +3453,16 @@ function updatePlaybackCurves() {
     const duration = player.song?.duration;
     const curves = file && playbackCurves.get(file);
     const fraction = duration > 0 ? Math.min(1, Math.max(0, player.time / duration)) : 0;
-    const enabled = id => id === 'speed' ? nativeVideo :
-        id === 'pitch' ? nativeVideo && (!player.playing || !!player.videoPitch) : av;
+    const forwardAudio = kind === 'audio' && !recAudioMode.controls && player.signedSpeed >= 0;
+    const enabled = id => id === 'speed' ? forwardAudio || nativeVideo :
+        id === 'pitch' ? forwardAudio || nativeVideo && (!player.playing || !!player.videoPitch) : av;
     const values = {};
     for (const [id, button] of playbackCurveButtons) {
         const visible = id.startsWith('video-') ? kind === 'video' : av;
         button.hidden = !visible;
         button.disabled = !file || !(duration > 0) || !enabled(id);
-        button.title = visible && !enabled(id) ? 'Requires native video playback' : playbackCurveControls[id] + ' time graph';
+        button.title = visible && !enabled(id) ? 'Available in forward audio or native video playback' : playbackCurveControls[id] + ' time graph';
+        if (kind === 'audio' && (id === 'speed' || id === 'pitch')) continue;
         const points = enabled(id) && curves?.[id];
         if (points?.length) {
             values[id] = HMPPlaybackGraph.value(points, fraction, Number($(id).value));
@@ -3391,7 +3471,7 @@ function updatePlaybackCurves() {
             values[id] = Number($(id).value);
         }
     }
-    if (values.volume !== undefined) $('volume').oninput({ target: { value: values.volume } });
+    if (values.volume !== undefined) applyPlaybackVolume(values.volume);
     if (nativeVideo && values.speed > 0 && Math.abs(player.video.playbackRate - values.speed / 100) > .001)
         player.video.playbackRate = values.speed / 100;
     if (nativeVideo && values.pitch !== undefined && player.videoPitch) {
@@ -3705,7 +3785,7 @@ async function hmpRenderScorePdf(signal) {
         cad: ['png'],
     };
     let source, job;
-    const saveMode = $('save-as-mode'), automationByFile = new WeakMap();
+    const saveMode = $('save-as-mode'), automationByFile = midiAutomationCurves;
     const emptyCurves = () => ({speed:[],pitch:[],chorus:[],reverb:[]});
     // The supplied handoff creates the button on DOMContentLoaded but has no handler.
     document.addEventListener('click', event => {
@@ -8720,7 +8800,7 @@ class Spectrogram {
         return; if (m.type === 'frames') {
         this.pending = Math.max(0, this.pending - 1);
         for (const f of m.frames)
-            this.queue.push({ time: session.position + f.offset / session.rate * session.speed, db: f.db });
+            this.queue.push({ time: session.timeAt?.(f.offset / session.rate) ?? session.position + f.offset / session.rate * session.speed, db: f.db });
         if (this.queue.length > 6000) { // hidden tab: no animation frames paint the queue; keep the newest ~1.5 windows
             const end = this.queue[this.queue.length - 1].time;
             this.queue = this.queue.filter(f => Math.abs(f.time-end)<=this.span*1.5);
@@ -10373,7 +10453,9 @@ class Player {
     constructor(synth) { this.synth = synth; this.mediaBalance = 0; this.mediaChorus = 0; this.mediaReverb = 0; this.mediaNoise = 0; this.mediaEQ = []; this.mediaCompressor = false; this.compressorThreshold = -24; this.compressorRatio = 4; this.mediaTailUntil = null; this.output = null; this.realtimeMode = false; this.speed = 1; this.pitch = 0; this.pos = 0; this.playing = false; this.index = 0; this.generation = 0; this.timer = setInterval(() => this.schedule(), 4); }
     get events() { return this.song?.events || []; }
     get time() { if (this.video)
-        return this.video.currentTime || 0; return this.playing ? Math.min(this.song.duration, this.pos + (this.mediaStream ? this.mediaStream.elapsed : this.liveStream ? this.liveStream.elapsed : Math.max(0, this.synth.ctx.currentTime - this.anchor)) * this.speed) : this.pos; }
+        return this.video.currentTime || 0;
+        if (this.playing && this.mediaStream?.clock) return this.mediaStream.sourceTime;
+        return this.playing ? Math.min(this.song.duration, this.pos + (this.mediaStream ? this.mediaStream.elapsed : this.liveStream ? this.liveStream.elapsed : Math.max(0, this.synth.ctx.currentTime - this.anchor)) * this.speed) : this.pos; }
     load(song) { this.pause(); if (this.song !== song) {
         this.invalidatePCM();
         this.song?.mevClient?.close();
@@ -10456,7 +10538,7 @@ class Player {
         const ctx = this.synth.ctx;
         this.audioNoiseModule=module;
         const bundle=this.makeAudioBundle(this.audioBuffer,this.pos);this.adoptAudioBundle(bundle);
-        this.onAudioStart?.(this.audioBuffer.sampleRate, this.audioBuffer.numberOfChannels, this.pos, this.speed);
+        this.onAudioStart?.(this.audioBuffer.sampleRate, this.audioBuffer.numberOfChannels, this.pos, this.speed, bundle.stream);
         this.mediaStream.onPCM = (data, offset) => this.onAudioPCM?.(data, offset);
         this.anchor = ctx.currentTime + .06;
         this.playing = true;
@@ -10587,7 +10669,7 @@ class Player {
         if (e.restoredSustain)
             this.event({ ...e, s: 0x80 + e.ch, b: 0 }, this.anchor, this.pitch);
     } this.schedule(); }
-    makeAudioBundle(buffer,pos=0){const ctx=this.synth.ctx,gain=ctx.createGain(),split=ctx.createChannelSplitter(buffer.numberOfChannels);gain.connect(this.synth.master);const route=(0,media_effects_js_1.createMediaEffects)(ctx,gain,this.mediaBalance,this.mediaChorus,this.mediaReverb);route.setCompressor(this.mediaCompressor,this.compressorThreshold,this.compressorRatio);const stream=new media_stretch_js_1.MediaStream(ctx,buffer,route.input,split,pos,this.speed,this.pitch,this.audioNoiseModule,this.mediaNoise,this.mediaEQ);return {stream,route,split,gain};}
+    makeAudioBundle(buffer,pos=0,file){const ctx=this.synth.ctx,gain=ctx.createGain(),split=ctx.createChannelSplitter(buffer.numberOfChannels);gain.connect(this.synth.master);const route=(0,media_effects_js_1.createMediaEffects)(ctx,gain,this.mediaBalance,this.mediaChorus,this.mediaReverb);route.setCompressor(this.mediaCompressor,this.compressorThreshold,this.compressorRatio);const clock=this.audioPlaybackClock?.(buffer,this.speed,this.pitch,file);const stream=new media_stretch_js_1.MediaStream(ctx,buffer,route.input,split,pos,this.speed,this.pitch,this.audioNoiseModule,this.mediaNoise,this.mediaEQ,clock);return {stream,route,split,gain};}
     adoptAudioBundle(b){this.audioBundle=b;this.mediaStream=b.stream;this.audioRoute=b.route;this.audioSplitter=b.split;}
     closeAudioBundle(b){if(!b)return;b.stream.close();b.route.close();b.split.disconnect();b.gain.disconnect();}
     cancelAudioTransition(){const p=this.audioTransition;if(!p)return;this.audioTransition=null;const now=this.synth.ctx.currentTime;const g=this.audioBundle?.gain.gain;if(g){g.cancelScheduledValues(now);g.setValueAtTime(1,now);}this.closeAudioBundle(p.bundle);}
@@ -10602,7 +10684,7 @@ class Player {
       const requested=Math.max(0,this.crossfadeSeconds||0),fade=Math.min(requested,job.buffer.duration/this.speed*.5,this.song.duration/this.speed*.5);
       if(fade>0?end-now>fade+.18:remaining>0||end-now>.25)return false;
       let at=Math.max(now+.012,end-fade),overlap=Math.max(0,end-at);if(!fade){if(end<now+.008)return false;at=end;overlap=0;}
-      const b=this.makeAudioBundle(job.buffer),pcm=[];b.stream.onPCM=(d,o)=>pcm.push([d,o]);
+      const b=this.makeAudioBundle(job.buffer,0,job.item?.file),pcm=[];b.stream.onPCM=(d,o)=>pcm.push([d,o]);
       if(overlap>.008){const g=this.audioBundle.gain.gain;g.setValueAtTime(1,at);g.linearRampToValueAtTime(0,end);b.gain.gain.setValueAtTime(0,now);b.gain.gain.setValueAtTime(0,at);b.gain.gain.linearRampToValueAtTime(1,end);}
       this.audioTransition={job,bundle:b,at,pcm};b.stream.start(at);return true;
     }
@@ -11285,9 +11367,23 @@ class MediaStretch {
 exports.MediaStretch = MediaStretch;
 // Queue short rendered blocks, never the entire transformed song. Playback clock stops during underruns.
 class MediaStream {
-    constructor(ctx, buffer, destination, split, start, speed, pitch, noiseWasm = null, noiseAmount = 0, eqPoints = []) { this.ctx = ctx; this.destination = destination; this.split = split; this.engine = new MediaStretch(Array.from({ length: buffer.numberOfChannels }, (_, i) => buffer.getChannelData(i)), buffer.sampleRate, start * buffer.sampleRate, speed, pitch); if (noiseWasm)
+    constructor(ctx, buffer, destination, split, start, speed, pitch, noiseWasm = null, noiseAmount = 0, eqPoints = [], clock = null) {
+        this.ctx = ctx; this.destination = destination; this.split = split; this.clock = clock;
+        const rate = buffer.sampleRate, channels = Array.from({length: buffer.numberOfChannels}, (_, i) => buffer.getChannelData(i));
+        if (clock) {
+            this.outputStart = clock.output(start);
+            const sourceAt = frame => clock.source(this.outputStart + frame / rate);
+            const timing = {
+                frames: Math.ceil((clock.output(buffer.duration) - this.outputStart) * rate),
+                position: frame => sourceAt(frame) * rate,
+                pitch: frame => clock.pitch(sourceAt(frame)),
+            };
+            this.engine = new HMPMediaStretch(channels, rate, start * rate, speed, pitch, timing);
+        } else this.engine = new MediaStretch(channels, rate, start * rate, speed, pitch);
+        if (noiseWasm)
         this.engine = new media_noise_js_1.MediaNoise(this.engine, noiseWasm, noiseAmount, eqPoints); this.nodes = new Set(); this.rate = buffer.sampleRate; this.segments = []; this.completed = 0; this.next = 0; this.closed = false; this.lead = .25; this.lastPump = null; this.started = false; }
     start(at) { this.next = at; this.pump(); }
+    get sourceTime() { return this.clock.source(this.outputStart + this.elapsed); }
     get elapsed() { const now = this.ctx.currentTime; let t = this.completed; for (const s of this.segments) {
         t += Math.max(0, Math.min(s.duration, now - s.at));
     } return t; }

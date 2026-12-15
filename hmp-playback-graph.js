@@ -45,7 +45,7 @@
             if (next.length >= 512) return;
             selected = { x, y };
             points = [...next, selected].sort((a, b) => a.x - b.x);
-            change(points);
+            change(points, pointer !== undefined);
             draw();
         }
         function move(event) {
@@ -61,7 +61,11 @@
             else move(event);
         };
         svg.onpointermove = event => { if (pointer === event.pointerId) move(event); };
-        svg.onlostpointercapture = event => { if (pointer === event.pointerId) pointer = undefined; };
+        svg.onlostpointercapture = event => {
+            if (pointer !== event.pointerId) return;
+            pointer = undefined;
+            if (!busy()) change(points, false);
+        };
         set.onclick = () => {
             if (!Number.isFinite(time.valueAsNumber) || !Number.isFinite(amount.valueAsNumber)) return;
             selected = undefined;
@@ -85,5 +89,44 @@
             draw();
         } };
     }
-    globalThis.HMPPlaybackGraph = { create, value };
+    // Integrate inverse speed on the source timeline, then invert the clock
+    // when scheduling samples. Linear ramps in source time remain linear.
+    function audioClock(duration, curves, speed, pitch) {
+        const speedPoints = curves.speed || [];
+        const knots = [...new Set([0, ...speedPoints.map(p => p.x), 1])];
+        const segments = [];
+        let elapsed = 0;
+        for (let i = 1; i < knots.length; i++) {
+            const start = knots[i - 1] * duration, end = knots[i] * duration;
+            if (!(end > start)) continue;
+            const initial = Math.max(.1, value(speedPoints, knots[i - 1], speed * 100) / 100);
+            const final = Math.max(.1, value(speedPoints, knots[i], speed * 100) / 100);
+            const slope = (final - initial) / (end - start);
+            const length = Math.abs(final - initial) < 1e-8 ? (end - start) / initial : Math.log1p((final - initial) / initial) / slope;
+            segments.push({ start, end, initial, slope, flat: Math.abs(final - initial) < 1e-8, at: elapsed, until: elapsed + length });
+            elapsed += length;
+        }
+        function locate(t, edge) {
+            let lo = 0, hi = segments.length - 1;
+            while (lo < hi) {
+                const mid = (lo + hi) >> 1;
+                if (segments[mid][edge] < t) lo = mid + 1;
+                else hi = mid;
+            }
+            return segments[lo];
+        }
+        return {
+            output(source) {
+                const t = clamp(source, 0, duration), s = locate(t, 'end'), d = t - s.start;
+                return s.at + (s.flat ? d / s.initial : Math.log1p(d * s.slope / s.initial) / s.slope);
+            },
+            source(output) {
+                const t = clamp(output, 0, elapsed), s = locate(t, 'until'), d = t - s.at;
+                return clamp(s.start + (s.flat ? d * s.initial : s.initial * Math.expm1(d * s.slope) / s.slope), s.start, s.end);
+            },
+            pitch(source) { return 2 ** (value(curves.pitch, clamp(source / duration, 0, 1), pitch) / 12); },
+        };
+    }
+
+    globalThis.HMPPlaybackGraph = { create, value, audioClock };
 })();
