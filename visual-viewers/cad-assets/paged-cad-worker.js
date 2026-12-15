@@ -5,7 +5,7 @@ import {selectVisible3} from './cad-visibility.mjs';
 
 import {inspectDxf,entityBatches} from './stream-dxf.js';
 import {parseDxf,SpatialIndex} from './cadview/cadview.js';
-let mesh=null,pages=[], doc=null, source=null, root=null, dir=null, pending=null, running=false, closed=false, mode=2, bounds=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity], total=0, unsupported=0;
+let inputFormat=null,mesh=null,pages=[], doc=null, source=null, root=null, dir=null, pending=null, running=false, closed=false, mode=2, bounds=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity], total=0, unsupported=0;
 const CHUNK=4096, MAX2=25000, MAX3=100000;
 const xyz=p=>[+p?.x||0,+p?.y||0,+p?.z||0];
 const valid=p=>p.every(Number.isFinite);
@@ -85,13 +85,15 @@ async function query(q){
  const limit=Math.max(1,Math.min(MAX3,q.limit||MAX3));
  const abort=()=>!!pending||closed, snapshot=pages.slice();
  const scan=async(visit,stop)=>{for(const p of snapshot){if(stop())return false;if(!pageVisible(p.b,v))continue;const data=p.start!==undefined?stlChunk(await source.slice(p.start,p.end).arrayBuffer()):await read(p);for(const o of data)visit(o.p,o.p.map(x=>proj(x,v)));}return !stop();};
- const result=await selectVisible3(scan,v,limit,q.minPx,abort);
+ // A mesh that fits the primitive budget is rendered with exact per-pixel depth.
+ const result=await selectVisible3(scan,v,limit,q.minPx,abort,!q.exactDepth||inputFormat!=='stl'||total>limit);
  if(result&&!abort())postMessage({type:'frame',id:q.id,...result});
 }
 async function drain(){if(running)return;running=true;try{while(pending&&!closed){const q=pending;pending=null;await query(q);}}catch(e){postMessage({type:'error',error:e.message});}finally{running=false;}}
 self.onmessage=async({data:m})=>{try{
  if(m.type==='close'){await cleanup();postMessage({type:'closed'});return;}
  if(m.type==='open'){
+ inputFormat=m.format;
  if(m.format==='dxf'&&!m.solidGeometry&&m.file.size>32*1024*1024){
   try{mesh=await openMeshDxf(m.file,(n,total)=>postMessage({type:'progress',text:`Indexing mesh DXF: ${n.toLocaleString()} records / ${total.toLocaleString()} primitives`}),()=>closed);
    if(closed){await mesh.scratch.close();mesh=null;return;}mode=3;total=mesh.index.total;bounds=mesh.index.bounds;postMessage({type:'ready',mode,bounds,total,unsupported:mesh.paper||0,partial:!!mesh.paper,disk:true,doc:null});return;

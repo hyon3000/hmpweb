@@ -28,12 +28,12 @@ export class Nearest {
 }
 // scan(visitor) must enumerate the same snapshot twice; visitor receives
 // world coordinates and already-projected screen coordinates.
-export async function selectVisible3(scan,v,limit,minPx=0,abort=()=>false){
+export async function selectVisible3(scan,v,limit,minPx=0,abort=()=>false,occlusion=true){
  const t=threshold(minPx),grid=new OcclusionGrid(v),nearest=new Nearest(limit);
  let seen=0,small=0,occluded=0,eligible=0;
- if(!await scan((p,s)=>{const r=screenRect(s);if(!onScreen(r,v))return;if(!tooSmall(r,t))grid.add(s,r);},abort))return null;
+ if(occlusion&&!await scan((p,s)=>{const r=screenRect(s);if(!onScreen(r,v))return;if(!tooSmall(r,t))grid.add(s,r);},abort))return null;
  if(!await scan((p,s)=>{const r=screenRect(s);if(!onScreen(r,v))return;seen++;
-  if(grid.hidden(r)){occluded++;return;}if(tooSmall(r,t)){small++;return;}eligible++;nearest.add({p,z:r.z});
+  if(occlusion&&grid.hidden(r)){occluded++;return;}if(tooSmall(r,t)){small++;return;}eligible++;nearest.add({p,z:r.z});
  },abort))return null;
  return {objects:nearest.objects(),seen,occluded,small,eligible,limited:eligible>limit,distanceDropped:Math.max(0,eligible-limit),minPx:t,tilePx:grid.step};
 }

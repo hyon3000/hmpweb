@@ -155,6 +155,7 @@
         },{passive:false});
         viewport.addEventListener('pointerdown',e=>{if(e.button!==0)return;drag={x:e.clientX,y:e.clientY,px:panX,py:panY};viewport.setPointerCapture(e.pointerId);viewport.style.cursor='grabbing';});
         viewport.addEventListener('pointermove',e=>{if(!drag)return;panX=drag.px+e.clientX-drag.x;panY=drag.py+e.clientY-drag.y;updateTransform();});
+        const offPinch=globalThis.HMPPinchWheel?.attach(viewport,.0015);
         const stopDrag=()=>{drag=null;viewport.style.cursor='grab';};
         viewport.addEventListener('pointerup',stopDrag);viewport.addEventListener('pointercancel',stopDrag);
         surface.draggable=false;
@@ -184,7 +185,7 @@
                 imageUrl = undefined;
             }
             if (tiff) surface.width = surface.height = 0;
-            root.remove();
+            offPinch?.();root.remove();
         }
 
         function requestPage(page, sourceFile) {
@@ -512,13 +513,14 @@
         function request(){controller?.abort();++revision;clearTimeout(timer);cancelPaint();if(tileCache&&scale){tileCache.visible(view(),true);cv.dataset.hmpRasterFrame='preview';cv.dataset.hmpRasterPreview='cached-original';}paint();timer=setTimeout(enqueue,30);}
         const xy=e=>{const r=cv.getBoundingClientRect();return [(e.clientX-r.left)*cv.width/r.width,(e.clientY-r.top)*cv.height/r.height];};
         cv.addEventListener('wheel',e=>{e.preventDefault();const [px,py]=xy(e),ax=x+px/scale,ay=y+py/scale;scale=Math.max(Math.min(cv.width/info.width,cv.height/info.height)/8,Math.min(64,scale*Math.exp(-e.deltaY*.0015)));x=ax-px/scale;y=ay-py/scale;request();},{passive:false});
+        const offPinch=globalThis.HMPPinchWheel?.attach(cv,.0015);
         cv.addEventListener('pointerdown',e=>{if(e.button!==0)return;drag={p:xy(e),x,y};cv.setPointerCapture(e.pointerId);cv.style.cursor='grabbing';});
         cv.addEventListener('pointermove',e=>{if(!drag)return;const p=xy(e);x=drag.x-(p[0]-drag.p[0])/scale;y=drag.y-(p[1]-drag.p[1])/scale;request();});
         const up=()=>{drag=null;cv.style.cursor='grab';};
         cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
         let lastW=0,lastH=0;const ro=new ResizeObserver(()=>{const r=cv.getBoundingClientRect();if(r.width<1||r.height<1)return;if(Math.abs(r.width-lastW)<1&&Math.abs(r.height-lastH)<1)return;lastW=r.width;lastH=r.height;request()});
         const initial=cv.getBoundingClientRect();lastW=initial.width;lastH=initial.height;ro.observe(cv);enqueue();const layoutTimer=setTimeout(()=>{if(!firstDone&&!scale)firstReject(Error('Image viewport has no visible size'))},10000);
-        let disposed=false;const dispose=()=>{if(disposed)return;disposed=true;lifetime.abort();controller?.abort();clearTimeout(timer);cancelPaint();tileCache?.clear();tmp.width=tmp.height=0;ro.disconnect();void chain.finally(()=>info.close?.()).catch(()=>{});cv.remove();infoEl.remove();status.remove();};
+        let disposed=false;const dispose=()=>{if(disposed)return;disposed=true;offPinch?.();lifetime.abort();controller?.abort();clearTimeout(timer);cancelPaint();tileCache?.clear();tmp.width=tmp.height=0;ro.disconnect();void chain.finally(()=>info.close?.()).catch(()=>{});cv.remove();infoEl.remove();status.remove();};
         try{await first;return dispose}catch(e){dispose();throw e}finally{clearTimeout(layoutTimer);lifetime.signal.removeEventListener('abort',firstAbort)}
     }
 

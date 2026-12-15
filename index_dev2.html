@@ -58,8 +58,8 @@ document.addEventListener('DOMContentLoaded',()=>{
     const tokens=el.dataset.media?.split(/\s+/)||[];
     if(!tokens.includes('image')) el.dataset.media=(el.dataset.media+' image').trim();
   });
-  document.title='HMP Web v184 — huge media player';
-  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v184 — huge media player';
+  document.title='HMP Web v185 — huge media player';
+  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v185 — huge media player';
   const volume=document.getElementById('volume');
   if(volume)Object.assign(volume,{type:'number',min:'-1',max:'1',step:'.01'});
   for(const [id,min,max,step] of [['media-balance',-100,100,1],['media-chorus',0,100,1],['media-reverb',0,100,1]]){
@@ -118,6 +118,8 @@ async function hmpOfferLocalStorageV2(){
 }
 </script><script src="./visual-viewers/vendor/tiff-libraries.js"></script>
 <script src="./visual-viewers/raster-region.js"></script>
+<script src="./hmp-pinch-wheel.js"></script>
+<script src="./hmp-native-video-speed.js"></script>
 <script src="./visual-viewers/image-viewer-dev2.js"></script>
 <script>
 /* dev2-only bounded PSD composite viewer.  It never calls file.arrayBuffer();
@@ -185,7 +187,8 @@ async function hmpOfferLocalStorageV2(){
 // Dev2 image metadata overlay and PSB alias. The raster viewer remains tile/row bounded.
 (()=>{const v=globalThis.hmpVisualViewers;if(v?.get('psd'))v.set('psb',v.get('psd'));})();
 </script>
-<script src="./visual-viewers/cad-viewer.js"></script>
+<script src="./visual-viewers/cad-assets/cad-depth.js"></script>
+<script src="./visual-viewers/cad-viewer-dev2.js"></script>
 <script src="./visual-viewers/cad-exchange-dev2.js"></script>
 <script src="./hmp-playback-graph.js"></script>
 <script src="./visual-viewers/kicad-viewer.js"></script>
@@ -195,7 +198,7 @@ async function hmpOfferLocalStorageV2(){
 <script src="./hmp-window-analysis.js"></script>
 <script src="./hmp-window-ai.js"></script>
 <script src="./hmp-window-effects.js"></script>
-<script src="./hmp-video-sync.js"></script>
+<script src="./hmp-video-sync-dev2.js"></script>
 <script src="./hmp-viewport-raster.js"></script>
 <script src="./hmp-v120-bridge.js"></script>
 <script>if(globalThis.isSecureContext&&'serviceWorker' in navigator)globalThis.hmpSegSw=navigator.serviceWorker.register('hmp-coi-sw.js',{scope:'./hmp-'}).then(r=>{const w=r.active||r.waiting||r.installing;return !w||w.state==='activated'?r:new Promise(res=>{w.addEventListener('statechange',()=>{if(w.state==='activated')res(r)});setTimeout(()=>res(r),5000)})}).catch(()=>null);</script>
@@ -591,6 +594,14 @@ let hmpSpeedChanging=false;
 async function hmpSetSignedSpeed(value){
  if(!Number.isFinite(value))throw Error('Invalid playback speed');
  const speed=value===0?0:Math.sign(value)*Math.max(.1,Math.min(5,Math.abs(value)));
+ // A positive native rate change is synchronous and must never abort a media request.
+ if(player.video&&!player.segmentedMedia&&speed>=0&&!hmpSpeedChanging){
+  const previous=player.signedSpeed;
+  try{if(speed===0){player.pause();player.signedSpeed=0;}
+   else{player.setSpeed(speed);player.signedSpeed=speed;}}
+  catch(e){$('speed').value=String(previous*100);throw e;}
+  $('speed').value=String(speed*100);hmpSyncAutomationButton();return;
+ }
  if(hmpSpeedChanging)return;
  const old=player.signedSpeed,oldMagnitude=player.speed,was=player.playing||player.starting,sourceTime=hmpDisplayTime(player.time),song=player.song;
  if(speed===old){$('speed').value=String(speed*100);return;}
@@ -1097,8 +1108,8 @@ async function readVideoMetadata(v,url,signal){
     await new Promise((resolve,reject)=>{
         let timeout;
         const cleanup=()=>{clearTimeout(timeout);signal.removeEventListener('abort',abort);v.removeEventListener('loadeddata',ok);v.removeEventListener('error',bad);};
-        const ok=()=>{cleanup();resolve();},bad=()=>{cleanup();reject(Error('Native video decoder: '+(v.error?.message||'unsupported codec')));},abort=()=>{cleanup();reject(new DOMException('Cancelled','AbortError'));};
-        signal.addEventListener('abort',abort,{once:true});v.addEventListener('loadeddata',ok,{once:true});v.addEventListener('error',bad,{once:true});
+        const ok=()=>{if(v.currentSrc!==url)return;cleanup();resolve();},bad=()=>{if(v.src!==url||(v.currentSrc&&v.currentSrc!==url)||!v.error)return;cleanup();reject(Error('Native video decoder: '+(v.error.message||'unsupported codec')));},abort=()=>{cleanup();reject(new DOMException('Cancelled','AbortError'));};
+        signal.addEventListener('abort',abort,{once:true});v.addEventListener('loadeddata',ok);v.addEventListener('error',bad);
         timeout=setTimeout(()=>{cleanup();reject(Error('Video decoder did not produce a frame'));},30000);
         v.preload='auto';v.src=url;v.load();
     });
@@ -1404,11 +1415,16 @@ async function load(file) { hmpLoadName = file.name; { const rt = hmpRouteExt(fi
         }
         if (token !== mediaGeneration)
             return false;
-        videoLoadAbort = null;
         if (!Number.isFinite(v.duration))
             throw Error('Unsupported video duration');
+        const silent=await HMPNativeVideoSpeed.silentMP4(file,controller.signal);
+        if(token!==mediaGeneration||controller.signal.aborted)return false;
         player.load({ duration: v.duration, notes: [], events: [], tracks: 0 });
         player.video = v;
+        player.videoSilent = silent;
+        videoLoadAbort=null;
+        v.muted=false;
+        HMPNativeVideoSpeed.setRate(v,Math.abs(player.signedSpeed)||1);
         v.volume = player.videoSource ? 1 : Math.max(0, Math.min(1, synth.master.gain.value));
         v.hidden = false;
         name = file.name;
@@ -3552,7 +3568,7 @@ document.addEventListener('DOMContentLoaded', () => {
 const appliedPlaybackCurves = new Map();
 function updatePlaybackCurves() {
     const kind = hmpMediaKind(), av = kind === 'audio' || kind === 'video';
-    const nativeVideo = kind === 'video' && !!player.video && !player.segmentedMedia;
+    const nativeVideo = kind === 'video' && !!player.video && !player.segmentedMedia && player.signedSpeed >= 0;
     const file = av && playbackCurveFile();
     const duration = playbackDuration();
     const curves = file && playbackCurves.get(file);
@@ -3575,7 +3591,7 @@ function updatePlaybackCurves() {
             if (id === 'media-balance') player.setMediaBalance(previous.base);
             if (id === 'media-chorus' || id === 'media-reverb')
                 player.setMediaEffects(+$('media-chorus').value, +$('media-reverb').value);
-            if (id === 'speed' && player.video && !player.segmentedMedia) player.video.playbackRate = previous.base / 100;
+            // Rate belongs to the current file; never restore an old file's graph rate here.
             if (id === 'pitch' && player.videoPitch) player.videoPitch.parameters.get('semitones').value = previous.base;
             appliedPlaybackCurves.delete(id);
         }
@@ -3610,8 +3626,7 @@ function updatePlaybackCurves() {
     if ((values['media-chorus'] !== undefined || values['media-reverb'] !== undefined) &&
         (chorus !== player.mediaChorus || reverb !== player.mediaReverb))
         player.setMediaEffects(chorus, reverb);
-    if (nativeVideo && values.speed > 0 && Math.abs(player.video.playbackRate - values.speed / 100) > .001)
-        player.video.playbackRate = values.speed / 100;
+    if (nativeVideo && values.speed > 0) HMPNativeVideoSpeed.setRate(player.video,values.speed / 100);
     if (nativeVideo && values.pitch !== undefined && player.videoPitch) {
         const pitch = player.videoPitch.parameters.get('semitones');
         if (pitch.value !== values.pitch) pitch.value = values.pitch;
@@ -3624,6 +3639,16 @@ function updatePlaybackCurves() {
         video.style.transform = `rotate(${setting('video-rotation')}deg) scale(${setting('video-scale-x') / 100},${setting('video-scale-y') / 100})`;
     }
 }
+// Also drive native video graphs from the media clock, not just the UI RAF
+// (which is suspended in background tabs). The callback is source-time based.
+player.nativeVideoRate=t=>{
+ const file=playbackCurveFile(),points=playbackCurves.get(file)?.speed;
+ const duration=player.video?.duration;
+ return player.signedSpeed>0&&duration>0&&points?.length?Math.max(.1,Math.min(5,HMPPlaybackGraph.value(points,Math.max(0,Math.min(1,t/duration)),player.speed*100)/100)):player.speed;
+};
+const syncNativeVideoRate=()=>{if(player.video&&!player.segmentedMedia&&player.signedSpeed>0){const r=player.nativeVideoRate(player.video.currentTime);HMPNativeVideoSpeed.setRate(player.video,r);}};
+$('video').addEventListener('timeupdate',syncNativeVideoRate);
+$('video').addEventListener('seeked',syncNativeVideoRate);
 function frame(ts) {
     updatePlaybackCurves();
     if (recAudioMode.controls) {
@@ -10603,7 +10628,7 @@ class Player {
         this.song?.mevClient?.close();
         if (this.song)
             delete this.song.mevClient;
-    } this.song = song; this.video = null; this.audioBuffer = null; this.pcm = null; this.seek(0); }
+    } this.song = song; this.video = null; this.videoSilent=false; this.audioBuffer = null; this.pcm = null; this.seek(0); }
     setMediaBalance(value) { this.mediaBalance = Math.max(-100, Math.min(100, Number(value) || 0)); this.audioRoute?.set(this.mediaBalance); this.videoRoute?.set(this.mediaBalance); }
     setMediaEffects(chorus, reverb) { this.mediaChorus = Math.max(0, Math.min(100, Number(chorus) || 0)); this.mediaReverb = Math.max(0, Math.min(100, Number(reverb) || 0)); this.audioRoute?.setEffects(this.mediaChorus, this.mediaReverb); this.videoRoute?.setEffects(this.mediaChorus, this.mediaReverb); }
     setMediaNoise(value) { this.mediaNoise = Math.max(0, Math.min(100, Number(value) || 0)); if (this.audioBuffer)
@@ -10651,21 +10676,22 @@ class Player {
         }
     } }
     async _play() { if(this.song?.reverse&&this.output)throw Error("Reverse MIDI requires internal PCM output"); if (!this.song || this.playing)
-        return; const token = ++this.generation; await this.synth.ctx.resume(); if (token !== this.generation)
+        return; const token = ++this.generation; if(!this.video||!this.videoSilent)await this.synth.ctx.resume(); if (token !== this.generation)
         return; if (this.pos >= this.song.duration)
         this.pos = 0; if (this.video) {
         const v = this.video;
-        await this.connectVideo(v);
+        if(!this.videoSilent)await this.connectVideo(v);
         if (token !== this.generation)
             return;
-        v.currentTime = this.pos;
-        v.playbackRate = this.speed;
+        if(Math.abs(v.currentTime-this.pos)>.001)v.currentTime = this.pos;
+        HMPNativeVideoSpeed.setRate(v,this.nativeVideoRate?.(v.currentTime)??this.speed);
         v.preservesPitch = true;
         this.playing = true;
         try {
             await v.play();
         }
         catch (e) {
+            if(token!==this.generation&&e?.name==='AbortError')return;
             if (token === this.generation)
                 this.playing = false;
             throw e;
@@ -10883,8 +10909,8 @@ class Player {
         this.video.currentTime = this.pos; if (was)
         return this.play(); }
     setSpeed(s) { if (this.video) {
+        HMPNativeVideoSpeed.setRate(this.video,s);
         this.speed = s;
-        this.video.playbackRate = s;
         return;
     } if (this.audioBuffer) {
         const was = this.playing;
@@ -11627,7 +11653,7 @@ class View {
     else {
         this.yaw += e.movementX * .008;
         this.pitch += e.movementY * .008;
-    } }; canvas.oncontextmenu = e => e.preventDefault(); canvas.onwheel = e => { e.preventDefault(); this.zoom = Math.max(.2, Math.min(5, this.zoom * Math.exp(-e.deltaY * .001))); }; }
+    } }; canvas.oncontextmenu = e => e.preventDefault(); canvas.onwheel = e => { e.preventDefault(); this.zoom = Math.max(.2, Math.min(5, this.zoom * Math.exp(-e.deltaY * .001))); }; globalThis.HMPPinchWheel?.attach(canvas,.001); }
     draw(song, time, pitch = 0) {
         let gl = this.gl, c = this.canvas, w = Math.round(c.clientWidth * devicePixelRatio), h = Math.round(c.clientHeight * devicePixelRatio);
         if (!w || !h)
