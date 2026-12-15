@@ -2,7 +2,7 @@
 import { validateFullPdfInput, FULL_PDF_BLOCK_SIZE } from './document-pdf-budget.mjs';
 import { receiveOfficePdf } from './office-pdf-chunks.mjs';
 import { inspectStagedPdf } from './staged-pdf-inspection.mjs';
-const engineBase = new URL('./vendor/office-wasm/', import.meta.url);
+const engineBase = location.protocol==='file:' ? new URL('./vendor/office-wasm/', import.meta.url) : new URL('https://raw.githubusercontent.com/hyon3000/hmpweb_storage/main/visual-viewers/vendor/office-wasm/');
 const pdfBase = new URL('./vendor/pdfjs/build/', import.meta.url);
 const version = 'v0.2.0';
 // Explicit small-document compatibility limit; large inputs use region engines.

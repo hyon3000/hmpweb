@@ -7,7 +7,7 @@ let doc=null,runtime=null,busy=false,broken=false;
 async function boot(){
  if(runtime)return runtime;
  installRhwpWorkerCanvas();const {default:init,HwpDocument}=await import('../vendor/rhwp/rhwp.js');
- const url=new URL('../vendor/rhwp/rhwp_bg.wasm',import.meta.url),res=await fetch(url);
+ const url=location.protocol==='file:'?new URL('../vendor/rhwp/rhwp_bg.wasm',import.meta.url):new URL('https://raw.githubusercontent.com/hyon3000/hmpweb_storage/main/visual-viewers/vendor/rhwp/rhwp_bg.wasm'),res=await fetch(url);
  if(!res.ok)throw Error('rHWP engine unavailable');
  const wasm=await init({module_or_path:capRhwpMemory(new Uint8Array(await res.arrayBuffer()),HEAP_PAGES)});
  return runtime={wasm,HwpDocument};

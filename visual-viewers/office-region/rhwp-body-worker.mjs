@@ -25,7 +25,7 @@ self.onmessage=async ({data:m})=>{
    largePdf=m.type==='open-full-pdf'&&m.file.size>MAXFILE;
    if(!metrics)metrics=installRhwpWorkerCanvas();
    const {default:init,HwpDocument}=await import('../vendor/rhwp/rhwp.js');
-   const wasmUrl=new URL('../vendor/rhwp/rhwp_bg.wasm',import.meta.url);
+   const wasmUrl=location.protocol==='file:'?new URL('../vendor/rhwp/rhwp_bg.wasm',import.meta.url):new URL('https://raw.githubusercontent.com/hyon3000/hmpweb_storage/main/visual-viewers/vendor/rhwp/rhwp_bg.wasm');
    const direct=m.type==='open-full-pdf';
    if(direct){
     if(doc||boundedRuntime)throw Error('Large PDF export requires a fresh rHWP worker.');
