@@ -136,6 +136,10 @@ async function doInit(m) {
     T = await import(cfg.transformersUrl);
     const env = T.env;
     env.allowLocalModels = false;
+    if (cfg.remoteHost) {
+      env.remoteHost = cfg.remoteHost;
+      env.remotePathTemplate = cfg.remotePathTemplate || '{model}/resolve/{revision}/{path}';
+    }
     env.useBrowserCache = true;
     if (cfg.ortUrl) env.useWasmCache = false;      // external ORT loads its own mjs/wasm from the absolute urls below
     // vendored ORT wasm: absolute URLs (a Blob worker cannot resolve relative ones)

@@ -14,6 +14,6 @@ ort-wasm-simd-threaded.asyncify.mjs / .wasm
 
 lyrics-worker.js, lyrics-client.js   project code (HMP Web).
 
-Model weights (NOT in this folder; downloaded at run time from huggingface.co and cached by the browser)
+Model weights are mirrored in the separate hmpweb_storage repository and cached by the browser.
     onnx-community/whisper-large-v3-turbo   ONNX/quantised export of openai/whisper-large-v3-turbo
     Base model license: MIT (OpenAI), see LICENSE-whisper.txt. The onnx-community repo card states no separate license.

@@ -36,6 +36,7 @@
       if (!this.baseUrl.endsWith('/')) this.baseUrl += '/';
       this.cfg = {
         model: o.model, device: o.device, dtype: o.dtype, numThreads: o.numThreads, debugGpu: o.debugGpu, wasmFiles: o.wasmFiles,
+        remoteHost: o.remoteHost, remotePathTemplate: o.remotePathTemplate,
         transformersUrl: o.transformersUrl || (this.baseUrl + 'transformers.min.js'),
         wasmBase: o.wasmBase ? new URL(o.wasmBase, global.location.href).href : this.baseUrl,
         ortUrl: o.ortUrl ? new URL(o.ortUrl, global.location.href).href : undefined,   // optional: use an already vendored onnxruntime-web ES module instead of the one bundled in transformers.min.js
