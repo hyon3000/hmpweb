@@ -29,7 +29,7 @@ Files are recognized by extension. Other extensions in the same families may als
 | Video | mp4, m4v, mkv, webm, mov, avi, wmv, flv, mpg/mpeg, ts/m2ts/mts, 3gp, ogv, vob, asf, f4v, rm/rmvb | Browser decoder first; FFmpeg.wasm fallback | Deep |
 | MIDI | .mid, .midi (including Black MIDI) | HMP MIDI engine: WebAssembly synthesis to PCM | Deep |
 | Subtitles and lyrics | lrc, smi/sami, srt, vtt, ass, ssa | Parsed in the page; shown over the picture or as lyrics | Playback |
-| SoundFont | sf2 | Loaded into the MIDI synthesizer | Playback |
+| SoundFont | sf2 | Loaded into the MIDI synthesizer; the bundled default is `assets/gm.sf2` (TimGM6mb) | Playback |
 | Images | jpg/jpeg, png, gif, webp, bmp, tif/tiff (incl. BigTIFF), psd, psb | Browser image decoding; tiled, bounded rendering for TIFF and PSD/PSB | Viewer |
 | PDF | pdf | PDF.js 6.5 viewer (bundled) | Viewer |
 | Word | docx, docm, dotx; doc, dot (legacy) | HMP page renderer; legacy files via a preview worker | Viewer, partial layout |
@@ -41,7 +41,7 @@ Files are recognized by extension. Other extensions in the same families may als
 | 3D | stl | HMP 3D viewer; drag to rotate | Viewer |
 | Vector | svg | HMP 2D viewer | Viewer |
 | KiCad and Gerber | kicad_sch, sch, kicad_pcb, kicad_sym, lib, gbr, ger, gtl, gbl, gts, gbs, gto, gbo, gm1, g2, g3, drl, xln | In-browser KiCad parser and viewer; symbol libraries load with a schematic | Viewer |
-| Recognized, not rendered yet | txt, csv, tsv, rtf, html, htm, wps, wpd, xlsb, odg, otg, fodg, vsd, vsdx, pub | The file picker accepts them, but the current build has no renderer for them | None yet |
+| Recognized, not rendered yet | txt, csv, tsv, rtf, otg, fodg | The file picker accepts them, but the current build has no renderer for them | None yet |
 
 ## Features by area
 
@@ -65,6 +65,7 @@ Files are recognized by extension. Other extensions in the same families may als
 - **Dense files:** streaming track parsing, compressed event data and parallel synthesis in workers. *Skip Notation Details Threshold* keeps very dense scores fast (minimum 50,000 notes per measure).
 - **Cache:** a MIDI file cache from 500 MiB to 16 GiB, or a custom size from 16 MiB to 64 GiB. It is allocated only as needed.
 - **Sound:** the built-in General MIDI bank, or your own SF2 file. Tuning: equal, Pythagorean or just intonation, with a reference frequency in Hz and optional auto modulation. Sampling rates 22050, 44100, 48000 and 96000 Hz.
+- **Bundled SoundFont notice:** `assets/gm.sf2` is TimGM6mb by Tim Brechbill and is distributed under GPL-2.0 according to the cited MuseScore/TimGM6mb notices. See [`assets/TimGM6mb-LICENSE.txt`](assets/TimGM6mb-LICENSE.txt). The binary is a separate third-party asset from HMP Web's source code.
 - **Sheet (default view):** five-line staves with automatic clefs, staff groups by channel, key and time signatures, optional chord symbols, repeat folding (including D.C./D.S. and coda) and stem lanes for overlapping voices. The score is inferred from the MIDI and is not a reconstruction of the composer's notation; complex rhythms and enharmonic spelling are approximate.
 - **Score PDF:** *Save Score PDF…* exports the prepared score on A4 portrait pages with 15 mm margins.
 - **3D Fall:** falling notes over a 3D keyboard. Drag to rotate, right-drag to pan, wheel to zoom. Display time can be raised up to 15 seconds.

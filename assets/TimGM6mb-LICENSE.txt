@@ -1,0 +1,18 @@
+TimGM6mb.sf2 — third-party soundfont notice
+
+This repository distributes the supplied TimGM6mb.sf2 as the default General
+MIDI soundfont under the GNU General Public License, version 2 (GPL-2.0), as
+identified by the MuseScore soundfont documentation and the TimGM6mb source
+repository. Copyright/credit: Tim Brechbill.
+
+The binary is used unmodified. HMP Web's own source code and the audio output
+created by playing a user's MIDI file are separate works; this notice applies
+to the soundfont asset itself. No warranty is provided.
+
+References:
+- https://musescore.org/en/handbook/2/soundfonts-and-sfz-files
+- https://github.com/arbruijn/TimGM6mb
+- https://www.timbrechbill.com/saxguru/Timidity.php
+
+If the supplied binary was obtained from a different distributor or carries
+additional embedded terms, those terms must be retained and take precedence.

@@ -1,178 +1,3 @@
-/* Bounded 8/16-bit grayscale/RGB TIFF/BigTIFF; raw, independently bounded Deflate/PackBits blocks. */
-(function(g){
-'use strict';
-const LIMIT=1024*1024, TILE_LIMIT=16*1024*1024;
-const safe=x=>{if(x>BigInt(Number.MAX_SAFE_INTEGER))throw Error('TIFF offset is too large');return Number(x)};
-async function read(file,p,n,signal){
- signal?.throwIfAborted();
- if(!Number.isSafeInteger(p)||!Number.isSafeInteger(n)||p<0||n<0||n>LIMIT||p+n>file.size)throw Error('Invalid TIFF range');
- const b=await file.slice(p,p+n).arrayBuffer();signal?.throwIfAborted();if(b.byteLength!==n)throw Error('Truncated TIFF');return new DataView(b);
-}
-async function open(file,signal){
- const h=await read(file,0,Math.min(16,file.size),signal);
- const byteorder=h.getUint16(0),le=byteorder===0x4949;
- if(!le&&byteorder!==0x4d4d)throw Error('Not TIFF');
- const magic=h.getUint16(2,le),big=magic===43;
- if(!big&&magic!==42)throw Error('Not TIFF');
- if(big&&(h.getUint16(4,le)!==8||h.getUint16(6,le)!==0))throw Error('Unsupported BigTIFF offset format');
- const off=(v,p)=>big?safe(v.getBigUint64(p,le)):v.getUint32(p,le),size=big?20:12,head=big?8:2,inline=big?8:4;
- const tags=new Map();let pos=off(h,big?8:4);
- const num=await read(file,pos,head,signal),n=big?safe(num.getBigUint64(0,le)):num.getUint16(0,le);
- if(n>65536)throw Error('Too many TIFF tags');
- const typeSize={1:1,3:2,4:4,16:8,18:8};
- for(let i=0;i<n;i++){
-  const v=await read(file,pos+head+i*size,size,signal),tag=v.getUint16(0,le),type=v.getUint16(2,le),len=typeSize[type];
-  if(!len)continue;
-  const count=big?safe(v.getBigUint64(4,le)):v.getUint32(4,le),at=big?12:8;
-  if(!Number.isSafeInteger(count*len))throw Error('Invalid TIFF tag');
-  tags.set(tag,{type,len,count,v,at,external:count*len>inline?off(v,at):null});
- }
- const pageCache=new Map();
- async function val(tag,i=0,def){
-  const a=tags.get(tag);if(!a)return def;if(i>=a.count)throw Error('Invalid TIFF index');
-  let v=a.v,p=a.at+i*a.len;
-  if(a.external!==null){
-   const byte=i*a.len,base=Math.floor(byte/65536)*65536,key=tag+':'+base;
-   v=pageCache.get(key);
-   if(!v){v=await read(file,a.external+base,Math.min(65536,a.count*a.len-base),signal);if(pageCache.size>=16)pageCache.delete(pageCache.keys().next().value);pageCache.set(key,v);}
-   p=byte-base;
-  }
-  return a.type===1?v.getUint8(p):a.type===3?v.getUint16(p,le):a.type===4?v.getUint32(p,le):safe(v.getBigUint64(p,le));
- }
- const width=await val(256),height=await val(257),channels=await val(277,0,1),photo=await val(262,0,1);
- const compression=await val(259,0,1),predictor=await val(317,0,1);
- if(!Number.isSafeInteger(width)||!Number.isSafeInteger(height)||width<1||height<1||![1,3].includes(channels)||![0,1,2].includes(photo)||(photo===2)!==(channels===3)||![1,5,8,32946,32773].includes(compression)||await val(284,0,1)!==1||await val(274,0,1)!==1||![1,2].includes(predictor)||(compression===1&&predictor!==1)||await val(339,0,1)!==1)throw Error('Viewport TIFF supports raw/LZW/Deflate/PackBits 8/16-bit grayscale/RGB, chunky, top-left');
- const bits=await val(258,0,1),bps=bits/8,pixelBytes=channels*bps;
- if(![8,16].includes(bits))throw Error('Unsupported TIFF bit depth');
- for(let c=0;c<(tags.get(258)?.count||1);c++)if(await val(258,c,1)!==bits)throw Error('Mixed TIFF bit depths unsupported');
- for(let c=0;c<(tags.get(339)?.count||1);c++)if(await val(339,c,1)!==1)throw Error('Unsupported TIFF sample format');
- const tiled=tags.has(324),tw=tiled?await val(322):width,th=tiled?await val(323):Math.min(height,await val(278,0,height)),across=Math.ceil(width/tw),offsetTag=tiled?324:273,countTag=tiled?325:279;
- if(!tw||!th||!tags.has(offsetTag)||!tags.has(countTag)||!Number.isSafeInteger(tw*th*pixelBytes))throw Error('Invalid TIFF blocks');
- // Small row fragments, not full strips/tiles. Can access an uncompressed terabyte TIFF.
- const bytesCache=new Map();let cacheBytes=0;
- const decoded=new Map();let decodedBytes=0,disk=null,diskBytes=0;
- const stored=new Set();const diskLimit=2*1024**3;
- if(compression!==1&&g.navigator?.storage?.getDirectory){
-  try{const root=await navigator.storage.getDirectory(),name='hmp-tiff-'+crypto.randomUUID();disk={root,name,dir:await root.getDirectoryHandle(name,{create:true})};}catch{}
- }
- async function close(){decoded.clear();bytesCache.clear();if(disk)try{await disk.root.removeEntry(disk.name,{recursive:true});}catch{}disk=null;}
- async function tile(idx,base,length,ty){
-  if(decoded.has(idx)){const a=decoded.get(idx);decoded.delete(idx);decoded.set(idx,a);return a;}
-  const rows=tiled?th:Math.min(th,height-ty*th),expected=tw*rows*pixelBytes;
-  if(expected>TILE_LIMIT||length>TILE_LIMIT)throw Error('Compressed TIFF block exceeds 16 MiB; smaller tiled source required');
-  let a;
-  if(disk&&stored.has(idx))try{const f=await(await disk.dir.getFileHandle('t'+idx)).getFile();a=new Uint8Array(await f.arrayBuffer());if(a.length!==expected)throw Error('Invalid cached tile');}catch{stored.delete(idx);a=null;}
-  if(!a){
-   const input=new Uint8Array(length);for(let o=0;o<length;o+=LIMIT){const n=Math.min(LIMIT,length-o),v=await read(file,base+o,n,signal);input.set(new Uint8Array(v.buffer),o);}
-   a=new Uint8Array(expected);let o=0;
-   if(compression===5){
-    // TIFF LZW MSB-first, early-change 1. Dictionary bounded to 4096 codes.
-    const prefix=new Uint16Array(4096),suffix=new Uint8Array(4096),stack=new Uint8Array(4097);let bit=0,width=9,next=258,prev=-1,first=0,ended=false;
-    function code(){if(bit+width>input.length*8)return -1;let v=0;for(let k=0;k<width;k++,bit++)v=(v<<1)|((input[bit>>3]>>(7-(bit&7)))&1);return v;}
-    while(o<expected){const c=code();if(c===-1||c===257){ended=true;break;}if(c===256){width=9;next=258;prev=-1;continue;}
-     if(c>next||c===next&&prev<0)throw Error('Invalid LZW code');let v=c,n=0;if(c===next){stack[n++]=first;v=prev;}
-     while(v>=258){if(v>=next||n>=4096)throw Error('Invalid LZW chain');stack[n++]=suffix[v];v=prefix[v];}
-     if(v>255)throw Error('Invalid LZW literal');first=v;stack[n++]=v;if(o+n>expected)throw Error('LZW output exceeds block');while(n)a[o++]=stack[--n];
-     if(prev>=0&&next<4096){prefix[next]=prev;suffix[next]=first;next++;if(next===(1<<width)-1&&width<12)width++;}prev=c;
-    }
-   }else if(compression===32773){
-    for(let p=0;p<input.length&&o<expected;){let n=input[p++];if(n<=127){n++;if(p+n>input.length||o+n>expected)throw Error('Invalid PackBits literal');a.set(input.subarray(p,p+n),o);p+=n;o+=n;}else if(n>=129){n=257-n;if(p>=input.length||o+n>expected)throw Error('Invalid PackBits run');a.fill(input[p++],o,o+n);o+=n;}}
-   }else{
-    const reader=new Blob([input]).stream().pipeThrough(new DecompressionStream('deflate')).getReader();
-    try{for(;;){const {value,done}=await reader.read();if(done)break;if(o+value.length>expected)throw Error('TIFF decompression limit exceeded');a.set(value,o);o+=value.length;}}finally{await reader.cancel().catch(()=>{});}
-   }
-   if(o!==expected)throw Error('Truncated TIFF decoded block');
-   if(predictor===2){const stride=tw*pixelBytes,v=new DataView(a.buffer,a.byteOffset,a.byteLength);
-    for(let row=0;row<rows;row++)for(let x=pixelBytes;x<stride;x+=bps){const p=row*stride+x;
-     if(bits===8)a[p]=(a[p]+a[p-pixelBytes])&255;
-     else v.setUint16(p,(v.getUint16(p,le)+v.getUint16(p-pixelBytes,le))&65535,le);
-    }}
-   if(disk&&diskBytes+expected<=diskLimit)try{const w=await(await disk.dir.getFileHandle('t'+idx,{create:true})).createWritable();await w.write(a);await w.close();stored.add(idx);diskBytes+=expected;}catch{}
-  }
-  while(decodedBytes+a.byteLength>32*1024*1024&&decoded.size){const k=decoded.keys().next().value;decodedBytes-=decoded.get(k).byteLength;decoded.delete(k);}
-  decoded.set(idx,a);decodedBytes+=a.byteLength;return a;
- }
- async function pixel(x,y){
-  const tx=Math.floor(x/tw),ty=Math.floor(y/th),idx=ty*across+tx;
-  const base=await val(offsetTag,idx),length=await val(countTag,idx);
-  const relative=((y-ty*th)*tw+(x-tx*tw))*pixelBytes;
-  function rgb(v,p){const get=c=>bits===8?v.getUint8(p+c):Math.round(v.getUint16(p+c*2,le)/257);
-   if(channels===3)return [get(0),get(1),get(2)];
-   let z=get(0);if(photo===0)z=255-z;return [z,z,z];}
-  if(compression!==1){const a=await tile(idx,base,length,ty);if(relative+pixelBytes>a.length)throw Error('Invalid TIFF tile pixel');return rgb(new DataView(a.buffer,a.byteOffset,a.byteLength),relative);}
-  if(relative+pixelBytes>length)throw Error('Invalid TIFF pixel range');
-  const chunk=Math.floor(relative/4096)*4096,key=idx+':'+chunk;
-  let b=bytesCache.get(key);
-  if(!b){
-   b=await read(file,base+chunk,Math.min(4096+pixelBytes,length-chunk),signal);
-   bytesCache.set(key,b);cacheBytes+=b.byteLength;
-   while(cacheBytes>8*1024*1024){const k=bytesCache.keys().next().value;cacheBytes-=bytesCache.get(k).byteLength;bytesCache.delete(k);}
-  }else{bytesCache.delete(key);bytesCache.set(key,b);}
-  const p=relative-chunk;
-  return rgb(b,p);
- }
- async function render({x,y,w,h,cols,rows,quality='final'},abort){
-  if(!Number.isInteger(cols)||!Number.isInteger(rows)||cols<1||rows<1||cols*rows>1024*1024)throw Error('Viewport too large');
-  const rgba=new Uint8ClampedArray(cols*rows*4);
-  // Approximate each output pixel's source footprint with a bounded,
-  // stratified area average. This suppresses point-sample aliasing in dense
-  // images while keeping only three running channel sums in working memory.
-  const shrinkX=w/cols, shrinkY=h/rows;
-  // The first pass must become visible quickly even for a 40k-wide source.
-  // It is deliberately one bounded source sample per output pixel; the
-  // second pass replaces it with a small area average.  Neither pass stores
-  // the source image or an unbounded intermediate buffer.
-  // Two-by-two is the bounded quality/performance floor for the full-size
-  // publication: use a bounded 4-by-4 stratified area sample for the
-  // refined preview and background tiles. Keeping both passes identical
-  // prevents a visible quality seam while the grid is being filled.
-  const samplesX=quality==='preview'?1:(shrinkX>2?Math.min(4,Math.ceil(shrinkX/32)):1);
-  const samplesY=quality==='preview'?1:(shrinkY>2?Math.min(4,Math.ceil(shrinkY/32)):1);
-  // A viewport usually touches thousands of two-row TIFF strips. Reusing
-  // decoded blocks for the current output row avoids re-reading the same
-  // compressed strip once per sample while keeping the working set bounded.
-  const rowBlocks=new Map();
-  // Loading a compressed strip is asynchronous, but reading its pixels is
-  // deliberately synchronous. An async function per sample made a 4x4
-  // average create millions of Promise continuations for a single viewport.
-  async function ensureBlock(idx,ty){
-   let a=rowBlocks.get(idx);
-   if(!a){const base=await val(offsetTag,idx),length=await val(countTag,idx);a=await tile(idx,base,length,ty);rowBlocks.set(idx,a);if(rowBlocks.size>64)rowBlocks.delete(rowBlocks.keys().next().value);}
-   return a;
-  }
-  function sampleBlock(a,ix,iy,tx,ty){
-   const p=((iy-ty*th)*tw+(ix-tx*tw))*pixelBytes;
-   if(p<0||p+pixelBytes>a.length)return null;
-   const v=new DataView(a.buffer,a.byteOffset,a.byteLength),get=c=>bits===8?v.getUint8(p+c):Math.round(v.getUint16(p+c*2,le)/257);
-   if(channels===3)return [get(0),get(1),get(2)];
-   let z=get(0);if(photo===0)z=255-z;return [z,z,z];
-  }
-  for(let j=0;j<rows;j++){
-   abort?.throwIfAborted();
-   for(let i=0;i<cols;i++){
-    abort?.throwIfAborted();
-    const p=(j*cols+i)*4;let red=0,green=0,blue=0,count=0;
-    for(let sy=0;sy<samplesY;sy++)for(let sx=0;sx<samplesX;sx++){
-     const ix=Math.floor(x+(i+(sx+.5)/samplesX)*w/cols),
-       iy2=Math.floor(y+(j+(sy+.5)/samplesY)*h/rows);
-     if(ix<0||iy2<0||ix>=width||iy2>=height)continue;
-     const tx=Math.floor(ix/tw),ty=Math.floor(iy2/th),idx=ty*across+tx;
-     const a=await ensureBlock(idx,ty);
-     const rgb=sampleBlock(a,ix,iy2,tx,ty);if(rgb){red+=rgb[0];green+=rgb[1];blue+=rgb[2];count++;}
-    }
-    if(count){rgba[p]=Math.round(red/count);rgba[p+1]=Math.round(green/count);rgba[p+2]=Math.round(blue/count);rgba[p+3]=255;}
-   }
-  }
-  return rgba;
- }
- return {width,height,render,big,close};
-}
-g.HMPViewportTIFF={open};
-})(globalThis);
-
-
-
-
 (() => {
     'use strict';
 
@@ -206,7 +31,7 @@ g.HMPViewportTIFF={open};
         self.onmessage = async ({ data: { file, page } }) => {
             try {
                 if (file) {
-                    buffer = await file.arrayBuffer();
+                    throw new Error('Legacy whole-file TIFF decoder disabled; use bounded raster decoder.');
                     const header = new DataView(buffer);
                     if (header.byteLength < 8) throw new Error('Incomplete TIFF header.');
                     const order = header.getUint16(0);
@@ -260,19 +85,34 @@ g.HMPViewportTIFF={open};
         }
     }
 
-    async function mountImageFile(file, container) {
+    const viewerScript=document.currentScript?.src;
+    async function openRaster(file,kind,lifetime){
+        if(!globalThis.HMPRasterRegion)throw Error('Raster module missing: visual-viewers/raster-region.js');
+        const open=kind==='psd'?HMPRasterRegion.openPSD:HMPRasterRegion.openTIFF;
+        // Direct file:// pages retain the local range path; HTTP(S) uses a dedicated worker.
+        if(!viewerScript||!/^https?:/.test(viewerScript)||typeof Worker!=='function')return open(file,lifetime.signal);
+        let worker;try{worker=new Worker(new URL('./raster-worker.js',viewerScript));}catch{return open(file,lifetime.signal)}
+        let seq=0,closed=false,dead=false,pending=new Map(),timer;
+        const fail=e=>{dead=true;for(const p of pending.values()){p.cleanup();p.reject(e)}pending.clear();worker.terminate()};
+        worker.onerror=e=>{const err=Error(e.message||'Raster worker failed to start');err.workerFailure=true;fail(err)};
+        worker.onmessageerror=()=>fail(Error('Raster worker response could not be decoded'));
+        worker.onmessage=({data:m})=>{if(m.type==='closed'){clearTimeout(timer);worker.terminate();return}const p=pending.get(m.id);if(!p)return;pending.delete(m.id);p.cleanup();m.error?p.reject(m.aborted?new DOMException(m.error,'AbortError'):Error(m.error)):p.resolve(m)};
+        function request(type,data,signal){if(closed||dead)return Promise.reject(Error('Raster session closed'));if(signal?.aborted)return Promise.reject(signal.reason);const id=++seq;return new Promise((resolve,reject)=>{const abort=()=>{worker.postMessage({type:'cancel',id});pending.delete(id);cleanup();reject(signal.reason??new DOMException('Aborted','AbortError'))};const cleanup=()=>signal?.removeEventListener('abort',abort);pending.set(id,{resolve,reject,cleanup});signal?.addEventListener('abort',abort,{once:true});try{worker.postMessage({type,id,...data})}catch(e){pending.delete(id);cleanup();reject(e)}})}
+        function close(){if(closed)return;closed=true;for(const p of pending.values()){p.cleanup();p.reject(new DOMException('Closed','AbortError'))}pending.clear();if(!dead){worker.postMessage({type:'close'});timer=setTimeout(()=>worker.terminate(),5000)}}
+        lifetime.signal.addEventListener('abort',close,{once:true});
+        try{const {meta}=await request('open',{file,kind},lifetime.signal);return {...meta,async render(rect,signal){const {pixels,stats}=await request('render',{rect},signal);globalThis.hmpRasterStats=stats;return new Uint8ClampedArray(pixels)},close}}
+        catch(e){close();if(e.workerFailure&&!lifetime.signal.aborted){console.warn('Raster worker unavailable; bounded local decoder:',e);return open(file,lifetime.signal)}throw e}
+    }
+    async function mountImageFile(file, container, {signal:outerSignal}={}) {
+        outerSignal?.throwIfAborted();
         const mime = imageMime(file);
         if (!mime) throw new TypeError('Unsupported image file.');
-        if (mime === 'image/vnd.adobe.photoshop')
-            throw Error('PSD/PSB raster decoder is not installed in this build.');
-        if (mime === 'image/tiff' && globalThis.HMPViewportTIFF) {
-            let info;
+        if (mime === 'image/vnd.adobe.photoshop' || mime === 'image/tiff') {
             const lifetime=new AbortController();
-            try { info=await HMPViewportTIFF.open(file,lifetime.signal); }
-            catch(e) {
-                if(file.size>128*1024*1024)throw Error('Large TIFF needs a supported viewport decoder: '+e.message);
-            }
-            if(info) return mountBoundedTiff(info,container,lifetime,file);
+            const abort=()=>lifetime.abort(outerSignal?.reason);
+            outerSignal?.addEventListener('abort',abort,{once:true});
+            try {const info=await openRaster(file,mime==='image/tiff'?'tiff':'psd',lifetime);const dispose=await mountBoundedTiff(info,container,lifetime,file);return ()=>{outerSignal?.removeEventListener('abort',abort);dispose()};}
+            catch(e){outerSignal?.removeEventListener('abort',abort);lifetime.abort();throw e;}
         }
         if (['image/png','image/bmp'].includes(mime) && globalThis.HMPViewportRaster) {
             const lifetime=new AbortController();let info;
@@ -462,94 +302,228 @@ g.HMPViewportTIFF={open};
     }
 
 
-    function mountBoundedTiff(info,container,lifetime,file){
+    // Per-open TIFF display cache. Coordinates are in original image pixels, not screen pixels.
+    // LRU uses Map order; visible tiles are protected ahead of off-screen tiles.
+    function createTiffDisplayCache(maxBytes=80*1024*1024,maxTiles=320){
+        const tiles=new Map();let bytes=0,evictions=0;
+        const keyOf=r=>[r.x,r.y,r.w,r.h,r.cols,r.rows].join(':');
+        const intersects=(a,b)=>a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h;
+        const density=t=>Math.min(1,t.cols/t.w,t.rows/t.h);
+        const touch=(k,t)=>{tiles.delete(k);tiles.set(k,t);};
+        function visible(view,mark=false){
+            const out=[];
+            for(const [k,t] of tiles)if(intersects(t,view))out.push([k,t]);
+            if(mark)for(const [k,t] of out)touch(k,t);
+            return out.map(([,t])=>t).sort((a,b)=>density(a)-density(b));
+        }
+        // Union coverage, not just an overlap: a partially cached request still needs refinement.
+        function covered(r,minimum,exclude){
+            if(r.w<=0||r.h<=0)return true;
+            const x2=r.x+r.w,y2=r.y+r.h,rects=[];
+            for(const [k,t] of tiles){
+                if(k===exclude||density(t)+1e-12<minimum||!intersects(t,r))continue;
+                if(t.x<=r.x&&t.y<=r.y&&t.x+t.w>=x2&&t.y+t.h>=y2)return true;
+                rects.push([Math.max(r.x,t.x),Math.min(x2,t.x+t.w),Math.max(r.y,t.y),Math.min(y2,t.y+t.h)]);
+            }
+            if(!rects.length)return false;
+            const xs=[r.x,x2,...rects.flatMap(t=>[t[0],t[1]])].sort((a,b)=>a-b);
+            for(let i=1;i<xs.length;i++){
+                if(xs[i]<=xs[i-1])continue;
+                const spans=rects.filter(t=>t[0]<=xs[i-1]&&t[1]>=xs[i]).sort((a,b)=>a[2]-b[2]);
+                let end=r.y;for(const t of spans){if(t[2]>end)break;end=Math.max(end,t[3]);if(end>=y2)break;}
+                if(end<y2)return false;
+            }
+            return true;
+        }
+        function remove(k){const t=tiles.get(k);if(!t)return;tiles.delete(k);bytes-=t.bytes;t.canvas.width=t.canvas.height=0;}
+        function put(r,rgba,view,pinned=new Set()){
+            const k=keyOf(r),cost=r.cols*r.rows*4;
+            if(tiles.has(k)){touch(k,tiles.get(k));return true;}
+            if(cost>maxBytes||maxTiles<1)return false;
+            while(bytes+cost>maxBytes||tiles.size>=maxTiles){
+                let victim;
+                // Exact tiles needed by the current render stay pinned until that view completes.
+                // Off-screen LRU first, then redundant visible tiles, then visible LRU.
+                for(const [key,t] of tiles)if(!pinned.has(key)&&!intersects(t,view)){victim=key;break;}
+                if(victim===undefined)for(const [key,t] of tiles)if(!pinned.has(key)&&covered(t,density(t),key)){victim=key;break;}
+                // If forced to discard visible detail, prefer tiles replaced by the incoming tile.
+                if(victim===undefined)for(const [key,t] of tiles)if(!pinned.has(key)&&r.x<=Math.max(view.x,t.x)&&r.y<=Math.max(view.y,t.y)&&r.x+r.w>=Math.min(view.x+view.w,t.x+t.w)&&r.y+r.h>=Math.min(view.y+view.h,t.y+t.h)){victim=key;break;}
+                if(victim===undefined)for(const key of tiles.keys())if(!pinned.has(key)){victim=key;break;}
+                if(victim===undefined)return false;remove(victim);evictions++;
+            }
+            const canvas=document.createElement('canvas');canvas.width=r.cols;canvas.height=r.rows;
+            const c=canvas.getContext('2d');if(!c)throw Error('TIFF tile canvas unavailable');
+            c.putImageData(new ImageData(rgba,r.cols,r.rows),0,0);
+            tiles.set(k,{...r,canvas,bytes:cost});bytes+=cost;return true;
+        }
+        function clear(){for(const k of tiles.keys())remove(k);}
+        return {visible,covered,put,clear,density,keyOf,has:r=>tiles.has(keyOf(r)),stats:()=>({bytes,tiles:tiles.size,maxBytes,maxTiles,evictions})};
+    }
+
+    function* tiffDisplayRequests(info,rect,scale,viewWidth,viewHeight){
+        if(info.tiled){
+            // Fixed source-coordinate dyadic grid; at >=100% use native pixels, never upsample in the decoder.
+            const stride=2**Math.max(0,Math.floor(Math.log2(1/scale))),span=256*stride;
+            const x0=Math.max(0,rect.x),y0=Math.max(0,rect.y),x1=Math.min(info.width,rect.x+rect.w),y1=Math.min(info.height,rect.y+rect.h);
+            if(x1<=x0||y1<=y0)return;
+            for(let sy=Math.floor(y0/span)*span;sy<y1;sy+=span)for(let sx=Math.floor(x0/span)*span;sx<x1;sx+=span){
+                const w=Math.min(span,info.width-sx),h=Math.min(span,info.height-sy);
+                yield {x:sx,y:sy,w,h,cols:Math.ceil(w/stride),rows:Math.ceil(h/stride)};
+            }
+        }else{
+            // Preserve source-row order for stripped TIFF; don't split it into independent columns.
+            const step=Math.min(viewHeight,Math.max(1,Math.floor(262144/viewWidth)));
+            for(let top=0;top<viewHeight;top+=step){
+                const th=Math.min(step,viewHeight-top);
+                yield {x:rect.x,y:rect.y+top/scale,w:rect.w,h:th/scale,cols:viewWidth,rows:th};
+            }
+        }
+    }
+
+    async function mountBoundedTiff(info,container,lifetime,file){
         const cv=document.createElement('canvas'),ctx=cv.getContext('2d'),tmp=document.createElement('canvas'),tc=tmp.getContext('2d');
+        if(!ctx||!tc){await info.close?.();throw Error('Canvas 2D unavailable')}
         const infoEl=document.createElement('div');
         infoEl.textContent=`${file.name} · ${info.width.toLocaleString()}×${info.height.toLocaleString()} · ${file.size.toLocaleString()} bytes`;
         Object.assign(infoEl.style,{position:'absolute',top:'6px',left:'8px',zIndex:'4',padding:'3px 6px',background:'#18212dcc',color:'#fff',font:'12px Segoe UI,sans-serif',pointerEvents:'none'});
         container.style.position='relative'; container.append(infoEl);
+        const status=document.createElement('div');status.setAttribute('role','alert');status.hidden=true;
+        Object.assign(status.style,{position:'absolute',bottom:'8px',left:'8px',right:'8px',zIndex:'5',background:'#601010e8',color:'#fff',padding:'6px',whiteSpace:'pre-wrap'});container.append(status);
+        if(info.warnings?.length){status.textContent=info.warnings.join(' · ');status.hidden=false;}
         Object.assign(cv.style,{width:'100%',height:'100%',display:'block',touchAction:'none',cursor:'grab'});
         cv.hmpSaveAsRaster = { width: info.width, height: info.height, render: info.render };
         container.append(cv);
-        let x=0,y=0,scale=0,drag=null,controller=null,revision=0,timer=0,preview=null;
+        let x=0,y=0,scale=0,drag=null,controller=null,revision=0,timer=0,preview=null,chain=Promise.resolve(),firstDone=false;
+        // Keep other formats on their existing streaming paths.
+        const tileCache=imageMime(file)==='image/tiff'?createTiffDisplayCache():null;
+        const view=()=>({x,y,w:cv.width/scale,h:cv.height/scale});
+        const inImage=r=>{const l=Math.max(0,r.x),t=Math.max(0,r.y),right=Math.min(info.width,r.x+r.w),bottom=Math.min(info.height,r.y+r.h);return {x:l,y:t,w:Math.max(0,right-l),h:Math.max(0,bottom-t)};};
+        let paintFrame=0;
+        const cancelPaint=()=>{if(paintFrame){cancelAnimationFrame(paintFrame);paintFrame=0;}};
+        const schedulePaint=()=>{if(!paintFrame)paintFrame=requestAnimationFrame(()=>{paintFrame=0;if(!lifetime.signal.aborted)paint();});};
+        if(tileCache)cv.hmpTiffTileCacheStats=tileCache.stats;
+        let firstResolve,firstReject;const first=new Promise((r,j)=>{firstResolve=r;firstReject=j});
+        const firstAbort=()=>firstReject(lifetime.signal.reason??new DOMException('Closed','AbortError'));lifetime.signal.addEventListener('abort',firstAbort,{once:true});
         function paint(){
             ctx.clearRect(0,0,cv.width,cv.height);
-            if(preview){const p=preview;ctx.drawImage(tmp,(p.x-x)*scale,(p.y-y)*scale,p.w*scale,p.h*scale);}
+            if(!scale)return;
+            if(preview){ctx.imageSmoothingEnabled=scale<1;const p=preview;ctx.drawImage(tmp,(p.x-x)*scale,(p.y-y)*scale,p.w*scale,p.h*scale);}
+            if(tileCache&&scale){
+                // Coarse first, fine last; transparent fine pixels must replace, not blend with, the preview.
+                for(const t of tileCache.visible(view())){
+                    const l=Math.round((t.x-x)*scale),top=Math.round((t.y-y)*scale),r=Math.round((t.x+t.w-x)*scale),b=Math.round((t.y+t.h-y)*scale);
+                    const dl=Math.max(0,l),dt=Math.max(0,top),dr=Math.min(cv.width,r),db=Math.min(cv.height,b);
+                    if(dr<=dl||db<=dt)continue;
+                    const fx=t.canvas.width/(r-l),fy=t.canvas.height/(b-top);
+                    ctx.imageSmoothingEnabled=tileCache.density(t)>scale;
+                    ctx.clearRect(dl,dt,dr-dl,db-dt);
+                    ctx.drawImage(t.canvas,(dl-l)*fx,(dt-top)*fy,(dr-dl)*fx,(db-dt)*fy,dl,dt,dr-dl,db-dt);
+                }
+            }
         }
         function size(){
-            const r=cv.getBoundingClientRect(),w=Math.max(1,Math.min(2048,Math.round(r.width))),h=Math.max(1,Math.min(2048,Math.round(r.height)));
+            const r=cv.getBoundingClientRect();if(r.width<1||r.height<1)return false;const w=Math.max(1,Math.min(2048,Math.round(r.width))),h=Math.max(1,Math.min(2048,Math.round(r.height)));
             if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h;}
-            if(!scale){scale=Math.min(w/info.width,h/info.height);x=(info.width-w/scale)/2;y=(info.height-h/scale)/2;}
+            if(!scale){scale=Math.min(w/info.width,h/info.height);x=(info.width-w/scale)/2;y=(info.height-h/scale)/2;}return true;
         }
         async function draw(){
-            size();const id=++revision;controller?.abort();controller=new AbortController();
+            if(!size())return;const id=++revision;controller?.abort();controller=new AbortController();
             const sig=controller.signal,rect={x,y,w:cv.width/scale,h:cv.height/scale};
             // Keep the old completed frame visible while the new view is built.
             // Then render a bounded grid and commit each tile as soon as it arrives.
-            ctx.clearRect(0,0,cv.width,cv.height); paint();
-            const cell=256;
+            if(tileCache)tileCache.visible(rect,true);
+            cancelPaint();paint();
             try {
-                // Do not make the first visible frame wait for a viewport-sized
-                // grid.  A 128x128 whole-view pass touches at most 16,384
-                // source samples and is enough to give immediate orientation
-                // even when the source has 40,000 x 30,131 pixels.  It is
-                // drawn scaled to the canvas first; the old frame remains the
-                // fallback while this bounded preview is being read.
-                const pw=Math.min(128,cv.width),ph=Math.min(128,cv.height);
-                const quick=await info.render({...rect,cols:pw,rows:ph,quality:'preview'},sig);
-                if(sig.aborted||id!==revision||lifetime.signal.aborted)return;
-                const qcv=document.createElement('canvas');qcv.width=pw;qcv.height=ph;
-                qcv.getContext('2d').putImageData(new ImageData(quick,pw,ph),0,0);
-                ctx.imageSmoothingEnabled=true;
-                ctx.drawImage(qcv,0,0,cv.width,cv.height);
-                // The completed preview is also a valid frame to reuse during
-                // wheel/pan requests. It is deliberately bounded by canvas
-                // dimensions, never by source dimensions.
-                tmp.width=cv.width;tmp.height=cv.height;tc.clearRect(0,0,cv.width,cv.height);tc.drawImage(cv,0,0);
-                preview=rect;
-                // Before starting the full-resolution grid, replace the
-                // one-sample image with a bounded 4x4 whole-view pass. This
-                // removes the visible salt-and-pepper preview over the entire
-                // viewport, so unfinished 8x8 tiles never expose black or a
-                // radically different image around the tile being refined.
-                const previewScale=Math.min(1,256/Math.max(cv.width,cv.height));
-                const rw=Math.max(1,Math.round(cv.width*previewScale)),rh=Math.max(1,Math.round(cv.height*previewScale));
-                const refined=await info.render({...rect,cols:rw,rows:rh,quality:'preview-refine'},sig);
-                if(sig.aborted||id!==revision||lifetime.signal.aborted)return;
-                const rcv=document.createElement('canvas');rcv.width=rw;rcv.height=rh;
-                rcv.getContext('2d').putImageData(new ImageData(refined,rw,rh),0,0);
-                ctx.drawImage(rcv,0,0,cv.width,cv.height);
-                tmp.width=cv.width;tmp.height=cv.height;tc.clearRect(0,0,cv.width,cv.height);tc.drawImage(cv,0,0);
-                const cells=[];
-                for(let top=0;top<cv.height;top+=cell) for(let left=0;left<cv.width;left+=cell){
-                    const tw=Math.min(cell,cv.width-left),th=Math.min(cell,cv.height-top);
-                    cells.push({left,top,tw,th,args:{x:x+left/scale,y:y+top/scale,w:tw/scale,h:th/scale,cols:tw,rows:th}});
+                const valid=()=>!sig.aborted&&id===revision&&!lifetime.signal.aborted;
+                const remember=(source=cv,region=rect)=>{
+                    // Keep the preview at its own resolution rather than allocating another full viewport.
+                    const f=tileCache?Math.min(1,cv.width/source.width,cv.height/source.height):1;
+                    tmp.width=Math.max(1,Math.round(source.width*f));tmp.height=Math.max(1,Math.round(source.height*f));
+                    tc.drawImage(source,0,0,tmp.width,tmp.height);preview=region;
+                };
+                const ready=()=>{if(!firstDone){firstDone=true;firstResolve();}};
+                const message=(progress)=>{status.textContent=[progress,...(info.warnings??[])].filter(Boolean).join(' · ');status.hidden=!status.textContent;};
+                // This embedded JPEG is not the full pixel raster and is never the final frame.
+                if(!firstDone&&info.thumbnail&&typeof createImageBitmap==='function'){
+                    let bitmap;
+                    try{const t=info.thumbnail;bitmap=await createImageBitmap(new Blob([t.bytes],{type:'image/jpeg'}));
+                        if(!valid())return;
+                        if(bitmap.width!==t.width||bitmap.height!==t.height)throw Error('Thumbnail size mismatch');
+                        ctx.clearRect(0,0,cv.width,cv.height);ctx.imageSmoothingEnabled=true;
+                        ctx.drawImage(bitmap,-x*scale,-y*scale,info.width*scale,info.height*scale);
+                        if(tileCache)remember(bitmap,{x:0,y:0,w:info.width,h:info.height});else remember();cv.dataset.hmpRasterFrame='preview';cv.dataset.hmpRasterPreview='embedded-jpeg';message('Embedded thumbnail · refining original pixels');ready();
+                    }catch(e){if(!valid())return;console.debug('Embedded thumbnail unavailable:',e)}finally{bitmap?.close()}
                 }
-                // Refine one bounded tile at a time. The preview above means
-                // this work can never block the first frame.
-                for(const c of cells){
-                    sig.throwIfAborted(); if(id!==revision)return;
-                    const rgba=await info.render(c.args,sig);
-                    if(sig.aborted||id!==revision||lifetime.signal.aborted)return;
-                    ctx.putImageData(new ImageData(rgba,c.tw,c.th),c.left,c.top);
+                // No redundant low-quality pass when the previous frame remains visible.
+                if(!firstDone&&!preview&&scale<.75){
+                    const f=Math.min(1,256/Math.max(cv.width,cv.height)),pw=Math.max(1,Math.round(cv.width*f)),ph=Math.max(1,Math.round(cv.height*f));
+                    const quick=await info.render({...rect,cols:pw,rows:ph,quality:'preview',colorSpace:'srgb'},sig);
+                    if(!valid())return;
+                    const qcv=document.createElement('canvas');qcv.width=pw;qcv.height=ph;qcv.getContext('2d').putImageData(new ImageData(quick,pw,ph),0,0);
+                    ctx.imageSmoothingEnabled=true;ctx.drawImage(qcv,0,0,cv.width,cv.height);if(tileCache)remember(qcv);else remember();qcv.width=qcv.height=0;cv.dataset.hmpRasterFrame='preview';cv.dataset.hmpRasterPreview='sampled';message('Sampled preview · refining original pixels');ready();
                 }
-                if(sig.aborted||id!==revision)return;
-                tmp.width=cv.width;tmp.height=cv.height;tc.clearRect(0,0,cv.width,cv.height);tc.drawImage(cv,0,0);
-                preview=rect;
-            }catch(e){if(!sig.aborted&&!lifetime.signal.aborted){console.error(e);cv.title=e.message;}return;}
+                if(tileCache){
+                    cv.dataset.hmpRasterFrame='preview';cv.dataset.hmpRasterPreview='cached-original';message('Refining original pixels');
+                    const plan=[];
+                    for(const r of tiffDisplayRequests(info,rect,scale,cv.width,cv.height)){
+                        // Only the visible, in-image portion must be covered at the requested resolution.
+                        const part=inImage({x:Math.max(r.x,rect.x),y:Math.max(r.y,rect.y),w:Math.min(r.x+r.w,rect.x+rect.w)-Math.max(r.x,rect.x),h:Math.min(r.y+r.h,rect.y+rect.h)-Math.max(r.y,rect.y)});
+                        if(part.w>0&&part.h>0)plan.push({r,part});
+                    }
+                    const pinned=new Set(plan.map(({r})=>tileCache.keyOf(r)));
+                    const complete=({r,part})=>tileCache.has(r)||tileCache.covered(part,tileCache.density(r));
+                    // A 2048px viewport needs at most 17x17 of the 256px tiles at the chosen level.
+                    // Exact current-level tiles all fit; after eviction, repair only genuinely uncovered regions.
+                    let remaining=plan;
+                    for(let pass=0;remaining.length;pass++){
+                        if(pass>plan.length)throw Error('TIFF display cache could not cover the viewport');
+                        for(const entry of remaining){
+                            sig.throwIfAborted();if(!valid())return;
+                            if(complete(entry))continue;
+                            const r=entry.r,rgba=await info.render({...r,colorSpace:'srgb'},sig);
+                            if(lifetime.signal.aborted)return;
+                            // Cache completed work even if the user changed view during this request.
+                            const current=valid();
+                            if(!tileCache.put(r,rgba,view(),current?pinned:undefined))throw Error('TIFF display cache budget exhausted');
+                            if(!current){schedulePaint();return;}
+                            if(!firstDone){paint();ready();}else schedulePaint();
+                        }
+                        remaining=plan.filter(entry=>!complete(entry));
+                    }
+                    if(!valid())return;
+                    cancelPaint();paint();cv.dataset.hmpRasterFrame='final';delete cv.dataset.hmpRasterPreview;message('');ready();return;
+                }
+                // Stripped TIFF/PSD: one source-row ordered pass across the viewport.
+                // Tiled TIFF stays tile-local to avoid cache thrashing on very wide images.
+                const stepX=info.tiled?256:cv.width;
+                const stepY=info.tiled?256:Math.min(cv.height,Math.max(1,Math.floor(262144/cv.width)));
+                for(let top=0;top<cv.height;top+=stepY)for(let left=0;left<cv.width;left+=stepX){
+                    sig.throwIfAborted();if(!valid())return;
+                    const tw=Math.min(stepX,cv.width-left),th=Math.min(stepY,cv.height-top);
+                    const rgba=await info.render({x:x+left/scale,y:y+top/scale,w:tw/scale,h:th/scale,cols:tw,rows:th,colorSpace:'srgb'},sig);
+                    if(!valid())return;
+                    ctx.putImageData(new ImageData(rgba,tw,th),left,top);
+                    if(!firstDone){cv.dataset.hmpRasterFrame='preview';cv.dataset.hmpRasterPreview='partial-original';message('Rendering original pixels');ready();}
+                }
+                if(!valid())return;remember();cv.dataset.hmpRasterFrame='final';delete cv.dataset.hmpRasterPreview;message('');ready();
+            }catch(e){if(!sig.aborted&&!lifetime.signal.aborted){console.error(e);status.textContent='Image render error: '+String(e?.message??e);status.hidden=false;cv.title=status.textContent;cv.dataset.hmpRasterFrame='error';if(!firstDone)firstReject(e);}return;}
         }
-        function request(){controller?.abort();++revision;clearTimeout(timer);paint();timer=setTimeout(draw,30);}
+        function enqueue(){const expected=revision;chain=chain.catch(()=>{}).then(()=>{if(expected===revision&&!lifetime.signal.aborted)return draw()});}
+        function request(){controller?.abort();++revision;clearTimeout(timer);cancelPaint();if(tileCache&&scale){tileCache.visible(view(),true);cv.dataset.hmpRasterFrame='preview';cv.dataset.hmpRasterPreview='cached-original';}paint();timer=setTimeout(enqueue,30);}
         const xy=e=>{const r=cv.getBoundingClientRect();return [(e.clientX-r.left)*cv.width/r.width,(e.clientY-r.top)*cv.height/r.height];};
         cv.addEventListener('wheel',e=>{e.preventDefault();const [px,py]=xy(e),ax=x+px/scale,ay=y+py/scale;scale=Math.max(Math.min(cv.width/info.width,cv.height/info.height)/8,Math.min(64,scale*Math.exp(-e.deltaY*.0015)));x=ax-px/scale;y=ay-py/scale;request();},{passive:false});
         cv.addEventListener('pointerdown',e=>{if(e.button!==0)return;drag={p:xy(e),x,y};cv.setPointerCapture(e.pointerId);cv.style.cursor='grabbing';});
         cv.addEventListener('pointermove',e=>{if(!drag)return;const p=xy(e);x=drag.x-(p[0]-drag.p[0])/scale;y=drag.y-(p[1]-drag.p[1])/scale;request();});
         const up=()=>{drag=null;cv.style.cursor='grab';};
         cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
-        const ro=new ResizeObserver(()=>{size();request();});ro.observe(cv);draw();
-        return ()=>{lifetime.abort();controller?.abort();clearTimeout(timer);ro.disconnect();info.close?.();cv.remove();};
+        let lastW=0,lastH=0;const ro=new ResizeObserver(()=>{const r=cv.getBoundingClientRect();if(r.width<1||r.height<1)return;if(Math.abs(r.width-lastW)<1&&Math.abs(r.height-lastH)<1)return;lastW=r.width;lastH=r.height;request()});
+        const initial=cv.getBoundingClientRect();lastW=initial.width;lastH=initial.height;ro.observe(cv);enqueue();const layoutTimer=setTimeout(()=>{if(!firstDone&&!scale)firstReject(Error('Image viewport has no visible size'))},10000);
+        let disposed=false;const dispose=()=>{if(disposed)return;disposed=true;lifetime.abort();controller?.abort();clearTimeout(timer);cancelPaint();tileCache?.clear();tmp.width=tmp.height=0;ro.disconnect();void chain.finally(()=>info.close?.()).catch(()=>{});cv.remove();infoEl.remove();status.remove();};
+        try{await first;return dispose}catch(e){dispose();throw e}finally{clearTimeout(layoutTimer);lifetime.signal.removeEventListener('abort',firstAbort)}
     }
 
     const viewers = globalThis.hmpVisualViewers ??= new Map();
+    globalThis.hmpPsdMount=mountImageFile;
     for (const extension of Object.keys(mimeByExtension)) viewers.set(extension, mountImageFile);
     Object.assign(globalThis, { isImageFile, mountImageFile });
 })();
