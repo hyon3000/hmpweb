@@ -647,7 +647,7 @@
     const H = globalThis.hmpTools;
     const fail = () => say('Could not open the file in the player. It is still saved on this computer.');
     if (!lastResult || !H || typeof H.openFile !== 'function') { say('The player is not available here. Your video is still saved on this computer.'); return; }
-    try { const r = H.openFile(lastResult.file); if (r && typeof r.catch === 'function') r.catch(fail); }
+    try { const r = H.openFile(lastResult.file); if (r && typeof r.catch === 'function') r.catch(fail); const d = document.getElementById('dlg-rec-video'); if (d && d.open) d.close(); }
     catch (e) { fail(); }
   }
 

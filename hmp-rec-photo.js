@@ -498,7 +498,7 @@
       const hmp = globalThis.hmpTools;
       if (hmp && typeof hmp.openFile === 'function') {
         const file = new File([enc.blob], 'photo-' + H().stamp() + '.' + enc.ext, { type: enc.mime });
-        try { await hmp.openFile(file); say('Opened in the player.'); return; } catch { /* fall back to saving below */ }
+        try { await hmp.openFile(file); say('Opened in the player.'); const d = document.getElementById('dlg-photo'); if (d && d.open) d.close(); return; } catch { /* fall back to saving below */ }
       }
       const text = await saveEncoded(enc);
       say('The player is not available right now. ' + text);
