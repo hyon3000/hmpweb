@@ -59,7 +59,39 @@ document.addEventListener('DOMContentLoaded',()=>{
     if(!tokens.includes('image')) el.dataset.media=(el.dataset.media+' image').trim();
   });
   document.title='HMP Web v170 — huge media player';
+  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v170 — huge media player';
+  if(location.protocol==='file:' && 'showDirectoryPicker' in window) hmpOfferLocalStorageV2();
 });
+const HMP_STORAGE_FILES_TO_MATERIALIZE=[
+ 'drums.onnx','grouper.onnx','transcriber-taps.onnx','transcriber-taps-gpu.onnx',
+ 'ffmpeg/ffmpeg-core.wasm','ort/ort-wasm-simd-threaded.asyncify.wasm','ort/ort-wasm-simd-threaded.jsep.wasm',
+ 'assets/lyrics/ort-wasm-simd-threaded.asyncify.wasm',
+ 'assets/demucs/htdemucs_split_manifest.json','assets/demucs/htdemucs_p01.onnx','assets/demucs/htdemucs_p08.onnx','assets/demucs/htdemucs_p09.onnx','assets/demucs/htdemucs_p10.onnx','assets/demucs/htdemucs_p11.onnx','assets/demucs/htdemucs_p12.onnx','assets/demucs/htdemucs_p13.onnx',
+ 'assets/chiaki/parts/008-00.bin','assets/chiaki/parts/082-00.bin','assets/chiaki/parts/082-01.bin','assets/chiaki/parts/082-02.bin',
+ 'visual-viewers/vendor/office-wasm/bin/soffice.data.gz','visual-viewers/vendor/office-wasm/bin/soffice.wasm.gz','visual-viewers/vendor/rhwp/rhwp_bg.wasm',
+ 'onnx-community/whisper-large-v3-turbo/resolve/main/config.json','onnx-community/whisper-large-v3-turbo/resolve/main/generation_config.json','onnx-community/whisper-large-v3-turbo/resolve/main/preprocessor_config.json','onnx-community/whisper-large-v3-turbo/resolve/main/special_tokens_map.json','onnx-community/whisper-large-v3-turbo/resolve/main/tokenizer_config.json','onnx-community/whisper-large-v3-turbo/resolve/main/tokenizer.json','onnx-community/whisper-large-v3-turbo/resolve/main/normalizer.json','onnx-community/whisper-large-v3-turbo/resolve/main/merges.txt','onnx-community/whisper-large-v3-turbo/resolve/main/vocab.json','onnx-community/whisper-large-v3-turbo/resolve/main/added_tokens.json','onnx-community/whisper-large-v3-turbo/resolve/main/onnx/encoder_model_q4.onnx','onnx-community/whisper-large-v3-turbo/resolve/main/onnx/decoder_model_merged_q4.onnx'
+];
+async function hmpOfferLocalStorage(){
+ const box=document.createElement('dialog');box.id='hmp-local-storage';box.innerHTML='<form method="dialog"><b>HMP companion files</b><p>This local HMP folder is missing large runtime/model files. Select this HMP folder once; the files will be downloaded from hmpweb_storage into the folder itself. They are not kept only in browser cache.</p><p id="hmp-local-storage-status">Permission is required to continue.</p><button value="cancel">Not now</button> <button id="hmp-local-storage-go" value="default">Select HMP folder and download</button></form>';document.body.append(box);box.showModal();
+ const status=box.querySelector('#hmp-local-storage-status'),go=box.querySelector('#hmp-local-storage-go');go.onclick=async e=>{e.preventDefault();go.disabled=true;try{const dir=await showDirectoryPicker({mode:'readwrite',id:'hmpweb-storage'});let done=0;for(const path of HMP_STORAGE_FILES_TO_MATERIALIZE){const parts=path.split('/');const name=parts.pop();let d=dir;for(const part of parts)d=await d.getDirectoryHandle(part,{create:true});let exists=false;try{await d.getFileHandle(name);exists=true;}catch{}if(!exists){status.textContent='Downloading '+(++done)+'/'+HMP_STORAGE_FILES_TO_MATERIALIZE.length+': '+path;const r=await fetch(HMP_STORAGE_BASE+path);if(!r.ok)throw Error(path+' HTTP '+r.status);const w=await (await d.getFileHandle(name,{create:true})).createWritable();await r.body?.pipeTo(w) || (await w.write(await r.arrayBuffer()),await w.close());}else{done++;status.textContent='Checking '+done+'/'+HMP_STORAGE_FILES_TO_MATERIALIZE.length+': '+path;}}status.textContent='Complete. Reloading HMP…';location.reload();}catch(err){go.disabled=false;status.textContent='Download cancelled or failed: '+(err.message||err);}};
+}
+</script><script>
+async function hmpOfferLocalStorageV2(){
+ const box=document.createElement('dialog');
+ box.innerHTML='<form method="dialog"><b>HMP companion files</b><p>This local HMP folder is missing large runtime/model files. Select this HMP folder once; the files will be downloaded from hmpweb_storage into the folder itself. They are not kept only in browser cache.</p><p id="hmp-local-storage-status">Permission is required to continue.</p><button value="cancel">Not now</button> <button id="hmp-local-storage-go" value="default">Select HMP folder and download</button></form>';
+ document.body.append(box);box.showModal();
+ const status=box.querySelector('#hmp-local-storage-status'),go=box.querySelector('#hmp-local-storage-go');
+ go.onclick=async e=>{e.preventDefault();go.disabled=true;
+  try{const dir=await showDirectoryPicker({mode:'readwrite',id:'hmpweb-storage'});let done=0;
+   for(const path of HMP_STORAGE_FILES_TO_MATERIALIZE){const parts=path.split('/'),name=parts.pop();let d=dir;for(const part of parts)d=await d.getDirectoryHandle(part,{create:true});let exists=false;try{await d.getFileHandle(name);exists=true;}catch{}
+    if(exists){status.textContent='Checking '+(++done)+'/'+HMP_STORAGE_FILES_TO_MATERIALIZE.length+': '+path;continue;}
+    status.textContent='Downloading '+(++done)+'/'+HMP_STORAGE_FILES_TO_MATERIALIZE.length+': '+path;const r=await fetch(HMP_STORAGE_BASE+path);if(!r.ok)throw Error(path+' HTTP '+r.status);const w=await (await d.getFileHandle(name,{create:true})).createWritable();
+    if(r.body)await r.body.pipeTo(w);else{await w.write(await r.arrayBuffer());await w.close();}
+   }
+   status.textContent='Complete. Reloading HMP…';location.reload();
+  }catch(err){go.disabled=false;status.textContent='Download cancelled or failed: '+(err.message||err);}
+ };
+}
 </script><script src="./visual-viewers/vendor/tiff-libraries.js"></script>
 <script src="./visual-viewers/raster-region.js"></script>
 <script src="./visual-viewers/image-viewer-dev2.js"></script>
