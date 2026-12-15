@@ -58,8 +58,8 @@ document.addEventListener('DOMContentLoaded',()=>{
     const tokens=el.dataset.media?.split(/\s+/)||[];
     if(!tokens.includes('image')) el.dataset.media=(el.dataset.media+' image').trim();
   });
-  document.title='HMP Web v172 — huge media player';
-  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v172 — huge media player';
+  document.title='HMP Web v173 — huge media player';
+  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v173 — huge media player';
   if(location.protocol==='file:' && 'showDirectoryPicker' in window) hmpOfferLocalStorageV2();
 });
 const HMP_STORAGE_FILES_TO_MATERIALIZE=[
@@ -6946,7 +6946,7 @@ async function transcribeLyrics(a16, { signal, onStage = () => { }, language = '
   const dur = a16.length / 16000, cached = await lyricsModelCached();
   await loadLyricsClient();
   signal?.throwIfAborted();
-  const lt = new LyricsTranscriber({ baseUrl: new URL('assets/lyrics/', document.baseURI).href, device: 'wasm', dtype: 'q4', remoteHost: LYRICS_MODEL_ROOT.replace(/onnx-community\/whisper-large-v3-turbo\/resolve\/main\/$/, ''), remotePathTemplate: '{model}/resolve/{revision}/{path}', retries: 0, fallbackToWasm: false });
+  const lt = new LyricsTranscriber({ baseUrl: new URL('assets/lyrics/', document.baseURI).href, wasmBase: location.protocol==='file:' ? new URL('assets/lyrics/', document.baseURI).href : HMP_STORAGE_BASE+'assets/lyrics/', device: 'wasm', dtype: 'q4', remoteHost: LYRICS_MODEL_ROOT.replace(/onnx-community\/whisper-large-v3-turbo\/resolve\/main\/$/, ''), remotePathTemplate: '{model}/resolve/{revision}/{path}', retries: 0, fallbackToWasm: false });
   const t0 = performance.now(), est = (40 + dur * 1.5) * 1000, WATCHDOG = 15 * 60000;
   const st = { stage: 'vad', loaded: 0, total: 0, dl: t0, runStart: 0, f: 0, evAt: 0 };
   let last = t0, dead = false, timedOut = false, timer = 0;
