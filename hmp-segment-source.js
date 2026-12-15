@@ -8,7 +8,7 @@ const FFMPEG_WORKER_CALL_LIMIT=32;
 class RPC{
  constructor(url){this.worker=new Worker(url);this.id=0;this.pending=new Map();
   this.worker.onmessage=({data:m})=>{const p=this.pending.get(m.id);if(!p)return;this.pending.delete(m.id);clearTimeout(p.timer);m.error?p.reject(Error(m.error)):p.resolve(m.result);};
-  this.worker.onerror=e=>this.close(Error(e.message||'Worker failed'));}
+  this.worker.onerror=e=>this.close(Error(e.message||'Worker failed'));this.worker.onmessageerror=()=>this.close(Error('Decoder response could not be decoded'));}
  call(op,data={}){if(!this.worker)return Promise.reject(Error('Closed decoder'));return new Promise((resolve,reject)=>{const id=++this.id;const timer=null;this.pending.set(id,{resolve,reject,timer});try{this.worker.postMessage({id,op,...data});}catch(e){this.pending.delete(id);clearTimeout(timer);reject(e);}});}
  close(error=abort()){this.worker?.terminate();this.worker=null;for(const p of this.pending.values()){clearTimeout(p.timer);p.reject(error);}this.pending.clear();}
 }
@@ -22,7 +22,7 @@ class Pool{
   if(this.queue.length>=64)return Promise.reject(Error('Decoder queue full'));
   return new Promise((resolve,reject)=>{
    const j={op,data,opts,resolve,reject,started:false};
-   j.cancel=()=>{if(j.started)return;const k=this.queue.indexOf(j);if(k>=0)this.queue.splice(k,1);opts.signal?.removeEventListener('abort',j.cancel);reject(abort());};
+   j.cancel=()=>{if(j.started){j.slot?.rpc.close(abort());return;}const k=this.queue.indexOf(j);if(k>=0)this.queue.splice(k,1);opts.signal?.removeEventListener('abort',j.cancel);reject(abort());};
    opts.signal?.addEventListener('abort',j.cancel,{once:true});
    this.queue.push(j);this.queue.sort((a,b)=>(a.opts.priority??0)-(b.opts.priority??0));this.pump();
   });
@@ -30,9 +30,9 @@ class Pool{
  pump(){
   while(!this.closed&&this.queue.length){
    let s=this.slots.find(x=>!x.busy&&x.rpc.worker);
-   if(!s&&this.slots.length<this.size){try{s=this.make();}catch(e){const j=this.queue.shift();j.opts.signal?.removeEventListener('abort',j.cancel);j.reject(e);continue;}}
+   if(!s){this.slots=this.slots.filter(x=>x.busy||x.rpc.worker);}if(!s&&this.slots.length<this.size){try{s=this.make();}catch(e){const j=this.queue.shift();j.opts.signal?.removeEventListener('abort',j.cancel);j.reject(e);continue;}}
    if(!s){if(!this.slots.some(x=>x.busy)){for(const j of this.queue.splice(0)){j.opts.signal?.removeEventListener('abort',j.cancel);j.reject(Error('No decoder worker available'));}}return;}
-   const j=this.queue.shift();j.started=true;s.busy=true;this.active++;this.peak=Math.max(this.peak,this.active);
+   const j=this.queue.shift();j.started=true;j.slot=s;s.busy=true;this.active++;this.peak=Math.max(this.peak,this.active);
    let retry=false;
    s.ready.then(()=>{j.opts.signal?.throwIfAborted();return s.rpc.call(j.op,j.data);}).then(x=>{j.opts.signal?.throwIfAborted();j.resolve(x);}).catch(e=>{
     if(!this.closed&&!j.opts.signal?.aborted&&!j.retried&&fatalWasm(e)){j.retried=true;retry=true;s.rpc.close(e);}
@@ -40,7 +40,7 @@ class Pool{
    }).finally(()=>{
     j.opts.signal?.removeEventListener('abort',j.cancel);s.busy=false;this.active--;s.calls++;
     if(!s.rpc.worker||this.closed||s.calls>=this.maxCalls){s.rpc.close();this.slots=this.slots.filter(x=>x!==s);this.recycled++;}
-    if(retry){if(this.closed||j.opts.signal?.aborted)j.reject(abort());else{j.started=false;j.opts.signal?.addEventListener('abort',j.cancel,{once:true});this.queue.push(j);this.queue.sort((a,b)=>(a.opts.priority??0)-(b.opts.priority??0));}}
+    if(retry){if(this.closed||j.opts.signal?.aborted)j.reject(abort());else{j.started=false;j.slot=null;j.opts.signal?.addEventListener('abort',j.cancel,{once:true});this.queue.push(j);this.queue.sort((a,b)=>(a.opts.priority??0)-(b.opts.priority??0));}}
     this.pump();
    });
   }
@@ -90,7 +90,7 @@ async function open(file,{rate=48000,channels=2,bits=32,workerURL=new URL('./hmp
  }catch(e){pool?.close();throw e;}
 }
 async function openVideo(file,{workerURL=new URL('./hmp-ffmpeg-worker.js',g.location.href).href,coreURL=new URL('./ffmpeg/ffmpeg-core.js',g.location.href).href,core,videoWorkers=2}={}){
- const pool=new Pool(workerURL,{file,coreURL,core},limit(videoWorkers,Math.min(g.navigator?.hardwareConcurrency||2,(g.navigator?.deviceMemory||4)<=2?1:2)),FFMPEG_WORKER_CALL_LIMIT);try{const info=await pool.first();if(!info.video)throw Error('No video stream');return {...info,parallelism:pool.size,decode:(at,seconds,width,height,fps,opts={})=>pool.call('video',{at,seconds,width,height,fps},opts),stats:()=>pool.stats(),close:()=>pool.close()};}catch(e){pool.close();throw e;}
+ const pool=new Pool(workerURL,{file,coreURL,core},limit(videoWorkers,Math.min(g.navigator?.hardwareConcurrency||2,(g.navigator?.deviceMemory||4)<=2?1:2)),FFMPEG_WORKER_CALL_LIMIT);try{const info=await pool.first();if(!info.video)throw Error('No video stream');return {...info,parallelism:pool.size,decode:(at,seconds,width,height,fps,opts={})=>pool.call('video',{at,seconds,width,height,fps,frameCount:opts.frameCount},opts),stats:()=>pool.stats(),close:()=>pool.close()};}catch(e){pool.close();throw e;}
 }
 g.HMPSegmentSource={open,openVideo,Pool};
 })(globalThis);

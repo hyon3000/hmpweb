@@ -150,11 +150,12 @@ function decode(m) {
 
 function video(m) {
   const { at, seconds, width, height, fps } = m;
-  if (!Number.isFinite(at) || at < 0 || !Number.isFinite(seconds) || seconds <= 0 || seconds > 1 || !Number.isInteger(width) || !Number.isInteger(height) || width < 2 || height < 2 || !Number.isInteger(fps) || fps < 1 || fps > 30 || width * height * 4 * Math.ceil(seconds * fps) > 32 * 1024 ** 2) throw Error('Video output exceeds bound');
+  const count=m.frameCount??Math.ceil(seconds*fps-1e-8);
+  if (!Number.isFinite(at) || at < 0 || !Number.isFinite(seconds) || seconds <= 0 || seconds > Math.max(1,1/fps)+1e-8 || !Number.isInteger(width) || !Number.isInteger(height) || width < 2 || height < 2 || !Number.isFinite(fps) || fps <= 0 || fps > 1000 || !Number.isInteger(count) || count<1 || count>Math.max(1,Math.ceil(seconds*fps+1e-8)) || width * height * 4 * count > 32 * 1024 ** 2) throw Error('Video output exceeds bound');
   const path = '/frames.rgba';
   unlink(path);
   try {
-    run('exec', ['-hide_banner', '-v', 'error', '-ss', String(at), '-i', input, '-map', '0:v:0', '-an', '-sn', '-dn', '-vf', `fps=${fps},scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2`, '-t', String(seconds), '-frames:v', String(Math.ceil(seconds * fps)), '-c:v', 'rawvideo', '-pix_fmt', 'rgba', '-f', 'rawvideo', path]);
+    run('exec', ['-hide_banner', '-v', 'error', '-ss', String(at), '-i', input, '-map', '0:v:0', '-an', '-sn', '-dn', '-vf', `fps=${fps},scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2`, '-t', String(seconds), '-frames:v', String(count), '-c:v', 'rawvideo', '-pix_fmt', 'rgba', '-f', 'rawvideo', path]);
     const raw = ff.FS.readFile(path);
     if (raw.byteLength % (width * height * 4)) throw Error('Invalid video block');
     // Transfer the FS copy itself when it is a whole buffer; copy only when it is a view.

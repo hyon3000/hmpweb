@@ -19,25 +19,25 @@ async function attach({player,file,ctx=player.synth.ctx,videoElement=null,core,r
  if(effectAPI){try{effects=await HMPWindowEffects.open(ctx,destination,channels,effectAPI);effects.update(player);}catch(e){source.close();effects?.close();throw e;}}
  engine=await HMPWindowEngine.Engine.open(source,ctx,{ramBytes,diskBytes,diskWindowOnly:!!source.video,destination:effects?.input||destination,stretch:g.HMPMediaStretch,onState:s=>{
   player.playing=s.playing;player.pos=s.time;onState(s);
-  if(!s.playing&&s.time>=s.duration&&!ended){ended=true;queueMicrotask(()=>{if(active?.engine===engine)player.onended?.();});}
+  if(s.ended&&!ended){ended=true;queueMicrotask(()=>{if(active?.engine===engine)player.onended?.();});}
  }});
  if(token!==epoch){effects?.close();await engine.close();throw new DOMException('Cancelled','AbortError');}
  const analysis=new HMPWindowAnalysis.Analysis(engine),video=source.video&&videoElement?new HMPVideoSync(videoElement,engine,file,{core,...parallelOptions,onError:e=>onState({...engine.state(),videoError:e.message})}):null;
  const ai=modelAPI?new HMPWindowAI.WindowAI(engine,modelAPI):null;
  const original=new Map(),replace=(k,d)=>{original.set(k,Object.getOwnPropertyDescriptor(player,k));Object.defineProperty(player,k,{configurable:true,...d});};
  replace('time',{get:()=>engine.time});
- replace('play',{value:async()=>{ended=false;if(engine.pos>=engine.total)await engine.seek(0);return engine.play();},writable:true});
+ replace('play',{value:async()=>{ended=false;if(engine.atEnd)await engine.seek(engine.speed<0?engine.duration:0);return engine.play();},writable:true});
  replace('pause',{value:()=>engine.pause(),writable:true});
  replace('seek',{value:t=>{ended=false;analysis.cancel();ai?.cancel();return engine.seek(t);},writable:true});
  replace('schedule',{value:()=>{},writable:true});
- replace('setSpeed',{value:s=>{player.speed=s;return engine.setPlayback(s,engine.pitch);},writable:true});
+ replace('setSpeed',{value:s=>{return engine.setPlayback(s,engine.pitch).then(()=>{player.speed=Math.abs(s)||1;});},writable:true});
  replace('setPitch',{value:p=>{player.pitch=p;return engine.setPlayback(engine.speed,p);},writable:true});
  if(effects){for(const k of ['setMediaBalance','setMediaEffects','setMediaNoise','setMediaEQ','setCompressor']){
   const prior=player[k];if(typeof prior!=='function')continue;
   replace(k,{value:(...args)=>{const r=prior.apply(player,args);effects.update(player);return r;},writable:true});
  }}
  player.segmentedMedia={engine,analysis,source,video,ai,effects};active={player,engine,analysis,video,ai,effects,original};
- await engine.setPlayback(player.speed||1,player.pitch||0);
+ await engine.setPlayback(player.signedSpeed??player.speed??1,player.pitch||0);
  if(video)videoElement.hidden=false;
  // Video playback prepares audio near the playhead only. Full-file background
  // decoding would traverse even a paused multi-gigabyte video and fill the disk cache.

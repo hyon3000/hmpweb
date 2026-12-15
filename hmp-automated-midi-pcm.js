@@ -1,0 +1,55 @@
+/* Disk-backed forward MIDI PCM. Automation is compiled using exactly the
+   Save As MID event writer; original score and source time stay untouched. */
+(function(g){'use strict';
+const abort=()=>new DOMException('Cancelled','AbortError');
+class DiskPCM{
+ constructor(synth,onerror=()=>{},deps={}){Object.assign(this,{synth,onerror,deps,closed:false,pending:true,reusable:true,reverse:false,ready:0,startOffset:0,started:false,epoch:0,tailDone:false});this.cancel=new AbortController();}
+ check(){this.cancel.signal.throwIfAborted();}
+ async init(song,position,speed,pitch,rate,reverse,progress=()=>{},mode='pcm'){
+  if(reverse||!song.streaming||!navigator.storage?.getDirectory)throw Error('Disk MIDI playback requires OPFS and a forward paged MIDI source');
+  this.transportSpeed=speed;this.speed=this.deps.curves?1:speed;this.automated=!!this.deps.curves;this.curves=this.deps.curves;this.rate=rate;this.duration=song.duration;
+  this.stride=(this.synth.midiStereoMode==='stereo'||(this.synth.midiStereoMode!=='mono'&&song.file.size<16*1048576))?2:1;this.mode=this.automated?'disk-automation':'disk-forward';
+  this.initTask=this.prepare(song,speed,pitch,rate,progress);try{await this.initTask;}catch(e){this.close();throw e;}
+ }
+ async prepare(song,speed,pitch,rate,progress){
+  const signal=this.cancel.signal,{Pool,options,wasm,scan}=this.deps;
+  this.root=await navigator.storage.getDirectory();this.check();this.name='hmp-midi-pcm-'+crypto.randomUUID();this.dir=await this.root.getDirectoryHandle(this.name,{create:true});this.check();
+  let target=song,actualSpeed=speed,actualPitch=pitch;
+  if(this.automated){
+   if(this.curves.speed.some(p=>p.y<=0))throw Error('A zero speed keyframe has no finite MIDI tempo; set a positive value for prepared MIDI automation playback.');
+   const mid=await this.dir.getFileHandle('automation.mid',{create:true});this.check();this.midiWriter=await mid.createWritable();this.check();let cw=null,mapHandle=null;
+   if(this.curves.speed.length){mapHandle=await this.dir.getFileHandle('clock.f64',{create:true});this.check();this.mapWriter=await mapHandle.createWritable();this.check();cw=new HMPAutomationClock.Writer(this.mapWriter);}
+   await HMPMidiAutomation.exportMidi(song.file,this.curves,signal,this.midiWriter,text=>progress(.01,0,false,0,text),cw?(a,b)=>cw.point(a,b):null);this.check();
+   if(cw){await cw.flush();await this.mapWriter.close();this.mapWriter=null;this.check();this.clock=new HMPAutomationClock.Clock(await mapHandle.getFile(),e=>this.fail(e));}
+   await this.midiWriter.close();this.midiWriter=null;this.check();const file=await mid.getFile();this.check();
+   const core=await wasm();this.check();const result=await scan(file,rate,core,signal,p=>progress(.02,0,false,0,'Scanning automated MIDI'));this.check();target={...result,file,streaming:true};this.core=core;actualSpeed=1;actualPitch=0;
+  }
+  const handle=await this.dir.getFileHandle('pcm.f32',{create:true});this.check();this.writer=await handle.createWritable();this.check();
+  const core=this.core||await wasm();this.core=null;this.check();this.pool=new Pool();
+  const opts={...options(this.synth,rate,actualSpeed,actualPitch,0,target.duration,'pcm'),stereo:this.stride===2,exportCacheBytes:16*1048576};
+  const {remaining}=await this.pool.init(target,this.synth,opts,core);this.check();if(!Number.isSafeInteger(remaining)||remaining<1||!Number.isSafeInteger(remaining*this.stride*4))throw Error('Invalid disk MIDI PCM frame count');
+  this.fullTotal=this.total=remaining;
+  for(let done=0;done<remaining;){this.check();const n=Math.min(16384,remaining-done),{result}=await this.pool.chunk(n,false);this.check();if(result.length!==n*this.stride)throw Error('Short disk MIDI PCM chunk');await this.writer.write(result);done+=n;progress(Math.min(.999,done/remaining),0,false,0,this.automated?'Automated MIDI PCM':'Disk forward MIDI PCM');}
+  this.pool.close();this.pool=null;await this.writer.close();this.writer=null;this.check();this.file=await handle.getFile();this.check();if(this.file.size!==remaining*this.stride*4)throw Error('Incomplete disk MIDI PCM');
+  const self=this,source={rate,channels:this.stride,frames:remaining,duration:remaining/rate,async decode(first,count,{signal}={}){signal?.throwIfAborted();const data=await self.readFrames(first,count);signal?.throwIfAborted();return data;},close(){}};
+  this.engine=await HMPWindowEngine.Engine.open(source,this.synth.ctx,{ramBytes:32*1048576,diskBytes:0,destination:this.synth.master,onState:s=>{if(s.error)this.fail(Error(s.error));}});this.check();
+  this.ready=remaining;this.pending=false;this.tailDone=true;progress(1,0,false,0,this.mode);
+ }
+ fail(e){if(!this.closed&&this.started)this.onerror(e);}
+ async readFrames(first,count){this.check();if(!this.file||!Number.isSafeInteger(first)||!Number.isInteger(count)||first<0||count<0||count>Math.max(this.rate,16384)||first+count>this.fullTotal)throw Error('Invalid disk MIDI PCM read');const a=new Float32Array(await this.file.slice(first*this.stride*4,(first+count)*this.stride*4).arrayBuffer());this.check();if(a.length!==count*this.stride)throw Error('Short disk MIDI PCM read');return Array.from({length:this.stride},(_,c)=>Float32Array.from({length:count},(_,i)=>a[i*this.stride+c]));}
+ canReuse(){return !this.closed;}
+ async waitForPosition(position){this.check();const out=this.clock?await this.clock.seek(position):position/this.speed;this.check();this.preparedPosition=position;this.preparedOutput=out;}
+ previewPosition(position){if(this.started||this.pending||this.closed||this.previewing||this.preparedPosition===position)return;this.previewing=true;const epoch=this.epoch;this.waitForPosition(position).then(()=>{if(!this.closed&&!this.started&&epoch===this.epoch)return this.engine.seek(this.preparedOutput);}).catch(e=>{if(e.name!=='AbortError')this.fail(e);}).finally(()=>{this.previewing=false;});}
+ start(anchor,position=0){this.started=true;this.position=position;const epoch=++this.epoch;
+  const run=async()=>{if(this.preparedPosition!==position)await this.waitForPosition(position);if(this.closed||!this.started||epoch!==this.epoch)return;this.base=Math.min((this.fullTotal-1)/this.rate,Math.max(0,this.preparedOutput));await this.engine.seek(this.base);if(this.closed||!this.started||epoch!==this.epoch)return;await this.engine.play();};run().catch(e=>{if(!this.closed&&this.started&&epoch===this.epoch)this.onerror(e);});}
+ pump(){}
+ get outputTime(){return this.engine?.time??this.preparedOutput??0;}
+ get elapsed(){if(!this.started||!this.engine)return 0;const src=this.clock?this.clock.sample(this.engine.time):this.engine.time*this.speed;return Math.max(0,(Math.min(this.duration,src)-this.position)/this.transportSpeed);}
+ get remaining(){return this.engine&&this.started&&this.engine.atEnd&&!this.engine.playing?0:1;}
+ get next(){return this.synth.ctx.currentTime;}
+ detach(){this.started=false;++this.epoch;this.engine?.pause();}
+ async cleanup(){for(const key of ['writer','midiWriter','mapWriter']){const w=this[key];this[key]=null;try{await w?.abort();}catch{}}this.clock?.close();this.file=null;try{await this.engine?.close();}catch{}this.engine=null;try{if(this.name)await this.root?.removeEntry(this.name,{recursive:true});}catch{}}
+ close(){if(this.closed)return;this.closed=true;this.cancel.abort(abort());this.detach();try{this.pool?.close();}catch{}this.pool=null;void Promise.resolve(this.initTask).catch(()=>{}).then(()=>this.cleanup());}
+}
+g.HMPDiskMidiPCM=DiskPCM;
+})(globalThis);
