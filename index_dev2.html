@@ -58,8 +58,8 @@ document.addEventListener('DOMContentLoaded',()=>{
     const tokens=el.dataset.media?.split(/\s+/)||[];
     if(!tokens.includes('image')) el.dataset.media=(el.dataset.media+' image').trim();
   });
-  document.title='HMP Web v179 — huge media player';
-  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v179 — huge media player';
+  document.title='HMP Web v180 — huge media player';
+  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v180 — huge media player';
   const midiControls = document.getElementById('midi-play-controls');
   if (midiControls) {
     const button = document.createElement('button');
@@ -181,6 +181,8 @@ async function hmpOfferLocalStorageV2(){
 (()=>{const v=globalThis.hmpVisualViewers;if(v?.get('psd'))v.set('psb',v.get('psd'));})();
 </script>
 <script src="./visual-viewers/cad-viewer.js"></script>
+<script src="./visual-viewers/cad-exchange-dev2.js"></script>
+<script src="./hmp-playback-graph.js"></script>
 <script src="./visual-viewers/kicad-viewer.js"></script>
 <script src="./hmp-segment-source.js"></script>
 <script src="./hmp-v120-stretch.js"></script><script src="./hmp-video-color.js"></script>
@@ -1129,7 +1131,7 @@ async function hmpOpenVisual(file, mount) {
     const session = hmpVisualSession = { container, controller, cleanup: null, kind: hmpViewerKind(hmpExtOf(file)) || 'document' };
     host.append(container);
     host.hidden = false;
-    $('cad-graphic-controls').hidden = !HMP_CAD_EXT.has(hmpExtOf(file));
+    $('cad-graphic-controls').hidden = !HMP_CAD_EXT.has(hmpExtOf(file)) || HMP_KICAD_EXT.has(hmpExtOf(file));
     hmpVisualTransport(true);
     hmpSettingsVisibility();
     try {
@@ -2376,13 +2378,19 @@ const HMP_KICAD_EXT=new Set('kicad_sch sch kicad_pcb gbr ger gm1 gko gtl gbl gts
 const hmpKiCadInput=document.getElementById('midi');
 if(hmpKiCadInput){const extra=[...HMP_KICAD_EXT].map(x=>'.'+x);if(!extra.every(x=>hmpKiCadInput.accept.toLowerCase().includes(x)))hmpKiCadInput.accept+=','+extra.join(',');}
 const hmpImageInput=document.getElementById('midi');if(hmpImageInput&&!/\.psd/.test(hmpImageInput.accept))hmpImageInput.accept+=',.psd,.psb';
-const HMP_CAD_EXT=new Set('stl dxf dwg svg'.split(' '));
+const HMP_CAD_EXT = new Set(['stl', 'dxf', 'dwg', 'svg', 'obj', 'off', 'ply', 'gcode', 'nc', 'ngc',
+    'step', 'stp', 'iges', 'igs', 'brep', ...HMP_KICAD_EXT]);
+if (hmpKiCadInput) {
+    const accept = new Set(hmpKiCadInput.accept.split(',').filter(Boolean));
+    for (const extension of HMP_CAD_EXT) accept.add('.' + extension);
+    hmpKiCadInput.accept = [...accept].join(',');
+}
 const HMP_XAUDIO_EXT=new Set('mpc mp1 xm s3m it 669 mtm stm umx gsm dss shn ofr sln sph'.split(' '));
 const HMP_XVIDEO_EXT=new Set('m1v m2v mpe mj2 swf bik smk ivf y4m h264 264 h265 265 hevc avs trp tp m2t mod mp4v m4s wtv dv dif gxf'.split(' '));
 const hmpRouteCache=new WeakMap();
 const hmpExtOf=f=>/\.([^.\\/]+)$/.exec(f.name||'')?.[1].toLowerCase()||'';
 const hmpFeatureName=k=>k==='image'?'image viewer':k==='cad'?'CAD viewer':'document viewer';
-const hmpViewerKind=e=>HMP_DOC_EXT.has(e)?'document':(HMP_IMG_EXT.has(e)||e==='psd')?'image':HMP_CAD_EXT.has(e)?'cad':(globalThis.hmpVisualViewers?.has(e)?'document':null);
+const hmpViewerKind=e=>HMP_CAD_EXT.has(e)?'cad':HMP_DOC_EXT.has(e)?'document':HMP_IMG_EXT.has(e)?'image':(globalThis.hmpVisualViewers?.has(e)?'document':null);
 // Synchronous routing by extension/type tables. Same priority as before: viewer, soundfont, subtitle, midi, video, audio.
 function hmpRouteExt(f){
     const ext=hmpExtOf(f),vk=hmpViewerKind(ext);
@@ -3302,7 +3310,7 @@ function stylePlaybackGraph(dialog) {
         .hmp-compact-graph { width: 360px; max-width: calc(100vw - 16px); }
         .hmp-compact-graph .dialogbody { max-height: 75dvh; }
         .hmp-compact-graph svg { display: block; width: 100%; background: #fafafa; touch-action: none; }
-        .hmp-compact-graph .ed-gridline { stroke: #ccd4dd; }
+        .hmp-compact-graph .ed-gridline { fill: none; stroke: #ccd4dd; }
         .hmp-compact-graph polyline { fill: none; stroke: #185cad; stroke-width: 2; }
         .hmp-compact-graph circle { fill: #185cad; cursor: grab; }
         .hmp-compact-graph .ed-chosen { fill: #b64d00; }
@@ -3312,7 +3320,7 @@ function stylePlaybackGraph(dialog) {
 }
 function openPlaybackCurve(id) {
     const file = playbackCurveFile(), duration = player.song?.duration;
-    if (!file || !(duration > 0) || !globalThis.HMPEditorGraph) return;
+    if (!file || !(duration > 0) || !globalThis.HMPPlaybackGraph) return;
     const input = $(id), label = playbackCurveControls[id];
     const curves = playbackCurves.get(file) || Object.create(null);
     const dialog = document.createElement('dialog');
@@ -3323,7 +3331,7 @@ function openPlaybackCurve(id) {
     dialog.querySelector('button').onclick = () => dialog.close();
     dialog.addEventListener('close', () => dialog.remove(), { once: true });
     document.body.append(dialog);
-    HMPEditorGraph(dialog.querySelector('.dialogbody > div'), {
+    HMPPlaybackGraph.create(dialog.querySelector('.dialogbody > div'), {
         busy: () => playbackCurveFile() !== file,
         change(points) {
             if (playbackCurveFile() !== file) return;
@@ -3377,7 +3385,7 @@ function updatePlaybackCurves() {
         button.title = visible && !enabled(id) ? 'Requires native video playback' : playbackCurveControls[id] + ' time graph';
         const points = enabled(id) && curves?.[id];
         if (points?.length) {
-            values[id] = HMPEditCurves.value(points, fraction, Number($(id).value));
+            values[id] = HMPPlaybackGraph.value(points, fraction, Number($(id).value));
             appliedPlaybackCurves.add(id);
         } else if (appliedPlaybackCurves.delete(id)) {
             values[id] = Number($(id).value);
@@ -3703,7 +3711,7 @@ async function hmpRenderScorePdf(signal) {
     document.addEventListener('click', event => {
         if (!event.target.closest?.('#midi-automation-open')||hmpReverse()) return;
         const current = currentSource();
-        if (current?.kind !== 'midi' || !globalThis.HMPMidiAutomation || !globalThis.HMPEditorGraph) { status('Open a MIDI file; automation modules must be loaded.'); return; }
+        if (current?.kind !== 'midi' || !globalThis.HMPMidiAutomation || !globalThis.HMPPlaybackGraph) { status('Open a MIDI file; automation modules must be loaded.'); return; }
         const state = automationByFile.get(current.file) || emptyCurves();
         const wasPlaying=player.playing||player.starting;player.pause();let changed=false;
         const panel = document.createElement('dialog');
@@ -3712,7 +3720,7 @@ async function hmpRenderScorePdf(signal) {
         document.body.append(panel);
         const sel = panel.querySelector('select'), spec = HMPMidiAutomation.specs;
         for (const [k,label] of Object.entries({speed:'Speed (×)',pitch:'Pitch (semitones)',chorus:'Chorus (CC93)',reverb:'Reverb (CC91)'})) sel.add(new Option(label,k));
-        const graph = HMPEditorGraph(panel.querySelector('.hmp-midi-curve'), {busy:()=>!!job,change(points){state[sel.value]=points.map(p=>({...p}));automationByFile.set(current.file,state);changed=true;}});
+        const graph = HMPPlaybackGraph.create(panel.querySelector('.hmp-midi-curve'), {busy:()=>!!job,change(points){state[sel.value]=points.map(p=>({...p}));automationByFile.set(current.file,state);changed=true;}});
         const show = () => graph.show({...spec[sel.value],min:sel.value==='speed'?.1:spec[sel.value].min,xlabel:'Original time (%)',ylabel:sel.selectedOptions[0].textContent,toDisplay:x=>x*100,fromDisplay:x=>x/100},state[sel.value],true);
         sel.onchange=show; panel.querySelector('[data-reset]').onclick=()=>{Object.assign(state,emptyCurves());automationByFile.set(current.file,state);changed=true;show()};
         panel.querySelector('[data-close-panel]').onclick=()=>panel.close();panel.addEventListener('close',()=>{panel.remove();if(currentSource()?.file!==current.file)return;if(changed){cancelBackground();player.invalidatePCM();hmpMidiSpectrumStop();}if(wasPlaying&&player.signedSpeed>0)player.play().catch(error);},{once:true});
