@@ -10,20 +10,22 @@ function geometry(meta){
 class VideoSync{
  constructor(video,engine,file,opts={}){
   Object.assign(this,{video,engine,file,opts,closed:false,mode:'native',lastPlay:false,blocks:new Map(),loading:new Set(),epoch:0});
-  this.url=URL.createObjectURL(file);video.muted=true;video.preload='metadata';
+  // Adopt the already loaded element when changing playback direction.
+  this.ownsURL=!opts.reuseVideo;this.url=this.ownsURL?URL.createObjectURL(file):video.src;video.muted=true;video.preload='metadata';
   // MediaElement reports MEDIA_ERR_ABORTED when the engine intentionally
   // pauses/restarts while applying a playback curve. It is not a decode
   // failure and must not switch the bounded video path into fallback mode.
   this.error=()=>{if(this.video.error?.code===1)return;this.fallback().catch(e=>{if(!this.closed){this.mode='error';opts.onError?.(e);}});};
-  video.addEventListener('error',this.error);video.src=this.url;this.timer=setInterval(()=>this.tick(),16);
+  video.addEventListener('error',this.error);if(this.ownsURL)video.src=this.url;this.timer=setInterval(()=>this.tick(),16);
  }
+ get keepsNativePicture(){return this.mode==='native'||this.mode==='opening'||!this.canvas||this.canvas.hidden;}
  async fallback(){
   if(this.closed||this.mode!=='native')return;this.mode='opening';this.video.pause();
   const src=await HMPSegmentSource.openVideo(this.file,this.opts);
   if(this.closed){src.close();return;}this.src=src;
   try{Object.assign(this,geometry(src.videoInfo));}catch(e){src.close();throw e;}
-  const canvas=this.canvas=this.opts.canvas||document.createElement('canvas');canvas.width=this.width;canvas.height=this.height;canvas.style.cssText='width:100%;max-height:60vh;object-fit:contain';canvas.style.filter=this.video.style.filter;canvas.style.transform=this.video.style.transform;
-  if(!this.opts.canvas)this.video.after(canvas);this.video.hidden=true;canvas.hidden=false;this.mode='wasm';this.tick();
+  const canvas=this.canvas=this.opts.canvas||document.createElement('canvas');canvas.width=this.width;canvas.height=this.height;canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000';canvas.style.filter=this.video.style.filter;canvas.style.transform=this.video.style.transform;
+  if(!this.opts.canvas)this.video.after(canvas);canvas.hidden=true;this.mode='wasm';this.tick();
  }
  tick(){if(this.closed)return;const v=this.video,e=this.engine,t=e.time,active=e.playing&&!!e.anchor&&(!e.ctx||e.ctx.currentTime>=e.anchor.clock);
   if(this.mode==='native'){
@@ -44,7 +46,7 @@ class VideoSync{
   this.lastBlock=k;this.lastDir=dir;this.decodeAbort??=new AbortController();
   for(const key of this.blocks.keys())if(key!==k&&key!==k+dir)this.blocks.delete(key);
   const b=this.blocks.get(k);if(b){const stride=b.width*b.height*4,j=Math.min(b.bytes.length/stride-1,frame-k*n);
-   if(j>=0&&this.drawn!==k+':'+j){this.drawn=k+':'+j;const a=new Uint8ClampedArray(b.bytes.buffer,b.bytes.byteOffset+j*stride,stride);this.canvas.getContext('2d').putImageData(new ImageData(a,b.width,b.height),0,0);}}
+   if(j>=0&&this.drawn!==k+':'+j){this.drawn=k+':'+j;const a=new Uint8ClampedArray(b.bytes.buffer,b.bytes.byteOffset+j*stride,stride);this.canvas.getContext('2d').putImageData(new ImageData(a,b.width,b.height),0,0);if(this.canvas.hidden){this.canvas.hidden=false;v.hidden=true;}}}
   // At most two 32 MiB decoded blocks, with stale work cancelled on discontinuous seek.
   for(const target of [k,k+dir]){
    if(this.loading.size>=this.src.parallelism)break;
@@ -54,7 +56,7 @@ class VideoSync{
    this.src.decode(at,Math.min(count/this.fps,e.duration-at),this.width,this.height,this.fps,{frameCount:count,priority:target===k?0:2,signal:this.decodeAbort.signal}).then(x=>{if(!this.closed&&epoch===this.epoch&&(target===this.lastBlock||target===this.lastBlock+this.lastDir))this.blocks.set(target,x);}).catch(err=>{if(!this.closed&&epoch===this.epoch&&err?.name!=='AbortError'){this.mode='error';this.decodeAbort?.abort();this.src?.close();this.blocks.clear();this.opts.onError?.(err);}}).finally(()=>{if(epoch===this.epoch)this.loading.delete(target)});
   }
  }
- close(){this.closed=true;this.decodeAbort?.abort();clearInterval(this.timer);this.src?.close();this.blocks.clear();this.video.removeEventListener('error',this.error);this.video.pause();this.video.removeAttribute('src');this.video.load();URL.revokeObjectURL(this.url);if(this.canvas){if(this.opts.canvas)this.canvas.hidden=true;else this.canvas.remove();}}
+ close(){this.closed=true;this.decodeAbort?.abort();clearInterval(this.timer);this.src?.close();this.blocks.clear();this.video.removeEventListener('error',this.error);this.video.pause();if(this.ownsURL){this.video.removeAttribute('src');this.video.load();URL.revokeObjectURL(this.url);}if(this.canvas){if(this.opts.canvas)this.canvas.hidden=true;else this.canvas.remove();}}
 }
 g.HMPVideoSync=VideoSync;g.HMPVideoGeometry=geometry;
 })(globalThis);

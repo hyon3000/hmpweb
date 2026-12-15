@@ -12,7 +12,7 @@ for(const t of ['change','drop','click'])addEventListener(t,refuse,true);
 setTimeout(()=>{if(gate){gate=false;cancelled=true}},15000);
 navigator.serviceWorker.register('hmp-coi-sw.js',{scope:location.pathname}).then(()=>navigator.serviceWorker.ready).then(()=>{
 let tried=false;try{tried=sessionStorage.getItem(k)==='1';sessionStorage.setItem(k,'1')}catch{tried=true}
-if(!tried&&!cancelled)location.reload();}).catch(e=>{gate=false;console.warn('HMP isolation service worker unavailable:',e)});})();</script><title>HMP Web v184 — huge media player</title><style>#play-menu[hidden]{display:none!important}#cad-graphic-controls[hidden]{display:none!important}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}body{display:flex;flex-direction:column;background:#f0f0f0;color:#111;font:12px 'Segoe UI',Tahoma,Arial,sans-serif}button,input,select{font:inherit;color:inherit}button{border:1px solid #999;background:linear-gradient(#fdfdfd,#e5e5e5);border-radius:2px;padding:3px 9px;min-height:24px;cursor:pointer;white-space:nowrap}button:hover:not(:disabled){background:#e5f1fb;border-color:#0078d7}button:active:not(:disabled){background:#cce4f7}button:disabled{color:#888;cursor:default}button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid #0078d7;outline-offset:1px}input[type=number]{width:76px}input[type=number],select{height:24px;border:1px solid #999;background:#fff;padding:2px 4px}input[type=checkbox]{vertical-align:middle;margin:0 3px 0 0}input[type=color]{width:42px;height:24px;padding:2px;border:1px solid #999;background:#eee;vertical-align:middle}.titlebar{height:30px;flex:none;display:flex;align-items:center;gap:7px;background:#fff;padding:0 8px;border-bottom:1px solid #d0d0d0;font-size:12px}.titlebar button{margin-left:auto;border:0;background:transparent;font-size:17px}.appicon{color:#174a91;font-weight:bold;font-size:17px}.menubar{display:flex;position:relative;z-index:5;flex:none;height:25px;align-items:stretch;background:#f5f5f5;border-bottom:1px solid #aaa;padding-left:3px}.menu{position:relative}.menu summary{list-style:none;padding:5px 10px;cursor:default;line-height:14px}.menu summary::-webkit-details-marker{display:none}.menu[open] summary,.menu summary:hover{background:#cce4f7}.popup{position:absolute;left:0;top:100%;min-width:215px;padding:3px;background:#f5f5f5;border:1px solid #999;box-shadow:2px 3px 6px #0005;display:grid;gap:0;z-index:10}.popup button,.popup a{display:flex;justify-content:space-between;text-align:left;text-decoration:none;color:inherit;min-height:23px;border:0;background:none;padding:4px 10px 4px 20px;border-radius:0;gap:12px}.popup button:hover,.popup a:hover{background:#cce4f7}.popup hr{border:0;border-top:1px solid #ccc;margin:3px 2px 3px 18px}.menu .tools-group>summary{display:block;background:none;padding:4px 10px 4px 20px;min-height:23px;line-height:15px}.menu .tools-group>summary:hover{background:#cce4f7}.menu .tools-group .tools-items{display:grid}.menu .tools-group .tools-items>button,.menu .tools-group .tools-items>label.file-command{padding-left:34px}.menu .tools-group .tools-group>summary{padding-left:34px}.menu .tools-group .tools-group .tools-items>button,.menu .tools-group .tools-group .tools-items>label.file-command{padding-left:48px}.tool-stub{color:#555;margin:8px 0}.tool-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.popup label{padding:3px 6px;display:flex;gap:5px;align-items:center}.popup select{max-width:155px}.popup kbd{font:inherit;color:#555}main{position:relative;flex:1;min-height:0;background:#000 center/cover}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}#stage{--t1:#e4e6ea;--t2:#d9c09b;--t3:#7f8590;--t4:#767c87;--rule:rgba(255,255,255,.18);--sh:0 1px 3px rgba(0,0,0,.85),0 0 10px rgba(0,0,0,.45)}#stage:has(#sheet:not([hidden])){--t1:#272b33;--t2:#85571a;--t3:#656b76;--t4:#6e747f;--rule:rgba(0,0,0,.2);--sh:0 0 3px #fff,0 0 9px #fff}#info,#error,#lyrics{position:absolute;pointer-events:none}#lyrics{color:white;text-shadow:0 1px 2px black;bottom:12px;left:0;max-width:96%;white-space:pre-wrap}#info,#error{font-family:'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;line-height:18px;background:none;text-shadow:var(--sh)}#info{top:7px;left:8px;font-size:13px;letter-spacing:.025em;color:var(--t1)}#error{top:27px;left:8px;font-size:12px;letter-spacing:.03em;color:var(--t2)}#stage.idle{display:flex;flex-direction:column;align-items:center;justify-content:center;justify-content:safe center;padding:0 32px 5vh;text-align:center}#stage.idle:has(#scene:not([hidden])){padding-bottom:calc((100vh - 120px)*.36)}#stage.idle #info,#stage.idle #error,#stage.idle #start-note{position:relative;top:auto;left:auto;z-index:3;margin:0;max-width:640px}#stage.idle #info{order:1;font-weight:300;font-size:clamp(20px,2.7vw,30px);line-height:1.3;letter-spacing:.045em}#stage.idle #error{order:2;margin-top:10px;font-size:12.5px;line-height:1.5;letter-spacing:.1em}#stage.idle #error:empty{display:none}#stage.idle #start-note{order:3;margin-top:30px}#lyrics.sheet-info:empty{background:none;padding:0}#start-note{max-width:600px;font:13px/1.9 'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;letter-spacing:.02em;color:var(--t3);text-shadow:var(--sh);pointer-events:none}#start-note::before{content:'';display:block;width:44px;height:1px;margin:0 auto 22px;background:var(--rule)}#start-note>span{display:block;margin-top:12px;font-size:11.5px!important;line-height:1.7;color:var(--t4)}footer{flex:none;background:#f0f0f0;border-top:1px solid #aaa}.transport,.statusbar{display:flex;align-items:center;gap:4px;padding:4px 5px;flex-wrap:wrap}.transport button{min-width:37px}#seek{flex:1;min-width:90px;margin:0 5px;accent-color:#666}#clock{font-variant-numeric:tabular-nums;white-space:nowrap}.statusbar{border-top:1px solid #ccc;padding:3px 5px}.statusbar span{flex:1;min-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#load-progress{flex:1 1 0;width:auto;min-width:120px}dialog progress{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:6px 0}#recording-dialog{min-width:min(420px,calc(100vw - 16px))}.statusbar button{min-height:22px;padding:2px 8px}dialog{border:1px solid #777;background:#f0f0f0;color:#111;padding:0;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);width:max-content;box-shadow:0 5px 20px #0005}dialog::backdrop{background:#0003}.caption{background:#fff;display:flex;align-items:center;justify-content:space-between;padding:4px 8px;border-bottom:1px solid #ccc;font-size:12px}.caption button{background:transparent;border:0;font-size:17px;padding:0 5px}.dialogbody{padding:10px 12px;overflow:auto}.settingrow{display:flex;align-items:center;gap:6px;margin:4px 0;flex-wrap:wrap}.settingrow>span:first-child,.settingrow>label:first-child:not(:only-child){min-width:110px}.inset{display:block;border:1px solid #aaa;border-top-color:#777;background:#fff;padding:4px;min-width:130px;flex:1;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dialogbottom{display:flex;align-items:center;gap:8px;margin-top:9px;flex-wrap:wrap}.dialogbottom button:last-child{margin-left:auto;min-width:78px}.camera-grid{display:grid;grid-template-columns:repeat(6,minmax(46px,1fr));gap:5px}.camera-grid label{display:flex;flex-direction:column;text-align:center;gap:2px}.camera-grid input{width:100%}.mixer-grid{display:grid;grid-template-columns:repeat(2,minmax(170px,1fr));gap:5px 16px}.mixer-grid label,.playglobal label{display:flex;align-items:center;justify-content:space-between;gap:5px}.playglobal{display:grid;grid-template-columns:1fr 1fr;gap:5px 16px;margin-top:10px}fieldset{border:1px solid #aaa;margin:7px 0;padding:5px 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}legend{padding:0 4px}#settings{width:540px}#graphic{width:420px}#playsettings{width:690px}#guide{width:480px}@media(max-width:540px){.camera-grid{grid-template-columns:repeat(3,1fr)}.mixer-grid,.playglobal{grid-template-columns:1fr}.transport button{padding:3px 6px}.popup{min-width:180px}.menu:last-child .popup{left:auto;right:0}}
+if(!tried&&!cancelled)location.reload();}).catch(e=>{gate=false;console.warn('HMP isolation service worker unavailable:',e)});})();</script><title>HMP Web v186 — huge media player</title><style>#play-menu[hidden]{display:none!important}#cad-graphic-controls[hidden]{display:none!important}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}body{display:flex;flex-direction:column;background:#f0f0f0;color:#111;font:12px 'Segoe UI',Tahoma,Arial,sans-serif}button,input,select{font:inherit;color:inherit}button{border:1px solid #999;background:linear-gradient(#fdfdfd,#e5e5e5);border-radius:2px;padding:3px 9px;min-height:24px;cursor:pointer;white-space:nowrap}button:hover:not(:disabled){background:#e5f1fb;border-color:#0078d7}button:active:not(:disabled){background:#cce4f7}button:disabled{color:#888;cursor:default}button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid #0078d7;outline-offset:1px}input[type=number]{width:76px}input[type=number],select{height:24px;border:1px solid #999;background:#fff;padding:2px 4px}input[type=checkbox]{vertical-align:middle;margin:0 3px 0 0}input[type=color]{width:42px;height:24px;padding:2px;border:1px solid #999;background:#eee;vertical-align:middle}.titlebar{height:30px;flex:none;display:flex;align-items:center;gap:7px;background:#fff;padding:0 8px;border-bottom:1px solid #d0d0d0;font-size:12px}.titlebar button{margin-left:auto;border:0;background:transparent;font-size:17px}.appicon{color:#174a91;font-weight:bold;font-size:17px}.menubar{display:flex;position:relative;z-index:5;flex:none;height:25px;align-items:stretch;background:#f5f5f5;border-bottom:1px solid #aaa;padding-left:3px}.menu{position:relative}.menu summary{list-style:none;padding:5px 10px;cursor:default;line-height:14px}.menu summary::-webkit-details-marker{display:none}.menu[open] summary,.menu summary:hover{background:#cce4f7}.popup{position:absolute;left:0;top:100%;min-width:215px;padding:3px;background:#f5f5f5;border:1px solid #999;box-shadow:2px 3px 6px #0005;display:grid;gap:0;z-index:10}.popup button,.popup a{display:flex;justify-content:space-between;text-align:left;text-decoration:none;color:inherit;min-height:23px;border:0;background:none;padding:4px 10px 4px 20px;border-radius:0;gap:12px}.popup button:hover,.popup a:hover{background:#cce4f7}.popup hr{border:0;border-top:1px solid #ccc;margin:3px 2px 3px 18px}.menu .tools-group>summary{display:block;background:none;padding:4px 10px 4px 20px;min-height:23px;line-height:15px}.menu .tools-group>summary:hover{background:#cce4f7}.menu .tools-group .tools-items{display:grid}.menu .tools-group .tools-items>button,.menu .tools-group .tools-items>label.file-command{padding-left:34px}.menu .tools-group .tools-group>summary{padding-left:34px}.menu .tools-group .tools-group .tools-items>button,.menu .tools-group .tools-group .tools-items>label.file-command{padding-left:48px}.tool-stub{color:#555;margin:8px 0}.tool-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.popup label{padding:3px 6px;display:flex;gap:5px;align-items:center}.popup select{max-width:155px}.popup kbd{font:inherit;color:#555}main{position:relative;flex:1;min-height:0;background:#000 center/cover}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}#stage{--t1:#e4e6ea;--t2:#d9c09b;--t3:#7f8590;--t4:#767c87;--rule:rgba(255,255,255,.18);--sh:0 1px 3px rgba(0,0,0,.85),0 0 10px rgba(0,0,0,.45)}#stage:has(#sheet:not([hidden])){--t1:#272b33;--t2:#85571a;--t3:#656b76;--t4:#6e747f;--rule:rgba(0,0,0,.2);--sh:0 0 3px #fff,0 0 9px #fff}#info,#error,#lyrics{position:absolute;pointer-events:none}#lyrics{color:white;text-shadow:0 1px 2px black;bottom:12px;left:0;max-width:96%;white-space:pre-wrap}#info,#error{font-family:'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;line-height:18px;background:none;text-shadow:var(--sh)}#info{top:7px;left:8px;font-size:13px;letter-spacing:.025em;color:var(--t1)}#error{top:27px;left:8px;font-size:12px;letter-spacing:.03em;color:var(--t2)}#stage.idle{display:flex;flex-direction:column;align-items:center;justify-content:center;justify-content:safe center;padding:0 32px 5vh;text-align:center}#stage.idle:has(#scene:not([hidden])){padding-bottom:calc((100vh - 120px)*.36)}#stage.idle #info,#stage.idle #error,#stage.idle #start-note{position:relative;top:auto;left:auto;z-index:3;margin:0;max-width:640px}#stage.idle #info{order:1;font-weight:300;font-size:clamp(20px,2.7vw,30px);line-height:1.3;letter-spacing:.045em}#stage.idle #error{order:2;margin-top:10px;font-size:12.5px;line-height:1.5;letter-spacing:.1em}#stage.idle #error:empty{display:none}#stage.idle #start-note{order:3;margin-top:30px}#lyrics.sheet-info:empty{background:none;padding:0}#start-note{max-width:600px;font:13px/1.9 'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;letter-spacing:.02em;color:var(--t3);text-shadow:var(--sh);pointer-events:none}#start-note::before{content:'';display:block;width:44px;height:1px;margin:0 auto 22px;background:var(--rule)}#start-note>span{display:block;margin-top:12px;font-size:11.5px!important;line-height:1.7;color:var(--t4)}footer{flex:none;background:#f0f0f0;border-top:1px solid #aaa}.transport,.statusbar{display:flex;align-items:center;gap:4px;padding:4px 5px;flex-wrap:wrap}.transport button{min-width:37px}#seek{flex:1;min-width:90px;margin:0 5px;accent-color:#666}#clock{font-variant-numeric:tabular-nums;white-space:nowrap}.statusbar{border-top:1px solid #ccc;padding:3px 5px}.statusbar span{flex:1;min-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#load-progress{flex:1 1 0;width:auto;min-width:120px}dialog progress{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:6px 0}#recording-dialog{min-width:min(420px,calc(100vw - 16px))}.statusbar button{min-height:22px;padding:2px 8px}dialog{border:1px solid #777;background:#f0f0f0;color:#111;padding:0;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);width:max-content;box-shadow:0 5px 20px #0005}dialog::backdrop{background:#0003}.caption{background:#fff;display:flex;align-items:center;justify-content:space-between;padding:4px 8px;border-bottom:1px solid #ccc;font-size:12px}.caption button{background:transparent;border:0;font-size:17px;padding:0 5px}.dialogbody{padding:10px 12px;overflow:auto}.settingrow{display:flex;align-items:center;gap:6px;margin:4px 0;flex-wrap:wrap}.settingrow>span:first-child,.settingrow>label:first-child:not(:only-child){min-width:110px}.inset{display:block;border:1px solid #aaa;border-top-color:#777;background:#fff;padding:4px;min-width:130px;flex:1;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dialogbottom{display:flex;align-items:center;gap:8px;margin-top:9px;flex-wrap:wrap}.dialogbottom button:last-child{margin-left:auto;min-width:78px}.camera-grid{display:grid;grid-template-columns:repeat(6,minmax(46px,1fr));gap:5px}.camera-grid label{display:flex;flex-direction:column;text-align:center;gap:2px}.camera-grid input{width:100%}.mixer-grid{display:grid;grid-template-columns:repeat(2,minmax(170px,1fr));gap:5px 16px}.mixer-grid label,.playglobal label{display:flex;align-items:center;justify-content:space-between;gap:5px}.playglobal{display:grid;grid-template-columns:1fr 1fr;gap:5px 16px;margin-top:10px}fieldset{border:1px solid #aaa;margin:7px 0;padding:5px 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}legend{padding:0 4px}#settings{width:540px}#graphic{width:420px}#playsettings{width:690px}#guide{width:480px}@media(max-width:540px){.camera-grid{grid-template-columns:repeat(3,1fr)}.mixer-grid,.playglobal{grid-template-columns:1fr}.transport button{padding:3px 6px}.popup{min-width:180px}.menu:last-child .popup{left:auto;right:0}}
 
 /* Explicit visibility and native file activation, independent of module startup. */
 .menu:not([open])>.popup{display:none}.menubar{z-index:100}.popup{z-index:101}.native-file{position:fixed;width:1px;height:1px;opacity:0;clip-path:inset(50%);pointer-events:none;overflow:hidden}.popup label.file-command{display:flex;justify-content:space-between;padding:4px 10px 4px 20px;min-height:23px;cursor:pointer}.file-command:hover{background:#cce4f7}.transport-open{display:inline-flex;align-items:center;justify-content:center;min-height:24px;border:1px solid #999;border-radius:2px;padding:3px 9px;background:linear-gradient(#fdfdfd,#e5e5e5);cursor:pointer}.transport-open:hover{background:#e5f1fb;border-color:#0078d7}
@@ -58,8 +58,8 @@ document.addEventListener('DOMContentLoaded',()=>{
     const tokens=el.dataset.media?.split(/\s+/)||[];
     if(!tokens.includes('image')) el.dataset.media=(el.dataset.media+' image').trim();
   });
-  document.title='HMP Web v185 — huge media player';
-  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v185 — huge media player';
+  document.title='HMP Web v186 — huge media player';
+  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v186 — huge media player';
   const volume=document.getElementById('volume');
   if(volume)Object.assign(volume,{type:'number',min:'-1',max:'1',step:'.01'});
   for(const [id,min,max,step] of [['media-balance',-100,100,1],['media-chorus',0,100,1],['media-reverb',0,100,1]]){
@@ -217,7 +217,7 @@ async function hmpOfferLocalStorageV2(){
 </style>
 </head>
 <body><dialog id="dlg-recording" aria-labelledby="recording-host-title"><div class="caption"><span id="recording-host-title">Recording</span><button id="recording-host-close" data-close aria-label="Close">×</button></div><div class="dialogbody"><div id="recording-chooser"><p>Choose what to record:</p><div class="tool-actions"><button type="button" data-recording-tool="rec-audio">Record audio</button><button type="button" data-recording-tool="rec-video">Record video</button><button type="button" data-recording-tool="photo">Take photo</button></div></div><div id="recording-panels"></div></div></dialog>
-<header class="titlebar"><span class="appicon">♫</span><span>HMP Web v182 — huge media player</span><button id="fullscreen" title="Full screen" aria-label="Full screen">□</button></header>
+<header class="titlebar"><span class="appicon">♫</span><span>HMP Web v186 — huge media player</span><button id="fullscreen" title="Full screen" aria-label="Full screen">□</button></header>
 <nav class="menubar" aria-label="Main menu">
 <details class="menu"><summary><u>F</u>ile</summary><div class="popup"><label class="file-command" for="midi">Open… <kbd>Ctrl+O</kbd></label><label class="file-command" for="music-folder">Open Folder…</label><button id="file-save-as" type="button">Save As…</button><button id="make-mr" hidden>Make MR (remove vocals)…</button><button id="fileplaylist" data-dialog="playlist" aria-haspopup="dialog" aria-controls="playlist">Playlist…</button><hr><label>Recent <select id="recent"><option value="">Select</option></select></label><button id="clearrecent">Clear All</button><hr><details class="tools-group" id="tools-group"><summary>Tools ▸</summary><div class="tools-items"><details class="tools-group" id="tools-transcribe"><summary>Transcribe audio to new MIDI / lyrics…</summary><div class="tools-items"><label class="file-command" for="reverse-recording">Transcribe Audio to MIDI…</label><button id="save-lrc" hidden>Save lyrics (.lrc)…</button></div></details><button id="tool-recording" data-tool="recording" aria-haspopup="dialog" aria-controls="dlg-recording">Recording…</button><button id="tool-media-editor" data-tool="media-editor" aria-haspopup="dialog" aria-controls="dlg-media-editor">Media editor&hellip;</button></div></details><hr><button data-dialog="metadata">File Information…</button></div></details>
 <details class="menu" id="play-menu"><summary><u>P</u>lay</summary><div class="popup"><button data-key="KeyP">Play <kbd>1</kbd></button><button data-key="KeyA">Pause <kbd>2</kbd></button><button data-click="stop">Stop <kbd>3</kbd></button><button data-click="replay">Replay <kbd>4</kbd></button><hr><button data-key="ArrowUp">Volume Up <kbd>5</kbd></button><button data-key="ArrowDown">Volume Down <kbd>6</kbd></button><button data-click="forward">Skip Forward <kbd>7</kbd></button><button data-click="back">Skip Back <kbd>8</kbd></button><hr><button data-key="Digit9">Pitch Up <kbd>9</kbd></button><button data-key="Digit0">Pitch Down <kbd>0</kbd></button><button data-key="Minus">Speed Up <kbd>-</kbd></button><button data-key="Equal">Speed Down <kbd>=</kbd></button><hr><button id="bookmark-add">Add Bookmark</button><button data-dialog="bookmarks">Bookmarks…</button><hr><button data-click="resetplay">Reset</button><button data-dialog="playsettings" data-media="playback">Settings… <kbd>Tab</kbd></button></div></details>
@@ -588,22 +588,21 @@ const hmpReverse=()=>player.signedSpeed<0;
 // already exposes original source time. Convert only at the transport boundary.
 const hmpDisplayTime=t=>player.song?.reverse&&!player.segmentedMedia?Math.max(0,player.song.duration-t):t;
 const hmpTransportSeek=t=>player.seek(player.song?.reverse&&!player.segmentedMedia?player.song.duration-t:t);
-const hmpRestartTime=()=>player.segmentedMedia&&hmpReverse()?player.song.duration:0;
+const hmpRestartTime=()=>hmpReverse()&&(player.segmentedMedia||player.video)?player.song.duration:0;
 function hmpSyncAutomationButton(){const b=$('midi-automation-open');if(b){b.disabled=hmpReverse();b.title=hmpReverse()?'Automation requires nonnegative playback speed':'Animate the whole MIDI file';}}
-let hmpSpeedChanging=false;
+let hmpSpeedChanging=false,hmpVideoPromoting=null;
 async function hmpSetSignedSpeed(value){
  if(!Number.isFinite(value))throw Error('Invalid playback speed');
  const speed=value===0?0:Math.sign(value)*Math.max(.1,Math.min(5,Math.abs(value)));
  // A positive native rate change is synchronous and must never abort a media request.
- if(player.video&&!player.segmentedMedia&&speed>=0&&!hmpSpeedChanging){
+ if(player.video&&!player.segmentedMedia&&(speed>=0||player.videoSilent)&&!hmpSpeedChanging){
   const previous=player.signedSpeed;
-  try{if(speed===0){player.pause();player.signedSpeed=0;}
-   else{player.setSpeed(speed);player.signedSpeed=speed;}}
+  try{await player.setSpeed(speed);}
   catch(e){$('speed').value=String(previous*100);throw e;}
   $('speed').value=String(speed*100);hmpSyncAutomationButton();return;
  }
  if(hmpSpeedChanging)return;
- const old=player.signedSpeed,oldMagnitude=player.speed,was=player.playing||player.starting,sourceTime=hmpDisplayTime(player.time),song=player.song;
+ const old=player.signedSpeed,oldMagnitude=player.speed,was=player.playing||player.starting,sourceTime=hmpDisplayTime(player.time),song=player.song,speedToken=mediaGeneration;
  if(speed===old){$('speed').value=String(speed*100);return;}
  if(speed<0&&original&&player.output){$('speed').value=String(old*100);throw Error('Reverse MIDI requires internal PCM output.');}
  hmpSpeedChanging=true;$('speed').disabled=true;
@@ -613,10 +612,14 @@ async function hmpSetSignedSpeed(value){
   else if((player.audioBuffer||player.video)&&speed<0){
    const id=loadedEntry,item=playlist.items.find(x=>x.id===id);if(!item)throw Error('Reopen this media file to use reverse playback.');
    player.speed=Math.abs(speed);
-   // Force the bounded decoder; native video cannot play negative rates.
-   loadedEntry=null;await playEntry(id,false);
-   if(!player.segmentedMedia)throw Error('Reverse playback requires the segmented media decoder.');
-   await player.seek(sourceTime===0?player.song.duration:sourceTime);
+   if(player.video){
+    await hmpPromoteVideo(item.file,sourceTime,old,oldMagnitude);
+   }else{
+    // Audio-only transport may reopen; the visible video element must never do so.
+    loadedEntry=null;await playEntry(id,false);
+    if(!player.segmentedMedia)throw Error('Reverse playback requires the segmented media decoder.');
+    await player.seek(sourceTime===0?player.song.duration:sourceTime);
+   }
   }else if(original&&song){
    const reverse=speed<0;
    if(speed!==0)player.speed=Math.abs(speed);
@@ -626,7 +629,7 @@ async function hmpSetSignedSpeed(value){
   }else if(speed!==0)await player.setSpeed(speed);
   $('speed').value=String(speed*100);
   if(was&&speed!==0&&player.song)await player.play();
- }catch(e){player.pause();if(!player.segmentedMedia&&!player.song?.reverse){player.signedSpeed=old<0?1:old;player.speed=Math.abs(player.signedSpeed)||1;}else if(player.segmentedMedia){player.signedSpeed=player.segmentedMedia.engine.speed;player.speed=Math.abs(player.signedSpeed)||1;}$('speed').value=String(player.signedSpeed*100);throw e;}
+ }catch(e){if(speedToken!==mediaGeneration&&e?.name==='AbortError')return;player.pause();if(!player.segmentedMedia&&!player.song?.reverse){player.signedSpeed=old<0?1:old;player.speed=Math.abs(player.signedSpeed)||1;}else if(player.segmentedMedia){player.signedSpeed=player.segmentedMedia.engine.speed;player.speed=Math.abs(player.signedSpeed)||1;}$('speed').value=String(player.signedSpeed*100);throw e;}
  finally{hmpSpeedChanging=false;$('speed').disabled=false;hmpSyncAutomationButton();}
 }
 
@@ -1206,7 +1209,7 @@ function hmpAttachLargeMedia(file,videoElement,onState,opt={}){
   cancelSeparation:()=>{if(hmpMR.job?.segmented)hmpMRReset();}
  };
  const effectAPI={createMediaEffects:require('./media-effects.js').createMediaEffects,eqBins:require('./media-eq.js').eqBins};
- return HMPV120SegmentBridge.attach({player,file,videoElement,onState,modelAPI,effectAPI,autoBackground:true,...(opt.ramBytes?{ramBytes:opt.ramBytes}:{}),...('diskBytes' in opt?{diskBytes:opt.diskBytes}:{}),parallelOptions:{gapPolicy:'strict',readAhead:true,...opt.par}});
+ return HMPV120SegmentBridge.attach({player,file,videoElement,onState,modelAPI,effectAPI,reuseVideo:!!opt.reuseVideo,initialTime:opt.initialTime??null,autoBackground:true,...(opt.ramBytes?{ramBytes:opt.ramBytes}:{}),...('diskBytes' in opt?{diskBytes:opt.diskBytes}:{}),parallelOptions:{gapPolicy:'strict',readAhead:true,...opt.par}});
 }
 // Large-file audio with more than 2 channels: the playback engine mixes to stereo, so the spectrogram gets its own full-channel
 // decoder (same file, read around the playhead in blocks of 0.25 s: memory stays bounded by one block).
@@ -1299,6 +1302,34 @@ async function hmpSegTry(file,isVideo,token,mode){
  if(large)throw Error('“'+file.name+'” could not be opened. It is too large to be loaded whole, so only the large-file player was tried and every attempt failed — '+fails.join('; ')+'. Converting it to WAV, FLAC or MP3 may help.');
  if(hmpReverse())throw Error("Reverse playback could not open this file with the bounded decoder: "+fails.join("; "));hmpSegFailed.add(file);return false;
 }
+// Promote native video to the bounded audio clock without load()/clearVideo(),
+// keeping its object URL, DOM element, transform, and last decoded picture.
+async function hmpPromoteVideo(file,sourceTime,oldSpeed,oldMagnitude){
+ const v=player.video,token=mediaGeneration,song=player.song,silent=player.videoSilent,muted=v.muted;
+ const hold=hmpVideoPromoting={video:v,token};
+ const current=()=>token===mediaGeneration&&hmpVideoPromoting===hold;
+ try{
+  await hmpSegDetaching;await globalThis.hmpSegSw;
+  if(!current())throw new DOMException('Cancelled','AbortError');
+  ensureLiveAudioContext();
+  const seg=await hmpAttachLargeMedia(file,v,s=>hmpSegState(s,token),{reuseVideo:true,initialTime:sourceTime===0?null:sourceTime});
+  if(!current())throw new DOMException('Cancelled','AbortError');
+  if(!seg.video)throw Error('Reverse video requires a video stream.');
+  seg.engine.makeAutomationClock=()=>audioPlaybackClock(file,seg.engine.duration,seg.engine.speed,seg.engine.pitch);
+  $('seek').max=seg.engine.duration||1;v.hidden=false;conversionUI();
+ }catch(e){
+  if(!current())throw new DOMException('Cancelled','AbortError');
+  if(current()){
+   await hmpSegDetach();
+   if(current()){
+    player.song=song;player.video=v;player.videoSilent=silent;player.signedSpeed=oldSpeed;player.speed=oldMagnitude;player.pos=sourceTime;v.muted=muted;v.hidden=false;
+    HMPNativeVideoSpeed.setRate(v,Math.abs(oldSpeed)||1);
+    if(Math.abs(v.currentTime-sourceTime)>.001)v.currentTime=sourceTime;
+   }
+  }
+  throw e;
+ }finally{if(hmpVideoPromoting===hold)hmpVideoPromoting=null;}
+}
 async function hmpSegMR(){
  const sm=player.segmentedMedia,ai=sm?.ai;if(!ai)return;
  const item=playlist.items.find(x=>x.id===playlist.current),base=(item?.file.name||name||'audio').replace(/\.[^.]+$/,'');
@@ -1314,7 +1345,7 @@ async function hmpSegMR(){
  catch(e){st.textContent=e.name==='AbortError'||/cancel/i.test(e.message)?'Cancelled.':/outside/i.test(e.message)?'Please wait until playback around the cursor is ready, then try again.':'MR making failed: '+e.message;}
  finally{$('mr-cancel').disabled=true;}
 }
-function cancelMediaLoad() { hmpSegDetach(); hmpCloseVisual(); codecLoadAbort?.abort();codecLoadAbort=null;cancelBackground(); invalidateAudioPrefetch(); clearVocal(); clearMetadata(); (0, mev_cache_js_1.releasePackedMev)(original); sheet.close(); $('mev-warning').hidden = true; ++mediaGeneration; spectrum.reset(); loadClient?.close(); loadClient = null; visualClient?.close(); visualClient = null; visualPending = false; visualTimeline.reset(); activeConversion?.controller.abort(); player.pause(); player.invalidatePCM(); clearVideo(); player.song?.mevClient?.close(); player.song = null; hmpRetireAudio(player.audioBuffer); hmpBgHoldUntil=performance.now()+2500; player.audioBuffer = null; player.pcm = null; player.pos = 0; rawSong = original = null; lyrics = []; externalLyrics = null; vocalSubtitleFile=null; loadedEntry = null; $('load-progress').hidden = true; conversionUI(); }
+function cancelMediaLoad() { hmpVideoPromoting=null; hmpSegDetach(); hmpCloseVisual(); codecLoadAbort?.abort();codecLoadAbort=null;cancelBackground(); invalidateAudioPrefetch(); clearVocal(); clearMetadata(); (0, mev_cache_js_1.releasePackedMev)(original); sheet.close(); $('mev-warning').hidden = true; ++mediaGeneration; spectrum.reset(); loadClient?.close(); loadClient = null; visualClient?.close(); visualClient = null; visualPending = false; visualTimeline.reset(); activeConversion?.controller.abort(); player.pause(); player.invalidatePCM(); clearVideo(); player.song?.mevClient?.close(); player.song = null; hmpRetireAudio(player.audioBuffer); hmpBgHoldUntil=performance.now()+2500; player.audioBuffer = null; player.pcm = null; player.pos = 0; rawSong = original = null; lyrics = []; externalLyrics = null; vocalSubtitleFile=null; loadedEntry = null; $('load-progress').hidden = true; conversionUI(); }
 async function load(file) { hmpLoadName = file.name; { const rt = hmpRouteExt(file); if (rt.kind === 'unknown' || ((rt.kind === 'document' || rt.kind === 'image' || rt.kind === 'cad') && typeof globalThis.hmpVisualViewers?.get(rt.ext) !== 'function')) { const fe = hmpFriendlyError(hmpRouteMessage(rt.kind === 'unknown' ? { kind: 'unsupported', ext: rt.ext, file } : { kind: rt.kind, missing: true, feature: hmpFeatureName(rt.kind), file }, file)); error(fe); throw fe; } } const mountVisual = hmpVisualMountFor(file); const isMedia = mountVisual || /\.midi?$/i.test(file.name) || (0, playlist_js_1.isVideoFile)(file) || (0, media_view_js_1.isAudioFile)(file); if (isMedia)
     cancelMediaLoad(); const token = mediaGeneration; activeConversion?.controller.abort(); status('Loading ' + file.name + ' …'); try {
     if (mountVisual) {
@@ -1400,12 +1431,20 @@ async function load(file) { hmpLoadName = file.name; { const rt = hmpRouteExt(fi
         (0, recent_js_1.rememberFile)(file).then(refreshRecent).catch(() => { });
     }
     else if ((0, playlist_js_1.isVideoFile)(file)) {
-        if(hmpSegForced()||hmpSegLikely(file)){const sg=await hmpSegTry(file,true,token,'auto');if(sg)return sg===true;}
+        // A verified silent MP4 can use bounded native reverse seeks without FFmpeg or an audio clock.
+        const nativeSilentReverse=hmpReverse()&&await HMPNativeVideoSpeed.silentMP4(file);
+        if(token!==mediaGeneration)return false;
+        if(!nativeSilentReverse&&(hmpSegForced()||hmpSegLikely(file))){const sg=await hmpSegTry(file,true,token,'auto');if(sg)return sg===true;}
         const v = $('video');
         videoURL = URL.createObjectURL(file);
         const controller = videoLoadAbort = new AbortController();conversionUI();
         try{if(hmpForcedCodecs.get(file)==='video')throw Error('Manual codec conversion');await readVideoMetadata(v,videoURL,controller.signal);}
         catch(e){if(e.name==='AbortError')throw e;controller.signal.throwIfAborted();
+            // A large native-silent reverse candidate must not fall back to a whole-file conversion.
+            if(nativeSilentReverse&&hmpSegLikely(file)){
+                URL.revokeObjectURL(videoURL);videoURL=null;if(videoLoadAbort===controller)videoLoadAbort=null;clearVideo();
+                const sg=await hmpSegTry(file,true,token,'rescue');if(sg)return sg===true;throw e;
+            }
             let converted;try{converted=await decodeFallback(file,true,controller.signal);}
             catch(videoError){if(videoError.name==='AbortError')throw videoError;controller.signal.throwIfAborted();
                 // No usable video stream: open the same file as audio through FFmpeg.
@@ -1417,7 +1456,7 @@ async function load(file) { hmpLoadName = file.name; { const rt = hmpRouteExt(fi
             return false;
         if (!Number.isFinite(v.duration))
             throw Error('Unsupported video duration');
-        const silent=await HMPNativeVideoSpeed.silentMP4(file,controller.signal);
+        const silent=nativeSilentReverse||await HMPNativeVideoSpeed.silentMP4(file,controller.signal);
         if(token!==mediaGeneration||controller.signal.aborted)return false;
         player.load({ duration: v.duration, notes: [], events: [], tracks: 0 });
         player.video = v;
@@ -1425,6 +1464,7 @@ async function load(file) { hmpLoadName = file.name; { const rt = hmpRouteExt(fi
         videoLoadAbort=null;
         v.muted=false;
         HMPNativeVideoSpeed.setRate(v,Math.abs(player.signedSpeed)||1);
+        if(silent&&hmpReverse()){player.pos=v.duration;v.currentTime=player.pos;}
         v.volume = player.videoSource ? 1 : Math.max(0, Math.min(1, synth.master.gain.value));
         v.hidden = false;
         name = file.name;
@@ -2095,7 +2135,7 @@ function hmpAudioAnalysisFrame(t, midiJob, canvas=$('spectrum'), view=spectrum) 
 // (player.pcmJob), so it matches an mp3/WAV of the same render and does not depend on volume or
 // effects. The chord/key/tempo header and strip use the MIDI's own chords (see hmpMidiChordJob). Feeding is incremental and rate-limited (no long main-thread work).
 const hmpMidiSpec={session:null,job:null,worker:null,base:0,cursor:0,t:0};
-function hmpMidiSpectrumMode(){return !player.audioBuffer&&!player.video&&!player.segmentedMedia&&!!player.song&&$('graphic-mode').value==='spectrogram';}
+function hmpMidiSpectrumMode(){return !hmpVideoPromoting&&!player.audioBuffer&&!player.video&&!player.segmentedMedia&&!!player.song&&$('graphic-mode').value==='spectrogram';}
 function hmpMidiSpectrumEnsurePCM(){
  const song=player.song,s=hmpMidiSpec;if(!song?.streaming||player.audioBuffer||player.video||player.output||!synth.font||activeConversion||player.playing||player.starting||player.liveStream)return;
  const j=player.pcmJob;if(j&&!j.closed)return;
@@ -2909,7 +2949,8 @@ $('speed').onchange = e => run(async () => {
     }
     const value = Number(e.target.value) / 100;
     const editedGraph = playbackDirty.delete('speed');
-    const cleared = clearPlaybackCurve('speed') || editedGraph;
+    // Reverse is a constant speed; suspend rather than delete an existing forward curve.
+    const cleared = value<0||player.signedSpeed<0 ? false : clearPlaybackCurve('speed') || editedGraph;
     if (cleared && value === player.signedSpeed) {
         if (value > 0 && player.video && !player.segmentedMedia) return player.setSpeed(value);
         await restartCurvePlayback();
@@ -3078,7 +3119,7 @@ function hmpMediaKind() {
     if (recAudioMode.controls) return 'audio';
     if (hmpVisualSession) return hmpVisualSession.kind;
     const seg = player.segmentedMedia;
-    if (player.video || seg?.video) return 'video';
+    if (player.video || seg?.video || hmpVideoPromoting) return 'video';
     if (player.audioBuffer || seg) return 'audio';
     if (player.song) return 'midi';
     return 'nothing';
@@ -3098,7 +3139,7 @@ function hmpSettingsVisibility() {
     for (const el of document.querySelectorAll('[data-media]')) el.classList.toggle('hmp-nomedia', !all && !el.dataset.media.split(' ').some(t => use[t]));
     for (const g of document.querySelectorAll('[data-media-group]')) g.classList.toggle('hmp-nomedia', !all && ![...g.querySelectorAll('[data-media]')].some(shown));
 }
-function syncSettingsMode() { hmpSyncAutomationButton(); const recording = !!recAudioMode.controls, audio = recording || !!player.audioBuffer || !!player.segmentedMedia, video = !recording && !!(player.video||player.segmentedMedia?.video), locked = video && player.playing; const media = audio || video; $('playsettings').dataset.mode = media ? 'media' : 'midi'; $('midi-play-controls').hidden = media; $('media-balance-row').hidden = false; $('media-chorus-row').hidden = $('media-reverb-row').hidden = false; $('media-noise-row').hidden = video; $('media-eq-row').hidden = video; $('pitch').disabled = false; $('pitch').title = ''; $('media-compressor-row').hidden = video; $('media-compressor-settings').hidden = video || !$('media-compressor').checked; hmpMidiFxSync(); $('video-color-controls').hidden = !video; $('midi-graphic-mode').hidden = media; hmpBgSync(media); hmpHudSync(media); { const sp = audio || (!video && !!player.song && $('graphic-mode').value === 'spectrogram'), el = $('spectrum-scale-row'), disp = sp ? '' : 'none'; if (el.style.display !== disp) el.style.display = disp; } $('sheet-staff-groups').hidden=media||$('graphic-mode').value!=='sheet'; $('fall-controls').hidden = media || $('graphic-mode').value !== 'fall'; const mode = audio ? 'audio' : 'midi'; $('settings').dataset.mode = mode; $('midi-settings').hidden = audio; $('vocal-settings').hidden = media; $('stft-settings').hidden = !audio && !hmpMidiSpectrumMode(); hmpSettingsVisibility();
+function syncSettingsMode() { hmpSyncAutomationButton(); const recording = !!recAudioMode.controls, audio = recording || !!player.audioBuffer || !!player.segmentedMedia, video = !recording && !!(player.video||player.segmentedMedia?.video||hmpVideoPromoting), locked = video && player.playing; const media = audio || video; $('playsettings').dataset.mode = media ? 'media' : 'midi'; $('midi-play-controls').hidden = media; $('media-balance-row').hidden = false; $('media-chorus-row').hidden = $('media-reverb-row').hidden = false; $('media-noise-row').hidden = video; $('media-eq-row').hidden = video; $('pitch').disabled = false; $('pitch').title = ''; $('media-compressor-row').hidden = video; $('media-compressor-settings').hidden = video || !$('media-compressor').checked; hmpMidiFxSync(); $('video-color-controls').hidden = !video; $('midi-graphic-mode').hidden = media; hmpBgSync(media); hmpHudSync(media); { const sp = audio || (!video && !!player.song && $('graphic-mode').value === 'spectrogram'), el = $('spectrum-scale-row'), disp = sp ? '' : 'none'; if (el.style.display !== disp) el.style.display = disp; } $('sheet-staff-groups').hidden=media||$('graphic-mode').value!=='sheet'; $('fall-controls').hidden = media || $('graphic-mode').value !== 'fall'; const mode = audio ? 'audio' : 'midi'; $('settings').dataset.mode = mode; $('midi-settings').hidden = audio; $('vocal-settings').hidden = media; $('stft-settings').hidden = !audio && !hmpMidiSpectrumMode(); hmpSettingsVisibility();
     for (const b of document.querySelectorAll('[data-dialog="settings"]'))
     b.disabled = locked; if (locked && $('settings').open)
     $('settings').close(); }
@@ -3436,13 +3477,13 @@ function playbackDuration() {
 function playbackScalar(id) {
     const field = $(id);
     if (field?.value?.trim() !== '') return Number(field.value) || 0;
-    if (id === 'speed') return player.video ? player.video.playbackRate * 100 : player.signedSpeed * 100;
+    if (id === 'speed') return player.signedSpeed * 100;
     if (id === 'pitch') return Number(player.pitch) || 0;
     return Number($(id)?.value) || 0;
 }
 function openPlaybackCurve(id) {
     const file = playbackCurveFile(), duration = playbackDuration();
-    if (!file || !(duration > 0) || !globalThis.HMPPlaybackGraph) return;
+    if (!file || !(duration > 0) || !globalThis.HMPPlaybackGraph || (player.signedSpeed<0&&(id==='speed'||id==='pitch'))) return;
     const input = $(id), label = playbackCurveControls[id];
     const bases = playbackCurveBases.get(file) || Object.create(null);
     if (bases[id] === undefined) bases[id] = playbackScalar(id);
@@ -3507,7 +3548,7 @@ function installPlaybackNumber(id, control, label) {
     field.addEventListener('input', () => {
         if (field.validity.badInput || field.value.trim() === '' || !Number.isFinite(field.valueAsNumber)) return;
         playbackEdits.add(id);
-        if (clearPlaybackCurve(id) && id === 'speed') playbackDirty.add(id);
+        if (!(id==='speed'&&(field.valueAsNumber<0||player.signedSpeed<0)) && clearPlaybackCurve(id) && id === 'speed') playbackDirty.add(id);
         appliedPlaybackCurves.delete(id);
     });
     if (field !== control) {
@@ -3585,7 +3626,7 @@ function updatePlaybackCurves() {
         button.title = visible && !enabled(id) ? 'Available in forward audio or native video playback' : playbackCurveControls[id] + ' time graph';
         const previous = appliedPlaybackCurves.get(id);
         if (previous && previous.file !== file) {
-            showPlaybackNumber(id, previous.base);
+            showPlaybackNumber(id, id==='speed'?player.signedSpeed*100:previous.base);
             if ($(id).type === 'range') $(id).value = String(previous.base);
             if (id === 'volume') applyPlaybackVolume(previous.base);
             if (id === 'media-balance') player.setMediaBalance(previous.base);
@@ -3607,7 +3648,7 @@ function updatePlaybackCurves() {
         } else {
             const previous = appliedPlaybackCurves.get(id);
             if (previous) {
-                showPlaybackNumber(id, previous.base);
+                showPlaybackNumber(id, id==='speed'?player.signedSpeed*100:previous.base);
                 if ($(id).type === 'range') $(id).value = String(previous.base);
                 appliedPlaybackCurves.delete(id);
             }
@@ -3660,8 +3701,8 @@ function frame(ts) {
             hmpAudioAnalysisFrame(spec.Tv, job, $('rec-audio-spectrum'), spec);
         return;
     }
-    const t = player.time || 0, T = hmpViewTime(t, typeof ts === 'number' ? ts : performance.now()); view.channelPitch = synth.options.map(o => o.pitch); syncSettingsMode(); const sheetMode = !hmpVisualSession && !player.audioBuffer && !player.video && $('graphic-mode').value === 'sheet' && (!player.song || player.song.streaming); const midiSpec = hmpMidiSpectrumMode(); if (!midiSpec && hmpMidiSpec.session) hmpMidiSpectrumStop(); $('sheet').hidden = !sheetMode; $('scene').hidden = !!hmpVisualSession || sheetMode || midiSpec || !!player.audioBuffer || !!player.video || !!player.segmentedMedia; $('spectrum').hidden = !player.audioBuffer && !midiSpec && !hmpTapOn(); $('video').hidden = !player.video && player.segmentedMedia?.video?.mode !== 'native'; try {
-    if (hmpVisualSession || player.video) { }
+    const t = player.time || 0, T = hmpViewTime(t, typeof ts === 'number' ? ts : performance.now()); view.channelPitch = synth.options.map(o => o.pitch); syncSettingsMode(); const sheetMode = !hmpVideoPromoting && !hmpVisualSession && !player.audioBuffer && !player.video && $('graphic-mode').value === 'sheet' && (!player.song || player.song.streaming); const midiSpec = hmpMidiSpectrumMode(); if (!midiSpec && hmpMidiSpec.session) hmpMidiSpectrumStop(); $('sheet').hidden = !sheetMode; $('scene').hidden = !!hmpVideoPromoting || !!hmpVisualSession || sheetMode || midiSpec || !!player.audioBuffer || !!player.video || !!player.segmentedMedia; $('spectrum').hidden = !player.audioBuffer && !midiSpec && !hmpTapOn(); $('video').hidden = !player.video && !hmpVideoPromoting && !player.segmentedMedia?.video?.keepsNativePicture; try {
+    if (hmpVisualSession || player.video || hmpVideoPromoting) { }
     else if (player.audioBuffer) { spectrum.setWaveSource(hmpAudioWaveSource(player.audioBuffer)); if (hmpMCActive()) hmpMCPump(t); if (spectrum.draw(spectrum.sampleDetail()?t:T, player.audioBuffer.sampleRate, hmpAnalysisSig(null))) hmpAudioAnalysisFrame(spectrum.Tv); }
     else if (midiSpec) hmpMidiSpectrumFrame(t);
     else if (player.segmentedMedia) { if (hmpTapOn()) hmpTapDraw(t, T); }
@@ -10620,7 +10661,7 @@ class Player {
     constructor(synth) { this.synth = synth; this.mediaBalance = 0; this.mediaChorus = 0; this.mediaReverb = 0; this.mediaNoise = 0; this.mediaEQ = []; this.mediaCompressor = false; this.compressorThreshold = -24; this.compressorRatio = 4; this.mediaTailUntil = null; this.output = null; this.realtimeMode = false; this.speed = 1; this.pitch = 0; this.pos = 0; this.playing = false; this.index = 0; this.generation = 0; this.timer = setInterval(() => this.schedule(), 4); }
     get events() { return this.song?.events || []; }
     get time() { if (this.video)
-        return this.video.currentTime || 0;
+        return this.videoReverse?.time ?? (this.videoSilent&&this.signedSpeed<0?this.pos:this.video.currentTime||0);
         if (this.playing && this.mediaStream?.clock) return this.mediaStream.sourceTime;
         return this.playing ? Math.min(this.song.duration, this.pos + (this.mediaStream ? this.mediaStream.elapsed : this.liveStream ? this.liveStream.elapsed : Math.max(0, this.synth.ctx.currentTime - this.anchor)) * this.speed) : this.pos; }
     load(song) { this.pause(); if (this.song !== song) {
@@ -10677,7 +10718,14 @@ class Player {
     } }
     async _play() { if(this.song?.reverse&&this.output)throw Error("Reverse MIDI requires internal PCM output"); if (!this.song || this.playing)
         return; const token = ++this.generation; if(!this.video||!this.videoSilent)await this.synth.ctx.resume(); if (token !== this.generation)
-        return; if (this.pos >= this.song.duration)
+        return; if(this.video&&this.signedSpeed<0){
+        if(!this.videoSilent)throw Error('Reverse video with audio requires the segmented decoder');
+        const v=this.video;v.pause();
+        if(this.pos<=0)this.pos=this.song.duration;
+        v.currentTime=this.pos;
+        this.videoReverse=new HMPNativeVideoSpeed.ReverseClock(v,this.pos,Math.abs(this.signedSpeed));
+        this.playing=true;return;
+    } if (this.pos >= this.song.duration)
         this.pos = 0; if (this.video) {
         const v = this.video;
         if(!this.videoSilent)await this.connectVideo(v);
@@ -10857,7 +10905,7 @@ class Player {
       this.audioTransition={job,bundle:b,at,pcm};b.stream.start(at);return true;
     }
     pause() { this.cancelAudioTransition();for(const b of this.audioRetired||[])this.closeAudioBundle(b);this.audioRetired=[];if(this.audioBundle){this.audioBundle.gain.disconnect();this.audioBundle=null;} this.mediaTailUntil = null; this.startRequest = null; this.starting = false; this.renderAbort?.abort(); ++this.generation; this.streamPending = null; if (this.playing)
-        this.pos = this.time; this.playing = false; this.video?.pause(); this.mediaStream?.close(); this.mediaStream = null; this.audioRoute?.close(); this.audioRoute = null; if (this.videoRoute) {
+        this.pos = this.time; this.playing = false; this.video?.pause(); if(this.videoReverse){this.videoReverse=null;if(this.video&&Math.abs(this.video.currentTime-this.pos)>.001)this.video.currentTime=this.pos;} this.mediaStream?.close(); this.mediaStream = null; this.audioRoute?.close(); this.audioRoute = null; if (this.videoRoute) {
         this.videoSource.disconnect();
         this.videoPitch?.disconnect();
         this.videoPitch = null;
@@ -10909,8 +10957,21 @@ class Player {
         this.video.currentTime = this.pos; if (was)
         return this.play(); }
     setSpeed(s) { if (this.video) {
+        const old=this.signedSpeed??this.speed;
+        if(s<0&&!this.videoSilent)throw Error('Reverse video with audio requires the segmented decoder');
+        if(s<0||old<0||s===0){
+            const was=this.playing||this.starting;
+            this.pause();this.signedSpeed=s;
+            if(s!==0)this.speed=Math.abs(s);
+            if(s<0&&old>=0&&this.pos<=0)this.pos=this.song.duration;
+            if(s>0&&old<0&&this.pos>=this.song.duration)this.pos=0;
+            if(Math.abs(this.video.currentTime-this.pos)>.001)this.video.currentTime=this.pos;
+            if(s>0)HMPNativeVideoSpeed.setRate(this.video,s);
+            if(was&&s!==0)return this.play();
+            return;
+        }
         HMPNativeVideoSpeed.setRate(this.video,s);
-        this.speed = s;
+        this.speed = this.signedSpeed = s;
         return;
     } if (this.audioBuffer) {
         const was = this.playing;
@@ -10945,6 +11006,7 @@ class Player {
         this.synth.event(e, t, pitch, silent); }
     schedule() { if (!this.playing)
         return; if (this.video) {
+        if(this.videoReverse){if(this.videoReverse.tick()){this.pause();this.pos=0;this.onended?.();}return;}
         if (this.video.ended && this.mediaTailDone(this.synth.ctx.currentTime)) {
             this.pause();
             this.pos = this.song.duration;
