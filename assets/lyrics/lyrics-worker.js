@@ -142,6 +142,9 @@ async function doInit(m) {
       env.remotePathTemplate = cfg.remotePathTemplate || '{model}/resolve/{revision}/{path}';
     }
     env.useBrowserCache = true;
+    // Keep this cache namespace separate from v191/v192, which could contain
+    // responses produced while the storage URL template was malformed.
+    env.cacheKey = 'transformers-cache-v193';
     if (cfg.ortUrl) env.useWasmCache = false;      // external ORT loads its own mjs/wasm from the absolute urls below
     // vendored ORT wasm: absolute URLs (a Blob worker cannot resolve relative ones)
     const base = cfg.wasmBase.endsWith('/') ? cfg.wasmBase : cfg.wasmBase + '/';
