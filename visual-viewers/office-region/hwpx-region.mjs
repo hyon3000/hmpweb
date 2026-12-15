@@ -4,7 +4,7 @@ import {openZip} from './xlsx-region.mjs';
 import {scanXml,attr,resolvePart} from './ooxml-parts.mjs';
 const OPF='http://www.idpf.org/2007/opf', HP='http://www.hancom.co.kr/hwpml/2011/paragraph', HS='http://www.hancom.co.kr/hwpml/2011/section';
 const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
-export async function readHwpxRange(file,section,first,last,{signal}={}){
+export async function readHwpxRange(file,section,first,last,{signal,includeNested=false}={}){
  check([section,first,last].every(Number.isSafeInteger)&&section>=1&&first>=1&&last>=first&&last-first<1024,'Invalid HWPX range');
  const zip=await openZip(file,signal);
  async function scan(part,visit,options={}){const e=(await zip.find([part])).get(part);check(e,'Missing HWPX part: '+part);
@@ -40,8 +40,9 @@ export async function readHwpxRange(file,section,first,last,{signal}={}){
   part=found.keys().next().value;break;
  }
  check(part,'HWPX section not found (only conventional section parts supported)');
+ const sections=spine.filter(id=>/(?:^|\/)section[^/]*\.xml$/i.test(items.get(id)??'')).length;
  const paragraphs=[],unsupported=new Set(['paper pagination, header styles, fonts and layout not implemented']);
- let idx=0,p=null,pDepth=-1,tDepth=-1,chars=0,rootSeen=false;
+ let idx=0,p=null,pDepth=-1,tDepth=-1,chars=0,rootSeen=false,more=false;
  const add=s=>{chars+=s.length;check(chars<=1048576,'Visible text budget');p.text+=s};
  const positionIndex=getIndex(file,'hwpx:'+part);let lastMark=-128;
  await scan(part,t=>{
@@ -49,14 +50,15 @@ export async function readHwpxRange(file,section,first,last,{signal}={}){
   if(t.type==='start'&&t.depth===0){check(t.uri===HS&&t.local==='sec','Unsupported HWPX section namespace or root');rootSeen=true}
   if(t.uri!==HP)return;
   if(t.local==='p'&&t.depth===1){
-   if(t.type==='start'){idx++;if(idx>last)return false;p=idx>=first?{number:idx,text:''}:null;pDepth=t.depth;}
-   else if(p){paragraphs.push(p);p=null;tDepth=-1;if(idx===last)return false}
+   if(t.type==='start'){idx++;if(idx>last){more=true;return false;}p=idx>=first?{number:idx,text:''}:null;pDepth=t.depth;}
+   else if(p){paragraphs.push(p);p=null;tDepth=-1}
    return;
   }
   if(!p)return;
   if(t.type==='start'&&['tbl','pic','rect','ellipse','line','equation','ctrl','container','ole'].includes(t.local))unsupported.add(t.local);
   // Only top-level paragraph run text. Nested table paragraphs are not merged into body text.
-  if(t.local==='t'&&t.depth===pDepth+2){
+  if(includeNested&&t.local==='p'&&t.depth>pDepth&&t.type==='end'){if(p.text&&!p.text.endsWith('\n'))add('\n');return;}
+  if(t.local==='t'&&(includeNested||t.depth===pDepth+2)){
    tDepth=t.type==='start'?t.depth:-1;return;
   }
   if(t.type==='start'&&tDepth>=0&&t.depth===tDepth+1){
@@ -67,5 +69,5 @@ export async function readHwpxRange(file,section,first,last,{signal}={}){
   if(t.uri===HP&&t.local==='p'&&t.depth===1&&idx+1-lastMark>=128){positionIndex.add(idx+1,idx,snapshot);lastMark=idx+1}
  }});
  check(rootSeen,'Empty HWPX section');
- return {section,part,first,last,paragraphs,unsupported:[...unsupported],complete:false};
+ return {section,sections,part,first,last,more,paragraphs,unsupported:[...unsupported],complete:false};
 }

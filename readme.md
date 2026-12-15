@@ -2,7 +2,7 @@
 
 *An O(1) media processor for every ultra-huge media file*
 
-**Black MIDI on real musical staves — 100+ million notes, in your browser, no installation.**
+**Huge music, audio, video, documents and images — in your browser, with no installation.**
 
 [**▶ Launch HMP Web**](https://hyon3000.github.io/hmpweb/) · [Original HMP / HFBMP](https://github.com/hyon3000/hmp) · [Report an issue](https://github.com/hyon3000/hmpweb/issues)
 
@@ -12,16 +12,50 @@
 
 HMP (huge media player) Web is the browser-based successor to HFBMP (later HMP). It is one application with four parts:
 
-1. **High-density MIDI player** — plays Black MIDI files too dense for real-time synthesis, with a sheet view and a 3D falling-note view.
+1. **Huge MIDI player** — plays ordinary MIDI and extremely dense Black MIDI files, with a sheet view and a 3D falling-note view.
 2. **Audio/media player** — plays audio and video with a spectrogram, FFT equalizer, effects, playlist and subtitles.
 3. **Audio → MIDI transcription** — estimates MIDI notes from a recording, with optional lyrics recognition.
 4. **Sheet music (score)** — engraves MIDI on ordinary five-line staves and exports them as A4 PDF.
 
-HMP doesn't try to synthesize every MIDI event in real time. It renders PCM audio ahead of playback, which lets it play Black MIDI files too dense for any real-time synthesizer.
+HMP is a general huge-media workspace, not a Black MIDI-only player. For MIDI, it renders PCM audio ahead of playback, which lets it handle ordinary files as well as Black MIDI files too dense for real-time synthesis.
 
-## Black MIDI — as sheet music
+## Project showcase
 
-![113 million-note Black MIDI rendered as sheet music](black-midi-sheet.png)
+HMP is designed as a single browser workspace for music, media, documents and unusually large files. These captures show the breadth of the application; the screenshots come from development builds, so labels and layout may differ slightly from the current release.
+
+### Screen and camera recording
+
+The recording mode can preview a shared screen, select a region, and record the result while keeping the media-player controls visible.
+
+![HMP screen-recording preview](assets/project-showcase/remote-screen-recording.png)
+
+### 3D media and playlist
+
+The same playlist can contain ordinary media and 3D assets. STL files open in the interactive 3D viewer and can be rotated, panned and zoomed.
+
+![HMP 3D STL viewer with playlist](assets/project-showcase/stl-3d-playlist.png)
+
+### Multichannel audio
+
+Audio is treated as a first-class medium: channel-aware waveform/spectrogram views, playback controls and metadata remain available for multichannel files.
+
+![HMP multichannel waveform view](assets/project-showcase/multichannel-waveform.png)
+
+### Large documents
+
+HWP and HWPX documents are rendered as scrollable pages with bounded nearby-page rendering, preserving tables and text layout as far as the source format and available renderer allow.
+
+![HMP HWP document viewer](assets/project-showcase/hwp-layout.png)
+
+### Nonlinear media editing
+
+The media editor combines video, audio and still-image clips on a timeline with trimming, time stretching, pitch and volume controls, keyframes, titles and subtitles.
+
+![HMP media editor](assets/project-showcase/media-editor.png)
+
+## Huge MIDI — including Black MIDI — as sheet music
+
+![113 million-note Black MIDI, a huge-MIDI case, rendered as sheet music](black-midi-sheet.png)
 
 *Last Brutal Sister Flandre S — 113,547,979 notes, 515 tracks, played and engraved in the browser.*
 
@@ -61,7 +95,13 @@ HMP reads MIDI files containing over a hundred million notes, with no hard-coded
 * Extended keyboard view (*view extend keyboard*), per-channel or RGB block colors, display time (lookahead up to 15 seconds), and an on-screen text overlay with configurable font, size, direction and position.
 * No score is prepared until you switch to Sheet. Prepared score pages are reused when switching back and forth.
 
-### 4. Audio/media player
+### 4. Huge image loading
+
+HMP opens very large TIFF/BigTIFF, PSD and PSB images with bounded-memory tiled rendering. The image viewer shows file metadata immediately, keeps the UI responsive while refining the visible region, and replaces the temporary preview with full-resolution tiles in the background.
+
+![Huge TIFF image loaded and refined in HMP Web](image-load.png)
+
+### 5. Audio/media player
 
 * Any audio/video format your browser can decode, with a single-thread FFmpeg.wasm fallback for codecs the browser cannot decode. Open files with drag-and-drop or the Open dialog.
 * **Playlist**: drag to reorder, double-click to play, with **Normal / Shuffle / Loop / Repeat one** modes. Remove files with the X button on each entry.
@@ -92,7 +132,7 @@ Some screenshots are from earlier builds (v62), so the current interface may dif
 
 </details>
 
-### 5. Audio → MIDI transcription
+### 6. Audio → MIDI transcription
 
 **File → Transcribe Audio to MIDI…** estimates notes, instruments (up to 15 melodic) and channel-10 drums from a recording. The new MIDI is added to the playlist, played and offered as a download.
 
@@ -105,7 +145,7 @@ Some screenshots are from earlier builds (v62), so the current interface may dif
 
 | Type | Formats |
 |-|-|
-| MIDI | Standard MIDI files, including Black MIDI files with over 100 million notes |
+| MIDI | Standard MIDI files, including huge/Black MIDI files with over 100 million notes |
 | Audio | MP3, WAV, OGG, Opus, FLAC, M4A, AAC, AIFF, WMA, and any other non-MIDI audio your browser decodes (any non-MIDI audio is treated as "mp3" in this project's terms) |
 | Video | Anything the browser decodes; FFmpeg.wasm fallback for other codecs |
 | Subtitles | LRC, SMI, SRT, VTT, ASS, SSA (matched by filename) |

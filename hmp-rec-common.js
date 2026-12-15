@@ -27,7 +27,7 @@
     const mime = opts.mime || 'application/octet-stream';
     let size = 0;
     // 1) Save picker: the user chooses where; chunks go straight to disk.
-    if (typeof globalThis.showSaveFilePicker === 'function') {
+    if (!opts.skipPicker && typeof globalThis.showSaveFilePicker === 'function') {
       try {
         const h = await showSaveFilePicker({ suggestedName: name, types: [{ description: opts.description || 'Recording', accept: { [mime.split(';')[0]]: ['.' + (opts.ext || 'webm')] } }] });
         const w = await h.createWritable();
@@ -42,10 +42,11 @@
         const dir = await navigator.storage.getDirectory(), fh = await dir.getFileHandle('hmp-rec-' + stamp() + '-' + Math.random().toString(36).slice(2, 6), { create: true });
         const w = typeof fh.createWritable === 'function' ? await fh.createWritable() : null;
         if (w) return { where: 'browser', name, write: async c => { await w.write(c); size += c.size ?? c.byteLength ?? 0; },
-          finish: async () => { await w.close(); const f = await fh.getFile(); const file = new File([f], name, { type: mime }); download(file); return { file, name, size: file.size, where: 'download' }; },
+          finish: async () => { await w.close(); const f = await fh.getFile(); const file = new File([f], name, { type: mime }); if (!opts.deferDownload) download(file); return { file, name, size: file.size, where: opts.deferDownload ? 'browser' : 'download', cleanup: opts.deferDownload ? () => dir.removeEntry(fh.name) : undefined }; },
           abort: async () => { try { await w.abort(); } catch {} } };
       } catch { /* fall through */ }
     }
+    if (opts.requireStreaming) throw new DOMException('Streaming file storage is unavailable.', 'NotSupportedError');
     // 3) Memory (bounded warning), then download.
     const parts = []; let warned = false;
     return { where: 'memory', name, warn: () => size > MEM_WARN, write: async c => { parts.push(c); size += c.size ?? c.byteLength ?? 0; if (!warned && size > MEM_WARN) { warned = true; opts.onWarn && opts.onWarn('This recording is getting large (' + fmtSize(size) + ') and is held in memory. Stop soon to save it.'); } },

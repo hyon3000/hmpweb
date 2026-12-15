@@ -8118,6 +8118,30 @@ export class HwpDocument {
      * HWP 파일 바이트를 로드하여 문서 객체를 생성한다.
      * @param {Uint8Array} data
      */
+    // Host adapter for the pinned wasm-bindgen ABI. Copy chunks directly
+    // into the same owned allocation used by the generated constructor.
+    static async fromFileChunks(file) {
+        const length = file.size;
+        if (length > 0xffffffff) throw new Error('The file cannot be addressed by the rHWP WASM32 parser.');
+        const ptr = wasm.__wbindgen_malloc(length, 1) >>> 0;
+        if (!ptr) throw new Error('rHWP could not allocate the contiguous document input.');
+        try {
+            const chunkSize = 256 * 1024;
+            for (let offset = 0; offset < length; offset += chunkSize) {
+                const end = Math.min(offset + chunkSize, length);
+                const data = new Uint8Array(await file.slice(offset, end).arrayBuffer());
+                if (data.length !== end - offset) throw new Error('Short read of the document input.');
+                getUint8ArrayMemory0().set(data, ptr + offset);
+            }
+        } catch (error) {
+            wasm.__wbindgen_free(ptr, length, 1);
+            throw error;
+        }
+        // Once called, hwpdocument_new takes ownership, including on parser errors.
+        const ret = wasm.hwpdocument_new(ptr, length);
+        if (ret[2]) throw takeFromExternrefTable0(ret[1]);
+        return HwpDocument.__wrap(ret[0]);
+    }
     constructor(data) {
         const ptr0 = passArray8ToWasm0(data, wasm.__wbindgen_malloc);
         const len0 = WASM_VECTOR_LEN;

@@ -1,4 +1,7 @@
 // HMP static Office adapter, no local server or network document upload.
+import { validateFullPdfInput, FULL_PDF_BLOCK_SIZE } from './document-pdf-budget.mjs';
+import { receiveOfficePdf } from './office-pdf-chunks.mjs';
+import { inspectStagedPdf } from './staged-pdf-inspection.mjs';
 const engineBase = new URL('./vendor/office-wasm/', import.meta.url);
 const pdfBase = new URL('./vendor/pdfjs/build/', import.meta.url);
 const version = 'v0.2.0';
@@ -38,13 +41,13 @@ async function prepare() {
 function ensure() {
   return boot??=(prepare().catch(e=>{boot=null;throw e;}));
 }
-function run(file,filter,signal) {
+function run(file,filter,signal,{fullPdf=false,write}={}) {
   const job=async()=>{
     signal.throwIfAborted();
     await ensure();signal.throwIfAborted();
     const ext=file.name.split('.').at(-1).toLowerCase();
     const name='document.'+ext; // no untrusted file paths
-    if(file.size>OFFICE_LAYOUT_LIMIT)throw new Error('Region view required');
+    if(!fullPdf&&file.size>OFFICE_LAYOUT_LIMIT)throw new Error('Region view required');
     signal.throwIfAborted();
     const frame=document.createElement('iframe');
     frame.hidden=true;frame.title='Office WASM conversion';
@@ -59,22 +62,29 @@ function run(file,filter,signal) {
         if(error)reject(error);else resolve(value);
       }
       function cancel(){finish(signal.reason??new DOMException('Aborted','AbortError'));}
-      const timer=setTimeout(()=>finish(new Error('Office conversion took too long')),3*60*1000);
+      const timer=setTimeout(()=>finish(new Error('Office conversion took too long')), (write ? 5 : 3)*60*1000);
+      const receive = write && receiveOfficePdf(write, data => {
+        if (!done) frame.contentWindow.postMessage({...data,id},engineBase.origin);
+      }, finish, signal, FULL_PDF_BLOCK_SIZE);
       function onMessage(e){
         if(e.origin!==engineBase.origin||e.source!==frame.contentWindow||!e.data)return;
         const d=e.data;
+        if(d.id===id&&receive?.(d))return;
         if(d.type==='lo-ready'&&!sent){
           sent=true;
           const args=['--headless','--norestore','--convert-to',filter,'--outdir','/tmp/out','/tmp/in/'+name];
-          frame.contentWindow.postMessage({type:'lo-run',id,args,files:[{name,blob:file}]},engineBase.origin);
+          frame.contentWindow.postMessage({type:'lo-run',id,args,files:[{name,blob:file}],fullPdf,chunkedPdf:!!write},engineBase.origin);
         }else if(d.type==='lo-done'&&d.id===id){
           const result=d.files?.find(f=>f.name==='document.pdf'&&f.bytes instanceof ArrayBuffer);
           if(d.code!==0||!result?.bytes.byteLength){
-            const error=new Error('Could not convert the selected pages to PDF (check the page range or file type)');
+            const error=new Error(fullPdf?'LibreOffice could not produce a full PDF for this document.':'Could not convert the selected pages to PDF (check the page range or file type)');
             // The engine reports wasm allocation failures in its log (e.g. "InternalError: out of memory").
-            error.outOfMemory=/out of memory/i.test((d.log||[]).join('\n'));
+            error.outOfMemory=/out of memory|memory access out of bounds|Cannot enlarge memory|Cannot grow memory|OOM|allocation failed/i.test((d.log||[]).join('\n'));
+            if(fullPdf&&error.outOfMemory)error.message='LibreOffice ran out of memory or trapped in its fixed WASM heap (1 GiB). Save the original document or convert it with desktop LibreOffice.';
+            else if(fullPdf&&d.inputError)error.message=d.inputError;
             finish(error);
           }
+          else if(write)finish(new Error('The installed Office engine did not provide chunked PDF output.'));
           else finish(null,result.bytes);
         }
       }
@@ -100,6 +110,25 @@ async function inspectPdf(bytes,limit){
     return {blob,count};
   }finally{await task.destroy();}
 }
+export async function exportOfficePdf(file, signal, write) {
+  const ext = file.name.split('.').at(-1).toLowerCase();
+  const filter = groups.find(([, extensions]) => extensions.split(' ').includes(ext))?.[0];
+  if (!filter) throw new Error('PDF conversion is unavailable for .' + ext + '.');
+  validateFullPdfInput(file, signal);
+  const bytes = await run(file, 'pdf:' + filter, signal, {fullPdf:true, write});
+  signal.throwIfAborted();
+  if (write) return;
+  const { blob } = await inspectPdf(bytes, Infinity);
+  signal.throwIfAborted();
+  return blob;
+}
+
+export async function validateStagedOfficePdf(file, signal) {
+  const pdf=await import(new URL('pdf.mjs',pdfBase).href);
+  pdf.GlobalWorkerOptions.workerSrc=new URL('pdf.worker.mjs',pdfBase).href;
+  return inspectStagedPdf(file, signal, pdf, FULL_PDF_BLOCK_SIZE);
+}
+
 export function openOfficeSession(file) {
   if(!file?.size)throw new Error('This file is empty.');
   if(file.size>OFFICE_LAYOUT_LIMIT)throw new Error('Region view required');
