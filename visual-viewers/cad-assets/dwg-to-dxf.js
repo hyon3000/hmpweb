@@ -11,7 +11,7 @@ self.onmessage=async({data})=>{
   const directory=new URL('./libredwg/wasm/',import.meta.url).href.slice(0,-1);
   l=await LibreDwg.create(directory);const native=l.wasmInstance,FS=native.FS;
   io=await createDwgIO(FS,file);
-  let solidCount=0,decoded=0,approx=0,faces=0,faceTotal=0,failed=0;const surfaceStats={};
+  let solidCount=0,decoded=0,approx=0,faces=0,faceTotal=0,fittedFaces=0,fittedEdges=0,maxFitTolerance=0,unknownProfileFaces=0,failed=0;const surfaceStats={};
   try{
    const result=native.dwg_read_file('/hmp-input.dwg');ptr=result.data;
    if(result.error&Dwg_Error.OUTOFMEM){native.dwg_abandon(ptr);ptr=null;throw Error('DWG native decoder exhausted WASM memory');}
@@ -27,8 +27,8 @@ self.onmessage=async({data})=>{
      let sab=size&&address?l.dwg_copy_bytes_from_heap(address,size):null;
      if(!sab?.length)sab=l.dwg_object_get_acds_sab(obj);
      if(!sab?.length){failed++;continue;}
-     const r=sabPrimitives(sab);if(!r.objects.length){failed++;continue;}decoded++;approx+=r.approx;faces+=r.faces;faceTotal+=r.faceTotal;
-     for(const [k,v] of Object.entries(r.surfaceStats)){const s=surfaceStats[k]??={total:0,meshed:0};s.total+=v.total;s.meshed+=v.meshed;}
+     const r=sabPrimitives(sab);if(!r.objects.length){failed++;continue;}decoded++;approx+=r.approx;faces+=r.faces;faceTotal+=r.faceTotal;fittedFaces+=r.fittedFaces;fittedEdges+=r.fittedEdges;maxFitTolerance=Math.max(maxFitTolerance,r.maxFitTolerance);unknownProfileFaces+=r.unknownProfileFaces||0;
+     for(const [k,v] of Object.entries(r.surfaceStats)){const s=surfaceStats[k]??={total:0,meshed:0};s.total+=v.total;s.meshed+=v.meshed;s.fitted=(s.fitted||0)+(v.fitted||0);}
      for(let j=0;j<r.objects.length;j+=4096)await io.writeSolid(new Blob([JSON.stringify(r.objects.slice(j,j+4096))+'\n']));
     }catch(e){failed++;console.warn('SAB preview skipped:',e.message);}
    }
@@ -39,7 +39,7 @@ self.onmessage=async({data})=>{
   if(error)throw Error('LibreDWG could not convert this drawing ('+signature+', '+error+').');
   const solidGeometry=await io.solidResult();const dxf=await io.result();if(!dxf.size)throw Error('Empty DXF output');
   keep=true;
-  self.postMessage({dxf,cacheName:io.name,disk:io.disk,solidGeometry,solidInfo:{solidCount,decoded,approx,faces,faceTotal,failed,surfaceStats}});
+  self.postMessage({dxf,cacheName:io.name,disk:io.disk,solidGeometry,solidInfo:{solidCount,decoded,approx,faces,faceTotal,fittedFaces,fittedEdges,maxFitTolerance,unknownProfileFaces,failed,surfaceStats}});
  }catch(e){self.postMessage({error:e.message||String(e)});}
  finally{if(ptr)l?.dwg_free(ptr);await io?.close(keep);}
 };

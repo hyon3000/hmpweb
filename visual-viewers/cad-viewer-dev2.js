@@ -4,8 +4,8 @@
 const assets=new URL('./cad-assets/',document.currentScript.src);
 const moduleUrl=new URL('cadview/cadview.js',assets);
 const registry=globalThis.hmpVisualViewers??=new Map();
-const clampPx=x=>Number.isFinite(Number(x))?Math.max(0,Math.min(100,Number(x))):0.5;
-let minPx=.5;try{const x=localStorage.getItem('hmp.cad.minPx');if(x!==null)minPx=clampPx(x);}catch{}
+const clampPx=x=>Number.isFinite(Number(x))?Math.max(0,Math.min(100,Number(x))):0;
+let minPx=0;try{const x=localStorage.getItem('hmp.cad.minPx');if(x!==null)minPx=clampPx(x);}catch{}
 function setupGraphic(){const el=document.getElementById('cad-min-pixels');if(!el)return;el.value=String(minPx);el.addEventListener('change',()=>{minPx=clampPx(el.value);el.value=String(minPx);try{localStorage.setItem('hmp.cad.minPx',String(minPx));}catch{}window.dispatchEvent(new Event('hmp-cad-graphic-change'));});}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',setupGraphic,{once:true});else setupGraphic();
 const dot=(a,b)=>a.reduce((s,x,i)=>s+x*b[i],0), plus=(a,b)=>a.map((x,i)=>x+b[i]), sub=(a,b)=>a.map((x,i)=>x-b[i]), mul=(a,k)=>a.map(x=>x*k);
@@ -81,7 +81,7 @@ async function mountSvg(file,container){
  }catch(e){cleanup();throw e;}
 }
 async function mountCad(file,container){
- const format=/\.(dxf|dwg|stl|obj|off|ply|gcode|nc|ngc)$/i.exec(file.name)[1].toLowerCase();
+ const format=/\.(dxf|dwg|stl|obj|off|ply|3mf|gcode|nc|ngc)$/i.exec(file.name)[1].toLowerCase();
  if(location.protocol==='file:')throw Error('CAD modules need HTTP(S). Start a local static server (python -m http.server 8000) or use GitHub Pages.');
  const {canvas,status}=makeSurface(container,file.name);
  let cacheName=null,worker,observer,off,closed=false,resolveReady,rejectReady,ready=false,seq=0,raf=0,mode=0,meta,renderer,doc,vt,view,objects=[],projected=[],limited=false,paused=false,pauseButton=null,userMoved=false,latestMeta=null,stats=null,graphicOff=null,depthRenderer=null;
@@ -99,12 +99,13 @@ async function mountCad(file,container){
  const initial=new Promise((resolve,reject)=>{resolveReady=resolve;rejectReady=reject;});
  worker.onmessage=({data:m})=>{
   if(m.type==='closed'){worker.terminate();return;}
-  if(closed)return;
+  if(closed){m.bitmap?.close();return;}
+  if(m.type==='depthFrame'){if(m.id!==seq){m.bitmap.close();return;}limited=false;stats=m;objects=m.objects;projected=objects.map(p=>({p,s:p.map(project)}));ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(m.bitmap,0,0,canvas.width,canvas.height);m.bitmap.close();canvas.dataset.cadDepth=m.backend+'-paged';canvas.dataset.cadDrawn=String(m.drawn);canvas.dataset.hmpSaveAsReady='true';info();return;}
   if(m.type==='error'){if(!ready)rejectReady(Error(m.error));else status.textContent=m.error;return;}
   if(m.type==='progress'){status.textContent=m.text;return;}
   if(m.type==='ready'){resolveReady(m);return;}
   if(m.type==='indexed'){latestMeta=m;if(ready){Object.assign(meta,m,{doc:meta.doc});canvas.dataset.cadCount=String(meta.total);if(pauseButton)pauseButton.hidden=!meta.indexing;if(!userMoved)fit();else query();info();}return;}
-  if(m.type==='frame'&&m.id===seq){limited=m.limited;stats=m;if(mode===2){doc.entities=m.entities;render2();}else{objects=m.objects;render3();}info();}
+  if(m.type==='frame'&&m.id===seq){limited=m.limited;stats=m;if(mode===2){doc.entities=m.entities;render2();}else{objects=m.objects;render3();}canvas.dataset.hmpSaveAsReady='true';info();}
  };
  worker.onerror=e=>{e.preventDefault();if(!ready)rejectReady(Error(e.message||'CAD worker could not start.'));else status.textContent=e.message||'CAD worker stopped.';};
  worker.postMessage({type:'open',format:directDwg?'dwg':format==='dwg'?'dxf':format,file:input.file,force3:!!input.solidInfo?.solidCount,solidGeometry:input.solidGeometry,solidInfo:input.solidInfo});
@@ -112,7 +113,7 @@ async function mountCad(file,container){
  canvas.dataset.cadMode=String(mode);canvas.dataset.cadCount=String(meta.total);canvas.dataset.cadStorage=meta.disk?'OPFS':'Blob';
  const ctx=mode===3?canvas.getContext('2d',{alpha:false}):null;
  if(mode===3)depthRenderer=new HMPCadDepth.Renderer();
- function info(){status.textContent=`${format.toUpperCase()}${meta.partial?' · PARTIAL GEOMETRY PREVIEW (not full drawing)':mode===3?' · tessellated geometry preview':''} · ${mode}D · ${mode===2?doc.entities.length:objects.length} / ${meta.total} ${mode===2?'entities':'primitives'}${limited?' · detail budget':''}${mode===3&&stats?.occluded!==undefined?' · hidden '+stats.occluded+' · small '+stats.small+' · distance '+stats.distanceDropped+' · '+stats.minPx+' px':''}${meta.unsupported?(meta.partial&&directDwg?' · unrendered object records (incl. metadata): ':' · unsupported geometry: ')+meta.unsupported:''}${meta.solids?' · ACIS '+meta.decoded+'/'+meta.solids+' solids · faces '+meta.faces+'/'+meta.faceTotal:''}${meta.indexing?(paused?' · paused':' · indexing…'):''}${input.solidInfo?.solidCount?' · ACIS preview '+input.solidInfo.decoded+'/'+input.solidInfo.solidCount+' solids · faces '+input.solidInfo.faces+'/'+input.solidInfo.faceTotal:''} · ${meta.disk?'disk pages':'Blob pages'} · drag / wheel / double-click fit`;}
+ function info(){status.textContent=`${format.toUpperCase()}${meta.partial?' · PARTIAL GEOMETRY PREVIEW (not full drawing)':mode===3?' · tessellated geometry preview':''} · ${mode}D · ${mode===2?doc.entities.length:(stats?.drawn??objects.length)} / ${meta.total} ${mode===2?'entities':'primitives'}${limited?' · detail budget':''}${mode===3&&stats?.occluded!==undefined?' · hidden '+stats.occluded+' · small '+stats.small+' · distance '+stats.distanceDropped+' · '+stats.minPx+' px':''}${meta.unsupported?(meta.partial&&directDwg?' · unrendered object records (incl. metadata): ':' · unsupported geometry: ')+meta.unsupported:''}${meta.solids?' · ACIS '+meta.decoded+'/'+meta.solids+' solids · faces '+meta.faces+'/'+meta.faceTotal:''}${meta.fittedFaces||meta.fittedEdges?' · stored ACIS fit: '+meta.fittedFaces+' faces / '+meta.fittedEdges+' edges · source fit tolerance '+meta.maxFitTolerance:''}${meta.unknownProfileFaces?' · ACIS profile fit tolerance unknown: '+meta.unknownProfileFaces+' faces':''}${meta.indexing?(paused?' · paused':' · indexing…'):''}${input.solidInfo?.solidCount?' · ACIS preview '+input.solidInfo.decoded+'/'+input.solidInfo.solidCount+' solids · faces '+input.solidInfo.faces+'/'+input.solidInfo.faceTotal:''}${input.solidInfo?.fittedFaces||input.solidInfo?.fittedEdges?' · stored ACIS fit: '+input.solidInfo.fittedFaces+' faces / '+input.solidInfo.fittedEdges+' edges · source fit tolerance '+input.solidInfo.maxFitTolerance:''}${input.solidInfo?.unknownProfileFaces?' · ACIS profile fit tolerance unknown: '+input.solidInfo.unknownProfileFaces+' faces':''} · ${meta.disk?'disk pages':'Blob pages'} · drag / wheel / double-click fit`;}
  function render2(){renderer.updateSize();renderer.render(doc,vt,'dark',new Set([...doc.layers.keys(),...doc.entities.map(e=>e.layer)].filter(name=>!doc.layers.get(name)?.isOff&&!doc.layers.get(name)?.isFrozen)),-1);}
  function project(p){const d=sub(p,view.center);return [view.w/2+dot(d,view.right)*view.scale,view.h/2-dot(d,view.up)*view.scale,dot(d,view.forward)];}
  function render3(){
@@ -125,9 +126,9 @@ async function mountCad(file,container){
   if(mode===2){q=[-vt.offsetX/vt.scale,(vt.offsetY-h)/vt.scale,(w-vt.offsetX)/vt.scale,vt.offsetY/vt.scale];}
   else {view.w=w;view.h=h;q={...view};}
   const heap=performance.memory,pressure=heap&&heap.usedJSHeapSize/heap.jsHeapSizeLimit>.7;const ram=navigator.deviceMemory||8;
-  worker.postMessage({type:'view',id:++seq,view:q,minPx,exactDepth:true,limit:pressure?3000:ram<=4?12000:100000});
+  worker.postMessage({type:'view',id:++seq,view:q,minPx,exactDepth:true,pixelWidth:canvas.width,pixelHeight:canvas.height,limit:pressure?3000:ram<=4?12000:100000});
  }
- function change(){if(mode===2)render2();else render3();canvas.dataset.hmpSaveAsReady="true";cancelAnimationFrame(raf);raf=requestAnimationFrame(query);}
+ function change(){++seq;if(mode===2){render2();canvas.dataset.hmpSaveAsReady='true';}else if(!stats?.bitmap){render3();canvas.dataset.hmpSaveAsReady='true';}else delete canvas.dataset.hmpSaveAsReady;cancelAnimationFrame(raf);raf=requestAnimationFrame(query);}
  function fit(){const {w,h}=size(canvas),b=meta.bounds;
   if(mode===2)vt=lib.fitToView(w,h,b[0],b[1],b[3],b[4]);
   else{const center=b.slice(0,3).map((x,i)=>(x+b[i+3])/2),r=Math.hypot(...sub(b.slice(3),b.slice(0,3)))||1;const forward=norm([1,-1,1]),right=norm(cross([0,0,1],forward)),up=norm(cross(forward,right));view={center,forward,right,up,scale:.85*Math.min(w,h)/r,w,h};}
@@ -140,15 +141,15 @@ async function mountCad(file,container){
    if(s.length===2){const a=s[0],b=s[1],dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((q[0]-a[0])*dx+(q[1]-a[1])*dy)/(dx*dx+dy*dy||1)));if(Math.hypot(q[0]-a[0]-t*dx,q[1]-a[1]-t*dy)<=5)weights=[1-t,t];}
    else{const [a,b,c]=s,det=(b[1]-c[1])*(a[0]-c[0])+(c[0]-b[0])*(a[1]-c[1]);if(Math.abs(det)>1e-9){const u=((b[1]-c[1])*(q[0]-c[0])+(c[0]-b[0])*(q[1]-c[1]))/det,v=((c[1]-a[1])*(q[0]-c[0])+(a[0]-c[0])*(q[1]-c[1]))/det;if(u>=0&&v>=0&&u+v<=1)weights=[u,v,1-u-v];}}
    if(weights){const z=weights.reduce((a,x,i)=>a+x*s[i][2],0);if(z>depth){depth=z;best=[0,1,2].map(k=>weights.reduce((a,x,i)=>a+x*p[i][k],0));}}
-  }return best;
+  }if(!best&&stats?.bitmap&&ctx){const xx=Math.floor(q[0]*canvas.width/view.w),yy=Math.floor(q[1]*canvas.height/view.h);if(xx>=0&&yy>=0&&xx<canvas.width&&yy<canvas.height){const rgb=ctx.getImageData(xx,yy,1,1).data;if(rgb[0]!==23||rgb[1]!==28||rgb[2]!==36)best=plus(view.center,plus(mul(view.right,(q[0]-view.w/2)/view.scale),mul(view.up,-(q[1]-view.h/2)/view.scale)));}}return best;
  }
  if(mode===2){doc=meta.doc;renderer=new lib.CanvasRenderer(canvas);}
  off=controls(canvas,{pick:p=>mode===3?pick(p):null,
   drag(dx,dy,pivot){userMoved=true;if(mode===2){vt.offsetX+=dx;vt.offsetY+=dy;}else if(pivot){const turn=(p,axis,a)=>rotate(p,axis,a);for(const [axis,ang] of [[view.up,-dx*.008],[view.right,-dy*.008]]){view.center=plus(pivot,turn(sub(view.center,pivot),axis,ang));view.right=norm(turn(view.right,axis,ang));view.up=norm(turn(view.up,axis,ang));view.forward=norm(turn(view.forward,axis,ang));}}else{view.center=plus(view.center,plus(mul(view.right,-dx/view.scale),mul(view.up,dy/view.scale)));}change();},
   zoom(p,f){userMoved=true;if(mode===2)vt=lib.zoomAtPoint(vt,p[0],p[1],f,1e-12,1e12);else{const old=view.scale,n=Math.max(1e-12,Math.min(1e12,old*f));const k=1/old-1/n;view.center=plus(view.center,plus(mul(view.right,(p[0]-view.w/2)*k),mul(view.up,-(p[1]-view.h/2)*k)));view.scale=n;}change();},fit});
- const graphicsChanged=()=>{if(mode===3){render3();query();}};window.addEventListener('hmp-cad-graphic-change',graphicsChanged);graphicOff=()=>window.removeEventListener('hmp-cad-graphic-change',graphicsChanged);
+ const graphicsChanged=()=>{if(mode===3)change();};window.addEventListener('hmp-cad-graphic-change',graphicsChanged);graphicOff=()=>window.removeEventListener('hmp-cad-graphic-change',graphicsChanged);
  if(directDwg){pauseButton=document.createElement('button');pauseButton.textContent='Pause indexing';pauseButton.hidden=!meta.indexing;pauseButton.style.cssText='position:absolute;right:8px;top:8px;z-index:4';container.append(pauseButton);pauseButton.onclick=()=>{paused=!paused;worker.postMessage({type:paused?'pause':'resume'});pauseButton.textContent=paused?'Resume indexing':'Pause indexing';info();};}observer=new ResizeObserver(change);observer.observe(canvas);fit();info();return cleanup;
  }catch(e){cleanup();throw e;}
 }
-registry.set('svg',mountSvg);for(const ext of ['stl','dxf','dwg','obj','off','ply','gcode','nc','ngc'])registry.set(ext,mountCad);
+registry.set('svg',mountSvg);for(const ext of ['stl','dxf','dwg','obj','off','ply','3mf','gcode','nc','ngc'])registry.set(ext,mountCad);
 })();

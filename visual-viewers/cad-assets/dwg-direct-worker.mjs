@@ -10,7 +10,7 @@ const tick=()=>new Promise(r=>setTimeout(r,0)),dv=b=>new DataView(b.buffer,b.byt
 async function cooperate(){await tick();while(paused&&!closed)await new Promise(r=>setTimeout(r,100));}
 async function close(){closed=true;paused=false;if(!opening&&!querying){reader?.close();reader=null;await scratch?.close();scratch=null;postMessage({type:'closed'});}}
 async function open(file){
- opening=true;let n=0,skipped=0,solids=0,decoded=0,faces=0,faceTotal=0,approx=0,lineCount=0,failures=0,solidRefs=0,sorted=true,last=-1n,recordErrors=0;
+ opening=true;let n=0,skipped=0,solids=0,decoded=0,faces=0,faceTotal=0,fittedFaces=0,fittedEdges=0,maxFitTolerance=0,unknownProfileFaces=0,approx=0,lineCount=0,failures=0,solidRefs=0,sorted=true,last=-1n,recordErrors=0;
  try{
   scratch=await opfsScratch(['geometry','spatial','solid-handles']);reader=new DwgPages(blobSource(file),scratch.get).open();
   index=new GeometryDiskIndex(scratch.get('geometry'),scratch.get('spatial'));const refs=scratch.get('solid-handles');refs.truncate(0);
@@ -19,7 +19,7 @@ async function open(file){
    let lo=0,hi=solidRefs-1;while(lo<=hi){const m=Math.floor((lo+hi)/2),a=dv(refs.read(m*8,8)).getBigUint64(0,true);if(a===h)return true;if(a<h)lo=m+1;else hi=m-1;}return false;}
   function publish(done){index.flush();if(!index.total)return;
    const doc=!announced&&mode===2?parseDxf(template):null;if(doc){baseEntity=doc.entities[0];doc.entities=[];}
-   postMessage({type:announced?'indexed':'ready',mode,bounds:index.bounds.slice(),total:index.total,disk:true,partial:true,indexing:!done,unsupported:Math.max(0,n-lineCount-decoded),doc,solids,decoded,faces,faceTotal,approx,skipped,failures,recordErrors,recordCount:n});announced=true;}
+   postMessage({type:announced?'indexed':'ready',mode,bounds:index.bounds.slice(),total:index.total,disk:true,partial:true,indexing:!done,unsupported:Math.max(0,n-lineCount-decoded),doc,solids,decoded,faces,faceTotal,fittedFaces,fittedEdges,maxFitTolerance,unknownProfileFaces,approx,skipped,failures,recordErrors,recordCount:n});announced=true;}
   postMessage({type:'progress',text:'DWG: indexing object handles and model-space geometry…'});
   for(const item of reader.handles()){
    if(closed)return;
@@ -39,7 +39,7 @@ async function open(file){
      if(rec.error){failures++;continue;}
      if(has(rec.handle)){
       try{const bytes=ac.body(rec);if(!isSab(bytes))throw Error('Not SAB');
-       const r=sabPrimitives(bytes,p=>index.add(p));decoded++;faces+=r.faces;faceTotal+=r.faceTotal;approx+=r.approx;
+       const r=sabPrimitives(bytes,p=>index.add(p));decoded++;faces+=r.faces;faceTotal+=r.faceTotal;approx+=r.approx;fittedFaces+=r.fittedFaces;fittedEdges+=r.fittedEdges;maxFitTolerance=Math.max(maxFitTolerance,r.maxFitTolerance);unknownProfileFaces+=r.unknownProfileFaces||0;
       }catch{failures++;}
       publish(false);await cooperate();
      }else if(++i%256===0)await cooperate();

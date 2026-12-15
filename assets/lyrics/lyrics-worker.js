@@ -41,8 +41,9 @@ const DEFAULT_OPTS = {
   vadAbsDb: -58,             //   ... but never below this absolute dBFS level
   silenceSec: 1.0,           // gaps shorter than this do not split a segment
   minSegSec: 1.0,            // shorter voiced runs are dropped (unless >= minKeepRmsDb)
-  maxSegSec: 29.5,           // whisper window is 30 s
+  maxSegSec: 26.0,           // whisper window is 30 s
   padSec: 0.15,
+  overlapSec: 1.5,           // inference context, not a change to the source time axis
   // --- decoding ---
   returnTimestamps: true,    // use whisper's own timestamp tokens to split a segment into lines
   cutMinDipDb: 5,            // a refinement cut needs a vocal pause at least this many dB below its surroundings
@@ -54,7 +55,7 @@ const DEFAULT_OPTS = {
   weakLogprob: -1.0,         // "weak" confidence: junk-prone phrases are dropped below this
   maxCompression: 2.8,       // gzip-like compression ratio above which text is a repetition loop
   filterJunk: true,
-  snapToValleys: true,       // snap whisper-internal line boundaries to the nearest vocal pause
+  snapToValleys: false,      // raw Whisper times are authoritative; energy is not vocal alignment
   keepDropped: false,        // return dropped lines (with reason) in meta.dropped
   release: true,             // dispose the model (free GPU memory) when the run is finished
 };
@@ -208,13 +209,14 @@ async function doDispose() {
  * ----------------------------------------------------------------------------------------------- */
 function frameEnergyDb(audio, hopMs, winMs) {
   const hop = Math.round(SR * hopMs / 1000), win = Math.round(SR * winMs / 1000);
-  const n = Math.max(1, Math.floor((audio.length - win) / hop) + 1);
+  const n = Math.max(1, Math.ceil(audio.length / hop));
   const db = new Float32Array(n);
   for (let f = 0; f < n; f++) {
     const s0 = f * hop;
     let acc = 0;
-    for (let i = 0; i < win; i++) { const v = audio[s0 + i]; acc += v * v; }
-    db[f] = 10 * Math.log10(acc / win + 1e-12);
+    const count = Math.min(win, audio.length - s0);
+    for (let i = 0; i < count; i++) { const v = audio[s0 + i]; acc += v * v; }
+    db[f] = 10 * Math.log10(acc / Math.max(1, count) + 1e-12);
   }
   return { db, hop, win, hopSec: hop / SR };
 }
@@ -263,12 +265,17 @@ function planSegments(audio, o) {
   const total = audio.length / SR;
   for (let k = 0; k < out.length; k++) {
     const [a, b] = out[k];
-    if (b - a < minF) continue;
+    // Keep a short but strong tail/isolated phrase instead of discarding it solely by duration.
+    if (b - a < minF) {
+      if (b-a < Math.ceil(.20 / hopSec)) continue;
+      let pk = -Infinity; for (let k=a;k<b;k++) pk=Math.max(pk,db[k]);
+      if (pk < thr + 8) continue;
+    }
     let s = a * hopSec - o.padSec, e = b * hopSec + o.padSec;
     // do not overlap neighbours
     const prevEnd = segs.length ? segs[segs.length - 1].end : 0;
     s = Math.max(s, prevEnd, 0); e = Math.min(e, total);
-    if (e - s < 0.5) continue;
+    if (e - s < 0.20) continue;
     let acc = 0, cnt = 0;
     for (let f = a; f < b; f++) { if (db[f] > thr) { acc += Math.pow(10, db[f] / 10); cnt++; } }
     segs.push({ start: s, end: e, rmsDb: cnt ? 10 * Math.log10(acc / cnt) : -99 });
@@ -419,7 +426,9 @@ function addTo(acc, p) { for (const k in p) acc[k] = (acc[k] || 0) + p[k]; }
 
 /** one whisper call on audio[seg.start..seg.end]; returns lines in absolute seconds (not yet filtered) */
 async function asrOnce(id, audio, seg, plan, language, o, extra) {
-  const a = audio.subarray(Math.round(seg.start * SR), Math.round(seg.end * SR));
+  // Use the real integer sample offset, not the nominal VAD time.
+  const lo = Math.max(0, Math.round(seg.start * SR)), hi = Math.min(audio.length, Math.round(seg.end * SR));
+  const a = audio.subarray(lo, hi), origin = lo / SR, segDur = a.length / SR;
   const cap = makeCapture();
   const out = await pipe(a, Object.assign({
     language, task: o.task, return_timestamps: !!o.returnTimestamps,
@@ -428,29 +437,20 @@ async function asrOnce(id, audio, seg, plan, language, o, extra) {
     stopping_criteria: [(ids) => ids.map(() => isCancelled(id))],
   }, extra || {}));
   checkAbort(id);
-  const segDur = seg.end - seg.start;
   const avgLogprob = cap.st.n ? cap.st.sum / cap.st.n : 0;
-  let chunks;
-  if (o.returnTimestamps && out.chunks && out.chunks.length) {
-    chunks = out.chunks.map((c) => ({ text: c.text, s: c.timestamp[0] == null ? 0 : c.timestamp[0], e: c.timestamp[1] == null ? segDur : c.timestamp[1] }));
-  } else {
-    chunks = [{ text: out.text, s: 0, e: segDur }];
-  }
+  const chunks = o.returnTimestamps && out.chunks?.length ? out.chunks : [{text: out.text, timestamp: [null,null]}];
   const lines = [];
-  for (const c of chunks) {
-    const s = Math.min(Math.max(c.s, 0), segDur), e = Math.min(Math.max(c.e, s), segDur);
-    lines.push({ start: seg.start + s, end: seg.start + e, text: c.text, avgLogprob, segDur });
+  for (let k=0;k<chunks.length;k++) {
+    const c=chunks[k], stamp=c.timestamp||[], next=chunks[k+1]?.timestamp?.[0];
+    const hasStart=Number.isFinite(stamp[0]), hasEnd=Number.isFinite(stamp[1]);
+    const s=Math.max(0,Math.min(segDur,hasStart?stamp[0]:(lines.at(-1)?.end-origin||0)));
+    const e=Math.max(s,Math.min(segDur,hasEnd?stamp[1]:(Number.isFinite(next)?next:segDur)));
+    if (e<=s || !String(c.text||'').trim()) continue;
+    lines.push({start:origin+s,end:origin+e,text:c.text,avgLogprob,segDur,
+      timing:hasStart&&hasEnd?'model':'estimated'});
   }
-  // continuity: first line starts at the VAD onset, last ends at the VAD end, internal boundaries snap to the nearest vocal pause
-  if (lines.length) {
-    lines[0].start = seg.start; lines[lines.length - 1].end = seg.end;
-    for (let k = 0; k + 1 < lines.length; k++) {
-      let b = (lines[k].end + lines[k + 1].start) / 2;
-      if (o.snapToValleys) b = snapTime(b, plan, 0.6);
-      b = Math.min(Math.max(b, lines[k].start + 0.2), lines[k + 1].end - 0.2);
-      lines[k].end = b; lines[k + 1].start = b;
-    }
-  }
+  // Never extend a lyric to a VAD edge or fill silence between two lyric lines.
+  // A model timestamp is quantized at 20 ms; it is not a verified vocal onset.
   const hitMax = cap.st.n >= o.maxNewTokens - 1;
   // degenerate = runaway generation: no EOS, repetition loop, or the same line many times in a row
   let sameRun = 1, maxSame = 1;
@@ -511,18 +511,65 @@ async function refineLongLines(id, audio, seg, res, plan, language, o) {
     }
     cuts.push(L.end);
     if (cuts.length < 3) { out.push(L); continue; }       // no usable pause: keep the long line as whisper gave it
+    const alternatives=[];
     for (let k = 0; k + 1 < cuts.length; k++) {
       checkAbort(id);
       const r = await asrOnce(id, audio, { start: cuts[k], end: cuts[k + 1], rmsDb: seg.rmsDb }, plan, language, o);
       tokens += r.tokens;
-      if (r.degenerate) { for (const x of r.lines.slice(0, 2)) out.push(x); } else for (const x of r.lines) out.push(x);
+      if (!r.degenerate) alternatives.push(...r.lines);
     }
-    did = true;
+    const text=alternatives.map(x=>x.text).join(' ');
+    if(alternatives.length>1 && lineSimilarity(text,L.text)>=.70 &&
+       alternatives.every(x=>x.avgLogprob>=o.logprobThreshold) &&
+       Math.max(...alternatives.map(x=>x.end-x.start)) < d-.20){
+      out.push(...alternatives);did=true;
+    }else out.push(L);
   }
   if (!did) return res;
   return Object.assign({}, res, { lines: out, tokens, refined: true });
 }
 
+// Decode with real audio on both sides of a planned seam. No zero padding offset.
+function inferenceWindow(core, total, o) {
+  const pad=Math.min(1.9,Math.max(0,Number(o.overlapSec)||0));
+  return {...core,start:Math.max(0,core.start-pad),end:Math.min(total,core.end+pad)};
+}
+function lineKey(t) { return String(t||'').normalize('NFKC').toLowerCase().replace(/[\s\p{P}\p{S}]/gu,''); }
+function lineSimilarity(a,b) {
+  a=lineKey(a);b=lineKey(b);if(a===b)return 1;if(!a.length||!b.length)return 0;
+  if(a.length>512||b.length>512)return 0;
+  let prev=Array.from({length:b.length+1},(_,i)=>i);
+  for(let i=1;i<=a.length;i++){const row=[i];for(let j=1;j<=b.length;j++)row[j]=Math.min(row[j-1]+1,prev[j]+1,prev[j-1]+(a[i-1]!==b[j-1]));prev=row;}
+  return 1-prev[b.length]/Math.max(a.length,b.length);
+}
+// Keep legitimate repetition at distinct times; only reconcile hypotheses from different windows.
+function mergeWindowLines(lines) {
+  const out=[];
+  for(const L of lines.sort((a,b)=>a.start-b.start||a.windowIndex-b.windowIndex)){
+    let duplicate=-1;
+    for(let k=out.length-1;k>=0;k--){
+      const P=out[k];if(P.start<L.start-30)break;if(P.end<L.start-.05)continue;
+      if(P.windowIndex===L.windowIndex)continue;
+      const shared=Math.min(P.end,L.end)-Math.max(P.start,L.start);
+      const short=Math.min(P.end-P.start,L.end-L.start);
+      const pk=lineKey(P.text),lk=lineKey(L.text);
+      let pref=0;while(pref<Math.min(pk.length,lk.length)&&pk[pref]===lk[pref])pref++;
+      const similar=lineSimilarity(P.text,L.text)>=.80 ||
+        (pref>=4 && pref>=.50*Math.min(pk.length,lk.length) && shared>=.75*short);
+      if(shared>0 && shared>=.50*short && similar){duplicate=k;break;}
+    }
+    if(duplicate<0)out.push(L);
+    else {
+      const P=out[duplicate],score=x=> (x.timing==='model'?1:0)+Math.min(2,x.contextMargin||0)*.15+(x.avgLogprob||0);
+      if(score(L)>score(P))out[duplicate]=L;
+    }
+  }
+  return out.sort((a,b)=>a.start-b.start);
+}
+function selectWindowLines(lines,core,window,index) {
+  return lines.filter(L=>{const mid=(L.start+L.end)/2;return mid>=core.start-1e-6 && mid<core.end+1e-6;})
+    .map(L=>({...L,windowIndex:index,contextMargin:Math.min(L.start-window.start,window.end-L.end)}));
+}
 /* ----------------------------------------------------------------------------------------------- *
  * main job
  * ----------------------------------------------------------------------------------------------- */
@@ -592,19 +639,42 @@ async function doRun(id, audio, userOpts) {
     checkAbort(id);
     const seg = plan.segs[si];
     const ts0 = now();
-    let res = await transcribeSegment(id, audio, seg, plan, language, o, 0);
-    if (o.maxLineSec > 0 && !res.degenerate && res.avgLogprob >= o.weakLogprob && res.text.replace(/\s/g, '').length >= 12) res = await refineLongLines(id, audio, seg, res, plan, language, o);
-    const segInfo = { start: seg.start, end: seg.end, rmsDb: +seg.rmsDb.toFixed(1), avgLogprob: +res.avgLogprob.toFixed(3), tokens: res.tokens,
-      ms: Math.round(now() - ts0), degenerate: res.degenerate, split: res.split, refined: !!res.refined, raw: res.text };
-    meta.segments.push(segInfo);
-    log('seg ' + si + ' [' + seg.start.toFixed(1) + '-' + seg.end.toFixed(1) + '] ' + segInfo.ms + ' ms, ' + segInfo.tokens + ' tok, lp ' + segInfo.avgLogprob +
-      (res.split ? ' (split retry)' : '') + (res.refined ? ' (refined)' : '') + (res.degenerate ? ' (degenerate)' : '') + ' : ' + String(res.text).slice(0, 160));
-    const kept = [];
-    for (const L of res.lines) {
-      const reason = filterLine(L, L.avgLogprob, L.segDur, res.lines.length, o);
-      if (reason) { if (o.keepDropped) meta.dropped.push({ start: L.start, end: L.end, text: L.text, reason }); continue; }
-      kept.push(L);
+    const inputWindow = inferenceWindow(seg,dur,o);
+    let res = await transcribeSegment(id, audio, inputWindow, plan, language, o, 0);
+    if (o.maxLineSec > 0 && !res.degenerate && res.avgLogprob >= o.weakLogprob && res.text.replace(/\s/g, '').length >= 12) res = await refineLongLines(id, audio, inputWindow, res, plan, language, o);
+    const dropped=[];
+    const filterCandidate=(r,win)=>{
+      const kept=[];
+      for(const original of selectWindowLines(r.lines,seg,win,si)){
+        const L={...original};
+        const reason=filterLine(L,L.avgLogprob,L.segDur,r.lines.length,o);
+        if(reason){if(o.keepDropped)dropped.push({start:L.start,end:L.end,text:L.text,reason});continue;}
+        kept.push(L);
+      }
+      return kept;
+    };
+    let kept=filterCandidate(res,inputWindow), retried=false;
+    const poor=kept.length===0||res.degenerate||res.avgLogprob<-.65||
+      kept.some(L=>L.timing!=='model'||L.end-L.start>Math.max(10,o.maxLineSec));
+    // The overlapping context can introduce a hallucination or a very long
+    // timestamp. Retry without context rather than silently losing the core.
+    if(poor && (inputWindow.start<seg.start-.05||inputWindow.end>seg.end+.05)){
+      checkAbort(id);
+      const alt=await transcribeSegment(id,audio,seg,plan,language,o,0);
+      const other=filterCandidate(alt,seg);
+      const score=(lines,r)=>lines.length? (r.avgLogprob||0) - (r.degenerate?.8:0) -
+        .04*lines.reduce((sum,L)=>sum+Math.max(0,L.end-L.start-10),0) -
+        .25*lines.filter(L=>L.timing!=='model').length: -Infinity;
+      if(other.length && (!kept.length||score(other,alt)>score(kept,res)+.02)){
+        res=alt;kept=other;
+      }
+      retried=true;
     }
+    if(o.keepDropped)meta.dropped.push(...dropped);
+    const segInfo={start:seg.start,end:seg.end,rmsDb:+seg.rmsDb.toFixed(1),avgLogprob:+res.avgLogprob.toFixed(3),tokens:res.tokens,
+      ms:Math.round(now()-ts0),degenerate:res.degenerate,split:res.split,refined:!!res.refined,contextRetried:retried,raw:res.text};
+    meta.segments.push(segInfo);
+    log('seg '+si+' ['+seg.start.toFixed(1)+'-'+seg.end.toFixed(1)+'] '+segInfo.ms+' ms, '+segInfo.tokens+' tok, lp '+segInfo.avgLogprob+(retried?' (context retry)':''));
     for (const L of kept) lines.push(L);
     doneDur += seg.end - seg.start;
     post({ type: 'progress', id, stage: 'transcribe', done: si + 1, total: plan.segs.length, fraction: doneDur / totalDur, newLines: kept.map((l) => ({ start: l.start, end: l.end, text: l.text })) });
@@ -612,15 +682,16 @@ async function doRun(id, audio, userOpts) {
   meta.timings.asrMs = now() - t0;
 
   // 5) final tidy: merge accidental exact duplicates that touch (hallucination echo), sort, round
-  lines.sort((x, y) => x.start - y.start);
   const final = [];
-  for (const L of lines) {
+  const reconciled = mergeWindowLines(lines);
+  meta.timing = {modelLines:reconciled.filter(L=>L.timing==="model").length,estimatedLines:reconciled.filter(L=>L.timing!=="model").length,longLines:reconciled.filter(L=>L.end-L.start>10).length,overlappingLines:reconciled.filter((L,i)=>i>0&&L.start<reconciled[i-1].end-.02).length};
+  for (const L of reconciled) {
     const p = final[final.length - 1];
     if (p && p.text === L.text && L.start - p.end < 0.05 && /^(thank|bye)/i.test(L.text)) { p.end = L.end; continue; }
     let txt = o.capitalize ? L.text.replace(/^([a-z])/, (m) => m.toUpperCase()) : L.text;
     if (o.capitalize && language === 'en') txt = txt.replace(/\bi\b(?=$|[\s,.!?;:'’-])/g, 'I');   // whisper's lowercase-only mode writes "i"
 
-    final.push({ start: +L.start.toFixed(2), end: +L.end.toFixed(2), text: txt });
+    final.push({ start: +L.start.toFixed(3), end: +L.end.toFixed(3), text: txt, timing:L.timing });
   }
   meta.timings.totalMs = now() - T0;
   meta.rtf = meta.timings.asrMs / 1000 / dur;

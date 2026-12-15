@@ -23,4 +23,4 @@ export class AcDs {
  ok(pos===total,'Incomplete AcDs body');return out;
  }
 }
-export function isSab(b){return ['ASM BinaryFile4','ACIS BinaryFile'].includes(str(b.subarray(0,15)));}
+export function isSab(b){return ['ASM BinaryFile4','ASM BinaryFile8','ACIS BinaryFile'].includes(str(b.subarray(0,15)));}

@@ -166,19 +166,66 @@
     }
 
 
+    /** Ordered, valid, non-empty transcription lines. Does not mutate ASR output. */
+    static normalizeLines(lines) {
+      return Array.from(lines || []).filter(L => L && Number.isFinite(L.start) && Number.isFinite(L.end) && L.end >= L.start && L.end >= 0 && typeof L.text === 'string' && L.text.trim())
+        .map(L => ({start: Math.max(0, L.start), end: Math.max(0, L.end), text: L.text.replace(/\r\n?/g, '\n').trim()}))
+        .sort((a, b) => a.start - b.start);
+    }
+
+    /** SAMI: millisecond start and end transitions, including overlapping captions and silence. */
+    static toSMI(lines, opts) {
+      opts = opts || {};
+      const escape = t => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;').replace(/\n/g, '<BR>');
+      const lang = /^[a-z]{2,3}(?:-[a-z0-9]+)*$/i.test(opts.language || '') ? opts.language : 'und';
+      const events = new Map();
+      const at = t => { if (!events.has(t)) events.set(t, {on: [], off: []}); return events.get(t); };
+      const rows = this.normalizeLines(lines);
+      rows.forEach((L, i) => {
+        const start = Math.round(L.start * 1000), end = Math.max(start + 1, Math.round(L.end * 1000));
+        at(start).on.push(i); at(end).off.push(i);
+      });
+      const out = ['<SAMI>', '<HEAD>', '<META http-equiv="Content-Type" content="text/html; charset=UTF-8">', '<STYLE TYPE="text/css">', '<!--', '.SUBTTL { Name: Subtitle; lang: ' + lang + '; SAMIType: CC; }', '-->', '</STYLE>', '</HEAD>', '<BODY>'];
+      const active = new Set();
+      if (events.size && !events.has(0)) out.push('<SYNC Start=0><P Class=SUBTTL>&nbsp;');
+      for (const [t, e] of [...events].sort((a, b) => a[0] - b[0])) {
+        e.off.forEach(i => active.delete(i)); e.on.forEach(i => active.add(i));
+        const text = [...active].sort((a,b)=>a-b).map(i => escape(rows[i].text)).join('<BR>');
+        out.push('<SYNC Start=' + t + '><P Class=SUBTTL>' + (text || '&nbsp;'));
+      }
+      return out.concat('</BODY>', '</SAMI>', '').join('\r\n');
+    }
+
+    /** Plain UTF-8 text, no timestamps or HTML markup. */
+    static toTXT(lines) { const rows = this.normalizeLines(lines); return rows.length ? rows.map(L => L.text).join('\n') + '\n' : ''; }
+
+    static toFile(lines, name, format, opts) {
+      const base = name.replace(/\.[^.]+$/, '');
+      const encoders = {lrc: 'toLRC', smi: 'toSMI', txt: 'toTXT'};
+      if (!Object.hasOwn(encoders, format)) throw new Error('Unsupported transcription format: ' + format);
+      const text = this[encoders[format]](lines, opts);
+      return new File([text], base + '.' + format, {type: 'text/plain;charset=utf-8'});
+    }
+
     /** LRC text. opts: {meta:{ti,ar,al,by,length}, offset, hundredths:true} */
     static toLRC(lines, opts) {
       opts = opts || {};
       const out = [];
       const meta = opts.meta || {};
-      for (const k of ['ti', 'ar', 'al', 'by', 'length']) if (meta[k]) out.push('[' + k + ':' + meta[k] + ']');
+      for (const k of ['ti', 'ar', 'al', 'by', 'length']) if (meta[k]) out.push('[' + k + ':' + String(meta[k]).replace(/[\r\n\]]/g, ' ') + ']');
       const f = (t) => {
         t = Math.max(0, t + (opts.offset || 0));
         const cs = Math.round(t * 100);
         const m = Math.floor(cs / 6000), s = Math.floor((cs % 6000) / 100), c = cs % 100;
         return '[' + String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0') + '.' + String(c).padStart(2, '0') + ']';
       };
-      for (const L of lines) out.push(f(L.start) + L.text.replace(/\s*\n\s*/g, ' '));
+      const rows=this.normalizeLines(lines);
+      for (let i=0;i<rows.length;i++) {
+        const L=rows[i];
+        out.push(f(L.start)+L.text.replace(/\s*\n\s*/g,' '));
+        if(opts.clearGaps && (i+1===rows.length || rows[i+1].start-L.end>=.30) && L.end>L.start)
+          out.push(f(L.end));
+      }
       return out.join('\n') + '\n';
     }
 
