@@ -38,6 +38,10 @@ export async function removePrefixSession(session,storage=globalThis.navigator?.
   }
  }
 }
+// Bytes this session may spend on OPFS prefix caches: half of the free storage quota, capped. 0 disables disk-backed caches.
+export async function prefixBudget(storage=globalThis.navigator?.storage){
+ try{const e=await storage?.estimate?.();const free=(e?.quota??0)-(e?.usage??0);return Math.max(0,Math.min(MAX_BYTES*2,Math.floor(free*.5)))}catch{return 0}
+}
 export function createPrefixCache(store,{maxBytes=MAX_BYTES,maxMembers=MAX_MEMBERS}={}){
  if(!Number.isSafeInteger(maxBytes)||maxBytes<0||!Number.isSafeInteger(maxMembers)||maxMembers<1)throw Error('Invalid prefix budget');
  const entries=new Map();

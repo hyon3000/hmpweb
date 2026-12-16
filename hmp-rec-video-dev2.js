@@ -113,7 +113,7 @@
     if (!navigator.storage?.getDirectory)
       throw Error('MP4 conversion needs browser private file storage (OPFS).');
     const get = async (path, type, expected) => {
-      const response = await fetch(new URL(path, location.href));
+      const response = globalThis.hmpFetchAsset ? await hmpFetchAsset(path) : await fetch(globalThis.hmpAssetUrl ? hmpAssetUrl(path) : new URL(path, location.href));
       if (!response.ok) throw Error('FFmpeg file unavailable: ' + path);
       const bytes = await response.arrayBuffer();
       const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(x => x.toString(16).padStart(2, '0')).join('');
@@ -121,7 +121,7 @@
       return new Blob([bytes], { type });
     };
     const core = {
-      js: await get('ffmpeg/ffmpeg-core.js', 'text/javascript', '5b797173e07352d7d04c0f51afed47d2e39962bbff7f1cb07193b084ae55dc94'),
+      js: await get('ffmpeg/ffmpeg-core.js', 'text/javascript', 'b266ab5b952555881dd6310663986994a182acb2b7ff25cf10a25f7a37ac2b21'),
       wasm: await get('ffmpeg/ffmpeg-core.wasm', 'application/wasm', '9f57947a5bd530d8f00c5b3f2cb2a3492faa7e5d823315342d6a8656d0a6b7b7'),
     };
     const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('hmp-save-as', { create: true });
@@ -1045,7 +1045,7 @@
     delete document.body.dataset.hmpRecordVideo;
     const restore = (node, name) => {
       const parent = original[name + 'Parent'], next = original[name + 'Next'];
-      parent.insertBefore(node, next && next.parentNode === parent ? next : null);
+      if (parent) parent.insertBefore(node, next && next.parentNode === parent ? next : null);  // start/pause/stop were never in the dialog DOM
     };
     restore(ui.stage, 'stage'); restore(ui.status, 'status'); restore(ui.result, 'result');
     restore(ui.saveAgainBtn, 'save'); restore(ui.start, 'start'); restore(ui.pause, 'pause'); restore(ui.stop, 'stop');

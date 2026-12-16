@@ -2,9 +2,14 @@
 (() => {
 'use strict';
 const assets=new URL('./cad-assets/',document.currentScript.src);
+const pagedSvgUrl=new URL('svg-paged.mjs',document.currentScript.src);
 const moduleUrl=new URL('cadview/cadview.js',assets);
 const registry=globalThis.hmpVisualViewers??=new Map();
 const clampPx=x=>Number.isFinite(Number(x))?Math.max(0,Math.min(100,Number(x))):0;
+// Friendly CAD errors: our own sentences pass through; raw JS/worker/OPFS text becomes a plain message.
+const CAD_KNOWN=/^(This |No |Only |CAD modules need|DWG conversion failed|Empty DXF output|OPFS required|Unrecognized DWG header|LibreDWG could not convert)/;
+function cadError(e,format){if(e?.hmpFriendly)return e;const m=String(e?.message??e??'');const ok=m&&CAD_KNOWN.test(m)&&m.length<=400;const r=Error(ok?m:'This '+String(format||'CAD').toUpperCase()+' file could not be opened. It may be damaged or use a variant this viewer does not support.');r.hmpFriendly=true;r.cause=e;return r;}
+function cadStatus(m,format){return cadError(Error(String(m||'')),format).message;}
 let minPx=0;try{const x=localStorage.getItem('hmp.cad.minPx');if(x!==null)minPx=clampPx(x);}catch{}
 function setupGraphic(){const el=document.getElementById('cad-min-pixels');if(!el)return;el.value=String(minPx);el.addEventListener('change',()=>{minPx=clampPx(el.value);el.value=String(minPx);try{localStorage.setItem('hmp.cad.minPx',String(minPx));}catch{}window.dispatchEvent(new Event('hmp-cad-graphic-change'));});}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',setupGraphic,{once:true});else setupGraphic();
@@ -43,17 +48,19 @@ function convertDwg(file){
 }
 
 async function mountSvg(file,container){
+ // Files above 2 MB use the paged viewer (streamed index, per-view Blob slices); smaller files keep the whole-document path below.
+ if(file.size>2*1024*1024){try{const paged=await import(pagedSvgUrl.href);return await paged.mountPagedSvg(file,container,{makeSurface,controls,size});}catch(e){throw cadError(e,'svg');}}
  const {canvas,status}=makeSurface(container,file.name),ctx=canvas.getContext('2d');
  canvas.style.background='#fff';
  let observer,off,closed=false,scale=1,x=0,y=0,generation=0,raf=0,activeUrl=null;
  const cleanup=()=>{closed=true;generation++;observer?.disconnect();off?.();cancelAnimationFrame(raf);if(activeUrl)URL.revokeObjectURL(activeUrl);canvas.remove();status.remove();};
  try{
  const xml=new DOMParser().parseFromString(await file.text(),'image/svg+xml'),root=xml.documentElement;
- if(root.localName!=='svg'||root.namespaceURI!=='http://www.w3.org/2000/svg'||xml.querySelector('parsererror'))throw Error('Invalid SVG document.');
+ if(root.localName!=='svg'||root.namespaceURI!=='http://www.w3.org/2000/svg'||xml.querySelector('parsererror'))throw Error('This SVG file could not be read: it is not a valid SVG drawing.');
  const vb=(root.getAttribute('viewBox')||'').trim().split(/[\s,]+/).map(Number);
  const dim=(str,fallback)=>{const m=/^\s*(\d+(?:\.\d+)?(?:e[+-]?\d+)?)\s*(px|pt|pc|mm|cm|in)?\s*$/i.exec(str||'');if(!m)return fallback;return Number(m[1])*({pt:96/72,pc:16,mm:96/25.4,cm:96/2.54,in:96,px:1}[m[2]?.toLowerCase()]||1);};
  const W=dim(root.getAttribute('width'),vb.length===4&&vb[2]>0?vb[2]:300),H=dim(root.getAttribute('height'),vb.length===4&&vb[3]>0?vb[3]:150);
- if(!(W>0&&H>0&&Number.isFinite(W)&&Number.isFinite(H)))throw Error('Invalid SVG dimensions.');
+ if(!(W>0&&H>0&&Number.isFinite(W)&&Number.isFinite(H)))throw Error('This SVG file has no usable width or height.');
  root.setAttribute('width',String(W));root.setAttribute('height',String(H));root.setAttribute('x','0');root.setAttribute('y','0');
  // The original vector document remains nested at its native viewport. Only
  // the outer viewport is rasterized, at screen resolution, not source size.
@@ -78,11 +85,11 @@ async function mountSvg(file,container){
  function fit(){const {w,h}=size(canvas);scale=.95*Math.min(w/W,h/H);x=(w-W*scale)/2;y=(h-H*scale)/2;draw();}
  off=controls(canvas,{drag(dx,dy){x+=dx;y+=dy;draw();},zoom(p,f){const n=Math.max(1e-12,Math.min(1e12,scale*f));x=p[0]-(p[0]-x)*n/scale;y=p[1]-(p[1]-y)*n/scale;scale=n;draw();},fit});
  observer=new ResizeObserver(draw);observer.observe(canvas);fit();return cleanup;
- }catch(e){cleanup();throw e;}
+ }catch(e){cleanup();throw cadError(e,'svg');}
 }
 async function mountCad(file,container){
- const format=/\.(dxf|dwg|stl|obj|off|ply|3mf|gcode|nc|ngc)$/i.exec(file.name)[1].toLowerCase();
- if(location.protocol==='file:')throw Error('CAD modules need HTTP(S). Start a local static server (python -m http.server 8000) or use GitHub Pages.');
+ const format=((/\.(dxf|dwg|stl|obj|off|ply|3mf|gcode|nc|ngc)$/i.exec(file.name))||[])[1]?.toLowerCase()||'cad';
+ if(location.protocol==='file:')throw Error('CAD files can only be opened when this page is served from a web address (http or https), not from a local file.');
  const {canvas,status}=makeSurface(container,file.name);
  let cacheName=null,worker,observer,off,closed=false,resolveReady,rejectReady,ready=false,seq=0,raf=0,mode=0,meta,renderer,doc,vt,view,objects=[],projected=[],limited=false,paused=false,pauseButton=null,userMoved=false,latestMeta=null,stats=null,graphicOff=null,depthRenderer=null;
  const libPromise=!['dxf','dwg'].includes(format)?Promise.resolve(null):import(moduleUrl.href);
@@ -101,13 +108,13 @@ async function mountCad(file,container){
   if(m.type==='closed'){worker.terminate();return;}
   if(closed){m.bitmap?.close();return;}
   if(m.type==='depthFrame'){if(m.id!==seq){m.bitmap.close();return;}limited=false;stats=m;objects=m.objects;projected=objects.map(p=>({p,s:p.map(project)}));ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(m.bitmap,0,0,canvas.width,canvas.height);m.bitmap.close();canvas.dataset.cadDepth=m.backend+'-paged';canvas.dataset.cadDrawn=String(m.drawn);canvas.dataset.hmpSaveAsReady='true';info();return;}
-  if(m.type==='error'){if(!ready)rejectReady(Error(m.error));else status.textContent=m.error;return;}
+  if(m.type==='error'){if(!ready)rejectReady(cadError(Error(m.error),format));else status.textContent=cadStatus(m.error,format);return;}
   if(m.type==='progress'){status.textContent=m.text;return;}
   if(m.type==='ready'){resolveReady(m);return;}
   if(m.type==='indexed'){latestMeta=m;if(ready){Object.assign(meta,m,{doc:meta.doc});canvas.dataset.cadCount=String(meta.total);if(pauseButton)pauseButton.hidden=!meta.indexing;if(!userMoved)fit();else query();info();}return;}
   if(m.type==='frame'&&m.id===seq){limited=m.limited;stats=m;if(mode===2){doc.entities=m.entities;render2();}else{objects=m.objects;render3();}canvas.dataset.hmpSaveAsReady='true';info();}
  };
- worker.onerror=e=>{e.preventDefault();if(!ready)rejectReady(Error(e.message||'CAD worker could not start.'));else status.textContent=e.message||'CAD worker stopped.';};
+ worker.onerror=e=>{e.preventDefault();if(!ready)rejectReady(cadError(Error(e.message||'CAD worker could not start.'),format));else status.textContent=cadStatus(e.message||'CAD worker stopped.',format);};
  worker.postMessage({type:'open',format:directDwg?'dwg':format==='dwg'?'dxf':format,file:input.file,force3:!!input.solidInfo?.solidCount,solidGeometry:input.solidGeometry,solidInfo:input.solidInfo});
  meta=await initial;if(latestMeta)Object.assign(meta,latestMeta,{doc:meta.doc});cleanCache();ready=true;mode=meta.mode;
  canvas.dataset.cadMode=String(mode);canvas.dataset.cadCount=String(meta.total);canvas.dataset.cadStorage=meta.disk?'OPFS':'Blob';
@@ -149,7 +156,7 @@ async function mountCad(file,container){
   zoom(p,f){userMoved=true;if(mode===2)vt=lib.zoomAtPoint(vt,p[0],p[1],f,1e-12,1e12);else{const old=view.scale,n=Math.max(1e-12,Math.min(1e12,old*f));const k=1/old-1/n;view.center=plus(view.center,plus(mul(view.right,(p[0]-view.w/2)*k),mul(view.up,-(p[1]-view.h/2)*k)));view.scale=n;}change();},fit});
  const graphicsChanged=()=>{if(mode===3)change();};window.addEventListener('hmp-cad-graphic-change',graphicsChanged);graphicOff=()=>window.removeEventListener('hmp-cad-graphic-change',graphicsChanged);
  if(directDwg){pauseButton=document.createElement('button');pauseButton.textContent='Pause indexing';pauseButton.hidden=!meta.indexing;pauseButton.style.cssText='position:absolute;right:8px;top:8px;z-index:4';container.append(pauseButton);pauseButton.onclick=()=>{paused=!paused;worker.postMessage({type:paused?'pause':'resume'});pauseButton.textContent=paused?'Resume indexing':'Pause indexing';info();};}observer=new ResizeObserver(change);observer.observe(canvas);fit();info();return cleanup;
- }catch(e){cleanup();throw e;}
+ }catch(e){cleanup();throw cadError(e,format);}
 }
 registry.set('svg',mountSvg);for(const ext of ['stl','dxf','dwg','obj','off','ply','3mf','gcode','nc','ngc'])registry.set(ext,mountCad);
 })();

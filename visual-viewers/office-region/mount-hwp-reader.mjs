@@ -16,18 +16,18 @@ export function pageSvgSize(svg,limit=8*1024*1024){
  return {width:Math.ceil(w),height:Math.ceil(h),widthPt:w*.75,heightPt:h*.75};
 }
 export async function mountHwpReader(file,container,{mountPdf,signal,mountLargeHwpx=mountHwpxWindow,workerFactory=()=>new Worker(new URL('./rhwp-body-worker.mjs',import.meta.url),{type:'module'})}={}){
- if(/\.hwpx$/i.test(file.name))return mountLargeHwpx(file,container,{signal});
+ if(/\.hwpx$/i.test(file.name))return mountLargeHwpx(file,container,{signal}).catch(e=>{if(signal?.aborted||e?.name==='AbortError')throw e;console.debug('HWPX open',e);throw new Error('This HWPX file could not be read. It may be empty, damaged, or not a real HWPX document.')});
  if(!mountPdf){({mountPdfFile:mountPdf}=await import('../pdf-viewer.mjs'))}
  const root=document.createElement('section'),bar=document.createElement('div'),holder=document.createElement('div'),status=document.createElement('span');
  Object.assign(root.style,{display:'flex',flexDirection:'column',width:'100%',height:'100%',minHeight:'0',overflow:'hidden'});
  Object.assign(bar.style,{display:'flex',alignItems:'center',flexWrap:'wrap',gap:'6px',padding:'5px'});
  Object.assign(holder.style,{flex:'1 1 0',minHeight:'0',overflow:'hidden',position:'relative'});
  status.setAttribute('role','status');
- const button=t=>{const b=document.createElement('button');b.textContent=t;return b};
+ const button=t=>{const b=document.createElement('button');b.textContent=t;b.style.color='#111';return b};
  const isHwpx=/\.hwpx$/i.test(file.name),native=button('XML text (experimental)'),saved=button('Saved preview'),body=button('Document view'),region=button('Quick section view'),prev=button('Previous page'),next=button('Next page'),go=button('Go'),input=document.createElement('input');
- const zoom=document.createElement('select');zoom.setAttribute('aria-label','Zoom');for(const [v,t] of [['fit','Fit width'],['1','100%'],['1.5','150%'],['2','200%'],['3','300%']]){const o=document.createElement('option');o.value=v;o.textContent=t;zoom.append(o)}zoom.hidden=true;bar.append(zoom);
- const sectionInput=document.createElement('input'),sectionLabel=document.createElement('label');sectionInput.type='number';sectionInput.min='1';sectionInput.value='1';sectionInput.style.width='64px';sectionInput.setAttribute('aria-label','HWP section number');sectionLabel.textContent='Section';
- input.type='number';input.min='1';input.value='1';input.style.width='72px';input.setAttribute('aria-label','Original page number');
+ const zoom=document.createElement('select');zoom.setAttribute('aria-label','Zoom');zoom.style.color='#111';for(const [v,t] of [['fit','Fit width'],['1','100%'],['1.5','150%'],['2','200%'],['3','300%']]){const o=document.createElement('option');o.value=v;o.textContent=t;zoom.append(o)}zoom.hidden=true;bar.append(zoom);
+ const sectionInput=document.createElement('input'),sectionLabel=document.createElement('label');sectionInput.type='number';sectionInput.min='1';sectionInput.value='1';sectionInput.style.width='64px';sectionInput.style.color='#111';sectionInput.setAttribute('aria-label','HWP section number');sectionLabel.textContent='Section';
+ input.type='number';input.min='1';input.value='1';input.style.width='72px';input.style.color='#111';input.setAttribute('aria-label','Original page number');
  if(isHwpx)bar.append(native);bar.append(body,region,saved,prev,input,go,next,status);bar.insertBefore(sectionLabel,prev);bar.insertBefore(sectionInput,prev);root.append(bar,holder);container.append(root);
  // Dev2 document navigation is scroll-only. Keep the controls in the internal
  // state machine for compatibility, but never expose page/range navigation UI.

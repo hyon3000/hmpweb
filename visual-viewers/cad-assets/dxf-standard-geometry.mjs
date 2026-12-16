@@ -27,12 +27,22 @@ function* bulge(a,b,v){
  const dx=b[0]-a[0],dy=b[1]-a[1],k=(1-v*v)/(4*v),c=[(a[0]+b[0])/2-dy*k,(a[1]+b[1])/2+dx*k,a[2]],r=Math.hypot(a[0]-c[0],a[1]-c[1]),start=Math.atan2(a[1]-c[1],a[0]-c[0]),sweep=4*Math.atan(v);
  yield* sample(t=>[c[0]+r*Math.cos(t),c[1]+r*Math.sin(t),a[2]],start,start+sweep,Math.max(1,Math.ceil(Math.abs(sweep)/(Math.PI/64))));
 }
+function* polyface(e,note){
+ // Polyface mesh: VERTEX records without 71-74 are WCS vertices; face records list 1-based (signed) indices.
+ const verts=[],faces=[];for(const v of e.vertices||[]){if(v.faceIdx)faces.push(v.faceIdx);else verts.push([Number(v.x)||0,Number(v.y)||0,Number(v.z)||0]);}
+ let bad=0;
+ for(const idx of faces){const pts=idx.filter(n=>Number.isInteger(n)&&n!==0).map(n=>verts[Math.abs(n)-1]);
+  if(pts.length<3||pts.some(p=>!p||!p.every(Number.isFinite))){bad++;continue;}
+  for(let k=1;k+1<pts.length;k++)yield [pts[0],pts[k],pts[k+1]];}
+ if(bad)note('polyface face with invalid vertex index');
+}
 function* local(e,note){
  let basis;const f=p=>(basis??=ocs(xyz(e.extrusion??{z:1})))(p),th=e.thickness??0;
  if(th)note('thickness (center geometry only)');
  if(e.type==='LINE')yield [xyz(e.start),xyz(e.end)];
  else if(['3DFACE','SOLID','TRACE'].includes(e.type)){
-  const p=e.points.map(xyz).map(e.type==='3DFACE'?x=>x:f);yield [p[0],p[1],p[2]];
+  // SOLID/TRACE store corners in bow-tie order (1,2,4,3); 3DFACE stores polygon order. Reorder to polygon order first.
+  let p=e.points.map(xyz).map(e.type==='3DFACE'?x=>x:f);if(e.type!=='3DFACE'&&p.length===4)p=[p[0],p[1],p[3],p[2]];yield [p[0],p[1],p[2]];
   if(p[3].some((x,i)=>x!==p[2][i])&&p[3].some((x,i)=>x!==p[1][i]))yield [p[0],p[2],p[3]];
  }else if(['CIRCLE','ARC','ELLIPSE'].includes(e.type)){
   const ell=e.type==='ELLIPSE',c=xyz(e.center),a=ell?xyz(e.majorAxis):[e.radius,0,0],b=ell?mul(cross(norm(xyz(e.extrusion??{z:1})),a),e.minorRatio):[0,e.radius,0];
@@ -46,7 +56,8 @@ function* local(e,note){
   if(!k.every((x,i)=>Number.isFinite(x)&&(!i||x>=k[i-1]))||!w.every(Number.isFinite)||!ps.flat().every(Number.isFinite)||!ps.length||k.length!==ps.length+p+1){note('SPLINE without valid control net');return;}
   for(let i=p;i<ps.length;i++)if(k[i+1]>k[i])yield* sample(t=>nurbsPoint(ps,k,w,p,t),k[i],k[i+1],Math.max(8,4*p));
  }else if(['LWPOLYLINE','POLYLINE'].includes(e.type)){
-  if(e.flags& (16|64)){note('POLYLINE mesh topology');return;}
+  if(e.type==='POLYLINE'&&(e.flags&64)){yield* polyface(e,note);return;}
+  if(e.flags& 16){note('POLYLINE mesh topology');return;}
   if(e.flags&6)note('POLYLINE fitted topology');
   const vs=e.vertices||[],is3=e.type==='POLYLINE'&&e.is3d;
   if(e.constantWidth||vs.some(v=>v.startWidth||v.endWidth))note('POLYLINE width (centerline only)');

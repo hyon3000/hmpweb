@@ -131,7 +131,7 @@
     mark.replaceWith(wrap);
     if (!status.isConnected) dlg.append(status);
     take.disabled = false;
-    save.disabled = false;
+    save.disabled = true;  // Save needs a taken photo
 
     const ui = { source, device, deviceRow, format, quality, qualityOut, timer, full, num, stage, content, video, box, hint,
       warn, canvas, result, take, save, open, retake, status };
@@ -451,13 +451,14 @@
     c.height = cr.sh;
     c.getContext('2d').drawImage(v, cr.sx, cr.sy, cr.sw, cr.sh, 0, 0, cr.sw, cr.sh);
     S.hasPhoto = true;
+    S.ui.save.disabled = false;
     S.ui.result.hidden = false;
     const cropped = cr.sw !== v.videoWidth || cr.sh !== v.videoHeight;
     say('Photo taken: ' + cr.sw + ' x ' + cr.sh + ' pixels' + (cropped ? ' (cropped area)' : '') + '. Choose Save, Open in player or Retake.');
   }
   function clearPhoto() {
     S.hasPhoto = false;
-    if (S.ui) { S.ui.canvas.width = 0; S.ui.canvas.height = 0; S.ui.result.hidden = true; }
+    if (S.ui) { S.ui.save.disabled = true; S.ui.canvas.width = 0; S.ui.canvas.height = 0; S.ui.result.hidden = true; }
   }
   function retakePhoto() { clearPhoto(); return takePhoto(); }
 

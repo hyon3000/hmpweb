@@ -1399,6 +1399,11 @@ function parseVertices(tokens, i, vertices) {
             vertex.z = parseFloat(tag.value); break;
           case 70:
             vertex.flags = parseInt(tag.value,10); break;
+          case 71:
+          case 72:
+          case 73:
+          case 74:
+            (vertex.faceIdx ??= [])[tag.code - 71] = parseInt(tag.value, 10); break;
           case 42:
             vertex.bulge = parseFloat(tag.value);
             break;

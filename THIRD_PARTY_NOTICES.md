@@ -8,16 +8,19 @@ The visual viewers (PDF.js, LibreOffice WASM, CADView, UTIF.js, pako, LibreDWG) 
 
 ## Summary
 
+> Variant note (checked at HEAD c168c43): `index.html`, `index_dev.html` and `index_dev2.html` were byte-identical after the v195 promotion. Where this notice describes a difference between them, or cites line numbers for `index_dev*.html`, that text describes the older copies and is historical.
+
 | Component | Version | License (SPDX) | Location | Modified by HMP | Status |
 |---|---|---|---|---|---|
 | ONNX Runtime Web | 1.23.2 | MIT | `ort/` | No (per `ort/README.txt`) | Runtime-loaded; upstream ThirdPartyNotices UNVERIFIED |
 | ONNX Runtime Web (lyrics) | 1.31.0-dev.20260914-8d85527a0 | MIT | `assets/lyrics/` | No (per notes) | Version of the .mjs/.wasm UNVERIFIED on disk |
 | Transformers.js | 4.3.2 | Apache-2.0 | `assets/lyrics/transformers.min.js` | No (per notes) | Verified |
-| Dettato models and ONNX export | per Dettato | Apache-2.0 | root `*.onnx` | `transcriber-taps-gpu.onnx`: yes | Upstream NOTICE UNVERIFIED |
+| Dettato models and ONNX export | per Dettato | Apache-2.0 | not in repo tree; `transcriber-taps*.onnx`, `drums.onnx`, `grouper.onnx` are served from hmpweb_storage | `transcriber-taps-gpu.onnx`: yes | Upstream NOTICE UNVERIFIED |
 | Whisper large-v3-turbo | per OpenAI | MIT (code); weights license UNVERIFIED | fetched at run time | n/a | Weights not in repo |
 | HT-Demucs | htdemucs | MIT | `assets/demucs/` | Yes (fp16 re-export, 21 pieces) | Verified |
 | CHiAKi voicebank | v1.8 | CHiAKi terms (not an open-source license); vocoder Apache-2.0 | `assets/chiaki/` | Parts unmodified (per notes) | Terms obligations apply |
-| Embedded GM SoundFont | not stated | UNRESOLVED | embedded in `index*.html` | n/a | Redistribution rights unresolved |
+| General MIDI SoundFont `assets/gm.sf2` (TimGM6mb, Tim Brechbill) | GPL-2.0 | see `assets/TimGM6mb-LICENSE.txt` | `assets/gm.sf2` | n/a | Replaced the earlier bank (commit 9dd9c20) |
+| Bravura music font (score notation) | not stated in file; Copyright 2015 Steinberg Media Technologies GmbH | SIL OFL 1.1 (Reserved Font Name "Bravura") | `assets/fonts/Bravura.woff2`, licence `assets/fonts/Bravura-OFL.txt` | UNVERIFIED (not diffed against upstream) | OFL text on disk; see section below |
 | FFmpeg core (ffmpeg.wasm) | 0.12.10 (FFmpeg 5.1 series) | GPL-2.0-or-later | `ffmpeg/` (core); `ffmpeg/hmp-ffmpeg-module.js` (GPL glue); `hmp-ffmpeg-worker.js` (MIT OR Beerware stub) | Core: No (hashes match README). Glue: HMP-written | GPL module, see below |
 | LibreDWG (via libredwg-web) | 0.9.11 (per notes) | GPL-3.0 | `visual-viewers/cad-assets/libredwg/` | Adapter `dwg-to-dxf.js` is HMP code | GPL module, see below |
 | js-yaml | 4.1.0 (per notes) | MIT | not in repo | n/a | Not referenced by shipped HTML |
@@ -30,7 +33,7 @@ Maintainer's position: HMP's MIT OR Beerware code is not a derivative of the GPL
 
 ### FFmpeg core 0.12.10 (GPL-2.0-or-later)
 
-- **Files:** `ffmpeg/ffmpeg-core.js` (112,059 bytes), `ffmpeg/ffmpeg-core.wasm` (32,232,419 bytes), `ffmpeg/README.txt`. SHA-256 values in `ffmpeg/README.txt` match the files on disk: `ffmpeg-core.js` `b266ab5b…a37ac2b21`, `ffmpeg-core.wasm` `9f57947a…a8656d0a6b7b7`. The upstream npm package `@ffmpeg/core@0.12.10` is not on disk, so "unmodified" is UNVERIFIED beyond the hash match.
+- **Files:** `ffmpeg/ffmpeg-core.js` (112,059 bytes), `ffmpeg/ffmpeg-core.wasm` (32,232,419 bytes), `ffmpeg/README.txt`. SHA-256 values in `ffmpeg/README.txt` match the files on disk for `ffmpeg-core.js`; `ffmpeg-core.wasm` is not in this repository tree (removed in 17282ba and served from hmpweb_storage when hosted), so the hash match for the hosted copy is UNVERIFIED: `ffmpeg-core.js` `b266ab5b…a37ac2b21`, `ffmpeg-core.wasm` `9f57947a…a8656d0a6b7b7`. The upstream npm package `@ffmpeg/core@0.12.10` is not on disk, so "unmodified" is UNVERIFIED beyond the hash match.
   - `ffmpeg/hmp-ffmpeg-module.js` (205 lines, 11,277 bytes): HMP's own FFmpeg glue, not part of the upstream core. SPDX header `GPL-2.0-or-later`. It holds the calls to the core API (`createFFmpegCore`, `ff.FS`, `ff.exec`, WORKERFS, ffprobe, decode); `index.html` and `index_dev2.html` still contain an older copy of those calls (see Integration below). It is licensed GPL-2.0-or-later by HMP's maintainer. It is JavaScript shipped as-is, so the file itself is its corresponding source.
   - `hmp-ffmpeg-worker.js` (repo root, 5 lines): the worker entry stub. Its only statement is `importScripts('./ffmpeg/hmp-ffmpeg-module.js')`. It is HMP code under MIT OR Beerware, and the stub and the message API (the requests the page sends and the replies it reads) remain MIT OR Beerware.
 - **What the binary is (verified from strings):** built with `--enable-gpl` and `--enable-libx264`, `--enable-libx265`, plus `--enable-libmp3lame`, `--enable-libfribidi`, `--enable-libvpx`, `--enable-libtheora`, `--enable-libfreetype`, `--enable-libass`, `--enable-libwebp`, `--enable-libopus`, `--enable-libvorbis`, `--enable-libzimg`, `--enable-zlib`. libavformat is `Lavf59.27.100` (FFmpeg 5.1 series). No `--enable-nonfree` flag was found. The exact FFmpeg tag and the per-library versions are UNVERIFIED on disk.
@@ -112,13 +115,15 @@ HMP ships the parts of the official CHiAKi v1.8 `Chiaki.zip` that it needs for s
 - The bundled vocoder `chiaki_vocoder 2026.12.1` is Apache-2.0: [assets/chiaki/legal/vocoder/LICENSE](assets/chiaki/legal/vocoder/LICENSE) and [NOTICE.txt](assets/chiaki/legal/vocoder/NOTICE.txt). Its training data (VocalSet, CC BY 4.0; NIT SONG070 F001, CC BY 3.0) is not redistributed.
 - Source archive: `Chiaki.zip` v1.8, SHA-256 `ff2579d02554d253ee95b4e53d16a0918d82afeed23ad35b7a0ea904c8b9c89e` (as documented; the archive itself is not on disk, so UNVERIFIED here).
 
-### Embedded General MIDI SoundFont — `gm.sf2` (redistribution UNRESOLVED)
+### Bravura music font — `assets/fonts/Bravura.woff2` (SIL OFL 1.1)
 
-The player includes an SF2 bank inherited from the original HMP. It is embedded as base64 in `index.html` (`embeddedAssets` key `assets/gm.sf2`, line 107; `index_dev.html` line 107; `index_dev2.html` line 122). There is no `gm.sf2` file in the repo.
+- **Copyright:** Copyright © 2015, Steinberg Media Technologies GmbH, with Reserved Font Name "Bravura". Licence: SIL Open Font License 1.1, full text in [assets/fonts/Bravura-OFL.txt](assets/fonts/Bravura-OFL.txt). Keep that file with any redistribution.
+- **Use in HMP:** loaded as the `HMP Bravura` FontFace for score notation (`__hmpScoreFontURL` in `index*.html`), with a vector-glyph fallback.
+- **Modified:** UNVERIFIED (not diffed against the upstream release). OFL 1.1 does not allow a modified version to use the Reserved Font Name "Bravura".
 
-Verified from the decoded bytes (3,245,590 bytes, RIFF/sfbk, SF 2.01): INFO chunk `INAM` = `gm`, `ISFT` = `Virtual Sampler`, `isng` = `E-mu 10K1`. No `ICOP`, `ICMT`, `IENG` or `ICRD` field was found. This metadata is not proof of ownership or a redistribution license.
+### General MIDI SoundFont — `assets/gm.sf2` (TimGM6mb)
 
-**Unresolved:** the original sample provenance and redistribution permission have not been established. HMP's own license (MIT OR Beerware, see [license](license)) does not establish rights to these samples. Confirm those rights with the owner, or replace the embedded bank with a verified redistributable SoundFont before distributing the HTML publicly. If replaced, include the replacement bank's full license and required attribution.
+The default bank is TimGM6mb by Tim Brechbill, distributed under GPL-2.0 (full text and notice: [assets/TimGM6mb-LICENSE.txt](assets/TimGM6mb-LICENSE.txt)). It replaced the earlier bank of unknown provenance in commit 9dd9c20. It is a separate data asset and keeps its own license; keep the license file with any copy. Whether the old bank still exists inside any `index*.html` `embeddedAssets` copy should be re-checked.
 
 ### Transformers.js 4.3.2 and Whisper large-v3-turbo (lyrics, optional)
 
@@ -153,7 +158,7 @@ See [visual-viewers/THIRD_PARTY_NOTICES.md](visual-viewers/THIRD_PARTY_NOTICES.m
 
 Copyright (c) 2025-2026 Edward Kim. License: MIT. Text: [visual-viewers/vendor/rhwp/LICENSE](visual-viewers/vendor/rhwp/LICENSE) (verified on disk: copyright line and MIT text).
 
-- **Files:** `visual-viewers/vendor/rhwp/`: `rhwp.js`, `rhwp_bg.wasm` (11,821,756 bytes), `rhwp.d.ts`, `rhwp_bg.wasm.d.ts`, `README.md`, `LICENSE`, `package.json` (name `@rhwp/core`, version 0.8.7, license MIT), `HMP-UPSTREAM.json` (tarball SHA-256 `30e8a17400583570afec9169baeef3f0785e023e2a51344ed44eb8539a60e6a6`).
+- **Files:** `visual-viewers/vendor/rhwp/`: `rhwp.js`, `rhwp_bg.wasm` (11,821,756 bytes; not in this repository tree since 17282ba, served from hmpweb_storage when hosted), `rhwp.d.ts`, `rhwp_bg.wasm.d.ts`, `README.md`, `LICENSE`, `package.json` (name `@rhwp/core`, version 0.8.7, license MIT), `HMP-UPSTREAM.json` (tarball SHA-256 `30e8a17400583570afec9169baeef3f0785e023e2a51344ed44eb8539a60e6a6`).
 - **Upstream:** [edwardkim/rhwp](https://github.com/edwardkim/rhwp) and npm [@rhwp/core](https://www.npmjs.com/package/@rhwp/core). The npm integrity check of the tarball was done against the registry by the maintainer; the tarball is not on disk, so it was not re-run here.
 - **Modified by HMP:** none, per the maintainer. **UNVERIFIED** against the upstream tarball, because the tarball is not on disk and `HMP-UPSTREAM.json` records only the tarball hash.
 - **Use in HMP:** optional and same-origin only. `visual-viewers/office-region/rhwp-body-worker.mjs` loads `../vendor/rhwp/rhwp.js` and `rhwp_bg.wasm` inside a Worker. `mount-hwp-reader.mjs` automatically tries it for small files when applicable (HWPX saved-layout fallback, HWP body), and permits explicit body selection. Worker-local OffscreenCanvas compatibility adapter; vendor bytes unchanged.
@@ -166,7 +171,6 @@ Copyright (c) 2025-2026 Edward Kim. License: MIT. Text: [visual-viewers/vendor/r
 
 - Keep the root [license](license), the texts in [licenses/](licenses/) and each component's license text with the release.
 - GPL modules: keep the GPL-2.0 and GPL-3.0 texts, and provide the corresponding source or written offer described above, including for the FFmpeg core and LibreDWG.
-- Resolve the embedded SoundFont's redistribution rights; do not assume the HMP license covers it.
 - Include the exact ONNX Runtime ThirdPartyNotices (1.23.2 and 1.31.0-dev) and the Dettato / ONNX export NOTICE files.
 - CHiAKi: keep the credit and version line and the terms link in the work or its documentation. If a paid work embeds the voicebank, send the voice@chiaki.ch notice.
 - Keep the FFmpeg codec fallback's embedded-asset map free of `ffmpeg/core.*` entries, so the GPL core stays a separate file.

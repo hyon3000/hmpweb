@@ -291,7 +291,7 @@
                 info.textContent = `${file.name} · ${surface.naturalWidth.toLocaleString()}×${surface.naturalHeight.toLocaleString()} · ${file.size.toLocaleString()} bytes`;
             } catch {
                 signal.throwIfAborted();
-                throw new Error('Could not decode the image: the browser may not support this codec, or the file may be damaged.');
+                throw Object.assign(new Error('Could not decode the image: the browser may not support this codec, or the file may be damaged.'),{hmpFriendly:true});
             }
             signal.throwIfAborted();
         }

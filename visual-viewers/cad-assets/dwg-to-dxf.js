@@ -7,7 +7,7 @@ self.onmessage=async({data})=>{
  try{
   const file=data instanceof Blob?data:new Blob([data]);
   const signature=new TextDecoder().decode(await file.slice(0,6).arrayBuffer());
-  if(!/^(?:AC\d{4}|MC0\.0)$/.test(signature))throw Error('Unrecognized DWG header.');
+  if(!/^(?:AC\d{4}|MC0\.0)$/.test(signature))throw Error('This file is not a DWG drawing: its header is not recognized.');
   const directory=new URL('./libredwg/wasm/',import.meta.url).href.slice(0,-1);
   l=await LibreDwg.create(directory);const native=l.wasmInstance,FS=native.FS;
   io=await createDwgIO(FS,file);
@@ -36,7 +36,7 @@ self.onmessage=async({data})=>{
   // The legacy native API performs a second decode internally, but the first
   // Dwg_Data has already been freed. Input and output remain disk-backed.
   const error=native.dwg_write_dxf('/hmp-input.dwg','/hmp-output.dxf');
-  if(error)throw Error('LibreDWG could not convert this drawing ('+signature+', '+error+').');
+  if(error)throw Error('This DWG drawing could not be converted (version '+signature+', error '+error+'). It may be damaged or from an unsupported version.');
   const solidGeometry=await io.solidResult();const dxf=await io.result();if(!dxf.size)throw Error('Empty DXF output');
   keep=true;
   self.postMessage({dxf,cacheName:io.name,disk:io.disk,solidGeometry,solidInfo:{solidCount,decoded,approx,faces,faceTotal,fittedFaces,fittedEdges,maxFitTolerance,unknownProfileFaces,failed,surfaceStats}});

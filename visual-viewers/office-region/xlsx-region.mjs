@@ -182,5 +182,5 @@ export async function readRegion(file,region,{sheetPart='xl/worksheets/sheet1.xm
     }});check(!needed.size,'Shared strings missing');
   }
   let expandedChars=0;
-  return cells.map(c=>{const value=c.type==='s'?shared.get(c.id):c.type==='inlineStr'?c.text:c.v;expandedChars+=value.length;check(expandedChars<=2*1024*1024,'Expanded visible cell text budget exceeded');return {row:c.r,col:c.c,value,type:c.type}});
+  return cells.map(c=>{const value=c.type==='s'?shared.get(c.id):c.type==='inlineStr'?c.text:(c.v!=null&&(!c.type||c.type==='n')&&String(c.v).length>15&&Number.isFinite(Number(c.v))&&!Number.isInteger(Number(c.v))?String(Number(Number(c.v).toPrecision(15))):c.v);expandedChars+=value.length;check(expandedChars<=2*1024*1024,'Expanded visible cell text budget exceeded');return {row:c.r,col:c.c,value,type:c.type}});
 }

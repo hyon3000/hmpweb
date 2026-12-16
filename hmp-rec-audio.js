@@ -561,10 +561,26 @@
     }
   }
 
-  function encodeMp3File(file, outputHandle, sink) {
+  // FFmpeg core fetched on the page (CORS, storage-hosted on the deployed site) and SHA-256 checked, then handed to the
+  // worker as Blobs. A worker importScripts() of the storage host is blocked by the page's cross-origin isolation.
+  async function ffmpegCoreBlobs() {
+    const get = async (path, type, sha) => {
+      const r = globalThis.hmpFetchAsset ? await hmpFetchAsset(path) : await fetch(globalThis.hmpAssetUrl ? hmpAssetUrl(path) : new URL(path, document.baseURI));
+      if (!r.ok) throw Error('FFmpeg file unavailable: ' + path);
+      const bytes = await r.arrayBuffer();
+      const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(x => x.toString(16).padStart(2, '0')).join('');
+      if (digest !== sha) throw Error('FFmpeg file integrity check failed: ' + path);
+      return new Blob([bytes], { type });
+    };
+    return {
+      js: await get('ffmpeg/ffmpeg-core.js', 'text/javascript', 'b266ab5b952555881dd6310663986994a182acb2b7ff25cf10a25f7a37ac2b21'),
+      wasm: await get('ffmpeg/ffmpeg-core.wasm', 'application/wasm', '9f57947a5bd530d8f00c5b3f2cb2a3492faa7e5d823315342d6a8656d0a6b7b7'),
+    };
+  }
+  async function encodeMp3File(file, outputHandle, sink) {
+    const core = await ffmpegCoreBlobs();
     return new Promise((resolve, reject) => {
       const workerUrl = new URL('hmp-ffmpeg-worker.js', document.baseURI);
-      const coreUrl = new URL('ffmpeg/ffmpeg-core.js', document.baseURI).href;
       const worker = new Worker(workerUrl);
       let settled = false;
       const finish = (err, value) => {
@@ -593,7 +609,7 @@
           finish(null, m.size);
         })().catch(err => finish(err));
       };
-      worker.postMessage({ id: 1, op: 'encode-mp3', file, outputHandle, coreURL: coreUrl });
+      worker.postMessage({ id: 1, op: 'encode-mp3', file, outputHandle, core });
     });
   }
 

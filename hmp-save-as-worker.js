@@ -5,6 +5,7 @@
  */
 'use strict';
 importScripts('./hmp-media-save-fx.js');
+importScripts('./hmp-convert-av.js');
 
 // This worker owns the verified Emscripten core. Its host resize routine calls
 // Memory.grow, so reject growth before the dedicated FFmpeg heap exceeds 512 MiB.
@@ -52,6 +53,7 @@ const specs = {
         tif: ['image/tiff', 'image2', '-c:v', 'tiff', '-pix_fmt', 'rgba'],
     },
 };
+HMPConvertAV.extend(specs);
 const maps = {
     audio: ['-map', '0:a:0', '-vn'],
     video: ['-map', '0:V:0', '-map', '0:a:0?', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-pix_fmt', 'yuv420p'],
@@ -103,6 +105,7 @@ function attachDiskFile(FS, path, access, recordFailure) {
 }
 
 async function encode({ file, kind, ext, core, target, effects, reverseTargets }) {
+    if (kind === 'video' && HMPConvertAV.audioOnly(ext)) kind = 'audio'; // video -> sound only
     if (!Object.hasOwn(specs, kind) || !Object.hasOwn(specs[kind], ext)) throw Error('Unsupported export format. Choose WAV, MP3, AVI, MP4 or WebM as appropriate.');
     let [type, muxer, ...codec] = specs[kind][ext];
     const output = '/export.' + ext, disk = kind !== 'image';
@@ -202,7 +205,9 @@ async function encode({ file, kind, ext, core, target, effects, reverseTargets }
             access = await target.createSyncAccessHandle();access.truncate(0);
             attachDiskFile(FS, output, access, error => { diskError ??= error; });
         }
-        self.postMessage({ stage: 'Encoding .' + ext + ' locally…' });
+        self.postMessage({ stage: 'Converting to .' + ext + ' (saved to disk as it goes)…' });
+        ff.setProgress(({ progress }) => { if (Number.isFinite(progress) && progress >= 0 && progress <= 1) self.postMessage({ progress }); });
+        { const f = HMPConvertAV.finish(ext, mapping, codec, timing); mapping = f.mapping; codec = f.codec; timing = f.timing; }
         run('exec',[...common,...inputs,...mapping,'-sn','-dn',...codec,...timing,'-threads','1','-f',muxer,output]);
         if (disk) {
             const size=access.getSize();if(!size)throw Error('Encoder produced an empty export.');
@@ -218,5 +223,5 @@ async function encode({ file, kind, ext, core, target, effects, reverseTargets }
 }
 
 self.onmessage = ({ data }) => {
-    encode(data).catch(error => self.postMessage({ error: String(error?.message || error) }));
+    encode(data).catch(error => self.postMessage({ error: HMPConvertAV.friendly(String(error?.message || error)) }));
 };

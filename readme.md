@@ -163,7 +163,7 @@ Repository layout:
 
 ```text
 hmpweb/
-├── index.html               the app: a single page with the MIDI engine and a default SoundFont embedded
+├── index.html               the app: a single page with the MIDI engine; the default SoundFont is assets/gm.sf2
 ├── hmp-*.js                 app modules: workers, recorders, media editor, segmented media, MIDI
 ├── hmp-coi-sw.js            service worker that adds isolation headers on static hosts
 ├── visual-viewers/          document, image, CAD and KiCad viewers; vendor/ holds PDF.js, rHWP, LibreOffice files
@@ -204,8 +204,8 @@ Keep the GPL texts with any copy of HMP, and provide the corresponding source or
 | [pako](https://github.com/nodeca/pako) 1.0.11 | Decompression | MIT and zlib |
 | Bravura (Steinberg), `assets/fonts/` | Score music font | SIL OFL 1.1 |
 | Liberation Sans (PDF.js standard fonts) | PDF fallback font | GPL-2.0 with font exception |
-| Embedded General MIDI SoundFont (`gm.sf2`), from the original HMP | Default sound | Redistribution rights not yet established |
+| General MIDI SoundFont `assets/gm.sf2` (TimGM6mb, Tim Brechbill) | Default sound | GPL-2.0 ([assets/TimGM6mb-LICENSE.txt](assets/TimGM6mb-LICENSE.txt)) |
 
-**Open item:** the redistribution rights of the embedded SoundFont are unresolved. Confirm them, or replace the bank with a verified redistributable SoundFont, before distributing HMP Web publicly.
+**SoundFont:** the default bank is TimGM6mb (GPL-2.0), a separate data asset that keeps its own license; keep its license file with any copy.
 
 **Developed by hyon3000.** Issues and questions: [GitHub Issues](https://github.com/hyon3000/hmpweb/issues).

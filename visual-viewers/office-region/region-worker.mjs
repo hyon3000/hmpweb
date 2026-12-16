@@ -9,7 +9,7 @@ let active=null,sessionFile=null,sessionId=null,prefix=null;
 async function renderPreview(kind,result,v){
  const {x,y,w,h,scale=1}=v,pw=Math.ceil(w*scale),ph=Math.ceil(h*scale);
  if(![x,y,w,h,scale].every(Number.isFinite)||x<0||y<0||w<=0||h<=0||scale<=0||pw>4096||ph>4096||pw*ph>4194304)throw new Error('Viewport budget');
- const canvas=new OffscreenCanvas(pw,ph),ctx=canvas.getContext('2d',{alpha:false});
+ let outH=ph;const canvas=new OffscreenCanvas(pw,ph),ctx=canvas.getContext('2d',{alpha:false});
  try{
   ctx.fillStyle='white';ctx.fillRect(0,0,pw,ph);ctx.scale(scale,scale);ctx.translate(-x,-y);
   ctx.fillStyle='#111';ctx.font='14px sans-serif';ctx.textBaseline='top';
@@ -47,18 +47,25 @@ async function renderPreview(kind,result,v){
    }
   }else{
    // Logical paragraph preview only: never label these blocks as original pages.
-   let top=8;
-   for(const para of result.paragraphs){
-    ctx.fillStyle='#666';ctx.fillText(String(para.number),8,top);ctx.fillStyle='#111';
-    for(const text of para.text.split('\n')){
-     let line='';for(const ch of text){if(ctx.measureText(line+ch).width>Math.max(20,w-56)&&line){ctx.fillText(line,48,top);top+=18;line='';if(top>=h)break}line+=ch}
-     if(top>=h)break;ctx.fillText(line,48,top);top+=18;
-    }
-    top+=6;if(top>=h)break;
+   // Words wrap at spaces (a character split only for a word wider than the line). The block grows to fit its
+   // paragraphs up to the canvas budget; text past that limit is marked, never silently dropped.
+   const maxW=Math.max(20,w-56),blocks=[];
+   const wrap=text=>{const out=[];let line='';for(const tok of text.match(/\S+\s*|\s+/g)??['']){if(ctx.measureText(line+tok).width<=maxW){line+=tok;continue}if(line.trim()){out.push(line.trimEnd());line=''}if(ctx.measureText(tok).width<=maxW){line=tok;continue}for(const ch of tok){if(line&&ctx.measureText(line+ch).width>maxW){out.push(line);line=''}line+=ch}}out.push(line.trimEnd());return out};
+   for(const para of result.paragraphs){const rows=[];for(const text of para.text.split('\n'))rows.push(...wrap(text));blocks.push({num:para.number,rows})}
+   let need=8;for(const b of blocks)need+=b.rows.length*18+6;
+   const H=Math.min(4096,Math.max(ph,Math.ceil(need)+8));
+   canvas.height=H;ctx.setTransform(scale,0,0,scale,0,0);ctx.fillStyle='white';ctx.fillRect(0,0,pw,H);ctx.fillStyle='#111';ctx.font='14px sans-serif';ctx.textBaseline='top';
+   let top=8,clipped=false;
+   outer:for(const b of blocks){
+    ctx.fillStyle='#666';ctx.fillText(String(b.num),8,top);ctx.fillStyle='#111';
+    for(const line of b.rows){if(top+18>H){clipped=true;break outer}ctx.fillText(line,48,top);top+=18}
+    top+=6;
    }
+   if(clipped){ctx.fillStyle='#666';ctx.fillText('More text in this block is not shown in this preview.',48,H-24)}
+   outH=H;
   }
   const jpg=await canvas.convertToBlob({type:'image/jpeg',quality:.92});
-  return jpegPdf(new Uint8Array(await jpg.arrayBuffer()),pw,ph,w*.75,h*.75);
+  return jpegPdf(new Uint8Array(await jpg.arrayBuffer()),pw,outH,w*.75,outH/scale*.75);
  }finally{canvas.width=canvas.height=1}
 }
 self.onmessage=async ({data})=>{

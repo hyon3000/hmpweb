@@ -15,7 +15,7 @@ export function mountHmpPdfReader(container, {viewerUrl = DEFAULT_VIEWER.href} =
   Object.assign(frame.style, {display:'block', border:'0', flex:'1 1 0', width:'100%', minHeight:'0', minWidth:'0', background:'#fff', pointerEvents:'auto'});
   frame.allowFullscreen = true;
   let destroyed = false, currentFile = null, sequence = 0, speechToken=0;
-  function button(text, action) { const el=document.createElement('button'); el.type='button'; el.textContent=text; el.addEventListener('click',()=>Promise.resolve().then(action).catch(report)); bar.append(el); return el; }
+  function button(text, action) { const el=document.createElement('button'); el.type='button'; el.textContent=text; el.style.color='#111'; el.addEventListener('click',()=>Promise.resolve().then(action).catch(report)); bar.append(el); return el; }
   function report(error) { status.textContent=String(error?.message || error); }
   button('Open PDF',()=>picker.click());
   button('Save original',()=>{const file=frame.contentWindow?.HMPPdfBridge?.getFile();if(!file) return; const href=URL.createObjectURL(file);const a=document.createElement('a');a.href=href;a.download=file.name||'document.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(href),60000);});
@@ -73,8 +73,8 @@ export async function mountPdfFile(file, container, {signal}={}) {
       const doc=frame?.contentDocument,app=frame?.contentWindow?.PDFViewerApplication;
       if(!doc)return;
       if(app?.pdfViewer)try{app.pdfViewer.scrollMode=0;}catch{}
-      let style=doc.getElementById('hmpContinuousPdfControls');
-      if(!style){style=doc.createElement('style');style.id='hmpContinuousPdfControls';style.textContent='#previous,#next,#firstPage,#lastPage,#pageNumber,#pageNumberLabel,#secondaryToolbarToggle,#secondaryToolbar{display:none!important}';doc.head.append(style)}
+      // The viewer CSP (style-src 'self') blocks injected <style> elements, so hide the controls through the CSSOM.
+      for(const id of ['previous','next','firstPage','lastPage','pageNumber','pageNumberLabel','secondaryToolbarToggle','secondaryToolbar']){const el=doc.getElementById(id);if(el)el.style.setProperty('display','none','important');}
     }catch{}
   };
   frame?.addEventListener('load',hideNavigation);
@@ -246,4 +246,9 @@ export async function mountOfficeFile(file,container,{signal}={}) {
 export async function mountDocumentFile(file,container,options) {
   return extension(file)==='pdf'?mountPdfFile(file,container,options):mountOfficeFile(file,container,options);
 }
-for(const ext of officeExtensions) globalThis.hmpVisualViewers.set(ext,mountOfficeFile);
+// Types with no renderer are left unregistered so the router reports them as unsupported; text-like types get text mounts from the page.
+const officeNoRenderer=new Set('wps wpd xlsb odg otg fodg vsd vsdx pub txt csv tsv rtf html htm'.split(' '));
+for(const ext of officeExtensions) if(!officeNoRenderer.has(ext)) globalThis.hmpVisualViewers.set(ext,mountOfficeFile);
+// RTF and HTML are shown as plain text (never executed); the bounded text reader handles both.
+const textOnlyMount=async(file,container,opts)=>(await import('./office-region/mount-text-region.mjs')).mountTextRegion(file,container,opts);
+for(const ext of ['rtf','html']) globalThis.hmpVisualViewers.set(ext,textOnlyMount);

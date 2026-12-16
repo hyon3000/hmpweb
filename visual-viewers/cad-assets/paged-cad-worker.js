@@ -26,8 +26,8 @@ async function stl(file){
  if(h.byteLength===84&&84+count*50===file.size){
    for(let i=0;i<count;i+=CHUNK){const start=84+i*50,end=84+Math.min(count,i+CHUNK)*50;const b=empty(), a=stlChunk(await file.slice(start,end).arrayBuffer());for(const o of a)for(const p of o.p){extend(b,p);extend(bounds,p);}if(a.length){pages.push({b,start,end});total+=a.length;}if(closed)return;}
  }else{
-   const reader=file.stream().pipeThrough(new TextDecoderStream()).getReader();let tail='', verts=[], a=[],b=empty();
-   while(true){const {value,done}=await reader.read();const text=tail+(value||'');const lines=text.split(/\r?\n/);tail=done?'':lines.pop();for(const line of lines){const m=/^\s*vertex\s+(\S+)\s+(\S+)\s+(\S+)/i.exec(line);if(!m)continue;const p=m.slice(1).map(Number);if(!valid(p))continue;verts.push(p);if(verts.length===3){a.push({p:verts});for(const v of verts){extend(b,v);extend(bounds,v);}verts=[];if(a.length>=CHUNK){await store(a,b);a=[];b=empty();}}}if(done)break;}await store(a,b);
+   const reader=file.stream().pipeThrough(new TextDecoderStream()).getReader();let tail='', verts=[], bad=false, a=[],b=empty();const facetDone=async()=>{if(verts.length===3&&!bad){a.push({p:verts});for(const v of verts){extend(b,v);extend(bounds,v);}if(a.length>=CHUNK){await store(a,b);a=[];b=empty();}}verts=[];bad=false;};
+   while(true){const {value,done}=await reader.read();const text=tail+(value||'');const lines=text.split(/\r?\n/);tail=done?'':lines.pop();for(const line of lines){if(/^\s*(?:end)?facet\b/i.test(line)){await facetDone();continue;}if(!/^\s*vertex\b/i.test(line))continue;const m=/^\s*vertex\s+(\S+)\s+(\S+)\s+(\S+)/i.exec(line),p=m?m.slice(1).map(Number):null;if(!p||!valid(p)||verts.length>=3)bad=true;else verts.push(p);}if(done)break;}await facetDone();await store(a,b);
  }
 }
 function points(e){return [e.start,e.end,e.center,e.position,e.insertionPoint,e.insertPoint,e.majorAxis,...(e.vertices||[]),...(e.points||[]),...(e.controlPoints||[]),...(e.fitPoints||[])].filter(p=>p&&typeof p.x==='number');}
@@ -59,7 +59,7 @@ async function dxf(file,force3=false,solidGeometry=null,solidInfo=null){
    const idx=new SpatialIndex();idx.build(parsed.entities,doc);
    const entries=parsed.entities.map((e,i)=>({e,b:idx.getEntityBBox(i)})).filter(x=>x.e.visible!==false&&!x.e.paperSpace&&x.e.color>=0&&!doc.layers.get(x.e.layer)?.isOff&&!doc.layers.get(x.e.layer)?.isFrozen);
    entries.sort((a,b)=>(a.b?.minX||0)-(b.b?.minX||0)||(a.b?.minY||0)-(b.b?.minY||0));
-   for(const x of entries){if(!x.b){unsupported++;continue;}const bb=x.b;extend(b,[bb.minX,bb.minY,0]);extend(b,[bb.maxX,bb.maxY,0]);extend(bounds,[bb.minX,bb.minY,0]);extend(bounds,[bb.maxX,bb.maxY,0]);a.push(x);if(a.length>=CHUNK)await flush();}
+   for(const x of entries){const bb=x.b;if(!bb||![bb.minX,bb.minY,bb.maxX,bb.maxY].every(Number.isFinite)){unsupported++;continue;}extend(b,[bb.minX,bb.minY,0]);extend(b,[bb.maxX,bb.maxY,0]);extend(bounds,[bb.minX,bb.minY,0]);extend(bounds,[bb.maxX,bb.maxY,0]);a.push(x);if(a.length>=CHUNK)await flush();}
    // Keep pages spatially local instead of combining distant batch ranges.
    await flush();idx.clear();
   }
@@ -99,6 +99,6 @@ self.onmessage=async({data:m})=>{try{
    if(closed){await mesh.scratch.close();mesh=null;return;}mode=3;total=mesh.index.total;bounds=mesh.index.bounds;postMessage({type:'ready',mode,bounds,total,unsupported:mesh.paper||0,partial:!!mesh.paper,disk:true,doc:null});return;
   }catch(e){if(!(e instanceof UnsupportedMesh))throw e;}
  }
- await disk();if(m.format==='stl')await stl(m.file);else if(['obj','off','ply','gcode','nc','ngc'].includes(m.format))await extra(m.file,m.format);else await dxf(m.file,m.force3,m.solidGeometry,m.solidInfo);if(!total)throw Error('No supported geometry. ACIS solids and proprietary objects may require tessellation.');postMessage({type:'ready',mode,bounds,total,unsupported,partial:unsupported>0||!!m.solidInfo?.solidCount,disk:!!dir,doc:mode===2?doc:null});}
+ await disk();if(m.format==='stl')await stl(m.file);else if(['obj','off','ply','gcode','nc','ngc'].includes(m.format))await extra(m.file,m.format);else await dxf(m.file,m.force3,m.solidGeometry,m.solidInfo);if(!total)throw Error(inputFormat==='dxf'?'No drawable geometry was found in this DXF file. Text, hatches, dimensions and ACIS solids are not drawn by this viewer.':'No drawable geometry was found in this file.');postMessage({type:'ready',mode,bounds,total,unsupported,partial:unsupported>0||!!m.solidInfo?.solidCount,disk:!!dir,doc:mode===2?doc:null});}
  if(m.type==='view'){pending=m;void drain();}
  }catch(e){postMessage({type:'error',error:e.message||String(e)});}};

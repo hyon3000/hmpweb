@@ -1,6 +1,8 @@
 // Narrow-scope virtual static asset server. No document requests or uploads.
 const version='v0.2.0';
 const base=new URL('./',self.location.href);
+// Hosted pages pass ?storage=<hmpweb_storage office-wasm folder>: used only when a bin/*.gz is missing from the Pages build.
+const storageBase=new URL(self.location.href).searchParams.get('storage');
 const types={'soffice.js':'text/javascript','soffice.wasm':'application/wasm','soffice.data':'application/octet-stream','soffice.data.js.metadata':'application/json'};
 // Same cross-origin-isolation headers as hmp-coi-sw.js: this SW has the more specific scope, so
 // without them engine.html would be blocked by the page's COEP and conversion would hang.
@@ -31,6 +33,7 @@ self.addEventListener('fetch',event=>{
     try{cache=await caches.open('hmp-office-wasm-'+base.pathname+'-'+version);response=await cache.match(asset);}catch{}
     if(!response){
       response=await fetch(asset);
+      if(!response.ok&&storageBase)response=await fetch(new URL('bin/'+name+'.gz',storageBase));
       if(!response.ok||!response.body)throw new Error('Missing Office asset: '+name);
       if(cache){const copy=response.clone();event.waitUntil(cache.put(asset,copy).catch(()=>{}));}
     }

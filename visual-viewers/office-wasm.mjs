@@ -2,7 +2,9 @@
 import { validateFullPdfInput, FULL_PDF_BLOCK_SIZE } from './document-pdf-budget.mjs';
 import { receiveOfficePdf } from './office-pdf-chunks.mjs';
 import { inspectStagedPdf } from './staged-pdf-inspection.mjs';
-const engineBase = location.protocol==='file:' ? new URL('./vendor/office-wasm/', import.meta.url) : new URL('https://raw.githubusercontent.com/hyon3000/hmpweb_storage/main/visual-viewers/vendor/office-wasm/');
+// Same-origin engine: a service worker can only be registered for a same-origin script. Only the large bin/*.gz are read from hmpweb_storage (by the worker).
+const engineBase = new URL('./vendor/office-wasm/', import.meta.url);
+const OFFICE_STORAGE_BASE = location.protocol==='file:' ? null : 'https://raw.githubusercontent.com/hyon3000/hmpweb_storage/main/visual-viewers/vendor/office-wasm/';
 const pdfBase = new URL('./vendor/pdfjs/build/', import.meta.url);
 const version = 'v0.2.0';
 // Explicit small-document compatibility limit; large inputs use region engines.
@@ -30,7 +32,8 @@ async function prepare() {
   if(!manifest.ok)throw new Error('The Office viewer files are not installed.');
   const data=await manifest.json();
   if(data.version!==version)throw new Error('The Office viewer is out of date. Please reload the page.');
-  const reg=await navigator.serviceWorker.register(new URL('office-assets-sw.js',engineBase),{scope:engineBase.href,updateViaCache:'none'});
+  const swURL=new URL('office-assets-sw.js',engineBase);if(OFFICE_STORAGE_BASE)swURL.searchParams.set('storage',OFFICE_STORAGE_BASE);
+  const reg=await navigator.serviceWorker.register(swURL,{scope:engineBase.href,updateViaCache:'none'});
   // navigator.serviceWorker.ready refers to the parent scope, not this engine scope.
   const until=Date.now()+30000;
   while(!reg.active || reg.active.state!=='activated') {
@@ -75,7 +78,7 @@ function run(file,filter,signal,{fullPdf=false,write}={}) {
           const args=['--headless','--norestore','--convert-to',filter,'--outdir','/tmp/out','/tmp/in/'+name];
           frame.contentWindow.postMessage({type:'lo-run',id,args,files:[{name,blob:file}],fullPdf,chunkedPdf:!!write},engineBase.origin);
         }else if(d.type==='lo-done'&&d.id===id){
-          const result=d.files?.find(f=>f.name==='document.pdf'&&f.bytes instanceof ArrayBuffer);
+          const result=d.files?.find(f=>f.name==='document.pdf'&&Object.prototype.toString.call(f.bytes)==='[object ArrayBuffer]');// realm-safe: postMessage-cloned ArrayBuffers fail instanceof across realms (Firefox)
           if(d.code!==0||!result?.bytes.byteLength){
             const error=new Error(fullPdf?'LibreOffice could not produce a full PDF for this document.':'Could not convert the selected pages to PDF (check the page range or file type)');
             // The engine reports wasm allocation failures in its log (e.g. "InternalError: out of memory").
