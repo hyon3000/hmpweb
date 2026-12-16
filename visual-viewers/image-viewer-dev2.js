@@ -89,6 +89,19 @@
     }
 
     const viewerScript=document.currentScript?.src;
+    // Bounded picture readers (raster-png-bmp.js, raster-gif.js): loaded on first use, next to this script.
+    const rasterScripts=new Map();
+    function loadRasterScript(name,globalName){
+        if(globalThis[globalName])return Promise.resolve(globalThis[globalName]);
+        if(!rasterScripts.has(name))rasterScripts.set(name,new Promise((resolve,reject)=>{
+            const script=document.createElement('script');
+            script.src=new URL('./'+name,viewerScript||location.href).href;
+            script.onload=()=>globalThis[globalName]?resolve(globalThis[globalName]):reject(Error('Picture reader did not start'));
+            script.onerror=()=>{rasterScripts.delete(name);reject(Error('Picture reader could not be loaded'))};
+            document.head.append(script);
+        }));
+        return rasterScripts.get(name);
+    }
     async function openRaster(file,kind,lifetime){
         if(!globalThis.HMPRasterRegion)throw Error('Raster module missing: visual-viewers/raster-region.js');
         const open=kind==='psd'?HMPRasterRegion.openPSD:HMPRasterRegion.openTIFF;
@@ -110,6 +123,23 @@
         outerSignal?.throwIfAborted();
         const mime = imageMime(file);
         if (!mime) throw new TypeError('Unsupported image file.');
+        if (mime === 'image/jpeg' || mime === 'image/webp') {
+            // Huge JPEG/WebP: bounded-memory decoders (raster-img.js); null = small enough for the browser decoder below.
+            const lifetime=new AbortController(),abort=()=>lifetime.abort(outerSignal?.reason);
+            outerSignal?.addEventListener('abort',abort,{once:true});
+            let info=null,err=null;
+            try{
+                if(!globalThis.HMPRasterImg&&viewerScript)await new Promise((res,rej)=>{const s=document.createElement('script');s.src=new URL('./raster-img.js',viewerScript);s.onload=res;s.onerror=rej;document.head.append(s);});
+                info=await globalThis.HMPRasterImg?.open(file,mime,lifetime)||null;
+            }catch(e){err=e;}
+            if(info){
+                try{const dispose=await mountBoundedTiff(info,container,lifetime,file);return ()=>{outerSignal?.removeEventListener('abort',abort);dispose()};}
+                catch(e){outerSignal?.removeEventListener('abort',abort);lifetime.abort();throw e;}
+            }
+            outerSignal?.removeEventListener('abort',abort);lifetime.abort();
+            if(err&&outerSignal?.aborted)throw err;
+            if(err)console.warn('Bounded JPEG/WebP decoder unavailable; using the browser decoder:',err);
+        }
         if (mime === 'image/vnd.adobe.photoshop' || mime === 'image/tiff') {
             const lifetime=new AbortController();
             const abort=()=>lifetime.abort(outerSignal?.reason);
@@ -117,13 +147,31 @@
             try {const info=await openRaster(file,mime==='image/tiff'?'tiff':'psd',lifetime);const dispose=await mountBoundedTiff(info,container,lifetime,file);return ()=>{outerSignal?.removeEventListener('abort',abort);dispose()};}
             catch(e){outerSignal?.removeEventListener('abort',abort);lifetime.abort();throw e;}
         }
-        if (['image/png','image/bmp'].includes(mime) && globalThis.HMPViewportRaster) {
-            const lifetime=new AbortController();let info;
-            try {info=await HMPViewportRaster.open(file,lifetime.signal);}
-            catch(e){if(file.size>128*1024*1024)throw e;}
-            if(info)return mountBoundedTiff(info,container,lifetime,file);
+        if (mime === 'image/gif') {
+            // Bounded GIF reader: animates RAM canvases, shows huge canvases' first frame from a store (raster-gif.js).
+            const lifetime=new AbortController();
+            const abort=()=>lifetime.abort(outerSignal?.reason);
+            outerSignal?.addEventListener('abort',abort,{once:true});
+            try {
+                await loadRasterScript('raster-png-bmp.js','HMPPngBmp');
+                const gif=await loadRasterScript('raster-gif.js','HMPGif');
+                const info=await gif.open(file,lifetime.signal);
+                const dispose=gif.mount(info,container,lifetime,file);
+                return ()=>{outerSignal?.removeEventListener('abort',abort);dispose()};
+            } catch(e){outerSignal?.removeEventListener('abort',abort);lifetime.abort();throw e;}
         }
-        if(file.size>128*1024*1024)throw Error('No safe incremental decoder for this image layout');
+        if (['image/png','image/bmp'].includes(mime)) {
+            // Bounded PNG/BMP reader: no size cap; compressed layouts stream to a temporary store (raster-png-bmp.js).
+            const lifetime=new AbortController();
+            const abort=()=>lifetime.abort(outerSignal?.reason);
+            outerSignal?.addEventListener('abort',abort,{once:true});
+            try {
+                const reader=await loadRasterScript('raster-png-bmp.js','HMPPngBmp');
+                const info=await reader.open(file,lifetime.signal);
+                const dispose=await mountBoundedTiff(info,container,lifetime,file);
+                return ()=>{outerSignal?.removeEventListener('abort',abort);dispose()};
+            } catch(e){outerSignal?.removeEventListener('abort',abort);lifetime.abort();throw e;}
+        }
         const root = document.createElement('div');
         const info = document.createElement('div');
         info.textContent = `${file.name} · detecting dimensions… · ${file.size.toLocaleString()} bytes`;

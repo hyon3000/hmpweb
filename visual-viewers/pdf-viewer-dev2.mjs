@@ -252,3 +252,11 @@ for(const ext of officeExtensions) if(!officeNoRenderer.has(ext)) globalThis.hmp
 // RTF and HTML are shown as plain text (never executed); the bounded text reader handles both.
 const textOnlyMount=async(file,container,opts)=>(await import('./office-region/mount-text-region.mjs')).mountTextRegion(file,container,opts);
 for(const ext of ['rtf','html']) globalThis.hmpVisualViewers.set(ext,textOnlyMount);
+// Illustrator (.ai) and EPS: PDF-compatible files open in the PDF reader; older PostScript-based files use
+// the streamed legacy viewer (visual-viewers/ai-legacy-viewer.mjs). Loaded on first use only.
+export async function mountAiFile(file, container, options = {}) {
+  const { mountAiLegacyFile } = await import('./ai-legacy-viewer.mjs');
+  return mountAiLegacyFile(file, container, { ...options, pdfMount: mountPdfFile });
+}
+globalThis.hmpVisualViewers.set('ai', mountAiFile);
+globalThis.hmpVisualViewers.set('eps', mountAiFile);

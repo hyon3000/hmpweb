@@ -8,7 +8,7 @@ const registry=globalThis.hmpVisualViewers??=new Map();
 const clampPx=x=>Number.isFinite(Number(x))?Math.max(0,Math.min(100,Number(x))):0;
 // Friendly CAD errors: our own sentences pass through; raw JS/worker/OPFS text becomes a plain message.
 const CAD_KNOWN=/^(This |No |Only |CAD modules need|DWG conversion failed|Empty DXF output|OPFS required|Unrecognized DWG header|LibreDWG could not convert)/;
-function cadError(e,format){if(e?.hmpFriendly)return e;const m=String(e?.message??e??'');const ok=m&&CAD_KNOWN.test(m)&&m.length<=400;const r=Error(ok?m:'This '+String(format||'CAD').toUpperCase()+' file could not be opened. It may be damaged or use a variant this viewer does not support.');r.hmpFriendly=true;r.cause=e;return r;}
+function cadError(e,format){if(e?.hmpFriendly)return e;if(e&&e.name==='AbortError')return e;const m=String(e?.message??e??'');const ok=m&&CAD_KNOWN.test(m)&&m.length<=400;const r=Error(ok?m:'This '+String(format||'CAD').toUpperCase()+' file could not be opened. It may be damaged or use a variant this viewer does not support.');r.hmpFriendly=true;r.cause=e;return r;}
 function cadStatus(m,format){return cadError(Error(String(m||'')),format).message;}
 let minPx=0;try{const x=localStorage.getItem('hmp.cad.minPx');if(x!==null)minPx=clampPx(x);}catch{}
 function setupGraphic(){const el=document.getElementById('cad-min-pixels');if(!el)return;el.value=String(minPx);el.addEventListener('change',()=>{minPx=clampPx(el.value);el.value=String(minPx);try{localStorage.setItem('hmp.cad.minPx',String(minPx));}catch{}window.dispatchEvent(new Event('hmp-cad-graphic-change'));});}

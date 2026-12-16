@@ -142,9 +142,11 @@ document.addEventListener('DOMContentLoaded',()=>{
     const show=e=>{const message=e?.reason?.message||e?.error?.message||e?.message;if(message&&container.isConnected){console.error('[HMP] PSD/PSB viewer:',message);status.textContent='This Photoshop file could not be displayed here. Save a copy as PNG or JPG and open that instead.';status.hidden=false;}};
     addEventListener('unhandledrejection',show);
     addEventListener('error',show);
-    let dispose;
+    let dispose, closed = false;
     try{dispose=rawPsdMount(file,container);}catch(e){show({message:e.message});}
-    return ()=>{removeEventListener('unhandledrejection',show);removeEventListener('error',show);dispose?.();status.remove();};
+    // The PSD decoder is async: its failure is marked friendly here (source). It stays unhandled, so the page status shows the friendly text.
+    if(dispose?.then) dispose = dispose.then(fn=>{if(closed)fn?.();else dispose=fn;}, e=>{if(e?.name==='AbortError')throw e;const f=Error('This Photoshop file could not be displayed here. Save a copy as PNG or JPG and open that instead.',{cause:e});f.hmpFriendly=true;throw f});
+    return ()=>{closed=true;removeEventListener('unhandledrejection',show);removeEventListener('error',show);if(typeof dispose==='function')dispose();status.remove();};
   };
   // Replace image-viewer.js placeholders for both extensions.
   globalThis.hmpPsdMount=psdMount;
@@ -496,12 +498,13 @@ for(const label of document.querySelectorAll('.file-command')){label.tabIndex=0;
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.menu'))closeMenus()});
 for(const b of document.querySelectorAll('[data-click]'))b.addEventListener('click',()=>{closeMenus();$(b.dataset.click).click()});
 for(const b of document.querySelectorAll('[data-dialog]'))b.addEventListener('click',()=>openDialog(b.dataset.dialog));
-$('playlist').addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();$('playlist').close()}});
+$('playlist').addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();$('playlist').close()}});
 $('dlg-media-editor').addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();globalThis.hmpTools?.close?.('media-editor')}});
+document.addEventListener('keydown',e=>{const d=$('dlg-media-editor');if(e.key!=='Escape'||e.defaultPrevented||!d?.open||d.contains(e.target)||e.target.closest?.('dialog'))return;e.preventDefault();globalThis.hmpTools?.close?.('media-editor')});
 for(const b of document.querySelectorAll('[data-close]'))b.addEventListener('click',()=>b.closest('dialog').close());
 function key(code){document.dispatchEvent(new KeyboardEvent('keydown',{code,bubbles:true,cancelable:true}))}
 for(const b of document.querySelectorAll('[data-key]'))b.addEventListener('click',()=>{closeMenus();key(b.dataset.key)});
-document.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]:not(#playlist)'))return;if(e.key==='Escape'&&menus.some(m=>m.open)){e.stopImmediatePropagation();closeMenus();return}if(e.ctrlKey&&e.code==='KeyO'){e.preventDefault();e.stopImmediatePropagation();(document.body.hasAttribute('data-hmp-record-audio')?$('rec-audio-exit'):$('midi')).click();return}if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;const mapped={Digit1:'KeyP',Digit2:'KeyA',Digit3:'KeyS',Digit4:'KeyR',Digit5:'ArrowUp',Digit6:'ArrowDown'}[e.code];if(mapped){e.preventDefault();e.stopImmediatePropagation();key(mapped)}},true);
+document.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]:not(#playlist):not(.hmp-offline-banner)'))return;if(e.key==='Escape'&&menus.some(m=>m.open)){e.stopImmediatePropagation();closeMenus();return}if(e.ctrlKey&&e.code==='KeyO'){e.preventDefault();e.stopImmediatePropagation();(document.body.hasAttribute('data-hmp-record-audio')?$('rec-audio-exit'):$('midi')).click();return}if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName))return;const mapped={Digit1:'KeyP',Digit2:'KeyA',Digit3:'KeyS',Digit4:'KeyR',Digit5:'ArrowUp',Digit6:'ArrowDown'}[e.code];if(mapped){e.preventDefault();e.stopImmediatePropagation();key(mapped)}},true);
 $('fullscreen').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen?.().catch(()=>{})};
 new MutationObserver(()=>{for(const b of document.querySelectorAll('[data-click="wav"]'))b.disabled=$('wav').disabled}).observe($('wav'),{attributes:true,attributeFilter:['disabled']});
 for(const b of document.querySelectorAll('[data-click="wav"]'))b.disabled=$('wav').disabled;
@@ -1592,6 +1595,8 @@ async function hmpOpenVisual(file, mount) {
     const host = $('hmp-visual-stage');
     const controller = new AbortController();
     const session = hmpVisualSession = { container, controller, cleanup: null, kind: hmpViewerKind(hmpExtOf(file)) || 'document' };
+    // A viewer that fails after mounting reports it here; the page status then shows the friendly text instead of 'Loaded: <name>'.
+    container.addEventListener('hmp-viewer-failed', e => { if (hmpVisualSession === session) status(String(e.detail)); });
     host.append(container);
     host.hidden = false;
     $('cad-graphic-controls').hidden = !HMP_CAD_EXT.has(hmpExtOf(file)) || HMP_KICAD_EXT.has(hmpExtOf(file)) || hmpExtOf(file) === 'svg';
@@ -3354,6 +3359,7 @@ async function hmpRouteCompute(file){
         file=hmpAliasFile(file,r.ext);
         if(hmpForcedCodecs.has(original))hmpForcedCodecs.set(file,hmpForcedCodecs.get(original));
     }
+    if((r.kind==='audio'||r.kind==='video')&&file.size===0)return {kind:'unsupported',via:'sniff',ext:r.ext,file,reason:'empty'};
     if((r.ext==='webm'||r.ext==='mkv')&&await hmpTruncatedEbmlHeader(file))
         return {kind:'unsupported',via:'sniff',ext:r.ext,file,reason:'damaged'};
     const damaged=['pdf','ai','png','jpg','jpeg','gif','webp','avif','apng','ico','cur','heic','heif','jxl','jp2'];
@@ -3362,7 +3368,7 @@ async function hmpRouteCompute(file){
         try{sample=new Uint8Array(await file.slice(0,4096).arrayBuffer());sn=hmpSniff(sample);sniffed=true;}
         catch(e){console.warn('Cannot read the start of',file.name,e);if(r.kind==='unknown')return {kind:'unsupported',via:'sniff',ext:r.ext,file,reason:'unreadable'};}
     }
-    if(r.ext==='ai'&&sn?.ext!=='pdf')return {kind:'unsupported',via:'sniff',ext:'ai',file,reason:'ai-nonpdf'};
+    if(r.ext==='ai'&&sn?.ext!=='pdf'){const aiOk=(await import('./visual-viewers/ai-legacy-viewer.mjs')).aiRouteOk(sample);return aiOk?{kind:'document',via:'sniff',ext:'ai',file}:{kind:'unsupported',via:'sniff',ext:'ai',file,reason:(sn?.reason==='empty'?'empty':'ai-unsupported')};}
     if(r.kind==='unknown'){
         if(sn?.ext){
             const same=r.ext===sn.ext;let f=file;
@@ -3394,6 +3400,7 @@ function hmpRouteMessage(r,file){
     if(r?.missing)return '"'+name+'" — the '+r.feature+' could not be loaded. Please reload the page or update your browser.';
     if(r?.reason==='no-viewer')return '"'+name+'" can\'t be displayed here yet. Save a copy as '+hmpNoViewerHint(r.ext)+' and open that instead.';
     if(r?.reason==='ai-nonpdf')return 'Only PDF-compatible Illustrator (.ai) files can be opened. Export to PDF or SVG: '+name;
+    if(r?.reason==='ai-unsupported')return 'This file could not be read as an Illustrator (.ai) drawing. Re-save it from Illustrator as PDF or SVG and open that copy: '+name;
     if(r?.reason==='binary-text')return 'This file is not plain text: '+name;
     if(r?.reason==='empty')return 'This file is empty: '+name;
     if(r?.reason==='damaged')return 'This file looks damaged or is not a real .'+r.ext+' file: '+name;
@@ -4054,7 +4061,7 @@ $('save').onclick = () => run(() => localStorage.setItem('hmp.settings', JSON.st
 $('restore').onclick = () => run(() => { const data = JSON.parse(localStorage.getItem('hmp.settings') || 'null'); if (!data)
     return; for (const [k, v] of Object.entries(data.camera))
     writeCam(k, v); view.colors = data.colors; view.mirror = data.mirror; synth.mirror = data.mirror; $('mirror').checked = data.mirror; player.change(() => { synth.options = data.options; synth.tuning = data.tuning; synth.reference = data.reference; }); $('tuning').value = synth.tuning; $('reference').value = synth.reference; syncCamera(); mixUI(); writeScoreGroups(data.scoreOptions?.groups); $('score-chords').checked=data.scoreOptions?.chords!==false;$('notation-details-threshold').value=data.scoreOptions?.notationThreshold??readNotationThreshold();$('notation-details-threshold').value=readNotationThreshold();applyScoreOptions(); });
-document.addEventListener('keydown', e => { if (document.querySelector('dialog[open]:not(#playlist)') || /INPUT|SELECT|BUTTON|TEXTAREA/.test(e.target.tagName))
+document.addEventListener('keydown', e => { if (document.querySelector('dialog[open]:not(#playlist):not(.hmp-offline-banner)') || /INPUT|SELECT|BUTTON|TEXTAREA/.test(e.target.tagName))
     return;
     if (recAudioMode.controls) {
         const key = e.code;
@@ -5347,7 +5354,7 @@ async function hmpRenderScorePdf(signal) {
             : converted && ['hwp', 'hwpx'].includes(hmpExtOf(source.file)) ? 'Exports all pages using the rHWP renderer as raster PDF.'
             : '';
         const avNote = globalThis.HMPConvertAV?.note(source.kind, format.value, source.file.size, converted);
-        if (avNote && saveMode.value === 'original') message.textContent = avNote;
+        if (avNote) message.textContent = saveMode.value === 'effects' && message.textContent ? message.textContent + ' ' + avNote : avNote;
     }
 
     $('file-save-as').onclick = () => {
@@ -5500,7 +5507,8 @@ async function hmpRenderScorePdf(signal) {
                 status('Download requested: ' + outputName + (blob.hmpNotes?.length ? ' · ' + blob.hmpNotes.join(' ') : ''));
             }
         } catch (e) {
-            message.textContent = signal.aborted || e.name === 'AbortError' ? 'Export cancelled.' : 'Save As failed: ' + e.message;
+            if (signal.aborted || e.name === 'AbortError') { message.textContent = ''; dialog.close(); status('Export cancelled.'); }
+            else message.textContent = 'Save As failed: ' + e.message;
         } finally {
             const cleanup = blob && diskOutputs.get(blob);
             if (!browserDownload) await cleanup?.();
@@ -13121,7 +13129,7 @@ for(const id of ['midi','sf'])$(id).addEventListener('change',e=>{const selected
     // 'close' is queued as a task, so an event for a dialog that was opened again in the meantime is ignored.
     document.addEventListener('close', e => { const id = e.target?.id || ''; if (!id.startsWith('dlg-') || e.target.open) return; const key = id.slice(4); if (hmpToolSession.delete(key)) hmpToolCall(key, 'close', e.target); }, true);
     window.addEventListener('pagehide', () => { for (const key of [...hmpToolSession]) { hmpToolSession.delete(key); const dialog = hmpToolDialog(key); if (dialog) hmpToolCall(key, 'close', dialog); } });
-    window.addEventListener('unhandledrejection',e=>status(e.reason?.hmpFriendly?e.reason.message:(globalThis.hmpFriendlyMessage?.(e.reason)||'Error: '+(e.reason?.message||e.reason))));
- window.addEventListener('error',e=>{if(e.message)status('Error: '+e.message)});
+    window.addEventListener('unhandledrejection',e=>{if(e.reason?.name==='AbortError')return;status(e.reason?.hmpFriendly?e.reason.message:(globalThis.hmpFriendlyMessage?.(e.reason)||'Error: '+(e.reason?.message||e.reason)))});
+ window.addEventListener('error',e=>{if(e.error?.name==='AbortError')return;if(e.error?.hmpFriendly)return status(e.error.message);if(e.message)status('Error: '+e.message)});
 })();
 })();</script><script src="hmp-rec-common.js"></script><script src="hmp-rec-audio.js"></script><script src="hmp-rec-photo.js"></script><script src="hmp-rec-video-dev2.js"></script><script src="hmp-editor-curves.js"></script><script src="hmp-editor-graph.js"></script><script src="hmp-midi-automation.js"></script><script src="hmp-automation-clock.js"></script><script src="hmp-automated-midi-pcm.js"></script><script src="hmp-live-wave.js"></script><script src="hmp-reverse-midi.js"></script><script src="hmp-stream-wav.js"></script><script src="hmp-stream-png.js"></script><script src="hmp-editor-webm.js"></script><script src="hmp-media-editor.js"></script><script src="hmp-convert-av.js"></script><script src="hmp-convert-img.js"></script><script src="hmp-convert-cad.js"></script><script src="hmp-convert-doc.js"></script></body></html>

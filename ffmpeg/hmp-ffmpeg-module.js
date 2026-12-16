@@ -127,9 +127,13 @@ function decode(m) {
     const raw = ff.FS.readFile(path);
     if (raw.byteLength % (4 * channels)) throw Error('Partial decoded PCM frame');
     const n = Math.min(count, Math.floor(raw.byteLength / (4 * channels)));
-    if (!n) throw Error('No decoded samples at requested position');
-    if (gapPolicy === 'strict' && n < count && start + count < Math.floor(declared * rate)) throw Error('Short audio block before declared end; no synthetic padding');
-    const padded = gapPolicy === 'legacy-pad' && expected > n && expected - n <= Math.ceil(rate * 0.005) ? expected : n;
+    // Patch: a few-sample shortfall (<=5 ms) and an undecodable tail within 50 ms of the declared end are
+    // padded with silence under every policy; larger gaps before the declared end still fail in strict mode.
+    const tiny = Math.ceil(rate * 0.005), tail = Math.ceil(rate * 0.05), declaredEnd = Math.floor(declared * rate);
+    const inTail = start >= declaredEnd - tail;
+    if (!n && !inTail) throw Error('No decoded samples at requested position');
+    if (gapPolicy === 'strict' && n < count - tiny && start + count < declaredEnd) throw Error('Short audio block before declared end; no synthetic padding');
+    const padded = expected > n && (expected - n <= tiny || inTail) ? expected : n;
     const planes = Array.from({ length: channels }, () => new Float32Array(padded));
     const src = f32le(raw, n * channels);
     const scale = bits === 16 || bits === 24 ? 2 ** (bits - 1) : 0;

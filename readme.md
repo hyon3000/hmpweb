@@ -29,7 +29,7 @@ Files are recognized by extension. Other extensions in the same families may als
 | Video | mp4, m4v, mkv, webm, mov, avi, wmv, flv, mpg/mpeg, ts/m2ts/mts, 3gp, ogv, vob, asf, f4v, rm/rmvb | Browser decoder first; FFmpeg.wasm fallback | Deep |
 | MIDI | .mid, .midi (including Black MIDI) | HMP MIDI engine: WebAssembly synthesis to PCM | Deep |
 | Subtitles and lyrics | lrc, smi/sami, srt, vtt, ass, ssa | Parsed in the page; shown over the picture or as lyrics | Playback |
-| SoundFont | sf2 | Loaded into the MIDI synthesizer; the bundled default is `assets/gm.sf2` (TimGM6mb) | Playback |
+| SoundFont | sf2 | Loaded into the MIDI synthesizer; the development page's default is `assets/gm.sf2` (TimGM6mb) | Playback |
 | Images | jpg/jpeg, png, gif, webp, bmp, tif/tiff (incl. BigTIFF), psd, psb | Browser image decoding; tiled, bounded rendering for TIFF and PSD/PSB | Viewer |
 | PDF | pdf | PDF.js 6.5 viewer (bundled) | Viewer |
 | Word | docx, docm, dotx; doc, dot (legacy) | HMP page renderer; legacy files via a preview worker | Viewer, partial layout |
@@ -65,7 +65,7 @@ Files are recognized by extension. Other extensions in the same families may als
 - **Dense files:** streaming track parsing, compressed event data and parallel synthesis in workers. *Skip Notation Details Threshold* keeps very dense scores fast (minimum 50,000 notes per measure).
 - **Cache:** a MIDI file cache from 500 MiB to 16 GiB, or a custom size from 16 MiB to 64 GiB. It is allocated only as needed.
 - **Sound:** the built-in General MIDI bank, or your own SF2 file. Tuning: equal, Pythagorean or just intonation, with a reference frequency in Hz and optional auto modulation. Sampling rates 22050, 44100, 48000 and 96000 Hz.
-- **Bundled SoundFont notice:** `assets/gm.sf2` is TimGM6mb by Tim Brechbill and is distributed under GPL-2.0 according to the cited MuseScore/TimGM6mb notices. See [`assets/TimGM6mb-LICENSE.txt`](assets/TimGM6mb-LICENSE.txt). The binary is a separate third-party asset from HMP Web's source code.
+- **Bundled SoundFont notice:** `assets/gm.sf2` is TimGM6mb by Tim Brechbill and is distributed under GPL-2.0 according to the cited MuseScore/TimGM6mb notices. See [`assets/TimGM6mb-LICENSE.txt`](assets/TimGM6mb-LICENSE.txt). The binary is a separate third-party asset from HMP Web's source code. The development page (`index_dev.html`) loads it; the production page (`index.html`) still embeds an earlier bank whose provenance is unresolved until the dev build is promoted.
 - **Sheet (default view):** five-line staves with automatic clefs, staff groups by channel, key and time signatures, optional chord symbols, repeat folding (including D.C./D.S. and coda) and stem lanes for overlapping voices. The score is inferred from the MIDI and is not a reconstruction of the composer's notation; complex rhythms and enharmonic spelling are approximate.
 - **Score PDF:** *Save Score PDF…* exports the prepared score on A4 portrait pages with 15 mm margins.
 - **3D Fall:** falling notes over a 3D keyboard. Drag to rotate, right-drag to pan, wheel to zoom. Display time can be raised up to 15 seconds.
@@ -94,7 +94,7 @@ Files are recognized by extension. Other extensions in the same families may als
 1. Open the site in a recent Chrome, Edge or Firefox.
 2. Drop files onto the window, or choose **File → Open… (Ctrl+O)**. **File → Open Folder…** opens a folder.
 3. **File → Tools ▸** holds Transcribe Audio to MIDI…, Recording… and Media editor….
-4. Press **G** for Graphic settings, where the MIDI view switches between Sheet and 3D Fall. Press **Tab** for play settings.
+4. Press **G** for Graphic settings, where the MIDI view switches between Sheet and 3D Fall. Open **Play menu > Play Settings…** for play settings.
 5. **Help → View User Guide** opens the in-app guide.
 
 ### Keyboard shortcuts
@@ -112,7 +112,6 @@ Shortcuts work when no dialog is open and focus is not in a text field.
 | 9 / 0 | Pitch up / down |
 | − / = | Speed up / down (steps of 10) |
 | G | Graphic settings |
-| Tab | Play settings |
 | I | Background image |
 | F2 | Start / stop video recording (Record video dialog open) |
 
@@ -163,7 +162,7 @@ Repository layout:
 
 ```text
 hmpweb/
-├── index.html               the app: a single page with the MIDI engine; the default SoundFont is assets/gm.sf2
+├── index.html               the app: a single page with the MIDI engine; it still embeds an earlier SoundFont (see below)
 ├── hmp-*.js                 app modules: workers, recorders, media editor, segmented media, MIDI
 ├── hmp-coi-sw.js            service worker that adds isolation headers on static hosts
 ├── visual-viewers/          document, image, CAD and KiCad viewers; vendor/ holds PDF.js, rHWP, LibreOffice files
@@ -204,8 +203,8 @@ Keep the GPL texts with any copy of HMP, and provide the corresponding source or
 | [pako](https://github.com/nodeca/pako) 1.0.11 | Decompression | MIT and zlib |
 | Bravura (Steinberg), `assets/fonts/` | Score music font | SIL OFL 1.1 |
 | Liberation Sans (PDF.js standard fonts) | PDF fallback font | GPL-2.0 with font exception |
-| General MIDI SoundFont `assets/gm.sf2` (TimGM6mb, Tim Brechbill) | Default sound | GPL-2.0 ([assets/TimGM6mb-LICENSE.txt](assets/TimGM6mb-LICENSE.txt)) |
+| General MIDI SoundFont `assets/gm.sf2` (TimGM6mb, Tim Brechbill) | Default sound in `index_dev.html` | GPL-2.0 ([assets/TimGM6mb-LICENSE.txt](assets/TimGM6mb-LICENSE.txt)) |
 
-**SoundFont:** the default bank is TimGM6mb (GPL-2.0), a separate data asset that keeps its own license; keep its license file with any copy.
+**SoundFont:** the development page (`index_dev.html`) uses TimGM6mb (GPL-2.0, `assets/gm.sf2`), a separate data asset that keeps its own license; keep its license file with any copy. The production page (`index.html`) still embeds the earlier bank, whose provenance is unresolved until the dev build is promoted.
 
 **Developed by hyon3000.** Issues and questions: [GitHub Issues](https://github.com/hyon3000/hmpweb/issues).
