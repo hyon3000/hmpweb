@@ -5,15 +5,18 @@
         jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif',
         webp: 'image/webp', bmp: 'image/bmp', tif: 'image/tiff', tiff: 'image/tiff',
         psd: 'image/vnd.adobe.photoshop', psb: 'image/vnd.adobe.photoshop',
+        avif: 'image/avif', apng: 'image/apng', ico: 'image/x-icon', cur: 'image/x-icon',
+        heic: 'image/heic', heif: 'image/heif', jxl: 'image/jxl', jp2: 'image/jp2',
     };
     const imageMimes = new Map(Object.values(mimeByExtension).map(mime => [mime, mime]));
     imageMimes.set('image/x-ms-bmp', 'image/bmp');
     imageMimes.set('image/x-bmp', 'image/bmp');
     imageMimes.set('image/x-tiff', 'image/tiff');
+    imageMimes.set('image/vnd.microsoft.icon', 'image/x-icon');
 
     function imageMime(file) {
         if (!file) return undefined;
-        const extension = /\.([a-z]+)$/i.exec(file.name || '')?.[1].toLowerCase();
+        const extension = /\.([a-z0-9]+)$/i.exec(file.name || '')?.[1].toLowerCase();
         return (Object.hasOwn(mimeByExtension, extension) && mimeByExtension[extension]) ||
             imageMimes.get((file.type || '').toLowerCase());
     }
@@ -288,7 +291,7 @@
                 info.textContent = `${file.name} · ${surface.naturalWidth.toLocaleString()}×${surface.naturalHeight.toLocaleString()} · ${file.size.toLocaleString()} bytes`;
             } catch {
                 signal.throwIfAborted();
-                throw new Error('Could not decode the image.');
+                throw new Error('Could not decode the image: the browser may not support this codec, or the file may be damaged.');
             }
             signal.throwIfAborted();
         }
