@@ -123,6 +123,24 @@
         outerSignal?.throwIfAborted();
         const mime = imageMime(file);
         if (!mime) throw new TypeError('Unsupported image file.');
+        if (mime === 'image/webp') {
+            // Animated WebP: frame-by-frame player (raster-webp-anim.js) on the GIF viewer; null = static or too large -> paths below.
+            let anim=null;
+            const lifetime=new AbortController(),abort=()=>lifetime.abort(outerSignal?.reason);
+            outerSignal?.addEventListener('abort',abort,{once:true});
+            try{
+                const mod=await loadRasterScript('raster-webp-anim.js','HMPWebpAnim');
+                if(await mod.isAnimated(file)){
+                    const gif=await loadRasterScript('raster-gif.js','HMPGif');
+                    anim=await mod.open(file,lifetime.signal);
+                    if(anim){const dispose=gif.mount(anim,container,lifetime,file);return ()=>{outerSignal?.removeEventListener('abort',abort);dispose()};}
+                }
+            }catch(e){
+                if(outerSignal?.aborted){outerSignal.removeEventListener('abort',abort);lifetime.abort();throw e;}
+                console.warn('Animated WebP player unavailable; showing the first frame:',e);
+            }
+            outerSignal?.removeEventListener('abort',abort);lifetime.abort();
+        }
         if (mime === 'image/jpeg' || mime === 'image/webp') {
             // Huge JPEG/WebP: bounded-memory decoders (raster-img.js); null = small enough for the browser decoder below.
             const lifetime=new AbortController(),abort=()=>lifetime.abort(outerSignal?.reason);

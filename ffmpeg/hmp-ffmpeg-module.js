@@ -128,8 +128,8 @@ function decode(m) {
     if (raw.byteLength % (4 * channels)) throw Error('Partial decoded PCM frame');
     const n = Math.min(count, Math.floor(raw.byteLength / (4 * channels)));
     // Patch: a few-sample shortfall (<=5 ms) and an undecodable tail within 50 ms of the declared end are
-    // padded with silence under every policy; larger gaps before the declared end still fail in strict mode.
-    const tiny = Math.ceil(rate * 0.005), tail = Math.ceil(rate * 0.05), declaredEnd = Math.floor(declared * rate);
+    // padded with silence under every policy (50 ms: a few Opus/AAC packets lost at a muxer or loop seam); larger gaps before the declared end still fail in strict mode.
+    const tiny = Math.ceil(rate * 0.05), tail = Math.ceil(rate * 0.05), declaredEnd = Math.floor(declared * rate);
     const inTail = start >= declaredEnd - tail;
     if (!n && !inTail) throw Error('No decoded samples at requested position');
     if (gapPolicy === 'strict' && n < count - tiny && start + count < declaredEnd) throw Error('Short audio block before declared end; no synthetic padding');

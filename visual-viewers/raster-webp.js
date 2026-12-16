@@ -21,7 +21,8 @@ async function open(file,life){
  if(!bmp){const f=Math.min(1,4096/Math.max(width,height)),rw=Math.max(1,Math.round(width*f)),rh=Math.max(1,Math.round(height*f));
   try{bmp=await createImageBitmap(blob,{resizeWidth:rw,resizeHeight:rh,resizeQuality:'medium'})}catch(e){throw friendly('This WebP picture is larger than this browser can decode.',{hmpUnsupported:true})}
   warnings.push('Showing a reduced-quality preview: this picture is larger than the browser can fully decode.')}
- if(bmp.width!==width&&full)warnings.push('Animated or odd-sized WebP: showing the first frame.');
+ if(p.animated)warnings.push('This animated WebP is too large to play here: showing the first frame.');
+ else if(bmp.width!==width&&full)warnings.push('Odd-sized WebP: showing the first frame.');
  const sx=bmp.width/width,sy=bmp.height/height;let cv=null,cx=null,closed=false;
  async function render(rect,signal){const {x,y,w,h,cols,rows}=rect;signal?.throwIfAborted();if(closed)throw Error('closed');
   if(!cv||cv.width!==cols||cv.height!==rows){cv=new OffscreenCanvas(cols,rows);cx=cv.getContext('2d',{willReadFrequently:true})}
