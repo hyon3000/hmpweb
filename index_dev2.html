@@ -190,6 +190,7 @@ async function hmpOfferLocalStorageV2(){
 <script src="./visual-viewers/cad-assets/cad-depth.js"></script>
 <script src="./visual-viewers/cad-viewer-dev2.js"></script>
 <script src="./visual-viewers/cad-exchange-dev2.js"></script>
+<script src="./visual-viewers/fcstd-viewer.js"></script>
 <script src="./hmp-playback-graph.js"></script>
 <script src="./visual-viewers/kicad-viewer.js"></script>
 <script src="./hmp-segment-source.js"></script>
@@ -249,7 +250,7 @@ async function hmpOfferLocalStorageV2(){
 <details class="menu" data-media-group><summary><u>S</u>ettings</summary><div class="popup"><label class="file-command" data-media="midi" for="bg" id="bg-command" hidden>Load background Image…</label><button data-dialog="graphic" data-media="midi audio video cad">Graphic… <kbd>G</kbd></button><hr data-media="midi audio video"><button data-dialog="settings" data-media="midi audio video">Settings…</button></div></details>
 <details class="menu"><summary><u>H</u>elp</summary><div class="popup"><button data-dialog="guide">View User Guide</button><a href="https://github.com/hyon3000/hmp" target="_blank" rel="noopener">Visit developer's site</a></div></details>
 </nav>
-<input class="native-file" id="music-folder" type="file" webkitdirectory multiple><input class="native-file" id="midi" type="file" multiple accept=".mid,.midi,.kar,.rmi,.lrc,.mp3,.wav,.wave,.flac,.ogg,.oga,.opus,.m4a,.aac,.aif,.aiff,.aifc,.wma,.ac3,.eac3,.ape,.wv,.mka,.amr,.mp2,.au,.caf,.dts,.tta,.mpc,.mp4,.m4v,.mkv,.webm,.avi,.mov,.wmv,.flv,.mpg,.mpeg,.ts,.m2ts,.mts,.3gp,.3g2,.ogv,.vob,.asf,.f4v,.rm,.rmvb,.smi,.sami,.srt,.vtt,.ass,.ssa,.jpg,.jpeg,.png,.gif,.webp,.bmp,.tif,.tiff,.svg,.dxf,.dwg,.stl,.pdf,.doc,.docx,.docm,.odt,.rtf,.txt,.hwp,.hwpx,.xls,.xlsx,.xlsm,.ods,.csv,.tsv,.ppt,.pptx,.pptm,.odp,.html,.htm,.sf2,.tak,.alac,.awb,.snd,.mpa,.ra,.spx,.voc,.adts,.m4b,.m4p,.a64,.dsf,.dff,.oma,.at3,.rf64,.bw64,.w64,.rifx,.mp1,.xm,.s3m,.it,.669,.mtm,.stm,.umx,.gsm,.dss,.shn,.ofr,.sln,.sph,.mxf,.divx,.nut,.ogm,.m1v,.m2v,.mpe,.mj2,.swf,.bik,.smk,.ivf,.y4m,.h264,.264,.h265,.265,.hevc,.avs,.trp,.tp,.m2t,.mod,.mp4v,.m4s,.wtv,.dv,.dif,.gxf,.psd,.psb,.avif,.apng,.ico,.cur,.heic,.heif,.jxl,.jp2,.ai,.obj,.off,.ply,.gcode,.nc,.ngc,.step,.stp,.iges,.igs,.brep"><input class="native-file" id="reverse-recording" type="file" multiple accept=".mp3,.wav,.wave,.ogg,.oga,.opus,.flac,.m4a,.aac,.aif,.aiff,.wma"><input class="native-file" id="voice-recording" type="file" multiple accept=".mp3,.wav,.wave,.ogg,.oga,.opus,.flac,.m4a,.aac,.aif,.aiff,.wma"><input class="native-file" id="sf" type="file" accept=".sf2"><input class="native-file" id="bg" type="file" accept="image/*" disabled>
+<input class="native-file" id="music-folder" type="file" webkitdirectory multiple><input class="native-file" id="midi" type="file" multiple accept=".mid,.midi,.kar,.rmi,.lrc,.mp3,.wav,.wave,.flac,.ogg,.oga,.opus,.m4a,.aac,.aif,.aiff,.aifc,.wma,.ac3,.eac3,.ape,.wv,.mka,.amr,.mp2,.au,.caf,.dts,.tta,.mpc,.mp4,.m4v,.mkv,.webm,.avi,.mov,.wmv,.flv,.mpg,.mpeg,.ts,.m2ts,.mts,.3gp,.3g2,.ogv,.vob,.asf,.f4v,.rm,.rmvb,.smi,.sami,.srt,.vtt,.ass,.ssa,.jpg,.jpeg,.png,.gif,.webp,.bmp,.tif,.tiff,.svg,.dxf,.dwg,.stl,.pdf,.doc,.docx,.docm,.odt,.rtf,.txt,.hwp,.hwpx,.xls,.xlsx,.xlsm,.ods,.csv,.tsv,.ppt,.pptx,.pptm,.odp,.html,.htm,.sf2,.tak,.alac,.awb,.snd,.mpa,.ra,.spx,.voc,.adts,.m4b,.m4p,.a64,.dsf,.dff,.oma,.at3,.rf64,.bw64,.w64,.rifx,.mp1,.xm,.s3m,.it,.669,.mtm,.stm,.umx,.gsm,.dss,.shn,.ofr,.sln,.sph,.mxf,.divx,.nut,.ogm,.m1v,.m2v,.mpe,.mj2,.swf,.bik,.smk,.ivf,.y4m,.h264,.264,.h265,.265,.hevc,.avs,.trp,.tp,.m2t,.mod,.mp4v,.m4s,.wtv,.dv,.dif,.gxf,.psd,.psb,.avif,.apng,.ico,.cur,.heic,.heif,.jxl,.jp2,.ai,.obj,.off,.ply,.gcode,.nc,.ngc,.step,.stp,.iges,.igs,.brep,.py,.pyw,.pyi,.js,.mjs,.cjs,.jsx,.tsx,.cts,.java,.c,.h,.cc,.cpp,.cxx,.c++,.hh,.hpp,.hxx,.ipp,.inl,.tpp,.cs,.csx,.go,.rs,.php,.phtml,.kt,.kts,.swift,.rb,.rake,.gemspec,.r,.rscript,.sh,.bash,.zsh,.ksh,.fish,.asm,.s,.inc,.nasm,.masm,.ino,.text,.log,.logfile,.trace,.trc,.out,.err,.stdout,.stderr,.lst,.list,.nfo,.diz,.asc,.ascii,.utf8,.utf16,.readme,.info,.md,.markdown,.mdown,.mkd,.mkdn,.rst,.adoc,.asciidoc,.org,.textile,.pod,.json,.jsonl,.ndjson,.json5,.jsonc,.geojson,.topojson,.xml,.xsd,.xsl,.xslt,.dtd,.plist,.xaml,.xhtml,.yaml,.yml,.toml,.ini,.cfg,.conf,.config,.cnf,.properties,.prop,.env,.rc,.reg,.inf,.desktop,.service,.socket,.timer,.mount,.target,.rules,.manifest,.lock,.diff,.patch,.rej,.po,.pot,.strings,.ipynb,.har,.http,.rest,.sql,.ddl,.dml,.dump,.tex,.bib,.sty,.cls,.css,.scss,.sass,.less,.bat,.cmd,.ps1,.psd1,.psm1,.lua,.tcl,.v,.vhdl,.vhd,.sv,.svh,.f,.f90,.f95,.for,.pas,.pp,.dart,.groovy,.gradle,.scala,.clj,.cljs,.ex,.exs,.erl,.hrl,.hs,.lhs,.ml,.mli,.sml,.zig,.nim,.vbs,.vb,.fs,.fsx,.lisp,.lsp,.el,.scm,.rkt,.sol,.tf,.tfvars,.hcl,.dockerfile,.make,.cmake,.mk,.ninja,.gitignore,.gitattributes,.gitmodules,.editorconfig,.npmrc,.yarnrc,.bashrc,.zshrc,.profile,.vimrc,.tmuxconf,.htaccess,.robots,.jpe,.jfif,.jif,.jfi,.qt,.3gpp,.3gpp2,.gco,.fcstd"><input class="native-file" id="reverse-recording" type="file" multiple accept=".mp3,.wav,.wave,.ogg,.oga,.opus,.flac,.m4a,.aac,.aif,.aiff,.wma"><input class="native-file" id="voice-recording" type="file" multiple accept=".mp3,.wav,.wave,.ogg,.oga,.opus,.flac,.m4a,.aac,.aif,.aiff,.wma"><input class="native-file" id="sf" type="file" accept=".sf2"><input class="native-file" id="bg" type="file" accept="image/*" disabled>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><filter id="video-gamma-filter" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncR type="gamma" amplitude="1" exponent="1" offset="0"/><feFuncG type="gamma" amplitude="1" exponent="1" offset="0"/><feFuncB type="gamma" amplitude="1" exponent="1" offset="0"/></feComponentTransfer></filter></defs></svg><main id="stage" class="idle"><canvas id="scene" hidden></canvas><section id="sheet"><div id="sheet-score"></div><div id="sheet-lyrics" hidden></div></section><canvas id="spectrum" hidden></canvas><canvas id="rec-audio-spectrum" aria-label="Live recording spectrogram" hidden></canvas><img id="corner-cover" hidden alt="Album cover" draggable="false" title="Drag to move the picture"><button id="corner-cover-x" type="button" hidden aria-label="Hide the album picture" title="Hide the picture (it comes back with the next file)">×</button><video id="video" hidden playsinline preload="metadata"></video><div id="hmp-visual-stage" hidden></div><div id="info">Select a media file.</div><div id="start-note"><div style="font-size:1.15em;font-weight:600;margin:0 0 .6em">Huge media files that exceed your hardware, on even a small computer — MIDI, music, video, photos, documents, CAD drawings</div>This is a static web page.<br>Your files are processed on this computer and are never uploaded.<br>Once the page is open, playback keeps working without a network connection.<br><span style="font-size:12px">(AI features download their models from this site on first use. The optional lyrics feature downloads a speech model (about 760 MB) once from Hugging Face; your audio still never leaves this computer.)</span></div><div id="lyrics"></div><div id="subtitle" hidden></div><div id="error" role="status"></div><button id="hmp-subedit-main-reopen" type="button" hidden>Edit unmapped lyrics…</button><section id="hmp-subedit-main" class="hmp-subedit-panel" hidden aria-label="Unmapped lyrics editor"></section><div id="mev-warning" role="status" hidden>High MIDI event density — select Wave Based Internal under MIDI output device if playback stutters.</div></main>
 <footer><div class="transport"><label class="file-command transport-open" for="midi">Open</label><button id="rec-audio-exit" hidden type="button">Exit recording mode</button><button id="play">Play</button><label id="vocal-quick-row" hidden style="white-space:nowrap" title="Automatically sing the loaded MIDI lyrics with CHiAKi"><input type="checkbox" id="vocal-quick-enabled"> Singing</label><button id="stop">Stop</button><button id="replay">Replay</button><button id="back">&lt;&lt;</button><button id="forward">&gt;&gt;</button><button id="next">Next</button><button id="playlistbutton">Playlist</button><button data-dialog="bookmarks">Bookmarks</button><input id="seek" aria-label="Position" type="range" min="0" max="1" step=".01" value="0"><span id="clock">0:00 / 0:00</span></div><div class="statusbar"><span id="file-status">Starting Media Player…</span><progress id="load-progress" max="100" value="0" hidden aria-label="Loading progress"></progress><button id="pcm" disabled>PCM Play</button><button id="wav" hidden disabled>Export WAV</button><button id="cancelwav" disabled>Cancel conversion</button></div></footer>
 <dialog id="settings"><div class="caption">Settings <button data-close aria-label="Close">×</button></div><div class="dialogbody" id="subtitle-settings" data-media-group style="padding-bottom:0"><div class="settingrow" data-media="playback"><label for="subtitle-offset">Subtitle offset</label><input id="subtitle-offset" type="number" step="0.1" value="0" style="width:90px" title="Seconds. Positive shows subtitles later, negative earlier."> s <button id="subtitle-offset-apply" type="button" disabled title="Shift the timing of the subtitle file linked to the current media and reset the offset to 0. Saves into the original file when the browser allows it; otherwise downloads a corrected copy with the same name.">Apply to subtitle file</button> <button id="subtitle-offset-undo" type="button" hidden title="Put the previous subtitle timing back">Undo</button></div><div class="settingrow" data-media="playback"><button id="hmp-subedit-open" type="button" disabled>Edit mapped lyrics / subtitles…</button><button id="hmp-subedit-pending" type="button" hidden>Unmapped lyrics editor…</button></div><div id="subtitle-offset-note" data-media="playback" role="status" hidden style="color:#555;margin:-2px 0 8px;white-space:normal"></div></div><div class="dialogbody" id="hud-settings" data-media-group style="padding-bottom:0"><fieldset><legend>Stage text</legend><label data-media="playback"><input type="checkbox" id="hud-time" checked> Playback time</label><label data-media="midi"><input type="checkbox" id="hud-count" checked> Note count</label><label data-media="midi" title="Notes per second (NPS): note-ons during the last second of playback, at the current speed"><input type="checkbox" id="hud-density" checked> Note density</label><label data-media="audiobuf" title="Show the album picture in the corner of the stage (audio files with embedded cover art)"><input type="checkbox" id="hud-cover" checked> Album art</label></fieldset><p data-media="playback" style="margin:4px 0 8px;color:#555">Drag the time or subtitle text on the stage to move it. Note count and density apply to MIDI files. Album art applies to audio files that contain a cover picture; drag the picture to move it.</p></div><div class="dialogbody" id="midi-settings"><div class="settingrow" data-media="midi"><label for="transcription-backend">Transcription backend</label><select id="transcription-backend"><option value="gpu" selected>WebGPU JSEP (required)</option><option value="native">WebGPU native (required)</option><option value="cpu">WASM CPU</option></select></div><p data-media="midi" style="margin:4px 0 8px;color:#555">WebGPU mode stops on GPU failure instead of switching the entire model to CPU. Some individual operators may still use CPU.</p><div class="settingrow" data-media="midi"><label for="midi-file-cache">MIDI File Cache</label><select id="midi-file-cache"><option value="500">500 MiB</option><option value="1024" selected>1 GiB</option><option value="2048">2 GiB</option><option value="4096">4 GiB</option><option value="8192">8 GiB</option><option value="16384">16 GiB</option><option value="custom">Custom</option></select><label id="midi-cache-custom-row" hidden><input id="midi-cache-custom" type="number" min="16" max="65536" step="1" value="1024" aria-label="Custom MIDI file cache in MiB"> MiB</label></div><p data-media="midi" style="margin:4px 0 8px;color:#555">File cache cap, allocated as needed. Direct WAV workers share this allowance. Changes apply to new MIDI jobs; reopen a MIDI to refresh active readers.</p><div class="settingrow" data-media="midi"><label><input type="checkbox" id="score-chords" checked> Show chord symbols (Sheet)</label></div><div class="settingrow" data-media="midi"><label for="notation-details-threshold">Skip Notation Details Threshold</label><input id="notation-details-threshold" type="number" min="50000" step="1" value="50000" style="width:140px"> notes / measure</div><p data-media="midi" style="margin:4px 0 8px;color:#555">Skip ornament and articulation inference, ties and detailed notation at or above this note count. Minimum 50,000; no fixed maximum. Rebuilds the current score only.</p><fieldset id="vocal-settings" data-media="midi"><legend>Singing voice (DiffSinger basic)</legend><div class="settingrow"><label><input type="checkbox" id="vocal-enabled"> Enable CHiAKi singing</label></div><p id="vocal-download-help" style="margin:4px 0 8px;line-height:1.5;color:#444">Vocal: CHiAKi v1.8 (DiffSinger). Enable singing and press Play with a MIDI and its linked lyrics; language and melody channel are selected automatically by default. Preview and voicebank test are optional. Model files are loaded only as needed. <a href="assets/chiaki/legal/terms.txt" target="_blank" rel="noopener">Terms of use</a> · <a href="https://huggingface.co/chiakic/chiaki-diffsinger" target="_blank" rel="noopener">Official voicebank</a>.</p><div class="settingrow"><label>Lyric language <select id="vocal-language"><option value="auto">Auto</option><option value="ko">Korean</option><option value="zh">Chinese</option><option value="ja">Japanese</option><option value="en">English</option></select></label><label>Melody channel <select id="vocal-channel"><option value="-1">Auto</option><option value="0">1</option><option value="1">2</option><option value="2">3</option><option value="3">4</option><option value="4">5</option><option value="5">6</option><option value="6">7</option><option value="7">8</option><option value="8">9</option><option value="10">11</option><option value="11">12</option><option value="12">13</option><option value="13">14</option><option value="14">15</option><option value="15">16</option></select></label></div><p><a href="https://huggingface.co/chiakic/chiaki-diffsinger" target="_blank" rel="noopener">Official CHiAKi voicebank</a></p><div class="settingrow"><label>Attach lyrics to current MIDI <input id="vocal-lyrics-file" type="file" accept=".lrc,.srt,.smi,.sami,.vtt,.ass,.ssa"></label></div><div class="settingrow"><button id="vocal-align" type="button">Preview lyric-to-note mapping</button><button id="vocal-test" type="button">Test voicebank / play sample</button></div><div class="settingrow"><label>Local CHiAKi voicebank (optional) <input id="vocal-local-bank" type="file" webkitdirectory multiple></label><button id="vocal-local-clear" type="button">Use online voicebank</button></div><p id="vocal-local-status" role="status">Online companion assets</p><p id="vocal-status" role="status">Singing disabled</p><pre id="vocal-alignment" style="max-height:150px;overflow:auto;white-space:pre-wrap;font-size:11px" hidden></pre></fieldset><div class="settingrow" data-media="midi"><span>Soundfont</span><output id="sfname" class="inset">Default GM</output><label class="file-command transport-open" for="sf">Browse</label><button id="clearfont">Erase</button></div><div class="settingrow" data-media="midi"><label for="tuning">Temperament</label><select id="tuning"><option value="equal">Equal</option><option value="pyth">Pythagorean tuning</option><option value="just">Just intonation</option></select><label><input id="autoTuning" type="checkbox"> auto modulation</label></div><div class="settingrow" data-media="midi"><label for="reference">Tuning frequency</label><input id="reference" type="number" min="20" max="2000" value="440"> Hz</div><div class="settingrow" data-media="midi"><label for="rate">Sampling rate</label><select id="rate"><option>22050</option><option selected>44100</option><option>48000</option><option>96000</option></select></div><div class="settingrow" data-media="midi"><label for="midioutput">MIDI output device</label><select id="midioutput"><option value="">Wave Based Internal</option><option value="internal-mev" selected>MIDI Event Based Internal</option></select><button id="midiaccess">Browse</button></div><p id="midistatus" data-media="midi" role="status" aria-live="polite" style="margin:4px 0;max-width:520px;overflow-wrap:anywhere">MIDI Event Based Internal and Wave Based Internal need no MIDI permission. Browse discovers external devices.</p><div class="settingrow" data-media="midi"><label for="midi-stereo-mode">MIDI channels</label><select id="midi-stereo-mode"><option value="auto" selected>Auto (stereo / large MIDI mono)</option><option value="stereo">Stereo (SF2 Pan)</option><option value="mono">Mono (performance)</option></select></div><div class="settingrow" data-media="midi"><label for="wavchannels">WAV channels</label><select id="wavchannels"><option value="1">Mono (WASM)</option><option value="2" selected>Stereo (SF2 Pan)</option></select></div><div class="dialogbottom"><label data-media="midi"><input id="mirror" type="checkbox"> mirror mode</label><button data-close>Close</button></div></div><div class="dialogbody" id="stft-settings" hidden><div class="settingrow" data-media="audiobuf"><label><input type="checkbox" id="mr-detect" checked> Detect vocals for “Make MR” (downloads the 126 MB HT-Demucs model once)</label></div><div class="settingrow" data-media="spectrum"><label><input type="checkbox" id="audio-analysis" checked> Show chords, key and BPM (detected from FFT)</label></div><div class="settingrow" data-media="spectrum"><label for="stftsize">STFT window size</label><select id="stftsize"><option>256</option><option>512</option><option>1024</option><option selected>2048</option><option>4096</option><option>8192</option><option>16384</option><option>32768</option></select> samples</div><div class="settingrow" data-media="spectrum"><label for="stftoverlap">Overlap</label><input id="stftoverlap" type="number" min="0" max="95" step="0.5" value="75" required> %</div><div class="dialogbottom"><button data-close>Close</button></div></div></dialog>
@@ -474,37 +475,105 @@ function getMidiCacheBytes(){return normalizeMidiCacheMiB(globalThis.__hmpMidiCa
  select.addEventListener('change',apply);custom.addEventListener('change',apply);
 })();
 const hmpForcedCodecs=new WeakMap();
+const HMP_CODE_EXT=new Set('py pyw pyi js mjs cjs jsx ts tsx mts cts java c h cc cpp cxx c++ hh hpp hxx ipp inl tpp cs csx go rs php phtml kt kts swift rb rake gemspec r rscript sh bash zsh ksh fish asm s inc nasm masm ino'.split(' '));
+// HMP format aliases: only interchangeable file types and plain-text names.
+// Never rewrite the original on disk. Viewers get an internal File alias only when required.
+const HMP_ALIAS_GROUPS=Object.freeze({
+    txt:'text log logfile trace trc out err stdout stderr lst list nfo diz asc ascii utf8 utf16 readme info md markdown mdown mkd mkdn rst adoc asciidoc org textile pod json jsonl ndjson json5 jsonc geojson topojson xml xsd xsl xslt dtd plist xaml xhtml yaml yml toml ini cfg conf config cnf properties prop env rc reg inf desktop service socket timer mount target rules manifest lock diff patch rej po pot strings ipynb har http rest sql ddl dml dump tex bib sty cls css scss sass less bat cmd ps1 psd1 psm1 lua tcl v vhdl vhd sv svh f f90 f95 for pas pp dart groovy gradle scala clj cljs ex exs erl hrl hs lhs ml mli sml zig nim vbs vb fs fsx lisp lsp el scm rkt sol tf tfvars hcl dockerfile make cmake mk ninja gitignore gitattributes gitmodules editorconfig npmrc yarnrc bashrc zshrc profile vimrc tmuxconf htaccess robots',
+    jpg:'jpeg jpe jfif jif jfi',
+    tif:'tiff',
+    wav:'wave',
+    aif:'aiff',
+    ogg:'oga',
+    mpg:'mpeg mpe',
+    mov:'qt',
+    '3gp':'3gpp',
+    '3g2':'3gpp2',
+    mid:'midi',
+    smi:'sami',
+    html:'htm',
+    step:'stp',
+    iges:'igs',
+    gcode:'gco'
+});
+const HMP_ALIAS_MAP=new Map(Object.entries(HMP_ALIAS_GROUPS).flatMap(([canonical,aliases])=>aliases.split(' ').map(alias=>[alias,canonical])));
+const HMP_TEXT_NAMES=new Set('readme license licence copying authors contributors notice changelog changes history news install version todo thanks makefile gnumakefile dockerfile containerfile gemfile rakefile procfile cmakelists kconfig sconstruct sconscript build workspace justfile vagrantfile .gitignore .gitattributes .gitmodules .editorconfig .npmrc .yarnrc .env .bashrc .zshrc .profile .vimrc .htaccess'.split(' '));
+const HMP_NO_TEXT_FALLBACK=new Set('exe dll com msi sys scr ocx cpl apk ipa app deb rpm dmg iso img vhdx vmdk vdi zip rar 7z tar gz gzip tgz bz2 bzip2 xz txz zst zstd lz lzma lz4 cab ar jar war ear class pyc pyo o a lib so dylib wasm bin db sqlite sqlite3 mdb accdb pkl pickle npy npz pt pth safetensors onnx h5 hdf5 mat parquet feather arrow eps ps svgz j2k j2c jpc jpx jpf dib 3mf ifc fbx glb gltf dae skp sldprt sldasm ipt iam x_t x_b stpz igesz dgn cdr raw dng cr2 cr3 nef arw orf raf rw2 heic heif'.split(' '));
+const hmpKnownText=new WeakSet(),hmpAliasViews=new WeakMap();
+const hmpRawExt=f=>/\.([^.\\/]+)$/.exec(f.name||'')?.[1].toLowerCase()||'';
+function hmpCanonicalExt(f){
+    const n=(f.name||'').toLowerCase(),e=hmpRawExt(f);
+    if(HMP_CODE_EXT.has(e))return e; // Existing 16-language code viewer always wins.
+    if(hmpKnownText.has(f)||HMP_TEXT_NAMES.has(n)||/^(?:\.env|\.env\.[a-z0-9_\-]+)$/.test(n)||/\.log\.\d+(?:-\d{2}-\d{2})?$/.test(n))return 'txt';
+    return HMP_ALIAS_MAP.get(e)||e;
+}
+function hmpAliasFile(file,ext){
+    if(hmpRawExt(file)===ext)return file;
+    let byExt=hmpAliasViews.get(file);if(!byExt){byExt=new Map();hmpAliasViews.set(file,byExt);}
+    if(!byExt.has(ext)){
+        const stem=file.name.replace(/\.[^.\\/]+$/,'')||file.name;
+        byExt.set(ext,new File([file],stem+'.'+ext,{type:file.type,lastModified:file.lastModified}));
+    }
+    return byExt.get(ext);
+}
+const hmpTextLike=f=>hmpCanonicalExt(f)==='txt'||/\.(html?|csv|tsv|rtf)$/i.test(f.name);
+// Bounded sniff: unknown text is opt-in through explicit Open/drop, after existing magic recognition.
+function hmpLooksText(b,{legacy=false,empty=false,partial=false}={}){
+    if(!b.length)return empty;
+    let encs=['utf-8'];const bom=b[0]===255&&b[1]===254?'utf-16le':b[0]===254&&b[1]===255?'utf-16be':null;
+    if(bom)encs=[bom];
+    else if(b.includes(0)){
+        let even=0,odd=0;for(let i=0;i<b.length;i++)if(b[i]===0)i%2?odd++:even++;
+        if(b.length>=4&&odd>b.length*.18&&even<b.length*.05)encs=['utf-16le'];
+        else if(b.length>=4&&even>b.length*.18&&odd<b.length*.05)encs=['utf-16be'];
+        else return false;
+    }else if(legacy)encs.push('euc-kr','windows-1252');
+    for(const enc of encs){
+        try{
+            // stream:true only if sample is a prefix; avoid rejecting a truncated multibyte codepoint.
+            const s=new TextDecoder(enc,{fatal:true}).decode(b,{stream:partial});
+            if(!/[\x00-\x08\x0b\x0e-\x1a\x1c-\x1f\x7f-\x9f\ufffd]/.test(s))return true;
+        }catch{}
+    }
+    return false;
+}
+const hmpCodeAmbiguous=e=>e==='ts'||e==='mts';
 globalThis.hmpVisualViewers ??= new Map();
 // Dev2 bounded document page paths. Register after the outer viewer completes.
 const hmpDev2PageMounts = new Map([
+    ['txt', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-text-region.mjs')).mountTextRegion(file, container, opts)],
     // CSV/TSV are text tables; bypass whole-office WASM and use bounded row/column reads.
     ['csv', async (file, container, opts) => (await import('./visual-viewers/office-region/delimited-region.mjs')).mountDelimitedRegion(file, container, opts)],
     ['tsv', async (file, container, opts) => (await import('./visual-viewers/office-region/delimited-region.mjs')).mountDelimitedRegion(file, container, opts)],
     ['hwpx', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-hwpx-window-dev2.mjs')).mountHwpxWindow(file, container, opts)],
     ['pptx', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-continuous-office-dev2.mjs')).mountContinuousOfficeDev2(file, container, {...opts, kind: 'pptx'})]
 ]);
+for(const extension of HMP_CODE_EXT)hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/code/viewer.mjs')).mountCodeFile(file,container,opts));
 for (const [extension, mount] of hmpDev2PageMounts) globalThis.hmpVisualViewers.set(extension, mount);
 globalThis.hmpViewersReady?.then(() => { for (const [extension, mount] of hmpDev2PageMounts) globalThis.hmpVisualViewers.set(extension, mount); });
 function hmpVisualMountFor(file) {
-    const extension = /\.([^.]+)$/.exec(file.name)?.[1].toLowerCase();
+    const extension = hmpCanonicalExt(file);
+    if(HMP_CODE_EXT.has(extension)&&hmpCodeAmbiguous(extension)&&(hmpForcedCodecs.get(file)==='video'||(!hmpForcedCodecs.has(file)&&/^video\//i.test(file.type||''))))return null;
     const mount = globalThis.hmpVisualViewers.get(extension);
-    return typeof mount === 'function' ? mount : null;
+    return typeof mount === 'function' ? (hmpRawExt(file)===extension?mount:(f,c,o)=>mount(hmpAliasFile(f,extension),c,o)) : null;
 }
 // Documents whose extension is also an everyday text file are opened only when chosen explicitly (Open / drop), never picked up by folder scans.
-const hmpFolderViewer=f=>hmpVisualMountFor(f)&&!/\.(txt|html?|csv|tsv|rtf)$/i.test(f.name);
+const hmpFolderViewer=f=>hmpVisualMountFor(f)&&!hmpTextLike(f);
 let hmpSubtitleOffset=0;
 // Subtitle files keep their FileSystemFileHandle (Chromium File System Access API) so a timing fix can be written back
 // into the original file. Firefox/Safari have no user-file handles: they keep the plain file inputs and download fallback.
 const hmpSubHandles=new WeakMap();
 const hmpSubExt=/\.(lrc|smi|sami|srt|vtt|ass|ssa)$/i;
 // Open dialog: one filter per kind of media (the system dialog also keeps its own "All files" choice).
-const HMP_OPEN_TYPES=(()=>{const g=(d,x)=>({description:d,accept:{'application/octet-stream':x.split(' ').map(e=>'.'+e)}});return [
+const HMP_OPEN_TYPES=(()=>{const g=(d,x)=>{const canonical=x.split(' '),ext=new Set(canonical);for(const [alias,target] of HMP_ALIAS_MAP)if(target!=='txt'&&canonical.includes(target))ext.add(alias);return {description:d,accept:{'application/octet-stream':[...ext].map(e=>'.'+e)}}};return [
+g('Plain text and configuration','txt '+HMP_ALIAS_GROUPS.txt),
 g('MIDI and lyrics','mid midi kar rmi lrc'),
 g('Audio and lyrics','mp3 wav wave ogg oga opus flac m4a aac aif aiff webm mp4 wma ape wv tta tak alac amr awb ac3 eac3 dts mka au snd caf mp2 mpa ra spx voc adts aifc m4b m4p a64 dsf dff oma at3 rf64 bw64 w64 rifx mpc mp1 xm s3m it 669 mtm stm umx gsm dss shn ofr sln sph lrc'),
 g('Video and subtitles','mp4 m4v webm ogv mov mkv avi mpeg mpg wmv 3gp 3g2 flv f4v ts mts m2ts vob asf rm rmvb mxf divx nut ogm m1v m2v mpe mj2 swf bik smk ivf y4m h264 264 h265 265 hevc avs trp tp m2t mod mp4v m4s wtv dv dif gxf smi sami srt vtt ass ssa'),
 g('Images and drawings','jpg jpeg png gif webp bmp tif tiff psd psb avif apng ico cur heic heif jxl jp2 svg ai'),
-g('CAD and 3D models','stl dxf dwg obj off ply gcode nc ngc step stp iges igs brep'),
-g('Documents','pdf doc docx odt rtf txt hwp hwpx xls xlsx xlsm ods csv tsv ppt pptx pptm odp'),
+g('CAD and 3D models','stl dxf dwg obj off ply gcode nc ngc step stp iges igs brep fcstd'),
+g('Source code','py pyw pyi js mjs cjs jsx ts tsx mts cts java c h cc cpp cxx c++ hh hpp hxx ipp inl tpp cs csx go rs php phtml kt kts swift rb rake gemspec r rscript sh bash zsh ksh fish asm s inc nasm masm ino'),
+g('Documents','pdf doc docx odt rtf txt html hwp hwpx xls xlsx xlsm ods csv tsv ppt pptx pptm odp'),
 g('KiCad and Gerber','kicad_sch sch kicad_pcb gbr ger gm1 gko gtl gbl gts gbs gto gbo g2 g3 drl xln hmpgerber')];})();
 let hmpFsBroken=false;
 function hmpCanPick(){return !hmpFsBroken&&typeof globalThis.showOpenFilePicker==='function';}
@@ -1936,6 +2005,55 @@ async function hmpSubEditDraft(file){
     }
     return hmpSubEditDrafts.get(file);
 }
+// Delta-based history: one File draft, at most 200 edit operations, no table snapshots.
+const HMP_SUB_HISTORY_LIMIT=200;
+function hmpSubHistory(d){
+    return d.history??(d.history={undo:[],redo:[],state:0,saved:0,serial:0,group:null});
+}
+function hmpSubHistoryDirty(d){const h=hmpSubHistory(d);d.dirty=h.state!==h.saved;}
+function hmpSubHistoryBreak(d){hmpSubHistory(d).group=null;}
+function hmpSubHistorySave(d){const h=hmpSubHistory(d);h.group=null;h.saved=h.state;hmpSubHistoryDirty(d);}
+function hmpSubHistoryRecord(d,op,group=null,now=performance.now()){
+    const h=hmpSubHistory(d),last=h.undo.at(-1);
+    h.redo.length=0;
+    if(group&&h.group===group&&last?.kind==='edit'&&op.kind==='edit'&&last.index===op.index&&last.key===op.key&&now-last.at<=750&&h.state!==h.saved){
+        last.after=op.after;last.at=now;
+        if(last.before===last.after){h.undo.pop();h.state=last.from;h.group=null;}
+        // Keep the state identifier unique until another operation branches from it.
+    }else{
+        op.from=h.state;op.to=++h.serial;op.at=now;
+        h.undo.push(op);h.state=op.to;
+        if(h.undo.length>HMP_SUB_HISTORY_LIMIT)h.undo.shift();
+        h.group=group;
+    }
+    hmpSubHistoryDirty(d);
+}
+function hmpSubHistoryEdit(d,index,key,value,group=null,now=performance.now()){
+    const row=d.rows[index];if(!row||!['time','end','text'].includes(key))return false;
+    const before=row[key],after=String(value);if(before===after)return false;
+    row[key]=after;hmpSubHistoryRecord(d,{kind:'edit',index,key,before,after},group,now);return true;
+}
+function hmpSubHistoryInsert(d,index,row){
+    if(!Number.isInteger(index)||index<0||index>d.rows.length)return false;
+    d.rows.splice(index,0,{...row});hmpSubHistoryRecord(d,{kind:'insert',index,row:{...row}});return true;
+}
+function hmpSubHistoryDelete(d,index){
+    if(!Number.isInteger(index)||index<0||index>=d.rows.length)return false;
+    const [row]=d.rows.splice(index,1);hmpSubHistoryRecord(d,{kind:'delete',index,row:{...row}});return true;
+}
+function hmpSubHistoryStep(d,redo=false){
+    const h=hmpSubHistory(d),src=redo?h.redo:h.undo,dst=redo?h.undo:h.redo;
+    h.group=null;const op=src.pop();if(!op)return null;
+    if(op.kind==='edit')d.rows[op.index][op.key]=redo?op.after:op.before;
+    else if((op.kind==='insert')===redo)d.rows.splice(op.index,0,{...op.row});
+    else d.rows.splice(op.index,1);
+    h.state=redo?op.to:op.from;dst.push(op);hmpSubHistoryDirty(d);return op;
+}
+function hmpSubHistoryShortcut(e){
+    if(e.isComposing||e.altKey||!(e.ctrlKey||e.metaKey))return null;
+    const key=String(e.key||'').toLowerCase();
+    return key==='z'?(e.shiftKey?'redo':'undo'):key==='y'&&!e.shiftKey?'redo':null;
+}
 function hmpSubEditNum(v){
     if(String(v).trim()==='')return NaN;
     return Number(v);
@@ -1945,7 +2063,7 @@ function hmpSubEditInsert(d,i,hasEnd){
     const at=hmpSubEditNum(a?.time??''), bt=hmpSubEditNum(b?.time??'');
     const start=Number.isFinite(at)&&Number.isFinite(bt)?Math.max(0,(at+bt)/2):Number.isFinite(at)?Math.max(at+2,hasEnd?(hmpSubEditNum(a?.end??'')||0):0):Number.isFinite(bt)?Math.max(0,bt-2):0;
     const end=Number.isFinite(bt)?Math.max(start,Math.min(start+2,bt)):start+2;
-    rows.splice(i,0,{time:String(Math.round(start*1000)/1000),end:hasEnd?String(Math.round(end*1000)/1000):'',text:''});d.dirty=true;
+    hmpSubHistoryInsert(d,i,{time:String(Math.round(start*1000)/1000),end:hasEnd?String(Math.round(end*1000)/1000):'',text:''});
 }
 function hmpSubEditSerialize(d,file){
     const ext=hmpSubEditOutputExt(file), hasEnd=hmpSubEditHasEnd(file);
@@ -2004,6 +2122,7 @@ function hmpSubEditRefresh(){
 async function hmpSubEditShow(file,mapped){
     const host=$(mapped?'hmp-subedit-popup':'hmp-subedit-main'), dia=$('hmp-subedit-dialog');
     const token=host._editToken={};
+    host.onkeydown=null;host.onbeforeinput=null;
     if(mapped){hmpSubEditPopupFile=file;if(!dia.open)dia.showModal();}
     else{hmpSubEditMainFile=file;host.hidden=false;$('hmp-subedit-main-reopen').hidden=true;}
     host.replaceChildren(hmpSubEditNode('p','Loading '+file.name+'…'));
@@ -2025,7 +2144,49 @@ async function hmpSubEditShow(file,mapped){
     const overLabel=hmpSubEditNode('label'), overwrite=hmpSubEditNode('input');overwrite.type='checkbox';
     overLabel.append(overwrite,document.createTextNode(' Save into original file if permitted'));overLabel.hidden=ext!==hmpSubEditExt(file);
     let saving=false;
-    const mark=()=>{d.dirty=true;msg.textContent='Unsaved changes';};
+    hmpSubHistoryBreak(d);
+    const history=hmpSubHistory(d);
+    const undo=hmpSubEditButton('↶ Undo',()=>doHistory(false));
+    const redo=hmpSubEditButton('↷ Redo',()=>doHistory(true));
+    undo.title='Undo (Ctrl+Z)';redo.title='Redo (Ctrl+Y / Ctrl+Shift+Z)';
+    undo.setAttribute('aria-keyshortcuts','Control+Z Meta+Z');redo.setAttribute('aria-keyshortcuts','Control+Y Control+Shift+Z Meta+Shift+Z');
+    undo.setAttribute('aria-label','Undo edit');redo.setAttribute('aria-label','Redo edit');
+    function updateHistory(message=''){
+        undo.disabled=saving||!history.undo.length;redo.disabled=saving||!history.redo.length;
+        msg.textContent=d.dirty?(message?message+' · Unsaved changes':'Unsaved changes'):(message?message+' · No unsaved changes':'No unsaved changes');
+    }
+    const active=()=>host._editToken===token&&!saving&&!host.hidden;
+    function doHistory(forward){
+        if(!active())return false;
+        const focused=document.activeElement, inCell=tbody.contains(focused)&&!!focused?.dataset?.subeditField;
+        const caret=inCell?focused.selectionStart:null, scrollTop=scroll.scrollTop,scrollLeft=scroll.scrollLeft;
+        const op=hmpSubHistoryStep(d,forward);
+        if(!op){updateHistory(forward?'Nothing to redo':'Nothing to undo');return false;}
+        if(op.kind==='edit'){
+            const input=tbody.children[op.index]?.querySelector('[data-subedit-field="'+op.key+'"]');
+            if(input)input.value=d.rows[op.index][op.key];
+            else render();
+        }else render();
+        scroll.scrollTop=scrollTop;scroll.scrollLeft=scrollLeft;
+        if(inCell){
+            const row=tbody.children[Math.min(op.index,tbody.children.length-1)];
+            const field=op.key||focused.dataset.subeditField;
+            const input=row?.querySelector('[data-subedit-field="'+field+'"]')||row?.querySelector('input,textarea');
+            input?.focus({preventScroll:true});
+            if(input&&caret!=null&&typeof input.setSelectionRange==='function'&&input.type!=='number'){
+                const p=Math.min(caret,input.value.length);input.setSelectionRange(p,p);
+            }
+        }
+        updateHistory(forward?'Redone':'Undone');return true;
+    }
+    host.onkeydown=e=>{
+        const command=hmpSubHistoryShortcut(e);if(!command||!active())return;
+        e.preventDefault();e.stopPropagation();doHistory(command==='redo');
+    };
+    host.onbeforeinput=e=>{
+        if(!active()||e.isComposing||!e.cancelable||!['historyUndo','historyRedo'].includes(e.inputType))return;
+        e.preventDefault();e.stopPropagation();doHistory(e.inputType==='historyRedo');
+    };
     function render(){
         tbody.replaceChildren();
         d.rows.forEach((row,i)=>{
@@ -2033,19 +2194,34 @@ async function hmpSubEditShow(file,mapped){
             const cell=(key,type)=>{
                 const td=hmpSubEditNode('td'), input=hmpSubEditNode(type==='text'&&ext!=='lrc'?'textarea':'input');
                 if(input.tagName==='INPUT'){input.type=type;if(type==='number'){input.step='0.001';input.min='0';}}
-                input.value=row[key];input.setAttribute('aria-label','Row '+(i+1)+' '+key);
-                input.oninput=()=>{row[key]=input.value;mark();};td.append(input);r.append(td);
+                input.value=row[key];input.dataset.subeditField=key;input.setAttribute('aria-label','Row '+(i+1)+' '+key);
+                let group={};
+                input.onfocus=()=>{group={};hmpSubHistoryBreak(d);};
+                input.onblur=()=>hmpSubHistoryBreak(d);
+                input.oninput=e=>{
+                    if(!active()){input.value=row[key];return;}
+                    // On platforms whose native history beforeinput is not cancelable,
+                    // discard that native value and run our table history instead.
+                    if(['historyUndo','historyRedo'].includes(e.inputType)){
+                        input.value=row[key];doHistory(e.inputType==='historyRedo');return;
+                    }
+                    const isolated=/^insertFrom|^deleteBy|^insertLineBreak|^insertParagraph/.test(e.inputType||'');
+                    if(isolated)hmpSubHistoryBreak(d);
+                    if(hmpSubHistoryEdit(d,i,key,input.value,isolated?null:group))updateHistory();
+                    if(isolated)hmpSubHistoryBreak(d);
+                };td.append(input);r.append(td);
             };
             cell('time','number');if(hasEnd)cell('end','number');cell('text','text');
             const tools=hmpSubEditNode('td');
-            const add=hmpSubEditButton('+',()=>{hmpSubEditInsert(d,i+1,hasEnd);mark();render();tbody.children[i+1]?.querySelector('input')?.focus();});add.title='Insert row below';add.setAttribute('aria-label','Insert after row '+(i+1));
-            const del=hmpSubEditButton('−',()=>{d.rows.splice(i,1);mark();render();});del.title='Delete row';del.setAttribute('aria-label','Delete row '+(i+1));
+            const add=hmpSubEditButton('+',()=>{if(!active())return;hmpSubEditInsert(d,i+1,hasEnd);render();updateHistory();tbody.children[i+1]?.querySelector('input')?.focus();});add.title='Insert row below';add.setAttribute('aria-label','Insert after row '+(i+1));
+            const del=hmpSubEditButton('−',()=>{if(!active())return;hmpSubHistoryDelete(d,i);render();updateHistory();});del.title='Delete row';del.setAttribute('aria-label','Delete row '+(i+1));
             tools.append(add,del);r.append(tools);tbody.append(r);
         });
     }
-    const first=hmpSubEditButton('Insert first row',()=>{hmpSubEditInsert(d,0,hasEnd);mark();render();tbody.querySelector('input')?.focus();});
+    const first=hmpSubEditButton('Insert first row',()=>{if(!active())return;hmpSubEditInsert(d,0,hasEnd);render();updateHistory();tbody.querySelector('input')?.focus();});
     const save=hmpSubEditButton('Save edited lyrics',async()=>{
-        if(saving)return;
+        if(saving||!active())return;
+        const disabledBefore=new Map();
         try{
             if(!hmpSubEditRegistered(file))throw Error('This subtitle was replaced or removed. Reopen the current subtitle before saving.');
             if(!d.dirty){msg.textContent='No changes to save.';return;}
@@ -2053,9 +2229,9 @@ async function hmpSubEditShow(file,mapped){
             const text=hmpSubEditSerialize(d,file), outputName=ext===hmpSubEditExt(file)?file.name:file.name.replace(/\.[^.]+$/,'.'+ext);
             let bytes=hmpEncodeSubtitle(text,d.info,d.orig);
             if(!bytes){if(!confirm('Some characters cannot be saved in the original encoding. Save as UTF-8 instead?'))return;const u=new TextEncoder().encode(text);bytes=new Uint8Array(3+u.length);bytes.set([0xef,0xbb,0xbf]);bytes.set(u,3);}
-            saving=true;save.disabled=true;msg.textContent='Saving…';
-            // Keep the snapshot immutable while a permission prompt or file write is running.
-            for(const e of host.querySelectorAll('input,textarea,select,button'))e.disabled=true;
+            saving=true;hmpSubHistoryBreak(d);msg.textContent='Saving…';
+            // Keep the snapshot immutable during a permission prompt or file write.
+            for(const e of host.querySelectorAll('input,textarea,select,button')){disabledBefore.set(e,e.disabled);e.disabled=true;}
             let target={},saved=false;
             if(overwrite.checked&&ext===hmpSubEditExt(file)){
                 target=await hmpWritableHandle(file);
@@ -2078,9 +2254,12 @@ async function hmpSubEditShow(file,mapped){
             if(!hmpSubEditRegistered(file)){msg.textContent='File saved; the playlist changed, so the new mapping was not applied.';return;}
             hmpClearSubtitleUndo();
             hmpSwapSubtitle(file,fixed);
+            // Rebind the same draft to the saved File. Undo/redo survives saving;
+            // its saved revision and encoding baseline now refer to this new file.
+            d.orig=bytes;d.info=hmpSniffSubtitle(bytes);d.text=text;hmpSubHistorySave(d);
+            hmpSubEditDrafts.delete(file);hmpSubEditDrafts.set(fixed,Promise.resolve(d));
             const cur=hmpCurrentSubtitleItem();
             if(cur?.subtitle===fixed)await applySubtitle(cur);
-            d.dirty=false;
             if(host._editToken===token){
                 if(mapped){hmpSubEditPopupFile=fixed;await hmpSubEditShow(fixed,true);}
                 else if(hmpSubEditPendingFiles().includes(fixed)){hmpSubEditMainFile=fixed;await hmpSubEditShow(fixed,false);}
@@ -2090,13 +2269,18 @@ async function hmpSubEditShow(file,mapped){
             status('Edited subtitles saved: '+outputName);
             const s=host.querySelector('.hmp-subedit-status');if(s)s.textContent=saved?'Saved into file.':'Saved copy; active subtitle updated.';
         }catch(e){msg.textContent=String(e.message||e);}
-        finally{saving=false;for(const e of host.querySelectorAll('input,textarea,select,button'))e.disabled=false;}
+        finally{
+            saving=false;
+            // Only restore controls belonging to the old editor, not a new file opened by save.
+            for(const [e,wasDisabled] of disabledBefore)if(host.contains(e))e.disabled=wasDisabled;
+            if(host._editToken===token){undo.disabled=!history.undo.length;redo.disabled=!history.redo.length;}
+        }
     });
     actions.append(msg,overLabel,first,save);
+    head.insertBefore(undo,head.lastElementChild);head.insertBefore(redo,head.lastElementChild);
     host.replaceChildren(head,note,scroll,actions);
     if(!mapped)hmpSubEditSelectPending(host,file);
-    if(d.dirty)msg.textContent='Unsaved changes';
-    render();
+    render();updateHistory();
 }
 $('hmp-subedit-open').onclick=()=>{const item=hmpCurrentSubtitleItem();if(item)void hmpSubEditShow(item.subtitle,true);};
 $('hmp-subedit-main-reopen').onclick=()=>{const f=hmpSubEditPendingFiles()[0];if(f)void hmpSubEditShow(f,false);};
@@ -2932,14 +3116,14 @@ $('playlistrepeat').onchange = e => {invalidateAudioPrefetch();playlist.repeatOn
 // ===== HMP central file router: hmpRoute(file) -> {kind, via, ext, file, ...} =====
 // kind: midi | sf2 | subtitle | audio | video | image | cad | document | unsupported ; via: ext | sniff.
 // Only audio/video are ever sent to FFmpeg. Unknown files are sniffed (first 4 KiB only), never read whole.
-const HMP_DOC_EXT=new Set('ai kicad_sch sch kicad_pcb gbr ger gm1 gko gtl gbl gts gbs gto gbo g2 g3 drl xln hmpgerber pdf hwp hwpx doc docx docm dot dotx odt ott rtf txt fodt xls xlsx xlsm xlt xltx ods ots csv tsv fods ppt pptx pptm pps ppsx odp otp fodp otg fodg'.split(' '));
+const HMP_DOC_EXT=new Set('ai kicad_sch sch kicad_pcb gbr ger gm1 gko gtl gbl gts gbs gto gbo g2 g3 drl xln hmpgerber pdf hwp hwpx doc docx docm dot dotx odt ott rtf txt html fodt xls xlsx xlsm xlt xltx ods ots csv tsv fods ppt pptx pptm pps ppsx odp otp fodp otg fodg'.split(' '));
 const HMP_IMG_EXT=new Set('jpg jpeg png gif webp bmp tif tiff psd psb avif apng ico cur heic heif jxl jp2'.split(' '));
 const HMP_KICAD_EXT=new Set('kicad_sch sch kicad_pcb gbr ger gm1 gko gtl gbl gts gbs gto gbo g2 g3 drl xln hmpgerber'.split(' '));
 const hmpKiCadInput=document.getElementById('midi');
 if(hmpKiCadInput){const extra=[...HMP_KICAD_EXT].map(x=>'.'+x);if(!extra.every(x=>hmpKiCadInput.accept.toLowerCase().includes(x)))hmpKiCadInput.accept+=','+extra.join(',');}
 const hmpImageInput=document.getElementById('midi');
 const HMP_CAD_EXT = new Set(['stl', 'dxf', 'dwg', 'svg', 'obj', 'off', 'ply', 'gcode', 'nc', 'ngc',
-    'step', 'stp', 'iges', 'igs', 'brep', ...HMP_KICAD_EXT]);
+    'step', 'stp', 'iges', 'igs', 'brep', 'fcstd', ...HMP_KICAD_EXT]);
 if (hmpKiCadInput) {
     const accept = new Set(hmpKiCadInput.accept.split(',').filter(Boolean));
     for (const extension of HMP_CAD_EXT) accept.add('.' + extension);
@@ -2948,23 +3132,25 @@ if (hmpKiCadInput) {
 const HMP_XAUDIO_EXT=new Set('mpc mp1 xm s3m it 669 mtm stm umx gsm dss shn ofr sln sph'.split(' '));
 const HMP_XVIDEO_EXT=new Set('m1v m2v mpe mj2 swf bik smk ivf y4m h264 264 h265 265 hevc avs trp tp m2t mod mp4v m4s wtv dv dif gxf'.split(' '));
 const hmpRouteCache=new WeakMap();
-const hmpExtOf=f=>/\.([^.\\/]+)$/.exec(f.name||'')?.[1].toLowerCase()||'';
+const hmpExtOf=hmpCanonicalExt;
 const hmpFeatureName=k=>k==='image'?'image viewer':k==='cad'?'CAD viewer':'document viewer';
-const hmpViewerKind=e=>HMP_CAD_EXT.has(e)?'cad':HMP_DOC_EXT.has(e)?'document':HMP_IMG_EXT.has(e)?'image':(globalThis.hmpVisualViewers?.has(e)?'document':null);
+const hmpViewerKind=e=>HMP_CODE_EXT.has(e)?'document':HMP_CAD_EXT.has(e)?'cad':HMP_DOC_EXT.has(e)?'document':HMP_IMG_EXT.has(e)?'image':(globalThis.hmpVisualViewers?.has(e)?'document':null);
 // Synchronous routing by extension/type tables. Same priority as before: viewer, soundfont, subtitle, midi, video, audio.
 function hmpRouteExt(f){
     const ext=hmpExtOf(f),vk=hmpViewerKind(ext);
+    if(hmpCodeAmbiguous(ext)&&(hmpForcedCodecs.get(f)==='video'||(!hmpForcedCodecs.has(f)&&/^video\//i.test(f.type||''))))return {kind:'video',ext,via:'ext'};
     if(vk)return {kind:vk,ext,via:'ext'};
     const forced=hmpForcedCodecs.get(f);if(forced==='audio'||forced==='video')return {kind:forced,ext,via:'ext'};
     if(ext==='sf2')return {kind:'sf2',ext,via:'ext'};
     if((0,subtitles_js_1.isSubtitleFile)(f))return {kind:'subtitle',ext,via:'ext'};
     if(/\.midi?$/i.test(f.name))return {kind:'midi',ext,via:'ext'};
-    if((0,playlist_js_1.isVideoFile)(f)||HMP_XVIDEO_EXT.has(ext))return {kind:'video',ext,via:'ext'};
-    if((0,media_view_js_1.isAudioFile)(f)||HMP_XAUDIO_EXT.has(ext))return {kind:'audio',ext,via:'ext'};
+    const probe=HMP_ALIAS_MAP.has(hmpRawExt(f))?hmpAliasFile(f,ext):f;
+    if((0,playlist_js_1.isVideoFile)(probe)||HMP_XVIDEO_EXT.has(ext))return {kind:'video',ext,via:'ext'};
+    if((0,media_view_js_1.isAudioFile)(probe)||HMP_XAUDIO_EXT.has(ext))return {kind:'audio',ext,via:'ext'};
     return {kind:'unknown',ext,via:'ext'};
 }
 // Folder scans keep only what they kept before; everyday text-like documents are never picked up from folders.
-function hmpFolderKeep(f){const r=hmpRouteExt(f);if(r.kind==='unknown'||r.kind==='sf2')return false;if(r.kind==='document'||r.kind==='image'||r.kind==='cad')return !/\.(txt|html?|csv|tsv|rtf)$/i.test(f.name);return true;}
+function hmpFolderKeep(f){const r=hmpRouteExt(f);if(r.kind==='unknown'||r.kind==='sf2')return false;if(r.kind==='document'||r.kind==='image'||r.kind==='cad')return !hmpTextLike(f);return true;}
 // Content sniffing of the first bytes. Returns {ext} (a canonical extension), {reason} or null.
 function hmpSniff(b){
     const n=b.length;if(!n)return {reason:'empty'};
@@ -3048,14 +3234,35 @@ async function hmpTruncatedEbmlHeader(file){
     // The EBML header needs a finite size and must be followed by a Segment.
     return size===(1n<<BigInt(width*7))-1n||BigInt(4+width+4)+size>BigInt(file.size);
 }
+// .ts/.mts can be TypeScript source or an MPEG transport stream; do not break video playback.
+async function hmpCodeTransport(file){
+ const b=new Uint8Array(await file.slice(0,4096).arrayBuffer());
+ for(const stride of [188,192,204])for(let i=0;i<stride&&i+2*stride<b.length;i++)if(b[i]===0x47&&b[i+stride]===0x47&&b[i+2*stride]===0x47&&(b[i+3]&0x30)&&(b[i+stride+3]&0x30)&&(b[i+2*stride+3]&0x30))return true;
+ if(b[0]===255&&b[1]===254||b[0]===254&&b[1]===255)return false;
+ if(b.includes(0)){let even=0,odd=0;for(let i=0;i<b.length;i++)if(!b[i])i%2?odd++:even++;if(b.length>=4&&(odd>b.length*.18&&even<b.length*.05||even>b.length*.18&&odd<b.length*.05))return false;return true;}
+ try{new TextDecoder('utf-8',{fatal:true}).decode(b,{stream:true});return false}catch{try{new TextDecoder('euc-kr',{fatal:true}).decode(b,{stream:true});return false}catch{return true}}
+}
 async function hmpRouteCompute(file){
+    if(hmpCodeAmbiguous(hmpExtOf(file)))hmpForcedCodecs.set(file,await hmpCodeTransport(file)?'video':'code');
     let r=hmpRouteExt(file);
+    if(r.ext==='txt'){
+        try{
+            const b=new Uint8Array(await file.slice(0,4096).arrayBuffer());
+            if(!hmpLooksText(b,{legacy:true,empty:true,partial:file.size>b.length}))return {kind:'unsupported',via:'sniff',ext:hmpRawExt(file),file,reason:'binary-text'};
+        }catch{return {kind:'unsupported',via:'sniff',ext:hmpRawExt(file),file,reason:'unreadable'};}
+    }
+    // Newly accepted audio/video aliases must also satisfy the existing player/decoder filename tests.
+    if((r.kind==='audio'||r.kind==='video')&&HMP_ALIAS_MAP.has(hmpRawExt(file))&&hmpRawExt(file)!==r.ext){
+        const original=file;
+        file=hmpAliasFile(file,r.ext);
+        if(hmpForcedCodecs.has(original))hmpForcedCodecs.set(file,hmpForcedCodecs.get(original));
+    }
     if((r.ext==='webm'||r.ext==='mkv')&&await hmpTruncatedEbmlHeader(file))
         return {kind:'unsupported',via:'sniff',ext:r.ext,file,reason:'damaged'};
     const damaged=['pdf','ai','png','jpg','jpeg','gif','webp','avif','apng','ico','cur','heic','heif','jxl','jp2'];
-    let sn=null,sniffed=false;
+    let sn=null,sniffed=false,sample=null;
     if(r.kind==='unknown'||damaged.includes(r.ext)||HMP_IMG_EXT.has(r.ext)){
-        try{sn=hmpSniff(new Uint8Array(await file.slice(0,4096).arrayBuffer()));sniffed=true;}
+        try{sample=new Uint8Array(await file.slice(0,4096).arrayBuffer());sn=hmpSniff(sample);sniffed=true;}
         catch(e){console.warn('Cannot read the start of',file.name,e);if(r.kind==='unknown')return {kind:'unsupported',via:'sniff',ext:r.ext,file,reason:'unreadable'};}
     }
     if(r.ext==='ai'&&sn?.ext!=='pdf')return {kind:'unsupported',via:'sniff',ext:'ai',file,reason:'ai-nonpdf'};
@@ -3065,6 +3272,8 @@ async function hmpRouteCompute(file){
             if(!same){const base=file.name.replace(/\.[^.\\/]*$/,'')||file.name;f=new File([file],base+'.'+sn.ext,{type:file.type,lastModified:file.lastModified});}
             r={...hmpRouteExt(f),via:'sniff',file:f};
             if(r.kind==='unknown')r={kind:'unsupported',via:'sniff',ext:r.ext,file:f};
+        }else if(!sn?.archive&&!sn?.reason&&!HMP_NO_TEXT_FALLBACK.has(hmpRawExt(file))&&sample&&hmpLooksText(sample,{legacy:/^text\//i.test(file.type||''),partial:file.size>sample.length})){
+            hmpKnownText.add(file);r={kind:'document',via:'sniff',ext:'txt',file};
         }else r={kind:'unsupported',via:'sniff',ext:r.ext,file,reason:sn?.reason||(sn?.archive?'archive':'unknown')};
     }else if(sniffed&&r.via==='ext'&&(damaged.includes(r.ext)||HMP_IMG_EXT.has(r.ext))){
         const fam=e=>e==='jpeg'?'jpg':e==='tiff'?'tif':e==='apng'?'png':e==='heic'?'heif':e;
@@ -3087,6 +3296,7 @@ function hmpRouteMessage(r,file){
     const name=(r?.file||file)?.name||'';
     if(r?.missing)return '"'+name+'" — the '+r.feature+' could not be loaded. Please reload the page or update your browser.';
     if(r?.reason==='ai-nonpdf')return 'Only PDF-compatible Illustrator (.ai) files can be opened. Export to PDF or SVG: '+name;
+    if(r?.reason==='binary-text')return 'This file is not plain text: '+name;
     if(r?.reason==='empty')return 'This file is empty: '+name;
     if(r?.reason==='damaged')return 'This file looks damaged or is not a real .'+r.ext+' file: '+name;
     if(r?.reason==='unreadable')return 'This file could not be read: '+name;

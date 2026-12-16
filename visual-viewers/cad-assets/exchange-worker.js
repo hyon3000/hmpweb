@@ -45,8 +45,8 @@ async function importExchange(occt,file,extension,params,dir){
  return {...await emitMesh(result,dir),inputMode:'legacy-buffer'};
 }
 
-self.onmessage=async({data:{file,extension,dir,quality}})=>{try{
- if(!Object.hasOwn(methods,extension))throw Error('Unknown CAD exchange format.');
+self.onmessage=async({data:{file,extension,dir,quality,parts}})=>{try{
+ if(extension!=='fcstd'&&!Object.hasOwn(methods,extension))throw Error('Unknown CAD exchange format.');
  const params={...defaults};if(Number.isFinite(quality?.linearDeflection)&&quality.linearDeflection>0&&quality.linearDeflection<=.01)params.linearDeflection=quality.linearDeflection;if(Number.isFinite(quality?.angularDeflection)&&quality.angularDeflection>0&&quality.angularDeflection<=.5)params.angularDeflection=quality.angularDeflection;
- self.postMessage({progress:'Loading Open CASCADE B-rep importer…'});const occt=await openKernel();self.postMessage({progress:'Restoring B-rep topology and tessellating trimmed surfaces…'});const output=await importExchange(occt,file,extension,params,dir);self.postMessage(output);
+ self.postMessage({progress:'Loading Open CASCADE B-rep importer…'});const occt=await openKernel();self.postMessage({progress:'Restoring B-rep topology and tessellating trimmed surfaces…'});const output=extension==='fcstd'?await (await import('./fcstd-mesh.mjs')).emitFcstd(occt,file,parts,params,dir,{inputBudget:legacyBudget(),progress:progress=>self.postMessage({progress})}):await importExchange(occt,file,extension,params,dir);self.postMessage(output);
  }catch(e){self.postMessage({error:e.message||String(e)});}};
