@@ -1,0 +1,92 @@
+# Contributing to HMP Web
+
+HMP Web is a viewer for huge files and a media editor that runs entirely in the browser.
+Five rules come before everything else. A change that breaks one of them is not accepted,
+however nice the feature is.
+
+## 1. Memory must stay close to O(1) — and you must verify it
+
+Memory use must not grow with the size of the file. If it grows at all, the slope must be
+very small (a few percent of the file size at most), and the bulk of the data must live on
+disk (OPFS / segment files), not in RAM.
+
+- Process a file in windows, tiles, segments or streams. Never read a whole large file into
+  an `ArrayBuffer`, a `Blob` copy, a string or a big JS array.
+- Index structures must be tiny per item (bytes per note / shape / frame, not objects).
+- Release what you allocate: object URLs, workers, `AudioContext`s, canvases, textures,
+  OPFS handles. Opening and closing a viewer 20 times must leave memory and DOM flat.
+
+**Verification is mandatory, not optional.** For every feature that touches file data:
+
+1. Generate test files at several sizes (for example 10 MB, 100 MB, 1 GB, and a sparse file
+   larger than that), not just one.
+2. Measure peak and steady memory of the browser process (RSS or `VmHWM`) at each size.
+3. Check that the memory difference between sizes is flat, or report the slope in MB per MB.
+4. Put the numbers in your pull request. "It feels fine" does not count.
+
+## 2. Very large files must work
+
+Every supported file type must open its huge files, in any supported browser, without the
+user doing anything special:
+
+- Big media opens segmented (windowed decode), long audio edits run from disk, large images
+  decode tile by tile, big documents and CAD/SVG files are paged.
+- The first picture or sound must appear quickly. Speed is the reason this project exists.
+- If a path cannot handle a huge file, it must fall back to one that can. It must never fail
+  with a raw error. Users are not technical: show a short, friendly English message.
+- When you add a file type, add its huge-file path at the same time and test it.
+
+## 3. Build it as a static app
+
+HMP Web is served as plain static files (GitHub Pages).
+
+- No server code, no database, no build step that the user has to run. Multi-file is fine.
+- Everything runs in the browser: JavaScript, WebAssembly, workers, OPFS.
+- Do not add a runtime dependency on a service you do not control. Large assets that must
+  be fetched are listed in `THIRD_PARTY_NOTICES.md` with their licences.
+- Features must degrade quietly when a browser capability is missing (no `SharedArrayBuffer`,
+  no OPFS, no WebGL): use a slower path, not an error.
+
+## 4. Parallel, fast and light: WebAssembly, SIMD, workers, WebGPU
+
+Heavy loops belong in WebAssembly (use SIMD128 where it helps), run in workers, and use
+several cores where the data can be split. Use WebGPU (or WebGL2) for work that is truly
+data-parallel and stays on the GPU. Always choose the lightest algorithm that gives the
+right result: fewer passes, fewer copies, smaller data structures.
+
+- **Measure before you move code.** Compare wall time and CPU time per megabyte against the
+  current path. Keep the new path only if it is not slower and the gain is worth the extra
+  code. Uploading and reading back every tile can cost more CPU than a simple loop, so a GPU
+  path that only moves data back and forth is not an improvement.
+- Results must be identical to the plain JavaScript path (or the difference must be
+  documented and tiny). Compare full-render hashes on real and damaged files.
+- Every fast path needs a silent fallback to a slower one (no WebAssembly, no SIMD, no
+  `SharedArrayBuffer`, no WebGPU, context lost). Keep a switch to turn each path off for tests.
+- Do not use SIMD, threads or the GPU in a way that makes memory grow with file size (see rule 1).
+
+## 5. Keep the code MIT: never spread the GPL
+
+HMP's own code is MIT (OR Beerware, see [license](license)). It must stay that way.
+
+- Do not copy, translate, port or "rewrite from reading" code from GPL, LGPL or AGPL projects
+  into HMP's own files. Do not link GPL code into HMP's own modules.
+- New third-party code must have a permissive licence (MIT, BSD, Apache-2.0, ISC, MPL-2.0 for
+  separate files, OFL for fonts). Check the licence before you add anything, record it in
+  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and keep the licence text next to the files.
+- The GPL parts that already exist (the FFmpeg core and its glue module, LibreDWG, the
+  TimGM6mb SoundFont) stay in their own folders or files, are loaded at run time, and are
+  never merged into `index*.html` or into HMP's MIT modules. Do not put new HMP code into a
+  GPL file, and do not make an MIT file depend on GPL internals.
+- If you are unsure about a licence, ask before you add the code.
+
+## Other conventions
+
+- All visible UI text is English and friendly. Never show raw error text to the user.
+- Target the latest Chrome, Edge and Firefox.
+- Keep edits small and focused. Check each changed script with `node --check` before you
+  push, and load the page to confirm it reaches Ready with no console errors.
+- Develop in `index_dev.html` and the shared modules. `index.html` is the public page and is
+  updated only when a release is deployed.
+- Bump the version label (`vNN`) on every push. When you change a shared module that other
+  scripts import by URL, add a `?v=NN` suffix to the import so browsers do not keep the old file.
+- Do not commit secrets, tokens or generated test data.
