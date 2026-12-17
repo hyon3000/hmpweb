@@ -245,8 +245,13 @@ hmpweb/
 ├── *.onnx                   transcription models (about 246 MB in total)
 ├── licenses/                GPL-2.0, Apache-2.0 and ONNX Runtime license texts
 ├── license                  MIT OR Beerware
+├── CONTRIBUTING.md          rules for contributors (read this first)
 └── THIRD_PARTY_NOTICES.md   third-party notices (and visual-viewers/THIRD_PARTY_NOTICES.md)
 ```
+
+## Contributing
+
+Please read [CONTRIBUTING.md](CONTRIBUTING.md) before you change anything. In short: a file larger than the computer's hardware capacity must always open; opening a file must use close to constant memory, and you must measure it; the app stays a static site; heavy loops go to WebAssembly, SIMD, workers and WebGPU when that is measurably better; and HMP's own code stays MIT, so GPL code is never mixed into it. Extra features for small files are welcome as long as they never stop a huge file from opening.
 
 ## Third-party notices and license
 

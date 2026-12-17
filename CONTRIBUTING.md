@@ -1,12 +1,19 @@
 # Contributing to HMP Web
 
 HMP Web is a viewer for huge files and a media editor that runs entirely in the browser.
-Five rules come before everything else. A change that breaks one of them is not accepted,
-however nice the feature is.
+The most important promise of this project is this: **a file larger than the computer's
+hardware capacity (for example larger than its RAM) must always open.**
+Everything below serves that promise.
 
-## 1. Memory must stay close to O(1) — and you must verify it
+Extra features that work only on small or medium files are welcome (for example the MIDI
+tools or the audio editor's RAM mode). They are allowed as long as they never stop a huge
+file from opening: a big file must either take the scalable path, or the feature must step
+aside quietly and leave the plain viewer working. Heavy features must also be loaded only
+when they are used, so they cost nothing for users who do not need them.
 
-Memory use must not grow with the size of the file. If it grows at all, the slope must be
+## 1. Opening a file must use close to O(1) memory — and you must verify it
+
+The path that opens and shows a file must not let memory grow with the size of the file. If it grows at all, the slope must be
 very small (a few percent of the file size at most), and the bulk of the data must live on
 disk (OPFS / segment files), not in RAM.
 
@@ -16,7 +23,10 @@ disk (OPFS / segment files), not in RAM.
 - Release what you allocate: object URLs, workers, `AudioContext`s, canvases, textures,
   OPFS handles. Opening and closing a viewer 20 times must leave memory and DOM flat.
 
-**Verification is mandatory, not optional.** For every feature that touches file data:
+Optional features for small files may use more memory, but only up to a stated limit; above
+that limit they must refuse politely or fall back (see rule 2).
+
+**Verification is mandatory, not optional.** For every change that touches how a file is opened or read:
 
 1. Generate test files at several sizes (for example 10 MB, 100 MB, 1 GB, and a sparse file
    larger than that), not just one.
@@ -24,7 +34,7 @@ disk (OPFS / segment files), not in RAM.
 3. Check that the memory difference between sizes is flat, or report the slope in MB per MB.
 4. Put the numbers in your pull request. "It feels fine" does not count.
 
-## 2. Very large files must work
+## 2. Very large files must always open
 
 Every supported file type must open its huge files, in any supported browser, without the
 user doing anything special:
@@ -35,6 +45,9 @@ user doing anything special:
 - If a path cannot handle a huge file, it must fall back to one that can. It must never fail
   with a raw error. Users are not technical: show a short, friendly English message.
 - When you add a file type, add its huge-file path at the same time and test it.
+- When you add a feature that cannot scale (it needs the whole file in memory), give it a
+  size limit, check the limit before starting, and tell the user in a friendly sentence that
+  the feature is available for smaller files. The file itself must still open and play or show.
 
 ## 3. Build it as a static app
 
