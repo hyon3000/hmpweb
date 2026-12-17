@@ -103,7 +103,7 @@ async function open(file,signal){
  due=performance.now()+dur(0);
  function dur(k){const d=ix.dur[k];return d<1?100:Math.max(d,10)}
  const info={width:LW,height:LH,kind:'webp-anim',format:'WebP (animated)',warnings:[],
-  get frameCount(){return ix.n},get scanned(){return s.done},get loopCount(){return s.loop},
+  get frameCount(){return ix.n},get scanned(){return s.done},get loopCount(){return s.loop},canAnimate:true,get frameIndex(){return Math.max(0,shown)},holdMs(){return dur(Math.max(0,shown))},indexTo(n){return info._queue(async()=>{while(ix.n<n&&!s.done)await scan(n,50)})},
   get animated(){return !finished&&(ix.n>1||!s.done)},
   delayMs(){return Math.max(0,Math.round(due-performance.now()))},
   stats:()=>({mode:'ram',frames:ix.n,indexBytes:ix.cap*38}),
@@ -120,7 +120,7 @@ async function open(file,signal){
    if(!s.done&&ix.n<shown+3000)await scan(ix.n+256,4);
    return true})},
   _queue(fn){const p=chain.then(fn);chain=p.catch(()=>{});return p},
-  async seekTo(k){return info._queue(async()=>{while(ix.n<=k&&!s.done)await scan(k+1,50);if(k<ix.n){await seek(k);dropPre()}})},
+  async seekTo(k){return info._queue(async()=>{while(ix.n<=k&&!s.done)await scan(k+1,50);if(!ix.n||closed)return;k=Math.max(0,Math.min(k,ix.n-1));finished=false;pass=0;if(k===shown+1)await compose(k);else await seek(k);dropPre()})},
   async render(r){
    if(!r.cols||!r.rows||r.cols*r.rows>1048576||![r.x,r.y,r.w,r.h].every(Number.isFinite)||r.w<=0||r.h<=0)fail('This view of the picture is not valid');
    if(closed)fail('This picture was closed');

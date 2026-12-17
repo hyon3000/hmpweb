@@ -93,7 +93,7 @@ async function open(file,signal,opts={}){
   preview={S,OW,px};shown=0}
  if(inRam){await drawFrame(0);}else{await drawStore()}
  const info={width:LW,height:LH,kind:'gif',format:'GIF',warnings,
-  get frameCount(){return s.frames.length},get scanned(){return s.scanned},
+  get frameCount(){return s.frames.length},get scanned(){return s.scanned},canAnimate:inRam,get frameIndex(){return shown<0?0:shown},holdMs(){return info.delayMs()},indexTo(n){return info._queue(async()=>{if(inRam&&!closed&&!s.scanned&&s.frames.length<n)await scan(s,n)})},
   get animated(){return inRam&&(s.frames.length>1||!s.scanned)},
   delayMs(){const f=s.frames[shown<0?0:shown];return f&&f.delay>1?f.delay*10:100},
   stats:()=>({mode:inRam?'ram':preview?'preview':'store',frames:s.frames.length}),
@@ -102,6 +102,7 @@ async function open(file,signal,opts={}){
    if(shown+1<s.frames.length){const f=s.frames[shown];if(f){if(f.disp===2)clearRect(f,false);else if(f.disp===3)clearRect(f,true)}return drawFrame(shown+1)}
    // loop back to the first frame
    canvas.fill(0);shown=-1;return drawFrame(0)})},
+  seekTo(k){if(!inRam||closed)return Promise.resolve();return info._queue(async()=>{while(s.frames.length<=k&&!s.scanned)await scan(s,k+1);if(!s.frames.length)return;k=Math.max(0,Math.min(k,s.frames.length-1));if(k===shown+1){const f=s.frames[shown];if(f){if(f.disp===2)clearRect(f,false);else if(f.disp===3)clearRect(f,true)}await drawFrame(k);return}let j=k;while(j>0&&!(s.frames[j].x===0&&s.frames[j].y===0&&s.frames[j].w>=LW&&s.frames[j].h>=LH&&s.frames[j].trans<0))j--;canvas.fill(0);for(let i=j;i<=k;i++){if(i>j){const f=s.frames[i-1];if(f.disp===2)clearRect(f,false);else if(f.disp===3)clearRect(f,true)}await drawFrame(i)}})},
   _queue(fn){const p=chain.then(fn);chain=p.catch(()=>{});return p},
   async render(r,abort){
    if(!r.cols||!r.rows||r.cols*r.rows>1048576||![r.x,r.y,r.w,r.h].every(Number.isFinite)||r.w<=0||r.h<=0)fail('This view of the picture is not valid');
@@ -148,15 +149,60 @@ function mountGif(info,container,lifetime,file){
     ctx.putImageData(new ImageData(px,w,h),0,0);cv.dataset.hmpRasterFrame='final'}while(again&&!disposed)}
   catch(e){if(!disposed&&e?.name!=='AbortError'){label.textContent=file.name+' · '+(e?.message??'picture error')}}
   finally{busy=false}}
- async function tick(){if(disposed)return;try{const moved=await info.next();if(!moved||disposed)return;await paint();if(info.animated)timer=setTimeout(tick,info.delayMs())}catch{}}
+ let ticking=false,paused=false,seeking=null,seekWant=-1,scrub=false,ctl=null;
+ function schedule(ms){if(disposed||paused||ticking||timer||!info.animated)return;timer=setTimeout(tick,Math.max(0,ms))}
+ // One frame per tick. Pause, a finished loop or an error ends the chain; only one tick is in flight at a time.
+ async function tick(){timer=0;if(disposed||paused||ticking)return;ticking=true;let ok=false;
+  try{if(await info.next()){await paint();ok=true}else paused=true}catch{paused=true}
+  finally{ticking=false}
+  if(!disposed){sync();if(ok)schedule(info.delayMs())}}
+ // Seeks run one at a time; while one runs, further requests only remember the latest frame.
+ function goTo(k){if(disposed||k<0)return Promise.resolve();seekWant=k;if(!seeking)seeking=run();return seeking;
+  async function run(){
+   try{while(seekWant>=0&&!disposed){const t=seekWant;seekWant=-1;await info.seekTo(t)}}catch{paused=true}
+   finally{seeking=null}
+   if(disposed)return;await paint();sync();if(!paused)schedule(info.holdMs())}}
+ function togglePlay(){if(disposed)return;if(paused){paused=false;if(info.animated)schedule(info.holdMs());else goTo(0)}else{paused=true;clearTimeout(timer);timer=0}sync()}
+ function sync(){if(!ctl)return;const n=Math.max(1,info.frameCount),cur=Math.max(0,Math.min(n-1,info.frameIndex));
+  ctl.play.textContent=paused?'Play':'Pause';ctl.slider.max=n-1;if(!scrub)ctl.slider.value=cur;
+  ctl.count.textContent=(cur+1)+' / '+n+(info.scanned?'':'+')}
+ function stepBy(d){const k=info.frameIndex+d;if(k<0||(info.scanned&&k>=info.frameCount))return;goTo(k)}
+ function mediaLoaded(){return [...document.querySelectorAll('audio,video')].some(m=>m.getAttribute('src')||m.currentSrc)}
+ // Keys only when the viewer itself has focus (a click on the picture focuses it). Player shortcuts stay untouched otherwise.
+ function onKey(e){const t=e.target;
+  if(disposed||e.ctrlKey||e.altKey||e.metaKey||!(t===container||container.contains(t)))return;
+  if(t.isContentEditable||t.tagName==='TEXTAREA'||t.tagName==='SELECT'||(t.tagName==='INPUT'&&t.type!=='range'))return;
+  if(document.querySelector('dialog[open]:not(#playlist):not(.hmp-offline-banner)')||mediaLoaded())return;
+  if(e.code==='Space'){if(t.tagName==='BUTTON')return;e.preventDefault();e.stopPropagation();if(!e.repeat)togglePlay();return}
+  if(paused&&(e.code==='ArrowLeft'||e.code==='ArrowRight')){e.preventDefault();e.stopPropagation();stepBy(e.code==='ArrowRight'?1:-1)}}
+ function buildBar(){if(disposed||ctl)return;
+  const bar=document.createElement('div');bar.setAttribute('role','group');bar.setAttribute('aria-label','Animation controls');
+  Object.assign(bar.style,{position:'absolute',left:'0',right:'0',bottom:'0',height:'48px',boxSizing:'border-box',zIndex:'4',display:'flex',alignItems:'center',gap:'10px',padding:'6px 10px',background:'#18212d',color:'#fff',font:'13px Segoe UI,sans-serif'});
+  const play=document.createElement('button');play.type='button';Object.assign(play.style,{minWidth:'88px',minHeight:'36px',fontSize:'14px'});
+  const slider=document.createElement('input');slider.type='range';slider.min='0';slider.step='1';slider.setAttribute('aria-label','Frame');
+  Object.assign(slider.style,{flex:'1 1 auto',minWidth:'60px',height:'36px',margin:'0',cursor:'pointer'});
+  const count=document.createElement('span');Object.assign(count.style,{minWidth:'96px',textAlign:'right',whiteSpace:'nowrap',fontVariantNumeric:'tabular-nums'});
+  bar.append(play,slider,count);container.append(bar);
+  ctl={bar,play,slider,count,tab:container.getAttribute('tabindex'),outline:container.style.outline};
+  container.tabIndex=-1;container.style.outline='none';container.addEventListener('keydown',onKey);
+  cv.style.height='calc(100% - 48px)';
+  play.addEventListener('click',togglePlay);
+  slider.addEventListener('pointerdown',()=>{scrub=true});
+  slider.addEventListener('pointerup',()=>{scrub=false});
+  slider.addEventListener('change',()=>{scrub=false});
+  slider.addEventListener('input',()=>{scrub=true;goTo(+slider.value)});
+  scale=0;sync();paint()}
+ function unmountBar(){if(!ctl)return;const c=ctl;ctl=null;container.removeEventListener('keydown',onKey);c.bar.remove();cv.style.height='100%';
+  if(c.tab===null)container.removeAttribute('tabindex');else container.setAttribute('tabindex',c.tab);container.style.outline=c.outline}
+ function stop(){disposed=true;clearTimeout(timer);timer=0;ro.disconnect();unmountBar()}
  const xy=e=>{const r=cv.getBoundingClientRect();return [(e.clientX-r.left)*cv.width/r.width,(e.clientY-r.top)*cv.height/r.height]};
  cv.addEventListener('wheel',e=>{e.preventDefault();const [px,py]=xy(e),ax=x+px/scale,ay=y+py/scale;scale=Math.max(Math.min(cv.width/info.width,cv.height/info.height)/8,Math.min(64,scale*Math.exp(-e.deltaY*.0015)));x=ax-px/scale;y=ay-py/scale;paint()},{passive:false});
  cv.addEventListener('pointerdown',e=>{if(e.button!==0)return;drag={p:xy(e),x,y};cv.setPointerCapture(e.pointerId);cv.style.cursor='grabbing'});
  cv.addEventListener('pointermove',e=>{if(!drag)return;const p=xy(e);x=drag.x-(p[0]-drag.p[0])/scale;y=drag.y-(p[1]-drag.p[1])/scale;paint()});
  const up=()=>{drag=null;cv.style.cursor='grab'};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
  const ro=new ResizeObserver(()=>paint());ro.observe(cv);
- lifetime.signal.addEventListener('abort',()=>{disposed=true;clearTimeout(timer);ro.disconnect();info.close()},{once:true});
- paint().then(()=>{if(info.animated)timer=setTimeout(tick,info.delayMs())});
- return ()=>{disposed=true;clearTimeout(timer);ro.disconnect();cv.remove();label.remove();info.close()}}
+ lifetime.signal.addEventListener('abort',()=>{stop();info.close()},{once:true});
+ paint().then(()=>schedule(info.delayMs()));if(info.canAnimate)info.indexTo(2).then(()=>{if(!disposed&&info.frameCount>1)buildBar()},()=>{});
+ return ()=>{stop();cv.remove();label.remove();info.close()}}
 g.HMPGif={open:async(file,signal,opts)=>{try{return await open(file,signal,opts)}catch(e){throw friendly(e)}},mount:mountGif};
 })(globalThis);

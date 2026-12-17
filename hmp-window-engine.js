@@ -11,7 +11,7 @@ function windowAt(t,duration,old){
 }
 class Disk{
  static async create(maxBytes,windowed=false){if(!maxBytes||!navigator.storage?.getDirectory)return null;
-  try{const root=await navigator.storage.getDirectory(),name='hmp-session-'+crypto.randomUUID(),dir=await root.getDirectoryHandle(name,{create:true});return new Disk(root,name,dir,maxBytes,windowed);}catch{return null;}}
+  try{const root=await navigator.storage.getDirectory(),name='hmp-session-'+crypto.randomUUID(),dir=await root.getDirectoryHandle(name,{create:true});dir.getFileHandle('warm',{create:true}).then(h=>h.createWritable()).then(w=>w.close()).then(()=>dir.removeEntry('warm')).catch(()=>{});/* warm up OPFS (first write is slow) off the playback path */return new Disk(root,name,dir,maxBytes,windowed);}catch{return null;}}
  constructor(root,name,dir,max,windowed=false){Object.assign(this,{root,name,dir,max,windowed,low:0,high:Infinity,bytes:0,reserved:0,writes:new Map(),keys:new Map(),removals:new Map(),closed:false});}
  inWindow(i){return !this.windowed||(i>=this.low&&i<this.high);}
  setWindow(low,high){if(!this.windowed)return;this.low=low;this.high=high;for(const [i,n] of this.keys){if(this.inWindow(i))continue;this.keys.delete(i);this.bytes-=n;const task=this.dir.removeEntry('p'+i).catch(()=>{}).finally(()=>{if(this.removals.get(i)===task)this.removals.delete(i);});this.removals.set(i,task);}}
@@ -64,7 +64,7 @@ class Engine{
     const r=(performance.now()-start)/1000/(p[0].length/this.rate);this.etaRate=this.etaRate?this.etaRate*.8+r*.2:r;
    }
    if(this.closed||generation!==this.generation)throw abort();
-   if(!job.diskOnly)this.remember(i,p);if(this.disk)await this.disk.put(i,p);return p;
+   if(!job.diskOnly)this.remember(i,p);if(this.disk){const w=this.disk.put(i,p).catch(()=>false);if(job.diskOnly)await w;}return p;/* playback never waits for the cache write: the first OPFS write can take seconds */
   };
   job.task=task;job.generation=generation;job.promise=new Promise((resolve,reject)=>Object.assign(job,{resolve,reject}));this.jobs.set(key,job);job.key=key;this.waiting.push(job);this.drain();return job.promise;
  }

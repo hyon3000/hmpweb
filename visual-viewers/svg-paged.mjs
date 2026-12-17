@@ -17,13 +17,8 @@ const CB = 16, CH = 1 << CB, CM = CH - 1; // pool chunk = 65536 items
 const NONE = 0xffffffff, QMAX = 65534, QWIDE = 65535;
 const MAX_FRAME = 4000, MIN_PX = 0.5, MARGIN_PX = 4, MERGE_PX = 3, BLOCK_PX = 16, WIDE_SPAN = 16;
 const PRELUDE_MAX = 4 << 20, ID_MAX = 50000, MAX_GB = 9;
-const CONT = new Set(['g', 'a', 'switch', 'svg']);
-const ITEMS = new Set(['path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'image', 'text', 'use']);
-const PRELUDE = new Set(['defs', 'style', 'symbol', 'clippath', 'mask', 'pattern', 'marker', 'lineargradient', 'radialgradient', 'filter', 'metadata', 'title', 'desc', 'font', 'font-face', 'view', 'cursor']);
-const DROP = new Set(['script', 'foreignobject']);
 const I6 = [1, 0, 0, 1, 0, 0];
 const UNK = [-Infinity, -Infinity, Infinity, Infinity];
-const SKIP = { k: 's', m: I6, g: -1, w: false, s: 0, it: null, own: -1 };
 const ATTR_RE = /([^\s=\/>"']+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
 const RE_EVENT = /\s+on[\w.:-]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>]+)/gi;
 const RE_EXT = /\s+(?:xlink:)?href\s*=\s*(?:"(?![#\s]|data:)[^"]*"|'(?![#\s]|data:)[^']*')/gi;
@@ -34,31 +29,6 @@ function mm(m, n) {
   return [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
     m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
     m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
-}
-function parseTransform(s) {
-  let m = I6;
-  if (!s) return m;
-  const re = /(matrix|translate|scale|rotate|skewX|skewY)\s*\(([^)]*)\)/g;
-  let k;
-  while ((k = re.exec(s))) {
-    const a = k[2].trim().split(/[\s,]+/).map(Number);
-    let t = null;
-    switch (k[1]) {
-      case 'matrix': if (a.length === 6) t = a; break;
-      case 'translate': t = [1, 0, 0, 1, a[0], a[1] ?? 0]; break;
-      case 'scale': t = [a[0], 0, 0, a[1] ?? a[0], 0, 0]; break;
-      case 'rotate': {
-        const r = a[0] * Math.PI / 180, c = Math.cos(r), sn = Math.sin(r);
-        t = [c, sn, -sn, c, 0, 0];
-        if (a.length > 2) t = mm(mm([1, 0, 0, 1, a[1], a[2]], t), [1, 0, 0, 1, -a[1], -a[2]]);
-        break;
-      }
-      case 'skewX': t = [1, 0, Math.tan(a[0] * Math.PI / 180), 1, 0, 0]; break;
-      case 'skewY': t = [1, Math.tan(a[0] * Math.PI / 180), 0, 1, 0, 0]; break;
-    }
-    if (t && t.every(Number.isFinite)) m = mm(m, t);
-  }
-  return m;
 }
 function boxOf(m, b) {
   if (!b) return UNK;
@@ -109,10 +79,6 @@ function nestedMatrix(at) {
   const v = viewMap(dimOf(at.width, vb[2]), dimOf(at.height, vb[3]), vb, at.preserveAspectRatio);
   return mm([1, 0, 0, 1, x, y], [v.sx, 0, 0, v.sy, v.tx - v.sx * v.vx, v.ty - v.sy * v.vy]);
 }
-function localKey(name) {
-  const c = name.indexOf(':');
-  return (c < 0 ? name : name.slice(c + 1)).toLowerCase();
-}
 function attrsOf(S, a, b) {
   const at = Object.create(null), t = S.slice(a, b);
   ATTR_RE.lastIndex = 0;
@@ -120,148 +86,324 @@ function attrsOf(S, a, b) {
   while ((m = ATTR_RE.exec(t))) at[m[1]] = m[2] !== undefined ? m[2] : m[3];
   return at;
 }
-function unsafe(at) {
-  for (const k in at) {
-    if (/^on/i.test(k)) return true;
-    if (/(^|:)href$/i.test(k)) {
-      const v = at[k].trim();
-      if (!(v[0] === '#' || /^data:/i.test(v))) return true;
-    }
-  }
-  return false;
-}
 function sanitizeMarkup(t) {
   return t.replace(RE_SCRIPT, '').replace(RE_FO, '').replace(RE_EVENT, '').replace(RE_EXT, '');
 }
-// index of the '>' that ends the tag starting at S[lt] (quote-aware), or -1
-function tagEnd(S, lt) {
+// ---- byte-level scanner (no per-element objects or strings) ---------------------
+// B is the current window of the file. Everything below reads attribute values straight from B
+// through the reused typed arrays AS/AE (value start/end per recorded attribute) and writes
+// results into reused Float64Arrays.
+let B = new Uint8Array(0);
+let NUM_END = 0, NS = 0, NE = 0, SELF = false, UNSAFE = false;
+const A_D = 0, A_POINTS = 1, A_X = 2, A_Y = 3, A_W = 4, A_H = 5, A_CX = 6, A_CY = 7, A_R = 8, A_RX = 9, A_RY = 10;
+const A_X1 = 11, A_Y1 = 12, A_X2 = 13, A_Y2 = 14, A_TR = 15, A_STYLE = 16, A_ID = 17, A_HREF = 18, A_XHREF = 19, A_FS = 20, NATTR = 21;
+const AS = new Int32Array(NATTR), AE = new Int32Array(NATTR);
+const K_SVG = 1, K_G = 2, K_A = 3, K_SWITCH = 4;
+const K_PATH = 10, K_RECT = 11, K_CIRCLE = 12, K_ELLIPSE = 13, K_LINE = 14, K_POLYLINE = 15, K_POLYGON = 16, K_IMAGE = 17, K_TEXT = 18, K_USE = 19;
+const K_PRE = 30, K_SYMBOL = 31, K_DROP = 40;
+
+function eqi(a, s) {
+  for (let k = 0; k < s.length; k++) if ((B[a + k] | 32) !== s.charCodeAt(k)) return false;
+  return true;
+}
+function eq(a, s) {
+  for (let k = 0; k < s.length; k++) if (B[a + k] !== s.charCodeAt(k)) return false;
+  return true;
+}
+// element local name (prefix removed, case-insensitive) -> kind code, 0 when not interesting
+function keyOf(a, b) {
+  for (let j = a; j < b; j++) if (B[j] === 58) { a = j + 1; break; }
+  switch (b - a) {
+    case 1: { const c = B[a] | 32; return c === 103 ? K_G : c === 97 ? K_A : 0; }
+    case 3: return eqi(a, 'svg') ? K_SVG : eqi(a, 'use') ? K_USE : 0;
+    case 4:
+      if (eqi(a, 'path')) return K_PATH; if (eqi(a, 'rect')) return K_RECT; if (eqi(a, 'line')) return K_LINE; if (eqi(a, 'text')) return K_TEXT;
+      return eqi(a, 'defs') || eqi(a, 'font') || eqi(a, 'view') || eqi(a, 'mask') || eqi(a, 'desc') ? K_PRE : 0;
+    case 5:
+      if (eqi(a, 'image')) return K_IMAGE;
+      return eqi(a, 'style') || eqi(a, 'title') ? K_PRE : 0;
+    case 6:
+      if (eqi(a, 'circle')) return K_CIRCLE; if (eqi(a, 'switch')) return K_SWITCH; if (eqi(a, 'symbol')) return K_SYMBOL; if (eqi(a, 'script')) return K_DROP;
+      return eqi(a, 'filter') || eqi(a, 'marker') || eqi(a, 'cursor') ? K_PRE : 0;
+    case 7:
+      if (eqi(a, 'ellipse')) return K_ELLIPSE; if (eqi(a, 'polygon')) return K_POLYGON;
+      return eqi(a, 'pattern') ? K_PRE : 0;
+    case 8:
+      if (eqi(a, 'polyline')) return K_POLYLINE;
+      return eqi(a, 'metadata') ? K_PRE : 0;
+    case 9: return eqi(a, 'clippath') || eqi(a, 'font-face') ? K_PRE : 0;
+    case 13: return eqi(a, 'foreignobject') ? K_DROP : 0;
+    case 14: return eqi(a, 'lineargradient') || eqi(a, 'radialgradient') ? K_PRE : 0;
+  }
+  return 0;
+}
+// attribute name -> recorded attribute id, or -1
+function nameId(a, b) {
+  const c0 = B[a];
+  switch (b - a) {
+    case 1: return c0 === 100 ? A_D : c0 === 120 ? A_X : c0 === 121 ? A_Y : c0 === 114 ? A_R : -1;
+    case 2: {
+      const c1 = B[a + 1];
+      if (c0 === 105) return c1 === 100 ? A_ID : -1;
+      if (c0 === 99) return c1 === 120 ? A_CX : c1 === 121 ? A_CY : -1;
+      if (c0 === 114) return c1 === 120 ? A_RX : c1 === 121 ? A_RY : -1;
+      if (c1 === 49 || c1 === 50) return c0 === 120 ? (c1 === 49 ? A_X1 : A_X2) : c0 === 121 ? (c1 === 49 ? A_Y1 : A_Y2) : -1;
+      return -1;
+    }
+    case 4: return eq(a, 'href') ? A_HREF : -1;
+    case 5: return eq(a, 'width') ? A_W : eq(a, 'style') ? A_STYLE : -1;
+    case 6: return eq(a, 'height') ? A_H : eq(a, 'points') ? A_POINTS : -1;
+    case 9: return eq(a, 'transform') ? A_TR : eq(a, 'font-size') ? A_FS : -1;
+    case 10: return eq(a, 'xlink:href') ? A_XHREF : -1;
+  }
+  return -1;
+}
+// Scans the start tag at B[lt] ('<' + name + attributes). Records the needed attributes in AS/AE, sets NS/NE (name),
+// SELF and UNSAFE (event handler or external reference), and returns the index of the closing '>' or -1 if the window ends first.
+function scanTag(lt) {
+  const L = B.length;
+  let p = lt + 1, c;
+  while (p < L) { c = B[p]; if (c === 32 || c === 9 || c === 10 || c === 13 || c === 47 || c === 62) break; p++; }
+  NS = lt + 1; NE = p; UNSAFE = false; AS.fill(-1);
+  for (;;) {
+    while (p < L && B[p] <= 32) p++;
+    if (p >= L) return -1;
+    c = B[p];
+    if (c === 62) { SELF = B[p - 1] === 47; return p; }
+    if (c === 47) { p++; continue; }
+    const a = p;
+    while (p < L) { c = B[p]; if (c === 61 || c <= 32 || c === 62 || c === 47) break; p++; }
+    const ne = p;
+    while (p < L && B[p] <= 32) p++;
+    if (p >= L) return -1;
+    if (B[p] !== 61) continue;
+    p++;
+    while (p < L && B[p] <= 32) p++;
+    if (p >= L) return -1;
+    const q = B[p];
+    let vs, ve;
+    if (q === 34 || q === 39) { vs = p + 1; ve = B.indexOf(q, vs); if (ve < 0) return -1; p = ve + 1; }
+    else { vs = p; while (p < L && (c = B[p]) > 32 && c !== 62) p++; ve = p; if (p >= L) return -1; }
+    const id = nameId(a, ne);
+    if (id >= 0) { AS[id] = vs; AE[id] = ve; }
+    if (ne - a >= 2) {
+      if ((B[a] | 32) === 111 && (B[a + 1] | 32) === 110) UNSAFE = true;
+      else if (ne - a >= 4 && eqi(ne - 4, 'href') && (ne - a === 4 || B[ne - 5] === 58)) {
+        let s = vs;
+        while (s < ve && B[s] <= 32) s++;
+        if (!(B[s] === 35 && s < ve) && !(ve - s >= 5 && eqi(s, 'data:'))) UNSAFE = true;
+      }
+    }
+  }
+}
+// index of the '>' of a '<!...' declaration (quote-aware), or -1
+function declEnd(lt) {
   let q = 0;
-  for (let j = lt + 1; j < S.length; j++) {
-    const c = S.charCodeAt(j);
+  for (let j = lt + 1; j < B.length; j++) {
+    const c = B[j];
     if (q) { if (c === q) q = 0; }
     else if (c === 34 || c === 39) q = c;
     else if (c === 62) return j;
   }
   return -1;
 }
-
-// ---- geometry ------------------------------------------------------------
-function pathBox(d) {
-  if (!d) return null;
-  const L = d.length;
-  let p = 0, any = false;
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  const add = (x, y) => { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; };
-  const sep = () => { while (p < L) { const c = d.charCodeAt(p); if (c === 32 || c === 9 || c === 10 || c === 13 || c === 44) p++; else break; } };
-  const num = () => { sep(); const v = numAt(d, p); if (Number.isNaN(v)) throw 0; p = NUM_END; return v; };
-  const flag = () => { sep(); const c = d[p]; if (c !== '0' && c !== '1') throw 0; p++; };
-  let cmd = '', cx = 0, cy = 0, sx = 0, sy = 0, qx = 0, qy = 0, prev = '';
-  try {
-    for (;;) {
-      sep(); if (p >= L) break;
-      const ch = d[p];
-      if (/[a-zA-Z]/.test(ch)) {
-        cmd = ch; p++;
-        if (cmd === 'Z' || cmd === 'z') { cx = sx; cy = sy; prev = ''; add(cx, cy); any = true; continue; }
-      } else if (!cmd) return null;
-      const up = cmd.toUpperCase(), rel = cmd !== up, ox = rel ? cx : 0, oy = rel ? cy : 0;
-      if (up === 'M') { const x = num() + ox, y = num() + oy; cx = sx = x; cy = sy = y; add(x, y); cmd = rel ? 'l' : 'L'; prev = ''; }
-      else if (up === 'L') { const x = num() + ox, y = num() + oy; cx = x; cy = y; add(x, y); prev = ''; }
-      else if (up === 'H') { cx = num() + ox; add(cx, cy); prev = ''; }
-      else if (up === 'V') { cy = num() + oy; add(cx, cy); prev = ''; }
-      else if (up === 'C' || up === 'S') {
-        let ax, ay;
-        if (up === 'C') { ax = num() + ox; ay = num() + oy; }
-        else { ax = prev === 'C' ? 2 * cx - qx : cx; ay = prev === 'C' ? 2 * cy - qy : cy; }
-        const bx = num() + ox, by = num() + oy, x = num() + ox, y = num() + oy;
-        add(ax, ay); add(bx, by); add(x, y); qx = bx; qy = by; cx = x; cy = y; prev = 'C';
-      }
-      else if (up === 'Q' || up === 'T') {
-        let ax, ay;
-        if (up === 'Q') { ax = num() + ox; ay = num() + oy; }
-        else { ax = prev === 'Q' ? 2 * cx - qx : cx; ay = prev === 'Q' ? 2 * cy - qy : cy; }
-        const x = num() + ox, y = num() + oy;
-        add(ax, ay); add(x, y); qx = ax; qy = ay; cx = x; cy = y; prev = 'Q';
-      }
-      else if (up === 'A') {
-        const rx = Math.abs(num()), ry = Math.abs(num());
-        num(); flag(); flag();
-        const x = num() + ox, y = num() + oy;
-        const R = 4 * Math.max(rx, ry, Math.hypot(x - cx, y - cy)); // conservative arc bound
-        add(cx - R, cy - R); add(cx + R, cy + R); add(x - R, y - R); add(x + R, y + R);
-        cx = x; cy = y; prev = '';
-      }
-      else return null;
-      any = true;
-    }
-  } catch (e) { return null; }
-  return any && x0 <= x1 ? [x0, y0, x1, y1] : null;
+// index of the last byte of the terminator s found at or after from, or -1
+function findSeq(from, s) {
+  const c0 = s.charCodeAt(0), n = s.length;
+  let j = B.indexOf(c0, from);
+  while (j >= 0) {
+    let k = 1;
+    while (k < n && B[j + k] === s.charCodeAt(k)) k++;
+    if (k === n) return j + n - 1;
+    j = B.indexOf(c0, j + 1);
+  }
+  return -1;
 }
-// Number at s[p] without allocating (path data is the bulk of a CAD SVG). Sets NUM_END; NaN if none.
-let NUM_END = 0;
-function numAt(s, p) {
-  const L = s.length; let i = p, c = s.charCodeAt(i), neg = false, v = 0, digits = 0;
+const TD = new TextDecoder('windows-1252'); // one character per byte
+const strOf = (a, b) => TD.decode(B.subarray(a, b));
+
+// Number at B[p] bounded by e, without allocating. Sets NUM_END; NaN if none.
+function numAtB(p, e) {
+  let i = p, c = i < e ? B[i] : 0, neg = false, v = 0, digits = 0;
   if (c === 43 || c === 45) { neg = c === 45; i++; }
-  while (i < L) { c = s.charCodeAt(i); if (c < 48 || c > 57) break; v = v * 10 + (c - 48); i++; digits++; }
-  if (i < L && s.charCodeAt(i) === 46) {
+  while (i < e) { c = B[i]; if (c < 48 || c > 57) break; v = v * 10 + (c - 48); i++; digits++; }
+  if (i < e && B[i] === 46) {
     i++; let f = 0.1;
-    while (i < L) { c = s.charCodeAt(i); if (c < 48 || c > 57) break; v += (c - 48) * f; f *= 0.1; i++; digits++; }
+    while (i < e) { c = B[i]; if (c < 48 || c > 57) break; v += (c - 48) * f; f *= 0.1; i++; digits++; }
   }
   if (!digits) { NUM_END = p; return NaN; }
-  if (i < L && (s.charCodeAt(i) | 32) === 101) {
-    let j = i + 1, eneg = false, e = 0, ed = 0;
-    c = s.charCodeAt(j); if (c === 43 || c === 45) { eneg = c === 45; j++; }
-    while (j < L) { c = s.charCodeAt(j); if (c < 48 || c > 57) break; e = e * 10 + (c - 48); j++; ed++; }
-    if (ed) { v *= Math.pow(10, eneg ? -e : e); i = j; }
+  if (i < e && (B[i] | 32) === 101) {
+    let j = i + 1, eneg = false, x = 0, ed = 0;
+    c = j < e ? B[j] : 0; if (c === 43 || c === 45) { eneg = c === 45; j++; }
+    while (j < e) { c = B[j]; if (c < 48 || c > 57) break; x = x * 10 + (c - 48); j++; ed++; }
+    if (ed) { v *= Math.pow(10, eneg ? -x : x); i = j; }
   }
   NUM_END = i;
   return neg ? -v : v;
 }
-// bbox in the element's own user space (before its transform attribute), or null if unknown
-function geomBox(key, at, bytes) {
-  let b = null;
-  switch (key) {
-    case 'rect': case 'image': {
-      const x = numAttr(at.x, 0), y = numAttr(at.y, 0), w = numAttr(at.width, 0), h = numAttr(at.height, 0);
-      b = [x, y, x + w, y + h]; break;
+// numeric attribute id (as parseFloat would read it), d when absent, NaN for percentages
+function nu(id, d) {
+  let p = AS[id];
+  if (p < 0) return d;
+  const e = AE[id];
+  for (let j = p; j < e; j++) if (B[j] === 37) return NaN;
+  while (p < e && B[p] <= 32) p++;
+  return numAtB(p, e);
+}
+
+// ---- transforms ----------------------------------------------------------------
+const TM = new Float64Array(6), ARGS = new Float64Array(8), FM = new Float64Array(6);
+function cmul(o, a, b, c, d, e, f) { // o = o * [a b c d e f]
+  const o0 = o[0], o1 = o[1], o2 = o[2], o3 = o[3], o4 = o[4], o5 = o[5];
+  o[0] = o0 * a + o2 * b; o[1] = o1 * a + o3 * b; o[2] = o0 * c + o2 * d; o[3] = o1 * c + o3 * d;
+  o[4] = o0 * e + o2 * f + o4; o[5] = o1 * e + o3 * f + o5;
+}
+function setI(o) { o[0] = 1; o[1] = 0; o[2] = 0; o[3] = 1; o[4] = 0; o[5] = 0; }
+// TM = transform attribute value B[p..e) (identity when absent or unreadable); returns true when it is not the identity
+function parseTB(id) {
+  setI(TM);
+  let p = AS[id];
+  if (p < 0) return false;
+  const e = AE[id];
+  let any = false;
+  while (p < e) {
+    let c = B[p];
+    if (!((c | 32) >= 97 && (c | 32) <= 122)) { p++; continue; }
+    const a = p;
+    while (p < e && (((c = B[p]) | 32) >= 97 && (c | 32) <= 122)) p++;
+    const nl = p - a;
+    while (p < e && B[p] <= 32) p++;
+    if (p >= e || B[p] !== 40) continue;
+    p++;
+    let n = 0, bad = false;
+    for (;;) {
+      while (p < e && (B[p] <= 32 || B[p] === 44)) p++;
+      if (p >= e) { bad = true; break; }
+      if (B[p] === 41) { p++; break; }
+      const v = numAtB(p, e);
+      if (v !== v) { bad = true; while (p < e && B[p] !== 41) p++; p++; break; }
+      p = NUM_END;
+      if (n < 8) ARGS[n++] = v;
+      if (p < e && B[p] > 32 && B[p] !== 44 && B[p] !== 41) { bad = true; while (p < e && B[p] !== 41) p++; p++; break; }
     }
-    case 'circle': {
-      const cx = numAttr(at.cx, 0), cy = numAttr(at.cy, 0), r = numAttr(at.r, 0);
-      b = [cx - r, cy - r, cx + r, cy + r]; break;
+    if (bad || !n) continue;
+    const A = ARGS;
+    if (nl === 6 && eqi(a, 'matrix')) { if (n === 6) { cmul(TM, A[0], A[1], A[2], A[3], A[4], A[5]); any = true; } }
+    else if (nl === 9 && eqi(a, 'translate')) { cmul(TM, 1, 0, 0, 1, A[0], n > 1 ? A[1] : 0); any = true; }
+    else if (nl === 5 && eqi(a, 'scale')) { cmul(TM, A[0], 0, 0, n > 1 ? A[1] : A[0], 0, 0); any = true; }
+    else if (nl === 6 && eqi(a, 'rotate')) {
+      const r = A[0] * Math.PI / 180, cs = Math.cos(r), sn = Math.sin(r);
+      if (n > 2) { cmul(TM, 1, 0, 0, 1, A[1], A[2]); cmul(TM, cs, sn, -sn, cs, 0, 0); cmul(TM, 1, 0, 0, 1, -A[1], -A[2]); }
+      else cmul(TM, cs, sn, -sn, cs, 0, 0);
+      any = true;
     }
-    case 'ellipse': {
-      const cx = numAttr(at.cx, 0), cy = numAttr(at.cy, 0), rx = numAttr(at.rx, 0), ry = numAttr(at.ry, 0);
-      b = [cx - rx, cy - ry, cx + rx, cy + ry]; break;
-    }
-    case 'line': {
-      const x1 = numAttr(at.x1, 0), y1 = numAttr(at.y1, 0), x2 = numAttr(at.x2, 0), y2 = numAttr(at.y2, 0);
-      b = [Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2)]; break;
-    }
-    case 'polyline': case 'polygon': {
-      const pts = at.points || '';
-      let a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity, q = 0, n = 0;
-      for (;;) {
-        while (q < pts.length && /[\s,]/.test(pts[q])) q++;
-        if (q >= pts.length) break;
-        const x = numAt(pts, q); if (Number.isNaN(x)) break;
-        q = NUM_END; while (q < pts.length && /[\s,]/.test(pts[q])) q++;
-        const y = numAt(pts, q); if (Number.isNaN(y)) break;
-        q = NUM_END; n++;
-        if (x < a0) a0 = x; if (x > a1) a1 = x; if (y < b0) b0 = y; if (y > b1) b1 = y;
-      }
-      if (n) b = [a0, b0, a1, b1];
-      break;
-    }
-    case 'path': b = pathBox(at.d); break;
-    case 'text': {
-      // conservative: content length is bounded by the element's byte length
-      const x = numAttr(at.x, 0), y = numAttr(at.y, 0);
-      const fs = Math.abs(numAttr(at['font-size'], 16)) || 16;
-      const w = Math.min(bytes, 2000) * fs * 0.6;
-      b = [x - w, y - 2 * fs, x + w, y + 2 * fs]; break;
-    }
+    else if (nl === 5 && eqi(a, 'skewx')) { cmul(TM, 1, 0, Math.tan(A[0] * Math.PI / 180), 1, 0, 0); any = true; }
+    else if (nl === 5 && eqi(a, 'skewy')) { cmul(TM, 1, Math.tan(A[0] * Math.PI / 180), 0, 1, 0, 0); any = true; }
   }
-  return b && b.every(Number.isFinite) ? b : null;
+  return any;
+}
+// style attribute mentions "transform" (CSS transforms are not placed in the grid)
+function cssT() {
+  const p = AS[A_STYLE];
+  if (p < 0) return false;
+  for (let j = p, e = AE[A_STYLE] - 8; j <= e; j++) if ((B[j] | 32) === 116 && eqi(j, 'transform')) return true;
+  return false;
+}
+
+// ---- geometry (local box into LB, false when unknown) ------------------------------
+const LB = new Float64Array(4);
+let ITX = 0, ITY = 0, ITF = 16;
+function textLB(bytes) { // conservative: content length is bounded by the element's byte length
+  const w = Math.min(bytes, 2000) * ITF * 0.6;
+  LB[0] = ITX - w; LB[1] = ITY - 2 * ITF; LB[2] = ITX + w; LB[3] = ITY + 2 * ITF;
+}
+let PBAD = false, PP = 0, PE = 0, bx0 = 0, by0 = 0, bx1 = 0, by1 = 0;
+function padd(x, y) { if (x < bx0) bx0 = x; if (x > bx1) bx1 = x; if (y < by0) by0 = y; if (y > by1) by1 = y; }
+function psep() { while (PP < PE) { const c = B[PP]; if (c === 32 || c === 9 || c === 10 || c === 13 || c === 44) PP++; else break; } }
+function pnum() { psep(); const v = numAtB(PP, PE); if (v !== v) { PBAD = true; return 0; } PP = NUM_END; return v; }
+function pflag() { psep(); const c = B[PP]; if (PP >= PE || (c !== 48 && c !== 49)) { PBAD = true; return; } PP++; }
+function pathBoxB(a, b) {
+  PP = a; PE = b; PBAD = false;
+  bx0 = Infinity; by0 = Infinity; bx1 = -Infinity; by1 = -Infinity;
+  let any = false, cmd = 0, cx = 0, cy = 0, sx = 0, sy = 0, qx = 0, qy = 0, prev = 0;
+  for (;;) {
+    psep(); if (PP >= PE) break;
+    const ch = B[PP];
+    if (((ch | 32) >= 97 && (ch | 32) <= 122)) {
+      cmd = ch; PP++;
+      if (cmd === 90 || cmd === 122) { cx = sx; cy = sy; prev = 0; padd(cx, cy); any = true; continue; }
+    } else if (!cmd) return false;
+    const rel = cmd >= 97, up = cmd & ~32, ox = rel ? cx : 0, oy = rel ? cy : 0;
+    if (up === 77) { const x = pnum() + ox, y = pnum() + oy; cx = sx = x; cy = sy = y; padd(x, y); cmd = rel ? 108 : 76; prev = 0; }
+    else if (up === 76) { const x = pnum() + ox, y = pnum() + oy; cx = x; cy = y; padd(x, y); prev = 0; }
+    else if (up === 72) { cx = pnum() + ox; padd(cx, cy); prev = 0; }
+    else if (up === 86) { cy = pnum() + oy; padd(cx, cy); prev = 0; }
+    else if (up === 67 || up === 83) {
+      let ax, ay;
+      if (up === 67) { ax = pnum() + ox; ay = pnum() + oy; }
+      else { ax = prev === 67 ? 2 * cx - qx : cx; ay = prev === 67 ? 2 * cy - qy : cy; }
+      const bxx = pnum() + ox, byy = pnum() + oy, x = pnum() + ox, y = pnum() + oy;
+      padd(ax, ay); padd(bxx, byy); padd(x, y); qx = bxx; qy = byy; cx = x; cy = y; prev = 67;
+    }
+    else if (up === 81 || up === 84) {
+      let ax, ay;
+      if (up === 81) { ax = pnum() + ox; ay = pnum() + oy; }
+      else { ax = prev === 81 ? 2 * cx - qx : cx; ay = prev === 81 ? 2 * cy - qy : cy; }
+      const x = pnum() + ox, y = pnum() + oy;
+      padd(ax, ay); padd(x, y); qx = ax; qy = ay; cx = x; cy = y; prev = 81;
+    }
+    else if (up === 65) {
+      const rx = Math.abs(pnum()), ry = Math.abs(pnum());
+      pnum(); pflag(); pflag();
+      const x = pnum() + ox, y = pnum() + oy;
+      const R = 4 * Math.max(rx, ry, Math.hypot(x - cx, y - cy)); // conservative arc bound
+      padd(cx - R, cy - R); padd(cx + R, cy + R); padd(x - R, y - R); padd(x + R, y + R);
+      cx = x; cy = y; prev = 0;
+    }
+    else return false;
+    if (PBAD) return false;
+    any = true;
+  }
+  if (!(any && bx0 <= bx1)) return false;
+  LB[0] = bx0; LB[1] = by0; LB[2] = bx1; LB[3] = by1;
+  return true;
+}
+function pointsBoxB(a, b) {
+  let q = a, a0 = Infinity, b0 = Infinity, a1 = -Infinity, b1 = -Infinity, n = 0;
+  const sp = () => { while (q < b && (B[q] <= 32 || B[q] === 44)) q++; };
+  for (;;) {
+    sp(); if (q >= b) break;
+    const x = numAtB(q, b); if (x !== x) break;
+    q = NUM_END; sp();
+    const y = numAtB(q, b); if (y !== y) break;
+    q = NUM_END; n++;
+    if (x < a0) a0 = x; if (x > a1) a1 = x; if (y < b0) b0 = y; if (y > b1) b1 = y;
+  }
+  if (!n) return false;
+  LB[0] = a0; LB[1] = b0; LB[2] = a1; LB[3] = b1;
+  return true;
+}
+// local bbox of the item in the current attribute slots; false if unknown. For text, tx/ty/fs are
+// kept (the box depends on the element's byte length, known at its end tag).
+function geomB(key, bytes) {
+  let x, y, w, h, r;
+  switch (key) {
+    case K_RECT: case K_IMAGE: x = nu(A_X, 0); y = nu(A_Y, 0); w = nu(A_W, 0); h = nu(A_H, 0); LB[0] = x; LB[1] = y; LB[2] = x + w; LB[3] = y + h; break;
+    case K_CIRCLE: x = nu(A_CX, 0); y = nu(A_CY, 0); r = nu(A_R, 0); LB[0] = x - r; LB[1] = y - r; LB[2] = x + r; LB[3] = y + r; break;
+    case K_ELLIPSE: x = nu(A_CX, 0); y = nu(A_CY, 0); w = nu(A_RX, 0); h = nu(A_RY, 0); LB[0] = x - w; LB[1] = y - h; LB[2] = x + w; LB[3] = y + h; break;
+    case K_LINE: {
+      const x1 = nu(A_X1, 0), y1 = nu(A_Y1, 0), x2 = nu(A_X2, 0), y2 = nu(A_Y2, 0);
+      LB[0] = Math.min(x1, x2); LB[1] = Math.min(y1, y2); LB[2] = Math.max(x1, x2); LB[3] = Math.max(y1, y2); break;
+    }
+    case K_POLYLINE: case K_POLYGON: if (AS[A_POINTS] < 0 || !pointsBoxB(AS[A_POINTS], AE[A_POINTS])) return false; break;
+    case K_PATH: if (AS[A_D] < 0 || !pathBoxB(AS[A_D], AE[A_D])) return false; break;
+    case K_TEXT: {
+      ITX = nu(A_X, 0); ITY = nu(A_Y, 0); ITF = Math.abs(nu(A_FS, 16)) || 16;
+      textLB(bytes); break;
+    }
+    default: return false;
+  }
+  return Number.isFinite(LB[0]) && Number.isFinite(LB[1]) && Number.isFinite(LB[2]) && Number.isFinite(LB[3]);
 }
 
 // ---- pools: fixed-size chunks (no growing JS arrays) ------------------------
@@ -295,16 +437,6 @@ const gCE = (ix, g) => ix.GCE[g >>> CB][g & CM];
 const gP = (ix, g) => ix.GP[g >>> CB][g & CM];
 
 // ---- index build ------------------------------------------------------------
-function cssTransform(at) { return at.style !== undefined && /transform/i.test(at.style); }
-function copyStr(s) { // a fresh string: a substring would keep the whole decoded window alive
-  if (s.length > 8192) return s;
-  const codes = new Array(s.length);
-  for (let i = 0; i < s.length; i++) codes[i] = s.charCodeAt(i);
-  return String.fromCharCode.apply(null, codes);
-}
-function registerId(ix, id, val) {
-  if (ix.idMap.size < ID_MAX && !ix.idMap.has(id)) ix.idMap.set(copyStr(id), val);
-}
 // bbox of a <use> from its target: a drawable (local box + own transform), a symbol (use width/height),
 // or unknown (null, which keeps the use in the exact list)
 function useBox(useM, t, w, h) {
@@ -320,26 +452,6 @@ function resolveUse(ix, e, useM, t, w, h) {
 function place(ix, e, box) {
   const b = ix.FB[e >>> CB], o = 4 * (e & CM), bx = box || UNK;
   b[o] = bx[0]; b[o + 1] = bx[1]; b[o + 2] = bx[2]; b[o + 3] = bx[3];
-}
-function addItem(ix, it, endAbs) {
-  const at = it.at, e = addEntry(ix, it.s, endAbs);
-  if (it.tag !== null) ix.patch.set(e, [it.tag, it.tagEnd]);
-  if (it.key === 'use') {
-    const href = at.href ?? at['xlink:href'];
-    const useM = mm(it.m, mm(parseTransform(at.transform), [1, 0, 0, 1, numAttr(at.x, 0) || 0, numAttr(at.y, 0) || 0]));
-    const w = numAttr(at.width, NaN), h = numAttr(at.height, NaN);
-    if (it.w || !(href && href[0] === '#')) place(ix, e, null);
-    else {
-      const t = ix.idMap.get(href.slice(1));
-      if (t) resolveUse(ix, e, useM, t, w, h);
-      else ix.pending.push({ e, useM, id: copyStr(href.slice(1)), w, h }); // target may come later
-    }
-    if (at.id !== undefined) registerId(ix, at.id, { k: e, lb: null, tm: I6, sym: false });
-    return;
-  }
-  const lb = geomBox(it.key, at, endAbs - it.s);
-  place(ix, e, !it.w && lb ? boxOf(mm(it.m, parseTransform(at.transform)), lb) : null);
-  if (at.id !== undefined) registerId(ix, at.id, { k: e, lb, tm: parseTransform(at.transform), sym: false });
 }
 function setupRoot(ix, at) {
   const vb = parseVB(at.viewBox);
@@ -435,107 +547,242 @@ function finishGrid(ix) {
   Object.assign(ix, { G, gb, sh, maxSpan, heads, cnt, pyr });
 }
 
+// ---- scanner stack (typed arrays, reused; grows by doubling) --------------------
+const KR = 1, KC = 2, KP = 3, KX = 4, KI = 5, KO = 6, KS = 7;
+let CAP = 0, SK, SM, SG, SO, SW, SS, SIB, SIT, SKEY, SH, STAG, SID, STM, SHR;
+function growStack(n) {
+  const old = CAP; CAP = Math.max(256, n);
+  const g = (T, k, a) => { const r = new T(CAP * k); if (a) r.set(a); return r; };
+  SK = g(Uint8Array, 1, SK); SM = g(Float64Array, 6, SM); SG = g(Int32Array, 1, SG); SO = g(Int32Array, 1, SO); SW = g(Uint8Array, 1, SW);
+  SS = g(Float64Array, 1, SS); SIB = g(Float64Array, 8, SIB); SIT = g(Float64Array, 1, SIT); SKEY = g(Uint8Array, 1, SKEY); SH = g(Uint8Array, 1, SH);
+  const ga = (a) => { const r = new Array(CAP).fill(null); if (a) for (let i = 0; i < old; i++) r[i] = a[i]; return r; };
+  STAG = ga(STAG); SID = ga(SID); STM = ga(STM); SHR = ga(SHR);
+}
+function push(sp, kind, g, w, s, own) {
+  if (sp >= CAP) growStack(2 * CAP);
+  SK[sp] = kind; SG[sp] = g; SW[sp] = w ? 1 : 0; SS[sp] = s; SO[sp] = own;
+}
+function copyM(dst, src) { const a = 6 * dst, b = 6 * src; for (let k = 0; k < 6; k++) SM[a + k] = SM[b + k]; }
+
+// ---- the item in flight (a drawable's start tag has been read; its end tag may come later) -----
+const IM = new Float64Array(6); // parent matrix x own transform (for <use>: x translate(x, y))
+let IT_KEY = 0, IT_S = 0, IT_W = false, IT_HAS = false, IT_TAG = null, IT_TAGEND = 0, IT_ID = null, IT_TMA = null, IT_HREF = null, IT_UW = NaN, IT_UH = NaN, IT_DEF = false;
+function idStr(ix) { // the id attribute as a string when it is to be registered, else null
+  if (AS[A_ID] < 0 || ix.idMap.size >= ID_MAX) return null;
+  const s = strOf(AS[A_ID], AE[A_ID]);
+  return ix.idMap.has(s) ? null : s;
+}
+function placeBox(ix, e, M, lb) { // exact bbox of lb under M, stored as Float32
+  let mnx = Infinity, mny = Infinity, mxx = -Infinity, mxy = -Infinity;
+  for (let j = 0; j < 4; j++) {
+    const x = (j & 1) ? lb[2] : lb[0], y = (j & 2) ? lb[3] : lb[1];
+    const X = M[0] * x + M[2] * y + M[4], Y = M[1] * x + M[3] * y + M[5];
+    if (X < mnx) mnx = X; if (X > mxx) mxx = X;
+    if (Y < mny) mny = Y; if (Y > mxy) mxy = Y;
+  }
+  const b = ix.FB[e >>> CB], o = 4 * (e & CM);
+  b[o] = mnx; b[o + 1] = mny; b[o + 2] = mxx; b[o + 3] = mxy;
+}
+// ix.patch: [sanitized start tag, its end] when the start tag is unsafe; [null, 0] when only the content is (sanitize the whole item)
+let CHILD_UNSAFE = false;
+function finishItem(ix, endAbs, childUnsafe) {
+  const e = addEntry(ix, IT_S, endAbs);
+  if (IT_TAG !== null) ix.patch.set(e, [IT_TAG, IT_TAGEND]);
+  else if (childUnsafe) ix.patch.set(e, [null, 0]);
+  if (IT_KEY === K_USE) {
+    const href = IT_HREF;
+    if (IT_W || !(href && href.charCodeAt(0) === 35)) place(ix, e, null);
+    else {
+      const id = href.slice(1), t = ix.idMap.get(id), useM = Array.from(IM);
+      if (t) resolveUse(ix, e, useM, t, IT_UW, IT_UH);
+      else ix.pending.push({ e, useM, id, w: IT_UW, h: IT_UH }); // target may come later
+    }
+    if (IT_ID !== null) ix.idMap.set(IT_ID, { k: e, lb: null, tm: I6, sym: false });
+    return;
+  }
+  if (IT_DEF && IT_KEY === K_TEXT && (!IT_W || IT_ID !== null)) {
+    textLB(endAbs - IT_S);
+    IT_HAS = Number.isFinite(LB[0]) && Number.isFinite(LB[1]) && Number.isFinite(LB[2]) && Number.isFinite(LB[3]);
+  }
+  if (!IT_W && IT_HAS) placeBox(ix, e, IM, LB); else place(ix, e, null);
+  if (IT_ID !== null) ix.idMap.set(IT_ID, { k: e, lb: IT_HAS ? Array.from(LB) : null, tm: IT_TMA, sym: false });
+}
+function saveItem(sp) {
+  SKEY[sp] = IT_KEY; SS[sp] = IT_S; SW[sp] = IT_W ? 1 : 0; SH[sp] = IT_HAS ? 1 : 0; SIT[sp] = IT_TAGEND;
+  STAG[sp] = IT_TAG; SID[sp] = IT_ID; STM[sp] = IT_TMA; SHR[sp] = IT_HREF;
+  const o = 8 * sp, m = 6 * sp;
+  if (IT_KEY === K_TEXT) { SIB[o] = ITX; SIB[o + 1] = ITY; SIB[o + 2] = ITF; }
+  else { SIB[o] = LB[0]; SIB[o + 1] = LB[1]; SIB[o + 2] = LB[2]; SIB[o + 3] = LB[3]; }
+  SIB[o + 4] = IT_UW; SIB[o + 5] = IT_UH;
+  for (let k = 0; k < 6; k++) SM[m + k] = IM[k];
+}
+function loadItem(sp) {
+  IT_KEY = SKEY[sp]; IT_S = SS[sp]; IT_W = SW[sp] === 1; IT_HAS = SH[sp] === 1; IT_TAGEND = SIT[sp];
+  IT_TAG = STAG[sp]; IT_ID = SID[sp]; IT_TMA = STM[sp]; IT_HREF = SHR[sp]; IT_DEF = true;
+  STAG[sp] = SID[sp] = STM[sp] = SHR[sp] = null;
+  const o = 8 * sp, m = 6 * sp;
+  if (IT_KEY === K_TEXT) { ITX = SIB[o]; ITY = SIB[o + 1]; ITF = SIB[o + 2]; }
+  else { LB[0] = SIB[o]; LB[1] = SIB[o + 1]; LB[2] = SIB[o + 2]; LB[3] = SIB[o + 3]; }
+  IT_UW = SIB[o + 4]; IT_UH = SIB[o + 5];
+  for (let k = 0; k < 6; k++) IM[k] = SM[m + k];
+}
+
 export async function indexSvgFile(file, hooks = {}) {
   const ix = {
     W: 0, H: 0, ns: '', view: null, X0: 0, X1: 1, Y0: 0, Y1: 1, qx: 1, qy: 1, root: false,
     n: 0, A: [], B: [], N: [], Q: [], FB: [], ng: 0, GS: [], GT: [], GCS: [], GCE: [], GP: [],
     nw: 0, WB: [], WE: [], pre: '', preDropped: 0, skipped: 0,
-    idMap: new Map(), pending: [], useT: new Map(), patch: new Map(),
+    idMap: new Map(), pending: [], useT: new Map(), patch: new Map(), gUnsafe: new Set(),
     G: 1, gb: 0, sh: 16, maxSpan: 0, heads: null, cnt: null, pyr: [],
   };
   const alive = hooks.alive || (() => true), progress = hooks.progress || (() => {});
-  const size = file.size, td = new TextDecoder('windows-1252');
-  let base = 0, S = '';
-  const load = async (at, len) => {
+  const size = file.size;
+  // The file is read through one reused buffer (BYOB stream: no per-window ArrayBuffer garbage). refill(keep) drops
+  // the bytes before keep, moves the rest to the front and reads on; B is a view of the valid bytes.
+  let base = 0, len = 0, eof = false, buf = new ArrayBuffer(hooks.win || WIN), rd = null, filePos = 0;
+  try { if (!hooks.noStream) rd = file.stream().getReader({ mode: 'byob' }); } catch (e) { rd = null; }
+  const refill = async (keep, grow) => {
     if (!alive()) throw Error('Viewer closed.');
-    const buf = new Uint8Array(await file.slice(at, Math.min(size, at + len)).arrayBuffer());
-    S = td.decode(buf); base = at; // windows-1252 keeps one character per byte, so offsets are byte offsets
-    progress(at / size);
+    B = new Uint8Array(0);
+    const tail = len - keep;
+    if (grow) { const nb = new ArrayBuffer(Math.min(MAX_TAG, 2 * buf.byteLength)); new Uint8Array(nb).set(new Uint8Array(buf, keep, tail)); buf = nb; }
+    else if (tail > 0 && keep > 0) new Uint8Array(buf).copyWithin(0, keep, len);
+    base += keep; len = tail;
+    while (len < buf.byteLength && !eof) {
+      if (rd) {
+        const r = await rd.read(new Uint8Array(buf, len, buf.byteLength - len));
+        if (r.value) { buf = r.value.buffer; len += r.value.byteLength; }
+        if (r.done) eof = true;
+      } else {
+        const want = Math.min(buf.byteLength - len, size - filePos);
+        if (want <= 0) { eof = true; break; }
+        new Uint8Array(buf).set(new Uint8Array(await file.slice(filePos, filePos + want).arrayBuffer()), len);
+        filePos += want; len += want;
+      }
+    }
+    B = new Uint8Array(buf, 0, len);
+    progress(base / size);
   };
-  await load(0, WIN);
-  const stack = [];
-  let i = 0, itemDepth = 0, defDepth = 0;
-  for (;;) {
-    const lt = S.indexOf('<', i);
-    if (lt < 0) { if (base + S.length >= size) break; await load(base + S.length, WIN); i = 0; continue; }
-    const c1 = S.charCodeAt(lt + 1);
-    let end;
-    if (S.startsWith('<!--', lt)) { const j = S.indexOf('-->', lt + 4); end = j < 0 ? -1 : j + 2; }
-    else if (S.startsWith('<![CDATA[', lt)) { const j = S.indexOf(']]>', lt); end = j < 0 ? -1 : j + 2; }
-    else if (c1 === 63) { const j = S.indexOf('?>', lt + 2); end = j < 0 ? -1 : j + 1; }
-    else end = tagEnd(S, lt);
-    if (end < 0) {
-      if (base + S.length >= size) break;
-      if (lt === 0 && S.length >= MAX_TAG) throw Error('This SVG file has a tag too large to read.');
-      await load(base + lt, Math.min(MAX_TAG, Math.max(WIN, 2 * (S.length - lt))));
-      i = 0; continue;
-    }
-    if (c1 === 33 || c1 === 63) { i = end + 1; continue; } // comments, CDATA, doctype, PIs
-    const abs = base + lt, absEnd = base + end + 1;
-    if (c1 === 47) { // end tag
-      const e = stack.pop();
-      if (e !== undefined) {
-        if (e.k === 'c') setClose(ix, e.own, abs, absEnd);
-        else if (e.k === 'p') { defDepth--; await addPre(ix, file, e.s, absEnd); }
-        else if (e.k === 'x') defDepth--;
-        else if (e.k === 'i') { itemDepth--; addItem(ix, e.it, absEnd); }
+  if (!CAP) growStack(256);
+  await refill(0, false);
+  let sp = 0, i = 0, itemDepth = 0, defDepth = 0;
+  try {
+    for (;;) {
+      const lt = B.indexOf(60, i);
+      if (lt < 0) { if (eof) break; await refill(len, false); i = 0; continue; }
+      const c1 = lt + 1 < B.length ? B[lt + 1] : 0;
+      let end;
+      if (c1 === 33) {
+        if (B[lt + 2] === 45 && B[lt + 3] === 45) end = findSeq(lt + 4, '-->');
+        else if (eq(lt + 2, '[CDATA[')) end = findSeq(lt, ']]>');
+        else end = declEnd(lt);
       }
-      i = end + 1; continue;
-    }
-    let ne = lt + 1;
-    while (ne < end) { const ch = S.charCodeAt(ne); if (ch === 32 || ch === 9 || ch === 10 || ch === 13 || ch === 47) break; ne++; }
-    const name = S.slice(lt + 1, ne), selfClose = S.charCodeAt(end - 1) === 47, key = localKey(name);
-    const top = stack.length ? stack[stack.length - 1] : null;
-    if (!top) { // root element (or stray markup after it)
-      if (ix.root) { i = end + 1; continue; }
-      if (key !== 'svg') throw Error(NOT_SVG);
-      const at = attrsOf(S, ne, end);
-      if (at.xmlns !== SVG_NS) throw Error(NOT_SVG);
-      setupRoot(ix, at);
-      if (!selfClose) stack.push({ k: 'r', m: I6, g: -1, w: false, s: abs, it: null, own: -1 });
-      i = end + 1; continue;
-    }
-    if (top.k === 's') { if (!selfClose) stack.push(SKIP); i = end + 1; continue; }
-    if (DROP.has(key)) { if (!selfClose) stack.push(SKIP); i = end + 1; continue; }
-    const pm = top.m, pg = top.g, pw = top.w;
-    if (defDepth > 0) { // inside <defs>-like content: nothing is drawn here, ids are kept for <use>
-      const at = attrsOf(S, ne, end);
-      if (at.id !== undefined) registerId(ix, at.id, { k: -1, lb: ITEMS.has(key) ? geomBox(key, at, absEnd - abs) : null, tm: parseTransform(at.transform), sym: key === 'symbol' });
-      if (!selfClose) { stack.push({ k: 'x', m: I6, g: -1, w: false, s: abs, it: null, own: -1 }); defDepth++; }
-      i = end + 1; continue;
-    }
-    if (PRELUDE.has(key)) {
-      const at = attrsOf(S, ne, end);
-      if (at.id !== undefined) registerId(ix, at.id, { k: -1, lb: null, tm: I6, sym: key === 'symbol' });
-      if (selfClose) await addPre(ix, file, abs, absEnd);
-      else { stack.push({ k: 'p', m: I6, g: -1, w: false, s: abs, it: null, own: -1 }); defDepth++; }
-      i = end + 1; continue;
-    }
-    if (itemDepth > 0) { // children of an item (text spans, titles) are part of the item's bytes
-      if (!selfClose) stack.push({ k: 'o', m: pm, g: pg, w: pw, s: abs, it: null, own: -1 });
-      i = end + 1; continue;
-    }
-    if (CONT.has(key)) {
-      const at = attrsOf(S, ne, end);
-      if (unsafe(at)) ix.skipped++; // the group start tag is sanitized when a frame is built
-      if (!selfClose) {
-        const m = key === 'svg' ? mm(pm, nestedMatrix(at)) : mm(pm, parseTransform(at.transform));
-        const own = addGroup(ix, abs, absEnd, pg);
-        stack.push({ k: 'c', m, g: own, w: pw || cssTransform(at), s: abs, it: null, own });
+      else if (c1 === 63) end = findSeq(lt + 2, '?>');
+      else end = scanTag(lt);
+      if (end < 0) {
+        if (eof) break;
+        const full = lt === 0 && len >= buf.byteLength;
+        if (full && len >= MAX_TAG) throw Error('This SVG file has a tag too large to read.');
+        await refill(lt, full);
+        i = 0; continue;
       }
-      i = end + 1; continue;
+      if (c1 === 33 || c1 === 63) { if (itemDepth > 0) CHILD_UNSAFE = true; i = end + 1; continue; } // comments, CDATA, doctype, PIs
+      const abs = base + lt, absEnd = base + end + 1;
+      i = end + 1;
+      if (c1 === 47) { // end tag
+        if (sp > 0) {
+          sp--;
+          const k = SK[sp];
+          if (k === KC) setClose(ix, SO[sp], abs, absEnd);
+          else if (k === KP) { defDepth--; await addPre(ix, file, SS[sp], absEnd); }
+          else if (k === KX) defDepth--;
+          else if (k === KI) { itemDepth--; loadItem(sp); finishItem(ix, absEnd, CHILD_UNSAFE); }
+        }
+        continue;
+      }
+      const selfClose = SELF, key = keyOf(NS, NE);
+      if (sp === 0) { // root element (or stray markup after it)
+        if (ix.root) continue;
+        if (key !== K_SVG) throw Error(NOT_SVG);
+        const txt = strOf(NE, end), at = attrsOf(txt, 0, txt.length);
+        if (at.xmlns !== SVG_NS) throw Error(NOT_SVG);
+        setupRoot(ix, at);
+        if (!selfClose) { push(0, KR, -1, false, abs, -1); setI(FM); for (let k = 0; k < 6; k++) SM[k] = FM[k]; sp = 1; }
+        continue;
+      }
+      const top = sp - 1, tk = SK[top];
+      if (tk === KS) { if (!selfClose) { push(sp, KS, -1, false, 0, -1); sp++; } continue; }
+      if (key === K_DROP) { if (itemDepth > 0) CHILD_UNSAFE = true; if (!selfClose) { push(sp, KS, -1, false, 0, -1); sp++; } continue; }
+      const pg = SG[top], pw = SW[top] === 1;
+      if (defDepth > 0) { // inside <defs>-like content: nothing is drawn here, ids are kept for <use>
+        const id = idStr(ix);
+        if (id !== null) {
+          let lb = null;
+          if (key >= K_PATH && key <= K_TEXT && geomB(key, absEnd - abs)) lb = Array.from(LB);
+          parseTB(A_TR);
+          ix.idMap.set(id, { k: -1, lb, tm: Array.from(TM), sym: key === K_SYMBOL });
+        }
+        if (!selfClose) { push(sp, KX, -1, false, abs, -1); sp++; defDepth++; }
+        continue;
+      }
+      if (key === K_PRE || key === K_SYMBOL) {
+        const id = idStr(ix);
+        if (id !== null) ix.idMap.set(id, { k: -1, lb: null, tm: I6, sym: key === K_SYMBOL });
+        if (selfClose) await addPre(ix, file, abs, absEnd);
+        else { push(sp, KP, -1, false, abs, -1); sp++; defDepth++; }
+        continue;
+      }
+      if (itemDepth > 0) { // children of an item (text spans, titles) are part of the item's bytes
+        if (UNSAFE) CHILD_UNSAFE = true;
+        if (!selfClose) { push(sp, KO, pg, pw, abs, -1); copyM(sp, top); sp++; }
+        continue;
+      }
+      if (key >= K_SVG && key <= K_SWITCH) {
+        if (UNSAFE) ix.skipped++; // the group start tag is sanitized when a frame is built
+        if (!selfClose) {
+          const wf = pw || cssT();
+          if (key === K_SVG) {
+            const txt = strOf(NE, end), m = mm(Array.from(SM.subarray(6 * top, 6 * top + 6)), nestedMatrix(attrsOf(txt, 0, txt.length)));
+            push(sp, KC, 0, wf, abs, 0); for (let k = 0; k < 6; k++) SM[6 * sp + k] = m[k];
+          } else {
+            parseTB(A_TR);
+            push(sp, KC, 0, wf, abs, 0);
+            for (let k = 0; k < 6; k++) FM[k] = SM[6 * top + k];
+            cmul(FM, TM[0], TM[1], TM[2], TM[3], TM[4], TM[5]);
+            for (let k = 0; k < 6; k++) SM[6 * sp + k] = FM[k];
+          }
+          const own = addGroup(ix, abs, absEnd, pg);
+          SG[sp] = own; SO[sp] = own; sp++;
+          if (UNSAFE) ix.gUnsafe.add(own);
+        }
+        continue;
+      }
+      if (key >= K_PATH && key <= K_USE) {
+        IT_KEY = key; IT_S = abs; IT_W = pw || cssT(); IT_TAGEND = absEnd; IT_TAG = null; IT_DEF = false;
+        if (UNSAFE) { ix.skipped++; IT_TAG = sanitizeMarkup(strOf(lt, end + 1)); }
+        const hasTr = parseTB(A_TR);
+        for (let k = 0; k < 6; k++) IM[k] = SM[6 * top + k];
+        cmul(IM, TM[0], TM[1], TM[2], TM[3], TM[4], TM[5]);
+        IT_ID = idStr(ix); IT_TMA = IT_ID !== null ? (hasTr ? Array.from(TM) : I6) : null;
+        IT_HAS = false; IT_HREF = null;
+        if (key === K_USE) {
+          if (!IT_W) {
+            const p = AS[A_HREF] >= 0 ? A_HREF : AS[A_XHREF] >= 0 ? A_XHREF : -1;
+            if (p >= 0) IT_HREF = strOf(AS[p], AE[p]);
+          }
+          IT_UW = nu(A_W, NaN); IT_UH = nu(A_H, NaN);
+          cmul(IM, 1, 0, 0, 1, nu(A_X, 0) || 0, nu(A_Y, 0) || 0);
+        } else if (!IT_W || IT_ID !== null) IT_HAS = geomB(key, selfClose ? absEnd - abs : 0);
+        if (selfClose) finishItem(ix, absEnd, false);
+        else {
+          push(sp, KI, pg, pw, abs, -1);
+          saveItem(sp); sp++; itemDepth++; CHILD_UNSAFE = false;
+        }
+        continue;
+      }
+      if (!selfClose) { push(sp, KO, pg, pw, abs, -1); copyM(sp, top); sp++; } // unknown: transparent
     }
-    if (ITEMS.has(key)) {
-      const at = attrsOf(S, ne, end);
-      const it = { key, at, m: pm, g: pg, w: pw || cssTransform(at), s: abs, tag: null, tagEnd: absEnd };
-      if (unsafe(at)) { ix.skipped++; it.tag = sanitizeMarkup(S.slice(lt, end + 1)); }
-      if (selfClose) addItem(ix, it, absEnd);
-      else { stack.push({ k: 'i', m: pm, g: pg, w: pw, s: abs, it, own: -1 }); itemDepth++; }
-      i = end + 1; continue;
-    }
-    if (!selfClose) stack.push({ k: 'o', m: pm, g: pg, w: pw, s: abs, it: null, own: -1 }); // unknown: transparent
-    i = end + 1;
-  }
+  } finally { B = new Uint8Array(0); if (rd) rd.cancel().catch(() => {}); }
   if (!ix.root) throw Error(NOT_SVG);
   finishGrid(ix);
   ix.idMap = null;
@@ -603,8 +850,8 @@ function scanWide(ix, R, visit) {
 }
 function emitItem(ix, parts, e) {
   const pt = ix.patch.get(e), b = cB(ix, e);
-  if (pt) { parts.push({ a: 0, b: 0, t: pt[0] }); if (pt[1] < b) parts.push({ a: pt[1], b, s: 1 }); }
-  else parts.push({ a: cA(ix, e), b, s: 1 });
+  if (pt && pt[0] !== null) { parts.push({ a: 0, b: 0, t: pt[0] }); if (pt[1] < b) parts.push({ a: pt[1], b, s: 1 }); }
+  else parts.push({ a: cA(ix, e), b, s: pt ? 1 : 0 });
 }
 function buildFrame(ix, cw, ch, x, y, scale, w, h) {
   const R = frameRegion(ix, x, y, scale, w, h);
@@ -662,38 +909,63 @@ function buildFrame(ix, cw, ch, x, y, scale, w, h) {
     let common = 0;
     while (common < open.length && common < chain.length && open[common] === chain[common]) common++;
     while (open.length > common) parts.push(closeOf(ix, open.pop()));
-    for (let j = common; j < chain.length; j++) { const g = chain[j]; parts.push({ a: gS(ix, g), b: gT(ix, g), s: 1 }); open.push(g); }
+    for (let j = common; j < chain.length; j++) { const g = chain[j]; parts.push({ a: gS(ix, g), b: gT(ix, g), s: ix.gUnsafe.has(g) ? 1 : 0 }); open.push(g); }
     emitItem(ix, parts, e);
   }
   while (open.length) parts.push(closeOf(ix, open.pop()));
   parts.push('</g></svg>');
   return { parts, count: sel.length, total, budget: step > 1, marks, merge: R.merge, cellPx: R.cellPx };
 }
-// read the byte ranges of a frame from the File (coalesced) and join them into one string
+// Read the byte ranges of a frame from the File and join them into one string. Ranges closer than GAP_READ
+// bytes are read together. Few reads are plain slices; many scattered reads (a sparse frame over a huge file)
+// are served by one sequential pass through a single reused buffer, which costs neither a read per shape nor
+// per-read garbage.
+const GAP_READ = 4096, RUN_MAX = 1 << 20, SCAN_RUNS = 24, READ_PAR = 16;
 async function materialize(file, parts) {
-  const td = new TextDecoder('utf-8'), out = [];
-  let i = 0;
-  while (i < parts.length) {
+  const td = new TextDecoder('utf-8'), out = new Array(parts.length), runs = [], ranges = [];
+  for (let i = 0; i < parts.length; i++) {
     const p = parts[i];
-    if (typeof p === 'string') { out.push(p); i++; continue; }
-    if (p.t !== undefined) { out.push(p.t); i++; continue; }
-    let j = i, a = p.a, b = p.b;
-    while (j + 1 < parts.length && typeof parts[j + 1] !== 'string' && parts[j + 1].t === undefined && parts[j + 1].a - b < 65536 && Math.max(b, parts[j + 1].b) - a <= 4 << 20) {
-      j++; b = Math.max(b, parts[j].b);
+    if (typeof p === 'string') out[i] = p;
+    else if (p.t !== undefined) out[i] = p.t;
+    else ranges.push(i);
+  }
+  ranges.sort((x, y) => parts[x].a - parts[y].a);
+  for (const i of ranges) {
+    const p = parts[i], r = runs.length ? runs[runs.length - 1] : null;
+    if (r && p.a - r.b < GAP_READ && Math.max(r.b, p.b) - r.a <= RUN_MAX) { r.b = Math.max(r.b, p.b); r.ids.push(i); }
+    else runs.push({ a: p.a, b: p.b, ids: [i] });
+  }
+  const fill = (r, u8) => {
+    for (const k of r.ids) { const q = parts[k], t = td.decode(u8.subarray(q.a - r.a, q.b - r.a)); out[k] = q.s ? sanitizeMarkup(t) : t; }
+  };
+  let rd = null;
+  if (runs.length > SCAN_RUNS) { try { rd = file.slice(runs[0].a, runs[runs.length - 1].b).stream().getReader({ mode: 'byob' }); } catch (e) { rd = null; } }
+  if (rd) {
+    const first = runs[0].a;
+    let buf = new ArrayBuffer(2 * RUN_MAX), start = first, len = 0, eof = false;
+    const more = async () => { // read on into the free tail of the buffer
+      const r = await rd.read(new Uint8Array(buf, len, buf.byteLength - len));
+      if (r.value) { buf = r.value.buffer; len += r.value.byteLength; }
+      if (r.done) eof = true;
+    };
+    try {
+      for (const r of runs) {
+        if (r.b - r.a > buf.byteLength) { fill(r, new Uint8Array(await file.slice(r.a, r.b).arrayBuffer())); continue; } // one huge shape
+        while (start + len <= r.a && !eof) { start += len; len = 0; await more(); } // skip the gap
+        if (r.a > start) { new Uint8Array(buf).copyWithin(0, r.a - start, len); len -= r.a - start; start = r.a; }
+        while (len < r.b - r.a && !eof) await more();
+        fill(r, new Uint8Array(buf, 0, Math.min(len, r.b - r.a)));
+      }
+    } finally { rd.cancel().catch(() => {}); }
+  } else {
+    for (let k = 0; k < runs.length; k += READ_PAR) {
+      await Promise.all(runs.slice(k, k + READ_PAR).map(async (r) => fill(r, new Uint8Array(await file.slice(r.a, r.b).arrayBuffer()))));
     }
-    const u8 = new Uint8Array(await file.slice(a, b).arrayBuffer());
-    for (let k = i; k <= j; k++) {
-      const q = parts[k];
-      if (typeof q === 'string') { out.push(q); continue; }
-      const t = td.decode(u8.subarray(q.a - a, q.b - a));
-      out.push(q.s ? sanitizeMarkup(t) : t);
-    }
-    i = j + 1;
   }
   return out.join('');
 }
 
-export const _probe = { frameRegion, scanCells, scanWide, groupAt, cA, cB, gS, gT, gCS, gCE, gP, buildFrame, materialize };
+export const _probe = { materialize, frameRegion, scanCells, scanWide, groupAt, cA, cB, gS, gT, gCS, gCE, gP, buildFrame };
 
 // ---- viewer ----------------------------------------------------------------------
 // index in a Worker when possible; if workers are unavailable or fail, index on this thread
