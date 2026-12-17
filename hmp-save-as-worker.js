@@ -5,6 +5,8 @@
  */
 'use strict';
 importScripts('./hmp-media-save-fx.js');
+importScripts('./hmp-v120-stretch.js');
+importScripts('./hmp-video-fx.js');
 importScripts('./hmp-convert-av.js');
 
 // This worker owns the verified Emscripten core. Its host resize routine calls
@@ -104,7 +106,7 @@ function attachDiskFile(FS, path, access, recordFailure) {
     };
 }
 
-async function encode({ file, kind, ext, core, target, effects, reverseTargets }) {
+async function encode({ file, kind, ext, core, target, effects, reverseTargets, videoKbps }) {
     if (kind === 'video' && HMPConvertAV.audioOnly(ext)) kind = 'audio'; // video -> sound only
     if (!Object.hasOwn(specs, kind) || !Object.hasOwn(specs[kind], ext)) throw Error('Unsupported export format. Choose WAV, MP3, AVI, MP4 or WebM as appropriate.');
     let [type, muxer, ...codec] = specs[kind][ext];
@@ -157,7 +159,138 @@ async function encode({ file, kind, ext, core, target, effects, reverseTargets }
             if(audio){if(!Number.isInteger(rate)||rate<1||!Number.isInteger(channels)||channels<1||channels>64)throw Error('Invalid audio stream geometry');audioFilters=HMPMediaSaveFx.audio(effects,rate,channels);}
             if(video){videoFilters=HMPMediaSaveFx.video(effects);timing=['-vsync','passthrough','-enc_time_base',ext==='avi'?'1:60000':'1:1000000'];}
             mapping=[...(video?['-map','0:'+video.index]:['-vn']),...(audio?['-map','0:'+audio.index]:['-an'])];
-            if(speed<0){
+            // ---- Time graphs (automation curves): every graph parameter follows its curve over the source time ----
+            let curvePlan=null;
+            {
+                const curves={};for(const key of Object.keys(effects.curves||{})){const n=HMPVideoFx.norm(effects.curves[key]);if(n.length)curves[key]=n;}
+                if(Object.keys(curves).length){
+                    const rev=speed<0;
+                    const D=knownDuration(video?.duration,audio?.duration,meta.format?.duration);
+                    if(!Number.isFinite(D)||D<=0)throw Error('Time graphs need a file with a known length.');
+                    const F=HMPVideoFx,base=effects.curveBase||{},sp=Math.abs(speed)*100;
+                    // Reverse playback: every curve is keyed to the source position, so on the reversed clock it is mirrored (x -> 1-x).
+                    // The sound's volume still runs on the forward source clock (before the stream is reversed).
+                    const fwdVolume=curves.volume;
+                    if(rev)for(const k of Object.keys(curves))curves[k]=F.mirror(curves[k]);
+                    if(rev&&video){const fr=String(video.avg_frame_rate).split('/').map(Number),fps=fr[0]/(fr[1]||1);
+                        if(fps>0)for(const k of ['brightness','contrast','saturation','gamma','hue','rotation','scaleX','scaleY'])if(curves[k])curves[k]=F.shift(curves[k],1/fps/D);}
+                    const clock=F.clock(curves.speed,D,curves.speed?(base.speed??sp):sp,curves.speed?.1:.01,5);
+                    const total=clock.total;curvePlan={D,total};
+                    const clipV=e=>'clip('+e+',0,1)';
+                    // ---- audio ----
+                    // ---- audio: stage 1 (decode on the source clock, volume) -> optional reverse view -> optional warp (speed, pitch) ----
+                    // Balance, chorus and reverb are applied LAST, on the output clock (after the speed warp), so reverb tails are not
+                    // stretched: the final encode evaluates their curves at the source time that each output instant shows.
+                    let aFile=null,aBase=[],wetOn=false;
+                    if(audio){
+                        const heavy=!!(curves.speed||curves.pitch),needRaw=heavy||rev;
+                        wetOn=!!(curves.balance||curves.chorus||curves.reverb);
+                        if(curves.balance&&channels!==2)throw Error('Stereo balance cannot be saved on a multichannel source. Clear the balance graph.');
+                        const flat={...effects,chorus:curves.chorus?0:effects.chorus,reverb:curves.reverb?0:effects.reverb,balance:curves.balance?0:effects.balance,gain:curves.volume?1:effects.gain};
+                        if(!needRaw){
+                            const volume=curves.volume?'volume=volume=\''+clipV(F.expr(curves.volume,D,base.volume??effects.gain,'t'))+'\':eval=frame':null;
+                            aBase=[...(volume?[volume]:[]),...HMPMediaSaveFx.audio(flat,rate,channels)];
+                        }else{
+                            const scratch2=reverseTargets?.extra||reverseTargets?.video;
+                            if(!reverseTargets?.audio||!scratch2)throw Error('Time graphs need browser private file storage (OPFS) for the sound stage.');
+                            const N=Math.round(D*rate),volume=fwdVolume?'volume=volume=\''+clipV(F.expr(fwdVolume,D,base.volume??effects.gain,'t'))+'\':eval=frame':null;
+                            self.postMessage({stage:'Preparing the sound…'});
+                            const raw1=await reverseTargets.audio.createSyncAccessHandle();temps.push(raw1);raw1.truncate(0);
+                            attachDiskFile(FS,'/curve-audio.f32',raw1,error=>{diskError??=error;});
+                            run('exec',[...common,'-i',input,'-map','0:'+audio.index,'-af',['aresample='+rate+':async=1:first_pts=0','apad=whole_len='+N,'atrim=end_sample='+N,...(volume?[volume]:[])].join(','),'-vn','-sn','-dn','-c:a','pcm_f32le','-ar',String(rate),'-ac',String(channels),'-f','f32le','/curve-audio.f32']);
+                            raw1.flush();const bytes=raw1.getSize(),unit=channels*4;if(!bytes||bytes%unit)throw Error('Incomplete sound stage');
+                            const frames=bytes/unit,src=rev?HMPMediaSaveFx.reverseAccess(raw1,unit):raw1;
+                            if(rev){FS.unlink('/curve-audio.f32');attachDiskFile(FS,'/curve-audio.f32',src,error=>{diskError??=error;});}
+                            if(!heavy){aFile='/curve-audio.f32';aBase=HMPMediaSaveFx.audio(flat,rate,channels);}
+                            else{
+                                const outFrames=Math.max(1,Math.round(total*rate));
+                                self.postMessage({stage:'Changing speed and pitch…'});
+                                const raw2=await scratch2.createSyncAccessHandle();temps.push(raw2);raw2.truncate(0);
+                                const rb=new Uint8Array(Math.min(frames,Math.max(rate*8,65536))*unit);/* same window as warpAudio's read */let wpos=0;
+                                const pitchBase=curves.pitch?(base.pitch??0):(effects.pitch||0);
+                                await HMPVideoFx.warpAudio({total:frames,rate,channels,clock,outFrames,
+                                    pitch:s2=>F.value(curves.pitch,s2/D,pitchBase),
+                                    read:(start,count)=>{const view=new Uint8Array(rb.buffer,0,count*unit),n=src.read(view,{at:start*unit});const f=new Float32Array(view.buffer,0,Math.floor(n/4)),planes=Array.from({length:channels},()=>new Float32Array(count));for(let i=0;i<Math.floor(n/unit);i++)for(let c=0;c<channels;c++)planes[c][i]=f[i*channels+c];return planes;},
+                                    write:planes=>{const n=planes[0].length,out=new Float32Array(n*channels);for(let c=0;c<channels;c++)for(let i=0;i<n;i++)out[i*channels+c]=planes[c][i];const w=raw2.write(new Uint8Array(out.buffer),{at:wpos});if(w!==out.byteLength)throw Error('Short write to browser storage. Check available space.');wpos+=w;},
+                                    progress:p=>self.postMessage({progress:p})});
+                                raw2.flush();
+                                attachDiskFile(FS,'/curve-warped.f32',raw2,error=>{diskError??=error;});
+                                aFile='/curve-warped.f32';aBase=HMPMediaSaveFx.audio({...flat,speed:1,pitch:0},rate,channels);
+                            }
+                        }
+                    }
+                    // ---- video ----
+                    let videoMap=['-vn'],vIn=null;
+                    if(video){
+                        const rot=Number(video.side_data_list?.find(x=>x.rotation!==undefined)?.rotation??video.tags?.rotate??0),swap=Math.abs(rot%180)===90;
+                        let w=Number(swap?video.height:video.width),h=Number(swap?video.width:video.height);
+                        if(!(w>=2&&h>=2))throw Error('Unknown video size');
+                        const vSpec=rev?'0:v:0':'0:'+video.index;
+                        if(rev){
+                            // Reverse: decode once to a disk-backed raw stage (never in memory), read back newest frame first.
+                            if(rot%90!==0)throw Error('Reverse export requires orthogonal source rotation metadata');
+                            w=Math.ceil(w/2)*2;h=Math.ceil(h/2)*2;
+                            const fr=String(video.avg_frame_rate).split('/').map(Number),fps=fr[0]/(fr[1]??1),seconds=knownDuration(video.duration,meta.format?.duration);
+                            if(!Number.isFinite(fps)||fps<=0||fps>1000||!Number.isFinite(seconds)||seconds<=0||w*h*1.5>32*1048576)throw Error('Reverse video requires known duration and a frame within the 32 MiB raw decode budget');
+                            const count=Math.max(1,Math.ceil(seconds*fps-1e-8)),fpsText=String(video.avg_frame_rate);if(!/^\d+(?:\/\d+)?$/.test(fpsText))throw Error('Invalid source frame rate');
+                            self.postMessage({stage:'Decoding video to a disk-backed reverse stage (source cadence)…'});
+                            const frames=await rawStage(reverseTargets?.video,'/reverse-video.yuv',['-i',input,'-map','0:'+video.index,'-an','-sn','-dn','-vf',`fps=${fpsText}:start_time=0,tpad=stop_mode=clone:stop_duration=${seconds},pad=${w}:${h}:0:0`,'-frames:v',String(count),'-pix_fmt','yuv420p','-c:v','rawvideo','-threads','1','-f','rawvideo'],w*h*1.5);
+                            if(frames!==count)throw Error('Reverse video frame count mismatch');
+                            vIn=['-f','rawvideo','-pixel_format','yuv420p','-video_size',w+'x'+h,'-framerate',fpsText,'-i','/reverse-video.yuv'];
+                        }
+                        const cb=effects.color||{},col={},defs={brightness:100,contrast:100,saturation:100,gamma:1,hue:0};
+                        for(const k of Object.keys(defs))col[k]={points:curves[k]||[],base:curves[k]?(base[k]??cb[k]??defs[k]):(cb[k]??defs[k])};
+                        const geo={rotation:{points:curves.rotation||[],base:curves.rotation?(base.rotation??0):(effects.rotation??0)},scaleX:{points:curves.scaleX||[],base:curves.scaleX?(base.scaleX??100):(effects.scaleX??100)},scaleY:{points:curves.scaleY||[],base:curves.scaleY?(base.scaleY??100):(effects.scaleY??100)}};
+                        const colorCurved=Object.keys(defs).some(k=>curves[k]),geoCurved=Object.keys(geo).some(k=>curves[k]);
+                        const head=['setpts=PTS-STARTPTS'];
+                        if(colorCurved&&effects.colorGeq)head.push('format=gbrp',F.colorGeq(col,D,'T'),'format=yuv420p');
+                        else if(colorCurved){const fr=String(video.avg_frame_rate||'').split('/').map(Number),cf=F.colorFast(col,D,fr[0]/(fr[1]||1),'/colors.txt');
+                            if(cf.commands){FS.writeFile('/colors.txt',cf.commands);head.push('sendcmd=f=/colors.txt');}head.push(...cf.filters);}
+                        else head.push(...HMPMediaSaveFx.video({speed:1,color:cb}).filter(x=>!/^pad=/.test(x)));
+                        const tail=['settb=AVTB','setpts=\''+clock.expr('(PTS*TB)')+'/TB\'','pad=ceil(iw/2)*2:ceil(ih/2)*2','format=yuv420p'];
+                        if(geoCurved){
+                            const [cw,ch,k]=F.frameSize(w,h,geo.rotation,geo.scaleX,geo.scaleY,D),g=F.geometryGraph(cw,ch,geo.rotation,geo.scaleX,geo.scaleY,D,'t',k);
+                            if(k<1)self.postMessage({stage:'Output is limited to 64 megapixels, so the picture is scaled down to fit.'});
+                            const graph='['+vSpec+']'+head.join(',')+',split[fa][fb];[fb]'+g.bg+'[fbg];[fa]'+g.scale+'[fs];[fbg][fs]'+g.overlay+','+g.rotate+','+tail.join(',')+'[vout]';
+                            videoMap=['-filter_complex',graph,'-map','[vout]'];
+                        }else{
+                            const st=HMPMediaSaveFx.video({speed:1,color:defs,rotation:geo.rotation.base,scaleX:geo.scaleX.base,scaleY:geo.scaleY.base}).filter(x=>!/^pad=/.test(x));
+                            videoMap=['-vf',[...head,...st,...tail].join(','),'-map',vSpec];
+                        }
+                        timing=['-vsync','passthrough','-enc_time_base',ext==='avi'?'1:60000':'1:1000000','-t',String(total)];
+                    }else timing=['-t',String(total)];
+                    // ---- inputs and the final sound graph ----
+                    inputs=video?(rev?vIn:['-i',input]):[];
+                    let aSpec=null;
+                    if(audio){
+                        if(aFile){inputs.push('-f','f32le','-ar',String(rate),'-ac',String(channels),'-i',aFile);aSpec=(video?1:0)+':a:0';}
+                        else if(video)aSpec='0:'+audio.index;
+                        else{inputs.push('-i',input);aSpec='0:'+audio.index;}
+                    }
+                    let audioMap=['-an'];audioFilters=[];
+                    if(audio){
+                        if(!wetOn){audioMap=['-map',aSpec];audioFilters=[...aBase,...(video?['apad']:[])];}
+                        else{
+                            const T0='st(0,'+clock.invExpr('t')+');',E=(pts)=>F.expr(pts,D,0,'ld(0)'),q=e=>'\''+e+'\'';
+                            const out=['['+aSpec+']'+(aBase.length?aBase.join(',')+',':'')+'anull[s0]'];let last='s0',n=0;
+                            const wet=(filter,points)=>{const cl=clipV('('+E(points)+')/100'),a='w'+(++n);
+                                out.push('['+last+']asplit=2[d'+a+'][e'+a+']','[e'+a+']'+filter+'[f'+a+']',
+                                    '[d'+a+']volume=volume='+q(T0+'1-'+cl)+':eval=frame[g'+a+']','[f'+a+']volume=volume='+q(T0+cl)+':eval=frame[h'+a+']',
+                                    '[g'+a+'][h'+a+']amix=inputs=2:normalize=0[m'+a+']');last='m'+a;};
+                            if(curves.chorus)wet('chorus=1:1:18|24:0.225|0.225:0.75|0.92:3|3',curves.chorus);
+                            if(curves.reverb)wet('aecho=1:1:47|113|211|401|701|1103:'+[.16,.13,.11,.09,.07,.045].join('|'),curves.reverb);
+                            if(curves.balance){const b='('+E(curves.balance)+')/100';
+                                out.push('['+last+']channelsplit=channel_layout=stereo[cl][cr]','[cl]volume=volume='+q(T0+clipV('1-max(0,'+b+')'))+':eval=frame[cl2]',
+                                    '[cr]volume=volume='+q(T0+clipV('1+min(0,'+b+')'))+':eval=frame[cr2]','[cl2][cr2]join=inputs=2:channel_layout=stereo[mb]');last='mb';}
+                            out.push('['+last+']'+(video?'apad':'anull')+'[ao]');
+                            audioMap=['-filter_complex',out.join(';'),'-map','[ao]'];
+                        }
+                    }
+                    mapping=[...videoMap,...audioMap];
+                    if(video)mapping.push('-pix_fmt','yuv420p');
+                }
+            }
+            if(!curvePlan&&speed<0){
                 // Reverse by writing a sequential raw decode to disk, then expose a
                 // seekable reversed view to FFmpeg. No reverse/areverse filter or
                 // duration-sized PCM/frame allocation is used. Video is CFR at the
@@ -189,7 +322,7 @@ async function encode({ file, kind, ext, core, target, effects, reverseTargets }
                 }
                 if(!video)mapping.push('-vn');if(!audio)mapping.push('-an');
             }
-            if(video){
+            if(video&&!curvePlan){
                 // Keep the full video timeline, with audio silence if necessary.
                 // Effect tails beyond the video end are trimmed rather than producing a video-less tail.
                 const duration=knownDuration(video.duration,meta.format?.duration);
@@ -199,6 +332,8 @@ async function encode({ file, kind, ext, core, target, effects, reverseTargets }
                 else timing.push('-t',String(reverseDuration/Math.abs(speed)));
                 mapping.push('-vf',videoFilters.join(','),'-pix_fmt','yuv420p');
             }
+            // A mono source going into a forced stereo output is copied to both channels at full level (as the player does); ffmpeg's own upmix would lower each channel by 3 dB.
+            if(audio&&channels===1&&codec.some((v,i)=>v==='-ac'&&codec[i+1]==='2'))audioFilters.push('pan=stereo|c0=c0|c1=c0');
             if(audioFilters.length)mapping.push('-af',audioFilters.join(','));
         }
         if (disk) {
@@ -207,6 +342,8 @@ async function encode({ file, kind, ext, core, target, effects, reverseTargets }
         }
         self.postMessage({ stage: 'Converting to .' + ext + ' (saved to disk as it goes)…' });
         ff.setProgress(({ progress }) => { if (Number.isFinite(progress) && progress >= 0 && progress <= 1) self.postMessage({ progress }); });
+        // The editor's export dialog can ask for a video bitrate: the x264 quality factor is then replaced by a target bitrate.
+        { const kb = Math.round(Number(videoKbps)); const at = codec.indexOf('-crf'); if (kind === 'video' && kb >= 100 && kb <= 200000 && codec.includes('libx264') && at >= 0) codec.splice(at, 2, '-b:v', kb + 'k', '-maxrate', Math.round(kb * 1.25) + 'k', '-bufsize', kb * 2 + 'k'); }
         { const f = HMPConvertAV.finish(ext, mapping, codec, timing); mapping = f.mapping; codec = f.codec; timing = f.timing; }
         run('exec',[...common,...inputs,...mapping,'-sn','-dn',...codec,...timing,'-threads','1','-f',muxer,output]);
         if (disk) {

@@ -23,7 +23,7 @@ export function mountHmpPdfReader(container, {viewerUrl = DEFAULT_VIEWER.href} =
   button('Stop reading',stopSpeech);
   button('Full screen',()=>root.requestFullscreen());
   bar.append(picker,status);root.append(bar,frame);container.append(root);
-  frame.addEventListener('load',()=>{try {frame.contentWindow.addEventListener('hmp-pdf-error',e=>report(e.detail));} catch(e) {report(e);}});
+  frame.addEventListener('load',()=>{try {frame.contentWindow.addEventListener('hmp-pdf-error',e=>report(e.detail));globalThis.hmpPrint?.hook?.(frame.contentWindow);} catch(e) {report(e);}});
   function configureViewer(event) {
     if(event.detail?.source !== frame.contentWindow) return;
     const options = frame.contentWindow.PDFViewerApplicationOptions;
@@ -251,7 +251,7 @@ const officeNoRenderer=new Set('wps wpd xlsb odg otg fodg vsd vsdx pub txt csv t
 for(const ext of officeExtensions) if(!officeNoRenderer.has(ext)) globalThis.hmpVisualViewers.set(ext,mountOfficeFile);
 // RTF and HTML are shown as plain text (never executed); the bounded text reader handles both.
 const textOnlyMount=async(file,container,opts)=>(await import('./office-region/mount-text-region.mjs')).mountTextRegion(file,container,opts);
-for(const ext of ['rtf','html']) globalThis.hmpVisualViewers.set(ext,textOnlyMount);
+for(const ext of ['rtf']) globalThis.hmpVisualViewers.set(ext,textOnlyMount);
 // Illustrator (.ai) and EPS: PDF-compatible files open in the PDF reader; older PostScript-based files use
 // the streamed legacy viewer (visual-viewers/ai-legacy-viewer.mjs). Loaded on first use only.
 export async function mountAiFile(file, container, options = {}) {

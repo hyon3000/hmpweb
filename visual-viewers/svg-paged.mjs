@@ -1,21 +1,24 @@
 // Paged SVG viewer for files above 2 MB (used by cad-viewer-dev2.js).
 // Indexing runs off the main thread (svg-paged-worker.mjs) in one streamed pass over the File.
-// Each drawable costs 20 bytes: byte start and end (Uint32), a conservative quantized bbox
-// (4 x Uint16) and one grid link (Uint32). Each group costs 20 bytes; the group of a drawable is
-// found by search on group start offsets, so drawables store no group field.
-// Drawables are linked into a 2^gb x 2^gb grid over the root viewBox by bbox minimum corner.
-// Items that cannot be placed (CSS transforms, boxes outside the viewBox, very large boxes,
-// unresolved <use>) sit in a short exact list that is checked on every frame.
-// A frame reads the visible cells, samples at most MAX_FRAME drawables, reads only their bytes
-// from the File, and draws one Blob. Cells too small to see are merged into density marks.
+// Each drawable costs 10 bytes: byte start (Uint32), byte length (Uint16; longer ones are listed apart) and a
+// conservative box relative to its grid cell (4 x Uint8). Drawables are sorted by cell of the box minimum corner into a
+// 2^gb x 2^gb grid over the viewport (CSR cell offsets); the grid quantizes to 16 bits, so no Float32 box is ever kept
+// for the bulk. Each group costs 20 bytes; the group of a drawable is found by search on group start offsets.
+// Items that cannot be placed (CSS transforms, boxes outside the grid, boxes over 15 cells (or the file's limit), unresolved <use>) sit in a
+// short exact list that is checked on every frame; items wholly outside the viewport are dropped (the frame clips to it).
+// While indexing, the worker posts a 64 x 64 density overview that is painted at once; if the drawing fills much less
+// than the viewport, a second pass grids the extents of the data instead.
+// A frame reads the visible cells, samples at most MAX_FRAME drawables, reads only their bytes from the File (slices
+// plus a small LRU of recent texts) and draws one Blob. Cells too small to see are merged into density marks. While a
+// frame renders, the previous one is shown transformed; a superseded render stops early.
 // Frame resources (Blob URL, Image, ImageBitmap) are released right after drawing.
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const NOT_SVG = 'This SVG file could not be read: it is not a valid SVG drawing.';
 const WIN = 4 << 20, MAX_TAG = 64 << 20;
 const CB = 16, CH = 1 << CB, CM = CH - 1; // pool chunk = 65536 items
-const NONE = 0xffffffff, QMAX = 65534, QWIDE = 65535;
-const MAX_FRAME = 4000, MIN_PX = 0.5, MARGIN_PX = 4, MERGE_PX = 3, BLOCK_PX = 16, WIDE_SPAN = 16;
+const NONE = 0xffffffff, QMAX = 65534;
+const MAX_FRAME = 4000, MAX_FRAME_BYTES = 1536 << 10, MIN_PX = 0.5, MARGIN_PX = 4, MERGE_PX = 3, BLOCK_PX = 16;
 const PRELUDE_MAX = 4 << 20, ID_MAX = 50000, MAX_GB = 9;
 const I6 = [1, 0, 0, 1, 0, 0];
 const UNK = [-Infinity, -Infinity, Infinity, Infinity];
@@ -407,11 +410,17 @@ function geomB(key, bytes) {
 }
 
 // ---- pools: fixed-size chunks (no growing JS arrays) ------------------------
-function addEntry(ix, a, b) {
+// While scanning, drawables are appended in file order: start (Uint32), byte length (Uint16, 65535 = look up
+// ix.big) and a conservative box quantized to 4 x Uint16 over the grid extents (14 bytes). finishGrid sorts them into
+// the final compact layout (10 bytes each).
+function addEntry(ix, a, b, x0, y0, x1, y1) {
   const e = ix.n++, c = e >>> CB, o = e & CM;
-  if (o === 0) { ix.A.push(new Uint32Array(CH)); ix.B.push(new Uint32Array(CH)); ix.N.push(new Uint32Array(CH)); ix.Q.push(new Uint16Array(4 * CH)); ix.FB.push(new Float32Array(4 * CH)); }
-  ix.A[c][o] = a; ix.B[c][o] = b;
-  return e;
+  if (o === 0) { ix.S.push(new Uint32Array(CH)); ix.L.push(new Uint16Array(CH)); ix.Q.push(new Uint16Array(4 * CH)); }
+  ix.S[c][o] = a;
+  const l = b - a;
+  if (l < 65535) ix.L[c][o] = l; else { ix.L[c][o] = 65535; ix.big.set(a, b); }
+  const q = ix.Q[c], k = 4 * o;
+  q[k] = x0; q[k + 1] = y0; q[k + 2] = x1; q[k + 3] = y1;
 }
 function addGroup(ix, s, t, parent) {
   const g = ix.ng++, c = g >>> CB, o = g & CM;
@@ -420,16 +429,16 @@ function addGroup(ix, s, t, parent) {
   return g;
 }
 function setClose(ix, g, a, b) { ix.GCS[g >>> CB][g & CM] = a; ix.GCE[g >>> CB][g & CM] = b; }
-function addWide(ix, e, box) {
+// exact-list item: Float32 box in drawing units, rounded outward
+const f32lo = (v) => { const f = Math.fround(v); return f > v ? f - Math.abs(f) * 2.4e-7 : f; };
+const f32hi = (v) => { const f = Math.fround(v); return f < v ? f + Math.abs(f) * 2.4e-7 : f; };
+function addWide(ix, a, b, x0, y0, x1, y1) {
   const w = ix.nw++, c = w >>> CB, o = w & CM;
-  if (o === 0) { ix.WB.push(new Float32Array(4 * CH)); ix.WE.push(new Uint32Array(CH)); }
-  const b = ix.WB[c];
-  b[4 * o] = box[0]; b[4 * o + 1] = box[1]; b[4 * o + 2] = box[2]; b[4 * o + 3] = box[3];
-  ix.WE[c][o] = e;
-  return w;
+  if (o === 0) { ix.WB.push(new Float32Array(4 * CH)); ix.WS.push(new Uint32Array(CH)); ix.WN.push(new Uint32Array(CH)); }
+  const bb = ix.WB[c], k = 4 * o;
+  bb[k] = f32lo(x0); bb[k + 1] = f32lo(y0); bb[k + 2] = f32hi(x1); bb[k + 3] = f32hi(y1);
+  ix.WS[c][o] = a; ix.WN[c][o] = b;
 }
-const cA = (ix, e) => ix.A[e >>> CB][e & CM];
-const cB = (ix, e) => ix.B[e >>> CB][e & CM];
 const gS = (ix, g) => ix.GS[g >>> CB][g & CM];
 const gT = (ix, g) => ix.GT[g >>> CB][g & CM];
 const gCS = (ix, g) => ix.GCS[g >>> CB][g & CM];
@@ -444,98 +453,146 @@ function useBox(useM, t, w, h) {
   if (t.sym && w > 0 && h > 0 && Number.isFinite(w) && Number.isFinite(h)) return boxOf(useM, [0, 0, w, h]);
   return null;
 }
-function resolveUse(ix, e, useM, t, w, h) {
-  if (t.k >= 0) ix.useT.set(e, t.k);
-  place(ix, e, useBox(useM, t, w, h));
+function resolveUse(ix, a, b, useM, t, w, h, own) {
+  const kept = commit(ix, a, b, useBox(useM, t, w, h), true);
+  if (t.s >= 0 && (kept || own)) ix.useT.set(a, [t.s, t.en]);
+  return kept;
 }
-// store the exact bbox (Float32); finishGrid quantizes all of them once the grid extents are known
-function place(ix, e, box) {
-  const b = ix.FB[e >>> CB], o = 4 * (e & CM), bx = box || UNK;
-  b[o] = bx[0]; b[o + 1] = bx[1]; b[o + 2] = bx[2]; b[o + 3] = bx[3];
+// Stores one drawable [a, b) with box bx (drawing units, [x0, y0, x1, y1]) or unknown (null).
+// A box inside the grid extents is quantized (outward) into the main list. Everything else goes to the exact list that
+// is checked on every frame, except items wholly outside the viewport (never visible: the frame clips to it), which are
+// dropped when droppable. Returns false when dropped.
+const QS = { v: 0 };
+function commit(ix, a, b, bx, droppable) {
+  if (bx === null || !(Number.isFinite(bx[0]) && Number.isFinite(bx[1]) && Number.isFinite(bx[2]) && Number.isFinite(bx[3]))) {
+    addWide(ix, a, b, -Infinity, -Infinity, Infinity, Infinity); return true;
+  }
+  const X0 = ix.X0, Y0 = ix.Y0, X1 = ix.X1, Y1 = ix.Y1;
+  if (bx[2] < ix.RX0 || bx[0] > ix.RX1 || bx[3] < ix.RY0 || bx[1] > ix.RY1) {
+    if (droppable) { ix.dropped++; return false; }
+    addWide(ix, a, b, bx[0], bx[1], bx[2], bx[3]); return true;
+  }
+  if (!ix.clamp && (bx[0] < X0 || bx[1] < Y0 || bx[2] > X1 || bx[3] > Y1)) { addWide(ix, a, b, bx[0], bx[1], bx[2], bx[3]); return true; }
+  const qx = ix.qx, qy = ix.qy;
+  const q0x = Math.min(QMAX, Math.max(0, Math.floor((bx[0] - X0) * qx)));
+  const q0y = Math.min(QMAX, Math.max(0, Math.floor((bx[1] - Y0) * qy)));
+  const q1x = Math.min(QMAX, Math.max(q0x, Math.ceil((bx[2] - X0) * qx)));
+  const q1y = Math.min(QMAX, Math.max(q0y, Math.ceil((bx[3] - Y0) * qy)));
+  addEntry(ix, a, b, q0x, q0y, q1x, q1y);
+  ix.dens[(q0y >>> 10) * 64 + (q0x >>> 10)]++;
+  return true;
 }
-function setupRoot(ix, at) {
+function setupRoot(ix, at, ext) {
   const vb = parseVB(at.viewBox);
   const W = dimOf(at.width, vb ? vb[2] : 300), H = dimOf(at.height, vb ? vb[3] : 150);
   if (!(W > 0 && H > 0 && Number.isFinite(W) && Number.isFinite(H))) throw Error('This SVG file has no usable width or height.');
   ix.W = W; ix.H = H; ix.view = viewMap(W, H, vb, at.preserveAspectRatio); ix.root = true;
   // copied drawables may use prefixes (xlink:, inkscape:...) declared on the original root
   ix.ns = Object.keys(at).filter(k => k.startsWith('xmlns:')).map(k => ` ${k}="${at[k]}"`).join('');
-  const [x0, y0, vw, vh] = vb || [0, 0, W, H];
-  ix.X0 = x0; ix.Y0 = y0; ix.X1 = x0 + vw; ix.Y1 = y0 + vh;
-  if (!(ix.X1 > ix.X0)) ix.X1 = ix.X0 + 1;
-  if (!(ix.Y1 > ix.Y0)) ix.Y1 = ix.Y0 + 1;
+  // the viewport in drawing units (what the frame clips to), with a small margin for strokes
+  const { sx, sy, tx, ty, vx, vy } = ix.view;
+  let u0 = (0 - tx) / sx + vx, u1 = (W - tx) / sx + vx, v0 = (0 - ty) / sy + vy, v1 = (H - ty) / sy + vy;
+  const pu = 0.02 * (u1 - u0), pv = 0.02 * (v1 - v0);
+  ix.RX0 = u0 - pu; ix.RX1 = u1 + pu; ix.RY0 = v0 - pv; ix.RY1 = v1 + pv;
+  if (!(ix.RX1 > ix.RX0)) ix.RX1 = ix.RX0 + 1;
+  if (!(ix.RY1 > ix.RY0)) ix.RY1 = ix.RY0 + 1;
+  if (ext) { ix.X0 = ext.X0; ix.Y0 = ext.Y0; ix.X1 = ext.X1; ix.Y1 = ext.Y1; ix.clamp = false; }
+  else { ix.X0 = ix.RX0; ix.Y0 = ix.RY0; ix.X1 = ix.RX1; ix.Y1 = ix.RY1; ix.clamp = true; }
   ix.qx = QMAX / (ix.X1 - ix.X0); ix.qy = QMAX / (ix.Y1 - ix.Y0);
 }
 async function addPre(ix, file, a, b) {
   if (ix.pre.length + (b - a) > PRELUDE_MAX) { ix.preDropped++; return; }
   ix.pre += sanitizeMarkup(await file.slice(a, b).text());
 }
-// the grid covers the bulk of the drawables (0.5% to 99.5% of each side), so outliers and a viewBox that
-// does not match the content do not spoil culling; whatever falls outside goes to the exact list
+// When the content fills much less than the viewport (a viewBox that does not match the drawing), a grid over the
+// viewport would put most shapes into a few cells: the extents of the bulk of the shapes (0.5% to 99.5% of each side)
+// are returned so that a second pass can grid those instead. null when the content fills the viewport.
 function dataExtents(ix) {
-  const n = ix.n, stride = Math.max(1, Math.ceil(n / 65536)), a = [[], [], [], []];
-  for (let e = 0; e < n; e += stride) {
-    const b = ix.FB[e >>> CB], o = 4 * (e & CM);
-    if (!(Number.isFinite(b[o]) && Number.isFinite(b[o + 1]) && Number.isFinite(b[o + 2]) && Number.isFinite(b[o + 3]))) continue;
-    a[0].push(b[o]); a[1].push(b[o + 1]); a[2].push(b[o + 2]); a[3].push(b[o + 3]);
+  const n = ix.n;
+  if (n < 20000) return null;
+  const stride = Math.max(1, Math.ceil(n / 65536)), m = Math.ceil(n / stride);
+  const a = [new Uint16Array(m), new Uint16Array(m), new Uint16Array(m), new Uint16Array(m)];
+  let L = 0;
+  for (let e = 0; e < n; e += stride, L++) {
+    const q = ix.Q[e >>> CB], k = 4 * (e & CM);
+    a[0][L] = q[k]; a[1][L] = q[k + 1]; a[2][L] = q[k + 2]; a[3][L] = q[k + 3];
   }
-  if (!a[0].length) return null;
-  const s = a.map((v) => Float64Array.from(v).sort()), L = s[0].length;
+  const s = a.map((v) => v.subarray(0, L).sort());
   const at = (arr, p) => arr[Math.min(L - 1, Math.floor(p * L))];
-  let X0 = at(s[0], 0.005), Y0 = at(s[1], 0.005), X1 = at(s[2], 0.995), Y1 = at(s[3], 0.995);
+  const qa = at(s[0], 0.005), qb = at(s[1], 0.005), qc = at(s[2], 0.995), qd = at(s[3], 0.995);
+  if (qc - qa > 0.6 * QMAX && qd - qb > 0.6 * QMAX) return null;
+  let X0 = ix.X0 + qa / ix.qx, X1 = ix.X0 + qc / ix.qx, Y0 = ix.Y0 + qb / ix.qy, Y1 = ix.Y0 + qd / ix.qy;
+  const px = 0.01 * (X1 - X0), py = 0.01 * (Y1 - Y0);
+  X0 -= px; X1 += px; Y0 -= py; Y1 += py;
   if (!(X1 > X0)) X1 = X0 + 1;
   if (!(Y1 > Y0)) Y1 = Y0 + 1;
   return { X0, Y0, X1, Y1 };
 }
-// resolve pending <use> targets, choose the grid extents, quantize every drawable, then link them into cells
+// Resolve pending <use> targets, then sort the drawables by grid cell (counting sort over a 2^gb x 2^gb grid of the
+// quantized extents, by minimum corner). Per drawable the final layout keeps the start (Uint32), the length (Uint16) and
+// the box relative to its cell (4 x Uint8: minimum corner in 1/256 cell, maximum corner in 1/16 cell from the cell
+// origin, both rounded outward): 10 bytes, plus the cell offsets (CSR). Boxes spanning more than 15 cells go to the
+// exact list. Scan chunks are released while the sorted arrays are filled.
 function finishGrid(ix) {
   for (const p of ix.pending) {
     const t = ix.idMap.get(p.id);
-    if (t) resolveUse(ix, p.e, p.useM, t, p.w, p.h); else place(ix, p.e, null);
+    if (t) resolveUse(ix, p.a, p.b, p.useM, t, p.w, p.h, p.own); else commit(ix, p.a, p.b, null, true);
   }
   ix.pending = null;
+  if (!ix.pass2) { const ext = dataExtents(ix); if (ext) { ix.refit = ext; return; } }
   const n = ix.n;
-  const ext = dataExtents(ix);
-  if (ext) Object.assign(ix, ext);
-  ix.qx = QMAX / (ix.X1 - ix.X0); ix.qy = QMAX / (ix.Y1 - ix.Y0);
-  ix.nw = 0; ix.WB = []; ix.WE = [];
-  for (let e = 0; e < n; e++) {
-    const c = e >>> CB, o = e & CM, b = ix.FB[c], q = ix.Q[c], k = 4 * o;
-    const x0 = b[k], y0 = b[k + 1], x1 = b[k + 2], y1 = b[k + 3];
-    if (x0 >= ix.X0 && y0 >= ix.Y0 && x1 <= ix.X1 && y1 <= ix.Y1) {
-      q[k] = Math.min(QMAX, Math.floor((x0 - ix.X0) * ix.qx));
-      q[k + 1] = Math.min(QMAX, Math.floor((y0 - ix.Y0) * ix.qy));
-      q[k + 2] = Math.min(QMAX, Math.ceil((x1 - ix.X0) * ix.qx));
-      q[k + 3] = Math.min(QMAX, Math.ceil((y1 - ix.Y0) * ix.qy));
-      ix.N[c][o] = NONE;
-    } else {
-      q[k] = QWIDE;
-      ix.N[c][o] = addWide(ix, e, [x0, y0, x1, y1]);
-    }
-  }
-  ix.FB = null;
   let gb = 0;
   while (gb < MAX_GB && 8 * 4 ** gb < n) gb++; // about 8 drawables per cell
-  const G = 1 << gb, sh = 16 - gb;
-  const heads = new Uint32Array(G * G).fill(NONE), cnt = new Uint32Array(G * G);
-  let maxSpan = 0;
-  for (let e = 0; e < n; e++) {
-    const c = e >>> CB, o = e & CM, q = ix.Q[c], k = 4 * o;
-    if (q[k] === QWIDE) continue;
-    const cx = q[k] >>> sh, cy = q[k + 1] >>> sh;
-    const span = Math.max((q[k + 2] >>> sh) - cx, (q[k + 3] >>> sh) - cy);
-    if (span > WIDE_SPAN) { // too large for the cell scan: keep it exact in the list
-      const box = [ix.X0 + q[k] / ix.qx, ix.Y0 + q[k + 1] / ix.qy, ix.X0 + q[k + 2] / ix.qx, ix.Y0 + q[k + 3] / ix.qy];
-      q[k] = QWIDE; ix.N[c][o] = addWide(ix, e, box);
-      continue;
+  const G = 1 << gb, sh = 16 - gb, GG = G * G, mk = (1 << sh) - 1;
+  // the maximum corner is stored in 1/2^ub cell (ub 4 .. 0, the finest where 99% of the boxes fit in 255 units); the rest is exact-listed
+  const fit = [0, 0, 0, 0, 0];
+  for (let c = 0; c * CH < n; c++) {
+    const Q = ix.Q[c], top = Math.min(CH, n - c * CH);
+    for (let o = 0; o < top; o++) {
+      const k = 4 * o, cx = Q[k] >>> sh, cy = Q[k + 1] >>> sh;
+      const m16 = Math.max((((Q[k + 2] - (cx << sh)) << 4) + mk) >>> sh, (((Q[k + 3] - (cy << sh)) << 4) + mk) >>> sh);
+      for (let ub = 0; ub <= 4; ub++) if (m16 <= (255 << (4 - ub))) fit[ub]++;
     }
-    if (span > maxSpan) maxSpan = span;
-    const h = cy * G + cx;
-    ix.N[c][o] = heads[h]; heads[h] = e; cnt[h]++;
   }
+  let ub = 0;
+  for (let u = 4; u >= 0; u--) if (fit[u] >= 0.99 * n) { ub = u; break; }
+  const um = (1 << ub) - 1;
+  const cs = new Uint32Array(GG + 1);
+  let maxEx = 0, ng = 0;
+  for (let c = 0; c * CH < n; c++) {
+    const Q = ix.Q[c], top = Math.min(CH, n - c * CH);
+    for (let o = 0; o < top; o++) {
+      const k = 4 * o, cx = Q[k] >>> sh, cy = Q[k + 1] >>> sh;
+      const ex = (((Q[k + 2] - (cx << sh)) << ub) + mk) >>> sh, ey = (((Q[k + 3] - (cy << sh)) << ub) + mk) >>> sh;
+      if (ex > 255 || ey > 255) continue;
+      if (ex > maxEx) maxEx = ex;
+      if (ey > maxEx) maxEx = ey;
+      cs[cy * G + cx + 1]++; ng++;
+    }
+  }
+  for (let i = 0; i < GG; i++) cs[i + 1] += cs[i];
+  const FS = new Uint32Array(ng), FL = new Uint16Array(ng), FQ = new Uint8Array(4 * ng), pos = cs.slice(0, GG);
+  const { X0, Y0, qx, qy } = ix;
+  for (let c = 0; c * CH < n; c++) {
+    const S = ix.S[c], Lc = ix.L[c], Q = ix.Q[c], top = Math.min(CH, n - c * CH);
+    for (let o = 0; o < top; o++) {
+      const k = 4 * o, cx = Q[k] >>> sh, cy = Q[k + 1] >>> sh;
+      const ex = (((Q[k + 2] - (cx << sh)) << ub) + mk) >>> sh, ey = (((Q[k + 3] - (cy << sh)) << ub) + mk) >>> sh;
+      if (ex > 255 || ey > 255) { // too large for the cell scan: keep it in the exact list
+        addWide(ix, S[o], Lc[o] === 65535 ? ix.big.get(S[o]) : S[o] + Lc[o], X0 + Q[k] / qx, Y0 + Q[k + 1] / qy, X0 + Q[k + 2] / qx, Y0 + Q[k + 3] / qy);
+        continue;
+      }
+      const p = pos[cy * G + cx]++, j = 4 * p;
+      FS[p] = S[o]; FL[p] = Lc[o];
+      FQ[j] = ((Q[k] & mk) << 8) >>> sh; FQ[j + 1] = ((Q[k + 1] & mk) << 8) >>> sh; FQ[j + 2] = ex; FQ[j + 3] = ey;
+    }
+    ix.S[c] = null; ix.L[c] = null; ix.Q[c] = null;
+  }
+  ix.S = ix.L = ix.Q = null;
   // density pyramid for LOD merge: pyr[L - 1] counts drawables per 2^L x 2^L block
   const pyr = [];
-  let prev = cnt, P = G;
+  let prev = new Uint32Array(GG), P = G;
+  for (let i = 0; i < GG; i++) prev[i] = cs[i + 1] - cs[i];
   for (let L = 1; L <= gb; L++) {
     const S2 = P >> 1, cur = new Uint32Array(S2 * S2);
     for (let y = 0; y < S2; y++) for (let x = 0; x < S2; x++) {
@@ -544,8 +601,9 @@ function finishGrid(ix) {
     }
     pyr.push(cur); prev = cur; P = S2;
   }
-  Object.assign(ix, { G, gb, sh, maxSpan, heads, cnt, pyr });
+  Object.assign(ix, { G, gb, sh, ub, um, maxSpan: Math.ceil(maxEx / (1 << ub)), cs, FS, FL, FQ, nm: ng, count: ng + ix.nw, pyr });
 }
+
 
 // ---- scanner stack (typed arrays, reused; grows by doubling) --------------------
 const KR = 1, KC = 2, KP = 3, KX = 4, KI = 5, KO = 6, KS = 7;
@@ -572,7 +630,8 @@ function idStr(ix) { // the id attribute as a string when it is to be registered
   const s = strOf(AS[A_ID], AE[A_ID]);
   return ix.idMap.has(s) ? null : s;
 }
-function placeBox(ix, e, M, lb) { // exact bbox of lb under M, stored as Float32
+const PB = new Float64Array(4);
+function boxInto(M, lb) { // exact bbox of lb under M into PB
   let mnx = Infinity, mny = Infinity, mxx = -Infinity, mxy = -Infinity;
   for (let j = 0; j < 4; j++) {
     const x = (j & 1) ? lb[2] : lb[0], y = (j & 2) ? lb[3] : lb[1];
@@ -580,32 +639,39 @@ function placeBox(ix, e, M, lb) { // exact bbox of lb under M, stored as Float32
     if (X < mnx) mnx = X; if (X > mxx) mxx = X;
     if (Y < mny) mny = Y; if (Y > mxy) mxy = Y;
   }
-  const b = ix.FB[e >>> CB], o = 4 * (e & CM);
-  b[o] = mnx; b[o + 1] = mny; b[o + 2] = mxx; b[o + 3] = mxy;
+  PB[0] = mnx; PB[1] = mny; PB[2] = mxx; PB[3] = mxy;
 }
-// ix.patch: [sanitized start tag, its end] when the start tag is unsafe; [null, 0] when only the content is (sanitize the whole item)
+// ix.patch (keyed by the item's start): [sanitized start tag, its end] when the start tag is unsafe; [null, 0] when only the content is (sanitize the whole item)
 let CHILD_UNSAFE = false;
 function finishItem(ix, endAbs, childUnsafe) {
-  const e = addEntry(ix, IT_S, endAbs);
-  if (IT_TAG !== null) ix.patch.set(e, [IT_TAG, IT_TAGEND]);
-  else if (childUnsafe) ix.patch.set(e, [null, 0]);
+  const a = IT_S;
+  let kept;
   if (IT_KEY === K_USE) {
     const href = IT_HREF;
-    if (IT_W || !(href && href.charCodeAt(0) === 35)) place(ix, e, null);
+    if (IT_W || !(href && href.charCodeAt(0) === 35)) kept = commit(ix, a, endAbs, null, true);
     else {
       const id = href.slice(1), t = ix.idMap.get(id), useM = Array.from(IM);
-      if (t) resolveUse(ix, e, useM, t, IT_UW, IT_UH);
-      else ix.pending.push({ e, useM, id, w: IT_UW, h: IT_UH }); // target may come later
+      if (t) kept = resolveUse(ix, a, endAbs, useM, t, IT_UW, IT_UH, IT_ID !== null);
+      else { ix.pending.push({ a, b: endAbs, useM, id, w: IT_UW, h: IT_UH, own: IT_ID !== null }); kept = true; } // target may come later
     }
-    if (IT_ID !== null) ix.idMap.set(IT_ID, { k: e, lb: null, tm: I6, sym: false });
+    if (kept || IT_ID !== null) {
+      if (IT_TAG !== null) ix.patch.set(a, [IT_TAG, IT_TAGEND]);
+      else if (childUnsafe) ix.patch.set(a, [null, 0]);
+    }
+    if (IT_ID !== null) ix.idMap.set(IT_ID, { s: a, en: endAbs, lb: null, tm: I6, sym: false });
     return;
   }
   if (IT_DEF && IT_KEY === K_TEXT && (!IT_W || IT_ID !== null)) {
-    textLB(endAbs - IT_S);
+    textLB(endAbs - IT_TAGEND);
     IT_HAS = Number.isFinite(LB[0]) && Number.isFinite(LB[1]) && Number.isFinite(LB[2]) && Number.isFinite(LB[3]);
   }
-  if (!IT_W && IT_HAS) placeBox(ix, e, IM, LB); else place(ix, e, null);
-  if (IT_ID !== null) ix.idMap.set(IT_ID, { k: e, lb: IT_HAS ? Array.from(LB) : null, tm: IT_TMA, sym: false });
+  if (!IT_W && IT_HAS) { boxInto(IM, LB); kept = commit(ix, a, endAbs, PB, true); }  // an id'd item that is dropped is still found by its idMap entry
+  else kept = commit(ix, a, endAbs, null, true);
+  if (kept || IT_ID !== null) {
+    if (IT_TAG !== null) ix.patch.set(a, [IT_TAG, IT_TAGEND]);
+    else if (childUnsafe) ix.patch.set(a, [null, 0]);
+  }
+  if (IT_ID !== null) ix.idMap.set(IT_ID, { s: a, en: endAbs, lb: IT_HAS ? Array.from(LB) : null, tm: IT_TMA, sym: false });
 }
 function saveItem(sp) {
   SKEY[sp] = IT_KEY; SS[sp] = IT_S; SW[sp] = IT_W ? 1 : 0; SH[sp] = IT_HAS ? 1 : 0; SIT[sp] = IT_TAGEND;
@@ -627,15 +693,17 @@ function loadItem(sp) {
   for (let k = 0; k < 6; k++) IM[k] = SM[m + k];
 }
 
-export async function indexSvgFile(file, hooks = {}) {
+async function indexPass(file, hooks, ext) {
   const ix = {
-    W: 0, H: 0, ns: '', view: null, X0: 0, X1: 1, Y0: 0, Y1: 1, qx: 1, qy: 1, root: false,
-    n: 0, A: [], B: [], N: [], Q: [], FB: [], ng: 0, GS: [], GT: [], GCS: [], GCE: [], GP: [],
-    nw: 0, WB: [], WE: [], pre: '', preDropped: 0, skipped: 0,
+    W: 0, H: 0, ns: '', view: null, X0: 0, X1: 1, Y0: 0, Y1: 1, qx: 1, qy: 1, RX0: 0, RX1: 1, RY0: 0, RY1: 1, clamp: true, root: false,
+    n: 0, S: [], L: [], Q: [], big: new Map(), dens: new Uint32Array(4096), dropped: 0, pass2: !!ext, refit: null,
+    ng: 0, GS: [], GT: [], GCS: [], GCE: [], GP: [],
+    nw: 0, WB: [], WS: [], WN: [], pre: '', preDropped: 0, skipped: 0,
     idMap: new Map(), pending: [], useT: new Map(), patch: new Map(), gUnsafe: new Set(),
-    G: 1, gb: 0, sh: 16, maxSpan: 0, heads: null, cnt: null, pyr: [],
+    G: 1, gb: 0, sh: 16, ub: 4, um: 15, maxSpan: 0, cs: null, FS: null, FL: null, FQ: null, count: 0, pyr: [],
   };
-  const alive = hooks.alive || (() => true), progress = hooks.progress || (() => {});
+  const alive = hooks.alive || (() => true), progress = hooks.progress || (() => {}), snapshot = ext ? null : hooks.snapshot;
+  let lastSnap = 0;
   const size = file.size;
   // The file is read through one reused buffer (BYOB stream: no per-window ArrayBuffer garbage). refill(keep) drops
   // the bytes before keep, moves the rest to the front and reads on; B is a view of the valid bytes.
@@ -662,6 +730,13 @@ export async function indexSvgFile(file, hooks = {}) {
     }
     B = new Uint8Array(buf, 0, len);
     progress(base / size);
+    if (snapshot && ix.root) {
+      const now = performance.now();
+      if (now - lastSnap > 120) {
+        lastSnap = now;
+        snapshot({ W: ix.W, H: ix.H, view: ix.view, X0: ix.X0, X1: ix.X1, Y0: ix.Y0, Y1: ix.Y1, dens: ix.dens.slice() });
+      }
+    }
   };
   if (!CAP) growStack(256);
   await refill(0, false);
@@ -706,7 +781,7 @@ export async function indexSvgFile(file, hooks = {}) {
         if (key !== K_SVG) throw Error(NOT_SVG);
         const txt = strOf(NE, end), at = attrsOf(txt, 0, txt.length);
         if (at.xmlns !== SVG_NS) throw Error(NOT_SVG);
-        setupRoot(ix, at);
+        setupRoot(ix, at, ext);
         if (!selfClose) { push(0, KR, -1, false, abs, -1); setI(FM); for (let k = 0; k < 6; k++) SM[k] = FM[k]; sp = 1; }
         continue;
       }
@@ -788,12 +863,22 @@ export async function indexSvgFile(file, hooks = {}) {
   ix.idMap = null;
   return ix;
 }
+// One pass over the file; a second one only when the drawing fills much less than the viewport (see dataExtents).
+export async function indexSvgFile(file, hooks = {}) {
+  let ix = await indexPass(file, hooks, null);
+  if (ix.refit) {
+    const ext = ix.refit;
+    ix = null;
+    ix = await indexPass(file, hooks, ext);
+  }
+  return ix;
+}
 
 // typed arrays to transfer from the worker (each buffer listed once)
 export function transferList(ix) {
   const out = [];
-  for (const k of ['A', 'B', 'N', 'Q', 'GS', 'GT', 'GCS', 'GCE', 'GP', 'WB', 'WE', 'pyr']) for (const c of ix[k]) out.push(c.buffer);
-  out.push(ix.heads.buffer, ix.cnt.buffer);
+  for (const k of ['WB', 'WS', 'WN', 'GS', 'GT', 'GCS', 'GCE', 'GP', 'pyr']) for (const c of ix[k]) out.push(c.buffer);
+  out.push(ix.cs.buffer, ix.FS.buffer, ix.FL.buffer, ix.FQ.buffer);
   return out;
 }
 
@@ -827,15 +912,21 @@ function frameRegion(ix, x, y, scale, w, h) {
   R.merge = R.cellPx < MERGE_PX ? Math.min(ix.gb, Math.ceil(Math.log2(BLOCK_PX / Math.max(R.cellPx, 1e-9)))) : 0;
   return R;
 }
-// visit drawables of the grid cells that meet the region and are large enough to see
+// decoded (outward) quantized box of grid item i of cell (cx, cy) -> BQ
+const BQ = new Int32Array(4);
+// visit(start, end, size) (size: longer box side in quantized units) for the drawables of the grid cells that meet the region and are large enough to see
 function scanCells(ix, R, visit) {
-  const G = ix.G, heads = ix.heads;
+  const G = ix.G, sh = ix.sh, ub = ix.ub, um = ix.um, cs = ix.cs, FQ = ix.FQ, FS = ix.FS, FL = ix.FL;
   for (let cy = R.cy0; cy <= R.cy1; cy++) for (let cx = R.cx0; cx <= R.cx1; cx++) {
-    for (let e = heads[cy * G + cx]; e !== NONE; e = ix.N[e >>> CB][e & CM]) {
-      const q = ix.Q[e >>> CB], k = 4 * (e & CM);
-      if (q[k + 2] < R.q0x || q[k] > R.q1x || q[k + 3] < R.q0y || q[k + 1] > R.q1y) continue;
-      if (q[k + 2] - q[k] < R.minQx && q[k + 3] - q[k + 1] < R.minQy) continue;
-      visit(e);
+    const cell = cy * G + cx, e1 = cs[cell + 1], bx = cx << sh, by = cy << sh;
+    for (let i = cs[cell]; i < e1; i++) {
+      const k = 4 * i;
+      const x0 = bx + ((FQ[k] << sh) >>> 8), y0 = by + ((FQ[k + 1] << sh) >>> 8);
+      const x1 = bx + (((FQ[k + 2] << sh) + um) >>> ub), y1 = by + (((FQ[k + 3] << sh) + um) >>> ub);
+      if (x1 < R.q0x || x0 > R.q1x || y1 < R.q0y || y0 > R.q1y) continue;
+      if (x1 - x0 < R.minQx && y1 - y0 < R.minQy) continue;
+      const a = FS[i], l = FL[i], dx = x1 - x0, dy = y1 - y0;
+      visit(a, l === 65535 ? ix.big.get(a) : a + l, dx > dy ? dx : dy);
     }
   }
 }
@@ -845,44 +936,65 @@ function scanWide(ix, R, visit) {
     const b = ix.WB[w >>> CB], o = 4 * (w & CM);
     if (b[o + 2] < R.r0x || b[o] > R.r1x || b[o + 3] < R.r0y || b[o + 1] > R.r1y) continue;
     if (b[o + 2] - b[o] < R.minX && b[o + 3] - b[o + 1] < R.minY) continue;
-    visit(ix.WE[w >>> CB][w & CM]);
+    const dx = b[o + 2] - b[o], dy = b[o + 3] - b[o + 1];
+    visit(ix.WS[w >>> CB][w & CM], ix.WN[w >>> CB][w & CM], Math.min(1e9, (dx > dy ? dx : dy) * ix.qx));
   }
 }
-function emitItem(ix, parts, e) {
-  const pt = ix.patch.get(e), b = cB(ix, e);
+function emitItem(ix, parts, a, b) {
+  const pt = ix.patch.get(a);
   if (pt && pt[0] !== null) { parts.push({ a: 0, b: 0, t: pt[0] }); if (pt[1] < b) parts.push({ a: pt[1], b, s: 1 }); }
-  else parts.push({ a: cA(ix, e), b, s: pt ? 1 : 0 });
+  else parts.push({ a, b, s: pt ? 1 : 0 });
 }
 function buildFrame(ix, cw, ch, x, y, scale, w, h) {
   const R = frameRegion(ix, x, y, scale, w, h);
   const { sx, sy, tx, ty, vx, vy } = ix.view;
-  // pass 1 counts the candidates, pass 2 keeps an even sample of at most MAX_FRAME of them
-  let total = 0;
-  const count = () => { total++; };
+  // pass 1 counts the candidates (and their bytes) per size class; when they exceed the budget (MAX_FRAME shapes,
+  // MAX_FRAME_BYTES of markup: a frame is rendered by the browser's SVG engine, whose memory grows with it) the
+  // largest ones are kept, and an even sample of the size class at the cut
+  let total = 0, tbytes = 0;
+  const hc = new Uint32Array(33), hb = new Float64Array(33);
+  const count = (a, b, sz) => { total++; tbytes += b - a; const c = 32 - Math.clz32(sz | 0); hc[c]++; hb[c] += b - a; };
   if (R.merge === 0) scanCells(ix, R, count);
   scanWide(ix, R, count);
-  const step = Math.max(1, Math.ceil(total / MAX_FRAME));
-  const sel = [];
+  let cut = -1, step = 1; // classes above cut are kept whole; class cut every step-th
+  const over = total > MAX_FRAME || tbytes > MAX_FRAME_BYTES;
+  if (over) {
+    let n = 0, by = 0, c = 32;
+    for (; c >= 0; c--) {
+      if (n + hc[c] > MAX_FRAME || by + hb[c] > MAX_FRAME_BYTES) break;
+      n += hc[c]; by += hb[c];
+    }
+    cut = c;
+    if (c >= 0 && hc[c]) step = Math.max(1, Math.ceil(hc[c] / Math.max(1, Math.min(MAX_FRAME - n, Math.floor(hc[c] * (MAX_FRAME_BYTES - by) / Math.max(1, hb[c]))))));
+    if (c < 0) cut = -1;
+  }
+  const sa = [], sb = [];
   let seen = 0;
-  const pick = (e) => { if (seen++ % step === 0) sel.push(e); };
+  const pick = (a, b, sz) => {
+    if (over) {
+      const c = 32 - Math.clz32(sz | 0);
+      if (c < cut || (c === cut && seen++ % step !== 0)) return;
+    }
+    sa.push(a); sb.push(b);
+  };
   if (R.merge === 0) scanCells(ix, R, pick);
   scanWide(ix, R, pick);
-  sel.sort((p, q) => cA(ix, p) - cA(ix, q));
+  const ord = sa.map((_, i) => i).sort((p, q) => sa[p] - sa[q]);
   const parts = [`<svg xmlns="${SVG_NS}"${ix.ns} width="${cw}" height="${ch}" viewBox="${R.u0} ${R.v0} ${R.u1 - R.u0} ${R.v1 - R.v0}" preserveAspectRatio="none">`];
   if (ix.pre) parts.push(ix.pre);
   // drawable <use> targets are emitted once in a <defs> block (the chain of targets is followed)
-  const need = new Set(), work = [];
-  for (const e of sel) { const t = ix.useT.get(e); if (t !== undefined) work.push(t); }
+  const need = new Map(), work = [];
+  for (const j of ord) { const t = ix.useT.get(sa[j]); if (t !== undefined) work.push(t); }
   while (work.length) {
     const t = work.pop();
-    if (need.has(t)) continue;
-    need.add(t);
-    const u = ix.useT.get(t);
+    if (need.has(t[0])) continue;
+    need.set(t[0], t[1]);
+    const u = ix.useT.get(t[0]);
     if (u !== undefined) work.push(u);
   }
   if (need.size) {
     parts.push('<defs>');
-    for (const k of [...need].sort((p, q) => p - q)) emitItem(ix, parts, k);
+    for (const [a, b] of [...need].sort((p, q) => p[0] - q[0])) emitItem(ix, parts, a, b);
     parts.push('</defs>');
   }
   // the root viewport clips its content (as the whole-document path does): clip to it in drawing units
@@ -902,32 +1014,41 @@ function buildFrame(ix, cw, ch, x, y, scale, w, h) {
   }
   // selected drawables in file order, with their ancestor groups opened and closed minimally
   const open = [], chain = [];
-  for (const e of sel) {
+  for (const j of ord) {
+    const a = sa[j], b = sb[j];
     chain.length = 0;
-    for (let g = groupAt(ix, cA(ix, e)); g >= 0; g = gP(ix, g)) chain.push(g);
+    for (let g = groupAt(ix, a); g >= 0; g = gP(ix, g)) chain.push(g);
     chain.reverse(); // root .. leaf
     let common = 0;
     while (common < open.length && common < chain.length && open[common] === chain[common]) common++;
     while (open.length > common) parts.push(closeOf(ix, open.pop()));
-    for (let j = common; j < chain.length; j++) { const g = chain[j]; parts.push({ a: gS(ix, g), b: gT(ix, g), s: ix.gUnsafe.has(g) ? 1 : 0 }); open.push(g); }
-    emitItem(ix, parts, e);
+    for (let k = common; k < chain.length; k++) { const g = chain[k]; parts.push({ a: gS(ix, g), b: gT(ix, g), s: ix.gUnsafe.has(g) ? 1 : 0 }); open.push(g); }
+    emitItem(ix, parts, a, b);
   }
   while (open.length) parts.push(closeOf(ix, open.pop()));
   parts.push('</g></svg>');
-  return { parts, count: sel.length, total, budget: step > 1, marks, merge: R.merge, cellPx: R.cellPx };
+  return { parts, count: ord.length, total, budget: over, marks, merge: R.merge, cellPx: R.cellPx };
 }
-// Read the byte ranges of a frame from the File and join them into one string. Ranges closer than GAP_READ
-// bytes are read together. Few reads are plain slices; many scattered reads (a sparse frame over a huge file)
-// are served by one sequential pass through a single reused buffer, which costs neither a read per shape nor
-// per-read garbage.
-const GAP_READ = 4096, RUN_MAX = 1 << 20, SCAN_RUNS = 24, READ_PAR = 16;
-async function materialize(file, parts) {
+// Read the byte ranges of a frame from the File and join them into one string. Ranges closer than GAP_READ bytes are read
+// together, one Blob.slice per run (about 30 microseconds each, 16 to 48 in flight). Texts already read are kept in a
+// small LRU cache (rc: { cache, bytes }) keyed by start offset, so a pan re-reads only what is new. Only a frame with
+// a very large number of runs is served by one sequential pass through a reused buffer. stale() is polled between reads:
+// a superseded frame stops early (null).
+const GAP_READ = 4096, RUN_MAX = 1 << 20, STREAM_RUNS = 3000, READ_PAR = 48, CACHE_MAX = 32 << 20, CACHE_ITEM = 128 << 10;
+export function newRangeCache() { return { cache: new Map(), bytes: 0 }; }
+async function materialize(file, parts, rc, stale) {
   const td = new TextDecoder('utf-8'), out = new Array(parts.length), runs = [], ranges = [];
+  rc = rc || newRangeCache();
+  const cache = rc.cache;
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i];
     if (typeof p === 'string') out[i] = p;
     else if (p.t !== undefined) out[i] = p.t;
-    else ranges.push(i);
+    else {
+      const hit = cache.get(p.a);
+      if (hit && hit.b === p.b && hit.s === p.s) { cache.delete(p.a); cache.set(p.a, hit); out[i] = hit.t; }
+      else ranges.push(i);
+    }
   }
   ranges.sort((x, y) => parts[x].a - parts[y].a);
   for (const i of ranges) {
@@ -936,10 +1057,18 @@ async function materialize(file, parts) {
     else runs.push({ a: p.a, b: p.b, ids: [i] });
   }
   const fill = (r, u8) => {
-    for (const k of r.ids) { const q = parts[k], t = td.decode(u8.subarray(q.a - r.a, q.b - r.a)); out[k] = q.s ? sanitizeMarkup(t) : t; }
+    for (const k of r.ids) {
+      const q = parts[k], t0 = td.decode(u8.subarray(q.a - r.a, q.b - r.a)), t = q.s ? sanitizeMarkup(t0) : t0;
+      out[k] = t;
+      if (q.b - q.a <= CACHE_ITEM) {
+        const old = cache.get(q.a);
+        if (old) { cache.delete(q.a); rc.bytes -= 2 * old.t.length + 80; }
+        cache.set(q.a, { b: q.b, s: q.s, t }); rc.bytes += 2 * t.length + 80;
+      }
+    }
   };
   let rd = null;
-  if (runs.length > SCAN_RUNS) { try { rd = file.slice(runs[0].a, runs[runs.length - 1].b).stream().getReader({ mode: 'byob' }); } catch (e) { rd = null; } }
+  if (runs.length > STREAM_RUNS) { try { rd = file.slice(runs[0].a, runs[runs.length - 1].b).stream().getReader({ mode: 'byob' }); } catch (e) { rd = null; } }
   if (rd) {
     const first = runs[0].a;
     let buf = new ArrayBuffer(2 * RUN_MAX), start = first, len = 0, eof = false;
@@ -950,6 +1079,7 @@ async function materialize(file, parts) {
     };
     try {
       for (const r of runs) {
+        if (stale && stale()) return null;
         if (r.b - r.a > buf.byteLength) { fill(r, new Uint8Array(await file.slice(r.a, r.b).arrayBuffer())); continue; } // one huge shape
         while (start + len <= r.a && !eof) { start += len; len = 0; await more(); } // skip the gap
         if (r.a > start) { new Uint8Array(buf).copyWithin(0, r.a - start, len); len -= r.a - start; start = r.a; }
@@ -959,13 +1089,18 @@ async function materialize(file, parts) {
     } finally { rd.cancel().catch(() => {}); }
   } else {
     for (let k = 0; k < runs.length; k += READ_PAR) {
+      if (stale && stale()) return null;
       await Promise.all(runs.slice(k, k + READ_PAR).map(async (r) => fill(r, new Uint8Array(await file.slice(r.a, r.b).arrayBuffer()))));
     }
+  }
+  for (const [k, v] of cache) { // evict the least recently used
+    if (rc.bytes <= CACHE_MAX) break;
+    cache.delete(k); rc.bytes -= 2 * v.t.length + 80;
   }
   return out.join('');
 }
 
-export const _probe = { materialize, frameRegion, scanCells, scanWide, groupAt, cA, cB, gS, gT, gCS, gCE, gP, buildFrame };
+export const _probe = { materialize, frameRegion, scanCells, scanWide, groupAt, gS, gT, gCS, gCE, gP, buildFrame };
 
 // ---- viewer ----------------------------------------------------------------------
 // index in a Worker when possible; if workers are unavailable or fail, index on this thread
@@ -973,11 +1108,12 @@ function loadIndex(file, hooks) {
   let settle, fail, cancelled = false, worker = null;
   const done = new Promise((res, rej) => { settle = res; fail = rej; });
   const inThread = () => { indexSvgFile(file, hooks).then(settle, fail); };
-  try { worker = new Worker(new URL('./svg-paged-worker.mjs', import.meta.url), { type: 'module' }); }
+  try { worker = new Worker(new URL('./svg-paged-worker.mjs?v=197', import.meta.url), { type: 'module' }); }
   catch { inThread(); return { done, cancel() { cancelled = true; } }; }
   worker.onmessage = (ev) => {
     const m = ev.data;
     if (m.type === 'progress') hooks.progress(m.p);
+    else if (m.type === 'snap') { if (hooks.snapshot) hooks.snapshot(m.s); }
     else if (m.type === 'done') { worker.terminate(); settle(m.ix); }
     else if (m.type === 'error') { worker.terminate(); fail(Error(m.message)); }
   };
@@ -994,44 +1130,85 @@ export async function mountPagedSvg(file, container, host) {
   canvas.style.background = '#fff';
   canvas.dataset.svgPaged = '1';
   let observer, off, closed = false, scale = 1, x = 0, y = 0, generation = 0, raf = 0, ix = null, cancelLoad = () => {};
+  // the last finished frame (pixels + the view it was drawn for): shown transformed while the next frame renders
+  let snap = null, snapState = null;
+  const rc = newRangeCache();
   const cleanup = () => {
     if (closed) return;
     closed = true; generation++;
     cancelLoad(); observer?.disconnect(); off?.(); cancelAnimationFrame(raf);
-    canvas.remove(); status.remove(); ix = null;
+    canvas.remove(); status.remove(); ix = null; snap = null; snapState = null; rc.cache.clear();
   };
+  // density overview while indexing continues: one mark per 1/64 of the drawing
+  function paintOverview(s) {
+    if (closed || ix) return;
+    const { w, h, d } = host.size(canvas);
+    const sc = .95 * Math.min(w / s.W, h / s.H), ox = (w - s.W * sc) / 2, oy = (h - s.H * sc) / 2;
+    ctx.setTransform(d, 0, 0, d, 0, 0); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+    const v = s.view, cw = (s.X1 - s.X0) * v.sx * sc / 64, chh = (s.Y1 - s.Y0) * v.sy * sc / 64;
+    const px0 = ox + sc * (v.sx * (s.X0 - v.vx) + v.tx), py0 = oy + sc * (v.sy * (s.Y0 - v.vy) + v.ty);
+    let max = 0;
+    for (let i = 0; i < 4096; i++) if (s.dens[i] > max) max = s.dens[i];
+    if (!max) return;
+    const lm = Math.log(1 + max);
+    ctx.fillStyle = '#6b7a90';
+    for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) {
+      const c = s.dens[j * 64 + i];
+      if (!c) continue;
+      ctx.globalAlpha = 0.12 + 0.73 * Math.log(1 + c) / lm;
+      ctx.fillRect(px0 + i * cw, py0 + j * chh, cw + 0.5, chh + 0.5);
+    }
+    ctx.globalAlpha = 1;
+  }
+  function paintPreview() {
+    const { w, h, d } = host.size(canvas);
+    ctx.setTransform(d, 0, 0, d, 0, 0); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+    if (!snap || !snapState || snapState.cw !== canvas.width || snapState.ch !== canvas.height) return;
+    const f = scale / snapState.scale;
+    if (f > 64 || f < 1 / 64) return;
+    ctx.drawImage(snap, x - snapState.x * f, y - snapState.y * f, w * f, h * f);
+  }
   function draw() {
     if (closed || !ix) return;
     cancelAnimationFrame(raf);
     const ticket = ++generation;
-    raf = requestAnimationFrame(async () => {
-      if (closed || ticket !== generation) return;
-      delete canvas.dataset.hmpSaveAsReady;
-      const { w, h, d } = host.size(canvas);
-      const fr = buildFrame(ix, canvas.width, canvas.height, x, y, scale, w, h);
-      const text = await materialize(file, fr.parts);
-      if (closed || ticket !== generation) return;
-      const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));
-      let img = null, bmp = null;
-      try {
-        img = new Image();
-        img.src = url;
-        await img.decode();
-        if (closed || ticket !== generation) return;
-        try { bmp = await createImageBitmap(img); } catch { bmp = null; }
-        ctx.setTransform(d, 0, 0, d, 0, 0); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
-        ctx.drawImage(bmp || img, 0, 0, w, h);
-        canvas.dataset.hmpSaveAsReady = 'true';
-        canvas.dataset.svgCount = String(fr.count);
-        status.textContent = `SVG · 2D · ${Math.round(scale * 100)}% · ${fr.count} of ${ix.n} shapes${fr.merge ? ' · merged into ' + fr.marks + ' density marks' : ''}${fr.budget ? ' · detail budget' : ''}${ix.skipped ? ' · ' + ix.skipped + ' unsafe attributes removed' : ''}${ix.preDropped ? ' · ' + ix.preDropped + ' definitions over size limit skipped' : ''} · drag / wheel / double-click fit`;
-      } catch (e) {
-        if (!closed && ticket === generation) status.textContent = 'SVG viewport render failed.';
-      } finally {
-        if (bmp) bmp.close();
-        if (img) img.src = '';
-        URL.revokeObjectURL(url);
-      }
-    });
+    raf = requestAnimationFrame(() => { if (!closed && ticket === generation) { if (snap) paintPreview(); render(ticket); } });
+  }
+  async function render(ticket) {
+    const stale = () => closed || ticket !== generation;
+    delete canvas.dataset.hmpSaveAsReady;
+    const { w, h, d } = host.size(canvas);
+    const st = { x, y, scale, cw: canvas.width, ch: canvas.height };
+    const fr = buildFrame(ix, st.cw, st.ch, x, y, scale, w, h);
+    const text = await materialize(file, fr.parts, rc, stale);
+    if (text === null || stale()) return;
+    const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));
+    let img = null, bmp = null;
+    try {
+      img = new Image();
+      img.src = url;
+      await img.decode();
+      if (closed) return;
+      try { bmp = await createImageBitmap(img); } catch { bmp = null; }
+      if (!snap) snap = document.createElement('canvas');
+      if (snap.width !== st.cw) snap.width = st.cw;
+      if (snap.height !== st.ch) snap.height = st.ch;
+      const sctx = snap.getContext('2d');
+      sctx.setTransform(d, 0, 0, d, 0, 0); sctx.fillStyle = '#fff'; sctx.fillRect(0, 0, w, h);
+      sctx.drawImage(bmp || img, 0, 0, w, h);
+      snapState = st;
+      if (stale()) { paintPreview(); return; } // a newer view was asked for meanwhile: show this frame transformed
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(snap, 0, 0);
+      canvas.dataset.hmpSaveAsReady = 'true';
+      canvas.dataset.svgCount = String(fr.count);
+      status.textContent = `SVG · 2D · ${Math.round(scale * 100)}% · ${fr.count} of ${ix.count} shapes${fr.merge ? ' · merged into ' + fr.marks + ' density marks' : ''}${fr.budget ? ' · detail budget' : ''}${ix.skipped ? ' · ' + ix.skipped + ' unsafe attributes removed' : ''}${ix.preDropped ? ' · ' + ix.preDropped + ' definitions over size limit skipped' : ''} · drag / wheel / double-click fit`;
+    } catch (e) {
+      if (!closed && !stale()) status.textContent = 'SVG viewport render failed.';
+    } finally {
+      if (bmp) bmp.close();
+      if (img) { img.src = ''; img = null; }
+      URL.revokeObjectURL(url);
+    }
   }
   function fit() {
     const { w, h } = host.size(canvas);
@@ -1042,7 +1219,8 @@ export async function mountPagedSvg(file, container, host) {
   try {
     const load = loadIndex(file, {
       alive: () => !closed && container.isConnected,
-      progress: (p) => { status.textContent = `Indexing SVG… ${Math.round(p * 100)}%`; },
+      progress: (p) => { if (!ix) status.textContent = `Indexing SVG… ${Math.round(p * 100)}%`; },
+      snapshot: paintOverview,
     });
     cancelLoad = load.cancel;
     ix = await load.done;

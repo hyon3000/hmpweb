@@ -152,6 +152,93 @@ function decode(m) {
   }
 }
 
+// Streaming decode of the whole audio stream (long audio editor): ONE FFmpeg run, raw PCM leaves through a write device.
+// Preferred sink: an OPFS file handle (m.outputHandle) written with a sync access handle, so decoding runs at full speed in bounded memory
+// and the page-side queue cannot grow. Fallback sink: ~1 s blocks over a MessagePort (RAM mode). m.fmt 'i16' writes s16le, otherwise f32le.
+function streamPcm(m) {
+  const port = m.port, handle = m.outputHandle;
+  if (!port && !handle) throw Error('No output');
+  if (!audio) throw Error('This file has no sound track');
+  const rate = Number.isInteger(m.rate) && m.rate >= 8000 && m.rate <= 192000 ? m.rate : Number(audio.sample_rate) || 48000;
+  const channels = Math.max(1, Math.min(m.channels || 2, 8)), i16 = m.fmt === 'i16';
+  const frameBytes = channels * (i16 ? 2 : 4), blockBytes = handle ? Math.floor((1 << 20) / frameBytes) * frameBytes : rate * frameBytes;
+  const path = '/dev/hmp-pcm-stream.raw';
+  const expectBytes = Math.max(1, (Number(audio.duration || info.format?.duration) || 1) * rate * frameBytes);
+  let acc = new Uint8Array(blockBytes), filled = 0, total = 0, lastP = 0, failed = null, sync = null;
+  const emit = (u8, n) => {
+    if (sync) { const w = sync.write(n === u8.length ? u8 : u8.subarray(0, n), { at: total }); if (w !== n) throw Error('Short write to the temporary sound file'); }
+    else { const out = n === u8.length && u8.byteOffset === 0 && u8.buffer.byteLength === n ? u8.buffer : u8.slice(0, n).buffer; port.postMessage({ pcm: out }, [out]); }
+    total += n;
+  };
+  const flush = () => { if (!filled) return; const cut = filled - (filled % frameBytes); if (cut) emit(acc, cut); filled = 0; };
+  return (async () => {
+    if (handle) { try { sync = await handle.createSyncAccessHandle(); sync.truncate(0); } catch (e) { throw Error('OPFS sync handle: ' + String(e?.message || e)); } }
+    let node;
+    try { node = ff.FS.createDevice('/dev', 'hmp-pcm-stream.raw', null, () => {}); } catch (e) { throw Error('FFmpeg output device create: ' + String(e?.message || e)); }
+    ff.FS.registerDevice(node.rdev, {
+      open: (stream) => { stream.seekable = false; },
+      close: () => {},
+      llseek: (stream, offset, whence) => whence === 0 ? offset : whence === 1 ? stream.position + offset : total + filled + offset,
+      write: (_s, buffer, offset, length) => {
+        try {
+          let p = offset; const end = offset + length;
+          while (p < end) { const k = Math.min(blockBytes - filled, end - p); acc.set(buffer.subarray(p, p + k), filled); filled += k; p += k; if (filled === blockBytes) { emit(acc, blockBytes); if (!sync) acc = new Uint8Array(blockBytes); filled = 0; } }
+          const now = Date.now(); if (now - lastP > 150) { lastP = now; post({ id: m.id, progress: Math.min(1, (total + filled) / expectBytes) }); }
+        } catch (e) { failed ||= e; }
+        return length;
+      },
+    });
+    try {
+      run('exec', ['-hide_banner', '-nostdin', '-v', 'error', '-y', '-i', input, '-map', '0:' + audio.index, '-vn', '-sn', '-dn', '-ac', String(channels), '-ar', String(rate), '-f', i16 ? 's16le' : 'f32le', path]);
+      if (failed) throw failed;
+      flush();
+      if (sync) { sync.flush(); sync.close(); sync = null; } else port.postMessage({ done: true, frames: total / frameBytes });
+      post({ id: m.id, result: { frames: total / frameBytes, rate, channels } });
+    } finally { unlink(path); if (sync) { try { sync.close(); } catch {} } }
+  })();
+}
+
+// Streaming audio encode for the long audio editor: input is an (OPFS-backed) WAV/RF64 File read lazily through WORKERFS,
+// output goes to an OPFS sync handle (m.outputHandle) or, as a fallback, to the page as {at, data} blocks over m.port.
+// m.codec = FFmpeg codec arguments, m.muxer = container name. Memory stays bounded for any length.
+async function encodeAudio(m) {
+  if (!(m.file instanceof Blob) || m.file.size < 44) throw Error('The temporary sound file is missing or empty');
+  if (!m.outputHandle && !m.port) throw Error('No output');
+  if (!Array.isArray(m.codec) || !/^[a-z0-9_]+$/.test(m.muxer || '')) throw Error('Unsupported export format');
+  await loadCore(m.core, m.coreURL);
+  const inputPath = mountFile(m.file), outPath = '/dev/hmp-enc.out';
+  let sync = null, outBytes = 0, failed = null, lastP = 0;
+  try {
+    if (m.outputHandle) { try { sync = await m.outputHandle.createSyncAccessHandle(); sync.truncate(0); } catch (e) { throw Error('OPFS sync handle: ' + String(e?.message || e)); } }
+    const node = ff.FS.createDevice('/dev', 'hmp-enc.out', null, () => {});
+    ff.FS.registerDevice(node.rdev, {
+      open: (stream) => { stream.seekable = true; },
+      close: () => {},
+      llseek: (stream, offset, whence) => whence === 0 ? offset : whence === 1 ? stream.position + offset : outBytes + offset,
+      write: (_s, buffer, offset, length, position) => {
+        try {
+          const part = buffer.subarray(offset, offset + length);
+          if (sync) { if (sync.write(part, { at: position }) !== length) throw Error('Short write to the temporary file'); }
+          else { const copy = part.slice(); m.port.postMessage({ at: position, data: copy.buffer }, [copy.buffer]); }
+          outBytes = Math.max(outBytes, position + length);
+        } catch (e) { failed ||= e; }
+        return length;
+      },
+    });
+    ff.setProgress(({ progress }) => { const now = Date.now(); if (Number.isFinite(progress) && now - lastP > 150) { lastP = now; post({ id: m.id, progress: Math.max(0, Math.min(1, progress)) }); } });
+    run('exec', ['-hide_banner', '-nostdin', '-v', 'error', '-y', '-i', inputPath, '-map', '0:a:0', '-vn', '-sn', '-dn', ...m.codec, '-map_metadata', '-1', '-f', m.muxer, outPath]);
+    if (failed) throw failed;
+    if (!outBytes) throw Error('FFmpeg produced an empty file: ' + tail(8));
+    if (sync) { sync.flush(); sync.close(); sync = null; } else m.port.postMessage({ done: true, size: outBytes });
+    post({ id: m.id, result: { size: outBytes } });
+  } finally {
+    if (sync) { try { sync.close(); } catch {} }
+    unlink(outPath);
+    try { ff.FS.unmount('/input'); } catch {}
+    try { ff.FS.rmdir('/input'); } catch {}
+  }
+}
+
 function video(m) {
   const { at, seconds, width, height, fps } = m;
   const count=m.frameCount??Math.ceil(seconds*fps-1e-8);
@@ -305,6 +392,8 @@ self.onmessage = async ({ data: m }) => {
       case 'open': await open(m); break;
       case 'decode': decode(m); break;
       case 'video': video(m); break;
+      case 'stream': await streamPcm(m); break;
+      case 'encode-audio': await encodeAudio(m); break;
       case 'legacy': await legacy(m); break;
       case 'save-as': await saveAs(m); break;
       case 'encode-mp3': await encodeMp3(m); break;

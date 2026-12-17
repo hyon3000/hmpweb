@@ -1,9 +1,13 @@
 [Desktop Entry]
 Type=Application
-Name=HMP image viewer
-GenericName=Image viewer
-Comment=Open images in HMP
+Version=1.0
+Name=HMP
+GenericName=Viewer for huge files
+Comment=Open huge audio, video, MIDI, image, document and CAD files without uploading them
 Exec=/usr/bin/python3 -I "/home/a/Desktop/stuff/hmpweb/hmp-launcher.py" %f
+Icon=/home/a/Desktop/stuff/hmpweb/assets/icons/hmp-256.png
 Terminal=false
-Categories=Graphics;Viewer;
-MimeType=image/png;image/jpeg;image/gif;image/webp;image/bmp;image/tiff;
+StartupNotify=true
+StartupWMClass=HMP
+Categories=AudioVideo;Player;Viewer;
+MimeType=audio/midi;audio/x-midi;audio/wav;audio/x-wav;audio/mpeg;audio/flac;audio/ogg;audio/mp4;audio/aac;audio/x-matroska;video/mp4;video/webm;video/x-matroska;video/quicktime;video/x-msvideo;video/mpeg;video/ogg;video/mp2t;image/png;image/jpeg;image/gif;image/webp;image/bmp;image/tiff;image/avif;image/svg+xml;image/heif;image/x-icon;application/pdf;application/postscript;text/plain;text/html;text/markdown;text/csv;application/msword;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.ms-excel;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.ms-powerpoint;application/vnd.openxmlformats-officedocument.presentationml.presentation;application/vnd.oasis.opendocument.text;application/vnd.oasis.opendocument.spreadsheet;application/vnd.oasis.opendocument.presentation;application/rtf;image/vnd.dxf;image/vnd.dwg;model/stl;

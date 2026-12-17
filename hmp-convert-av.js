@@ -59,8 +59,9 @@
             mapping = mapping.slice(); codec = codec.slice(); timing = timing.slice();
             if (ext !== 'gif') return { mapping, codec, timing };
             const chain = `fps=${GIF.fps},scale='min(${GIF.width},iw)':-2:flags=lanczos,split[a][b];[a]palettegen=stats_mode=single[p];[b][p]paletteuse=new=1`;
-            const vf = mapping.indexOf('-vf');
-            if (vf >= 0) mapping[vf + 1] = mapping[vf + 1] + ',' + chain; else mapping.push('-vf', chain);
+            const vf = mapping.indexOf('-vf'), fc = mapping.indexOf('-filter_complex');
+            if (fc >= 0) mapping[fc + 1] = mapping[fc + 1].replace(/\[vout\]$/, ',' + chain + '[vout]');
+            else if (vf >= 0) mapping[vf + 1] = mapping[vf + 1] + ',' + chain; else mapping.push('-vf', chain);
             const px = mapping.indexOf('-pix_fmt');
             if (px >= 0) mapping.splice(px, 2);
             mapping.push('-an');

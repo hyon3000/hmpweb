@@ -3,7 +3,20 @@
     'use strict';
     const clamp = (x, low, high) => Math.max(low, Math.min(high, x));
 
+    // Step and smooth curves (points with m='s'/'c') are turned into dense linear points by HMPVideoFx.norm,
+    // the same code the export uses, so preview and Save As evaluate the identical curve.
+    const flatCache = new WeakMap();
+    function flat(points) {
+        if (!points?.length) return points;
+        let f = flatCache.get(points);
+        if (!f) {
+            f = points.some(p => p.m === 's' || p.m === 'c') && globalThis.HMPVideoFx?.norm ? globalThis.HMPVideoFx.norm(points) : points;
+            flatCache.set(points, f);
+        }
+        return f;
+    }
     function value(points, x, base) {
+        points = flat(points);
         if (!points?.length) return base;
         const first = points[0], last = points.at(-1);
         if (x <= first.x) return first.y;
@@ -22,10 +35,24 @@
         host.innerHTML = '<svg viewBox="0 0 320 120" role="img" aria-label="Time curve"><path class="ed-gridline" d="M10 10H310V110H10ZM85 10V110M160 10V110M235 10V110M10 60H310"></path><polyline></polyline><g></g></svg><div class="ed-fields"><label><span></span> <input type="number" step="any"></label><label><span></span> <input type="number" step="any"></label></div><div class="ed-actions"><button type="button">Set point</button><button type="button">Delete point</button><button type="button">Clear graph</button></div>';
         const svg = host.querySelector('svg'), line = svg.querySelector('polyline'), dots = svg.querySelector('g');
         const [time, amount] = host.querySelectorAll('input'), [set, drop, clear] = host.querySelectorAll('button');
-        let spec, points = [], selected, pointer, press, lastClick, modified;
+        let spec, points = [], selected, pointer, press, lastClick, modified, shape = '';
+        const shapeBox = document.createElement('label'), shapeSel = document.createElement('select'), shapeName = document.createElement('span');
+        shapeName.textContent = 'Shape';
+        for (const [v, t] of [['', 'Linear'], ['s', 'Step (hold)'], ['c', 'Smooth']]) shapeSel.add(new Option(t, v));
+        shapeBox.append(shapeName, ' ', shapeSel);
+        host.querySelector('.ed-fields').append(shapeBox);
+        shapeSel.onchange = () => {
+            if (busy()) { shapeSel.value = shape; return; }
+            shape = shapeSel.value;
+            const was = selected;
+            points = points.map(p => shape ? { x: p.x, y: p.y, m: shape } : { x: p.x, y: p.y });
+            selected = was && points.find(p => p.x === was.x);
+            change(points, false);
+            draw();
+        };
         function draw() {
             const pixel = p => [10 + 300 * p.x, 110 - 100 * (p.y - spec.min) / (spec.max - spec.min)];
-            line.setAttribute('points', [{ x: 0, y: value(points, 0, spec.base) }, ...points, { x: 1, y: value(points, 1, spec.base) }].map(pixel).join(' '));
+            line.setAttribute('points', [{ x: 0, y: value(points, 0, spec.base) }, ...flat(points), { x: 1, y: value(points, 1, spec.base) }].map(pixel).join(' '));
             dots.replaceChildren(...points.map(p => {
                 const dot = document.createElementNS(svg.namespaceURI, 'circle'), [x, y] = pixel(p);
                 dot.setAttribute('cx', x); dot.setAttribute('cy', y); dot.setAttribute('r', 5);
@@ -43,7 +70,7 @@
             if (busy()) return;
             const next = points.filter(p => p !== selected && Math.abs(p.x - x) > .0001);
             if (next.length >= 512) return;
-            selected = { x, y };
+            selected = shape ? { x, y, m: shape } : { x, y };
             points = [...next, selected].sort((a, b) => a.x - b.x);
             change(points, pointer !== undefined);
             draw();
@@ -102,6 +129,8 @@
         return { show(options, initial) {
             spec = options;
             points = initial || [];
+            shape = points[0]?.m || '';
+            shapeSel.value = shape;
             selected = undefined;
             time.previousElementSibling.textContent = spec.xlabel;
             amount.previousElementSibling.textContent = spec.ylabel;
@@ -111,7 +140,7 @@
     // Integrate inverse speed on the source timeline, then invert the clock
     // when scheduling samples. Linear ramps in source time remain linear.
     function audioClock(duration, curves, speed, pitch) {
-        const speedPoints = curves.speed || [];
+        const speedPoints = flat(curves.speed) || [];
         const knots = [...new Set([0, ...speedPoints.map(p => p.x), 1])];
         const segments = [];
         let elapsed = 0;

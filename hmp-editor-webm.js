@@ -101,11 +101,11 @@
     return container('1f43b675', uint('e7', start), ...blocks);
   }
 
-  async function configs(canvas, fps, audio) {
+  async function configs(canvas, fps, audio, bitrate) {
     if (!globalThis.VideoEncoder || !globalThis.VideoFrame || (audio && (!globalThis.AudioEncoder || !globalThis.AudioData))) {
       throw new Error('Frame-accurate WebM export requires a browser with WebCodecs video and Opus encoding.');
     }
-    const base = { width: canvas.width, height: canvas.height, framerate: fps, bitrate: 6000000, latencyMode: 'realtime' };
+    const base = { width: canvas.width, height: canvas.height, framerate: fps, bitrate: bitrate || 6000000, latencyMode: 'realtime' };
     for (const codec of ['vp8', 'vp09.00.10.08']) {
       const video = { ...base, codec };
       if (!(await VideoEncoder.isConfigSupported(video)).supported) continue;
@@ -116,8 +116,8 @@
     throw new Error('This browser cannot encode a WebM video of this size.');
   }
 
-  async function encode({ sink, canvas, fps, duration, draw, renderAudio, signal, progress }) {
-    const configuration = await configs(canvas, fps, !!renderAudio);
+  async function encode({ sink, canvas, fps, duration, draw, renderAudio, signal, progress, bitrate }) {
+    const configuration = await configs(canvas, fps, !!renderAudio, bitrate);
     signal.throwIfAborted();
     const totalFrames = Math.max(1, Math.ceil(duration * fps - 1e-8));
     const totalSamples = Math.max(1, Math.ceil(duration * RATE - 1e-7));

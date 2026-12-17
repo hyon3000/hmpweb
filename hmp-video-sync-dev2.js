@@ -24,7 +24,7 @@ class VideoSync{
   const src=await HMPSegmentSource.openVideo(this.file,this.opts);
   if(this.closed){src.close();return;}this.src=src;
   try{Object.assign(this,geometry(src.videoInfo));}catch(e){src.close();throw e;}
-  const canvas=this.canvas=this.opts.canvas||document.createElement('canvas');canvas.width=this.width;canvas.height=this.height;canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000';canvas.style.filter=this.video.style.filter;canvas.style.transform=this.video.style.transform;
+  const canvas=this.canvas=this.opts.canvas||document.createElement('canvas');canvas.width=this.width;canvas.height=this.height;canvas.style.cssText='position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000';canvas.style.filter=this.video.style.filter;if(!g.HMPVideoFx)canvas.style.transform=this.video.style.transform;
   if(!this.opts.canvas)this.video.after(canvas);canvas.hidden=true;this.mode='wasm';this.tick();
  }
  tick(){if(this.closed)return;const v=this.video,e=this.engine,t=e.time,active=e.playing&&!!e.anchor&&(!e.ctx||e.ctx.currentTime>=e.anchor.clock);
@@ -40,7 +40,7 @@ class VideoSync{
    else if(!active&&!v.paused)v.pause();return;
   }
   if(this.mode!=='wasm')return;
-  if(this.canvas.style.transform!==v.style.transform)this.canvas.style.transform=v.style.transform;if(this.canvas.style.filter!==v.style.filter)this.canvas.style.filter=v.style.filter;
+  if(!g.HMPVideoFx&&this.canvas.style.transform!==v.style.transform)this.canvas.style.transform=v.style.transform;if(this.canvas.style.filter!==v.style.filter)this.canvas.style.filter=v.style.filter;
   const n=this.framesPerBlock,frame=Math.max(0,Math.min(Math.ceil(e.duration*this.fps)-1,Math.floor(t*this.fps))),k=Math.floor(frame/n),dir=e.speed<0?-1:1;
   if(this.lastBlock!==undefined&&(Math.abs(k-this.lastBlock)>1||this.lastDir!==dir)){this.epoch++;this.decodeAbort?.abort();this.decodeAbort=new AbortController();this.loading.clear();this.drawn=null;}
   this.lastBlock=k;this.lastDir=dir;this.decodeAbort??=new AbortController();

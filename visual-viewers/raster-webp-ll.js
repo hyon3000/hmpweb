@@ -11,6 +11,9 @@
 (function(g){
 const MiB=1048576,RING=1<<21,RMASK=RING-1,CAP=9*MiB,MINBUF=MiB;
 const fail=m=>{throw Object.assign(Error('VP8L: '+m),{hmpWebpLL:true})};
+// Optional WASM kernel (hmp-vp8l-kernel.c): same results as the JS code below, which stays as the automatic fallback (newK() -> null).
+let wasmTried=false;const newK=()=>{if(!wasmTried){wasmTried=true;try{if(typeof importScripts==='function'&&!g.HMPVp8lWasm)importScripts('./hmp-vp8l-wasm.js')}catch{}}
+ try{return g.HMPVp8lWasm?.create()||null}catch{return null}};
 const CODE_TO_PLANE=[0x18,0x07,0x17,0x19,0x28,0x06,0x27,0x29,0x16,0x1a,0x26,0x2a,0x38,0x05,0x37,0x39,0x15,0x1b,0x36,0x3a,0x25,0x2b,0x48,0x04,0x47,0x49,0x14,0x1c,0x35,0x3b,0x46,0x4a,0x24,0x2c,0x58,0x45,0x4b,0x34,0x3c,0x03,0x57,0x59,0x13,0x1d,0x56,0x5a,0x23,0x2d,0x44,0x4c,0x55,0x5b,0x33,0x3d,0x68,0x02,0x67,0x69,0x12,0x1e,0x66,0x6a,0x22,0x2e,0x54,0x5c,0x43,0x4d,0x65,0x6b,0x32,0x3e,0x78,0x01,0x77,0x79,0x53,0x5d,0x11,0x1f,0x64,0x6c,0x42,0x4e,0x76,0x7a,0x21,0x2f,0x75,0x7b,0x31,0x3f,0x63,0x6d,0x52,0x5e,0x00,0x74,0x7c,0x41,0x4f,0x10,0x20,0x62,0x6e,0x30,0x73,0x7d,0x51,0x5f,0x40,0x72,0x7e,0x61,0x6f,0x50,0x71,0x7f,0x60,0x70];
 const CL_ORDER=[17,18,0,1,2,3,4,5,16,6,7,8,9,10,11,12,13,14,15];
 
@@ -50,10 +53,14 @@ function makeSrc(file,start,end){
  S.over=()=>(S.bp-(S.nb>>3))>S.len;   // consumed more than the data we have
  return S}
 
-async function open(file,signal){
- const loc=await findChunk(file);if(!loc)return null;
+// opts.alpha={off,size,W,H}: headerless VP8L stream of an ALPH chunk; only the green channel is kept (1 byte/pixel) and the
+// session offers readRow(y,out) instead of render().
+async function open(file,signal,opts){
+ const A8=!!opts?.alpha;
+ const loc=A8?{off:opts.alpha.off-1,size:opts.alpha.size+1}:await findChunk(file);if(!loc)return null;
  const W0=file.size;signal?.throwIfAborted();
  const src=makeSrc(file,loc.off+1,loc.off+loc.size);
+ let K=newK();   // private WASM instance for this decode (dropped when decodeAll ends)
  let {buf}=src,bp=0,val=0,nb=0;
  // reader state lives in locals of this closure; sync out to src for ensure()
  const sync=()=>{src.bp=bp;src.nb=nb;src.val=val};
@@ -62,10 +69,10 @@ async function open(file,signal){
  const fill=()=>{while(nb<=24){val|=buf[bp++]<<nb;nb+=8}};
  const bits=n=>{if(n===0)return 0;if(nb<n)fill();const r=val&((1<<n)-1);val>>>=n;nb-=n;return r};
  await need(64);
- const hw=bits(14)+1,hh=bits(14)+1;bits(1);if(bits(3)!==0)fail('bad version');
+ let hw,hh;if(A8){hw=opts.alpha.W;hh=opts.alpha.H}else{hw=bits(14)+1;hh=bits(14)+1;bits(1);if(bits(3)!==0)fail('bad version')}
  const W=hw,H=hh;
  // ---------- store ----------
- const total=W*H*4;
+ const total=W*H*(A8?1:4);
  const nav=g.navigator;if(!nav?.storage?.getDirectory)fail('no OPFS');
  const est=await nav.storage.estimate?.().catch(()=>null);
  if(est&&Number.isFinite(est.quota)&&Number.isFinite(est.usage)&&est.quota-est.usage<total*1.05+64*MiB)fail('not enough temporary storage');
@@ -76,9 +83,10 @@ async function open(file,signal){
  try{
   const fh=await dir.getFileHandle('d.bin',{create:true});if(!fh.createSyncAccessHandle)fail('no sync access handle');
   handle=await fh.createSyncAccessHandle();
-  await decodeAll();
+  await decodeAll();K=null;
  }catch(e){try{handle?.close()}catch{}await remove();throw e}
- handle.flush();
+ // no handle.flush(): temporary store read back through the same handle; an fsync of hundreds of MB only costs seconds
+ if(A8){let ac=false;return {readRow(y,out){handle.read(out.subarray(0,W),{at:y*W})},async close(){if(ac)return;ac=true;try{handle.close()}catch{}await remove()}}}
 
  async function readCode(alpha,lens){
   await need(64*1024);lens.fill(0,0,alpha);
@@ -98,7 +106,7 @@ async function open(file,signal){
  // Decodes an entropy-coded image. out!=null: sub-image into Uint32Array(xs*ys). Otherwise main image, rows go to onRow(ringRowOrCopy,y).
  async function decodeImage(xs,ys,isMain,onRow){
   const npix=xs*ys;let cbits=0,cache=null;
-  if(bits(1)){cbits=bits(4);if(cbits<1||cbits>11)fail('bad cache bits');cache=new Uint32Array(1<<cbits)}
+  if(bits(1)){cbits=bits(4);if(cbits<1||cbits>11)fail('bad cache bits');cache=isMain&&K?new Uint32Array(K.mem.buffer,K.cache,1<<cbits).fill(0):new Uint32Array(1<<cbits)}
   let mb=0,mw=0,gmap=null,ngroups=1;
   if(isMain&&bits(1)){mb=bits(3)+2;mw=Math.ceil(xs/(1<<mb));const mh=Math.ceil(ys/(1<<mb));
    const img=await decodeImage(mw,mh,false);const used=new Int32Array(65536).fill(-1);gmap=new Uint16Array(mw*mh);let k=0;
@@ -114,8 +122,14 @@ async function open(file,signal){
    const t=[];for(const al of [galpha,256,256,256,40])t.push(await readCode(al,lens));
    if(!gmap||gmap.isUsed[id])gtab.push(t)}
   const ngt=gtab.length;
-  const ring=isMain?new Uint32Array(RING):new Uint32Array(npix),mask=isMain?RMASK:0x7fffffff;
-  const rowbuf=isMain?new Uint32Array(xs):null;
+  // WASM entropy loop: needs all Huffman tables (packed to 16 bit) in the fixed WASM table pool, otherwise the JS loop below does everything.
+  let wasmE=false,wabs=0,wlen=0;
+  if(K&&isMain&&ngt>0&&ngt<=K.maxGroups){let pos=0,ok=true;const tp=new Uint16Array(K.mem.buffer,K.tpool,K.tpoolCap),go=K.u32.subarray(K.goff>>2,(K.goff>>2)+ngt*5);
+   outer:for(let gi=0;gi<ngt;gi++)for(let k=0;k<5;k++){const T=gtab[gi][k];if(pos+T.length>K.tpoolCap){ok=false;break outer}go[gi*5+k]=pos;
+    for(let i=0;i<T.length;i++){const e=T[i];if((e&0xffff)>4095||(e>>>16)>15){ok=false;break outer}tp[pos+i]=((e>>>16)<<12)|(e&0xffff)}pos+=T.length}
+   if(ok){wasmE=true;K.x.setup(xs,npix,cbits,cache?1:0,mb,mw,ngt)}}
+  const ring=isMain?(K?new Uint32Array(K.mem.buffer,K.ring,RING):new Uint32Array(RING)):new Uint32Array(npix),mask=isMain?RMASK:0x7fffffff;
+  const rowbuf=isMain?(K?new Uint32Array(K.mem.buffer,K.rowc,xs):new Uint32Array(xs)):null;
   const multi=ngt>1,bm=(1<<mb)-1;
   let tG,tR,tB,tA,tD;const setGroup=gi=>{const t=gtab[gi];tG=t[0];tR=t[1];tB=t[2];tA=t[3];tD=t[4]};
   setGroup(0);
@@ -124,6 +138,18 @@ async function open(file,signal){
    await need(MINBUF);signal?.throwIfAborted();
    const target=(yDone+1)*xs;
    let lval=val,lnb=nb,lbp=bp;const lbuf=buf;
+   if(wasmE){const X_=K.x,S=K.u32,si=K.st>>2,base=src.off-src.len;   // stream position of buf[i] is base+i (stable across refills)
+    while(p<target){
+     let cb=base+lbp-wabs;
+     if(cb<0||cb+K.margin>wlen){const n=Math.min(src.len-lbp,K.winCap);if(n<K.margin+8)break;   // too little data left: the JS loop finishes the tail
+      K.u8.set(lbuf.subarray(lbp,lbp+n),K.win);K.u8.fill(0,K.win+n,K.win+n+16);wabs=base+lbp;wlen=n;cb=0;X_.set_win(n)}
+     const rc=X_.run(lval,lnb,cb,p,cx,cy,target);
+     lval=S[si];lnb=S[si+1];lbp=S[si+2]+wabs-base;p=S[si+3];cx=S[si+4];cy=S[si+5];
+     if(rc===0)break;
+     if(rc===2){const r=S[si+6];new Uint16Array(K.mem.buffer,K.gm,mw).set(gmap.subarray(r*mw,r*mw+mw));X_.set_gmy(r);continue}
+     if(rc===3)fail('bad backward reference');
+     if(rc===4)fail('bad cache index')}
+    dirty=true}
    while(p<target){
     if(multi&&(dirty||(cx&bm)===0)){setGroup(gmap[(cy>>mb)*mw+(cx>>mb)]);dirty=false}
     while(lnb<=24){lval|=lbuf[lbp++]<<lnb;lnb+=8}
@@ -180,9 +206,10 @@ async function open(file,signal){
     t.data=new Uint32Array(1<<(8>>t.bits));t.data.set(img);t.out=new Uint32Array(xs);xs=Math.ceil(xs/(1<<t.bits))}
    transforms.push(t)}
   // output
-  const rowsPer=Math.max(1,Math.floor(MiB/(W*4)));const stage=new Uint32Array(rowsPer*W);let srow=0,written=0;
-  const flush=()=>{if(srow){const u=new Uint8Array(stage.buffer,0,srow*W*4);let o=0;while(o<u.length)o+=handle.write(u.subarray(o),{at:written+o});written+=u.length;srow=0}};
-  const final=cur=>{let o=srow*W;for(let x=0;x<W;x++){const p=cur[x];stage[o++]=(p&0xff00ff00)|((p>>>16)&0xff)|((p&0xff)<<16)}if(++srow===rowsPer)flush()};
+  const bpp=A8?1:4,rowsPer=Math.max(1,Math.floor((K?Math.min(MiB,K.stageCap):MiB)/(W*bpp)));const stage=K?null:A8?new Uint8Array(rowsPer*W):new Uint32Array(rowsPer*W);let srow=0,written=0;
+  if(K)for(const t of transforms)if(t.type===3){K.u32.fill(0,K.pal>>2,(K.pal>>2)+256);K.u32.set(t.data,K.pal>>2)}
+  const flush=()=>{if(srow){const u=K?new Uint8Array(K.mem.buffer,K.stage,srow*W*bpp):A8?stage.subarray(0,srow*W):new Uint8Array(stage.buffer,0,srow*W*4);let o=0;while(o<u.length)o+=handle.write(u.subarray(o),{at:written+o});written+=u.length;srow=0}};
+  const final=K?()=>{K.x.emit(W,srow,A8?1:0);if(++srow===rowsPer)flush()}:A8?cur=>{let o=srow*W;for(let x=0;x<W;x++)stage[o++]=(cur[x]>>>8)&255;if(++srow===rowsPer)flush()}:cur=>{let o=srow*W;for(let x=0;x<W;x++){const p=cur[x];stage[o++]=(p&0xff00ff00)|((p>>>16)&0xff)|((p&0xff)<<16)}if(++srow===rowsPer)flush()};
   const onRow=(row,y)=>{let cur=row;
    for(let i=transforms.length-1;i>=0;i--){const t=transforms[i],w=t.xs;
     switch(t.type){
@@ -191,7 +218,15 @@ async function open(file,signal){
      case 2:for(let x=0;x<w;x++){const p=cur[x],gr=(p>>>8)&0xff;cur[x]=(p&0xff00ff00)|((((p>>>16)+gr)&0xff)<<16)|((p+gr)&0xff)}break;
      case 3:cur=paletteRow(t,cur);break}}
    final(cur)};
-  await decodeImage(xs,H,true,onRow);
+  const onRowK=(row,y)=>{const X_=K.x;X_.row_begin();   // same transform chain in WASM; the row already sits in the kernel's row buffer
+   for(let i=transforms.length-1;i>=0;i--){const t=transforms[i],w=t.xs;
+    switch(t.type){
+     case 0:if(y>0){const m=(y>>t.bits)*t.bw;K.u8.set(t.data.subarray(m,m+t.bw),K.modes)}X_.pred_row(y,w,t.bits);break;
+     case 1:{const m=(y>>t.bits)*t.bw;K.u32.set(t.data.subarray(m,m+t.bw),K.xdata>>2);X_.cross_row(w,t.bits);break}
+     case 2:X_.subgreen_row(w);break;
+     case 3:X_.pal_row(w,t.bits);break}}
+   final()};
+  await decodeImage(xs,H,true,K?onRowK:onRow);
   flush();
   if(written!==total)fail('incomplete image');
  }

@@ -1,6 +1,7 @@
 'use strict';
 // WebP for the bounded raster viewer. VP8/VP8L cannot be decoded partially by the browser, so:
-// decoded size <= 512 MiB -> one browser decode kept as an ImageBitmap; larger -> browser-downscaled overview + friendly note.
+// Lossless and lossy still pictures go through the bounded-memory worker decoders first. Fallback: decoded size <= 512 MiB -> one browser
+// decode kept as an ImageBitmap; larger -> browser-downscaled overview + friendly note.
 (function(g){
 const MiB=1048576,FULL_MAX=512*MiB;
 const friendly=(m,x)=>Object.assign(new Error(m),{hmpFriendly:true},x);
@@ -15,6 +16,9 @@ async function open(file,life){
  // Lossless (VP8L) in a worker: bounded-memory row decoder with an OPFS row store (raster-webp-ll.js). Any failure -> browser path below.
  if(!p.animated&&typeof importScripts==='function'){try{if(!g.HMPRasterWebpLL)importScripts('./raster-webp-ll.js');const r=await g.HMPRasterWebpLL.open(file,life);if(r)return r}
   catch(e){if(e?.name==='AbortError'||life?.aborted)throw e;console.warn('Lossless WebP decoder failed, using the browser decoder instead:',e)}}
+ // Lossy (VP8, with or without ALPH) in a worker: bounded-memory macroblock-row decoder, same OPFS row store (raster-webp-vp8.js).
+ if(!p.animated&&typeof importScripts==='function'){try{if(!g.HMPRasterWebpVP8)importScripts('./raster-webp-vp8.js');const r=await g.HMPRasterWebpVP8.open(file,life);if(r)return r}
+  catch(e){if(e?.name==='AbortError'||life?.aborted)throw e;console.warn('Lossy WebP decoder failed, using the browser decoder instead:',e)}}
  const {width,height}=p,blob=file.slice(0,file.size,'image/webp'),warnings=[];let bmp=null,full=false;
  if(width*height*4<=FULL_MAX){try{bmp=await createImageBitmap(blob);full=true}catch(e){}}
  life?.throwIfAborted();

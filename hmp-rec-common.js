@@ -22,6 +22,20 @@
   }
   // Sink that writes chunks to a local file. opts: {suggestedName, mime, ext, description}. Returns a promise of
   // {write(blobOrBuffer), finish() -> Promise<{file:File, name, size, where}>, abort(), where}.
+  // OPFS outputs this page made. The File returned to the playlist, the editor or a download reads the OPFS file,
+  // so a name stays here while the page lives and is never swept. Other tabs' copies are kept for 24 hours.
+  const inUse = new Set();
+  const KEEP_MS = 24 * 3600 * 1000;
+  // Remove old OPFS copies (hmp-rec-*) from earlier sessions: only files older than KEEP_MS and not in use here.
+  async function sweepTemp(dir) {
+    try {
+      for await (const [name, handle] of dir.entries()) {
+        if (!/^hmp-rec-/.test(name) || handle.kind !== 'file' || inUse.has(name)) continue;
+        const file = await handle.getFile().catch(() => null);
+        if (file && Date.now() - file.lastModified > KEEP_MS) await dir.removeEntry(name).catch(() => {});
+      }
+    } catch { /* best effort */ }
+  }
   async function createSink(opts) {
     const name = opts.suggestedName || ('recording-' + stamp() + '.' + (opts.ext || 'webm'));
     const mime = opts.mime || 'application/octet-stream';
@@ -39,11 +53,19 @@
     // 2) OPFS: chunks go to browser storage, the file is offered as a download at the end.
     if (navigator.storage && navigator.storage.getDirectory) {
       try {
-        const dir = await navigator.storage.getDirectory(), fh = await dir.getFileHandle('hmp-rec-' + stamp() + '-' + Math.random().toString(36).slice(2, 6), { create: true });
+        const dir = await navigator.storage.getDirectory();
+        sweepTemp(dir);
+        const fh = await dir.getFileHandle('hmp-rec-' + stamp() + '-' + Math.random().toString(36).slice(2, 6), { create: true });
+        inUse.add(fh.name);
         const w = typeof fh.createWritable === 'function' ? await fh.createWritable() : null;
         if (w) return { where: 'browser', name, write: async c => { await w.write(c); size += c.size ?? c.byteLength ?? 0; },
-          finish: async () => { await w.close(); const f = await fh.getFile(); const file = new File([f], name, { type: mime }); if (!opts.deferDownload) download(file); return { file, name, size: file.size, where: opts.deferDownload ? 'browser' : 'download', cleanup: opts.deferDownload ? () => dir.removeEntry(fh.name) : undefined }; },
-          abort: async () => { try { await w.abort(); } catch {} } };
+          // The returned File reads this OPFS file, so it is kept (see KEEP_MS). Only an empty output is dropped at once.
+          finish: async () => { await w.close(); const f = await fh.getFile(); const file = new File([f], name, { type: mime });
+            if (!file.size) { inUse.delete(fh.name); await dir.removeEntry(fh.name).catch(() => {}); }
+            if (!opts.deferDownload) download(file);
+            return { file, name, size: file.size, where: opts.deferDownload ? 'browser' : 'download', cleanup: opts.deferDownload && file.size ? () => { inUse.delete(fh.name); return dir.removeEntry(fh.name); } : undefined }; },
+          abort: async () => { try { await w.abort(); } catch {} inUse.delete(fh.name); try { await dir.removeEntry(fh.name); } catch {} } };
+        inUse.delete(fh.name); await dir.removeEntry(fh.name).catch(() => {}); // no writable stream: nothing was written
       } catch { /* fall through */ }
     }
     if (opts.requireStreaming) throw new DOMException('Streaming file storage is unavailable.', 'NotSupportedError');

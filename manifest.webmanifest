@@ -1,0 +1,278 @@
+{
+ "id": "./",
+ "name": "HMP - huge media player",
+ "short_name": "HMP",
+ "description": "View and play huge audio, video, MIDI, image, document and CAD files in your browser. Nothing is uploaded.",
+ "start_url": "./",
+ "scope": "./",
+ "display": "standalone",
+ "display_override": [
+  "standalone"
+ ],
+ "background_color": "#1e5aaa",
+ "theme_color": "#1e5aaa",
+ "icons": [
+  {
+   "src": "assets/icons/hmp-192.png",
+   "sizes": "192x192",
+   "type": "image/png",
+   "purpose": "any"
+  },
+  {
+   "src": "assets/icons/hmp-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "any"
+  }
+ ],
+ "launch_handler": {
+  "client_mode": "navigate-existing"
+ },
+ "file_handlers": [
+  {
+   "action": "./",
+   "name": "HMP",
+   "icons": [
+    {
+     "src": "assets/icons/hmp-192.png",
+     "sizes": "192x192",
+     "type": "image/png"
+    }
+   ],
+   "accept": {
+    "image/svg+xml": [
+     ".svg",
+     ".svgz"
+    ],
+    "audio/x-soundfont": [
+     ".sf2"
+    ],
+    "text/markdown": [
+     ".md",
+     ".markdown"
+    ],
+    "text/plain": [
+     ".txt",
+     ".lrc",
+     ".srt",
+     ".ass"
+    ],
+    "text/csv": [
+     ".csv"
+    ],
+    "text/tab-separated-values": [
+     ".tsv"
+    ],
+    "application/xml": [
+     ".xml"
+    ],
+    "text/vtt": [
+     ".vtt"
+    ],
+    "audio/midi": [
+     ".mid",
+     ".midi",
+     ".kar",
+     ".rmi"
+    ],
+    "audio/wav": [
+     ".wav"
+    ],
+    "audio/mpeg": [
+     ".mp3"
+    ],
+    "audio/flac": [
+     ".flac"
+    ],
+    "audio/ogg": [
+     ".ogg",
+     ".oga",
+     ".opus"
+    ],
+    "audio/mp4": [
+     ".m4a"
+    ],
+    "audio/aac": [
+     ".aac"
+    ],
+    "audio/aiff": [
+     ".aif",
+     ".aiff"
+    ],
+    "audio/x-ms-wma": [
+     ".wma"
+    ],
+    "audio/amr": [
+     ".amr"
+    ],
+    "audio/x-matroska": [
+     ".mka"
+    ],
+    "video/mp4": [
+     ".mp4",
+     ".m4v"
+    ],
+    "video/quicktime": [
+     ".mov"
+    ],
+    "video/webm": [
+     ".webm"
+    ],
+    "video/x-matroska": [
+     ".mkv"
+    ],
+    "video/x-msvideo": [
+     ".avi"
+    ],
+    "video/x-ms-wmv": [
+     ".wmv"
+    ],
+    "video/x-flv": [
+     ".flv"
+    ],
+    "video/ogg": [
+     ".ogv"
+    ],
+    "video/mp2t": [
+     ".ts",
+     ".mts",
+     ".m2ts"
+    ],
+    "video/mpeg": [
+     ".mpg",
+     ".mpeg"
+    ],
+    "video/3gpp": [
+     ".3gp"
+    ],
+    "image/png": [
+     ".png"
+    ],
+    "image/apng": [
+     ".apng"
+    ],
+    "image/jpeg": [
+     ".jpg",
+     ".jpeg"
+    ],
+    "image/gif": [
+     ".gif"
+    ],
+    "image/webp": [
+     ".webp"
+    ],
+    "image/bmp": [
+     ".bmp"
+    ],
+    "image/tiff": [
+     ".tif",
+     ".tiff"
+    ],
+    "image/avif": [
+     ".avif"
+    ],
+    "image/x-icon": [
+     ".ico",
+     ".cur"
+    ],
+    "image/heic": [
+     ".heic"
+    ],
+    "image/heif": [
+     ".heif"
+    ],
+    "image/jxl": [
+     ".jxl"
+    ],
+    "image/jp2": [
+     ".jp2"
+    ],
+    "image/vnd.adobe.photoshop": [
+     ".psd"
+    ],
+    "application/pdf": [
+     ".pdf",
+     ".ai"
+    ],
+    "application/postscript": [
+     ".eps"
+    ],
+    "application/msword": [
+     ".doc"
+    ],
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [
+     ".docx"
+    ],
+    "application/vnd.ms-excel": [
+     ".xls"
+    ],
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [
+     ".xlsx"
+    ],
+    "application/vnd.ms-powerpoint": [
+     ".ppt"
+    ],
+    "application/vnd.openxmlformats-officedocument.presentationml.presentation": [
+     ".pptx"
+    ],
+    "application/vnd.oasis.opendocument.text": [
+     ".odt"
+    ],
+    "application/vnd.oasis.opendocument.spreadsheet": [
+     ".ods"
+    ],
+    "application/vnd.oasis.opendocument.presentation": [
+     ".odp"
+    ],
+    "application/rtf": [
+     ".rtf"
+    ],
+    "application/x-hwp": [
+     ".hwp"
+    ],
+    "application/x-hwpx+zip": [
+     ".hwpx"
+    ],
+    "image/vnd.dxf": [
+     ".dxf"
+    ],
+    "image/vnd.dwg": [
+     ".dwg"
+    ],
+    "model/stl": [
+     ".stl"
+    ],
+    "model/obj": [
+     ".obj"
+    ],
+    "model/step": [
+     ".step",
+     ".stp"
+    ],
+    "model/iges": [
+     ".iges",
+     ".igs"
+    ],
+    "model/gltf+json": [
+     ".gltf"
+    ],
+    "model/gltf-binary": [
+     ".glb"
+    ],
+    "application/octet-stream": [
+     ".ai",
+     ".sf2",
+     ".dwg",
+     ".fcstd",
+     ".kicad_pcb",
+     ".kicad_sch",
+     ".gbr"
+    ],
+    "text/html": [
+     ".html",
+     ".htm"
+    ]
+   }
+  }
+ ]
+}

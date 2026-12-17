@@ -22,6 +22,7 @@ HMP Web is one static web page for opening files that are too big for ordinary t
 - **Local only.** Your files are read by your browser. The app has no upload code and no analytics. Recordings are written to a file on your own computer.
 - **Static.** The site is an HTML page plus folders of scripts, WebAssembly and model files. GitHub Pages can host it. Visitors need no server, no installer and no build step.
 - **Local engines.** Decoding, synthesis, analysis and rendering run in the browser with WebAssembly and Web Workers. Optional models are downloaded once and kept in the browser cache.
+- **Fast image decoders.** PNG, JPEG, TIFF and PSD hot loops (inflate, CRC, unfilter, Huffman, PackBits, predictors, box filter) run in small WebAssembly kernels built from `hmp-raster-kernel.c` by `build-raster-wasm.py` (SIMD128 when the browser has it); the JavaScript decoders remain the automatic fallback and give identical pixels.
 
 ## What opens
 
@@ -81,7 +82,7 @@ Huge-image formats open without a size cap. Metadata appears first, the interfac
 - **PNG, BMP:** a bounded-memory tile store.
 - **GIF and animated WebP:** play, pause and a position slider.
 - **JPEG:** tile decoding through an MCU-row index; progressive JPEG is spilled to OPFS (browser disk storage).
-- **WebP:** lossless files use bounded memory with disk-backed rows. A lossy WebP larger than the browser can decode shows a reduced preview.
+- **WebP:** lossless and lossy files (with or without transparency) use bounded memory with disk-backed rows; only animated WebP larger than the browser can play shows its first frame.
 - **SVG:** paged, with a grid index. Memory is about 0.4 MB per MB of file, so very large SVGs still grow with file size.
 - **Legacy Illustrator and EPS:** PostScript-based AI5-style files and EPS open in the 2D viewer. PDF-compatible AI files go through the PDF reader.
 
@@ -120,7 +121,10 @@ Long and huge audio and video are read in segments. Half-gigabyte, three-hour MK
 
 *The media editor: video, audio and still-image clips on a timeline.*
 
-- **Media editor (Tools → Media editor…):** video, audio and still-image clips, trimming, time stretch, pitch and volume, keyframes, titles and subtitles. Export WAV, or WebM (WebM needs WebCodecs and Opus encoding in the browser).
+- **Media editor (Tools → Media editor…):** video, audio and still-image clips, trimming, time stretch, pitch and volume, keyframes (opacity, position, scale, rotation, volume; straight, hold or smooth), several video and audio tracks (add, rename, reorder, mute, solo, lock, hide), clip split/duplicate/link/freeze-frame/repeat, ripple/roll/slip trimming, fade handles and equal-power crossfades, titles and subtitles with fonts, outline, shadow and box, SRT/VTT import and export. Export WAV, or WebM (WebM needs WebCodecs and Opus encoding in the browser).
+- **Editor wave 3:** colour tools and 16 filter presets (keyframable, per clip or adjustment layer, shared by preview and export), 20 transitions with duration and easing, SRT/VTT import up to 200,000 cues, aspect presets with background fill and fit/fill/stretch, export presets (resolution, fps, quality, estimated size/ETA, remembered), J/K/L shuttle with frame step, loop and I/O keys, media bin with OPFS-cached thumbnails, search, drag and drop and safe delete, waveforms, per-track dB faders, track normalize, and master/track level meters.
+- **Editor range selection and zoom:** select a time range on the ruler or by typing mm:ss.mmm; cut, copy, paste, delete, ripple delete, split, loop and export-only-selection honour it. Timeline zoom by buttons, slider, Ctrl+wheel and +/- keys, fit all, zoom to selection; virtualised for thousands of clips.
+- **Editor reverse, dB gain and normalize:** reverse a clip or range (sound and picture), gain in dB (-60..+24, -inf = silence), peak normalize and BS.1770-style integrated loudness normalize (K-weighted, gated, two-pass streaming).
 - **Save As is a file converter:** it writes audio, video, image, CAD and document outputs from what you have opened.
 
 ### Capture tools (Tools menu)
@@ -169,6 +173,7 @@ Shortcuts work when no dialog is open and focus is not in a text field.
 | Key | Action |
 |-|-|
 | Ctrl+O | Open files |
+| Ctrl+P | Print the open document, picture or drawing (**File → Print…**); only the pages you choose are prepared |
 | Space | Play / pause |
 | P or 1 / A or 2 / S or 3 / R or 4 | Play / Pause / Stop / Replay |
 | Esc | Stop |
@@ -200,13 +205,12 @@ Requirements:
 ### Known limits
 
 - **Testing:** only headless Firefox has been tested. Chrome, Edge and mobile browsers are untested.
-- **Lossy WebP:** a lossy WebP larger than the browser can decode shows a reduced preview.
 - **SVG:** memory grows with file size, about 0.4 MB per MB of file.
 - **Illustrator:** legacy AI/EPS support has not been tested with real Illustrator files.
 - **Offline:** the first-run asset download makes offline use possible, but the page is not a fully verified offline app. Downloaded models stay in the browser cache.
 - **Memory:** the FFmpeg.wasm fallback is limited to 512 MiB. In-browser transcription is limited to 30 minutes of audio per run. Features that need decoded audio keep it in memory.
 - **Document fidelity:** layouts are approximate. Word, Excel, PowerPoint, OpenDocument and HWP files are shown with HMP's own renderers, not the original applications.
-- **Not rendered yet:** TXT, CSV/TSV, RTF, HTML, WPS/WPD, XLSB, ODG/OTG/FODG, VSD/VSDX and PUB are accepted by the file picker, but the current build has no renderer for them.
+- **Not rendered yet:** TXT, CSV/TSV, RTF, WPS/WPD, XLSB, ODG/OTG/FODG, VSD/VSDX and PUB are accepted by the file picker, but the current build has no renderer for them.
 - **LibreOffice engine:** the WebAssembly LibreOffice engine in `visual-viewers/vendor/office-wasm/` is not used by the current build. When it is enabled, it needs JSPI: Chrome or Edge 137+, or Firefox 153+.
 - **PSD and PSB:** saved composite only; layers are not composed.
 - **DWG:** conversion runs LibreDWG in a worker, which can be slow on big drawings.

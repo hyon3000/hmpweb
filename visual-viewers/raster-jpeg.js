@@ -17,8 +17,13 @@ function buildHuff(counts,syms){const look=new Uint16Array(512),maxcode=new Int3
  return {look,maxcode,valptr,mincode,syms}}
 
 // ---- entropy reader (own file window; bit buffer; one instance per concurrent consumer) ----
-function createReader(file){
- const buf=new Uint8Array(CH+SAFE*2);
+const BASE=g.document?.currentScript?.src||'';
+// Optional WASM kernel (hmp-raster-kernel.c): sequential Huffman MCU decoding. Any failure keeps the JavaScript decoder below.
+async function wasmReady(){try{if(!g.HMPRasterWasm){if(typeof importScripts==='function')importScripts('./hmp-raster-wasm.js');else if(BASE)await new Promise((res,rej)=>{const s=document.createElement('script');s.src=new URL('./hmp-raster-wasm.js',BASE).href;s.onload=res;s.onerror=rej;document.head.append(s)})}await g.HMPRasterWasm?.ready(3)}catch{}}
+let wasmCalls=0;
+function newKernel(){try{const K=g.HMPRasterWasm?.create();return K&&K.x.jr_run?K:null}catch{return null}}
+function createReader(file,K){
+ const buf=K?K.u8.subarray(K.in,K.in+CH+SAFE*2):new Uint8Array(CH+SAFE*2);
  let base=0,pos=0,len=0,eof=false,bitbuf=0,bitcnt=0,zf=0,eobrun=0,bad=0;
  async function more(){if(pos>0){buf.copyWithin(0,pos,len);base+=pos;len-=pos;pos=0}const at=base+len,want=Math.min(buf.length-len,file.size-at);if(want>0){buf.set(new Uint8Array(await file.slice(at,at+want).arrayBuffer()),len);len+=want}eof=base+len>=file.size}
  async function load(abs,bb=0,bc=0){base=abs;pos=0;len=0;eof=false;bitbuf=bb;bitcnt=bc;zf=0;eobrun=0;bad=0;await more()}
@@ -42,7 +47,29 @@ function createReader(file){
   if(eobrun>0){for(;k<=se;k++){const i=ao+ZZ1[k],v=ac[i];if(v!==0&&bit()&&(v&p1)===0)ac[i]=v>=0?v+p1:v+m1}eobrun--}}
  const BLK={seq:blockSeq,dcfirst:blockDCFirst,dcrefine:blockDCRefine,acfirst:blockACFirst,acrefine:blockACRefine};
  // decode units u..n-1 of one scan row; returns the unit reached (stops early when the window needs more bytes)
- function run(S,u,n,rowIdx,upr,ov){const comps=S.comps,nc=comps.length,fn=BLK[S.mode],ri=S.ri,dcMode=S.mode==='seq'||S.mode==='dcfirst';
+ // WASM path: the file window lives in the kernel heap; blocks are decoded into staged planes and copied back per call.
+ const jst=K?new Int32Array(K.mem.buffer,K.x.jr_state(),8):null,jcd=K?new Int32Array(K.mem.buffer,K.x.jr_comps(),32):null;
+ function wasmSetup(S){
+  const nc=S.comps.length;let ok=nc<=4&&S.mode==='seq',offD=0,offA=0;const tb=K.x.jr_tables();
+  if(ok)for(let i=0;i<nc;i++){const c=S.comps[i],nb=c.v*c.bw;c.wdc=K.rowA+offD;c.wac=K.rowB+offA;offD+=nb*2;offA+=nb*126;
+   const d=c.dcT,a=c.acT;if(!d||!a||d.syms.length>256||a.syms.length>256||Array.prototype.some.call(d.syms,v=>v>15)){ok=false;break}
+   for(const [slot,t] of [[i*2,d],[i*2+1,a]]){const base=tb+slot*1536;new Uint16Array(K.mem.buffer,base,512).set(t.look);new Int32Array(K.mem.buffer,base+1024,18).set(t.maxcode);new Int32Array(K.mem.buffer,base+1096,17).set(t.valptr);new Int32Array(K.mem.buffer,base+1164,17).set(t.mincode);K.u8.fill(0,base+1232,base+1488);K.u8.set(t.syms,base+1232)}}
+  if(offD>K.rowCap||offA>K.rowCap)ok=false;
+  S.wk=ok;if(ok)for(let i=0;i<nc;i++){const c=S.comps[i],nb=c.v*c.bw;c.sdc=new Int16Array(K.mem.buffer,c.wdc,nb);c.sac=new Int16Array(K.mem.buffer,c.wac,nb*63)}}
+ function runWasm(S,u,n,rowIdx,upr,ov){const nc=S.comps.length,x=K.x,u0=u;wasmCalls++;
+  if(u0===0)for(const c of S.comps){c.sdc.set(c.dc);c.sac.set(c.ac)}
+  for(let i=0;i<nc;i++){const c=S.comps[i],o=i*8;jcd[o]=c.h;jcd[o+1]=c.v;jcd[o+2]=c.bw;jcd[o+3]=i*2;jcd[o+4]=i*2+1;jcd[o+5]=c.pred;jcd[o+6]=c.wdc;jcd[o+7]=c.wac}
+  jst[0]=pos;jst[1]=len;jst[2]=eof?1:0;jst[3]=bitbuf|0;jst[4]=bitcnt;jst[5]=zf;jst[6]=bad;
+  const u1=x.jr_run(nc,u,n,rowIdx,upr,S.ri|0);
+  pos=jst[0];bitbuf=jst[3];bitcnt=jst[4];zf=jst[5];bad=jst[6];
+  for(let i=0;i<nc;i++){const c=S.comps[i];c.pred=jcd[i*8+5];
+   for(let vy=0;vy<c.v;vy++){const lo=vy*c.bw+u0*c.h,hi=vy*c.bw+u1*c.h;c.dc.set(c.sdc.subarray(lo,hi),lo);c.ac.set(c.sac.subarray(lo*63,hi*63),lo*63)}}
+  if(ov)for(let uu=u0;uu<u1;uu++)for(let i=0;i<nc;i++){const c=S.comps[i];
+   for(let vy=0;vy<c.v;vy++)for(let hx=0;hx<c.h;hx++){const b=vy*c.bw+uu*c.h+hx,mx=S.inter?uu:(uu/c.hi)|0,my=S.inter?rowIdx:(rowIdx/c.vi)|0;
+    ov.sum[(((my/ov.bm)|0)*ov.w+((mx/ov.bm)|0))*ov.nc+c.idx]+=c.dc[b]*c.q0}}
+  return u1}
+ function run(S,u,n,rowIdx,upr,ov){if(K&&S.mode==='seq'){if(S.wk===undefined)wasmSetup(S);if(S.wk)return runWasm(S,u,n,rowIdx,upr,ov)}return runJs(S,u,n,rowIdx,upr,ov)}
+ function runJs(S,u,n,rowIdx,upr,ov){const comps=S.comps,nc=comps.length,fn=BLK[S.mode],ri=S.ri,dcMode=S.mode==='seq'||S.mode==='dcfirst';
   for(;u<n;u++){if(!eof&&len-pos<SAFE)return u;const gi=rowIdx*upr+u;if(ri&&gi>0&&gi%ri===0)restart(S);
    for(let ci=0;ci<nc;ci++){const c=comps[ci];
     for(let vy=0;vy<c.v;vy++)for(let hx=0;hx<c.h;hx++){const b=vy*c.bw+u*c.h+hx;fn(c,b,S);
@@ -100,7 +127,7 @@ async function probe(file){const H={huff:[],q:[],ri:0};const b=await readBytes(f
  try{await parseSegments(file,2,H)}catch(e){if(!H.sof)return null}return H.sof?{width:H.sof.w,height:H.sof.h,progressive:H.sof.prog,comps:H.sof.comps.length}:null}
 
 async function open(file,life,opts={}){
- life?.throwIfAborted();
+ life?.throwIfAborted();await wasmReady();
  const H={huff:[],q:[],ri:0};const b=await readBytes(file,0,2);if(b.length<2||b[0]!==255||b[1]!==216)throw unsupported('This does not look like a JPEG file.');
  let first=await parseSegments(file,2,H);const S0=H.sof;
  if(!S0||!first)throw unsupported('This JPEG has no readable image data.');
@@ -157,7 +184,7 @@ async function open(file,life,opts={}){
  let dcScanStart=true;
  async function background(){
   try{
-   if(stream){const S=makeScan(first.sos,first.start);const rd=createReader(file);await rd.load(first.start);
+   if(stream){const S=makeScan(first.sos,first.start);const rd=createReader(file,stream?newKernel():null);await rd.load(first.start);
     try{await runScan(S,rd,true)}catch(e){if(e?.message==='damaged'){warnings.push(`This picture is damaged after about row ${(damaged*8*vmax).toLocaleString()}; showing what could be read.`);}else throw e}
     if(damaged>=0){// fill remaining index so seeks never read past the damage
       for(let k=Math.ceil(damaged/stride);k<nIdx;k++){ixPos[k]=-1}}
@@ -190,7 +217,7 @@ async function open(file,life,opts={}){
  if(nc===1)model='gray';else if(nc===3)model=(H.adobe!==undefined?H.adobe===0:(!H.jfif&&comps[0].id===82&&comps[1].id===71&&comps[2].id===66))?'rgb':'ycc';else model=H.adobe===2?'ycck':'cmyk';
  const adobe=H.adobe!==undefined;
  // ---- coefficient rows for rendering ----
- const rr=createReader(file);let rrBusy=Promise.resolve();
+ const rr=createReader(file,stream?newKernel():null);let rrBusy=Promise.resolve();
  function newRowBufs(){return {dc:comps.map(c=>new Int16Array(c.vi*c.bw)),ac:comps.map(c=>new Int16Array(c.vi*c.bw*63))}}
  function remember(m,o){cache.set(m,o);while(cache.size>ROW_CACHE){cache.delete(cache.keys().next().value)}}
  async function decodeStreamRow(m,signal){ // sequential decode from the nearest index entry; caches every row passed
@@ -283,7 +310,7 @@ async function open(file,life,opts={}){
   return out}
  const info={width:OW,height:OH,format:prog?'Progressive JPEG':'JPEG',compression:'JPEG',warnings,tiled:false,thumbnail:null,colorManaged:false,render,
   async close(){closed=true;wake();try{await bg}catch{}cache.clear();await store?.close()},
-  stats(){let c=0;for(const o of cache.values())c+=o.dc.reduce((s,a)=>s+a.byteLength,0)+o.ac.reduce((s,a)=>s+a.byteLength,0);return {ramBytes:c+ov.sum.byteLength+ixPos.byteLength*3,diskBytes:store&&store.kind==='opfs'?spillOff?comps.reduce((s,k)=>s+dcBytes(k)+acBytes(k),0):0:0,ramBlocks:cache.size,diskBlocks:0,syncDiskBlocks:0,rowsReady,finished}},
+  stats(){let c=0;for(const o of cache.values())c+=o.dc.reduce((s,a)=>s+a.byteLength,0)+o.ac.reduce((s,a)=>s+a.byteLength,0);return {ramBytes:c+ov.sum.byteLength+ixPos.byteLength*3,diskBytes:store&&store.kind==='opfs'?spillOff?comps.reduce((s,k)=>s+dcBytes(k)+acBytes(k),0):0:0,ramBlocks:cache.size,diskBlocks:0,syncDiskBlocks:0,rowsReady,finished,wasmCalls}},
   _debug:()=>({rowsReady,finished,ovRows,ovDone,bm,stride,mcusX,mcusY,stream,damaged,store:store?.kind,model,orient})};
  return info}
 g.HMPRasterJpeg={open,probe};

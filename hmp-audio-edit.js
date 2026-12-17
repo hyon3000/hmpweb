@@ -1,0 +1,470 @@
+/* HMP audio editor panel (GoldWave/Audacity-style). Tools > Audio editor, and "Edit audio..." on a clip in the media editor.
+ * All DSP lives in hmp-audio-dsp.js and runs in hmp-audio-edit-worker.js. Public API: hmpAudioEdit.open({channels, sampleRate, name, onApply}). */
+(() => {
+  'use strict';
+  const D = globalThis.HmpAudioDsp; if (!D) return;
+  const MAX_SAMPLES = 130e6, HISTORY_BYTES = 400e6, PEAK = 256;
+  const css = document.createElement('style');
+  css.textContent = `#dlg-audio-editor{padding:0;border:1px solid #666;background:#1b1d22;color:#e6e6e6;width:min(1100px,96vw);height:min(92vh,900px);max-width:none}
+#dlg-audio-editor[open]{display:flex;flex-direction:column}
+#dlg-audio-editor .ae-head,#dlg-audio-editor .ae-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 8px;background:#262a31}
+#dlg-audio-editor h2{margin:0 auto 0 0;font-size:16px}
+#dlg-audio-editor button,#dlg-audio-editor select,#dlg-audio-editor input{font:inherit}
+#dlg-audio-editor button{padding:3px 9px;background:#3a4150;color:#fff;border:1px solid #556;border-radius:3px;cursor:pointer}
+#dlg-audio-editor button:disabled{opacity:.45;cursor:default}
+#dlg-audio-editor .ae-main{flex:1;overflow:auto;padding:6px 8px;display:flex;flex-direction:column;gap:6px}
+#dlg-audio-editor select,#dlg-audio-editor input[type=number],#dlg-audio-editor input[type=text]{background:#2b303a;color:#eee;border:1px solid #556;border-radius:3px}
+#dlg-audio-editor [hidden]{display:none!important}
+#dlg-audio-editor canvas{position:static;inset:auto;flex:none;width:100%;height:260px;background:#0d0f12;display:block;touch-action:none;outline:none}
+#dlg-audio-editor canvas:focus{box-shadow:0 0 0 2px #58f}
+#dlg-audio-editor details{background:#22262d;border-radius:4px;padding:4px 8px}
+#dlg-audio-editor summary{cursor:pointer;font-weight:600}
+#dlg-audio-editor .ae-params{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:4px 12px;margin:6px 0}
+#dlg-audio-editor .ae-params label{display:flex;gap:6px;align-items:center;font-size:13px}
+#dlg-audio-editor .ae-params input[type=range]{flex:1;min-width:60px}
+#dlg-audio-editor .ae-params input[type=number]{width:72px}
+#dlg-audio-editor .ae-dim{color:#9aa;font-size:12px}
+#dlg-audio-editor .ae-status{padding:3px 8px;background:#14161a;font-size:13px;min-height:18px}
+#dlg-audio-editor progress{width:120px}
+#dlg-audio-editor pre{margin:4px 0;font-size:12px;white-space:pre-wrap}`;
+  document.head.appendChild(css);
+
+  const dlg = document.createElement('dialog'); dlg.id = 'dlg-audio-editor'; dlg.setAttribute('aria-labelledby', 'ae-title');
+  dlg.innerHTML = `<div class="ae-head"><h2 id="ae-title">Audio editor</h2>
+<button id="ae-open">Open audio file…</button><input id="ae-file" type="file" accept="audio/*,video/*,.wav,.flac,.ogg,.opus,.mp3,.m4a,.aac" hidden>
+<button id="ae-undo" disabled>Undo</button><button id="ae-redo" disabled>Redo</button>
+<button id="ae-save" disabled>Save as WAV…</button><button id="ae-apply-clip" hidden>Use in video editor</button><button id="ae-close">Close</button></div>
+<div class="ae-bar" role="toolbar" aria-label="Playback and editing">
+<button id="ae-play" disabled>Play</button><button id="ae-stop" disabled>Stop</button>
+<button id="ae-cut" disabled title="Ctrl+X">Cut</button><button id="ae-copy" disabled title="Ctrl+C">Copy</button><button id="ae-paste" disabled title="Ctrl+V">Paste</button><button id="ae-mixpaste" disabled title="Ctrl+Shift+V: blend the copied sound with what is already there">Mix paste</button>
+<button id="ae-del" disabled title="Delete">Delete</button><button id="ae-crop" disabled>Keep only selection</button><button id="ae-dup" disabled>Duplicate</button>
+<button id="ae-sil" disabled>Make silent</button><label class="ae-dim">Add silence (s) <input id="ae-silen" type="number" min="0.01" max="600" step="0.1" value="1" style="width:60px"></label><button id="ae-inssil" disabled>Insert silence</button>
+<button id="ae-all" disabled title="Ctrl+A">Select all</button>
+<label class="ae-dim"><input type="checkbox" id="ae-snap" checked> Snap to quiet points</label>
+<span class="ae-dim" id="ae-chsel"></span><canvas id="ae-meter" width="240" height="30" style="width:240px;height:30px;display:inline-block" title="Live spectrum while playing"></canvas></div>
+<div class="ae-bar" role="toolbar" aria-label="View">
+<button id="ae-zin" title="+">Zoom in</button><button id="ae-zout" title="-">Zoom out</button><button id="ae-zfit">Show all</button><button id="ae-zsel">Zoom to selection</button><button id="ae-z1" title="Zoom until single samples are visible">Sample level</button>
+<label class="ae-dim">View <select id="ae-view"><option value="wave">Waveform</option><option value="wavedb">Waveform (dB scale)</option><option value="spec">Spectrogram (pitch view)</option></select></label>
+<span class="ae-dim" id="ae-pos"></span></div>
+<div class="ae-main"><canvas id="ae-canvas" tabindex="0" aria-label="Waveform. Drag to select. Arrow keys move, Shift+arrows select, plus and minus zoom."></canvas>
+<input id="ae-scroll" type="range" min="0" max="1000" value="0" aria-label="Scroll position" style="width:100%">
+<p class="ae-dim" id="ae-help">Drag on the wave to select a part. Click to place the cursor. Mouse wheel scrolls, Ctrl + wheel zooms. Keys (when the wave is focused): Space play, arrows move, Shift+arrows select, +/- zoom, Delete, Ctrl+X/C/V/Z/Y/A, M adds a marker.</p>
+<details open><summary>Effects</summary>
+<div class="ae-bar" style="background:none;padding:2px 0"><select id="ae-fx" aria-label="Effect"></select><button id="ae-preview" disabled>Preview</button><button id="ae-hear-orig" disabled>Hear original</button><button id="ae-fx-apply" disabled>Apply to selection</button><button id="ae-fx-learn" hidden disabled>Learn noise from selection</button><button id="ae-fx-chain" disabled>Add to chain</button><button id="ae-fx-cancel" hidden>Cancel</button><progress id="ae-prog" max="1" value="0" hidden></progress></div>
+<p class="ae-dim" id="ae-fx-desc"></p><div class="ae-params" id="ae-params"></div>
+<div class="ae-bar" style="background:none;padding:2px 0"><select id="ae-preset" aria-label="Presets"></select><button id="ae-preset-load">Load preset</button><button id="ae-preset-save">Save preset…</button><button id="ae-preset-del">Delete preset</button></div>
+<div class="ae-dim">Effect chain (applied in order): <span id="ae-chain-list">empty</span> <button id="ae-chain-run" disabled>Apply chain</button> <button id="ae-chain-clear" disabled>Clear chain</button></div></details>
+<details><summary>Analyze (levels, loudness, spectrum)</summary><div class="ae-bar" style="background:none"><button id="ae-an-run" disabled>Analyze selection (or all)</button></div><pre id="ae-an-out">Not measured yet.</pre><canvas id="ae-an-canvas" style="height:140px" width="900" height="140"></canvas></details>
+<details><summary>Markers</summary><div class="ae-bar" style="background:none"><button id="ae-mk-add" disabled>Add marker at cursor</button><button id="ae-mk-clear" disabled>Remove all markers</button><button id="ae-mk-export" disabled>Export markers (.txt)</button><span class="ae-dim">Markers are also saved inside the WAV file.</span><button id="ae-rg-add" disabled>Region from selection</button><button id="ae-lp-set" disabled>Loop from selection</button><button id="ae-lp-clear" disabled>Remove loop and regions</button><button id="ae-split" disabled>Split at silences into files (zip)…</button></div><div id="ae-mk-list" class="ae-dim"></div></details>
+<details><summary>Generate</summary><div class="ae-bar" style="background:none"><select id="ae-gen-kind"></select><button id="ae-gen-go">Insert at cursor</button></div><div class="ae-params" id="ae-gen-params"></div></details>
+<details><summary>Batch (apply the chain to many files)</summary><div class="ae-bar" style="background:none"><input id="ae-batch-files" type="file" accept="audio/*" multiple><button id="ae-batch-go" disabled>Process and download each</button></div><pre id="ae-batch-out" class="ae-dim">Add effects to the chain first, then choose files.</pre></details>
+<details><summary>Save options</summary><div class="ae-params"><label>Bit depth <select id="ae-bits"><option value="16">16-bit</option><option value="24">24-bit</option><option value="32">32-bit float</option><option value="8">8-bit</option></select></label><label><input type="checkbox" id="ae-dither" checked> Dither (smoother noise floor when going to lower bit depth)</label><label>Dither type <select id="ae-dkind"><option value="tpdf">Standard (TPDF)</option><option value="shaped">Noise-shaped (quieter in the mid range)</option></select></label></div></details>
+</div><div class="ae-status" id="ae-status" role="status" aria-live="polite">Open an audio file to begin, or use Generate to make a sound.</div>`;
+  document.body.appendChild(dlg);
+  const $ = id => dlg.querySelector('#' + id);
+
+  // ---------------------------------------------------------------- state
+  const S = { regions: [], loop: null, chs: null, sr: 48000, name: 'audio', sel: [0, 0], selF: null, cursor: 0, start: 0, spp: 100, clip: null, markers: [], undo: [], redo: [], histBytes: 0, dirty: false, onApply: null, version: 0, peaks: null, peaksVer: -1, profile: null, chain: [], worker: null, play: null, chOn: [] };
+  const say = t => { $('ae-status').textContent = t; };
+  const len = () => S.chs ? S.chs[0].length : 0;
+  const fmtT = s => { s = Math.max(0, s); const m = Math.floor(s / 60); return m + ':' + (s - m * 60).toFixed(3).padStart(6, '0'); };
+  const W = () => $('ae-canvas').clientWidth || 800;
+
+  // ---------------------------------------------------------------- history
+  function pushUndo(rec) { S.undo.push(rec); S.histBytes += rec.bytes; S.redo.length = 0; while (S.histBytes > HISTORY_BYTES && S.undo.length > 1) S.histBytes -= S.undo.shift().bytes; S.dirty = true; }
+  const bytesOf = chs => chs ? chs.reduce((a, x) => a + x.length * 4, 0) : 0;
+  // Replace samples [a,b) of every channel by `data` (array of Float32Array); returns nothing. Records undo.
+  function replaceRange(a, b, data, opts = {}) {
+    const old = S.chs.map(x => x.slice(a, b)), newLen = data[0].length, mk = S.markers.map(m => ({ ...m })), rg0 = S.regions.map(r => ({ ...r })), lp0 = S.loop ? { ...S.loop } : null;
+    const L = len(), out = S.chs.map((x, c) => { const o = new Float32Array(L - (b - a) + newLen); o.set(x.subarray(0, a)); o.set(data[c] || data[0], a); o.set(x.subarray(b), a + newLen); return o; });
+    S.chs = out; const delta = newLen - (b - a);
+    S.markers = S.markers.map(m => m.pos >= b ? { ...m, pos: m.pos + delta } : m.pos > a ? { ...m, pos: a } : m);
+    { const sh = p => p >= b ? p + delta : p > a ? a : p; S.regions = S.regions.map(r => ({ ...r, start: sh(r.start), end: sh(r.end) })).filter(r => r.end > r.start); if (S.loop) { const x = sh(S.loop.start), y = sh(S.loop.end); S.loop = y > x ? { start: x, end: y } : null; } }
+    pushUndo({ a, oldLen: b - a, old, newLen, markers: mk, regions: rg0, loop: lp0, bytes: bytesOf(old) + 1000, sel: opts.sel });
+    S.version++;
+  }
+  function wholeSnapshot(rec) { return rec; }
+  function undoRedo(isUndo) {
+    if (S.worker) cancelWorker();
+    const from = isUndo ? S.undo : S.redo, to = isUndo ? S.redo : S.undo, rec = from.pop(); if (!rec) return;
+    S.histBytes -= rec.bytes;
+    let swap;
+    if (rec.whole) { swap = { whole: true, chs: S.chs, sr: S.sr, markers: S.markers, regions: S.regions, loop: S.loop, bytes: bytesOf(S.chs) }; S.chs = rec.chs; S.sr = rec.sr; S.markers = rec.markers; if (rec.regions) { S.regions = rec.regions; S.loop = rec.loop; } }
+    else {
+      const a = rec.a, cur = S.chs.map(x => x.slice(a, a + rec.newLen));
+      const L = len(), out = S.chs.map((x, c) => { const o = new Float32Array(L - rec.newLen + rec.oldLen); o.set(x.subarray(0, a)); o.set(rec.old[c], a); o.set(x.subarray(a + rec.newLen), a + rec.oldLen); return o; });
+      const mk = S.markers, rg1 = S.regions, lp1 = S.loop; S.chs = out; S.markers = rec.markers; if (rec.regions) { S.regions = rec.regions; S.loop = rec.loop; }
+      swap = { a, oldLen: rec.newLen, old: cur, newLen: rec.oldLen, markers: mk, regions: rg1, loop: lp1, bytes: bytesOf(cur) + 1000 };
+    }
+    to.push(swap); S.histBytes += swap.bytes; S.version++; S.dirty = true;
+    S.sel = [0, 0]; S.cursor = Math.min(S.cursor, len()); refreshAll(); say(isUndo ? 'Undone.' : 'Redone.');
+  }
+  function setWhole(chs, sr) { pushUndo({ whole: true, chs: S.chs, sr: S.sr, markers: S.markers.map(m => ({ ...m })), regions: S.regions.map(r => ({ ...r })), loop: S.loop ? { ...S.loop } : null, bytes: bytesOf(S.chs) }); S.markers = S.markers.map(m => ({ ...m, pos: Math.round(m.pos * sr / S.sr) })); { const k = sr / S.sr; S.regions = S.regions.map(r => ({ ...r, start: Math.round(r.start * k), end: Math.round(r.end * k) })); if (S.loop) S.loop = { start: Math.round(S.loop.start * k), end: Math.round(S.loop.end * k) }; } S.chs = chs; S.sr = sr; S.version++; }
+
+  // ---------------------------------------------------------------- selection helpers
+  const hasSel = () => S.sel[1] > S.sel[0];
+  const range = () => hasSel() ? [S.sel[0], S.sel[1]] : [0, len()];
+  function snapZero(pos) {
+    if (!$('ae-snap').checked || !S.chs) return pos;
+    const x = S.chs[0], n = x.length, lim = Math.max(2, Math.round(S.spp * 6)); let best = pos, bd = Infinity;
+    for (let d = 0; d <= lim; d++) for (const p of [pos - d, pos + d]) { if (p < 1 || p >= n) continue; if ((x[p - 1] <= 0 && x[p] > 0) || (x[p - 1] >= 0 && x[p] < 0)) { if (d < bd) { bd = d; best = p; } } }
+    return best;
+  }
+  const activeChannels = () => { const a = []; S.chs.forEach((_, i) => { if (S.chOn[i] !== false) a.push(i); }); return a.length ? a : S.chs.map((_, i) => i); };
+
+  // ---------------------------------------------------------------- peaks / drawing
+  function buildPeaks() {
+    if (S.peaksVer === S.version && S.peaks) return;
+    S.peaks = S.chs.map(x => { const nb = Math.ceil(x.length / PEAK), mn = new Float32Array(nb), mx = new Float32Array(nb); for (let b = 0; b < nb; b++) { let lo = 1e9, hi = -1e9; const e = Math.min(x.length, (b + 1) * PEAK); for (let i = b * PEAK; i < e; i++) { const v = x[i]; if (v < lo) lo = v; if (v > hi) hi = v; } mn[b] = lo; mx[b] = hi; } return { mn, mx }; });
+    S.peaksVer = S.version;
+  }
+  const dbMap = v => { const a = Math.abs(v); if (a < 1e-6) return 0; const d = Math.max(0, (20 * Math.log10(a) + 60) / 60); return Math.sign(v) * d; };
+  let specCache = null;
+  function draw() {
+    const cv = $('ae-canvas'); if (!cv.isConnected || !dlg.open) return;
+    const dpr = Math.min(2, devicePixelRatio || 1), w = Math.max(100, cv.clientWidth), h = Math.max(100, cv.clientHeight);
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) { cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr); }
+    const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#0d0f12'; g.fillRect(0, 0, w, h);
+    if (!S.chs) { g.fillStyle = '#789'; g.font = '14px sans-serif'; g.fillText('No sound loaded', 12, 24); return; }
+    const rulerH = 18, n = len(), nch = S.chs.length, laneH = (h - rulerH) / nch, view = $('ae-view').value, spp = S.spp, x0 = S.start;
+    const sx = s => (s - x0) / spp;
+    // ruler
+    g.fillStyle = '#1a1d22'; g.fillRect(0, 0, w, rulerH); g.fillStyle = '#9ab'; g.font = '11px sans-serif';
+    const secPerPx = spp / S.sr, steps = [0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5, 10, 30, 60, 300, 600]; let stp = steps.find(s => s / secPerPx >= 70) || 600;
+    for (let t = Math.ceil(x0 / S.sr / stp) * stp; t * S.sr < x0 + w * spp; t += stp) { const x = sx(t * S.sr); g.fillRect(x, 10, 1, 8); g.fillText(fmtT(t).replace(/0+$/, '').replace(/\.$/, ''), x + 3, 10); }
+    if (view === 'spec') drawSpec(g, w, h, rulerH);
+    else for (let c = 0; c < nch; c++) {
+      const top = rulerH + c * laneH, mid = top + laneH / 2, amp = laneH / 2 - 2, isDb = view === 'wavedb', f = v => isDb ? dbMap(v) : v;
+      g.fillStyle = S.chOn[c] === false ? '#15171b' : '#10131a'; g.fillRect(0, top, w, laneH - 1);
+      g.strokeStyle = '#2a3140'; g.beginPath(); g.moveTo(0, mid); g.lineTo(w, mid); g.stroke();
+      if (isDb) { g.fillStyle = '#566'; g.font = '10px sans-serif'; for (const d of [0, -6, -12, -24, -48]) { const y = mid - ((d + 60) / 60) * amp; g.fillRect(0, y, w, 0.5); g.fillText(d + ' dB', 2, y - 1); } }
+      g.strokeStyle = S.chOn[c] === false ? '#566' : '#58d68d'; g.fillStyle = g.strokeStyle;
+      const x = S.chs[c];
+      if (spp >= PEAK) { buildPeaks(); const pk = S.peaks[c]; for (let px = 0; px < w; px++) { const a = Math.floor((x0 + px * spp) / PEAK), b = Math.max(a + 1, Math.floor((x0 + (px + 1) * spp) / PEAK)); if (a >= pk.mn.length) break; let lo = 1e9, hi = -1e9; for (let k = a; k < b && k < pk.mn.length; k++) { if (pk.mn[k] < lo) lo = pk.mn[k]; if (pk.mx[k] > hi) hi = pk.mx[k]; } g.fillRect(px, mid - f(Math.min(1, hi)) * amp, 1, Math.max(1, (f(Math.min(1, hi)) - f(Math.max(-1, lo))) * amp)); } }
+      else if (spp >= 1 / 2) { for (let px = 0; px < w; px++) { const a = Math.max(0, Math.floor(x0 + px * spp)), b = Math.min(n, Math.max(a + 1, Math.floor(x0 + (px + 1) * spp))); if (a >= n) break; let lo = 1e9, hi = -1e9; for (let i = a; i < b; i++) { const v = x[i]; if (v < lo) lo = v; if (v > hi) hi = v; } g.fillRect(px, mid - f(Math.min(1, hi)) * amp, 1, Math.max(1, (f(Math.min(1, hi)) - f(Math.max(-1, lo))) * amp)); } }
+      else { // sample level: connected line + dots
+        g.beginPath(); const a = Math.max(0, Math.floor(x0) - 1), b = Math.min(n - 1, Math.ceil(x0 + w * spp) + 1); for (let i = a; i <= b; i++) { const px = sx(i), py = mid - f(Math.max(-1, Math.min(1, x[i]))) * amp; i === a ? g.moveTo(px, py) : g.lineTo(px, py); } g.stroke();
+        if (1 / spp >= 6) for (let i = a; i <= b; i++) { g.beginPath(); g.arc(sx(i), mid - f(Math.max(-1, Math.min(1, x[i]))) * amp, 2.5, 0, 7); g.fill(); }
+      }
+    }
+    // selection, markers, cursor
+    if (hasSel()) { g.fillStyle = 'rgba(90,140,255,.30)'; const a = sx(S.sel[0]), b = sx(S.sel[1]); g.fillRect(a, rulerH, b - a, h - rulerH); }
+    if (S.selF && view === 'spec' && hasSel()) { g.strokeStyle = '#ff0'; const y = f => rulerH + (h - rulerH) * (1 - f / (S.sr / 2)); g.strokeRect(sx(S.sel[0]), y(S.selF[1]), sx(S.sel[1]) - sx(S.sel[0]), y(S.selF[0]) - y(S.selF[1])); }
+    for (const r of S.regions) { g.fillStyle = 'rgba(255,170,0,.16)'; g.fillRect(sx(r.start), rulerH, sx(r.end) - sx(r.start), h - rulerH); g.fillStyle = '#fa0'; g.fillText(r.label, sx(r.start) + 3, rulerH + 22); }
+    if (S.loop) { g.fillStyle = 'rgba(80,220,120,.18)'; g.fillRect(sx(S.loop.start), rulerH, sx(S.loop.end) - sx(S.loop.start), 6); }
+    g.font = '11px sans-serif'; for (const m of S.markers) { const x = sx(m.pos); if (x < -5 || x > w + 5) continue; g.fillStyle = '#f90'; g.fillRect(x, rulerH, 1, h - rulerH); g.fillText(m.label, x + 3, rulerH + 11); }
+    g.fillStyle = '#fff'; const cx = sx(S.cursor); g.fillRect(cx, rulerH, 1, h - rulerH);
+    if (S.play) { g.fillStyle = '#f55'; g.fillRect(sx(S.play.at()), rulerH, 1.5, h - rulerH); }
+    globalThis.HmpAudioEnv?.draw(g, envCtl);
+    $('ae-pos').textContent = (hasSel() ? 'Selection ' + fmtT(S.sel[0] / S.sr) + ' – ' + fmtT(S.sel[1] / S.sr) + ' (' + fmtT((S.sel[1] - S.sel[0]) / S.sr) + ')' : 'Cursor ' + fmtT(S.cursor / S.sr)) + '  |  length ' + fmtT(n / S.sr) + '  |  ' + S.sr + ' Hz, ' + nch + ' ch' + (spp < 1 ? '  |  ' + (1 / spp).toFixed(0) + ' px per sample' : '');
+    const sc = $('ae-scroll'); const maxStart = Math.max(0, n - w * spp); sc.disabled = maxStart <= 0; sc.value = maxStart > 0 ? Math.round(1000 * S.start / maxStart) : 0;
+  }
+  function drawSpec(g, w, h, top) {
+    const cols = Math.min(w, 700), rows = 160, key = [S.version, S.start, S.spp, cols, rows].join(); const nSz = 1024;
+    if (!specCache || specCache.key !== key) {
+      const img = new ImageData(cols, rows), x = S.chs[0], re = new Float64Array(nSz), im = new Float64Array(nSz), win = D.hannWindow(nSz);
+      for (let c = 0; c < cols; c++) {
+        const center = Math.round(S.start + (c + 0.5) * w / cols * S.spp);
+        for (let i = 0; i < nSz; i++) { const j = center - nSz / 2 + i; re[i] = j >= 0 && j < x.length ? x[j] * win[i] : 0; im[i] = 0; }
+        D.fft(re, im);
+        for (let r = 0; r < rows; r++) { const k = Math.min(nSz / 2 - 1, Math.floor((rows - 1 - r) / rows * nSz / 2)), m = Math.hypot(re[k], im[k]) * 4 / nSz, db = 20 * Math.log10(m + 1e-9), t = Math.max(0, Math.min(1, (db + 100) / 100)), o = (r * cols + c) * 4;
+          img.data[o] = 255 * Math.min(1, Math.max(0, 3 * t - 1.2)); img.data[o + 1] = 255 * Math.min(1, Math.max(0, 3 * t - 0.2)) * t; img.data[o + 2] = 255 * Math.min(1, 0.4 + 2 * t) * (t > 0.05 ? 1 : 0.2); img.data[o + 3] = 255; }
+      }
+      const off = document.createElement('canvas'); off.width = cols; off.height = rows; off.getContext('2d').putImageData(img, 0, 0); specCache = { key, off };
+    }
+    g.imageSmoothingEnabled = true; g.drawImage(specCache.off, 0, top, w, h - top);
+    g.fillStyle = '#9ab'; g.font = '10px sans-serif'; for (const f of [1000, 2000, 5000, 10000, 20000]) if (f < S.sr / 2) g.fillText(f / 1000 + 'k', 2, top + (h - top) * (1 - f / (S.sr / 2)));
+  }
+  const fitSpp = () => Math.max(1 / 32, len() / W());
+  function clampView() { const w = W(); S.spp = Math.min(Math.max(1 / 32, S.spp), Math.max(1 / 32, len() / w)); S.start = Math.max(0, Math.min(S.start, Math.max(0, len() - w * S.spp))); }
+  function zoomAt(factor, centerSample) { const w = W(), c = centerSample ?? (S.start + w * S.spp / 2), px = (c - S.start) / S.spp; S.spp *= factor; clampView(); S.start = c - px * S.spp; clampView(); draw(); }
+  const sampleAtX = x => Math.max(0, Math.min(len(), Math.round(S.start + x * S.spp)));
+
+  // ---------------------------------------------------------------- UI state
+  function syncButtons() {
+    const has = !!S.chs, sel = has && hasSel(), busy = !!S.worker;
+    for (const id of ['ae-play', 'ae-all', 'ae-sil', 'ae-inssil', 'ae-save', 'ae-an-run', 'ae-mk-add', 'ae-preview', 'ae-fx-apply', 'ae-fx-chain', 'ae-fx-learn', 'ae-hear-orig']) $(id).disabled = !has || busy;
+    for (const id of ['ae-cut', 'ae-copy', 'ae-del', 'ae-crop', 'ae-dup']) $(id).disabled = !sel || busy;
+    $('ae-sil').disabled = !sel || busy;
+    $('ae-paste').disabled = !has || !S.clip || busy; $('ae-mixpaste').disabled = $('ae-paste').disabled;
+    $('ae-stop').disabled = !S.play; $('ae-undo').disabled = !S.undo.length || busy; $('ae-redo').disabled = !S.redo.length || busy;
+    $('ae-chain-run').disabled = !has || !S.chain.length || busy; $('ae-chain-clear').disabled = !S.chain.length; $('ae-batch-go').disabled = !S.chain.length || busy;
+    $('ae-rg-add').disabled = !sel; $('ae-lp-set').disabled = !sel; $('ae-lp-clear').disabled = !S.loop && !S.regions.length; $('ae-split').disabled = !has || busy;
+    $('ae-mk-clear').disabled = !S.markers.length; $('ae-mk-export').disabled = !S.markers.length;
+    $('ae-fx-cancel').hidden = !busy; $('ae-prog').hidden = !busy;
+    $('ae-apply-clip').hidden = !S.onApply; $('ae-apply-clip').disabled = !has || busy;
+    $('ae-gen-go').disabled = busy;
+    const cs = $('ae-chsel'); cs.textContent = ''; if (has && S.chs.length > 1) { cs.append('Edit channels: '); S.chs.forEach((_, i) => { const l = document.createElement('label'), c = document.createElement('input'); c.type = 'checkbox'; c.checked = S.chOn[i] !== false; c.onchange = () => { S.chOn[i] = c.checked; if (!S.chOn.some(v => v !== false)) { S.chOn[i] = true; c.checked = true; } draw(); }; l.append(c, S.chs.length === 2 ? (i ? ' Right ' : ' Left ') : ' Ch ' + (i + 1) + ' '); cs.append(l); }); }
+    const ml = $('ae-mk-list'); ml.textContent = ''; S.markers.slice().sort((a, b) => a.pos - b.pos).forEach(m => { const b = document.createElement('button'); b.textContent = m.label + ' ' + fmtT(m.pos / S.sr); b.onclick = () => { S.cursor = m.pos; S.sel = [0, 0]; draw(); }; ml.append(b, ' '); });
+  }
+  function refreshAll() { clampView(); syncButtons(); draw(); }
+
+  // ---------------------------------------------------------------- loading
+  function load(chs, sr, name, opts = {}) {
+    if (S.worker) cancelWorker();
+    stopPlay(); S.chs = chs; S.sr = sr; S.name = name || 'audio'; S.sel = [0, 0]; S.cursor = 0; S.start = 0; S.undo = []; S.redo = []; S.histBytes = 0; S.markers = opts.markers || []; S.regions = opts.regions || []; S.loop = opts.loop || null; S.dirty = false; S.version++; S.chOn = []; S.onApply = opts.onApply || null; S.spp = fitSpp(); specCache = null;
+    $('ae-title').textContent = 'Audio editor — ' + S.name; refreshAll(); say('Loaded ' + S.name + ': ' + fmtT(len() / sr) + ', ' + sr + ' Hz, ' + chs.length + ' channel(s).' + (S.onApply ? ' Note: this is the clip\'s original sound. When you press "Use in video editor", the new sound replaces the clip and its speed, pitch, volume curves and fades are kept (if the length changed, they are stretched in proportion).' : ''));
+  }
+  function wavRate(buf) { try { const v = new DataView(buf); if (v.getUint32(0) === 0x52494646 && v.getUint32(8) === 0x57415645) { let p = 12; while (p + 8 < v.byteLength) { if (v.getUint32(p) === 0x666d7420) return v.getUint32(p + 12, true); p += 8 + v.getUint32(p + 4, true) + (v.getUint32(p + 4, true) & 1); } } } catch { } return 0; }
+  async function decodeFile(file, hintRate) {
+    const buf = await file.arrayBuffer(), rate = wavRate(buf) || hintRate || 48000, meta0 = wavMeta(buf);
+    const ctx = new OfflineAudioContext(2, 1, Math.min(96000, Math.max(8000, rate)));
+    const ab = await ctx.decodeAudioData(buf);
+    if (ab.length * ab.numberOfChannels > MAX_SAMPLES) throw new Error('This sound is very long (over about 20 minutes of stereo). Cut a shorter section first, for example in the media editor.');
+    return { chs: Array.from({ length: ab.numberOfChannels }, (_, c) => Float32Array.from(ab.getChannelData(c))), sr: ab.sampleRate, meta: meta0 };
+  }
+  async function openFile(file) {
+    if (S.worker) cancelWorker();
+    if (globalThis.hmpAudioLong?.shouldHandle(file)) { dlg.close(); void globalThis.hmpAudioLong.open(file); return; }
+    say('Reading ' + file.name + '…');
+    try { const r = await decodeFile(file); load(r.chs, r.sr, file.name.replace(/\.[^.]+$/, ''), r.meta ? { markers: r.meta.markers, regions: r.meta.regions, loop: r.meta.loop } : {}); }
+    catch (e) { if (/very long/.test(e.message) && globalThis.hmpAudioLong) { dlg.close(); void globalThis.hmpAudioLong.open(file); return; } say(/very long/.test(e.message) ? e.message : 'This file could not be opened as sound. Try converting it with File > Save As first.'); }
+  }
+
+  // ---------------------------------------------------------------- playback
+  function stopPlay() { if (!S.play) return; try { S.play.stopMeter?.(); } catch { } try { S.play.src.stop(); } catch { } try { S.play.ctx.close(); } catch { } S.play = null; syncButtons(); draw(); }
+  async function playBuffer(chs, sr, from, onEnd) {
+    stopPlay(); if (!chs.length || !chs[0].length) { say('Nothing to play here. Select some sound first.'); return; }
+    let ctx; try { ctx = new AudioContext({ sampleRate: sr }); } catch { say('Sound playback is not available in this browser.'); return; }
+    let ab; try { ab = ctx.createBuffer(chs.length, chs[0].length, sr); chs.forEach((x, c) => ab.copyToChannel(x, c)); } catch { try { ctx.close(); } catch { } say('This sound cannot be played here.'); return; }
+    const src = ctx.createBufferSource(); src.buffer = ab; const an = ctx.createAnalyser(); an.fftSize = 2048; src.connect(an); an.connect(ctx.destination); const rec = { ctx, src, t0: 0, stopMeter: globalThis.HmpAudioMeter ? globalThis.HmpAudioMeter.start($('ae-meter'), an) : null, at: () => from + Math.max(0, (ctx.currentTime - rec.t0)) * sr };
+    S.play = rec; src.onended = () => { if (S.play === rec) { S.play = null; try { rec.stopMeter?.(); } catch { } try { ctx.close(); } catch { } if (onEnd) onEnd(); syncButtons(); draw(); } };
+    try { await Promise.race([ctx.resume(), new Promise(r => setTimeout(r, 1500))]); } catch { }
+    rec.t0 = ctx.currentTime; src.start(); syncButtons(); const tick = () => { if (S.play === rec) { draw(); requestAnimationFrame(tick); } }; tick();
+  }
+  function play() {
+    if (!S.chs) return; if (S.play) { stopPlay(); return; }
+    let [a, b] = hasSel() ? S.sel : [S.cursor >= len() ? 0 : S.cursor, len()]; b = Math.min(b, a + Math.round(S.sr * 600));
+    void playBuffer(S.chs.map(x => x.subarray(a, b)), S.sr, a).catch(() => say('This sound cannot be played here.'));
+  }
+
+  // ---------------------------------------------------------------- worker runs
+  function runWorker(msg, transfer) {
+    return new Promise((res, rej) => {
+      if (S.worker) { rej(new Error('busy')); return; }
+      const w = new Worker('hmp-audio-edit-worker.js'); S.worker = { w, rej }; syncButtons(); $('ae-prog').value = 0;
+      w.onmessage = e => { const m = e.data; if (m.type === 'progress') { $('ae-prog').value = m.f; return; } w.terminate(); S.worker = null; syncButtons(); m.type === 'error' ? rej(new Error(m.message)) : res(m); };
+      w.onerror = e => { w.terminate(); S.worker = null; syncButtons(); rej(new Error('The effect could not run in this browser.')); };
+      w.postMessage(msg, transfer);
+    });
+  }
+  function cancelWorker() { if (S.worker) { const { w, rej } = S.worker; w.terminate(); S.worker = null; rej(Object.assign(new Error('Cancelled.'), { cancelled: true })); syncButtons(); } }
+  const copyRange = (a, b, chIdx) => chIdx.map(i => S.chs[i].slice(a, b));
+
+  async function applyEffect(id, params, quiet) {
+    const whole = !!D.EFFECTS[id].wholeFile, [a, b] = whole ? [0, len()] : range(), idx = whole ? S.chs.map((_, i) => i) : activeChannels(), fx = D.EFFECTS[id];
+    if (b - a < 2) { say('Select some sound first.'); return false; }
+    say(fx.name + '…');
+    const cps = copyRange(a, b, idx);
+    let r;
+    try { r = await runWorker({ type: 'run', effect: id, params, sr: S.sr, chs: cps, profile: S.profile }, cps.map(x => x.buffer)); }
+    catch (e) { say(e.cancelled ? 'Cancelled. Nothing was changed.' : e.message === 'busy' ? 'Please wait for the current effect.' : friendly(e.message)); return false; }
+    if (r.noChange) { S.markers.push(...r.markers.map(m => ({ pos: a + m.pos, label: m.label }))); refreshAll(); say('Added ' + r.markers.length + ' marker(s).'); return true; }
+    if (r.whole) { if (idx.length !== S.chs.length && id !== 'toMono' && id !== 'toStereo') { } const full = id === 'resample' || id === 'toMono' || id === 'toStereo'; if (full) { const src = r; setWhole(id === 'resample' ? await resampleAll(params) : r.chs, r.sr || S.sr); S.sel = [0, 0]; refreshAll(); say(fx.name + ' done.'); return true; } }
+    let data = r.chs; const n = b - a, tail = data[0].length - r.length;
+    // same-length results for a channel subset are written into those channels only
+    if (idx.length !== S.chs.length) {
+      if (data[0].length !== n && !(tail > 0)) { say('This effect changes the length, so it needs all channels. Tick every channel and try again.'); return false; }
+      const full = S.chs.map((x, c) => { const k = idx.indexOf(c); return k >= 0 ? data[k] : x.slice(a, a + data[0].length); }); data = full;
+    }
+    if (tail > 0 && r.length === n) { // let the tail ring over what follows (mixed), extend if needed
+      const end = Math.min(len(), b + tail), follow = S.chs.map(x => x.slice(b, end)), body = data.map((x, c) => { const o = new Float32Array(Math.max(x.length, n + follow[0].length)); o.set(x.subarray(0, x.length)); for (let i = 0; i < follow[c].length; i++) o[n + i] += follow[c][i]; if (x.length > n + follow[0].length) { } return o; });
+      replaceRange(a, end, body, {});
+    } else replaceRange(a, b, data, {});
+    if (r.length !== data[0].length && tail <= 0) S.sel = [a, a + data[0].length];
+    refreshAll();
+    say(fx.name + ' done' + (r.info?.removed ? ' (removed ' + fmtT(r.info.removed / S.sr) + ' of silence in ' + r.info.regions + ' places)' : r.info?.repaired !== undefined ? ' (' + r.info.repaired + ' spots repaired)' : '') + '. Undo is available.');
+    return true;
+  }
+  async function resampleAll(p) { const cps = S.chs.map(x => x.slice()); const r = await runWorker({ type: 'run', effect: 'resample', params: p, sr: S.sr, chs: cps }, cps.map(x => x.buffer)); return r.chs; }
+  const friendly = m => /noise/i.test(m) ? m : /Cancelled/.test(m) ? m : m.length < 140 ? m : 'That effect could not be applied.';
+
+  // ---------------------------------------------------------------- parameter UI
+  let curParams = {}, curId = 'amplify';
+  function buildFxSelect() { const sel = $('ae-fx'), groups = {}; for (const f of Object.values(D.EFFECTS)) (groups[f.group] ||= []).push(f); for (const [g, list] of Object.entries(groups)) { const og = document.createElement('optgroup'); og.label = g; for (const f of list) og.append(new Option(f.name, f.id)); sel.append(og); } sel.value = 'amplify'; }
+  function paramControls(container, params, values, onChange) {
+    container.textContent = '';
+    for (const q of params) {
+      const l = document.createElement('label'); l.title = q.hint || ''; l.append(q.label + ' ');
+      let el;
+      if (q.type === 'num') {
+        const r = document.createElement('input'); r.type = 'range'; r.min = q.min; r.max = q.max; r.step = q.step; r.value = values[q.id];
+        el = document.createElement('input'); el.type = 'number'; el.min = q.min; el.max = q.max; el.step = q.step; el.value = values[q.id];
+        r.oninput = () => { el.value = r.value; values[q.id] = Number(r.value); onChange(); }; el.onchange = () => { let v = Number(el.value); if (!isFinite(v)) v = q.def; v = Math.min(q.max, Math.max(q.min, v)); el.value = v; r.value = v; values[q.id] = v; onChange(); };
+        l.append(r, el);
+      } else if (q.type === 'sel') { el = document.createElement('select'); for (const [v, t] of q.options) el.append(new Option(t, v)); el.value = values[q.id]; el.onchange = () => { values[q.id] = el.value; onChange(); }; l.append(el); }
+      else if (q.type === 'bool') { el = document.createElement('input'); el.type = 'checkbox'; el.checked = !!values[q.id]; el.onchange = () => { values[q.id] = el.checked; onChange(); }; l.append(el); }
+      else { el = document.createElement('input'); el.type = 'text'; el.value = values[q.id]; el.style.flex = '1'; el.onchange = () => { values[q.id] = el.value; onChange(); }; l.append(el); }
+      container.append(l);
+    }
+  }
+  function showFx(id, values) { curId = id; const fx = D.EFFECTS[id]; curParams = values || D.defaultsOf(id); $('ae-fx-desc').textContent = fx.desc; paramControls($('ae-params'), fx.params, curParams, () => { }); $('ae-fx-learn').hidden = id !== 'noiseReduce'; listPresets();
+    if (id === 'spectralEdit' && S.selF) { curParams.f1 = Math.round(S.selF[0]); curParams.f2 = Math.round(S.selF[1]); paramControls($('ae-params'), fx.params, curParams, () => { }); } }
+  const presetKey = () => 'hmp-audio-presets-' + curId;
+  const loadPresets = () => { try { return JSON.parse(localStorage.getItem(presetKey()) || '{}'); } catch { return {}; } };
+  function listPresets() { const sel = $('ae-preset'); sel.textContent = ''; sel.append(new Option('Presets…', '')); for (const k of Object.keys(loadPresets())) sel.append(new Option(k, k)); }
+
+  async function previewFx(original) {
+    if (!S.chs) return; const [a0, b0] = range(), idx = activeChannels(), a = a0, b = Math.min(b0, a0 + Math.round(S.sr * 8));
+    if (original) { playBuffer(S.chs.map(x => x.slice(a, b)), S.sr, a); return; }
+    if (b - a < 2) return; say('Preparing preview of the first ' + ((b - a) / S.sr).toFixed(1) + ' seconds…');
+    const cps = copyRange(a, b, idx); let r;
+    try { r = await runWorker({ type: 'run', effect: curId, params: { ...curParams }, sr: S.sr, chs: cps, profile: S.profile }, cps.map(x => x.buffer)); } catch (e) { say(e.cancelled ? 'Preview cancelled.' : friendly(e.message)); return; }
+    if (r.noChange || r.whole) { say('This one has no preview. Press Apply.'); return; }
+    const out = S.chs.map((x, c) => { const k = idx.indexOf(c); return k >= 0 ? r.chs[k] : x.slice(a, a + r.chs[0].length); }); say('Playing the effect preview. Use "Hear original" to compare.'); playBuffer(out, S.sr, a);
+  }
+
+  // ---------------------------------------------------------------- analysis
+  async function analyze() {
+    const [a, b] = range(), cps = S.chs.map(x => x.slice(a, b)); say('Measuring…'); let r;
+    try { r = await runWorker({ type: 'analyze', sr: S.sr, chs: cps }, cps.map(x => x.buffer)); } catch (e) { say(e.cancelled ? 'Cancelled.' : 'Measuring failed.'); return; }
+    const f = v => isFinite(v) ? v.toFixed(2) : '-∞';
+    let t = 'Range: ' + fmtT(a / S.sr) + ' – ' + fmtT(b / S.sr) + ' (' + (b - a) + ' samples), ' + S.sr + ' Hz, ' + S.chs.length + ' ch, decoded as 32-bit float\n';
+    r.stats.forEach((s, i) => { t += 'Channel ' + (i + 1) + ': peak ' + f(s.peakDb) + ' dB at ' + fmtT((a + s.peakAt) / S.sr) + ', RMS ' + f(s.rmsDb) + ' dB, DC offset ' + (s.dc * 100).toFixed(3) + ' %, clipped samples ' + s.clipped + '\n'; });
+    t += 'Loudness: integrated ' + f(r.loud.lufs) + ' LUFS, loudest 0.4 s ' + f(r.loud.momentaryMax) + ' LUFS, loudest 3 s ' + f(r.loud.shortTermMax) + ' LUFS, range ' + f(r.loud.lra) + ' LU';
+    $('ae-an-out').textContent = t; S.lastAnalysis = r;
+    const cv = $('ae-an-canvas'), g = cv.getContext('2d'), w = cv.width, h = cv.height; g.fillStyle = '#0d0f12'; g.fillRect(0, 0, w, h); g.strokeStyle = '#58d68d'; g.beginPath();
+    const db = r.spectrum, nb = db.length; for (let px = 0; px < w; px++) { const f0 = 20 * Math.pow(1000, px / w), k = Math.min(nb - 1, Math.round(f0 / r.binHz)), y = h - Math.max(0, Math.min(1, (db[k] + 120) / 120)) * h; px ? g.lineTo(px, y) : g.moveTo(px, y); } g.stroke();
+    g.fillStyle = '#9ab'; g.font = '10px sans-serif'; for (const hz of [50, 100, 500, 1000, 5000, 10000]) { const x = w * Math.log(hz / 20) / Math.log(1000); g.fillText(hz >= 1000 ? hz / 1000 + 'k' : hz, x, h - 2); g.fillRect(x, 0, 1, h); }
+    say('Measured.');
+  }
+
+  // ---------------------------------------------------------------- WAV export (with markers)
+  function encodeWav(chs, sr, bits, dither, markers, extra) {
+    const n = chs[0].length, nc = chs.length, bps = bits / 8, dataBytes = n * nc * bps, float = bits === 32, parts = [];
+    const meta = D.wavMetaChunks({ markers: markers || [], regions: extra?.regions || [], loop: extra?.loop || null, sr });
+    const head = new DataView(new ArrayBuffer(44)), tx = (o, s) => { for (let i = 0; i < 4; i++) head.setUint8(o + i, s.charCodeAt(i)); };
+    const total = 36 + dataBytes + (dataBytes & 1) + meta.length;
+    tx(0, 'RIFF'); head.setUint32(4, total, true); tx(8, 'WAVE'); tx(12, 'fmt '); head.setUint32(16, 16, true); head.setUint16(20, float ? 3 : 1, true); head.setUint16(22, nc, true); head.setUint32(24, sr, true); head.setUint32(28, sr * nc * bps, true); head.setUint16(32, nc * bps, true); head.setUint16(34, bits, true); tx(36, 'data'); head.setUint32(40, dataBytes, true);
+    parts.push(head.buffer); const rand = D.rng(12345), CH = 1 << 16, nss = chs.map(() => ({ e1: 0, e2: 0 })), dm = dither && bits < 32 ? dither : false;
+    for (let a = 0; a < n; a += CH) {
+      const m = Math.min(CH, n - a), buf = new ArrayBuffer(m * nc * bps), v = new DataView(buf);
+      for (let c = 0; c < nc; c++) { const x = chs[c].subarray(a, a + m); let q = null; if (!float) q = D.quantize(x, bits, dm, rand, nss[c]);
+        for (let i = 0; i < m; i++) { const o = (i * nc + c) * bps; if (float) v.setFloat32(o, x[i], true); else if (bits === 16) v.setInt16(o, q[i], true); else if (bits === 8) v.setUint8(o, q[i] + 128); else { const s = q[i]; v.setUint8(o, s & 255); v.setUint8(o + 1, (s >> 8) & 255); v.setUint8(o + 2, (s >> 16) & 255); } } }
+      parts.push(buf);
+    }
+    if (dataBytes & 1) parts.push(new Uint8Array(1));
+    if (meta.length) parts.push(meta);
+    return new Blob(parts, { type: 'audio/wav' });
+  }
+  function wavMeta(buf) { try { const v = new DataView(buf), ch = []; if (v.getUint32(0) !== 0x52494646) return null; let p = 12; while (p + 8 <= v.byteLength) { const id = String.fromCharCode(v.getUint8(p), v.getUint8(p + 1), v.getUint8(p + 2), v.getUint8(p + 3)), sz = v.getUint32(p + 4, true); if (id === 'cue ' || id === 'LIST' || id === 'smpl') ch.push({ id, data: new Uint8Array(buf, p + 8, Math.min(sz, buf.byteLength - p - 8)) }); p += 8 + sz + (sz & 1); } return D.parseWavMeta(ch); } catch { return null; } }
+  function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+  function saveWav() {
+    const blob = encodeWav(S.chs, S.sr, +$('ae-bits').value, $('ae-dither').checked ? ($('ae-dkind').value === 'shaped' ? 'shaped' : true) : false, S.markers, { regions: S.regions, loop: S.loop }); const name = S.name.replace(/[\\/:*?"<>|]/g, '_') + '-edited.wav';
+    download(blob, name); S.dirty = false; say('Saved ' + name + ' (' + (blob.size / 1048576).toFixed(1) + ' MB).');
+    return blob;
+  }
+
+  // ---------------------------------------------------------------- editing commands
+  const need = () => !!S.chs && !S.worker;
+  function doCopy() { if (!need() || !hasSel()) return; S.clip = S.chs.map(x => x.slice(S.sel[0], S.sel[1])); syncButtons(); say('Copied ' + fmtT((S.sel[1] - S.sel[0]) / S.sr) + '.'); }
+  function doDelete() { if (!need() || !hasSel()) return; const [a, b] = S.sel; replaceRange(a, b, S.chs.map(() => new Float32Array(0))); S.sel = [0, 0]; S.cursor = a; refreshAll(); say('Deleted. Undo is available.'); }
+  function doCut() { if (!need() || !hasSel()) return; doCopy(); doDelete(); say('Cut. Undo is available.'); }
+  function doPaste(mix) {
+    if (!need() || !S.clip) return; const a = hasSel() ? S.sel[0] : S.cursor, b = hasSel() ? S.sel[1] : S.cursor, clip = S.clip, nc = S.chs.length;
+    const data = S.chs.map((_, c) => clip[Math.min(c, clip.length - 1)]);
+    if (mix) { const end = Math.min(len(), a + clip[0].length), n = Math.max(end - a, 0); if (!n) { say('Nothing to mix at the end of the sound.'); return; } replaceRange(a, a + n, S.chs.map((x, c) => { const o = x.slice(a, a + n); for (let i = 0; i < n; i++) o[i] += data[c][i]; return o; })); S.sel = [a, a + n]; }
+    else { replaceRange(a, b, data); S.sel = [a, a + clip[0].length]; S.cursor = a; }
+    refreshAll(); say((mix ? 'Mixed in' : 'Pasted') + '. Undo is available.');
+  }
+  function doCrop() { if (!need() || !hasSel()) return; const [a, b] = S.sel, L = len(); pushUndo({ whole: true, chs: S.chs, sr: S.sr, markers: S.markers.map(m => ({ ...m })), regions: S.regions.map(r => ({ ...r })), loop: S.loop ? { ...S.loop } : null, bytes: bytesOf(S.chs) }); S.chs = S.chs.map(x => x.slice(a, b)); S.markers = S.markers.filter(m => m.pos >= a && m.pos < b).map(m => ({ ...m, pos: m.pos - a })); S.regions = S.regions.filter(r => r.start >= a && r.end <= b).map(r => ({ ...r, start: r.start - a, end: r.end - a })); if (S.loop && !(S.loop.start >= a && S.loop.end <= b)) S.loop = null; else if (S.loop) S.loop = { start: S.loop.start - a, end: S.loop.end - a }; S.version++; S.sel = [0, 0]; S.cursor = 0; S.start = 0; S.spp = fitSpp(); refreshAll(); say('Kept only the selection. Undo is available.'); }
+  function doDup() { if (!need() || !hasSel()) return; const [a, b] = S.sel; replaceRange(b, b, S.chs.map(x => x.slice(a, b))); S.sel = [b, b + (b - a)]; refreshAll(); say('Duplicated.'); }
+  function doSilence() { if (!need() || !hasSel()) return; const [a, b] = S.sel; replaceRange(a, b, S.chs.map(x => new Float32Array(b - a))); refreshAll(); say('Selection silenced.'); }
+  function doInsSil() { if (!need()) return; const n = Math.round(Math.min(600, Math.max(0.01, Number($('ae-silen').value) || 1)) * S.sr), a = hasSel() ? S.sel[0] : S.cursor; replaceRange(a, a, S.chs.map(() => new Float32Array(n))); S.sel = [a, a + n]; refreshAll(); say('Inserted ' + fmtT(n / S.sr) + ' of silence.'); }
+
+  // ---------------------------------------------------------------- events
+  const cv = $('ae-canvas'); let drag = null;
+  cv.addEventListener('pointerdown', e => {
+    if (!S.chs) return; cv.focus(); cv.setPointerCapture(e.pointerId); const r = cv.getBoundingClientRect(), s = snapZero(sampleAtX(e.clientX - r.left)), fy = (r.bottom - e.clientY) / (r.height - 18);
+    if (e.shiftKey && (hasSel() || S.cursor !== s)) { const anchor = hasSel() ? (Math.abs(s - S.sel[0]) < Math.abs(s - S.sel[1]) ? S.sel[1] : S.sel[0]) : S.cursor; drag = { anchor }; S.sel = [Math.min(anchor, s), Math.max(anchor, s)]; }
+    else { drag = { anchor: s, y0: fy }; S.sel = [0, 0]; S.cursor = s; S.selF = null; }
+    draw();
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!drag) return; const r = cv.getBoundingClientRect(), s = snapZero(sampleAtX(e.clientX - r.left)); if (Math.abs(s - drag.anchor) >= 1) { S.sel = [Math.min(drag.anchor, s), Math.max(drag.anchor, s)]; S.cursor = S.sel[0]; }
+    if ($('ae-view').value === 'spec' && drag.y0 !== undefined) { const f1 = drag.y0 * S.sr / 2, f2 = (r.bottom - e.clientY) / (r.height - 18) * S.sr / 2; S.selF = [Math.max(0, Math.min(f1, f2)), Math.min(S.sr / 2, Math.max(f1, f2))]; }
+    draw(); syncButtons();
+  });
+  cv.addEventListener('pointerup', () => { drag = null; if (curId === 'spectralEdit' && S.selF) showFx('spectralEdit'); syncButtons(); });
+  cv.addEventListener('wheel', e => { if (!S.chs) return; e.preventDefault(); const r = cv.getBoundingClientRect(); if (e.ctrlKey || e.metaKey) zoomAt(e.deltaY < 0 ? 0.7 : 1 / 0.7, S.start + (e.clientX - r.left) * S.spp); else { S.start += Math.sign(e.deltaY || e.deltaX) * W() * S.spp * 0.15; clampView(); draw(); } }, { passive: false });
+  $('ae-scroll').oninput = e => { const maxStart = Math.max(0, len() - W() * S.spp); S.start = maxStart * e.target.value / 1000; draw(); };
+  cv.addEventListener('keydown', e => {
+    if (!S.chs) return; const k = e.key, ctrl = e.ctrlKey || e.metaKey; let used = true;
+    if (ctrl && k.toLowerCase() === 'z' && !e.shiftKey) undoRedo(true); else if (ctrl && (k.toLowerCase() === 'y' || (k.toLowerCase() === 'z' && e.shiftKey))) undoRedo(false);
+    else if (ctrl && k.toLowerCase() === 'x') doCut(); else if (ctrl && k.toLowerCase() === 'c') doCopy(); else if (ctrl && k.toLowerCase() === 'v') doPaste(e.shiftKey); else if (ctrl && k.toLowerCase() === 'a') { S.sel = [0, len()]; refreshAll(); }
+    else if (k === 'Delete' || k === 'Backspace') doDelete(); else if (k === ' ') play(); else if (k === '+' || k === '=') zoomAt(0.5); else if (k === '-') zoomAt(2);
+    else if (k === 'm' || k === 'M') addMarker(); else if (k === 'Home') { S.cursor = 0; S.sel = [0, 0]; S.start = 0; draw(); } else if (k === 'End') { S.cursor = len(); S.sel = [0, 0]; S.start = Math.max(0, len() - W() * S.spp); draw(); }
+    else if (k === 'ArrowLeft' || k === 'ArrowRight') { const step = Math.max(1, Math.round(S.spp * (ctrl ? 100 : 10))) * (k === 'ArrowLeft' ? -1 : 1), base = hasSel() && e.shiftKey ? (S.cursor === S.sel[0] ? S.sel[1] : S.sel[0]) : S.cursor, np = Math.max(0, Math.min(len(), (e.shiftKey ? S.cursor : S.cursor) + step));
+      if (e.shiftKey) { const anchor = hasSel() ? (S.cursor === S.sel[0] ? S.sel[1] : S.sel[0]) : S.cursor; S.sel = [Math.min(anchor, np), Math.max(anchor, np)]; S.cursor = np; if (S.sel[0] === S.sel[1]) S.sel = [0, 0]; } else { S.sel = [0, 0]; S.cursor = np; }
+      if (S.cursor < S.start || S.cursor > S.start + W() * S.spp) S.start = Math.max(0, S.cursor - W() * S.spp / 2); clampView(); draw(); syncButtons(); }
+    else used = false;
+    if (used) e.preventDefault(); e.stopPropagation();
+  });
+  function addMarker() { if (!S.chs) return; S.markers.push({ pos: S.cursor, label: 'Marker ' + (S.markers.length + 1) }); S.version += 0; refreshAll(); say('Marker added at ' + fmtT(S.cursor / S.sr) + '.'); }
+  $('ae-mk-add').onclick = addMarker; $('ae-mk-clear').onclick = () => { S.markers = []; refreshAll(); };
+  $('ae-mk-export').onclick = () => download(new Blob([S.markers.slice().sort((a, b) => a.pos - b.pos).map(m => (m.pos / S.sr).toFixed(6) + '\t' + (m.pos / S.sr).toFixed(6) + '\t' + m.label).join('\n') + '\n'], { type: 'text/plain' }), S.name + '-markers.txt');
+  $('ae-open').onclick = () => $('ae-file').click(); $('ae-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) void openFile(f); };
+  $('ae-undo').onclick = () => undoRedo(true); $('ae-redo').onclick = () => undoRedo(false);
+  $('ae-play').onclick = play; $('ae-stop').onclick = stopPlay; $('ae-cut').onclick = doCut; $('ae-copy').onclick = doCopy; $('ae-paste').onclick = () => doPaste(false); $('ae-mixpaste').onclick = () => doPaste(true);
+  $('ae-del').onclick = doDelete; $('ae-crop').onclick = doCrop; $('ae-dup').onclick = doDup; $('ae-sil').onclick = doSilence; $('ae-inssil').onclick = doInsSil; $('ae-all').onclick = () => { S.sel = [0, len()]; refreshAll(); };
+  $('ae-zin').onclick = () => zoomAt(0.5); $('ae-zout').onclick = () => zoomAt(2); $('ae-zfit').onclick = () => { S.spp = fitSpp(); S.start = 0; clampView(); draw(); };
+  $('ae-zsel').onclick = () => { if (hasSel()) { S.spp = Math.max(1 / 32, (S.sel[1] - S.sel[0]) / W()); S.start = S.sel[0]; clampView(); draw(); } }; $('ae-z1').onclick = () => { S.spp = 1 / 24; const c = hasSel() ? S.sel[0] : S.cursor; S.start = c - W() * S.spp / 2; clampView(); draw(); };
+  $('ae-view').onchange = draw; $('ae-save').onclick = saveWav; $('ae-an-run').onclick = analyze;
+  $('ae-fx').onchange = () => showFx($('ae-fx').value);
+  $('ae-preview').onclick = () => previewFx(false); $('ae-hear-orig').onclick = () => previewFx(true); $('ae-fx-cancel').onclick = cancelWorker;
+  $('ae-fx-apply').onclick = () => applyEffect(curId, { ...curParams });
+  $('ae-fx-learn').onclick = async () => { if (!hasSel()) { say('Select a quiet part that contains only the noise first.'); return; } const cps = S.chs.map(x => x.slice(S.sel[0], S.sel[1])); try { const r = await runWorker({ type: 'learn', sr: S.sr, chs: cps }, cps.map(x => x.buffer)); S.profile = r.profile; say('Noise learned from ' + fmtT((S.sel[1] - S.sel[0]) / S.sr) + '. Now select the sound to clean and press Apply.'); } catch (e) { say(e.cancelled ? 'Cancelled.' : e.message); } };
+  const chainText = () => S.chain.length ? S.chain.map(c => D.EFFECTS[c.id].name).join(' → ') : 'empty';
+  $('ae-fx-chain').onclick = () => { S.chain.push({ id: curId, params: { ...curParams } }); $('ae-chain-list').textContent = chainText(); syncButtons(); say('Added to the chain.'); };
+  $('ae-chain-clear').onclick = () => { S.chain = []; $('ae-chain-list').textContent = 'empty'; syncButtons(); };
+  $('ae-chain-run').onclick = async () => { for (const c of S.chain) { if (!await applyEffect(c.id, c.params)) return; } say('Chain applied (' + S.chain.length + ' steps).'); };
+  $('ae-preset-save').onclick = () => { const name = prompt('Name for this preset'); if (!name) return; const p = loadPresets(); p[name] = { ...curParams }; localStorage.setItem(presetKey(), JSON.stringify(p)); listPresets(); $('ae-preset').value = name; };
+  $('ae-preset-load').onclick = () => { const p = loadPresets()[$('ae-preset').value]; if (p) showFx(curId, { ...D.defaultsOf(curId), ...p }); };
+  $('ae-preset-del').onclick = () => { const p = loadPresets(); delete p[$('ae-preset').value]; localStorage.setItem(presetKey(), JSON.stringify(p)); listPresets(); };
+  const envCtl = { active: () => curId === 'envelope' && !!S.chs, range, view: () => ({ start: S.start, spp: S.spp, sr: S.sr, rulerH: 18, w: W(), h: $('ae-canvas').clientHeight }), getText: () => curParams.points || '', setText: t => { curParams.points = t; const inp = $('ae-params').querySelector('input[type=text]'); if (inp) inp.value = t; }, redraw: () => draw() };
+  globalThis.HmpAudioEnv?.install($('ae-canvas'), envCtl);
+  $('ae-rg-add').onclick = () => { if (!hasSel()) { say('Select a part first.'); return; } S.regions.push({ start: S.sel[0], end: S.sel[1], label: 'Region ' + (S.regions.length + 1) }); S.dirty = true; refreshAll(); say('Region added. It is saved inside the WAV file.'); };
+  $('ae-lp-set').onclick = () => { if (!hasSel()) { say('Select a part first.'); return; } S.loop = { start: S.sel[0], end: S.sel[1] }; S.dirty = true; refreshAll(); say('Loop set. It is saved inside the WAV file (for samplers).'); };
+  $('ae-lp-clear').onclick = () => { S.loop = null; S.regions = []; refreshAll(); };
+  $('ae-split').onclick = async () => {
+    if (!S.chs) return; const thr = Number(prompt('Split where the sound stays quieter than how many dB? (for example -50)', '-50')); if (!isFinite(thr)) return; const minMs = Number(prompt('...for at least how many milliseconds?', '800')); if (!isFinite(minMs) || minMs < 20) return;
+    const spans = D.findSilence(S.chs, D.dbToLin(Math.min(-10, Math.max(-90, thr))), Math.round(minMs * S.sr / 1000)); if (!spans.length) { say('No silences found, so nothing to split. Try a higher dB value or a shorter time.'); return; }
+    const cuts = [0, ...spans.map(([a, b]) => Math.round((a + b) / 2)), len()], files = []; for (let i = 0; i + 1 < cuts.length; i++) if (cuts[i + 1] - cuts[i] > S.sr * 0.3) { const blob = encodeWav(S.chs.map(x => x.subarray(cuts[i], cuts[i + 1])), S.sr, +$('ae-bits').value, $('ae-dither').checked ? ($('ae-dkind').value === 'shaped' ? 'shaped' : true) : false, null); files.push({ name: S.name.replace(/[\\/:*?"<>|]/g, '_') + '-part' + String(files.length + 1).padStart(3, '0') + '.wav', data: new Uint8Array(await blob.arrayBuffer()) }); }
+    download(D.zipStore(files), S.name + '-split.zip'); say('Saved ' + files.length + ' files in one zip.');
+  };
+  // generators
+  let genVals = {}, genKind = 'tone';
+  for (const [k, g] of Object.entries(D.GENERATORS)) $('ae-gen-kind').append(new Option(g.name, k));
+  function showGen() { genKind = $('ae-gen-kind').value; genVals = D.defaultsOf(genKind); paramControls($('ae-gen-params'), D.GENERATORS[genKind].params, genVals, () => { }); }
+  $('ae-gen-kind').onchange = showGen; showGen();
+  $('ae-gen-go').onclick = () => { const data = D.generate(genKind, S.sr || 48000, genVals, D.rng(Date.now() & 0xffff)); if (!S.chs) { load([data[0]], 48000, 'generated'); return; } const a = hasSel() ? S.sel[1] : S.cursor; replaceRange(a, a, S.chs.map((_, c) => data[Math.min(c, data.length - 1)])); S.sel = [a, a + data[0].length]; refreshAll(); say('Inserted ' + D.GENERATORS[genKind].name + '.'); };
+  // batch
+  $('ae-batch-files').onchange = async e => {
+    const files = [...e.target.files]; e.target.value = ''; if (!files.length || !S.chain.length) { say('Add effects to the chain first.'); return; } const out = $('ae-batch-out'); out.textContent = '';
+    for (const f of files) {
+      try { out.textContent += f.name + ': working…\n'; const r = await decodeFile(f); let chs = r.chs, sr = r.sr;
+        for (const step of S.chain) { const fx = D.EFFECTS[step.id]; if (fx.wholeFile && step.id === 'resample') { const rr = await runWorker({ type: 'run', effect: 'resample', params: step.params, sr, chs }, chs.map(x => x.buffer)); chs = rr.chs; sr = rr.sr; continue; }
+          const rr = await runWorker({ type: 'run', effect: step.id, params: step.params, sr, chs, profile: S.profile }, chs.map(x => x.buffer)); if (rr.chs) { const L = rr.length, tail = rr.chs[0].length - L; chs = rr.chs; } }
+        download(encodeWav(chs, sr, +$('ae-bits').value, $('ae-dither').checked), f.name.replace(/\.[^.]+$/, '') + '-processed.wav'); out.textContent += '  done\n'; }
+      catch (err) { out.textContent += '  skipped (' + (/very long/.test(err.message) ? err.message : 'could not be processed') + ')\n'; }
+    }
+  };
+
+  // ---------------------------------------------------------------- open/close
+  async function confirmClose() { return !S.dirty || confirm('You have unsaved changes in the audio editor. Close anyway?'); }
+  $('ae-close').onclick = async () => { if (await confirmClose()) dlg.close(); };
+  dlg.addEventListener('cancel', e => { if (S.dirty) { e.preventDefault(); void confirmClose().then(ok => { if (ok) dlg.close(); }); } });
+  dlg.addEventListener('close', () => { stopPlay(); cancelWorker(); if (!S.onApply) { /* keep standalone session for reopen */ } });
+  $('ae-apply-clip').onclick = async () => { if (!S.onApply || !dlg.open || !S.chs) return; const blob = encodeWav(S.chs, S.sr, 32, false, null); say('Sending to the video editor…'); try { await S.onApply(new File([blob], S.name + '-edited.wav', { type: 'audio/wav' })); S.dirty = false; dlg.close(); } catch (e) { say('Could not send the sound to the video editor.'); } };
+  window.addEventListener('resize', () => { if (dlg.open) refreshAll(); }); window.addEventListener('beforeunload', e => { if (dlg.open && S.dirty) e.preventDefault(); });
+  buildFxSelect(); showFx('amplify');
+
+  globalThis.hmpTools?.register('audio-editor', { open() { refreshAll(); }, close() { stopPlay(); cancelWorker(); } });
+  // test / integration surface
+  globalThis.hmpAudioEdit = {
+    open(o) { if (!dlg.open) dlg.showModal(); if (o?.channels) load(o.channels, o.sampleRate, o.name, { onApply: o.onApply }); refreshAll(); },
+    decodeFile, state: S, refresh: refreshAll, encodeWav, applyEffect, replaceRange, undoRedo, runWorker, analyze, draw,
+  };
+  function load0() { }
+  void load0;
+})();

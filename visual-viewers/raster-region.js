@@ -9,6 +9,26 @@ const add=(a,b)=>{ok(integer(a)&&integer(b)&&integer(a+b),'Image offset overflow
 const mul=(a,b)=>{ok(integer(a)&&integer(b)&&integer(a*b),'Image size overflow');return a*b};
 // Fixed 1.125 MiB WASM heap. Embedded to work on file:// and HTTP without another request.
 let lzwKernel;
+// Optional shared WASM kernel (hmp-raster-kernel.c: inflate, PackBits, predictor, box filter). Any failure keeps the JavaScript paths.
+const RBASE=g.document?.currentScript?.src||'';let RK=null,rkTried=false,fastHits=0;
+async function rasterWasm(){if(rkTried)return;rkTried=true;try{if(!g.HMPRasterWasm){if(typeof importScripts==='function')importScripts('./hmp-raster-wasm.js');else if(RBASE)await new Promise((res,rej)=>{const s=document.createElement('script');s.src=new URL('./hmp-raster-wasm.js',RBASE).href;s.onload=res;s.onerror=rej;document.head.append(s)})}await g.HMPRasterWasm?.ready(2);RK=g.HMPRasterWasm?.get()?g.HMPRasterWasm:null}catch{RK=null}}
+function inflateSync(K,b,expected){const x=K.x;if(b.length>K.inCap||expected>K.scrCap)return null;x.inf_reset(0);K.u8.set(b,K.in);x.inf_commit(b.length);let o=0;
+ for(;;){const r=x.inf_run(1);if(r<0)return null;if(r>0){if(o+r>expected)return null;const f=K.out+x.inf_base();K.u8.copyWithin(K.scrB+o,f,f+r);o+=r}if(x.inf_done())break;if(r===0)return null}
+ return o===expected?o:null}
+// One TIFF block through the kernel (deflate / PackBits, optional predictor). Falls back to the original iterator on any doubt.
+async function* tiffFast(src,p,n,expected,comp,pred,bits,ch,rowBytes,le,signal,slow){
+ const K=RK&&RK.get();
+ if(K){const b=await range(src,p,n,signal);signal?.throwIfAborted();let ok2=false;
+  if(comp===32773){if(n<=K.scrCap){K.u8.set(b,K.scrA);ok2=K.x.packbits(K.scrA,n,K.scrB,expected)===expected}}
+  else ok2=inflateSync(K,b,expected)!==null;
+  if(ok2&&pred===2)ok2=K.x.tiff_predict(K.scrB,rowBytes,expected,ch,bits/8,le?1:0)===0;
+  if(ok2){fastHits++;yield K.u8.slice(K.scrB,K.scrB+expected);return}}
+ yield* slow()}
+async function* packFast(src,p,n,expected,signal){
+ const K=RK&&RK.get();
+ if(K&&n<=K.scrCap&&expected<=K.scrCap){const b=await range(src,p,n,signal);signal?.throwIfAborted();K.u8.set(b,K.scrA);
+  if(K.x.packbits(K.scrA,n,K.scrB,expected)===expected){fastHits++;yield K.u8.slice(K.scrB,K.scrB+expected);return}}
+ yield* unpack(src,p,n,'pack',signal)}
 function getLzwKernel(){if(lzwKernel!==undefined)return lzwKernel;try{const b=Uint8Array.from(atob("AGFzbQEAAAABDQJgAAF/YAR/f39/AX8DBAMAAAEFBAEBEhIGCQF/AUGQiMUACwcsBAZtZW1vcnkCAAlpbnB1dF9wdHIAAApvdXRwdXRfcHRyAAEGZGVjb2RlAAIKkwgDCABBgIiAgAALCABBgIiggAAL/gcBDn9BfyEEAkAgAEGAgCBLDQAgAUGAgCBLDQACQCACRQ0AIAIgAUsNASABIAJwIQUgA0UNASAFDQEgAiADcA0BC0EJIQRBACEFQQAhBkEAIQdBACEIQYICIQlBACEKQX8hCwNAIAshDCAJIQ0gCCAEIg5JIQQCQCAIIA5PDQAgBSAATw0AA0AgB0EIdCAFQYCIgIAAai0AAHIhByAFQQFqIQUgCEEIaiIIIA5JIQQgCCAOTw0BIAUgAEkNAAsLAkAgBA0AQX8hC0GCAiEJQQkhBCAHIAggDmsiCHZBfyAOdEF/cyIPcSIQQYACRg0BIBBBgQJGDQBBfiEEIBAgDUsNAgJAIAxBf0oNACAQIA1GDQMLQQAhCSAQIQQCQCAQIA1HDQBBACAKOgCAiMCAAEEBIQkgDCEECwJAAkAgBEGCAk8NACAEIQoMAQsgBCEKA0BBfSEEIAogDU8NBCAJQf8fSw0EIAlBgIjAgABqIApBkKjAgABqLQAAOgAAIAlBAWohCSAKQQF0QZDIwIAAai8BACIKQYECSw0ACwsCQCAKQf8BTQ0AQXwPCyAJQYCIwIAAaiAKOgAAAkAgCSABIAZrSQ0AQXsPCwJAIAlBAWoiEUEDcSILRQ0AIAkhBANAIAZBgIiggABqIARBgIjAgABqLQAAOgAAIARBf2ohBCAGQQFqIQYgC0F/aiILDQALIARBAWohEQsCQCAJQQNJDQAgEUH8h8CAAGohBEEAIQtBACARayERA0AgBiALaiIJQYCIoIAAaiAEQQNqLQAAOgAAIAlBgYiggABqIARBAmotAAA6AAAgCUGCiKCAAGogBEEBai0AADoAACAJQYOIoIAAaiAELQAAOgAAIARBfGohBCARIAtBBGoiC2oNAAsgBiALaiEGCyAOIQQgDSEJIBAhCyAMQQBIDQEgDiEEIA0hCSAQIQsgDUH/H0sNASANQZCowIAAaiAKOgAAIA1BAXRBkMjAgABqIAw7AQAgDiAOQQxJIA1BAWoiCSAPRnFqIQQgECELDAELC0F6IAYgASAGRyIFGyEEIAJFDQAgBQ0AAkAgAQ0AQQAPCwJAIAIgA00NAEGAiKCAACADayEGIANBAWohDSACIANrQQFxIQlBACEEIAJBf2ogA0YhCwNAIAMhBQJAIAlFDQAgBEGAiKCAAGoiBSADaiIIIAUtAAAgCC0AAGo6AAAgDSEFCwJAIAsNACAGIARqIQADQCAEIAVqIghBgIiggABqIg4gACAFaiIHLQAAIA4tAABqOgAAIAhBgYiggABqIgggB0EBai0AACAILQAAajoAACACIAVBAmoiBUcNAAsLIAQgAmoiBCABSQ0ACwsgASEECyAECw=="),c=>c.charCodeAt(0));lzwKernel=new WebAssembly.Instance(new WebAssembly.Module(b)).exports}catch{lzwKernel=null}return lzwKernel}
 async function* lzwFast(src,p,n,expected,row,channels,signal){const k=getLzwKernel();const b=await range(src,p,n,signal);signal?.throwIfAborted();const mem=new Uint8Array(k.memory.buffer);mem.set(b,k.input_ptr());const result=k.decode(n,expected,row,channels);ok(result===expected,'Invalid TIFF LZW block ('+result+')');yield mem.slice(k.output_ptr(),k.output_ptr()+expected)}
 function source(file,life){return {size:file.size,async read(p,n,signal){life?.throwIfAborted();signal?.throwIfAborted();ok(integer(p)&&integer(n)&&n<=BLOCK&&add(p,n)<=file.size,'Image read out of range');const b=new Uint8Array(await file.slice(p,p+n).arrayBuffer());ok(b.length===n,'Truncated image');life?.throwIfAborted();signal?.throwIfAborted();return b}}}
@@ -114,7 +134,7 @@ async function photoshopResources(src,p,n,signal){let thumbnail=null,icc=null,at
  at=payload+z+(z&1)
  }return {thumbnail,icc}}
 function validThumbnail(t,w,h,orient=1){return orient===1&&t&&Math.abs(t.width/t.height-w/h)<=Math.max(2/t.height,0.02*w/h)?t:null}
-async function openPSD(file,life){const src=source(file,life),h=dv(await src.read(0,26)),version=h.getUint16(4),psb=version===2;
+async function openPSD(file,life){await rasterWasm();const src=source(file,life),h=dv(await src.read(0,26)),version=h.getUint16(4),psb=version===2;
  ok(h.getUint32(0)===0x38425053&&(version===1||psb),'Invalid PSD/PSB header');const channels=h.getUint16(12),height=h.getUint32(14),width=h.getUint32(18),depth=h.getUint16(22),mode=h.getUint16(24),baseChannels=({0:1,1:1,2:1,3:3,4:4,8:1})[mode];
  ok(width>0&&height>0&&width<=(psb?300000:30000)&&height<=(psb?300000:30000)&&channels>=baseChannels&&channels<=56&&[1,8,16,32].includes(depth)&&baseChannels&&((depth===1)===(mode===0))&&(mode!==2||depth===8),'Unsupported PSD dimensions, bit depth or color mode');
  let p=26,palette=null,alpha=false,icc=null,thumbnail=null;for(let s=0;s<3;s++){const nlen=psb&&s===2?8:4,v=dv(await src.read(p,nlen));const n=nlen===8?safe(v.getBigUint64(0)):v.getUint32(0);p=add(p,nlen);ok(add(p,n)<=src.size,'PSD section outside file');
@@ -137,7 +157,7 @@ async function openPSD(file,life){const src=source(file,life),h=dv(await src.rea
  let zip=null;
  async function row(c,y,signal){const i=c*height+y;
   if(compression===0)return range(src,p+i*rowBytes,rowBytes,signal);
-  if(compression===1){const [at,n]=await rowLocation(i,signal);const b=await store.get('r'+i,rowBytes,()=>unpack(src,at,n,'pack',signal),signal);return range(b,0,rowBytes,signal)}
+  if(compression===1){const [at,n]=await rowLocation(i,signal);const b=await store.get('r'+i,rowBytes,()=>packFast(src,at,n,rowBytes,signal),signal);return range(b,0,rowBytes,signal)}
   zip??=await store.get('zip',expected,()=>inflate(src,p,src.size-p,signal),signal);const b=await range(zip,i*rowBytes,rowBytes,signal);if(compression===2)return b;
   const a=b.slice(),v=dv(a);if(depth===8){for(let k=1;k<a.length;k++)a[k]+=a[k-1]}else if(depth===16){for(let k=2;k<a.length;k+=2)v.setUint16(k,(v.getUint16(k)+v.getUint16(k-2))&65535)}else if(depth===32){for(let k=1;k<a.length;k++)a[k]+=a[k-1];const out=new Uint8Array(a.length);for(let k=0;k<width;k++)for(let j=0;j<4;j++)out[k*4+j]=a[j*width+k];return out}else throw Error('ZIP prediction with bitmap PSD unsupported');return a
  }
@@ -147,7 +167,7 @@ async function openPSD(file,life){const src=source(file,life),h=dv(await src.rea
  }
  return {width,height,format:psb?'PSB':'PSD',compression,warnings,thumbnail:validThumbnail(thumbnail,width,height),colorManaged:!!transform,render:renderer(width,height,rowSamples,transform),close:()=>store.close(),stats:()=>store.stats()};
 }
-async function openTIFF(file,life){const src=source(file,life),h=dv(await src.read(0,Math.min(16,file.size))),le=h.getUint16(0)===0x4949;ok(le||h.getUint16(0)===0x4d4d,'Invalid TIFF byte order');const magic=h.getUint16(2,le),big=magic===43;ok(big||magic===42,'Invalid TIFF magic');if(big)ok(h.getUint16(4,le)===8&&h.getUint16(6,le)===0,'Invalid BigTIFF offsets');
+async function openTIFF(file,life){await rasterWasm();const src=source(file,life),h=dv(await src.read(0,Math.min(16,file.size))),le=h.getUint16(0)===0x4949;ok(le||h.getUint16(0)===0x4d4d,'Invalid TIFF byte order');const magic=h.getUint16(2,le),big=magic===43;ok(big||magic===42,'Invalid TIFF magic');if(big)ok(h.getUint16(4,le)===8&&h.getUint16(6,le)===0,'Invalid BigTIFF offsets');
  const offset=(v,p)=>big?safe(v.getBigUint64(p,le)):v.getUint32(p,le),head=big?8:2,es=big?20:12,inline=big?8:4,types={1:1,3:2,4:4,7:1,16:8,18:8};let pos=offset(h,big?8:4);
  // Store only tags needed by this decoder, even if the IFD contains huge private metadata.
  const needed=new Set([256,257,258,259,262,266,273,274,277,278,279,284,317,320,322,323,324,325,338,339,34377,34675]),tags=new Map(),tableCache=new Map();
@@ -164,7 +184,7 @@ async function openTIFF(file,life){const src=source(file,life),h=dv(await src.re
  const store=storage(life);let palette=null;if(photo===3){const n=2**bits;palette=new Uint8Array(n*3);for(let i=0;i<palette.length;i++)palette[i]=Math.round(await val(320,i)/257)}
  async function block(idx,ty,signal){const p=await val(offsetTag,idx,undefined,signal),n=await val(countTag,idx,undefined,signal),rows=tiled?th:Math.min(th,height-ty*th),expected=mul(rowBytes,rows);ok(integer(p)&&integer(n)&&add(p,n)<=src.size,'TIFF block outside file');
   if(compression===1&&pred===1){ok(n>=expected,'Truncated raw TIFF block');return {size:expected,read:(o,k,s)=>{ok(add(o,k)<=expected,'Raw TIFF range');return src.read(p+o,k,s)}}}
-  return store.get('t'+idx,expected,()=>{if(compression===5&&n<=512*1024&&expected<=512*1024&&(pred===1||bits===8)&&getLzwKernel())return lzwFast(src,p,n,expected,pred===2?rowBytes:0,blockChannels,signal);let it=compression===1?(async function*(){for(let i=0;i<expected;i+=BLOCK)yield await src.read(p+i,Math.min(BLOCK,expected-i),signal)})():compression===5?unpack(src,p,n,'lzw',signal):compression===32773?unpack(src,p,n,'pack',signal):inflate(src,p,n,signal);if(pred===2)it=predictor(it,bits/8,blockChannels,rowBytes,le,signal);return it},signal)
+  return store.get('t'+idx,expected,()=>{if(compression===5&&n<=512*1024&&expected<=512*1024&&(pred===1||bits===8)&&getLzwKernel())return lzwFast(src,p,n,expected,pred===2?rowBytes:0,blockChannels,signal);const slow=()=>{let it=compression===1?(async function*(){for(let i=0;i<expected;i+=BLOCK)yield await src.read(p+i,Math.min(BLOCK,expected-i),signal)})():compression===5?unpack(src,p,n,'lzw',signal):compression===32773?unpack(src,p,n,'pack',signal):inflate(src,p,n,signal);if(pred===2)it=predictor(it,bits/8,blockChannels,rowBytes,le,signal);return it};if(RK&&n<=512*1024&&expected<=512*1024&&(compression===8||compression===32946||compression===32773)&&(pred===1||pred===2))return tiffFast(src,p,n,expected,compression,pred,bits,blockChannels,rowBytes,le,signal,slow);return slow()},signal)
  }
  // One bounded sample row at a time. Each tile is visited once per row in source order.
  async function rowSamples(y,xs,out,signal){const flip=orient===2||orient===3,yy=orient===3||orient===4?height-1-y:y;let xx=xs;if(flip){xx=new Int32Array(xs.length);for(let i=0;i<xs.length;i++)xx[i]=width-1-xs[xs.length-1-i]}
@@ -189,18 +209,23 @@ async function openTIFF(file,life){const src=source(file,life),h=dv(await src.re
   if(right<=left||(right-left)*3>BLOCK)return sampled(rect,signal);
   const out=new Uint8ClampedArray(cols*rows*4),starts=new Int32Array(cols),ends=new Int32Array(cols),lWeights=new Float64Array(cols),rWeights=new Float64Array(cols),coverage=new Float64Array(cols);
   for(let i=0;i<cols;i++){const a=Math.max(0,x+i*dx),b=Math.min(width,x+(i+1)*dx);if(b<=a)continue;const first=Math.floor(a),last=Math.ceil(b)-1;starts[i]=first-left;ends[i]=last-left;coverage[i]=b-a;lWeights[i]=Math.min(b,first+1)-a;rWeights[i]=b-last}
-  const line=new Float64Array(cols*3),sums=new Float64Array(cols*3);let prevY=-1;
+  const wk=RK&&cols<=4096?RK.create():null;let LP=0,SP=0,SA=0,EA=0,WA=0,RA=0,CA=0;
+  if(wk){const al=v=>(v+7)&~7;SA=wk.scrB;EA=al(SA+4*cols);WA=al(EA+4*cols);RA=WA+8*cols;CA=RA+8*cols;LP=CA+8*cols;SP=LP+24*cols;
+   wk.u8.set(new Uint8Array(starts.buffer),SA);wk.u8.set(new Uint8Array(ends.buffer),EA);wk.u8.set(new Uint8Array(lWeights.buffer),WA);wk.u8.set(new Uint8Array(rWeights.buffer),RA);wk.u8.set(new Uint8Array(coverage.buffer),CA)}
+  const line=wk?new Float64Array(wk.mem.buffer,LP,cols*3):new Float64Array(cols*3),sums=wk?new Float64Array(wk.mem.buffer,SP,cols*3):new Float64Array(cols*3);let prevY=-1;
   async function horizontal(iy){if(iy===prevY)return;const ty=Math.floor(iy/th),b=await block(ty,ty,signal);let raw=await b.read((iy-ty*th)*rowBytes+left*3,(right-left)*3,signal);
-   if(transform&&colorSpace==='srgb'){raw=raw.slice();transform(raw,3)}line.fill(0);
+   if(transform&&colorSpace==='srgb'){raw=raw.slice();transform(raw,3)}
+   if(wk){wk.u8.set(raw,wk.scrA);wk.x.box_h(wk.scrA,cols,SA,EA,WA,RA,CA,LP);prevY=iy;return}
+   line.fill(0);
    for(let i=0;i<cols;i++){if(!coverage[i])continue;const lo=starts[i]*3,hi=ends[i]*3,j=i*3;if(lo===hi){const a=coverage[i];line[j]=raw[lo]*a;line[j+1]=raw[lo+1]*a;line[j+2]=raw[lo+2]*a;continue}
     const a=lWeights[i],b=rWeights[i];let r=raw[lo]*a+raw[hi]*b,g=raw[lo+1]*a+raw[hi+1]*b,bl=raw[lo+2]*a+raw[hi+2]*b;for(let k=lo+3;k<hi;k+=3){r+=raw[k];g+=raw[k+1];bl+=raw[k+2]}line[j]=r;line[j+1]=g;line[j+2]=bl;
    }prevY=iy;
   }
-  for(let j=0;j<rows;j++){signal?.throwIfAborted();const a=Math.max(0,y+j*dy),b=Math.min(height,y+(j+1)*dy);if(b<=a)continue;sums.fill(0);for(let iy=Math.floor(a);iy<Math.ceil(b);iy++){await horizontal(iy);const weight=Math.min(b,iy+1)-Math.max(a,iy);for(let k=0;k<line.length;k++)sums[k]+=line[k]*weight}
+  for(let j=0;j<rows;j++){signal?.throwIfAborted();const a=Math.max(0,y+j*dy),b=Math.min(height,y+(j+1)*dy);if(b<=a)continue;sums.fill(0);for(let iy=Math.floor(a);iy<Math.ceil(b);iy++){await horizontal(iy);const weight=Math.min(b,iy+1)-Math.max(a,iy);if(wk)wk.x.acc_row(SP,LP,weight,line.length);else for(let k=0;k<line.length;k++)sums[k]+=line[k]*weight}
    for(let i=0;i<cols;i++){const area=coverage[i]*(b-a);if(!area)continue;const q=(j*cols+i)*4,k=i*3;out[q]=byte(sums[k]/area);out[q+1]=byte(sums[k+1]/area);out[q+2]=byte(sums[k+2]/area);out[q+3]=byte(255*area/(dx*dy))}
   }return out;
  }
- return {width,height,big,format:big?'BigTIFF':'TIFF',tiled,compression,warnings,thumbnail:validThumbnail(thumbnail,width,height,orient),colorManaged:!!transform,render,close:()=>store.close(),stats:()=>store.stats()};
+ return {width,height,big,format:big?'BigTIFF':'TIFF',tiled,compression,warnings,thumbnail:validThumbnail(thumbnail,width,height,orient),colorManaged:!!transform,render,close:()=>store.close(),stats:()=>({...store.stats(),wasmBlocks:fastHits})};
 }
 g.HMPRasterRegion={openPSD,openTIFF};g.HMPViewportTIFF={open:openTIFF};g.hmpPsd={open:openPSD};
 })(globalThis);

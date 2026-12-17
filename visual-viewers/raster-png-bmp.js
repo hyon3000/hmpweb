@@ -10,7 +10,12 @@ const dv=b=>new DataView(b.buffer,b.byteOffset,b.byteLength);
 const fail=m=>{throw Object.assign(Error(m),{friendly:true})};
 const ascii=(b,o)=>String.fromCharCode(b[o],b[o+1],b[o+2],b[o+3]);
 const CRC=Uint32Array.from({length:256},(_,i)=>{let c=i;for(let j=0;j<8;j++)c=(c&1)?0xedb88320^(c>>>1):c>>>1;return c>>>0});
-const crcOf=(c,a)=>{for(let i=0;i<a.length;i++)c=CRC[(c^a[i])&255]^(c>>>8);return c};
+const BASE=g.document?.currentScript?.src||'';
+// Optional WASM kernel (hmp-raster-kernel.c): inflate, CRC-32 and PNG unfilter. Any failure keeps the JavaScript code below.
+async function wasmKernel(){try{if(!g.HMPRasterWasm){if(typeof importScripts==='function')importScripts('./hmp-raster-wasm.js');else if(BASE)await new Promise((res,rej)=>{const s=document.createElement('script');s.src=new URL('./hmp-raster-wasm.js',BASE).href;s.onload=res;s.onerror=rej;document.head.append(s)})}await g.HMPRasterWasm?.ready(3);return g.HMPRasterWasm?.get()?g.HMPRasterWasm:null}catch{return null}}
+let WK=null;
+const crcJs=(c,a)=>{for(let i=0;i<a.length;i++)c=CRC[(c^a[i])&255]^(c>>>8);return c};
+const crcOf=(c,a)=>{if(WK&&a.length>=64){let o=0;while(o<a.length){const m=Math.min(a.length-o,WK.scrCap);WK.u8.set(a.subarray(o,o+m),WK.scrA);c=WK.x.crc32(c,WK.scrA,m);o+=m}return c}return crcJs(c,a)};
 // Exactly n bytes from the file. A range past the end reads as zeros (truncated files stay viewable).
 async function bytes(file,off,n,signal){signal?.throwIfAborted();const out=new Uint8Array(n);let o=0;
  while(o<n&&off+o<file.size){const m=Math.min(MiB,n-o,file.size-off-o);out.set(new Uint8Array(await file.slice(off+o,off+o+m).arrayBuffer()),o);o+=m}
@@ -137,6 +142,12 @@ function inflater(){
   return op-base}
  return {run,feed(piece){inp=piece;ip=0},get done(){return done},get base(){return base},buf};
 }
+// Same interface as inflater(), running in a private WASM instance (own heap): ~10-30x faster, identical output.
+function wasmInflater(K){const x=K.x;x.inf_reset(0);let fin=false;const buf=K.u8.subarray(K.out,K.out+295424);
+ return {run(){const n=x.inf_run(fin?1:0);if(n===-1)throw Error('corrupt DEFLATE data');return n<0?0:n},
+  feed(piece){for(let o=0;o<piece.length;o+=K.inCap){const q=piece.subarray(o,o+K.inCap),L=x.inf_prepare();K.u8.set(q,K.in+L);x.inf_commit(L+q.length)}},
+  end(){fin=true;const L=x.inf_prepare();x.inf_commit(L)},
+  get done(){return x.inf_done()===1},get base(){return x.inf_base()},buf}}
 // Reads the header, walks pre-IDAT chunks for palette and transparency, then inflates the IDAT data.
 async function decodePNG(sess,signal){
  const {file,P,layout,ch,depth}=sess,bpp=Math.max(1,Math.ceil(ch*depth/8));
@@ -161,12 +172,21 @@ async function decodePNG(sess,signal){
    if(dv(await bytes(file,q+8+n,4,signal)).getUint32(0)!==((c^0xffffffff)>>>0))fail('The picture data in this PNG is damaged');
    run++;q+=12+n}
   if(!run)fail('This PNG has no image data')}
- const it=idat(),inf=inflater();
- let hb=0,have=0,hp=0;
- async function more(){for(;;){const n=inf.run();if(n>0){hb=inf.base;have=n;hp=0;return true}if(inf.done)return false;const v=await it.next();if(v.done)return false;inf.feed(v.value)}}
+ const it=idat();let K=null,inf;
+ if(sess.wasm){K=g.HMPRasterWasm.create();if(K&&K.x.inf_reset&&layout.every(L=>L.rb+1<=K.rowCap))inf=wasmInflater(K);else K=null}
+ if(!inf)inf=inflater();
+ sess.usedWasm=!!K;sess.simd=!!K?.simd;
+ let hb=0,have=0,hp=0,ended=false;
+ async function more(){for(;;){const n=inf.run();if(n>0){hb=inf.base;have=n;hp=0;return true}if(inf.done||ended)return false;const v=await it.next();if(v.done){if(inf.end){inf.end();ended=true;continue}return false}inf.feed(v.value)}}
  async function fill(out){let o=0;while(o<out.length){signal?.throwIfAborted();if(hp>=have&&!await more())return false;const m=Math.min(out.length-o,have-hp);out.set(inf.buf.subarray(hb+hp,hb+hp+m),o);o+=m;hp+=m}return true}
  try{
   for(const L of layout){if(!L.pw||!L.ph)continue;
+   if(K){const rb=L.rb;K.u8.fill(0,K.rowA,K.rowA+rb+1);K.u8.fill(0,K.rowB,K.rowB+rb+1);
+    for(let i=0;i<L.ph;i++){const cur=(i&1)?K.rowB:K.rowA,pv=(i&1)?K.rowA:K.rowB,line=K.u8.subarray(cur,cur+rb+1);
+     if(!await fill(line))fail('The picture data in this PNG is cut short');
+     if(K.x.png_unfilter(cur+1,pv+1,rb,bpp,line[0])<0)fail('This PNG uses an unknown row filter');
+     await sess.emit(L,i,line.subarray(1));sess.rows++}
+    continue}
    const prev=new Uint8Array(L.rb),line=new Uint8Array(L.rb+1);
    for(let i=0;i<L.ph;i++){
     if(!await fill(line))fail('The picture data in this PNG is cut short');
@@ -288,7 +308,7 @@ async function open(file,signal){
  const a=await bytes(file,0,8,signal);
  let sess,kind;
  if(a[0]===66&&a[1]===77){kind='bmp';sess=await openBMP(file,signal)}
- else if(a[0]===137&&a[1]===80&&a[2]===78&&a[3]===71){kind='png';sess=await openPNG(file,a,signal)}
+ else if(a[0]===137&&a[1]===80&&a[2]===78&&a[3]===71){kind='png';WK=await wasmKernel();sess=await openPNG(file,a,signal);sess.wasm=!!WK;WK=WK?WK.get():null}
  else fail('This picture format is not supported by the bounded viewer');
  const warnings=[];let closed=false;const ac=new AbortController();
  const onAbort=()=>ac.abort(signal?.reason);if(signal){if(signal.aborted)onAbort();else signal.addEventListener('abort',onAbort,{once:true})}
@@ -307,7 +327,7 @@ async function open(file,signal){
  const ready=decode().catch(e=>{if(e?.name!=='AbortError')sess.failure=friendly(e)});
  if(kind==='bmp'&&!sess.bmp.rle&&(sess.bmp.off+sess.bmp.stride*sess.bmp.h>file.size))warnings.push('The picture data is shorter than its header says: missing rows are shown blank');
  const info={width:sess.w,height:sess.h,kind,format:kind==='png'?'PNG':'BMP',warnings,thumbnail:null,tiled:false,colorManaged:false,
-  stats:()=>({mode:sess.grid?'preview':sess.store?'store':'direct',rows:sess.rows})};
+  stats:()=>({mode:sess.grid?'preview':sess.store?'store':'direct',rows:sess.rows,wasm:sess.usedWasm?(sess.simd?'simd':'scalar'):'js'})};
  info.render=async(r,abort)=>{
   checkRect(r);if(closed)fail('This picture was closed');
   await ready;if(sess.failure)throw friendly(sess.failure);

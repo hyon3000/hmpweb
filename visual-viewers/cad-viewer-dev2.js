@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const assets=new URL('./cad-assets/',document.currentScript.src);
-const pagedSvgUrl=new URL('svg-paged.mjs',document.currentScript.src);
+const pagedSvgUrl=new URL('svg-paged.mjs?v=197',document.currentScript.src);
 const moduleUrl=new URL('cadview/cadview.js',assets);
 const registry=globalThis.hmpVisualViewers??=new Map();
 const clampPx=x=>Number.isFinite(Number(x))?Math.max(0,Math.min(100,Number(x))):0;
