@@ -38,7 +38,7 @@ Files are recognized by extension. Other extensions in the same families may als
 | Images | tif/tiff (incl. BigTIFF), psd, psb, png, bmp, gif, webp (incl. animated), jpg/jpeg | No size cap; tiled, bounded-memory or disk-backed loading (see [Huge images](#huge-images)) | Viewer |
 | PDF | pdf | PDF.js 6.5 viewer (bundled) | Viewer |
 | Word | docx, docm, dotx; doc, dot (legacy) | HMP page renderer; legacy files via a preview worker | Viewer, partial layout |
-| Spreadsheets | xlsx, xlsm, xltx; xls, xlt (legacy); ods, ots, fods | HMP sheet renderer | Viewer, partial |
+| Spreadsheets | xlsx, xlsm, xltx; xls, xlt (legacy); ods, ots, fods | HMP sheet grid: spreadsheet-style view with column letters and row numbers, windowed (only visible cells are read); sheet tabs | Viewer, partial |
 | Slides | pptx, pptm, ppsx; ppt, pps (legacy); odp, otp, fodp | HMP slide renderer | Viewer, partial |
 | OpenDocument text | odt, ott, fodt | HMP page renderer | Viewer, partial |
 | Hangul | hwp, hwpx | rHWP renderer (WebAssembly); HWPX window for large files | Viewer, not original layout |
@@ -47,7 +47,7 @@ Files are recognized by extension. Other extensions in the same families may als
 | Vector | svg; ai, eps (legacy Illustrator, PostScript based) | HMP 2D viewer; paged for huge SVG. PDF-compatible AI opens through the PDF reader | Viewer |
 | KiCad and Gerber | kicad_sch, sch, kicad_pcb, kicad_sym, lib, gbr, ger, gtl, gbl, gts, gbs, gto, gbo, gm1, g2, g3, drl, xln | In-browser KiCad parser and viewer; symbol libraries load with a schematic | Viewer |
 | Plain text and configuration | txt, text, log, nfo, readme, json, jsonl, xml, yaml/yml, toml, ini, cfg/conf, diff/patch, sql, tex, css, bat, ps1, dockerfile, make, gitignore and about 150 more | HMP text viewer: read in sequential bounded pages, no whole-file DOM; encoding detected (UTF-8, UTF-16, legacy code pages) | Viewer |
-| Tables as text | csv, tsv | HMP table viewer: rows read in bounded pages (UTF-8 and legacy code pages) | Viewer |
+| Tables as text | csv, tsv | HMP sheet grid: spreadsheet-style view with column letters and row numbers, windowed with a sparse row index (huge files stay flat in memory) | Viewer |
 | Markdown | md, markdown, mdown, mkd, mkdn | HMP Markdown reader (own CommonMark/GFM subset, DOM only; windowed above 5 MB); relative images and links resolve from the opened folder | Viewer |
 | HTML | html, htm, xhtml | Shown by the browser in a sandboxed iframe, like a normal page; not memory-bounded | Viewer |
 | Source code | py, js/mjs/ts/tsx, java, c/h/cpp/hpp, cs, go, rs, php, kt, swift, rb, r, sh/bash/zsh, asm and more | HMP code viewer: windowed rendering with syntax highlighting, for very long files too | Viewer |
@@ -286,6 +286,7 @@ Keep the GPL texts with any copy of HMP, and provide the corresponding source or
 | [pako](https://github.com/nodeca/pako) 1.0.11 | Decompression | MIT and zlib |
 | Bravura (Steinberg), `assets/fonts/` | Score music font | SIL OFL 1.1 |
 | Liberation Sans (PDF.js standard fonts) | PDF fallback font | GPL-2.0 with font exception |
+| fast-formula-parser (spreadsheet formulas) | Formula results in the spreadsheet grid | MIT; bundled Apache-2.0 and MIT parts ([MIT](licenses/fast-formula-parser-bundle-MIT.txt), [Apache-2.0](licenses/fast-formula-parser-bundle-Apache-2.0.txt)) |
 | General MIDI SoundFont `assets/gm.sf2` (TimGM6mb, Tim Brechbill) | Default sound | GPL-2.0 ([assets/TimGM6mb-LICENSE.txt](assets/TimGM6mb-LICENSE.txt)) |
 
 **SoundFont:** the default bank, in the production page as well as the development page, is TimGM6mb (GPL-2.0, `assets/gm.sf2`), a separate data asset that keeps its own license; keep its license file with any copy.

@@ -7,7 +7,7 @@ export async function mountCachedPages(file,container,{signal,openPages,label='P
  let closed=false,busy=false,frame=0,queue=[],wanted=new Set(),current=1;const live=new Map(),failed=new Map(),slots=[];const MAX=5;
  root.hmpPrintSource={count:doc.count,current:()=>current,render:async n=>(await doc.render(n)).canvas};
  for(let n=1;n<=doc.count;n++){const el=document.createElement('div'),dims=doc.dimensions?.[n-1]??doc;el.dataset.hmpPage=String(n);el.dataset.live='false';el.style.cssText=`position:relative;flex:none;width:min(100%,${dims.width}px);aspect-ratio:${dims.width}/${dims.height};background:white;display:flex;align-items:center;justify-content:center;overflow:hidden;color:#666`;el.textContent=label+' '+n;column.append(el);slots.push(el)}
- function release(n){const r=live.get(n);if(r){r.canvas.width=r.canvas.height=1;live.delete(n)}const el=slots[n-1];el.dataset.live='false';el.textContent=failed.has(n)?`${label} ${n}: ${failed.get(n)}`:`${label} ${n}`}
+ function release(n){const r=live.get(n);if(r){r.textLayer?.destroy();r.canvas.width=r.canvas.height=1;live.delete(n)}const el=slots[n-1];el.dataset.live='false';el.textContent=failed.has(n)?`${label} ${n}: ${failed.get(n)}`:`${label} ${n}`}
  function updateLabel(){const r=live.get(current);status.textContent=`${label} ${current}/${doc.count} · ${layoutLabel}${r?.warnings.length?' · '+r.warnings.join('; '):failed.has(current)?' · '+failed.get(current):''}`}
  async function pump(){
   if(busy||closed)return;
@@ -23,7 +23,7 @@ export async function mountCachedPages(file,container,{signal,openPages,label='P
      const el=slots[n-1];
      // The player uses absolute canvases. Anchor each document canvas to its paper slot.
      Object.assign(r.canvas.style,{position:'absolute',inset:'0',width:'100%',height:'100%',touchAction:'auto'});
-     el.replaceChildren(r.canvas);
+     el.replaceChildren(r.canvas);try{r.textLayer=(await import('./text-layer.mjs')).addRunsTextLayer(r.textRuns,r.width,r.height,el)}catch{}
      el.dataset.live='true';
      live.set(n,r);
     }catch(e){

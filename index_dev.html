@@ -12,7 +12,7 @@ for(const t of ['change','drop','click'])addEventListener(t,refuse,true);
 setTimeout(()=>{if(gate){gate=false;cancelled=true}},15000);
 navigator.serviceWorker.register('hmp-coi-sw.js',{scope:location.pathname}).then(()=>navigator.serviceWorker.ready).then(()=>{
 let tried=false;try{tried=sessionStorage.getItem(k)==='1';sessionStorage.setItem(k,'1')}catch{tried=true}
-if(!tried&&!cancelled)location.reload();}).catch(e=>{gate=false;console.warn('HMP isolation service worker unavailable:',e)});})();</script><link rel="manifest" href="manifest.webmanifest"><link rel="icon" type="image/png" href="assets/icons/hmp-64.png"><script src="hmp-pwa.js" defer></script><title>HMP Web v198 — huge media player</title><style>#play-menu[hidden]{display:none!important}#cad-graphic-controls[hidden]{display:none!important}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}body{display:flex;flex-direction:column;background:#f0f0f0;color:#111;font:12px 'Segoe UI',Tahoma,Arial,sans-serif}button,input,select{font:inherit;color:inherit}button{border:1px solid #999;background:linear-gradient(#fdfdfd,#e5e5e5);border-radius:2px;padding:3px 9px;min-height:24px;cursor:pointer;white-space:nowrap}button:hover:not(:disabled){background:#e5f1fb;border-color:#0078d7}button:active:not(:disabled){background:#cce4f7}button:disabled{color:#888;cursor:default}button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid #0078d7;outline-offset:1px}label.file-command:focus-visible{outline:2px solid #0078d7;outline-offset:1px}input[type=number]{width:76px}input[type=number],select{height:24px;border:1px solid #999;background:#fff;padding:2px 4px}input[type=checkbox]{vertical-align:middle;margin:0 3px 0 0}input[type=color]{width:42px;height:24px;padding:2px;border:1px solid #999;background:#eee;vertical-align:middle}.titlebar{height:30px;flex:none;display:flex;align-items:center;gap:7px;background:#fff;padding:0 8px;border-bottom:1px solid #d0d0d0;font-size:12px}.titlebar button{margin-left:auto;border:0;background:transparent;font-size:17px}.appicon{color:#174a91;font-weight:bold;font-size:17px}.menubar{display:flex;position:relative;z-index:5;flex:none;height:25px;align-items:stretch;background:#f5f5f5;border-bottom:1px solid #aaa;padding-left:3px}.menu{position:relative}.menu summary{list-style:none;padding:5px 10px;cursor:default;line-height:14px}.menu summary::-webkit-details-marker{display:none}.menu[open] summary,.menu summary:hover{background:#cce4f7}.popup{position:absolute;left:0;top:100%;min-width:215px;padding:3px;background:#f5f5f5;border:1px solid #999;box-shadow:2px 3px 6px #0005;display:grid;gap:0;z-index:10}.popup button,.popup a{display:flex;justify-content:space-between;text-align:left;text-decoration:none;color:inherit;min-height:23px;border:0;background:none;padding:4px 10px 4px 20px;border-radius:0;gap:12px}.popup button:hover,.popup a:hover{background:#cce4f7}.popup hr{border:0;border-top:1px solid #ccc;margin:3px 2px 3px 18px}.menu .tools-group>summary{display:block;background:none;padding:4px 10px 4px 20px;min-height:23px;line-height:15px}.menu .tools-group>summary:hover{background:#cce4f7}.menu .tools-group .tools-items{display:grid}.menu .tools-group .tools-items>button,.menu .tools-group .tools-items>label.file-command{padding-left:34px}.menu .tools-group .tools-group>summary{padding-left:34px}.menu .tools-group .tools-group .tools-items>button,.menu .tools-group .tools-group .tools-items>label.file-command{padding-left:48px}.tool-stub{color:#555;margin:8px 0}.tool-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.popup label{padding:3px 6px;display:flex;gap:5px;align-items:center}.popup select{max-width:155px}.popup kbd{font:inherit;color:#555}main{position:relative;flex:1;min-height:0;background:#000 center/cover}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}#stage{--t1:#e4e6ea;--t2:#d9c09b;--t3:#7f8590;--t4:#767c87;--rule:rgba(255,255,255,.18);--sh:0 1px 3px rgba(0,0,0,.85),0 0 10px rgba(0,0,0,.45)}#stage:has(#sheet:not([hidden])){--t1:#272b33;--t2:#85571a;--t3:#656b76;--t4:#6e747f;--rule:rgba(0,0,0,.2);--sh:0 0 3px #fff,0 0 9px #fff}#info,#error,#lyrics{position:absolute;pointer-events:none}#lyrics{color:white;text-shadow:0 1px 2px black;bottom:12px;left:0;max-width:96%;white-space:pre-wrap}#info,#error{font-family:'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;line-height:18px;background:none;text-shadow:var(--sh)}#info{top:7px;left:8px;font-size:13px;letter-spacing:.025em;color:var(--t1)}#error{top:27px;left:8px;font-size:12px;letter-spacing:.03em;color:var(--t2)}#stage.idle{display:flex;flex-direction:column;align-items:center;justify-content:center;justify-content:safe center;padding:0 32px 5vh;text-align:center}#stage.idle:has(#scene:not([hidden])){padding-bottom:calc((100vh - 120px)*.36)}#stage.idle #info,#stage.idle #error,#stage.idle #start-note{position:relative;top:auto;left:auto;z-index:3;margin:0;max-width:640px}#stage.idle #info{order:1;font-weight:300;font-size:clamp(20px,2.7vw,30px);line-height:1.3;letter-spacing:.045em}#stage.idle #error{order:2;margin-top:10px;font-size:12.5px;line-height:1.5;letter-spacing:.1em}#stage.idle #error:empty{display:none}#stage.idle #start-note{order:3;margin-top:30px}#lyrics.sheet-info:empty{background:none;padding:0}#start-note{max-width:600px;font:13px/1.9 'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;letter-spacing:.02em;color:var(--t3);text-shadow:var(--sh);pointer-events:none}#start-note::before{content:'';display:block;width:44px;height:1px;margin:0 auto 22px;background:var(--rule)}#start-note>span{display:block;margin-top:12px;font-size:11.5px!important;line-height:1.7;color:var(--t4)}footer{flex:none;background:#f0f0f0;border-top:1px solid #aaa}.transport,.statusbar{display:flex;align-items:center;gap:4px;padding:4px 5px;flex-wrap:wrap}.transport button{min-width:37px}#seek{flex:1;min-width:90px;margin:0 5px;accent-color:#666}#clock{font-variant-numeric:tabular-nums;white-space:nowrap}.statusbar{border-top:1px solid #ccc;padding:3px 5px}.statusbar span{flex:1;min-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#load-progress{flex:1 1 0;width:auto;min-width:120px}dialog progress{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:6px 0}#recording-dialog{min-width:min(420px,calc(100vw - 16px))}.statusbar button{min-height:22px;padding:2px 8px}dialog{border:1px solid #777;background:#f0f0f0;color:#111;padding:0;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);width:max-content;box-shadow:0 5px 20px #0005;overflow:auto}dialog::backdrop{background:#0003}.caption{background:#fff;display:flex;align-items:center;justify-content:space-between;padding:4px 8px;border-bottom:1px solid #ccc;font-size:12px}.caption button{background:transparent;border:0;font-size:17px;padding:0 5px}.dialogbody{padding:10px 12px;overflow:auto}.settingrow{display:flex;align-items:center;gap:6px;margin:4px 0;flex-wrap:wrap}.settingrow>span:first-child,.settingrow>label:first-child:not(:only-child){min-width:110px}.inset{display:block;border:1px solid #aaa;border-top-color:#777;background:#fff;padding:4px;min-width:130px;flex:1;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dialogbottom{display:flex;align-items:center;gap:8px;margin-top:9px;flex-wrap:wrap}.dialogbottom button:last-child{margin-left:auto;min-width:78px}.camera-grid{display:grid;grid-template-columns:repeat(6,minmax(46px,1fr));gap:5px}.camera-grid label{display:flex;flex-direction:column;text-align:center;gap:2px}.camera-grid input{width:100%}.mixer-grid{display:grid;grid-template-columns:repeat(2,minmax(170px,1fr));gap:5px 16px}.mixer-grid label,.playglobal label{display:flex;align-items:center;justify-content:space-between;gap:5px}.playglobal{display:grid;grid-template-columns:1fr 1fr;gap:5px 16px;margin-top:10px}fieldset{border:1px solid #aaa;margin:7px 0;padding:5px 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}legend{padding:0 4px}#settings{width:540px}#graphic{width:420px}#playsettings{width:690px}#guide{width:480px}@media(max-width:540px){.camera-grid{grid-template-columns:repeat(3,1fr)}.mixer-grid,.playglobal{grid-template-columns:1fr}.transport button{padding:3px 6px}.popup{min-width:180px}.menu:last-child .popup{left:auto;right:0}}
+if(!tried&&!cancelled)location.reload();}).catch(e=>{gate=false;console.warn('HMP isolation service worker unavailable:',e)});})();</script><link rel="manifest" href="manifest.webmanifest"><link rel="icon" type="image/png" href="assets/icons/hmp-64.png"><script src="hmp-pwa.js" defer></script><title>HMP Web v199 — huge media player</title><style>#play-menu[hidden]{display:none!important}#cad-graphic-controls[hidden]{display:none!important}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}body{display:flex;flex-direction:column;background:#f0f0f0;color:#111;font:12px 'Segoe UI',Tahoma,Arial,sans-serif}button,input,select{font:inherit;color:inherit}button{border:1px solid #999;background:linear-gradient(#fdfdfd,#e5e5e5);border-radius:2px;padding:3px 9px;min-height:24px;cursor:pointer;white-space:nowrap}button:hover:not(:disabled){background:#e5f1fb;border-color:#0078d7}button:active:not(:disabled){background:#cce4f7}button:disabled{color:#888;cursor:default}button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid #0078d7;outline-offset:1px}label.file-command:focus-visible{outline:2px solid #0078d7;outline-offset:1px}input[type=number]{width:76px}input[type=number],select{height:24px;border:1px solid #999;background:#fff;padding:2px 4px}input[type=checkbox]{vertical-align:middle;margin:0 3px 0 0}input[type=color]{width:42px;height:24px;padding:2px;border:1px solid #999;background:#eee;vertical-align:middle}.titlebar{height:30px;flex:none;display:flex;align-items:center;gap:7px;background:#fff;padding:0 8px;border-bottom:1px solid #d0d0d0;font-size:12px}.titlebar button{margin-left:auto;border:0;background:transparent;font-size:17px}.appicon{color:#174a91;font-weight:bold;font-size:17px}.menubar{display:flex;position:relative;z-index:5;flex:none;height:25px;align-items:stretch;background:#f5f5f5;border-bottom:1px solid #aaa;padding-left:3px}.menu{position:relative}.menu summary{list-style:none;padding:5px 10px;cursor:default;line-height:14px}.menu summary::-webkit-details-marker{display:none}.menu[open] summary,.menu summary:hover{background:#cce4f7}.popup{position:absolute;left:0;top:100%;min-width:215px;padding:3px;background:#f5f5f5;border:1px solid #999;box-shadow:2px 3px 6px #0005;display:grid;gap:0;z-index:10}.popup button,.popup a{display:flex;justify-content:space-between;text-align:left;text-decoration:none;color:inherit;min-height:23px;border:0;background:none;padding:4px 10px 4px 20px;border-radius:0;gap:12px}.popup button:hover,.popup a:hover{background:#cce4f7}.popup hr{border:0;border-top:1px solid #ccc;margin:3px 2px 3px 18px}.menu .tools-group>summary{display:block;background:none;padding:4px 10px 4px 20px;min-height:23px;line-height:15px}.menu .tools-group>summary:hover{background:#cce4f7}.menu .tools-group .tools-items{display:grid}.menu .tools-group .tools-items>button,.menu .tools-group .tools-items>label.file-command{padding-left:34px}.menu .tools-group .tools-group>summary{padding-left:34px}.menu .tools-group .tools-group .tools-items>button,.menu .tools-group .tools-group .tools-items>label.file-command{padding-left:48px}.tool-stub{color:#555;margin:8px 0}.tool-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.popup label{padding:3px 6px;display:flex;gap:5px;align-items:center}.popup select{max-width:155px}.popup kbd{font:inherit;color:#555}main{position:relative;flex:1;min-height:0;background:#000 center/cover}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}#stage{--t1:#e4e6ea;--t2:#d9c09b;--t3:#7f8590;--t4:#767c87;--rule:rgba(255,255,255,.18);--sh:0 1px 3px rgba(0,0,0,.85),0 0 10px rgba(0,0,0,.45)}#stage:has(#sheet:not([hidden])){--t1:#272b33;--t2:#85571a;--t3:#656b76;--t4:#6e747f;--rule:rgba(0,0,0,.2);--sh:0 0 3px #fff,0 0 9px #fff}#info,#error,#lyrics{position:absolute;pointer-events:none}#lyrics{color:white;text-shadow:0 1px 2px black;bottom:12px;left:0;max-width:96%;white-space:pre-wrap}#info,#error{font-family:'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;line-height:18px;background:none;text-shadow:var(--sh)}#info{top:7px;left:8px;font-size:13px;letter-spacing:.025em;color:var(--t1)}#error{top:27px;left:8px;font-size:12px;letter-spacing:.03em;color:var(--t2)}#stage.idle{display:flex;flex-direction:column;align-items:center;justify-content:center;justify-content:safe center;padding:0 32px 5vh;text-align:center}#stage.idle:has(#scene:not([hidden])){padding-bottom:calc((100vh - 120px)*.36)}#stage.idle #info,#stage.idle #error,#stage.idle #start-note{position:relative;top:auto;left:auto;z-index:3;margin:0;max-width:640px}#stage.idle #info{order:1;font-weight:300;font-size:clamp(20px,2.7vw,30px);line-height:1.3;letter-spacing:.045em}#stage.idle #error{order:2;margin-top:10px;font-size:12.5px;line-height:1.5;letter-spacing:.1em}#stage.idle #error:empty{display:none}#stage.idle #start-note{order:3;margin-top:30px}#lyrics.sheet-info:empty{background:none;padding:0}#start-note{max-width:600px;font:13px/1.9 'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;letter-spacing:.02em;color:var(--t3);text-shadow:var(--sh);pointer-events:none}#start-note::before{content:'';display:block;width:44px;height:1px;margin:0 auto 22px;background:var(--rule)}#start-note>span{display:block;margin-top:12px;font-size:11.5px!important;line-height:1.7;color:var(--t4)}footer{flex:none;background:#f0f0f0;border-top:1px solid #aaa}.transport,.statusbar{display:flex;align-items:center;gap:4px;padding:4px 5px;flex-wrap:wrap}.transport button{min-width:37px}#seek{flex:1;min-width:90px;margin:0 5px;accent-color:#666}#clock{font-variant-numeric:tabular-nums;white-space:nowrap}.statusbar{border-top:1px solid #ccc;padding:3px 5px}.statusbar span{flex:1;min-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#load-progress{flex:1 1 0;width:auto;min-width:120px}dialog progress{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:6px 0}#recording-dialog{min-width:min(420px,calc(100vw - 16px))}.statusbar button{min-height:22px;padding:2px 8px}dialog{border:1px solid #777;background:#f0f0f0;color:#111;padding:0;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);width:max-content;box-shadow:0 5px 20px #0005;overflow:auto}dialog::backdrop{background:#0003}.caption{background:#fff;display:flex;align-items:center;justify-content:space-between;padding:4px 8px;border-bottom:1px solid #ccc;font-size:12px}.caption button{background:transparent;border:0;font-size:17px;padding:0 5px}.dialogbody{padding:10px 12px;overflow:auto}.settingrow{display:flex;align-items:center;gap:6px;margin:4px 0;flex-wrap:wrap}.settingrow>span:first-child,.settingrow>label:first-child:not(:only-child){min-width:110px}.inset{display:block;border:1px solid #aaa;border-top-color:#777;background:#fff;padding:4px;min-width:130px;flex:1;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dialogbottom{display:flex;align-items:center;gap:8px;margin-top:9px;flex-wrap:wrap}.dialogbottom button:last-child{margin-left:auto;min-width:78px}.camera-grid{display:grid;grid-template-columns:repeat(6,minmax(46px,1fr));gap:5px}.camera-grid label{display:flex;flex-direction:column;text-align:center;gap:2px}.camera-grid input{width:100%}.mixer-grid{display:grid;grid-template-columns:repeat(2,minmax(170px,1fr));gap:5px 16px}.mixer-grid label,.playglobal label{display:flex;align-items:center;justify-content:space-between;gap:5px}.playglobal{display:grid;grid-template-columns:1fr 1fr;gap:5px 16px;margin-top:10px}fieldset{border:1px solid #aaa;margin:7px 0;padding:5px 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}legend{padding:0 4px}#settings{width:540px}#graphic{width:420px}#playsettings{width:690px}#guide{width:480px}@media(max-width:540px){.camera-grid{grid-template-columns:repeat(3,1fr)}.mixer-grid,.playglobal{grid-template-columns:1fr}.transport button{padding:3px 6px}.popup{min-width:180px}.menu:last-child .popup{left:auto;right:0}}
 
 /* Explicit visibility and native file activation, independent of module startup. */
 .menu:not([open])>.popup{display:none}.menubar{z-index:100}.popup{z-index:101}.native-file{position:fixed;width:1px;height:1px;opacity:0;clip-path:inset(50%);pointer-events:none;overflow:hidden}.popup label.file-command{display:flex;justify-content:space-between;padding:4px 10px 4px 20px;min-height:23px;cursor:pointer}.file-command:hover{background:#cce4f7}.transport-open{display:inline-flex;align-items:center;justify-content:center;min-height:24px;border:1px solid #999;border-radius:2px;padding:3px 9px;background:linear-gradient(#fdfdfd,#e5e5e5);cursor:pointer}.transport-open:hover{background:#e5f1fb;border-color:#0078d7}
@@ -61,8 +61,8 @@ document.addEventListener('DOMContentLoaded',()=>{
     const tokens=el.dataset.media?.split(/\s+/)||[];
     if(!tokens.includes('image')) el.dataset.media=(el.dataset.media+' image').trim();
   });
-  document.title='HMP Web v198 — huge media player';
-  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v198 — huge media player';
+  document.title='HMP Web v199 — huge media player';
+  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v199 — huge media player';
   const volume=document.getElementById('volume');
   if(volume)Object.assign(volume,{type:'number',min:'-1',max:'1',step:'.01'});
   for(const [id,min,max,step] of [['media-balance',-100,100,1],['media-chorus',0,100,1],['media-reverb',0,100,1]]){
@@ -160,6 +160,8 @@ document.addEventListener('DOMContentLoaded',()=>{
 <script src="./hmp-v120-stretch.js"></script><script src="./hmp-video-color.js"></script>
 <script src="./hmp-window-engine.js"></script>
 <script src="./hmp-window-analysis.js"></script>
+<script src="./hmp-long-info.js"></script>
+<script src="./hmp-seg-chords.js"></script>
 <script src="./hmp-window-ai.js"></script>
 <script src="./hmp-window-effects.js"></script>
 <script src="./hmp-video-sync-dev2.js"></script>
@@ -167,7 +169,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 <script src="./hmp-v120-bridge.js"></script>
 <script>if(globalThis.isSecureContext&&'serviceWorker' in navigator)globalThis.hmpSegSw=navigator.serviceWorker.register('hmp-coi-sw.js',{scope:'./hmp-'}).then(r=>{const w=r.active||r.waiting||r.installing;return !w||w.state==='activated'?r:new Promise(res=>{w.addEventListener('statechange',()=>{if(w.state==='activated')res(r)});setTimeout(()=>res(r),5000)})}).catch(()=>null);</script>
 <script>globalThis.hmpViewerState={};globalThis.hmpViewersReady=new Promise(res=>{globalThis.hmpViewerState.done=res;});</script>
-<script type="module" src="./visual-viewers/pdf-viewer-dev2.mjs" onload="hmpViewerState.pdf='loaded';hmpViewerState.done()" onerror="hmpViewerState.pdf='failed';console.warn('pdf-viewer.mjs failed to load');hmpViewerState.done()"></script>
+<script type="module" src="./visual-viewers/pdf-viewer-dev2.mjs?v=199" onload="hmpViewerState.pdf='loaded';hmpViewerState.done()" onerror="hmpViewerState.pdf='failed';console.warn('pdf-viewer.mjs failed to load');hmpViewerState.done()"></script>
 <link rel="stylesheet" href="hmp-media-editor.css"><style>
 [data-hmp-record-audio] #stage > :not(#rec-audio-spectrum):not(#info),
 [data-hmp-record-audio] #graphic :is(#midi-graphic-mode, #fall-controls, #sheet-staff-groups),
@@ -206,7 +208,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 </style>
 </head>
 <body><dialog id="dlg-recording" aria-labelledby="recording-host-title"><div class="caption"><span id="recording-host-title">Recording</span><button id="recording-host-close" data-close aria-label="Close">×</button></div><div class="dialogbody"><div id="recording-chooser"><p>Choose what to record:</p><div class="tool-actions"><button type="button" data-recording-tool="rec-audio">Record audio</button><button type="button" data-recording-tool="rec-video">Record video</button><button type="button" data-recording-tool="photo">Take photo</button></div></div><div id="recording-panels"></div></div></dialog>
-<header class="titlebar"><span class="appicon">♫</span><span>HMP Web v198 — huge media player</span><button id="fullscreen" title="Full screen" aria-label="Full screen">□</button></header>
+<header class="titlebar"><span class="appicon">♫</span><span>HMP Web v199 — huge media player</span><button id="fullscreen" title="Full screen" aria-label="Full screen">□</button></header>
 <nav class="menubar" aria-label="Main menu">
 <details class="menu"><summary><u>F</u>ile</summary><div class="popup"><label class="file-command" for="midi">Open… <kbd>Ctrl+O</kbd></label><label class="file-command" for="music-folder">Open Folder…</label><button id="file-save-as" type="button">Save As…</button><button id="file-print" type="button" disabled>Print… <kbd>Ctrl+P</kbd></button><button id="make-mr" hidden>Make MR (remove vocals)…</button><button id="fileplaylist" data-dialog="playlist" aria-haspopup="dialog" aria-controls="playlist">Playlist…</button><hr><label>Recent <select id="recent"><option value="">Select</option></select></label><button id="clearrecent">Clear All</button><hr><details class="tools-group" id="tools-group"><summary>Tools ▸</summary><div class="tools-items"><details class="tools-group" id="tools-transcribe"><summary>Transcribe</summary><div class="tools-items"><label class="file-command" for="reverse-recording">Transcribe MIDI/lyrics</label><label class="file-command" for="voice-recording">Transcribe Speech</label><button id="save-lrc" hidden>Save transcription (.lrc)…</button><button id="save-smi" hidden>Save transcription (.smi)…</button><button id="save-txt" hidden>Save transcription (.txt)…</button></div></details><button id="tool-recording" data-tool="recording" aria-haspopup="dialog" aria-controls="dlg-recording">Recording…</button><button id="tool-media-editor" data-tool="media-editor" aria-haspopup="dialog" aria-controls="dlg-media-editor">Media editor&hellip;</button><button id="tool-audio-editor" data-tool="audio-editor" aria-haspopup="dialog" aria-controls="dlg-audio-editor">Audio editor&hellip;</button></div></details><hr><button data-dialog="metadata">File Information…</button></div></details>
 <details class="menu" id="play-menu"><summary><u>P</u>lay</summary><div class="popup"><button data-key="KeyP">Play <kbd>1</kbd></button><button data-key="KeyA">Pause <kbd>2</kbd></button><button data-click="stop">Stop <kbd>3</kbd></button><button data-click="replay">Replay <kbd>4</kbd></button><hr><button data-key="ArrowUp">Volume Up <kbd>5</kbd></button><button data-key="ArrowDown">Volume Down <kbd>6</kbd></button><button data-click="forward">Skip Forward <kbd>7</kbd></button><button data-click="back">Skip Back <kbd>8</kbd></button><hr><button data-key="Digit9">Pitch Up <kbd>9</kbd></button><button data-key="Digit0">Pitch Down <kbd>0</kbd></button><button data-key="Minus">Speed Up <kbd>-</kbd></button><button data-key="Equal">Speed Down <kbd>=</kbd></button><hr><button id="bookmark-add">Add Bookmark</button><button data-dialog="bookmarks">Bookmarks…</button><hr><button data-click="resetplay">Reset</button><button data-dialog="playsettings" data-media="playback">Play Settings…</button></div></details>
@@ -409,6 +411,7 @@ document.addEventListener('DOMContentLoaded',()=>{
   <div class="caption" id="save-as-title">Save As</div>
   <form id="save-as-form" class="dialogbody">
     <p><label for="save-as-name">File name</label> <input id="save-as-name" required aria-describedby="save-as-suffix"><span id="save-as-suffix"></span></p>
+    <p id="save-as-bom-row" hidden><label><input type="checkbox" id="save-as-bom" checked> Add a byte-order mark (helps Excel show non-English text correctly)</label></p>
     <p><label for="save-as-format">Format</label> <select id="save-as-format"></select></p>
     <p><label for="save-as-mode">Content</label> <select id="save-as-mode"><option value="original">Original / source conversion (no effects)</option><option value="effects">Apply supported effects</option></select></p>
     <p id="save-as-status" role="status" aria-live="polite"></p>
@@ -481,7 +484,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 <li>Scroll with the mouse wheel or the scroll bar. Pictures and drawings zoom with the mouse wheel. Drag a zoomed picture to move it, or drag a drawing to turn it.</li>
 <li>These files are <b>view only</b>. HMP does not edit them. To change one, use the program it was made in.</li>
 <li>Layouts are approximate. Word, Excel, PowerPoint, OpenDocument and HWP pages are rebuilt for the screen, so spacing and fonts can differ a little from the original.</li>
-<li>To save a copy in another form, use <b>File</b> &gt; <b>Save As…</b>. Documents can be saved as PDF. Pictures can be saved as BMP, JPG, PNG or TIF. Drawings can be saved as a PNG picture of what you see.</li>
+<li>To save a copy in another form, use <b>File</b> &gt; <b>Save As…</b>. Documents can be saved as PDF. Spreadsheets (CSV, TSV, Excel and OpenDocument) can be edited cell by cell and saved as CSV or TSV with your edits; the original file is never changed. Pictures can be saved as BMP, JPG, PNG or TIF. Drawings can be saved as a PNG picture of what you see.</li>
 </ul>
 </div></details>
 <details><summary>Tools (File &gt; Tools)</summary><div>
@@ -677,8 +680,8 @@ const hmpDev2PageMounts = new Map([
     ['rtf', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-text-region.mjs')).mountTextRegion(file, container, opts)],
     ['html', async (file, container, opts) => (await import('./visual-viewers/html-iframe.mjs')).mountHtmlFrame(file, container, opts)],
     // CSV/TSV are text tables; bypass whole-office WASM and use bounded row/column reads.
-    ['csv', async (file, container, opts) => (await import('./visual-viewers/office-region/delimited-region.mjs')).mountDelimitedRegion(file, container, opts)],
-    ['tsv', async (file, container, opts) => (await import('./visual-viewers/office-region/delimited-region.mjs')).mountDelimitedRegion(file, container, opts)],
+    ['csv', async (file, container, opts) => (await import('./visual-viewers/sheet-view.mjs?v=199')).mountSheetFile(file, container, opts)],
+    ['tsv', async (file, container, opts) => (await import('./visual-viewers/sheet-view.mjs?v=199')).mountSheetFile(file, container, opts)],
     ['hwpx', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-hwpx-window-dev2.mjs')).mountHwpxWindow(file, container, opts)],
     ['pptx', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-continuous-office-dev2.mjs')).mountContinuousOfficeDev2(file, container, {...opts, kind: 'pptx'})]
 ]);
@@ -1739,13 +1742,32 @@ document.querySelector('details.menu')?.addEventListener('toggle', () => { const
 // the segmented engine is used only for large audio files (> HMP_SEG_LARGE) and as a rescue when the
 // standard decoders (browser + bundled FFmpeg) cannot open a file (e.g. video > 512 MiB the browser cannot play).
 const HMP_SEG_LARGE=64*1024*1024;
+// Long but small files (a 2-hour 64 kbit mp3 is only ~58 MB yet ~2.5 GB decoded) also use the segmented engine: files whose
+// header says they are longer than 30 minutes. hmpClockHint: duration known from the file header before any decoder opens it.
+const hmpSegLong=new WeakSet();let hmpClockHint=null;
+async function hmpLongHint(file){
+ const h=hmpClockHint={file,dur:0,exact:false,scanned:false,scanning:false};if(typeof HMPLongInfo!=='object')return;
+ try{const q=await HMPLongInfo.quick(file);if(hmpClockHint!==h||!q)return;h.dur=q.dur;h.exact=q.exact;
+  if(q.dur>1800&&hmpSegAvailable())hmpSegLong.add(file);
+  if(q.kind==='mp3'&&!q.exact&&hmpSegLikely(file)){h.scanning=true;HMPLongInfo.scanMp3(file,{first:q.first}).then(s=>{if(hmpClockHint===h&&s.duration>0){h.dur=s.duration;h.exact=h.scanned=true;}}).catch(()=>{}).finally(()=>{h.scanning=false;});}
+ }catch{}
+}
+// Total shown in the transport clock: the engine's duration once it is open (marked ~ while a frame scan is still going to
+// replace an estimate), the header's value before that, never 0:00.
+function hmpClockTotal(){
+ const h=hmpClockHint,d=player.song?.duration||0;
+ if(h&&h.scanned&&h.dur>0&&(!d||Math.abs(h.dur-d)<=Math.max(2,d*.01)))return fmt(h.dur); // exact scan (the engine's own total must agree: both then use one time base)
+ if(d>0)return (h&&h.scanning?'~':'')+fmt(d);
+ if(h&&h.dur>0)return (h.exact?'':'~')+fmt(h.dur);
+ return h?'…':fmt(0);
+}
 const hmpSegFailed=new WeakSet();let hmpSegDetaching=Promise.resolve();
 let hmpSegProgressAt=0,hmpSegVideoWarned=false,hmpSegWasBuffering=false;
 function hmpSegAvailable(){return typeof HMPV120SegmentBridge==='object'&&typeof HMPSegmentSource==='object'&&typeof HMPWindowEngine==='object'&&!!player?.synth?.ctx;}
 // Opt-in (testing / power users): localStorage 'hmp.segmentedAlways'='1' sends every audio/video file to the segmented engine first.
 function hmpSegForced(){if(hmpReverse())return true;try{return localStorage.getItem('hmp.segmentedAlways')==='1';}catch{return false;}}
 // Prefetch/background hint: files the whole-file decoders must not read whole.
-function hmpSegLikely(f){return !!f&&f.size>HMP_SEG_LARGE;}
+function hmpSegLikely(f){return !!f&&(f.size>HMP_SEG_LARGE||hmpSegLong.has(f));}
 function hmpSegDetach(){hmpTapClose();if(typeof HMPV120SegmentBridge!=='object')return hmpSegDetaching;const prev=hmpSegDetaching,p=HMPV120SegmentBridge.detach().catch(e=>console.warn('Large-file engine cleanup:',e));hmpSegDetaching=Promise.all([prev,p]).then(()=>{});return hmpSegDetaching;}
 addEventListener('pagehide',e=>{if(!e.persisted)hmpSegDetach();});
 function hmpAttachLargeMedia(file,videoElement,onState,opt={}){
@@ -1766,10 +1788,10 @@ function hmpAttachLargeMedia(file,videoElement,onState,opt={}){
 }
 // Large-file audio with more than 2 channels: the playback engine mixes to stereo, so the spectrogram gets its own full-channel
 // decoder (same file, read around the playhead in blocks of 0.25 s: memory stays bounded by one block).
-let hmpTap=null,hmpTapGen=0;const hmpTapSpec={session:null,gen:-1,worker:null,base:0,cursor:0,t:-1,busy:false,epoch:0};
+let hmpTap=null,hmpTapGen=0,hmpSegAna=null;const hmpTapSpec={session:null,gen:-1,worker:null,base:0,cursor:0,t:-1,busy:false,epoch:0};
 function hmpSegChannels(seg){return seg.source.sourceChannels||seg.source.channels;}
 function hmpTapOn(){return !!hmpTap&&!hmpTap.dead&&hmpTap.sm===player.segmentedMedia;}
-function hmpTapClose(){const t=hmpTap;hmpTap=null;if(t){t.dead=true;if(spectrum.waveSource===t.src)spectrum.setWaveSource(null);if(!t.borrowed)t.src.close();}}
+function hmpTapClose(){hmpSegAnaStop();const t=hmpTap;hmpTap=null;if(t){t.dead=true;if(spectrum.waveSource===t.src)spectrum.setWaveSource(null);if(!t.borrowed)t.src.close();}}
 async function hmpTapOpen(file,seg){
     const ch=hmpSegChannels(seg),rate=seg.source.sourceRate||seg.source.rate;
     if(seg.video||!rate)return;
@@ -1800,7 +1822,16 @@ function hmpTapFrame(t){
         }).catch(e=>{if(ep===s.epoch&&!tap.dead){tap.dead=true;console.warn('Spectrogram feed stopped:',e);}}).finally(()=>{if(ep===s.epoch)s.busy=false;});
     }
 }
-function hmpTapDraw(t,T){hmpTapFrame(t);spectrum.draw(spectrum.sampleDetail()?t:T,hmpTap.rate,'');}
+// Chords/key/BPM for huge audio: the windowed analysis (hmp-seg-chords.js) feeds the same overlay as every other audio file.
+function hmpSegAnaStop(){if(hmpSegAna){hmpSegAna.job.cancel();hmpSegAna=null;}}
+function hmpSegAnaJob(){
+ const tap=hmpTap,sm=player.segmentedMedia;if(!tap||tap.dead||tap.sm!==sm||typeof HMPSegChords!=='object')return null;
+ if(hmpSegAna&&hmpSegAna.tap===tap)return hmpSegAna.job;
+ hmpSegAnaStop();const e=sm.engine,mark={tap};hmpSegAna=mark;
+ mark.job=HMPSegChords.start({src:tap.src,rate:tap.rate,duration:tap.src.duration,workerSource:HMP_ANALYSIS_WORKER,getTime:()=>e.time,isPlaying:()=>e.playing,isBuffering:()=>e.playing&&!e.anchor,enabled:()=>$('audio-analysis').checked,alive:()=>hmpSegAna===mark&&!tap.dead&&player.segmentedMedia===sm});
+ return mark.job;
+}
+function hmpTapDraw(t,T){hmpTapFrame(t);const job=$('audio-analysis').checked?hmpSegAnaJob():null;if(spectrum.draw(spectrum.sampleDetail()?t:T,hmpTap.rate,job?hmpAnalysisSig(job):'')&&job)hmpAudioAnalysisFrame(spectrum.Tv,job);}
 function hmpSegState(s,token){if(token!==mediaGeneration)return;const now=performance.now();
  if(s.error){status('Playback paused: part of '+name+' could not be prepared ('+s.error+'). Seek or press Play to retry.');return;}
  if(s.videoError&&!hmpSegVideoWarned){hmpSegVideoWarned=true;console.warn('Large-file video picture:',s.videoError);status('The picture of '+name+' cannot be shown; the sound keeps playing.');return;}
@@ -1824,7 +1855,7 @@ function hmpSegPlan(isVideo){
 // false when the caller should continue with the standard whole-file path (never for large files:
 // those throw a friendly Error naming what failed instead of being read whole).
 async function hmpSegTry(file,isVideo,token,mode){
- const large=file.size>HMP_SEG_LARGE;
+ const large=file.size>HMP_SEG_LARGE||hmpSegLong.has(file);
  if(!hmpSegAvailable()){if(large||hmpReverse())throw Error('“'+file.name+'” is too large to open whole, and the large-file player is not available in this browser page (its scripts did not load). Reload the page; if it persists, convert the file to a smaller one.');return false;}
  if(!large&&hmpSegFailed.has(file)&&!hmpReverse())return false;
  let why='';if(mode==='auto'){why=large?'large file':hmpSegForced()?'large-file engine':'';if(!why)return false;}
@@ -1899,7 +1930,7 @@ async function hmpSegMR(){
  catch(e){st.textContent=e.name==='AbortError'||/cancel/i.test(e.message)?'Cancelled.':/outside/i.test(e.message)?'Please wait until playback around the cursor is ready, then try again.':'MR making failed: '+e.message;}
  finally{$('mr-cancel').disabled=true;}
 }
-function cancelMediaLoad() { hmpSeekDispose();hmpVideoPromoting=null; hmpSegDetach(); hmpCloseVisual(); codecLoadAbort?.abort();codecLoadAbort=null;cancelBackground(); invalidateAudioPrefetch(); clearVocal(); clearMetadata(); (0, mev_cache_js_1.releasePackedMev)(original); sheet.close(); $('mev-warning').hidden = true; ++mediaGeneration; spectrum.reset(); loadClient?.close(); loadClient = null; visualClient?.close(); visualClient = null; visualPending = false; visualTimeline.reset(); activeConversion?.controller.abort(); player.pause(); player.invalidatePCM(); clearVideo(); player.song?.mevClient?.close(); player.song = null; hmpRetireAudio(player.audioBuffer); hmpBgHoldUntil=performance.now()+2500; player.audioBuffer = null; player.pcm = null; player.pos = 0; rawSong = original = null; lyrics = []; externalLyrics = null; vocalSubtitleFile=null; loadedEntry = null; $('load-progress').hidden = true; conversionUI(); }
+function cancelMediaLoad() { hmpClockHint=null;hmpSeekDispose();hmpVideoPromoting=null; hmpSegDetach(); hmpCloseVisual(); codecLoadAbort?.abort();codecLoadAbort=null;cancelBackground(); invalidateAudioPrefetch(); clearVocal(); clearMetadata(); (0, mev_cache_js_1.releasePackedMev)(original); sheet.close(); $('mev-warning').hidden = true; ++mediaGeneration; spectrum.reset(); loadClient?.close(); loadClient = null; visualClient?.close(); visualClient = null; visualPending = false; visualTimeline.reset(); activeConversion?.controller.abort(); player.pause(); player.invalidatePCM(); clearVideo(); player.song?.mevClient?.close(); player.song = null; hmpRetireAudio(player.audioBuffer); hmpBgHoldUntil=performance.now()+2500; player.audioBuffer = null; player.pcm = null; player.pos = 0; rawSong = original = null; lyrics = []; externalLyrics = null; vocalSubtitleFile=null; loadedEntry = null; $('load-progress').hidden = true; conversionUI(); }
 async function load(file) { hmpLoadName = file.name; { const rt = hmpRouteExt(file); if (rt.kind === 'unknown' || ((rt.kind === 'document' || rt.kind === 'image' || rt.kind === 'cad') && typeof globalThis.hmpVisualViewers?.get(rt.ext) !== 'function')) { const fe = hmpFriendlyError(hmpRouteMessage(rt.kind === 'unknown' ? { kind: 'unsupported', ext: rt.ext, file, reason: rt.reason } : { kind: rt.kind, missing: true, feature: hmpFeatureName(rt.kind), file }, file)); error(fe); throw fe; } } const mountVisual = hmpVisualMountFor(file); const isMedia = mountVisual || /\.midi?$/i.test(file.name) || (0, playlist_js_1.isVideoFile)(file) || (0, media_view_js_1.isAudioFile)(file); if (isMedia)
     cancelMediaLoad(); const token = mediaGeneration; activeConversion?.controller.abort(); status('Loading ' + file.name + ' …'); try {
     if (mountVisual) {
@@ -2029,6 +2060,7 @@ async function load(file) { hmpLoadName = file.name; { const rt = hmpRouteExt(fi
     }
     else if ((0, media_view_js_1.isAudioFile)(file)) {
         player.pause();
+        await hmpLongHint(file);if(token!==mediaGeneration)return false;
         {const sg=await hmpSegTry(file,false,token,'auto');if(sg)return sg===true;}
         const controller=codecLoadAbort=new AbortController();conversionUI();let audio;try{audio=(!hmpForcedCodecs.has(file)&&hmpPrepared.get(file)?.audio)||await decodeMediaAudio(file,controller.signal);}catch(legacyError){if(legacyError.name==='AbortError'||token!==mediaGeneration)throw legacyError;if(codecLoadAbort===controller)codecLoadAbort=null;const sg=await hmpSegTry(file,false,token,'rescue');if(sg)return sg===true;throw legacyError;}finally{if(codecLoadAbort===controller)codecLoadAbort=null;conversionUI();}
         if (token !== mediaGeneration)
@@ -3274,7 +3306,29 @@ function hmpExitEditingModes(options = {}) {
     })().finally(() => { hmpExitModesPending = null; });
     return hmpExitModesPending;
 }
-async function playEntry(id, autoplay) { invalidateAudioPrefetch(); const item = playlist.select(id); if (!item)
+// Spreadsheet edits live only in memory: ask before anything replaces or closes the sheet.
+async function hmpConfirmDiscard() {
+    const grid = hmpVisualSession?.container?.querySelector?.('.hsg')?.hmpSheet;
+    if (!grid || !grid.dirty()) return true;
+    let dlg = document.getElementById('hmp-discard-dialog');
+    if (!dlg) {
+        dlg = document.createElement('dialog');
+        dlg.id = 'hmp-discard-dialog';
+        dlg.innerHTML = '<form method="dialog"><p>You have edited cells. Save them first?</p><p><button value="save">Save as…</button> <button value="discard">Discard</button> <button value="cancel" autofocus>Cancel</button></p></form>';
+        dlg.style.maxWidth = 'min(92vw, 420px)'; dlg.style.padding = '14px 18px';
+        document.body.append(dlg);
+    }
+    const choice = await new Promise(resolve => {
+        dlg.returnValue = 'cancel';
+        dlg.addEventListener('close', () => resolve(dlg.returnValue || 'cancel'), { once: true });
+        dlg.showModal();
+    });
+    if (choice === 'discard') return true;
+    status('Your edited sheet is still open.');
+    if (choice === 'save') $('file-save-as').click();
+    return false;
+}
+async function playEntry(id, autoplay) { if (!await hmpConfirmDiscard()) return; invalidateAudioPrefetch(); const item = playlist.select(id); if (!item)
     return; selectedEntry = id; renderPlaylist();
     if (loadedEntry === id && hmpVisualSession) return;
     if (loadedEntry === id && player.song) {
@@ -3992,9 +4046,10 @@ $('play').onclick = () => recAudioMode.controls ? recAudioMode.controls.toggle()
 } if (!player.audioBuffer && !player.video && player.output && hmpReverse())
     throw Error('External MIDI reverse playback is unsupported. Select PCM.'); if (!player.audioBuffer && !player.video && player.output && player.song && !player.song.mevClient)
     await prepareMev(player.song); await player.play(); });
-$('stop').onclick = () => {
+$('stop').onclick = async () => {
     if (recAudioMode.controls) { recAudioMode.controls.stop(); return; }
     if (hmpVisualSession) {
+        if (!await hmpConfirmDiscard()) return;
         cancelMediaLoad();
         name = '';
         $('seek').max = 1;
@@ -4910,7 +4965,7 @@ catch (e) {
         view.failed = true;
         error(e);
     }
-} hmpSetText($('play'), player.playing || player.starting || player.liveStream ? 'Pause' : 'Play'); $('seek').value = hmpDisplayTime(t); hmpSetText($('clock'), hmpVisualSession ? '' : `${fmt(hmpDisplayTime(t))} / ${fmt(player.song?.duration || 0)}`); hmpSetText($('sfname'), font || 'Default GM'); hmpSetText($('file-status'), $('error').textContent || name || 'Ready'); hmpSetText($('info'), (hmpSeekActive()&&((midiSpec||player.audioBuffer||hmpTapOn())?hmpSeekSpec?.loading:!sheetMode&&hmpSeekFall?.loading)?'Loading seek graphics… · ':'')+(hmpVisualSession ? name : player.video ? `${name} · ${player.video.videoWidth} × ${player.video.videoHeight}` : player.segmentedMedia ? hmpSegInfo() : player.audioBuffer ? `${name} · ${hmpChannelCount(player.audioBuffer)} audio channels` : name && player.song ? `${name} · ${(player.song.noteCount ?? player.song.notes.length).toLocaleString()} notes · ${player.song.tracks} ${player.song.tracks === 1 ? 'track' : 'tracks'} · ${font || 'Default sine wave'}` : 'Select a media file.')); if (lyricSong !== player.song) {
+} hmpSetText($('play'), player.playing || player.starting || player.liveStream ? 'Pause' : 'Play'); $('seek').value = hmpDisplayTime(t); hmpSetText($('clock'), hmpVisualSession ? '' : `${fmt(hmpDisplayTime(t))} / ${hmpClockTotal()}`); hmpSetText($('sfname'), font || 'Default GM'); hmpSetText($('file-status'), $('error').textContent || name || 'Ready'); hmpSetText($('info'), (hmpSeekActive()&&((midiSpec||player.audioBuffer||hmpTapOn())?hmpSeekSpec?.loading:!sheetMode&&hmpSeekFall?.loading)?'Loading seek graphics… · ':'')+(hmpVisualSession ? name : player.video ? `${name} · ${player.video.videoWidth} × ${player.video.videoHeight}` : player.segmentedMedia ? hmpSegInfo() : player.audioBuffer ? `${name} · ${hmpChannelCount(player.audioBuffer)} audio channels` : name && player.song ? `${name} · ${(player.song.noteCount ?? player.song.notes.length).toLocaleString()} notes · ${player.song.tracks} ${player.song.tracks === 1 ? 'track' : 'tracks'} · ${font || 'Default sine wave'}` : 'Select a media file.')); if (lyricSong !== player.song) {
     lyricSong = player.song;
     noteTimes = (lyricSong?.events || []).filter(e => (e.s >> 4) === 9 && e.b > 0).map(e => e.time).sort((a, b) => a - b);
     embedded = lyricSong?.lyrics || (lyricSong?.events || []).filter(e => (e.meta === 5 || e.meta === 1) && e.text);
@@ -5160,6 +5215,7 @@ async function hmpRenderScorePdf(signal) {
         audio: ['wav', 'mp3', 'webm', 'flac', 'ogg', 'opus', 'm4a', 'aiff', 'wma'],
         video: ['avi', 'mp4', 'webm', 'mkv', 'mov', 'gif', 'mp3', 'wav', 'flac', 'opus', 'm4a'],
         document: ['pdf'],
+        sheet: ['csv', 'tsv'],
         image: ['bmp', 'gif', 'jpg', 'pdf', 'png', 'tif', 'webp'],
         cad: ['png'],
     };
@@ -5240,7 +5296,9 @@ async function hmpRenderScorePdf(signal) {
         const file = playlist.items.find(item => item.id === loadedEntry)?.file;
         const mediaKind = hmpMediaKind();
         const audioOnlyElement = player.video?.readyState >= 2 && player.video.videoWidth === 0 && !player.segmentedMedia?.video;
-        const kind = mediaKind === 'video' && audioOnlyElement ? 'audio' : mediaKind;
+        let kind = mediaKind === 'video' && audioOnlyElement ? 'audio' : mediaKind;
+        // Spreadsheets shown in the grid can be saved as CSV/TSV with the user's edits applied.
+        if (kind === 'document' && hmpVisualSession?.container?.querySelector?.('.hsg')?.hmpSheet) kind = 'sheet';
         if (!file || !formats[kind]) return null;
         return { file, kind, generation: mediaGeneration, visual: hmpVisualSession };
     }
@@ -5584,16 +5642,18 @@ async function hmpRenderScorePdf(signal) {
 
     function updateFormat() {
         $('save-as-suffix').textContent = '.' + format.value;
+        $('save-as-bom-row').hidden = !(source.kind === 'sheet' && format.value === 'csv');
         const converted = format.value !== hmpExtOf(source.file);
         saveMode.disabled = !['midi','audio','video','image'].includes(source.kind);
         message.textContent = saveMode.value === 'original' && source.kind === 'midi' && format.value === 'wav' ? 'Renders source MIDI with the selected SF2 and sample rate, without playback automation. Streaming requires SF2 and singing disabled.'
             : saveMode.value === 'effects' && source.kind === 'midi' && format.value === 'mid' ? 'Exports global speed, pitch, chorus and reverb as MIDI events. Listening volume is not exported.'
             : saveMode.value === 'effects' && source.kind === 'midi' && format.value === 'wav' ? 'Renders the MIDI with your Play settings (speed, pitch, volume, balance, noise reduction, EQ, chorus, reverb and compressor, including their graphs) to PCM WAV (RF64 above the RIFF limit); requires disk-backed temporary MIDI storage when curves are present.'
             : saveMode.value === 'effects' && ['audio','video'].includes(source.kind) ? 'Encodes playback and graphic effects to disk. Chorus, reverb, EQ, noise and compressor use FFmpeg approximations of the listening effects. Reverse video uses the source average frame rate and requires scratch disk space.'
-            : saveMode.value === 'original' && !converted ? 'Copies source bytes; playback and graphic effects are not included.'
+            : source.kind !== 'sheet' && saveMode.value === 'original' && !converted ? 'Copies source bytes; playback and graphic effects are not included.'
             : converted && source.kind === 'cad' && ['svg', 'pdf'].includes(format.value) ? 'Converts the whole drawing from the DXF file, streamed. Layers that are off or frozen are skipped. Binary DXF and DWG are not supported.'
             : converted && source.kind === 'cad' ? 'Exports the current CAD viewport.'
             : converted && source.kind === 'image' ? 'Converts the picture. TIFF and PDF keep every page; large pictures stream to disk. WebP and JPG may be downscaled.'
+            : source.kind === 'sheet' ? 'Saves the current sheet with your edits applied. Formulas are saved as their results; formatting is not kept. Original file is not changed.'
             : converted && source.kind === 'document' && ['txt', 'csv'].includes(format.value) ? 'Writes plain text (TXT), or the first sheet as CSV. Pictures, layout and formulas are not kept. Choose PDF to keep the layout.'
             : converted && ['hwp', 'hwpx'].includes(hmpExtOf(source.file)) ? 'Exports all pages using the rHWP renderer as raster PDF.'
             : '';
@@ -5609,7 +5669,7 @@ async function hmpRenderScorePdf(signal) {
             return;
         }
         const originalExt = hmpExtOf(source.file);
-        const ext = source.kind === 'midi' ? 'mid' : originalExt;
+        const ext = source.kind === 'midi' ? 'mid' : source.kind === 'sheet' ? 'csv' : originalExt;
         filename.value = originalExt ? source.file.name.slice(0, -(originalExt.length + 1)) : source.file.name;
         format.replaceChildren(...[...new Set([ext, ...(globalThis.HMPConvertSaveAs?.formatsFor?.(source.kind, originalExt, formats[source.kind]) ?? formats[source.kind])].filter(Boolean))].map(value =>
             new Option(globalThis.HMPConvertAV?.label(source.kind, value) ?? value.toUpperCase(), value)));
@@ -5665,6 +5725,29 @@ async function hmpRenderScorePdf(signal) {
             }
             if (!matches()) throw Error('The open file changed. Reopen Save As for the current file.');
             const convertsAv = (['audio', 'video'].includes(source.kind) && (settings.effects || ext !== hmpExtOf(source.file))) || (source.kind==='midi' && (settings.streamWav || settings.effects && ['mid','midi','wav'].includes(ext)));
+            if (source.kind === 'sheet') {
+                const grid = source.visual?.container?.querySelector?.('.hsg')?.hmpSheet;
+                if (!grid) throw Error('The open file changed. Reopen Save As for the current file.');
+                const bom = ext === 'csv' && !!$('save-as-bom').checked;
+                let dest = null, stream = null;
+                if (typeof globalThis.showSaveFilePicker === 'function') {
+                    try { dest = await globalThis.showSaveFilePicker({ suggestedName: outputName, excludeAcceptAllOption: true, types: [{ accept: { 'application/octet-stream': ['.' + ext] } }] }); }
+                    catch (e) { if (e.name === 'AbortError') throw e; }
+                }
+                const parts = [];
+                if (dest) stream = await dest.createWritable();
+                try {
+                    await grid.exportTo({ format: ext, bom, onProgress: p => { message.textContent = 'Saving… ' + p + '%'; }, onChunk: async u => { signal.throwIfAborted(); if (stream) await stream.write(u); else parts.push(u); } });
+                    signal.throwIfAborted();
+                    if (stream) { await stream.close(); stream = null; dialog.close(); status('Saved: ' + dest.name); return; }
+                } finally { if (stream) await stream.abort().catch(() => {}); }
+                blob = new Blob(parts, { type: 'application/octet-stream' });
+                const url = URL.createObjectURL(blob), link = document.createElement('a');
+                link.href = url; link.download = outputName; document.body.append(link);
+                try { link.click(); browserDownload = true; } finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); }
+                dialog.close(); status('Download requested: ' + outputName);
+                return;
+            }
             let destination;
             if ((convertsAv || source.file.size > 32*1024*1024 || (source.kind==='image' && (settings.effects || globalThis.HMPConvertSaveAs?.handlesImage?.(ext, hmpExtOf(source.file), false)) || source.kind==='cad' && globalThis.HMPConvertSaveAs?.handlesCad?.(ext, hmpExtOf(source.file)) || source.kind==='document' && globalThis.HMPConvertSaveAs?.handlesDoc?.(ext, hmpExtOf(source.file)))) && typeof globalThis.showSaveFilePicker === 'function') {
                 // Call the picker before the first asynchronous step consumes activation.

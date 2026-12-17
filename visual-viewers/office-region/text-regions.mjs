@@ -5,7 +5,7 @@ export async function* textLines(file,{signal,start=0,encoding='utf-8'}={}){
  for(let p=start;p<file.size;){signal?.throwIfAborted();const b=new Uint8Array(await file.slice(p,Math.min(p+CHUNK,file.size)).arrayBuffer());p+=b.length;const s=dec.decode(b,{stream:p<file.size});for(const c of s){if(skip){skip=false;if(c==='\n')continue;}if(c==='\r'||c==='\n'){yield {text:buf,end:true};buf='';skip=c==='\r';}else{if(buf.length+c.length>MAX_LINE){yield {text:buf,end:false};buf='';}buf+=c;}}}
  if(buf)yield {text:buf,end:true};
 }
-export async function detectEncoding(file){const b=new Uint8Array(await file.slice(0,3).arrayBuffer());return b[0]===255&&b[1]===254?'utf-16le':b[0]===254&&b[1]===255?'utf-16be':'utf-8';}
+export async function detectEncoding(file){const b=new Uint8Array(await file.slice(0,65536).arrayBuffer());if(b[0]===255&&b[1]===254)return 'utf-16le';if(b[0]===254&&b[1]===255)return 'utf-16be';const ok=e=>{try{new TextDecoder(e,{fatal:true}).decode(b,{stream:file.size>b.length});return true}catch{return false}};return ok('utf-8')?'utf-8':ok('euc-kr')?'euc-kr':ok('windows-1252')?'windows-1252':'utf-8';}
 // Each visible block retains at most 64 * 8192 UTF-16 chars. Long physical lines continue as blocks.
 export async function readTextRange(file,first,count=64,{signal,markdown=false}={}){
  check(Number.isSafeInteger(first)&&first>=1&&Number.isSafeInteger(count)&&count>=1&&count<=64,'Text range');const encoding=await detectEncoding(file);let n=0,fence=null;const rows=[];

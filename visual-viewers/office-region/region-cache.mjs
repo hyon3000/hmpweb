@@ -16,7 +16,7 @@ export function createRegionCache({storage=globalThis.navigator?.storage,uuid=()
   if(dir)return true;
   if(!storage?.getDirectory){disabled=true;return false}
   try{
-   parent=await (await storage.getDirectory()).getDirectoryHandle('hmp-region-cache-v2',{create:true});
+   parent=await (await storage.getDirectory()).getDirectoryHandle('hmp-region-cache-v3',{create:true});
    name=uuid();dir=await parent.getDirectoryHandle(name,{create:true});return true;
   }catch{disabled=true;return false}
  }

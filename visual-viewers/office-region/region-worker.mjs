@@ -1,5 +1,6 @@
 import {bindPrefixCache,openOpfsPrefixStore,createPrefixCache} from './zip-prefix-cache.mjs';
 import {readOdfText,readOdfCells,readOdfSlide} from './odf-region.mjs';
+import {recordText,takeText} from './text-record.mjs';
 import {readRegion} from './xlsx-region.mjs';
 import {readSlideRegion} from './presentation-region.mjs';
 import {readHwpxRange} from './hwpx-region.mjs';
@@ -9,7 +10,7 @@ let active=null,sessionFile=null,sessionId=null,prefix=null;
 async function renderPreview(kind,result,v){
  const {x,y,w,h,scale=1}=v,pw=Math.ceil(w*scale),ph=Math.ceil(h*scale);
  if(![x,y,w,h,scale].every(Number.isFinite)||x<0||y<0||w<=0||h<=0||scale<=0||pw>4096||ph>4096||pw*ph>4194304)throw new Error('Viewport budget');
- let outH=ph;const canvas=new OffscreenCanvas(pw,ph),ctx=canvas.getContext('2d',{alpha:false});
+ let outH=ph;const canvas=new OffscreenCanvas(pw,ph),ctx=canvas.getContext('2d',{alpha:false});recordText(ctx);
  try{
   ctx.fillStyle='white';ctx.fillRect(0,0,pw,ph);ctx.scale(scale,scale);ctx.translate(-x,-y);
   ctx.fillStyle='#111';ctx.font='14px sans-serif';ctx.textBaseline='top';
@@ -110,6 +111,6 @@ self.onmessage=async ({data})=>{
    const cells=kind==='ods'?await readOdfCells(file,Number(sheetPart),region,{signal:ac.signal}):await readRegion(file,region,{sheetPart,sharedPart,signal:ac.signal});
    ac.signal.throwIfAborted();pdf=await renderTile(cells,v);
   }
-  ac.signal.throwIfAborted();self.postMessage({type:'tile',id,pdf,region,details,prefixStats:prefix?.stats()});
+  ac.signal.throwIfAborted();self.postMessage({type:'tile',id,pdf,region,details,textRuns:takeText(),prefixStats:prefix?.stats()});
  }catch(e){if(!ac.signal.aborted)self.postMessage({type:'error',id:data.id,message:String(e?.message??e)})}
 };

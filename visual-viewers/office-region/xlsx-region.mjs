@@ -139,9 +139,9 @@ export async function discoverSheets(file,signal){
 
 function coord(s){const m=/^([A-Z]{1,3})([1-9]\d{0,6})$/.exec(s??'');if(!m)return null;let c=0;for(const x of m[1])c=c*26+x.charCodeAt(0)-64;const r=+m[2];return r<=1048576&&c<=16384?{r,c}:null}
 function boundedAppend(a,b){check(a.length+b.length<=MAX_VALUE,'Cell text exceeds limit');return a+b}
-function validRegion(r){check(['r1','r2','c1','c2'].every(k=>Number.isSafeInteger(r[k]))&&r.r1>=1&&r.c1>=1&&r.r2<=1048576&&r.c2<=16384&&r.r2>=r.r1&&r.c2>=r.c1&&(r.r2-r.r1+1)*(r.c2-r.c1+1)<=MAX_CELLS,'Visible region out of bounds (max 4096 cells)')}
-export async function readRegion(file,region,{sheetPart='xl/worksheets/sheet1.xml',sharedPart='xl/sharedStrings.xml',signal}={}){
-  validRegion(region);const zip=await openZip(file,signal),parts=await zip.find([sheetPart,sharedPart]);
+function validRegion(r,cap=MAX_CELLS){check(['r1','r2','c1','c2'].every(k=>Number.isSafeInteger(r[k]))&&r.r1>=1&&r.c1>=1&&r.r2<=1048576&&r.c2<=16384&&r.r2>=r.r1&&r.c2>=r.c1&&(r.r2-r.r1+1)*(r.c2-r.c1+1)<=cap,'Visible region out of bounds (max '+cap+' cells)')}
+export async function readRegion(file,region,{sheetPart='xl/worksheets/sheet1.xml',sharedPart='xl/sharedStrings.xml',signal,cap=MAX_CELLS}={}){
+  validRegion(region,cap);const zip=await openZip(file,signal),parts=await zip.find([sheetPart,sharedPart]);
   const cells=[],needed=new Set();let totalChars=0;let cell=null,field='',inSheet=false,inRow=false,row=0,col=0,phonetic=0;
   const sheetEntry=parts.get(sheetPart),index=getIndex(file,sheetPart),resume=index.find(region.r1,cp=>zip.canSeek(sheetEntry,cp.offset));
   if(resume){inSheet=true;row=resume.previous}
@@ -153,12 +153,13 @@ export async function readRegion(file,region,{sheetPart='xl/worksheets/sheet1.xm
     if(t.name==='row'){inRow=!t.end;if(!t.end){row=t.attrs.r===undefined?row+1:Number(t.attrs.r);check(Number.isSafeInteger(row)&&row>=1&&row<=1048576,'Invalid row reference');col=0;if(row>region.r2)return false;}return}
     if(!inRow)return;
     if(t.name==='c'){
-      if(!t.end){const p=t.attrs.r===undefined?{r:row,c:col+1}:coord(t.attrs.r);check(p&&p.c<=16384,'Cell reference invalid');col=p.c;cell=p&&p.r>=region.r1&&p.r<=region.r2&&p.c>=region.c1&&p.c<=region.c2?{...p,type:t.attrs.t??'n',v:'',text:''}:null;field=''}
-      else if(cell){if(cell.type==='s'){const id=Number(cell.v);check(/^\d+$/.test(cell.v)&&Number.isSafeInteger(id),'Invalid shared string index');needed.add(id);cell.id=id}totalChars+=cell.v.length+cell.text.length;check(totalChars<=2*1024*1024,'Visible cell text budget exceeded');cells.push(cell);check(cells.length<=MAX_CELLS,'Too many cells');cell=null;field=''}return;
+      if(!t.end){const p=t.attrs.r===undefined?{r:row,c:col+1}:coord(t.attrs.r);check(p&&p.c<=16384,'Cell reference invalid');col=p.c;cell=p&&p.r>=region.r1&&p.r<=region.r2&&p.c>=region.c1&&p.c<=region.c2?{...p,type:t.attrs.t??'n',s:t.attrs.s,v:'',text:'',f:'',fsi:undefined}:null;field=''}
+      else if(cell){if(cell.type==='s'){const id=Number(cell.v);check(/^\d+$/.test(cell.v)&&Number.isSafeInteger(id),'Invalid shared string index');needed.add(id);cell.id=id}totalChars+=cell.v.length+cell.text.length+cell.f.length;check(totalChars<=2*1024*1024*Math.max(1,cap/MAX_CELLS),'Visible cell text budget exceeded');cells.push(cell);check(cells.length<=cap,'Too many cells');cell=null;field=''}return;
     }
     if(t.name==='rPh'){phonetic+=t.end?-1:1;return}
     if(phonetic)return;
     if(cell&&t.name==='v')field=t.end?'':'v';
+    if(cell&&t.name==='f'){field=t.end?'':'f';if(!t.end)cell.fsi=t.attrs.si}
     if(cell&&t.name==='t'&&cell.type==='inlineStr')field=t.end?'':'text';
   },signal,{resume,onCheckpoint(t,snapshot){
     if(t.type!=='start'||!inSheet||!S.has(t.uri)||t.local!=='row'||t.depth!==2)return;
@@ -174,7 +175,7 @@ export async function readRegion(file,region,{sheetPart='xl/worksheets/sheet1.xm
     let lastSi=saved?.number??-128;
     await scan(await zip.stream(entry,saved?.offset??0),t=>{
       if(t.text!==undefined){if(collect&&field)text=boundedAppend(text,t.text);return}
-      if(t.name==='si'){if(!t.end){id++;collect=needed.has(id);text=''}else{if(collect){totalChars+=text.length;check(totalChars<=2*1024*1024,'Shared text budget exceeded');shared.set(id,text);needed.delete(id)}collect=false;if(!needed.size)return false}}
+      if(t.name==='si'){if(!t.end){id++;collect=needed.has(id);text=''}else{if(collect){totalChars+=text.length;check(totalChars<=2*1024*1024*Math.max(1,cap/MAX_CELLS),'Shared text budget exceeded');shared.set(id,text);needed.delete(id)}collect=false;if(!needed.size)return false}}
       if(t.name==='rPh'){phonetic+=t.end?-1:1;return}
       if(!phonetic&&t.name==='t')field=!t.end;
     },signal,{resume:saved,onCheckpoint(t,snapshot){
@@ -182,5 +183,5 @@ export async function readRegion(file,region,{sheetPart='xl/worksheets/sheet1.xm
     }});check(!needed.size,'Shared strings missing');
   }
   let expandedChars=0;
-  return cells.map(c=>{const value=c.type==='s'?shared.get(c.id):c.type==='inlineStr'?c.text:(c.v!=null&&(!c.type||c.type==='n')&&String(c.v).length>15&&Number.isFinite(Number(c.v))&&!Number.isInteger(Number(c.v))?String(Number(Number(c.v).toPrecision(15))):c.v);expandedChars+=value.length;check(expandedChars<=2*1024*1024,'Expanded visible cell text budget exceeded');return {row:c.r,col:c.c,value,type:c.type}});
+  return cells.map(c=>{const value=c.type==='s'?shared.get(c.id):c.type==='inlineStr'?c.text:(c.v!=null&&(!c.type||c.type==='n')&&String(c.v).length>15&&Number.isFinite(Number(c.v))&&!Number.isInteger(Number(c.v))?String(Number(Number(c.v).toPrecision(15))):c.v);expandedChars+=value.length;check(expandedChars<=2*1024*1024*Math.max(1,cap/MAX_CELLS),'Expanded visible cell text budget exceeded');return {row:c.r,col:c.c,value,type:c.type,s:c.s,f:c.f,fsi:c.fsi}});
 }

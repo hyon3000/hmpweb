@@ -1,4 +1,5 @@
 // A single viewport-sized PDF, raster image only. NOT a faithful Office page export.
+import {recordText} from './text-record.mjs';
 const enc=new TextEncoder();
 export function jpegPdf(jpeg,w,h,widthPt=w*0.75,heightPt=h*0.75){
   if(!(jpeg instanceof Uint8Array)||!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w*h>4194304||![widthPt,heightPt].every(n=>Number.isFinite(n)&&n>0&&n<=14400))throw new Error('PDF tile dimensions');
@@ -25,7 +26,7 @@ export async function renderTile(cells,{x,y,w,h,scale=1,colWidth=100,rowHeight=2
   if(![x,y,w,h,scale,colWidth,rowHeight].every(Number.isFinite)||x<0||y<0||w<=0||h<=0||scale<=0||colWidth<=0||rowHeight<=0)throw new Error('Invalid viewport');
   const pw=Math.ceil(w*scale),ph=Math.ceil(h*scale);
   if(pw*ph>4194304||pw>4096||ph>4096)throw new Error('Viewport pixel budget exceeded');
-  const canvas=new OffscreenCanvas(pw,ph),ctx=canvas.getContext('2d',{alpha:false});
+  const canvas=new OffscreenCanvas(pw,ph),ctx=canvas.getContext('2d',{alpha:false});recordText(ctx);
   ctx.fillStyle='white';ctx.fillRect(0,0,pw,ph);ctx.scale(scale,scale);ctx.translate(-x,-y);
   ctx.strokeStyle='#aaa';ctx.lineWidth=0.5;ctx.fillStyle='#111';ctx.font='12px sans-serif';ctx.textBaseline='middle';
   const c1=Math.floor(x/colWidth),c2=Math.ceil((x+w)/colWidth);

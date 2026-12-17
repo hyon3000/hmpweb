@@ -13,7 +13,7 @@ export function sniffEncoding(b,requested='auto'){
   let even=0,odd=0;for(let i=0;i<b.length;i++)if(!b[i])i%2?odd++:even++;
   if(b.length>=4&&odd>b.length*.18&&even<b.length*.05)return {encoding:'utf-16le',bom:0};
   if(b.length>=4&&even>b.length*.18&&odd<b.length*.05)return {encoding:'utf-16be',bom:0};
-  throw Error('NUL bytes do not look like UTF-16 source; select encoding or open as binary.');
+  return {encoding:valid(b,'utf-8')?'utf-8':'windows-1252',bom:0}; // stray NUL bytes: still show the text
  }
  if(valid(b,'utf-8'))return {encoding:'utf-8',bom:0};
  if(valid(b,'euc-kr'))return {encoding:'euc-kr',bom:0};

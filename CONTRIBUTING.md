@@ -67,6 +67,12 @@ several cores where the data can be split. Use WebGPU (or WebGL2) for work that 
 data-parallel and stays on the GPU. Always choose the lightest algorithm that gives the
 right result: fewer passes, fewer copies, smaller data structures.
 
+- **Prefer fast languages where it matters.** Write hot loops (decoding, parsing, scanning,
+  DSP, geometry) in a fast compiled language such as C, C++, Rust or Zig and compile them to
+  WebAssembly (with SIMD), not in plain JavaScript. Use JavaScript for glue, UI and anything
+  that is not performance-critical. Commit the built `.wasm` next to its source and a build
+  script, so the site stays static and nobody has to build anything to run it. Check that the
+  compiler and runtime libraries you use do not pull GPL code into the output (see rule 5).
 - **Measure before you move code.** Compare wall time and CPU time per megabyte against the
   current path. Keep the new path only if it is not slower and the gain is worth the extra
   code. Uploading and reading back every tile can cost more CPU than a simple loop, so a GPU
