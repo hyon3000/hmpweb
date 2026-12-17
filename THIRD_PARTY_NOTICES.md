@@ -19,7 +19,7 @@ The visual viewers (PDF.js, LibreOffice WASM, CADView, UTIF.js, pako, LibreDWG) 
 | Whisper large-v3-turbo | per OpenAI | MIT (code); weights license UNVERIFIED | fetched at run time | n/a | Weights not in repo |
 | HT-Demucs | htdemucs | MIT | `assets/demucs/` | Yes (fp16 re-export, 21 pieces) | Verified |
 | CHiAKi voicebank | v1.8 | CHiAKi terms (not an open-source license); vocoder Apache-2.0 | `assets/chiaki/` | Parts unmodified (per notes) | Terms obligations apply |
-| General MIDI SoundFont `assets/gm.sf2` (TimGM6mb, Tim Brechbill) | GPL-2.0 | see `assets/TimGM6mb-LICENSE.txt` | `assets/gm.sf2` | n/a | Used by `index_dev.html`; `index.html` still embeds the earlier bank (provenance unresolved) |
+| General MIDI SoundFont `assets/gm.sf2` (TimGM6mb, Tim Brechbill) | GPL-2.0 | see `assets/TimGM6mb-LICENSE.txt` | `assets/gm.sf2` | n/a | Fetched at run time by `index.html` and `index_dev.html`; not embedded |
 | Bravura music font (score notation) | not stated in file; Copyright 2015 Steinberg Media Technologies GmbH | SIL OFL 1.1 (Reserved Font Name "Bravura") | `assets/fonts/Bravura.woff2`, licence `assets/fonts/Bravura-OFL.txt` | UNVERIFIED (not diffed against upstream) | OFL text on disk; see section below |
 | FFmpeg core (ffmpeg.wasm) | 0.12.10 (FFmpeg 5.1 series) | GPL-2.0-or-later | `ffmpeg/` (core); `ffmpeg/hmp-ffmpeg-module.js` (GPL glue); `hmp-ffmpeg-worker.js` (MIT OR Beerware stub) | Core: No (hashes match README). Glue: HMP-written | GPL module, see below |
 | LibreDWG (via libredwg-web) | 0.9.11 (per notes) | GPL-3.0 | `visual-viewers/cad-assets/libredwg/` | Adapter `dwg-to-dxf.js` is HMP code | GPL module, see below |
@@ -123,7 +123,7 @@ HMP ships the parts of the official CHiAKi v1.8 `Chiaki.zip` that it needs for s
 
 ### General MIDI SoundFont — `assets/gm.sf2` (TimGM6mb)
 
-The default bank is TimGM6mb by Tim Brechbill, distributed under GPL-2.0 (full text and notice: [assets/TimGM6mb-LICENSE.txt](assets/TimGM6mb-LICENSE.txt)). The development page (`index_dev.html`) uses this bank and no longer embeds an earlier one. The production page (`index.html`) still embeds the earlier bank of unknown provenance; that stays unresolved until the dev build is promoted. It is a separate data asset and keeps its own license; keep the license file with any copy.
+The default bank is TimGM6mb by Tim Brechbill, distributed under GPL-2.0 (full text and notice: [assets/TimGM6mb-LICENSE.txt](assets/TimGM6mb-LICENSE.txt)). Both pages (`index.html` and `index_dev.html`) fetch this bank at run time and no longer embed any earlier bank. It is a separate data asset and keeps its own license; keep the license file with any copy.
 
 ### Transformers.js 4.3.2 and Whisper large-v3-turbo (lyrics, optional)
 

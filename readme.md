@@ -1,8 +1,8 @@
-# HMP Web — huge media player
+# HMP Web
 
-*An O(1) media processor for every ultra-huge media and document file*
+*A viewer for huge files of every kind, plus a media editor and capture tools, running entirely in your browser*
 
-**Huge music, audio, video, MIDI, images, documents and drawings — in your browser, with no installation.**
+**Huge media, images, documents, CAD drawings and scores: open them with no installation and no upload.**
 
 [**▶ Launch HMP Web**](https://hyon3000.github.io/hmpweb/) · [Original HMP / HFBMP](https://github.com/hyon3000/hmp) · [Report an issue](https://github.com/hyon3000/hmpweb/issues)
 
@@ -10,14 +10,18 @@
 
 ## What it is
 
-HMP (huge media player) Web is one static web page for opening the files people keep: huge audio and video, MIDI, images, documents, CAD drawings and KiCad boards. Audio, video and MIDI get the deep tools: playback with a spectrogram, waveform, FFT equalizer and effects; chord, key and BPM analysis; a MIDI synthesizer with a sheet view and a 3D falling-note view; audio-to-MIDI transcription; vocal removal; and capture tools for recording audio and video and taking photos. Documents, images and drawings are viewers only: you can open and scroll them, but nothing is edited. Everything runs in your browser, and nothing is uploaded.
+HMP Web is one static web page for opening files that are too big for ordinary tools: multi-hour audio and video, MIDI with over a hundred million notes, gigapixel images, large documents, CAD drawings, KiCad boards and scores. Files are read in pieces, so memory stays bounded. On top of the viewer there is a media editor (timeline, trimming, effects, export), audio and video analysis, and capture tools for recording audio and video and taking photos. Everything runs in your browser with WebAssembly, and nothing is uploaded. (The name started as "huge media player", the project's historical name; it is no longer only a player.)
+
+![Screen recording preview](assets/project-showcase/remote-screen-recording.png)
+
+*Capture tools: preview a shared screen, select a region and record it while the controls stay visible.*
 
 ## Why it is different
 
-- **Huge files, bounded memory.** Large files are read in pieces instead of being loaded whole: segmented decoding for audio and video over 64 MiB, a streaming MIDI parser, tiled rendering for TIFF/BigTIFF and PSD/PSB, and range-based reading for CAD and office files. A few features have stated limits; see [Known limits](#known-limits).
+- **Huge files, bounded memory.** Segmented decoding for long audio and video, a streaming MIDI parser, tiled or paged rendering for large images, and range-based reading for CAD and office files. A few features have stated limits; see [Known limits](#known-limits).
 - **Local only.** Your files are read by your browser. The app has no upload code and no analytics. Recordings are written to a file on your own computer.
 - **Static.** The site is an HTML page plus folders of scripts, WebAssembly and model files. GitHub Pages can host it. Visitors need no server, no installer and no build step.
-- **Local engines.** Decoding, synthesis, analysis and rendering run in the browser with WebAssembly and Web Workers. Optional models are downloaded once and kept in the browser cache. The page itself is not yet a full offline app; see [Known limits](#known-limits).
+- **Local engines.** Decoding, synthesis, analysis and rendering run in the browser with WebAssembly and Web Workers. Optional models are downloaded once and kept in the browser cache.
 
 ## What opens
 
@@ -25,12 +29,12 @@ Files are recognized by extension. Other extensions in the same families may als
 
 | Type | Extensions (examples) | How it opens | Depth |
 |-|-|-|-|
-| Audio | mp3, wav, ogg, oga, opus, flac, m4a, aac, aif/aiff, wma, ac3, ape, wv, mka, amr, au, caf, mp2, dts, mpc, tta | Browser decoder first; FFmpeg.wasm fallback | Deep |
-| Video | mp4, m4v, mkv, webm, mov, avi, wmv, flv, mpg/mpeg, ts/m2ts/mts, 3gp, ogv, vob, asf, f4v, rm/rmvb | Browser decoder first; FFmpeg.wasm fallback | Deep |
+| Audio | mp3, wav, ogg, oga, opus, flac, m4a, aac, aif/aiff, wma, ac3, ape, wv, mka, amr, au, caf, mp2, dts, mpc, tta | Browser decoder first; FFmpeg.wasm fallback; long files in segments | Deep |
+| Video | mp4, m4v, mkv, webm, mov, avi, wmv, flv, mpg/mpeg, ts/m2ts/mts, 3gp, ogv, vob, asf, f4v, rm/rmvb | Browser decoder first; FFmpeg.wasm fallback; long files in segments | Deep |
 | MIDI | .mid, .midi (including Black MIDI) | HMP MIDI engine: WebAssembly synthesis to PCM | Deep |
 | Subtitles and lyrics | lrc, smi/sami, srt, vtt, ass, ssa | Parsed in the page; shown over the picture or as lyrics | Playback |
-| SoundFont | sf2 | Loaded into the MIDI synthesizer; the development page's default is `assets/gm.sf2` (TimGM6mb) | Playback |
-| Images | jpg/jpeg, png, gif, webp, bmp, tif/tiff (incl. BigTIFF), psd, psb | Browser image decoding; tiled, bounded rendering for TIFF and PSD/PSB | Viewer |
+| SoundFont | sf2 | Loaded into the MIDI synthesizer; the default bank is `assets/gm.sf2` (TimGM6mb) | Playback |
+| Images | tif/tiff (incl. BigTIFF), psd, psb, png, bmp, gif, webp (incl. animated), jpg/jpeg | No size cap; tiled, bounded-memory or disk-backed loading (see [Huge images](#huge-images)) | Viewer |
 | PDF | pdf | PDF.js 6.5 viewer (bundled) | Viewer |
 | Word | docx, docm, dotx; doc, dot (legacy) | HMP page renderer; legacy files via a preview worker | Viewer, partial layout |
 | Spreadsheets | xlsx, xlsm, xltx; xls, xlt (legacy); ods, ots, fods | HMP sheet renderer | Viewer, partial |
@@ -39,13 +43,65 @@ Files are recognized by extension. Other extensions in the same families may als
 | Hangul | hwp, hwpx | rHWP renderer (WebAssembly); HWPX window for large files | Viewer, not original layout |
 | CAD, 2D | dxf, dwg | DXF: CADView viewer. DWG: converted by a LibreDWG worker, or read directly when very large | Viewer |
 | 3D | stl | HMP 3D viewer; drag to rotate | Viewer |
-| Vector | svg | HMP 2D viewer | Viewer |
+| Vector | svg; ai, eps (legacy Illustrator, PostScript based) | HMP 2D viewer; paged for huge SVG. PDF-compatible AI opens through the PDF reader | Viewer |
 | KiCad and Gerber | kicad_sch, sch, kicad_pcb, kicad_sym, lib, gbr, ger, gtl, gbl, gts, gbs, gto, gbo, gm1, g2, g3, drl, xln | In-browser KiCad parser and viewer; symbol libraries load with a schematic | Viewer |
 | Recognized, not rendered yet | txt, csv, tsv, rtf, otg, fodg | The file picker accepts them, but the current build has no renderer for them | None yet |
+
+## Huge MIDI and Black MIDI
+
+Black MIDI is the standard example of a huge MIDI file: so many notes that ordinary players cannot synthesize or draw them. HMP has no hard-coded note limit. It renders PCM ahead of playback, so it handles ordinary files and Black MIDI files too dense for real-time synthesis.
+
+![113-million-note Black MIDI rendered as sheet music](black-midi-sheet.png)
+
+*Last Brutal Sister Flandre S, a Black MIDI with 113,547,979 notes in 515 tracks, played and engraved as sheet music in the browser.*
+
+![3D falling-note view of the same Black MIDI file](3d-fall.png)
+
+*The 3D Fall view of the same file: falling notes over a 3D keyboard.*
+
+- **Sheet (default view):** five-line staves with automatic clefs, staff groups by channel, key and time signatures, optional chord symbols, repeat folding (including D.C./D.S. and coda) and stem lanes for overlapping voices. The score is inferred from the MIDI and is not a reconstruction of the composer's notation; complex rhythms and enharmonic spelling are approximate.
+- **Score PDF:** *Save Score PDF…* exports the prepared score on A4 portrait pages with 15 mm margins.
+- **3D Fall:** drag to rotate, right-drag to pan, wheel to zoom. Display time can be raised up to 15 seconds.
+- **Output modes:** *MIDI Event Based Internal* (MIDI to event data to PCM; playback starts when the remaining synthesis is under 25 % of the duration) and *Wave Based Internal* (direct MIDI to WAV; starts at a 50 % threshold, recommended when event-based playback stutters). External MIDI devices use Web MIDI. The internal modes need no MIDI permission.
+- **Dense files:** streaming track parsing, compressed event data and parallel synthesis in workers. *Skip Notation Details Threshold* keeps very dense scores fast (minimum 50,000 notes per measure).
+- **Cache:** a MIDI file cache from 500 MiB to 16 GiB, or a custom size from 16 MiB to 64 GiB. It is allocated only as needed.
+- **Sound:** the built-in General MIDI bank, or your own SF2 file. Tuning: equal, Pythagorean or just intonation, with a reference frequency in Hz and optional auto modulation. Sampling rates 22050, 44100, 48000 and 96000 Hz.
+- **Bundled SoundFont notice:** `assets/gm.sf2` is TimGM6mb by Tim Brechbill, distributed under GPL-2.0 according to the cited MuseScore/TimGM6mb notices. See [`assets/TimGM6mb-LICENSE.txt`](assets/TimGM6mb-LICENSE.txt). It is the default bank in both the production and development pages, and a separate third-party asset from HMP Web's source code.
+- **Lyrics:** embedded MIDI lyrics (FF 05) and legacy text / Soft Karaoke (FF 01), shown at their MIDI times.
+
+## Huge images
+
+Huge-image formats open without a size cap. Metadata appears first, the interface stays responsive, and a temporary preview is replaced by full-resolution data as you look around.
+
+![Huge TIFF image loaded and refined in HMP Web](image-load.png)
+
+*A huge TIFF opened in tiles: the preview is refined in the background.*
+
+- **TIFF, BigTIFF, PSD, PSB:** drawn in tiles with bounded memory. PSD and PSB show the saved composite; layers are not composed.
+- **PNG, BMP:** a bounded-memory tile store.
+- **GIF and animated WebP:** play, pause and a position slider.
+- **JPEG:** tile decoding through an MCU-row index; progressive JPEG is spilled to OPFS (browser disk storage).
+- **WebP:** lossless files use bounded memory with disk-backed rows. A lossy WebP larger than the browser can decode shows a reduced preview.
+- **SVG:** paged, with a grid index. Memory is about 0.4 MB per MB of file, so very large SVGs still grow with file size.
+- **Legacy Illustrator and EPS:** PostScript-based AI5-style files and EPS open in the 2D viewer. PDF-compatible AI files go through the PDF reader.
 
 ## Features by area
 
 ### Playback and analysis (audio and video)
+
+Long and huge audio and video are read in segments. Half-gigabyte, three-hour MKV, TS, FLV, MOV, 3GP, MP4 and WebM containers have been tested.
+
+![Audio spectrogram, effects and playlist](audio-effects.png)
+
+*Spectrogram, effects and playlist.*
+
+![Multichannel waveform view](assets/project-showcase/multichannel-waveform.png)
+
+*Multichannel audio: channel-aware waveform view.*
+
+![Video player with color controls](video-player.png)
+
+*Video playback with color controls.*
 
 - **Controls:** speed 10–500 %, pitch, volume, balance from −100 (left) to +100 (right), and a playlist with Normal, Shuffle, Loop and Repeat one.
 - **File information:** embedded tags and album art, bookmarks per file, and recent files.
@@ -53,49 +109,58 @@ Files are recognized by extension. Other extensions in the same families may als
 - **Analysis:** chords, key and BPM detected from the FFT (the *Show chords, key and BPM* option).
 - **Equalizer and effects:** an FFT equalizer with drag points on a 20 Hz–20 kHz logarithmic axis (gain ±24 dB); noise reduction; chorus, stereo reverb and a compressor (threshold in dB, ratio); video color (brightness, contrast, saturation, gamma, hue).
 - **Subtitles:** LRC, SMI, SRT, VTT, ASS and SSA, with a timing offset. Where the browser allows, the fix is written back to the subtitle file; otherwise a corrected copy is downloaded.
-- **Media editor (Tools → Media editor…):** a timeline with video, audio and still-image clips, trimming, time stretch, pitch and volume, keyframes, titles and subtitles. Export WAV, or WebM (WebM needs WebCodecs and Opus encoding in the browser).
 - **Vocal removal (File → Make MR (remove vocals)…):** HT-Demucs (`htdemucs`, MIT) on WebGPU, which needs shader-f16 support. The audio never leaves your device. Output is 44.1 kHz, 16-bit stereo WAV. The 126 MB model is downloaded once.
 - **Audio to MIDI (Tools → Transcribe Audio to MIDI…):** estimates notes, up to 15 melodic instruments and channel-10 drums, using Dettato-derived ONNX models run through ONNX Runtime Web. The models are part of the site. Backends: WebGPU JSEP (default), WebGPU native, or WASM CPU. One run is limited to 30 minutes of audio.
 - **Lyrics (optional):** tick *Transcribe lyrics (vocals)*. Whisper large-v3-turbo runs on CPU/WASM in a worker. Its speech model (about 760 MB) is downloaded once from Hugging Face and kept in the browser cache. Save the result as an LRC file with Tools → Save lyrics (.lrc)….
-- **Singing voice (experimental; in the Settings dialog, *Singing voice (DiffSinger basic)*):** DiffSinger basic with the CHiAKi v1.8 voicebank, for MIDI lyrics in Korean, Chinese, Japanese or English.
+- **Singing voice (experimental; in Settings, *Singing voice (DiffSinger basic)*):** DiffSinger basic with the CHiAKi v1.8 voicebank, for MIDI lyrics in Korean, Chinese, Japanese or English.
 
-### MIDI
+### Media editor and Save As
 
-- **Output modes:** *MIDI Event Based Internal* (MIDI → event data → PCM; playback starts when the remaining synthesis is under 25 % of the duration) and *Wave Based Internal* (direct MIDI → WAV; starts at a 50 % threshold, recommended when event-based playback stutters). External MIDI devices use Web MIDI. The internal modes need no MIDI permission.
-- **Dense files:** streaming track parsing, compressed event data and parallel synthesis in workers. *Skip Notation Details Threshold* keeps very dense scores fast (minimum 50,000 notes per measure).
-- **Cache:** a MIDI file cache from 500 MiB to 16 GiB, or a custom size from 16 MiB to 64 GiB. It is allocated only as needed.
-- **Sound:** the built-in General MIDI bank, or your own SF2 file. Tuning: equal, Pythagorean or just intonation, with a reference frequency in Hz and optional auto modulation. Sampling rates 22050, 44100, 48000 and 96000 Hz.
-- **Bundled SoundFont notice:** `assets/gm.sf2` is TimGM6mb by Tim Brechbill and is distributed under GPL-2.0 according to the cited MuseScore/TimGM6mb notices. See [`assets/TimGM6mb-LICENSE.txt`](assets/TimGM6mb-LICENSE.txt). The binary is a separate third-party asset from HMP Web's source code. The development page (`index_dev.html`) loads it; the production page (`index.html`) still embeds an earlier bank whose provenance is unresolved until the dev build is promoted.
-- **Sheet (default view):** five-line staves with automatic clefs, staff groups by channel, key and time signatures, optional chord symbols, repeat folding (including D.C./D.S. and coda) and stem lanes for overlapping voices. The score is inferred from the MIDI and is not a reconstruction of the composer's notation; complex rhythms and enharmonic spelling are approximate.
-- **Score PDF:** *Save Score PDF…* exports the prepared score on A4 portrait pages with 15 mm margins.
-- **3D Fall:** falling notes over a 3D keyboard. Drag to rotate, right-drag to pan, wheel to zoom. Display time can be raised up to 15 seconds.
-- **Lyrics:** embedded MIDI lyrics (FF 05) and legacy text / Soft Karaoke (FF 01), shown at their MIDI times.
+![Media editor with timeline](assets/project-showcase/media-editor.png)
+
+*The media editor: video, audio and still-image clips on a timeline.*
+
+- **Media editor (Tools → Media editor…):** video, audio and still-image clips, trimming, time stretch, pitch and volume, keyframes, titles and subtitles. Export WAV, or WebM (WebM needs WebCodecs and Opus encoding in the browser).
+- **Save As is a file converter:** it writes audio, video, image, CAD and document outputs from what you have opened.
 
 ### Capture tools (Tools menu)
 
 - **Record audio:** source is the microphone or *Computer sound (loopback)*, where the browser allows it. Finished recordings can be added to the playlist.
 - **Record video:** camera or screen capture. F2 starts and stops recording while the dialog is open.
-- **Take photo:** camera or screen capture. Save the picture, or open it in the player.
+- **Take photo:** camera or screen capture. Save the picture, or open it in the viewer.
 - **Saving:** recordings are written to a local file as they are made, using the File System Access API when available, otherwise OPFS, otherwise an in-memory file with a warning above 200 MB.
 - **Status:** experimental.
 
-### Viewers (documents, images and drawings)
+### Documents, CAD and 3D
 
-- **Viewers only:** pages and sheets scroll; PDF and HWP also zoom. Nothing is edited.
+![HWP document viewer](assets/project-showcase/hwp-layout.png)
+
+*A Hangul (HWP) document as scrollable pages with bounded nearby-page rendering.*
+
+![STL 3D viewer with playlist](assets/project-showcase/stl-3d-playlist.png)
+
+*STL files open in the interactive 3D viewer from the same playlist as media.*
+
+- **Viewers:** pages and sheets scroll; PDF and HWP also zoom. Documents and drawings are not edited.
 - **PDF:** PDF.js with scripting disabled. *Save original* keeps the file as it is.
 - **Office files:** rendered by HMP's own page, sheet and slide renderers. They are not Word, Excel, PowerPoint or LibreOffice, and the layout is approximate.
 - **Hangul (HWP, HWPX):** rHWP renders small files where possible. Layout is not original fidelity.
-- **Large images:** TIFF/BigTIFF and PSD/PSB are drawn in tiles, so memory stays bounded. PSD and PSB show the saved composite; layers are not composed.
-- **CAD and 3D:** DXF and DWG open as 2D drawings, with 3D solids where the file has them. Very large or complex drawings may show a partial geometry preview. STL opens in the 3D viewer, and SVG is drawn in 2D.
+- **CAD and 3D:** DXF and DWG open as 2D drawings, with 3D solids where the file has them. Very large or complex drawings may show a partial geometry preview. STL opens in the 3D viewer.
 - **KiCad and Gerber:** schematics, boards and Gerber/drill layers. Symbol libraries (.lib, .kicad_sym) can be selected together with a schematic.
+
+![Sheet mode and playlist](sheet-playlist.png)
+
+*Sheet view of a MIDI file next to the playlist.*
 
 ## Quick start
 
-1. Open the site in a recent Chrome, Edge or Firefox.
+1. Open the site in a recent desktop browser (see [Browser support](#browser-support)).
 2. Drop files onto the window, or choose **File → Open… (Ctrl+O)**. **File → Open Folder…** opens a folder.
 3. **File → Tools ▸** holds Transcribe Audio to MIDI…, Recording… and Media editor….
 4. Press **G** for Graphic settings, where the MIDI view switches between Sheet and 3D Fall. Open **Play menu > Play Settings…** for play settings.
 5. **Help → View User Guide** opens the in-app guide.
+
+On the first run the page can download its assets for offline use. If you open `index.html` straight from disk (file://), where browsers block file requests, a file-picker fallback lets you choose the needed files by hand.
 
 ### Keyboard shortcuts
 
@@ -121,20 +186,24 @@ Shortcuts work when no dialog is open and focus is not in a text field.
 
 | Browser | Status |
 |-|-|
-| Chrome, Edge (recent, desktop) | Recommended. All features, including computer-sound recording and the File System Access features |
-| Firefox (recent, desktop) | Playback, viewers, MIDI and most tools. Computer-sound recording is usually unavailable |
-| Other browsers | Not a target; not tested |
+| Firefox (recent, desktop) | Only headless Firefox has been tested so far |
+| Chrome, Edge (recent, desktop) | Expected to work; not tested yet. Computer-sound recording and the File System Access features need them |
+| Phones and tablets | Not tested |
 
 Requirements:
 
 - WebAssembly, Web Workers and Web Audio are needed for playback.
 - WebGPU is needed for the default transcription backend and for vocal removal. Without WebGPU, choose *WASM CPU* for transcription. Lyrics always run on CPU/WASM.
 - Camera, microphone and screen capture need a secure page (https or localhost).
-- Serve the folder over HTTP(S). Browsers block file requests, so opening `index.html` from disk works for basic use, but the FFmpeg fallback and the singing voice need a web server, and some model files must be picked by hand.
+- Opening from disk (file://) works for basic use through the file-picker fallback. The FFmpeg fallback and the singing voice need a web server.
 
 ### Known limits
 
-- **Offline:** the page is not yet an offline app. Its service worker only adds the isolation headers and does not cache files, so the normal browser cache applies after the first load. Downloaded models stay in the browser cache.
+- **Testing:** only headless Firefox has been tested. Chrome, Edge and mobile browsers are untested.
+- **Lossy WebP:** a lossy WebP larger than the browser can decode shows a reduced preview.
+- **SVG:** memory grows with file size, about 0.4 MB per MB of file.
+- **Illustrator:** legacy AI/EPS support has not been tested with real Illustrator files.
+- **Offline:** the first-run asset download makes offline use possible, but the page is not a fully verified offline app. Downloaded models stay in the browser cache.
 - **Memory:** the FFmpeg.wasm fallback is limited to 512 MiB. In-browser transcription is limited to 30 minutes of audio per run. Features that need decoded audio keep it in memory.
 - **Document fidelity:** layouts are approximate. Word, Excel, PowerPoint, OpenDocument and HWP files are shown with HMP's own renderers, not the original applications.
 - **Not rendered yet:** TXT, CSV/TSV, RTF, HTML, WPS/WPD, XLSB, ODG/OTG/FODG, VSD/VSDX and PUB are accepted by the file picker, but the current build has no renderer for them.
@@ -162,7 +231,7 @@ Repository layout:
 
 ```text
 hmpweb/
-├── index.html               the app: a single page with the MIDI engine; it still embeds an earlier SoundFont (see below)
+├── index.html               the app: a single page with the MIDI engine
 ├── hmp-*.js                 app modules: workers, recorders, media editor, segmented media, MIDI
 ├── hmp-coi-sw.js            service worker that adds isolation headers on static hosts
 ├── visual-viewers/          document, image, CAD and KiCad viewers; vendor/ holds PDF.js, rHWP, LibreOffice files
@@ -203,8 +272,8 @@ Keep the GPL texts with any copy of HMP, and provide the corresponding source or
 | [pako](https://github.com/nodeca/pako) 1.0.11 | Decompression | MIT and zlib |
 | Bravura (Steinberg), `assets/fonts/` | Score music font | SIL OFL 1.1 |
 | Liberation Sans (PDF.js standard fonts) | PDF fallback font | GPL-2.0 with font exception |
-| General MIDI SoundFont `assets/gm.sf2` (TimGM6mb, Tim Brechbill) | Default sound in `index_dev.html` | GPL-2.0 ([assets/TimGM6mb-LICENSE.txt](assets/TimGM6mb-LICENSE.txt)) |
+| General MIDI SoundFont `assets/gm.sf2` (TimGM6mb, Tim Brechbill) | Default sound | GPL-2.0 ([assets/TimGM6mb-LICENSE.txt](assets/TimGM6mb-LICENSE.txt)) |
 
-**SoundFont:** the development page (`index_dev.html`) uses TimGM6mb (GPL-2.0, `assets/gm.sf2`), a separate data asset that keeps its own license; keep its license file with any copy. The production page (`index.html`) still embeds the earlier bank, whose provenance is unresolved until the dev build is promoted.
+**SoundFont:** the default bank, in the production page as well as the development page, is TimGM6mb (GPL-2.0, `assets/gm.sf2`), a separate data asset that keeps its own license; keep its license file with any copy.
 
 **Developed by hyon3000.** Issues and questions: [GitHub Issues](https://github.com/hyon3000/hmpweb/issues).
