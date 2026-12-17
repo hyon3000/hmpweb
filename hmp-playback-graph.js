@@ -129,7 +129,7 @@
         return { show(options, initial) {
             spec = options;
             points = initial || [];
-            shape = points[0]?.m || '';
+            shape = points[0]?.m || spec.shape || '';
             shapeSel.value = shape;
             selected = undefined;
             time.previousElementSibling.textContent = spec.xlabel;

@@ -9,7 +9,7 @@
   root.style.cssText='height:100%;width:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden';
   bar.style.cssText='display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:4px 8px;color:inherit';
   stage.style.cssText='flex:1;min-height:0;position:relative;overflow:hidden';
-  select.setAttribute('aria-label','FreeCAD solid preview selection');select.title='Preview saved solids from the original FreeCAD document';
+  select.style.cssText='color:#111;background:#f4f4f4;max-width:60%';select.setAttribute('aria-label','FreeCAD solid preview selection');select.title='Preview saved solids from the original FreeCAD document';
   const visible=manifest.parts.filter(p=>p.visible),choices=[];
   const add=(label,parts)=>{const o=document.createElement('option');o.textContent=label;o.value=String(choices.length);choices.push(parts);select.append(o)};
   if(visible.length)add('Visible solids ('+visible.length+')',visible);

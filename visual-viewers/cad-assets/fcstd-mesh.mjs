@@ -9,11 +9,24 @@ export async function emitFcstd(occt,file,parts,params,dir,{inputBudget=48*1024*
  try{
   if(dir){handle=await dir.getFileHandle('mesh.stl',{create:true});writer=await handle.createWritable();}
   await write(header);
+  // Pass 1: coarse meshes only to learn the whole model size, so the final detail follows the model and not each tiny part
+  // (a thread or knurl measured against its own box would get hundreds of thousands of needless facets).
+  const lo=[Infinity,Infinity,Infinity],hi=[-Infinity,-Infinity,-Infinity];
+  for(let pi=0;pi<parts.length;pi++){
+   const part=parts[pi],m=part.matrix;if(!Array.isArray(m)||m.length!==12||!m.every(Number.isFinite)||!zip.entries.has(part.file)||!/\.(brp|brep)$/i.test(part.file))throw Error('Invalid FreeCAD part reference');
+   progress('Measuring stored BREP '+(pi+1)+' / '+parts.length+': '+part.label);
+   let bytes=await readZipEntry(zip,part.file,{maxBytes:inputBudget}),probe;
+   try{probe=occt.ReadBrepFile(bytes,{...params,linearDeflectionType:'bounding_box_ratio',linearDeflection:.05,angularDeflection:.6});}catch{probe=null;}finally{bytes=null;}
+   for(const mesh of probe?.meshes||[]){const pos=mesh.attributes?.position?.array;if(!pos)continue;for(let i=0;i+2<pos.length;i+=3){const x=pos[i],y=pos[i+1],z=pos[i+2];for(let axis=0;axis<3;axis++){const k=axis*4,v=m[k]*x+m[k+1]*y+m[k+2]*z+m[k+3];if(Number.isFinite(v)){if(v<lo[axis])lo[axis]=v;if(v>hi[axis])hi[axis]=v;}}}}
+   probe=null;
+  }
+  const diag=Math.hypot(hi[0]-lo[0],hi[1]-lo[1],hi[2]-lo[2]);
+  const mesher=Number.isFinite(diag)&&diag>0?{...params,linearDeflectionType:'absolute_value',linearDeflection:diag*params.linearDeflection*10,angularDeflection:Math.max(params.angularDeflection,.25)}:params;
   for(let pi=0;pi<parts.length;pi++){
    const part=parts[pi],m=part.matrix;if(!Array.isArray(m)||m.length!==12||!m.every(Number.isFinite)||!zip.entries.has(part.file)||!/\.(brp|brep)$/i.test(part.file))throw Error('Invalid FreeCAD part reference');
    progress('Tessellating stored BREP '+(pi+1)+' / '+parts.length+': '+part.label);
    let bytes=await readZipEntry(zip,part.file,{maxBytes:inputBudget}),result;
-   try{result=occt.ReadBrepFile(bytes,params);}finally{bytes=null;}
+   try{result=occt.ReadBrepFile(bytes,mesher);}finally{bytes=null;}
    if(!result?.success||!Array.isArray(result.meshes))throw Error('OCCT could not read FreeCAD shape: '+part.label);
    let partFaces=0;
    for(const mesh of result.meshes){

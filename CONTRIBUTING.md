@@ -77,20 +77,44 @@ right result: fewer passes, fewer copies, smaller data structures.
   `SharedArrayBuffer`, no WebGPU, context lost). Keep a switch to turn each path off for tests.
 - Do not use SIMD, threads or the GPU in a way that makes memory grow with file size (see rule 1).
 
-## 5. Keep the code MIT: never spread the GPL
+## 5. Keep the code MIT: GPL only as a separate, replaceable module
 
-HMP's own code is MIT (OR Beerware, see [license](license)). It must stay that way.
+HMP's own code is MIT (OR Beerware, see [license](license)). It must stay that way. The danger
+is not that a GPL component exists; it is that HMP's own code becomes so tied to it that the
+whole program would have to be GPL. Design so that can never happen.
 
-- Do not copy, translate, port or "rewrite from reading" code from GPL, LGPL or AGPL projects
-  into HMP's own files. Do not link GPL code into HMP's own modules.
-- New third-party code must have a permissive licence (MIT, BSD, Apache-2.0, ISC, MPL-2.0 for
-  separate files, OFL for fonts). Check the licence before you add anything, record it in
-  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and keep the licence text next to the files.
-- The GPL parts that already exist (the FFmpeg core and its glue module, LibreDWG, the
-  TimGM6mb SoundFont) stay in their own folders or files, are loaded at run time, and are
-  never merged into `index*.html` or into HMP's MIT modules. Do not put new HMP code into a
-  GPL file, and do not make an MIT file depend on GPL internals.
-- If you are unsure about a licence, ask before you add the code.
+If you need a GPL (or LGPL/AGPL) component, use it as a **module**:
+
+- Keep it in its own folder and its own files, with its licence text and a source offer,
+  and record it in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Load it at run time only when its feature is used, in its own worker or iframe.
+  Never bundle it into `index*.html` or into an HMP MIT file.
+- Talk to it through a small, narrow interface (messages or a few function calls), so it can be
+  removed or replaced without touching the rest of HMP. The app must still start and every
+  other feature must still work when the module is missing: the feature that needs it
+  steps aside with a friendly message.
+- Keep it **separable**: no MIT file may depend on the module's internal structures,
+  copy its code, or be written as a modification of it. Do not put new HMP code inside a
+  GPL file. Glue code that has to live next to the module stays in the module's folder under
+  the module's licence and is as thin as possible.
+- Do not copy, translate, port or "rewrite from reading" GPL code into HMP's own files.
+
+Everything else you add must be permissive (MIT, BSD, Apache-2.0, ISC, MPL-2.0 for separate
+files, OFL for fonts). Check the licence before you add anything, record it in
+THIRD_PARTY_NOTICES.md, and keep the licence text next to the files. If you are unsure about a
+licence, ask before you add the code.
+
+The existing GPL modules are the FFmpeg core and its glue module, LibreDWG, and the TimGM6mb
+SoundFont (a data asset). Follow the same pattern for any new one.
+
+### Beerware: adding your name
+
+HMP's own code is offered under MIT **or** Beerware (see [license](license)). If you want to
+be in line for the beer that users may offer under the Beerware option, add your name to the
+Beerware notice in the `license` file in the same pull request as your contribution.
+
+Add your name only for a real contribution (code, fixes, tests, documentation that is
+merged). A name added without a contribution will be removed.
 
 ## Other conventions
 

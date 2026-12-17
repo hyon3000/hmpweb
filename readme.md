@@ -46,7 +46,12 @@ Files are recognized by extension. Other extensions in the same families may als
 | 3D | stl | HMP 3D viewer; drag to rotate | Viewer |
 | Vector | svg; ai, eps (legacy Illustrator, PostScript based) | HMP 2D viewer; paged for huge SVG. PDF-compatible AI opens through the PDF reader | Viewer |
 | KiCad and Gerber | kicad_sch, sch, kicad_pcb, kicad_sym, lib, gbr, ger, gtl, gbl, gts, gbs, gto, gbo, gm1, g2, g3, drl, xln | In-browser KiCad parser and viewer; symbol libraries load with a schematic | Viewer |
-| Recognized, not rendered yet | txt, csv, tsv, rtf, otg, fodg | The file picker accepts them, but the current build has no renderer for them | None yet |
+| Plain text and configuration | txt, text, log, nfo, readme, json, jsonl, xml, yaml/yml, toml, ini, cfg/conf, diff/patch, sql, tex, css, bat, ps1, dockerfile, make, gitignore and about 150 more | HMP text viewer: read in sequential bounded pages, no whole-file DOM; encoding detected (UTF-8, UTF-16, legacy code pages) | Viewer |
+| Tables as text | csv, tsv | HMP table viewer: rows read in bounded pages (UTF-8 and legacy code pages) | Viewer |
+| Markdown | md, markdown, mdown, mkd, mkdn | HMP Markdown reader (own CommonMark/GFM subset, DOM only; windowed above 5 MB); relative images and links resolve from the opened folder | Viewer |
+| HTML | html, htm, xhtml | Shown by the browser in a sandboxed iframe, like a normal page; not memory-bounded | Viewer |
+| Source code | py, js/mjs/ts/tsx, java, c/h/cpp/hpp, cs, go, rs, php, kt, swift, rb, r, sh/bash/zsh, asm and more | HMP code viewer: windowed rendering with syntax highlighting, for very long files too | Viewer |
+| Recognized, not rendered yet | rtf, otg, fodg | The file picker accepts them, but the current build has no renderer for them | None yet |
 
 ## Huge MIDI and Black MIDI
 
@@ -210,7 +215,7 @@ Requirements:
 - **Offline:** the first-run asset download makes offline use possible, but the page is not a fully verified offline app. Downloaded models stay in the browser cache.
 - **Memory:** the FFmpeg.wasm fallback is limited to 512 MiB. In-browser transcription is limited to 30 minutes of audio per run. Features that need decoded audio keep it in memory.
 - **Document fidelity:** layouts are approximate. Word, Excel, PowerPoint, OpenDocument and HWP files are shown with HMP's own renderers, not the original applications.
-- **Not rendered yet:** TXT, CSV/TSV, RTF, WPS/WPD, XLSB, ODG/OTG/FODG, VSD/VSDX and PUB are accepted by the file picker, but the current build has no renderer for them.
+- **Not rendered yet:** RTF, WPS/WPD, XLSB, ODG/OTG/FODG, VSD/VSDX and PUB are accepted by the file picker, but the current build has no renderer for them. Plain text, CSV/TSV, Markdown, HTML and source code files do open.
 - **LibreOffice engine:** the WebAssembly LibreOffice engine in `visual-viewers/vendor/office-wasm/` is not used by the current build. When it is enabled, it needs JSPI: Chrome or Edge 137+, or Firefox 153+.
 - **PSD and PSB:** saved composite only; layers are not composed.
 - **DWG:** conversion runs LibreDWG in a worker, which can be slow on big drawings.
