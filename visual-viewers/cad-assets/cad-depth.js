@@ -8,7 +8,7 @@ function pack(projected,forward){
  if(!Number.isFinite(lo))lo=hi=0;const mid=lo+(hi-lo)/2,half=(hi-lo)/2||1;
  const triangles=new Float32Array(nt*6),lines=new Float32Array(nl*6);let ti=0,li=0;
  const write=(a,i,q,c)=>{a[i++]=q[0];a[i++]=q[1];a[i++]=-(q[2]-mid)/half*.99;a[i++]=c[0]/255;a[i++]=c[1]/255;a[i++]=c[2]/255;return i;};
- for(const {p,s} of projected){if(s.length===3){const a=p[1].map((x,i)=>x-p[0][i]),b=p[2].map((x,i)=>x-p[0][i]),n=[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],light=.35+.55*Math.abs(n.reduce((sum,x,i)=>sum+x*forward[i],0)/(Math.hypot(...n)||1)),color=[118,185,238].map(x=>Math.round(x*light));
+ for(const {p,s} of projected){if(s.length===3){const a=p[1].map((x,i)=>x-p[0][i]),b=p[2].map((x,i)=>x-p[0][i]),n=[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],light=.35+.55*Math.abs(n.reduce((sum,x,i)=>sum+x*forward[i],0)/(Math.hypot(...n)||1)),color=(p.c||[118,185,238]).map(x=>Math.round(x*light));
   for(const q of s)ti=write(triangles,ti,q,color);for(let i=0;i<3;i++){li=write(lines,li,s[i],EDGE);li=write(lines,li,s[(i+1)%3],EDGE);}
  }else if(s.length===2){for(const q of s)li=write(lines,li,q,LINE);}}
  return {triangles,lines};

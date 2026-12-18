@@ -35,3 +35,14 @@ export async function readZipEntry(zip,name,{maxBytes=64*1024*1024,signal}={}){
  const reader=stream.getReader(),output=new Uint8Array(e.size);let pos=0,crc=0xffffffff;
  try{while(true){signal?.throwIfAborted();const {done,value}=await reader.read();if(done)break;requireOk(pos+value.length<=e.size,'ZIP expanded data exceeds advertised size');output.set(value,pos);pos+=value.length;for(const b of value)crc=table[(crc^b)&255]^(crc>>>8);}requireOk(pos===e.size&&((crc^0xffffffff)>>>0)===e.crc,'ZIP entry length or CRC mismatch: '+name);return output;}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
+
+// MF3VIEW: streamed entry reader (bounded chunks, no whole-entry buffer). Size is checked; CRC is not (callers parse and validate the content).
+export async function streamZipEntry(zip,name,{signal}={}){
+ const e=zip.entries.get(name);requireOk(e,'Missing ZIP entry: '+name);requireOk(!(e.flags&1)&&[0,8].includes(e.method),'Unsupported encrypted or compressed ZIP entry: '+name);
+ const h=data(await slice(zip.file,e.local,30));requireOk(signature(h,0,0x04034b50)&&h.getUint16(8,true)===e.method,'Invalid local ZIP header');
+ const begin=e.local+30+h.getUint16(26,true)+h.getUint16(28,true);requireOk(begin+e.compressed<=zip.directoryOffset,'Invalid ZIP entry data range');
+ if(e.method===0)requireOk(e.compressed===e.size,'Invalid stored ZIP sizes');
+ let src=zip.file.slice(begin,begin+e.compressed).stream();if(e.method===8)src=src.pipeThrough(new DecompressionStream('deflate-raw'));
+ const reader=src.getReader();let pos=0;
+ return new ReadableStream({async pull(ctrl){try{signal?.throwIfAborted();const {done,value}=await reader.read();if(done){requireOk(pos===e.size,'ZIP entry length mismatch: '+name);ctrl.close();return;}pos+=value.length;requireOk(pos<=e.size,'ZIP expanded data exceeds advertised size');ctrl.enqueue(value);}catch(err){ctrl.error(err);reader.cancel().catch(()=>{});}},cancel(){reader.cancel().catch(()=>{});}},{highWaterMark:0});
+}
