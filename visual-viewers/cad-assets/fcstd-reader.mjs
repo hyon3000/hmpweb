@@ -1,4 +1,4 @@
-import {openZip,readZipEntry} from './fcstd-zip.mjs';
+import {openZip,readZipEntry} from './fcstd-zip.mjs?v=202';
 const MAX_XML=16*1024*1024;
 const children=(node,tag)=>Array.from(node?.children||[]).filter(n=>n.localName===tag);
 const first=(node,tag)=>children(node,tag)[0];

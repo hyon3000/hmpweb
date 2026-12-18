@@ -1,6 +1,7 @@
 import {sourceEncodings,encodeSource} from './encoding.mjs';
-import {languageFor,languages} from './languages.mjs';
+import {languageFor,languages} from './languages.mjs?v=202';
 import {createAsmNav} from './asm-nav.mjs';
+import {attachInsnHelp,codeRowParts} from '../exe/insn-help.mjs';
 const MAX_EDIT=2*1024*1024,MAX_EDITS=100,MAX_EDITS_BYTES=16*1024*1024;
 const colors={keyword:'#7c9cff',comment:'#7c9d78',string:'#e6a96e',number:'#bdae73',bracket:'#d1d8e6',function:'#e8ce78',global:'#ff9d9d',local:'#82dcee',parameter:'#c1a3ff',member:'#ffb685',constant:'#e9a8e8',macro:'#ffa6d6',type:'#7de3b8',variable:'#c0c4d8'};
 export async function mountCodeFile(file,container,{signal}={}){
@@ -25,11 +26,12 @@ export async function mountCodeFile(file,container,{signal}={}){
  const save=button('Save edited copy',()=>void saveCopy());applyBtn.hidden=cancelBtn.hidden=true;pairGo.disabled=foldBtn.disabled=true;save.disabled=true;
  const legend=document.createElement('div');legend.style.cssText='display:flex;gap:10px;flex-wrap:wrap;padding:3px 8px;background:#1d2633;font-size:12px';for(const role of ['keyword','global','local','function','parameter','member','constant','macro','type']){const lab=document.createElement('span');lab.textContent=role;lab.style.color=colors[role];legend.append(lab);}view.append(pre,edit);root.append(bar,legend,status,view,tip);container.append(root);
  const asm=createAsmNav({root,bar,view,pre,status,getLang:()=>lang,getSource:()=>source,getPage:()=>page,draw:n=>draw(n),render:()=>render()});
+attachInsnHelp(pre,{status,arch:()=>'x86_64',rowSel:'[data-row]',parts:codeRowParts,strict:true});
  function pageText(){return page?.rows.map(x=>x.text+x.eol).join('')||''}
  function hideTip(){clearTimeout(hoverTimer);tip.hidden=true;hoverName='';if(pending?.type==='hint')abort()}
  function abort(){if(pending){worker?.postMessage({type:'cancel',id:pending.id});const p=pending;pending=null;p.reject(new DOMException('Superseded','AbortError'));}}
  function stopWorker(){abort();worker?.terminate();worker=null}
- function init(){stopWorker();worker=new Worker(new URL('./worker.mjs',import.meta.url),{type:'module'});worker.onmessage=({data:m})=>{if(pending?.id!==m.id)return;const p=pending;pending=null;m.error?p.reject(Error(m.error)):p.resolve(m.result)};worker.onerror=e=>{if(!pending)return;const p=pending;pending=null;p.reject(Error(e.message||'Source worker failed'))};worker.postMessage({type:'open',file:source,language:lang,encoding:requestedEncoding});asm.reset();}
+ function init(){stopWorker();worker=new Worker(new URL('./worker.mjs?v=202',import.meta.url),{type:'module'});worker.onmessage=({data:m})=>{if(pending?.id!==m.id)return;const p=pending;pending=null;m.error?p.reject(Error(m.error)):p.resolve(m.result)};worker.onerror=e=>{if(!pending)return;const p=pending;pending=null;p.reject(Error(e.message||'Source worker failed'))};worker.postMessage({type:'open',file:source,language:lang,encoding:requestedEncoding});asm.reset();}
  function ask(type,args){abort();return new Promise((resolve,reject)=>{const id=++seq;pending={id,resolve,reject,type};worker.postMessage({type,id,...args});});}
  function nextRow(n){let prev;do{prev=n;for(const [a,b] of folds)if(n>a&&n<b)n=b;n=asm.skip(n);}while(prev!==n);return n}
  function previousRow(n){let old;do{old=n;for(const [a,b] of folds)if(n>a&&n<b)n=a;n=asm.skipBack(n);}while(old!==n);return n}
