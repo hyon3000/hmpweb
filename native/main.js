@@ -11,10 +11,16 @@ const crypto = require('crypto');
 const findRoot = () => {
   if (process.env.HMP_ROOT) return process.env.HMP_ROOT;
   if (!app.isPackaged) return path.join(__dirname, '..');
+  const up = start => { let d = start; for (let i = 0; i < 4; i++, d = path.dirname(d)) if (fs.existsSync(path.join(d, 'index.html'))) return d; return ''; };
+  if (process.env.APPIMAGE) { const r = up(path.dirname(process.env.APPIMAGE)); if (r) return r; }   // AppImage: the program runs from a temporary mount, so look next to the .AppImage file
+  const r0 = up(path.dirname(process.execPath)); if (r0) return r0;
+  if (process.platform === 'linux') for (const c of ['/opt/HMP', '/usr/share/hmp', path.join(require('os').homedir(), 'HMP'), path.join(require('os').homedir(), 'hmpweb')]) if (fs.existsSync(path.join(c, 'index.html'))) return c;
   let d = path.dirname(process.execPath);           // HMP folder = the nearest folder up from the program that holds index.html
   for (let i = 0; i < 4; i++, d = path.dirname(d)) if (fs.existsSync(path.join(d, 'index.html'))) return d;
   return path.dirname(process.execPath);
 };
+// An AppImage cannot use the kernel sandbox helper (not setuid inside the image); the shell only loads its own local server.
+if (process.platform === 'linux' && process.env.APPIMAGE) app.commandLine.appendSwitch('no-sandbox');
 const ROOT = path.resolve(findRoot());
 const PAGE = process.env.HMP_PAGE || 'index.html';
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.onnx': 'application/octet-stream', '.bin': 'application/octet-stream', '.txt': 'text/plain; charset=utf-8', '.sf2': 'application/octet-stream' };

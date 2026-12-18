@@ -6,13 +6,13 @@
   const MAX_SAMPLES = 130e6, HISTORY_BYTES = 400e6, PEAK = 256;
   const css = document.createElement('style');
   css.textContent = `#dlg-audio-editor{padding:0;border:1px solid #666;background:#1b1d22;color:#e6e6e6;width:min(1100px,96vw);height:min(92vh,900px);max-width:none}
-#dlg-audio-editor[open]{display:flex;flex-direction:column}
+#dlg-audio-editor[open]{display:flex;flex-direction:column;position:fixed;inset:32px 0 70px;margin:0;width:100%;height:auto;max-width:none;max-height:none;border-radius:0;border-width:1px 0;z-index:85;overflow:hidden}
 #dlg-audio-editor .ae-head,#dlg-audio-editor .ae-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 8px;background:#262a31}
 #dlg-audio-editor h2{margin:0 auto 0 0;font-size:16px}
 #dlg-audio-editor button,#dlg-audio-editor select,#dlg-audio-editor input{font:inherit}
 #dlg-audio-editor button{padding:3px 9px;background:#3a4150;color:#fff;border:1px solid #556;border-radius:3px;cursor:pointer}
 #dlg-audio-editor button:disabled{opacity:.45;cursor:default}
-#dlg-audio-editor .ae-main{flex:1;overflow:auto;padding:6px 8px;display:flex;flex-direction:column;gap:6px}
+#dlg-audio-editor .ae-main{flex:1;min-height:0;overflow:auto;padding:6px 8px;display:flex;flex-direction:column;gap:6px}
 #dlg-audio-editor select,#dlg-audio-editor input[type=number],#dlg-audio-editor input[type=text]{background:#2b303a;color:#eee;border:1px solid #556;border-radius:3px}
 #dlg-audio-editor [hidden]{display:none!important}
 #dlg-audio-editor canvas{position:static;inset:auto;flex:none;width:100%;height:260px;background:#0d0f12;display:block;touch-action:none;outline:none}
@@ -65,6 +65,7 @@
 
   // ---------------------------------------------------------------- state
   const S = { regions: [], loop: null, chs: null, sr: 48000, name: 'audio', sel: [0, 0], selF: null, cursor: 0, start: 0, spp: 100, clip: null, markers: [], undo: [], redo: [], histBytes: 0, dirty: false, onApply: null, version: 0, peaks: null, peaksVer: -1, profile: null, chain: [], worker: null, play: null, chOn: [] };
+  let exprPanel = null;
   const say = t => { $('ae-status').textContent = t; };
   const len = () => S.chs ? S.chs[0].length : 0;
   const fmtT = s => { s = Math.max(0, s); const m = Math.floor(s / 60); return m + ':' + (s - m * 60).toFixed(3).padStart(6, '0'); };
@@ -193,11 +194,12 @@
     $('ae-mk-clear').disabled = !S.markers.length; $('ae-mk-export').disabled = !S.markers.length;
     $('ae-fx-cancel').hidden = !busy; $('ae-prog').hidden = !busy;
     $('ae-apply-clip').hidden = !S.onApply; $('ae-apply-clip').disabled = !has || busy;
-    $('ae-gen-go').disabled = busy;
+    $('ae-gen-go').disabled = busy; exprPanel?.sync();
     const cs = $('ae-chsel'); cs.textContent = ''; if (has && S.chs.length > 1) { cs.append('Edit channels: '); S.chs.forEach((_, i) => { const l = document.createElement('label'), c = document.createElement('input'); c.type = 'checkbox'; c.checked = S.chOn[i] !== false; c.onchange = () => { S.chOn[i] = c.checked; if (!S.chOn.some(v => v !== false)) { S.chOn[i] = true; c.checked = true; } draw(); }; l.append(c, S.chs.length === 2 ? (i ? ' Right ' : ' Left ') : ' Ch ' + (i + 1) + ' '); cs.append(l); }); }
     const ml = $('ae-mk-list'); ml.textContent = ''; S.markers.slice().sort((a, b) => a.pos - b.pos).forEach(m => { const b = document.createElement('button'); b.textContent = m.label + ' ' + fmtT(m.pos / S.sr); b.onclick = () => { S.cursor = m.pos; S.sel = [0, 0]; draw(); }; ml.append(b, ' '); });
   }
-  function refreshAll() { clampView(); syncButtons(); draw(); }
+  const dock = () => { const st = document.getElementById('stage'); if (!st || !dlg.open) return; const b = st.getBoundingClientRect(); if (b.height < 120) return; dlg.style.inset = b.top + 'px auto auto 0'; dlg.style.width = document.documentElement.clientWidth + 'px'; dlg.style.height = b.height + 'px'; }; // fill the stage area between the menu bar and the transport bar, like the media editor
+  function refreshAll() { dock(); clampView(); syncButtons(); draw(); }
 
   // ---------------------------------------------------------------- loading
   function load(chs, sr, name, opts = {}) {
@@ -224,7 +226,7 @@
   // ---------------------------------------------------------------- playback
   function stopPlay() { if (!S.play) return; try { S.play.stopMeter?.(); } catch { } try { S.play.src.stop(); } catch { } try { S.play.ctx.close(); } catch { } S.play = null; syncButtons(); draw(); }
   async function playBuffer(chs, sr, from, onEnd) {
-    stopPlay(); if (!chs.length || !chs[0].length) { say('Nothing to play here. Select some sound first.'); return; }
+    stopPlay(); globalThis.HmpAudioExpr?.pauseMain(); if (!chs.length || !chs[0].length) { say('Nothing to play here. Select some sound first.'); return; }
     let ctx; try { ctx = new AudioContext({ sampleRate: sr }); } catch { say('Sound playback is not available in this browser.'); return; }
     let ab; try { ab = ctx.createBuffer(chs.length, chs[0].length, sr); chs.forEach((x, c) => ab.copyToChannel(x, c)); } catch { try { ctx.close(); } catch { } say('This sound cannot be played here.'); return; }
     const src = ctx.createBufferSource(); src.buffer = ab; const an = ctx.createAnalyser(); an.fftSize = 2048; src.connect(an); an.connect(ctx.destination); const rec = { ctx, src, t0: 0, stopMeter: globalThis.HmpAudioMeter ? globalThis.HmpAudioMeter.start($('ae-meter'), an) : null, at: () => from + Math.max(0, (ctx.currentTime - rec.t0)) * sr };
@@ -242,8 +244,8 @@
   function runWorker(msg, transfer) {
     return new Promise((res, rej) => {
       if (S.worker) { rej(new Error('busy')); return; }
-      const w = new Worker('hmp-audio-edit-worker.js'); S.worker = { w, rej }; syncButtons(); $('ae-prog').value = 0;
-      w.onmessage = e => { const m = e.data; if (m.type === 'progress') { $('ae-prog').value = m.f; return; } w.terminate(); S.worker = null; syncButtons(); m.type === 'error' ? rej(new Error(m.message)) : res(m); };
+      const w = new Worker('hmp-audio-edit-worker.js?v=203'); S.worker = { w, rej }; syncButtons(); $('ae-prog').value = 0;
+      w.onmessage = e => { const m = e.data; if (m.type === 'progress') { $('ae-prog').value = m.f; S.progCb?.(m.f); return; } w.terminate(); S.worker = null; syncButtons(); m.type === 'error' ? rej(new Error(m.message)) : res(m); };
       w.onerror = e => { w.terminate(); S.worker = null; syncButtons(); rej(new Error('The effect could not run in this browser.')); };
       w.postMessage(msg, transfer);
     });
@@ -273,7 +275,7 @@
     } else replaceRange(a, b, data, {});
     if (r.length !== data[0].length && tail <= 0) S.sel = [a, a + data[0].length];
     refreshAll();
-    say(fx.name + ' done' + (r.info?.removed ? ' (removed ' + fmtT(r.info.removed / S.sr) + ' of silence in ' + r.info.regions + ' places)' : r.info?.repaired !== undefined ? ' (' + r.info.repaired + ' spots repaired)' : '') + '. Undo is available.');
+    say(fx.name + ' done' + (r.info?.bad ? ' (' + r.info.bad + ' invalid values were replaced by silence)' : '') + (r.info?.removed ? ' (removed ' + fmtT(r.info.removed / S.sr) + ' of silence in ' + r.info.regions + ' places)' : r.info?.repaired !== undefined ? ' (' + r.info.repaired + ' spots repaired)' : '') + '. Undo is available.');
     return true;
   }
   async function resampleAll(p) { const cps = S.chs.map(x => x.slice()); const r = await runWorker({ type: 'run', effect: 'resample', params: p, sr: S.sr, chs: cps }, cps.map(x => x.buffer)); return r.chs; }
@@ -281,7 +283,7 @@
 
   // ---------------------------------------------------------------- parameter UI
   let curParams = {}, curId = 'amplify';
-  function buildFxSelect() { const sel = $('ae-fx'), groups = {}; for (const f of Object.values(D.EFFECTS)) (groups[f.group] ||= []).push(f); for (const [g, list] of Object.entries(groups)) { const og = document.createElement('optgroup'); og.label = g; for (const f of list) og.append(new Option(f.name, f.id)); sel.append(og); } sel.value = 'amplify'; }
+  function buildFxSelect() { const sel = $('ae-fx'), groups = {}; for (const f of Object.values(D.EFFECTS)) if (!f.hidden) (groups[f.group] ||= []).push(f); for (const [g, list] of Object.entries(groups)) { const og = document.createElement('optgroup'); og.label = g; for (const f of list) og.append(new Option(f.name, f.id)); sel.append(og); } { const og = document.createElement('optgroup'); og.label = 'Formula'; og.append(new Option('Expression… (change the sound with a formula)', '__expr')); sel.append(og); } sel.value = 'amplify'; }
   function paramControls(container, params, values, onChange) {
     container.textContent = '';
     for (const q of params) {
@@ -398,7 +400,7 @@
       if (e.shiftKey) { const anchor = hasSel() ? (S.cursor === S.sel[0] ? S.sel[1] : S.sel[0]) : S.cursor; S.sel = [Math.min(anchor, np), Math.max(anchor, np)]; S.cursor = np; if (S.sel[0] === S.sel[1]) S.sel = [0, 0]; } else { S.sel = [0, 0]; S.cursor = np; }
       if (S.cursor < S.start || S.cursor > S.start + W() * S.spp) S.start = Math.max(0, S.cursor - W() * S.spp / 2); clampView(); draw(); syncButtons(); }
     else used = false;
-    if (used) e.preventDefault(); e.stopPropagation();
+    if (used) { e.preventDefault(); e.stopPropagation(); }
   });
   function addMarker() { if (!S.chs) return; S.markers.push({ pos: S.cursor, label: 'Marker ' + (S.markers.length + 1) }); S.version += 0; refreshAll(); say('Marker added at ' + fmtT(S.cursor / S.sr) + '.'); }
   $('ae-mk-add').onclick = addMarker; $('ae-mk-clear').onclick = () => { S.markers = []; refreshAll(); };
@@ -410,7 +412,7 @@
   $('ae-zin').onclick = () => zoomAt(0.5); $('ae-zout').onclick = () => zoomAt(2); $('ae-zfit').onclick = () => { S.spp = fitSpp(); S.start = 0; clampView(); draw(); };
   $('ae-zsel').onclick = () => { if (hasSel()) { S.spp = Math.max(1 / 32, (S.sel[1] - S.sel[0]) / W()); S.start = S.sel[0]; clampView(); draw(); } }; $('ae-z1').onclick = () => { S.spp = 1 / 24; const c = hasSel() ? S.sel[0] : S.cursor; S.start = c - W() * S.spp / 2; clampView(); draw(); };
   $('ae-view').onchange = draw; $('ae-save').onclick = saveWav; $('ae-an-run').onclick = analyze;
-  $('ae-fx').onchange = () => showFx($('ae-fx').value);
+  $('ae-fx').onchange = () => { const v = $('ae-fx').value; if (v === '__expr') { $('ae-fx').value = curId; exprPanel?.focus('fx'); return; } showFx(v); };
   $('ae-preview').onclick = () => previewFx(false); $('ae-hear-orig').onclick = () => previewFx(true); $('ae-fx-cancel').onclick = cancelWorker;
   $('ae-fx-apply').onclick = () => applyEffect(curId, { ...curParams });
   $('ae-fx-learn').onclick = async () => { if (!hasSel()) { say('Select a quiet part that contains only the noise first.'); return; } const cps = S.chs.map(x => x.slice(S.sel[0], S.sel[1])); try { const r = await runWorker({ type: 'learn', sr: S.sr, chs: cps }, cps.map(x => x.buffer)); S.profile = r.profile; say('Noise learned from ' + fmtT((S.sel[1] - S.sel[0]) / S.sr) + '. Now select the sound to clean and press Apply.'); } catch (e) { say(e.cancelled ? 'Cancelled.' : e.message); } };
@@ -436,7 +438,8 @@
   let genVals = {}, genKind = 'tone';
   for (const [k, g] of Object.entries(D.GENERATORS)) $('ae-gen-kind').append(new Option(g.name, k));
   function showGen() { genKind = $('ae-gen-kind').value; genVals = D.defaultsOf(genKind); paramControls($('ae-gen-params'), D.GENERATORS[genKind].params, genVals, () => { }); }
-  $('ae-gen-kind').onchange = showGen; showGen();
+  $('ae-gen-kind').append(new Option('Expression… (make sound from a formula)', '__expr'));
+  $('ae-gen-kind').onchange = () => { if ($('ae-gen-kind').value === '__expr') { $('ae-gen-kind').value = genKind; exprPanel?.focus('gen'); return; } showGen(); }; showGen();
   $('ae-gen-go').onclick = () => { const data = D.generate(genKind, S.sr || 48000, genVals, D.rng(Date.now() & 0xffff)); if (!S.chs) { load([data[0]], 48000, 'generated'); return; } const a = hasSel() ? S.sel[1] : S.cursor; replaceRange(a, a, S.chs.map((_, c) => data[Math.min(c, data.length - 1)])); S.sel = [a, a + data[0].length]; refreshAll(); say('Inserted ' + D.GENERATORS[genKind].name + '.'); };
   // batch
   $('ae-batch-files').onchange = async e => {
@@ -453,16 +456,50 @@
   // ---------------------------------------------------------------- open/close
   async function confirmClose() { return !S.dirty || confirm('You have unsaved changes in the audio editor. Close anyway?'); }
   $('ae-close').onclick = async () => { if (await confirmClose()) dlg.close(); };
+  // The editor is a normal (non-modal) panel like the media editor: Escape closes it (asking first when there are unsaved edits), typing in a field only leaves the field.
+  const requestClose = async () => { if (await confirmClose()) dlg.close(); };
+  dlg.addEventListener('keydown', e => { if (e.key !== 'Escape' || e.defaultPrevented) return; e.preventDefault(); if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { e.target.blur(); return; } void requestClose(); });
+  document.addEventListener('keydown', e => { if (e.key !== 'Escape' || e.defaultPrevented || !dlg.open || dlg.contains(e.target) || e.target.closest?.('dialog')) return; e.preventDefault(); void requestClose(); });
   dlg.addEventListener('cancel', e => { if (S.dirty) { e.preventDefault(); void confirmClose().then(ok => { if (ok) dlg.close(); }); } });
-  dlg.addEventListener('close', () => { stopPlay(); cancelWorker(); if (!S.onApply) { /* keep standalone session for reopen */ } });
+  dlg.addEventListener('close', () => { stopPlay(); cancelWorker(); exprPanel?.stop(); if (!S.onApply) { /* keep standalone session for reopen */ } });
   $('ae-apply-clip').onclick = async () => { if (!S.onApply || !dlg.open || !S.chs) return; const blob = encodeWav(S.chs, S.sr, 32, false, null); say('Sending to the video editor…'); try { await S.onApply(new File([blob], S.name + '-edited.wav', { type: 'audio/wav' })); S.dirty = false; dlg.close(); } catch (e) { say('Could not send the sound to the video editor.'); } };
   window.addEventListener('resize', () => { if (dlg.open) refreshAll(); }); window.addEventListener('beforeunload', e => { if (dlg.open && S.dirty) e.preventDefault(); });
+  // ---------------------------------------------------------------- Expression panel (formula effects and generator, see hmp-audio-expr.js)
+  if (globalThis.HmpAudioExpr) {
+    const exprParams = j => ({ expr: j.expr, gainDb: j.gainDb, seed: j.seed, clamp: j.clamp });
+    const withProg = async (onProg, fn) => { S.progCb = onProg; try { return await fn(); } finally { S.progCb = null; } };
+    const exprHost = {
+      id: 'ae', say, hasDoc: () => !!S.chs, busy: () => !!S.worker, cancel: () => cancelWorker(),
+      async run(j, onProg) {
+        if (j.mode === 'fx') { const ok = await withProg(onProg, () => applyEffect('expr', exprParams(j))); return { ok }; }
+        const noDoc = !S.chs, sr = noDoc ? j.sr : S.sr, nch = noDoc ? j.nch : S.chs.length; let n = Math.round(j.dur * sr), a = 0, b = 0;
+        if (!noDoc) { const L = len(); a = hasSel() ? S.sel[0] : Math.min(S.cursor, L); if (hasSel() && j.place !== 'insert') n = S.sel[1] - S.sel[0]; b = j.place === 'insert' ? a : Math.min(L, a + n); }
+        if (n * nch + (noDoc ? 0 : len() * nch) > MAX_SAMPLES) { say('That is too long for this editor. Use a shorter length, or open a long file in the long audio editor.'); return { ok: false }; }
+        say('Making sound from the formula…');
+        let r; try { r = await withProg(onProg, () => runWorker({ type: 'gen', ...exprParams(j), sr, nch, n })); } catch (e) { if (e.cancelled) { say('Cancelled. Nothing was changed.'); return { ok: false }; } throw e; }
+        let data = r.chs;
+        if (noDoc) { load(data, sr, 'generated'); say('Made ' + fmtT(n / sr) + ' of sound from the formula.'); return { ok: true, bad: r.bad }; }
+        if (j.place === 'mix') data = S.chs.map((x, c) => { const o = x.slice(a, b), g = data[c]; for (let i = 0; i < o.length; i++) o[i] += g[i]; return o; });
+        replaceRange(a, b, data); S.sel = [a, a + data[0].length]; S.cursor = a; refreshAll();
+        say((j.place === 'mix' ? 'Mixed in ' : j.place === 'replace' ? 'Replaced with ' : 'Inserted ') + fmtT(n / sr) + ' of sound from the formula' + (r.bad ? ' (' + r.bad + ' invalid values were replaced by silence)' : '') + '. Undo is available.');
+        return { ok: true, bad: r.bad };
+      },
+      async preview(j, onProg) {
+        const sr = S.chs ? S.sr : j.sr;
+        if (j.mode === 'gen') { const nch = S.chs ? S.chs.length : j.nch, r = await withProg(onProg, () => runWorker({ type: 'gen', ...exprParams(j), sr, nch, n: Math.round(Math.min(2, j.dur) * sr) })); return { chs: r.chs, sr }; }
+        const [a0, b0] = range(), idx = activeChannels(), b = Math.min(b0, a0 + Math.round(S.sr * 2)); if (b - a0 < 2) { say('Select some sound first.'); return null; }
+        const cps = copyRange(a0, b, idx), r = await withProg(onProg, () => runWorker({ type: 'run', effect: 'expr', params: { ...D.defaultsOf('expr'), ...exprParams(j) }, sr: S.sr, chs: cps, total: b0 - a0, offset: 0 }, cps.map(x => x.buffer)));
+        return { chs: S.chs.map((x, c) => { const k = idx.indexOf(c); return k >= 0 ? r.chs[k] : x.slice(a0, a0 + r.chs[0].length); }), sr: S.sr };
+      },
+    };
+    exprPanel = globalThis.HmpAudioExpr.mount((() => { const h = document.createElement('div'); $('ae-an-run').closest('details').before(h); return h; })(), exprHost);
+  }
   buildFxSelect(); showFx('amplify');
 
-  globalThis.hmpTools?.register('audio-editor', { open() { refreshAll(); }, close() { stopPlay(); cancelWorker(); } });
+  globalThis.hmpTools?.register('audio-editor', { open() { refreshAll(); }, close() { stopPlay(); cancelWorker(); exprPanel?.stop(); }, beforeClose: () => confirmClose() });
   // test / integration surface
   globalThis.hmpAudioEdit = {
-    open(o) { if (!dlg.open) dlg.showModal(); if (o?.channels) load(o.channels, o.sampleRate, o.name, { onApply: o.onApply }); refreshAll(); },
+    open(o) { if (!dlg.open) dlg.show(); if (o?.channels) load(o.channels, o.sampleRate, o.name, { onApply: o.onApply }); refreshAll(); },
     decodeFile, state: S, refresh: refreshAll, encodeWav, applyEffect, replaceRange, undoRedo, runWorker, analyze, draw,
   };
   function load0() { }

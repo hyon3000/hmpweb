@@ -1,5 +1,5 @@
 // HMP executable viewer: short hover hints for instruction rows (MIT, original text).
-// Hovering an instruction shows its format and a one-line description in the viewer's status line.
+// Hovering an instruction shows its format and a one-line description in the hint line under the viewer's toolbar (makeHintLine).
 // The data tables are lazy modules (insn-x86.mjs, insn-arm.mjs, ...): nothing is loaded until the first hover.
 
 const RX_IMM = /^[-+]?(?:0x[0-9a-f]+|\d+|\d*\.\d+)$/i;
@@ -231,19 +231,39 @@ export function exeRowParts(row) {
   return [m.textContent, ins ? ins.textContent.slice(m.textContent.length) : ''];
 }
 
+// Idle text of the hint line (shown when no instruction is hovered).
+const HINT_IDLE = 'Hover an instruction to see what it does.';
+let hintCss = false;
+// The dedicated hint line that sits directly under a viewer's toolbar: one line of fixed height (two lines at <= 600 px),
+// textContent only, so showing or clearing a hint never changes the height of the toolbar or the list.
+export function makeHintLine() {
+  if (!hintCss) {
+    hintCss = true;
+    const css = document.createElement('style');
+    css.textContent = '.insn-hint{flex:none;box-sizing:border-box;height:26px;padding:0 10px;line-height:25px;font:12px system-ui,sans-serif;color:#c3cedf;background:#242d3b;border-top:1px solid #2f3b50;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'
+      + '.insn-hint[hidden]{display:none}'
+      + '@media (max-width:600px){.insn-hint{height:46px;padding:4px 10px 0;line-height:18px;white-space:normal;text-overflow:clip;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}}';
+    document.head.append(css);
+  }
+  const el = document.createElement('div');
+  el.className = 'insn-hint';
+  el.textContent = HINT_IDLE;
+  return el;
+}
 let current = null;
 // Wires hover (mouse and pen), tap (touch) and arrow-key hints on a host that holds instruction rows.
-// opts: { status, arch: () => archKey, rowSel, parts(row) -> [mnemonic, operands] | null, keys: bool }
+// opts: { status (the hint line from makeHintLine), arch: () => archKey, rowSel, parts(row) -> [mnemonic, operands] | null, keys: bool }
 export function attachInsnHelp(host, opts) {
   if (current) current.dispose();
   const status = opts.status, arch = opts.arch, rowSel = opts.rowSel || '.hxe-r[data-n]', parts = opts.parts || exeRowParts;
-  let want = null, raf = 0, shownRow = null, shownText = '', saved = '', touch = false;
+  let want = null, raf = 0, shownRow = null, touch = false;
   const rowOf = t => { const el = t && t.closest ? t.closest(rowSel) : null; return el && host.contains(el) ? el : null; };
-  const paintStatus = (txt) => { status.textContent = txt; status.style.whiteSpace = 'nowrap'; status.style.overflow = 'hidden'; status.style.textOverflow = 'ellipsis'; status.title = txt; };
+  // status is the dedicated hint line (makeHintLine): only its text changes, so nothing moves on hover.
+  const paintStatus = (txt) => { status.textContent = txt; status.title = txt; };
   const restore = () => {
     if (shownRow === null) return;
-    if (status.textContent === shownText) { status.textContent = saved; status.style.whiteSpace = ''; status.style.overflow = ''; status.style.textOverflow = ''; status.title = ''; }
-    shownRow = null; shownText = ''; saved = '';
+    status.textContent = HINT_IDLE; status.title = '';
+    shownRow = null;
   };
   const show = row => {
     const p = parts(row); if (!p) { restore(); return; }
@@ -252,8 +272,7 @@ export function attachInsnHelp(host, opts) {
     if (!s.ready) { s.p.then(() => { if (want === row) show(row); }, () => { }); return; }
     const txt = describe(s.ready, p[0], p[1], opts.strict);
     if (txt === null) { restore(); return; }
-    if (shownRow === null) saved = status.textContent;
-    paintStatus(txt); shownText = txt; shownRow = row;
+    paintStatus(txt); shownRow = row;
   };
   const frame = () => { raf = 0; if (want) show(want); };
   const onOver = e => {

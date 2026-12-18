@@ -936,10 +936,37 @@
     dtmf: { name: 'Phone dial tones (DTMF)', params: [P.text('digits', 'Digits', '5551234', '0-9, *, #, A-D'), P.num('toneMs', 'Tone length (ms)', 20, 1000, 120, { unit: 'ms', step: 1 }), P.num('gapMs', 'Gap (ms)', 0, 1000, 80, { unit: 'ms', step: 1 }), P.num('level', 'Level (dB)', -90, 0, -6, { unit: 'dB' })] },
   };
 
+  // ---------------------------------------------------------------- EXPRESSION (formula) effect and generator; the formula engine is hmp-equation.js
+  const exprEngine = () => { const E = g.HmpEquation; if (!E) throw new Error('The formula engine could not be loaded.'); return E; };
+  add('expr', 'Expression', 'Expression (formula)', 'Changes the sound with a formula (opened from the Expression panel).',
+    [P.text('expr', 'Formula', 'x', 'Use x for the input sound'), P.num('gainDb', 'Volume (dB)', -60, 24, 0, { unit: 'dB', step: 0.5 }), P.text('seed', 'Noise seed', '', 'Optional'), P.bool('clamp', 'Keep between -1 and 1', false)],
+    async (chs, sr, p, ctx) => {
+      const carry = (ctx && ctx.carry) || {}, n = chs[0].length, off = (ctx && ctx.offset) || 0, total = (ctx && ctx.total) || n;
+      if (!carry.runner) { const r = exprEngine().createRunner(p.expr, { sr, nch: chs.length, len: total, seed: p.seed, clamp: p.clamp }); if (r.error) throw new Error(r.error); carry.runner = r; carry.gain = Math.pow(10, (+p.gainDb || 0) / 20); }
+      const out = chs.map(() => new Float32Array(n)), B = 1 << 16, gn = carry.gain;
+      for (let s = 0; s < n; s += B) {
+        const m = Math.min(B, n - s), o = out.map(x => x.subarray(s, s + m)); carry.runner.process(chs.map(x => x.subarray(s, s + m)), o, m, off + s);
+        if (gn !== 1) for (const x of o) for (let i = 0; i < m; i++) x[i] *= gn;
+        if (ctx && ctx.tick) await ctx.tick((s + m) / n);
+      }
+      if (ctx) ctx.bad = carry.runner.bad(); return out;
+    }, { hidden: true });
+  // Generate `total` frames from a formula (no input), chunk by chunk: cb(planarChunk, pos, count) is awaited for every chunk.
+  async function exprGenerate(p, sr, nch, total, cb, tick) {
+    const r = exprEngine().createRunner(p.expr, { sr, nch, len: total, seed: p.seed, clamp: p.clamp }); if (r.error) throw new Error(r.error);
+    const gn = Math.pow(10, (+p.gainDb || 0) / 20), B = 1 << 16;
+    for (let pos = 0; pos < total; pos += B) {
+      const m = Math.min(B, total - pos), out = Array.from({ length: nch }, () => new Float32Array(m)); r.process(null, out, m, pos);
+      if (gn !== 1) for (const x of out) for (let i = 0; i < m; i++) x[i] *= gn;
+      await cb(out, pos, m); if (tick) await tick((pos + m) / total);
+    }
+    return { bad: r.bad() };
+  }
+
   function defaultsOf(id) { const o = {}; for (const q of (EFFECTS[id] || GENERATORS[id]).params) o[q.id] = q.def; return o; }
 
   g.HmpAudioDsp = {
     EFFECTS, GENERATORS, P, defaultsOf, fft, hannWindow, biquad, biquadMagnitudeDb, cascade, dbToLin, linToDb, peakOf, rmsOf, meanOf, loudness, LoudMeter, channelStats, spectrum,
-    resampleChannel, quantize, wavMetaChunks, parseWavMeta, zipStore, crc32, compressSync, rng, findSilence, parseEnvelope, learnNoise, generate, stftProcess, compressorGainDb, hermite, EQ_BANDS, fftSizeFor, kWeighting,
+    exprGenerate, resampleChannel, quantize, wavMetaChunks, parseWavMeta, zipStore, crc32, compressSync, rng, findSilence, parseEnvelope, learnNoise, generate, stftProcess, compressorGainDb, hermite, EQ_BANDS, fftSizeFor, kWeighting,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : self);

@@ -5,6 +5,8 @@
   "description": "Cross-platform (Windows/Linux/macOS) native shell for HMP Web",
   "main": "main.js",
   "license": "MIT OR Beerware",
+  "author": "hyon3000",
+  "homepage": "https://github.com/hyon3000/hmpweb",
   "scripts": {
     "start": "electron .",
     "dist:win": "electron-builder --win dir",
@@ -16,9 +18,9 @@
     "productName": "HMP",
     "directories": { "output": "dist" },
     "files": ["main.js", "preload.js", "shim.js", "package.json"],
-    "icon": "../assets/icons/hmp-128.png",
+    "icon": "../assets/icons/hmp-512.png",
     "win": { "icon": "../assets/icons/HMP.ico", "target": ["dir"] },
-    "linux": { "icon": "../assets/icons", "category": "AudioVideo", "target": ["AppImage", "deb"] },
+    "linux": { "icon": "../assets/icons/hmp-512.png", "category": "AudioVideo", "executableName": "hmp", "maintainer": "hyon3000 (problems: issues or pull requests at https://github.com/hyon3000/hmpweb)", "target": ["AppImage", "deb"] },
     "asar": true
   }
 }
