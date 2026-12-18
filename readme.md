@@ -36,21 +36,23 @@ Files are recognized by extension. Other extensions in the same families may als
 | Subtitles and lyrics | lrc, smi/sami, srt, vtt, ass, ssa | Parsed in the page; shown over the picture or as lyrics | Playback |
 | SoundFont | sf2 | Loaded into the MIDI synthesizer; the default bank is `assets/gm.sf2` (TimGM6mb) | Playback |
 | Images | tif/tiff (incl. BigTIFF), psd, psb, png, bmp, gif, webp (incl. animated), jpg/jpeg | No size cap; tiled, bounded-memory or disk-backed loading (see [Huge images](#huge-images)) | Viewer |
-| PDF | pdf | PDF.js 6.5 viewer (bundled) | Viewer |
-| Word | docx, docm, dotx; doc, dot (legacy) | HMP page renderer; legacy files via a preview worker | Viewer, partial layout |
+| PDF | pdf | PDF.js 6.5 viewer (bundled) | Viewer; no text editing |
+| Word | docx, docm, dotx; doc, dot (legacy) | HMP page renderer; legacy files via a preview worker | Viewer, partial layout; docx/docm/dotx: editing: text only; doc, dot: no editing |
 | Spreadsheets | xlsx, xlsm, xltx; xls, xlt (legacy); ods, ots, fods | HMP sheet grid: spreadsheet-style view with column letters and row numbers, windowed (only visible cells are read); sheet tabs | Viewer, partial |
-| Slides | pptx, pptm, ppsx; ppt, pps (legacy); odp, otp, fodp | HMP slide renderer | Viewer, partial |
-| OpenDocument text | odt, ott, fodt | HMP page renderer | Viewer, partial |
-| Hangul | hwp, hwpx | rHWP renderer (WebAssembly); HWPX window for large files | Viewer, not original layout |
+| Slides | pptx, pptm, ppsx; ppt, pps (legacy); odp, otp, fodp | HMP slide renderer | Viewer, partial; pptx/ppsx/potx, odp: editing: text only; ppt, pps: no editing |
+| OpenDocument text | odt, ott, fodt | HMP page renderer | Viewer, partial; odt, ott: editing: text only |
+| Hangul | hwp, hwpx | rHWP renderer (WebAssembly); HWPX window for large files | Viewer, not original layout; hwpx: editing: text only; hwp: no editing |
 | CAD, 2D | dxf, dwg | DXF: CADView viewer. DWG: converted by a LibreDWG worker, or read directly when very large | Viewer |
 | 3D | stl | HMP 3D viewer; drag to rotate | Viewer |
 | Vector | svg; ai, eps (legacy Illustrator, PostScript based) | HMP 2D viewer; paged for huge SVG. PDF-compatible AI opens through the PDF reader | Viewer |
 | KiCad and Gerber | kicad_sch, sch, kicad_pcb, kicad_sym, lib, gbr, ger, gtl, gbl, gts, gbs, gto, gbo, gm1, g2, g3, drl, xln | In-browser KiCad parser and viewer; symbol libraries load with a schematic | Viewer |
-| Plain text and configuration | txt, text, log, nfo, readme, json, jsonl, xml, yaml/yml, toml, ini, cfg/conf, diff/patch, sql, tex, css, bat, ps1, dockerfile, make, gitignore and about 150 more | HMP text viewer: read in sequential bounded pages, no whole-file DOM; encoding detected (UTF-8, UTF-16, legacy code pages) | Viewer |
+| Shortcuts | lnk, desktop, directory, url, website, webloc, fileloc, library-ms, searchConnector-ms | HMP shortcut viewer (shows the target, opens it on request), Viewer | Viewer |
+| Plain text and configuration | txt, text, log, nfo, readme, json, jsonl, xml, yaml/yml, toml, ini, cfg/conf, diff/patch, sql, tex, css, bat, ps1, dockerfile, make, gitignore and about 150 more | HMP text viewer: read in sequential bounded pages, no whole-file DOM; encoding detected (UTF-8, UTF-16, legacy code pages) | Viewer; editing: text only (section by section, any size) |
 | Tables as text | csv, tsv | HMP sheet grid: spreadsheet-style view with column letters and row numbers, windowed with a sparse row index (huge files stay flat in memory) | Viewer |
 | Markdown | md, markdown, mdown, mkd, mkdn | HMP Markdown reader (own CommonMark/GFM subset, DOM only; windowed above 5 MB); relative images and links resolve from the opened folder | Viewer |
 | HTML | html, htm, xhtml | Shown by the browser in a sandboxed iframe, like a normal page; not memory-bounded | Viewer |
-| Source code | py, js/mjs/ts/tsx, java, c/h/cpp/hpp, cs, go, rs, php, kt, swift, rb, r, sh/bash/zsh, asm and more | HMP code viewer: windowed rendering with syntax highlighting, for very long files too | Viewer |
+| Source code | py, js/mjs/ts/tsx, java, c/h/cpp/hpp, CUDA (cu/cuh), OpenCL (cl), cs, go, rs, php, kt, swift, rb, r, sh/bash/zsh, asm and more | HMP code viewer: windowed rendering with syntax highlighting, for very long files too | Viewer |
+| Executables | exe, dll, sys, ocx, scr, efi, so, elf, o, ko, axf, dylib, bundle, a, lib, hex, s19/srec, bin/rom/fw and extension-less ELF/Mach-O | HMP executable viewer: disassembly (x86 16/32/64, ARM, Thumb, AArch64, RISC-V, MIPS, PowerPC; AVR, PIC, 8051, Z80, 6502 for firmware), stored data and strings, sections, imports and exports, headers, archive members. The file is only displayed, never run. Windowed, so huge files open at once | Viewer |
 | Recognized, not rendered yet | rtf, otg, fodg | The file picker accepts them, but the current build has no renderer for them | None yet |
 
 ## Huge MIDI and Black MIDI
@@ -150,12 +152,20 @@ Long and huge audio and video are read in segments. Half-gigabyte, three-hour MK
 
 *STL files open in the interactive 3D viewer from the same playlist as media.*
 
-- **Viewers:** pages and sheets scroll; PDF and HWP also zoom. Documents and drawings are not edited.
+- **Viewers:** pages and sheets scroll; PDF and HWP also zoom. Drawings are not edited. Documents have **Edit text** (existing wording only, no layout or formatting tools): plain text, source code, HTML and Markdown (any size; only the section on screen is loaded), and DOCX/DOCM/DOTX, PPTX/PPSX/POTX, ODT/ODP and HWPX (paragraph list; Save As rewrites only the changed XML parts and copies the rest of the file unchanged; limit 24 MB of XML per part). Edits are kept in memory with Undo/Redo/Revert all and are saved with Save As to a new file; the original is never changed. PDF, DOC, PPT, HWP, RTF and WPS cannot be edited.
 - **PDF:** PDF.js with scripting disabled. *Save original* keeps the file as it is.
 - **Office files:** rendered by HMP's own page, sheet and slide renderers. They are not Word, Excel, PowerPoint or LibreOffice, and the layout is approximate.
 - **Hangul (HWP, HWPX):** rHWP renders small files where possible. Layout is not original fidelity.
 - **CAD and 3D:** DXF and DWG open as 2D drawings, with 3D solids where the file has them. Very large or complex drawings may show a partial geometry preview. STL opens in the 3D viewer.
 - **KiCad and Gerber:** schematics, boards and Gerber/drill layers. Symbol libraries (.lib, .kicad_sym) can be selected together with a schematic.
+- **Save As, PCB and picture conversions (own MIT code, loaded only when used):**
+
+  | Open file | Save As also offers | What is kept / lost |
+  |---|---|---|
+  | KiCad board (.kicad_pcb) | **Gerber (zip)**: RS-274X/X2 layers (copper, mask, silkscreen, paste, outline) plus Excellon drill files, with CRC-32 ZIP | Tracks, pads, vias, zones, graphics and text (simple stroke font); net names go in as X2 attributes. No netlist file, no 3D models, custom-shaped pads become plain rectangles |
+  | Gerber/drill layers (single file or the open set) | **KiCad PCB (.kicad_pcb)**: tracks, vias, pads in footprints, zones, holes, mask/paste/silk/outline graphics | Connections are rebuilt from touching copper and plated holes; X2 net/part attributes give real names, otherwise nets are Net-1, Net-2... Part values, footprint libraries and the schematic cannot be recovered; clear-polarity (LC) copper is read as drawn |
+  | Raster picture (PNG, JPG, WebP, GIF, BMP, TIFF) | **Gerber artwork (.gbr)** and **SVG** (black and white trace, colour trace, or SVG with the picture embedded up to 20 MB) | Traced shapes are an approximation; pictures are reduced to 4000 px (Gerber) or 3000 px (SVG) before tracing, read in strips so memory stays small |
+  | SVG / SVGZ | **PNG, JPG, WebP, BMP** at original size, a chosen width or a DPI (72 to 600), with transparent, white or custom background | PNG and BMP above 64 megapixels are written in strips (limit 400 megapixels); JPG and WebP are limited to 64 megapixels |
 
 ![Sheet mode and playlist](sheet-playlist.png)
 

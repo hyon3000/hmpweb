@@ -26,6 +26,7 @@ The visual viewers (PDF.js, LibreOffice WASM, CADView, UTIF.js, pako, LibreDWG) 
 | LibreDWG (via libredwg-web) | 0.9.11 (per notes) | GPL-3.0 | `visual-viewers/cad-assets/libredwg/` | Adapter `dwg-to-dxf.js` is HMP code | GPL module, see below |
 | js-yaml | 4.1.0 (per notes) | MIT | not in repo | n/a | Not referenced by shipped HTML |
 | Visual viewers (PDF.js, LibreOffice WASM, CADView, UTIF.js, pako) | see visual-viewers notice | Apache-2.0, MPL-2.0, MIT, ISC, and others | `visual-viewers/` | Yes for PDF.js and LibreOffice WASM | See [visual-viewers notice](visual-viewers/THIRD_PARTY_NOTICES.md) |
+| Capstone disassembly engine (executable viewer) | 5.0.6 | BSD-3-Clause (engine); LLVM-derived tables under the University of Illinois/NCSA licence | `visual-viewers/exe/hmp-dis-x86.wasm`, `hmp-dis-risc.wasm` (built from the release source by `visual-viewers/exe/build-exe-wasm.sh`, with HMP's MIT wrapper `hmp-dis.c`); licences in `licenses/Capstone-BSD-3-Clause.txt`, `licenses/Capstone-LLVM-NCSA.txt` | No (unmodified source, built with emsdk; x86 in one module, ARM/AArch64/MIPS/PowerPC/RISC-V in the other) | Verified; loaded only when an executable is opened. Programs are only disassembled as data, never run |
 | rHWP / @rhwp/core | 0.8.7 | MIT | `visual-viewers/vendor/rhwp/` | No (per maintainer; not diffed against upstream tarball) | Optional lazy WASM renderer; no bundled fonts; compiled-in crate license texts UNVERIFIED |
 
 ## GPL modules (kept separate from HMP's own code)

@@ -12,7 +12,7 @@ for(const t of ['change','drop','click'])addEventListener(t,refuse,true);
 setTimeout(()=>{if(gate){gate=false;cancelled=true}},15000);
 navigator.serviceWorker.register('hmp-coi-sw.js',{scope:location.pathname}).then(()=>navigator.serviceWorker.ready).then(()=>{
 let tried=false;try{tried=sessionStorage.getItem(k)==='1';sessionStorage.setItem(k,'1')}catch{tried=true}
-if(!tried&&!cancelled)location.reload();}).catch(e=>{gate=false;console.warn('HMP isolation service worker unavailable:',e)});})();</script><link rel="manifest" href="manifest.webmanifest"><link rel="icon" type="image/png" href="assets/icons/hmp-64.png"><script src="hmp-pwa.js" defer></script><title>HMP Web v200 — huge media player</title><style>#play-menu[hidden]{display:none!important}#cad-graphic-controls[hidden]{display:none!important}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}body{display:flex;flex-direction:column;background:#f0f0f0;color:#111;font:12px 'Segoe UI',Tahoma,Arial,sans-serif}button,input,select{font:inherit;color:inherit}button{border:1px solid #999;background:linear-gradient(#fdfdfd,#e5e5e5);border-radius:2px;padding:3px 9px;min-height:24px;cursor:pointer;white-space:nowrap}button:hover:not(:disabled){background:#e5f1fb;border-color:#0078d7}button:active:not(:disabled){background:#cce4f7}button:disabled{color:#888;cursor:default}button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid #0078d7;outline-offset:1px}label.file-command:focus-visible{outline:2px solid #0078d7;outline-offset:1px}input[type=number]{width:76px}input[type=number],select{height:24px;border:1px solid #999;background:#fff;padding:2px 4px}input[type=checkbox]{vertical-align:middle;margin:0 3px 0 0}input[type=color]{width:42px;height:24px;padding:2px;border:1px solid #999;background:#eee;vertical-align:middle}.titlebar{height:30px;flex:none;display:flex;align-items:center;gap:7px;background:#fff;padding:0 8px;border-bottom:1px solid #d0d0d0;font-size:12px}.titlebar button{margin-left:auto;border:0;background:transparent;font-size:17px}.appicon{color:#174a91;font-weight:bold;font-size:17px}.menubar{display:flex;position:relative;z-index:5;flex:none;height:25px;align-items:stretch;background:#f5f5f5;border-bottom:1px solid #aaa;padding-left:3px}.menu{position:relative}.menu summary{list-style:none;padding:5px 10px;cursor:default;line-height:14px}.menu summary::-webkit-details-marker{display:none}.menu[open] summary,.menu summary:hover{background:#cce4f7}.popup{position:absolute;left:0;top:100%;min-width:215px;padding:3px;background:#f5f5f5;border:1px solid #999;box-shadow:2px 3px 6px #0005;display:grid;gap:0;z-index:10}.popup button,.popup a{display:flex;justify-content:space-between;text-align:left;text-decoration:none;color:inherit;min-height:23px;border:0;background:none;padding:4px 10px 4px 20px;border-radius:0;gap:12px}.popup button:hover,.popup a:hover{background:#cce4f7}.popup hr{border:0;border-top:1px solid #ccc;margin:3px 2px 3px 18px}.menu .tools-group>summary{display:block;background:none;padding:4px 10px 4px 20px;min-height:23px;line-height:15px}.menu .tools-group>summary:hover{background:#cce4f7}.menu .tools-group .tools-items{display:grid}.menu .tools-group .tools-items>button,.menu .tools-group .tools-items>label.file-command{padding-left:34px}.menu .tools-group .tools-group>summary{padding-left:34px}.menu .tools-group .tools-group .tools-items>button,.menu .tools-group .tools-group .tools-items>label.file-command{padding-left:48px}.tool-stub{color:#555;margin:8px 0}.tool-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.popup label{padding:3px 6px;display:flex;gap:5px;align-items:center}.popup select{max-width:155px}.popup kbd{font:inherit;color:#555}main{position:relative;flex:1;min-height:0;background:#000 center/cover}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}#stage{--t1:#e4e6ea;--t2:#d9c09b;--t3:#7f8590;--t4:#767c87;--rule:rgba(255,255,255,.18);--sh:0 1px 3px rgba(0,0,0,.85),0 0 10px rgba(0,0,0,.45)}#stage:has(#sheet:not([hidden])){--t1:#272b33;--t2:#85571a;--t3:#656b76;--t4:#6e747f;--rule:rgba(0,0,0,.2);--sh:0 0 3px #fff,0 0 9px #fff}#info,#error,#lyrics{position:absolute;pointer-events:none}#lyrics{color:white;text-shadow:0 1px 2px black;bottom:12px;left:0;max-width:96%;white-space:pre-wrap}#info,#error{font-family:'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;line-height:18px;background:none;text-shadow:var(--sh)}#info{top:7px;left:8px;font-size:13px;letter-spacing:.025em;color:var(--t1)}#error{top:27px;left:8px;font-size:12px;letter-spacing:.03em;color:var(--t2)}#stage.idle{display:flex;flex-direction:column;align-items:center;justify-content:center;justify-content:safe center;padding:0 32px 5vh;text-align:center}#stage.idle:has(#scene:not([hidden])){padding-bottom:calc((100vh - 120px)*.36)}#stage.idle #info,#stage.idle #error,#stage.idle #start-note{position:relative;top:auto;left:auto;z-index:3;margin:0;max-width:640px}#stage.idle #info{order:1;font-weight:300;font-size:clamp(20px,2.7vw,30px);line-height:1.3;letter-spacing:.045em}#stage.idle #error{order:2;margin-top:10px;font-size:12.5px;line-height:1.5;letter-spacing:.1em}#stage.idle #error:empty{display:none}#stage.idle #start-note{order:3;margin-top:30px}#lyrics.sheet-info:empty{background:none;padding:0}#start-note{max-width:600px;font:13px/1.9 'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;letter-spacing:.02em;color:var(--t3);text-shadow:var(--sh);pointer-events:none}#start-note::before{content:'';display:block;width:44px;height:1px;margin:0 auto 22px;background:var(--rule)}#start-note>span{display:block;margin-top:12px;font-size:11.5px!important;line-height:1.7;color:var(--t4)}footer{flex:none;background:#f0f0f0;border-top:1px solid #aaa}.transport,.statusbar{display:flex;align-items:center;gap:4px;padding:4px 5px;flex-wrap:wrap}.transport button{min-width:37px}#seek{flex:1;min-width:90px;margin:0 5px;accent-color:#666}#clock{font-variant-numeric:tabular-nums;white-space:nowrap}.statusbar{border-top:1px solid #ccc;padding:3px 5px}.statusbar span{flex:1;min-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#load-progress{flex:1 1 0;width:auto;min-width:120px}dialog progress{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:6px 0}#recording-dialog{min-width:min(420px,calc(100vw - 16px))}.statusbar button{min-height:22px;padding:2px 8px}dialog{border:1px solid #777;background:#f0f0f0;color:#111;padding:0;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);width:max-content;box-shadow:0 5px 20px #0005;overflow:auto}dialog::backdrop{background:#0003}.caption{background:#fff;display:flex;align-items:center;justify-content:space-between;padding:4px 8px;border-bottom:1px solid #ccc;font-size:12px}.caption button{background:transparent;border:0;font-size:17px;padding:0 5px}.dialogbody{padding:10px 12px;overflow:auto}.settingrow{display:flex;align-items:center;gap:6px;margin:4px 0;flex-wrap:wrap}.settingrow>span:first-child,.settingrow>label:first-child:not(:only-child){min-width:110px}.inset{display:block;border:1px solid #aaa;border-top-color:#777;background:#fff;padding:4px;min-width:130px;flex:1;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dialogbottom{display:flex;align-items:center;gap:8px;margin-top:9px;flex-wrap:wrap}.dialogbottom button:last-child{margin-left:auto;min-width:78px}.camera-grid{display:grid;grid-template-columns:repeat(6,minmax(46px,1fr));gap:5px}.camera-grid label{display:flex;flex-direction:column;text-align:center;gap:2px}.camera-grid input{width:100%}.mixer-grid{display:grid;grid-template-columns:repeat(2,minmax(170px,1fr));gap:5px 16px}.mixer-grid label,.playglobal label{display:flex;align-items:center;justify-content:space-between;gap:5px}.playglobal{display:grid;grid-template-columns:1fr 1fr;gap:5px 16px;margin-top:10px}fieldset{border:1px solid #aaa;margin:7px 0;padding:5px 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}legend{padding:0 4px}#settings{width:540px}#graphic{width:420px}#playsettings{width:690px}#guide{width:480px}@media(max-width:540px){.camera-grid{grid-template-columns:repeat(3,1fr)}.mixer-grid,.playglobal{grid-template-columns:1fr}.transport button{padding:3px 6px}.popup{min-width:180px}.menu:last-child .popup{left:auto;right:0}}
+if(!tried&&!cancelled)location.reload();}).catch(e=>{gate=false;console.warn('HMP isolation service worker unavailable:',e)});})();</script><link rel="manifest" href="manifest.webmanifest"><link rel="icon" type="image/png" href="assets/icons/hmp-64.png"><script src="hmp-pwa.js" defer></script><title>HMP Web v201 — huge media player</title><style>#play-menu[hidden]{display:none!important}#cad-graphic-controls[hidden]{display:none!important}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}body{display:flex;flex-direction:column;background:#f0f0f0;color:#111;font:12px 'Segoe UI',Tahoma,Arial,sans-serif}button,input,select{font:inherit;color:inherit}button{border:1px solid #999;background:linear-gradient(#fdfdfd,#e5e5e5);border-radius:2px;padding:3px 9px;min-height:24px;cursor:pointer;white-space:nowrap}button:hover:not(:disabled){background:#e5f1fb;border-color:#0078d7}button:active:not(:disabled){background:#cce4f7}button:disabled{color:#888;cursor:default}button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid #0078d7;outline-offset:1px}label.file-command:focus-visible{outline:2px solid #0078d7;outline-offset:1px}input[type=number]{width:76px}input[type=number],select{height:24px;border:1px solid #999;background:#fff;padding:2px 4px}input[type=checkbox]{vertical-align:middle;margin:0 3px 0 0}input[type=color]{width:42px;height:24px;padding:2px;border:1px solid #999;background:#eee;vertical-align:middle}.titlebar{height:30px;flex:none;display:flex;align-items:center;gap:7px;background:#fff;padding:0 8px;border-bottom:1px solid #d0d0d0;font-size:12px}.titlebar button{margin-left:auto;border:0;background:transparent;font-size:17px}.appicon{color:#174a91;font-weight:bold;font-size:17px}.menubar{display:flex;position:relative;z-index:5;flex:none;height:25px;align-items:stretch;background:#f5f5f5;border-bottom:1px solid #aaa;padding-left:3px}.menu{position:relative}.menu summary{list-style:none;padding:5px 10px;cursor:default;line-height:14px}.menu summary::-webkit-details-marker{display:none}.menu[open] summary,.menu summary:hover{background:#cce4f7}.popup{position:absolute;left:0;top:100%;min-width:215px;padding:3px;background:#f5f5f5;border:1px solid #999;box-shadow:2px 3px 6px #0005;display:grid;gap:0;z-index:10}.popup button,.popup a{display:flex;justify-content:space-between;text-align:left;text-decoration:none;color:inherit;min-height:23px;border:0;background:none;padding:4px 10px 4px 20px;border-radius:0;gap:12px}.popup button:hover,.popup a:hover{background:#cce4f7}.popup hr{border:0;border-top:1px solid #ccc;margin:3px 2px 3px 18px}.menu .tools-group>summary{display:block;background:none;padding:4px 10px 4px 20px;min-height:23px;line-height:15px}.menu .tools-group>summary:hover{background:#cce4f7}.menu .tools-group .tools-items{display:grid}.menu .tools-group .tools-items>button,.menu .tools-group .tools-items>label.file-command{padding-left:34px}.menu .tools-group .tools-group>summary{padding-left:34px}.menu .tools-group .tools-group .tools-items>button,.menu .tools-group .tools-group .tools-items>label.file-command{padding-left:48px}.tool-stub{color:#555;margin:8px 0}.tool-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.popup label{padding:3px 6px;display:flex;gap:5px;align-items:center}.popup select{max-width:155px}.popup kbd{font:inherit;color:#555}main{position:relative;flex:1;min-height:0;background:#000 center/cover}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}#stage{--t1:#e4e6ea;--t2:#d9c09b;--t3:#7f8590;--t4:#767c87;--rule:rgba(255,255,255,.18);--sh:0 1px 3px rgba(0,0,0,.85),0 0 10px rgba(0,0,0,.45)}#stage:has(#sheet:not([hidden])){--t1:#272b33;--t2:#85571a;--t3:#656b76;--t4:#6e747f;--rule:rgba(0,0,0,.2);--sh:0 0 3px #fff,0 0 9px #fff}#info,#error,#lyrics{position:absolute;pointer-events:none}#lyrics{color:white;text-shadow:0 1px 2px black;bottom:12px;left:0;max-width:96%;white-space:pre-wrap}#info,#error{font-family:'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;line-height:18px;background:none;text-shadow:var(--sh)}#info{top:7px;left:8px;font-size:13px;letter-spacing:.025em;color:var(--t1)}#error{top:27px;left:8px;font-size:12px;letter-spacing:.03em;color:var(--t2)}#stage.idle{display:flex;flex-direction:column;align-items:center;justify-content:center;justify-content:safe center;padding:0 32px 5vh;text-align:center}#stage.idle:has(#scene:not([hidden])){padding-bottom:calc((100vh - 120px)*.36)}#stage.idle #info,#stage.idle #error,#stage.idle #start-note{position:relative;top:auto;left:auto;z-index:3;margin:0;max-width:640px}#stage.idle #info{order:1;font-weight:300;font-size:clamp(20px,2.7vw,30px);line-height:1.3;letter-spacing:.045em}#stage.idle #error{order:2;margin-top:10px;font-size:12.5px;line-height:1.5;letter-spacing:.1em}#stage.idle #error:empty{display:none}#stage.idle #start-note{order:3;margin-top:30px}#lyrics.sheet-info:empty{background:none;padding:0}#start-note{max-width:600px;font:13px/1.9 'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;letter-spacing:.02em;color:var(--t3);text-shadow:var(--sh);pointer-events:none}#start-note::before{content:'';display:block;width:44px;height:1px;margin:0 auto 22px;background:var(--rule)}#start-note>span{display:block;margin-top:12px;font-size:11.5px!important;line-height:1.7;color:var(--t4)}footer{flex:none;background:#f0f0f0;border-top:1px solid #aaa}.transport,.statusbar{display:flex;align-items:center;gap:4px;padding:4px 5px;flex-wrap:wrap}.transport button{min-width:37px}#seek{flex:1;min-width:90px;margin:0 5px;accent-color:#666}#clock{font-variant-numeric:tabular-nums;white-space:nowrap}.statusbar{border-top:1px solid #ccc;padding:3px 5px}.statusbar span{flex:1;min-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#load-progress{flex:1 1 0;width:auto;min-width:120px}dialog progress{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:6px 0}#recording-dialog{min-width:min(420px,calc(100vw - 16px))}.statusbar button{min-height:22px;padding:2px 8px}dialog{border:1px solid #777;background:#f0f0f0;color:#111;padding:0;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);width:max-content;box-shadow:0 5px 20px #0005;overflow:auto}dialog::backdrop{background:#0003}.caption{background:#fff;display:flex;align-items:center;justify-content:space-between;padding:4px 8px;border-bottom:1px solid #ccc;font-size:12px}.caption button{background:transparent;border:0;font-size:17px;padding:0 5px}.dialogbody{padding:10px 12px;overflow:auto}.settingrow{display:flex;align-items:center;gap:6px;margin:4px 0;flex-wrap:wrap}.settingrow>span:first-child,.settingrow>label:first-child:not(:only-child){min-width:110px}.inset{display:block;border:1px solid #aaa;border-top-color:#777;background:#fff;padding:4px;min-width:130px;flex:1;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dialogbottom{display:flex;align-items:center;gap:8px;margin-top:9px;flex-wrap:wrap}.dialogbottom button:last-child{margin-left:auto;min-width:78px}.camera-grid{display:grid;grid-template-columns:repeat(6,minmax(46px,1fr));gap:5px}.camera-grid label{display:flex;flex-direction:column;text-align:center;gap:2px}.camera-grid input{width:100%}.mixer-grid{display:grid;grid-template-columns:repeat(2,minmax(170px,1fr));gap:5px 16px}.mixer-grid label,.playglobal label{display:flex;align-items:center;justify-content:space-between;gap:5px}.playglobal{display:grid;grid-template-columns:1fr 1fr;gap:5px 16px;margin-top:10px}fieldset{border:1px solid #aaa;margin:7px 0;padding:5px 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}legend{padding:0 4px}#settings{width:540px}#graphic{width:420px}#playsettings{width:690px}#guide{width:480px}@media(max-width:540px){.camera-grid{grid-template-columns:repeat(3,1fr)}.mixer-grid,.playglobal{grid-template-columns:1fr}.transport button{padding:3px 6px}.popup{min-width:180px}.menu:last-child .popup{left:auto;right:0}}
 
 /* Explicit visibility and native file activation, independent of module startup. */
 .menu:not([open])>.popup{display:none}.menubar{z-index:100}.popup{z-index:101}.native-file{position:fixed;width:1px;height:1px;opacity:0;clip-path:inset(50%);pointer-events:none;overflow:hidden}.popup label.file-command{display:flex;justify-content:space-between;padding:4px 10px 4px 20px;min-height:23px;cursor:pointer}.file-command:hover{background:#cce4f7}.transport-open{display:inline-flex;align-items:center;justify-content:center;min-height:24px;border:1px solid #999;border-radius:2px;padding:3px 9px;background:linear-gradient(#fdfdfd,#e5e5e5);cursor:pointer}.transport-open:hover{background:#e5f1fb;border-color:#0078d7}
@@ -61,8 +61,8 @@ document.addEventListener('DOMContentLoaded',()=>{
     const tokens=el.dataset.media?.split(/\s+/)||[];
     if(!tokens.includes('image')) el.dataset.media=(el.dataset.media+' image').trim();
   });
-  document.title='HMP Web v200 — huge media player';
-  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v200 — huge media player';
+  document.title='HMP Web v201 — huge media player';
+  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v201 — huge media player';
   const volume=document.getElementById('volume');
   if(volume)Object.assign(volume,{type:'number',min:'-1',max:'1',step:'.01'});
   for(const [id,min,max,step] of [['media-balance',-100,100,1],['media-chorus',0,100,1],['media-reverb',0,100,1]]){
@@ -155,7 +155,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 <script src="./visual-viewers/cad-exchange-dev2.js"></script>
 <script src="./visual-viewers/fcstd-viewer.js?v=200"></script>
 <script src="./hmp-playback-graph.js"></script><script src="./hmp-video-fx.js"></script>
-<script src="./visual-viewers/kicad-viewer.js"></script>
+<script src="./visual-viewers/kicad-viewer.js?v=201"></script>
 <script src="./hmp-segment-source.js"></script>
 <script src="./hmp-v120-stretch.js"></script><script src="./hmp-video-color.js"></script>
 <script src="./hmp-window-engine.js"></script>
@@ -208,7 +208,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 </style>
 </head>
 <body><dialog id="dlg-recording" aria-labelledby="recording-host-title"><div class="caption"><span id="recording-host-title">Recording</span><button id="recording-host-close" data-close aria-label="Close">×</button></div><div class="dialogbody"><div id="recording-chooser"><p>Choose what to record:</p><div class="tool-actions"><button type="button" data-recording-tool="rec-audio">Record audio</button><button type="button" data-recording-tool="rec-video">Record video</button><button type="button" data-recording-tool="photo">Take photo</button></div></div><div id="recording-panels"></div></div></dialog>
-<header class="titlebar"><span class="appicon">♫</span><span>HMP Web v200 — huge media player</span><button id="fullscreen" title="Full screen" aria-label="Full screen">□</button></header>
+<header class="titlebar"><span class="appicon">♫</span><span>HMP Web v201 — huge media player</span><button id="fullscreen" title="Full screen" aria-label="Full screen">□</button></header>
 <nav class="menubar" aria-label="Main menu">
 <details class="menu"><summary><u>F</u>ile</summary><div class="popup"><label class="file-command" for="midi">Open… <kbd>Ctrl+O</kbd></label><label class="file-command" for="music-folder">Open Folder…</label><button id="file-save-as" type="button">Save As…</button><button id="file-print" type="button" disabled>Print… <kbd>Ctrl+P</kbd></button><button id="make-mr" hidden>Make MR (remove vocals)…</button><button id="fileplaylist" data-dialog="playlist" aria-haspopup="dialog" aria-controls="playlist">Playlist…</button><hr><label>Recent <select id="recent"><option value="">Select</option></select></label><button id="clearrecent">Clear All</button><hr><details class="tools-group" id="tools-group"><summary>Tools ▸</summary><div class="tools-items"><details class="tools-group" id="tools-transcribe"><summary>Transcribe</summary><div class="tools-items"><label class="file-command" for="reverse-recording">Transcribe MIDI/lyrics</label><label class="file-command" for="voice-recording">Transcribe Speech</label><button id="save-lrc" hidden>Save transcription (.lrc)…</button><button id="save-smi" hidden>Save transcription (.smi)…</button><button id="save-txt" hidden>Save transcription (.txt)…</button></div></details><button id="tool-recording" data-tool="recording" aria-haspopup="dialog" aria-controls="dlg-recording">Recording…</button><button id="tool-media-editor" data-tool="media-editor" aria-haspopup="dialog" aria-controls="dlg-media-editor">Media editor&hellip;</button><button id="tool-audio-editor" data-tool="audio-editor" aria-haspopup="dialog" aria-controls="dlg-audio-editor">Audio editor&hellip;</button></div></details><hr><button data-dialog="metadata">File Information…</button></div></details>
 <details class="menu" id="play-menu"><summary><u>P</u>lay</summary><div class="popup"><button data-key="KeyP">Play <kbd>1</kbd></button><button data-key="KeyA">Pause <kbd>2</kbd></button><button data-click="stop">Stop <kbd>3</kbd></button><button data-click="replay">Replay <kbd>4</kbd></button><hr><button data-key="ArrowUp">Volume Up <kbd>5</kbd></button><button data-key="ArrowDown">Volume Down <kbd>6</kbd></button><button data-click="forward">Skip Forward <kbd>7</kbd></button><button data-click="back">Skip Back <kbd>8</kbd></button><hr><button data-key="Digit9">Pitch Up <kbd>9</kbd></button><button data-key="Digit0">Pitch Down <kbd>0</kbd></button><button data-key="Minus">Speed Up <kbd>-</kbd></button><button data-key="Equal">Speed Down <kbd>=</kbd></button><hr><button id="bookmark-add">Add Bookmark</button><button data-dialog="bookmarks">Bookmarks…</button><hr><button data-click="resetplay">Reset</button><button data-dialog="playsettings" data-media="playback">Play Settings…</button></div></details>
@@ -447,9 +447,9 @@ document.addEventListener('DOMContentLoaded',()=>{
 <tr><td>MIDI music</td><td>MID, MIDI, KAR</td><td>Notes as sheet music or falling notes, with sound</td></tr>
 <tr><td>Subtitles</td><td>SRT, VTT, SMI, ASS, SSA, LRC</td><td>Shown with the song or video</td></tr>
 <tr><td>Pictures</td><td>JPG, PNG, GIF, WEBP, BMP, TIFF</td><td>Look and zoom</td></tr>
-<tr><td>Documents</td><td>PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, ODT/ODS/ODP, HWP/HWPX</td><td>View only</td></tr>
-<tr><td>Text and code</td><td>TXT, CSV, RTF, PY, JS and more</td><td>Shown as plain text</td></tr><tr><td>Markdown</td><td>MD, MARKDOWN, MDOWN, MKD</td><td>Shown formatted like on GitHub (headings, lists, tables, code, links). Use <b>Outline</b> to jump between headings and <b>View source</b> to see the plain text. Pictures and linked pages stored next to the file show up when you open the folder with it (or choose the folder when asked). Print with Ctrl+P</td></tr><tr><td>Web pages</td><td>HTML, HTM, XHTML</td><td>Shown like a browser, in a sandbox. Scripts run, but the page cannot reach this app. Pictures, styles and linked pages stored next to it load when you open the folder with it (or choose the folder when asked). Print with Ctrl+P</td></tr>
-<tr><td>Drawings and 3D</td><td>DXF, DWG, STL, SVG, OBJ, KiCad, Gerber</td><td>View only</td></tr>
+<tr><td>Documents</td><td>PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, ODT/ODS/ODP, HWP/HWPX</td><td>View. Text can be edited in DOCX, PPTX, ODT, ODP and HWPX (and cells in spreadsheets)</td></tr>
+<tr><td>Text and code</td><td>TXT, CSV, RTF, PY, JS and more</td><td>Shown as plain text; text can be edited</td></tr><tr><td>Markdown</td><td>MD, MARKDOWN, MDOWN, MKD</td><td>Shown formatted like on GitHub (headings, lists, tables, code, links). Use <b>Outline</b> to jump between headings and <b>View source</b> to see the plain text. Pictures and linked pages stored next to the file show up when you open the folder with it (or choose the folder when asked). Print with Ctrl+P</td></tr><tr><td>Web pages</td><td>HTML, HTM, XHTML</td><td>Shown like a browser, in a sandbox. Scripts run, but the page cannot reach this app. Pictures, styles and linked pages stored next to it load when you open the folder with it (or choose the folder when asked). Print with Ctrl+P</td></tr>
+<tr><td>Drawings and 3D</td><td>DXF, DWG, STL, SVG, OBJ, KiCad, Gerber</td><td>View only</td></tr><tr><td>Programs, libraries and firmware</td><td>EXE, DLL, SO, DYLIB, O, A, LIB, HEX, S19, BIN and more</td><td>View only: assembly code, stored data, imports and exports. Programs are only displayed, never run. Large files open quickly.</td></tr><tr><td>Shortcuts</td><td>LNK (Windows), DESKTOP (Linux), URL and WEBSITE (Windows), WEBLOC and FILELOC (Mac), LIBRARY-MS and SEARCHCONNECTOR-MS</td><td>Shows where the shortcut points and opens the target on request. Shortcuts never run programs.</td></tr>
 </table>
 <p>Some formats may not open yet. See <i>Tips and troubleshooting</i> below.</p>
 <details><summary>Playing music and video</summary><div>
@@ -484,7 +484,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 <li>Scroll with the mouse wheel or the scroll bar. Pictures and drawings zoom with the mouse wheel. Drag a zoomed picture to move it, or drag a drawing to turn it.</li>
 <li>These files are <b>view only</b>. HMP does not edit them. To change one, use the program it was made in.</li>
 <li>Layouts are approximate. Word, Excel, PowerPoint, OpenDocument and HWP pages are rebuilt for the screen, so spacing and fonts can differ a little from the original.</li>
-<li>To save a copy in another form, use <b>File</b> &gt; <b>Save As…</b>. Documents can be saved as PDF. Spreadsheets (CSV, TSV, Excel and OpenDocument) can be edited cell by cell and saved as CSV or TSV with your edits; the original file is never changed. Pictures can be saved as BMP, JPG, PNG or TIF. Drawings can be saved as a PNG picture of what you see.</li>
+<li>To change the wording of a text file, source code, HTML, DOCX, PPTX, ODT, ODP or HWPX file, press <b>Edit text</b> above the file, change the text, then use <b>File</b> &gt; <b>Save As…</b> to save a new file in the same format (or as TXT, text only). Undo, Redo and Revert all are next to the button. Layout, pictures and formatting are not changed, and the original file is never changed. PDF and older formats (DOC, PPT, HWP, RTF) cannot be edited here. To save a copy in another form, use <b>File</b> &gt; <b>Save As…</b>. Documents can be saved as PDF. Spreadsheets (CSV, TSV, Excel and OpenDocument) can be edited cell by cell and saved as CSV or TSV with your edits; the original file is never changed. Pictures can be saved as BMP, JPG, PNG or TIF. Drawings can be saved as a PNG picture of what you see.</li>
 </ul>
 </div></details>
 <details><summary>Tools (File &gt; Tools)</summary><div>
@@ -610,11 +610,11 @@ function getMidiCacheBytes(){return normalizeMidiCacheMiB(globalThis.__hmpMidiCa
  select.addEventListener('change',apply);custom.addEventListener('change',apply);
 })();
 const hmpForcedCodecs=new WeakMap();
-const HMP_CODE_EXT=new Set('py pyw pyi js mjs cjs jsx ts tsx mts cts java c h cc cpp cxx c++ hh hpp hxx ipp inl tpp cs csx go rs php phtml kt kts swift rb rake gemspec r rscript sh bash zsh ksh fish asm s inc nasm masm ino'.split(' '));
+const HMP_CODE_EXT=new Set('py pyw pyi js mjs cjs jsx ts tsx mts cts java c h cc cpp cxx c++ hh hpp hxx ipp inl tpp cu cuh hip cl clh metal cs csx go rs php phtml kt kts swift rb rake gemspec r rscript sh bash zsh ksh fish asm s inc nasm masm a51 lst lss disasm nas a65 z80 sx dis objdump ino'.split(' '));
 // HMP format aliases: only interchangeable file types and plain-text names.
 // Never rewrite the original on disk. Viewers get an internal File alias only when required.
 const HMP_ALIAS_GROUPS=Object.freeze({
-    txt:'text log logfile trace trc out err stdout stderr lst list nfo diz asc ascii utf8 utf16 readme info md markdown mdown mkd mkdn rst adoc asciidoc org textile pod json jsonl ndjson json5 jsonc geojson topojson xml xsd xsl xslt dtd plist xaml yaml yml toml ini cfg conf config cnf properties prop env rc reg inf desktop service socket timer mount target rules manifest lock diff patch rej po pot strings ipynb har http rest sql ddl dml dump tex bib sty cls css scss sass less bat cmd ps1 psd1 psm1 lua tcl v vhdl vhd sv svh f f90 f95 for pas pp dart groovy gradle scala clj cljs ex exs erl hrl hs lhs ml mli sml zig nim vbs vb fs fsx lisp lsp el scm rkt sol tf tfvars hcl dockerfile make cmake mk ninja gitignore gitattributes gitmodules editorconfig npmrc yarnrc bashrc zshrc profile vimrc tmuxconf htaccess robots',
+    txt:'text log logfile trace trc out err stdout stderr lst list nfo diz asc ascii utf8 utf16 readme info md markdown mdown mkd mkdn rst adoc asciidoc org textile pod json jsonl ndjson json5 jsonc geojson topojson xml xsd xsl xslt dtd plist xaml yaml yml toml ini cfg conf config cnf properties prop env rc reg inf service socket timer mount target rules manifest lock diff patch rej po pot strings ipynb har http rest sql ddl dml dump tex bib sty cls css scss sass less bat cmd ps1 psd1 psm1 lua tcl v vhdl vhd sv svh f f90 f95 for pas pp dart groovy gradle scala clj cljs ex exs erl hrl hs lhs ml mli sml zig nim vbs vb fs fsx lisp lsp el scm rkt sol tf tfvars hcl dockerfile make cmake mk ninja gitignore gitattributes gitmodules editorconfig npmrc yarnrc bashrc zshrc profile vimrc tmuxconf htaccess robots',
     jpg:'jpeg jpe jfif jif jfi',
     tif:'tiff',
     wav:'wave',
@@ -685,7 +685,13 @@ const hmpDev2PageMounts = new Map([
     ['hwpx', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-hwpx-window-dev2.mjs')).mountHwpxWindow(file, container, opts)],
     ['pptx', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-continuous-office-dev2.mjs')).mountContinuousOfficeDev2(file, container, {...opts, kind: 'pptx'})]
 ]);
-for(const extension of HMP_CODE_EXT)hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/code/viewer.mjs')).mountCodeFile(file,container,opts));
+for(const extension of HMP_CODE_EXT)hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/code/viewer.mjs?v=201')).mountCodeFile(file,container,opts));
+// Executable viewer (PE, ELF, Mach-O, ar archives, object files, firmware images). Programs are only displayed, never run.
+const HMP_EXE_EXT=new Set('exe dll sys ocx scr efi cpl drv mui so elf o ko axf dylib bundle macho obj a lib ar hex ihx srec s19 s28 s37 mot bin rom fw'.split(' '));
+for(const extension of HMP_EXE_EXT)hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/exe/exe-view.mjs?v=201')).mountExeFile(file,container,opts));
+{const exeInput=document.getElementById('midi');if(exeInput){const acc=new Set(exeInput.accept.split(',').filter(Boolean));for(const extension of HMP_EXE_EXT)acc.add('.'+extension);exeInput.accept=[...acc].join(',');}}
+for(const extension of ['lnk','desktop','directory','url','website','webloc','fileloc','library-ms','searchconnector-ms'])hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/shortcut/shortcut-viewer.mjs?v=201')).mountShortcut(file,container,opts));
+{const shortcutInput=document.getElementById('midi');if(shortcutInput)for(const extension of ['lnk','desktop','directory','url','website','webloc','fileloc','library-ms','searchconnector-ms'])if(!shortcutInput.accept.toLowerCase().includes('.'+extension))shortcutInput.accept+=',.'+extension;}
 for (const [extension, mount] of hmpDev2PageMounts) globalThis.hmpVisualViewers.set(extension, mount);
 globalThis.hmpViewersReady?.then(() => { for (const [extension, mount] of hmpDev2PageMounts) globalThis.hmpVisualViewers.set(extension, mount); });
 // Markdown (.md etc.) is rendered like a Markdown reader; it still counts as plain text for routing (View source switches back).
@@ -713,9 +719,10 @@ g('Audio and lyrics','mp3 wav wave ogg oga opus flac m4a aac aif aiff webm mp4 w
 g('Video and subtitles','mp4 m4v webm ogv mov mkv avi mpeg mpg wmv 3gp 3g2 flv f4v ts mts m2ts vob asf rm rmvb mxf divx nut ogm m1v m2v mpe mj2 swf bik smk ivf y4m h264 264 h265 265 hevc avs trp tp m2t mod mp4v m4s wtv dv dif gxf smi sami srt vtt ass ssa'),
 g('Images and drawings','jpg jpeg png gif webp bmp tif tiff psd psb avif apng ico cur heic heif jxl jp2 svg ai'),
 g('CAD and 3D models','stl dxf dwg obj off ply gcode nc ngc step stp iges igs brep fcstd'),
-g('Source code','py pyw pyi js mjs cjs jsx ts tsx mts cts java c h cc cpp cxx c++ hh hpp hxx ipp inl tpp cs csx go rs php phtml kt kts swift rb rake gemspec r rscript sh bash zsh ksh fish asm s inc nasm masm ino'),
+g('Source code','py pyw pyi js mjs cjs jsx ts tsx mts cts java c h cc cpp cxx c++ hh hpp hxx ipp inl tpp cu cuh hip cl clh metal cs csx go rs php phtml kt kts swift rb rake gemspec r rscript sh bash zsh ksh fish asm s inc nasm masm ino'),
 g('Documents','pdf doc docx dot dotx odt ott rtf txt html fodt hwp hwpx xls xlsx xlsm xlt xltx ods ots fods csv tsv ppt pptx pptm pps ppsx odp otp fodp'),
-g('KiCad and Gerber','kicad_sch sch kicad_pcb gbr ger gm1 gko gtl gbl gts gbs gto gbo g2 g3 drl xln hmpgerber')];})();
+g('KiCad and Gerber','kicad_sch sch kicad_pcb gbr ger gm1 gko gtl gbl gts gbs gto gbo g2 g3 drl xln hmpgerber'),
+g('Programs, libraries and firmware',[...HMP_EXE_EXT].join(' '))];})();
 let hmpFsBroken=false;
 function hmpCanPick(){return !hmpFsBroken&&typeof globalThis.showOpenFilePicker==='function';}
 function hmpFsNote(m){for(const id of ['error','file-status']){const el=document.getElementById(id);if(el)el.textContent=m;}}
@@ -727,7 +734,7 @@ function hmpTagHandle(file,handle){if(file&&handle?.kind==='file'&&hmpSubExt.tes
 // Ask for write access to a subtitle right after it is opened (while the click still counts); Apply asks again if this was refused.
 async function hmpAskWrite(h){try{const o={mode:'readwrite'};if(typeof h?.queryPermission==='function'&&await h.queryPermission(o)==='granted')return;if(typeof h?.requestPermission==='function')await h.requestPermission(o);}catch{}}
 // Opens the system picker; null when the user cancelled. Any other failure turns the picker off and the plain file input is used next time.
-const hmpBlockedOpenExt=new Set(['exe']);
+const hmpBlockedOpenExt=new Set(); // .exe used to be refused; the executable viewer only displays programs, it never runs them
 const hmpIsBlockedOpenFile=f=>hmpBlockedOpenExt.has((/\.([^.\\/]+)$/.exec(f?.name||'')?.[1]||'').toLowerCase());
 async function hmpPickFiles(opts){try{const hs=await globalThis.showOpenFilePicker(opts);await Promise.all(hs.filter(h=>hmpSubExt.test(h.name||'')).map(hmpAskWrite));const files=await Promise.all(hs.map(async h=>hmpTagHandle(await h.getFile(),h)));return files.filter(f=>!hmpIsBlockedOpenFile(f));}catch(e){if(e?.name!=='AbortError'){hmpFsBroken=true;console.warn('File picker unavailable, using the standard file dialog:',e);hmpFsNote('Please click Open again to choose the file.');}return null;}}
 // Must run synchronously inside the drop event; returns promises of handles.
@@ -1658,11 +1665,70 @@ function hmpCloseVisual() {
     session.controller.abort();
     hmpVisualCleanup(session.cleanup);
     session.container.remove();
+    session.docEdit?.destroy(); session.editBar?.remove(); $('hmp-visual-stage').classList.remove('hmp-has-editbar');
     $('hmp-visual-stage').hidden = true;
     $('cad-graphic-controls').hidden = true;
     hmpVisualTransport(false);
     hmpSettingsVisibility();
 }
+// ---- Edit text for documents (module loads on first click; original files are never changed) ----
+const HMP_EDIT_NO_PDF = 'PDF text cannot be changed here. Copy the text instead.';
+const HMP_EDIT_NO_OLD = 'This older file type cannot be edited here. Open it and save a copy as DOCX, PPTX or ODT first.';
+function hmpEditInfo(file) {
+    const ext = hmpExtOf(file), raw = hmpRawExt(file);
+    const zip = /^(docx|docm|dotx|dotm)$/.test(raw) ? 'docx' : /^(pptx|pptm|ppsx|ppsm|potx|potm)$/.test(raw) ? 'pptx' : /^(odt|ott|odp|otp)$/.test(raw) ? 'odf' : raw === 'hwpx' ? 'hwpx' : null;
+    if (zip) return { mode: zip };
+    if (ext === 'pdf') return { no: HMP_EDIT_NO_PDF };
+    if (/^(doc|dot|wps|wpd|hwp|hwpml|ppt|pps|rtf|fodt|fodp|pages|key)$/.test(raw)) return { no: HMP_EDIT_NO_OLD };
+    if (ext === 'txt' || ext === 'html' || HMP_CODE_EXT.has(ext)) return { mode: 'text' };
+    return null;
+}
+function hmpDocEditAttach(session, file) {
+    if (session.kind !== 'document') return;
+    const info = hmpEditInfo(file);
+    if (!info) return;
+    if (!document.getElementById('hmp-editbar-css')) {
+        const st = document.createElement('style'); st.id = 'hmp-editbar-css';
+        st.textContent = '#hmp-visual-stage.hmp-has-editbar{display:flex;flex-direction:column}#hmp-visual-stage.hmp-has-editbar>div:not(.hmp-editbar){flex:1 1 0;min-height:0;height:auto}#hmp-visual-stage.hmp-has-editbar>.hmp-editbar{flex:none;height:auto}';
+        document.head.append(st);
+    }
+    const host = $('hmp-visual-stage'), bar = document.createElement('div');
+    bar.className = 'hmp-editbar';
+    const mk = (t, title) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; if (title) b.title = title; return b; };
+    const tog = mk('Edit text', 'Change the wording of the text in this file, then use Save As. The original file is not changed.');
+    tog.setAttribute('aria-pressed', 'false');
+    const count = document.createElement('span'), undo = mk('Undo'), redo = mk('Redo'), revert = mk('Revert all'), reason = document.createElement('span');
+    count.setAttribute('aria-live', 'polite'); reason.className = 'hde-reason';
+    bar.append(tog, count, undo, redo, revert, reason);
+    host.insertBefore(bar, session.container); host.classList.add('hmp-has-editbar'); session.editBar = bar;
+    const sync = () => {
+        const de = session.docEdit, n = de ? de.count() : 0;
+        tog.setAttribute('aria-pressed', String(!!de?.open));
+        count.textContent = n ? n + (n === 1 ? ' text edit' : ' text edits') : '';
+        undo.hidden = redo.hidden = revert.hidden = !de || !(n || de.canUndo() || de.canRedo());
+        undo.disabled = !de?.canUndo(); redo.disabled = !de?.canRedo(); revert.disabled = !n;
+    };
+    sync();
+    if (info.no) { tog.disabled = true; reason.textContent = info.no; return; }
+    let busy = false;
+    tog.onclick = async () => {
+        if (session.docEdit) { session.docEdit.open ? session.docEdit.hide() : session.docEdit.show(); sync(); return; }
+        if (busy) return; busy = true; tog.disabled = true; reason.textContent = 'Preparing text editing…';
+        try {
+            const m = await import(new URL('visual-viewers/doc-edit.mjs?v=201', location.href).href);
+            const de = await m.startEditing({ file, mode: info.mode, ext: hmpRawExt(file), container: session.container, status: t => { reason.textContent = t; }, onChange: sync });
+            if (hmpVisualSession !== session) { de.destroy(); return; }
+            session.docEdit = de; reason.textContent = '';
+        } catch (e) {
+            console.warn('[HMP] text editing unavailable', e);
+            reason.textContent = e?.friendly ? e.message : 'Text editing is not available for this file. You can still read it.';
+        } finally { busy = false; tog.disabled = false; sync(); }
+    };
+    undo.onclick = () => { session.docEdit?.undo(); sync(); };
+    redo.onclick = () => { session.docEdit?.redo(); sync(); };
+    revert.onclick = () => { session.docEdit?.revert(); sync(); };
+}
+window.addEventListener('beforeunload', e => { if (hmpVisualSession?.docEdit?.dirty()) { e.preventDefault(); e.returnValue = ''; } });
 async function hmpOpenVisual(file, mount) {
     const container = document.createElement('div');
     const host = $('hmp-visual-stage');
@@ -1686,6 +1752,7 @@ async function hmpOpenVisual(file, mount) {
             return false;
         }
         session.cleanup = cleanup;
+        try { hmpDocEditAttach(session, file); } catch (e) { console.warn('[HMP] edit bar failed', e); }
         const surface = container.querySelector('canvas,img');
         const raster = surface?.hmpSaveAsRaster;
         let width = raster?.width ?? surface?.naturalWidth ?? surface?.width;
@@ -3309,22 +3376,25 @@ function hmpExitEditingModes(options = {}) {
 // Spreadsheet edits live only in memory: ask before anything replaces or closes the sheet.
 async function hmpConfirmDiscard() {
     const grid = hmpVisualSession?.container?.querySelector?.('.hsg')?.hmpSheet;
-    if (!grid || !grid.dirty()) return true;
+    const textEdits = !!hmpVisualSession?.docEdit?.dirty();
+    hmpVisualSession?.docEdit?.flush();
+    if (!textEdits && (!grid || !grid.dirty())) return true;
     let dlg = document.getElementById('hmp-discard-dialog');
     if (!dlg) {
         dlg = document.createElement('dialog');
         dlg.id = 'hmp-discard-dialog';
-        dlg.innerHTML = '<form method="dialog"><p>You have edited cells. Save them first?</p><p><button value="save">Save as…</button> <button value="discard">Discard</button> <button value="cancel" autofocus>Cancel</button></p></form>';
+        dlg.innerHTML = '<form method="dialog"><p id="hmp-discard-text">You have edited cells. Save them first?</p><p><button value="save">Save as…</button> <button value="discard">Discard</button> <button value="cancel" autofocus>Cancel</button></p></form>';
         dlg.style.maxWidth = 'min(92vw, 420px)'; dlg.style.padding = '14px 18px';
         document.body.append(dlg);
     }
+    dlg.querySelector('#hmp-discard-text').textContent = textEdits ? 'You have edited the text. Save your changes first?' : 'You have edited cells. Save them first?';
     const choice = await new Promise(resolve => {
         dlg.returnValue = 'cancel';
         dlg.addEventListener('close', () => resolve(dlg.returnValue || 'cancel'), { once: true });
         dlg.showModal();
     });
     if (choice === 'discard') return true;
-    status('Your edited sheet is still open.');
+    status(textEdits ? 'Your edited document is still open.' : 'Your edited sheet is still open.');
     if (choice === 'save') $('file-save-as').click();
     return false;
 }
@@ -3381,6 +3451,7 @@ if (hmpKiCadInput) {
     const accept = new Set(hmpKiCadInput.accept.split(',').filter(Boolean));
     for (const extension of HMP_CAD_EXT) accept.add('.' + extension);
     for (const extension of 'dot dotx odt ott fodt xlt xltx ots fods pps ppsx otp fodp'.split(' ')) accept.add('.' + extension);
+    for (const extension of HMP_CODE_EXT) accept.add('.' + extension); // every source-code extension the code viewer knows (cu, cl, ...)
     hmpKiCadInput.accept = [...accept].join(',');
 }
 const HMP_XAUDIO_EXT=new Set('mpc mp1 xm s3m it 669 mtm stm umx gsm dss shn ofr sln sph'.split(' '));
@@ -3407,12 +3478,19 @@ function hmpRouteExt(f){
     return {kind:'unknown',ext,via:'ext'};
 }
 // Folder scans keep only what they kept before; everyday text-like documents are never picked up from folders.
-function hmpFolderKeep(f){const r=hmpRouteExt(f);if(r.kind==='unknown'||r.kind==='sf2')return false;if(r.kind==='document'||r.kind==='image'||r.kind==='cad')return !hmpTextLike(f);return true;}
+function hmpFolderKeep(f){const r=hmpRouteExt(f);if(r.kind==='unknown'||r.kind==='sf2'||HMP_EXE_EXT.has(r.ext))return false;if(r.kind==='document'||r.kind==='image'||r.kind==='cad')return !hmpTextLike(f);return true;}
 // Content sniffing of the first bytes. Returns {ext} (a canonical extension), {reason} or null.
 function hmpSniff(b){
     const n=b.length;if(!n)return {reason:'empty'};
     const t=new TextDecoder('latin1').decode(b),at=(o,s)=>t.startsWith(s,o),u16=o=>b[o]|b[o+1]<<8;
     if(at(0,'MThd'))return {ext:'mid'};
+    if(n>=20&&b[0]===0x7F&&at(1,'ELF'))return {ext:'elf'};
+    if(n>=8&&((b[0]===0xCE&&b[1]===0xFA&&b[2]===0xED&&b[3]===0xFE)||(b[0]===0xCF&&b[1]===0xFA&&b[2]===0xED&&b[3]===0xFE)||(b[0]===0xFE&&b[1]===0xED&&b[2]===0xFA&&(b[3]===0xCE||b[3]===0xCF))))return {ext:'macho'};
+    if(n>=16&&b[0]===0xCA&&b[1]===0xFE&&b[2]===0xBA&&b[3]===0xBE&&b[4]===0&&b[5]===0&&b[6]===0&&b[7]>=1&&b[7]<=30&&b[8]===1&&b[9]===0)return {ext:'macho'};
+    if(n>=0x44&&b[0]===0x4D&&b[1]===0x5A){const lf=b[0x3C]|b[0x3D]<<8|b[0x3E]<<16;if(lf>=0x40&&lf+4<=n&&at(lf,'PE\0\0'))return {ext:'exe'};}
+    if(at(0,'!<arch>\n')||at(0,'!<thin>\n'))return {ext:'a'};
+    if(at(0,'\x4C\x00\x00\x00\x01\x14\x02\x00\x00\x00\x00\x00\xC0\x00\x00\x00\x00\x00\x00\x46'))return {ext:'lnk'};
+    if(/^(?:\xEF\xBB\xBF)?\[Desktop Entry\]/.test(t))return {ext:'desktop'};
     if(at(0,'RIFF')||at(0,'RF64')||at(0,'BW64')){const f=t.substr(8,4);return at(0,'RIFF')?(f==='WAVE'?{ext:'wav'}:f==='AVI '?{ext:'avi'}:f==='WEBP'?{ext:'webp'}:f==='sfbk'?{ext:'sf2'}:null):{ext:'rf64'};}
     if(at(0,'FORM')&&/^AIF[FC]$/.test(t.substr(8,4)))return {ext:'aif'};
     if(at(0,'caff'))return {ext:'caf'};
@@ -5216,6 +5294,8 @@ async function hmpRenderScorePdf(signal) {
         video: ['avi', 'mp4', 'webm', 'mkv', 'mov', 'gif', 'mp3', 'wav', 'flac', 'opus', 'm4a'],
         document: ['pdf'],
         sheet: ['csv', 'tsv'],
+        docedit: [],
+        exe: ['asm', 'txt'],
         image: ['bmp', 'gif', 'jpg', 'pdf', 'png', 'tif', 'webp'],
         cad: ['png'],
     };
@@ -5299,6 +5379,8 @@ async function hmpRenderScorePdf(signal) {
         let kind = mediaKind === 'video' && audioOnlyElement ? 'audio' : mediaKind;
         // Spreadsheets shown in the grid can be saved as CSV/TSV with the user's edits applied.
         if (kind === 'document' && hmpVisualSession?.container?.querySelector?.('.hsg')?.hmpSheet) kind = 'sheet';
+        else if (kind === 'document' && hmpVisualSession?.docEdit?.dirty()) kind = 'docedit';
+        else if (kind === 'document' && hmpVisualSession?.container?.querySelector?.('.hxe')?.__hmpExe) kind = 'exe';
         if (!file || !formats[kind]) return null;
         return { file, kind, generation: mediaGeneration, visual: hmpVisualSession };
     }
@@ -5642,6 +5724,16 @@ async function hmpRenderScorePdf(signal) {
 
     function updateFormat() {
         $('save-as-suffix').textContent = '.' + format.value;
+        if (source.kind === 'docedit') {
+            $('save-as-bom-row').hidden = true; saveMode.disabled = true;
+            message.textContent = format.value === 'txt' && source.visual?.docEdit?.mode !== 'text' ? 'Saves the text only (with your edits) as a plain TXT file. Layout and pictures are not kept.' : 'Saves a new file with your text edits. Everything else stays exactly as in the original, which is not changed.';
+            return;
+        }
+        if (source.kind === 'exe') {
+            $('save-as-bom-row').hidden = true; saveMode.disabled = true;
+            message.textContent = format.value === 'asm' ? 'Saves the assembly code as a text listing, one section at a time. Large programs can make a large file; you can cancel at any time. The program is never run.' : 'Saves the hex bytes of the section you are looking at in the Data tab as a text file.';
+            return;
+        }
         $('save-as-bom-row').hidden = !(source.kind === 'sheet' && format.value === 'csv');
         const converted = format.value !== hmpExtOf(source.file);
         saveMode.disabled = !['midi','audio','video','image'].includes(source.kind);
@@ -5670,13 +5762,20 @@ async function hmpRenderScorePdf(signal) {
         }
         const originalExt = hmpExtOf(source.file);
         const ext = source.kind === 'midi' ? 'mid' : source.kind === 'sheet' ? 'csv' : originalExt;
-        filename.value = originalExt ? source.file.name.slice(0, -(originalExt.length + 1)) : source.file.name;
+        const nameExt = source.kind === 'docedit' ? hmpRawExt(source.file) : originalExt;
+        filename.value = nameExt ? source.file.name.slice(0, -(nameExt.length + 1)) : source.file.name;
         format.replaceChildren(...[...new Set([ext, ...(globalThis.HMPConvertSaveAs?.formatsFor?.(source.kind, originalExt, formats[source.kind]) ?? formats[source.kind])].filter(Boolean))].map(value =>
             new Option(globalThis.HMPConvertAV?.label(source.kind, value) ?? value.toUpperCase(), value)));
+        if (source.kind === 'docedit') {
+            const raw = hmpRawExt(source.file);
+            format.replaceChildren(...source.visual.docEdit.formats().map(f => f.value === '__same__' ? new Option('Save as ' + raw.toUpperCase(), raw) : new Option(f.label, f.value)));
+        }
+        if (source.kind === 'exe') format.replaceChildren(new Option('Save as text listing (.asm)', 'asm'), new Option('Save hex dump (.txt)', 'txt'));
         saveMode.value = ['audio','video'].includes(source.kind) && (player.signedSpeed!==1||player.pitch!==0||player.mediaChorus||player.mediaReverb||player.mediaNoise||player.mediaBalance||player.mediaCompressor||player.mediaEQ?.some(p=>p.db!==0)||source.kind==='video'&&(Object.entries(colorDefaults).some(([k,v])=>Number($('video-'+k).value)!==v)||Number($('video-rotation')?.value??0)!==0||Number($('video-scale-x')?.value??100)!==100||Number($('video-scale-y')?.value??100)!==100)) || source.kind === 'midi' && player.signedSpeed!==0 && globalThis.HMPMidiAutomation && (Object.values(midiCurves(source.file)).some(a=>a.length) || !hmpReverse() && !$('vocal-enabled').checked && !!synth.font?.rawBuffer && !!midiFxPlan(source.file, +$('rate').value)) || source.kind === 'image' && Object.entries(globalThis.HMPImageFx||{}).some(([k,v])=>v!==({gamma:1,hue:0}[k]??100)) ? 'effects' : 'original';
         if (['audio', 'video'].includes(source.kind) && Object.keys(playbackCurves.get(source.file) || {}).length)
             saveMode.value = 'effects';
         updateFormat();
+        globalThis.HMPConvertSaveAs?.pcbOpen?.({ file: source.file, kind: source.kind, originalExt });
         dialog.showModal();
         filename.select();
     };
@@ -5725,6 +5824,56 @@ async function hmpRenderScorePdf(signal) {
             }
             if (!matches()) throw Error('The open file changed. Reopen Save As for the current file.');
             const convertsAv = (['audio', 'video'].includes(source.kind) && (settings.effects || ext !== hmpExtOf(source.file))) || (source.kind==='midi' && (settings.streamWav || settings.effects && ['mid','midi','wav'].includes(ext)));
+            if (source.kind === 'docedit') {
+                const de = source.visual?.docEdit;
+                if (!de) throw Error('The open file changed. Reopen Save As for the current file.');
+                let dest = null, stream = null;
+                if (typeof globalThis.showSaveFilePicker === 'function') {
+                    try { dest = await globalThis.showSaveFilePicker({ suggestedName: outputName, excludeAcceptAllOption: true, types: [{ accept: { 'application/octet-stream': ['.' + ext] } }] }); }
+                    catch (e) { if (e.name === 'AbortError') throw e; }
+                }
+                const parts = [];
+                if (dest) stream = await dest.createWritable();
+                try {
+                    await de.exportTo({ format: ext === 'txt' && hmpRawExt(source.file) !== 'txt' || ext === 'txt' && de.mode !== 'text' ? 'txt' : 'same', signal, onProgress: p => { message.textContent = 'Saving… ' + p + '%'; }, onChunk: async u => { signal.throwIfAborted(); if (stream) await stream.write(u); else parts.push(u); } });
+                    signal.throwIfAborted();
+                    if (stream) { await stream.close(); stream = null; de.markSaved(); dialog.close(); status('Saved: ' + dest.name); return; }
+                } finally { if (stream) await stream.abort().catch(() => {}); }
+                blob = new Blob(parts, { type: 'application/octet-stream' });
+                const url = URL.createObjectURL(blob), link = document.createElement('a');
+                link.href = url; link.download = outputName; document.body.append(link);
+                try { link.click(); browserDownload = true; } finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); }
+                de.markSaved(); dialog.close(); status('Download requested: ' + outputName);
+                return;
+            }
+            if (source.kind === 'exe') {
+                const exe = source.visual?.container?.querySelector?.('.hxe')?.__hmpExe;
+                if (!exe) throw Error('The open file changed. Reopen Save As for the current file.');
+                if (ext === 'txt') { await exe.saveHex(null, outputName); dialog.close(); status('Hex dump requested: ' + outputName); return; }
+                const est = await exe.ask('sizeEstimate');
+                if (est.estimate > 100 * 1048576 && !source.bigOk) { source.bigOk = true; message.textContent = 'This listing may be about ' + Math.round(est.estimate / 1048576) + ' MB. Press Save again to continue, or Cancel.'; return; }
+                let dest = null, stream = null;
+                if (typeof globalThis.showSaveFilePicker === 'function') {
+                    try { dest = await globalThis.showSaveFilePicker({ suggestedName: outputName, excludeAcceptAllOption: true, types: [{ accept: { 'text/plain': ['.' + ext] } }] }); }
+                    catch (e) { if (e.name === 'AbortError') throw e; }
+                }
+                const parts = []; if (dest) stream = await dest.createWritable();
+                const enc = new TextEncoder(); let pending = Promise.resolve();
+                const onAbort = () => exe.cancel(); signal.addEventListener('abort', onAbort);
+                try {
+                    let total = 0, tooBig = false; const r = await exe.listing(t => { const u = enc.encode(t); total += u.length; if (!stream && total > 256 * 1048576 && !tooBig) { tooBig = true; exe.cancel(); } if (!tooBig) pending = pending.then(() => stream ? stream.write(u) : parts.push(u)); }, (pct, name) => { message.textContent = 'Saving ' + (name || 'listing') + '… ' + Math.round(pct * 100) + '%'; });
+                    await pending; signal.throwIfAborted();
+                    if (tooBig) { const er = Error('This listing is too big to save in this browser. Save one section at a time, or use a browser that can write large files to disk.'); er.hmpFriendly = true; throw er; }
+                    if (r.cancelled) throw new DOMException('Cancelled', 'AbortError');
+                    if (stream) { await stream.close(); stream = null; dialog.close(); status('Saved: ' + dest.name); return; }
+                } finally { signal.removeEventListener('abort', onAbort); if (stream) await stream.abort().catch(() => {}); }
+                blob = new Blob(parts, { type: 'text/plain' });
+                const url = URL.createObjectURL(blob), link = document.createElement('a');
+                link.href = url; link.download = outputName; document.body.append(link);
+                try { link.click(); browserDownload = true; } finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); }
+                dialog.close(); status('Download requested: ' + outputName);
+                return;
+            }
             if (source.kind === 'sheet') {
                 const grid = source.visual?.container?.querySelector?.('.hsg')?.hmpSheet;
                 if (!grid) throw Error('The open file changed. Reopen Save As for the current file.');
@@ -5747,6 +5896,25 @@ async function hmpRenderScorePdf(signal) {
                 try { link.click(); browserDownload = true; } finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); }
                 dialog.close(); status('Download requested: ' + outputName);
                 return;
+            }
+            {
+                const pm = globalThis.HMPConvertSaveAs?.handlesPcb?.(source.kind, ext, hmpExtOf(source.file));
+                if (pm) {
+                    let dest = null;
+                    if (typeof globalThis.showSaveFilePicker === 'function') {
+                        try { dest = await globalThis.showSaveFilePicker({ suggestedName: outputName, excludeAcceptAllOption: true, types: [{ accept: { 'application/octet-stream': ['.' + ext] } }] }); }
+                        catch (e) { if (e.name !== 'SecurityError') throw e; }
+                    }
+                    message.textContent = 'Converting…';
+                    const r = await HMPConvertSaveAs.pcbRun({ mode: pm, file: source.file, ext, outName: outputName, signal, progress: p => { message.textContent = 'Converting… ' + p + '%'; }, check: () => { if (!matches()) throw Error('The open file changed during export.'); }, openWritable: dest ? () => dest.createWritable() : null });
+                    if (r.blob) {
+                        const url = URL.createObjectURL(r.blob), link = document.createElement('a');
+                        link.href = url; link.download = outputName; document.body.append(link);
+                        try { link.click(); browserDownload = true; } finally { link.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000); }
+                    }
+                    dialog.close(); status((dest ? 'Saved: ' + dest.name : 'Download requested: ' + outputName) + (r.notes.length ? ' · ' + r.notes.join(' ') : ''));
+                    return;
+                }
             }
             let destination;
             if ((convertsAv || source.file.size > 32*1024*1024 || (source.kind==='image' && (settings.effects || globalThis.HMPConvertSaveAs?.handlesImage?.(ext, hmpExtOf(source.file), false)) || source.kind==='cad' && globalThis.HMPConvertSaveAs?.handlesCad?.(ext, hmpExtOf(source.file)) || source.kind==='document' && globalThis.HMPConvertSaveAs?.handlesDoc?.(ext, hmpExtOf(source.file)))) && typeof globalThis.showSaveFilePicker === 'function') {
@@ -13625,4 +13793,4 @@ for(const id of ['midi','sf'])$(id).addEventListener('change',e=>{const selected
     window.addEventListener('unhandledrejection',e=>{if(e.reason?.name==='AbortError')return;status(e.reason?.hmpFriendly?e.reason.message:(globalThis.hmpFriendlyMessage?.(e.reason)||'Error: '+(e.reason?.message||e.reason)))});
  window.addEventListener('error',e=>{if(e.error?.name==='AbortError')return;if(e.error?.hmpFriendly)return status(e.error.message);if(e.message)status('Error: '+e.message)});
 })();
-})();</script><script src="hmp-rec-common.js"></script><script src="hmp-rec-audio.js"></script><script src="hmp-rec-photo.js"></script><script src="hmp-rec-video-dev2.js"></script><script src="hmp-editor-curves.js"></script><script src="hmp-editor-graph.js"></script><script src="hmp-midi-automation.js"></script><script src="hmp-automation-clock.js"></script><script src="hmp-automated-midi-pcm.js"></script><script src="hmp-live-wave.js"></script><script src="hmp-reverse-midi.js"></script><script src="hmp-stream-wav.js"></script><script src="hmp-midi-render-fx.js"></script><script src="hmp-stream-png.js"></script><script src="hmp-editor-webm.js"></script><script src="hmp-editor-audio-tools.js"></script><script src="hmp-editor-keyframes.js"></script><script src="hmp-editor-tracks.js"></script><script src="hmp-editor-render.js"></script><script src="hmp-editor-text.js"></script><script src="hmp-editor-subs.js"></script><script src="hmp-editor-fx.js"></script><script src="hmp-editor-trans.js"></script><script src="hmp-media-editor.js"></script><script src="hmp-audio-dsp.js"></script><script src="hmp-audio-long.js"></script><script src="hmp-audio-edit.js"></script><script src="hmp-convert-av.js"></script><script src="hmp-convert-img.js"></script><script src="hmp-convert-cad.js"></script><script src="hmp-convert-doc.js"></script></body></html>
+})();</script><script src="hmp-rec-common.js"></script><script src="hmp-rec-audio.js"></script><script src="hmp-rec-photo.js"></script><script src="hmp-rec-video-dev2.js"></script><script src="hmp-editor-curves.js"></script><script src="hmp-editor-graph.js"></script><script src="hmp-midi-automation.js"></script><script src="hmp-automation-clock.js"></script><script src="hmp-automated-midi-pcm.js"></script><script src="hmp-live-wave.js"></script><script src="hmp-reverse-midi.js"></script><script src="hmp-stream-wav.js"></script><script src="hmp-midi-render-fx.js"></script><script src="hmp-stream-png.js"></script><script src="hmp-editor-webm.js"></script><script src="hmp-editor-audio-tools.js"></script><script src="hmp-editor-keyframes.js"></script><script src="hmp-editor-tracks.js"></script><script src="hmp-editor-render.js"></script><script src="hmp-editor-text.js"></script><script src="hmp-editor-subs.js"></script><script src="hmp-editor-fx.js"></script><script src="hmp-editor-trans.js"></script><script src="hmp-media-editor.js"></script><script src="hmp-audio-dsp.js"></script><script src="hmp-audio-long.js"></script><script src="hmp-audio-edit.js"></script><script src="hmp-convert-av.js"></script><script src="hmp-convert-img.js"></script><script src="hmp-convert-cad.js"></script><script src="hmp-convert-doc.js"></script><script src="hmp-convert-pcb.js"></script></body></html>

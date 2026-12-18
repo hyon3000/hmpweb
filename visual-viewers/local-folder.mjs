@@ -25,7 +25,7 @@ export const extOf = n => { const m = /\.([a-z0-9]+)$/i.exec(n || ''); return m 
 export const mimeFor = (name, fallback) => MIME[extOf(name)] || fallback || 'application/octet-stream';
 
 // ---------- the index of a folder (built once, looked up through Maps) ----------
-class Index {
+export class Index {
     constructor(items) {
         this.items = items; this.map = new Map(); this.lower = new Map(); this.byName = new Map(); this.byLower = new Map();
         for (const it of items) {
@@ -170,7 +170,7 @@ async function rememberHandle(handle) {
         db.close();
     } catch { /* not available: nothing is remembered */ }
 }
-async function rememberedHandles() {
+export async function rememberedHandles() {
     try { const db = await idb(); const rows = await new Promise((res, rej) => { const r = db.transaction('h').objectStore('h').getAll(); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); db.close(); return rows.sort((a, b) => b.t - a.t).map(r => r.handle); }
     catch { return []; }
 }
