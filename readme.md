@@ -49,6 +49,7 @@ Files are recognized by extension. Other extensions in the same families may als
 | Shortcuts | lnk, desktop, directory, url, website, webloc, fileloc, library-ms, searchConnector-ms | HMP shortcut viewer (shows the target, opens it on request), Viewer | Viewer |
 | Rich Text | rtf | HMP RTF reader (text, tables, pictures) | Viewer |
 | Plain text and configuration | txt, text, log, nfo, readme, json, jsonl, xml, yaml/yml, toml, ini, cfg/conf, diff/patch, sql, tex, css, bat, ps1, dockerfile, make, gitignore and about 150 more | HMP text viewer: read in sequential bounded pages, no whole-file DOM; encoding detected (UTF-8, UTF-16, legacy code pages) | Viewer; editing: text only (section by section, any size) |
+| LaTeX | tex, ltx, latex | Built to PDF in the browser by the optional TeX engine module in `visual-viewers/vendor/tex-wasm/` (SwiftLaTeX pdfTeX, AGPL-3.0, with a TeX Live 2021 subset kept in `hmpweb_storage`; the app works without it and then shows the source) | Viewer |
 | Tables as text | csv, tsv | HMP sheet grid: spreadsheet-style view with column letters and row numbers, windowed with a sparse row index (huge files stay flat in memory) | Viewer |
 | Markdown | md, markdown, mdown, mkd, mkdn | HMP Markdown reader (own CommonMark/GFM subset, DOM only; windowed above 5 MB); relative images and links resolve from the opened folder | Viewer |
 | HTML | html, htm, xhtml | Shown by the browser in a sandboxed iframe, like a normal page; not memory-bounded | Viewer |

@@ -1,6 +1,6 @@
 // HMP executable viewer UI (MIT). The file is only displayed and parsed as data; it is never run.
 import { RAW_CHOICES, ARCH, hex } from './exe-core.mjs';
-import { attachInsnHelp, makeHintLine } from './insn-help.mjs';
+import { attachInsnHelp, makeHintLine } from './insn-help.mjs?v=204';
 import { extraTabList, isExtraTab, extraBuild } from './exe-omf.mjs';
 const CSS = `
 .hxe{height:100%;min-height:0;width:100%;display:flex;flex-direction:column;background:#141923;color:#e0e5ee;font:13px system-ui;overflow:hidden;position:relative}

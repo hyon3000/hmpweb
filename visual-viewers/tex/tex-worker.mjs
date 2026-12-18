@@ -28,6 +28,14 @@ self.onmessage = async ({ data: m }) => {
     try { engine = await import('../vendor/tex-wasm/hmp-tex-engine.mjs'); } catch { post({ id: m.id, fail: 'unavailable' }); return; }
     if (engine.HMP_TEX_DISK_API !== 1 || typeof engine.compile !== 'function') { post({ id: m.id, fail: 'unavailable' }); return; }
     const parent = await (await navigator.storage.getDirectory()).getDirectoryHandle('hmp-tex-temp', { create: true });
+    try { // remove build folders left behind by closed tabs (older than an hour)
+      for await (const [k, h] of parent.entries()) {
+        if (k === m.session || h.kind !== 'directory') continue;
+        let old = false;
+        try { old = Date.now() - (await (await h.getFileHandle('main.tex')).getFile()).lastModified > 3600000; } catch { /* no source file */ }
+        if (old) await parent.removeEntry(k, { recursive: true }).catch(() => {});
+      }
+    } catch { /* best effort */ }
     dir = await parent.getDirectoryHandle(m.session, { create: true });
     post({ id: m.id, stage: 'copy', text: 'Preparing the source…' });
     const handle = await (await dir.getFileHandle('main.tex', { create: true })).createSyncAccessHandle();
