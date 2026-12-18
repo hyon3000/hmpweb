@@ -1,0 +1,3 @@
+# Large companion files: they belong in the hmpweb_storage repo, not in this repo (see README.md).
+*
+!.gitignore
