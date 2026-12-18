@@ -75,13 +75,15 @@ function tag(b,lt,gt,h,A){
  if(sc)h.end(name);
 }
 export async function scanXml(stream,h,stop=()=>false){
- const A=new Attrs();const reader=stream.getReader();let carry=null;
+ const A=new Attrs();const reader=stream.getReader();let buf=new Uint8Array(1<<20),carryLen=0;
  for(;;){
   if(stop())return false;
   const {value,done}=await reader.read();
-  let b=value||new Uint8Array(0);
-  if(carry){const t=new Uint8Array(carry.length+b.length);t.set(carry);t.set(b,carry.length);b=t;carry=null;}
-  const n=b.length;let p=0;
+  const vl=value?value.length:0,need=carryLen+vl;
+  if(need>buf.length){const nb=new Uint8Array(Math.max(need,buf.length*2));nb.set(buf.subarray(0,carryLen));buf=nb;}   // one reused buffer: leftover bytes + the new chunk
+  if(vl)buf.set(value,carryLen);
+  const b=buf.subarray(0,need);
+  const n=need;let p=0;
   while(p<n){
    const lt=b.indexOf(60,p);
    if(lt<0){p=n;break;}
@@ -102,8 +104,8 @@ export async function scanXml(stream,h,stop=()=>false){
    if(h.halt)return false;
    p=gt+1;
   }
-  if(p<n){carry=b.slice(p);}
-  if(done){if(carry&&carry.indexOf(60)>=0)throw friendly(BAD_MODEL);return true;}
+  carryLen=n-p;if(carryLen)buf.copyWithin(0,p,n);
+  if(done){if(carryLen&&buf.subarray(0,carryLen).indexOf(60)>=0)throw friendly(BAD_MODEL);return true;}
  }
 }
 // UTF-16 model files are transcoded to UTF-8 bytes chunk by chunk (no whole-file decode).
@@ -153,6 +155,8 @@ export class ThreeMfStore{
  vRead(k,dst){if(this.vh)this.vh.read(dst,{at:k*VCH*12});else dst.set(this.vMem[k]);}
  vReset(){if(this.vh)this.vh.truncate(0);this.vMem=[];}
  tWrite(f,nf){if(this.th){const off=this.tOff;this.th.write(f.subarray(0,nf),{at:off*4});this.tOff+=nf;return off;}this.tMem.push(f.slice(0,nf));return this.tMem.length-1;}
+ // Raw page (Float32Array of n*10, reused buffer valid until the next call): no per-triangle objects.
+ readRaw(pg){const f=(this.rbuf??=new Float32Array(TCH*TF)).subarray(0,pg.n*TF);if(this.th)this.th.read(f,{at:pg.off*4});else f.set(this.tMem[pg.off]);return f;}
  // Returns the decoded world triangles of one stored page (array of {p, c?}); colour: per triangle, else page colour.
  read(pg){
   const f=new Float32Array(pg.n*TF);
@@ -307,10 +311,10 @@ export async function readThreeMf(file,{dir=null,budget=8000000,onUpdate=()=>{},
  const names=new Map();for(const n of zip.entries.keys())names.set(n.replace(/^\/+/,'').toLowerCase(),n);
  const store=await ThreeMfStore.open(dir);
  if(!dir||!store.disk)budget=Math.min(budget,524288);
- let lastPub=0,layoutBase=null;
+ let lastPub=0,gap=400,layoutBase=null;
  const M=new Model(store,{budget,stop:()=>stop()||M.halt,progress,onPage:null});
  const publish=(force)=>{
-  const now=performance.now();if(!force&&now-lastPub<400)return;lastPub=now;
+  const now=performance.now();if(!force&&now-lastPub<gap)return;lastPub=now;if(gap<4000)gap*=2;   // updates thin out as the model grows, so drawing never starves the reader
   if(!M.items.length&&!force)return;
   onUpdate(layout(M,false),false);
  };

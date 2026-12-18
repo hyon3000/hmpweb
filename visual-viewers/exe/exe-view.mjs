@@ -1,6 +1,6 @@
 // HMP executable viewer UI (MIT). The file is only displayed and parsed as data; it is never run.
 import { RAW_CHOICES, ARCH, hex } from './exe-core.mjs';
-import { attachInsnHelp } from './insn-help.mjs';
+import { attachInsnHelp, makeHintLine } from './insn-help.mjs';
 import { extraTabList, isExtraTab, extraBuild } from './exe-omf.mjs';
 const CSS = `
 .hxe{height:100%;min-height:0;width:100%;display:flex;flex-direction:column;background:#141923;color:#e0e5ee;font:13px system-ui;overflow:hidden;position:relative}
@@ -39,6 +39,7 @@ export async function mountExeFile(file, container, { signal } = {}) {
   const root = document.createElement('section'); root.className = 'hxe'; container.append(root);
   root.innerHTML = '<div class="hxe-sum"></div><div class="hxe-note">This file is only displayed. It is never run.</div><div class="hxe-bar"></div><div class="hxe-tabs"></div><div class="hxe-prog"><i></i></div><div class="hxe-body"></div><div class="hxe-st"></div>';
   const $ = s => root.querySelector(s); const sumEl = $('.hxe-sum'), barEl = $('.hxe-bar'), tabsEl = $('.hxe-tabs'), body = $('.hxe-body'), st = $('.hxe-st'), prog = $('.hxe-prog i');
+  const hintEl = makeHintLine(); hintEl.hidden = true; barEl.after(hintEl);
   let worker = new Worker(new URL('./exe-worker.mjs?v=202', import.meta.url), { type: 'module' }); let seq = 0; const pend = new Map(); const listeners = new Set(); let closed = false;
   worker.onmessage = e => { const m = e.data; if (m.id && pend.has(m.id)) { const p = pend.get(m.id); pend.delete(m.id); m.ok === false ? p.rej(new Error(m.err)) : p.res(m); } else for (const l of listeners) l(m); };
   worker.onerror = e => { setStatus('The viewer helper stopped unexpectedly. Please reopen the file.'); };
@@ -61,7 +62,7 @@ export async function mountExeFile(file, container, { signal } = {}) {
     add('Format', sum.fmtName); add('Architecture', sum.archName + (sum.bits ? ' / ' + sum.bits + '-bit' : '')); if (sum.entry) add('Entry', hex(sum.entry)); if (sum.imageBase) add('Image base', hex(sum.imageBase)); add('Size', sizeStr(sum.size));
     if (sum.timestamp) add('Timestamp', new Date(sum.timestamp * 1000).toISOString().slice(0, 19).replace('T', ' ') + ' UTC'); if (sum.subsystem) add('Subsystem', sum.subsystem); if (sum.format === 'PE') add('Signed', sum.signed ? 'Yes (not verified)' : 'No'); if (sum.nFuncs) add('Functions', String(sum.nFuncs));
     if (sum.warn) add('Note', sum.warn);
-    barEl.innerHTML = ''; body.innerHTML = ''; tabsEl.innerHTML = ''; for (const k in panes) delete panes[k]; disView = null; hexPane = null;
+    barEl.innerHTML = ''; hintEl.hidden = true; body.innerHTML = ''; tabsEl.innerHTML = ''; for (const k in panes) delete panes[k]; disView = null; hexPane = null;
     let tgt = barEl; const btn = (t, fn, title) => { const b = document.createElement('button'); b.textContent = t; if (title) b.title = title; b.onclick = fn; tgt.append(b); return b; };
     if (sum.inArchive) btn('Back to archive', async () => { const r = await ask('back'); sum = r.sum; build(); });
     if (sum.fat) { const sel = document.createElement('select'); sel.title = 'Choose which architecture of this universal file to show'; sel.innerHTML = sum.fat.map(f => '<option value="' + f.i + '"' + (f.picked ? ' selected' : '') + '>Slice ' + f.i + '</option>').join(''); sel.onchange = () => open({ slice: +sel.value }); barEl.append(sel); }
@@ -162,7 +163,7 @@ export async function mountExeFile(file, container, { signal } = {}) {
       const a = e.target.closest('a[data-go]'); if (a) { e.preventDefault(); goAddr(+a.dataset.go); return; }
       const r = e.target.closest('.hxe-r[data-n]'); if (r) { disView.setSel(+r.dataset.a); syncHex(+r.dataset.a, false, +r.dataset.n); }
     });
-    attachInsnHelp(dv, { status: st, arch: () => (sum && sum.archKey) || null, keys: true });
+    hintEl.hidden = false; attachInsnHelp(dv, { status: hintEl, arch: () => (sum && sum.archKey) || null, keys: true });
     const info = await ask('where', { addr: 0 }); regions = info.regions; const tot = regions.reduce((s, r) => s + (r[1] - r[0]), 0);
     function updSlider(a) { const sl = barEl.slider; if (!sl || !tot) return; let acc = 0; for (const r of regions) { if (a >= r[0] && a < r[1]) { sl.value = Math.round((acc + a - r[0]) / tot * 1000); return; } acc += r[1] - r[0]; } }
     if (barEl.slider) barEl.slider.oninput = () => { let t = barEl.slider.value / 1000 * tot, acc = 0; for (const r of regions) { if (t < acc + r[1] - r[0]) { showAt(Math.floor(r[0] + t - acc), false); return; } acc += r[1] - r[0]; } };

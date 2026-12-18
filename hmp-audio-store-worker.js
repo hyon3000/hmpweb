@@ -4,7 +4,7 @@
  * so undo is just the previous piece list. Waveform = min/max pyramid (256 / 4096 / 65536 frames per bin) built while writing.
  * RAM use is constant (a few chunks); everything else is on disk. */
 'use strict';
-importScripts('hmp-v120-stretch.js', 'hmp-audio-dsp.js');
+importScripts('hmp-v120-stretch.js', 'hmp-equation.js?v=203', 'hmp-audio-dsp.js?v=203');
 const D = self.HmpAudioDsp;
 const P0 = 256, P1 = 4096, P2 = 65536, RC = 1 << 22;
 let CHUNK = 1 << 20, UNDO_CAP = 2.5e9;
@@ -298,7 +298,7 @@ async function opUndo(redo) {
 // ------------------------------------------------------------------ effects (streaming)
 // kind 0: sample-by-sample, no context. kind 1: needs warm-up audio before each chunk (filters, dynamics, FFT effects).
 const STREAM = { amplify: 0, invert: 0, fadeIn: 0, fadeOut: 0, envelope: 0, pan: 0, swap: 0, stereoWidth: 0, filter: 1, geq: 1, peq: 1, hum: 1, compressor: 1, multiband: 1, limiter: 1, gate: 1, noiseReduce: 1, declip: 1, declick: 1, distortion: 0, spectralEdit: 1 };
-const STATEFUL = new Set(['duck', 'echo', 'reverb', 'chorus', 'flanger', 'vibrato', 'tremolo', 'phaser', 'wah']); // run chunk by chunk with the filter/delay state carried over (ctx.carry)
+const STATEFUL = new Set(['expr', 'duck', 'echo', 'reverb', 'chorus', 'flanger', 'vibrato', 'tremolo', 'phaser', 'wah']); // run chunk by chunk with the filter/delay state carried over (ctx.carry)
 const SPECIAL = ['normalize', 'dc', 'reverse', 'toMono', 'toStereo', 'resample'];
 const chunkFor = sr => { const g = (a, b) => b ? g(b, a % b) : a, unit = Math.round(sr) / g(Math.round(sr), 48000); return unit * Math.max(1, Math.floor(CHUNK / unit)); };
 function checkCancel() { if (cancelFlag) throw new Error('Cancelled'); }
@@ -367,7 +367,7 @@ async function opEffect(m) {
       }
     } catch (e) { await dropSource(out.id); throw e; }
     out.pk.finish(); out.done = true;
-    return await swapIn(out, fx.name, tailN ? { edit: { at: a, removed: N, added: N + tailN } } : {});
+    return await swapIn(out, fx.name, Object.assign(tailN ? { edit: { at: a, removed: N, added: N + tailN } } : {}, carry.runner ? { bad: carry.runner.bad() } : {}));
   }
   if (id === 'pitch' || id === 'tempo') return await opStretch(m, id, p, a, b, swapIn);
   if (!(id in STREAM)) throw new Error('LONG_UNSUPPORTED');
@@ -389,6 +389,24 @@ async function opEffect(m) {
 }
 // pitch / tempo: the stretch engine (HMPMediaStretch, public constructor + read) works on a source window per output piece; pieces are joined with a
 // short cross-fade (the engine needs the whole signal in memory, so a fresh instance is used for each ~20 s piece; memory stays constant).
+// Expression generator: makes new sound from a formula, chunk by chunk (insert / replace the selection / mix into it). Memory stays constant.
+async function opGenerate(m) {
+  cancelFlag = false; const sr = doc.sr, nch = doc.nch, a = Math.max(0, Math.min(doc.frames, m.a | 0)), place = m.place || 'insert', p = m.params || {};
+  const N = Math.max(1, m.n | 0), CH = chunkFor(sr);
+  if (place === 'mix' && Math.min(doc.frames, a + N) - a < 1) throw new Error('Move the cursor inside the sound to mix there.');
+  const E = self.HmpEquation, rn = E.createRunner(p.expr, { sr, nch, len: N, seed: p.seed, clamp: p.clamp }); if (rn.error) throw new Error(rn.error);
+  const gn = Math.pow(10, (+p.gainDb || 0) / 20);
+  const make = (pos, n) => { const o = Array.from({ length: nch }, () => new Float32Array(n)); rn.process(null, o, n, pos); if (gn !== 1) for (const x of o) for (let i = 0; i < n; i++) x[i] *= gn; return o; };
+  if (place === 'mix') {
+    const b = Math.min(doc.frames, a + N), out = await streamInto(a, b, m.id, (d, pos, n) => { const g = make(pos, n); for (let c = 0; c < nch; c++) { const x = d[c], y = g[c]; for (let i = 0; i < n; i++) x[i] += y[i]; } return d; }, 'Generating');
+    return await commit('Expression (mix)', replacePieces(doc.pieces, a, b, [{ s: out.id, o: 0, n: out.frames }]), { bad: rn.bad(), edit: { at: a, removed: b - a, added: b - a } });
+  }
+  const b = place === 'replace' ? Math.min(doc.frames, a + (m.removeN != null ? m.removeN | 0 : N)) : a, out = await newSource(nch, 'f32', 'effect', N);
+  try { for (let pos = 0; pos < N; pos += CH) { checkCancel(); const n = Math.min(CH, N - pos); srcAppend(out, make(pos, n), n); prog(m.id, (pos + n) / N, 'Generating'); await new Promise(r => setTimeout(r, 0)); } }
+  catch (e) { await dropSource(out.id); throw e; }
+  out.pk.finish(); out.done = true;
+  return await commit('Expression (generate)', replacePieces(doc.pieces, a, b, [{ s: out.id, o: 0, n: out.frames }]), { bad: rn.bad(), edit: { at: a, removed: b - a, added: N } });
+}
 async function opStretch(m, id, p, a, b, swapIn) {
   const S = self.HMPMediaStretch; if (!S) throw new Error('The time-stretch engine is not loaded.');
   const sr = doc.sr, nch = doc.nch, N = b - a, speed = id === 'tempo' ? p.percent / 100 : 1, semis = id === 'pitch' ? p.semitones + p.cents / 100 : 0, pitchR = 2 ** (semis / 12);
@@ -523,7 +541,7 @@ async function opCleanExports() { for (const n of exportsMade.splice(0)) await d
 
 // ------------------------------------------------------------------ message loop
 let chain = Promise.resolve();
-const MUT = new Set(['open', 'streamBegin', 'streamEnd', 'edit', 'undo', 'redo', 'effect', 'silences', 'export', 'learn', 'analyze', 'cleanExports', 'close']);
+const MUT = new Set(['open', 'streamBegin', 'streamEnd', 'edit', 'undo', 'redo', 'effect', 'generate', 'silences', 'export', 'learn', 'analyze', 'cleanExports', 'close']);
 self.onmessage = e => {
   const m = e.data;
   if (m.type === 'cancel') { cancelFlag = true; return; }
@@ -542,6 +560,7 @@ self.onmessage = e => {
         case 'undo': r = await opUndo2(false); break;
         case 'redo': r = await opUndo2(true); break;
         case 'effect': r = await opEffect(m); break;
+        case 'generate': r = await opGenerate(m); break;
         case 'learn': r = await opLearn(m); break;
         case 'analyze': r = await opAnalyze(m); break;
         case 'silences': r = await opSilences(m); break;

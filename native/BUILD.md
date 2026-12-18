@@ -47,8 +47,14 @@ Build on Linux (electron-builder cannot cross-build deb/AppImage reliably from W
 ```
 cd native && npm install && npm run dist:linux     # AppImage + deb in native/dist
 ```
-The HMP folder (with companion files) must sit next to the installed executable, or set `HMP_ROOT=/path/to/hmpweb`.
-Not built or run on Linux yet. Window docking and the no-prompt behaviour use only Electron/Chromium APIs, so they are expected to behave as on Windows.
+Output: `dist/HMP-1.0.0.AppImage` (~108 MB) and `dist/hmp-native_1.0.0_amd64.deb` (~75 MB, installs to `/opt/HMP`, command `hmp`).
+The HMP folder (with companion files) is looked up in this order: `HMP_ROOT`; next to the `.AppImage` file (the real file, via `$APPIMAGE`);
+up to 4 folders above the executable; `/opt/HMP`, `/usr/share/hmp`, `~/HMP`, `~/hmpweb`. Set `HMP_ROOT=/path/to/hmpweb` to be explicit.
+Verified on Ubuntu 20.04 (Node 24, Electron 33.4, electron-builder 25.1.8): run from source, AppImage (`--appimage-extract-and-run` also works without FUSE)
+and the checks below all pass. The AppImage adds `--no-sandbox` itself (no setuid helper inside an image; needed on Ubuntu 24.04+ where unprivileged user
+namespaces are restricted); the deb installs `chrome-sandbox` setuid. Not tested: a real desktop session (Wayland/X11 window docking by hand).
+Headless test (no display): add `--ozone-platform=headless --disable-gpu --remote-debugging-port=9333`.
+The `.deb` needs `homepage` and `maintainer` in `package.json` (set; the maintainer text points to issues and pull requests, no email address is stored); the deb is not installed by any step here.
 
 ## What the shell is allowed to do (keep it this small)
 Serve the folder with isolation headers and byte ranges; read local files by path; dock/undock dialogs as OS windows;

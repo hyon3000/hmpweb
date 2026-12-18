@@ -55,13 +55,13 @@
   // ---------------------------------------------------------------- panel
   const css = document.createElement('style');
   css.textContent = `#dlg-audio-long{padding:0;border:1px solid #666;background:#1b1d22;color:#e6e6e6;width:min(1100px,96vw);height:min(92vh,880px);max-width:none}
-#dlg-audio-long[open]{display:flex;flex-direction:column}
+#dlg-audio-long[open]{display:flex;flex-direction:column;position:fixed;inset:32px 0 70px;margin:0;width:100%;height:auto;max-width:none;max-height:none;border-radius:0;border-width:1px 0;z-index:85;overflow:hidden}
 #dlg-audio-long .al-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 8px;background:#262a31}
 #dlg-audio-long h2{margin:0 auto 0 0;font-size:16px}
 #dlg-audio-long button,#dlg-audio-long select,#dlg-audio-long input{font:inherit}
 #dlg-audio-long button{padding:3px 9px;background:#3a4150;color:#fff;border:1px solid #556;border-radius:3px;cursor:pointer}
 #dlg-audio-long button:disabled{opacity:.45;cursor:default}
-#dlg-audio-long .al-main{flex:1;overflow:auto;padding:6px 8px;display:flex;flex-direction:column;gap:6px}
+#dlg-audio-long .al-main{flex:1;min-height:0;overflow:auto;padding:6px 8px;display:flex;flex-direction:column;gap:6px}
 #dlg-audio-long select,#dlg-audio-long input[type=number],#dlg-audio-long input[type=text]{background:#2b303a;color:#eee;border:1px solid #556;border-radius:3px}
 #dlg-audio-long [hidden]{display:none!important}
 #dlg-audio-long canvas{position:static;inset:auto;flex:none;width:100%;display:block;background:#0d0f12;touch-action:none;outline:none}
@@ -93,7 +93,7 @@
   let worker = null, rid = 0; const pend = new Map(), progCb = new Map();
 
   function startWorker() {
-    if (worker) return worker; worker = new Worker('hmp-audio-store-worker.js');
+    if (worker) return worker; worker = new Worker('hmp-audio-store-worker.js?v=203');
     worker.onmessage = e => { const m = e.data; if (m.type === 'progress') { progCb.get(m.id)?.(m); return; } if (m.type === 'opening') { progCb.get(m.id)?.(m); return; } const p = pend.get(m.id); if (!p) return; pend.delete(m.id); progCb.delete(m.id); m.type === 'error' ? p.rej(new Error(m.message)) : p.res(m); };
     worker.onerror = () => { for (const p of pend.values()) p.rej(new Error('The long-sound engine stopped. Please reopen the file.')); pend.clear(); worker = null; };
     return worker;
@@ -153,10 +153,11 @@
     for (const id of ['al-play', 'al-all', 'al-sil', 'al-inssil', 'al-save', 'al-an-run', 'al-mk-add', 'al-fx-apply', 'al-fx-learn', 'al-sp-mark', 'al-sp-trunc', 'al-sp-split']) $(id).disabled = !has || busy;
     for (const id of ['al-cut', 'al-copy', 'al-del', 'al-crop', 'al-rg-add', 'al-lp-set']) $(id).disabled = !sel || busy;
     $('al-paste').disabled = !has || !S.clipFrames || busy; $('al-undo').disabled = !S.canUndo || busy; $('al-redo').disabled = !S.canRedo || busy; $('al-stop').disabled = !S.play;
-    $('al-fx-cancel').hidden = !busy; $('al-prog').hidden = !busy; $('al-mk-clear').disabled = !(S.markers.length + S.regions.length) && !S.loop; $('al-open').disabled = busy;
+    $('al-fx-cancel').hidden = !busy; $('al-prog').hidden = !busy; $('al-mk-clear').disabled = !(S.markers.length + S.regions.length) && !S.loop; $('al-open').disabled = busy; exprPanel?.sync();
     $('al-mk-list').textContent = (S.markers.length ? S.markers.length + ' marker(s). ' : '') + (S.regions.length ? S.regions.length + ' region(s). ' : '') + (S.loop ? 'Loop ' + fmtT(S.loop.start / S.sr) + ' – ' + fmtT(S.loop.end / S.sr) + '.' : '') || 'No markers.';
   }
-  const refreshAll = () => { clampView(); syncButtons(); void refreshPeaks(); draw(); };
+  const dock = () => { const st = document.getElementById('stage'); if (!st || !dlg.open) return; const b = st.getBoundingClientRect(); if (b.height < 120) return; dlg.style.inset = b.top + 'px auto auto 0'; dlg.style.width = document.documentElement.clientWidth + 'px'; dlg.style.height = b.height + 'px'; }; // fill the stage area between the menu bar and the transport bar, like the media editor
+  const refreshAll = () => { dock(); clampView(); syncButtons(); void refreshPeaks(); draw(); };
   // Markers, regions and the loop are saved with every undo step (S.hist mirrors the engine's undo/redo stacks) and restored on undo/redo.
   const snap = () => JSON.parse(JSON.stringify({ markers: S.markers, regions: S.regions, loop: S.loop }));
   const restoreSnap = s => { S.markers = s.markers; S.regions = s.regions; S.loop = s.loop; };
@@ -326,7 +327,7 @@
   // ---------------------------------------------------------------- playback (streamed from the store)
   function stopPlay() { const p = S.play; if (!p) return; p.stopped = true; try { p.stopMeter?.(); } catch { } for (const s of p.srcs) { try { s.stop(); } catch { } } try { p.ctx.close(); } catch { } S.play = null; syncButtons(); draw(); }
   async function play() {
-    if (S.play) { stopPlay(); return; } if (!S.frames) return;
+    if (S.play) { stopPlay(); return; } if (!S.frames) return; globalThis.HmpAudioExpr?.pauseMain();
     let [a, b] = hasSel() ? S.sel : [S.cursor >= S.frames ? 0 : S.cursor, S.frames]; if (b <= a) { say('Nothing to play here.'); return; }
     let ctx; try { ctx = new AudioContext({ sampleRate: S.sr }); } catch { say('Sound playback is not available in this browser.'); return; }
     const an = ctx.createAnalyser(); an.fftSize = 2048; an.connect(ctx.destination); const rec = { ctx, srcs: [], stopped: false, t0: ctx.currentTime, at: () => Math.min(b, a + Math.max(0, ctx.currentTime - rec.t0) * S.sr), stopMeter: HmpAudioMeter.start($('al-meter'), an) };
@@ -357,14 +358,14 @@
     else if (k === 'Delete' || k === 'Backspace') void doDelete(); else if (k === ' ') void play(); else if (k === '+' || k === '=') zoomAt(0.5); else if (k === '-') zoomAt(2);
     else if (k === 'ArrowLeft' || k === 'ArrowRight') { const step = Math.max(1, Math.round(S.spp * 10)) * (k === 'ArrowLeft' ? -1 : 1), np = Math.max(0, Math.min(S.frames, S.cursor + step)); if (e.shiftKey) { const anchor = hasSel() ? (S.cursor === S.sel[0] ? S.sel[1] : S.sel[0]) : S.cursor; S.sel = [Math.min(anchor, np), Math.max(anchor, np)]; S.cursor = np; } else { S.sel = [0, 0]; S.cursor = np; } if (S.cursor < S.start || S.cursor > S.start + W() * S.spp) S.start = Math.max(0, S.cursor - W() * S.spp / 2); view(); syncButtons(); }
     else used = false;
-    if (used) e.preventDefault(); e.stopPropagation();
+    if (used) { e.preventDefault(); e.stopPropagation(); }
   });
   $('al-open').onclick = () => $('al-file').click(); $('al-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) void openFile(f); };
   $('al-undo').onclick = () => undoRedo(false); $('al-redo').onclick = () => undoRedo(true); $('al-play').onclick = () => void play(); $('al-stop').onclick = stopPlay;
   $('al-cut').onclick = doCut; $('al-copy').onclick = doCopy; $('al-paste').onclick = doPaste; $('al-del').onclick = doDelete; $('al-crop').onclick = doCrop; $('al-sil').onclick = doSilence; $('al-inssil').onclick = doInsSil;
   $('al-all').onclick = () => { S.sel = [0, S.frames]; syncButtons(); draw(); }; $('al-zin').onclick = () => zoomAt(0.5); $('al-zout').onclick = () => zoomAt(2); $('al-zfit').onclick = () => { S.spp = fitSpp(); S.start = 0; view(); };
   $('al-zsel').onclick = () => { if (hasSel()) { S.spp = Math.max(minSpp, (S.sel[1] - S.sel[0]) / W()); S.start = S.sel[0]; view(); } };
-  $('al-fx').onchange = () => showFx($('al-fx').value); $('al-fx-apply').onclick = applyFx; $('al-fx-cancel').onclick = () => { worker?.postMessage({ type: 'cancel' }); decodeCancel?.(); encCancel?.(); say('Cancelling…'); };
+  $('al-fx').onchange = () => { const v = $('al-fx').value; if (v === '__expr') { $('al-fx').value = curId; exprPanel?.focus('fx'); return; } showFx(v); }; $('al-fx-apply').onclick = applyFx; $('al-fx-cancel').onclick = () => { worker?.postMessage({ type: 'cancel' }); decodeCancel?.(); encCancel?.(); say('Cancelling…'); };
   $('al-fx-learn').onclick = async () => { if (!hasSel()) { say('Select a quiet part that contains only the noise first.'); return; } const r = await busyRun('Learning noise', () => call({ type: 'learn', a: S.sel[0], b: S.sel[1] })); if (r) { S.profile = r.profile; say('Noise learned. Now select the sound (or nothing for all) and press Apply.'); } };
   $('al-an-run').onclick = analyze; $('al-save').onclick = save;
   async function markerStep(fn) { if (!S.frames) return; const pre = snap(); try { const r = await call({ type: 'edit', op: 'noop' }); S.hist.u.push(pre); S.hist.r = []; S.canUndo = r.canUndo; S.canRedo = false; if (r.undoN != null) S.hist.u = S.hist.u.slice(Math.max(0, S.hist.u.length - r.undoN)); } catch { return; } fn(); S.dirty = true; syncButtons(); draw(); }
@@ -374,13 +375,48 @@
   $('al-mk-clear').onclick = () => markerStep(() => { S.markers = []; S.regions = []; S.loop = null; });
   $('al-sp-mark').onclick = () => silences('mark'); $('al-sp-trunc').onclick = () => silences('trunc'); $('al-sp-split').onclick = () => silences('split');
   $('al-close').onclick = () => { if (!S.dirty || confirm('You have unsaved changes. Close anyway?')) dlg.close(); };
+  // Non-modal panel like the media editor: Escape closes it (asking first when there are unsaved edits); in a field it only leaves the field.
+  const requestClose = () => { if (!S.dirty || confirm('You have unsaved changes. Close anyway?')) dlg.close(); };
+  dlg.addEventListener('keydown', e => { if (e.key !== 'Escape' || e.defaultPrevented) return; e.preventDefault(); if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) { e.target.blur(); return; } requestClose(); });
+  document.addEventListener('keydown', e => { if (e.key !== 'Escape' || e.defaultPrevented || !dlg.open || dlg.contains(e.target) || e.target.closest?.('dialog')) return; e.preventDefault(); requestClose(); });
   dlg.addEventListener('cancel', e => { if (S.dirty && !confirm('You have unsaved changes. Close anyway?')) e.preventDefault(); });
-  dlg.addEventListener('close', () => { stopPlay(); if (S.busy) worker?.postMessage({ type: 'cancel' }); void call({ type: 'cleanExports' }).catch(() => { }); void cleanOut(); });
+  dlg.addEventListener('close', () => { stopPlay(); exprPanel?.stop(); if (S.busy) worker?.postMessage({ type: 'cancel' }); void call({ type: 'cleanExports' }).catch(() => { }); void cleanOut(); });
   window.addEventListener('resize', () => { if (dlg.open) refreshAll(); });
+  // ---------------------------------------------------------------- Expression panel (formula effects and generator, see hmp-audio-expr.js)
+  let exprPanel = null;
+  if (globalThis.HmpAudioExpr) {
+    const prm = j => ({ expr: j.expr, gainDb: j.gainDb, seed: j.seed, clamp: j.clamp });
+    let pv = null;
+    const oneShot = (msg, transfer) => new Promise((res, rej) => { const w = new Worker('hmp-audio-edit-worker.js?v=203'); pv = { w, rej }; w.onmessage = e => { const m = e.data; if (m.type === 'progress') return; w.terminate(); pv = null; m.type === 'error' ? rej(new Error(m.message)) : res(m); }; w.onerror = () => { w.terminate(); pv = null; rej(new Error('The preview could not run in this browser.')); }; w.postMessage(msg, transfer || []); });
+    const exprHost = {
+      id: 'al', say, hasDoc: () => S.frames > 0, busy: () => S.busy,
+      cancel() { if (pv) { pv.w.terminate(); pv.rej(Object.assign(new Error('Cancelled.'), { cancelled: true })); pv = null; return; } worker?.postMessage({ type: 'cancel' }); say('Cancelling…'); },
+      async run(j, onProg) {
+        if (!S.frames) { say('Open a sound first. (To start from nothing, use the normal audio editor: Tools > Audio editor.)'); return { ok: false }; }
+        const pre = snap(), prog = onP => m => { onP(m); onProg?.(m.f); };
+        if (j.mode === 'fx') {
+          const [a, b] = range(), r = await busyRun('Expression', onP => call({ type: 'effect', effect: 'expr', params: prm(j), a, b }, prog(onP)));
+          if (!r) return { ok: false }; applyResult({ ...r, edit: r.edit || null }, pre); S.sel = [a, b]; draw(); say('Expression applied' + (r.bad ? ' (' + r.bad + ' invalid values were replaced by silence)' : '') + '. Undo is available.'); return { ok: true, bad: r.bad };
+        }
+        let n = Math.round(j.dur * S.sr); const a = hasSel() ? S.sel[0] : Math.min(S.cursor, S.frames); if (hasSel() && j.place !== 'insert') n = S.sel[1] - S.sel[0];
+        const r = await busyRun('Making sound', onP => call({ type: 'generate', a, n, place: j.place, removeN: n, params: prm(j) }, prog(onP)));
+        if (!r) return { ok: false }; applyResult({ ...r, edit: r.edit || null }, pre); S.sel = [a, a + n]; draw();
+        say((j.place === 'mix' ? 'Mixed in ' : j.place === 'replace' ? 'Replaced with ' : 'Inserted ') + fmtT(n / S.sr) + ' of sound from the formula' + (r.bad ? ' (' + r.bad + ' invalid values were replaced by silence)' : '') + '. Undo is available.'); return { ok: true, bad: r.bad };
+      },
+      async preview(j) {
+        if (!S.frames) { say('Open a sound first.'); return null; }
+        if (j.mode === 'gen') { const r = await oneShot({ type: 'gen', ...prm(j), sr: S.sr, nch: S.nch, n: Math.round(Math.min(2, j.dur) * S.sr) }); return { chs: r.chs, sr: S.sr }; }
+        const [a, b0] = range(), b = Math.min(b0, a + Math.round(S.sr * 2)), d = await call({ type: 'read', a, n: b - a }), r = await oneShot({ type: 'run', effect: 'expr', params: { ...D.defaultsOf('expr'), ...prm(j) }, sr: S.sr, chs: d.chs, total: b0 - a, offset: 0 }, d.chs.map(x => x.buffer));
+        return { chs: r.chs, sr: S.sr };
+      },
+    };
+    exprPanel = globalThis.HmpAudioExpr.mount((() => { const h = document.createElement('div'); $('al-an-run').closest('details').before(h); return h; })(), exprHost);
+    { const og = document.createElement('optgroup'); og.label = 'Formula'; og.append(new Option('Expression… (change the sound with a formula)', '__expr')); $('al-fx').append(og); }
+  }
   showFx('amplify');
   globalThis.hmpTools?.register('audio-long', { open() { refreshAll(); }, close() { stopPlay(); } });
   globalThis.hmpAudioLong = {
-    open(file) { if (!dlg.open) dlg.showModal(); if (file) return openFile(file); refreshAll(); }, call, state: S, refresh: refreshAll, undoRedo, draw,
+    open(file) { if (!dlg.open) dlg.show(); if (file) return openFile(file); refreshAll(); }, call, state: S, refresh: refreshAll, undoRedo, draw,
     shouldHandle: file => { const n = file.name || '', big = file.size; return /\.(wav|aiff?|w64|caf)$/i.test(n) ? big > 150e6 : /\.(flac|wma)$/i.test(n) ? big > 100e6 : /\.(mp3|ogg|oga|opus|m4a|aac|mp4|mkv|webm|mov)$/i.test(n) ? big > 40e6 : false; },
   };
 })();

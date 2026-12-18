@@ -27,6 +27,16 @@ async function cortexSetup(M, keepBase, src) {
 }
 // Java .class files (JVMS 4): a read-only model; the bytecode is decoded only when a method is selected.
 function javaModel(J, src, name, size) { return { format: 'JAVA', fmtName: 'Java class file', isJava: true, J, archKey: null, bits: null, entry: 0, imageBase: 0, sections: [], exec: [], imports: [], exports: [], headers: [], info: javaInfoRows(J), fl: [], warn: J.damageText(), S: src, origSrc: src, fileName: name, fileSize: size, fat: null, members: null, isArchive: false }; }
+// Architecture of a raw or Intel HEX / S-record image. The generic byte-pattern guess (exe-raw.mjs) is noisy (random bytes score as Thumb at about 20 per KB), so it counts as clear only for a Cortex-M vector table or dense code (25+ per KB). Otherwise the MCU guesser (mcu/) decides: a hint of 0.75+ always wins, a weak one (0.2+) only for 16-bit HEX/S-record images (addresses below 0x10000; AVR EEPROM/fuse areas at 0x800000+ are ignored).
+const MCU_KEY = { avr: 'avr', '8051': 'i8051', pic12: 'pic12', pic16: 'pic16', pic18: 'pic18', z80: 'z80', '6502': 'm6502', 'cortex-m': 'thumb' };
+async function pickImageArch(sample, hexSmall) {
+  const G = guessArch(sample); const bv = G.scores[G.arch] || 0; const dens = bv / (Math.max(sample.length, 256) / 1024);
+  const clear = G.arch === 'thumb' ? !!G.cortexM : (G.confident && dens >= 25);
+  let top = null; try { const mg = await import('./mcu/mcu-disasm.mjs'); const t = mg.guessArch(sample.subarray(0, 65536))[0]; if (t && MCU_KEY[t.arch]) top = { key: MCU_KEY[t.arch], score: t.score }; } catch (e) { }
+  if (!clear && top) { if (top.score >= 0.75) return { key: top.key, probably: top.score < 0.9, conf: top.score >= 0.9 }; if (hexSmall && top.score >= 0.2) return { key: top.key, probably: true, conf: false }; }
+  return { key: G.arch, probably: false, conf: !!G.confident };
+}
+const detectText = key => 'Detected: ' + ARCH[key].name.replace(/ \(.*\)$/, '') + ' (probably) - change in the Architecture menu';
 async function build(file, opts, name) {
   const src = new Src(file); const head = await src.read(0, 4096); let M = null;
   if (javaWanted(head, name, file.size)) M = javaModel(await openJava(file, name), src, name, file.size);
@@ -39,16 +49,23 @@ async function build(file, opts, name) {
   else if (head[0] === 0 && head[1] === 0x61 && head[2] === 0x73 && head[3] === 0x6d) { M = await (await import('./exe-wasm.mjs')).parseWasm(src, name); }
   else {
     const tk = await sniffText(src);
-    if (tk) { const r = await parseImageText(src, tk); if (r.error) { M = rawModel(src, 'x86_64', 0, { fmtName: 'Hex text file (shown as raw bytes)', note: r.error }); } else { const a = opts.arch && opts.arch !== 'auto' ? opts.arch : guessArch((await new Src(r.blob).read(0, 262144))).arch; M = rawModel(src, a, 0, { sections: r.sections, entry: r.entry != null ? r.entry : r.sections[0].va, auto: !(opts.arch && opts.arch !== 'auto'), fmtName: tk === 'ihex' ? 'Intel HEX image' : 'Motorola S-record image', note: r.bad ? r.bad + ' damaged lines were skipped.' : '' }); M.srcOverride = new Src(r.blob); M.hexKind = tk; M.rawChoice = true; M.archKey = a; } }
+    if (tk) { const r = await parseImageText(src, tk); if (r.error) { M = rawModel(src, 'x86_64', 0, { fmtName: 'Hex text file (shown as raw bytes)', note: r.error }); } else {
+      const auto = !(opts.arch && opts.arch !== 'auto'); const sample = await new Src(r.blob).read(0, 262144); let a = auto ? null : opts.arch; let probably = false, conf = true;
+      if (auto) { const hexSmall = r.sections.filter(s => s.va < 0x800000).every(s => s.va + s.vsize <= 0x10000); const p = await pickImageArch(sample, hexSmall); a = p.key; probably = p.probably; conf = p.conf; }
+      M = rawModel(src, a, 0, { sections: r.sections, entry: r.entry != null ? r.entry : r.sections[0].va, auto, fmtName: tk === 'ihex' ? 'Intel HEX image' : 'Motorola S-record image', note: r.bad ? r.bad + ' damaged lines were skipped.' : '' });
+      M.srcOverride = new Src(r.blob); M.hexKind = tk; M.rawChoice = true; M.archKey = a;
+      if (auto) M.guess = { arch: a, confident: conf }; if (probably) M.warn = detectText(a);
+    } }
     else {
       const dv = new DataView(head.buffer, head.byteOffset, head.byteLength); const mc = dv.getUint16(0, true);
       if ([0x8664, 0x14c, 0xaa64, 0x1c4, 0x1c0].includes(mc) && dv.getUint16(2, true) > 0 && dv.getUint16(2, true) < 2000 && /\.(obj|o)$/i.test(name || '')) M = await parsePE(src);
     }
   }
   if (!M) {
-    const sample = await src.read(0, 262144); const guess = guessArch(sample); let key = opts.arch && opts.arch !== 'auto' ? opts.arch : guess.arch; let auto = !(opts.arch && opts.arch !== 'auto');
-    if (auto) { try { const mg = await import('./mcu/mcu-disasm.mjs'); const top = mg.guessArch(sample.subarray(0, 65536))[0]; const MAP = { avr: 'avr', '8051': 'i8051', pic12: 'pic12', pic16: 'pic16', pic18: 'pic18', z80: 'z80', '6502': 'm6502' }; if (top && MAP[top.arch] && (top.score >= 0.9 || (top.score >= 0.75 && !guess.confident))) key = MAP[top.arch]; else if (top && top.arch === 'cortex-m' && top.score >= 0.9) key = 'thumb'; } catch (e) { } }
-    M = rawModel(src, key, opts.base != null ? opts.base : 0, { auto }); M.guess = { arch: key, confident: guess.confident || key !== guess.arch, mcu: key !== guess.arch };
+    const sample = await src.read(0, 262144); const guess = guessArch(sample); const auto = !(opts.arch && opts.arch !== 'auto'); let key = auto ? guess.arch : opts.arch; let probably = false, conf = guess.confident;
+    if (auto) { const p = await pickImageArch(sample, false); key = p.key; probably = p.probably; conf = p.conf; }
+    M = rawModel(src, key, opts.base != null ? opts.base : 0, { auto }); M.guess = { arch: key, confident: auto ? conf : (guess.confident || key !== guess.arch), mcu: key !== guess.arch };
+    if (probably) M.warn = detectText(key);
     if (key === 'thumb') await cortexSetup(M, opts.base != null, src);
   }
   if (M.hexKind && M.archKey === 'thumb') await cortexSetup(M, true, src);

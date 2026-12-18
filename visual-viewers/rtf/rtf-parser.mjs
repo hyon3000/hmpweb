@@ -61,6 +61,8 @@ export class RtfParser {
     this.hexv = 0;
     this.binRem = 0;
     this.hi = [];
+    this.hexPend = false;   // hi holds bytes of a hex escape (a DBCS lead waiting for its trail)
+    this.labelTaken = false; // the list label of the current paragraph was already taken at a window cut
     this.txt = '';
     this.dbuf = '';
     this.cur = null;
@@ -100,13 +102,14 @@ export class RtfParser {
       const s = JSON.parse(snap);
       p.st = s.s; p.stack = s.k; p.cpFlag = s.c | 0; p.fnNo = s.n | 0;
       p.counters = s.l || {}; p.fieldUrl = s.u || ''; p.picCount = s.o | 0; p.pLabel = s.q || null;
+      p.hi = s.h || []; p.hexPend = p.hi.length > 0; p.labelTaken = !!s.t;
     }
     return p;
   }
 
   snapshot() {
     return JSON.stringify({s: this.st, k: this.stack, c: this.cpFlag, n: this.fnNo, l: this.counters,
-      u: this.fieldUrl, o: this.picCount, q: this.pLabel});
+      u: this.fieldUrl, o: this.picCount, q: this.pLabel, h: this.hi, t: this.labelTaken});
   }
 
   canCut() {
@@ -234,8 +237,13 @@ export class RtfParser {
     if (d === 'skip') return;
     const buf = isBuf(d);
     if (!buf && !this.collect) {
-      // Scan mode keeps only the paragraph-content flag, so window cuts match the rendering pass.
-      if (!this.hasCur) for (let k = i; k < j; k++) { const c = u8[k]; if (c >= 0x20 || c === 9) { this.hasCur = true; break; } }
+      // Scan mode builds no text, but keeps the same pending bytes (hi) and paragraph flag as the rendering pass,
+      // so window cuts and their snapshots match it.
+      for (let k = i; k < j; k++) {
+        const c = u8[k];
+        if (c >= 0x80) { this.hi.push(c); this.hasCur = true; }
+        else if (c >= 0x20 || c === 9) { if (this.hi.length) { this.hi.length = 0; this.hexPend = false; } this.hasCur = true; }
+      }
       return;
     }
     for (let k = i; k < j; k++) {
@@ -251,8 +259,8 @@ export class RtfParser {
     if (st.sk > 0) { st.sk--; return; }
     const d = st.dest;
     if (d === 'pict' || d === 'skip') return;
-    if (isBuf(d) || this.collect) this.hi.push(b);
-    else this.hasCur = true;
+    this.hexPend = true;
+    this.hi.push(b);
   }
 
   addChar(code) {
@@ -271,6 +279,8 @@ export class RtfParser {
 
   decodeHi() {
     const st = this.st;
+    this.hexPend = false;
+    if (!this.collect && !isBuf(st.dest)) { this.hi.length = 0; this.hasCur = true; return; }   // scan mode: no text is built
     const font = fontInfo(this.T, st.f);
     const cp = font && font.cp ? font.cp : codePageOf(font ? font.cs : 0, this.T.doc.cp);
     const text = decodeHighBytes(this.hi, cp, font ? font.cs : 0, font ? font.n : '');
@@ -485,7 +495,8 @@ export class RtfParser {
     const had = this.hasCur, wasCp = this.cpFlag;
     const cur = this.cur;
     this.cur = null; this.hasCur = false; this.cpFlag = 0;
-    const label = this.nextLabel();
+    const label = this.labelTaken ? '' : this.nextLabel();
+    this.labelTaken = false;
     if (!this.collect) return;
     if (!had && wasCp) return;
     const p = cur || {t: 'p', rs: []};
@@ -637,11 +648,18 @@ export class RtfParser {
 
   // Ends a window at a token start: the partly read paragraph is emitted and continues in the next window.
   finishWindow(abs) {
+    // A DBCS lead byte from a hex escape may still wait for its trail byte: it moves to the next part (kept in the
+    // snapshot) instead of being decoded alone, so the character is not broken at the cut.
+    const carry = this.hexPend ? this.hi.splice(0) : null;
     this.flushText();
+    if (carry) this.hi = carry;
     if (this.hasCur) {
+      // A list item cut in two keeps its number on the first part; the rest of the item continues without one.
+      let lab = '';
+      if (this.st.ls && !this.labelTaken && this.listIndexFor(this.st.ls) >= 0) { lab = this.nextLabel(); this.labelTaken = true; }
       const p = this.cur || {t: 'p', rs: []};
       this.cur = null; this.hasCur = false; this.cpFlag = 1;
-      if (this.collect) { this.paraProps(p, ''); this.emitBlock(p); }
+      if (this.collect) { this.paraProps(p, lab); this.emitBlock(p); }
     } else this.cpFlag = 0;
     this.flushPend();
     this.boundaryAbs = abs;

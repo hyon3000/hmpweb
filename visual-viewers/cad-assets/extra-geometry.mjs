@@ -179,5 +179,159 @@ export async function parseGcode(src, emit, stop = () => false) {
     }
     return 0;
 }
+// Byte-level G-code reader (UTF-8 / ASCII sources): same words, comments, arcs and canned cycles as parseGcode above, but scans the bytes
+// of each chunk directly (no per-line string, no regular expressions, numbers parsed from bytes). emit6(ax,ay,az,bx,by,bz) is synchronous.
+// Parser state lives across chunks, so there is no carry buffer and no line-length limit.
+const GCB_P10 = Array.from({ length: 23 }, (_, i) => 10 ** i);
+export async function parseGcodeBytes(src, emit6, stop = () => false) {
+    let p = [0, 0, 0], abs = true, arcAbs = false, unit = 1, motion = -1, pl = [0, 1, 2], cz = 0, cr = 0;
+    let B = {}, nB = 0, home = false, setPos = false, pm = false, skip = false, ident = false, first = true, inParen = false, semi = false, prevL = false;
+    const seg = (a, b) => { if (a[0] === b[0] && a[1] === b[1] && a[2] === b[2]) return; emit6(a[0], a[1], a[2], b[0], b[1], b[2]); };
+    const val = (i, v) => abs ? v * unit : p[i] + v * unit;
+    function commit() {
+        const b = B; B = {}; nB = 0;
+        if (home) { home = false; let any = false; for (let i = 0; i < 3; i++) if (b[GC_AX[i]] !== undefined) { p[i] = 0; any = true; } if (!any) p = [0, 0, 0]; return; }
+        if (setPos) { setPos = false; for (let i = 0; i < 3; i++) if (b[GC_AX[i]] !== undefined) p[i] = b[GC_AX[i]] * unit; return; }
+        const q = p.slice(); let any = false;
+        for (let i = 0; i < 3; i++) if (b[GC_AX[i]] !== undefined) { q[i] = val(i, b[GC_AX[i]]); any = true; }
+        if (motion === 0 || motion === 1) { if (any) { seg(p, q); p = q; } return; }
+        if (motion === 2 || motion === 3) {
+            if (!any && b.I === undefined && b.J === undefined && b.K === undefined && b.R === undefined) return;
+            const [u, v, w] = pl; let c;
+            if (b[GC_IJK[u]] !== undefined || b[GC_IJK[v]] !== undefined) {
+                const o = i => b[GC_IJK[i]] === undefined ? 0 : b[GC_IJK[i]] * unit;
+                c = [arcAbs ? o(u) : p[u] + o(u), arcAbs ? o(v) : p[v] + o(v)];
+            } else if (b.R !== undefined) {
+                const dx = q[u] - p[u], dy = q[v] - p[v], L = Math.hypot(dx, dy);
+                if (L < 1e-12) return;
+                const h = Math.sqrt(Math.max(0, (b.R * unit) ** 2 - (L / 2) ** 2)), sg = (motion === 3 ? 1 : -1) * (b.R > 0 ? 1 : -1);
+                c = [p[u] + dx / 2 + sg * (-dy / L) * h, p[v] + dy / 2 + sg * (dx / L) * h];
+            } else return;
+            const r = Math.hypot(p[u] - c[0], p[v] - c[1]), same = q[u] === p[u] && q[v] === p[v];
+            const a0 = Math.atan2(p[v] - c[1], p[u] - c[0]), a1 = Math.atan2(q[v] - c[1], q[u] - c[0]);
+            let d = ((a1 - a0) % GC_TAU + GC_TAU) % GC_TAU; if (motion === 2) d -= GC_TAU;
+            if (same && b.R === undefined) d = motion === 3 ? GC_TAU : -GC_TAU;
+            const n = Math.min(512, Math.max(1, Math.ceil(Math.abs(d) * r / 0.5)));
+            let prev = p.slice();
+            for (let k = 1; k <= n; k++) {
+                const t = a0 + d * k / n, nx = k === n ? q.slice() : [0, 0, 0];
+                if (k < n) { nx[u] = c[0] + r * Math.cos(t); nx[v] = c[1] + r * Math.sin(t); nx[w] = p[w] + (q[w] - p[w]) * k / n; }
+                seg(prev, nx); prev = nx;
+            }
+            p = q; return;
+        }
+        if (motion >= 81 && motion <= 89) {
+            if (b.Z !== undefined) cz = val(2, b.Z);
+            if (b.R !== undefined) cr = b.R * unit;
+            if (!any) return;
+            const top = [q[0], q[1], cr], bot = [q[0], q[1], cz];
+            seg(p, top); if (cz !== cr) seg(top, bot);
+            p = top;
+        }
+    }
+    function word(c, v) {
+        if (c === 71) {
+            const g = Math.round(v * 10);
+            if (home || setPos || nB) commit();
+            pm = false;
+            if (g === 0 || g === 10 || g === 20 || g === 30) motion = g / 10;
+            else if (g === 170) pl = [0, 1, 2]; else if (g === 180) pl = [0, 2, 1]; else if (g === 190) pl = [1, 2, 0];
+            else if (g === 200) unit = 25.4; else if (g === 210) unit = 1;
+            else if (g === 280) home = true;
+            else if (g === 800) motion = -1;
+            else if (g >= 810 && g <= 890) motion = Math.round(g / 10);
+            else if (g === 900) abs = true; else if (g === 910) abs = false;
+            else if (g === 901) arcAbs = true; else if (g === 911) arcAbs = false;
+            else if (g === 920) setPos = true;
+        } else if (c === 77 || c === 84) {
+            pm = true;
+        } else if (!pm && (c === 88 || c === 89 || c === 90 || c === 73 || c === 74 || c === 75 || c === 82)) {
+            const k = String.fromCharCode(c);
+            if (B[k] !== undefined) commit();
+            B[k] = v; nB++;
+        }
+    }
+    // number automaton over the comment- and whitespace-free byte stream: letter [+-] digits [. digits] | letter [+-] . digits
+    let st = 0, L = 0, neg = false, mant = 0, sig = 0, frac = 0, slow = '', nb = new Uint8Array(64), nl = 0;
+    const push = c => { if (nl < 64) nb[nl++] = c; else { slow += String.fromCharCode(c); } };
+    function fin() {
+        let v;
+        if (sig <= 15 && frac <= 22 && !slow) { v = mant / GCB_P10[frac]; if (neg) v = -v; }
+        else { let t = ''; for (let i = 0; i < nl; i++) t += String.fromCharCode(nb[i]); v = Number(t + slow); }
+        st = 0; word(L, v);
+    }
+    function feed(c) {
+        for (;;) {
+            const dg = c >= 48 && c <= 57;
+            switch (st) {
+                case 0: if (c >= 65 && c <= 90) { L = c; st = 1; } return;
+                case 1:
+                    if (c === 43 || c === 45) { neg = c === 45; mant = 0; sig = 0; frac = 0; slow = ''; nl = 0; push(c); st = 2; return; }
+                    if (dg) { neg = false; mant = 0; sig = 0; frac = 0; slow = ''; nl = 0; st = 3; break; }
+                    if (c === 46) { neg = false; mant = 0; sig = 0; frac = 0; slow = ''; nl = 0; push(c); st = 5; return; }
+                    st = 0; if (c >= 65 && c <= 90) { L = c; st = 1; } return;
+                case 2:
+                    if (dg) { st = 3; break; }
+                    if (c === 46) { push(c); st = 5; return; }
+                    st = 0; if (c >= 65 && c <= 90) { L = c; st = 1; } return;
+                case 3:
+                    if (dg) { push(c); if (mant !== 0 || c !== 48) { mant = mant * 10 + (c - 48); sig++; } return; }
+                    if (c === 46) { push(c); st = 4; return; }
+                    fin(); continue;
+                case 4:
+                    if (dg) { push(c); frac++; if (mant !== 0 || c !== 48) { mant = mant * 10 + (c - 48); sig++; } return; }
+                    fin(); continue;
+                case 5:
+                    if (dg) { push(c); frac++; if (mant !== 0 || c !== 48) { mant = mant * 10 + (c - 48); sig++; } st = 6; return; }
+                    st = 0; if (c >= 65 && c <= 90) { L = c; st = 1; } return;
+                case 6:
+                    if (dg) { push(c); frac++; if (mant !== 0 || c !== 48) { mant = mant * 10 + (c - 48); sig++; } return; }
+                    fin(); continue;
+            }
+            // st 1/2 -> 3 fall-through: accumulate this first digit
+            push(c); if (mant !== 0 || c !== 48) { mant = mant * 10 + (c - 48); sig++; } return;
+        }
+    }
+    const eol = () => {
+        if (st === 3 || st === 4 || st === 6) fin();
+        st = 0;
+        if (!skip && !ident) commit(); else { B = {}; nB = 0; home = setPos = false; }
+        skip = false; ident = false; pm = false; first = true; inParen = false; semi = false; prevL = false;
+    };
+    const reader = src.stream().getReader();
+    let prevCR = false, lines = 0, head = 1, dirty = false;
+    try {
+        for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            if (stop()) return 0;
+            const b = value, n = b.length;
+            let i = 0;
+            if (head) { head = 0; if (n >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) i = 3; }   // UTF-8 byte order mark
+            for (; i < n; i++) {
+                let c = b[i];
+                if (c === 10 || c === 13) {
+                    if (c === 10 && prevCR) { prevCR = false; continue; }
+                    prevCR = c === 13; eol(); dirty = false;
+                    if ((++lines & 8191) === 0 && stop()) return 0;
+                    continue;
+                }
+                prevCR = false; dirty = true;
+                const ws = c === 32 || c === 9 || c === 11 || c === 12;
+                if (first && !ws) { first = false; if (c === 37 || c === 36 || c === 63 || c === 33 || c === 126 || c === 42) skip = true; }
+                if (skip || semi) continue;
+                if (inParen) { if (c === 41) inParen = false; continue; }
+                if (c === 40) { inParen = true; continue; }
+                if (c === 59) { semi = true; continue; }
+                if (ws) { prevL = false; continue; }
+                if (c >= 97 && c <= 122) c -= 32;
+                if (c >= 65 && c <= 90) { if (prevL) ident = true; prevL = true; } else prevL = false;
+                feed(c);
+            }
+        }
+        if (dirty) eol();
+    } finally { await reader.cancel().catch(() => {}); try { reader.releaseLock(); } catch {} }
+    return 0;
+}
 // ASCII PLY 1.0, property-order independent. Unknown elements are skipped by count.
 export async function parsePly(file,dir,emit,stop=()=>false){const v=new Vertices(dir),elements=[];let header=true,first=true,ascii=false,element=null,ei=0,row=0,unsupported=0;for await(const raw of lines(file)){if(stop())return unsupported;const a=raw.trim().split(/\s+/);if(!raw.trim())continue;if(first){first=false;if(a[0]!=='ply')throw Error('Invalid PLY signature');continue;}if(header){if(a[0]==='format'){if(a[1]!=='ascii'||a[2]!=='1.0')throw Error('Only ASCII PLY 1.0 is implemented');ascii=true;}else if(a[0]==='element'){const count=Number(a[2]);if(!Number.isSafeInteger(count)||count<0||elements.length>=128)throw Error('Invalid PLY element count');elements.push(element={name:a[1],count,props:[]});}else if(a[0]==='property'){if(!element||element.props.length>=256)throw Error('Invalid PLY properties');element.props.push({list:a[1]==='list',name:a.at(-1)});}else if(a[0]==='end_header'){if(!ascii)throw Error('Missing PLY format');header=false;}else if(!['comment','obj_info'].includes(a[0]))throw Error('Unknown PLY header record');continue;}while(ei<elements.length&&row>=elements[ei].count){ei++;row=0;}const e=elements[ei];if(!e)throw Error('Extra PLY records');let k=0,x={};for(const prop of e.props){if(prop.list){const n=Number(a[k++]);if(!Number.isSafeInteger(n)||n<0||n>4096||k+n>a.length)throw Error('Invalid PLY list');x[prop.name]=a.slice(k,k+n).map(Number);k+=n;}else{x[prop.name]=Number(a[k++]);if(!Number.isFinite(x[prop.name]))throw Error('Invalid PLY scalar');}}if(k!==a.length)throw Error('PLY field count mismatch');if(e.name==='vertex'){await v.add(point([x.x,x.y,x.z]));}else if(e.name==='face'){const ids=x.vertex_indices??x.vertex_index;if(!Array.isArray(ids)||ids.length<3||ids.length>256)throw Error('Invalid PLY face');const p=[];for(const i of ids)p.push(await v.get(i));for(const t of triangulate(p))await emit(t);}else unsupported++;row++;}while(ei<elements.length&&row>=elements[ei].count){ei++;row=0;}if(header||ei!==elements.length)throw Error('Truncated PLY');return unsupported;}
