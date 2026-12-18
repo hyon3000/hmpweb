@@ -522,7 +522,7 @@ def find_browser(capture):
 
 def app_window_command(browser, url, capture):
     """Command line for the app window: no tabs or address bar, its own profile, window class / process name HMP."""
-    exe, args = browser, ['--app=' + url]
+    exe, args = browser, ['--app=' + url.replace('#', ('&' if '?' in url else '?') + 'hmpapp=1#', 1) if '#' in url else '--app=' + url + ('&' if '?' in url else '?') + 'hmpapp=1']
     if capture:  # the F2 capture mode keeps its own profile and timer flags
         profile = Path(os.environ['LOCALAPPDATA']) / 'HMP' / 'CaptureBrowser'
         return [exe] + args + ['--user-data-dir=' + str(profile), '--disable-background-timer-throttling',

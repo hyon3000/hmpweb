@@ -1,0 +1,24 @@
+{
+  "name": "hmp-native",
+  "productName": "HMP",
+  "version": "1.0.0",
+  "description": "Cross-platform (Windows/Linux/macOS) native shell for HMP Web",
+  "main": "main.js",
+  "license": "MIT OR Beerware",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win dir",
+    "dist:linux": "electron-builder --linux AppImage deb"
+  },
+  "devDependencies": { "electron": "^33.2.0", "electron-builder": "^25.1.8" },
+  "build": {
+    "appId": "app.hmp.native",
+    "productName": "HMP",
+    "directories": { "output": "dist" },
+    "files": ["main.js", "preload.js", "shim.js", "package.json"],
+    "icon": "../assets/icons/hmp-128.png",
+    "win": { "icon": "../assets/icons/HMP.ico", "target": ["dir"] },
+    "linux": { "icon": "../assets/icons", "category": "AudioVideo", "target": ["AppImage", "deb"] },
+    "asar": true
+  }
+}

@@ -34,6 +34,8 @@ export function matchIn(index, target) {
 // Looks for a readable copy of the target. Never prompts. Resolves to a File or null.
 export async function findLocally(target) {
     if (!target || target.kind !== 'local' || target.isFolder || !target.name) return null;
+    // Local (native) build: the shortcut's own path is read directly, nothing is asked.
+    if (globalThis.hmpNative?.readLocalFile && target.path) { try { const f = await globalThis.hmpNative.readLocalFile(target.path); if (f) return f; } catch { /* fall through */ } }
     const attempts = [];
     const sib = globalThis.hmpSiblingFiles;
     if (Array.isArray(sib) && sib.length > 1) attempts.push(() => Index.fromFiles(sib));
@@ -61,6 +63,7 @@ export async function findLocally(target) {
 // Opens a chooser for the file. Must be called synchronously from a click (or after a short wait inside one).
 // Resolves to the chosen File, or null when the user cancels.
 export async function pickFile(target) {
+    if (globalThis.hmpNative) return null; // local build: never show a chooser; the caller reports that the file was not found
     const ext = /\.([^.\\/]+)$/.exec(target.name || '')?.[1]?.toLowerCase() || '';
     if (typeof globalThis.showOpenFilePicker === 'function') {
         try {
@@ -90,6 +93,7 @@ export async function pickFile(target) {
 
 // Folders: the app's own folder opener (it has its own chooser and folder handling).
 export function openFolderViaApp() {
+    if (globalThis.hmpNative) return false;
     const input = document.getElementById('music-folder');
     if (!input) return false;
     input.click();

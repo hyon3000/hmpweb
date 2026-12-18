@@ -145,6 +145,7 @@ export async function mountShortcut(file, container, { signal } = {}) {
             busy = true; go.disabled = true;
             try {
                 if (target.isFolder) {
+                    if (globalThis.hmpNative && target.path) { setStatus('Opening ' + target.name + ' …'); if (!await globalThis.hmpNative.openFolder(target.path)) setStatus('That folder was not found on this computer.'); return; }
                     setStatus('Find the folder "' + target.name + '" and choose it in the next step.');
                     if (!openFolderViaApp()) setStatus('This folder cannot be opened here.');
                     return;
@@ -152,6 +153,7 @@ export async function mountShortcut(file, container, { signal } = {}) {
                 const local = await Promise.race([hit, delay(1500).then(() => null)]);
                 if (!alive()) return;
                 if (local) { setStatus('Opening ' + local.name + ' …'); openInApp(local); return; }
+                if (globalThis.hmpNative) { setStatus('That file was not found on this computer.'); return; }
                 setStatus('Find the file: choose it in the next step.');
                 const f = await pickFile(target);
                 if (!alive()) return;
