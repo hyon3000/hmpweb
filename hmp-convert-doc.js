@@ -7,7 +7,7 @@
   'use strict';
   const enc = new TextEncoder();
   const fail = msg => { const e = Error(msg); e.hmpFriendly = true; return e; };
-  const TXT_FROM = new Set(['docx', 'pptx', 'odt', 'odp', 'hwpx']);
+  const TXT_FROM = new Set(['docx', 'pptx', 'odt', 'odp', 'hwpx', 'rtf']);
   const CSV_FROM = new Set(['xlsx', 'ods']);
   const ODF_TEXT = /:text:1\.0$/;
 
@@ -310,6 +310,12 @@
 
   async function convertDoc(file, ext, originalExt, o) {
     const M = await mods();
+    if (ext === 'txt' && originalExt === 'rtf') {
+      const { writeRtfText } = await import(new URL('visual-viewers/rtf/rtf-text.mjs', document.baseURI).href);
+      const rtfSink = sinkFor(o.out);
+      await writeRtfText(file, async s => { rtfSink.add(s); await rtfSink.drain(); }, o.signal);
+      return { notes: [] };
+    }
     let zip;
     try { zip = await M.openZip(file, o.signal); }
     catch { throw fail('This file is not a readable Office package. It may be damaged, or it may be an older binary format that has no text export.'); }
