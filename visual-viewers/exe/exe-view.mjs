@@ -1,5 +1,7 @@
 // HMP executable viewer UI (MIT). The file is only displayed and parsed as data; it is never run.
 import { RAW_CHOICES, ARCH, hex } from './exe-core.mjs';
+import { attachInsnHelp } from './insn-help.mjs';
+import { extraTabList, isExtraTab, extraBuild } from './exe-omf.mjs';
 const CSS = `
 .hxe{height:100%;min-height:0;width:100%;display:flex;flex-direction:column;background:#141923;color:#e0e5ee;font:13px system-ui;overflow:hidden;position:relative}
 .hxe *{box-sizing:border-box}.hxe button,.hxe select,.hxe input{background:#2b3648;color:#e0e5ee;border:1px solid #475671;border-radius:4px;padding:3px 8px;font:inherit}
@@ -14,7 +16,7 @@ const CSS = `
 @media(max-width:700px){.hxe-split{flex-direction:column}.hxe-hexcol{width:100%!important;height:40%;flex:none}.hxd .b{display:none}.hxd .a{width:74px}.hxh .h{width:auto}.hxh .t{display:none}.hxe-div{width:auto;height:6px;cursor:row-resize}.hxe-sum{gap:2px 10px;font-size:12px}}
 .hxe-vs{position:relative;flex:1;min-height:0;overflow:auto;overflow-anchor:none}.hxe-vs .rows{position:absolute;left:0;top:0;min-width:100%}
 .hxe-r{height:20px;line-height:20px;white-space:pre;font:12.5px/20px ui-monospace,Consolas,monospace;display:flex;gap:12px;padding:0 8px}
-.hxe-r:hover{background:#1f2a3a}.hxe-r.sel{background:#2a3d5c}.hxe-r.head{color:#9fb3cf;background:#1d2633;position:sticky;top:0;z-index:2}
+.hxw .rows{width:100%}.hxw .hxe-r>span{flex-shrink:1!important;min-width:36px!important;overflow:hidden;text-overflow:ellipsis}.hxw .hxe-r>span:first-child{min-width:96px!important}@media(max-width:700px){.hxw .hxe-r{gap:8px}}.hxe-r:hover{background:#1f2a3a}.hxe-r.sel{background:#2a3d5c}.hxe-r.head{color:#9fb3cf;background:#1d2633;position:sticky;top:0;z-index:2}
 .hxd{flex:1;min-height:0;overflow:auto;overflow-anchor:none;position:relative}.hxd .l{color:#e6c07b;font-weight:600;background:#182130;cursor:default}
 .hxd .l .t{cursor:pointer;color:#7aa7e0;width:14px;display:inline-block}.hxd .a{color:#8793a7;width:var(--aw,86px);flex:none}.hxd .b{color:#6f7d93;width:225px;flex:none;overflow:hidden}
 .hxd .m{color:#7ec0ee;font-weight:600}.hxd .c{color:#7fb98a}.hxd .n{color:#d19a66;padding-left:30px}.hxd a{color:#e5c07b;text-decoration:underline;cursor:pointer}.hxd .g,.hxd .e{color:#8793a7;font-style:italic}
@@ -31,11 +33,13 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 let addrW = 8; const h8 = n => n.toString(16).padStart(addrW, '0');
 const sizeStr = n => n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(1) + ' KB' : n + ' bytes';
 export async function mountExeFile(file, container, { signal } = {}) {
+  // Python bytecode (.pyc/.pyo, or a file whose header is a Python magic number) has its own viewer.
+  if (/\.py[co]$/i.test(file.name || '') || await (await import('./exe-pyc.mjs')).sniffPyc(file)) return (await import('./exe-pyc.mjs')).mountPycFile(file, container, { signal });
   if (!cssDone) { const st = document.createElement('style'); st.textContent = CSS; document.head.append(st); cssDone = true; }
   const root = document.createElement('section'); root.className = 'hxe'; container.append(root);
   root.innerHTML = '<div class="hxe-sum"></div><div class="hxe-note">This file is only displayed. It is never run.</div><div class="hxe-bar"></div><div class="hxe-tabs"></div><div class="hxe-prog"><i></i></div><div class="hxe-body"></div><div class="hxe-st"></div>';
   const $ = s => root.querySelector(s); const sumEl = $('.hxe-sum'), barEl = $('.hxe-bar'), tabsEl = $('.hxe-tabs'), body = $('.hxe-body'), st = $('.hxe-st'), prog = $('.hxe-prog i');
-  let worker = new Worker(new URL('./exe-worker.mjs', import.meta.url), { type: 'module' }); let seq = 0; const pend = new Map(); const listeners = new Set(); let closed = false;
+  let worker = new Worker(new URL('./exe-worker.mjs?v=202', import.meta.url), { type: 'module' }); let seq = 0; const pend = new Map(); const listeners = new Set(); let closed = false;
   worker.onmessage = e => { const m = e.data; if (m.id && pend.has(m.id)) { const p = pend.get(m.id); pend.delete(m.id); m.ok === false ? p.rej(new Error(m.err)) : p.res(m); } else for (const l of listeners) l(m); };
   worker.onerror = e => { setStatus('The viewer helper stopped unexpectedly. Please reopen the file.'); };
   const ask = (t, o = {}, tr) => new Promise((res, rej) => { const id = ++seq; pend.set(id, { res, rej }); worker.postMessage({ id, t, ...o }, tr); });
@@ -50,6 +54,8 @@ export async function mountExeFile(file, container, { signal } = {}) {
     window.__hmpExeOpenMs = performance.now() - t0; build(); return sum;
   }
   function build() {
+    if (sum.isJava) { buildJava(); return; }
+    if (sum.format === 'WASM') { import('./exe-wasm-ui.mjs').then(W => { if (!closed) W.buildWasm({ root, sumEl, barEl, tabsEl, body, setStatus, ask, isClosed: () => closed }, sum); }).catch(() => setStatus('The WebAssembly viewer could not be loaded. The file is not changed.')); return; }
     addrW = sum.sections.some(x => x.va + x.vsize > 0xffffffff) || sum.entry > 0xffffffff ? 16 : 8; root.style.setProperty('--aw', (addrW * 7.6 + 6) + 'px');
     sumEl.innerHTML = ''; const add = (k, v) => { const s = document.createElement('span'); s.innerHTML = '<b>' + esc(k) + '</b>' + esc(v); sumEl.append(s); };
     add('Format', sum.fmtName); add('Architecture', sum.archName + (sum.bits ? ' / ' + sum.bits + '-bit' : '')); if (sum.entry) add('Entry', hex(sum.entry)); if (sum.imageBase) add('Image base', hex(sum.imageBase)); add('Size', sizeStr(sum.size));
@@ -69,10 +75,14 @@ export async function mountExeFile(file, container, { signal } = {}) {
       btn('Collapse all', () => foldAll(true), 'Fold every function body'); btn('Expand all', () => foldAll(false));
       const slider = document.createElement('input'); slider.type = 'range'; slider.min = 0; slider.max = 1000; slider.value = 0; slider.title = 'Drag to move through the code'; slider.style.width = '120px'; tgt.append(slider); barEl.slider = slider;
     }
-    const tabs = sum.isArchive ? [['members', 'Members'], ['asyms', 'Symbols'], ['hdr', 'Info']] : [['dis', 'Disassembly'], ['data', 'Data'], ['sec', 'Sections'], ['imp', 'Imports / Exports'], ['hdr', 'Headers']].concat(sum.hasRes ? [['res', 'Resources']] : []);
+    const tabs = extraTabList(sum) || (sum.isArchive ? [['members', 'Members'], ['asyms', 'Symbols'], ['hdr', 'Info']] : [['dis', 'Disassembly'], ['data', 'Data'], ['sec', 'Sections'], ['imp', 'Imports / Exports'], ['hdr', 'Headers']].concat(sum.hasRes ? [['res', 'Resources']] : []));
     for (const [k, t] of tabs) { const b = document.createElement('button'); b.textContent = t; b.dataset.tab = k; b.onclick = () => showTab(k); tabsEl.append(b); const p = document.createElement('div'); p.className = 'hxe-pane'; body.append(p); panes[k] = p; }
     showTab(sum.isArchive ? 'members' : 'dis'); setStatus(sum.warn || ('Opened in ' + Math.round(window.__hmpExeOpenMs || 0) + ' ms.'));
     if (!sum.isArchive) setTimeout(() => { if (!closed) startStrings(''); }, 500);
+  }
+  // Java .class files: the class viewer (exe-java-view.mjs) builds its own tabs on the same worker and panes.
+  function buildJava() {
+    import('./exe-java-view.mjs').then(J => { if (!closed) J.mountJavaUi({ root, sum, file, ask, setStatus, sumEl, barEl, tabsEl, body, vlist, makeHexPane, esc, sizeStr, listeners, cleanup, goHexPane: () => hexPane }); }).catch(e => setStatus('The class viewer could not be loaded. The file is not changed.'));
   }
   function rawControls(btn) {
     const sel = document.createElement('select'); sel.title = 'Architecture used to disassemble this raw image'; sel.setAttribute('aria-label', 'Architecture');
@@ -100,7 +110,7 @@ export async function mountExeFile(file, container, { signal } = {}) {
   function showTab(k) {
     cur.tab = k; barEl.querySelectorAll('.dis-only').forEach(x => x.style.display = k === 'dis' ? 'contents' : 'none'); barEl.style.display = (k === 'dis' || barEl.querySelector(':scope > :not(.dis-only)')) ? '' : 'none'; for (const b of tabsEl.children) b.classList.toggle('on', b.dataset.tab === k); for (const p in panes) panes[p].classList.toggle('on', p === k);
     if (!shown.has(sum.fmtName + k + (sum.inArchive ? 'm' : '') + sum.size)) { shown.add(sum.fmtName + k + (sum.inArchive ? 'm' : '') + sum.size); }
-    if (!panes[k].dataset.built) { panes[k].dataset.built = '1'; ({ dis: buildDis, data: buildData, sec: buildSec, imp: buildImp, hdr: buildHdr, res: buildRes, members: buildMembers, asyms: buildAsyms })[k](panes[k]); }
+    if (!panes[k].dataset.built) { panes[k].dataset.built = '1'; if (isExtraTab(k)) extraBuild(k, panes[k], { ask, setStatus }); else ({ dis: buildDis, data: buildData, sec: buildSec, imp: buildImp, hdr: buildHdr, res: buildRes, members: buildMembers, asyms: buildAsyms })[k](panes[k]); }
     else if (k === 'dis' && disView) disView.relayout();
   }
   // ---------- Disassembly ----------
@@ -152,6 +162,7 @@ export async function mountExeFile(file, container, { signal } = {}) {
       const a = e.target.closest('a[data-go]'); if (a) { e.preventDefault(); goAddr(+a.dataset.go); return; }
       const r = e.target.closest('.hxe-r[data-n]'); if (r) { disView.setSel(+r.dataset.a); syncHex(+r.dataset.a, false, +r.dataset.n); }
     });
+    attachInsnHelp(dv, { status: st, arch: () => (sum && sum.archKey) || null, keys: true });
     const info = await ask('where', { addr: 0 }); regions = info.regions; const tot = regions.reduce((s, r) => s + (r[1] - r[0]), 0);
     function updSlider(a) { const sl = barEl.slider; if (!sl || !tot) return; let acc = 0; for (const r of regions) { if (a >= r[0] && a < r[1]) { sl.value = Math.round((acc + a - r[0]) / tot * 1000); return; } acc += r[1] - r[0]; } }
     if (barEl.slider) barEl.slider.oninput = () => { let t = barEl.slider.value / 1000 * tot, acc = 0; for (const r of regions) { if (t < acc + r[1] - r[0]) { showAt(Math.floor(r[0] + t - acc), false); return; } acc += r[1] - r[0]; } };
@@ -172,7 +183,7 @@ export async function mountExeFile(file, container, { signal } = {}) {
   function makeHexPane(host) {
     host.innerHTML = '<div class="hxe-r head hxh"><span class="o">file offset</span><span class="h">00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f</span><span class="t">text</span></div>'; const holder = document.createElement('div'); holder.style.cssText = 'flex:1;min-height:0;display:flex;flex-direction:column'; host.append(holder);
     let hl = null; const api = { pinned: false };
-    const vl = vlist(holder, { cls: 'hxh', total: 0, fetch: (f, c) => ask('hexFile', { from: f, rows: c }).then(r => r.rows), render: r => { let h = ''; for (let i = 0; i < 16; i++) { const o = r.o + i; const on = hl && o >= hl[0] && o < hl[0] + hl[1]; h += '<b data-o="' + o + '"' + (on ? ' class="hl"' : '') + '>' + (r.h.substr(i * 3, 2).trim() || '') + '</b>'; } return '<div class="hxe-r hxh"><span class="o">' + r.o.toString(16).padStart(8, '0') + '</span><span class="h">' + h + '</span><span class="t">' + esc(r.t) + '</span></div>'; }, onClick: async e => { const b = e.target.closest('b[data-o]'); if (!b) return; const o = +b.dataset.o; api.pinned = true; setTimeout(() => api.pinned = false, 800); const r = await ask('off2va', { off: o }); if (r.va != null) { goAddr(r.va); hl = [o, 1]; vl.refresh(); } } });
+    const vl = vlist(holder, { cls: 'hxh', total: 0, fetch: (f, c) => ask('hexFile', { from: f, rows: c }).then(r => r.rows), render: r => { let h = ''; for (let i = 0; i < 16; i++) { const o = r.o + i; const on = hl && o >= hl[0] && o < hl[0] + hl[1]; h += '<b data-o="' + o + '"' + (on ? ' class="hl"' : '') + '>' + (r.h.substr(i * 3, 2).trim() || '') + '</b>'; } return '<div class="hxe-r hxh"><span class="o">' + r.o.toString(16).padStart(8, '0') + '</span><span class="h">' + h + '</span><span class="t">' + esc(r.t) + '</span></div>'; }, onClick: async e => { const b = e.target.closest('b[data-o]'); if (!b) return; const o = +b.dataset.o; if (api.onPick) { api.onPick(o); return; } api.pinned = true; setTimeout(() => api.pinned = false, 800); const r = await ask('off2va', { off: o }); if (r.va != null) { goAddr(r.va); hl = [o, 1]; vl.refresh(); } } });
     vl.setTotal(Math.ceil(sum.size / 16) || 1);
     api.show = (off, n, soft) => { hl = [off, n]; const row = Math.floor(off / 16); const f = vl.first; if (!soft || row < f || row > f + 30) vl.goto(row, true); else vl.refresh(); };
     return api;
@@ -235,7 +246,7 @@ export async function mountExeFile(file, container, { signal } = {}) {
   }
   // ---------- Archive members ----------
   function buildMembers(p) {
-    p.innerHTML = '<div class="hxe-bar"><span class="chip mc"></span><span class="chip ms"></span></div><div class="mh" style="flex:1;min-height:0;display:flex;flex-direction:column"></div>'; const hold = p.querySelector('.mh'), mc = p.querySelector('.mc');
+    p.innerHTML = '<div class="hxe-bar"><span class="chip mc"></span><span class="chip ms"></span></div><div class="mh" style="flex:1;min-height:0;display:flex;flex-direction:column"></div>'; const hold = p.querySelector('.mh'), mc = p.querySelector('.mc'); hold.classList.add('hxw');
     let vl; const fmt = d => d ? new Date(d * 1000).toISOString().slice(0, 10) : '';
     vl = vlist(hold, { head: '<span style="width:360px;flex:none">Name</span><span style="width:90px;flex:none">Size</span><span style="width:90px;flex:none">Date</span><span style="width:110px;flex:none">Type</span><span>Details</span>', fetch: async (f, c) => { const r = await ask('members', { from: f, count: c }); if (r.total !== vl.n && r.total) { vl.setTotal(r.total); } mc.textContent = r.total.toLocaleString() + ' members' + (r.done ? '' : ' (indexing...)'); return r.rows; }, render: r => '<div class="hxe-r go" data-i="' + r.i + '"><span style="width:360px;flex:none;overflow:hidden" class="m">' + esc(r.name) + '</span><span style="width:90px;flex:none">' + r.size + '</span><span style="width:90px;flex:none">' + fmt(r.date) + '</span><span style="width:110px;flex:none">' + esc(r.kind) + '</span><span class="c">' + esc(r.detail) + '</span></div>', onClick: async e => { const r = e.target.closest('[data-i]'); if (!r) return; try { setStatus('Opening member...'); const x = await ask('openMember', { i: +r.dataset.i }); sum = x.sum; shown.clear(); build(); } catch (er) { setStatus(er.message); } } });
     vl.setTotal(1); const lis = m => { if (m.t === 'progress' && m.what === 'members') { vl.setTotal(m.n || 1); mc.textContent = m.n.toLocaleString() + ' members' + (m.done ? '' : ' (indexing...)'); prog.style.width = m.done ? '0' : '50%'; } }; listeners.add(lis);
@@ -243,7 +254,7 @@ export async function mountExeFile(file, container, { signal } = {}) {
   }
   function buildAsyms(p) {
     p.innerHTML = '<div class="hxe-bar"><span class="chip sc"></span></div><div class="mh" style="flex:1;min-height:0;display:flex;flex-direction:column"></div>'; const hold = p.querySelector('.mh'); let vl;
-    vl = vlist(hold, { head: '<span style="width:420px;flex:none">Symbol</span><span>Defined in member</span>', fetch: async (f, c) => { const r = await ask('archsyms', { from: f, count: c }); if (r.total !== vl.n) vl.setTotal(Math.max(1, r.total)); p.querySelector('.sc').textContent = r.total.toLocaleString() + ' symbols'; return r.rows; }, render: r => '<div class="hxe-r go" data-i="' + r.member + '"><span style="width:420px;flex:none;overflow:hidden" class="m">' + esc(r.name) + '</span><span class="c">' + esc(r.memberName) + '</span></div>', onClick: async e => { const r = e.target.closest('[data-i]'); if (!r || +r.dataset.i < 0) return; const x = await ask('openMember', { i: +r.dataset.i }); sum = x.sum; shown.clear(); build(); } });
+    vl = vlist(hold, { head: '<span style="width:420px;flex:none">Symbol</span><span>Defined in member</span>', fetch: async (f, c) => { const r = await ask('archsyms', { from: f, count: c }); if (r.total !== vl.n) vl.setTotal(Math.max(1, r.total)); p.querySelector('.sc').textContent = r.total.toLocaleString() + ' symbols'; return r.rows; }, render: r => '<div class="hxe-r go" data-i="' + r.member + '"><span style="width:420px;flex:none;overflow:hidden" class="m">' + esc(r.display || r.name) + '</span><span class="c">' + (r.display && r.display !== r.name ? 'raw ' + esc(r.name) + '   ' : '') + esc(r.memberName) + (r.note ? '   ; ' + esc(r.note) : '') + '</span></div>', onClick: async e => { const r = e.target.closest('[data-i]'); if (!r || +r.dataset.i < 0) return; const x = await ask('openMember', { i: +r.dataset.i }); sum = x.sum; shown.clear(); build(); } });
     ask('archsyms', { from: 0, count: 1 }).then(r => vl.setTotal(Math.max(1, r.total)));
   }
   // ---------- Save helpers (also used by the Save As dialog) ----------

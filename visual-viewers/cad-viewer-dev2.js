@@ -87,22 +87,65 @@ async function mountSvg(file,container){
  observer=new ResizeObserver(draw);observer.observe(canvas);fit();return cleanup;
  }catch(e){cleanup();throw cadError(e,'svg');}
 }
+// MF3VIEW: 3MF that cannot be shown in 3D still opens: friendly note, package listing, plate preview, G-code preview when present.
+async function mountThreeMfFallback(file,container,reason){
+ const box=document.createElement('div');box.dataset.hmpFallback='3mf';
+ box.style.cssText='position:absolute;inset:0;overflow:auto;padding:14px 16px;background:#f4f6f8;color:#1d2530;font:14px/1.45 system-ui,sans-serif';
+ const msg=document.createElement('p');msg.style.cssText='margin:0 0 8px;font-weight:600';msg.textContent=(reason&&reason.message)||'This 3MF file could not be shown in 3D.';
+ const note=document.createElement('p');note.style.cssText='margin:0 0 10px;color:#44505c';note.textContent='The contents of the file are listed below. A plate preview and G-code are shown when the file includes them.';
+ box.append(msg);container.append(box);
+ const urls=[];let gcodeOff=null;
+ const cleanupFallback=()=>{urls.forEach(u=>URL.revokeObjectURL(u));gcodeOff?.();box.remove();};
+ try{
+  const mod=await import(new URL('mesh-3mf.mjs',assets).href);
+  const info=await mod.inspectThreeMf(file);
+  if(info.ok){
+   box.append(note);
+   if(info.thumb){
+    const blob=await new Response(await mod.streamZipEntry(info.zip,info.thumb)).blob();const u=URL.createObjectURL(blob);urls.push(u);
+    const img=document.createElement('img');img.alt='Plate preview';img.src=u;img.style.cssText='display:block;max-width:100%;height:auto;border:1px solid #ccd;margin:0 0 10px';box.append(img);
+   }
+   if(info.gcode){
+    const b=document.createElement('button');b.type='button';b.textContent='Open the G-code preview';b.style.cssText='margin:0 0 12px;padding:4px 10px';
+    b.onclick=async()=>{try{const blob=await new Response(await mod.streamZipEntry(info.zip,info.gcode)).blob();const reg=globalThis.hmpVisualViewers?.get('gcode');if(!reg){b.textContent='G-code preview is not available in this page.';return;}
+     const gFile=new File([blob],'plate.gcode',{type:'text/plain'});box.remove();gcodeOff=await reg(gFile,container);}catch{b.textContent='The G-code preview could not be opened.';}};
+    box.append(b);
+   }
+   const list=document.createElement('ul');list.style.cssText='margin:0;padding-left:18px;font:12px/1.5 ui-monospace,monospace';
+   info.entries.slice(0,300).forEach(e=>{const li=document.createElement('li');li.textContent=e.name+'  ('+(e.size>=1048576?(e.size/1048576).toFixed(1)+' MB':Math.max(1,Math.round(e.size/1024))+' KB')+')';list.append(li);});
+   box.append(list);
+   if(info.entries.length>300){const more=document.createElement('p');more.textContent='and '+(info.entries.length-300)+' more files';box.append(more);}
+  }else{const p=document.createElement('p');p.textContent='The file could not be read as a 3MF package, so there is nothing else to show.';box.append(p);}
+ }catch{const p=document.createElement('p');p.textContent='The contents of this file could not be listed.';box.append(p);}
+ return cleanupFallback;
+}
+// G-code with no moves to draw (or a compressed/package file that cannot be drawn): the file is shown as text instead, never a dead end.
+async function gcodeAsText(file,wrap,container,stop){stop();
+ const {mountCodeFile}=await import(new URL('../code/viewer.mjs?v=202',assets).href),{gcodeSource}=await import(new URL('extra-geometry.mjs?v=202',assets).href);
+ const stem=file.name.replace(/\.[^.\\/]+$/,'')||file.name;let target=file;
+ if(wrap){const src=await gcodeSource(file,wrap);if(!(src.size<=64*1048576)){const e=Error('This G-code file has no moves that can be drawn, and it is too large to show as text.');e.hmpFriendly=true;throw e;}target=new File([await new Response(src.stream()).blob()],stem+'.gcode',{type:'text/plain'});}
+ else if(!/\.(gcode|gco|gc|g|nc|ngc|tap|cnc|mpf|ncc|cam|eia|min|anc)$/i.test(file.name))target=new File([file],stem+'.gcode',{type:file.type});
+ const close=await mountCodeFile(target,container,{});
+ const note=document.createElement('div');note.textContent='No moves to draw in this G-code file, so it is shown as text.';note.style.cssText='position:absolute;bottom:8px;left:10px;max-width:95%;pointer-events:none;background:#18212de6;color:white;padding:4px 8px;border-radius:4px;font:12px sans-serif;z-index:5';container.append(note);
+ return ()=>{note.remove();close?.();};
+}
 async function mountCad(file,container){
- const format=((/\.(dxf|dwg|stl|obj|off|ply|3mf|gcode|nc|ngc)$/i.exec(file.name))||[])[1]?.toLowerCase()||'cad';
+ const format=/\.(gcode|gco|gc|g|nc|ngc|tap|cnc|mpf|ufp|bgcode|ncc|cam|eia|min|anc)(\.gz)?$/i.test(file.name)?'gcode':(((/\.(dxf|dwg|stl|obj|off|ply|3mf)$/i.exec(file.name))||[])[1]?.toLowerCase()||'cad');
  if(location.protocol==='file:')throw Error('CAD files can only be opened when this page is served from a web address (http or https), not from a local file.');
  const {canvas,status}=makeSurface(container,file.name);
  let cacheName=null,worker,observer,off,closed=false,resolveReady,rejectReady,ready=false,seq=0,raf=0,mode=0,meta,renderer,doc,vt,view,objects=[],projected=[],limited=false,paused=false,pauseButton=null,userMoved=false,latestMeta=null,stats=null,graphicOff=null,depthRenderer=null;
  const libPromise=!['dxf','dwg'].includes(format)?Promise.resolve(null):import(moduleUrl.href);
  const cleanCache=()=>{if(cacheName){const name=cacheName;cacheName=null;navigator.storage?.getDirectory?.().then(r=>r.removeEntry(name,{recursive:true})).catch(()=>{});}};
- const cleanup=()=>{if(closed)return;closed=true;cleanCache();observer?.disconnect();off?.();cancelAnimationFrame(raf);pauseButton?.remove();graphicOff?.();depthRenderer?.close();if(worker){worker.postMessage({type:'close'});const w=worker;setTimeout(()=>w.terminate(),2000);}canvas.remove();status.remove();};
+ const cleanup=()=>{if(closed)return;closed=true;cleanCache();observer?.disconnect();off?.();cancelAnimationFrame(raf);pauseButton?.remove();graphicOff?.();depthRenderer?.close();if(worker){worker.postMessage({type:'close'});const w=worker;setTimeout(()=>w.terminate(),2000);}container.querySelector('[data-hmp-parts]')?.remove();canvas.remove();status.remove();};
  try{
  status.textContent=format==='dwg'?'Converting DWG locally…':'Indexing drawing…';
  const directDwg=format==='dwg'&&(globalThis.hmpForceDirectDwg===true||file.size>128*1024*1024||((navigator.deviceMemory||1)<=1&&file.size>8*1024*1024));
  if(directDwg)status.textContent='Opening DWG in bounded-memory partial geometry mode…';
+ let wrap=null;if(format==='gcode'){const h=new Uint8Array(await file.slice(0,4).arrayBuffer());if(h[0]===0x47&&h[1]===0x43&&h[2]===0x44&&h[3]===0x45){const e=Error('Binary G-code (.bgcode) is not supported yet. Export plain G-code from your slicer.');e.hmpFriendly=true;throw e;}if(h[0]===0x1f&&h[1]===0x8b)wrap='gzip';else if(h[0]===0x50&&h[1]===0x4b)wrap='zip';}
  const input=format==='dwg'&&!directDwg?await convertDwg(file):{file};cacheName=input.cacheName;
  if(!container.isConnected)throw Error('Viewer closed.');
  const lib=await libPromise;
- worker=new Worker(new URL(directDwg?'dwg-direct-worker.mjs':'paged-cad-worker.js',assets),{type:'module'});
+ worker=new Worker(new URL(directDwg?'dwg-direct-worker.mjs':'paged-cad-worker.js?v=202',assets),{type:'module'});
  const initial=new Promise((resolve,reject)=>{resolveReady=resolve;rejectReady=reject;});
  worker.onmessage=({data:m})=>{
   if(m.type==='closed'){worker.terminate();return;}
@@ -111,16 +154,34 @@ async function mountCad(file,container){
   if(m.type==='error'){if(!ready)rejectReady(cadError(Error(m.error),format));else status.textContent=cadStatus(m.error,format);return;}
   if(m.type==='progress'){status.textContent=m.text;return;}
   if(m.type==='ready'){resolveReady(m);return;}
-  if(m.type==='indexed'){latestMeta=m;if(ready){Object.assign(meta,m,{doc:meta.doc});canvas.dataset.cadCount=String(meta.total);if(pauseButton)pauseButton.hidden=!meta.indexing;if(!userMoved)fit();else query();info();}return;}
+  if(m.type==='indexed'){latestMeta=m;if(ready){Object.assign(meta,m,{doc:meta.doc});canvas.dataset.cadCount=String(meta.total);if(pauseButton)pauseButton.hidden=!meta.indexing;if(format==='3mf')partsPanel(meta);if(!userMoved)fit();else query();info();}return;}
   if(m.type==='frame'&&m.id===seq){limited=m.limited;stats=m;if(mode===2){doc.entities=m.entities;render2();}else{objects=m.objects;render3();}canvas.dataset.hmpSaveAsReady='true';info();}
  };
  worker.onerror=e=>{e.preventDefault();if(!ready)rejectReady(cadError(Error(e.message||'CAD worker could not start.'),format));else status.textContent=cadStatus(e.message||'CAD worker stopped.',format);};
- worker.postMessage({type:'open',format:directDwg?'dwg':format==='dwg'?'dxf':format,file:input.file,force3:!!input.solidInfo?.solidCount,solidGeometry:input.solidGeometry,solidInfo:input.solidInfo});
+ worker.postMessage({type:'open',format:directDwg?'dwg':format==='dwg'?'dxf':format,wrap,file:input.file,force3:!!input.solidInfo?.solidCount,solidGeometry:input.solidGeometry,solidInfo:input.solidInfo});
  meta=await initial;if(latestMeta)Object.assign(meta,latestMeta,{doc:meta.doc});cleanCache();ready=true;mode=meta.mode;
+ if(format==='gcode'&&!meta.total)return await gcodeAsText(file,wrap,container,cleanup);
  canvas.dataset.cadMode=String(mode);canvas.dataset.cadCount=String(meta.total);canvas.dataset.cadStorage=meta.disk?'OPFS':'Blob';
  const ctx=mode===3?canvas.getContext('2d',{alpha:false}):null;
  if(mode===3)depthRenderer=new HMPCadDepth.Renderer();
- function info(){status.textContent=`${format.toUpperCase()}${meta.partial?' · PARTIAL GEOMETRY PREVIEW (not full drawing)':mode===3?' · tessellated geometry preview':''} · ${mode}D · ${mode===2?doc.entities.length:(stats?.drawn??objects.length)} / ${meta.total} ${mode===2?'entities':'primitives'}${limited?' · detail budget':''}${mode===3&&stats?.occluded!==undefined?' · hidden '+stats.occluded+' · small '+stats.small+' · distance '+stats.distanceDropped+' · '+stats.minPx+' px':''}${meta.unsupported?(meta.partial&&directDwg?' · unrendered object records (incl. metadata): ':' · unsupported geometry: ')+meta.unsupported:''}${meta.solids?' · ACIS '+meta.decoded+'/'+meta.solids+' solids · faces '+meta.faces+'/'+meta.faceTotal:''}${meta.fittedFaces||meta.fittedEdges?' · stored ACIS fit: '+meta.fittedFaces+' faces / '+meta.fittedEdges+' edges · source fit tolerance '+meta.maxFitTolerance:''}${meta.unknownProfileFaces?' · ACIS profile fit tolerance unknown: '+meta.unknownProfileFaces+' faces':''}${meta.indexing?(paused?' · paused':' · indexing…'):''}${input.solidInfo?.solidCount?' · ACIS preview '+input.solidInfo.decoded+'/'+input.solidInfo.solidCount+' solids · faces '+input.solidInfo.faces+'/'+input.solidInfo.faceTotal:''}${input.solidInfo?.fittedFaces||input.solidInfo?.fittedEdges?' · stored ACIS fit: '+input.solidInfo.fittedFaces+' faces / '+input.solidInfo.fittedEdges+' edges · source fit tolerance '+input.solidInfo.maxFitTolerance:''}${input.solidInfo?.unknownProfileFaces?' · ACIS profile fit tolerance unknown: '+input.solidInfo.unknownProfileFaces+' faces':''} · ${meta.disk?'disk pages':'Blob pages'} · drag / wheel / double-click fit`;}
+  const partHidden=new Set();
+  function partsPanel(m){
+   const parts=(m?.parts||[]);let panel=container.querySelector('[data-hmp-parts]');
+   if(parts.length<2){panel?.remove();return;}
+   if(!panel){panel=document.createElement('div');panel.dataset.hmpParts='3mf';panel.style.cssText='position:absolute;top:8px;left:8px;z-index:4;max-width:46%;max-height:60%;overflow:auto;background:#18212dd9;color:#fff;padding:6px 9px;border-radius:4px;font:12px/1.45 system-ui,sans-serif';container.append(panel);}
+   panel.textContent='';const det=document.createElement('details');det.open=true;const head=document.createElement('summary');det.append(head);
+   const count=()=>{head.textContent='Parts ('+(parts.length-partHidden.size)+'/'+parts.length+')';};count();
+   for(const p of parts){
+    const row=document.createElement('label');row.style.cssText='display:flex;align-items:center;gap:6px;white-space:nowrap;cursor:pointer;padding:1px 0';
+    const cb=document.createElement('input');cb.type='checkbox';cb.checked=!partHidden.has(p.index);
+    const sw=document.createElement('span');sw.style.cssText='display:inline-block;flex:none;width:10px;height:10px;border-radius:2px;background:rgb('+p.color.join(',')+')';
+    const t=document.createElement('span');t.textContent=p.name+' ('+p.triangles.toLocaleString()+')';
+    cb.onchange=()=>{if(cb.checked)partHidden.delete(p.index);else partHidden.add(p.index);count();worker.postMessage({type:'parts',hidden:[...partHidden]});change();};
+    row.append(cb,sw,t);det.append(row);
+   }
+   panel.append(det);
+  }
+ function info(){status.textContent=`${format.toUpperCase()}${meta.partial?(format==='3mf'?' · Showing part of this model ('+meta.total.toLocaleString()+' triangles loaded)':' · PARTIAL GEOMETRY PREVIEW (not full drawing)'):mode===3&&format!=='gcode'?' · tessellated geometry preview':''} · ${mode}D · ${mode===2?doc.entities.length:(stats?.drawn??objects.length)} / ${meta.total} ${mode===2?'entities':'primitives'}${limited?' · detail budget':''}${mode===3&&stats?.occluded!==undefined?' · hidden '+stats.occluded+' · small '+stats.small+' · distance '+stats.distanceDropped+' · '+stats.minPx+' px':''}${meta.unsupported?(meta.partial&&directDwg?' · unrendered object records (incl. metadata): ':' · unsupported geometry: ')+meta.unsupported:''}${meta.solids?' · ACIS '+meta.decoded+'/'+meta.solids+' solids · faces '+meta.faces+'/'+meta.faceTotal:''}${meta.fittedFaces||meta.fittedEdges?' · stored ACIS fit: '+meta.fittedFaces+' faces / '+meta.fittedEdges+' edges · source fit tolerance '+meta.maxFitTolerance:''}${meta.unknownProfileFaces?' · ACIS profile fit tolerance unknown: '+meta.unknownProfileFaces+' faces':''}${meta.indexing?(paused?' · paused':' · indexing…'):''}${input.solidInfo?.solidCount?' · ACIS preview '+input.solidInfo.decoded+'/'+input.solidInfo.solidCount+' solids · faces '+input.solidInfo.faces+'/'+input.solidInfo.faceTotal:''}${input.solidInfo?.fittedFaces||input.solidInfo?.fittedEdges?' · stored ACIS fit: '+input.solidInfo.fittedFaces+' faces / '+input.solidInfo.fittedEdges+' edges · source fit tolerance '+input.solidInfo.maxFitTolerance:''}${input.solidInfo?.unknownProfileFaces?' · ACIS profile fit tolerance unknown: '+input.solidInfo.unknownProfileFaces+' faces':''}${meta.truncated?' · Preview: first '+meta.total.toLocaleString()+' moves (the rest of this file is not drawn)':''} · ${meta.disk?'disk pages':'Blob pages'} · drag / wheel / double-click fit`;}
  function render2(){renderer.updateSize();renderer.render(doc,vt,'dark',new Set([...doc.layers.keys(),...doc.entities.map(e=>e.layer)].filter(name=>!doc.layers.get(name)?.isOff&&!doc.layers.get(name)?.isFrozen)),-1);}
  function project(p){const d=sub(p,view.center);return [view.w/2+dot(d,view.right)*view.scale,view.h/2-dot(d,view.up)*view.scale,dot(d,view.forward)];}
  function render3(){
@@ -138,7 +199,7 @@ async function mountCad(file,container){
  function change(){++seq;if(mode===2){render2();canvas.dataset.hmpSaveAsReady='true';}else if(!stats?.bitmap){render3();canvas.dataset.hmpSaveAsReady='true';}else delete canvas.dataset.hmpSaveAsReady;cancelAnimationFrame(raf);raf=requestAnimationFrame(query);}
  function fit(){const {w,h}=size(canvas),b=meta.bounds;
   if(mode===2)vt=lib.fitToView(w,h,b[0],b[1],b[3],b[4]);
-  else{const center=b.slice(0,3).map((x,i)=>(x+b[i+3])/2),r=Math.hypot(...sub(b.slice(3),b.slice(0,3)))||1;const forward=norm([1,-1,1]),right=norm(cross([0,0,1],forward)),up=norm(cross(forward,right));view={center,forward,right,up,scale:.85*Math.min(w,h)/r,w,h};}
+  else{const center=b.slice(0,3).map((x,i)=>(x+b[i+3])/2),r=Math.hypot(...sub(b.slice(3),b.slice(0,3)))||1;const flat=format==='gcode'&&b[5]-b[2]<1e-6,forward=flat?[0,0,1]:norm([1,-1,1]),right=flat?[1,0,0]:norm(cross([0,0,1],forward)),up=flat?[0,1,0]:norm(cross(forward,right));view={center,forward,right,up,scale:.85*Math.min(w,h)/r,w,h};}
   change();
  }
  // Find the actual world-space hit point on a displayed segment or triangle.
@@ -155,8 +216,8 @@ async function mountCad(file,container){
   drag(dx,dy,pivot){userMoved=true;if(mode===2){vt.offsetX+=dx;vt.offsetY+=dy;}else if(pivot){const turn=(p,axis,a)=>rotate(p,axis,a);for(const [axis,ang] of [[view.up,-dx*.008],[view.right,-dy*.008]]){view.center=plus(pivot,turn(sub(view.center,pivot),axis,ang));view.right=norm(turn(view.right,axis,ang));view.up=norm(turn(view.up,axis,ang));view.forward=norm(turn(view.forward,axis,ang));}}else{view.center=plus(view.center,plus(mul(view.right,-dx/view.scale),mul(view.up,dy/view.scale)));}change();},
   zoom(p,f){userMoved=true;if(mode===2)vt=lib.zoomAtPoint(vt,p[0],p[1],f,1e-12,1e12);else{const old=view.scale,n=Math.max(1e-12,Math.min(1e12,old*f));const k=1/old-1/n;view.center=plus(view.center,plus(mul(view.right,(p[0]-view.w/2)*k),mul(view.up,-(p[1]-view.h/2)*k)));view.scale=n;}change();},fit});
  const graphicsChanged=()=>{if(mode===3)change();};window.addEventListener('hmp-cad-graphic-change',graphicsChanged);graphicOff=()=>window.removeEventListener('hmp-cad-graphic-change',graphicsChanged);
- if(directDwg){pauseButton=document.createElement('button');pauseButton.textContent='Pause indexing';pauseButton.hidden=!meta.indexing;pauseButton.style.cssText='position:absolute;right:8px;top:8px;z-index:4';container.append(pauseButton);pauseButton.onclick=()=>{paused=!paused;worker.postMessage({type:paused?'pause':'resume'});pauseButton.textContent=paused?'Resume indexing':'Pause indexing';info();};}observer=new ResizeObserver(change);observer.observe(canvas);fit();info();return cleanup;
- }catch(e){cleanup();throw cadError(e,format);}
+ if(directDwg){pauseButton=document.createElement('button');pauseButton.textContent='Pause indexing';pauseButton.hidden=!meta.indexing;pauseButton.style.cssText='position:absolute;right:8px;top:8px;z-index:4';container.append(pauseButton);pauseButton.onclick=()=>{paused=!paused;worker.postMessage({type:paused?'pause':'resume'});pauseButton.textContent=paused?'Resume indexing':'Pause indexing';info();};}if(format==='3mf')partsPanel(meta);observer=new ResizeObserver(change);observer.observe(canvas);fit();info();return cleanup;
+ }catch(e){cleanup();if(format==='3mf')return mountThreeMfFallback(file,container,cadError(e,format));throw cadError(e,format);}
 }
-registry.set('svg',mountSvg);for(const ext of ['stl','dxf','dwg','obj','off','ply','3mf','gcode','nc','ngc'])registry.set(ext,mountCad);
+registry.set('svg',mountSvg);for(const ext of ['stl','dxf','dwg','obj','off','ply','3mf','gcode','nc','ngc','gco','gc','g','tap','cnc','mpf','ncc','cam','eia','min','anc','ufp','bgcode'])registry.set(ext,mountCad);
 })();

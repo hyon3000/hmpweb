@@ -1,4 +1,4 @@
-import {languages} from './languages.mjs';
+import {languages} from './languages.mjs?v=202';
 export const initialState=()=>({block:0,quote:'',raw:'',rawTail:'',escape:false,lineComment:false,blockTail:'',regexAllowed:true});
 const identStart=c=>/[A-Za-z_$\u0080-\uffff]/.test(c||' '),identChar=c=>/[\w$\u0080-\uffff]/.test(c||' ');
 const cFamily=new Set(['c','cpp']);
@@ -17,6 +17,7 @@ export function lexLine(line,lang,prior=initialState(),continuation=false){
  while(i<line.length){let a=i,c=line[i];
   if(state.lineComment){add(a,line.length,'comment');i=line.length;break}
   if(state.block){block(a);continue}if(state.raw){raw(a);continue}if(state.quote){quoted(a);continue}
+  if(cfg.paren&&c==='('){const e=line.indexOf(')',i),end=e<0?line.length:e+1;add(a,end,'comment');i=end;continue}
   if((slash&&line.startsWith('//',i))||(hash&&c==='#')||(asm&&(c===';'||c==='#'))){add(a,line.length,'comment');i=line.length;state.lineComment=continuation;break}
   if(slash&&line.startsWith('/*',i)){state.block=1;i+=2;block(a);continue}
   if(cFamily.has(lang)&&c==='#'&&!line.slice(0,i).trim()){const m=/^#\s*[A-Za-z_]\w*/.exec(line.slice(i));if(m){i+=m[0].length;add(a,i,'keyword');continue}}

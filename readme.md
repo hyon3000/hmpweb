@@ -43,17 +43,19 @@ Files are recognized by extension. Other extensions in the same families may als
 | OpenDocument text | odt, ott, fodt | HMP page renderer | Viewer, partial; odt, ott: editing: text only |
 | Hangul | hwp, hwpx | rHWP renderer (WebAssembly); HWPX window for large files | Viewer, not original layout; hwpx: editing: text only; hwp: no editing |
 | CAD, 2D | dxf, dwg | DXF: CADView viewer. DWG: converted by a LibreDWG worker, or read directly when very large | Viewer |
-| 3D | stl | HMP 3D viewer; drag to rotate | Viewer |
+| 3D | stl, 3mf | HMP 3D viewer; drag to rotate. 3MF: every part of a project file (also Orca and Bambu Studio files) with a Parts list; a damaged 3MF still shows its contents | Viewer |
 | Vector | svg; ai, eps (legacy Illustrator, PostScript based) | HMP 2D viewer; paged for huge SVG. PDF-compatible AI opens through the PDF reader | Viewer |
 | KiCad and Gerber | kicad_sch, sch, kicad_pcb, kicad_sym, lib, gbr, ger, gtl, gbl, gts, gbs, gto, gbo, gm1, g2, g3, drl, xln | In-browser KiCad parser and viewer; symbol libraries load with a schematic | Viewer |
 | Shortcuts | lnk, desktop, directory, url, website, webloc, fileloc, library-ms, searchConnector-ms | HMP shortcut viewer (shows the target, opens it on request), Viewer | Viewer |
+| Rich Text | rtf | HMP RTF reader (text, tables, pictures) | Viewer |
 | Plain text and configuration | txt, text, log, nfo, readme, json, jsonl, xml, yaml/yml, toml, ini, cfg/conf, diff/patch, sql, tex, css, bat, ps1, dockerfile, make, gitignore and about 150 more | HMP text viewer: read in sequential bounded pages, no whole-file DOM; encoding detected (UTF-8, UTF-16, legacy code pages) | Viewer; editing: text only (section by section, any size) |
 | Tables as text | csv, tsv | HMP sheet grid: spreadsheet-style view with column letters and row numbers, windowed with a sparse row index (huge files stay flat in memory) | Viewer |
 | Markdown | md, markdown, mdown, mkd, mkdn | HMP Markdown reader (own CommonMark/GFM subset, DOM only; windowed above 5 MB); relative images and links resolve from the opened folder | Viewer |
 | HTML | html, htm, xhtml | Shown by the browser in a sandboxed iframe, like a normal page; not memory-bounded | Viewer |
 | Source code | py, js/mjs/ts/tsx, java, c/h/cpp/hpp, CUDA (cu/cuh), OpenCL (cl), cs, go, rs, php, kt, swift, rb, r, sh/bash/zsh, asm and more | HMP code viewer: windowed rendering with syntax highlighting, for very long files too | Viewer |
-| Executables | exe, dll, sys, ocx, scr, efi, so, elf, o, ko, axf, dylib, bundle, a, lib, hex, s19/srec, bin/rom/fw and extension-less ELF/Mach-O | HMP executable viewer: disassembly (x86 16/32/64, ARM, Thumb, AArch64, RISC-V, MIPS, PowerPC; AVR, PIC, 8051, Z80, 6502 for firmware), stored data and strings, sections, imports and exports, headers, archive members. The file is only displayed, never run. Windowed, so huge files open at once | Viewer |
-| Recognized, not rendered yet | rtf, otg, fodg | The file picker accepts them, but the current build has no renderer for them | None yet |
+| Executables | exe, dll, sys, ocx, scr, efi, so, elf, o, ko, axf, dylib, bundle, a, lib, hex, s19/srec, bin/rom/fw, wasm (WebAssembly), class (Java), pyc/pyo (Python bytecode) and extension-less ELF/Mach-O | HMP executable viewer: disassembly (x86 16/32/64, ARM, Thumb, AArch64, RISC-V, MIPS, PowerPC; AVR, PIC, 8051, Z80, 6502 for firmware), stored data and strings, sections, imports and exports, headers, archive members, Intel OMF objects and libraries (records, segments, symbols, fixups, modules and dictionary), import libraries (DLL, symbol, ordinal/hint and machine table), WebAssembly modules (types, imports and exports, functions with a Hex \| Code split, .wat listing), Python bytecode .pyc/.pyo (header with version and source time, code object tree with flags and constants, disassembly with jump targets and line numbers, names and strings, .txt listing), Java class files (constant pool, fields and methods, bytecode as a javap-style listing with a Hex \| Code split, attributes, .txt listing). Hover an instruction to see its format and a short description in the status line. The file is only displayed, never run. Windowed, so huge files open at once | Viewer |
+| OpenDocument drawings | odg, otg, fodg | HMP drawing renderer | Viewer, partial |
+| Recognized, not rendered yet | wps, wpd, xlsb, vsd, vsdx, pub | The file picker accepts them, but the current build has no renderer for them | None yet |
 
 ## Huge MIDI and Black MIDI
 
@@ -152,7 +154,7 @@ Long and huge audio and video are read in segments. Half-gigabyte, three-hour MK
 
 *STL files open in the interactive 3D viewer from the same playlist as media.*
 
-- **Viewers:** pages and sheets scroll; PDF and HWP also zoom. Drawings are not edited. Documents have **Edit text** (existing wording only, no layout or formatting tools): plain text, source code, HTML and Markdown (any size; only the section on screen is loaded), and DOCX/DOCM/DOTX, PPTX/PPSX/POTX, ODT/ODP and HWPX (paragraph list; Save As rewrites only the changed XML parts and copies the rest of the file unchanged; limit 24 MB of XML per part). Edits are kept in memory with Undo/Redo/Revert all and are saved with Save As to a new file; the original is never changed. PDF, DOC, PPT, HWP, RTF and WPS cannot be edited.
+- **Viewers:** pages and sheets scroll; PDF and HWP also zoom. Drawings are not edited. Documents have **Edit text** (existing wording only, no layout or formatting tools): plain text, source code, HTML and Markdown (any size; only the section on screen is loaded), and DOCX/DOCM/DOTX, PPTX/PPSX/POTX, ODT/ODP and HWPX (paragraph list; Save As rewrites only the changed XML parts and copies the rest of the file unchanged; limit 24 MB of XML per part). Edits are kept in memory with Undo/Redo/Revert all and are saved with Save As to a new file; the original is never changed. PDF, DOC, PPT, HWP, RTF and WPS cannot be edited. RTF files open in a formatted reader; Save As can write them as plain text (TXT).
 - **PDF:** PDF.js with scripting disabled. *Save original* keeps the file as it is.
 - **Office files:** rendered by HMP's own page, sheet and slide renderers. They are not Word, Excel, PowerPoint or LibreOffice, and the layout is approximate.
 - **Hangul (HWP, HWPX):** rHWP renders small files where possible. Layout is not original fidelity.
@@ -225,7 +227,7 @@ Requirements:
 - **Offline:** the first-run asset download makes offline use possible, but the page is not a fully verified offline app. Downloaded models stay in the browser cache.
 - **Memory:** the FFmpeg.wasm fallback is limited to 512 MiB. In-browser transcription is limited to 30 minutes of audio per run. Features that need decoded audio keep it in memory.
 - **Document fidelity:** layouts are approximate. Word, Excel, PowerPoint, OpenDocument and HWP files are shown with HMP's own renderers, not the original applications.
-- **Not rendered yet:** RTF, WPS/WPD, XLSB, ODG/OTG/FODG, VSD/VSDX and PUB are accepted by the file picker, but the current build has no renderer for them. Plain text, CSV/TSV, Markdown, HTML and source code files do open.
+- **Not rendered yet:** WPS/WPD, XLSB, VSD/VSDX and PUB are accepted by the file picker, but the current build has no renderer for them. Plain text, RTF, CSV/TSV, Markdown, HTML and source code files do open.
 - **LibreOffice engine:** the WebAssembly LibreOffice engine in `visual-viewers/vendor/office-wasm/` is not used by the current build. When it is enabled, it needs JSPI: Chrome or Edge 137+, or Firefox 153+.
 - **PSD and PSB:** saved composite only; layers are not composed.
 - **DWG:** conversion runs LibreDWG in a worker, which can be slow on big drawings.

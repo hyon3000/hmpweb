@@ -5,6 +5,9 @@ import { parsePE, peResources, peResourceText } from './exe-pe.mjs';
 import { parseMachO, machoSniff } from './exe-macho.mjs';
 import { parseAR, arSymbols, arMemberInfo, arSniff } from './exe-ar.mjs';
 import { sniffText, parseImageText, guessArch, rawModel } from './exe-raw.mjs';
+import { omfSniffLib, omfSniffObj, parseOMFLib, parseOMFObj, omfMemberInfo, omfSummary, omfHandle } from './exe-omf.mjs';
+import { implibProbe, implibHandle, undecorate } from './exe-implib.mjs';
+import { javaWanted, openJava, javaOp, javaListing, javaInfoRows } from './exe-java.mjs';
 import { prepare, makeCtx, decodeForward, decodeBefore, enrich, hexRows, scanStrings, sampleEntropy, vaToOff, funcAt, funcEnd } from './exe-decode.mjs';
 class Fold { constructor() { this.all = false; this.set = new Set(); this.except = new Set(); } has(v) { return this.all ? !this.except.has(v) : this.set.has(v); } get size() { return this.all ? 0 : this.set.size; } [Symbol.iterator]() { return this.all ? [][Symbol.iterator]() : this.set[Symbol.iterator](); } }
 let W = null, stack = [], strIdx = null, cancelFlag = { c: 0 }; const post = (m, t) => postMessage(m, t);
@@ -22,12 +25,18 @@ async function cortexSetup(M, keepBase, src) {
     M.info = M.info.map(x => x[0] === 'Base address' ? ['Base address', hex(base)] : x);
   } catch (e) { }
 }
+// Java .class files (JVMS 4): a read-only model; the bytecode is decoded only when a method is selected.
+function javaModel(J, src, name, size) { return { format: 'JAVA', fmtName: 'Java class file', isJava: true, J, archKey: null, bits: null, entry: 0, imageBase: 0, sections: [], exec: [], imports: [], exports: [], headers: [], info: javaInfoRows(J), fl: [], warn: J.damageText(), S: src, origSrc: src, fileName: name, fileSize: size, fat: null, members: null, isArchive: false }; }
 async function build(file, opts, name) {
   const src = new Src(file); const head = await src.read(0, 4096); let M = null;
-  if (await arSniff(src)) M = await parseAR(src, null);
+  if (javaWanted(head, name, file.size)) M = javaModel(await openJava(file, name), src, name, file.size);
+  else if (await arSniff(src)) { M = await parseAR(src, null); if (M) await implibProbe(src, M); }
   else if (head[0] === 0x7f && head[1] === 0x45 && head[2] === 0x4c && head[3] === 0x46) M = await parseELF(src);
   else if (await machoSniff(src)) M = await parseMachO(src, opts);
+  else if (await omfSniffLib(src, head)) M = await parseOMFLib(src);
+  else if (await omfSniffObj(src, head)) M = await parseOMFObj(src, name);
   else if (head[0] === 0x4d && head[1] === 0x5a) { M = await parsePE(src); }
+  else if (head[0] === 0 && head[1] === 0x61 && head[2] === 0x73 && head[3] === 0x6d) { M = await (await import('./exe-wasm.mjs')).parseWasm(src, name); }
   else {
     const tk = await sniffText(src);
     if (tk) { const r = await parseImageText(src, tk); if (r.error) { M = rawModel(src, 'x86_64', 0, { fmtName: 'Hex text file (shown as raw bytes)', note: r.error }); } else { const a = opts.arch && opts.arch !== 'auto' ? opts.arch : guessArch((await new Src(r.blob).read(0, 262144))).arch; M = rawModel(src, a, 0, { sections: r.sections, entry: r.entry != null ? r.entry : r.sections[0].va, auto: !(opts.arch && opts.arch !== 'auto'), fmtName: tk === 'ihex' ? 'Intel HEX image' : 'Motorola S-record image', note: r.bad ? r.bad + ' damaged lines were skipped.' : '' }); M.srcOverride = new Src(r.blob); M.hexKind = tk; M.rawChoice = true; M.archKey = a; } }
@@ -43,13 +52,13 @@ async function build(file, opts, name) {
     if (key === 'thumb') await cortexSetup(M, opts.base != null, src);
   }
   if (M.hexKind && M.archKey === 'thumb') await cortexSetup(M, true, src);
-  M.fileName = name; M.fileSize = file.size; M.S = M.srcOverride || src; M.origSrc = src;
-  if (!M.isArchive) { prepare(M); }
+  M.fileName = name; M.fileSize = file.size; M.S = M.srcOverride || M.S || src; M.origSrc = src;
+  if (!M.isArchive && !M.isJava && M.format !== 'WASM') { prepare(M); }
   return M;
 }
 function summary(M) {
   const sec = M.sections.map((s, i) => ({ i, name: s.name, va: s.va, vsize: s.vsize, off: s.off, fsize: s.fsize, r: s.r, w: s.w, x: s.x, nobits: s.nobits, kind: sectionKind(s), type: s.type, alloc: s.alloc !== false }));
-  return { format: M.format, fmtName: M.fmtName, archKey: M.archKey, archName: M.archKey ? ARCH[M.archKey].name : '(not supported)', bits: M.bits, entry: M.entry, imageBase: M.imageBase, size: M.fileSize, info: M.info, sections: sec, headers: M.headers, nImports: M.imports.length, nExports: M.exports.length, nFuncs: M.fcount || 0, isArchive: !!M.isArchive, rawChoice: !!M.rawChoice, warn: M.warn || '', hasRes: !!M.resourceDir, isObj: !!M.isObj, dotnet: !!M.dotnet, cortexM: !!M.cortexM, hexKind: M.hexKind || '', fat: M.fat ? M.fat.map((x, i) => ({ i, cpu: x.cpu, picked: i === M.fat.pick })) : null, timestamp: M.timestamp || 0, subsystem: M.subsystem || '', signed: !!M.signed, thin: !!M.thin, isCore: !!M.isCore, guess: M.guess ? { arch: M.guess.arch, confident: M.guess.confident } : null, firstExec: M.exec && M.exec[0] ? M.exec[0].va : null, inArchive: stack.length > 0 };
+  return { ...omfSummary(M), isJava: !!M.isJava, format: M.format, fmtName: M.fmtName, archKey: M.archKey, archName: M.archKey ? ARCH[M.archKey].name : (M.importLib ? 'Several machine types (see the Imports tab)' : '(not supported)'), bits: M.bits, entry: M.entry, imageBase: M.imageBase, size: M.fileSize, info: M.info, sections: sec, headers: M.headers, nImports: M.imports.length, nExports: M.exports.length, nFuncs: M.fcount || 0, isArchive: !!M.isArchive, rawChoice: !!M.rawChoice, warn: M.warn || '', hasRes: !!M.resourceDir, isObj: !!M.isObj, dotnet: !!M.dotnet, cortexM: !!M.cortexM, hexKind: M.hexKind || '', fat: M.fat ? M.fat.map((x, i) => ({ i, cpu: x.cpu, picked: i === M.fat.pick })) : null, timestamp: M.timestamp || 0, subsystem: M.subsystem || '', signed: !!M.signed, thin: !!M.thin, isCore: !!M.isCore, guess: M.guess ? { arch: M.guess.arch, confident: M.guess.confident } : null, firstExec: M.exec && M.exec[0] ? M.exec[0].va : null, inArchive: stack.length > 0 };
 }
 async function ensureCtx() { if (!W.ctx) W.ctx = await makeCtx(W.M, W.M.S); return W.ctx; }
 const lists = {};
@@ -83,8 +92,8 @@ async function handle(m) {
       case 'hexFile': { const rows = await hexRows(W.M.S, m.from * 16, m.rows, m.from * 16, false); reply({ ok: true, rows, total: Math.ceil(W.M.S.size / 16) }); break; }
       case 'entropy': { const s = W.M.sections[m.sec]; reply({ ok: true, v: await sampleEntropy(W.M.S, s) }); break; }
       case 'list': { const rows = listFor(m.what, m.q); reply({ ok: true, total: rows.length, rows: rows.slice(m.from, m.from + m.count).map(r => r) }); break; }
-      case 'members': { const mm = W.M.members; if (!W.M.done && m.scan) await W.M.scan(100); const out = []; for (let i = m.from; i < Math.min(mm.n, m.from + m.count); i++) { const inf = await arMemberInfo(W.M.origSrc, W.M, i); out.push({ i, name: mm.name[i], size: mm.size[i], date: mm.date[i], off: mm.dataOff[i], kind: inf.kind, detail: inf.detail }); } reply({ ok: true, total: mm.n, done: W.M.done, rows: out }); break; }
-      case 'archsyms': { const r = await arSymbols(W.M.origSrc, W.M, m.from, m.count); reply({ ok: true, ...r }); break; }
+      case 'members': { const mm = W.M.members; if (!W.M.done && m.scan) await W.M.scan(100); const out = []; for (let i = m.from; i < Math.min(mm.n, m.from + m.count); i++) { const inf = W.M.omfLib ? await omfMemberInfo(W.M.origSrc, W.M, i) : await arMemberInfo(W.M.origSrc, W.M, i); out.push({ i, name: mm.name[i], size: mm.size[i], date: mm.date[i], off: mm.dataOff[i], kind: inf.kind, detail: inf.detail }); } reply({ ok: true, total: mm.n, done: W.M.done, rows: out }); break; }
+      case 'archsyms': { const r = await arSymbols(W.M.origSrc, W.M, m.from, m.count); if (W.M.importLib) for (const x of r.rows) { const d = undecorate(x.name); x.note = d.note; x.display = d.display; } reply({ ok: true, ...r }); break; }
       case 'strscan': { cancelFlag = { c: 0 }; const my = cancelFlag; const r = await scanStrings(W.M.S, { filter: m.q || '', cap: 5e6 }, d => post(Object.assign({ id: 0 }, d)), () => my.c); strIdx = r; reply({ ok: true, n: r.n, capped: r.capped, cancelled: !!my.c }); break; }
       case 'strcancel': { cancelFlag.c = 1; reply({ ok: true }); break; }
       case 'strrows': { if (!strIdx) { reply({ ok: true, rows: [], total: 0 }); break; } const out = []; const S = W.M.S; for (let i = m.from; i < Math.min(strIdx.n, m.from + m.count); i++) { const l = strIdx.lens[i], wide = !!(l & 0x80000000), len = l & 0x7fffffff; const u = await S.read(strIdx.offs[i], Math.min(wide ? len * 2 : len, 400)); let t = ''; if (wide) for (let k = 0; k + 1 < u.length; k += 2) t += String.fromCharCode(u[k]); else for (let k = 0; k < u.length; k++) t += String.fromCharCode(u[k]); out.push({ off: strIdx.offs[i], t, wide, len }); } reply({ ok: true, rows: out, total: strIdx.n }); break; }
@@ -93,15 +102,19 @@ async function handle(m) {
       case 'find': { const M = W.M; const q = (m.q || '').trim(); const out = []; const lq = q.toLowerCase(); if (/^(0x)?[0-9a-f]+$/i.test(q)) { out.push({ va: parseInt(q.replace(/^0x/i, ''), 16), name: 'address' }); } for (const f of (M.fl || [])) { if (f.name.toLowerCase().includes(lq)) { out.push({ va: f.va, name: f.name }); if (out.length > 40) break; } } reply({ ok: true, rows: out }); break; }
       case 'resources': { const r = await peResources(W.M.S, W.M); reply({ ok: true, items: r.items }); break; }
       case 'restext': { reply({ ok: true, text: await peResourceText(W.M.S, W.M, m.item) }); break; }
-      case 'listing': { cancelFlag = { c: 0 }; const my = cancelFlag; await listing(m, my, id); break; }
+      case 'listing': { cancelFlag = { c: 0 }; const my = cancelFlag; if (W.M.isJava) await javaSave(my, id); else if (W.M.format === 'WASM') await (await import('./exe-wasm.mjs')).wasmListing(W.M, m, my, post, id); else await listing(m, my, id); break; }
+      case 'wasm': { reply(await (await import('./exe-wasm.mjs')).wasmRequest(W.M, m)); break; }
       case 'cancel': { cancelFlag.c = 1; reply({ ok: true }); break; }
-      case 'sizeEstimate': { const M = W.M; let bytes = 0; for (const s of M.exec) bytes += s.fsize; reply({ ok: true, codeBytes: bytes, estimate: bytes * 9 }); break; }
-      default: reply({ ok: false, err: 'unknown' });
+      case 'jclass': case 'jcp': case 'jmem': case 'jmethod': case 'jattrs': case 'jbsm': case 'jcount': case 'jrows': case 'jfold': case 'jlocate': case 'jgo': {
+        reply(await javaOp(W.M.J, m, pct => post({ id: 0, t: 'progress', what: 'jcount', pct }))); break; }
+      case 'sizeEstimate': { const M = W.M; if (M.isJava) { reply({ ok: true, codeBytes: M.fileSize, estimate: M.fileSize * 6 }); break; } let bytes = 0; for (const s of M.exec) bytes += s.fsize; reply({ ok: true, codeBytes: bytes, estimate: bytes * 9 }); break; }
+      default: { const r = (await omfHandle(m, W)) || (await implibHandle(m, W)); reply(r || { ok: false, err: 'unknown' }); }
     }
   } catch (e) { post({ id, ok: false, err: friendly(e), raw: String(e && e.stack || e) }); }
 }
 async function archIndex() { const M = W.M; try { let n = 0; while (!(await M.scan(120))) { post({ id: 0, t: 'progress', what: 'members', n: M.members.n, done: false }); await new Promise(r => setTimeout(r, 0)); if (W.M !== M) return; } post({ id: 0, t: 'progress', what: 'members', n: M.members.n, done: true }); } catch (e) { } }
 // objdump-style listing, streamed section by section in text chunks
+async function javaSave(my, id) { let total = 0; const ok = await javaListing(W.M.J, (t, pct) => { total += t.length; post({ id: 0, t: 'listChunk', text: t, pct }); }, () => my.c); post({ id, ok: true, total, cancelled: !ok }); }
 async function listing(m, my, id) {
   const ctx = await ensureCtx(); const M = W.M; const secs = m.sec != null ? [M.exec[m.sec]] : M.exec; const CH = 2048; let total = 0;
   post({ id: 0, t: 'listHead', text: '; HMP executable listing\n; file: ' + M.fileName + '\n; format: ' + M.fmtName + '\n; architecture: ' + (M.archKey ? ARCH[M.archKey].name : '?') + '\n; entry: ' + hex(M.entry) + '\n\n' });
