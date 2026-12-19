@@ -262,7 +262,7 @@ export async function mountHtmlFrame(file, container, { signal } = {}) {
         const h = () => { clearTimeout(t); res(container.hmpDocEdit || null); };
         container.addEventListener('hmp-html-de', h, { once: true });
     });
-    const htmlEditor = () => editorP ||= import('./html-edit.mjs?v=206').then(m => {
+    const htmlEditor = () => editorP ||= import('./html-edit.mjs?v=207').then(m => {
         const ed = m.createHtmlEditor({ getText: () => srcText, getDe, toast, post: msg => frame?.contentWindow?.postMessage(msg, '*') });
         container.hmpHtmlRefreshed = (k, a, b) => ed.refreshed(k, a, b);
         return ed;

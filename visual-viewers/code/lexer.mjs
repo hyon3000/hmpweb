@@ -1,4 +1,4 @@
-import {languages} from './languages.mjs?v=206';
+import {languages} from './languages.mjs?v=207';
 export const initialState=()=>({block:0,quote:'',raw:'',rawTail:'',escape:false,lineComment:false,blockTail:'',regexAllowed:true});
 const identStart=c=>/[A-Za-z_$\u0080-\uffff]/.test(c||' '),identChar=c=>/[\w$\u0080-\uffff]/.test(c||' ');
 const cFamily=new Set(['c','cpp']);

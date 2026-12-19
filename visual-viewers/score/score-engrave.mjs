@@ -629,7 +629,7 @@ export class Engraver {
     for (const r of recs) {
       const e = r.e, role = e.bs, headless = hasTab && !tabStems;
       const beamable = (e.k === 'n' || e.k === 'c') && e.d >= 8 && e.bm !== 0 && role !== 'n' && !r.nostem && !headless;
-      if (!beamable) { cur = null; continue; }
+      if (!beamable) { if (!(e.k === 'r' && cur && cur.explicit)) cur = null; continue; }
       if (role === 's' || !cur || (role === undefined && (cur.explicit || cur.bt !== bucket(r.t) || cur.cut || !!cur.tp !== !!e.tp || !!cur.gr !== !!e.gr || (cur.xst || 0) !== 0 && false))) { cur = { rs: [r], bt: bucket(r.t), tp: e.tp, gr: !!e.gr, explicit: role === 's' }; groups.push(cur); }
       else cur.rs.push(r);
       if (e.bm === 1) cur.cut = true;

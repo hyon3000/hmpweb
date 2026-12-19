@@ -2,7 +2,7 @@
 // a read-only backdrop with the coloured text sits under its (transparent) text. Only the visible lines are drawn, and
 // the per-line lexer state (stateIn[i]) is updated incrementally: only the edited lines are re-lexed, then following
 // lines until the state matches the old one again. Memory is one small state object per line of the edited section.
-import {lexLine,initialState} from './lexer.mjs?v=206';
+import {lexLine,initialState} from './lexer.mjs?v=207';
 const MAX_CHARS=1500000,LH=20;
 export const lightColors={keyword:'#1a4fd0',comment:'#4f7a3c',string:'#b0520f',number:'#8a6d00',bracket:'#444',plain:'#111'};
 export const darkColors={keyword:'#7c9cff',comment:'#7c9d78',string:'#e6a96e',number:'#bdae73',bracket:'#d1d8e6',plain:'#e0e5ee'};

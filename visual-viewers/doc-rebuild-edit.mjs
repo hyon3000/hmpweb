@@ -3,7 +3,7 @@
 // What the user sees is the normal viewer. A click finds the text line / paragraph under the pointer, fits an editable box exactly
 // over it (same place, font, size, colour) and the typed words go to the shared edit store (doc-edit.mjs, undo / redo).
 // Nothing is written until Save As: then the matching rebuild module writes a NEW file (rtf, hwpx, docx, pptx, pdf).
-// Where a click cannot be matched to a paragraph the plain paragraph list opens instead, so there is never a dead end.
+// A click is matched to the nearest paragraph on the page; where there is no text at all a small hint says so.
 // Memory: the module's document model (bounded by its own limits) + one box per edited paragraph on screen. Huge files never get here.
 const MODS = { rtf: './rebuild/rtf/rtf-rebuild.mjs', hwp: './rebuild/hwp/hwp-rebuild.mjs', doc: './rebuild/doc/doc-rebuild.mjs', ppt: './rebuild/ppt/ppt-rebuild.mjs', pdf: './rebuild/pdf/pdf-rebuild.mjs' };
 const WS = /[\s ​]/;
@@ -23,14 +23,14 @@ function css(doc) {
 export async function rebuildEditor(ctx) {
   const { file, kind, store, container, setStatus } = ctx;
   setStatus?.('Preparing text editing…');
-  const mod = await import(MODS[kind] + '?v=206');
+  const mod = await import(MODS[kind] + '?v=207');
   const tooBig = mod.tooBigNote || mod.VIEW_ONLY_NOTE || 'This document is too large to edit here, but you can still read it.';
   if (mod.limits?.maxBytes && file.size > mod.limits.maxBytes) throw Object.assign(new Error(tooBig), { friendly: true });
   let model;
   try { model = await mod.load(file, { signal: ctx.signal }); }
   catch (e) { console.debug('rebuild load failed', e); throw Object.assign(new Error(e?.code === 'too-big' ? tooBig : friendly(e)), { friendly: true }); }
   if (kind === 'pdf' && !model.editable) throw Object.assign(new Error(model.note || 'This PDF cannot be edited here, but you can still read it.'), { friendly: true });
-  // ---- paragraph list (ids are the module's stable ids) ----
+  // ---- paragraph list: the model's stable ids (no list editor is shown) ----
   const items = [];
   if (kind === 'pdf') { for (const pg of model.pages) for (const r of pg.runs) items.push({ pi: 0, id: r.id, page: pg.number, para: { i: r.id, text: r.orig, locked: false }, key: '0:' + r.id }); }
   else for (const p of mod.paragraphs(model)) items.push({ pi: 0, id: p.id, para: { i: p.id, text: p.text, locked: false }, key: '0:' + p.id });
@@ -195,6 +195,10 @@ export async function rebuildEditor(ctx) {
     let sv; try { sv = await svgLines(img); } catch { return null; }
     const ir = img.getBoundingClientRect(), k = ir.width / sv.W, sx = (h.x - ir.left) / k, sy = (h.y - ir.top) / k;
     let best = -1, bd = 1e9; sv.lines.forEach((l, i) => { if (sx >= l.x - 4 && sx <= l.end + 4) { const d = Math.abs(sy - (l.y - l.fs * 0.3)); if (d < bd && d < l.fs * 1.2) { bd = d; best = i; } } });
+    if (best < 0) { // between lines or beside a line: the nearest drawn line of this page
+      sv.lines.forEach((l, i) => { const dy = Math.abs(sy - (l.y - l.fs * 0.3)), dx = sx < l.x ? l.x - sx : sx > l.end ? sx - l.end : 0, d = dy * 3 + dx; if (dy < l.fs * 3 && d < bd) { bd = d; best = i; } });
+      if (best >= 0) { const l = sv.lines[best]; h = { ...h, x: ir.left + Math.min(l.end, Math.max(l.x, sx)) * k }; }
+    }
     if (best < 0) return null;
     const lines = sv.lines, pgNo = Number(host.dataset.page) || 1, ratio = pgNo ? (pgNo - 1) / Math.max(1, host.parentElement.children.length - 1) : 0;
     // several drawn lines make one wrapped paragraph: find the group that spells a whole paragraph
@@ -213,7 +217,17 @@ export async function rebuildEditor(ctx) {
   const FAMS = { serif: '"Times New Roman",Times,serif', sans: 'Helvetica,Arial,sans-serif', 'sans-serif': 'Helvetica,Arial,sans-serif', mono: '"Courier New",Courier,monospace', monospace: '"Courier New",Courier,monospace' };
   function fromPdf(h) {
     const f = h.frame; if (!f) return null;
-    const span = f.target?.closest?.('.textLayer span:not(.markedContent)') || f.doc.elementsFromPoint(f.x, f.y).find(e => e.matches?.('.textLayer span:not(.markedContent)')); if (!span) return null;
+    let span = f.target?.closest?.('.textLayer span:not(.markedContent)') || f.doc.elementsFromPoint(f.x, f.y).find(e => e.matches?.('.textLayer span:not(.markedContent)'));
+    if (!span) { // between lines or on a margin: the nearest drawn text item on that page
+      const pg = f.doc.elementsFromPoint(f.x, f.y).find(e => e.matches?.('.page')); let bd = 1e12;
+      for (const s of pg?.querySelectorAll('.textLayer span:not(.markedContent)') || []) {
+        if (!s.textContent.trim() || s.classList.contains('hmp-rb')) continue;
+        const r = s.getBoundingClientRect(), dy = f.y < r.top ? r.top - f.y : f.y > r.bottom ? f.y - r.bottom : 0, dx = f.x < r.left ? r.left - f.x : f.x > r.right ? f.x - r.right : 0, d = dy * 3 + dx;
+        if (dy <= Math.max(30, r.height * 2.5) && d < bd) { bd = d; span = s; }
+      }
+      if (span) { const r = span.getBoundingClientRect(); f.x = Math.min(r.right - 1, Math.max(r.left + 1, f.x)); f.y = (r.top + r.bottom) / 2; }
+    }
+    if (!span) return null;
     const page = span.closest('.page'), layer = span.closest('.textLayer'); if (!page || !layer) return null;
     const pn = Number(page.dataset.pageNumber); const runs = items.filter(it => it.page === pn); if (!runs.length) return null;
     const spans = [...layer.querySelectorAll('span:not(.markedContent)')].filter(s => s.textContent !== '' && !s.classList.contains('hmp-rb'));
@@ -226,9 +240,25 @@ export async function rebuildEditor(ctx) {
     return { forced: it, text: it.para.text, off, ratio: 0, u: { host: page, hostSel: `.page[data-page-number="${pn}"]`, root: f.doc, rect, fs: parseFloat(cs.fontSize) || 12, lh: rect.height, family: FAMS[run.family] || FAMS.sans, weight: run.bold ? 'bold' : 'normal', style: run.italic ? 'italic' : 'normal', colour: run.color || '#000', bg, multi: false } };
   }
 
-  // Open a box where the user clicked. h = hint from doc-implicit. Returns true when a box is open (false: use the paragraph list).
+  // Open a box where the user clicked. h = hint from doc-implicit. Returns true when a box is open (false: the caller shows a small hint).
+  // A click on blank paper between the lines (RTF / DOC / PPT): use the nearest drawn text of that page.
+  function nearNode(h) {
+    if (h.x == null || h.y == null) return h;
+    const host = document.elementsFromPoint(h.x, h.y).map(e => e.closest?.('.rtf-paper,[data-hmp-page]')).find(e => e && container.contains(e)); if (!host) return h;
+    const tw = document.createTreeWalker(host, NodeFilter.SHOW_TEXT); let best = null, bd = 1e12, n = 0;
+    for (let t = tw.nextNode(); t && n < 4000; t = tw.nextNode(), n++) {
+      if (!norm(t.data)) continue;
+      const r = document.createRange(); r.selectNodeContents(t); const rs = [...r.getClientRects()]; if (!rs.length) continue;
+      for (const q of rs) { const dy = h.y < q.top ? q.top - h.y : h.y > q.bottom ? h.y - q.bottom : 0, dx = h.x < q.left ? q.left - h.x : h.x > q.right ? h.x - q.right : 0, d = dy * 3 + dx; if (dy <= Math.max(40, q.height * 3) && d < bd) { bd = d; best = { t, q }; } }
+    }
+    if (!best) return h;
+    let off = h.x <= best.q.left ? 0 : best.t.length;
+    try { const cp = document.caretPositionFromPoint?.(Math.min(best.q.right - 1, Math.max(best.q.left + 1, h.x)), (best.q.top + best.q.bottom) / 2); if (cp && cp.offsetNode === best.t) off = cp.offset; } catch {}
+    return { ...h, node: best.t, nodeOff: off };
+  }
   async function locateAsync(h = {}) {
     let g = null;
+    if ((kind === 'rtf' || kind === 'doc' || kind === 'ppt') && !(h.node?.nodeType === 3 && container.contains(h.node))) h = nearNode(h);
     try { g = kind === 'rtf' ? fromRtf(h) : kind === 'doc' || kind === 'ppt' ? fromPlain(h) : kind === 'hwp' ? await fromHwp(h) : fromPdf(h); } catch (e) { console.debug('locate failed', e); }
     if (!g) return false;
     const m = g.forced ? { i: byKey.get(g.forced.key), q: 0 } : pick(g.text, g.ratio); if (!m) return false;

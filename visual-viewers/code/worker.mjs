@@ -1,5 +1,5 @@
-import {CodeReader} from './range-reader.mjs?v=206';
-import {findPair,findDeclaration} from './analysis.mjs?v=206';
+import {CodeReader} from './range-reader.mjs?v=207';
+import {findPair,findDeclaration} from './analysis.mjs?v=207';
 let reader,active=null,queue=null,running=false;
 async function pump(){if(running)return;running=true;try{while(queue){const m=queue;queue=null;const c=new AbortController();active={id:m.id,c};try{
  let result;if(m.type==='range')result=await reader.range(m.first,m.count,{signal:c.signal});

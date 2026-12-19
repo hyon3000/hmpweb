@@ -1,4 +1,4 @@
-// "Edit text": change the wording of existing text in documents. Loaded only when the user presses the button.
+// Click-to-edit: change the wording of existing text in documents, in place. Loaded on the first click or key.
 // The original file is never modified; edits live in a small in-memory overlay and Save As writes a NEW file.
 //  - plain text / source code / HTML / Markdown / JSON...: the file is cut into sections of 400 lines (sparse index,
 //    8 bytes per section); only the section on screen is read; edited sections are kept in the overlay.
@@ -16,14 +16,8 @@ let cssDone = false;
 function css() {
   if (cssDone) return; cssDone = true;
   const s = document.createElement('style');
-  s.textContent = '.hde-panel{position:absolute;inset:0;z-index:6;background:#fff;color:#111;display:flex;flex-direction:column;font:15px system-ui,sans-serif}'
-    + '.hde-panel[hidden]{display:none}.hde-head{flex:none;display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding:8px 10px;background:#eef3fa;border-bottom:1px solid #b9c7dc}'
-    + '.hde-head input[type=text],.hde-head input[type=number]{font:inherit;padding:4px 6px;min-width:0;max-width:160px}.hde-head button{font:inherit;padding:4px 10px;min-height:32px}'
-    + '.hde-hint{color:#345;font-size:13px;flex:1 1 220px}.hde-body{flex:1;min-height:0;overflow:auto;padding:10px 12px}'
-    + '.hde-part{margin:14px 0 4px;font-weight:600;color:#245;font-size:13px;text-transform:none}.hde-p{display:block;width:100%;box-sizing:border-box;font:16px/1.4 system-ui,sans-serif;border:1px solid #d5dbe5;border-left:4px solid #d5dbe5;border-radius:3px;padding:5px 8px;margin:0 0 6px;resize:none;overflow:hidden;color:#111;background:#fff}'
-    + '.hde-p.hde-edited{border-left-color:#1a6fd6;background:#f4f9ff}.hde-p[readonly]{background:#f3f3f3;color:#666}.hde-p:focus{outline:2px solid #1a6fd6;outline-offset:0}'
-    + '.hde-text{display:block;width:100%;height:100%;box-sizing:border-box;font:14px/1.45 ui-monospace,Menlo,Consolas,monospace;border:1px solid #c5ccd8;padding:8px;resize:none;white-space:pre;overflow:auto;color:#111;background:#fff}'
-    + '.hde-text[readonly]{background:#f3f3f3;color:#555}.hde-note{margin:6px 0;color:#7a4b00;font-size:13px}'
+  s.textContent = '.hde-text{position:absolute;z-index:6;display:block;box-sizing:border-box;font:14px/1.45 ui-monospace,Menlo,Consolas,monospace;border:0;border-top:1px solid #c5ccd8;padding:8px;margin:0;resize:none;white-space:pre;overflow:auto;color:#111;background:#fff;outline:none}'
+    + '.hde-text[hidden]{display:none}.hde-text[readonly]{background:#f3f3f3;color:#555}'
     + '.hmp-editbar{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding:5px 8px;background:#e9edf3;color:#111;font:14px system-ui,sans-serif;border-bottom:1px solid #b9c2d0}'
     + '.hmp-editbar button{font:inherit;padding:4px 10px;min-height:32px}.hmp-editbar [hidden]{display:none}.hmp-editbar button[aria-pressed=true]{background:#1a6fd6;color:#fff}'
     + '.hmp-editbar .hde-reason{color:#444;font-size:13px;flex:1 1 200px}@media (max-width:600px){.hmp-editbar button{min-height:40px}.hde-head button{min-height:40px}}';
@@ -94,79 +88,16 @@ async function openPackage(file, kind, setStatus) {
   return { dir, parts };
 }
 
-function mountParagraphs({ panel, head, body, pkg, store, onEdit }) {
+// The paragraph list used by in-place editing and by Save As (there is no separate list editor any more).
+function mountParagraphs({ pkg, store }) {
   const items = [];
   pkg.parts.forEach((part, pi) => part.paras.forEach(para => items.push({ pi, para, key: pi + ':' + para.i })));
-  const PAGE = 40; let page = 0, find = '';
-  const pages = Math.max(1, Math.ceil(items.length / PAGE));
-  const info = el('span'), go = el('input', { type: 'number', min: 1, max: pages, value: 1, 'aria-label': 'Page of text' }), q = el('input', { type: 'text', placeholder: 'Find text', 'aria-label': 'Find text' });
   const valueOf = it => { if (!store.edits.has(it.key)) return it.para.text; const v = store.edits.get(it.key); return typeof v === 'string' ? v : v?.gone ? '' : (v?.parts || [it.para.text]).join(' '); };
-  const sizeTa = ta => { ta.style.height = 'auto'; ta.style.height = (ta.scrollHeight + 2) + 'px'; };
-  function render(keepScroll) {
-    const frag = document.createDocumentFragment(), sc = body.scrollTop;
-    let lastPart = -1;
-    for (const it of items.slice(page * PAGE, page * PAGE + PAGE)) {
-      if (it.pi !== lastPart) { lastPart = it.pi; frag.append(el('div', { className: 'hde-part', textContent: pkg.parts[it.pi].title })); }
-      const ta = el('textarea', { className: 'hde-p', rows: 1, value: valueOf(it), spellcheck: false, readOnly: it.para.locked });
-      if (it.para.locked) ta.title = 'This paragraph has special content and cannot be changed here.';
-      ta.setAttribute('aria-label', pkg.parts[it.pi].title + ', paragraph ' + (items.indexOf(it) + 1));
-      ta.classList.toggle('hde-edited', store.edits.has(it.key));
-      ta.oninput = () => { const v = ta.value; store.typing(it.key, v === it.para.text ? undefined : v); ta.classList.toggle('hde-edited', v !== it.para.text); sizeTa(ta); };
-      ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); const all = [...body.querySelectorAll('textarea')]; all[all.indexOf(ta) + 1]?.focus(); } };
-      frag.append(ta);
-    }
-    body.replaceChildren(frag);
-    for (const ta of body.querySelectorAll('textarea')) sizeTa(ta);
-    body.scrollTop = keepScroll ? sc : 0;
-    info.textContent = `Page ${page + 1} of ${pages} · ${items.length.toLocaleString('en-US')} paragraphs`;
-    go.value = page + 1;
-  }
-  const show = n => { page = Math.min(pages - 1, Math.max(0, n)); render(false); };
-  go.onchange = () => show(go.valueAsNumber - 1);
-  q.onkeydown = e => {
-    if (e.key !== 'Enter') return; e.preventDefault();
-    const t = q.value.toLowerCase(); if (!t) return;
-    let start = find === t ? items.findIndex((_, i) => i > (q._at ?? -1) && valueOf(items[i]).toLowerCase().includes(t)) : items.findIndex(it => valueOf(it).toLowerCase().includes(t));
-    if (start < 0) start = items.findIndex(it => valueOf(it).toLowerCase().includes(t));
-    find = t; q._at = start;
-    if (start < 0) { info.textContent = 'No match found'; return; }
-    page = Math.floor(start / PAGE); render(false);
-    const ta = body.querySelectorAll('textarea')[start - page * PAGE]; ta?.scrollIntoView({ block: 'center' }); ta?.focus();
-  };
-  head.append(button('Previous', () => show(page - 1)), button('Next', () => show(page + 1)), go, info, q);
-  render(false);
-  // Put the caret in paragraph number `idx` (shows the right page first).
-  function focusItem(idx, caret, selLen = 0) {
-    idx = Math.min(items.length - 1, Math.max(0, idx)); const p = Math.floor(idx / PAGE);
-    if (p !== page) { page = p; render(false); }
-    const ta = body.querySelectorAll('textarea')[idx - page * PAGE]; if (!ta) return;
-    ta.focus({ preventScroll: true }); const c = Math.min(ta.value.length, Math.max(0, caret));
-    try { ta.setSelectionRange(c, Math.min(ta.value.length, c + selLen)); } catch {}
-    ta.scrollIntoView({ block: 'center' });
-  }
-  // Undo / redo: show the changed paragraph with the caret where the text differs.
-  function refreshAfter(u) {
-    if (!u || u.all || typeof u.key !== 'string') { render(true); return; }
-    const idx = items.findIndex(it => it.key === u.key); if (idx < 0) { render(true); return; }
-    const it = items[idx], now = valueOf(it), nb = u.before ?? it.para.text, na = u.after ?? it.para.text, other = nb === now ? na : nb;
-    page = -1; focusItem(idx, firstDiff(now, other));
-  }
-  // hint: { block, snippet, offset, sel, ratio } from the place that was clicked in the preview.
-  function locate(h = {}) {
-    const want = normText(h.block || h.snippet || ''); let idx = -1;
-    const near = Math.round((h.ratio ?? 0) * (items.length - 1));
-    if (want.length >= 2) { let best = 1e12; items.forEach((it, i) => { const v = normText(valueOf(it)); if (v && (v === want || v.includes(want) || (want.length > 40 && want.includes(v) && v.length > 8))) { const d = Math.abs(i - near); if (d < best) { best = d; idx = i; } } }); }
-    if (idx < 0) { idx = Math.max(0, Math.min(items.length - 1, near)); focusItem(idx, 0); return; }
-    const v = valueOf(items[idx]), key = (h.block || h.snippet || '').trim(); let at = key ? v.indexOf(key) : -1; if (at < 0) at = 0;
-    let c = at + Math.max(0, h.offset ?? 0); let sl = 0;
-    if (h.sel) { const j = v.indexOf(h.sel); if (j >= 0) { c = j; sl = h.sel.length; } }
-    focusItem(idx, c, sl);
-  }
-  return { refresh: u => (u === undefined ? render(true) : refreshAfter(u)), items, valueOf, locate, focusFirst: () => focusItem(0, 0) };
+  return { refresh: () => {}, items, valueOf, locate: () => false };
 }
 
 async function zipEditor(ctx) {
-  const { file, kind, setStatus, panel, head, body, store } = ctx;
+  const { file, kind, setStatus, store } = ctx;
   let pkg;
   try { pkg = await openPackage(file, kind, setStatus); }
   catch (e) {
@@ -174,12 +105,12 @@ async function zipEditor(ctx) {
     console.debug('doc-edit open failed', e); throw Object.assign(new Error(FRIENDLY), { friendly: true });
   }
   if (!pkg.parts.length) throw Object.assign(new Error('No editable text was found in this file.'), { friendly: true });
-  const ui = mountParagraphs({ panel, head, body, pkg, store });
+  const ui = mountParagraphs({ pkg, store });
   const textOf = () => { const lines = []; for (const it of ui.items) lines.push(ui.valueOf(it).replace(/\t/g, ' ')); return lines.join('\n') + '\n'; };
   return {
     refresh: ui.refresh, locate: ui.locate,
     overlayModel: { items: ui.items, store, scopeOf: (it, page) => (kind === 'pptx' ? (+/slide(\d+)\.xml$/.exec(pkg.parts[it.pi].name)?.[1] === page) : null) },
-    hint: 'Click in any text and type. Layout and pictures stay as they are; the preview shows the original until you save. Press Enter to jump to the next paragraph.',
+    hint: 'Click in any text and type. Layout and pictures stay as they are; the preview shows the original until you save.',
     async exportTo(format, onChunk, signal, onProgress) {
       if (format === 'txt') { await onChunk(new Blob([textOf()], { type: 'text/plain' })); return; }
       const rep = new Map(), enc = new TextEncoder();
@@ -220,20 +151,28 @@ async function buildIndex(file, enc, onProgress, signal) {
 }
 
 async function textEditor(ctx) {
-  const { file, setStatus, panel, head, body, store } = ctx;
+  const { file, setStatus, store } = ctx, attach = !!ctx.attach, host = ctx.container;
   setStatus?.('Preparing…');
   const enc = sniffEncoding(new Uint8Array(await file.slice(0, 65536).arrayBuffer()));
-  const progress = el('span', { className: 'hde-hint', textContent: 'Preparing… 0%' });
-  head.append(progress);
-  const idx = await buildIndex(file, enc, p => { progress.textContent = 'Preparing… ' + p + '%'; }, ctx.signal);
-  progress.remove();
+  const idx = await buildIndex(file, enc, p => setStatus?.('Preparing… ' + p + '%'), ctx.signal);
   const { offs } = idx, n = offs.length, end = k => k + 1 < n ? offs[k + 1] : file.size;
   const fileEol = idx.crlf ? '\r\n' : '\n';
   const dec = new TextDecoder(enc.encoding, { fatal: true, ignoreBOM: true });
   let cur = 0, ta = null, tracking = null;
-  const info = el('span'), go = el('input', { type: 'number', min: 1, value: 1, 'aria-label': 'Go to line' });
-  const note = el('div', { className: 'hde-note', hidden: true });
-  let editedChars = 0;
+  const ro = attach && typeof ResizeObserver === 'function' ? new ResizeObserver(() => fit()) : null;
+  ro?.observe(host);
+  // The typing surface sits exactly over the text area of the viewer (not over its toolbar), so you edit where you read.
+  const surfaceEl = () => host.querySelector('[data-hmp-edit-surface]') || host;
+  function fit() {
+    if (!attach || !ta) return;
+    const c = host.getBoundingClientRect(), r = surfaceEl().getBoundingClientRect();
+    ta.style.left = (r.left - c.left + host.scrollLeft) + 'px'; ta.style.top = (r.top - c.top + host.scrollTop) + 'px';
+    ta.style.width = r.width + 'px'; ta.style.height = r.height + 'px';
+  }
+  const backdropOf = t => { const b = t?.previousElementSibling; return b?.dataset?.hlBackdrop ? b : null; }; // the coloured text behind a code section
+  const hideSurface = () => { commit(); store.flush(); if (ta) { ta.hidden = true; const b = backdropOf(ta); if (b) b.style.display = 'none'; } };
+  const onBar = e => { if (ta && !ta.hidden && e.target !== ta && !e.target.closest?.('.hde-chip,.hde-toast') && e.target.closest?.('button,select,input,[role=slider]')) hideSurface(); };
+  if (attach) host.addEventListener('pointerdown', onBar, true);
   async function load(k) {
     const size = end(k) - offs[k];
     if (size > LIMITS.sectionBytes) return { locked: 'This part has very long lines and cannot be edited here.' };
@@ -252,7 +191,7 @@ async function textEditor(ctx) {
     const had = store.edits.get(k);
     if (v === sec.disp) { if (had) store.typing(k, undefined); }
     else {
-      if (!had && store.edits.size >= LIMITS.editedSections) { note.hidden = false; note.textContent = 'You have changed a lot of sections. Save them first, then continue in the new file.'; ta.value = sec.disp; return; }
+      if (!had && store.edits.size >= LIMITS.editedSections) { ctx.toast?.('You have changed a lot of sections. Save them first, then continue in the new file.'); ta.value = sec.disp; return; }
       store.typing(k, { text: v, endsNl: sec.endsNl, eol: sec.eol });
     }
   }
@@ -262,7 +201,8 @@ async function textEditor(ctx) {
     k = Math.min(n - 1, Math.max(0, k)); const my = ++token; cur = k;
     const had = store.edits.get(k), sec = await load(k);
     if (my !== token) return;
-    note.hidden = !sec.locked; note.textContent = sec.locked || '';
+    if (sec.locked) ctx.toast?.(sec.locked);
+    if (ta) { backdropOf(ta)?.remove(); ta.remove(); }
     ta = el('textarea', { className: 'hde-text', spellcheck: false, wrap: 'off' });
     ta.setAttribute('aria-label', 'Text, section ' + (k + 1));
     if (sec.locked) { ta.readOnly = true; ta.value = ''; tracking = null; }
@@ -271,21 +211,32 @@ async function textEditor(ctx) {
       tracking = { k, sec };
       ta.oninput = () => commit();
     }
-    body.replaceChildren(note, ta);
-    body.style.overflow = 'hidden'; body.style.display = 'flex'; body.style.flexDirection = 'column'; ta.style.flex = '1';
-    const a = k * LIMITS.lines + 1, b = (k + 1) * LIMITS.lines;
-    info.textContent = `Section ${(k + 1).toLocaleString('en-US')} of ${n.toLocaleString('en-US')} · original lines ${a.toLocaleString('en-US')}–${(sec.locked ? b : a + sec.disp.split('\n').length - 1).toLocaleString('en-US')}`;
-    go.value = a;
+    if (attach) {
+      host.append(ta); fit();
+      const mine = ta;
+      // Sections of 400 lines follow the reader invisibly: scrolling or arrow keys past either end load the neighbour.
+      const edge = dir => { if (my !== token || mine !== ta || (dir > 0 ? cur >= n - 1 : cur <= 0)) return false; show(cur + dir).then(() => { if (ta) { ta.scrollTop = dir > 0 ? 0 : ta.scrollHeight; } }); return true; };
+      ta.addEventListener('wheel', e => { if (e.deltaY > 0 && ta.scrollTop + ta.clientHeight >= ta.scrollHeight - 2) { if (edge(1)) e.preventDefault(); } else if (e.deltaY < 0 && ta.scrollTop <= 0) { if (edge(-1)) e.preventDefault(); } }, { passive: false });
+      ta.addEventListener('keydown', e => {
+        if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || ta.readOnly) return;
+        const v = ta.value, c = ta.selectionStart;
+        if ((e.key === 'ArrowDown' || e.key === 'PageDown') && v.indexOf('\n', c) < 0 && ta.selectionEnd === c) { if (edge(1)) { e.preventDefault(); caretTo(0); } }
+        else if ((e.key === 'ArrowUp' || e.key === 'PageUp') && v.lastIndexOf('\n', c - 1) < 0 && ta.selectionEnd === c) { if (edge(-1)) { e.preventDefault(); show(cur).then(() => caretTo(ta.value.length)); } }
+      });
+      ta.addEventListener('keydown', e => {
+        if (e.isComposing || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+        const key = e.key.toLowerCase();
+        if (key === 'z' && !e.shiftKey) { e.preventDefault(); ctx.undo?.(); } else if (key === 'y' || (key === 'z' && e.shiftKey)) { e.preventDefault(); ctx.redo?.(); }
+      });
+    }
   }
-  go.onchange = () => show(Math.floor((go.valueAsNumber - 1) / LIMITS.lines));
-  head.append(button('Previous', () => show(cur - 1)), button('Next', () => show(cur + 1)), go, info);
-  await show(0);
-  function caretTo(c, selLen = 0) {
-    if (!ta || ta.readOnly) return; ta.focus({ preventScroll: true });
+  if (!attach) await show(0);
+  function caretTo(c, selLen = 0, yOff) {
+    if (!ta || ta.readOnly) return; ta.hidden = false; fit(); ta.dispatchEvent(new Event('scroll')); ta.focus({ preventScroll: true });
     c = Math.min(ta.value.length, Math.max(0, c));
     try { ta.setSelectionRange(c, Math.min(ta.value.length, c + selLen)); } catch {}
     const ln = ta.value.slice(0, c).split('\n').length - 1, lh = parseFloat(getComputedStyle(ta).lineHeight) || 20;
-    ta.scrollTop = Math.max(0, ln * lh - ta.clientHeight / 2);
+    ta.scrollTop = Math.max(0, ln * lh - (yOff != null ? Math.min(yOff, ta.clientHeight - lh) : ta.clientHeight / 2));
   }
   // hint: { line (0-based original line, when the preview knows it), block, snippet, offset, sel, ratio }
   async function locate(h = {}) {
@@ -308,7 +259,7 @@ async function textEditor(ctx) {
     }
     if (c < 0) c = 0;
     let sl = 0; if (h.sel) { const j = v.indexOf(h.sel, Math.max(0, c - h.sel.length - 5)); if (j >= 0) { c = j; sl = h.sel.length; } }
-    caretTo(c, sl);
+    caretTo(c, sl, h.y != null && attach ? h.y - surfaceEl().getBoundingClientRect().top : undefined);
   }
   ctx.setTitleNote?.(`${enc.encoding.toUpperCase()}${enc.bom ? ' with BOM' : ''} · ${n.toLocaleString('en-US')} sections`);
   // The edited section is merged line by line with the original text: lines before and after the change keep their exact
@@ -328,6 +279,8 @@ async function textEditor(ctx) {
   };
   return {
     commit, locate,
+    get open() { return !!ta && !ta.hidden && ta.isConnected; },
+    destroy() { ro?.disconnect(); host.removeEventListener('pointerdown', onBar, true); if (ta) { backdropOf(ta)?.remove(); ta.remove(); } },
     refresh: async u => {
       const pk = cur, pv = ta?.value; tracking = null;
       if (!u || u.all || typeof u.key !== 'number') { await show(cur); ctx.container?.hmpHtmlRefreshed?.(cur, pk === cur ? pv : undefined, ta?.value); return; }
@@ -371,70 +324,58 @@ async function textEditor(ctx) {
 export async function startEditing(ctx) {
   // Markdown shown as a rendered page: edit right in the page (md-edit.mjs); other cases use the text editor below.
   if (ctx.mode === 'md') {
-    try { return await (await import('./md-edit.mjs?v=206')).startMdEditing(ctx, makeStore); }
+    try { return await (await import('./md-edit.mjs?v=207')).startMdEditing(ctx, makeStore); }
     catch (e) { if (!e?.fallback) throw e; ctx = { ...ctx, mode: 'text' }; }
   }
   css();
-  const panel = el('div', { className: 'hde-panel', role: 'region' }); panel.setAttribute('aria-label', 'Edit text');
-  const head = el('div', { className: 'hde-head' }), body = el('div', { className: 'hde-body' });
-  const hint = el('div', { className: 'hde-hint' });
-  head.append(hint); panel.append(head, body);
   if (getComputedStyle(ctx.container).position === 'static') ctx.container.style.position = 'relative';
-  ctx.container.append(panel);
   const store = makeStore(() => ctx.onChange?.());
   const abort = new AbortController();
+  const htmlFrame = ctx.mode === 'text' && /^x?html?$/i.test(ctx.ext || '') && !!ctx.container.querySelector('iframe');
   let impl;
   try {
-    const base = { ...ctx, panel, head, body, store, signal: abort.signal, setStatus: t => ctx.status?.(t) };
-    impl = ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=206')).rebuildEditor({ ...base, kind: ctx.kind, mountParagraphs }) : await zipEditor({ ...base, kind: ctx.mode });
-  } catch (e) { panel.remove(); abort.abort(); throw e; }
-  hint.textContent = impl.hint;
-  // Pages drawn as canvas + text layer: edit in place (doc-overlay.mjs). The list panel stays available as the Edit text button.
-  const htmlFrame = ctx.mode === 'text' && /^x?html?$/i.test(ctx.ext || '') && !!ctx.container.querySelector('iframe');
-  if (htmlFrame) panel.hidden = true; // the page itself is the editing surface (html-iframe.mjs + html-edit.mjs)
+    const base = { ...ctx, store, signal: abort.signal, setStatus: t => ctx.status?.(t), mountParagraphs, attach: ctx.mode === 'text' && !htmlFrame, undo: () => api.undo(), redo: () => api.redo() };
+    impl = ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=207')).rebuildEditor({ ...base, kind: ctx.kind }) : await zipEditor({ ...base, kind: ctx.mode });
+  } catch (e) { abort.abort(); throw e; }
+  // Editing is always in place: pages drawn as canvas + text layer get boxes over the drawn paragraphs (doc-overlay.mjs),
+  // rebuilt formats fit boxes over the drawn text, web pages are edited inside their own frame, plain text / code use a
+  // typing surface laid exactly over the viewer's text. There is no separate list or section editor.
   let ov = null; const wantOv = () => !!impl.overlayModel && !!ctx.container.querySelector('[data-hmp-page]');
   if (wantOv()) {
     try {
-      ov = (await import('./doc-overlay.mjs?v=206')).attachOverlay({ container: ctx.container, model: impl.overlayModel, ui: { toast: t => ctx.toast?.(t), undo: () => api.undo(), redo: () => api.redo(), onEdit: () => ctx.onChange?.() } });
-      panel.hidden = true;
+      ov = (await import('./doc-overlay.mjs?v=207')).attachOverlay({ container: ctx.container, model: impl.overlayModel, ui: { toast: t => ctx.toast?.(t), undo: () => api.undo(), redo: () => api.redo(), onEdit: () => ctx.onChange?.() } });
     } catch (e) { console.debug('in-place editing unavailable', e); ov = null; }
   }
   if (!ov && impl.makeOverlay) { // formats saved by rebuilding the file (RTF, HWP, DOC, PPT, PDF): boxes fitted over the drawn text
-    try { ov = impl.makeOverlay({ undo: () => api.undo(), redo: () => api.redo() }); panel.hidden = true; } catch (e) { console.debug('in-place editing unavailable', e); ov = null; }
+    try { ov = impl.makeOverlay({ undo: () => api.undo(), redo: () => api.redo() }); } catch (e) { console.debug('in-place editing unavailable', e); ov = null; }
   }
-  // Ctrl+Z / Ctrl+Y (also Ctrl+Shift+Z) act on the whole document's edit list, so they work across sections and pages.
-  panel.addEventListener('keydown', e => {
-    if (e.isComposing || !(e.ctrlKey || e.metaKey) || e.altKey) return;
-    const k = e.key.toLowerCase();
-    if (k === 'z' && !e.shiftKey) { e.preventDefault(); api.undo(); }
-    else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); api.redo(); }
-  });
+  const textSurface = ctx.mode === 'text' && !htmlFrame;
   const upperExt = (ctx.ext || '').toUpperCase();
   const api = {
     mode: ctx.mode, ext: ctx.ext,
-    get open() { return !panel.hidden; },
-    overlay: !!ov || htmlFrame,
+    get open() { return !!impl.open; },
+    overlay: true,
     splice: (...a) => impl.splice ? impl.splice(...a) : Promise.resolve(false),
-    show() { panel.hidden = false; impl.refresh(); },
-    // Start editing where the user clicked. In-place when the page has a text layer; otherwise (or when the click cannot be
-    // matched to a paragraph) the list editor opens, so there is never a dead end.
-    begin() { if (!ov && !htmlFrame) api.show(); },
+    // Nothing to open: the first click or key puts the caret where you clicked (see locate).
+    begin() {},
+    // Start editing where the user clicked. A click that hits no paragraph exactly goes to the nearest one; if there is no text
+    // there at all, a small hint says so (never a dead end, never a separate editor).
     async locate(h) {
       if (htmlFrame) return;
-      if (ov) { if (await ov.locate(h)) return; panel.hidden = false; impl.refresh(); }
-      return impl.locate?.(h);
+      if (ov) { if (await ov.locate(h)) return; ctx.toast?.('Click on text to edit it'); return; }
+      if (textSurface) return impl.locate?.(h);
+      ctx.toast?.('Click on text to edit it');
     },
-    hide() { api.flush(); panel.hidden = true; ov?.refresh(); },
     flush() { if (impl.commit) impl.commit(); store.flush(); },
     dirty: () => store.dirty() && store.size > 0,
     count: () => store.size, canUndo: () => store.canUndo(), canRedo: () => store.canRedo(),
-    undo() { const u = store.undo(); if (u) { if (!panel.hidden || htmlFrame) impl.refresh(u); ov?.refresh(u); } }, redo() { const u = store.redo(); if (u) { if (!panel.hidden || htmlFrame) impl.refresh(u); ov?.refresh(u); } },
-    revert() { store.revertAll(); if (!panel.hidden || htmlFrame) impl.refresh(); ov?.refresh(); },
+    undo() { const u = store.undo(); if (u) { if (textSurface || htmlFrame) impl.refresh(u); ov?.refresh(u); } }, redo() { const u = store.redo(); if (u) { if (textSurface || htmlFrame) impl.refresh(u); ov?.refresh(u); } },
+    revert() { store.revertAll(); if (textSurface || htmlFrame) impl.refresh(); ov?.refresh(); },
     rebuildNote: impl.note || '',
     formats: () => (impl.outputExt ? [{ value: impl.outputExt, label: 'Save as ' + impl.outputExt.toUpperCase() + ' (new file)' }] : [{ value: '__same__', label: 'Save as ' + upperExt }]).concat(impl.canTxt ? [{ value: 'txt', label: 'Save as TXT (text only)' }] : []),
     async exportTo({ format, onChunk, signal, onProgress }) { api.flush(); await impl.exportTo(format === 'txt' ? 'txt' : 'same', onChunk, signal, onProgress); },
     markSaved: () => store.markSaved(),
-    destroy() { ov?.destroy(); impl.destroy?.(); abort.abort(); panel.remove(); },
+    destroy() { ov?.destroy(); impl.destroy?.(); abort.abort(); },
   };
   return api;
 }

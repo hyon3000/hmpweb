@@ -1,11 +1,11 @@
 // Click-to-edit for documents: no "Edit" button needed. Clicking in the text (or typing after selecting some text)
-// opens the text editor (doc-edit.mjs) with the caret where you clicked. Edits are tracked by doc-edit.mjs; this module only
+// puts the caret where you clicked, right in the text (doc-edit.mjs). There is no separate editor window. Edits are tracked by doc-edit.mjs; this module only
 //  - starts editing on the first click / key / paste,
 //  - shows a small "Edited — Save as…" chip while there are unsaved edits,
 //  - maps Ctrl+S to the Save As dialog,
 //  - says in one friendly line when a file cannot be edited (huge / older file type).
 // Loaded after a document is shown; it holds a few listeners and nothing that grows with the file.
-const FIELD = 'button,a,input,select,textarea,summary,label,[role=button],[role=slider],[role=menuitem],[role=tab],[contenteditable=""],[contenteditable=true],.hmp-editbar,.hde-panel,.hde-chip,.hde-toast';
+const FIELD = 'button,a,input,select,textarea,summary,label,[role=button],[role=slider],[role=menuitem],[role=tab],[contenteditable=""],[contenteditable=true],.hmp-editbar,.hde-chip,.hde-toast';
 const MODAL = 'dialog[open]:not(#playlist):not(.hmp-offline-banner)'; // the playlist is a side panel, not a modal window
 const BLOCKS = 'p,li,h1,h2,h3,h4,h5,h6,td,th,div,pre,blockquote,dd,dt,figcaption,article,section';
 
@@ -83,8 +83,6 @@ export function attachImplicit({ session, begin, getEdit, saveAs, blocked }) {
     if (!live() || e.button !== 0 || blocked()) return;
     if (e.target.closest?.(FIELD)) return;
     const s = getSelection(); if (s && !s.isCollapsed) return; // dragging to select text (for copying) must keep working
-    if (session.docEdit?.open) return;
-    if (session.implicitOff) return;
     const info = session.editInfo;
     if (info?.no) { if (!noteShown) { noteShown = true; note(info.no); } return; }
     await startWith(hintAt(e.clientX, e.clientY, e.target));
@@ -94,9 +92,9 @@ export function attachImplicit({ session, begin, getEdit, saveAs, blocked }) {
   // The PDF reader lives in a same-origin frame, so its clicks never reach this container: listen inside the frame (PDF only).
   const hooked = new WeakSet();
   const frameClick = async e => {
-    if (!live() || e.button !== 0 || blocked() || session.implicitOff) return;
+    if (!live() || e.button !== 0 || blocked()) return;
     const d = e.target.ownerDocument, t = e.target;
-    if (t.closest?.('button,a,input,select,textarea,[contenteditable=true],.hmp-rb') || !t.closest?.('.textLayer')) return;
+    if (t.closest?.('button,a,input,select,textarea,[contenteditable=true],.hmp-rb') || !t.closest?.('.textLayer,.page')) return;
     const sel = d.getSelection(); if (sel && !sel.isCollapsed) return;
     if ((d.defaultView?.PDFViewerApplication?.pdfViewer?.annotationEditorMode ?? 0) > 0) return;
     if (session.editInfo?.no) { if (!noteShown) { noteShown = true; note(session.editInfo.no); } return; }
@@ -109,7 +107,7 @@ export function attachImplicit({ session, begin, getEdit, saveAs, blocked }) {
   }, 500) : 0;
 
   const armed = () => {
-    if (!live() || session.implicitOff || session.editInfo?.no || blocked() || session.docEdit?.open && !starting) return false;
+    if (!live() || session.editInfo?.no || blocked()) return false;
     if (document.querySelector(MODAL)) return false;
     const a = document.activeElement; if (isField(a)) return false;
     const s = getSelection();
@@ -126,6 +124,11 @@ export function attachImplicit({ session, begin, getEdit, saveAs, blocked }) {
       if (de.dirty()) saveAs(); else note('Nothing to save yet. Click in the text and type to make a change.');
       return;
     }
+    if (mod && !e.altKey && !e.isComposing && !isField(document.activeElement) && !document.querySelector(MODAL)) { // undo / redo also work when no text box has the focus (for example right after an undo)
+      const k = e.key.toLowerCase(), de = session.docEdit;
+      if (de && k === 'z' && !e.shiftKey && de.canUndo()) { e.preventDefault(); e.stopImmediatePropagation(); de.undo(); return; }
+      if (de && (k === 'y' || (k === 'z' && e.shiftKey)) && de.canRedo()) { e.preventDefault(); e.stopImmediatePropagation(); de.redo(); return; }
+    }
     if (e.isComposing || e.key === 'Process' || mod || e.altKey) return;
     let item = null;
     if (e.key.length === 1) item = { t: 'ins', s: e.key }; else if (e.key === 'Backspace') item = { t: 'del' }; else if (e.key === 'Delete') item = { t: 'fdel' };
@@ -140,7 +143,7 @@ export function attachImplicit({ session, begin, getEdit, saveAs, blocked }) {
   };
   document.addEventListener('keydown', onKey, true);
   const onPaste = async e => {
-    if (!armed() || session.docEdit?.open) return;
+    if (!armed()) return;
     const t = e.clipboardData?.getData('text/plain'); if (!t) return;
     e.preventDefault(); buf.push({ t: 'ins', s: t });
     await startWith(hintAt(null, null, getSelection()?.anchorNode?.parentElement));
@@ -150,7 +153,7 @@ export function attachImplicit({ session, begin, getEdit, saveAs, blocked }) {
 
   // Web pages: the page lives in a frame, so it reports its own clicks, typing and undo keys (html-iframe.mjs).
   const onHtmlBegin = async () => {
-    if (!live() || session.implicitOff || blocked()) return;
+    if (!live() || blocked()) return;
     if (session.editInfo?.no) { if (!noteShown) { noteShown = true; note(session.editInfo.no); } return; }
     const de = await startWith({ ratio: 0 });
     if (de) { c.hmpDocEdit = de; c.dispatchEvent(new CustomEvent('hmp-html-de')); }
