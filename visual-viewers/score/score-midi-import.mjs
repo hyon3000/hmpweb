@@ -373,3 +373,92 @@ function valueParts(L, pos, beat) {
   const out = []; let rem = L; while (rem >= 60) { const v = VALS.find(x => x[0] <= rem && x[2] === 0); out.push({ d: v[1], dt: 0, t: v[0] }); rem -= v[0]; }
   return out;
 }
+
+// ---- Save As from the sheet: the measures the Sheet view shows (rhythm, tuplets, voices, ties, beam groups, stem directions)
+// are written as they are. `sx` is the plain data the sheet worker returns with the exportScore option (see scoreExportMeasure in
+// index_dev.html). The MIDI file only supplies staff details (instrument, volume, pan, drum names) and the title.
+const SHEET_DUR = { 64: [1, 0], 48: [2, 1], 32: [2, 0], 24: [4, 1], 16: [4, 0], 12: [8, 1], 8: [8, 0], 6: [16, 1], 4: [16, 0], 3: [32, 1], 2: [32, 0], 1: [64, 0] };
+const SHEET_ART = { staccato: ['stac'], portato: ['ten', 'stac'] };
+export function sheetToScore(sx, bytes, name = 'Imported', opts = {}) {
+  const maxM = opts.maxMeasures || 5000, truncated = sx.measures.length > maxM, src = sx.measures.slice(0, maxM);
+  if (!src.length || !sx.defs.length) throw Object.assign(new Error('empty'), { friendly: true, empty: true });
+  let base = null; try { base = midiToScore(bytes, name, { maxMeasures: 1 }); } catch { base = null; }
+  const used = sx.defs.map(() => new Set());
+  src.forEach(m => m.staves.forEach((s, i) => s.chords.forEach(c => c.ks.forEach(k => used[i].add(k)))));
+  const staves = [], seen = new Map();
+  sx.defs.forEach((d, i) => {
+    const perc = d.clef === 'perc', b = base && base.staves.filter(s => s.ch === d.ch);
+    const t = (b && (perc ? b.find(s => s.kind === 'perc') : b.find(s => s.kind !== 'perc'))) || null;
+    const n = (seen.get(d.ch) || 0) + 1; seen.set(d.ch, n);
+    const clef = perc ? 'p' : d.clef === 'bass' ? 'f' : 'g';
+    const stf = defaultStaff(i, { name: (t && t.name) || (perc ? 'Drums' : 'Track ' + (i + 1)), clef, prog: t ? t.prog : 0, ch: d.ch });
+    if (t) { for (const k of ['vol', 'pan', 'rev', 'cho']) if (t[k] != null) stf[k] = t[k]; }
+    if (perc) { stf.kind = 'perc'; const have = t && t.perc && t.perc.map; stf.perc = (have && [...used[i]].every(k => Object.values(have).some(v => v.midi === k))) ? t.perc : { map: drumMap([...used[i]]), lines: 5 }; }
+    staves.push(stf);
+  });
+  for (let i = 0; i + 1 < staves.length; i++) if (sx.defs[i].ch === sx.defs[i + 1].ch && sx.defs[i].clef === 'treble' && sx.defs[i + 1].clef === 'bass') staves[i].brace = 1;
+  const measures = src.map((m, i) => newMeasure(i, staves.length));
+  let prev = null, approx = 0, tuplets = false;
+  src.forEach((m, mi) => {
+    const out = measures[mi], ts = [m.num, m.den], u = 60 / m.scale, cap = capacity(ts), beat = (ts[1] === 8 && ts[0] % 3 === 0 && ts[0] >= 6) ? WIN * 3 / 2 : WIN * 4 / ts[1];
+    if (!prev || prev.num !== m.num || prev.den !== m.den) out.ts = ts;
+    if (!prev || prev.key !== m.key || prev.minor !== m.minor) { out.ks = m.key; if (m.minor) out.km = 'minor'; }
+    if (!prev || Math.abs(prev.tempo - m.tempo) >= 0.5) out.tmp = Math.round(m.tempo * 100) / 100;
+    prev = m;
+    m.staves.forEach((s, si) => {
+      const stf = staves[si], perc = stf.kind === 'perc', ks = m.key;
+      const nv = Math.min(8, Math.max(1, ...s.chords.map(c => (c.lane || 0) + 1)));
+      const dyns = (s.dyn || []).slice().sort((a, b) => a.at - b.at), allAt = s.chords.slice().sort((a, b) => a.at - b.at);
+      const dynOf = new Map(); for (const d of dyns) { const c = allAt.find(x => x.at >= d.at); if (c && !dynOf.has(c)) dynOf.set(c, d.text); }
+      const sv = out.v[si]; while (sv.length < nv) sv.push([]);
+      for (let vi = 0; vi < nv; vi++) {
+        const items = s.chords.filter(c => Math.min(7, c.lane || 0) === vi).map(c => ({ c, at: c.at })).concat(vi === 0 ? s.rests.map(r => ({ r, at: r.at })) : []);
+        items.sort((a, b) => a.at - b.at || (a.r ? -1 : 1));
+        const voice = sv[vi]; let pos = 0;
+        const fill = (to) => { if (to - pos < 30) { pos = to; return; } for (const pt of decompose(pos, to, ts, cap, false)) { const ob = { k: 'r', d: pt.d, ...(pt.dt ? { dt: pt.dt } : {}) }; if (pt.tp) { ob.tp = pt.tp; tuplets = true; } if (vi > 0) ob.ghostr = 1; voice.push(ob); } pos = to; };
+        items.forEach((it, idx) => {
+          const st = Math.round(it.at * u), src = it.c || it.r, w = src.w;
+          if (it.r && it.r.full) { if (pos === 0) { voice.push({ k: 'r', d: 1, full: 1 }); pos = cap; } return; }
+          const dv = SHEET_DUR[w]; if (!dv || pos >= cap) return;
+          if (it.r && st < pos) return; // a rest the previous note's drawn value already covers: the gap is filled below if anything is left
+          let next = cap; for (let j = idx + 1; j < items.length; j++) if (items[j].at > it.at && (!it.c || items[j].c)) { next = Math.min(cap, Math.round(items[j].at * u)); break; }
+          if (st > pos + 1) fill(Math.min(st, cap));
+          const at0 = Math.max(st, pos), tr = src.tr, len = Math.round(w * (tr ? 40 : 60)), slot = next - at0;
+          if (slot <= 0) return;
+          // the drawn value as the sheet shows it; if that value is longer than the room before the next onset (the sheet rounds
+          // long notes up), the room is split into ordinary values instead, so the timing of the measure stays exact
+          const left = slot - len, split = left < -1 || (left > 1 && left < 60), parts = split ? decompose(at0, at0 + slot, ts, cap, false) : [{ d: dv[0], dt: dv[1], tp: tr ? [3, 2] : null }];
+          if (!parts.length) return;
+          const c = it.c, order = c ? c.ks.map((k, j) => j).sort((a, b) => c.ks[b] - c.ks[a]) : null, ps = c ? order.map(j => perc ? percPitch(stf, c.ks[j]) : pstr(c.ks[j], ks)) : null;
+          const tos = c ? order.map(j => c.to[j]) : null;
+          parts.forEach((pt, pi) => {
+            const e = c ? (ps.length > 1 ? { k: 'c', p: ps, d: pt.d } : { k: 'n', p: ps[0], d: pt.d }) : { k: 'r', d: pt.d };
+            if (pt.dt) e.dt = pt.dt;
+            if (pt.tp) { e.tp = pt.tp; tuplets = true; }
+            if (c) {
+              const last = pi === parts.length - 1;
+              if (!last || tos.every(Boolean)) e.tie = 1; else if (tos.some(Boolean) && ps.length > 1) e.nd = tos.map(x => x ? { tie: 1 } : {});
+              if (c.bs && !split) e.bs = c.bs; else if (pt.d >= 8) e.bm = 0;
+              e.st = c.up ? 'u' : 'd';
+              if (pi === 0) {
+                const ar = []; if (c.art && SHEET_ART[c.art]) ar.push(...SHEET_ART[c.art]); if (c.fer) ar.push('fer'); if (ar.length) e.ar = ar;
+                if (dynOf.has(c)) e.dyn = dynOf.get(c);
+                if (c.ap || split) approx++;
+              }
+            }
+            voice.push(e);
+          });
+          pos = at0 + (split ? slot : len);
+        });
+        if (pos < cap) fill(cap);
+      }
+    });
+  });
+  const hdr = base ? base.hdr : defaultHeader(); if (!base) hdr.title = name.replace(/\.[^.]*$/, '');
+  if (approx) hdr.meta = { src: 'midi-sheet', approx: approx };
+  const sc = normalizeScore({ hdr, staves, measures });
+  sc.hdr.staves = staves.length;
+  let note = 'The sheet music was saved exactly as it is shown' + (approx ? ' (approx)' : '') + (tuplets ? ' (with tuplets)' : '') + '.';
+  if (truncated) note = 'Only the first ' + maxM + ' measures were converted. ' + note;
+  return { ...sc, note, grid: 0 };
+}

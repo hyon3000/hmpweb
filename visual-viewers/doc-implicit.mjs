@@ -26,7 +26,7 @@ export function attachImplicit({ session, begin, getEdit, saveAs, blocked }) {
   // Where was the click? Text block, offset in it, and (for the plain-text viewer) the line number.
   function scroller(el) { for (let e = el; e && e !== c.parentElement; e = e.parentElement) { if (e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY)) return e; } return null; }
   function hintAt(x, y, target) {
-    const h = { ratio: 0 };
+    const h = { ratio: 0, x, y, target };
     let node = null, off = 0;
     try { const cp = document.caretPositionFromPoint?.(x, y); if (cp) { node = cp.offsetNode; off = cp.offset; } else { const r = document.caretRangeFromPoint?.(x, y); if (r) { node = r.startContainer; off = r.startOffset; } } } catch {}
     const sel = getSelection();
@@ -45,6 +45,7 @@ export function attachImplicit({ session, begin, getEdit, saveAs, blocked }) {
         if (inp && sib && sib.tagName === 'ARTICLE') { const n = Number(inp.value); if (Number.isFinite(n) && n >= 1) h.line = n - 1 + Array.prototype.indexOf.call(sib.children, el); }
       } else h.snippet = (node.textContent || '').slice(Math.max(0, off - 24), off + 24);
     }
+    if (node && node.nodeType === 3 && c.contains(node)) { h.node = node; h.nodeOff = off; }
     return h;
   }
 
@@ -53,7 +54,7 @@ export function attachImplicit({ session, begin, getEdit, saveAs, blocked }) {
     if (!starting) starting = (async () => {
       try {
         const de = await begin();
-        if (!de) { dead = true; const m = session.editMessage?.(); if (m) note(m); return null; }
+        if (!de) { dead = true; const m = typeof session.editMessage === 'function' ? session.editMessage() : session.editMessage; if (m) note(m); return null; }
         await de.locate(hint);
         return de;
       } finally { starting = null; }
@@ -62,7 +63,12 @@ export function attachImplicit({ session, begin, getEdit, saveAs, blocked }) {
   }
   async function replay() {
     const items = buf; buf = []; if (!items.length) return;
-    const ta = document.activeElement; if (!ta || ta.tagName !== 'TEXTAREA' || ta.readOnly) return;
+    const ta = document.activeElement; if (!ta) return;
+    if (ta.isContentEditable && c.contains(ta)) { // edit in the page itself: replay the keys as ordinary editing commands
+      for (const it of items) { try { if (it.t === 'del') document.execCommand('delete'); else if (it.t === 'fdel') document.execCommand('forwardDelete'); else if (it.t === 'enter') document.execCommand('insertParagraph'); else document.execCommand('insertText', false, it.s); } catch {} }
+      return;
+    }
+    if (ta.tagName !== 'TEXTAREA' || ta.readOnly) return;
     for (const it of items) {
       let ok = false;
       try {
@@ -85,6 +91,22 @@ export function attachImplicit({ session, begin, getEdit, saveAs, blocked }) {
     await replay();
   };
   c.addEventListener('click', click);
+  // The PDF reader lives in a same-origin frame, so its clicks never reach this container: listen inside the frame (PDF only).
+  const hooked = new WeakSet();
+  const frameClick = async e => {
+    if (!live() || e.button !== 0 || blocked() || session.implicitOff) return;
+    const d = e.target.ownerDocument, t = e.target;
+    if (t.closest?.('button,a,input,select,textarea,[contenteditable=true],.hmp-rb') || !t.closest?.('.textLayer')) return;
+    const sel = d.getSelection(); if (sel && !sel.isCollapsed) return;
+    if ((d.defaultView?.PDFViewerApplication?.pdfViewer?.annotationEditorMode ?? 0) > 0) return;
+    if (session.editInfo?.no) { if (!noteShown) { noteShown = true; note(session.editInfo.no); } return; }
+    await startWith({ ratio: 0, frame: { doc: d, x: e.clientX, y: e.clientY, target: t } });
+  };
+  const frameKey = e => { if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's' && live()) { const de = session.docEdit; if (de && de.dirty()) { e.preventDefault(); e.stopImmediatePropagation(); saveAs(); } } };
+  const hookTimer = session.editInfo?.mode === 'rebuild' ? setInterval(() => {
+    if (!live()) return;
+    for (const f of c.querySelectorAll('iframe')) { let d = null; try { d = f.contentDocument; } catch {} if (!d?.body || hooked.has(d)) continue; hooked.add(d); d.addEventListener('click', frameClick); d.addEventListener('keydown', frameKey, true); }
+  }, 500) : 0;
 
   const armed = () => {
     if (!live() || session.implicitOff || session.editInfo?.no || blocked() || session.docEdit?.open && !starting) return false;
@@ -108,6 +130,7 @@ export function attachImplicit({ session, begin, getEdit, saveAs, blocked }) {
     let item = null;
     if (e.key.length === 1) item = { t: 'ins', s: e.key }; else if (e.key === 'Backspace') item = { t: 'del' }; else if (e.key === 'Delete') item = { t: 'fdel' };
     else if (e.key === 'Enter' && session.docEdit?.mode === 'text') item = { t: 'ins', s: '\n' };
+    else if (e.key === 'Enter' && (session.docEdit?.mode ?? session.editInfo?.mode) === 'md') item = { t: 'enter' };
     if (!item || !armed()) return;
     e.preventDefault(); e.stopImmediatePropagation();
     buf.push(item);
@@ -125,9 +148,19 @@ export function attachImplicit({ session, begin, getEdit, saveAs, blocked }) {
   };
   document.addEventListener('paste', onPaste, true);
 
+  // Web pages: the page lives in a frame, so it reports its own clicks, typing and undo keys (html-iframe.mjs).
+  const onHtmlBegin = async () => {
+    if (!live() || session.implicitOff || blocked()) return;
+    if (session.editInfo?.no) { if (!noteShown) { noteShown = true; note(session.editInfo.no); } return; }
+    const de = await startWith({ ratio: 0 });
+    if (de) { c.hmpDocEdit = de; c.dispatchEvent(new CustomEvent('hmp-html-de')); }
+  };
+  const onHtmlHistory = e => { const de = getEdit(); if (e.detail?.save) { if (de?.dirty()) saveAs(); else note('Nothing to save yet. Click in the text and type to make a change.'); return; } if (e.detail?.redo) de?.redo(); else de?.undo(); };
+  const onHtmlNote = e => note(String(e.detail || ''));
+  c.addEventListener('hmp-html-begin', onHtmlBegin); c.addEventListener('hmp-html-history', onHtmlHistory); c.addEventListener('hmp-html-note', onHtmlNote);
   return {
     update() { const de = getEdit(); chip.hidden = !(de && de.dirty()); },
     note,
-    destroy() { dead = true; clearTimeout(toastTimer); c.removeEventListener('click', click); document.removeEventListener('keydown', onKey, true); document.removeEventListener('paste', onPaste, true); chip.remove(); toast.remove(); },
+    destroy() { dead = true; clearTimeout(toastTimer); clearInterval(hookTimer); c.removeEventListener('click', click); c.removeEventListener('hmp-html-begin', onHtmlBegin); c.removeEventListener('hmp-html-history', onHtmlHistory); c.removeEventListener('hmp-html-note', onHtmlNote); document.removeEventListener('keydown', onKey, true); document.removeEventListener('paste', onPaste, true); chip.remove(); toast.remove(); },
   };
 }

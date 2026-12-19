@@ -404,7 +404,11 @@ export function mountGrid(container,provider,{signal,title='Sheet'}={}){
   undoStack.push(step);redoStack=[];let total=0;for(const x of undoStack)total+=x.a.length;
   while(undoStack.length>1000||(total>300000&&undoStack.length>1)){total-=undoStack.shift().a.length}
  }
+ let chip=null;
  function updateEditsUI(){
+  // the same "Edited — Save as…" chip as the other documents (opens the Save As dialog)
+  if(!chip){chip=el('button','hde-chip',root);if(getComputedStyle(root).position==='static')root.style.position='relative';chip.type='button';chip.textContent='Edited — Save as…';chip.title='Your changes are not saved yet. Press Ctrl+S or click here to save a new copy. The original file is not changed.';chip.style.cssText='position:absolute;right:16px;bottom:44px;z-index:9;font:13px system-ui,sans-serif;padding:5px 12px;border:1px solid #1a6fd6;border-radius:14px;background:#eaf3ff;color:#0d4a99;cursor:pointer;box-shadow:0 1px 4px #0003';chip.onclick=()=>document.getElementById('file-save-as')?.click()}
+  chip.hidden=!(editCount>0);
   editsEl.classList.toggle('on',editCount>0||undoStack.length>0||redoStack.length>0);
   editsEl.textContent='';const t=el('span','',editsEl);t.textContent=editCount+(editCount===1?' cell edited':' cells edited');
   const mk=(txt,title,fn,off)=>{const b=el('button','',editsEl);b.textContent=txt;b.title=title;b.disabled=!!off;b.onclick=()=>{fn();kb.focus({preventScroll:true})}};

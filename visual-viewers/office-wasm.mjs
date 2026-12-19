@@ -101,8 +101,9 @@ function run(file,filter,signal,{fullPdf=false,write}={}) {
   return task;
 }
 async function inspectPdf(bytes,limit){
+  await import('./pdfjs-compat.mjs');
   const pdf=await import(new URL('pdf.mjs',pdfBase).href);
-  pdf.GlobalWorkerOptions.workerSrc=new URL('pdf.worker.mjs',pdfBase).href;
+  pdf.GlobalWorkerOptions.workerSrc=new URL('pdfjs-worker-compat.mjs',import.meta.url).href;
   // retain output via Blob before transferring the ArrayBuffer to the PDF worker
   const blob=new Blob([bytes],{type:'application/pdf'});
   const task=pdf.getDocument({data:new Uint8Array(bytes),disableAutoFetch:true,disableStream:true,isEvalSupported:false});
@@ -127,8 +128,9 @@ export async function exportOfficePdf(file, signal, write) {
 }
 
 export async function validateStagedOfficePdf(file, signal) {
+  await import('./pdfjs-compat.mjs');
   const pdf=await import(new URL('pdf.mjs',pdfBase).href);
-  pdf.GlobalWorkerOptions.workerSrc=new URL('pdf.worker.mjs',pdfBase).href;
+  pdf.GlobalWorkerOptions.workerSrc=new URL('pdfjs-worker-compat.mjs',import.meta.url).href;
   return inspectStagedPdf(file, signal, pdf, FULL_PDF_BLOCK_SIZE);
 }
 

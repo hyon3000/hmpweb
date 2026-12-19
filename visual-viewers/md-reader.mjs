@@ -509,6 +509,8 @@ const MD_CSS = `
 .hmpmd-body kbd{font:85% ui-monospace,Consolas,monospace;border:1px solid var(--bd);border-bottom-width:2px;border-radius:5px;padding:1px 5px}
 .hmpmd-body .hl-k{color:var(--kw)}.hmpmd-body .hl-s{color:var(--str)}.hmpmd-body .hl-n{color:var(--num)}.hmpmd-body .hl-c{color:var(--cm);font-style:italic}
 .hmpmd-body .md-blk{display:flow-root}
+.hmpmd-body .md-b{display:contents}.hmpmd-body>.md-b:first-child>*:first-child{margin-top:0}
+.hmpmd-body[contenteditable=true]{outline:none;caret-color:var(--link)}.hmpmd-body .md-ph{margin:0 0 16px;min-height:1.6em}
 .hmpmd-msg{padding:40px 20px;text-align:center;color:var(--mut);font-size:16px}
 .hmpmd-toc{position:absolute;top:42px;right:12px;width:min(320px,calc(100% - 24px));max-height:70%;overflow:auto;background:var(--bar);border:1px solid var(--bd);border-radius:8px;padding:6px;z-index:5;box-shadow:0 6px 24px rgba(0,0,0,.4)}
 .hmpmd-toc[hidden]{display:none}
@@ -603,7 +605,10 @@ async function mountInner(file, container, signal) {
     catch (error) { console.warn('[HMP] markdown block shown as plain text', error); const p = mk('p'); p.textContent = text; tmp.replaceChildren(p); }
     parent.append(tmp);
   };
-  const bytesOf = (i, buf, base) => { const s = host.starts.a[i] - base; return dec.decode(buf.subarray(s, s + host.lens.a[i])); };
+  let edit = null; // live editing (md-edit.mjs): edited block texts replace the original bytes of that block
+  const bytesOf = (i, buf, base) => { const t = edit?.text(i); if (t !== undefined) return t; const s = host.starts.a[i] - base; return dec.decode(buf.subarray(s, s + host.lens.a[i])); };
+  const editApi = body.hmpMdEdit = { body, scroller, file, bom, utf8: !mem, starts: host.starts, lens: host.lens, kinds: host.kinds, windowed: total > BIG, attach(e) { edit = e; }, render(i, w, text) { w.replaceChildren(); w._src = text; renderBlock(i, text, w); edit?.post(w, i, text); } };
+  const mkBlk = (i, text, cls) => { const w = mk('div', cls); w.dataset.blk = i; w._src = text; renderBlock(i, text, w); edit?.post(w, i, text); return w; };
 
   // --- outline ---
   const tocEntries = () => { const a = scan.heads.concat(outline); a.sort((x, y) => x.block - y.block); return a; };
@@ -651,7 +656,7 @@ async function mountInner(file, container, signal) {
     const nb = host.starts.n; let next = 0;
     const step = (limit) => {
       const t0 = performance.now(); const frag = document.createDocumentFragment(); let c = 0;
-      while (next < nb && next < limit && c < 500 && (limit !== Infinity || c < 20 || performance.now() - t0 < 12)) { renderBlock(next, bytesOf(next, buf, 0), frag); next++; c++; }
+      while (next < nb && next < limit && c < 500 && (limit !== Infinity || c < 20 || performance.now() - t0 < 12)) { frag.append(mkBlk(next, bytesOf(next, buf, 0), 'md-b')); next++; c++; }
       body.append(frag);
     };
     renderUntil = i => { while (next <= i && next < nb) step(i + 1); if (next >= nb) done(); };
@@ -686,7 +691,7 @@ async function mountInner(file, container, signal) {
     const s0 = host.starts.a[a], e0 = host.starts.a[b] + host.lens.a[b];
     const buf = await readRange(s0, e0); if (my !== tok || !live()) return;
     const frag = document.createDocumentFragment(), els = [];
-    for (let i = a; i <= b; i++) { const w = mk('div', 'md-blk'); renderBlock(i, bytesOf(i, buf, s0), w); frag.append(w); els.push(w); }
+    for (let i = a; i <= b; i++) { const w = mkBlk(i, bytesOf(i, buf, s0), 'md-blk'); frag.append(w); els.push(w); }
     body.replaceChildren(frag); first = a; last = b;
     const h = hts(); let changed = false; for (let i = 0; i < els.length; i++) { const hh = els[i].offsetHeight; if (hh > 0 && Math.abs(h[a + i] - hh) > 0.5) { h[a + i] = hh; changed = true; } }
     if (changed) dirty = true;
@@ -706,6 +711,7 @@ async function mountInner(file, container, signal) {
     void renderWindow(a, b, target).catch(e => { if (live()) console.error('[HMP] markdown window failed', e); });
   }
   jumpBlock = i => { const n = host.starts.n; if (i < 0 || i >= n) return; const t = tops(); const bot = Math.min(n - 1, upper(t, n, t[i] + (scroller.clientHeight || 600)) - 1); void renderWindow(Math.max(0, i - 5), Math.min(n - 1, Math.max(i, bot) + 30), i); };
+  editApi.relayout = (i, w) => { const hh = w.offsetHeight, h = hts(); if (hh > 0 && Math.abs(h[i] - hh) > 0.5) { h[i] = hh; dirty = true; padBottom(); } };
   let raf = 0; scroller.addEventListener('scroll', () => { if (raf) return; raf = requestAnimationFrame(() => { raf = 0; ensure(); }); }, { passive: true });
   const stat = () => setStatus(MB(total) + (scanning ? ' · indexing ' + Math.round(scanned / total * 100) + '%' : ' · ' + host.starts.n + ' blocks'));
   // first chunk: scan and show the first screen immediately

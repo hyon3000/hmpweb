@@ -1,9 +1,10 @@
-import {CodeReader} from './range-reader.mjs?v=202';
-import {findPair,findDeclaration} from './analysis.mjs?v=202';
+import {CodeReader} from './range-reader.mjs?v=206';
+import {findPair,findDeclaration} from './analysis.mjs?v=206';
 let reader,active=null,queue=null,running=false;
 async function pump(){if(running)return;running=true;try{while(queue){const m=queue;queue=null;const c=new AbortController();active={id:m.id,c};try{
  let result;if(m.type==='range')result=await reader.range(m.first,m.count,{signal:c.signal});
  else if(m.type==='tail')result=await reader.tail(m.count,{signal:c.signal});
+ else if(m.type==='state')result=await reader.stateAtPhysical(m.physical,{signal:c.signal});
  else if(m.type==='pair')result=await findPair(reader,m.row,m.col,c.signal);
  else if(m.type==='hint')result=await findDeclaration(reader,m.name,c.signal,m.context);
  if(!c.signal.aborted&&active?.id===m.id)postMessage({id:m.id,result});

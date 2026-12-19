@@ -35,7 +35,7 @@ const normText = s => String(s).replace(/\s+/g, ' ').trim().toLowerCase();
 const button = (text, onclick, title) => { const b = el('button', { type: 'button', textContent: text }); if (title) b.title = title; b.onclick = onclick; return b; };
 
 // ---- shared overlay with undo / redo / revert all ------------------------------------------------------------------
-function makeStore(onChange) {
+export function makeStore(onChange) {
   const edits = new Map(); let undo = [], redo = [], version = 0, saved = 0;
   let pend = null, timer = 0;
   const apply = (key, val) => { if (val === undefined) edits.delete(key); else edits.set(key, val); version++; onChange(); };
@@ -53,8 +53,10 @@ function makeStore(onChange) {
       while (undo.length > 1 && (undo.length > 500 || tot > 16 * 1024 * 1024)) tot -= undo.shift().sz || 0;
       onChange();
     },
-    undo() { this.flush(); const u = undo.pop(); if (!u) return null; redo.push(u); if (u.all) { edits.clear(); for (const [k, v] of u.before) edits.set(k, v); version++; onChange(); } else apply(u.key, u.before); return u; },
-    redo() { this.flush(); const u = redo.pop(); if (!u) return null; undo.push(u); if (u.all) { edits.clear(); for (const [k, v] of u.after) edits.set(k, v); version++; onChange(); } else apply(u.key, u.after); return u; },
+    undo() { this.flush(); const u = undo.pop(); if (!u) return null; redo.push(u); if (u.multi) { for (const c of u.multi) { if (c.before === undefined) edits.delete(c.key); else edits.set(c.key, c.before); } version++; onChange(); } else if (u.all) { edits.clear(); for (const [k, v] of u.before) edits.set(k, v); version++; onChange(); } else apply(u.key, u.before); return u; },
+    redo() { this.flush(); const u = redo.pop(); if (!u) return null; undo.push(u); if (u.multi) { for (const c of u.multi) { if (c.after === undefined) edits.delete(c.key); else edits.set(c.key, c.after); } version++; onChange(); } else if (u.all) { edits.clear(); for (const [k, v] of u.after) edits.set(k, v); version++; onChange(); } else apply(u.key, u.after); return u; },
+    // One undo step that changes several entries at once (for example joining two blocks).
+    group(changes) { this.flush(); for (const c of changes) { if (c.after === undefined) edits.delete(c.key); else edits.set(c.key, c.after); } version++; undo.push({ multi: changes, sz: 0 }); redo = []; onChange(); },
     revertAll() { this.flush(); if (!edits.size) return; undo.push({ all: true, before: new Map(edits), after: new Map() }); redo = []; edits.clear(); version++; onChange(); },
     canUndo: () => undo.length > 0 || !!pend, canRedo: () => redo.length > 0,
   };
@@ -98,7 +100,7 @@ function mountParagraphs({ panel, head, body, pkg, store, onEdit }) {
   const PAGE = 40; let page = 0, find = '';
   const pages = Math.max(1, Math.ceil(items.length / PAGE));
   const info = el('span'), go = el('input', { type: 'number', min: 1, max: pages, value: 1, 'aria-label': 'Page of text' }), q = el('input', { type: 'text', placeholder: 'Find text', 'aria-label': 'Find text' });
-  const valueOf = it => store.edits.has(it.key) ? store.edits.get(it.key) : it.para.text;
+  const valueOf = it => { if (!store.edits.has(it.key)) return it.para.text; const v = store.edits.get(it.key); return typeof v === 'string' ? v : v?.gone ? '' : (v?.parts || [it.para.text]).join(' '); };
   const sizeTa = ta => { ta.style.height = 'auto'; ta.style.height = (ta.scrollHeight + 2) + 'px'; };
   function render(keepScroll) {
     const frag = document.createDocumentFragment(), sc = body.scrollTop;
@@ -176,6 +178,7 @@ async function zipEditor(ctx) {
   const textOf = () => { const lines = []; for (const it of ui.items) lines.push(ui.valueOf(it).replace(/\t/g, ' ')); return lines.join('\n') + '\n'; };
   return {
     refresh: ui.refresh, locate: ui.locate,
+    overlayModel: { items: ui.items, store, scopeOf: (it, page) => (kind === 'pptx' ? (+/slide(\d+)\.xml$/.exec(pkg.parts[it.pi].name)?.[1] === page) : null) },
     hint: 'Click in any text and type. Layout and pictures stay as they are; the preview shows the original until you save. Press Enter to jump to the next paragraph.',
     async exportTo(format, onChunk, signal, onProgress) {
       if (format === 'txt') { await onChunk(new Blob([textOf()], { type: 'text/plain' })); return; }
@@ -326,11 +329,22 @@ async function textEditor(ctx) {
   return {
     commit, locate,
     refresh: async u => {
-      tracking = null;
-      if (!u || u.all || typeof u.key !== 'number') { await show(cur); return; }
+      const pk = cur, pv = ta?.value; tracking = null;
+      if (!u || u.all || typeof u.key !== 'number') { await show(cur); ctx.container?.hmpHtmlRefreshed?.(cur, pk === cur ? pv : undefined, ta?.value); return; }
       await show(u.key);
       const orig = tracking?.sec.disp ?? '', nb = u.before?.text ?? orig, na = u.after?.text ?? orig, now = ta?.value ?? '';
       caretTo(firstDiff(now, nb === now ? na : nb));
+      ctx.container?.hmpHtmlRefreshed?.(u.key, nb === now ? na : nb, now);
+    },
+    // Change a few characters at (line, column) of the ORIGINAL numbering; used by in-place editing of web pages.
+    async splice(line, col, delLen, ins) {
+      const k = Math.floor(line / LIMITS.lines);
+      if (k !== cur || !ta) await show(k);
+      if (!ta || ta.readOnly) return false;
+      const v = ta.value; let p = 0;
+      for (let i = 0; i < line - k * LIMITS.lines; i++) { const j = v.indexOf('\n', p); if (j < 0) return false; p = j + 1; }
+      const at = p + col; if (col < 0 || at + delLen > v.length) return false;
+      ta.setRangeText(ins, at, at + delLen, 'preserve'); commit(); return true;
     },
     hint: 'Click in the text and type. Use Save As when you are done; the original file is never changed. Edited sections keep this file\'s line endings.',
     async exportTo(format, onChunk, signal, onProgress) {
@@ -355,6 +369,11 @@ async function textEditor(ctx) {
 // ---- entry ---------------------------------------------------------------------------------------------------------
 // ctx: { file, mode: 'text' | 'docx' | 'pptx' | 'odf' | 'hwpx', ext, container, bar, status(text), onChange() }
 export async function startEditing(ctx) {
+  // Markdown shown as a rendered page: edit right in the page (md-edit.mjs); other cases use the text editor below.
+  if (ctx.mode === 'md') {
+    try { return await (await import('./md-edit.mjs?v=206')).startMdEditing(ctx, makeStore); }
+    catch (e) { if (!e?.fallback) throw e; ctx = { ...ctx, mode: 'text' }; }
+  }
   css();
   const panel = el('div', { className: 'hde-panel', role: 'region' }); panel.setAttribute('aria-label', 'Edit text');
   const head = el('div', { className: 'hde-head' }), body = el('div', { className: 'hde-body' });
@@ -367,9 +386,22 @@ export async function startEditing(ctx) {
   let impl;
   try {
     const base = { ...ctx, panel, head, body, store, signal: abort.signal, setStatus: t => ctx.status?.(t) };
-    impl = ctx.mode === 'text' ? await textEditor(base) : await zipEditor({ ...base, kind: ctx.mode });
+    impl = ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=206')).rebuildEditor({ ...base, kind: ctx.kind, mountParagraphs }) : await zipEditor({ ...base, kind: ctx.mode });
   } catch (e) { panel.remove(); abort.abort(); throw e; }
   hint.textContent = impl.hint;
+  // Pages drawn as canvas + text layer: edit in place (doc-overlay.mjs). The list panel stays available as the Edit text button.
+  const htmlFrame = ctx.mode === 'text' && /^x?html?$/i.test(ctx.ext || '') && !!ctx.container.querySelector('iframe');
+  if (htmlFrame) panel.hidden = true; // the page itself is the editing surface (html-iframe.mjs + html-edit.mjs)
+  let ov = null; const wantOv = () => !!impl.overlayModel && !!ctx.container.querySelector('[data-hmp-page]');
+  if (wantOv()) {
+    try {
+      ov = (await import('./doc-overlay.mjs?v=206')).attachOverlay({ container: ctx.container, model: impl.overlayModel, ui: { toast: t => ctx.toast?.(t), undo: () => api.undo(), redo: () => api.redo(), onEdit: () => ctx.onChange?.() } });
+      panel.hidden = true;
+    } catch (e) { console.debug('in-place editing unavailable', e); ov = null; }
+  }
+  if (!ov && impl.makeOverlay) { // formats saved by rebuilding the file (RTF, HWP, DOC, PPT, PDF): boxes fitted over the drawn text
+    try { ov = impl.makeOverlay({ undo: () => api.undo(), redo: () => api.redo() }); panel.hidden = true; } catch (e) { console.debug('in-place editing unavailable', e); ov = null; }
+  }
   // Ctrl+Z / Ctrl+Y (also Ctrl+Shift+Z) act on the whole document's edit list, so they work across sections and pages.
   panel.addEventListener('keydown', e => {
     if (e.isComposing || !(e.ctrlKey || e.metaKey) || e.altKey) return;
@@ -381,18 +413,28 @@ export async function startEditing(ctx) {
   const api = {
     mode: ctx.mode, ext: ctx.ext,
     get open() { return !panel.hidden; },
+    overlay: !!ov || htmlFrame,
+    splice: (...a) => impl.splice ? impl.splice(...a) : Promise.resolve(false),
     show() { panel.hidden = false; impl.refresh(); },
-    locate: h => Promise.resolve(impl.locate?.(h)),
-    hide() { api.flush(); panel.hidden = true; },
+    // Start editing where the user clicked. In-place when the page has a text layer; otherwise (or when the click cannot be
+    // matched to a paragraph) the list editor opens, so there is never a dead end.
+    begin() { if (!ov && !htmlFrame) api.show(); },
+    async locate(h) {
+      if (htmlFrame) return;
+      if (ov) { if (await ov.locate(h)) return; panel.hidden = false; impl.refresh(); }
+      return impl.locate?.(h);
+    },
+    hide() { api.flush(); panel.hidden = true; ov?.refresh(); },
     flush() { if (impl.commit) impl.commit(); store.flush(); },
     dirty: () => store.dirty() && store.size > 0,
     count: () => store.size, canUndo: () => store.canUndo(), canRedo: () => store.canRedo(),
-    undo() { const u = store.undo(); if (u) impl.refresh(u); }, redo() { const u = store.redo(); if (u) impl.refresh(u); },
-    revert() { store.revertAll(); impl.refresh(); },
-    formats: () => [{ value: '__same__', label: 'Save as ' + upperExt }].concat(impl.canTxt ? [{ value: 'txt', label: 'Save as TXT (text only)' }] : []),
+    undo() { const u = store.undo(); if (u) { if (!panel.hidden || htmlFrame) impl.refresh(u); ov?.refresh(u); } }, redo() { const u = store.redo(); if (u) { if (!panel.hidden || htmlFrame) impl.refresh(u); ov?.refresh(u); } },
+    revert() { store.revertAll(); if (!panel.hidden || htmlFrame) impl.refresh(); ov?.refresh(); },
+    rebuildNote: impl.note || '',
+    formats: () => (impl.outputExt ? [{ value: impl.outputExt, label: 'Save as ' + impl.outputExt.toUpperCase() + ' (new file)' }] : [{ value: '__same__', label: 'Save as ' + upperExt }]).concat(impl.canTxt ? [{ value: 'txt', label: 'Save as TXT (text only)' }] : []),
     async exportTo({ format, onChunk, signal, onProgress }) { api.flush(); await impl.exportTo(format === 'txt' ? 'txt' : 'same', onChunk, signal, onProgress); },
     markSaved: () => store.markSaved(),
-    destroy() { abort.abort(); panel.remove(); },
+    destroy() { ov?.destroy(); impl.destroy?.(); abort.abort(); panel.remove(); },
   };
   return api;
 }

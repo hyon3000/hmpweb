@@ -808,7 +808,7 @@ const defaultOptions = new Map([["allowedGlobalEvents", {
   value: null,
   kind: OptionKind.WORKER
 }], ["workerSrc", {
-  value: "../build/pdf.worker.mjs",
+  value: "../../../pdfjs-worker-compat.mjs",
   kind: OptionKind.WORKER
 }]]);
 class AppOptions {

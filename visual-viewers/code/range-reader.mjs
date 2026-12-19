@@ -1,5 +1,5 @@
-import {semanticLine,initialScope,annotatePage} from './semantic.mjs?v=202';
-import {lexLine,initialState} from './lexer.mjs?v=202';
+import {semanticLine,initialScope,annotatePage} from './semantic.mjs?v=206';
+import {lexLine,initialState} from './lexer.mjs?v=206';
 import {sniffEncoding,safeCut} from './encoding.mjs';
 const CHUNK=256*1024,SEG=16*1024,MAX_MARKS=8192,MAX_PAGE=64;
 export class CodeReader {
@@ -22,14 +22,15 @@ export class CodeReader {
     else if(q===b.length){if(!eof)break;e=q;}
     else{q=safeCut(b,p,q,enc);if(q<=p)throw Error('Invalid encoded source split');e=q;cont=true;}
     let lossy=false,text;try{text=dec.decode(b.subarray(p,q))}catch{lossy=true;text=null;if(enc==='utf-8'){try{text=alt.decode(b.subarray(p,q))}catch{}}if(text===null)text=loose.decode(b.subarray(p,q))}
-    this.remember({row,physical,segment,offset:base+p,state,scope});const li=lexLine(text,this.lang,state,cont);state=li.state;const sem=semanticLine(text,li.tokens,this.lang,scope,cont,row,physical);scope=sem.state;this.rememberSymbols(sem.declarations,physical);
-    yield {row,physical,segment,start:base+p,end:base+e,text,eol,lossy,continuation:cont,tokens:li.tokens,declarations:sem.declarations,scopePath:sem.scopePath};
+    this.remember({row,physical,segment,offset:base+p,state,scope});const stateIn=state,li=lexLine(text,this.lang,state,cont);state=li.state;const sem=semanticLine(text,li.tokens,this.lang,scope,cont,row,physical);scope=sem.state;this.rememberSymbols(sem.declarations,physical);
+    yield {stateIn,row,physical,segment,start:base+p,end:base+e,text,eol,lossy,continuation:cont,tokens:li.tokens,declarations:sem.declarations,scopePath:sem.scopePath};
     row++;if(cont)segment++;else{physical++;segment=0;}p=e;
    }
    tail=b.slice(p);base+=p;if(eof&&tail.length&&p===0)throw Error('Invalid source range');
   }
   this.total=row-1;
  }
+ async stateAtPhysical(p,{signal}={}){await this.init();let m=this.marks[0];for(const x of this.marks){if(x.physical<=p)m=x;else break}for await(const r of this.records(m,signal)){if(r.physical===p&&r.segment===0)return r.stateIn;if(r.physical>p)break}return null}
  async tail(count=64,{signal}={}){await this.init();if(this.total==null){for await(const r of this.records(this.marks.at(-1),signal));}let c=count,r;for(;;){r=await this.range(Math.max(1,this.total-c+1),c,{signal});if(!r.rows.length||r.rows.at(-1).row>=this.total||c<=1)return r;c=Math.max(1,c>>1)}}
  async range(first,count=64,{signal}={}){await this.init();if(!Number.isSafeInteger(first)||first<1||!Number.isInteger(count)||count<1||count>MAX_PAGE)throw Error('Invalid source range');const before=this.bytesRead,rows=[];let tokenCount=0,textBytes=0;for await(const r of this.records(this.find(first),signal)){if(r.row<first)continue;if(rows.length&&(tokenCount+r.tokens.length>20000||textBytes+r.end-r.start>256*1024))break;rows.push(r);tokenCount+=r.tokens.length;textBytes+=r.end-r.start;if(rows.length===count)break;}return {rows:annotatePage(rows,this.symbols),first,total:this.total,readBytes:this.bytesRead-before,checkpoints:this.marks.length,encoding:this.encoding,start:rows[0]?.start??this.file.size,end:rows.at(-1)?.end??this.file.size};}
 }

@@ -2,10 +2,10 @@
 // characters the user changed. Everything else (runs, tabs, styles, pictures) stays byte-for-byte as it was.
 // Pure functions (no DOM) so they can be tested anywhere. Memory is proportional to one XML part (the caller caps it).
 export const FORMATS = {
-  docx: { p: ['w:p'], t: 'w:t', skip: ['w:pPr', 'w:rPr'], marks: { 'w:tab': '\t', 'w:br': '\n', 'w:cr': '\n' }, preserve: true },
-  pptx: { p: ['a:p'], t: 'a:t', marks: { 'a:br': '\n' } },
-  odf: { p: ['text:p', 'text:h'], t: null, marks: { 'text:tab': '\t', 'text:line-break': '\n', 'text:s': ' ' }, skip: ['office:annotation', 'text:note-citation', 'text:bookmark-ref'] },
-  hwpx: { p: ['hp:p'], t: 'hp:t', marks: { 'hp:tab': '\t', 'hp:lineBreak': '\n', 'hp:fwSpace': ' ', 'hp:nbSpace': ' ' } },
+  docx: { p: ['w:p'], t: 'w:t', ppr: 'w:pPr', rpr: 'w:rPr', run: 'w:r', rich: ['w:drawing', 'w:pict', 'w:object', 'w:fldChar', 'w:fldSimple', 'w:footnoteReference', 'w:endnoteReference', 'w:commentReference', 'w:sectPr', 'w:sym', 'w:ruby'], skip: ['w:pPr', 'w:rPr'], marks: { 'w:tab': '\t', 'w:br': '\n', 'w:cr': '\n' }, preserve: true },
+  pptx: { p: ['a:p'], t: 'a:t', ppr: 'a:pPr', rpr: 'a:rPr', run: 'a:r', rich: ['a:fld', 'a:graphic', 'a:graphicData'], shape: ['p:sp', 'p:pic', 'p:graphicFrame', 'p:cxnSp'], shapeId: 'p:cNvPr', marks: { 'a:br': '\n' } },
+  odf: { p: ['text:p', 'text:h'], t: null, run: 'text:span', rich: ['draw:frame', 'text:note', 'draw:custom-shape', 'draw:g', 'text:section', 'text:table-of-content', 'text:alphabetical-index', 'text:date', 'text:time', 'text:page-number', 'text:variable-set', 'text:user-field-get', 'text:sequence', 'text:reference-mark-start', 'text:meta', 'text:ruby'], marks: { 'text:tab': '\t', 'text:line-break': '\n', 'text:s': ' ' }, skip: ['office:annotation', 'text:note-citation', 'text:bookmark-ref'] },
+  hwpx: { p: ['hp:p'], t: 'hp:t', run: 'hp:run', rich: ['hp:pic', 'hp:ctrl', 'hp:tbl', 'hp:equation', 'hp:ole', 'hp:container', 'hp:rect', 'hp:ellipse', 'hp:line', 'hp:arc', 'hp:polygon', 'hp:curve', 'hp:connectLine', 'hp:textart', 'hp:compose', 'hp:dutmal', 'hp:btn', 'hp:checkBtn', 'hp:radioBtn', 'hp:comboBox', 'hp:edit', 'hp:listBox', 'hp:scrollBar', 'hp:video', 'hp:chart', 'hp:secPr', 'hp:colPr', 'hp:fieldBegin', 'hp:fieldEnd'], marks: { 'hp:tab': '\t', 'hp:lineBreak': '\n', 'hp:fwSpace': ' ', 'hp:nbSpace': ' ' } },
 };
 const TOKEN = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<(\/?)([A-Za-z_][\w:.-]*)((?:"[^"]*"|'[^']*'|[^>"'])*?)(\/?)>|([^<]+)/g;
 const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
@@ -18,26 +18,42 @@ export const encode = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 // Returns [{ i, text, locked, segs, marks }] for every paragraph that holds text. `i` is the paragraph's number in
 // document order (all paragraphs counted), stable between scans of the same XML.
 export function scan(xml, cfg) {
-  const P = new Set(cfg.p), skip = new Set(cfg.skip || []), out = [];
-  const stack = [];
+  const P = new Set(cfg.p), skip = new Set(cfg.skip || []), rich = new Set(cfg.rich || []), shapes = new Set(cfg.shape || []), out = [];
+  const stack = [], els = [];
   let n = 0, m;
   TOKEN.lastIndex = 0;
   while ((m = TOKEN.exec(xml))) {
-    const end = TOKEN.lastIndex;
+    const end = TOKEN.lastIndex, start = end - m[0].length;
     if (m[5] !== undefined) {
       const top = stack.at(-1);
-      if (top && !top.skip && (cfg.t ? top.inT : true)) top.parts.push({ k: 't', a: end - m[5].length, b: end, v: decode(m[5]) });
+      if (top && !top.skip && (cfg.t ? top.inT : true)) {
+        top.parts.push({ k: 't', a: end - m[5].length, b: end, v: decode(m[5]) });
+        if (top.runOpen === undefined && top.curRun && m[5]) { top.runOpen = top.curRun.open; top.rprRaw = top.curRun.rpr || ''; }
+      }
       continue;
     }
     if (m[2] === undefined) { if (m[0].startsWith('<![CDATA[') && stack.length) stack.at(-1).locked = true; continue; }
     const closing = m[1] === '/', name = m[2], self = m[4] === '/', top = stack.at(-1);
+    const parent = closing ? null : els.at(-1);
+    if (closing) { const k = els.map(e => e.name).lastIndexOf(name); if (k >= 0) { const e = els[k]; els.length = k; if (e.cap === 'ppr' && e.para) e.para.pprRaw = xml.slice(e.a, end); else if (e.cap === 'rpr' && e.run) e.run.rpr = xml.slice(e.a, end); if (e.run === 'run' && e.para) { if (--e.para.runDepth === 0) e.para.curRun = null; } } }
     if (P.has(name)) {
-      if (closing) { const p = stack.pop(); if (p) out.push(p); }
-      else if (!self) stack.push({ i: n++, parts: [], inT: false, skip: 0, locked: false });
-      else n++;
+      if (closing) { const p = stack.pop(); if (p) { p.b = end; out.push(p); } }
+      else {
+        let par = -1; for (let k = els.length - 1; k >= 0; k--) if (!P.has(els[k].name)) { par = els[k].a; break; }
+        let sp = -1; for (let k = els.length - 1; k >= 0; k--) if (els[k].shape) { sp = els[k].id ?? -1; break; }
+        if (!self) { const p = { i: n++, parts: [], inT: false, skip: 0, locked: false, a: start, ob: end, b: end, name, openRaw: m[0], rich: false, pprRaw: '', rprRaw: undefined, runOpen: undefined, par, sp, curRun: null, runDepth: 0 }; stack.push(p); els.push({ name, a: start, para: p }); }
+        else n++;
+      }
       continue;
     }
+    let ent = null;
+    if (!closing && !self) { ent = { name, a: start }; if (shapes.has(name)) { ent.shape = true; ent.id = undefined; } els.push(ent); }
+    if (!closing && cfg.shapeId && name === cfg.shapeId) { for (let k = els.length - 1; k >= 0; k--) if (els[k].shape) { if (els[k].id === undefined) { const id = /\bid="(\d+)"/.exec(m[3]); if (id) els[k].id = +id[1]; } break; } }
     if (!top) continue;
+    if (!closing && rich.has(name)) top.rich = true;
+    if (!closing && parent?.para === top && name === cfg.ppr) { if (self) top.pprRaw = m[0]; else { ent.cap = 'ppr'; ent.para = top; } }
+    else if (!closing && cfg.rpr && name === cfg.rpr && top.curRun && !top.curRun.rpr && parent?.run === 'run') { if (self) top.curRun.rpr = m[0]; else { ent.cap = 'rpr'; ent.run = top.curRun; } }
+    else if (!closing && cfg.run && name === cfg.run && !self) { if (top.runDepth++ === 0) top.curRun = { open: m[0], rpr: '' }; ent.run = 'run'; ent.para = top; }
     if (name === cfg.t) { if (!self) top.inT = !closing; continue; }
     if (skip.has(name)) { if (!self) top.skip += closing ? -1 : 1; continue; }
     if (!closing && cfg.marks[name] !== undefined && !top.skip) {
@@ -49,10 +65,10 @@ export function scan(xml, cfg) {
   const res = [];
   for (const p of out.sort((a, b) => a.i - b.i)) {
     let text = '', has = false;
-    const flags = [];
-    for (const q of p.parts) { text += q.v; if (q.k === 't') { if (q.v) has = true; } for (let j = 0; j < q.v.length; j++) flags.push(q.k === 'm'); }
+    const flags = [], segs = [];
+    for (const q of p.parts) { if (q.k === 't') { if (q.v) has = true; segs.push({ a: q.a, b: q.b, off: text.length, len: q.v.length }); } text += q.v; for (let j = 0; j < q.v.length; j++) flags.push(q.k === 'm'); }
     if (!has) continue;
-    res.push({ i: p.i, text, locked: p.locked, parts: p.parts, flags });
+    res.push({ i: p.i, text, locked: p.locked, parts: p.parts, flags, segs, a: p.a, ob: p.ob, b: p.b, name: p.name, openRaw: p.openRaw, rich: p.rich, pprRaw: p.pprRaw, rprRaw: p.rprRaw ?? '', runOpen: p.runOpen ?? '', par: p.par, sp: p.sp });
   }
   return res;
 }
@@ -85,13 +101,43 @@ export function diffParagraph(para, nextText) {
   return { p, q, mid };
 }
 
+// Structural edits (Enter / Backspace at a paragraph start). Never for locked or rich paragraphs (pictures, fields, notes, ...).
+export const canSplit = para => !!para && !para.locked && !para.rich && !!para.openRaw;
+export const canMergeWithPrev = (prev, para) => !!prev && !!para && !prev.locked && !para.locked && !para.rich && prev.par === para.par && para.i === prev.i + 1;
+// A new paragraph that copies the paragraph properties and the first run's properties of `para` and holds `text`.
+// hwpx: the id attribute becomes "0" (as in files written by Hancom) and page/column breaks are not copied.
+export function cloneParagraph(cfg, para, text) {
+  text = String(text).replace(/[\r\n\t]+/g, ' ');
+  let open = para.openRaw;
+  if (cfg === FORMATS.docx) {
+    open = open.replace(/\s+(?:w:rsid\w*|w14:paraId|w14:textId)="[^"]*"/g, '');
+    return open + para.pprRaw + '<w:r>' + para.rprRaw + '<w:t xml:space="preserve">' + encode(text) + '</w:t></w:r></w:p>';
+  }
+  if (cfg === FORMATS.pptx) return '<a:p>' + para.pprRaw + '<a:r>' + para.rprRaw + '<a:t>' + encode(text) + '</a:t></a:r></a:p>';
+  if (cfg === FORMATS.odf) {
+    open = open.replace(/\s+(?:xml:id|text:id)="[^"]*"/g, '');
+    const span = /^<text:span\b/.test(para.runOpen) ? para.runOpen : '';
+    return open + span + escOdf(text, true) + (span ? '</text:span>' : '') + '</' + para.name + '>';
+  }
+  open = open.replace(/(\sid=")[^"]*"/, '$10"').replace(/(\s(?:pageBreak|columnBreak)=")1"/g, '$10"');
+  return open + (para.runOpen || '<hp:run charPrIDRef="0">') + '<hp:t>' + encode(text) + '</hp:t></hp:run></hp:p>';
+}
 // edits: Map(paragraphIndex -> new text). Returns the new XML string.
 export function applyEdits(xml, cfg, edits, scanned) {
   const paras = scanned || scan(xml, cfg), ops = [];
   const isOdf = cfg === FORMATS.odf;
   for (const para of paras) {
     if (!edits.has(para.i) || para.locked) continue;
-    const d = diffParagraph(para, edits.get(para.i));
+    let ev = edits.get(para.i), extra = null;
+    if (ev && typeof ev === 'object') {
+      if (!canSplit(para)) continue;
+      if (ev.gone) { ops.push({ a: para.a, b: para.b, raw: '', preserve: false }); continue; }
+      if (!Array.isArray(ev.parts) || !ev.parts.length) continue;
+      if (ev.parts.length > 1) extra = ev.parts.slice(1).map(t => cloneParagraph(cfg, para, t)).join('');
+      ev = ev.parts[0];
+    }
+    if (extra !== null) ops.push({ a: para.b, b: para.b, raw: extra, preserve: false, ins: true });
+    const d = diffParagraph(para, ev);
     if (!d || d.same) continue;
     // Walk text segments: each holds [off, off+len) of the paragraph text. Marks only add length.
     let off = 0; const segs = [];
@@ -111,7 +157,7 @@ export function applyEdits(xml, cfg, edits, scanned) {
       ops.push({ a: s.q.a, b: s.q.b, raw: isOdf ? escOdf(t, s.off === 0) : encode(t), preserve: !!cfg.preserve && /^\s|\s$|\s\s/.test(t) });
     }
   }
-  ops.sort((x, y) => x.a - y.a);
+  ops.sort((x, y) => x.a - y.a || (y.ins ? 1 : 0) - (x.ins ? 1 : 0));
   let out = '', pos = 0;
   for (const o of ops) {
     if (o.a < pos) continue;

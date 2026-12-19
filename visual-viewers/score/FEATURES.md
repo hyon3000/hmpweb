@@ -176,7 +176,7 @@ Converter coverage (nwctxt and MusicXML read/write) is checked by `vendor/score-
 | K05 | MuseScore .mscx/.mscz read (and write) | Maestro Score | y | y | - | - | - | convert |
 | K06 | Guitar Pro .gp/.gp5/.gpx read | Maestro Score | y | y | - | - | - | convert |
 | K07 | Finale .mus/.musx read (best effort, musx = zip+xml) | Maestro Score | y | y | - | - | - | convert |
-| K08 | MIDI import with quantisation: tuplets, grace notes, voices, key/time/tempo, pedal, CC, lyrics, markers | both | y | y | - | - | - | midi |
+| K08 | MIDI import with quantisation: tuplets, grace notes, voices, key/time/tempo, pedal, CC, lyrics, markers. Save As > HMP score from an open MIDI writes the Sheet view's own measures (rhythm, tuplets, voices, ties, beam roles `bs`/`bm`, stems `st`, dynamics; `(approx)` in hdr.meta) and falls back to this importer only when the sheet cannot be used | both | y | y | - | - | - | midi |
 | K09 | KAR (karaoke MIDI) import with lyrics; SMF export with all playback kinds | MagicScore | y | y | - | - | - | midi |
 | K10 | PDF/PNG/SVG print and export, page-accurate layout; WAV/MP3 render | both | y | y | p | - | - | engrave/midi |
 | K11 | Direct open of .nwc/.nwctxt/.hmpscore by drop or File>Open, friendly fallback | HMP | y | y | - | - | - | router/convert |

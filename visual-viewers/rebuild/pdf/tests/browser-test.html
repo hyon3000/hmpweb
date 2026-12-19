@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><title>PDF rebuild browser test</title>
+<script type="module">
+import * as R from '../pdf-rebuild.mjs';
+const q = new URLSearchParams(location.search), mode = q.get('mode') || 'auto', edit = q.get('edit') === '1', font = q.get('font');
+const log = { console: [] }; for (const k of ['warn','error','log']) { const o = console[k].bind(console); console[k] = (...a) => { if (log.console.length < 15) log.console.push(a.map(String).join(' ').slice(0, 200)); o(...a); }; }
+try {
+  const buf = new Uint8Array(await (await fetch('/sample?f=' + encodeURIComponent(q.get('f')))).arrayBuffer());
+  const t0 = performance.now();
+  const m = await R.load(buf, { docParams: { verbosity: 1, ...JSON.parse(q.get('dp') || '{}') } });
+  log.pages = m.pages.length; log.editable = m.editable; log.loadMs = Math.round(performance.now() - t0);
+  if (edit) { const r = m.pages[0].runs.find(r => r.str.length > 8); log.edit = R.applyEdits(m, [{ id: r.id, text: 'EDITED 한글 ' + r.str }]); }
+  const fb = font ? new Uint8Array(await (await fetch('/font?f=' + encodeURIComponent(font))).arrayBuffer()) : null;
+  const res = await R.save(m, { mode, rasterize: R.browserRasterizer(), cjkFont: fb, faceIndex: 1 });
+  log.stats = res.stats; log.warnings = res.warnings; log.saveMs = Math.round(performance.now() - t0);
+  await fetch('/result?name=' + q.get('out'), { method: 'POST', body: res.blob });
+  await m.close();
+} catch (e) { log.error = String(e) + ' | ' + String(e && e.stack || ''); }
+await fetch('/log', { method: 'POST', body: JSON.stringify(log) });
+</script>
