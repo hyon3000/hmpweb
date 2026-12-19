@@ -1,0 +1,458 @@
+// HMP score editor panel (non-modal, docked like the audio editor). MIT.
+// Editing works on any score size: the file stays read-only, edits live in a sparse overlay (score-store.mjs) and Save streams a new file.
+import { BLOCK, CLEFS, normalizeScore, resolveStates, emptyScore, midiOf, parsePitch, STEPS, KINDS, HEADS, DYNAMICS, cloneJSON, evTicks } from './score-model.mjs?v=205';
+import { ScoreEditor } from './score-editor.mjs?v=205';
+import { ScoreStore } from './score-store.mjs?v=205';
+import { openForm, renderInspector, SCORE_FIELDS, PAGE_FIELDS, STAFF_FIELDS, MEASURE_FIELDS, ART_GROUPS, ART_NAMES, GM, CLEF_IDS, clefName, setPath, getPath } from './score-dialogs.mjs?v=205';
+import { mountPiano } from './score-piano.mjs?v=205';
+import * as MIDI from './score-midi.mjs?v=205';
+import { createPlayback } from './score-play.mjs?v=205';
+import { startViewHost, MSG_INPAGE } from './score-view-host.mjs?v=205';
+import { scoreToXml } from './score-xml.mjs';
+import { CONVERT_EXT, convertToHmpscore } from './score-convert.mjs?v=205';
+
+const FONT_URL = new URL('../../assets/fonts/Bravura.woff2', import.meta.url).href;
+const KEYS = ['C♭ (7♭)', 'G♭ (6♭)', 'D♭ (5♭)', 'A♭ (4♭)', 'E♭ (3♭)', 'B♭ (2♭)', 'F (1♭)', 'C (none)', 'G (1♯)', 'D (2♯)', 'A (3♯)', 'E (4♯)', 'B (5♯)', 'F♯ (6♯)', 'C♯ (7♯)'];
+const TIMES = ['2/4', '3/4', '4/4', '5/4', '6/8', '9/8', '12/8', '2/2', '3/8', '7/8'];
+const DUR = [[64, '64th', '1'], [32, '32nd', '2'], [16, '16th', '3'], [8, 'Eighth', '4'], [4, 'Quarter', '5'], [2, 'Half', '6'], [1, 'Whole', '7']];
+const MAX_EXPORT = 6000;
+const TEMPI = [['Grave', 40], ['Largo', 50], ['Adagio', 66], ['Andante', 80], ['Moderato', 100], ['Allegretto', 112], ['Allegro', 132], ['Vivace', 160], ['Presto', 180]];
+const WORDS = ['dolce', 'cantabile', 'legato', 'staccato', 'espressivo', 'cresc.', 'dim.', 'rit.', 'accel.', 'a tempo', 'pizz.', 'arco', 'tutti', 'solo', 'con sord.', 'senza sord.', 'simile', 'rall.', 'molto', 'poco a poco'];
+const FLOW = [['coda', 'Coda'], ['segno', 'Segno'], ['tocoda', 'To Coda'], ['fine', 'Fine'], ['dc', 'D.C.'], ['ds', 'D.S.'], ['dcalfine', 'D.C. al Fine'], ['dsalfine', 'D.S. al Fine'], ['dcalcoda', 'D.C. al Coda'], ['dsalcoda', 'D.S. al Coda'], ['capo', 'Capo']];
+const LINES = [['ottava', { n: 8 }, '8va'], ['ottava', { n: -8 }, '8vb'], ['ottava', { n: 15 }, '15ma'], ['ottava', { n: -15 }, '15mb'], ['hairpin', { dir: '<' }, 'Crescendo'], ['hairpin', { dir: '>' }, 'Diminuendo'], ['trill', {}, 'Trill line'], ['pedal', { style: 'ped' }, 'Pedal'], ['pedal', { style: 'line' }, 'Pedal line'], ['gliss', {}, 'Glissando'], ['gliss', { wavy: 1 }, 'Wavy glissando'], ['tremolo', { n: 3 }, 'Tremolo between notes'], ['bracket', { txt: '' }, 'Text bracket'], ['volta', { txt: '1.' }, 'Ending 1'], ['volta', { txt: '2.' }, 'Ending 2'], ['slurx', {}, 'Extra slur'], ['slurx', { phrase: 1 }, 'Phrase mark'], ['lyricx', {}, 'Lyric line']];
+const BREATH = [['breath', {}, 'Breath mark'], ['caesura', {}, 'Caesura'], ['fermata', { style: 'normal' }, 'Fermata mark']];
+const ALL_DYN = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'sf', 'sfz', 'sffz', 'fp', 'sfp', 'rfz', 'fz'];
+const GRACES = [['acc', 'Acciaccatura'], ['app', 'Appoggiatura'], ['after', 'After-grace']];
+const TUPLETS = [['', 'No tuplet'], ['3:2', 'Triplet'], ['5:4', 'Quintuplet'], ['6:4', 'Sextuplet'], ['7:4', 'Septuplet'], ['2:3', 'Duplet'], ['4:3', 'Quadruplet']];
+
+const fmtMB = n => n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(n > 1e7 ? 0 : 1) + ' MB';
+const prune = o => { if (o && typeof o === 'object' && !Array.isArray(o)) { for (const k of Object.keys(o)) { prune(o[k]); if (o[k] && typeof o[k] === 'object' && !Array.isArray(o[k]) && !Object.keys(o[k]).length) delete o[k]; } } return o; };
+// dotted-path patch -> top-level patch merged into copies of the old values
+function groupPatch(patch, old) {
+  const out = {}; for (const k of Object.keys(patch)) { const [top, ...rest] = k.split('.'); if (!rest.length) { out[top] = patch[k]; continue; } out[top] ??= cloneJSON(old[top] || {}); setPath(out[top], rest.join('.'), patch[k]); }
+  for (const k of Object.keys(out)) { prune(out[k]); if (out[k] && typeof out[k] === 'object' && !Array.isArray(out[k]) && !Object.keys(out[k]).length) out[k] = undefined; }
+  return out;
+}
+
+export function mountPanel(dlg) {
+  dlg.innerHTML = `<div class="se-bar"><h2 id="se-title">Score editor</h2>
+<button id="se-new">New</button><button id="se-open">Open score…</button><button id="se-midi-in">Import MIDI…</button><input id="se-file" type="file" hidden accept=".hmpscore,.mid,.midi,.kar,.nwc,.nwctxt,.mxl,.musicxml,.mscx,.mscz,.gp,.gp3,.gp4,.gp5,.gpx,.musx">
+<button id="se-save">Save score…</button><select id="se-export" aria-label="Export"><option value="">Export…</option><option value="mid">MIDI file (.mid)</option><option value="xml">MusicXML (.musicxml)</option><option value="png">This page as PNG</option><option value="svg">This page as SVG</option></select>
+<button id="se-info" title="Title, composer and other details">Score info…</button><button id="se-page" title="Paper, margins, fonts, parts">Page setup…</button><button id="se-mixer" title="Volume, pan and sound of each staff">Mixer…</button><button id="se-standBtn" title="Full-screen page view for performing: page turns, auto-turn while playing, night mode">Music stand…</button><button id="se-pianoBtn" title="Play notes in with a piano, MIDI keyboard, drums or guitar frets">Piano…</button><button id="se-inspBtn" class="on" title="Show or hide the properties panel">Properties</button><button id="se-close">Close</button></div>
+<div class="se-bar" role="toolbar" aria-label="Editing"><button id="se-undo" disabled>Undo</button><button id="se-redo" disabled>Redo</button>
+<button id="se-play">Play</button><button id="se-pause" disabled>Pause</button><button id="se-stop">Stop</button>
+<span class="se-dim">Note</span>${DUR.map(([d, n, k]) => `<button data-dur="${d}" title="${n} (key ${k})">${n}</button>`).join('')}
+<button id="se-dot" title="Dotted (key .)">Dot</button><button id="se-rest" title="Rest (key R)">Rest</button>
+<button id="se-sharp" title="Sharp (key +)">♯</button><button id="se-flat" title="Flat (key -)">♭</button><button id="se-nat" title="Natural (key =)">♮</button>
+<button id="se-tie" title="Tie (key T)">Tie</button><button id="se-slur" title="Slur (key S)">Slur</button>
+<select id="se-tuplet" aria-label="Tuplet">${TUPLETS.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>
+<button id="se-over" title="Overwrite mode (Insert key): new notes replace the ones they land on">Overwrite</button>
+<label class="se-dim">Voice <select id="se-voice">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<option value="${i - 1}">${i}</option>`).join('')}</select></label>
+<label class="se-dim"><input id="se-click" type="checkbox"> Click adds notes</label><label class="se-dim" title="Draw notes with a pen or finger; resting your palm is ignored"><input id="se-pen" type="checkbox"> Pen draws notes</label></div>
+<div class="se-bar se-tabs" role="tablist" aria-label="Palettes">${[['marks', 'Marks'], ['dyn', 'Loudness and tempo'], ['words', 'Words and symbols'], ['lines', 'Lines'], ['measure', 'Measure'], ['staff', 'Staff and voices'], ['edit', 'Edit']].map(([k, n]) => `<button role="tab" data-tab="${k}">${n}</button>`).join('')}</div>
+<div class="se-bar se-pal" id="se-pal" hidden></div>
+<div class="se-main"><div class="se-wrap" id="se-wrap"><div class="se-band" id="se-band" hidden></div></div><input class="se-scroll" id="se-scroll" type="range" min="0" max="0" value="0" aria-label="Scroll through the score"><aside class="se-insp" id="se-insp" aria-label="Properties"></aside></div>
+<div class="se-piano" id="se-piano" hidden></div>
+<div class="se-status" id="se-status" role="status" aria-live="polite">Choose Open score, New or Import MIDI to begin.</div>
+<p class="se-dim" style="margin:2px 8px" id="se-help">Click a staff to place the cursor, then type A–G to enter notes. 1–7 pick the length (1 = 64th … 7 = whole). R rest, . dot, + / - / = sharp, flat, natural, T tie, S slur, arrows move, Insert switches overwrite, Delete removes, Ctrl+Z / Y undo and redo, Space plays. Drag a box to select several notes; drag selected notes up or down to change their pitch.</p>`;
+  const $ = id => dlg.querySelector('#' + id), wrap = $('se-wrap');
+  const say = t => { $('se-status').textContent = t; };
+  let ed = null, srcFile = null, count = 0, top = 0, sp = 8, view = { next: 0, prev: 0, last: 0 }, hits = { events: [], measures: [], systems: [] };
+  let spacingRefresh = () => {}, hold = false, host = null, startTok = 0, inPageNote = false, playM = null, canvas = null, seq = 0, rseq = 0, pending = new Map(), fontOK = true, rafId = 0, title = 'score', ready = null, sentIds = new Set(), sentRev = -1, fresh = true, inspRaf = 0, piano = null, busy = Promise.resolve(), tab = '', lastPen = 0;
+
+  // ------------------------------------------------------------ worker plumbing
+  const call = (cmd, data = {}, tr = []) => new Promise((res, rej) => { if (!host) return rej(new Error('closed')); const id = ++seq; pending.set(id, { res, rej }); host.post({ cmd, id, ...data }, tr); });
+  function onWorkerMessage(e) { const d = e.data; if (d.progress != null) { say('Reading the score… ' + Math.round(d.progress * 100) + '%'); return; } const p = pending.get(d.id); if (!p) return; pending.delete(d.id); d.err ? p.rej(Object.assign(new Error(d.err), { friendly: d.friendly })) : p.res(d.res); }
+  function startView() {
+    if (ready) return ready;
+    canvas = document.createElement('canvas'); canvas.tabIndex = 0; canvas.setAttribute('aria-label', 'Music score. Click to place the cursor, type note letters to enter notes.');
+    wrap.prepend(canvas);
+    const tok = ++startTok, cv = canvas;
+    ready = (async () => {
+      const h = await startViewHost(onWorkerMessage, () => say('The score view had a problem. Close and reopen the editor.'));
+      if (tok !== startTok) { h.terminate(); throw new Error('closed'); }
+      host = h; inPageNote = h.mode === 'page'; if (inPageNote) say(MSG_INPAGE);
+      const c = h.canvasFor(cv);
+      const r = await call('init', { canvas: c.value, fontUrl: FONT_URL }, c.transfer); fontOK = r.font;
+    })();
+    ready.catch(() => {});
+    bindCanvas(); return ready;
+  }
+  function stopView() {
+    startTok++; if (host) { try { host.terminate(); } catch { } host = null; }
+    for (const p of pending.values()) p.rej(new Error('closed')); pending.clear();
+    canvas?.remove(); canvas = null; ready = null; cancelAnimationFrame(rafId); rafId = 0; sentIds = new Set(); sentRev = -1; fresh = !srcFile; piano?.destroy(); piano = null; $('se-piano').hidden = true; $('se-piano').textContent = '';
+  }
+  // Send the edits (overlay description) to the view worker; only changed measures travel.
+  async function pushChanges() {
+    if (!ed || !host) return; const st = ed.store; if (st.rev === sentRev && !fresh) return;
+    const rev = st.rev, d = st.describe(sentIds); await call('overlay', { desc: d, fresh }); sentIds = new Set(d.ids); sentRev = rev; fresh = false; count = st.count;
+  }
+  function schedule() { if (rafId || !host) return; rafId = requestAnimationFrame(() => { rafId = 0; void render(); }); }
+  async function render() {
+    if (!host || hold || !(ed || srcFile)) return;
+    const r = wrap.getBoundingClientRect(), W = Math.max(300, Math.floor(r.width)), H = Math.max(200, Math.floor(r.height)), my = ++rseq;
+    try { await ready; if (ed) await pushChanges(); const res = await call('render', { top, W, H, dpr: Math.min(2, devicePixelRatio || 1), sp, sel: ed ? [...ed.sel] : [], cursor: ed ? ed.cur : null }); if (my !== rseq) return; hits = res.hits; view = res; top = res.top; count = res.total; canvas.style.width = W + 'px'; canvas.style.height = H + 'px'; const sc = $('se-scroll'); sc.max = Math.max(0, count - 1); sc.value = top; syncUi(); placePlayCursor(); } catch (e) { if (e.message !== 'closed') console.warn('[score] render', e); }
+  }
+  // ------------------------------------------------------------ editing wrapper: operations run one at a time and load what they need
+  function run(fn) {
+    if (!ed) return Promise.resolve();
+    busy = busy.then(async () => {
+      for (let tries = 0; tries < 3; tries++) {
+        try { const r = await fn(); if (ed) { await ed.focus(ed.cur.m, view.top, view.last); ensureVisible(); } return r; }
+        catch (e) { if (e && e.nres) { try { await ed.focus(ed.cur.m, view.top ?? ed.cur.m, view.last ?? ed.cur.m + 1); } catch { /* retry */ } continue; } console.warn('[score] edit', e); say('That change could not be made, so nothing was changed.'); return; }
+      }
+      say('Still loading that part of the score. Please try again in a moment.');
+    });
+    return busy;
+  }
+  const baseFor = () => ({
+    count: 0, readBase: async (a, b) => (await call('baseRange', { from: a, to: b })).measures, firstOf: async (a, b) => (await call('baseFirst', { from: a, to: b })).measures,
+  });
+  // ------------------------------------------------------------ model helpers
+  async function setModel(sc, name, opts = {}) {
+    ed = new ScoreEditor({ hdr: sc.hdr, staves: sc.staves, measures: sc.measures }); hookEd(); srcFile = null; top = 0; title = name || 'score'; count = ed.count; fresh = true; sentIds = new Set(); sentRev = -1;
+    $('se-title').textContent = 'Score editor — ' + (sc.hdr.title || title); say(opts.msg || 'Ready. Click on the staff and type notes.');
+    await startView(); await pushChanges(); syncUi(); schedule(); canvas.focus();
+  }
+  // Closing the panel forgets the document completely, so the next open (a different file) starts from a clean state and the
+  // old score can never be sent to the new view by a late onOpen.
+  function resetDoc() { ed = null; srcFile = null; count = 0; top = 0; title = 'score'; view = { next: 0, prev: 0, last: 0 }; hits = { events: [], measures: [], systems: [] }; fresh = true; sentIds = new Set(); sentRev = -1; playM = null; rseq++; $('se-title').textContent = 'Score editor'; try { syncUi(); } catch { /* panel is closing */ } }
+  function hookEd() { ed.onChange = () => { syncUi(); schedule(); }; }
+  let opening = 0;
+  async function openFile(file) { opening++; try { return await openFile1(file); } finally { opening--; } }
+  async function openFile1(file) {
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    try {
+      if (!(await confirmClose())) return;
+      if (CONVERT_EXT.has(ext)) { say('Converting ' + file.name + '…'); const r = await convertToHmpscore(file); if (r.message) { say(r.message); return; } file = r.file; return openFile1(file); }
+      if (/^(mid|midi|kar)$/.test(ext)) return importMidi(file);
+      if (ext !== 'hmpscore') { say('This file is not a score. Use Import MIDI for MIDI files.'); return; }
+      await startView(); say('Reading the score…');
+      const r = await call('openFile', { file }); srcFile = file; title = file.name.replace(/\.[^.]*$/, ''); top = 0; count = r.count;
+      const store = new ScoreStore({ hdr: r.hdr, staves: r.staves, base: { ...baseFor(), count: r.count } });
+      ed = new ScoreEditor(store); hookEd(); fresh = false; sentIds = new Set(); sentRev = store.rev; await ed.focus(0, 0, 80);
+      $('se-title').textContent = 'Score editor — ' + (r.hdr.title || file.name);
+      say(count > 20000 ? 'Opened ' + file.name + ' (' + count.toLocaleString() + ' measures). It is large, so only the part you are working on is loaded; Save writes a new file.' : 'Opened ' + file.name + '.');
+      syncUi(); schedule(); canvas.focus();
+    } catch (e) { if (e.message === 'closed') return; console.warn('[score] open', e); say(e.friendly ? 'This file does not look like a score the editor can read.' : 'This score could not be opened. It may be damaged.'); }
+  }
+  async function importMidi(file) {
+    if (file.size > 64 * 1048576) { say('This MIDI file is very large for the score editor, which works on files up to 64 MB. You can still play it in the main player.'); return; }
+    try { say('Turning the MIDI file into notes…'); const r = MIDI.midiToScore(new Uint8Array(await file.arrayBuffer()), file.name); await startView(); await setModel(normalizeScore(r), file.name.replace(/\.[^.]*$/, ''), { msg: 'Imported ' + file.name + '. ' + (r.note || '') }); }
+    catch (e) { say(e.empty ? 'That MIDI file has no notes to show.' : 'That MIDI file could not be turned into a score.'); }
+  }
+  function newScore() { startView().then(() => setModel(emptyScore(), 'Untitled', { msg: 'New score. Click on the staff and type notes.' })); }
+  async function confirmClose() { if (ed?.dirty && !confirm('This score has changes that are not saved. Close it anyway?')) return false; return true; }
+  // ------------------------------------------------------------ playback + export
+  const readRange = (a, b) => call('range', { from: a, to: b }).then(r => r.measures);
+  // whole score, any length (score-midi.mjs reads it in 64-measure blocks); `from` is the first measure played
+  async function midiBlob(a = 0, b) {
+    await pushChanges(); const n = count, to = Math.min(n, b ?? n);
+    const r = await MIDI.scoreToMidiBlob({ staves: ed.staves, hdr: ed.hdr, count: n, read: readRange, from: a, to, opts: { title } }); return r.blob;
+  }
+  const playCur = document.createElement('div'); playCur.className = 'se-playcur'; playCur.hidden = true; wrap.append(playCur);
+  function placePlayCursor() {
+    if (playM == null) { playCur.hidden = true; return; }
+    const hm = hits.measures.find(x => x.m === playM), sy = hm && hits.systems[hm.sys];
+    if (!hm || !sy) { playCur.hidden = true; return; }
+    Object.assign(playCur.style, { left: hm.x0 + 'px', width: Math.max(4, hm.x1 - hm.x0) + 'px', top: sy.y0 + 'px', height: Math.max(8, sy.y1 - sy.y0) + 'px' }); playCur.hidden = false;
+  }
+  const pb = createPlayback({
+    getDoc: () => ed && { staves: ed.staves, hdr: ed.hdr, count, read: readRange, title },
+    say,
+    onPos: m => { playM = m; if (m != null && (m < view.top || m >= view.last)) { top = m; schedule(); } else placePlayCursor(); },
+    onState: st => { $('se-pause').disabled = st !== 'playing'; $('se-play').textContent = st === 'paused' ? 'Continue' : 'Play'; if (st === 'stopped') { playM = null; placePlayCursor(); } },
+  });
+  async function play() {
+    if (!globalThis.hmpMidiBridge || !ed) { say('Playback is not available in this view.'); return; }
+    if (pb.state === 'paused') { await pb.resume(); return; }
+    try { await pushChanges(); await pb.play(ed.cur.m); } catch (e) { console.warn('[score] play', e); say('Playback could not start. Try again.'); }
+  }
+  function download(blob, name) {
+    const a = document.createElement('a'), u = URL.createObjectURL(blob); a.href = u; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 8000);
+  }
+  const safeName = () => (ed?.hdr.title || title).replace(/[\\/:*?"<>|]/g, '_') || 'score';
+  async function saveScore() {
+    if (!ed) { say('Open or create a score first.'); return; }
+    try {
+      let handle = null;
+      if (globalThis.showSaveFilePicker) { try { handle = await showSaveFilePicker({ suggestedName: safeName() + '.hmpscore', types: [{ description: 'HMP score', accept: { 'application/x-ndjson': ['.hmpscore'] } }] }); } catch (e) { if (e?.name === 'AbortError') return; handle = null; } }
+      say('Saving…'); await busy; await pushChanges();
+      const r = await call('save', { target: handle ? { handle } : {} });
+      if (r.kind === 'opfs') { const root = await navigator.storage.getDirectory(), f = await (await root.getFileHandle(r.name)).getFile(); download(f, safeName() + '.hmpscore'); setTimeout(() => root.removeEntry(r.name).catch(() => { }), 120000); say('Saved (' + fmtMB(r.size) + '). The file was written in one pass; your original was not touched.'); }
+      else if (r.kind === 'blob') { download(r.blob, safeName() + '.hmpscore'); say('Saved. The file was written in one pass; your original was not touched.'); }
+      else say('Saved.');
+      ed.dirty = false;
+    } catch (e) { console.warn('[score] save', e); say('The score could not be saved. Try again, or use Export for a smaller part.'); }
+  }
+  async function doExport(kind) {
+    if (!ed) { say('Open or create a score first.'); return; }
+    try {
+      await busy; await pushChanges(); const name = safeName(), a = count > MAX_EXPORT ? ed.cur.m : 0, b = Math.min(count, a + MAX_EXPORT), part = count > MAX_EXPORT;
+      if (kind === 'mid') { download(await midiBlob(a, b), name + '.mid'); say(part ? 'The score is very long, so the MIDI file holds ' + (b - a) + ' measures from measure ' + (a + 1) + '.' : 'Saved the MIDI file.'); }
+      else if (kind === 'xml') { const from = Math.floor(a / BLOCK) * BLOCK, ms = (await readRange(from, b)).slice(a - from), parts = []; for (const s of scoreToXml(ed.hdr, ed.staves, ms)) parts.push(s); download(new Blob(parts, { type: 'application/vnd.recordare.musicxml+xml' }), name + '.musicxml'); say(part ? 'The MusicXML file holds ' + ms.length + ' measures from measure ' + (a + 1) + '.' : 'Saved the MusicXML file.'); }
+      else { const r = await call('export', { kind, from: view.top, to: Math.min(view.last, view.top + 64), width: 1100, sp }); if (r.tooBig) { say('This page is too tall for a picture. Scroll to a shorter part and try again.'); return; } download(kind === 'svg' ? new Blob([r.text], { type: 'image/svg+xml' }) : r.blob, name + '.' + kind); say('Saved the ' + kind.toUpperCase() + ' picture of this page.'); }
+    } catch (e) { console.warn('[score] export', e); say('The export did not work. Try a smaller part of the score.'); }
+  }
+  // ------------------------------------------------------------ UI sync
+  const KEEP_ENABLED = ['se-new', 'se-open', 'se-midi-in', 'se-close', 'se-export', 'se-play', 'se-pause', 'se-stop', 'se-standBtn', 'se-zoom', 'se-file', 'se-inspBtn'];
+  function syncUi() {
+    const can = !!ed; for (const el of dlg.querySelectorAll('.se-bar button, .se-bar select, .se-bar input')) { if (KEEP_ENABLED.includes(el.id) || el.closest('.pn-bar')) continue; el.disabled = !can; }
+    if (!can) { $('se-save').disabled = true; return; }
+    $('se-undo').disabled = !ed.undoS.length; $('se-redo').disabled = !ed.redoS.length; $('se-save').disabled = false;
+    for (const b of dlg.querySelectorAll('[data-dur]')) b.classList.toggle('on', +b.dataset.dur === ed.input.d);
+    $('se-dot').classList.toggle('on', !!ed.input.dt); $('se-rest').classList.toggle('on', !!ed.input.rest); $('se-over').classList.toggle('on', !!ed.input.overwrite);
+    $('se-sharp').classList.toggle('on', ed.input.alter === 1); $('se-flat').classList.toggle('on', ed.input.alter === -1); $('se-nat').classList.toggle('on', ed.input.alter === 0);
+    $('se-voice').value = String(ed.cur.v); $('se-tuplet').value = ed.input.tp ? ed.input.tp.join(':') : '';
+    if (ed.store.has(ed.cur.m)) { try { const st = ed.state(ed.cur.m), m = ed.M(ed.cur.m); const set = (id, v) => { const el = dlg.querySelector('#' + id); if (el) el.value = v; }; set('se-key', String(st.ks)); set('se-time', st.ts[0] + '/' + st.ts[1]); set('se-tempo', st.tmp); set('se-clef', st.clefs[ed.cur.s]); set('se-prog', ed.staves[ed.cur.s]?.prog ?? 0); set('se-end', m.end ? String(m.end[0]) : ''); } catch { /* not loaded yet */ } }
+    if (!inspRaf) inspRaf = requestAnimationFrame(() => { inspRaf = 0; if (!ed || $('se-insp').hidden) return; if ($('se-insp').contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA') return; try { renderInspector($('se-insp'), ed, inspApi); } catch (e) { if (!e.nres) console.warn('[score] inspector', e); } });
+    piano?.refresh?.(); spacingRefresh();
+  }
+  const inspApi = {
+    say, apply: p => run(() => ed.patchSel(p)), setPitches: (ref, ps) => run(() => ed.setPitches(ref, ps)), setEvent: (ref, o) => run(() => ed.setEvent(ref, o)),
+    measureApply: (m, patch) => run(async () => { const p = { ...patch }; for (const k of ['ks', 'ts', 'tmp']) if (k in p) { const v = p[k]; delete p[k]; if (v !== undefined) await ed.setAttr(k, v, m); } if (Object.keys(p).length) ed.setMeasure(m, p); }),
+  };
+  // ------------------------------------------------------------ palettes
+  const btn = (label, fn, tip) => { const b = document.createElement('button'); b.textContent = label; if (tip) b.title = tip; b.onclick = () => { fn(); canvas?.focus(); }; return b; };
+  const sel2 = (label, opts, fn) => { const l = document.createElement('label'); l.className = 'se-dim'; l.append(label + ' '); const s = document.createElement('select'); for (const [v, n] of opts) { const o = document.createElement('option'); o.value = v; o.textContent = n; s.append(o); } s.onchange = () => { if (s.value !== '') fn(s.value); s.value = ''; canvas?.focus(); }; l.append(s); return l; };
+  const needSel = () => { if (ed.sel.size) return true; say('Select some notes first: drag a box around them, or click one.'); return false; };
+  async function ask(title, fields, values = {}) { const r = await openForm(dlg, { title, fields, values }); return r; }
+  const PALETTES = {
+    marks: p => {
+      for (const [g, list] of ART_GROUPS) { const d = document.createElement('details'); const s = document.createElement('summary'); s.textContent = g; d.append(s); for (const a of list) d.append(btn(ART_NAMES[a] || a, () => { if (needSel()) run(() => ed.toggleArt(a)); })); p.append(d); }
+      p.append(sel2('Notehead', HEADS.map(h => [h, h]), v => { if (needSel()) run(() => ed.setHead(v)); }), sel2('Grace note', GRACES.map(([v, n]) => [v, n]), v => { if (needSel()) run(() => ed.patchSel({ gr: 1, gt: v })); }), btn('Not grace', () => { if (needSel()) run(() => ed.patchSel({ gr: undefined, gt: undefined })); }),
+        sel2('Stem', [['u', 'Up'], ['d', 'Down'], ['n', 'None'], ['x', 'Automatic']], v => { if (needSel()) run(() => ed.patchSel({ st: v === 'x' ? undefined : v })); }), sel2('Beam', [['s', 'Start'], ['m', 'Middle'], ['e', 'End'], ['n', 'No beam'], ['x', 'Automatic']], v => { if (needSel()) run(() => ed.patchSel({ bs: v === 'x' ? undefined : v })); }),
+        btn('Cue size', () => { if (needSel()) run(() => ed.toggleFlag('cue')); }), btn('Ghost note', () => { if (needSel()) run(() => ed.toggleFlag('ghost')); }));
+    },
+    dyn: p => {
+      for (const d of ALL_DYN) p.append(btn(d, () => run(() => { if (ed.sel.size) ed.setDynamic(d); else ed.insertKind('dyn', { v: d }); }), 'Loudness ' + d + ' (on the selected notes, or at the cursor)'));
+      p.append(btn('No loudness', () => { if (needSel()) run(() => ed.setDynamic('')); }), btn('Crescendo', () => { if (needSel()) run(() => ed.addSpan('hairpin', { dir: '<' })); }), btn('Diminuendo', () => { if (needSel()) run(() => ed.addSpan('hairpin', { dir: '>' })); }));
+      p.append(sel2('Tempo mark', TEMPI.map(([n, b]) => [b, n + ' (' + b + ')']), v => run(() => ed.insertKind('tempo', { bpm: +v, txt: TEMPI.find(t => t[1] === +v)[0] }))), btn('Tempo…', async () => { const r = await ask('Tempo change', [{ k: 'bpm', l: 'Beats per minute', t: 'number', min: 10, max: 500 }, { k: 'txt', l: 'Words (optional)' }, { k: 'var', l: 'Gradual change', t: 'select', opts: [['', 'None'], ['rit', 'Slow down (rit.)'], ['accel', 'Speed up (accel.)'], ['a-tempo', 'Back to tempo'], ['fermata-delay', 'Pause']] }], { bpm: ed.state(ed.cur.m).tmp }); if (r) { const o = {}; for (const k in r) if (r[k] !== undefined) o[k] = r[k]; run(() => ed.insertKind('tempo', o)); } }));
+    },
+    words: p => {
+      p.append(btn('Text…', async () => { const r = await ask('Text', [{ k: 'txt', l: 'Words' }, { k: 'pos', l: 'Place', t: 'select', opts: [['a', 'Above'], ['b', 'Below']] }], { pos: 'a' }); if (r?.txt) run(() => ed.insertKind('text', { txt: r.txt, pos: r.pos || 'a' })); }),
+        btn('Chord symbol…', async () => { const r = await ask('Chord symbol', [{ k: 's', l: 'Chord (e.g. Cm7/E)' }], {}); if (r?.s) run(() => ed.insertKind('chord', { s: r.s })); }),
+        btn('Rehearsal mark…', async () => { const r = await ask('Rehearsal mark', [{ k: 'txt', l: 'Letter or number' }, { k: 'box', l: 'Boxed', t: 'check' }], { box: 1 }); if (r?.txt) run(() => ed.insertKind('rehearsal', { txt: r.txt, ...(r.box ? { box: 1 } : {}) })); }),
+        btn('Fingering…', async () => { const r = await ask('Fingering', [{ k: 'f', l: 'Fingers (e.g. 1 3 5)', t: 'list' }], {}); if (r?.f) run(() => ed.insertKind('fingering', { f: r.f })); }),
+        btn('Figured bass…', async () => { const r = await ask('Figured bass', [{ k: 'f', l: 'Figures from top (e.g. 6 4)', t: 'list' }], {}); if (r?.f) run(() => ed.insertKind('fb', { f: r.f })); }),
+        btn('Guitar diagram…', async () => { const r = await ask('Guitar chord diagram', [{ k: 's', l: 'Chord name' }, { k: 'fr', l: 'First fret', t: 'number', min: 1 }, { k: 'frets', l: 'Frets for each string, low to high (x = muted, 0 = open) e.g. x 3 2 0 1 0', t: 'list' }], { fr: 1 }); if (r?.frets) run(() => ed.insertKind('chord', { s: r.s || '', gd: { fr: r.fr || 1, frets: r.frets.map(f => (f === 'x' ? -1 : +f)) } })); }));
+      p.append(sel2('Words', WORDS.map(w => [w, w]), v => run(() => ed.insertKind('expr', { txt: v }))), sel2('Flow mark', FLOW.map(([v, n]) => [v, n]), v => run(() => ed.insertKind('flow', { f: v }))));
+      for (const [t, props, n] of BREATH) p.append(btn(n, () => run(() => ed.insertKind(t, props))));
+      p.append(btn('Swing…', async () => { const r = await ask('Swing', [{ k: 'r', l: 'Ratio (0.5 = straight, 0.67 = triplet swing)', t: 'number', min: 0.5, max: 0.8, step: 0.01 }, { k: 'd', l: 'Applies to', t: 'select', opts: [[8, 'Eighth notes'], [16, 'Sixteenth notes']], num: true }], { r: 0.67, d: 8 }); if (r?.r) run(() => ed.insertKind('swing', { r: r.r, d: r.d || 8 })); }),
+        btn('Instrument change…', async () => { const r = await ask('Change sound from here', [{ k: 'prog', l: 'Sound', t: 'select', opts: GM.map((n, i) => [i, i + 1 + ' ' + n]), num: true }, { k: 'vol', l: 'Volume', t: 'number', min: 0, max: 127 }, { k: 'pan', l: 'Pan', t: 'number', min: 0, max: 127 }], { prog: ed.staves[ed.cur.s].prog || 0 }); if (r) { const o = {}; for (const k in r) if (r[k] !== undefined) o[k] = r[k]; run(() => ed.insertKind('instr', o)); } }),
+        btn('Controller…', async () => { const r = await ask('MIDI controller', [{ k: 'cc', l: 'Controller number 0-127, or pb (pitch bend), pc (program), at (aftertouch)' }, { k: 'val', l: 'Value', t: 'number' }], {}); if (r?.cc !== undefined) run(() => ed.insertKind('mpc', { cc: /^\d+$/.test(r.cc) ? +r.cc : r.cc, val: r.val ?? 0 })); }),
+        btn('Pedal down', () => run(() => ed.insertKind('pedalpt', { s: 'down' }))), btn('Pedal up', () => run(() => ed.insertKind('pedalpt', { s: 'up' }))),
+        btn('Other mark (any kind)…', async () => { const r = await ask('Insert any mark', [{ k: 't', l: 'Kind (' + Object.keys(KINDS).slice(0, 12).join(', ') + ' …)' }, { k: 'props', l: 'Fields as JSON (e.g. {"txt":"hi"})', t: 'json', w: 1 }], {}); if (r?.t) run(() => ed.insertKind(r.t, r.props || {})); }));
+    },
+    lines: p => {
+      p.append(Object.assign(document.createElement('span'), { className: 'se-dim', textContent: 'Select the notes first (drag a box), then press:' }));
+      for (const [t, props, n] of LINES) p.append(btn(n, () => { if (needSel()) run(() => ed.addSpan(t, props)); }));
+    },
+    measure: p => {
+      p.append(Object.assign(document.createElement('span'), { className: 'se-dim', textContent: 'Settings apply from the cursor measure:' }));
+      p.insertAdjacentHTML('beforeend', `<label class="se-dim">Key <select id="se-key">${KEYS.map((k, i) => `<option value="${i - 7}"${i === 7 ? ' selected' : ''}>${k}</option>`).join('')}</select></label>
+<label class="se-dim">Time <select id="se-time">${TIMES.map(t => `<option${t === '4/4' ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+<label class="se-dim">Tempo <input id="se-tempo" type="number" min="20" max="300" value="120" style="width:58px"></label>
+<label class="se-dim">Clef <select id="se-clef">${CLEF_IDS.map(c => `<option value="${c}">${clefName(c)}</option>`).join('')}</select></label>
+<label class="se-dim">Bar line <select id="se-bar"><option value="single">Single</option><option value="double">Double</option><option value="final">Final</option><option value="repend">Repeat end</option><option value="repboth">Repeat both</option><option value="dashed">Dashed</option><option value="dotted">Dotted</option><option value="heavy">Heavy</option><option value="none">Invisible</option><option value="rs">Toggle repeat start</option></select></label>
+<label class="se-dim">Ending <select id="se-end"><option value="">None</option><option value="1">1.</option><option value="2">2.</option><option value="3">3.</option></select></label>`);
+      p.append(btn('More about this measure…', measureDialog), btn('Add measure', () => run(() => ed.addMeasure())), btn('Remove measure', () => run(async () => { if (!(await ed.removeMeasure())) say('A score needs at least one measure.'); })), btn('Fill with rests', () => run(() => ed.fillRests())),
+        btn('Multi-measure rest', () => run(() => mmr())), btn('New line here', () => run(() => ed.setMeasure(ed.cur.m, { sb: ed.M(ed.cur.m).sb ? null : 1 }))), btn('New page here', () => run(() => ed.setMeasure(ed.cur.m, { pb: ed.M(ed.cur.m).pb ? null : 1 }))), btn('Pickup measure', () => run(() => ed.setMeasure(ed.cur.m, { pick: ed.M(ed.cur.m).pick ? null : 1 }))));
+      bindMeasureControls();
+    },
+    staff: p => {
+      p.insertAdjacentHTML('beforeend', `<label class="se-dim">Sound <input id="se-prog" type="number" min="0" max="127" value="0" style="width:52px" title="General MIDI program number of this staff"></label>`);
+      const num = (label, tip, get, set) => { const l = document.createElement('label'); l.className = 'se-dim'; l.title = tip; l.append(label + ' '); const i = document.createElement('input'); i.type = 'number'; i.min = 0; i.max = 40; i.step = 0.5; i.style.width = '58px'; i.placeholder = 'auto'; l.append(i); l.refresh = () => { try { const v = get(); i.value = v == null ? '' : v; } catch { /* not loaded yet */ } }; i.onchange = () => { const v = i.value === '' ? undefined : Math.max(0, Math.min(40, +i.value)); run(() => set(v)); }; return l; };
+      const sp1 = num('Space between staves', 'Gap below each staff in staff heights. Empty = automatic.', () => ed?.hdr.page?.stgap, v => ed.setHdr(groupPatch({ 'page.stgap': v }, ed.hdr)));
+      const sp2 = num('This staff: above', 'Extra space above the selected staff (staff heights). Empty = automatic.', () => ed?.staves[ed.cur.s]?.sa, v => ed.setStaff(ed.cur.s, { sa: v }));
+      const sp3 = num('below', 'Extra space below the selected staff (staff heights). Empty = automatic.', () => ed?.staves[ed.cur.s]?.sb, v => ed.setStaff(ed.cur.s, { sb: v }));
+      spacingRefresh = () => { sp1.refresh(); sp2.refresh(); sp3.refresh(); };
+      p.append(sp1, sp2, sp3, btn('Reset spacing', () => run(() => { ed.setHdr(groupPatch({ 'page.stgap': undefined }, ed.hdr)); for (let i = 0; i < ed.staves.length; i++) ed.setStaff(i, { sa: undefined, sb: undefined }); say('Staff spacing is automatic again.'); }), 'Go back to automatic spacing for the whole score'), btn('Staff properties…', staffDialog), btn('Add staff', () => run(() => { if (!ed.addStaff()) say('Adding staves is available for scores that fit in memory.'); })), btn('Remove staff', () => run(() => { if (!ed.removeStaff()) say('A score needs at least one staff, and removing staves is available for scores that fit in memory.'); })), btn('Mixer…', mixerDialog),
+        btn('Move to voice 2', () => { if (needSel()) run(() => ed.moveToVoice(1)); }), btn('Move to voice 1', () => { if (needSel()) run(() => ed.moveToVoice(0)); }), btn('Merge voice 2 into 1', () => run(() => { const n = ed.mergeVoices(ed.cur.m, ed.cur.s, 1); say(n ? 'Merged ' + n + ' note' + (n === 1 ? '' : 's') + ' into chords.' : 'Nothing lines up to merge.'); })),
+        btn('Drawn on staff above', () => { if (needSel()) run(() => ed.setCrossStaff(-1)); }), btn('Drawn on staff below', () => { if (needSel()) run(() => ed.setCrossStaff(1)); }), btn('Drawn on own staff', () => { if (needSel()) run(() => ed.setCrossStaff(0)); }),
+        btn('Concert pitch on/off', () => run(() => ed.setHdr({ concert: ed.hdr.concert ? undefined : 1 })), 'Show sounding pitch instead of written pitch'));
+    },
+    edit: p => {
+      p.append(btn('Up a semitone', () => { if (needSel()) run(() => ed.transpose(1)); }), btn('Down a semitone', () => { if (needSel()) run(() => ed.transpose(-1)); }), btn('Up an octave', () => { if (needSel()) run(() => ed.transpose(12)); }), btn('Down an octave', () => { if (needSel()) run(() => ed.transpose(-12)); }),
+        btn('Sharp <-> flat spelling', () => { if (needSel()) run(() => ed.respell()); }), btn('Cut', () => run(() => ed.cut())), btn('Copy', () => { ed.copy(); say('Copied.'); }), btn('Paste', () => run(() => ed.paste())), btn('Delete', () => run(() => ed.deleteSelection())),
+        sel2('Transpose by…', [[2, 'Up a tone'], [3, 'Up a minor third'], [5, 'Up a fourth'], [7, 'Up a fifth'], [-2, 'Down a tone'], [-3, 'Down a minor third'], [-5, 'Down a fourth'], [-7, 'Down a fifth']], v => { if (needSel()) run(() => ed.transpose(+v)); }));
+      p.insertAdjacentHTML('beforeend', `<label class="se-dim">Lyric <input id="se-lyric" type="text" placeholder="words for selected notes" style="width:150px"></label><button id="se-lyric-set">Set</button><label class="se-dim">Size <select id="se-zoom"><option value="6">Small</option><option value="8" selected>Normal</option><option value="10">Large</option><option value="13">Huge</option></select></label>`);
+      $('se-lyric-set').onclick = () => run(() => { if (!ed.setLyric($('se-lyric').value)) say('Select some notes first, then type the words.'); });
+      $('se-zoom').onchange = e => { sp = +e.target.value; schedule(); };
+    },
+  };
+  function showTab(k) {
+    const pal = $('se-pal'); if (tab === k) k = ''; tab = k; for (const b of dlg.querySelectorAll('[data-tab]')) b.classList.toggle('on', b.dataset.tab === k);
+    pal.textContent = ''; pal.hidden = !k; if (!k) return; PALETTES[k](pal); syncUi();
+  }
+  for (const b of dlg.querySelectorAll('[data-tab]')) b.onclick = () => showTab(b.dataset.tab);
+  function bindMeasureControls() {
+    const on = (id, f) => { const e = dlg.querySelector('#' + id); if (e) e.onchange = f; };
+    on('se-key', e => run(() => ed.setAttr('ks', +e.target.value))); on('se-time', e => run(() => ed.setAttr('ts', e.target.value.split('/').map(Number))));
+    on('se-tempo', e => run(() => ed.setAttr('tmp', Math.max(20, Math.min(300, +e.target.value || 120))))); on('se-clef', e => run(() => ed.setAttr('clef', e.target.value)));
+    on('se-bar', e => { const v = e.target.value; run(() => (v === 'rs' ? ed.setAttr('rs', 1) : ed.setAttr('bar', v))); }); on('se-end', e => run(() => ed.setAttr('end', e.target.value ? [+e.target.value] : null)));
+    on('se-prog', e => run(() => ed.setStaffProp(ed.cur.s, 'prog', Math.max(0, Math.min(127, +e.target.value || 0)))));
+  }
+  async function mmr() {
+    let n = 0; for (let m = ed.cur.m; m < ed.count && m < ed.cur.m + 200; m++) { if (!ed.store.has(m)) break; const M = ed.M(m); if (m > ed.cur.m && (M.ts || M.ks != null && !M.kf || M.rs || M.end || M.fl)) break; if (!M.v.every(sv => sv.every(v => v.every(e => e.k === 'r' || e.k === 'o' && !(e.t === 'text' || e.t === 'rehearsal'))))) break; n++; }
+    if (ed.M(ed.cur.m).mmr) { ed.setMeasure(ed.cur.m, { mmr: null }); say('Multi-measure rest removed.'); } else if (n >= 2) { ed.setMeasure(ed.cur.m, { mmr: n }); say(n + ' empty measures are shown as one multi-measure rest.'); } else say('Put the cursor on the first of at least two measures that contain only rests.');
+  }
+  async function measureDialog() {
+    if (!ed || !ed.store.has(ed.cur.m)) return; const m = ed.M(ed.cur.m), st = ed.state(ed.cur.m), vals = { ...m, ks: st.ks, ts: st.ts, tmp: st.tmp }; delete vals.v;
+    const r = await openForm(dlg, { title: 'Measure ' + (ed.cur.m + 1), fields: MEASURE_FIELDS, values: vals }); if (r) inspApi.measureApply(ed.cur.m, r);
+  }
+  // Preview while a dialog is open: each preview is applied as one undo step and taken back before the next one, on cancel, and before the final OK is applied.
+  function liveHook(apply) {
+    let on = false, chain = Promise.resolve();
+    const undoIt = async () => { if (on) { on = false; await ed.undo(); } };
+    return {
+      live: patch => { chain = chain.then(() => run(async () => { await undoIt(); if (patch && Object.keys(patch).length) { apply(patch); on = true; } })); },
+      finish: () => chain.then(() => run(undoIt)),
+    };
+  }
+  async function staffDialog() {
+    if (!ed) return; const s = ed.cur.s, old = cloneJSON(ed.staves[s]); const lv = liveHook(p => ed.setStaff(s, groupPatch(p, old)));
+    const r = await openForm(dlg, { title: 'Staff ' + (s + 1) + (old.name ? ' — ' + old.name : ''), fields: STAFF_FIELDS, values: old, note: 'Every setting of this staff. Leave a box empty to use the default.', live: lv.live });
+    await lv.finish(); if (r && Object.keys(r).length) run(() => ed.setStaff(s, groupPatch(r, old)));
+  }
+  async function pageDialog() {
+    if (!ed) return; const old = cloneJSON(ed.hdr), lv = liveHook(p => ed.setHdr(groupPatch(p, old)));
+    const r = await openForm(dlg, { title: 'Page setup', fields: PAGE_FIELDS, values: old, note: 'Paper, margins, size, measure numbers, fonts, your own words, frames, parts and groups.', live: lv.live });
+    await lv.finish(); if (r && Object.keys(r).length) run(() => ed.setHdr(groupPatch(r, old)));
+  }
+  async function infoDialog() { if (!ed) return; const r = await openForm(dlg, { title: 'Score info', fields: SCORE_FIELDS, values: ed.hdr }); if (r && Object.keys(r).length) { run(() => ed.setHdr(r)); if (r.title !== undefined) $('se-title').textContent = 'Score editor — ' + (r.title || title); } }
+  function mixerDialog() {
+    if (!ed) return; const d = document.createElement('dialog'); d.className = 'se-dlg wide'; d.innerHTML = '<h2>Mixer</h2><p class="se-dim">Volume, pan and sound for each staff. Changes play right away and can be undone.</p><div class="se-dlg-body"><table class="se-mix"><thead><tr><th>Staff</th><th>Sound</th><th>Volume</th><th>Pan</th><th>Mute</th><th>Solo</th></tr></thead><tbody></tbody></table></div><div class="se-bar"><button>Done</button></div>';
+    const tb = d.querySelector('tbody');
+    const draw = () => {
+      tb.textContent = ''; ed.staves.forEach((s, i) => {
+        const tr = document.createElement('tr'), cell = el => { const td = document.createElement('td'); td.append(el); tr.append(td); return el; };
+        const nm = document.createElement('span'); nm.textContent = (i + 1) + '. ' + (s.name || 'Staff'); cell(nm);
+        const pr = cell(document.createElement('select')); GM.forEach((n, k) => { const o = document.createElement('option'); o.value = k; o.textContent = k + 1 + ' ' + n; pr.append(o); }); pr.value = s.prog || 0; pr.onchange = () => { run(() => ed.setStaff(i, { prog: +pr.value })); globalThis.hmpMidiBridge?.previewNote(60, +pr.value); };
+        const vol = cell(Object.assign(document.createElement('input'), { type: 'range', min: 0, max: 127, value: s.vol ?? 100, title: 'Volume' })); vol.onchange = () => run(() => ed.setStaff(i, { vol: +vol.value }));
+        const pan = cell(Object.assign(document.createElement('input'), { type: 'range', min: 0, max: 127, value: s.pan ?? 64, title: 'Pan' })); pan.onchange = () => run(() => ed.setStaff(i, { pan: +pan.value }));
+        const mu = cell(Object.assign(document.createElement('input'), { type: 'checkbox', checked: !!s.mute })); mu.onchange = () => run(() => ed.setStaff(i, { mute: mu.checked ? 1 : undefined }));
+        const so = cell(Object.assign(document.createElement('input'), { type: 'checkbox', checked: !!s.solo })); so.onchange = () => run(() => ed.setStaff(i, { solo: so.checked ? 1 : undefined }));
+        tb.append(tr);
+      });
+    };
+    draw(); d.querySelector('button').onclick = () => { d.close(); d.remove(); }; d.addEventListener('close', () => d.remove()); d.addEventListener('keydown', e => e.stopPropagation()); dlg.append(d); d.showModal();
+  }
+  // ------------------------------------------------------------ input
+  function preview(midi, vel = 90, ch) { const s = ed.staves[ed.cur.s]; globalThis.hmpMidiBridge?.previewNote(Math.max(0, Math.min(127, midi + (ch === 9 ? 0 : s.trans || 0))), s.prog || 0, 450, vel, ch); }
+  function enter(letter, chord) { const midi = ed.enterNote(letter, chord); if (midi != null) preview(midi); }
+  function ensureVisible() { if (!ed) return; const m = ed.cur.m; if (m < view.top || m >= view.last) { top = m; } schedule(); }
+  function onKey(e) {
+    if (!ed) return; const k = e.key, ctrl = e.ctrlKey || e.metaKey;
+    const done = () => { e.preventDefault(); e.stopPropagation(); };
+    if (ctrl) {
+      const lk = k.toLowerCase();
+      if (lk === 'z') { done(); run(() => (e.shiftKey ? ed.redo() : ed.undo())); } else if (lk === 'y') { done(); run(() => ed.redo()); } else if (lk === 'c') { done(); ed.copy(); say('Copied.'); } else if (lk === 'x') { done(); run(() => ed.cut()); } else if (lk === 'v') { done(); run(() => ed.paste()); } else if (lk === 'a') { done(); run(() => ed.selectAllInStaff()); } else if (lk === 's') { done(); void saveScore(); }
+      else if (k === 'ArrowUp') { done(); run(() => ed.transpose(12)); } else if (k === 'ArrowDown') { done(); run(() => ed.transpose(-12)); }
+      return;
+    }
+    if (e.altKey) { if (/^[1-8]$/.test(k)) { done(); run(() => ed.setCursor(ed.cur.m, ed.cur.s, +k - 1, ed.voice(ed.cur.m, ed.cur.s, +k - 1).length)); } else if (k === 'r' || k === 'R') { done(); run(() => ed.repeatLast()); } return; }
+    if (/^[a-gA-G]$/.test(k)) { done(); run(() => enter(k, e.shiftKey)); }
+    else if (/^[1-7]$/.test(k)) { done(); run(() => ed.setDuration(DUR[+k - 1][0])); }
+    else if (k === '.') { done(); run(() => ed.toggleDot()); } else if (k === 'r' || k === 'R' || k === '0') { done(); run(() => ed.enterRest()); }
+    else if (k === '+') { done(); run(() => ed.setAccidental(1)); } else if (k === '-') { done(); run(() => ed.setAccidental(-1)); } else if (k === '=') { done(); run(() => ed.setAccidental(0)); }
+    else if (k === 't' || k === 'T') { done(); run(() => ed.toggleFlag('tie')); } else if (k === 's' || k === 'S') { done(); run(() => ed.toggleSlur()); }
+    else if (k === 'Insert') { done(); ed.input.overwrite = !ed.input.overwrite; say(ed.input.overwrite ? 'Overwrite on: new notes replace the notes they land on.' : 'Overwrite off: new notes are inserted.'); syncUi(); }
+    else if (k === 'Delete' || k === 'Backspace') { done(); run(() => ed.deleteSelection()); }
+    else if (k === 'ArrowLeft') { done(); run(() => ed.moveCursor(-1)); } else if (k === 'ArrowRight') { done(); run(() => ed.moveCursor(1)); }
+    else if (k === 'ArrowUp') { done(); run(() => { if (ed.sel.size) ed.shiftStep(1); else ed.setCursor(ed.cur.m, ed.cur.s - 1, ed.cur.v, ed.cur.i); }); }
+    else if (k === 'ArrowDown') { done(); run(() => { if (ed.sel.size) ed.shiftStep(-1); else ed.setCursor(ed.cur.m, ed.cur.s + 1, ed.cur.v, ed.cur.i); }); }
+    else if (k === 'Enter') { done(); run(() => ed.setCursor(ed.cur.m + 1, ed.cur.s, ed.cur.v, 0)); }
+    else if (k === 'Tab') { done(); run(() => { const v = (ed.cur.v + (e.shiftKey ? 7 : 1)) % 8; ed.setCursor(ed.cur.m, ed.cur.s, v, ed.voice(ed.cur.m, ed.cur.s, v).length); }); }
+    else if (k === 'Escape') { done(); ed.select([]); }
+    else if (k === ' ') { done(); void play(); }
+    else if (k === 'PageDown') { done(); top = view.next; schedule(); } else if (k === 'PageUp') { done(); top = view.prev; schedule(); }
+  }
+  const band = () => $('se-band');
+  let drag = null;
+  function bindCanvas() {
+    canvas.addEventListener('keydown', onKey);
+    canvas.addEventListener('wheel', e => { e.preventDefault(); const next = e.deltaY > 0 ? view.next : view.prev; if (next !== top || e.deltaY < 0) { top = next; schedule(); } }, { passive: false });
+    canvas.addEventListener('pointerdown', e => {
+      canvas.focus(); if (!ed) return; const now = performance.now();
+      if (e.pointerType === 'pen') lastPen = now; else if (e.pointerType === 'touch' && $('se-pen').checked && (now - lastPen < 1500 || (e.width > 40 && e.height > 40))) return; // palm rejection while drawing with a pen
+      const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      const hitE = hits.events.find(h => x >= h.x - 4 && x <= h.x + h.w && y >= h.y0 && y <= h.y1);
+      drag = { id: e.pointerId, x0: x, y0: y, hit: hitE, mode: null, add: e.ctrlKey || e.shiftKey, steps: 0, type: e.pointerType };
+      if (hitE && !ed.sel.has(hitE.key) && !drag.add) { ed.select([hitE.key]); }
+      try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+    });
+    canvas.addEventListener('pointermove', e => {
+      if (!drag || e.pointerId !== drag.id) return; const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, dx = x - drag.x0, dy = y - drag.y0;
+      if (!drag.mode && Math.hypot(dx, dy) > 5) drag.mode = drag.hit && ed.sel.has(drag.hit.key) ? 'move' : ($('se-click').checked || ($('se-pen').checked && e.pointerType === 'pen') ? 'none' : 'band');
+      if (drag.mode === 'band') { const b = band(); b.hidden = false; Object.assign(b.style, { left: Math.min(drag.x0, x) + 'px', top: Math.min(drag.y0, y) + 'px', width: Math.abs(dx) + 'px', height: Math.abs(dy) + 'px' }); }
+      else if (drag.mode === 'move') { drag.steps = -Math.round(dy / (sp / 2)); say(drag.steps ? 'Moving ' + (drag.steps > 0 ? 'up ' : 'down ') + Math.abs(drag.steps) + ' step' + (Math.abs(drag.steps) === 1 ? '' : 's') + '. Let go to apply.' : 'Drag up or down to change the pitch.'); }
+    });
+    const finish = e => {
+      if (!drag || e.pointerId !== drag.id) return; const d = drag; drag = null; band().hidden = true; const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      if (e.type === 'pointercancel') return;
+      if (d.mode === 'band') { const x1 = Math.min(d.x0, x), x2 = Math.max(d.x0, x), y1 = Math.min(d.y0, y), y2 = Math.max(d.y0, y); const keys = hits.events.filter(h => h.x + h.w >= x1 && h.x <= x2 && h.y1 >= y1 && h.y0 <= y2).map(h => h.key); const old = d.add ? [...ed.sel] : []; ed.select([...old, ...keys.filter(k => !old.includes(k))]); say(keys.length ? keys.length + ' selected. Drag them up or down to change pitch, or use the Properties panel.' : 'Nothing in that box.'); return; }
+      if (d.mode === 'move') { if (d.steps) { const keys = [...ed.sel]; run(() => { ed.shiftStep(d.steps); say('Moved ' + Math.abs(d.steps) + ' step' + (Math.abs(d.steps) === 1 ? '' : 's') + (d.steps > 0 ? ' up.' : ' down.')); }).then(() => ed.select(keys)); } return; }
+      if (d.mode === 'none') { /* fall through: click-adds mode treats a drag as a click */ }
+      const hitE = d.hit;
+      if (hitE) { run(() => { ed.setCursor(hitE.m, hitE.s, hitE.v, hitE.i + 1); if (d.add) ed.select([hitE.key], true); else ed.select([hitE.key]); const ev = ed.eventAt([hitE.m, hitE.s, hitE.v, hitE.i]); const p = ev?.k === 'n' ? ev.p : ev?.k === 'c' ? ev.p[0] : null; if (p) preview(midiOf(parsePitch(p))); }); return; }
+      const hm = hits.measures.find(h => d.x0 >= h.x0 && d.x0 < h.x1 && d.y0 >= h.staffs[0] - 40 && d.y0 <= h.staffs[h.staffs.length - 1] + 4 * sp + 40);
+      if (!hm) { if (!d.add) ed.select([]); return; }
+      run(() => {
+        let s = 0, best = 1e9; hm.staffs.forEach((t, i) => { const dd = Math.abs(d.y0 - (t + 2 * sp)); if (dd < best) { best = dd; s = i; } });
+        const v = +$('se-voice').value, vv = ed.M(hm.m).v[s][v] || []; let i = 0; const here = hits.events.filter(h => h.m === hm.m && h.s === s && h.v === v); for (const h of here) if (h.x < d.x0 - 2) i = h.i + 1;
+        if (i > vv.length) i = vv.length; ed.setCursor(hm.m, s, v, i); ed.select([]);
+        const pen = $('se-pen').checked && d.type === 'pen';
+        if ($('se-click').checked || pen) { const clef = hm.clefs[s], dia = CLEFS[clef].top - Math.round((d.y0 - hm.staffs[s]) / (sp / 2)), step = ((dia % 7) + 7) % 7, oct = Math.floor(dia / 7); const midi = ed.enterNote(STEPS[step], false, oct); if (midi != null) preview(midi); }
+      });
+    };
+    canvas.addEventListener('pointerup', finish); canvas.addEventListener('pointercancel', finish);
+  }
+  // ------------------------------------------------------------ piano panel
+  function togglePiano() {
+    const host = $('se-piano'); if (!host.hidden) { host.hidden = true; $('se-pianoBtn').classList.remove('on'); return; }
+    host.hidden = false; $('se-pianoBtn').classList.add('on'); if (piano) return;
+    piano = mountPiano(host, { ed: () => ed, say, run, preview: (n, vel, ch) => globalThis.hmpMidiBridge?.previewNote(Math.max(0, Math.min(127, n)), ed?.staves[ed.cur.s]?.prog || 0, 450, vel, ch), hide: () => { host.hidden = true; $('se-pianoBtn').classList.remove('on'); } });
+  }
+  // ------------------------------------------------------------ buttons
+  $('se-new').onclick = newScore; $('se-open').onclick = () => { $('se-file').accept = '.hmpscore,.nwc,.nwctxt,.mxl,.musicxml,.mscx,.mscz,.mid,.midi,.kar'; $('se-file').click(); }; $('se-midi-in').onclick = () => { $('se-file').accept = '.mid,.midi,.kar'; $('se-file').click(); };
+  $('se-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) void openFile(f); };
+  $('se-close').onclick = () => { void globalThis.hmpTools.close('score-editor'); };
+  $('se-save').onclick = () => void saveScore(); $('se-play').onclick = () => void play(); $('se-pause').onclick = () => pb.pause(); $('se-stop').onclick = () => pb.stop(); $('se-standBtn').onclick = () => void openStandFromPanel();
+  $('se-export').onchange = e => { const v = e.target.value; e.target.value = ''; if (v) void doExport(v); };
+  $('se-info').onclick = infoDialog; $('se-page').onclick = pageDialog; $('se-mixer').onclick = mixerDialog; $('se-pianoBtn').onclick = togglePiano;
+  $('se-inspBtn').onclick = () => { const a = $('se-insp'); a.hidden = !a.hidden; $('se-inspBtn').classList.toggle('on', !a.hidden); syncUi(); schedule(); };
+  $('se-undo').onclick = () => { run(() => ed.undo()); canvas?.focus(); }; $('se-redo').onclick = () => { run(() => ed.redo()); canvas?.focus(); };
+  for (const b of dlg.querySelectorAll('[data-dur]')) b.onclick = () => { run(() => ed.setDuration(+b.dataset.dur)); canvas?.focus(); };
+  $('se-dot').onclick = () => run(() => ed.toggleDot()); $('se-rest').onclick = () => run(() => ed.enterRest());
+  $('se-sharp').onclick = () => run(() => ed.setAccidental(1)); $('se-flat').onclick = () => run(() => ed.setAccidental(-1)); $('se-nat').onclick = () => run(() => ed.setAccidental(0));
+  $('se-tie').onclick = () => run(() => ed.toggleFlag('tie')); $('se-slur').onclick = () => run(() => ed.toggleSlur());
+  $('se-tuplet').onchange = e => run(() => ed.setTuplet(e.target.value ? e.target.value.split(':').map(Number) : null));
+  $('se-over').onclick = () => { ed.input.overwrite = !ed.input.overwrite; say(ed.input.overwrite ? 'Overwrite on: new notes replace the notes they land on.' : 'Overwrite off: new notes are inserted.'); syncUi(); };
+  $('se-voice').onchange = e => run(() => ed.setCursor(ed.cur.m, ed.cur.s, +e.target.value, ed.voice(ed.cur.m, ed.cur.s, +e.target.value).length));
+  $('se-scroll').oninput = e => { top = +e.target.value; schedule(); };
+  new ResizeObserver(() => schedule()).observe(wrap);
+  dlg.addEventListener('keydown', e => { if (e.key === 'Escape') e.stopPropagation(); }, true);
+  dlg.addEventListener('cancel', e => { if (ed?.dirty) { e.preventDefault(); void confirmClose().then(ok => { if (ok) globalThis.hmpTools.close('score-editor'); }); } });
+  window.addEventListener('beforeunload', e => { if (ed?.dirty && dlg.open) { e.preventDefault(); e.returnValue = ''; } });
+  // ------------------------------------------------------------ music stand (full-screen performance view, score-stand.mjs)
+  let standApi = null;
+  async function openStandFromPanel() {
+    if (standApi) return;
+    try {
+      const { openStand } = await import('./score-stand.mjs?v=205');
+      const items = []; if (ed) { await pushChanges(); items.push({ name: title + '.hmpscore', file: srcFile || null, size: srcFile ? srcFile.size : 0, overlay: ed.store.describe(new Set()) }); }
+      standApi = await openStand({ items, onClose: () => { standApi = null; if (host?.mode === 'page') { host.claim(); void api.onOpen(); } } });
+    } catch (e) { console.warn('[score] stand', e); say('The music stand could not be opened. Try again.'); }
+  }
+  // ------------------------------------------------------------ lifecycle
+  const api = {
+    openFile, saveScore, confirmClose, state: () => ({ ed, count, top, readOnly: false, fontOK }), ed: () => ed, importMidi,
+    async onOpen() { hold = true; try { await startView(); if (opening) { /* a file is being opened right now: it sets everything up itself */ } else if (srcFile && ed) { await call('openFile', { file: srcFile }); fresh = false; sentIds = new Set(); sentRev = -1; await pushChanges(); } else if (ed) { fresh = true; sentIds = new Set(); sentRev = -1; await pushChanges(); } else say('Choose Open score, New or Import MIDI to begin.'); } finally { hold = false; } schedule(); syncUi(); },
+    onClose() { pb.stop(); globalThis.hmpMidiBridge?.release?.(); standApi?.close(); stopView(); resetDoc(); },
+    _test: { call, midiBlob, doc: () => ed, windowMeasures: (a, b) => readRange(a, b), render, view: () => view, setTop: t => { top = t; }, hits: () => hits, run, showTab, openStaff: staffDialog, openPage: pageDialog },
+  };
+  syncUi(); showTab('');
+  return api;
+}

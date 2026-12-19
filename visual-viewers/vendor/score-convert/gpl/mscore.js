@@ -1,0 +1,369 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// MuseScore reader (.mscx XML, and .mscz = ZIP holding one .mscx). Streaming: one staff measure is held at a time.
+// Written fresh for HMP from the publicly documented shape of the file (Part definitions first, then one <Staff> element per staff that holds
+// its <Measure>s, each with <voice> containers of Chord / Rest / Tuplet / Dynamic ... elements) and from hand-made sample files.
+// No MuseScore source code was read. Yields neutral items {t:'info'|'staff'|'staffmeta'|'m'} like musicxml.js.
+import { WHOLE, ConvertError, BAD_FILE, textChunksOf, pitchOf, spellFifths, spellMidi } from './common.js';
+import { Sax } from './xml-sax.js';
+
+const TYPES = { long: 0.25, breve: 0.5, whole: 1, half: 2, quarter: 4, eighth: 8, '16th': 16, '32nd': 32, '64th': 64, '128th': 128, '256th': 128, '512th': 128, '1024th': 128 };
+const TYPE_NAME = { 0.25: 'long', 0.5: 'breve', 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th', 32: '32nd', 64: '64th', 128: '128th' };
+const DYNS = new Set(['pppp', 'ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'ffff', 'fp', 'sf', 'sfz', 'sffz', 'rfz', 'rf', 'fz', 'sfp', 'sfpp', 'pf']);
+const CLEFS = {
+  G: ['G', 2, 0], G8vb: ['G', 2, -1], G15mb: ['G', 2, -2], G8va: ['G', 2, 1], G15ma: ['G', 2, 2], G1: ['G', 1, 0],
+  C1: ['C', 1, 0], C2: ['C', 2, 0], C3: ['C', 3, 0], C4: ['C', 4, 0], C5: ['C', 5, 0], C_19C: ['C', 3, 0], C1_F18C: ['C', 1, 0], C3_F18C: ['C', 3, 0], C4_F18C: ['C', 4, 0],
+  F: ['F', 4, 0], F8vb: ['F', 4, -1], F15mb: ['F', 4, -2], F8va: ['F', 4, 1], F15ma: ['F', 4, 2], F3: ['F', 3, 0], F5: ['F', 5, 0], F_8VA: ['F', 4, 1], F_15MA: ['F', 4, 2],
+  PERC: ['percussion', 3, 0], PERC2: ['percussion', 3, 0], TAB: ['TAB', 5, 0], TAB4: ['TAB', 5, 0], TAB2: ['TAB', 5, 0], TAB4_SERIF: ['TAB', 5, 0], TAB_SERIF: ['TAB', 5, 0],
+  G8vb_O: ['G', 2, -1], G_1: ['G', 2, 0],
+};
+const HEADS = { HEAD_CROSS: 'x', HEAD_DIAMOND: 'diamond', HEAD_TRIANGLE_UP: 'tri-up', HEAD_TRIANGLE_DOWN: 'tri-down', HEAD_SLASH: 'slash', HEAD_SQUARE: 'square', HEAD_PLUS: 'plus', HEAD_XCIRCLE: 'circle-x' };
+const BARS = { double: 'double', end: 'final', dashed: 'dashed', dotted: 'dotted', heavy: 'heavy', 'end-repeat': 'repeat-end', 'end-start-repeat': 'repeat-end', 'double-heavy': 'heavy-heavy', 'reverse-end': 'final', 'start-repeat': null };
+const fracOf = s => { const m = /^\s*(-?\d+)\s*\/\s*(\d+)/.exec(s || ''); return m ? +m[1] / +m[2] : 0; };
+const stripTags = s => s.replace(/<[^>]*>/g, '').replace(/\s+/g, ' ').trim();
+
+function artOf(sub) {
+  const l = String(sub || '').toLowerCase();
+  if (/staccatissimo/.test(l)) return 'staccatissimo';
+  if (/staccato/.test(l)) return 'staccato';
+  if (/tenuto/.test(l)) return 'tenuto';
+  if (/marcato/.test(l)) return 'strong-accent';
+  if (/accent|sforzato/.test(l)) return 'accent';
+  if (/portato|louré|loure/.test(l)) return 'detached-legato';
+  if (/fermata/.test(l)) return 'fermata';
+  if (/ornamenttrill|trill/.test(l)) return 'trill-mark';
+  if (/ornamentmordent|mordent/.test(l)) return /inv|lower|prall/.test(l) ? 'inverted-mordent' : 'mordent';
+  if (/turn/.test(l)) return 'turn';
+  if (/upbow/.test(l)) return 'up-bow';
+  if (/downbow/.test(l)) return 'down-bow';
+  if (/plusstop|stopped/.test(l)) return 'stopped';
+  if (/openstring|open/.test(l)) return 'open-string';
+  if (/harmonic/.test(l)) return 'harmonic';
+  if (/breath/.test(l)) return 'breath-mark';
+  if (/caesura/.test(l)) return 'caesura';
+  return null;
+}
+
+export async function* parseMuseScore(chunks) {
+  const queue = [];
+  const info = { t: 'info', title: '', composer: '', lyricist: '', copyright: '', x: {} };
+  const meta = {};
+  const path = [];
+  let acc = '', rich = 0;
+  let infoSent = false, root = false;
+  // part definitions
+  let part = null; const parts = []; const staffDefs = []; // staffDefs[k] = {msId, nid, part}
+  const staffOf = new Map(); // MuseScore staff id -> neutral staff def
+  let curStaff = null, mIndex = 0, m = null, voice = 1, vcur = [0, 0, 0, 0, 0], voiceSeen = 0;
+  let chord = null, note = null, tupStack = [], tup = null, sp = null, lyr = null, harm = null, tempo = null, dyn = null, clef = null, keyO = null, timeO = null, bar = null, vbox = 0, boxText = null;
+  let pendSlurS = false, pendSlurE = false, pendClef = null, pendBreak = null, voltaLeft = 0, voltaNums = null, lastEv = null;
+  let division = 480;
+  const groups = []; const joinOf = new Map();
+  const names = []; // finished parts
+
+  const sendInfo = () => {
+    if (infoSent) return; infoSent = true;
+    info.title = meta.workTitle || meta.movementTitle || info.title; info.composer = meta.composer || info.composer; info.lyricist = meta.lyricist || meta.poet || info.lyricist;
+    info.copyright = meta.copyright || info.copyright;
+    if (meta.arranger) info.x.arranger = meta.arranger; if (meta.subtitle) info.x.subtitle = meta.subtitle;
+    if (groups.length) info.x.groups = groups;
+    queue.push(info);
+  };
+  const inside = n => path.includes(n);
+  const par = () => path[path.length - 2];
+
+  function finishPart() {
+    if (!part) return;
+    const p = part; part = null;
+    const n = p.staves.length;
+    p.staves.forEach((sd, i) => {
+      const tab = sd.group === 'tablature', perc = sd.group === 'percussion';
+      const base = p.name || p.trackName || ('Part ' + (parts.length + 1));
+      const x = {};
+      if (p.shortName) x.abbr = p.shortName;
+      if (p.vol !== undefined) x.vol = Math.min(127, p.vol); if (p.pan !== undefined) x.pan = Math.min(127, p.pan);
+      if (p.tw) x.tw = p.tw;
+      if (sd.join) x.join = sd.join;
+      if (tab) x.lines = 6;
+      const clef0 = tab ? { sign: 'TAB', line: 5, oct: 0 } : perc ? { sign: 'percussion', line: 3, oct: 0 } : { sign: 'G', line: 2, oct: 0 };
+      sd.clef = clef0;
+      queue.push({ t: 'staff', id: sd.nid, name: n > 1 ? `${base} (${i + 1})` : base, clef: clef0, patch: p.prog || 0, transpose: p.chr || 0, instrument: p.trackName || base, group: 'P' + parts.length, x, brace: sd.join === 'brace' ? 1 : undefined });
+    });
+    parts.push(p);
+  }
+
+  function flushMeasure() {
+    if (!m) return;
+    m.events.sort((a, b) => a.at - b.at);
+    queue.push(m);
+    if (curStaff) curStaff.count = (curStaff.count || 0) + 1;
+    m = null;
+  }
+  function openMeasure() {
+    sendInfo();
+    m = { t: 'm', staff: curStaff.nid, n: mIndex, time: null, key: null, tempo: null, clef: null, bar: null, barL: null, ending: null, events: [], x: {} };
+    mIndex++;
+    vcur = [0, 0, 0, 0, 0]; voice = 1; voiceSeen = 0;
+    if (pendClef) { m.clef = pendClef; pendClef = null; }
+    if (pendBreak) { Object.assign(m.x, pendBreak); pendBreak = null; }
+    if (voltaLeft > 0 && voltaNums) { m.ending = voltaNums; voltaLeft--; }
+  }
+  const tupFactor = () => { let a = 1, b = 1; for (const t of tupStack) { a *= t.act; b *= t.norm; } return [a, b]; };
+
+  function ticksOf(type, dots) {
+    const d = TYPES[type] || 4;
+    let t = WHOLE / d, add = t;
+    for (let i = 0; i < dots; i++) { add /= 2; t += add; }
+    return t;
+  }
+
+  function finishChord(rest) {
+    const c = chord; chord = null;
+    if (!m) return;
+    const v = Math.min(4, Math.max(1, voice));
+    let type = c.type === 'measure' ? 'whole' : (c.type || 'quarter');
+    let d = TYPES[type] || 4; const tn = TYPE_NAME[d] || 'quarter';
+    const [ta, tb] = tupFactor();
+    let dur = 0;
+    if (!c.grace) {
+      if (c.type === 'measure' && c.measDur) dur = Math.round(c.measDur * WHOLE);
+      else dur = Math.round(ticksOf(type, c.dots) * tb / ta);
+    }
+    const ev = { at: vcur[v], dur, k: rest ? 'rest' : 'note', type: tn, dots: c.dots, tuplet: ta !== tb && !c.grace ? [ta, tb] : null, voice: v };
+    if (c.grace) { ev.grace = true; ev.gtype = c.grace; }
+    if (!rest) {
+      ev.pitches = c.notes.map(nt => {
+        let pit;
+        const midiW = nt.pitch - (nt.chrTrans || 0);
+        if (nt.tpc2 !== undefined && part === null && curStaff && curStaff.chr) pit = spellFifths(nt.tpc2 - 14, midiW);
+        else if (nt.tpc !== undefined && !(curStaff && curStaff.chr)) pit = spellFifths(nt.tpc - 14, nt.pitch);
+        else pit = spellMidi(midiW, m.key !== null && m.key < 0);
+        if (nt.tie) pit.tie = 1;
+        if (nt.head) pit.hd = nt.head;
+        if (nt.fret !== undefined) pit.fret = nt.fret;
+        if (nt.str !== undefined) pit.str = nt.str;
+        return pit;
+      });
+      if (!ev.pitches.length) return;
+      if (pendSlurS) { ev.slurS = true; pendSlurS = false; } else if (pendSlurE) { ev.slurE = true; pendSlurE = false; }
+      if (c.slurS) ev.slurS = true; if (c.slurE) ev.slurE = true;
+      if (c.stem) ev.x = { st: c.stem };
+    }
+    if (c.art.length) ev.art = c.art;
+    if (c.lyrics.length) ev.lyrics = c.lyrics;
+    m.events.push(ev); lastEv = ev;
+    if (!c.grace) vcur[v] += dur;
+  }
+
+  const h = {
+    open(name, a) {
+      if (rich) { rich++; path.push(name); return; }
+      path.push(name); acc = '';
+      const p = path[path.length - 2];
+      switch (name) {
+        case 'museScore': root = true; break;
+        case 'Part': part = { staves: [], trackName: '', name: '', shortName: '' }; break;
+        case 'Staff':
+          if (part && p === 'Part') { const sd = { msId: a.id, nid: staffDefs.length, group: 'pitched', part: part }; part.staves.push(sd); staffDefs.push(sd); staffOf.set(String(a.id), sd); }
+          else if (!part) {
+            const sd = staffOf.get(String(a.id));
+            if (!sd) { curStaff = null; break; }
+            curStaff = sd; mIndex = 0; tupStack = []; sendInfo();
+          }
+          break;
+        case 'StaffType': if (part && part.staves.length) part.staves[part.staves.length - 1].group = a.group || 'pitched'; break;
+        case 'bracket': if (part && part.staves.length) { const sd = part.staves[part.staves.length - 1]; const ty = +a.type, span = Math.max(1, +a.span || 1); const sym = ty === 1 ? 'brace' : ty === 3 ? 'line' : 'bracket'; sd.bracket = { sym, span }; } break;
+        case 'Instrument': if (part && !part.inst) part.inst = true; break;
+        case 'Channel': if (part && !part.chan) { part.chan = true; part.inChan = true; } break;
+        case 'program': if (part && part.inChan && part.prog === undefined) part.prog = Math.max(0, Math.min(127, +a.value || 0)); break;
+        case 'controller': if (part && part.inChan) { if (+a.ctrl === 7) part.vol = Math.max(0, Math.min(127, +a.value || 0)); else if (+a.ctrl === 10) part.pan = Math.max(0, Math.min(127, +a.value || 0)); } break;
+        case 'metaTag': acc = ''; meta.__name = a.name; break;
+        case 'VBox': case 'HBox': case 'TBox': case 'FBox': vbox++; break;
+        case 'Measure': if (curStaff && !m) openMeasure(); break;
+        case 'voice': if (m) { voiceSeen++; voice = voiceSeen; vcur[Math.min(4, voice)] = 0; } break;
+        case 'Chord': if (m) { chord = { type: 'quarter', dots: 0, notes: [], lyrics: [], art: [], grace: null, rest: false }; } break;
+        case 'Rest': if (m) { chord = { type: 'quarter', dots: 0, notes: [], lyrics: [], art: [], grace: null, rest: true }; } break;
+        case 'acciaccatura': if (chord) chord.grace = 'acc'; break;
+        case 'appoggiatura': case 'grace4': case 'grace16': case 'grace32': case 'grace8after': case 'grace16after': case 'grace32after': if (chord) chord.grace = name.endsWith('after') ? 'after' : 'app'; break;
+        case 'Note': if (chord && !chord.rest) { note = { pitch: 60 }; chord.notes.push(note); if (curStaff && curStaff.chr) note.chrTrans = curStaff.chr; } break;
+        case 'Tie': if (note && !sp) note.tie = 1; break;
+        case 'Spanner': sp = { type: a.type || '', next: false, prev: false, sub: '', n: 0, endings: '' }; break;
+        case 'next': if (sp) sp.next = true; break;
+        case 'prev': if (sp) sp.prev = true; break;
+        case 'Lyrics': if (chord) lyr = { v: 1, syl: 'single', text: '' }; break;
+        case 'Tuplet': if (m && p !== 'Chord') tup = { act: 3, norm: 2 }; break;
+        case 'endTuplet': tupStack.pop(); break;
+        case 'Clef': if (m) clef = { c: null }; break;
+        case 'KeySig': if (m) keyO = { v: null }; break;
+        case 'TimeSig': if (m) timeO = { n: 4, d: 4 }; break;
+        case 'Tempo': if (m) tempo = { v: 0 }; break;
+        case 'Dynamic': if (m) dyn = { sub: '' }; break;
+        case 'Harmony': if (m) harm = { root: null, name: '', base: null }; break;
+        case 'BarLine': if (m) bar = { sub: '' }; break;
+        case 'startRepeat': if (m) m.barL = 'repeat-start'; break;
+        case 'LayoutBreak': break;
+        case 'text': if (!vbox || boxText) { rich = 1; acc = ''; } else { rich = 1; acc = ''; } break;
+        case 'Text': if (vbox) boxText = { style: '' }; break;
+        case 'location': break;
+      }
+    },
+    text(s) { acc += s; },
+    close(name) {
+      if (rich > 1) { rich--; path.pop(); return; }
+      let t = acc; acc = '';
+      if (name === 'text' && rich === 1) { rich = 0; t = stripTags(t); } else t = t.trim();
+      path.pop();
+      const p = path[path.length - 1];
+      switch (name) {
+        case 'Division': division = +t || 480; break;
+        case 'metaTag': if (meta.__name) { meta[meta.__name] = t; meta.__name = null; } break;
+        case 'trackName': if (part) { if (p === 'Part') part.trackName = t; else if (p === 'Instrument' && !part.trackName) part.trackName = t; } break;
+        case 'name': if (part && p === 'Part') part.name = t; break;
+        case 'longName': if (part && p === 'Instrument' && t) part.name = part.name || t; break;
+        case 'shortName': if (part && p === 'Instrument') part.shortName = t; break;
+        case 'transposeDiatonic': if (part) part.dia = +t || 0; break;
+        case 'transposeChromatic': if (part) part.chr = +t || 0; break;
+        case 'Channel': if (part) part.inChan = false; break;
+        case 'Instrument': if (part && (part.chr || part.dia)) { part.tw = { dia: part.dia || 0, chr: part.chr || 0 }; for (const sd of part.staves) sd.chr = part.chr || 0; } break;
+        case 'Part': {
+          // brackets: a staff with a bracket of span n joins itself and the next n-1 staves
+          const base = part.staves;
+          base.forEach((sd, i) => {
+            if (sd.bracket) {
+              const idx = []; for (let k = 0; k < sd.bracket.span && i + k < base.length; k++) idx.push(base[i + k].nid);
+              if (idx.length > 1) { groups.push({ name: part.name || part.trackName, staves: idx, style: sd.bracket.sym, barlines: 1 }); for (let k = 0; k < idx.length - 1; k++) { const t2 = staffDefs[idx[k]]; if (!t2.join) t2.join = sd.bracket.sym; } }
+            }
+          });
+          if (part.staves.length > 1 && !part.staves.some(s => s.bracket)) { /* no explicit bracket: leave the staves unjoined */ }
+          finishPart(); break;
+        }
+        // chord / note
+        case 'durationType': if (chord) chord.type = t; break;
+        case 'dots': if (chord) chord.dots = Math.max(0, Math.min(3, +t || 0)); break;
+        case 'duration': if (chord && chord.rest) chord.measDur = fracOf(t); break;
+        case 'pitch': if (note && p === 'Note') note.pitch = +t; break;
+        case 'tpc': if (note && p === 'Note') note.tpc = +t; break;
+        case 'tpc2': if (note && p === 'Note') note.tpc2 = +t; break;
+        case 'fret': if (note && p === 'Note') note.fret = +t; break;
+        case 'string': if (note && p === 'Note') note.strRaw = +t; break;
+        case 'headGroup': if (note && HEADS[t]) note.head = HEADS[t]; break;
+        case 'StemDirection': if (chord) chord.stem = t === 'up' ? 'u' : t === 'down' ? 'd' : undefined; break;
+        case 'Note': {
+          if (note && note.strRaw !== undefined && note.fret !== undefined) { note.str = note.strRaw + 1; }
+          note = null; break;
+        }
+        case 'Chord': if (chord && !chord.rest) finishChord(false); else chord = null; break;
+        case 'Rest': if (chord && chord.rest) finishChord(true); else chord = null; break;
+        case 'Fermata': if (chord && !chord.rest) chord.art.push('fermata'); break;
+        case 'Arpeggio': if (chord) chord.art.push('arpeggiate'); break;
+        case 'Articulation': if (chord) { const a = artOf(chord.sub); if (a) chord.art.push(a); chord.sub = ''; } break;
+        case 'subtype': {
+          if (p === 'Articulation' || p === 'Ornament') { if (chord) { const a = artOf(t); if (a) chord.art.push(a); } }
+          else if (p === 'Fermata') { /* above/below only */ }
+          else if (p === 'Tremolo') { if (chord) { const mm = /^[rc](\d+)$/.exec(t); const n = mm ? { 8: 1, 16: 2, 32: 3, 64: 4 }[+mm[1]] : 0; if (n) chord.art.push('tremolo-' + n); } }
+          else if (p === 'Dynamic' && dyn) dyn.sub = t;
+          else if (p === 'BarLine' && bar) bar.sub = t;
+          else if (sp && (p === 'HairPin' || p === 'Ottava' || p === 'Pedal')) sp.sub = t;
+          break;
+        }
+        // lyrics
+        case 'no': if (lyr && p === 'Lyrics') lyr.v = (+t || 0) + 1; break;
+        case 'syllabic': if (lyr) lyr.syl = t; break;
+        case 'text_': break;
+        // tuplets
+        case 'normalNotes': if (tup) tup.norm = +t || 2; break;
+        case 'actualNotes': if (tup) tup.act = +t || 3; break;
+        case 'Tuplet': if (tup) { tupStack.push(tup); tup = null; } break;
+        // measure-level state
+        case 'sigN': if (timeO) timeO.n = +t || 4; break;
+        case 'sigD': if (timeO) timeO.d = +t || 4; break;
+        case 'TimeSig': if (timeO && m) { m.time = [timeO.n, timeO.d]; } timeO = null; break;
+        case 'accidental': case 'concertKey': case 'actualKey': if (keyO && p === 'KeySig') { if (keyO.v === null || name !== 'actualKey') keyO.v = +t || 0; } break;
+        case 'KeySig': if (keyO && m) m.key = Math.max(-7, Math.min(7, keyO.v ?? 0)); keyO = null; break;
+        case 'concertClefType': if (clef) clef.c = clef.c || t; break;
+        case 'transposingClefType': if (clef) clef.c = t; break;
+        case 'clefType': if (clef) clef.c = clef.c || t; break;
+        case 'Clef': if (clef && m) {
+          const cd = CLEFS[clef.c || 'G']; if (cd) {
+            const co = { sign: cd[0], line: cd[1], oct: cd[2] };
+            if (mIndex === 1 && vcur[1] === 0 && curStaff && !curStaff.clefSet) { curStaff.clefSet = true; curStaff.clef = co; queue.push({ t: 'staffmeta', id: curStaff.nid, clef: co }); }
+            else if (vcur[Math.min(4, voice)] === 0) m.clef = co; else pendClef = co;
+          }
+        } clef = null; break;
+        case 'tempo': if (tempo) tempo.v = +t || 0; break;
+        case 'Tempo': if (tempo && m && tempo.v > 0) m.tempo = { bpm: Math.round(tempo.v * 60 * 100) / 100, base: 'quarter', dots: 0 }; tempo = null; break;
+        case 'Dynamic': if (dyn && m) { const d = dyn.sub; if (DYNS.has(d)) m.events.push({ at: vcur[Math.min(4, voice)], k: 'dyn', v: d }); } dyn = null; break;
+        case 'StaffText': case 'SystemText': case 'Expression': case 'PlayTechAnnotation': case 'TempoText': break;
+        case 'RehearsalMark': break;
+        case 'root': if (harm) harm.root = +t; break;
+        case 'base': if (harm) harm.base = +t; break;
+        case 'Harmony': if (harm && m) {
+          const nm = (x) => { const s = spellFifths(x - 14, 60); return s.step + (s.alt > 0 ? '#'.repeat(s.alt) : s.alt < 0 ? 'b'.repeat(-s.alt) : ''); };
+          let sym, r = '';
+          if (harm.root !== null && !Number.isNaN(harm.root)) { r = nm(harm.root); sym = r + harm.name; } else sym = harm.name;
+          const o = { t: 'chord', s: sym + (harm.base !== null && !Number.isNaN(harm.base) && harm.base !== undefined ? '/' + nm(harm.base) : ''), r: r || sym, q: harm.name };
+          if (sym) m.events.push({ at: vcur[Math.min(4, voice)], k: 'o', o });
+        } harm = null; break;
+        case 'endRepeat': if (m) { m.bar = 'repeat-end'; const n = +t; if (n > 2) m.rep = n; } break;
+        case 'BarLine': if (bar && m) { const b = BARS[bar.sub]; if (b === 'repeat-end') m.bar = 'repeat-end'; else if (b && m.bar !== 'repeat-end') m.bar = b; if (bar.sub === 'start-repeat') m.barL = 'repeat-start'; } bar = null; break;
+        case 'multiMeasureRest': if (m) m.x.mmr = +t || 1; break;
+        case 'label': if (p === 'Marker' && m) { const l = t.toLowerCase(); const f = l === 'segno' || l === 'varsegno' ? 'segno' : l === 'coda' || l === 'varcoda' ? 'coda' : l === 'fine' ? 'fine' : /^to ?coda|tocoda/.test(l) ? 'tocoda' : null; if (f) m.events.push({ at: 0, k: 'o', o: { t: 'flow', f } }); } break;
+        case 'jumpTo': if (p === 'Jump') h.__jump = { to: t.toLowerCase(), until: '' }; break;
+        case 'playUntil': if (p === 'Jump' && h.__jump) h.__jump.until = t.toLowerCase(); break;
+        case 'Jump': if (h.__jump && m) { const j = h.__jump; const base = /segno/.test(j.to) ? 'ds' : 'dc'; const f = /coda/.test(j.until) ? base + 'alcoda' : /fine/.test(j.until) ? base + 'alfine' : base; m.events.push({ at: vcur[1], k: 'o', o: { t: 'flow', f } }); } h.__jump = null; break;
+        // spanners
+        case 'endings': if (sp) sp.endings = t; break;
+        case 'measures': if (sp && p === 'location') sp.n = Math.abs(+t || 0); break;
+        case 'Spanner': if (sp) { applySpanner(sp); } sp = null; break;
+        case 'text': {
+          if (lyr && p === 'Lyrics') { lyr.text += t; }
+          else if (boxText && vbox) { if (!boxText.text) boxText.text = t; }
+          else if (m && (p === 'StaffText' || p === 'SystemText' || p === 'Expression' || p === 'PlayTechAnnotation' || p === 'TempoText' || p === 'Text')) { if (t) m.events.push({ at: vcur[Math.min(4, voice)], k: 'text', v: t }); }
+          else if (m && p === 'RehearsalMark') { if (t) m.events.push({ at: vcur[Math.min(4, voice)], k: 'o', o: { t: 'rehearsal', txt: t } }); }
+          else if (harm && p === 'Harmony') harm.name = t;
+          break;
+        }
+        case 'style': if (boxText) boxText.style = t; break;
+        case 'Lyrics': if (lyr && chord) { if (lyr.text) chord.lyrics.push({ v: lyr.v, text: lyr.text, syl: lyr.syl }); } lyr = null; break;
+        case 'Text': if (vbox && boxText) { const s = boxText.style.toLowerCase(), tx = boxText.text || ''; if (tx) { if (s === 'title' && !meta.workTitle) info.title = info.title || tx; else if (s === 'composer') info.composer = info.composer || tx; else if (s === 'lyricist') info.lyricist = info.lyricist || tx; else if (s === 'subtitle') info.x.subtitle = info.x.subtitle || tx; } } boxText = null; break;
+        case 'VBox': case 'HBox': case 'TBox': case 'FBox': vbox = Math.max(0, vbox - 1); break;
+        case 'subtype_': break;
+        case 'LayoutBreak': break;
+        case 'Measure': if (m) { flushMeasure(); } break;
+        case 'Staff': if (!part && curStaff) { if (m) flushMeasure(); curStaff = null; } break;
+      }
+      // LayoutBreak subtype handled in subtype: need parent
+      if (name === 'LayoutBreak') { /* nothing: see subtype below */ }
+    },
+  };
+  // layout breaks: <LayoutBreak><subtype>line|page</subtype></LayoutBreak> sits in the measure that ends the system
+  const baseClose = h.close;
+  h.close = (name) => {
+    if (name === 'subtype' && path[path.length - 2] === 'LayoutBreak') { const t = acc.trim(); if (m) pendBreak = Object.assign(pendBreak || {}, t === 'page' ? { pb: 1 } : t === 'line' ? { sb: 1 } : {}); }
+    baseClose(name);
+  };
+
+  function applySpanner(s) {
+    if (!m) return;
+    const v = Math.min(4, voice), at = vcur[v];
+    const mk = o => m.events.push({ at, k: 'o', o });
+    switch (s.type) {
+      case 'Tie': if (s.next && note) note.tie = 1; break;
+      case 'Slur': if (s.next) { if (chord && !chord.rest) chord.slurS = true; else pendSlurS = true; } else if (s.prev) { if (chord && !chord.rest) chord.slurE = true; else pendSlurE = true; } break;
+      case 'HairPin': if (s.next) mk({ t: 'hairpin', dir: /^(1|3)$/.test(s.sub) || /decresc|dim/i.test(s.sub) ? '>' : '<', len: -1 }); else if (s.prev) mk({ t: 'end', of: 'hairpin' }); break;
+      case 'Ottava': if (s.next) { const q = String(s.sub || '8va').toLowerCase(); const n = /22/.test(q) ? 22 : /15/.test(q) ? 15 : 8; const down = /vb|mb|^[1-5]$/.test(q) && !/va|ma/.test(q); mk({ t: 'ottava', n: (/vb|mb/.test(q) ? 1 : -1) * n, len: -1 }); } else if (s.prev) mk({ t: 'end', of: 'ottava' }); break;
+      case 'Pedal': if (s.next) mk({ t: 'pedal', len: -1 }); else if (s.prev) mk({ t: 'end', of: 'pedal' }); break;
+      case 'Volta': if (s.next) { const nums = String(s.endings || '').match(/\d+/g); if (nums) { m.ending = nums.join(','); voltaNums = m.ending; voltaLeft = Math.max(0, (s.n || 1) - 1); } } break;
+      default: break;
+    }
+  }
+
+  const sax = new Sax(h);
+  let any = false;
+  for await (const s of textChunksOf(chunks)) {
+    sax.feed(s); any = true;
+    if (queue.length) { const q = queue.splice(0); for (const it of q) yield it; }
+  }
+  if (!any || !root) throw new ConvertError(BAD_FILE);
+  sendInfo();
+  if (queue.length) { const q = queue.splice(0); for (const it of q) yield it; }
+}

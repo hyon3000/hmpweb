@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<museScore version="3.01">
+  <Score>
+    <Division>480</Division>
+    <metaTag name="workTitle">MS Sample</metaTag>
+    <metaTag name="composer">A. Writer</metaTag>
+    <Part>
+      <Staff id="1"><StaffType group="pitched"><name>stdNormal</name></StaffType><bracket type="1" span="2"/></Staff>
+      <Staff id="2"><StaffType group="pitched"><name>stdNormal</name></StaffType></Staff>
+      <trackName>Piano</trackName>
+      <Instrument><longName>Piano</longName><shortName>Pno.</shortName><trackName>Piano</trackName>
+        <Channel><program value="0"/><controller ctrl="7" value="90"/></Channel></Instrument>
+    </Part>
+    <Part>
+      <Staff id="3"><StaffType group="pitched"><name>stdNormal</name></StaffType></Staff>
+      <Instrument><longName>Clarinet</longName><transposeDiatonic>-1</transposeDiatonic><transposeChromatic>-2</transposeChromatic>
+        <Channel><program value="71"/></Channel></Instrument>
+    </Part>
+    <Staff id="1">
+      <Measure>
+        <voice>
+          <Clef><concertClefType>G</concertClefType></Clef>
+          <KeySig><accidental>1</accidental></KeySig>
+          <TimeSig><sigN>4</sigN><sigD>4</sigD></TimeSig>
+          <Tempo><tempo>1.6</tempo><text>Allegro</text></Tempo>
+          <Dynamic><subtype>mf</subtype></Dynamic>
+          <Spanner type="Slur"><Slur/><next><location><fractions>1/4</fractions></location></next></Spanner>
+          <Chord><durationType>quarter</durationType><Lyrics><syllabic>begin</syllabic><text>Hel</text></Lyrics><Note><pitch>67</pitch><tpc>15</tpc></Note></Chord>
+          <Spanner type="Slur"><prev><location><fractions>-1/4</fractions></location></prev></Spanner>
+          <Chord><durationType>quarter</durationType><Articulation><subtype>articStaccatoAbove</subtype></Articulation><Note><Spanner type="Tie"><Tie/><next><location><fractions>1/4</fractions></location></next></Spanner><pitch>71</pitch><tpc>19</tpc></Note></Chord>
+          <Chord><durationType>half</durationType><Note><Spanner type="Tie"><prev><location><fractions>-1/4</fractions></location></prev></Spanner><pitch>71</pitch><tpc>19</tpc></Note><Note><pitch>62</pitch><tpc>16</tpc></Note></Chord>
+        </voice>
+        <voice>
+          <Rest><durationType>half</durationType></Rest>
+          <Tuplet><normalNotes>2</normalNotes><actualNotes>3</actualNotes><baseNote>eighth</baseNote></Tuplet>
+          <Chord><durationType>eighth</durationType><Note><pitch>60</pitch><tpc>14</tpc></Note></Chord>
+          <Chord><durationType>eighth</durationType><Note><pitch>62</pitch><tpc>16</tpc></Note></Chord>
+          <Chord><durationType>eighth</durationType><Note><pitch>64</pitch><tpc>18</tpc></Note></Chord>
+          <endTuplet/>
+          <Rest><durationType>quarter</durationType></Rest>
+        </voice>
+      </Measure>
+      <Measure>
+        <endRepeat>2</endRepeat>
+        <voice>
+          <Rest><durationType>measure</durationType><duration>4/4</duration></Rest>
+          <BarLine><subtype>end</subtype></BarLine>
+        </voice>
+      </Measure>
+    </Staff>
+    <Staff id="2">
+      <Measure><voice><Clef><concertClefType>F</concertClefType></Clef><Chord><durationType>whole</durationType><Note><pitch>48</pitch><tpc>14</tpc></Note></Chord></voice></Measure>
+      <Measure><voice><Rest><durationType>measure</durationType><duration>4/4</duration></Rest></voice></Measure>
+    </Staff>
+    <Staff id="3">
+      <Measure><voice><Chord><durationType>whole</durationType><Note><pitch>58</pitch><tpc>12</tpc><tpc2>14</tpc2></Note></Chord></voice></Measure>
+      <Measure><voice><Rest><durationType>measure</durationType><duration>4/4</duration></Rest></voice></Measure>
+    </Staff>
+  </Score>
+</museScore>

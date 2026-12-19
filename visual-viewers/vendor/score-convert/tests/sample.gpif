@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<GPIF><GPVersion>7.0.0</GPVersion>
+<Score><Title>GPIF Sample</Title><SubTitle></SubTitle><Artist>Art</Artist><Words>Lyr</Words><Music>Comp</Music><Copyright>(c) me</Copyright></Score>
+<MasterTrack><Tracks>0 1</Tracks><Automations><Automation><Type>Tempo</Type><Linear>false</Linear><Bar>0</Bar><Position>0</Position><Visible>true</Visible><Value>90 2</Value></Automation></Automations></MasterTrack>
+<Tracks>
+<Track id="0"><Name>Guitar</Name><ShortName>Gtr</ShortName><Instrument ref="e-gtr"/><Properties><Property name="Tuning"><Pitches>40 45 50 55 59 64</Pitches></Property><Property name="CapoFret"><Fret>0</Fret></Property></Properties><GeneralMidi table="Instrument"><Program>29</Program><Port>0</Port><PrimaryChannel>0</PrimaryChannel><SecondaryChannel>1</SecondaryChannel></GeneralMidi></Track>
+<Track id="1"><Name>Drums</Name><Instrument ref="drumkit"/><GeneralMidi table="Instrument"><Program>0</Program><Port>0</Port><PrimaryChannel>9</PrimaryChannel><SecondaryChannel>9</SecondaryChannel></GeneralMidi></Track>
+</Tracks>
+<MasterBars>
+<MasterBar><Key><AccidentalCount>-1</AccidentalCount><Mode>Major</Mode></Key><Time>3/4</Time><Bars>0 1</Bars><Repeat start="true" end="false" count="0"/><Section><Letter>A</Letter><Text>Intro</Text></Section></MasterBar>
+<MasterBar><Key><AccidentalCount>-1</AccidentalCount><Mode>Major</Mode></Key><Time>3/4</Time><Bars>2 3</Bars><Repeat start="false" end="true" count="3"/></MasterBar>
+</MasterBars>
+<Bars>
+<Bar id="0"><Clef>G2</Clef><Voices>0 -1 -1 -1</Voices></Bar>
+<Bar id="1"><Clef>Neutral</Clef><Voices>5 -1 -1 -1</Voices></Bar>
+<Bar id="2"><Clef>G2</Clef><Voices>1 -1 -1 -1</Voices></Bar>
+<Bar id="3"><Clef>Neutral</Clef><Voices>6 -1 -1 -1</Voices></Bar>
+</Bars>
+<Voices>
+<Voice id="0"><Beats>0 1 2</Beats></Voice>
+<Voice id="1"><Beats>3 4</Beats></Voice>
+<Voice id="5"><Beats>6</Beats></Voice>
+<Voice id="6"><Beats>6</Beats></Voice>
+</Voices>
+<Beats>
+<Beat id="0"><Dynamic>MF</Dynamic><Rhythm ref="0"/><Notes>0</Notes></Beat>
+<Beat id="1"><Rhythm ref="0"/><Notes>1 2</Notes></Beat>
+<Beat id="2"><Rhythm ref="0"/></Beat>
+<Beat id="3"><Rhythm ref="1"/><Notes>3</Notes></Beat>
+<Beat id="4"><Rhythm ref="2"/><Notes>4</Notes></Beat>
+<Beat id="6"><Rhythm ref="3"/><Notes>5</Notes></Beat>
+</Beats>
+<Notes>
+<Note id="0"><Properties><Property name="String"><String>5</String></Property><Property name="Fret"><Fret>3</Fret></Property></Properties></Note>
+<Note id="1"><Properties><Property name="String"><String>4</String></Property><Property name="Fret"><Fret>2</Fret></Property></Properties><Tie origin="true" destination="false"/></Note>
+<Note id="2"><Properties><Property name="String"><String>3</String></Property><Property name="Fret"><Fret>0</Fret></Property></Properties></Note>
+<Note id="3"><Properties><Property name="String"><String>4</String></Property><Property name="Fret"><Fret>2</Fret></Property></Properties><Tie origin="false" destination="true"/></Note>
+<Note id="4"><Properties><Property name="String"><String>5</String></Property><Property name="Fret"><Fret>5</Fret></Property></Properties></Note>
+<Note id="5"><Properties><Property name="Midi"><Number>38</Number></Property></Properties></Note>
+</Notes>
+<Rhythms>
+<Rhythm id="0"><NoteValue>Quarter</NoteValue></Rhythm>
+<Rhythm id="1"><NoteValue>Half</NoteValue><AugmentationDot count="0"/></Rhythm>
+<Rhythm id="2"><NoteValue>Quarter</NoteValue></Rhythm>
+<Rhythm id="3"><NoteValue>Half</NoteValue><AugmentationDot count="1"/></Rhythm>
+</Rhythms>
+</GPIF>

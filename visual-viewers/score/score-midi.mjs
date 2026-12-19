@@ -1,0 +1,407 @@
+// Standard MIDI File export (and re-export of the importer) for the score model. MIT, no dependencies.
+//
+// Export works block by block (BLOCK = 64 measures): the exporter takes one measure at a time in playback order, keeps only the
+// running state (dynamics, ramps, pedal, ottava, ties, program state) and a few pending events, and appends bytes to per-track
+// chunk lists that are turned into Blobs as they grow. So a score of any length can be exported or played, memory does not grow
+// with the number of measures (the output file itself is of course proportional).
+//   scoreToMidi(staves, measures, opts)         whole array in memory -> Uint8Array (kept for the editor)
+//   scoreToMidiBlob({staves, hdr, count, read, from, to, opts})   async, block reader -> { blob, index, seconds, measures }
+// Also here: noteList (round trip checks), playOrder (lazy repeat / jump order), locate (seconds -> measure).
+import { TPQ, WHOLE, BLOCK, parsePitch, midiOf, evTicks, playTicks, measureLen, resolveStates, expandJumps, keyAlters, clefInfo, ottavaSemis, staffInit, DYN_VEL } from './score-model.mjs?v=205';
+export { parseMidi, midiToScore } from './score-midi-import.mjs?v=205';
+
+const vlq = n => { const b = [n & 127]; while ((n >>= 7)) b.unshift((n & 127) | 128); return b; };
+const u32 = n => [n >>> 24 & 255, n >>> 16 & 255, n >>> 8 & 255, n & 255];
+const u16 = n => [n >> 8 & 255, n & 255];
+const enc = new TextEncoder();
+const str = s => [...enc.encode(s)];
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const DYN_ORDER = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff'];
+const meta = (type, bytes) => [0xFF, type, ...vlq(bytes.length), ...bytes];
+const textMeta = (type, s) => meta(type, str(s));
+const GRACE = 60;           // ticks of one grace note; the importer recognises exactly this pattern
+const PRIO = { off: 0, ctl: 1, on: 2 };
+
+// ---------- a track: pending events + encoded chunks (Blobs once they get big, so the JS heap stays flat)
+class Track {
+  constructor(blob = true) { this.blob = blob; this.pend = []; this.last = 0; this.chunks = []; this.bytes = 0; this.buf = new Uint8Array(32768); this.n = 0; this.parts = []; this.partBytes = 0; this.total = 0; }
+  add(t, prio, bytes) { const e = { t, prio, bytes }; this.pend.push(e); return e; }
+  push(b) { if (this.n >= this.buf.length) this.spill(); this.buf[this.n++] = b; }
+  spill() { if (!this.n) return; this.parts.push(this.buf.slice(0, this.n)); this.partBytes += this.n; this.total += this.n; this.n = 0; if (this.blob && this.partBytes > 1 << 20) { this.chunks.push(new Blob(this.parts)); this.parts = []; this.partBytes = 0; } }
+  write(bytes) { for (const b of bytes) this.push(b); }
+  // write every pending event with t < limit (all when limit is Infinity), in time order
+  flush(limit) {
+    const out = [], keep = [];
+    for (const e of this.pend) (e.t < limit ? out : keep).push(e);
+    this.pend = keep;
+    out.sort((a, b) => a.t - b.t || a.prio - b.prio);
+    for (const e of out) { this.write(vlq(Math.max(0, e.t - this.last))); this.write(e.bytes); this.last = Math.max(this.last, e.t); }
+  }
+  finish() { this.flush(Infinity); this.write([0, 0xFF, 0x2F, 0]); this.spill(); if (this.parts.length) { if (this.blob) this.chunks.push(new Blob(this.parts)); else this.chunks.push(...this.parts); this.parts = []; } return this.total; }
+  // header bytes for a prefix written before the first event (name, program, ...)
+  prefix(bytes) { const n = this.n; void n; this.write(bytes); }
+}
+
+// ---------- the exporter
+export class MidiExporter {
+  constructor(staves, hdr = {}, opts = {}) {
+    this.staves = staves; this.hdr = hdr || {}; this.opts = opts; this.cond = new Track(opts.raw !== true); this.trk = staves.map(() => new Track(opts.raw !== true));
+    this.T = 0; this.sec = 0; this.lastTickT = 0; this.lastBpmEff = 0; this.dry = false; this.played = 0; this.index = [];
+    this.lastTs = null; this.lastKs = undefined; this.base = null; this.prevIdx = -2;
+    this.anySolo = staves.some(s => s.solo);
+    this.swingAll = this.hdr.swing || 0;
+    this.S = staves.map(stf => ({ ps: { ...staffInit(stf) }, v: 80, ramp: null, pedal: 0, ott: [], tied: new Map(), swing: stf.swing || 0, perc: stf.clef === 'p' || stf.kind === 'perc', dv: Array.isArray(stf.dynvel) && stf.dynvel.length >= 8 ? stf.dynvel : null, lastDyn: null }));
+    this.rng = 12345;
+    this.started = false;
+  }
+  // initial track headers; called once before the first emitted measure (after an optional dry run, so ps reflects the window start)
+  start() {
+    if (this.started) return; this.started = true;
+    const title = this.opts.title || this.hdr.title || 'HMP score';
+    this.cond.write([0, ...textMeta(3, title)]);
+    if (this.hdr.copyright) this.cond.write([0, ...textMeta(2, this.hdr.copyright)]);
+    this.staves.forEach((stf, s) => {
+      const t = this.trk[s], p = this.S[s].ps, ch = p.ch & 15;
+      t.write([0, ...textMeta(3, stf.name || 'Staff')]);
+      if (p.bank) t.write([0, 0xB0 | ch, 0, (p.bank >> 7) & 127, 0, 0xB0 | ch, 32, p.bank & 127]);
+      t.write([0, 0xC0 | ch, p.prog & 127, 0, 0xB0 | ch, 7, clamp(p.vol, 0, 127), 0, 0xB0 | ch, 10, clamp(p.pan, 0, 127)]);
+      if (stf.rev != null) t.write([0, 0xB0 | ch, 91, stf.rev & 127]);
+      if (stf.cho != null) t.write([0, 0xB0 | ch, 93, stf.cho & 127]);
+    });
+  }
+  rand() { this.rng = (this.rng * 1103515245 + 12345) & 0x7fffffff; return this.rng / 0x7fffffff * 2 - 1; }
+  velTable(s) { const dv = this.S[s].dv; return n => dv ? dv[DYN_ORDER.indexOf(n)] ?? DYN_VEL[n] : DYN_VEL[n]; }
+  keyframeSeed(m) { // a keyframe measure carries the running state at its start
+    if (m.ps) for (const k in m.ps) if (this.S[k]) Object.assign(this.S[k].ps, m.ps[k]);
+    if (m.dy) for (const k in m.dy) if (this.S[k]) { const v = this.velTable(+k)(m.dy[k]); if (v) this.S[k].v = v; }
+    if (m.pd) for (const k in m.pd) if (this.S[k]) this.S[k].pedal = m.pd[k] ? 1 : 0;
+    if (m.sp) for (const o of m.sp) { const S = this.S[o.st]; if (S && o.t === 'ottava') S.ott.push({ from: -1, to: o.len < 0 ? Infinity : o.len, n: o.n, open: o.len < 0 }); }
+  }
+  // drop everything emitted so far (used after the dry run that only builds the running state)
+  resetOutput() {
+    this.cond = new Track(this.opts.raw !== true); this.trk = this.staves.map(() => new Track(this.opts.raw !== true)); this.T = 0; this.sec = 0; this.lastTickT = 0; this.lastBpmEff = 0;
+    this.played = 0; this.index = []; this.lastTs = null; this.lastKs = undefined; this.prevIdx = -2;
+    for (const S of this.S) { S.tied.clear(); S.ott = S.ott.map(o => ({ ...o, from: -1, to: o.to === Infinity ? Infinity : o.to })); S.ramp = null; }
+  }
+  midiPitch(s, st, pstr, t, perc) {
+    const stf = this.staves[s], S = this.S[s];
+    if (perc) { const mp = stf.perc?.map?.[pstr]; if (mp && mp.midi != null) return clamp(mp.midi, 0, 127); return clamp(midiOf(parsePitch(pstr)), 0, 127); }
+    let n = midiOf(parsePitch(pstr)) + (S.ps.trans | 0);
+    const ci = clefInfo(st.clefs[s] || stf.clef); n += ci.oct === 8 ? 12 : ci.oct === -8 ? -12 : ci.oct === 15 ? 24 : ci.oct === -15 ? -24 : 0;
+    for (const o of S.ott) if (t >= o.from && t < o.to) n += ottavaSemis(o.n);
+    return clamp(n, 0, 127);
+  }
+  isMuted(s, e) { return !!(this.S[s].ps.mute || (this.anySolo && !this.staves[s].solo) || e?.ply?.mute); }
+  velAt(s, t) {
+    const S = this.S[s], r = S.ramp; if (!r) return S.v;
+    if (t >= r.t1) return r.v1; if (t <= r.t0) return r.v0;
+    return Math.round(r.v0 + (r.v1 - r.v0) * (t - r.t0) / (r.t1 - r.t0));
+  }
+  // ---- one measure. m = measure, st = its resolved state (ts, ks, tmp, clefs), idx = original measure index
+  measure(m, st, idx) {
+    const T = this.T, len = measureLen(m, st.ts), cap = len, tr = this.trk, cond = this.cond;
+    const dry = this.dry; if (!dry) this.start();
+    const continuous = idx === this.prevIdx + 1; this.prevIdx = idx;
+    if (!this.lastTs || this.lastTs[0] !== st.ts[0] || this.lastTs[1] !== st.ts[1]) { cond.add(T, PRIO.ctl, meta(0x58, [st.ts[0], Math.round(Math.log2(st.ts[1])), 24, 8])); this.lastTs = st.ts.slice(); }
+    if (this.lastKs !== st.ks) { cond.add(T, PRIO.ctl, meta(0x59, [st.ks & 255, m.km === 'minor' ? 1 : 0])); this.lastKs = st.ks; }
+    if (m.tmp || !continuous || this.base == null) this.base = st.tmp;
+    // swing ratio for this measure per staff
+    const mSwing = m.swing || this.swingAll;
+    const tl = [{ t: 0, bpm: this.base }]; const ferm = []; // tempo timeline inside this measure, fermata intervals
+    if (m.ps) this.S.forEach((S, s) => { const c = m.ps[s]; if (!c) return; this.applyPs(s, T, c); });
+    for (const S of this.S) { for (const x of S.tied.values()) x.touched = false; }
+    for (let s = 0; s < this.staves.length; s++) {
+      const stf = this.staves[s], S = this.S[s], track = tr[s], perc = S.perc, ch = () => S.ps.ch & 15;
+      const swing = S.swing || mSwing || 0;
+      const voices = m.v[s] || [];
+      for (let vi = 0; vi < voices.length; vi++) {
+        const voice = voices[vi]; let pos = 0, gq = [];
+        const emit = (t, prio, bytes) => { if (!dry) return track.add(T + t, prio, bytes); return null; };
+        const setDyn = name => { const v = this.velTable(s)(name); if (v) { S.v = v; S.ramp = null; S.lastDyn = name; } };
+        for (let i = 0; i < voice.length; i++) {
+          const e = voice[i];
+          if (e.k === 'o') { pos = this.object(e, s, T, pos, cap, tl, voice, i, emit, setDyn, ferm, len); continue; }
+          if (e.k === 'x') continue;
+          if (e.dyn) setDyn(e.dyn);
+          if (e.hp === '<' || e.hp === '>') this.startRamp(s, T + pos, e.hp, voice, i, len - pos, T, e.hpl);
+          if (e.gr) { if (e.gt !== 'after') gq.push(e); continue; }
+          let dur = evTicks(e);
+          // grace notes before this event take their time from it
+          let steal = 0; const gdur = gq.length ? Math.max(1, Math.min(GRACE, Math.floor(dur / 2 / gq.length) || GRACE)) : 0;
+          if (gq.length && dur > 0) { steal = gdur * gq.length; if (steal >= dur) steal = 0; }
+          gq.forEach((g, k) => { const gt = pos + k * gdur; const pl = g.k === 'n' ? [g.p] : g.p || []; for (const p of pl) { const nn = this.midiPitch(s, st, p, T + gt, perc); if (!this.isMuted(s, g)) { emit(gt, PRIO.on, [0x90 | ch(), nn, this.velAt(s, T + gt)]); emit(gt + gdur - 1, PRIO.off, [0x80 | ch(), nn, 0]); } } });
+          gq = [];
+          if (e.k === 'r') { if (e.ar && e.ar.some(a => /^fer/.test(a))) ferm.push({ t0: pos, t1: pos + dur, f: playTicks(e) / (dur || 1) }); pos += dur; continue; }
+          if (e.k !== 'n' && e.k !== 'c') continue;
+          // after-graces at the tail of this note
+          let tail = 0, tailG = [];
+          for (let j = i + 1; j < voice.length && voice[j].gr && voice[j].gt === 'after'; j++) tailG.push(voice[j]);
+          if (tailG.length) { const gd = Math.max(1, Math.min(GRACE, Math.floor(dur / 2 / tailG.length))); tail = gd * tailG.length; tailG.forEach((g, k) => { const gt = pos + dur - tail + k * gd; const pl = g.k === 'n' ? [g.p] : g.p || []; for (const p of pl) { const nn = this.midiPitch(s, st, p, T + gt, perc); if (!this.isMuted(s, g)) { emit(gt, PRIO.on, [0x90 | ch(), nn, this.velAt(s, T + gt)]); emit(gt + gd - 1, PRIO.off, [0x80 | ch(), nn, 0]); } } }); }
+          let on = pos + steal, d = dur - steal - tail; if (d <= 0) { d = dur; on = pos; }
+          // swing: eighth (or sixteenth) pairs without tuplet
+          if (swing > 0.505 && !e.tp && (e.d === 8 || e.d === 16) && !e.dt) {
+            const u = WHOLE / e.d, pair = 2 * u, ph = ((T + pos) % pair);
+            if (ph === 0) { /* first of pair, keeps its start, longer */ if (this.pairNext(voice, i, u)) d = Math.round(pair * swing) - steal; }
+            else if (ph === u) { const sh = Math.round(pair * (swing - 0.5)); on += sh; d = Math.max(1, d - sh); }
+          }
+          if (e.ply?.delay) on += e.ply.delay;
+          if (this.opts.human !== false && this.hdr.human && !perc) { const h = this.hdr.human; if (h.t) on = Math.max(pos, on + Math.round(this.rand() * h.t)); }
+          let vel = e.vel ?? this.velAt(s, T + pos);
+          if (this.hdr.human?.v && e.vel == null) vel = clamp(vel + Math.round(this.rand() * this.hdr.human.v), 1, 127);
+          const ar = e.ar || [];
+          if (ar.includes('acc') || ar.includes('marc') || ar.includes('sfz-mark')) vel += 20; else if (ar.includes('stress')) vel += 12; else if (ar.includes('unstress') || ar.includes('ghost')) vel -= 20;
+          if (e.dyn === 'sfz' || e.dyn === 'sf' || e.dyn === 'rfz') vel += 10;
+          vel = clamp(Math.round(vel), 1, 127);
+          let playLen = d;
+          if (ar.includes('stac') || ar.includes('stacc')) playLen = Math.max(1, Math.round(d * 0.5)); else if (ar.includes('portato')) playLen = Math.max(1, Math.round(d * 0.75));
+          if (e.ply?.len != null) playLen = Math.max(1, Math.round(d * e.ply.len));
+          const fer = ar.find(a => /^fer/.test(a)); if (fer) ferm.push({ t0: pos, t1: pos + dur, f: playTicks(e) / (dur || 1) });
+          const pitches = e.k === 'n' ? [e.p] : e.p;
+          const muted = this.isMuted(s, e);
+          // arpeggio: spread the chord up
+          const arp = ar.includes('arp') || ar.includes('arp-up') || ar.includes('arp-down');
+          let order = pitches.map((p, k) => k);
+          if (arp && pitches.length > 1) { order.sort((a, b) => midiOf(parsePitch(pitches[a])) - midiOf(parsePitch(pitches[b]))); if (ar.includes('arp-down')) order.reverse(); }
+          order.forEach((k, rank) => {
+            const nd = e.nd?.[k] || (e.k === 'n' ? e : {});
+            const tie = (e.tie || nd.tie) ? 1 : 0, mute = muted || nd.mute;
+            const nn = this.midiPitch(s, st, pitches[k], T + on, perc);
+            const key = ch() + ':' + nn, open = S.tied.get(key);
+            const aoff = arp && pitches.length > 1 ? Math.min(Math.floor(d / 2 / pitches.length), 60) * rank : 0;
+            if (open && open.end === T + pos) { // continuation of a tied note
+              open.end = T + pos + dur - tail; open.touched = true; if (open.off) open.off.t = open.end;
+              if (!tie) { S.tied.delete(key); if (open.off) open.off.hold = false; } else if (open.off) open.off.hold = true;
+              return;
+            }
+            if (mute) return;
+            if (tie) { const off = emit(on + d, PRIO.off, [0x80 | ch(), nn, 0]); if (off) off.hold = true; emit(on, PRIO.on, [0x90 | ch(), nn, vel]); S.tied.set(key, { end: T + pos + dur - tail, off, touched: true }); return; }
+            const on2 = on + aoff, len2 = Math.max(1, playLen - aoff);
+            const vs = this.orn(ar, pitches[k], nn, on2, len2, T, s, st, e, perc);
+            if (vs) { for (const x of vs) { emit(x.t, PRIO.on, [0x90 | ch(), x.n, vel]); emit(x.t + x.len, PRIO.off, [0x80 | ch(), x.n, 0]); } }
+            else { emit(on2, PRIO.on, [0x90 | ch(), nn, vel]); emit(on2 + len2, PRIO.off, [0x80 | ch(), nn, 0]); }
+          });
+          if (e.ly && !dry) { const l = Array.isArray(e.ly) ? e.ly[0] : e.ly; if (l) { const syl = String(l); const hy = /-$/.test(syl), mel = /_$/.test(syl); const txt = syl.replace(/[-_]$/, '').replace(/~/g, ' '); track.add(T + pos, PRIO.ctl, textMeta(5, hy ? txt : mel ? txt + ' ' : txt + ' ')); } }
+          pos += dur;
+        }
+      }
+      for (const [k, x] of S.tied) if (!x.touched) { S.tied.delete(k); if (x.off) x.off.hold = false; }
+    }
+    // tempo events of this measure: base tempo, o tempo events, fermata stretch
+    this.emitTempo(T, tl, ferm, len, idx);
+    this.T = T + len;
+    for (const t of tr) if (!dry) t.flush(this.T);
+    if (!dry) { cond.flush(this.T); }
+    for (const S of this.S) S.ott = S.ott.filter(o => o.to > this.T);
+    return len;
+  }
+  pairNext(voice, i, u) { const n = voice[i + 1]; return n && n.k !== 'o' && n.k !== 'x' && !n.gr && n.d === voice[i].d && !n.tp && !n.dt; }
+  applyPs(s, T, c) {
+    const S = this.S[s], p = S.ps, tk = this.trk[s], ch = p.ch & 15; if (this.dry) { Object.assign(p, c); return; }
+    const w = (prio, b) => tk.add(T, prio, b);
+    if (c.ch != null) p.ch = c.ch; const ch2 = p.ch & 15;
+    if (c.bank != null && c.bank !== p.bank) { w(PRIO.ctl, [0xB0 | ch2, 0, (c.bank >> 7) & 127]); w(PRIO.ctl, [0xB0 | ch2, 32, c.bank & 127]); }
+    if (c.prog != null) w(PRIO.ctl, [0xC0 | ch2, c.prog & 127]);
+    if (c.vol != null) w(PRIO.ctl, [0xB0 | ch2, 7, clamp(c.vol, 0, 127)]);
+    if (c.pan != null) w(PRIO.ctl, [0xB0 | ch2, 10, clamp(c.pan, 0, 127)]);
+    Object.assign(p, c); void ch;
+  }
+  startRamp(s, tAbs, dir, voice, i, remain, T, hpl) {
+    const S = this.S[s]; let t1 = null, target = null;
+    if (hpl > 0) t1 = tAbs + hpl;
+    let acc = evTicks(voice[i]);
+    for (let j = i + 1; j < voice.length; j++) { const f = voice[j]; if (f.k === 'o' && f.t === 'dyn' && f.v && target == null) target = this.velTable(s)(f.v); if (f.dyn && target == null) target = this.velTable(s)(f.dyn); if (f.hp === 'e' || f.dyn || (f.k === 'o' && f.t === 'dyn')) { if (t1 == null) t1 = tAbs + acc; break; } acc += evTicks(f); }
+    if (t1 == null) t1 = tAbs + remain;
+    const v0 = this.velAt(s, tAbs); const v1 = target ?? clamp(v0 + (dir === '<' ? 28 : -28), 20, 127);
+    S.v = v0; S.ramp = { t0: tAbs, t1: Math.max(t1, tAbs + 1), v0, v1 };
+  }
+  // zero-duration objects; returns the new pos
+  object(e, s, T, pos, cap, tl, voice, i, emit, setDyn, ferm, len) {
+    const S = this.S[s], ch = S.ps.ch & 15, t = e.t;
+    const ps = pos;
+    switch (t) {
+      case 'dyn': if (e.v) setDyn(e.v); if (e.vel) { S.v = e.vel; S.ramp = null; } break;
+      case 'hairpin': { const dir = e.dir; if (dir === '<' || dir === '>') { const v0 = this.velAt(s, T + ps), v1 = e.to ? (this.velTable(s)(e.to) ?? v0) : clamp(v0 + (dir === '<' ? 28 : -28), 20, 127); const l = e.len > 0 ? e.len : len - ps; S.ramp = { t0: T + ps, t1: T + ps + l, v0, v1 }; S.v = v0; } break; }
+      case 'ottava': S.ott.push({ from: T + ps, to: e.len > 0 ? T + ps + e.len : Infinity, n: e.n, open: !(e.len > 0) }); break;
+      case 'end': if (e.of === 'ottava') { for (let k = S.ott.length - 1; k >= 0; k--) if (S.ott[k].open) { S.ott[k].to = T + ps; S.ott[k].open = false; break; } } break;
+      case 'pedalpt': { const dn = e.s === 'down', up = e.s === 'up'; if (up || e.s === 'change') emit(ps, PRIO.ctl, [0xB0 | ch, 64, 0]); if (dn || e.s === 'change') emit(e.s === 'change' ? ps + 1 : ps, PRIO.ctl, [0xB0 | ch, 64, 127]); S.pedal = up ? 0 : 1; break; }
+      case 'pedal': { emit(ps, PRIO.ctl, [0xB0 | ch, 64, 127]); if (e.len > 0) emit(ps + e.len, PRIO.ctl, [0xB0 | ch, 64, 0]); if (Array.isArray(e.ch)) for (const c of e.ch) { emit(ps + c, PRIO.ctl, [0xB0 | ch, 64, 0]); emit(ps + c + 1, PRIO.ctl, [0xB0 | ch, 64, 127]); } break; }
+      case 'mpc': {
+        const cc = e.cc, val = e.val ?? 0;
+        const send = (tt, v) => { if (cc === 'pb') { const x = clamp(Math.round(v) + (v >= -8192 && v <= 8191 ? 8192 : 0), 0, 16383); emit(tt, PRIO.ctl, [0xE0 | ch, x & 127, x >> 7]); } else if (cc === 'pc') emit(tt, PRIO.ctl, [0xC0 | ch, v & 127]); else if (cc === 'at') emit(tt, PRIO.ctl, [0xD0 | ch, clamp(v, 0, 127)]); else if (typeof cc === 'number') emit(tt, PRIO.ctl, [0xB0 | ch, cc & 127, clamp(Math.round(v), 0, 127)]); };
+        if (e.ramp > 0 && e.from != null) { const n = Math.max(1, Math.ceil(e.ramp / 120)); for (let k = 0; k <= n; k++) send(ps + Math.round(e.ramp * k / n), e.from + (val - e.from) * k / n); } else send(ps, val);
+        break;
+      }
+      case 'instr': { const c = {}; for (const k of ['prog', 'bank', 'ch', 'vol', 'pan', 'trans']) if (e[k] != null) c[k] = e[k]; this.applyPsAt(s, T + ps, c, emit, ps); break; }
+      case 'sysex': { const hex = String(e.hex || '').replace(/[^0-9a-fA-F]/g, ''); const b = []; for (let k = 0; k + 1 < hex.length; k += 2) b.push(parseInt(hex.substr(k, 2), 16)); if (b.length) { if (b[0] !== 0xF0) b.unshift(0xF0); const body = b.slice(1); if (body[body.length - 1] !== 0xF7) body.push(0xF7); emit(ps, PRIO.ctl, [0xF0, ...vlq(body.length), ...body]); } break; }
+      case 'swing': if (e.r) S.swing = e.r; break;
+      case 'tempo': {
+        if (s === 0 || true) { if (e.bpm > 0) { const entry = { t: ps, bpm: e.bpm }; if (e.len > 0 && /rit|accel/.test(e.var || '')) { const from = tl[tl.length - 1].bpm, n = Math.max(1, Math.ceil(e.len / 240)); for (let k = 1; k <= n; k++) tl.push({ t: ps + Math.round(e.len * k / n), bpm: from + (e.bpm - from) * k / n }); } else tl.push(entry); } }
+        break;
+      }
+      case 'fermata': { const nx = voice.slice(i + 1).find(x => x.k !== 'o' && x.k !== 'x' && !x.gr); if (nx) ferm.push({ t0: ps, t1: ps + evTicks(nx), f: e.hold || 2 }); break; }
+      case 'rehearsal': if (e.txt && !this.dry) this.cond.add(T + ps, PRIO.ctl, textMeta(6, String(e.txt))); break;
+      case 'text': case 'expr': if (e.txt && !this.dry && this.opts.text !== false) this.trk[s].add(T + ps, PRIO.ctl, textMeta(1, String(e.txt))); break;
+      default: break;
+    }
+    return pos;
+  }
+  applyPsAt(s, tAbs, c, emit, ps) {
+    const S = this.S[s], p = S.ps; if (c.ch != null) p.ch = c.ch; const ch2 = p.ch & 15;
+    if (c.bank != null && c.bank !== p.bank) { emit(ps, PRIO.ctl, [0xB0 | ch2, 0, (c.bank >> 7) & 127]); emit(ps, PRIO.ctl, [0xB0 | ch2, 32, c.bank & 127]); }
+    if (c.prog != null) emit(ps, PRIO.ctl, [0xC0 | ch2, c.prog & 127]);
+    if (c.vol != null) emit(ps, PRIO.ctl, [0xB0 | ch2, 7, clamp(c.vol, 0, 127)]);
+    if (c.pan != null) emit(ps, PRIO.ctl, [0xB0 | ch2, 10, clamp(c.pan, 0, 127)]);
+    Object.assign(p, c); void tAbs;
+  }
+  // ornaments expand into several short notes: returns [{t,n,len}] (t relative to measure start) or null
+  orn(ar, pstr, nn, on, len, T, s, st, e, perc) {
+    if (perc || !ar.length) return null;
+    const p = parsePitch(pstr), ks = st.ks, alt = keyAlters(ks);
+    const neigh = dir => { let step = p.step + dir, oct = p.oct; if (step > 6) { step = 0; oct++; } if (step < 0) { step = 6; oct--; } const m = midiOf({ step, alter: alt[step], oct }); return clamp(nn + (m - midiOf({ step: p.step, alter: alt[p.step], oct: p.oct })), 0, 127); };
+    const trem = ar.find(a => /^trem[1-5]$/.test(a));
+    const unit = Math.min(120, Math.floor(len / 4));
+    if (ar.some(a => /^trill/.test(a)) && len >= 240) {
+      const up = ar.includes('trill-flat') ? nn + 1 : neigh(1); const u = 120, out = []; let k = 0;
+      for (let x = 0; x + u <= len + 1; x += u, k++) out.push({ t: on + x, n: k % 2 ? up : nn, len: Math.min(u, len - x) });
+      return out;
+    }
+    if ((ar.includes('mord') || ar.includes('prall') || ar.includes('mord-inv')) && len >= 240) { const o = ar.includes('mord-inv') ? neigh(-1) : neigh(1); return [{ t: on, n: nn, len: unit }, { t: on + unit, n: o, len: unit }, { t: on + 2 * unit, n: nn, len: len - 2 * unit }]; }
+    if ((ar.includes('turn') || ar.includes('turn-inv')) && len >= 480) { const a = neigh(1), b = neigh(-1), q = Math.floor(len / 4), seq = ar.includes('turn-inv') ? [b, nn, a, nn] : [a, nn, b, nn]; return seq.map((n, k) => ({ t: on + q * k, n, len: k === 3 ? len - 3 * q : q })); }
+    if (trem) { const n = +trem[4], u = 480 / (1 << (n - 1)); if (len >= 2 * u) { const out = []; for (let x = 0; x + u <= len + 1; x += u) out.push({ t: on + x, n: nn, len: Math.min(u, len - x) }); return out; } }
+    void T; void s; void e;
+    return null;
+  }
+  emitTempo(T, tl, ferm, len, idx) {
+    const cond = this.cond;
+    const pts = new Set(tl.map(x => x.t)); for (const f of ferm) { pts.add(f.t0); pts.add(f.t1); } pts.add(0);
+    const at = t => { let b = tl[0].bpm; for (const x of tl) if (x.t <= t) b = x.bpm; return b; };
+    const factor = t => { let f = 1; if (this.opts.fermata === false) return 1; for (const x of ferm) if (t >= x.t0 && t < x.t1 && x.f > f) f = x.f; return f; };
+    // seconds at measure start
+    if (this.lastBpmEff) this.sec += (T - this.lastTickT) * 60 / (this.lastBpmEff * TPQ); this.lastTickT = T;
+    if (this.played % BLOCK === 0 && !this.dry) this.index.push({ i: this.played, m: idx, tick: T, sec: this.sec });
+    this.played++;
+    for (const t of [...pts].sort((a, b) => a - b)) {
+      if (t >= len && t !== 0) continue;
+      const bpm = at(t) / factor(t), abs = T + t;
+      if (Math.abs(bpm - this.lastBpmEff) > 1e-9) {
+        if (this.lastBpmEff) this.sec += (abs - this.lastTickT) * 60 / (this.lastBpmEff * TPQ); this.lastTickT = abs;
+        const us = Math.round(60e6 / bpm); cond.add(abs, PRIO.ctl - 0.5, meta(0x51, [us >> 16 & 255, us >> 8 & 255, us & 255])); this.lastBpmEff = bpm;
+      }
+    }
+    if (!this.lastBpmEff) this.lastBpmEff = at(0);
+    this.base = at(len - 1 >= 0 ? len - 1 : 0) > 0 && tl.length > 1 ? at(len - 1) : this.base;
+  }
+  // finished: Blob parts (header, per-track header + body blobs) and total size
+  finish() {
+    this.cond.finish(); const tracks = [this.cond, ...this.trk]; tracks.forEach((t, k) => { if (k) t.finish(); });
+    const head = new Uint8Array([...str('MThd'), ...u32(6), ...u16(1), ...u16(tracks.length), ...u16(TPQ)]);
+    const parts = [head]; let size = head.length;
+    for (const t of tracks) { parts.push(new Uint8Array([...str('MTrk'), ...u32(t.total)]), ...t.chunks); size += 8 + t.total; }
+    return { parts, size, index: this.index, seconds: this.lastBpmEff ? this.sec + (this.T - this.lastTickT) * 60 / (this.lastBpmEff * TPQ) : 0, measures: this.played };
+  }
+}
+
+// ---------- in-memory export (editor, tests). measures: array (already limited), staves, opts {repeats:false, title, fermata, text}
+export function scoreToMidi(staves, measures, opts = {}) {
+  const sts = resolveStates(measures, staves);
+  const order = opts.repeats === false ? measures.map((_, i) => i) : expandJumps(measures, 200000);
+  const ex = new MidiExporter(staves, opts.hdr || {}, { ...opts, raw: true });
+  if (measures.length && measures[0].kf) ex.keyframeSeed(measures[0]);
+  for (const mi of order) ex.measure(measures[mi], sts[mi], mi);
+  const r = ex.finish(), out = new Uint8Array(r.size); let o = 0;
+  for (const p of r.parts) { if (p instanceof Uint8Array) { out.set(p, o); o += p.length; } else throw new Error('blob in sync export: too large; use scoreToMidiBlob'); }
+  return out;
+}
+
+// ---------- lazy playback order (same result as expandJumps, but reads measure markers through meta(i) -> Promise|object, so
+// it never needs the whole score). meta(i) returns {rs, bar, rep, end, marks:[[name, where]...]} for measure i.
+export async function* playOrder(first, last, meta, opts = {}) {
+  const jumps = opts.jumps !== false;
+  const repeats = async function* (from, to, noRepeat) {
+    if (noRepeat) { for (let i = from; i <= to; i++) yield i; return; }
+    let i = from, start = from, pass = 1, prevEnd = false, voltaMax = -1, guard = 0, n = 0;
+    while (i <= to && n < (opts.limit || 1e9) && guard++ < (opts.limit || 1e9) * 4) {
+      const m = await meta(i);
+      if (m.end && !m.end.includes(pass)) { voltaMax = Math.max(voltaMax, i); i++; prevEnd = true; continue; }
+      if (!m.end && prevEnd && i > voltaMax) { pass = 1; prevEnd = false; }
+      if (m.rs) start = i;
+      yield i; n++;
+      if (m.end) { prevEnd = true; voltaMax = Math.max(voltaMax, i); }
+      if (m.bar === 'repend' || m.bar === 'repboth') { const times = m.rep || 2; if (pass < times) { pass++; i = start; continue; } pass = 1; start = i + 1; }
+      i++;
+    }
+  };
+  if (!jumps) { yield* repeats(first, last, false); return; }
+  const marksOf = async i => (await meta(i)).marks || [];
+  const find = async (name, from) => { for (let i = from; i <= last; i++) if ((await marksOf(i)).some(x => x[0] === name)) return i; return -1; };
+  let jIdx = -1, jName = null;
+  for (let k = first; k <= last; k++) { const j = (await marksOf(k)).find(x => /^(dc|ds)/.test(x[0])); if (j) { jIdx = k; jName = j[0]; break; } }
+  if (jIdx < 0) { yield* repeats(first, last, false); return; }
+  yield* repeats(first, jIdx, false);
+  const target = jName.startsWith('dc') ? first : Math.max(first, await find('segno', first));
+  const toCoda = /alcoda/i.test(jName), toFine = /alfine/i.test(jName);
+  const fineAt = await find('fine', target), codaFrom = await find('tocoda', target);
+  const stop = toFine && fineAt >= 0 ? fineAt : toCoda && codaFrom >= 0 ? codaFrom : jIdx;
+  yield* repeats(target, stop, true);
+  if (toCoda && codaFrom >= 0) { const c = await find('coda', stop + 1); yield* repeats(c >= 0 ? c : jIdx + 1, last, true); }
+}
+export const measureMeta = m => { const marks = [...(m.fl || []).map(f => [f, 0]), ...(m.fl2 || []).map(f => [f, 1])]; for (const sv of m.v || []) for (const v of sv) for (const e of v) if (e.k === 'o' && e.t === 'flow') marks.push([e.f, 1]); return { rs: m.rs, bar: m.bar, rep: m.rep, end: m.end, marks }; };
+
+// ---------- block export. read(a, b) -> Promise<measure[]> for measures a..b-1 (a is a multiple of BLOCK so the first measure is a keyframe).
+// Returns {blob, size, index, seconds, measures}; `index` has one entry per 64 played measures: {i: playedIndex, m: measureIndex, tick, sec}.
+export async function scoreToMidiBlob({ staves, hdr = {}, count, read, from = 0, to = count, opts = {} }) {
+  let blk = -1, ms = null, sts = null;
+  const load = async b => { if (b === blk) return; const a = b * BLOCK; ms = await read(a, Math.min(count, a + BLOCK)); sts = resolveStates(ms, staves); blk = b; };
+  const get = async i => { await load(Math.floor(i / BLOCK)); return [ms[i % BLOCK], sts[i % BLOCK]]; };
+  const ex = new MidiExporter(staves, hdr, opts);
+  const last = Math.min(count, to) - 1;
+  if (from > 0) { // dry run from the keyframe to build the running state at `from`
+    const kf = Math.floor(from / BLOCK) * BLOCK; ex.dry = true; const [m0] = await get(kf); ex.keyframeSeed(m0);
+    for (let i = kf; i < from; i++) { const [m, st] = await get(i); ex.measure(m, st, i); }
+    ex.dry = false; ex.resetOutput();
+  } else if (count) { const [m0] = await get(0); if (m0.kf) ex.keyframeSeed(m0); }
+  const order = opts.repeats === false ? (async function* () { for (let i = from; i <= last; i++) yield i; })() : playOrder(from, last, async i => measureMeta((await get(i))[0]), { jumps: from === 0 });
+  const cap = opts.maxMeasures || Infinity; let n = 0;
+  for await (const i of order) { const [m, st] = await get(i); ex.measure(m, st, i); if (++n >= cap) break; if (opts.signal?.aborted) break; }
+  const r = ex.finish();
+  return { blob: new Blob(r.parts, { type: 'audio/midi' }), size: r.size, index: r.index, seconds: r.seconds, measures: r.measures };
+}
+// which measure sounds at `sec`? Uses the sparse index from scoreToMidiBlob, then walks forward through measure lengths and tempos (read as above).
+export async function locate(idx, sec, { staves, count, read }) {
+  if (!idx?.length) return 0;
+  let e = idx[0]; for (const x of idx) if (x.sec <= sec) e = x; else break;
+  let blk = -1, ms = null, sts = null;
+  let i = e.m, t = e.sec, played = 0;
+  while (i < count && played < BLOCK + 1) {
+    const b = Math.floor(i / BLOCK); if (b !== blk) { const a = b * BLOCK; ms = await read(a, Math.min(count, a + BLOCK)); sts = resolveStates(ms, staves); blk = b; }
+    const m = ms[i % BLOCK], st = sts[i % BLOCK], dur = measureLen(m, st.ts) * 60 / (st.tmp * TPQ);
+    if (t + dur > sec) return i; t += dur; i++; played++;
+  }
+  return Math.min(i, count - 1);
+}
+
+// flat note list for round-trip comparison: [midi, startTick, durTicks, ch] (grace notes have duration 0 and the start of the note they precede)
+export function noteList(measures, staves) {
+  const sts = resolveStates(measures, staves), out = []; let T = 0;
+  const open = [];
+  for (let mi = 0; mi < measures.length; mi++) {
+    const m = measures[mi], len = measureLen(m, sts[mi].ts);
+    staves.forEach((stf, s) => (m.v[s] || []).forEach(voice => {
+      let t = T;
+      for (const e of voice) {
+        if (e.k === 'n' || e.k === 'c') for (const p of (e.k === 'n' ? [e.p] : e.p)) {
+          const perc = stf.clef === 'p', mp = perc ? stf.perc?.map?.[p] : null;
+          const n = mp && mp.midi != null ? mp.midi : midiOf(parsePitch(p)) + (perc ? 0 : stf.trans || 0), d = evTicks(e);
+          const prev = open.findIndex(o => o.n === n && o.s === stf.ch && o.end === t);
+          if (prev >= 0) { open[prev].d += d; open[prev].end += d; if (!e.tie) { out.push([n, open[prev].t, open[prev].d, stf.ch]); open.splice(prev, 1); } }
+          else if (e.tie) open.push({ n, s: stf.ch, t, d, end: t + d });
+          else out.push([n, t, d, stf.ch]);
+        }
+        t += evTicks(e);
+      }
+    }));
+    T += len;
+  }
+  for (const o of open) out.push([o.n, o.t, o.d, o.s]);
+  return out.sort((a, b) => a[1] - b[1] || a[0] - b[0] || a[3] - b[3] || a[2] - b[2]);
+}

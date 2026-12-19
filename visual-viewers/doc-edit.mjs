@@ -30,6 +30,8 @@ function css() {
   document.head.append(s);
 }
 const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) k in e && k !== 'style' ? (e[k] = v) : e.setAttribute(k, v); e.append(...kids); return e; };
+const firstDiff = (a, b) => { const n = Math.min(a.length, b.length); let i = 0; while (i < n && a.charCodeAt(i) === b.charCodeAt(i)) i++; return i; };
+const normText = s => String(s).replace(/\s+/g, ' ').trim().toLowerCase();
 const button = (text, onclick, title) => { const b = el('button', { type: 'button', textContent: text }); if (title) b.title = title; b.onclick = onclick; return b; };
 
 // ---- shared overlay with undo / redo / revert all ------------------------------------------------------------------
@@ -43,7 +45,14 @@ function makeStore(onChange) {
     // Typing is grouped: one Undo step per burst of keystrokes in one field.
     typing(key, val) { if (pend && pend.key !== key) this.flush(); if (!pend) pend = { key, before: edits.get(key) }; apply(key, val); clearTimeout(timer); timer = setTimeout(() => this.flush(), 700); },
     flush() { clearTimeout(timer); if (!pend) return; const p = pend; pend = null; this.push(p.key, p.before, edits.get(p.key)); },
-    push(key, before, after) { if (before === after) return; undo.push({ key, before, after }); if (undo.length > 500) undo.shift(); redo = []; onChange(); },
+    push(key, before, after) {
+      if (before === after) return; const sz = v => (v == null ? 0 : typeof v === 'string' ? v.length : (v.text?.length ?? 0));
+      undo.push({ key, before, after, sz: sz(before) + sz(after) }); redo = [];
+      // The undo list is capped by count and by text size, so a long editing session stays small.
+      let tot = 0; for (const u of undo) tot += u.sz || 0;
+      while (undo.length > 1 && (undo.length > 500 || tot > 16 * 1024 * 1024)) tot -= undo.shift().sz || 0;
+      onChange();
+    },
     undo() { this.flush(); const u = undo.pop(); if (!u) return null; redo.push(u); if (u.all) { edits.clear(); for (const [k, v] of u.before) edits.set(k, v); version++; onChange(); } else apply(u.key, u.before); return u; },
     redo() { this.flush(); const u = redo.pop(); if (!u) return null; undo.push(u); if (u.all) { edits.clear(); for (const [k, v] of u.after) edits.set(k, v); version++; onChange(); } else apply(u.key, u.after); return u; },
     revertAll() { this.flush(); if (!edits.size) return; undo.push({ all: true, before: new Map(edits), after: new Map() }); redo = []; edits.clear(); version++; onChange(); },
@@ -124,7 +133,34 @@ function mountParagraphs({ panel, head, body, pkg, store, onEdit }) {
   };
   head.append(button('Previous', () => show(page - 1)), button('Next', () => show(page + 1)), go, info, q);
   render(false);
-  return { refresh: () => render(true), items, valueOf };
+  // Put the caret in paragraph number `idx` (shows the right page first).
+  function focusItem(idx, caret, selLen = 0) {
+    idx = Math.min(items.length - 1, Math.max(0, idx)); const p = Math.floor(idx / PAGE);
+    if (p !== page) { page = p; render(false); }
+    const ta = body.querySelectorAll('textarea')[idx - page * PAGE]; if (!ta) return;
+    ta.focus({ preventScroll: true }); const c = Math.min(ta.value.length, Math.max(0, caret));
+    try { ta.setSelectionRange(c, Math.min(ta.value.length, c + selLen)); } catch {}
+    ta.scrollIntoView({ block: 'center' });
+  }
+  // Undo / redo: show the changed paragraph with the caret where the text differs.
+  function refreshAfter(u) {
+    if (!u || u.all || typeof u.key !== 'string') { render(true); return; }
+    const idx = items.findIndex(it => it.key === u.key); if (idx < 0) { render(true); return; }
+    const it = items[idx], now = valueOf(it), nb = u.before ?? it.para.text, na = u.after ?? it.para.text, other = nb === now ? na : nb;
+    page = -1; focusItem(idx, firstDiff(now, other));
+  }
+  // hint: { block, snippet, offset, sel, ratio } from the place that was clicked in the preview.
+  function locate(h = {}) {
+    const want = normText(h.block || h.snippet || ''); let idx = -1;
+    const near = Math.round((h.ratio ?? 0) * (items.length - 1));
+    if (want.length >= 2) { let best = 1e12; items.forEach((it, i) => { const v = normText(valueOf(it)); if (v && (v === want || v.includes(want) || (want.length > 40 && want.includes(v) && v.length > 8))) { const d = Math.abs(i - near); if (d < best) { best = d; idx = i; } } }); }
+    if (idx < 0) { idx = Math.max(0, Math.min(items.length - 1, near)); focusItem(idx, 0); return; }
+    const v = valueOf(items[idx]), key = (h.block || h.snippet || '').trim(); let at = key ? v.indexOf(key) : -1; if (at < 0) at = 0;
+    let c = at + Math.max(0, h.offset ?? 0); let sl = 0;
+    if (h.sel) { const j = v.indexOf(h.sel); if (j >= 0) { c = j; sl = h.sel.length; } }
+    focusItem(idx, c, sl);
+  }
+  return { refresh: u => (u === undefined ? render(true) : refreshAfter(u)), items, valueOf, locate, focusFirst: () => focusItem(0, 0) };
 }
 
 async function zipEditor(ctx) {
@@ -132,15 +168,15 @@ async function zipEditor(ctx) {
   let pkg;
   try { pkg = await openPackage(file, kind, setStatus); }
   catch (e) {
-    if (e?.big) throw Object.assign(new Error('This document is too large for text editing here. You can still read it.'), { friendly: true });
+    if (e?.big) throw Object.assign(new Error('This document is too large to edit here, so it stays read-only. You can still read it all.'), { friendly: true });
     console.debug('doc-edit open failed', e); throw Object.assign(new Error(FRIENDLY), { friendly: true });
   }
   if (!pkg.parts.length) throw Object.assign(new Error('No editable text was found in this file.'), { friendly: true });
   const ui = mountParagraphs({ panel, head, body, pkg, store });
   const textOf = () => { const lines = []; for (const it of ui.items) lines.push(ui.valueOf(it).replace(/\t/g, ' ')); return lines.join('\n') + '\n'; };
   return {
-    refresh: ui.refresh,
-    hint: 'Change the wording of existing text. Layout and pictures stay as they are. The preview shows the original until you save.',
+    refresh: ui.refresh, locate: ui.locate,
+    hint: 'Click in any text and type. Layout and pictures stay as they are; the preview shows the original until you save. Press Enter to jump to the next paragraph.',
     async exportTo(format, onChunk, signal, onProgress) {
       if (format === 'txt') { await onChunk(new Blob([textOf()], { type: 'text/plain' })); return; }
       const rep = new Map(), enc = new TextEncoder();
@@ -160,11 +196,11 @@ async function zipEditor(ctx) {
 async function buildIndex(file, enc, onProgress, signal) {
   const unit = enc.encoding.startsWith('utf-16') ? 2 : 1, be = enc.encoding === 'utf-16be', L = LIMITS.lines;
   const offs = [enc.bom]; let lines = 0, pos = 0, sawCRLF = null;
-  const reader = file.stream().getReader();
-  for (;;) {
+  // Read in 1 MiB slices one after another (not a stream) so at most one slice is alive at a time.
+  for (let at = 0; at < file.size; ) {
     signal?.throwIfAborted();
-    const { value: v, done } = await reader.read();
-    if (done) break;
+    const v = new Uint8Array(await file.slice(at, Math.min(file.size, at + (1 << 20))).arrayBuffer()); at += v.length;
+    if (!v.length) break;
     let i = 0;
     if (sawCRLF === null) { const k = v.indexOf(10); if (k >= 0) sawCRLF = unit === 1 ? v[k - 1] === 13 : false; }
     while ((i = v.indexOf(10, i)) >= 0) {
@@ -241,14 +277,62 @@ async function textEditor(ctx) {
   go.onchange = () => show(Math.floor((go.valueAsNumber - 1) / LIMITS.lines));
   head.append(button('Previous', () => show(cur - 1)), button('Next', () => show(cur + 1)), go, info);
   await show(0);
+  function caretTo(c, selLen = 0) {
+    if (!ta || ta.readOnly) return; ta.focus({ preventScroll: true });
+    c = Math.min(ta.value.length, Math.max(0, c));
+    try { ta.setSelectionRange(c, Math.min(ta.value.length, c + selLen)); } catch {}
+    const ln = ta.value.slice(0, c).split('\n').length - 1, lh = parseFloat(getComputedStyle(ta).lineHeight) || 20;
+    ta.scrollTop = Math.max(0, ln * lh - ta.clientHeight / 2);
+  }
+  // hint: { line (0-based original line, when the preview knows it), block, snippet, offset, sel, ratio }
+  async function locate(h = {}) {
+    const lines = LIMITS.lines; let k = cur, inSec = -1;
+    if (Number.isFinite(h.line) && h.line >= 0) { k = Math.floor(h.line / lines); inSec = h.line - k * lines; }
+    else if (Number.isFinite(h.ratio)) k = Math.round(h.ratio * (n - 1));
+    k = Math.min(n - 1, Math.max(0, k));
+    if (k !== cur || !ta) await show(k);
+    if (!ta || ta.readOnly) return;
+    const v = ta.value, key = (h.block || h.snippet || '').trim(); let c = -1;
+    if (inSec >= 0) { let p = 0; for (let i = 0; i < inSec; i++) { const j = v.indexOf('\n', p); if (j < 0) { p = -1; break; } p = j + 1; } if (p >= 0) { const e = v.indexOf('\n', p), line = v.slice(p, e < 0 ? v.length : e); if (!key || normText(line).includes(normText(key).slice(0, 30)) || normText(key).includes(normText(line))) c = p + Math.min(line.length, h.offset ?? 0); } }
+    if (c < 0 && key) { const j = v.indexOf(key); if (j >= 0) c = j + Math.max(0, h.offset ?? 0); else if (h.snippet) { const j2 = v.indexOf(h.snippet); if (j2 >= 0) c = j2 + Math.floor(h.snippet.length / 2); } }
+    if (c < 0 && key.length >= 3) { // Markdown and similar: the preview shows the text without its markup, so compare without it
+      const loose = x => normText(x).replace(/[*_`#>\[\]~|\\]/g, '').replace(/\s+/g, ' ').trim(), lk = loose(key); let p = 0;
+      if (lk.length >= 3) for (;;) {
+        const e = v.indexOf('\n', p), line = v.slice(p, e < 0 ? v.length : e), ll = loose(line);
+        if (ll && (ll === lk || ll.includes(lk) || (lk.length > 20 && lk.includes(ll) && ll.length > 10))) { let seen = 0, i = 0; const want = h.offset ?? 0; for (; i < line.length && seen < want; i++) if (!/[*_`#>\[\]~|\\]/.test(line[i])) seen++; c = p + i; break; }
+        if (e < 0) break; p = e + 1;
+      }
+    }
+    if (c < 0) c = 0;
+    let sl = 0; if (h.sel) { const j = v.indexOf(h.sel, Math.max(0, c - h.sel.length - 5)); if (j >= 0) { c = j; sl = h.sel.length; } }
+    caretTo(c, sl);
+  }
   ctx.setTitleNote?.(`${enc.encoding.toUpperCase()}${enc.bom ? ' with BOM' : ''} · ${n.toLocaleString('en-US')} sections`);
-  const encodeEdit = e => {
-    let t = e.text.replace(/\n/g, e.eol); if (e.endsNl) t += e.eol;
+  // The edited section is merged line by line with the original text: lines before and after the change keep their exact
+  // original text and line ending (even in files with mixed endings); only the changed lines use the section's line ending.
+  const toks = raw => { const out = []; let i = 0; while (i < raw.length) { let j = i; while (j < raw.length && raw[j] !== '\n' && raw[j] !== '\r') j++; let e = ''; if (j < raw.length) e = raw[j] === '\r' && raw[j + 1] === '\n' ? '\r\n' : raw[j]; out.push({ t: raw.slice(i, j), e }); i = j + e.length; } return out; };
+  const encodeEdit = (e, orig) => {
+    let t;
+    const O = toks(orig ?? ''), L = e.text.split('\n'), N = L.map((x, i) => ({ t: x, e: i < L.length - 1 || e.endsNl ? e.eol : '' }));
+    if (orig == null || (e.text === '' && !e.endsNl)) { t = e.text.replace(/\n/g, e.eol); if (e.endsNl) t += e.eol; }
+    else {
+      const same = (a, b) => a.t === b.t && (a.e === '') === (b.e === '');
+      let a = 0; while (a < O.length && a < N.length && same(O[a], N[a])) a++;
+      let b = 0; while (b < O.length - a && b < N.length - a && same(O[O.length - 1 - b], N[N.length - 1 - b])) b++; const b0 = b;
+      t = O.slice(0, a).map(x => x.t + x.e).join('') + N.slice(a, N.length - b).map((x, i) => x.t + (x.e && a + i < O.length - b0 && O[a + i].e ? O[a + i].e : x.e)).join('') + O.slice(O.length - b).map(x => x.t + x.e).join('');
+    }
     try { return encodeSource(t, enc.encoding); } catch { throw Object.assign(new Error("A character you typed can't be saved in this file's text encoding. Please remove it and try again."), { friendly: true }); }
   };
   return {
-    commit, refresh: () => { tracking = null; return show(cur); },
-    hint: 'Change any text, then use Save As. The original file is never changed. Edited sections keep this file\'s line endings.',
+    commit, locate,
+    refresh: async u => {
+      tracking = null;
+      if (!u || u.all || typeof u.key !== 'number') { await show(cur); return; }
+      await show(u.key);
+      const orig = tracking?.sec.disp ?? '', nb = u.before?.text ?? orig, na = u.after?.text ?? orig, now = ta?.value ?? '';
+      caretTo(firstDiff(now, nb === now ? na : nb));
+    },
+    hint: 'Click in the text and type. Use Save As when you are done; the original file is never changed. Edited sections keep this file\'s line endings.',
     async exportTo(format, onChunk, signal, onProgress) {
       commit();
       let run = 0;
@@ -257,7 +341,8 @@ async function textEditor(ctx) {
         signal?.throwIfAborted();
         const k = ks[i];
         if (offs[k] > run) await onChunk(file.slice(run, offs[k]));
-        const bytes = encodeEdit(store.edits.get(k)); await onChunk(bytes); run = end(k);
+        let orig = null; try { orig = dec.decode(new Uint8Array(await file.slice(offs[k], end(k)).arrayBuffer())); } catch {}
+        const bytes = encodeEdit(store.edits.get(k), orig); await onChunk(bytes); run = end(k);
         onProgress?.(Math.round((i + 1) / ks.length * 90));
       }
       if (run < file.size) await onChunk(file.slice(run, file.size));
@@ -285,16 +370,24 @@ export async function startEditing(ctx) {
     impl = ctx.mode === 'text' ? await textEditor(base) : await zipEditor({ ...base, kind: ctx.mode });
   } catch (e) { panel.remove(); abort.abort(); throw e; }
   hint.textContent = impl.hint;
+  // Ctrl+Z / Ctrl+Y (also Ctrl+Shift+Z) act on the whole document's edit list, so they work across sections and pages.
+  panel.addEventListener('keydown', e => {
+    if (e.isComposing || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+    const k = e.key.toLowerCase();
+    if (k === 'z' && !e.shiftKey) { e.preventDefault(); api.undo(); }
+    else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); api.redo(); }
+  });
   const upperExt = (ctx.ext || '').toUpperCase();
   const api = {
     mode: ctx.mode, ext: ctx.ext,
     get open() { return !panel.hidden; },
     show() { panel.hidden = false; impl.refresh(); },
+    locate: h => Promise.resolve(impl.locate?.(h)),
     hide() { api.flush(); panel.hidden = true; },
     flush() { if (impl.commit) impl.commit(); store.flush(); },
     dirty: () => store.dirty() && store.size > 0,
     count: () => store.size, canUndo: () => store.canUndo(), canRedo: () => store.canRedo(),
-    undo() { if (store.undo()) impl.refresh(); }, redo() { if (store.redo()) impl.refresh(); },
+    undo() { const u = store.undo(); if (u) impl.refresh(u); }, redo() { const u = store.redo(); if (u) impl.refresh(u); },
     revert() { store.revertAll(); impl.refresh(); },
     formats: () => [{ value: '__same__', label: 'Save as ' + upperExt }].concat(impl.canTxt ? [{ value: 'txt', label: 'Save as TXT (text only)' }] : []),
     async exportTo({ format, onChunk, signal, onProgress }) { api.flush(); await impl.exportTo(format === 'txt' ? 'txt' : 'same', onChunk, signal, onProgress); },
