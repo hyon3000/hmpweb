@@ -1,0 +1,44 @@
+<!doctype html><meta charset="utf-8"><title>score-convert browser test</title>
+<script type="module">
+// Loaded by browser-test.py. Results are left in window.RESULT.
+const out = { steps: [] };
+const step = (n, ok, extra) => out.steps.push({ n, ok: !!ok, extra });
+window.RESULT = (async () => {
+  const get = async u => new Uint8Array(await (await fetch(u)).arrayBuffer());
+  const mod = await import('../hmp-score-convert.mjs');
+  step('adapter imports', mod.HMP_SCORE_CONVERT_API === 1);
+  const all = async it => { const a = []; for await (const l of it) a.push(l); return a; };
+  const nw = await get('melody.nwctxt'), xml = await get('melody.musicxml'), mxl = await get('melody.mxl');
+  const a = await all(mod.convert(nw, 'nwctxt'));
+  const h = JSON.parse(a[0]);
+  step('nwctxt bytes in worker', h.hmpscore === 1 && h.staves === 2 && a.length === 6, a.length);
+  const b = await all(mod.convert(new Blob([xml]), 'musicxml'));
+  step('musicxml Blob in worker', JSON.parse(b[0]).staves === 3 && b.length === 7, b.length);
+  const c = await all(mod.convert(new Blob([mxl]).stream(), 'mxl'));
+  step('mxl ReadableStream in worker', JSON.stringify(c) === JSON.stringify(b), c.length);
+  const d = await all(mod.convert(new Blob([nw]).stream(), 'nwctxt'));
+  step('nwctxt stream equals bytes', JSON.stringify(d) === JSON.stringify(a));
+  const e = await all(mod.exportScore(a, 'musicxml'));
+  step('export musicxml', e[0].startsWith('<?xml') && e.at(-1) === '</score-partwise>', e.length);
+  const f = await all(mod.exportScore(a, 'nwctxt'));
+  step('export nwctxt', f[0].startsWith('!NoteWorthyComposer(2.75)'), f.length);
+  let err = null;
+  try { await all(mod.convert(new Uint8Array([1, 2, 3, 4]), 'nwctxt')); } catch (x) { err = x; }
+  step('garbage gives friendly error', err && err.name === 'ScoreConvertError' && /could not be read/.test(err.message), err && err.message);
+  err = null;
+  try { await all(mod.convert(new TextEncoder().encode('[NoteWorthy Composer]\x00\x02\x78\x9c\x01\x02'), 'nwc')); } catch (x) { err = x; }
+  step('nwc unknown gives friendly error', err && /not supported yet/.test(err.message), err && err.message);
+  // generic worker check: the converter runs in a Worker (not the page thread)
+  const w = new Worker(new URL('../gpl/worker.js', import.meta.url), { type: 'module' });
+  const ready = await new Promise(r => { w.onmessage = ev => r(ev.data.t); w.onerror = () => r('error'); });
+  step('worker.js loads as module worker', ready === 'ready', ready); w.terminate();
+  // absent module: a copy of the adapter in a folder without gpl/ must refuse to load (callers treat that as "not installed")
+  let absent = null;
+  try { await import('./absent/hmp-score-convert.mjs'); } catch (x) { absent = x; }
+  step('adapter without gpl/ refuses to load', !!absent, absent && String(absent.message || absent).slice(0, 80));
+  let gone = null;
+  try { await import('../../score-convert-removed/hmp-score-convert.mjs'); } catch (x) { gone = x; }
+  step('missing module folder import fails cleanly', !!gone);
+  return out;
+})().then(r => (window.DONE = true, r), e => (window.DONE = true, { error: String(e && e.stack || e), steps: out.steps }));
+</script>

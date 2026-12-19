@@ -1,0 +1,16 @@
+<!doctype html><meta charset="utf-8"><title>score worker test</title>
+<body style="margin:0;background:#888"><canvas id="c" style="display:block"></canvas>
+<script type="module">
+// Harness: drives score-worker.mjs exactly like score-panel.mjs. Window functions are called by tests/worker-test.py.
+const canvas = document.getElementById('c');
+const worker = new Worker('../score-worker.mjs', { type: 'module' });
+let id = 0; const pend = new Map();
+worker.onmessage = e => { const d = e.data; if (d.id && pend.has(d.id)) { const p = pend.get(d.id); pend.delete(d.id); d.err ? p.rej(new Error(d.err)) : p.res(d.res); } };
+const call = (cmd, o = {}, tr = []) => new Promise((res, rej) => { const i = ++id; pend.set(i, { res, rej }); worker.postMessage({ cmd, id: i, ...o }, tr); });
+window.hw = {
+  call,
+  async init(W, H) { canvas.width = W; canvas.height = H; canvas.style.width = W + 'px'; canvas.style.height = H + 'px'; const off = canvas.transferControlToOffscreen(); return call('init', { canvas: off, fontUrl: '../../../assets/fonts/Bravura.woff2' }, [off]); },
+  async open(url) { const b = await (await fetch(url)).blob(); return call('openFile', { file: new File([b], 'x.hmpscore') }); },
+};
+window.hwReady = true;
+</script>

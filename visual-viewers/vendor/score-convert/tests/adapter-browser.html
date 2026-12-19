@@ -1,0 +1,49 @@
+<!doctype html><meta charset="utf-8"><title>score-convert adapter: abort</title>
+<script type="module">
+// Loaded by adapter-browser-test.py. Results are left in window.RESULT. Module Workers are real here; a spy records each one.
+const out = { steps: [] };
+const step = (n, ok, extra) => out.steps.push({ n, ok: !!ok, extra });
+const made = [];
+const RealWorker = window.Worker;
+window.Worker = class extends RealWorker {
+  constructor(u, o) {
+    super(u, o); made.push(this);
+    const t = this.terminate.bind(this); this.terminate = () => { this.killed = true; t(); };
+  }
+};
+window.RESULT = (async () => {
+  const mod = await import('../hmp-score-convert.mjs');
+  const all = async it => { const a = []; for await (const l of it) a.push(l); return a; };
+  const within = (p, ms) => Promise.race([p.then(v => ({ v }), e => ({ e })), new Promise(r => setTimeout(() => r({ hang: true }), ms))]);
+  const bigNwc = bars => '!NoteWorthyComposer(2.75)\n|AddStaff|Name:"A"|Group:"Standard"\n|Clef|Type:Treble\n|Key|Signature:F#|Tonic:G\n|TimeSig|Signature:4/4\n' + '|Note|Dur:Whole|Pos:0\n|Bar|\n'.repeat(bars);
+  const nw = new Uint8Array(await (await fetch('melody.nwctxt')).arrayBuffer());
+  const direct = await all(mod.convert(nw, 'nwctxt'));
+  step('convert in a real module worker', direct.length === 6 && JSON.parse(direct[0]).staves === 2, direct.length);
+  // pre-aborted signal: no worker is created, nothing is yielded
+  const n0 = made.length;
+  const a0 = new AbortController(); a0.abort();
+  const r0 = await within(all(mod.convert(nw, 'nwctxt', { signal: a0.signal })), 5000);
+  step('pre-aborted signal: no lines, no worker', r0.v && r0.v.length === 0 && made.length === n0, JSON.stringify(r0).slice(0, 120));
+  // abort during start-up: ends quietly, worker terminated
+  const a1 = new AbortController();
+  const p1 = within(all(mod.convert(nw, 'nwctxt', { signal: a1.signal })), 5000);
+  a1.abort();
+  const r1 = await p1;
+  step('abort during start-up ends quietly, worker terminated', r1.v && r1.v.length === 0 && made.at(-1).killed === true, JSON.stringify(r1).slice(0, 120));
+  // abort in the middle of a big conversion: stops after the line in hand, worker terminated
+  const big = new TextEncoder().encode(bigNwc(1500));
+  const full = await all(mod.convert(big, 'nwctxt'));
+  step('big input spans several batches', full.length > 300, full.length);
+  const a2 = new AbortController(); const got = []; let err = null;
+  const r2 = await within((async () => {
+    try { for await (const l of mod.convert(big, 'nwctxt', { signal: a2.signal })) { got.push(l); if (got.length === 1) a2.abort(); } }
+    catch (e) { err = e; }
+  })(), 5000);
+  step('abort mid-conversion stops after one line, no error, worker terminated', !r2.hang && !err && got.length === 1 && made.at(-1).killed === true, 'got ' + got.length + (err ? ' error ' + err.message : ''));
+  // the friendly errors still reach the caller from a real worker
+  let e3 = null;
+  try { await all(mod.convert(new Uint8Array([1, 2, 3, 4]), 'nwctxt')); } catch (x) { e3 = x; }
+  step('garbage gives friendly error', e3 && e3.name === 'ScoreConvertError' && /could not be read/.test(e3.message), e3 && e3.message);
+  return out;
+})().then(r => (window.DONE = true, r), e => (window.DONE = true, { error: String(e && e.stack || e), steps: out.steps }));
+</script>

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<score-partwise version="3.1">
+<work><work-title>Rich XML</work-title></work>
+<identification><creator type="composer">C</creator><creator type="arranger">Arr</creator></identification>
+<part-list>
+<score-part id="P1"><part-name>Clarinet</part-name><part-abbreviation>Cl.</part-abbreviation><midi-instrument id="i"><midi-channel>3</midi-channel><midi-program>72</midi-program><volume>80</volume><pan>0</pan></midi-instrument></score-part>
+<score-part id="P2"><part-name>Guitar</part-name></score-part>
+</part-list>
+<part id="P1">
+<measure number="1"><attributes><divisions>1</divisions><key><fifths>-1</fifths><mode>minor</mode></key><time symbol="common"><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line><clef-octave-change>-1</clef-octave-change></clef><transpose><diatonic>-1</diatonic><chromatic>-2</chromatic></transpose></attributes>
+<print new-system="yes"/>
+<direction placement="above"><direction-type><rehearsal>A</rehearsal></direction-type></direction>
+<direction><direction-type><wedge type="crescendo"/></direction-type></direction>
+<direction><direction-type><octave-shift type="down" size="8"/></direction-type></direction>
+<harmony><root><root-step>C</root-step></root><kind text="m7">minor-seventh</kind><bass><bass-step>E</bass-step><bass-alter>-1</bass-alter></bass></harmony>
+<note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><type>half</type><stem>down</stem><notehead>x</notehead><notations><ornaments><trill-mark/></ornaments><fermata/></notations></note>
+<note><cue/><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><notations><articulations><accent/></articulations><technical><fingering>3</fingering><string>2</string><fret>5</fret></technical></notations></note>
+<note><grace slash="yes"/><pitch><step>E</step><octave>4</octave></pitch><type>eighth</type></note>
+<note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+<direction><direction-type><wedge type="stop"/></direction-type></direction>
+<direction><direction-type><octave-shift type="stop"/></direction-type></direction>
+</measure>
+<measure number="2"><direction><direction-type><segno/></direction-type></direction><direction><direction-type><words>D.S.</words></direction-type><sound dalsegno="segno"/></direction><note><rest measure="yes"/><duration>4</duration></note><barline location="right"><bar-style>dashed</bar-style></barline></measure>
+</part>
+<part id="P2">
+<measure number="1"><attributes><divisions>1</divisions><clef><sign>TAB</sign><line>5</line></clef><staff-details><staff-lines>6</staff-lines><staff-tuning line="1"><tuning-step>E</tuning-step><tuning-octave>2</tuning-octave></staff-tuning><staff-tuning line="2"><tuning-step>A</tuning-step><tuning-octave>2</tuning-octave></staff-tuning></staff-details></attributes><note><rest measure="yes"/><duration>4</duration></note></measure>
+<measure number="2"><note><rest measure="yes"/><duration>4</duration></note></measure>
+</part>
+</score-partwise>

@@ -1,0 +1,42 @@
+!NoteWorthyComposer(2.75)
+|SongInfo|Title:"Rich"|Author:"A"|Lyricist:"L"|Copyright1:"C1"|Copyright2:"C2"|Comments:"hello"
+|PgSetup|StaffSize:16|Zoom:4|TitlePage:Y|JustifySystems:Y|BarNumbers:EverySystem|StartingBar:3
+|PgMargins|Left:1.27|Top:2.54|Right:1.27|Bottom:1.27|Mirror:N
+|Font|Style:StaffItalic|Typeface:"Times New Roman"|Size:10|Bold:N|Italic:Y|CharSet:0
+|AddStaff|Name:"Violin"|Label:"Violin I"|LabelAbbr:"Vln."|Group:"Strings"
+|StaffProperties|EndingBar:Section Close|Visible:Y|BoundaryTop:14|BoundaryBottom:10|Lines:5|Style:Standard|WithNextStaff:Bracket|Layer:Layer1
+|StaffInstrument|Name:"Violin"|Patch:40|Trans:0|DynVel:10,30,45,60,75,92,108,127|Bank:0|Pan:20|Vol:90|Channel:3
+|Lyric1|Text:"la la-la"
+|Clef|Type:Treble|OctaveShift:Octave Down
+|Key|Signature:Bb,Eb|Tonic:G
+|TimeSig|Signature:Common
+|Tempo|Tempo:84|Base:Dotted Quarter|Text:"Andante"
+|Text|Text:"dolce"|Font:StaffItalic|Pos:-6
+|Flow|Style:Segno
+|Dynamic|Style:p|Pos:-8
+|Note|Dur:8th,Staccato|Pos:0|Opts:Stem=Down,Beam=First
+|Note|Dur:8th|Pos:#1x|Opts:Beam=End,Crescendo=Begin
+|Chord|Dur:Quarter,Accent|Pos:0,2,4|Opts:Slur=Upward
+|Note|Dur:Half,Fermata|Pos:3^|Opts:Crescendo=End
+|Bar|Style:BrokenSingle
+|Note|Dur:8th,Triplet=First|Pos:0
+|Note|Dur:8th,Triplet=Mid|Pos:1
+|Note|Dur:8th,Triplet=End|Pos:2
+|Note|Dur:16th,Grace|Pos:5
+|Chord|Dur:Quarter|Pos:0|Dur2:Half|Pos2:-4
+|Rest|Dur:Quarter|Pos:2
+|TempoVariance|Style:Ritardando
+|SustainPedal|Status:Down
+|MPC|Style:Controller|Controller:7|Value:100
+|DynamicVariance|Style:Crescendo
+|PerformanceStyle|Style:Legato
+|Flow|Style:DCalCoda
+|FutureObject|Foo:"bar"
+|Bar|Style:MasterRepeatClose|Repeat:3
+|AddStaff|Name:"Drums"|Group:"Percussion"
+|StaffInstrument|Name:"Kit"|Patch:0|Trans:0
+|Clef|Type:Percussion
+|TimeSig|Signature:AllaBreve
+|Note|Dur:Quarter|Pos:0|Opts:Stem=Up
+|Rest|Dur:Half,Dotted
+|Bar|Style:SectionClose

@@ -1,0 +1,22 @@
+<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="worker-src 'none'"><title>score-convert adapter: blocked worker</title>
+<script type="module">
+// Loaded by adapter-browser-test.py. This page's CSP refuses every worker, so the module Worker cannot start (the same
+// failure as a blocked or unloadable worker file). Results are left in window.RESULT.
+const out = { steps: [] };
+const step = (n, ok, extra) => out.steps.push({ n, ok: !!ok, extra });
+window.RESULT = (async () => {
+  const mod = await import('../hmp-score-convert.mjs');
+  const all = async it => { const a = []; for await (const l of it) a.push(l); return a; };
+  const within = (p, ms) => Promise.race([p.then(v => ({ v }), e => ({ e })), new Promise(r => setTimeout(() => r({ hang: true }), ms))]);
+  const nw = new Uint8Array(await (await fetch('melody.nwctxt')).arrayBuffer());
+  const r1 = await within(all(mod.convert(nw, 'nwctxt')), 10000);
+  const msg = r1.hang ? 'HANG' : String(r1.e && r1.e.message);
+  step('blocked worker: friendly ScoreConvertError, no hang', !r1.hang && r1.e instanceof mod.ScoreConvertError && r1.e.name === 'ScoreConvertError' && r1.e.message === 'The score converter could not start in this browser', msg);
+  const a2 = new AbortController();
+  const p2 = within(all(mod.convert(nw, 'nwctxt', { signal: a2.signal })), 10000);
+  a2.abort();
+  const r2 = await p2;
+  step('blocked worker + abort: ends quietly', r2.v && r2.v.length === 0, r2.hang ? 'HANG' : JSON.stringify(r2).slice(0, 120));
+  return out;
+})().then(r => (window.DONE = true, r), e => (window.DONE = true, { error: String(e && e.stack || e), steps: out.steps }));
+</script>
