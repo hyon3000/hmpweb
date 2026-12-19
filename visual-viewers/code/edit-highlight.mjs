@@ -3,20 +3,25 @@
 // the per-line lexer state (stateIn[i]) is updated incrementally: only the edited lines are re-lexed, then following
 // lines until the state matches the old one again. Memory is one small state object per line of the edited section.
 import {lexLine,initialState} from './lexer.mjs?v=207';
-const MAX_CHARS=1500000,LH=20;
+const MAX_CHARS=1500000;
+let selCss=false;
 export const lightColors={keyword:'#1a4fd0',comment:'#4f7a3c',string:'#b0520f',number:'#8a6d00',bracket:'#444',plain:'#111'};
 export const darkColors={keyword:'#7c9cff',comment:'#7c9d78',string:'#e6a96e',number:'#bdae73',bracket:'#d1d8e6',plain:'#e0e5ee'};
 const same=(a,b)=>{if(a===b)return true;if(!a||!b)return false;for(const k in a)if(a[k]!==b[k])return false;return true};
-export function attachHighlight(ta,{lang,colors=lightColors,start=null}={}){
+// theme: {lh:line height px, pad:CSS padding, bg, fg:text/caret colour, sel:selection colour, gutter:{width,first,color}} makes the textarea look exactly like a read-only viewer.
+export function attachHighlight(ta,{lang,colors=lightColors,start=null,theme=null}={}){
  if(!ta.parentElement)return null;
+ const LH=theme?.lh||20,gut=theme?.gutter||null;
+ if(theme){ta.style.border='0';ta.style.padding=theme.pad;ta.style.background=theme.bg;ta.style.color=theme.fg;ta.style.margin='0';ta.classList.add('hl-themed');ta.style.setProperty('--hl-sel',theme.sel);
+  if(!selCss){selCss=true;const st=document.createElement('style');st.textContent='textarea.hl-themed::selection{background:var(--hl-sel);color:transparent}';document.head.append(st)}}
  const host=ta.parentElement,cs=getComputedStyle(ta),back=document.createElement('div'),inner=document.createElement('div');
  if(getComputedStyle(host).position==='static')host.style.position='relative';
  const bg=cs.backgroundColor,fg=cs.color;
  back.setAttribute('aria-hidden','true');back.dataset.hlBackdrop='1';
- back.style.cssText='position:absolute;overflow:hidden;pointer-events:none;box-sizing:border-box;white-space:pre;tab-size:4;font:14px/'+LH+'px ui-monospace,Menlo,Consolas,monospace;border:'+cs.borderTopWidth+' solid transparent;padding:'+cs.padding+';background:'+bg+';color:'+colors.plain;
+ back.style.cssText='position:absolute;overflow:hidden;pointer-events:none;box-sizing:border-box;white-space:pre;tab-size:4;font:14px/'+LH+'px ui-monospace,Consolas,monospace;border:'+cs.borderTopWidth+' solid transparent;padding:'+cs.padding+';background:'+bg+';color:'+colors.plain;
  inner.style.cssText='position:absolute;left:0;top:0;will-change:transform;padding:inherit';
  back.append(inner);host.insertBefore(back,ta);
- ta.style.position='relative';ta.style.zIndex='1';ta.style.background='transparent';ta.style.color='transparent';ta.style.caretColor=fg;ta.style.font='14px/'+LH+'px ui-monospace,Menlo,Consolas,monospace';ta.style.tabSize='4';
+ ta.style.position='relative';ta.style.zIndex='1';ta.style.background='transparent';ta.style.color='transparent';ta.style.caretColor=theme?theme.fg:fg;ta.style.font='14px/'+LH+'px ui-monospace,Consolas,monospace';ta.style.tabSize='4';
  let lines=[],stateIn=[],off=false,dead=false;
  const lex=(i,st)=>lexLine(lines[i],lang,st).state;
  function full(){const v=ta.value;if(v.length>MAX_CHARS){off=true;back.style.display='none';ta.style.color=fg;return}
@@ -28,7 +33,7 @@ export function attachHighlight(ta,{lang,colors=lightColors,start=null}={}){
   const frag=document.createDocumentFragment();
   for(let i=first;i<=last;i++){const d=document.createElement('div'),text=lines[i];d.style.height=LH+'px';
    if(text.length>20000){d.textContent=text}else{let pos=0;for(const t of lexLine(text,lang,stateIn[i]).tokens){if(t.start>pos)d.append(text.slice(pos,t.start));const c=colors[t.kind];if(c&&t.kind!=='plain'&&t.kind!=='identifier'){const s=document.createElement('span');s.style.color=c;s.textContent=t.text;d.append(s)}else d.append(t.text);pos=t.end}if(pos<text.length)d.append(text.slice(pos))}
-   if(!text)d.append(' ');frag.append(d)}
+   if(!text)d.append(' ');if(gut){d.style.position='relative';const g=document.createElement('span');g.textContent=String(gut.first+i);g.style.cssText='position:absolute;left:-'+gut.width+'px;width:'+(gut.width-12)+'px;text-align:right;color:'+gut.color;d.prepend(g)}frag.append(d)}
   inner.replaceChildren(frag);}
  function edited(){const v=ta.value;if(v.length>MAX_CHARS){off=true;back.style.display='none';ta.style.color=fg;return}
   if(off){full();ta.style.color='transparent';draw();return}
