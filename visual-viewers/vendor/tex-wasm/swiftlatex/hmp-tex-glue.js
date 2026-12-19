@@ -11,7 +11,9 @@
 'use strict';
 console.log = console.error = () => {}; // the engine logs every fetched file and every failed build; HMP shows its own friendly note
 const here = new URL(self.location.href);
-const TREE = new URL('../texlive/', here).href;
+// The adapter may pass the TeX Live base URL as ?tree= (hosted copy); default is the static tree next to this folder.
+const TREE = new URL(here.searchParams.get('tree') || '../texlive/', here).href;
+let fetchedBytes = 0;
 const RealXHR = self.XMLHttpRequest;
 const realPost = self.postMessage.bind(self);
 let manifest = null, fileCounter = 0, engineReady = null, pending = null;
@@ -36,7 +38,7 @@ if (manifest) {
       x.open('GET', TREE + 'pdftex/' + m[1] + '/' + encodeURIComponent(name), false);
       x.responseType = 'arraybuffer';
       x.send();
-      if (x.status === 200) { this.status = 200; this.response = x.response; this.id = 'f' + (fileCounter++); } else this.status = 301;
+      if (x.status === 200) { this.status = 200; this.response = x.response; if (TREE.indexOf(here.origin) !== 0) { fetchedBytes += x.response.byteLength; realPost({ t: 'download', bytes: fetchedBytes }); } this.id = 'f' + (fileCounter++); } else this.status = 301;
     }
     getResponseHeader() { return this.id; }
   };

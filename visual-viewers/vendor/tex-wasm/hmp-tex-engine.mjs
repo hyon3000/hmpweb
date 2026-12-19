@@ -9,11 +9,23 @@ export const HMP_TEX_DISK_API = 1;
 
 const GLUE = new URL('./swiftlatex/hmp-tex-glue.js', import.meta.url).href;
 const WASM = new URL('./swiftlatex/swiftlatexpdftex.wasm', import.meta.url).href;
-const FORMAT = new URL('./texlive/pdftex/10/swiftlatexpdftex.fmt', import.meta.url).href;
-const MANIFEST = new URL('./texlive/manifest.json', import.meta.url).href;
+// TeX Live files: use the copy next to this module when it exists (offline / native / local use); otherwise the
+// hosted copy in the storage repo (static hosting cannot hold the ~115 MB tree). Only files LaTeX asks for are fetched.
+const LOCAL_TREE = new URL('./texlive/', import.meta.url).href;
+const STORAGE_TREE = 'https://raw.githubusercontent.com/hyon3000/hmpweb_storage/main/visual-viewers/vendor/tex-wasm/texlive/';
+async function hasTree(base) {
+  try {
+    const r = await fetch(base + 'manifest.json');
+    if (!r.ok) return false;
+    const list = JSON.parse(await r.text());
+    return Array.isArray(list) && list.includes('10/swiftlatexpdftex.fmt');
+  } catch { return false; }
+}
+const TREE = (await hasTree(LOCAL_TREE)) ? LOCAL_TREE : (await hasTree(STORAGE_TREE)) ? STORAGE_TREE : null;
 
 // Refuse to load unless every required file answers (a missing folder or missing companion files must not look like a build error).
-for (const u of [GLUE, WASM, MANIFEST, FORMAT]) {
+if (!TREE) throw new Error('TeX engine module is incomplete');
+for (const u of [GLUE, WASM]) {
   const r = await fetch(u, { method: 'HEAD' });
   if (!r.ok) throw new Error('TeX engine module is incomplete');
 }
@@ -25,12 +37,13 @@ export async function compile({ directory, main = 'main.tex', engine = 'pdflatex
     return { success: false, log: `The ${engine} engine is not part of this module (only pdflatex). Choose pdflatex in the Engine list.` };
   }
   const src = await (await directory.getFileHandle(main)).getFile();
-  const worker = new Worker(GLUE);
+  const worker = new Worker(GLUE + '?tree=' + encodeURIComponent(TREE));
   try {
     const result = await new Promise((resolve, reject) => {
       worker.onerror = () => reject(new Error('engine worker failed'));
       worker.onmessage = ({ data: m }) => {
         if (m.t === 'progress') onProgress(m.text);
+        else if (m.t === 'download') onProgress('Downloading TeX support files… ' + (m.bytes / 1048576 < 0.1 ? Math.max(1, Math.round(m.bytes / 1024)) + ' KB' : (m.bytes / 1048576).toFixed(1) + ' MB'));
         else if (m.t === 'ready') worker.postMessage({ t: 'run', file: src, name: 'main.tex', passes });
         else if (m.t === 'unavailable') reject(new Error('engine files missing'));
         else if (m.t === 'done') resolve(m);

@@ -86,7 +86,7 @@ export async function mountTexFile(file, container, { signal } = {}) {
     const done = () => { again.disabled = false; clearInterval(ticker); };
     try {
       token = crypto.randomUUID();
-      worker = new Worker(new URL('./tex-worker.mjs?v=204', import.meta.url), { type: 'module' });
+      worker = new Worker(new URL('./tex-worker.mjs?v=209', import.meta.url), { type: 'module' });
       timer = setTimeout(() => { if (n !== gen) return; void stopWorker(); done(); fallbackToSource('The build took too long, so it was stopped. Showing the LaTeX source instead.', '', 'Build stopped'); }, TIMEOUT_MS);
       worker.onerror = () => { if (n !== gen || closed) return; void stopWorker(); done(); fallbackToSource('The TeX engine could not start in this browser. Showing the LaTeX source instead.', '', 'Build not available'); };
       worker.onmessage = async ({ data: m }) => {
@@ -95,7 +95,7 @@ export async function mountTexFile(file, container, { signal } = {}) {
         clearTimeout(timer); done();
         if (m.fail) {
           void stopWorker();
-          if (m.fail === 'unavailable') fallbackToSource('The TeX engine is not installed in this copy of HMP Web yet, so the built document cannot be shown. Showing the LaTeX source instead.', '', 'Build not available');
+          if (m.fail === 'unavailable') fallbackToSource('The TeX engine is not installed in this copy of HMP Web, or its support files could not be downloaded (are you offline?), so the built document cannot be shown. Showing the LaTeX source instead.', '', 'Build not available');
           else if (m.fail === 'storage') fallbackToSource('This browser cannot keep the temporary build files, so the built document cannot be shown. Showing the LaTeX source instead.', '', 'Build not available');
           else fallbackToSource('The document could not be built. It may need a LaTeX package that is not available here, or it may contain a LaTeX error. Showing the source instead.', m.log || '', 'Build failed');
           return;

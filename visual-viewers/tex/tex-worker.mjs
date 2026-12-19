@@ -25,7 +25,7 @@ self.onmessage = async ({ data: m }) => {
     if (!/^[a-z0-9-]{1,80}$/i.test(m.session) || m.file.size > MAX_BYTES) { post({ id: m.id, fail: 'failed', message: 'This file is too large to build in the browser.' }); return; }
     post({ id: m.id, stage: 'engine', text: 'Loading the TeX engine…' });
     let engine;
-    try { engine = await import('../vendor/tex-wasm/hmp-tex-engine.mjs'); } catch { post({ id: m.id, fail: 'unavailable' }); return; }
+    try { engine = await import('../vendor/tex-wasm/hmp-tex-engine.mjs?v=209'); } catch { post({ id: m.id, fail: 'unavailable' }); return; }
     if (engine.HMP_TEX_DISK_API !== 1 || typeof engine.compile !== 'function') { post({ id: m.id, fail: 'unavailable' }); return; }
     const parent = await (await navigator.storage.getDirectory()).getDirectoryHandle('hmp-tex-temp', { create: true });
     try { // remove build folders left behind by closed tabs (older than an hour)
