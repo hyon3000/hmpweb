@@ -1,11 +1,12 @@
 import {sourceEncodings,encodeSource} from './encoding.mjs';
-import {languageFor,languages} from './languages.mjs?v=202';
+import {languageFor,languages} from './languages.mjs?v=206';
 import {createAsmNav} from './asm-nav.mjs';
+import {attachHighlight,darkColors,lightColors} from './edit-highlight.mjs?v=206';
 import {attachInsnHelp,codeRowParts,makeHintLine} from '../exe/insn-help.mjs';
 const MAX_EDIT=2*1024*1024,MAX_EDITS=100,MAX_EDITS_BYTES=16*1024*1024;
 const colors={keyword:'#7c9cff',comment:'#7c9d78',string:'#e6a96e',number:'#bdae73',bracket:'#d1d8e6',function:'#e8ce78',global:'#ff9d9d',local:'#82dcee',parameter:'#c1a3ff',member:'#ffb685',constant:'#e9a8e8',macro:'#ffa6d6',type:'#7de3b8',variable:'#c0c4d8'};
 export async function mountCodeFile(file,container,{signal}={}){
- signal?.throwIfAborted();let source=file,lang=languageFor(file.name),requestedEncoding='auto',first=1,worker,pending=null,seq=0,page=null,closed=false,editCount=0,editBytes=0,changed=false,editing=false,pair=null,pairFrom=null,hoverTimer,hoverName='',cache=new Map(),folds=new Map(),inlineFolds=new Map(),downloadUrls=new Set();
+ signal?.throwIfAborted();let editHl=null,secWorker=null,secSeq=0,secWait=new Map(),secHl=new WeakMap(),source=file,lang=languageFor(file.name),requestedEncoding='auto',first=1,worker,pending=null,seq=0,page=null,closed=false,editCount=0,editBytes=0,changed=false,editing=false,pair=null,pairFrom=null,hoverTimer,hoverName='',cache=new Map(),folds=new Map(),inlineFolds=new Map(),downloadUrls=new Set();
  if(!lang)throw Error('Unsupported code extension');
  const root=document.createElement('section'),bar=document.createElement('div'),status=document.createElement('div'),view=document.createElement('div'),pre=document.createElement('div'),edit=document.createElement('textarea'),tip=document.createElement('div');
  root.style.cssText='height:100%;min-height:0;width:100%;display:flex;flex-direction:column;background:#141923;color:#e0e5ee;position:relative;font:13px system-ui;overflow:hidden';
@@ -31,7 +32,7 @@ attachInsnHelp(pre,{status:hintEl,arch:()=>'x86_64',rowSel:'[data-row]',parts:co
  function hideTip(){clearTimeout(hoverTimer);tip.hidden=true;hoverName='';if(pending?.type==='hint')abort()}
  function abort(){if(pending){worker?.postMessage({type:'cancel',id:pending.id});const p=pending;pending=null;p.reject(new DOMException('Superseded','AbortError'));}}
  function stopWorker(){abort();worker?.terminate();worker=null}
- function init(){stopWorker();worker=new Worker(new URL('./worker.mjs?v=202',import.meta.url),{type:'module'});worker.onmessage=({data:m})=>{if(pending?.id!==m.id)return;const p=pending;pending=null;m.error?p.reject(Error(m.error)):p.resolve(m.result)};worker.onerror=e=>{if(!pending)return;const p=pending;pending=null;p.reject(Error(e.message||'Source worker failed'))};worker.postMessage({type:'open',file:source,language:lang,encoding:requestedEncoding});hintEl.hidden=lang!=='assembly';asm.reset();}
+ function init(){stopWorker();worker=new Worker(new URL('./worker.mjs?v=206',import.meta.url),{type:'module'});worker.onmessage=({data:m})=>{if(pending?.id!==m.id)return;const p=pending;pending=null;m.error?p.reject(Error(m.error)):p.resolve(m.result)};worker.onerror=e=>{if(!pending)return;const p=pending;pending=null;p.reject(Error(e.message||'Source worker failed'))};worker.postMessage({type:'open',file:source,language:lang,encoding:requestedEncoding});hintEl.hidden=lang!=='assembly';asm.reset();}
  function ask(type,args){abort();return new Promise((resolve,reject)=>{const id=++seq;pending={id,resolve,reject,type};worker.postMessage({type,id,...args});});}
  function nextRow(n){let prev;do{prev=n;for(const [a,b] of folds)if(n>a&&n<b)n=b;n=asm.skip(n);}while(prev!==n);return n}
  function previousRow(n){let old;do{old=n;for(const [a,b] of folds)if(n>a&&n<b)n=a;n=asm.skipBack(n);}while(old!==n);return n}
@@ -63,11 +64,19 @@ attachInsnHelp(pre,{status:hintEl,arch:()=>'x86_64',rowSel:'[data-row]',parts:co
  // Recolor only when a single file-local declaration is found; local/member references require lexical scope proof.
  if(ds[0].selected&&colors[ds[0].role])span.style.color=colors[ds[0].role];
  }catch(e){if(e.name!=='AbortError'&&hoverName===name)tooltip('Declaration lookup unavailable',x,y)}},300);}
- function startEdit(){if(pending||!page?.rows.length||editing||editCount>=MAX_EDITS)return;hideTip();abort();editing=true;edit.value=pageText();pre.style.display='none';edit.style.display='block';applyBtn.hidden=cancelBtn.hidden=false;go.disabled=prev.disabled=next.disabled=selector.disabled=encSelect.disabled=editBtn.disabled=true;refreshPair();edit.focus()}
- function endEdit(){editing=false;pre.style.display='block';edit.style.display='none';applyBtn.hidden=cancelBtn.hidden=true;go.disabled=prev.disabled=next.disabled=selector.disabled=encSelect.disabled=editBtn.disabled=false;refreshPair();render()}
+ function startEdit(){if(pending||!page?.rows.length||editing||editCount>=MAX_EDITS)return;hideTip();abort();editing=true;edit.value=pageText();pre.style.display='none';edit.style.display='block';applyBtn.hidden=cancelBtn.hidden=false;go.disabled=prev.disabled=next.disabled=selector.disabled=encSelect.disabled=editBtn.disabled=true;refreshPair();edit.focus();editHl?.destroy();editHl=lang==='assembly'||lang==='gcode'?null:attachHighlight(edit,{lang,colors:darkColors,start:page.rows[0]?.stateIn||null})}
+ function endEdit(){editHl?.destroy();editHl=null;editing=false;pre.style.display='block';edit.style.display='none';applyBtn.hidden=cancelBtn.hidden=true;go.disabled=prev.disabled=next.disabled=selector.disabled=encSelect.disabled=editBtn.disabled=false;refreshPair();render()}
  async function applyEdit(){try{const endings=new Set(page.rows.map(r=>r.eol).filter(Boolean));let value=edit.value;if(endings.size===1)value=value.replace(/\r\n|\r|\n/g,[...endings][0]);const b=encodeSource(value,page.encoding);if(b.length>MAX_EDIT||editBytes+b.length>MAX_EDITS_BYTES)throw Error('Edited range or session exceeds the memory budget; save and reopen the edited copy.');source=new File([source.slice(0,page.start),b,source.slice(page.end)],file.name,{type:'text/plain'});editCount++;editBytes+=b.length;changed=true;save.disabled=false;pair=null;folds.clear();inlineFolds.clear();cache.clear();endEdit();init();await draw(first);}catch(e){status.textContent=e.message}}
  async function saveCopy(){if(!changed)return;try{const name=file.name.replace(/(\.[^.]+)$/,'-edited$1');if(typeof showSaveFilePicker==='function'){const h=await showSaveFilePicker({suggestedName:name});const w=await h.createWritable();await source.stream().pipeTo(w);}else{const u=URL.createObjectURL(source);downloadUrls.add(u);const a=document.createElement('a');a.href=u;a.download=name;a.click();setTimeout(()=>{URL.revokeObjectURL(u);downloadUrls.delete(u)},60000);}status.textContent='Saved separate edited copy';}catch(e){if(e.name!=='AbortError')status.textContent=e.message}}
  selector.onchange=()=>{lang=selector.value;pair=null;folds.clear();inlineFolds.clear();cache.clear();init();void draw(first)};encSelect.onchange=()=>{requestedEncoding=encSelect.value;pair=null;folds.clear();inlineFolds.clear();cache.clear();init();void draw(first)};row.onkeydown=e=>{if(e.key==='Enter')void draw(Number(row.value))};
- function close(){if(closed)return;closed=true;hideTip();stopWorker();asm.dispose();for(const u of downloadUrls)URL.revokeObjectURL(u);signal?.removeEventListener('abort',close);root.remove();}
- signal?.addEventListener('abort',close,{once:true});try{init();await draw(1,true);signal?.throwIfAborted();return close;}catch(e){close();throw e;}
+ function close(){if(closed)return;closed=true;obs?.disconnect();secWorker?.terminate();editHl?.destroy();hideTip();stopWorker();asm.dispose();for(const u of downloadUrls)URL.revokeObjectURL(u);signal?.removeEventListener('abort',close);root.remove();}
+ // Click-to-type editing (doc-edit.mjs) puts a plain textarea over this viewer; keep the syntax colours live in it.
+function sectionState(n){if(!secWorker){secWorker=new Worker(new URL('./worker.mjs?v=206',import.meta.url),{type:'module'});secWorker.onmessage=({data:m})=>{const w=secWait.get(m.id);if(w){secWait.delete(m.id);w(m.error?null:m.result)}};secWorker.postMessage({type:'open',file,language:lang,encoding:'auto'})}
+ return new Promise(res=>{const id=++secSeq;for(const [k,w] of secWait){secWait.delete(k);w(null)}secWait.set(id,res);secWorker.postMessage({type:'state',id,physical:n})})}
+function hlSection(ta){if(secHl.has(ta)||ta.readOnly||!ta.isConnected||lang==='assembly'||lang==='gcode')return;
+ const h=attachHighlight(ta,{lang,colors:lightColors});if(!h)return;secHl.set(ta,h);const sec=Number(/section (\d+)/.exec(ta.getAttribute('aria-label')||'')?.[1]||1);
+ if(sec>1)sectionState((sec-1)*400+1).then(st=>{if(st&&ta.isConnected)h.setStart(st)}).catch(()=>{})}
+const obs=new MutationObserver(ms=>{for(const m of ms)for(const n of m.addedNodes){if(n.nodeType!==1)continue;if(n.matches?.('textarea.hde-text'))hlSection(n);else n.querySelectorAll?.('textarea.hde-text').forEach(hlSection)}});
+obs.observe(container,{childList:true,subtree:true});
+signal?.addEventListener('abort',close,{once:true});try{init();await draw(1,true);signal?.throwIfAborted();return close;}catch(e){close();throw e;}
 }

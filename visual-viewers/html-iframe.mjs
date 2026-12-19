@@ -20,6 +20,7 @@ function htmlViewHelper() {
         var d = e.data;
         if (!d || typeof d !== 'object' || e.source !== P) return;
         if (d.hmpHtmlView === 'ping') say('pong');
+        else if (d.hmpHtmlView === 'set' && typeof d.id === 'number' && typeof d.data === 'string') { var x = reg[d.id]; if (x) { x.data = d.data; x.__p = d.data; } }
         else if (d.hmpHtmlView === 'print') doPrint();
     });
     addEventListener('keydown', function (e) {
@@ -37,6 +38,61 @@ function htmlViewHelper() {
         if (!t || t.nodeType !== 1 || e.defaultPrevented) return;
         e.preventDefault();
         try { P.postMessage({ hmpHtmlView: 'open', path: t.getAttribute('data-hmp-local') }, '*'); } catch (x) {}
+    }, true);
+    // ---- editing in place: click a piece of text and type; the host maps each change back to the file's source ----
+    var seq = 0, cur = null, reg = {}, SKIP = /^(SCRIPT|STYLE|NOSCRIPT|TEXTAREA|OPTION|TITLE|BUTTON|SELECT|OPTGROUP)$/;
+    function okText(n) {
+        if (!n || n.nodeType !== 3 || !/\S/.test(n.data) || !n.parentElement || SKIP.test(n.parentElement.tagName)) return false;
+        return !n.parentElement.closest('a[data-hmp-local],[contenteditable=false],button,select,textarea,input,script,style');
+    }
+    function nthOf(n) {
+        var w = document.createTreeWalker(document.documentElement, 4), c = 0, x;
+        while ((x = w.nextNode())) {
+            if (x === n) return c;
+            if (x.parentElement && SKIP.test(x.parentElement.tagName)) continue;
+            if ((x.__o !== undefined ? x.__o : x.data) === n.__o) c++;
+        }
+        return -1;
+    }
+    function mark(host) {
+        var w = document.createTreeWalker(host, 4), x, k = 0;
+        while ((x = w.nextNode()) && k++ < 300) if (x.__o === undefined && okText(x)) { x.__o = x.data; x.__id = ++seq; reg[x.__id] = x; x.__nth = nthOf(x); x.__p = x.data; }
+    }
+    function caretAt(x, y) {
+        try { if (document.caretPositionFromPoint) { var c = document.caretPositionFromPoint(x, y); return c && { n: c.offsetNode, o: c.offset }; } var r = document.caretRangeFromPoint(x, y); return r && { n: r.startContainer, o: r.startOffset }; } catch (e) { return null; }
+    }
+    function startEdit(n, o) {
+        var p = n.parentElement;
+        if (cur && cur !== p) cur.removeAttribute('contenteditable');
+        cur = p; p.setAttribute('contenteditable', 'plaintext-only');
+        if (!p.isContentEditable) p.setAttribute('contenteditable', 'true');
+        mark(p); p.focus();
+        try { var s = getSelection(), r = document.createRange(); r.setStart(n, Math.min(o, n.length)); r.collapse(true); s.removeAllRanges(); s.addRange(r); } catch (e) {}
+        say('begin');
+    }
+    addEventListener('click', function (e) {
+        if (e.defaultPrevented || e.button || e.target === document.documentElement) return;
+        var s = getSelection(); if (s && !s.isCollapsed) return;
+        if (cur && cur.contains(e.target)) return;
+        var c = caretAt(e.clientX, e.clientY);
+        if (c && okText(c.n)) { e.preventDefault(); startEdit(c.n, c.o); }
+    }, true);
+    addEventListener('beforeinput', function (e) {
+        if (!cur) return;
+        if (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak' || e.inputType === 'historyUndo' || e.inputType === 'historyRedo') e.preventDefault();
+    }, true);
+    addEventListener('keydown', function (e) {
+        if (!cur || !cur.contains(document.activeElement)) return;
+        var k = String(e.key).toLowerCase();
+        if ((e.ctrlKey || e.metaKey) && !e.altKey && (k === 'z' || k === 'y')) { e.preventDefault(); e.stopImmediatePropagation(); try { P.postMessage({ hmpHtmlView: 'history', redo: k === 'y' || e.shiftKey }, '*'); } catch (x) {} }
+        else if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && k === 's') { e.preventDefault(); e.stopImmediatePropagation(); try { P.postMessage({ hmpHtmlView: 'history', save: true }, '*'); } catch (x) {} }
+    }, true);
+    addEventListener('input', function () {
+        if (!cur) return;
+        var w = document.createTreeWalker(cur, 4), x, list = [], k = 0;
+        while ((x = w.nextNode()) && k++ < 300) if (x.__o !== undefined) list.push(x);
+        for (var id in reg) { x = reg[id]; if (!x.isConnected && x.__p !== '') { x.__p = ''; try { P.postMessage({ hmpHtmlView: 'node', id: +id, nth: x.__nth, orig: x.__o, data: '' }, '*'); } catch (e) {} } }
+        for (var i = 0; i < list.length; i++) { x = list[i]; if (x.data !== x.__p) { x.__p = x.data; try { P.postMessage({ hmpHtmlView: 'node', id: x.__id, nth: x.__nth, orig: x.__o, data: x.data }, '*'); } catch (e) {} } }
     }, true);
     say('ready');
 }
@@ -197,6 +253,20 @@ export async function mountHtmlFrame(file, container, { signal } = {}) {
 
     let done = false, bud = new Budget(), relative = false, frame = null, url = null, textCleanup = null, watchdog = 0, ready = false, loaded = false;
     const pings = new Set();
+    // In-place editing (html-edit.mjs): loaded the first time somebody types into the page.
+    let srcText = '', editorP = null;
+    const toast = t => container.dispatchEvent(new CustomEvent('hmp-html-note', { detail: t }));
+    const getDe = () => new Promise(res => {
+        if (container.hmpDocEdit) return res(container.hmpDocEdit);
+        const t = setTimeout(() => { container.removeEventListener('hmp-html-de', h); res(null); }, 15000);
+        const h = () => { clearTimeout(t); res(container.hmpDocEdit || null); };
+        container.addEventListener('hmp-html-de', h, { once: true });
+    });
+    const htmlEditor = () => editorP ||= import('./html-edit.mjs?v=206').then(m => {
+        const ed = m.createHtmlEditor({ getText: () => srcText, getDe, toast, post: msg => frame?.contentWindow?.postMessage(msg, '*') });
+        container.hmpHtmlRefreshed = (k, a, b) => ed.refreshed(k, a, b);
+        return ed;
+    }).catch(e => { console.debug('html editing unavailable', e); return null; });
     function onMessage(e) {
         if (done || !frame || e.source !== frame.contentWindow) return;
         const d = e.data;
@@ -207,6 +277,12 @@ export async function mountHtmlFrame(file, container, { signal } = {}) {
             const rs = local.resolver, it = rs?.index.map.get(d.path);
             if (it) local.openLinked(it).catch(() => { });
         }
+        else if (d.hmpHtmlView === 'begin') container.dispatchEvent(new CustomEvent('hmp-html-begin'));
+        else if (d.hmpHtmlView === 'node' && Number.isSafeInteger(d.id) && Number.isSafeInteger(d.nth) && typeof d.orig === 'string' && typeof d.data === 'string' && d.orig.length < 200000 && d.data.length < 200000) {
+            container.dispatchEvent(new CustomEvent('hmp-html-begin'));
+            htmlEditor().then(ed => ed?.onNode(d));
+        }
+        else if (d.hmpHtmlView === 'history') container.dispatchEvent(new CustomEvent('hmp-html-history', { detail: { redo: !!d.redo, save: !!d.save } }));
         else if (d.hmpHtmlView === 'pong') for (const answer of [...pings]) answer(true);
         else if (d.hmpHtmlView === 'key' && typeof d.key === 'string') {
             if (d.key === 'print') { if (globalThis.hmpPrint?.open) globalThis.hmpPrint.open(); else frame.contentWindow.postMessage({ hmpHtmlView: 'print' }, '*'); }
@@ -291,7 +367,7 @@ export async function mountHtmlFrame(file, container, { signal } = {}) {
             body.replaceChildren(el('p', { textContent: 'This file is empty.', style: 'margin:16px;font:14px "Segoe UI",sans-serif' }));
             return cleanup;
         }
-        const text = decodeHtml(bytes);
+        const text = decodeHtml(bytes); srcText = text;
         relative = RELATIVE.test(text.slice(0, SCAN_CHARS));
         if (relative) await local.ready; // sibling files, a dropped folder or a remembered folder: no question asked
         if (done) return cleanup;

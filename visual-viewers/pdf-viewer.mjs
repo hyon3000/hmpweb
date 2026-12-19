@@ -1,4 +1,5 @@
 // HMP host adapter; no CDN requests. The supplied container must have a height.
+import './pdfjs-compat.mjs';
 const DEFAULT_VIEWER = new URL('./vendor/pdfjs/web/viewer.html?file=', import.meta.url);
 export function mountHmpPdfReader(container, {viewerUrl = DEFAULT_VIEWER.href} = {}) {
   if (!(container instanceof Element)) throw new TypeError('A document viewer container is required');
