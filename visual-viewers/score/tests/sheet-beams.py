@@ -1,5 +1,6 @@
 # Regression: eighth notes played slightly short (gate 7/8) must still be beamed in the MIDI sheet view.
 # Generates a small MIDI, opens it in headless Firefox (fresh profile), screenshots the sheet and counts beam bars.
+# Extra case: 16th notes with a 16th rest between them inside one beat must stay in one beam group (rest-bridged beams).
 # Usage: python3 sheet-beams.py [page.html] [out.png]     exit code 0 = beams found. Needs selenium + geckodriver (see ff_driver.py in vendor/score-convert/tests).
 import sys, os, time, struct, subprocess, tempfile, shutil
 from selenium import webdriver
@@ -18,6 +19,14 @@ def make_midi(path, bars=4, gate=210):
     ev = b'\x00\xff\x51\x03\x07\xa1\x20'; t = 0; last = 0; pitches = [72, 74, 76, 77, 79, 77, 76, 74]
     for i in range(bars * 8):
         on = i * 240; ev += vlq(on - last) + bytes([0x90, pitches[i % 8], 90]); ev += vlq(gate) + bytes([0x80, pitches[i % 8], 0]); last = on + gate
+    ev += b'\x00\xff\x2f\x00'
+    open(path, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(ev)) + ev)
+def make_midi_rests(path, bars=4):
+    # per beat: a 16th at 0 and a 16th at +240 (a 16th rest between), gate 7/8 of a 16th; 4/4 at 120 bpm, 480 ppq
+    ev = b'\x00\xff\x51\x03\x07\xa1\x20'; last = 0
+    for i in range(bars * 4):
+        for off, k in ((0, 72), (240, 76)):
+            on = i * 480 + off; ev += vlq(on - last) + bytes([0x90, k, 90]); ev += vlq(105) + bytes([0x80, k, 0]); last = on + 105
     ev += b'\x00\xff\x2f\x00'
     open(path, 'wb').write(b'MThd' + struct.pack('>IHHH', 6, 0, 1, 480) + b'MTrk' + struct.pack('>I', len(ev)) + ev)
 def beam_runs(img):
@@ -40,7 +49,14 @@ d = webdriver.Firefox(options=o, service=Service(GECKO))
 try:
     d.set_window_size(1280, 960); d.get('http://127.0.0.1:%d/%s?x=%d' % (PORT, PAGE, time.time())); time.sleep(3)
     d.find_element(By.ID, 'midi').send_keys(mid); time.sleep(9)
-    png = OUT or os.path.join(tmp, 's.png'); d.save_screenshot(png); n = beam_runs(Image.open(png))
-    print('beam bars found:', n, '(expected >= 12 for 4 bars of beamed eighth pairs)'); sys.exit(0 if n >= 12 else 1)
+    results = []
+    for name, maker, need in (('short-eighths', make_midi, 12), ('rest-bridged-16ths', make_midi_rests, 8)):
+        if name != 'short-eighths':
+            m2 = os.path.join(tmp, name + '.mid'); maker(m2); d.find_element(By.ID, 'midi').send_keys(m2); time.sleep(9)
+        png = (OUT or os.path.join(tmp, 's.png')) if name == 'short-eighths' else os.path.join(tmp, name + '.png')
+        if name != 'short-eighths' and OUT: png = OUT.replace('.png', '-' + name + '.png')
+        d.save_screenshot(png); n = beam_runs(Image.open(png)); results.append(n >= need)
+        print(name, 'beam bars found:', n, '(expected >= %d)' % need)
+    sys.exit(0 if all(results) else 1)
 finally:
     d.quit(); srv.terminate(); shutil.rmtree(tmp, ignore_errors=True); shutil.rmtree(prof, ignore_errors=True)

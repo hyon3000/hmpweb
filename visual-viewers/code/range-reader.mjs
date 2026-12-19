@@ -1,5 +1,5 @@
-import {semanticLine,initialScope,annotatePage} from './semantic.mjs?v=206';
-import {lexLine,initialState} from './lexer.mjs?v=206';
+import {semanticLine,initialScope,annotatePage} from './semantic.mjs?v=207';
+import {lexLine,initialState} from './lexer.mjs?v=207';
 import {sniffEncoding,safeCut} from './encoding.mjs';
 const CHUNK=256*1024,SEG=16*1024,MAX_MARKS=8192,MAX_PAGE=64;
 export class CodeReader {

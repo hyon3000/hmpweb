@@ -17,7 +17,8 @@ function css() {
   if (cssDone) return; cssDone = true;
   const s = document.createElement('style');
   s.textContent = '.hmp-ov{position:absolute;z-index:5;background:#fff;margin:0;padding:0;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text;outline:none;box-sizing:content-box;user-select:text;-moz-user-select:text;caret-shadow:none}'
-    + '.hmp-ov:focus{box-shadow:0 0 0 2px #1a6fd6}.hmp-ov>div{min-height:1em}.hmp-ov[data-gone]{pointer-events:none}';
+    + '.hmp-ov:focus{box-shadow:0 0 0 2px #1a6fd6}.hmp-ov>div{min-height:1em}.hmp-ov[data-gone]{pointer-events:none}'
+    + '.hmpSvgLayer{position:absolute;margin:0;padding:0;transform-origin:0 0;pointer-events:none;line-height:1;overflow:visible}.hmpSvgLayer>span{position:absolute;white-space:pre;color:transparent;transform-origin:0 0}.hmpSvgLayer .hmp-ov{pointer-events:auto}';
   document.head.append(s);
 }
 
@@ -256,18 +257,110 @@ export function attachOverlay({ container, model, ui }) {
       if (n.nodeType !== 1 || n.classList?.contains('hmp-ov')) continue;
       const layers = n.classList?.contains('hmpTextLayer') ? [n] : [...n.querySelectorAll?.('.hmpTextLayer') || []];
       for (const l of layers) if (locs.size) rebuildLayer(l);
+      // a page picture that came back (scrolled away and back): give it its text layer again when it holds edited paragraphs
+      if (locs.size) for (const im of n.tagName === 'IMG' ? [n] : [...n.querySelectorAll?.('img') || []]) { const hst = im.closest?.('[data-hmp-page]'); const pg = Number(hst?.dataset.hmpPage) || 0; if (hst && !hst.querySelector('.hmpTextLayer') && [...locs.values()].some(l => l.page === pg)) ensureSvgLayer(hst); }
     }
   });
   mo.observe(container, { childList: true, subtree: true });
 
+  // ---- pages drawn as a picture of an SVG (HWPX, HWP) have no text layer: build one from the SVG's own text elements ------------
+  const svgLayers = new WeakMap(); // img -> Promise<layer | null>
+  async function readSvgLines(img) {
+    const txt = await (await fetch(img.src)).text(), doc = new DOMParser().parseFromString(txt, 'image/svg+xml'), svg = doc.documentElement;
+    const vb = (svg.getAttribute('viewBox') || '').split(/[\s,]+/).map(Number), W = vb[2] || parseFloat(svg.getAttribute('width')) || 1, H = vb[3] || parseFloat(svg.getAttribute('height')) || 1;
+    const chars = [...doc.querySelectorAll('text')].map(t => ({ ch: t.textContent, x: parseFloat(t.getAttribute('x')), y: parseFloat(t.getAttribute('y')), fs: parseFloat(t.getAttribute('font-size')) || 12, w: parseFloat(t.getAttribute('textLength')) || null, fam: t.getAttribute('font-family') || 'sans-serif', bold: /bold/.test(t.getAttribute('font-weight') || ''), ital: /italic/.test(t.getAttribute('font-style') || '') })).filter(c => c.ch && Number.isFinite(c.x) && Number.isFinite(c.y));
+    const rows = new Map(), lines = [];
+    for (const c of chars) { const k = Math.round(c.y * 2); (rows.get(k) || rows.set(k, []).get(k)).push(c); }
+    for (const row of rows.values()) {
+      row.sort((a, b) => a.x - b.x); let cur = null;
+      for (const c of row) {
+        const adv = c.w || c.fs * (c.ch.charCodeAt(0) > 0x2e80 ? 1 : 0.55);
+        if (cur && c.x - cur.end > Math.max(c.fs * 2.2, 14)) cur = null;
+        if (!cur) lines.push(cur = { text: '', x: c.x, y: c.y, end: c.x, fs: c.fs, fam: c.fam, bold: c.bold, ital: c.ital });
+        if (cur.text && c.x - cur.end > c.fs * 0.3) cur.text += ' ';
+        cur.text += c.ch; cur.end = Math.max(cur.end, c.x + adv);
+      }
+    }
+    lines.sort((a, b) => a.y - b.y || a.x - b.x);
+    return { lines, W, H };
+  }
+  function ensureSvgLayer(host) {
+    const have = host.querySelector('.hmpTextLayer'); if (have) return Promise.resolve(have);
+    const img = host.querySelector('img'); if (!img) return Promise.resolve(null);
+    if (svgLayers.has(img)) return svgLayers.get(img);
+    const p = (async () => {
+      try {
+        const { lines, W, H } = await readSvgLines(img); if (!lines.length || !img.isConnected) return null;
+        if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
+        const layer = document.createElement('div'); layer.className = 'hmpTextLayer hmpSvgLayer'; layer.style.cssText = `width:${W}px;height:${H}px`;
+        for (const l of lines) {
+          const sp = document.createElement('span'); sp.textContent = l.text + '\n';
+          sp.style.cssText = `left:${l.x}px;top:${l.y - l.fs * 0.85}px;font:${l.ital ? 'italic ' : ''}${l.bold ? 'bold ' : ''}${l.fs}px ${l.fam}`;
+          layer.append(sp);
+        }
+        const fit = () => { const k = img.clientWidth / W; layer.style.left = img.offsetLeft + 'px'; layer.style.top = img.offsetTop + 'px'; layer.style.transform = `scale(${k})`; };
+        host.append(layer); fit();
+        const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(fit) : null; ro?.observe(img); ro?.observe(host);
+        return layer;
+      } catch (e) { console.debug('page text unavailable', e); return null; }
+    })();
+    svgLayers.set(img, p); return p;
+  }
+  const hostAt = (x, y) => (x == null ? null : document.elementsFromPoint(x, y).map(e => e.closest?.('[data-hmp-page]')).find(e => e && container.contains(e)));
+  // A click that did not land on a drawn word (between lines, in a margin, on a picture): the nearest drawn line of the page
+  // under the pointer, when it is close enough to be what the person meant.
+  function nearestSpan(h) {
+    if (h.x == null || h.y == null) return null;
+    const pg = document.elementsFromPoint(h.x, h.y).map(e => e.closest?.('[data-hmp-page]')).find(Boolean);
+    if (!pg || !container.contains(pg)) return null;
+    let best = null, bd = 1e12;
+    for (const layer of pg.querySelectorAll('.hmpTextLayer')) for (const s of layerSpans(layer)) {
+      if (s.closest('.hmp-ov') || !norm(s.textContent)) continue;
+      const r = s.getBoundingClientRect(); if (r.width < 1) continue;
+      const dy = h.y < r.top ? r.top - h.y : h.y > r.bottom ? h.y - r.bottom : 0, dx = h.x < r.left ? r.left - h.x : h.x > r.right ? h.x - r.right : 0;
+      if (dy > Math.max(40, r.height * 3)) continue;
+      const d = dy * 3 + dx; if (d < bd) { bd = d; best = { span: s, layer, off: h.x <= r.left + r.width / 2 ? 0 : s.textContent.length }; }
+    }
+    return best;
+  }
+  // The paragraph a single drawn line belongs to, when the grouped lines do not spell a whole paragraph exactly
+  // (the line is only a part of the text): try every paragraph that contains it and see which one the lines add up to.
+  function groupByContainment(info, i) {
+    const t = info[i].v.at(-1); if (!t || t.length < 2) return null;
+    let tried = 0;
+    for (const [O] of byText) {
+      if (!O.includes(t) || O.length === t.length) continue; if (++tried > 60) break;
+      for (const g of occurrences(info, O)) if (g.from <= i && i <= g.to) return { O, from: g.from, to: g.to };
+    }
+    return null;
+  }
   const api = {
-    // h: hint from doc-implicit (h.node = text node of the clicked drawn line, h.nodeOff, h.ratio). Returns true when a box was opened.
-    locate(h = {}) {
-      const node = h.node; if (!node || !node.isConnected) return false;
-      const span = node.parentElement, layer = span?.closest?.('.hmpTextLayer'); if (!layer) return false;
+    // h: hint from doc-implicit (h.node = text node of the clicked drawn line, h.nodeOff, h.x/h.y, h.ratio). Returns true when a box was opened.
+    async locate(h = {}) {
+      const host = hostAt(h.x, h.y); if (host) await ensureSvgLayer(host);
+      return locateNow(h);
+    },
+    refresh(u) {
+      for (const l of container.querySelectorAll('.hmpTextLayer')) rebuildLayer(l);
+      const k = u && typeof u.key === 'string' ? u.key : null, el = k && els.get(k);
+      if (el && el.isConnected && !el.dataset.gone) {
+        const it = items[keyIdx.get(k)], now = textAt(it), other = typeof u.before !== 'undefined' || u.after !== undefined ? '' : now;
+        el.focus({ preventScroll: true }); const nb = u.before, na = u.after;
+        const sv = v => v === undefined ? it.para.text : typeof v === 'string' ? v : v.gone ? '' : v.parts.join('\n');
+        const o = sv(nb) === now ? sv(na) : sv(nb); let at = firstDiff(now, o ?? other), b = 0; const parts = readParts(el);
+        while (b < parts.length - 1 && at > parts[b].length) { at -= parts[b].length + 1; b++; }
+        caretAt(el, b, at);
+      }
+    },
+    destroy() { dead = true; mo.disconnect(); for (const e of els.values()) e.remove(); els.clear(); locs.clear(); },
+  };
+  function locateNow(h = {}) {
+    {
+      let node = h.node, span = node?.isConnected ? node.parentElement : null, layer = span?.closest?.('.hmpTextLayer');
+      if (!layer) { const nr = nearestSpan(h); if (!nr) return false; span = nr.span; layer = nr.layer; h = { ...h, node: span.firstChild, nodeOff: nr.off }; }
       if (span.closest('.hmp-ov')) return true;
       const spans = layerSpans(layer), info = infoOf(spans), i = spans.indexOf(span); if (i < 0) return false;
-      const ga = groupAround(info, i); if (!ga) return false;
+      const ga = groupAround(info, i) || groupByContainment(info, i); if (!ga) return false;
       const page = Number(layer.closest('[data-hmp-page]')?.dataset.hmpPage) || 0;
       const cands = scoped(ga.O, page);
       if (!cands.length) return false;
@@ -290,20 +383,7 @@ export function attachOverlay({ container, model, ui }) {
       while (b < text.length - 1 && rem > text[b].length) { rem -= text[b].length + 1; b++; }
       caretAt(el, b, rem);
       return true;
-    },
-    refresh(u) {
-      for (const l of container.querySelectorAll('.hmpTextLayer')) rebuildLayer(l);
-      const k = u && typeof u.key === 'string' ? u.key : null, el = k && els.get(k);
-      if (el && el.isConnected && !el.dataset.gone) {
-        const it = items[keyIdx.get(k)], now = textAt(it), other = typeof u.before !== 'undefined' || u.after !== undefined ? '' : now;
-        el.focus({ preventScroll: true }); const nb = u.before, na = u.after;
-        const sv = v => v === undefined ? it.para.text : typeof v === 'string' ? v : v.gone ? '' : v.parts.join('\n');
-        const o = sv(nb) === now ? sv(na) : sv(nb); let at = firstDiff(now, o ?? other), b = 0; const parts = readParts(el);
-        while (b < parts.length - 1 && at > parts[b].length) { at -= parts[b].length + 1; b++; }
-        caretAt(el, b, at);
-      }
-    },
-    destroy() { dead = true; mo.disconnect(); for (const e of els.values()) e.remove(); els.clear(); locs.clear(); },
-  };
+    }
+  }
   return api;
 }

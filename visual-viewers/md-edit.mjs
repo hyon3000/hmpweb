@@ -206,7 +206,7 @@ export async function startMdEditing(ctx, makeStore) {
     if (cands) for (const S2 of cands) { if (S2 === S) continue; { const g = probe(i, S2); if (norm(g) === want) { const keep = g !== now && norm(now) === norm(g); commit(w, i, S2, d.p + d.mid.length, keep); if (keep && !keepNbsp) { for (const sg of walkR(w).segs) if (sg.n.data.includes('\u00a0')) sg.n.data = sg.n.data.replace(/\u00a0/g, ' '); setCaret(w, d.p + d.mid.length); } return; } } }
     // could not map this change: undo it in the view and say so
     api.render(i, w, S); setCaret(w, Math.min(before.length, d.p));
-    note('That change could not be made in this view. Try a smaller change, or use Edit text for the source.');
+    note('That change could not be made in this view. Try a smaller change, or change one line at a time.');
   }
 
   // ---- Enter: split ---------------------------------------------------------------------------------------------------
