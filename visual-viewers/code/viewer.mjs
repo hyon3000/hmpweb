@@ -1,7 +1,7 @@
 import {sourceEncodings,encodeSource} from './encoding.mjs';
 import {languageFor,languages} from './languages.mjs?v=207';
 import {createAsmNav} from './asm-nav.mjs';
-import {attachHighlight,darkColors,lightColors} from './edit-highlight.mjs?v=207';
+import {attachHighlight,darkColors,lightColors} from './edit-highlight.mjs?v=208';
 import {attachInsnHelp,codeRowParts,makeHintLine} from '../exe/insn-help.mjs';
 const MAX_EDIT=2*1024*1024,MAX_EDITS=100,MAX_EDITS_BYTES=16*1024*1024;
 const colors={keyword:'#7c9cff',comment:'#7c9d78',string:'#e6a96e',number:'#bdae73',bracket:'#d1d8e6',function:'#e8ce78',global:'#ff9d9d',local:'#82dcee',parameter:'#c1a3ff',member:'#ffb685',constant:'#e9a8e8',macro:'#ffa6d6',type:'#7de3b8',variable:'#c0c4d8'};
@@ -69,8 +69,11 @@ attachInsnHelp(pre,{status:hintEl,arch:()=>'x86_64',rowSel:'[data-row]',parts:co
  // Click-to-type editing (doc-edit.mjs) puts a plain textarea over this viewer; keep the syntax colours live in it.
 function sectionState(n){if(!secWorker){secWorker=new Worker(new URL('./worker.mjs?v=207',import.meta.url),{type:'module'});secWorker.onmessage=({data:m})=>{const w=secWait.get(m.id);if(w){secWait.delete(m.id);w(m.error?null:m.result)}};secWorker.postMessage({type:'open',file,language:lang,encoding:'auto'})}
  return new Promise(res=>{const id=++secSeq;for(const [k,w] of secWait){secWait.delete(k);w(null)}secWait.set(id,res);secWorker.postMessage({type:'state',id,physical:n})})}
-function hlSection(ta){if(secHl.has(ta)||ta.readOnly||!ta.isConnected||lang==='assembly'||lang==='gcode')return;
- const h=attachHighlight(ta,{lang,colors:lightColors});if(!h)return;secHl.set(ta,h);ta.style.position='absolute';ta.style.zIndex='7';const bk=ta.previousElementSibling;if(bk?.dataset?.hlBackdrop)bk.style.zIndex='6';const sec=Number(/section (\d+)/.exec(ta.getAttribute('aria-label')||'')?.[1]||1);
+function hlSection(ta){if(secHl.has(ta)||ta.readOnly||!ta.isConnected)return;const sec=Number(/section (\d+)/.exec(ta.getAttribute('aria-label')||'')?.[1]||1);
+ // Same look as the read-only view: dark background, 14px/1.55 font, 84px line-number gutter, 5px top padding.
+ const theme={lh:14*1.55,pad:'5px 0 5px 84px',bg:'#141923',fg:'#e0e5ee',sel:'rgba(124,156,255,.38)',gutter:{width:84,first:(sec-1)*400+1,color:'#8793a7'}};
+ if(lang==='assembly'||lang==='gcode'){ta.style.background=theme.bg;ta.style.color=theme.fg;ta.style.caretColor=theme.fg;ta.style.borderTop='0';return}
+ const h=attachHighlight(ta,{lang,colors:darkColors,theme});if(!h)return;secHl.set(ta,h);ta.style.position='absolute';ta.style.zIndex='7';const bk=ta.previousElementSibling;if(bk?.dataset?.hlBackdrop)bk.style.zIndex='6';
  if(sec>1)sectionState((sec-1)*400+1).then(st=>{if(st&&ta.isConnected)h.setStart(st)}).catch(()=>{})}
 const obs=new MutationObserver(ms=>{for(const m of ms)for(const n of m.addedNodes){if(n.nodeType!==1)continue;if(n.matches?.('textarea.hde-text'))hlSection(n);else n.querySelectorAll?.('textarea.hde-text').forEach(hlSection)}});
 obs.observe(container,{childList:true,subtree:true});

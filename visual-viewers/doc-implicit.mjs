@@ -45,6 +45,7 @@ export function attachImplicit({ session, begin, getEdit, saveAs, blocked }) {
         if (inp && sib && sib.tagName === 'ARTICLE') { const n = Number(inp.value); if (Number.isFinite(n) && n >= 1) h.line = n - 1 + Array.prototype.indexOf.call(sib.children, el); }
       } else h.snippet = (node.textContent || '').slice(Math.max(0, off - 24), off + 24);
     }
+    { const dr = node?.parentElement?.closest?.('[data-row]'), n = dr && parseInt(dr.firstChild?.textContent, 10); if (n >= 1 && c.contains(dr)) h.line = n - 1; } // code viewer: the row's own line number, so a click in a huge file opens the right section
     if (node && node.nodeType === 3 && c.contains(node)) { h.node = node; h.nodeOff = off; }
     return h;
   }

@@ -19,7 +19,7 @@ export function mountHmpPdfReader(container, {viewerUrl = DEFAULT_VIEWER.href} =
   function button(text, action) { const el=document.createElement('button'); el.type='button'; el.textContent=text; el.addEventListener('click',()=>Promise.resolve().then(action).catch(report)); bar.append(el); return el; }
   function report(error) { status.textContent=String(error?.message || error); }
   button('Open PDF',()=>picker.click());
-  button('Save original',()=>{const file=frame.contentWindow?.HMPPdfBridge?.getFile();if(!file) return; const href=URL.createObjectURL(file);const a=document.createElement('a');a.href=href;a.download=file.name||'document.pdf';a.click();setTimeout(()=>URL.revokeObjectURL(href),60000);});
+  button('Save',()=>{document.dispatchEvent(new KeyboardEvent('keydown',{key:'s',ctrlKey:true,bubbles:true,cancelable:true}));});
   button('Read current page',()=>readPage());
   button('Stop reading',stopSpeech);
   button('Full screen',()=>root.requestFullscreen());
