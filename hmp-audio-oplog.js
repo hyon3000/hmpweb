@@ -69,6 +69,7 @@
         case 'normalize': return 'Normalize to ' + num(p.target) + (p.mode === 'lufs' ? ' LUFS' : p.mode === 'rms' ? ' dB (average)' : ' dB');
         case 'fadeIn': return 'Fade in ' + dur.toFixed(1) + ' s';
         case 'fadeOut': return 'Fade out ' + dur.toFixed(1) + ' s';
+        case 'eq': { const n = (p.points || []).length; return 'EQ: ' + n + ' point' + (n === 1 ? '' : 's'); }
         case 'geq': { let n = 0; for (let i = 0; i < 10; i++) if (Math.abs(p['b' + i]) > 0.01) n++; return 'EQ: ' + n + ' band' + (n === 1 ? '' : 's'); }
         case 'peq': { let n = 0; for (let i = 1; i <= 4; i++) if (p['t' + i] && p['t' + i] !== 'off') n++; return 'EQ: ' + n + ' band' + (n === 1 ? '' : 's'); }
         case 'reverb': return 'Reverb ' + num(p.mix) + '%';

@@ -47,6 +47,13 @@ export class PdfWriter {
     this._emit(body);
     this._emit(latin1('\nendstream\nendobj\n'));
   }
+  // Copies an existing stream unchanged: dictEntries must already describe it (Filter, DecodeParms, ...); /Length is added here.
+  rawStream(id, dictEntries, data) {
+    this.offsets[id] = this.pos;
+    this._emit(latin1(id + ' 0 obj\n<< ' + dictEntries + ' /Length ' + data.length + ' >>\nstream\n'));
+    this._emit(data);
+    this._emit(latin1('\nendstream\nendobj\n'));
+  }
   // Writes xref + trailer; returns a Blob (or null when a sink is used).
   finish(rootId, infoId, idHex) {
     const n = this.next, xrefPos = this.pos;

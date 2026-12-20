@@ -76,3 +76,15 @@ Writer buffering peak: 0.1-6 MB per save (4 MiB flush). `load({size:3e9})` retur
   this is the PDF.js canvas render in that environment, not our code. For that reason `auto` only picks raster for shading/soft-mask pages.
 * Not wired into the click-to-type editor (`doc-implicit.mjs`); no UI. Vertical text, annotations, stencil masks, shading re-emission, CFF subroutine pruning are not done.
 * Time/memory for images in Node: JPEG-in-PDF cannot be decoded by PDF.js without a canvas, so those pictures are copied only in browsers.
+
+## Original fonts and content kept (pdf-objs.mjs, pdf-hybrid.mjs)
+`save()` first reads the ORIGINAL file with our own small reader (`pdf-objs.mjs`: xref tables/streams, object streams, Flate; no decryption, damaged xref is rebuilt by scanning).
+For every page it can fully walk, the ORIGINAL content stream is kept and only the show-text operators of edited/removed runs are rewritten; the page's ORIGINAL /Resources graph
+(font dictionaries, FontDescriptor, FontFile/2/3, ToUnicode, Encoding/Differences, Widths/W, CIDToGIDMap, images, shadings, patterns ...) is copied object for object with new numbers
+(stream bytes untouched, subset prefix names kept). New letters are encoded with the original font when its subset has them (ToUnicode / Encoding inverse, glyph present in glyf/Widths/W);
+letters it lacks use the user's font (`cjkFont`) or the built-in NanumGothic subset (SIL OFL 1.1, `assets/fonts/nanum/`, fetched only when needed via `hmpFetchAsset`/`hmpAssetUrl`);
+a character no font has is left out (listed in `result.skipped` / a warning), never `?`. `result.notice` is set only when a fallback font was used. `checkFonts(model)` -> `{missing}` tells
+the UI beforehand which letters the original fonts lack (ask only when non-empty). Pages that cannot be proven safe (edited text inside a form XObject, operator count/position mismatch, unsupported
+stream filters, Type3/non-Identity CMap fonts for edited text) use the old re-typeset path for that page only; reasons are in `stats.log` (and `console.debug` when `globalThis.HMP_PDF_DEBUG`).
+Encrypted files never use it. Annotations/links are still not kept. The whole source file is held in memory as before (<= 25 MiB cap); font streams are copied as views, not duplicated.
+Tests: `node tests/font-reuse-test.mjs` (poppler + PIL), `node tests/run-tests.mjs`.

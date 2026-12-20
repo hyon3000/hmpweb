@@ -361,6 +361,32 @@
       const n = +p.slope; const cs = []; for (let i = 0; i < n; i++) cs.push(biquad(p.type, p.freq, sr, n > 1 && (p.type === 'lowpass' || p.type === 'highpass') ? 0.7071 : p.q));
       for (const x of chs) { const f = cascade(cs); await eachSlice([x], ctx, (a, b) => f.process(x, a, b)); }
     });
+  // Equalizer with any number of points: the SAME maths as the playback "FFT Equalizer" (hmp-eq-math.js: log-frequency axis, straight lines in dB
+  // between points, gain bins of an FFT of size eqFftSize) applied by the same sqrt-Hann, 50 % overlap STFT. Zero phase, no filter ringing.
+  // Frames sit on a grid of hop-size multiples counted from the start of the edited range (ctx.offset = where this piece starts inside the
+  // range), so cutting a long sound into pieces gives bit-identical output to one pass. The output replaces the input in place.
+  async function eqProcess(chs, sr, pts, ctx) {
+    const M = g.HmpEqMath; if (!M) throw new Error('The equalizer maths is not loaded.');
+    pts = M.cleanPoints(pts); if (!pts.some(p => Math.abs(p.db) > 1e-8)) return;
+    const n = M.eqFftSize(sr), h = n >> 1, gain = M.eqBins(pts, n, sr), win = sqrtHann(n), L = chs[0].length, off = (ctx && ctx.offset) || 0, inv = 1 / n;
+    const s0 = Math.ceil((off - n + 1) / h) * h, frames = Math.max(0, Math.ceil((off + L - s0) / h));
+    const re = new Float64Array(n), im = new Float64Array(n), tail = new Float64Array(h);
+    for (const x of chs) {
+      tail.fill(0); let k = 0;
+      for (let s = s0; s < off + L; s += h, k++) {
+        const i0 = s - off;
+        for (let i = 0; i < n; i++) { const j = i0 + i; re[i] = j >= 0 && j < L ? x[j] * win[i] : 0; }
+        im.fill(0); fft(re, im, false);
+        for (let b = 0; b <= h; b++) { const gv = gain[b]; re[b] *= gv; im[b] *= gv; if (b && b < h) { re[n - b] *= gv; im[n - b] *= gv; } }
+        fft(re, im, true);
+        for (let i = 0; i < h; i++) { const j = i0 + i, v = tail[i] + re[i] * inv * win[i]; if (j >= 0 && j < L) x[j] = v; tail[i] = re[i + h] * inv * win[i + h]; }
+        if ((k & 63) === 63 && ctx && ctx.tick) await ctx.tick(k / frames);
+      }
+    }
+  }
+  add('eq', 'Filters & EQ', 'Equalizer', 'Shape the sound with a curve: click an empty spot to add a point, drag a point to move it, click a point to remove it. It is the same equalizer as in Play Settings.',
+    [{ id: 'points', label: 'Curve', type: 'eq', def: [], hint: '' }],
+    async (chs, sr, p, ctx) => { await eqProcess(chs, sr, p.points, ctx); });
   const EQ_BANDS = [31.25, 62.5, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
   add('geq', 'Filters & EQ', 'Graphic equalizer (10 bands)', 'Boost or cut ten frequency bands, like the sliders on a stereo equalizer.',
     EQ_BANDS.map((f, i) => P.num('b' + i, (f >= 1000 ? f / 1000 + ' kHz' : f + ' Hz'), -24, 24, 0, { unit: 'dB', step: 0.5 })),
@@ -368,7 +394,7 @@
       const cs = []; EQ_BANDS.forEach((f, i) => { if (Math.abs(p['b' + i]) > 0.01 && f < sr * 0.45) cs.push(biquad('peaking', f, sr, 1.414, p['b' + i])); });
       if (!cs.length) return;
       for (const x of chs) { const f = cascade(cs); await eachSlice([x], ctx, (a, b) => f.process(x, a, b)); }
-    });
+    }, { hidden: true }); // legacy: kept so old operations and presets still run; the visible effect is 'eq'
   const peq = [];
   for (let b = 1; b <= 4; b++) peq.push(P.sel('t' + b, 'Band ' + b + ' type', [['off', 'Off'], ['peaking', 'Bell'], ['lowshelf', 'Low shelf'], ['highshelf', 'High shelf'], ['lowpass', 'Low-pass'], ['highpass', 'High-pass'], ['notch', 'Notch']], b === 1 ? 'peaking' : 'off'),
     P.num('f' + b, 'Band ' + b + ' frequency (Hz)', 20, 20000, [100, 500, 2000, 8000][b - 1], { unit: 'Hz', step: 1 }),
@@ -378,7 +404,7 @@
       const cs = []; for (let b = 1; b <= 4; b++) if (p['t' + b] !== 'off') cs.push(biquad(p['t' + b], p['f' + b], sr, p['q' + b], p['g' + b]));
       if (!cs.length) return;
       for (const x of chs) { const f = cascade(cs); await eachSlice([x], ctx, (a, b) => f.process(x, a, b)); }
-    });
+    }, { hidden: true }); // legacy, see geq
   add('hum', 'Repair', 'Remove hum (50 / 60 Hz)', 'Remove mains hum and its harmonics with very narrow notch filters.',
     [P.sel('base', 'Mains frequency', [['50', '50 Hz (Europe, Asia)'], ['60', '60 Hz (Americas, Korea)']], '60'), P.num('harmonics', 'Harmonics to remove', 1, 12, 4, { step: 1 }), P.num('q', 'Narrowness (Q)', 5, 80, 30, { step: 1 })],
     async (chs, sr, p, ctx) => {
@@ -963,10 +989,10 @@
     return { bad: r.bad() };
   }
 
-  function defaultsOf(id) { const o = {}; for (const q of (EFFECTS[id] || GENERATORS[id]).params) o[q.id] = q.def; return o; }
+  function defaultsOf(id) { const o = {}; for (const q of (EFFECTS[id] || GENERATORS[id]).params) o[q.id] = Array.isArray(q.def) ? q.def.map(v => ({ ...v })) : q.def; return o; }
 
   g.HmpAudioDsp = {
     EFFECTS, GENERATORS, P, defaultsOf, fft, hannWindow, biquad, biquadMagnitudeDb, cascade, dbToLin, linToDb, peakOf, rmsOf, meanOf, loudness, LoudMeter, channelStats, spectrum,
-    exprGenerate, resampleChannel, quantize, wavMetaChunks, parseWavMeta, zipStore, crc32, compressSync, rng, findSilence, parseEnvelope, learnNoise, generate, stftProcess, compressorGainDb, hermite, EQ_BANDS, fftSizeFor, kWeighting,
+    exprGenerate, resampleChannel, quantize, wavMetaChunks, parseWavMeta, zipStore, crc32, compressSync, rng, findSilence, parseEnvelope, learnNoise, generate, stftProcess, compressorGainDb, hermite, EQ_BANDS, fftSizeFor, kWeighting, eqProcess,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : self);

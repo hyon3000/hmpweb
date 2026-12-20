@@ -5,6 +5,8 @@
 import { PdfWriter, pdfNum, pdfName, pdfTextString, latin1, deflate } from './pdf-writer.mjs';
 import { CidFontEmbed, parseSfnt } from './sfnt-subset.mjs';
 import { expandText, winAnsi, stdFontName, stdWidth } from './std-metrics.mjs';
+import { PdfDoc, Copier } from './pdf-objs.mjs';
+import { readPage, planPage, renderHybrid, missingChars, pickAddedFont } from './pdf-hybrid.mjs';
 
 export const outputExt = 'pdf';
 export const outputMime = 'application/pdf';
@@ -18,8 +20,22 @@ export const limits = Object.freeze({
 export const VIEW_ONLY_NOTE = 'This PDF is too large to edit here (limit: 25 MB and 100 pages), but you can still read it. Use Save original to keep a copy.';
 export function describeChange(model) {
   if (model && !model.editable) return model.note;
-  return 'Saving rebuilds this PDF from scratch: pictures, shapes and text positions are kept, but fonts may change, and links, bookmarks and form fields are not kept.';
+  return 'Saving writes a new PDF: pages keep their original content and fonts (new letters use the original font when it has them), but links, bookmarks and form fields are not kept.';
 }
+
+// ---------------- built-in fallback font (NanumGothic, SIL OFL 1.1; assets/fonts/nanum/) ----------------
+export const builtinFont = { loads: 0 };
+export const FALLBACK_NOTICE = 'Some new letters are not in this PDF\'s own font, so a built-in or chosen font was used for them.';
+async function loadBuiltinFont(bold) { // fetched only when a save really needs it (never for PDFs whose fonts already have every new letter)
+  const rel = 'assets/fonts/nanum/NanumGothic-' + (bold ? 'Bold' : 'Regular') + '.ttf'; builtinFont.loads++;
+  try {
+    let r;
+    if (globalThis.hmpFetchAsset) r = await globalThis.hmpFetchAsset(rel);
+    else { const u = globalThis.hmpAssetUrl ? globalThis.hmpAssetUrl(rel) : new URL('../../../' + rel, import.meta.url).href; if (u.startsWith('file:')) return new Uint8Array(await (await import('node:fs/promises')).readFile(new URL(u))); r = await fetch(u); }
+    return r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
+  } catch { return null; }
+}
+async function sourceBytes(model) { return model._srcBytes || new Uint8Array(await model._srcBlob.arrayBuffer()); }
 
 // ---------------- PDF.js loading ----------------
 let pdfjsPromise = null;
@@ -119,7 +135,7 @@ async function extractPage(page, OPS, pageNo, maxRuns) {
   }
   const unsupported = scanUnsupported(ol, st.names);
   const hasImages = ol.fnArray.some(f => /^paint(Image|InlineImage)/.test(st.names[f]));
-  const out = { number: pageNo, view: page.view.slice(), rotate: page.rotate || 0, runs, unsupported, hasImages };
+  const out = { number: pageNo, view: page.view.slice(), rotate: page.rotate || 0, runs, unsupported, hasImages, nEvents: events.length };
   return out;
 }
 const UNSUPPORTED = new Set(['shadingFill', 'setFillColorN', 'setStrokeColorN', 'setFillPattern', 'setStrokePattern', 'paintImageMaskXObject', 'paintImageMaskXObjectGroup', 'paintImageMaskXObjectRepeat', 'paintSolidColorImageMask']);
@@ -142,6 +158,8 @@ export async function load(src, opts = {}) {
   const model = { format: 'pdf', editable: false, note: '', size, name: src.name || 'document.pdf', pages: [], warnings: [], title: '', _doc: null, _pdfjs: null, limits: lim };
   if (size > lim.maxBytes) { model.note = VIEW_ONLY_NOTE; return model; }
   const bytes = src instanceof Uint8Array ? src : new Uint8Array(src.arrayBuffer ? await src.arrayBuffer() : src);
+  // PDF.js takes (detaches) its input; keep our own source for the save step: a Blob/File is simply re-read (no RAM held), bytes are copied once.
+  if (src.arrayBuffer) model._srcBlob = src; else model._srcBytes = bytes.slice();
   const pdfjs = opts.pdfjs || await loadPdfjs();
   const task = pdfjs.getDocument({ data: bytes, isEvalSupported: false, useSystemFonts: false, disableFontFace: typeof FontFace === 'undefined', verbosity: 0, fontExtraProperties: true, isImageDecoderSupported: false, ...vendorUrls(), ...(opts.docParams || {}) });
   let doc;
@@ -207,6 +225,28 @@ export function browserRasterizer({ maxPixels = limits.rasterPixels, quality = 0
   };
 }
 
+/**
+ * Which NEW characters can the original fonts not show? -> {missing: 'chars', pages: n}. Only these need a user/built-in font; when
+ * `missing` is empty nothing has to be asked. Uses the same page planning as save() (no output is written, nothing is fetched).
+ */
+export async function checkFonts(model) {
+  const miss = new Set(); let analysed = 0;
+  if (!model.editable) return { missing: '', pages: 0 };
+  let hdoc = null, hpages = null;
+  try { hdoc = await PdfDoc.open(await sourceBytes(model)); if (hdoc.encrypted) hdoc = null; else { hpages = hdoc.pages(); if (hpages.length !== model.pages.length) hdoc = null; } } catch { hdoc = null; }
+  for (const mp of model.pages) {
+    if (!mp.runs.some(r => (r.edited || r.removed || r.added) && !r.removed && r.str)) continue;
+    let plan = null, rp = null;
+    if (hdoc) { try { rp = await readPage(hdoc, hpages[mp.number - 1]); plan = await planPage(hdoc, mp, rp, mp.nEvents); } catch { plan = null; } }
+    if (plan?.ok) {
+      analysed++;
+      for (const { r, ev } of plan.edits) if (!r.removed) for (const ch of missingChars(ev.font?.ok ? ev.font : null, r.str)) miss.add(ch);
+      for (const { r } of plan.adds) { const p = pickAddedFont(rp.pageFonts, r); for (const ch of missingChars(p?.info || null, r.str)) miss.add(ch); }
+    } else for (const r of mp.runs) if (r.edited && !r.removed) for (const ch of expandText(r.str)) if (winAnsi(ch.codePointAt(0)) < 0 && ch.trim()) miss.add(ch);
+  }
+  return { missing: [...miss].join(''), pages: analysed };
+}
+
 // ---------------- saving ----------------
 const BLEND = { 'source-over': 'Normal', multiply: 'Multiply', screen: 'Screen', overlay: 'Overlay', darken: 'Darken', lighten: 'Lighten' };
 const PAINT = { stroke: 'S', closeStroke: 's', fill: 'f', eoFill: 'f*', fillStroke: 'B', eoFillStroke: 'B*', closeFillStroke: 'b', closeEOFillStroke: 'b*', endPath: 'n' };
@@ -219,20 +259,44 @@ export async function save(model, opts = {}) {
   if (!model.editable || !model._doc) throw new Error(model.note || 'This PDF cannot be saved from here.');
   const { _doc: doc, _pdfjs: pdfjs } = model, OPS = pdfjs.OPS, names = {}; for (const k in OPS) names[OPS[k]] = k;
   const compress = opts.compress !== false, mode = opts.mode || 'auto', warnings = [...model.warnings];
-  const w = new PdfWriter(); const stats = { pages: 0, vectorPages: 0, rasterPages: 0, images: 0, lossyChars: 0, cidChars: 0, peakBufferedBytes: 0 };
+  const w = new PdfWriter(); const stats = { pages: 0, vectorPages: 0, rasterPages: 0, hybridPages: 0, images: 0, lossyChars: 0, cidChars: 0, peakBufferedBytes: 0 };
   const catalogId = w.alloc(), pagesId = w.alloc(), infoId = w.alloc();
   const stdFonts = new Map(); const stdId = n => { let i = stdFonts.get(n); if (!i) stdFonts.set(n, i = w.alloc()); return i; };
-  let cid = null, cidId = 0, cidTried = false;
-  const getCid = async () => {
-    if (cid || cidTried) return cid; cidTried = true;
-    let bytes = opts.cjkFont || (opts.fontProvider ? await opts.fontProvider() : null);
-    if (bytes) { try { cid = new CidFontEmbed(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), { faceIndex: opts.faceIndex || 0 }); cidId = w.alloc(); const wn = cid.embedWarning; if (wn) warnings.push(wn); } catch (e) { warnings.push('The chosen font could not be used: ' + (e.message || e)); } }
-    return cid;
+  let cid = null, cidId = 0;
+  const cidFonts = new Map(), skipped = new Set(); let userBytes, userTried = false; const log = [];
+  const dbg = (m) => { log.push(m); if (globalThis.HMP_PDF_DEBUG) console.debug('[pdf-rebuild] ' + m); };
+  const getFallback = async (bold) => { // user font if given, else the built-in NanumGothic (regular/bold); null when neither can be read
+    if (!userTried) { userTried = true; userBytes = opts.cjkFont || (opts.fontProvider ? await opts.fontProvider() : null) || null; }
+    const key = userBytes ? 'user' : (bold ? 'nb' : 'nr'); if (cidFonts.has(key)) return cidFonts.get(key);
+    let f = null;
+    try {
+      const bytes = userBytes || await (opts.loadBuiltin || loadBuiltinFont)(bold);
+      if (bytes) { const c = new CidFontEmbed(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), { faceIndex: opts.faceIndex || 0, label: userBytes ? 'HMPF' : (bold ? 'HMPFNB' : 'HMPFNR') }); f = { cid: c, id: w.alloc() }; if (c.embedWarning) warnings.push(c.embedWarning); }
+    } catch (e) { warnings.push('The chosen font could not be used: ' + (e.message || e)); dbg('fallback font unusable: ' + (e.message || e)); }
+    cidFonts.set(key, f); return f;
   };
+  const getCid = async () => { const f = await getFallback(false); cid = f?.cid || null; cidId = f?.id || 0; return cid; };
+  // original fonts + content (hybrid pages)
+  let hdoc = null, hpages = null, copier = null; let fallbackUsed = false;
+  if (mode !== 'raster' && !opts.noHybrid) {
+    try {
+      hdoc = await PdfDoc.open(await sourceBytes(model));
+      if (hdoc.encrypted) { dbg('encrypted file: original fonts are not copied'); hdoc = null; }
+      else { hpages = hdoc.pages(); if (hpages.length !== model.pages.length) { dbg('page tree differs: original fonts are not copied'); hdoc = null; } else copier = new Copier(hdoc, w); }
+    } catch (e) { dbg('original structure unreadable (' + (e.message || e) + '): fonts re-typeset'); hdoc = null; }
+  }
+  const henv = { w, get copier() { return copier; }, get doc() { return hdoc; }, pagesId, stdId, getFallback, hex2rgb, skipped, set fallbackUsed(v) { if (v) fallbackUsed = true; }, get fallbackUsed() { return fallbackUsed; } };
   const kids = [];
   for (const mp of model.pages) {
     opts.onProgress?.(mp.number, model.pages.length);
     const page = await doc.getPage(mp.number);
+    if (hdoc) { // original content + original fonts; only edited text operators are rewritten
+      try {
+        const pe = hpages[mp.number - 1], rp = await readPage(hdoc, pe), plan = await planPage(hdoc, mp, rp, mp.nEvents);
+        if (plan.ok) { henv.pagesId = pagesId; kids.push(await renderHybrid(henv, mp, pe, rp, plan, compress)); stats.pages++; stats.hybridPages++; page.cleanup?.(); continue; }
+        dbg(`page ${mp.number}: re-typeset (${plan.why})`);
+      } catch (e) { copier.flush(); dbg(`page ${mp.number}: re-typeset (${e.message || e})`); }
+    }
     const ol = await page.getOperatorList();
     const runs = mp.runs.filter(r => !r.removed);
     const wantsCid = runs.some(r => needsCid(r.str)); if (wantsCid) await getCid();
@@ -253,7 +317,7 @@ export async function save(model, opts = {}) {
         if (code >= 0) { if (cur?.k !== 's') segs.push(cur = { k: 's', v: [] }); cur.v.push(code); est += stdWidth(std, code); continue; }
         if (cid && (g = cid.glyph(cp))) { if (cur?.k !== 'c') segs.push(cur = { k: 'c', v: [] }); cur.v.push(g.cid); est += cid.advance1000(cp); stats.cidChars++; continue; }
         if (!ch.trim()) { code = 0x20; if (cur?.k !== 's') segs.push(cur = { k: 's', v: [] }); cur.v.push(code); est += stdWidth(std, code); continue; }
-        lossy++; if (cur?.k !== 's') segs.push(cur = { k: 's', v: [] }); cur.v.push(0x3f); est += stdWidth(std, 0x3f);
+        lossy++; skipped.add(ch); continue; // no glyph anywhere: leave it out (never a '?' or an empty box)
       }
       stats.lossyChars += lossy; if (!segs.length) return;
       let s = 'q ' + hex2rgb(r.color).map(pdfNum).join(' ') + ' rg BT ';
@@ -356,16 +420,18 @@ export async function save(model, opts = {}) {
   }
   // shared objects
   for (const [n, id] of stdFonts) w.obj(id, `<< /Type /Font /Subtype /Type1 /BaseFont /${n} ${/Symbol|Zapf/.test(n) ? '' : '/Encoding /WinAnsiEncoding '}>>`);
-  if (cid) await cid.write(w, compress, cidId);
+  for (const f of cidFonts.values()) if (f) await f.cid.write(w, compress, f.id);
+  copier?.flush();
   w.obj(pagesId, `<< /Type /Pages /Kids [${kids.map(k => k + ' 0 R').join(' ')}] /Count ${kids.length} >>`);
   w.obj(catalogId, `<< /Type /Catalog /Pages ${pagesId} 0 R >>`);
   const d = new Date(), z = n => String(n).padStart(2, '0');
   w.obj(infoId, `<< /Producer (HMP PDF rebuild) ${model.title ? '/Title ' + pdfTextString(model.title) + ' ' : ''}/CreationDate (D:${d.getUTCFullYear()}${z(d.getUTCMonth() + 1)}${z(d.getUTCDate())}${z(d.getUTCHours())}${z(d.getUTCMinutes())}${z(d.getUTCSeconds())}Z) >>`);
   stats.peakBufferedBytes = w.peakBuffered;
   const blob = w.finish(catalogId, infoId, Array.from({ length: 16 }, () => Math.floor(Math.random() * 256).toString(16).padStart(2, '0')).join(''));
-  if (stats.lossyChars) warnings.push(`${stats.lossyChars} character(s) have no glyph in the available fonts and were replaced by "?". Choose a font that covers them (for example a Korean font) and save again.`);
+  if (skipped.size) warnings.push('Some characters have no glyph in the available fonts and were left out: ' + [...skipped].join(' '));
+  stats.skipped = [...skipped].join(''); stats.log = log; stats.fallbackFonts = [...cidFonts.values()].filter(Boolean).length; stats.builtinFontLoaded = [...cidFonts.keys()].some(k => k !== 'user');
   stats.size = blob.size;
-  return { blob, warnings, stats };
+  return { blob, warnings, stats, notice: fallbackUsed ? FALLBACK_NOTICE : '', skipped: stats.skipped };
 }
 
 async function writeJpeg(w, id, bg) {

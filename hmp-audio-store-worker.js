@@ -4,7 +4,7 @@
  * so undo is just the previous piece list. Waveform = min/max pyramid (256 / 4096 / 65536 frames per bin) built while writing.
  * RAM use is constant (a few chunks); everything else is on disk. */
 'use strict';
-importScripts('hmp-v120-stretch.js', 'hmp-equation.js?v=203', 'hmp-audio-dsp.js?v=203');
+importScripts('hmp-v120-stretch.js', 'hmp-equation.js?v=203', 'hmp-eq-math.js?v=215', 'hmp-audio-dsp.js?v=215');
 const D = self.HmpAudioDsp;
 const P0 = 256, P1 = 4096, P2 = 65536, RC = 1 << 22;
 let CHUNK = 1 << 20, UNDO_CAP = 2.5e9;
@@ -297,7 +297,7 @@ async function opUndo(redo) {
 
 // ------------------------------------------------------------------ effects (streaming)
 // kind 0: sample-by-sample, no context. kind 1: needs warm-up audio before each chunk (filters, dynamics, FFT effects).
-const STREAM = { amplify: 0, invert: 0, fadeIn: 0, fadeOut: 0, envelope: 0, pan: 0, swap: 0, stereoWidth: 0, filter: 1, geq: 1, peq: 1, hum: 1, compressor: 1, multiband: 1, limiter: 1, gate: 1, noiseReduce: 1, declip: 1, declick: 1, distortion: 0, spectralEdit: 1 };
+const STREAM = { amplify: 0, invert: 0, fadeIn: 0, fadeOut: 0, envelope: 0, pan: 0, swap: 0, stereoWidth: 0, filter: 1, eq: 1, geq: 1, peq: 1, hum: 1, compressor: 1, multiband: 1, limiter: 1, gate: 1, noiseReduce: 1, declip: 1, declick: 1, distortion: 0, spectralEdit: 1 };
 const STATEFUL = new Set(['expr', 'duck', 'echo', 'reverb', 'chorus', 'flanger', 'vibrato', 'tremolo', 'phaser', 'wah']); // run chunk by chunk with the filter/delay state carried over (ctx.carry)
 const SPECIAL = ['normalize', 'dc', 'reverse', 'toMono', 'toStereo', 'resample'];
 const chunkFor = sr => { const g = (a, b) => b ? g(b, a % b) : a, unit = Math.round(sr) / g(Math.round(sr), 48000); return unit * Math.max(1, Math.floor(CHUNK / unit)); };

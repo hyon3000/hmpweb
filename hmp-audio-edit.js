@@ -265,7 +265,7 @@
   function runWorker(msg, transfer) {
     return new Promise((res, rej) => {
       if (S.worker) { rej(new Error('busy')); return; }
-      const w = new Worker('hmp-audio-edit-worker.js?v=203'); S.worker = { w, rej }; syncButtons(); $('ae-prog').value = 0;
+      const w = new Worker('hmp-audio-edit-worker.js?v=215'); S.worker = { w, rej }; syncButtons(); $('ae-prog').value = 0;
       w.onmessage = e => { const m = e.data; if (m.type === 'progress') { $('ae-prog').value = m.f; S.progCb?.(m.f); return; } w.terminate(); S.worker = null; syncButtons(); m.type === 'error' ? rej(new Error(m.message)) : res(m); };
       w.onerror = e => { w.terminate(); S.worker = null; syncButtons(); rej(new Error('The effect could not run in this browser.')); };
       w.postMessage(msg, transfer);
@@ -309,6 +309,7 @@
   function paramControls(container, params, values, onChange) {
     container.textContent = '';
     for (const q of params) {
+      if (q.type === 'eq' && globalThis.HmpEqEditor) { globalThis.HmpEqEditor.mountParam(container, values, 'ae-eq', onChange); continue; }
       const l = document.createElement('label'); l.title = q.hint || ''; l.append(q.label + ' ');
       let el;
       if (q.type === 'num') {
@@ -322,8 +323,11 @@
       container.append(l);
     }
   }
-  function showFx(id, values) { curId = id; const fx = D.EFFECTS[id]; curParams = values || D.defaultsOf(id); $('ae-fx-desc').textContent = fx.desc; paramControls($('ae-params'), fx.params, curParams, () => { }); $('ae-fx-learn').hidden = id !== 'noiseReduce'; listPresets();
-    if (id === 'spectralEdit' && S.selF) { curParams.f1 = Math.round(S.selF[0]); curParams.f2 = Math.round(S.selF[1]); paramControls($('ae-params'), fx.params, curParams, () => { }); } }
+  // Equalizer: while a preview is playing, re-render and replay it shortly after each change of the curve
+  let eqLiveTimer = 0;
+  function onFxChange() { if (curId !== 'eq') return; clearTimeout(eqLiveTimer); eqLiveTimer = setTimeout(() => { if (curId === 'eq' && S.play && S.play.fxPrev === 'eq' && !S.worker) void previewFx(false); }, 400); }
+  function showFx(id, values) { curId = id; const fx = D.EFFECTS[id]; curParams = values || D.defaultsOf(id); $('ae-fx-desc').textContent = fx.desc; paramControls($('ae-params'), fx.params, curParams, onFxChange); $('ae-fx-learn').hidden = id !== 'noiseReduce'; listPresets();
+    if (id === 'spectralEdit' && S.selF) { curParams.f1 = Math.round(S.selF[0]); curParams.f2 = Math.round(S.selF[1]); paramControls($('ae-params'), fx.params, curParams, onFxChange); } }
   const presetKey = () => 'hmp-audio-presets-' + curId;
   const loadPresets = () => { try { return JSON.parse(localStorage.getItem(presetKey()) || '{}'); } catch { return {}; } };
   function listPresets() { const sel = $('ae-preset'); sel.textContent = ''; sel.append(new Option('Presets…', '')); for (const k of Object.keys(loadPresets())) sel.append(new Option(k, k)); }
@@ -335,7 +339,7 @@
     const cps = copyRange(a, b, idx); let r;
     try { r = await runWorker({ type: 'run', effect: curId, params: { ...curParams }, sr: S.sr, chs: cps, profile: S.profile }, cps.map(x => x.buffer)); } catch (e) { say(e.cancelled ? 'Preview cancelled.' : friendly(e.message)); return; }
     if (r.noChange || r.whole) { say('This one has no preview. Press Apply.'); return; }
-    const out = S.chs.map((x, c) => { const k = idx.indexOf(c); return k >= 0 ? r.chs[k] : x.slice(a, a + r.chs[0].length); }); say('Playing the effect preview. Use "Hear original" to compare.'); playBuffer(out, S.sr, a);
+    const out = S.chs.map((x, c) => { const k = idx.indexOf(c); return k >= 0 ? r.chs[k] : x.slice(a, a + r.chs[0].length); }); say('Playing the effect preview. Use "Hear original" to compare.'); await playBuffer(out, S.sr, a); if (S.play) S.play.fxPrev = curId;
   }
 
   // ---------------------------------------------------------------- analysis

@@ -49,7 +49,8 @@ if (fs.existsSync(noto)) {
   ok(o2.warnings.length === 0 && t2.t.includes('한글 테스트 日本語 Hello'), 'Korean/Japanese text survives save + reopen via ToUnicode (' + o2.stats.size + ' B)');
   m = await R.load(src.slice()); R.applyEdits(m, [{ id: m.pages[0].runs[0].id, text: '한글' }]);
   const o3 = await R.save(m); await m.close();
-  ok(o3.warnings.some(w => /replaced by "\?"/.test(w)), 'without a font, Korean is replaced and a friendly warning is returned');
+  const t3 = await textOf(new Uint8Array(await o3.blob.arrayBuffer()));
+  ok(t3.t.includes('한글') && !t3.t.includes('?') && o3.stats.builtinFontLoaded && o3.notice, 'without a font, the built-in NanumGothic subset is used (no "?")');
 }
 // 4. TrueType (glyf) subset via bundled Liberation Sans
 {

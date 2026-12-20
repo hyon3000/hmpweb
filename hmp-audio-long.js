@@ -4,7 +4,7 @@
 (() => {
   'use strict';
   const D = globalThis.HmpAudioDsp; if (!D) return;
-  const LONG_FX = ['amplify', 'normalize', 'fadeIn', 'fadeOut', 'envelope', 'dc', 'invert', 'reverse', 'pan', 'swap', 'stereoWidth', 'filter', 'geq', 'peq', 'hum', 'compressor', 'multiband', 'limiter', 'gate', 'duck', 'distortion', 'noiseReduce', 'declip', 'declick', 'spectralEdit', 'pitch', 'tempo', 'echo', 'reverb', 'chorus', 'flanger', 'vibrato', 'tremolo', 'phaser', 'wah', 'toMono', 'toStereo', 'resample'];
+  const LONG_FX = ['amplify', 'normalize', 'fadeIn', 'fadeOut', 'envelope', 'dc', 'invert', 'reverse', 'pan', 'swap', 'stereoWidth', 'filter', 'eq', 'hum', 'compressor', 'multiband', 'limiter', 'gate', 'duck', 'distortion', 'noiseReduce', 'declip', 'declick', 'spectralEdit', 'pitch', 'tempo', 'echo', 'reverb', 'chorus', 'flanger', 'vibrato', 'tremolo', 'phaser', 'wah', 'toMono', 'toStereo', 'resample'];
   const fmtT = s => { s = Math.max(0, s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + (s % 60).toFixed(3).padStart(6, '0'); };
 
   // ---------------------------------------------------------------- live spectrum meter (shared)
@@ -96,7 +96,7 @@
   let OL = null, SP = null, worker = null, rid = 0; const pend = new Map(), progCb = new Map();
 
   function startWorker() {
-    if (worker) return worker; worker = new Worker('hmp-audio-store-worker.js?v=203');
+    if (worker) return worker; worker = new Worker('hmp-audio-store-worker.js?v=215');
     worker.onmessage = e => { const m = e.data; if (m.type === 'progress') { progCb.get(m.id)?.(m); return; } if (m.type === 'opening') { progCb.get(m.id)?.(m); return; } const p = pend.get(m.id); if (!p) return; pend.delete(m.id); progCb.delete(m.id); m.type === 'error' ? p.rej(new Error(m.message)) : p.res(m); };
     worker.onerror = () => { for (const p of pend.values()) p.rej(new Error('The long-sound engine stopped. Please reopen the file.')); pend.clear(); worker = null; };
     return worker;
@@ -273,11 +273,12 @@
 
   // ---------------------------------------------------------------- effects
   let curParams = {}, curId = 'amplify';
-  const FX_LABEL = { amplify: 'Amplify', normalize: 'Normalize', fadeIn: 'Fade in', fadeOut: 'Fade out', envelope: 'Volume curve', dc: 'Remove DC', invert: 'Invert', reverse: 'Reverse', pan: 'Pan', swap: 'Swap L/R', stereoWidth: 'Stereo width', filter: 'Filter', geq: 'EQ (10 bands)', peq: 'EQ (4 bands)', hum: 'Remove hum', compressor: 'Compressor', multiband: 'Multiband', limiter: 'Limiter', gate: 'Gate', duck: 'Ducking', distortion: 'Distortion', noiseReduce: 'Noise reduction', declip: 'Repair clipping', declick: 'Remove clicks', spectralEdit: 'Spectral edit', pitch: 'Pitch', tempo: 'Tempo', echo: 'Echo', reverb: 'Reverb', chorus: 'Chorus', flanger: 'Flanger', vibrato: 'Vibrato', tremolo: 'Tremolo', phaser: 'Phaser', wah: 'Wah', toMono: 'To mono', toStereo: 'To stereo', resample: 'Resample' };
+  const FX_LABEL = { amplify: 'Amplify', normalize: 'Normalize', fadeIn: 'Fade in', fadeOut: 'Fade out', envelope: 'Volume curve', dc: 'Remove DC', invert: 'Invert', reverse: 'Reverse', pan: 'Pan', swap: 'Swap L/R', stereoWidth: 'Stereo width', filter: 'Filter', eq: 'EQ', hum: 'Remove hum', compressor: 'Compressor', multiband: 'Multiband', limiter: 'Limiter', gate: 'Gate', duck: 'Ducking', distortion: 'Distortion', noiseReduce: 'Noise reduction', declip: 'Repair clipping', declick: 'Remove clicks', spectralEdit: 'Spectral edit', pitch: 'Pitch', tempo: 'Tempo', echo: 'Echo', reverb: 'Reverb', chorus: 'Chorus', flanger: 'Flanger', vibrato: 'Vibrato', tremolo: 'Tremolo', phaser: 'Phaser', wah: 'Wah', toMono: 'To mono', toStereo: 'To stereo', resample: 'Resample' };
   { let lastG = null; for (const id of LONG_FX) { const f = D.EFFECTS[id]; if (!f) continue; const b = document.createElement('button'); b.type = 'button'; b.className = 'al-fxb' + (lastG && lastG !== f.group ? ' al-gap' : ''); lastG = f.group; b.dataset.fx = id; b.textContent = FX_LABEL[id] || f.name.replace(/\s*\(.*\)$/, ''); b.title = f.name + ': ' + f.desc; b.disabled = true; $('al-fx-cancel').before(b); } }
   function controls(container, params, values) {
     container.textContent = '';
     for (const q of params) {
+      if (q.type === 'eq' && globalThis.HmpEqEditor) { globalThis.HmpEqEditor.mountParam(container, values, 'al-eq'); continue; }
       const l = document.createElement('label'); l.title = q.hint || ''; l.append(q.label + ' '); let el;
       if (q.type === 'num') { const r = document.createElement('input'); r.type = 'range'; r.min = q.min; r.max = q.max; r.step = q.step; r.value = values[q.id]; el = document.createElement('input'); el.type = 'number'; el.min = q.min; el.max = q.max; el.step = q.step; el.value = values[q.id];
         r.oninput = () => { el.value = r.value; values[q.id] = +r.value; }; el.onchange = () => { let v = +el.value; if (!isFinite(v)) v = q.def; v = Math.min(q.max, Math.max(q.min, v)); el.value = v; r.value = v; values[q.id] = v; }; l.append(r, el); }
@@ -425,7 +426,7 @@
   if (globalThis.HmpAudioExpr) {
     const prm = j => ({ expr: j.expr, gainDb: j.gainDb, seed: j.seed, clamp: j.clamp });
     let pv = null;
-    const oneShot = (msg, transfer) => new Promise((res, rej) => { const w = new Worker('hmp-audio-edit-worker.js?v=203'); pv = { w, rej }; w.onmessage = e => { const m = e.data; if (m.type === 'progress') return; w.terminate(); pv = null; m.type === 'error' ? rej(new Error(m.message)) : res(m); }; w.onerror = () => { w.terminate(); pv = null; rej(new Error('The preview could not run in this browser.')); }; w.postMessage(msg, transfer || []); });
+    const oneShot = (msg, transfer) => new Promise((res, rej) => { const w = new Worker('hmp-audio-edit-worker.js?v=215'); pv = { w, rej }; w.onmessage = e => { const m = e.data; if (m.type === 'progress') return; w.terminate(); pv = null; m.type === 'error' ? rej(new Error(m.message)) : res(m); }; w.onerror = () => { w.terminate(); pv = null; rej(new Error('The preview could not run in this browser.')); }; w.postMessage(msg, transfer || []); });
     const exprHost = {
       id: 'al', say, hasDoc: () => S.frames > 0, busy: () => S.busy,
       cancel() { if (pv) { pv.w.terminate(); pv.rej(Object.assign(new Error('Cancelled.'), { cancelled: true })); pv = null; return; } worker?.postMessage({ type: 'cancel' }); say('Cancelling…'); },

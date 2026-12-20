@@ -5,7 +5,7 @@
 // Nothing is written until Save As: then the matching rebuild module writes a NEW file (rtf, hwpx, docx, pptx, pdf).
 // A click is matched to the nearest paragraph on the page; where there is no text at all a small hint says so.
 // Memory: the module's document model (bounded by its own limits) + one box per edited paragraph on screen. Huge files never get here.
-const MODS = { rtf: './rebuild/rtf/rtf-rebuild.mjs', hwp: './rebuild/hwp/hwp-rebuild.mjs', doc: './rebuild/doc/doc-rebuild.mjs', ppt: './rebuild/ppt/ppt-rebuild.mjs', pdf: './rebuild/pdf/pdf-rebuild.mjs' };
+const MODS = { rtf: './rebuild/rtf/rtf-rebuild.mjs', hwp: './rebuild/hwp/hwp-rebuild.mjs', doc: './rebuild/doc/doc-rebuild.mjs', ppt: './rebuild/ppt/ppt-rebuild.mjs', pdf: './rebuild/pdf/pdf-rebuild.mjs?v=215' };
 const WS = /[\s ​]/;
 const norm = s => String(s).replace(/[\s ​]+/g, '');
 const realAt = (text, n) => { let c = 0, i = 0; while (i < text.length && c < n) { if (!WS.test(text[i])) c++; i++; } return i; };
@@ -295,9 +295,9 @@ export async function rebuildEditor(ctx) {
   function askFont() {
     return new Promise(resolve => {
       const dlg = document.createElement('dialog'); dlg.style.cssText = 'max-width:min(92vw,460px);padding:14px 18px;font:14px system-ui,sans-serif';
-      const p = document.createElement('p'); p.textContent = 'Some of your text uses letters (for example Korean or Chinese) that need a font file to be saved in a PDF. Pick a font file from your computer (.ttf, .otf or .ttc), or continue and those letters will be saved as "?".';
+      const p = document.createElement('p'); p.textContent = 'Some new letters are not in this PDF\'s own font. You can choose a font file for them (optional: .ttf, .otf or .ttc).';
       const inp = Object.assign(document.createElement('input'), { type: 'file', accept: '.ttf,.otf,.ttc,font/*', hidden: true });
-      const pickBtn = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Choose a font file…' }), skip = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Continue without' });
+      const pickBtn = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Choose a font file…' }), skip = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Use the built-in font' });
       const row = document.createElement('p'); row.append(pickBtn, ' ', skip); dlg.append(p, inp, row); document.body.append(dlg);
       const done = v => { try { dlg.close(); } catch {} dlg.remove(); resolve(v); };
       pickBtn.onclick = () => inp.click(); skip.onclick = () => done(null);
@@ -313,14 +313,15 @@ export async function rebuildEditor(ctx) {
       syncModel(); onProgress?.(5);
       if (kind === 'pdf') {
         let opts = {};
-        if (model.needsFont) {
-          if (fontChoice === undefined) { let sys = null; try { sys = await mod.findSystemFont?.(); } catch {} fontChoice = sys || await askFont(); if (!fontChoice) ui.toast('Letters that need a font will be saved as "?".'); }
+        let miss = ''; try { miss = (await mod.checkFonts?.(model))?.missing || ''; } catch { miss = ''; }
+        if (miss) { // only letters the PDF's own fonts lack: optional, never blocks saving (the built-in font is used otherwise)
+          if (fontChoice === undefined) fontChoice = await askFont();
           if (fontChoice) opts.cjkFont = fontChoice;
         }
         try { opts.rasterize = mod.browserRasterizer?.(); } catch {}
         const r = await mod.save(model, { ...opts, onProgress: (n, total) => onProgress?.(5 + Math.round(n / total * 90)) });
         signal?.throwIfAborted(); await onChunk(r.blob);
-        if (r.warnings?.length) ui.toast(r.warnings[0]);
+        if (r.notice) ui.toast(r.notice); else if (r.warnings?.length) ui.toast(r.warnings[0]);
       } else if (mod.saveChunks) {
         for await (const c of mod.saveChunks(model, { signal })) { signal?.throwIfAborted(); await onChunk(c); }
       } else await onChunk(await mod.save(model));
