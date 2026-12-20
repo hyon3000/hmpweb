@@ -57,9 +57,9 @@
   dlg.innerHTML = '<div class="se-bar"><h2 id="se-title">Score editor</h2><span class="tool-stub se-dim">Loading the score editor…</span></div>';
   document.body.appendChild(dlg);
   let api = null, loading = null;
-  const load = () => loading ||= import('./visual-viewers/score/score-panel.mjs?v=205').then(m => (api = m.mountPanel(dlg)), e => { console.error('[score] panel failed', e); dlg.querySelector('.tool-stub').textContent = 'The score editor could not be loaded. Please reload the page.'; return null; });
+  const load = () => loading ||= import('./visual-viewers/score/score-panel.mjs?v=212').then(m => (api = m.mountPanel(dlg)), e => { console.error('[score] panel failed', e); dlg.querySelector('.tool-stub').textContent = 'The score editor could not be loaded. Please reload the page.'; return null; });
   globalThis.hmpScoreReady = new Promise(res => { globalThis.hmpScoreResolve = res; });
-  const openStand = async (items, opt) => { const { openStand: o } = await import('./visual-viewers/score/score-stand.mjs?v=205'); return o({ items: items || [], ...opt }); };
+  const openStand = async (items, opt) => { const { openStand: o } = await import('./visual-viewers/score/score-stand.mjs?v=212'); return o({ items: items || [], ...opt }); };
   document.getElementById('tool-score-stand')?.addEventListener('click', () => { for (const m of document.querySelectorAll('.menu')) m.open = false; openStand().catch(() => alert('The music stand could not be opened. Try again.')); });
   globalThis.hmpScoreEdit = { stand: openStand, isOpen: () => dlg.open && !!api, saveAs: () => api?.saveScore(), openFile: async f => { hmpTools.open('score-editor'); const a = await load(); return a?.openFile(f); }, state: () => api?.state, test: () => api?._test };
   globalThis.hmpTools?.register('score-editor', { open() { load().then(a => { a && globalThis.hmpScoreResolve?.(a); a?.onOpen(); }); }, close() { api?.onClose(); }, beforeClose: () => api ? api.confirmClose() : true });

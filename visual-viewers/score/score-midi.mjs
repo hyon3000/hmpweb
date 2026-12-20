@@ -7,8 +7,8 @@
 //   scoreToMidi(staves, measures, opts)         whole array in memory -> Uint8Array (kept for the editor)
 //   scoreToMidiBlob({staves, hdr, count, read, from, to, opts})   async, block reader -> { blob, index, seconds, measures }
 // Also here: noteList (round trip checks), playOrder (lazy repeat / jump order), locate (seconds -> measure).
-import { TPQ, WHOLE, BLOCK, parsePitch, midiOf, evTicks, playTicks, measureLen, resolveStates, expandJumps, keyAlters, clefInfo, ottavaSemis, staffInit, DYN_VEL } from './score-model.mjs?v=205';
-export { parseMidi, midiToScore } from './score-midi-import.mjs?v=205';
+import { TPQ, WHOLE, BLOCK, parsePitch, midiOf, evTicks, playTicks, measureLen, resolveStates, expandJumps, keyAlters, clefInfo, ottavaSemis, staffInit, DYN_VEL } from './score-model.mjs?v=212';
+export { parseMidi, midiToScore } from './score-midi-import.mjs?v=212';
 
 const vlq = n => { const b = [n & 127]; while ((n >>= 7)) b.unshift((n & 127) | 128); return b; };
 const u32 = n => [n >>> 24 & 255, n >>> 16 & 255, n >>> 8 & 255, n & 255];
@@ -91,7 +91,7 @@ export class MidiExporter {
     for (const o of S.ott) if (t >= o.from && t < o.to) n += ottavaSemis(o.n);
     return clamp(n, 0, 127);
   }
-  isMuted(s, e) { return !!(this.S[s].ps.mute || (this.anySolo && !this.staves[s].solo) || e?.ply?.mute); }
+  isMuted(s, e) { return !!(this.S[s].ps.mute || (this.anySolo && !this.staves[s].solo) || e?.ply?.mute || e?.hid === 2); }
   velAt(s, t) {
     const S = this.S[s], r = S.ramp; if (!r) return S.v;
     if (t >= r.t1) return r.v1; if (t <= r.t0) return r.v0;

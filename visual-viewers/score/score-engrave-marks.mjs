@@ -139,6 +139,7 @@ export const marksMixin = {
     // marks (text kinds, tempo, chord ...)
     for (const it of marks) {
       const e = it.e, x = posX(it.t) + (e.x ? e.x * sp : 0), yo = e.y ? -e.y * sp : 0;
+      if (C.opts?.hits) { const below = e.pos === 'b' || (e.k === 'x' && e.dyn && !e.txt) || e.t === 'dyn', w = Math.max(3, 1.5 + 0.7 * String(e.txt ?? e.dyn ?? e.v ?? e.t ?? '').length) * sp; (C.opts.hits.marks ||= []).push({ m: m.m, s, v: it.v, i: it.i, x: x - 0.3 * sp, w, y0: below ? bottom + 1.2 * sp + yo : top - 3.4 * sp + yo, y1: below ? bottom + 4.8 * sp + yo : top - 0.4 * sp + yo, key: m.m + ':' + s + ':' + it.v + ':' + it.i, t: it.t }); }
       if (e.k === 'x') {
         if (e.dyn && !e.txt) { this.drawDyn(g, x, below0 + yo, e.dyn); continue; }
         if (e.vis === 0) continue;

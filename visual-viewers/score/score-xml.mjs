@@ -29,18 +29,19 @@ export function* scoreToXml(hdr, staves, measures, opts = {}) {
         let pos = 0;
         const vnum = vi + 1;
         for (const e of voice) {
-          if (e.k === 'x') { if (e.txt) x += `<direction placement="${e.pos === 'b' ? 'below' : 'above'}"><direction-type><words>${esc(e.txt)}</words></direction-type></direction>\n`; continue; }
+          if (e.k === 'x') { if (e.txt && !e.hid) x += `<direction placement="${e.pos === 'b' ? 'below' : 'above'}"><direction-type><words>${esc(e.txt)}</words></direction-type></direction>\n`; continue; }
           if (e.dyn && DYN.has(e.dyn)) x += `<direction placement="below"><direction-type><dynamics><${e.dyn}/></dynamics></direction-type></direction>\n`;
           const dur = evTicks(e), type = TYPE[e.d] || 'quarter';
           const common = `${e.gr ? '' : `<duration>${dur}</duration>`}`;
           const tm = e.tp ? `<time-modification><actual-notes>${e.tp[0]}</actual-notes><normal-notes>${e.tp[1]}</normal-notes></time-modification>` : '';
           const dots = '<dot/>'.repeat(e.dt || 0);
-          if (e.k === 'r') { x += `<note>${e.full ? '<rest measure="yes"/>' : '<rest/>'}<duration>${dur}</duration><voice>${vnum}</voice>${e.full ? '' : `<type>${type}</type>`}${dots}${tm}</note>\n`; pos += dur; continue; }
+          if (e.k === 'r') { x += `<note${e.hid ? ' print-object="no"' : ''}>${e.full ? '<rest measure="yes"/>' : '<rest/>'}<duration>${dur}</duration><voice>${vnum}</voice>${e.full ? '' : `<type>${type}</type>`}${dots}${tm}</note>\n`; pos += dur; continue; }
           if (e.k !== 'n' && e.k !== 'c') continue;
+          if (e.hid === 2) { if (!e.gr) { x += `<note print-object="no"><rest/><duration>${dur}</duration><voice>${vnum}</voice><type>${type}</type>${dots}${tm}</note>\n`; pos += dur; } continue; } // hidden and silent: keeps the time, prints and plays nothing
           const ps = e.k === 'n' ? [e.p] : e.p;
           ps.forEach((pstr, k) => {
             const p = parsePitch(pstr);
-            let n = '<note>' + (e.gr ? '<grace' + (e.d >= 8 ? ' slash="yes"' : '') + '/>' : '') + (k ? '<chord/>' : '');
+            let n = '<note' + (e.hid ? ' print-object="no"' : '') + '>' + (e.gr ? '<grace' + (e.d >= 8 ? ' slash="yes"' : '') + '/>' : '') + (k ? '<chord/>' : '');
             n += `<pitch><step>${'CDEFGAB'[p.step]}</step>${p.alter ? `<alter>${p.alter}</alter>` : ''}<octave>${p.oct}</octave></pitch>${common}${e.tie ? '<tie type="start"/>' : ''}<voice>${vnum}</voice><type>${type}</type>${dots}${tm}`;
             if (e.dir) n += `<stem>${e.dir === 'u' ? 'up' : 'down'}</stem>`; else if (e.st) n += `<stem>${e.st === 'u' ? 'up' : 'down'}</stem>`;
             let nota = '';

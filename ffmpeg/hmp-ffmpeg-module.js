@@ -82,7 +82,7 @@ async function open(m) {
   await loadCore(m.core, m.coreURL);
   input = mountFile(m.file);
   // ffprobe writes JSON to a bounded temporary result, not a media copy.
-  run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration:stream=index,codec_type,codec_name,channels,sample_rate,duration,width,height,avg_frame_rate', '-of', 'json', '-o', '/probe.json', input]);
+  run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration:stream=index,codec_type,codec_name,channels,sample_rate,start_time,duration,width,height,avg_frame_rate', '-of', 'json', '-o', '/probe.json', input]);
   info = JSON.parse(ff.FS.readFile('/probe.json', { encoding: 'utf8' }));
   unlink('/probe.json');
   const tracks = info.streams.filter((s) => s.codec_type === 'audio');
@@ -114,7 +114,11 @@ function decode(m) {
   // reduce filter/codec startup artifacts at block boundaries.
   const lead = Math.min(start, Math.round(rate * 0.25)), at = (start - lead) / rate;
   filters.push('aresample=' + rate);
-  if (lead) filters.push('atrim=start_sample=' + lead);
+  // Optional {slice:{blob,trim}} (from the page's MP3 index): decode only this byte range of an MP3 stream; `trim` = output
+  // samples to drop from its start. FFmpeg then never scans the file up to the position.
+  const sl = m.slice && m.slice.blob ? m.slice : null;
+  const trim = sl ? Math.max(0, Math.round(sl.trim)) : lead;
+  if (trim) filters.push('atrim=start_sample=' + trim);
   filters.push('asetpts=PTS-STARTPTS');
   // Container millisecond seek granularity can return a few samples short. Pad only within declared duration.
   const declared = Number(audio.duration || info.format?.duration);
@@ -122,8 +126,15 @@ function decode(m) {
   if (gapPolicy === 'legacy-pad' && expected > 0) filters.push('apad=whole_len=' + expected);
   const path = '/block.f32';
   unlink(path);
+  let mounted = false;
   try {
-    run('exec', ['-hide_banner', '-v', 'error', ...(at > 0 ? ['-ss', String(at)] : []), '-i', input, '-map', '0:' + audio.index, '-vn', '-sn', '-dn', '-af', filters.join(','), '-ac', String(channels), '-ar', String(rate), '-t', String(count / rate), '-c:a', 'pcm_f32le', '-f', 'f32le', path]);
+    if (sl) {
+      try { ff.FS.unmount('/slice'); ff.FS.rmdir('/slice'); } catch {}
+      ff.FS.mkdir('/slice');
+      ff.FS.mount(ff.FS.filesystems.WORKERFS, { blobs: [{ name: 's.mp3', data: sl.blob }] }, '/slice');
+      mounted = true;
+    }
+    run('exec', ['-hide_banner', '-v', 'error', ...(at > 0 && !sl ? ['-ss', String(at)] : []), '-i', sl ? '/slice/s.mp3' : input, '-map', '0:' + audio.index, '-vn', '-sn', '-dn', '-af', filters.join(','), '-ac', String(channels), '-ar', String(rate), '-t', String(count / rate), '-c:a', 'pcm_f32le', '-f', 'f32le', path]);
     const raw = ff.FS.readFile(path);
     if (raw.byteLength % (4 * channels)) throw Error('Partial decoded PCM frame');
     const n = Math.min(count, Math.floor(raw.byteLength / (4 * channels)));
@@ -149,6 +160,7 @@ function decode(m) {
     post({ id: m.id, result: planes }, planes.map((p) => p.buffer));
   } finally {
     unlink(path);
+    if (mounted) { try { ff.FS.unmount('/slice'); ff.FS.rmdir('/slice'); } catch {} }
   }
 }
 

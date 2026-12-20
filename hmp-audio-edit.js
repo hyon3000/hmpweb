@@ -16,6 +16,7 @@
 #dlg-audio-editor select,#dlg-audio-editor input[type=number],#dlg-audio-editor input[type=text]{background:#2b303a;color:#eee;border:1px solid #556;border-radius:3px}
 #dlg-audio-editor [hidden]{display:none!important}
 #dlg-audio-editor canvas{position:static;inset:auto;flex:none;width:100%;height:260px;background:#0d0f12;display:block;touch-action:none;outline:none}
+#dlg-audio-editor .ae-plot{display:flex;flex:none}#dlg-audio-editor .ae-plot #ae-axis{width:46px;flex:none;cursor:ns-resize;height:260px}#dlg-audio-editor .ae-plot #ae-canvas{flex:1;min-width:0;width:auto}
 #dlg-audio-editor canvas:focus{box-shadow:0 0 0 2px #58f}
 #dlg-audio-editor details{background:#22262d;border-radius:4px;padding:4px 8px}
 #dlg-audio-editor summary{cursor:pointer;font-weight:600}
@@ -46,9 +47,9 @@
 <button id="ae-zin" title="+">Zoom in</button><button id="ae-zout" title="-">Zoom out</button><button id="ae-zfit">Show all</button><button id="ae-zsel">Zoom to selection</button><button id="ae-z1" title="Zoom until single samples are visible">Sample level</button>
 <label class="ae-dim">View <select id="ae-view"><option value="wave">Waveform</option><option value="wavedb">Waveform (dB scale)</option><option value="spec">Spectrogram (pitch view)</option></select></label>
 <span class="ae-dim" id="ae-pos"></span></div>
-<div class="ae-main"><canvas id="ae-canvas" tabindex="0" aria-label="Waveform. Drag to select. Arrow keys move, Shift+arrows select, plus and minus zoom."></canvas>
-<input id="ae-scroll" type="range" min="0" max="1000" value="0" aria-label="Scroll position" style="width:100%">
-<p class="ae-dim" id="ae-help">Drag on the wave to select a part. Click to place the cursor. Mouse wheel scrolls, Ctrl + wheel zooms. Keys (when the wave is focused): Space play, arrows move, Shift+arrows select, +/- zoom, Delete, Ctrl+X/C/V/Z/Y/A, M adds a marker.</p>
+<div class="ae-main"><div class="ae-plot"><canvas id="ae-axis" width="46" height="260" aria-label="Amplitude scale from -1 to 1. Wheel zooms the height, drag moves it, double-click resets."></canvas><canvas id="ae-canvas" tabindex="0" aria-label="Waveform. Drag to select. Arrow keys move, Shift+arrows select, plus and minus zoom."></canvas></div>
+<input id="ae-scroll" type="range" min="0" max="1000" value="0" aria-label="Scroll position" style="width:calc(100% - 46px);margin-left:46px">
+<p class="ae-dim" id="ae-help">Drag on the wave to select a part. Click to place the cursor. Wheel: zoom (time and height) - wheel on the left scale: height only - wheel on the time ruler: time only - Shift+wheel: scroll sideways - double-click the scale to reset. Keys (when the wave is focused): Space play, arrows move, Shift+arrows select, +/- zoom, Delete, Ctrl+X/C/V/Z/Y/A, M adds a marker.</p>
 <details open><summary>Effects</summary>
 <div class="ae-bar" style="background:none;padding:2px 0"><select id="ae-fx" aria-label="Effect"></select><button id="ae-preview" disabled>Preview</button><button id="ae-hear-orig" disabled>Hear original</button><button id="ae-fx-apply" disabled>Apply to selection</button><button id="ae-fx-learn" hidden disabled>Learn noise from selection</button><button id="ae-fx-chain" disabled>Add to chain</button><button id="ae-fx-cancel" hidden>Cancel</button><progress id="ae-prog" max="1" value="0" hidden></progress></div>
 <p class="ae-dim" id="ae-fx-desc"></p><div class="ae-params" id="ae-params"></div>
@@ -64,15 +65,15 @@
   const $ = id => dlg.querySelector('#' + id);
 
   // ---------------------------------------------------------------- state
-  const S = { regions: [], loop: null, chs: null, sr: 48000, name: 'audio', sel: [0, 0], selF: null, cursor: 0, start: 0, spp: 100, clip: null, markers: [], undo: [], redo: [], histBytes: 0, dirty: false, onApply: null, version: 0, peaks: null, peaksVer: -1, profile: null, chain: [], worker: null, play: null, chOn: [] };
-  let exprPanel = null;
+  const S = { regions: [], loop: null, chs: null, sr: 48000, name: 'audio', sel: [0, 0], selF: null, cursor: 0, start: 0, spp: 100, clip: null, markers: [], undo: [], redo: [], histBytes: 0, dirty: false, onApply: null, version: 0, peaks: null, peaksVer: -1, az: null, locked: false, profile: null, chain: [], worker: null, play: null, chOn: [] };
+  let exprPanel = null, OL = null, SP = null, spKey = '';
   const say = t => { $('ae-status').textContent = t; };
   const len = () => S.chs ? S.chs[0].length : 0;
   const fmtT = s => { s = Math.max(0, s); const m = Math.floor(s / 60); return m + ':' + (s - m * 60).toFixed(3).padStart(6, '0'); };
   const W = () => $('ae-canvas').clientWidth || 800;
 
   // ---------------------------------------------------------------- history
-  function pushUndo(rec) { S.undo.push(rec); S.histBytes += rec.bytes; S.redo.length = 0; while (S.histBytes > HISTORY_BYTES && S.undo.length > 1) S.histBytes -= S.undo.shift().bytes; S.dirty = true; }
+  function pushUndo(rec) { if (OL) rec.ops = OL.snapshot(); S.undo.push(rec); S.histBytes += rec.bytes; S.redo.length = 0; while (S.histBytes > HISTORY_BYTES && S.undo.length > 1) { S.histBytes -= S.undo.shift().bytes; OL?.trimmed(1); } S.dirty = true; }
   const bytesOf = chs => chs ? chs.reduce((a, x) => a + x.length * 4, 0) : 0;
   // Replace samples [a,b) of every channel by `data` (array of Float32Array); returns nothing. Records undo.
   function replaceRange(a, b, data, opts = {}) {
@@ -83,9 +84,11 @@
     { const sh = p => p >= b ? p + delta : p > a ? a : p; S.regions = S.regions.map(r => ({ ...r, start: sh(r.start), end: sh(r.end) })).filter(r => r.end > r.start); if (S.loop) { const x = sh(S.loop.start), y = sh(S.loop.end); S.loop = y > x ? { start: x, end: y } : null; } }
     pushUndo({ a, oldLen: b - a, old, newLen, markers: mk, regions: rg0, loop: lp0, bytes: bytesOf(old) + 1000, sel: opts.sel });
     S.version++;
+    if (OL) OL.record({ recipe: { t: 'edit', label: 'Edit', noReplay: true }, ...(opts.rec || {}), a: opts.rec?.a ?? a, b: opts.rec?.b ?? b, map: newLen !== b - a ? { at: a, removed: b - a, added: newLen } : null });
   }
   function wholeSnapshot(rec) { return rec; }
   function undoRedo(isUndo) {
+    if (isUndo && OL?.canUndoMark()) { void OL.undoMark(); return; }
     if (S.worker) cancelWorker();
     const from = isUndo ? S.undo : S.redo, to = isUndo ? S.redo : S.undo, rec = from.pop(); if (!rec) return;
     S.histBytes -= rec.bytes;
@@ -97,6 +100,7 @@
       const mk = S.markers, rg1 = S.regions, lp1 = S.loop; S.chs = out; S.markers = rec.markers; if (rec.regions) { S.regions = rec.regions; S.loop = rec.loop; }
       swap = { a, oldLen: rec.newLen, old: cur, newLen: rec.oldLen, markers: mk, regions: rg1, loop: lp1, bytes: bytesOf(cur) + 1000 };
     }
+    swap.ops = OL?.snapshot(); if (rec.ops) OL?.restore(rec.ops);
     to.push(swap); S.histBytes += swap.bytes; S.version++; S.dirty = true;
     S.sel = [0, 0]; S.cursor = Math.min(S.cursor, len()); refreshAll(); say(isUndo ? 'Undone.' : 'Redone.');
   }
@@ -120,6 +124,19 @@
     S.peaksVer = S.version;
   }
   const dbMap = v => { const a = Math.abs(v); if (a < 1e-6) return 0; const d = Math.max(0, (20 * Math.log10(a) + 60) / 60); return Math.sign(v) * d; };
+  function ampTicks(laneH, u0, u1) { const v0 = 2 * u0 - 1, v1 = 2 * u1 - 1, ppu = (laneH - 2) / (v1 - v0); let step = 1; for (const s of [1, .5, .25, .2, .1, .05, .025, .02, .01, .005, .0025, .002, .001]) { if (s * ppu >= 26) step = s; else break; } const out = [], k0 = Math.ceil(v0 / step - 1e-9), k1 = Math.floor(v1 / step + 1e-9); for (let k = k0; k <= k1; k++) out.push(Math.round(k * step * 1e6) / 1e6); return { out, step }; }
+  function drawAxis(h, rulerH, laneH, nch, view) {
+    const ax = $('ae-axis'), dpr = Math.min(2, devicePixelRatio || 1); if (ax.width !== 46 * dpr || ax.height !== h * dpr) { ax.width = 46 * dpr; ax.height = h * dpr; ax.style.height = h + 'px'; }
+    const g = ax.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#14171c'; g.fillRect(0, 0, 46, h); g.fillStyle = '#1a1d22'; g.fillRect(0, 0, 46, rulerH); if (view !== 'wave') return;
+    const [u0, u1] = S.az || [0, 1], LL = u1 - u0; g.font = '10px sans-serif'; g.textAlign = 'right';
+    for (let c = 0; c < nch; c++) {
+      const top = rulerH + c * laneH, yv = v => top + laneH - 2 - (((v + 1) / 2 - u0) / LL) * (laneH - 2), t = ampTicks(laneH, u0, u1), dec = (String(t.step).split('.')[1] || '').length;
+      g.fillStyle = '#10131a'; g.fillRect(0, top, 46, laneH - 1); g.save(); g.beginPath(); g.rect(0, top, 46, laneH - 1); g.clip();
+      for (const v of t.out) { const y = yv(v); g.fillStyle = '#7f90a8'; g.fillRect(40, y, 6, 1); g.fillStyle = v === 0 ? '#cde' : '#9ab'; g.fillText(v === 0 ? '0' : (v > 0 ? '' : '-') + Math.abs(v).toFixed(dec).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, ''), 37, Math.max(top + 9, Math.min(top + laneH - 3, y + 3.5))); }
+      g.restore(); if (S.az) { g.fillStyle = '#fc6'; g.fillText(Math.round(1 / LL * 10) / 10 + 'x', 37, top + laneH - 3); }
+    }
+    g.textAlign = 'left';
+  }
   let specCache = null;
   function draw() {
     const cv = $('ae-canvas'); if (!cv.isConnected || !dlg.open) return;
@@ -135,8 +152,9 @@
     for (let t = Math.ceil(x0 / S.sr / stp) * stp; t * S.sr < x0 + w * spp; t += stp) { const x = sx(t * S.sr); g.fillRect(x, 10, 1, 8); g.fillText(fmtT(t).replace(/0+$/, '').replace(/\.$/, ''), x + 3, 10); }
     if (view === 'spec') drawSpec(g, w, h, rulerH);
     else for (let c = 0; c < nch; c++) {
-      const top = rulerH + c * laneH, mid = top + laneH / 2, amp = laneH / 2 - 2, isDb = view === 'wavedb', f = v => isDb ? dbMap(v) : v;
-      g.fillStyle = S.chOn[c] === false ? '#15171b' : '#10131a'; g.fillRect(0, top, w, laneH - 1);
+      const isDb = view === 'wavedb', top = rulerH + c * laneH, [u0, u1] = isDb || !S.az ? [0, 1] : S.az, LL = u1 - u0, mid = isDb ? top + laneH / 2 : top + laneH - 2 - ((0.5 - u0) / LL) * (laneH - 2), amp = isDb ? laneH / 2 - 2 : (laneH - 2) / (2 * LL), f = v => isDb ? dbMap(v) : v;
+      g.fillStyle = S.chOn[c] === false ? '#15171b' : '#10131a'; g.fillRect(0, top, w, laneH - 1); g.save(); g.beginPath(); g.rect(0, top, w, laneH - 1); g.clip();
+      if (!isDb) { g.fillStyle = '#1c222c'; for (const tv of ampTicks(laneH, u0, u1).out) g.fillRect(0, mid - tv * amp, w, 1); }
       g.strokeStyle = '#2a3140'; g.beginPath(); g.moveTo(0, mid); g.lineTo(w, mid); g.stroke();
       if (isDb) { g.fillStyle = '#566'; g.font = '10px sans-serif'; for (const d of [0, -6, -12, -24, -48]) { const y = mid - ((d + 60) / 60) * amp; g.fillRect(0, y, w, 0.5); g.fillText(d + ' dB', 2, y - 1); } }
       g.strokeStyle = S.chOn[c] === false ? '#566' : '#58d68d'; g.fillStyle = g.strokeStyle;
@@ -147,9 +165,11 @@
         g.beginPath(); const a = Math.max(0, Math.floor(x0) - 1), b = Math.min(n - 1, Math.ceil(x0 + w * spp) + 1); for (let i = a; i <= b; i++) { const px = sx(i), py = mid - f(Math.max(-1, Math.min(1, x[i]))) * amp; i === a ? g.moveTo(px, py) : g.lineTo(px, py); } g.stroke();
         if (1 / spp >= 6) for (let i = a; i <= b; i++) { g.beginPath(); g.arc(sx(i), mid - f(Math.max(-1, Math.min(1, x[i]))) * amp, 2.5, 0, 7); g.fill(); }
       }
+      g.restore();
     }
     // selection, markers, cursor
     if (hasSel()) { g.fillStyle = 'rgba(90,140,255,.30)'; const a = sx(S.sel[0]), b = sx(S.sel[1]); g.fillRect(a, rulerH, b - a, h - rulerH); }
+    OL?.paint(g, sx, rulerH, h);
     if (S.selF && view === 'spec' && hasSel()) { g.strokeStyle = '#ff0'; const y = f => rulerH + (h - rulerH) * (1 - f / (S.sr / 2)); g.strokeRect(sx(S.sel[0]), y(S.selF[1]), sx(S.sel[1]) - sx(S.sel[0]), y(S.selF[0]) - y(S.selF[1])); }
     for (const r of S.regions) { g.fillStyle = 'rgba(255,170,0,.16)'; g.fillRect(sx(r.start), rulerH, sx(r.end) - sx(r.start), h - rulerH); g.fillStyle = '#fa0'; g.fillText(r.label, sx(r.start) + 3, rulerH + 22); }
     if (S.loop) { g.fillStyle = 'rgba(80,220,120,.18)'; g.fillRect(sx(S.loop.start), rulerH, sx(S.loop.end) - sx(S.loop.start), 6); }
@@ -158,6 +178,7 @@
     if (S.play) { g.fillStyle = '#f55'; g.fillRect(sx(S.play.at()), rulerH, 1.5, h - rulerH); }
     globalThis.HmpAudioEnv?.draw(g, envCtl);
     $('ae-pos').textContent = (hasSel() ? 'Selection ' + fmtT(S.sel[0] / S.sr) + ' – ' + fmtT(S.sel[1] / S.sr) + ' (' + fmtT((S.sel[1] - S.sel[0]) / S.sr) + ')' : 'Cursor ' + fmtT(S.cursor / S.sr)) + '  |  length ' + fmtT(n / S.sr) + '  |  ' + S.sr + ' Hz, ' + nch + ' ch' + (spp < 1 ? '  |  ' + (1 / spp).toFixed(0) + ' px per sample' : '');
+    drawAxis(h, rulerH, laneH, nch, view); if (SP) { const k = S.start + ',' + S.spp + ',' + S.version; if (k !== spKey) { spKey = k; SP.update(); } SP.paint(); }
     const sc = $('ae-scroll'); const maxStart = Math.max(0, n - w * spp); sc.disabled = maxStart <= 0; sc.value = maxStart > 0 ? Math.round(1000 * S.start / maxStart) : 0;
   }
   function drawSpec(g, w, h, top) {
@@ -183,7 +204,7 @@
 
   // ---------------------------------------------------------------- UI state
   function syncButtons() {
-    const has = !!S.chs, sel = has && hasSel(), busy = !!S.worker;
+    const has = !!S.chs, sel = has && hasSel(), busy = !!S.worker || S.locked;
     for (const id of ['ae-play', 'ae-all', 'ae-sil', 'ae-inssil', 'ae-save', 'ae-an-run', 'ae-mk-add', 'ae-preview', 'ae-fx-apply', 'ae-fx-chain', 'ae-fx-learn', 'ae-hear-orig']) $(id).disabled = !has || busy;
     for (const id of ['ae-cut', 'ae-copy', 'ae-del', 'ae-crop', 'ae-dup']) $(id).disabled = !sel || busy;
     $('ae-sil').disabled = !sel || busy;
@@ -204,7 +225,7 @@
   // ---------------------------------------------------------------- loading
   function load(chs, sr, name, opts = {}) {
     if (S.worker) cancelWorker();
-    stopPlay(); S.chs = chs; S.sr = sr; S.name = name || 'audio'; S.sel = [0, 0]; S.cursor = 0; S.start = 0; S.undo = []; S.redo = []; S.histBytes = 0; S.markers = opts.markers || []; S.regions = opts.regions || []; S.loop = opts.loop || null; S.dirty = false; S.version++; S.chOn = []; S.onApply = opts.onApply || null; S.spp = fitSpp(); specCache = null;
+    stopPlay(); S.chs = chs; S.sr = sr; S.name = name || 'audio'; S.sel = [0, 0]; S.cursor = 0; S.start = 0; S.undo = []; S.redo = []; S.histBytes = 0; S.az = null; OL?.reset(); S.markers = opts.markers || []; S.regions = opts.regions || []; S.loop = opts.loop || null; S.dirty = false; S.version++; S.chOn = []; S.onApply = opts.onApply || null; S.spp = fitSpp(); specCache = null;
     $('ae-title').textContent = 'Audio editor — ' + S.name; refreshAll(); say('Loaded ' + S.name + ': ' + fmtT(len() / sr) + ', ' + sr + ' Hz, ' + chs.length + ' channel(s).' + (S.onApply ? ' Note: this is the clip\'s original sound. When you press "Use in video editor", the new sound replaces the clip and its speed, pitch, volume curves and fades are kept (if the length changed, they are stretched in proportion).' : ''));
   }
   function wavRate(buf) { try { const v = new DataView(buf); if (v.getUint32(0) === 0x52494646 && v.getUint32(8) === 0x57415645) { let p = 12; while (p + 8 < v.byteLength) { if (v.getUint32(p) === 0x666d7420) return v.getUint32(p + 12, true); p += 8 + v.getUint32(p + 4, true) + (v.getUint32(p + 4, true) & 1); } } } catch { } return 0; }
@@ -253,8 +274,9 @@
   function cancelWorker() { if (S.worker) { const { w, rej } = S.worker; w.terminate(); S.worker = null; rej(Object.assign(new Error('Cancelled.'), { cancelled: true })); syncButtons(); } }
   const copyRange = (a, b, chIdx) => chIdx.map(i => S.chs[i].slice(a, b));
 
-  async function applyEffect(id, params, quiet) {
-    const whole = !!D.EFFECTS[id].wholeFile, [a, b] = whole ? [0, len()] : range(), idx = whole ? S.chs.map((_, i) => i) : activeChannels(), fx = D.EFFECTS[id];
+  async function applyEffect(id, params, quiet, ov) {
+    const whole = !!D.EFFECTS[id].wholeFile, [a, b] = ov ? [ov.a, ov.b] : whole ? [0, len()] : range(), idx = ov ? ov.idx : whole ? S.chs.map((_, i) => i) : activeChannels(), fx = D.EFFECTS[id];
+    const rc = { recipe: { t: 'effect', effect: id, params: { ...params }, run: (a2, b2) => applyEffect(id, params, true, { a: a2, b: b2, idx }) }, a, b, whole: whole || (ov ? !!ov.whole : !hasSel()), fixed: false };
     if (b - a < 2) { say('Select some sound first.'); return false; }
     say(fx.name + '…');
     const cps = copyRange(a, b, idx);
@@ -262,7 +284,7 @@
     try { r = await runWorker({ type: 'run', effect: id, params, sr: S.sr, chs: cps, profile: S.profile }, cps.map(x => x.buffer)); }
     catch (e) { say(e.cancelled ? 'Cancelled. Nothing was changed.' : e.message === 'busy' ? 'Please wait for the current effect.' : friendly(e.message)); return false; }
     if (r.noChange) { S.markers.push(...r.markers.map(m => ({ pos: a + m.pos, label: m.label }))); refreshAll(); say('Added ' + r.markers.length + ' marker(s).'); return true; }
-    if (r.whole) { if (idx.length !== S.chs.length && id !== 'toMono' && id !== 'toStereo') { } const full = id === 'resample' || id === 'toMono' || id === 'toStereo'; if (full) { const src = r; setWhole(id === 'resample' ? await resampleAll(params) : r.chs, r.sr || S.sr); S.sel = [0, 0]; refreshAll(); say(fx.name + ' done.'); return true; } }
+    if (r.whole) { if (idx.length !== S.chs.length && id !== 'toMono' && id !== 'toStereo') { } const full = id === 'resample' || id === 'toMono' || id === 'toStereo'; if (full) { const src = r; setWhole(id === 'resample' ? await resampleAll(params) : r.chs, r.sr || S.sr); OL?.record({ ...rc, whole: true, fixed: true, map: null }); S.sel = [0, 0]; refreshAll(); say(fx.name + ' done.'); return true; } }
     let data = r.chs; const n = b - a, tail = data[0].length - r.length;
     // same-length results for a channel subset are written into those channels only
     if (idx.length !== S.chs.length) {
@@ -271,8 +293,8 @@
     }
     if (tail > 0 && r.length === n) { // let the tail ring over what follows (mixed), extend if needed
       const end = Math.min(len(), b + tail), follow = S.chs.map(x => x.slice(b, end)), body = data.map((x, c) => { const o = new Float32Array(Math.max(x.length, n + follow[0].length)); o.set(x.subarray(0, x.length)); for (let i = 0; i < follow[c].length; i++) o[n + i] += follow[c][i]; if (x.length > n + follow[0].length) { } return o; });
-      replaceRange(a, end, body, {});
-    } else replaceRange(a, b, data, {});
+      replaceRange(a, end, body, { rec: { ...rc, whole: rc.whole } });
+    } else replaceRange(a, b, data, { rec: rc });
     if (r.length !== data[0].length && tail <= 0) S.sel = [a, a + data[0].length];
     refreshAll();
     say(fx.name + ' done' + (r.info?.bad ? ' (' + r.info.bad + ' invalid values were replaced by silence)' : '') + (r.info?.removed ? ' (removed ' + fmtT(r.info.removed / S.sr) + ' of silence in ' + r.info.regions + ' places)' : r.info?.repaired !== undefined ? ' (' + r.info.repaired + ' spots repaired)' : '') + '. Undo is available.');
@@ -358,21 +380,22 @@
   }
 
   // ---------------------------------------------------------------- editing commands
-  const need = () => !!S.chs && !S.worker;
+  const need = () => !!S.chs && !S.worker && !S.locked;
   function doCopy() { if (!need() || !hasSel()) return; S.clip = S.chs.map(x => x.slice(S.sel[0], S.sel[1])); syncButtons(); say('Copied ' + fmtT((S.sel[1] - S.sel[0]) / S.sr) + '.'); }
-  function doDelete() { if (!need() || !hasSel()) return; const [a, b] = S.sel; replaceRange(a, b, S.chs.map(() => new Float32Array(0))); S.sel = [0, 0]; S.cursor = a; refreshAll(); say('Deleted. Undo is available.'); }
-  function doCut() { if (!need() || !hasSel()) return; doCopy(); doDelete(); say('Cut. Undo is available.'); }
+  function doDelete(isCut) { if (!need() || !hasSel()) return; const [a, b] = S.sel; const del = (a2, b2) => { replaceRange(a2, b2, S.chs.map(() => new Float32Array(0)), { rec: { recipe: { t: isCut === true ? 'cut' : 'delete', run: del }, a: a2, b: b2 } }); return true; }; del(a, b); S.sel = [0, 0]; S.cursor = a; refreshAll(); say('Deleted. Undo is available.'); }
+  function doCut() { if (!need() || !hasSel()) return; doCopy(); doDelete(true); say('Cut. Undo is available.'); }
   function doPaste(mix) {
     if (!need() || !S.clip) return; const a = hasSel() ? S.sel[0] : S.cursor, b = hasSel() ? S.sel[1] : S.cursor, clip = S.clip, nc = S.chs.length;
     const data = S.chs.map((_, c) => clip[Math.min(c, clip.length - 1)]);
-    if (mix) { const end = Math.min(len(), a + clip[0].length), n = Math.max(end - a, 0); if (!n) { say('Nothing to mix at the end of the sound.'); return; } replaceRange(a, a + n, S.chs.map((x, c) => { const o = x.slice(a, a + n); for (let i = 0; i < n; i++) o[i] += data[c][i]; return o; })); S.sel = [a, a + n]; }
-    else { replaceRange(a, b, data); S.sel = [a, a + clip[0].length]; S.cursor = a; }
+    if (mix) { const end = Math.min(len(), a + clip[0].length), n = Math.max(end - a, 0); if (!n) { say('Nothing to mix at the end of the sound.'); return; } const mx = (a2, b2) => { replaceRange(a2, b2, S.chs.map((x, c) => { const o = x.slice(a2, b2); for (let i = 0; i < o.length; i++) o[i] += data[c][i]; return o; }), { rec: { recipe: { t: 'mixpaste', run: mx }, a: a2, b: b2 } }); return true; }; mx(a, a + n); S.sel = [a, a + n]; }
+    else { const pst = (a2, b2) => { replaceRange(a2, b2, data, { rec: { recipe: { t: 'paste', run: pst }, a: a2, b: b2 } }); return true; }; pst(a, b); S.sel = [a, a + clip[0].length]; S.cursor = a; }
     refreshAll(); say((mix ? 'Mixed in' : 'Pasted') + '. Undo is available.');
   }
-  function doCrop() { if (!need() || !hasSel()) return; const [a, b] = S.sel, L = len(); pushUndo({ whole: true, chs: S.chs, sr: S.sr, markers: S.markers.map(m => ({ ...m })), regions: S.regions.map(r => ({ ...r })), loop: S.loop ? { ...S.loop } : null, bytes: bytesOf(S.chs) }); S.chs = S.chs.map(x => x.slice(a, b)); S.markers = S.markers.filter(m => m.pos >= a && m.pos < b).map(m => ({ ...m, pos: m.pos - a })); S.regions = S.regions.filter(r => r.start >= a && r.end <= b).map(r => ({ ...r, start: r.start - a, end: r.end - a })); if (S.loop && !(S.loop.start >= a && S.loop.end <= b)) S.loop = null; else if (S.loop) S.loop = { start: S.loop.start - a, end: S.loop.end - a }; S.version++; S.sel = [0, 0]; S.cursor = 0; S.start = 0; S.spp = fitSpp(); refreshAll(); say('Kept only the selection. Undo is available.'); }
-  function doDup() { if (!need() || !hasSel()) return; const [a, b] = S.sel; replaceRange(b, b, S.chs.map(x => x.slice(a, b))); S.sel = [b, b + (b - a)]; refreshAll(); say('Duplicated.'); }
-  function doSilence() { if (!need() || !hasSel()) return; const [a, b] = S.sel; replaceRange(a, b, S.chs.map(x => new Float32Array(b - a))); refreshAll(); say('Selection silenced.'); }
-  function doInsSil() { if (!need()) return; const n = Math.round(Math.min(600, Math.max(0.01, Number($('ae-silen').value) || 1)) * S.sr), a = hasSel() ? S.sel[0] : S.cursor; replaceRange(a, a, S.chs.map(() => new Float32Array(n))); S.sel = [a, a + n]; refreshAll(); say('Inserted ' + fmtT(n / S.sr) + ' of silence.'); }
+  function doCrop() { if (!need() || !hasSel()) return; cropTo(S.sel[0], S.sel[1]); }
+  function cropTo(a, b) { const L = len(); pushUndo({ whole: true, chs: S.chs, sr: S.sr, markers: S.markers.map(m => ({ ...m })), regions: S.regions.map(r => ({ ...r })), loop: S.loop ? { ...S.loop } : null, bytes: bytesOf(S.chs) }); S.chs = S.chs.map(x => x.slice(a, b)); S.markers = S.markers.filter(m => m.pos >= a && m.pos < b).map(m => ({ ...m, pos: m.pos - a })); S.regions = S.regions.filter(r => r.start >= a && r.end <= b).map(r => ({ ...r, start: r.start - a, end: r.end - a })); if (S.loop && !(S.loop.start >= a && S.loop.end <= b)) S.loop = null; else if (S.loop) S.loop = { start: S.loop.start - a, end: S.loop.end - a }; S.version++; OL?.record({ recipe: { t: 'crop', run: (a2, b2) => { cropTo(a2, b2); return true; } }, a, b, map: { crop: [a, b] } }); S.sel = [0, 0]; S.cursor = 0; S.start = 0; S.spp = fitSpp(); refreshAll(); say('Kept only the selection. Undo is available.'); }
+  function doDup() { if (!need() || !hasSel()) return; const [a, b] = S.sel; const dup = (a2, b2) => { replaceRange(b2, b2, S.chs.map(x => x.slice(a2, b2)), { rec: { recipe: { t: 'duplicate', run: dup }, a: a2, b: b2 } }); return true; }; dup(a, b); S.sel = [b, b + (b - a)]; refreshAll(); say('Duplicated.'); }
+  function doSilence() { if (!need() || !hasSel()) return; const [a, b] = S.sel; const sil = (a2, b2) => { replaceRange(a2, b2, S.chs.map(() => new Float32Array(b2 - a2)), { rec: { recipe: { t: 'silence', run: sil }, a: a2, b: b2 } }); return true; }; sil(a, b); refreshAll(); say('Selection silenced.'); }
+  function doInsSil() { if (!need()) return; const n = Math.round(Math.min(600, Math.max(0.01, Number($('ae-silen').value) || 1)) * S.sr), a = hasSel() ? S.sel[0] : S.cursor; const ins = (a2) => { replaceRange(a2, a2, S.chs.map(() => new Float32Array(n)), { rec: { recipe: { t: 'insertSilence', n, run: ins }, a: a2, b: a2 } }); return true; }; ins(a); S.sel = [a, a + n]; refreshAll(); say('Inserted ' + fmtT(n / S.sr) + ' of silence.'); }
 
   // ---------------------------------------------------------------- events
   const cv = $('ae-canvas'); let drag = null;
@@ -388,7 +411,18 @@
     draw(); syncButtons();
   });
   cv.addEventListener('pointerup', () => { drag = null; if (curId === 'spectralEdit' && S.selF) showFx('spectralEdit'); syncButtons(); });
-  cv.addEventListener('wheel', e => { if (!S.chs) return; e.preventDefault(); const r = cv.getBoundingClientRect(); if (e.ctrlKey || e.metaKey) zoomAt(e.deltaY < 0 ? 0.7 : 1 / 0.7, S.start + (e.clientX - r.left) * S.spp); else { S.start += Math.sign(e.deltaY || e.deltaX) * W() * S.spp * 0.15; clampView(); draw(); } }, { passive: false });
+  const ampAt = (y, z) => { if ($('ae-view').value !== 'wave') return; const ch = cv.clientHeight || 260, laneH = (ch - 18) / S.chs.length, k = Math.max(0, Math.min(S.chs.length - 1, Math.floor((y - 18) / laneH))), frac = Math.max(0, Math.min(1, 1 - (y - 18 - k * laneH) / laneH)), [u0, u1] = S.az || [0, 1], L = u1 - u0, us = u0 + frac * L, nL = Math.max(1 / 64, Math.min(1, L / z)); let a = us - frac * nL, b = a + nL; if (a < 0) { b -= a; a = 0; } if (b > 1) { a = Math.max(0, a - (b - 1)); b = 1; } S.az = (a < 1e-6 && b > 1 - 1e-6) ? null : [a, b]; };
+  const wheelDy = e => { let dy = e.deltaY; if (!dy && e.shiftKey) dy = e.deltaX; if (e.deltaMode === 1) dy *= 40; else if (e.deltaMode === 2) dy *= 400; return dy; };
+  // same convention as the mp3 viewer: wheel on the picture zooms time and height at the pointer, on the left scale only height, on the ruler only time; Shift+wheel scrolls sideways
+  cv.addEventListener('wheel', e => { e.preventDefault(); if (!S.chs) return; const dy = wheelDy(e); if (!dy) return; const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    if (e.shiftKey) { S.start += Math.sign(dy) * W() * S.spp * 0.15; clampView(); draw(); return; }
+    const z = Math.exp(-Math.max(-300, Math.min(300, dy)) * .0016); if (y >= 18) ampAt(y, z); zoomAt(1 / z, S.start + x * S.spp); }, { passive: false });
+  { const ax = $('ae-axis'); let dr = null;
+    ax.addEventListener('wheel', e => { e.preventDefault(); if (!S.chs) return; const dy = wheelDy(e); if (!dy) return; const r = ax.getBoundingClientRect(); ampAt(Math.max(18, e.clientY - r.top), Math.exp(-Math.max(-300, Math.min(300, dy)) * .0016)); draw(); }, { passive: false });
+    ax.addEventListener('dblclick', () => { S.az = null; draw(); });
+    ax.addEventListener('pointerdown', e => { if (S.az) { dr = { y: e.clientY, az: [...S.az] }; try { ax.setPointerCapture(e.pointerId); } catch { } } });
+    ax.addEventListener('pointermove', e => { if (!dr) return; const ch = cv.clientHeight || 260, L = dr.az[1] - dr.az[0], d = (e.clientY - dr.y) / ((ch - 18) / S.chs.length) * L; let a = dr.az[0] + d, b = a + L; if (a < 0) { a = 0; b = L; } if (b > 1) { b = 1; a = 1 - L; } S.az = [a, b]; draw(); });
+    ax.addEventListener('pointerup', () => { dr = null; }); }
   $('ae-scroll').oninput = e => { const maxStart = Math.max(0, len() - W() * S.spp); S.start = maxStart * e.target.value / 1000; draw(); };
   cv.addEventListener('keydown', e => {
     if (!S.chs) return; const k = e.key, ctrl = e.ctrlKey || e.metaKey; let used = true;
@@ -440,7 +474,7 @@
   function showGen() { genKind = $('ae-gen-kind').value; genVals = D.defaultsOf(genKind); paramControls($('ae-gen-params'), D.GENERATORS[genKind].params, genVals, () => { }); }
   $('ae-gen-kind').append(new Option('Expression… (make sound from a formula)', '__expr'));
   $('ae-gen-kind').onchange = () => { if ($('ae-gen-kind').value === '__expr') { $('ae-gen-kind').value = genKind; exprPanel?.focus('gen'); return; } showGen(); }; showGen();
-  $('ae-gen-go').onclick = () => { const data = D.generate(genKind, S.sr || 48000, genVals, D.rng(Date.now() & 0xffff)); if (!S.chs) { load([data[0]], 48000, 'generated'); return; } const a = hasSel() ? S.sel[1] : S.cursor; replaceRange(a, a, S.chs.map((_, c) => data[Math.min(c, data.length - 1)])); S.sel = [a, a + data[0].length]; refreshAll(); say('Inserted ' + D.GENERATORS[genKind].name + '.'); };
+  $('ae-gen-go').onclick = () => { const data = D.generate(genKind, S.sr || 48000, genVals, D.rng(Date.now() & 0xffff)); if (!S.chs) { load([data[0]], 48000, 'generated'); return; } const a = hasSel() ? S.sel[1] : S.cursor; const gen = (a2) => { replaceRange(a2, a2, S.chs.map((_, c) => data[Math.min(c, data.length - 1)]), { rec: { recipe: { t: 'generate', n: data[0].length, run: gen }, a: a2, b: a2 + data[0].length } }); return true; }; gen(a); S.sel = [a, a + data[0].length]; refreshAll(); say('Inserted ' + D.GENERATORS[genKind].name + '.'); };
   // batch
   $('ae-batch-files').onchange = async e => {
     const files = [...e.target.files]; e.target.value = ''; if (!files.length || !S.chain.length) { say('Add effects to the chain first.'); return; } const out = $('ae-batch-out'); out.textContent = '';
@@ -480,7 +514,7 @@
         let data = r.chs;
         if (noDoc) { load(data, sr, 'generated'); say('Made ' + fmtT(n / sr) + ' of sound from the formula.'); return { ok: true, bad: r.bad }; }
         if (j.place === 'mix') data = S.chs.map((x, c) => { const o = x.slice(a, b), g = data[c]; for (let i = 0; i < o.length; i++) o[i] += g[i]; return o; });
-        replaceRange(a, b, data); S.sel = [a, a + data[0].length]; S.cursor = a; refreshAll();
+        { const mixed = j.place === 'mix', raw = r.chs, gx = (a2, b2) => { replaceRange(a2, b2, mixed ? S.chs.map((x, c) => { const o = x.slice(a2, b2), g = raw[c]; for (let i = 0; i < o.length; i++) o[i] += g[i]; return o; }) : raw, { rec: { recipe: { t: 'generate', n: raw[0].length, run: gx }, a: a2, b: mixed || j.place === 'replace' ? b2 : a2 + raw[0].length } }); return true; }; gx(a, b); } S.sel = [a, a + data[0].length]; S.cursor = a; refreshAll();
         say((j.place === 'mix' ? 'Mixed in ' : j.place === 'replace' ? 'Replaced with ' : 'Inserted ') + fmtT(n / sr) + ' of sound from the formula' + (r.bad ? ' (' + r.bad + ' invalid values were replaced by silence)' : '') + '. Undo is available.');
         return { ok: true, bad: r.bad };
       },
@@ -504,4 +538,14 @@
   };
   function load0() { }
   void load0;
+  if (globalThis.HmpAudioOpLog) {
+    OL = globalThis.HmpAudioOpLog.attach({
+      dlg, mainSel: '.ae-main', sr: () => S.sr, say, depth: () => S.undo.length, frames: () => len(), busy: () => !!S.worker || S.locked, draw, refresh: () => refreshAll(),
+      getMarks: () => ({ markers: S.markers, regions: S.regions, loop: S.loop }), setMarks: m => { S.markers = m.markers; S.regions = m.regions; S.loop = m.loop; draw(); },
+      lock: b => { S.locked = b; syncButtons(); },
+      async rollbackTo(d) { while (S.undo.length > d) undoRedo(true); },
+      async replay(op, a, b) { OL.lastRec = null; let ok = false; try { ok = await op.recipe.run(a, b); } catch (e) { say(friendly(e.message || '')); } if (!ok) return null; return { map: OL.lastRec ? OL.lastRec.map : null }; },
+    });
+    if (globalThis.HmpAudioSpec) SP = globalThis.HmpAudioSpec.attach({ dlg, grid: OL.wrap, sr: () => S.sr, view: () => ({ start: S.start, spp: S.spp, w: W() }), frames: () => len(), read: async (a, n) => S.chs.map(x => x.subarray(a, a + n)), sel: () => S.sel, cursor: () => S.cursor, playAt: () => S.play?.at?.() ?? null, highlight: () => OL.highlight(), relayout: () => { dock(); draw(); } });
+  }
 })();

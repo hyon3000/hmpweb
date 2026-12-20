@@ -2,7 +2,8 @@
 // Small scores live entirely in the overlay (one resident piece). Huge scores keep the file read-only on disk: only the
 // measures the user touched (and a small window around the cursor) are resident, everything else is read from the file on demand.
 // Positions are logical measure indices; `m` is derived from the position and never stored by the editor.
-import { BLOCK, resolveStates } from './score-model.mjs?v=205';
+import { BLOCK, resolveStates } from './score-model.mjs?v=212';
+import { remapMeasure } from './score-staves.mjs?v=212';
 
 export const nres = i => Object.assign(new Error('measure ' + i + ' is not loaded yet'), { nres: true, m: i });
 // Patch applied to a base measure (used to carry key/time/tempo/clef changes into later keyframes without loading them).
@@ -34,7 +35,7 @@ export function kfPos(pieces, starts, i) {
 export class ScoreStore {
   // opts: hdr, staves, measures (array, memory mode) or base {count, readBase(a,b) -> fresh measures, firstOf(b0,b1) -> first measures of blocks}
   constructor(o) {
-    this.hdr = o.hdr; this.staves = o.staves; this.base = o.base || null; this.rev = 0; this.pid = 0; this.bfx = new Map(); this.bfxVer = 0; this.pieces = []; this.huge = !!o.base; this.xf = false;
+    this.hdr = o.hdr; this.staves = o.staves; this.base = o.base || null; this.rev = 0; this.pid = 0; this.bfx = new Map(); this.bfxVer = 0; this.pieces = []; this.huge = !!o.base; this.xf = false; this.sx = null; this.sxn = null;
     if (this.base) this.pieces.push({ b: 0, n: this.base.count });
     else this.pieces.push(this._res(o.measures, -1));
     this._ix();
@@ -88,7 +89,7 @@ export class ScoreStore {
     }
     for (const [lo, hi, bb] of jobs) {
       const ms = await this.base.readBase(bb, bb + (hi - lo)); if (ms.length !== hi - lo) throw new Error('short read');
-      for (let k = 0; k < ms.length; k++) { const fx = this.bfx.get(bb + k); if (fx) ms[k] = applyFx(ms[k], fx); }
+      for (let k = 0; k < ms.length; k++) { if (this.sx) ms[k] = remapMeasure(ms[k], this.sx); const fx = this.bfx.get(bb + k); if (fx) ms[k] = applyFx(ms[k], fx); }
       // the structure may not have changed (edits run one at a time), but check before swapping
       const pi = locate(this.pieces, this.starts, lo), p = this.pieces[pi];
       if (p.ms || p.b + (lo - this.starts[pi]) !== bb || this.starts[pi] + p.n < hi) continue;
@@ -96,6 +97,8 @@ export class ScoreStore {
       this.pieces.splice(s, 1, this._res(ms, bb, false)); this._ix();
     }
   }
+  // After the staff layout changed (undo/redo): measures loaded or edited later are plain file content in the other layout, so forget them (except `keep`, restored from history); they are re-read lazily.
+  dropDirty(keep) { for (const p of this.pieces) if (p.ms && p.b0 >= 0) { for (const k of [...p.dirty]) if (!keep.has(this.starts[this.pieces.indexOf(p)] + k)) p.dirty.delete(k); p.ver = ++this.rev; } }
   // Drop clean resident measures outside the window [wa,wb) (they can be re-read from the file). Dirty and new ones stay.
   compact(wa, wb) {
     if (!this.base) return; const out = [];
@@ -127,7 +130,7 @@ export class ScoreStore {
         k = e;
       }
     }
-    return { count: this.count, pieces, objs, ids, hdr: this.hdr, staves: this.staves, bfx: [...this.bfx], bfxVer: this.bfxVer, xf: this.xf };
+    return { count: this.count, pieces, objs, ids, hdr: this.hdr, staves: this.staves, bfx: [...this.bfx], bfxVer: this.bfxVer, xf: this.xf, sx: this.sx };
   }
   // "Set `attr` to V1 from logical position `pos` on, until the next explicit change". `pos` itself was just set by the caller.
   // Carries into later base measures lazily: only keyframes that merely carried the old value V0 are patched.
@@ -147,7 +150,7 @@ export class ScoreStore {
         while (b0 * BLOCK < hi) {
           const e = Math.min(b0 + 256, Math.ceil(hi / BLOCK)), firsts = await this.base.firstOf(b0, e);
           for (let k = 0; k < firsts.length; k++) {
-            const idx = (b0 + k) * BLOCK, m = applyFx(firsts[k], this.bfx.get(idx)), v = val(m);
+            const idx = (b0 + k) * BLOCK, m = applyFx(this.sx ? remapMeasure(firsts[k], this.sx) : firsts[k], this.bfx.get(idx)), v = val(m);
             if (v === undefined || same(v, V0)) this._fx(idx, attr, V1, sub); else return;
           }
           b0 = e;

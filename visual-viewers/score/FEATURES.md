@@ -30,7 +30,7 @@ Converter coverage (nwctxt and MusicXML read/write) is checked by `vendor/score-
 |---|---|---|---|---|---|---|---|---|
 | B01 | Staff name, abbreviation, label | NWC AddStaff | y | y | y | y | - | engrave/editor |
 | B02 | Visible / hidden staff, hide empty staves, boundary top/bottom, staff size | NWC StaffProperties | y | y | y | y | - | engrave |
-| B03 | Staff style: standard, upper, lower (grand staff), layer, group, colour | NWC StaffProperties | y | y | p | y | - | engrave/editor |
+| B03 | Staff style: standard, upper, lower (grand staff), layer, group, colour; overlay groups (`ovg`) and hidden objects (`hid`) | NWC StaffProperties | y | y | p | y | - | engrave/editor |
 | B04 | Staff lines count (1-6+), ending bar style | NWC; MusicXML | y | y | y | y | - | engrave |
 | B05 | Instrument: name, GM program, bank, port, channel, volume, pan, reverb, chorus, mute, solo | NWC StaffInstrument; Maestro | y | y | - | y | p | midi/editor |
 | B06 | Dynamic velocity table (ppp..fff) per staff | NWC DynVel | y | y | - | y | n | midi |

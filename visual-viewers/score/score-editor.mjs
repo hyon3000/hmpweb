@@ -1,8 +1,8 @@
 // Score editing operations (no DOM): cursor, selection, entry, generic event/property editing, spans, voices, measures, staves,
 // clipboard and bounded undo/redo that works on any kind of data. Works on a ScoreStore, so scores of any size can be edited
 // (only the measures around the cursor and the ones the user changed are held in memory). MIT.
-import { STEPS, parsePitch, pitchStr, midiOf, diaOf, evTicks, voiceTicks, capacity, keyAlters, newMeasure, defaultStaff, cloneJSON, emptyScore, spellMidi, splitLength, measureLen, resolveStates, KINDS, ARTICS, HEADS, TPQ, WHOLE, beatTicks } from './score-model.mjs?v=205';
-import { ScoreStore, kfPos, nres } from './score-store.mjs?v=205';
+import { STEPS, parsePitch, pitchStr, midiOf, diaOf, evTicks, voiceTicks, capacity, keyAlters, newMeasure, defaultStaff, cloneJSON, emptyScore, spellMidi, splitLength, measureLen, resolveStates, KINDS, ARTICS, HEADS, TPQ, WHOLE, beatTicks } from './score-model.mjs?v=212';
+import { ScoreStore, kfPos, nres } from './score-store.mjs?v=212';
 
 export const MAX_EDIT_MEASURES = Infinity;       // kept for older callers: there is no size limit any more
 const HIST_MAX = 150, HIST_BYTES = 24e6;
@@ -35,7 +35,7 @@ export class ScoreEditor {
     await st.ensure(lo, hi); st.compact(Math.min(lo, k), hi);
   }
   // ---------------- history. Entries hold, per changed measure, the JSON of its previous content (diffs, bounded by HIST_BYTES).
-  _begin(meta, bfx) { return { ops: [], cur: { ...this.cur }, meta: meta ? JSON.stringify({ hdr: this.store.hdr, staves: this.store.staves }) : null, bfx: bfx ? JSON.stringify([...this.store.bfx]) : null, touched: new Set() }; }
+  _begin(meta, bfx) { return { ops: [], cur: { ...this.cur }, meta: meta ? JSON.stringify({ hdr: this.store.hdr, staves: this.store.staves, sx: this.store.sx }) : null, bfx: bfx ? JSON.stringify([...this.store.bfx]) : null, touched: new Set() }; }
   touch(i) {
     const tx = this._tx; const m = this.store.at(i);
     if (tx && !tx.touched.has(i)) { tx.ops.push({ at: i, del: [JSON.stringify(m)], ins: 1 }); tx.touched.add(i); }
@@ -67,7 +67,7 @@ export class ScoreEditor {
     this._tx = null; this._commit(tx); this._fire();
   }
   _fire() { this.onChange?.(); }
-  _restoreMeta(t) { const o = JSON.parse(t), h = this.store.hdr; for (const k of Object.keys(h)) delete h[k]; Object.assign(h, o.hdr); this.store.staves.splice(0, this.store.staves.length, ...o.staves); this.store.rev++; this.store.bfxVer++; }
+  _restoreMeta(t) { const o = JSON.parse(t), h = this.store.hdr; for (const k of Object.keys(h)) delete h[k]; Object.assign(h, o.hdr); if (o.sx !== undefined && (o.sx || this.store.sx)) { this.store.sx = o.sx; this.store.xf = !!o.sx; if (this._keep) this.store.dropDirty(this._keep); this.store.compact(0, 0); } this.store.staves.splice(0, this.store.staves.length, ...o.staves); this.store.rev++; this.store.bfxVer++; }
   _restoreBfx(t) { this.store.bfx = new Map(JSON.parse(t)); this.store.bfxVer++; this.store.rev++; }
   // apply the ops of an entry in reverse; returns the entry that undoes it
   _undoOps(e) {
@@ -81,8 +81,9 @@ export class ScoreEditor {
     return inv;
   }
   _revert(from, to) {
+    const pk = from[from.length - 1]; if (pk) for (const op of pk.ops) for (let k = 0; k < op.ins; k++) if (!this.store.has(op.at + k)) throw nres(op.at + k); // history may refer to measures that were forgotten: ask the caller to load them first
     const e = from.pop(); if (!e) return false;
-    const inv = this._undoOps(e); inv.meta = e.meta ? JSON.stringify({ hdr: this.store.hdr, staves: this.store.staves }) : null; inv.bfx = e.bfx ? JSON.stringify([...this.store.bfx]) : null;
+    const inv = this._undoOps(e); this._keep = e.meta ? new Set(e.ops.map(o => o.at)) : null; inv.meta = e.meta ? JSON.stringify({ hdr: this.store.hdr, staves: this.store.staves, sx: this.store.sx }) : null; inv.bfx = e.bfx ? JSON.stringify([...this.store.bfx]) : null;
     if (e.meta) this._restoreMeta(e.meta); if (e.bfx) this._restoreBfx(e.bfx);
     this.bytes -= this._size(e); to.push(inv); if (to === this.undoS) this.bytes += this._size(inv);
     this.cur = { ...e.cur }; this.sel.clear(); this.dirty = true; this.store.rev++; this._fire(); return true;
@@ -291,6 +292,27 @@ export class ScoreEditor {
   // ---------------- clipboard
   copy() { const refs = this._refs(); this.clip = refs.map(r => cloneJSON(this.eventAt(r))); return this.clip.length; }
   cut() { const n = this.copy(); if (n) this.deleteSelection(); return n; }
+  // Block copy keeps staff, voice, measure and timing relations of the selected objects (plain data, safe to put on the system clipboard).
+  copyBlock() {
+    const refs = this._refs(); if (!refs.length) return null; const m0 = Math.min(...refs.map(r => r[0])), s0 = Math.min(...refs.map(r => r[1])), v0 = Math.min(...refs.map(r => r[2])), gs = new Map();
+    for (const r of refs) { const k = r[0] + ':' + r[1] + ':' + r[2]; let g = gs.get(k); if (!g) gs.set(k, g = { dm: r[0] - m0, ds: r[1] - s0, dv: r[2] - v0, t: this.tickOf(r[0], r[1], r[2], r[3]), ev: [] }); g.ev.push(cloneJSON(this.eventAt(r))); }
+    this.clip = refs.map(r => cloneJSON(this.eventAt(r))); return { v: 1, g: [...gs.values()] };
+  }
+  // Paste a block at the cursor (one undo step). Staves/measures that do not exist are skipped. Overflow uses the usual bar reflow.
+  pasteBlock(blk) {
+    const gs = blk && Array.isArray(blk.g) ? blk.g : null; if (!gs || !gs.length) return { n: 0, skipped: 0 }; const c = this.cur;
+    const ok = gs.filter(g => c.m + g.dm < this.count && this.staves[c.s + g.ds] && c.v + g.dv < 8 && Array.isArray(g.ev)), skipped = gs.length - ok.length; if (!ok.length) return { n: 0, skipped };
+    const t0 = Math.min(...ok.filter(g => g.dm === 0).map(g => g.t), Infinity), T0 = Number.isFinite(t0) ? t0 : 0, tc = this.tickOf(c.m, c.s, c.v, c.i), touch = new Set(); let n = 0, first = null;
+    for (const g of ok) { touch.add(c.m + g.dm); touch.add(Math.min(this.count - 1, c.m + g.dm + 1)); }
+    this.edit([...touch], () => {
+      for (const g of ok) {
+        const m = c.m + g.dm, s = c.s + g.ds, v = c.v + g.dv, vv = this.voice(m, s, v), want = g.dm === 0 ? tc + (g.t - T0) : g.t; let t = 0, i = 0; while (i < vv.length && t < want) { t += evTicks(vv[i]); i++; }
+        vv.splice(i, 0, ...cloneJSON(g.ev)); n += g.ev.length; if (!first) first = { m, s, v, i: i + g.ev.length }; this._reflow({ m, s, v, i });
+      }
+      if (first) this.cur = first;
+    });
+    return { n, skipped };
+  }
   paste() {
     if (!this.clip.length) return 0; const c = this.cur;
     this.edit([c.m, Math.min(this.count - 1, c.m + 1)], () => {

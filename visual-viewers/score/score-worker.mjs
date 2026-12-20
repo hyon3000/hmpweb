@@ -3,11 +3,20 @@
 import { BLOCK, pageOf } from './score-model.mjs';
 import { Engraver, SvgCtx, resolveStatesX } from './score-engrave.mjs';
 import { FileSource, MemSource, OverlaySource, writeOut } from './score-source.mjs';
+import { viewPlan, viewMeasures, cursorToView, selToView, hitsToReal, clearViewCache } from './score-staves.mjs';
 
 let canvas = null, g = null, src = null, fontBytes = null, fontOK = false;
 const eng = new Engraver({ sp: 8 });
 const layouts = new Map();
-const view = { concert: null, part: null, mmr: true, inv: false };
+const view = { concert: null, part: null, mmr: true, inv: false, fold: true, showHidden: false };
+// staff groups drawn overlaid + hidden objects (score-staves.mjs): the real staff/voice numbers are translated at the worker border
+let vSrc = null, vVer = -1, vKey = '';
+async function withView(d, fn) {
+  if (d.view) Object.assign(view, d.view);
+  if (vSrc !== src || vVer !== src.version || vKey !== viewKey()) { clearViewCache(); vSrc = src; vVer = src.version; vKey = viewKey(); }
+  const pl = viewPlan(staffList(), src.hdr, view), q = pl.fold ? { ...d, sel: selToView(d.sel, pl), cursor: cursorToView(d.cursor, pl) } : d;
+  const res = await fn(q); hitsToReal(res.hits, pl, d.cursor); return res;
+}
 let pickOffset = 0, pageStarts = null, pageKey = '';
 
 async function loadFont(url) {
@@ -21,10 +30,10 @@ async function loadFont(url) {
 const partOf = () => (view.part != null && src && src.hdr && src.hdr.parts && src.hdr.parts[view.part]) || null;
 const staffList = () => { const p = partOf(); return p ? eng.partView(src.staves, [], p).staves : src.staves; };
 function setup() {
-  eng.setScore(src.hdr, staffList(), { concert: view.concert ?? !!(src.hdr && src.hdr.concert), mmr: view.mmr, total: src.count, pickOffset });
+  const pl = viewPlan(staffList(), src.hdr, view); eng.setScore(pl.hdr, pl.staves, { concert: view.concert ?? !!(src.hdr && src.hdr.concert), mmr: view.mmr, total: src.count, pickOffset });
   eng.setInvert(view.inv);
 }
-const viewKey = () => [view.concert, view.part, view.mmr, view.inv].join(',');
+const viewKey = () => [view.concert, view.part, view.mmr, view.inv, view.fold, view.showHidden].join(',');
 
 async function blockLayout(b, W, sp) {
   const key = b + '|' + W + '|' + sp + '|' + src.version + '|' + viewKey();
@@ -33,6 +42,7 @@ async function blockLayout(b, W, sp) {
   const from = Math.max(0, b - 1) * BLOCK, to = Math.min(src.count, (b + 1) * BLOCK);
   let ms = await src.range(from, to), staves = src.staves; const off = b * BLOCK - from;
   const part = partOf(); if (part) { const pv = eng.partView(src.staves, ms, part); ms = pv.measures; staves = pv.staves; }
+  { const vp = viewPlan(staves, src.hdr, view); ms = viewMeasures(ms, vp); staves = vp.staves; }
   const sts = resolveStatesX(ms, staves);
   eng.sp = sp;
   const preps = eng.prepBlock(ms, sts, off, staves);
@@ -186,8 +196,8 @@ self.onmessage = e => {
         case 'setMem': src = new MemSource(d.hdr, d.staves, d.measures); layouts.clear(); pageStarts = null; await firstPick(); res = { count: src.count }; break;
         case 'patch': { if (d.staves) src.staves = d.staves; if (d.hdr) src.hdr = d.hdr; if (d.replace) src.measures = d.replace; else for (const [i, m] of d.set || []) src.measures[i] = m; src.version++; pageStarts = null; if (src.measures && src.measures[0]) pickOffset = src.measures[0].pick ? 1 : 0; res = { count: src.count }; break; }
         case 'setView': Object.assign(view, d.view || {}); layouts.clear(); pageStarts = null; res = { view: { ...view } }; break;
-        case 'render': res = await render(d); break;
-        case 'renderPage': res = await renderPage(d); break;
+        case 'render': res = await withView(d, render); break;
+        case 'renderPage': res = await withView(d, renderPage); break;
         case 'pageCount': res = await pageCount(d); break;
         case 'exportPage': res = await exportPage(d); break;
         case 'export': res = await exportRange(d); break;

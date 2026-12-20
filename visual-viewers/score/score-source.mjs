@@ -1,6 +1,7 @@
 // Windowed access to a .hmpscore file: a sparse index (one offset per 64 measures) keeps memory flat for any file size.
 import { BLOCK, parseLine, lineOf, resolveStates, newStreamState, streamStateAt, normalizeStream, cloneJSON } from './score-model.mjs';
 import { applyFx, startsOf, locate, kfPos } from './score-store.mjs';
+import { remapMeasure } from './score-staves.mjs';
 const CH = 4 * 1024 * 1024;
 const td = new TextDecoder();
 export class FileSource {
@@ -71,7 +72,7 @@ export class OverlaySource {
   set(d) { // d = ScoreStore.describe() output
     const next = new Map(); for (const id of d.ids) next.set(id, d.objs[id] || this.ovs.get(id) || []);
     this.ovs = next; this.pieces = d.pieces.map(p => p.id ? { ms: next.get(p.id) } : { b: p.b, n: p.n });
-    if (d.bfx) this.bfx = new Map(d.bfx); if (d.staves) this.staves = d.staves; if (d.hdr) this.hdr = d.hdr; this.xf = !!d.xf;
+    if (d.bfx) this.bfx = new Map(d.bfx); if (d.staves) this.staves = d.staves; if (d.hdr) this.hdr = d.hdr; this.xf = !!d.xf; this.sx = d.sx || null;
     const r = startsOf(this.pieces); this.starts = r.starts; this.cnt = r.count; this.version++;
     this.plain = !!this.base && this.pieces.length === 1 && !this.pieces[0].ms && this.pieces[0].b === 0 && this.bfx.size === 0 && !this.xf;
   }
@@ -80,7 +81,7 @@ export class OverlaySource {
     for (let pi = locate(this.pieces, this.starts, a); pi < this.pieces.length && this.starts[pi] < b; pi++) {
       const p = this.pieces[pi], st = this.starts[pi], lo = Math.max(a, st), hi = Math.min(b, st + (p.ms ? p.ms.length : p.n));
       if (p.ms) for (let i = lo; i < hi; i++) out.push({ ...p.ms[i - st], m: i });
-      else { const j0 = p.b + (lo - st), arr = await this.base.range(j0, j0 + (hi - lo)); for (let k = 0; k < arr.length; k++) out.push({ ...applyFx(arr[k], this.bfx.get(j0 + k)), m: lo + k }); }
+      else { const j0 = p.b + (lo - st), arr = await this.base.range(j0, j0 + (hi - lo)); for (let k = 0; k < arr.length; k++) out.push({ ...applyFx(this.sx ? remapMeasure(arr[k], this.sx) : arr[k], this.bfx.get(j0 + k)), m: lo + k }); }
     }
     return out;
   }

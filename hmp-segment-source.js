@@ -48,7 +48,39 @@ class Pool{
  close(){this.closed=true;for(const j of this.queue.splice(0)){j.opts.signal?.removeEventListener('abort',j.cancel);j.reject(abort());}for(const s of this.slots)s.rpc.close();}
  stats(){return {workers:this.slots.length,active:this.active,peak:this.peak,queued:this.queue.length,limit:this.size,recycled:this.recycled};}
 }
-async function open(file,{rate=48000,channels=2,bits=32,workerURL=new URL('./hmp-ffmpeg-worker.js',g.location.href).href,pcmWorkerURL='./hmp-pcm-worker.js',coreURL=new URL('./ffmpeg/ffmpeg-core.js',g.location.href).href,core,pcmWorkers,ffmpegWorkers=2,readAhead=true,audioStreamIndex,gapPolicy='strict',sourceKind='auto'}={}){
+// Raw .mp3 files: FFmpeg finds a position without a seek table by reading the file from the start, so each short decode
+// far into a long file re-reads tens of MB (measured: 1 to 3 s per 1 s block at 2 h). hmp-mp3-index-worker.js records the
+// byte offset of every 4th frame once (sequential reads, O(1) memory); decode() then hands FFmpeg only the few KB of the
+// wanted range. Verified once against the plain path on the first part of the file; any doubt switches it off for the file.
+class Mp3Index{
+ constructor(file,url,startTime){this.file=file;this.offs=new Float64Array(4096);this.n=0;this.done=false;this.ok=true;this.good=false;this.checked=false;this.skip=0;this.startTime=startTime||0;this.listeners=[];
+  try{this.worker=new Worker(url);}catch{this.worker=null;return;}
+  this.worker.onmessage=({data:m})=>{
+   if(m.type==='info'){this.spf=m.spf;this.rate=m.rate;this.skip=Math.max(0,Math.round(this.startTime*m.rate));}
+   else if(m.type==='offs'){
+    if(m.at!==this.n){this.dead();return;}
+    if(this.n+m.offs.length>this.offs.length){const o=new Float64Array(Math.max(this.offs.length*2,this.n+m.offs.length));o.set(this.offs.subarray(0,this.n));this.offs=o;}
+    this.offs.set(m.offs,this.n);this.n+=m.offs.length;
+   }
+   else if(m.type==='done'){this.done=true;this.frames=m.frames;this.worker?.terminate();this.worker=null;}
+   else if(m.type==='fail'){this.dead();return;}
+   for(const f of this.listeners)f(this);
+  };
+  this.worker.onerror=()=>this.dead();
+  this.worker.postMessage({file});}
+ dead(){this.ok=false;this.good=false;this.checked=true;this.n=0;this.worker?.terminate();this.worker=null;}
+ close(){this.dead();this.listeners=[];}
+ // {blob,trim} for output samples [start,start+count) at `rate`, or null (not indexed yet, not verified, or near the end).
+ plan(start,count,rate){
+  if(!this.ok||!this.n||!this.spf)return null;
+  const sr=this.rate,spf=this.spf,raw=start*sr/rate+this.skip,end=raw+count*sr/rate;
+  if(this.done&&end>(this.frames*spf)-2*sr)return null;
+  const lead=Math.ceil(.25*sr/spf)+4,f0=Math.max(0,Math.floor((Math.floor(raw/spf)-lead)/4)*4),k0=f0/4,k1=Math.ceil((Math.floor(end/spf)+4)/4);
+  if(k1>=this.n)return null;
+  return {blob:this.file.slice(this.offs[k0],this.offs[k1]),trim:(raw-f0*spf)*rate/sr};
+ }
+}
+async function open(file,{rate=48000,channels=2,bits=32,workerURL=new URL('./hmp-ffmpeg-worker.js',g.location.href).href,pcmWorkerURL='./hmp-pcm-worker.js',coreURL=new URL('./ffmpeg/ffmpeg-core.js',g.location.href).href,core,pcmWorkers,ffmpegWorkers=2,readAhead=true,audioStreamIndex,gapPolicy='strict',sourceKind='auto',mp3Index=true}={}){
  if(!core&&typeof g.hmpBundledCodecCore==='function')core=await g.hmpBundledCodecCore();// hosted pages: ffmpeg-core.wasm lives in hmpweb_storage, not next to the page
  const hw=g.navigator?.hardwareConcurrency||2,mem=g.navigator?.deviceMemory||4;
  const pcmN=limit(pcmWorkers??Math.min(hw>2?hw-1:hw,mem<=2?2:4),8);
@@ -86,8 +118,28 @@ async function open(file,{rate=48000,channels=2,bits=32,workerURL=new URL('./hmp
   }
   if(sourceKind==='pcm')throw Error('Not a PCM container (paged PCM decoder not applicable)');
   pool=new Pool(workerURL,{file,coreURL,core,audioStreamIndex,gapPolicy},ffN,FFMPEG_WORKER_CALL_LIMIT);const info=await pool.first();
-  return {...info,sourceRate:info.rate,sourceChannels:info.channels,rate,channels,bits,kind:'ffmpeg',parallelism:ffN,
-   decode:(start,count,opts={})=>count===0?Promise.resolve(Array.from({length:channels},()=>new Float32Array(0))):pool.call('decode',{start,count,rate,channels,bits},opts),stats:()=>pool.stats(),close:()=>pool.close()};
+  let ix=null;
+  const tr=info.audioTracks?.find(t=>t.index===info.audioStreamIndex);
+  if(mp3Index&&tr?.codec_name==='mp3'&&info.audio&&!info.video&&(type.slice(0,3)==='ID3'||(head[0]===0xFF&&(head[1]&0xE0)===0xE0))){
+   ix=new Mp3Index(file,new URL('./hmp-mp3-index-worker.js',g.location.href).href,Number(tr.start_time));
+   // First use: the indexed range must decode to the same samples as the plain path (checked ~10 s in, at low priority).
+   const verify=async()=>{
+    if(ix.checked||ix.n<8)return;ix.checked=true;
+    try{
+     const n=Math.max(1,Math.floor(rate*.5)),st=Math.floor(Math.min(10,Math.max(0,(ix.n*4*ix.spf/ix.rate)/2-2))*rate),sl=ix.plan(st,n,rate);
+     if(!sl){ix.checked=false;return;}
+     const a=await pool.call('decode',{start:st,count:n,rate,channels,bits},{priority:9}),b=await pool.call('decode',{start:st,count:n,rate,channels,bits,slice:sl},{priority:9});
+     let worst=0;for(let c=0;c<channels;c++)for(let i=0;i<n;i++)worst=Math.max(worst,Math.abs(a[c][i]-b[c][i]));
+     ix.good=ix.ok&&worst<1e-4;ix.worst=worst;
+    }catch{ix.good=false;}
+   };
+   ix.listeners.push(()=>{if(!ix.checked&&ix.n>=8)verify();});
+  }
+  return {...info,sourceRate:info.rate,sourceChannels:info.channels,rate,channels,bits,kind:'ffmpeg',parallelism:ffN,mp3Index:ix,
+   decode:(start,count,opts={})=>{if(count===0)return Promise.resolve(Array.from({length:channels},()=>new Float32Array(0)));
+    const sl=ix&&ix.good?ix.plan(start,count,rate):null;
+    const plain=()=>pool.call('decode',{start,count,rate,channels,bits},opts);
+    return sl?pool.call('decode',{start,count,rate,channels,bits,slice:sl},opts).catch(e=>{if(e?.name==='AbortError'||opts.signal?.aborted)throw e;ix.good=false;return plain();}):plain();},stats:()=>pool.stats(),close:()=>{ix?.close();pool.close();}};
  }catch(e){pool?.close();throw e;}
 }
 async function openVideo(file,{workerURL=new URL('./hmp-ffmpeg-worker.js',g.location.href).href,coreURL=new URL('./ffmpeg/ffmpeg-core.js',g.location.href).href,core,videoWorkers=2}={}){

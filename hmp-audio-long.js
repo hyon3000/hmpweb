@@ -70,7 +70,10 @@
 #dlg-audio-long .al-params input[type=range]{flex:1;min-width:60px}#dlg-audio-long .al-params input[type=number]{width:72px}
 #dlg-audio-long .al-dim{color:#9aa;font-size:12px}#dlg-audio-long .al-status{padding:3px 8px;background:#14161a;font-size:13px;min-height:18px}
 #dlg-audio-long details{background:#22262d;border-radius:4px;padding:4px 8px}#dlg-audio-long summary{cursor:pointer;font-weight:600}
-#dlg-audio-long pre{margin:4px 0;font-size:12px;white-space:pre-wrap}`;
+#dlg-audio-long pre{margin:4px 0;font-size:12px;white-space:pre-wrap}
+#dlg-audio-long .al-fxrow{gap:4px;background:#22262d}#dlg-audio-long .al-fxrow button{padding:2px 7px;font-size:13px}#dlg-audio-long .al-fxrow .al-gap{margin-left:8px}@media (max-width:700px){#dlg-audio-long .al-fxrow{max-height:88px;overflow-y:auto}}
+#dlg-audio-long .al-plot{display:flex;flex:none}#dlg-audio-long .al-plot #al-axis{width:46px;flex:none;cursor:ns-resize}#dlg-audio-long .al-plot #al-canvas{flex:1;min-width:0;width:auto}
+#dlg-audio-long .al-pop{background:#1f232a;padding:2px 8px;border-bottom:1px solid #3a4150;max-height:40%;overflow:auto;flex:none}#dlg-audio-long .al-pop b{margin-right:auto}`;
   document.head.appendChild(css);
   const dlg = document.createElement('dialog'); dlg.id = 'dlg-audio-long'; dlg.setAttribute('aria-labelledby', 'al-title');
   dlg.innerHTML = `<div class="al-bar"><h2 id="al-title">Long audio editor</h2><button id="al-open">Open sound file…</button><input id="al-file" type="file" accept="audio/*,video/*,.wav,.flac,.ogg,.opus,.mp3,.m4a,.aac,.wma,.aif,.aiff,.mp4,.mkv,.webm,.mov" hidden>
@@ -78,10 +81,10 @@
 <div class="al-bar"><button id="al-play" disabled>Play</button><button id="al-stop" disabled>Stop</button><button id="al-cut" disabled>Cut</button><button id="al-copy" disabled>Copy</button><button id="al-paste" disabled>Paste</button><button id="al-del" disabled>Delete</button><button id="al-crop" disabled>Keep only selection</button><button id="al-sil" disabled>Make silent</button>
 <label class="al-dim">Add silence (s) <input id="al-silen" type="number" min="0.01" max="3600" step="0.1" value="1" style="width:60px"></label><button id="al-inssil" disabled>Insert silence</button><button id="al-all" disabled>Select all</button>
 <button id="al-zin">Zoom in</button><button id="al-zout">Zoom out</button><button id="al-zfit">Show all</button><button id="al-zsel">Zoom to selection</button><span class="al-dim" id="al-pos"></span></div>
-<div class="al-main"><canvas id="al-canvas" tabindex="0" height="300" aria-label="Waveform of the long sound. Drag to select. Arrow keys move, plus and minus zoom."></canvas>
-<input id="al-scroll" type="range" min="0" max="1000" value="0" style="width:100%" aria-label="Scroll position"><div class="al-bar" style="background:none;padding:0"><span class="al-dim">Live spectrum while playing:</span><canvas id="al-meter" width="480" height="40" style="width:480px;height:40px"></canvas></div>
-<details open><summary>Effects (processed in pieces, so any length works)</summary><div class="al-bar" style="background:none;padding:2px 0"><select id="al-fx" aria-label="Effect"></select><button id="al-fx-apply" disabled>Apply to selection (or all)</button><button id="al-fx-learn" hidden disabled>Learn noise from selection</button><button id="al-fx-cancel" hidden>Cancel</button><progress id="al-prog" max="1" value="0" hidden></progress></div>
-<p class="al-dim" id="al-fx-desc"></p><div class="al-params" id="al-params"></div></details>
+<div class="al-bar al-fxrow" id="al-fxrow" role="toolbar" aria-label="Effects" title="Effects are processed in pieces, so any length works. Each one applies to the selection, or to the whole sound if nothing is selected."><span class="al-dim" id="al-fxcap">Effects:</span><button id="al-fx-cancel" hidden>Cancel</button><progress id="al-prog" max="1" value="0" hidden></progress></div>
+<div class="al-pop" id="al-fxpop" hidden><div class="al-bar" style="background:none;padding:2px 0"><b id="al-fxpop-title"></b><button id="al-fx-apply" disabled>Apply to selection (or all)</button><button id="al-fx-learn" hidden disabled>Learn noise from selection</button><button id="al-fxpop-close" type="button">Close</button></div><p class="al-dim" id="al-fx-desc"></p><div class="al-params" id="al-params"></div></div>
+<div class="al-main"><div class="al-plot"><canvas id="al-axis" width="46" height="300" aria-label="Amplitude scale from -1 to 1. Wheel zooms the height, drag moves it, double-click resets."></canvas><canvas id="al-canvas" tabindex="0" height="300" aria-label="Waveform of the long sound. Drag to select. Arrow keys move, plus and minus zoom."></canvas></div>
+<input id="al-scroll" type="range" min="0" max="1000" value="0" style="width:calc(100% - 46px);margin-left:46px" aria-label="Scroll position"><p class="al-dim" id="al-hint" style="margin:0 0 0 46px">Wheel: zoom (time and height) - wheel on the left scale: height only - wheel on the time ruler: time only - Shift+wheel: scroll sideways - double-click the scale to reset.</p><div class="al-bar" style="background:none;padding:0"><span class="al-dim">Live spectrum while playing:</span><canvas id="al-meter" width="480" height="40" style="width:480px;height:40px"></canvas></div>
 <details><summary>Analyze (levels and loudness)</summary><div class="al-bar" style="background:none"><button id="al-an-run" disabled>Analyze selection (or all)</button></div><pre id="al-an-out">Not measured yet.</pre></details>
 <details><summary>Markers, regions, loop and splitting</summary><div class="al-bar" style="background:none"><button id="al-mk-add" disabled>Add marker at cursor</button><button id="al-rg-add" disabled>Make region from selection</button><button id="al-lp-set" disabled>Set loop from selection</button><button id="al-mk-clear" disabled>Remove all</button></div>
 <div class="al-bar" style="background:none"><label class="al-dim">Quiet below (dB) <input id="al-sp-thr" type="number" value="-50" min="-90" max="-10" style="width:60px"></label><label class="al-dim">for at least (ms) <input id="al-sp-min" type="number" value="1000" min="50" max="20000" style="width:70px"></label><button id="al-sp-mark" disabled>Mark silences</button><button id="al-sp-trunc" disabled>Shorten silences</button><button id="al-sp-split" disabled>Split into separate files…</button></div><p class="al-dim" id="al-mk-list">No markers.</p></details>
@@ -89,8 +92,8 @@
 <div class="al-status" id="al-status" role="status" aria-live="polite">Open a sound or video file of any length (WAV, MP3, FLAC, OGG, Opus, M4A, AAC, WMA, AIFF, video soundtracks). Big files stay on disk, so memory use stays small.</div>`;
   document.body.appendChild(dlg);
   const $ = id => dlg.querySelector('#' + id), say = t => { $('al-status').textContent = t; };
-  const S = { nch: 0, sr: 48000, frames: 0, name: 'audio', sel: [0, 0], cursor: 0, start: 0, spp: 1000, markers: [], regions: [], loop: null, clipFrames: 0, busy: false, canUndo: false, canRedo: false, profile: null, peaks: null, peakReq: 0, play: null, dirty: false, hist: { u: [], r: [] } };
-  let worker = null, rid = 0; const pend = new Map(), progCb = new Map();
+  const S = { nch: 0, sr: 48000, frames: 0, name: 'audio', sel: [0, 0], cursor: 0, start: 0, spp: 1000, markers: [], regions: [], loop: null, az: null, clipFrames: 0, busy: false, canUndo: false, canRedo: false, profile: null, peaks: null, peakReq: 0, play: null, dirty: false, hist: { u: [], r: [] } };
+  let OL = null, SP = null, worker = null, rid = 0; const pend = new Map(), progCb = new Map();
 
   function startWorker() {
     if (worker) return worker; worker = new Worker('hmp-audio-store-worker.js?v=203');
@@ -111,7 +114,23 @@
       if (S.spp < 1) { const r = await call({ type: 'read', a, n: b - a }); S.peaks = { a, spp: S.spp, raw: r.chs }; }
       else { const r = await call({ type: 'peaks', a, b: a + w * S.spp, px: w }); S.peaks = { a, spp: S.spp, mn: r.mn, mx: r.mx }; }
     } catch { }
-    peakBusy = false; draw(); if (wantDraw) refreshPeaks();
+    peakBusy = false; draw(); SP?.update(); if (wantDraw) refreshPeaks();
+  }
+  function ampTicks(laneH, u0, u1) { // nice amplitude ticks (-1..1 at 1x, finer when zoomed): at least 26 px apart
+    const v0 = 2 * u0 - 1, v1 = 2 * u1 - 1, ppu = (laneH - 2) / (v1 - v0); let step = 1; for (const s of [1, .5, .25, .2, .1, .05, .025, .02, .01, .005, .0025, .002, .001]) { if (s * ppu >= 26) step = s; else break; }
+    const out = [], k0 = Math.ceil(v0 / step - 1e-9), k1 = Math.floor(v1 / step + 1e-9); for (let k = k0; k <= k1; k++) out.push(Math.round(k * step * 1e6) / 1e6); return { out, step };
+  }
+  function drawAxis(h, rulerH, laneH, nch) {
+    const ax = $('al-axis'), dpr = Math.min(2, devicePixelRatio || 1); if (ax.width !== 46 * dpr || ax.height !== h * dpr) { ax.width = 46 * dpr; ax.height = h * dpr; ax.style.height = h + 'px'; }
+    const g = ax.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#14171c'; g.fillRect(0, 0, 46, h); g.fillStyle = '#1a1d22'; g.fillRect(0, 0, 46, rulerH);
+    const [u0, u1] = S.az || [0, 1], LL = u1 - u0; g.font = '10px sans-serif'; g.textAlign = 'right';
+    for (let c = 0; c < nch; c++) {
+      const top = rulerH + c * laneH, yv = v => top + laneH - 2 - (((v + 1) / 2 - u0) / LL) * (laneH - 2), t = ampTicks(laneH, u0, u1), dec = (String(t.step).split('.')[1] || '').length;
+      g.fillStyle = '#10131a'; g.fillRect(0, top, 46, laneH - 1); g.save(); g.beginPath(); g.rect(0, top, 46, laneH - 1); g.clip();
+      for (const v of t.out) { const y = yv(v); g.fillStyle = '#7f90a8'; g.fillRect(40, y, 6, 1); g.fillStyle = v === 0 ? '#cde' : '#9ab'; g.fillText(v === 0 ? '0' : (v > 0 ? '' : '-') + Math.abs(v).toFixed(dec).replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, ''), 37, Math.max(top + 9, Math.min(top + laneH - 3, y + 3.5))); }
+      g.restore(); if (S.az) { g.fillStyle = '#fc6'; g.fillText(Math.round(1 / LL * 10) / 10 + 'x', 37, top + laneH - 3); }
+    }
+    g.textAlign = 'left';
   }
   function draw() {
     const cv = $('al-canvas'); if (!dlg.open) return; const dpr = Math.min(2, devicePixelRatio || 1), w = Math.max(100, cv.clientWidth), h = 300;
@@ -124,19 +143,23 @@
     for (let t = Math.ceil(x0 / S.sr / stp) * stp; t * S.sr < x0 + w * spp; t += stp) { const x = sx(t * S.sr); g.fillRect(x, 10, 1, 8); g.fillText(fmtT(t).replace(/\.?0+$/, ''), x + 3, 10); }
     const pk = S.peaks;
     for (let c = 0; c < nch; c++) {
-      const top = rulerH + c * laneH, mid = top + laneH / 2, amp = laneH / 2 - 2; g.fillStyle = '#10131a'; g.fillRect(0, top, w, laneH - 1); g.fillStyle = '#2a3140'; g.fillRect(0, mid, w, 1); g.fillStyle = g.strokeStyle = '#58d68d';
-      if (!pk) continue;
+      const top = rulerH + c * laneH, [u0, u1] = S.az || [0, 1], LL = u1 - u0, yv = v => top + laneH - 2 - (((v + 1) / 2 - u0) / LL) * (laneH - 2), mid = yv(0); g.fillStyle = '#10131a'; g.fillRect(0, top, w, laneH - 1); g.save(); g.beginPath(); g.rect(0, top, w, laneH - 1); g.clip();
+      g.fillStyle = '#1c222c'; for (const tv of ampTicks(laneH, u0, u1).out) g.fillRect(0, yv(tv), w, 1); g.fillStyle = '#2f394a'; g.fillRect(0, mid, w, 1); g.fillStyle = g.strokeStyle = '#58d68d';
+      if (!pk) { g.restore(); continue; }
       const off = (pk.a - x0) / spp;
-      if (pk.raw) { g.beginPath(); const x = pk.raw[c]; for (let i = 0; i < x.length; i++) { const px = sx(pk.a + i), py = mid - Math.max(-1, Math.min(1, x[i])) * amp; i ? g.lineTo(px, py) : g.moveTo(px, py); } g.stroke(); if (1 / spp >= 6) for (let i = 0; i < x.length; i++) { g.beginPath(); g.arc(sx(pk.a + i), mid - Math.max(-1, Math.min(1, x[i])) * amp, 2.5, 0, 7); g.fill(); } }
-      else for (let px = 0; px < pk.mn[c].length; px++) { const lo = Math.max(-1, pk.mn[c][px]), hi = Math.min(1, pk.mx[c][px]); g.fillRect(px + off, mid - hi * amp, 1, Math.max(1, (hi - lo) * amp)); }
+      if (pk.raw) { g.beginPath(); const x = pk.raw[c]; for (let i = 0; i < x.length; i++) { const px = sx(pk.a + i), py = yv(Math.max(-1, Math.min(1, x[i]))); i ? g.lineTo(px, py) : g.moveTo(px, py); } g.stroke(); if (1 / spp >= 6) for (let i = 0; i < x.length; i++) { g.beginPath(); g.arc(sx(pk.a + i), yv(Math.max(-1, Math.min(1, x[i]))), 2.5, 0, 7); g.fill(); } }
+      else for (let px = 0; px < pk.mn[c].length; px++) { const lo = Math.max(-1, pk.mn[c][px]), hi = Math.min(1, pk.mx[c][px]); g.fillRect(px + off, yv(hi), 1, Math.max(1, yv(lo) - yv(hi))); }
+      g.restore();
     }
     if (hasSel()) { g.fillStyle = 'rgba(90,140,255,.30)'; const a = sx(S.sel[0]), b = sx(S.sel[1]); g.fillRect(a, rulerH, b - a, h - rulerH); }
+    OL?.paint(g, sx, rulerH, h);
     for (const r of S.regions) { g.fillStyle = 'rgba(255,170,0,.16)'; g.fillRect(sx(r.start), rulerH, sx(r.end) - sx(r.start), h - rulerH); g.fillStyle = '#fa0'; g.fillText(r.label, sx(r.start) + 3, rulerH + 22); }
     if (S.loop) { g.fillStyle = 'rgba(80,220,120,.18)'; g.fillRect(sx(S.loop.start), rulerH, sx(S.loop.end) - sx(S.loop.start), 6); }
     for (const m of S.markers) { const x = sx(m.pos); if (x < -5 || x > w + 5) continue; g.fillStyle = '#f90'; g.fillRect(x, rulerH, 1, h - rulerH); g.fillText(m.label, x + 3, rulerH + 11); }
     g.fillStyle = '#fff'; g.fillRect(sx(S.cursor), rulerH, 1, h - rulerH); if (S.play) { g.fillStyle = '#f55'; g.fillRect(sx(S.play.at()), rulerH, 1.5, h - rulerH); }
     HmpAudioEnv.draw(g, envCtl);
     $('al-pos').textContent = (hasSel() ? 'Selection ' + fmtT(S.sel[0] / S.sr) + ' – ' + fmtT(S.sel[1] / S.sr) + ' (' + fmtT((S.sel[1] - S.sel[0]) / S.sr) + ')' : 'Cursor ' + fmtT(S.cursor / S.sr)) + '  |  length ' + fmtT(S.frames / S.sr) + '  |  ' + S.sr + ' Hz, ' + S.nch + ' ch';
+    drawAxis(h, rulerH, laneH, nch); SP?.paint();
     const sc = $('al-scroll'), maxStart = Math.max(0, S.frames - w * spp); sc.disabled = maxStart <= 0; sc.value = maxStart > 0 ? Math.round(1000 * S.start / maxStart) : 0;
   }
   const minSpp = 1 / 32, fitSpp = () => Math.max(minSpp, S.frames / W());
@@ -153,17 +176,17 @@
     for (const id of ['al-play', 'al-all', 'al-sil', 'al-inssil', 'al-save', 'al-an-run', 'al-mk-add', 'al-fx-apply', 'al-fx-learn', 'al-sp-mark', 'al-sp-trunc', 'al-sp-split']) $(id).disabled = !has || busy;
     for (const id of ['al-cut', 'al-copy', 'al-del', 'al-crop', 'al-rg-add', 'al-lp-set']) $(id).disabled = !sel || busy;
     $('al-paste').disabled = !has || !S.clipFrames || busy; $('al-undo').disabled = !S.canUndo || busy; $('al-redo').disabled = !S.canRedo || busy; $('al-stop').disabled = !S.play;
-    $('al-fx-cancel').hidden = !busy; $('al-prog').hidden = !busy; $('al-mk-clear').disabled = !(S.markers.length + S.regions.length) && !S.loop; $('al-open').disabled = busy; exprPanel?.sync();
+    $('al-fx-cancel').hidden = !busy; $('al-prog').hidden = !busy; $('al-fxrow').querySelectorAll('button[data-fx]').forEach(x => { x.disabled = !has || busy; }); $('al-mk-clear').disabled = !(S.markers.length + S.regions.length) && !S.loop; $('al-open').disabled = busy; exprPanel?.sync();
     $('al-mk-list').textContent = (S.markers.length ? S.markers.length + ' marker(s). ' : '') + (S.regions.length ? S.regions.length + ' region(s). ' : '') + (S.loop ? 'Loop ' + fmtT(S.loop.start / S.sr) + ' – ' + fmtT(S.loop.end / S.sr) + '.' : '') || 'No markers.';
   }
   const dock = () => { const st = document.getElementById('stage'); if (!st || !dlg.open) return; const b = st.getBoundingClientRect(); if (b.height < 120) return; dlg.style.inset = b.top + 'px auto auto 0'; dlg.style.width = document.documentElement.clientWidth + 'px'; dlg.style.height = b.height + 'px'; }; // fill the stage area between the menu bar and the transport bar, like the media editor
   const refreshAll = () => { dock(); clampView(); syncButtons(); void refreshPeaks(); draw(); };
   // Markers, regions and the loop are saved with every undo step (S.hist mirrors the engine's undo/redo stacks) and restored on undo/redo.
-  const snap = () => JSON.parse(JSON.stringify({ markers: S.markers, regions: S.regions, loop: S.loop }));
-  const restoreSnap = s => { S.markers = s.markers; S.regions = s.regions; S.loop = s.loop; };
+  const snap = () => { const o = JSON.parse(JSON.stringify({ markers: S.markers, regions: S.regions, loop: S.loop })); o.ops = OL ? OL.snapshot() : undefined; return o; };
+  const restoreSnap = s => { S.markers = s.markers; S.regions = s.regions; S.loop = s.loop; if (OL && s.ops) OL.restore(s.ops); };
   function applyResult(r, pre) {
     if (pre) { S.hist.u.push(pre); S.hist.r = []; }
-    if (r.undoN != null) S.hist.u = S.hist.u.slice(Math.max(0, S.hist.u.length - r.undoN)); if (r.redoN != null) S.hist.r = S.hist.r.slice(Math.max(0, S.hist.r.length - r.redoN));
+    if (r.undoN != null) { const L0 = S.hist.u.length; S.hist.u = S.hist.u.slice(Math.max(0, S.hist.u.length - r.undoN)); if (S.hist.u.length < L0) OL?.trimmed(L0 - S.hist.u.length); } if (r.redoN != null) S.hist.r = S.hist.r.slice(Math.max(0, S.hist.r.length - r.redoN));
     if (r.frames != null) S.frames = r.frames; if (r.canUndo != null) { S.canUndo = r.canUndo; S.canRedo = r.canRedo; } if (r.clipFrames != null) S.clipFrames = r.clipFrames;
     if (r.nch) S.nch = r.nch; if (r.sr) { S.sr = r.sr; } if (r.layout) { S.nch = r.layout.nch; S.sr = r.layout.sr; }
     const e = r.edit; if (e) {
@@ -182,12 +205,12 @@
 
   // ---------------------------------------------------------------- open
   function adopt(r, how) {
-    Object.assign(S, { nch: r.nch, sr: r.sr, frames: r.frames, name: r.name, markers: r.markers || [], regions: r.regions || [], loop: r.loop, sel: [0, 0], cursor: 0, start: 0, canUndo: false, canRedo: false, clipFrames: 0, dirty: false, profile: null, hist: { u: [], r: [] } });
+    Object.assign(S, { az: null, nch: r.nch, sr: r.sr, frames: r.frames, name: r.name, markers: r.markers || [], regions: r.regions || [], loop: r.loop, sel: [0, 0], cursor: 0, start: 0, canUndo: false, canRedo: false, clipFrames: 0, dirty: false, profile: null, hist: { u: [], r: [] } }); OL?.reset();
     S.spp = fitSpp(); $('al-title').textContent = 'Long audio editor — ' + r.name; refreshAll();
     say('Opened ' + r.name + ': ' + fmtT(r.frames / r.sr) + ', ' + r.sr + ' Hz, ' + r.nch + ' channel(s)' + (how || '') + '. ' + (r.backend === 'opfs' ? 'Kept on disk, memory use stays small.' : 'Browser storage is not available, so this sound is kept in memory.'));
   }
   let decodeCancel = null;
-  const resetDoc = () => { Object.assign(S, { nch: 0, frames: 0, sel: [0, 0], cursor: 0, start: 0, canUndo: false, canRedo: false, clipFrames: 0, dirty: false, peaks: null, markers: [], regions: [], loop: null, hist: { u: [], r: [] } }); $('al-title').textContent = 'Long audio editor'; refreshAll(); };
+  const resetDoc = () => { Object.assign(S, { nch: 0, frames: 0, sel: [0, 0], cursor: 0, start: 0, canUndo: false, canRedo: false, clipFrames: 0, dirty: false, peaks: null, markers: [], regions: [], loop: null, hist: { u: [], r: [] } }); OL?.reset(); $('al-title').textContent = 'Long audio editor'; refreshAll(); };
   async function openFile(file) {
     if (S.busy) return; if (S.dirty && S.frames && !confirm('You have unsaved changes. Open another file anyway?')) return;
     stopPlay(); let first = true;
@@ -237,7 +260,8 @@
   }
 
   // ---------------------------------------------------------------- edit commands
-  async function edit(op, extra, label) { const pre = snap(), r = await busyRun(label, () => call({ type: 'edit', op, ...extra })); if (r) { applyResult(r, pre); return r; } return null; }
+  const mapOf = e => !e ? null : e.crop ? { crop: [e.crop[0], e.crop[1]] } : e.at != null && e.removed !== e.added ? { at: e.at, removed: e.removed, added: e.added } : null;
+  async function edit(op, extra, label) { const pre = snap(), r = await busyRun(label, () => call({ type: 'edit', op, ...extra })); if (r) { applyResult(r, pre); if (op !== 'copy' && op !== 'noop' && OL) OL.record({ recipe: { t: op, n: extra.n, label: op === 'paste' ? 'Paste' : undefined, noReplay: op === 'paste' }, a: extra.a, b: extra.b, map: mapOf(r.edit) }); return r; } return null; }
   const doCut = async () => { if (!hasSel()) return; const [a, b] = S.sel; if (await edit('cut', { a, b }, 'Cutting')) { S.cursor = a; draw(); say('Cut. Undo is available.'); } };
   const doCopy = async () => { if (!hasSel()) return; const [a, b] = S.sel, r = await busyRun('Copying', () => call({ type: 'edit', op: 'copy', a, b })); if (r) { S.clipFrames = r.clipFrames; S.sel = [a, b]; syncButtons(); say('Copied ' + fmtT((b - a) / S.sr) + '.'); } };
   const doDelete = async () => { if (!hasSel()) return; const [a, b] = S.sel; if (await edit('delete', { a, b }, 'Deleting')) { S.cursor = a; draw(); say('Deleted. Undo is available.'); } };
@@ -245,11 +269,12 @@
   const doSilence = async () => { if (hasSel()) { const [a, b] = S.sel; if (await edit('silence', { a, b }, 'Silencing')) { S.sel = [a, b]; draw(); } } };
   const doInsSil = async () => { const n = Math.round(Math.max(0.01, Math.min(3600, +$('al-silen').value || 1)) * S.sr), a = hasSel() ? S.sel[0] : S.cursor; if (await edit('insertSilence', { a, b: a, n }, 'Inserting')) { S.sel = [a, a + n]; draw(); } };
   const doCrop = async () => { if (hasSel()) { const [a, b] = S.sel; if (await edit('crop', { a, b }, 'Cropping')) { S.spp = fitSpp(); view(); } } };
-  async function undoRedo(redo) { if (S.busy) return; const r = await busyRun(redo ? 'Redoing' : 'Undoing', () => call({ type: redo ? 'redo' : 'undo' })); if (r) { const cur = snap(); if (redo) { const nx = S.hist.r.pop(); S.hist.u.push(cur); if (nx) restoreSnap(nx); } else { const pv = S.hist.u.pop(); S.hist.r.push(cur); if (pv) restoreSnap(pv); } applyResult({ ...r, edit: null }); say(redo ? 'Redone.' : 'Undone.'); } }
+  async function undoRedo(redo) { if (S.busy) return; if (!redo && OL?.canUndoMark()) { void OL.undoMark(); return; } const r = await busyRun(redo ? 'Redoing' : 'Undoing', () => call({ type: redo ? 'redo' : 'undo' })); if (r) { const cur = snap(); if (redo) { const nx = S.hist.r.pop(); S.hist.u.push(cur); if (nx) restoreSnap(nx); } else { const pv = S.hist.u.pop(); S.hist.r.push(cur); if (pv) restoreSnap(pv); } applyResult({ ...r, edit: null }); say(redo ? 'Redone.' : 'Undone.'); } }
 
   // ---------------------------------------------------------------- effects
   let curParams = {}, curId = 'amplify';
-  for (const id of LONG_FX) { const f = D.EFFECTS[id]; if (!f) continue; let og = [...$('al-fx').children].find(o => o.label === f.group); if (!og) { og = document.createElement('optgroup'); og.label = f.group; $('al-fx').append(og); } og.append(new Option(f.name, id)); }
+  const FX_LABEL = { amplify: 'Amplify', normalize: 'Normalize', fadeIn: 'Fade in', fadeOut: 'Fade out', envelope: 'Volume curve', dc: 'Remove DC', invert: 'Invert', reverse: 'Reverse', pan: 'Pan', swap: 'Swap L/R', stereoWidth: 'Stereo width', filter: 'Filter', geq: 'EQ (10 bands)', peq: 'EQ (4 bands)', hum: 'Remove hum', compressor: 'Compressor', multiband: 'Multiband', limiter: 'Limiter', gate: 'Gate', duck: 'Ducking', distortion: 'Distortion', noiseReduce: 'Noise reduction', declip: 'Repair clipping', declick: 'Remove clicks', spectralEdit: 'Spectral edit', pitch: 'Pitch', tempo: 'Tempo', echo: 'Echo', reverb: 'Reverb', chorus: 'Chorus', flanger: 'Flanger', vibrato: 'Vibrato', tremolo: 'Tremolo', phaser: 'Phaser', wah: 'Wah', toMono: 'To mono', toStereo: 'To stereo', resample: 'Resample' };
+  { let lastG = null; for (const id of LONG_FX) { const f = D.EFFECTS[id]; if (!f) continue; const b = document.createElement('button'); b.type = 'button'; b.className = 'al-fxb' + (lastG && lastG !== f.group ? ' al-gap' : ''); lastG = f.group; b.dataset.fx = id; b.textContent = FX_LABEL[id] || f.name.replace(/\s*\(.*\)$/, ''); b.title = f.name + ': ' + f.desc; b.disabled = true; $('al-fx-cancel').before(b); } }
   function controls(container, params, values) {
     container.textContent = '';
     for (const q of params) {
@@ -264,8 +289,8 @@
   }
   function showFx(id) { curId = id; const fx = D.EFFECTS[id]; curParams = D.defaultsOf(id); $('al-fx-desc').textContent = fx.desc + (id === 'envelope' ? ' Click on the wave to add points, drag to move them, right-click (or Alt+click) a point to remove it.' : ''); controls($('al-params'), fx.params, curParams); $('al-fx-learn').hidden = id !== 'noiseReduce'; draw(); }
   async function applyFx() {
-    const [a, b] = range(), whole = ['toMono', 'toStereo', 'resample'].includes(curId), pre = snap(), r = await busyRun(D.EFFECTS[curId].name, onP => call({ type: 'effect', effect: curId, params: { ...curParams }, a: whole ? 0 : a, b: whole ? S.frames : b, profile: S.profile }, onP));
-    if (r) { applyResult({ ...r, edit: r.edit || null }, pre); S.sel = [a, r.edit && r.edit.added != null ? a + r.edit.added : b]; if (whole) { S.sel = [0, 0]; S.spp = fitSpp(); view(); } say(D.EFFECTS[curId].name + ' done. Undo is available.'); }
+    const [a, b] = range(), whole = ['toMono', 'toStereo', 'resample'].includes(curId), hadSel = hasSel(), pre = snap(), fxId = curId, fxParams = { ...curParams }, r = await busyRun(D.EFFECTS[curId].name, onP => call({ type: 'effect', effect: curId, params: { ...curParams }, a: whole ? 0 : a, b: whole ? S.frames : b, profile: S.profile }, onP));
+    if (r) { applyResult({ ...r, edit: r.edit || null }, pre); OL?.record({ recipe: { t: 'effect', effect: fxId, params: fxParams, profile: S.profile }, a, b, whole: whole || !hadSel, fixed: whole, map: mapOf(r.edit) }); S.sel = [a, r.edit && r.edit.added != null ? a + r.edit.added : b]; if (whole) { S.sel = [0, 0]; S.spp = fitSpp(); view(); } say(D.EFFECTS[curId].name + ' done. Undo is available.'); }
   }
 
   // ---------------------------------------------------------------- analysis, silences, export
@@ -316,7 +341,7 @@
   async function silences(kind) {
     const thr = +$('al-sp-thr').value, minlen = +$('al-sp-min').value, [a, b] = range(), pre = snap();
     const r = await busyRun('Looking for silence', onP => call({ type: 'silences', a, b, threshold: thr, minlen, truncate: kind === 'trunc', keep: 200 }, onP)); if (!r) return;
-    if (kind === 'trunc') { applyResult(r, r.regions ? pre : null); say(r.regions ? 'Shortened ' + r.regions + ' silences (removed ' + fmtT(r.removed / S.sr) + '). Undo is available.' : 'No silences that long were found.'); return; }
+    if (kind === 'trunc') { applyResult(r, r.regions ? pre : null); if (r.regions) OL?.record({ recipe: { t: 'silences', thr, minlen }, a, b, fixed: true }); say(r.regions ? 'Shortened ' + r.regions + ' silences (removed ' + fmtT(r.removed / S.sr) + '). Undo is available.' : 'No silences that long were found.'); return; }
     if (kind === 'mark') { await markerStep(() => r.spans.forEach(([x, y], i) => S.markers.push({ pos: Math.round((x + y) / 2), label: 'Silence ' + (i + 1) }))); say('Added ' + r.spans.length + ' marker(s).'); return; }
     if (!r.spans.length) { say('No silences found, so nothing to split. Try a higher dB value or a shorter time.'); return; }
     const cuts = [a, ...r.spans.map(([x, y]) => Math.round((x + y) / 2)), b], parts = []; for (let i = 0; i + 1 < cuts.length; i++) if (cuts[i + 1] - cuts[i] > S.sr * 0.3) parts.push([cuts[i], cuts[i + 1]]);
@@ -350,7 +375,18 @@
   cv.addEventListener('pointerdown', e => { if (!S.frames) return; cv.focus(); try { cv.setPointerCapture(e.pointerId); } catch { } const r = cv.getBoundingClientRect(), s = sampleAtX(e.clientX - r.left); if (e.shiftKey && (hasSel() || S.cursor !== s)) { const anchor = hasSel() ? (Math.abs(s - S.sel[0]) < Math.abs(s - S.sel[1]) ? S.sel[1] : S.sel[0]) : S.cursor; drag = { anchor }; S.sel = [Math.min(anchor, s), Math.max(anchor, s)]; } else { drag = { anchor: s }; S.sel = [0, 0]; S.cursor = s; } draw(); });
   cv.addEventListener('pointermove', e => { if (!drag) return; const r = cv.getBoundingClientRect(), s = sampleAtX(e.clientX - r.left); if (Math.abs(s - drag.anchor) >= 1) { S.sel = [Math.min(drag.anchor, s), Math.max(drag.anchor, s)]; S.cursor = S.sel[0]; } draw(); syncButtons(); });
   cv.addEventListener('pointerup', () => { drag = null; syncButtons(); });
-  cv.addEventListener('wheel', e => { if (!S.frames) return; e.preventDefault(); const r = cv.getBoundingClientRect(); if (e.ctrlKey || e.metaKey) zoomAt(e.deltaY < 0 ? 0.7 : 1 / 0.7, S.start + (e.clientX - r.left) * S.spp); else { S.start += Math.sign(e.deltaY || e.deltaX) * W() * S.spp * 0.15; view(); } }, { passive: false });
+  const ampAt = (y, z) => { const laneH = (300 - 18) / S.nch, k = Math.max(0, Math.min(S.nch - 1, Math.floor((y - 18) / laneH))), frac = Math.max(0, Math.min(1, 1 - (y - 18 - k * laneH) / laneH)), [u0, u1] = S.az || [0, 1], L = u1 - u0, us = u0 + frac * L, nL = Math.max(1 / 64, Math.min(1, L / z)); let a = us - frac * nL, b = a + nL; if (a < 0) { b -= a; a = 0; } if (b > 1) { a = Math.max(0, a - (b - 1)); b = 1; } S.az = (a < 1e-6 && b > 1 - 1e-6) ? null : [a, b]; };
+  const wheelDy = e => { let dy = e.deltaY; if (!dy && e.shiftKey) dy = e.deltaX; if (e.deltaMode === 1) dy *= 40; else if (e.deltaMode === 2) dy *= 400; return dy; };
+  // same convention as the mp3 viewer: wheel on the picture zooms time and height at the pointer, on the left scale only height, on the ruler only time; Shift+wheel scrolls sideways
+  cv.addEventListener('wheel', e => { e.preventDefault(); if (!S.frames) return; const dy = wheelDy(e); if (!dy) return; const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    if (e.shiftKey) { S.start += Math.sign(dy) * W() * S.spp * 0.15; view(); return; }
+    const z = Math.exp(-Math.max(-300, Math.min(300, dy)) * .0016); if (y >= 18) ampAt(y, z); zoomAt(1 / z, S.start + x * S.spp); }, { passive: false });
+  { const ax = $('al-axis'); let dr = null;
+    ax.addEventListener('wheel', e => { e.preventDefault(); if (!S.frames) return; const dy = wheelDy(e); if (!dy) return; const r = ax.getBoundingClientRect(); ampAt(Math.max(18, e.clientY - r.top), Math.exp(-Math.max(-300, Math.min(300, dy)) * .0016)); draw(); }, { passive: false });
+    ax.addEventListener('dblclick', () => { S.az = null; draw(); });
+    ax.addEventListener('pointerdown', e => { if (S.az) { dr = { y: e.clientY, az: [...S.az] }; try { ax.setPointerCapture(e.pointerId); } catch { } } });
+    ax.addEventListener('pointermove', e => { if (!dr) return; const L = dr.az[1] - dr.az[0], d = (e.clientY - dr.y) / ((300 - 18) / S.nch) * L; let a = dr.az[0] + d, b = a + L; if (a < 0) { a = 0; b = L; } if (b > 1) { b = 1; a = 1 - L; } S.az = [a, b]; draw(); });
+    ax.addEventListener('pointerup', () => { dr = null; }); }
   $('al-scroll').oninput = e => { S.start = Math.max(0, S.frames - W() * S.spp) * e.target.value / 1000; view(); };
   cv.addEventListener('keydown', e => {
     if (!S.frames) return; const k = e.key, ctrl = e.ctrlKey || e.metaKey; let used = true;
@@ -365,10 +401,12 @@
   $('al-cut').onclick = doCut; $('al-copy').onclick = doCopy; $('al-paste').onclick = doPaste; $('al-del').onclick = doDelete; $('al-crop').onclick = doCrop; $('al-sil').onclick = doSilence; $('al-inssil').onclick = doInsSil;
   $('al-all').onclick = () => { S.sel = [0, S.frames]; syncButtons(); draw(); }; $('al-zin').onclick = () => zoomAt(0.5); $('al-zout').onclick = () => zoomAt(2); $('al-zfit').onclick = () => { S.spp = fitSpp(); S.start = 0; view(); };
   $('al-zsel').onclick = () => { if (hasSel()) { S.spp = Math.max(minSpp, (S.sel[1] - S.sel[0]) / W()); S.start = S.sel[0]; view(); } };
-  $('al-fx').onchange = () => { const v = $('al-fx').value; if (v === '__expr') { $('al-fx').value = curId; exprPanel?.focus('fx'); return; } showFx(v); }; $('al-fx-apply').onclick = applyFx; $('al-fx-cancel').onclick = () => { worker?.postMessage({ type: 'cancel' }); decodeCancel?.(); encCancel?.(); say('Cancelling…'); };
+  const closePop = () => { $('al-fxpop').hidden = true; if (curId === 'envelope') showFx('amplify'); };
+  $('al-fxrow').addEventListener('click', e => { const b = e.target.closest('button[data-fx]'); if (!b || b.disabled) return; const id = b.dataset.fx; if (id === '__expr') { closePop(); exprPanel?.focus('fx'); return; } showFx(id); if (!D.EFFECTS[id].params.length) { closePop(); void applyFx(); return; } $('al-fxpop-title').textContent = D.EFFECTS[id].name; $('al-fxpop').hidden = false; $('al-fxrow').querySelectorAll('.al-fxb').forEach(x => x.setAttribute('aria-pressed', String(x === b))); setTimeout(() => $('al-params').querySelector('input,select')?.focus(), 0); });
+  $('al-fxpop-close').onclick = () => { closePop(); $('al-fxrow').querySelectorAll('.al-fxb').forEach(x => x.removeAttribute('aria-pressed')); }; $('al-fx-apply').onclick = async () => { const id = curId; await applyFx(); if (id !== 'envelope') closePop(); }; $('al-fx-cancel').onclick = () => { worker?.postMessage({ type: 'cancel' }); decodeCancel?.(); encCancel?.(); say('Cancelling…'); };
   $('al-fx-learn').onclick = async () => { if (!hasSel()) { say('Select a quiet part that contains only the noise first.'); return; } const r = await busyRun('Learning noise', () => call({ type: 'learn', a: S.sel[0], b: S.sel[1] })); if (r) { S.profile = r.profile; say('Noise learned. Now select the sound (or nothing for all) and press Apply.'); } };
   $('al-an-run').onclick = analyze; $('al-save').onclick = save;
-  async function markerStep(fn) { if (!S.frames) return; const pre = snap(); try { const r = await call({ type: 'edit', op: 'noop' }); S.hist.u.push(pre); S.hist.r = []; S.canUndo = r.canUndo; S.canRedo = false; if (r.undoN != null) S.hist.u = S.hist.u.slice(Math.max(0, S.hist.u.length - r.undoN)); } catch { return; } fn(); S.dirty = true; syncButtons(); draw(); }
+  async function markerStep(fn) { if (!S.frames) return; const pre = snap(); try { const r = await call({ type: 'edit', op: 'noop' }); S.hist.u.push(pre); S.hist.r = []; S.canUndo = r.canUndo; S.canRedo = false; if (r.undoN != null) { const L0 = S.hist.u.length; S.hist.u = S.hist.u.slice(Math.max(0, S.hist.u.length - r.undoN)); if (S.hist.u.length < L0) OL?.trimmed(L0 - S.hist.u.length); } } catch { return; } fn(); S.dirty = true; syncButtons(); draw(); }
   $('al-mk-add').onclick = () => markerStep(() => S.markers.push({ pos: S.cursor, label: 'Marker ' + (S.markers.length + 1) }));
   $('al-rg-add').onclick = () => { const s0 = S.sel[0], s1 = S.sel[1]; void markerStep(() => S.regions.push({ start: s0, end: s1, label: 'Region ' + (S.regions.length + 1) })); };
   $('al-lp-set').onclick = () => { const s0 = S.sel[0], s1 = S.sel[1]; void markerStep(() => { S.loop = { start: s0, end: s1 }; }); };
@@ -396,11 +434,11 @@
         const pre = snap(), prog = onP => m => { onP(m); onProg?.(m.f); };
         if (j.mode === 'fx') {
           const [a, b] = range(), r = await busyRun('Expression', onP => call({ type: 'effect', effect: 'expr', params: prm(j), a, b }, prog(onP)));
-          if (!r) return { ok: false }; applyResult({ ...r, edit: r.edit || null }, pre); S.sel = [a, b]; draw(); say('Expression applied' + (r.bad ? ' (' + r.bad + ' invalid values were replaced by silence)' : '') + '. Undo is available.'); return { ok: true, bad: r.bad };
+          if (!r) return { ok: false }; applyResult({ ...r, edit: r.edit || null }, pre); OL?.record({ recipe: { t: 'effect', effect: 'expr', params: prm(j) }, a, b, whole: false, map: mapOf(r.edit) }); S.sel = [a, b]; draw(); say('Expression applied' + (r.bad ? ' (' + r.bad + ' invalid values were replaced by silence)' : '') + '. Undo is available.'); return { ok: true, bad: r.bad };
         }
         let n = Math.round(j.dur * S.sr); const a = hasSel() ? S.sel[0] : Math.min(S.cursor, S.frames); if (hasSel() && j.place !== 'insert') n = S.sel[1] - S.sel[0];
         const r = await busyRun('Making sound', onP => call({ type: 'generate', a, n, place: j.place, removeN: n, params: prm(j) }, prog(onP)));
-        if (!r) return { ok: false }; applyResult({ ...r, edit: r.edit || null }, pre); S.sel = [a, a + n]; draw();
+        if (!r) return { ok: false }; applyResult({ ...r, edit: r.edit || null }, pre); OL?.record({ recipe: { t: 'generate', n, place: j.place, params: prm(j) }, a, b: a + n, map: mapOf(r.edit) }); S.sel = [a, a + n]; draw();
         say((j.place === 'mix' ? 'Mixed in ' : j.place === 'replace' ? 'Replaced with ' : 'Inserted ') + fmtT(n / S.sr) + ' of sound from the formula' + (r.bad ? ' (' + r.bad + ' invalid values were replaced by silence)' : '') + '. Undo is available.'); return { ok: true, bad: r.bad };
       },
       async preview(j) {
@@ -411,8 +449,29 @@
       },
     };
     exprPanel = globalThis.HmpAudioExpr.mount((() => { const h = document.createElement('div'); $('al-an-run').closest('details').before(h); return h; })(), exprHost);
-    { const og = document.createElement('optgroup'); og.label = 'Formula'; og.append(new Option('Expression… (change the sound with a formula)', '__expr')); $('al-fx').append(og); }
+    { const b = document.createElement('button'); b.type = 'button'; b.className = 'al-fxb al-gap'; b.dataset.fx = '__expr'; b.textContent = 'Formula…'; b.title = 'Change the sound with a formula'; $('al-fx-cancel').before(b); }
   }
+  if (globalThis.HmpAudioOpLog) {
+    const undoStep = async () => { const r = await call({ type: 'undo' }); const cur = snap(); const pv = S.hist.u.pop(); S.hist.r.push(cur); if (pv) restoreSnap(pv); applyResult({ ...r, edit: null }); };
+    OL = globalThis.HmpAudioOpLog.attach({
+      dlg, mainSel: '.al-main', sr: () => S.sr, say, depth: () => S.hist.u.length, frames: () => S.frames, busy: () => S.busy, draw, refresh: () => refreshAll(),
+      getMarks: () => ({ markers: S.markers, regions: S.regions, loop: S.loop }), setMarks: m => { S.markers = m.markers; S.regions = m.regions; S.loop = m.loop; draw(); },
+      lock: b => { S.busy = b; syncButtons(); },
+      async rollbackTo(d) { while (S.hist.u.length > d) { if (!S.canUndo) throw new Error('The undo history no longer reaches back that far.'); await undoStep(); } },
+      async replay(op, a, b) {
+        const R = op.recipe, pre = snap(); let r;
+        try {
+          if (R.t === 'effect') r = await call({ type: 'effect', effect: R.effect, params: { ...R.params }, a, b, profile: R.profile });
+          else if (R.t === 'generate') r = await call({ type: 'generate', a: op.a, n: R.n, place: R.place, removeN: R.n, params: R.params });
+          else if (R.t === 'silences') { r = await call({ type: 'silences', a, b, threshold: R.thr, minlen: R.minlen, truncate: true, keep: 200 }); if (!r.regions) return { map: null }; }
+          else if (R.noReplay) return null;
+          else r = await call({ type: 'edit', op: R.t, a, b: R.t === 'insertSilence' ? a : b, n: R.n });
+        } catch (e) { say(friendly(e.message)); return null; }
+        applyResult({ ...r, edit: r.edit || null }, pre); return { map: mapOf(r.edit) };
+      },
+    });
+  }
+  if (globalThis.HmpAudioSpec && OL) SP = globalThis.HmpAudioSpec.attach({ dlg, grid: OL.wrap, sr: () => S.sr, view: () => ({ start: S.start, spp: S.spp, w: W() }), frames: () => S.frames, read: async (a, n) => (await call({ type: 'read', a, n })).chs, sel: () => S.sel, cursor: () => S.cursor, playAt: () => S.play?.at?.() ?? null, highlight: () => OL.highlight(), relayout: () => { dock(); draw(); } });
   showFx('amplify');
   globalThis.hmpTools?.register('audio-long', { open() { refreshAll(); }, close() { stopPlay(); } });
   globalThis.hmpAudioLong = {

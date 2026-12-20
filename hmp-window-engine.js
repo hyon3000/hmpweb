@@ -160,7 +160,13 @@ class Engine{
     if(indices.length){const promise=this.batch(indices,gen,2).catch(()=>{}).finally(()=>{if(this.prefetch===promise)this.prefetch=null;});this.prefetch=promise;}
    }
    this.notify();this.timer=setTimeout(()=>this.pump(gen),100);
-  }catch(e){if(gen===this.generation){this.pause();this.onState({...this.state(),error:e.message});}}
+  }catch(e){if(gen===this.generation){
+   // A header duration is often an estimate (no Xing/VBR info): when the decoder has simply run out of audio a few seconds
+   // before that estimate, this is the real end of the file. Trim the length and let the clock play out what is already
+   // scheduled, then report a normal ended state, so a playlist can go on to the next track instead of stalling.
+   const slack=Math.max(20*this.rate,this.total*.005);
+   if(this.direction>0&&this.scheduled>0&&this.total-this.scheduled<=slack&&e?.name!=='AbortError'){this.total=this.scheduled;this.duration=this.total/this.rate;this.timer=setTimeout(()=>this.pump(gen),100);return;}
+   this.pause();this.onState({...this.state(),error:e.message});}}
  }
  // Explicit opt-in. Walk from cursor to end, then from start. Only disk is populated.
  startBackground(){this.background=true;clearTimeout(this.bgTimer);const loop=async()=>{if(this.closed||!this.background||!this.disk)return;
