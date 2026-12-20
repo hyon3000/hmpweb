@@ -262,7 +262,11 @@
     sel: (id, label, options, def, hint) => ({ id, label, type: 'sel', options, def: def ?? options[0][0], hint: hint || '' }),
     bool: (id, label, def, hint) => ({ id, label, type: 'bool', def: !!def, hint: hint || '' }),
     text: (id, label, def, hint) => ({ id, label, type: 'text', def, hint: hint || '' }),
+    // Optional curve over the selection (see hmp-curve-eval.js): [{x: 0..1 of the selection, y: value in the units of `base`, m?}]. Empty = not used.
+    curve: (id, label, o) => ({ id, label, type: 'curve', def: [], min: o.min, max: o.max, unit: o.unit || '', base: o.base || '', noun: o.noun || '', always: !!o.always, seed: o.seed || null, syncText: o.syncText || '', hint: o.hint || '' }),
   };
+  // per-sample value function for a curve param (null = no curve, keep the fixed value); total = length of the whole selection
+  const curveOf = (pts, ctx, n) => (pts && pts.length && g.HmpCurve) ? g.HmpCurve.perSample(pts, ctx.total || n) : null;
   const EFFECTS = {};
   const add = (id, group, name, desc, params, run, extra) => { EFFECTS[id] = Object.assign({ id, group, name, desc, params, run }, extra); };
   const maskPeak = chs => peakOf(chs);
@@ -280,8 +284,8 @@
   const FADE_OPTIONS = [['linear', 'Straight line'], ['scurve', 'Smooth (S-curve)'], ['power', 'Equal power'], ['exp', 'Slow start'], ['log', 'Fast start']];
 
   add('amplify', 'Volume', 'Amplify', 'Make the selection louder or quieter. Positive numbers are louder, negative are quieter.',
-    [P.num('db', 'Change (dB)', -60, 40, 6, { unit: 'dB' })],
-    async (chs, sr, p, ctx) => { const k = dbToLin(p.db); await eachSlice(chs, ctx, (a, b) => { for (const x of chs) for (let i = a; i < b; i++) x[i] *= k; }); });
+    [P.num('db', 'Change (dB)', -60, 40, 6, { unit: 'dB' }), P.curve('dbCurve', 'Change (dB) over time', { min: -60, max: 24, unit: 'dB', base: 'db', noun: 'volume' })],
+    async (chs, sr, p, ctx) => { const cf = curveOf(p.dbCurve, ctx, chs[0].length); if (cf) { const o = ctx.offset || 0; await eachSlice(chs, ctx, (a, b) => { for (let i = a; i < b; i++) { const k = dbToLin(cf(i + o)); for (const x of chs) x[i] *= k; } }); return; } const k = dbToLin(p.db); await eachSlice(chs, ctx, (a, b) => { for (const x of chs) for (let i = a; i < b; i++) x[i] *= k; }); });
 
   add('normalize', 'Volume', 'Normalize', 'Set the loudest point (or the average loudness) to a target level.',
     [P.sel('mode', 'Measure', [['peak', 'Loudest peak'], ['rms', 'Average level (RMS)'], ['lufs', 'Loudness (LUFS)']], 'peak'),
@@ -318,8 +322,10 @@
     return pts;
   }
   add('envelope', 'Volume', 'Volume envelope', 'Draw a volume curve: type points as "time in seconds = dB", separated by commas. Values between points are blended smoothly.',
-    [P.text('points', 'Points', '0 = 0, 1 = -12, 2 = 0', 'Example: 0 = -60, 2 = 0, 8 = 0, 10 = -60')],
+    [{ ...P.text('points', 'Points', '0 = 0, 1 = -12, 2 = 0', 'Example: 0 = -60, 2 = 0, 8 = 0, 10 = -60'), hidden: true }, P.curve('curve', 'Volume (dB)', { min: -60, max: 12, unit: 'dB', always: true, syncText: 'points', seed: [{ x: 0, y: 0 }, { x: 0.5, y: -12 }, { x: 1, y: 0 }] })],
     async (chs, sr, p, ctx) => {
+      const cf = curveOf(p.curve, ctx, chs[0].length); // the drawn graph (x = fraction of the selection) wins; older ops only have the text
+      if (cf) { const o = ctx.offset || 0; await eachSlice(chs, ctx, (a, b) => { for (let i = a; i < b; i++) { const k = dbToLin(cf(i + o)); for (const x of chs) x[i] *= k; } }); return; }
       const pts = parseEnvelope(p.points); if (!pts.length) return;
       const gainAt = t => { if (t <= pts[0][0]) return pts[0][1]; for (let i = 1; i < pts.length; i++) if (t <= pts[i][0]) { const [t0, d0] = pts[i - 1], [t1, d1] = pts[i]; return d0 + (d1 - d0) * (t1 > t0 ? (t - t0) / (t1 - t0) : 1); } return pts.at(-1)[1]; };
       await eachSlice(chs, ctx, (a, b) => { const o = ctx.offset || 0; for (const x of chs) for (let i = a; i < b; i++) x[i] *= dbToLin(gainAt((i + o) / sr)); });
@@ -337,9 +343,12 @@
       for (const x of chs) { const off = p.mode === 'auto' ? meanOf(x) : p.offset / 100; await eachSlice([x], ctx, (a, b) => { for (let i = a; i < b; i++) x[i] -= off; }); }
     });
   add('pan', 'Channels', 'Pan / balance', 'Move the sound between the left and right speakers (stereo only).',
-    [P.num('pan', 'Position (-100 left … +100 right)', -100, 100, 0, { unit: '' }), P.sel('law', 'Type', [['power', 'Keep loudness steady'], ['linear', 'Simple balance']], 'power')],
+    [P.num('pan', 'Position (-100 left … +100 right)', -100, 100, 0, { unit: '' }), P.sel('law', 'Type', [['power', 'Keep loudness steady'], ['linear', 'Simple balance']], 'power'),
+     P.curve('panCurve', 'Position over time', { min: -100, max: 100, unit: '', base: 'pan', noun: 'position' })],
     async (chs, sr, p, ctx) => {
       if (chs.length < 2) return;
+      const cf = curveOf(p.panCurve, ctx, chs[0].length);
+      if (cf) { const o = ctx.offset || 0, lin = p.law === 'linear'; await eachSlice(chs, ctx, (a, b) => { for (let i = a; i < b; i++) { const t = Math.max(-1, Math.min(1, cf(i + o) / 100)); let gl, gr; if (lin) { gl = t > 0 ? 1 - t : 1; gr = t < 0 ? 1 + t : 1; } else { const th = (t + 1) * Math.PI / 4; gl = Math.cos(th) * Math.SQRT2; gr = Math.sin(th) * Math.SQRT2; } chs[0][i] *= gl; chs[1][i] *= gr; } }); return; }
       const t = p.pan / 100;
       let gl, gr;
       if (p.law === 'linear') { gl = t > 0 ? 1 - t : 1; gr = t < 0 ? 1 + t : 1; }
@@ -511,16 +520,17 @@
   }
   add('echo', 'Time effects', 'Echo / delay', 'Repeat the sound after a short wait, getting quieter each time.',
     [P.num('delay', 'Delay (ms)', 10, 2000, 350, { unit: 'ms', step: 1 }), P.num('feedback', 'Repeats (%)', 0, 95, 40, { unit: '%' }),
-     P.num('mix', 'Echo level (%)', 0, 100, 50, { unit: '%' }), P.num('tail', 'Let echoes fade after the end (s)', 0, 10, 2, { unit: 's' })],
+     P.num('mix', 'Echo level (%)', 0, 100, 50, { unit: '%' }), P.num('tail', 'Let echoes fade after the end (s)', 0, 10, 2, { unit: 's' }),
+     P.curve('mixCurve', 'Echo level (%) over time', { min: 0, max: 100, unit: '%', base: 'mix', noun: 'mix' })],
     async (chs, sr, p, ctx) => {
-      const n = chs[0].length, tailN = Math.round(p.tail * sr), total = n + tailN, D = Math.max(1, Math.round(p.delay * sr / 1000));
+      const n = chs[0].length, tailN = Math.round(p.tail * sr), total = n + tailN, D = Math.max(1, Math.round(p.delay * sr / 1000)), mixF = curveOf(p.mixCurve, ctx, n), eo = ctx.offset || 0;
       const out = chs.map(() => new Float32Array(total)), fb = p.feedback / 100, mix = p.mix / 100;
       for (let c = 0; c < chs.length; c++) {
         const st = ctx.carry ? (ctx.carry[c] ||= { buf: new Float32Array(D), w: 0 }) : { buf: new Float32Array(D), w: 0 }, buf = st.buf, o = out[c], x = chs[c]; let w = st.w; // ctx.carry: state kept between chunks (long audio editor)
         for (let i = 0; i < total; i++) {
           const d = buf[w], inp = i < n ? x[i] : 0;
           buf[w] = inp + d * fb; if (++w === D) w = 0;
-          o[i] = inp + d * mix;
+          o[i] = inp + d * (mixF ? mixF(i + eo) / 100 : mix);
           if ((i & 0xffff) === 0xffff) await ctx.tick(i / total);
         }
         st.w = w;
@@ -532,8 +542,10 @@
   add('reverb', 'Time effects', 'Reverb', 'Add the sound of a room or hall. Longer decay = bigger space.',
     [P.num('decay', 'Decay time (s)', 0.2, 12, 2, { unit: 's' }), P.num('damp', 'Soften the highs (%)', 0, 95, 30, { unit: '%' }),
      P.num('predelay', 'Pre-delay (ms)', 0, 200, 15, { unit: 'ms' }), P.num('mix', 'Reverb level (%)', 0, 100, 30, { unit: '%' }),
-     P.num('tail', 'Let it ring after the end (s)', 0, 12, 2, { unit: 's' })],
+     P.num('tail', 'Let it ring after the end (s)', 0, 12, 2, { unit: 's' }),
+     P.curve('mixCurve', 'Reverb level (%) over time', { min: 0, max: 100, unit: '%', base: 'mix', noun: 'mix' })],
     async (chs, sr, p, ctx) => {
+      const wetF = curveOf(p.mixCurve, ctx, chs[0].length), ro = ctx.offset || 0;
       const n = chs[0].length, tailN = Math.round(p.tail * sr), total = n + tailN, scale = sr / 44100, pre = Math.round(p.predelay * sr / 1000);
       const out = chs.map(() => new Float32Array(total)), damp = p.damp / 100, wet = p.mix / 100;
       for (let c = 0; c < chs.length; c++) {
@@ -546,7 +558,8 @@
           let s = 0;
           for (const cb of combs) { const y = cb.buf[cb.i]; cb.st = y * (1 - damp) + cb.st * damp; cb.buf[cb.i] = inp * 0.125 + cb.st * cb.g; if (++cb.i === cb.len) cb.i = 0; s += y; }
           for (const ap of aps) { const b = ap.buf[ap.i]; ap.buf[ap.i] = s + b * 0.5; s = b - s * 0.5; if (++ap.i === ap.len) ap.i = 0; }
-          o[i] = dry * (1 - wet) + s * wet * 2.2;
+          const w = wetF ? wetF(i + ro) / 100 : wet;
+          o[i] = dry * (1 - w) + s * w * 2.2;
           if ((i & 0xffff) === 0xffff) await ctx.tick(i / total);
         }
         S.dw = dw;
@@ -556,17 +569,18 @@
 
   function modDelayEffect(kind) {
     return async (chs, sr, p, ctx) => {
-      const mix = p.mix / 100, n = chs[0].length;
+      const mix = p.mix / 100, n = chs[0].length, mixF = kind === 'vibrato' ? null : curveOf(p.mixCurve, ctx, n), depF = curveOf(p.depthCurve, ctx, n);
       for (let c = 0; c < chs.length; c++) {
         const base = kind === 'chorus' ? p.delay : kind === 'flanger' ? p.delay : p.depth + 1; // ms
-        const depth = p.depth, maxD = Math.ceil((base + depth + 2) * sr / 1000) + 8, dl = makeDelay(maxD), x = chs[c];
+        const depth = p.depth, depMax = depF ? Math.max(depth, g.HmpCurve.maxY(p.depthCurve, 0)) : depth, maxD = Math.ceil((base + depMax + (kind === 'vibrato' ? depMax - depth : 0) + 2) * sr / 1000) + 8, dl = makeDelay(maxD), x = chs[c];
         const ph = c * Math.PI / 2, fb = (p.feedback || 0) / 100, off = ctx.offset || 0, S = ctx.carry ? (ctx.carry[c] ||= { dl, last: 0 }) : { dl, last: 0 }; let last = S.last; const dl2 = S.dl;
         for (let i = 0; i < n; i++) {
           const lfo = 0.5 + 0.5 * Math.sin(TAU * p.rate * (i + off) / sr + ph);
-          const d = (base - (kind === 'chorus' ? depth * 0.5 : 0) + depth * lfo) * sr / 1000;
+          const dep = depF ? Math.max(0, depF(i + off)) : depth, bs = depF && kind === 'vibrato' ? dep + 1 : base, mx = mixF ? mixF(i + off) / 100 : mix;
+          const d = (bs - (kind === 'chorus' ? dep * 0.5 : 0) + dep * lfo) * sr / 1000;
           dl2.write(x[i] + last * fb);
           const wet = dl2.read(Math.max(1, d)); last = wet;
-          x[i] = kind === 'vibrato' ? wet : kind === 'chorus' ? x[i] * (1 - mix) + wet * mix : (x[i] + wet * mix) / (1 + mix);
+          x[i] = kind === 'vibrato' ? wet : kind === 'chorus' ? x[i] * (1 - mx) + wet * mx : (x[i] + wet * mx) / (1 + mx);
           if ((i & 0xffff) === 0xffff) await ctx.tick(i / n);
         }
         S.last = last;
@@ -574,18 +588,22 @@
     };
   }
   add('chorus', 'Time effects', 'Chorus', 'Thicken the sound so it seems played by several voices.',
-    [P.num('rate', 'Speed (Hz)', 0.05, 10, 0.8, { unit: 'Hz', step: 0.05 }), P.num('depth', 'Depth (ms)', 0.5, 15, 4, { unit: 'ms' }), P.num('delay', 'Base delay (ms)', 5, 40, 20, { unit: 'ms' }), P.num('mix', 'Effect level (%)', 0, 100, 50, { unit: '%' })],
+    [P.num('rate', 'Speed (Hz)', 0.05, 10, 0.8, { unit: 'Hz', step: 0.05 }), P.num('depth', 'Depth (ms)', 0.5, 15, 4, { unit: 'ms' }), P.num('delay', 'Base delay (ms)', 5, 40, 20, { unit: 'ms' }), P.num('mix', 'Effect level (%)', 0, 100, 50, { unit: '%' }),
+     P.curve('mixCurve', 'Effect level (%) over time', { min: 0, max: 100, unit: '%', base: 'mix', noun: 'mix' }), P.curve('depthCurve', 'Depth (ms) over time', { min: 0.5, max: 15, unit: 'ms', base: 'depth', noun: 'depth' })],
     modDelayEffect('chorus'));
   add('flanger', 'Time effects', 'Flanger', 'A sweeping, jet-plane whoosh.',
     [P.num('rate', 'Speed (Hz)', 0.05, 10, 0.3, { unit: 'Hz', step: 0.05 }), P.num('depth', 'Depth (ms)', 0.2, 8, 3, { unit: 'ms' }), P.num('delay', 'Base delay (ms)', 0.1, 10, 1, { unit: 'ms', step: 0.1 }),
-     P.num('feedback', 'Resonance (%)', 0, 90, 40, { unit: '%' }), P.num('mix', 'Effect level (%)', 0, 100, 50, { unit: '%' })],
+     P.num('feedback', 'Resonance (%)', 0, 90, 40, { unit: '%' }), P.num('mix', 'Effect level (%)', 0, 100, 50, { unit: '%' }),
+     P.curve('mixCurve', 'Effect level (%) over time', { min: 0, max: 100, unit: '%', base: 'mix', noun: 'mix' }), P.curve('depthCurve', 'Depth (ms) over time', { min: 0.2, max: 8, unit: 'ms', base: 'depth', noun: 'depth' })],
     modDelayEffect('flanger'));
   add('vibrato', 'Time effects', 'Vibrato', 'Make the pitch wobble up and down, like a singer or a violin.',
-    [P.num('rate', 'Speed (Hz)', 0.5, 15, 5.5, { unit: 'Hz', step: 0.1 }), P.num('depth', 'Depth (ms)', 0.1, 6, 1.5, { unit: 'ms', step: 0.1 }), P.num('mix', 'Effect level (%)', 100, 100, 100, { unit: '%' })],
+    [P.num('rate', 'Speed (Hz)', 0.5, 15, 5.5, { unit: 'Hz', step: 0.1 }), P.num('depth', 'Depth (ms)', 0.1, 6, 1.5, { unit: 'ms', step: 0.1 }), P.num('mix', 'Effect level (%)', 100, 100, 100, { unit: '%' }),
+     P.curve('depthCurve', 'Depth (ms) over time', { min: 0.1, max: 6, unit: 'ms', base: 'depth', noun: 'depth' })],
     modDelayEffect('vibrato'));
   add('tremolo', 'Time effects', 'Tremolo', 'Make the volume pulse up and down.',
-    [P.num('rate', 'Speed (Hz)', 0.1, 30, 5, { unit: 'Hz', step: 0.1 }), P.num('depth', 'Depth (%)', 0, 100, 60, { unit: '%' })],
-    async (chs, sr, p, ctx) => { const d = p.depth / 100; await eachSlice(chs, ctx, (a, b) => { const o = ctx.offset || 0; for (const x of chs) for (let i = a; i < b; i++) x[i] *= 1 - d * 0.5 * (1 - Math.cos(TAU * p.rate * (i + o) / sr)); }); });
+    [P.num('rate', 'Speed (Hz)', 0.1, 30, 5, { unit: 'Hz', step: 0.1 }), P.num('depth', 'Depth (%)', 0, 100, 60, { unit: '%' }),
+     P.curve('depthCurve', 'Depth (%) over time', { min: 0, max: 100, unit: '%', base: 'depth', noun: 'depth' })],
+    async (chs, sr, p, ctx) => { const d = p.depth / 100, df = curveOf(p.depthCurve, ctx, chs[0].length); await eachSlice(chs, ctx, (a, b) => { const o = ctx.offset || 0; if (df) { for (let i = a; i < b; i++) { const k = 1 - (df(i + o) / 100) * 0.5 * (1 - Math.cos(TAU * p.rate * (i + o) / sr)); for (const x of chs) x[i] *= k; } return; } for (const x of chs) for (let i = a; i < b; i++) x[i] *= 1 - d * 0.5 * (1 - Math.cos(TAU * p.rate * (i + o) / sr)); }); });
   add('phaser', 'Time effects', 'Phaser', 'A swirling, watery sweep.',
     [P.num('rate', 'Speed (Hz)', 0.05, 10, 0.5, { unit: 'Hz', step: 0.05 }), P.num('stages', 'Stages', 2, 12, 6, { step: 2 }), P.num('minf', 'Lowest sweep (Hz)', 100, 2000, 300, { unit: 'Hz', step: 10 }), P.num('maxf', 'Highest sweep (Hz)', 500, 8000, 3000, { unit: 'Hz', step: 10 }),
      P.num('feedback', 'Resonance (%)', 0, 90, 50, { unit: '%' }), P.num('mix', 'Effect level (%)', 0, 100, 50, { unit: '%' })],

@@ -96,7 +96,7 @@
   let OL = null, SP = null, worker = null, rid = 0; const pend = new Map(), progCb = new Map();
 
   function startWorker() {
-    if (worker) return worker; worker = new Worker('hmp-audio-store-worker.js?v=215');
+    if (worker) return worker; worker = new Worker('hmp-audio-store-worker.js?v=216');
     worker.onmessage = e => { const m = e.data; if (m.type === 'progress') { progCb.get(m.id)?.(m); return; } if (m.type === 'opening') { progCb.get(m.id)?.(m); return; } const p = pend.get(m.id); if (!p) return; pend.delete(m.id); progCb.delete(m.id); m.type === 'error' ? p.rej(new Error(m.message)) : p.res(m); };
     worker.onerror = () => { for (const p of pend.values()) p.rej(new Error('The long-sound engine stopped. Please reopen the file.')); pend.clear(); worker = null; };
     return worker;
@@ -167,7 +167,8 @@
   const view = () => { clampView(); void refreshPeaks(); draw(); };
   function zoomAt(f, c) { const w = W(), cc = c ?? (S.start + w * S.spp / 2), px = (cc - S.start) / S.spp; S.spp *= f; clampView(); S.start = cc - px * S.spp; view(); }
   const sampleAtX = x => Math.max(0, Math.min(S.frames, Math.round(S.start + x * S.spp)));
-  const envCtl = { active: () => curId === 'envelope' && !!S.frames, range, view: () => ({ start: S.start, spp: S.spp, sr: S.sr, rulerH: 18, w: W(), h: 300 }), getText: () => curParams.points || '', setText: t => { curParams.points = t; const inp = $('al-params').querySelector('input[type=text]'); if (inp) inp.value = t; }, redraw: draw };
+  const envCtl = { active: () => curId === 'envelope' && !!S.frames, range, view: () => ({ start: S.start, spp: S.spp, sr: S.sr, rulerH: 18, w: W(), h: 300 }), getText: () => globalThis.HmpCurveEditor ? globalThis.HmpCurveEditor.toText(curParams.curve, selSeconds()) : (curParams.points || ''), setText: t => { curParams.points = t; curParams.curve = globalThis.HmpCurveEditor.fromText(t, selSeconds(), -60, 12); globalThis.HmpCurveEditor.refreshAll(); }, redraw: draw };
+  $('al-canvas').addEventListener('pointerup', () => globalThis.HmpCurveEditor?.refreshAll());
   HmpAudioEnv.install($('al-canvas'), envCtl);
 
   // ---------------------------------------------------------------- state sync
@@ -276,8 +277,9 @@
   const FX_LABEL = { amplify: 'Amplify', normalize: 'Normalize', fadeIn: 'Fade in', fadeOut: 'Fade out', envelope: 'Volume curve', dc: 'Remove DC', invert: 'Invert', reverse: 'Reverse', pan: 'Pan', swap: 'Swap L/R', stereoWidth: 'Stereo width', filter: 'Filter', eq: 'EQ', hum: 'Remove hum', compressor: 'Compressor', multiband: 'Multiband', limiter: 'Limiter', gate: 'Gate', duck: 'Ducking', distortion: 'Distortion', noiseReduce: 'Noise reduction', declip: 'Repair clipping', declick: 'Remove clicks', spectralEdit: 'Spectral edit', pitch: 'Pitch', tempo: 'Tempo', echo: 'Echo', reverb: 'Reverb', chorus: 'Chorus', flanger: 'Flanger', vibrato: 'Vibrato', tremolo: 'Tremolo', phaser: 'Phaser', wah: 'Wah', toMono: 'To mono', toStereo: 'To stereo', resample: 'Resample' };
   { let lastG = null; for (const id of LONG_FX) { const f = D.EFFECTS[id]; if (!f) continue; const b = document.createElement('button'); b.type = 'button'; b.className = 'al-fxb' + (lastG && lastG !== f.group ? ' al-gap' : ''); lastG = f.group; b.dataset.fx = id; b.textContent = FX_LABEL[id] || f.name.replace(/\s*\(.*\)$/, ''); b.title = f.name + ': ' + f.desc; b.disabled = true; $('al-fx-cancel').before(b); } }
   function controls(container, params, values) {
-    container.textContent = '';
+    container.textContent = ''; const curves = [];
     for (const q of params) {
+      if (q.hidden) continue; if (q.type === 'curve') { curves.push(q); continue; }
       if (q.type === 'eq' && globalThis.HmpEqEditor) { globalThis.HmpEqEditor.mountParam(container, values, 'al-eq'); continue; }
       const l = document.createElement('label'); l.title = q.hint || ''; l.append(q.label + ' '); let el;
       if (q.type === 'num') { const r = document.createElement('input'); r.type = 'range'; r.min = q.min; r.max = q.max; r.step = q.step; r.value = values[q.id]; el = document.createElement('input'); el.type = 'number'; el.min = q.min; el.max = q.max; el.step = q.step; el.value = values[q.id];
@@ -287,7 +289,9 @@
       else { el = document.createElement('input'); el.type = 'text'; el.value = values[q.id]; el.style.flex = '1'; el.onchange = () => { values[q.id] = el.value; draw(); }; l.append(el); }
       container.append(l);
     }
+    if (curves.length && globalThis.HmpCurveEditor) globalThis.HmpCurveEditor.mountSection(container, curves, values, { duration: selSeconds, idPrefix: 'al-cv' });
   }
+  const selSeconds = () => { if (!S.frames || !S.sr) return 0; const [a, b] = range(); return (b - a) / S.sr; };
   function showFx(id) { curId = id; const fx = D.EFFECTS[id]; curParams = D.defaultsOf(id); $('al-fx-desc').textContent = fx.desc + (id === 'envelope' ? ' Click on the wave to add points, drag to move them, right-click (or Alt+click) a point to remove it.' : ''); controls($('al-params'), fx.params, curParams); $('al-fx-learn').hidden = id !== 'noiseReduce'; draw(); }
   async function applyFx() {
     const [a, b] = range(), whole = ['toMono', 'toStereo', 'resample'].includes(curId), hadSel = hasSel(), pre = snap(), fxId = curId, fxParams = { ...curParams }, r = await busyRun(D.EFFECTS[curId].name, onP => call({ type: 'effect', effect: curId, params: { ...curParams }, a: whole ? 0 : a, b: whole ? S.frames : b, profile: S.profile }, onP));
@@ -426,7 +430,7 @@
   if (globalThis.HmpAudioExpr) {
     const prm = j => ({ expr: j.expr, gainDb: j.gainDb, seed: j.seed, clamp: j.clamp });
     let pv = null;
-    const oneShot = (msg, transfer) => new Promise((res, rej) => { const w = new Worker('hmp-audio-edit-worker.js?v=215'); pv = { w, rej }; w.onmessage = e => { const m = e.data; if (m.type === 'progress') return; w.terminate(); pv = null; m.type === 'error' ? rej(new Error(m.message)) : res(m); }; w.onerror = () => { w.terminate(); pv = null; rej(new Error('The preview could not run in this browser.')); }; w.postMessage(msg, transfer || []); });
+    const oneShot = (msg, transfer) => new Promise((res, rej) => { const w = new Worker('hmp-audio-edit-worker.js?v=216'); pv = { w, rej }; w.onmessage = e => { const m = e.data; if (m.type === 'progress') return; w.terminate(); pv = null; m.type === 'error' ? rej(new Error(m.message)) : res(m); }; w.onerror = () => { w.terminate(); pv = null; rej(new Error('The preview could not run in this browser.')); }; w.postMessage(msg, transfer || []); });
     const exprHost = {
       id: 'al', say, hasDoc: () => S.frames > 0, busy: () => S.busy,
       cancel() { if (pv) { pv.w.terminate(); pv.rej(Object.assign(new Error('Cancelled.'), { cancelled: true })); pv = null; return; } worker?.postMessage({ type: 'cancel' }); say('Cancelling…'); },

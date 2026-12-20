@@ -335,7 +335,7 @@ export async function startEditing(ctx) {
   let impl;
   try {
     const base = { ...ctx, store, signal: abort.signal, setStatus: t => ctx.status?.(t), mountParagraphs, attach: ctx.mode === 'text' && !htmlFrame, undo: () => api.undo(), redo: () => api.redo() };
-    impl = ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=215')).rebuildEditor({ ...base, kind: ctx.kind }) : await zipEditor({ ...base, kind: ctx.mode });
+    impl = ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=216')).rebuildEditor({ ...base, kind: ctx.kind }) : await zipEditor({ ...base, kind: ctx.mode });
   } catch (e) { abort.abort(); throw e; }
   // Editing is always in place: pages drawn as canvas + text layer get boxes over the drawn paragraphs (doc-overlay.mjs),
   // rebuilt formats fit boxes over the drawn text, web pages are edited inside their own frame, plain text / code use a

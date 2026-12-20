@@ -7,7 +7,17 @@ import {replaceRange} from '../rtf/rtf-rebuild.mjs';
 export const outputExt = 'hwpx';
 export const outputMime = HWPX_MIME;
 export const limits = {maxBytes: LIMITS.maxFile, maxParagraphs: LIMITS.maxParas, maxStreamBytes: LIMITS.maxStream};
-export const note = 'Saving converts this HWP file to a new HWPX file; some advanced formatting (drawing shapes, headers, footers, styles) may be simplified.';
+export const note = 'This HWP will be saved as a new .hwpx file. Your original stays untouched.';
+// The same line plus one quiet sentence about what may look different (counted while the file was read).
+export function describeChange(m) {
+  const l = m?.lostCounts || {}, parts = [];
+  if (l.shapes) parts.push('drawings and text boxes'); if (l.equations) parts.push('equations'); if (l.ole) parts.push('embedded objects');
+  if (l.pictures) parts.push('some pictures');
+  let s = note;
+  if (parts.length) s += ' ' + (parts.length > 1 ? parts.slice(0, -1).join(', ') + ' and ' + parts.at(-1) : parts[0]).replace(/^./, c => c.toUpperCase()) + ' will appear as grey boxes in the new file.';
+  if (l.headers) s += ' ' + 'Headers and footers are not carried over.';
+  return s;
+}
 export const tooBigNote = 'This document is too large to edit here, but you can still read it.';
 export {HwpError};
 

@@ -265,7 +265,7 @@
   function runWorker(msg, transfer) {
     return new Promise((res, rej) => {
       if (S.worker) { rej(new Error('busy')); return; }
-      const w = new Worker('hmp-audio-edit-worker.js?v=215'); S.worker = { w, rej }; syncButtons(); $('ae-prog').value = 0;
+      const w = new Worker('hmp-audio-edit-worker.js?v=216'); S.worker = { w, rej }; syncButtons(); $('ae-prog').value = 0;
       w.onmessage = e => { const m = e.data; if (m.type === 'progress') { $('ae-prog').value = m.f; S.progCb?.(m.f); return; } w.terminate(); S.worker = null; syncButtons(); m.type === 'error' ? rej(new Error(m.message)) : res(m); };
       w.onerror = e => { w.terminate(); S.worker = null; syncButtons(); rej(new Error('The effect could not run in this browser.')); };
       w.postMessage(msg, transfer);
@@ -307,8 +307,9 @@
   let curParams = {}, curId = 'amplify';
   function buildFxSelect() { const sel = $('ae-fx'), groups = {}; for (const f of Object.values(D.EFFECTS)) if (!f.hidden) (groups[f.group] ||= []).push(f); for (const [g, list] of Object.entries(groups)) { const og = document.createElement('optgroup'); og.label = g; for (const f of list) og.append(new Option(f.name, f.id)); sel.append(og); } { const og = document.createElement('optgroup'); og.label = 'Formula'; og.append(new Option('Expression… (change the sound with a formula)', '__expr')); sel.append(og); } sel.value = 'amplify'; }
   function paramControls(container, params, values, onChange) {
-    container.textContent = '';
+    container.textContent = ''; const curves = [];
     for (const q of params) {
+      if (q.hidden) continue; if (q.type === 'curve') { curves.push(q); continue; }
       if (q.type === 'eq' && globalThis.HmpEqEditor) { globalThis.HmpEqEditor.mountParam(container, values, 'ae-eq', onChange); continue; }
       const l = document.createElement('label'); l.title = q.hint || ''; l.append(q.label + ' ');
       let el;
@@ -322,7 +323,9 @@
       else { el = document.createElement('input'); el.type = 'text'; el.value = values[q.id]; el.style.flex = '1'; el.onchange = () => { values[q.id] = el.value; onChange(); }; l.append(el); }
       container.append(l);
     }
+    if (curves.length && globalThis.HmpCurveEditor) globalThis.HmpCurveEditor.mountSection(container, curves, values, { duration: selSeconds, onChange, idPrefix: 'ae-cv' });
   }
+  const selSeconds = () => { if (!S.chs || !S.sr) return 0; const [a, b] = range(); return (b - a) / S.sr; };
   // Equalizer: while a preview is playing, re-render and replay it shortly after each change of the curve
   let eqLiveTimer = 0;
   function onFxChange() { if (curId !== 'eq') return; clearTimeout(eqLiveTimer); eqLiveTimer = setTimeout(() => { if (curId === 'eq' && S.play && S.play.fxPrev === 'eq' && !S.worker) void previewFx(false); }, 400); }
@@ -461,7 +464,8 @@
   $('ae-preset-save').onclick = () => { const name = prompt('Name for this preset'); if (!name) return; const p = loadPresets(); p[name] = { ...curParams }; localStorage.setItem(presetKey(), JSON.stringify(p)); listPresets(); $('ae-preset').value = name; };
   $('ae-preset-load').onclick = () => { const p = loadPresets()[$('ae-preset').value]; if (p) showFx(curId, { ...D.defaultsOf(curId), ...p }); };
   $('ae-preset-del').onclick = () => { const p = loadPresets(); delete p[$('ae-preset').value]; localStorage.setItem(presetKey(), JSON.stringify(p)); listPresets(); };
-  const envCtl = { active: () => curId === 'envelope' && !!S.chs, range, view: () => ({ start: S.start, spp: S.spp, sr: S.sr, rulerH: 18, w: W(), h: $('ae-canvas').clientHeight }), getText: () => curParams.points || '', setText: t => { curParams.points = t; const inp = $('ae-params').querySelector('input[type=text]'); if (inp) inp.value = t; }, redraw: () => draw() };
+  const envCtl = { active: () => curId === 'envelope' && !!S.chs, range, view: () => ({ start: S.start, spp: S.spp, sr: S.sr, rulerH: 18, w: W(), h: $('ae-canvas').clientHeight }), getText: () => globalThis.HmpCurveEditor ? globalThis.HmpCurveEditor.toText(curParams.curve, selSeconds()) : (curParams.points || ''), setText: t => { curParams.points = t; curParams.curve = globalThis.HmpCurveEditor.fromText(t, selSeconds(), -60, 12); globalThis.HmpCurveEditor.refreshAll(); }, redraw: () => draw() };
+  $('ae-canvas').addEventListener('pointerup', () => globalThis.HmpCurveEditor?.refreshAll()); // the graph's time axis follows the selection
   globalThis.HmpAudioEnv?.install($('ae-canvas'), envCtl);
   $('ae-rg-add').onclick = () => { if (!hasSel()) { say('Select a part first.'); return; } S.regions.push({ start: S.sel[0], end: S.sel[1], label: 'Region ' + (S.regions.length + 1) }); S.dirty = true; refreshAll(); say('Region added. It is saved inside the WAV file.'); };
   $('ae-lp-set').onclick = () => { if (!hasSel()) { say('Select a part first.'); return; } S.loop = { start: S.sel[0], end: S.sel[1] }; S.dirty = true; refreshAll(); say('Loop set. It is saved inside the WAV file (for samplers).'); };

@@ -5,7 +5,7 @@
 // Nothing is written until Save As: then the matching rebuild module writes a NEW file (rtf, hwpx, docx, pptx, pdf).
 // A click is matched to the nearest paragraph on the page; where there is no text at all a small hint says so.
 // Memory: the module's document model (bounded by its own limits) + one box per edited paragraph on screen. Huge files never get here.
-const MODS = { rtf: './rebuild/rtf/rtf-rebuild.mjs', hwp: './rebuild/hwp/hwp-rebuild.mjs', doc: './rebuild/doc/doc-rebuild.mjs', ppt: './rebuild/ppt/ppt-rebuild.mjs', pdf: './rebuild/pdf/pdf-rebuild.mjs?v=215' };
+const MODS = { rtf: './rebuild/rtf/rtf-rebuild.mjs', hwp: './rebuild/hwp/hwp-rebuild.mjs?v=216', doc: './rebuild/doc/doc-rebuild.mjs', ppt: './rebuild/ppt/ppt-rebuild.mjs', pdf: './rebuild/pdf/pdf-rebuild.mjs?v=215' };
 const WS = /[\s ​]/;
 const norm = s => String(s).replace(/[\s ​]+/g, '');
 const realAt = (text, n) => { let c = 0, i = 0; while (i < text.length && c < n) { if (!WS.test(text[i])) c++; i++; } return i; };
@@ -37,7 +37,7 @@ export async function rebuildEditor(ctx) {
   if (!items.length) throw Object.assign(new Error('No editable text was found in this file.'), { friendly: true });
   const byKey = new Map(items.map((it, i) => [it.key, i]));
   const byNorm = new Map(); items.forEach((it, i) => { const k = norm(it.para.text); if (k) (byNorm.get(k) || byNorm.set(k, []).get(k)).push(i); });
-  const note = kind === 'pdf' && mod.describeChange ? mod.describeChange(model) : mod.note;
+  const note = (kind === 'pdf' || kind === 'hwp') && mod.describeChange ? mod.describeChange(model) : mod.note;
   const textOf = it => { const v = store.edits.get(it.key); return typeof v === 'string' ? v : it.para.text; };
   const ui = ctx.ui = { toast: t => ctx.toast?.(t) };
   let noted = false;
@@ -256,12 +256,15 @@ export async function rebuildEditor(ctx) {
     try { const cp = document.caretPositionFromPoint?.(Math.min(best.q.right - 1, Math.max(best.q.left + 1, h.x)), (best.q.top + best.q.bottom) / 2); if (cp && cp.offsetNode === best.t) off = cp.offset; } catch {}
     return { ...h, node: best.t, nodeOff: off };
   }
+  // HWP only: the other places where HWP text is shown (Quick section view, saved preview) live in their own module.
+  let hv = null;
+  const hwpViews = async () => hv ||= (await import('./doc-rebuild-hwp-views.mjs?v=1')).makeHwpViews({ container, norm, cssOf, unionRect, byKey, items, fromHwp, toast: t => ui.toast(t) });
   async function locateAsync(h = {}) {
     let g = null;
     if ((kind === 'rtf' || kind === 'doc' || kind === 'ppt') && !(h.node?.nodeType === 3 && container.contains(h.node))) h = nearNode(h);
-    try { g = kind === 'rtf' ? fromRtf(h) : kind === 'doc' || kind === 'ppt' ? fromPlain(h) : kind === 'hwp' ? await fromHwp(h) : fromPdf(h); } catch (e) { console.debug('locate failed', e); }
+    try { g = kind === 'rtf' ? fromRtf(h) : kind === 'doc' || kind === 'ppt' ? fromPlain(h) : kind === 'hwp' ? ((h.x == null ? null : await fromHwp(h)) || await (await hwpViews()).locate(h)) : fromPdf(h); } catch (e) { console.debug('locate failed', e); }
     if (!g) return false;
-    const m = g.forced ? { i: byKey.get(g.forced.key), q: 0 } : pick(g.text, g.ratio); if (!m) return false;
+    const m = g.forced ? { i: byKey.get(g.forced.key), q: 0 } : pick(g.text, g.ratio); if (!m) { if (kind === 'hwp') { ui.toast('This part (for example a header, footer, text box or drawing) cannot be edited here. Click on normal text instead.'); return true; } return false; }
     const it = items[m.i], cur = textOf(it);
     let el = boxes.get(it.key)?.el;
     if (!el || !el.isConnected) el = open(it, g.u, cur);

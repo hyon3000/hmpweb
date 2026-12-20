@@ -9,9 +9,10 @@
 //   tbl  = {rows:[[cell]], cols, w, h}   cell = {col,row,cs,rs,w,h,paras:[para]}
 //   pic  = {bin, w, h}
 import {openCfb} from '../../office-region/cfb-range.mjs';
+import {placeholderPng} from './hwp-placeholder.mjs';
 
 export class HwpError extends Error { constructor(code, message) { super(message); this.code = code; } }
-export const LIMITS = {maxFile: 6 * 1024 * 1024, maxStream: 48 * 1024 * 1024, maxParas: 150000, maxBin: 24 * 1024 * 1024};
+export const LIMITS = {maxFile: 32 * 1024 * 1024, maxStream: 48 * 1024 * 1024, maxParas: 150000, maxBin: 24 * 1024 * 1024};
 
 const T = {DOC_PROPS: 0x10, ID_MAP: 0x11, BIN_DATA: 0x12, FACE: 0x13, BORDER: 0x14, CHAR: 0x15, PARASHAPE: 0x19, STYLE: 0x1A,
   PARA: 0x42, TEXT: 0x43, CSHAPE: 0x44, LINESEG: 0x45, CTRL: 0x47, LIST: 0x48, PAGEDEF: 0x49, SHAPE: 0x4C, TABLE: 0x4D, PICTURE: 0x55};
@@ -64,7 +65,8 @@ async function readHwpInner(file, {signal} = {}) {
   const hb = await collect(bytes(fh), 4096);
   check(new TextDecoder().decode(hb.subarray(0, 17)) === 'HWP Document File', 'format', 'This does not look like an HWP 5 document.');
   const ver = dv(hb).getUint32(32, true), flags = dv(hb).getUint32(36, true);
-  check(!(flags & ((1 << 1) | (1 << 2) | (1 << 4) | (1 << 8) | (1 << 10))), 'protected', 'This HWP file is password protected or locked, so it stays read-only.');
+  check(!(flags & ((1 << 1) | (1 << 8))), 'protected', 'This HWP file is password protected, so it cannot be edited here.');
+  check(!(flags & ((1 << 2) | (1 << 4) | (1 << 10))), 'protected', 'This HWP file is a locked copy (distribution document, DRM or copy-protected), so it stays read-only.');
   const compressed = !!(flags & 1);
   const stream = async e => { const raw = await collect(bytes(e), LIMITS.maxStream); return compressed ? inflateRaw(raw, LIMITS.maxStream) : raw; };
 
@@ -72,14 +74,15 @@ async function readHwpInner(file, {signal} = {}) {
   const di = await lookup(root, 'DocInfo');
   check(di, 'format', 'HWP document information is missing.');
   const model = {kind: 'hwp', version: [ver >>> 24, (ver >>> 16) & 255, (ver >>> 8) & 255, ver & 255].join('.'), fonts: [], charShapes: [], paraShapes: [], sections: [], bin: new Map(),
-    lost: ['styles (flattened)', 'headers/footers', 'footnotes/endnotes', 'drawing shapes, text boxes, equations, OLE objects', 'fields except text', 'page numbering', 'change tracking', 'scripts'], warnings: []};
-  const binInfo = [];
+    lost: ['styles (flattened)', 'headers/footers', 'footnotes/endnotes', 'drawing shapes, text boxes, equations, OLE objects', 'fields except text', 'page numbering', 'change tracking', 'scripts'], warnings: [], lostCounts: {shapes: 0, equations: 0, ole: 0, pictures: 0, headers: 0}};
+  const binInfo = []; let idCounts = null;
   for (const r of records(await stream(di))) {
     const d = r.d;
-    if (r.tag === T.FACE) { const n = d[1] | d[2] << 8; model.fonts.push(utf16(d, 3, Math.min(n, (d.length - 3) >> 1))); }
+    if (r.tag === T.ID_MAP && d.length >= 32) { idCounts = []; for (let k = 1; k <= 7; k++) idCounts.push(dv(d).getUint32(4 * k, true)); }
+    else if (r.tag === T.FACE) { const n = d[1] | d[2] << 8; model.fonts.push(utf16(d, 3, Math.min(n, (d.length - 3) >> 1))); }
     else if (r.tag === T.CHAR && d.length >= 56) {
       const v = dv(d), attr = v.getUint32(46, true);
-      model.charShapes.push({face: v.getUint16(0, true), height: v.getInt32(42, true), color: bgr(v.getUint32(52, true)), bold: !!(attr & 2), italic: !!(attr & 1),
+      model.charShapes.push({face: v.getUint16(0, true), faces: [0, 1, 2, 3, 4, 5, 6].map(k => v.getUint16(2 * k, true)), height: v.getInt32(42, true), color: bgr(v.getUint32(52, true)), bold: !!(attr & 2), italic: !!(attr & 1),
         underline: ((attr >> 2) & 3) === 1, strike: ((attr >> 18) & 7) !== 0});
     } else if (r.tag === T.PARASHAPE && d.length >= 24) {
       const v = dv(d), a = v.getUint32(0, true);
@@ -89,6 +92,8 @@ async function readHwpInner(file, {signal} = {}) {
       if (type === 1) binInfo.push({id: v.getUint16(2, true), type, d}); // embedded picture file: BinData/BIN<id>.<ext>
     }
   }
+  // Fonts are stored per language group (Hangul, Latin, Hanja, Japanese, other, symbol, user); keep each group's own names.
+  if (idCounts && idCounts.every(n => n >= 0) && idCounts.reduce((a, b) => a + b, 0) === model.fonts.length) { let o = 0; model.fontLangs = idCounts.map(n => model.fonts.slice(o, o += n)); }
   if (!model.charShapes.length) model.charShapes.push({face: 0, height: 1000, color: '#000000', bold: false, italic: false, underline: false, strike: false});
   if (!model.paraShapes.length) model.paraShapes.push({align: 0, left: 0, right: 0, indent: 0, prev: 0, next: 0, line: 160});
   if (!model.fonts.length) model.fonts.push('Malgun Gothic');
@@ -173,6 +178,7 @@ function parsePara(recs, i, ctx) {
         u += 7; cur = null;
         if (c === 11 && ctl) { const obj = parseObject(ctl, ctx); if (obj) para.runs.push(obj); else ctx.model.warnings.push('object not kept'); }
         else if (c === 2 && ctl) readSecd(ctl, ctx);
+        else if (c === 16 && ctl) { const hid = String.fromCharCode(ctl.rec.d[3], ctl.rec.d[2], ctl.rec.d[1], ctl.rec.d[0]); if (hid === 'head' || hid === 'foot') ctx.model.lostCounts.headers++; }
       } else if (c >= 4 && c <= 8 || c === 19 || c === 20) { u += 7; }
     }
   }
@@ -198,9 +204,18 @@ function parseObject(ctl, ctx) {
   if (id === 'gso ') {
     const pic = ctl.kids.find(r => r.tag === T.PICTURE);
     if (pic && pic.d.length >= 73) { const bin = dv(pic.d).getUint16(71, true); if (ctx.model.bin.has(bin)) return {pic: {bin, w, h: hh}}; }
-    return null;
+    if (pic) ctx.model.lostCounts.pictures++; else if (ctl.kids.some(r => r.tag === 0x54)) ctx.model.lostCounts.ole++; else ctx.model.lostCounts.shapes++;
+    return placeholder(ctx, w, hh);
   }
+  if (id === 'eqed') { ctx.model.lostCounts.equations++; return placeholder(ctx, w, hh); }
   return null;
+}
+// Objects the HWPX writer cannot carry (drawings, text boxes, equations, OLE, unsupported pictures) become a grey picture box of
+// the same size, so the layout around them stays. Thin lines (under about 3 mm) are dropped.
+function placeholder(ctx, w, h) {
+  if (w < 800 || h < 800) return null;
+  if (!ctx.model.bin.has('ph')) ctx.model.bin.set('ph', {ext: 'png', blob: placeholderPng()});
+  return {pic: {bin: 'ph', w, h, placeholder: true}};
 }
 
 function parseTable(ctl, ctx, w, h) {

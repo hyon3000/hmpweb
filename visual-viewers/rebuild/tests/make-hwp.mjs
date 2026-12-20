@@ -43,22 +43,24 @@ export function cfb(tree) {
   const big = flat.filter(e => e.type === 2 && !e.mini);
   const bigSects = big.map(e => Math.ceil(e.data.length / 512));
   const fixed = nMiniFatSect + nDirSect + nMiniSect + bigSects.reduce((a, b) => a + b, 0);
-  let nFat = 1; while (nFat * 128 < fixed + nFat) nFat++;
-  let next = nFat; const fat = [];
+  let nFat = 1, nDifat = 0; while (nFat * 128 < fixed + nDifat + nFat) { nFat++; nDifat = nFat > 109 ? Math.ceil((nFat - 109) / 127) : 0; } // files over ~7 MB need DIFAT sectors
+  let next = nFat + nDifat; const fat = [];
   const alloc = (n) => { const start = next; for (let i = 0; i < n; i++) fat[next + i] = i === n - 1 ? 0xfffffffe : next + i + 1; next += n; return n ? start : 0xfffffffe; };
   const miniFatStart = alloc(nMiniFatSect), dirStart = alloc(nDirSect), miniStart = alloc(nMiniSect);
   big.forEach((e, i) => { e.start = alloc(bigSects[i]); });
   for (let i = 0; i < nFat; i++) fat[i] = 0xfffffffd;
+  for (let i = 0; i < nDifat; i++) fat[nFat + i] = 0xfffffffc;
   const total = next;
   const out = Buffer.alloc((total + 1) * 512, 0);
   const H = Buffer.alloc(512, 0);
   Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]).copy(H, 0);
   H.writeUInt16LE(0x3e, 24); H.writeUInt16LE(3, 26); H.writeUInt16LE(0xfffe, 28); H.writeUInt16LE(9, 30); H.writeUInt16LE(6, 32);
   H.writeUInt32LE(0, 40); H.writeUInt32LE(nFat, 44); H.writeUInt32LE(dirStart, 48); H.writeUInt32LE(4096, 56);
-  H.writeUInt32LE(nMiniFatSect ? miniFatStart : 0xfffffffe, 60); H.writeUInt32LE(nMiniFatSect, 64); H.writeUInt32LE(0xfffffffe, 68); H.writeUInt32LE(0, 72);
+  H.writeUInt32LE(nMiniFatSect ? miniFatStart : 0xfffffffe, 60); H.writeUInt32LE(nMiniFatSect, 64); H.writeUInt32LE(nDifat ? nFat : 0xfffffffe, 68); H.writeUInt32LE(nDifat, 72);
   for (let i = 0; i < 109; i++) H.writeUInt32LE(i < nFat ? i : 0xffffffff, 76 + 4 * i);
   H.copy(out, 0);
   const sec = i => (i + 1) * 512;
+  for (let j = 0; j < nDifat; j++) { for (let k = 0; k < 127; k++) { const id = 109 + j * 127 + k; out.writeUInt32LE(id < nFat ? id : 0xffffffff, sec(nFat + j) + 4 * k); } out.writeUInt32LE(j + 1 < nDifat ? nFat + j + 1 : 0xfffffffe, sec(nFat + j) + 508); }
   for (let i = 0; i < nFat * 128; i++) out.writeUInt32LE(fat[i] === undefined ? 0xffffffff : fat[i] >>> 0, sec(0) + 4 * i);
   for (let i = 0; i < nMiniFatSect * 128; i++) out.writeUInt32LE(miniFat[i] === undefined ? 0xffffffff : miniFat[i], sec(miniFatStart) + 4 * i);
   // directory
@@ -86,6 +88,7 @@ function para(p, level) {
   if (p.secd) { units.push(...extCtrl(2, 'secd'), ...extCtrl(2, 'cold')); }
   if (p.table) units.push(...extCtrl(11, 'tbl '));
   if (p.pic) units.push(...extCtrl(11, 'gso '));
+  if (p.obj) units.push(...extCtrl(p.obj.code || 11, p.obj.id)); // other objects: {id:'eqed'|'gso ', w, h, kid: 0x4c|0x54 (child record tag)} or a header/footer {id:'head', code:16}
   units.push(...w16(p.text || ''), ...u16(13));
   const nchars = units.length / 2;
   out.push(...rec(0x42, level, [...u32(nchars), ...u32(0), ...u16(p.ps || 0), 0, 0, ...u16((p.shapes || [[0, 0]]).length), ...u16(0), ...u16(1), ...u32(0)]));
@@ -112,24 +115,31 @@ function para(p, level) {
     const pd = new Array(90).fill(0); pd[71] = p.pic.bin & 255; pd[72] = p.pic.bin >> 8;
     out.push(...rec(0x55, level + 3, pd));
   }
+  if (p.obj) {
+    out.push(...rec(0x47, level + 1, [...ctrlId(p.obj.id), ...u32(0), ...u32(0), ...u32(0), ...u32(p.obj.w || 0), ...u32(p.obj.h || 0), ...new Array(24).fill(0)]));
+    if (p.obj.kid) out.push(...rec(p.obj.kid, level + 2, new Array(20).fill(0)));
+  }
   return out;
 }
 export function buildHwp(doc) {
   const comp = doc.compress !== false, z = b => comp ? zlib.deflateRawSync(Buffer.from(b)) : Buffer.from(b);
-  const header = Buffer.alloc(256, 0); header.write('HWP Document File', 0, 'latin1'); header.writeUInt32LE(0x05000300, 32); header.writeUInt32LE(comp ? 1 : 0, 36);
+  const header = Buffer.alloc(256, 0); header.write('HWP Document File', 0, 'latin1'); header.writeUInt32LE(0x05000300, 32); header.writeUInt32LE((comp ? 1 : 0) | (doc.flags || 0), 36);
   const di = [];
   di.push(...rec(0x10, 0, new Array(26).fill(0)));
-  di.push(...rec(0x11, 0, new Array(72).fill(0)));
+  { const idm = new Array(72).fill(0); (doc.faceCounts || []).forEach((n, i) => idm.splice(4 + 4 * i, 4, ...u32(n))); di.push(...rec(0x11, 0, idm)); } // faceCounts: fonts per language group
+
   for (const [id, b] of Object.entries(doc.pngs || {})) di.push(...rec(0x12, 1, [...u16(1), ...u16(+id), ...u16(3), ...w16('png')]));
   for (const f of doc.fonts) di.push(...rec(0x13, 1, [0, ...u16(f.length), ...w16(f)]));
   for (const c of doc.charShapes) {
     const d = new Array(72).fill(0); d[0] = c.face & 255; for (let i = 0; i < 7; i++) { d[14 + i] = 100; d[28 + i] = 0; d[21 + i] = 0; d[35 + i] = 100; }
+    if (c.faces) c.faces.forEach((f, i) => { d[2 * i] = f & 255; }); // per-language face ids
     const attr = (c.italic ? 1 : 0) | (c.bold ? 2 : 0) | (c.underline ? 1 << 2 : 0);
     d.splice(42, 4, ...u32(c.height)); d.splice(46, 4, ...u32(attr)); d.splice(52, 4, ...u32(c.color || 0));
     di.push(...rec(0x15, 1, d));
   }
   for (const p of doc.paraShapes) { const d = new Array(54).fill(0); d.splice(0, 4, ...u32((p.align ?? 0) << 2)); d.splice(24, 4, ...u32(p.line ?? 160)); di.push(...rec(0x19, 1, d)); }
   const tree = [{name: 'FileHeader', data: header}, {name: 'DocInfo', data: z(di)}];
+  if (doc.prvImage) tree.push({name: 'PrvImage', data: doc.prvImage}); // optional first-page thumbnail (a PNG)
   tree.push({name: 'BodyText', children: doc.sections.map((s, i) => ({name: 'Section' + i, data: z(s.flatMap(p => para(p, 0)))}))});
   const ids = Object.keys(doc.pngs || {});
   if (ids.length) tree.push({name: 'BinData', children: ids.map(id => ({name: 'BIN' + (+id).toString(16).toUpperCase().padStart(4, '0') + '.png', data: z(doc.pngs[id])}))});

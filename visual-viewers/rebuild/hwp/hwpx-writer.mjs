@@ -12,18 +12,19 @@ function headerXml(m) {
   const nf = m.fonts.length;
   let x = XML + `<hh:head ${NS} version="1.31" secCnt="${m.sections.length}"><hh:beginNum page="1" footnote="1" endnote="1" pic="1" tbl="1" equation="1"/><hh:refList>`;
   x += `<hh:fontfaces itemCnt="7">`;
-  for (const lang of LANGS) {
-    x += `<hh:fontface lang="${lang}" fontCnt="${nf}">`;
-    m.fonts.forEach((n, i) => { x += `<hh:font id="${i}" face="${esc(n)}" type="TTF" isEmbedded="0"/>`; });
+  const fl = m.fontLangs ? m.fontLangs.map(a => (a.length ? a : [m.fonts[0]])) : LANGS.map(() => m.fonts);
+  LANGS.forEach((lang, li) => {
+    x += `<hh:fontface lang="${lang}" fontCnt="${fl[li].length}">`;
+    fl[li].forEach((n, i) => { x += `<hh:font id="${i}" face="${esc(n)}" type="TTF" isEmbedded="0"/>`; });
     x += '</hh:fontface>';
-  }
+  });
   x += '</hh:fontfaces>';
   const bd = (t, w) => ['leftBorder', 'rightBorder', 'topBorder', 'bottomBorder'].map(k => `<hh:${k} type="${t}" width="${w}" color="#000000"/>`).join('');
   const bf = (id, t, w) => `<hh:borderFill id="${id}" threeD="0" shadow="0" centerLine="NONE" breakCellSeparateLine="0"><hh:slash type="NONE" Crooked="0" isCounter="0"/><hh:backSlash type="NONE" Crooked="0" isCounter="0"/>${bd(t, w)}<hh:diagonal type="SOLID" width="0.1 mm" color="#000000"/></hh:borderFill>`;
   x += `<hh:borderFills itemCnt="2">${bf(1, 'NONE', '0.1 mm')}${bf(2, 'SOLID', '0.12 mm')}</hh:borderFills>`;
   x += `<hh:charProperties itemCnt="${m.charShapes.length}">`;
   m.charShapes.forEach((c, i) => {
-    const f = Math.min(c.face, nf - 1), refs = LANGS.map(l => `${l.toLowerCase()}="${f}"`).join(' ').replace('japanese', 'japanese');
+    const refs = LANGS.map((l, li) => `${l.toLowerCase()}="${Math.max(0, Math.min(m.fontLangs && c.faces ? c.faces[li] : c.face, fl[li].length - 1))}"`).join(' ');
     x += `<hh:charPr id="${i}" height="${c.height > 0 ? c.height : 1000}" textColor="${c.color}" shadeColor="none" useFontSpace="0" useKerning="0" symMark="NONE" borderFillIDRef="1"><hh:fontRef ${refs}/>`
       + `<hh:ratio hangul="100" latin="100" hanja="100" japanese="100" other="100" symbol="100" user="100"/><hh:spacing hangul="0" latin="0" hanja="0" japanese="0" other="0" symbol="0" user="0"/>`
       + `<hh:relSz hangul="100" latin="100" hanja="100" japanese="100" other="100" symbol="100" user="100"/><hh:offset hangul="0" latin="0" hanja="0" japanese="0" other="0" symbol="0" user="0"/>`

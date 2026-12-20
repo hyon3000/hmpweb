@@ -64,6 +64,8 @@
   function describe(op, sr) {
     const r = op.recipe || {}, p = r.params || {}, dur = (op.b - op.a) / sr, num = v => Math.abs(v) >= 10 ? String(Math.round(v * 10) / 10) : String(Math.round(v * 100) / 100), E = r.effect && D?.EFFECTS?.[r.effect];
     if (r.t === 'effect' && E) {
+      const cvs = E.params.filter(q => q.type === 'curve' && !q.always && Array.isArray(p[q.id]) && p[q.id].length); // curves drawn in "Change over time"
+      if (cvs.length) { const nouns = [...new Set(cvs.map(q => q.noun || 'setting'))]; return E.name.replace(/\s*\(.*\)$/, '').replace(/\s*\/.*$/, '') + ': ' + nouns.join(' and ') + ' ' + (nouns.length > 1 ? 'change' : 'changes') + ' over time'; }
       switch (r.effect) {
         case 'amplify': return 'Amplify ' + (p.db > 0 ? '+' : '') + num(p.db) + ' dB';
         case 'normalize': return 'Normalize to ' + num(p.target) + (p.mode === 'lufs' ? ' LUFS' : p.mode === 'rms' ? ' dB (average)' : ' dB');

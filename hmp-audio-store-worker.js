@@ -4,7 +4,7 @@
  * so undo is just the previous piece list. Waveform = min/max pyramid (256 / 4096 / 65536 frames per bin) built while writing.
  * RAM use is constant (a few chunks); everything else is on disk. */
 'use strict';
-importScripts('hmp-v120-stretch.js', 'hmp-equation.js?v=203', 'hmp-eq-math.js?v=215', 'hmp-audio-dsp.js?v=215');
+importScripts('hmp-v120-stretch.js', 'hmp-equation.js?v=203', 'hmp-eq-math.js?v=215', 'hmp-curve-eval.js?v=216', 'hmp-audio-dsp.js?v=216');
 const D = self.HmpAudioDsp;
 const P0 = 256, P1 = 4096, P2 = 65536, RC = 1 << 22;
 let CHUNK = 1 << 20, UNDO_CAP = 2.5e9;
