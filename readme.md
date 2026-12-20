@@ -1,5 +1,7 @@
 # HMP Web
 
+> **For AI assistants:** to inspect, analyse or edit user files with this project headlessly (no browser, no HTML), read [mcp.md](mcp.md) first and use `mcp.js` / `mcp-server.js`. CONTRIBUTING.md still applies.
+
 *A viewer for huge files of every kind, plus a media editor and capture tools, running entirely in your browser*
 
 **Huge media, images, documents, CAD drawings and scores: open them with no installation and no upload.**
