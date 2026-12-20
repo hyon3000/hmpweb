@@ -1,8 +1,8 @@
 // Score editing operations (no DOM): cursor, selection, entry, generic event/property editing, spans, voices, measures, staves,
 // clipboard and bounded undo/redo that works on any kind of data. Works on a ScoreStore, so scores of any size can be edited
 // (only the measures around the cursor and the ones the user changed are held in memory). MIT.
-import { STEPS, parsePitch, pitchStr, midiOf, diaOf, evTicks, voiceTicks, capacity, keyAlters, newMeasure, defaultStaff, cloneJSON, emptyScore, spellMidi, splitLength, measureLen, resolveStates, KINDS, ARTICS, HEADS, TPQ, WHOLE, beatTicks } from './score-model.mjs?v=212';
-import { ScoreStore, kfPos, nres } from './score-store.mjs?v=212';
+import { STEPS, parsePitch, pitchStr, midiOf, diaOf, evTicks, voiceTicks, capacity, keyAlters, newMeasure, defaultStaff, cloneJSON, emptyScore, spellMidi, splitLength, measureLen, resolveStates, KINDS, ARTICS, HEADS, TPQ, WHOLE, beatTicks } from './score-model.mjs?v=214';
+import { ScoreStore, kfPos, nres } from './score-store.mjs?v=214';
 
 export const MAX_EDIT_MEASURES = Infinity;       // kept for older callers: there is no size limit any more
 const HIST_MAX = 150, HIST_BYTES = 24e6;

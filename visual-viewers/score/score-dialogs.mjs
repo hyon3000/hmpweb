@@ -1,5 +1,5 @@
 // Score editor dialogs and the property inspector. Declarative field tables -> forms; no knowledge of the engraver. MIT.
-import { KINDS, ARTICS, HEADS, BARS, STAFF_KINDS, DYNAMICS, DURATIONS, CLEFS, validateEvent, midiOf, parsePitch } from './score-model.mjs?v=212';
+import { KINDS, ARTICS, HEADS, BARS, STAFF_KINDS, DYNAMICS, DURATIONS, CLEFS, validateEvent, midiOf, parsePitch } from './score-model.mjs?v=214';
 
 // ------------------------------------------------------------------ generic helpers
 export const getPath = (o, p) => p.split('.').reduce((a, k) => (a == null ? undefined : a[k]), o);

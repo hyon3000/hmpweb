@@ -667,7 +667,7 @@ export class Engraver {
       const flip = new Set();
       if (dir === 'u') { for (let k = 1; k < order.length; k++) if (r.dias[order[k]] - r.dias[order[k - 1]] === 1 && !flip.has(order[k - 1])) flip.add(order[k]); }
       else { for (let k = order.length - 2; k >= 0; k--) if (r.dias[order[k + 1]] - r.dias[order[k]] === 1 && !flip.has(order[k + 1])) flip.add(order[k]); }
-      const headX = i => r.x + (r.shift || 0) + (flip.has(i) ? (dir === 'u' ? 1 : -1) * (hw - sp * 0.12) : 0);
+      const headX = i => r.x + (r.shift || 0) + (flip.has(i) ? (dir === 'u' ? 1 : -1) * (hw - stemW) : 0);
       r.headX = headX; r.flip = flip; r.order = order;
       r.xL = Math.min(...r.dias.map((d, i) => headX(i))); r.xR = Math.max(...r.dias.map((d, i) => headX(i))) + hw;
       const ghostAll = e.ghost || (e.ar && e.ar.includes('ghost'));
@@ -717,8 +717,8 @@ export class Engraver {
       const e = r.e; if (!(e.k === 'n' || e.k === 'c') || (e.d <= 1 && e.d !== 0.25) || r.nostem) continue;
       if (hasTab && !tabStems) continue;
       const up = e.d === 0.25 ? false : r.dir === 'u', ys = r.stemYs || r.ys, yMin = Math.min(...ys), yMax = Math.max(...ys), hw = r.hw;
-      const heads = r.dias.map((d, i) => r.headX ? r.headX(i) : r.x);
-      r.sx = hasTab ? r.x + hw * 0.4 : up ? Math.max(...heads) + hw - stemW / 2 : Math.min(...heads) + stemW / 2;
+      // the stem stays on the normal column; displaced (second) heads sit on the far side of it: O I O
+      r.sx = hasTab ? r.x + hw * 0.4 : up ? r.x + (r.shift || 0) + hw - stemW / 2 : r.x + (r.shift || 0) + stemW / 2;
       r.up = up; const len = stemLenOf(r), midY = top + 2 * sp;
       r.tipNat = up ? Math.min(yMin - len, hasTab ? yMin - len : midY) : Math.max(yMax + len, hasTab ? yMax + len : midY);
       if (up && r.tipNat > yMin - len) r.tipNat = yMin - len; if (!up && r.tipNat < yMax + len) r.tipNat = yMax + len;
@@ -729,7 +729,7 @@ export class Engraver {
       const up = rs[0].dir === 'u', x0 = rs[0].sx, xN = rs[rs.length - 1].sx;
       if (gr.cross) {
         const tops2 = rs.map(r => r.top), t0 = Math.min(...tops2), t1 = Math.max(...tops2), yM = t0 === t1 ? t0 + 2 * sp : (t0 + 4 * sp + t1) / 2;
-        gr.line = { x0, y0: yM, slope: 0, up: true, mixed: true }; for (const r of rs) { r.up = r.ys[0] > yM; r.dir = r.up ? 'u' : 'd'; r.sx = r.up ? Math.max(...r.dias.map((d, i) => r.headX(i))) + r.hw - stemW / 2 : Math.min(...r.dias.map((d, i) => r.headX(i))) + stemW / 2; r.base = r.up ? Math.max(...r.ys) : Math.min(...r.ys); }
+        gr.line = { x0, y0: yM, slope: 0, up: true, mixed: true }; for (const r of rs) { r.up = r.ys[0] > yM; r.dir = r.up ? 'u' : 'd'; r.sx = r.up ? r.x + (r.shift || 0) + r.hw - stemW / 2 : r.x + (r.shift || 0) + stemW / 2; r.base = r.up ? Math.max(...r.ys) : Math.min(...r.ys); }
         gr.rs = rs; continue;
       }
       let y0 = rs[0].tipNat, yN = rs[rs.length - 1].tipNat;

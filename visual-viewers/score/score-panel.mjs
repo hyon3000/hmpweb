@@ -1,16 +1,16 @@
 // HMP score editor panel (non-modal, docked like the audio editor). MIT.
 // Editing works on any score size: the file stays read-only, edits live in a sparse overlay (score-store.mjs) and Save streams a new file.
-import { BLOCK, CLEFS, normalizeScore, resolveStates, emptyScore, midiOf, parsePitch, STEPS, KINDS, HEADS, DYNAMICS, cloneJSON, evTicks, keyAlters } from './score-model.mjs?v=212';
-import { ScoreEditor } from './score-editor.mjs?v=212';
-import { ScoreStore } from './score-store.mjs?v=212';
-import { openForm, renderInspector, SCORE_FIELDS, PAGE_FIELDS, STAFF_FIELDS, MEASURE_FIELDS, ART_GROUPS, ART_NAMES, GM, CLEF_IDS, clefName, setPath, getPath } from './score-dialogs.mjs?v=212';
-import { mountPiano } from './score-piano.mjs?v=212';
-import * as MIDI from './score-midi.mjs?v=212';
-import { createPlayback } from './score-play.mjs?v=212';
-import { startViewHost, MSG_INPAGE } from './score-view-host.mjs?v=212';
-import { mountStaffTools } from './score-staves-ui.mjs?v=212';
+import { BLOCK, CLEFS, normalizeScore, resolveStates, emptyScore, midiOf, parsePitch, STEPS, KINDS, HEADS, DYNAMICS, cloneJSON, evTicks, keyAlters } from './score-model.mjs?v=214';
+import { ScoreEditor } from './score-editor.mjs?v=214';
+import { ScoreStore } from './score-store.mjs?v=214';
+import { openForm, renderInspector, SCORE_FIELDS, PAGE_FIELDS, STAFF_FIELDS, MEASURE_FIELDS, ART_GROUPS, ART_NAMES, GM, CLEF_IDS, clefName, setPath, getPath } from './score-dialogs.mjs?v=214';
+import { mountPiano } from './score-piano.mjs?v=214';
+import * as MIDI from './score-midi.mjs?v=214';
+import { createPlayback } from './score-play.mjs?v=214';
+import { startViewHost, MSG_INPAGE } from './score-view-host.mjs?v=214';
+import { mountStaffTools } from './score-staves-ui.mjs?v=214';
 import { scoreToXml } from './score-xml.mjs';
-import { CONVERT_EXT, convertToHmpscore } from './score-convert.mjs?v=212';
+import { CONVERT_EXT, convertToHmpscore } from './score-convert.mjs?v=214';
 
 const FONT_URL = new URL('../../assets/fonts/Bravura.woff2', import.meta.url).href;
 const KEYS = ['C♭ (7♭)', 'G♭ (6♭)', 'D♭ (5♭)', 'A♭ (4♭)', 'E♭ (3♭)', 'B♭ (2♭)', 'F (1♭)', 'C (none)', 'G (1♯)', 'D (2♯)', 'A (3♯)', 'E (4♯)', 'B (5♯)', 'F♯ (6♯)', 'C♯ (7♯)'];
@@ -537,7 +537,7 @@ export function mountPanel(dlg) {
   async function openStandFromPanel() {
     if (standApi) return;
     try {
-      const { openStand } = await import('./score-stand.mjs?v=212');
+      const { openStand } = await import('./score-stand.mjs?v=214');
       const items = []; if (ed) { await pushChanges(); items.push({ name: title + '.hmpscore', file: srcFile || null, size: srcFile ? srcFile.size : 0, overlay: ed.store.describe(new Set()) }); }
       standApi = await openStand({ items, onClose: () => { standApi = null; if (host?.mode === 'page') { host.claim(); void api.onOpen(); } } });
     } catch (e) { console.warn('[score] stand', e); say('The music stand could not be opened. Try again.'); }
