@@ -7,7 +7,7 @@
 // "TeX engine not installed" note.
 export const HMP_TEX_DISK_API = 1;
 
-const GLUE = new URL('./swiftlatex/hmp-tex-glue.js', import.meta.url).href;
+const GLUE = new URL('./swiftlatex/hmp-tex-glue.js?v=210', import.meta.url).href;
 const WASM = new URL('./swiftlatex/swiftlatexpdftex.wasm', import.meta.url).href;
 // TeX Live files: use the copy next to this module when it exists (offline / native / local use); otherwise the
 // hosted copy in the storage repo (static hosting cannot hold the ~115 MB tree). Only files LaTeX asks for are fetched.
@@ -32,19 +32,20 @@ for (const u of [GLUE, WASM]) {
 
 export const engines = ['pdflatex'];
 
-export async function compile({ directory, main = 'main.tex', engine = 'pdflatex', passes = 2, onProgress = () => {} } = {}) {
+// extra: optional project files [{path, file}] (path relative to the folder of the main file); they are mounted next to it before the build.
+export async function compile({ directory, main = 'main.tex', engine = 'pdflatex', passes = 2, extra = [], onProgress = () => {} } = {}) {
   if (engine !== 'pdflatex') {
     return { success: false, log: `The ${engine} engine is not part of this module (only pdflatex). Choose pdflatex in the Engine list.` };
   }
   const src = await (await directory.getFileHandle(main)).getFile();
-  const worker = new Worker(GLUE + '?tree=' + encodeURIComponent(TREE));
+  const worker = new Worker(GLUE + '&tree=' + encodeURIComponent(TREE));
   try {
     const result = await new Promise((resolve, reject) => {
       worker.onerror = () => reject(new Error('engine worker failed'));
       worker.onmessage = ({ data: m }) => {
         if (m.t === 'progress') onProgress(m.text);
         else if (m.t === 'download') onProgress('Downloading TeX support files… ' + (m.bytes / 1048576 < 0.1 ? Math.max(1, Math.round(m.bytes / 1024)) + ' KB' : (m.bytes / 1048576).toFixed(1) + ' MB'));
-        else if (m.t === 'ready') worker.postMessage({ t: 'run', file: src, name: 'main.tex', passes });
+        else if (m.t === 'ready') worker.postMessage({ t: 'run', file: src, name: 'main.tex', passes, extra });
         else if (m.t === 'unavailable') reject(new Error('engine files missing'));
         else if (m.t === 'done') resolve(m);
       };

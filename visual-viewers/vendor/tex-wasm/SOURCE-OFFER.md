@@ -31,3 +31,6 @@
 2. Apply change (2) and generate `pdftex.map` as in (3).
 3. Build the format: start `swiftlatex/swiftlatexpdftex.js` as a Worker whose `texlive_endpoint` serves that folder, post `{cmd:'compileformat'}`, then read the `*.fmt` file from `/work` in the worker's file system.
 4. `python3 build/build-tree.py <folder> <format file> texlive`.
+
+## Change log of HMP's own glue file
+- `swiftlatex/hmp-tex-glue.js` (v210): the `run` message accepts `extra: [{path, file}]`; those project files are written under `/work` next to `main.tex` before the build. The engine files themselves remain unmodified.

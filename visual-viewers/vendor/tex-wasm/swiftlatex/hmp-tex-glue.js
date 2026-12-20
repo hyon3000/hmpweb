@@ -6,7 +6,8 @@
 // remote server. Here the "server" is the static tree in ../texlive/ (pdftex/<kpathsea format number>/<name>, listed in
 // manifest.json), so no network service is needed. Names that are not in the manifest answer "not found" without a request.
 //
-// Messages in : {t:'run', file:File|ArrayBuffer, name:'main.tex', passes:1..3}
+// Messages in : {t:'run', file:File|ArrayBuffer, name:'main.tex', passes:1..3, extra?:[{path, file:File|Blob}]}
+// (extra = project files the document refers to; they are written next to main.tex in /work, so LaTeX finds them like on a disk)
 // Messages out: {t:'ready'} | {t:'unavailable'} | {t:'progress', text} | {t:'done', ok:boolean, pdf?:ArrayBuffer, log:string, status:number}
 'use strict';
 console.log = console.error = () => {}; // the engine logs every fetched file and every failed build; HMP shows its own friendly note
@@ -62,6 +63,14 @@ if (manifest) {
       const bytes = m.file instanceof ArrayBuffer ? new Uint8Array(m.file) : new Uint8Array(await m.file.arrayBuffer());
       const name = /^[A-Za-z0-9_.-]{1,60}$/.test(m.name) ? m.name : 'main.tex';
       FS.writeFile('/work/' + name, bytes);
+      for (const x of Array.isArray(m.extra) ? m.extra : []) { // project files: path is relative to the folder of main.tex ('..' allowed)
+        try {
+          const parts = ['work']; for (const s of String(x.path).replace(/\\/g, '/').split('/')) { if (!s || s === '.') continue; if (s === '..') { if (!parts.length) throw 0; parts.pop(); } else parts.push(s); }
+          if (!parts.length) continue;
+          const abs = '/' + parts.join('/'), dir = abs.slice(0, abs.lastIndexOf('/'));
+          FS.mkdirTree(dir); FS.writeFile(abs, new Uint8Array(await x.file.arrayBuffer()));
+        } catch (e) { /* one unreadable file must not stop the build */ }
+      }
       engineOnMessage({ data: { cmd: 'setmainfile', url: name } });
       let r = null, log = '';
       const passes = Math.max(1, Math.min(3, m.passes | 0 || 1));
