@@ -1,6 +1,7 @@
 // ODF 1.x bounded logical preview. Not a complete ODF layout engine.
-import {openZip} from './xlsx-region.mjs';
-import {scanXml} from './ooxml-parts.mjs?v=220';
+import {openZip} from './xlsx-region.mjs?v=221';
+import {scanXml} from './ooxml-parts.mjs?v=221';
+import {PX_PER_CM,PX_PER_MM,PX_PER_INCH,PX_PER_PT} from './office-units.mjs?v=221';
 const NS=Object.fromEntries(['office','text','table','drawing','svg-compatible'].map(k=>[k,`urn:oasis:names:tc:opendocument:xmlns:${k}:1.0`]));
 const is=(t,n,l)=>t.uri===NS[n]&&t.local===l;
 const at=(t,n,l)=>t.attributes?.find(a=>a.uri===NS[n]&&a.local===l)?.value;
@@ -100,7 +101,7 @@ export async function readOdfCells(file,sheet,r,{signal}={}){
 }
 function lengthPx(v){
  const m=/^([+-]?(?:\d+(?:\.\d*)?|\.\d+))(cm|mm|in|pt|pc|px)$/.exec(v??'');
- if(!m)return null;const n=Number(m[1])*({cm:96/2.54,mm:96/25.4,in:96,pt:96/72,pc:16,px:1}[m[2]]);
+ if(!m)return null;const n=Number(m[1])*({cm:PX_PER_CM,mm:PX_PER_MM,in:PX_PER_INCH,pt:PX_PER_PT,pc:16,px:1}[m[2]]);
  return Number.isFinite(n)&&Math.abs(n)<=1e9?n:null;
 }
 export async function readOdfSlide(file,slide,rect,{signal}={}){

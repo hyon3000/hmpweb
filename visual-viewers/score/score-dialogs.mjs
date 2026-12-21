@@ -1,5 +1,5 @@
 // Score editor dialogs and the property inspector. Declarative field tables -> forms; no knowledge of the engraver. MIT.
-import { KINDS, ARTICS, HEADS, BARS, STAFF_KINDS, DYNAMICS, DURATIONS, CLEFS, validateEvent, midiOf, parsePitch } from './score-model.mjs?v=220';
+import { KINDS, ARTICS, HEADS, BARS, STAFF_KINDS, DYNAMICS, DURATIONS, CLEFS, validateEvent, midiOf, parsePitch } from './score-model.mjs?v=221';
 
 // ------------------------------------------------------------------ generic helpers
 export const getPath = (o, p) => p.split('.').reduce((a, k) => (a == null ? undefined : a[k]), o);
@@ -98,7 +98,7 @@ export const MEASURE_FIELDS = [
 ];
 // Note/rest properties for the inspector
 const NOTE_FIELDS = [
-  { k: 'd', l: 'Length', t: 'select', opts: DURATIONS.slice().reverse().map(d => [d, d === 0.25 ? 'Longa' : d === 0.5 ? 'Breve' : d === 1 ? 'Whole' : d === 2 ? 'Half' : d === 4 ? 'Quarter' : '1/' + d]), num: true, def: 4 },
+  { k: 'd', l: 'Length', t: 'select', opts: DURATIONS.slice().reverse().map(d => [d, d === 0.125 ? 'Maxima' : d === 0.25 ? 'Longa' : d === 0.5 ? 'Breve' : d === 1 ? 'Whole' : d === 2 ? 'Half' : d === 4 ? 'Quarter' : '1/' + d]), num: true, def: 4 },
   { k: 'dt', l: 'Dots', t: 'select', opts: [['', 'none'], [1, '1'], [2, '2'], [3, '3']], num: true },
   { k: 'tp', l: 'Tuplet (actual:normal)', t: 'select', opts: [['', 'none'], ['3:2', 'Triplet 3:2'], ['5:4', 'Quintuplet 5:4'], ['6:4', 'Sextuplet 6:4'], ['7:4', 'Septuplet 7:4'], ['2:3', 'Duplet 2:3'], ['4:3', 'Quadruplet 4:3'], ['9:8', 'Nonuplet 9:8']] },
   { k: 'hd', l: 'Notehead', t: 'select', opts: [['', 'normal'], ...HEADS.filter(h => h !== 'normal').map(h => [h, h])] },
@@ -119,7 +119,7 @@ export const ART_NAMES = { stac: 'Staccato', acc: 'Accent', ten: 'Tenuto', marc:
 // ------------------------------------------------------------------ inspector
 const guessType = v => typeof v === 'number' ? 'number' : typeof v === 'boolean' ? 'bool' : (v && typeof v === 'object') ? 'json' : 'text';
 // Fill `host` for the current selection / cursor measure. `api` = { ed, apply(patchFn), measureApply(m, patch) , refresh() }.
-import { pitchText, isMtEvent, isPitchText } from './score-accidentals.mjs?v=220';
+import { pitchText, isMtEvent, isPitchText } from './score-accidentals.mjs?v=221';
 export function renderInspector(host, ed, api) {
   host.textContent = ''; const refs = ed.selected();
   const title = (t, sub) => { const h = document.createElement('h3'); h.textContent = t; host.append(h); if (sub) { const p = document.createElement('p'); p.className = 'se-dim'; p.textContent = sub; host.append(p); } };

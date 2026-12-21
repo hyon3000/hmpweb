@@ -10,7 +10,8 @@ export function makeHwpViews({ container, norm, cssOf, unionRect, byKey, items, 
   // The colour behind the text (this view follows the page theme, it can be dark): the box must cover the old words exactly.
   const backdrop = el => { for (let e = el; e; e = e.parentElement) { const b = getComputedStyle(e).backgroundColor; if (b && !/rgba?\(0, 0, 0, 0\)|transparent/.test(b)) return b; } return '#fff'; };
 
-  // Quick section view: one <p> per paragraph, text "<number>. <text>".
+  // Quick section view: one <p> per paragraph, text "<number>. <text>". office-region/hwp-region.mjs numbers paragraphs exactly like
+  // the rebuild reader (body + table-cell paragraphs; header/footer/text-box ones are skipped), so number n is id "<section-1>:<n-1>".
   function fromRegion(h) {
     const t = h.node?.parentElement || h.target;
     let p = t?.closest?.('p');

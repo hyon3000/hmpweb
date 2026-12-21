@@ -1,30 +1,16 @@
 // HMP experimental XLSX visible-region reader. No full-file reads, no external services.
 // Scope: explicit worksheet cell rectangle, cached cell values. NOT an Excel print-layout engine.
-import {prefixCacheFor} from './zip-prefix-cache.mjs';
-const td=new TextDecoder('utf-8',{fatal:true});
+import {prefixCacheFor} from './zip-prefix-cache.mjs?v=221';
+import {readZipRange as read,locateCentral,centralFields} from './zip-core.mjs?v=221';
+import {decodeXml} from './xml-entities.mjs?v=221';
+const td=new TextDecoder('utf-8',{fatal:true}),tdLoose=new TextDecoder('utf-8');   // central names are decoded loosely: one legacy-codepage name elsewhere in the archive must not stop a lookup
 const LIMIT=1024*1024, MAX_CELLS=4096, MAX_VALUE=65536;
 const check=(x,msg)=>{if(!x)throw new Error(msg)};
 const u16=(b,o)=>new DataView(b.buffer,b.byteOffset,b.byteLength).getUint16(o,true);
 const u32=(b,o)=>new DataView(b.buffer,b.byteOffset,b.byteLength).getUint32(o,true);
-function u64(b,o){const n=new DataView(b.buffer,b.byteOffset,b.byteLength).getBigUint64(o,true);check(n<=BigInt(Number.MAX_SAFE_INTEGER),'ZIP offset too large');return Number(n)}
-async function read(file,offset,len,signal){
-  signal?.throwIfAborted();check(Number.isSafeInteger(offset)&&Number.isSafeInteger(len)&&offset>=0&&len>=0&&len<=LIMIT&&offset+len<=file.size,'ZIP read bounds');
-  const b=new Uint8Array(await file.slice(offset,offset+len).arrayBuffer());signal?.throwIfAborted();return b;
-}
 export async function openZip(file,signal){
-  check(file.size>=22,'Invalid ZIP');
-  const at=Math.max(0,file.size-65557),tail=await read(file,at,file.size-at,signal);
-  let i=tail.length-22;
-  for(;i>=0;i--)if(u32(tail,i)===0x06054b50&&i+22+u16(tail,i+20)===tail.length)break;
-  check(i>=0,'ZIP EOCD missing');
-  check(u16(tail,i+4)===0&&u16(tail,i+6)===0,'Multi-disk ZIP unsupported');
-  let size=u32(tail,i+12),off=u32(tail,i+16),count=u16(tail,i+10);
-  if(size===0xffffffff||off===0xffffffff||count===65535){
-    const loc=await read(file,at+i-20,20,signal);check(u32(loc,0)===0x07064b50&&u32(loc,4)===0&&u32(loc,16)===1,'Invalid ZIP64 locator');
-    const e=await read(file,u64(loc,8),56,signal);check(u32(e,0)===0x06064b50&&u32(e,16)===0&&u32(e,20)===0,'Invalid ZIP64 EOCD');
-    count=u64(e,32);size=u64(e,40);off=u64(e,48);
-  }
-  check(Number.isSafeInteger(off+size)&&off+size<=file.size,'Invalid central directory');
+  // EOCD / ZIP64 location and per-record ZIP64 fields come from the one shared parser (zip-core.mjs).
+  const {off,size,count}=await locateCentral(file,signal);
   // Scan central directory, keeping only matching entries. No global entry table.
   async function find(names,expandedBudget,repackLimit){
     const tally=expandedBudget!==undefined;
@@ -44,14 +30,9 @@ export async function openZip(file,signal){
       const n=u16(h,28),x=u16(h,30),c=u16(h,32);
       check(pos+46+n+x+c<=off+size,'Truncated central directory');
       const b=await directoryRead(pos+46,n+x);
-      const name=td.decode(b.subarray(0,n));pos+=46+n+x+c;
+      const name=tdLoose.decode(b.subarray(0,n));pos+=46+n+x+c;
       if(wanted&&!wanted.has(name))continue;
-      let usize=u32(h,24),csize=u32(h,20),local=u32(h,42);
-      check(u16(h,34)===0,'Multi-disk entry unsupported');
-      if([usize,csize,local].includes(0xffffffff)){
-        let j=n;for(;j+4<=b.length;){const type=u16(b,j),len=u16(b,j+2);j+=4;check(j+len<=b.length,'Invalid ZIP extra');if(type===1){let p=j;const get=()=>{check(p+8<=j+len,'Invalid ZIP64 extra');const v=u64(b,p);p+=8;return v};if(usize===0xffffffff)usize=get();if(csize===0xffffffff)csize=get();if(local===0xffffffff)local=get();break}j+=len}
-        check(![usize,csize,local].includes(0xffffffff),'Missing or ambiguous ZIP64 field');
-      }
+      const {usize,csize,local}=centralFields(h,b,n);
       check(!(u16(h,8)&1),'Encrypted ZIP unsupported');
       const method=u16(h,10);check(method===0||method===8,'Unsupported ZIP compression');
       if(tally){
@@ -59,7 +40,7 @@ export async function openZip(file,signal){
         check(expanded<=expandedBudget,'Expanded document archive exceeds the '+expandedBudget/1048576+' MiB PDF export budget.');
         if(repackLimit!==undefined){
           check(!out.has(name),'Duplicate ZIP entry; cannot repack without changing the package.');
-          check(n>0&&!(b[0]===0xef&&b[1]===0xbb&&b[2]===0xbf)&&!name.includes(String.fromCharCode(0)),'Unsupported ZIP entry name for repacking.');
+          check(n>0&&!(b[0]===0xef&&b[1]===0xbb&&b[2]===0xbf)&&!name.includes(String.fromCharCode(0))&&!name.includes('\ufffd'),'Unsupported ZIP entry name for repacking.');
           check(method!==0||csize===usize,'Invalid stored ZIP member size.');
           out.set(name,{local,csize,usize,method,crc:u32(h,16),attributes:u32(h,38)});
         }
@@ -101,7 +82,7 @@ export async function openZip(file,signal){
     repackEntries:(limit,maxEntries)=>find(null,limit,maxEntries)};
 }
 // Shared namespace-aware XML scanner, with OPC root relationship discovery.
-import {scanXml,openPackage,attr} from './ooxml-parts.mjs?v=220';
+import {scanXml,openPackage,attr} from './ooxml-parts.mjs?v=221';
 import {getIndex} from './xml-position-index.mjs';
 const S=new Set(['http://schemas.openxmlformats.org/spreadsheetml/2006/main','http://purl.oclc.org/ooxml/spreadsheetml/main']);
 const R='http://schemas.openxmlformats.org/package/2006/relationships';
@@ -126,8 +107,7 @@ export async function discoverSheets(file,signal){
   }
  });
  const wanted=new Set(sheets.map(x=>x.id));let sharedPart;
- const i=pkg.main.lastIndexOf('/'),rel=pkg.main.slice(0,i+1)+'_rels/'+pkg.main.slice(i+1)+'.rels';
- const {resolvePart}=await import('./ooxml-parts.mjs?v=220');
+ const {resolvePart,relPart}=await import('./ooxml-parts.mjs?v=221'),rel=relPart(pkg.main);
  await pkg.scanPart(rel,t=>{
   if(t.type!=='start'||t.uri!==R||t.local!=='Relationship'||attr(t,null,'TargetMode')==='External')return;
   const id=attr(t,null,'Id'),type=attr(t,null,'Type');
@@ -140,10 +120,54 @@ export async function discoverSheets(file,signal){
 function coord(s){const m=/^([A-Z]{1,3})([1-9]\d{0,6})$/.exec(s??'');if(!m)return null;let c=0;for(const x of m[1])c=c*26+x.charCodeAt(0)-64;const r=+m[2];return r<=1048576&&c<=16384?{r,c}:null}
 function boundedAppend(a,b){check(a.length+b.length<=MAX_VALUE,'Cell text exceeds limit');return a+b}
 function validRegion(r,cap=MAX_CELLS){check(['r1','r2','c1','c2'].every(k=>Number.isSafeInteger(r[k]))&&r.r1>=1&&r.c1>=1&&r.r2<=1048576&&r.c2<=16384&&r.r2>=r.r1&&r.c2>=r.c1&&(r.r2-r.r1+1)*(r.c2-r.c1+1)<=cap,'Visible region out of bounds (max '+cap+' cells)')}
+// Byte-level seek to a far row: ONE pass over the inflated sheet that never tokenises (the general scanner allocates several objects per tag, which is what
+// grew the heap by ~80 MB on a 200k-row sheet). It finds the first <row r="N"> with N>=target, then builds a normal scanXml resume point for it from the
+// (small) sheet head, so the usual indexed resume path takes over and later seeks are O(1). Returns null whenever it cannot be sure (prefixed XML,
+// rows without r, no sheetData in the first MiB): the caller then keeps the general scan.
+export async function seekRowBytes(zip,entry,target,signal){
+  const reader=(await zip.stream(entry,0)).getReader(),HEAD=1048576;
+  let buf=new Uint8Array(0),base=0,pos=0,sd=-1,prev=0,plain=null,out=null,head=null;
+  const seq=(b,s,from)=>{for(let i=b.indexOf(s.charCodeAt(0),from);i>=0;i=b.indexOf(s.charCodeAt(0),i+1)){let k=1;while(k<s.length&&b[i+k]===s.charCodeAt(k))k++;if(k===s.length)return i}return -1};
+  try{
+    for(;;){
+      signal?.throwIfAborted();
+      const {value,done}=await reader.read();
+      if(value){const keep=buf.subarray(pos);base+=pos;pos=0;const nb=new Uint8Array(keep.length+value.length);nb.set(keep);nb.set(value,keep.length);buf=nb;
+        try{if(value.byteOffset===0&&value.buffer.byteLength===value.byteLength)value.buffer.transfer?.(0)}catch{}}
+      if(plain===null&&(buf.length>=4096||done)){const head=new TextDecoder().decode(buf.subarray(0,4096));plain=buf[0]!==0xff&&buf[0]!==0xfe&&buf[0]!==0xef&&/<worksheet[\s>]/.test(head)&&!/<[A-Za-z]+:(row|sheetData|worksheet)[\s>]/.test(head)}
+      if(plain===false)return null;
+      if(sd<0&&plain){const i=seq(buf,'<sheetData',0);if(i>=0){const g=buf.indexOf(62,i);if(g>=0){if(buf[g-1]===47)return null;sd=g+1;pos=sd;head=buf.slice(0,sd)}}if(sd<0&&buf.length>HEAD)return null}
+      if(sd>=0){
+        for(;;){
+          const i=seq(buf,'<row',pos);if(i<0){pos=Math.max(pos,buf.length-4);break}
+          if(i+5>buf.length)break;
+          if(buf[i+4]!==32){pos=i+4;continue}
+          const g=buf.indexOf(62,i);if(g<0){if(buf.length-i>8192)return null;pos=i;break}
+          let a=-1;for(let k=i+5;k<g-2;k++)if(buf[k]===114&&buf[k+1]===61&&(buf[k-1]===32||buf[k-1]===9||buf[k-1]===10||buf[k-1]===13)&&(buf[k+2]===34||buf[k+2]===39)){a=k+3;break}
+          if(a<0)return null;
+          let n=0,d=0;for(;a<g&&buf[a]>=48&&buf[a]<=57&&d<8;a++,d++)n=n*10+buf[a]-48;
+          if(!d||n<1||n>1048576||n<=prev)return null;
+          if(n>=target){out={offset:base+i,prev};break}
+          prev=n;pos=g+1;
+        }
+        if(out)break;
+      }
+      if(done)return null;
+    }
+  }finally{await reader.cancel().catch(()=>{})}
+  // The head is a complete prefix: add one dummy row so scanXml reaches a row start and hands back the open-element stack and namespace scope.
+  const dummy=new TextEncoder().encode('<row r="1"/>'),all=new Uint8Array(head.length+dummy.length);all.set(head);all.set(dummy,head.length);
+  let snap=null;
+  await scanXml(new ReadableStream({start(c){c.enqueue(all);c.close()}}),()=>{},signal,{onCheckpoint(t,create){if(!snap&&t.type==='start'&&S.has(t.uri)&&t.local==='row'&&t.depth===2){snap=create()}}}).catch(()=>{});
+  if(!snap||snap.stack.length!==2||snap.encoding!=='utf-8')return null;
+  return {...snap,offset:out.offset,previous:out.prev};
+}
 export async function readRegion(file,region,{sheetPart='xl/worksheets/sheet1.xml',sharedPart='xl/sharedStrings.xml',signal,cap=MAX_CELLS}={}){
   validRegion(region,cap);const zip=await openZip(file,signal),parts=await zip.find([sheetPart,sharedPart]);
   const cells=[],needed=new Set();let totalChars=0;let cell=null,field='',inSheet=false,inRow=false,row=0,col=0,phonetic=0;
-  const sheetEntry=parts.get(sheetPart),index=getIndex(file,sheetPart),resume=index.find(region.r1,cp=>zip.canSeek(sheetEntry,cp.offset));
+  const sheetEntry=parts.get(sheetPart),index=getIndex(file,sheetPart);let resume=index.find(region.r1,cp=>zip.canSeek(sheetEntry,cp.offset));
+  if(region.r1-(resume?.number??0)>2048&&prefixCacheFor(file)){const cp=await seekRowBytes(zip,sheetEntry,region.r1,signal).catch(e=>{if(signal?.aborted)throw e;return null});
+      if(cp&&zip.canSeek(sheetEntry,cp.offset)){index.add(region.r1,cp.previous,()=>cp);resume=index.find(region.r1,c=>zip.canSeek(sheetEntry,c.offset))}}
   if(resume){inSheet=true;row=resume.previous}
   let lastMark=resume?.number??-128;
   await scan(await zip.stream(sheetEntry,resume?.offset??0),t=>{
@@ -184,4 +208,112 @@ export async function readRegion(file,region,{sheetPart='xl/worksheets/sheet1.xm
   }
   let expandedChars=0;
   return cells.map(c=>{const value=c.type==='s'?shared.get(c.id):c.type==='inlineStr'?c.text:(c.v!=null&&(!c.type||c.type==='n')&&String(c.v).length>15&&Number.isFinite(Number(c.v))&&!Number.isInteger(Number(c.v))?String(Number(Number(c.v).toPrecision(15))):c.v);expandedChars+=value.length;check(expandedChars<=2*1024*1024*Math.max(1,cap/MAX_CELLS),'Expanded visible cell text budget exceeded');return {row:c.r,col:c.c,value,type:c.type,s:c.s,f:c.f,fsi:c.fsi}});
+}
+
+// Whole-sheet text scan for Ctrl+F: ONE sequential stream over the sheet XML, no seek index and no checkpoints (those are what grows with
+// the row count). Shared strings go into one compact UTF-8 byte buffer plus Uint32 offsets (no per-string objects); a table above
+// SST_LIMIT bytes throws 'sst-big' and the caller falls back to the indexed reader. onRow(row,[col,text,col,text,...]) is called per row;
+// gate() is awaited before every read of the sheet stream (backpressure).
+const SST_LIMIT=96*1048576;
+export async function scanSheetRows(file,{sheetPart,sharedPart,signal,onRow,gate}){
+  const zip=await openZip(file,signal),parts=await zip.find([sheetPart,sharedPart]);
+  let buf=new Uint8Array(1<<16),used=0,offs=new Uint32Array(1<<12),count=0;const enc=new TextEncoder(),dec=new TextDecoder();
+  const sstEntry=parts.get(sharedPart);
+  if(sstEntry){
+    check(sstEntry.usize<=SST_LIMIT*4,'sst-big');
+    let collect=false,field=false,text='',phonetic=0;
+    const push=str=>{
+      const room=str.length*3;
+      if(used+room>buf.length){const n=new Uint8Array(Math.max(buf.length*2,used+room));n.set(buf.subarray(0,used));buf=n;check(buf.length<=SST_LIMIT*2,'sst-big')}
+      if(count+2>offs.length){const n=new Uint32Array(offs.length*2);n.set(offs);offs=n}
+      offs[count++]=used;used+=enc.encodeInto(str,buf.subarray(used)).written;
+    };
+    await scan(await zip.stream(sstEntry,0),t=>{
+      if(t.text!==undefined){if(collect&&field)text=boundedAppend(text,t.text);return}
+      if(t.name==='si'){if(!t.end){collect=true;text=''}else{if(collect)push(text);collect=false;text=''}return}
+      if(t.name==='rPh'){phonetic+=t.end?-1:1;return}
+      if(!phonetic&&t.name==='t')field=!t.end;
+    },signal);
+    offs[count]=used;
+  }
+  const shared=id=>id<count?dec.decode(buf.subarray(offs[id],id+1<count?offs[id+1]:used)):'';
+  let cell=null,field='',inRow=false,row=0,col=0,phonetic=0,cur=[];
+  const flush=()=>{if(cur.length){onRow(row,cur);cur.length=0}};   // cur is reused: onRow must copy what it keeps
+  const raw=(await zip.stream(parts.get(sheetPart),0)).getReader();
+  const gated=new ReadableStream({async pull(c){await gate?.();const r=await raw.read();if(r.done)c.close();else c.enqueue(r.value)},cancel(){return raw.cancel()}},{highWaterMark:0});
+  // Fast path: a plain tag walk over the decoded text (unprefixed SpreadsheetML in UTF-8, which is what Excel and every common writer emit).
+  // The general namespace-aware scanner allocates several objects per tag, which made the transient heap grow by ~200 MB on 200k rows.
+  const reader=gated.getReader(),first=await reader.read();
+  const head=first.done?'':new TextDecoder().decode(first.value.subarray(0,4096));
+  const plain=!first.done&&first.value[0]!==0xff&&first.value[0]!==0xfe&&/<worksheet[\s>]/.test(head)&&!/<[A-Za-z]+:(row|sheetData|worksheet)[\s>]/.test(head);
+  if(plain){
+    const td2=new TextDecoder('utf-8');let text='',p=0,done=false,pend=first,field=0/*0 none,1 v,2 t*/,inRow2=false,ctype='n',ccol=0,cv='',ct='',has=false,ph=0,rowN=0,colN=0;
+    const unesc=decodeXml;   // one entity decoder (xml-entities.mjs); a bad numeric reference becomes U+FFFD instead of aborting the scan
+    const attrOf=(lt,gt,name)=>{let i=text.indexOf(' '+name+'=',lt);if(i<0||i>gt)return null;i+=name.length+2;const q=text[i];const j=text.indexOf(q,i+1);return text.slice(i+1,j)};
+    const colOf=a=>{let c=0;for(let i=0;i<a.length;i++){const k=a.charCodeAt(i);if(k<65||k>90)break;c=c*26+k-64}return c};
+    const addCell=()=>{
+      let v=ctype==='s'?(/^\d+$/.test(cv)?shared(Number(cv)):''):ctype==='inlineStr'?unesc(ct):unesc(cv);
+      if(ctype==='n'&&v.length>15&&Number.isFinite(Number(v))&&!Number.isInteger(Number(v)))v=String(Number(Number(v).toPrecision(15)));
+      if(v)cur.push(ccol,v);has=false;
+    };
+    let finished=false;
+    for(;;){
+      const r=pend??await reader.read();pend=null;
+      const val=r.done?null:r.value;let off=0;
+      for(;;){
+       // decode in <=256 KB slices so the working string stays small however large the inflated chunk is
+       const piece=r.done?td2.decode():td2.decode(val.subarray(off,off+262144),{stream:true});off+=262144;
+       text=p?text.slice(p)+piece:text+piece;p=0;
+       if(off>262144)await gate?.();
+      for(;;){
+        const lt=text.indexOf('<',p);if(lt<0)break;
+        let gt=text.indexOf('>',lt);
+        while(gt>=0){let q=0,k=lt;while((k=text.indexOf('"',k+1))>=0&&k<gt)q++;if(!(q&1))break;gt=text.indexOf('>',gt+1)}
+        if(gt<0)break;
+        if(field&&lt>p){const tx=text.slice(p,lt);if(field===1)cv+=tx;else ct+=tx}
+        p=gt+1;
+        const c1=text.charCodeAt(lt+1);
+        if(c1===63||c1===33)continue;                        // <? ... ?> and <! ... >
+        const end=c1===47,selfc=text.charCodeAt(gt-1)===47;let ne=lt+(end?2:1);
+        while(ne<gt){const k=text.charCodeAt(ne);if(k===32||k===47||k===10||k===13||k===9)break;ne++}
+        const nm=text.slice(lt+(end?2:1),ne);
+        if(nm==='c'){
+          if(!end){const ra=attrOf(lt,gt,'r');ccol=ra?colOf(ra):colN+1;colN=ccol;ctype=attrOf(lt,gt,'t')??'n';cv='';ct='';field=0;has=true;if(selfc){has=false}}
+          else if(has)addCell();
+        }else if(nm==='row'){
+          if(end){inRow2=false;flush()}
+          else{const ra=attrOf(lt,gt,'r');rowN=ra?Number(ra):rowN+1;row=rowN;colN=0;inRow2=!selfc;if(selfc)flush()}
+        }else if(nm==='v'){field=end||selfc?0:1}
+        else if(nm==='t'){if(!ph)field=end||selfc?0:(ctype==='inlineStr'?2:0)}
+        else if(nm==='rPh'){ph+=end?-1:selfc?0:1;if(ph>0)field=0}
+        else if(nm==='sheetData'&&end){finished=true;break}
+      }
+      if(finished||r.done||off>=val.length)break;
+      }
+      if(val&&val.byteOffset===0&&val.buffer.byteLength===val.byteLength)try{val.buffer.transfer?.(0)}catch{} // consumed chunk: free its memory now
+      if(finished||r.done)break;
+    }
+    if(!finished)flush();
+    await reader.cancel().catch(()=>{});
+    return;
+  }
+  const again=new ReadableStream({start(c){if(!first.done)c.enqueue(first.value)},async pull(c){const r=await reader.read();if(r.done)c.close();else c.enqueue(r.value)},cancel(){return reader.cancel()}},{highWaterMark:1});
+  await scan(again,t=>{
+    if(t.text!==undefined){if(cell&&field)cell[field]=boundedAppend(cell[field],t.text);return}
+    if(t.name==='sheetData'){if(t.end){flush();return false}return}
+    if(t.name==='row'){if(t.end){inRow=false;flush();return}inRow=true;row=t.attrs.r===undefined?row+1:Number(t.attrs.r);col=0;return}
+    if(!inRow)return;
+    if(t.name==='c'){
+      if(!t.end){const p=t.attrs.r===undefined?{r:row,c:col+1}:coord(t.attrs.r);if(p)col=p.c;cell=p?{c:p.c,type:t.attrs.t??'n',v:'',text:''}:null;field=''}
+      else if(cell){
+        let v=cell.type==='s'?(/^\d+$/.test(cell.v)?shared(Number(cell.v)):''):cell.type==='inlineStr'?cell.text:cell.v;
+        if(cell.type==='n'&&v.length>15&&Number.isFinite(Number(v))&&!Number.isInteger(Number(v)))v=String(Number(Number(v).toPrecision(15)));
+        if(v)cur.push(cell.c,v);cell=null;field=''}
+      return;
+    }
+    if(t.name==='rPh'){phonetic+=t.end?-1:1;return}
+    if(phonetic)return;
+    if(cell&&t.name==='v')field=t.end?'':'v';
+    if(cell&&t.name==='t'&&cell.type==='inlineStr')field=t.end?'':'text';
+  },signal);
 }

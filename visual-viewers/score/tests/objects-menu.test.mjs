@@ -28,19 +28,19 @@ const ons = (sc, o = {}) => parseMidi(D.scoreToMidi(sc.staves, sc.measures, { hd
 // ---------- duration 2^n
 {
   ok(OE.expToDur(2) === 4 && OE.expToDur(0) === 1 && OE.expToDur(-1) === 0.5 && OE.expToDur(-2) === 0.25 && OE.expToDur(8) === 256, 'n -> d');
-  throws(() => OE.expToDur(-3), 'n=-3 (maxima) refused'); throws(() => OE.expToDur(9), 'n=9 refused'); throws(() => OE.expToDur(1.5), 'fractional n refused');
+  throws(() => OE.expToDur(-4), 'n=-4 refused'); throws(() => OE.expToDur(13), 'n=13 refused'); ok(OE.expToDur(-3) === 0.125 && OE.expToDur(12) === 4096, 'n=-3 (maxima) and n=12 (4096th) accepted'); ok(OE.EXP_MIN === -3 && OE.EXP_MAX === 12, 'limits -3..12'); throws(() => OE.expToDur(1.5), 'fractional n refused');
   ok(OE.expLabel(2).includes('quarter') && OE.expLabel(-1).includes('breve'), 'friendly labels');
   const b = OE.beatsToDur('3/2'); ok(b.d === 4 && b.dt === 1, 'beats 3/2 = dotted quarter'); ok(OE.beatsToDur('1').d === 4, '1 beat'); ok(OE.beatsToDur('8').d === 0.5, '8 beats = breve'); throws(() => OE.beatsToDur('5/3'), 'unwritable beats');
   const sc = mk([[n('C4', 4), n('D4', 4), n('E4', 4), n('F4', 4)]]), ed = edOf(sc);
   ed.setStemProps([0, 0, 0, 0], { n: -1 }); ok(ed.eventAt([0, 0, 0, 0]).d === 0.5, 'breve set');
-  ok(M.evTicks(ed.eventAt([0, 0, 0, 0])) === 7680, 'breve = 8 quarter notes of ticks');
+  ok(M.evTicks(ed.eventAt([0, 0, 0, 0])) === 8 * M.TPQ, 'breve = 8 quarter notes of ticks');
   ok(ed.count === 2 && ed.M(0).v[0][0].length === 1, 'automatic bars: overflow moved to the next measure (existing rule)');
   ed.undo(); ok(ed.eventAt([0, 0, 0, 0]).d === 4 && ed.count === 1, 'one undo step restores everything');
   const sm = mk([[n('C4', 4), n('D4', 4), n('E4', 4), n('F4', 4)]], { bars: 'manual' }), em = edOf(sm); em.setStemProps([0, 0, 0, 0], { n: -2 }); ok(em.count === 1 && em.M(0).v[0][0].length === 4, 'manual bars: no overflow handling');
   em.setStemProps([0, 0, 0, 1], { rest: true, n: -1, dt: 2 }); const e1 = em.eventAt([0, 0, 0, 1]); ok(e1.k === 'r' && e1.d === 0.5 && e1.dt === 2 && !e1.p, 'note -> rest keeps length');
   const svg = renderSvg(sm, {}).svg; ok(svg.length > 1000, 'breve/longa/rest render');
-  for (const nn of [-2, -1, 0, 3, 8]) { const s2 = mk([[n('C4', OE.expToDur(nn))]], { bars: 'manual' }); const t = D.scoreToMidi(s2.staves, s2.measures, { hdr: s2.hdr }); const p = parseMidi(t); const on = p.tracks.flat().find(e => e.ty === 9 && e.b > 0), off = p.tracks.flat().find(e => (e.ty === 8 || (e.ty === 9 && e.b === 0))); ok(off.tick - on.tick > 0 && Math.abs((off.tick - on.tick) - 3840 / OE.expToDur(nn)) < 3841 / OE.expToDur(nn) * 0.2 + 1, 'midi length n=' + nn); ok(renderSvg(s2, {}).svg.length > 800, 'render n=' + nn); }
-  const rr = mk([[r(0.5)], [r(0.25)]], { bars: 'manual' }); ok(renderSvg(rr, {}).svg.includes('<'), 'breve/longa rests render');
+  for (const nn of [-3, -2, -1, 0, 3, 8, 9, 10, 11, 12]) { const s2 = mk([[n('C4', OE.expToDur(nn))]], { bars: 'manual' }); const t = D.scoreToMidi(s2.staves, s2.measures, { hdr: s2.hdr }); const p = parseMidi(t); const on = p.tracks.flat().find(e => e.ty === 9 && e.b > 0), off = p.tracks.flat().find(e => (e.ty === 8 || (e.ty === 9 && e.b === 0))); ok(off.tick - on.tick > 0 && Math.abs((off.tick - on.tick) - M.WHOLE / OE.expToDur(nn)) < (M.WHOLE + 1) / OE.expToDur(nn) * 0.2 + 1, 'midi length n=' + nn); ok(renderSvg(s2, {}).svg.length > 800, 'render n=' + nn); }
+  const rr = mk([[r(0.5)], [r(0.25)], [r(0.125)], [r(512)], [r(1024)], [r(2048)], [r(4096)]], { bars: 'manual' }); ok(renderSvg(rr, {}).svg.includes('<'), 'breve/longa/maxima and 512th..4096th rests render');
   ok(M.validateEvent({ k: 'n', p: 'C4', d: 4, dt: 4 }, false).length === 0 && M.validateEvent({ k: 'n', p: 'C4', d: 4, dt: 5 }, false).length > 0, 'dots 0..4');
 }
 // ---------- notehead + stem settings
@@ -61,7 +61,7 @@ const ons = (sc, o = {}) => parseMidi(D.scoreToMidi(sc.staves, sc.measures, { hd
   const u = ed.undoS.length; ed.setStemProps([0, 0, 0, 1], { st: 'u', sl: -1, dyn: 'f' }); ok(ed.undoS.length === u + 1, 'one undo step for many fields');
   const spec = O.objSpec(ed, { kind: 'stem', ref: [0, 0, 0, 1], label: 'x' }); ok(spec.fields.some(f => f.k === 'n') && spec.fields.some(f => f.k === 'a_fer') && spec.values.n === 2, 'stem schema');
   const hs = O.objSpec(ed, { kind: 'head', ref: [0, 0, 0, 0], head: 0, label: 'x' }); ok(hs.fields.some(f => f.k === 'hd') && hs.fields.some(f => f.k === 'tie') && hs.fields.some(f => f.k === 'tl'), 'head schema');
-  ok(spec.check({ n: -3 }) && !spec.check({ n: 3 }) && spec.check({ beats: '5/3' }), 'schema checks give friendly errors');
+  ok(spec.check({ n: -4 }) && spec.check({ n: 13 }) && !spec.check({ n: -3 }) && !spec.check({ n: 12 }) && !spec.check({ n: 3 }) && spec.check({ beats: '5/3' }), 'schema checks give friendly errors');
 }
 // ---------- visibility: every kind, view vs edit, hid=2 mute
 {

@@ -4,7 +4,7 @@
 // Limits (documented in README): the .nwctxt export keeps voice 1 plus a voice 2 that starts together with a voice-1 note or rest (Dur2/Pos2,
 // RestChord); a voice 2 note that starts inside a longer voice-1 note, and voices 3+, cannot be written in NWC. Slurs are written as a Slur flag
 // (direction as Opts); nested/dashed/phrase slurs do not exist in the model. Lyrics are written as one text line per verse. The whole .hmpscore input is held as a list of lines (export is meant for scores that fit in memory).
-import { ConvertError, BAD_FILE, WHOLE } from './common.js';
+import { ConvertError, BAD_FILE, WHOLE, TPQ, newUpgrader } from './common.js';
 import { nwcHash, nwcSegs } from './nwctxt.js';
 
 // clef id -> {base, line, oct, mid}; same rules as clefInfo() in visual-viewers/score/score-model.mjs (copied: this module is self-contained)
@@ -33,10 +33,10 @@ function keyAlters(f) {
 }
 
 function readScore(lines) {
-  let hdr = null; const staves = []; const measures = [];
+  let hdr = null; const staves = []; const measures = []; const up = newUpgrader();   // old files (tpq 960) are scaled to the current tick resolution
   for (const raw of lines) {
     const s = raw.trim(); if (!s || s[0] !== '{') continue;
-    let o; try { o = JSON.parse(s); } catch { continue; }
+    let o; try { o = up(JSON.parse(s)); } catch { continue; }
     if (o.hmpscore !== undefined) hdr = o; else if (o.staff !== undefined && o.v === undefined) staves.push(o); else if (o.m !== undefined) measures.push(o);
   }
   if (!hdr || !staves.length) throw new ConvertError(BAD_FILE);
@@ -270,14 +270,14 @@ function* exportNwctxtBody(sc) {
 
 // ------------------------------------------------------------------ MusicXML
 const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const XML_TYPE = { 0.25: 'long', 0.5: 'breve', 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th', 32: '32nd', 64: '64th', 128: '128th', 256: '256th' };
+const XML_TYPE = { 0.125: 'maxima', 512: '512th', 1024: '1024th', 2048: '1024th', 4096: '1024th', 0.25: 'long', 0.5: 'breve', 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th', 32: '32nd', 64: '64th', 128: '128th', 256: '256th' };
 const XML_HEAD = { x: 'x', diamond: 'diamond', 'diamond-open': 'diamond', 'tri-up': 'triangle', 'tri-down': 'inverted triangle', slash: 'slash', square: 'square', 'circle-x': 'circle-x', plus: 'cross', none: 'none', 'back-slash': 'back slashed', slashed: 'slashed' };
 const XML_ART = { stac: ['articulations', 'staccato'], acc: ['articulations', 'accent'], ten: ['articulations', 'tenuto'], marc: ['articulations', 'strong-accent'], stacc: ['articulations', 'staccatissimo'], portato: ['articulations', 'detached-legato'], breath: ['articulations', 'breath-mark'], caesura: ['articulations', 'caesura'], stress: ['articulations', 'stress'], unstress: ['articulations', 'unstress'], trill: ['ornaments', 'trill-mark'], mord: ['ornaments', 'mordent'], 'mord-inv': ['ornaments', 'inverted-mordent'], turn: ['ornaments', 'turn'], 'turn-inv': ['ornaments', 'inverted-turn'], trem1: ['ornaments', 'tremolo', 1], trem2: ['ornaments', 'tremolo', 2], trem3: ['ornaments', 'tremolo', 3], trem4: ['ornaments', 'tremolo', 4], trem5: ['ornaments', 'tremolo', 5], upbow: ['technical', 'up-bow'], downbow: ['technical', 'down-bow'], open: ['technical', 'open-string'], stopped: ['technical', 'stopped'], snap: ['technical', 'snap-pizzicato'], harm: ['technical', 'harmonic'], fer: ['', 'fermata'], 'fer-short': ['', 'fermata'], 'fer-long': ['', 'fermata'], arp: ['', 'arpeggiate'], nonarp: ['', 'non-arpeggiate'], fall: ['articulations', 'falloff'], doit: ['articulations', 'doit'], scoop: ['articulations', 'scoop'], plop: ['articulations', 'plop'] };
 const XML_FLOW = { segno: '<segno/>', coda: '<coda/>' };
 const XML_CLEF = { g: ['G', 2], f: ['F', 4], c: ['C', 3], t: ['C', 4], p: ['percussion', 3], tab: ['TAB', 5], n: ['none', 3] };
 function xmlClef(c) { const ci = clefInfo(c); const [sg, ln] = ci.base === 'c' ? ['C', ci.line] : ci.base === 'g' || ci.base === 'f' ? [ci.base.toUpperCase(), ci.line] : XML_CLEF[ci.base] || XML_CLEF.g; return `<clef><sign>${sg}</sign><line>${ln}</line>${ci.oct ? `<clef-octave-change>${ci.oct > 0 ? 1 : -1}</clef-octave-change>`.replace('1<', (Math.abs(ci.oct) === 15 ? '2' : '1') + '<').replace('-1<', (Math.abs(ci.oct) === 15 ? '-2' : '-1') + '<') : ''}</clef>`; }
 const AR_XML = { stac: 'staccato', acc: 'accent', ten: 'tenuto', marc: 'strong-accent' };
-const DIV = 960;
+const DIV = TPQ;   // MusicXML <divisions> = ticks per quarter, so every <duration> is the exact tick count (2048th/4096th have no MusicXML type: <type> says 1024th, <duration> is exact)
 
 function xmlPitch(p) { return `<pitch><step>${p.letter}</step>${p.alt ? `<alter>${p.alt}</alter>` : ''}<octave>${p.oct}</octave></pitch>`; }
 

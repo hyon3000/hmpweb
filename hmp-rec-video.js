@@ -515,6 +515,7 @@
         writeFailed = true;
         failNote = 'Recording stopped. ' + C.friendlyError(e, 'the video file');
         try { if (recorder && recorder.state !== 'inactive') recorder.stop(); } catch (err) { /* stopping anyway */ }
+        serial(() => doStop());   // finish the file and leave the recording state, as the recorder 'error' path does
       }
     });
   }
@@ -590,6 +591,7 @@
         return false;
       }
       say('Recording video without audio, as requested.');
+      state = 'starting';
     }
 
     const fmt = pickFormat();

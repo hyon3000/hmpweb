@@ -1,3 +1,5 @@
+/* promotion safety: a page that does not list hmp-fft.js yet (older index.html) still gets it while the parser is running */
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpFft)document.write('<script src="hmp-fft.js?v=221"><\/script>');
 /* Offline version of the MIDI listening chain for Save As WAV (volume, noise reduction, EQ, chorus, reverb,
    compressor, balance), with the time graphs of the Play settings evaluated at 100 Hz on the SOURCE timeline.
    Streaming and bounded: PCM comes in 16384-frame pulls, the chain runs on ~20 s pieces (3 s of warm-up before each
@@ -11,17 +13,11 @@ const opts={chunkSeconds:20,prerollSeconds:3};
 class Spectral{
  constructor(eq,amountAt){this.eq=eq;this.amountAt=amountAt;this.amount=0;this.pushed=0;
   const n=N,h=H;this.win=new Float32Array(n);for(let i=0;i<n;i++)this.win[i]=Math.sin(Math.PI*(i+.5)/n);
-  this.cs=new Float32Array(n/2);this.sn=new Float32Array(n/2);for(let i=0;i<n/2;i++){this.cs[i]=Math.cos(2*Math.PI*i/n);this.sn[i]=-Math.sin(2*Math.PI*i/n);}
-  this.rev=new Uint32Array(n);for(let i=0,j=0;i<n;i++){this.rev[i]=j;let b=n>>1;while(b&&(j&b)){j^=b;b>>=1;}j^=b;}
   this.re=new Float32Array(n);this.im=new Float32Array(n);this.vals=new Float32Array(48);
   this.fill=0;this.frame=0;
   this.ch=[0,1].map(()=>({prev:new Float32Array(h),next:new Float32Array(h),tail:new Float32Array(h),gain:new Float32Array(h+1).fill(1),hist:Array.from({length:48},()=>new Float32Array(h+1)),histN:0,histI:0,floor:null,quiet:new Float32Array(h+1)}));
   this.q=[new Float32Array(4*h),new Float32Array(4*h)];this.qr=0;this.qw=h;this.qn=h;}
- fft(inv){const n=N,re=this.re,im=this.im,rev=this.rev;
-  for(let i=0;i<n;i++){const j=rev[i];if(j>i){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t;}}
-  for(let size=2;size<=n;size<<=1){const half=size>>1,step=n/size;
-   for(let i=0;i<n;i+=size)for(let k=0;k<half;k++){const c=this.cs[k*step],sv=inv?-this.sn[k*step]:this.sn[k*step],a=i+k,b=a+half;
-    const tr=re[b]*c-im[b]*sv,ti=re[b]*sv+im[b]*c;re[b]=re[a]-tr;im[b]=im[a]-ti;re[a]+=tr;im[a]+=ti;}}
+ fft(inv){const n=N,re=this.re,im=this.im;HmpFft.fft(re,im,inv);   // the one FFT: hmp-fft.js
   if(inv){const f=1/n;for(let i=0;i<n;i++){re[i]*=f;im[i]*=f;}}}
  updateFloor(c){const h=H,Nn=c.histN,v=this.vals.subarray(0,Nn);
   for(let k=0;k<=h;k++){for(let f=0;f<Nn;f++)v[f]=c.hist[f][k];v.sort();c.quiet[k]=v[Math.floor((Nn-1)*.2)]*3.5;}
@@ -130,7 +126,8 @@ function createStage(o){
   out.push({pcm,at:0});outAvail+=L;next+=L;
  }
  return {frames:total,async pull(n){
-  while(outAvail<n)await produce();
+  while(outAvail<n&&next<total)await produce();   // a caller asking for more than is left gets a short chunk (it reports it) instead of an endless loop
+  n=Math.min(n,outAvail);
   const r=new Float32Array(n*channels);let done=0;
   while(done<n){const pc=out[0],k=Math.min(n-done,pc.pcm.length/channels-pc.at);r.set(pc.pcm.subarray(pc.at*channels,(pc.at+k)*channels),done*channels);pc.at+=k;done+=k;if(pc.at*channels===pc.pcm.length)out.shift();}
   outAvail-=n;return r;}};

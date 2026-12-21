@@ -2,7 +2,8 @@
 // object streams, Flate + PNG predictors, content-stream tokens). Read-only, lazy (objects are parsed when asked for), no decryption:
 // encrypted files are reported (`doc.encrypted`) and the caller falls back to its old path. Used by pdf-hybrid.mjs to reuse the original
 // font programs and original content streams when a PDF is rebuilt.
-import { latin1 } from './pdf-writer.mjs';
+import { latin1, pdfName as nameStr } from './pdf-writer.mjs';
+import { inflate as flateInflate } from '../../office-region/flate.mjs?v=221';
 
 export class Name { constructor(n) { this.n = n; } }
 export class Ref { constructor(num, gen) { this.num = num; this.gen = gen; } }
@@ -98,20 +99,9 @@ export function parseValue(lx, allowRef = true, first) {
   return t;
 }
 
-export async function inflate(u8, { partial = true, _trim = 0 } = {}) {
-  const ds = new DecompressionStream('deflate');
-  const wr = ds.writable.getWriter(); wr.write(u8).catch(() => {}); wr.close().catch(() => {});
-  const rd = ds.readable.getReader(), parts = []; let n = 0;
-  try { for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; } }
-  catch (e) {
-    // Many PDFs count the EOL before "endstream" in /Length, so the data ends with 1-2 stray bytes after the zlib stream. Firefox's
-    // DecompressionStream then fails with "Unexpected input after the end of stream" and yields NOTHING (node's zlib ignores them).
-    // Retry without the last bytes (never more than 4) before giving up, so the page is NOT treated as unreadable.
-    if (!n && !_trim) for (let t = 1; t <= 4 && u8.length > t + 2; t++) { try { return await inflate(u8.subarray(0, u8.length - t), { partial: false, _trim: t }); } catch { /* try fewer bytes */ } }
-    if (!partial || !n) throw e;
-  }
-  const out = new Uint8Array(n); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out;
-}
+// zlib inflate for PDF streams (shared implementation: office-region/flate.mjs). partial: keep what a damaged stream yielded;
+// trimRetry: PDFs that count the EOL before "endstream" in /Length still decode in Firefox.
+export const inflate = (u8, { partial = true } = {}) => flateInflate(u8, { partial, trimRetry: true });
 function unpredict(d, parms) {
   const pred = parms?.Predictor || 1; if (pred < 10) return d;
   const cols = parms.Columns || 1, colors = parms.Colors || 1, bpc = parms.BitsPerComponent || 8, bpp = Math.max(1, (colors * bpc + 7) >> 3), rb = (cols * colors * bpc + 7) >> 3;
@@ -256,21 +246,24 @@ export class PdfDoc {
 }
 
 // ------------ serialising + copying ------------
-const nameStr = (s) => '/' + s.replace(/[^A-Za-z0-9._+-]/g, c => '#' + c.charCodeAt(0).toString(16).padStart(2, '0'));
+// The one PDF value serialiser (also used by ocr/ocr-pdf-write.mjs). ref(r) -> text for an indirect reference; dict(d) -> text for a
+// dictionary (default: every key, references written as they are).
+export function serValue(v, ref = r => r.num + ' ' + r.gen + ' R', dict = null) {
+  if (v instanceof Ref) return ref(v);
+  if (v instanceof Name) return nameStr(v.n);
+  if (v instanceof Str) { let h = '<'; for (const c of v.b) h += c.toString(16).padStart(2, '0'); return h + '>'; }
+  if (Array.isArray(v)) return '[' + v.map(x => serValue(x, ref, dict)).join(' ') + ']';
+  if (v === null || v === undefined) return 'null';
+  if (typeof v === 'number') return Number.isInteger(v) ? String(v) : (String(v).includes('e') ? v.toFixed(8) : String(v));
+  if (typeof v === 'boolean') return String(v);
+  if (v instanceof Stream) throw new Error('direct stream');
+  if (dict) return dict(v);
+  let s = '<<'; for (const k in v) s += nameStr(k) + ' ' + serValue(v[k], ref, dict) + ' '; return s + '>>';
+}
 const SKIP = new Set(['Parent', 'StructParent', 'StructParents', 'PieceInfo', 'Metadata', 'Thumb', 'B', 'LastModified']);
 export class Copier {
   constructor(doc, w) { this.doc = doc; this.w = w; this.map = new Map(); this.unwritten = new Set(); this.depth = 0; this.bytes = 0; }
-  ser(v) {
-    if (v instanceof Ref) return this.copyRef(v) + ' 0 R';
-    if (v instanceof Name) return nameStr(v.n);
-    if (v instanceof Str) { let h = '<'; for (const c of v.b) h += c.toString(16).padStart(2, '0'); return h + '>'; }
-    if (Array.isArray(v)) return '[' + v.map(x => this.ser(x)).join(' ') + ']';
-    if (v === null || v === undefined) return 'null';
-    if (typeof v === 'number') return Number.isInteger(v) ? String(v) : (String(v).includes('e') ? v.toFixed(8) : String(v));
-    if (typeof v === 'boolean') return String(v);
-    if (v instanceof Stream) throw new Error('direct stream');
-    return this.dict(v);
-  }
+  ser(v) { return serValue(v, r => this.copyRef(r) + ' 0 R', d => this.dict(d)); }
   dict(d, skipKeys) { let s = '<<'; for (const k in d) { if (SKIP.has(k) || (skipKeys && skipKeys.has(k))) continue; s += nameStr(k) + ' ' + this.ser(d[k]) + ' '; } return s + '>>'; }
   copyRef(r) {
     let id = this.map.get(r.num); if (id) return id;

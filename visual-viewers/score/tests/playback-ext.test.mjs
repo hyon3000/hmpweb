@@ -43,7 +43,7 @@ const DEF = {};   // explicit pbSettings keep the tests independent of any local
   const t = read(exp(base(), { playback: true, pbSettings: { metro: 1 } })), cl = ons(t[0], 9);
   ok(cl.length === 4, 'metronome: 4 clicks in 4/4 (' + cl.length + ')');
   ok(cl[0].b[1] === 76 && cl[1].b[1] === 77 && cl[0].b[2] > cl[1].b[2], 'metronome: accent on beat 1');
-  ok(cl.map(e => e.t).join() === '0,960,1920,2880', 'metronome: on the beats');
+  ok(cl.map(e => e.t).join() === '0,15360,30720,46080', 'metronome: on the beats');
   const six = mk([n('C5', 4, { dt: 1 }), n('C5', 4, { dt: 1 })], { ts: [6, 8] });
   ok(ons(read(exp(six, { playback: true, pbSettings: { metro: 1 } }))[0], 9).length === 2, 'metronome: 6/8 clicks twice');
   ok(ons(read(exp(base(), { pbSettings: { metro: 1 } }))[0], 9).length === 0, 'metronome: not in an export');
@@ -52,10 +52,10 @@ const DEF = {};   // explicit pbSettings keep the tests independent of any local
 // ---- count-in
 {
   const t = read(exp(base(), { playback: true, pbSettings: { countIn: 2 } })), cl = ons(t[0], 9), nt = ons(t[1]);
-  ok(cl.length === 8, 'count-in: 2 bars = 8 clicks'); ok(nt[0].t === 7680, 'count-in: music starts after 2 bars (' + nt[0].t + ')');
+  ok(cl.length === 8, 'count-in: 2 bars = 8 clicks'); ok(nt[0].t === 122880, 'count-in: music starts after 2 bars (' + nt[0].t + ')');
   ok(tempos(t[0])[0].t === 0 && tempos(t[0])[0].bpm === 120, 'count-in: tempo at 0');
   ok(ons(read(exp(base(), { pbSettings: { countIn: 1 } }))[0], 9).length === 0, 'count-in: not exported by default');
-  const e = read(exp(base(), { pbSettings: { countIn: 1, countInExport: 1 } })); ok(ons(e[0], 9).length === 4 && ons(e[1])[0].t === 3840, 'count-in: exported when asked');
+  const e = read(exp(base(), { pbSettings: { countIn: 1, countInExport: 1 } })); ok(ons(e[0], 9).length === 4 && ons(e[1])[0].t === 61440, 'count-in: exported when asked');
   ok(ons(read(exp(base(), { playback: true, pbChain: true, pbSettings: { countIn: 2 } }))[0], 9).length === 0, 'count-in: not on a chained window');
   const sec = D.scoreToMidi; void sec;
 }
@@ -68,15 +68,15 @@ const DEF = {};   // explicit pbSettings keep the tests independent of any local
 }
 // ---- swing
 {
-  const t = ons(read(exp(eighths(), { pbSettings: { swing: 67 } }))[1]); ok(t[1].t === 480 + Math.round(960 * 0.17), 'swing 67%: off-beat eighth is late (' + t[1].t + ')');
-  const st = ons(read(exp(eighths(), { pbSettings: { swing: 67, swingUnit: 16 } }))[1]); ok(st[1].t === 480, 'swing unit 16 leaves eighths');
-  ok(ons(read(exp(eighths()))[1])[1].t === 480, 'no swing: straight');
+  const t = ons(read(exp(eighths(), { pbSettings: { swing: 67 } }))[1]); ok(t[1].t === 7680 + Math.round(15360 * 0.17), 'swing 67%: off-beat eighth is late (' + t[1].t + ')');
+  const st = ons(read(exp(eighths(), { pbSettings: { swing: 67, swingUnit: 16 } }))[1]); ok(st[1].t === 7680, 'swing unit 16 leaves eighths');
+  ok(ons(read(exp(eighths()))[1])[1].t === 7680, 'no swing: straight');
 }
 // ---- humanize (deterministic)
 {
   const a = exp(eighths(), { pbSettings: { human: 100, humanVel: 100 } }), b = exp(eighths(), { pbSettings: { human: 100, humanVel: 100 } });
   ok(md5(a) === md5(b), 'humanize: deterministic'); ok(md5(a) !== md5(exp(eighths())), 'humanize: changes the file');
-  const t = ons(read(a)[1]); ok(new Set(t.map(e => e.b[2])).size > 1, 'humanize: velocities vary'); ok(t.every((e, i) => Math.abs(e.t - i * 480) <= 60), 'humanize: timing within the limit');
+  const t = ons(read(a)[1]); ok(new Set(t.map(e => e.b[2])).size > 1, 'humanize: velocities vary'); ok(t.every((e, i) => Math.abs(e.t - i * 7680) <= 960), 'humanize: timing within the limit');
 }
 // ---- fermata
 {
@@ -94,7 +94,7 @@ const DEF = {};   // explicit pbSettings keep the tests independent of any local
   ok(t.length > 2 && t[t.length - 1].bpm === 90 && t[1].bpm < 120, 'rit.: steps down to 90 (' + t.map(x => x.bpm) + ')');
   const w2 = mk([n('C5', 4), o('text', { txt: 'rit.' }), n('D5', 4), n('E5', 4), n('F5', 4)]); w2.push({ m: 1, v: [[[o('text', { txt: 'a tempo' }), n('C5', 1)]]] });
   M.normalizeScore({ hdr: M.defaultHeader(), staves: stv(), measures: w2 });
-  const ta = tempos(read(exp(w2, { pbSettings: { tempoWords: 1, ritBars: 2 } }))[0]); ok(ta[ta.length - 1].bpm === 120 && ta[ta.length - 1].t === 3840, 'a tempo: back to 120 at the bar (' + JSON.stringify(ta[ta.length - 1]) + ')');
+  const ta = tempos(read(exp(w2, { pbSettings: { tempoWords: 1, ritBars: 2 } }))[0]); ok(ta[ta.length - 1].bpm === 120 && ta[ta.length - 1].t === 61440, 'a tempo: back to 120 at the bar (' + JSON.stringify(ta[ta.length - 1]) + ')');
   const ac = tempos(read(exp(mk([o('text', { txt: 'accel.' }), n('C5', 1)]), { pbSettings: { tempoWords: 1 } }))[0]); ok(ac[ac.length - 1].bpm > 120, 'accel.: speeds up');
 }
 // ---- dynamic words
@@ -106,7 +106,7 @@ const DEF = {};   // explicit pbSettings keep the tests independent of any local
 }
 // ---- glissando as pitch bend
 {
-  const g = () => mk([o('gliss', { len: 960 }), n('C5', 4), n('G5', 4), r(2)]);
+  const g = () => mk([o('gliss', { len: 15360 }), n('C5', 4), n('G5', 4), r(2)]);
   const off = read(exp(g()))[1].filter(e => (e.b[0] & 0xF0) === 0xE0), on = read(exp(g(), { pbSettings: { gliss: 1 } }))[1].filter(e => (e.b[0] & 0xF0) === 0xE0);
   ok(off.length === 0, 'gliss off: no bend'); ok(on.length > 3, 'gliss on: bend stream (' + on.length + ')');
   const last = on[on.length - 1]; ok(last.b[1] === 0 && last.b[2] === 64, 'gliss: bend reset to centre');
@@ -119,7 +119,7 @@ const DEF = {};   // explicit pbSettings keep the tests independent of any local
   const cc = t => t.filter(e => (e.b[0] & 0xF0) === 0xB0 && e.b[1] === 64);
   ok(cc(read(exp(pd()))[1]).length === 2, 'pedal CC64 events'); ok(cc(read(exp(pd(), { pbSettings: { pedal: 0 } }))[1]).length === 0, 'pedal off');
   const gr = () => mk([n('D5', 16, { gr: 1 }), n('C5', 2), r(2)]); const g1 = ons(read(exp(gr(), { pbSettings: { graceTicks: 120 } }))[1]);
-  ok(g1[1].t === 120, 'grace length setting (' + g1[1].t + ')');
+  ok(g1[1].t === 1920, 'grace length setting (' + g1[1].t + ')');
 }
 // ---- mid-staff sound change switch
 {
@@ -153,7 +153,7 @@ const DEF = {};   // explicit pbSettings keep the tests independent of any local
   const ms = [{ m: 0, v: [[[r(4, { np: 1 }), r(4, { np: 1 }), r(4, { np: 1 }), r(4, { np: 1 })]]], ts: [4, 4], ks: 0, tmp: 120 }, { m: 1, v: [[[n('C5', 1, { ar: ['fall'] })]]], ts: [4, 4], ks: 0, tmp: 120 }];
   M.normalizeScore({ hdr: M.defaultHeader(), staves: stv(), measures: ms });
   const t = read(D.scoreToMidi(stv(), ms, { repeats: false }))[1], on = ons(t, 0)[0], bends = t.filter(e => e.b[0] === 0xE0 && !(e.b[1] === 0 && e.b[2] === 0x40));
-  ok(on && bends.length > 0 && bends.every(e => e.t >= on.t && e.t <= on.t + 3841), 'fall on a pad-rest staff: bends sit inside the note (note ' + (on && on.t) + ', first bend ' + (bends[0] && bends[0].t) + ')');
+  ok(on && bends.length > 0 && bends.every(e => e.t >= on.t && e.t <= on.t + 61456), 'fall on a pad-rest staff: bends sit inside the note (note ' + (on && on.t) + ', first bend ' + (bends[0] && bends[0].t) + ')');
 }
 // quarter-tone notes: ornaments play (on the pooled channel), pedal/reverb/chorus follow, bends return to the centre; a user bend never leaks past the end
 {

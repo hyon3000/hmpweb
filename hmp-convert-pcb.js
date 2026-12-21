@@ -7,7 +7,7 @@
   const RASTER = new Set('png jpg jpeg webp gif bmp tif tiff'.split(' ')), VECTOR = new Set(['svg', 'svgz']), BITMAPS = ['png', 'jpg', 'webp', 'bmp'];
   const LABELS = { zip: 'Gerber (zip)', kicad_pcb: 'KiCad PCB (.kicad_pcb)', gbr: 'Gerber artwork (.gbr)' };
   const loaded = {};
-  const loadScript = src => loaded[src] ||= new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => rej(Error('Could not load ' + src)); document.head.append(s); });
+  const loadScript = src => loaded[src] ||= new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => { delete loaded[src]; s.remove(); rej(Error('Could not load ' + src)); }; document.head.append(s); });
   const fail = msg => { const e = Error(msg); e.hmpFriendly = true; return e; };
   const $ = id => document.getElementById(id);
 
@@ -115,7 +115,7 @@
     const o = S.opts, fmt = $('save-as-format').value; if (!$('o-size')) return;
     o.size = $('o-size').value; $('o-wpx').hidden = o.size !== 'width'; $('o-dpi').hidden = o.size !== 'dpi'; $('o-bgc').hidden = $('o-bg').value !== 'custom'; $('o-q-row').hidden = fmt !== 'jpg' && fmt !== 'webp';
     const tr = $('o-bg').querySelector('option[value=transparent]'); const noAlpha = fmt === 'jpg' || fmt === 'bmp'; tr.disabled = noAlpha; if (noAlpha && $('o-bg').value === 'transparent') { $('o-bg').value = 'white'; o.bg = 'white'; }
-    if (!S.svgDims) { try { await loadScript('hmp-raster-svg.js'); S.svgDims = await HMPRasterSvg.probe(S.file, S.ext); } catch (e) { $('o-pxinfo').textContent = e.hmpFriendly ? e.message : 'Could not measure this picture.'; return; } }
+    if (!S.svgDims) { try { await loadScript('hmp-crc32.js'); await loadScript('hmp-raster-svg.js'); S.svgDims = await HMPRasterSvg.probe(S.file, S.ext); } catch (e) { $('o-pxinfo').textContent = e.hmpFriendly ? e.message : 'Could not measure this picture.'; return; } }
     const [W, H] = HMPRasterSvg.targetSize(S.svgDims.w, S.svgDims.h, { size: o.size, width: +$('o-wpx').value, dpi: +$('o-dpi').value }), mp = W * H / 1e6;
     $('o-pxinfo').textContent = 'Result: ' + W.toLocaleString() + ' x ' + H.toLocaleString() + ' px (' + mp.toFixed(1) + ' megapixels)' + (mp > 64 ? (fmt === 'png' || fmt === 'bmp' ? ' · saved in strips' : ' · too large for this format; choose PNG or BMP') : '') + (W > 30000 || H > 30000 || mp > 400 ? ' · over the limit (400 megapixels, 30000 px)' : '');
   }
@@ -147,14 +147,14 @@
     let done = false, res;
     try {
       const o = { ...S.opts }; const base = outName.replace(/\.[^.]+$/, '');
-      if (mode === 'pcb2gbr') { await loadScript('hmp-pcb-gerber.js'); res = await HMPPcbGerber.pcbToGerberZip({ file, signal, progress, out: stream, name: base }); }
+      if (mode === 'pcb2gbr') { await loadScript('hmp-crc32.js'); await loadScript('hmp-pcb-gerber.js'); res = await HMPPcbGerber.pcbToGerberZip({ file, signal, progress, out: stream, name: base }); }
       else if (mode === 'gbr2pcb') {
         await Promise.all([loadScript('hmp-gerber-pcb.js')]); const set = (g.hmpGerberGroupOf?.(file) || [file]).slice(0, 128);
         res = await HMPGerberPcb.gerberToPcb({ files: set, signal, progress, out: stream, name: base });
         res.notes.unshift(set.length > 1 ? 'Converted ' + set.length + ' files of the open Gerber set.' : 'Converted the one open file.');
       } else if (mode === 'img2gbr') { await loadScript('hmp-trace.js'); res = await HMPTrace.toGerber({ file, opts: o, signal, progress, out: stream }); }
       else if (mode === 'img2svg') { await loadScript('hmp-trace.js'); res = await HMPTrace.toSvg({ file, opts: o, signal, progress, out: stream }); }
-      else if (mode === 'svg2bmp') { await loadScript('hmp-raster-svg.js'); res = await HMPRasterSvg.rasterize({ file, ext: S.ext, opts: { ...o, format: ext }, signal, progress, out: stream }); }
+      else if (mode === 'svg2bmp') { await loadScript('hmp-crc32.js'); await loadScript('hmp-raster-svg.js'); res = await HMPRasterSvg.rasterize({ file, ext: S.ext, opts: { ...o, format: ext }, signal, progress, out: stream }); }
       else throw fail('This conversion is not available.');
       signal?.throwIfAborted(); check?.(); await stream.close(); done = true;
       const blob = openWritable ? null : new Blob(stream.parts, { type: 'application/octet-stream' });
@@ -162,6 +162,6 @@
     } catch (e) {
       if (e?.name === 'AbortError') throw e;
       throw fail('Could not finish saving, and no partial file was kept. ' + (e?.hmpFriendly ? e.message : 'Something went wrong while converting; try another setting or a smaller file.'));
-    } finally { if (!done) await stream.abort?.().catch?.(() => {}); }
+    } finally { if (!done) { try { await stream.abort(); } catch { /* already failing */ } } }
   };
 })(globalThis);

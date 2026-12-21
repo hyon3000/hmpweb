@@ -1,5 +1,5 @@
 // Router mount for score files (.hmpscore, .nwc, .nwctxt, MusicXML, ...): converts if needed, then opens the docked score editor.
-import { CONVERT_EXT, convertToHmpscore, baseName } from './score-convert.mjs?v=220';
+import { CONVERT_EXT, convertToHmpscore, baseName } from './score-convert.mjs?v=221';
 const box = (container, text) => {
   const wrap = document.createElement('div'); wrap.style.cssText = 'padding:24px;font:15px system-ui,sans-serif;color:#ccc;max-width:44em';
   const p = document.createElement('p'); p.textContent = text; wrap.append(p); container.append(wrap); return wrap;
@@ -12,7 +12,7 @@ export async function mountScore(file, container, { signal } = {}) {
   if (!r.file) {
     wrap.firstChild.textContent = r.message;
     const raw = /\.(nwctxt|hmpscore)$/i.test(file.name);
-    if (raw) button(wrap, 'Open as plain text', async () => { wrap.remove(); try { await (await import('../code/viewer.mjs')).mountCodeFile(file, container, { signal }); } catch { box(container, 'This file could not be shown as text either.'); } });
+    if (raw) button(wrap, 'Open as plain text', async () => { wrap.remove(); try { await (await import('../code/viewer.mjs?v=221')).mountCodeFile(file, container, { signal }); } catch { box(container, 'This file could not be shown as text either.'); } });
     button(wrap, 'Save a copy', () => { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); });
     return () => wrap.remove();
   }

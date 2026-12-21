@@ -364,7 +364,8 @@ def make_handler(state):
                     source.close()
 
         def file_for(self, tok):
-            found = next((p for t, p in list(files.items()) if hmac.compare_digest(t, tok)), None)
+            tok_bytes = tok.encode('utf-8')  # compare_digest raises TypeError for non-ASCII str
+            found = next((p for t, p in list(files.items()) if hmac.compare_digest(t.encode('ascii'), tok_bytes)), None)
             return found if found is not None and self.authorized_site() else None
 
         def do_POST(self):
@@ -374,7 +375,7 @@ def make_handler(state):
                 length = int(self.headers.get('Content-Length') or 0)
                 body = self.rfile.read(min(length, 65536))
                 ok = (self.headers.get('Host') == state['host'] and urlsplit(self.path).path == '/__hmp_register'
-                      and hmac.compare_digest(self.headers.get('X-HMP-Control', ''), state['control']))
+                      and hmac.compare_digest(self.headers.get('X-HMP-Control', '').encode('utf-8'), state['control'].encode('ascii')))
                 if not ok:
                     self.send_error(404)
                     return

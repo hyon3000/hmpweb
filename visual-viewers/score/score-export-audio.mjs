@@ -4,8 +4,8 @@
 // (globalThis.hmpMidiBridge.renderPcm is used when present). Chunks are consumed as they arrive, so memory does not grow with length;
 // the WAV goes to a File System Access writable when the browser has one, otherwise into a list of small Blobs.
 // No renderer? Nothing fails: the result says so, and carries the MIDI file so the dialog can offer "Export MIDI" instead.
-import { scoreToMidiBlob } from './score-midi.mjs?v=220';
-import { settings as pbSettings } from './score-playback-ext.mjs?v=220';
+import { scoreToMidiBlob } from './score-midi.mjs?v=221';
+import { settings as pbSettings } from './score-playback-ext.mjs?v=221';
 
 export const RATES = [44100, 48000];
 export const defaultAudioOptions = () => ({ format: 'wav', rate: 44100, countIn: false, tail: 2, normalize: false, pbPrefs: false });
@@ -14,11 +14,11 @@ export function normalizeAudioOptions(o = {}) {
   const r = { ...defaultAudioOptions() }; r.format = ['wav', 'mp3', 'ogg'].includes(o.format) ? o.format : 'wav';
   r.rate = RATES.includes(+o.rate) ? +o.rate : 44100; r.countIn = !!o.countIn; r.tail = clampN(o.tail, 2, 0, 30); r.normalize = !!o.normalize; r.pbPrefs = !!o.pbPrefs; return r;
 }
+import '../../hmp-wav-header.js?v=221';   // defines globalThis.HmpWavHeader, the one WAV header writer
 export function wavHeader(frames, rate, channels = 2) {
-  const data = frames * channels * 2, b = new Uint8Array(44), d = new DataView(b.buffer), s = (p, t) => { for (let i = 0; i < t.length; i++) b[p + i] = t.charCodeAt(i); };
+  const data = frames * channels * 2;
   if (!Number.isSafeInteger(data) || data + 36 > 0xffffffff) throw Object.assign(new Error('too long'), { friendly: true });
-  s(0, 'RIFF'); d.setUint32(4, data + 36, true); s(8, 'WAVE'); s(12, 'fmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true); d.setUint16(22, channels, true); d.setUint32(24, rate, true);
-  d.setUint32(28, rate * channels * 2, true); d.setUint16(32, channels * 2, true); d.setUint16(34, 16, true); s(36, 'data'); d.setUint32(40, data, true); return b;
+  return globalThis.HmpWavHeader.make({ dataBytes: data, rate, channels });
 }
 // Output: File System Access when the caller passes a writable, else Blob parts folded every 4 MiB.
 class BlobSink { constructor(type) { this.type = type; this.parts = []; this.cur = []; this.n = 0; } write(u8) { this.cur.push(u8); this.n += u8.length; if (this.n >= 4 << 20) { this.parts.push(new Blob(this.cur)); this.cur = []; this.n = 0; } } async close() { if (this.cur.length) this.parts.push(new Blob(this.cur)); return new Blob(this.parts, { type: this.type }); } async abort() { this.parts = []; this.cur = []; } }
@@ -73,17 +73,18 @@ export async function exportAudio(doc, opts, run = {}) {
   if (!(frames > 0)) return { ok: false, notes: ['This score has no music to play yet.'] };
   if (frames * 4 + 44 > 0xffffffff) return { ok: false, notes: ['This score is too long for one WAV file. Try exporting a part of it.'] };
   const gainPass = async () => { // pass 1 for "normalise": same render, only the peak is kept
-    let peak = 0; const src = pullFrom(renderer, plan.blob, o.rate, signal);
+    let peak = 0; const src = pullFrom(renderer, plan.blob, o.rate, signal); srcs.push(src);
     for (let done = 0; done < body;) { const n = Math.min(16384, body - done), f = await src.pull(n); for (let i = 0; i < f.length; i++) { const a = Math.abs(f[i]); if (a > peak) peak = a; } done += n; run.onProgress?.(done / body * 0.4, 'Measuring the loudest part…'); }
     await src.done().catch(() => { }); return peak;
   };
-  let gain = 1, pass = 0, sink = null;
+  let gain = 1, pass = 0, sink = null; const srcs = [];   // every renderer started here; released on any failure (a renderer waiting for its queue to drain would otherwise hang)
+  const release = () => { for (const s of srcs) s.done().catch(() => { }); };
   try {
     if (o.normalize) { const pk = await gainPass(); gain = pk > 1e-6 ? 0.891 / pk : 1; pass = 0.4; if (pk <= 1e-6) notes.push('The music is silent, so it could not be made louder.'); }
     const wantEnc = o.format !== 'wav' && typeof run.encode === 'function';
     if (o.format !== 'wav' && !wantEnc) notes.push('MP3 and OGG are not available here, so a WAV file was made instead.');
     sink = run.sink && !wantEnc ? new FileSink(run.sink) : new BlobSink('audio/wav');
-    const src = pullFrom(renderer, plan.blob, o.rate, signal); let at = 0;
+    const src = pullFrom(renderer, plan.blob, o.rate, signal); srcs.push(src); let at = 0;
     const pull = async n => { const out = new Float32Array(n * 2); let have = 0;
       while (have < n) { const g = at + have; if (g < ci.total) { const k = Math.min(n - have, ci.total - g), tmp = new Float32Array(k * 2); clickChunk(ci, g, k, o.rate, tmp); out.set(tmp, have * 2); have += k; }
         else if (g < ci.total + body) { const k = Math.min(n - have, ci.total + body - g), f = await src.pull(k); out.set(f, have * 2); have += k; } else break; }
@@ -94,6 +95,7 @@ export async function exportAudio(doc, opts, run = {}) {
     if (wantEnc && blob) { run.onProgress?.(0.97, 'Making ' + o.format.toUpperCase() + '…'); try { blob = await run.encode(blob, o.format); name = base + '.' + o.format; } catch (e) { if (e && e.name === 'AbortError') throw e; notes.push('Could not make ' + o.format.toUpperCase() + ', so a WAV file was made instead.'); } }
     run.onProgress?.(1, 'Done'); return { ok: true, blob, name, seconds: frames / o.rate, frames, notes, gain };
   } catch (e) {
+    release();
     if (e && e.name === 'AbortError') { try { await sink?.abort?.(); } catch { /* gone */ } throw e; }
     try { await sink?.abort?.(); } catch { /* gone */ }
     return { ok: false, midi: plan.blob, name: base + '.mid', notes: ['The audio could not be made. You can export the music as a MIDI file instead.'], error: String(e && e.message || e) };

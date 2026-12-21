@@ -671,6 +671,7 @@
         return false;
       }
       say('Recording video without audio, as requested.');
+      state = 'starting';
     }
 
     const fmt = pickFormat();

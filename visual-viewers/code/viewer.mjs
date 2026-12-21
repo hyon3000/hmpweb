@@ -1,8 +1,8 @@
 import {sourceEncodings,encodeSource} from './encoding.mjs';
-import {languageFor,languages} from './languages.mjs?v=207';
-import {createAsmNav} from './asm-nav.mjs';
-import {attachHighlight,darkColors,lightColors} from './edit-highlight.mjs?v=208';
-import {attachInsnHelp,codeRowParts,makeHintLine} from '../exe/insn-help.mjs';
+import {languageFor,languages} from './languages.mjs?v=221';
+import {createAsmNav} from './asm-nav.mjs?v=221';
+import {attachHighlight,darkColors,lightColors} from './edit-highlight.mjs?v=221';
+import {attachInsnHelp,codeRowParts,makeHintLine} from '../exe/insn-help.mjs?v=221';
 const MAX_EDIT=2*1024*1024,MAX_EDITS=100,MAX_EDITS_BYTES=16*1024*1024;
 const colors={keyword:'#7c9cff',comment:'#7c9d78',string:'#e6a96e',number:'#bdae73',bracket:'#d1d8e6',function:'#e8ce78',global:'#ff9d9d',local:'#82dcee',parameter:'#c1a3ff',member:'#ffb685',constant:'#e9a8e8',macro:'#ffa6d6',type:'#7de3b8',variable:'#c0c4d8'};
 export async function mountCodeFile(file,container,{signal}={}){
@@ -32,7 +32,7 @@ attachInsnHelp(pre,{status:hintEl,arch:()=>'x86_64',rowSel:'[data-row]',parts:co
  function hideTip(){clearTimeout(hoverTimer);tip.hidden=true;hoverName='';if(pending?.type==='hint')abort()}
  function abort(){if(pending){worker?.postMessage({type:'cancel',id:pending.id});const p=pending;pending=null;p.reject(new DOMException('Superseded','AbortError'));}}
  function stopWorker(){abort();worker?.terminate();worker=null}
- function init(){stopWorker();worker=new Worker(new URL('./worker.mjs?v=207',import.meta.url),{type:'module'});worker.onmessage=({data:m})=>{if(pending?.id!==m.id)return;const p=pending;pending=null;m.error?p.reject(Error(m.error)):p.resolve(m.result)};worker.onerror=e=>{if(!pending)return;const p=pending;pending=null;p.reject(Error(e.message||'Source worker failed'))};worker.postMessage({type:'open',file:source,language:lang,encoding:requestedEncoding});hintEl.hidden=lang!=='assembly';asm.reset();}
+ function init(){stopWorker();worker=new Worker(new URL('./worker.mjs?v=221',import.meta.url),{type:'module'});worker.onmessage=({data:m})=>{if(pending?.id!==m.id)return;const p=pending;pending=null;m.error?p.reject(Error(m.error)):p.resolve(m.result)};worker.onerror=e=>{if(!pending)return;const p=pending;pending=null;p.reject(Error(e.message||'Source worker failed'))};worker.postMessage({type:'open',file:source,language:lang,encoding:requestedEncoding});hintEl.hidden=lang!=='assembly';asm.reset();}
  function ask(type,args){abort();return new Promise((resolve,reject)=>{const id=++seq;pending={id,resolve,reject,type};worker.postMessage({type,id,...args});});}
  function nextRow(n){let prev;do{prev=n;for(const [a,b] of folds)if(n>a&&n<b)n=b;n=asm.skip(n);}while(prev!==n);return n}
  function previousRow(n){let old;do{old=n;for(const [a,b] of folds)if(n>a&&n<b)n=a;n=asm.skipBack(n);}while(old!==n);return n}
@@ -65,9 +65,12 @@ attachInsnHelp(pre,{status:hintEl,arch:()=>'x86_64',rowSel:'[data-row]',parts:co
  if(ds[0].selected&&colors[ds[0].role])span.style.color=colors[ds[0].role];
  }catch(e){if(e.name!=='AbortError'&&hoverName===name)tooltip('Declaration lookup unavailable',x,y)}},300);}
  selector.onchange=()=>{lang=selector.value;pair=null;folds.clear();inlineFolds.clear();cache.clear();init();void draw(first)};encSelect.onchange=()=>{requestedEncoding=encSelect.value;pair=null;folds.clear();inlineFolds.clear();cache.clear();init();void draw(first)};row.onkeydown=e=>{if(e.key==='Enter')void draw(Number(row.value))};
- function close(){if(closed)return;closed=true;obs?.disconnect();secWorker?.terminate();editHl?.destroy();hideTip();stopWorker();asm.dispose();for(const u of downloadUrls)URL.revokeObjectURL(u);signal?.removeEventListener('abort',close);root.remove();}
+ function close(){if(closed)return;closed=true;obs?.disconnect();if(secWorker)secWorker.terminate();secFlush();editHl?.destroy();hideTip();stopWorker();asm.dispose();for(const u of downloadUrls)URL.revokeObjectURL(u);signal?.removeEventListener('abort',close);root.remove();}
  // Click-to-type editing (doc-edit.mjs) puts a plain textarea over this viewer; keep the syntax colours live in it.
-function sectionState(n){if(!secWorker){secWorker=new Worker(new URL('./worker.mjs?v=207',import.meta.url),{type:'module'});secWorker.onmessage=({data:m})=>{const w=secWait.get(m.id);if(w){secWait.delete(m.id);w(m.error?null:m.result)}};secWorker.postMessage({type:'open',file,language:lang,encoding:'auto'})}
+// A failed section worker resolves its callers with null (the editor then starts from the plain lexer state) and is not restarted.
+function secFlush(){for(const [k,w] of secWait){secWait.delete(k);w(null)}}
+function sectionState(n){if(secWorker===false||closed)return Promise.resolve(null);const key=lang+'\n'+requestedEncoding;if(!secWorker){try{secWorker=new Worker(new URL('./worker.mjs?v=221',import.meta.url),{type:'module'})}catch{secWorker=false;return Promise.resolve(null)}secWorker.onmessage=({data:m})=>{const w=secWait.get(m.id);if(w){secWait.delete(m.id);w(m.error?null:m.result)}};secWorker.onerror=secWorker.onmessageerror=e=>{e?.preventDefault?.();try{secWorker.terminate()}catch{}secWorker=false;secFlush()};secWorker.key=null}
+ if(secWorker.key!==key){secWorker.key=key;secWorker.postMessage({type:'open',file:source,language:lang,encoding:requestedEncoding})}
  return new Promise(res=>{const id=++secSeq;for(const [k,w] of secWait){secWait.delete(k);w(null)}secWait.set(id,res);secWorker.postMessage({type:'state',id,physical:n})})}
 function hlSection(ta){if(secHl.has(ta)||ta.readOnly||!ta.isConnected)return;const sec=Number(/section (\d+)/.exec(ta.getAttribute('aria-label')||'')?.[1]||1);
  // Same look as the read-only view: dark background, 14px/1.55 font, 84px line-number gutter, 5px top padding.

@@ -3,7 +3,7 @@
 // OfficeArt (Escher) shape parsing and text-style decoding are new, written from the public MS-PPT / MS-ODRAWING
 // layouts and checked against files produced by LibreOffice.
 import { openCfb } from '../../office-region/cfb-range.mjs';
-import { EditLimitError, readStream, toBlob, u16, i16, u32, i32, dibToBmp, inflate, sniffImage, imageSize } from '../common/bytes.mjs';
+import { EditLimitError, readStream, toBlob, u16, i16, u32, i32, dibToBmp, inflate, sniffImage, imageSize, colorFromBgr } from '../common/bytes.mjs';
 
 export const limits = Object.freeze({
   maxBytes: 48 * 1024 * 1024,
@@ -29,10 +29,10 @@ class Rec {
 function* kids(buf, rec) { for (let p = rec.p; p + 8 <= rec.end;) { const r = new Rec(buf, p, rec.end); yield r; p = r.end; } }
 
 function colorOf(v, scheme) {
-  const r = v & 255, g = (v >>> 8) & 255, b = (v >>> 16) & 255, f = v >>> 24;
+  const r = v & 255, f = v >>> 24;
   if (f & 0x08) return scheme?.[r] ?? null;
   if (f & 0x10) return null;
-  return '#' + [r, g, b].map((x) => x.toString(16).padStart(2, '0')).join('');
+  return colorFromBgr(v);
 }
 
 export async function load(fileOrBytes, { signal } = {}) {

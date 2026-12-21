@@ -1,16 +1,11 @@
 // Bounded PresentationML picture/table extraction. Coordinates are EMU.
 // Only ungrouped, unrotated pictures and ordinary tables; no claim of complete drawing fidelity.
-import {is,attr} from './ooxml-parts.mjs?v=220';
+import {is,attr} from './ooxml-parts.mjs?v=221';
+import {imageInfo} from '../rebuild/common/bytes.mjs';
 const budget=8*1024*1024;
 const number=v=>{const n=Number(v);if(v==null||!Number.isSafeInteger(n))throw Error('Invalid DrawingML coordinate');return n};
-function imageSize(b){
- const v=new DataView(b.buffer,b.byteOffset,b.byteLength);
- if(b.length>=24&&v.getUint32(0)===0x89504e47&&v.getUint32(4)===0x0d0a1a0a&&v.getUint32(12)===0x49484452)return {mime:'image/png',w:v.getUint32(16),h:v.getUint32(20)};
- if(b[0]===255&&b[1]===216){
-  let i=2;while(i+4<b.length){if(b[i++]!==255)break;while(b[i]===255)i++;const m=b[i++];if(m===0xda||m===0xd9)break;const n=v.getUint16(i);if(n<2||i+n>b.length)break;
-   if([0xc0,0xc1,0xc2].includes(m)&&n>=8)return {mime:'image/jpeg',h:v.getUint16(i+3),w:v.getUint16(i+5)};i+=n}
- }throw Error('Unsupported embedded image format');
-}
+// Only PNG and JPEG are shown; anything else (or a damaged header) is reported as a warning.
+function imageSize(b){const i=imageInfo(b);if(i&&(i.mime==='image/png'||i.mime==='image/jpeg'))return i;throw Error('Unsupported embedded image format')}
 export async function readSlideObjects(pkg,part,rect){
  const objects=[],warnings=new Set();let groups=0,s=null,cell=null,row=null,inText=false,total=0,images=0,tableCells=0;
  const overlap=b=>b&&b.w>0&&b.h>0&&b.x<rect.x+rect.w&&b.x+b.w>rect.x&&b.y<rect.y+rect.h&&b.y+b.h>rect.y;

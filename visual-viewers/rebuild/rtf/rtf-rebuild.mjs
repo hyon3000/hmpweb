@@ -6,6 +6,8 @@
 // '?' fallback, so the result never depends on a code page (CP949 / CP932 / CP1252 readers all agree).
 import {RtfParser} from '../../rtf/rtf-parser.mjs';
 import {newTables} from '../../rtf/rtf-tables.mjs';
+import {toBlob as anyBlob} from '../common/bytes.mjs';
+import {applyRunEdits, replaceRunRange} from '../common/edits.mjs';
 
 export const outputExt = 'rtf';
 export const outputMime = 'application/rtf';
@@ -24,9 +26,7 @@ export class RebuildError extends Error {
 }
 
 async function toBlob(src) {
-  if (typeof Blob !== 'undefined' && src instanceof Blob) return src;
-  if (src instanceof ArrayBuffer || ArrayBuffer.isView(src)) return new Blob([src]);
-  throw new RebuildError('input', 'Unsupported input.');
+  try { return anyBlob(src); } catch { throw new RebuildError('input', 'Unsupported input.'); }
 }
 
 // ---- load ------------------------------------------------------------------------------------------------------
@@ -88,49 +88,9 @@ export const textOf = p => (p.rs || []).map(r => r.s || '').join('');
 // ---- edits -----------------------------------------------------------------------------------------------------
 // edit: {id, text}                      replace the whole paragraph text (keeps the formatting of the first text run)
 //       {id, offset, remove?, insert?}  replace `remove` characters at `offset` by `insert`
-export function applyEdits(model, edits) {
-  const byId = new Map(model.paras.map(p => [p.id, p]));
-  let changed = 0;
-  for (const e of edits) {
-    const p = byId.get(e.id);
-    if (!p) throw new RebuildError('id', 'Unknown paragraph ' + e.id);
-    const cur = textOf(p);
-    if (typeof e.text === 'string') {
-      if (e.text === cur) continue;
-      replaceRange(p, 0, cur.length, e.text);
-    } else {
-      const off = e.offset | 0, rem = e.remove | 0, ins = e.insert || '';
-      if (off < 0 || rem < 0 || off + rem > cur.length) throw new RebuildError('range', 'Edit outside the paragraph.');
-      if (!rem && !ins) continue;
-      replaceRange(p, off, rem, ins);
-    }
-    changed++;
-  }
-  return changed;
-}
-
-export function replaceRange(p, off, rem, ins, runKey = 'rs') {
-  const rs = p[runKey] || (p[runKey] = []), end = off + rem;
-  // Which text run receives the inserted text: the one that ends at/after the offset (typing continues its formatting).
-  let pos = 0, target = -1;
-  rs.forEach((r, k) => {
-    if (r.s === undefined) return;
-    const a = pos, b = pos + r.s.length; pos = b;
-    if (target < 0 && ((a < off && off <= b) || (off === 0 && a === 0))) target = k;
-  });
-  if (target < 0) { for (let k = rs.length - 1; k >= 0; k--) if (rs[k].s !== undefined) { target = k; break; } }
-  const out = []; pos = 0;
-  rs.forEach((r, k) => {
-    if (r.s === undefined) { out.push(r); return; }
-    const a = pos, b = pos + r.s.length; pos = b;
-    let s = r.s;
-    if (b > off && a < end) s = r.s.slice(0, Math.max(0, off - a)) + r.s.slice(Math.max(0, Math.min(r.s.length, end - a)));
-    if (k === target) { const at = Math.min(s.length, Math.max(0, off - a)); s = s.slice(0, at) + ins + s.slice(at); }
-    out.push(s === r.s ? r : {...r, s});
-  });
-  if (target < 0 && ins) out.push({s: ins});
-  p[runKey] = out.filter(r => r.s === undefined || r.s !== '');
-}
+export const applyEdits = (model, edits) => applyRunEdits(model, edits, {Err: RebuildError, runKey: 'rs'});
+// Shared with hwp-rebuild.mjs (one copy: ../common/edits.mjs).
+export const replaceRange = replaceRunRange;
 
 // ---- save ------------------------------------------------------------------------------------------------------
 function esc(s) {

@@ -1,5 +1,5 @@
 // Accidental editing for ScoreEditor (mixin, installed by score-editor.mjs): quarter tones, double/triple signs, the stem-wide microtone rule.
-import { QA_LIST, qaOf, setHead, syncMeasure, stepWhole, stepFull, parseText, parts, pitchWith, fallbackAlter, semisOf, centsOf, needsQa, syncMt, isMicro, qaParse } from './score-accidentals.mjs?v=220';
+import { QA_LIST, qaOf, setHead, syncMeasure, stepWhole, stepFull, parseText, parts, pitchWith, fallbackAlter, semisOf, centsOf, needsQa, syncMt, isMicro, qaParse } from './score-accidentals.mjs?v=221';
 const isNote = e => e && (e.k === 'n' || e.k === 'c');
 export function installAccEdit(ScoreEditor) {
   const P = ScoreEditor.prototype;

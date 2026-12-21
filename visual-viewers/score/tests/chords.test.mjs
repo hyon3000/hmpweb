@@ -85,7 +85,7 @@ const n = (p, d = 4, x = {}) => ({ k: 'n', p, d, ...x });
   ok(C.recognizeChord(C.notesAt(m, C.newCtx([{ clef: 'g' }, { clef: 'p', kind: 'perc' }]), 0, 1)).name === 'C', 'drums do not make chords');
 }
 ok(C.recognizeChord(C.notesAt({ m: 0, v: [[[{ k: 'r', d: 1 }]]] }, C.newCtx([{ clef: 'g' }]), 0, 1)).message === 'No notes here', 'rest only -> No notes here');
-{ const v = [n('C4'), n('E4'), { k: 'r', d: 4 }]; ok(C.cursorTick(v, 2) === 960 && C.cursorTick(v, 3) === 2880 && C.cursorTick(v, 0) === 0, 'cursor tick: the note before the cursor counts'); }
+{ const v = [n('C4'), n('E4'), { k: 'r', d: 4 }]; ok(C.cursorTick(v, 2) === 15360 && C.cursorTick(v, 3) === 46080 && C.cursorTick(v, 0) === 0, 'cursor tick: the note before the cursor counts'); }
 
 // ---- window analysis: chunked equals one-shot, constant state
 function piece(nm) { // I - vi - IV - V7, one chord per bar, melody on top with passing notes

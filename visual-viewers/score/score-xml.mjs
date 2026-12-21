@@ -1,9 +1,9 @@
 // MusicXML 3.1 (partwise) writer for the score model. Write only. Yields strings so the output can be streamed into a Blob.
-import { qaOf, xmlAlter, xmlAccidental } from './score-accidentals.mjs?v=220';
-import { TPQ, parsePitch, evTicks, measureLen, resolveStates } from './score-model.mjs?v=220';
-import { ctlXml } from './score-xml-ctl.mjs?v=220';
+import { qaOf, xmlAlter, xmlAccidental } from './score-accidentals.mjs?v=221';
+import { TPQ, parsePitch, evTicks, resolveStates } from './score-model.mjs?v=221';
+import { ctlXml } from './score-xml-ctl.mjs?v=221';
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-const TYPE = { 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th', 32: '32nd', 64: '64th' };
+const TYPE = { 0.125: 'maxima', 0.25: 'long', 0.5: 'breve', 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th', 32: '32nd', 64: '64th', 128: '128th', 256: '256th', 512: '512th', 1024: '1024th', 2048: '1024th', 4096: '1024th' };   // MusicXML has no 2048th/4096th <type>; <duration> (divisions = TPQ) stays exact
 const CLEF = { g: ['G', 2], f: ['F', 4], c: ['C', 3], t: ['C', 4], p: ['percussion', 2] };
 const DYN = new Set(['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'sf', 'sfz', 'fp', 'rfz']);
 export function* scoreToXml(hdr, staves, measures, opts = {}) {
@@ -15,19 +15,19 @@ export function* scoreToXml(hdr, staves, measures, opts = {}) {
     yield `<part id="P${s + 1}">\n`;
     const stf = staves[s];
     for (let mi = 0; mi < measures.length; mi++) {
-      const m = measures[mi], st = sts[mi], len = measureLen(m, st.ts); let x = `<measure number="${mi + 1}">\n`;
+      const m = measures[mi], st = sts[mi]; let x = `<measure number="${mi + 1}">\n`;
       const attrs = [];
       if (mi === 0) attrs.push(`<divisions>${TPQ}</divisions>`);
       if (mi === 0 || m.ks != null && st.ksChanged) attrs.push(`<key><fifths>${st.ks}</fifths></key>`);
       if (mi === 0 || st.tsChanged) attrs.push(`<time><beats>${st.ts[0]}</beats><beat-type>${st.ts[1]}</beat-type></time>`);
-      if (stf.trans && mi === 0) attrs.push(`<transpose><chromatic>${-stf.trans}</chromatic></transpose>`);
+      if (stf.trans && mi === 0) attrs.push(`<transpose><chromatic>${stf.trans}</chromatic></transpose>`);   // MusicXML: semitones from written to sounding = staff trans
       if (mi === 0 || st.clefChanged[s]) { const [sign, line] = CLEF[st.clefs[s]] || CLEF.g; attrs.push(`<clef><sign>${sign}</sign><line>${line}</line></clef>`); }
       if (attrs.length) x += '<attributes>' + attrs.join('') + '</attributes>\n';
       if (m.tmp && (mi === 0 || st.tmpNew)) x += `<direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${st.tmp}</per-minute></metronome></direction-type><sound tempo="${st.tmp}"/></direction>\n`;
       if (m.rs || m.end) x += `<barline location="left">${m.rs ? '<repeat direction="forward"/>' : ''}${m.end ? `<ending number="${m.end.join(',')}" type="start"/>` : ''}</barline>\n`;
-      const voices = m.v[s] || [[]];
+      const voices = m.v[s] || [[]]; let back = 0;   // backup = how far the previous voice actually moved (a short or overfull voice is not the bar length)
       voices.forEach((voice, vi) => {
-        if (vi > 0) x += `<backup><duration>${len}</duration></backup>\n`;
+        if (vi > 0 && back > 0) x += `<backup><duration>${back}</duration></backup>\n`;
         let pos = 0;
         const vnum = vi + 1;
         for (const e of voice) {
@@ -66,7 +66,7 @@ export function* scoreToXml(hdr, staves, measures, opts = {}) {
           });
           pos += dur;
         }
-        void pos;
+        back = pos;
       });
       const right = m.bar === 'final' ? '<bar-style>light-heavy</bar-style>' : m.bar === 'double' ? '<bar-style>light-light</bar-style>' : '';
       const rep = m.bar === 'repend' || m.bar === 'repboth' ? `<repeat direction="backward"${m.rep > 2 ? ` times="${m.rep}"` : ''}/>` : '';

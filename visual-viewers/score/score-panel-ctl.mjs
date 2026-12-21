@@ -1,12 +1,12 @@
 // Score editor UI for user control objects: the "Controls" palette (pitch bend, tempo, time signature, key signature, bar lines, voltas,
 // navigation marks), click-to-place tools with a ghost preview, drag to move, double-click to edit, and the hairpin / dynamics dialogs. MIT.
-import { openForm } from './score-dialogs.mjs?v=220';
-import { QA_INFO } from './score-accidentals.mjs?v=220';
+import { openForm } from './score-dialogs.mjs?v=221';
+import { QA_INFO } from './score-accidentals.mjs?v=221';
 import { TEMPO_UNITS, fromQuarterBpm, makeTempo, makeTimeSig, parseTimeSig, makeKeyStd, makeKeyCustom, keyQ, makePitchBend, parseBendText, makeBarline, makeVolta, makeNav, USER_BARS, NAV, STEP_NAMES, describeCtl, isCtl,
-  DYN_NAMES, DYN_EXTRA, dynTable, resolveLevel, stepDyn, hairpinLevels, checkMonotone, levelsLabel } from './score-controls.mjs?v=220';
-import { DYN_VEL } from './score-model.mjs?v=220';
-import { previewSvg, svgUrl } from './score-preview.mjs?v=220';
-import { mountPlaybackButton } from './score-playback-ext.mjs?v=220';
+  DYN_NAMES, DYN_EXTRA, dynTable, resolveLevel, stepDyn, hairpinLevels, checkMonotone, levelsLabel } from './score-controls.mjs?v=221';
+import { DYN_VEL, TPQ, WHOLE } from './score-model.mjs?v=221';
+import { previewSvg, svgUrl } from './score-preview.mjs?v=221';
+import { mountPlaybackButton } from './score-playback-ext.mjs?v=221';
 
 const KEY_NAMES = ['C major / A minor', 'G major', 'D major', 'A major', 'E major', 'B major', 'F# major', 'C# major'];
 const stdKeyOpts = [...Array(15)].map((_, i) => { const f = i - 7; return [f, f === 0 ? 'No sharps or flats' : Math.abs(f) + (f > 0 ? ' sharp' : ' flat') + (Math.abs(f) > 1 ? 's' : '') + ' (' + (f > 0 ? KEY_NAMES[f] : ['', 'F major', 'B♭ major', 'E♭ major', 'A♭ major', 'D♭ major', 'G♭ major', 'C♭ major'][-f]) + ')']; });
@@ -19,8 +19,8 @@ const SPECS = {
     fields: [{ k: 'bpm', l: 'Beats per minute', t: 'number', min: 0.1, max: 1000, step: 0.1 }, { k: 'unit', l: 'One beat is a', t: 'select', opts: TEMPO_UNITS.map(([d, dt, n]) => [d + ':' + dt, n]) }, { k: 'txt', l: 'Words (optional, e.g. Allegro)' },
       { k: 'to', l: 'Gradually change to this tempo (optional)', t: 'number', min: 0.1, max: 1000, step: 0.1 }, { k: 'len', l: '... over this many beats', t: 'number', min: 0.25, max: 256, step: 0.25 }],
     def: { bpm: 120, unit: '4:0' },
-    toEvent: v => { const [d, dt] = String(v.unit || '4:0').split(':').map(Number); return makeTempo({ bpm: v.bpm, d, dt, to: v.to, len: (+v.len || 0) * 960, txt: v.txt }); },
-    toValues: e => { const d = e.base || 4, dt = e.bd || 0, f = x => +fromQuarterBpm(x, d, dt).toFixed(3); return { bpm: f(e.bpm), unit: d + ':' + dt, txt: e.txt && !/^(rit|accel)\.$/.test(e.txt) ? e.txt : undefined, to: e.to ? f(e.to) : undefined, len: e.len ? e.len / 960 : undefined }; },
+    toEvent: v => { const [d, dt] = String(v.unit || '4:0').split(':').map(Number); return makeTempo({ bpm: v.bpm, d, dt, to: v.to, len: (+v.len || 0) * TPQ, txt: v.txt }); },
+    toValues: e => { const d = e.base || 4, dt = e.bd || 0, f = x => +fromQuarterBpm(x, d, dt).toFixed(3); return { bpm: f(e.bpm), unit: d + ':' + dt, txt: e.txt && !/^(rit|accel)\.$/.test(e.txt) ? e.txt : undefined, to: e.to ? f(e.to) : undefined, len: e.len ? e.len / TPQ : undefined }; },
     ctx: { at: 1 },
   },
   time: {
@@ -44,8 +44,8 @@ const SPECS = {
     title: 'Pitch bend', tip: 'Bend the pitch of this staff from this point. Type cents (+50c), semitones (-1.5 st) or the raw MIDI value (raw 12000). 0c is back to normal.',
     fields: [{ k: 'val', l: 'Bend (e.g. +50c, -1.5 st, or raw 12000; 0c = no bend)' }, { k: 'range', l: 'Bend range in semitones (empty = 2, the usual default; up to 48)', t: 'number', min: 1, max: 48, step: 1 }, { k: 'to', l: 'Glide to this bend (optional, same kind of value)' }, { k: 'len', l: '... over this many beats', t: 'number', min: 0.125, max: 256, step: 0.125 }],
     def: { val: '+50c' },
-    toEvent: v => { const o = parseBendText(v.val || '0c'), t = v.to ? parseBendText(v.to) : null; return makePitchBend({ cents: o.cents, raw: o.raw, range: v.range, to: t ? (o.raw !== undefined ? t.raw : t.cents) : undefined, len: (+v.len || 0) * 960 }); },
-    toValues: e => ({ val: e.r !== undefined ? 'raw ' + e.r : (e.c > 0 ? '+' : '') + e.c + 'c', range: e.rng, to: e.len ? (e.tr !== undefined ? 'raw ' + e.tr : (e.tc > 0 ? '+' : '') + e.tc + 'c') : undefined, len: e.len ? e.len / 960 : undefined }),
+    toEvent: v => { const o = parseBendText(v.val || '0c'), t = v.to ? parseBendText(v.to) : null; return makePitchBend({ cents: o.cents, raw: o.raw, range: v.range, to: t ? (o.raw !== undefined ? t.raw : t.cents) : undefined, len: (+v.len || 0) * TPQ }); },
+    toValues: e => ({ val: e.r !== undefined ? 'raw ' + e.r : (e.c > 0 ? '+' : '') + e.c + 'c', range: e.rng, to: e.len ? (e.tr !== undefined ? 'raw ' + e.tr : (e.tc > 0 ? '+' : '') + e.tc + 'c') : undefined, len: e.len ? e.len / TPQ : undefined }),
     ctx: { at: 1 },
   },
   bar: {
@@ -60,8 +60,8 @@ const SPECS = {
     title: 'Volta bracket (ending)', tip: 'First / second ending bracket: drag across the notes it covers.',
     fields: [{ k: 'txt', l: 'Text (1.  2.  1.-3.  1., 2. ; free text is shown but not used for playing)' }, { k: 'closed', l: 'Closed at the right end (hook down)', t: 'check' }, { k: 'beats', l: 'Covers this many beats', t: 'number', min: 0.25, max: 4096, step: 0.25 }],
     def: { txt: '1.', closed: 1 },
-    toEvent: v => makeVolta({ len: Math.round((+v.beats || 4) * 960), txt: v.txt, closed: !!v.closed }),
-    toValues: e => ({ txt: e.txt, closed: e.endc ? undefined : 1, beats: e.len / 960 }),
+    toEvent: v => makeVolta({ len: Math.round((+v.beats || 4) * TPQ), txt: v.txt, closed: !!v.closed }),
+    toValues: e => ({ txt: e.txt, closed: e.endc ? undefined : 1, beats: e.len / TPQ }),
     ctx: { at: 0 },
   },
   flow: {
@@ -91,7 +91,7 @@ export function mountControlsUi(X) {
     const draw = async v => {
       const my = ++seq;
       try {
-        const ev = spec.toEvent(v), items = kind === 'volta' ? [{ ...ev, len: Math.min(ev.len, 3840), at: 1 }] : kind === 'bar' ? [{ ...ev, at: 2 }] : [{ ...ev, at: 2 }];
+        const ev = spec.toEvent(v), items = kind === 'volta' ? [{ ...ev, len: Math.min(ev.len, WHOLE), at: 1 }] : kind === 'bar' ? [{ ...ev, at: 2 }] : [{ ...ev, at: 2 }];
         const svg = await previewSvg(items, { fontUrl: X.fontUrl, ts: kind === 'time' ? undefined : undefined, width: 560 }); if (my !== seq) return;
         img.src = svgUrl(svg); msg.textContent = describeCtl(ev) + '.';
       } catch (e) { if (my === seq) { img.removeAttribute('src'); msg.textContent = e && e.message ? e.message : 'Check the values.'; } }
@@ -168,8 +168,8 @@ export function mountControlsUi(X) {
       if (d.mk) { e.stopPropagation(); hideGhost(); if (d.move) { const loc = locate(x, y); if (loc) X.run(() => ed().moveControl(d.mk.ref, loc.m, loc.tick)).then(() => X.say('Moved.')); } return; }
       if (tool && tool.range) { e.stopPropagation(); hideGhost(); const loc = locate(x, y) || d.loc; const a = d.loc; let [m1, t1, m2, t2] = [a.m, a.tick, loc.m, loc.tick]; if (m2 < m1 || (m2 === m1 && t2 < t1)) [m1, t1, m2, t2] = [m2, t2, m1, t1]; if (m1 === m2 && t1 === t2) { X.say('Drag across the notes the bracket should cover.'); return; }
         const next = (ed().measures || []).length ? '' : ''; void next;
-        const nv = await askEvent('volta', { txt: tool.nextText(), closed: 1, beats: Math.round(ed().ticksBetween(m1, t1, m2, t2) / 960 * 4) / 4 }, { ok: 'Place' }); if (!nv) return;
-        tool.lastText = nv.txt; const exact = ed().ticksBetween(m1, t1, m2, t2); if (Math.abs(nv.len - exact) < 240) nv.len = exact;
+        const nv = await askEvent('volta', { txt: tool.nextText(), closed: 1, beats: Math.round(ed().ticksBetween(m1, t1, m2, t2) / TPQ * 4) / 4 }, { ok: 'Place' }); if (!nv) return;
+        tool.lastText = nv.txt; const exact = ed().ticksBetween(m1, t1, m2, t2); if (Math.abs(nv.len - exact) < TPQ / 4) nv.len = exact;
         X.run(() => ed().placeControl(nv, m1, a.s, t1, { snap: false })); }
     };
     w.addEventListener('pointerup', up, cap);

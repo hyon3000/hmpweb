@@ -1,4 +1,4 @@
-import { u64, cstr, hex, ARCH } from './exe-core.mjs';
+import { SV, u64, cstr, hex, ARCH } from './exe-core.mjs?v=221';
 const EM = { 3: 'Intel 80386', 4: 'Motorola 68000', 8: 'MIPS', 20: 'PowerPC', 21: 'PowerPC64', 40: 'ARM', 62: 'x86-64', 183: 'AArch64', 243: 'RISC-V', 94: 'Xtensa', 247: 'eBPF', 0x53: 'AVR' };
 const ET = { 0: 'NONE', 1: 'REL (relocatable object)', 2: 'EXEC (executable)', 3: 'DYN (shared object / PIE)', 4: 'CORE (core dump)' };
 const PT = { 0: 'NULL', 1: 'LOAD', 2: 'DYNAMIC', 3: 'INTERP', 4: 'NOTE', 5: 'SHLIB', 6: 'PHDR', 7: 'TLS', 0x6474e550: 'GNU_EH_FRAME', 0x6474e551: 'GNU_STACK', 0x6474e552: 'GNU_RELRO', 0x6474e553: 'GNU_PROPERTY' };
@@ -20,7 +20,8 @@ function archFor(m, cls, le, flags, entry) {
   return null;
 }
 export async function parseELF(src) {
-  const h = await src.read(0, 64); const cls = h[4], le = h[5] === 1; const d = new DataView(h.buffer, h.byteOffset, h.byteLength);
+  const h = await src.read(0, 64); const cls = h[4], le = h[5] === 1;
+  if ((cls !== 1 && cls !== 2) || h.length < (cls === 2 ? 64 : 52)) return null; /* not a usable ELF header: the caller shows the file as raw bytes with a note */ const d = new SV(h.buffer, h.byteOffset, h.byteLength);
   const U16 = o => d.getUint16(o, le), U32 = o => d.getUint32(o, le), W = o => cls === 2 ? u64(d, o, le) : d.getUint32(o, le);
   const type = U16(16), machine = U16(18); let entry = W(24);
   const p = cls === 2 ? { phoff: W(32), shoff: W(40), flags: U32(48), ehsize: U16(52), phentsize: U16(54), phnum: U16(56), shentsize: U16(58), shnum: U16(60), shstrndx: U16(62) }
@@ -29,7 +30,7 @@ export async function parseELF(src) {
   const M = { format: 'ELF', fmtName: 'ELF ' + (cls === 2 ? '64' : '32') + '-bit ' + (le ? 'LE' : 'BE') + ' ' + (ET[type] || type), archKey, bits: cls === 2 ? 64 : 32, le, entry, imageBase: 0, type, machine, sections: [], funcs: [], symbols: [], imports: [], exports: [], headers: [], gotMap: new Map(), relocs: null, info: [], isObj: type === 1, isCore: type === 4 };
   // program headers
   const segs = [];
-  if (p.phnum && p.phoff && p.phentsize >= 32) {
+  if (p.phnum && p.phoff && p.phentsize >= (cls === 2 ? 56 : 32) && p.phentsize <= 1024) {
     const pb = await src.dv(p.phoff, Math.min(p.phnum, 4096) * p.phentsize);
     for (let i = 0; i < Math.min(p.phnum, 4096); i++) { const o = i * p.phentsize; if (o + p.phentsize > pb.byteLength) break;
       const s = cls === 2 ? { type: pb.getUint32(o, le), flags: pb.getUint32(o + 4, le), off: u64(pb, o + 8, le), va: u64(pb, o + 16, le), pa: u64(pb, o + 24, le), fsz: u64(pb, o + 32, le), msz: u64(pb, o + 40, le), al: u64(pb, o + 48, le) }
@@ -38,15 +39,16 @@ export async function parseELF(src) {
   }
   // section headers
   let shn = p.shnum; const sh = [];
-  if (p.shoff && p.shentsize >= 40 && p.shoff < src.size) {
+  if (p.shoff && p.shentsize >= (cls === 2 ? 64 : 40) && p.shentsize <= 1024 && p.shoff < src.size) {
     if (!shn) { const f = await src.dv(p.shoff, p.shentsize); shn = cls === 2 ? u64(f, 32, le) : f.getUint32(20, le); }
-    shn = Math.min(shn, 65535);
+    shn = Math.min(shn, 65535, Math.floor((8 << 20) / p.shentsize));
     const sb = await src.dv(p.shoff, shn * p.shentsize);
     for (let i = 0; i < shn; i++) { const o = i * p.shentsize; if (o + p.shentsize > sb.byteLength) break;
       sh.push(cls === 2 ? { nm: sb.getUint32(o, le), type: sb.getUint32(o + 4, le), flags: u64(sb, o + 8, le), addr: u64(sb, o + 16, le), off: u64(sb, o + 24, le), size: u64(sb, o + 32, le), link: sb.getUint32(o + 40, le), info: sb.getUint32(o + 44, le), align: u64(sb, o + 48, le), ent: u64(sb, o + 56, le) }
         : { nm: sb.getUint32(o, le), type: sb.getUint32(o + 4, le), flags: sb.getUint32(o + 8, le), addr: sb.getUint32(o + 12, le), off: sb.getUint32(o + 16, le), size: sb.getUint32(o + 20, le), link: sb.getUint32(o + 24, le), info: sb.getUint32(o + 28, le), align: sb.getUint32(o + 32, le), ent: sb.getUint32(o + 36, le) }); }
   }
   let shstr = new Uint8Array(0);
+  if (p.shstrndx === 0xffff && sh[0]) p.shstrndx = sh[0].link; // SHN_XINDEX: the real index is in section 0
   if (sh[p.shstrndx]) shstr = await src.read(sh[p.shstrndx].off, Math.min(sh[p.shstrndx].size, 4 << 20));
   let rel = 0;
   sh.forEach((s, i) => { s.name = cstr(shstr, s.nm, 256); s.idx = i; });
@@ -57,10 +59,12 @@ export async function parseELF(src) {
     if (type === 1 && alloc) { rel = Math.ceil(rel / 4096) * 4096; va = rel; rel += s.size; s.addr = va; }
     M.sections.push({ name: s.name, va: alloc ? va : 0, vsize: s.size, off: s.off, fsize: nobits ? 0 : s.size, r: alloc, w: !!(s.flags & 1), x: !!(s.flags & 4), nobits, alloc, type: SHT[s.type] || '0x' + s.type.toString(16), shIdx: s.idx, link: s.link, info: s.info, ent: s.ent, shtype: s.type });
   }
-  if (!M.sections.length) segs.forEach((s, i) => { if (s.type === 1) M.sections.push({ name: 'LOAD#' + i, va: s.va, vsize: s.msz, off: s.off, fsize: s.fsz, r: !!(s.flags & 4), w: !!(s.flags & 2), x: !!(s.flags & 1), nobits: false, alloc: true, type: 'PT_LOAD' }); });
+  if (!M.sections.length && type !== 4) segs.forEach((s, i) => { if (s.type === 1) M.sections.push({ name: 'LOAD#' + i, va: s.va, vsize: s.msz, off: s.off, fsize: s.fsz, r: !!(s.flags & 4), w: !!(s.flags & 2), x: !!(s.flags & 1), nobits: false, alloc: true, type: 'PT_LOAD' }); });
   if (type === 4) segs.forEach((s, i) => { if (s.type === 1) M.sections.push({ name: 'CORE#' + i, va: s.va, vsize: s.msz, off: s.off, fsize: s.fsz, r: !!(s.flags & 4), w: !!(s.flags & 2), x: !!(s.flags & 1), nobits: false, alloc: true, type: 'PT_LOAD' }); });
   M.segments = segs;
-  const secByIdx = i => M.sections.find(s => s.shIdx === i);
+  if (M.sections.some(s => !s.nobits && s.fsize && s.off + s.fsize > src.size)) M.warn = 'This file is cut short: some sections extend past its end, so only the part that is present is shown.';
+  const byIdx = new Map(); for (const s of M.sections) if (s.shIdx !== undefined) byIdx.set(s.shIdx, s);
+  const secByIdx = i => byIdx.get(i);
   // Dynamic section
   const dynSec = M.sections.find(s => s.shtype === 6);
   const dyn = [];
@@ -71,12 +75,12 @@ export async function parseELF(src) {
   // version names
   const verNames = new Map();
   const vn = M.sections.find(s => s.shtype === 0x6ffffffe);
-  if (vn) { const b = await src.read(vn.off, Math.min(vn.vsize, 4 << 20)); const D = new DataView(b.buffer, b.byteOffset, b.byteLength); const str = await src.read(secByIdx(vn.link).off, Math.min(secByIdx(vn.link).vsize, 4 << 20));
+  if (vn && secByIdx(vn.link)) { const b = await src.read(vn.off, Math.min(vn.vsize, 4 << 20)); const D = new SV(b.buffer, b.byteOffset, b.byteLength); const str = await src.read(secByIdx(vn.link).off, Math.min(secByIdx(vn.link).vsize, 4 << 20));
     let o = 0; for (let n = 0; n < (vn.info || 0) && o + 16 <= b.length; n++) { const cnt = D.getUint16(o + 2, le), fname = cstr(str, D.getUint32(o + 4, le)), aux = D.getUint32(o + 8, le), nxt = D.getUint32(o + 12, le); let a = o + aux;
       for (let k = 0; k < cnt && a + 16 <= b.length; k++) { verNames.set(D.getUint16(a + 6, le) & 0x7fff, { lib: fname, ver: cstr(str, D.getUint32(a + 8, le)) }); const na = D.getUint32(a + 12, le); if (!na) break; a += na; }
       if (!nxt) break; o += nxt; } }
   const vd = M.sections.find(s => s.shtype === 0x6ffffffd);
-  if (vd) { const b = await src.read(vd.off, Math.min(vd.vsize, 4 << 20)); const D = new DataView(b.buffer, b.byteOffset, b.byteLength); const str = await src.read(secByIdx(vd.link).off, Math.min(secByIdx(vd.link).vsize, 4 << 20));
+  if (vd && secByIdx(vd.link)) { const b = await src.read(vd.off, Math.min(vd.vsize, 4 << 20)); const D = new SV(b.buffer, b.byteOffset, b.byteLength); const str = await src.read(secByIdx(vd.link).off, Math.min(secByIdx(vd.link).vsize, 4 << 20));
     let o = 0; for (let n = 0; n < (vd.info || 0) && o + 20 <= b.length; n++) { const ndx = D.getUint16(o + 4, le), aux = D.getUint32(o + 12, le), nxt = D.getUint32(o + 16, le); verNames.set(ndx & 0x7fff, { lib: '', ver: cstr(str, D.getUint32(o + aux, le)) }); if (!nxt) break; o += nxt; } }
   const versym = M.sections.find(s => s.shtype === 0x6fffffff); let vsb = null; if (versym) vsb = await src.dv(versym.off, Math.min(versym.vsize, 8 << 20));
   // symbols (capped)
@@ -85,7 +89,7 @@ export async function parseELF(src) {
   const symAt = M.symAt = new Map(); // symtab idx -> {tab, nameOff}
   for (const st of symTabs) {
     const strS = secByIdx(st.link); if (!strS) continue; const strtab = await src.read(strS.off, Math.min(strS.vsize, 48 << 20));
-    const es = cls === 2 ? 24 : 16, n = Math.floor(st.vsize / es); const dyns = st.shtype === 11; st.nsyms = n; st.strS = strS;
+    const es = cls === 2 ? 24 : 16, n = Math.max(0, Math.min(Math.floor(st.vsize / es), Math.floor((src.size - st.off) / es))); const dyns = st.shtype === 11; st.nsyms = n; st.strS = strS;
     for (let base = 0; base < n && M.symbols.length < CAP; base += 20000) {
       const cnt = Math.min(20000, n - base); const b = await src.dv(st.off + base * es, cnt * es);
       for (let i = 0; i < cnt; i++) { const o = i * es; if (o + es > b.byteLength) break;
@@ -113,8 +117,8 @@ export async function parseELF(src) {
   M.relSecs = relSecs;
   if (type !== 1) for (const rs of relSecs) {
     if (rs.vsize > 48 << 20) continue; const dsym = secByIdx(rs.link); const isDyn = dsym && dsym.shtype === 11; const es = rs.shtype === 4 ? (cls === 2 ? 24 : 12) : (cls === 2 ? 16 : 8);
-    const n = Math.min(Math.floor(rs.vsize / es), 300000); const b = await src.dv(rs.off, n * es);
-    for (let i = 0; i < n; i++) { const o = i * es; let off, info; if (cls === 2) { off = u64(b, o, le); info = u64(b, o + 8, le); var sym = b.getUint32(o + 12, le), t = b.getUint32(o + 8, le); } else { off = b.getUint32(o, le); info = b.getUint32(o + 4, le); sym = info >> 8; t = info & 255; }
+    const n = Math.max(0, Math.min(Math.floor(rs.vsize / es), 300000, Math.floor((src.size - rs.off) / es))); const b = await src.dv(rs.off, n * es);
+    for (let i = 0; i < n; i++) { const o = i * es; let off, info; if (cls === 2) { off = u64(b, o, le); info = u64(b, o + 8, le); var sym = b.getUint32(o + (le ? 12 : 8), le), t = b.getUint32(o + (le ? 8 : 12), le); } else { off = b.getUint32(o, le); info = b.getUint32(o + 4, le); sym = info >> 8; t = info & 255; }
       if (!sym) continue; const nmv = symAt.get((isDyn ? 'd' : 's') + sym); if (nmv) M.gotMap.set(off, nmv); }
   }
   // Header tables
@@ -129,16 +133,16 @@ export async function parseELF(src) {
   // object relocations for exec sections: sorted arrays loaded lazily
   M.relocFor = async (sec) => {
     if (type !== 1) return null; const rs = relSecs.find(r => r.info === sec.shIdx); if (!rs || rs.vsize > 32 << 20) return null; if (rs._c) return rs._c;
-    const es = rs.shtype === 4 ? (cls === 2 ? 24 : 12) : (cls === 2 ? 16 : 8), n = Math.floor(rs.vsize / es), b = await src.dv(rs.off, n * es), arr = [];
+    const es = rs.shtype === 4 ? (cls === 2 ? 24 : 12) : (cls === 2 ? 16 : 8), n = Math.max(0, Math.min(Math.floor(rs.vsize / es), Math.floor((src.size - rs.off) / es))), b = await src.dv(rs.off, n * es), arr = [];
     const sname = rs.link; const st = M.sections.find(s => s.shIdx === sname);
-    for (let i = 0; i < n; i++) { const o = i * es; let off, sym, t, add = 0; if (cls === 2) { off = u64(b, o, le); t = b.getUint32(o + 8, le); sym = b.getUint32(o + 12, le); if (es === 24) add = Number(b.getBigInt64(o + 16, le)); } else { off = b.getUint32(o, le); const inf = b.getUint32(o + 4, le); sym = inf >> 8; t = inf & 255; if (es === 12) add = b.getInt32(o + 8, le); }
+    for (let i = 0; i < n; i++) { const o = i * es; let off, sym, t, add = 0; if (cls === 2) { off = u64(b, o, le); t = b.getUint32(o + (le ? 8 : 12), le); sym = b.getUint32(o + (le ? 12 : 8), le); if (es === 24) add = Number(b.getBigInt64(o + 16, le)); } else { off = b.getUint32(o, le); const inf = b.getUint32(o + 4, le); sym = inf >> 8; t = inf & 255; if (es === 12) add = b.getInt32(o + 8, le); }
       arr.push({ off, sym, t, add, name: M.symAt.get('s' + sym) || '' }); }
     // section-symbol names: resolve via section index lookup (STT_SECTION skipped above)
     arr.sort((a, b2) => a.off - b2.off); rs._c = arr; return arr;
   };
   M.relocTypeName = t => (RELOC[machine] && RELOC[machine][t]) || 'R_' + t;
   // section symbols (type 3) names: fill from section names for relocation display
-  if (type === 1) { for (const st of symTabs) if (st.shtype === 2) { const es = cls === 2 ? 24 : 16; for (let base = 0; base < Math.min(st.nsyms, 200000); base += 20000) { const cnt = Math.min(20000, st.nsyms - base); const b = await src.dv(st.off + base * es, cnt * es);
+  if (type === 1) { for (const st of symTabs) if (st.shtype === 2) { const es = cls === 2 ? 24 : 16; for (let base = 0; base < Math.min(st.nsyms || 0, 200000); base += 20000) { const cnt = Math.min(20000, st.nsyms - base); const b = await src.dv(st.off + base * es, cnt * es);
     for (let i = 0; i < cnt; i++) { const o = i * es, info = b.getUint8(o + (cls === 2 ? 4 : 12)); if ((info & 15) === 3) { const shndx = b.getUint16(o + (cls === 2 ? 6 : 14), le); const sc = secByIdx(shndx); if (sc && !M.symAt.has('s' + (base + i))) M.symAt.set('s' + (base + i), sc.name); } } } } }
   // fill reloc names lazily at use: handled in decode via M.symAt
   return M;

@@ -1,7 +1,7 @@
 // Editing of user control objects for ScoreEditor (mixin installed by score-editor.mjs): place / edit / move controls at any time position,
 // barline mode, voltas, hairpin levels, dynamics table. Every operation is one undoable step. MIT.
-import { makeTempo, makeTimeSig, makeKeyStd, makeKeyCustom, makePitchBend, makeBarline, makeVolta, makeNav, indexAtTick, snapTick, resolveLevel, hairpinLevels, dynTable, checkMonotone, isCtl } from './score-controls.mjs?v=220';
-import { evTicks, KINDS, measureLen, cloneJSON } from './score-model.mjs?v=220';
+import { makeTempo, makeTimeSig, makeKeyStd, makeKeyCustom, makePitchBend, makeBarline, makeVolta, makeNav, indexAtTick, snapTick, resolveLevel, hairpinLevels, dynTable, checkMonotone, isCtl } from './score-controls.mjs?v=221';
+import { evTicks, KINDS, measureLen, cloneJSON } from './score-model.mjs?v=221';
 
 const PLAYS = ev => ev.t === 'volta' || ev.t === 'flow' || (ev.t === 'bar' && /^rep/.test(ev.style || ''));
 export function installCtlEdit(ScoreEditor) {

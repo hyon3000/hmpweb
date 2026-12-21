@@ -122,7 +122,7 @@ const play = sc => { const u = scoreToMidi(sc.staves, sc.measures, { repeats: fa
 { // 4. tie of a quarter-tone note keeps one channel and one bend
   const sc = mk([stf()], [[[{ k: 'n', p: 'D4', qa: -1, d: 2, tie: 1 }, { k: 'n', p: 'D4', qa: -1, d: 2 }]]]); const { ev } = play(sc), ons = ev.filter(e => e.ty === 'on');
   ok(ons.length === 1 && ev.filter(e => e.ty === 'off').length === 1, 'tied quarter-tone note sounds once');
-  ok(ev.find(e => e.ty === 'off').t === 3840, 'tie extends the note to the end');
+  ok(ev.find(e => e.ty === 'off').t === 61440, 'tie extends the note to the end');
 }
 { // 5. two staves with own channels: microtones avoid both
   const sc = mk([stf(), M.defaultStaff(1, { ch: 1, prog: 40 })], [[[{ k: 'n', p: 'C4', qa: 1, d: 4 }]], [[{ k: 'n', p: 'E4', qa: 3, d: 4 }]]]); const { ev } = play(sc), ons = ev.filter(e => e.ty === 'on');

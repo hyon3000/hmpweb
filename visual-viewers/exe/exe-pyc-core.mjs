@@ -1,7 +1,7 @@
 // HMP Python bytecode viewer: marshal reader, line tables and bytecode decoder (MIT).
 // A .pyc file is only read as data. Nothing is unmarshalled with executable semantics: every object is
 // parsed here by hand from the public marshal layout, and no code is ever evaluated.
-import { PYC_OPS, PYC_MAGIC } from './exe-pyc-tables.mjs';
+import { PYC_OPS, PYC_MAGIC } from './exe-pyc-tables.mjs?v=221';
 
 export const LIM = { objects: 5000000, depth: 100, file: 512 * 1048576, strCap: 65536, reprCap: 240, winSize: 1048576, cpBlock: 256, indexBytes: 67108864, targets: 2000000 };
 const TYPE = {

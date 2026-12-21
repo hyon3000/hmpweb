@@ -1,27 +1,29 @@
 // HMP score editor panel (non-modal, docked like the audio editor). MIT.
 // Editing works on any score size: the file stays read-only, edits live in a sparse overlay (score-store.mjs) and Save streams a new file.
-import { BLOCK, CLEFS, normalizeScore, resolveStates, emptyScore, midiOf, parsePitch, STEPS, KINDS, HEADS, DYNAMICS, cloneJSON, evTicks, keyAlters } from './score-model.mjs?v=220';
-import { ScoreEditor } from './score-editor.mjs?v=220';
-import { ScoreStore } from './score-store.mjs?v=220';
-import { openForm, renderInspector, SCORE_FIELDS, PAGE_FIELDS, STAFF_FIELDS, MEASURE_FIELDS, ART_GROUPS, ART_NAMES, GM, CLEF_IDS, clefName, setPath, getPath } from './score-dialogs.mjs?v=220';
-import { mountPiano } from './score-piano.mjs?v=220';
-import * as MIDI from './score-midi.mjs?v=220';
-import { createPlayback } from './score-play.mjs?v=220';
-import { startViewHost, MSG_INPAGE } from './score-view-host.mjs?v=220';
-import { mountStaffTools } from './score-staves-ui.mjs?v=220';
-import { mountAccPalette } from './score-panel-acc.mjs?v=220';
-import { mountControlsUi } from './score-panel-ctl.mjs?v=220';
-import { mountChordStrip } from './score-panel-chords.mjs?v=220';
-import { mountEditTools } from './score-panel-tools.mjs?v=220';
-import { mountObjectsUi } from './score-objects-ui.mjs?v=220';
-import { scoreToXml } from './score-xml.mjs?v=220';
-import { gracePalette, graceKey } from './score-panel-grace.mjs?v=220';
-import { ornPalette, ornKey } from './score-panel-orn.mjs?v=220';
-import { CONVERT_EXT, convertToHmpscore } from './score-convert.mjs?v=220';
+import { BLOCK, CLEFS, normalizeScore, resolveStates, emptyScore, midiOf, parsePitch, STEPS, KINDS, HEADS, DYNAMICS, cloneJSON, evTicks, keyAlters } from './score-model.mjs?v=221';
+import { ScoreEditor } from './score-editor.mjs?v=221';
+import { ScoreStore } from './score-store.mjs?v=221';
+import { openForm, renderInspector, SCORE_FIELDS, PAGE_FIELDS, STAFF_FIELDS, MEASURE_FIELDS, ART_GROUPS, ART_NAMES, GM, CLEF_IDS, clefName, setPath, getPath } from './score-dialogs.mjs?v=221';
+import { mountPiano } from './score-piano.mjs?v=221';
+import * as MIDI from './score-midi.mjs?v=221';
+import { createPlayback } from './score-play.mjs?v=221';
+import { startViewHost, MSG_INPAGE } from './score-view-host.mjs?v=221';
+import { mountStaffTools } from './score-staves-ui.mjs?v=221';
+import { mountAccPalette } from './score-panel-acc.mjs?v=221';
+import { DUR_ICON } from './score-acc-icons.mjs?v=221';
+import { mountControlsUi } from './score-panel-ctl.mjs?v=221';
+import { mountChordStrip } from './score-panel-chords.mjs?v=221';
+import { mountEditTools } from './score-panel-tools.mjs?v=221';
+import { mountObjectsUi } from './score-objects-ui.mjs?v=221';
+import { scoreToXml } from './score-xml.mjs?v=221';
+import { gracePalette, graceKey } from './score-panel-grace.mjs?v=221';
+import { ornPalette, ornKey } from './score-panel-orn.mjs?v=221';
+import { CONVERT_EXT, convertToHmpscore } from './score-convert.mjs?v=221';
 
 const FONT_URL = new URL('../../assets/fonts/Bravura.woff2', import.meta.url).href;
 const KEYS = ['C♭ (7♭)', 'G♭ (6♭)', 'D♭ (5♭)', 'A♭ (4♭)', 'E♭ (3♭)', 'B♭ (2♭)', 'F (1♭)', 'C (none)', 'G (1♯)', 'D (2♯)', 'A (3♯)', 'E (4♯)', 'B (5♯)', 'F♯ (6♯)', 'C♯ (7♯)'];
 const TIMES = ['2/4', '3/4', '4/4', '5/4', '6/8', '9/8', '12/8', '2/2', '3/8', '7/8'];
+const ICO = (k, h = 22) => { const ic = DUR_ICON[k]; return `<span aria-hidden="true" style="display:inline-block;vertical-align:middle;height:${h}px;width:${Math.round(h * ic[1])}px;background:currentColor;-webkit-mask:url('${ic[0]}') center/contain no-repeat;mask:url('${ic[0]}') center/contain no-repeat"></span>`; }; // images, not font glyphs
 const DUR = [[64, '64th', '1'], [32, '32nd', '2'], [16, '16th', '3'], [8, 'Eighth', '4'], [4, 'Quarter', '5'], [2, 'Half', '6'], [1, 'Whole', '7']];
 const MAX_EXPORT = 6000;
 const TEMPI = [['Grave', 40], ['Largo', 50], ['Adagio', 66], ['Andante', 80], ['Moderato', 100], ['Allegretto', 112], ['Allegro', 132], ['Vivace', 160], ['Presto', 180]];
@@ -49,8 +51,8 @@ export function mountPanel(dlg) {
 <button id="se-info" title="Title, composer and other details">Score info…</button><button id="se-dyn" title="How loud p, mf, f ... play">Dynamics…</button><button id="se-page" title="Paper, margins, fonts, parts">Page setup…</button><button id="se-mixer" title="Volume, pan and sound of each staff">Mixer…</button><button id="se-standBtn" title="Full-screen page view for playing from the screen">Music stand</button><button id="se-pianoBtn" title="Play notes in with a piano, MIDI keyboard, drums or guitar frets">Piano…</button><button id="se-inspBtn" class="on" title="Show or hide the side panel with the details of the selection">Details panel</button><button id="se-close">Close</button></div>
 <div class="se-bar" role="toolbar" aria-label="Editing"><button id="se-undo" disabled>Undo</button><button id="se-redo" disabled>Redo</button><button id="se-del" disabled title="Delete the selected objects">Delete</button><button id="se-props" disabled title="Settings of the selected object (Menu key, Shift+F10, or right-click an object)">Object settings…</button>
 <button id="se-play">Play</button><button id="se-pause" disabled>Pause</button><button id="se-stop">Stop</button>
-<span class="se-dim">Length</span>${DUR.map(([d, n, k]) => `<button data-dur="${d}" title="${n} (key ${k})">${n}</button>`).join('')}
-<button id="se-dot" title="Dotted (key .)">Dot</button><button id="se-rest" title="Rest (key R)">Rest</button>
+<span class="se-dim">Length</span>${DUR.map(([d, n, k]) => `<button data-dur="${d}" title="${n} (key ${k})" aria-label="${n}">${ICO(d)}</button>`).join('')}
+<button id="se-dot" title="Dotted (key .)" aria-label="Dot">${ICO('dot', 10)}</button><button id="se-rest" title="Rest (key R)" aria-label="Rest">${ICO('rest', 20)}</button>
 <button id="se-sharp" title="Sharp (key +)" aria-label="Sharp">♯</button><button id="se-flat" title="Flat (key -)" aria-label="Flat">♭</button><button id="se-nat" title="Natural (key =)" aria-label="Natural">♮</button><span id="se-accs" role="group" aria-label="More accidentals: double, triple and quarter-tone signs" style="display:inline-flex;gap:2px"></span>
 <button id="se-tie" title="Tie (key T)">Tie</button><button id="se-slur" title="Slur (key S)">Slur</button>
 <select id="se-tuplet" aria-label="Tuplet">${TUPLETS.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>
@@ -206,14 +208,14 @@ export function mountPanel(dlg) {
   }
   async function doExport(kind) {
     if (!ed) { say('Open or create a score first.'); return; }
-    if (kind === 'doc') { try { await busy; await pushChanges(); const m = await import('./score-panel-export.mjs?v=220'); m.openExportDialog({ host: dlg, doc: { hdr: ed.hdr, staves: ed.staves, count, read: readRange, title }, say, prepare: async () => { await busy; await pushChanges(); } }); } catch (e) { console.warn('[score] export dialog', e); say('The export window could not open. Try again.'); } return; }
+    if (kind === 'doc') { try { await busy; await pushChanges(); const m = await import('./score-panel-export.mjs?v=221'); m.openExportDialog({ host: dlg, doc: { hdr: ed.hdr, staves: ed.staves, count, read: readRange, title }, say, prepare: async () => { await busy; await pushChanges(); } }); } catch (e) { console.warn('[score] export dialog', e); say('The export window could not open. Try again.'); } return; }
     try {
       await busy; await pushChanges(); const name = safeName(), a = count > MAX_EXPORT ? ed.cur.m : 0, b = Math.min(count, a + MAX_EXPORT), part = count > MAX_EXPORT;
       if (kind === 'mid') { download(await midiBlob(a, b), name + '.mid'); say(part ? 'The score is very long, so the MIDI file holds ' + (b - a) + ' measures from measure ' + (a + 1) + '.' : 'Saved the MIDI file.'); }
       else if (kind === 'mscz' || kind === 'mscx') {
         const from = Math.floor(a / BLOCK) * BLOCK, ms = (await readRange(from, b)).slice(a - from);
         const lines = [JSON.stringify({ ...ed.hdr, hmpscore: 2, measures: ms.length, staves: ed.staves.length })].concat(ed.staves.map((s, i) => JSON.stringify({ ...s, staff: i })), ms.map((m, i) => JSON.stringify({ ...m, m: i })));
-        let C = null; try { C = await import('../vendor/score-convert/hmp-score-convert.mjs?v=220'); } catch { C = null; }
+        let C = null; try { C = await import('../vendor/score-convert/hmp-score-convert.mjs?v=221'); } catch { C = null; }
         if (!C || !C.exportScoreBytes) { say('MuseScore export needs the optional score converter, which is not installed. MusicXML export works without it.'); return; }
         const r = await C.exportScoreBytes(lines, kind); download(new Blob([r.bytes], { type: kind === 'mscz' ? 'application/zip' : 'application/xml' }), name + '.' + kind);
         say(r.warnings.length ? 'Saved the MuseScore file. Some items were skipped (' + r.warnings.join(', ') + ').' : 'Saved the MuseScore file.');
@@ -585,7 +587,7 @@ export function mountPanel(dlg) {
   async function openStandFromPanel() {
     if (standApi) return;
     try {
-      const { openStand } = await import('./score-stand.mjs?v=220');
+      const { openStand } = await import('./score-stand.mjs?v=221');
       const items = []; if (ed) { await pushChanges(); items.push({ name: title + '.hmpscore', file: srcFile || null, size: srcFile ? srcFile.size : 0, overlay: ed.store.describe(new Set()) }); }
       standApi = await openStand({ items, onClose: () => { standApi = null; if (host?.mode === 'page') { host.claim(); void api.onOpen(); } } });
     } catch (e) { console.warn('[score] stand', e); say('The music stand could not be opened. Try again.'); }

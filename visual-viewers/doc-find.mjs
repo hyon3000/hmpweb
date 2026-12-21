@@ -110,6 +110,54 @@ export function domAdapter(container, { note = 'Searching the pages shown on scr
   };
 }
 
+// Whole-document PDF search must not keep per-page parse state of thousands of pages alive (pdf.js caches it per document), so the
+// search reads through a RECYCLED document: a private pdf.js document + worker over the same file (same range loader as the viewer),
+// SEARCH_PAGES pages at a time, destroyed and reopened for the next range. Peak memory depends on SEARCH_PAGES, not on the page count.
+const SEARCH_PAGES = 300, RANGE_CHUNK = 1024 * 1024;
+// A failed or invalid range read would leave pdf.js waiting for data forever, so it rejects t.failure instead (the search then stops
+// with a friendly note, see readFailed below) - the same pattern as staged-pdf-inspection.mjs.
+function fileRangeTransport(lib, w, file) {
+  const t = new lib.PDFDataRangeTransport(file.size, new w.Uint8Array(0), true);
+  t.closed = false; t.failed = null;
+  let fail; t.failure = new Promise((_, reject) => { fail = reject; }); t.failure.catch(() => {});
+  const bad = e => { if (t.closed || t.failed) return; t.failed = e || new Error('PDF range read failed'); fail(t.failed); };
+  t.requestDataRange = (begin, end) => {
+    (async () => {
+      if (t.closed) return;
+      if (!Number.isSafeInteger(begin) || !Number.isSafeInteger(end) || begin < 0 || end < begin || end > file.size) throw new Error('PDF search requested an invalid file range.');
+      const out = new w.Uint8Array(end - begin); // viewer-realm array (pdf.js instanceof checks)
+      for (let q = begin; q < end && !t.closed; q += RANGE_CHUNK) {
+        const part = new Uint8Array(await file.slice(q, Math.min(q + RANGE_CHUNK, end)).arrayBuffer());
+        if (part.length !== Math.min(RANGE_CHUNK, end - q)) throw new Error('Short read from the PDF file.');
+        out.set(part, q - begin);
+      }
+      if (!t.closed) t.onDataRange(begin, out);
+    })().catch(bad);
+  };
+  return t;
+}
+// Resolves like p, but rejects as soon as the private document's range reads failed or the search was cancelled (never waits forever).
+const readFailed = Symbol('read failed');
+function guard(p, h, cancelled) {
+  const stops = [p];
+  if (h?.failure) stops.push(h.failure.catch(() => { throw readFailed; }));
+  if (cancelled) stops.push(cancelled);
+  return Promise.race(stops);
+}
+// One promise per search (not one listener per page) that rejects when the search is cancelled.
+function whenAborted(signal) { const p = new Promise((_, reject) => { if (signal.aborted) reject(signal.reason); else signal.addEventListener('abort', () => reject(signal.reason), { once: true }); }); p.catch(() => {}); return p; }
+async function openSearchDoc(win) {
+  const lib = win.pdfjsLib, file = win.HMPPdfBridge?.getFile?.(), opts = win.PDFViewerApplicationOptions;
+  if (!lib?.getDocument || !lib.PDFWorker || !lib.PDFDataRangeTransport || !file || !opts?.getAll) return null;
+  const range = fileRangeTransport(lib, win, file);
+  let worker = null, task = null;
+  try {
+    worker = new lib.PDFWorker({ name: 'hmp-find' });
+    task = lib.getDocument({ ...opts.getAll(4), range, length: file.size, rangeChunkSize: RANGE_CHUNK, disableAutoFetch: true, disableStream: true, disableRange: false, useWasm: true, isEvalSupported: false, enableScripting: false, worker });
+    const doc = await guard(task.promise, range);
+    return { doc, failure: range.failure, async close() { range.closed = true; try { await task.destroy(); } catch {} try { worker.destroy(); } catch {} } };
+  } catch { range.closed = true; try { await task?.destroy(); } catch {} try { worker?.destroy(); } catch {} return null; }
+}
 function pageText(items) { let t = ''; for (const it of items) if (typeof it.str === 'string') { t += it.str; if (it.hasEOL) t += '\n'; } return nfc(t); }
 export function pdfAdapter(frame) {
   const win = () => frame.contentWindow, app = () => win()?.PDFViewerApplication;
@@ -119,17 +167,24 @@ export function pdfAdapter(frame) {
     focus() { try { win().focus(); } catch {} },
     async iterate(query, opts, onHit, signal, onProgress) {
       const re = makeMatcher(query, opts.matchCase); if (!re) return { total: 0 };
-      const doc = app()?.pdfDocument; if (!doc) return { notReady: true, total: 0 };
-      const pages = doc.numPages; let n = 0, chars = 0;
-      for (let p = 1; p <= pages; p++) {
-        if (signal.aborted) return { total: n };
-        let page = null;
-        try { page = await doc.getPage(p); const tc = await page.getTextContent(); const text = pageText(tc.items); chars += text.length; let ord = 0; for (const m of matchesIn(text, re)) { onHit({ page: p, ord: ord++ }); if (++n >= opts.cap) { return { total: n, truncated: true, chars }; } } }
-        catch { /* an unreadable page is skipped */ }
-        finally { try { page?.cleanup(); } catch {} }
-        onProgress?.(p, pages);
-        if (p % 25 === 0) await tick();
-      }
+      const viewerDoc = app()?.pdfDocument; if (!viewerDoc) return { notReady: true, total: 0 };
+      const pages = viewerDoc.numPages, cancelled = whenAborted(signal); let n = 0, chars = 0, h = null;
+      try {
+        for (let p = 1; p <= pages; p++) {
+          if (signal.aborted) return { total: n };
+          if (!h || (p - 1) % SEARCH_PAGES === 0) { // new private document every SEARCH_PAGES pages (falls back to the viewer's own document)
+            if (h?.close) await h.close(); h = null;
+            if (signal.aborted) return { total: n };
+            const o = await openSearchDoc(win()); h = o && o.doc.numPages === pages ? o : (await o?.close(), { doc: viewerDoc });
+          }
+          let page = null;
+          try { page = await guard(h.doc.getPage(p), h, cancelled); const tc = await guard(page.getTextContent(), h, cancelled); const text = pageText(tc.items); chars += text.length; let ord = 0; for (const m of matchesIn(text, re)) { onHit({ page: p, ord: ord++ }); if (++n >= opts.cap) { return { total: n, truncated: true, chars }; } } }
+          catch (e) { if (e === readFailed) return { total: n, chars, readError: true }; if (signal.aborted) return { total: n }; /* an unreadable page is skipped */ }
+          finally { try { page?.cleanup(); } catch {} }
+          onProgress?.(p, pages);
+          if (p % 25 === 0) await tick();
+        }
+      } finally { try { await h?.close?.(); } catch {} }
       return { total: n, chars, noText: chars === 0 };
     },
     async reveal(hit, { query, matchCase }) {
@@ -160,7 +215,7 @@ export function docxAdapter(container, file) {
     note: '',
     async iterate(query, opts, onHit, signal, onProgress) {
       const re = makeMatcher(query, opts.matchCase); if (!re) return { total: 0 };
-      let mod; try { mod = await import('./office-region/word-region.mjs?v=220'); } catch { return dom.iterate(query, opts, onHit, signal, onProgress); }
+      let mod; try { mod = await import('./office-region/word-region.mjs?v=221'); } catch { return dom.iterate(query, opts, onHit, signal, onProgress); }
       const STEP = 256; let first = 1, n = 0, chars = 0;
       try {
         for (;;) {
@@ -206,7 +261,7 @@ export function docxAdapter(container, file) {
 // Whole-document adapters (doc-find-adapters.mjs) are loaded on first use; until they are ready, or if none fits, the old adapter answers.
 function lazyAdapter(session, fallback) {
   let real = null, loading = null;
-  const get = () => loading ||= import('./doc-find-adapters.mjs?v=220').then(m => { real = m.adapterFor(session) || fallback; return real; }).catch(() => (real = fallback));
+  const get = () => loading ||= import('./doc-find-adapters.mjs?v=221').then(m => { real = m.adapterFor(session) || fallback; return real; }).catch(() => (real = fallback));
   return {
     get note() { return (real || fallback).note; },
     async iterate(...a) { return (await get()).iterate(...a); },
@@ -279,7 +334,7 @@ export function installDocFind() {
     catch { res = { total: hits.length }; }
     if (my !== gen) return;
     running = false; setCount();
-    setNote(res?.notReady ? 'The document is still opening. Try again in a moment.' : res?.noText && !hits.length ? (adapter.note ? 'Nothing to search on screen here.' : 'This document has no searchable text.') : adapter.note);
+    setNote(res?.readError ? 'Part of this file could not be read, so the search stopped early.' : res?.notReady ? 'The document is still opening. Try again in a moment.' : res?.noText && !hits.length ? (adapter.note ? 'Nothing to search on screen here.' : 'This document has no searchable text.') : adapter.note);
   }
   function go(i) {
     if (!hits.length) return; cur = ((i % hits.length) + hits.length) % hits.length; setCount();

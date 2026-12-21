@@ -1,4 +1,4 @@
-import { hex, RAW_CHOICES, ARCH } from './exe-core.mjs';
+import { hex, RAW_CHOICES, ARCH } from './exe-core.mjs?v=221';
 // Raw firmware images, Intel HEX and Motorola S-record. File is read once (<= 64 MB for text formats), the image is kept as a Blob.
 export async function sniffText(src) {
   const u = await src.read(0, 64); const t = String.fromCharCode(...u);

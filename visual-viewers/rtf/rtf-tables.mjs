@@ -44,6 +44,28 @@ function decoderFor(label) {
   return d;
 }
 
+/** Code page for a font charset number, or undefined when the charset does not name one (0 = ANSI, 2 = symbol...). */
+export const charsetCodePage = (charset) => (Object.hasOwn(CHARSET_CP, charset) ? CHARSET_CP[charset] : undefined);
+
+/** WHATWG label for a code page: '' for IBM 437/850 (own tables), null when unknown. */
+export function codePageLabel(cp) {
+  if (cp === 437 || cp === 850) return '';
+  if (Object.hasOwn(LABELS, cp)) return LABELS[cp];
+  return cp >= 1250 && cp <= 1258 ? 'windows-' + cp : null;
+}
+
+/**
+ * A new, unshared decoder for a code page (TextDecoder-like: decode(bytes, {stream})), for callers that stream.
+ * IBM 437/850 use the tables above; an unknown page or a label the browser lacks decodes as Windows-1252.
+ */
+export function newCodePageDecoder(cp) {
+  if (cp === 437 || cp === 850) {
+    const table = cp === 437 ? CP437_HI : CP850_HI;
+    return { decode(b = new Uint8Array(0)) { let out = ''; for (const x of b) out += x < 0x80 ? String.fromCharCode(x) : String.fromCodePoint(table[x - 0x80]); return out; } };
+  }
+  try { return new TextDecoder(codePageLabel(cp) ?? 'windows-1252'); } catch { return new TextDecoder('windows-1252'); }
+}
+
 export function codePageOf(charset, docCp) {
   const cp = CHARSET_CP[charset];
   if (cp) return cp;

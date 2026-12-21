@@ -5,14 +5,14 @@
 // staff `swing`), voice separation (up to 8 voices), key / time / tempo maps, pedal CC64 -> pedalpt, CC7/CC10 -> staff volume/pan
 // (later changes in `ps`), program changes -> instr, pitch bend / mod wheel / expression -> mpc, lyrics (KAR), markers, drums ->
 // percussion staff with a drum map. Transposition is never guessed.
-import { TPQ, splitLength, capacity, defaultStaff, defaultHeader, normalizeScore, newMeasure, guessKey, spellMidi, pitchStr } from './score-model.mjs?v=220';
+import { TPQ, splitLength as splitLengthM, defaultStaff, defaultHeader, normalizeScore, newMeasure, guessKey, spellMidi, pitchStr } from './score-model.mjs?v=221';
 
 export function parseMidi(bytes) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); let p = 0;
   const tag = () => String.fromCharCode(bytes[p], bytes[p + 1], bytes[p + 2], bytes[p + 3]);
   if (bytes.length < 14 || tag() !== 'MThd') throw Object.assign(new Error('bad midi'), { friendly: true });
   const hl = dv.getUint32(4), fmt = dv.getUint16(8), nt = dv.getUint16(10); let div = dv.getUint16(12); p = 8 + hl;
-  if (div & 0x8000) div = 480;
+  if (div & 0x8000) { const fps = 256 - (div >> 8), sub = div & 255; div = fps >= 24 && fps <= 30 && sub ? Math.max(1, Math.round(fps * sub / 2)) : 480; }   // SMPTE time: ticks per second = fps x sub, shown as ticks per quarter at 120 bpm
   if (!div) div = 480;
   const tracks = [];
   for (let t = 0; t < nt && p + 8 <= bytes.length; t++) {
@@ -32,7 +32,12 @@ export function parseMidi(bytes) {
 }
 
 // ---- quantisation constants
-const WIN = TPQ;                                     // one quarter note per analysis window
+// The whole importer (quantising, swing detection, tuplet fitting) works on a 960-ticks-per-quarter grid; it only emits note values (d/dt), never tick fields, so the finer
+// score resolution (TPQ) does not change any of its decisions. These three helpers translate to/from the score model.
+const Q = 960, TK = TPQ / Q;
+const capacity = ts => Math.round(Q * 4 * ts[0] / ts[1]);
+const splitLength = (ticks, pos, beat = Q) => splitLengthM(ticks * TK, pos * TK, beat * TK).map(p => ({ ...p, t: p.t / TK }));
+const WIN = Q;                                       // one quarter note per analysis window
 const CANDS = [[1, 30], [2, 30], [4, 24], [8, 14], [3, 12], [6, 9], [5, 9], [10, 5], [12, 5]]; // [notes per quarter, tolerance in ticks] (septuplets are left out: their note lengths are not whole ticks)
 const TUP = { 3: 2, 6: 4, 12: 8, 5: 4, 10: 8, 7: 4, 14: 8 };       // n in the time of m
 const GRACE_MAX = 72, GRACE_TOL = 4;
@@ -59,14 +64,15 @@ function drumMap(notes) {
 }
 
 export function midiToScore(bytes, name = 'Imported', opts = {}) {
-  const maxM = opts.maxMeasures || 5000, { div, tracks } = parseMidi(bytes), scale = TPQ / div;
+  const maxM = opts.maxMeasures || 5000, { div, tracks } = parseMidi(bytes), scale = Q / div;
   const tsList = [], tempoList = [], keyList = [], lyrics = [], marks = [], texts = [];
   const lanes = new Map(); let title = '', copyright = '';
   const trackNotes = tracks.map(() => 0);
   tracks.forEach((evs, ti) => {
     const open = new Map(); let tname = '';
-    const lane = (ch) => { const key = ti + ':' + ch; let L = lanes.get(key); if (!L) lanes.set(key, L = { ti, ch, name: '', prog: null, notes: [], cc: { 64: [], 7: [], 10: [], 1: [], 11: [], 91: [], 93: [], pb: [] }, progs: [] }); return L; };
-    const finish = (k, t) => { const q = open.get(k); if (!q || !q.length) return; const o = q.shift(); if (!q.length) open.delete(k); const [ch, n] = k.split(':').map(Number); lane(ch).notes.push({ s: o.t, e: Math.max(o.t + 1, t), n, v: o.vel }); trackNotes[ti]++; };
+    const laneOf = [];   // this track's lanes by channel (the lanes map below keeps the global order)
+    const lane = (ch) => { const c = laneOf[ch]; if (c) return c; const key = ti + ':' + ch; let L = lanes.get(key); if (!L) lanes.set(key, L = { ti, ch, name: '', prog: null, notes: [], cc: { 64: [], 7: [], 10: [], 1: [], 11: [], 91: [], 93: [], pb: [] }, progs: [] }); laneOf[ch] = L; return L; };
+    const finish = (k, t) => { const q = open.get(k); if (!q || !q.length) return; const o = q.shift(); if (!q.length) open.delete(k); const ch = k >> 8, n = k & 255; /* k = channel * 256 + note */ lane(ch).notes.push({ s: o.t, e: Math.max(o.t + 1, t), n, v: o.vel }); trackNotes[ti]++; };
     for (const e of evs) {
       const t = Math.round(e.tick * scale);
       if (e.meta === 0x58 && e.data.length >= 2) tsList.push({ t, ts: [e.data[0], 1 << e.data[1]] });
@@ -80,8 +86,8 @@ export function midiToScore(bytes, name = 'Imported', opts = {}) {
       else if (e.ty === 12) { const L = lane(e.ch); L.progs.push({ t, v: e.a }); }
       else if (e.ty === 11) { const L = lane(e.ch), c = L.cc[e.a]; if (c) c.push({ t, v: e.b }); }
       else if (e.ty === 14) { lane(e.ch).cc.pb.push({ t, v: ((e.b << 7) | e.a) - 8192 }); }
-      else if (e.ty === 9 && e.b > 0) { const k = e.ch + ':' + e.a; (open.get(k) || open.set(k, []).get(k)).push({ t, vel: e.b }); lane(e.ch).name ||= tname; }
-      else if (e.ty === 8 || (e.ty === 9 && e.b === 0)) finish(e.ch + ':' + e.a, t);
+      else if (e.ty === 9 && e.b > 0) { const k = e.ch * 256 + e.a; (open.get(k) || open.set(k, []).get(k)).push({ t, vel: e.b }); lane(e.ch).name ||= tname; }
+      else if (e.ty === 8 || (e.ty === 9 && e.b === 0)) finish(e.ch * 256 + e.a, t);
     }
     for (const k of [...open.keys()]) while (open.get(k)) finish(k, Math.round(evs[evs.length - 1].tick * scale));
   });
@@ -101,7 +107,8 @@ export function midiToScore(bytes, name = 'Imported', opts = {}) {
   }
   if (!bars.length) bars.push({ start: 0, len: capacity(ts), ts });
   const limit = bars[bars.length - 1].start + bars[bars.length - 1].len;
-  const barOf = t => { let lo = 0, hi = bars.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (bars[mid].start <= t) lo = mid; else hi = mid - 1; } return lo; };
+  let barHint = 0;   // most lookups are near the previous one: check that bar and the next before the binary search (same answer: the last bar whose start <= t)
+  const barOf = t => { for (let h = barHint; h <= barHint + 1 && h < bars.length; h++) if (bars[h].start <= t && (h + 1 === bars.length || bars[h + 1].start > t)) return (barHint = h); let lo = 0, hi = bars.length - 1; while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (bars[mid].start <= t) lo = mid; else hi = mid - 1; } return (barHint = lo); };
   const winStart = t => { const b = bars[barOf(t)]; return b.start + WIN * Math.floor((t - b.start) / WIN); };
 
   // ---- key
@@ -113,7 +120,7 @@ export function midiToScore(bytes, name = 'Imported', opts = {}) {
   const staves = [], laneOut = [];
   let anySwing = null;
   for (const L of used) {
-    const perc = L.ch === 9, mids = L.notes.map(n => n.n).sort((a, b) => a - b), med = mids[mids.length >> 1];
+    const perc = L.ch === 9, mids = Int16Array.from(L.notes, n => n.n).sort(), med = mids[mids.length >> 1];
     const firstT = L.notes[0].s;
     const prog = (() => { let p = null; for (const x of L.progs) if (x.t <= firstT + 1) p = x.v; return p ?? (L.progs[0]?.v ?? 0); })();
     const iniCC = (c, d) => { let v = null; for (const x of L.cc[c]) if (x.t <= firstT + 1) v = x.v; return v ?? d; };
@@ -278,9 +285,10 @@ function controllers(o, marks, measures, barOf, bars) {
 function buildStaff(o, si, measures, bars, barOf, _w, ksAt, marks) {
   const { ev, perc, stf } = o;
   // chords: same start and end
-  const groups = new Map();
-  for (const n of ev) { const k = n.s + ':' + n.e; let g = groups.get(k); if (!g) groups.set(k, g = { s: n.s, e: n.e, ns: [], v: 0, gr: null, ly: null }); g.ns.push(n.n); g.v = Math.max(g.v, n.v); if (n.gr && !g.gr) g.gr = n.gr; if (n.ly && !g.ly) g.ly = n.ly; }
-  const events = [...groups.values()].sort((a, b) => a.s - b.s || Math.max(...b.ns) - Math.max(...a.ns));
+  const groups = new Map(), glist = [];   // start -> (end -> group); glist keeps the order of creation
+  for (const n of ev) { let gs = groups.get(n.s); if (!gs) groups.set(n.s, gs = new Map()); let g = gs.get(n.e); if (!g) { gs.set(n.e, g = { s: n.s, e: n.e, ns: [], v: 0, gr: null, ly: null }); glist.push(g); } g.ns.push(n.n); g.v = Math.max(g.v, n.v); if (n.gr && !g.gr) g.gr = n.gr; if (n.ly && !g.ly) g.ly = n.ly; }
+  const gtop = new Map(); for (const g of glist) gtop.set(g, Math.max(...g.ns));
+  const events = glist.sort((a, b) => a.s - b.s || gtop.get(b) - gtop.get(a));
   const voices = []; let dropped = 0; const MAXV = 8;
   for (const g of events) {
     const top = Math.max(...g.ns);

@@ -5,11 +5,8 @@
 // Nothing is written until Save As: then the matching rebuild module writes a NEW file (rtf, hwpx, docx, pptx, pdf).
 // A click is matched to the nearest paragraph on the page; where there is no text at all a small hint says so.
 // Memory: the module's document model (bounded by its own limits) + one box per edited paragraph on screen. Huge files never get here.
-const MODS = { rtf: './rebuild/rtf/rtf-rebuild.mjs', hwp: './rebuild/hwp/hwp-rebuild.mjs?v=216', doc: './rebuild/doc/doc-rebuild.mjs', ppt: './rebuild/ppt/ppt-rebuild.mjs', pdf: './rebuild/pdf/pdf-rebuild.mjs?v=220' };
-const WS = /[\s ​]/;
-const norm = s => String(s).replace(/[\s ​]+/g, '');
-const realAt = (text, n) => { let c = 0, i = 0; while (i < text.length && c < n) { if (!WS.test(text[i])) c++; i++; } return i; };
-const firstDiff = (a, b) => { const n = Math.min(a.length, b.length); let i = 0; while (i < n && a.charCodeAt(i) === b.charCodeAt(i)) i++; return i; };
+import { norm, realAt, firstDiff } from './doc-edit-xml.mjs';
+const MODS = { rtf: './rebuild/rtf/rtf-rebuild.mjs', hwp: './rebuild/hwp/hwp-rebuild.mjs?v=221', doc: './rebuild/doc/doc-rebuild.mjs', ppt: './rebuild/ppt/ppt-rebuild.mjs', pdf: './rebuild/pdf/pdf-rebuild.mjs?v=221' };
 const friendly = (e, fallback) => (e && (e.code || e.friendly) && e.message ? e.message : fallback || 'This file could not be prepared for text editing. You can still read it.');
 const cssDone = new WeakSet();
 function css(doc) {

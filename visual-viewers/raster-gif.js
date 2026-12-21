@@ -77,8 +77,8 @@ async function open(file,signal,opts={}){
   for(let i=0;i<bytesIn.length;i++){const p=start+i;if(p>=total)break;const sr=(p/fw)|0,col=p-sr*fw,fr=order?order[sr]:sr;
    const X=f.x+col,Y=f.y+fr;if(X>=LW||Y>=LH)continue;const idx=bytesIn[i];if(idx===f.trans)continue;
    const q=(Y*LW+X)*4,c=idx*3;canvas[q]=pal[c];canvas[q+1]=pal[c+1];canvas[q+2]=pal[c+2];canvas[q+3]=255}}
- function saveRect(f){const n=f.w*f.h*4;if(!saved||saved.length<n)saved=new Uint8ClampedArray(n);for(let r=0;r<f.h;r++){const src=((f.y+r)*LW+f.x)*4;saved.set(canvas.subarray(src,src+f.w*4),r*f.w*4)}}
- function clearRect(f,restore){for(let r=0;r<f.h;r++){const dst=((f.y+r)*LW+f.x)*4,row=r*f.w*4;if(restore)canvas.set(saved.subarray(row,row+f.w*4),dst);else canvas.fill(0,dst,dst+f.w*4)}}
+ function saveRect(f){const n=f.w*f.h*4;if(!saved||saved.length<n)saved=new Uint8ClampedArray(n);const cw=Math.min(f.w,LW-f.x),ch=Math.min(f.h,LH-f.y);if(cw<=0||ch<=0)return;for(let r=0;r<ch;r++){const src=((f.y+r)*LW+f.x)*4;saved.set(canvas.subarray(src,src+cw*4),r*f.w*4)}}
+ function clearRect(f,restore){const cw=Math.min(f.w,LW-f.x),ch=Math.min(f.h,LH-f.y);if(cw<=0||ch<=0)return;for(let r=0;r<ch;r++){const dst=((f.y+r)*LW+f.x)*4,row=r*f.w*4;if(restore)canvas.set(saved.subarray(row,row+cw*4),dst);else canvas.fill(0,dst,dst+cw*4)}}
  async function drawFrame(k){const f=s.frames[k];if(!f)return false;const pal=await readPal(f);if(!pal)fail('This GIF has no colour table');
   if(f.disp===3)saveRect(f);
   await decodeFrame(rd,f,async(bytesIn,start)=>compose(f,pal,bytesIn,start),sig);shown=k;return true}

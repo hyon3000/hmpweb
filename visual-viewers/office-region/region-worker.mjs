@@ -1,21 +1,22 @@
-import {bindPrefixCache,openOpfsPrefixStore,createPrefixCache} from './zip-prefix-cache.mjs';
-import {readOdfText,readOdfCells,readOdfSlide} from './odf-region.mjs';
+import {bindPrefixCache,openOpfsPrefixStore,createPrefixCache} from './zip-prefix-cache.mjs?v=221';
+import {readOdfText,readOdfCells,readOdfSlide} from './odf-region.mjs?v=221';
 import {recordText,takeText} from './text-record.mjs';
-import {readRegion} from './xlsx-region.mjs';
+import {EMU_PER_PX,PT_PER_PX} from './office-units.mjs?v=221';
+import {readRegion} from './xlsx-region.mjs?v=221';
 import {readSlideRegion} from './presentation-region.mjs';
-import {readHwpxRange} from './hwpx-region.mjs';
-import {readWordParagraphRange} from './word-region.mjs?v=220';
+import {readHwpxRange} from './hwpx-region.mjs?v=221';
+import {readWordParagraphRange} from './word-region.mjs?v=221';
 import {renderTile,jpegPdf} from './tile-pdf.mjs';
 let active=null,sessionFile=null,sessionId=null,prefix=null;
 async function renderPreview(kind,result,v){
  const {x,y,w,h,scale=1}=v,pw=Math.ceil(w*scale),ph=Math.ceil(h*scale);
  if(![x,y,w,h,scale].every(Number.isFinite)||x<0||y<0||w<=0||h<=0||scale<=0||pw>4096||ph>4096||pw*ph>4194304)throw new Error('Viewport budget');
- let outH=ph;const canvas=new OffscreenCanvas(pw,ph),ctx=canvas.getContext('2d',{alpha:false});recordText(ctx);
+ let outH=ph;const canvas=new OffscreenCanvas(pw,ph),ctx=canvas.getContext('2d',{alpha:false});recordText(ctx,v); // runs are read back with takeText(v)
  try{
   ctx.fillStyle='white';ctx.fillRect(0,0,pw,ph);ctx.scale(scale,scale);ctx.translate(-x,-y);
   ctx.fillStyle='#111';ctx.font='14px sans-serif';ctx.textBaseline='top';
   if(kind==='pptx'||kind==='odp'){
-   const emu=kind==='pptx'?9525:1; // 914400 EMU/inch, 96 CSS px/inch
+   const emu=kind==='pptx'?EMU_PER_PX:1; // 914400 EMU/inch, 96 CSS px/inch
    for(const shape of result.shapes){
     const {x:left,y:top,w:width,h:height}=Object.fromEntries(Object.entries(shape.box).map(([k,n])=>[k,n/emu]));
     if(width<=0||height<=0)continue;
@@ -38,7 +39,7 @@ async function renderPreview(kind,result,v){
         const xx=left+cell.x/emu,ww=cell.w/emu;
         if(xx<x+w&&xx+ww>x&&yy<y+h&&yy+hh>y){
          ctx.save();ctx.beginPath();ctx.rect(xx,yy,ww,hh);ctx.clip();ctx.strokeStyle='#777';ctx.strokeRect(xx,yy,ww,hh);
-         let ty=yy+4;for(const text of cell.text.split('\\n')){if(ty>=yy+hh)break;ctx.fillText(text,xx+4,ty);ty+=18}
+         let ty=yy+4;for(const text of cell.text.split('\n')){if(ty>=yy+hh)break;ctx.fillText(text,xx+4,ty);ty+=18}
          ctx.restore();
         }
        }
@@ -66,7 +67,7 @@ async function renderPreview(kind,result,v){
    outH=H;
   }
   const jpg=await canvas.convertToBlob({type:'image/jpeg',quality:.92});
-  return jpegPdf(new Uint8Array(await jpg.arrayBuffer()),pw,outH,w*.75,outH/scale*.75);
+  return jpegPdf(new Uint8Array(await jpg.arrayBuffer()),pw,outH,w*PT_PER_PX,outH/scale*PT_PER_PX);
  }finally{canvas.width=canvas.height=1}
 }
 self.onmessage=async ({data})=>{
@@ -86,9 +87,9 @@ self.onmessage=async ({data})=>{
   }
   ac.signal.throwIfAborted();
   if(![v.x,v.y,v.w,v.h,v.scale??1].every(Number.isFinite)||v.x<0||v.y<0||v.w<=0||v.h<=0||v.w>19200||v.h>19200)throw new Error('Invalid viewport');
-  let pdf,region,details;
+  let pdf,region,details,runsKey=v; // per-request key for the recorded text runs (renders may overlap)
   if(kind==='pptx'){
-   const k=9525,rect={x:Math.floor(v.x*k),y:Math.floor(v.y*k),w:Math.ceil(v.w*k)+1,h:Math.ceil(v.h*k)+1};
+   const k=EMU_PER_PX,rect={x:Math.floor(v.x*k),y:Math.floor(v.y*k),w:Math.ceil(v.w*k)+1,h:Math.ceil(v.h*k)+1};
    const r=await readSlideRegion(file,v.slide,rect,{signal:ac.signal});
    pdf=await renderPreview(kind,r,v);details={size:r.size,unsupported:r.unsupported,complete:false};
   }else if(kind==='odp'){
@@ -109,8 +110,8 @@ self.onmessage=async ({data})=>{
    region={r1:Math.floor(v.y/rh)+1,r2:Math.ceil((v.y+v.h)/rh),c1:Math.floor(v.x/cw)+1,c2:Math.ceil((v.x+v.w)/cw)};
    if(kind!=='xlsx'&&kind!=='ods')throw new Error('Unsupported region kind');
    const cells=kind==='ods'?await readOdfCells(file,Number(sheetPart),region,{signal:ac.signal}):await readRegion(file,region,{sheetPart,sharedPart,signal:ac.signal});
-   ac.signal.throwIfAborted();pdf=await renderTile(cells,v);
+   runsKey=cells;ac.signal.throwIfAborted();pdf=await renderTile(cells,v); // tile-pdf records with recordText(ctx,cells)
   }
-  ac.signal.throwIfAborted();self.postMessage({type:'tile',id,pdf,region,details,textRuns:takeText(),prefixStats:prefix?.stats()});
+  ac.signal.throwIfAborted();self.postMessage({type:'tile',id,pdf,region,details,textRuns:takeText(runsKey),prefixStats:prefix?.stats()});
  }catch(e){if(!ac.signal.aborted)self.postMessage({type:'error',id:data.id,message:String(e?.message??e)})}
 };

@@ -236,7 +236,7 @@ async function parseBMP(file,signal){
  const Hs=core?d.getUint16(6,true):os2?d.getUint32(8,true):d.getInt32(8,true);
  const bits=d.getUint16(core?10:14,true),planes=d.getUint16(core?8:12,true);
  const comp=core||hs===16?0:d.getUint32(16,true),clr=hs>=40?d.getUint32(32,true):0;
- if(!W||!Hs||planes!==1)fail('This BMP size is not valid');
+ if(!W||!Hs||W<0||planes!==1)fail('This BMP size is not valid');
  if(![1,4,8,16,24,32].includes(bits))fail('This BMP bit depth is not supported');
  const h=Math.abs(Hs),flip=Hs>0,stride=Math.ceil(W*bits/32)*4;
  if(!Number.isSafeInteger(stride*h))fail('This BMP is too large to address');

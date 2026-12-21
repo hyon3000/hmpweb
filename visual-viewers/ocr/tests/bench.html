@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><title>OCR bench</title>
+<script type="module">
+import { createOcrEngine } from '../ocr-engine.mjs';
+let eng = null;
+window.benchStart = async (prefer) => { eng = createOcrEngine({ prefer }); const t = performance.now(); const r = await eng.start(); return { backend: r.backend, ms: performance.now() - t, coi: crossOriginIsolated, gpu: !!navigator.gpu }; };
+window.benchRun = async (url, maxSide) => {
+  const img = new Image(); img.src = url; await img.decode();
+  const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; c.getContext('2d').drawImage(img, 0, 0);
+  const t = performance.now(); const r = await eng.recognize(c, { maxSide }); r.total = performance.now() - t; r.heap = performance.memory?.usedJSHeapSize; return r;
+};
+window.benchStop = () => eng?.dispose();
+window.benchReady = true;
+</script>

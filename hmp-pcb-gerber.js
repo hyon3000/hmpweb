@@ -6,8 +6,7 @@
   const enc = new TextEncoder();
   const fail = msg => { const e = Error(msg); e.hmpFriendly = true; return e; };
   const tick = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
-  const CRC = Uint32Array.from({ length: 256 }, (_, i) => { let c = i; for (let j = 0; j < 8; j++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
-  const crcUpdate = (c, u8) => { for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 255] ^ (c >>> 8); return c; };
+  const { table: CRC, update: crcUpdate } = g.HmpCrc32;   // hmp-crc32.js, loaded first by hmp-convert-pcb.js
 
   /* ---------- stored ZIP writer: out.write(Uint8Array) ---------- */
   async function writeZip(out, files, signal) { // files: [{name, blob}]

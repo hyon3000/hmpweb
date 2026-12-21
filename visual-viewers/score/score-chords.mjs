@@ -3,12 +3,12 @@
 //   recognizeChord(pitches, opts)    -> ranked chord candidates for the notes that sound together
 //   notesAt / notesOfRefs            -> the sounding notes at one point / of a selection (written -> sounding pitch)
 //   createScanner / analyseWindow    -> streaming scan: chord per beat or bar, merged into segments (O(1) memory)
-import { parsePitch, midiOf, evTicks, measureLen, beatTicks, keyAlters, STEPS } from './score-model.mjs?v=220';
-import { qaOf } from './score-accidentals.mjs?v=220';
+import { parsePitch, midiOf, evTicks, measureLen, beatTicks, keyAlters, STEPS, SHARP_NAMES } from './score-model.mjs?v=221';
+import { qaOf } from './score-accidentals.mjs?v=221';
 
 export const NAME_STYLES = ['standard', 'jazz', 'roman', 'nashville'];
 const STEP_SEMI = [0, 2, 4, 5, 7, 9, 11];
-const SHARPS = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'], FLATS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+const SHARPS = SHARP_NAMES, FLATS = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
 const MIX = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'];
 const mod12 = n => ((n % 12) + 12) % 12;
 

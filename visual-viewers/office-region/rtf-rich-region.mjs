@@ -1,9 +1,9 @@
 // Streaming RTF rich-text subset. Original bytes are read in 64 KiB blocks.
 // Tables and pagination are NOT a complete RTF layout engine.
+// Code pages and charsets come from rtf/rtf-tables.mjs (IBM 437/850 tables, Johab/OEM charsets 130/255).
+import {charsetCodePage,codePageLabel,newCodePageDecoder} from '../rtf/rtf-tables.mjs';
 const CHUNK=65536,MAX_TEXT=8192,MAX_FONTS=1024,MAX_COLORS=4096;
 const ok=(v,m)=>{if(!v)throw Error(m)};
-const codepages=new Map([[437,'ibm437'],[850,'ibm850'],[874,'windows-874'],[932,'shift_jis'],[936,'gbk'],[949,'euc-kr'],[950,'big5'],[65001,'utf-8'],[10000,'macintosh'],...Array.from({length:9},(_,i)=>[1250+i,'windows-'+(1250+i)])]);
-const charsetCP={77:10000,128:932,129:949,134:936,136:950,161:1253,162:1254,163:1258,177:1255,178:1256,186:1257,204:1251,222:874,238:1250};
 const ignored=new Set(['stylesheet','info','pict','object','objdata','header','footer','headerl','headerr','footerl','footerr','filetbl','listtable','listoverridetable','generator','fldinst','datastore','themedata','xmlnstbl','annotation','shp','nonshppict','shppict','footnote','aftnsep','aftnsepc','pntext','listtext']);
 export async function readRichRtfRange(file,first,count=64,{signal}={}){
  ok(Number.isSafeInteger(first)&&first>=1&&Number.isSafeInteger(count)&&count>=1&&count<=64,'RTF range');
@@ -11,11 +11,11 @@ export async function readRichRtfRange(file,first,count=64,{signal}={}){
  let cp=1252,defaultFont=0,state={dest:'body',font:0,cf:0,highlight:0,b:false,i:false,u:false,strike:false,script:0,fs:24,align:'left',li:0,ri:0,fi:0,sb:0,sa:0,uc:1},n=1,size=0,runs=[],seen=false,done=false,readBytes=0,mode=0,word='',num='',hex='',binary=0,fallback=0,fd=null,rgb=[null,null,null],fontName='',fontId=null,fontCP=null,fontCharset=null;
  const buf=new Uint8Array(4096);let used=0;
  const warn=s=>{if(warnings.size<32)warnings.add(s)};
- const actualCP=()=>state.dest==='font'?(fontCP??charsetCP[fontCharset]??cp):(fonts.get(state.font)?.cp??cp);
- function decoder(code){if(decoders.has(code))return decoders.get(code);if(!codepages.has(code)){warn('Unsupported code page '+code+'; Windows-1252 fallback');code=1252;if(decoders.has(code))return decoders.get(code)}let d;try{d=new TextDecoder(codepages.get(code))}catch{warn('Unavailable code page '+code+'; Windows-1252 fallback');d=new TextDecoder('windows-1252')}decoders.set(code,d);return d}
+ const actualCP=()=>state.dest==='font'?(fontCP??charsetCodePage(fontCharset)??cp):(fonts.get(state.font)?.cp??cp);
+ function decoder(code){if(decoders.has(code))return decoders.get(code);if(codePageLabel(code)===null){warn('Unsupported code page '+code+'; Windows-1252 fallback');code=1252;if(decoders.has(code))return decoders.get(code)}const d=newCodePageDecoder(code);decoders.set(code,d);return d}
  function style(){return {b:state.b,i:state.i,u:state.u,strike:state.strike,script:state.script,fs:state.fs,font:fonts.get(state.font)?.name??'',color:colors[state.cf]??null,background:colors[state.highlight]??null}}
  function finish(kind='paragraph'){if(n>=first){rows.push({number:n,runs,align:state.align,li:state.li,ri:state.ri,fi:state.fi,sb:state.sb,sa:state.sa,kind});if(rows.length>=count)done=true}n++;runs=[];size=0}
- function add(t){if(state.dest==='skip'||done)return;if(state.dest==='font'){for(const c of t){if(c===';'){if(fontId!==null){if(!fonts.has(fontId))ok(fonts.size<MAX_FONTS,'RTF font table budget');fonts.set(fontId,{name:fontName.trim().slice(0,128),cp:fontCP??charsetCP[fontCharset]??(fontCharset===0?cp:null)});}fontName='';fontId=null;fontCP=null;fontCharset=null;}else if(fontName.length<128)fontName+=c}return}if(state.dest==='color'){for(const c of t)if(c===';'){ok(colors.length<MAX_COLORS,'RTF color table budget');colors.push(rgb.every(x=>x===null)?null:'#'+rgb.map(x=>(x??0).toString(16).padStart(2,'0')).join(''));rgb=[null,null,null]}return}if(state.dest!=='body')return;
+ function add(t){if(state.dest==='skip'||done)return;if(state.dest==='font'){for(const c of t){if(c===';'){if(fontId!==null){if(!fonts.has(fontId))ok(fonts.size<MAX_FONTS,'RTF font table budget');fonts.set(fontId,{name:fontName.trim().slice(0,128),cp:fontCP??charsetCodePage(fontCharset)??(fontCharset===0?cp:null)});}fontName='';fontId=null;fontCP=null;fontCharset=null;}else if(fontName.length<128)fontName+=c}return}if(state.dest==='color'){for(const c of t)if(c===';'){ok(colors.length<MAX_COLORS,'RTF color table budget');colors.push(rgb.every(x=>x===null)?null:'#'+rgb.map(x=>(x??0).toString(16).padStart(2,'0')).join(''));rgb=[null,null,null]}return}if(state.dest!=='body')return;
   for(let i=0;i<t.length&&!done;){let take=Math.min(t.length-i,MAX_TEXT-size);if(!take){finish('continuation');continue}if(i+take<t.length&&/^[\uD800-\uDBFF]$/.test(t[i+take-1]))take--;if(!take){finish('continuation');continue}const chunk=t.slice(i,i+take);i+=take;size+=chunk.length;if(n<first)continue;const st=style(),r=runs.at(-1);if(r&&Object.keys(st).every(k=>r[k]===st[k]))r.text+=chunk;else{ok(runs.length<2048,'RTF run budget');runs.push({text:chunk,...st})}}
  }
  function flush(){if(used){if(state.dest!=='skip')add(decoder(actualCP()).decode(buf.subarray(0,used)));used=0}}

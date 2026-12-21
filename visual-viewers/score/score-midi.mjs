@@ -7,13 +7,16 @@
 //   scoreToMidi(staves, measures, opts)         whole array in memory -> Uint8Array (kept for the editor)
 //   scoreToMidiBlob({staves, hdr, count, read, from, to, opts})   async, block reader -> { blob, index, seconds, measures }
 // Also here: noteList (round trip checks), playOrder (lazy repeat / jump order), locate (seconds -> measure).
-import { TPQ, WHOLE, BLOCK, parsePitch, midiOf, evTicks, playTicks, measureLen, resolveStates, expandJumps, keyAlters, clefInfo, ottavaSemis, staffInit, DYN_VEL } from './score-model.mjs?v=220';
-import { installMicro } from './score-midi-micro.mjs?v=220';
-import { applyPlayback, installPlaybackExt } from './score-playback-ext.mjs?v=220';
-import { userPlayback, tempoSteps, usPerQuarter, bendRaw, bendTargetRaw, bendStream, bendBytes, rpnRange } from './score-controls.mjs?v=220';
-export { parseMidi, midiToScore } from './score-midi-import.mjs?v=220';
+import { TPQ, WHOLE, BLOCK, parsePitch, midiOf, evTicks, playTicks, measureLen, resolveStates, expandJumps, keyAlters, clefInfo, ottavaSemis, staffInit, DYN_VEL } from './score-model.mjs?v=221';
+import { installMicro } from './score-midi-micro.mjs?v=221';
+import { applyPlayback, installPlaybackExt } from './score-playback-ext.mjs?v=221';
+import { userPlayback, tempoSteps, usPerQuarter, bendRaw, bendTargetRaw, bendStream, bendBytes, rpnRange } from './score-controls.mjs?v=221';
+export { parseMidi, midiToScore } from './score-midi-import.mjs?v=221';
 
-const vlq = n => { const b = [n & 127]; while ((n >>= 7)) b.unshift((n & 127) | 128); return b; };
+// MIDI variable-length quantity (max 0x0FFFFFFF). Plain arithmetic, not 32-bit bit operations: tick deltas of long scores can exceed 2^31 at TPQ 15360 before the VLQ limit is hit.
+const VLQ_MAX = 0x0FFFFFFF;
+const vlq = n => { n = Math.max(0, Math.min(VLQ_MAX, Math.floor(n))); const b = [n % 128]; n = Math.floor(n / 128); while (n > 0) { b.unshift((n % 128) + 128); n = Math.floor(n / 128); } return b; };
+const K = TPQ / 960;   // every tick constant below is written for 960 ticks per quarter and scaled by K
 const u32 = n => [n >>> 24 & 255, n >>> 16 & 255, n >>> 8 & 255, n & 255];
 const u16 = n => [n >> 8 & 255, n & 255];
 const enc = new TextEncoder();
@@ -22,23 +25,34 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const DYN_ORDER = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff'];
 const meta = (type, bytes) => [0xFF, type, ...vlq(bytes.length), ...bytes];
 const textMeta = (type, s) => meta(type, str(s));
-const GRACE = 60;           // ticks of one grace note; the importer recognises exactly this pattern
+const GRACE = 60 * K;       // ticks of one grace note; the importer recognises exactly this pattern
 const PRIO = { off: 0, ctl: 1, on: 2 };
+// midiOf(parsePitch(s)) memoised per pitch string (parsePitch runs a regex and allocates; a score uses only a few dozen distinct strings)
+const MIDI_OF = new Map();
+const midiOfStr = s => { let v = MIDI_OF.get(s); if (v === undefined) { if (MIDI_OF.size > 4096) MIDI_OF.clear(); v = midiOf(parsePitch(s)); MIDI_OF.set(s, v); } return v; };
 
 // ---------- a track: pending events + encoded chunks (Blobs once they get big, so the JS heap stays flat)
 class Track {
-  constructor(blob = true) { this.blob = blob; this.pend = []; this.last = 0; this.chunks = []; this.bytes = 0; this.buf = new Uint8Array(32768); this.n = 0; this.parts = []; this.partBytes = 0; this.total = 0; }
+  constructor(blob = true, f = 1) { this.blob = blob; this.f = f; this.pend = []; this.last = 0; this.chunks = []; this.bytes = 0; this.buf = new Uint8Array(32768); this.n = 0; this.parts = []; this.partBytes = 0; this.total = 0; }
   add(t, prio, bytes) { const e = { t, prio, bytes }; this.pend.push(e); return e; }
   push(b) { if (this.n >= this.buf.length) this.spill(); this.buf[this.n++] = b; }
   spill() { if (!this.n) return; this.parts.push(this.buf.slice(0, this.n)); this.partBytes += this.n; this.total += this.n; this.n = 0; if (this.blob && this.partBytes > 1 << 20) { this.chunks.push(new Blob(this.parts)); this.parts = []; this.partBytes = 0; } }
-  write(bytes) { for (const b of bytes) this.push(b); }
+  write(bytes) { for (let i = 0, L = bytes.length; i < L; i++) { if (this.n >= this.buf.length) this.spill(); this.buf[this.n++] = bytes[i]; } }
+  // vlq(n) written straight into the buffer (same bytes as write(vlq(n)), no temporary arrays); n is clamped to 28 bits first, so 32-bit operations are safe
+  wvlq(n) { n = Math.max(0, Math.min(VLQ_MAX, Math.floor(n))) | 0; if (n >= 0x200000) this.push(n >>> 21 | 128); if (n >= 0x4000) this.push(n >>> 14 & 127 | 128); if (n >= 0x80) this.push(n >>> 7 & 127 | 128); this.push(n & 127); }
   // write every pending event with t < limit (all when limit is Infinity), in time order
   flush(limit) {
     const out = [], keep = [];
     for (const e of this.pend) (e.t < limit ? out : keep).push(e);
     this.pend = keep;
-    out.sort((a, b) => a.t - b.t || a.prio - b.prio);
-    for (const e of out) { this.write(vlq(Math.max(0, e.t - this.last))); this.write(e.bytes); this.last = Math.max(this.last, e.t); }
+    // most measures emit their events already in order: sort only when a pair is out of order (an ordered array is one run, which sort leaves unchanged anyway)
+    for (let i = 1; i < out.length; i++) { const a = out[i - 1], b = out[i]; if ((a.t - b.t || a.prio - b.prio) > 0) { out.sort((a, b) => a.t - b.t || a.prio - b.prio); break; } }
+    for (const e of out) {
+      const tt = Math.round(e.t * this.f);   // f < 1 only for very long scores (see MidiExporter.div)
+      let dt = Math.max(0, tt - this.last);   // a gap longer than a VLQ can hold is bridged with empty sequencer-specific meta events
+      while (dt > VLQ_MAX) { this.write(vlq(VLQ_MAX)); this.write([0xFF, 0x7F, 0]); dt -= VLQ_MAX; }
+      this.wvlq(dt); this.write(e.bytes); this.last = Math.max(this.last, tt);
+    }
   }
   finish() { this.flush(Infinity); this.write([0, 0xFF, 0x2F, 0]); this.spill(); if (this.parts.length) { if (this.blob) this.chunks.push(new Blob(this.parts)); else this.chunks.push(...this.parts); this.parts = []; } return this.total; }
   // header bytes for a prefix written before the first event (name, program, ...)
@@ -48,7 +62,10 @@ class Track {
 // ---------- the exporter
 export class MidiExporter {
   constructor(staves, hdr = {}, opts = {}) {
-    this.staves = staves; this.hdr = hdr || {}; this.opts = opts; this.cond = new Track(opts.raw !== true); this.trk = staves.map(() => new Track(opts.raw !== true));
+    // MIDI division: TPQ (15360, valid: <= 32767). Absolute ticks of very long scores would pass what 32-bit readers can hold (2^31 = ~35,000 bars of 4/4 at 15360),
+    // so the exporter is told by scoreToMidiBlob to write a coarser division for them (3840 above 8000 measures, 960 above 100000); event times are rounded to it.
+    this.div = opts.midiDiv || TPQ; const f = this.div / TPQ;
+    this.staves = staves; this.hdr = hdr || {}; this.opts = opts; this.cond = new Track(opts.raw !== true, f); this.trk = staves.map(() => new Track(opts.raw !== true, f));
     this.T = 0; this.sec = 0; this.lastTickT = 0; this.lastBpmEff = 0; this.dry = false; this.played = 0; this.index = [];
     this.lastTs = null; this.lastKs = undefined; this.base = null; this.prevIdx = -2;
     this.anySolo = staves.some(s => s.solo);
@@ -83,14 +100,14 @@ export class MidiExporter {
   }
   // drop everything emitted so far (used after the dry run that only builds the running state)
   resetOutput() {
-    this.cond = new Track(this.opts.raw !== true); this.trk = this.staves.map(() => new Track(this.opts.raw !== true)); this.T = 0; this.sec = 0; this.lastTickT = 0; this.lastBpmEff = 0;
+    this.cond = new Track(this.opts.raw !== true, this.div / TPQ); this.trk = this.staves.map(() => new Track(this.opts.raw !== true, this.div / TPQ)); this.T = 0; this.sec = 0; this.lastTickT = 0; this.lastBpmEff = 0;
     this.played = 0; this.index = []; this.lastTs = null; this.lastKs = undefined; this.prevIdx = -2;
     for (const S of this.S) { S.off = 0; S.tied.clear(); S.ott = S.ott.map(o => ({ ...o, from: -1, to: o.to === Infinity ? Infinity : o.to })); S.ramp = null; }
   }
   midiPitch(s, st, pstr, t, perc) {
     const stf = this.staves[s], S = this.S[s];
-    if (perc) { const mp = stf.perc?.map?.[pstr]; if (mp && mp.midi != null) return clamp(mp.midi, 0, 127); return clamp(midiOf(parsePitch(pstr)), 0, 127); }
-    let n = midiOf(parsePitch(pstr)) + (S.ps.trans | 0);
+    if (perc) { const mp = stf.perc?.map?.[pstr]; if (mp && mp.midi != null) return clamp(mp.midi, 0, 127); return clamp(midiOfStr(pstr), 0, 127); }
+    let n = midiOfStr(pstr) + (S.ps.trans | 0);
     // the stored pitch is the sounding pitch at its staff position, the clef octave (g-8 ...) only shifts where it is drawn (clefInfo().mid), so it is NOT added again here
     for (const o of S.ott) if (t >= o.from && t < o.to) n += ottavaSemis(o.n);
     return clamp(n, 0, 127);
@@ -120,7 +137,7 @@ export class MidiExporter {
       const voices = m.v[s] || [];
       for (let vi = 0; vi < voices.length; vi++) {
         const voice = voices[vi]; let pos = 0, gq = [];
-        const emit = (t, prio, bytes) => { if (!dry) return track.add(T + (S.off | 0) + t, prio, bytes); return null; };   // S.off: this staff's own clock vs the bar grid (pad rests, see below)
+        const emit = (t, prio, bytes) => { if (!dry) return track.add(T + (S.off || 0) + t, prio, bytes); return null; };   // S.off: this staff's own clock vs the bar grid (pad rests, see below)
         const setDyn = name => { const v = this.velTable(s)(name); if (v) { S.v = v; S.ramp = null; S.lastDyn = name; } };
         for (let i = 0; i < voice.length; i++) {
           const e = voice[i];
@@ -157,7 +174,7 @@ export class MidiExporter {
             else if (ph === u) { const sh = Math.round(pair * (swing - 0.5)); on += sh; d = Math.max(1, d - sh); }
           }
           if (e.ply?.delay) on += e.ply.delay;
-          if (this.opts.human !== false && this.hdr.human && !perc) { const h = this.hdr.human; if (h.t) on = Math.max(pos, on + Math.round(this.rand() * h.t)); }
+          if (this.opts.human !== false && this.hdr.human && !perc) { const h = this.hdr.human; if (h.t) on = Math.max(pos, on + Math.round(this.rand() * h.t * K)); }
           let vel = e.vel ?? this.velAt(s, T + pos);
           if (this.hdr.human?.v && e.vel == null) vel = clamp(vel + Math.round(this.rand() * this.hdr.human.v), 1, 127);
           const ar = e.ar || [];
@@ -166,7 +183,7 @@ export class MidiExporter {
           vel = clamp(Math.round(vel), 1, 127);
           let playLen = d;
           if (ar.includes('stac') || ar.includes('stacc')) playLen = Math.max(1, Math.round(d * 0.5)); else if (ar.includes('portato')) playLen = Math.max(1, Math.round(d * 0.75));
-          if (ar.length && (ar.includes('breath') || ar.includes('caesura')) && this.opts.orn !== false) playLen = Math.max(1, Math.min(playLen, d - Math.min(ar.includes('caesura') ? 480 : 120, Math.floor(d / 2))));   // breath / caesura: a short gap at the end of the note
+          if (ar.length && (ar.includes('breath') || ar.includes('caesura')) && this.opts.orn !== false) playLen = Math.max(1, Math.min(playLen, d - Math.min((ar.includes('caesura') ? 480 : 120) * K, Math.floor(d / 2))));   // breath / caesura: a short gap at the end of the note
           if (e.ply?.len != null) playLen = Math.max(1, Math.round(d * e.ply.len));
           const fer = ar.find(a => /^fer/.test(a)); if (fer) ferm.push({ t0: pos, t1: pos + dur, f: playTicks(e) / (dur || 1) * (this.opts.fermataFactor ? this.opts.fermataFactor / 2 : 1) });
           const pitches = e.k === 'n' ? [e.p] : e.p;
@@ -181,11 +198,11 @@ export class MidiExporter {
             let nn = this.midiPitch(s, st, pitches[k], T + on, perc);
             // quarter-tone stem: every head goes through the per-note-channel pitch-bend path (score-midi-micro.mjs)
             const mh = perc ? null : this.mtHead(e, k, pitches[k], nn);
-            if (mh) { if (mute) return; if (this.mtPlay({ s, S, e, k, ar, st, pstr: pitches[k], hd: mh, T, pos, dur, tail, on, d, on2: on + (arp && pitches.length > 1 ? Math.min(Math.floor(d / 2 / pitches.length), this.opts.arpTicks || 60) * rank : 0), len2: Math.max(1, playLen - (arp && pitches.length > 1 ? Math.min(Math.floor(d / 2 / pitches.length), this.opts.arpTicks || 60) * rank : 0)), vel, tie, emit })) return; nn = mh.round; }
-            const key = ch() + ':' + nn, open = S.tied.get(key);
-            const aoff = arp && pitches.length > 1 ? Math.min(Math.floor(d / 2 / pitches.length), this.opts.arpTicks || 60) * rank : 0;
+            if (mh) { if (mute) return; if (this.mtPlay({ s, S, e, k, ar, st, pstr: pitches[k], hd: mh, T, pos, dur, tail, on, d, on2: on + (arp && pitches.length > 1 ? Math.min(Math.floor(d / 2 / pitches.length), this.opts.arpTicks || 60 * K) * rank : 0), len2: Math.max(1, playLen - (arp && pitches.length > 1 ? Math.min(Math.floor(d / 2 / pitches.length), this.opts.arpTicks || 60) * rank : 0)), vel, tie, emit })) return; nn = mh.round; }
+            const key = ch() * 128 + nn, open = S.tied.get(key);   // number key (channel, note); the quarter-tone path uses its own 'q...' string keys in the same map
+            const aoff = arp && pitches.length > 1 ? Math.min(Math.floor(d / 2 / pitches.length), this.opts.arpTicks || 60 * K) * rank : 0;
             if (open && open.end === T + pos) { // continuation of a tied note
-              open.end = T + pos + dur - tail; open.touched = true; if (open.off) open.off.t = open.end + (S.off | 0);
+              open.end = T + pos + dur - tail; open.touched = true; if (open.off) open.off.t = open.end + (S.off || 0);
               if (!tie) { S.tied.delete(key); if (open.off) open.off.hold = false; } else if (open.off) open.off.hold = true;
               return;
             }
@@ -203,13 +220,13 @@ export class MidiExporter {
       // pad rests (np:1, written by the converters where a staff's own bar is shorter than the bar grid, e.g. NWC staves have independent barlines) are bar-grid filler, not time:
       // the staff's later bars start that much earlier, like in the source program where every staff runs on its own accumulated length
       let pad = 0; for (const v of voices) { let t = 0; for (const e of v) if (e.k === 'r' && e.np) t += e.full ? len : evTicks(e); pad = Math.max(pad, Math.min(t, len)); }
-      if (pad) S.off = (S.off | 0) - pad;
+      if (pad) S.off = (S.off || 0) - pad;
       for (const [k, x] of S.tied) if (!x.touched) { S.tied.delete(k); if (x.off) x.off.hold = false; if (x.iv) x.iv.e = x.end; }
     }
     // tempo events of this measure: base tempo, o tempo events, fermata stretch
     this.emitTempo(T, tl, ferm, len, idx);
     this.T = T + len;
-    if (!dry) tr.forEach((t, s) => t.flush(this.T + (this.S[s].off | 0)));   // a staff running on its own clock (S.off) is final only up to its own time
+    if (!dry) tr.forEach((t, s) => t.flush(this.T + (this.S[s].off || 0)));   // a staff running on its own clock (S.off) is final only up to its own time
     if (!dry) { cond.flush(this.T); }
     for (const S of this.S) S.ott = S.ott.filter(o => o.to > this.T);
     return len;
@@ -253,14 +270,14 @@ export class MidiExporter {
       case 'mpc': {
         const cc = e.cc, val = e.val ?? 0;
         const send = (tt, v) => { if (cc === 'pb') { const x = clamp(Math.round(v) + (v >= -8192 && v <= 8191 ? 8192 : 0), 0, 16383); emit(tt, PRIO.ctl, [0xE0 | ch, x & 127, x >> 7]); } else if (cc === 'pc') emit(tt, PRIO.ctl, [0xC0 | ch, v & 127]); else if (cc === 'at') emit(tt, PRIO.ctl, [0xD0 | ch, clamp(v, 0, 127)]); else if (typeof cc === 'number') emit(tt, PRIO.ctl, [0xB0 | ch, cc & 127, clamp(Math.round(v), 0, 127)]); };
-        if (e.ramp > 0 && e.from != null) { const n = Math.max(1, Math.ceil(e.ramp / 120)); for (let k = 0; k <= n; k++) send(ps + Math.round(e.ramp * k / n), e.from + (val - e.from) * k / n); } else send(ps, val);
+        if (e.ramp > 0 && e.from != null) { const n = Math.max(1, Math.ceil(e.ramp / (120 * K))); for (let k = 0; k <= n; k++) send(ps + Math.round(e.ramp * k / n), e.from + (val - e.from) * k / n); } else send(ps, val);
         break;
       }
       case 'instr': { const c = {}; for (const k of ['prog', 'bank', 'ch', 'vol', 'pan', 'trans']) if (e[k] != null) c[k] = e[k]; this.applyPsAt(s, T + ps, c, emit, ps); break; }
       case 'sysex': { const hex = String(e.hex || '').replace(/[^0-9a-fA-F]/g, ''); const b = []; for (let k = 0; k + 1 < hex.length; k += 2) b.push(parseInt(hex.substr(k, 2), 16)); if (b.length) { if (b[0] !== 0xF0) b.unshift(0xF0); const body = b.slice(1); if (body[body.length - 1] !== 0xF7) body.push(0xF7); emit(ps, PRIO.ctl, [0xF0, ...vlq(body.length), ...body]); } break; }
       case 'swing': if (e.r) S.swing = e.r; break;
       case 'tempo': {
-        if (s === 0 || true) { if (e.bpm > 0) { const entry = { t: ps, bpm: e.bpm }; if (e.to > 0 && e.len > 0) { for (const st of tempoSteps(e)) tl.push({ t: ps + st.t, bpm: st.bpm }); } else if (e.len > 0 && /rit|accel/.test(e.var || '')) { const from = tl[tl.length - 1].bpm, n = Math.min(4096, Math.max(1, Math.ceil(e.len / 240))); for (let k = 1; k <= n; k++) tl.push({ t: ps + Math.round(e.len * k / n), bpm: from + (e.bpm - from) * k / n }); } else tl.push(entry); } }
+        if (s === 0 || true) { if (e.bpm > 0) { const entry = { t: ps, bpm: e.bpm }; if (e.to > 0 && e.len > 0) { for (const st of tempoSteps(e)) tl.push({ t: ps + st.t, bpm: st.bpm }); } else if (e.len > 0 && /rit|accel/.test(e.var || '')) { const from = tl[tl.length - 1].bpm, n = Math.min(4096, Math.max(1, Math.ceil(e.len / (240 * K)))); for (let k = 1; k <= n; k++) tl.push({ t: ps + Math.round(e.len * k / n), bpm: from + (e.bpm - from) * k / n }); } else tl.push(entry); } }
         break;
       }
       case 'fermata': { const nx = voice.slice(i + 1).find(x => x.k !== 'o' && x.k !== 'x' && !x.gr); if (nx) ferm.push({ t0: ps, t1: ps + evTicks(nx), f: e.hold || this.opts.fermataFactor || 2 }); break; }
@@ -284,16 +301,16 @@ export class MidiExporter {
     const p = parsePitch(pstr), ks = st.ks, alt = keyAlters(ks);
     const neigh = (dir, forced) => { let step = p.step + dir, oct = p.oct; if (step > 6) { step = 0; oct++; } if (step < 0) { step = 6; oct--; } const m = midiOf({ step, alter: forced !== undefined ? forced : alt[step], oct }); return clamp(nn + (m - midiOf({ step: p.step, alter: alt[p.step], oct: p.oct })), 0, 127); };
     const trem = ar.find(a => /^trem[1-5]$/.test(a));
-    const unit = Math.min(120, Math.floor(len / 4));
-    if (ar.some(a => /^trill/.test(a)) && len >= 240) {
+    const unit = Math.min(120 * K, Math.floor(len / 4));
+    if (ar.some(a => /^trill/.test(a)) && len >= 240 * K) {
       // upper note: the one in the key, or the written accidental of trill-flat / trill-sharp / trill-nat
-      const up = neigh(1, ar.includes('trill-flat') ? -1 : ar.includes('trill-sharp') ? 1 : ar.includes('trill-nat') ? 0 : undefined); const u = this.opts.trillTicks || 120, out = [], sw = this.opts.trillUpper ? 1 : 0; let k = 0;
+      const up = neigh(1, ar.includes('trill-flat') ? -1 : ar.includes('trill-sharp') ? 1 : ar.includes('trill-nat') ? 0 : undefined); const u = this.opts.trillTicks || 120 * K, out = [], sw = this.opts.trillUpper ? 1 : 0; let k = 0;
       for (let x = 0; x + u <= len + 1; x += u, k++) out.push({ t: on + x, n: (k + sw) % 2 ? up : nn, len: Math.min(u, len - x) });
       return out;
     }
-    if ((ar.includes('mord') || ar.includes('prall') || ar.includes('mord-inv')) && len >= 240) { const o = ar.includes('mord') ? neigh(-1) : neigh(1); return [{ t: on, n: nn, len: unit }, { t: on + unit, n: o, len: unit }, { t: on + 2 * unit, n: nn, len: len - 2 * unit }]; }
-    if ((ar.includes('turn') || ar.includes('turn-inv')) && len >= 480) { const a = neigh(1), b = neigh(-1), q = Math.floor(len / 4), seq = ar.includes('turn-inv') ? [b, nn, a, nn] : [a, nn, b, nn]; return seq.map((n, k) => ({ t: on + q * k, n, len: k === 3 ? len - 3 * q : q })); }
-    if (trem) { const n = +trem[4], u = 480 / (1 << (n - 1)); if (len >= 2 * u) { const out = []; for (let x = 0; x + u <= len + 1; x += u) out.push({ t: on + x, n: nn, len: Math.min(u, len - x) }); return out; } }
+    if ((ar.includes('mord') || ar.includes('prall') || ar.includes('mord-inv')) && len >= 240 * K) { const o = ar.includes('mord') ? neigh(-1) : neigh(1); return [{ t: on, n: nn, len: unit }, { t: on + unit, n: o, len: unit }, { t: on + 2 * unit, n: nn, len: len - 2 * unit }]; }
+    if ((ar.includes('turn') || ar.includes('turn-inv')) && len >= 480 * K) { const a = neigh(1), b = neigh(-1), q = Math.floor(len / 4), seq = ar.includes('turn-inv') ? [b, nn, a, nn] : [a, nn, b, nn]; return seq.map((n, k) => ({ t: on + q * k, n, len: k === 3 ? len - 3 * q : q })); }
+    if (trem) { const n = +trem[4], u = 480 * K / (1 << (n - 1)); if (len >= 2 * u) { const out = []; for (let x = 0; x + u <= len + 1; x += u) out.push({ t: on + x, n: nn, len: Math.min(u, len - x) }); return out; } }
     void T; void s; void e;
     return null;
   }
@@ -321,7 +338,7 @@ export class MidiExporter {
   finish() {
     this.endReset();   // pitch bend / pedal never leak past the end of a window or song (score-midi-micro.mjs)
     this.cond.finish(); const tracks = [this.cond, ...this.trk]; tracks.forEach((t, k) => { if (k) t.finish(); });
-    const head = new Uint8Array([...str('MThd'), ...u32(6), ...u16(1), ...u16(tracks.length), ...u16(TPQ)]);
+    const head = new Uint8Array([...str('MThd'), ...u32(6), ...u16(1), ...u16(tracks.length), ...u16(this.div)]);
     const parts = [head]; let size = head.length;
     for (const t of tracks) { parts.push(new Uint8Array([...str('MTrk'), ...u32(t.total)]), ...t.chunks); size += 8 + t.total; }
     return { parts, size, index: this.index, seconds: this.lastBpmEff ? this.sec + (this.T - this.lastTickT) * 60 / (this.lastBpmEff * TPQ) : 0, measures: this.played, mtRounded: this.mtRounded | 0 };
@@ -387,7 +404,7 @@ export async function scoreToMidiBlob({ staves, hdr = {}, count, read, from = 0,
   let blk = -1, ms = null, sts = null;
   const load = async b => { if (b === blk) return; const a = b * BLOCK; ms = await read(a, Math.min(count, a + BLOCK)); sts = resolveStates(ms, staves); blk = b; };
   const get = async i => { await load(Math.floor(i / BLOCK)); return [ms[i % BLOCK], sts[i % BLOCK]]; };
-  const ex = new MidiExporter(staves, hdr, opts);
+  const ex = new MidiExporter(staves, hdr, { ...opts, midiDiv: opts.midiDiv || (count > 100000 ? TPQ / 16 : count > 8000 ? TPQ / 4 : TPQ) });
   const last = Math.min(count, to) - 1;
   if (from > 0) { // dry run from the keyframe to build the running state at `from`
     const kf = Math.floor(from / BLOCK) * BLOCK; ex.dry = true; const [m0] = await get(kf); ex.keyframeSeed(m0);

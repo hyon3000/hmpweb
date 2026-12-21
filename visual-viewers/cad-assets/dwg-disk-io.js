@@ -18,10 +18,10 @@ export function attachDiskFile(FS,path,handle){
  };
 }
 async function copyBlob(file,write){for(let p=0;p<file.size;p+=BLOCK){const b=new Uint8Array(await file.slice(p,p+BLOCK).arrayBuffer());await write(b,p);}}
-export async function createDwgIO(FS,file){
+export async function createDwgIO(FS,file,cache){
  let root,dir,name,ih,oh,input,output;
  try{
-  root=await navigator.storage.getDirectory();name='hmp-dwg-'+crypto.randomUUID();dir=await root.getDirectoryHandle(name,{create:true});
+  root=await navigator.storage.getDirectory();name=cache||'hmp-dwg-'+crypto.randomUUID();dir=await root.getDirectoryHandle(name,{create:true});
   input=await dir.getFileHandle('input.dwg',{create:true});output=await dir.getFileHandle('output.dxf',{create:true});
   ih=await input.createSyncAccessHandle();oh=await output.createSyncAccessHandle();
   await copyBlob(file,(b,p)=>{if(ih.write(b,{at:p})!==b.length)throw Error('Short OPFS write');});ih.flush();

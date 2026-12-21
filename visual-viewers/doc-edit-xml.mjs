@@ -1,6 +1,7 @@
 // Text paragraphs inside the XML of Word, PowerPoint, OpenDocument and HWPX files: list them, and rewrite only the
 // characters the user changed. Everything else (runs, tabs, styles, pictures) stays byte-for-byte as it was.
 // Pure functions (no DOM) so they can be tested anywhere. Memory is proportional to one XML part (the caller caps it).
+import { decodeXml } from './office-region/xml-entities.mjs?v=221';
 export const FORMATS = {
   docx: { p: ['w:p'], t: 'w:t', ppr: 'w:pPr', rpr: 'w:rPr', run: 'w:r', rich: ['w:drawing', 'w:pict', 'w:object', 'w:fldChar', 'w:fldSimple', 'w:footnoteReference', 'w:endnoteReference', 'w:commentReference', 'w:sectPr', 'w:sym', 'w:ruby'], skip: ['w:pPr', 'w:rPr'], marks: { 'w:tab': '\t', 'w:br': '\n', 'w:cr': '\n' }, preserve: true },
   pptx: { p: ['a:p'], t: 'a:t', ppr: 'a:pPr', rpr: 'a:rPr', run: 'a:r', rich: ['a:fld', 'a:graphic', 'a:graphicData'], shape: ['p:sp', 'p:pic', 'p:graphicFrame', 'p:cxnSp'], shapeId: 'p:cNvPr', marks: { 'a:br': '\n' } },
@@ -8,11 +9,8 @@ export const FORMATS = {
   hwpx: { p: ['hp:p'], t: 'hp:t', run: 'hp:run', rich: ['hp:pic', 'hp:ctrl', 'hp:tbl', 'hp:equation', 'hp:ole', 'hp:container', 'hp:rect', 'hp:ellipse', 'hp:line', 'hp:arc', 'hp:polygon', 'hp:curve', 'hp:connectLine', 'hp:textart', 'hp:compose', 'hp:dutmal', 'hp:btn', 'hp:checkBtn', 'hp:radioBtn', 'hp:comboBox', 'hp:edit', 'hp:listBox', 'hp:scrollBar', 'hp:video', 'hp:chart', 'hp:secPr', 'hp:colPr', 'hp:fieldBegin', 'hp:fieldEnd'], marks: { 'hp:tab': '\t', 'hp:lineBreak': '\n', 'hp:fwSpace': ' ', 'hp:nbSpace': ' ' } },
 };
 const TOKEN = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<(\/?)([A-Za-z_][\w:.-]*)((?:"[^"]*"|'[^']*'|[^>"'])*?)(\/?)>|([^<]+)/g;
-const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-export const decode = s => s.indexOf('&') < 0 ? s : s.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-z]+);/g, (m, e) => {
-  if (e[0] === '#') { const c = e[1] === 'x' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); try { return String.fromCodePoint(c); } catch { return m; } }
-  return ENT[e] ?? m;
-});
+// A reference to an unusable code point stays as written.
+export const decode = s => decodeXml(s, m => m);
 export const encode = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/g, '');
 
 // Returns [{ i, text, locked, segs, marks }] for every paragraph that holds text. `i` is the paragraph's number in
@@ -172,3 +170,9 @@ export function applyEdits(xml, cfg, edits, scanned) {
   }
   return out + xml.slice(pos);
 }
+
+// Shared by the click-to-edit layers (doc-edit, doc-overlay, doc-rebuild-edit): text compared without any whitespace, and the first differing index.
+export const WS = /[\s\u00a0\u200b]/;
+export const norm = s => String(s).replace(/[\s\u00a0\u200b]+/g, '');
+export const realAt = (text, n) => { let c = 0, i = 0; while (i < text.length && c < n) { if (!WS.test(text[i])) c++; i++; } return i; };
+export const firstDiff = (a, b) => { const n = Math.min(a.length, b.length); let i = 0; while (i < n && a.charCodeAt(i) === b.charCodeAt(i)) i++; return i; };

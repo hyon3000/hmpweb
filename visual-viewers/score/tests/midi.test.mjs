@@ -92,7 +92,7 @@ const events = (smf, trk, f) => parse(smf).tracks[trk].filter(f);
   const ped = events(smf, 1, e => e.ty === 11 && e.a === 64);
   ok(ped.length === 2 && ped[0].b === 127 && ped[1].b === 0, 'pedal CC64 down/up');
   const e3 = ons.find((e, i) => i === 2), off3 = events(smf, 1, e => e.ty === 8 && e.a === ons[2].a)[0];
-  ok(off3.tick - e3.tick === 480, 'staccato halves the length');
+  ok(off3.tick - e3.tick === 7680, 'staccato halves the length');
   const trill = ons.filter(e => e.a === 79 || e.a === 81); ok(trill.length >= 6, 'trill expanded into notes: ' + trill.length);
   const ramp = ons.slice(-4).map(e => e.b); ok(ramp[1] < ramp[0] && ramp[1] > ramp[2], 'hairpin ramps velocity down to the next dynamic ' + ramp);
   const m2 = D.scoreToMidi(st, ms, {}); ok(m2.length === smf.length, 'deterministic');
@@ -100,7 +100,7 @@ const events = (smf, trk, f) => parse(smf).tracks[trk].filter(f);
 { // tempo change, fermata stretch, time signature, key, lyrics, markers, mute/solo, ottava, graces, tremolo, arpeggio
   const st = [{ ...mkStaves()[0], solo: 0 }, { ...mkStaves()[1], mute: 1 }];
   const ms = [{ m: 0, ts: [4, 4], ks: 2, tmp: 100, v: [[[n('C5', 4, { ly: ['Hel-'] }), n('D5', 4, { ly: ['lo'] }), n('E5', 4, { ar: ['fer'] }), n('F5', 4)]], [[n('C3', 1)]]] },
-    { m: 1, tmp: 140, ts: [3, 4], ks: -1, v: [[[o('ottava', { n: 8, len: 1920 }), n('C5', 2), n('C5', 4), o('rehearsal', { txt: 'A' })]], [[n('C3', 2, { dt: 1 })]]] },
+    { m: 1, tmp: 140, ts: [3, 4], ks: -1, v: [[[o('ottava', { n: 8, len: 30720 }), n('C5', 2), n('C5', 4), o('rehearsal', { txt: 'A' })]], [[n('C3', 2, { dt: 1 })]]] },
     { m: 2, v: [[[n('A4', 8, { gr: 1 }), n('C5', 4, { ar: ['trem2'] }), { k: 'c', p: ['C4', 'E4', 'G4'], d: 4, ar: ['arp'] }, r(4)]], [[r(2, { dt: 1 })]]] }];
   norm(st, ms);
   const smf = D.scoreToMidi(st, ms, {}), p = parse(smf);
@@ -110,9 +110,9 @@ const events = (smf, trk, f) => parse(smf).tracks[trk].filter(f);
   ok(p.tracks[0].some(e => e.meta === 0x06 && new TextDecoder().decode(e.data) === 'A'), 'rehearsal mark as MIDI marker');
   const ly = p.tracks[1].filter(e => e.meta === 0x05).map(e => new TextDecoder().decode(e.data)); ok(ly.join('|') === 'Hel|lo ', 'KAR lyrics: ' + ly.join('|'));
   ok(!p.tracks[2].some(e => e.ty === 9), 'muted staff makes no notes');
-  const on1 = p.tracks[1].filter(e => e.ty === 9 && e.b > 0 && e.tick >= 3840 && e.tick < 3840 + 1920);
+  const on1 = p.tracks[1].filter(e => e.ty === 9 && e.b > 0 && e.tick >= 61440 && e.tick < 61440 + 30720);
   ok(on1[0].a === 72 + 12 - 0 || on1[0].a === 84, 'ottava 8va raises the pitch: ' + on1[0]?.a);
-  const m2 = p.tracks[1].filter(e => e.ty === 9 && e.b > 0 && e.tick >= 3840 + 2880);
+  const m2 = p.tracks[1].filter(e => e.ty === 9 && e.b > 0 && e.tick >= 61440 + 46080);
   ok(m2.length >= 6, 'grace, tremolo, arpeggio expand to notes: ' + m2.length);
   // solo
   const st2 = [{ ...mkStaves()[0], solo: 1 }, mkStaves()[1]]; const smf2 = D.scoreToMidi(st2, norm(st2, [{ m: 0, v: [[[n('C5', 1)]], [[n('C3', 1)]]] }]), {});

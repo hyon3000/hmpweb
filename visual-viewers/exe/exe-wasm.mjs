@@ -2,7 +2,7 @@
 // instruction set (MVP, sign extension, saturating truncation, bulk memory, reference types, multi-value,
 // SIMD, threads/atomics, exception handling, tail calls, GC and typed references) and the name and custom
 // sections. The file is only read through Blob.slice windows. The module is never instantiated or run.
-import { hex } from './exe-core.mjs';
+import { hex } from './exe-core.mjs?v=221';
 
 const CK = 256;                  // instructions per decoder checkpoint (restart points for fast windows)
 const MAX_FUNCS = 1000000;       // functions indexed / listed at most
@@ -692,10 +692,10 @@ async function segmentInfo(M, m) {
 
 // ---------- Save As listing: WebAssembly text format style, streamed function by function ----------
 export async function wasmListing(M, m, my, post, id) {
-  const FC = await funcCounts(M); await ensureNames(M); const I = await ensureImports(M); await ensureCode(M);
-  let total = 0;
+  const FC = await funcCounts(M); await ensureNames(M); const I = await ensureImports(M); const CB = await ensureCode(M);
+  let total = 0; const lastFi = Math.min(FC.total, I.cnt[0] + CB.n); // a damaged file may announce far more functions than have a body: list only the bodies that exist
   post({ id: 0, t: 'listHead', text: ';; HMP executable listing (WebAssembly text style, numbers are indices)\n;; file: ' + M.fileName + '\n;; format: ' + M.fmtName + ' (version ' + M.version + ')\n;; functions: ' + FC.total + ' (' + I.cnt[0] + ' imported)\n\n' });
-  for (let fi = I.cnt[0]; fi < FC.total; fi++) {
+  for (let fi = I.cnt[0]; fi < lastFi; fi++) {
     if (my.c) { post({ id, ok: true, cancelled: true, total }); return; }
     const sig = sigText(await typeDesc(M, await funcTypeAny(M, fi))); const name = await fnName(M, fi);
     let t = '(func $' + name.replace(/\s/g, '_') + ' (;' + fi + ';) ;; ' + sig + '\n';
@@ -712,6 +712,7 @@ export async function wasmListing(M, m, my, post, id) {
     post({ id: 0, t: 'listChunk', text: t, pct: (fi - I.cnt[0] + 1) / Math.max(1, FC.total - I.cnt[0]), secName: name });
     await new Promise(r => setTimeout(r, 0));
   }
+  if (lastFi < FC.total) post({ id: 0, t: 'listChunk', text: ';; NOTE: the file announces ' + FC.total + ' functions but only ' + CB.n + ' function bodies could be read, so the file is damaged or cut short.\n', pct: 1 });
   post({ id, ok: true, total });
 }
 

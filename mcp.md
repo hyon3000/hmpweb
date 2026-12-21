@@ -123,6 +123,6 @@ Anything that needs a browser's DOM, canvas, AudioContext or WebGL: rendering pa
 6. **Optional:** the official inspector, which needs network access to download it: `npx @modelcontextprotocol/inspector node mcp-server.js`.
 
 ## Score controls (mcp.js ops)
-Object settings ops (undoable): `setVisible {measure,staff,voice?,index,visible:false,silent?}` (hid 1 = hidden but plays, 2 with `silent`), `setNoteShape {..,head?,shape:"normal|x|none|diamond|..."}` (`head` = chord head, 0 = lowest), `setDuration {..,n?,dots?}` where the note value is 1/2^n (n=2 quarter, n=0 whole, n=-1 breve, n=-2 longa; allowed -2..8) and dots are 0-4.
+Object settings ops (undoable): `setVisible {measure,staff,voice?,index,visible:false,silent?}` (hid 1 = hidden but plays, 2 with `silent`), `setNoteShape {..,head?,shape:"normal|x|none|diamond|..."}` (`head` = chord head, 0 = lowest), `setDuration {..,n?,dots?}` where the note value is 1/2^n (n=2 quarter, n=0 whole, n=-1 breve, n=-2 longa, n=-3 maxima; allowed -3..12, 12 = 4096th) and dots are 0-4.
 
 `setTempo`, `setTimeSignature`, `setKeySignature`, `addBarline`, `addPitchBend`, `addVolta`, `addNavigation`, `setBarlineMode` (all undoable); `score-summary` now also returns `controls`, `barlines` and `dynamicsTable`.

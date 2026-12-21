@@ -14,9 +14,10 @@
   let modsP = null;
   function mods() {
     modsP ??= Promise.all([
-      import(new URL('visual-viewers/office-region/xlsx-region.mjs', document.baseURI).href),
-      import(new URL('visual-viewers/office-region/ooxml-parts.mjs?v=220', document.baseURI).href),
-    ]).then(([x, p]) => ({ openZip: x.openZip, scanXml: p.scanXml, attr: p.attr, resolvePart: p.resolvePart }));
+      import(new URL('visual-viewers/office-region/xlsx-region.mjs?v=221', document.baseURI).href),
+      import(new URL('visual-viewers/office-region/ooxml-parts.mjs?v=221', document.baseURI).href),
+      import(new URL('visual-viewers/office-region/hwpx-package.mjs?v=221', document.baseURI).href),
+    ]).then(([x, p, h]) => ({ openZip: x.openZip, scanXml: p.scanXml, attr: p.attr, resolvePart: p.resolvePart, openHwpxPackage: h.openHwpxPackage }));
     return modsP;
   }
 
@@ -132,11 +133,21 @@
     }
   }
 
+  // Sections in spine order through the viewers' package resolver (office-region/hwpx-package.mjs). A package whose
+  // container/manifest cannot be read falls back to probing Contents/section0.xml, section1.xml, ... up to the first gap.
+  async function hwpxSections(M, zip, signal) {
+    try {
+      const pkg = await M.openHwpxPackage(zip, { signal }), names = [];
+      for (const s of pkg.sections) names.push(await pkg.resolve(s));
+      if (names.length) return names;
+    } catch (e) { if (signal?.aborted) throw e; }
+    const names = [];
+    for (let i = 0; i < 1000; i++) { const name = 'Contents/section' + i + '.xml'; if (!(await entry(zip, name))) break; names.push(name); }
+    return names;
+  }
   async function hwpxTxt(M, zip, sink, signal) {
     let any = false;
-    for (let i = 0; i < 1000; i++) {
-      const name = 'Contents/section' + i + '.xml';
-      if (!(await entry(zip, name))) break;
+    for (const name of await hwpxSections(M, zip, signal)) {
       any = true;
       let inT = 0;
       await scanText(M, zip, name, sink, signal, t => {

@@ -8,8 +8,8 @@
 // from its staff, the bend range RPN 0 = +-2 semitones, then the bend; after the note off it writes the bend back to the centre (8192)
 // in the same event, so a later note on that channel is never bent. When no pool channel is free for the whole note the note is rounded
 // to the nearest semitone and played normally; `mtRounded` counts them (the UI shows one friendly line).
-import { rpnRange } from './score-controls.mjs?v=220';
-import { qaOf, isMtEvent, midiBend, bendOf, semisOf } from './score-accidentals.mjs?v=220';
+import { rpnRange, bendBytes } from './score-controls.mjs?v=221';
+import { qaOf, isMtEvent, midiBend, bendOf, semisOf } from './score-accidentals.mjs?v=221';
 export const MT_RANGE = 2;                          // semitones of bend range (RPN 0), written before every microtone note
 const PRIO = { off: 0, ctl: 1, on: 2 };
 const chain = msgs => { const o = []; msgs.forEach((m, i) => { if (i) o.push(0); o.push(...m); }); return o; };   // messages joined by delta time 0
@@ -60,12 +60,11 @@ export function installMicro(MidiExporter) {
     if (!al) { this.mtRounded = (this.mtRounded | 0) + 1; return false; }
     const c = al.c, p = S.ps, setup = [];
     if (p.bank) setup.push([0xB0 | c, 0, (p.bank >> 7) & 127], [0xB0 | c, 32, p.bank & 127]);
-    setup.push([0xC0 | c, p.prog & 127], [0xB0 | c, 7, Math.max(0, Math.min(127, p.vol))], [0xB0 | c, 10, Math.max(0, Math.min(127, p.pan))],
-      [0xB0 | c, 101, 0], [0xB0 | c, 100, 0], [0xB0 | c, 6, MT_RANGE], [0xB0 | c, 38, 0], [0xB0 | c, 101, 127], [0xB0 | c, 100, 127]);
+    setup.push([0xC0 | c, p.prog & 127], [0xB0 | c, 7, Math.max(0, Math.min(127, p.vol))], [0xB0 | c, 10, Math.max(0, Math.min(127, p.pan))], ...rpnRange(c, MT_RANGE));
     const sf = this.staves[s] || {};   // pedal, reverb and chorus of the staff follow its quarter-tone notes to the pooled channel
     setup.push([0xB0 | c, 64, S.pedal ? 127 : 0]); if (sf.rev != null) setup.push([0xB0 | c, 91, sf.rev & 127]); if (sf.cho != null) setup.push([0xB0 | c, 93, sf.cho & 127]);
     (this.mtUsed ||= new Map()).set(c, s);
-    const bv = bendOf(hd.cents, MT_RANGE); setup.push([0xE0 | c, bv & 127, bv >> 7]);
+    setup.push(bendBytes(c, bendOf(hd.cents, MT_RANGE)));
     emit(t0, PRIO.ctl, chain(setup));
     // ornaments (trill, mordent, turn, tremolo) play on the same channel, so every ornament note carries the same bend; fall/doit/scoop/plop are staff-channel gestures and are skipped
     const oar = tie ? [] : (ar || []).filter(g => !(g === 'fall' || g === 'doit' || g === 'scoop' || g === 'plop')), vs = oar.length ? this.orn(oar, pstr, hd.nn, on2, len2, T, s, st, e, false) : null;

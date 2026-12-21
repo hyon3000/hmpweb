@@ -44,6 +44,6 @@ ok(v.some(e => e.k === 'r' && e.d === 8), 'the sheet rest is kept');
 ok(v.find(e => e.p === 'G4' && e.tie) && v.filter(e => e.p === 'G4').length === 2, 'tie to the next note is kept');
 ok(w[0].tp && w[0].tp[0] === 3 && w[0].bs === 's' && w[1].bs === 'm' && w[2].bs === 'e', 'triplets and their beam roles are kept');
 const total = e => e.reduce((a, x) => a + M.evTicks(x), 0);
-ok(total(v) === 3840 && total(w) === 3840, 'each saved measure is exactly one bar long (' + total(v) + ',' + total(w) + ')');
+ok(total(v) === 61440 && total(w) === 61440, 'each saved measure is exactly one bar long (' + total(v) + ',' + total(w) + ')');
 ok(sc.hdr.meta && sc.hdr.meta.approx >= 1, 'header meta records that the sheet used approximations');
 console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

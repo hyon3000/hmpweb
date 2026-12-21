@@ -4,7 +4,7 @@
 //    8 bytes per section); only the section on screen is read; edited sections are kept in the overlay.
 //  - Word, PowerPoint, OpenDocument, HWPX: paragraphs are read from the XML parts that hold text (limit below); Save As
 //    rewrites only the changed parts and copies every other part of the package unchanged.
-import { FORMATS, scan, applyEdits } from './doc-edit-xml.mjs';
+import { FORMATS, scan, applyEdits, firstDiff } from './doc-edit-xml.mjs';
 import { readDirectory, readEntry, writePatched } from './doc-edit-zip.mjs';
 import { sniffEncoding, encodeSource } from './code/encoding.mjs';
 
@@ -24,7 +24,6 @@ function css() {
   document.head.append(s);
 }
 const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) k in e && k !== 'style' ? (e[k] = v) : e.setAttribute(k, v); e.append(...kids); return e; };
-const firstDiff = (a, b) => { const n = Math.min(a.length, b.length); let i = 0; while (i < n && a.charCodeAt(i) === b.charCodeAt(i)) i++; return i; };
 const normText = s => String(s).replace(/\s+/g, ' ').trim().toLowerCase();
 const button = (text, onclick, title) => { const b = el('button', { type: 'button', textContent: text }); if (title) b.title = title; b.onclick = onclick; return b; };
 
@@ -324,7 +323,7 @@ async function textEditor(ctx) {
 export async function startEditing(ctx) {
   // Markdown shown as a rendered page: edit right in the page (md-edit.mjs); other cases use the text editor below.
   if (ctx.mode === 'md') {
-    try { return await (await import('./md-edit.mjs?v=207')).startMdEditing(ctx, makeStore); }
+    try { return await (await import('./md-edit.mjs?v=221')).startMdEditing(ctx, makeStore); }
     catch (e) { if (!e?.fallback) throw e; ctx = { ...ctx, mode: 'text' }; }
   }
   css();
@@ -335,7 +334,7 @@ export async function startEditing(ctx) {
   let impl;
   try {
     const base = { ...ctx, store, signal: abort.signal, setStatus: t => ctx.status?.(t), mountParagraphs, attach: ctx.mode === 'text' && !htmlFrame, undo: () => api.undo(), redo: () => api.redo() };
-    impl = ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=220')).rebuildEditor({ ...base, kind: ctx.kind }) : await zipEditor({ ...base, kind: ctx.mode });
+    impl = ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=221')).rebuildEditor({ ...base, kind: ctx.kind }) : await zipEditor({ ...base, kind: ctx.mode });
   } catch (e) { abort.abort(); throw e; }
   // Editing is always in place: pages drawn as canvas + text layer get boxes over the drawn paragraphs (doc-overlay.mjs),
   // rebuilt formats fit boxes over the drawn text, web pages are edited inside their own frame, plain text / code use a

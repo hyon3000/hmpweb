@@ -2,7 +2,7 @@
 // top-level blocks up to the next page break). Memory is bounded by the largest single block; seeking uses the same sparse
 // XML checkpoints as word-region.mjs. Pure module (runs inside word-rich-worker.mjs).
 import {getIndex} from './xml-position-index.mjs';
-import {openPackage,is,attr} from './ooxml-parts.mjs?v=220';
+import {openPackage,is,attr} from './ooxml-parts.mjs?v=221';
 import {makeConverter,pageProps,NS} from './docx-html.mjs';
 const NODE_LIMIT=300000,TEXT_PARENTS=new Set(['w:t','m:t']),PAGE_BLOCKS=40,PAGE_HTML=400000,PREPASS_MAX=48*1048576;
 const nm=(uri,local)=>(NS[uri]||'x')+':'+local;
@@ -73,7 +73,7 @@ const DEFAULT_PAGE={w:794,h:1123,l:96,r:96,t:96,b:96,cols:1,type:'nextPage'};
 // state: {cnt:{},fn:0}. Returns {html,pageProps,next,state,eof,hard,images:[{part,mime,bytes}]}
 export async function readWordPage(ctx,start,state,signal){
  const st={block:0,pc:0,body:false,lastMark:-64};
- let page=null,html='',count=0,next=null,hard=false,collecting=null,startPc=0,stop=false,sectionsSeen=0;
+ let page=null,html='',count=0,next=null,hard=false,collecting=null,startPc=0,firstPc=-1,stop=false,sectionsSeen=0;
  const used=new Set();
  state=JSON.parse(JSON.stringify(state||{cnt:{},fn:0}));
  const h=hooks(ctx,st),orig=h.onResume;
@@ -87,7 +87,7 @@ export async function readWordPage(ctx,start,state,signal){
    if(!st.body)return;
    if(t.depth===2){
     st.block++;
-    if(st.block>=start){startPc=st.pc;
+    if(st.block>=start){startPc=st.pc;if(firstPc<0)firstPc=startPc;
      collecting=builder(2,(node,over)=>{
       collecting=null;
       const saved=JSON.stringify(state),r=ctx.conv.topBlock(node,state,startPc);
@@ -115,5 +115,49 @@ export async function readWordPage(ctx,start,state,signal){
  for(const part of used){
   try{const bytes=await ctx.pkg.readPart(part,12*1048576),ext=part.slice(part.lastIndexOf('.')+1).toLowerCase();images.push({part,mime:MIME[ext]||'application/octet-stream',bytes})}catch(e){signal?.throwIfAborted()}
  }
- return {html,page:page||DEFAULT_PAGE,next:eof?null:next,state,eof,hard,images,empty:count===0,pc:[startPc,st.pc]};
+ return {html,page:page||DEFAULT_PAGE,next:eof?null:next,state,eof,hard,images,empty:count===0,pc:[firstPc<0?startPc:firstPc,st.pc]};
+}
+// Ctrl+F reveal: ONE continuous scan from page `start` that reports where each following page starts and which paragraphs it holds, until
+// paragraph `target` is covered (or `max` pages, or the end). Same page-break rules as readWordPage but no restart per page, so walking
+// to a far page costs one pass over the text instead of a checkpoint replay per page. Returns {pages:[{start,state,nextState,pc,hard,next,page}],eof}.
+export async function walkWordPages(ctx,start,state,signal,target,max=256){
+ const st={block:0,pc:0,body:false,lastMark:-64},out=[];
+ let page=null,count=0,htmlLen=0,pcStart=0,stop=false,collecting=null,pageStart=start,cur=JSON.parse(JSON.stringify(state||{cnt:{},fn:0}));
+ state=JSON.parse(JSON.stringify(cur));
+ const endPage=(next,hard)=>{
+  const ns=JSON.parse(JSON.stringify(state));
+  out.push({start:pageStart,state:cur,nextState:ns,pc:[pcStart,st.pc],hard,next,page:page||DEFAULT_PAGE});
+  if(out.length>=max||(target&&pcStart<target&&target<=st.pc))stop=true;
+  pageStart=next;cur=JSON.parse(JSON.stringify(ns));count=0;htmlLen=0;page=null;
+ };
+ const handle=(node,over,bstart)=>{
+  const saved=JSON.stringify(state),r=ctx.conv.topBlock(node,state,bstart);
+  st.pc=bstart+r.pCount;
+  if(r.before&&count>0){state=JSON.parse(saved);st.pc=bstart;endPage(st.block,true);if(!stop)handle(node,over,bstart);return}
+  if(count===0)pcStart=bstart;
+  htmlLen+=r.html.length+(over?120:0);count++;
+  if(!page)page=(ctx.sections.find(s=>s.end>=st.block)||DEFAULT_PAGE);
+  let brk=r.after;
+  if(r.sect){const s=ctx.sections.findIndex(x=>x.end>=st.block);const nx=s>=0?ctx.sections[s+1]:null;if(!nx||nx.type!=='continuous')brk=true}
+  if(brk)endPage(st.block+1,true);
+  else if(count>=PAGE_BLOCKS||htmlLen>PAGE_HTML)endPage(st.block+1,false);
+ };
+ const h=hooks(ctx,st),orig=h.onResume;
+ h.onResume=cp=>{if(cp&&ctx.pAt.has(cp.number)){orig(cp)}};
+ const idxFind=ctx.index,wrapped={find:(n,avail)=>idxFind.find(n,cp=>ctx.pAt.has(cp.number)&&avail(cp)),add:idxFind.add};
+ const visit=t=>{
+  if(stop)return false;
+  if(t.type==='start'){
+   if(is(t,'w','body')&&t.depth===1){st.body=true;return}
+   if(!st.body)return;
+   if(t.depth===2){st.block++;if(st.block>=start){const bstart=st.pc;collecting=builder(2,(node,over)=>{collecting=null;handle(node,over,bstart)})}}
+   if(is(t,'w','p')&&!collecting)st.pc++;
+  }
+  if(collecting){const c=collecting;c(t)}
+  return stop?false:undefined;
+ };
+ await ctx.pkg.scanPart(ctx.pkg.main,visit,{...h,index:wrapped,target:start});
+ const eof=!stop;
+ if(eof&&count>0)endPage(null,true);
+ return {pages:out,eof};
 }

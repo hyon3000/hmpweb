@@ -1,5 +1,5 @@
 // Disassembly windows, strings, entropy, listing. Runs inside the worker. Capstone (BSD-3) is loaded as WASM on demand.
-import { ARCH, upperBound, hex, entropyOf } from './exe-core.mjs';
+import { ARCH, upperBound, hex, entropyOf } from './exe-core.mjs?v=221';
 const wasmCache = {};
 export async function loadDis(group) {
   if (!wasmCache[group]) wasmCache[group] = (async () => {
@@ -13,7 +13,7 @@ export async function loadDis(group) {
 }
 export class Dis {
   constructor(archKey) { this.key = archKey; this.a = ARCH[archKey]; }
-  async init() { if (this.a.group === 'mcu') { const m = await import('./mcu/mcu-disasm.mjs'); this.mcu = m.createDisassembler(this.a.mcu, this.a.mcu === 'avr' ? { ioNames: true } : {}); return this; }
+  async init() { if (this.a.group === 'mcu') { const m = await import('./mcu/mcu-disasm.mjs?v=221'); this.mcu = m.createDisassembler(this.a.mcu, this.a.mcu === 'avr' ? { ioNames: true } : {}); return this; }
     this.w = await loadDis(this.a.group); const k = this.key; if (!this.w.handles[k]) { this.w.handles[k] = this.w.ex.hmp_open(this.a.cs[0], this.a.cs[1]); } this.h = this.w.handles[k]; if (!this.h) throw new Error('cs_open'); return this; }
   // returns array of {a,size,m,o} ; bytes Uint8Array
   run(bytes, addr, maxn) {
@@ -159,7 +159,8 @@ export async function scanStrings(S, opts, post, isCancelled) {
   let offs = new Float64Array(1 << 16), lens = new Uint32Array(1 << 16), n = 0; const push = (o, l, w) => { if (n >= cap) return false; if (n === offs.length) { const a = new Float64Array(n * 2); a.set(offs); offs = a; const b = new Uint32Array(n * 2); b.set(lens); lens = b; } offs[n] = o; lens[n] = l | (w ? 0x80000000 : 0); n++; return true; };
   const ok = new Uint8Array(256); for (let i = 32; i < 127; i++) ok[i] = 1; ok[9] = 1;
   let runStart = -1, runLen = 0, wStart = -1, wLen = 0, wPhase = 0; let carry = null; const size = S.size; let capped = false;
-  const matchF = async (o, len, wide) => { if (!filter) return true; const u = await S.read(o, wide ? len * 2 : len); let t = ''; if (wide) for (let i = 0; i < len; i++) t += String.fromCharCode(u[i * 2]); else t = String.fromCharCode(...u); return t.toLowerCase().includes(flt16); };
+  const matchF = async (o, len, wide) => { if (!filter) return true; // 64 KB pieces: one huge printable run must not become one huge read, nor a giant argument list for fromCharCode
+    const keep = Math.max(0, filter.length - 1); let tail = ''; for (let q = 0; q < len; q += 65536) { const n = Math.min(65536, len - q); const u = await S.read(o + (wide ? q * 2 : q), wide ? n * 2 : n); let t = ''; if (wide) for (let i = 0; i < n; i++) t += String.fromCharCode(u[i * 2]); else for (let i = 0; i < u.length; i++) t += String.fromCharCode(u[i]); const all = (tail + t).toLowerCase(); if (all.includes(flt16)) return true; tail = keep ? all.slice(-keep) : ''; } return false; };
   // ASCII pass and UTF-16LE pass in one sweep
   let aStart = -1, aLen = 0, wS = -1, wL = 0;
   for (let gb = 0; gb < size && !capped; gb += CH) {

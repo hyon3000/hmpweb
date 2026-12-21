@@ -106,7 +106,7 @@
     q.onupgradeneeded = () => { q.result.createObjectStore('files'); q.result.createObjectStore('kv'); };
     q.onsuccess = () => resolve(q.result);
     q.onerror = () => reject(q.error || new Error('storage unavailable'));
-  }));
+  }).catch(err => { dbp = null; throw err; })); // a failed open is retried next time, not cached forever
   async function dbRun(store, mode, make) {
     const d = await db();
     return new Promise((resolve, reject) => {
@@ -489,6 +489,7 @@
     },
     clearStore: () => new Promise((resolve, reject) => {
       db().then(d => {
+        d.close(); // our own open connection would block the delete
         const r = indexedDB.deleteDatabase(DB_NAME);
         dbp = null; localOk.clear();
         r.onsuccess = () => resolve(true);

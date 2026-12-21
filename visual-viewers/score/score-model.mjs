@@ -1,15 +1,17 @@
 // HMP score model: the .hmpscore line format, pitch and duration helpers, state propagation and repeat expansion.
 // MIT. No dependencies. See FORMAT.md for the file format.
 export const FORMAT_VERSION = 2;       // v2 = v1 + registered extension kinds (see FORMAT.md); v1 files stay valid
+export const TPQ_V1 = 960;            // files written before the long/short note range was extended (n=-3..12) have hdr.tpq 960 (or none): they are scaled on load, see upgradeLine
 export const BLOCK = 64;              // keyframe spacing: every 64th measure carries the full state
-export const TPQ = 960;               // ticks per quarter note
+export const TPQ = 15360;             // ticks per quarter note (= 1024 x 15: a 4096th note (n=12) is 15 ticks, triplets and quintuplets of it stay whole ticks)
 export const WHOLE = TPQ * 4;
+export const SHARP_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];   // pitch-class names with sharps: the one table (chords, piano input)
 export const STEPS = 'CDEFGAB';
 const STEP_SEMI = [0, 2, 4, 5, 7, 9, 11];
 const ALTER_OF = { '': 0, n: 0, '#': 1, b: -1, x: 2, '##': 2, bb: -2 };
 const ALTER_STR = ['bb', 'b', '', '#', 'x'];
 export const CLEFS = { g: { top: 38, name: 'Treble' }, f: { top: 26, name: 'Bass' }, c: { top: 32, name: 'Alto' }, t: { top: 30, name: 'Tenor' }, p: { top: 38, name: 'Percussion' } };
-export const DURATIONS = [0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 128, 256]; // 0.25 = longa, 0.5 = breve
+export const DURATIONS = [0.125, 0.25, 0.5, 1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 4096]; // d = 2^n: 0.125 = maxima (n=-3), 0.25 = longa, 0.5 = breve, 1 = whole ... 4096 = 4096th note (n=12)
 
 export function parsePitch(s) {
   const m = /^([A-G])(bb|b|n|x|##|#)?(-?\d)$/.exec(s);
@@ -197,10 +199,15 @@ export function guessKey(pitchClassCounts) {
   return best;
 }
 // Break a length (ticks) that starts at `pos` inside a measure into standard note values (largest aligned first).
-const VALUES = [[3840, 1, 0], [2880, 2, 1], [1920, 2, 0], [1440, 4, 1], [960, 4, 0], [720, 8, 1], [480, 8, 0], [360, 16, 1], [240, 16, 0], [180, 32, 1], [120, 32, 0], [90, 64, 1], [60, 64, 0]];
+const TK = TPQ / TPQ_V1;   // the value table below is written in 960-per-quarter ticks
+const VALUES = [[3840, 1, 0], [2880, 2, 1], [1920, 2, 0], [1440, 4, 1], [960, 4, 0], [720, 8, 1], [480, 8, 0], [360, 16, 1], [240, 16, 0], [180, 32, 1], [120, 32, 0], [90, 64, 1], [60, 64, 0]].map(([t, d, dt]) => [t * TK, d, dt]);
+// shorter values (128th .. 4096th, n = 5..12), plain and dotted where the dotted length is a whole number of ticks: without them a remainder below a 64th was dropped and the bar came out short
+for (let d = 128; d <= 4096; d *= 2) { const t = WHOLE / d; VALUES.push([t * 1.5, d, 1].every(Number.isInteger) ? [t * 1.5, d, 1] : null, [t, d, 0]); }
+for (let i = VALUES.length - 1; i >= 0; i--) if (!VALUES[i]) VALUES.splice(i, 1);
+const MIN_TICKS = WHOLE / 4096;
 export function splitLength(ticks, pos, beat = TPQ) {
   const out = [];
-  while (ticks >= 60) {
+  while (ticks >= MIN_TICKS) {
     let pick = null;
     for (const [t, d, dt] of VALUES) {
       if (t > ticks) continue;
@@ -208,7 +215,7 @@ export function splitLength(ticks, pos, beat = TPQ) {
       if (pos % Math.min(base, beat) !== 0) continue;
       pick = [t, d, dt]; break;
     }
-    if (!pick) pick = [60, 64, 0];
+    if (!pick) pick = VALUES.find(v => v[0] <= ticks) || VALUES[VALUES.length - 1];   // only for a start that is not on the 15-tick grid
     out.push({ d: pick[1], dt: pick[2], t: pick[0] }); ticks -= pick[0]; pos += pick[0];
   }
   return out;
@@ -216,6 +223,39 @@ export function splitLength(ticks, pos, beat = TPQ) {
 export const beatTicks = ts => (ts[1] === 8 && ts[0] % 3 === 0 && ts[0] >= 6) ? TPQ * 3 / 2 : WHOLE / ts[1];
 export const DYN_VEL = { ppp: 22, pp: 36, p: 49, mp: 64, mf: 80, f: 96, ff: 112, fff: 124, sf: 112, sfz: 112, fp: 96, rfz: 112 };
 export const cloneJSON = o => JSON.parse(JSON.stringify(o));
+
+// ---- tick resolution migration. Stored tick fields: `len` / `delay` / `ramp` on events, `ch` (pedal change positions), `ply.delay`, and `len` inside keyframe `sp`.
+// Files with hdr.tpq missing or 960 are scaled to TPQ when read; everything downstream only ever sees TPQ.
+const scT = (x, k) => (typeof x === 'number' && x > 0 ? Math.round(x * k) : x);
+export function scaleMeasureTicks(m, k) {
+  if (!m || k === 1) return m;
+  if (Array.isArray(m.sp)) for (const s of m.sp) if (s) s.len = scT(s.len, k);
+  for (const sv of m.v || []) for (const v of sv || []) for (const e of v || []) {
+    if (!e) continue;
+    if (e.k === 'o') { if (e.len !== undefined) e.len = scT(e.len, k); if (e.delay !== undefined) e.delay = scT(e.delay, k); if (e.ramp !== undefined) e.ramp = scT(e.ramp, k); if (e.t === 'pedal' && Array.isArray(e.ch)) e.ch = e.ch.map(c => scT(c, k)); }
+    if (e.ply && typeof e.ply.delay === 'number') e.ply.delay = scT(e.ply.delay, k);
+  }
+  return m;
+}
+// Per-file upgrader: `const up = newUpgrader(); o = up(o)` for every parsed line in order. The header line sets the factor and is rewritten with tpq = TPQ.
+export function newUpgrader() {
+  let k = 1;
+  const up = o => {
+    if (!o || typeof o !== 'object') return o;
+    if (o.hmpscore != null && o.m == null) { const t = +o.tpq > 0 ? +o.tpq : TPQ_V1; k = TPQ / t; o.tpq = TPQ; return o; }
+    if (k !== 1 && o.m != null) scaleMeasureTicks(o, k);
+    return o;
+  };
+  up.factor = () => k;
+  return up;
+}
+// Whole in-memory score (hdr, staves, measures) from an older tick resolution -> current. Safe to call on a current score (no-op).
+export function upgradeScore(sc) {
+  const t = +(sc.hdr && sc.hdr.tpq) > 0 ? +sc.hdr.tpq : TPQ_V1, k = TPQ / t;
+  if (sc.hdr) sc.hdr.tpq = TPQ;
+  if (k !== 1) for (const m of sc.measures || []) scaleMeasureTicks(m, k);
+  return sc;
+}
 
 // =====================================================================================================
 // v2: extension kinds, spanners, validation. Everything below is additive; v1 files never use it.

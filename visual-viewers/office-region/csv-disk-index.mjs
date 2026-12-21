@@ -1,4 +1,4 @@
-import {openOpfsPrefixStore,removePrefixSession} from './zip-prefix-cache.mjs';
+import {openOpfsPrefixStore,removePrefixSession} from './zip-prefix-cache.mjs?v=221';
 // Fixed-record sparse offsets, no per-row JS objects. One uint64 per 1024 rows.
 export const ROW_STRIDE=1024;
 export class DiskRowIndex {

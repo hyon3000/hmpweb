@@ -17,21 +17,21 @@ const notes = (ms, opts) => { const tr = read(exp(ms, opts))[1] || read(exp(ms, 
 ok(M.evTicks(n('C5', 16, { gr: 1, gt: 'app' })) === 0, 'grace has zero ticks');
 // MIDI: acciaccatura steals 60 ticks, main note starts after it and ends where it would have
 { const a = notes(mk([n('D5', 8, { gr: 1, gt: 'acc' }), n('C5', 4), r(2, { dt: 1 }) ].slice(0, 2).concat([r(2), r(4)])));
-  ok(a[0].p === 74 && a[0].t === 0 && a[1].t === 60 && a[1].end === 960, 'acciaccatura: ' + JSON.stringify(a)); }
+  ok(a[0].p === 74 && a[0].t === 0 && a[1].t === 960 && a[1].end === 15360, 'acciaccatura: ' + JSON.stringify(a)); }
 // appoggiatura takes half of the main note by default, short when the setting says so
 { const ms = () => mk([n('D5', 8, { gr: 1, gt: 'app' }), n('C5', 2), r(2)]);
-  const a = notes(ms()); ok(a[1].t === 960 && a[1].end === 1920, 'appoggiatura half of a half note: ' + JSON.stringify(a));
-  const b = notes(ms(), { pbSettings: { graceApp: 0 } }); ok(b[1].t === 60, 'appoggiatura short when setting off: ' + b[1].t);
-  const c = notes(mk([n('D5', 8, { gr: 1, gt: 'app' }), n('C5', 4, { dt: 1 }), r(4), r(2)])); ok(c[1].t === 960, 'dotted main: 2/3 stolen: ' + c[1].t); }
+  const a = notes(ms()); ok(a[1].t === 15360 && a[1].end === 30720, 'appoggiatura half of a half note: ' + JSON.stringify(a));
+  const b = notes(ms(), { pbSettings: { graceApp: 0 } }); ok(b[1].t === 960, 'appoggiatura short when setting off: ' + b[1].t);
+  const c = notes(mk([n('D5', 8, { gr: 1, gt: 'app' }), n('C5', 4, { dt: 1 }), r(4), r(2)])); ok(c[1].t === 15360, 'dotted main: 2/3 stolen: ' + c[1].t); }
 // groups spaced evenly
 { const a = notes(mk([n('A4', 16, { gr: 1, gt: 'acc' }), n('B4', 16, { gr: 1, gt: 'acc' }), n('C5', 16, { gr: 1, gt: 'acc' }), n('D5', 2), r(2)]));
-  ok(a[0].t === 0 && a[1].t === 60 && a[2].t === 120 && a[3].t === 180, 'group evenly spaced: ' + a.map(x => x.t)); }
+  ok(a[0].t === 0 && a[1].t === 960 && a[2].t === 1920 && a[3].t === 2880, 'group evenly spaced: ' + a.map(x => x.t)); }
 // after-grace at the end of the previous note
-{ const a = notes(mk([n('C5', 2), n('D5', 16, { gr: 1, gt: 'after' }), r(2)])); ok(a[1].t === 1920 - 60 - 0 || a[1].t === 960 * 2 - 60, 'after-grace steals from previous: ' + JSON.stringify(a)); ok(a[0].end <= a[1].t + 1 && a[0].end >= a[1].t - 1, 'main ends where after-grace starts'); }
+{ const a = notes(mk([n('C5', 2), n('D5', 16, { gr: 1, gt: 'after' }), r(2)])); ok(a[1].t === 30720 - 960 - 0 || a[1].t === 15360 * 2 - 960, 'after-grace steals from previous: ' + JSON.stringify(a)); ok(a[0].end <= a[1].t + 1 && a[0].end >= a[1].t - 1, 'main ends where after-grace starts'); }
 // before the beat
-{ const a = notes(mk([r(4), n('D5', 16, { gr: 1, gt: 'acc' }), n('C5', 4), r(2)]), { pbSettings: { graceBefore: 1 } }); ok(a[0].t === 900 && a[1].t === 960 && a[1].end === 1920, 'before the beat: ' + JSON.stringify(a)); }
+{ const a = notes(mk([r(4), n('D5', 16, { gr: 1, gt: 'acc' }), n('C5', 4), r(2)]), { pbSettings: { graceBefore: 1 } }); ok(a[0].t === 14400 && a[1].t === 15360 && a[1].end === 30720, 'before the beat: ' + JSON.stringify(a)); }
 // total bar length unchanged
-{ const ms = mk([n('D5', 16, { gr: 1, gt: 'app' }), n('C5', 1)]); const a = notes(ms); ok(a.length === 2 && a[1].end - a[1].t <= 3840, 'bar fill with grace'); }
+{ const ms = mk([n('D5', 16, { gr: 1, gt: 'app' }), n('C5', 1)]); const a = notes(ms); ok(a.length === 2 && a[1].end - a[1].t <= 61440, 'bar fill with grace'); }
 // editor
 { const ed = new ScoreEditor(); ed.setCursor(0, 0, 0, 0); ed.enterNote('c'); ed.setCursor(0, 0, 0, 0);
   const before = JSON.stringify(ed.M(0).v);
@@ -67,8 +67,8 @@ ok(M.evTicks(n('C5', 16, { gr: 1, gt: 'app' })) === 0, 'grace has zero ticks');
 // convertGrace keeps the bar consistent (note time changes) and shares the rule with setStemProps
 { const tk = voice => { const e = new ScoreEditor({ hdr: M.defaultHeader(), staves: stv(), measures: mk(voice) }); return e; };
   const e = tk([n('C5', 4), n('D5', 4), n('E5', 4), n('F5', 4)]); e.select([e.keyOf(0, 0, 0, 1)]); e.convertGrace('acc');
-  ok(M.voiceTicks(e.M(0).v[0][0]) === 2880 && e.M(0).v[0][0][1].gr === 1, 'note -> grace: bar is short, never overfull');
+  ok(M.voiceTicks(e.M(0).v[0][0]) === 46080 && e.M(0).v[0][0][1].gr === 1, 'note -> grace: bar is short, never overfull');
   e.undo(); ok(e.M(0).v[0][0].length === 4 && !e.M(0).v[0][0][1].gr, 'convert is one undo step');
   const g = tk([n('C5', 4), n('D5', 16, { gr: 1, gt: 'acc' }), n('E5', 4), n('F5', 4), n('G5', 4)]); g.select([g.keyOf(0, 0, 0, 1)]); g.convertGrace(null);
-  ok(M.voiceTicks(g.M(0).v[0][0]) <= 3840 && M.voiceTicks(g.M(1).v[0][0]) >= 120, 'grace -> note: overflow moves to the next bar (no overfull bar)'); }
+  ok(M.voiceTicks(g.M(0).v[0][0]) <= 61440 && M.voiceTicks(g.M(1).v[0][0]) >= 1920, 'grace -> note: overflow moves to the next bar (no overfull bar)'); }
 console.log(fail ? 'FAILED' : 'ok', pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);

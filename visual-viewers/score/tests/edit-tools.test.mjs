@@ -24,7 +24,7 @@ const step = (ed, name, fn) => { const b = dump(ed); const r = fn(); const a = d
 // retrograde + ties/slurs
 { const ed = mk(['c4', 'd4', 'e4', 'f4']); V(ed)[0].tie = 1; V(ed)[1].sl = 1; V(ed)[3].sl = -1; selAll(ed); step(ed, 'retrograde', () => T.retrograde(ed));
   const v = V(ed); ok(v.map(e => e.p).join() === 'F4,E4,D4,C4', 'retrograde order'); ok(v[3].tie === undefined && v[0].tie === undefined, 'tie to outside removed'); ok(v[0].sl === 1 && v[2].sl === -1, 'slur ends swapped'); ok(bars(ed), 'bar totals'); }
-{ const ed = mk(['c4', 'c4']); V(ed)[0].tie = 1; V(ed).push({ k: 'n', p: 'D4', d: 4 }, { k: 'r', d: 4 }); V(ed)[2].tie = undefined; selAll(ed); T.retrograde(ed); ok(V(ed)[2].tie === 1 && M.voiceTicks(V(ed)) === 3840, 'tie moved with the pair: ' + canon(V(ed))); }
+{ const ed = mk(['c4', 'c4']); V(ed)[0].tie = 1; V(ed).push({ k: 'n', p: 'D4', d: 4 }, { k: 'r', d: 4 }); V(ed)[2].tie = undefined; selAll(ed); T.retrograde(ed); ok(V(ed)[2].tie === 1 && M.voiceTicks(V(ed)) === 61440, 'tie moved with the pair: ' + canon(V(ed))); }
 // retro across bar line
 { const ed = mk(['c4', 'd4', 'e4', 'f4', 'g4', 'a4', 'b4', 'c5']); ok(ed.count >= 2, 'two bars'); ed.select([ed.keyOf(0, 0, 0, 2), ed.keyOf(0, 0, 0, 3), ed.keyOf(1, 0, 0, 0), ed.keyOf(1, 0, 0, 1)]); T.retrograde(ed);
   ok(V(ed, 0).map(e => e.p).join() === 'C4,D4,B4,A4'.replace('B4,A4', 'A4,G4') || V(ed, 0).map(e => e.p).join() === 'C4,D4,A4,G4', 'across bar: ' + V(ed, 0).map(e => e.p) + ' | ' + V(ed, 1).map(e => e.p)); ok(bars(ed), 'bars ok'); }
@@ -35,8 +35,8 @@ const step = (ed, name, fn) => { const b = dump(ed); const r = fn(); const a = d
 // swap voices
 { const ed = mk(['c4', 'd4']); ed.select([ed.keyOf(0, 0, 0, 0)]); ed.moveToVoice(1); ed.select([ed.keyOf(0, 0, 0, 0)]); const a0 = canon(V(ed, 0, 0, 0)), a1 = canon(V(ed, 0, 0, 1)); step(ed, 'swap voices', () => T.swapVoices(ed, 0, 1)); ok(canon(V(ed, 0, 0, 0)) === a1 && canon(V(ed, 0, 0, 1)) === a0, 'voices swapped'); }
 // force duration
-{ const ed = mk(['c4', 'd4', 'e4', 'f4']); sel(ed, 0); step(ed, 'force eighth', () => T.forceDuration(ed, 8)); ok(V(ed)[0].d === 8 && V(ed)[1].k === 'r' && V(ed)[1].d === 8 && M.voiceTicks(V(ed)) === 3840, 'shorter fills rests: ' + canon(V(ed)));
-  ed.select([ed.keyOf(0, 0, 0, 0)]); T.forceDuration(ed, 2); ok(V(ed)[0].d === 2 && M.voiceTicks(V(ed)) === 3840 && bars(ed), 'longer overwrites: ' + canon(V(ed))); }
+{ const ed = mk(['c4', 'd4', 'e4', 'f4']); sel(ed, 0); step(ed, 'force eighth', () => T.forceDuration(ed, 8)); ok(V(ed)[0].d === 8 && V(ed)[1].k === 'r' && V(ed)[1].d === 8 && M.voiceTicks(V(ed)) === 61440, 'shorter fills rests: ' + canon(V(ed)));
+  ed.select([ed.keyOf(0, 0, 0, 0)]); T.forceDuration(ed, 2); ok(V(ed)[0].d === 2 && M.voiceTicks(V(ed)) === 61440 && bars(ed), 'longer overwrites: ' + canon(V(ed))); }
 // repeat selection
 { const ed = mk(['c4', 'd4']); selAll(ed); step(ed, 'repeat x2', () => T.repeatSelection(ed, 2)); const ps = [0, 1].flatMap(m => V(ed, m).filter(e => e.k === 'n').map(e => e.p)).join(); ok(ps === 'C4,D4,C4,D4,C4,D4', 'repeat copies: ' + ps); ok(bars(ed), 'bars ok'); }
 { const ed = mk(['c4', 'd4', 'e4', 'f4']); selAll(ed); T.repeatSelection(ed, 2); ok(ed.count === 4 && V(ed, 1).map(e => e.p).join() === 'C4,D4,E4,F4', 'repeat adds measures at the end: ' + ed.count); }
@@ -54,14 +54,14 @@ const step = (ed, name, fn) => { const b = dump(ed); const r = fn(); const a = d
 { const ed = mk(['c4', 'd4', 'c4', 'e4']); V(ed)[1].d = 4; V(ed)[3].ar = ['stac']; V(ed)[2].ly = ['la']; sel(ed, 0); ok(T.selectSimilar(ed, 'pitch') === 2, 'same pitch'); sel(ed, 0); ok(T.selectSimilar(ed, 'length') === 4, 'same length'); sel(ed, 0); ok(T.selectSimilar(ed, 'voice') === 4, 'same voice');
   ed.sel.clear(); ok(T.filterSelection(ed, { kinds: ['articulations'] }) === 1, 'filter: articulations'); ed.sel.clear(); ok(T.filterSelection(ed, { kinds: ['lyrics'] }) === 1, 'filter: lyrics'); ed.sel.clear(); ok(T.filterSelection(ed, { voices: [1], kinds: ['notes'] }) === 0, 'filter: voice 2 empty'); }
 // measure properties
-{ const ed = new ScoreEditor(M.emptyScore()); ed.input.d = 4; ed.enterName('r'); ed.fillRests(0); const r = P.setMeasureProps(ed, 0, 0, { act: [3, 4] }); ok(r.ok && M.voiceTicks(V(ed)) === 2880 && M.measureLen(ed.M(0), [4, 4]) === 2880, 'bar shortened to 3/4');
-  ok(P.setMeasureProps(ed, 0, 0, { act: [6, 4] }).ok && M.voiceTicks(V(ed)) === 5760, 'bar lengthened gets rests'); const e2 = mk(['c4', 'd4', 'e4', 'f4']); ok(!P.setMeasureProps(e2, 0, 0, { act: [2, 4] }).ok && V(e2).length === 4, 'notes in the way refuse');
+{ const ed = new ScoreEditor(M.emptyScore()); ed.input.d = 4; ed.enterName('r'); ed.fillRests(0); const r = P.setMeasureProps(ed, 0, 0, { act: [3, 4] }); ok(r.ok && M.voiceTicks(V(ed)) === 46080 && M.measureLen(ed.M(0), [4, 4]) === 46080, 'bar shortened to 3/4');
+  ok(P.setMeasureProps(ed, 0, 0, { act: [6, 4] }).ok && M.voiceTicks(V(ed)) === 92160, 'bar lengthened gets rests'); const e2 = mk(['c4', 'd4', 'e4', 'f4']); ok(!P.setMeasureProps(e2, 0, 0, { act: [2, 4] }).ok && V(e2).length === 4, 'notes in the way refuse');
   ok(P.setMeasureProps(ed, 0, 0, { nocnt: 1, mno: 3, mst: 1.5, sb: 1, mmb: 1, rep: 3 }).ok && ed.M(0).nocnt === 1 && ed.M(0).mno === 3 && ed.M(0).mst === 1.5 && ed.M(0).mmb === 1 && ed.M(0).rep === 3, 'flags set'); ed.undo(); ok(ed.M(0).nocnt === undefined, 'props undone in one step'); }
 // insert / delete measures & time
 { const ed = mk(['c4']); const b = dump(ed); step(ed, 'insert 2 measures', () => P.insertMeasures(ed, 2, 0)); ok(ed.count === 6, 'measures inserted'); P.insertMeasures(ed, 1, -1); ok(ed.M(0).ts && !ed.M(1).ts, 'start insert moves key/time to the new first bar'); ed.undo(); ed.undo();
-  ok(dump(ed) === b, 'all undone'); P.insertTime(ed, 2, 4, 0); ok(ed.M(1).act[0] === 2 && M.voiceTicks(V(ed, 1)) === 1920, 'insert 2 beats'); ed.undo();
+  ok(dump(ed) === b, 'all undone'); P.insertTime(ed, 2, 4, 0); ok(ed.M(1).act[0] === 2 && M.voiceTicks(V(ed, 1)) === 30720, 'insert 2 beats'); ed.undo();
   const d0 = ed.count; const r = await P.deleteMeasures(ed, 1, 2); ok(r.ok && ed.count === d0 - 2, 'delete measures'); ed.undo(); ok(ed.count === d0, 'delete measures = one undo'); }
-{ const ed = new ScoreEditor(M.emptyScore()); ed.fillRests(0); const r = P.deleteTime(ed, 1, 4, 0); ok(r.ok && M.voiceTicks(V(ed)) === 2880 && ed.M(0).act.join() === '3,4', 'delete time = shorter bar: ' + canon(V(ed))); }
+{ const ed = new ScoreEditor(M.emptyScore()); ed.fillRests(0); const r = P.deleteTime(ed, 1, 4, 0); ok(r.ok && M.voiceTicks(V(ed)) === 46080 && ed.M(0).act.join() === '3,4', 'delete time = shorter bar: ' + canon(V(ed))); }
 // bar numbering (keyframe nadj) stays right after structure edits: 300 bars, nocnt on bar 3, insert / delete / remove / paste
 {
   const sc = M.normalizeScore({ hdr: { hmpscore: 1 }, staves: [{ clef: 'g' }], measures: Array.from({ length: 300 }, (_, i) => ({ m: i, v: [[[{ k: 'r', d: 1 }]]] })) });
@@ -78,6 +78,11 @@ const step = (ed, name, fn) => { const b = dump(ed); const r = fn(); const a = d
   const e2 = new ScoreEditor(sc2()); P.setMeasureProps(e2, 70, 70, { mno: 5 }); function sc2() { return M.normalizeScore({ hdr: { hmpscore: 1 }, staves: [{ clef: 'g' }], measures: Array.from({ length: 300 }, (_, i) => ({ m: i, v: [[[{ k: 'r', d: 1 }]]] })) }); }
   ok(e2.M(128).nadj === 5, 'mno in block 2 reaches later keyframes'); P.insertMeasures(e2, 2, 0); ok(e2.M(128).nadj === 5 && e2.M(192).nadj === 5, 'insert before the mno bar keeps the shift on later keyframes');
 }
+// writeStream: an event longer than a bar is cut at every bar line it crosses (three bars here), pieces tied, total length kept
+{ const ed = new ScoreEditor(M.emptyScore()); ed.edit([], () => { ed.splice(1, 0, [M.newMeasure(1, ed.staves.length), M.newMeasure(2, ed.staves.length)]); });
+  const L = T.layoutOf(ed, 0, 2); T.writeStream(ed, L, 0, 0, [{ e: { k: 'n', p: 'C4', d: 2 }, t: 30720, l: 3 * 61440 - 30720 - 15360 }, { e: { k: 'r', d: 4 }, t: 3 * 61440 - 15360, l: 15360 }]);
+  const lens = [0, 1, 2].map(m => M.voiceTicks(ed.M(m).v[0][0])), notes = [0, 1, 2].flatMap(m => ed.M(m).v[0][0].filter(e => e.k === 'n'));
+  ok(ed.count >= 3 && lens.every(l => l <= 61440) && notes.length >= 3 && notes.slice(0, -1).every(e => e.tie), 'writeStream cuts an event at two bar lines: ' + JSON.stringify(lens)); }
 // old goldens untouched: a score without act renders the same length
-ok(M.measureLen({ v: [[[{ k: 'r', d: 1 }]]] }, [4, 4]) === 3840, 'measureLen unchanged without act');
+ok(M.measureLen({ v: [[[{ k: 'r', d: 1 }]]] }, [4, 4]) === 61440, 'measureLen unchanged without act');
 console.log(fail ? 'edit-tools: ' + fail + ' FAILED, ' + pass + ' passed' : 'edit-tools: ' + pass + ' passed'); process.exit(fail ? 1 : 0);

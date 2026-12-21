@@ -1,15 +1,9 @@
 // HMP drawing renderer: streaming XML tokenizer (no DOM, no DTD, no entity expansion beyond the five XML ones and
 // character references) and a small tree builder. Own MIT code. Works in workers. Memory is bounded by the buffer
 // limits below, never by the size of the document.
-const NAMED = { amp: '&', lt: '<', gt: '>', apos: "'", quot: '"' };
-export function decodeEntities(s) {
-  if (s.indexOf('&') < 0) return s;
-  return s.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|[a-zA-Z]+);/g, (m, e) => {
-    if (e[0] !== '#') return Object.hasOwn(NAMED, e) ? NAMED[e] : m;
-    const n = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
-    return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : '';
-  });
-}
+import { decodeXml } from '../office-region/xml-entities.mjs?v=221';
+// A reference to an unusable code point is dropped.
+export const decodeEntities = (s) => decodeXml(s, '');
 // Canonical ODF namespace prefixes. Documents that bind these URIs to other prefixes are remapped on the fly.
 export const STD_NS = {
   'urn:oasis:names:tc:opendocument:xmlns:office:1.0': 'office', 'urn:oasis:names:tc:opendocument:xmlns:style:1.0': 'style',

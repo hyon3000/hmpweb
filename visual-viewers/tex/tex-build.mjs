@@ -62,7 +62,7 @@ export async function mountTexFile(file, container, { signal } = {}) {
   async function mountSource() {
     if (!srcPromise) srcPromise = (async () => {
       const txt = new File([file], stem + '.txt', { type: 'text/plain', lastModified: file.lastModified });
-      const mod = await import('../office-region/mount-text-region.mjs');
+      const mod = await import('../office-region/mount-text-region.mjs?v=221');
       srcCleanup = await mod.mountTextRegion(txt, srcHolder, { signal: life.signal });
     })().catch(() => { srcHolder.textContent = 'The source could not be displayed.'; });
     return srcPromise;

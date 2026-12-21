@@ -345,6 +345,7 @@ async function open(file,signal){
  if(!g.HMPVp8Wasm&&typeof importScripts==='function'){try{importScripts('./hmp-vp8-wasm.js')}catch{}}
  signal?.throwIfAborted();
  if(typeof FileReaderSync!=='function')fail('no FileReaderSync');
+ if(!g.HMPRasterWebpLL)importScripts('./raster-webp-ll.js');   // shared row-store view (storeRender); raster-webp.js has normally loaded it already
  const frs=new FileReaderSync();
  const rs=(off,len)=>new Uint8Array(frs.readAsArrayBuffer(file.slice(off,off+len)));
  const hd=rs(loc.off,10);if(hd.length<10||hd[3]!==0x9d||hd[4]!==1||hd[5]!==0x2a)fail('bad frame header');
@@ -380,18 +381,7 @@ async function open(file,signal){
   try{asess?.close()}catch{}asess=null;
  }catch(e){try{handle?.close()}catch{}try{await asess?.close()}catch{}await remove();throw e}
  // no handle.flush(): the store is temporary and read back through the same handle (an fsync of hundreds of MB only costs time)
- let closed=false;const scratch=new Uint32Array(W);
- const sampleAxis=(o,len,cnt,lim)=>{const a=new Int32Array(cnt);for(let i=0;i<cnt;i++){const v=Math.floor(o+(i+.5)*len/cnt);a[i]=v>=0&&v<lim?v:-1}return a};
- async function render(r,sig){sig?.throwIfAborted();if(closed)throw Error('closed');
-  const {cols,rows}=r;if(!Number.isInteger(cols)||!Number.isInteger(rows)||cols<1||rows<1||cols*rows>MiB)fail('bad view');
-  const xs=sampleAxis(r.x,r.w,cols,W),ys=sampleAxis(r.y,r.h,rows,H);
-  let xmin=W,xmax=-1;for(let i=0;i<cols;i++){const v=xs[i];if(v>=0){if(v<xmin)xmin=v;if(v>xmax)xmax=v}}
-  const out=new Uint32Array(cols*rows);
-  if(xmax>=xmin){const span=xmax-xmin+1,u8=new Uint8Array(scratch.buffer,0,span*4);let lastY=-1;
-   for(let j=0;j<rows;j++){const y=ys[j];if(y<0)continue;
-    if(y!==lastY){handle.read(u8,{at:(y*W+xmin)*4});lastY=y}
-    const oo=j*cols;for(let i=0;i<cols;i++){const x=xs[i];if(x>=0)out[oo+i]=scratch[x-xmin]}}}
-  return new Uint8ClampedArray(out.buffer)}
+ let closed=false;const render=g.HMPRasterWebpLL.storeRender(handle,W,H,()=>closed,fail);
  return {width:W,height:H,format:'WebP (lossy)',compression:'WebP lossy',warnings:[],tiled:false,thumbnail:null,colorManaged:false,render,
   async close(){if(closed)return;closed=true;try{handle.close()}catch{}await remove()},
   stats:()=>({ramBytes:40*MiB,diskBytes:total,ramBlocks:1,diskBlocks:1,syncDiskBlocks:0})}

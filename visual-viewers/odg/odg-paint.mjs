@@ -3,7 +3,7 @@
 import { len, pct, bool, angle, color, rgb, hex, mix, scaleColor, mul, ID, parseTransform } from './odg-style.mjs';
 import { kids, kid, textOf } from './odg-xml.mjs';
 import { parseSvgPath, parsePoints, bounds, toPath, mapOps, endTangents, makeEnv, runEnhancedPath, presetPath, PRESET_TEXT } from './odg-geom.mjs';
-import { flatten, layout, paint as paintLines, fontInfo, measure } from './odg-text.mjs';
+import { flatten, layout, paint as paintLines, fontInfo, measure } from './odg-text.mjs?v=221';
 const DEG = Math.PI / 180;
 const MAX_RUNS = 20000, MAX_RUN_CHARS = 400000;
 const TEXT_KINDS = new Set(['draw:rect', 'draw:ellipse', 'draw:circle', 'draw:custom-shape', 'draw:polygon', 'draw:polyline', 'draw:path', 'draw:line', 'draw:connector', 'draw:measure', 'draw:caption', 'draw:regular-polygon']);
@@ -173,7 +173,7 @@ export class Painter {
   }
   hatch(hd, bb) {
     const ctx = this.ctx; const [x, y, w, h] = bb;
-    const rot = angle(hd['draw:rotation'], 0) / 10, dist = Math.max(len(hd['draw:distance'], 4), 1.5), col = color(hd['draw:color'], '#000000'), style = hd['draw:style'] || 'single';
+    const rot = angle(hd['draw:rotation'], 0) / (/(deg|rad|grad)$/.test(hd['draw:rotation'] || '') ? 1 : 10), dist = Math.max(len(hd['draw:distance'], 4), 1.5), col = color(hd['draw:color'], '#000000'), style = hd['draw:style'] || 'single';
     const R = Math.hypot(w, h) / 2 + 2, cx = x + w / 2, cy = y + h / 2;
     ctx.save(); ctx.translate(cx, cy); ctx.strokeStyle = col; ctx.lineWidth = 1 / this.scaleNow();
     const sets = style === 'single' ? [rot] : style === 'double' ? [rot, rot + 90] : [rot, rot + 90, rot + 45];
@@ -190,7 +190,7 @@ export class Painter {
     if (!(tw > 0)) tw = iw; if (!(th > 0)) th = ih;
     let ax = x, ay = y;
     const rp = st.ref || 'top-left';
-    if (/center/.test(rp)) { ax = x + w / 2 - tw / 2; ay = y + h / 2 - th / 2; }
+    ax = x + w / 2 - tw / 2; ay = y + h / 2 - th / 2; // centred on each axis unless a side is named (draw:fill-image-ref-point 'top' = top centre, 'left' = middle left)
     if (/^top/.test(rp)) ay = y; if (/^bottom/.test(rp)) ay = y + h - th; if (/left$/.test(rp)) ax = x; if (/right$/.test(rp)) ax = x + w - tw;
     if (st.refX) ax += pct(st.refX, 0) / 100 * tw - 0; if (st.refY) ay += pct(st.refY, 0) / 100 * th - 0;
     if (st.repeat === 'no-repeat') { ctx.drawImage(img, ax, ay, tw, th); return; }

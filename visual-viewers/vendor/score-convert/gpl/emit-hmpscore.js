@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Neutral items -> .hmpscore lines (line-oriented JSON; see visual-viewers/score/FORMAT.md for the schema this file targets).
 // Self-contained on purpose: it does not import any file from outside this folder.
-import { WHOLE } from './common.js';
+import { WHOLE, TPQ } from './common.js';
 import { nwcHash } from './nwctxt.js';
 
-export const TPQ = 960, BLOCK = 64, FORMAT_VERSION = 2;
+export { TPQ };
+export const BLOCK = 64, FORMAT_VERSION = 2;
 const ALT = ['bb', 'b', '', '#', 'x'];
-const TYPE_D = { whole: 1, half: 2, quarter: 4, eighth: 8, '16th': 16, '32nd': 32, '64th': 64, '128th': 128, breve: 0.5, long: 0.25 };
+const TYPE_D = { whole: 1, half: 2, quarter: 4, eighth: 8, '16th': 16, '32nd': 32, '64th': 64, '128th': 128, '256th': 256, '512th': 512, '1024th': 1024, breve: 0.5, long: 0.25, maxima: 0.125 };
 const AR = { staccato: 'stac', staccatissimo: 'stacc', accent: 'acc', tenuto: 'ten', marcato: 'marc', 'detached-legato': 'portato', fermata: 'fer', trill: 'trill', 'trill-mark': 'trill', mordent: 'mord', 'inverted-mordent': 'mord-inv', turn: 'turn', 'inverted-turn': 'turn-inv', 'delayed-turn': 'turn', tremolo: 'trem1', 'breath-mark': 'breath', caesura: 'caesura', arpeggiate: 'arp', 'non-arpeggiate': 'nonarp', 'up-bow': 'upbow', 'down-bow': 'downbow', 'open-string': 'open', stopped: 'stopped', 'snap-pizzicato': 'snap', harmonic: 'harm', plop: 'plop', doit: 'doit', falloff: 'fall', scoop: 'scoop', 'soft-accent': 'acc', 'strong-accent': 'marc', 'tremolo-1': 'trem1', 'tremolo-2': 'trem2', 'tremolo-3': 'trem3', 'tremolo-4': 'trem4', 'tremolo-5': 'trem5', 'stress': 'stress', 'unstress': 'unstress', 'spiccato': 'stacc', 'schleifer': 'trill', 'tap': 'tap', 'heel': 'heel', 'toe': 'toe', 'thumb-position': 'thumb', glissando: 'gliss', slide: 'slide-up' };
 const AR_IDS = new Set(Object.values(AR));
 export const mapArt = a => AR[a] || (AR_IDS.has(a) ? a : null);
@@ -15,10 +16,11 @@ const clefBaseChar = c => !c ? 'g' : c.sign === 'F' ? 'f' : c.sign === 'C' ? (c.
 const fullRest = cap => { if (cap) for (const d of [1, 2, 4, 8, 16, 32]) for (const dt of [0, 1, 2]) if (Math.round(WHOLE / d * (2 - 1 / (1 << dt))) === cap) { const r = { k: 'r', d, full: 1 }; if (dt) r.dt = dt; return r; } return { k: 'r', d: 1, full: 1 }; };
 const clefChar = c => { const b = clefBaseChar(c); if (!c || !c.oct || b === 'p' || b === 'tab') return b; const o = c.oct > 0 ? '+' : '-'; return b + o + (Math.abs(c.oct) >= 2 ? '15' : '8'); };
 
-const VALUES = [[3840, 1, 0], [2880, 2, 1], [1920, 2, 0], [1440, 4, 1], [960, 4, 0], [720, 8, 1], [480, 8, 0], [360, 16, 1], [240, 16, 0], [180, 32, 1], [120, 32, 0], [90, 64, 1], [60, 64, 0]];
+const TK = TPQ / 960;   // the table below is in 960-per-quarter ticks
+const VALUES = [[3840, 1, 0], [2880, 2, 1], [1920, 2, 0], [1440, 4, 1], [960, 4, 0], [720, 8, 1], [480, 8, 0], [360, 16, 1], [240, 16, 0], [180, 32, 1], [120, 32, 0], [90, 64, 1], [60, 64, 0]].map(([t, d, dt]) => [t * TK, d, dt]);
 function splitLength(ticks, pos, beat = TPQ) {
   const out = [];
-  while (ticks >= 60) {
+  while (ticks >= 60 * TK) {
     let pick = null;
     for (const [t, d, dt] of VALUES) {
       if (t > ticks) continue;
@@ -26,7 +28,7 @@ function splitLength(ticks, pos, beat = TPQ) {
       if (pos % Math.min(base, beat) !== 0) continue;
       pick = [t, d, dt]; break;
     }
-    if (!pick) pick = [60, 64, 0];
+    if (!pick) pick = [60 * TK, 64, 0];
     out.push({ d: pick[1], dt: pick[2] }); ticks -= pick[0]; pos += pick[0];
   }
   return out;

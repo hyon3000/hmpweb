@@ -1,20 +1,20 @@
 // Object settings for ScoreEditor (mixin installed by score-editor.mjs): notehead, stem/flag object (duration 2^n, dots, rest, stem, beam,
 // slur, marks), visibility (`hid`, per-head `nd[k].hid`, parts `hx`, measure parts `hv`), measure attributes in ONE undo step, staff groups.
 // Every operation here is a single undoable step. Plain data in, plain data out: no DOM. MIT.
-import { DURATIONS, WHOLE, TPQ, evTicks } from './score-model.mjs?v=220';
-import { parseText, needsQa } from './score-accidentals.mjs?v=220';
-import { midiOf, parsePitch } from './score-model.mjs?v=220';
+import { DURATIONS, WHOLE, TPQ, evTicks } from './score-model.mjs?v=221';
+import { parseText, needsQa } from './score-accidentals.mjs?v=221';
+import { midiOf, parsePitch } from './score-model.mjs?v=221';
 
-export const EXP_MIN = -2, EXP_MAX = 8, DOTS_MAX = 4;
-// n -> note value 1/2^n: n=0 whole, 1 half, 2 quarter ... 8 = 256th; n=-1 breve (double whole), n=-2 longa (four wholes). A maxima (n=-3) has no sign in the
-// engraver or the file format, so the limits are -2..8.
-const EXP_NAMES = { '-2': 'longa (four whole notes)', '-1': 'breve (double whole note)', 0: 'whole note', 1: 'half note', 2: 'quarter note', 3: 'eighth note', 4: '16th note', 5: '32nd note', 6: '64th note', 7: '128th note', 8: '256th note' };
+export const EXP_MIN = -3, EXP_MAX = 12, DOTS_MAX = 4;
+// n -> note value 1/2^n: n=0 whole, 1 half, 2 quarter ... 8 = 256th ... 12 = 4096th; n=-1 breve (double whole), n=-2 longa (four wholes), n=-3 maxima (eight wholes).
+// The limits are -3..12 (score ticks: TPQ 15360, so a 4096th note is 15 ticks).
+const EXP_NAMES = { '-3': 'maxima (eight whole notes)', '-2': 'longa (four whole notes)', '-1': 'breve (double whole note)', 0: 'whole note', 1: 'half note', 2: 'quarter note', 3: 'eighth note', 4: '16th note', 5: '32nd note', 6: '64th note', 7: '128th note', 8: '256th note', 9: '512th note', 10: '1024th note', 11: '2048th note', 12: '4096th note' };
 export const expName = n => EXP_NAMES[n] || null;
 export const expLabel = n => 'n=' + n + ' → ' + (EXP_NAMES[n] || 'not available');
 export function expToDur(n) {
   if (typeof n === 'string' && n.trim() !== '') n = Number(n);
   if (!Number.isInteger(n)) throw new RangeError('Use a whole number from ' + EXP_MIN + ' to ' + EXP_MAX + ' for the note length (n=2 is a quarter note).');
-  if (n < EXP_MIN || n > EXP_MAX) throw new RangeError('Note lengths go from n=' + EXP_MIN + ' (longa) to n=' + EXP_MAX + ' (256th note). A maxima (n=-3) is not available.');
+  if (n < EXP_MIN || n > EXP_MAX) throw new RangeError('Note lengths go from n=' + EXP_MIN + ' (maxima) to n=' + EXP_MAX + ' (4096th note).');
   return 2 ** n;
 }
 export const durToExp = d => { const n = Math.log2(d || 4); return Number.isInteger(n) ? n : null; };
@@ -25,7 +25,7 @@ export function beatsToDur(text) {
   for (const d of DURATIONS) for (let dt = 0; dt <= DOTS_MAX; dt++) if (Math.round(WHOLE / d * (2 - 1 / (1 << dt))) === ticks) return { d, dt };
   throw new RangeError('That length cannot be written as one note. Use a tuplet, or tie two notes together.');
 }
-export const beatsOf = e => { const t = evTicks({ ...e, tp: undefined }) / TPQ; return Number.isInteger(t) ? String(t) : (() => { const q = Math.round(t * 64); const g = (a, b) => b ? g(b, a % b) : a, k = g(q, 64); return (q / k) + '/' + (64 / k); })(); };
+export const beatsOf = e => { const q = evTicks({ ...e, tp: undefined }), g = (a, b) => b ? g(b, a % b) : a, k = g(q, TPQ) || 1; return TPQ / k === 1 ? String(q / k) : (q / k) + '/' + (TPQ / k); };   // exact fraction of a quarter (any n down to 4096th)
 const isNote = e => e && (e.k === 'n' || e.k === 'c');
 const hasDur = e => e && (e.k === 'n' || e.k === 'c' || e.k === 'r');
 const padNd = e => { const nd = Array.isArray(e.nd) ? e.nd : []; while (nd.length < e.p.length) nd.push({}); return nd; };

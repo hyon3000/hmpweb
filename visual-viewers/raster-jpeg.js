@@ -26,7 +26,9 @@ function createReader(file,K){
  const buf=K?K.u8.subarray(K.in,K.in+CH+SAFE*2):new Uint8Array(CH+SAFE*2);
  let base=0,pos=0,len=0,eof=false,bitbuf=0,bitcnt=0,zf=0,eobrun=0,bad=0;
  async function more(){if(pos>0){buf.copyWithin(0,pos,len);base+=pos;len-=pos;pos=0}const at=base+len,want=Math.min(buf.length-len,file.size-at);if(want>0){buf.set(new Uint8Array(await file.slice(at,at+want).arrayBuffer()),len);len+=want}eof=base+len>=file.size}
- async function load(abs,bb=0,bc=0){base=abs;pos=0;len=0;eof=false;bitbuf=bb;bitcnt=bc;zf=0;eobrun=0;bad=0;await more()}
+ async function load(abs,bb=0,bc=0){bitbuf=bb;bitcnt=bc;zf=0;eobrun=0;bad=0;
+  if(len>0&&abs>=base&&abs<base+len){pos=abs-base;return}   // seek inside the current window: same file bytes, no new read
+  base=abs;pos=0;len=0;eof=false;await more()}
  function fill(){while(bitcnt<=24){if(pos<len){const b=buf[pos];if(b===255){const n=pos+1<len?buf[pos+1]:(eof?217:0);if(n===0){pos+=2;bitbuf=(bitbuf<<8)|255;bitcnt+=8;continue}bitbuf<<=8;bitcnt+=8;zf++;continue}pos++;bitbuf=(bitbuf<<8)|b;bitcnt+=8}else{bitbuf<<=8;bitcnt+=8;zf++}}}
  function huff(t){if(bitcnt<16)fill();const e=t.look[(bitbuf>>>(bitcnt-9))&511];if(e){bitcnt-=e>>8;return e&255}
   const p=(bitbuf>>>(bitcnt-16))&65535;for(let l=10;l<=16;l++){const c=p>>>(16-l);if(c<=t.maxcode[l]){bitcnt-=l;return t.syms[t.valptr[l]+c-t.mincode[l]]}}bitcnt-=16;bad++;return 0}
@@ -302,10 +304,16 @@ async function open(file,life,opts={}){
    if(kind==='ov'){const need=Math.min(ov.h,ly1);if(quality!=='preview')while(!ovDone&&ovRows<need)await waitProgress(signal);lv=buildOverview(lx0,lx1,ly0,ly1)}
    else lv=await buildLevel(kind==='f8'?8:1,lx0,lx1,ly0,ly1,signal);
    const L=lv.rgba,LW=lv.w,LH=lv.h;
-   for(let j=j0;j<j1;j++)for(let i=i0;i<i1;i++){let R=0,G=0,B=0,cnt=0,A=0;
-    for(let bb=0;bb<ny;bb++)for(let aa=0;aa<nx;aa++){const ox=x+(i+(aa+.5)/nx)*dx,oy=y+(j+(bb+.5)/ny)*dy,sx=sxa*ox+sxb*oy+sxc,sy=sya*ox+syb*oy+syc;
-     if(sx<0||sy<0||sx>=W||sy>=Hh)continue;let lx=((sx/fx)|0)-lv.x0,ly=((sy/fy)|0)-lv.y0;lx=lx<0?0:lx>=LW?LW-1:lx;ly=ly<0?0:ly>=LH?LH-1:ly;const p=(ly*LW+lx)*4,a=L[p+3];R+=L[p]*a;G+=L[p+1]*a;B+=L[p+2]*a;A+=a;cnt++}
-    const q=(j*cols+i)*4;if(A){out[q]=R/A+.5;out[q+1]=G/A+.5;out[q+2]=B/A+.5}out[q+3]=A/(nx*ny)}
+   // Every orientation maps one output axis to one source axis, so each sub-sample's level column / row offset is computed once
+   // per band (same expressions as per pixel before; -1 = outside the picture). p = (CI[i sample] + CJ[j sample]) * 4.
+   const CI=new Int32Array((i1-i0)*nx),CJ=new Int32Array((j1-j0)*ny),cell=(s,lim,f,o,n,mul)=>{if(s<0||s>=lim)return -1;let v=((s/f)|0)-o;v=v<0?0:v>=n?n-1:v;return v*mul};
+   for(let i=i0;i<i1;i++)for(let aa=0;aa<nx;aa++){const ox=x+(i+(aa+.5)/nx)*dx;CI[(i-i0)*nx+aa]=swap?cell(sya*ox+syc,Hh,fy,lv.y0,LH,LW):cell(sxa*ox+sxc,W,fx,lv.x0,LW,1)}
+   for(let j=j0;j<j1;j++)for(let bb=0;bb<ny;bb++){const oy=y+(j+(bb+.5)/ny)*dy;CJ[(j-j0)*ny+bb]=swap?cell(sxb*oy+sxc,W,fx,lv.x0,LW,1):cell(syb*oy+syc,Hh,fy,lv.y0,LH,LW)}
+   if(nx===1&&ny===1){for(let j=j0;j<j1;j++){const cj=CJ[j-j0];if(cj<0)continue;for(let i=i0;i<i1;i++){const ci=CI[i-i0];if(ci<0)continue;   // one sample: R/A is the level value itself
+     const p=(ci+cj)*4,a=L[p+3],q=(j*cols+i)*4;if(a){out[q]=L[p];out[q+1]=L[p+1];out[q+2]=L[p+2]}out[q+3]=a}}}
+   else for(let j=j0;j<j1;j++){const jb=(j-j0)*ny;for(let i=i0;i<i1;i++){let R=0,G=0,B=0,A=0;const ib=(i-i0)*nx;
+    for(let bb=0;bb<ny;bb++){const cj=CJ[jb+bb];if(cj<0)continue;for(let aa=0;aa<nx;aa++){const ci=CI[ib+aa];if(ci<0)continue;const p=(ci+cj)*4,a=L[p+3];R+=L[p]*a;G+=L[p+1]*a;B+=L[p+2]*a;A+=a}}
+    const q=(j*cols+i)*4;if(A){out[q]=(R/A+.5)|0;out[q+1]=(G/A+.5)|0;out[q+2]=(B/A+.5)|0}out[q+3]=A/(nx*ny)}}
    if((b0/per)%2===1)await yieldNow()}
   return out}
  const info={width:OW,height:OH,format:prog?'Progressive JPEG':'JPEG',compression:'JPEG',warnings,tiled:false,thumbnail:null,colorManaged:false,render,

@@ -136,6 +136,8 @@
                     if(anim){const dispose=gif.mount(anim,container,lifetime,file);return ()=>{outerSignal?.removeEventListener('abort',abort);dispose()};}
                 }
             }catch(e){
+                // An animation opened before gif.mount failed is closed here (frames, prefetched bitmap), not left to the GC.
+                if(anim){const a=anim;anim=null;Promise.resolve().then(()=>a.close?.()).catch(()=>{});}
                 if(outerSignal?.aborted){outerSignal.removeEventListener('abort',abort);lifetime.abort();throw e;}
                 console.warn('Animated WebP player unavailable; showing the first frame:',e);
             }

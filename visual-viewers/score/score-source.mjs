@@ -1,17 +1,17 @@
 // Windowed access to a .hmpscore file: a sparse index (one offset per 64 measures) keeps memory flat for any file size.
-import { BLOCK, parseLine, lineOf, resolveStates, newStreamState, streamStateAt, normalizeStream, cloneJSON } from './score-model.mjs?v=220';
-import { applyFx, startsOf, locate, kfPos } from './score-store.mjs?v=220';
-import { remapMeasure } from './score-staves.mjs?v=220';
+import { BLOCK, parseLine, lineOf, resolveStates, newStreamState, streamStateAt, normalizeStream, cloneJSON, newUpgrader } from './score-model.mjs?v=221';
+import { applyFx, startsOf, locate, kfPos } from './score-store.mjs?v=221';
+import { remapMeasure } from './score-staves.mjs?v=221';
 const CH = 4 * 1024 * 1024;
 const td = new TextDecoder();
 export class FileSource {
-  constructor(file) { this.file = file; this.offs = []; this.count = 0; this.hdr = null; this.staves = []; this.cache = new Map(); this.version = 0; }
+  constructor(file) { this.file = file; this.offs = []; this.count = 0; this.hdr = null; this.staves = []; this.cache = new Map(); this.version = 0; this.up = newUpgrader(); }
   async open(onProgress) {
     const f = this.file, head = td.decode(new Uint8Array(await f.slice(0, Math.min(f.size, 512 * 1024)).arrayBuffer()));
     const lines = head.split('\n');
     for (const ln of lines) {
       const o = parseLine(ln); if (!o) continue;
-      if (o.hmpscore != null) this.hdr = o; else if (o.staff != null && o.m == null) this.staves.push(o); else if (o.m != null) break;
+      if (o.hmpscore != null) this.hdr = this.up(o); else if (o.staff != null && o.m == null) this.staves.push(o); else if (o.m != null) break;   // old files (tpq 960) are scaled to the current resolution as their measures are read
     }
     if (!this.hdr) { const e = new Error('not a score'); e.friendly = true; throw e; }
     if (!this.staves.length) this.staves.push({ staff: 0, name: 'Staff 1', clef: 'g', prog: 0, ch: 0, trans: 0 });
@@ -34,7 +34,7 @@ export class FileSource {
     const a = this.offs[b], e = b + 1 < this.offs.length ? this.offs[b + 1] : this.file.size;
     const txt = td.decode(new Uint8Array(await this.file.slice(a, e).arrayBuffer()));
     const out = [];
-    for (const ln of txt.split('\n')) { const o = parseLine(ln); if (o && o.m != null) { if (!o.v) o.v = this.staves.map(() => [[]]); out.push(o); } }
+    for (const ln of txt.split('\n')) { const o = parseLine(ln); if (o && o.m != null) { this.up(o); if (!o.v) o.v = this.staves.map(() => [[]]); out.push(o); } }
     this.cache.set(b, out); while (this.cache.size > 6) this.cache.delete(this.cache.keys().next().value);
     return out;
   }
@@ -46,7 +46,7 @@ export class FileSource {
         const take = Math.min(n, e - a), txt = td.decode(new Uint8Array(await this.file.slice(a, a + take).arrayBuffer())), nl = txt.indexOf('\n');
         if (nl >= 0 || a + take >= e) { o = parseLine(nl >= 0 ? txt.slice(0, nl) : txt); break; } n *= 4;
       }
-      if (o) { if (!o.v) o.v = this.staves.map(() => [[]]); out.push(o); }
+      if (o) { this.up(o); if (!o.v) o.v = this.staves.map(() => [[]]); out.push(o); }
     }
     return out;
   }
@@ -98,7 +98,7 @@ export class OverlaySource {
     const staves = this.staves, hdr = { ...this.hdr, measures: this.cnt, staves: staves.length, block: BLOCK };
     let buf = ''; const te = new TextEncoder(); void te;
     buf += lineOf(hdr) + '\n'; for (const s of staves) buf += lineOf(s) + '\n';
-    const base = this.base, whole = !!base && !this.xf;
+    const base = this.base, whole = !!base && !this.xf && !(base.up && base.up.factor() !== 1);   // an older-resolution file (tpq 960) is never copied byte for byte: its lines must be rescaled
     // identity prefix / suffix of base pieces
     const ident = (p, st) => !p.ms && p.b === st;
     let pre = 0, tailFrom = this.cnt;

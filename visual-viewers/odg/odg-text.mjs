@@ -1,6 +1,7 @@
 // HMP drawing renderer: text inside drawing shapes (text:p, text:h, text:list, text:span, text:a, text:s, text:tab, text:line-break, fields).
 // Own layout: greedy word wrap, alignment, spacing, bullets and numbers, vertical anchoring. Paints with fillText and reports runs.
 import { len, pct, color, bool } from './odg-style.mjs';
+import { cjkTail } from '../office-region/font-fallback.mjs?v=221';
 const CJK = '\\u2e80-\\u9fff\\uac00-\\ud7af\\uff00-\\uffef\\u3040-\\u30ff';
 const ATOM = new RegExp(`[ \\t]+|[${CJK}]|[^ \\t${CJK}]+`, 'g');
 const FIELDS = new Set(['text:page-number', 'text:page-count', 'text:date', 'text:time', 'text:file-name', 'text:title', 'text:subject', 'text:author-name', 'text:initial-creator', 'text:creator', 'text:description', 'text:keywords', 'text:placeholder', 'text:variable-set', 'text:variable-get', 'text:user-defined', 'text:sender-firstname', 'text:modification-date', 'text:creation-date', 'text:print-date', 'text:page-continuation', 'text:chapter', 'text:word-count', 'text:character-count', 'text:paragraph-count', 'text:text-input', 'text:expression', 'text:sequence', 'text:reference-ref', 'text:bookmark-ref', 'text:meta-field', 'text:meta', 'text:ruby-base', 'text:user-field-get', 'text:database-display', 'text:dde-connection', 'text:script', 'text:measure', 'text:presentation-footer', 'text:presentation-header', 'text:presentation-date-time']);
@@ -17,7 +18,7 @@ export function fontInfo(styles, tp, defSize = 18 * 96 / 72) {
   let pos = tp['style:text-position'], sup = 0;
   if (pos) { const m = /^(super|sub|[-+]?\d+)%?\s*(\d+)?%?/.exec(pos); if (m) { sup = m[1] === 'super' ? 33 : m[1] === 'sub' ? -33 : parseFloat(m[1]); size *= m[2] ? parseFloat(m[2]) / 100 : 0.58; } }
   const bold = /^(bold|[6-9]00)$/.test(tp['fo:font-weight'] || ''), italic = /^(italic|oblique)$/.test(tp['fo:font-style'] || '');
-  const fam = styles.fontCss(tp['style:font-name'] || tp['style:font-name-asian'], null, tp['fo:font-family']) + ', "Noto Sans CJK KR", "Noto Sans CJK SC", "Malgun Gothic", "Apple SD Gothic Neo"';
+  const fam = styles.fontCss(tp['style:font-name'] || tp['style:font-name-asian'], null, tp['fo:font-family']) + ', ' + cjkTail('sans-serif');
   const ul = tp['style:text-underline-style'] && tp['style:text-underline-style'] !== 'none', st = tp['style:text-line-through-style'] && tp['style:text-line-through-style'] !== 'none';
   r = { size: Math.max(1, Math.min(2000, size)), font: `${italic ? 'italic ' : ''}${bold ? 'bold ' : ''}${tp['fo:font-variant'] === 'small-caps' ? 'small-caps ' : ''}${Math.max(1, Math.min(2000, size)).toFixed(2)}px ${fam}`, family: fam, color: color(tp['fo:color'], '#000000'), ul: !!ul, st: !!st, ulColor: color(tp['style:text-underline-color']), sup, bg: color(tp['fo:background-color']), tt: tp['fo:text-transform'] || '', ls: len(tp['fo:letter-spacing'], 0), bold, italic };
   if (fcache.size > 3000) fcache.clear();
@@ -135,7 +136,8 @@ export function layout(ctx, paras, width, opts = {}) {
     const newLine = () => { line = { atoms: [], x0: left + (firstLine ? indent0 : 0), w: 0, asc: 0, desc: 0, align, last: false, h: 0, para: p, lhS, avail }; x = 0; firstLine = false; lines.push(line); return line; };
     const tabW = len('1.25cm');
     newLine();
-    for (const a of atoms) {
+    for (let ai = 0; ai < atoms.length; ai++) {
+      const a = atoms[ai];
       if (a.br) { line.atoms.push(a); line.last = true; const ref = a.fi; line.h = Math.max(line.h, ref.size); newLine(); continue; }
       if (a.tab) { const nx = (Math.floor((x + line.x0 - left) / tabW) + 1) * tabW - (line.x0 - left); a.w = Math.max(1, nx - x); line.atoms.push(a); x += a.w; continue; }
       if (a.lab) { a.w = measure(ctx, a.fi.font, a.t) + a.fi.size * 0.4; line.atoms.push(a); a.labelPos = true; continue; }
@@ -147,7 +149,7 @@ export function layout(ctx, paras, width, opts = {}) {
       if (wrap && a.w > Math.max(10, avail - (line.x0 - left)) && !a.sp && a.t.length > 1) { // break very long words
         let s = a.t, k = s.length; const lim = Math.max(10, avail - (line.x0 - left)) - x;
         while (k > 1 && measure(ctx, a.fi.font, s.slice(0, k)) > Math.max(lim, 10)) k = Math.max(1, Math.floor(k * 0.7));
-        if (k < s.length) { const head = { ...a, t: s.slice(0, k), w: measure(ctx, a.fi.font, s.slice(0, k)) }; line.atoms.push(head); newLine(); x = 0; const rest = { ...a, t: s.slice(k), w: measure(ctx, a.fi.font, s.slice(k)) }; atoms.push(rest); continue; }
+        if (k < s.length) { const head = { ...a, t: s.slice(0, k), w: measure(ctx, a.fi.font, s.slice(0, k)) }; line.atoms.push(head); newLine(); x = 0; const rest = { ...a, t: s.slice(k), w: measure(ctx, a.fi.font, s.slice(k)) }; atoms.splice(ai + 1, 0, rest); continue; } // the rest of a broken word stays in place, before the following words
       }
       line.atoms.push(a); x += a.w;
     }

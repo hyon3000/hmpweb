@@ -15,7 +15,6 @@ const fsp = fs.promises;
 const os = require('os');
 const path = require('path');
 const zlib = require('zlib');
-const vm = require('vm');
 const { pathToFileURL } = require('url');
 const { StringDecoder } = require('string_decoder');
 
@@ -41,7 +40,7 @@ function realOrSelf(p) { try { return fs.realpathSync(p); } catch { return p; } 
 function insideRoots(p) {
   if (!config.roots) return true;
   const real = realOrSelf(p);
-  return config.roots.some(r => real === r || real.startsWith(r + path.sep));
+  return config.roots.some(r => real === r || real.startsWith(r.endsWith(path.sep) ? r : r + path.sep)); // a drive/filesystem root already ends with the separator
 }
 function inPath(p) {
   if (typeof p !== 'string' || !p) fail('A file path is required.', 'Pass the path of an existing file.');
@@ -74,9 +73,10 @@ async function repoModule(rel) {
 let dspCache = null;
 function dsp() {
   if (dspCache) return dspCache;
-  const c = { console, Math, Float32Array, Float64Array, Uint32Array, Int32Array, Uint8Array, Uint16Array, Map, Set, Promise, setTimeout, TextEncoder, TextDecoder, Array, Object, Number, JSON, String, Date, Symbol, Error, BigInt, DataView, ArrayBuffer };
-  c.self = c.globalThis = c; vm.createContext(c);
-  for (const f of ['hmp-eq-math.js', 'hmp-curve-eval.js', 'hmp-audio-dsp.js']) vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), c, { filename: f });
+  // The DSP scripts are classic browser scripts (they only need `self`/`globalThis`). They run through new Function in this realm: inside a vm context every global lookup
+  // (Math, Float32Array, ...) goes through the context's interceptors, which measured 2.7x slower for the effects and 7x slower for the PCM quantiser.
+  const c = {};
+  for (const f of ['hmp-eq-math.js', 'hmp-curve-eval.js', 'hmp-fft.js', 'hmp-audio-dsp.js']) new Function('self', 'globalThis', fs.readFileSync(path.join(ROOT, f), 'utf8') + '\n//# sourceURL=' + f)(c, c);
   return (dspCache = c.HmpAudioDsp);
 }
 let polyfilled = false;
@@ -472,13 +472,12 @@ class WavOut {
   }
   close() {
     const dataLen = this.frames * this.ch * this.bits / 8; if (dataLen > 0xfffffff0) { fs.closeSync(this.fd); fail('The output would be larger than the 4 GB WAV limit.', 'Process a shorter file.'); }
-    const h = Buffer.alloc(44); h.write('RIFF', 0); h.writeUInt32LE(36 + dataLen, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(this.float ? 3 : 1, 20); h.writeUInt16LE(this.ch, 22); h.writeUInt32LE(this.sr, 24);
-    h.writeUInt32LE(this.sr * this.ch * this.bits / 8, 28); h.writeUInt16LE(this.ch * this.bits / 8, 32); h.writeUInt16LE(this.bits, 34); h.write('data', 36); h.writeUInt32LE(dataLen, 40);
+    require('./hmp-wav-header.js'); const h = Buffer.from(globalThis.HmpWavHeader.make({ dataBytes: dataLen, rate: this.sr, channels: this.ch, bits: this.bits, float: this.float }));   // hmp-wav-header.js
     fs.writeSync(this.fd, h, 0, 44, 0); fs.closeSync(this.fd);
   }
   abort() { try { fs.closeSync(this.fd); } catch { } }
 }
-const toDb = (v) => v > 1e-9 ? +(20 * Math.log10(v)).toFixed(2) : -180;
+const toDb = (v) => v > 1e-9 ? +dsp().lin2db(v).toFixed(2) : -180;
 async function audioHeaderInfo(abs, format, size) {
   const h = await readHead(abs, 1 << 16);
   if (format === 'flac') {
@@ -587,7 +586,15 @@ async function* fileLines(abs) {
   try { for await (const l of rl) if (l.trim()) yield l; } finally { rl.close(); }
 }
 async function* scoreLines(abs, size, s) {
-  if (s.format === 'hmpscore') { yield* fileLines(abs); return; }
+  if (s.format === 'hmpscore') {   // older files (header tpq 960 or none) are scaled to the current tick resolution as they stream by
+    const S = await repoModule('visual-viewers/score/score-model.mjs'), up = S.newUpgrader(); let first = true;
+    for await (const l of fileLines(abs)) {
+      if (!first && up.factor() === 1) { yield l; continue; }
+      let o; try { o = JSON.parse(l); } catch { yield l; continue; }
+      if (first) first = false; yield JSON.stringify(up(o));
+    }
+    return;
+  }
   if (s.kind === 'midi') {
     const bytes = await readWhole(abs, size, 'MIDI import'), M = await repoModule('visual-viewers/score/score-midi-import.mjs');
     let sc; try { sc = M.midiToScore(new Uint8Array(bytes), path.basename(abs)); } catch (e) { fail('This MIDI file could not be read.', 'It may be damaged.'); }
@@ -786,7 +793,7 @@ async function applyOps(sc, ops) {
             if (o.shape === 'normal') delete t.hd; else t.hd = o.shape;
           } else {
             if (!(e.k === 'n' || e.k === 'c' || e.k === 'r')) fail('Only notes, chords and rests have a duration.', 'Use index of a note, chord or rest.');
-            if (o.n !== undefined) { if (!Number.isInteger(o.n) || o.n < -2 || o.n > 8) fail('n must be a whole number from -2 (longa) to 8 (256th); the note value is 1/2^n (n=2 quarter, n=-1 breve).', 'A maxima (n=-3) is not available.'); e.d = 2 ** o.n; }
+            if (o.n !== undefined) { if (!Number.isInteger(o.n) || o.n < -3 || o.n > 12) fail('n must be a whole number from -3 (maxima) to 12 (4096th); the note value is 1/2^n (n=2 quarter, n=-1 breve, n=-2 longa).', 'Examples: 0 whole, 2 quarter, 3 eighth, 8 256th.'); e.d = 2 ** o.n; }
             if (o.dots !== undefined) { if (!Number.isInteger(o.dots) || o.dots < 0 || o.dots > 4) fail('dots must be 0 to 4.', 'Use 0 for none.'); if (o.dots) e.dt = o.dots; else delete e.dt; }
             delete e.full;
           }
@@ -806,7 +813,7 @@ async function applyOps(sc, ops) {
           if (o.op === 'restoreMeasures') { const bad = !Array.isArray(o.list) || o.list.some(x => !Array.isArray(x) || x.length !== 2 || !Number.isInteger(x[0]) || x[0] < 0 || x[0] >= sc.measures.length || !x[1] || typeof x[1] !== 'object' || Array.isArray(x[1]) || Object.prototype.hasOwnProperty.call(x[1], '__proto__') || JSON.stringify(x[1]).includes('"__proto__"')); if (bad) fail('restoreMeasures needs list: [[measureIndex, measureObject], ...] with valid measure numbers.', 'Use the "undo" list that score-edit returned.'); for (const [i, m] of o.list) sc.measures[i] = m; if (o.mode !== undefined) { if (o.mode === 'manual') sc.hdr.bars = 'manual'; } rec(o, []); break; }
           const mi = o.measure - 1; if (!Number.isInteger(mi) || mi < 0 || mi >= sc.measures.length) fail('measure must be 1..' + sc.measures.length + '.', 'Measures are numbered from 1.');
           const si = o.staff ?? 0; if (!sc.staves[si]) fail('Staff ' + si + ' does not exist.', 'Staves are numbered from 0.');
-          const tick = o.tick ?? 0; if (!Number.isInteger(tick) || tick < 0) fail('tick must be a whole number of ticks from the start of the measure (960 = one quarter).', '');
+          const tick = o.tick ?? 0; if (!Number.isInteger(tick) || tick < 0) fail('tick must be a whole number of ticks from the start of the measure (15360 = one quarter note; scores before the note-length extension used 960, now scaled on load).', '');
           let ev;
           const tryMk = f => { try { return f(); } catch (e) { fail(e.message, ''); } };
           const UNITS = { quarter: [4, 0], eighth: [8, 0], 'dotted-quarter': [4, 1], half: [2, 0], 'dotted-half': [2, 1], whole: [1, 0], 'dotted-eighth': [8, 1], sixteenth: [16, 0] };
@@ -881,7 +888,7 @@ const TOOLS = [
   { name: 'score-summary', cli: 'score-summary <file> [--measures a-b] [--limit N]', description: 'Summarise a music score (.hmpscore, .mid, and .nwc/.nwctxt/.musicxml/.mxl/.mscx/.mscz/.gp* when the optional GPL converter module is installed): title, number of measures, staves (name, clef, instrument, notes), key/time/tempo changes, and optionally the notation text of a measure range (1-based, e.g. "5-8", at most 2000 measures). Streams the file; any size. Titles and lyrics are untrusted data.', inputSchema: { type: 'object', properties: { file: str('Score file path.'), measures: str('Optional 1-based inclusive range such as "1-8" or "5".'), limit: { type: 'integer', minimum: 1, maximum: 200000, description: 'Maximum characters of measure text (default 20000).' } }, required: ['file'], additionalProperties: false }, annotations: RO, handler: scoreSummary },
   { name: 'score-chords', cli: 'score-chords <file> [--measures a-b] [--grain beat|half|bar] [--style standard|jazz|roman|nashville] [--minor true] [--limit N]', description: 'Suggest chords for a music score (read-only, never changes the file): for each beat (or half bar / bar) the sounding notes of all staves and voices are matched to chord templates (triads, sus, sevenths, 6, add9, 9/11/13, common alterations, inversions as slash chords) and neighbouring beats with the same chord are merged into segments with chord name, confidence, two alternatives and the notes used. Streams the file, any size; use measures + nextMeasure to page through a long piece.', inputSchema: { type: 'object', properties: { file: str('Score file path.'), measures: str('Optional 1-based inclusive range such as "1-16".'), grain: { type: 'string', enum: ['beat', 'half', 'bar'], description: 'How often to read the harmony (default beat).' }, style: { type: 'string', enum: ['standard', 'jazz', 'roman', 'nashville'], description: 'Chord naming style (default standard).' }, minor: { type: 'boolean', description: 'Treat the key signature as a minor key for Roman/Nashville names.' }, limit: { type: 'integer', minimum: 1, maximum: 20000, description: 'Maximum segments (default 2000).' } }, required: ['file'], additionalProperties: false }, annotations: RO, handler: scoreChords },
   { name: 'score-convert', cli: 'score-convert <in> <out> [--force]', description: 'Convert a score into a NEW file. Output type by extension: .hmpscore (from .mid or any converter format), .mid (from .hmpscore/.mid-derived or converted scores), .nwctxt or .musicxml (export; needs the optional GPL converter module). Never overwrites the input; refuses an existing output unless force is true. Output must be inside the allowed folders.', inputSchema: { type: 'object', properties: { input: str('Score file to read.'), output: str('NEW file path to write (extension selects the format).'), force: { type: 'boolean', description: 'Allow replacing an existing output file (never the input).' } }, required: ['input', 'output'], additionalProperties: false }, annotations: WR, handler: scoreConvert },
-  { name: 'score-edit', cli: 'score-edit <in> <out> --ops ops.json [--force]', description: 'Apply a list of validated edit operations to a score and write the result as a NEW .hmpscore (input up to 32 MB; .mid/other formats are converted first). Ops: {op:"addNote",measure,staff,voice?,index?,pitch:"C4"|pitches:[..],d:4,dt?,tie?,lyric?}, addRest, {op:"deleteNote",measure,staff,voice?,index}, {op:"addStaff",at?,name?,clef?,prog?,ch?}, {op:"deleteStaff",staff}, hideStaff/unhideStaff {staff}, hideEvent/unhideEvent {measure,staff,voice?,index,silent?}, setVisible {measure,staff,voice?,index,visible:bool,silent?}, setNoteShape {measure,staff,voice?,index,head?,shape:normal|x|none|diamond...}, setDuration {measure,staff,voice?,index,n?:-2..8 (note value 1/2^n; 2 = quarter, -1 = breve),dots?:0-4}; user controls at any tick of a measure (960 = a quarter; snapped to a note boundary): setTempo {measure,staff?,tick?,bpm 0.1-1000,unit?:quarter|eighth|dotted-quarter|half|dotted-half|whole|dotted-eighth|sixteenth,to?,length?,text?}, setTimeSignature {measure,tick?,time:"3+2+3/8" or beats,additive?,beatType,symbol?:c|cut|none}, setKeySignature {measure,tick?,fifths | alters:[7 quarter-tone numbers for C..B, e.g. F# Bb and E half flat = [0,0,-1,2,0,0,-2]],cancel?}, addBarline {measure,tick?,style:single|double|final|repstart|repend|repboth,times?:2-9,thisStaffOnly?}, addPitchBend {measure,tick?,cents|raw,range?:1-48,to?,length?}, addVolta {measure,tick?,length,text?:"1.",closed?}, addNavigation {measure,tick?,mark:dc|ds|dcalfine|dsalfine|dcalcoda|dsalcoda|tocoda|coda|segno|fine,text?}, setBarlineMode {mode:manual|automatic}. Measures are numbered from 1, staves/voices/indexes from 0. Nothing is written if any op is invalid. The result lists the applied ops and an "undo" list you can feed back as ops.', inputSchema: { type: 'object', properties: { input: str('Score to edit.'), output: str('NEW .hmpscore path.'), ops: { description: 'List of operation objects, or the path of a JSON file holding that list.', oneOf: [{ type: 'array', items: { type: 'object', properties: { op: { type: 'string', enum: ['addNote', 'addRest', 'deleteNote', 'addStaff', 'deleteStaff', 'hideStaff', 'unhideStaff', 'hideEvent', 'unhideEvent', 'insertEvent', 'restoreStaff', 'setStaffVis', 'setHid', 'setVisible', 'setNoteShape', 'setDuration', 'replaceEvent', 'setTempo', 'setTimeSignature', 'setKeySignature', 'addBarline', 'addPitchBend', 'addVolta', 'addNavigation', 'setBarlineMode', 'restoreMeasures'] } }, required: ['op'] }, minItems: 1, maxItems: 10000 }, { type: 'string' }] }, force: { type: 'boolean', description: 'Allow replacing an existing output file (never the input).' } }, required: ['input', 'output', 'ops'], additionalProperties: false }, annotations: WR, handler: scoreEdit },
+  { name: 'score-edit', cli: 'score-edit <in> <out> --ops ops.json [--force]', description: 'Apply a list of validated edit operations to a score and write the result as a NEW .hmpscore (input up to 32 MB; .mid/other formats are converted first). Ops: {op:"addNote",measure,staff,voice?,index?,pitch:"C4"|pitches:[..],d:4,dt?,tie?,lyric?}, addRest, {op:"deleteNote",measure,staff,voice?,index}, {op:"addStaff",at?,name?,clef?,prog?,ch?}, {op:"deleteStaff",staff}, hideStaff/unhideStaff {staff}, hideEvent/unhideEvent {measure,staff,voice?,index,silent?}, setVisible {measure,staff,voice?,index,visible:bool,silent?}, setNoteShape {measure,staff,voice?,index,head?,shape:normal|x|none|diamond...}, setDuration {measure,staff,voice?,index,n?:-3..12 (note value 1/2^n; 2 = quarter, -1 = breve, -3 = maxima, 12 = 4096th),dots?:0-4}; user controls at any tick of a measure (15360 = a quarter; snapped to a note boundary): setTempo {measure,staff?,tick?,bpm 0.1-1000,unit?:quarter|eighth|dotted-quarter|half|dotted-half|whole|dotted-eighth|sixteenth,to?,length?,text?}, setTimeSignature {measure,tick?,time:"3+2+3/8" or beats,additive?,beatType,symbol?:c|cut|none}, setKeySignature {measure,tick?,fifths | alters:[7 quarter-tone numbers for C..B, e.g. F# Bb and E half flat = [0,0,-1,2,0,0,-2]],cancel?}, addBarline {measure,tick?,style:single|double|final|repstart|repend|repboth,times?:2-9,thisStaffOnly?}, addPitchBend {measure,tick?,cents|raw,range?:1-48,to?,length?}, addVolta {measure,tick?,length,text?:"1.",closed?}, addNavigation {measure,tick?,mark:dc|ds|dcalfine|dsalfine|dcalcoda|dsalcoda|tocoda|coda|segno|fine,text?}, setBarlineMode {mode:manual|automatic}. Measures are numbered from 1, staves/voices/indexes from 0. Nothing is written if any op is invalid. The result lists the applied ops and an "undo" list you can feed back as ops.', inputSchema: { type: 'object', properties: { input: str('Score to edit.'), output: str('NEW .hmpscore path.'), ops: { description: 'List of operation objects, or the path of a JSON file holding that list.', oneOf: [{ type: 'array', items: { type: 'object', properties: { op: { type: 'string', enum: ['addNote', 'addRest', 'deleteNote', 'addStaff', 'deleteStaff', 'hideStaff', 'unhideStaff', 'hideEvent', 'unhideEvent', 'insertEvent', 'restoreStaff', 'setStaffVis', 'setHid', 'setVisible', 'setNoteShape', 'setDuration', 'replaceEvent', 'setTempo', 'setTimeSignature', 'setKeySignature', 'addBarline', 'addPitchBend', 'addVolta', 'addNavigation', 'setBarlineMode', 'restoreMeasures'] } }, required: ['op'] }, minItems: 1, maxItems: 10000 }, { type: 'string' }] }, force: { type: 'boolean', description: 'Allow replacing an existing output file (never the input).' } }, required: ['input', 'output', 'ops'], additionalProperties: false }, annotations: WR, handler: scoreEdit },
   { name: 'audio-info', cli: 'audio-info <file> [--windowSeconds N]', description: 'Audio facts: duration, sample rate, channels, bit depth and peak/RMS in dB per time window (at most 600 windows) for WAV (PCM 8/16/24/32, float). MP3 and FLAC: header facts only (decoding them needs FFmpeg, which is not used headlessly; the result says so). Streams the file; memory flat.', inputSchema: { type: 'object', properties: { file: str('Audio file path.'), windowSeconds: { type: 'number', minimum: 0.01, maximum: 3600, description: 'Window length in seconds (default: automatic, at least 1).' } }, required: ['file'], additionalProperties: false }, annotations: RO, handler: audioInfo },
   { name: 'audio-effect', cli: 'audio-effect <in.wav> <out.wav> --effect id --params \'{"db":3}\' [--force]', description: 'Apply one effect from the app\'s DSP library (hmp-audio-dsp.js) to a WAV and write a NEW WAV (same bit depth; 8-bit becomes 16-bit). Streams in chunks with carried filter/echo state, so memory stays flat for any length. Use list-effects for ids and parameters; only effects marked streamable:true work. Curve parameters take [{x:0..1,y:value}] (time curves); eq takes [{x:0..1 log 20Hz-20kHz,db:-24..24}]. Echo/reverb add their tail after the end. Never overwrites the input.', inputSchema: { type: 'object', properties: { input: str('Input .wav path.'), output: str('NEW .wav path.'), effect: str('Effect id, e.g. amplify, eq, reverb, filter.'), params: { type: 'object', description: 'Parameter values by id (see list-effects). Omitted ones use defaults.' }, force: { type: 'boolean', description: 'Allow replacing an existing output file (never the input).' } }, required: ['input', 'output', 'effect'], additionalProperties: false }, annotations: WR, handler: audioEffect },
   { name: 'list-effects', cli: 'list-effects', description: 'List every audio effect of the DSP library with its parameters (id, type, range, default, options) and whether audio-effect can run it headlessly (streamable).', inputSchema: { type: 'object', properties: {}, additionalProperties: false }, annotations: RO, handler: listEffects },

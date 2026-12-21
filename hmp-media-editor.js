@@ -1,3 +1,5 @@
+/* promotion safety: a page that does not list hmp-wav-header.js yet (older index.html) still gets it while the parser is running */
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpWavHeader)document.write('<script src="hmp-wav-header.js?v=221"><\/script>');
 /* Local browser media editor for HMP. */
 (() => {
   'use strict';
@@ -151,19 +153,7 @@
     }
   }
 
-  function wavHeader(frames) {
-    const bytes = frames * 4;
-    const header = new Uint8Array(44);
-    const view = new DataView(header.buffer);
-    for (const [index, text] of [[0, 'RIFF'], [8, 'WAVEfmt '], [36, 'data']]) {
-      header.set(new TextEncoder().encode(text), index);
-    }
-    for (const [offset, value] of [[4, bytes + 36], [16, 16], [24, RATE], [28, RATE * 4], [40, bytes]]) {
-      view.setUint32(offset, value, true);
-    }
-    for (const [offset, value] of [[20, 1], [22, 2], [32, 4], [34, 16]]) view.setUint16(offset, value, true);
-    return header;
-  }
+  const wavHeader = frames => globalThis.HmpWavHeader.make({ frames, rate: RATE, channels: 2 });   // hmp-wav-header.js
 
   function pcm16(buffer, offset = 0) {
     const bytes = new Uint8Array((buffer.length - offset) * 4);
@@ -4178,7 +4168,7 @@
     // ---- Level meters (peak + RMS in dBFS, clip indicator) ----
     const METER_MIN = -60, meterBuf = new Float32Array(2048);
     const meterState = { clipped: false, last: null, hold: new Map() };
-    const dbFs = x => x > 1e-7 ? 20 * Math.log10(x) : -Infinity;
+    const dbFs = x => globalThis.HmpAudioDsp.lin2db(x, 1e-7);   // hmp-audio-dsp.js: the one amplitude -> dB
     function readLevel(analyser) {
       analyser.getFloatTimeDomainData(meterBuf);
       let peak = 0, sum = 0;

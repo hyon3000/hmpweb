@@ -21,7 +21,7 @@ const findRoot = () => {
 };
 // An AppImage cannot use the kernel sandbox helper (not setuid inside the image); the shell only loads its own local server.
 if (process.platform === 'linux' && process.env.APPIMAGE) app.commandLine.appendSwitch('no-sandbox');
-const ROOT = path.resolve(findRoot());
+const ROOT = (() => { const r = path.resolve(findRoot()); try { return fs.realpathSync(r); } catch { return r; } })();
 const PAGE = process.env.HMP_PAGE || 'index.html';
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.onnx': 'application/octet-stream', '.bin': 'application/octet-stream', '.txt': 'text/plain; charset=utf-8', '.sf2': 'application/octet-stream' };
 const HIDDEN = new Set(['.git', 'node_modules', 'native', 'dist']);
@@ -31,6 +31,11 @@ const windows = new Set();
 
 function mimeOf(p) { return MIME[path.extname(p).toLowerCase()] || 'application/octet-stream'; }
 
+// Same as hmp-launcher.py: these two scripts must reach the page with LF line ends (a CRLF checkout breaks them).
+const needsLF = route => route === '/ffmpeg/ffmpeg-core.js' || (route.startsWith('/ort/') && route.endsWith('.mjs'));
+// True when `file` (already a real path) is `base` or lies inside it.
+const insideOf = (base, file) => { const r = path.relative(base, file); return r === '' || (!r.startsWith('..') && !path.isAbsolute(r)); };
+
 function sendFile(req, res, file, extra = {}) {
   let st; try { st = fs.statSync(file); } catch { res.writeHead(404); return res.end(); }
   if (!st.isFile()) { res.writeHead(404); return res.end(); }
@@ -39,6 +44,12 @@ function sendFile(req, res, file, extra = {}) {
     'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'credentialless', 'Cross-Origin-Resource-Policy': 'same-origin',
     'X-Content-Type-Options': 'nosniff', ...(extra.headers || {})
   };
+  if (extra.lf) {                                    // small script, sent whole with CRLF -> LF (no byte ranges, like the launcher)
+    let data; try { data = Buffer.from(fs.readFileSync(file, 'latin1').replace(/\r\n/g, '\n'), 'latin1'); } catch { res.writeHead(404); return res.end(); }
+    headers['Accept-Ranges'] = 'none'; headers['Content-Length'] = data.length;
+    res.writeHead(200, headers);
+    return res.end(req.method === 'HEAD' ? undefined : data);
+  }
   let start = 0, end = st.size - 1, code = 200;
   const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
   if (m && (m[1] || m[2])) {
@@ -67,9 +78,12 @@ function startServer() {
       }
       const parts = route.split('/').filter(Boolean);
       if (parts.some(p => HIDDEN.has(p) || (p.startsWith('.') && p !== '.'))) { res.writeHead(404); return res.end(); }
-      const file = route === '/' ? path.join(ROOT, PAGE) : path.join(ROOT, ...parts);
-      if (path.relative(ROOT, file).startsWith('..')) { res.writeHead(404); return res.end(); }
-      sendFile(req, res, file);
+      const asked = route === '/' ? path.join(ROOT, PAGE) : path.join(ROOT, ...parts);
+      if (!insideOf(ROOT, asked)) { res.writeHead(404); return res.end(); }
+      // Symlinks are followed (like hmp-launcher.py), but the real target must still lie inside the HMP folder.
+      let file; try { file = fs.realpathSync(asked); } catch { res.writeHead(404); return res.end(); }
+      if (!insideOf(ROOT, file)) { res.writeHead(404); return res.end(); }
+      sendFile(req, res, file, { lf: needsLF(route) });
     });
     server.listen(0, '127.0.0.1', () => { port = server.address().port; host = '127.0.0.1:' + port; resolve(); });
   });
@@ -104,7 +118,8 @@ ipcMain.on('hmp:base', e => { e.returnValue = 'http://' + host; });
 ipcMain.on('hmp:token', (e, p) => {
   let ok = false; try { ok = fs.statSync(p).isFile(); } catch {}
   if (!ok) { e.returnValue = ''; return; }
-  const t = crypto.randomBytes(16).toString('hex'); tokens.set(t, path.resolve(p)); e.returnValue = t;
+  let real = path.resolve(p); try { real = fs.realpathSync(real); } catch {}
+  const t = crypto.randomBytes(16).toString('hex'); tokens.set(t, real); e.returnValue = t;
 });
 ipcMain.on('hmp:initial', e => {
   const w = BrowserWindow.fromWebContents(e.sender);

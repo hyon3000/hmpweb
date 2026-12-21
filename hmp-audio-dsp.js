@@ -1,3 +1,5 @@
+/* promotion safety: a page that does not list hmp-fft.js yet (older index.html) still gets it while the parser is running */
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpFft)document.write('<script src="hmp-fft.js?v=221"><\/script>');
 /* HMP audio DSP library: pure functions on arrays of Float32Array (one per channel).
  * Loaded by the audio editor worker (importScripts) and by the audio editor panel (for effect metadata).
  * Every effect: EFFECTS[id] = { name, group, desc, params:[...], run: async (chs, sr, p, ctx) }.
@@ -11,38 +13,20 @@
   const TAU = Math.PI * 2;
   const dbToLin = d => Math.pow(10, d / 20);
   const linToDb = x => 20 * Math.log10(Math.max(x, 1e-12));
+  // Amplitude -> dB with the clamp chosen by the caller: values <= min give `below` (default -Infinity). lin2db(x) = plain 20 log10 (0 -> -Infinity); the callers' former one-liners all map onto it.
+  // The one time label: [h:]m:ss[.fff]. Rounds as a whole (59.9996 s -> 1:00.000, never 0:60.000); negative / non-finite -> 0.
+  // o.hours = false folds hours into minutes; o.padMinutes = always two-digit minutes (mm:ss).
+  const formatClock = (seconds, decimals = 3, o = {}) => {
+    const unit = 10 ** decimals, t = Number.isFinite(seconds) && seconds > 0 ? Math.round(seconds * unit) : 0, whole = Math.floor(t / unit), frac = t % unit;
+    const hours = o.hours !== false, h = hours ? Math.floor(whole / 3600) : 0, m = hours ? Math.floor(whole / 60) % 60 : Math.floor(whole / 60), s = whole % 60;
+    return (h ? h + ':' + String(m).padStart(2, '0') : o.padMinutes ? String(m).padStart(2, '0') : String(m)) + ':' + String(s).padStart(2, '0') + (decimals ? '.' + String(frac).padStart(decimals, '0') : '');
+  };
+  const lin2db = (x, min = 0, below = -Infinity) => x > min ? 20 * Math.log10(x) : below;
   const clamp = (x, a, b) => x < a ? a : x > b ? b : x;
   const SLICE = 1 << 16;
 
   // ---------------------------------------------------------------- FFT
-  const fftCache = new Map();
-  function fftTables(n) {
-    let t = fftCache.get(n);
-    if (t) return t;
-    const cos = new Float64Array(n / 2), sin = new Float64Array(n / 2), rev = new Uint32Array(n);
-    for (let i = 0; i < n / 2; i++) { cos[i] = Math.cos(TAU * i / n); sin[i] = Math.sin(TAU * i / n); }
-    const bits = Math.log2(n) | 0;
-    for (let i = 0; i < n; i++) { let r = 0, x = i; for (let b = 0; b < bits; b++) { r = (r << 1) | (x & 1); x >>= 1; } rev[i] = r; }
-    t = { cos, sin, rev };
-    fftCache.set(n, t);
-    return t;
-  }
-  // In-place complex FFT (inverse = true gives the unscaled inverse transform).
-  function fft(re, im, inverse) {
-    const n = re.length, { cos, sin, rev } = fftTables(n);
-    for (let i = 0; i < n; i++) { const j = rev[i]; if (j > i) { let t = re[i]; re[i] = re[j]; re[j] = t; t = im[i]; im[i] = im[j]; im[j] = t; } }
-    const s = inverse ? 1 : -1;
-    for (let size = 2; size <= n; size <<= 1) {
-      const half = size >> 1, step = n / size;
-      for (let i = 0; i < n; i += size) {
-        for (let j = 0, k = 0; j < half; j++, k += step) {
-          const wr = cos[k], wi = s * sin[k], a = i + j, b = a + half;
-          const tr = re[b] * wr - im[b] * wi, ti = re[b] * wi + im[b] * wr;
-          re[b] = re[a] - tr; im[b] = im[a] - ti; re[a] += tr; im[a] += ti;
-        }
-      }
-    }
-  }
+  const fft = (re, im, inverse) => g.HmpFft.fft(re, im, inverse);   // the one FFT: hmp-fft.js (looked up per call, so a late-loaded script works too)
   const hannWindow = n => Float64Array.from({ length: n }, (_, i) => 0.5 - 0.5 * Math.cos(TAU * (i + 0.5) / n));
   const sqrtHann = n => Float64Array.from({ length: n }, (_, i) => Math.sin(Math.PI * (i + 0.5) / n));
 
@@ -224,6 +208,24 @@
     }
     if (shaped && ns) { ns.e1 = e1; ns.e2 = e2; }
     return out;
+  }
+
+  // Interleave + quantise one chunk of channels (x[c] = Float32Array of m samples) into WAV sample bytes (8 / 16 / 24-bit PCM or 32-bit float, little endian).
+  // The one packing routine of the WAV writers (audio editor save, long-file export). ns[c] = per-channel noise-shaping state (see quantize).
+  const LE = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
+  function packPcm(x, m, bits, dither, rand, ns) {
+    const nc = x.length, bps = bits / 8, buf = new ArrayBuffer(m * nc * bps), float = bits === 32;
+    const f32 = float && LE ? new Float32Array(buf) : null, i16 = bits === 16 && LE ? new Int16Array(buf) : null, u8 = new Uint8Array(buf), v = f32 || i16 ? null : new DataView(buf);
+    for (let c = 0; c < nc; c++) {
+      const xc = x[c];
+      if (float) { if (f32) for (let i = 0, o = c; i < m; i++, o += nc) f32[o] = xc[i]; else for (let i = 0; i < m; i++) v.setFloat32((i * nc + c) * 4, xc[i], true); continue; }
+      const q = quantize(xc.length === m ? xc : xc.subarray(0, m), bits, dither, rand, ns && ns[c]);
+      if (i16) for (let i = 0, o = c; i < m; i++, o += nc) i16[o] = q[i];
+      else if (bits === 16) for (let i = 0; i < m; i++) v.setInt16((i * nc + c) * 2, q[i], true);
+      else if (bits === 8) for (let i = 0, o = c; i < m; i++, o += nc) u8[o] = q[i] + 128;
+      else for (let i = 0, o = c * 3; i < m; i++, o += nc * 3) { const s = q[i]; u8[o] = s & 255; u8[o + 1] = (s >> 8) & 255; u8[o + 2] = (s >> 16) & 255; }
+    }
+    return buf;
   }
 
   // ---------------------------------------------------------------- interpolation tools
@@ -423,7 +425,8 @@
 
   // ---------------------------------------------------------------- DYNAMICS
   // Envelope follower with separate attack / release (linear domain), linked across channels.
-  function followerCoefs(sr, attackMs, releaseMs) { return [Math.exp(-1 / Math.max(1, sr * attackMs / 1000)), Math.exp(-1 / Math.max(1, sr * releaseMs / 1000))]; }
+  const pole = (ms, sr) => Math.exp(-1 / Math.max(1, sr * ms / 1000));   // one-pole smoothing coefficient for a time constant in ms (attack / release)
+  function followerCoefs(sr, attackMs, releaseMs) { return [pole(attackMs, sr), pole(releaseMs, sr)]; }
   function compressorGainDb(levelDb, T, R, W) {
     const o = levelDb - T;
     if (2 * o < -W) return 0;
@@ -474,7 +477,7 @@
       }
       await ctx.tick(0.4);
       const pre1 = new Float64Array(n + 1); for (let i = 0; i < n; i++) pre1[i + 1] = pre1[i] + mn[i];
-      const rc = Math.exp(-1 / Math.max(1, sr * p.release / 1000)); let r = 1;
+      const rc = pole(p.release, sr); let r = 1;
       for (let i = 0; i < n; i++) {
         const lo = Math.max(0, i - (L - 1)), hi = Math.min(n, i + L);
         // average of window of mn, edges padded with 1
@@ -494,7 +497,7 @@
      P.num('ratio', 'Ratio (x : 1)', 1, 20, 8, { step: 0.5 }), P.num('attack', 'Attack (ms)', 0.1, 100, 2, { unit: 'ms' }),
      P.num('hold', 'Hold (ms)', 0, 1000, 50, { unit: 'ms' }), P.num('release', 'Release (ms)', 5, 2000, 150, { unit: 'ms' })],
     async (chs, sr, p, ctx) => {
-      const [dummy, rc] = followerCoefs(sr, 1, p.release), ac = Math.exp(-1 / Math.max(1, sr * p.attack / 1000)), holdN = Math.round(sr * p.hold / 1000);
+      const [dummy, rc] = followerCoefs(sr, 1, p.release), ac = pole(p.attack, sr), holdN = Math.round(sr * p.hold / 1000);
       const detA = Math.exp(-1 / Math.max(1, sr * 0.002)), detR = Math.exp(-1 / Math.max(1, sr * 0.02));
       let env = 0, gain = 1, hold = 0;
       await eachSlice(chs, ctx, (a, b) => {
@@ -1010,7 +1013,7 @@
   function defaultsOf(id) { const o = {}; for (const q of (EFFECTS[id] || GENERATORS[id]).params) o[q.id] = Array.isArray(q.def) ? q.def.map(v => ({ ...v })) : q.def; return o; }
 
   g.HmpAudioDsp = {
-    EFFECTS, GENERATORS, P, defaultsOf, fft, hannWindow, biquad, biquadMagnitudeDb, cascade, dbToLin, linToDb, peakOf, rmsOf, meanOf, loudness, LoudMeter, channelStats, spectrum,
-    exprGenerate, resampleChannel, quantize, wavMetaChunks, parseWavMeta, zipStore, crc32, compressSync, rng, findSilence, parseEnvelope, learnNoise, generate, stftProcess, compressorGainDb, hermite, EQ_BANDS, fftSizeFor, kWeighting, eqProcess,
+    EFFECTS, GENERATORS, P, defaultsOf, fft, hannWindow, biquad, biquadMagnitudeDb, cascade, dbToLin, linToDb, lin2db, formatClock, peakOf, rmsOf, meanOf, loudness, LoudMeter, channelStats, spectrum,
+    exprGenerate, resampleChannel, quantize, wavMetaChunks, parseWavMeta, zipStore, crc32, compressSync, rng, packPcm, findSilence, parseEnvelope, learnNoise, generate, stftProcess, compressorGainDb, hermite, EQ_BANDS, fftSizeFor, kWeighting, eqProcess,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : self);

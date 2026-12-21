@@ -2,6 +2,7 @@
 // createElement/textContent (no innerHTML), HTML in the source is escaped or reduced to a tiny attribute-free allowlist.
 // Small files render progressively in time slices; files over 5 MB use a byte-offset block index plus windowed rendering.
 import { createLocalContext, isLocalRef } from './local-folder.mjs';
+import { decodeHtml } from './office-region/xml-entities.mjs?v=221';
 const BIG = 5 * 1048576, CHUNK = 2 << 20, HARD = 1 << 20, PLAIN_LIMIT = 200000;
 const INL_MAX = 20000; // inline parsing is skipped (plain text) above this many chars: its worst cases are quadratic
 const K_OTHER = 0, K_LIST = 1, K_ICODE = 2, K_HEAD = 3, K_FM = 4;
@@ -186,7 +187,7 @@ function blocks(L, refs, d) {
   while (i < n) {
     const ln = L[i];
     if (!ln.trim()) { i++; continue; }
-    if (d > 16) { out.push({ t: 'p', c: [{ t: 'x', v: L.slice(i).join('\n') }] }); break; }
+    if (d > 16) { out.push({ t: 'p', src: L.slice(i).join('\n') }); break; }
     if ((m = fenceOpen(ln))) {
       const ind = m[1].length, ch = m[2][0], len = m[2].length, lang = m[3].trim().split(/\s+/)[0] || '', body = []; i++;
       while (i < n) { const c = RE_CLOSE.exec(L[i]); if (c && c[1][0] === ch && c[1].length >= len) break; const l = L[i]; let k = 0; while (k < ind && l[k] === ' ') k++; body.push(l.slice(k)); i++; }
@@ -296,8 +297,8 @@ function highlight(code, lang, parent) {
 }
 
 // ---------- DOM rendering ----------
-const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', copy: '©', reg: '®', hellip: '…', mdash: '—', ndash: '–', rarr: '→', larr: '←', times: '×', trade: '™' };
-const ent = s => s.indexOf('&') < 0 ? s : s.replace(/&(#\d{1,7}|#[xX][\da-fA-F]{1,6}|[a-z]{2,8});/g, (a, e) => { if (e[0] === '#') { const v = e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return v > 0 && v < 0x110000 && !(v >= 0xd800 && v < 0xe000) ? String.fromCodePoint(v) : a; } return ENT[e] ?? a; });
+// Entity table and pattern are shared with md-edit.mjs (its source <-> render mapping must agree with this).
+const ent = decodeHtml;
 const HTML_OK = new Set('kbd sub sup b i em strong u s del ins mark small code'.split(' '));
 function linkKind(h) {
   h = h.replace(/[\u0000- \u007f-\u009f​]+/g, '');
@@ -568,7 +569,7 @@ async function mountInner(file, container, signal) {
       srcHost = mk('div', 'hmpmd-src'); root.insertBefore(srcHost, toc); srcAC = new AbortController();
       try {
         const stem = file.name.replace(/\.[^.\\/]+$/, '') || file.name, plainFile = new File([file], stem + '.txt', { type: 'text/plain', lastModified: file.lastModified });
-        const m = await import('./office-region/mount-text-region.mjs'); const c = await m.mountTextRegion(plainFile, srcHost, { signal: srcAC.signal });
+        const m = await import('./office-region/mount-text-region.mjs?v=221'); const c = await m.mountTextRegion(plainFile, srcHost, { signal: srcAC.signal });
         if (!live() || !srcHost) { c?.(); return; } srcCleanup = c;
       } catch (e) { if (srcHost) { srcHost.textContent = 'The plain text view could not be opened.'; } }
     } else {
@@ -607,7 +608,7 @@ async function mountInner(file, container, signal) {
   };
   let edit = null; // live editing (md-edit.mjs): edited block texts replace the original bytes of that block
   const bytesOf = (i, buf, base) => { const t = edit?.text(i); if (t !== undefined) return t; const s = host.starts.a[i] - base; return dec.decode(buf.subarray(s, s + host.lens.a[i])); };
-  const editApi = body.hmpMdEdit = { body, scroller, file, bom, utf8: !mem, starts: host.starts, lens: host.lens, kinds: host.kinds, windowed: total > BIG, attach(e) { edit = e; }, render(i, w, text) { w.replaceChildren(); w._src = text; renderBlock(i, text, w); edit?.post(w, i, text); } };
+  const editApi = body.hmpMdEdit = { body, scroller, file, bom, utf8: !mem, starts: host.starts, lens: host.lens, kinds: host.kinds, windowed: total > BIG, get jumpBlock() { return jumpBlock; }, attach(e) { edit = e; }, render(i, w, text) { w.replaceChildren(); w._src = text; renderBlock(i, text, w); edit?.post(w, i, text); } };
   const mkBlk = (i, text, cls) => { const w = mk('div', cls); w.dataset.blk = i; w._src = text; renderBlock(i, text, w); edit?.post(w, i, text); return w; };
 
   // --- outline ---
@@ -738,7 +739,7 @@ export async function mountMdReader(file, container, { signal } = {}) {
     if (e?.name === 'AbortError' || signal?.aborted) throw e;
     console.warn('[HMP] Markdown reader unavailable, showing plain text', e);
     const stem = file.name.replace(/\.[^.\\/]+$/, '') || file.name;
-    const m = await import('./office-region/mount-text-region.mjs');
+    const m = await import('./office-region/mount-text-region.mjs?v=221');
     return m.mountTextRegion(new File([file], stem + '.txt', { type: 'text/plain' }), container, { signal });
   }
 }

@@ -1,5 +1,5 @@
 // HMP Python bytecode viewer worker (MIT). Reads the .pyc through Blob.slice with FileReaderSync; never runs it.
-import { LIM, parseHeader, parseMarshal, lineRanges, excEntries, opTable, CodeBytes, indexCode, rowsFrom, argRepr, lineAt, flagNames, floatRepr, PycError } from './exe-pyc-core.mjs';
+import { LIM, parseHeader, parseMarshal, lineRanges, excEntries, opTable, CodeBytes, indexCode, rowsFrom, argRepr, lineAt, flagNames, floatRepr, PycError } from './exe-pyc-core.mjs?v=221';
 
 let W = null; let cancelled = { c: false }; const idxCache = new Map();
 const post = (m) => postMessage(m);
@@ -106,7 +106,7 @@ async function handle(m) {
       }
       case 'locate': { // row index of a byte offset inside a code object
         const v = codeTable(m.code); if (!v) { reply({ i: -1 }); break; }
-        const cps = v.idx.cps; let lo = 0, hi = cps.length - 1, best = 0; while (lo <= hi) { const mid = (lo + hi) >> 1; if (cps[mid][1] <= m.off) { best = mid; lo = mid + 1; } else hi = mid - 1; }
+        const cps = v.idx.cps; if (!cps || !cps.length) { reply({ i: -1 }); break; } let lo = 0, hi = cps.length - 1, best = 0; while (lo <= hi) { const mid = (lo + hi) >> 1; if (cps[mid][1] <= m.off) { best = mid; lo = mid + 1; } else hi = mid - 1; }
         const rows = rowsFrom(v.CB, v.rec, W.H.lay, v.T, v.idx, v.ranges, cps[best][0], LIM.cpBlock * 2);
         let found = -1; for (const r of rows) if (r.off >= m.off) { found = r.i; break; }
         reply({ i: found < 0 ? cps[best][0] : found }); break;

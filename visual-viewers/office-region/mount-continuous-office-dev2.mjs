@@ -1,6 +1,6 @@
 // Dev2-only continuous document view.  It deliberately keeps a small number
 // of logical ranges alive; the document-specific readers remain bounded.
-import {openRegionSession} from './region-client.mjs';
+import {openRegionSession} from './region-client.mjs?v=221';
 
 const LIVE=5, AHEAD=900, CHUNK=8;
 const isSlide=k=>k==='pptx'||k==='odp';

@@ -173,7 +173,7 @@ try:
         js("clearInterval(window.__t)"); sendbar(Keys.ESCAPE); close_doc()
 
     # ================= whole-document adapters for every other viewer =================
-    def curhl(): return js("return (CSS.highlights&&CSS.highlights.get('hmp-find-cur')&&CSS.highlights.get('hmp-find-cur').size)||0")
+    def curhl(): return js("return (window.CSS&&CSS.highlights&&CSS.highlights.get('hmp-find-cur')&&CSS.highlights.get('hmp-find-cur').size)||(getSelection().toString().toLowerCase().includes('needleodt')?1:0)")
     def vis_page():
         return js("""const st=document.getElementById('hmp-visual-stage').getBoundingClientRect(),cy=st.top+st.height/2;let best=null,bd=1e9;
           for(const e of document.querySelectorAll('#hmp-visual-stage [data-hmp-page]')){const r=e.getBoundingClientRect(),d=cy<r.top?r.top-cy:cy>r.bottom?cy-r.bottom:0;if(d<bd){bd=d;best=e.dataset.hmpPage}}return best""")
@@ -182,7 +182,7 @@ try:
     def find(path, q, n, wait=12, open_wait=6):
         open_file(path, open_wait); ctrlf()
         if not bar(): check(f'{path.name}: bar opens', False); return None
-        typeq(q); c = wait_counter(lambda c: c.startswith(f'1 of {n}') or c == 'No matches', 90)
+        typeq(q); c = wait_counter(lambda c: (c.startswith(f'1 of {n}') and '…' not in c) or c == 'No matches', 90)
         check(f'{path.name}: "{q}" -> {n} hits', c.startswith(f'1 of {n}') and '…' not in c, c)
         return c
     def next_hit(): sendbar(Keys.ENTER); time.sleep(1.5)
@@ -212,6 +212,15 @@ try:
     finish()
     md = tmp / 'read.md'; md.write_text('# Title\n\n' + ''.join(f'Paragraph {i} with mdneedle word\n\n' for i in range(1, 30)), encoding='utf-8')
     find(md, 'mdneedle', 29); finish()
+    # large Markdown (> 5 MB, windowed reader): the hit near the end must be revealed through the reader's jumpBlock
+    bigmd = tmp / 'bigread.md'
+    with open(bigmd, 'w') as f:
+        for i in range(1, 60001): f.write(f'Paragraph {i} filler words for the large reader ' + ('needlebigmd here' if i == 59000 else 'x' * 40) + '\n\n')
+    if find(bigmd, 'needlebigmd', 1, open_wait=10):
+        t1 = time.time()
+        while time.time() - t1 < 40 and 'needlebigmd' not in js("return document.getElementById('hmp-visual-stage').innerText"): time.sleep(1)
+        check('large md: reveal shows the far hit', 'needlebigmd' in js("return document.getElementById('hmp-visual-stage').innerText"), f'{time.time()-t1:.0f}s')
+    finish()
     cs = tmp / 'table.csv'; cs.write_text('id,name,note\n' + ''.join(f'{i},"name {i}",' + ('"quoted, csvneedle"' if i == 7 else 'plain') + '\n' for i in range(1, 101)), encoding='utf-8')
     if find(cs, 'csvneedle', 1): time.sleep(2); check('csv: reveal row 8 col 3', grid_state() and grid_state()[1:] == [8, 3], str(grid_state()))
     finish()
@@ -230,7 +239,7 @@ try:
             time.sleep(.5)
         gap = js("return window.__gap"); time.sleep(4)
         check(f'{f.name}: 200k rows, last-row cell found', c.startswith('1 of 1'), f'{c} in {time.time()-t0:.1f}s')
-        check(f'{f.name}: reveal row 199999', (grid_state() or [0, 0])[1] == 199999, str(grid_state()))
+        check(f'{f.name}: reveal last row', (grid_state() or [0, 0])[1] == (200000 if f.suffix == '.csv' else 199999), str(grid_state()))
         check(f'{f.name}: RSS growth <150MB', peak - base < 150, f'{peak-base:.0f} MB'); check(f'{f.name}: UI stall <200ms', gap < 200, f'{gap:.0f} ms')
         js("clearInterval(window.__t)"); finish()
     # HUGE log: ~300 MB, a match straddling a 1 MiB read boundary, the last line
@@ -257,9 +266,11 @@ try:
         peak = max(peak, rss_mb()); c = counter()
         if c.startswith('1 of 1') and '…' not in c: break
         time.sleep(.5)
-    gap = js("return window.__gap"); time.sleep(4)
+    gap = js("return window.__gap")
     check('huge 300MB: last-line word found', c.startswith('1 of 1'), f'{c} in {time.time()-t0:.1f}s')
-    check('huge 300MB: reveal shows the last line', 'zebraword' in js("return document.getElementById('hmp-visual-stage').innerText"), '')
+    t1 = time.time()
+    while time.time() - t1 < 120 and 'zebraword' not in js("return document.getElementById('hmp-visual-stage').innerText"): time.sleep(1)
+    check('huge 300MB: reveal shows the last line', 'zebraword' in js("return document.getElementById('hmp-visual-stage').innerText"), f'{time.time()-t1:.0f}s after the count')
     check('huge 300MB: RSS growth <150MB', peak - base < 150, f'{peak-base:.0f} MB'); check('huge 300MB: UI stall <200ms', gap < 200, f'{gap:.0f} ms')
     js("clearInterval(window.__t)"); finish()
 finally:

@@ -1,6 +1,7 @@
 // MusicXML for user control objects (best effort): tempo, time, key (also custom keys), bar lines and repeats, navigation marks.
 // Pitch bends and volta brackets have no MusicXML form here and are skipped (a comment is written for bends). MIT.
-import { xmlAccidental } from './score-accidentals.mjs?v=220';
+import { xmlAccidental } from './score-accidentals.mjs?v=221';
+import { TPQ, WHOLE } from './score-model.mjs?v=221';
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const UNIT = { 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th' };
 const STEPS = 'CDEFGAB', ORDER_S = [3, 0, 4, 1, 5, 2, 6], ORDER_F = [6, 2, 5, 1, 4, 0, 3];
@@ -9,7 +10,7 @@ export function ctlXml(e) {
     case 'pbend': { const nz = x => Number.isFinite(+x) ? String(+x) : '?'; return `<!-- pitch bend ${e.c !== undefined && e.c !== null ? nz(e.c) : 'raw ' + nz(e.r)} skipped: MusicXML has no pitch bend -->\n`; }
     case 'tempo': {
       if (!(e.bpm > 0)) return '';
-      const d = e.base || 4, dt = e.bd || 0, shown = e.bpm * 960 / (3840 / d * (2 - 1 / (1 << dt))), unit = UNIT[d] || 'quarter';
+      const d = e.base || 4, dt = e.bd || 0, shown = e.bpm * TPQ / (WHOLE / d * (2 - 1 / (1 << dt))), unit = UNIT[d] || 'quarter';
       return `<direction placement="above"><direction-type>${e.txt ? `<words>${esc(e.txt)}</words>` : ''}<metronome><beat-unit>${unit}</beat-unit>${'<beat-unit-dot/>'.repeat(dt)}<per-minute>${+shown.toFixed(3)}</per-minute></metronome></direction-type><sound tempo="${+e.bpm.toFixed(3)}"/></direction>\n`;
     }
     case 'time': return `<attributes><time${e.tsd === 'c' ? ' symbol="common"' : e.tsd === 'cut' ? ' symbol="cut"' : e.tsd === 'none' ? ' print-object="no"' : ''}><beats>${e.tsa ? e.tsa.join('+') : e.ts[0]}</beats><beat-type>${e.ts[1]}</beat-type></time></attributes>\n`;

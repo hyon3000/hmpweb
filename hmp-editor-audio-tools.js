@@ -10,7 +10,7 @@
     if (db === null || !Number.isFinite(db) || db < MIN_DB) return 0;
     return 10 ** (db / 20);
   }
-  const dbOf = linear => linear > 0 ? 20 * Math.log10(linear) : -Infinity;
+  const dbOf = linear => globalThis.HmpAudioDsp.lin2db(linear);   // hmp-audio-dsp.js: the one amplitude -> dB
   function formatDb(db, digits = 1) {
     if (db === null || db === undefined) db = 0;
     if (!Number.isFinite(db) || db < MIN_DB) return '-∞ dB';
@@ -43,12 +43,7 @@
   }
   function formatTime(seconds, decimals = 3) {
     if (!Number.isFinite(seconds)) return '0:00.000';
-    const sign = seconds < 0 ? '-' : '';
-    const ms = Math.round(Math.abs(seconds) * 10 ** decimals);
-    const unit = 10 ** decimals, whole = Math.floor(ms / unit), frac = ms % unit;
-    const h = Math.floor(whole / 3600), m = Math.floor(whole / 60) % 60, s = whole % 60;
-    const body = (h ? h + ':' + String(m).padStart(2, '0') : String(m)) + ':' + String(s).padStart(2, '0');
-    return sign + body + (decimals ? '.' + String(frac).padStart(decimals, '0') : '');
+    return (seconds < 0 ? '-' : '') + globalThis.HmpAudioDsp.formatClock(Math.abs(seconds), decimals);   // hmp-audio-dsp.js: the one time label
   }
 
   // Ruler: a step (seconds) so that labels are at least minPx apart.
@@ -120,7 +115,7 @@
       const relative = absolute.filter(z => lufs(z) > gate);
       return relative.length ? lufs(mean(relative)) : -Infinity;
     }
-    peakDb() { return this.peak > 0 ? 20 * Math.log10(this.peak) : -Infinity; }
+    peakDb() { return dbOf(this.peak); }
   }
 
   globalThis.HMPEditorTools = { MIN_DB, MAX_DB, gainLinear, dbOf, formatDb, parseDb, parseTime, formatTime,

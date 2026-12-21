@@ -5,7 +5,38 @@ export async function* textLines(file,{signal,start=0,encoding='utf-8'}={}){
  for(let p=start;p<file.size;){signal?.throwIfAborted();const b=new Uint8Array(await file.slice(p,Math.min(p+CHUNK,file.size)).arrayBuffer());p+=b.length;const s=dec.decode(b,{stream:p<file.size});for(const c of s){if(skip){skip=false;if(c==='\n')continue;}if(c==='\r'||c==='\n'){yield {text:buf,end:true};buf='';skip=c==='\r';}else{if(buf.length+c.length>MAX_LINE){yield {text:buf,end:false};buf='';}buf+=c;}}}
  if(buf)yield {text:buf,end:true};
 }
-export async function detectEncoding(file){const b=new Uint8Array(await file.slice(0,65536).arrayBuffer());if(b[0]===255&&b[1]===254)return 'utf-16le';if(b[0]===254&&b[1]===255)return 'utf-16be';const ok=e=>{try{new TextDecoder(e,{fatal:true}).decode(b,{stream:file.size>b.length});return true}catch{return false}};return ok('utf-8')?'utf-8':ok('euc-kr')?'euc-kr':ok('windows-1252')?'windows-1252':'utf-8';}
+// The head of a big file may be plain ASCII while later parts hold CP949 text: sample the middle and the end as well.
+async function laterEucKr(file,headLen){
+ for(const at of [Math.max(headLen,Math.floor(file.size/2)),Math.max(headLen,file.size-65536)]){
+  let w=new Uint8Array(await file.slice(at,Math.min(file.size,at+65536)).arrayBuffer()),i=0;
+  while(i<3&&(w[i]&0xc0)===0x80)i++;w=w.subarray(i);
+  try{new TextDecoder('utf-8',{fatal:true}).decode(w,{stream:true});continue}catch{}
+  const t=new TextDecoder('euc-kr').decode(w.subarray(0,Math.max(0,w.length-3))),all=(t.match(/[^\x00-\x7f]/g)||[]).length,hg=(t.match(/[\uac00-\ud7a3]/g)||[]).length;
+  if(all&&hg>=all*.8)return 'euc-kr';
+ }
+ return 'utf-8';
+}
+// BOM, then NUL pattern (UTF-16 without BOM), then valid UTF-8; otherwise the legacy code page whose decoded text looks most like real writing.
+export async function detectEncoding(file){
+ const b=new Uint8Array(await file.slice(0,65536).arrayBuffer());
+ if(b[0]===255&&b[1]===254)return 'utf-16le';if(b[0]===254&&b[1]===255)return 'utf-16be';
+ if(b.length>=4&&b.includes(0)){let even=0,odd=0;for(let i=0;i<b.length;i++)if(!b[i])i%2?odd++:even++;if(odd>b.length*.18&&even<b.length*.05)return 'utf-16le';if(even>b.length*.18&&odd<b.length*.05)return 'utf-16be';}
+ const ok=e=>{try{new TextDecoder(e,{fatal:true}).decode(b,{stream:file.size>b.length});return true}catch{return false}};
+ if(ok('utf-8'))return file.size>b.length?await laterEucKr(file,b.length):'utf-8'; // ASCII-only head, legacy Korean later (typical for logs)
+ let high=0,paired=0,run=0;for(let i=0;i<=b.length;i++){if(i<b.length&&b[i]>127){high++;run++}else{if(run>1)paired+=run;run=0}}
+ const cjk=high>b.length*.12&&paired>=high*.6; // real CJK text has runs of high bytes; Latin accents are isolated
+ const sample=b.subarray(0,Math.max(0,b.length-3)),count=(e,re)=>{const s=new TextDecoder(e).decode(sample),m=s.match(re);return {n:m?m.length:0,all:(s.match(/[^\x00-\x7f]/g)||[]).length}};
+ const euc=ok('euc-kr'),hg=euc?count('euc-kr',/[\uac00-\ud7a3]/g):null;
+ // Shift_JIS kana bytes also decode as (mostly) valid Hangul, so test full-width kana first; Korean text read as Shift_JIS yields only half-width katakana.
+ if(cjk&&ok('shift_jis')){const k=count('shift_jis',/[\u3040-\u30ff]/g);if(k.n>0&&k.n>=k.all*.2)return 'shift_jis';}
+ if(euc&&hg.n>=hg.all*.8)return 'euc-kr';
+ if(cjk&&ok('shift_jis')){const k=count('shift_jis',/[\u3040-\u30ff\uff61-\uff9f]/g),h=count('shift_jis',/[\u4e00-\u9fff]/g);if(k.n>0&&k.n+h.n>=k.all*.8)return 'shift_jis';}
+ if(cjk&&ok('gbk')){const h=count('gbk',/[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/g);if(h.n>=h.all*.8&&h.n>0)return 'gbk';}
+ if(cjk&&ok('big5')){const h=count('big5',/[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/g);if(h.n>=h.all*.8&&h.n>0)return 'big5';}
+ if(euc)return 'euc-kr';
+ if(high>b.length*.25){const c=count('windows-1251',/[\u0400-\u04ff]/g);if(c.n>=c.all*.7)return 'windows-1251';}
+ return 'windows-1252';
+}
 // Each visible block retains at most 64 * 8192 UTF-16 chars. Long physical lines continue as blocks.
 export async function readTextRange(file,first,count=64,{signal,markdown=false}={}){
  check(Number.isSafeInteger(first)&&first>=1&&Number.isSafeInteger(count)&&count>=1&&count<=64,'Text range');const encoding=await detectEncoding(file);let n=0,fence=null;const rows=[];

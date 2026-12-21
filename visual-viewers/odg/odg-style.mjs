@@ -1,7 +1,9 @@
 // HMP drawing renderer: lengths, colours, transforms and the style registry (office:styles, automatic styles, master pages).
 // Only the public OASIS OpenDocument 1.3 vocabulary is used. Own MIT code.
 import { kids, kid, textOf } from './odg-xml.mjs';
-export const PX_CM = 96 / 2.54;
+import { parseCssColor } from '../office-region/colors.mjs?v=221';
+import { PX_PER_CM } from '../office-region/office-units.mjs?v=221';
+export const PX_CM = PX_PER_CM;
 // Length to CSS px (96 dpi). pct = what 100% means. Returns d when the text is not a length.
 export function len(v, d = 0, pct = 0) {
   if (v == null || v === '') return d;
@@ -28,16 +30,8 @@ export function angle(v, d = 0) { // degrees
   return n;
 }
 // ---- colours
-const NAMED = { black: '#000000', white: '#ffffff', red: '#ff0000', green: '#008000', blue: '#0000ff', yellow: '#ffff00', gray: '#808080', grey: '#808080', transparent: null };
-export function color(v, d = null) {
-  if (!v) return d;
-  if (v[0] === '#') return v.length === 4 ? '#' + v[1] + v[1] + v[2] + v[2] + v[3] + v[3] : v.length >= 7 ? v.slice(0, 7) : d;
-  const l = v.toLowerCase();
-  if (l in NAMED) return NAMED[l];
-  const m = /^rgb\(\s*(\d+)[ ,]+(\d+)[ ,]+(\d+)/.exec(l);
-  if (m) return '#' + [m[1], m[2], m[3]].map(x => Math.min(255, +x).toString(16).padStart(2, '0')).join('');
-  return d;
-}
+// One colour parser for all document renderers (office-region/colors.mjs).
+export const color = parseCssColor;
 export function rgb(c) { const n = parseInt((c || '#000000').slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
 export function hex(r, g, b) { return '#' + [r, g, b].map(x => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, '0')).join(''); }
 export function mix(a, b, t) { const A = rgb(a), B = rgb(b); return hex(A[0] + (B[0] - A[0]) * t, A[1] + (B[1] - A[1]) * t, A[2] + (B[2] - A[2]) * t); }

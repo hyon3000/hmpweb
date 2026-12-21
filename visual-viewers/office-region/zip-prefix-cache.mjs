@@ -4,6 +4,8 @@
 const CHUNK=65536;
 const MAX_BYTES=128*1024*1024, MAX_MEMBERS=4;
 const bindings=new WeakMap();
+// A fully consumed decoder chunk is detached at once: Firefox otherwise keeps dropped ArrayBuffers until a much later GC (+1 x the inflated size).
+const free=v=>{try{if(v&&v.byteOffset===0&&v.buffer.byteLength===v.byteLength&&v.buffer.transfer)v.buffer.transfer(0)}catch{}};
 export function bindPrefixCache(file,cache){if(cache)bindings.set(file,cache)}
 export function prefixCacheFor(file){return bindings.get(file)}
 export const PREFIX_ROOT='hmp-zip-prefix-v1';
@@ -19,6 +21,10 @@ export async function openOpfsPrefixStore(session,storage=globalThis.navigator?.
    return {
     read(at,n){const b=new Uint8Array(n);if(h.read(b,{at})!==n)throw Error('Short OPFS read');return b},
     write(at,b){if(h.write(b,{at})!==b.length)throw Error('Short OPFS write')},
+    // Used by disk indexes (disk-string-map.mjs, via document-temp.mjs): grow/shrink with zero fill, current size, flush.
+    resize(n){h.truncate(n)},
+    size(){return h.getSize()},
+    flush(){h.flush()},
     close(){h.close()}
    }
   },
@@ -126,7 +132,7 @@ export function createPrefixCache(store,{maxBytes=MAX_BYTES,maxMembers=MAX_MEMBE
       const n=Math.min(CHUNK,e.tail.length-e.tailPos);
       const b=e.tail.slice(e.tailPos,e.tailPos+n);
       e.tailPos+=n;
-      if(e.tailPos===e.tail.length){e.tail=null;e.tailPos=0}
+      if(e.tailPos===e.tail.length){free(e.tail);e.tail=null;e.tailPos=0}
       if(!e.uncached){
        if(await reserve(n,e)){
         try{e.disk.write(e.length,b);e.length+=n;bytes+=n}

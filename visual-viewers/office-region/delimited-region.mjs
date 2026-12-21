@@ -75,7 +75,7 @@ export async function mountDelimitedRegion(file,container,{signal}={}){
 }
 
 function createDelimitedSession(file){
- const worker=new Worker(new URL('./delimited-worker.mjs',import.meta.url),{type:'module'});
+ const worker=new Worker(new URL('./delimited-worker.mjs?v=221',import.meta.url),{type:'module'});
  let id=0, pending=null,closed=false;
  worker.postMessage({type:'open',file});
  worker.onmessage=({data:m})=>{if(!pending||m.id!==pending.id)return;if(m.type==='progress'){pending.progress?.(m.progress);return;}const p=pending;pending=null;p.signal?.removeEventListener('abort',p.abort);if(m.error)p.reject(new Error(m.error));else p.resolve(m.result)};

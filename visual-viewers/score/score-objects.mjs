@@ -1,9 +1,9 @@
 // Right-click object settings, no DOM: which objects are under a point (hit test), their labels, and one settings form per kind
 // (field tables for openForm in score-dialogs.mjs + apply functions that call the editor, one undo step each). MIT.
-import { HEADS, DYNAMICS, BARS, KINDS } from './score-model.mjs?v=220';
-import { pitchText, parseText } from './score-accidentals.mjs?v=220';
-import { EXP_MIN, EXP_MAX, DOTS_MAX, expName, expLabel, durToExp, beatsOf, expToDur, beatsToDur } from './score-editor-obj.mjs?v=220';
-import { describeCtl } from './score-controls.mjs?v=220';
+import { HEADS, DYNAMICS, BARS, KINDS, TPQ } from './score-model.mjs?v=221';
+import { pitchText, parseText } from './score-accidentals.mjs?v=221';
+import { EXP_MIN, EXP_MAX, DOTS_MAX, expName, expLabel, durToExp, beatsOf, expToDur, beatsToDur } from './score-editor-obj.mjs?v=221';
+import { describeCtl } from './score-controls.mjs?v=221';
 
 const isNote = e => e && (e.k === 'n' || e.k === 'c');
 export const HEAD_NAMES = { normal: 'Round (normal)', x: 'X', none: 'Hidden (not drawn)', diamond: 'Diamond', 'diamond-open': 'Diamond (open)', 'tri-up': 'Triangle up', 'tri-down': 'Triangle down', slash: 'Slash', square: 'Square', 'circle-x': 'Circle X', plus: 'Plus', 'cross-circle': 'Cross in circle', 'back-slash': 'Back slash', cue: 'Cue size', slashed: 'Slashed', harmonic: 'Harmonic' };
@@ -26,7 +26,7 @@ export function pickObjects(env, x, y) {
     if (isNote(e)) {
       const ys = h.ys || [(h.y0 + h.y1) / 2], n = e.k === 'n' ? 1 : e.p.length;
       for (let k = 0; k < n; k++) if (Math.abs(y - ys[Math.min(k, ys.length - 1)]) <= 0.7 * sp && x >= h.x - 3 && x <= h.x + h.w * 0.8) add({ kind: 'head', label: 'Notehead ' + pitchText(e, k), ref, head: k, m: h.m, s: h.s, key: h.key });
-      add({ kind: 'stem', label: 'Stem/flag (' + word(e.d) + tail(e) + ')', ref, m: h.m, s: h.s, key: h.key });
+      add({ kind: 'stem', label: 'Note (' + word(e.d) + tail(e) + ')', ref, m: h.m, s: h.s, key: h.key });
     } else if (e.k === 'r') add({ kind: 'stem', label: 'Rest (' + word(e.d) + tail(e) + ')', ref, m: h.m, s: h.s, key: h.key });
   }
   for (const q of hits.graces || []) {   // grace notes: their own entry, e.g. 'Grace note E5'
@@ -110,7 +110,7 @@ function headSpec(ed, obj, e) {
     { sec: 'Tie' }, { k: 'tie', l: 'Tie to next note', t: 'check', h: 'Joins this head to the next head with the same pitch.' }, { k: 'tied', l: 'Tie direction', t: 'select', opts: [['', 'Automatic'], ['u', 'Up'], ['d', 'Down']], h: 'Applies to every tie of this note or chord.' },
     { k: 'tl', l: 'Tie length (staff spaces, + longer, - shorter; empty = to the next note)', t: 'number', min: -6, max: 12, step: 0.5 },
     { sec: 'Visibility' }, VIS, HS];
-  return { title: obj.label, check: r => ('pitch' in r && !parseText(String(r.pitch || '').trim()) ? 'Pitches look like C4, F#3, Bb5, Dqs3 (half sharp) or Ftqf4 (three-quarter flat).' : null), note: 'Only this head and its tie. Length, stem and flag belong to the stem/flag object.', fields, values,
+  return { title: obj.label, check: r => ('pitch' in r && !parseText(String(r.pitch || '').trim()) ? 'Pitches look like C4, F#3, Bb5, Dqs3 (half sharp) or Ftqf4 (three-quarter flat).' : null), note: 'Only this head and its tie. Length, stem and flag belong to the note object.', fields, values,
     apply: r => { const p = patchOf(r); if ('vis' in p || 'hs' in p) { p.vis = 'vis' in p ? p.vis : values.vis; p.hs = 'hs' in p ? p.hs : values.hs; } return ed.setHeadProps(obj.ref, k, p); } };
 }
 function stemSpec(ed, obj, e) {
@@ -119,7 +119,7 @@ function stemSpec(ed, obj, e) {
   for (const [id] of ORN_BOXES) values['a_' + id] = ar.has(id) ? 1 : undefined;
   for (const [id] of ARTIC_BOXES) values['a_' + id] = ar.has(id) ? 1 : undefined; for (const [id] of HX_BOXES) values['x_' + id] = hx.has(id) ? 1 : undefined;
   const fields = [{ sec: 'Length' },
-    { k: 'n', l: 'Length n (note value = 1/2^n; ' + EXP_MIN + ' to ' + EXP_MAX + ')', t: 'number', min: EXP_MIN, max: EXP_MAX, step: 1, h: 'n=0 whole, 1 half, 2 quarter, 3 eighth ... ' + EXP_MAX + ' = 256th; n=-1 breve (double whole), n=-2 longa.' },
+    { k: 'n', l: 'Length n (note value = 1/2^n; ' + EXP_MIN + ' to ' + EXP_MAX + ')', t: 'number', min: EXP_MIN, max: EXP_MAX, step: 1, h: 'n=0 whole, 1 half, 2 quarter, 3 eighth ... ' + EXP_MAX + ' = 4096th (8 = 256th); n=-1 breve (double whole), n=-2 longa, n=-3 maxima (eight wholes).' },
     { k: 'beats', l: 'Or type the length in beats (e.g. 3/2; empty = use n)', h: 'Currently ' + beatsOf(e) + ' beat(s). One beat is a quarter note.' },
     { k: 'dt', l: 'Dots (0 to ' + DOTS_MAX + ')', t: 'number', min: 0, max: DOTS_MAX, step: 1 }, { k: 'tp', l: 'Tuplet', t: 'select', opts: TUP }, { k: 'kind', l: 'This is a', t: 'select', opts: [['n', 'Note'], ['r', 'Rest']] }];
   if (!rest) fields.push({ sec: 'Stem and beam' }, { k: 'st', l: 'Stem', t: 'select', opts: [['', 'Automatic'], ['u', 'Up'], ['d', 'Down'], ['n', 'None']] }, { k: 'beam', l: 'Beam', t: 'select', opts: [['', 'Automatic (joined with neighbours)'], ['break', 'Break the beam after this note'], ['none', 'No beam on this note']] },
@@ -150,13 +150,13 @@ function eventSpec(ed, obj, e) {
   if (e.k === 'o' && e.t === 'dyn') { fields.push({ k: 'v', l: 'Dynamic', t: 'select', opts: DYNAMICS.map(d => [d, d]) }); values.v = e.v; }
   if (e.k === 'o' && e.t === 'chord') { fields.push({ k: 's', l: 'Chord symbol' }); values.s = e.s; }
   if (e.k === 'o' && (e.t === 'trill' || e.t === 'gliss' || e.t === 'tremolo')) {   // span objects: length, look
-    values.beats = Math.round((e.len || 0) / 960 * 100) / 100; fields.push({ sec: 'Line' }, { k: 'beats', l: 'Length in beats (1 = quarter note)', t: 'number', min: 0, max: 400, step: 0.25 });
+    values.beats = Math.round((e.len || 0) / TPQ * 100) / 100; fields.push({ sec: 'Line' }, { k: 'beats', l: 'Length in beats (1 = quarter note)', t: 'number', min: 0, max: 400, step: 0.25 });
     if (e.t === 'trill') { values.vib = e.vib ? 1 : undefined; values.acc = e.acc || ''; fields.push({ k: 'vib', l: 'Vibrato line (wavy line without "tr")', t: 'check' }, { k: 'acc', l: 'Accidental above', t: 'select', opts: [['', 'None'], ['#', 'Sharp'], ['b', 'Flat'], ['n', 'Natural']] }); }
     if (e.t === 'gliss') { values.wavy = e.wavy ? 1 : undefined; values.txt = e.txt || ''; fields.push({ k: 'wavy', l: 'Wavy line', t: 'check' }, { k: 'txt', l: 'Text on the line (e.g. gliss.)' }); }
     if (e.t === 'tremolo') { values.n = e.n || 1; fields.push({ k: 'n', l: 'Strokes (1 to 5)', t: 'number', min: 1, max: 5, step: 1 }); }
   }
   fields.push({ sec: 'Visibility' }, VIS); void note;
-  return { title: obj.label, note: 'Settings of this mark.', fields, values, apply: r => { const p = patchOf(r); if ('beats' in p) { if (p.beats !== undefined && p.beats !== '') p.len = Math.max(0, Math.round(+p.beats * 960)); delete p.beats; } if ('acc' in p && !p.acc) p.acc = undefined; if ('vib' in p && !p.vib) p.vib = undefined; if ('wavy' in p && !p.wavy) p.wavy = undefined;
+  return { title: obj.label, note: 'Settings of this mark.', fields, values, apply: r => { const p = patchOf(r); if ('beats' in p) { if (p.beats !== undefined && p.beats !== '') p.len = Math.max(0, Math.round(+p.beats * TPQ)); delete p.beats; } if ('acc' in p && !p.acc) p.acc = undefined; if ('vib' in p && !p.vib) p.vib = undefined; if ('wavy' in p && !p.wavy) p.wavy = undefined;
     const hid = 'vis' in p ? (p.vis ? undefined : 1) : 'unset'; delete p.vis; delete p.hs; if (Object.keys(p).length) ed.patchEvent(obj.ref, p); if (hid !== 'unset') ed.setObjVisible(obj.ref, hid || 0); } };
 }
 function groupSpec(ed, obj) {

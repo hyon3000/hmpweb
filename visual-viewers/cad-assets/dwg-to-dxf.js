@@ -10,7 +10,8 @@ self.onmessage=async({data})=>{
   if(!/^(?:AC\d{4}|MC0\.0)$/.test(signature))throw Error('This file is not a DWG drawing: its header is not recognized.');
   const directory=new URL('./libredwg/wasm/',import.meta.url).href.slice(0,-1);
   l=await LibreDwg.create(directory);const native=l.wasmInstance,FS=native.FS;
-  io=await createDwgIO(FS,file);
+  // A caller that names the File 'hmp-dwg-<uuid>.dwg' picks the OPFS scratch folder, so it can remove it if it stops this worker mid-way.
+  io=await createDwgIO(FS,file,/^hmp-dwg-[0-9a-f-]{36}\.dwg$/.test(file.name||'')?file.name.slice(0,-4):undefined);
   let solidCount=0,decoded=0,approx=0,faces=0,faceTotal=0,fittedFaces=0,fittedEdges=0,maxFitTolerance=0,unknownProfileFaces=0,failed=0;const surfaceStats={};
   try{
    const result=native.dwg_read_file('/hmp-input.dwg');ptr=result.data;

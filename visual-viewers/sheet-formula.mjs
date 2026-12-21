@@ -2,11 +2,13 @@
 // Lazy: the 320 KB parser is only imported when a formula without a stored result (or an edited cell) is shown.
 // Only formulas of cells that are being displayed are evaluated; the cells they use are read through host.raw()
 // (windowed reads), never the whole sheet. Work per formula is capped; very large ranges are streamed.
+import {BoundedMap} from './office-region/bounded-seek.mjs';
 const MAXRANGE=400000,MAXEVAL=20000,BAND=100000;
 export const PENDING={pending:true};
 export function createEngine(host){
  let FP=null,parser=null,dep=null,cur=null,version=0,budget=0,queue=Promise.resolve();
- const memo=new Map(),busy=new Set(),blocks=new Map();
+ // memo: evaluated formula results (bounded: scrolling through a huge formula sheet must not grow it without end); blocks: raw 64x16 cell blocks, LRU.
+ const memo=new BoundedMap(65536),busy=new Set(),blocks=new BoundedMap(64);
  const FE=()=>FP.FormulaError;
  const lower=host.names.map(n=>n.toLowerCase());
  const idxOf=n=>n==null?-1:lower.indexOf(String(n).toLowerCase());
@@ -20,7 +22,7 @@ export function createEngine(host){
  }
  async function rawCell(s,r,c){
   const br=(r-1)>>6,bc=(c-1)>>4,k=s+':'+br+':'+bc;let b=blocks.get(k);
-  if(!b){const r1=br*64+1,c1=bc*16+1,cells=await host.raw(s,r1,Math.min(1048576,r1+63),c1,c1+15);b=new Map();for(const x of cells){x.v=conv(x.v);b.set(x.r*32768+x.c,x)}blocks.set(k,b);if(blocks.size>64)blocks.delete(blocks.keys().next().value)}
+  if(!b){const r1=br*64+1,c1=bc*16+1,cells=await host.raw(s,r1,Math.min(1048576,r1+63),c1,c1+15);b=new Map();for(const x of cells){x.v=conv(x.v);b.set(x.r*32768+x.c,x)}blocks.set(k,b)}
   return b.get(r*32768+c);
  }
  const conv=v=>v&&typeof v==="object"&&v.err?new FP.FormulaError(v.err):v;

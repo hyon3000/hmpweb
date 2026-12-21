@@ -1,6 +1,6 @@
 // Worker for the .docx page view: one open file, pages on request (see word-rich-region.mjs).
-import {bindPrefixCache,openOpfsPrefixStore,createPrefixCache} from './zip-prefix-cache.mjs';
-import {openWordRich,readWordPage} from './word-rich-region.mjs?v=220';
+import {bindPrefixCache,openOpfsPrefixStore,createPrefixCache} from './zip-prefix-cache.mjs?v=221';
+import {openWordRich,readWordPage,walkWordPages} from './word-rich-region.mjs?v=221';
 let ctx=null,file=null,active=null;
 self.onmessage=async({data})=>{
  if(data?.type==='cancel'){active?.abort();return}
@@ -15,6 +15,10 @@ self.onmessage=async({data})=>{
    if(!ctx)throw new Error('not open');
    const r=await readWordPage(ctx,data.start,data.state,ac.signal);
    self.postMessage({type:'page',id:data.id,...r},r.images.map(i=>i.bytes.buffer));
+  }else if(data.type==='walk'){
+   if(!ctx)throw new Error('not open');
+   const r=await walkWordPages(ctx,data.start,data.state,ac.signal,data.target,data.max);
+   self.postMessage({type:'walk',id:data.id,...r});
   }
  }catch(e){self.postMessage({type:'error',id:data.id,message:String(e?.message??e)})}
 };

@@ -57,7 +57,7 @@ function applyMap(ed, map, mkStaff, tag) {
 export function addStaffAt(ed, pos, props = {}, defaultStaff) {
   const n = ed.staves.length; pos = Math.max(0, Math.min(n, pos | 0));
   const map = []; for (let i = 0; i < pos; i++) map.push(i); map.push(-1); for (let i = pos; i < n; i++) map.push(i);
-  const used = new Set(ed.staves.map(s => s.ch)); let ch = props.ch; if (ch == null) { ch = 0; while (used.has(ch) && ch < 15) ch++; if (ch === 9) ch = 10; }
+  const used = new Set(ed.staves.map(s => s.ch)); let ch = props.ch; if (ch == null) { ch = 0; while ((used.has(ch) || ch === 9) && ch < 15) ch++; }   // the drum channel 9 is never picked, and a taken channel 10 is skipped too
   const mk = () => {
     const s = { staff: pos, name: props.name || 'Staff ' + (n + 1), clef: props.clef || 'g', prog: props.prog ?? 0, ch, trans: 0, vol: 100, pan: 64 };
     if (props.group) s.ovg = props.group;

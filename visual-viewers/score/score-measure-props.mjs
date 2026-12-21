@@ -1,7 +1,7 @@
 // Measure properties and measure/time insertion tools (no DOM). Every function is ONE undoable step on a ScoreEditor. MIT.
 // New measure fields (see FORMAT.md "Measure properties"): act [n,d] actual duration (irregular bar), nocnt:1 not counted in the measure numbers,
 // mno N shifts the displayed number, mst stretch factor (1 = normal), mmb:1 break a multi-measure rest before this bar, plus the existing rep, sb, pb.
-import { capacity, evTicks, newMeasure, splitLength, beatTicks, measureLen, cloneJSON, WHOLE, BLOCK } from './score-model.mjs?v=220';
+import { capacity, evTicks, newMeasure, splitLength, beatTicks, measureLen, cloneJSON, WHOLE, TPQ, BLOCK } from './score-model.mjs?v=221';
 
 const restOf = (d, dt) => ({ k: 'r', d, ...(dt ? { dt } : {}) });
 const no = reason => ({ ok: false, reason }), ok = (x = {}) => ({ ok: true, ...x });
@@ -16,7 +16,7 @@ export const MEASURE_PROP_FIELDS = [
 const range = (a, b) => { const o = []; for (let i = a; i <= b; i++) o.push(i); return o; };
 function trimVoice(v, newLen) { // returns false when a note would be cut
   let t = 0; const out = [];
-  for (const e of v) { const l = evTicks(e); if (l > 0 && t >= newLen) { if (e.k !== 'r') return null; t += l; continue; } if (l > 0 && t + l > newLen) { if (e.k !== 'r') return null; for (const r of splitLength(newLen - t, t, 960)) out.push(restOf(r.d, r.dt)); t += l; continue; } out.push(e); t += l; }
+  for (const e of v) { const l = evTicks(e); if (l > 0 && t >= newLen) { if (e.k !== 'r') return null; t += l; continue; } if (l > 0 && t + l > newLen) { if (e.k !== 'r') return null; for (const r of splitLength(newLen - t, t, TPQ)) out.push(restOf(r.d, r.dt)); t += l; continue; } out.push(e); t += l; }
   return out;
 }
 // Set measure properties on measures a..b. patch: {act, nocnt, mno, mst, mmb, rep, sb, pb}; null/undefined/false removes the field.
@@ -71,7 +71,7 @@ export function insertMeasures(ed, n, after = ed.cur.m) {
 }
 // Insert time: a new bar of `ticks` length (an irregular bar with that actual length) after measure `after`.
 export function insertTime(ed, beats, unit = 4, after = ed.cur.m) {
-  const ticks = Math.round(WHOLE * beats / unit); if (!(ticks >= 60) || ticks > WHOLE * 64) return no('badlen');
+  const ticks = Math.round(WHOLE * beats / unit); if (!(ticks >= TPQ / 16) || ticks > WHOLE * 64) return no('badlen');
   const g = [ticks, 1]; let den = unit, num = Math.round(beats); if (Math.abs(num - beats) > 1e-9) { den = unit * 2; num = Math.round(beats * 2); } void g;
   if (!Number.isInteger(num) || ![1, 2, 4, 8, 16, 32, 64].includes(den)) return no('badlen');
   after = Math.max(0, Math.min(ed.count - 1, after));
@@ -84,7 +84,7 @@ export function insertTime(ed, beats, unit = 4, after = ed.cur.m) {
 }
 // Delete time: cut `ticks` off the end of measure m (only rests may be cut; the bar becomes an irregular bar). Notes in the way stop it.
 export function deleteTime(ed, beats, unit = 4, m = ed.cur.m) {
-  const ticks = Math.round(WHOLE * beats / unit), len = measureLen(ed.M(m), ed.state(m).ts), nl = len - ticks; if (!(ticks > 0) || nl < 60) return no('badlen');
+  const ticks = Math.round(WHOLE * beats / unit), len = measureLen(ed.M(m), ed.state(m).ts), nl = len - ticks; if (!(ticks > 0) || nl < TPQ / 16) return no('badlen');
   let num = Math.round(nl / (WHOLE / 64)), den = 64; while (num % 2 === 0 && den > 1) { num /= 2; den /= 2; }
   return setMeasureProps(ed, m, m, { act: [num, den] });
 }

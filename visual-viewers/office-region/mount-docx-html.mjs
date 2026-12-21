@@ -1,7 +1,7 @@
 // Word (.docx) page view: real formatting, tables, pictures, equations and page breaks (word-rich-region.mjs draws one page at a
 // time in a worker). Only a few pages are kept in the DOM; far pages are replaced by an empty box of the same height, so memory
 // does not grow with the document. Rejects if the first page cannot be drawn: the caller then falls back (text only).
-import {removePrefixSession} from './zip-prefix-cache.mjs';
+import {removePrefixSession} from './zip-prefix-cache.mjs?v=221';
 const LIVE=5,AHEAD=1400;
 export async function mountDocxPages(file,container,{signal}={}){
  signal?.throwIfAborted();
@@ -10,8 +10,9 @@ export async function mountDocxPages(file,container,{signal}={}){
  Object.assign(root.style,{height:'100%',width:'100%',display:'flex',flexDirection:'column',minHeight:'0',overflow:'hidden'});
  Object.assign(holder.style,{position:'relative',flex:'1 1 0',minHeight:'0',overflow:'auto',background:'#d8d8d8'});
  Object.assign(column.style,{display:'flex',flexDirection:'column',alignItems:'center',padding:'10px 0'});
- holder.append(column);root.append(holder);container.append(root);
- const session=crypto.randomUUID?.()??null,worker=new Worker(new URL('./word-rich-worker.mjs',import.meta.url),{type:'module'});
+ const sheet=document.createElement('style');sheet.textContent='.hmp-dxp{background:#fff;width:794px;height:480px;flex:none;box-sizing:border-box;margin-top:10px;color:#111;overflow:hidden}.hmp-dxs{margin-top:0}';
+ holder.append(column);root.append(sheet,holder);container.append(root);
+ const session=crypto.randomUUID?.()??null,worker=new Worker(new URL('./word-rich-worker.mjs?v=221',import.meta.url),{type:'module'});
  let closed=false,serial=0,busy=false,frame=0,done=false;const pages=[],pending=new Map();
  worker.onmessage=({data})=>{const p=pending.get(data.id);if(!p)return;pending.delete(data.id);clearTimeout(p.t);data.type==='error'?p.rej(new Error(data.message)):p.res(data)};
  worker.onerror=e=>{for(const p of pending.values()){clearTimeout(p.t);p.rej(new Error(e.message||'worker failed'))}pending.clear()};
@@ -28,7 +29,7 @@ export async function mountDocxPages(file,container,{signal}={}){
   const descriptor=(start,state,prev)=>{
    const el=document.createElement('div');el.dataset.hmpDocxPage=String(pages.length+1);
    const p={start,state,el,live:false,urls:[],h:480,w:794,soft:!!prev&&!prev.hard,props:null,next:undefined,hard:true};
-   Object.assign(el.style,{background:'#fff',width:'794px',height:p.h+'px',flex:'none',boxSizing:'border-box',marginTop:p.soft?'0':'10px',color:'#111',overflow:'hidden'});
+   el.className=p.soft?'hmp-dxp hmp-dxs':'hmp-dxp'; // shared class, not 8 inline styles: an inline-styled empty page box costs ~7 KB, a classed one ~2 KB
    column.append(el);pages.push(p);return p;
   };
   const near=p=>{const t=holder.scrollTop,b=t+holder.clientHeight,top=p.el.offsetTop,bot=top+p.el.offsetHeight;return bot>=t-AHEAD&&top<=b+AHEAD};
@@ -89,13 +90,15 @@ export async function mountDocxPages(file,container,{signal}={}){
    if(closed||cancelled?.())return null;busy=true;
    try{for(;;){
     if(closed||cancelled?.())return null;
-    const hit=pages.find(p=>p.pc&&p.pc[0]<pc&&pc<=p.pc[1]);if(hit)return hit;
+    const hit=pages.find(p=>p.pc&&p.pc[0]<pc&&pc<=p.pc[1]);if(hit){if(!hit.live)await load(hit);return hit}
     const last=pages[pages.length-1];
-    if(last.pc&&(done||last.next===null||last.next===undefined))return last;
-    if(!last.live)await load(last);
+    if(last.pc&&(done||last.next===null||last.next===undefined)){if(!last.live)await load(last);return last}
+    if(!last.live){ // far reveal: one continuous scan tells where the next pages start (no picture reads, no DOM per page)
+     const w=await ask({type:'walk',start:last.start,state:last.state,target:pc,max:256});let p=last;
+     for(const rec of w.pages){p.pc=rec.pc;p.props=rec.page;p.w=rec.page.w;p.hard=rec.hard;p.next=rec.next;p.nextState=rec.nextState;if(rec.next===null){done=true;break}p=pages[pages.indexOf(p)+1]||descriptor(rec.next,rec.nextState,p)}
+     if(!w.pages.length)await load(last)
+    }
     if(!pages.includes(last))return pages[pages.length-1]||null;
-    const lastHit=pages.find(p=>p.pc&&p.pc[0]<pc&&pc<=p.pc[1]);
-    if(!lastHit&&last.live&&!near(last))release(last);
    }}finally{busy=false;sync()}
   }
   root.hmpDocxPages={get count(){return pages.length},get done(){return done},pages,reach};

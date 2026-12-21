@@ -1,6 +1,7 @@
 // HMP bounded OOXML package primitives. No whole-file reads.
 // This is an incremental reader, not an ISO/IEC 29500 conformance claim.
-import {openZip} from './xlsx-region.mjs';
+import {openZip} from './xlsx-region.mjs?v=221';
+import {decodeXmlStrict} from './xml-entities.mjs?v=221';
 const N={
  p:new Set(['http://schemas.openxmlformats.org/presentationml/2006/main','http://purl.oclc.org/ooxml/presentationml/main']),
  a:new Set(['http://schemas.openxmlformats.org/drawingml/2006/main','http://purl.oclc.org/ooxml/drawingml/main']),
@@ -12,18 +13,11 @@ const N={
 const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
 export const is=(t,ns,name)=>N[ns]?.has(t.uri)&&t.local===name;
 const LIMIT=1048576;
-function unescapeXml(s){
- return s.replace(/&([^;]+);/g,(_,e)=>{
-  const named={amp:'&',lt:'<',gt:'>',apos:"'",quot:'"'};
-  if(Object.hasOwn(named,e))return named[e];
-  check(/^#(?:x[0-9a-fA-F]+|[0-9]+)$/.test(e),'Unsupported XML entity');
-  const n=e[1]==='x'?parseInt(e.slice(2),16):Number(e.slice(1));
-  check(n===9||n===10||n===13||(n>=32&&n<=0xd7ff)||(n>=0xe000&&n<=0xfffd)||(n>=0x10000&&n<=0x10ffff),'Invalid XML code point');
-  return String.fromCodePoint(n);
- });
-}
+const unescapeXml=s=>decodeXmlStrict(s,m=>check(false,m));
 function split(q){const i=q.indexOf(':');return i<0?['',q]:[q.slice(0,i),q.slice(i+1)]}
 export function attr(t,ns,name){return t.attributes?.find(a=>a.local===name&&(ns?N[ns]?.has(a.uri):a.uri===''))?.value}
+// Hand a consumed chunk's memory back at once: Firefox keeps dropped ArrayBuffers until much later (measured +1 x the inflated size while streaming a sheet).
+const release=v=>{try{if(v&&v.byteOffset===0&&v.buffer.byteLength===v.byteLength&&v.buffer.transfer)v.buffer.transfer(0)}catch{}};
 export async function scanXml(stream,visit,signal,{resume=null,onCheckpoint=null}={}){
  const reader=stream.getReader();let dec=null,buf='',stack=[],ended=false,initial=new Uint8Array(0),retained=0;
  let scope=Object.assign(Object.create(null),{xml:'http://www.w3.org/XML/1998/namespace'});
@@ -45,7 +39,7 @@ export async function scanXml(stream,visit,signal,{resume=null,onCheckpoint=null
     if(onCheckpoint){base=(enc==='utf-8'&&b[0]===0xef&&b[1]===0xbb&&b[2]===0xbf)?3:((b[0]===0xff&&b[1]===0xfe)||(b[0]===0xfe&&b[1]===0xff))?2:0;}
     dec=new TextDecoder(enc,{fatal:true});
    }
-   buf+=dec.decode(bytes,{stream:!done});let p=0;
+   buf+=dec.decode(bytes,{stream:!done});release(value);let p=0;
    while(p<buf.length){
     if(buf[p]!=='<'){
      let q=buf.indexOf('<',p);if(q<0&&!done)break;if(q<0)q=buf.length;
@@ -86,7 +80,7 @@ export function resolvePart(source,target){
  const seg=[];for(const s of raw.split('/')){if(!s||s==='.')continue;if(s==='..'){check(seg.length,'OPC target escapes package');seg.pop()}else seg.push(s)}
  check(seg.length,'Empty OPC target');return seg.join('/');
 }
-function relPart(source){if(!source)return '_rels/.rels';const i=source.lastIndexOf('/');return source.slice(0,i+1)+'_rels/'+source.slice(i+1)+'.rels'}
+export function relPart(source){if(!source)return '_rels/.rels';const i=source.lastIndexOf('/');return source.slice(0,i+1)+'_rels/'+source.slice(i+1)+'.rels'}
 export async function openPackage(file,signal){
  const zip=await openZip(file,signal);
  async function scanPart(part,visit,options={}){

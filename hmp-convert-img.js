@@ -23,6 +23,8 @@
   const tick = () => new Promise(resolve => { const c = new MessageChannel(); c.port1.onmessage = () => resolve(); c.port2.postMessage(0); });
   const ascii = (b, o, n) => String.fromCharCode(...b.subarray(o, o + n));
   const over = (c, a) => ((c * a + 255 * (255 - a) + 127) / 255) | 0;
+  // Raw decoder errors (range checks, damaged blocks) become one friendly sentence; aborts and friendly errors pass through.
+  const friendlyRead = (e, msg) => (e?.name === 'AbortError' || e?.hmpFriendly) ? e : Object.assign(fail(msg), { cause: e });
 
   async function readBytes(file, pos, n) {
     if (!Number.isSafeInteger(pos) || pos < 0 || pos + n > file.size) throw fail('The file ends early, so it may be damaged.');
@@ -54,10 +56,14 @@
       const hl = big ? 16 : 8, hdr = await readBytes(file, 0, hl), hv = new DataView(hdr.buffer);
       if (big) hv.setBigUint64(8, BigInt(ifd), le); else hv.setUint32(4, ifd, le);
       const view = new Blob([hdr, file.slice(hl)]);
-      const ac = new AbortController();
-      if (signal) signal.addEventListener('abort', () => ac.abort(), { once: true });
-      const info = await HMPRasterRegion.openTIFF(view, ac.signal);
-      return regionPage(info, () => { try { info.close(); } catch {} ac.abort(); });
+      const ac = new AbortController(), onAbort = () => ac.abort();
+      if (signal) signal.addEventListener('abort', onAbort, { once: true });
+      try {
+        signal?.throwIfAborted();
+        const info = await HMPRasterRegion.openTIFF(view, ac.signal);
+        return regionPage(info, () => { try { info.close(); } catch {} ac.abort(); });
+      } catch (e) { throw friendlyRead(e, 'This TIFF page could not be read. The file may be damaged or use a layout that is not supported.'); }
+      finally { if (signal) signal.removeEventListener('abort', onAbort); }
     };
     const dims = [];
     for (const ifd of offs) {
@@ -76,7 +82,9 @@
           const w = Math.min(cw, W - x);
           for (let y = 0; y < n; y += rh) {
             const h = Math.min(rh, n - y);
-            const px = await info.render({ x, y: y0 + y, w, h, cols: w, rows: h, colorSpace: 'srgb' }, signal);
+            let px;
+            try { px = await info.render({ x, y: y0 + y, w, h, cols: w, rows: h, colorSpace: 'srgb' }, signal); }
+            catch (e) { throw friendlyRead(e, 'Part of this picture could not be read, so the file may be damaged.'); }
             for (let r = 0; r < h; r++) dst.set(px.subarray(r * w * 4, r * w * 4 + w * 4), ((y + r) * W + x) * 4);
           }
         }
@@ -86,7 +94,9 @@
 
   async function openPsdSource(file) {
     const ac = new AbortController();
-    const info = await HMPRasterRegion.openPSD(file, ac.signal);
+    let info;
+    try { info = await HMPRasterRegion.openPSD(file, ac.signal); }
+    catch (e) { throw friendlyRead(e, 'This Photoshop file could not be read. The file may be damaged or use a layout that is not supported.'); }
     const dims = [{ W: info.width, H: info.height }];
     const notes = info.warnings || [];
     return {

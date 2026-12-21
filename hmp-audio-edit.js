@@ -1,3 +1,5 @@
+/* promotion safety: a page that does not list hmp-wav-header.js yet (older index.html) still gets it while the parser is running */
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpWavHeader)document.write('<script src="hmp-wav-header.js?v=221"><\/script>');
 /* HMP audio editor panel (GoldWave/Audacity-style). Tools > Audio editor, and "Edit audio..." on a clip in the media editor.
  * All DSP lives in hmp-audio-dsp.js and runs in hmp-audio-edit-worker.js. Public API: hmpAudioEdit.open({channels, sampleRate, name, onApply}). */
 (() => {
@@ -71,11 +73,11 @@
   let exprPanel = null, OL = null, SP = null, spKey = '';
   const say = t => { $('ae-status').textContent = t; };
   const len = () => S.chs ? S.chs[0].length : 0;
-  const fmtT = s => { s = Math.max(0, s); const m = Math.floor(s / 60); return m + ':' + (s - m * 60).toFixed(3).padStart(6, '0'); };
+  const fmtT = s => D.formatClock(s, 3, { hours: false });   // hmp-audio-dsp.js: the one time label
   const W = () => $('ae-canvas').clientWidth || 800;
 
   // ---------------------------------------------------------------- history
-  function pushUndo(rec) { if (OL) rec.ops = OL.snapshot(); S.undo.push(rec); S.histBytes += rec.bytes; S.redo.length = 0; while (S.histBytes > HISTORY_BYTES && S.undo.length > 1) { S.histBytes -= S.undo.shift().bytes; OL?.trimmed(1); } S.dirty = true; }
+  function pushUndo(rec) { if (OL) rec.ops = OL.snapshot(); S.undo.push(rec); S.histBytes += rec.bytes; for (const r of S.redo) S.histBytes -= r.bytes; S.redo.length = 0; while (S.histBytes > HISTORY_BYTES && S.undo.length > 1) { S.histBytes -= S.undo.shift().bytes; OL?.trimmed(1); } S.dirty = true; }
   const bytesOf = chs => chs ? chs.reduce((a, x) => a + x.length * 4, 0) : 0;
   // Replace samples [a,b) of every channel by `data` (array of Float32Array); returns nothing. Records undo.
   function replaceRange(a, b, data, opts = {}) {
@@ -125,7 +127,7 @@
     S.peaks = S.chs.map(x => { const nb = Math.ceil(x.length / PEAK), mn = new Float32Array(nb), mx = new Float32Array(nb); for (let b = 0; b < nb; b++) { let lo = 1e9, hi = -1e9; const e = Math.min(x.length, (b + 1) * PEAK); for (let i = b * PEAK; i < e; i++) { const v = x[i]; if (v < lo) lo = v; if (v > hi) hi = v; } mn[b] = lo; mx[b] = hi; } return { mn, mx }; });
     S.peaksVer = S.version;
   }
-  const dbMap = v => { const a = Math.abs(v); if (a < 1e-6) return 0; const d = Math.max(0, (20 * Math.log10(a) + 60) / 60); return Math.sign(v) * d; };
+  const dbMap = v => { const a = Math.abs(v); if (a < 1e-6) return 0; const d = Math.max(0, (D.lin2db(a) + 60) / 60); return Math.sign(v) * d; };
   function ampTicks(laneH, u0, u1) { const v0 = 2 * u0 - 1, v1 = 2 * u1 - 1, ppu = (laneH - 2) / (v1 - v0); let step = 1; for (const s of [1, .5, .25, .2, .1, .05, .025, .02, .01, .005, .0025, .002, .001]) { if (s * ppu >= 26) step = s; else break; } const out = [], k0 = Math.ceil(v0 / step - 1e-9), k1 = Math.floor(v1 / step + 1e-9); for (let k = k0; k <= k1; k++) out.push(Math.round(k * step * 1e6) / 1e6); return { out, step }; }
   function drawAxis(h, rulerH, laneH, nch, view) {
     const ax = $('ae-axis'), dpr = Math.min(2, devicePixelRatio || 1); if (ax.width !== 46 * dpr || ax.height !== h * dpr) { ax.width = 46 * dpr; ax.height = h * dpr; ax.style.height = h + 'px'; }
@@ -191,7 +193,7 @@
         const center = Math.round(S.start + (c + 0.5) * w / cols * S.spp);
         for (let i = 0; i < nSz; i++) { const j = center - nSz / 2 + i; re[i] = j >= 0 && j < x.length ? x[j] * win[i] : 0; im[i] = 0; }
         D.fft(re, im);
-        for (let r = 0; r < rows; r++) { const k = Math.min(nSz / 2 - 1, Math.floor((rows - 1 - r) / rows * nSz / 2)), m = Math.hypot(re[k], im[k]) * 4 / nSz, db = 20 * Math.log10(m + 1e-9), t = Math.max(0, Math.min(1, (db + 100) / 100)), o = (r * cols + c) * 4;
+        for (let r = 0; r < rows; r++) { const k = Math.min(nSz / 2 - 1, Math.floor((rows - 1 - r) / rows * nSz / 2)), m = Math.hypot(re[k], im[k]) * 4 / nSz, db = D.lin2db(m + 1e-9), t = Math.max(0, Math.min(1, (db + 100) / 100)), o = (r * cols + c) * 4;
           img.data[o] = 255 * Math.min(1, Math.max(0, 3 * t - 1.2)); img.data[o + 1] = 255 * Math.min(1, Math.max(0, 3 * t - 0.2)) * t; img.data[o + 2] = 255 * Math.min(1, 0.4 + 2 * t) * (t > 0.05 ? 1 : 0.2); img.data[o + 3] = 255; }
       }
       const off = document.createElement('canvas'); off.width = cols; off.height = rows; off.getContext('2d').putImageData(img, 0, 0); specCache = { key, off };
@@ -377,14 +379,10 @@
   function encodeWav(chs, sr, bits, dither, markers, extra) {
     const n = chs[0].length, nc = chs.length, bps = bits / 8, dataBytes = n * nc * bps, float = bits === 32, parts = [];
     const meta = D.wavMetaChunks({ markers: markers || [], regions: extra?.regions || [], loop: extra?.loop || null, sr });
-    const head = new DataView(new ArrayBuffer(44)), tx = (o, s) => { for (let i = 0; i < 4; i++) head.setUint8(o + i, s.charCodeAt(i)); };
-    const total = 36 + dataBytes + (dataBytes & 1) + meta.length;
-    tx(0, 'RIFF'); head.setUint32(4, total, true); tx(8, 'WAVE'); tx(12, 'fmt '); head.setUint32(16, 16, true); head.setUint16(20, float ? 3 : 1, true); head.setUint16(22, nc, true); head.setUint32(24, sr, true); head.setUint32(28, sr * nc * bps, true); head.setUint16(32, nc * bps, true); head.setUint16(34, bits, true); tx(36, 'data'); head.setUint32(40, dataBytes, true);
-    parts.push(head.buffer); const rand = D.rng(12345), CH = 1 << 16, nss = chs.map(() => ({ e1: 0, e2: 0 })), dm = dither && bits < 32 ? dither : false;
+    parts.push(globalThis.HmpWavHeader.make({ frames: n, rate: sr, channels: nc, bits, float, extra: (dataBytes & 1) + meta.length }).buffer);   // hmp-wav-header.js
+    const rand = D.rng(12345), CH = 1 << 16, nss = chs.map(() => ({ e1: 0, e2: 0 })), dm = dither && bits < 32 ? dither : false;
     for (let a = 0; a < n; a += CH) {
-      const m = Math.min(CH, n - a), buf = new ArrayBuffer(m * nc * bps), v = new DataView(buf);
-      for (let c = 0; c < nc; c++) { const x = chs[c].subarray(a, a + m); let q = null; if (!float) q = D.quantize(x, bits, dm, rand, nss[c]);
-        for (let i = 0; i < m; i++) { const o = (i * nc + c) * bps; if (float) v.setFloat32(o, x[i], true); else if (bits === 16) v.setInt16(o, q[i], true); else if (bits === 8) v.setUint8(o, q[i] + 128); else { const s = q[i]; v.setUint8(o, s & 255); v.setUint8(o + 1, (s >> 8) & 255); v.setUint8(o + 2, (s >> 16) & 255); } } }
+      const m = Math.min(CH, n - a), buf = D.packPcm(chs.map(x => x.subarray(a, a + m)), m, bits, dm, rand, nss);   // hmp-audio-dsp.js: the one PCM packing routine
       parts.push(buf);
     }
     if (dataBytes & 1) parts.push(new Uint8Array(1));
@@ -507,7 +505,7 @@
     for (const f of files) {
       try { out.textContent += f.name + ': working…\n'; const r = await decodeFile(f); let chs = r.chs, sr = r.sr;
         for (const step of S.chain) { const fx = D.EFFECTS[step.id]; if (fx.wholeFile && step.id === 'resample') { const rr = await runWorker({ type: 'run', effect: 'resample', params: step.params, sr, chs }, chs.map(x => x.buffer)); chs = rr.chs; sr = rr.sr; continue; }
-          const rr = await runWorker({ type: 'run', effect: step.id, params: step.params, sr, chs, profile: S.profile }, chs.map(x => x.buffer)); if (rr.chs) { const L = rr.length, tail = rr.chs[0].length - L; chs = rr.chs; } }
+          const sent = chs.map(x => x.slice()), rr = await runWorker({ type: 'run', effect: step.id, params: step.params, sr, chs: sent, profile: S.profile }, sent.map(x => x.buffer)); if (rr.chs) { const L = rr.length, tail = rr.chs[0].length - L; chs = rr.chs; } }
         download(encodeWav(chs, sr, +$('ae-bits').value, $('ae-dither').checked), f.name.replace(/\.[^.]+$/, '') + '-processed.wav'); out.textContent += '  done\n'; }
       catch (err) { out.textContent += '  skipped (' + (/very long/.test(err.message) ? err.message : 'could not be processed') + ')\n'; }
     }

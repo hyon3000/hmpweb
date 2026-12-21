@@ -3,7 +3,7 @@ const id=/^[A-Za-z_$][\w$]*$/,qual=new Set('const volatile static extern inline 
 const builtin=new Set('void bool char char8_t char16_t char32_t wchar_t int short long signed unsigned float double auto _Bool byte word boolean size_t ssize_t uint8_t uint16_t uint32_t uint64_t int8_t int16_t int32_t int64_t string object decimal sbyte ushort uint ulong'.split(' '));
 const banned=new Set('return if else while for switch case default throw new delete class struct union enum namespace using typedef import include break continue goto static_assert sizeof alignof assert do try catch public private protected template concept requires operator co_return co_await co_yield'.split(' '));
 const storage=new Set('static extern inline constexpr consteval constinit mutable register thread_local virtual explicit friend public private protected internal abstract synchronized native sealed async override unsafe'.split(' '));
-function tokens(s){return Array.from(s.matchAll(/[A-Za-z_$][\w$]*|::|&&|\.\.\.|->|[0-9]+(?:\.[0-9]+)?|[^\s]/g),m=>({v:m[0],p:m.index,e:m.index+m[0].length}));}
+function tokens(s){const re=/[A-Za-z_$][\w$]*|::|&&|\.\.\.|->|[0-9]+(?:\.[0-9]+)?|[^\s]/g,out=[];let m;while((m=re.exec(s)))out.push({v:m[0],p:m.index,e:m.index+m[0].length});return out;}
 const v=(t,i)=>t[i]?.v;
 function balanced(t,i,a,b){if(v(t,i)!==a)return -1;let d=0;for(let j=i;j<t.length;j++){if(v(t,j)===a)d++;if(v(t,j)===b&&!--d)return j+1;}return -1;}
 function typeName(s,t,i){

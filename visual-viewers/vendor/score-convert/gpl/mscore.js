@@ -6,8 +6,8 @@
 import { WHOLE, ConvertError, BAD_FILE, textChunksOf, pitchOf, spellFifths, spellMidi } from './common.js';
 import { Sax } from './xml-sax.js';
 
-const TYPES = { long: 0.25, breve: 0.5, whole: 1, half: 2, quarter: 4, eighth: 8, '16th': 16, '32nd': 32, '64th': 64, '128th': 128, '256th': 128, '512th': 128, '1024th': 128 };
-const TYPE_NAME = { 0.25: 'long', 0.5: 'breve', 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th', 32: '32nd', 64: '64th', 128: '128th' };
+const TYPES = { long: 0.25, breve: 0.5, whole: 1, half: 2, quarter: 4, eighth: 8, '16th': 16, '32nd': 32, '64th': 64, '128th': 128, '256th': 256, '512th': 512, '1024th': 1024, maxima: 0.125 };
+const TYPE_NAME = { 0.125: 'maxima', 256: '256th', 512: '512th', 1024: '1024th', 0.25: 'long', 0.5: 'breve', 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th', 32: '32nd', 64: '64th', 128: '128th' };
 const DYNS = new Set(['pppp', 'ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'ffff', 'fp', 'sf', 'sfz', 'sffz', 'rfz', 'rf', 'fz', 'sfp', 'sfpp', 'pf']);
 const CLEFS = {
   G: ['G', 2, 0], G8vb: ['G', 2, -1], G15mb: ['G', 2, -2], G8va: ['G', 2, 1], G15ma: ['G', 2, 2], G1: ['G', 1, 0],
@@ -443,7 +443,7 @@ export async function* parseMuseScore(chunks) {
     for (const sp2 of spans) {
       if (sp2.done || sp2.em !== mIndex) continue;
       const of = { hairpin: 'hairpin', pedal: 'pedal', OttavaEnd: 'ottava' }[sp2.type];
-      if (of) { sp2.done = true; m.events.push({ at: Math.min(sp2.ea, 3840 * 8), k: 'o', o: { t: 'end', of } }); }
+      if (of) { sp2.done = true; m.events.push({ at: Math.min(sp2.ea, WHOLE * 8), k: 'o', o: { t: 'end', of } }); }
     }
   }
 

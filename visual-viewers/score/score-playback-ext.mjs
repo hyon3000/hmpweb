@@ -4,8 +4,8 @@
 // and never change the score file. With every option at its default nothing here touches the output, so old scores export identically.
 // Hooks: score-midi.mjs calls applyPlayback() on its options and installPlaybackExt() on the exporter class; score-play.mjs reads
 // loop / speed; score-panel-ctl.mjs mounts the button.
-import { TPQ, WHOLE, measureLen, evTicks, parsePitch, midiOf } from './score-model.mjs?v=220';
-import { usPerQuarter, rpnRange, bendBytes } from './score-controls.mjs?v=220';
+import { TPQ, WHOLE, measureLen, evTicks, parsePitch, midiOf } from './score-model.mjs?v=221';
+import { usPerQuarter, rpnRange, bendBytes } from './score-controls.mjs?v=221';
 
 export const KEY = 'hmp.score.playback';
 export const DEFAULTS = Object.freeze({
@@ -19,7 +19,7 @@ export const DEFAULTS = Object.freeze({
   tempoWords: 0, ritAmount: 25, ritBars: 1,        // rit. / accel. / a tempo as stepped tempo events
   dynWords: 0,                                     // cresc. / dim. words become volume ramps
   ornaments: 1, gliss: 0, pedal: 1, instr: 1,      // switches (ornaments, pitch-bend glissando, sustain pedal, mid-staff sound changes)
-  graceTicks: 60,                                  // length of one grace note (ticks, 960 = a quarter)
+  graceTicks: 60,                                  // length of one grace note in 1/960 of a quarter (stored settings keep this unit; scaled by K = TPQ / 960 when applied)
   trillSpeed: 8, trillUpper: 0, arpSpread: 0,       // trill notes per quarter, start on the upper note, arpeggio spread in ms (0 = automatic)
   bendDepth: 3,                                    // semitones of a fall / doit / scoop / plop
   graceApp: 1, graceBefore: 0,                     // appoggiatura takes half the main note (0 = short like an acciaccatura); 1 = grace notes sound before the beat
@@ -62,8 +62,8 @@ export function applyPlayback(hdr, opts) {
   if (!s.pedal) set('pedal', false);
   if (!s.instr) set('noInstr', true);
   if (s.gliss) set('gliss', true);
-  if (s.graceTicks !== 60) set('graceTicks', s.graceTicks);
-  if (s.trillSpeed !== 8) set('trillTicks', Math.round(960 / s.trillSpeed)); if (s.trillUpper) set('trillUpper', 1); if (s.arpSpread) set('arpTicks', Math.round(s.arpSpread * 1.92));
+  if (s.graceTicks !== 60) set('graceTicks', s.graceTicks * K);
+  if (s.trillSpeed !== 8) set('trillTicks', Math.round(TPQ / s.trillSpeed)); if (s.trillUpper) set('trillUpper', 1); if (s.arpSpread) set('arpTicks', Math.round(s.arpSpread * 1.92 * K));
   if (s.bendDepth !== 3) set('bendDepth', s.bendDepth);
   if (!s.graceApp) set('graceApp', 0); if (s.graceBefore) set('graceBefore', 1);
   if (s.tempoWords) set('tempoWords', { amount: s.ritAmount / 100, bars: s.ritBars });
@@ -76,7 +76,8 @@ export function applyPlayback(hdr, opts) {
 }
 
 // ---------------------------------------------------------------- exporter hooks
-const CLICK_LEN = 60;
+const K = TPQ / 960;   // tick constants of this file are written for 960 per quarter
+const CLICK_LEN = 60 * K;
 const beatOf = ts => { const [n, d] = ts, u = WHOLE / d; return d >= 8 && n > 3 && n % 3 === 0 ? 3 * u : u; };   // 6/8, 9/8, 12/8 click on the dotted quarter
 function clicks(ex, T, len, ts, c, ctl) {
   const b = beatOf(ts); let k = 0;
@@ -144,7 +145,7 @@ export function installPlaybackExt(Cls) {
     const S = this.S[s], ch = S.ps.ch & 15, ns = []; for (let j = i + 1; j < voice.length && ns.length < 2; j++) { const x = voice[j]; if ((x.k === 'n' || x.k === 'c') && !x.gr) ns.push(x); }
     if (ns.length < 2 || S.perc) return;
     const pm = x => midiOf(parsePitch(x.k === 'n' ? x.p : x.p[0])), d = pm(ns[1]) - pm(ns[0]); if (!d || Math.abs(d) > 24) return;
-    const D = e.len > 0 ? e.len : evTicks(ns[0]), want = Math.max(2, Math.abs(d)), n = Math.max(2, Math.min(24, Math.ceil(D / 60)));
+    const D = e.len > 0 ? e.len : evTicks(ns[0]), want = Math.max(2, Math.abs(d)), n = Math.max(2, Math.min(24, Math.ceil(D / (60 * K))));
     if (want !== (S.bendRng || 2)) { for (const b of rpnRange(ch, want)) emit(pos, 1, b); S.bendRng = want; }
     for (let k = 1; k <= n; k++) emit(pos + Math.round(D * k / n) - (k === n ? 1 : 0), 1, bendBytes(ch, 8192 + 8191 * (d * k / n) / want));
     emit(pos + D, 1, bendBytes(ch, 8192));
@@ -155,7 +156,7 @@ export function installPlaybackExt(Cls) {
     if (R) {
       if (tl.slice(1).some(x => !x.pb) || (T > R.t0 && Math.abs(tl[0].bpm - R.cur) > 1e-9)) this.pbRit = null;
       else {
-        const span = Math.max(1, R.t1 - R.t0), n = Math.max(1, Math.ceil(span / 240));
+        const span = Math.max(1, R.t1 - R.t0), n = Math.max(1, Math.ceil(span / (240 * K)));
         for (let k = 1; k <= n; k++) { const t0 = R.t0 + Math.round(span * (k - 1) / n); if (t0 < T || t0 >= T + len) continue; R.cur = R.b0 + (R.b1 - R.b0) * k / n; tl.push({ t: t0 - T, bpm: R.cur, pb: true }); }
       }
     }
@@ -186,7 +187,7 @@ const ROWS = [
   ['r', 'trillSpeed', 'Trill speed (notes per quarter note)', 4, 16, 1, ''], ['s', 'trillUpper', 'A trill starts on', [[0, 'The written note'], [1, 'The upper note']]],
   ['r', 'arpSpread', 'Arpeggio spread (ms between notes, 0 = automatic, at 120 bpm)', 0, 200, 5, ' ms'],
   ['r', 'bendDepth', 'Fall / doit / scoop / plop depth (semitones)', 1, 12, 1, ''],
-  ['r', 'graceTicks', 'Grace note length (ticks)', 10, 240, 10, ''],
+  ['r', 'graceTicks', 'Grace note length (1/960 of a quarter note)', 10, 240, 10, ''],
   ['s', 'graceApp', 'Appoggiatura (unslashed grace note) plays', [[1, 'Half as long as its main note'], [0, 'As short as a slashed one']]],
   ['s', 'graceBefore', 'Grace notes sound', [[0, 'On the beat, stealing time from the main note'], [1, 'Just before the beat']]],
 ];

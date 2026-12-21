@@ -1,5 +1,5 @@
 // 'Grace' palette of the score editor panel (editor only). Buttons, entry mode and keys for grace notes. MIT.
-import { GRACE_KINDS } from './score-editor-grace.mjs?v=220';
+import { GRACE_KINDS } from './score-editor-grace.mjs?v=221';
 const SHORT = { acc: 'Acciaccatura', app: 'Appoggiatura', after: 'After-grace' };
 export function gracePalette(X) {
   const { p, ed, run, say, needSel, btn } = X, E = () => ed();

@@ -1,6 +1,6 @@
 import {createBlockPool} from './parallel-blocks.mjs';
-import {DelimitedRegion} from './delimited-region.mjs';
-import {openDiskRowIndex} from './csv-disk-index.mjs';
+import {DelimitedRegion} from './delimited-region.mjs?v=221';
+import {openDiskRowIndex} from './csv-disk-index.mjs?v=221';
 let reader,store,pool,ready,active,latest,closing=false,pumpPromise=null;
 async function pump(){if(pumpPromise)return pumpPromise;pumpPromise=(async()=>{try{await ready;while(latest&&!closing){const m=latest;latest=null;const ac=new AbortController();active={id:m.id,ac};try{const result=await reader.read({...m.args,signal:ac.signal,onProgress:progress=>self.postMessage({type:'progress',id:m.id,progress})});if(!ac.signal.aborted)self.postMessage({id:m.id,result});}catch(e){if(!ac.signal.aborted)self.postMessage({id:m.id,error:String(e.message??e)});}finally{active=null;}}}finally{pumpPromise=null;if(closing){pool?.close();await store?.close();self.close();}}})();return pumpPromise;}
 self.onmessage=({data:m})=>{if(m.type==='open'){ready=(async()=>{store=await openDiskRowIndex();pool=createBlockPool();reader=new DelimitedRegion(m.file,{delimiter:/\.tsv$/i.test(m.file.name)?'\t':',',diskIndex:store?.index,blockPool:pool});})();}else if(m.type==='read'&&!closing){active?.ac.abort();latest=m;void pump();}else if(m.type==='cancel'){if(latest?.id===m.id)latest=null;if(active?.id===m.id)active.ac.abort();}else if(m.type==='close'){closing=true;latest=null;active?.ac.abort();void pump();}};

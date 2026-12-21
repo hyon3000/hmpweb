@@ -2,7 +2,24 @@
 // HMP score converter module - shared helpers (GPL-3.0-or-later, written fresh for HMP from public format documentation).
 // See ../README.md. Nothing outside this folder imports this file.
 
-export const WHOLE = 3840; // ticks per whole note (= 4 x 960 TPQ, the .hmpscore resolution)
+export const TPQ = 15360, TPQ_V1 = 960; // ticks per quarter: the .hmpscore resolution (older files: 960, scaled on load, see upgradeLine)
+export const WHOLE = TPQ * 4; // ticks per whole note
+// Reads an .hmpscore line (already JSON.parsed); returns it with tick fields scaled when the header says tpq != TPQ. Use one per file, lines in order.
+export function newUpgrader() {
+  let k = 1; const sc = (x) => (typeof x === 'number' && x > 0 ? Math.round(x * k) : x);
+  return o => {
+    if (!o || typeof o !== 'object') return o;
+    if (o.hmpscore != null && o.m == null) { k = TPQ / (+o.tpq > 0 ? +o.tpq : TPQ_V1); o.tpq = TPQ; return o; }
+    if (k === 1 || o.m == null) return o;
+    if (Array.isArray(o.sp)) for (const s of o.sp) if (s) s.len = sc(s.len);
+    for (const sv of o.v || []) for (const v of sv || []) for (const e of v || []) {
+      if (!e) continue;
+      if (e.k === 'o') { if (e.len !== undefined) e.len = sc(e.len); if (e.delay !== undefined) e.delay = sc(e.delay); if (e.ramp !== undefined) e.ramp = sc(e.ramp); if (e.t === 'pedal' && Array.isArray(e.ch)) e.ch = e.ch.map(sc); }
+      if (e.ply && typeof e.ply.delay === 'number') e.ply.delay = sc(e.ply.delay);
+    }
+    return o;
+  };
+}
 
 export class ConvertError extends Error {
   constructor(message, code) { super(message); this.name = 'ConvertError'; this.code = code || 'bad'; this.friendly = message; }

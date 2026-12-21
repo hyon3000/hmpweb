@@ -2,14 +2,14 @@
 // Works on any CanvasRenderingContext2D-like object (canvas, OffscreenCanvas, or SvgCtx below). MIT.
 // Music symbols come from the Bravura font (SIL OFL 1.1, assets/fonts/Bravura.woff2; codepoints in score-glyphs.mjs);
 // without the font simple shapes are drawn. Marks, spanners and page layout live in score-engrave-*.mjs (mixed into Engraver).
-import { qaOf, accGlyph, accWidth, isMtEvent, isMicro } from './score-accidentals.mjs?v=220';
-import { WHOLE, TPQ, STEPS, parsePitch, midiOf, diaOf, keyAlters, evTicks, measureLen, beatTicks, clefInfo, spellMidi } from './score-model.mjs?v=220';
-import { GL, FLAG, cp, HEAD_W, headCode } from './score-glyphs.mjs?v=220';
-import { marksMixin, bindKeyHelpers } from './score-engrave-marks.mjs?v=220';
-import { keyMarkWidth } from './score-controls.mjs?v=220';
-import { ctlMixin } from './score-engrave-ctl.mjs?v=220';
-import { spansMixin } from './score-engrave-spans.mjs?v=220';
-import { pageMixin } from './score-engrave-page.mjs?v=220';
+import { qaOf, accGlyph, accWidth, isMtEvent, isMicro } from './score-accidentals.mjs?v=221';
+import { WHOLE, TPQ, STEPS, parsePitch, midiOf, diaOf, keyAlters, evTicks, measureLen, beatTicks, clefInfo, spellMidi } from './score-model.mjs?v=221';
+import { GL, FLAG, cp, HEAD_W, headCode } from './score-glyphs.mjs?v=221';
+import { marksMixin, bindKeyHelpers } from './score-engrave-marks.mjs?v=221';
+import { keyMarkWidth } from './score-controls.mjs?v=221';
+import { ctlMixin } from './score-engrave-ctl.mjs?v=221';
+import { spansMixin } from './score-engrave-spans.mjs?v=221';
+import { pageMixin } from './score-engrave-page.mjs?v=221';
 export { HEAD_W };
 
 // ------------------------------------------------------------- state resolution (extends model resolveStates with key/time display state)
@@ -185,12 +185,12 @@ export class Engraver {
     // onsets: marks that do not sit on a note/rest/lead-bearing onset do not create spacing
     const keys = [...on.keys()].filter(t => { const x = on.get(t); return x.solid || x.lead > 0; }).sort((a, b) => a - b);
     const onsets = keys.map(t => ({ t, lead: on.get(t).lead, lyr: on.get(t).lyr, trail: on.get(t).trail }));
-    const gapFor = d => sp * (2.4 + 1.55 * Math.log2(Math.max(1, d / 120)));
+    const gapFor = d => sp * (2.4 + 1.55 * Math.log2(Math.max(1, d / (TPQ / 8))));
     let pos = 0; const posOf = new Map(); const mst = m.mst > 0 ? m.mst : 1;   // mst = stretch factor of this bar (Measure properties)
     for (let k = 0; k < onsets.length; k++) {
       const x = onsets[k]; pos += x.lead + (k === 0 ? 0.8 * sp : 0); x.pos = pos; posOf.set(x.t, pos);
       const next = k + 1 < onsets.length ? onsets[k + 1].t : len;
-      x.gap = Math.max(gapFor(Math.max(120, next - x.t)), x.lyr, x.trail + 1.6 * sp, 2.2 * sp) * mst;
+      x.gap = Math.max(gapFor(Math.max(TPQ / 8, next - x.t)), x.lyr, x.trail + 1.6 * sp, 2.2 * sp) * mst;
       pos += x.gap;
     }
     const content = Math.max(pos, 4 * sp * Math.max(1, len / TPQ) * 0.6 * mst);
@@ -627,7 +627,7 @@ export class Engraver {
     for (let i = 0; i < o.length; i++) if (o[i].t > t) { const a = o[i - 1], b = o[i]; return a.pos + (b.pos - a.pos) * (t - a.t) / (b.t - a.t); }
     const a = o[o.length - 1], end = P.len; return a.pos + (P.content - a.pos - 1.0 * this.sp) * Math.min(1, (t - a.t) / Math.max(1, end - a.t));
   }
-  hwOf(d) { const sp = this.sp; return (d <= 0.5 ? 1.9 : d === 1 ? 1.68 : HEAD_W) * sp; }
+  hwOf(d) { const sp = this.sp; return (d === 0.125 ? 3.2 : d <= 0.5 ? 1.9 : d === 1 ? 1.68 : HEAD_W) * sp; }
   drawVoice(g, C, P, s, top, vi, recs, multi, opts, hm, cx, f, kind, staff) {
     const sp = this.sp, beat = P.beat, st = P.st;
     const stemW = Math.max(1, sp * 0.13), hasTab = kind === 'tab', tabStems = hasTab && !(staff.tab && staff.tab.stems === 0);
@@ -637,7 +637,7 @@ export class Engraver {
     const midOf = r => ci(r.clef).mid;
     // ---- beaming groups (explicit roles bs / bm override the automatic grouping)
     const groups = []; let cur = null;
-    const lv = r => r.e.d >= 256 ? 6 : r.e.d >= 128 ? 5 : r.e.d >= 64 ? 4 : r.e.d >= 32 ? 3 : r.e.d >= 16 ? 2 : 1;
+    const lv = r => r.e.d >= 4096 ? 10 : r.e.d >= 2048 ? 9 : r.e.d >= 1024 ? 8 : r.e.d >= 512 ? 7 : r.e.d >= 256 ? 6 : r.e.d >= 128 ? 5 : r.e.d >= 64 ? 4 : r.e.d >= 32 ? 3 : r.e.d >= 16 ? 2 : 1;
     for (const r of recs) {
       const e = r.e, role = e.bs, headless = hasTab && !tabStems;
       const beamable = (e.k === 'n' || e.k === 'c') && e.d >= 8 && e.bm !== 0 && role !== 'n' && !r.nostem && !headless;
@@ -667,8 +667,9 @@ export class Engraver {
         const rx = e.full ? cx + P.content * f / 2 - 0.6 * sp : r.x;
         if (e.full) r.x = rx;
         const d = e.full ? 1 : e.d, y = (d === 1 ? top + 1 * sp : d === 0.5 || d === 0.25 ? top + 1 * sp : top + 2 * sp) + sh + posOff;
-        const code = d === 0.5 ? GL.r0 : d === 0.25 ? GL.r0 : GL['r' + d] || GL.r4; r.restY = y; r.restX = rx;
-        if (this.font) this.glyph(g, code, rx, y, scale); else g.fillRect(rx, d === 1 ? y : d === 2 ? y - 0.5 * sp : y - sp, 1.2 * sp, (d <= 2 ? 0.5 : 2) * sp);
+        // maxima rest (d 0.125): SMuFL mensural maxima rest, a tall bar centred on the middle line; 2048th / 4096th rests: no SMuFL glyph, the 1024th rest is stacked (each level up 1 sp and right 0.26 sp)
+        const code = d === 0.5 ? GL.r0 : d === 0.25 ? GL.r0 : d === 0.125 ? GL.rMaxima : d > 1024 ? GL.r1024 : GL['r' + d] || GL.r4; r.restY = y; r.restX = rx;
+        if (this.font) { this.glyph(g, code, rx, y, scale); if (d > 1024) for (let k = 1; k <= Math.log2(d) - 10; k++) this.glyph(g, code, rx + 0.26 * sp * k * scale, y - sp * k * scale, scale); } else if (d === 0.125) g.fillRect(rx, y - 2 * sp, 0.6 * sp, 4 * sp); else g.fillRect(rx, d === 1 ? y : d === 2 ? y - 0.5 * sp : y - sp, 1.2 * sp, (d <= 2 ? 0.5 : 2) * sp);
         r.xR = rx + 1.4 * sp; r.ys = [y]; r.rest = true;
         if (e.dt) this.dots(g, rx + 1.9 * sp, y - sp * (d === 1 ? 0 : 0.5), e.dt);
         continue;
@@ -712,7 +713,9 @@ export class Engraver {
         if (hd === 'cue') { hd = null; }
         if (hd !== 'none') {
           const code = headCode(hd, e.d), tint = r.mtH && r.mtH[k2] && this.mtHint !== false; // quarter-tone chord: the other heads get a small dotted underline (never a fill colour, so it cannot be mistaken for the selection colour)
-          if (this.font) this.glyph(g, code, x, y, scale);
+          if (e.d === 0.125 && (!hd || hd === 'normal')) { // maxima (eight wholes): no modern sign exists, so it is drawn as a wide open box with thick side bars (a mensural-style block), plus the longa-style stem
+            const bh = 0.55 * sp * scale, w = hw, t = 0.22 * sp * scale; g.fillRect(x, y - bh, t * 1.6, bh * 2); g.fillRect(x + w - t * 1.6, y - bh, t * 1.6, bh * 2); g.fillRect(x, y - bh, w, t); g.fillRect(x, y + bh - t, w, t);
+          } else if (this.font) this.glyph(g, code, x, y, scale);
           else { g.beginPath(); g.ellipse(x + hw / 2, y, hw / 2, sp * 0.4 * scale, -0.35, 0, 7); if (e.d <= 2) { g.lineWidth = 1.3; g.stroke(); } else g.fill(); }
           if (tint) { const c0 = g.fillStyle; g.fillStyle = this.ghost || '#a3a8ae'; for (let q = -1; q <= 1; q++) { g.beginPath(); g.arc(x + hw / 2 + q * 0.38 * sp, y + 0.95 * sp * scale, 0.13 * sp, 0, 7); g.fill(); } g.fillStyle = c0; }
         }
@@ -727,11 +730,11 @@ export class Engraver {
       void mid;
     }
     // ---- stems (not for whole notes and breves) and flags
-    const stemLenOf = r => { const n = r.e.d >= 256 ? 2.6 : r.e.d >= 128 ? 2.1 : r.e.d >= 64 ? 1.6 : r.e.d >= 32 ? 1.1 : 0; return (3.5 + n * 0.5) * sp * r.scale; };
+    const stemLenOf = r => { const n = r.e.d >= 512 ? 2.6 + 1.5 * (Math.log2(Math.min(4096, r.e.d)) - 8) : r.e.d >= 256 ? 2.6 : r.e.d >= 128 ? 2.1 : r.e.d >= 64 ? 1.6 : r.e.d >= 32 ? 1.1 : 0; return (3.5 + n * 0.5) * sp * r.scale; };
     for (const r of recs) {
-      const e = r.e; if (!(e.k === 'n' || e.k === 'c') || (e.d <= 1 && e.d !== 0.25) || r.nostem) continue;
+      const e = r.e; if (!(e.k === 'n' || e.k === 'c') || (e.d <= 1 && e.d !== 0.25 && e.d !== 0.125) || r.nostem) continue;
       if (hasTab && !tabStems) continue;
-      const up = e.d === 0.25 ? false : r.dir === 'u', ys = r.stemYs || r.ys, yMin = Math.min(...ys), yMax = Math.max(...ys), hw = r.hw;
+      const up = e.d === 0.25 || e.d === 0.125 ? false : r.dir === 'u', ys = r.stemYs || r.ys, yMin = Math.min(...ys), yMax = Math.max(...ys), hw = r.hw;
       // the stem stays on the normal column; displaced (second) heads sit on the far side of it: O I O
       r.sx = hasTab ? r.x + hw * 0.4 : up ? r.x + (r.shift || 0) + hw - stemW / 2 : r.x + (r.shift || 0) + stemW / 2;
       r.up = up; const len = stemLenOf(r), midY = top + 2 * sp;
@@ -761,8 +764,8 @@ export class Engraver {
       r.tip = tip; g.lineWidth = stemW;
       g.beginPath(); g.moveTo(r.sx, r.base); g.lineTo(r.sx, tip); g.stroke();
       if ((!r.group || r.group.dead) && e.d >= 8) {
-        const fl = FLAG[Math.min(256, e.d)] || FLAG[64];
-        if (this.font) this.glyph(g, fl[r.up ? 0 : 1], r.sx - stemW / 2, tip, r.scale);
+        const fl = FLAG[Math.min(1024, e.d)] || FLAG[64], extra = e.d > 1024 ? Math.log2(e.d) - 10 : 0;   // 2048th / 4096th: the 1024th flag drawn again 0.75 sp further out per level, so the stack gets one flag more per level
+        if (this.font) for (let k = 0; k <= extra; k++) this.glyph(g, fl[r.up ? 0 : 1], r.sx - stemW / 2, tip + (r.up ? -1 : 1) * 0.75 * sp * k * r.scale, r.scale);
         else { g.beginPath(); g.moveTo(r.sx, tip); g.quadraticCurveTo(r.sx + sp, tip + (r.up ? 1.5 : -1.5) * sp, r.sx + 0.8 * sp, tip + (r.up ? 2.8 : -2.8) * sp); g.stroke(); }
       }
       if (r.grace && r.e.gt !== 'app' && e.d >= 8 && (e.gt === 'acc' || e.gt === undefined)) { g.lineWidth = 1; g.beginPath(); g.moveTo(r.sx - sp * 0.2, tip + (r.up ? sp * 0.9 : -sp * 0.9)); g.lineTo(r.sx + sp * 0.9, tip + (r.up ? sp * 0.2 : -sp * 0.2)); g.stroke(); }
@@ -863,7 +866,7 @@ Object.assign(Engraver.prototype, marksMixin, spansMixin, pageMixin, ctlMixin);
 // Implements the small part of the canvas API that the engraver uses, producing an SVG string.
 export class SvgCtx {
   constructor(w, h, fontCss = '', paper = '#fff') { this.w = w; this.h = h; this.out = []; this.path = []; this.fillStyle = '#000'; this.strokeStyle = '#000'; this.lineWidth = 1; this.font = '10px serif'; this.textAlign = 'left'; this.textBaseline = 'alphabetic'; this.fontCss = fontCss; this.paper = paper; this.dash = null; }
-  esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+  esc(s) { s = String(s); return /[&<>]/.test(s) ? s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') : s; }
   beginPath() { this.path = []; } closePath() { this.path.push('Z'); }
   moveTo(x, y) { this.path.push(`M${r(x)} ${r(y)}`); } lineTo(x, y) { this.path.push(`L${r(x)} ${r(y)}`); }
   quadraticCurveTo(a, b, c, d) { this.path.push(`Q${r(a)} ${r(b)} ${r(c)} ${r(d)}`); }
@@ -876,11 +879,17 @@ export class SvgCtx {
   stroke() { this.out.push(`<path d="${this.path.join('')}" fill="none" stroke="${this.strokeStyle}" stroke-width="${r(this.lineWidth)}"${this.dash ? ` stroke-dasharray="${this.dash.join(' ')}"` : ''}/>`); }
   fillRect(x, y, w, h) { this.out.push(`<rect x="${r(x)}" y="${r(y)}" width="${r(w)}" height="${r(h)}" fill="${this.fillStyle}"/>`); }
   fillText(t, x, y) {
-    const m = /^(?:(italic|bold|italic bold|bold italic)\s+)?\s*([\d.]+)px\s+(.*)$/.exec(this.font.trim()) || [0, '', 10, 'serif'];
+    let fa = FONT_ATTR.get(this.font);   // the font attributes of a font string, parsed once (the engraver sets only a handful of fonts)
+    if (fa === undefined) {
+      const m = /^(?:(italic|bold|italic bold|bold italic)\s+)?\s*([\d.]+)px\s+(.*)$/.exec(this.font.trim()) || [0, '', 10, 'serif'];
+      fa = `font-size="${m[2]}" font-family="${this.esc(m[3]).replace(/"/g, "'")}"${/italic/.test(m[1] || '') ? ' font-style="italic"' : ''}${/bold/.test(m[1] || '') ? ' font-weight="bold"' : ''}`;
+      if (FONT_ATTR.size > 256) FONT_ATTR.clear(); FONT_ATTR.set(this.font, fa);
+    }
     const anchor = this.textAlign === 'center' ? 'middle' : this.textAlign === 'right' ? 'end' : 'start';
-    this.out.push(`<text x="${r(x)}" y="${r(y)}" font-size="${m[2]}" font-family="${this.esc(m[3]).replace(/"/g, "'")}"${/italic/.test(m[1] || '') ? ' font-style="italic"' : ''}${/bold/.test(m[1] || '') ? ' font-weight="bold"' : ''} text-anchor="${anchor}" fill="${this.fillStyle}">${this.esc(t)}</text>`);
+    this.out.push(`<text x="${r(x)}" y="${r(y)}" ${fa} text-anchor="${anchor}" fill="${this.fillStyle}">${this.esc(t)}</text>`);
   }
   save() { } restore() { }
   toString() { return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" width="${r(this.w)}" height="${r(this.h)}" viewBox="0 0 ${r(this.w)} ${r(this.h)}">${this.fontCss ? `<style>${this.fontCss}</style>` : ''}<rect width="100%" height="100%" fill="${this.paper}"/>\n${this.out.join('\n')}\n</svg>\n`; }
 }
 const r = n => Math.round(n * 100) / 100;
+const FONT_ATTR = new Map();

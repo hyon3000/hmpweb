@@ -1,5 +1,6 @@
 // HMP Python bytecode (.pyc) viewer UI (MIT). The file is only displayed and parsed as data; it is never run.
-import { layoutFor, parseHeader } from './exe-pyc-core.mjs';
+import { layoutFor, parseHeader } from './exe-pyc-core.mjs?v=221';
+import { sizeStr as fmtBytes } from './exe-core.mjs?v=221';
 
 const CSS = `
 .hxp{height:100%;flex:1;min-height:0;width:100%;display:flex;flex-direction:column;background:#141923;color:#e0e5ee;font:13px system-ui;overflow:hidden;position:relative}
@@ -44,7 +45,6 @@ const CSS = `
 let cssDone = false;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const hx = (n, w = 8) => '0x' + Math.max(0, n).toString(16).padStart(w, '0');
-const fmtBytes = n => n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(1) + ' KB' : n + ' bytes';
 const fmtDate = t => t == null ? '(not stored)' : new Date(t * 1000).toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
 const TABS = [['hdr', 'Header'], ['codes', 'Code objects'], ['dis', 'Disassembly'], ['strs', 'Strings and names']];
 
@@ -105,7 +105,7 @@ export async function mountPycFile(file, container, { signal } = {}) {
   const sumEl = $('.hxp-sum'), warnEl = $('.hxp-warn'), barEl = $('.hxp-bar'), tabsEl = $('.hxp-tabs'), body = $('.hxp-body'), st = $('.hxp-st');
   const setStatus = t => { st.textContent = t; };
   let closed = false, S = null, cur = { code: 0 }, split = false, treePos = 0, hexHL = null;
-  const worker = new Worker(new URL('./exe-pyc-worker.mjs', import.meta.url), { type: 'module' });
+  const worker = new Worker(new URL('./exe-pyc-worker.mjs?v=221', import.meta.url), { type: 'module' });
   let seq = 0; const pend = new Map(); const listeners = new Set();
   worker.onmessage = e => { const m = e.data; if (m.id && pend.has(m.id) && m.ok !== undefined) { const p = pend.get(m.id); pend.delete(m.id); m.ok === false ? p.rej(new Error(m.err)) : p.res(m); } else for (const l of listeners) l(m); };
   worker.onerror = () => setStatus('The viewer helper stopped unexpectedly. Please reopen the file.');

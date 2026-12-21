@@ -1,10 +1,10 @@
 // Right-click menu, object chooser and settings popups of the score editor (DOM part; the logic is in score-objects.mjs). MIT.
 // Mouse right-click, long press on touch, Menu key / Shift+F10, Enter (or the Properties button) on the selected object.
-import { openForm, CLEF_IDS, clefName } from './score-dialogs.mjs?v=220';
-import { BARS } from './score-model.mjs?v=220';
-import { keyQ } from './score-controls.mjs?v=220';
-import { pickObjects, objSpec, CTL_KINDS, visLevel, setVisible, canHide, eventLabel } from './score-objects.mjs?v=220';
-import { parseText } from './score-accidentals.mjs?v=220';
+import { openForm, CLEF_IDS, clefName } from './score-dialogs.mjs?v=221';
+import { BARS } from './score-model.mjs?v=221';
+import { keyQ } from './score-controls.mjs?v=221';
+import { pickObjects, objSpec, CTL_KINDS, visLevel, setVisible, canHide, eventLabel } from './score-objects.mjs?v=221';
+import { parseText } from './score-accidentals.mjs?v=221';
 
 const CSS = 'position:absolute;z-index:20;min-width:210px;max-width:min(320px,92vw);background:#262a31;color:#eee;border:1px solid #778;border-radius:6px;padding:4px;box-shadow:0 4px 18px rgba(0,0,0,.5);font:13px system-ui,sans-serif';
 const ITEM = 'display:block;width:100%;text-align:left;padding:5px 10px;margin:1px 0;background:transparent;color:inherit;border:0;border-radius:3px;cursor:pointer;font:inherit';
@@ -88,7 +88,7 @@ export function mountObjectsUi(X) {
   function openForSelection() {
     const e = ed(); if (!e || e.sel.size !== 1) return false; const key = [...e.sel][0], H = X.hits(), h = [...H.events, ...(H.marks || [])].find(q => q.key === key); if (!h) return false;
     const ref = key.split(':').map(Number), ev = e.eventAt(ref); if (!ev) return false; const cands = [];
-    if (ev.k === 'n' || ev.k === 'c') { const n = ev.k === 'n' ? 1 : ev.p.length; for (let k = 0; k < n; k++) cands.push({ kind: 'head', label: 'Notehead ' + parsePitchLabel(ev, k), ref, head: k, m: ref[0], s: ref[1], key }); cands.push({ kind: 'stem', label: 'Stem/flag', ref, m: ref[0], s: ref[1], key }); }
+    if (ev.k === 'n' || ev.k === 'c') { const n = ev.k === 'n' ? 1 : ev.p.length; for (let k = 0; k < n; k++) cands.push({ kind: 'head', label: 'Notehead ' + parsePitchLabel(ev, k), ref, head: k, m: ref[0], s: ref[1], key }); cands.push({ kind: 'stem', label: 'Note', ref, m: ref[0], s: ref[1], key }); }
     else if (ev.k === 'r') cands.push({ kind: 'stem', label: 'Rest', ref, m: ref[0], s: ref[1], key });
     else cands.push({ kind: 'event', label: eventLabel(ev), ref, m: ref[0], s: ref[1], key });
     return openMenuFor(cands, { x: Math.max(4, h.x), y: Math.max(4, (h.y1 ?? 20) + 4) });

@@ -194,17 +194,18 @@ export async function mountShortcut(file, container, { signal } = {}) {
                 card.hidden = true;
                 const bar = el('div', 'hmp-sc-text-bar');
                 const back = btn('Back to the shortcut view');
-                back.onclick = () => { textCleanup?.(); textCleanup = null; host.remove(); bar.remove(); card.hidden = false; };
+                back.onclick = () => { textCleanup?.(); textCleanup = null; host.remove(); bar.remove(); card.hidden = false; plain.disabled = false; };
                 bar.append(back);
                 const host = el('div', 'hmp-sc-text');
                 root.append(bar, host);
-                const m = await import('../office-region/mount-text-region.mjs');
+                const m = await import('../office-region/mount-text-region.mjs?v=221');
                 const stem = file.name.replace(/\.[^.\\/]+$/, '') || file.name;
                 const c = await m.mountTextRegion(new File([file], stem + '.txt', { type: 'text/plain' }), host, { signal: ac.signal });
                 if (alive()) textCleanup = typeof c === 'function' ? c : null; else c?.();
             } catch (e) {
                 console.warn('[HMP] plain text view failed', e);
-                card.hidden = false;
+                root.querySelectorAll('.hmp-sc-text-bar, .hmp-sc-text').forEach(n => n.remove());
+                card.hidden = false; plain.disabled = false;
                 setStatus('The plain text view could not be opened.');
             }
         };

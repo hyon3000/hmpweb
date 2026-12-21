@@ -1,41 +1,19 @@
 // Rewrite a few parts of a ZIP package (docx, pptx, odt, hwpx ...) and copy every other entry byte-for-byte.
 // Only the central directory is read into memory; entries are copied as Blob slices (no recompression, no big buffers).
+// The central directory is parsed by the one shared ZIP64-aware parser (office-region/zip-core.mjs); output uses ZIP64 records
+// only where a value does not fit the classic 16/32-bit fields.
+import {crc32,zip64Extra,endRecords,Z32} from './office-region/zip-build.mjs?v=221';
+import {readCentralDirectory} from './office-region/zip-core.mjs?v=221';
+import {inflate as flateInflate,deflate as flateDeflate,FlateLimit} from './office-region/flate.mjs?v=221';
 const u16 = (b, o) => b[o] | b[o + 1] << 8, u32 = (b, o) => (b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0;
-let table;
-export function crc32(bytes) {
-  if (!table) { table = new Int32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ c >>> 1 : c >>> 1; table[n] = c; } }
-  let c = -1;
-  for (let i = 0; i < bytes.length; i++) c = table[(c ^ bytes[i]) & 255] ^ c >>> 8;
-  return (c ^ -1) >>> 0;
-}
+export {crc32};
 export class ZipError extends Error {}
 export async function readDirectory(file) {
-  const tailLen = Math.min(file.size, 65557);
-  const tail = new Uint8Array(await file.slice(file.size - tailLen).arrayBuffer());
-  let e = -1;
-  for (let i = tail.length - 22; i >= 0; i--) if (tail[i] === 0x50 && tail[i + 1] === 0x4b && tail[i + 2] === 5 && tail[i + 3] === 6) { e = i; break; }
-  if (e < 0) throw new ZipError('not a zip');
-  const count = u16(tail, e + 10), cdSize = u32(tail, e + 12), cdOffset = u32(tail, e + 16);
-  if (count === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) throw new ZipError('zip64');
-  if (cdOffset + cdSize > file.size) throw new ZipError('bad directory');
-  const cd = new Uint8Array(await file.slice(cdOffset, cdOffset + cdSize).arrayBuffer());
-  const entries = [], dec = new TextDecoder('utf-8');
-  for (let p = 0, k = 0; k < count && p + 46 <= cd.length; k++) {
-    if (u32(cd, p) !== 0x02014b50) throw new ZipError('bad directory');
-    const nl = u16(cd, p + 28), xl = u16(cd, p + 30), cl = u16(cd, p + 32);
-    const en = { name: dec.decode(cd.subarray(p + 46, p + 46 + nl)), flags: u16(cd, p + 8), method: u16(cd, p + 10), crc: u32(cd, p + 16), csize: u32(cd, p + 20), usize: u32(cd, p + 24), lho: u32(cd, p + 42), cdPos: p, cdLen: 46 + nl + xl + cl };
-    if (en.csize === 0xffffffff || en.usize === 0xffffffff || en.lho === 0xffffffff) throw new ZipError('zip64');
-    entries.push(en); p += en.cdLen;
-  }
+  let d;
+  try { d = await readCentralDirectory(file); }
+  catch (e) { throw new ZipError(file.size < 22 || /EOCD missing|Invalid ZIP$/.test(e?.message || '') ? 'not a zip' : 'bad directory'); }
+  const { entries, cd, cdOffset } = d;
   return { entries, cd, cdOffset, byName: new Map(entries.map(x => [x.name, x])), file };
-}
-async function inflate(bytes) {
-  const s = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
-  return new Uint8Array(await new Response(s).arrayBuffer());
-}
-async function deflate(bytes) {
-  if (typeof CompressionStream !== 'function') return null;
-  try { return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()); } catch { return null; }
 }
 export async function readEntry(dir, name, maxSize = 32 * 1024 * 1024) {
   const en = dir.byName.get(name);
@@ -47,8 +25,16 @@ export async function readEntry(dir, name, maxSize = 32 * 1024 * 1024) {
   const start = en.lho + 30 + u16(h, 26) + u16(h, 28);
   const raw = new Uint8Array(await dir.file.slice(start, start + en.csize).arrayBuffer());
   if (en.method === 0) return raw;
-  if (en.method === 8) return inflate(raw);
+  if (en.method === 8) { try { return await flateInflate(raw, { raw: true, max: maxSize }); } catch (e) { if (e instanceof FlateLimit) throw new ZipError('too large'); throw e; } }
   throw new ZipError('method');
+}
+// Extra-field blocks of a central record without any old ZIP64 (type 1) block; a malformed tail is kept as it is.
+function withoutZip64(x) {
+  const keep = []; let j = 0;
+  while (j + 4 <= x.length) { const len = u16(x, j + 2); if (j + 4 + len > x.length) break; if (u16(x, j) !== 1) keep.push(x.subarray(j, j + 4 + len)); j += 4 + len; }
+  if (j < x.length) keep.push(x.subarray(j));
+  const out = new Uint8Array(keep.reduce((n, b) => n + b.length, 0)); let o = 0; for (const b of keep) { out.set(b, o); o += b.length; }
+  return out;
 }
 // replacements: Map(name -> Uint8Array). write(blobOrBytes) is awaited in order. Returns the number of bytes written.
 export async function writePatched(dir, replacements, write, signal) {
@@ -61,8 +47,9 @@ export async function writePatched(dir, replacements, write, signal) {
     lhoNew.set(en, pos);
     const data = replacements.get(en.name);
     if (!data) { const blob = dir.file.slice(en.lho, end); await write(blob); pos += blob.size; continue; }
-    let method = 8, body = await deflate(data);
+    let method = 8, body = await flateDeflate(data, { raw: true });
     if (!body || body.length >= data.length) { method = 0; body = data; }
+    if (data.length >= Z32) throw new ZipError('This part is too large to save inside the package.');   // never wrap the 32-bit size fields
     const nameBytes = dir.cd.subarray(en.cdPos + 46, en.cdPos + 46 + new DataView(dir.cd.buffer, dir.cd.byteOffset + en.cdPos + 28, 2).getUint16(0, true));
     const crc = crc32(data), head = new Uint8Array(30 + nameBytes.length), v = new DataView(head.buffer);
     const flags = en.flags & 0x0800, time = u16(dir.cd, en.cdPos + 12), date = u16(dir.cd, en.cdPos + 14);
@@ -72,18 +59,31 @@ export async function writePatched(dir, replacements, write, signal) {
     await write(head); await write(body); pos += head.length + body.length;
     patch.set(en, { method, crc, csize: body.length, usize: data.length, flags });
   }
-  // Central directory in its original order, with the new offsets.
-  const cdStart = pos, cdOut = new Uint8Array(dir.cd.length);
-  cdOut.set(dir.cd);
-  const dv = new DataView(cdOut.buffer);
+  // Central directory in its original order, with the new offsets. A record keeps its bytes except the patched fields; it is only
+  // re-laid-out when a value needs (or already had) a ZIP64 extra field.
+  const cdStart = pos, recs = []; let cdLen = 0;
   for (const en of dir.entries) {
-    dv.setUint32(en.cdPos + 42, lhoNew.get(en), true);
-    const p = patch.get(en);
-    if (p) { dv.setUint16(en.cdPos + 8, p.flags, true); dv.setUint16(en.cdPos + 10, p.method, true); dv.setUint32(en.cdPos + 16, p.crc, true); dv.setUint32(en.cdPos + 20, p.csize, true); dv.setUint32(en.cdPos + 24, p.usize, true); }
+    let rec = dir.cd.slice(en.cdPos, en.cdPos + en.cdLen), dv = new DataView(rec.buffer);
+    const p = patch.get(en), lho = lhoNew.get(en);
+    if (p) { dv.setUint16(8, p.flags, true); dv.setUint16(10, p.method, true); dv.setUint32(16, p.crc, true); }
+    const vals = [p ? p.usize : en.usize, p ? p.csize : en.csize, lho];
+    // Unchanged members keep "size is in the ZIP64 extra" when their (copied) local header said so.
+    const force = vals.map((x, i) => x >= Z32 || (!p && i < 2 && u32(rec, i ? 20 : 24) === Z32));
+    const nl = u16(rec, 28), xl = u16(rec, 30), extra = rec.subarray(46 + nl, 46 + nl + xl), kept = withoutZip64(extra);
+    if (force.some(Boolean) || kept.length !== extra.length) {
+      const z = force.some(Boolean) ? zip64Extra(vals.filter((_, i) => force[i])) : new Uint8Array(0);
+      if (kept.length + z.length > 65535) throw new ZipError('This document is too large to save in one package.');
+      const out = new Uint8Array(rec.length - xl + kept.length + z.length);
+      out.set(rec.subarray(0, 46 + nl)); out.set(kept, 46 + nl); out.set(z, 46 + nl + kept.length); out.set(rec.subarray(46 + nl + xl), 46 + nl + kept.length + z.length);
+      rec = out; dv = new DataView(rec.buffer);
+      dv.setUint16(30, kept.length + z.length, true);
+      if (z.length && dv.getUint16(6, true) < 45) dv.setUint16(6, 45, true);
+    }
+    dv.setUint32(24, force[0] ? Z32 : vals[0], true); dv.setUint32(20, force[1] ? Z32 : vals[1], true); dv.setUint32(42, force[2] ? Z32 : vals[2], true);
+    recs.push(rec); cdLen += rec.length;
   }
-  const eocd = new Uint8Array(22), ev = new DataView(eocd.buffer);
-  ev.setUint32(0, 0x06054b50, true); ev.setUint16(8, dir.entries.length, true); ev.setUint16(10, dir.entries.length, true);
-  ev.setUint32(12, cdOut.length, true); ev.setUint32(16, cdStart, true);
+  const cdOut = new Uint8Array(cdLen); let o = 0; for (const r of recs) { cdOut.set(r, o); o += r.length; }
+  const eocd = endRecords(dir.entries.length, cdLen, cdStart);
   await write(cdOut); await write(eocd);
-  return cdStart + cdOut.length + 22;
+  return cdStart + cdOut.length + eocd.length;
 }

@@ -1,0 +1,8 @@
+// Minimal browser stand-ins for running the KiCad worker/viewer under node (ELECTRON_RUN_AS_NODE=1 code FILE).
+export function memoryOpfs(){const dirs=new Map();const fileHandle=()=>{let buf=new Uint8Array(0);return {async createSyncAccessHandle(){return {write(a,{at}){if(at+a.length>buf.length){let n=new Uint8Array(Math.max(at+a.length,buf.length*2));n.set(buf);buf=n;}buf.set(a,at);return a.length;},read(a,{at}){let n=Math.max(0,Math.min(a.length,buf.length-at));a.set(buf.subarray(at,at+n));return n;},close(){}};}};};
+ return {dirs,async getDirectory(){return {async getDirectoryHandle(name){if(!dirs.has(name))dirs.set(name,new Map());const files=dirs.get(name);return {async getFileHandle(n){if(!files.has(n))files.set(n,fileHandle());return files.get(n);}};},async removeEntry(name){dirs.delete(name);}};}};}
+export function fakeElement(tag){const listeners=new Map();const el={tagName:String(tag).toUpperCase(),style:{},dataset:{},children:[],textContent:'',hidden:false,isConnected:true,width:1,height:1,value:'',querySelector(){return null;},
+ append(...c){this.children.push(...c);},replaceChildren(...c){this.children=c;},remove(){this.removed=true;},setAttribute(){},
+ getBoundingClientRect(){return {left:0,top:0,width:400,height:300};},addEventListener(n,f){listeners.set(n,f);},removeEventListener(){},dispatchEvent(){return true;},
+ setPointerCapture(){},getContext(){return {drawImage(){}};},click(){}};return el;}
+export function installDom(scriptSrc){globalThis.document={currentScript:{src:scriptSrc},createElement:fakeElement};globalThis.ResizeObserver=class{observe(){}disconnect(){}};}

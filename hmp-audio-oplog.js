@@ -38,7 +38,7 @@
     eyeOff: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10.7 10.7 0 0 1 12 5c6.5 0 10.5 7 10.5 7a17 17 0 0 1-3.2 3.9M6.6 6.7A17 17 0 0 0 1.5 12S5.5 19 12 19a10 10 0 0 0 4.1-.9"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>',
     trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>',
   };
-  const fmtT = s => { s = Math.max(0, s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, sec = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : String(m).padStart(2, '0')) + ':' + (sec < 10 ? '0' : '') + sec.toFixed(1); };
+  const fmtT = s => globalThis.HmpAudioDsp.formatClock(s, 1, { padMinutes: true });   // hmp-audio-dsp.js: the one time label
   const clone = o => ({ ...o, recipe: o.recipe, map: o.map ? JSON.parse(JSON.stringify(o.map)) : null });
   let idSeq = 0;
 

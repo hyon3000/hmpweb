@@ -4,7 +4,7 @@
  * so undo is just the previous piece list. Waveform = min/max pyramid (256 / 4096 / 65536 frames per bin) built while writing.
  * RAM use is constant (a few chunks); everything else is on disk. */
 'use strict';
-importScripts('hmp-v120-stretch.js', 'hmp-equation.js?v=203', 'hmp-eq-math.js?v=215', 'hmp-curve-eval.js?v=216', 'hmp-audio-dsp.js?v=216');
+importScripts('hmp-wav-header.js?v=221', 'hmp-v120-stretch.js', 'hmp-equation.js?v=203', 'hmp-eq-math.js?v=215', 'hmp-curve-eval.js?v=216', 'hmp-fft.js?v=221', 'hmp-audio-dsp.js?v=216');
 const D = self.HmpAudioDsp;
 const P0 = 256, P1 = 4096, P2 = 65536, RC = 1 << 22;
 let CHUNK = 1 << 20, UNDO_CAP = 2.5e9;
@@ -475,7 +475,7 @@ async function opAnalyze(m) {
     for (let c = 0; c < nch; c++) { const x = d[c], s = st[c]; let pk = s.peak, at = s.peakAt, ss = s.ss, sum = s.sum, cl = s.clipped; for (let i = 0; i < n; i++) { const v = x[i], av = v < 0 ? -v : v; if (av > pk) { pk = av; at = pos - a + i; } ss += v * v; sum += v; if (av >= 0.9999) cl++; } s.peak = pk; s.peakAt = at; s.ss = ss; s.sum = sum; s.clipped = cl; }
     meter.push(d); prog(m.id, (pos - a + n) / (b - a), 'Measuring'); await new Promise(r => setTimeout(r, 0));
   }
-  const N = b - a, db = v => v > 0 ? 20 * Math.log10(v) : -Infinity;
+  const N = b - a, db = v => D.lin2db(v);
   const mid = Math.max(a, Math.min(b - 8192, a + (N >> 1) - 4096)), sd = await docRead(mid, Math.min(8192, b - a)), mix = new Float32Array(sd[0].length); for (const x of sd) for (let i = 0; i < mix.length; i++) mix[i] += x[i] / nch;
   const sp = D.spectrum(mix, sr, 8192);
   return { stats: st.map(s => ({ peakDb: db(s.peak), peakAt: s.peakAt, rmsDb: db(Math.sqrt(s.ss / N)), dc: s.sum / N, clipped: s.clipped })), loud: meter.finish(), spectrum: sp.db, binHz: sp.binHz };
@@ -509,24 +509,14 @@ async function opExport(m) {
   const dataBytes = N * nch * bps, meta = D.wavMetaChunks({ markers: m.markers || [], regions: m.regions || [], loop: m.loop || null, sr }), pad = dataBytes & 1;
   // Over 4 GB (or when forced) the file is written as RF64 (EBU Tech 3306): 'ds64' chunk carries the 64-bit sizes, the 32-bit size fields hold 0xFFFFFFFF.
   const rf64 = !!m.rf64 || 36 + dataBytes + pad + meta.length > 4294967000, hl = rf64 ? 80 : 44, totalSize = hl - 8 + dataBytes + pad + meta.length;
-  const head = new DataView(new ArrayBuffer(hl)), tx = (o, s) => { for (let i = 0; i < 4; i++) head.setUint8(o + i, s.charCodeAt(i)); };
-  let o0 = 0; if (rf64) { tx(0, 'RF64'); head.setUint32(4, 0xFFFFFFFF, true); tx(8, 'WAVE'); tx(12, 'ds64'); head.setUint32(16, 28, true); head.setBigUint64(20, BigInt(totalSize), true); head.setBigUint64(28, BigInt(dataBytes), true); head.setBigUint64(36, BigInt(N), true); head.setUint32(44, 0, true); o0 = 36; }
-  else { tx(0, 'RIFF'); head.setUint32(4, totalSize, true); tx(8, 'WAVE'); }
-  tx(o0 + 12, 'fmt '); head.setUint32(o0 + 16, 16, true); head.setUint16(o0 + 20, float ? 3 : 1, true); head.setUint16(o0 + 22, nch, true); head.setUint32(o0 + 24, sr, true); head.setUint32(o0 + 28, sr * nch * bps, true); head.setUint16(o0 + 32, nch * bps, true); head.setUint16(o0 + 34, bits, true); tx(o0 + 36, 'data'); head.setUint32(o0 + 40, rf64 ? 0xFFFFFFFF : dataBytes, true);
+  const head = HmpWavHeader.make({ frames: N, rate: sr, channels: nch, bits, float, extra: pad + meta.length, rf64 });   // hmp-wav-header.js
   const fileName = 'export-' + Date.now() + '.wav', { f, fh } = await newFile(fileName), ramParts = backend === 'ram' ? [] : null; let at = 0;
   const wr = u8 => { if (ramParts) ramParts.push(u8.slice()); else f.write(u8, at); at += u8.length; };
-  wr(new Uint8Array(head.buffer)); const rand = D.rng(12345), CH = chunkFor(sr), ns = []; for (let c = 0; c < nch; c++) ns.push({ e1: 0, e2: 0 });
+  wr(head); const rand = D.rng(12345), CH = chunkFor(sr), ns = []; for (let c = 0; c < nch; c++) ns.push({ e1: 0, e2: 0 });
   const dith = m.dither === 'shaped' ? 'shaped' : !!m.dither && bits < 32;
   try {
     for (let pos = a; pos < b; pos += CH) {
-      checkCancel(); const n = Math.min(CH, b - pos), d = await docRead(pos, n), buf = new ArrayBuffer(n * nch * bps), v = new DataView(buf);
-      for (let c = 0; c < nch; c++) {
-        const x = d[c]; if (float) { for (let i = 0; i < n; i++) v.setFloat32((i * nch + c) * 4, x[i], true); continue; }
-        const q = D.quantize(x, bits, dith, rand, ns[c]);
-        if (bits === 16) for (let i = 0; i < n; i++) v.setInt16((i * nch + c) * 2, q[i], true);
-        else if (bits === 8) for (let i = 0; i < n; i++) v.setUint8(i * nch + c, q[i] + 128);
-        else for (let i = 0; i < n; i++) { const o = (i * nch + c) * 3, s = q[i]; v.setUint8(o, s & 255); v.setUint8(o + 1, (s >> 8) & 255); v.setUint8(o + 2, (s >> 16) & 255); }
-      }
+      checkCancel(); const n = Math.min(CH, b - pos), d = await docRead(pos, n), buf = D.packPcm(d, n, bits, dith, rand, ns);   // hmp-audio-dsp.js: the one PCM packing routine
       wr(new Uint8Array(buf)); prog(m.id, (pos - a + n) / Math.max(1, N), 'Writing'); await new Promise(r => setTimeout(r, 0));
     }
     if (dataBytes & 1) wr(new Uint8Array(1)); if (meta.length) wr(meta);

@@ -1,3 +1,7 @@
+import {xmlEsc} from '../rebuild/common/bytes.mjs';
+import {hexColor, highlightColor} from './colors.mjs?v=221';
+import {fontSubstitute, SERIF_FACE} from './font-fallback.mjs?v=221';
+import {TW_PER_PX, EMU_PER_PX, HALF_PT_PER_PX, PX_PER_PT, paraLineHeight} from './office-units.mjs?v=221';
 // WordprocessingML -> HTML for the page view (MIT, own code, no DOM needed: strings in, strings out).
 // Input: small element trees ({n:'w:p',a:{'w:val':..},c:[...]}; text nodes {n:'#',t}) built by word-rich-region.mjs, one top-level
 // body block at a time, so memory is bounded by the largest single block, never by the document.
@@ -12,30 +16,21 @@ export const NS = {
   'urn:schemas-microsoft-com:vml': 'v', 'http://schemas.microsoft.com/office/word/2010/wordprocessingShape': 'wps',
   'http://schemas.openxmlformats.org/markup-compatibility/2006': 'mc', 'http://schemas.openxmlformats.org/drawingml/2006/picture': 'pic',
 };
-const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+const esc = xmlEsc;
 const clean = s => String(s ?? '').replace(/[^\p{L}\p{N} _.,()+-]/gu, '').slice(0, 64);
 const kids = (n, name) => (n?.c || []).filter(k => k.n === name);
 const first = (n, name) => (n?.c || []).find(k => k.n === name);
 const W = (n, k) => n?.a?.['w:' + k];
 const on = n => !!n && !['0', 'false', 'off'].includes(W(n, 'val'));
-const tw = v => (Number.isFinite(+v) ? +v / 15 : 0); // twips -> CSS px
-const hex = c => (/^[0-9a-fA-F]{6}$/.test(c || '') ? '#' + c : null);
+const tw = v => (Number.isFinite(+v) ? +v / TW_PER_PX : 0); // twips -> CSS px
+const hex = hexColor;
 const merge = (a, b) => Object.assign({}, a, b);
-const FONT_MAP = {
-  'calibri': 'Carlito', 'arial': 'Liberation Sans', 'times new roman': 'Liberation Serif', 'cambria': 'Caladea', 'courier new': 'Liberation Mono',
-  '맑은 고딕': 'Malgun Gothic","Noto Sans CJK KR","NanumGothic', 'malgun gothic': 'Noto Sans CJK KR","NanumGothic',
-  '바탕': 'Batang","Noto Serif CJK KR', 'batang': 'Noto Serif CJK KR', '함초롬바탕': 'Noto Serif CJK KR', '명조': 'Noto Serif CJK KR', '궁서': 'Noto Serif CJK KR',
-  '굴림': 'Gulim","Noto Sans CJK KR","NanumGothic', '돋움': 'Dotum","Noto Sans CJK KR","NanumGothic', '함초롬돋움': 'Noto Sans CJK KR","NanumGothic', '나눔고딕': 'NanumGothic","Noto Sans CJK KR',
-  'cambria math': 'STIX Two Math","DejaVu Serif',
-};
-const SERIF = /serif|times|batang|myeongjo|명조|바탕|cambria|georgia|song|mincho|궁서|garamond|palatino|book/i;
 function fontCss(f) {
   const names = [f?.a, f?.e].filter(Boolean).map(clean).filter(Boolean), out = [];
-  for (const n of names) { out.push('"' + n + '"'); const m = FONT_MAP[n.toLowerCase()]; if (m) out.push('"' + m + '"'); }
+  for (const n of names) { out.push('"' + n + '"'); const m = fontSubstitute(n); if (m) out.push('"' + m + '"'); }
   if (!out.length) return '';
-  return out.join(',') + ',' + (names.some(n => SERIF.test(n)) ? 'serif' : 'sans-serif');
+  return out.join(',') + ',' + (names.some(n => SERIF_FACE.test(n)) ? 'serif' : 'sans-serif');
 }
-const HL = { yellow: '#ffff00', green: '#00ff00', cyan: '#00ffff', magenta: '#ff00ff', blue: '#0000ff', red: '#ff0000', darkBlue: '#000080', darkCyan: '#008080', darkGreen: '#008000', darkMagenta: '#800080', darkRed: '#800000', darkYellow: '#808000', darkGray: '#808080', lightGray: '#c0c0c0', black: '#000000', white: '#ffffff' };
 const BORDER = { single: 'solid', thick: 'solid', double: 'double', dotted: 'dotted', dashed: 'dashed', dashSmallGap: 'dashed', dotDash: 'dashed', dotDotDash: 'dashed', triple: 'double', wave: 'solid', nil: 'none', none: 'none' };
 function border(n) {
   if (!n) return null; const v = W(n, 'val');
@@ -66,8 +61,8 @@ const parseP = n => {
     const v = W(k, 'val');
     switch (k.n) {
       case 'w:jc': p.jc = v; break; case 'w:pStyle': p.ps = v; break; case 'w:pageBreakBefore': p.pbb = on(k); break;
-      case 'w:ind': p.ind = { l: W(k, 'left') ?? W(k, 'start'), r: W(k, 'right') ?? W(k, 'end'), fl: W(k, 'firstLine'), h: W(k, 'hanging') }; break;
-      case 'w:spacing': p.sp = { b: W(k, 'before'), a: W(k, 'after'), line: W(k, 'line'), rule: W(k, 'lineRule'), bl: W(k, 'beforeLines'), al: W(k, 'afterLines') }; break;
+      case 'w:ind': p.ind = defd({ l: W(k, 'left') ?? W(k, 'start'), r: W(k, 'right') ?? W(k, 'end'), fl: W(k, 'firstLine'), h: W(k, 'hanging') }); break;
+      case 'w:spacing': p.sp = defd({ b: W(k, 'before'), a: W(k, 'after'), line: W(k, 'line'), rule: W(k, 'lineRule'), bl: W(k, 'beforeLines'), al: W(k, 'afterLines') }); break;
       case 'w:shd': p.shd = hex(W(k, 'fill')); break; case 'w:pBdr': p.bdr = borders(k); break;
       case 'w:numPr': p.num = { id: W(first(k, 'w:numId'), 'val'), lvl: +(W(first(k, 'w:ilvl'), 'val') || 0) }; break;
       case 'w:rPr': p.mark = parseR(k); break; case 'w:sectPr': p.sect = k; break; case 'w:contextualSpacing': p.ctx = on(k); break;
@@ -75,6 +70,8 @@ const parseP = n => {
   }
   return p;
 };
+// Only attributes that are really present: an absent one must not erase the value inherited from the style when the objects are merged.
+const defd = o => { for (const k in o) if (o[k] === undefined) delete o[k]; return o; };
 const pIndMerge = (a, b) => Object.assign({}, a, b, { ind: Object.assign({}, a?.ind, b?.ind), sp: Object.assign({}, a?.sp, b?.sp) });
 
 // ---- numbering -------------------------------------------------------------------------------------------------------
@@ -123,13 +120,13 @@ export function makeConverter({ styles = [], numbering = [], rels = new Map(), d
     if (r.vanish) return 'display:none';
     if (r.b) c.push('font-weight:bold'); if (r.i) c.push('font-style:italic');
     if (r.u) d.push('underline'); if (r.s) d.push('line-through'); if (d.length) c.push('text-decoration:' + d.join(' '));
-    if (r.sz) c.push('font-size:' + (r.sz / 1.5).toFixed(2) + 'px');
+    if (r.sz) c.push('font-size:' + (r.sz / HALF_PT_PER_PX).toFixed(2) + 'px');
     if (r.color) c.push('color:' + r.color);
     const f = fontCss(r.font); if (f) c.push('font-family:' + f);
-    const bg = r.hl && r.hl !== 'none' ? HL[r.hl] : r.shd; if (bg) c.push('background:' + bg);
+    const bg = r.hl && r.hl !== 'none' ? highlightColor(r.hl) : r.shd; if (bg) c.push('background:' + bg);
     if (r.va === 'superscript') c.push('vertical-align:super;font-size:.7em'); else if (r.va === 'subscript') c.push('vertical-align:sub;font-size:.7em');
     if (r.caps) c.push('text-transform:uppercase'); if (r.sc) c.push('font-variant:small-caps');
-    if (r.sp) c.push('letter-spacing:' + (r.sp / 15).toFixed(2) + 'px');
+    if (r.sp) c.push('letter-spacing:' + (r.sp / TW_PER_PX).toFixed(2) + 'px');
     return c.join(';');
   };
   const base = merge({ sz: 22 }, def.r);
@@ -179,7 +176,7 @@ export function makeConverter({ styles = [], numbering = [], rels = new Map(), d
 
   // ---- pictures, shapes
   const used = new Set(); let ctx = null;
-  const EMU = 9525, ext = n => { const e = first(n, 'wp:extent'); return e ? { w: +e.a.cx / EMU, h: +e.a.cy / EMU } : null; };
+  const EMU = EMU_PER_PX, ext = n => { const e = first(n, 'wp:extent'); return e ? { w: +e.a.cx / EMU, h: +e.a.cy / EMU } : null; };
   function find(n, name, depth = 0) { if (!n || depth > 24) return null; if (n.n === name) return n; for (const k of n.c || []) { const f = find(k, name, depth + 1); if (f) return f; } return null; }
   function imgTag(rid, w, h, crop) {
     const part = rels.get(rid); if (!part) return '';
@@ -210,7 +207,7 @@ export function makeConverter({ styles = [], numbering = [], rels = new Map(), d
   }
   function pict(n) {
     const im = find(n, 'v:imagedata'), tx = find(n, 'w:txbxContent'), shp = find(n, 'v:shape') || find(n, 'v:rect') || n;
-    const style = shp.a?.style || '', wm = /width:([\d.]+)(pt|px)/.exec(style), hm = /height:([\d.]+)(pt|px)/.exec(style), k = u => (u === 'pt' ? 4 / 3 : 1);
+    const style = shp.a?.style || '', wm = /width:([\d.]+)(pt|px)/.exec(style), hm = /height:([\d.]+)(pt|px)/.exec(style), k = u => (u === 'pt' ? PX_PER_PT : 1);
     const w = wm ? +wm[1] * k(wm[2]) : 0, h = hm ? +hm[1] * k(hm[2]) : 0;
     if (im && im.a['r:id']) return imgTag(im.a['r:id'], w, h, null);
     if (tx) return `<span style="display:inline-block;${w ? `width:${w}px;` : ''}border:1px solid #888;vertical-align:top;text-align:left;white-space:normal">${blocks(tx.c, 1)}</span>`;
@@ -286,8 +283,9 @@ export function makeConverter({ styles = [], numbering = [], rels = new Map(), d
     if (h) st.push(`text-indent:-${h.toFixed(1)}px`); else if (fl) st.push(`text-indent:${fl.toFixed(1)}px`);
     const sb = sp.b !== undefined ? tw(sp.b) : 0, sa = sp.a !== undefined ? tw(sp.a) : 0;
     if (sb) st.push(`margin-top:${sb.toFixed(1)}px`); if (sa) st.push(`margin-bottom:${sa.toFixed(1)}px`);
-    const line = +sp.line;
-    if (line > 0) st.push(sp.rule === 'exact' ? `line-height:${tw(line).toFixed(1)}px` : sp.rule === 'atLeast' ? `min-height:${tw(line).toFixed(1)}px;line-height:1.25` : `line-height:${(line / 240 * 1.2).toFixed(3)}`);
+    // Shared rule (office-units.paraLineHeight): "auto" spacing is a multiple of single spacing, single = 1.2.
+    const line = +sp.line, L = line > 0 ? paraLineHeight(line, sp.rule) : null;
+    if (L) st.push(L.exact ? `line-height:${tw(L.exact).toFixed(1)}px` : L.atLeast ? `min-height:${tw(L.atLeast).toFixed(1)}px;line-height:1.25` : `line-height:${L.multiple.toFixed(3)}`);
     else st.push('line-height:1.2');
     if (p.shd) st.push('background:' + p.shd);
     for (const [s, v] of Object.entries(p.bdr || {})) if (['top', 'left', 'bottom', 'right'].includes(s) && v) st.push(`border-${s}:${v}`);
@@ -362,7 +360,7 @@ export function makeConverter({ styles = [], numbering = [], rels = new Map(), d
     if (node.n === 'w:sdt') { const html = blocks(first(node, 'w:sdtContent')?.c, 1, state); return { html, before: false, after: false, pCount: count(node), used: [...used] }; }
     return { html: '', before: false, after: false, pCount: count(node), used: [] };
   }
-  return { topBlock, count, baseSize: base.sz / 1.5 };
+  return { topBlock, count, baseSize: base.sz / HALF_PT_PER_PX };
 }
 export const pageProps = sect => {
   const sz = first(sect, 'w:pgSz'), mar = first(sect, 'w:pgMar'), cols = first(sect, 'w:cols');

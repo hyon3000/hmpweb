@@ -97,7 +97,8 @@ function para(p, level) {
   out.push(...rec(0x45, level + 1, new Array(36).fill(0)));
   if (p.secd) {
     out.push(...rec(0x47, level + 1, [...ctrlId('secd'), ...new Array(30).fill(0)]));
-    out.push(...rec(0x49, level + 2, [...u32(59528), ...u32(84188), ...u32(8504), ...u32(8504), ...u32(5668), ...u32(4252), ...u32(4252), ...u32(4252), ...u32(0), ...u32(0)]));
+    const g = p.page || {}; // optional page definition override {w,h,ml,mr,mt,mb,hd,ft,gutter,attr}
+    out.push(...rec(0x49, level + 2, [...u32(g.w ?? 59528), ...u32(g.h ?? 84188), ...u32(g.ml ?? 8504), ...u32(g.mr ?? 8504), ...u32(g.mt ?? 5668), ...u32(g.mb ?? 4252), ...u32(g.hd ?? 4252), ...u32(g.ft ?? 4252), ...u32(g.gutter ?? 0), ...u32(g.attr ?? 0)]));
     out.push(...rec(0x47, level + 1, [...ctrlId('cold'), ...new Array(10).fill(0)]));
   }
   if (p.table) {
@@ -118,6 +119,8 @@ function para(p, level) {
   if (p.obj) {
     out.push(...rec(0x47, level + 1, [...ctrlId(p.obj.id), ...u32(0), ...u32(0), ...u32(0), ...u32(p.obj.w || 0), ...u32(p.obj.h || 0), ...new Array(24).fill(0)]));
     if (p.obj.kid) out.push(...rec(p.obj.kid, level + 2, new Array(20).fill(0)));
+    // optional nested paragraphs (header/footer text, or a text box under the shape component): LIST + paragraphs
+    if (p.obj.paras) { const L = level + (p.obj.kid ? 3 : 2); out.push(...rec(0x48, L, [...u16(p.obj.paras.length), ...new Array(32).fill(0)])); for (const q of p.obj.paras) out.push(...para(q, L)); }
   }
   return out;
 }
@@ -125,7 +128,7 @@ export function buildHwp(doc) {
   const comp = doc.compress !== false, z = b => comp ? zlib.deflateRawSync(Buffer.from(b)) : Buffer.from(b);
   const header = Buffer.alloc(256, 0); header.write('HWP Document File', 0, 'latin1'); header.writeUInt32LE(0x05000300, 32); header.writeUInt32LE((comp ? 1 : 0) | (doc.flags || 0), 36);
   const di = [];
-  di.push(...rec(0x10, 0, new Array(26).fill(0)));
+  di.push(...rec(0x10, 0, [...u16(doc.sectionCount ?? 0), ...new Array(24).fill(0)])); // DOCUMENT_PROPERTIES: section count first
   { const idm = new Array(72).fill(0); (doc.faceCounts || []).forEach((n, i) => idm.splice(4 + 4 * i, 4, ...u32(n))); di.push(...rec(0x11, 0, idm)); } // faceCounts: fonts per language group
 
   for (const [id, b] of Object.entries(doc.pngs || {})) di.push(...rec(0x12, 1, [...u16(1), ...u16(+id), ...u16(3), ...w16('png')]));
@@ -137,7 +140,8 @@ export function buildHwp(doc) {
     d.splice(42, 4, ...u32(c.height)); d.splice(46, 4, ...u32(attr)); d.splice(52, 4, ...u32(c.color || 0));
     di.push(...rec(0x15, 1, d));
   }
-  for (const p of doc.paraShapes) { const d = new Array(54).fill(0); d.splice(0, 4, ...u32((p.align ?? 0) << 2)); d.splice(24, 4, ...u32(p.line ?? 160)); di.push(...rec(0x19, 1, d)); }
+  // paraShape: {align, line (legacy value at 24), lineType (legacy attr1 bits 0-1), type3/line3 (5.0.2.5+ attr3 bits 0-4 at 46, value at 50), len}
+  for (const p of doc.paraShapes) { const d = new Array(p.len ?? 54).fill(0); d.splice(0, 4, ...u32((p.align ?? 0) << 2 | (p.lineType ?? 0))); d.splice(24, 4, ...u32(p.line ?? 160)); if (p.line3 !== undefined) { d.splice(46, 4, ...u32(p.type3 ?? 0)); d.splice(50, 4, ...u32(p.line3)); } di.push(...rec(0x19, 1, d.slice(0, p.len ?? 54))); }
   const tree = [{name: 'FileHeader', data: header}, {name: 'DocInfo', data: z(di)}];
   if (doc.prvImage) tree.push({name: 'PrvImage', data: doc.prvImage}); // optional first-page thumbnail (a PNG)
   tree.push({name: 'BodyText', children: doc.sections.map((s, i) => ({name: 'Section' + i, data: z(s.flatMap(p => para(p, 0)))}))});

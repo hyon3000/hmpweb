@@ -1,7 +1,8 @@
 // PresentationML bounded slide selection and simple shape geometry extraction.
 // NOT a complete slide renderer: unsupported layout/shape features are reported.
 import {readSlideObjects} from './slide-objects.mjs';
-import {openPackage,is,attr} from './ooxml-parts.mjs?v=220';
+import {openPackage,is,attr} from './ooxml-parts.mjs?v=221';
+import {EMU_PER_PX} from './office-units.mjs?v=221';
 const num=(v)=>{const n=Number(v);if(!Number.isSafeInteger(n)||v==null)throw new Error('Invalid EMU coordinate');return n};
 export async function readSlideRegion(file,slideNumber,rect,{signal}={}){
  if(!Number.isSafeInteger(slideNumber)||slideNumber<1||!['x','y','w','h'].every(k=>Number.isSafeInteger(rect[k]))||rect.w<=0||rect.h<=0)throw new Error('Invalid slide viewport');
@@ -54,7 +55,7 @@ export async function readSlideRegion(file,slideNumber,rect,{signal}={}){
   // No shape has usable geometry: list the slide text top to bottom (18 CSS px per line) instead of showing a blank slide.
   unsupported.add('shape positions not resolved; text listed in order');
   let top=0;
-  for(const text of loose){const box={x:0,y:top,w:size.w,h:text.split('\n').length*18*9525};if(overlap(box))shapes.push({box,text});top+=box.h}
+  for(const text of loose){const box={x:0,y:top,w:size.w,h:text.split('\n').length*18*EMU_PER_PX};if(overlap(box))shapes.push({box,text});top+=box.h}
  }
  return {slideNumber,part,size,shapes,objects:extras.objects,unsupported:[...unsupported],complete:false};
 }

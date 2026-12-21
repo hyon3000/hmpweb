@@ -1,8 +1,10 @@
 // Bounded streaming index for assembly navigation (labels, procedures, address anchors). MIT, original code.
-import {parseAsmLine,branchOf,isInstruction,DATA,DIRS,fnv,mixScope,stripPlt,looksLikeRegister} from './asm-core.mjs';
+import {parseAsmLine,branchOf,isInstruction,DATA,DIRS,fnv,mixScope,stripPlt,looksLikeRegister} from './asm-core.mjs?v=221';
 export const LIMITS={labels:2000000,procs:1000000,anchors:1<<18,addrAnchors:500000,runs:4096,longLine:16000};
 class Grow{constructor(){this.a=new Uint32Array(1024);this.n=0}push(v){if(this.n===this.a.length){const b=new Uint32Array(this.a.length*2);b.set(this.a);this.a=b}this.a[this.n++]=v}}
-export async function* lineStream(file,offset,chunk,signal){
+// maxLine bounds memory: a line longer than that is yielded unfinished (the rest of the file is not read), so a file without
+// line breaks never builds one huge string.
+export async function* lineStream(file,offset,chunk,signal,maxLine=Infinity){
  const dec=new TextDecoder('windows-1252');let tail='',tailOff=offset,pos=offset;
  while(pos<file.size||tail){
   signal?.throwIfAborted();let s=tail,eof=true;
@@ -16,6 +18,7 @@ export async function* lineStream(file,offset,chunk,signal){
   }
   if(i<n&&eof){yield {text:s.slice(i),off:base+i};i=n}
   if(i>=n){tail='';tailOff=base+n}else{tail=s.slice(i);tailOff=base+i}
+  if(tail.length>maxLine){yield {text:tail,off:tailOff,cut:true};return}
   if(eof&&!tail)break;
  }
 }
@@ -48,7 +51,7 @@ export class AsmIndex{
  async run(signal){
   const t0=performance.now();let lastPost=0,line=0;
   try{
-   for await(const {text,off} of lineStream(this.file,0,1<<20,signal)){
+   for await(const {text,off} of lineStream(this.file,0,1<<20,signal,LIMITS.longLine)){
     line++;
     if((line-1)%this.step===0){
      if(this.na===this.anch.length){if(this.na<LIMITS.anchors){const b=new Float64Array(this.anch.length*2);b.set(this.anch);this.anch=b}else{for(let i=0;i<this.na;i+=2)this.anch[i>>1]=this.anch[i];this.na>>=1;this.step*=2}}
@@ -125,7 +128,7 @@ export class AsmIndex{
  async getLines(first,count){
   if(first<1)first=1;const k=Math.floor((first-1)/this.step);if(k>=this.na)return [];
   let ln=k*this.step+1;const out=[];
-  for await(const {text} of lineStream(this.file,this.anch[k],65536)){if(ln>=first){out.push(text);if(out.length>=count)break}ln++}
+  for await(const {text} of lineStream(this.file,this.anch[k],65536,undefined,LIMITS.longLine)){if(ln>=first){out.push(text);if(out.length>=count)break}ln++}
   return out;
  }
  scopeAt(line){const a=this.sc.a;let lo=0,hi=this.sc.n-1,r=-1;while(lo<=hi){const m=(lo+hi)>>1;if(a[m]<=line){r=m;lo=m+1}else hi=m-1}return r>=0?this.scH.a[r]:0}
@@ -186,7 +189,7 @@ export class AsmIndex{
   const name=(pr.labels&&pr.labels[0])||'',addr=pr.addr?pr.addr.replace(/^0+(?=.)/,''):null;
   const ps=this.ps.a[idx],pe=this.pe.a[idx];let total=0,calls=0;const items=[];let line=0,last=0;
   if(!name&&!addr)return {total:0,items:[],name:''};
-  for await(const {text,off} of lineStream(this.file,0,1<<20,signal)){
+  for await(const {text,off} of lineStream(this.file,0,1<<20,signal,LIMITS.longLine)){
    line++;
    if(text.length<4)continue;
    const r=parseAsmLine(text);if(!r.mnem)continue;const b=branchOf(r);if(!b||!b.tgt)continue;

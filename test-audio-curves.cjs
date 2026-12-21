@@ -3,8 +3,8 @@
 const fs = require('fs'), vm = require('vm'), path = require('path');
 const load = (files) => { const c = { console, Math, Float32Array, Float64Array, Uint32Array, Int32Array, Uint8Array, Uint16Array, Map, Set, Promise, setTimeout }; c.self = c.globalThis = c; vm.createContext(c); for (const f of files) vm.runInContext(fs.readFileSync(f, 'utf8'), c, { filename: f }); return c; };
 const dir = __dirname, oldFile = process.argv[2];
-const NEW = load(['hmp-eq-math.js', 'hmp-curve-eval.js', 'hmp-audio-dsp.js'].map(f => path.join(dir, f))).HmpAudioDsp;
-const OLD = oldFile ? load([path.join(dir, 'hmp-eq-math.js'), oldFile]).HmpAudioDsp : null;
+const NEW = load(['hmp-eq-math.js', 'hmp-curve-eval.js', 'hmp-fft.js', 'hmp-audio-dsp.js'].map(f => path.join(dir, f))).HmpAudioDsp;
+const OLD = oldFile ? load([path.join(dir, 'hmp-eq-math.js'), path.join(dir, 'hmp-fft.js'), oldFile]).HmpAudioDsp : null;
 const SR = 44100; let fails = 0; const ok = (n, c, i = '') => { console.log((c ? 'PASS ' : 'FAIL ') + n + ' ' + i); if (!c) fails++; };
 let seed = 7; const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296;
 const noise = (n, nch = 2) => Array.from({ length: nch }, () => Float32Array.from({ length: n }, () => rnd() * 2 - 1));

@@ -49,3 +49,51 @@ export function applyParagraphEdits(index, edits) {
   }
   return changed;
 }
+
+// ---- run-list models of the RTF and HWP rebuild modules: paragraph {id, [runKey]: [{s} | object run ...]} ----
+// ONE implementation for rtf-rebuild.mjs (runKey 'rs', RebuildError) and hwp-rebuild.mjs (runKey 'runs', HwpError).
+export const runTextOf = (p, runKey = 'rs') => (p[runKey] || []).map(r => r.s || '').join('');
+// Replace `rem` units at `off` by `ins`. The inserted text goes to the text run that ends at/after the offset (typing continues
+// its formatting); object runs (no .s) stay; emptied text runs are dropped.
+export function replaceRunRange(p, off, rem, ins, runKey = 'rs') {
+  const rs = p[runKey] || (p[runKey] = []), end = off + rem;
+  let pos = 0, target = -1;
+  rs.forEach((r, k) => {
+    if (r.s === undefined) return;
+    const a = pos, b = pos + r.s.length; pos = b;
+    if (target < 0 && ((a < off && off <= b) || (off === 0 && a === 0))) target = k;
+  });
+  if (target < 0) { for (let k = rs.length - 1; k >= 0; k--) if (rs[k].s !== undefined) { target = k; break; } }
+  const out = []; pos = 0;
+  rs.forEach((r, k) => {
+    if (r.s === undefined) { out.push(r); return; }
+    const a = pos, b = pos + r.s.length; pos = b;
+    let s = r.s;
+    if (b > off && a < end) s = r.s.slice(0, Math.max(0, off - a)) + r.s.slice(Math.max(0, Math.min(r.s.length, end - a)));
+    if (k === target) { const at = Math.min(s.length, Math.max(0, off - a)); s = s.slice(0, at) + ins + s.slice(at); }
+    out.push(s === r.s ? r : {...r, s});
+  });
+  if (target < 0 && ins) out.push({s: ins});
+  p[runKey] = out.filter(r => r.s === undefined || r.s !== '');
+}
+// edit: {id, text} (whole paragraph) | {id, offset, remove?, insert?}. Unknown id / bad range throw new Err('id'|'range', message).
+export function applyRunEdits(model, edits, {Err = RebuildError, runKey = 'rs'} = {}) {
+  const byId = new Map(model.paras.map(p => [p.id, p]));
+  let changed = 0;
+  for (const e of edits) {
+    const p = byId.get(e.id);
+    if (!p) throw new Err('id', 'Unknown paragraph ' + e.id);
+    const cur = runTextOf(p, runKey);
+    if (typeof e.text === 'string') {
+      if (e.text === cur) continue;
+      replaceRunRange(p, 0, cur.length, e.text, runKey);
+    } else {
+      const off = e.offset | 0, rem = e.remove | 0, ins = e.insert || '';
+      if (off < 0 || rem < 0 || off + rem > cur.length) throw new Err('range', 'Edit outside the paragraph.');
+      if (!rem && !ins) continue;
+      replaceRunRange(p, off, rem, ins, runKey);
+    }
+    changed++;
+  }
+  return changed;
+}

@@ -1,4 +1,0 @@
-import {buildSlidePackage} from './slide-package.mjs';
-import {openOpfsPrefixStore,prefixBudget,bindPrefixCache,createPrefixCache} from './zip-prefix-cache.mjs';
-import {bindDirectoryStore} from './zip-directory-index.mjs';
-let file,store,prefix,busy=false;self.onmessage=async({data:m})=>{if(busy)return;busy=true;try{if(m.type==='open'){file=m.file;if(m.session)try{store=await openOpfsPrefixStore(m.session);if(store){const budget=await prefixBudget();prefix=createPrefixCache(store,{maxBytes:Math.floor(budget*.7)});bindPrefixCache(file,prefix);bindDirectoryStore(file,store,Math.floor(budget*.3));}}catch{};self.postMessage({id:m.id,ready:true});}else if(m.type==='slide'){const r=await buildSlidePackage(file,m.number);self.postMessage({id:m.id,...r});}}catch(e){self.postMessage({id:m.id,error:String(e.message??e)})}finally{busy=false}};

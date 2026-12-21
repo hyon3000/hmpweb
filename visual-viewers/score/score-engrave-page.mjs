@@ -1,6 +1,6 @@
 // Engraver mixin: page geometry, title block, text frames, part extraction. MIT.
-import { pageOf } from './score-model.mjs?v=220';
-import { pageSizeMm } from './score-glyphs.mjs?v=220';
+import { pageOf } from './score-model.mjs?v=221';
+import { pageSizeMm } from './score-glyphs.mjs?v=221';
 
 export const pageMixin = {
   // Geometry of a page rendered Wpx pixels wide. sp (staff space in px) follows hdr.page.staff (staff height mm) and scale.

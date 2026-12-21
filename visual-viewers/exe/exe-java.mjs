@@ -1,6 +1,6 @@
 // HMP Java class file reader (MIT). Written from the public JVM specification: JVMS chapter 4 (class file format)
 // and chapter 6 (instruction set). The class is only read as data, never run. All reads go through Src windows.
-import { Src } from './exe-core.mjs';
+import { Src } from './exe-core.mjs?v=221';
 
 export const JAVA_MAX_BYTES = 256 * 1048576;
 const CP_MAX = 65535, METHOD_MAX = 65535, LIST_CAP = 200, CODE_MAX = 65535;
@@ -304,7 +304,8 @@ export class JavaClass {
       case 8: return '"' + (await this.utf(e.a)) + '"';
       case 9: case 10: case 11: { const c = await this.className(e.a); const nt = await this.nat(e.b); return c + '.' + nt.name + ':' + nt.desc; }
       case 12: { const nt = await this.nat(i); return nt.name + ':' + nt.desc; }
-      case 15: return (REF_KIND[e.a] || 'kind ' + e.a) + ' ' + await this.refText(e.b);
+      case 15: { // JVMS 4.4.8: the reference must be a field/method ref; anything else (a handle pointing at itself) would recurse forever
+        const t2 = await this.entry(e.b); return (REF_KIND[e.a] || 'kind ' + e.a) + ' ' + (t2 && t2.t >= 9 && t2.t <= 11 ? await this.refText(e.b) : '<invalid #' + e.b + '>'); }
       case 16: return (await this.utf(e.a)) ?? '';
       case 17: case 18: { const nt = await this.nat(e.b); return '#' + e.a + ':' + nt.name + ':' + nt.desc; }
       default: return '?';

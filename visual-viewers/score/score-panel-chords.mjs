@@ -1,8 +1,8 @@
 // "Suggested chord" strip under the score view (score editor panel). MIT.
 // Read-only: it looks at the notes of the selection, the cursor or the playing measure and shows a short chord suggestion.
 // It never edits the score and never adds chord symbols to it. All analysis lives in score-chords.mjs.
-import { recognizeChord, notesAt, notesOfEvents, cursorTick, newCtx, NAME_STYLES } from './score-chords.mjs?v=220';
-import { measureLen } from './score-model.mjs?v=220';
+import { recognizeChord, notesAt, notesOfEvents, cursorTick, newCtx, NAME_STYLES } from './score-chords.mjs?v=221';
+import { measureLen } from './score-model.mjs?v=221';
 
 const STYLE_LABEL = { standard: 'C Cm Cmaj7', jazz: 'C C- CΔ7', roman: 'I ii V7 (Roman)', nashville: '1 2m 5⁷ (Nashville)' };
 const LEVEL_TXT = { high: 'Confident', medium: 'Fairly sure', low: 'Not sure' }, LEVEL_COL = { high: '#4caf50', medium: '#e0b030', low: '#d0603a', none: '#667' };

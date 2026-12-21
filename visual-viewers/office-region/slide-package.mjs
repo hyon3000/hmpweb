@@ -1,12 +1,13 @@
 // One-slide OPC package: preserve original compressed members; never read the source into one buffer.
-import {openZip} from './xlsx-region.mjs';
-import {scanXml,attr,resolvePart,is} from './ooxml-parts.mjs?v=220';
+import {openZip} from './xlsx-region.mjs?v=221';
+import {scanXml,attr,resolvePart,is,relPart} from './ooxml-parts.mjs?v=221';
+import {crc32,zipBlob as zipBuild} from './zip-build.mjs?v=221';
+import {xmlEsc} from '../rebuild/common/bytes.mjs';
 const E=new TextEncoder(),R='http://schemas.openxmlformats.org/package/2006/relationships',C='http://schemas.openxmlformats.org/package/2006/content-types';
-const check=(x,m)=>{if(!x)throw Error(m)},esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
-const relName=p=>p?p.slice(0,p.lastIndexOf('/')+1)+'_rels/'+p.slice(p.lastIndexOf('/')+1)+'.rels':'_rels/.rels';
-const table=Uint32Array.from({length:256},(_,i)=>{for(let j=0;j<8;j++)i=i&1?0xedb88320^(i>>>1):i>>>1;return i});
-const crc=b=>{let c=0xffffffff;for(const x of b)c=table[(c^x)&255]^(c>>>8);return (c^0xffffffff)>>>0;};
-function zipBlob(entries,max){let offset=0,centralBytes=0;const body=[],central=[];for(const {name,data,method,usize,checksum} of entries){const n=E.encode(name),size=data.size??data.length;check(n.length<=65535&&size<2**32&&usize<2**32,'ZIP member limit');const h=new Uint8Array(30),v=new DataView(h.buffer),c=new Uint8Array(46),w=new DataView(c.buffer);v.setUint32(0,0x04034b50,true);v.setUint16(4,20,true);v.setUint16(6,0x800,true);v.setUint16(8,method,true);v.setUint32(14,checksum,true);v.setUint32(18,size,true);v.setUint32(22,usize,true);v.setUint16(26,n.length,true);w.setUint32(0,0x02014b50,true);w.setUint16(4,20,true);w.setUint16(6,20,true);w.setUint16(8,0x800,true);w.setUint16(10,method,true);w.setUint32(16,checksum,true);w.setUint32(20,size,true);w.setUint32(24,usize,true);w.setUint16(28,n.length,true);w.setUint32(42,offset,true);body.push(h,n,data);central.push(c,n);offset+=30+n.length+size;centralBytes+=46+n.length;check(offset+centralBytes+22<=max,'Slide package exceeds compressed budget');}const end=new Uint8Array(22),d=new DataView(end.buffer);d.setUint32(0,0x06054b50,true);d.setUint16(8,entries.length,true);d.setUint16(10,entries.length,true);d.setUint32(12,centralBytes,true);d.setUint32(16,offset,true);return new Blob([...body,...central,end],{type:'application/vnd.openxmlformats-officedocument.presentationml.presentation'});}
+const check=(x,m)=>{if(!x)throw Error(m)},esc=xmlEsc;
+const relName=relPart;
+const crc=crc32;
+const zipBlob=(entries,max)=>zipBuild(entries,max,{type:'application/vnd.openxmlformats-officedocument.presentationml.presentation',limit:'ZIP member limit',budget:'Slide package exceeds compressed budget'});
 export async function buildSlidePackage(file,number,{signal,maxPackage=8*1048576,maxExpanded=64*1048576,maxParts=1024}={}){
  check(Number.isSafeInteger(number)&&number>=1,'Invalid slide');const zip=await openZip(file,signal),entries=new Map(),warnings=new Set(),seen=new Set();let expanded=0,compressed=0;
  async function find(p){return (await zip.find([p])).get(p)}

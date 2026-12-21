@@ -1,6 +1,6 @@
 // Engraver mixin: articulations, ornaments, text, dynamics, tempo, chord symbols, figured bass, flow marks, lyrics, measure heads. MIT.
-import { GL, DYNG, ARTIC_SPEC, cp, fontOf } from './score-glyphs.mjs?v=220';
-import { WHOLE } from './score-model.mjs?v=220';
+import { GL, DYNG, ARTIC_SPEC, cp, fontOf } from './score-glyphs.mjs?v=221';
+import { WHOLE, TPQ } from './score-model.mjs?v=221';
 
 const DYN_OK = s => s && [...s].every(c => DYNG[c]);
 const wavy = (g, x0, y0, x1, y1, amp, wl, from = 0) => { // polyline wave along a segment
@@ -113,7 +113,7 @@ export const marksMixin = {
     if (o.bpm || o.n) {
       const base = o.base || 4, dots = o.dots || 0, glyph = base === 1 ? GL.noteW : base === 2 ? GL.noteH : base === 8 ? GL.note8 : base === 16 ? GL.note16 : GL.noteQ;
       if (this.font) { this.glyph(g, glyph, xx, y, 0.5); xx += 1.0 * sp; for (let d = 0; d < dots; d++) { this.glyph(g, GL.dot, xx - 0.1 * sp, y, 0.8); xx += 0.5 * sp; } } else xx += 1.0 * sp;
-      const unit = WHOLE / base * (2 - 1 / (1 << dots)) / 960;
+      const unit = WHOLE / base * (2 - 1 / (1 << dots)) / TPQ;
       const num = o.n || Math.round((o.bpm || 120) / unit);
       this.text(g, '= ' + num, xx + 0.2 * sp, y, px, { family: 'sans-serif' });
     }

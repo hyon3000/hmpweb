@@ -1,4 +1,18 @@
 // HMP executable viewer: shared helpers (MIT). Executables are only parsed as data, never run.
+// Parsing damage counter: bumped whenever a structure reads past the end of the data it was given.
+export const damage = { oob: 0 };
+// A DataView that never throws on a read outside its range: it returns 0 and counts the event, so a truncated or damaged
+// file shows whatever could be parsed plus a visible note (the worker turns damage.oob into a friendly warning).
+export class SV extends DataView {
+  getUint8(o) { return o >= 0 && o + 1 <= this.byteLength ? super.getUint8(o) : (damage.oob++, 0); }
+  getInt8(o) { return o >= 0 && o + 1 <= this.byteLength ? super.getInt8(o) : (damage.oob++, 0); }
+  getUint16(o, le) { return o >= 0 && o + 2 <= this.byteLength ? super.getUint16(o, le) : (damage.oob++, 0); }
+  getInt16(o, le) { return o >= 0 && o + 2 <= this.byteLength ? super.getInt16(o, le) : (damage.oob++, 0); }
+  getUint32(o, le) { return o >= 0 && o + 4 <= this.byteLength ? super.getUint32(o, le) : (damage.oob++, 0); }
+  getInt32(o, le) { return o >= 0 && o + 4 <= this.byteLength ? super.getInt32(o, le) : (damage.oob++, 0); }
+  getBigInt64(o, le) { return o >= 0 && o + 8 <= this.byteLength ? super.getBigInt64(o, le) : (damage.oob++, 0n); }
+  getBigUint64(o, le) { return o >= 0 && o + 8 <= this.byteLength ? super.getBigUint64(o, le) : (damage.oob++, 0n); }
+}
 export class Src {
   constructor(blob) { this.blob = blob; this.size = blob.size; this.cache = new Map(); }
   sub(off, len) { return new Src(this.blob.slice(off, off + len)); }
@@ -19,9 +33,10 @@ export class Src {
     this.cache.set(i, v); if (this.cache.size > 24) this.cache.delete(this.cache.keys().next().value);
     return v;
   }
-  async dv(off, len) { const u = await this.read(off, len); return new DataView(u.buffer, u.byteOffset, u.byteLength); }
+  async dv(off, len) { const u = await this.read(off, len); return new SV(u.buffer, u.byteOffset, u.byteLength); }
 }
 export const hex = (n, w = 0) => (n < 0 ? '-' : '') + '0x' + Math.abs(n).toString(16).padStart(w, '0');
+export const sizeStr = n => n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(1) + ' KB' : n + ' bytes';
 export const hex8 = n => '0x' + Math.floor(n).toString(16).padStart(8, '0');
 export const u64 = (d, o, le = true) => le ? d.getUint32(o + 4, true) * 4294967296 + d.getUint32(o, true) : d.getUint32(o, false) * 4294967296 + d.getUint32(o + 4, false);
 export function cstr(u8, o, max = 512) { let e = o; const m = Math.min(u8.length, o + max); while (e < m && u8[e]) e++; let s = ''; for (let i = o; i < e; i++) s += String.fromCharCode(u8[i]); return s; }

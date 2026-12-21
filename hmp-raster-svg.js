@@ -6,8 +6,7 @@
   const fail = msg => { const e = Error(msg); e.hmpFriendly = true; return e; };
   const tick = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0); });
   const MAX_CANVAS_PX = 64e6, MAX_STRIP_PX = 400e6, MAX_SIDE = 30000, MAX_SVG_BYTES = 96 * 1048576;
-  const CRC = Uint32Array.from({ length: 256 }, (_, i) => { let c = i; for (let j = 0; j < 8; j++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
-  const crc32 = (u8, c = 0xffffffff) => { for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 255] ^ (c >>> 8); return c; };
+  const crc32 = (u8, c = 0xffffffff) => g.HmpCrc32.update(c, u8);   // hmp-crc32.js, loaded first by hmp-convert-pcb.js
 
   async function svgText(file, ext) {
     if (file.size > MAX_SVG_BYTES) throw fail('This SVG file is very large (' + Math.round(file.size / 1048576) + ' MB), so it cannot be turned into a bitmap in the browser. Try a smaller SVG.');
@@ -90,6 +89,7 @@
     const ih = new DataView(new ArrayBuffer(13)); ih.setUint32(0, W); ih.setUint32(4, H); ih.setUint8(8, 8); ih.setUint8(9, 6); await chunk('IHDR', new Uint8Array(ih.buffer));
     const cs = new CompressionStream('deflate'), w = cs.writable.getWriter(), r = cs.readable.getReader();
     const pump = (async () => { for (;;) { const { done, value } = await r.read(); if (done) break; await chunk('IDAT', value); } })();
+    pump.catch(() => {});
     try {
       for (let y0 = 0; y0 < H; y0 += rows) {
         signal?.throwIfAborted(); const { n, d } = await strip(y0), buf = new Uint8Array((W * 4 + 1) * n);

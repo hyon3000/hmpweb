@@ -1,15 +1,15 @@
 // Score editing operations (no DOM): cursor, selection, entry, generic event/property editing, spans, voices, measures, staves,
 // clipboard and bounded undo/redo that works on any kind of data. Works on a ScoreStore, so scores of any size can be edited
 // (only the measures around the cursor and the ones the user changed are held in memory). MIT.
-import { STEPS, parsePitch, pitchStr, midiOf, diaOf, evTicks, voiceTicks, capacity, keyAlters, newMeasure, defaultStaff, cloneJSON, emptyScore, spellMidi, splitLength, measureLen, resolveStates, KINDS, ARTICS, HEADS, TPQ, WHOLE, beatTicks } from './score-model.mjs?v=220';
-import { ScoreStore, kfPos, nres } from './score-store.mjs?v=220';
-import { refreshNumbering } from './score-measure-props.mjs?v=220';
-import { installAccEdit } from './score-editor-acc.mjs?v=220';
-import { installCtlEdit } from './score-editor-ctl.mjs?v=220';
-import { installObjEdit } from './score-editor-obj.mjs?v=220';
-import { installGraceEdit } from './score-editor-grace.mjs?v=220';
-import { installOrnEdit } from './score-editor-orn.mjs?v=220';
-import { semisOf, centsOf, pitchWith, needsQa } from './score-accidentals.mjs?v=220';
+import { STEPS, parsePitch, pitchStr, midiOf, diaOf, evTicks, voiceTicks, capacity, keyAlters, newMeasure, defaultStaff, cloneJSON, emptyScore, spellMidi, splitLength, measureLen, resolveStates, KINDS, ARTICS, HEADS, TPQ, WHOLE, beatTicks } from './score-model.mjs?v=221';
+import { ScoreStore, kfPos, nres } from './score-store.mjs?v=221';
+import { refreshNumbering } from './score-measure-props.mjs?v=221';
+import { installAccEdit } from './score-editor-acc.mjs?v=221';
+import { installCtlEdit } from './score-editor-ctl.mjs?v=221';
+import { installObjEdit } from './score-editor-obj.mjs?v=221';
+import { installGraceEdit } from './score-editor-grace.mjs?v=221';
+import { installOrnEdit } from './score-editor-orn.mjs?v=221';
+import { semisOf, centsOf, pitchWith, needsQa } from './score-accidentals.mjs?v=221';
 
 export const MAX_EDIT_MEASURES = Infinity;       // kept for older callers: there is no size limit any more
 const HIST_MAX = 150, HIST_BYTES = 24e6;
@@ -64,7 +64,7 @@ export class ScoreEditor {
     if (this._tx) { for (const i of touch || []) this.touch(i); fn(); return; }
     const tx = this._tx = this._begin(o.meta, o.bfx);
     try { for (const i of touch || []) this.touch(i); fn(); this._renum(tx); this._syncMt(tx); }
-    catch (e) { this._tx = null; this._undoOps(tx); this.cur = tx.cur; if (tx.meta) this._restoreMeta(tx.meta); throw e; }
+    catch (e) { this._tx = null; this._undoOps(tx); this.cur = tx.cur; if (tx.meta) this._restoreMeta(tx.meta); if (tx.bfx) this._restoreBfx(tx.bfx); throw e; }
     this._tx = null; this._commit(tx); this._fire();
   }
   async editAsync(touch, fn, o = {}) {
@@ -94,7 +94,7 @@ export class ScoreEditor {
     const e = from.pop(); if (!e) return false;
     const inv = this._undoOps(e); this._keep = e.meta ? new Set(e.ops.map(o => o.at)) : null; inv.meta = e.meta ? JSON.stringify({ hdr: this.store.hdr, staves: this.store.staves, sx: this.store.sx }) : null; inv.bfx = e.bfx ? JSON.stringify([...this.store.bfx]) : null;
     if (e.meta) this._restoreMeta(e.meta); if (e.bfx) this._restoreBfx(e.bfx);
-    this.bytes -= this._size(e); to.push(inv); if (to === this.undoS) this.bytes += this._size(inv);
+    if (from === this.undoS) this.bytes -= this._size(e); to.push(inv); if (to === this.undoS) this.bytes += this._size(inv);   // only undo entries are counted in this.bytes (redo entries never were)
     this.cur = { ...e.cur }; this.sel.clear(); this.dirty = true; this.store.rev++; this._fire(); return true;
   }
   undo() { return this._revert(this.undoS, this.redoS); }
@@ -279,7 +279,7 @@ export class ScoreEditor {
         const dst = this.M(m).v[s][target], beat = beatTicks(this.state(m).ts); const picks = list.map(r => r[3]).sort((a, b) => a - b);
         const at = new Map(); let t = 0; src.forEach((e, i) => { at.set(i, t); t += evTicks(e); });
         // rebuild destination: existing events keep their time; moved ones are placed at their onset
-        const timeline = []; let td = 0; for (const e of dst) { if (hasDur(e) && e.k !== 'r') timeline.push({ t: td, e }); td += evTicks(e); }
+        const timeline = []; let td = 0; for (const e of dst) { if (e.k !== 'r') timeline.push({ t: td, e }); td += evTicks(e); }   // zero-length events (dynamics, controls, spans, text) keep their time too
         for (const i of picks) timeline.push({ t: at.get(i), e: src[i] });
         timeline.sort((a, b) => a.t - b.t); const out = []; let pos = 0;
         for (const { t: ti, e } of timeline) { if (ti > pos) for (const r of splitLength(ti - pos, pos, beat)) out.push({ k: 'r', d: r.d, ...(r.dt ? { dt: r.dt } : {}) }); out.push(e); pos = Math.max(pos, ti) + evTicks(e); }
@@ -329,7 +329,7 @@ export class ScoreEditor {
     if (!this.clip.length) return 0; const c = this.cur;
     this.edit([c.m, Math.min(this.count - 1, c.m + 1)], () => {
       const evs = cloneJSON(this.clip), v = this.voice();
-      if (this.input.overwrite) { let need = 0; for (const e of evs) need += evTicks(e); let got = 0, k = c.i; while (got < need && k < v.length) { got += evTicks(v[k]); k++; } v.splice(c.i, k - c.i); if (got > need) { const rests = splitLength(got - need, 0, TPQ).map(r => ({ k: 'r', d: r.d, ...(r.dt ? { dt: r.dt } : {}) })); evs.push(...rests); } }
+      if (this.input.overwrite) { let need = 0; for (const e of evs) need += evTicks(e); let got = 0, k = c.i; while (got < need && k < v.length) { got += evTicks(v[k]); k++; } const gone = v.splice(c.i, k - c.i), keep = gone.filter(e => !evTicks(e)); if (got > need) { const rests = splitLength(got - need, this.tickOf(c.m, c.s, c.v, c.i) + need, beatTicks(this.state(c.m).ts)).map(r => ({ k: 'r', d: r.d, ...(r.dt ? { dt: r.dt } : {}) })); evs.push(...rests); } evs.unshift(...keep); }   // zero-length marks (dynamics, tempo, ...) inside the overwritten span stay
       v.splice(c.i, 0, ...evs); c.i += evs.length; this._reflow(c);
     });
     return this.clip.length;

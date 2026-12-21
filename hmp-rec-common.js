@@ -57,7 +57,9 @@
         sweepTemp(dir);
         const fh = await dir.getFileHandle('hmp-rec-' + stamp() + '-' + Math.random().toString(36).slice(2, 6), { create: true });
         inUse.add(fh.name);
-        const w = typeof fh.createWritable === 'function' ? await fh.createWritable() : null;
+        let w = null;
+        try { w = typeof fh.createWritable === 'function' ? await fh.createWritable() : null; }
+        catch (e) { inUse.delete(fh.name); await dir.removeEntry(fh.name).catch(() => {}); throw e; }   // no stray empty file when the writer cannot open
         if (w) return { where: 'browser', name, write: async c => { await w.write(c); size += c.size ?? c.byteLength ?? 0; },
           // The returned File reads this OPFS file, so it is kept (see KEEP_MS). Only an empty output is dropped at once.
           finish: async () => { await w.close(); const f = await fh.getFile(); const file = new File([f], name, { type: mime });

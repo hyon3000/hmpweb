@@ -3,13 +3,14 @@
 // again so the view always shows the real result. The file is never written while editing: edits live in a small in-memory
 // overlay (one entry per changed block); Save As streams the original through them, so unchanged bytes stay identical.
 // Memory grows only with the edits, never with the file (blocks outside the window are not touched).
+import { HTML_ENTITY_SOURCE, htmlEntity } from './office-region/xml-entities.mjs?v=221';
 const SEP = '\u0001', ATOM = '\u0002', EMPTY = '\u0003';
 const BLOCK_TAGS = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'TD', 'TH', 'PRE', 'BLOCKQUOTE', 'TR', 'UL', 'OL', 'HR', 'TABLE', 'DETAILS', 'DIV']);
 const UNIT = 'p,li,h1,h2,h3,h4,h5,h6,td,th,pre';
 const ESCP = /[!-\/:-@\[-`{-~]/;
-const ENT = /&(?:#x[0-9a-fA-F]{1,6}|#\d{1,7}|[a-zA-Z][a-zA-Z0-9]{1,31});/y;
-const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', copy: '©', reg: '®', hellip: '…', mdash: '—', ndash: '–', laquo: '«', raquo: '»', trade: '™' };
-function decodeEnt(m) { const e = m.slice(1, -1); if (e[0] === '#') { try { return String.fromCodePoint(e[1] === 'x' || e[1] === 'X' ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10)); } catch { return null; } } return NAMED[e] ?? null; }
+// Same pattern and table as md-reader.mjs renders with (shared module), so the mapping cannot drift.
+const ENT = new RegExp(HTML_ENTITY_SOURCE, 'y');
+const decodeEnt = (m) => htmlEntity(m.slice(1, -1));
 const LINK_TAIL = /\]\((?:<[^>\n]*>|(?:[^()\s\\]|\\.|\((?:[^()\s]|\\.)*\))*)(?:\s+(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\((?:[^)\\]|\\.)*\)))?\s*\)|\]\[[^\]\n]*\]/y;
 const HTML_TAG = /<\/?[a-zA-Z][a-zA-Z0-9-]*(?:\s[^<>]*)?\/?>/y, AUTOLINK = /<(?=[a-zA-Z][a-zA-Z0-9+.-]{1,31}:[^\s<>]*>)/y, IMG = /!\[[^\]\n]*\](?:\((?:[^()\s]|\([^()\s]*\))*(?:\s+"[^"]*")?\)|\[[^\]\n]*\])|<img\b[^>]*>/y;
 const MARKER = /^([ \t]*(?:>[ \t]?)*)([-*+]|\d{1,9}[.)])([ \t]+)(\[[ xX]\][ \t]+)?/;

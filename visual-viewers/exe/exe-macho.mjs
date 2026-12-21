@@ -1,10 +1,10 @@
-import { u64, cstr, hex } from './exe-core.mjs';
+import { SV, u64, cstr, hex } from './exe-core.mjs?v=221';
 const CPU = { 7: 'x86_32', 0x01000007: 'x86_64', 12: 'arm', 0x0100000c: 'aarch64', 18: 'ppc32', 0x01000012: 'ppc64' };
 const CPUN = { 7: 'i386', 0x01000007: 'x86_64', 12: 'ARM', 0x0100000c: 'ARM64', 18: 'PowerPC', 0x01000012: 'PowerPC64', 0x0200000c: 'ARM64_32' };
 const FT = { 1: 'OBJECT', 2: 'EXECUTE', 3: 'FVMLIB', 4: 'CORE', 5: 'PRELOAD', 6: 'DYLIB', 7: 'DYLINKER', 8: 'BUNDLE', 9: 'DYLIB_STUB', 10: 'DSYM', 11: 'KEXT_BUNDLE' };
-const LC = { 1: 'SEGMENT', 2: 'SYMTAB', 3: 'SYMSEG', 4: 'THREAD', 5: 'UNIXTHREAD', 0xb: 'DYSYMTAB', 0xc: 'LOAD_DYLIB', 0xd: 'ID_DYLIB', 0xe: 'LOAD_DYLINKER', 0x1b: 'UUID', 0x19: 'SEGMENT_64', 0x1d: 'CODE_SIGNATURE', 0x26: 'FUNCTION_STARTS', 0x2a: 'SOURCE_VERSION', 0x32: 'BUILD_VERSION', 0x24: 'VERSION_MIN_MACOSX', 0x25: 'VERSION_MIN_IPHONEOS', 0x80000018: 'LOAD_WEAK_DYLIB', 0x8000001c: 'RPATH', 0x80000022: 'DYLD_INFO_ONLY', 0x80000028: 'MAIN', 0x8000001f: 'REEXPORT_DYLIB', 0x80000033: 'DYLD_EXPORTS_TRIE', 0x80000034: 'DYLD_CHAINED_FIXUPS', 0x1e: 'SEGMENT_SPLIT_INFO', 0x29: 'DATA_IN_CODE', 0x2b: 'DYLIB_CODE_SIGN_DRS', 0x2f: 'LINKER_OPTION' };
+const LC = { 1: 'SEGMENT', 2: 'SYMTAB', 3: 'SYMSEG', 4: 'THREAD', 5: 'UNIXTHREAD', 0xb: 'DYSYMTAB', 0xc: 'LOAD_DYLIB', 0xd: 'ID_DYLIB', 0xe: 'LOAD_DYLINKER', 0x1b: 'UUID', 0x19: 'SEGMENT_64', 0x1d: 'CODE_SIGNATURE', 0x26: 'FUNCTION_STARTS', 0x2a: 'SOURCE_VERSION', 0x32: 'BUILD_VERSION', 0x24: 'VERSION_MIN_MACOSX', 0x25: 'VERSION_MIN_IPHONEOS', 0x80000018: 'LOAD_WEAK_DYLIB', 0x8000001c: 'RPATH', 0x80000022: 'DYLD_INFO_ONLY', 0x80000028: 'MAIN', 0x8000001f: 'REEXPORT_DYLIB', 0x80000033: 'DYLD_EXPORTS_TRIE', 0x80000034: 'DYLD_CHAINED_FIXUPS', 0x1e: 'SEGMENT_SPLIT_INFO', 0x29: 'DATA_IN_CODE', 0x2b: 'DYLIB_CODE_SIGN_DRS', 0x2d: 'LINKER_OPTION', 0x2e: 'LINKER_OPTIMIZATION_HINT', 0x2f: 'VERSION_MIN_TVOS', 0x30: 'VERSION_MIN_WATCHOS', 0x31: 'NOTE', 0x80000023: 'LOAD_UPWARD_DYLIB' };
 export async function machoSniff(src) {
-  const m = await src.read(0, 8); const D = new DataView(m.buffer, m.byteOffset, m.byteLength); const be = D.getUint32(0, false);
+  const m = await src.read(0, 8); if (m.length < 8) return null; const D = new SV(m.buffer, m.byteOffset, m.byteLength); const be = D.getUint32(0, false);
   if (be === 0xcafebabe || be === 0xcafebabf) { const n = D.getUint32(4, false); return n >= 1 && n <= 40 ? 'fat' + (be & 1 ? '64' : '') : null; }
   const le = D.getUint32(0, true); if (le === 0xfeedface || le === 0xfeedfacf || be === 0xfeedface || be === 0xfeedfacf) return 'thin'; return null;
 }
@@ -12,15 +12,17 @@ export async function parseMachO(src, opts = {}) {
   const kind = await machoSniff(src); if (!kind) return null;
   let fat = null, base = 0, bsrc = src;
   if (kind.startsWith('fat')) { const f64 = kind === 'fat64'; const n = (await src.dv(4, 4)).getUint32(0, false); const b = await src.dv(8, n * (f64 ? 32 : 20)); fat = [];
-    for (let i = 0; i < n; i++) { const o = i * (f64 ? 32 : 20); fat.push({ cpu: b.getUint32(o, false), sub: b.getUint32(o + 4, false), off: f64 ? u64(b, o + 8, false) : b.getUint32(o + 8, false), size: f64 ? u64(b, o + 16, false) : b.getUint32(o + 12, false) }); }
+    for (let i = 0; i < n && (i + 1) * (f64 ? 32 : 20) <= b.byteLength; i++) { const o = i * (f64 ? 32 : 20); fat.push({ cpu: b.getUint32(o, false), sub: b.getUint32(o + 4, false), off: f64 ? u64(b, o + 8, false) : b.getUint32(o + 8, false), size: f64 ? u64(b, o + 16, false) : b.getUint32(o + 12, false) }); }
     let pick = opts.slice != null && fat[opts.slice] ? opts.slice : fat.findIndex(x => (x.cpu & 0xffffff) === 7 && x.cpu & 0x01000000); if (pick < 0) pick = fat.findIndex(x => x.cpu === 0x0100000c); if (pick < 0) pick = 0;
-    base = fat[pick].off; bsrc = src.sub(base, fat[pick].size); fat.pick = pick; }
-  const h = await bsrc.read(0, 32); const D = new DataView(h.buffer, h.byteOffset, h.byteLength); const le = D.getUint32(0, true) === 0xfeedface || D.getUint32(0, true) === 0xfeedfacf; const U = o => D.getUint32(o, le);
+    if (!fat.length) return null; base = fat[pick].off; bsrc = src.sub(base, fat[pick].size); fat.pick = pick; }
+  const h = await bsrc.read(0, 32); if (h.length < 28) return null; const D = new SV(h.buffer, h.byteOffset, h.byteLength); const le = D.getUint32(0, true) === 0xfeedface || D.getUint32(0, true) === 0xfeedfacf; const U = o => D.getUint32(o, le);
   const is64 = (le ? D.getUint32(0, true) : D.getUint32(0, false)) === 0xfeedfacf; const cpu = U(4), ft = U(12), ncmds = U(16), szcmds = U(20), flags = U(24);
   const M = { format: 'MachO', fmtName: 'Mach-O ' + (is64 ? '64' : '32') + '-bit ' + (FT[ft] || ft), archKey: CPU[cpu] || null, bits: is64 ? 64 : 32, le, sections: [], funcs: [], symbols: [], imports: [], exports: [], headers: [], gotMap: new Map(), info: [], isObj: ft === 1, fat, imageBase: 0, entry: 0, srcOverride: bsrc };
-  const cmds = await bsrc.read(is64 ? 32 : 28, Math.min(szcmds, 4 << 20)); const C = new DataView(cmds.buffer, cmds.byteOffset, cmds.byteLength); const dylibs = [];
+  const cmds = await bsrc.read(is64 ? 32 : 28, Math.min(szcmds, 4 << 20)); const C = new SV(cmds.buffer, cmds.byteOffset, cmds.byteLength); const dylibs = [];
   let o = 0, symtab = null, dysym = null, fstarts = null, mainOff = null, textVm = null; const rows = []; const segRows = [];
-  for (let i = 0; i < Math.min(ncmds, 5000) && o + 8 <= cmds.length; i++) { const cmd = C.getUint32(o, le), sz = C.getUint32(o + 4, le); if (sz < 8) break; let note = '';
+  for (let i = 0; i < Math.min(ncmds, 5000) && o + 8 <= cmds.length; i++) { const cmd = C.getUint32(o, le), sz = C.getUint32(o + 4, le); if (sz < 8) break; let note = ''; const o0 = o;
+    try {
+    if (o + sz > cmds.length) { note = '(command is cut off by the end of the file)'; M.warn = (M.warn || '') + 'A load command extends past the end of the file; it is shown as far as it could be read. '; }
     if (cmd === 1 || cmd === 0x19) { const s64 = cmd === 0x19; const seg = cstr(cmds, o + 8, 16); const vm = s64 ? u64(C, o + 24, le) : C.getUint32(o + 24, le), vsz = s64 ? u64(C, o + 32, le) : C.getUint32(o + 28, le), fo = s64 ? u64(C, o + 40, le) : C.getUint32(o + 32, le), fsz = s64 ? u64(C, o + 48, le) : C.getUint32(o + 36, le); const nsects = C.getUint32(o + (s64 ? 64 : 48), le); const initprot = C.getUint32(o + (s64 ? 60 : 44), le);
       note = seg + ' ' + hex(vm) + '+' + hex(vsz); if (seg === '__TEXT' && textVm == null) textVm = vm; if (seg === '__PAGEZERO') { } else segRows.push([seg, hex(vm), hex(vsz), hex(fo), hex(fsz), (initprot & 1 ? 'R' : '-') + (initprot & 2 ? 'W' : '-') + (initprot & 4 ? 'X' : '-')]);
       let so = o + (s64 ? 72 : 56); const sl = s64 ? 80 : 68;
@@ -28,13 +30,15 @@ export async function parseMachO(src, opts = {}) {
         const ty = fl & 0xff; const code = !!(fl & 0x80000000) || !!(fl & 0x400); M.sections.push({ name: sg + ',' + sn, va: addr, vsize: size, off, fsize: (ty === 1 || ty === 12 || ty === 0xc || ty === 0x1) && ty !== 0 && off === 0 ? 0 : (off ? size : 0), r: !!(initprot & 1), w: !!(initprot & 2), x: code || (!!(initprot & 4) && sn === '__text'), nobits: !off, type: 'flags ' + hex(fl), secType: ty, r1, r2, reloff, nreloc, segname: sg }); } }
     else if (cmd === 2) { symtab = { symoff: C.getUint32(o + 8, le), nsyms: C.getUint32(o + 12, le), stroff: C.getUint32(o + 16, le), strsize: C.getUint32(o + 20, le) }; note = 'symbols ' + symtab.nsyms; }
     else if (cmd === 0xb) { dysym = { indirectoff: C.getUint32(o + 56, le), nind: C.getUint32(o + 60, le) }; }
-    else if (cmd === 0xc || cmd === 0x80000018 || cmd === 0x8000001f || cmd === 0x23 || cmd === 0xd) { const nm = cstr(cmds, o + C.getUint32(o + 8, le), 400); if (cmd !== 0xd) dylibs.push(nm); note = nm; if (cmd === 0xd) M.soname = nm; }
+    else if (cmd === 0xc || cmd === 0x80000018 || cmd === 0x8000001f || cmd === 0x80000023 || cmd === 0xd) { const nm = cstr(cmds, o + C.getUint32(o + 8, le), 400); if (cmd !== 0xd) dylibs.push(nm); note = nm; if (cmd === 0xd) M.soname = nm; }
     else if (cmd === 0x26) { fstarts = [C.getUint32(o + 8, le), C.getUint32(o + 12, le)]; }
     else if (cmd === 0x80000028) { mainOff = u64(C, o + 8, le); note = 'entryoff ' + hex(mainOff); }
     else if (cmd === 0x1b) { note = [...cmds.subarray(o + 8, o + 24)].map(x => x.toString(16).padStart(2, '0')).join('').replace(/(.{8})(.{4})(.{4})(.{4})(.{12})/, '$1-$2-$3-$4-$5'); }
     else if (cmd === 5 || cmd === 4) { /* thread state: try x86_64 rip / arm64 pc */ const fl2 = C.getUint32(o + 8, le); if (M.archKey === 'x86_64' && sz >= 8 + 8 + 16 * 8 + 8) M.entryThread = u64(C, o + 16 + 16 * 8, le); else if (M.archKey === 'aarch64' && sz >= 16 + 32 * 8 + 8) M.entryThread = u64(C, o + 16 + 32 * 8, le); }
-    rows.push([LC[cmd] || hex(cmd), hex(sz), note]); o += sz; }
+    } catch (e) { note = '(damaged load command)'; }
+    rows.push([LC[cmd] || hex(cmd), hex(sz), note]); o = o0 + sz; }
   M.dylibs = dylibs;
+  if (M.sections.some(s => s.fsize && s.off + s.fsize > bsrc.size)) M.warn = (M.warn || '') + 'This file is cut short: some sections extend past its end, so only the part that is present is shown. ';
   if (mainOff != null && textVm != null) M.entry = textVm + mainOff; else if (M.entryThread) M.entry = M.entryThread;
   M.imageBase = textVm || 0;
   const secOfAddr = a => M.sections.find(s => a >= s.va && a < s.va + s.vsize);
@@ -54,7 +58,7 @@ export async function parseMachO(src, opts = {}) {
   }
   // function starts
   if (fstarts && fstarts[1]) { const b = await bsrc.read(fstarts[0], Math.min(fstarts[1], 16 << 20)); let a = textVm || 0, i = 0; const exist = new Set(M.symbols.map(s => s.va)); let cnt = 0;
-    while (i < b.length && cnt < 400000) { let v = 0, sh = 0, x; do { x = b[i++]; v += (x & 0x7f) * 2 ** sh; sh += 7; } while (x & 0x80 && i < b.length); if (!v) break; a += v; cnt++; if (!exist.has(a)) M.symbols.push({ va: a, size: 0, name: '', f: true, unwind: true }); } }
+    while (i < b.length && cnt < 400000) { let v = 0, sh = 0, x; do { x = b[i++]; v += (x & 0x7f) * 2 ** sh; sh += 7; } while (x & 0x80 && i < b.length); if (!v || !(a + v <= Number.MAX_SAFE_INTEGER)) break; a += v; cnt++; if (!exist.has(a)) M.symbols.push({ va: a, size: 0, name: '', f: true, unwind: true }); } }
   M.sectionNames = true;
   M.headers.push({ title: 'Mach-O header', rows: [['cputype', hex(cpu), CPUN[cpu] || ''], ['filetype', String(ft), FT[ft] || ''], ['ncmds', String(ncmds), ''], ['sizeofcmds', hex(szcmds), ''], ['flags', hex(flags), '']] });
   if (segRows.length) M.headers.push({ title: 'Segments', cols: ['Name', 'VM address', 'VM size', 'File offset', 'File size', 'Prot'], rows: segRows });

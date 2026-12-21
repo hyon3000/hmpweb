@@ -1,10 +1,10 @@
 import {parseMesh,parsePly,gcodeSource,parseGcode,parseGcodeBytes} from './extra-geometry.mjs?v=203';
-import {displayPrimitives} from './dxf-standard-geometry.mjs';
-import {openMeshDxf,UnsupportedMesh} from './mesh-dxf-index.mjs';
+import {displayPrimitives} from './dxf-standard-geometry.mjs?v=203';
+import {openMeshDxf,UnsupportedMesh} from './mesh-dxf-index.mjs?v=203';
 import {selectVisible3,selectVisibleFrame} from './cad-visibility.mjs?v=203';
 import {readThreeMf} from './mesh-3mf.mjs?v=203';
 
-import {inspectDxf,entityBatches} from './stream-dxf.js';
+import {inspectDxf,entityBatches} from './stream-dxf.js?v=203';
 import {parseDxf,SpatialIndex} from './cadview/cadview.js';
 let threeStore=null,hiddenParts=new Set();
 let inputFormat=null,mesh=null,pages=[], doc=null, source=null, root=null, dir=null, pending=null, running=false, closed=false, mode=2, bounds=[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity], total=0, unsupported=0;

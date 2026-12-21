@@ -1,37 +1,16 @@
-import { pageSvgSize } from './mount-hwp-reader.mjs';
+import { pageSvgSize } from './page-svg-size.mjs?v=221';
+import { workerRpc } from './worker-rpc.mjs?v=221';
 import { svgPagesToPdf } from './hwp-raster-pdf.mjs';
 import { FULL_PDF_PAGE_SVG_LIMIT } from '../document-pdf-budget.mjs';
 
 // Use a separate session so exporting does not change the reader's page or mode.
 export async function exportHwpPdf(file, signal, progress = () => {}, write) {
     signal.throwIfAborted();
-    const worker = new Worker(new URL('./rhwp-body-worker.mjs', import.meta.url), { type: 'module' });
-    let sequence = 0;
-    function request(type, args) {
-        signal.throwIfAborted();
-        const id = ++sequence;
-        return new Promise((resolve, reject) => {
-            function finish(error, result) {
-                clearTimeout(timer);
-                signal.removeEventListener('abort', abort);
-                worker.onmessage = worker.onerror = worker.onmessageerror = null;
-                if (error) reject(error);
-                else resolve(result);
-            }
-            const abort = () => finish(signal.reason);
-            const opening = type === 'open-full-pdf';
-            const operation = opening ? 'load the full document' : 'render a page';
-            const timer = setTimeout(() => finish(Error('rHWP took too long to ' + operation + '.')), opening ? 90000 : 30000);
-            signal.addEventListener('abort', abort, { once: true });
-            worker.onmessage = ({ data }) => {
-                if (data.id === id) finish(data.error ? Error(data.error) : null, data);
-            };
-            worker.onerror = e => finish(Error(e.message || 'rHWP worker failed.'));
-            worker.onmessageerror = () => finish(Error('Could not read rHWP output.'));
-            try { worker.postMessage({ id, type, ...args }); }
-            catch (e) { finish(e); }
-        });
-    }
+    // One worker request helper (worker-rpc.mjs); aborting rejects with signal.reason and stops the worker.
+    const rpc = workerRpc(() => new Worker(new URL('./rhwp-body-worker.mjs?v=221', import.meta.url), { type: 'module' }), { name: 'rHWP' });
+    const request = (type, args) => type === 'open-full-pdf'
+        ? rpc.request(type, args, { signal, timeout: 90000, timeoutMessage: 'rHWP took too long to load the full document.' })
+        : rpc.request(type, args, { signal, timeout: 30000, timeoutMessage: 'rHWP took too long to render a page.' });
     try {
         const { pages } = await request('open-full-pdf', { file });
         if (!Number.isSafeInteger(pages) || pages < 1) throw Error('rHWP returned an invalid page count.');
@@ -45,6 +24,6 @@ export async function exportHwpPdf(file, signal, progress = () => {}, write) {
         }
         return await svgPagesToPdf(originalPages(), signal, write);
     } finally {
-        worker.terminate();
+        rpc.close();
     }
 }

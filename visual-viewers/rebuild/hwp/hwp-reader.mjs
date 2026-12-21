@@ -3,13 +3,17 @@
 // Uses the app's bounded CFB reader (../../office-region/cfb-range.mjs) so only the needed streams are read.
 //
 // Model (all numbers are in the file's own units: HWPUNIT = 1/7200 inch, font height = 1/100 pt):
-//   {kind:'hwp', fonts:[name], charShapes:[{face,height,color,bold,italic,underline,strike}], paraShapes:[{align,left,right,indent,prev,next,line}],
-//    sections:[{page:{w,h,ml,mr,mt,mb,landscape}, blocks:[para]}], bin:Map(id -> {ext, blob})}
+//   {kind:'hwp', fonts:[name], charShapes:[{face,height,color,bold,italic,underline,strike}], paraShapes:[{align,left,right,indent,prev,next,line,lineType}],
+//    sections:[{page:{w,h,ml,mr,mt,mb,hd,ft,gutter,binding,landscape}, blocks:[para]}]
+//   lineType: 0 percent, 1 fixed, 2 between lines (space only), 3 at least; line is % for 0, HWPUNIT otherwise.
+//   hd/ft = header/footer margin, gutter = binding margin, binding: 0 one side, 1 facing pages, 2 top (PAGE_DEF bits 1-2)., bin:Map(id -> {ext, blob})}
 //   para = {t:'p', id, ps, cs0, runs:[ {s, cs} | {tbl} | {pic} ]}
 //   tbl  = {rows:[[cell]], cols, w, h}   cell = {col,row,cs,rs,w,h,paras:[para]}
 //   pic  = {bin, w, h}
 import {openCfb} from '../../office-region/cfb-range.mjs';
 import {placeholderPng} from './hwp-placeholder.mjs';
+import {inflateRaw as flateRaw} from '../../office-region/flate.mjs?v=221';
+import {checkHwpHeader, recordAt} from '../../office-region/hwp-cfb-header.mjs?v=221';
 
 export class HwpError extends Error { constructor(code, message) { super(message); this.code = code; } }
 export const LIMITS = {maxFile: 32 * 1024 * 1024, maxStream: 48 * 1024 * 1024, maxParas: 150000, maxBin: 24 * 1024 * 1024};
@@ -26,22 +30,17 @@ async function collect(it, max) {
   for (const p of parts) { out.set(p, o); o += p.length; }
   return out;
 }
+// One inflate for the app (office-region/flate.mjs); its size limit becomes the friendly 'too-big' message here.
 async function inflateRaw(u8, max) {
-  const r = new Blob([u8]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
-  const parts = []; let n = 0;
-  for (;;) { const {value, done} = await r.read(); if (done) break; n += value.length; if (n > max) { await r.cancel(); throw new HwpError('too-big', 'This document is too large to edit here, but you can still read it.'); } parts.push(value); }
-  const out = new Uint8Array(n); let o = 0;
-  for (const p of parts) { out.set(p, o); o += p.length; }
-  return out;
+  try { return await flateRaw(u8, max); }
+  catch (e) { if (e?.code === 'too-big') throw new HwpError('too-big', 'This document is too large to edit here, but you can still read it.'); throw e; }
 }
 export function records(u8) {
   const out = []; let p = 0;
   while (p + 4 <= u8.length) {
-    const v = dv(u8).getUint32(p, true); p += 4;
-    const tag = v & 1023, level = (v >>> 10) & 1023; let size = v >>> 20;
-    if (size === 4095) { check(p + 4 <= u8.length, 'corrupt', 'Damaged HWP record.'); size = dv(u8).getUint32(p, true); p += 4; }
-    check(p + size <= u8.length, 'corrupt', 'Damaged HWP record.');
-    out.push({tag, level, d: u8.subarray(p, p + size)}); p += size;
+    const r = recordAt(u8, p);
+    check(r, 'corrupt', 'Damaged HWP record.');
+    out.push({tag: r.tag, level: r.level, d: u8.subarray(r.start, r.end)}); p = r.end;
   }
   return out;
 }
@@ -63,11 +62,11 @@ async function readHwpInner(file, {signal} = {}) {
   const fh = await lookup(root, 'FileHeader');
   check(fh && fh.size >= 40, 'format', 'This does not look like an HWP 5 document.');
   const hb = await collect(bytes(fh), 4096);
-  check(new TextDecoder().decode(hb.subarray(0, 17)) === 'HWP Document File', 'format', 'This does not look like an HWP 5 document.');
-  const ver = dv(hb).getUint32(32, true), flags = dv(hb).getUint32(36, true);
-  check(!(flags & ((1 << 1) | (1 << 8))), 'protected', 'This HWP file is password protected, so it cannot be edited here.');
-  check(!(flags & ((1 << 2) | (1 << 4) | (1 << 10))), 'protected', 'This HWP file is a locked copy (distribution document, DRM or copy-protected), so it stays read-only.');
-  const compressed = !!(flags & 1);
+  const {version: ver, compressed} = checkHwpHeader(hb, code => {
+    if (code === 'format') throw new HwpError('format', 'This does not look like an HWP 5 document.');
+    if (code === 'protected') throw new HwpError('protected', 'This HWP file is password protected, so it cannot be edited here.');
+    throw new HwpError('protected', 'This HWP file is a locked copy (distribution document, DRM or copy-protected), so it stays read-only.');
+  });
   const stream = async e => { const raw = await collect(bytes(e), LIMITS.maxStream); return compressed ? inflateRaw(raw, LIMITS.maxStream) : raw; };
 
   // ---- DocInfo
@@ -86,7 +85,11 @@ async function readHwpInner(file, {signal} = {}) {
         underline: ((attr >> 2) & 3) === 1, strike: ((attr >> 18) & 7) !== 0});
     } else if (r.tag === T.PARASHAPE && d.length >= 24) {
       const v = dv(d), a = v.getUint32(0, true);
-      model.paraShapes.push({align: [0, 1, 2, 3, 0, 0][(a >> 2) & 7] ?? 0, left: v.getInt32(4, true), right: v.getInt32(8, true), indent: v.getInt32(12, true), prev: v.getInt32(16, true), next: v.getInt32(20, true), line: d.length >= 28 ? v.getInt32(24, true) : 160});
+      // Line spacing: files from 5.0.2.5 on carry attr3 (bits 0-4 = type) at 46 and the spacing at 50; older files only the
+      // legacy pair (attr1 bits 0-1 = type: percent / fixed / space only, value at 24). Use the new pair when it is filled in.
+      let line = d.length >= 28 ? v.getInt32(24, true) : 160, lineType = (a & 3) === 3 ? 0 : a & 3;
+      if (d.length >= 54 && v.getUint32(50, true) > 0 && (v.getUint32(46, true) & 31) <= 3) { lineType = v.getUint32(46, true) & 31; line = v.getUint32(50, true); }
+      model.paraShapes.push({align: [0, 1, 2, 3, 0, 0][(a >> 2) & 7] ?? 0, left: v.getInt32(4, true), right: v.getInt32(8, true), indent: v.getInt32(12, true), prev: v.getInt32(16, true), next: v.getInt32(20, true), line, lineType});
     } else if (r.tag === T.BIN_DATA) {
       const v = dv(d), type = v.getUint16(0, true) & 15;
       if (type === 1) binInfo.push({id: v.getUint16(2, true), type, d}); // embedded picture file: BinData/BIN<id>.<ext>
@@ -95,7 +98,7 @@ async function readHwpInner(file, {signal} = {}) {
   // Fonts are stored per language group (Hangul, Latin, Hanja, Japanese, other, symbol, user); keep each group's own names.
   if (idCounts && idCounts.every(n => n >= 0) && idCounts.reduce((a, b) => a + b, 0) === model.fonts.length) { let o = 0; model.fontLangs = idCounts.map(n => model.fonts.slice(o, o += n)); }
   if (!model.charShapes.length) model.charShapes.push({face: 0, height: 1000, color: '#000000', bold: false, italic: false, underline: false, strike: false});
-  if (!model.paraShapes.length) model.paraShapes.push({align: 0, left: 0, right: 0, indent: 0, prev: 0, next: 0, line: 160});
+  if (!model.paraShapes.length) model.paraShapes.push({align: 0, left: 0, right: 0, indent: 0, prev: 0, next: 0, line: 160, lineType: 0});
   if (!model.fonts.length) model.fonts.push('Malgun Gothic');
 
   // ---- BinData (pictures): BIN_DATA record of the embedded type: attr u16, id u16, extension (u16 length + UTF-16)
@@ -123,7 +126,7 @@ async function readHwpInner(file, {signal} = {}) {
     const e = await lookup(body, 'Section' + si);
     if (!e) break;
     const recs = records(await stream(e));
-    const sec = {page: {w: 59528, h: 84188, ml: 8504, mr: 8504, mt: 5668, mb: 4252, landscape: false}, blocks: []};
+    const sec = {page: {w: 59528, h: 84188, ml: 8504, mr: 8504, mt: 5668, mb: 4252, hd: 4252, ft: 4252, gutter: 0, binding: 0, landscape: false}, blocks: []};
     const ctx = {model, sec, count: () => { check(++paraCount <= LIMITS.maxParas, 'too-big', 'This document is too large to edit here, but you can still read it.'); }};
     let i = 0;
     while (i < recs.length) {
@@ -192,7 +195,9 @@ function readSecd(ctl, ctx) {
   for (const r of ctl.kids) if (r.tag === T.PAGEDEF && r.d.length >= 40) {
     const v = dv(r.d), p = ctx.sec.page;
     p.w = v.getUint32(0, true); p.h = v.getUint32(4, true); p.ml = v.getUint32(8, true); p.mr = v.getUint32(12, true); p.mt = v.getUint32(16, true); p.mb = v.getUint32(20, true);
-    p.landscape = !!(v.getUint32(36, true) & 1);
+    p.hd = v.getUint32(24, true); p.ft = v.getUint32(28, true); p.gutter = v.getUint32(32, true);
+    const attr = v.getUint32(36, true);
+    p.landscape = !!(attr & 1); p.binding = (attr >> 1) & 3;
   }
 }
 
@@ -241,7 +246,7 @@ function parseTable(ctl, ctx, w, h) {
   const rows = new Map();
   for (const c of cells) { if (!rows.has(c.row)) rows.set(c.row, []); rows.get(c.row).push(c); }
   tbl.rows = [...rows.keys()].sort((a, b) => a - b).map(r => rows.get(r).sort((a, b) => a.col - b.col));
-  tbl.rowCnt = tbl.rows.length; tbl.cols = Math.max(tbl.cols, ...tbl.rows.map(r => r.reduce((m, c) => Math.max(m, c.col + c.cs), 0)), 1);
+  tbl.rowCnt = tbl.rows.length; tbl.cols = tbl.rows.reduce((m, r) => r.reduce((n, c) => Math.max(n, c.col + c.cs), m), Math.max(tbl.cols, 1));
   return tbl;
 }
 

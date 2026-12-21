@@ -1,26 +1,34 @@
 // Lossless RGB PDF; transparent pixels composite over white. No OCR or text layer.
-const encoder=new TextEncoder(),MAXPIX=4194304;
+// PDF structure comes from the shared writer (rebuild/pdf/pdf-writer.mjs); zlib from office-region/flate.mjs.
+import {PdfWriter,latin1} from '../rebuild/pdf/pdf-writer.mjs';
+import {deflate} from './flate.mjs?v=221';
+const MAXPIX=4194304;
+// {data, filter}: zlib-compressed RGB, or raw RGB (no filter) when the browser cannot compress.
 async function compressPdfRgb(rgba,w,h){
  const rgb=new Uint8Array(w*h*3);
  for(let i=0,j=0;i<rgba.length;i+=4){const a=rgba[i+3],v=255-a;
   rgb[j++]=Math.round((rgba[i]*a+255*v)/255);rgb[j++]=Math.round((rgba[i+1]*a+255*v)/255);rgb[j++]=Math.round((rgba[i+2]*a+255*v)/255);
  }
- return new Uint8Array(await new Response(new Blob([rgb]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+ const z=await deflate(rgb);
+ return z?{data:z,filter:'/Filter /FlateDecode '}:{data:rgb,filter:''};
+}
+// One page showing one RGB image over the whole MediaBox. Returns the page object number.
+function imagePage(pw,pagesId,w,h,widthPt,heightPt,img){
+ const page=pw.alloc(),image=pw.alloc(),content=pw.alloc(),wp=widthPt.toFixed(6),hp=heightPt.toFixed(6);
+ pw.obj(page,`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${wp} ${hp}] /Resources << /XObject << /I ${image} 0 R >> >> /Contents ${content} 0 R >>`);
+ pw.rawStream(image,`/Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 ${img.filter}`.trimEnd(),img.data);
+ pw.rawStream(content,'',latin1(`q\n${wp} 0 0 ${hp} 0 0 cm\n/I Do\nQ\n`));
+ return page;
 }
 export async function rgbaToPdf(rgba,w,h,widthPt=w*.75,heightPt=h*.75){
  if(!Number.isInteger(w)||!Number.isInteger(h)||w<1||h<1||w*h>MAXPIX||rgba.length!==w*h*4||
  ![widthPt,heightPt].every(n=>Number.isFinite(n)&&n>=.001&&n<=14400))throw new Error('Invalid HWP page dimensions');
- const compressed=await compressPdfRgb(rgba,w,h);
- const chunks=[],offset=[0];let length=0;
- const put=x=>{const b=typeof x==='string'?encoder.encode(x):x;chunks.push(b);length+=b.length};
- const obj=(n,s)=>{offset[n]=length;put(`${n} 0 obj\n${s}\nendobj\n`)};
- const wp=widthPt.toFixed(6),hp=heightPt.toFixed(6);
- put('%PDF-1.7\n');obj(1,'<< /Type /Catalog /Pages 2 0 R >>');obj(2,'<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
- obj(3,`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${wp} ${hp}] /Resources << /XObject << /I 4 0 R >> >> /Contents 5 0 R >>`);
- offset[4]=length;put(`4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length ${compressed.length} >>\nstream\n`);
- put(compressed);put('\nendstream\nendobj\n');const ops=`q\n${wp} 0 0 ${hp} 0 0 cm\n/I Do\nQ\n`;obj(5,`<< /Length ${encoder.encode(ops).length} >>\nstream\n${ops}endstream`);
- const xref=length;put('xref\n0 6\n0000000000 65535 f \n');for(let i=1;i<=5;i++)put(String(offset[i]).padStart(10,'0')+' 00000 n \n');
- put(`trailer\n<< /Root 1 0 R /Size 6 >>\nstartxref\n${xref}\n%%EOF\n`);return new Blob(chunks,{type:'application/pdf'});
+ const img=await compressPdfRgb(rgba,w,h);
+ const pw=new PdfWriter({version:'1.7'}),cat=pw.alloc(),pages=pw.alloc();
+ pw.obj(cat,`<< /Type /Catalog /Pages ${pages} 0 R >>`);
+ const page=imagePage(pw,pages,w,h,widthPt,heightPt,img);
+ pw.obj(pages,`<< /Type /Pages /Kids [${page} 0 R] /Count 1 >>`);
+ return pw.finish(cat);
 }
 export async function imageToPdf(blob,{widthPt,heightPt,width,height}={}){
  // SVG must be decoded as a non-interactive image; never insert untrusted SVG markup into DOM.
@@ -44,47 +52,24 @@ export async function imageToPdf(blob,{widthPt,heightPt,width,height}={}){
 // Convert each rHWP page using the same raster path as the reader's saved preview.
 // The staged path retains only one compressed page plus PDF index metadata.
 export async function svgPagesToPdf(pages, signal, write) {
- const chunks=[],offsets=[0],kids=[];
- let length=0;
- const put=async(content)=>{
-  const chunk=typeof content==='string'?encoder.encode(content):content;
-  length+=chunk.byteLength;
-  if(length>=1e10)throw new Error('PDF exceeds the classic cross-reference size limit.');
-  signal.throwIfAborted();
-  if(write)await write(chunk);
-  else chunks.push(chunk);
- };
- const begin=async n=>{offsets[n]=length;await put(n+' 0 obj\n')};
- const obj=async(n,content)=>{await begin(n);await put(content+'\nendobj\n')};
- await put('%PDF-1.7\n');
- await obj(1,'<< /Type /Catalog /Pages 2 0 R >>');
+ // With `write`, finished bytes are handed over (and awaited) after every page, so at most one page is buffered here.
+ const queue=[],pw=new PdfWriter(write?{version:'1.7',sink:c=>queue.push(c)}:{version:'1.7'}),kids=[];
+ const drain=async()=>{while(queue.length){signal.throwIfAborted();await write(queue.shift())}};
+ const cat=pw.alloc(),pagesId=pw.alloc();
+ pw.obj(cat,`<< /Type /Catalog /Pages ${pagesId} 0 R >>`);
  for await(const {svg,width,height,widthPt,heightPt} of pages){
   signal.throwIfAborted();
   const raster=await svgRaster(new Blob([svg],{type:'image/svg+xml'}),width,height);
-  const bytes=await compressPdfRgb(raster,width,height);
+  const img=await compressPdfRgb(raster,width,height);
   signal.throwIfAborted();
-  const page=3+3*kids.length,image=page+1,stream=page+2;
-  kids.push(page+' 0 R');
-  const wp=widthPt.toFixed(6),hp=heightPt.toFixed(6);
-  await obj(page,'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 '+wp+' '+hp+'] /Resources << /XObject << /I '+image+' 0 R >> >> /Contents '+stream+' 0 R >>');
-  await begin(image);
-  await put('<< /Type /XObject /Subtype /Image /Width '+width+' /Height '+height+
-   ' /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length '+bytes.byteLength+' >>\nstream\n');
-  await put(bytes);
-  await put('\nendstream\nendobj\n');
-  const ops='q\n'+wp+' 0 0 '+hp+' 0 0 cm\n/I Do\nQ\n';
-  await obj(stream,'<< /Length '+ops.length+' >>\nstream\n'+ops+'endstream');
+  kids.push(imagePage(pw,pagesId,width,height,widthPt,heightPt,img)+' 0 R');
+  if(write)await drain();
  }
  if(!kids.length)throw new Error('No document pages were rendered.');
- await obj(2,'<< /Type /Pages /Kids ['+kids.join(' ')+'] /Count '+kids.length+' >>');
- const xref=length;
- await put('xref\n0 '+offsets.length+'\n0000000000 65535 f \n');
- for(let start=1;start<offsets.length;start+=1024){
-  const entries=offsets.slice(start,start+1024).map(value=>String(value).padStart(10,'0')+' 00000 n \n');
-  await put(entries.join(''));
- }
- await put('trailer\n<< /Root 1 0 R /Size '+offsets.length+' >>\nstartxref\n'+xref+'\n%%EOF\n');
- if(!write)return new Blob(chunks,{type:'application/pdf'});
+ pw.obj(pagesId,'<< /Type /Pages /Kids ['+kids.join(' ')+'] /Count '+kids.length+' >>');
+ const blob=pw.finish(cat);
+ if(!write)return blob;
+ await drain();
 }
 
 async function svgRaster(blob,width,height){

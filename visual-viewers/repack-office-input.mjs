@@ -1,4 +1,4 @@
-import { openZip } from './office-region/xlsx-region.mjs';
+import { openZip } from './office-region/xlsx-region.mjs?v=221';
 const REPACK_TARGET_BYTES = 128 * 1024 ** 2; // Optional repacking utility, not a PDF admission limit.
 
 const MAX_SOURCE = 256 * 1024 ** 2;

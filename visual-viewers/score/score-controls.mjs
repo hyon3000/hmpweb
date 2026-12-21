@@ -2,7 +2,8 @@
 // and the playback planner that honours repeats / voltas / D.C. / D.S. at any TIME position. MIT, no dependencies. See FORMAT.md "Controls".
 // Everything here is pure (no DOM). Control objects are ordinary generic events {k:'o', t:<kind>, u:1, ...}; `u:1` marks "placed by the user":
 // only such objects (and every object of a score whose header says bars:'manual') take part in the new planner, so older scores play exactly as before.
-import { TPQ, WHOLE, evTicks, measureLen, splitLength, keyAlters, DYN_VEL, cloneJSON } from './score-model.mjs?v=220';
+import { TPQ, WHOLE, evTicks, measureLen, splitLength, keyAlters, DYN_VEL, cloneJSON } from './score-model.mjs?v=221';
+import { bendOf } from './score-accidentals.mjs?v=221';
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const num = (x, d = NaN) => { const n = typeof x === 'number' ? x : parseFloat(String(x).replace(',', '.')); return Number.isFinite(n) ? n : d; };
@@ -22,7 +23,7 @@ export function makeTempo(o) {
   const to = o.to === undefined || o.to === '' || o.to === null ? null : num(o.to);
   if (to !== null && o.len > 0) {
     if (!(to >= 0.1 && to <= 1000)) throw new Error('The target tempo must be between 0.1 and 1000.');
-    if (!(o.len <= MAX_TEMPO_LEN)) throw new Error('The gradual tempo change is too long: use at most ' + MAX_TEMPO_LEN + ' ticks (960 = one quarter note).');
+    if (!(o.len <= MAX_TEMPO_LEN)) throw new Error('The gradual tempo change is too long: use at most ' + MAX_TEMPO_LEN + ' ticks (' + TPQ + ' = one quarter note).');
     e.to = +toQuarterBpm(to, d, dt).toFixed(6); e.len = Math.round(o.len);
   }
   const txt = o.txt || (e.to ? (e.to > e.bpm ? 'accel.' : 'rit.') : '');
@@ -31,10 +32,10 @@ export function makeTempo(o) {
 }
 export const tempoLabel = e => { const d = e.base || 4, dt = e.bd || 0, f = x => String(+fromQuarterBpm(x, d, dt).toFixed(2)); return '= ' + f(e.bpm) + (e.to ? ' -> ' + f(e.to) : ''); };
 // stepped tempo list for MIDI: [{t, bpm}] relative to the event position
-export const MAX_TEMPO_LEN = 960 * 4 * 1000, MAX_TEMPO_STEPS = 4096; // a gradual tempo change never allocates more than this many steps, whatever a file says
+export const MAX_TEMPO_LEN = TPQ * 4 * 1000, MAX_TEMPO_STEPS = 4096; // a gradual tempo change never allocates more than this many steps, whatever a file says
 export function tempoSteps(e) {
   const out = [{ t: 0, bpm: e.bpm }];
-  if (e.to > 0 && e.len > 0) { const n = Math.min(MAX_TEMPO_STEPS, Math.max(1, Math.ceil(e.len / 120))); for (let k = 1; k <= n; k++) out.push({ t: Math.round(e.len * k / n), bpm: e.bpm + (e.to - e.bpm) * k / n }); }
+  if (e.to > 0 && e.len > 0) { const n = Math.min(MAX_TEMPO_STEPS, Math.max(1, Math.ceil(e.len / (TPQ / 8)))); for (let k = 1; k <= n; k++) out.push({ t: Math.round(e.len * k / n), bpm: e.bpm + (e.to - e.bpm) * k / n }); }
   return out;
 }
 
@@ -88,7 +89,7 @@ export function keyLabel(e) {
 
 // ---------------------------------------------------------------- pitch bend
 export const BEND_CENTER = 8192;
-export const rawOfCents = (c, rng = 2) => clamp(Math.round(BEND_CENTER + c / (rng * 100) * BEND_CENTER), 0, 16383);
+export const rawOfCents = bendOf;   // one cents -> 14-bit bend formula (score-accidentals.mjs, a leaf module the engraver also uses)
 export const centsOfRaw = (r, rng = 2) => (r - BEND_CENTER) / BEND_CENTER * rng * 100;
 // o: { cents | raw, range (semitones, 1..48), to (cents | raw like the start), len (ticks of the glide) }
 export function makePitchBend(o) {
@@ -117,7 +118,7 @@ export function parseBendText(s) {
 }
 export const bendLabel = e => 'bend ' + (e.r !== undefined ? 'raw ' + e.r : (e.c > 0 ? '+' : '') + +(e.c || 0).toFixed(1) + 'c') + (e.len ? ' ~> ' + (e.tr !== undefined ? 'raw ' + e.tr : (e.tc > 0 ? '+' : '') + +(e.tc || 0).toFixed(1) + 'c') : '');
 // MIDI bytes. rpn range message pair + null RPN: used once before a bend whose range differs from the staff's current one.
-export const rpnRange = (ch, st) => [[0xB0 | ch, 101, 0], [0xB0 | ch, 100, 0], [0xB0 | ch, 6, clamp(Math.floor(st), 0, 127)], [0xB0 | ch, 38, clamp(Math.round((st % 1) * 100), 0, 127)], [0xB0 | ch, 101, 127], [0xB0 | ch, 100, 127]];
+export const rpnRange = (ch, st) => [[0xB0 | ch, 101, 0], [0xB0 | ch, 100, 0], [0xB0 | ch, 6, clamp(Math.floor(Math.round(st * 100) / 100), 0, 127)], [0xB0 | ch, 38, clamp(Math.round(st * 100) % 100, 0, 99)], [0xB0 | ch, 101, 127], [0xB0 | ch, 100, 127]];
 export const bendBytes = (ch, raw) => { const x = clamp(Math.round(raw), 0, 16383); return [0xE0 | ch, x & 127, x >> 7]; };
 // stream of [dt, raw] for a glide at <= 100 events per second at tempo `bpm` (quarters per minute)
 export function bendStream(e, bpm = 120) {

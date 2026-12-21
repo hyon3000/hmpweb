@@ -3,6 +3,8 @@
 // Windows: the document is cut into parts at token starts (never inside tables, footnotes, pictures or
 // field instructions) so that each part can be re-read later from a small JSON snapshot.
 import {codePageOf, decodeHighBytes, symbolAscii, formatNumber, bulletGlyph, colorCss, fontInfo} from './rtf-tables.mjs';
+import {bmpFileHeader} from '../rebuild/common/bytes.mjs';
+import {TW_PER_PX, PX_PER_INCH, HIMETRIC_PER_INCH} from '../office-region/office-units.mjs?v=221';
 
 export const WIN_BYTES = 262144;
 export const WIN_EVENTS = 300;
@@ -438,25 +440,15 @@ export class RtfParser {
       const parts = pic.chunks.slice();
       if (pic.cur) parts.push(pic.cur.subarray(0, pic.cn));
       let blobParts = parts;
-      if (pic.t === 'dib') {
-        const head = parts.length ? parts[0] : new Uint8Array(0);
-        const u32 = o => (head[o] | (head[o + 1] << 8) | (head[o + 2] << 16) | (head[o + 3] << 24)) >>> 0;
-        const u16 = o => head[o] | (head[o + 1] << 8);
-        const biSize = u32(0), bpp = u16(14), comp = u32(16), clr = u32(32);
-        const colors = clr || (bpp && bpp <= 8 ? 1 << bpp : 0);
-        const off = 14 + biSize + colors * 4 + (comp === 3 && biSize === 40 ? 12 : 0);
-        const hdr = new Uint8Array(14);
-        hdr[0] = 66; hdr[1] = 77;
-        const size = pic.len + 14;
-        hdr[2] = size & 255; hdr[3] = (size >>> 8) & 255; hdr[4] = (size >>> 16) & 255; hdr[5] = (size >>> 24) & 255;
-        hdr[10] = off & 255; hdr[11] = (off >>> 8) & 255; hdr[12] = (off >>> 16) & 255; hdr[13] = (off >>> 24) & 255;
-        blobParts = [hdr, ...parts];
-      }
+      if (pic.t === 'dib') blobParts = [bmpFileHeader(parts.length ? parts[0] : new Uint8Array(0), pic.len), ...parts];
       const blob = new Blob(blobParts, {type: MIME[pic.t] || 'application/octet-stream'});
       const idx = this.blobs.push({blob, kind: pic.t}) - 1;
       r = {img: idx};
-      const pxW = pic.gw ? pic.gw / 15 * (pic.sx / 100) : pic.pw ? pic.pw / 100 * 96 / 2.54 * (pic.sx / 100) : 0;
-      const pxH = pic.gh ? pic.gh / 15 * (pic.sy / 100) : pic.ph ? pic.ph / 100 * 96 / 2.54 * (pic.sy / 100) : 0;
+      // Without \picwgoal: \picw/\pich are pixels for a DIB bitmap, otherwise HIMETRIC (0.01 mm), which is what
+      // the spec says for metafiles and what Word writes for PNG/JPEG blips too.
+      const natural = v => pic.t === 'dib' ? v : v * PX_PER_INCH / HIMETRIC_PER_INCH;
+      const pxW = pic.gw ? pic.gw / TW_PER_PX * (pic.sx / 100) : pic.pw ? natural(pic.pw) * (pic.sx / 100) : 0;
+      const pxH = pic.gh ? pic.gh / TW_PER_PX * (pic.sy / 100) : pic.ph ? natural(pic.ph) * (pic.sy / 100) : 0;
       if (pxW > 0) r.w = Math.round(Math.min(pxW, 4096));
       if (pxH > 0) r.h = Math.round(Math.min(pxH, 4096));
     }

@@ -62,14 +62,14 @@ function parseSet(text) {
 // archKey (from exe-core ARCH) -> [data set key, module path]
 export function setFor(arch) {
   if (!arch) return null;
-  if (arch.startsWith('x86_')) return ['x86', './insn-x86.mjs'];
-  if (arch === 'arm' || arch === 'thumb') return ['arm', './insn-arm.mjs'];
-  if (arch === 'aarch64') return ['a64', './insn-a64.mjs'];
-  if (arch.startsWith('riscv')) return ['riscv', './insn-riscv.mjs'];
-  if (arch.startsWith('mips')) return ['mips', './insn-mips.mjs'];
-  if (arch.startsWith('ppc')) return ['ppc', './insn-mips.mjs'];
-  if (arch.startsWith('pic')) return ['pic', './insn-mcu.mjs'];
-  if (arch === 'avr' || arch === 'i8051' || arch === 'z80' || arch === 'm6502') return [arch === 'i8051' ? '8051' : arch === 'm6502' ? '6502' : arch, './insn-mcu.mjs'];
+  if (arch.startsWith('x86_')) return ['x86', './insn-x86.mjs?v=221'];
+  if (arch === 'arm' || arch === 'thumb') return ['arm', './insn-arm.mjs?v=221'];
+  if (arch === 'aarch64') return ['a64', './insn-a64.mjs?v=221'];
+  if (arch.startsWith('riscv')) return ['riscv', './insn-riscv.mjs?v=221'];
+  if (arch.startsWith('mips')) return ['mips', './insn-mips.mjs?v=221'];
+  if (arch.startsWith('ppc')) return ['ppc', './insn-mips.mjs?v=221'];
+  if (arch.startsWith('pic')) return ['pic', './insn-mcu.mjs?v=221'];
+  if (arch === 'avr' || arch === 'i8051' || arch === 'z80' || arch === 'm6502') return [arch === 'i8051' ? '8051' : arch === 'm6502' ? '6502' : arch, './insn-mcu.mjs?v=221'];
   return null;
 }
 

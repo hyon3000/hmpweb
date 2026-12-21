@@ -1,5 +1,6 @@
 // RTF viewer: formatted, paged reader for .rtf files. Only one part (about 256 KB of RTF) is turned into DOM at a time.
 // Text is set with textContent only; links are limited to http, https and mailto. Own MIT code.
+import {TW_PER_PT, TW_PER_PX, paraLineHeight} from '../office-region/office-units.mjs?v=221';
 const BORDER_STYLE = {s: 'solid', th: 'solid', triple: 'double', hair: 'solid', dashsm: 'dashed', dashd: 'dashed',
   dashdd: 'dashed', dash: 'dashed', dot: 'dotted', db: 'double', none: 'none', inset: 'inset', outset: 'outset'};
 const ALIGN = ['left', 'center', 'right', 'justify'];
@@ -83,12 +84,15 @@ function paraEl(b, ctx) {
   st.margin = '0';
   if (b.fn) { el.className = 'rtf-note'; st.fontSize = '80%'; st.marginTop = '2px'; }
   if (b.a) st.textAlign = ALIGN[b.a] || 'left';
-  if (b.li) st.marginLeft = (b.li / 20) + 'pt';
-  if (b.ri) st.marginRight = (b.ri / 20) + 'pt';
-  if (b.fi) st.textIndent = (b.fi / 20) + 'pt';
-  if (b.sb) st.marginTop = (b.sb / 20) + 'pt';
-  if (b.sa) st.marginBottom = (b.sa / 20) + 'pt';
-  if (b.sl) st.lineHeight = b.slm ? String(Math.max(0.5, Math.min(4, b.sl / 240))) : (Math.max(8, b.sl / 20) + 'pt');
+  if (b.li) st.marginLeft = (b.li / TW_PER_PT) + 'pt';
+  if (b.ri) st.marginRight = (b.ri / TW_PER_PT) + 'pt';
+  if (b.fi) st.textIndent = (b.fi / TW_PER_PT) + 'pt';
+  if (b.sb) st.marginTop = (b.sb / TW_PER_PT) + 'pt';
+  if (b.sa) st.marginBottom = (b.sa / TW_PER_PT) + 'pt';
+  // Shared rule with DOCX/DOC (office-units.paraLineHeight): \slmult1 counts 240ths of single spacing (single = 1.2);
+  // otherwise \sl is twips, negative = exact, positive = at least (drawn as a fixed line height, as before).
+  const L = paraLineHeight(b.sl, b.slm ? 'multiple' : 'sign');
+  if (L) st.lineHeight = L.multiple ? String(Math.max(0.5, Math.min(4, L.multiple))) : (Math.max(8, (L.exact ?? L.atLeast) / TW_PER_PT) + 'pt');
   if (b.lb) {
     const l = document.createElement('span');
     l.textContent = b.lb + ' ';
@@ -111,7 +115,7 @@ function tableEl(rows, ctx) {
     for (const c of row.cells) {
       const td = document.createElement('td');
       if (c.sp && c.sp > 1) td.colSpan = Math.min(64, c.sp);
-      td.style.width = Math.max(0, c.w / 20) + 'pt';
+      td.style.width = Math.max(0, c.w / TW_PER_PT) + 'pt';
       td.style.verticalAlign = c.va || 'top';
       td.style.padding = '3px 6px';
       td.style.wordBreak = 'break-word';
@@ -121,7 +125,7 @@ function tableEl(rows, ctx) {
         if (!e) continue;
         const style = BORDER_STYLE[e.s] || 'solid';
         if (style === 'none') continue;
-        td.style['border' + prop] = `${Math.max(1, Math.min(6, Math.round((e.w || 5) / 20)))}px ${style} ${e.c || '#000'}`;
+        td.style['border' + prop] = `${Math.max(1, Math.min(6, Math.round((e.w || 5) / TW_PER_PT)))}px ${style} ${e.c || '#000'}`;
       }
       for (const bl of c.bl || []) td.append(paraEl(bl, ctx));
       tr.append(td);
@@ -207,7 +211,7 @@ export async function mountRtf(file, container, {signal} = {}) {
     cleanup();
     closed = true;
     root.remove();
-    import('../office-region/mount-text-region.mjs').then(m => m.mountTextRegion(file, container, {signal})).catch(() => {
+    import('../office-region/mount-text-region.mjs?v=221').then(m => m.mountTextRegion(file, container, {signal})).catch(() => {
       const note = document.createElement('p');
       note.textContent = reason || 'This document could not be displayed here. Save a copy as DOCX or ODT and open that instead.';
       container.append(note);
@@ -256,7 +260,7 @@ export async function mountRtf(file, container, {signal} = {}) {
     }
     const ctx = {blobs: m.blobs || [], urls, pending: []};
     const doc = m.doc || {};
-    const page = (k) => Math.max(1, Math.round((k || 0) / 15));
+    const page = (k) => Math.max(1, Math.round((k || 0) / TW_PER_PX));
     paper.style.maxWidth = Math.min(816, page(doc.pw || 12240)) + 'px';
     paper.style.paddingLeft = `min(${Math.min(96, page(doc.ml || 1440))}px, 7vw)`;
     paper.style.paddingRight = `min(${Math.min(96, page(doc.mr || 1440))}px, 7vw)`;

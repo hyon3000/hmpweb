@@ -1,11 +1,21 @@
 // Writes a NEW HWPX (KS X 6101: ZIP of XML parts) from the HWP document model of hwp-reader.mjs. Own MIT code written from
 // the public KS X 6101 element names. Nothing of the original bytes is reused.
-import {crc32} from '../../doc-edit-zip.mjs';
+import {zipChunks} from '../common/zip-writer.mjs';
+import {xmlText} from '../common/bytes.mjs';
 
 const NS = 'xmlns:ha="http://www.hancom.co.kr/hwpml/2011/app" xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph" xmlns:hp10="http://www.hancom.co.kr/hwpml/2016/paragraph" xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section" xmlns:hc="http://www.hancom.co.kr/hwpml/2011/core" xmlns:hh="http://www.hancom.co.kr/hwpml/2011/head" xmlns:hhs="http://www.hancom.co.kr/hwpml/2011/history" xmlns:hm="http://www.hancom.co.kr/hwpml/2011/master-page" xmlns:hpf="http://www.hancom.co.kr/schema/2011/hpf" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf/"';
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>\n';
-export const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/g, '');
+export const esc = xmlText;   // escape + drop XML-illegal control characters (one copy: rebuild/common/bytes.mjs)
 const ALIGN = ['JUSTIFY', 'LEFT', 'RIGHT', 'CENTER'];
+const LINE_SPACING = ['PERCENT', 'FIXED', 'BETWEEN_LINES', 'AT_LEAST'];   // HWP lineType 0..3 (see hwp-reader.mjs)
+const GUTTER = ['LEFT_ONLY', 'LEFT_RIGHT', 'TOP_BOTTOM'];                 // PAGE_DEF binding 0..2
+// Percent keeps the old 1..500 % guard; fixed / at least need a positive HWPUNIT height, between lines a non-negative one.
+function lineSpacing(p) {
+  const t = p.lineType | 0, v = p.line;
+  if (t > 0 && t < 4 && Number.isSafeInteger(v) && v <= 0x7fffffff && (t === 2 ? v >= 0 : v > 0)) return `type="${LINE_SPACING[t]}" value="${v}"`;
+  return `type="PERCENT" value="${v > 0 && v <= 500 ? v : 160}"`;
+}
+const hwpUnit = (v, d) => (Number.isSafeInteger(v) && v >= 0 && v <= 0x7fffffff ? v : d);
 const LANGS = ['HANGUL', 'LATIN', 'HANJA', 'JAPANESE', 'OTHER', 'SYMBOL', 'USER'];
 
 function headerXml(m) {
@@ -38,7 +48,7 @@ function headerXml(m) {
     x += `<hh:paraPr id="${i}" tabPrIDRef="0" condense="0" fontLineHeight="0" snapToGrid="1" suppressLineNumbers="0" checked="0"><hh:align horizontal="${ALIGN[p.align] || 'JUSTIFY'}" vertical="BASELINE"/><hh:heading type="NONE" idRef="0" level="0"/>`
       + `<hh:breakSetting breakLatinWord="KEEP_WORD" breakNonLatinWord="KEEP_WORD" widowOrphan="0" keepWithNext="0" keepLines="0" pageBreakBefore="0" lineWrap="BREAK"/><hh:autoSpacing eAsianEng="0" eAsianNum="0"/>`
       + `<hh:margin><hc:intent value="${p.indent | 0}" unit="HWPUNIT"/><hc:left value="${p.left | 0}" unit="HWPUNIT"/><hc:right value="${p.right | 0}" unit="HWPUNIT"/><hc:prev value="${p.prev | 0}" unit="HWPUNIT"/><hc:next value="${p.next | 0}" unit="HWPUNIT"/></hh:margin>`
-      + `<hh:lineSpacing type="PERCENT" value="${p.line > 0 && p.line <= 500 ? p.line : 160}" unit="HWPUNIT"/><hh:border borderFillIDRef="1" offsetLeft="0" offsetRight="0" offsetTop="0" offsetBottom="0" connect="0" ignoreMargin="0"/></hh:paraPr>`;
+      + `<hh:lineSpacing ${lineSpacing(p)} unit="HWPUNIT"/><hh:border borderFillIDRef="1" offsetLeft="0" offsetRight="0" offsetTop="0" offsetBottom="0" connect="0" ignoreMargin="0"/></hh:paraPr>`;
   });
   x += '</hh:paraProperties>';
   x += `<hh:styles itemCnt="1"><hh:style id="0" type="PARA" name="Normal" engName="Normal" paraPrIDRef="0" charPrIDRef="0" nextStyleIDRef="0" langID="1042" lockForm="0"/></hh:styles>`;
@@ -56,7 +66,7 @@ function textXml(s) {
 export function* sectionXml(m, si, ids) {
   const sec = m.sections[si], pg = sec.page;
   yield XML + `<hs:sec ${NS}>`;
-  const secPr = `<hp:secPr id="" textDirection="HORIZONTAL" spaceColumns="1134" tabStop="8000" tabStopVal="4000" tabStopUnit="HWPUNIT" outlineShapeIDRef="0" memoShapeIDRef="0" textVerticalWidthHead="0" masterPageCnt="0"><hp:grid lineGrid="0" charGrid="0" wonggojiFormat="0"/><hp:startNum pageStartsOn="BOTH" page="0" pic="0" tbl="0" equation="0"/><hp:visibility hideFirstHeader="0" hideFirstFooter="0" hideFirstMasterPage="0" border="SHOW_ALL" fill="SHOW_ALL" hideFirstPageNum="0" hideFirstEmptyLine="0" showLineNumber="0"/><hp:lineNumberShape restartType="0" countBy="0" distance="0" startNumber="0"/><hp:pagePr landscape="${pg.landscape ? 'NARROWLY' : 'WIDELY'}" width="${pg.w}" height="${pg.h}" gutterType="LEFT_ONLY"><hp:margin header="4252" footer="4252" gutter="0" left="${pg.ml}" right="${pg.mr}" top="${pg.mt}" bottom="${pg.mb}"/></hp:pagePr></hp:secPr><hp:ctrl><hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="1" sameSz="1" sameGap="0"/></hp:ctrl>`;
+  const secPr = `<hp:secPr id="" textDirection="HORIZONTAL" spaceColumns="1134" tabStop="8000" tabStopVal="4000" tabStopUnit="HWPUNIT" outlineShapeIDRef="0" memoShapeIDRef="0" textVerticalWidthHead="0" masterPageCnt="0"><hp:grid lineGrid="0" charGrid="0" wonggojiFormat="0"/><hp:startNum pageStartsOn="BOTH" page="0" pic="0" tbl="0" equation="0"/><hp:visibility hideFirstHeader="0" hideFirstFooter="0" hideFirstMasterPage="0" border="SHOW_ALL" fill="SHOW_ALL" hideFirstPageNum="0" hideFirstEmptyLine="0" showLineNumber="0"/><hp:lineNumberShape restartType="0" countBy="0" distance="0" startNumber="0"/><hp:pagePr landscape="${pg.landscape ? 'NARROWLY' : 'WIDELY'}" width="${pg.w}" height="${pg.h}" gutterType="${GUTTER[pg.binding] || 'LEFT_ONLY'}"><hp:margin header="${hwpUnit(pg.hd, 4252)}" footer="${hwpUnit(pg.ft, 4252)}" gutter="${hwpUnit(pg.gutter, 0)}" left="${pg.ml}" right="${pg.mr}" top="${pg.mt}" bottom="${pg.mb}"/></hp:pagePr></hp:secPr><hp:ctrl><hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="1" sameSz="1" sameGap="0"/></hp:ctrl>`;
   let objId = 1000 + si * 100000;
   function* para(p, first) {
     yield `<hp:p id="0" paraPrIDRef="${p.ps | 0}" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">`;
@@ -95,27 +105,8 @@ export function* sectionXml(m, si, ids) {
   yield '</hs:sec>';
 }
 
-// ---- ZIP writer (stored / deflate) ------------------------------------------------------------------------------
-async function deflate(u8) {
-  try { return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()); } catch { return null; }
-}
-const u16 = n => [n & 255, (n >> 8) & 255], u32 = n => [n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255];
-// entries: [{name, data: Uint8Array|string|Blob, store?}] in order; yields Uint8Array chunks.
-export async function* zipChunks(entries) {
-  const enc = new TextEncoder(), cd = []; let pos = 0;
-  for (const e of entries) {
-    const data = typeof e.data === 'string' ? enc.encode(e.data) : e.data instanceof Uint8Array ? e.data : new Uint8Array(await e.data.arrayBuffer());
-    let method = 0, body = data;
-    if (!e.store && data.length > 64) { const z = await deflate(data); if (z && z.length < data.length) { method = 8; body = z; } }
-    const name = enc.encode(e.name), crc = crc32(data);
-    const lh = new Uint8Array([0x50, 0x4b, 3, 4, ...u16(20), ...u16(0x0800), ...u16(method), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(body.length), ...u32(data.length), ...u16(name.length), ...u16(0), ...name]);
-    yield lh; yield body;
-    cd.push(new Uint8Array([0x50, 0x4b, 1, 2, ...u16(20), ...u16(20), ...u16(0x0800), ...u16(method), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(body.length), ...u32(data.length), ...u16(name.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(pos), ...name]));
-    pos += lh.length + body.length;
-  }
-  let cdLen = 0; for (const c of cd) { yield c; cdLen += c.length; }
-  yield new Uint8Array([0x50, 0x4b, 5, 6, 0, 0, 0, 0, ...u16(cd.length), ...u16(cd.length), ...u32(cdLen), ...u32(pos), 0, 0]);
-}
+// ZIP assembly is shared: rebuild/common/zip-writer.mjs (stored/deflated entries, streaming, same CRC-32 as every other writer).
+export {zipChunks};
 
 export const HWPX_MIME = 'application/hwp+zip';
 export async function* hwpxChunks(m, {title = ''} = {}) {

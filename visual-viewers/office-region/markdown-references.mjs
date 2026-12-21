@@ -1,13 +1,14 @@
 // Bounded on-demand top-level Markdown reference definitions, not a full global block parser.
 import './marked-vendor.mjs';
-import {textLines,detectEncoding} from './text-regions.mjs';
+import {textLines,detectEncoding} from './text-regions.mjs?v=221';
+import {BoundedMap} from './bounded-seek.mjs';
 const norm=s=>s.toLowerCase().trim().replace(/\s+/g,' ');
 export function wantedReferences(rows){const out=new Set();for(const r of rows){const s=r.raw??r.text;if(r.kind==='code'||r.kind==='fence')continue;for(const m of s.matchAll(/\[([^\[\]\n]{1,999})\]/g)){out.add(norm(m[1]));if(out.size>=128)return out}}return out;}
 const files=new WeakMap();
 export async function resolveMarkdownReferences(file,rows,{signal}={}){
  const wanted=wantedReferences(rows);const result=Object.create(null);if(!wanted.size)return result;
- let cache=files.get(file);if(!cache){cache=new Map();files.set(file,cache)}
- function save(k,v){if(cache.has(k))cache.delete(k);while(cache.size>=128)cache.delete(cache.keys().next().value);cache.set(k,v)}
+ let cache=files.get(file);if(!cache){cache=new BoundedMap(128);files.set(file,cache)}
+ const save=(k,v)=>cache.set(k,v);
  for(const k of wanted)if(cache.has(k)){const v=cache.get(k);if(v)result[k]=v;wanted.delete(k)}
  if(!wanted.size)return result;
  const lexer=new globalThis.marked.Lexer({...globalThis.marked.defaults,gfm:true,breaks:false});

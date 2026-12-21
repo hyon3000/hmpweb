@@ -11,7 +11,7 @@ window.RESULT = (async () => {
   const nw = await get('melody.nwctxt'), xml = await get('melody.musicxml'), mxl = await get('melody.mxl');
   const a = await all(mod.convert(nw, 'nwctxt'));
   const h = JSON.parse(a[0]);
-  step('nwctxt bytes in worker', h.hmpscore === 1 && h.staves === 2 && a.length === 6, a.length);
+  step('nwctxt bytes in worker', h.hmpscore === 2 && h.staves === 2 && a.length === 6, a.length);
   const b = await all(mod.convert(new Blob([xml]), 'musicxml'));
   step('musicxml Blob in worker', JSON.parse(b[0]).staves === 3 && b.length === 7, b.length);
   const c = await all(mod.convert(new Blob([mxl]).stream(), 'mxl'));

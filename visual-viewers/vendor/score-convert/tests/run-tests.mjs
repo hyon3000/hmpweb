@@ -161,7 +161,7 @@ ok(JSON.stringify(await all(convertLines(rd('sample.mscx'), 'xml'))) === JSON.st
   const xo = (await all(exportLines(L, 'musicxml'))).join('\n');
   ok(/<wedge type="stop"\/>/.test(xo) && /<octave-shift type="stop"\/>/.test(xo), 'musicxml writer: stop marks for spans with len');
   ok(/<part-group type="start" number="1"><group-symbol>brace/.test(xo) && /<part-group type="stop" number="1"\/>/.test(xo), 'musicxml writer: part group from join');
-  ok(/<backup><duration>3840<\/duration><\/backup>/.test(xo) && /<multiple-rest>2<\/multiple-rest>/.test(xo) && /<page-height>1697\.14<\/page-height>/.test(xo), 'musicxml writer: backup, multiple rest, page');
+  ok(/<backup><duration>61440<\/duration><\/backup>/.test(xo) && /<multiple-rest>2<\/multiple-rest>/.test(xo) && /<page-height>1697\.14<\/page-height>/.test(xo), 'musicxml writer: backup, multiple rest, page');
   const xb = J(await all(convertLines(new TextEncoder().encode(xo), 'musicxml')));
   ok(xb[0].page.w === 210 && xb[0].page.h === 297 && xb[0].page.size === 'a4' && xb[1].join === 'brace' && xb[4].mmr === 2, 'musicxml writer round trip: page, group, mmr');
   const xe = evsOf(xb, 0);

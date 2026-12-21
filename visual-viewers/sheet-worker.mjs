@@ -1,13 +1,13 @@
 // Spreadsheet data worker for the grid viewer (sheet-view.mjs / sheet-grid.mjs).
-// Windowed readers only: CSV/TSV (own sparse row index, one offset per 256 rows), XLSX/ODS (existing region readers),
+// Windowed readers only: CSV/TSV (office-region/csv-rows.mjs: sparse row index, one offset per 256 rows), XLSX/ODS (existing region readers),
 // XLS (existing legacy reader). Nothing here reads a whole file into memory.
-import {encoding} from './local-text.mjs';
-import {openZip,discoverSheets,readRegion} from './office-region/xlsx-region.mjs';
-import {scanXml} from './office-region/ooxml-parts.mjs?v=220';
-import {discoverOdfSheets,readOdfCells} from './office-region/odf-region.mjs';
+import {CsvRows} from './office-region/csv-rows.mjs?v=221';
+import {openZip,discoverSheets,readRegion} from './office-region/xlsx-region.mjs?v=221';
+import {scanXml} from './office-region/ooxml-parts.mjs?v=221';
+import {discoverOdfSheets,readOdfCells} from './office-region/odf-region.mjs?v=221';
 import {openLegacyRegion} from './office-region/legacy-region.mjs';
 import {createEngine,PENDING} from './sheet-formula.mjs';
-import {bindPrefixCache,createPrefixCache,openOpfsPrefixStore,removePrefixSession,prefixBudget} from './office-region/zip-prefix-cache.mjs';
+import {bindPrefixCache,createPrefixCache,openOpfsPrefixStore,removePrefixSession,prefixBudget} from './office-region/zip-prefix-cache.mjs?v=221';
 // Disk-backed (OPFS) store of the decompressed sheet, so any row can be reached without re-inflating from the start. RAM use stays bounded.
 let prefixSession=null;
 async function bindDiskPrefix(file){
@@ -24,95 +24,10 @@ const extNow=new Map();
 const post=(m,t)=>{if(m.t==='extent'){const e=extNow.get(m.sheet)||{rows:0,cols:0};if(m.rows)e.rows=Math.max(e.rows,m.rows);if(m.cols)e.cols=Math.max(e.cols,m.cols);extNow.set(m.sheet,e)}self.postMessage(m,t)};
 
 /* ---------------------------------------------------------------- CSV / TSV */
-const STRIDE=256;
-class Csv{
- constructor(file,ext){this.file=file;this.sep=ext==='tsv'?9:44;this.rows=0;this.cols=1;this.final=false;this.offsets=new Float64Array(2048);this.nOff=0;this.closed=false;}
- async init(){
-  const f=this.file;this.enc=f.size?await encoding(f):'utf-8';this.ub=this.enc.startsWith('utf-16')?2:1;this.be=this.enc==='utf-16be';
-  let start=0;if(f.size>=3){const b=new Uint8Array(await f.slice(0,3).arrayBuffer());if(this.ub===1&&b[0]===239&&b[1]===187&&b[2]===191)start=3;else if(this.ub===2&&((b[0]===255&&b[1]===254)||(b[0]===254&&b[1]===255)))start=2;}
-  this.start=start;this.pushOff(start);this.dec=new TextDecoder(this.enc==='utf-16be'?'utf-16be':this.enc);
-  const s=await this.read(1,200,1,100,0,true);this.cols=Math.max(1,s.maxCols);this.widths=this.fit(s.cells);
-  if(!f.size)this.final=true;
-  return s;
- }
- pushOff(o){if(this.nOff>=this.offsets.length){const n=new Float64Array(this.offsets.length*2);n.set(this.offsets);this.offsets=n}this.offsets[this.nOff++]=o}
- fit(cells){const w=[];for(const [,c,t] of cells){let n=0;for(let i=0;i<t.length&&i<80;i++)n+=t.charCodeAt(i)>0x2e7f?2:1;w[c-1]=Math.max(w[c-1]||0,n)}const o={};for(let i=0;i<w.length;i++)if(w[i]){const px=Math.min(400,Math.max(64,Math.round(w[i]*7.4+14)));if(px!==64)o[i]=px}return o}
- async units(off,len){const ab=await this.file.slice(off,off+len).arrayBuffer();if(this.ub===1)return new Uint8Array(ab);const n=ab.byteLength>>1;if(this.be){const b=new Uint8Array(ab);for(let i=0;i+1<b.length;i+=2){const x=b[i];b[i]=b[i+1];b[i+1]=x}}return new Uint16Array(ab,0,n)}
- // Counts rows in the background. Quote-aware, same state machine as read(). Memory: one chunk.
- async count(){
-  const {file,sep,ub}=this,size=file.size;let pos=this.start,st=0,pcr=false,cols=1,rows=0,maxCols=1,last=Date.now(),rowStart=this.start,lastNext=this.start;
-  const CH=1048576;
-  // One reusable 1 MiB buffer (BYOB stream): the peak memory of counting does not depend on the file size.
-  const rd=file.slice(this.start).stream().getReader({mode:'byob'});let ab=new ArrayBuffer(CH+2),carry=0;
-  while(!this.closed){
-   const {value,done}=await rd.read(new Uint8Array(ab,carry,CH));if(done)break;ab=value.buffer;
-   const total=carry+value.length;let u,n;
-   if(ub===1){u=new Uint8Array(ab,0,total);n=total}else{n=total>>1;if(this.be){const t8=new Uint8Array(ab,0,n*2);for(let q=0;q<t8.length;q+=2){const x=t8[q];t8[q]=t8[q+1];t8[q+1]=x}}u=new Uint16Array(ab,0,n)}
-   const base=pos;
-   for(let i=0;i<n;i++){
-    const b=u[i];
-    if(pcr){pcr=false;let nb=base+i*ub;if(b===10){nb+=ub;rows++;if(cols>maxCols)maxCols=cols;cols=1;st=0;lastNext=nb;if(rows%STRIDE===0)this.pushOff(nb);continue}rows++;if(cols>maxCols)maxCols=cols;cols=1;st=0;lastNext=nb;if(rows%STRIDE===0)this.pushOff(nb)}
-    if(st===2){if(b===34)st=3;continue}
-    if(st===3){if(b===34){st=2;continue}st=1}
-    if(b===sep){cols++;st=0}
-    else if(b===10){rows++;if(cols>maxCols)maxCols=cols;cols=1;st=0;lastNext=base+(i+1)*ub;if(rows%STRIDE===0)this.pushOff(lastNext)}
-    else if(b===13)pcr=true;
-    else if(b===34&&st===0)st=2;
-    else st=1;
-   }
-   pos+=n*ub;carry=total-n*ub;if(carry)new Uint8Array(ab)[0]=new Uint8Array(ab)[n*2];
-   const now=Date.now();if(now-last>120){last=now;this.rows=rows;this.cols=Math.max(this.cols,maxCols);post({t:'extent',sheet:0,rows,cols:this.cols,final:false,bytes:pos,size})}
-  }
-  rd.cancel().catch(()=>{});
-  if(this.closed)return;
-  if(pcr){rows++;if(cols>maxCols)maxCols=cols;lastNext=size}
-  else if(lastNext<size){rows++;if(cols>maxCols)maxCols=cols}
-  this.rows=rows;this.cols=Math.max(this.cols,maxCols);this.final=true;post({t:'extent',sheet:0,rows,cols:this.cols,final:true,bytes:size,size});
- }
- // Rows r1..r2 and columns c1..c2 (1-based, inclusive).
- async read(r1,r2,c1,c2,id){
-  const {file,ub}=this,size=file.size,i0=r1-1,cells=[];let maxCols=1;
-  const k=Math.max(0,Math.min(Math.floor(i0/STRIDE),this.nOff-1));let rowNo=k*STRIDE,pos=this.offsets[k]??this.start,len=1<<20;
-  while(rowNo<r2&&pos<size){
-   if(id)gone(id);
-   const take=Math.min(len,size-pos),u=await this.units(pos,take),eof=pos+take>=size;
-   const res=this.parse(u,u.length,eof,rowNo,i0,r2,c1,c2,cells);
-   if(res.maxCols>maxCols)maxCols=res.maxCols;
-   if(res.used===0&&!eof){if(len>=64*1048576)break;len*=2;continue}
-   rowNo=res.rowNo;pos+=res.used*ub;if(eof&&res.used<=0)break;if(eof)break;
-  }
-  return {r1,c1,cells,maxCols};
- }
- // One segment. Only complete rows are consumed (res.used units); rows outside i0..r2-1 are skipped without decoding.
- parse(u,n,eof,rowNo,i0,r2,c1,c2,cells){
-  const sep=this.sep;let st=0,col=0,fs=0,fe=-1,qi=0,quoted=false,used=0,maxCols=1,skipLF=false;
-  let cur=rowNo>=i0&&rowNo<r2?[]:null;
-  const field=end=>{if(cur&&col>=c1-1&&col<c2){const e=fe>=0?fe:(st===3?qi:end);if(e>fs)cur.push([col,fs,e,quoted])}col++};
-  const row=next=>{
-   if(col>maxCols)maxCols=col;
-   if(cur)for(const [c,a,e,q] of cur){let t=this.str(u,a,e);if(q&&t.indexOf('"')>=0)t=t.replace(/""/g,'"');if(t!=='')cells.push([rowNo+1,c+1,t,NUM.test(t)?'r':''])}
-   rowNo++;used=next;col=0;st=0;fs=next;fe=-1;quoted=false;cur=rowNo>=i0&&rowNo<r2?[]:null;
-  };
-  let i=0;
-  for(;i<n&&rowNo<r2;i++){
-   const b=u[i];
-   if(skipLF){skipLF=false;if(b===10){used=i+1;fs=i+1;continue}}
-   if(st===2){if(b===34){st=3;qi=i}continue}
-   if(st===3){if(b===34){st=2;continue}st=4;fe=qi}
-   if(b===sep){field(i);fs=i+1;fe=-1;st=0;quoted=false}
-   else if(b===10){field(i);row(i+1)}
-   else if(b===13){if(i+1>=n&&!eof)break;field(i);row(i+1);skipLF=true}
-   else if(b===34&&st===0){st=2;quoted=true;fs=i+1}
-   else if(st===0)st=1;
-  }
-  if(eof&&i>=n&&rowNo<r2&&(fs<n||col>0||st!==0)&&!(st===0&&col===0&&fs>=n)){field(n);row(n)}
-  return {used,rowNo,maxCols};
- }
- str(u,a,e){
-  const lim=Math.min(e,a+8192);let t;
-  if(this.ub===1)t=this.dec.decode(u.subarray(a,lim));else{t='';for(let i=a;i<lim;i+=4096)t+=String.fromCharCode.apply(null,u.subarray(i,Math.min(lim,i+4096)))}
-  return lim<e?t+'…':t;
- }
+// The reader itself (sparse row index, background row count, windowed reads) is office-region/csv-rows.mjs, shared with Ctrl+F.
+class Csv extends CsvRows{
+ constructor(file,ext){super(file,{sep:ext==='tsv'?9:44,onExtent:post})}
+ read(r1,r2,c1,c2,id){return super.read(r1,r2,c1,c2,id?()=>gone(id):null)}
 }
 
 /* ---------------------------------------------------------------- number formats */
@@ -188,8 +103,8 @@ async function parseStyles(file,id){
    if(t.type==='end'){if(L==='fonts'||L==='fills'||L==='cellXfs'||L==='dxfs'||L==='cellStyleXfs')sec='';if(L==='font')font=null;if(L==='fill')fill=null;if(L==='xf')xf=null;return}
    if(L==='fonts'||L==='fills'||L==='cellXfs'||L==='dxfs'||L==='cellStyleXfs'){sec=L;return}
    if(L==='numFmt'){numFmts.set(A(t,'numFmtId'),A(t,'formatCode'));return}
-   if(sec==='fonts'){if(L==='font'){font={};fonts.push(font)}else if(font){if(L==='b')font.b=A(t,'val')!=='0';else if(L==='i')font.i=A(t,'val')!=='0';else if(L==='u')font.u=1;else if(L==='color'){const r=A(t,'rgb');if(r&&r.length===8&&r!=='FF000000')font.k='#'+r.slice(2)}}}
-   else if(sec==='fills'){if(L==='fill'){fill={};fills.push(fill)}else if(fill){if(L==='patternFill')fill.p=A(t,'patternType');else if(L==='fgColor'){const r=A(t,'rgb');if(r&&r.length===8)fill.c='#'+r.slice(2)}}}
+   if(sec==='fonts'){if(L==='font'){font={};fonts.push(font)}else if(font){if(L==='b')font.b=A(t,'val')!=='0';else if(L==='i')font.i=A(t,'val')!=='0';else if(L==='u')font.u=1;else if(L==='color'){const r=A(t,'rgb');if(r&&/^[0-9A-Fa-f]{8}$/.test(r)&&r!=='FF000000')font.k='#'+r.slice(2)}}}
+   else if(sec==='fills'){if(L==='fill'){fill={};fills.push(fill)}else if(fill){if(L==='patternFill')fill.p=A(t,'patternType');else if(L==='fgColor'){const r=A(t,'rgb');if(r&&/^[0-9A-Fa-f]{8}$/.test(r))fill.c='#'+r.slice(2)}}}
    else if(sec==='cellXfs'){if(L==='xf'){xf={n:A(t,'numFmtId')||'0',f:+(A(t,'fontId')||0),l:+(A(t,'fillId')||0)};xfs.push(xf)}else if(xf&&L==='alignment'){xf.a=A(t,'horizontal');xf.w=A(t,'wrapText')==='1'||A(t,'wrapText')==='true'}}
   },undefined);
   xfs.forEach((x,i)=>{

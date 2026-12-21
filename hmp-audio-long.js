@@ -5,7 +5,7 @@
   'use strict';
   const D = globalThis.HmpAudioDsp; if (!D) return;
   const LONG_FX = ['amplify', 'normalize', 'fadeIn', 'fadeOut', 'envelope', 'dc', 'invert', 'reverse', 'pan', 'swap', 'stereoWidth', 'filter', 'eq', 'hum', 'compressor', 'multiband', 'limiter', 'gate', 'duck', 'distortion', 'noiseReduce', 'declip', 'declick', 'spectralEdit', 'pitch', 'tempo', 'echo', 'reverb', 'chorus', 'flanger', 'vibrato', 'tremolo', 'phaser', 'wah', 'toMono', 'toStereo', 'resample'];
-  const fmtT = s => { s = Math.max(0, s); const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + (s % 60).toFixed(3).padStart(6, '0'); };
+  const fmtT = s => globalThis.HmpAudioDsp.formatClock(s, 3);   // hmp-audio-dsp.js: the one time label
 
   // ---------------------------------------------------------------- live spectrum meter (shared)
   const HmpAudioMeter = {
@@ -98,7 +98,7 @@
   function startWorker() {
     if (worker) return worker; worker = new Worker('hmp-audio-store-worker.js?v=216');
     worker.onmessage = e => { const m = e.data; if (m.type === 'progress') { progCb.get(m.id)?.(m); return; } if (m.type === 'opening') { progCb.get(m.id)?.(m); return; } const p = pend.get(m.id); if (!p) return; pend.delete(m.id); progCb.delete(m.id); m.type === 'error' ? p.rej(new Error(m.message)) : p.res(m); };
-    worker.onerror = () => { for (const p of pend.values()) p.rej(new Error('The long-sound engine stopped. Please reopen the file.')); pend.clear(); worker = null; };
+    worker.onerror = () => { try { worker?.terminate(); } catch { } for (const p of pend.values()) p.rej(new Error('The long-sound engine stopped. Please reopen the file.')); pend.clear(); worker = null; };
     return worker;
   }
   const call = (msg, onProg, transfer) => new Promise((res, rej) => { const id = ++rid; pend.set(id, { res, rej }); if (onProg) progCb.set(id, onProg); startWorker().postMessage({ ...msg, id }, transfer || []); });
@@ -191,8 +191,8 @@
     if (r.frames != null) S.frames = r.frames; if (r.canUndo != null) { S.canUndo = r.canUndo; S.canRedo = r.canRedo; } if (r.clipFrames != null) S.clipFrames = r.clipFrames;
     if (r.nch) S.nch = r.nch; if (r.sr) { S.sr = r.sr; } if (r.layout) { S.nch = r.layout.nch; S.sr = r.layout.sr; }
     const e = r.edit; if (e) {
-      const sh = p => e.crop ? (p >= e.crop[0] && p < e.crop[1] ? p - e.crop[0] : -1) : e.cuts ? p - e.cuts.reduce((s, [a, b]) => s + (p >= b ? b - a : p > a ? p - a : 0), 0) : p >= e.at + e.removed ? p + e.added - e.removed : p > e.at ? e.at : p;
-      S.markers = S.markers.map(m => ({ ...m, pos: sh(m.pos) })).filter(m => m.pos >= 0); S.regions = S.regions.map(x => ({ ...x, start: sh(x.start), end: sh(x.end) })).filter(x => x.start >= 0 && x.end > x.start); if (S.loop) { const a = sh(S.loop.start), b = sh(S.loop.end); S.loop = a >= 0 && b > a ? { start: a, end: b } : null; }
+      const sh = (p, end) => e.crop ? (p >= e.crop[0] && (end ? p <= e.crop[1] : p < e.crop[1]) ? p - e.crop[0] : -1) : e.cuts ? p - e.cuts.reduce((s, [a, b]) => s + (p >= b ? b - a : p > a ? p - a : 0), 0) : p >= e.at + e.removed ? p + e.added - e.removed : p > e.at ? e.at : p;
+      S.markers = S.markers.map(m => ({ ...m, pos: sh(m.pos) })).filter(m => m.pos >= 0); S.regions = S.regions.map(x => ({ ...x, start: sh(x.start), end: sh(x.end, true) })).filter(x => x.start >= 0 && x.end > x.start); if (S.loop) { const a = sh(S.loop.start), b = sh(S.loop.end, true); S.loop = a >= 0 && b > a ? { start: a, end: b } : null; }
       if (e.crop) { S.start = 0; S.cursor = 0; }
     }
     if (r.trimmed) say('The undo history got full, so the oldest steps were removed to save disk space.');

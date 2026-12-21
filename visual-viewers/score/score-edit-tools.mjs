@@ -2,7 +2,7 @@
 // repeat selection, selection filters, slash fill, transpose by interval. Every tool is ONE undoable step (it runs through ScoreEditor.edit).
 // Tools work on the editor selection (ed.selected()) or, for measure-wide tools, on the cursor measure. MIT. No dependencies.
 // Time is handled as a "stream": the events of one voice over a measure range with absolute tick positions, rewritten with bar lines and ties.
-import { parsePitch, pitchStr, midiOf, diaOf, evTicks, capacity, keyAlters, newMeasure, cloneJSON, splitLength, beatTicks, measureLen, clefInfo, spellMidi, voiceTicks } from './score-model.mjs?v=220';
+import { parsePitch, pitchStr, midiOf, diaOf, evTicks, capacity, keyAlters, newMeasure, cloneJSON, splitLength, beatTicks, measureLen, clefInfo, spellMidi, voiceTicks, TPQ } from './score-model.mjs?v=221';
 
 const isNote = e => e && (e.k === 'n' || e.k === 'c');
 const isDur = e => e && (e.k === 'n' || e.k === 'c' || e.k === 'r') && !e.gr;
@@ -92,8 +92,13 @@ export function writeStream(ed, L, s, v, items) {
   for (const it of items) {
     const j = mIndex(L, it.t), end = L.starts[j] + L.lens[j];
     if (it.l > 0 && isDur(it.e) && !it.e.tp && it.t + it.l > end && it.t < end && j < L.lens.length - 1) {
-      const a = pieces(it.e, it.t, end, L, it.e.k !== 'r'), b = pieces({ ...it.e, tie: it.e.tie }, end, it.t + it.l, L);
-      for (const p of a) per[j].push(p.e); for (const p of b) { const jj = mIndex(L, p.t); per[jj].push(p.e); }
+      // bar by bar, so an event longer than a bar is cut at every bar line it crosses
+      const total = it.t + it.l; let cur = it.t, first = true;
+      while (cur < total) {
+        const jj = mIndex(L, cur), segEnd = jj < L.lens.length - 1 ? Math.min(total, L.starts[jj] + L.lens[jj]) : total;
+        for (const p of pieces(first ? it.e : { ...it.e, tie: it.e.tie }, cur, segEnd, L, segEnd < total && it.e.k !== 'r')) per[mIndex(L, p.t)].push(p.e);
+        cur = segEnd; first = false;
+      }
     } else per[j].push(it.e);
   }
   per.forEach((evs, j) => { const M = ed.touch(L.m1 + j); while (M.v[s].length <= v) M.v[s].push([]); M.v[s][v] = evs; });
@@ -285,7 +290,7 @@ export function fillSlash(ed) {
     const L = layoutOf(ed, sc.a, sc.b); let items = carve(readStream(ed, L, s, 0), 0, L.total, L, true);
     for (let m = sc.a; m <= sc.b; m++) {
       const j = m - sc.a, st = ed.state(m), beat = beatTicks(st.ts), p = middlePitch(st.clefs[s]); let t = L.starts[j]; const end = t + L.lens[j];
-      while (t < end) { const len = Math.min(beat, end - t); for (const q of splitLength(len, t - L.starts[j], beat)) { items.push({ e: { k: 'n', p, d: q.d, ...(q.dt ? { dt: q.dt } : {}), hd: 'slash' }, t, l: q.t }); t += q.t; } if (len < 60) break; }
+      while (t < end) { const len = Math.min(beat, end - t); for (const q of splitLength(len, t - L.starts[j], beat)) { items.push({ e: { k: 'n', p, d: q.d, ...(q.dt ? { dt: q.dt } : {}), hd: 'slash' }, t, l: q.t }); t += q.t; } if (len < TPQ / 16) break; }
     }
     writeStream(ed, L, s, 0, items.map(x => ({ ...x, ref: undefined })));
   });

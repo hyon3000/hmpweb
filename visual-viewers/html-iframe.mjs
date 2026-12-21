@@ -320,7 +320,7 @@ export async function mountHtmlFrame(file, container, { signal } = {}) {
         showBar(true);
         note.textContent = message;
         try {
-            const { mountTextRegion } = await import('./office-region/mount-text-region.mjs');
+            const { mountTextRegion } = await import('./office-region/mount-text-region.mjs?v=221');
             if (done) return;
             textCleanup = await mountTextRegion(file, body, { signal });
             if (done) { textCleanup?.(); textCleanup = null; }

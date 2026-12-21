@@ -2,8 +2,8 @@
 // Small scores live entirely in the overlay (one resident piece). Huge scores keep the file read-only on disk: only the
 // measures the user touched (and a small window around the cursor) are resident, everything else is read from the file on demand.
 // Positions are logical measure indices; `m` is derived from the position and never stored by the editor.
-import { BLOCK, resolveStates } from './score-model.mjs?v=220';
-import { remapMeasure } from './score-staves.mjs?v=220';
+import { BLOCK, resolveStates } from './score-model.mjs?v=221';
+import { remapMeasure } from './score-staves.mjs?v=221';
 
 export const nres = i => Object.assign(new Error('measure ' + i + ' is not loaded yet'), { nres: true, m: i });
 // Patch applied to a base measure (used to carry key/time/tempo/clef changes into later keyframes without loading them).

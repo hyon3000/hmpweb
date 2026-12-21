@@ -1,7 +1,7 @@
 // HMP drawing renderer: viewer for OpenDocument drawings (odg, otg, fodg).
 // One canvas per visible page, continuous vertical scroll, zoom (fit width, Ctrl+wheel, pinch), selectable text layer.
 // Parsing and painting run in workers and are streamed, so a huge drawing opens at its first page quickly.
-const W_URL = new URL('./odg-worker.mjs', import.meta.url), IW_URL = new URL('./odg-index-worker.mjs', import.meta.url);
+const W_URL = new URL('./odg-worker.mjs?v=221', import.meta.url), IW_URL = new URL('./odg-index-worker.mjs?v=221', import.meta.url);
 const GAP = 12, MAX_LIVE = 5, PIX_BUDGET = 8e6;
 let cssDone = false;
 function addCss() {
@@ -180,7 +180,11 @@ export async function mountOdg(file, container, opts = {}) {
         if (Math.abs(m.w - defW) > 0.5 || Math.abs(m.h - defH) > 0.5) { const keepTop = scr.scrollTop - top(current); dims.set(m.n, [m.w, m.h]); layoutCol(); for (const s of live.values()) place(s); scr.scrollTop = top(current) + keepTop; }
         break;
       }
-      case 'frame': onFrame(m); break;
+      case 'frame': {
+        const job = printJobs.get(m.id);
+        if (job) { if (m.done || m.error) { printJobs.delete(m.id); job(m); } else { try { m.bitmap?.close?.(); } catch {} } break; }
+        onFrame(m); break;
+      }
       case 'decode': decodeForWorker(m); break;
     }
   };
@@ -288,6 +292,8 @@ export async function mountOdg(file, container, opts = {}) {
   const ro = new ResizeObserver(() => { if (fit && opened) { z = fitZoom(); layoutCol(); for (const s of live.values()) { place(s); s.wantKey = z.toFixed(4) + '|' + dpr(); } clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { for (const s of live.values()) if (needsRender(s)) request(s); }, 140); updateLabels(); } schedule(); });
   ro.observe(scr);
   // ---- print / save source
+  // Print renders wait by request id, so concurrent renders cannot clobber each other; closing the viewer settles them with null.
+  const printJobs = new Map();
   root.hmpPrintSource = {
     count: null,
     current: () => current,
@@ -295,12 +301,13 @@ export async function mountOdg(file, container, opts = {}) {
       if (!opened || n < 1 || n > Math.max(count, 1) || offs[n - 1] === undefined) return null;
       const [w, h] = dimOf(n); const S = scaleOverride || Math.min(2, Math.sqrt(12e6 / (w * h)));
       const id = ++jobSeq + 1e6;
+      if (closed) return null;
       const frame = await new Promise((res) => {
-        const prev = worker.onmessage;
-        worker.onmessage = (ev) => { if (ev.data.type === 'frame' && ev.data.id === id) { if (ev.data.done || ev.data.error) { worker.onmessage = prev; res(ev.data); } else { try { ev.data.bitmap?.close?.(); } catch {} } return; } prev(ev); };
+        printJobs.set(id, res);
         worker.postMessage({ type: 'render', id, n, offset: offs[n - 1], end: offs[n] || 0, S, win: { x: 0, y: 0, w, h }, pageCount: count });
       });
-      if (!frame.bitmap) return null;
+      if (!frame?.bitmap) return null;
+      if (closed) { frame.bitmap.close?.(); return null; }
       const c = document.createElement('canvas'); c.width = frame.bitmap.width; c.height = frame.bitmap.height;
       c.getContext('2d').drawImage(frame.bitmap, 0, 0); frame.bitmap.close?.();
       return { canvas: c, wPt: w * 0.75, hPt: h * 0.75 };
@@ -309,6 +316,7 @@ export async function mountOdg(file, container, opts = {}) {
   root.hmpOdg = { get pages() { return count; }, get zoom() { return z; }, live, setZoom: (v) => { fit = false; setZoom(v); }, go, get offs() { return offs; }, get indexDone() { return indexDone; } };
   const cleanup = () => {
     if (closed) return; closed = true; signal?.removeEventListener('abort', cleanup);
+    for (const res of printJobs.values()) res(null); printJobs.clear();
     clearTimeout(resizeTimer); cancelAnimationFrame(scrollFrame); ro.disconnect();
     for (const s of [...live.values()]) release(s);
     try { worker.terminate(); } catch {} try { iworker?.terminate(); } catch {}

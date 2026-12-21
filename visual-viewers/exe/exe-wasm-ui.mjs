@@ -1,3 +1,4 @@
+import { sizeStr, hex8 as hx } from './exe-core.mjs?v=221';
 // HMP WebAssembly viewer: tabs, windowed lists and the Hex | Code split view (MIT). Built by exe-view.mjs for
 // WebAssembly files. Text is always set with textContent. Every list is windowed: rows come from the worker in pages.
 const CSS = `
@@ -21,8 +22,6 @@ const CSS = `
 `;
 let cssDone = false;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
-const hx = (n) => '0x' + Math.floor(n).toString(16).padStart(8, '0');
-const sizeStr = n => n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : n >= 1024 ? (n / 1024).toFixed(1) + ' KB' : n + ' bytes';
 const num = n => Number(n).toLocaleString('en-US');
 const ROWH = 20, MAXH = 8e6;
 // Windowed list. fetch(first, count) -> rows; render(row, index) -> element. dispose() stops observing.

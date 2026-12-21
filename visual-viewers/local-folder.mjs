@@ -81,7 +81,7 @@ export class Index {
                 const rd = e.createReader();
                 for (;;) {
                     const batch = await new Promise((res, rej) => rd.readEntries(res, rej));
-                    if (!batch.length) break;
+                    if (!batch.length || items.length >= MAX_ITEMS) break;
                     for (const c of batch) await walk(c, prefix + e.name + '/');
                 }
             }

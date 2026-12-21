@@ -1,10 +1,10 @@
 import {readRichRtfRange} from './rtf-rich-region.mjs';
-import {resolveMarkdownReferences} from './markdown-references.mjs';
+import {resolveMarkdownReferences} from './markdown-references.mjs?v=221';
 import {parseMarkdownWindow} from './markdown-window.mjs';
-import {readTextRange,readRtfRange,detectEncoding} from './text-regions.mjs';
-import {readIndexedTxt} from './indexed-txt.mjs';
+import {readTextRange,readRtfRange,detectEncoding} from './text-regions.mjs?v=221';
+import {readIndexedTxt} from './indexed-txt.mjs?v=221';
 import {createBlockPool} from './parallel-blocks.mjs';
-import {openOpfsPrefixStore,prefixBudget} from './zip-prefix-cache.mjs';
+import {openOpfsPrefixStore,prefixBudget} from './zip-prefix-cache.mjs?v=221';
 import {bindDocumentStore} from './document-temp.mjs';
 let file,active,queued,running=false,ready=Promise.resolve(),pool;
 self.onmessage=({data:m})=>{if(m.type==='open'){file=m.file;ready=(async()=>{if(m.session)try{const store=await openOpfsPrefixStore(m.session);if(store)bindDocumentStore(file,store,await prefixBudget())}catch{}})();return}if(m.type==='cancel'){queued=null;active?.abort();return}if(m.type!=='read'||!file)return;queued=m;active?.abort();void pump()};

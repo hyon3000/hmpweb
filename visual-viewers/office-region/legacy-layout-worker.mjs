@@ -8,8 +8,8 @@ self.onmessage=async({data:m})=>{if(busy){self.postMessage({id:m.id,error:'Busy'
   const derived=await handle.getFile();if(derived.size!==r.bytes||derived.size>MAX_BYTES)throw Error('Derived document budget');
   if(m.kind==='ppt'){self.postMessage({id:m.id,...r,file:derived});return;}
   // rHWP only receives the selected section package. Enforce a maximum WASM heap.
-  const {capRhwpMemory}=await import('./rhwp-memory-limit.mjs');const {installRhwpWorkerCanvas}=await import('./rhwp-worker-canvas.mjs');installRhwpWorkerCanvas();
-  const {default:init,HwpDocument}=await import('../vendor/rhwp/rhwp.js');const response=await fetch(location.protocol==='file:'?new URL('../vendor/rhwp/rhwp_bg.wasm',import.meta.url):new URL('https://raw.githubusercontent.com/hyon3000/hmpweb_storage/main/visual-viewers/vendor/rhwp/rhwp_bg.wasm'));if(!response.ok)throw Error('rHWP engine unavailable');const wasm=capRhwpMemory(new Uint8Array(await response.arrayBuffer()),2048);await init({module_or_path:wasm});
+  const {loadRhwp}=await import('./rhwp-loader.mjs?v=221');const {installRhwpWorkerCanvas}=await import('./rhwp-worker-canvas.mjs');installRhwpWorkerCanvas();
+  const {HwpDocument}=await loadRhwp(2048);   // one rHWP boot (rhwp-loader.mjs)
   if(typeof HwpDocument.fromFileChunks!=='function')throw Error('Chunked rHWP constructor unavailable');doc=await HwpDocument.fromFileChunks(derived);const pages=doc.pageCount();if(!Number.isSafeInteger(pages)||pages<1)throw Error('Invalid HWP page count');self.postMessage({id:m.id,...r,pages});
  }else if(m.type==='page'){
   if(!doc||!Number.isSafeInteger(m.page)||m.page<1||m.page>doc.pageCount())throw Error('HWP section page');const svg=doc.renderPageSvg(m.page-1);if(typeof svg!=='string'||svg.length>8*1024*1024)throw Error('HWP SVG budget');self.postMessage({id:m.id,svg});

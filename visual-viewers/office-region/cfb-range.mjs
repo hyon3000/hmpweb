@@ -32,5 +32,7 @@ export async function openCfb(file,signal){
   async function mini(n){if(n<miniPos){miniPos=0;miniId=e.start}while(miniPos<n){miniId=await miniNext(miniId);miniPos++}check(miniId<root.size/ms,'Mini stream');return miniId}
   return {size:e.size,async read(p,n){check(Number.isSafeInteger(p)&&Number.isSafeInteger(n)&&p>=0&&n>=0&&n<=CHUNK&&p+n<=e.size,'CFB stream range');const out=new Uint8Array(n);let done=0;while(done<n){signal?.throwIfAborted();const pos=p+done,i=Math.floor(pos/unit),off=pos%unit,k=Math.min(n-done,unit-off);let b;if(small){const q=(await mini(i))*ms;b=(await cached(await rootAt(Math.floor(q/ss)))).subarray(q%ss,q%ss+ms)}else b=await cached(await at(i));out.set(b.subarray(off,off+k),done);done+=k}return out},bytes:()=>bytes(e)};
  }
- return {root,lookup,bytes,stream,async open(name){const e=await lookup(root,name);return e?.type===2?stream(e):null}};
+ // Children of a storage in directory order (in-order walk of the sibling tree); bounded depth and count on corrupt trees.
+ async function* children(parent){const stack=[];let i=parent.child,n=0;while(stack.length||i!==FREE){while(i!==FREE){check(stack.length<128&&++n<=65536,'CFB directory tree');const e=await entry(i);stack.push(e);i=e.left}const e=stack.pop();yield e;i=e.right}}
+ return {root,lookup,bytes,stream,children,async open(name){const e=await lookup(root,name);return e?.type===2?stream(e):null}};
 }

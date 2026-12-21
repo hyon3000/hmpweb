@@ -75,4 +75,8 @@ const dump = ed => canon({ h: ed.hdr, s: ed.staves, m: Array.from({ length: ed.c
   const back = text.split('\n').map(M.parseLine).filter(o => o && o.m != null)[0].v[0][0]; ok(back[1].hid === 1 && back[2].hid === 2, 'flags survive save and open');
   const st = new ScoreEditor(M.emptyScore()); st.setStaff(0, { ovg: 'G' }); const o2 = M.parseLine(M.lineOf(st.staves[0])); ok(o2.ovg === 'G', 'group survives save and open');
 }
+// automatic MIDI channel: never the drum channel 9, and a taken channel 10 is skipped
+{ const ed = new ScoreEditor(M.emptyScore()); ed.staves[0].ch = 0; for (let c = 1; c <= 8; c++) { ed.addStaff('g'); ed.staves[ed.staves.length - 1].ch = c; } ed.addStaff('g'); ed.staves[ed.staves.length - 1].ch = 10;
+  const chs0 = ed.staves.map(s => s.ch); S.addStaffAt(ed, ed.staves.length, {}, M.defaultStaff); const nu = ed.staves[ed.staves.length - 1].ch;
+  ok(nu === 11 && !chs0.includes(nu), 'new staff takes 11 (9 is drums, 10 taken): ' + nu + ' of ' + chs0.join()); }
 console.log(`staves tests: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

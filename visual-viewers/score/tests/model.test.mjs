@@ -19,15 +19,15 @@ ok(M.validateEvent(M.o('ottava'), true).length === 1, 'missing required prop is 
 ok(M.validateEvent(M.o('nope'), false).length === 0 && M.validateEvent(M.o('nope'), true).length === 1, 'unknown kind: ok non-strict, flagged strict');
 
 // 2. extended durations and fields
-ok(M.evTicks({ k: 'n', p: 'C4', d: 0.5 }) === 7680, 'breve ticks');
-ok(M.evTicks({ k: 'r', d: 128 }) === 30 && M.evTicks({ k: 'r', d: 256 }) === 15, '128th and 256th');
-ok(M.evTicks({ k: 'n', p: 'C4', d: 4, dt: 3 }) === 1800, 'triple dot');
-ok(M.evTicks({ k: 'n', p: 'C4', d: 8, tp: [5, 4] }) === 384, 'quintuplet');
+ok(M.evTicks({ k: 'n', p: 'C4', d: 0.5 }) === 122880, 'breve ticks');
+ok(M.evTicks({ k: 'r', d: 128 }) === 480 && M.evTicks({ k: 'r', d: 256 }) === 240, '128th and 256th');
+ok(M.evTicks({ k: 'n', p: 'C4', d: 4, dt: 3 }) === 28800, 'triple dot');
+ok(M.evTicks({ k: 'n', p: 'C4', d: 8, tp: [5, 4] }) === 6144, 'quintuplet');
 ok(M.evTicks({ k: 'n', p: 'C4', d: 4, gr: 1, gt: 'acc' }) === 0, 'grace zero length');
 const rich = { k: 'c', p: ['C4', 'E4', 'G4'], d: 4, nd: [{ hd: 'x' }, {}, { fing: '3', str: 2, fret: 5, tie: 1 }], ar: ['trill', 'arp-up', 'trem3', 'fer-long'], cs: 'C', gd: { fr: 3, frets: [-1, 3, 2, 0, 1, 0] }, fb: ['6', '4'], cue: 1, hd: 'diamond', ly: ['la_', 'la-', ''], bs: 's', xst: 1 };
 ok(M.validateEvent(rt(rich)).length === 0, 'rich chord validates: ' + M.validateEvent(rich));
 ok(M.validateEvent({ ...rich, nd: [{}] }).length === 1, 'nd length mismatch flagged');
-ok(M.playTicks({ k: 'n', p: 'C4', d: 4, ar: ['fer'] }) === 1920, 'fermata hold');
+ok(M.playTicks({ k: 'n', p: 'C4', d: 4, ar: ['fer'] }) === 30720, 'fermata hold');
 for (const a of ['trill', 'mord', 'turn', 'trem1', 'arp', 'gliss', 'harm', 'upbow', 'breath', 'caesura']) ok(M.ARTICS.includes(a), 'artic ' + a);
 
 // 3. clefs
@@ -49,18 +49,18 @@ ok(M.FORMAT_VERSION === 2, 'format version bumped');
 // 5. keyframe carries open spanners, patch state, explicit key alterations
 const sc = { hdr: M.defaultHeader(), staves: [M.defaultStaff(0), M.defaultStaff(1)], measures: [] };
 for (let i = 0; i < 140; i++) sc.measures.push({ m: i, v: [[[{ k: 'r', d: 1, full: 1 }]], [[{ k: 'r', d: 1, full: 1 }]]] });
-// ottava starting in measure 62 lasting 6 measures (6*3840 ticks) -> open at keyframe 64
-sc.measures[62].v[0][0].unshift(M.o('ottava', { n: 8, len: 6 * 3840 }));
+// ottava starting in measure 62 lasting 6 measures (6*61440 ticks) -> open at keyframe 64
+sc.measures[62].v[0][0].unshift(M.o('ottava', { n: 8, len: 6 * 61440 }));
 // pedal starting at the 3rd beat of measure 63 for 2 beats + 1 measure = stops in measure 64 -> open at 64
-sc.measures[63].v[1][0] = [{ k: 'r', d: 2 }, M.o('pedal', { len: 1920 + 3840 }), { k: 'r', d: 2 }];
+sc.measures[63].v[1][0] = [{ k: 'r', d: 2 }, M.o('pedal', { len: 30720 + 61440 }), { k: 'r', d: 2 }];
 sc.measures[10].ps = { 1: { prog: 40, vol: 90 } };
 sc.measures[100].ka = [0, 0, -1, 0, 0, 0, 0];
 M.normalizeScore(sc);
 const kf = sc.measures[64];
 ok(kf.sp && kf.sp.length === 2, 'keyframe has 2 open spans: ' + JSON.stringify(kf.sp));
 const ott = kf.sp && kf.sp.find(s => s.t === 'ottava'), ped = kf.sp && kf.sp.find(s => s.t === 'pedal');
-ok(ott && ott.len === 6 * 3840 - 2 * 3840 && ott.st === 0 && ott.n === 8, 'ottava remaining ticks');
-ok(ped && ped.st === 1 && ped.len === 1920 + 3840 - 1920 && true, 'pedal remaining ticks (' + (ped && ped.len) + ')');
+ok(ott && ott.len === 6 * 61440 - 2 * 61440 && ott.st === 0 && ott.n === 8, 'ottava remaining ticks');
+ok(ped && ped.st === 1 && ped.len === 30720 + 61440 - 30720 && true, 'pedal remaining ticks (' + (ped && ped.len) + ')');
 ok(kf.ps && kf.ps[1] && kf.ps[1].prog === 40, 'keyframe carries staff play state');
 ok(sc.measures[128].ka && sc.measures[128].ka[2] === -1, 'keyframe carries key alterations');
 ok(!sc.measures[65].sp && !sc.measures[65].kf, 'non-keyframes carry no state');

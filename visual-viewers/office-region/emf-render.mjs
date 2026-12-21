@@ -1,11 +1,15 @@
 // Own EMF / WMF -> canvas renderer (MIT, written from the public Microsoft specs [MS-EMF], [MS-WMF], [MS-EMFPLUS]).
 // Never throws on unknown records (they are skipped). renderMetafile() throws only when the bytes are not a metafile at all.
 // Lazily imported by the slide/page renderers; the returned canvas is owned (and released) by the caller.
+import {CJK_SANS_TAIL} from './font-fallback.mjs?v=221';
+import {colorFromBgr} from './colors.mjs?v=221';
+import {PX_PER_MM} from './office-units.mjs?v=221';
+import {codePageOf, decodeHighBytes} from '../rtf/rtf-tables.mjs';
 const MAX_RECORDS = 400000;
-const FONT_TAIL = `'Malgun Gothic','Noto Sans KR','Apple SD Gothic Neo','Nanum Gothic',sans-serif`;
+const FONT_TAIL = CJK_SANS_TAIL;
 const MM_UNITS = {2: .1, 3: .01, 4: .254, 5: .0254, 6: 25.4 / 1440};
 const GENERIC = /^(system|fixedsys|terminal|ms sans serif|ms serif|small fonts|modern|roman|script)$/i;
-const rgb = c => `rgb(${c & 255},${(c >> 8) & 255},${(c >> 16) & 255})`;
+const rgb = colorFromBgr; // COLORREF -> '#rrggbb' (only ever assigned to canvas styles)
 const clampCanvas = (w, h, maxEdge, maxPx) => {
   let k = Math.min(1, maxEdge / Math.max(w, h), Math.sqrt(maxPx / (w * h)));
   return [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))];
@@ -340,7 +344,7 @@ async function playWmf(bytes, ctx, outW, outH, signal) {
   let pos = 0, box = null, inch = 1440;
   if (u32(0) === 0x9AC6CDD7) { box = [i16(6), i16(8), i16(10), i16(12)]; inch = u16(14) || 1440; pos = 22; }
   const hdrSize = u16(pos + 2) * 2; pos += hdrSize || 18;
-  const pxPerMm = 96 / 25.4;
+  const pxPerMm = PX_PER_MM;
   const base0 = new DOMMatrix();
   // placeable bbox is in logical units (twips if inch=1440); without it, learn extents from SETWINDOWEXT.
   let ext = box ? [Math.abs(box[2] - box[0]) || 1, Math.abs(box[3] - box[1]) || 1] : null, org = box ? [box[0], box[1]] : [0, 0];
@@ -352,7 +356,8 @@ async function playWmf(bytes, ctx, outW, outH, signal) {
   const base = base0.scale(outW / ext[0], outH / ext[1]).translate(-org[0], -org[1]);
   const dc = new DC(ctx, base, pxPerMm);
   const objs = []; const alloc = o => { let i = objs.findIndex(x => x === undefined || x === null); if (i < 0) i = objs.length; objs[i] = o; return i; };
-  const decoder = cs => { try { return new TextDecoder(cs === 129 ? 'euc-kr' : cs === 128 ? 'shift_jis' : cs === 134 ? 'gbk' : cs === 136 ? 'big5' : 'windows-1252'); } catch { return new TextDecoder('windows-1252'); } };
+  // Font charset -> code page via the shared RTF tables (all Windows charsets, cached decoders, own IBM 437/850 tables).
+  const decoder = cs => ({decode: bs => decodeHighBytes(bs, codePageOf(cs, 1252))});
   const select = o => { if (!o) return; const s = dc.st; if (o.t === 'p') s.pen = o; else if (o.t === 'b') s.brush = o; else if (o.t === 'f') s.font = o; };
   const pts = (o, n) => { const a = []; for (let i = 0; i < n; i++) a.push([i16(o + i * 4), i16(o + i * 4 + 2)]); return a; };
   let k = 0;
@@ -370,7 +375,7 @@ async function playWmf(bytes, ctx, outW, outH, signal) {
         case 0x0127: dc.restore(i16(P)); break;
         case 0x02FA: { const st = u16(P); objs[alloc(null)] = {t: 'p', style: st, w: i16(P + 2), col: u32(P + 6) & 0xFFFFFF, null: st === 5}; break; }
         case 0x02FC: { const st = u16(P); const id = alloc(null); objs[id] = {t: 'b', null: st === 1, col: u32(P + 2) & 0xFFFFFF}; break; }
-        case 0x02FB: { const h = i16(P), esc = i16(P + 4), wt = i16(P + 8), cs = v.getUint8(P + 15); const bs = []; for (let i = 0; i < 32; i++) { const c = v.getUint8(P + 18 + i); if (!c) break; bs.push(c); } const face = decoder(cs).decode(new Uint8Array(bs));
+        case 0x02FB: { const h = i16(P), esc = i16(P + 4), wt = i16(P + 8), cs = v.getUint8(P + 13); /* [MS-WMF] 2.2.1.2 Font: CharSet is byte 13 */ const bs = []; for (let i = 0; i < 32; i++) { const c = v.getUint8(P + 18 + i); if (!c) break; bs.push(c); } const face = decoder(cs).decode(new Uint8Array(bs));
           const id = alloc(null); objs[id] = {t: 'f', h, esc, weight: wt, italic: v.getUint8(P + 10) !== 0, under: v.getUint8(P + 11) !== 0, strike: v.getUint8(P + 12) !== 0, face, cs}; break; }
         case 0x00F7: case 0x01F9: case 0x06FF: case 0x0142: alloc({t: 'x'}); break;
         case 0x012D: select(objs[u16(P)]); break;

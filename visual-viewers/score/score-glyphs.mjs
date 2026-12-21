@@ -1,6 +1,6 @@
 // SMuFL glyph table for the Bravura font bundled in assets/fonts/Bravura.woff2 (SIL OFL 1.1, see THIRD_PARTY_NOTICES.md). MIT.
 // Codepoints follow the SMuFL 1.4 standard; tests/glyph-sheet.mjs renders every entry so a human can verify them.
-import { HEADS } from './score-model.mjs?v=220';
+import { HEADS } from './score-model.mjs?v=221';
 
 export const HEAD_W = 1.18;
 export const cp = n => String.fromCodePoint(n);
@@ -25,7 +25,7 @@ export const GL = {
   // quarter-tone and triple accidentals (SMuFL: accidentalTripleSharp E265, accidentalTripleFlat E266, Stein-Zimmermann E280-E283)
   accTS: 0xE265, accTF: 0xE266, accQF: 0xE280, accTQF: 0xE281, accQS: 0xE282, accTQS: 0xE283,
   accParenL: 0xE26A, accParenR: 0xE26B,
-  r0: 0xE4E2, r1: 0xE4E3, r2: 0xE4E4, r4: 0xE4E5, r8: 0xE4E6, r16: 0xE4E7, r32: 0xE4E8, r64: 0xE4E9, r128: 0xE4EA, r256: 0xE4EB,
+  r0: 0xE4E2, r1: 0xE4E3, r2: 0xE4E4, r4: 0xE4E5, r8: 0xE4E6, r16: 0xE4E7, r32: 0xE4E8, r64: 0xE4E9, r128: 0xE4EA, r256: 0xE4EB, r512: 0xE4EC, r1024: 0xE4ED, rMaxima: 0xE9F0,   // rMaxima = SMuFL mensuralRestMaxima (a tall bar); no SMuFL rest exists for 2048th/4096th (the engraver stacks r1024 glyphs)
   dot: 0xE1E7, noteQ: 0xE1D5, noteH: 0xE1D3, noteW: 0xE1D2, note8: 0xE1D7, note16: 0xE1D9,
   fermataA: 0xE4C0, fermataB: 0xE4C1, fermataShortA: 0xE4C4, fermataShortB: 0xE4C5, fermataLongA: 0xE4C6, fermataLongB: 0xE4C7,
   breathComma: 0xE4CE, breathTick: 0xE4CF, breathSalzedo: 0xE4D5, caesura: 0xE4D1,
@@ -34,7 +34,7 @@ export const GL = {
   upbow: 0xE612, downbow: 0xE610, harm: 0xE614, snap: 0xE631, open: 0xE5E7, stopped: 0xE5E5, thumb: 0xE624,
 };
 // Flags: [up, down] per duration (8 = eighth ... 256)
-export const FLAG = { 8: [0xE240, 0xE241], 16: [0xE242, 0xE243], 32: [0xE244, 0xE245], 64: [0xE246, 0xE247], 128: [0xE248, 0xE249], 256: [0xE24A, 0xE24B] };
+export const FLAG = { 8: [0xE240, 0xE241], 16: [0xE242, 0xE243], 32: [0xE244, 0xE245], 64: [0xE246, 0xE247], 128: [0xE248, 0xE249], 256: [0xE24A, 0xE24B], 512: [0xE24C, 0xE24D], 1024: [0xE24E, 0xE24F] };   // 2048th / 4096th: the engraver stacks extra 1024th flags (each flag level is 0.75 staff spaces)
 export const DYNG = { p: 0xE520, m: 0xE521, f: 0xE522, r: 0xE523, s: 0xE524, z: 0xE525, n: 0xE526 };
 // Articulation glyph pairs [above, below]
 export const ARTG = {
@@ -69,7 +69,7 @@ export const ARTIC_SPEC = {
   toe: { g: [GL.pedToe, GL.pedToe], pos: 'below' }, heel: { g: [GL.pedHeel, GL.pedHeel], pos: 'below' }, thumb: { g: [GL.thumb, GL.thumb], pos: 'above' },
 };
 
-// Notehead glyph for a head id and duration (d: 0.25 longa, 0.5 breve, 1 whole, 2 half, 4+ filled).
+// Notehead glyph for a head id and duration (d: 0.125 maxima (drawn by the engraver as a wide box, see drawVoice), 0.25 longa, 0.5 breve, 1 whole, 2 half, 4+ filled).
 export function headCode(hd, d) {
   const w = d <= 0.5 ? 0 : d === 1 ? 1 : d === 2 ? 2 : 4;
   const pick = (a, b, c, e) => w === 4 ? e : w === 2 ? c : w === 1 ? b : (a ?? b);

@@ -53,7 +53,7 @@
         const a = Math.max(0, center - SIZE / 2), cnt = Math.min(SIZE, n - a); let chs; try { chs = await host.read(a, cnt); } catch { return; } if (my !== tok) return;
         re.fill(0); im.fill(0); const nch = chs.length; for (let i = 0; i < cnt; i++) { let s = 0; for (let k = 0; k < nch; k++) s += chs[k][i]; re[a - (center - SIZE / 2) + i] = s / nch * win[a - (center - SIZE / 2) + i]; }
         D.fft(re, im);
-        for (let r = 0; r < rows; r++) { const k = row[r], m = Math.hypot(re[k], im[k]) * 4 / SIZE, db = 20 * Math.log10(m + 1e-9), q = Math.max(0, Math.min(255, Math.round((db + 100) / 100 * 255))); u[r * cols + c] = LUT[q]; }
+        for (let r = 0; r < rows; r++) { const k = row[r], m = Math.hypot(re[k], im[k]) * 4 / SIZE, db = D.lin2db(m + 1e-9), q = Math.max(0, Math.min(255, Math.round((db + 100) / 100 * 255))); u[r * cols + c] = LUT[q]; }
         if ((c & 15) === 15 || c === cols - 1) { off.getContext('2d').putImageData(id, 0, 0); img = off; last = { start, spp: v.spp, w: v.w, nyq }; paint(); await new Promise(r => setTimeout(r, 0)); }
         done++;
       }

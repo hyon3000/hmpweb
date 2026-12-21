@@ -5,8 +5,8 @@
 import { PdfWriter, pdfNum, pdfName, pdfTextString, latin1, deflate } from './pdf-writer.mjs';
 import { CidFontEmbed, parseSfnt } from './sfnt-subset.mjs';
 import { expandText, winAnsi, stdFontName, stdWidth } from './std-metrics.mjs';
-import { PdfDoc, Copier } from './pdf-objs.mjs?v=220';
-import { readPage, planPage, renderHybrid, missingChars, pickAddedFont } from './pdf-hybrid.mjs?v=220';
+import { PdfDoc, Copier } from './pdf-objs.mjs?v=221';
+import { readPage, planPage, renderHybrid, missingChars, pickAddedFont } from './pdf-hybrid.mjs?v=221';
 
 export const outputExt = 'pdf';
 export const outputMime = 'application/pdf';

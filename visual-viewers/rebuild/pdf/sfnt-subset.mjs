@@ -1,7 +1,7 @@
 // HMP font reader + subsetter (MIT, HMP-written from the public OpenType / TrueType / CFF (Adobe TN 5176) / PDF specs).
 // Reads TTF, OTF (CFF) and TTC. Produces PDF-ready CID font subsets that KEEP original glyph numbering
 // (unused glyphs are emptied), so page content can be written before the final subset is known.
-import { PdfWriter, pdfNum, pdfName, latin1 } from './pdf-writer.mjs';
+import { PdfWriter, pdfNum, pdfName, latin1, utf16hex } from './pdf-writer.mjs';
 
 const tag = (dv, o) => String.fromCharCode(dv.getUint8(o), dv.getUint8(o + 1), dv.getUint8(o + 2), dv.getUint8(o + 3));
 
@@ -213,7 +213,6 @@ export class CidFontEmbed {
     return t0Id;
   }
 }
-function utf16hex(cp) { if (cp > 0xffff) { const v = cp - 0x10000; return (0xd800 + (v >> 10)).toString(16).padStart(4, '0') + (0xdc00 + (v & 1023)).toString(16).padStart(4, '0'); } return cp.toString(16).padStart(4, '0'); }
 function subsetCFFmap(b) { // gid -> cid only (no copy of charstrings)
   const hdr = b[2], nameI = cffIndex(b, hdr), topI = cffIndex(b, nameI.end), top = cffDict(b, topI.ds + topI.off(0), topI.ds + topI.off(1));
   const ng = cffIndex(b, top.get(17)[0]).count, m = new Uint16Array(ng);

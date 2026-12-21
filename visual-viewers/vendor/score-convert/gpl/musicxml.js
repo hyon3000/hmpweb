@@ -4,7 +4,7 @@
 import { WHOLE, ConvertError, BAD_FILE, textChunksOf, pitchOf, STEPS } from './common.js';
 import { Sax } from './xml-sax.js';
 
-const TYPES = { whole: 1, half: 2, quarter: 4, eighth: 8, '16th': 16, '32nd': 32, '64th': 64, '128th': 128, breve: 0.5, long: 0.25 };
+const TYPES = { whole: 1, half: 2, quarter: 4, eighth: 8, '16th': 16, '32nd': 32, '64th': 64, '128th': 128, '256th': 256, '512th': 512, '1024th': 1024, breve: 0.5, long: 0.25, maxima: 0.125 };
 const STEP_DIA = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6 };
 const DYN = new Set(['p', 'pp', 'ppp', 'pppp', 'f', 'ff', 'fff', 'ffff', 'mp', 'mf', 'sf', 'sfz', 'sffz', 'fp', 'rf', 'rfz', 'fz', 'sfp', 'n']);
 

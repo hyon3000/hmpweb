@@ -1,17 +1,17 @@
 // On-screen piano and alternative note entry for the score editor: piano keys (mouse, touch, computer keyboard), Web MIDI input with
 // step or timed recording, note-name typing, drum pads and a guitar fret board. No dependency on the engraver. MIT.
-import { TPQ, splitLength, spellMidi, WHOLE } from './score-model.mjs?v=220';
+import { TPQ, splitLength, spellMidi, WHOLE, SHARP_NAMES } from './score-model.mjs?v=221';
 
-const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
+const NAMES = SHARP_NAMES;
 export const midiName = n => NAMES[n % 12] + (Math.floor(n / 12) - 1);
 const isBlack = n => [1, 3, 6, 8, 10].includes(n % 12);
 // Computer keyboard: two rows like a tracker/DAW. Offsets are semitones above the base C of the visible octave.
 const KEYMAP = { z: 0, s: 1, x: 2, d: 3, c: 4, v: 5, g: 6, b: 7, h: 8, n: 9, j: 10, m: 11, q: 12, 2: 13, w: 14, 3: 15, e: 16, r: 17, 5: 18, t: 19, 6: 20, y: 21, 7: 22, u: 23, i: 24, 9: 25, o: 26, 0: 27, p: 28 };
 
 // ---- pure: turn timed notes into score events. notes = [{midi, t (ms from start), d (ms)}]
-// opts: tempo (quarter notes per minute), grid (ticks, e.g. 240 = sixteenth), pos (ticks already used in the first measure), cap (ticks per measure), beat (ticks)
+// opts: tempo (quarter notes per minute), grid (ticks, e.g. TPQ / 4 = sixteenth), pos (ticks already used in the first measure), cap (ticks per measure), beat (ticks)
 export function recordToEvents(notes, o) {
-  const tpm = o.tempo * TPQ / 60000, grid = o.grid || 240, cap = o.cap || WHOLE, beat = o.beat || TPQ, ks = o.ks || 0;
+  const tpm = o.tempo * TPQ / 60000, grid = o.grid || TPQ / 4, cap = o.cap || WHOLE, beat = o.beat || TPQ, ks = o.ks || 0;
   const q = v => Math.round(v / grid) * grid;
   const items = notes.map(n => ({ midi: n.midi, on: q(n.t * tpm), len: Math.max(grid, q(n.d * tpm)) })).sort((a, b) => a.on - b.on || a.midi - b.midi);
   // chords: same quantised onset
@@ -50,7 +50,7 @@ export function mountPiano(host, ctx) {
 <span class="se-dim">MIDI keyboard</span><select class="pn-dev" aria-label="MIDI keyboard"><option value="">None found</option></select>
 <select class="pn-ch" aria-label="MIDI channel"><option value="">All channels</option>${Array.from({ length: 16 }, (_, i) => `<option value="${i}">Channel ${i + 1}</option>`).join('')}</select>
 <select class="pn-mode" aria-label="Entry mode"><option value="step">Step by step</option><option value="rec">Record in time</option></select>
-<select class="pn-grid" aria-label="Round to"><option value="480">Eighth</option><option value="240" selected>Sixteenth</option><option value="120">32nd</option><option value="320">Triplet eighth</option><option value="960">Quarter</option></select>
+<select class="pn-grid" aria-label="Round to"><option value="${TPQ / 2}">Eighth</option><option value="${TPQ / 4}" selected>Sixteenth</option><option value="${TPQ / 8}">32nd</option><option value="${TPQ / 3}">Triplet eighth</option><option value="${TPQ}">Quarter</option></select>
 <label class="se-dim"><input type="checkbox" class="pn-click" checked> Click</label><button class="pn-rec" hidden>Record</button>
 <button class="pn-rest" title="Rest">Rest</button><button class="pn-tie" title="Tie to the next note">Tie</button><button class="pn-rep" title="Repeat the last note or chord (Alt+R)">Repeat</button><button class="pn-bs" title="Delete the last entered note">Back</button><button class="pn-hide" title="Hide the piano">Hide</button></div>
 <div class="pn-body"><div class="pn-pane" data-pane="keys"><div class="pn-scroll" tabindex="0" aria-label="Piano keyboard. Letters Z to M play the lower octave, Q to P the upper one."></div><div class="se-dim pn-hint">Click or touch the keys. Press harder (lower on the key) for louder. Several fingers make a chord. Computer keys: Z X C V B N M and Q W E R T Y U. [ and ] change octave.</div></div>

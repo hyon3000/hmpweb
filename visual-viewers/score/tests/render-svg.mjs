@@ -1,10 +1,11 @@
 // Node harness: renders a .hmpscore (small files) to SVG with the engraver, Bravura embedded. Usage: node render-svg.mjs in.hmpscore out.svg [from] [to] [width] [sp] [concert]
 import fs from 'node:fs';
-import { BLOCK, parseLine } from '../score-model.mjs';
+import { BLOCK, parseLine, newUpgrader } from '../score-model.mjs';
 import { Engraver, SvgCtx, resolveStatesX } from '../score-engrave.mjs';
 export function loadScore(path) {
   const hdr = {}, staves = [], measures = [];
-  for (const ln of fs.readFileSync(path, 'utf8').split('\n')) { const o = parseLine(ln); if (!o) continue; if (o.hmpscore != null) Object.assign(hdr, o); else if (o.staff != null && o.m == null) staves.push(o); else if (o.m != null) measures.push(o); }
+  const up = newUpgrader();   // old files (tpq 960) are scaled to the current tick resolution
+  for (const ln of fs.readFileSync(path, 'utf8').split('\n')) { const o = parseLine(ln); if (!o) continue; up(o); if (o.hmpscore != null) Object.assign(hdr, o); else if (o.staff != null && o.m == null) staves.push(o); else if (o.m != null) measures.push(o); }
   return { hdr, staves, measures };
 }
 export function renderSvg(sc, o = {}) {

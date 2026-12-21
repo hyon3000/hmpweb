@@ -3,7 +3,7 @@
 // graph (font programs, encodings, widths, ToUnicode, images, shadings ... copied object-for-object with new numbers, stream bytes
 // untouched). New letters are encoded with the original font when its subset has them; others use a fallback font (see pdf-rebuild.mjs).
 // Anything that cannot be proven safe returns null and the caller uses the old "re-typeset" path for that page only.
-import { Name, Ref, Str, Stream, Op, Lexer, parseValue } from './pdf-objs.mjs?v=220';
+import { Name, Ref, Str, Stream, Op, Lexer, parseValue } from './pdf-objs.mjs?v=221';
 import { pdfNum, latin1 } from './pdf-writer.mjs';
 import { stdWidth, stdFontName, winAnsi } from './std-metrics.mjs';
 

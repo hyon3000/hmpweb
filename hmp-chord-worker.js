@@ -7,16 +7,13 @@ let HJOB=null;
 self.onmessage=e=>{const d=e.data;
  if(d.x){try{HJOB=analyzeJob(d.x,d.rate,d.opts||{},+d.pos||0);HJOB.run().catch(err=>postMessage({ok:false,error:String(err&&err.message||err)}));}catch(err){postMessage({ok:false,error:String(err&&err.message||err)});}}
  else if(HJOB&&d.focus!==undefined)HJOB.focus=+d.focus||0;};
-function tables(n){const cs=new Float64Array(n/2),sn=new Float64Array(n/2),rev=new Uint32Array(n),win=new Float64Array(n);
- for(let i=0;i<n/2;i++){cs[i]=Math.cos(2*Math.PI*i/n);sn[i]=-Math.sin(2*Math.PI*i/n);}
- for(let i=0,j=0;i<n;i++){rev[i]=j;let b=n>>1;while(b&&(j&b)){j^=b;b>>=1;}j^=b;}
+importScripts((self.__hmpBase||'')+'hmp-fft.js?v=221');   // the one FFT (a blob-URL worker sets self.__hmpBase to the page folder)
+function tables(n){const win=new Float64Array(n);
  for(let i=0;i<n;i++)win[i]=.5-.5*Math.cos(2*Math.PI*i/n);
- return {n,cs,sn,rev,win,re:new Float64Array(n),im:new Float64Array(n),mag:new Float64Array(n/2+1)};}
-function spectrum(T,x,at){const {n,cs,sn,rev,win,re,im,mag}=T;
- for(let i=0;i<n;i++){const v=x[at+i]||0;re[rev[i]]=v*win[i];im[rev[i]]=0;}
- for(let size=2;size<=n;size<<=1){const half=size>>1,step=n/size;
-  for(let i=0;i<n;i+=size)for(let k=0;k<half;k++){const c=cs[k*step],s=sn[k*step],a=i+k,b=a+half;
-   const tr=re[b]*c-im[b]*s,ti=re[b]*s+im[b]*c;re[b]=re[a]-tr;im[b]=im[a]-ti;re[a]+=tr;im[a]+=ti;}}
+ return {n,win,re:new Float64Array(n),im:new Float64Array(n),mag:new Float64Array(n/2+1)};}
+function spectrum(T,x,at){const {n,win,re,im,mag}=T;
+ for(let i=0;i<n;i++){re[i]=(x[at+i]||0)*win[i];im[i]=0;}
+ HmpFft.fft(re,im);
  for(let k=0;k<=n/2;k++)mag[k]=Math.hypot(re[k],im[k]);return mag;}
 const SHARP=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'],FLAT=['C','Db','D','Eb','E','F','Gb','G','Ab','A','Bb','B'];
 function analyzeJob(x,rate,opts,pos0){

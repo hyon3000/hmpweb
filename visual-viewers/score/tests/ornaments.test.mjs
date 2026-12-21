@@ -14,41 +14,41 @@ function read(b) { let p = 14; const tr = []; while (p < b.length) { const len =
 const play = (voice, opts) => { const tr = read(D.scoreToMidi(stv(), mk(voice), { repeats: false, ...opts }))[1]; const on = tr.filter(e => e.b[0] === 0x90 && e.b[2] > 0); const off = tr.filter(e => e.b[0] === 0x80 || (e.b[0] === 0x90 && e.b[2] === 0)); return on.map(e => ({ p: e.b[1], t: e.t, end: (off.find(o => o.b[1] === e.b[1] && o.t > e.t) || {}).t })); };
 const pad = (len) => [r(len)];
 // trill: alternates with the upper neighbour in the key, 8 notes per quarter by default, total length kept
-{ const a = play([n('C5', 2, { ar: ['trill'] }), ...pad(2)]); ok(a.length === 16 && a[0].p === 72 && a[1].p === 74 && a[1].t === 120, 'trill alternates: ' + a.length);
-  ok(a[a.length - 1].end === 1920, 'trill fills the written duration: ' + a[a.length - 1].end);
+{ const a = play([n('C5', 2, { ar: ['trill'] }), ...pad(2)]); ok(a.length === 16 && a[0].p === 72 && a[1].p === 74 && a[1].t === 1920, 'trill alternates: ' + a.length);
+  ok(a[a.length - 1].end === 30720, 'trill fills the written duration: ' + a[a.length - 1].end);
   const sh = play([n('C5', 2, { ar: ['trill-sharp'] }), ...pad(2)]); ok(sh[1].p === 75, 'trill-sharp upper note D#: ' + sh[1].p);
   const fl = play([n('C5', 2, { ar: ['trill-flat'] }), ...pad(2)]); ok(fl[1].p === 73, 'trill-flat upper note Db: ' + fl[1].p);
   const nat = play([n('F5', 2, { ar: ['trill-nat'] }), ...pad(2)]); ok(nat[1].p === 79, 'trill-nat: ' + nat[1].p);
-  const sp = play([n('C5', 2, { ar: ['trill'] }), ...pad(2)], { pbSettings: { trillSpeed: 4 } }); ok(sp.length === 8 && sp[1].t === 240, 'trill speed setting: ' + sp.length);
+  const sp = play([n('C5', 2, { ar: ['trill'] }), ...pad(2)], { pbSettings: { trillSpeed: 4 } }); ok(sp.length === 8 && sp[1].t === 3840, 'trill speed setting: ' + sp.length);
   const up = play([n('C5', 2, { ar: ['trill'] }), ...pad(2)], { pbSettings: { trillUpper: 1 } }); ok(up[0].p === 74, 'trill can start on the upper note');
   ok(play([n('C5', 2, { ar: ['trill'] }), ...pad(2)], { pbSettings: { ornaments: 0 } }).length === 1, 'ornaments off: plain note'); }
 // mordents: the glyph with the line (mord) is the LOWER mordent, prall / mord-inv the upper
 { const lo = play([n('E5', 2, { ar: ['mord'] }), ...pad(2)]), hi = play([n('E5', 2, { ar: ['prall'] }), ...pad(2)]), hi2 = play([n('E5', 2, { ar: ['mord-inv'] }), ...pad(2)]);
   ok(lo[1].p === 74, 'lower mordent: ' + lo[1].p);
-  ok(hi[1].p === 77 && hi2[1].p === 77, 'upper mordent F5: ' + hi[1].p); ok(lo.length === 3 && lo[2].end === 1920, 'mordent keeps the duration'); }
+  ok(hi[1].p === 77 && hi2[1].p === 77, 'upper mordent F5: ' + hi[1].p); ok(lo.length === 3 && lo[2].end === 30720, 'mordent keeps the duration'); }
 // turn
-{ const a = play([n('E5', 2, { ar: ['turn'] }), ...pad(2)]); ok(a.length === 4 && a[0].p === 77 && a[1].p === 76 && a[2].p === 74 && a[3].p === 76 && a[3].end === 1920, 'turn: ' + a.map(x => x.p)); }
+{ const a = play([n('E5', 2, { ar: ['turn'] }), ...pad(2)]); ok(a.length === 4 && a[0].p === 77 && a[1].p === 76 && a[2].p === 74 && a[3].p === 76 && a[3].end === 30720, 'turn: ' + a.map(x => x.p)); }
 // tremolo strokes
 { const a = play([n('C5', 2, { ar: ['trem2'] }), ...pad(2)]); ok(a.length === 8 && a.every(x => x.p === 72), 'tremolo 2 strokes repeats: ' + a.length); }
 // arpeggio spread setting
-{ const ch = () => [{ k: 'c', p: ['C4', 'E4', 'G4'], d: 2, ar: ['arp'] }, ...pad(2)]; const a = play(ch()), b = play(ch(), { pbSettings: { arpSpread: 25 } }); ok(a[1].t === 60 && b[1].t === 48, 'arpeggio spread: ' + a[1].t + ' ' + b[1].t); }
+{ const ch = () => [{ k: 'c', p: ['C4', 'E4', 'G4'], d: 2, ar: ['arp'] }, ...pad(2)]; const a = play(ch()), b = play(ch(), { pbSettings: { arpSpread: 25 } }); ok(a[1].t === 960 && b[1].t === 768, 'arpeggio spread: ' + a[1].t + ' ' + b[1].t); }
 // editor: toggling an ornament on several notes is one undo step
 { const ed = new ScoreEditor(); ed.setCursor(0, 0, 0, 0); ed.enterNote('c'); ed.enterNote('d'); ed.select([ed.keyOf(0, 0, 0, 0), ed.keyOf(0, 0, 0, 1)]); const before = JSON.stringify(ed.M(0).v);
   ed.toggleArt('trill'); ok(ed.M(0).v[0][0].every(e => e.ar && e.ar.includes('trill')), 'trill on both notes'); ed.undo(); ok(JSON.stringify(ed.M(0).v) === before, 'one undo step'); }
 // jazz gestures as pitch bend (back to centre), breath / caesura gaps
 { const bends = (voice, opts) => read(D.scoreToMidi(stv(), mk(voice), { repeats: false, ...opts }))[1].filter(e => (e.b[0] & 0xF0) === 0xE0);
-  for (const g of ['fall', 'doit', 'scoop', 'plop']) { const b = bends([n('C5', 2, { ar: [g] }), r(2)]); ok(b.length >= 6 && b[b.length - 1].b[1] === 0 && b[b.length - 1].b[2] === 64 && b[b.length - 1].t === 1920, g + ' bends and returns to centre (' + b.length + ')'); }
+  for (const g of ['fall', 'doit', 'scoop', 'plop']) { const b = bends([n('C5', 2, { ar: [g] }), r(2)]); ok(b.length >= 6 && b[b.length - 1].b[1] === 0 && b[b.length - 1].b[2] === 64 && b[b.length - 1].t === 30720, g + ' bends and returns to centre (' + b.length + ')'); }
   const f = bends([n('C5', 2, { ar: ['fall'] }), r(2)]), dn = f[f.length - 2].b; ok(((dn[2] << 7) | dn[1]) < 8192, 'fall bends down'); const dt = bends([n('C5', 2, { ar: ['doit'] }), r(2)]), du = dt[dt.length - 2].b; ok(((du[2] << 7) | du[1]) > 8192, 'doit bends up');
   ok(bends([n('C5', 2, { ar: ['fall'] }), r(2)], { pbSettings: { ornaments: 0 } }).length === 0, 'ornaments off: no bend');
-  const br = play([n('C5', 2, { ar: ['breath'] }), r(2)]), pl = play([n('C5', 2), r(2)]); ok(br[0].end === 1920 - 120 && pl[0].end === 1920, 'breath leaves a short gap: ' + br[0].end);
-  const ca = play([n('C5', 2, { ar: ['caesura'] }), r(2)]); ok(ca[0].end === 1920 - 480, 'caesura gap'); }
+  const br = play([n('C5', 2, { ar: ['breath'] }), r(2)]), pl = play([n('C5', 2), r(2)]); ok(br[0].end === 30720 - 1920 && pl[0].end === 30720, 'breath leaves a short gap: ' + br[0].end);
+  const ca = play([n('C5', 2, { ar: ['caesura'] }), r(2)]); ok(ca[0].end === 30720 - 7680, 'caesura gap'); }
 // span objects: hit box, own settings (length, vibrato), visible checkbox, ONE undo for the toggle
 { const { renderSvg: rs } = await import('./render-svg.mjs'); const { pickObjects, objSpec } = await import('../score-objects.mjs');
-  const sc = M.emptyScore(); sc.measures[0].v = [[[{ k: 'o', t: 'trill', len: 1920 }, n('C5', 4), n('D5', 4), n('E5', 4), n('F5', 4)]]];
+  const sc = M.emptyScore(); sc.measures[0].v = [[[{ k: 'o', t: 'trill', len: 30720 }, n('C5', 4), n('D5', 4), n('E5', 4), n('F5', 4)]]];
   const rr = rs(sc, { width: 600, sp: 8, title: false }), ed = new ScoreEditor({ hdr: sc.hdr, staves: sc.staves, measures: sc.measures }), q = (rr.hits.marks || []).find(x => x.i === 0);
   ok(!!q, 'trill line reports a hit box'); if (q) { const objs = pickObjects({ hits: rr.hits, ed, sp: 8 }, q.x + 5, (q.y0 + q.y1) / 2); ok(objs[0] && objs[0].label === 'Trill line', 'trill line chooser entry: ' + (objs[0] && objs[0].label));
     const spec = objSpec(ed, objs[0]); ok(spec.fields.some(f => f.k === 'beats') && spec.fields.some(f => f.k === 'vib') && spec.fields.some(f => f.k === 'vis'), 'span settings include length, vibrato, Visible');
-    spec.apply({ beats: 4, vib: 1 }); const e = ed.M(0).v[0][0][0]; ok(e.len === 3840 && e.vib === 1, 'length and vibrato applied'); ed.undo(); ok(ed.M(0).v[0][0][0].len === 1920 && !ed.M(0).v[0][0][0].vib, 'one undo step'); }
+    spec.apply({ beats: 4, vib: 1 }); const e = ed.M(0).v[0][0][0]; ok(e.len === 61440 && e.vib === 1, 'length and vibrato applied'); ed.undo(); ok(ed.M(0).v[0][0][0].len === 30720 && !ed.M(0).v[0][0][0].vib, 'one undo step'); }
   const sc2 = M.emptyScore(); sc2.measures[0].v = [[[n('C5', 4, { ar: ['trill'] }), n('D5', 4), n('E5', 4), n('F5', 4)]]]; const ed2 = new ScoreEditor({ hdr: sc2.hdr, staves: sc2.staves, measures: sc2.measures }); ed2.select([ed2.keyOf(0, 0, 0, 0), ed2.keyOf(0, 0, 0, 1)]); ed2.toggleOrn('trill-sharp'); ok(ed2.M(0).v[0][0][0].ar.join() === 'trill-sharp' && ed2.M(0).v[0][0][1].ar.join() === 'trill-sharp', 'toggleOrn replaces related marks'); ed2.undo(); ok(ed2.M(0).v[0][0][0].ar.join() === 'trill' && !ed2.M(0).v[0][0][1].ar, 'toggleOrn is one undo step'); }
 // engraver: every ornament id draws something
 { const ids = ['trill', 'trill-sharp', 'mord', 'mord-inv', 'turn', 'turn-inv', 'trem1', 'trem3', 'arp', 'gliss', 'fall', 'doit', 'scoop', 'plop', 'fer-short', 'fer-long', 'breath', 'caesura', 'upbow', 'downbow', 'stopped', 'snap', 'stacc', 'portato'];

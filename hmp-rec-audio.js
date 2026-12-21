@@ -1,3 +1,5 @@
+/* promotion safety: a page that does not list hmp-wav-header.js yet (older index.html) still gets it while the parser is running */
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpWavHeader)document.write('<script src="hmp-wav-header.js?v=221"><\/script>');
 /* HMP Web - "Record audio" tool. Plain browser JS: no modules, no build step.
  * SPDX-License-Identifier: MIT OR Beerware
  * Needs hmp-rec-common.js (globalThis.HMPRecCommon) loaded first, and the #dlg-rec-audio shell from index_dev.html.
@@ -649,7 +651,7 @@
     try {
       if (s.raw) {
         const wavName = s.fmt === 'mp3' ? s.name.replace(/\.mp3$/i, '.wav') : s.name;
-        const wavRes = await s.sink.finish(n => wavHeader(n, s.rate, s.chan || 1), s.fmt === 'mp3');
+        const wavRes = await s.sink.finish((n, junk) => wavHeader(n, s.rate, s.chan || 1, junk), s.fmt === 'mp3');
         if (s.fmt === 'mp3') {
           try {
             await encodeMp3File(wavRes.file, s.mp3TempHandle, s.outputSink);
@@ -668,6 +670,8 @@
         } else res = wavRes;
       } else res = await s.sink.finish();
     } catch (e) {
+      if (s.outputSink) { try { await s.outputSink.abort(); } catch { /* best effort */ } }
+      if (s.mp3TempName) { try { await (await navigator.storage.getDirectory()).removeEntry(s.mp3TempName); } catch { /* cleanup is best effort */ } }
       S = null;
       setState('idle');
       say('The recording could not be saved completely. ' + H().friendlyError(e, 'the recording'), 'warn');
@@ -739,15 +743,9 @@
   // ---- Storage sinks for WAV (the shared helper cannot patch the header, so WAV has its own sink) ----
 
   // 16-bit PCM WAV header for `data` bytes of samples.
-  function wavHeader(data, rate, ch) {
-    const b = new ArrayBuffer(44), v = new DataView(b);
-    const tag = (o, t) => { for (let i = 0; i < 4; i++) v.setUint8(o + i, t.charCodeAt(i)); };
-    tag(0, 'RIFF'); v.setUint32(4, 36 + data, true); tag(8, 'WAVE'); tag(12, 'fmt ');
-    v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, ch, true);
-    v.setUint32(24, rate, true); v.setUint32(28, rate * ch * 2, true);
-    v.setUint16(32, ch * 2, true); v.setUint16(34, 16, true);
-    tag(36, 'data'); v.setUint32(40, data, true);
-    return new Uint8Array(b);
+  // junk = the header is rewritten in place over an 80-byte reserve (save-picker file); it becomes RF64 when the recording passes 4 GB.
+  function wavHeader(data, rate, ch, junk = false) {
+    return globalThis.HmpWavHeader.make({ dataBytes: data, rate, channels: ch, junk, rf64: data + (junk ? 72 : 36) > 0xffffffff });   // hmp-wav-header.js
   }
 
   // Returns an object with write(ArrayBuffer), finish(makeHeader) -> {file,name,size,where}, abort().
@@ -758,13 +756,13 @@
       try {
         const h = await showSaveFilePicker({ suggestedName: name, types: [{ description: 'WAV audio', accept: { 'audio/wav': ['.wav'] } }] });
         const w = await h.createWritable();
-        await w.write(new Uint8Array(44));  // placeholder header, rewritten with the real sizes at the end
+        await w.write(new Uint8Array(80));  // placeholder header (80 bytes: room for an RF64 header), rewritten with the real sizes at the end
         let bytes = 0;
         return {
           where: 'disk',
           write: async buf => { await w.write(buf); bytes += buf.byteLength; },
           finish: async (mkHeader, keepPrivate = false) => {
-            await w.write({ type: 'write', position: 0, data: mkHeader(bytes) });
+            await w.write({ type: 'write', position: 0, data: mkHeader(bytes, true) });
             await w.close();
             const file = await h.getFile();
             return { file, name: h.name, size: file.size, where: 'disk' };
@@ -792,7 +790,7 @@
             if (!keepPrivate) H().download(file);
             return { file, name, size: file.size, where: keepPrivate ? 'browser' : 'download', cleanup: async () => { try { await dir.removeEntry(fh.name); } catch {} } };
           },
-          abort: async () => { try { await w.abort(); } catch { /* nothing to undo */ } }
+          abort: async () => { try { await w.abort(); } catch { /* nothing to undo */ } try { await dir.removeEntry(fh.name); } catch { /* best effort */ } }
         };
       } catch { /* no browser storage here */ }
     }
