@@ -1,6 +1,7 @@
 // MusicXML 3.1 (partwise) writer for the score model. Write only. Yields strings so the output can be streamed into a Blob.
 import { qaOf, xmlAlter, xmlAccidental } from './score-accidentals.mjs';
 import { TPQ, parsePitch, evTicks, measureLen, resolveStates } from './score-model.mjs';
+import { ctlXml } from './score-xml-ctl.mjs';
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const TYPE = { 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th', 32: '32nd', 64: '64th' };
 const CLEF = { g: ['G', 2], f: ['F', 4], c: ['C', 3], t: ['C', 4], p: ['percussion', 2] };
@@ -30,6 +31,7 @@ export function* scoreToXml(hdr, staves, measures, opts = {}) {
         let pos = 0;
         const vnum = vi + 1;
         for (const e of voice) {
+          if (e.k === 'o') { if (e.t === 'pbend' || e.u === 1) x += ctlXml(e); continue; }
           if (e.k === 'x') { if (e.txt && !e.hid) x += `<direction placement="${e.pos === 'b' ? 'below' : 'above'}"><direction-type><words>${esc(e.txt)}</words></direction-type></direction>\n`; continue; }
           if (e.dyn && DYN.has(e.dyn)) x += `<direction placement="below"><direction-type><dynamics><${e.dyn}/></dynamics></direction-type></direction>\n`;
           const dur = evTicks(e), type = TYPE[e.d] || 'quarter';

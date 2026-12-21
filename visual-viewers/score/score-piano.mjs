@@ -1,6 +1,6 @@
 // On-screen piano and alternative note entry for the score editor: piano keys (mouse, touch, computer keyboard), Web MIDI input with
 // step or timed recording, note-name typing, drum pads and a guitar fret board. No dependency on the engraver. MIT.
-import { TPQ, splitLength, spellMidi, WHOLE } from './score-model.mjs?v=218';
+import { TPQ, splitLength, spellMidi, WHOLE } from './score-model.mjs?v=219';
 
 const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'];
 export const midiName = n => NAMES[n % 12] + (Math.floor(n / 12) - 1);

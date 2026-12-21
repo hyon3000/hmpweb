@@ -1,6 +1,6 @@
 // Panel UI for staves (add / delete / group / show-hide) and hidden objects. MIT.
 // ctx: { dlg, getEd, run, say, call, schedule, clefs:[[id,name]...], gm:[names] }
-import { addStaffAt, deleteStaffAt, countStaffNotes, groupNames, setStaffShown, hideEvents } from './score-staves.mjs?v=218';
+import { addStaffAt, deleteStaffAt, countStaffNotes, groupNames, setStaffShown, hideEvents } from './score-staves.mjs?v=219';
 
 export function mountStaffTools(ctx) {
   const { dlg, getEd, run, say, call, schedule } = ctx;

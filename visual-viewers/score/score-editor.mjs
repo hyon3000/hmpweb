@@ -1,9 +1,10 @@
 // Score editing operations (no DOM): cursor, selection, entry, generic event/property editing, spans, voices, measures, staves,
 // clipboard and bounded undo/redo that works on any kind of data. Works on a ScoreStore, so scores of any size can be edited
 // (only the measures around the cursor and the ones the user changed are held in memory). MIT.
-import { STEPS, parsePitch, pitchStr, midiOf, diaOf, evTicks, voiceTicks, capacity, keyAlters, newMeasure, defaultStaff, cloneJSON, emptyScore, spellMidi, splitLength, measureLen, resolveStates, KINDS, ARTICS, HEADS, TPQ, WHOLE, beatTicks } from './score-model.mjs?v=218';
-import { ScoreStore, kfPos, nres } from './score-store.mjs?v=218';
+import { STEPS, parsePitch, pitchStr, midiOf, diaOf, evTicks, voiceTicks, capacity, keyAlters, newMeasure, defaultStaff, cloneJSON, emptyScore, spellMidi, splitLength, measureLen, resolveStates, KINDS, ARTICS, HEADS, TPQ, WHOLE, beatTicks } from './score-model.mjs?v=219';
+import { ScoreStore, kfPos, nres } from './score-store.mjs?v=219';
 import { installAccEdit } from './score-editor-acc.mjs';
+import { installCtlEdit } from './score-editor-ctl.mjs';
 import { semisOf, centsOf, pitchWith, needsQa } from './score-accidentals.mjs';
 
 export const MAX_EDIT_MEASURES = Infinity;       // kept for older callers: there is no size limit any more
@@ -382,3 +383,4 @@ export class ScoreEditor {
 }
 export { nres };
 installAccEdit(ScoreEditor);
+installCtlEdit(ScoreEditor);

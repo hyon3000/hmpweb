@@ -1,17 +1,18 @@
 // HMP score editor panel (non-modal, docked like the audio editor). MIT.
 // Editing works on any score size: the file stays read-only, edits live in a sparse overlay (score-store.mjs) and Save streams a new file.
-import { BLOCK, CLEFS, normalizeScore, resolveStates, emptyScore, midiOf, parsePitch, STEPS, KINDS, HEADS, DYNAMICS, cloneJSON, evTicks, keyAlters } from './score-model.mjs?v=218';
-import { ScoreEditor } from './score-editor.mjs?v=218';
-import { ScoreStore } from './score-store.mjs?v=218';
-import { openForm, renderInspector, SCORE_FIELDS, PAGE_FIELDS, STAFF_FIELDS, MEASURE_FIELDS, ART_GROUPS, ART_NAMES, GM, CLEF_IDS, clefName, setPath, getPath } from './score-dialogs.mjs?v=218';
-import { mountPiano } from './score-piano.mjs?v=218';
-import * as MIDI from './score-midi.mjs?v=218';
-import { createPlayback } from './score-play.mjs?v=218';
-import { startViewHost, MSG_INPAGE } from './score-view-host.mjs?v=218';
-import { mountStaffTools } from './score-staves-ui.mjs?v=218';
+import { BLOCK, CLEFS, normalizeScore, resolveStates, emptyScore, midiOf, parsePitch, STEPS, KINDS, HEADS, DYNAMICS, cloneJSON, evTicks, keyAlters } from './score-model.mjs?v=219';
+import { ScoreEditor } from './score-editor.mjs?v=219';
+import { ScoreStore } from './score-store.mjs?v=219';
+import { openForm, renderInspector, SCORE_FIELDS, PAGE_FIELDS, STAFF_FIELDS, MEASURE_FIELDS, ART_GROUPS, ART_NAMES, GM, CLEF_IDS, clefName, setPath, getPath } from './score-dialogs.mjs?v=219';
+import { mountPiano } from './score-piano.mjs?v=219';
+import * as MIDI from './score-midi.mjs?v=219';
+import { createPlayback } from './score-play.mjs?v=219';
+import { startViewHost, MSG_INPAGE } from './score-view-host.mjs?v=219';
+import { mountStaffTools } from './score-staves-ui.mjs?v=219';
 import { mountAccPalette } from './score-panel-acc.mjs';
+import { mountControlsUi } from './score-panel-ctl.mjs';
 import { scoreToXml } from './score-xml.mjs';
-import { CONVERT_EXT, convertToHmpscore } from './score-convert.mjs?v=218';
+import { CONVERT_EXT, convertToHmpscore } from './score-convert.mjs?v=219';
 
 const FONT_URL = new URL('../../assets/fonts/Bravura.woff2', import.meta.url).href;
 const KEYS = ['C♭ (7♭)', 'G♭ (6♭)', 'D♭ (5♭)', 'A♭ (4♭)', 'E♭ (3♭)', 'B♭ (2♭)', 'F (1♭)', 'C (none)', 'G (1♯)', 'D (2♯)', 'A (3♯)', 'E (4♯)', 'B (5♯)', 'F♯ (6♯)', 'C♯ (7♯)'];
@@ -40,7 +41,7 @@ export function mountPanel(dlg) {
   dlg.innerHTML = `<div class="se-bar"><h2 id="se-title">Score editor</h2>
 <button id="se-new">New</button><button id="se-open">Open score…</button><button id="se-midi-in">Import MIDI…</button><input id="se-file" type="file" hidden accept=".hmpscore,.mid,.midi,.kar,.nwc,.nwctxt,.mxl,.musicxml,.mscx,.mscz,.gp,.gp3,.gp4,.gp5,.gpx,.musx">
 <button id="se-save">Save score…</button><select id="se-export" aria-label="Export"><option value="">Export…</option><option value="mid">MIDI file (.mid)</option><option value="xml">MusicXML (.musicxml)</option><option value="png">This page as PNG</option><option value="svg">This page as SVG</option></select>
-<button id="se-info" title="Title, composer and other details">Score info…</button><button id="se-page" title="Paper, margins, fonts, parts">Page setup…</button><button id="se-mixer" title="Volume, pan and sound of each staff">Mixer…</button><button id="se-standBtn" title="Full-screen page view for playing from the screen">Music stand</button><button id="se-pianoBtn" title="Play notes in with a piano, MIDI keyboard, drums or guitar frets">Piano…</button><button id="se-inspBtn" class="on" title="Show or hide the properties panel">Properties</button><button id="se-close">Close</button></div>
+<button id="se-info" title="Title, composer and other details">Score info…</button><button id="se-dyn" title="How loud p, mf, f ... play">Dynamics…</button><button id="se-page" title="Paper, margins, fonts, parts">Page setup…</button><button id="se-mixer" title="Volume, pan and sound of each staff">Mixer…</button><button id="se-standBtn" title="Full-screen page view for playing from the screen">Music stand</button><button id="se-pianoBtn" title="Play notes in with a piano, MIDI keyboard, drums or guitar frets">Piano…</button><button id="se-inspBtn" class="on" title="Show or hide the properties panel">Properties</button><button id="se-close">Close</button></div>
 <div class="se-bar" role="toolbar" aria-label="Editing"><button id="se-undo" disabled>Undo</button><button id="se-redo" disabled>Redo</button><button id="se-del" disabled title="Delete the selected objects">Delete</button>
 <button id="se-play">Play</button><button id="se-pause" disabled>Pause</button><button id="se-stop">Stop</button>
 <span class="se-dim">Note</span>${DUR.map(([d, n, k]) => `<button data-dur="${d}" title="${n} (key ${k})">${n}</button>`).join('')}
@@ -53,7 +54,7 @@ export function mountPanel(dlg) {
 <label class="se-dim"><input id="se-click" type="checkbox"> Click adds notes</label><label class="se-dim" title="Draw notes with a pen or finger; resting your palm is ignored"><input id="se-pen" type="checkbox"> Pen draws notes</label></div>
 <style>#dlg-score-editor button.armed{background:#b8860b;color:#fff;box-shadow:inset 0 0 0 2px #ffd54a}</style><p class="se-dim" id="se-arm-hint" role="status" hidden style="margin:2px 8px;color:#ffd54a"></p>
 <div class="se-bar" id="se-stv" role="toolbar" aria-label="Staves and hidden objects"></div>
-<div class="se-bar se-tabs" role="tablist" aria-label="Palettes">${[['marks', 'Marks'], ['dyn', 'Loudness and tempo'], ['words', 'Words and symbols'], ['lines', 'Lines'], ['measure', 'Measure'], ['staff', 'Staff and voices'], ['edit', 'Edit']].map(([k, n]) => `<button role="tab" data-tab="${k}">${n}</button>`).join('')}</div>
+<div class="se-bar se-tabs" role="tablist" aria-label="Palettes">${[['marks', 'Marks'], ['dyn', 'Loudness and tempo'], ['words', 'Words and symbols'], ['lines', 'Lines'], ['measure', 'Measure'], ['staff', 'Staff and voices'], ['controls', 'Controls'], ['edit', 'Edit']].map(([k, n]) => `<button role="tab" data-tab="${k}">${n}</button>`).join('')}</div>
 <div class="se-bar se-pal" id="se-pal" hidden></div>
 <div class="se-main"><div class="se-wrap" id="se-wrap"><div class="se-band" id="se-band" hidden></div></div><input class="se-scroll" id="se-scroll" type="range" min="0" max="0" value="0" aria-label="Scroll through the score"><aside class="se-insp" id="se-insp" aria-label="Properties"></aside></div>
 <div class="se-piano" id="se-piano" hidden></div>
@@ -123,7 +124,7 @@ export function mountPanel(dlg) {
   // Closing the panel forgets the document completely, so the next open (a different file) starts from a clean state and the
   // old score can never be sent to the new view by a late onOpen.
   function resetDoc() { ed = null; srcFile = null; count = 0; top = 0; title = 'score'; view = { next: 0, prev: 0, last: 0 }; hits = { events: [], measures: [], systems: [] }; fresh = true; sentIds = new Set(); sentRev = -1; playM = null; rseq++; $('se-title').textContent = 'Score editor'; try { syncUi(); } catch { /* panel is closing */ } }
-  function hookEd() { ed.onChange = () => { syncUi(); schedule(); }; }
+  function hookEd() { ed.onChange = () => { syncUi(); schedule(); }; ed.onHairpin = ctl.askHairpin; ctl.attach(); }
   let opening = 0;
   async function openFile(file) { opening++; try { return await openFile1(file); } finally { opening--; } }
   async function openFile1(file) {
@@ -147,7 +148,7 @@ export function mountPanel(dlg) {
     try { say('Turning the MIDI file into notes…'); const r = MIDI.midiToScore(new Uint8Array(await file.arrayBuffer()), file.name); await startView(); await setModel(normalizeScore(r), file.name.replace(/\.[^.]*$/, ''), { msg: 'Imported ' + file.name + '. ' + (r.note || '') }); }
     catch (e) { say(e.empty ? 'That MIDI file has no notes to show.' : 'That MIDI file could not be turned into a score.'); }
   }
-  function newScore() { startView().then(() => setModel(emptyScore(), 'Untitled', { msg: 'New score. Click on the staff and type notes.' })); }
+  function newScore() { startView().then(() => setModel((() => { const s = emptyScore(); s.hdr.bars = 'manual'; return s; })(), 'Untitled', { msg: 'New score. Click on the staff and type notes. Bar lines are drawn by you: open the Controls tab to place them.' })); }
   async function confirmClose() { if (ed?.dirty && !confirm('This score has changes that are not saved. Close it anyway?')) return false; return true; }
   // ------------------------------------------------------------ playback + export
   const readRange = (a, b) => call('range', { from: a, to: b }).then(r => r.measures);
@@ -223,7 +224,9 @@ export function mountPanel(dlg) {
   const sel2 = (label, opts, fn) => { const l = document.createElement('label'); l.className = 'se-dim'; l.append(label + ' '); const s = document.createElement('select'); for (const [v, n] of opts) { const o = document.createElement('option'); o.value = v; o.textContent = n; s.append(o); } s.onchange = () => { if (s.value !== '') fn(s.value); s.value = ''; canvas?.focus(); }; l.append(s); return l; };
   const needSel = () => { if (ed.sel.size) return true; say('Select some notes first: drag a box around them, or click one.'); return false; };
   async function ask(title, fields, values = {}) { const r = await openForm(dlg, { title, fields, values }); return r; }
+  const ctl = mountControlsUi({ dlg, $, wrap, ed: () => ed, hits: () => hits, sp: () => sp, canvas: () => canvas, run, say, schedule: () => schedule(), fontUrl: FONT_URL, previewVel: v => globalThis.hmpMidiBridge?.previewNote(72, ed?.staves[ed.cur.s]?.prog || 0, 450, v, ed?.staves[ed.cur.s]?.ch) });
   const PALETTES = {
+    controls: p => ctl.palette(p),
     marks: p => {
       for (const [g, list] of ART_GROUPS) { const d = document.createElement('details'); const s = document.createElement('summary'); s.textContent = g; d.append(s); for (const a of list) d.append(btn(ART_NAMES[a] || a, () => { if (needSel()) run(() => ed.toggleArt(a)); })); p.append(d); }
       p.append(sel2('Notehead', HEADS.map(h => [h, h]), v => { if (needSel()) run(() => ed.setHead(v)); }), sel2('Grace note', GRACES.map(([v, n]) => [v, n]), v => { if (needSel()) run(() => ed.patchSel({ gr: 1, gt: v })); }), btn('Not grace', () => { if (needSel()) run(() => ed.patchSel({ gr: undefined, gt: undefined })); }),
@@ -233,6 +236,7 @@ export function mountPanel(dlg) {
     dyn: p => {
       for (const d of ALL_DYN) p.append(btn(d, () => run(() => { if (ed.sel.size) ed.setDynamic(d); else ed.insertKind('dyn', { v: d }); }), 'Loudness ' + d + ' (on the selected notes, or at the cursor)'));
       p.append(btn('No loudness', () => { if (needSel()) run(() => ed.setDynamic('')); }), btn('Crescendo', () => { if (needSel()) run(() => ed.addSpan('hairpin', { dir: '<' })); }), btn('Diminuendo', () => { if (needSel()) run(() => ed.addSpan('hairpin', { dir: '>' })); }));
+      ctl.dynExtras(p);
       p.append(sel2('Tempo mark', TEMPI.map(([n, b]) => [b, n + ' (' + b + ')']), v => run(() => ed.insertKind('tempo', { bpm: +v, txt: TEMPI.find(t => t[1] === +v)[0] }))), btn('Tempo…', async () => { const r = await ask('Tempo change', [{ k: 'bpm', l: 'Beats per minute', t: 'number', min: 10, max: 500 }, { k: 'txt', l: 'Words (optional)' }, { k: 'var', l: 'Gradual change', t: 'select', opts: [['', 'None'], ['rit', 'Slow down (rit.)'], ['accel', 'Speed up (accel.)'], ['a-tempo', 'Back to tempo'], ['fermata-delay', 'Pause']] }], { bpm: ed.state(ed.cur.m).tmp }); if (r) { const o = {}; for (const k in r) if (r[k] !== undefined) o[k] = r[k]; run(() => ed.insertKind('tempo', o)); } }));
     },
     words: p => {
@@ -518,7 +522,7 @@ export function mountPanel(dlg) {
   $('se-save').onclick = () => void saveScore(); $('se-play').onclick = () => void play(); $('se-pause').onclick = () => pb.pause(); $('se-stop').onclick = () => pb.stop(); $('se-standBtn').onclick = () => void openStandFromPanel();
   $('se-export').onchange = e => { const v = e.target.value; e.target.value = ''; if (v) void doExport(v); };
   stv = mountStaffTools({ dlg, getEd: () => ed, run, say, call, schedule, clefs: CLEF_IDS.map(c => [c, clefName(c)]), gm: GM });
-  $('se-info').onclick = infoDialog; $('se-page').onclick = pageDialog; $('se-mixer').onclick = mixerDialog; $('se-pianoBtn').onclick = togglePiano;
+  $('se-info').onclick = infoDialog; $('se-dyn').onclick = () => ctl.dynamicsDialog(); $('se-page').onclick = pageDialog; $('se-mixer').onclick = mixerDialog; $('se-pianoBtn').onclick = togglePiano;
   $('se-inspBtn').onclick = () => { const a = $('se-insp'); a.hidden = !a.hidden; $('se-inspBtn').classList.toggle('on', !a.hidden); syncUi(); schedule(); };
   $('se-del').onclick = () => { run(() => ed.deleteSelection()); canvas?.focus(); };
   $('se-undo').onclick = () => { run(() => ed.undo()); canvas?.focus(); }; $('se-redo').onclick = () => { run(() => ed.redo()); canvas?.focus(); };
@@ -540,7 +544,7 @@ export function mountPanel(dlg) {
   async function openStandFromPanel() {
     if (standApi) return;
     try {
-      const { openStand } = await import('./score-stand.mjs?v=218');
+      const { openStand } = await import('./score-stand.mjs?v=219');
       const items = []; if (ed) { await pushChanges(); items.push({ name: title + '.hmpscore', file: srcFile || null, size: srcFile ? srcFile.size : 0, overlay: ed.store.describe(new Set()) }); }
       standApi = await openStand({ items, onClose: () => { standApi = null; if (host?.mode === 'page') { host.claim(); void api.onOpen(); } } });
     } catch (e) { console.warn('[score] stand', e); say('The music stand could not be opened. Try again.'); }

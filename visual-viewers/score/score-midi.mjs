@@ -7,9 +7,10 @@
 //   scoreToMidi(staves, measures, opts)         whole array in memory -> Uint8Array (kept for the editor)
 //   scoreToMidiBlob({staves, hdr, count, read, from, to, opts})   async, block reader -> { blob, index, seconds, measures }
 // Also here: noteList (round trip checks), playOrder (lazy repeat / jump order), locate (seconds -> measure).
-import { TPQ, WHOLE, BLOCK, parsePitch, midiOf, evTicks, playTicks, measureLen, resolveStates, expandJumps, keyAlters, clefInfo, ottavaSemis, staffInit, DYN_VEL } from './score-model.mjs?v=218';
+import { TPQ, WHOLE, BLOCK, parsePitch, midiOf, evTicks, playTicks, measureLen, resolveStates, expandJumps, keyAlters, clefInfo, ottavaSemis, staffInit, DYN_VEL } from './score-model.mjs?v=219';
 import { installMicro } from './score-midi-micro.mjs';
-export { parseMidi, midiToScore } from './score-midi-import.mjs?v=218';
+import { userPlayback, tempoSteps, usPerQuarter, bendRaw, bendTargetRaw, bendStream, bendBytes, rpnRange } from './score-controls.mjs?v=219';
+export { parseMidi, midiToScore } from './score-midi-import.mjs?v=219';
 
 const vlq = n => { const b = [n & 127]; while ((n >>= 7)) b.unshift((n & 127) | 128); return b; };
 const u32 = n => [n >>> 24 & 255, n >>> 16 & 255, n >>> 8 & 255, n & 255];
@@ -71,7 +72,7 @@ export class MidiExporter {
     });
   }
   rand() { this.rng = (this.rng * 1103515245 + 12345) & 0x7fffffff; return this.rng / 0x7fffffff * 2 - 1; }
-  velTable(s) { const dv = this.S[s].dv; return n => dv ? dv[DYN_ORDER.indexOf(n)] ?? DYN_VEL[n] : DYN_VEL[n]; }
+  velTable(s) { const dv = this.S[s].dv, hd = this.hdr.dyn; return n => dv ? dv[DYN_ORDER.indexOf(n)] ?? (hd && hd[n]) ?? DYN_VEL[n] : (hd && hd[n]) ?? DYN_VEL[n]; }
   keyframeSeed(m) { // a keyframe measure carries the running state at its start
     if (m.ps) for (const k in m.ps) if (this.S[k]) Object.assign(this.S[k].ps, m.ps[k]);
     if (m.dy) for (const k in m.dy) if (this.S[k]) { const v = this.velTable(+k)(m.dy[k]); if (v) this.S[k].v = v; }
@@ -224,7 +225,12 @@ export class MidiExporter {
     const ps = pos;
     switch (t) {
       case 'dyn': if (e.v) setDyn(e.v); if (e.vel) { S.v = e.vel; S.ramp = null; } break;
-      case 'hairpin': { const dir = e.dir; if (dir === '<' || dir === '>') { const v0 = this.velAt(s, T + ps), v1 = e.to ? (this.velTable(s)(e.to) ?? v0) : clamp(v0 + (dir === '<' ? 28 : -28), 20, 127); const l = e.len > 0 ? e.len : len - ps; S.ramp = { t0: T + ps, t1: T + ps + l, v0, v1 }; S.v = v0; } break; }
+      case 'hairpin': { const dir = e.dir; if (dir === '<' || dir === '>') { const v0 = e.v0 > 0 ? e.v0 : this.velAt(s, T + ps), v1 = e.v1 > 0 ? e.v1 : e.to ? (this.velTable(s)(e.to) ?? v0) : clamp(v0 + (dir === '<' ? 28 : -28), 20, 127); const l = e.len > 0 ? e.len : len - ps; S.ramp = { t0: T + ps, t1: T + ps + l, v0, v1 }; S.v = v0; } break; }
+      case 'time': if (e.ts && e.u === 1 && !this.dry) { this.cond.add(T + ps, PRIO.ctl, meta(0x58, [e.ts[0] & 255, Math.round(Math.log2(e.ts[1])), 24, 8])); this.lastTs = e.ts.slice(); } break;
+      case 'key': if (e.u === 1 && !e.ka && !this.dry) { this.cond.add(T + ps, PRIO.ctl, meta(0x59, [(e.ks | 0) & 255, 0])); this.lastKs = e.ks | 0; } break;
+      case 'pbend': { // user pitch bend: always on the staff's OWN channel (quarter-tone notes use their own pooled channels and are not affected)
+        const want = e.rng || 2; if (want !== (S.bendRng || 2)) { for (const b of rpnRange(ch, want)) emit(ps, PRIO.ctl, b); S.bendRng = want; }
+        const bpm = tl[tl.length - 1].bpm || 120; for (const [dt, raw] of bendStream(e, bpm)) emit(ps + dt, PRIO.ctl, bendBytes(ch, raw)); break; }
       case 'ottava': S.ott.push({ from: T + ps, to: e.len > 0 ? T + ps + e.len : Infinity, n: e.n, open: !(e.len > 0) }); break;
       case 'end': if (e.of === 'ottava') { for (let k = S.ott.length - 1; k >= 0; k--) if (S.ott[k].open) { S.ott[k].to = T + ps; S.ott[k].open = false; break; } } break;
       case 'pedalpt': { const dn = e.s === 'down', up = e.s === 'up'; if (up || e.s === 'change') emit(ps, PRIO.ctl, [0xB0 | ch, 64, 0]); if (dn || e.s === 'change') emit(e.s === 'change' ? ps + 1 : ps, PRIO.ctl, [0xB0 | ch, 64, 127]); S.pedal = up ? 0 : 1; break; }
@@ -239,7 +245,7 @@ export class MidiExporter {
       case 'sysex': { const hex = String(e.hex || '').replace(/[^0-9a-fA-F]/g, ''); const b = []; for (let k = 0; k + 1 < hex.length; k += 2) b.push(parseInt(hex.substr(k, 2), 16)); if (b.length) { if (b[0] !== 0xF0) b.unshift(0xF0); const body = b.slice(1); if (body[body.length - 1] !== 0xF7) body.push(0xF7); emit(ps, PRIO.ctl, [0xF0, ...vlq(body.length), ...body]); } break; }
       case 'swing': if (e.r) S.swing = e.r; break;
       case 'tempo': {
-        if (s === 0 || true) { if (e.bpm > 0) { const entry = { t: ps, bpm: e.bpm }; if (e.len > 0 && /rit|accel/.test(e.var || '')) { const from = tl[tl.length - 1].bpm, n = Math.max(1, Math.ceil(e.len / 240)); for (let k = 1; k <= n; k++) tl.push({ t: ps + Math.round(e.len * k / n), bpm: from + (e.bpm - from) * k / n }); } else tl.push(entry); } }
+        if (s === 0 || true) { if (e.bpm > 0) { const entry = { t: ps, bpm: e.bpm }; if (e.to > 0 && e.len > 0) { for (const st of tempoSteps(e)) tl.push({ t: ps + st.t, bpm: st.bpm }); } else if (e.len > 0 && /rit|accel/.test(e.var || '')) { const from = tl[tl.length - 1].bpm, n = Math.max(1, Math.ceil(e.len / 240)); for (let k = 1; k <= n; k++) tl.push({ t: ps + Math.round(e.len * k / n), bpm: from + (e.bpm - from) * k / n }); } else tl.push(entry); } }
         break;
       }
       case 'fermata': { const nx = voice.slice(i + 1).find(x => x.k !== 'o' && x.k !== 'x' && !x.gr); if (nx) ferm.push({ t0: ps, t1: ps + evTicks(nx), f: e.hold || 2 }); break; }
@@ -289,7 +295,7 @@ export class MidiExporter {
       const bpm = at(t) / factor(t), abs = T + t;
       if (Math.abs(bpm - this.lastBpmEff) > 1e-9) {
         if (this.lastBpmEff) this.sec += (abs - this.lastTickT) * 60 / (this.lastBpmEff * TPQ); this.lastTickT = abs;
-        const us = Math.round(60e6 / bpm); cond.add(abs, PRIO.ctl - 0.5, meta(0x51, [us >> 16 & 255, us >> 8 & 255, us & 255])); this.lastBpmEff = bpm;
+        const us = usPerQuarter(bpm); cond.add(abs, PRIO.ctl - 0.5, meta(0x51, [us >> 16 & 255, us >> 8 & 255, us & 255])); this.lastBpmEff = bpm;
       }
     }
     if (!this.lastBpmEff) this.lastBpmEff = at(0);
@@ -309,10 +315,12 @@ installMicro(MidiExporter);
 // ---------- in-memory export (editor, tests). measures: array (already limited), staves, opts {repeats:false, title, fermata, text}
 export function scoreToMidi(staves, measures, opts = {}) {
   const sts = resolveStates(measures, staves);
-  const order = opts.repeats === false ? measures.map((_, i) => i) : expandJumps(measures, 200000);
+  const up = opts.repeats === false ? null : userPlayback(measures, opts.hdr || {}, opts);
+  if (up) { measures = up.pm; sts.length = 0; sts.push(...resolveStates(measures, staves)); }
+  const order = opts.repeats === false ? measures.map((_, i) => i) : up ? up.order : expandJumps(measures, 200000);
   const ex = new MidiExporter(staves, opts.hdr || {}, { ...opts, raw: true });
   if (measures.length && measures[0].kf) ex.keyframeSeed(measures[0]);
-  for (const mi of order) ex.measure(measures[mi], sts[mi], mi);
+  for (const mi of order) ex.measure(measures[mi], sts[mi], up ? up.orig[mi] : mi);
   const r = ex.finish(), out = new Uint8Array(r.size); let o = 0;
   for (const p of r.parts) { if (p instanceof Uint8Array) { out.set(p, o); o += p.length; } else throw new Error('blob in sync export: too large; use scoreToMidiBlob'); }
   out.mtRounded = ex.mtRounded | 0;
@@ -366,6 +374,11 @@ export async function scoreToMidiBlob({ staves, hdr = {}, count, read, from = 0,
     for (let i = kf; i < from; i++) { const [m, st] = await get(i); ex.measure(m, st, i); }
     ex.dry = false; ex.resetOutput();
   } else if (count) { const [m0] = await get(0); if (m0.kf) ex.keyframeSeed(m0); }
+  // user repeats / voltas / D.C. / D.S. at time positions (score header flag ctl:1): needs the whole score, so only for scores that fit comfortably in memory
+  let up = null;
+  if (opts.repeats !== false && hdr.ctl && count <= 4096) { const all = []; for (let a = 0; a < count; a += BLOCK) all.push(...await read(a, Math.min(count, a + BLOCK))); up = userPlayback(all, hdr, opts); if (up) { up.sts = resolveStates(up.pm, staves); } }
+  if (up && from > 0) { const k = up.order.findIndex(j => up.orig[j] === from); if (k > 0) up.order = up.order.slice(k); }
+  if (up) { const o = []; for (const j of up.order) o.push(j); const n = o.length; let cnt = 0; for (const j of o) { ex.measure(up.pm[j], up.sts[j], up.orig[j]); if (++cnt >= (opts.maxMeasures || Infinity) || opts.signal?.aborted) break; } void n; const r = ex.finish(); return { blob: new Blob(r.parts, { type: 'audio/midi' }), size: r.size, index: r.index, seconds: r.seconds, measures: r.measures, mtRounded: r.mtRounded, plan: up.errors, full: true }; }
   const order = opts.repeats === false ? (async function* () { for (let i = from; i <= last; i++) yield i; })() : playOrder(from, last, async i => measureMeta((await get(i))[0]), { jumps: from === 0 });
   const cap = opts.maxMeasures || Infinity; let n = 0;
   for await (const i of order) { const [m, st] = await get(i); ex.measure(m, st, i); if (++n >= cap) break; if (opts.signal?.aborted) break; }

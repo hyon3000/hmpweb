@@ -174,6 +174,7 @@ export const spansMixin = {
           if (e.to && endsHere) { const w = this.tw(g, e.to, sp * 1.7, { style: 'italic bold' }); xb = Math.max(xa + sp, x1 - w - 0.4 * sp); this.drawDyn(g, xb + 0.4 * sp, y + 0.8 * sp, e.to); }
           if (e.niente && !open) { g.beginPath(); g.arc(xb + 0.5 * sp, y, 0.35 * sp, 0, 7); g.stroke(); }
           this.hairpinShape(g, xa, xb, y, open, hh);
+          if (e.lv && e.v0 && startsHere) this.levelsLabel(g, xa, y + (open ? 2.4 : 2.6) * sp, e);
           break;
         }
         case 'trill': {

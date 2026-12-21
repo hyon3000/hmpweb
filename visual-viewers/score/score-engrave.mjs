@@ -6,6 +6,8 @@ import { qaOf, accGlyph, accWidth, isMtEvent, isMicro } from './score-accidental
 import { WHOLE, TPQ, STEPS, parsePitch, midiOf, diaOf, keyAlters, evTicks, measureLen, beatTicks, clefInfo, spellMidi } from './score-model.mjs';
 import { GL, FLAG, cp, HEAD_W, headCode } from './score-glyphs.mjs';
 import { marksMixin } from './score-engrave-marks.mjs';
+import { keyMarkWidth } from './score-controls.mjs?v=219';
+import { ctlMixin } from './score-engrave-ctl.mjs';
 import { spansMixin } from './score-engrave-spans.mjs';
 import { pageMixin } from './score-engrave-page.mjs';
 export { HEAD_W };
@@ -85,7 +87,7 @@ export class Engraver {
     this.hdr = {}; this.staves = []; this.concert = false; this.mmr = true; this.total = 0; this.pickOffset = 0;
   }
   // Score-wide context (header + staff records); the worker calls this whenever the source changes.
-  setScore(hdr, staves, o = {}) { this.hdr = hdr || {}; this.staves = staves || []; this.concert = !!(o.concert ?? this.hdr.concert); this.mmr = o.mmr !== false && !(this.hdr.page && this.hdr.page.mmr === 0); this.total = o.total || 0; this.pickOffset = o.pickOffset || 0; }
+  setScore(hdr, staves, o = {}) { this.hdr = hdr || {}; this.staves = staves || []; this.concert = !!(o.concert ?? this.hdr.concert); this.mmr = o.mmr !== false && !(this.hdr.page && this.hdr.page.mmr === 0); this.total = o.total || 0; this.pickOffset = o.pickOffset || 0; this.manual = this.hdr.bars === 'manual'; }
   setInvert(on) { this.ink = on ? '#e8e8e8' : '#111'; this.paper = on ? '#141414' : '#fff'; }
   // ------------------------------------------------------------- glyph helper
   glyph(g, code, x, y, scale = 1, color) {
@@ -114,7 +116,7 @@ export class Engraver {
     const on = new Map();
     const items = staves.map(() => []);
     const need = t => { let x = on.get(t); if (!x) on.set(t, x = { lead: 0, lyr: 0, trail: 0, solid: false }); return x; };
-    const info = staves.map(() => ({}));
+    const info = staves.map(() => ({})), accAll = [];
     for (let s = 0; s < staves.length; s++) {
       const staff = staves[s], sv = m.v[s] || [[]], flat = [];
       const clef0 = st.clefs[s], kind = staffKind(staff, clef0);
@@ -136,12 +138,13 @@ export class Engraver {
       }
       const pri = it => (it.e.k === 'o' && (it.e.t === 'clef' || it.e.t === 'key' || it.e.t === 'time')) ? 0 : 1;
       flat.sort((a, b) => a.t - b.t || pri(a) - pri(b) || a.v - b.v || a.i - b.i);
-      let clef = clef0; const state = new Map();
-      const ptied = o.tieIn || null;
+      let clef = clef0; const state = new Map(this.manual && o.accIn && o.accIn[s] && !st.ksChanged ? o.accIn[s] : []);   // manual bars: accidentals last until the next user barline or key change
+      const ptied = o.tieIn || null; accAll[s] = state;
       for (const it of flat) {
         const e = it.e; it.acc = null; it.clef = clef;
         if (e.k === 'o' && e.t === 'clef' && e.c) { clef = e.c; it.clef = clef; }
-        if (e.k === 'o' && e.t === 'key') { kalt = e.ka || keyAlters(e.ks || 0); state.clear(); }
+        if (e.k === 'o' && e.t === 'key') { it.pk = kalt; kalt = e.ka || keyAlters(e.ks || 0); state.clear(); }
+        if (this.manual && e.k === 'o' && e.t === 'bar' && e.u === 1 && e.style !== 'none') state.clear();
         if (e.k === 'n' || e.k === 'c') {
           const strs = e.k === 'n' ? [e.p] : e.p; let pps = strs.map(parsePitch);
           if (this.concert && staff.tw) pps = pps.map(p => transposeP(p, staff.tw));
@@ -168,10 +171,10 @@ export class Engraver {
         if (e.k === 'x' && e.txt) ox.lyr = Math.max(ox.lyr, Math.min(e.txt.length, 12) * 0.5 * sp + 0.6 * sp);
         if (e.k === 'o') {
           if (e.t === 'clef') ox.lead = Math.max(ox.lead, 2.6 * sp);
-          else if (e.t === 'key') ox.lead = Math.max(ox.lead, ((e.ka ? 3 : Math.abs(e.ks || 0)) * 1.1 + 1) * sp);
-          else if (e.t === 'time') ox.lead = Math.max(ox.lead, 3 * sp);
+          else if (e.t === 'key') ox.lead = Math.max(ox.lead, e.u ? (keyMarkWidth(e, it.pk) + 0.5) * sp : ((e.ka ? 3 : Math.abs(e.ks || 0)) * 1.1 + 1) * sp);
+          else if (e.t === 'time') ox.lead = Math.max(ox.lead, e.u ? (e.tsa ? 3 + 1.8 * e.tsa.length : 3.4) * sp : 3 * sp);
           else if (e.t === 'chord' && (e.s || e.r)) ox.lyr = Math.max(ox.lyr, ((e.s || e.r + (e.q || '')).length * 0.8 + 0.8) * sp);
-          else if (e.t === 'bar') ox.lead = Math.max(ox.lead, 0.8 * sp);
+          else if (e.t === 'bar') ox.lead = Math.max(ox.lead, e.u ? (e.style === 'repstart' || e.style === 'repboth' ? 3.2 : e.style === 'repend' || e.style === 'double' || e.style === 'final' ? 2.2 : 1.2) * sp : 0.8 * sp);
         } else if (!it.mark && !it.after) ox.solid = true;
         if (info[s].kind === 'tab' && (e.k === 'n' || e.k === 'c')) { it.tab = this.tabOf(staff, e, it.pp); const w = Math.max(...it.tab.map(q => String(q.fret).length)); ox.lyr = Math.max(ox.lyr, (w * 0.8 + 0.8) * sp); }
         items[s].push(it);
@@ -192,7 +195,7 @@ export class Engraver {
     const kcount = (this.keyShown(st) ? Math.max(...st.clefs.map((c, s) => keyEntries(c, st.ks + this.ksShift(this.staves[s]), st.ka).length)) : 0);
     const ncount = st.ksChanged && st.prevKs !== undefined ? Math.max(...st.clefs.map((c, s) => naturalEntries(c, st.prevKs + this.ksShift(this.staves[s]), st.prevKa, st.ks + this.ksShift(this.staves[s]), st.ka).length)) : 0;
     const pre = (st.ksChanged ? ((kcount + ncount) * 1.1 + 1) * sp : 0) + (st.tsChanged ? this.timeWidth(st) : 0) + (st.clefChanged.some(Boolean) ? 2.6 * sp : 0);
-    const P = { m, st, len, beat, onsets, posOf, content, pre, natural: pre + content + 1.2 * sp, items, info, hidden: false, mmr: 0, keyW: st.ksChanged ? ((kcount + ncount) * 1.1 + 1.4) * sp : 0 };
+    const P = { accOut: this.manual ? accAll : null, m, st, len, beat, onsets, posOf, content, pre, natural: pre + content + 1.2 * sp, items, info, hidden: false, mmr: 0, keyW: st.ksChanged ? ((kcount + ncount) * 1.1 + 1.4) * sp : 0 };
     return P;
   }
   keyShown(st) { return !st.kd; }
@@ -220,7 +223,7 @@ export class Engraver {
       if (i >= off) {
         let tieIn = null;
         if (prevM) { tieIn = new Set(); prevM.v.forEach((sv, s) => sv.forEach((voice, vi) => { for (let k = voice.length - 1; k >= 0; k--) { const e = voice[k]; if (e.k === 'n' || e.k === 'c') { if (e.k === 'n' && e.tie) tieIn.add(vi + ':' + e.p); else if (e.k === 'c') e.p.forEach((p, q) => { if (e.tie || (e.nd && e.nd[q] && e.nd[q].tie)) tieIn.add(vi + ':' + p); }); break; } } })); }
-        const P = this.prepMeasure(m, sts[i], staves, { tieIn });
+        const P = this.prepMeasure(m, sts[i], staves, { tieIn, accIn: this.manual ? this._accIn(ms, sts, i, staves, preps) : null });
         P.slurIn = depth.map(a => a.slice()); P.prevM = prevM;
         if (this.mmr) {
           if (mmrLeft > 0 && !m.mmr && !hasNotes(m)) { P.hidden = true; mmrLeft--; }
@@ -400,7 +403,7 @@ export class Engraver {
       this.drawMeasureHead(g, C, mp, first);
       if (P.mmr) this.drawMMR(g, C, mp);
       else for (let s = 0; s < n; s++) if (vis[s]) this.drawStaffMeasure(g, C, P, s, tops[s], cx, sys.f, hm, opts, mp);
-      this.barlineAt(g, C, x0 + width, m.bar || this.endBar(m, staves), staves, false);
+      if (!this.manual) this.barlineAt(g, C, x0 + width, m.bar || this.endBar(m, staves), staves, false);
       mx += width;
     }
     if (sys.court && sys.b < preps.length) this.drawCourtesy(g, C, preps[sys.b], mx - sys.court);
@@ -476,7 +479,7 @@ export class Engraver {
   drawKey(g, entries, clef, x, top, staff) {
     const sp = this.sp; g.fillStyle = (staff && staff.color) || this.ink; let w = 0;
     for (const e of entries) {
-      const y = this.yOf(clef, top, e.dia), code = e.a === 0 ? GL.n : e.a === 1 ? GL['#'] : e.a === -1 ? GL.b : e.a === 2 ? GL.x : GL.bb;
+      const y = this.yOf(clef, top, e.dia), code = !Number.isInteger(e.a) ? accGlyph(Math.round(e.a * 2), GL) : e.a === 0 ? GL.n : e.a === 1 ? GL['#'] : e.a === -1 ? GL.b : e.a === 2 ? GL.x : GL.bb;
       if (this.font) this.glyph(g, code, x + w * sp, y); else this.text(g, e.a === 0 ? 'n' : e.a > 0 ? '#' : 'b', x + w * sp, y + sp * 0.5, sp * 2);
       w += accW(e.a);
     }
@@ -531,6 +534,7 @@ export class Engraver {
         case 'repend': line(x, thick); line(x - gap - thin - 0.1 * sp, thin); dots(x - gap - thin - 0.1 * sp - 0.9 * sp); break;
         case 'repboth': line(x + gap + thin, thin); line(x, thin); dots(x - 0.9 * sp); dots(x + gap + thin + 0.9 * sp); break;
         case 'double': line(x, thin); line(x - gap - thin, thin); break;
+        case 'repstart': line(x, thick); line(x + gap + thin, thin); dots(x + gap + thin + 0.9 * sp); break;
         case 'heavy': line(x, thick); break;
         case 'heavy-heavy': line(x, thick); line(x - gap - thick, thick); break;
         case 'dashed': for (let y = y0; y < y1; y += sp * 0.9) g.fillRect(Math.round(x - thin), y, thin, Math.min(sp * 0.5, y1 - y)); break;
@@ -837,7 +841,7 @@ function transposeP(p, tw) {
 }
 void spellMidi; void STEPS; void WHOLE;
 
-Object.assign(Engraver.prototype, marksMixin, spansMixin, pageMixin);
+Object.assign(Engraver.prototype, marksMixin, spansMixin, pageMixin, ctlMixin);
 
 // ------------------------------------------------------------- SVG recording context
 // Implements the small part of the canvas API that the engraver uses, producing an SVG string.

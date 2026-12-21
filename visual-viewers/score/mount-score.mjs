@@ -1,5 +1,5 @@
 // Router mount for score files (.hmpscore, .nwc, .nwctxt, MusicXML, ...): converts if needed, then opens the docked score editor.
-import { CONVERT_EXT, convertToHmpscore, baseName } from './score-convert.mjs?v=218';
+import { CONVERT_EXT, convertToHmpscore, baseName } from './score-convert.mjs?v=219';
 const box = (container, text) => {
   const wrap = document.createElement('div'); wrap.style.cssText = 'padding:24px;font:15px system-ui,sans-serif;color:#ccc;max-width:44em';
   const p = document.createElement('p'); p.textContent = text; wrap.append(p); container.append(wrap); return wrap;

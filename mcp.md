@@ -117,3 +117,6 @@ Anything that needs a browser's DOM, canvas, AudioContext or WebGL: rendering pa
    - "outside the allowed folders": set `HMP_MCP_ROOTS` (colon-separated on Linux/macOS, `;` on Windows) to the folder holding your files.
    - Outputs are refused when the file exists: choose a new name.
 6. **Optional:** the official inspector, which needs network access to download it: `npx @modelcontextprotocol/inspector node mcp-server.js`.
+
+## Score controls (mcp.js ops)
+`setTempo`, `setTimeSignature`, `setKeySignature`, `addBarline`, `addPitchBend`, `addVolta`, `addNavigation`, `setBarlineMode` (all undoable); `score-summary` now also returns `controls`, `barlines` and `dynamicsTable`.

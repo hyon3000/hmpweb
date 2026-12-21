@@ -82,3 +82,8 @@ No line depends on a later line, so a reader scans the file once, keeps one byte
 
 ## Other formats
 HMP exports Standard MIDI Files and MusicXML 3.1 (partwise). Other score formats (.nwc, .nwctxt, .mxl, .mscx, .mscz) are handled only by an optional converter module placed in `visual-viewers/vendor/score-convert/hmp-score-convert.mjs`, which must export `convert(bytes, fromExt)` returning an (async) iterable of `.hmpscore` text lines.
+
+## Controls, bar lines, voltas, navigation, dynamics (optional additions; older readers ignore them)
+- `hdr.bars`: `"manual"` draws only user bar lines (no automatic measure-end lines, repeat/volta marks from the measure, or measure numbers; accidentals reset at user bar lines). Absent = automatic (unchanged). `hdr.ctl`: 1 when user controls affect playback. `hdr.rj`: 1 = play repeats again on a D.C./D.S. jump pass. `hdr.dyn`: `{name: velocity}` overrides of the dynamic table (only differences are stored; staff `dv` tables still win).
+- User objects carry `u:1`. Kinds: `pbend` (`c` cents or `r` raw 0..16383, `rng` range semitones 1..48 via RPN 0, `tc`/`tr`+`len` glide); `tempo` (`bpm` in quarters, `base`/`bd` display unit, `to`+`len` ramp, `txt`); `time` (`ts`, `tsa` additive groups, `tsd` c|cut|none|add); `key` (`ks` fifths or `ka` quarter-tone halves per C D E F G A B, `cn:0` = no cancel naturals; MIDI key meta only for standard keys); `bar` (`style` single|double|final|repstart|repend|repboth, `n` repeat count 2..9, `all` through the group); `volta` (`txt`, `len`, `endc:1` = open right end); `flow` (`f` dc|ds|coda|segno|fine|tocoda|... , `txt`).
+- `hairpin`: optional `v0`,`v1` velocities (linear ramp), `lf`,`lt` names for display, `lv:1` shows "p -> f" text.

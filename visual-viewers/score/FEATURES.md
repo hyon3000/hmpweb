@@ -209,3 +209,6 @@ Converter coverage (nwctxt and MusicXML read/write) is checked by `vendor/score-
 | Bar, Ending | bar, rs, rep, end, sb, barv |
 | Note, Chord, Rest, RestChord | n, c, r with d, dt, tp, tg, gr, ar, st, bs, sld, tied, hp, hd, nd, tie, sl, ly, pos, ply, second voice (Dur2/Pos2) |
 | anything else | kind unk with raw line (written back verbatim on nwctxt export) |
+
+## Controls, bar lines and dynamics
+Controls tab: pitch bend, tempo (with ramps), time signature (additive, common, cut, none), key signature (custom and quarter-tone signs), six bar line kinds, volta brackets, D.C./D.S./Coda/Segno/Fine/To Coda. Live engraved preview in each dialog; objects are selectable, draggable, deletable, undoable, copyable. Per-score Bar lines = Automatic or Manual. Playback and MIDI follow user repeats, voltas and jumps. Crescendo/diminuendo ask for start and end volume; the Dynamics dialog sets the velocity of each mark.

@@ -69,8 +69,8 @@ export const marksMixin = {
   drawMeasureHead(g, C, mp, first) {
     const sp = this.sp, { P, x0, cx, xr } = mp, m = P.m, st = P.st, topY = C.tops[C.firstVis], hdr = this.hdr, pg = hdr.page || {};
     g.fillStyle = this.ink; g.strokeStyle = this.ink;
-    if (m.bl && m.bl !== 'single') this.barlineAt(g, C, x0 + 0.3 * sp, m.bl, C.staves, true);
-    if (m.rs) this.repeatStart(g, C, x0 + 0.1 * sp);
+    if (!this.manual && m.bl && m.bl !== 'single') this.barlineAt(g, C, x0 + 0.3 * sp, m.bl, C.staves, true);
+    if (m.rs && !this.manual) this.repeatStart(g, C, x0 + 0.1 * sp);
     // measure number
     const mode = pg.num === undefined ? 'system' : pg.num;
     let label = null;
@@ -80,7 +80,7 @@ export const marksMixin = {
       if (mode === 'every' || (mode === 'system' && first) || (typeof mode === 'number' && mode > 0 && (m.m - (this.pickOffset || 0)) % mode === 0 && m.m >= (this.pickOffset || 0)) || (/^\d+$/.test(String(mode)) && (num - 1) % +mode === 0)) label = String(num);
       if (m.pick && !first) label = null;
     }
-    if (label) { g.fillStyle = this.ink === '#111' ? '#666' : '#aaa'; this.text(g, label, x0 + 0.15 * sp, topY - 1.4 * sp, sp * 1.1, { family: 'sans-serif' }); g.fillStyle = this.ink; }
+    if (label && !this.manual) { g.fillStyle = this.ink === '#111' ? '#666' : '#aaa'; this.text(g, label, x0 + 0.15 * sp, topY - 1.4 * sp, sp * 1.1, { family: 'sans-serif' }); g.fillStyle = this.ink; }
     // tempo mark
     const chordUp = C.hasChord0 ? 2.6 * sp : 0; let ty = topY - 3.2 * sp - chordUp; const hasVolta = !!m.end;
     if (hasVolta) ty = topY - 5.0 * sp - chordUp;
@@ -161,7 +161,8 @@ export const marksMixin = {
           this.tempoMark(g, x, y, { bpm: e.bpm, base: e.base, dots: e.bd, txt, vis: e.vis }); break;
         }
         case 'rehearsal': { const t = String(e.txt || ''), px = sp * 1.8, w = this.tw(g, t, px, { style: 'bold', family: 'sans-serif' }), y = top - (P.st.tmpNew && s === C.firstVis ? 6.2 : 3.6) * sp - (s === C.firstVis && C.hasChord0 ? 2.6 * sp : 0); this.text(g, t, x, y, px, { style: 'bold', family: 'sans-serif' }); this.frame(g, x - 0.5 * sp, y - 1.4 * sp, w + sp, 2.0 * sp, e.circle ? 'circle' : e.box === 0 ? 'none' : 'box'); break; }
-        case 'flow': this.flowMark(g, e.f, x, top - 2.2 * sp, 'l'); break;
+        case 'flow': { const fy = top - 2.2 * sp - (e.u === 1 && s === C.firstVis && P.st.tmpNew && it.t === 0 ? 1.8 * sp : 0), right = e.u === 1 && e.f !== 'segno' && e.f !== 'coda'; if (e.u === 1 && e.txt) this.flowMarkU(g, e, x, fy, right); else this.flowMark(g, e.f, x, fy, right ? 'r' : 'l'); break; }
+        case 'pbend': if (e.vis !== 0) this.pbendMark(g, x, top - 1.4 * sp, e); break;
         case 'chord': { chordRow = true; if (e.gd) this.guitarDiagram(g, x + sp, top - 6.1 * sp, e.gd); this.chordSymbol(g, x, e.gd ? top - 7.7 * sp : top - 2.2 * sp, e, sp * 1.7); break; }
         case 'fb': this.figured(g, x, bottom + 3.0 * sp, e.f || []); break;
         case 'fingering': (e.f || []).forEach((t, i) => this.text(g, String(t), x, top - (1.4 + i * 1.3) * sp, sp * 1.2, { family: 'sans-serif' })); break;
@@ -169,10 +170,10 @@ export const marksMixin = {
         case 'breath': if (this.font) this.glyph(g, e.style === 'tick' ? GL.breathTick : e.style === 'salzedo' ? GL.breathSalzedo : GL.breathComma, x, top - 0.4 * sp); else this.text(g, ',', x, top, sp * 2); break;
         case 'caesura': if (this.font) this.glyph(g, GL.caesura, x, top + 0.4 * sp); else this.text(g, '//', x, top, sp * 2); break;
         case 'fermata': if (this.font) this.glyph(g, e.style === 'short' ? GL.fermataShortA : e.style === 'long' ? GL.fermataLongA : GL.fermataA, x - 1.0 * sp, top - 1.4 * sp); break;
-        case 'bar': { const sv = C.segs; C.segs = [{ a: s, z: s }]; this.barlineAt(g, C, x - 0.6 * sp, e.style || 'single', C.staves, false); C.segs = sv; break; }
+        case 'bar': { const sv = C.segs; C.segs = e.all ? sv.filter(q => q.a <= s && s <= q.z) : [{ a: s, z: s }]; if (e.u === 1 && e.style === 'repstart') this.barlineAt(g, C, x - 2.6 * sp, 'repstart', C.staves, false); else if (e.u === 1 && /^rep(end|both)$|^(double|final)$/.test(e.style || '')) this.barlineAt(g, C, x - 1.0 * sp, e.style, C.staves, false); else this.barlineAt(g, C, x - (e.u === 1 ? 0.8 : 0.6) * sp, e.style || 'single', C.staves, false); C.segs = sv; break; }
         case 'clef': this.drawClef(g, e.c, x - 2.4 * sp, top, 0.75, staff); break;
-        case 'key': { const clef = it.clef; this.drawKey(g, require_keyEntries(clef, e.ks || 0, e.ka), clef, x - ((e.ka ? 3 : Math.abs(e.ks || 0)) * 1.1 + 0.6) * sp, top, staff); break; }
-        case 'time': this.drawTime(g, { ts: e.ts, tsd: e.tsd, tsa: e.tsa }, x - 3 * sp, top, staff); break;
+        case 'key': { const clef = it.clef; if (e.u === 1) { const nat = it.pk ? require_natural(clef, it.pk, e) : []; this.keyMark(g, e, it, x, top, staff, clef, require_keyEntries(clef, e.ks || 0, e.ka), nat); break; } this.drawKey(g, require_keyEntries(clef, e.ks || 0, e.ka), clef, x - ((e.ka ? 3 : Math.abs(e.ks || 0)) * 1.1 + 0.6) * sp, top, staff); break; }
+        case 'time': this.drawTime(g, { ts: e.ts, tsd: e.tsd, tsa: e.tsa }, x - (e.u === 1 ? (e.tsa ? 3 + 1.8 * e.tsa.length : 3.4) : 3) * sp, top, staff); break;
         case 'cue': if (e.txt || e.name) this.text(g, String(e.txt || e.name), x, top - 2.2 * sp, sp * 1.2, { style: 'italic', family: 'Georgia, serif' }); break;
         case 'bend': this.bendArrow(g, x, top - 0.5 * sp, e); break;
         case 'harm': if (e.txt || e.kind) this.text(g, e.txt || (e.kind === 'art' ? 'A.H.' : e.kind === 'pinch' ? 'P.H.' : e.kind === 'tap' ? 'T.H.' : 'N.H.'), x, top - 1.6 * sp, sp * 1.2, { style: 'italic' }); break;
@@ -308,7 +309,8 @@ export const marksMixin = {
     }));
   },
 };
-import { keyEntries as _ke } from './score-engrave.mjs';
+import { keyEntries as _ke, naturalEntries as _ne } from './score-engrave.mjs';
 function require_keyEntries(...a) { return _ke(...a); }
+function require_natural(clef, pk, e) { return _ne(clef, 0, pk, e.ks || 0, e.ka); }
 function wavyV(g, x, y0, y1, amp, wl) { g.beginPath(); const n = Math.max(2, Math.round((y1 - y0) / (wl / 4))); for (let i = 0; i <= n; i++) { const yy = y0 + (y1 - y0) * i / n, xx = x + Math.sin(i / 4 * Math.PI * 2) * amp; if (i) g.lineTo(xx, yy); else g.moveTo(xx, yy); } g.stroke(); }
 void cp;

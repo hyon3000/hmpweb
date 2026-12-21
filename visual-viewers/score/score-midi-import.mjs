@@ -5,7 +5,7 @@
 // staff `swing`), voice separation (up to 8 voices), key / time / tempo maps, pedal CC64 -> pedalpt, CC7/CC10 -> staff volume/pan
 // (later changes in `ps`), program changes -> instr, pitch bend / mod wheel / expression -> mpc, lyrics (KAR), markers, drums ->
 // percussion staff with a drum map. Transposition is never guessed.
-import { TPQ, splitLength, capacity, defaultStaff, defaultHeader, normalizeScore, newMeasure, guessKey, spellMidi, pitchStr } from './score-model.mjs?v=218';
+import { TPQ, splitLength, capacity, defaultStaff, defaultHeader, normalizeScore, newMeasure, guessKey, spellMidi, pitchStr } from './score-model.mjs?v=219';
 
 export function parseMidi(bytes) {
   const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength); let p = 0;
