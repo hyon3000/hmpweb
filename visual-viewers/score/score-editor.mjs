@@ -1,8 +1,10 @@
 // Score editing operations (no DOM): cursor, selection, entry, generic event/property editing, spans, voices, measures, staves,
 // clipboard and bounded undo/redo that works on any kind of data. Works on a ScoreStore, so scores of any size can be edited
 // (only the measures around the cursor and the ones the user changed are held in memory). MIT.
-import { STEPS, parsePitch, pitchStr, midiOf, diaOf, evTicks, voiceTicks, capacity, keyAlters, newMeasure, defaultStaff, cloneJSON, emptyScore, spellMidi, splitLength, measureLen, resolveStates, KINDS, ARTICS, HEADS, TPQ, WHOLE, beatTicks } from './score-model.mjs?v=214';
-import { ScoreStore, kfPos, nres } from './score-store.mjs?v=214';
+import { STEPS, parsePitch, pitchStr, midiOf, diaOf, evTicks, voiceTicks, capacity, keyAlters, newMeasure, defaultStaff, cloneJSON, emptyScore, spellMidi, splitLength, measureLen, resolveStates, KINDS, ARTICS, HEADS, TPQ, WHOLE, beatTicks } from './score-model.mjs?v=218';
+import { ScoreStore, kfPos, nres } from './score-store.mjs?v=218';
+import { installAccEdit } from './score-editor-acc.mjs';
+import { semisOf, centsOf, pitchWith, needsQa } from './score-accidentals.mjs';
 
 export const MAX_EDIT_MEASURES = Infinity;       // kept for older callers: there is no size limit any more
 const HIST_MAX = 150, HIST_BYTES = 24e6;
@@ -56,13 +58,13 @@ export class ScoreEditor {
   edit(touch, fn, o = {}) {
     if (this._tx) { for (const i of touch || []) this.touch(i); fn(); return; }
     const tx = this._tx = this._begin(o.meta, o.bfx);
-    try { for (const i of touch || []) this.touch(i); fn(); }
+    try { for (const i of touch || []) this.touch(i); fn(); this._syncMt(tx); }
     catch (e) { this._tx = null; this._undoOps(tx); this.cur = tx.cur; if (tx.meta) this._restoreMeta(tx.meta); throw e; }
     this._tx = null; this._commit(tx); this._fire();
   }
   async editAsync(touch, fn, o = {}) {
     const tx = this._tx = this._begin(o.meta, o.bfx);
-    try { for (const i of touch || []) this.touch(i); await fn(); }
+    try { for (const i of touch || []) this.touch(i); await fn(); this._syncMt(tx); }
     catch (e) { this._tx = null; this._undoOps(tx); this.cur = tx.cur; if (tx.meta) this._restoreMeta(tx.meta); if (tx.bfx) this._restoreBfx(tx.bfx); throw e; }
     this._tx = null; this._commit(tx); this._fire();
   }
@@ -130,21 +132,22 @@ export class ScoreEditor {
     c.i++; this._reflow(c);
   }
   tickOf(m, s, v, i) { let t = 0; const vv = this.M(m).v[s]?.[v] || []; for (let k = 0; k < Math.min(i, vv.length); k++) t += evTicks(vv[k]); return t; }
-  enterPitch(ps, addToChord = false) {
+  enterPitch(ps, addToChord = false, qa = null) {
     const c = this.cur, m0 = c.m; let midi = midiOf(parsePitch(ps));
+    this.lastMt = qa === null ? null : { semi: semisOf(qa) - parsePitch(ps).alter, cents: centsOf(qa) };   // for the key-press preview (pitch bend)
     this.edit([m0, Math.min(this.count - 1, m0 + 1)], () => {
       const v = this.voice(), staff = this.staves[c.s];
       if (addToChord && c.i > 0 && isNote(v[c.i - 1])) {
-        const e = v[c.i - 1]; const list = e.k === 'n' ? [e.p] : e.p.slice();
-        if (!list.includes(ps)) list.push(ps); list.sort((a, b) => midiOf(parsePitch(a)) - midiOf(parsePitch(b)));
-        if (e.k === 'n' && list.length > 1) { const keep = { ...e }; delete keep.p; delete keep.k; for (const k of Object.keys(e)) delete e[k]; Object.assign(e, { k: 'c', p: list }, keep); } else e.p = e.k === 'c' ? list : e.p;
-      } else { void staff; this._put(this._newEvent({ k: 'n', p: ps })); }
+        this._addHead(v[c.i - 1], ps, qa === null ? 2 * parsePitch(ps).alter : qa);   // keeps heads sorted, per-head data aligned, quarter-tone stem rule
+      } else { void staff; this._put(this._newEvent({ k: 'n', p: ps, ...(qa !== null && needsQa(qa) ? { qa } : {}) })); }
     });
-    this.input.alter = null; return midi;
+    this.input.alter = null; this.input.qa = null; return midi;
   }
   enterNote(letter, addToChord = false, octOverride = null) {
     const step = STEPS.indexOf(letter.toUpperCase()); if (step < 0) return null;
     const c = this.cur, st = this.state(c.m), inKey = keyAlters(st.ks)[step], alter = this.input.alter ?? inKey, oct = octOverride ?? this.nearestOctave(step);
+    const qa = this.input.qa ?? null;   // exact quarter-tone alteration chosen in the accidental palette (null = key signature / semitone input)
+    if (qa !== null) { const r = this.enterPitch(pitchWith(step, oct, qa), addToChord, qa); return r; }
     return this.enterPitch(pitchOf(step, alter, oct), addToChord);
   }
   // From a keyboard / MIDI note number (sounding pitch); spelled for the key, staff transposition removed.
@@ -236,7 +239,7 @@ export class ScoreEditor {
   toggleDot() { this.input.dt = this.input.dt ? 0 : 1; this._forSel(e => { if (!hasDur(e)) return; if (e.dt) delete e.dt; else e.dt = 1; }); this._fire(); }
   setTuplet(tp) { this.input.tp = tp; this._forSel(e => { if (!hasDur(e)) return; if (tp) e.tp = tp.slice(); else delete e.tp; }); this._fire(); }
   toggleFlag(name, val = 1) { return this._forSel(e => { if (e[name]) delete e[name]; else e[name] = val; }); }
-  setAccidental(a) { if (!this._forSel(e => this._mapPitches(e, p => { const q = parsePitch(p); return pitchOf(q.step, a, q.oct); }))) this.input.alter = this.input.alter === a ? null : a; this._fire(); }
+  setAccidental(a) { if (!this._forSel(e => this._mapPitches(e, p => { const q = parsePitch(p); return pitchOf(q.step, a, q.oct); }))) (this.input.alter = this.input.alter === a ? null : a, this.input.qa = null); this._fire(); }
   toggleArt(a) { return this._forSel(e => { if (!hasDur(e)) return; e.ar ??= []; const k = e.ar.indexOf(a); if (k >= 0) e.ar.splice(k, 1); else e.ar.push(a); if (!e.ar.length) delete e.ar; }); }
   setHead(hd) { return this._forSel(e => { if (!isNote(e)) return; if (!hd || hd === 'normal') delete e.hd; else e.hd = hd; }); }
   setDynamic(d) { return this._forSel(e => { if (d) e.dyn = d; else delete e.dyn; }); }
@@ -378,3 +381,4 @@ export class ScoreEditor {
   setHdr(patch) { this.edit([], () => { const h = this.hdr; for (const k in patch) { if (patch[k] === undefined || patch[k] === null) delete h[k]; else h[k] = patch[k]; } }, { meta: true }); }
 }
 export { nres };
+installAccEdit(ScoreEditor);

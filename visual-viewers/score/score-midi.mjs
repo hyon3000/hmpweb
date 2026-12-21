@@ -7,8 +7,9 @@
 //   scoreToMidi(staves, measures, opts)         whole array in memory -> Uint8Array (kept for the editor)
 //   scoreToMidiBlob({staves, hdr, count, read, from, to, opts})   async, block reader -> { blob, index, seconds, measures }
 // Also here: noteList (round trip checks), playOrder (lazy repeat / jump order), locate (seconds -> measure).
-import { TPQ, WHOLE, BLOCK, parsePitch, midiOf, evTicks, playTicks, measureLen, resolveStates, expandJumps, keyAlters, clefInfo, ottavaSemis, staffInit, DYN_VEL } from './score-model.mjs?v=214';
-export { parseMidi, midiToScore } from './score-midi-import.mjs?v=214';
+import { TPQ, WHOLE, BLOCK, parsePitch, midiOf, evTicks, playTicks, measureLen, resolveStates, expandJumps, keyAlters, clefInfo, ottavaSemis, staffInit, DYN_VEL } from './score-model.mjs?v=218';
+import { installMicro } from './score-midi-micro.mjs';
+export { parseMidi, midiToScore } from './score-midi-import.mjs?v=218';
 
 const vlq = n => { const b = [n & 127]; while ((n >>= 7)) b.unshift((n & 127) | 128); return b; };
 const u32 = n => [n >>> 24 & 255, n >>> 16 & 255, n >>> 8 & 255, n & 255];
@@ -165,7 +166,10 @@ export class MidiExporter {
           order.forEach((k, rank) => {
             const nd = e.nd?.[k] || (e.k === 'n' ? e : {});
             const tie = (e.tie || nd.tie) ? 1 : 0, mute = muted || nd.mute;
-            const nn = this.midiPitch(s, st, pitches[k], T + on, perc);
+            let nn = this.midiPitch(s, st, pitches[k], T + on, perc);
+            // quarter-tone stem: every head goes through the per-note-channel pitch-bend path (score-midi-micro.mjs)
+            const mh = perc ? null : this.mtHead(e, k, pitches[k], nn);
+            if (mh) { if (mute) return; if (this.mtPlay({ s, S, e, k, pstr: pitches[k], hd: mh, T, pos, dur, tail, on, d, on2: on + (arp && pitches.length > 1 ? Math.min(Math.floor(d / 2 / pitches.length), 60) * rank : 0), len2: Math.max(1, playLen - (arp && pitches.length > 1 ? Math.min(Math.floor(d / 2 / pitches.length), 60) * rank : 0)), vel, tie, emit })) return; nn = mh.round; }
             const key = ch() + ':' + nn, open = S.tied.get(key);
             const aoff = arp && pitches.length > 1 ? Math.min(Math.floor(d / 2 / pitches.length), 60) * rank : 0;
             if (open && open.end === T + pos) { // continuation of a tied note
@@ -184,7 +188,7 @@ export class MidiExporter {
           pos += dur;
         }
       }
-      for (const [k, x] of S.tied) if (!x.touched) { S.tied.delete(k); if (x.off) x.off.hold = false; }
+      for (const [k, x] of S.tied) if (!x.touched) { S.tied.delete(k); if (x.off) x.off.hold = false; if (x.iv) x.iv.e = x.end; }
     }
     // tempo events of this measure: base tempo, o tempo events, fermata stretch
     this.emitTempo(T, tl, ferm, len, idx);
@@ -297,9 +301,10 @@ export class MidiExporter {
     const head = new Uint8Array([...str('MThd'), ...u32(6), ...u16(1), ...u16(tracks.length), ...u16(TPQ)]);
     const parts = [head]; let size = head.length;
     for (const t of tracks) { parts.push(new Uint8Array([...str('MTrk'), ...u32(t.total)]), ...t.chunks); size += 8 + t.total; }
-    return { parts, size, index: this.index, seconds: this.lastBpmEff ? this.sec + (this.T - this.lastTickT) * 60 / (this.lastBpmEff * TPQ) : 0, measures: this.played };
+    return { parts, size, index: this.index, seconds: this.lastBpmEff ? this.sec + (this.T - this.lastTickT) * 60 / (this.lastBpmEff * TPQ) : 0, measures: this.played, mtRounded: this.mtRounded | 0 };
   }
 }
+installMicro(MidiExporter);
 
 // ---------- in-memory export (editor, tests). measures: array (already limited), staves, opts {repeats:false, title, fermata, text}
 export function scoreToMidi(staves, measures, opts = {}) {
@@ -310,6 +315,7 @@ export function scoreToMidi(staves, measures, opts = {}) {
   for (const mi of order) ex.measure(measures[mi], sts[mi], mi);
   const r = ex.finish(), out = new Uint8Array(r.size); let o = 0;
   for (const p of r.parts) { if (p instanceof Uint8Array) { out.set(p, o); o += p.length; } else throw new Error('blob in sync export: too large; use scoreToMidiBlob'); }
+  out.mtRounded = ex.mtRounded | 0;
   return out;
 }
 
@@ -364,7 +370,7 @@ export async function scoreToMidiBlob({ staves, hdr = {}, count, read, from = 0,
   const cap = opts.maxMeasures || Infinity; let n = 0;
   for await (const i of order) { const [m, st] = await get(i); ex.measure(m, st, i); if (++n >= cap) break; if (opts.signal?.aborted) break; }
   const r = ex.finish();
-  return { blob: new Blob(r.parts, { type: 'audio/midi' }), size: r.size, index: r.index, seconds: r.seconds, measures: r.measures };
+  return { blob: new Blob(r.parts, { type: 'audio/midi' }), size: r.size, index: r.index, seconds: r.seconds, measures: r.measures, mtRounded: r.mtRounded };
 }
 // which measure sounds at `sec`? Uses the sparse index from scoreToMidiBlob, then walks forward through measure lengths and tempos (read as above).
 export async function locate(idx, sec, { staves, count, read }) {

@@ -1,7 +1,7 @@
 // Whole-score playback for the score panel and the music stand. MIT.
 // The score is turned into a MIDI file in blocks (score-midi.mjs, flat memory for any length), handed to the player through
 // hmpMidiBridge, and the player position is mapped back to a measure so a cursor can follow along.
-import { scoreToMidiBlob, locate } from './score-midi.mjs?v=214';
+import { scoreToMidiBlob, locate } from './score-midi.mjs?v=218';
 
 // getDoc() -> { staves, hdr, count, read(a, b) -> Promise<measure[]>, title }
 // onPos(measureIndex | null), onState('playing' | 'paused' | 'stopped'), say(text)
@@ -40,7 +40,7 @@ export function createPlayback({ getDoc, onPos = () => {}, onState = () => {}, s
       const ok = await bridge().playBytes(r.blob, (doc.title || 'score') + '.mid');
       if (my !== gen) return false;
       if (!ok) { say('Playback could not start. Try again.'); setState('stopped'); return false; }
-      if (!chain) say('Playing from measure ' + (from + 1) + '.'); setState('playing'); timer = setInterval(() => void tick(my), 100); return true;
+      if (!chain) say('Playing from measure ' + (from + 1) + '.'); setState('playing'); if (r.mtRounded) say('Some quarter-tone notes were rounded because too many play at once.'); timer = setInterval(() => void tick(my), 100); return true;
     } catch (e) { if (my === gen) { console.warn('[score] play', e); say('Playback could not start. Try again.'); setState('stopped'); } return false; }
   }
   return {

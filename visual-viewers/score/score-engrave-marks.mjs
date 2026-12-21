@@ -261,7 +261,7 @@ export const marksMixin = {
         void base; break;
       }
       case 'arp': case 'nonarp': {
-        const ax = xl - (r.accW ? (r.accW * 0.95 + 1.3) : 0.9) * sp - 0.3 * sp, y0 = yH - 0.4 * sp, y1 = yL + 0.4 * sp;
+        const ax = xl - (r.accW ? ((r.accWd ?? r.accW * 0.95) + 1.3) : 0.9) * sp - 0.3 * sp, y0 = yH - 0.4 * sp, y1 = yL + 0.4 * sp;
         if (d === 'nonarp') { g.beginPath(); g.moveTo(ax + 0.4 * sp, y0); g.lineTo(ax, y0); g.lineTo(ax, y1); g.lineTo(ax + 0.4 * sp, y1); g.stroke(); break; }
         const a = spec.dir === -1 ? y0 : y0 + (spec.dir ? 0.7 * sp : 0), b = spec.dir === 1 ? y1 : y1 - (spec.dir ? 0.7 * sp : 0);
         wavyV(g, ax, Math.min(a, b), Math.max(a, b), 0.3 * sp, 0.8 * sp);

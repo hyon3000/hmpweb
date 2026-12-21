@@ -600,10 +600,12 @@ async function* scoreLines(abs, size, s) {
   try { yield* C.convertLines(src, ext); } catch (e) { fail((e && (e.friendly || (e.name === 'ConvertError' && e.message))) || 'This score file could not be converted. It may be damaged, or use features the converter does not know yet.', 'Try exporting it again from the original program.'); }
 }
 const tsStr = (ts) => ts ? ts[0] + '/' + ts[1] : '';
+const QN = { 1: 'qs', 3: 'tqs', '-1': 'qf', '-3': 'tqf', 6: '###', '-6': 'bbb' };   // quarter-tone / triple signs (see FORMAT.md Accidentals); `p` holds the plain fallback pitch
+const pitchTxt = (e, k) => { const p = e.k === 'n' ? e.p : e.p[k], q = e.k === 'n' ? e.qa : e.nd && e.nd[k] && e.nd[k].qa; return QN[q] ? p[0] + QN[q] + p.replace(/^[A-G](bb|b|n|x|##|#)?/, '') : p; };
 function evText(e) {
   const dur = e.d !== undefined ? '/' + e.d + '.'.repeat(e.dt || 0) : '';
   const x = (e.tie ? '~' : '') + (e.hid ? '(hidden)' : '');
-  if (e.k === 'n') return e.p + dur + x; if (e.k === 'c') return '[' + e.p.join(' ') + ']' + dur + x; if (e.k === 'r') return 'r' + dur + x;
+  if (e.k === 'n') return pitchTxt(e, 0) + dur + x; if (e.k === 'c') return '[' + e.p.map((_, k) => pitchTxt(e, k)).join(' ') + ']' + dur + x; if (e.k === 'r') return 'r' + dur + x;
   if (e.k === 'x') return '"' + e.txt + '"'; return '<' + (e.t || e.k) + '>';
 }
 async function scoreSummary({ file, measures, limit }) {
@@ -631,7 +633,7 @@ async function scoreSummary({ file, measures, limit }) {
   }
   if (!hdr) fail('The score is empty.', 'The file may be damaged.');
   const res = { ok: true, file: abs, format: s.format, title: hdr.title, composer: hdr.composer, measures: count, staves: staves.map((st, i) => ({ index: i, name: st.name, clef: st.clef, program: st.prog, channel: st.ch, kind: st.kind || 'std', hidden: st.vis === 0, notes: notes[i] || 0, rests: rests[i] || 0 })), totalNotes: notes.reduce((x, y) => x + y, 0), changes, changesNote: changes.length >= 100 ? 'first 100 changes only' : undefined };
-  if (b >= 0) { res.range = { from: a + 1, to: Math.min(b + 1, count) }; res.text = textOut; res.truncated = truncated; res.notation = 'pitch/duration[dots], ~ tie, [..] chord, r rest, <kind> marks'; }
+  if (b >= 0) { res.range = { from: a + 1, to: Math.min(b + 1, count) }; res.text = textOut; res.truncated = truncated; res.notation = 'pitch/duration[dots], ~ tie, [..] chord, r rest, <kind> marks; quarter tones: qs half sharp, tqs three-quarter sharp, qf half flat, tqf three-quarter flat, ### triple sharp, bbb triple flat (e.g. Cqs4)'; }
   return U(res);
 }
 async function collectScore(abs, size, s) {
@@ -677,14 +679,22 @@ function getVoice(sc, o) {
   return v;
 }
 async function applyOps(sc, ops) {
-  const S = await repoModule('visual-viewers/score/score-model.mjs'), ST = await repoModule('visual-viewers/score/score-staves.mjs'), applied = [], undo = [];
+  const S = await repoModule('visual-viewers/score/score-model.mjs'), ST = await repoModule('visual-viewers/score/score-staves.mjs'), AC = await repoModule('visual-viewers/score/score-accidentals.mjs'), applied = [], undo = [];
   const rec = (op, inv) => { applied.push(op); undo.unshift(...inv.slice().reverse()); };
   const rejectU = (o, ks) => { for (const k of Object.keys(o)) if (!ks.includes(k)) fail('Unknown field "' + k + '" in op ' + o.op + '.', 'Allowed: ' + ks.join(', ')); };
   const mapStaves = (map, mk) => { sc.measures = sc.measures.map(m => { const r = ST.remapMeasure(m, map); if (m.kf) { r.cl = r.cl || {}; map.forEach((k, j) => { if (k < 0) r.cl[j] = mk.clef || 'g'; }); } return r; }); };
   const mkEvent = (o) => {
     let e; if (o.op === 'addRest') e = { k: 'r', d: o.d ?? 4 };
     else if (Array.isArray(o.pitches) && o.pitches.length > 1) e = { k: 'c', p: o.pitches.map(String), d: o.d ?? 4 };
-    else { const p = o.pitch ?? (Array.isArray(o.pitches) ? o.pitches[0] : undefined); if (typeof p !== 'string') fail('addNote needs "pitch" like "C4" (or "pitches" for a chord).', 'Pitch = A-G, optional #/b, octave number.'); e = { k: 'n', p, d: o.d ?? 4 }; }
+    else { const p = o.pitch ?? (Array.isArray(o.pitches) ? o.pitches[0] : undefined); if (typeof p !== 'string') fail('addNote needs "pitch" like "C4" (or "pitches" for a chord).', 'Pitch = A-G, optional #/b/x/bb/qs/tqs/qf/tqf/###/bbb, octave number.'); e = { k: 'n', p, d: o.d ?? 4 }; }
+    if (e.k !== 'r') { // accidentals: pitch text like "Cqs4" / "G###2", or "accidental" (one name or quarter-tone number) / "accidentals" (one per chord note)
+      const n = e.k === 'n' ? 1 : e.p.length, list = Array.isArray(o.accidentals) ? o.accidentals : o.accidental !== undefined ? Array(n).fill(o.accidental) : [];
+      for (let k = 0; k < n; k++) {
+        const t = AC.parseText(e.k === 'n' ? e.p : e.p[k]); if (t) { if (e.k === 'n') e.p = t.p; else e.p[k] = t.p; }
+        let q = t ? t.q : null; if (list[k] !== undefined && list[k] !== null) { q = AC.qaParse(list[k]); if (q === null) fail('Unknown accidental ' + JSON.stringify(list[k]) + '.', 'Use n # b x bb ### bbb qs tqs qf tqf or a quarter-tone number -6..6 (not +-5).'); }
+        if (q !== null && (t || list[k] !== undefined)) AC.setHead(e, k, q);
+      }
+    }
     if (o.dt) e.dt = o.dt; if (o.tie) e.tie = 1; if (typeof o.lyric === 'string') e.ly = o.lyric; if (o.hid) e.hid = o.hid;
     const bad = S.validateEvent(e, true); if (bad.length) fail('Invalid event: ' + bad.join(', ') + '.', 'Durations: 1,2,4,8,16,32,64; dots 0-3.');
     return e;
@@ -695,7 +705,7 @@ async function applyOps(sc, ops) {
     try {
       switch (o.op) {
         case 'addNote': case 'addRest': case 'insertEvent': {
-          rejectU(o, ['op', 'measure', 'staff', 'voice', 'index', 'pitch', 'pitches', 'd', 'dt', 'tie', 'lyric', 'hid', 'event']);
+          rejectU(o, ['op', 'measure', 'staff', 'voice', 'index', 'pitch', 'pitches', 'accidental', 'accidentals', 'd', 'dt', 'tie', 'lyric', 'hid', 'event']);
           const e = o.op === 'insertEvent' ? o.event : mkEvent(o), v = getVoice(sc, { measure: o.measure, staff: o.staff, voice: o.voice });
           const idx = o.index === undefined ? v.length : o.index; if (!Number.isInteger(idx) || idx < 0 || idx > v.length) fail('index must be 0..' + v.length + '.', 'Omit index to append.');
           v.splice(idx, 0, e); rec(o, [{ op: 'deleteNote', measure: o.measure, staff: o.staff, voice: o.voice ?? 0, index: idx }]); break;

@@ -83,6 +83,8 @@ Converter coverage (nwctxt and MusicXML read/write) is checked by `vendor/score-
 | E04 | Triplets (First/Mid/End roles), quads, quintuplets, any ratio, bracket/number display | NWC Triplet/Quad; Maestro | y | y | y | y | y | engrave/editor |
 | E05 | Pitch with accidentals: sharp, flat, natural, double sharp/flat | NWC Pos | y | y | y | y | y | engrave |
 | E06 | Forced / hidden / parenthesized / courtesy accidental | Maestro | y | y | y | y | - | engrave/editor |
+| E06a | Triple sharp/flat and quarter-tone signs (half sharp, three-quarter sharp, half flat, three-quarter flat; Stein-Zimmermann glyphs from Bravura), measure-local memory, accidental palette and keys `+ - * /` | MusicXML 3.1 | y | y | y | y | p | accidentals.test.mjs |
+| E06b | Quarter-tone stem rule: one quarter-tone head makes every head of its stem microtone-mode (`nd[k].mt`); played via pitch bend on one channel per note, bend range RPN 0 = +-2, bend centred after each note; MusicXML `<alter>0.5</alter>` + `<accidental>`; MCP `addNote` accidental names. Limits: not read from MIDI/NWC (kept as the nearest semitone), no bend on grace notes, ornament notes and the piano panel | owner request | y | y | y | y | y | accidentals.test.mjs |
 | E07 | Chords; noteheads per chord note | NWC Chord | y | y | y | y | y | engrave/editor |
 | E08 | Rests (any value, vertical offset, whole-measure, hidden) | NWC Rest Pos | y | y | y | p | - | engrave/editor |
 | E09 | Notehead styles: x, diamond, triangle, slash, square, circle-x, none | NWC Pos x/X/z; Maestro | y | y | y | y | - | engrave/editor |

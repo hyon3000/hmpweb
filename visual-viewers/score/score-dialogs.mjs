@@ -1,5 +1,5 @@
 // Score editor dialogs and the property inspector. Declarative field tables -> forms; no knowledge of the engraver. MIT.
-import { KINDS, ARTICS, HEADS, BARS, STAFF_KINDS, DYNAMICS, DURATIONS, CLEFS, validateEvent, midiOf, parsePitch } from './score-model.mjs?v=214';
+import { KINDS, ARTICS, HEADS, BARS, STAFF_KINDS, DYNAMICS, DURATIONS, CLEFS, validateEvent, midiOf, parsePitch } from './score-model.mjs?v=218';
 
 // ------------------------------------------------------------------ generic helpers
 export const getPath = (o, p) => p.split('.').reduce((a, k) => (a == null ? undefined : a[k]), o);
@@ -118,6 +118,7 @@ export const ART_NAMES = { stac: 'Staccato', acc: 'Accent', ten: 'Tenuto', marc:
 // ------------------------------------------------------------------ inspector
 const guessType = v => typeof v === 'number' ? 'number' : typeof v === 'boolean' ? 'bool' : (v && typeof v === 'object') ? 'json' : 'text';
 // Fill `host` for the current selection / cursor measure. `api` = { ed, apply(patchFn), measureApply(m, patch) , refresh() }.
+import { pitchText, isMtEvent, isPitchText } from './score-accidentals.mjs';
 export function renderInspector(host, ed, api) {
   host.textContent = ''; const refs = ed.selected();
   const title = (t, sub) => { const h = document.createElement('h3'); h.textContent = t; host.append(h); if (sub) { const p = document.createElement('p'); p.className = 'se-dim'; p.textContent = sub; host.append(p); } };
@@ -128,8 +129,9 @@ export function renderInspector(host, ed, api) {
   title(multi ? evs.length + ' items selected' : kind, multi ? 'Changes apply to every selected item.' : (e.k === 'o' && KINDS[e.t] ? KINDS[e.t].doc : e.k === 'x' ? 'Plain text above or below the staff.' : ''));
   const patchAll = p => api.apply(p);
   if (!multi && (e.k === 'n' || e.k === 'c')) {
-    const f = buildForm([{ k: 'p', l: e.k === 'c' ? 'Pitches (comma separated)' : 'Pitch (e.g. C#4)', t: 'list' }], { p: e.k === 'n' ? [e.p] : e.p }); host.append(f.el);
-    const b = document.createElement('button'); b.textContent = 'Apply pitch'; b.onclick = () => { const ch = f.changes(); if (ch.p) { const ps = ch.p.filter(x => /^[A-G](bb|b|n|x|##|#)?-?\d$/.test(x)); if (ps.length) api.setPitches(refs[0], ps); else api.say('Pitches look like C4, F#3 or Bb5.'); } }; host.append(b);
+    const f = buildForm([{ k: 'p', l: e.k === 'c' ? 'Pitches (comma separated)' : 'Pitch (e.g. C#4)', t: 'list' }], { p: (e.k === 'n' ? [e.p] : e.p).map((_, k) => pitchText(e, k)) }); host.append(f.el);
+    if (isMtEvent(e)) { const n = document.createElement('p'); n.className = 'se-dim'; n.textContent = e.k === 'c' ? 'Quarter-tone chord: all notes in this chord use pitch bend' : 'Quarter-tone note: plays with pitch bend'; n.title = 'Every note on a stem with a quarter tone is played through its own pitch-bend channel, so the chord stays in tune. Signs: qs half sharp, tqs three-quarter sharp, qf half flat, tqf three-quarter flat, x double sharp, ### triple sharp.'; host.append(n); }
+    const b = document.createElement('button'); b.textContent = 'Apply pitch'; b.onclick = () => { const ch = f.changes(); if (ch.p) { const ps = ch.p.filter(isPitchText); if (ps.length) api.setPitches(refs[0], ps); else api.say('Pitches look like C4, F#3, Bb5, Dqs3 (half sharp) or Ftqf4 (three-quarter flat).'); } }; host.append(b);
   }
   if (e.k === 'n' || e.k === 'c' || e.k === 'r') {
     const vals = { ...e, tp: e.tp ? e.tp[0] + ':' + e.tp[1] : undefined, ly: Array.isArray(e.ly) ? e.ly[0] : e.ly };

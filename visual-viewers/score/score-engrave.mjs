@@ -2,6 +2,7 @@
 // Works on any CanvasRenderingContext2D-like object (canvas, OffscreenCanvas, or SvgCtx below). MIT.
 // Music symbols come from the Bravura font (SIL OFL 1.1, assets/fonts/Bravura.woff2; codepoints in score-glyphs.mjs);
 // without the font simple shapes are drawn. Marks, spanners and page layout live in score-engrave-*.mjs (mixed into Engraver).
+import { qaOf, accGlyph, accWidth, isMtEvent, isMicro } from './score-accidentals.mjs';
 import { WHOLE, TPQ, STEPS, parsePitch, midiOf, diaOf, keyAlters, evTicks, measureLen, beatTicks, clefInfo, spellMidi } from './score-model.mjs';
 import { GL, FLAG, cp, HEAD_W, headCode } from './score-glyphs.mjs';
 import { marksMixin } from './score-engrave-marks.mjs';
@@ -144,19 +145,22 @@ export class Engraver {
         if (e.k === 'n' || e.k === 'c') {
           const strs = e.k === 'n' ? [e.p] : e.p; let pps = strs.map(parsePitch);
           if (this.concert && staff.tw) pps = pps.map(p => transposeP(p, staff.tw));
+          // exact alteration in quarter tones (score-accidentals.mjs); after a concert-pitch respelling only the quarter-tone remainder is kept
+          pps.forEach((p, k) => { const q0 = qaOf(e, k); p.q = this.concert && staff.tw ? 2 * p.alter + (isMicro(q0) ? (q0 < 0 ? -1 : 1) : 0) : q0; });
           it.pp = pps; it.acc = []; it.accMode = [];
+          if (isMtEvent(e)) it.mtH = pps.map(p => !isMicro(p.q));   // heads of a quarter-tone stem that are not quarter tones themselves (hint tint)
           pps.forEach((p, k) => {
             const nd = e.nd && e.nd[k], mode = (nd && nd.acc) || e.acc || null;
-            const key = diaOf(p), cur = state.has(key) ? state.get(key) : kalt[p.step];
-            let show = p.alter !== cur || e.fa || mode === 'show' || mode === 'par' || mode === 'cour';
+            const key = diaOf(p), cur = state.has(key) ? state.get(key) : 2 * kalt[p.step];
+            let show = p.q !== cur || e.fa || mode === 'show' || mode === 'par' || mode === 'cour';
             if (mode === 'hide') show = false;
             if (ptied && !state.size && ptied.has(it.v + ':' + strs[k]) && it.t === 0 && mode !== 'show') show = false;
-            if (show) { it.acc.push(p.alter); it.accMode.push(mode === 'par' || mode === 'cour' ? 'par' : ''); } else { it.acc.push(null); it.accMode.push(''); }
-            state.set(key, p.alter);
+            if (show) { it.acc.push(p.q); it.accMode.push(mode === 'par' || mode === 'cour' ? 'par' : ''); } else { it.acc.push(null); it.accMode.push(''); }
+            state.set(key, p.q);
           });
         }
         const ox = need(it.t);
-        if (it.acc && it.acc.some(a => a !== null)) ox.lead = Math.max(ox.lead, (1.3 + 0.9 * Math.max(0, it.acc.filter(a => a !== null).length > 3 ? 1 : 0)) * sp);
+        if (it.acc && it.acc.some(a => a !== null)) ox.lead = Math.max(ox.lead, (1.3 + 0.9 * Math.max(0, it.acc.filter(a => a !== null).length > 3 ? 1 : 0) + it.acc.reduce((s, a) => s + (a === null ? 0 : Math.max(0, accWidth(a) - 0.95)), 0)) * sp);
         if (it.gn && !it.after) ox.lead = Math.max(ox.lead, (it.gn * 1.7 + 0.4) * sp);
         if (it.after) ox.trail = Math.max(ox.trail, (it.gk + 1) * 1.5 * sp);
         if (e.ly) { const l = Array.isArray(e.ly) ? e.ly : [e.ly]; for (const x of l) ox.lyr = Math.max(ox.lyr, (String(x).replace(/[-_]$/, '').length * 0.75 + 0.9) * sp); }
@@ -587,7 +591,7 @@ export class Engraver {
         rec.ys = rec.dias.map(d => this.yOf(tgtClef, tgtTop, d) + (rec.offy || 0));
         if (kind === 'tab') { rec.tab = it.tab; rec.ys = it.tab.map(q => top + 2 * sp + ((it.tab.length ? 0 : 0) + (staffLines(staff, 'tab') - 1) / 2 - q.str) * sp); rec.stemYs = [top - 1.0 * sp]; }
       } else if (e.k === 'r') { rec.ys = [top + 2 * sp]; rec.dias = [ci(rec.clef).mid]; }
-      if (it.acc) { rec.acc = it.acc; rec.accMode = it.accMode; }
+      if (it.acc) { rec.acc = it.acc; rec.accMode = it.accMode; if (it.mtH) rec.mtH = it.mtH; }
       byVoice[vi].push(rec); L1.push(rec);
     }
     if (multi) for (const r of byVoice[1] || []) if (r.ps) for (const q of byVoice[0]) if (q.ps && Math.abs(q.t - r.t) < 1 && q.dias.some(a => r.dias.some(b => Math.abs(a - b) <= 1))) { r.shift = 1.25 * sp; break; }
@@ -676,6 +680,8 @@ export class Engraver {
       r.accX = {};
       for (const i of accIdx) { let ci_ = 0; while (cols[ci_] !== undefined && cols[ci_] - r.dias[i] < 6 && cols[ci_] - r.dias[i] > -6) ci_++; cols[ci_] = r.dias[i]; r.accX[i] = ci_; }
       r.accW = cols.length;
+      // column widths: wide signs (triple, three-quarter) push the columns beside them; plain signs keep the classic 0.95 spacing
+      r.accOff = cols.map(() => 0); { const cw = cols.map(() => 0.95); for (const i of accIdx) cw[r.accX[i]] = Math.max(cw[r.accX[i]], accWidth(r.acc[i])); let s = 0; r.accOff = cw.map(w => { const o = s; s += w; return o; }); r.accWd = s; }
       for (let k2 = 0; k2 < n; k2++) {
         const y = r.ys[k2], x = headX(k2), d = r.dias[k2], nd = e.nd && e.nd[k2];
         if (!hasTab && kind !== 'rhythm' && kind !== 'chordchart') {
@@ -697,15 +703,15 @@ export class Engraver {
         if (kind === 'rhythm' || kind === 'chordchart') hd = hd || 'slash';
         if (hd === 'cue') { hd = null; }
         if (hd !== 'none') {
-          const code = headCode(hd, e.d);
-          if (this.font) this.glyph(g, code, x, y, scale);
+          const code = headCode(hd, e.d), tint = r.mtH && r.mtH[k2] && this.mtHint !== false ? '#17898a' : null; // quarter-tone chord: the other heads are tinted
+          if (this.font) { this.glyph(g, code, x, y, scale, tint || undefined); if (tint) g.fillStyle = c; }
           else { g.beginPath(); g.ellipse(x + hw / 2, y, hw / 2, sp * 0.4 * scale, -0.35, 0, 7); if (e.d <= 2) { g.lineWidth = 1.3; g.stroke(); } else g.fill(); }
         }
         if (ghostAll || (nd && nd.ghost)) { if (this.font) { this.glyph(g, GL.accParenL, x - 0.75 * sp, y, scale); this.glyph(g, GL.accParenR, x + hw + 0.05 * sp, y, scale); } else this.text(g, '()', x, y, sp * 1.8); }
         if (r.acc && r.acc[k2] !== null && r.acc[k2] !== undefined) {
-          const a = r.acc[k2], code = a === 0 ? GL.n : a === 1 ? GL['#'] : a === -1 ? GL.b : a === 2 ? GL.x : GL.bb, par = r.accMode[k2] === 'par';
-          const ax = r.xL - ((r.grace ? 0.9 : 1.15) + (r.accX[k2] || 0) * 0.95 + (par ? 0.7 : 0) + (ghostAll ? 0.6 : 0)) * sp;
-          if (this.font) { this.glyph(g, code, ax, y, scale); if (par) { this.glyph(g, GL.accParenL, ax - 0.55 * sp, y, scale); this.glyph(g, GL.accParenR, ax + 0.85 * sp, y, scale); } } else this.text(g, ['bb', 'b', '♮', '#', 'x'][a + 2], ax, y + sp * 0.4, sp * 1.8 * scale);
+          const a = r.acc[k2], code = accGlyph(a, GL), par = r.accMode[k2] === 'par';
+          const ax = r.xL - ((r.grace ? 0.9 : 1.15) + r.accOff[r.accX[k2] || 0] + Math.max(0, accWidth(a) - 0.95) + (par ? 0.7 : 0) + (ghostAll ? 0.6 : 0)) * sp;
+          if (this.font) { this.glyph(g, code, ax, y, scale); if (par) { this.glyph(g, GL.accParenL, ax - 0.55 * sp, y, scale); this.glyph(g, GL.accParenR, ax + 0.85 * sp, y, scale); } } else this.text(g, QA_TXT[a] || '♮', ax, y + sp * 0.4, sp * 1.8 * scale);
         }
         if (e.dt && !hasTab) { const onLine = ((ci(r.tclef).mid - d) % 2 + 2) % 2 === 0; this.dots(g, r.xR + 0.35 * sp, y - (onLine ? sp * 0.5 : 0), e.dt); }
       }
@@ -816,6 +822,7 @@ export class Engraver {
     }
   }
 }
+const QA_TXT = { '-6': 'b♭♭', '-4': 'bb', '-3': '♭↓', '-2': 'b', '-1': '♭½', 0: '♮', 1: '♯½', 2: '#', 3: '♯↑', 4: 'x', 6: '♯×' };
 const hdrPercDefault = staff => (staff.perc && staff.perc.head) || 'x';
 const wrapKs = k => k > 7 ? k - 12 : k < -7 ? k + 12 : k;
 const hasNotes = m => m.v.some(sv => sv.some(v => v.some(e => e.k === 'n' || e.k === 'c')));

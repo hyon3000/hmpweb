@@ -1,16 +1,17 @@
 // HMP score editor panel (non-modal, docked like the audio editor). MIT.
 // Editing works on any score size: the file stays read-only, edits live in a sparse overlay (score-store.mjs) and Save streams a new file.
-import { BLOCK, CLEFS, normalizeScore, resolveStates, emptyScore, midiOf, parsePitch, STEPS, KINDS, HEADS, DYNAMICS, cloneJSON, evTicks, keyAlters } from './score-model.mjs?v=214';
-import { ScoreEditor } from './score-editor.mjs?v=214';
-import { ScoreStore } from './score-store.mjs?v=214';
-import { openForm, renderInspector, SCORE_FIELDS, PAGE_FIELDS, STAFF_FIELDS, MEASURE_FIELDS, ART_GROUPS, ART_NAMES, GM, CLEF_IDS, clefName, setPath, getPath } from './score-dialogs.mjs?v=214';
-import { mountPiano } from './score-piano.mjs?v=214';
-import * as MIDI from './score-midi.mjs?v=214';
-import { createPlayback } from './score-play.mjs?v=214';
-import { startViewHost, MSG_INPAGE } from './score-view-host.mjs?v=214';
-import { mountStaffTools } from './score-staves-ui.mjs?v=214';
+import { BLOCK, CLEFS, normalizeScore, resolveStates, emptyScore, midiOf, parsePitch, STEPS, KINDS, HEADS, DYNAMICS, cloneJSON, evTicks, keyAlters } from './score-model.mjs?v=218';
+import { ScoreEditor } from './score-editor.mjs?v=218';
+import { ScoreStore } from './score-store.mjs?v=218';
+import { openForm, renderInspector, SCORE_FIELDS, PAGE_FIELDS, STAFF_FIELDS, MEASURE_FIELDS, ART_GROUPS, ART_NAMES, GM, CLEF_IDS, clefName, setPath, getPath } from './score-dialogs.mjs?v=218';
+import { mountPiano } from './score-piano.mjs?v=218';
+import * as MIDI from './score-midi.mjs?v=218';
+import { createPlayback } from './score-play.mjs?v=218';
+import { startViewHost, MSG_INPAGE } from './score-view-host.mjs?v=218';
+import { mountStaffTools } from './score-staves-ui.mjs?v=218';
+import { mountAccPalette } from './score-panel-acc.mjs';
 import { scoreToXml } from './score-xml.mjs';
-import { CONVERT_EXT, convertToHmpscore } from './score-convert.mjs?v=214';
+import { CONVERT_EXT, convertToHmpscore } from './score-convert.mjs?v=218';
 
 const FONT_URL = new URL('../../assets/fonts/Bravura.woff2', import.meta.url).href;
 const KEYS = ['C♭ (7♭)', 'G♭ (6♭)', 'D♭ (5♭)', 'A♭ (4♭)', 'E♭ (3♭)', 'B♭ (2♭)', 'F (1♭)', 'C (none)', 'G (1♯)', 'D (2♯)', 'A (3♯)', 'E (4♯)', 'B (5♯)', 'F♯ (6♯)', 'C♯ (7♯)'];
@@ -44,7 +45,7 @@ export function mountPanel(dlg) {
 <button id="se-play">Play</button><button id="se-pause" disabled>Pause</button><button id="se-stop">Stop</button>
 <span class="se-dim">Note</span>${DUR.map(([d, n, k]) => `<button data-dur="${d}" title="${n} (key ${k})">${n}</button>`).join('')}
 <button id="se-dot" title="Dotted (key .)">Dot</button><button id="se-rest" title="Rest (key R)">Rest</button>
-<button id="se-sharp" title="Sharp (key +)">♯</button><button id="se-flat" title="Flat (key -)">♭</button><button id="se-nat" title="Natural (key =)">♮</button>
+<button id="se-sharp" title="Sharp (key +)">♯</button><button id="se-flat" title="Flat (key -)">♭</button><button id="se-nat" title="Natural (key =)">♮</button><span id="se-accs" role="group" aria-label="More accidentals: double, triple and quarter-tone signs" style="display:inline-flex;gap:2px"></span>
 <button id="se-tie" title="Tie (key T)">Tie</button><button id="se-slur" title="Slur (key S)">Slur</button>
 <select id="se-tuplet" aria-label="Tuplet">${TUPLETS.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>
 <button id="se-over" title="Overwrite mode (Insert key): new notes replace the ones they land on">Overwrite</button>
@@ -57,13 +58,13 @@ export function mountPanel(dlg) {
 <div class="se-main"><div class="se-wrap" id="se-wrap"><div class="se-band" id="se-band" hidden></div></div><input class="se-scroll" id="se-scroll" type="range" min="0" max="0" value="0" aria-label="Scroll through the score"><aside class="se-insp" id="se-insp" aria-label="Properties"></aside></div>
 <div class="se-piano" id="se-piano" hidden></div>
 <div class="se-status" id="se-status" role="status" aria-live="polite">Choose Open score, New or Import MIDI to begin.</div>
-<p class="se-dim" style="margin:2px 8px" id="se-help">Click a staff to place the cursor, then type A–G to enter notes. 1–7 pick the length (1 = 64th … 7 = whole). R rest, . dot, + / - / = sharp, flat, natural, T tie, S slur, arrows move, Insert switches overwrite, Delete removes, Ctrl+Z / Y undo and redo, Space plays. Drag a box to select several notes; drag selected notes up or down to change their pitch.</p>`;
+<p class="se-dim" style="margin:2px 8px" id="se-help">Click a staff to place the cursor, then type A–G to enter notes. 1–7 pick the length (1 = 64th … 7 = whole). R rest, . dot, + / - / = sharp, flat, natural (press + or - again for double and triple), * and / quarter tones up and down, T tie, S slur, arrows move, Insert switches overwrite, Delete removes, Ctrl+Z / Y undo and redo, Space plays. Drag a box to select several notes; drag selected notes up or down to change their pitch.</p>`;
   const $ = id => dlg.querySelector('#' + id), wrap = $('se-wrap');
   const say = t => { $('se-status').textContent = t; };
   let ed = null, srcFile = null, count = 0, top = 0, sp = 8, view = { next: 0, prev: 0, last: 0 }, hits = { events: [], measures: [], systems: [] };
   let spacingRefresh = () => {}, hold = false, host = null, startTok = 0, inPageNote = false, playM = null, canvas = null, seq = 0, rseq = 0, pending = new Map(), fontOK = true, rafId = 0, title = 'score', ready = null, sentIds = new Set(), sentRev = -1, fresh = true, inspRaf = 0, piano = null, busy = Promise.resolve(), tab = '', lastPen = 0;
 
-  let stv = null, armed = false, restMode = false, ghost = null, zoomAnchor = null, wheelAcc = 0;
+  let stv = null, accPal = null, armed = false, restMode = false, ghost = null, zoomAnchor = null, wheelAcc = 0;
   // ------------------------------------------------------------ worker plumbing
   const call = (cmd, data = {}, tr = []) => new Promise((res, rej) => { if (!host) return rej(new Error('closed')); const id = ++seq; pending.set(id, { res, rej }); host.post({ cmd, id, ...data }, tr); });
   function onWorkerMessage(e) { const d = e.data; if (d.progress != null) { say('Reading the score… ' + Math.round(d.progress * 100) + '%'); return; } const p = pending.get(d.id); if (!p) return; pending.delete(d.id); d.err ? p.rej(Object.assign(new Error(d.err), { friendly: d.friendly })) : p.res(d.res); }
@@ -207,7 +208,7 @@ export function mountPanel(dlg) {
     $('se-del').disabled = !ed.sel.size; $('se-undo').disabled = !ed.undoS.length; $('se-redo').disabled = !ed.redoS.length; $('se-save').disabled = false;
     for (const b of dlg.querySelectorAll('[data-dur]')) b.classList.toggle('on', +b.dataset.dur === ed.input.d); paintArm();
     $('se-dot').classList.toggle('on', !!ed.input.dt); $('se-rest').classList.toggle('on', !!ed.input.rest); $('se-over').classList.toggle('on', !!ed.input.overwrite);
-    $('se-sharp').classList.toggle('on', ed.input.alter === 1); $('se-flat').classList.toggle('on', ed.input.alter === -1); $('se-nat').classList.toggle('on', ed.input.alter === 0);
+    $('se-sharp').classList.toggle('on', ed.input.alter === 1); $('se-flat').classList.toggle('on', ed.input.alter === -1); $('se-nat').classList.toggle('on', ed.input.alter === 0); accPal?.refresh();
     $('se-voice').value = String(ed.cur.v); $('se-tuplet').value = ed.input.tp ? ed.input.tp.join(':') : '';
     if (ed.store.has(ed.cur.m)) { try { const st = ed.state(ed.cur.m), m = ed.M(ed.cur.m); const set = (id, v) => { const el = dlg.querySelector('#' + id); if (el) el.value = v; }; set('se-key', String(st.ks)); set('se-time', st.ts[0] + '/' + st.ts[1]); set('se-tempo', st.tmp); set('se-clef', st.clefs[ed.cur.s]); set('se-prog', ed.staves[ed.cur.s]?.prog ?? 0); set('se-end', m.end ? String(m.end[0]) : ''); } catch { /* not loaded yet */ } }
     if (!inspRaf) inspRaf = requestAnimationFrame(() => { inspRaf = 0; if (!ed || $('se-insp').hidden) return; if ($('se-insp').contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA') return; try { renderInspector($('se-insp'), ed, inspApi); } catch (e) { if (!e.nres) console.warn('[score] inspector', e); } });
@@ -344,8 +345,8 @@ export function mountPanel(dlg) {
     draw(); d.querySelector('button').onclick = () => { d.close(); d.remove(); }; d.addEventListener('close', () => d.remove()); d.addEventListener('keydown', e => e.stopPropagation()); dlg.append(d); d.showModal();
   }
   // ------------------------------------------------------------ input
-  function preview(midi, vel = 90, ch) { const s = ed.staves[ed.cur.s]; globalThis.hmpMidiBridge?.previewNote(Math.max(0, Math.min(127, midi + (ch === 9 ? 0 : s.trans || 0))), s.prog || 0, 450, vel, ch); }
-  function enter(letter, chord) { const midi = ed.enterNote(letter, chord); if (midi != null) preview(midi); }
+  function preview(midi, vel = 90, ch, cents = 0) { const s = ed.staves[ed.cur.s]; globalThis.hmpMidiBridge?.previewNote(Math.max(0, Math.min(127, midi + (ch === 9 ? 0 : s.trans || 0))), s.prog || 0, 450, vel, ch, cents); }  // cents (6th argument): quarter-tone bend; a bridge that ignores it plays the nearest semitone
+  function enter(letter, chord) { const midi = ed.enterNote(letter, chord), mt = ed.lastMt; if (midi != null) preview(midi + (mt ? mt.semi : 0), 90, undefined, mt ? mt.cents : 0); }
   function ensureVisible() { if (!ed) return; const m = ed.cur.m; if (m < view.top || m >= view.last) { top = m; } schedule(); }
   function onKey(e) {
     if (!ed) return; const k = e.key, ctrl = e.ctrlKey || e.metaKey;
@@ -360,7 +361,8 @@ export function mountPanel(dlg) {
     if (/^[a-gA-G]$/.test(k)) { done(); run(() => enter(k, e.shiftKey)); }
     else if (/^[1-7]$/.test(k)) { done(); run(() => ed.setDuration(DUR[+k - 1][0])); }
     else if (k === '.') { done(); run(() => ed.toggleDot()); } else if (k === 'r' || k === 'R' || k === '0') { done(); run(() => ed.enterRest()); }
-    else if (k === '+') { done(); run(() => ed.setAccidental(1)); } else if (k === '-') { done(); run(() => ed.setAccidental(-1)); } else if (k === '=') { done(); run(() => ed.setAccidental(0)); }
+    else if (k === '+') { done(); run(() => ed.stepAccidental(1)); } else if (k === '-') { done(); run(() => ed.stepAccidental(-1)); } else if (k === '=') { done(); run(() => ed.setAccidental(0)); }
+    else if (k === '*') { done(); run(() => ed.stepAccidental(1, false)); } else if (k === '/') { done(); run(() => ed.stepAccidental(-1, false)); }
     else if (k === 'h' || k === 'H') { done(); if (stv) (e.shiftKey ? stv.hide(2) : stv.hide(1)); }
     else if (k === 't' || k === 'T') { done(); run(() => ed.toggleFlag('tie')); } else if (k === 's' || k === 'S') { done(); run(() => ed.toggleSlur()); }
     else if (k === 'Insert') { done(); ed.input.overwrite = !ed.input.overwrite; say(ed.input.overwrite ? 'Overwrite on: new notes replace the notes they land on.' : 'Overwrite off: new notes are inserted.'); syncUi(); }
@@ -523,6 +525,7 @@ export function mountPanel(dlg) {
   for (const b of dlg.querySelectorAll('[data-dur]')) b.onclick = () => { const d = +b.dataset.dur; if (armed && ed?.input.d === d) disarm(); else { armed = true; paintArm(); } run(() => ed.setDuration(d)); canvas?.focus(); };
   $('se-dot').onclick = () => run(() => ed.toggleDot()); $('se-rest').onclick = () => { if (armed) { restMode = !restMode; paintArm(); canvas?.focus(); } else run(() => ed.enterRest()); };
   $('se-sharp').onclick = () => run(() => ed.setAccidental(1)); $('se-flat').onclick = () => run(() => ed.setAccidental(-1)); $('se-nat').onclick = () => run(() => ed.setAccidental(0));
+  accPal = mountAccPalette($('se-accs'), () => ed, run);
   $('se-tie').onclick = () => run(() => ed.toggleFlag('tie')); $('se-slur').onclick = () => run(() => ed.toggleSlur());
   $('se-tuplet').onchange = e => run(() => ed.setTuplet(e.target.value ? e.target.value.split(':').map(Number) : null));
   $('se-over').onclick = () => { ed.input.overwrite = !ed.input.overwrite; say(ed.input.overwrite ? 'Overwrite on: new notes replace the notes they land on.' : 'Overwrite off: new notes are inserted.'); syncUi(); };
@@ -537,7 +540,7 @@ export function mountPanel(dlg) {
   async function openStandFromPanel() {
     if (standApi) return;
     try {
-      const { openStand } = await import('./score-stand.mjs?v=214');
+      const { openStand } = await import('./score-stand.mjs?v=218');
       const items = []; if (ed) { await pushChanges(); items.push({ name: title + '.hmpscore', file: srcFile || null, size: srcFile ? srcFile.size : 0, overlay: ed.store.describe(new Set()) }); }
       standApi = await openStand({ items, onClose: () => { standApi = null; if (host?.mode === 'page') { host.claim(); void api.onOpen(); } } });
     } catch (e) { console.warn('[score] stand', e); say('The music stand could not be opened. Try again.'); }

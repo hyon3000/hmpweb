@@ -1,4 +1,5 @@
 // MusicXML 3.1 (partwise) writer for the score model. Write only. Yields strings so the output can be streamed into a Blob.
+import { qaOf, xmlAlter, xmlAccidental } from './score-accidentals.mjs';
 import { TPQ, parsePitch, evTicks, measureLen, resolveStates } from './score-model.mjs';
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const TYPE = { 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th', 32: '32nd', 64: '64th' };
@@ -40,9 +41,9 @@ export function* scoreToXml(hdr, staves, measures, opts = {}) {
           if (e.hid === 2) { if (!e.gr) { x += `<note print-object="no"><rest/><duration>${dur}</duration><voice>${vnum}</voice><type>${type}</type>${dots}${tm}</note>\n`; pos += dur; } continue; } // hidden and silent: keeps the time, prints and plays nothing
           const ps = e.k === 'n' ? [e.p] : e.p;
           ps.forEach((pstr, k) => {
-            const p = parsePitch(pstr);
+            const p = parsePitch(pstr), qx = qaOf(e, k), xa = xmlAccidental(qx);   // quarter tones: <alter>0.5</alter> + <accidental>quarter-sharp</accidental>
             let n = '<note' + (e.hid ? ' print-object="no"' : '') + '>' + (e.gr ? '<grace' + (e.d >= 8 ? ' slash="yes"' : '') + '/>' : '') + (k ? '<chord/>' : '');
-            n += `<pitch><step>${'CDEFGAB'[p.step]}</step>${p.alter ? `<alter>${p.alter}</alter>` : ''}<octave>${p.oct}</octave></pitch>${common}${e.tie ? '<tie type="start"/>' : ''}<voice>${vnum}</voice><type>${type}</type>${dots}${tm}`;
+            n += `<pitch><step>${'CDEFGAB'[p.step]}</step>${p.alter || qx ? `<alter>${xmlAlter(qx)}</alter>` : ''}<octave>${p.oct}</octave></pitch>${common}${e.tie ? '<tie type="start"/>' : ''}<voice>${vnum}</voice><type>${type}</type>${dots}${xa ? `<accidental>${xa}</accidental>` : ''}${tm}`;
             if (e.dir) n += `<stem>${e.dir === 'u' ? 'up' : 'down'}</stem>`; else if (e.st) n += `<stem>${e.st === 'u' ? 'up' : 'down'}</stem>`;
             let nota = '';
             if (e.tie) nota += '<tied type="start"/>';
