@@ -1,5 +1,5 @@
 // Score editor dialogs and the property inspector. Declarative field tables -> forms; no knowledge of the engraver. MIT.
-import { KINDS, ARTICS, HEADS, BARS, STAFF_KINDS, DYNAMICS, DURATIONS, CLEFS, validateEvent, midiOf, parsePitch } from './score-model.mjs?v=219';
+import { KINDS, ARTICS, HEADS, BARS, STAFF_KINDS, DYNAMICS, DURATIONS, CLEFS, validateEvent, midiOf, parsePitch } from './score-model.mjs?v=220';
 
 // ------------------------------------------------------------------ generic helpers
 export const getPath = (o, p) => p.split('.').reduce((a, k) => (a == null ? undefined : a[k]), o);
@@ -76,7 +76,7 @@ export const STAFF_FIELDS = [
   { sec: 'Name' }, { k: 'name', l: 'Name' }, { k: 'abbr', l: 'Short name' }, { k: 'inst', l: 'Instrument name' }, { k: 'color', l: 'Colour', t: 'color' },
   { sec: 'Kind and clef' }, { k: 'kind', l: 'Kind of staff', t: 'select', opts: [['', 'Normal'], ['std', 'Normal'], ['perc', 'Drums / percussion'], ['tab', 'Guitar tablature'], ['rhythm', 'Rhythm slashes'], ['chordchart', 'Chord chart']] },
   { k: 'clef', l: 'Starting clef', t: 'select', opts: CLEF_IDS.map(c => [c, clefName(c)]) }, { k: 'lines', l: 'Staff lines', t: 'number', min: 1, max: 12 }, { k: 'size', l: 'Size (%)', t: 'number', min: 20, max: 300 },
-  { k: 'vis', l: 'Show this staff', t: 'select', opts: [['', 'Yes'], [0, 'Hidden (still plays)']], num: true }, { k: 'hideEmpty', l: 'Hide when empty', t: 'check' }, { k: 'sa', auto: 1, l: 'Space above this staff (staff heights; empty = automatic)', t: 'number', min: 0, max: 40, step: 0.5 }, { k: 'sb', auto: 1, l: 'Space below this staff (staff heights; empty = automatic)', t: 'number', min: 0, max: 40, step: 0.5 },
+  { k: 'vis', l: 'Visible', t: 'select', opts: [['', 'Yes'], [0, 'Hidden (still plays; shown in grey while you edit)']], num: true }, { k: 'hideEmpty', l: 'Hide when empty', t: 'check' }, { k: 'sa', auto: 1, l: 'Space above this staff (staff heights; empty = automatic)', t: 'number', min: 0, max: 40, step: 0.5 }, { k: 'sb', auto: 1, l: 'Space below this staff (staff heights; empty = automatic)', t: 'number', min: 0, max: 40, step: 0.5 },
   { sec: 'Grouping' }, { k: 'ovg', l: 'Overlay group (staves with the same group name share one set of staff lines)' }, { k: 'style', l: 'Grand-staff part', t: 'select', opts: [['', 'Single'], ['upper', 'Upper'], ['lower', 'Lower']] }, { k: 'join', l: 'Joined to next staff by', t: 'select', opts: [['', 'Nothing'], ['brace', 'Brace'], ['bracket', 'Bracket'], ['bracebracket', 'Brace and bracket']] }, { k: 'connect', l: 'Bar lines run through to the next staff', t: 'check' }, { k: 'group', l: 'Group name' }, { k: 'layer', l: 'Layer', t: 'number' }, { k: 'endbar', l: 'Last bar line', t: 'select', opts: [['', 'Final'], ['final', 'Final'], ['single', 'Single'], ['none', 'None'], ['open', 'Open']] },
   { sec: 'Lyrics' }, { k: 'lyric', l: 'Show lyrics', t: 'check' }, { k: 'lyn', l: 'Number of verses', t: 'number', min: 1, max: 16 }, { k: 'lyalign', l: 'Lyric alignment', t: 'select', opts: [['', 'Default'], ['l', 'Left'], ['c', 'Centre']] },
   { sec: 'Sound' }, { k: 'prog', l: 'Instrument sound', t: 'select', opts: GM.map((n, i) => [i, i + 1 + ' ' + n]), num: true, def: 0 }, { k: 'bank', l: 'Bank', t: 'number', min: 0, max: 16383 }, { k: 'port', l: 'Port', t: 'number', min: 0, max: 15 }, { k: 'ch', l: 'MIDI channel (0-15)', t: 'number', min: 0, max: 15 },
@@ -119,7 +119,7 @@ export const ART_NAMES = { stac: 'Staccato', acc: 'Accent', ten: 'Tenuto', marc:
 // ------------------------------------------------------------------ inspector
 const guessType = v => typeof v === 'number' ? 'number' : typeof v === 'boolean' ? 'bool' : (v && typeof v === 'object') ? 'json' : 'text';
 // Fill `host` for the current selection / cursor measure. `api` = { ed, apply(patchFn), measureApply(m, patch) , refresh() }.
-import { pitchText, isMtEvent, isPitchText } from './score-accidentals.mjs';
+import { pitchText, isMtEvent, isPitchText } from './score-accidentals.mjs?v=220';
 export function renderInspector(host, ed, api) {
   host.textContent = ''; const refs = ed.selected();
   const title = (t, sub) => { const h = document.createElement('h3'); h.textContent = t; host.append(h); if (sub) { const p = document.createElement('p'); p.className = 'se-dim'; p.textContent = sub; host.append(p); } };

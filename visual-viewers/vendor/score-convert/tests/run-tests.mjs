@@ -100,6 +100,25 @@ ok(re2.some(e => e.t === 'flow' && e.f === 'segno') && re2.some(e => e.t === 'pe
 ok(r2[0].page.numstart === 3 && r2[0].copyright2 === 'C2' && r2[0].fonts.StaffItalic.face === 'Times New Roman', 'rich round trip: page, copyright, fonts');
 ok(r2[4].v[0].length === 2, 'rich round trip: voice 2');
 
+// 4b2. round trips for slurs per voice, voice 2 over a voice-1 rest (RestChord), diminuendo, lyric alignment, Ending text
+{
+  const txt = ['!NoteWorthyComposer(2.75)', '|SongInfo|Title:"RT"|', '|AddStaff|Name:"A"|', '|StaffInstrument|Name:"P"|Patch:0|Trans:0|', '|Lyrics|Placement:Bottom|Align:Standard Rules|Offset:0|', '|Lyric1|Text:"a b c d"|',
+    '|Clef|Type:Treble|', '|TimeSig|Signature:4/4|',
+    '|Note|Dur:4th,Slur|Pos:0|Dur2:4th,Slur|Pos2:-4|Opts:Diminuendo=Begin', '|Note|Dur:4th,Slur|Pos:1|Dur2:4th,Slur|Pos2:-3', '|Note|Dur:4th|Pos:2|Dur2:4th|Pos2:-2|Opts:Diminuendo=End', '|RestChord|Dur:4th|Dur2:4th|Pos2:-5', '|Bar|',
+    '|Ending|Endings:1,2|Text:"First time"|', '|Note|Dur:Whole|Pos:0', '|Bar|Style:SectionClose'].join('\n');
+  const a = J(await all(convertLines(new TextEncoder().encode(txt), 'nwctxt')));
+  const evs = j => j.filter(o => o.m !== undefined).flatMap(m => m.v[0].flatMap((vo, vi) => vo.map(e => ({ ...e, vi }))));
+  const e1 = evs(a);
+  ok(e1.filter(e => e.vi === 1 && e.sl === 1).length === 1 && e1.filter(e => e.vi === 1 && e.sl === -1).length === 1, 'import: voice 2 slur kept (not flattened to voice 1)');
+  ok(a.find(o => o.m === 1).end && a.find(o => o.m === 1).endt === 'First time', 'import: Ending text read');
+  const back = await all(exportLines(a.map(o => JSON.stringify(o)), 'nwctxt'));
+  const b = J(await all(convertLines(new TextEncoder().encode(back.join('\n')), 'nwctxt')));
+  const sg = j => JSON.stringify(evs(j).map(e => [e.vi, e.k, e.p, e.d, e.sl || 0, e.hp || 0]));
+  ok(sg(a) === sg(b), 'round trip: voices, slurs of both voices, hairpin ends: ' + sg(b));
+  ok(back.some(l => /^\|Lyrics\|.*Align:Standard Rules/.test(l)) && back.some(l => /^\|RestChord\|/.test(l)) && back.some(l => /Diminuendo=End/.test(l)) && back.some(l => /\|Text:"First time"/.test(l)), 'export: Lyrics line, RestChord, Diminuendo=End, Ending text');
+  ok(b.find(o => o.m === 1).endt === 'First time' && J(await all(convertLines(new TextEncoder().encode(back.join('\n')), 'nwctxt')))[1].lyalign === 'Standard Rules', 'round trip: Ending text and lyric alignment');
+}
+
 // 4c. rich MusicXML
 const rx = await all(convertLines(rd('rich.musicxml'), 'musicxml'));
 const rxj = J(rx), rxe = evsOf(rxj);

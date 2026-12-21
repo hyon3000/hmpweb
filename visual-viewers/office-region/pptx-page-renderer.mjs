@@ -1,6 +1,6 @@
 // Bounded native PresentationML preview. One slide and its layout/master/theme
 // at a time; no whole-file inflate, no external resources, no HTML injection.
-import {openPackage} from './ooxml-parts.mjs';
+import {openPackage} from './ooxml-parts.mjs?v=220';
 import {paintRichText,layoutRichText} from './slide-rich-text.mjs';
 const K=9525, XML=4*1048576, IMAGE=24*1048576;
 const P='http://schemas.openxmlformats.org/presentationml/2006/main',A='http://schemas.openxmlformats.org/drawingml/2006/main';

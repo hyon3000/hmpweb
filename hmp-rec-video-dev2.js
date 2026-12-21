@@ -32,9 +32,9 @@
   const MAX_PENDING_WRITE_BYTES = 32 * 1024 * 1024, MAX_PENDING_WRITE_CHUNKS = 64;
   const F2_HINT = 'F2 starts and stops recording while this page is focused';
   const WARN_SAME_TAB = 'You are sharing this page itself, which will show it inside the recording; choose another window or screen';
-  const MSG_CAMERA_READY = 'Camera is on. Press Start recording when you are ready.';
+  const MSG_CAMERA_READY = 'Camera is on. Press Record when you are ready.';
   const MSG_SCREEN_READY = 'Choose Preview input to share a screen, window or tab and select an area.';
-  const MSG_DRAG = 'Drag a box on the picture to choose the area to record, or press Full area. Then press Start recording.';
+  const MSG_DRAG = 'Drag a box on the picture to choose the area to record, or press Full area. Then press Record.';
   const MSG_NO_RECORDER = 'This browser cannot record video here. Please use a recent Chrome, Edge or Firefox.';
   const MSG_CANCEL_SAVE = 'Saving was cancelled. Your recording is still here: choose Save again.';
   const MSG_GENERIC = 'Something went wrong. Please try again.';
@@ -43,7 +43,7 @@
 .rv-row{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;margin:6px 0}
 .rv-field{white-space:nowrap}
 .rv-stage{position:relative;overflow:hidden;background:#000;touch-action:none;user-select:none;-webkit-user-select:none;margin:6px 0}
-.rv-stage video{display:block;width:100%;height:auto;min-height:160px;max-height:55vh;object-fit:contain;background:#000}
+.rv-stage video{display:block;width:100%;height:auto;min-height:160px;max-height:min(55vh,300px);object-fit:contain;background:#000}
 .rv-box{position:absolute;box-sizing:border-box;border:2px dashed #fff;box-shadow:0 0 0 9999px rgba(0,0,0,.45);cursor:move}
 .rv-h{position:absolute;width:12px;height:12px;margin:-6px 0 0 -6px;background:#fff;border:1px solid #333;box-sizing:border-box}
 .rv-h[data-c=nw]{left:0;top:0;cursor:nwse-resize}
@@ -149,7 +149,7 @@
   // Friendly English text for a failed capture. what = 'camera' | 'microphone' | 'screen' (+ combined forms).
   function explain(e, what) {
     const n = (e && e.name) || '';
-    if (what === 'screen' && (n === 'NotAllowedError' || n === 'AbortError')) return 'Screen sharing was not allowed. Pick a screen or window, then press Start recording again.';
+    if (what === 'screen' && (n === 'NotAllowedError' || n === 'AbortError')) return 'Screen sharing was not allowed. Pick a screen or window, then press Record again.';
     if (n === 'NotAllowedError' || n === 'SecurityError') return 'Permission was not given for the ' + what + '. Allow it in the browser address bar, then try again.';
     if (n === 'NotFoundError' || n === 'OverconstrainedError') return 'No ' + what + ' was found. Connect one and try again.';
     return C.friendlyError(e, 'the ' + what);
@@ -400,7 +400,7 @@
       closeGlobalHotkey();
       if (isActive()) { await doStop('Recording stopped, because the camera, microphone or screen sharing was turned off.'); return; }
       releaseCapture();
-      say('The camera or screen sharing was turned off. Press Start recording to begin again.');
+      say('The camera or screen sharing was turned off. Press Record to begin again.');
       updateUI();
     });
   }
@@ -681,7 +681,7 @@
       if (fmt.convert) sink.convert = true;
     } catch (e) {
       state = 'idle';
-      say(e && e.name === 'AbortError' ? 'No save location was chosen, so nothing was recorded. Press Start recording to try again.' : C.friendlyError(e, 'the video file'));
+      say(e && e.name === 'AbortError' ? 'No save location was chosen, so nothing was recorded. Press Record to try again.' : C.friendlyError(e, 'the video file'));
       updateUI();
       return false;
     }

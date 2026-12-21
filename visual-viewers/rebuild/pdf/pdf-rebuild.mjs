@@ -5,8 +5,8 @@
 import { PdfWriter, pdfNum, pdfName, pdfTextString, latin1, deflate } from './pdf-writer.mjs';
 import { CidFontEmbed, parseSfnt } from './sfnt-subset.mjs';
 import { expandText, winAnsi, stdFontName, stdWidth } from './std-metrics.mjs';
-import { PdfDoc, Copier } from './pdf-objs.mjs';
-import { readPage, planPage, renderHybrid, missingChars, pickAddedFont } from './pdf-hybrid.mjs';
+import { PdfDoc, Copier } from './pdf-objs.mjs?v=220';
+import { readPage, planPage, renderHybrid, missingChars, pickAddedFont } from './pdf-hybrid.mjs?v=220';
 
 export const outputExt = 'pdf';
 export const outputMime = 'application/pdf';
@@ -82,7 +82,7 @@ class State {
       case 'paintFormXObjectEnd': { const s = this.stack.pop(); if (s) [this.ctm, this.fill, this.tr] = s; break; }
       case 'setFillRGBColor': if (typeof args[0] === 'string') this.fill = args[0]; break;
       case 'beginText': this.tm = this.tlm = ID; break;
-      case 'setTextMatrix': this.tm = this.tlm = arr6(args); break;
+      case 'setTextMatrix': this.tm = this.tlm = arr6(args.length === 1 && args[0] && args[0].length >= 6 ? args[0] : args); break; // PDF.js 6.x passes the matrix as ONE array argument
       case 'moveText': this.tlm = mul([1, 0, 0, 1, args[0], args[1]], this.tlm); this.tm = this.tlm; break;
       case 'setLeadingMoveText': this.lead = -args[1]; this.tlm = mul([1, 0, 0, 1, args[0], args[1]], this.tlm); this.tm = this.tlm; break;
       case 'setLeading': this.lead = args[0]; break;
@@ -293,7 +293,7 @@ export async function save(model, opts = {}) {
     if (hdoc) { // original content + original fonts; only edited text operators are rewritten
       try {
         const pe = hpages[mp.number - 1], rp = await readPage(hdoc, pe), plan = await planPage(hdoc, mp, rp, mp.nEvents);
-        if (plan.ok) { henv.pagesId = pagesId; kids.push(await renderHybrid(henv, mp, pe, rp, plan, compress)); stats.pages++; stats.hybridPages++; page.cleanup?.(); continue; }
+        if (plan.ok) { if (plan.overlays?.length) dbg(`page ${mp.number}: ${plan.overlays.length} edited run(s) drawn as overlay, original page kept` + (plan.notes?.length ? ` (${plan.notes.join('; ')})` : '')); henv.pagesId = pagesId; kids.push(await renderHybrid(henv, mp, pe, rp, plan, compress)); stats.pages++; stats.hybridPages++; page.cleanup?.(); continue; }
         dbg(`page ${mp.number}: re-typeset (${plan.why})`);
       } catch (e) { copier.flush(); dbg(`page ${mp.number}: re-typeset (${e.message || e})`); }
     }

@@ -1,7 +1,7 @@
 import {openDiskStringMap} from './disk-string-map.mjs';
 import {BoundedMap} from './bounded-seek.mjs';
 import {getIndex} from './xml-position-index.mjs';
-import {attr,resolvePart} from './ooxml-parts.mjs';
+import {attr,resolvePart} from './ooxml-parts.mjs?v=220';
 const OPF='http://www.idpf.org/2007/opf',states=new WeakMap();
 const token=(t,name)=>t.type==='start'&&(t.uri===OPF||t.uri===OPF+'/')&&t.local===name;
 const isSection=href=>typeof href==='string'&&/(?:^|\/)section[^/]*\.xml$/i.test(href);

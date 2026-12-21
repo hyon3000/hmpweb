@@ -2,7 +2,7 @@
 
 HMP Web can open scores from other programs when this folder is present: NoteWorthy Composer text (`.nwctxt`), MusicXML
 (`.musicxml`, `.xml`, compressed `.mxl`), MuseScore (`.mscx`, `.mscz`), Guitar Pro (`.gp3` `.gp4` `.gp5` `.gp` `.gpx`), Finale `.musx` (only when it holds a MusicXML copy, otherwise a friendly "export MusicXML" message) and binary NoteWorthy (`.nwc`, best effort, see "Verified and unverified"). They are converted to
-HMP's own `.hmpscore` text format (see `visual-viewers/score/FORMAT.md`), and `.hmpscore` can be exported back to `.nwctxt` and MusicXML.
+HMP's own `.hmpscore` text format (see `visual-viewers/score/FORMAT.md`), and `.hmpscore` can be exported back to `.nwctxt`, MusicXML and MuseScore 4 (`.mscx`, `.mscz`; `gpl/mscore-write.js`, format version 4.00; dropped items are listed in an `<!-- hmp-warnings: ... -->` comment and returned by `exportScoreBytes()`).
 It is an **optional, replaceable module**: delete the whole `visual-viewers/vendor/score-convert/` folder and the app still starts and works;
 the score viewer then shows that the converter is not installed (CONTRIBUTING.md, rule 5).
 
@@ -21,7 +21,7 @@ the score viewer then shows that the converter is not installed (CONTRIBUTING.md
 const m = await import('./hmp-score-convert.mjs');          // throws when the module is not installed
 for await (const line of m.convert(input, 'nwctxt', { signal })) ...    // input: Uint8Array | Blob | ReadableStream<Uint8Array>; fromExt: nwctxt nwc musicxml xml mxl
 // signal (optional AbortSignal): on abort the worker is terminated and the loop ends without an error, so check signal.aborted to tell a cancel from a finished score
-for await (const line of m.exportScore(hmpscoreLines, 'musicxml')) ...   // toExt: nwctxt | musicxml
+for await (const line of m.exportScore(hmpscoreLines, 'musicxml')) ...   // toExt: nwctxt | musicxml | mscx | mscz (mscz = base64 lines of the ZIP; or use m.exportScoreBytes(lines, 'mscz') -> {bytes, warnings})
 ```
 `convert` yields one `.hmpscore` line per string: the header line, one line per staff, then one line per measure. Errors surface as
 `ScoreConvertError` with a short friendly English message ("This score file could not be read", "This NoteWorthy file version is not supported yet").
@@ -62,14 +62,14 @@ MusicXML writer (phase 2): stop marks for spans with a fixed `len` (wedge, octav
 ## Known gaps
 `.nwctxt`: second voice inside a chord (`Dur2`), beam/stem options, multi-staff groups/brackets, fermatas and other markings are ignored.
 MusicXML: fermatas, hairpins (`hp`), `fer` articulation, cross-staff beams, cue notes (read as normal notes), figured bass, multi-measure rests, `<print>`/layout. Export to `.nwctxt`
-keeps only the first voice of each staff. MuseScore/Guitar Pro readers: no chord diagrams, mix-table volume changes, bends and effects are only flagged, not drawn; GPIF tables are held in memory (limit 160 MB of XML); a Guitar Pro or MuseScore file written by a newer program than the layouts above may fail with a friendly message.
+keeps voice 1 plus a voice 2 that starts together with a voice-1 note or rest (a voice 2 note starting inside a longer voice-1 note, and voices 3+, cannot be written). MuseScore/Guitar Pro readers: no chord diagrams, mix-table volume changes, bends and effects are only flagged, not drawn; GPIF tables are held in memory (limit 160 MB of XML); a Guitar Pro or MuseScore file written by a newer program than the layouts above may fail with a friendly message.
 
 ## Verified and unverified
 Verified with the hand-made samples in `tests/` (`node tests/run-tests.mjs`, 38 checks: parse, streaming with tiny chunks, disk spill path,
 round trips `.hmpscore -> .nwctxt -> .hmpscore` and `-> MusicXML -> .hmpscore`, error messages) and in headless Firefox
 (`tests/browser-test.py`: loads as a module Worker, converts bytes/Blob/ReadableStream, exports, and refuses to load when `gpl/` is absent). `tests/adapter-test.mjs` (node, 13 checks: start-up failure and abort, through a worker stand-in that runs the real `gpl/worker.js`) and `tests/adapter-browser-test.py` (headless Firefox: a worker blocked by CSP gives the friendly start-up error instead of hanging, and abort stops a running conversion).
 **UNVERIFIED** (partly):
-1. **Binary `.nwc` is decoded from a clean-room analysis of 14 private samples** (see `NWC-BINARY-NOTES.md`): 2.01 and 2.02 files, `[NWZ]` zlib and raw, notes, chords, rests, ties, bars, clef/key/time, tempo, dynamics, text, lyrics. Still unverified: accidental codes, repeat bar styles, tempo bases other than quarter, alto/tenor clef codes, and everything in the "Not decoded yet" list (triplets, grace notes, slurs, endings). Other builds may use record types we have not seen; those end the score early or show "This NoteWorthy file version is not supported yet". Tests use hand-made bytes only (`tests/nwc-binary-test.mjs`).
+1. **Binary `.nwc` is decoded from a clean-room analysis of 14 private samples** (see `NWC-BINARY-NOTES.md`): 2.01 and 2.02 files, `[NWZ]` zlib and raw, notes, chords, rests, ties, bars, clef/key/time, tempo, dynamics, text, lyrics. Still unverified: accidental codes, repeat bar styles, tempo bases other than quarter, alto/tenor clef codes, and everything in the "Not decoded yet" list (triplets, grace notes, slurs, endings). Other builds may use record types we have not seen; those are skipped (header `warnings`: "Some NWC items were skipped", also `convert(...).warnings` in the adapter); a file with no readable record shows "This NoteWorthy file version is not supported yet". Tests use hand-made bytes only (`tests/nwc-binary-test.mjs`).
 2. `.nwctxt` details guessed from memory of the public grammar, not from files: exact `Dur` option spellings (`Triplet=First|Mid|End`, `Grace`,
    `Dotted`, `DblDotted`), `Pos` accidental letters (`# b n x v`), clef middle-line pitches (treble B4, bass D3, alto C4, tenor A3), the shape of
    `|Lyric1|Text:"..."` lines, bar style names, `Key|Signature:` spelling and `Ending`. Real files may use other spellings; unknown fields are ignored.

@@ -3,7 +3,7 @@
 // graph (font programs, encodings, widths, ToUnicode, images, shadings ... copied object-for-object with new numbers, stream bytes
 // untouched). New letters are encoded with the original font when its subset has them; others use a fallback font (see pdf-rebuild.mjs).
 // Anything that cannot be proven safe returns null and the caller uses the old "re-typeset" path for that page only.
-import { Name, Ref, Str, Stream, Op, Lexer, parseValue } from './pdf-objs.mjs';
+import { Name, Ref, Str, Stream, Op, Lexer, parseValue } from './pdf-objs.mjs?v=220';
 import { pdfNum, latin1 } from './pdf-writer.mjs';
 import { stdWidth, stdFontName, winAnsi } from './std-metrics.mjs';
 
@@ -180,9 +180,10 @@ export function decodeEvent(ev) { // original Unicode text of a show operator (n
 
 /** Reads the original page: returns {content: Uint8Array, events, res, infos} or null (with .why) when the page must use the old path. */
 export async function readPage(doc, pe) {
-  const why = (m) => ({ why: m });
+  let res0 = {}; try { res0 = doc.resolve(pe.inh.Resources) || {}; } catch { /* keep {} */ }
+  const why = (m) => ({ why: m, res: res0 });
   try {
-    const res = doc.resolve(pe.inh.Resources) || {}; const c = doc.resolve(pe.dict.Contents); const parts = [];
+    const res = res0; const c = doc.resolve(pe.dict.Contents); const parts = [];
     for (const cr of Array.isArray(c) ? c : [c]) { const st = doc.resolve(cr); if (st instanceof Stream) parts.push(await doc.decode(st)); }
     let n = 0; for (const p of parts) n += p.length + 1; const content = new Uint8Array(n); let o = 0; for (const p of parts) { content.set(p, o); o += p.length; content[o++] = 10; }
     const ctx = { events: [], fonts: new Map(), unreliable: false, bad: null };
@@ -233,16 +234,24 @@ export function pickAddedFont(fonts, r) {
  * Decides, for one page, which show operators belong to which edited run. Returns {ok:true, edits, adds} or {ok:false, why}.
  */
 export async function planPage(doc, mp, rp, nEv) {
-  if (!rp || rp.why) return { ok: false, why: rp?.why || 'unreadable' };
-  const { events } = rp;
-  if (events.length !== nEv) return { ok: false, why: `show-operator count differs (${events.length} vs ${nEv})` };
-  const edits = [], adds = [];
+  if (!rp) return { ok: false, why: 'unreadable' };
+  // Never drop the page's pictures/lines: whatever cannot be patched in place is covered with a white box and the new text is drawn on top (overlay).
+  const edits = [], adds = [], overlays = [], notes = [];
+  const raw = !!rp.why; if (raw) { rp.raw = true; rp.pageFonts = new Map(); notes.push(rp.why); }
+  const events = rp.events || [];
+  const allOverlay = raw || events.length !== nEv; if (!raw && allOverlay) notes.push(`show-operator count differs (${events.length} vs ${nEv})`);
   for (const r of mp.runs) {
     if (r.added) { if (!r.removed && r.str) adds.push({ r }); continue; }
     if (!r.edited && !r.removed) continue;
-    const ev = events[r.ord]; if (!ev || r.ord < 0) return { ok: false, why: 'edited run ' + r.id + ' has no matching operator' };
-    if (ev.inForm) return { ok: false, why: 'edited run ' + r.id + ' is inside a form XObject' };
-    const tol = Math.max(0.75, r.size * 0.05); if (Math.abs(ev.x - r.x) > tol || Math.abs(ev.y - r.y) > tol) return { ok: false, why: 'position mismatch for ' + r.id };
+    const tol = Math.max(0.75, r.size * 0.05), near = (e) => Math.abs(e.x - r.x) <= tol && Math.abs(e.y - r.y) <= tol;
+    let ev = raw || r.noInPlace ? null : events[r.ord]; // r.noInPlace: test hook that forces the overlay path
+    // The ordinal can be off (count differs, or the run maps to another operator): look for THE operator that sits at the run's position and
+    // reads as the start of its text. Only a unique hit is used; anything else is an overlay (and the old text stays under the white box).
+    if (!raw && !r.noInPlace && (allOverlay || !ev || r.ord < 0 || ev.inForm || !near(ev))) {
+      const want0 = normText(r.orig), hits = events.filter(e => !e.inForm && near(e) && (() => { const d = decodeEvent(e); const n = d === null ? '' : normText(d); return n.length > 0 && want0.startsWith(n); })());
+      ev = hits.length === 1 ? hits[0] : null;
+    }
+    if (!ev) { overlays.push(r); notes.push(`run ${r.id}: drawn as overlay, the old text stays in the page under a white box`); continue; }
     const covered = [ev]; const want = normText(r.orig); let acc = decodeEvent(ev);
     if (acc !== null && normText(acc).length < want.length) {
       for (let j = ev.ord + 1; j < events.length; j++) {
@@ -252,7 +261,23 @@ export async function planPage(doc, mp, rp, nEv) {
     }
     edits.push({ r, ev, covered });
   }
-  return { ok: true, edits, adds, fonts: rp.pageFonts };
+  return { ok: true, edits, adds, overlays, notes, fonts: rp.pageFonts };
+}
+
+/** Copies the page's non-form annotations (link borders, shapes, notes ...). Links to other pages lose their target (the page tree is rebuilt); web links stay. */
+async function copyAnnots(env, pe) {
+  const { doc, copier, w } = env; let a; try { a = doc.resolve(pe.dict.Annots); } catch { return ''; }
+  if (!Array.isArray(a)) return ''; const ids = [];
+  for (const r of a) {
+    try {
+      const d = doc.resolve(r); if (!d || typeof d !== 'object' || d instanceof Stream) continue;
+      const st = doc.resolve(d.Subtype)?.n; if (!st || st === 'Widget' || st === 'Popup') continue;
+      const skip = new Set(['P', 'Parent', 'Popup', 'IRT']);
+      const act = doc.resolve(d.A); if (d.Dest !== undefined || (act && doc.resolve(act.S)?.n !== 'URI')) { skip.add('Dest'); skip.add('A'); }
+      const id = w.alloc(); w.obj(id, copier.dict(d, skip)); ids.push(id);
+    } catch { copier.flush(); }
+  }
+  return ids.length ? '[' + ids.map(i => i + ' 0 R').join(' ') + ']' : '';
 }
 
 /** Writes one page that keeps its original content stream and resources. env: {w, copier, doc, pagesId, stdId, getFallback, hex2rgb, log, stats} */
@@ -296,9 +321,19 @@ export async function renderHybrid(env, mp, pe, rp, plan, compress) {
     }
   }
   patches.sort((a, b) => a.s - b.s);
-  const parts = [latin1('q\n')]; let pos = 0; const c = rp.content;
-  for (const p of patches) { if (p.s < pos) continue; parts.push(c.subarray(pos, p.s), latin1(p.rep)); pos = p.e; }
-  parts.push(c.subarray(pos), latin1('\nQ\n'));
+  const parts = [latin1('q\n')]; let pos = 0; const c = rp.content || new Uint8Array(0);
+  if (!rp.raw) { for (const p of patches) { if (p.s < pos) continue; parts.push(c.subarray(pos, p.s), latin1(p.rep)); pos = p.e; } parts.push(c.subarray(pos)); }
+  parts.push(latin1('\nQ\n'));
+  // overlay: text that could not be patched inside the original stream. White box over the old words (in the run's own text space, so
+  // rotation/skew follow), then the new words on top. Everything else on the page stays exactly as it was.
+  for (const r of plan.overlays || []) {
+    const sz = r.size || 1, t = r.tf || [sz, 0, 0, sz, r.x, r.y], wd = Math.max((r.width || 0) / sz, 0.1) + 0.06;
+    parts.push(latin1(`q ${t.map(pdfNum).join(' ')} cm 1 1 1 rg -0.03 -0.25 ${pdfNum(wd)} 1.2 re f Q\n`));
+    if (!r.removed && r.str) {
+      const body = await emitRun(null, r.str, r, null, 0, null, sz, 0, 0);
+      parts.push(latin1(`q ${env.hex2rgb(r.color).map(pdfNum).join(' ')} rg BT ${[t[0] / sz, t[1] / sz, t[2] / sz, t[3] / sz, t[4], t[5]].map(pdfNum).join(' ')} Tm ${body}ET Q\n`));
+    }
+  }
   for (const { r } of plan.adds) {
     const pick = pickAddedFont(rp.pageFonts, r); const size = r.size || 12;
     const body = await emitRun(pick?.info || null, r.str, r, null, 0, pick?.name, size, 0, 0);
@@ -317,7 +352,14 @@ export async function renderHybrid(env, mp, pe, rp, plan, compress) {
   for (const k of ['MediaBox', 'CropBox', 'Rotate']) if (inh[k] !== undefined) pg += ` /${k} ${copier.ser(inh[k])}`;
   for (const k of ['TrimBox', 'BleedBox', 'ArtBox', 'UserUnit', 'Group']) if (d[k] !== undefined) pg += ` /${k} ${copier.ser(d[k])}`;
   const cId = w.alloc(); await w.stream(cId, '', all, { compress });
-  const pId = w.alloc(); w.obj(pId, pg + ` /Contents ${cId} 0 R >>`);
+  let contents = cId + ' 0 R';
+  if (rp.raw) { // original stream could not be decoded here: keep its bytes untouched and add our stream after it
+    const hId = w.alloc(); await w.stream(hId, '', latin1('q\n'), { compress: false });
+    const cc = doc.resolve(pe.dict.Contents); const refs = Array.isArray(cc) ? cc : [pe.dict.Contents];
+    contents = '[' + hId + ' 0 R ' + refs.map(x => copier.ser(x)).join(' ') + ' ' + cId + ' 0 R]';
+  }
+  const annots = await copyAnnots(env, pe);
+  const pId = w.alloc(); w.obj(pId, pg + (annots ? ` /Annots ${annots}` : '') + ` /Contents ${contents} >>`);
   return pId;
 }
 export { Name, Ref, Str, Stream, pdfNum, latin1, stdFontName };

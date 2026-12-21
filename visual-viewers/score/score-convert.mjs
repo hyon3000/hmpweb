@@ -81,7 +81,7 @@ const blocked = () => { const e = new Error('worker'); e.workerBlocked = true; r
 async function viaModule(mod, file, ext, sink, ctl) {
   if (!(await probeModuleWorker())) throw blocked();
   let n = 0;
-  const it = mod.convert(file, ext, { signal: ctl.signal })[Symbol.asyncIterator]();
+  const it = mod.convert(file, ext, { signal: ctl.signal, onWarnings: w => { ctl.warnings = w; } })[Symbol.asyncIterator]();
   const aborted = new Promise(r => ctl.signal.addEventListener('abort', () => r({ aborted: true }), { once: true }));
   try {
     for (;;) {
@@ -96,7 +96,7 @@ async function viaModule(mod, file, ext, sink, ctl) {
 
 function viaClassicWorker(file, ext, ctl) {
   return new Promise((res, rej) => {
-    let w; try { w = new Worker(new URL('./score-convert-worker.mjs', import.meta.url)); } catch { const e = new Error('worker'); e.workerBlocked = true; rej(e); return; }
+    let w; try { w = new Worker(new URL('./score-convert-worker.mjs?v=220', import.meta.url)); } catch { const e = new Error('worker'); e.workerBlocked = true; rej(e); return; }
     const stop = () => { w.terminate(); rej(new DOMException('Aborted', 'AbortError')); };
     ctl.signal.addEventListener('abort', stop, { once: true });
     w.onmessage = ({ data: m }) => {
@@ -129,13 +129,13 @@ export async function convertToHmpscore(file, { signal } = {}) {
   if (!['nwc', 'nwctxt', 'mxl', 'musicxml', 'mscx', 'mscz', 'gp', 'gp3', 'gp4', 'gp5', 'gpx', 'musx'].includes(ext)) return { message: MSG_OTHER, kind: 'other' };
   if (file.size > MAX) return { message: 'This score file is very large, so it cannot be converted here. Try saving a smaller part of it.', kind: 'failed' };
   let mod;
-  try { mod = await import('../vendor/score-convert/hmp-score-convert.mjs'); } catch { return { message: MSG_MISSING, kind: 'missing' }; }
+  try { mod = await import('../vendor/score-convert/hmp-score-convert.mjs?v=220'); } catch { return { message: MSG_MISSING, kind: 'missing' }; }
   const ac = new AbortController(); signal?.addEventListener('abort', () => ac.abort(), { once: true });
   const ctl = { signal: ac.signal, ui: progressUi(file.name, () => ac.abort()) };
   const sink = await makeSink();
   const outName = baseName(file.name) + '.hmpscore';
   try {
-    try { await viaModule(mod, file, ext, sink, ctl); return { file: await sink.finish(outName) }; }
+    try { await viaModule(mod, file, ext, sink, ctl); return { file: await sink.finish(outName), warnings: ctl.warnings || [] }; }
     catch (e) {
       if (!e.workerBlocked) throw e;
     }

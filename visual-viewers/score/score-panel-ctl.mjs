@@ -1,11 +1,12 @@
 // Score editor UI for user control objects: the "Controls" palette (pitch bend, tempo, time signature, key signature, bar lines, voltas,
 // navigation marks), click-to-place tools with a ghost preview, drag to move, double-click to edit, and the hairpin / dynamics dialogs. MIT.
-import { openForm } from './score-dialogs.mjs?v=219';
-import { QA_INFO } from './score-accidentals.mjs';
+import { openForm } from './score-dialogs.mjs?v=220';
+import { QA_INFO } from './score-accidentals.mjs?v=220';
 import { TEMPO_UNITS, fromQuarterBpm, makeTempo, makeTimeSig, parseTimeSig, makeKeyStd, makeKeyCustom, keyQ, makePitchBend, parseBendText, makeBarline, makeVolta, makeNav, USER_BARS, NAV, STEP_NAMES, describeCtl, isCtl,
-  DYN_NAMES, DYN_EXTRA, dynTable, resolveLevel, stepDyn, hairpinLevels, checkMonotone, levelsLabel } from './score-controls.mjs?v=219';
-import { DYN_VEL } from './score-model.mjs?v=219';
-import { previewSvg, svgUrl } from './score-preview.mjs?v=219';
+  DYN_NAMES, DYN_EXTRA, dynTable, resolveLevel, stepDyn, hairpinLevels, checkMonotone, levelsLabel } from './score-controls.mjs?v=220';
+import { DYN_VEL } from './score-model.mjs?v=220';
+import { previewSvg, svgUrl } from './score-preview.mjs?v=220';
+import { mountPlaybackButton } from './score-playback-ext.mjs?v=220';
 
 const KEY_NAMES = ['C major / A minor', 'G major', 'D major', 'A major', 'E major', 'B major', 'F# major', 'C# major'];
 const stdKeyOpts = [...Array(15)].map((_, i) => { const f = i - 7; return [f, f === 0 ? 'No sharps or flats' : Math.abs(f) + (f > 0 ? ' sharp' : ' flat') + (Math.abs(f) > 1 ? 's' : '') + ' (' + (f > 0 ? KEY_NAMES[f] : ['', 'F major', 'B♭ major', 'E♭ major', 'A♭ major', 'D♭ major', 'G♭ major', 'C♭ major'][-f]) + ')']; });
@@ -73,14 +74,16 @@ const SPECS = {
   },
 };
 const kindOf = e => e.t === 'pbend' ? 'pbend' : e.t === 'tempo' ? 'tempo' : e.t === 'time' ? 'time' : e.t === 'key' ? 'key' : e.t === 'bar' ? 'bar' : e.t === 'volta' ? 'volta' : e.t === 'flow' ? 'flow' : null;
+const VISIBLE = { k: 'vis', l: 'Visible', t: 'check', h: 'Unchecked: hidden when you read or print the score, still shown in grey while you edit.' };
 const ctlMark = e => e && e.k === 'o' && (e.t === 'pbend' || (e.u === 1 && kindOf(e)));
 
 export function mountControlsUi(X) {
   const { dlg, $ } = X;
   let tool = null, drag = null, ghost = null, bound = false, toolBtn = null;
   const ed = () => X.ed();
+  mountPlaybackButton(X);
   // ------------------------------------------------------------------ dialogs with a live engraved preview
-  async function dialog(kind, values, { ok = 'OK', title } = {}) {
+  async function dialog(kind, values, { ok = 'OK', title, visible = false } = {}) {
     const spec = SPECS[kind]; let cur = { ...spec.def, ...values };
     const prev = document.createElement('div'); prev.style.cssText = 'margin:6px 10px;min-height:60px;background:#fff;border:1px solid #ccc;border-radius:4px;overflow:hidden';
     const img = document.createElement('img'); img.style.cssText = 'display:block;max-width:100%'; img.alt = 'Preview of the result'; const msg = document.createElement('div'); msg.style.cssText = 'font:12px system-ui,sans-serif;color:#555;padding:4px 8px'; prev.append(img, msg);
@@ -93,14 +96,14 @@ export function mountControlsUi(X) {
         img.src = svgUrl(svg); msg.textContent = describeCtl(ev) + '.';
       } catch (e) { if (my === seq) { img.removeAttribute('src'); msg.textContent = e && e.message ? e.message : 'Check the values.'; } }
     };
-    const p = openForm(dlg, { title: title || spec.title, fields: spec.fields, values: cur, ok, note: spec.tip, live: patch => { if (patch) { cur = { ...cur, ...patch }; void draw(cur); } } });
+    const p = openForm(dlg, { title: title || spec.title, fields: visible ? [...spec.fields, VISIBLE] : spec.fields, values: cur, ok, note: spec.tip, live: patch => { if (patch) { cur = { ...cur, ...patch }; void draw(cur); } } });
     const d = dlg.querySelector('dialog.se-dlg:last-of-type'); if (d) { d.querySelector('.se-dlg-body')?.after(prev); void draw(cur); }
     const r = await p; if (r === null) return null; return { ...cur, ...r };
   }
   async function askEvent(kind, values, o) {
     for (;;) {
       const v = await dialog(kind, values, o); if (!v) return null;
-      try { return SPECS[kind].toEvent(v); } catch (e) { X.say(e.message || 'Please check the values.'); values = v; }
+      try { const ev = SPECS[kind].toEvent(v); if (o && o.visible && !v.vis) ev.hid = (o.hid || 1); return ev; } catch (e) { X.say(e.message || 'Please check the values.'); values = v; }
     }
   }
   // ------------------------------------------------------------------ tools
@@ -139,9 +142,9 @@ export function mountControlsUi(X) {
   async function editMark(mk) {
     const e = ed(), ev = mk.ev, kind = kindOf(ev);
     if (ev.t === 'hairpin') { await hairpinDialog(mk.ref); return; }
-    if (!kind) return; const nv = await askEvent(kind, SPECS[kind].toValues(ev), { ok: 'Change', title: SPECS[kind].title + ' (change)' }); if (!nv) return;
+    if (!kind) return; const nv = await askEvent(kind, { ...SPECS[kind].toValues(ev), vis: ev.hid ? undefined : 1 }, { ok: 'Change', title: SPECS[kind].title + ' (change)', visible: true, hid: ev.hid }); if (!nv) return;
     if (kind === 'volta' && nv.len === undefined) return;
-    X.run(() => { e.setControl(mk.ref, { ...nv, ...(ev.hid ? { hid: ev.hid } : {}) }); });
+    X.run(() => { e.setControl(mk.ref, { ...nv }); });
   }
   // ------------------------------------------------------------------ pointer handling (capture phase: wins over the note-entry handlers)
   function ensureBound() {
@@ -153,7 +156,7 @@ export function mountControlsUi(X) {
         e.stopPropagation(); e.preventDefault(); if (mk && tool.kind && kindOf(mk.ev) === tool.kind) { void editMark(mk); return; }
         const loc = locate(x, y); if (!loc) return; if (tool.range) { drag = { loc, id: e.pointerId }; try { c.setPointerCapture(e.pointerId); } catch { /* ignore */ } } else place(loc); return;
       }
-      if (mk && (ctlMark(mk.ev))) { e.stopPropagation(); e2.select([mk.key]); drag = { mk, x0: x, y0: y, id: e.pointerId, move: false }; X.schedule(); try { c.setPointerCapture(e.pointerId); } catch { /* ignore */ } X.say(describeCtl(mk.ev) + '. Drag to move, double-click to change, Delete to remove, arrow keys to step.'); }
+      if (mk && (ctlMark(mk.ev))) { e.stopPropagation(); e2.select([mk.key]); drag = { mk, x0: x, y0: y, id: e.pointerId, move: false }; X.schedule(); try { c.setPointerCapture(e.pointerId); } catch { /* ignore */ } X.say(describeCtl(mk.ev) + '. Drag to move it to another note position (Esc cancels), double-click to change, Delete to remove, arrow keys to step.'); }
     }, cap);
     w.addEventListener('pointermove', e => {
       const c = X.canvas(); if (!c || e.target !== c) return; const r = c.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
@@ -174,6 +177,7 @@ export function mountControlsUi(X) {
     w.addEventListener('dblclick', e => { const c = X.canvas(); if (!c || e.target !== c || !ed()) return; const r = c.getBoundingClientRect(), mk = markAt(e.clientX - r.left, e.clientY - r.top); if (mk) { e.stopPropagation(); e.preventDefault(); void editMark(mk); } }, cap);
     w.addEventListener('keydown', e => {
       const e2 = ed(); if (!e2) return;
+      if (e.key === 'Escape' && drag && drag.mk) { e.stopPropagation(); try { X.canvas()?.releasePointerCapture(drag.id); } catch { /* ignore */ } drag = null; hideGhost(); X.say('Drag cancelled, nothing changed.'); return; }   // same as notes: Esc cancels a drag
       if (tool) { if (e.key === 'Escape') { e.stopPropagation(); disarm(); return; } if (e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); if (!tool.range) place({ m: e2.cur.m, s: e2.cur.s, tick: e2.tickOf(e2.cur.m, e2.cur.s, e2.cur.v, e2.cur.i) }); return; } }
       if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e2.sel.size === 1 && !e.ctrlKey && !e.shiftKey) { const ref = e2.selected()[0], ev = e2.eventAt(ref); if (ev && ctlMark(ev) && (ev.t === 'bar' || ev.t === 'tempo' || ev.t === 'pbend' || ev.t === 'flow')) { e.stopPropagation(); e.preventDefault(); const keys = [...e2.sel]; X.run(() => e2.nudgeControl(ref, e.key === 'ArrowRight' ? 1 : -1)).then(() => { const k = keys[0].split(':').map(Number); void k; }); } }
     }, cap);
@@ -183,21 +187,21 @@ export function mountControlsUi(X) {
     const e = ed(), table = dynTable(e.hdr), from = ctx.dyn && table[ctx.dyn] !== undefined ? ctx.dyn : 'mf'; let values = { from, to: stepDyn(from, dir === '<' ? 2 : -2) };
     return levelsDialog(dir === '<' ? 'Crescendo' : 'Diminuendo', values, table);
   }
-  async function levelsDialog(title, values, table) {
+  async function levelsDialog(title, values, table, visible = false) {
     for (;;) {
       const hint = document.createElement('p'); hint.className = 'se-dim'; hint.style.cssText = 'margin:4px 12px;font-weight:600';
       const show = v => { try { const a = resolveLevel(v.from, table), b = resolveLevel(v.to, table); hint.textContent = a.label + ' -> ' + b.label; } catch (err) { hint.textContent = err.message; } };
       let cur = { ...values }; show(cur);
-      const p = openForm(dlg, { title, fields: [{ k: 'from', l: 'Start volume (a name like p or mf, a number 1-127, or a percentage like 60%)' }, { k: 'to', l: 'End volume (same kinds of value)' }, { k: 'lv', l: 'Show the levels as text above the hairpin', t: 'check' }], values: cur, ok: 'OK', note: 'How loud the hairpin starts and ends. Playback follows these levels.', live: patch => { if (patch) { cur = { ...cur, ...patch }; show(cur); } } });
+      const p = openForm(dlg, { title, fields: [{ k: 'from', l: 'Start volume (a name like p or mf, a number 1-127, or a percentage like 60%)' }, { k: 'to', l: 'End volume (same kinds of value)' }, { k: 'lv', l: 'Show the levels as text above the hairpin', t: 'check' }, ...(visible ? [VISIBLE] : [])], values: cur, ok: 'OK', note: 'How loud the hairpin starts and ends. Playback follows these levels.', live: patch => { if (patch) { cur = { ...cur, ...patch }; show(cur); } } });
       dlg.querySelector('dialog.se-dlg:last-of-type .se-dlg-body')?.after(hint);
       const r = await p; if (r === null) return null; const v = { ...cur, ...r };
-      try { const lv = hairpinLevels(v, table); if (v.lv) lv.lv = 1; return lv; } catch (err) { X.say(err.message); values = v; }
+      try { const lv = hairpinLevels(v, table); if (v.lv) lv.lv = 1; if (visible) lv.vis = v.vis ? 1 : 0; return lv; } catch (err) { X.say(err.message); values = v; }
     }
   }
   async function hairpinDialog(ref) {
     const e = ed(); const ev = ref ? e.eventAt(ref) : null; if (!ev || ev.t !== 'hairpin') { X.say('Select a crescendo or diminuendo first (click it, or drag a box around it).'); return; }
-    const table = dynTable(e.hdr), lv = await levelsDialog(ev.dir === '<' ? 'Crescendo levels' : 'Diminuendo levels', { from: ev.lf || ev.v0 || e.dynAt(ref[0], ref[1], 0), to: ev.lt || ev.v1 || stepDyn(e.dynAt(ref[0], ref[1], 0), ev.dir === '<' ? 2 : -2), lv: ev.lv }, table); if (!lv) return;
-    X.run(() => e.setHairpinLevels(ref, { from: lv.lf || lv.v0, to: lv.lt || lv.v1 }, !!lv.lv));
+    const table = dynTable(e.hdr), lv = await levelsDialog(ev.dir === '<' ? 'Crescendo levels' : 'Diminuendo levels', { from: ev.lf || ev.v0 || e.dynAt(ref[0], ref[1], 0), to: ev.lt || ev.v1 || stepDyn(e.dynAt(ref[0], ref[1], 0), ev.dir === '<' ? 2 : -2), lv: ev.lv, vis: ev.hid ? undefined : 1 }, table, true); if (!lv) return;
+    X.run(() => e.edit([ref[0]], () => { e.setHairpinLevels(ref, { from: lv.lf || lv.v0, to: lv.lt || lv.v1 }, !!lv.lv); if (!!lv.vis === !!ev.hid) e.setObjVisible(ref, lv.vis ? 0 : (ev.hid || 1)); }));
   }
   // ------------------------------------------------------------------ dynamics reference table
   function dynamicsDialog() {
@@ -264,6 +268,8 @@ export function mountControlsUi(X) {
     const h = document.createElement('button'); h.textContent = 'Hairpin levels…'; h.title = 'Change the start and end volume of the selected crescendo / diminuendo'; h.onclick = () => { const e = ed(); const r = e && e.selected().find(x => e.eventAt(x)?.t === 'hairpin'); void hairpinDialog(r); };
     p.append(h, b);
   }
-  return { palette, dynExtras, dynamicsDialog, askHairpin, attach: ensureBound, disarm, hairpinDialog, SPECS };
+  // Esc while dragging a placed object: put nothing anywhere (called by the panel's Esc handler, which sees the key first)
+  function cancelDrag() { if (!drag || !drag.mk) return false; try { X.canvas()?.releasePointerCapture(drag.id); } catch { /* ignore */ } drag = null; hideGhost(); X.say('Drag cancelled, nothing changed.'); return true; }
+  return { palette, dynExtras, dynamicsDialog, askHairpin, attach: ensureBound, disarm, cancelDrag, hairpinDialog, SPECS, askEvent, editMark, tool: () => tool };
 }
 export { isCtl, levelsLabel, DYN_EXTRA };

@@ -2,7 +2,7 @@
 // No saved PNG is read. Reuses the HMP streaming ZIP/XML readers.
 // This is NOT a complete KS X 6101 renderer. Fail closed for unsupported geometry.
 import {openZip} from './xlsx-region.mjs';
-import {scanXml,resolvePart} from './ooxml-parts.mjs';
+import {scanXml,resolvePart} from './ooxml-parts.mjs?v=220';
 import {rgbaToPdf} from './hwp-raster-pdf.mjs';
 const HP='http://www.hancom.co.kr/hwpml/2011/paragraph', HH='http://www.hancom.co.kr/hwpml/2011/head', HS='http://www.hancom.co.kr/hwpml/2011/section', OPF='http://www.idpf.org/2007/opf/';
 const LIMIT=2*1024*1024, MAXN=24000, U=1/75; // HWPUNIT -> CSS px

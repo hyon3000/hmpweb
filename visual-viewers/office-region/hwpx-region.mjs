@@ -1,7 +1,7 @@
 // HWPX bounded logical paragraph preview. Not a paper layout engine.
 import {getIndex} from './xml-position-index.mjs';
 import {openZip} from './xlsx-region.mjs';
-import {scanXml,attr,resolvePart} from './ooxml-parts.mjs';
+import {scanXml,attr,resolvePart} from './ooxml-parts.mjs?v=220';
 const OPF='http://www.idpf.org/2007/opf', HP='http://www.hancom.co.kr/hwpml/2011/paragraph', HS='http://www.hancom.co.kr/hwpml/2011/section';
 const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
 export async function readHwpxRange(file,section,first,last,{signal,includeNested=false}={}){

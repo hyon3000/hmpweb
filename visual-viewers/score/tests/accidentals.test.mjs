@@ -152,9 +152,9 @@ const count = (svg, code) => svg.split(cp(code)).length - 1;
   const ch = { k: 'c', p: ['C4', 'D4', 'E4', 'F4', 'G4', 'A4'], d: 2 }; [1, 3, -1, -3, 6, -6].forEach((q, k) => A.setHead(ch, k, q));
   const svg = draw(M.defaultStaff(0), [{ m: 0, v: [[[ch]]] }]);
   ok([GL.accQS, GL.accTQS, GL.accQF, GL.accTQF, GL.accTS, GL.accTF].every(g => count(svg, g) === 1) && !/NaN|undefined/.test(svg), 'chord with seconds and all new signs: each glyph once');
-  ok(svg.split('#17898a').length - 1 === 2, 'the two triple-sign heads of a quarter-tone chord are tinted as microtone-mode siblings');
+  ok(svg.split('#a3a8ae').length - 1 > 0 && !svg.includes('#17898a'), 'the plain heads of a quarter-tone chord get the grey dotted hint (no teal): ' + (svg.split('#a3a8ae').length - 1));
   const ch2 = { k: 'c', p: ['C4', 'E4', 'G4'], d: 2 }; A.setHead(ch2, 1, 1); const s2 = draw(M.defaultStaff(0), [{ m: 0, v: [[[ch2]]] }]);
-  ok(s2.split('#17898a').length - 1 === 2, 'hint: the two plain heads of a quarter-tone chord are tinted');
+  ok(!s2.includes('#17898a') && s2.split('#a3a8ae').length - 1 > 0, 'hint: the plain heads of a quarter-tone chord carry the dotted hint');
   // measure memory: same quarter tone twice -> one sign; then natural -> natural sign; a quarter tone in another octave needs its own sign
   const a = { k: 'n', p: 'F4', d: 4 }, b = { k: 'n', p: 'F4', d: 4 }, c = { k: 'n', p: 'F4', d: 4 }, d = { k: 'n', p: 'F5', d: 4 }; A.setHead(a, 0, 1); A.setHead(b, 0, 1); A.setHead(d, 0, 1);
   const svg3 = draw(M.defaultStaff(0), [{ m: 0, v: [[[a, b, c, d]]] }]);

@@ -1,6 +1,6 @@
 // Engraver mixin: articulations, ornaments, text, dynamics, tempo, chord symbols, figured bass, flow marks, lyrics, measure heads. MIT.
-import { GL, DYNG, ARTIC_SPEC, cp, fontOf } from './score-glyphs.mjs';
-import { WHOLE } from './score-model.mjs';
+import { GL, DYNG, ARTIC_SPEC, cp, fontOf } from './score-glyphs.mjs?v=220';
+import { WHOLE } from './score-model.mjs?v=220';
 
 const DYN_OK = s => s && [...s].every(c => DYNG[c]);
 const wavy = (g, x0, y0, x1, y1, amp, wl, from = 0) => { // polyline wave along a segment
@@ -76,15 +76,20 @@ export const marksMixin = {
     let label = null;
     if (m.nn !== undefined) label = m.nn === '' ? null : String(m.nn);
     else if (mode !== 'none') {
-      const num = m.m + (pg.numstart != null ? pg.numstart : 1) - (this.pickOffset || 0);
+      const num = m.m + (pg.numstart != null ? pg.numstart : 1) - (this.pickOffset || 0) + (P.nadj || 0);   // nadj: nocnt / mno of this and earlier bars
       if (mode === 'every' || (mode === 'system' && first) || (typeof mode === 'number' && mode > 0 && (m.m - (this.pickOffset || 0)) % mode === 0 && m.m >= (this.pickOffset || 0)) || (/^\d+$/.test(String(mode)) && (num - 1) % +mode === 0)) label = String(num);
       if (m.pick && !first) label = null;
     }
     if (label && !this.manual) { g.fillStyle = this.ink === '#111' ? '#666' : '#aaa'; this.text(g, label, x0 + 0.15 * sp, topY - 1.4 * sp, sp * 1.1, { family: 'sans-serif' }); g.fillStyle = this.ink; }
     // tempo mark
-    const chordUp = C.hasChord0 ? 2.6 * sp : 0; let ty = topY - 3.2 * sp - chordUp; const hasVolta = !!m.end;
+    let chordUp = C.hasChord0 ? 2.6 * sp : 0;
+    if (st.tmpNew && m.tmpv !== 0 && m.v[0]) {   // marks above the first note of the staff push the tempo mark up (only measures that show a tempo are scanned)
+      let nAbove = 0; for (const vv of m.v[0]) { const e0 = vv[0]; if (e0 && e0.ar) for (const a of e0.ar) if (/^(trill|mord|prall|turn|fer|breath|caesura|marc|stress|upbow|downbow|stopped|open|snap)/.test(a)) nAbove++; }
+      if (nAbove) chordUp += (1.2 + 1.5 * nAbove) * sp;
+    }
+    let ty = topY - 3.2 * sp - chordUp; const hasVolta = !!m.end;
     if (hasVolta) ty = topY - 5.0 * sp - chordUp;
-    if (st.tmpNew && m.tmpv !== 0) this.tempoMark(g, cx + 0.2 * sp, ty, { bpm: m.tmp || st.tmp, base: m.tmpb, dots: m.tmpd, n: m.tmpn, txt: m.tmpt });
+    if (st.tmpNew && m.tmpv !== 0) this.ghosted((m.ghv || []).includes('p'), () => this.tempoMark(g, cx + 0.2 * sp, ty, { bpm: m.tmp || st.tmp, base: m.tmpb, dots: m.tmpd, n: m.tmpn, txt: m.tmpt }));
     // volta
     if (m.end) {
       const preps = C.L.preps, prev = preps[mp.k - 1] && mp.k - 1 >= C.L.sys.a ? preps[mp.k - 1].m.end : null, next = preps[mp.k + 1] && mp.k + 1 < C.L.sys.b ? preps[mp.k + 1].m.end : null;
@@ -309,7 +314,9 @@ export const marksMixin = {
     }));
   },
 };
-import { keyEntries as _ke, naturalEntries as _ne } from './score-engrave.mjs';
+// The key helpers live in score-engrave.mjs, which registers them here (no import cycle, so any module may be loaded first).
+let _ke = () => [], _ne = () => [];
+export function bindKeyHelpers(ke, ne) { _ke = ke; _ne = ne; }
 function require_keyEntries(...a) { return _ke(...a); }
 function require_natural(clef, pk, e) { return _ne(clef, 0, pk, e.ks || 0, e.ka); }
 function wavyV(g, x, y0, y1, amp, wl) { g.beginPath(); const n = Math.max(2, Math.round((y1 - y0) / (wl / 4))); for (let i = 0; i <= n; i++) { const yy = y0 + (y1 - y0) * i / n, xx = x + Math.sin(i / 4 * Math.PI * 2) * amp; if (i) g.lineTo(xx, yy); else g.moveTo(xx, yy); } g.stroke(); }

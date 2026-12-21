@@ -242,3 +242,11 @@
 /* Filmstrip on video clips */
 #dlg-media-editor .ed-film { position: absolute; top: 4px; height: calc(100% - 8px); pointer-events: none; opacity: .92; width: auto; border-radius: 3px; }
 #dlg-media-editor .ed-clip-bar[data-kind=video] .ed-clip-move { text-shadow: 0 0 3px #000, 0 0 3px #000, 0 0 2px #000; position: relative; z-index: 1; }
+
+/* v220 video-editor polish: dark scrollbars/native widgets (no white scroll tracks), selects and checkboxes that stay inside their cell, transport status on one line */
+#dlg-media-editor, #dlg-media-editor * { color-scheme: dark; scrollbar-color: #56627a #1b2029; }
+#dlg-media-editor .ed-fields select { width: 100%; min-width: 0; box-sizing: border-box; }
+#dlg-media-editor .ed-inspector { overflow-x: hidden; }
+#dlg-media-editor .ed-fields input[type=checkbox] { width: auto; }
+#dlg-media-editor .ed-fields label:has(> input[type=checkbox]) { display: flex; align-items: center; gap: 6px; }
+#dlg-media-editor .ed-transport .ed-rate-wrap { white-space: nowrap; }

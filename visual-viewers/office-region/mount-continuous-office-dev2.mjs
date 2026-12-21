@@ -38,7 +38,7 @@ export async function mountContinuousOfficeDev2(file,container,{kind='docx',shee
     if(isSlide(kind)||kind==='docx'||kind==='odt'||kind==='ott'||kind==='fodt'||kind==='odp'){
       if(!session)session=openRegionSession(file,{kind,sheetPart,sharedPart});
       const first=isSlide(kind)?d.n:(d.n-1)*CHUNK+1;
-      r=await session.render({x:0,y:0,w:pageWidth,h:pageHeight,scale:1,slide:isSlide(kind)?d.n:1,section:1,first,last:isSlide(kind)?d.n:first+CHUNK-1});
+      r=await session.render({x:0,y:0,w:pageWidth,h:kind==='docx'?160:pageHeight,scale:1,slide:isSlide(kind)?d.n:1,section:1,first,last:isSlide(kind)?d.n:first+CHUNK-1});
       if(closed||!near(d))return;visual=await pdfCanvas(r.pdf,pageWidth,pageHeight,r.textRuns||true)
     }else if(isSheet(kind)){
       if(!session)session=openRegionSession(file,{kind,sheetPart,sharedPart});

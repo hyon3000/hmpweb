@@ -5,7 +5,7 @@
 // Nothing is written until Save As: then the matching rebuild module writes a NEW file (rtf, hwpx, docx, pptx, pdf).
 // A click is matched to the nearest paragraph on the page; where there is no text at all a small hint says so.
 // Memory: the module's document model (bounded by its own limits) + one box per edited paragraph on screen. Huge files never get here.
-const MODS = { rtf: './rebuild/rtf/rtf-rebuild.mjs', hwp: './rebuild/hwp/hwp-rebuild.mjs?v=216', doc: './rebuild/doc/doc-rebuild.mjs', ppt: './rebuild/ppt/ppt-rebuild.mjs', pdf: './rebuild/pdf/pdf-rebuild.mjs?v=215' };
+const MODS = { rtf: './rebuild/rtf/rtf-rebuild.mjs', hwp: './rebuild/hwp/hwp-rebuild.mjs?v=216', doc: './rebuild/doc/doc-rebuild.mjs', ppt: './rebuild/ppt/ppt-rebuild.mjs', pdf: './rebuild/pdf/pdf-rebuild.mjs?v=220' };
 const WS = /[\s ​]/;
 const norm = s => String(s).replace(/[\s ​]+/g, '');
 const realAt = (text, n) => { let c = 0, i = 0; while (i < text.length && c < n) { if (!WS.test(text[i])) c++; i++; } return i; };
@@ -23,7 +23,7 @@ function css(doc) {
 export async function rebuildEditor(ctx) {
   const { file, kind, store, container, setStatus } = ctx;
   setStatus?.('Preparing text editing…');
-  const mod = await import(MODS[kind] + '?v=207');
+  const mod = await import(MODS[kind].includes('?') ? MODS[kind] : MODS[kind] + '?v=207');
   const tooBig = mod.tooBigNote || mod.VIEW_ONLY_NOTE || 'This document is too large to edit here, but you can still read it.';
   if (mod.limits?.maxBytes && file.size > mod.limits.maxBytes) throw Object.assign(new Error(tooBig), { friendly: true });
   let model;

@@ -136,7 +136,7 @@
       panel.querySelector('.ol-count').textContent = n ? '(' + n + ')' : ''; panel.querySelector('.ol-empty').hidden = n > 0;
       ctl.ops.forEach((op, i) => {
         const li = document.createElement('li'); li.className = 'ol-row' + (op.enabled ? '' : ' off') + (i === ctl.sel ? ' sel' : ''); li.tabIndex = 0; li.dataset.i = i; li.dataset.id = op.id;
-        const [a, b] = curRange(i), rng = op.whole ? 'Whole sound' : fmtT(a / sr) + ' - ' + fmtT(b / sr);
+        const [a, b] = curRange(i), rng = op.whole ? 'Whole sound' : fmtT(a / sr) + ' \u2013 ' + fmtT(b / sr);
         li.innerHTML = '<span class="ol-idx"></span><div class="ol-txt"><b></b><small class="ol-range"></small><small class="ol-note"></small></div><button type="button" class="ol-eye"></button><button type="button" class="ol-del"></button>';
         li.querySelector('.ol-idx').textContent = i + 1; li.querySelector('b').textContent = op.name + (op.enabled ? '' : ' (off)'); li.querySelector('.ol-range').textContent = rng;
         li.querySelector('.ol-note').textContent = op.note || '';

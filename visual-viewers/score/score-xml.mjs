@@ -1,7 +1,7 @@
 // MusicXML 3.1 (partwise) writer for the score model. Write only. Yields strings so the output can be streamed into a Blob.
-import { qaOf, xmlAlter, xmlAccidental } from './score-accidentals.mjs';
-import { TPQ, parsePitch, evTicks, measureLen, resolveStates } from './score-model.mjs';
-import { ctlXml } from './score-xml-ctl.mjs';
+import { qaOf, xmlAlter, xmlAccidental } from './score-accidentals.mjs?v=220';
+import { TPQ, parsePitch, evTicks, measureLen, resolveStates } from './score-model.mjs?v=220';
+import { ctlXml } from './score-xml-ctl.mjs?v=220';
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const TYPE = { 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th', 32: '32nd', 64: '64th' };
 const CLEF = { g: ['G', 2], f: ['F', 4], c: ['C', 3], t: ['C', 4], p: ['percussion', 2] };
@@ -42,18 +42,26 @@ export function* scoreToXml(hdr, staves, measures, opts = {}) {
           if (e.k !== 'n' && e.k !== 'c') continue;
           if (e.hid === 2) { if (!e.gr) { x += `<note print-object="no"><rest/><duration>${dur}</duration><voice>${vnum}</voice><type>${type}</type>${dots}${tm}</note>\n`; pos += dur; } continue; } // hidden and silent: keeps the time, prints and plays nothing
           const ps = e.k === 'n' ? [e.p] : e.p;
+          const hh = k => (e.k === 'c' && e.nd && e.nd[k] && e.nd[k].hid) || 0, live = k => hh(k) !== 2, anyLive = ps.some((_, k) => live(k));   // chord head nd[k].hid: 1 = not printed, 2 = not printed and silent (left out, unless every head is)
           ps.forEach((pstr, k) => {
+            if (anyLive && !live(k)) return; const first = !ps.slice(0, k).some((_, q) => !anyLive || live(q));
             const p = parsePitch(pstr), qx = qaOf(e, k), xa = xmlAccidental(qx);   // quarter tones: <alter>0.5</alter> + <accidental>quarter-sharp</accidental>
-            let n = '<note' + (e.hid ? ' print-object="no"' : '') + '>' + (e.gr ? '<grace' + (e.d >= 8 ? ' slash="yes"' : '') + '/>' : '') + (k ? '<chord/>' : '');
+            let n = '<note' + (e.hid || hh(k) ? ' print-object="no"' : '') + '>' + (e.gr ? '<grace' + ((e.gt ? e.gt === 'acc' : e.d >= 8) ? ' slash="yes"' : '') + (e.gt === 'after' ? ' steal-time-previous="20"' : '') + '/>' : '') + (first ? '' : '<chord/>');
             n += `<pitch><step>${'CDEFGAB'[p.step]}</step>${p.alter || qx ? `<alter>${xmlAlter(qx)}</alter>` : ''}<octave>${p.oct}</octave></pitch>${common}${e.tie ? '<tie type="start"/>' : ''}<voice>${vnum}</voice><type>${type}</type>${dots}${xa ? `<accidental>${xa}</accidental>` : ''}${tm}`;
             if (e.dir) n += `<stem>${e.dir === 'u' ? 'up' : 'down'}</stem>`; else if (e.st) n += `<stem>${e.st === 'u' ? 'up' : 'down'}</stem>`;
             let nota = '';
             if (e.tie) nota += '<tied type="start"/>';
             if (e.sl === 1) nota += '<slur type="start"/>'; if (e.sl === -1) nota += '<slur type="stop"/>';
-            const ar = (e.ar || []).map(a => a === 'stac' ? '<staccato/>' : a === 'acc' ? '<accent/>' : a === 'ten' ? '<tenuto/>' : a === 'marc' ? '<strong-accent/>' : '').join('');
+            const ar = (e.ar || []).map(a => a === 'stac' ? '<staccato/>' : a === 'acc' ? '<accent/>' : a === 'ten' ? '<tenuto/>' : a === 'marc' ? '<strong-accent/>' : a === 'stacc' ? '<staccatissimo/>' : a === 'portato' ? '<detached-legato/>' : a === 'breath' ? '<breath-mark/>' : a === 'caesura' ? '<caesura/>' : '').join('');
+            if (e.ar && e.ar.length) {   // ornaments, technical marks, arpeggio (MusicXML: mordent = with line = lower; inverted-mordent = upper)
+              const orn = e.ar.map(a => ({ trill: '<trill-mark/>', 'trill-flat': '<trill-mark/><accidental-mark>flat</accidental-mark>', 'trill-sharp': '<trill-mark/><accidental-mark>sharp</accidental-mark>', 'trill-nat': '<trill-mark/><accidental-mark>natural</accidental-mark>', mord: '<mordent/>', 'mord-inv': '<inverted-mordent/>', prall: '<inverted-mordent/>', turn: '<turn/>', 'turn-inv': '<inverted-turn/>', 'turn-slash': '<turn slash="yes"/>', trem1: '<tremolo type="single">1</tremolo>', trem2: '<tremolo type="single">2</tremolo>', trem3: '<tremolo type="single">3</tremolo>', 'trem-z': '<tremolo type="single">3</tremolo>' })[a] || '').join('');
+              const tech = e.ar.map(a => ({ upbow: '<up-bow/>', downbow: '<down-bow/>', open: '<open-string/>', stopped: '<stopped/>', snap: '<snap-pizzicato/>', harm: '<harmonic/>', thumb: '<thumb-position/>' })[a] || '').join('');
+              if (orn) nota += `<ornaments>${orn}</ornaments>`; if (tech) nota += `<technical>${tech}</technical>`;
+              if (e.ar.includes('arp') || e.ar.includes('arp-up')) nota += '<arpeggiate direction="up"/>'; else if (e.ar.includes('arp-down')) nota += '<arpeggiate direction="down"/>'; else if (e.ar.includes('nonarp')) nota += '<non-arpeggiate type="bottom"/>';
+            }
             if (ar) nota += `<articulations>${ar}</articulations>`; if (e.ar?.includes('fer')) nota += '<fermata/>';
             if (nota) n += `<notations>${nota}</notations>`;
-            if (e.ly && k === 0) { const l = Array.isArray(e.ly) ? e.ly : [e.ly]; l.forEach((syl, vi2) => { if (!syl) return; const hy = /-$/.test(syl); n += `<lyric number="${vi2 + 1}"><syllabic>${hy ? 'begin' : 'single'}</syllabic><text>${esc(syl.replace(/-$/, ''))}</text></lyric>`; }); }
+            if (e.ly && first) { const l = Array.isArray(e.ly) ? e.ly : [e.ly]; l.forEach((syl, vi2) => { if (!syl) return; const hy = /-$/.test(syl); n += `<lyric number="${vi2 + 1}"><syllabic>${hy ? 'begin' : 'single'}</syllabic><text>${esc(syl.replace(/-$/, ''))}</text></lyric>`; }); }
             x += n + '</note>\n';
           });
           pos += dur;

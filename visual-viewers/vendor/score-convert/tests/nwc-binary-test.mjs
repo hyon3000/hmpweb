@@ -62,6 +62,19 @@ ok(/not supported yet/.test(await errOf(build({ minor: 9 }), 'nwc') || ''), 'fut
 ok((await errOf(raw.slice(0, 200), 'nwc')) !== null, 'truncated header gives a friendly error');
 for (const cut of [60, 150, 330, raw.length - 3]) { const e = await errOf(raw.slice(0, cut), 'nwc'); ok(e === null || typeof e === 'string', 'truncated at ' + cut + ' never throws raw'); }
 
+// unknown record types never truncate the score: skipped by resynchronising, with a friendly warning in the header
+{
+  const mid = [0x12, 0, 0, 1, 2, 3, 4, 5]; // unknown type 18 with 8 bytes
+  const o2 = [clef(0), ts(4, 2), note(2, 0), note(2, 0), note(2, 0), note(2, 0), bar(), mid, note(2, 1), note(2, 1), note(2, 1), note(2, 1), bar(), note(2, 2), note(2, 2), note(2, 2), note(2, 2), bar()];
+  const ru = await all(convertLines(build({ objs: o2 }), 'nwc'));
+  ok(ru.filter(x => x.m !== undefined).length === 3 && notesOf(ru.find(x => x.m === 2)).length === 4, 'unknown record skipped, later bars kept');
+  ok(JSON.stringify(ru[0].warnings) === '["Some NWC items were skipped"]', 'warning line in the header');
+  const rc = await all(convertLines(build({ objs: [clef(0), ts(4, 2), note(2, 0), note(2, 0), note(2, 0), note(2, 0), bar(), note(2, 1), note(2, 1), note(2, 1), note(2, 1), bar()] }), 'nwc'));
+  ok(rc[0].warnings === undefined, 'no warning when nothing was skipped');
+  const re = await all(convertLines(build({ objs: [clef(0), ts(4, 2), [3, 0, 0, 3, 0, 0, 0], note(2, 0), note(2, 0), note(2, 0), note(2, 0), bar(), note(2, 1), note(2, 1), note(2, 1), note(2, 1), bar()] }), 'nwc'));
+  ok(re.filter(x => x.m !== undefined).length === 2, 'Ending record (type 3) does not truncate the score');
+}
+
 // embedded 2.75 text
 const txt = '!NoteWorthyComposer(2.75)\n|SongInfo|Title:"Embedded"|\n|AddStaff|Name:"A"|\n|Clef|Type:Treble|\n|TimeSig|Signature:4/4|\n|Note|Dur:4th|Pos:0|\n|Bar|\n!NoteWorthyComposer-End\n';
 const emb = new Uint8Array([...Buffer.from('[NoteWorthy ArtWare]\0\0\0[NoteWorthy Composer]\0', 'latin1'), 75, 2, 2, 0, 0, 0, ...S('u'), ...S('k'), ...Z(10), ...Buffer.from(txt)]);

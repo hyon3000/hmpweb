@@ -26,13 +26,13 @@
     el.innerHTML = '<div class="sp-head"><button type="button" class="sp-chev" aria-expanded="true" title="Show or hide the spectrogram" aria-label="Show or hide the spectrogram"></button><b>Spectrogram</b><span class="sp-info"></span></div><div class="sp-body"><canvas class="sp-cv"></canvas><div class="sp-note" hidden></div></div><div class="sp-grip" title="Drag to resize" aria-hidden="true"></div>';
     host.grid.append(el);
     const body = el.querySelector('.sp-body'), cv = el.querySelector('.sp-cv'), note = el.querySelector('.sp-note'), chev = el.querySelector('.sp-chev'), info = el.querySelector('.sp-info');
-    const clampSize = () => { const gw = host.grid.clientWidth || 800; st.w = Math.max(200, Math.min(gw, st.w || Math.round(gw * .38))); st.h = Math.max(100, Math.min(420, st.h || 170)); };
-    if (st.c === undefined && matchMedia('(max-width:700px)').matches) st.c = true;
-    const apply = () => { clampSize(); el.style.width = st.w + 'px'; el.style.height = st.c ? 'auto' : st.h + 'px'; el.classList.toggle('collapsed', !!st.c); chev.textContent = st.c ? '▲' : '▼'; chev.setAttribute('aria-expanded', String(!st.c)); };
+    const clampSize = () => { const gw = host.grid.clientWidth || 800; if (st.w) st.w = Math.max(200, Math.min(gw, st.w)); st.h = Math.max(100, Math.min(420, st.h || 140)); };
+    if (st.c === undefined && matchMedia('(max-width:700px), (max-height:760px)').matches) st.c = true; // small windows: start folded so the effects stay in reach
+    const apply = () => { clampSize(); el.style.width = st.w ? st.w + 'px' : '100%'; el.style.height = st.c ? 'auto' : st.h + 'px'; el.classList.toggle('collapsed', !!st.c); chev.textContent = st.c ? '▲' : '▼'; chev.setAttribute('aria-expanded', String(!st.c)); };
     chev.onclick = () => { st.c = !st.c; save(); apply(); host.relayout?.(); if (!st.c) sp.update(); };
     // resize by dragging the top-left corner (panel is right-aligned, so dragging left/up grows it)
     const grip = el.querySelector('.sp-grip'); let rs = null;
-    grip.addEventListener('pointerdown', e => { rs = { x: e.clientX, y: e.clientY, w: st.w, h: st.h }; grip.setPointerCapture(e.pointerId); e.preventDefault(); });
+    grip.addEventListener('pointerdown', e => { rs = { x: e.clientX, y: e.clientY, w: st.w || el.clientWidth, h: st.h }; grip.setPointerCapture(e.pointerId); e.preventDefault(); });
     grip.addEventListener('pointermove', e => { if (!rs) return; st.w = rs.w + (rs.x - e.clientX); st.h = rs.h + (rs.y - e.clientY); apply(); });
     grip.addEventListener('pointerup', () => { if (!rs) return; rs = null; save(); host.relayout?.(); sp.update(); });
     apply();

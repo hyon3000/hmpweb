@@ -2,7 +2,7 @@
 // no embedded document execution. Pagination for overflowing objects is inferred.
 import {openZip} from './xlsx-region.mjs';
 import {openCfb} from './cfb-range.mjs';
-import {resolvePart} from './ooxml-parts.mjs';
+import {resolvePart} from './ooxml-parts.mjs?v=220';
 import {recordText,takeText} from './text-record.mjs';
 const U=1/75,XML_LIMIT=4*1048576,MAX_PAGES=2048,MAX_OPS=60000,IMAGE_LIMIT=24*1048576;
 const kids=(n,k)=>Array.from(n?.children??[]).filter(x=>!k||x.localName===k),c=(n,k)=>kids(n,k)[0],desc=(n,k)=>Array.from(n?.getElementsByTagNameNS('*',k)??[]),a=(n,k,d)=>n?.getAttribute(k)??d,N=(n,k,d=0)=>{const v=Number(a(n,k,d));return Number.isFinite(v)?v:d};

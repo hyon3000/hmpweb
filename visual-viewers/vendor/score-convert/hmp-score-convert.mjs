@@ -8,7 +8,7 @@
 // Errors thrown while iterating are ScoreConvertError with a short friendly English `message`.
 export const HMP_SCORE_CONVERT_API = 1;
 export const inputFormats = ['nwctxt', 'nwc', 'musicxml', 'xml', 'mxl', 'mscx', 'mscz', 'gp', 'gp3', 'gp4', 'gp5', 'gpx', 'musx'];
-export const outputFormats = ['nwctxt', 'musicxml'];
+export const outputFormats = ['nwctxt', 'musicxml', 'mscx', 'mscz'];
 
 const WORKER = new URL('./gpl/worker.js', import.meta.url).href;
 
@@ -64,7 +64,7 @@ async function* drive(start, { feed, transfer, signal } = {}) {
   } finally { signal?.removeEventListener('abort', stop); w.terminate(); }
 }
 
-export function convert(input, fromExt, opts) {
+function convertRaw(input, fromExt, opts) {
   const ext = String(fromExt || '').toLowerCase().replace(/^\./, '');
   const signal = opts?.signal;
   if (input instanceof Uint8Array) return drive({ t: 'start', op: 'convert', ext, kind: 'bytes', data: input }, { signal });
@@ -78,6 +78,35 @@ export function convert(input, fromExt, opts) {
     } });
   }
   return (async function* () { throw new ScoreConvertError('This score file could not be read'); })();
+}
+
+// convert(): same lines as before, plus `result.warnings` (array of short friendly strings, filled once the first line has been read) and the
+// optional opts.onWarnings(array) callback. Warnings come from the header line's `warnings` field (e.g. "Some NWC items were skipped").
+export function convert(input, fromExt, opts) {
+  const src = convertRaw(input, fromExt, opts);
+  const out = { warnings: [], [Symbol.asyncIterator]() {
+    const it = src[Symbol.asyncIterator](); let first = false;
+    return {
+      async next() {
+        const r = await it.next();
+        if (!r.done && !first) { first = true; try { const h = JSON.parse(r.value); if (Array.isArray(h.warnings) && h.warnings.length) { out.warnings.push(...h.warnings); opts?.onWarnings?.(h.warnings.slice()); } } catch { /* not a header */ } }
+        return r;
+      },
+      async return(v) { return it.return ? it.return(v) : { done: true, value: v }; },
+    };
+  } };
+  return out;
+}
+
+// MuseScore 4 export as bytes (.mscz ZIP or .mscx text) + friendly warnings: -> Promise<{bytes: Uint8Array, warnings: string[]}>
+export async function exportScoreBytes(lines, toExt) {
+  const ext = String(toExt || '').toLowerCase().replace(/^\./, '');
+  const arr = []; for await (const l of exportScore(lines, ext)) arr.push(l);
+  const warnings = []; let b64 = '', text = '';
+  for (const l of arr) { if (l.startsWith('#warn:')) warnings.push(l.slice(6)); else { b64 += l; text += l + '\n'; } }
+  if (ext !== 'mscz') { const m = /<!-- hmp-warnings: ([^]*?) -->/.exec(text); if (m) warnings.push(m[1]); return { bytes: new TextEncoder().encode(text), warnings }; }
+  const bin = atob(b64), bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return { bytes, warnings };
 }
 
 export function exportScore(lines, toExt) {

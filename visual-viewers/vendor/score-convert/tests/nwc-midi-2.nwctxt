@@ -1,0 +1,56 @@
+!NoteWorthyComposer(2.75)
+|SongInfo|Title:"Synthetic staff clocks"|Author:""|Lyricist:""|Copyright1:""|Copyright2:""
+|AddStaff|Name:"A"|Group:"Standard"
+|StaffProperties|EndingBar:Section Close|Visible:Y|BoundaryTop:12|BoundaryBottom:12|Lines:5
+|StaffProperties|Muted:N|Volume:127|StereoPan:64|Device:0|Channel:1
+|StaffInstrument|Patch:0|Trans:0|DynVel:10,30,45,60,75,92,108,127
+|Clef|Type:Bass|OctaveShift:Octave Up
+|Key|Signature:
+|TimeSig|Signature:2/4
+|Note|Dur:4th|Pos:0
+|Note|Dur:4th|Pos:1
+|Bar
+|Chord|Dur:4th|Pos:-2^,0
+|Chord|Dur:4th|Pos:-2,0
+|Bar
+|Chord|Dur:Half|Pos:0,2
+|Bar
+|Note|Dur:Half|Pos:3
+|Bar|Style:SectionClose
+|AddStaff|Name:"B"|Group:"Standard"
+|StaffProperties|EndingBar:Section Close|Visible:Y|BoundaryTop:12|BoundaryBottom:12|Lines:5
+|StaffProperties|Muted:N|Volume:127|StereoPan:64|Device:0|Channel:2
+|StaffInstrument|Patch:0|Trans:0|DynVel:10,30,45,60,75,92,108,127
+|Clef|Type:Treble
+|Key|Signature:
+|TimeSig|Signature:2/4
+|Note|Dur:4th|Pos:0
+|Note|Dur:4th|Pos:1
+|Bar
+|Note|Dur:Half|Pos:2
+|Bar
+|SustainPedal|Pos:-8|Status:Down
+|Bar
+|Note|Dur:4th|Pos:3
+|Note|Dur:4th|Pos:4
+|Bar
+|Note|Dur:Half|Pos:5
+|Bar|Style:SectionClose
+|AddStaff|Name:"C"|Group:"Standard"
+|StaffProperties|EndingBar:Section Close|Visible:Y|BoundaryTop:12|BoundaryBottom:12|Lines:5
+|StaffProperties|Muted:N|Volume:127|StereoPan:64|Device:0|Channel:3
+|StaffInstrument|Patch:0|Trans:0|DynVel:10,30,45,60,75,92,108,127
+|Clef|Type:Treble
+|Key|Signature:
+|TimeSig|Signature:2/4
+|Rest|Dur:Whole
+|Bar
+|Note|Dur:4th|Pos:0
+|Note|Dur:4th|Pos:1
+|Bar
+|Rest|Dur:Whole
+|Bar
+|Note|Dur:Half|Pos:2
+|Bar
+|Note|Dur:Half|Pos:3
+|Bar|Style:SectionClose

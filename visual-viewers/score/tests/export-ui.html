@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><title>export ui test</title>
+<style>body{font:14px sans-serif;margin:8px;background:#ddd}dialog{width:560px;max-height:92vh;overflow:auto}.se-row{display:grid;grid-template-columns:260px 1fr;gap:4px;margin:3px 0}.se-row small{grid-column:2;color:#666}.se-bar{display:flex;gap:6px;margin:8px 0}.se-dim{color:#555}h3{margin:8px 0 2px}img{border:1px solid #888;max-width:100%}</style>
+<div id="host"></div><div id="out"></div>
+<script type="module">
+import { parseLine } from '../score-model.mjs';
+import { openExportDialog } from '../score-panel-export.mjs';
+import { exportScore } from '../score-export-pages.mjs';
+window.load = async url => { const hdr = {}, staves = [], measures = []; for (const ln of (await (await fetch(url)).text()).split('\n')) { const o = parseLine(ln); if (!o) continue; if (o.hmpscore != null) Object.assign(hdr, o); else if (o.staff != null && o.m == null) staves.push(o); else if (o.m != null) measures.push(o); }
+  window.doc = { hdr, staves, count: measures.length, read: async (a, b) => measures.slice(a, b), title: hdr.title || 'score' }; return { n: measures.length, staves: staves.length, title: hdr.title }; };
+window.dialog = () => { openExportDialog({ host: document.getElementById('host'), doc: window.doc, say: () => {}, prepare: async () => {} }); return true; };
+window.png = async (opts) => { const files = []; const r = await exportScore(window.doc, { format: 'png', ...opts }, { onPage: f => files.push(f) }); const img = document.createElement('img'); img.src = URL.createObjectURL(files[0].blob); document.getElementById('out').append(img); await img.decode(); return { pages: r.pages, written: r.written, w: img.naturalWidth, h: img.naturalHeight, notes: r.notes, sizes: files.map(f => f.blob.size) }; };
+window.pdf = async (opts) => { const r = await exportScore(window.doc, { format: 'pdf', ...opts }, {}); const u = new Uint8Array(await r.blob.arrayBuffer()); return { pages: r.pages, size: u.length, head: String.fromCharCode(...u.slice(0, 8)), b64: btoa(String.fromCharCode(...u.slice(0, 3000000))) }; };
+window.hwReady = true;
+</script>

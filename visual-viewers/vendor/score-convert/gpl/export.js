@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Exporters: .hmpscore lines -> NoteWorthy Composer text (.nwctxt) and MusicXML (partwise, one part per staff).
 // Interface: exportLines(lines, toExt) -> async generator of output text lines. Written fresh for HMP from the public format descriptions.
-// Limits (documented in README): the .nwctxt export keeps the first voice of each staff only; slurs are not written; lyrics are written
-// as one text line per verse. The whole .hmpscore input is held as a list of lines (export is meant for scores that fit in memory).
+// Limits (documented in README): the .nwctxt export keeps voice 1 plus a voice 2 that starts together with a voice-1 note or rest (Dur2/Pos2,
+// RestChord); a voice 2 note that starts inside a longer voice-1 note, and voices 3+, cannot be written in NWC. Slurs are written as a Slur flag
+// (direction as Opts); nested/dashed/phrase slurs do not exist in the model. Lyrics are written as one text line per verse. The whole .hmpscore input is held as a list of lines (export is meant for scores that fit in memory).
 import { ConvertError, BAD_FILE, WHOLE } from './common.js';
+import { nwcHash, nwcSegs } from './nwctxt.js';
 
 // clef id -> {base, line, oct, mid}; same rules as clefInfo() in visual-viewers/score/score-model.mjs (copied: this module is self-contained)
 function clefInfo(c) {
@@ -73,37 +75,75 @@ function keySig(m, fifths) {
   return keyName(fifths);
 }
 
+// Lossless passthrough helpers (see FORMAT.md "nwc"): raw "Key:value" segments kept from the source .nwctxt are appended to the regenerated line.
+const rsg = a => a && a.length ? '|' + a.join('|') : '';
+const sKey = s => { const k = s.indexOf(':'); return k < 0 ? s : s.slice(0, k); };
+function mergeRaw(gen, raws) { if (!raws || !raws.length) return gen; const have = new Set(nwcSegs(gen).map(sKey)); return gen + rsg(raws.filter(r => !have.has(sKey(r)))); }
+const BARS_NATIVE = { double: 'double', final: 'final', 'repeat-end': 'repend', section: 'double', dashed: 'dashed', invisible: 'invisible', none: 'none' };
+function sigAlt(sig) { const a = [0, 0, 0, 0, 0, 0, 0]; for (const t of String(sig || '').split(',')) { const m = /^([A-G])([#b]?)$/.exec(t.trim()); if (m) a[STEP_IDX[m[1]]] = m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0; } return a; }
+const BASE_NAMES = { 1: 'Whole', 2: 'Half', 4: 'Quarter', 8: 'Eighth', 16: '16th' };
+// Tempo base: in .nwctxt-derived scores an absent/default `Base` stays absent (the raw segment is kept in the bag)
+function tempoBase(base, dots, resid, nwcMode) {
+  const name = (BASE_NAMES[base || 4] || 'Quarter') + (dots ? ',Dotted' : '');
+  if (!nwcMode) return ['|Base:' + name, resid];
+  if ((base || 4) !== 4 || dots) return ['|Base:' + name, (resid || []).filter(x => sKey(x) !== 'Base')];
+  return ['', resid];
+}
+const unqs = v => v.length > 1 && v[0] === '"' ? v.slice(1, -1).replace(/\\(.)/g, '$1') : v;
+// `Style:` value: keep the source quoting while the text is unchanged
+function styleSeg(native, resid) { const raw = segVal(resid, 'Style'); const rest = (resid || []).filter(x => sKey(x) !== 'Style'); return raw !== undefined && unqs(raw) === String(native) ? ['|Style:' + raw, rest] : ['|Style:' + q(native), rest]; }
+const segVal = (segs, key) => { for (const s of segs || []) if (sKey(s) === key) return s.slice(key.length + 1); return undefined; };
+
+const diaOfS = s => { const p = parsePitch(s); return p.oct * 7 + p.step; };
 function* exportNwctxt(sc) {
+  yield* exportNwctxtBody(sc);
+  if (sc.hdr.nwc) yield '!NoteWorthyComposer-End';
+}
+function* exportNwctxtBody(sc) {
   yield '!NoteWorthyComposer(2.75)';
   const h = sc.hdr;
+  if (h.nwc && h.nwc.ed) yield '|Editor' + rsg(h.nwc.ed);
   yield `|SongInfo|Title:${q(h.title)}|Author:${q(h.composer)}|Lyricist:${q(h.lyricist)}|Copyright1:${q(h.copyright1 ?? h.copyright)}|Copyright2:${q(h.copyright2)}${h.comments ? `|Comments:${q(h.comments)}` : ''}`;
   const pg = h.page;
   if (pg) {
-    yield `|PgSetup|StaffSize:${pg.staffpt ?? 16}|Zoom:${pg.zoom ?? 4}|TitlePage:${pg.firstpage === 'none' ? 'N' : 'Y'}|JustifySystems:${pg.just === 0 ? 'N' : 'Y'}|BarNumbers:${pg.num === 'none' ? 'None' : pg.num === 'system' ? 'EverySystem' : 'None'}|StartingBar:${pg.numstart ?? 1}`;
-    if (pg.ml !== undefined || pg.mt !== undefined) yield `|PgMargins|Left:${((pg.ml ?? 12.7) / 25.4).toFixed(3)}|Top:${((pg.mt ?? 12.7) / 25.4).toFixed(3)}|Right:${((pg.mr ?? 12.7) / 25.4).toFixed(3)}|Bottom:${((pg.mb ?? 12.7) / 25.4).toFixed(3)}|Mirror:${pg.mirror ? 'Y' : 'N'}`;
+    if (h.nwc && h.nwc.pg && h.nwc.h === nwcHash(pg)) yield '|PgSetup' + rsg(h.nwc.pg); else yield `|PgSetup|StaffSize:${pg.staffpt ?? 16}|Zoom:${pg.zoom ?? 4}|TitlePage:${pg.firstpage === 'none' ? 'N' : 'Y'}|JustifySystems:${pg.just === 0 ? 'N' : 'Y'}|BarNumbers:${pg.num === 'none' ? 'None' : pg.num === 'system' ? 'EverySystem' : 'None'}|StartingBar:${pg.numstart ?? 1}`;
   }
   for (const [k, f] of Object.entries(h.fonts || {})) yield `|Font|Style:${k}|Typeface:${q(f.face)}|Size:${f.size || 10}|Bold:${f.b ? 'Y' : 'N'}|Italic:${f.i ? 'Y' : 'N'}|CharSet:${f.cs || 0}`;
   for (const w of h.words || []) if (w.raw) yield '|User' + Object.entries(w.raw).map(([k, v]) => `|${k}:${q(v)}`).join('');
+  { const pg = h.page; if (pg) {
+    if (h.nwc && h.nwc.pm && h.nwc.h === nwcHash(pg)) yield '|PgMargins' + rsg(h.nwc.pm); else if (pg.ml !== undefined || pg.mt !== undefined) yield `|PgMargins|Left:${((pg.ml ?? 12.7) / 25.4).toFixed(3)}|Top:${((pg.mt ?? 12.7) / 25.4).toFixed(3)}|Right:${((pg.mr ?? 12.7) / 25.4).toFixed(3)}|Bottom:${((pg.mb ?? 12.7) / 25.4).toFixed(3)}|Mirror:${pg.mirror ? 'Y' : 'N'}`;
+  } }
   for (let si = 0; si < sc.staves.length; si++) {
     const st = sc.staves[si];
-    yield `|AddStaff|Name:${q(st.nwcName || st.name)}${st.nwcName ? `|Label:${q(st.name)}` : ''}${st.abbr ? `|LabelAbbr:${q(st.abbr)}` : ''}|Group:${q(st.group || 'Standard')}`;
+    const sn = st.nwc, sameSt = !!sn && sn.h === nwcHash((({ nwc, ...r }) => r)(st));
+    const stAdd = `|AddStaff|Name:${q(st.nwcName || st.name)}${st.nwcName ? `|Label:${q(st.name)}` : ''}${st.abbr ? `|LabelAbbr:${q(st.abbr)}` : ''}|Group:${q(st.group || 'Standard')}`;
+    if (sameSt) yield '|AddStaff' + rsg(sn.a); else yield mergeRaw(stAdd, sn && sn.a);
     const join = st.join || (st.brace ? 'brace' : '');
-    yield `|StaffProperties|EndingBar:${NWC_ENDBAR[st.endbar] || 'Section Close'}|Visible:${st.vis === 0 ? 'N' : 'Y'}|BoundaryTop:${st.bt ?? 12}|BoundaryBottom:${st.bb ?? 12}|Lines:${st.lines ?? 5}|Style:${st.style === 'upper' ? 'Upper Staff' : st.style === 'lower' ? 'Lower Staff' : 'Standard'}${join && join !== 'none' ? `|WithNextStaff:${{ brace: 'Brace', bracket: 'Bracket', bracebracket: 'Bracket,Brace' }[join] || 'Bracket'}${st.connect ? ',ConnectBars' : ''}` : ''}${st.layer ? `|Layer:${q(st.layer)}` : ''}${st.mute ? '|Muted:Y' : ''}`;
-    yield `|StaffInstrument|Name:${q(st.inst || '')}|Patch:${st.prog | 0}|Trans:${st.trans | 0}${st.dynvel ? `|DynVel:${st.dynvel.join(',')}` : ''}${st.bank !== undefined ? `|Bank:${st.bank}` : ''}${st.pan !== undefined && st.pan !== 64 ? `|Pan:${st.pan}` : ''}${st.vol !== undefined && st.vol !== 100 ? `|Vol:${st.vol}` : ''}${st.ch !== undefined ? `|Channel:${st.ch + 1}` : ''}`;
+    let stProp = `|StaffProperties|EndingBar:${NWC_ENDBAR[st.endbar] || 'Section Close'}|Visible:${st.vis === 0 ? 'N' : 'Y'}|BoundaryTop:${st.bt ?? 12}|BoundaryBottom:${st.bb ?? 12}|Lines:${st.lines ?? 5}|Style:${st.style === 'upper' ? 'Upper Staff' : st.style === 'lower' ? 'Lower Staff' : 'Standard'}${join && join !== 'none' ? `|WithNextStaff:${{ brace: 'Brace', bracket: 'Bracket', bracebracket: 'Bracket,Brace' }[join] || 'Bracket'}${st.connect ? ',ConnectBars' : ''}` : ''}${st.layer ? `|Layer:${q(st.layer)}` : ''}${st.mute ? '|Muted:Y' : ''}`;
+    let stInst = `|StaffInstrument|Name:${q(st.inst || '')}|Patch:${st.prog | 0}|Trans:${st.trans | 0}${st.dynvel ? `|DynVel:${st.dynvel.join(',')}` : ''}${st.bank !== undefined ? `|Bank:${st.bank}` : ''}${st.pan !== undefined && st.pan !== 64 ? `|Pan:${st.pan}` : ''}${st.vol !== undefined && st.vol !== 100 ? `|Vol:${st.vol}` : ''}${st.ch !== undefined && !(sn && sn.p && sn.p.some(p => segVal(p, 'Channel') !== undefined)) ? `|Channel:${st.ch + 1}` : ''}`;
+    if (sameSt) { for (const p of sn.p) yield '|StaffProperties' + rsg(p); if (sn.i) yield '|StaffInstrument' + rsg(sn.i); }
+    else {
+      if (sn) { const all = sn.p.flat(), nat = []; if (segVal(all, 'Muted') !== undefined && !st.mute) nat.push('Muted:N'); if (segVal(all, 'Volume') !== undefined) nat.push('Volume:' + (st.vol ?? 127)); if (segVal(all, 'StereoPan') !== undefined) nat.push('StereoPan:' + (st.pan ?? 64)); if (segVal(all, 'Channel') !== undefined) nat.push('Channel:' + ((st.ch ?? 0) + 1)); stProp += rsg(nat); stProp = mergeRaw(stProp, all); stInst = mergeRaw(stInst, sn.i); }
+      yield stProp; yield stInst;
+    }
     // pass 1: lyric lines (one text per verse)
-    const verses = []; let prevTie = false;
+    const verses = []; let prevTie = false, tiedSet = null;
     for (const w of walk(sc, si)) {
       const voice = w.voices[0] || [];
       for (const e of voice) {
-        if (e.k !== 'n' && e.k !== 'c') { if (e.k === 'r') prevTie = false; continue; }
+        if (e.k !== 'n' && e.k !== 'c') { if (e.k === 'r') { prevTie = false; tiedSet = null; } continue; }
         if (e.gr) continue;
-        if (!prevTie) {
+        const pn = e.k === 'n' ? [e.p] : e.p;
+        const stop = tiedSet ? pn.some(p => tiedSet.has(p)) : prevTie;
+        if (e.nolyric) { prevTie = false; tiedSet = null; continue; }
+        if (!stop) {
           const ly = e.ly === undefined ? [] : Array.isArray(e.ly) ? e.ly : [e.ly];
           const nv = Math.max(verses.length, ly.length);
           for (let v = 0; v < nv; v++) { (verses[v] ||= []).push(ly[v] || '_'); }
           for (let v = ly.length; v < verses.length; v++) verses[v].push('_');
         }
-        prevTie = !!e.tie;
+        const ndT = e.k === 'c' && !e.tie && e.nd ? pn.filter((p, k) => e.nd[k] && e.nd[k].tie) : null;   // a tie on single heads of a chord
+        if (ndT && ndT.length) { prevTie = true; tiedSet = new Set(ndT); } else { prevTie = !!e.tie; tiedSet = e.tie ? new Set(e.nwc && e.nwc.ptk ? [...pn].sort((a, b) => diaOfS(a) - diaOfS(b)).filter((p, j) => String(e.nwc.ptk[j] || '').includes('^')) : pn) : null; }
       }
     }
     for (let v = 0; v < verses.length && v < 8; v++) {
@@ -115,84 +155,115 @@ function* exportNwctxt(sc) {
       yield `|Lyric${v + 1}|Text:${q(txt)}`;
     }
     // pass 2: music
-    let slurOpen = false;
+    let slurOpen = false, slurOpen2 = false, hpKind = '', skAlt = [0, 0, 0, 0, 0, 0, 0], skCl = st.clef || 'g';
+    if (verses.length || st.lyalign) yield sn && sn.l && sn.lh === (st.lyalign || '') ? '|Lyrics' + rsg(sn.l) : `|Lyrics|Placement:Bottom|Align:${st.lyalign || 'Standard Rules'}|Offset:0`;
     for (const w of walk(sc, si)) {
       const { m, ch } = w;
-      if (ch.cl !== undefined) { const ci = clefInfo(ch.cl); yield `|Clef|Type:${NWC_CLEF[ci.base === 'c' && ci.line === 4 ? 't' : ci.base] || 'Treble'}${ci.oct ? `|OctaveShift:Octave ${ci.oct > 0 ? 'Up' : 'Down'}` : ''}`; }
-      if (ch.ks !== undefined || m.ka) yield `|Key|Signature:${keySig(m, ch.ks ?? w.ks)}|Tonic:${m.kt || 'C'}`;
-      if (ch.ts !== undefined) yield `|TimeSig|Signature:${m.tsd === 'c' ? 'Common' : m.tsd === 'cut' ? 'AllaBreve' : ch.ts[0] + '/' + ch.ts[1]}`;
-      if (ch.tmp !== undefined) { const bn = { 1: 'Whole', 2: 'Half', 4: 'Quarter', 8: 'Eighth', 16: '16th' }[m.tmpb || 4] || 'Quarter'; yield `|Tempo|Tempo:${m.tmpn ?? ch.tmp}|Base:${bn}${m.tmpd ? ',Dotted' : ''}${m.tmpt ? `|Text:${q(m.tmpt)}` : ''}`; }
-      if (m.rs) yield `|Bar|Style:${m.master ? 'MasterRepeatOpen' : 'LocalRepeatOpen'}`;
-      if (m.end) yield `|Ending|Endings:${m.end.join(',')}`;
+      const nwm = m.nwc && m.nwc[si], nwcMode = !!sc.hdr.nwc;
+      const anyHas = kk => nwcMode && m.nwc && Object.values(m.nwc).some(e => e[kk] !== undefined);
+      const want = (kk, changed) => nwcMode ? (!!nwm && nwm[kk] !== undefined) || (!anyHas(kk) && changed && m.m > 0) : changed;
+      if (want('c', ch.cl !== undefined)) { const ci = clefInfo(ch.cl ?? w.cl); skCl = ch.cl ?? w.cl; yield `|Clef|Type:${NWC_CLEF[ci.base === 'c' && ci.line === 4 ? 't' : ci.base] || 'Treble'}${ci.oct ? `|OctaveShift:Octave ${ci.oct > 0 ? 'Up' : 'Down'}` : ''}` + rsg(nwm && nwm.c); }
+      if (nwcMode ? want('k', ch.ks !== undefined || !!m.ka) : (ch.ks !== undefined || m.ka)) {
+        const kk = nwm && nwm.k && nwm.k.g === w.ks ? nwm.k.s : null;
+        if (kk) { yield '|Key' + rsg(kk); skAlt = sigAlt(segVal(kk, 'Signature')); } else { yield `|Key|Signature:${keySig(m, ch.ks ?? w.ks)}|Tonic:${m.kt || 'C'}`; skAlt = m.ka || keyAlters(w.ks); }
+      }
+      if (want('t', ch.ts !== undefined)) { const tn = nwm && nwm.t, tg = tn && !Array.isArray(tn) ? tn : null, cur = ch.ts ?? w.ts; yield (tg && tg.g[0] === cur[0] && tg.g[1] === cur[1] ? `|TimeSig|Signature:${tg.s}` : `|TimeSig|Signature:${m.tsd === 'c' ? 'Common' : m.tsd === 'cut' ? 'AllaBreve' : cur[0] + '/' + cur[1]}`) + rsg(tg ? tg.r : tn); }
+      if (want('p', ch.tmp !== undefined)) { const [bseg, pres] = tempoBase(m.tmpb, m.tmpd, nwm && nwm.p, nwcMode); yield `|Tempo|Tempo:${m.tmpn ?? ch.tmp ?? w.tmp}${bseg}${m.tmpt ? `|Text:${q(m.tmpt)}` : ''}` + rsg(pres); }
+      if (m.rs) { if (!nwcMode) yield `|Bar|Style:${m.master ? 'MasterRepeatOpen' : 'LocalRepeatOpen'}`;
+        else if (nwm && nwm.bo) { if (m.m === 0) yield '|Bar' + (nwm.bo.s ? `|Style:${nwm.bo.s}` : '') + rsg(nwm.bo.r); }
+        else if (!anyHas('bo')) yield `|Bar|Style:${m.master ? 'MasterRepeatOpen' : 'LocalRepeatOpen'}`; }
+      if (m.end && (!nwcMode || (nwm && nwm.e !== undefined) || !anyHas('e'))) yield `|Ending|Endings:${m.end.join(',')}${m.endt ? `|Text:${q(m.endt)}` : ''}` + rsg(nwm && nwm.e);
       for (const f of m.fl || []) if (NWC_FLOW[f]) yield `|Flow|Style:${NWC_FLOW[f]}`;
-      const kalt = m.ka || keyAlters(w.ks), acc = new Map();
-      const mid = clefInfo(w.cl).mid;
+      let kalt = nwcMode ? skAlt : (m.ka || keyAlters(w.ks)); const acc = new Map();
+      let mid = clefInfo(nwcMode ? skCl : w.cl).mid;
       const voices = w.voices;
       const voice = voices[0] || [];
       const v2 = new Map(); // voice 2 events by start tick, written as Dur2/Pos2 of a chord that starts at the same time
-      if (voices[1]) { let t = 0; for (const e of voices[1]) { if ((e.k === 'n' || e.k === 'c') && !e.gr && !v2.has(t)) v2.set(t, e); t += evTicks(e); } }
+      for (const vx of voices.slice(1)) { let t = 0; for (const e of vx) { if ((e.k === 'n' || e.k === 'c') && !e.gr) { if (e.sl === 1) slurOpen2 = true; else if (e.sl === -1) slurOpen2 = false; e._sl2 = slurOpen2; if (!v2.has(t)) v2.set(t, e); } t += evTicks(e); } }
       let pos0 = 0, trip = 0, lastTp = '';
-      const posOf = (e, mapAcc) => (e.k === 'n' ? [e.p] : e.p).map((ps, k) => {
+      const diaOf = s => { const p = parsePitch(s); return p.oct * 7 + p.step; };
+      const posOf = (e, mapAcc) => (e.k === 'n' ? [e.p] : e.p).map((ps, k) => [ps, k]).sort((a, b) => diaOf(a[0]) - diaOf(b[0])).map(([ps, k], j) => {
         const p = parsePitch(ps), dia = p.oct * 7 + p.step, pos = dia - mid;
         const cur = acc.has(dia) ? acc.get(dia) : kalt[p.step];
         let prefix = '';
+        const rawT = e.nwc && e.nwc.ptk && e.nwc.ptk[j], rm = rawT && /^([#bnxv]*)(-?\d+)(.*)$/.exec(rawT);
+        if (rm && +rm[2] === pos && (rm[1] ? ({ '#': 1, b: -1, n: 0, x: 2, v: -2 })[rm[1].slice(-1)] === p.alt : p.alt === cur) && (!rm[3].includes('^') || e.tie || (e.nd && e.nd[k] && e.nd[k].tie))) { if (rm[1] && mapAcc) acc.set(dia, p.alt); return rawT; }
         if (p.alt !== cur) { prefix = { 0: 'n', 1: '#', '-1': 'b', 2: 'x', '-2': 'v' }[p.alt] || ''; if (mapAcc) acc.set(dia, p.alt); }
         const hd = (e.nd && e.nd[k] && e.nd[k].hd) || e.hd;
-        return prefix + pos + (NWC_HEAD[hd] || '') + (e.tie ? '^' : '');
+        return prefix + pos + (NWC_HEAD[hd] || '') + (e.tie || (e.nd && e.nd[k] && e.nd[k].tie) ? '^' : '');
       });
       const durOf = e => {
-        let dur = DUR_NAME[e.d || 4] || '4th';
-        if (e.dt === 1) dur += ',Dotted'; else if (e.dt === 2) dur += ',DblDotted';
-        if (e.tp) { const key = e.tp[0] + ':' + e.tp[1], nm = TUP_NAME[key]; if (nm) { const role = e.tg ? { s: 'First', m: 'Mid', e: 'End' }[e.tg] : (key !== lastTp ? 'First' : (trip % e.tp[0] === e.tp[0] - 1 ? 'End' : 'Mid')); if (!e.tg) trip = key !== lastTp ? 1 : trip + 1; dur += `,${nm}=${role}`; lastTp = key; } } else { trip = 0; lastTp = ''; }
+        let dur = DUR_NAME[e.k === 'r' && e.full && nwcMode ? 1 : e.d || 4] || '4th';   // a full-bar rest is a whole rest in NWC whatever the bar length (the model stores it with the bar's own length)
+        if (e.dt === 1 && !(e.k === 'r' && e.full && nwcMode)) dur += ',Dotted'; else if (e.dt === 2 && !(e.k === 'r' && e.full && nwcMode)) dur += ',DblDotted';
+        if (e.tp) { const key = e.tp[0] + ':' + e.tp[1], nm = TUP_NAME[key]; if (nm) { const role = e.tg ? { s: 'First', m: 'Mid', e: 'End' }[e.tg] : (key !== lastTp ? 'First' : (trip % e.tp[0] === e.tp[0] - 1 ? 'End' : 'Mid')); if (!e.tg) trip = key !== lastTp ? 1 : trip + 1; dur += `,${nm}${role === 'Mid' ? '' : '=' + role}`; lastTp = key; } } else { trip = 0; lastTp = ''; }
         if (e.gr) dur += ',Grace';
+        if (e.nwc && e.nwc.d) dur += ',' + e.nwc.d;
         return dur;
       };
       for (const e of voice) {
-        if (e.k === 'x') { if (e.txt) yield `|Text|Text:${q(e.txt)}${e.font ? `|Font:${e.font}` : ''}${e.y !== undefined ? `|Pos:${e.y}` : e.pos === 'b' ? '|Pos:-8' : ''}${e.just ? `|Justify:${{ l: 'Left', c: 'Center', r: 'Right' }[e.just] || 'Left'}` : ''}`; continue; }
+        if (nwcMode && e.k === 'r' && (e.np || (nwm && nwm.em))) continue;
+        if (e.k === 'x') { if (e.txt) yield `|Text${(() => { const rt = segVal(e.nwc, 'Text'); return rt !== undefined && unqs(rt) === e.txt ? '|Text:' + rt : '|Text:' + q(e.txt); })()}${e.font ? `|Font:${e.font}` : ''}${e.y !== undefined ? `|Pos:${e.y}` : e.pos === 'b' ? '|Pos:-8' : ''}${e.just ? `|Justify:${{ l: 'Left', c: 'Center', r: 'Right' }[e.just] || 'Left'}` : ''}` + rsg(e.nwc && e.nwc.filter(x => sKey(x) !== 'Text')); continue; }
         if (e.k === 'o') {
-          const y = e.y !== undefined ? `|Pos:${e.y}` : '';
+          const y = e.y !== undefined ? `|Pos:${e.y}` : '', RS = rsg(e.nwc);
           switch (e.t) {
-            case 'tempo': if (e.bpm) yield `|Tempo|Tempo:${e.bpm}|Base:${{ 1: 'Whole', 2: 'Half', 4: 'Quarter', 8: 'Eighth', 16: '16th' }[e.base || 4] || 'Quarter'}${e.bd ? ',Dotted' : ''}${e.txt ? `|Text:${q(e.txt)}` : ''}`; else yield `|TempoVariance|Style:${q(e.txt || ({ rit: 'Ritardando', accel: 'Accelerando' }[e.var] || 'Rubato'))}${e.delay ? `|Delay:${e.delay}` : ''}`; break;
-            case 'breath': yield '|TempoVariance|Style:Breath Mark'; break;
-            case 'fermata': yield `|TempoVariance|Style:Fermata${e.delay ? `|Delay:${e.delay}` : ''}`; break;
-            case 'dyn': if (e.v) yield `|Dynamic|Style:${e.v}${y}`; break;
-            case 'expr': if (e.style === 'dynvar') yield `|DynamicVariance|Style:${q(e.txt)}${y}`; else if (e.txt) yield `|Text|Text:${q(e.txt)}${y}`; break;
-            case 'pstyle': yield `|PerformanceStyle|Style:${q(e.style || '')}${y}`; break;
-            case 'flow': if (NWC_FLOW[e.f]) yield `|Flow|Style:${NWC_FLOW[e.f]}${y}`; break;
-            case 'mpc': yield `|MPC|Style:${q(e.nwcStyle || (typeof e.cc === 'number' ? 'Controller' : e.cc === 'pb' ? 'Pitch Bend' : e.cc === 'pc' ? 'Patch' : 'Aftertouch'))}${typeof e.cc === 'number' ? `|Controller:${e.cc}` : ''}|Value:${e.val ?? 0}`; break;
-            case 'pedalpt': yield `|SustainPedal|Status:${e.s === 'up' ? 'Released' : 'Down'}`; break;
-            case 'instr': yield `|Instrument|Name:${q(e.name || '')}|Patch:${e.prog | 0}${e.bank !== undefined ? `|Bank:${e.bank}` : ''}${e.pan !== undefined ? `|Pan:${e.pan}` : ''}${e.vol !== undefined ? `|Vol:${e.vol}` : ''}`; break;
+            case 'tempo': if (e.bpm) { const [bseg, pres] = tempoBase(e.base, e.bd, e.nwc, nwcMode); yield `|Tempo|Tempo:${e.bpm}${bseg}${e.txt ? `|Text:${q(e.txt)}` : ''}` + rsg(pres); } else { const [ss, pr] = styleSeg(e.txt || ({ rit: 'Ritardando', accel: 'Accelerando' }[e.var] || 'Rubato'), e.nwc); yield '|TempoVariance' + ss + (e.delay ? `|Delay:${e.delay}` : '') + rsg(pr); } break;
+            case 'breath': { const [ss, pr] = styleSeg('Breath Mark', e.nwc); yield '|TempoVariance' + ss.replace('"Breath Mark"', 'Breath Mark') + rsg(pr); break; }
+            case 'fermata': { const [ss, pr] = styleSeg('Fermata', e.nwc); yield '|TempoVariance' + ss.replace('"Fermata"', 'Fermata') + (e.delay ? `|Delay:${e.delay}` : '') + rsg(pr); break; }
+            case 'dyn': if (e.v) yield `|Dynamic|Style:${e.v}${y}` + rsg(e.dnwc); break;
+            case 'expr': if (e.style === 'dynvar') { const [ss, pr] = styleSeg(e.txt, e.nwc); yield '|DynamicVariance' + ss + y + rsg(pr); } else if (e.txt) yield `|Text|Text:${q(e.txt)}${y}` + RS; break;
+            case 'pstyle': { const [ss, pr] = styleSeg(e.style || '', e.nwc); yield '|PerformanceStyle' + ss + y + rsg(pr); break; }
+            case 'flow': if (NWC_FLOW[e.f]) yield `|Flow|Style:${NWC_FLOW[e.f]}${y}` + RS; break;
+            case 'mpc': { const [ss, pr] = styleSeg(e.nwcStyle || (typeof e.cc === 'number' ? 'Controller' : e.cc === 'pb' ? 'Pitch Bend' : e.cc === 'pc' ? 'Patch' : 'Aftertouch'), e.nwc); yield '|MPC' + ss + (typeof e.cc === 'number' ? `|Controller:${e.cc}` : '') + `|Value:${e.val ?? 0}` + (e.y !== undefined ? y : '') + rsg(pr); break; }
+            case 'pedalpt': yield '|SustainPedal' + (nwcMode && e.s === 'down' ? '' : `|Status:${e.s === 'up' ? 'Released' : 'Down'}`) + RS; break;
+            case 'instr': yield `|Instrument${e.name !== undefined || !nwcMode ? `|Name:${q(e.name || '')}` : ''}|Patch:${e.prog | 0}${e.bank !== undefined ? `|Bank:${e.bank}` : ''}${e.pan !== undefined ? `|Pan:${e.pan}` : ''}${e.vol !== undefined ? `|Vol:${e.vol}` : ''}${e.trans !== undefined ? `|Trans:${e.trans}` : ''}` + RS; break;
+            case 'key': { const raw = e.nwc, al = raw ? sigAlt(segVal(raw, 'Signature')) : null; if (raw && !e.ka && al.reduce((a, b) => a + b, 0) === (e.ks | 0)) { yield '|Key' + rsg(raw); skAlt = al; } else { yield `|Key|Signature:${keySig(e, e.ks | 0)}|Tonic:C`; skAlt = e.ka || keyAlters(e.ks | 0); } kalt = skAlt; break; }
+            case 'time': if (e.ts) yield `|TimeSig|Signature:${e.tsd === 'c' ? 'Common' : e.tsd === 'cut' ? 'AllaBreve' : e.ts[0] + '/' + e.ts[1]}` + (e.nwc ? rsg(e.nwc.filter(x => sKey(x) !== 'Signature')) : ''); break;
+            case 'clef': if (e.c) { const c = typeof e.c === 'string' ? (ci2 => ({ sign: { g: 'G', f: 'F', c: 'C', p: 'percussion' }[ci2.base] || 'G', line: ci2.line, oct: Math.sign(ci2.oct) }))(clefInfo(e.c)) : e.c, b = c.sign === 'F' ? 'f' : c.sign === 'C' ? (c.line === 4 ? 't' : 'c') : c.sign === 'percussion' ? 'p' : 'g'; skCl = b + (c.oct && b !== 'p' ? (c.oct > 0 ? '+8' : '-8') : ''); mid = clefInfo(skCl).mid; yield `|Clef|Type:${NWC_CLEF[b]}${c.oct && b !== 'p' ? `|OctaveShift:Octave ${c.oct > 0 ? 'Up' : 'Down'}` : ''}` + rsg(e.nwc); } break;
             case 'unk': if (e.src === 'nwctxt' && e.raw) yield e.raw; break;
             default: break;
           }
           continue;
         }
-        if (e.dyn) yield `|Dynamic|Style:${e.dyn}${e.dyp !== undefined ? `|Pos:${e.dyp}` : ''}`;
+        if (e.dyn) yield `|Dynamic|Style:${e.dyn}${e.dyp !== undefined ? `|Pos:${e.dyp}` : ''}` + rsg(e.dnwc);
         let dur = durOf(e);
         const opts = [];
         if (e.sl === 1) slurOpen = true; else if (e.sl === -1) slurOpen = false;
-        if (slurOpen && e.k !== 'r') { dur += ',Slur'; }
+        if (slurOpen && e.k !== 'r' && !(e.nwc && e.nwc.os)) { dur += ',Slur'; }
         const arts = [...new Set((e.ar || []).map(a => NWC_ART[a]).filter(Boolean))];
         if (e.st) opts.push('Stem=' + ({ u: 'Up', d: 'Down', n: 'None' }[e.st] || 'Up'));
         if (e.bs) opts.push('Beam=' + ({ s: 'First', m: 'Mid', e: 'End', n: 'None' }[e.bs] || 'First'));
         if (e.sld) opts.push('Slur=' + (e.sld === 'u' ? 'Upward' : 'Downward'));
         if (e.tied) opts.push('Tie=' + (e.tied === 'u' ? 'Upward' : 'Downward'));
-        if (e.hp === '<') opts.push('Crescendo=Begin'); else if (e.hp === '>') opts.push('Diminuendo=Begin'); else if (e.hp === 'e') opts.push('Crescendo=End');
+        if (e.hp === '<') { hpKind = 'Crescendo'; opts.push('Crescendo=Begin'); } else if (e.hp === '>') { hpKind = 'Diminuendo'; opts.push('Diminuendo=Begin'); } else if (e.hp === 'e') opts.push((hpKind || 'Crescendo') + '=End');
         if (e.nolyric) opts.push('Lyric=Never');
         if (e.ply && e.ply.mute) opts.push('Muted');
+        if (e.nwc && e.nwc.o) opts.push(e.nwc.o);
         for (const a of arts) dur += ',' + a;
-        const optS = opts.length ? `|Opts:${opts.join(',')}` : '';
-        if (e.k === 'r') { yield `|Rest|Dur:${dur}${e.pos ? `|Pos:${e.pos}` : ''}${optS}`; pos0 += evTicks(e); continue; }
+        const optS = (opts.length ? `|Opts:${opts.join(',')}` : '') + rsg(e.nwc && e.nwc.r);
+        if (e.k === 'r') {
+          const mate = v2.get(pos0);
+          if (mate && !e.gr) { v2.delete(pos0); yield `|RestChord|Dur:${dur}|Dur2:${durOf(mate)}${mate._sl2 ? ',Slur' : ''}|Pos2:${posOf(mate, false).join(',')}${optS}`; } else yield `|Rest|Dur:${dur}${e.pos ? `|Pos:${e.pos}` : ''}${optS}`;
+          pos0 += evTicks(e); continue;
+        }
         const ps = posOf(e, true);
         let extra = '';
         const mate = v2.get(pos0);
-        if (mate && !e.gr) { v2.delete(pos0); extra = `|Dur2:${durOf(mate)}|Pos2:${posOf(mate, false).join(',')}`; }
+        if (mate && !e.gr) { v2.delete(pos0); extra = `|Dur2:${durOf(mate)}${mate._sl2 ? ',Slur' : ''}|Pos2:${posOf(mate, false).join(',')}`; }
         yield (e.k === 'n' ? `|Note|Dur:${dur}|Pos:${ps[0]}` : `|Chord|Dur:${dur}|Pos:${ps.join(',')}`) + extra + optS;
         pos0 += evTicks(e);
       }
       for (const f of m.fl2 || []) if (NWC_FLOW[f]) yield `|Flow|Style:${NWC_FLOW[f]}`;
       const sb = m.sb ? '|SysBreak:Y' : '';
-      yield m.bar === 'repend' || m.bar === 'repboth' ? `|Bar|Style:${m.master ? 'MasterRepeatClose' : 'LocalRepeatClose'}|Repeat:${m.rep || 2}${sb}` : NWC_BAR[m.bar] ? `|Bar|Style:${m.barv === 'dashed-double' ? 'BrokenDouble' : NWC_BAR[m.bar]}${sb}` : `|Bar|${sb ? sb.slice(1) : ''}`;
+      const barGen = m.bar === 'repend' || m.bar === 'repboth' ? `|Bar|Style:${m.master ? 'MasterRepeatClose' : 'LocalRepeatClose'}|Repeat:${m.rep || 2}${sb}` : NWC_BAR[m.bar] ? `|Bar|Style:${m.barv === 'dashed-double' ? 'BrokenDouble' : NWC_BAR[m.bar]}${sb}` : `|Bar|${sb ? sb.slice(1) : ''}`;
+      if (!nwcMode) yield barGen;
+      else {
+        const nb = nwm && nwm.b;
+        if (nb && nb.g === (m.bar || null)) yield '|Bar' + (nb.s ? `|Style:${nb.s}` : '') + (nb.rp !== undefined ? `|Repeat:${m.rep || nb.rp}` : '') + rsg(nb.r);
+        else if ((m.bar || m.sb) && !anyHas('b') || nb) yield barGen;
+        for (const x of (nwm && nwm.xb) || []) yield '|Bar' + (x.s ? `|Style:${x.s}` : '') + rsg(x.r);
+        const nm = sc.measures[m.m + 1], nbo = nm && nm.rs && nm.nwc && nm.nwc[si] && nm.nwc[si].bo;
+        if (nbo) yield '|Bar' + (nbo.s ? `|Style:${nbo.s}` : '') + rsg(nbo.r);
+      }
     }
   }
 }
@@ -391,9 +462,20 @@ function* exportMusicXml(sc) {
   yield '</score-partwise>';
 }
 
+export { readScore, walk, evTicks, parsePitch, clefInfo, partGroups, measureLens };
+
 export async function* exportLines(lines, toExt) {
   const ext = String(toExt || '').toLowerCase().replace(/^\./, '');
   try {
+    if (ext === 'mscx' || ext === 'mscz') {
+      const mw = await import('./mscore-write.js');
+      if (ext === 'mscx') { for (const l of mw.museScoreText(lines).lines) yield l; return; }
+      // .mscz is binary: the ZIP bytes come out as base64 lines (the adapter decodes them)
+      const z = await mw.museScoreZip(lines); const b64 = typeof Buffer !== 'undefined' ? Buffer.from(z.bytes).toString('base64') : btoa(Array.from(z.bytes, c => String.fromCharCode(c)).join(''));
+      if (z.warnings.length) yield '#warn:' + z.warnings.join('; ');
+      for (let p = 0; p < b64.length; p += 65536) yield b64.slice(p, p + 65536);
+      return;
+    }
     const sc = readScore(lines);
     if (ext === 'nwctxt') yield* exportNwctxt(sc);
     else if (ext === 'musicxml' || ext === 'xml') yield* exportMusicXml(sc);

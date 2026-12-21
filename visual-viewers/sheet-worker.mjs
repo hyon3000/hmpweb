@@ -3,7 +3,7 @@
 // XLS (existing legacy reader). Nothing here reads a whole file into memory.
 import {encoding} from './local-text.mjs';
 import {openZip,discoverSheets,readRegion} from './office-region/xlsx-region.mjs';
-import {scanXml} from './office-region/ooxml-parts.mjs';
+import {scanXml} from './office-region/ooxml-parts.mjs?v=220';
 import {discoverOdfSheets,readOdfCells} from './office-region/odf-region.mjs';
 import {openLegacyRegion} from './office-region/legacy-region.mjs';
 import {createEngine,PENDING} from './sheet-formula.mjs';

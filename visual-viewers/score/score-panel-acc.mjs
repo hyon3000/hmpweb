@@ -1,6 +1,6 @@
 // The "more accidentals" button group of the score editor toolbar (double / triple signs and quarter tones). MIT.
-import { QA_INFO, accGlyph } from './score-accidentals.mjs';
-import { GL, cp } from './score-glyphs.mjs';
+import { QA_INFO, accGlyph } from './score-accidentals.mjs?v=220';
+import { GL, cp } from './score-glyphs.mjs?v=220';
 const SHOWN = [-6, -4, -3, -1, 1, 3, 4, 6];
 export function mountAccPalette(host, getEd, run) {
   const btns = new Map();

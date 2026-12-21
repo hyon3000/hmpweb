@@ -6,6 +6,7 @@
   css.textContent = `#dlg-score-editor{padding:0;border:1px solid #666;background:#1b1d22;color:#e6e6e6;width:min(1100px,96vw);height:min(92vh,900px);max-width:none}
 #dlg-score-editor[open]{display:flex;flex-direction:column;position:fixed;inset:56px 0 70px;margin:0;width:100%;height:auto;max-width:none;max-height:none;border-radius:0;border-width:1px 0;z-index:85}
 #dlg-score-editor .se-bar{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:5px 8px;background:#262a31}
+#dlg-score-editor .se-bar{flex-shrink:0}
 #dlg-score-editor .se-bar h2{margin:0 auto 0 0;font-size:16px}
 #dlg-score-editor button,#dlg-score-editor select,#dlg-score-editor input{font:inherit}
 #dlg-score-editor button{padding:3px 8px;background:#3a4150;color:#fff;border:1px solid #556;border-radius:3px;cursor:pointer}
@@ -13,12 +14,18 @@
 #dlg-score-editor button:disabled{opacity:.45;cursor:default}
 #dlg-score-editor select,#dlg-score-editor input[type=number],#dlg-score-editor input[type=text]{background:#2b303a;color:#eee;border:1px solid #556;border-radius:3px}
 #dlg-score-editor .se-main{flex:1;min-height:0;display:flex;background:#3a3d44}
-#dlg-score-editor .se-wrap{flex:1;min-width:0;position:relative}
+#dlg-score-editor .se-wrap{flex:1;min-width:0;position:relative;overflow:hidden}
 #dlg-score-editor canvas{position:absolute;inset:0;width:100%;height:100%;display:block;outline:none;touch-action:none}
 #dlg-score-editor canvas:focus{box-shadow:inset 0 0 0 2px #58f}
 #dlg-score-editor .se-scroll{writing-mode:vertical-lr;width:22px;margin:0}
 #dlg-score-editor .se-dim{color:#9aa;font-size:12px}
-#dlg-score-editor .se-status{padding:3px 8px;background:#14161a;font-size:13px;min-height:18px}
+#dlg-score-editor .se-status{padding:3px 8px;background:#14161a;font-size:13px;min-height:18px;flex:1;min-width:0}
+#dlg-score-editor .se-statusrow{display:flex;align-items:stretch;background:#14161a;flex:none}
+#dlg-score-editor .se-mode{flex:none;align-self:center;margin:2px 0 2px 8px;padding:1px 8px;border-radius:9px;background:#2f5fb8;color:#fff;font-size:12px;white-space:nowrap}
+#dlg-score-editor .se-help{margin:2px 8px;font-size:12px;color:#9aa;flex:none}
+#dlg-score-editor .se-help summary{cursor:pointer;color:#9bd}
+#dlg-score-editor .se-helpbody{max-height:20vh;overflow:auto;padding:2px 0;line-height:1.35}
+#dlg-score-editor .se-helpbody>div{margin:3px 0}
 #dlg-score-editor .se-wrap canvas{touch-action:none}
 #dlg-score-editor .se-band{position:absolute;border:1px dashed #7af;background:rgba(80,140,255,.18);pointer-events:none;z-index:2}
 #dlg-score-editor .se-insp{width:290px;flex:none;overflow:auto;padding:6px 8px;background:#1f2228;border-left:1px solid #555;font-size:13px}
@@ -38,6 +45,9 @@
 #dlg-score-editor .se-flags{display:flex;flex-wrap:wrap;gap:2px 10px;margin:4px 0}
 #dlg-score-editor dialog.se-dlg{background:#1b1d22;color:#e6e6e6;border:1px solid #778;border-radius:6px;padding:10px 14px;width:min(640px,94vw);max-height:86vh}
 #dlg-score-editor dialog.se-dlg.wide{width:min(900px,96vw)}
+#dlg-score-editor dialog.se-dlg[open]{display:flex;flex-direction:column;overflow:hidden}
+#dlg-score-editor dialog.se-dlg>*{flex:none}
+#dlg-score-editor dialog.se-dlg>.se-dlg-body{flex:1 1 auto;min-height:90px;max-height:none}
 #dlg-score-editor dialog.se-dlg::backdrop{background:rgba(0,0,0,.55)}
 #dlg-score-editor .se-dlg-body{max-height:62vh;overflow:auto;padding:2px 4px}
 #dlg-score-editor .se-mix td{padding:2px 6px}
@@ -51,15 +61,35 @@
 #dlg-score-editor .pn-frow button{min-width:28px;padding:2px 4px}
 #dlg-score-editor .pn-pane{padding:4px 8px}
 #dlg-score-editor .se-playcur{position:absolute;pointer-events:none;background:rgba(255,170,0,.28);border-left:2px solid #f90;border-right:2px solid #f90;z-index:1}
+#dlg-score-editor button:focus-visible,#dlg-score-editor select:focus-visible,#dlg-score-editor input:focus-visible,#dlg-score-editor textarea:focus-visible,#dlg-score-editor summary:focus-visible,#dlg-score-editor [tabindex]:focus-visible{outline:2px solid #8cf;outline-offset:1px}
+#dlg-score-editor canvas:focus-visible{outline:none;box-shadow:inset 0 0 0 3px #8cf}
+@media (max-width:640px){
+#dlg-score-editor .se-bar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;gap:4px;padding:3px 6px}
+#dlg-score-editor .se-bar>*{flex:none}
+#dlg-score-editor .se-bar h2{font-size:14px;margin-right:6px}
+#dlg-score-editor button{min-height:34px;padding:4px 10px}
+#dlg-score-editor .se-main{flex-direction:column;min-height:150px}
+#dlg-score-editor .se-main>.se-wrap{min-height:140px}
+#dlg-score-editor .se-insp{width:auto;max-height:34%;border-left:0;border-top:1px solid #555}
+#dlg-score-editor .se-scroll{writing-mode:horizontal-tb;width:auto;height:24px;margin:2px 6px;order:2}
+#dlg-score-editor .se-bar.se-pal{flex-wrap:wrap;overflow-x:hidden;overflow-y:auto;max-height:110px!important}
+#dlg-score-editor .se-bar.se-pal>*{flex:0 1 auto}
+#dlg-score-editor #se-help{display:none}
+#dlg-score-editor .se-chords{max-height:64px;overflow:auto}
+#dlg-score-editor .se-status{max-height:3.4em;overflow:auto}
+#dlg-score-editor .se-piano{max-height:150px}
+#dlg-score-editor dialog.se-dlg{width:96vw;padding:8px 10px}
+#dlg-score-editor .se-row{grid-template-columns:1fr}
+}
 #dlg-score-editor [hidden]{display:none!important}`;
   document.head.appendChild(css);
   const dlg = document.createElement('dialog'); dlg.id = 'dlg-score-editor'; dlg.setAttribute('aria-labelledby', 'se-title');
   dlg.innerHTML = '<div class="se-bar"><h2 id="se-title">Score editor</h2><span class="tool-stub se-dim">Loading the score editor…</span></div>';
   document.body.appendChild(dlg);
   let api = null, loading = null;
-  const load = () => loading ||= import('./visual-viewers/score/score-panel.mjs?v=219').then(m => (api = m.mountPanel(dlg)), e => { console.error('[score] panel failed', e); dlg.querySelector('.tool-stub').textContent = 'The score editor could not be loaded. Please reload the page.'; return null; });
+  const load = () => loading ||= import('./visual-viewers/score/score-panel.mjs?v=220').then(m => (api = m.mountPanel(dlg)), e => { console.error('[score] panel failed', e); dlg.querySelector('.tool-stub').textContent = 'The score editor could not be loaded. Please reload the page.'; return null; });
   globalThis.hmpScoreReady = new Promise(res => { globalThis.hmpScoreResolve = res; });
-  const openStand = async (items, opt) => { const { openStand: o } = await import('./visual-viewers/score/score-stand.mjs?v=219'); return o({ items: items || [], ...opt }); };
+  const openStand = async (items, opt) => { const { openStand: o } = await import('./visual-viewers/score/score-stand.mjs?v=220'); return o({ items: items || [], ...opt }); };
   document.getElementById('tool-score-stand')?.addEventListener('click', () => { for (const m of document.querySelectorAll('.menu')) m.open = false; openStand().catch(() => alert('The music stand could not be opened. Try again.')); });
   globalThis.hmpScoreEdit = { stand: openStand, isOpen: () => dlg.open && !!api, saveAs: () => api?.saveScore(), openFile: async f => { hmpTools.open('score-editor'); const a = await load(); return a?.openFile(f); }, state: () => api?.state, test: () => api?._test };
   globalThis.hmpTools?.register('score-editor', { open() { load().then(a => { a && globalThis.hmpScoreResolve?.(a); a?.onOpen(); }); }, close() { api?.onClose(); }, beforeClose: () => api ? api.confirmClose() : true });

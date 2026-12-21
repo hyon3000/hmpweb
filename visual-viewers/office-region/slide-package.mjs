@@ -1,6 +1,6 @@
 // One-slide OPC package: preserve original compressed members; never read the source into one buffer.
 import {openZip} from './xlsx-region.mjs';
-import {scanXml,attr,resolvePart,is} from './ooxml-parts.mjs';
+import {scanXml,attr,resolvePart,is} from './ooxml-parts.mjs?v=220';
 const E=new TextEncoder(),R='http://schemas.openxmlformats.org/package/2006/relationships',C='http://schemas.openxmlformats.org/package/2006/content-types';
 const check=(x,m)=>{if(!x)throw Error(m)},esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
 const relName=p=>p?p.slice(0,p.lastIndexOf('/')+1)+'_rels/'+p.slice(p.lastIndexOf('/')+1)+'.rels':'_rels/.rels';

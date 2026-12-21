@@ -1,7 +1,7 @@
 import {layoutOfficeMath} from './office-math.mjs';
 // Bounded visible-shape DrawingML text runs. Not a full layout engine: theme,
 // autofit, bullets, bidi/vertical text and complex-script metrics remain partial.
-import {is,attr} from './ooxml-parts.mjs';
+import {is,attr} from './ooxml-parts.mjs?v=220';
 const K=9525,N=(t,k)=>{const v=attr(t,null,k);return v==null?undefined:Number(v)},valid=n=>Number.isFinite(n),flag=v=>v==='1'||v==='true';
 function runProps(t){const s={};for(const [k,p] of [['b','bold'],['i','italic']]){const v=attr(t,null,k);if(v!==undefined)s[p]=flag(v)}const sz=N(t,'sz');if(valid(sz)&&sz>0)s.fontSize=Math.min(200,sz/75);const u=attr(t,null,'u');if(u!==undefined)s.underline=u!=='none';const strike=attr(t,null,'strike');if(strike!==undefined)s.strike=strike!=='noStrike';const base=N(t,'baseline');if(valid(base))s.baseline=Math.max(-1,Math.min(1,base/100000));return s}
 export async function readRichSlideText(pkg,part,wanted){const out=new Map();let sh=null,p=null,r=null,prop=null,text=false,space=null,group=0,chars=0,runs=0;

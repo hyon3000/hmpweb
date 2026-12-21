@@ -2,6 +2,7 @@
 // Neutral items -> .hmpscore lines (line-oriented JSON; see visual-viewers/score/FORMAT.md for the schema this file targets).
 // Self-contained on purpose: it does not import any file from outside this folder.
 import { WHOLE } from './common.js';
+import { nwcHash } from './nwctxt.js';
 
 export const TPQ = 960, BLOCK = 64, FORMAT_VERSION = 2;
 const ALT = ['bb', 'b', '', '#', 'x'];
@@ -10,6 +11,8 @@ const AR = { staccato: 'stac', staccatissimo: 'stacc', accent: 'acc', tenuto: 't
 const AR_IDS = new Set(Object.values(AR));
 export const mapArt = a => AR[a] || (AR_IDS.has(a) ? a : null);
 const clefBaseChar = c => !c ? 'g' : c.sign === 'F' ? 'f' : c.sign === 'C' ? (c.line === 4 ? 't' : 'c') : c.sign === 'percussion' ? 'p' : c.sign === 'TAB' ? 'tab' : 'g';
+// a full-bar rest (drawn centred) must last exactly the bar: in NWC files a bar shorter than 4/4 holds a whole rest that the bar grid must not stretch to 4 quarters
+const fullRest = cap => { if (cap) for (const d of [1, 2, 4, 8, 16, 32]) for (const dt of [0, 1, 2]) if (Math.round(WHOLE / d * (2 - 1 / (1 << dt))) === cap) { const r = { k: 'r', d, full: 1 }; if (dt) r.dt = dt; return r; } return { k: 'r', d: 1, full: 1 }; };
 const clefChar = c => { const b = clefBaseChar(c); if (!c || !c.oct || b === 'p' || b === 'tab') return b; const o = c.oct > 0 ? '+' : '-'; return b + o + (Math.abs(c.oct) >= 2 ? '15' : '8'); };
 
 const VALUES = [[3840, 1, 0], [2880, 2, 1], [1920, 2, 0], [1440, 4, 1], [960, 4, 0], [720, 8, 1], [480, 8, 0], [360, 16, 1], [240, 16, 0], [180, 32, 1], [120, 32, 0], [90, 64, 1], [60, 64, 0]];
@@ -55,6 +58,7 @@ export function headerLines(info, staves, nMeasures) {
     if (perc) rec.kind = 'perc'; else if (clefBaseChar(s.clef) === 'tab') rec.kind = 'tab';
     if (s.x) for (const k in s.x) if (s.x[k] !== undefined) rec[k] = s.x[k];
     if (rec.vol > 127) rec.vol = 127;
+    if (rec.nwc) { const { nwc, ...rest } = rec; rec.nwc = { ...nwc, h: nwcHash(JSON.parse(JSON.stringify(rest))) }; }
     lines.push(JSON.stringify(rec));
   });
   return lines;
@@ -104,12 +108,13 @@ function buildVoices(m, cap, n) {
   const lane0 = out[0];
   // pad the first voice to the measure capacity (a whole-measure rest if nothing at all)
   if (!lane0.seq.length || lane0.seq.every(e => e.k === 'r')) {
-    if (!lane0.seq.length || (lane0.end >= cap)) { lane0.seq.length = 0; lane0.seq.push({ k: 'r', d: 1, full: 1 }); lane0.end = cap; }
+    if (!lane0.seq.length || (lane0.end >= cap && !(m.nw && !(lane0.seq.length === 1 && lane0.seq[0].d === 1 && !lane0.seq[0].dt)))) { lane0.seq.length = 0; lane0.seq.push(fullRest(m.nw ? cap : 0)); lane0.end = cap; }
   }
   if (lane0.end < cap && !(n === 0 && lane0.end > 0)) {
-    for (const r of splitLength(cap - lane0.end, lane0.end, TPQ)) { const e = { k: 'r', d: r.d }; if (r.dt) e.dt = 1; lane0.seq.push(e); }
+    for (const r of splitLength(cap - lane0.end, lane0.end, TPQ)) { const e = { k: 'r', d: r.d }; if (r.dt) e.dt = 1; if (m.nw) e.np = 1; lane0.seq.push(e); }
     lane0.end = cap;
   }
+  if (m.nw && m.nw.em) for (const e of lane0.seq) if (e.k === 'r' && e.full) e.np = 1;   // a bar without any note or rest has no length in NWC: pad for the bar grid only
   // dynamics and texts: attach to the event at (or after) their position in the first voice
   if (marks.length) {
     const pos = []; let c = 0;
@@ -126,7 +131,7 @@ function buildVoices(m, cap, n) {
         lane0.seq.splice(i, 0, ev); pos.splice(i, 0, mk.at);
       } else if (mk.k === 'o') {
         let i = pos.findIndex(p => p >= mk.at); if (i < 0) i = lane0.seq.length;
-        lane0.seq.splice(i, 0, { k: 'o', ...mk.o }); pos.splice(i, 0, mk.at);
+        lane0.seq.splice(i, 0, { k: 'o', ...mk.o, ...(mk.o.t === 'clef' && mk.o.c && typeof mk.o.c === 'object' ? { c: clefChar(mk.o.c) } : {}) }); pos.splice(i, 0, mk.at);   // mid-bar clef: the model wants a clef id ('f-8'), not the {sign,line,oct} object
       }
     }
   }
@@ -140,8 +145,9 @@ function mapEvent(e) {
   else {
     const ps = e.pitches.slice().sort((a, b) => b.midi - a.midi);
     o = ps.length > 1 ? { k: 'c', p: ps.map(pitchStr), d } : { k: 'n', p: pitchStr(ps[0]), d };
-    if (ps.some(p => p.tie & 1)) o.tie = 1;
-    const extra = p => { const q = {}; if (p.hd) q.hd = p.hd; if (p.str) q.str = p.str; if (p.fret !== undefined) q.fret = p.fret; if (p.ghost) q.ghost = 1; if (p.bend) q.bend = 1; if (p.harm) q.harm = 1; return q; };
+    const nTie = ps.filter(p => p.tie & 1).length; if (nTie && (nTie === ps.length || !ps.some(p => p.pt))) o.tie = 1;
+    const partTie = nTie && nTie < ps.length && ps.some(p => p.pt);
+    const extra = p => { const q = {}; if (partTie && (p.tie & 1)) q.tie = 1; if (p.qa) q.qa = p.qa; if (p.hd) q.hd = p.hd; if (p.str) q.str = p.str; if (p.fret !== undefined) q.fret = p.fret; if (p.ghost) q.ghost = 1; if (p.bend) q.bend = 1; if (p.harm) q.harm = 1; return q; };
     if (ps.some(p => Object.keys(extra(p)).length)) { if (ps.length > 1) o.nd = ps.map(extra); else Object.assign(o, extra(ps[0])); }
   }
   if (e.dots) o.dt = Math.min(3, e.dots);
@@ -153,7 +159,7 @@ function mapEvent(e) {
   if (e.cue) o.cue = 1;
   if (e.gtype) o.gt = e.gtype;
   if (e.lyrics) {
-    const by = []; for (const l of e.lyrics) by[l.v - 1] = (l.text) + (l.syl === 'begin' || l.syl === 'middle' ? '-' : '');
+    const by = []; for (const l of e.lyrics) by[l.v - 1] = (l.text) + (l.syl === 'begin' || l.syl === 'middle' ? '-' : l.ext ? '_' : '');
     const arr = []; for (let i = 0; i < by.length; i++) arr.push(by[i] || '');
     o.ly = arr.length === 1 ? arr[0] : arr;
   }
@@ -184,16 +190,24 @@ export function measureLine(n, ids, row, staves) {
     if (m.x) for (const key in m.x) if (!(key in xm)) xm[key] = m.x[key];
     if (m.ending && !end) { const nums = String(m.ending).match(/\d+/g); if (nums) end = nums.map(Number); }
   }
+  const nwcm = {};
   if (ts) { st.ts = ts; out.ts = ts; }
   if (ks !== null) { st.ks = ks; out.ks = ks; }
   if (tmp) { st.tmp = tmp; out.tmp = tmp; }
   for (const k in cl) { st.cl[k] = cl[k]; }
   if (Object.keys(cl).length) out.cl = cl;
-  const cap = Math.round(WHOLE * st.ts[0] / st.ts[1]);
+  for (let k = 0; k < ids.length; k++) if (row[k] && row[k].nw && Object.keys(row[k].nw).length) { const e = { ...row[k].nw }; if (e.k) e.k = { ...e.k, g: st.ks }; if (e.b) e.b = { ...e.b, g: bar || null }; nwcm[k] = e; }
+  if (Object.keys(nwcm).length) out.nwc = nwcm;
+  let cap = Math.round(WHOLE * st.ts[0] / st.ts[1]);
+  // .nwctxt-derived scores: a bar that is shorter than the time signature stays short (NWC does not pad it; `act` = irregular bar, see FORMAT.md)
+  if (n > 0 && row.some(r => r && r.nw)) {
+    let ce = 0; for (const r of row) if (r) for (const e of r.events) if (e.k === 'note' || e.k === 'rest') ce = Math.max(ce, e.at + e.dur);
+    if (ce > 0 && ce < cap) { const gcd = (a, b) => b ? gcd(b, a % b) : a, g = gcd(ce, WHOLE); out.act = [ce / g, WHOLE / g]; cap = ce; }
+  }
   let longest = 0, anyContent = false;
   for (let k = 0; k < ids.length; k++) {
     const m = row[k];
-    if (!m) { vs[k] = [[{ k: 'r', d: 1, full: 1 }]]; continue; }
+    if (!m) { vs[k] = [[{ ...fullRest(row.some(r => r && r.nw) ? cap : 0), ...(row.some(r => r && r.nw) ? { np: 1 } : {}) }]]; continue; }
     const b = buildVoices(m, cap, n);
     vs[k] = b.voices; longest = Math.max(longest, b.maxEnd); anyContent = true;
   }

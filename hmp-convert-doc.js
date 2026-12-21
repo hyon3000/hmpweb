@@ -15,7 +15,7 @@
   function mods() {
     modsP ??= Promise.all([
       import(new URL('visual-viewers/office-region/xlsx-region.mjs', document.baseURI).href),
-      import(new URL('visual-viewers/office-region/ooxml-parts.mjs', document.baseURI).href),
+      import(new URL('visual-viewers/office-region/ooxml-parts.mjs?v=220', document.baseURI).href),
     ]).then(([x, p]) => ({ openZip: x.openZip, scanXml: p.scanXml, attr: p.attr, resolvePart: p.resolvePart }));
     return modsP;
   }

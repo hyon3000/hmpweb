@@ -98,11 +98,18 @@ export function parseValue(lx, allowRef = true, first) {
   return t;
 }
 
-export async function inflate(u8, { partial = true } = {}) {
+export async function inflate(u8, { partial = true, _trim = 0 } = {}) {
   const ds = new DecompressionStream('deflate');
   const wr = ds.writable.getWriter(); wr.write(u8).catch(() => {}); wr.close().catch(() => {});
   const rd = ds.readable.getReader(), parts = []; let n = 0;
-  try { for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; } } catch (e) { if (!partial || !n) throw e; }
+  try { for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); n += value.length; } }
+  catch (e) {
+    // Many PDFs count the EOL before "endstream" in /Length, so the data ends with 1-2 stray bytes after the zlib stream. Firefox's
+    // DecompressionStream then fails with "Unexpected input after the end of stream" and yields NOTHING (node's zlib ignores them).
+    // Retry without the last bytes (never more than 4) before giving up, so the page is NOT treated as unreadable.
+    if (!n && !_trim) for (let t = 1; t <= 4 && u8.length > t + 2; t++) { try { return await inflate(u8.subarray(0, u8.length - t), { partial: false, _trim: t }); } catch { /* try fewer bytes */ } }
+    if (!partial || !n) throw e;
+  }
   const out = new Uint8Array(n); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; } return out;
 }
 function unpredict(d, parms) {

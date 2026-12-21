@@ -69,7 +69,7 @@ const tempos = p => evs(p).filter(e => e.meta === 0x51).map(e => [e.tick, (e.dat
   const s8 = score([[n('C4', 4), C.makePitchBend({ cents: 50 }), n('D4', 4), C.makePitchBend({ cents: 600, range: 12 }), n('E4', 4), n('F4', 4)]]);
   const e8 = evs(midi(s8.st, s8.ms)).filter(e => e.ty === 14 || (e.ty === 11 && [101, 100, 6, 38].includes(e.a)));
   const pb = e8.filter(e => e.ty === 14).map(e => [e.tick, e.a | (e.b << 7), e.ch]);
-  ok(pb.length === 2 && pb[0][0] === 960 && pb[0][1] === 10240 && pb[0][2] === 0 && pb[1][1] === 8192 + 4096, 'pitch bend values on the staff channel: ' + JSON.stringify(pb));
+  ok(pb.length === 3 && pb[0][0] === 960 && pb[0][1] === 10240 && pb[0][2] === 0 && pb[1][1] === 8192 + 4096 && pb[2][1] === 8192 && pb[2][0] === 3840, 'pitch bend values (the bend left on at the end is reset to the centre at the end of the track) on the staff channel: ' + JSON.stringify(pb));
   const rp = e8.filter(e => e.ty === 11 && e.tick === 1920); ok(rp.map(e => e.a + ':' + e.b).join() === '101:0,100:0,6:12,38:0,101:127,100:127', 'RPN 0 range written before the bend: ' + rp.map(e => e.a + ':' + e.b));
   ok(!e8.some(e => e.ty === 11 && e.tick === 960), 'no RPN for the default range');
   const s9 = score([[C.makePitchBend({ cents: 0, to: 100, len: 960 }), n('C4', 4), n('D4', 4), n('E4', 4), n('F4', 4)]]); const b9 = evs(midi(s9.st, s9.ms)).filter(e => e.ty === 14); ok(b9.length > 4 && b9.length <= 50, 'glide stream: ' + b9.length + ' events in a quarter at 120');
@@ -257,8 +257,10 @@ const count = (svg, re) => (svg.match(re) || []).length;
   const crypto2 = x => crypto.createHash('md5').update(x).digest('hex');
   const sc = loadScore(path.join(dir, 'all-features.hmpscore'));
   const b = D.scoreToMidi(sc.staves, sc.measures, { hdr: sc.hdr }), b2 = D.scoreToMidi(sc.staves, sc.measures, { hdr: sc.hdr, repeats: false });
-  ok(crypto2(b) === '8becb48555fc26839b7224104e6e19a0' && b.length === 28815, 'MIDI bytes of the feature score are the same as before the controls were added');
-  ok(crypto2(b2) === 'c55bb647e0d12a5cd61f486b691dc372', 'MIDI bytes without repeats unchanged');
+  ok(crypto2(b) === 'f144ad8caf7216160f69737f03206efd' && b.length === 29546, 'MIDI bytes of the feature score: only the documented changes (end-of-track bend/pedal reset, fall/doit/scoop/plop follow pad-rest offsets, mordent direction, trill accidentals, appoggiatura length, fall/doit/scoop/plop bends, breath/caesura gaps; clef octave no longer added a second time)');
+  ok(crypto2(b2) === 'd32e0e5acd7059bc1171a6960416fbce', 'MIDI bytes without repeats: golden hash of the current output (changes only with a deliberate MIDI change)');
+  { const { ctlXml } = await import('../score-xml-ctl.mjs'), x = ctlXml({ k: 'o', t: 'pbend', c: '--><evil/>' }) + ctlXml({ k: 'o', t: 'pbend', r: '-->x' }) + ctlXml({ k: 'o', t: 'pbend', c: 25 }); ok(x.split('\n').filter(Boolean).every(l => /^<!-- [^<>&]*? -->$/.test(l) && !/--[^ >]|[^ ]-->|-- /.test(l.slice(4, -4))), 'pitch bend XML comment is always well formed: ' + JSON.stringify(x)); }
+  { const t0 = Date.now(), st = C.tempoSteps({ bpm: 100, to: 50, len: 1e9 }); ok(st.length <= 4097 && Date.now() - t0 < 500, 'tempoSteps with len 1e9 is bounded: ' + st.length); throws(() => C.makeTempo({ bpm: 100, to: 50, len: 1e9 }), 'makeTempo refuses a huge gradual length'); }
   ok(!C.hasUserPlan(sc.measures), 'the feature score has no user playback marks (old path)');
   const before = JSON.stringify(sc.measures); M.normalizeScore(sc); ok(JSON.stringify(sc.measures) === before, 'normalising an old score changes nothing');
   const g = JSON.parse(fs.readFileSync(path.join(dir, 'engrave.golden.json'), 'utf8')); ok(Object.keys(g).length > 0, 'engraving golden hashes are checked by engrave.test.mjs (unchanged)');

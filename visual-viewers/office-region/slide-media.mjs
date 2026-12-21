@@ -1,6 +1,6 @@
 // PresentationML embedded media; original archive stays file-backed. No remote targets.
 import {openZip} from './xlsx-region.mjs';
-import {openPackage,is,attr,resolvePart} from './ooxml-parts.mjs';
+import {openPackage,is,attr,resolvePart} from './ooxml-parts.mjs?v=220';
 const R='http://schemas.openxmlformats.org/package/2006/relationships', P14='http://schemas.microsoft.com/office/powerpoint/2010/main';
 const mime={mp4:'video/mp4',m4v:'video/mp4',webm:'video/webm',ogv:'video/ogg',mov:'video/quicktime',avi:'video/x-msvideo',wmv:'video/x-ms-wmv',mpg:'video/mpeg',mpeg:'video/mpeg',mp3:'audio/mpeg',m4a:'audio/mp4',aac:'audio/aac',wav:'audio/wav',ogg:'audio/ogg',oga:'audio/ogg',flac:'audio/flac',wma:'audio/x-ms-wma'};
 const check=(v,m)=>{if(!v)throw Error(m)};

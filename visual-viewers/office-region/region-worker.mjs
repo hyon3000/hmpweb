@@ -4,7 +4,7 @@ import {recordText,takeText} from './text-record.mjs';
 import {readRegion} from './xlsx-region.mjs';
 import {readSlideRegion} from './presentation-region.mjs';
 import {readHwpxRange} from './hwpx-region.mjs';
-import {readWordParagraphRange} from './word-region.mjs';
+import {readWordParagraphRange} from './word-region.mjs?v=220';
 import {renderTile,jpegPdf} from './tile-pdf.mjs';
 let active=null,sessionFile=null,sessionId=null,prefix=null;
 async function renderPreview(kind,result,v){

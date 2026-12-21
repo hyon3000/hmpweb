@@ -1,6 +1,6 @@
 # Browser test (headless Firefox): opens several score files one after another on ONE page and checks that each shows ink and its own
 # title, that no '[score]' warnings appear, and that Play/Pause/Stop never add playlist entries or open the Playlist dialog.
-# Usage: python3 seq-open.py file1 file2 ... (.hmpscore/.nwc/...; default: five of /home/a/Desktop/stuff/nwc_samples)
+# Usage: python3 seq-open.py file1 file2 ... (.hmpscore/.nwc/...)
 import sys, os, time, io, json, shutil, tempfile, subprocess
 from selenium import webdriver
 from selenium.webdriver.firefox.options import Options
@@ -8,8 +8,8 @@ from selenium.webdriver.firefox.service import Service
 from selenium.webdriver.common.by import By
 from PIL import Image
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '../../..')); PORT = 18872
-NW = '/home/a/Desktop/stuff/nwc_samples'
-files = sys.argv[1:] or [os.path.join(NW, f) for f in ('nwcv_nwcs_conop9-lesson1.nwc', 'nwcv_nwcs_dingdong.nwc', 'nwcv_nwcs_handalex-28.nwc', 'nwcv_samples_bwv140-2.nwc', 'nwcv_samples_WhatChildIsThis.nwc')]
+files = sys.argv[1:]
+if not files: sys.exit('Usage: python3 seq-open.py file1 file2 ...')
 srv = subprocess.Popen(['python3', '-m', 'http.server', str(PORT), '--bind', '127.0.0.1', '-d', ROOT], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(1.2)
 prof = tempfile.mkdtemp(prefix='seqff'); o = Options(); o.add_argument('-headless'); o.binary_location = '/usr/bin/firefox'; o.add_argument('-profile'); o.add_argument(prof)
 d = webdriver.Firefox(options=o, service=Service(os.environ.get('GECKO', '/home/a/.cache/selenium/geckodriver/linux64/0.37.1/geckodriver')))

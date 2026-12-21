@@ -14,6 +14,7 @@
 // (when nothing was decoded) or ends the score at that point (when earlier records were decoded). Never a raw exception.
 import { ConvertError, NWC_UNSUPPORTED, BAD_FILE, chunkIter } from './common.js';
 import { parseNwctxt } from './nwctxt.js';
+import { findSkip, endingLine, SKIP_WARNING } from './nwc-binary-ext.js';
 
 const CLASSIC = '[NoteWorthy Composer]';
 const TEXT_MAGIC = '!NoteWorthyComposer(';
@@ -149,6 +150,7 @@ function eraOf(b0, minor) {
     lines: v22 || b0 >= 75,            // staff header carries a lines byte
     lhn: (!v22 && b0 < 70) ? 6 : 7,     // lyric header length
     nl: (!v22 && b0 < 75) ? 13 : 11,    // note/rest record length
+    b1: v22 && b0 === 1,                // earliest 2.02 build seen (one sample): different staff header
     old: !v22 && b0 < 70,               // records lack the byte after the type id
   };
 }
@@ -193,7 +195,12 @@ async function readObj(r, E) {
     case 15: return { t, b: await fixed(6) };
     case 16: return { t, b: await fixed(6) };
     case 17: { const b = await fixed(6); return { t, b, str: await r.cstr() }; }
-    default: throw new Unsupported('record type ' + t);
+    default: { // unknown record type (Ending, rest chord, newer types): never truncate the score. Find its length and skip it.
+      const win = await r.peek(300), sk = findSkip(win, E);
+      if (!sk) throw new Unsupported('record type ' + t);
+      const raw = await r.take(sk.n);
+      return { t, b: raw, skipped: true, end: !!sk.end, resync: sk.resync };
+    }
   }
 }
 
@@ -257,7 +264,7 @@ async function* classicToText(r, info) {
   for (let i = 0; i < 16; i++) {
     const h = await r.peek(64); let e = 0;
     while (e < h.length && e < 48 && h[e] >= 0x20 && h[e] < 0x7f) e++;
-    if (e === 0 || h[e] !== 0 || e + 4 >= h.length || !(h[e + 1] < 8 && h[e + 2] > 0 && h[e + 2] < 100 && h[e + 3] === 0 && h[e + 4] === 0)) break;
+    if (e === 0 || h[e] !== 0 || e + 4 >= h.length || !(h[e + 1] < 8 && h[e + 2] > 0 && h[e + 2] < 100 && h[e + 3] === 0 && h[e + 4] <= 2)) break; // last byte = character set (2 = symbol, e.g. the music font)
     const name = ascii(h, 0, e), style = h[e + 1], size = h[e + 2];
     await r.skip(e + 5);
     if (FONTS[i]) put(`|Font|Style:${FONTS[i]}|Typeface:${q(name)}|Size:${size}|Bold:${style & 1 ? 'Y' : 'N'}|Italic:${style & 2 ? 'Y' : 'N'}|CharSet:0`);
@@ -268,8 +275,9 @@ async function* classicToText(r, info) {
 
   for (let si = 0; si < nstaves; si++) {
     try {
-      if (E.v22) await r.skip(4);
+      if (E.v22 && !E.b1) await r.skip(4);
       const name = await r.cstr(), group = await r.cstr();
+      if (E.b1) { await r.skip(1); await r.cstr(); } // build 1 (one sample): a style word ("Hidden") sits before the 11 bytes
       await r.skip(11);
       const patch = await r.u16();
       let dynvel = null; if (E.v22) dynvel = [...await r.take(8)];
@@ -296,6 +304,10 @@ async function* classicToText(r, info) {
         if (si === nstaves - 1 && (await r.peek(2)).length < 2) break; // oldest builds store a larger count than records present
         let o;
         try { o = await readObj(r, E); } catch (e2) { if (si === nstaves - 1 && r.eof && e2 instanceof ConvertError) break; throw e2; }
+        if (o.skipped) {
+          if (o.t === 3 && !o.resync) { const l = endingLine(o.b); if (l) { put(l); decoded++; continue; } }
+          info.skipped = (info.skipped || 0) + 1; if (o.end) break; decoded++; continue;
+        }
         const f = RECORD_DECODERS[o.t];
         if (f) { put(f(o.b, o)); decoded++; } else if (SKIPPED.has(o.t)) decoded++;
         yield* flush(false);
@@ -307,6 +319,7 @@ async function* classicToText(r, info) {
     yield* flush(false);
   }
   yield* flush(true);
+  if (decoded === 0) throw new ConvertError(NWC_UNSUPPORTED);
 }
 
 export async function* parseNwcBinary(chunks, info = {}) {
@@ -333,6 +346,7 @@ export async function* parseNwcBinary(chunks, info = {}) {
   const r = new Reader(stream);
   try {
     yield* parseNwctxt(classicToText(r, info));
+    if (info.skipped || info.truncated) yield { t: 'warn', msg: SKIP_WARNING };
   } catch (e) {
     if (e instanceof ConvertError) throw e;
     throw new ConvertError(NWC_UNSUPPORTED);

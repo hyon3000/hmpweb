@@ -1,6 +1,6 @@
 // Panel UI for staves (add / delete / group / show-hide) and hidden objects. MIT.
 // ctx: { dlg, getEd, run, say, call, schedule, clefs:[[id,name]...], gm:[names] }
-import { addStaffAt, deleteStaffAt, countStaffNotes, groupNames, setStaffShown, hideEvents } from './score-staves.mjs?v=219';
+import { addStaffAt, deleteStaffAt, countStaffNotes, groupNames, setStaffShown, hideEvents } from './score-staves.mjs?v=220';
 
 export function mountStaffTools(ctx) {
   const { dlg, getEd, run, say, call, schedule } = ctx;
@@ -12,7 +12,7 @@ export function mountStaffTools(ctx) {
   sel.onchange = () => run(() => { const ed = getEd(); ed.setCursor(ed.cur.m, +sel.value, 0, 0); });
   const chk = el('input', { type: 'checkbox', id: 'se-showhid' });
   chk.onchange = () => setShowHidden(chk.checked);
-  async function setShowHidden(v) { showHidden = v; chk.checked = v; await call('setView', { view: { showHidden: v } }); schedule(); say(v ? 'Hidden objects and staves are shown in grey. Select one and press Unhide to bring it back.' : 'Hidden objects are hidden again.'); }
+  async function setShowHidden(v) { showHidden = v; chk.checked = v; await call('setView', { view: { showHidden: v } }); schedule(); say(v ? 'Hidden objects and staves are shown in grey. Select one and press Unhide (or tick Visible in its settings) to bring it back.' : 'Hidden objects are hidden again.'); }
   const needSel = () => { const ed = getEd(); if (!ed || !ed.sel.size) { say('Select the notes or marks you want to hide first. Press Show hidden to find ones that are already hidden.'); return false; } return true; };
   const hide = n => { if (needSel()) run(() => { const ed = getEd(), c = ed.sel.size; hideEvents(ed, n); say(n === 2 ? c + ' object(s) hidden and muted. They stay in the file.' : c + ' object(s) hidden. They still play. Use Show hidden to see them again.'); }); };
   const unhide = () => { if (needSel()) run(() => { const ed = getEd(), c = ed.sel.size; hideEvents(ed, 0); say(c + ' object(s) are visible again.'); }); };
@@ -20,7 +20,7 @@ export function mountStaffTools(ctx) {
     btn('Add staff…', () => addDialog(), 'Add a new empty staff above or below the current one'), btn('Delete staff…', () => delDialog(), 'Remove the current staff and its notes (you can undo this)'),
     btn('Staves…', () => listDialog(), 'See all staves: show or hide each one, and which ones are overlaid in a group'),
     el('span', { className: 'se-dim', textContent: 'Objects' }),
-    btn('Hide', () => hide(1), 'Hide the selected notes or marks. They are not drawn but still play (key H).'), btn('Hide + mute', () => hide(2), 'Hide the selected objects and also stop them from playing or exporting'), btn('Unhide', unhide, 'Make the selected hidden objects visible again'),
+    btn('Hide', () => hide(1), 'Hide the selected notes or marks. They are not drawn in the reading view but still play (key H).'), btn('Hide + mute', () => hide(2), 'Hide the selected objects and also stop them from playing or exporting (Shift+H)'), btn('Unhide', unhide, 'Make the selected hidden objects visible again'),
     el('label', { className: 'se-dim', title: 'Show hidden objects and staves in grey so you can select them' }, chk, ' Show hidden'));
 
   function modal(title, build, okText, onOk) {

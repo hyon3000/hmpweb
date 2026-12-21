@@ -393,6 +393,7 @@
       const input = element('input', { id: 'ed-color-' + key, type: 'range', min: spec.min, max: spec.max,
         step: spec.step, value: spec.value });
       input.dataset.edMutate = '';
+      input.setAttribute('aria-label', spec.label);
       const readout = element('output', { textContent: String(spec.value) });
       const label = element('label', {}, element('span', {}, spec.label + ' ', readout), input);
       const curveButton = element('button', { type: 'button', className: 'ed-curve-button', textContent: '…', title: 'Animate ' + spec.label + ' over clip time' });
@@ -3739,6 +3740,7 @@
         const spec = FXM.SPEC[key];
         const input = element('input', { id: 'ed-look-' + key, type: 'range', min: spec.min, max: spec.max, step: spec.step, value: spec.value });
         input.dataset.edMutate = '';
+        input.setAttribute('aria-label', spec.label);
         const readout = element('output', { textContent: String(spec.value) });
         const label = element('label', {}, element('span', {}, spec.label + ' ', readout), input);
         const curveButton = element('button', { type: 'button', className: 'ed-curve-button', textContent: '…', title: 'Animate ' + spec.label + ' over clip time' });
@@ -3960,7 +3962,7 @@
       button('ed-to-end', 'To end', 'Jump to the end (End)', () => { stopShuttle(); if (!busy()) scrubTo(duration()); });
       button('ed-play-inout', 'Play in to out', 'Play only the selected range once (P)', playInOut);
       const loop = element('input', { id: 'ed-loop-all', type: 'checkbox' });
-      bar.append(element('label', {}, loop, ' Loop playback'), element('span', { className: 'ed-soft' }, 'Speed: '), rateOut);
+      bar.append(element('label', {}, loop, ' Loop playback'), element('span', { className: 'ed-soft ed-rate-wrap' }, 'Speed: ', rateOut));
       loop.title = 'Start again from the beginning (or the selection) when playback reaches the end';
       dialog.querySelector('.ed-preview-bar').after(bar);
       dialog.addEventListener('pointerdown', () => { if (shuttle) stopShuttle(); }, true);

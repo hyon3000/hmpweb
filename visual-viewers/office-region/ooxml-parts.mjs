@@ -6,7 +6,8 @@ const N={
  a:new Set(['http://schemas.openxmlformats.org/drawingml/2006/main','http://purl.oclc.org/ooxml/drawingml/main']),
  w:new Set(['http://schemas.openxmlformats.org/wordprocessingml/2006/main','http://purl.oclc.org/ooxml/wordprocessingml/main']),
  r:new Set(['http://schemas.openxmlformats.org/officeDocument/2006/relationships','http://purl.oclc.org/ooxml/officeDocument/relationships']),
- rel:new Set(['http://schemas.openxmlformats.org/package/2006/relationships'])
+ rel:new Set(['http://schemas.openxmlformats.org/package/2006/relationships']),
+ m:new Set(['http://schemas.openxmlformats.org/officeDocument/2006/math','http://purl.oclc.org/ooxml/officeDocument/math'])
 };
 const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
 export const is=(t,ns,name)=>N[ns]?.has(t.uri)&&t.local===name;

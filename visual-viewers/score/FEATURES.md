@@ -90,7 +90,7 @@ Converter coverage (nwctxt and MusicXML read/write) is checked by `vendor/score-
 | E09 | Notehead styles: x, diamond, triangle, slash, square, circle-x, none | NWC Pos x/X/z; Maestro | y | y | y | y | - | engrave/editor |
 | E10 | Ghost / parenthesized note, muted note | NWC Muted; Maestro | y | y | y | y | y | engrave/midi |
 | E11 | Cue notes (small), cue label | Maestro | y | y | p | y | n | engrave/editor |
-| E12 | Grace notes: acciaccatura (slashed), appoggiatura, after-grace, grace groups | NWC Grace; Maestro | y | y | y | y | p | engrave/midi |
+| E12 | Grace notes: acciaccatura (slashed), appoggiatura, after-grace, grace groups; Grace palette, Alt+G / Alt+Shift+G / Ctrl+Shift+G entry, Ctrl+G convert, slur to main note (`gsl`), Playback: appoggiatura half length, sound before the beat | NWC Grace; Maestro | y | y | y | y | p | engrave/midi |
 | E13 | Multi-voice (up to 8 in the file, NWC Dur2/Pos2 second voice) | NWC; Maestro | y | y | p | y | y | engrave/editor |
 | E14 | Cross-staff notes and beams (xst) | Maestro | y | y | y | y | y | engrave/editor |
 | E15 | Stem direction up/down/none, manual beam roles first/mid/end/none, beam slant | NWC Opts Stem/Beam | y | y | y | y | - | engrave/editor |
@@ -139,6 +139,7 @@ Converter coverage (nwctxt and MusicXML read/write) is checked by `vendor/score-
 | H02 | Hyphens, melisma (underscore extender), elision (~), per-verse alignment | Maestro | y | y | y | y | - | engrave/editor |
 | H03 | Chord symbols (root/quality/bass, alterations, free text) | Maestro | y | y | y | y | n | engrave/editor |
 | H04 | Guitar chord diagrams (frets, fingers, barre) | Maestro/GP | y | y | y | y | - | engrave/editor |
+| H05 | Chord suggestion (read-only): recognises the chord of the selection, cursor or playing measure (triads, sus, sevenths, 6, add9, 9/11/13, alterations, slash chords; transposing staves, quarter tones approximate; names standard / jazz / Roman / Nashville) in a "Suggested chord" strip under the score; MCP `score-chords` scans a whole piece per beat or bar. Never edits the score or adds chord symbols | owner request | - | - | - | y | - | chords.test.mjs |
 | H05 | Figured bass | MusicXML; Maestro | y | y | y | y | - | engrave/editor |
 | H06 | Tab: fret numbers, techniques, capo, alternate tunings, bends | GP | y | y | p | y | n | engrave/editor |
 
@@ -175,12 +176,12 @@ Converter coverage (nwctxt and MusicXML read/write) is checked by `vendor/score-
 | K02 | NWC binary (.nwc) read | NWC | y | y | - | - | - | convert |
 | K03 | MusicXML 3.1 read/write: directions, ornaments, technical, harmony, figured bass, staff details, transpose, midi-instrument | both | y | y | - | - | - | convert |
 | K04 | Compressed MusicXML (.mxl) read | both | y | y | - | - | - | convert |
-| K05 | MuseScore .mscx/.mscz read (and write) | Maestro Score | y | y | - | - | - | convert |
+| K05 | MuseScore .mscx/.mscz: read MuseScore 3 and 4 (notes, voices, tuplets, ties/slurs, ottava, transposing instruments, repeats/voltas/jumps, lyrics, chord symbols, page size; first score only, parts/excerpts ignored; anything else dropped with a friendly note); write MuseScore 4 (format 4.00) .mscx/.mscz from Export… via the optional converter (spanners other than slur/tie/hairpin/ottava/pedal/volta, custom key signatures, 4+ voices are dropped with a note) | Maestro Score | y | y | - | - | - | convert |
 | K06 | Guitar Pro .gp/.gp5/.gpx read | Maestro Score | y | y | - | - | - | convert |
 | K07 | Finale .mus/.musx read (best effort, musx = zip+xml) | Maestro Score | y | y | - | - | - | convert |
 | K08 | MIDI import with quantisation: tuplets, grace notes, voices, key/time/tempo, pedal, CC, lyrics, markers. Save As > HMP score from an open MIDI writes the Sheet view's own measures (rhythm, tuplets, voices, ties, beam roles `bs`/`bm`, stems `st`, dynamics; `(approx)` in hdr.meta) and falls back to this importer only when the sheet cannot be used | both | y | y | - | - | - | midi |
 | K09 | KAR (karaoke MIDI) import with lyrics; SMF export with all playback kinds | MagicScore | y | y | - | - | - | midi |
-| K10 | PDF/PNG/SVG print and export, page-accurate layout; WAV/MP3 render | both | y | y | p | - | - | engrave/midi |
+| K10 | PDF/PNG/SVG print and export, page-accurate layout (page size, margins, scale, parts, page range, hidden objects omitted); WAV/MP3/OGG render (needs app synth bridge `renderPcm`, else MIDI fallback) | both | y | y | p | - | - | engrave/midi |
 | K11 | Direct open of .nwc/.nwctxt/.hmpscore by drop or File>Open, friendly fallback | HMP | y | y | - | - | - | router/convert |
 
 ## nwctxt object coverage (converter)
@@ -212,3 +213,7 @@ Converter coverage (nwctxt and MusicXML read/write) is checked by `vendor/score-
 
 ## Controls, bar lines and dynamics
 Controls tab: pitch bend, tempo (with ramps), time signature (additive, common, cut, none), key signature (custom and quarter-tone signs), six bar line kinds, volta brackets, D.C./D.S./Coda/Segno/Fine/To Coda. Live engraved preview in each dialog; objects are selectable, draggable, deletable, undoable, copyable. Per-score Bar lines = Automatic or Manual. Playback and MIDI follow user repeats, voltas and jumps. Crescendo/diminuendo ask for start and end volume; the Dynamics dialog sets the velocity of each mark.
+
+## Playback settings (score-playback-ext.mjs, "Playback..." button next to Play)
+Metronome click (volume, sound, accent on beat 1, dotted-quarter clicks in 6/8, 9/8, 12/8), count-in 1-2 bars, loop range (set by numbers or by the selected measures), speed 50-200% (tempo only, pitch unchanged), swing 50-75% for eighths and/or sixteenths, humanize timing/loudness (seeded, so the same every time), fermata on/off and length factor, rit./accel./a tempo words as stepped tempo events, cresc./dim. words as volume ramps, switches for ornaments / sustain pedal / mid-staff sound changes, pitch-bend glissando, grace note length. Swing, humanize, fermata, ornaments, pedal, sound changes, tempo/dynamic words, glissando and grace length also apply to MIDI export; metronome, loop and speed never do; the count-in only when "Also put the count-in into exported MIDI files" is on. Already existing before this (always on): trill/mordent/turn/tremolo/arpeggio from articulations, CC64 pedal, instrument changes, reverb/chorus CC91/CC93, tempo ramps, hairpin ramps, dynamic reference table.
+Not done: loop between markers, trill / tremolo-between spanners, glissando as a chromatic run, per-note `gliss` articulation (only the `gliss` span object is played), swing on triplets.

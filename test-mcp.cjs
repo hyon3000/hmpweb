@@ -84,6 +84,8 @@ async function run() {
 
     // ---------- scores
     r = await hmp.scoreSummary({ file: P('s.hmpscore'), measures: '1-2' }); ok('score-summary hmpscore', r.ok && r.measures === 188 && r.staves.length === 9 && /Piano: .*C4\/4/.test(r.text) && r.untrusted === true);
+    r = await hmp.scoreChords({ file: P('s.hmpscore'), measures: '1-8', grain: 'bar' }); ok('score-chords hmpscore', r.ok && Array.isArray(r.segments) && r.segments.length > 0 && r.segments.every(g => g.chord === null || typeof g.chord === 'string'), r.ok ? r.segments.length + ' segments' : r.error);
+    r = await hmp.scoreChords({ file: P('s.hmpscore'), grain: 'x' }); ok('score-chords bad grain -> hint', r.ok === false && !!r.hint);
     r = await hmp.scoreSummary({ file: P('s.hmpscore'), measures: 'abc' }); ok('score-summary bad range -> hint', r.ok === false && !!r.hint);
     r = await hmp.scoreConvert({ input: P('s.hmpscore'), output: P('s.mid') }); ok('score-convert hmpscore -> mid', r.ok && fs.readFileSync(P('s.mid')).toString('latin1', 0, 4) === 'MThd');
     r = await hmp.scoreSummary({ file: P('s.mid') }); ok('score-summary midi', r.ok && r.staves.length >= 1 && r.totalNotes > 100, r.ok ? r.totalNotes + ' notes' : r.error);
@@ -92,6 +94,11 @@ async function run() {
     r = await hmp.scoreConvert({ input: P('s.hmpscore'), output: P('s.hmpscore') }); ok('score-convert refuses the input path', r.ok === false && /overwrite/.test(r.error));
     r = await hmp.scoreConvert({ input: P('s.hmpscore'), output: P('s.mid') }); ok('score-convert refuses an existing output without force', r.ok === false && /exists/.test(r.error));
     r = await hmp.scoreConvert({ input: P('s.hmpscore'), output: P('s.mid'), force: true }); ok('score-convert --force replaces an existing OUTPUT', r.ok);
+    r = await hmp.scoreConvert({ input: P('s.hmpscore'), output: P('s.hmpscore'), force: true }); ok('score-convert refuses the input path even with force', r.ok === false && /overwrite/.test(r.error));
+    try { fs.linkSync(P('s.hmpscore'), P('s-hard.hmpscore')); r = await hmp.scoreConvert({ input: P('s.hmpscore'), output: P('s-hard.hmpscore'), force: true }); ok('score-convert refuses a hard link of the input even with force', r.ok === false && /overwrite/.test(r.error)); } catch (e) { ok('hard link test skipped (' + e.code + ')', true); }
+    r = await hmp.scoreEdit({ input: P('s.hmpscore'), output: P('e4.hmpscore'), ops: [{ op: 'restoreMeasures', list: [[0, { __proto__: null }], 'x'] }] }); ok('restoreMeasures with a bad list -> friendly error', r.ok === false && /restoreMeasures/.test(r.error) && !fs.existsSync(P('e4.hmpscore')));
+    r = await hmp.scoreEdit({ input: P('s.hmpscore'), output: P('e4.hmpscore'), ops: [{ op: 'restoreMeasures', list: JSON.parse('[[0,{"__proto__":{"x":1}}]]') }] }); ok('restoreMeasures with __proto__ key refused', r.ok === false && /restoreMeasures/.test(r.error));
+    r = await hmp.scoreEdit({ input: P('s.hmpscore'), output: P('e4.hmpscore'), ops: [{ op: 'setTempo', measure: 1, bpm: 90, to: 60, length: 1e9 }] }); ok('setTempo with a huge length -> friendly error', r.ok === false && /too long/.test(r.error));
     r = await hmp.scoreConvert({ input: P('note.txt'), output: P('z.mid') }); ok('score-convert on a non-score -> friendly error', r.ok === false);
     if (haveGpl) {
       r = await hmp.scoreSummary({ file: melody }); ok('score-summary nwctxt (GPL converter)', r.ok && r.title === 'Little Test Tune' && r.measures === 3, r.ok ? '' : r.error);

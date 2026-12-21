@@ -2,7 +2,7 @@
 // and the playback planner that honours repeats / voltas / D.C. / D.S. at any TIME position. MIT, no dependencies. See FORMAT.md "Controls".
 // Everything here is pure (no DOM). Control objects are ordinary generic events {k:'o', t:<kind>, u:1, ...}; `u:1` marks "placed by the user":
 // only such objects (and every object of a score whose header says bars:'manual') take part in the new planner, so older scores play exactly as before.
-import { TPQ, WHOLE, evTicks, measureLen, splitLength, keyAlters, DYN_VEL, cloneJSON } from './score-model.mjs?v=219';
+import { TPQ, WHOLE, evTicks, measureLen, splitLength, keyAlters, DYN_VEL, cloneJSON } from './score-model.mjs?v=220';
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const num = (x, d = NaN) => { const n = typeof x === 'number' ? x : parseFloat(String(x).replace(',', '.')); return Number.isFinite(n) ? n : d; };
@@ -22,6 +22,7 @@ export function makeTempo(o) {
   const to = o.to === undefined || o.to === '' || o.to === null ? null : num(o.to);
   if (to !== null && o.len > 0) {
     if (!(to >= 0.1 && to <= 1000)) throw new Error('The target tempo must be between 0.1 and 1000.');
+    if (!(o.len <= MAX_TEMPO_LEN)) throw new Error('The gradual tempo change is too long: use at most ' + MAX_TEMPO_LEN + ' ticks (960 = one quarter note).');
     e.to = +toQuarterBpm(to, d, dt).toFixed(6); e.len = Math.round(o.len);
   }
   const txt = o.txt || (e.to ? (e.to > e.bpm ? 'accel.' : 'rit.') : '');
@@ -30,9 +31,10 @@ export function makeTempo(o) {
 }
 export const tempoLabel = e => { const d = e.base || 4, dt = e.bd || 0, f = x => String(+fromQuarterBpm(x, d, dt).toFixed(2)); return '= ' + f(e.bpm) + (e.to ? ' -> ' + f(e.to) : ''); };
 // stepped tempo list for MIDI: [{t, bpm}] relative to the event position
+export const MAX_TEMPO_LEN = 960 * 4 * 1000, MAX_TEMPO_STEPS = 4096; // a gradual tempo change never allocates more than this many steps, whatever a file says
 export function tempoSteps(e) {
   const out = [{ t: 0, bpm: e.bpm }];
-  if (e.to > 0 && e.len > 0) { const n = Math.max(1, Math.ceil(e.len / 120)); for (let k = 1; k <= n; k++) out.push({ t: Math.round(e.len * k / n), bpm: e.bpm + (e.to - e.bpm) * k / n }); }
+  if (e.to > 0 && e.len > 0) { const n = Math.min(MAX_TEMPO_STEPS, Math.max(1, Math.ceil(e.len / 120))); for (let k = 1; k <= n; k++) out.push({ t: Math.round(e.len * k / n), bpm: e.bpm + (e.to - e.bpm) * k / n }); }
   return out;
 }
 

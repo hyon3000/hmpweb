@@ -2,14 +2,14 @@
 // Works on any CanvasRenderingContext2D-like object (canvas, OffscreenCanvas, or SvgCtx below). MIT.
 // Music symbols come from the Bravura font (SIL OFL 1.1, assets/fonts/Bravura.woff2; codepoints in score-glyphs.mjs);
 // without the font simple shapes are drawn. Marks, spanners and page layout live in score-engrave-*.mjs (mixed into Engraver).
-import { qaOf, accGlyph, accWidth, isMtEvent, isMicro } from './score-accidentals.mjs';
-import { WHOLE, TPQ, STEPS, parsePitch, midiOf, diaOf, keyAlters, evTicks, measureLen, beatTicks, clefInfo, spellMidi } from './score-model.mjs';
-import { GL, FLAG, cp, HEAD_W, headCode } from './score-glyphs.mjs';
-import { marksMixin } from './score-engrave-marks.mjs';
-import { keyMarkWidth } from './score-controls.mjs?v=219';
-import { ctlMixin } from './score-engrave-ctl.mjs';
-import { spansMixin } from './score-engrave-spans.mjs';
-import { pageMixin } from './score-engrave-page.mjs';
+import { qaOf, accGlyph, accWidth, isMtEvent, isMicro } from './score-accidentals.mjs?v=220';
+import { WHOLE, TPQ, STEPS, parsePitch, midiOf, diaOf, keyAlters, evTicks, measureLen, beatTicks, clefInfo, spellMidi } from './score-model.mjs?v=220';
+import { GL, FLAG, cp, HEAD_W, headCode } from './score-glyphs.mjs?v=220';
+import { marksMixin, bindKeyHelpers } from './score-engrave-marks.mjs?v=220';
+import { keyMarkWidth } from './score-controls.mjs?v=220';
+import { ctlMixin } from './score-engrave-ctl.mjs?v=220';
+import { spansMixin } from './score-engrave-spans.mjs?v=220';
+import { pageMixin } from './score-engrave-page.mjs?v=220';
 export { HEAD_W };
 
 // ------------------------------------------------------------- state resolution (extends model resolveStates with key/time display state)
@@ -25,7 +25,7 @@ export function resolveStatesX(measures, staves) {
     if (m.tsd !== undefined) tsd = m.tsd; else if (m.ts && !m.kf) tsd = null;
     if (m.tsa) tsa = m.tsa; else if (m.ts && !m.kf) tsa = null;
     const kaJ = a => a ? a.join() : '';
-    const st = { ts, ks, tmp, ka, kt, km, kd, tsd, tsa, clefs: cl.slice(), prevKs: prev.ks, prevKa: prev.ka,
+    const st = { ts, ks, tmp, ka, kt, km, kd, kh: m.kh ? 1 : 0, tsd, tsa, clefs: cl.slice(), prevKs: prev.ks, prevKa: prev.ka,
       tsChanged: ts[0] !== prev.ts[0] || ts[1] !== prev.ts[1] || tsd !== prev.tsd || kaJ(tsa) !== kaJ(prev.tsa),
       ksChanged: ks !== prev.ks || kaJ(ka) !== kaJ(prev.ka), clefChanged: cl.map((c, j) => c !== prev.cl[j]),
       tmpNew: (!!m.tmp && m.tmp !== lastTmp) || !!m.tmpt };
@@ -84,11 +84,13 @@ const strW = (s, px) => String(s).length * px * 0.62;
 export class Engraver {
   constructor(o = {}) {
     this.sp = o.sp || 8; this.font = o.font !== false; this.family = o.family || 'Bravura'; this.ink = '#111'; this.paper = '#fff'; this.sel = '#1a5fd0';
-    this.hdr = {}; this.staves = []; this.concert = false; this.mmr = true; this.total = 0; this.pickOffset = 0;
+    this.hdr = {}; this.staves = []; this.concert = false; this.mmr = true; this.total = 0; this.pickOffset = 0; this.ghost = '#a3a8ae';
   }
   // Score-wide context (header + staff records); the worker calls this whenever the source changes.
   setScore(hdr, staves, o = {}) { this.hdr = hdr || {}; this.staves = staves || []; this.concert = !!(o.concert ?? this.hdr.concert); this.mmr = o.mmr !== false && !(this.hdr.page && this.hdr.page.mmr === 0); this.total = o.total || 0; this.pickOffset = o.pickOffset || 0; this.manual = this.hdr.bars === 'manual'; }
-  setInvert(on) { this.ink = on ? '#e8e8e8' : '#111'; this.paper = on ? '#141414' : '#fff'; }
+  setInvert(on) { this.ink = on ? '#e8e8e8' : '#111'; this.paper = on ? '#141414' : '#fff'; this.ghost = on ? '#6f757c' : '#a3a8ae'; }
+  // draw fn with the ghost colour as ink when `on` (hidden key / time / tempo shown in edit mode with "Show hidden"; the view copy carries m.ghv)
+  ghosted(on, fn) { if (!on) return fn(); const o = this.ink; this.ink = this.ghost || '#a3a8ae'; try { return fn(); } finally { this.ink = o; } }
   // ------------------------------------------------------------- glyph helper
   glyph(g, code, x, y, scale = 1, color) {
     const sp = this.sp; if (color) g.fillStyle = color;
@@ -184,21 +186,21 @@ export class Engraver {
     const keys = [...on.keys()].filter(t => { const x = on.get(t); return x.solid || x.lead > 0; }).sort((a, b) => a - b);
     const onsets = keys.map(t => ({ t, lead: on.get(t).lead, lyr: on.get(t).lyr, trail: on.get(t).trail }));
     const gapFor = d => sp * (2.4 + 1.55 * Math.log2(Math.max(1, d / 120)));
-    let pos = 0; const posOf = new Map();
+    let pos = 0; const posOf = new Map(); const mst = m.mst > 0 ? m.mst : 1;   // mst = stretch factor of this bar (Measure properties)
     for (let k = 0; k < onsets.length; k++) {
       const x = onsets[k]; pos += x.lead + (k === 0 ? 0.8 * sp : 0); x.pos = pos; posOf.set(x.t, pos);
       const next = k + 1 < onsets.length ? onsets[k + 1].t : len;
-      x.gap = Math.max(gapFor(Math.max(120, next - x.t)), x.lyr, x.trail + 1.6 * sp, 2.2 * sp);
+      x.gap = Math.max(gapFor(Math.max(120, next - x.t)), x.lyr, x.trail + 1.6 * sp, 2.2 * sp) * mst;
       pos += x.gap;
     }
-    const content = Math.max(pos, 4 * sp * Math.max(1, len / TPQ) * 0.6);
+    const content = Math.max(pos, 4 * sp * Math.max(1, len / TPQ) * 0.6 * mst);
     const kcount = (this.keyShown(st) ? Math.max(...st.clefs.map((c, s) => keyEntries(c, st.ks + this.ksShift(this.staves[s]), st.ka).length)) : 0);
-    const ncount = st.ksChanged && st.prevKs !== undefined ? Math.max(...st.clefs.map((c, s) => naturalEntries(c, st.prevKs + this.ksShift(this.staves[s]), st.prevKa, st.ks + this.ksShift(this.staves[s]), st.ka).length)) : 0;
+    const ncount = st.ksChanged && !st.kh && st.prevKs !== undefined ? Math.max(...st.clefs.map((c, s) => naturalEntries(c, st.prevKs + this.ksShift(this.staves[s]), st.prevKa, st.ks + this.ksShift(this.staves[s]), st.ka).length)) : 0;
     const pre = (st.ksChanged ? ((kcount + ncount) * 1.1 + 1) * sp : 0) + (st.tsChanged ? this.timeWidth(st) : 0) + (st.clefChanged.some(Boolean) ? 2.6 * sp : 0);
     const P = { accOut: this.manual ? accAll : null, m, st, len, beat, onsets, posOf, content, pre, natural: pre + content + 1.2 * sp, items, info, hidden: false, mmr: 0, keyW: st.ksChanged ? ((kcount + ncount) * 1.1 + 1.4) * sp : 0 };
     return P;
   }
-  keyShown(st) { return !st.kd; }
+  keyShown(st) { return !st.kd && !st.kh; }   // kd = stateful 'show key' switch; kh = per-measure view flag (hv:['k'] in view mode)
   ksShift(staff) { if (!this.concert || !staff || !staff.tw || !staff.tw.chr) return 0; const sh = Math.round((staff.tw.chr * 7) % 12); return sh > 6 ? sh - 12 : sh < -6 ? sh + 12 : sh; }
   timeWidth(st) { const n = st.tsd === 'none' ? 0 : st.tsd === 'add' || st.tsa ? 3 + 1.8 * (st.tsa ? st.tsa.length : 1) : Math.max(String(st.ts[0]).length, String(st.ts[1]).length) * 1.7 / 1 + 1.4; return n * this.sp; }
   tabOf(staff, e, pps) {
@@ -216,21 +218,21 @@ export class Engraver {
   }
   // Prepare all measures of a block. ms = measures from the previous keyframe on, sts = resolveStatesX over ms, off = index of the first measure of this block.
   prepBlock(ms, sts, off, staves) {
-    const preps = []; let mmrLeft = 0, prevM = null;
+    const preps = []; let mmrLeft = 0, prevM = null, nadj = (ms[0] && ms[0].nadj) || 0;   // nadj: shift of the measure numbers at the keyframe (nocnt / mno of earlier bars)
     const depth = staves.map(() => []);
     for (let i = 0; i < ms.length; i++) {
-      const m = ms[i];
+      const m = ms[i]; nadj += m.mno || 0; const nadjHere = nadj; if (m.nocnt) nadj--;
       if (i >= off) {
         let tieIn = null;
         if (prevM) { tieIn = new Set(); prevM.v.forEach((sv, s) => sv.forEach((voice, vi) => { for (let k = voice.length - 1; k >= 0; k--) { const e = voice[k]; if (e.k === 'n' || e.k === 'c') { if (e.k === 'n' && e.tie) tieIn.add(vi + ':' + e.p); else if (e.k === 'c') e.p.forEach((p, q) => { if (e.tie || (e.nd && e.nd[q] && e.nd[q].tie)) tieIn.add(vi + ':' + p); }); break; } } })); }
-        const P = this.prepMeasure(m, sts[i], staves, { tieIn, accIn: this.manual ? this._accIn(ms, sts, i, staves, preps) : null });
+        const P = this.prepMeasure(m, sts[i], staves, { tieIn, accIn: this.manual ? this._accIn(ms, sts, i, staves, preps) : null }); P.nadj = nadjHere;
         P.slurIn = depth.map(a => a.slice()); P.prevM = prevM;
         if (this.mmr) {
-          if (mmrLeft > 0 && !m.mmr && !hasNotes(m)) { P.hidden = true; mmrLeft--; }
-          else { mmrLeft = 0; if (m.mmr > 1) { P.mmr = m.mmr; mmrLeft = m.mmr - 1; P.natural = P.pre + 7 * this.sp; P.content = 5 * this.sp; } }
+          if (mmrLeft > 0 && !m.mmr && !m.mmb && !hasNotes(m)) { P.hidden = true; mmrLeft--; }
+          else { mmrLeft = 0; const run = mmrRun(ms, i); if (run > 1) { P.mmr = run; mmrLeft = run - 1; P.natural = P.pre + 7 * this.sp; P.content = 5 * this.sp; } }
         }
         preps.push(P);
-      } else if (this.mmr) { if (mmrLeft > 0) mmrLeft--; if (m.mmr > 1) mmrLeft = m.mmr - 1; }
+      } else if (this.mmr) { if (m.mmb) mmrLeft = 0; if (mmrLeft > 0) mmrLeft--; if (m.mmr > 1) mmrLeft = mmrRun(ms, i) - 1; }
       m.v.forEach((sv, s) => sv.forEach((voice, vi) => { let d = depth[s][vi] || 0; for (const e of voice) { if (e.sl === 1) d++; else if (e.sl === -1) d = Math.max(0, d - 1); } depth[s][vi] = d; }));
       prevM = m;
     }
@@ -379,9 +381,10 @@ export class Engraver {
     for (let s = 0; s < n; s++) if (vis[s]) this.drawClef(g, st0.clefs[s], x, tops[s], 1, staves[s], C.segs && null);
     x += clefW;
     let kw = 0;
-    if (this.keyShown(st0)) for (let s = 0; s < n; s++) if (vis[s] && staffKind(staves[s], st0.clefs[s]) === 'std') kw = Math.max(kw, this.drawKey(g, keyEntries(st0.clefs[s], st0.ks + this.ksShift(staves[s]), st0.ka), st0.clefs[s], x, tops[s], staves[s]));
+    const gh = preps[sys.a].m.ghv || [];
+    if (this.keyShown(st0)) for (let s = 0; s < n; s++) if (vis[s] && staffKind(staves[s], st0.clefs[s]) === 'std') kw = Math.max(kw, this.ghosted(gh.includes('k'), () => this.drawKey(g, keyEntries(st0.clefs[s], st0.ks + this.ksShift(staves[s]), st0.ka), st0.clefs[s], x, tops[s], staves[s])));
     const hx = x + (kw + 0.6 * sp0);
-    if (sys.first || st0.tsChanged) for (let s = 0; s < n; s++) if (vis[s] && staffKind(staves[s], st0.clefs[s]) !== 'perc' || (vis[s] && st0.tsd !== 'none')) this.drawTime(g, st0, hx, tops[s], staves[s]);
+    if (sys.first || st0.tsChanged) for (let s = 0; s < n; s++) if (vis[s] && staffKind(staves[s], st0.clefs[s]) !== 'perc' || (vis[s] && st0.tsd !== 'none')) this.ghosted(gh.includes('t'), () => this.drawTime(g, st0, hx, tops[s], staves[s]));
     // measures
     let mx = lx + (sys.hdr - this.nameWidth(staves, firstSys) - this.groupDepth(staves) * 1.1 * sp0);
     for (let k = sys.a; k < sys.b; k++) {
@@ -395,8 +398,9 @@ export class Engraver {
       if (!first) {
         let px = x0 + 0.2 * sp0;
         if (st.clefChanged.some(Boolean)) { for (let s = 0; s < n; s++) if (vis[s] && st.clefChanged[s]) this.drawClef(g, st.clefs[s], px, tops[s], 0.75, staves[s]); px += 2.6 * sp0; }
-        if (st.ksChanged) px = this.drawKeyChange(g, C, st, px);
-        if (st.tsChanged) for (let s = 0; s < n; s++) if (vis[s]) this.drawTime(g, st, px, tops[s], staves[s]);
+        const gm = m.ghv || [];
+        if (st.ksChanged) px = this.ghosted(gm.includes('k'), () => this.drawKeyChange(g, C, st, px));
+        if (st.tsChanged) for (let s = 0; s < n; s++) if (vis[s]) this.ghosted(gm.includes('t'), () => this.drawTime(g, st, px, tops[s], staves[s]));
       }
       const hm = { m: m.m, x0, x1: x0 + width, cx, cw, a: 0, staffs: tops.slice(), on: P.onsets.map(o => ({ t: o.t, x: cx + o.pos * sys.f })), sys: L.sysIndex, clefs: st.clefs };
       mp.hm = hm; if (hits) hits.measures.push(hm);
@@ -489,7 +493,7 @@ export class Engraver {
     const { staves, tops, vis } = C, sp = this.sp; let w = 0;
     for (let s = 0; s < staves.length; s++) if (vis[s] && staffKind(staves[s], st.clefs[s]) === 'std') {
       let x = px; const nat = naturalEntries(st.clefs[s], st.prevKs + this.ksShift(staves[s]), st.prevKa, st.ks + this.ksShift(staves[s]), st.ka);
-      if (nat.length) x += this.drawKey(g, nat, st.clefs[s], x, tops[s], staves[s]);
+      if (nat.length && !st.kh) x += this.drawKey(g, nat, st.clefs[s], x, tops[s], staves[s]);
       if (this.keyShown(st)) x += this.drawKey(g, keyEntries(st.clefs[s], st.ks + this.ksShift(staves[s]), st.ka), st.clefs[s], x, tops[s], staves[s]);
       w = Math.max(w, x - px);
     }
@@ -581,7 +585,7 @@ export class Engraver {
       const dirDef = multi ? (vi % 2 === 0 ? 'u' : 'd') : null;
       const xstOff = e.xst && C.vis[s + e.xst] ? e.xst : 0;
       const rec = { it, e, vi, x: posX(it.t), t: it.t, ys: [], dias: [], dir: e.st === 'n' ? (dirDef || null) : (e.st || dirDef), nostem: e.st === 'n', key: m.m + ':' + s + ':' + vi + ':' + it.i, grace: e.gr, cue: !!e.cue, midi: 0, clef: clefAt(it), kind, xst: xstOff, s, k: mp.k };
-      if (e.gr) { if (it.after) rec.x += (1.2 + it.gk * 1.4) * sp + HEAD_W * sp; else rec.x -= ((it.gn - it.gk) * 1.7) * sp; }
+      if (e.gr) { C.anyG = true; if (it.after) rec.x += (1.2 + it.gk * 1.4) * sp + HEAD_W * sp; else rec.x -= ((it.gn - it.gk) * 1.7) * sp; }
       const tgtTop = xstOff ? C.tops[s + xstOff] : top, tgtClef = xstOff ? (C.L.preps[mp.k].st.clefs[s + xstOff] || rec.clef) : rec.clef;
       rec.top = tgtTop; rec.tclef = tgtClef;
       if (e.off) { rec.x += (e.off[0] || 0) * sp; rec.offy = -(e.off[1] || 0) * sp; }
@@ -604,7 +608,7 @@ export class Engraver {
     // marks, dynamics, lyrics, chord symbols ...
     this.drawMarks(g, C, P, s, top, posX, L1, marks, mp, staff);
     // hit map
-    if (opts.hits) for (const r of L1) { if (r.grace) continue; const ys = r.ys.length ? r.ys : [top + 2 * sp]; opts.hits.events.push({ m: m.m, s, v: r.vi, i: r.it.i, x: r.x, w: HEAD_W * sp * 1.4, y0: Math.min(...ys) - sp, y1: Math.max(...ys) + sp, key: r.key, t: r.t }); }
+    if (opts.hits) for (const r of L1) { const ys = r.ys.length ? r.ys : [top + 2 * sp]; if (r.grace) { (opts.hits.graces ||= []).push({ m: m.m, s, v: r.vi, i: r.it.i, x: r.x - 0.3 * sp, w: HEAD_W * sp * 1.2, y0: Math.min(...ys) - 1.2 * sp, y1: Math.max(...ys) + 1.2 * sp, key: r.key, t: r.t }); continue; } opts.hits.events.push({ m: m.m, s, v: r.vi, i: r.it.i, x: r.x, w: HEAD_W * sp * 1.4, y0: Math.min(...ys) - sp, y1: Math.max(...ys) + sp, ys: r.ys.length ? r.ys.slice() : undefined, key: r.key, t: r.t }); }
     // caret
     const cur = opts.cursor;
     if (cur && cur.m === m.m && cur.s === s) {
@@ -707,9 +711,10 @@ export class Engraver {
         if (kind === 'rhythm' || kind === 'chordchart') hd = hd || 'slash';
         if (hd === 'cue') { hd = null; }
         if (hd !== 'none') {
-          const code = headCode(hd, e.d), tint = r.mtH && r.mtH[k2] && this.mtHint !== false ? '#17898a' : null; // quarter-tone chord: the other heads are tinted
-          if (this.font) { this.glyph(g, code, x, y, scale, tint || undefined); if (tint) g.fillStyle = c; }
+          const code = headCode(hd, e.d), tint = r.mtH && r.mtH[k2] && this.mtHint !== false; // quarter-tone chord: the other heads get a small dotted underline (never a fill colour, so it cannot be mistaken for the selection colour)
+          if (this.font) this.glyph(g, code, x, y, scale);
           else { g.beginPath(); g.ellipse(x + hw / 2, y, hw / 2, sp * 0.4 * scale, -0.35, 0, 7); if (e.d <= 2) { g.lineWidth = 1.3; g.stroke(); } else g.fill(); }
+          if (tint) { const c0 = g.fillStyle; g.fillStyle = this.ghost || '#a3a8ae'; for (let q = -1; q <= 1; q++) { g.beginPath(); g.arc(x + hw / 2 + q * 0.38 * sp, y + 0.95 * sp * scale, 0.13 * sp, 0, 7); g.fill(); } g.fillStyle = c0; }
         }
         if (ghostAll || (nd && nd.ghost)) { if (this.font) { this.glyph(g, GL.accParenL, x - 0.75 * sp, y, scale); this.glyph(g, GL.accParenR, x + hw + 0.05 * sp, y, scale); } else this.text(g, '()', x, y, sp * 1.8); }
         if (r.acc && r.acc[k2] !== null && r.acc[k2] !== undefined) {
@@ -782,6 +787,14 @@ export class Engraver {
         }
       }
     }
+    // ---- slur from a grace group to its main note (appoggiatura groups by default; gsl overrides); costs nothing without grace notes
+    if (C.anyG) for (const r of recs) {
+      if (!r.grace || r.it.after || r.it.gk !== r.it.gn - 1 || !r.ys.length) continue;
+      if (!(r.e.gsl !== undefined ? r.e.gsl : r.e.gt === 'app')) continue;
+      const g0 = recs.find(q => q.grace && !q.it.after && q.vi === r.vi && q.t === r.t && q.it.gk === 0) || r, mn = recs.find(q => q.vi === r.vi && !q.grace && q.t === r.t && q.ps && q.ys.length); if (!mn) continue;
+      const up = !r.up, yy = q => up ? Math.min(...q.ys) - 0.8 * sp : Math.max(...q.ys) + 0.8 * sp, xa = g0.x + (g0.hw || sp) / 2, xb = mn.x + (mn.hw || sp) / 2, h = Math.min(2 * sp, Math.max(0.8 * sp, (xb - xa) * 0.15));
+      this.arc(g, xa, yy(g0), xb, yy(mn), up ? -h : h, 0.15 * sp);
+    }
     // ---- tuplets (explicit tg roles first, otherwise grouped by ratio and duration)
     const tgs = []; let tg = null;
     const unsc = e => { let t = WHOLE / (e.d || 4); t = t * (2 - 1 / (1 << (e.dt || 0))); return t; };
@@ -829,6 +842,8 @@ export class Engraver {
 const QA_TXT = { '-6': 'b♭♭', '-4': 'bb', '-3': '♭↓', '-2': 'b', '-1': '♭½', 0: '♮', 1: '♯½', 2: '#', 3: '♯↑', 4: 'x', 6: '♯×' };
 const hdrPercDefault = staff => (staff.perc && staff.perc.head) || 'x';
 const wrapKs = k => k > 7 ? k - 12 : k < -7 ? k + 12 : k;
+// length of the multi-measure rest that starts at ms[i]: m.mmr bars, cut short before a bar that breaks the rest (mmb)
+const mmrRun = (ms, i) => { let n = ms[i].mmr || 0; for (let k = 1; k < n && i + k < ms.length; k++) if (ms[i + k].mmb) { n = k; break; } return n; };
 const hasNotes = m => m.v.some(sv => sv.some(v => v.some(e => e.k === 'n' || e.k === 'c')));
 const breakBefore = P => !!(P.m.sb || P.m.pb || hasBreak(P, 'sys') || hasBreak(P, 'page'));
 const hasBreak = (P, kind) => P.m.v.some(sv => sv.some(v => v.some(e => e.k === 'o' && e.t === 'break' && (e.f === kind || e.style === kind || e.v === kind))));
@@ -841,6 +856,7 @@ function transposeP(p, tw) {
 }
 void spellMidi; void STEPS; void WHOLE;
 
+bindKeyHelpers(keyEntries, naturalEntries);
 Object.assign(Engraver.prototype, marksMixin, spansMixin, pageMixin, ctlMixin);
 
 // ------------------------------------------------------------- SVG recording context

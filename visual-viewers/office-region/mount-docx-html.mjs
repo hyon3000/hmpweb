@@ -1,0 +1,104 @@
+// Word (.docx) page view: real formatting, tables, pictures, equations and page breaks (word-rich-region.mjs draws one page at a
+// time in a worker). Only a few pages are kept in the DOM; far pages are replaced by an empty box of the same height, so memory
+// does not grow with the document. Rejects if the first page cannot be drawn: the caller then falls back (text only).
+import {removePrefixSession} from './zip-prefix-cache.mjs';
+const LIVE=5,AHEAD=1400;
+export async function mountDocxPages(file,container,{signal}={}){
+ signal?.throwIfAborted();
+ const root=document.createElement('section'),holder=document.createElement('div'),column=document.createElement('div');
+ root.dataset.hmpHtmlDoc='docx';
+ Object.assign(root.style,{height:'100%',width:'100%',display:'flex',flexDirection:'column',minHeight:'0',overflow:'hidden'});
+ Object.assign(holder.style,{position:'relative',flex:'1 1 0',minHeight:'0',overflow:'auto',background:'#d8d8d8'});
+ Object.assign(column.style,{display:'flex',flexDirection:'column',alignItems:'center',padding:'10px 0'});
+ holder.append(column);root.append(holder);container.append(root);
+ const session=crypto.randomUUID?.()??null,worker=new Worker(new URL('./word-rich-worker.mjs',import.meta.url),{type:'module'});
+ let closed=false,serial=0,busy=false,frame=0,done=false;const pages=[],pending=new Map();
+ worker.onmessage=({data})=>{const p=pending.get(data.id);if(!p)return;pending.delete(data.id);clearTimeout(p.t);data.type==='error'?p.rej(new Error(data.message)):p.res(data)};
+ worker.onerror=e=>{for(const p of pending.values()){clearTimeout(p.t);p.rej(new Error(e.message||'worker failed'))}pending.clear()};
+ const ask=(m)=>new Promise((res,rej)=>{const id=++serial,t=setTimeout(()=>{pending.delete(id);rej(new Error('timeout'))},180000);pending.set(id,{res,rej,t});worker.postMessage({...m,id})});
+ function cleanup(){
+  if(closed)return;closed=true;cancelAnimationFrame(frame);signal?.removeEventListener('abort',cleanup);ro.disconnect();
+  for(const p of pages)p.urls?.forEach(u=>URL.revokeObjectURL(u));
+  worker.terminate();if(session)void removePrefixSession(session).catch(()=>{});root.remove();
+ }
+ let syncNow=()=>{};const ro=new ResizeObserver(()=>syncNow());signal?.addEventListener('abort',cleanup,{once:true});
+ try{
+  await ask({type:'open',file,session});
+  const fit=w=>Math.min(1,Math.max(.3,(holder.clientWidth-16)/w)||1);
+  const descriptor=(start,state,prev)=>{
+   const el=document.createElement('div');el.dataset.hmpDocxPage=String(pages.length+1);
+   const p={start,state,el,live:false,urls:[],h:480,w:794,soft:!!prev&&!prev.hard,props:null,next:undefined,hard:true};
+   Object.assign(el.style,{background:'#fff',width:'794px',height:p.h+'px',flex:'none',boxSizing:'border-box',marginTop:p.soft?'0':'10px',color:'#111',overflow:'hidden'});
+   column.append(el);pages.push(p);return p;
+  };
+  const near=p=>{const t=holder.scrollTop,b=t+holder.clientHeight,top=p.el.offsetTop,bot=top+p.el.offsetHeight;return bot>=t-AHEAD&&top<=b+AHEAD};
+  async function load(p){
+   if(p.live||closed)return;
+   const r=await ask({type:'page',start:p.start,state:p.state});
+   if(closed)return;
+   if(r.empty&&r.eof){done=true;if(!p.props){p.el.remove();pages.splice(pages.indexOf(p),1)}return}
+   p.pc=r.pc;const pr=r.page;p.props=pr;p.w=pr.w;p.hard=r.hard||r.eof;
+   p.urls=[];const map=new Map();
+   for(const im of r.images){
+    let blob=new Blob([im.bytes],{type:im.mime});
+    if(/x-(emf|wmf)/.test(im.mime)){try{const {renderMetafile}=await import('./emf-render.mjs');const m=await renderMetafile(new Uint8Array(im.bytes),{maxEdge:2048});blob=await new Promise(ok=>m.canvas.toBlob(ok,'image/png'));m.canvas.width=m.canvas.height=1}catch{blob=null}}
+    if(blob){const u=URL.createObjectURL(blob);p.urls.push(u);map.set(im.part,u)}
+   }
+   const z=fit(pr.w);
+   Object.assign(p.el.style,{width:pr.w+'px',height:'auto',minHeight:(p.soft?0:pr.h)+'px',zoom:String(z),padding:`${p.soft?0:pr.t}px ${pr.r}px ${r.hard?pr.b:0}px ${pr.l}px`,overflow:'visible'});
+   const inner=document.createElement('div');if(pr.cols>1)Object.assign(inner.style,{columnCount:String(pr.cols),columnGap:'36px'});else Object.assign(inner.style,{display:'flex',flexDirection:'column'});
+   inner.innerHTML=r.html;
+   for(const img of inner.querySelectorAll('img[data-p]')){const u=map.get(img.dataset.p);if(u)img.src=u;else img.replaceWith(Object.assign(document.createElement('span'),{textContent:'[picture]',style:'color:#888;font:12px sans-serif'}))}
+   p.el.replaceChildren(inner);p.live=true;p.next=r.next;p.nextState=r.state;
+   p.h=p.el.offsetHeight;
+   const i=pages.indexOf(p);
+   if(r.eof||r.next===null||r.next===undefined)done=true;else if(!pages[i+1])descriptor(r.next,r.state,p);
+  }
+  function release(p){
+   if(!p.live)return;p.urls.forEach(u=>URL.revokeObjectURL(u));p.urls=[];
+   const h=p.el.offsetHeight;p.el.replaceChildren();p.el.style.height=h+'px';p.el.style.minHeight='0';p.el.style.overflow='hidden';p.live=false;
+  }
+  async function pump(){
+   if(busy||closed)return;busy=true;
+   try{
+    for(;;){
+     const c=holder.scrollTop+holder.clientHeight/2;
+     const want=pages.filter(p=>near(p)).sort((a,b)=>Math.abs(a.el.offsetTop+a.el.offsetHeight/2-c)-Math.abs(b.el.offsetTop+b.el.offsetHeight/2-c));
+     const live=pages.filter(p=>p.live);
+     for(const p of live)if(!want.includes(p)&&live.length>LIVE)release(p);
+     const todo=want.find(p=>!p.live&&(p.next!==undefined?true:true));
+     if(!todo||closed)break;
+     // pages are produced in order: a page can only be drawn after the one before it has told us where it starts
+     await load(todo);
+     if(todo.live===false&&!pages.includes(todo))continue;
+     if(!todo.live)break;
+    }
+   }catch(e){
+    if(!closed){const n=document.createElement('div');n.textContent='The rest of this document could not be drawn here.';Object.assign(n.style,{padding:'12px',font:'14px system-ui',color:'#444',textAlign:'center'});column.append(n);done=true}
+   }finally{busy=false}
+  }
+  function sync(){if(closed)return;if(!frame)frame=requestAnimationFrame(()=>{frame=0;void pump()})}
+  syncNow=sync;
+  const first=descriptor(1,null,null);
+  await load(first); // rejects when page 1 cannot be drawn
+  holder.addEventListener('scroll',sync,{passive:true});ro.observe(holder);sync();
+  // Ctrl+F: bring the page that holds paragraph number pc into view. Pages are produced in order, so the pages before it are walked
+  // quickly (one at a time, each released again) and the pages after it are never drawn. Returns the page record, or null.
+  async function reach(pc,cancelled){
+   while(busy&&!closed&&!cancelled?.())await new Promise(r=>setTimeout(r,30));
+   if(closed||cancelled?.())return null;busy=true;
+   try{for(;;){
+    if(closed||cancelled?.())return null;
+    const hit=pages.find(p=>p.pc&&p.pc[0]<pc&&pc<=p.pc[1]);if(hit)return hit;
+    const last=pages[pages.length-1];
+    if(last.pc&&(done||last.next===null||last.next===undefined))return last;
+    if(!last.live)await load(last);
+    if(!pages.includes(last))return pages[pages.length-1]||null;
+    const lastHit=pages.find(p=>p.pc&&p.pc[0]<pc&&pc<=p.pc[1]);
+    if(!lastHit&&last.live&&!near(last))release(last);
+   }}finally{busy=false;sync()}
+  }
+  root.hmpDocxPages={get count(){return pages.length},get done(){return done},pages,reach};
+  return cleanup;
+ }catch(e){cleanup();throw e}
+}

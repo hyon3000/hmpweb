@@ -1,7 +1,7 @@
 // Windowed access to a .hmpscore file: a sparse index (one offset per 64 measures) keeps memory flat for any file size.
-import { BLOCK, parseLine, lineOf, resolveStates, newStreamState, streamStateAt, normalizeStream, cloneJSON } from './score-model.mjs';
-import { applyFx, startsOf, locate, kfPos } from './score-store.mjs';
-import { remapMeasure } from './score-staves.mjs';
+import { BLOCK, parseLine, lineOf, resolveStates, newStreamState, streamStateAt, normalizeStream, cloneJSON } from './score-model.mjs?v=220';
+import { applyFx, startsOf, locate, kfPos } from './score-store.mjs?v=220';
+import { remapMeasure } from './score-staves.mjs?v=220';
 const CH = 4 * 1024 * 1024;
 const td = new TextDecoder();
 export class FileSource {

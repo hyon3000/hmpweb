@@ -121,11 +121,22 @@ export function viewPlan(staves, hdr, o = {}) {
     vs.push(v); members.push([i]); ofReal[i] = vs.length - 1;
   });
   let h = hdr;
-  if (changed && o.part == null && hdr && hdr.groups && hdr.groups.length) h = { ...hdr, groups: hdr.groups.map(g => ({ ...g, staves: [...new Set((g.staves || []).map(k => ofReal[k]).filter(k => k != null))] })) };
+  if (!show && hdr && hdr.groups && hdr.groups.some(g => g.hid)) { h = { ...hdr, groups: hdr.groups.map(g => (g.hid ? { ...g, style: 'none' } : g)) }; changed = true; }
+  if (changed && o.part == null && hdr && hdr.groups && hdr.groups.length) h = { ...hdr, groups: h.groups.map(g => ({ ...g, staves: [...new Set((g.staves || []).map(k => ofReal[k]).filter(k => k != null))] })) };
   return { n, staves: vs, hdr: h, members, ofReal, slotOf, show, fold: changed && members.some(m => m.length > 1), map: members.map(m => m[0]) };
 }
-const hasHid = voice => { for (let i = 0; i < voice.length; i++) if (voice[i].hid) return true; return false; };
+const hasHid = voice => { for (let i = 0; i < voice.length; i++) { const e = voice[i]; if (e.hid || e.hx || (e.nd && e.nd.some(d => d && d.hid))) return true; } return false; };
+// Parts of a note that can be hidden on their own (event `hx` = list of keys): the fields removed from the VIEW copy; playback still reads the real event.
+export const HX_FIELDS = { dyn: ['dyn', 'dv'], slur: ['sl', 'sl2', 'sld', 'slp'], marks: ['ar'], lyrics: ['ly'], chord: ['cs', 'csg'] };
+// Per-head hiding (`nd[k].hid`, chords): hidden = notehead not drawn; shown in edit mode = ghost grey.
+function headView(e, show) {
+  let o = e;
+  if (e.hx && !show) { o = { ...o }; for (const k of e.hx) for (const f of HX_FIELDS[k] || []) delete o[f]; }
+  if (e.k === 'c' && e.nd && e.nd.some(d => d && d.hid)) { if (o === e) o = { ...o }; o.nd = e.nd.map(d => (d && d.hid ? (show ? { ...d, col: GHOST } : { ...d, hd: 'none' }) : d)); }
+  return o;
+}
 function placeholder(e) {
+  if (e.k === 'o' && e.t === 'bar') return { ...e, style: 'invisible' };   // a hidden bar line still resets accidentals exactly like the stored one
   if ((e.k === 'n' || e.k === 'c' || e.k === 'r') && !e.gr) { const r = { k: 'r', d: e.d, ghostr: 1 }; if (e.dt) r.dt = e.dt; if (e.tp) { r.tp = e.tp; r.tb = 'x'; } if (e.tg) r.tg = e.tg; if (e.full) r.full = 1; return r; }
   return { k: 'o', t: 'unk' };
 }
@@ -133,15 +144,20 @@ function voiceView(voice, plan, tint, key) {
   const hid = hasHid(voice); if (!hid && !tint) return voice;
   return voice.map((e, i) => {
     if (e.hid) { if (!plan.show) { if (hiddenKeys.size > 50000) hiddenKeys.clear(); hiddenKeys.add(key(i)); return placeholder(e); } return { ...e, col: GHOST }; }
+    if (e.hx || e.nd) { const h = headView(e, plan.show); if (h !== e) return tint && !h.col ? { ...h, col: tint } : h; }
     if (tint && !e.col && (e.k === 'n' || e.k === 'c' || e.k === 'r' || e.k === 'x')) return { ...e, col: tint };
     return e;
   });
 }
 // Apply the plan to measures (copies only what changes).
+// Measure attributes hidden in the view (`hv`: 'k' key signature, 't' time signature, 'p' tempo mark); the stored values still drive layout and playback.
+const HV = { k: { kh: 1 }, t: { tsd: 'none' }, p: { tmpv: 0 } };
 export function viewMeasures(ms, plan) {
   const identity = plan.members.length === plan.n && plan.members.every((m, i) => m[0] === i);
   return ms.map(m => {
     let o = identity ? m : remapMeasure(m, plan.map), nv = null;
+    if (m.hv && !plan.show) { if (o === m) o = { ...m }; for (const k of m.hv) Object.assign(o, HV[k] || {}); }
+    else if (m.hv && m.hv.length) { if (o === m) o = { ...m }; o.ghv = m.hv; }   // edit mode with Show hidden: the engraver draws these marks grey
     plan.members.forEach((mem, vs) => {
       const G = mem.length; let sv = null, changed = G > 1;
       const parts = [];
@@ -167,11 +183,14 @@ export function selToView(sel, plan) {
 // Rewrite hit rectangles produced by the engraver (view coordinates) into real staff/voice coordinates. `cur` = current cursor (real).
 export function hitsToReal(hits, plan, cur) {
   if (!hits) return hits;
-  hits.events = hits.events.map(h => {
+  const toReal = h => {   // events, graces and marks (ornament / trill / gliss spans) all carry view-space s / v / key
     const mem = plan.members[h.s]; if (!mem) return h; const G = mem.length, r = mem[h.v % G], vi = Math.floor(h.v / G), key = h.m + ':' + r + ':' + vi + ':' + h.i;
     if (!plan.show && hiddenKeys.has(key)) return null;
     return { ...h, s: r, v: vi, key };
-  }).filter(Boolean);
+  };
+  hits.events = hits.events.map(toReal).filter(Boolean);
+  if (hits.graces) hits.graces = hits.graces.map(toReal).filter(Boolean);
+  if (hits.marks) hits.marks = hits.marks.map(toReal).filter(Boolean);
   if (plan.fold && hits.measures) for (const hm of hits.measures) if (hm.staffs) {
     const real = new Array(plan.n); plan.members.forEach((mem, vs) => mem.forEach((r, j) => { real[r] = hm.staffs[vs] + (cur && r === cur.s ? 0 : 0.01 * (j + 1)); }));
     hm.vstaffs = hm.staffs; hm.staffs = real;

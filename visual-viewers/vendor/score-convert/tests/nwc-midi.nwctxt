@@ -1,0 +1,40 @@
+!NoteWorthyComposer(2.75)
+|SongInfo|Title:"Synthetic MIDI check"|Author:""|Lyricist:""|Copyright1:""|Copyright2:""
+|AddStaff|Name:"A"|Group:"Standard"
+|StaffProperties|EndingBar:Section Close|Visible:Y|BoundaryTop:12|BoundaryBottom:12|Lines:5
+|StaffProperties|Muted:N|Volume:127|StereoPan:64|Device:0|Channel:3
+|StaffInstrument|Patch:24|Trans:0|DynVel:10,30,45,60,75,92,108,127
+|Clef|Type:Treble
+|Key|Signature:F#
+|TimeSig|Signature:4/4
+|Tempo|Tempo:90|Base:Eighth,Dotted
+|Note|Dur:4th|Pos:-4
+|Note|Dur:4th|Pos:#-3|Opts:Stem=Up
+|Note|Dur:Half|Pos:-3^
+|Bar
+|Dynamic|Style:f
+|Note|Dur:Half|Pos:-3
+|Note|Dur:8th,Triplet=First|Pos:0
+|Note|Dur:8th,Triplet|Pos:1
+|Note|Dur:8th,Triplet=End|Pos:2
+|Rest|Dur:4th
+|Bar
+|SustainPedal|Pos:-8|Status:Down
+|Chord|Dur:Half,Dotted|Pos:0,2,4
+|Rest|Dur:4th
+|SustainPedal|Pos:-8|Status:Released
+|Bar|Style:SectionClose
+|AddStaff|Name:"B"|Group:"Standard"
+|StaffProperties|EndingBar:Section Close|Visible:Y|BoundaryTop:12|BoundaryBottom:12|Lines:5
+|StaffProperties|Muted:N|Volume:127|StereoPan:64|Device:0|Channel:5
+|StaffInstrument|Patch:40|Trans:0|DynVel:10,23,36,49,62,75,88,101
+|Clef|Type:Bass
+|Key|Signature:F#
+|TimeSig|Signature:4/4
+|Dynamic|Style:pp
+|Note|Dur:Whole|Pos:0
+|Bar
+|Note|Dur:Whole|Pos:1
+|Bar
+|Note|Dur:Whole|Pos:2
+|Bar|Style:SectionClose

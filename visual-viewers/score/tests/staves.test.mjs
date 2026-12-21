@@ -53,6 +53,9 @@ const dump = ed => canon({ h: ed.hdr, s: ed.staves, m: Array.from({ length: ed.c
   const vm = S.viewMeasures([ed.M(0)], pl)[0]; ok(vm.v.length === 2 && vm.v[0].length === 2 && vm.v[0][0][0].col !== vm.v[0][1][0].col && vm.v[0][1][0].p === 'E4', 'members become voices 1 and 2 with different colours');
   const pl2 = S.viewPlan([{ ...ed.staves[0] }, { ...ed.staves[1], ovg: 'Duo2' }], ed.hdr, {}); ok(pl2.staves.length === 2, 'different groups stay separate');
   const h = S.hitsToReal({ events: [{ m: 0, s: 0, v: 1, i: 0, key: '0:0:1:0' }], measures: [{ staffs: [10, 50] }] }, pl, { s: 1 }); ok(h.events[0].s === 1 && h.events[0].v === 0 && h.measures[0].staffs.length === 3, 'hits map back to the member');
+  { const hh = S.hitsToReal({ events: [], graces: [{ m: 0, s: 0, v: 1, i: 2, key: '0:0:1:2' }], marks: [{ m: 0, s: 0, v: 1, i: 0, key: '0:0:1:0', t: 'trill' }, { m: 0, s: 1, v: 0, i: 3, key: '0:1:0:3' }], measures: [] }, pl, { s: 0 });
+    ok(hh.graces[0].s === 1 && hh.graces[0].v === 0 && hh.graces[0].key === '0:1:0:2', 'ovg: grace hits map back to the member');
+    ok(hh.marks[0].s === 1 && hh.marks[0].v === 0 && hh.marks[0].key === '0:1:0:0' && hh.marks[1].s === 2 && hh.marks[1].key === '0:2:0:3', 'ovg: span/mark hits map back to the member'); }
   ok(S.selToView(['0:1:0:0'], pl)[0] === '0:0:1:0', 'selection maps to the view voice');
   const eng = new Engraver({ sp: 8 }); eng.setScore(pl.hdr, pl.staves, { total: 1 }); const sts = M.resolveStates ? null : null; void sts;
 }

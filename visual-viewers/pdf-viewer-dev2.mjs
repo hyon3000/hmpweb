@@ -86,122 +86,28 @@ export async function mountPdfFile(file, container, {signal}={}) {
 }
 (globalThis.hmpVisualViewers ??= new Map()).set('pdf', mountPdfFile);
 
-// Office conversions execute inside a same-origin browser WASM engine.
-import { openOfficeSession, OFFICE_LAYOUT_LIMIT } from './office-wasm.mjs';
 import { mountXlsxRegionPreview } from './office-region/mount-region-preview.mjs';
 import { mountOoxmlPreview } from './office-region/mount-ooxml-preview.mjs';
-import { mountContinuousOfficeDev2 } from './office-region/mount-continuous-office-dev2.mjs';
+import { mountContinuousOfficeDev2 } from './office-region/mount-continuous-office-dev2.mjs?v=220';
 import { mountHwpReader } from './office-region/mount-hwp-reader.mjs';
 import { mountHwpxWindow as mountLargeHwpxDev2 } from './office-region/mount-hwpx-window-dev2.mjs';
 import { mountLegacyRegion } from './office-region/mount-legacy-region.mjs';
 export const officeExtensions = new Set('hwp hwpx doc docx docm dot dotx odt ott rtf txt wps wpd html htm fodt xls xlsx xlsm xlsb xlt xltx ods ots csv tsv fods ppt pptx pptm pps ppsx odp otp fodp odg otg fodg vsd vsdx pub'.split(' '));
 function extension(file) { return (file.name || '').split('.').at(-1).toLowerCase(); }
-export async function mountOfficeWholeLayoutFile(file, container, { signal } = {}) {
-  signal?.throwIfAborted();
-  if (!officeExtensions.has(extension(file))) throw new Error('This file type is not supported');
-  const root=document.createElement('section');
-  Object.assign(root.style,{display:'flex',flexDirection:'column',width:'100%',height:'100%',minHeight:'0',overflow:'hidden'});
-  const bar=document.createElement('div');
-  Object.assign(bar.style,{display:'flex',alignItems:'center',flexWrap:'wrap',gap:'6px',padding:'5px',flex:'0 0 auto'});
-  const label=document.createElement('span');label.textContent=file.name+' — getting ready to convert in your browser';
-  const input=document.createElement('input');input.type='number';input.min='1';input.value='1';input.style.width='72px';input.setAttribute('aria-label','Original page');
-  const prev=document.createElement('button');prev.textContent='Previous range';
-  const next=document.createElement('button');next.textContent='Next range';
-  const jump=document.createElement('button');jump.textContent='Go to page';
-  bar.append(prev,input,jump,next,label);
-  const holder=document.createElement('div');Object.assign(holder.style,{flex:'1 1 0',minHeight:'0',overflow:'hidden'});
-  root.append(bar,holder);container.append(root);
-  const reader=mountHmpPdfReader(holder);
-  const frame=holder.querySelector('iframe');
-  holder.querySelector('button')?.setAttribute('hidden','');
-  frame.addEventListener('load',()=>{
-    try{
-      const inner=frame.contentDocument;
-      for(const id of ['openFile','secondaryOpenFile','fileInput']) {
-        const el=inner.getElementById(id);if(el){el.hidden=true;el.disabled=true;}
-      }
-      frame.contentWindow.addEventListener('drop',e=>{if(e.dataTransfer?.types.includes('Files')){e.preventDefault();e.stopImmediatePropagation();}},true);
-    }catch{}
-  });
-  // The original-file and Open buttons in the inner PDF viewer operate on the converted slice.
-  let disposed=false,session=null,start=0,end=0,current=1,busy=false,epoch=0,bus=null,pageListener=null,wheelContainer=null,queuedPage=null;
-  function report(e){if(!disposed){label.textContent='Unable to display this page range.';console.debug('Office range:',e);}}
-  function setLabel(){label.textContent=`Original page ${current} of ${session.pages??'?'} · converted pages ${start}–${end} (saving, printing and search use this range)`;
-    input.value=String(current);prev.disabled=busy||start<=1;next.disabled=busy||(session.pages!==null&&end>=session.pages);jump.disabled=false;}
-  function detach(){if(bus&&pageListener)bus.off('pagechanging',pageListener);if(wheelContainer)wheelContainer.removeEventListener('wheel',onWheel);bus=null;wheelContainer=null;}
-  function onWheel(e) {
-    if(busy||!wheelContainer||e.ctrlKey||!session)return;
-    const c=wheelContainer;
-    if(e.deltaY>0 && current===end && (session.pages===null||end<session.pages) && c.scrollTop+c.clientHeight>=c.scrollHeight-2) {e.preventDefault();goto(end+1).catch(report);}
-    else if(e.deltaY<0&&current===start&&start>1&&c.scrollTop<=2){e.preventDefault();goto(start-1).catch(report);}
-  }
-  async function goto(value) {
-    if(disposed||!session)return;
-    const requested=Number(value);
-    if(!Number.isSafeInteger(requested)||requested<1)throw new Error('Please enter a valid page number.');
-    const page=Math.min(session.pages??Number.MAX_SAFE_INTEGER-10,requested);
-    if(busy){queuedPage=page;return;}
-    if(start&&page>=start&&page<=end) {
-      frame.contentWindow.PDFViewerApplication.pdfViewer.currentPageNumber=page-start+1;
-      current=page;setLabel();return;
-    }
-    busy=true;setLabel();const token=++epoch;
-    // Eleven-page aligned blocks. For every current page all resident pages lie within ±10.
-    const low=Math.floor((page-1)/11)*11+1,high=Math.min(session.pages??Number.MAX_SAFE_INTEGER,low+10);
-    label.textContent=`Converting pages ${low}–${high} to PDF`;
-    try {
-      const {blob,count}=await session.range(low,high);
-      if(disposed||token!==epoch)return;
-      if(count<high-low+1) {session.pages=low+count-1; input.max=String(session.pages);}
-      const actualHigh=low+count-1;
-      if(disposed||token!==epoch||queuedPage!==null)return;
-      detach();
-      const slice=new File([blob],`${file.name} [${low}-${actualHigh}].pdf`,{type:'application/pdf'});
-      await reader.open(slice);
-      if(disposed||token!==epoch)return;
-      const app=frame.contentWindow.PDFViewerApplication;
-      if(!app?.pdfDocument||app.pdfDocument.numPages!==count)throw new Error('The converter returned an unexpected page count');
-      await app.pdfViewer.firstPagePromise;
-      start=low;end=actualHigh;current=Math.min(page,end);
-      app.pdfViewer.currentPageNumber=current-low+1;
-      bus=app.eventBus;
-      pageListener=evt=>{if(disposed||busy)return;current=start+evt.pageNumber-1;setLabel();};
-      bus.on('pagechanging',pageListener);
-      wheelContainer=app.pdfViewer.container;wheelContainer.addEventListener('wheel',onWheel,{passive:false});
-    } finally {
-      busy=false;
-      if(!disposed&&session){
-        setLabel();
-        const pending=queuedPage;queuedPage=null;
-        if(pending!==null) queueMicrotask(()=>goto(pending).catch(report));
-      }
-    }
-  }
-  prev.onclick=()=>goto(start-1).catch(report);next.onclick=()=>goto(end+1).catch(report);jump.onclick=()=>goto(input.value).catch(report);
-  input.addEventListener('keydown',e=>{if(e.key==='Enter')goto(input.value).catch(report);});
-  function cleanup(){
-    if(disposed)return;
-    disposed=true;epoch++;
-    signal?.removeEventListener('abort',cleanup);
-    session?.close();detach();reader.destroy();root.remove();
-  }
-  try {
-    session=openOfficeSession(file);
-    signal?.addEventListener('abort',cleanup,{once:true});
-    await goto(1);
-    signal?.throwIfAborted();
-  } catch(error){cleanup();throw error;}
-  return cleanup;
-}
-// Set by the first LibreOffice out-of-memory in this page session; later documents then skip LibreOffice (when a region preview exists).
-let officeOutOfMemory=false;
-const OFFICE_NOTE_LOW_MEMORY='This device has little memory, so a quick preview is shown instead of the full layout.';
-const OFFICE_NOTE_OOM='LibreOffice ran out of memory, so a quick preview is shown instead of the full layout.';
 function officeNote(container,text) {
   container.style.position='relative';
   const note=document.createElement('div');note.setAttribute('role','status');note.textContent=text;
   Object.assign(note.style,{position:'absolute',left:'0',right:'0',bottom:'0',padding:'3px 8px',background:'rgba(0,0,0,.75)',color:'#fff',font:'12px system-ui,sans-serif',pointerEvents:'none',zIndex:'1'});
   container.append(note);
+}
+// Word documents: page view with real formatting, tables, pictures and equations (any size: pages are streamed). If it cannot
+// draw the document, the text is still shown automatically, clearly labelled as text only.
+async function mountDocxPageView(file,container,signal) {
+  try { return await (await import('./office-region/mount-docx-html.mjs?v=220')).mountDocxPages(file,container,{signal}); }
+  catch(e) { signal?.throwIfAborted(); console.debug('Word page view unavailable; showing text only:',e); }
+  const cleanup=await mountContinuousOfficeDev2(file,container,{kind:'docx',signal});
+  officeNote(container,'Text only: the page layout of this document could not be drawn, so only its text is shown.');
+  return cleanup;
 }
 // Quality-first for explicitly bounded small documents; region path for large files.
 export async function mountOfficeFile(file,container,{signal}={}) {
@@ -224,25 +130,15 @@ export async function mountOfficeFile(file,container,{signal}={}) {
   else if(['odt','ott','fodt'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'odt',signal});
   else if(['ods','ots','fods'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'ods',signal});
   else if(['odp','otp','fodp'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'odp',signal});
-  else if(['docx','docm','dotx'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'docx',signal});
+  else if(['docx','docm','dotx'].includes(ext)) region=()=>mountDocxPageView(file,container,signal);
   else if(legacy) region=()=>mountContinuousOfficeDev2(file,container,{kind:ext,signal});
-  let note='',oomCause=false;
-  const lowMemory=typeof navigator.deviceMemory==='number'&&navigator.deviceMemory<=2;
-  if(false && file.size<=OFFICE_LAYOUT_LIMIT&&typeof WebAssembly.Suspending==='function'&&typeof WebAssembly.promising==='function'){
-    // Low-memory devices, and sessions after one LibreOffice out-of-memory, go straight to the region preview when one exists.
-    if(region&&lowMemory)note=OFFICE_NOTE_LOW_MEMORY;
-    else if(region&&officeOutOfMemory){note=OFFICE_NOTE_OOM;oomCause=true}
-    else try{return await mountOfficeWholeLayoutFile(file,container,{signal});}catch(e){
-      signal?.throwIfAborted();
-      if(e?.outOfMemory){officeOutOfMemory=true;oomCause=true;if(region)note=OFFICE_NOTE_OOM}
-      console.debug('Office layout fallback:',e);
-    }
-  }
-  if(region){try{const cleanup=await region();if(note)officeNote(container,note);return cleanup}catch(e){
+  // These types have no page renderer yet: their text is shown, and the label says so plainly.
+  const textOnly=['odt','ott','fodt','doc','dot'].includes(ext);
+  if(region){try{const cleanup=await region();if(textOnly)officeNote(container,'Text only: pictures, tables and page layout are not drawn for this file type.');return cleanup}catch(e){
     signal?.throwIfAborted();
     console.debug('Office region fallback:',e);
   }}
-  throw new Error(oomCause?'Unable to display this document. Try closing other documents or reloading the page.':'Unable to display this document. Try reloading the page or saving the file again.');
+  throw new Error('Unable to display this document. Try reloading the page or saving the file again.');
 }
 export async function mountDocumentFile(file,container,options) {
   return extension(file)==='pdf'?mountPdfFile(file,container,options):mountOfficeFile(file,container,options);

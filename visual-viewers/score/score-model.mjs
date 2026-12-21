@@ -65,7 +65,7 @@ export function emptyScore() {
 export function normalizeScore(sc) {
   const { staves, measures } = sc, n = staves.length;
   let ts = [4, 4], ks = 0, tmp = 120, cl = staves.map(s => s.clef || 'g'), ka = null, kt = null, km = null, kd = 0, tsd = null, tsa = null, open = [];
-  const ps = {}, dy = {}, pd = {};
+  const ps = {}, dy = {}, pd = {}; let nadj = 0;   // nadj: shift of the displayed measure numbers (nocnt / mno of earlier bars); written to keyframes only when not 0
   for (let i = 0; i < measures.length; i++) {
     const m = measures[i]; m.m = i;
     if (m.sp && i % BLOCK !== 0) delete m.sp;
@@ -86,7 +86,9 @@ export function normalizeScore(sc) {
       if (open.length) m.sp = cloneJSON(open); else delete m.sp;
       if (Object.keys(dy).length) m.dy = { ...dy }; else delete m.dy;
       if (Object.keys(pd).length) m.pd = { ...pd }; else delete m.pd;
-    } else { delete m.kf; if (m.sp) delete m.sp; }
+      if (nadj) m.nadj = nadj; else delete m.nadj;
+    } else { delete m.kf; if (m.sp) delete m.sp; delete m.nadj; }
+    nadj += (m.mno || 0) - (m.nocnt ? 1 : 0);
     open = advanceSpans(m, open, ts, ps);
     scanState(m, dy, pd);
   }
@@ -96,7 +98,7 @@ export function normalizeScore(sc) {
 // ---- streaming normalisation (huge scores). Carries the running state between blocks so a file of any size can be rewritten
 // block by block in O(1) memory. Produces exactly what normalizeScore produces on the whole score (covered by tests/stream.test.mjs).
 export function newStreamState(staves, start = 0) {
-  return { i: start, n: staves.length, ts: [4, 4], ks: 0, tmp: 120, cl: staves.map(s => s.clef || 'g'), ka: null, kt: null, km: null, kd: 0, tsd: null, tsa: null, open: [], ps: {}, dy: {}, pd: {} };
+  return { i: start, n: staves.length, ts: [4, 4], ks: 0, tmp: 120, cl: staves.map(s => s.clef || 'g'), ka: null, kt: null, km: null, kd: 0, tsd: null, tsa: null, open: [], ps: {}, dy: {}, pd: {}, nadj: 0 };
 }
 // State that a keyframe measure `m` (index multiple of BLOCK, carrying kf values) starts with. Used to resume in the middle of a file.
 export function streamStateAt(m, staves) {
@@ -104,7 +106,7 @@ export function streamStateAt(m, staves) {
   if (m.ts) S.ts = m.ts.slice(); if (m.ks != null) S.ks = m.ks; if (m.tmp) S.tmp = m.tmp;
   if (m.cl) for (const k in m.cl) S.cl[+k] = m.cl[k];
   S.ka = m.ka || null; S.kt = m.kt || null; S.km = m.km || null; S.kd = m.kd || 0; S.tsd = m.tsd || null; S.tsa = m.tsa || null;
-  S.ps = m.ps ? cloneJSON(m.ps) : {}; S.dy = m.dy ? { ...m.dy } : {}; S.pd = m.pd ? { ...m.pd } : {}; S.open = m.sp ? cloneJSON(m.sp) : [];
+  S.ps = m.ps ? cloneJSON(m.ps) : {}; S.dy = m.dy ? { ...m.dy } : {}; S.pd = m.pd ? { ...m.pd } : {}; S.open = m.sp ? cloneJSON(m.sp) : []; S.nadj = m.nadj || 0;
   return S;
 }
 const sameJ = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -114,7 +116,7 @@ function dropSnapshot(S, m) {
   if (m.cl) { for (const k in m.cl) if (m.cl[k] === S.cl[+k]) delete m.cl[k]; if (!Object.keys(m.cl).length) delete m.cl; }
   if (m.tsd !== undefined && sameJ(m.tsd, S.tsd)) delete m.tsd; if (m.tsa && sameJ(m.tsa, S.tsa)) delete m.tsa; if (m.kd !== undefined && m.kd === S.kd) delete m.kd;
   if (m.ps) { for (const k in m.ps) if (sameJ(m.ps[k], S.ps[+k])) delete m.ps[k]; if (!Object.keys(m.ps).length) delete m.ps; }
-  delete m.dy; delete m.pd; delete m.sp; delete m.kf;
+  delete m.dy; delete m.pd; delete m.sp; delete m.kf; delete m.nadj;
 }
 export function normalizeStream(S, measures) {
   const n = S.n;
@@ -138,7 +140,9 @@ export function normalizeStream(S, measures) {
       if (S.open.length) m.sp = cloneJSON(S.open); else delete m.sp;
       if (Object.keys(S.dy).length) m.dy = { ...S.dy }; else delete m.dy;
       if (Object.keys(S.pd).length) m.pd = { ...S.pd }; else delete m.pd;
-    } else delete m.kf;
+      if (S.nadj) m.nadj = S.nadj; else delete m.nadj;
+    } else { delete m.kf; delete m.nadj; }
+    S.nadj = (S.nadj || 0) + (m.mno || 0) - (m.nocnt ? 1 : 0);
     S.open = advanceSpans(m, S.open, S.ts, S.ps);
     scanState(m, S.dy, S.pd);
   }
@@ -159,7 +163,7 @@ export function resolveStates(measures, staves) {
 // Actual length of a measure in ticks (capacity unless the content is longer or it is a pickup).
 export function measureLen(m, ts) {
   let mx = 0; for (const sv of m.v) for (const v of sv) mx = Math.max(mx, voiceTicks(v));
-  const cap = capacity(ts);
+  const cap = capacity(m.act || ts);   // act = irregular bar: actual duration [n,d] (Measure properties)
   return m.pick ? (mx || cap) : Math.max(cap, mx);
 }
 // Playback order with repeats and numbered endings. Returns measure indices.
@@ -223,9 +227,9 @@ export const KINDS = {
   // spanners (carry `len` = length in ticks from the event position; open ones are repeated in keyframe `sp`)
   ottava:   { span: 1, req: ['n'], doc: 'octave line; n = 8|15|22|-8|-15|-22 (positive = sounds higher, drawn above)' },
   hairpin:  { span: 1, req: ['dir'], doc: 'dir "<" crescendo or ">" diminuendo; opt from/to dynamic strings, niente' },
-  trill:    { span: 1, doc: 'trill line "tr~~~"; opt acc (accidental above)' },
+  trill:    { span: 1, doc: 'trill line "tr~~~"; opt acc (accidental above), vib:1 = vibrato (wavy line without tr)' },
   pedal:    { span: 1, doc: 'sustain pedal line; opt style "ped"|"line"|"bracket"; opt ch (changes at ticks array)' },
-  gliss:    { span: 1, doc: 'glissando/portamento line; opt wavy:1' },
+  gliss:    { span: 1, doc: 'glissando/portamento line; opt wavy:1, txt (e.g. gliss.)' },
   tremolo:  { span: 1, req: ['n'], doc: 'n = strokes 1..5; len>0 = between two notes, 0 = single note (on the note itself prefer ar:"trem1".."trem5")' },
   bracket:  { span: 1, doc: 'text bracket / phrase / 8va-like line; opt txt, hooks' },
   volta:    { span: 1, doc: 'ending bracket drawn as spanner (measure `end` is the playback truth); opt txt' },
@@ -318,7 +322,7 @@ function scanState(m, dy, pd) {
 }
 // ---- spanner bookkeeping for keyframes. A span is an event {k:'o', len:>0}. `open` entries: {st, v, t, ...props, len: remainingTicks}.
 export function advanceSpans(m, open, ts, ps) {
-  const cap = capacity(ts);
+  const cap = capacity(m.act || ts);
   let mx = 0; for (const sv of m.v) for (const v of sv) mx = Math.max(mx, voiceTicks(v));
   const L = m.pick ? (mx || cap) : Math.max(cap, mx);
   // spans open at the start of this measure; len < 0 = open ended (until an `end` event), others consume L ticks
@@ -360,7 +364,7 @@ export function validateEvent(e, strict = false) {
   }
   if (e.k === 'n' || e.k === 'c' || e.k === 'r') {
     if (e.d !== undefined && !DURATIONS.includes(e.d)) bad.push('duration ' + e.d);
-    if (e.dt !== undefined && !(e.dt >= 0 && e.dt <= 3)) bad.push('dots');
+    if (e.dt !== undefined && !(e.dt >= 0 && e.dt <= 4)) bad.push('dots');
     if (e.tp !== undefined && !(Array.isArray(e.tp) && e.tp[0] > 0 && e.tp[1] > 0)) bad.push('tuplet');
     if (e.ar !== undefined && !Array.isArray(e.ar)) bad.push('ar must be a list');
     if (e.nd !== undefined && !(Array.isArray(e.nd) && e.k === 'c' && e.nd.length === e.p.length)) bad.push('nd must match chord pitches');

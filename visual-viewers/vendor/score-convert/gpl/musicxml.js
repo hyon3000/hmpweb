@@ -82,7 +82,7 @@ export async function* parseMusicXml(chunks) {
           break;
         }
         case 'note': curNote = { grace: false, chord: false, rest: false, dur: null, ticksDur: null, type: null, dots: 0, tuplet: null, voice: 1, staff: 1, tie: 0, pitch: null, lyrics: [], art: [], slur: false, tiedN: 0, cue: false, fg: [], hd: null, stem: null, str: null, fret: null }; break;
-        case 'grace': if (curNote) { curNote.grace = true; curNote.graceType = a.slash === 'yes' ? 'acc' : 'app'; } break;
+        case 'grace': if (curNote) { curNote.grace = true; curNote.graceType = a['steal-time-previous'] ? 'after' : a.slash === 'yes' ? 'acc' : 'app'; } break;
         case 'chord': if (curNote) curNote.chord = true; break;
         case 'rest': if (curNote) curNote.rest = true; break;
         case 'pitch': if (curNote) curNote.pitch = { step: 'C', alter: 0, octave: 4 }; break;

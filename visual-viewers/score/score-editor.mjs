@@ -1,11 +1,15 @@
 // Score editing operations (no DOM): cursor, selection, entry, generic event/property editing, spans, voices, measures, staves,
 // clipboard and bounded undo/redo that works on any kind of data. Works on a ScoreStore, so scores of any size can be edited
 // (only the measures around the cursor and the ones the user changed are held in memory). MIT.
-import { STEPS, parsePitch, pitchStr, midiOf, diaOf, evTicks, voiceTicks, capacity, keyAlters, newMeasure, defaultStaff, cloneJSON, emptyScore, spellMidi, splitLength, measureLen, resolveStates, KINDS, ARTICS, HEADS, TPQ, WHOLE, beatTicks } from './score-model.mjs?v=219';
-import { ScoreStore, kfPos, nres } from './score-store.mjs?v=219';
-import { installAccEdit } from './score-editor-acc.mjs';
-import { installCtlEdit } from './score-editor-ctl.mjs';
-import { semisOf, centsOf, pitchWith, needsQa } from './score-accidentals.mjs';
+import { STEPS, parsePitch, pitchStr, midiOf, diaOf, evTicks, voiceTicks, capacity, keyAlters, newMeasure, defaultStaff, cloneJSON, emptyScore, spellMidi, splitLength, measureLen, resolveStates, KINDS, ARTICS, HEADS, TPQ, WHOLE, beatTicks } from './score-model.mjs?v=220';
+import { ScoreStore, kfPos, nres } from './score-store.mjs?v=220';
+import { refreshNumbering } from './score-measure-props.mjs?v=220';
+import { installAccEdit } from './score-editor-acc.mjs?v=220';
+import { installCtlEdit } from './score-editor-ctl.mjs?v=220';
+import { installObjEdit } from './score-editor-obj.mjs?v=220';
+import { installGraceEdit } from './score-editor-grace.mjs?v=220';
+import { installOrnEdit } from './score-editor-orn.mjs?v=220';
+import { semisOf, centsOf, pitchWith, needsQa } from './score-accidentals.mjs?v=220';
 
 export const MAX_EDIT_MEASURES = Infinity;       // kept for older callers: there is no size limit any more
 const HIST_MAX = 150, HIST_BYTES = 24e6;
@@ -59,16 +63,18 @@ export class ScoreEditor {
   edit(touch, fn, o = {}) {
     if (this._tx) { for (const i of touch || []) this.touch(i); fn(); return; }
     const tx = this._tx = this._begin(o.meta, o.bfx);
-    try { for (const i of touch || []) this.touch(i); fn(); this._syncMt(tx); }
+    try { for (const i of touch || []) this.touch(i); fn(); this._renum(tx); this._syncMt(tx); }
     catch (e) { this._tx = null; this._undoOps(tx); this.cur = tx.cur; if (tx.meta) this._restoreMeta(tx.meta); throw e; }
     this._tx = null; this._commit(tx); this._fire();
   }
   async editAsync(touch, fn, o = {}) {
     const tx = this._tx = this._begin(o.meta, o.bfx);
-    try { for (const i of touch || []) this.touch(i); await fn(); this._syncMt(tx); }
+    try { for (const i of touch || []) this.touch(i); await fn(); this._renum(tx); this._syncMt(tx); }
     catch (e) { this._tx = null; this._undoOps(tx); this.cur = tx.cur; if (tx.meta) this._restoreMeta(tx.meta); if (tx.bfx) this._restoreBfx(tx.bfx); throw e; }
     this._tx = null; this._commit(tx); this._fire();
   }
+  // bars inserted / removed / pasted: the keyframes' measure-number shift (nadj) is stale -> refresh it (not for streamed huge files: their save re-derives nadj)
+  _renum(tx) { if (!this.store.huge && tx.ops.some(o => o.ins !== o.del.length)) refreshNumbering(this); }
   _fire() { this.onChange?.(); }
   _restoreMeta(t) { const o = JSON.parse(t), h = this.store.hdr; for (const k of Object.keys(h)) delete h[k]; Object.assign(h, o.hdr); if (o.sx !== undefined && (o.sx || this.store.sx)) { this.store.sx = o.sx; this.store.xf = !!o.sx; if (this._keep) this.store.dropDirty(this._keep); this.store.compact(0, 0); } this.store.staves.splice(0, this.store.staves.length, ...o.staves); this.store.rev++; this.store.bfxVer++; }
   _restoreBfx(t) { this.store.bfx = new Map(JSON.parse(t)); this.store.bfxVer++; this.store.rev++; }
@@ -189,10 +195,12 @@ export class ScoreEditor {
   insertKind(t, props = {}) { this.edit([this.cur.m], () => { const e = { k: 'o', t, ...props }; this.voice().splice(this.cur.i, 0, e); this.cur.i++; }); }
   insertEvent(e) { this.edit([this.cur.m], () => { this.voice().splice(this.cur.i, 0, cloneJSON(e)); this.cur.i++; }); }
   // Move events that no longer fit in the measure to the start of the next measure (creating it when needed).
+  _cap(m) { return capacity(this.M(m).act || this.state(m).ts); }   // length of bar m: its own actual length (short / irregular bar) or the time signature
   _reflow(c) {
+    if (this.hdr.bars === 'manual') return;   // manual bars have no overflow rule (same as setHeadProps / setStemProps)
     let m = c.m;
     for (let guard = 0; guard < 50; guard++) {
-      if (m >= this.count) return; const ms = this.touch(m); const st = this.state(m), cap = capacity(st.ts), v = ms.v[c.s]?.[c.v]; if (!v) return;
+      if (m >= this.count) return; const ms = this.touch(m); const cap = this._cap(m), v = ms.v[c.s]?.[c.v]; if (!v) return;
       let t = 0, cut = -1; for (let i = 0; i < v.length; i++) { t += evTicks(v[i]); if (t > cap && cut < 0 && !(i === 0)) cut = i; }
       if (cut < 0 || ms.pick) return;
       const moved = v.splice(cut);
@@ -205,7 +213,7 @@ export class ScoreEditor {
   }
   fillRests(m = this.cur.m) {
     this.edit([m], () => {
-      const st = this.state(m), cap = capacity(st.ts), beat = beatTicks(st.ts);
+      const st = this.state(m), cap = this._cap(m), beat = beatTicks(st.ts);
       for (const sv of this.M(m).v) for (const v of sv) { const rem = cap - voiceTicks(v); if (rem <= 0) continue; for (const r of splitLength(rem, voiceTicks(v), beat)) v.push({ k: 'r', d: r.d, ...(r.dt ? { dt: r.dt } : {}) }); }
     });
   }
@@ -275,7 +283,7 @@ export class ScoreEditor {
         for (const i of picks) timeline.push({ t: at.get(i), e: src[i] });
         timeline.sort((a, b) => a.t - b.t); const out = []; let pos = 0;
         for (const { t: ti, e } of timeline) { if (ti > pos) for (const r of splitLength(ti - pos, pos, beat)) out.push({ k: 'r', d: r.d, ...(r.dt ? { dt: r.dt } : {}) }); out.push(e); pos = Math.max(pos, ti) + evTicks(e); }
-        { const cap = capacity(this.state(m).ts); if (pos < cap) for (const r of splitLength(cap - pos, pos, beat)) out.push({ k: 'r', d: r.d, ...(r.dt ? { dt: r.dt } : {}) }); }
+        { const cap = this._cap(m); if (pos < cap) for (const r of splitLength(cap - pos, pos, beat)) out.push({ k: 'r', d: r.d, ...(r.dt ? { dt: r.dt } : {}) }); }
         dst.length = 0; dst.push(...out);
         for (let x = picks.length - 1; x >= 0; x--) { const e = src[picks[x]]; src[picks[x]] = { k: 'r', d: e.d, ...(e.dt ? { dt: e.dt } : {}), ...(e.tp ? { tp: e.tp } : {}) }; }
       }
@@ -384,3 +392,6 @@ export class ScoreEditor {
 export { nres };
 installAccEdit(ScoreEditor);
 installCtlEdit(ScoreEditor);
+installObjEdit(ScoreEditor);
+installGraceEdit(ScoreEditor);
+installOrnEdit(ScoreEditor);

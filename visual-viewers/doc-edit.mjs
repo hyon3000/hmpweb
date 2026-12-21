@@ -335,7 +335,7 @@ export async function startEditing(ctx) {
   let impl;
   try {
     const base = { ...ctx, store, signal: abort.signal, setStatus: t => ctx.status?.(t), mountParagraphs, attach: ctx.mode === 'text' && !htmlFrame, undo: () => api.undo(), redo: () => api.redo() };
-    impl = ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=216')).rebuildEditor({ ...base, kind: ctx.kind }) : await zipEditor({ ...base, kind: ctx.mode });
+    impl = ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=220')).rebuildEditor({ ...base, kind: ctx.kind }) : await zipEditor({ ...base, kind: ctx.mode });
   } catch (e) { abort.abort(); throw e; }
   // Editing is always in place: pages drawn as canvas + text layer get boxes over the drawn paragraphs (doc-overlay.mjs),
   // rebuilt formats fit boxes over the drawn text, web pages are edited inside their own frame, plain text / code use a
@@ -345,6 +345,10 @@ export async function startEditing(ctx) {
     try {
       ov = (await import('./doc-overlay.mjs?v=207')).attachOverlay({ container: ctx.container, model: impl.overlayModel, ui: { toast: t => ctx.toast?.(t), undo: () => api.undo(), redo: () => api.redo(), onEdit: () => ctx.onChange?.() } });
     } catch (e) { console.debug('in-place editing unavailable', e); ov = null; }
+  }
+  if (!ov && impl.overlayModel && ctx.container.querySelector('[data-hmp-html-doc]')) { // Word pages drawn as HTML: edit the paragraph where it is drawn
+    try { ov = (await import('./doc-html-overlay.mjs?v=1')).attachHtmlOverlay({ container: ctx.container, model: impl.overlayModel, ui: { toast: t => ctx.toast?.(t), onEdit: () => ctx.onChange?.() } }); }
+    catch (e) { console.debug('in-place editing unavailable', e); ov = null; }
   }
   if (!ov && impl.makeOverlay) { // formats saved by rebuilding the file (RTF, HWP, DOC, PPT, PDF): boxes fitted over the drawn text
     try { ov = impl.makeOverlay({ undo: () => api.undo(), redo: () => api.redo() }); } catch (e) { console.debug('in-place editing unavailable', e); ov = null; }

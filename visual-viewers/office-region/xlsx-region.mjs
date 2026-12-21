@@ -101,7 +101,7 @@ export async function openZip(file,signal){
     repackEntries:(limit,maxEntries)=>find(null,limit,maxEntries)};
 }
 // Shared namespace-aware XML scanner, with OPC root relationship discovery.
-import {scanXml,openPackage,attr} from './ooxml-parts.mjs';
+import {scanXml,openPackage,attr} from './ooxml-parts.mjs?v=220';
 import {getIndex} from './xml-position-index.mjs';
 const S=new Set(['http://schemas.openxmlformats.org/spreadsheetml/2006/main','http://purl.oclc.org/ooxml/spreadsheetml/main']);
 const R='http://schemas.openxmlformats.org/package/2006/relationships';
@@ -127,7 +127,7 @@ export async function discoverSheets(file,signal){
  });
  const wanted=new Set(sheets.map(x=>x.id));let sharedPart;
  const i=pkg.main.lastIndexOf('/'),rel=pkg.main.slice(0,i+1)+'_rels/'+pkg.main.slice(i+1)+'.rels';
- const {resolvePart}=await import('./ooxml-parts.mjs');
+ const {resolvePart}=await import('./ooxml-parts.mjs?v=220');
  await pkg.scanPart(rel,t=>{
   if(t.type!=='start'||t.uri!==R||t.local!=='Relationship'||attr(t,null,'TargetMode')==='External')return;
   const id=attr(t,null,'Id'),type=attr(t,null,'Type');

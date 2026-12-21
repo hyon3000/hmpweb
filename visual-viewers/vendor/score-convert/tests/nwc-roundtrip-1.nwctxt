@@ -1,0 +1,92 @@
+!NoteWorthyComposer(2.75)
+|Editor|ActiveStaff:1|CaretIndex:3|CaretPos:1
+|SongInfo|Title:"Spec \"test\""|Author:"Au"|Lyricist:"Ly"|Copyright1:"c1"|Copyright2:"c2"|Comments:"cm"
+|PgSetup|StaffSize:16|Zoom:4|TitlePage:Y|JustifyVertically:Y|PrintSystemSepMark:N|ExtendLastSystem:N|DurationPadding:Y|PageNumbers:0|StaffLabels:None|BarNumbers:None|StartingBar:1
+|Font|Style:StaffItalic|Typeface:"Times New Roman"|Size:10|Bold:Y|Italic:Y|CharSet:0
+|Font|Style:StaffBold|Typeface:"Arial"|Size:8|Bold:Y|Italic:N|CharSet:0
+|Font|Style:User1|Typeface:"Courier New"|Size:9|Bold:N|Italic:N|CharSet:0
+|PgMargins|Left:1.27|Top:1.27|Right:1.27|Bottom:1.27|Mirror:N
+|AddStaff|Name:"S1"|Label:"Lab"|LabelAbbr:"L."|Group:"Standard"
+|StaffProperties|EndingBar:Section Close|Visible:Y|BoundaryTop:12|BoundaryBottom:12|Lines:5|Color:Default|WithNextStaff:Brace,ConnectBars
+|StaffProperties|Muted:N|Volume:100|StereoPan:40|Device:0|Channel:3
+|StaffInstrument|Name:"Piano"|Patch:5|Bank:0|Trans:0|DynVel:10,23,36,49,62,75,88,101
+|Lyrics|Placement:Bottom|Align:Standard Rules|Offset:0
+|Lyric1|Text:"A-ve Ma-ri-a"
+|Clef|Type:Treble
+|Key|Signature:F#,C#|Tonic:D
+|TimeSig|Signature:3/4
+|Tempo|Tempo:100|Base:Quarter|Text:"Allegro"|Pos:8
+|Dynamic|Style:mf|Pos:7|Placement:BestFit
+|Note|Dur:4th|Pos:0|Opts:Stem=Up,Beam=First
+|Note|Dur:4th,Staccato,Slur|Pos:#1
+|Note|Dur:4th,Accent|Pos:2^|Opts:Tie=Upward
+|Bar
+|Chord|Dur:Half,Dotted|Pos:0,2^,4|Opts:Stem=Down,Muted
+|Bar|Style:Double
+|Note|Dur:8th,Triplet=First|Pos:0
+|Note|Dur:8th,Triplet|Pos:1
+|Note|Dur:8th,Triplet=End|Pos:2
+|Note|Dur:8th,Grace|Pos:3
+|Note|Dur:4th,Tenuto|Pos:b3|Opts:Crescendo=Begin
+|Note|Dur:4th,Marcato,Fermata|Pos:4|Opts:Crescendo=End,Lyric=Never
+|Bar|Style:LocalRepeatOpen
+|Rest|Dur:Half,Dotted
+|Bar|Style:LocalRepeatClose|Repeat:3
+|RestChord|Dur:4th|Dur2:Half|Pos2:1|Opts:Stem=Up
+|Note|Dur:4th|Pos:0|Dur2:4th|Pos2:-3
+|Note|Dur:4th,Trill|Pos:0
+|Bar|Style:SectionOpen|SysBreak:Y
+|Ending|Endings:1
+|Note|Dur:Whole|Pos:0x|Opts:Stem=None
+|Bar|Style:BrokenSingle
+|Text|Text:"hello"|Font:StaffItalic|Pos:-9|Justify:Center|Placement:AtNextNote
+|Flow|Style:Segno|Pos:10
+|TempoVariance|Style:Ritardando|Delay:2
+|TempoVariance|Style:Fermata
+|TempoVariance|Style:Breath Mark
+|DynamicVariance|Style:Crescendo|Pos:5
+|PerformanceStyle|Style:Legato|Pos:3
+|MPC|Style:Controller|Controller:7|Value:90|Pos:0
+|SustainPedal|Pos:-8|Status:Down
+|Note|Dur:Half|Pos:1
+|SustainPedal|Pos:-8|Status:Released
+|Instrument|Name:"Flute"|Patch:73|Bank:0|Pan:64|Vol:90|Trans:0
+|Note|Dur:Half|Pos:1
+|Clef|Type:Bass|OctaveShift:Octave Down
+|Key|Signature:Bb|Tonic:F
+|TimeSig|Signature:Common
+|Note|Dur:4th|Pos:0
+|Bar|Style:BrokenDouble
+|Note|Dur:Whole|Pos:2
+|Bar|Style:Transparent
+|Note|Dur:Whole|Pos:2
+|Flow|Style:DSalCoda|Pos:10|Justify:Right
+|Bar|Style:MasterRepeatClose|Repeat:2
+|Rest|Dur:Whole
+|Bar|Style:SectionClose
+|AddStaff|Name:"Drums"|Group:"Drums"
+|StaffProperties|EndingBar:Section Close|Visible:Y|BoundaryTop:8|BoundaryBottom:8|Lines:1|Color:Default
+|StaffProperties|Muted:Y|Volume:127|StereoPan:64|Device:0|Channel:10
+|StaffInstrument|Patch:0|Trans:0|DynVel:65,75,85,90,98,105,118,127
+|Clef|Type:Percussion
+|TimeSig|Signature:3/4
+|Note|Dur:4th|Pos:0x|Opts:Stem=Up,StemLength=0
+|Note|Dur:4th|Pos:2X|Opts:Stem=Up
+|Note|Dur:4th|Pos:3z
+|Bar|Style:MasterRepeatOpen
+|Rest|Dur:Whole,Dotted
+|Bar|Style:SectionClose
+|AddStaff|Name:"Alto"|Group:"Standard"
+|StaffProperties|EndingBar:Single|Visible:N|BoundaryTop:12|BoundaryBottom:12|Lines:5|Color:Default
+|StaffProperties|Muted:N|Volume:127|StereoPan:64|Device:0|Channel:5
+|StaffInstrument|Patch:40|Trans:-12|DynVel:10,23,36,49,62,75,88,101
+|Clef|Type:Alto
+|Key|Signature:C|Tonic:C
+|TimeSig|Signature:AllaBreve
+|Note|Dur:Half|Pos:0|Opts:Beam
+|Note|Dur:Half|Pos:1
+|Bar|Style:Single
+|Clef|Type:Tenor
+|Note|Dur:Whole|Pos:0
+|Bar|Style:SectionClose
+!NoteWorthyComposer-End

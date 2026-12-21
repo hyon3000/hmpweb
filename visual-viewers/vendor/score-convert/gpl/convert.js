@@ -54,7 +54,7 @@ export function neutralItems(src, fromExt) {
     if (kind === 'mxl') {
       if (!rd) rd = readerOfBytes(await collect(chunks, MXL_STREAM_LIMIT));
       const list = await listZip(rd);
-      if (list.some(e => /\.mscx$/i.test(e.name))) yield* parseMuseScore(await zipEntryChunks(rd, /\.mscx$/i));
+      if (list.some(e => /\.mscx$/i.test(e.name))) yield* parseMuseScore(await zipEntryChunks(rd, list.some(e => /^[^/]+\.mscx$/i.test(e.name)) ? /^[^/]+\.mscx$/i : /\.mscx$/i));
       else if (list.some(e => /(^|\/)score\.gpif$/i.test(e.name))) yield* parseGpif(await zipEntryChunks(rd, /(^|\/)score\.gpif$/i));
       else if (ext === 'musx' || list.some(e => /(^|\/)score\.dat$/i.test(e.name))) {
         // Finale .musx: the score is stored in a private encoded form that cannot be read here; a MusicXML copy inside the archive is used when present
@@ -77,11 +77,12 @@ export async function* convertLines(src, fromExt) {
   const staves = new Map(); // id -> staff record
   let info = { title: '', composer: '', lyricist: '', copyright: '' };
   const counts = new Map(); // id -> measures stored
-  let maxN = 0, tmax = 0;
+  let maxN = 0, tmax = 0; const warns = new Set();
   try {
     try {
       for await (const it of neutralItems(src, fromExt)) {
-        if (it.t === 'info') info = it;
+        if (it.t === 'warn') warns.add(it.msg);
+        else if (it.t === 'info') info = it;
         else if (it.t === 'staff') staves.set(it.id, it);
         else if (it.t === 'staffmeta') { const s = staves.get(it.id); if (s) { Object.assign(s, Object.fromEntries(Object.entries(it).filter(([k]) => k !== 't' && k !== 'id' && k !== 'x'))); if (it.x) s.x = Object.assign({}, s.x, it.x); }; }
         else if (it.t === 'm') {
@@ -96,6 +97,7 @@ export async function* convertLines(src, fromExt) {
     }
     if (!staves.size || !maxN) throw new ConvertError(BAD_FILE);
     const ids = [...staves.keys()].sort((a, b) => a - b);
+    if (warns.size) info = { ...info, x: { ...(info.x || {}), warnings: [...warns] } };
     for (const l of headerLines(info, ids.map(i => staves.get(i)), maxN)) yield l;
     const iters = ids.map(i => spill.read(i)[Symbol.asyncIterator]());
     for (let n = 0; n < maxN; n++) {

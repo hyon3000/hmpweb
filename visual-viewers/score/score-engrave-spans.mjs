@@ -1,8 +1,8 @@
 // Engraver mixin: ties, slurs (continued across system breaks), hairpins and the spanner kinds of FORMAT.md (ottava, hairpin, trill,
 // pedal, gliss, tremolo, bracket, volta, slurx, lyricx). Spanners are resolved once per block from events and the keyframe `sp` list. MIT.
-import { KINDS } from './score-model.mjs';
-import { GL } from './score-glyphs.mjs';
-import { wave } from './score-engrave-marks.mjs';
+import { KINDS } from './score-model.mjs?v=220';
+import { GL } from './score-glyphs.mjs?v=220';
+import { wave } from './score-engrave-marks.mjs?v=220';
 
 export const spansMixin = {
   // Resolve every spanner of a block. preps = prepared measures of the block (index k). Returns [{kind, st, e, a:{k,t}, z:{k,t}|null, contL, contR}].
@@ -11,11 +11,12 @@ export const spansMixin = {
     if (!preps.length) return spans;
     const first = preps[0].m;
     for (const o of first.sp || []) { const { st, v, ...e } = o; const sp = { kind: e.t, st, e: { k: 'o', ...e }, a: { k: 0, t: 0 }, len: o.len, contL: true, z: null }; spans.push(sp); if (o.len < 0) waiting.push(sp); }
-    preps.forEach((P, k) => P.m.v.forEach((sv, s) => sv.forEach(voice => {
+    preps.forEach((P, k) => P.m.v.forEach((sv, s) => sv.forEach((voice, vi) => {
       let t = 0;
-      for (const e of voice) {
+      for (let ii = 0; ii < voice.length; ii++) {
+        const e = voice[ii];
         if (e.k === 'o' && e.t === 'end') { for (let i = waiting.length - 1; i >= 0; i--) if (waiting[i].st === s && waiting[i].kind === e.of && !waiting[i].z) { waiting[i].z = { k, t }; waiting.splice(i, 1); break; } }
-        else if (e.k === 'o' && KINDS[e.t] && KINDS[e.t].span) { const sp = { kind: e.t, st: s, e, a: { k, t }, len: e.len === undefined ? 0 : e.len, contL: false, z: null }; spans.push(sp); if (sp.len < 0) waiting.push(sp); }
+        else if (e.k === 'o' && KINDS[e.t] && KINDS[e.t].span) { const sp = { kind: e.t, st: s, e, a: { k, t }, len: e.len === undefined ? 0 : e.len, contL: false, z: null, ref: [P.m.m, s, vi, ii] }; spans.push(sp); if (sp.len < 0) waiting.push(sp); }
         if (!(e.k === 'x' || e.k === 'o' || e.gr)) t += evT(e);
       }
     })));
@@ -70,6 +71,7 @@ export const spansMixin = {
         let x1;
         if (nx) { const q = nx.e.k === 'n' ? [nx.e.p] : nx.e.p, kk = q.indexOf(pstr[k]); x1 = kk < 0 ? x0 + 2.5 * sp : nx.headX(kk) - 0.2 * sp; if (x1 < x0 + sp) x1 = x0 + 2.5 * sp; }
         else x1 = L.total && t.m >= L.total - 1 ? Math.min(xEnd, x0 + 3 * sp) : Math.max(x0 + 2 * sp, xEnd - 0.3 * sp);
+        { const tl = e.nd && e.nd[k] && e.nd[k].tl !== undefined ? e.nd[k].tl : e.tl; if (tl) x1 = Math.max(x0 + sp, x1 + tl * sp); }   // optional tie length adjust (staff spaces), set from the notehead settings
         const h = Math.min(1.4 * sp, Math.max(0.7 * sp, (x1 - x0) * 0.12));
         this.arc(g, x0, y, x1, y, (up ? -1 : 1) * h, 0.16 * sp);
       }
@@ -179,7 +181,8 @@ export const spansMixin = {
         }
         case 'trill': {
           const ln = lane(lanes.a[s], x0, x1), y = top - 2.0 * sp - ln * 1.8 * sp; let xs = x0;
-          if (startsHere) { if (this.font) this.glyph(g, GL.trill, x0, y + 0.6 * sp, 0.9); else this.text(g, 'tr', x0, y, sp * 1.6, { style: 'italic bold' }); xs = x0 + 2.2 * sp; if (e.acc && this.font) this.glyph(g, GL[e.acc] || GL['#'], xs - 0.4 * sp, y - 1.0 * sp, 0.5); }
+          if (C.opts?.hits && spn.ref) (C.opts.hits.marks ||= []).push({ m: spn.ref[0], s, v: spn.ref[2], i: spn.ref[3], x: x0, w: Math.max(2 * sp, x1 - x0), y0: y - 1.2 * sp, y1: y + 1.2 * sp, key: spn.ref.join(':'), t: spn.a.t });
+          if (startsHere && !e.vib) { if (this.font) this.glyph(g, GL.trill, x0, y + 0.6 * sp, 0.9); else this.text(g, 'tr', x0, y, sp * 1.6, { style: 'italic bold' }); xs = x0 + 2.2 * sp; if (e.acc && this.font) this.glyph(g, GL[e.acc] || GL['#'], xs - 0.4 * sp, y - 1.0 * sp, 0.5); }
           if (x1 > xs + sp) wave(g, xs, y, x1, y, 0.28 * sp, 0.9 * sp);
           break;
         }
@@ -198,6 +201,8 @@ export const spansMixin = {
           const ya = ra ? ra.ys[ra.ys.length - 1] : top + 2 * sp, yz = rz ? rz.ys[0] : ya - 1.5 * sp;
           const xa = ra ? ra.xR + 0.4 * sp : x0, xz = rz ? rz.x - 0.4 * sp : x1;
           if (e.wavy) wave(g, xa, ya, xz, yz, 0.2 * sp, 0.9 * sp); else { g.beginPath(); g.moveTo(xa, ya); g.lineTo(xz, yz); g.stroke(); }
+          if (C.opts?.hits && spn.ref) (C.opts.hits.marks ||= []).push({ m: spn.ref[0], s, v: spn.ref[2], i: spn.ref[3], x: Math.min(xa, xz), w: Math.max(2 * sp, Math.abs(xz - xa)), y0: Math.min(ya, yz) - sp, y1: Math.max(ya, yz) + sp, key: spn.ref.join(':'), t: spn.a.t });
+          if (e.txt && startsHere) this.text(g, String(e.txt), (xa + xz) / 2 - sp, (ya + yz) / 2 - 0.6 * sp, sp * 1.1, { style: 'italic' });
           break;
         }
         case 'tremolo': {
