@@ -230,6 +230,7 @@ Copyright (c) 2025-2026 Edward Kim. License: MIT. Text: [visual-viewers/vendor/r
 
 ## Format documentation
 - HWP 5.x distribution documents (visual-viewers/password/hwp-dist.mjs): own code written from Hancom's public "한글 문서 파일 형식 – 배포용 문서" revision 1.2. No code vendored. Hancom asks products built from its HWP documents to state: "본 제품은 한글과컴퓨터의 한글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다."
+- HWP 5.x password files, ordinary security level (visual-viewers/password/hwp-pw.mjs, des.mjs): own code. The key derivation and the check values follow the published paper Yun & Lee (SeoulTech), "보안수준 보통으로 암호화된 한글 문서 파일 구조 5.0에 대한 hwp 파일 복호화 방안 연구", Journal of Digital Forensics 18(5), 2024. The exact bit-level steps were pinned against a real file whose password is known. The user types their own password; nothing is guessed. The DES cipher (des.mjs) is clean-room code from the public FIPS 46-3 tables, checked against known-answer vectors; no third-party code is included (no pyhwp or other GPL code).
 
 ## Build tools (not distributed)
 - Zig 0.17.1 (MIT, https://ziglang.org): downloaded by `make` into `native_glue/build/tools` to cross-compile the native apps; it is a build tool only and is not part of the repository or of the apps.

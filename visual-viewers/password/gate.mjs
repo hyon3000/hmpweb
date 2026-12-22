@@ -29,13 +29,14 @@ async function detect(file, ext, signal) {
   if (cfbMagic && LEG.has(ext)) { const m = await import('./legacy.mjs?v=2'), c = await m.inspectLegacy(file, signal); if (c) return { kind: 'legacy', m, c }; }
   if (cfbMagic && PPT.has(ext)) { const m = await import('./ppt.mjs?v=1'), c = await m.inspectPpt(file, signal); if (c) return { kind: 'ppt', m, c }; }
   if (zip && ODFX.has(ext)) { const m = await import('./odf.mjs?v=1'), c = await m.inspectOdf(file, signal); if (c) return c.distribution ? { kind: 'hwpxdist', c } : { kind: 'odf', m, c }; }
-  if (cfbMagic && ext === 'hwp') { const m = await import('./hwp-dist.mjs?v=1'), c = await m.inspectHwpDist(file, signal); if (c?.kind === 'dist') return { kind: 'hwpdist', m, c }; if (c?.kind === 'password') return { kind: 'hwppw', c }; }
+  if (cfbMagic && ext === 'hwp') { const m = await import('./hwp-dist.mjs?v=1'), c = await m.inspectHwpDist(file, signal); if (c?.kind === 'dist') return { kind: 'hwpdist', m, c }; if (c?.kind === 'password') return { kind: 'hwppw', m: await import('./hwp-pw.mjs?v=1'), c }; }
   if ((h[0] === 0x52 && h[1] === 0x61) || (h[0] === 0x37 && h[1] === 0x7a)) { const m = await import('./archive.mjs?v=1'), c = await m.inspectArchive(file, signal); if (c) return { kind: 'archive', m, c }; }
   if (zip && (ext === 'cbz' || ext === 'zip')) { const m = await import('./zip.mjs?v=1'), c = await m.inspectZip(file, signal); if (c) return { kind: 'zip', m, c }; }
   return null;
 }
 // Tries one password; returns the decrypted Blob, or null when the password is wrong.
 async function tryPassword(d, file, pw, progress, signal) {
+  if (d.kind === 'hwppw') { const k = await d.m.unlockHwpPw(d.c, pw); return k ? d.m.decryptHwpPw(file, d.c, k, { signal }) : null; }
   if (d.kind === 'ooxml') { const key = await d.m.deriveKey(d.c.info, pw, p => progress(p * 0.5)); if (!key) return null; return d.m.decryptPackage(file, d.c, key, { signal, onProgress: p => progress(0.5 + p / 2) }); }
   if (d.kind === 'legacy') { const u = await d.m.unlockLegacy(d.c, pw); return u ? d.m.decryptLegacy(file, d.c, u, { signal }) : null; }
   if (d.kind === 'ppt') { const l = await import('./legacy.mjs?v=2'), u = await l.unlockLegacy(d.c, pw); return u ? d.m.decryptPpt(file, d.c, u, { signal }) : null; }
@@ -52,7 +53,6 @@ export async function openWithPassword(mount, file, container, opts, ext) {
   const bye = () => { gone = true; container.querySelectorAll('[data-hmp-pw-note]').forEach(n => n.remove()); if (typeof cleanup === 'function') return cleanup(); };
   const attempt = async () => {
     container.querySelectorAll('[data-hmp-pw-note]').forEach(n => n.remove());
-    if (d.kind === 'hwppw') { note(container, MSG['hwp-password']); return; }
     if (d.kind === 'hwpxdist') { note(container, MSG['hwpx-dist']); return; }
     if (d.kind === 'hwpdist') { cleanup = await openDistribution(d, mount, file, container, opts); return; }
     if (d.error) { note(container, MSG[d.error] || MSG.corrupt); return; }

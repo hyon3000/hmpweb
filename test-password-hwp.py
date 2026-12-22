@@ -5,7 +5,7 @@ The user's Hancom samples are private: read from ~/Downloads, never copied into 
   1234.hwp (distribution, text 1234) -> opens WITHOUT a prompt, shows '1234' and the 'distribution' note; wrong password stays locked; 11111 unlocks
   1234.hwp unlocked, edited, Save As 'HWP (distribution document)' with a new password -> the saved file reopens WITHOUT a prompt, is locked,
     the new password (not the old one) unlocks it, copy / print flags read back as chosen, Print is disabled while locked (and not when the author allowed it)
-  123.hwp (HWP 5 password) and 1234.hwpx (HWPX distribution) -> friendly 'cannot be opened here' notes
+  1234.hwpx (HWPX distribution) -> friendly 'cannot be opened here' note   (123.hwp, the HWP 5 password file, is in test-password-hwp-open.py)
 Run: taskset -c 0-15 nice -n 10 python3.12 test-password-hwp.py [index_dev.html]   (HMP_SHOT_DIR = where screenshots go)"""
 import functools, http.server, os, pathlib, shutil, sys, tempfile, threading, time
 from selenium import webdriver
@@ -19,7 +19,7 @@ tmp = pathlib.Path(tempfile.mkdtemp(prefix='hmp-pwhwp-')); shot = pathlib.Path(o
 def check(n, ok, info=''):
     print(('PASS ' if ok else 'FAIL ') + n, info)
     if not ok: fails.append(n)
-need = [n for n in ('123.hwpx', '1234.hwp', '123.hwp', '1234.hwpx') if (dl / n).exists()]
+need = [n for n in ('123.hwpx', '1234.hwp', '1234.hwpx') if (dl / n).exists()]
 if not need: print('SKIP: no samples in ~/Downloads'); sys.exit(0)
 h = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(root)); h.log_message = lambda *a, **k: None
 srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), h); srv.handle_error = lambda *a: None; threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -99,8 +99,6 @@ try:
         if r:
             type_pw('11111'); r = dlg(); check('saved HWP: the OLD password does not unlock it', bool(r and "doesn't look right" in r['err']), r and r['err'])
             type_pw('22222'); check('saved HWP: the NEW password unlocks editing', has('Editing is unlocked'))
-    if '123.hwp' in need:
-        load('123.hwp'); check('123.hwp: friendly note for the unsupported HWP password format', has('own password method') and noprompt())
     if '1234.hwpx' in need:
         load('1234.hwpx'); check('1234.hwpx: friendly note for HWPX distribution document', has('distribution document (HWPX)') and noprompt())
 finally:

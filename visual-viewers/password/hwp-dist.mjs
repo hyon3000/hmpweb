@@ -42,7 +42,7 @@ export async function inspectHwpDist(file, signal) {
   const hb = await readAll(cfb, fh, 4096);
   if (String.fromCharCode(...hb.subarray(0, 17)) !== 'HWP Document File') return null;
   const flags = (hb[36] | (hb[37] << 8) | (hb[38] << 16) | (hb[39] << 24)) >>> 0;
-  if (flags & 2) return { kind: 'password', flags };            // HWP 5 password encryption: not publicly documented
+  if (flags & 2) return { kind: 'password', flags, cfb };       // HWP 5 password encryption: opened by hwp-pw.mjs
   if (!(flags & 4)) return null;
   if (flags & ((1 << 4) | (1 << 10))) throw new PwError('unsupported'); // DRM / certificate DRM
   const vt = await cfb.lookup(cfb.root, 'ViewText'), s0 = vt && await cfb.lookup(vt, 'Section0');
