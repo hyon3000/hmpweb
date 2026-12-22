@@ -64,7 +64,7 @@ export function mountPanel(dlg) {
 <div class="se-bar" id="se-stv" role="toolbar" aria-label="Staves and hidden objects"></div>
 <div class="se-bar se-tabs" role="tablist" aria-label="Palettes">${[['marks', 'Marks'], ['grace', 'Grace notes'], ['orn', 'Ornaments'], ['dyn', 'Loudness, tempo'], ['words', 'Words and symbols'], ['lines', 'Lines'], ['measure', 'Measure'], ['staff', 'Staff and voices'], ['controls', 'Controls'], ['edit', 'Quick edit'], ['tools', 'Edit tools']].map(([k, n]) => `<button role="tab" data-tab="${k}" aria-selected="false" aria-controls="se-pal">${n}</button>`).join('')}</div>
 <div class="se-bar se-pal" id="se-pal" hidden></div>
-<div class="se-main"><div class="se-wrap" id="se-wrap"><div class="se-band" id="se-band" hidden></div></div><input class="se-scroll" id="se-scroll" type="range" min="0" max="0" value="0" aria-label="Scroll through the score"><aside class="se-insp" id="se-insp" aria-label="Details of the selection"></aside></div>
+<div class="se-main"><div class="se-wrap" id="se-wrap"><div id="se-empty" style="position:absolute;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;background:inherit"></div><div class="se-band" id="se-band" hidden></div></div><input class="se-scroll" id="se-scroll" type="range" min="0" max="0" value="0" aria-label="Scroll through the score"><aside class="se-insp" id="se-insp" aria-label="Details of the selection"></aside></div>
 <div class="se-piano" id="se-piano" hidden></div>
 <div class="se-statusrow"><span class="se-mode" id="se-mode" title="What a click or a key does right now"></span><div class="se-status" id="se-status" role="status" aria-live="polite">Choose New to start a blank score, or Open score / Import MIDI to load one.</div><button type="button" id="se-cancel" hidden style="flex:none;margin:2px 6px">Cancel</button></div>
 <details class="se-help" id="se-help"><summary>Keyboard and mouse help</summary><div class="se-helpbody">
@@ -237,7 +237,9 @@ export function mountPanel(dlg) {
   // ------------------------------------------------------------ UI sync
   const KEEP_ENABLED = ['se-new', 'se-open', 'se-midi-in', 'se-close', 'se-export', 'se-play', 'se-pause', 'se-stop', 'se-standBtn', 'se-zoom', 'se-file', 'se-inspBtn'];
   function syncUi() {
-    const can = !!ed; for (const el of dlg.querySelectorAll('.se-bar button, .se-bar select, .se-bar input')) { if (KEEP_ENABLED.includes(el.id) || el.closest('.pn-bar')) continue; el.disabled = !can; }
+    const can = !!ed;
+    { const em = $('se-empty'); if (em) { if (!em.firstChild && globalThis.HmpEmptyState) em.append(globalThis.HmpEmptyState.make({ hint: 'No score is open yet. Choose New for a blank score, or open or import one.', accept: $('se-file').accept, onFiles: f => void openFile(f[0]), onOpen: () => $('se-open').click() })); em.hidden = can; } }
+    for (const el of dlg.querySelectorAll('.se-bar button, .se-bar select, .se-bar input')) { if (KEEP_ENABLED.includes(el.id) || el.closest('.pn-bar')) continue; el.disabled = !can; }
     if (!can) { armed = false; restMode = false; paintArm(); $('se-save').disabled = true; paintMode(); return; }
     $('se-del').disabled = !ed.sel.size; $('se-props').disabled = ed.sel.size !== 1; $('se-undo').disabled = !ed.undoS.length; $('se-redo').disabled = !ed.redoS.length; $('se-save').disabled = false;
     for (const b of dlg.querySelectorAll('[data-dur]')) b.classList.toggle('on', +b.dataset.dur === ed.input.d); paintArm();

@@ -2618,6 +2618,8 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       }
     }
 
+    { const empty = globalThis.HmpEmptyState?.make({ hint: 'Nothing on the timeline yet. Add a video, sound or picture to begin editing.', accept: $('ed-files').accept, onFiles: files => void addFiles(files), onOpen: () => $('ed-files').click() });
+      if (empty) $('ed-empty').replaceChildren(empty); else $('ed-empty').textContent = 'Add a file to begin editing.'; }
     $('ed-files').onchange = event => {
       const files = [...event.target.files];
       event.target.value = '';
