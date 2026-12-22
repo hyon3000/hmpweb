@@ -6,7 +6,7 @@
 //   This format has NO seed and no per-stream header (unlike distribution documents): the only secret is the 8-byte key from the password.
 // Same password as the source file: a stream whose content is unchanged keeps the source's own encrypted bytes (byte for byte).
 import { desEcbEncrypt, desEcbDecrypt } from './des.mjs';
-import { deriveKey, unlockHwpPw } from './hwp-pw.mjs';
+import { deriveKey, unlockHwpPw } from './hwp-pw.mjs?v=396343c7';
 import { inspectHwpDist } from './hwp-dist.mjs?v=7e40106d';
 import { openCfb } from '../office-region/cfb-range.mjs?v=2bd701e9';
 import { inflate, deflate } from '../office-region/flate.mjs?v=7806cbf2';
