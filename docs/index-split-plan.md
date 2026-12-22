@@ -85,3 +85,15 @@ inline-script `node --check`, worker `node --check`, `test-module-query.cjs`, `t
 `tools/ci/run-tests.mjs check` + `node`, browser tests (prod-compat, shared-modules, editor-ui, doc-find, ebook epub,
 notepad), `test-dense-stems.cjs`, `test-midi-seek-index.cjs`, MIDI playback smoke with the sheet view,
 page-load time and sheet-worker prepare time before/after.
+
+## 4. Done so far (branch worktree-agent-abf3f65d7a5989277)
+- Stage 1: `workers/*.js` (11 files, byte-identical to the former strings, verified against the old commit); `makeWorker()`
+  and `pageWorkerSource` use `hmpWorkerSource(name)` = `importScripts(<absolute workers/x.js?v=N URL>)`. Version numbers live in
+  `HMP_WORKER_VERSION` (one per file; bump the number when a worker file changes). `test-worker-files.cjs` checks files, versions, syntax
+  and the rhythm-revision guard. `midi-load-worker.js` has no caller (kept as it was).
+- Stage 2: modules without closure variables moved to `modules/*.js` (`singing`, `player`, `synth`, `render-core`, `hmp-rules`, `metadata`);
+  the bundle keeps `"./x.js":globalThis.__hmpModules["./x.js"]`; `test-app-modules.cjs` checks them. To move another module, run the
+  free-variable check (a module may only use its own names and page globals; `embeddedFetch`, `makeWorker`, `hmpPrepared`, `hmp*` helpers of the closure
+  block a move until they become shared modules). Not moved on purpose: `sheet-view`, `score-*`, `sheet-zoom` (score area owned by another task).
+- index_dev.html: 13,775 -> 11,941 lines, 1.74 MB -> 1.02 MB.
+- Not done: CSS, the PSD block, the menu helper block; the remaining 1.0 MB bundle still holds `app.js` (5.2k lines, closure-bound).
