@@ -4,10 +4,9 @@
 const fs = require('fs'), path = require('path');
 const file = process.argv[2] || path.join(__dirname, 'index_dev.html'), src = fs.readFileSync(file, 'utf8');
 let bad = 0; const check = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) bad++; };
-const lines = src.split('\n'), wi = lines.findIndex(l => l.startsWith('const workerSources='));
-const worker = lines[wi], main = lines.filter((_, i) => i !== wi).join('\n');
-// 1. No dense shortcut may remain in the note path (both the module copy and the escaped worker copy).
-for (const [name, text, nl] of [['main copy', main, '\n'], ['worker copy', worker, '\\n']]) {
+const worker = fs.readFileSync(path.join(__dirname, 'workers', 'sheet-worker.js'), 'utf8'), main = src;
+// 1. No dense shortcut may remain in the note path (both the module copy in the page and the worker file workers/sheet-worker.js).
+for (const [name, text, nl] of [['main copy', main, '\n'], ['worker copy', worker, '\n']]) {
   check(!text.includes('if(m.dense){' + nl), name + ': no dense-only drawing branch');
   check(!text.includes('if(dense){const r=[];const base=i*128;'), name + ': no dense-only row builder (rows come from segs())');
   check(!text.includes('m.dense ? null : scoreMeasureStems'), name + ': stem voices/beams are built for dense bars too');

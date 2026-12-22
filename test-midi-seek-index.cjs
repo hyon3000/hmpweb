@@ -1,14 +1,11 @@
-// Seek index (checkpoints) for very large MIDI files. Runs the REAL worker code extracted from index_dev.html (large-midi-worker.js):
+// Seek index (checkpoints) for very large MIDI files. Runs the REAL worker code loaded from workers/large-midi-worker.js:
 //  1. cursor resume: events read from a checkpoint equal the tail of a full read (any rate / speed / channel mask)
 //  2. tracker state: state saved at a checkpoint -> synthetic events -> fresh tracker == state of the full replay
 //  3. render: PCM rendered after restoring from a checkpoint equals PCM rendered after replaying every earlier event
 // Run: node test-midi-seek-index.cjs [seed-count]
 const fs = require('node:fs'), path = require('node:path'), assert = require('node:assert');
 const html = path.join(__dirname, process.env.HMP_HTML || 'index_dev.html');
-function workerSources() {
-  const line = fs.readFileSync(html, 'utf8').split('\n').find(l => l.startsWith('const workerSources='));
-  return (0, eval)('(' + line.slice(line.indexOf('=') + 1).replace(/;\s*$/, '') + ')');
-}
+function workerSources() { return { 'large-midi-worker.js': fs.readFileSync(path.join(__dirname, 'workers', 'large-midi-worker.js'), 'utf8') }; }
 function embeddedWasm() {
   const line = fs.readFileSync(html, 'utf8').split('\n').find(l => l.includes('"wasm/core.wasm":"'));
   const m = line.match(/"wasm\/core\.wasm":"([^"]+)"/); return Uint8Array.from(Buffer.from(m[1], 'base64'));
