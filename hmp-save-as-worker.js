@@ -8,6 +8,7 @@ importScripts('./hmp-media-save-fx.js');
 importScripts('./hmp-v120-stretch.js');
 importScripts('./hmp-video-fx.js');
 importScripts('./hmp-convert-av.js');
+importScripts('./hmp-two-core.js');
 
 // This worker owns the verified Emscripten core. Its host resize routine calls
 // Memory.grow, so reject growth before the dedicated FFmpeg heap exceeds 512 MiB.
@@ -135,31 +136,77 @@ async function encode({ file, kind, ext, core, target, effects, reverseTargets, 
             }
         }finally{ff.reset();}
     }
-    async function rawStage(handle,path,args,unit){
+    // Second core (the extra decoder), used only when the main core cannot decode the picture: see hmp-two-core.js.
+    let split=null,ff2=null,FS2=null;const logger2=[];
+    function run2(method,args,track=true){
+        logger2.length=0;if(track)diskError=null;
+        try{ff2[method](...args);if(track&&diskError)throw diskError;
+            if(ff2.ret!==0)throw Error('FFmpeg(extra) '+method+' exit '+ff2.ret+': '+logger2.join('\n'));
+        }finally{ff2.reset();}
+    }
+    const sizeIn=(F,p)=>F.analyzePath(p).exists?F.stat(p).size:0;
+    // Decide whether the picture must be decoded by the extra core. Returns null (normal path) or the split description.
+    async function trySplit(meta0,video0){
+        if(kind!=='video')return null;
+        if(HMPTwoCore.canDecode(a=>run('exec',a),p=>sizeIn(FS,p),p=>FS.unlink(p),input))return null;
+        let meta=meta0,video=video0;
+        try{
+            if(!meta){run('ffprobe',['-v','error','-show_entries','format=duration:stream=index,codec_name,start_time,codec_type,channels,sample_rate,width,height,avg_frame_rate,r_frame_rate,duration,sample_aspect_ratio:stream_disposition=attached_pic:stream_side_data=rotation:stream_tags=rotate','-of','json','-o','/probe.json',input],true);
+                meta=JSON.parse(FS.readFile('/probe.json',{encoding:'utf8'}));FS.unlink('/probe.json');}
+            video=video||meta.streams.find(s=>s.codec_type==='video'&&!s.disposition?.attached_pic);
+            if(!video)return null;
+            const audio=meta.streams.find(s=>s.codec_type==='audio');
+            let packets=0;
+            if(!(Number(video.duration)>0)){
+                run('ffprobe',['-v','error','-count_packets','-select_streams','v:'+0,'-show_entries','stream=nb_read_packets','-of','json','-o','/probe.json',input],true);
+                packets=Number(JSON.parse(FS.readFile('/probe.json',{encoding:'utf8'})).streams?.[0]?.nb_read_packets)||0;FS.unlink('/probe.json');}
+            if(!(HMPTwoCore.rate(video.avg_frame_rate)>0)&&HMPTwoCore.rate(video.r_frame_rate)>0)video.avg_frame_rate=video.r_frame_rate;
+            const g=HMPTwoCore.geometry(video,meta,packets);
+            const extra=await requestExtraCore();if(!extra)return null;
+            self.postMessage({stage:'Loading the extra video decoder…'});
+            ff2=await loadCore(extra);if(ff2.HEAPU8.byteLength>HEAP_LIMIT)throw Error('FFmpeg initial WASM heap exceeds the 512 MiB budget.');
+            FS2=ff2.FS;ff2.setLogger(({message})=>{logger2.push(message);if(logger2.length>8)logger2.shift();});
+            FS2.mkdir('/input');FS2.mount(FS2.filesystems.WORKERFS,{blobs:[{name:source,data:file}]},'/input');
+            if(!HMPTwoCore.canDecode(a=>run2('exec',a,false),p=>sizeIn(FS2,p),p=>FS2.unlink(p),input)){ff2=null;return null;}
+            const src=HMPTwoCore.frameSource({g,input,streamIndex:video.index,
+                decode:(args,p,expected)=>{run2('exec',args,false);if(sizeIn(FS2,p)!==expected)throw Error('The decoder returned an incomplete picture.');},
+                readWin:(p,buf,pos)=>{const st=FS2.open(p,'r');try{return FS2.read(st,buf,0,buf.length,pos);}finally{FS2.close(st);}},
+                dropWin:p=>{try{FS2.unlink(p);}catch{}}});
+            attachDiskFile(FS,'/pipe.yuv',src,error=>{diskError??=error;});
+            const delta=Number(audio?.start_time)-Number(video.start_time);
+            const pipeIn=['-f','rawvideo','-pixel_format','yuv420p','-video_size',g.w+'x'+g.h,'-framerate',g.fpsText,'-i','/pipe.yuv'];
+            const audioIn=audio?[...(Number.isFinite(delta)&&Math.abs(delta)>0.001?['-itsoffset',String(delta)]:[]),'-i',input]:[];
+            return {g,video,audio,src,inputs:[...pipeIn,...audioIn],pipeIn,audioIn,codec:String(video.codec_name||'video').toUpperCase()};
+        }catch(e){if(e&&e.name==='AbortError')throw e;ff2=null;return null;}
+    }
+    async function rawStage(handle,path,args,unit,viaExtra=false){
         if(!handle?.createSyncAccessHandle)throw Error('Reverse export requires an OPFS scratch file');
         const raw=await handle.createSyncAccessHandle();temps.push(raw);raw.truncate(0);
-        attachDiskFile(FS,path,raw,error=>{diskError??=error;});
-        run('exec',[...common,...args,path]);raw.flush();
+        const F=viaExtra?FS2:FS;
+        attachDiskFile(F,path,raw,error=>{diskError??=error;});
+        (viaExtra?run2:run)('exec',[...common,...args,path]);raw.flush();
         const size=raw.getSize();if(!size||size%unit)throw Error('Incomplete reverse media stage');
-        FS.unlink(path);attachDiskFile(FS,path,HMPMediaSaveFx.reverseAccess(raw,unit),error=>{diskError??=error;});
+        F.unlink(path);attachDiskFile(FS,path,HMPMediaSaveFx.reverseAccess(raw,unit),error=>{diskError??=error;});
         return size/unit;
     }
     try {
         let inputs=['-i',input], mapping=maps[kind], timing=[], audioFilters=[],videoFilters=[],reverseDuration=null;
         if(effects){
             const speed=Number(effects.speed);if(!Number.isFinite(speed)||speed===0||Math.abs(speed)>5)throw Error('Invalid or zero export speed');
-            run('ffprobe',['-v','error','-show_entries','format=duration:stream=index,codec_type,channels,sample_rate,width,height,avg_frame_rate,r_frame_rate,duration,sample_aspect_ratio:stream_disposition=attached_pic:stream_side_data=rotation:stream_tags=rotate','-of','json','-o','/probe.json',input],true);
+            run('ffprobe',['-v','error','-show_entries','format=duration:stream=index,codec_name,start_time,codec_type,channels,sample_rate,width,height,avg_frame_rate,r_frame_rate,duration,sample_aspect_ratio:stream_disposition=attached_pic:stream_side_data=rotation:stream_tags=rotate','-of','json','-o','/probe.json',input],true);
             const meta=JSON.parse(FS.readFile('/probe.json',{encoding:'utf8'}));FS.unlink('/probe.json');
             const audios=meta.streams.filter(s=>s.codec_type==='audio'),audio=Number.isInteger(effects.audioStreamIndex)?audios.find(s=>s.index===effects.audioStreamIndex):audios[0];
             const video=kind==='video'?meta.streams.find(s=>s.codec_type==='video'&&!s.disposition?.attached_pic):null;
             if(video){const ok=r=>{const q=String(r||'').split('/').map(Number);return q[0]/(q[1]??1)>0;};if(!ok(video.avg_frame_rate)&&ok(video.r_frame_rate))video.avg_frame_rate=video.r_frame_rate;}// IVF / raw streams report avg_frame_rate 0/0: use the container's base rate (same fallback as hmp-video-sync-dev2.js)
             if((kind==='audio'&&!audio)||(kind==='video'&&!video)||(Number.isInteger(effects.audioStreamIndex)&&!audio))throw Error('Requested media stream is unavailable');
+            if(video)split=await trySplit(meta,video);
             const rate=Number(audio?.sample_rate),channels=Number(audio?.channels);
             const knownDuration=(...values)=>values.map(Number).find(v=>Number.isFinite(v)&&v>0);
             if(audio&&channels>2){if(ext==='mp3')throw Error('MP3 supports at most two channels; choose WAV or a compatible multichannel codec');const ac=codec.indexOf('-ac');if(ac>=0)codec.splice(ac,2);}
             if(audio){if(!Number.isInteger(rate)||rate<1||!Number.isInteger(channels)||channels<1||channels>64)throw Error('Invalid audio stream geometry');audioFilters=HMPMediaSaveFx.audio(effects,rate,channels);}
             if(video){videoFilters=HMPMediaSaveFx.video(effects);timing=['-vsync','passthrough','-enc_time_base',ext==='avi'?'1:60000':'1:1000000'];}
-            mapping=[...(video?['-map','0:'+video.index]:['-vn']),...(audio?['-map','0:'+audio.index]:['-an'])];
+            mapping=[...(video?['-map',split?'0:0':'0:'+video.index]:['-vn']),...(audio?['-map',(split?'1:':'0:')+audio.index]:['-an'])];
+            if(split)inputs=split.inputs;
             // ---- Time graphs (automation curves): every graph parameter follows its curve over the source time ----
             let curvePlan=null;
             {
@@ -226,7 +273,7 @@ async function encode({ file, kind, ext, core, target, effects, reverseTargets, 
                         const rot=Number(video.side_data_list?.find(x=>x.rotation!==undefined)?.rotation??video.tags?.rotate??0),swap=Math.abs(rot%180)===90;
                         let w=Number(swap?video.height:video.width),h=Number(swap?video.width:video.height);
                         if(!(w>=2&&h>=2))throw Error('Unknown video size');
-                        const vSpec=rev?'0:v:0':'0:'+video.index;
+                        const vSpec=rev?'0:v:0':split?'0:0':'0:'+video.index;
                         if(rev){
                             // Reverse: decode once to a disk-backed raw stage (never in memory), read back newest frame first.
                             if(rot%90!==0)throw Error('Reverse export requires orthogonal source rotation metadata');
@@ -235,7 +282,7 @@ async function encode({ file, kind, ext, core, target, effects, reverseTargets, 
                             if(!Number.isFinite(fps)||fps<=0||fps>1000||!Number.isFinite(seconds)||seconds<=0||w*h*1.5>32*1048576)throw Error('Reverse video requires known duration and a frame within the 32 MiB raw decode budget');
                             const count=Math.max(1,Math.ceil(seconds*fps-1e-8)),fpsText=String(video.avg_frame_rate);if(!/^\d+(?:\/\d+)?$/.test(fpsText))throw Error('Invalid source frame rate');
                             self.postMessage({stage:'Decoding video to a disk-backed reverse stage (source cadence)…'});
-                            const frames=await rawStage(reverseTargets?.video,'/reverse-video.yuv',['-i',input,'-map','0:'+video.index,'-an','-sn','-dn','-vf',`fps=${fpsText}:start_time=0,tpad=stop_mode=clone:stop_duration=${seconds},pad=${w}:${h}:0:0`,'-frames:v',String(count),'-pix_fmt','yuv420p','-c:v','rawvideo','-threads','1','-f','rawvideo'],w*h*1.5);
+                            const frames=await rawStage(reverseTargets?.video,'/reverse-video.yuv',['-i',input,'-map','0:'+video.index,'-an','-sn','-dn','-vf',`fps=${fpsText}:start_time=0,tpad=stop_mode=clone:stop_duration=${seconds},pad=${w}:${h}:0:0`,'-frames:v',String(count),'-pix_fmt','yuv420p','-c:v','rawvideo','-threads','1','-f','rawvideo'],w*h*1.5,!!split);
                             if(frames!==count)throw Error('Reverse video frame count mismatch');
                             vIn=['-f','rawvideo','-pixel_format','yuv420p','-video_size',w+'x'+h,'-framerate',fpsText,'-i','/reverse-video.yuv'];
                         }
@@ -261,11 +308,11 @@ async function encode({ file, kind, ext, core, target, effects, reverseTargets, 
                         timing=['-vsync','passthrough','-enc_time_base',ext==='avi'?'1:60000':'1:1000000','-t',String(total)];
                     }else timing=['-t',String(total)];
                     // ---- inputs and the final sound graph ----
-                    inputs=video?(rev?vIn:['-i',input]):[];
+                    inputs=video?(rev?vIn:split?[...split.pipeIn]:['-i',input]):[];
                     let aSpec=null;
                     if(audio){
                         if(aFile){inputs.push('-f','f32le','-ar',String(rate),'-ac',String(channels),'-i',aFile);aSpec=(video?1:0)+':a:0';}
-                        else if(video)aSpec='0:'+audio.index;
+                        else if(video){if(split&&!rev){inputs.push(...split.audioIn);aSpec='1:'+audio.index;}else aSpec='0:'+audio.index;}
                         else{inputs.push('-i',input);aSpec='0:'+audio.index;}
                     }
                     let audioMap=['-an'];audioFilters=[];
@@ -306,7 +353,7 @@ async function encode({ file, kind, ext, core, target, effects, reverseTargets, 
                     const count=Math.max(1,Math.ceil(seconds*fps-1e-8));if(!Number.isSafeInteger(count))throw Error('Reverse frame count overflow');
                     const fpsText=String(video.avg_frame_rate);if(!/^\d+(?:\/\d+)?$/.test(fpsText))throw Error('Invalid source frame rate');
                     self.postMessage({stage:'Decoding video to a disk-backed reverse stage (source cadence)…'});
-                    const frames=await rawStage(reverseTargets?.video,'/reverse-video.yuv',['-i',input,'-map','0:'+video.index,'-an','-sn','-dn','-vf',`fps=${fpsText}:start_time=0,tpad=stop_mode=clone:stop_duration=${seconds},pad=${w}:${h}:0:0`,'-frames:v',String(count),'-pix_fmt','yuv420p','-c:v','rawvideo','-threads','1','-f','rawvideo'],w*h*1.5);
+                    const frames=await rawStage(reverseTargets?.video,'/reverse-video.yuv',['-i',input,'-map','0:'+video.index,'-an','-sn','-dn','-vf',`fps=${fpsText}:start_time=0,tpad=stop_mode=clone:stop_duration=${seconds},pad=${w}:${h}:0:0`,'-frames:v',String(count),'-pix_fmt','yuv420p','-c:v','rawvideo','-threads','1','-f','rawvideo'],w*h*1.5,!!split);
                     if(frames!==count)throw Error('Reverse video frame count mismatch');duration=reverseDuration=frames/fps;
                     inputs.push('-f','rawvideo','-pixel_format','yuv420p','-video_size',w+'x'+h,'-framerate',fpsText,'-i','/reverse-video.yuv');mapping.push('-map',(index++)+':v:0');
                     const sar=String(video.sample_aspect_ratio||'1:1').split(':').map(Number);if(sar.length===2&&sar.every(n=>Number.isSafeInteger(n)&&n>0)&&sar[0]!==sar[1])videoFilters.unshift('setsar='+(swap?sar[1]+'/'+sar[0]:sar[0]+'/'+sar[1]));
@@ -337,11 +384,15 @@ async function encode({ file, kind, ext, core, target, effects, reverseTargets, 
             if(audio&&channels===1&&codec.some((v,i)=>v==='-ac'&&codec[i+1]==='2'))audioFilters.push('pan=stereo|c0=c0|c1=c0');
             if(audioFilters.length)mapping.push('-af',audioFilters.join(','));
         }
+        if(kind==='video'&&!effects&&(split=await trySplit(null,null))){
+            const a=split.audio;inputs=split.inputs;
+            mapping=['-map','0:0',...(a?['-map','1:'+a.index]:[]),'-vf','pad=ceil(iw/2)*2:ceil(ih/2)*2','-pix_fmt','yuv420p'];
+        }
         if (disk) {
             access = await target.createSyncAccessHandle();access.truncate(0);
             attachDiskFile(FS, output, access, error => { diskError ??= error; });
         }
-        self.postMessage({ stage: 'Converting to .' + ext + ' (saved to disk as it goes)…' });
+        self.postMessage({ stage: split ? 'Decoding ' + split.codec + ' and encoding ' + ext.toUpperCase() + ' (saved to disk as it goes)…' : 'Converting to .' + ext + ' (saved to disk as it goes)…' });
         ff.setProgress(({ progress }) => { if (Number.isFinite(progress) && progress >= 0 && progress <= 1) self.postMessage({ progress }); });
         // The editor's export dialog can ask for a video bitrate: the x264 quality factor is then replaced by a target bitrate.
         { const kb = Math.round(Number(videoKbps)); const at = codec.indexOf('-crf'); if (kind === 'video' && kb >= 100 && kb <= 200000 && codec.includes('libx264') && at >= 0) codec.splice(at, 2, '-b:v', kb + 'k', '-maxrate', Math.round(kb * 1.25) + 'k', '-bufsize', kb * 2 + 'k'); }
@@ -356,10 +407,21 @@ async function encode({ file, kind, ext, core, target, effects, reverseTargets, 
             self.postMessage({ data: bytes.buffer, type }, [bytes.buffer]);
         }
     } finally {
-        access?.close();for(const raw of temps)try{raw.close();}catch{}
+        split?.src.close();access?.close();for(const raw of temps)try{raw.close();}catch{}
     }
 }
 
+// The page answers needExtraCore with {extraAck} at once and {extraCore} (verified blobs, or null) when the extra decoder is loaded.
+let extraWaiter = null;
+function requestExtraCore() {
+    return new Promise(res => {
+        extraWaiter = { res, ack: false };
+        self.postMessage({ needExtraCore: true });
+        setTimeout(() => { if (extraWaiter && !extraWaiter.ack) { extraWaiter = null; res(null); } }, 4000); // a page that does not know this request
+    });
+}
 self.onmessage = ({ data }) => {
+    if (data && data.extraAck) { if (extraWaiter) extraWaiter.ack = true; return; }
+    if (data && 'extraCore' in data) { const w = extraWaiter; extraWaiter = null; w?.res(data.extraCore || null); return; }
     encode(data).catch(error => self.postMessage({ error: HMPConvertAV.friendly(String(error?.message || error)) }));
 };

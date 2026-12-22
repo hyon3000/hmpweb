@@ -43,7 +43,7 @@ JS = """const cb=arguments[arguments.length-1];const [url,corePath,b64]=argument
  const target=await mk('out.mp4'),reverseTargets={video:await mk('v.yuv'),audio:await mk('a.f32')};
  const effects={speed:-1,pitch:0,gain:1,balance:0,chorus:0,reverb:0,noise:0,compressor:false,eq:[],color:{},rotation:0,scaleX:100,scaleY:100,curves:{},curveBase:{}};
  const w=new Worker('hmp-save-as-worker.js');const stages=[];
- const res=await new Promise(res=>{w.onmessage=({data})=>{if(data.error)res({error:data.error,stages});else if(data.data||data.size)res({size:data.size||data.data.byteLength,stages});else if(data.stage)stages.push(data.stage)};w.onerror=e=>res({error:'worker error '+e.message,stages});
+ const res=await new Promise(res=>{w.onmessage=({data})=>{if(data.needExtraCore){w.postMessage({extraAck:true});(async()=>w.postMessage({extraCore:{js:await get('/ffmpeg/ffmpeg-core-extra.js'),wasm:await get('/__wasm/extra')}}))();stages.push('needExtraCore');return}if(data.error)res({error:data.error,stages});else if(data.data||data.size)res({size:data.size||data.data.byteLength,stages});else if(data.stage)stages.push(data.stage)};w.onerror=e=>res({error:'worker error '+e.message,stages});
    w.postMessage({file,kind:'video',ext:'mp4',core,target,effects,reverseTargets,videoKbps:0})});
  w.terminate();cb(res)})().catch(e=>cb({error:'page: '+e.message}))"""
 try:
@@ -58,7 +58,9 @@ try:
         print(name, 'core ->', r, flush=True)
         check(f'{name} core: no "Invalid source frame rate" for AV1 IVF reverse', 'frame rate' not in str(r.get('error', '')).lower(), r)
         if name == 'extra': check('extra core: the reverse decode stage ran (past the frame-rate check)', any('Converting' in x for x in r.get('stages', [])), r.get('stages'))
-        if name == 'main': print('  (a decode/encode error from the core itself is reported above; only the frame-rate error fails this test)')
+        if name == 'main':
+            # two-core pipeline: the extra core decodes the AV1 reverse stage, the main core encodes the H.264 MP4
+            check('main core: AV1 reverse export finishes through the two-core pipeline', bool(r.get('size')) and 'needExtraCore' in r.get('stages', []), r)
 finally:
     d.quit(); srv.shutdown(); shutil.rmtree(prof, ignore_errors=True); shutil.rmtree(tmp, ignore_errors=True)
 print('FAILED:', fails) if fails else print('ALL PASSED'); sys.exit(1 if fails else 0)

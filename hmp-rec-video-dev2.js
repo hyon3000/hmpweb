@@ -131,7 +131,7 @@
     let completed = false;
     try {
       const meta = await new Promise((resolve, reject) => {
-        worker.onmessage = ({ data }) => data.error ? reject(Error(data.error)) : data.size ? resolve(data) : data.stage && say(data.stage);
+        worker.onmessage = ({ data }) => data.needExtraCore ? (worker.postMessage({ extraAck: true }), (globalThis.hmpBundledExtraCore ? globalThis.hmpBundledExtraCore() : Promise.reject()).then(c => worker.postMessage({ extraCore: c }), () => worker.postMessage({ extraCore: null }))) : data.error ? reject(Error(data.error)) : data.size ? resolve(data) : data.stage && say(data.stage);
         worker.onerror = e => reject(Error(e.message || 'MP4 encoder failed.'));
         worker.postMessage({ file, kind: 'video', ext: 'mp4', core, target });
       });

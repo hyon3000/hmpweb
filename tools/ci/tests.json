@@ -336,6 +336,11 @@
    "skip": "needs the FFmpeg .wasm files and ffmpeg+libaom, which are not in the repository (the test skips itself with a note when missing); run locally"
   },
   {
+   "file": "test-av1-to-mp4.py",
+   "kind": "selenium",
+   "skip": "needs the FFmpeg .wasm files and ffmpeg+libaom, which are not in the repository (wasm cores not in repo; the test skips itself with a note when missing); run locally"
+  },
+  {
    "file": "test-av1-ivf.py",
    "kind": "selenium",
    "skip": "needs the FFmpeg .wasm files and ffmpeg+libaom, which are not in the repository (the test skips itself with a note when missing); run locally"
