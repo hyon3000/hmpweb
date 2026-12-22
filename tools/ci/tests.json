@@ -326,6 +326,11 @@
    "kind": "selenium"
   },
   {
+   "file": "test-save-av1-ivf-reverse.py",
+   "kind": "selenium",
+   "skip": "needs the FFmpeg .wasm files and ffmpeg+libaom, which are not in the repository (the test skips itself with a note when missing); run locally"
+  },
+  {
    "file": "test-av1-ivf.py",
    "kind": "selenium",
    "skip": "needs the FFmpeg .wasm files and ffmpeg+libaom, which are not in the repository (the test skips itself with a note when missing); run locally"
