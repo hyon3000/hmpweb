@@ -77,6 +77,44 @@ def run(name, path, prep, reverse):
     # left drag into the beginning of the clip must clamp, never move the start past the end
     drag('left', 'max'); s2 = state()
     check(s2[2] - s2[1] >= 0.005, name + ': left drag past the clip end keeps a positive length (%s)' % s2)
+def sp():  # (length, stretch %) of the selected clip from the inspector
+    return d.execute_script("const g=i=>+document.getElementById(i).value;return [g('ed-length'),g('ed-stretch')]")
+def stretch_drag(dx, mod, shot=None):
+    el = target('right'); K = webdriver.Keys
+    a = ActionChains(d).move_to_element(el)
+    if mod: a = a.key_down(mod)
+    a = a.click_and_hold().move_by_offset(dx, 0); a.perform(); time.sleep(.4)
+    tip = d.execute_script("const t=document.querySelector('.ed-drag-tip');return t?t.textContent:null")
+    if shot and OUT: d.save_screenshot(os.path.join(OUT, shot))
+    b = ActionChains(d).release()
+    if mod: b = b.key_up(mod)
+    b.perform(); time.sleep(.4)
+    return tip
+def stretch_tests(name):
+    K = webdriver.Keys
+    l0, s0 = sp(); st0 = state()
+    tip = stretch_drag(-60, None); l1, s1 = sp()
+    check(l1 < l0 - 0.1 and close(s1, s0, 0.5) and (tip or '').startswith('End '), name + ': plain right drag trims (length %.2f -> %.2f, stretch %.1f%% -> %.1f%%, bubble %r)' % (l0, l1, s0, s1, tip))
+    d.find_element(By.ID, 'ed-undo').click(); time.sleep(.4); l0, s0 = sp()
+    check(close(l0, sp()[0]) and l0 > l1 + 0.1, name + ': undo restores the trimmed length (%.2f)' % l0)
+    tip = stretch_drag(80, K.CONTROL, 'stretch-%s.png' % name); l1, s1 = sp(); st1 = state()
+    check(abs(l1 - l0) > 0.1, name + ': Ctrl+right drag changes the length (%.2f -> %.2f)' % (l0, l1))
+    sp_old, sp_new = 100 / s0, 100 / s1
+    check(abs(sp_new - sp_old * l0 / l1) / (sp_old * l0 / l1) < 0.01, name + ': speed = old*oldLen/newLen within 1%% (%.3f vs %.3f)' % (sp_new, sp_old * l0 / l1))
+    check(close(st1[1], st0[1]) and close(st1[2], st0[2]), name + ': stretch keeps the source range (%s -> %s)' % (st0, st1))
+    check(tip and ' s \u00b7 ' in tip and tip.endswith('\u00d7'), name + ': bubble shows length and speed during the drag (%r)' % tip)
+    d.find_element(By.ID, 'ed-undo').click(); time.sleep(.4); l2, s2 = sp()
+    check(close(l2, l0) and close(s2, s0, 0.01), name + ': one Ctrl+Z restores length and speed (%.2f, %.1f%%)' % (l2, s2))
+    tip = stretch_drag(-int(target('right').rect['x']) + 6, K.CONTROL); l3, s3 = sp()
+    check(s3 >= 19.9 and 'limit' in (tip or ''), name + ': stretch is clamped at the speed limit and the bubble says so (stretch %.1f%%, %r)' % (s3, tip))
+    check(js_ok("document.getElementById('ed-trim-hint').textContent.includes('drag the right grip')"), name + ': hint line mentions Ctrl+drag')
+def js_ok(src): return bool(d.execute_script('return ' + src))
+def touch_test(name):
+    r = d.execute_script("""const g=document.querySelector('.ed-trim[data-ed-trim=right]'),b=g.getBoundingClientRect();
+      g.dispatchEvent(new PointerEvent('pointerdown',{pointerId:7,pointerType:'touch',button:0,clientX:b.x+3,clientY:b.y+5,bubbles:true}));return 1"""); time.sleep(.9)
+    m = d.execute_script("const m=document.querySelector('.ed-menu');return m?m.textContent:null")
+    check(m and 'Trim' in m and 'Stretch' in m, name + ': long-press on the right grip opens the Trim / Stretch choice (%r)' % m)
+    if OUT: d.save_screenshot(os.path.join(OUT, 'touch-menu-%s.png' % name))
 def fade():
     setv('ed-fade-in', 0.5); click('ed-fade-apply')
 def rev(): click('ed-reverse')
@@ -87,6 +125,10 @@ try:
             scenario('wav-reversed', size, WAV, rev, reverse=True)
             scenario('wav-fade', size, WAV, fade)
             scenario('image', size, PNG)
+            print('== stretch'); launch(*size)
+            try:
+                fresh(WAV); stretch_tests('stretch-wav'); touch_test('stretch-wav')
+            finally: d.quit(); shutil.rmtree(prof, ignore_errors=True)
 finally:
     srv.kill(); shutil.rmtree(tmp, ignore_errors=True)
 print('FAILED: %d' % len(bad) if bad else 'ALL OK'); sys.exit(1 if bad else 0)

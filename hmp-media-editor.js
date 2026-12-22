@@ -1413,6 +1413,12 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
 
     // ---- Small shared pieces: a time bubble while dragging, and one pop-up menu (track "⋯" menu, clip right-click menu) ----
     let tipEl = null;
+    // Drag-to-stretch: Ctrl (Cmd on macOS) + drag the right edge grip changes the speed so the length follows the drag. Touch: long-press the grip.
+    const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || '');
+    const STRETCH_KEY = IS_MAC ? 'Cmd' : 'Ctrl';
+    const STRETCH_HINT = STRETCH_KEY + '+drag: stretch (change speed)';
+    let touchStretch = false; // chosen from the long-press menu on a touch screen; stays until "Trim" is chosen
+    const stretchKey = event => !event.shiftKey && (IS_MAC ? event.metaKey : event.ctrlKey);
     function tipAt(event, text) {
       if (!tipEl) { tipEl = element('div', { className: 'ed-drag-tip', role: 'status' }); dialog.append(tipEl); }
       tipEl.textContent = text;
@@ -1449,7 +1455,11 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       document.addEventListener('pointerdown', down, true); document.addEventListener('keydown', key, true);
       menuOff = () => { document.removeEventListener('pointerdown', down, true); document.removeEventListener('keydown', key, true); };
     }
-    dialog.addEventListener('close', () => { closeMenu(false); tipHide(); });
+    dialog.addEventListener('close', () => { closeMenu(false); tipHide(); dialog.classList.remove('ed-stretch-key'); });
+    { // the grip's cursor changes while the stretch key is held
+      const sync = event => dialog.classList.toggle('ed-stretch-key', stretchKey(event));
+      dialog.addEventListener('keydown', sync); dialog.addEventListener('keyup', sync); window.addEventListener('blur', () => dialog.classList.remove('ed-stretch-key'));
+    }
     NARROW.addEventListener?.('change', () => { if (dialog.open) drawTimeline(); });
 
     // ---- Timeline: clip boxes and track rows ----
@@ -1486,7 +1496,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
         box.prepend(...(f ? [f] : []), ...(w ? [w] : []));
       };
       const handle = edge => {
-        const title = 'Trim ' + edge + ' edge';
+        const title = 'Trim ' + edge + ' edge' + (edge === 'right' ? '. ' + STRETCH_KEY + '+drag: stretch (change speed)' : '');
         const button = element('button', { type: 'button', className: 'ed-trim hmp-grip', textContent: '⋮', title });
         button.setAttribute('aria-label', title + ' of ' + clip.asset.file.name);
         button.dataset.edTrim = edge;
@@ -1497,6 +1507,24 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
         const snapshot = () => ({ ...clip, length: lengthOf(clip) });
         const modeOf = event => event.shiftKey ? 'ripple' : (event.ctrlKey || event.metaKey) ? 'roll' : event.altKey ? 'slip' : ($('ed-trim-mode')?.value || 'normal');
         const handleSelector = '[data-ed-trim="' + edge + '"]';
+        const canStretch = edge === 'right';
+        if (canStretch) {
+          button.oncontextmenu = event => event.preventDefault();
+          // While the stretch key is held over the grip: a distinct cursor (CSS, via the class below) and a hint bubble.
+          button.addEventListener('pointermove', event => { if (!event.buttons && stretchKey(event) && event.pointerType === 'mouse') tipAt(event, STRETCH_HINT); });
+          button.addEventListener('pointerleave', () => tipHide());
+          if (touchStretch) button.dataset.edStretch = '1';
+        }
+        const stretchBy = (initial, delta, playhead, width) => {
+          const snapped = snapTime(clip, endOf(initial) + delta, scale, width, false, playhead, []);
+          const wanted = Math.max(0.01, snapped - initial.start), ratio = wanted / initial.length;
+          const next = clamp(initial.stretch * ratio, 0.2, 10);
+          clip.stretch = initial.stretch; clip.fade = initial.fade; // always computed from the start of the drag, so nothing drifts
+          setStretch(clip, next);
+          clip.renderedAudio = null;
+          project.time = Math.max(clip.start, endOf(clip) - 0.001);
+          return next !== initial.stretch * ratio && Math.abs(next - initial.stretch * ratio) > 1e-9;
+        };
         const restoreFocus = () => timeline.querySelector('[data-ed-clip="' + clip.id + '"]')?.parentElement
           .querySelector(handleSelector)?.focus({ preventScroll: true });
         button.onpointerdown = event => {
@@ -1505,11 +1533,34 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
           if (lockedClip(clip)) { lockNote(); return; }
           const playhead = project.time;
           const initial = snapshot();
-          tc = trimContext(clip, edge, initial, modeOf(event));
+          const stretching = canStretch && (stretchKey(event) || touchStretch);
+          tc = trimContext(clip, edge, initial, stretching ? 'normal' : modeOf(event));
           const width = track.clientWidth;
-          button.setPointerCapture(event.pointerId);
+          try { button.setPointerCapture(event.pointerId); } catch {}
+          let pressTimer = 0, pressed = false;
+          const endPress = () => { clearTimeout(pressTimer); pressTimer = 0; };
+          if (canStretch && event.pointerType !== 'mouse') {
+            // Touch / pen: hold still on the right grip to choose Trim or Stretch.
+            pressTimer = setTimeout(() => {
+              pressed = true; pressTimer = 0;
+              try { button.releasePointerCapture(event.pointerId); } catch {}
+              button.onpointermove = button.onpointerup = button.onpointercancel = null;
+              openMenu({ x: event.clientX, y: Math.max(4, event.clientY - 90) }, [
+                { label: 'Trim', pressed: !touchStretch, run: () => { touchStretch = false; refresh(); } },
+                { label: 'Stretch (change speed)', pressed: touchStretch, run: () => { touchStretch = true; refresh(); setStatus('Drag the right edge to stretch the clip (changes its speed). Long-press the edge to switch back to Trim.'); } }], button);
+            }, 550);
+          }
           button.onpointermove = move => {
-            if (move.pointerId !== event.pointerId || !width) return;
+            if (move.pointerId !== event.pointerId || !width || pressed) return;
+            if (pressTimer && Math.abs(move.clientX - event.clientX) + Math.abs(move.clientY - event.clientY) > 8) endPress();
+            if (pressTimer) return;
+            if (stretching) {
+              const hit = stretchBy(initial, (move.clientX - event.clientX) / width * scale, playhead, width);
+              fitBar(); repaintArt();
+              tipAt(move, lengthOf(clip).toFixed(2) + ' s \u00b7 ' + (1 / clip.stretch).toFixed(2) + '\u00d7' + (hit ? ' \u00b7 speed limit reached' : ''));
+              showProperties(); updateTimeDisplay(scale); void stillPreview();
+              return;
+            }
             const delta = (move.clientX - event.clientX) / width * scale;
             const edgeTime = edge === 'left' ? initial.start : endOf(initial);
             adjust(tc.mode === 'slip' ? delta : snapTime(clip, edgeTime + delta, scale, width, false, playhead, [...tc.followers.map(f => f[0]), tc.neighbor?.clip]) - edgeTime, initial);
@@ -1521,6 +1572,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
             void stillPreview();
           };
           button.onpointerup = button.onpointercancel = () => {
+            endPress();
             button.onpointermove = button.onpointerup = button.onpointercancel = null;
             tipHide();
             refresh();
@@ -4121,7 +4173,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       if (KEYS) {
         const sheet = KEYS.attach({ dialog, title: 'Media editor', groups: [
           { name: 'Playback', items: [['Space', 'Play or pause'], ['K', 'Pause'], ['J / L', 'Play backwards / forwards (press again for faster)'], ['P', 'Play the selected range'], ['Home / End', 'Go to the start / end'], [', / .', 'Back / forward one frame'], ['Alt + Left / Right', 'Back / forward one frame'], ['Up / Down', 'Previous / next cut'], ['[ / ]', 'Previous / next marker']] },
-          { name: 'Edit', items: [['S', 'Split the clip at the playhead'], ['Delete / Backspace / X', 'Delete the selection or the selected clip'], ['Shift + Delete', 'Delete and close the gap'], ['Ctrl + D', 'Duplicate the clip'], ['Ctrl + X / C / V', 'Cut, copy, paste'], ['Alt + [ / Alt + ]', 'Trim the start / end of the clip to the playhead'], ['I / O', 'Start / end of the time selection at the playhead'], ['Ctrl + A', 'Select the whole timeline'], ['Esc', 'Clear the selection']] },
+          { name: 'Edit', items: [['S', 'Split the clip at the playhead'], ['Delete / Backspace / X', 'Delete the selection or the selected clip'], ['Shift + Delete', 'Delete and close the gap'], ['Ctrl + D', 'Duplicate the clip'], ['Ctrl + X / C / V', 'Cut, copy, paste'], ['Alt + [ / Alt + ]', 'Trim the start / end of the clip to the playhead'], [STRETCH_KEY + ' + drag right edge', 'Stretch the clip (change speed) instead of trimming'], ['I / O', 'Start / end of the time selection at the playhead'], ['Ctrl + A', 'Select the whole timeline'], ['Esc', 'Clear the selection']] },
           { name: 'Project', items: [['Ctrl + Z', 'Undo'], ['Ctrl + Shift + Z / Ctrl + Y', 'Redo'], ['Ctrl + S', 'Export'], ['M', 'Add a marker'], ['N', 'Turn snapping on or off'], ['+ / -', 'Zoom the timeline'], ['0', 'Show the whole timeline (timeline focused)'], ['Z', 'Zoom to the selection (timeline focused)'], ['?', 'Show this list']] }] });
         const head = dialog.querySelector('.ed-head');
         if (head) { const b = sheet.button(); head.insertBefore(b, $('ed-close')); }
@@ -4725,7 +4777,11 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
         const now = element('output', { id: 'ed-speed-now', className: 'ed-dim' });
         tools.querySelector('#ed-range-info')?.after((() => { const row = element('div', { className: 'ed-actions ed-tool-row ed-speed-row' }, sl, sb, now); row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Speed'); return row; })());
       }
-      { const hint = $('ed-trim-hint'); if (hint) hint.title = hint.title.replace(', or the lower-right square to stretch time', ' and the grey dots to fade; change speed under Clip tools'); }
+      { const hint = $('ed-trim-hint');
+        if (hint) {
+          hint.title = 'Drag a clip to move it (up or down to change track). Drag either side grip to trim (Shift = ripple, Alt = slip; Ctrl = roll on the left grip), the white dots to fade. ' + STRETCH_KEY + '+drag the right grip to stretch the clip (change its speed); on a touch screen, long-press the right grip. S splits, Ctrl+D duplicates, M adds a marker, Delete removes the selected clip.';
+          hint.textContent = 'Drag a clip to move it, its side grips to trim. ' + STRETCH_KEY + '+drag the right grip: stretch (change speed). Right-click a clip for more. S splits, Delete removes.';
+        } }
       const g1 = tools ? group('Clip tools: speed, gain, fades and selection', tools) : null, g2 = group('Tracks, markers, subtitles and titles', ...rest);
       timelineEl.after(...(g1 ? [g1] : []), g2);
       // transport buttons (jump, frame step, shuttle) and the level meter: one folded group under the preview bar

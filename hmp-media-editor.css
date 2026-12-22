@@ -329,3 +329,7 @@
 #dlg-media-editor .ed-field-row input { flex: 1 1 6em; min-width: 6em; width: auto; }
 #dlg-media-editor .ed-field-row .ed-curve-button { flex: none; }
 @media (max-width: 359.98px) { #dlg-media-editor .ed-field-row { flex-wrap: wrap; } }
+
+/* Stretch (Ctrl/Cmd + drag the right grip): distinct cursor while the key is held, and a marker on the grip in touch "Stretch" mode */
+#dlg-media-editor.ed-stretch-key .ed-clip-bar .ed-trim[data-ed-trim="right"] { cursor: col-resize; background: #ffb84d66; }
+#dlg-media-editor .ed-clip-bar .ed-trim[data-ed-trim="right"][data-ed-stretch="1"] { background: #ffb84d99; color: #2a1700; }
