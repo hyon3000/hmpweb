@@ -3,7 +3,7 @@
 // Detects protection by looking at the container only, asks with the shared dialog (password-prompt.mjs), checks the password with the
 // format's own verifier, rebuilds the file as an ordinary one (original untouched) and hands it to the normal viewer.
 import { askPassword } from '../password-prompt.mjs?v=1';
-import { remember } from './unlocked.mjs';
+import { remember, rememberDist } from './unlocked.mjs';
 export const GATED = new Set('docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm doc dot xls xlt ppt pps pot odt ott ods ots odp otp hwp hwpx cbz zip rar 7z cbr cb7'.split(' '));
 const OOX = new Set('docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm'.split(' ')), LEG = new Set(['doc', 'dot', 'xls', 'xlt']), PPT = new Set(['ppt', 'pps', 'pot']), ODFX = new Set('odt ott ods ots odp otp hwpx'.split(' '));
 export const SIZE_LIMIT = 1 << 30;
@@ -89,6 +89,10 @@ async function openDistribution(d, mount, file, container, opts) {
   const block = e => { if (locked && d.c.copyBlocked) e.preventDefault(); };
   for (const t of ['copy', 'cut', 'dragstart']) container.addEventListener(t, block);
   if (d.c.copyBlocked) { container.dataset.hmpCopyLocked = '1'; container.style.userSelect = 'none'; }
+  // Print lock: the Print command is greyed out with a short reason and Ctrl+P answers with a note (print-job.mjs reads hmpPrintLocked).
+  const menu = d0.querySelector('details.menu'), printNote = 'The author has turned printing off for this document. Enter its password to print it.';
+  const greyPrint = () => { const b = d0.getElementById('file-print'); if (b && container.dataset.hmpPrintLocked) { b.disabled = true; b.title = printNote; } };
+  if (d.c.printBlocked) { container.dataset.hmpPrintLocked = '1'; menu?.addEventListener('toggle', greyPrint); greyPrint(); }
   const bar = note(container, 'This is a distribution document. Enter its password to edit it.', { label: 'Enter password', run: async () => {
     let wrong = false;
     for (;;) {
@@ -97,10 +101,12 @@ async function openDistribution(d, mount, file, container, opts) {
       let ok = false; try { ok = await d.m.checkDistPassword(d.c, pw); } finally { pw = null; }
       if (ok) break; wrong = true;
     }
-    locked = false; remember(file, plain); delete container.dataset.hmpCopyLocked; container.style.userSelect = '';
-    bar.firstChild.textContent = 'Editing is unlocked. Saving writes a normal document (the distribution protection is not kept).'; bar.querySelector('button')?.remove();
+    locked = false; remember(file, plain); delete container.dataset.hmpCopyLocked; delete container.dataset.hmpPrintLocked; container.style.userSelect = '';
+    { const b = d0.getElementById('file-print'); if (b) b.title = ''; menu?.removeEventListener('toggle', greyPrint); }
+    const info = { copyBlock: !!d.c.copyBlocked, printBlock: !!d.c.printBlocked, flags: d.c.rec.flags }; rememberDist(file, info); rememberDist(plain, info); container.dataset.hmpDist = JSON.stringify(info); // Save As keeps these by default (save-password.mjs)
+    bar.firstChild.textContent = 'Editing is unlocked. In Save As you can keep it as a distribution document, or save a normal document.'; bar.querySelector('button')?.remove();
   } });
   bar.style.cssText += ';position:absolute;right:8px;bottom:8px;padding:4px 8px;font-size:12px;background:rgba(0,0,0,.75);color:#fff;border-radius:4px;z-index:2';
   bar.querySelector('button').style.cssText += ';color:#111;background:#f2f2f2;border:1px solid #888;border-radius:3px;padding:2px 8px;cursor:pointer';
-  return () => { for (const t of ['copy', 'cut', 'dragstart']) container.removeEventListener(t, block); return typeof cleanup === 'function' ? cleanup() : undefined; };
+  return () => { menu?.removeEventListener('toggle', greyPrint); delete container.dataset.hmpDist; delete container.dataset.hmpPrintLocked; for (const t of ['copy', 'cut', 'dragstart']) container.removeEventListener(t, block); return typeof cleanup === 'function' ? cleanup() : undefined; };
 }

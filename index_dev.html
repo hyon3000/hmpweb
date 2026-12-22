@@ -5905,7 +5905,7 @@ async function hmpRenderScorePdf(signal) {
                 const pwHost = $('save-as-pw'); let pwText = (await import('./visual-viewers/password/save-password.mjs?v=2')).value(pwHost);
                 if (dest && !pwText) stream = await dest.createWritable();
                 try {
-                    await de.exportTo({ format: ext === 'txt' && hmpRawExt(source.file) !== 'txt' || ext === 'txt' && de.mode !== 'text' ? 'txt' : 'same', signal, onProgress: p => { message.textContent = 'Saving… ' + p + '%'; }, onChunk: async u => { signal.throwIfAborted(); if (stream) await stream.write(u); else parts.push(u); } });
+                    await de.exportTo({ format: ext === 'txt' && hmpRawExt(source.file) !== 'txt' || ext === 'txt' && de.mode !== 'text' ? 'txt' : ext === 'hwp' ? 'hwp' : 'same', signal, onProgress: p => { message.textContent = 'Saving… ' + p + '%'; }, onChunk: async u => { signal.throwIfAborted(); if (stream) await stream.write(u); else parts.push(u); } });
                     signal.throwIfAborted();
                     if (stream) { await stream.close(); stream = null; de.markSaved(); source.visual?.onSavedAs?.(dest); dialog.close(); status('Saved: ' + dest.name); return; }
                 } finally { if (stream) await stream.abort().catch(() => {}); }

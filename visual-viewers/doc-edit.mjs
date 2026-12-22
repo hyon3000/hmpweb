@@ -486,8 +486,8 @@ export async function startEditing(ctx) {
     undo() { const u = store.undo(); if (u) { if (textSurface || htmlFrame) impl.refresh(u); ov?.refresh(u); } }, redo() { const u = store.redo(); if (u) { if (textSurface || htmlFrame) impl.refresh(u); ov?.refresh(u); } },
     revert() { store.revertAll(); if (textSurface || htmlFrame) impl.refresh(); ov?.refresh(); },
     rebuildNote: impl.note || '',
-    formats: () => (impl.outputExt ? [{ value: impl.outputExt, label: 'Save as ' + impl.outputExt.toUpperCase() + ' (new file)' }] : [{ value: '__same__', label: 'Save as ' + upperExt }]).concat(impl.canTxt ? [{ value: 'txt', label: 'Save as TXT (text only)' }] : []),
-    async exportTo({ format, onChunk, signal, onProgress }) { api.flush(); await impl.exportTo(format === 'txt' ? 'txt' : 'same', onChunk, signal, onProgress); },
+    formats: () => impl.formats?.() ?? (impl.outputExt ? [{ value: impl.outputExt, label: 'Save as ' + impl.outputExt.toUpperCase() + ' (new file)' }] : [{ value: '__same__', label: 'Save as ' + upperExt }]).concat(impl.canTxt ? [{ value: 'txt', label: 'Save as TXT (text only)' }] : []),
+    async exportTo({ format, onChunk, signal, onProgress }) { api.flush(); await impl.exportTo(format === 'txt' || format === 'hwp' ? format : 'same', onChunk, signal, onProgress); },
     markSaved: () => { store.markSaved(); if (impl.nav) impl.nav.optsDirty = false; },
     destroy() { bar?.destroy(); ov?.destroy(); impl.destroy?.(); abort.abort(); },
   };

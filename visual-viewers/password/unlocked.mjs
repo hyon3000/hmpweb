@@ -4,3 +4,7 @@
 const map = new WeakMap();
 export const remember = (file, plain) => { map.set(file, plain); };
 export const recall = file => map.get(file) || null;
+// What an unlocked HWP distribution document was protected with ({copyBlock, printBlock, flags}), for "keep it as a distribution document" when saving.
+const dist = new WeakMap();
+export const rememberDist = (file, info) => { dist.set(file, info); };
+export const distOf = file => dist.get(file) || null;

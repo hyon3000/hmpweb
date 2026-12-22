@@ -46,6 +46,7 @@ function fontIndex(m, name) {
 }
 function charShapeFor(m, base, d) {
   const c = {...base, faces: base.faces ? [...base.faces] : undefined};
+  c.from = base.from ?? Math.max(0, m.charShapes.indexOf(base)); // the original character shape this one is derived from (the HWP writer copies its record)
   if (!c.faces) delete c.faces;
   for (const k of ['bold', 'italic', 'underline', 'strike']) if (typeof d[k] === 'boolean') c[k] = d[k];
   if (d.size !== undefined) c.height = Math.round(d.size * 100);
@@ -70,7 +71,15 @@ export function baseSpans(model, id) {
   });
 }
 export const fonts = model => uniqueNames(model.fontLangs ? model.fontLangs.flat() : model.fonts);
-export async function* saveChunks(model, opts) { yield* hwpxChunks(model, opts); }
+// Save As HWP (a normal .hwp patched from the source; the shared Save box can turn it into a distribution document): see hwp-write.mjs.
+export const HWP_MIME = 'application/x-hwp';
+export const extraFormats = [{value: 'hwp', label: 'Save as HWP (new file)'}];
+// The Save As choices: an unlocked distribution document is offered as HWP first (it keeps its protection by default).
+export const formatList = model => model?.dist ? [{value: 'hwp', label: 'Save as HWP (distribution document)'}, {value: outputExt, label: 'Save as HWPX (new file)'}] : [{value: outputExt, label: 'Save as HWPX (new file)'}, ...extraFormats];
+export async function* saveChunks(model, opts) {
+  if (opts?.format === 'hwp') { yield await (await import('./hwp-write.mjs')).writeHwp(model, opts); return; }
+  yield* hwpxChunks(model, opts);
+}
 export async function save(model, opts) {
   const parts = [];
   for await (const c of saveChunks(model, opts)) parts.push(c);

@@ -341,7 +341,7 @@ export async function rebuildEditor(ctx) {
   return {
     fmt: { kind, base: it => baseOf(it), fonts: () => (mod.fonts?.(model) || []).map(f => (typeof f === 'string' ? f : f?.name)).filter(Boolean), caps: capsFor(kind) },
     refresh: panelUi.refresh, locate: panelUi.locate, makeOverlay: parent => { ctx.api = parent; return ov; },
-    note, outputExt: mod.outputExt, rebuild: true,
+    note, outputExt: mod.outputExt, rebuild: true, formats: mod.formatList ? () => mod.formatList(model) : undefined, // extra Save As formats (HWP: .hwpx or .hwp)
     hint: 'Click in any text and type. The preview keeps your wording until you save. Save As writes a new ' + mod.outputExt.toUpperCase() + ' file; the original is not changed.',
     async exportTo(format, onChunk, signal, onProgress) {
       syncModel(); onProgress?.(5);
@@ -357,7 +357,7 @@ export async function rebuildEditor(ctx) {
         signal?.throwIfAborted(); await onChunk(r.blob);
         if (r.notice) ui.toast(r.notice); else if (r.warnings?.length) ui.toast(r.warnings[0]);
       } else if (mod.saveChunks) {
-        for await (const c of mod.saveChunks(model, { signal })) { signal?.throwIfAborted(); await onChunk(c); }
+        for await (const c of mod.saveChunks(model, { signal, format: format === 'hwp' ? 'hwp' : undefined })) { signal?.throwIfAborted(); await onChunk(c); }
       } else await onChunk(await mod.save(model));
       onProgress?.(100);
     },

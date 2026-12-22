@@ -10,7 +10,7 @@
 //   para = {t:'p', id, ps, cs0, runs:[ {s, cs} | {tbl} | {pic} ]}
 //   tbl  = {rows:[[cell]], cols, w, h}   cell = {col,row,cs,rs,w,h,paras:[para]}
 //   pic  = {bin, w, h}
-import {recall} from '../../password/unlocked.mjs';
+import {recall, distOf} from '../../password/unlocked.mjs';
 import {openCfb} from '../../office-region/cfb-range.mjs?v=227';
 import {placeholderPng} from './hwp-placeholder.mjs?v=222';
 import {colorFromBgr} from '../common/bytes.mjs?v=222';
@@ -21,7 +21,7 @@ export class HwpError extends Error { constructor(code, message) { super(message
 export const LIMITS = {maxFile: 32 * 1024 * 1024, maxStream: 48 * 1024 * 1024, maxParas: 150000, maxBin: 24 * 1024 * 1024};
 
 const T = {DOC_PROPS: 0x10, ID_MAP: 0x11, BIN_DATA: 0x12, FACE: 0x13, BORDER: 0x14, CHAR: 0x15, PARASHAPE: 0x19, STYLE: 0x1A,
-  PARA: 0x42, TEXT: 0x43, CSHAPE: 0x44, LINESEG: 0x45, CTRL: 0x47, LIST: 0x48, PAGEDEF: 0x49, SHAPE: 0x4C, TABLE: 0x4D, PICTURE: 0x55};
+  PARA: 0x42, TEXT: 0x43, CSHAPE: 0x44, LINESEG: 0x45, RANGETAG: 0x46, CTRL: 0x47, LIST: 0x48, PAGEDEF: 0x49, SHAPE: 0x4C, TABLE: 0x4D, PICTURE: 0x55};
 const dv = b => new DataView(b.buffer, b.byteOffset, b.byteLength);
 const check = (v, c, m) => { if (!v) throw new HwpError(c, m); };
 
@@ -58,7 +58,7 @@ export async function readHwp(file, opts = {}) {
 }
 async function readHwpInner(file, {signal} = {}) {
   // A distribution document whose password was typed in the viewer is read from its unlocked plain copy (password/unlocked.mjs); without it the locked check below keeps it read-only.
-  const unlocked = recall(file); if (unlocked) file = unlocked;
+  const unlocked = recall(file), dist = distOf(file); if (unlocked) file = unlocked;
   check(file.size <= LIMITS.maxFile, 'too-big', 'This document is too large to edit here, but you can still read it.');
   let cfb;
   try { cfb = await openCfb(file, signal); } catch { throw new HwpError('format', 'This does not look like an HWP 5 document.'); }
@@ -79,7 +79,9 @@ async function readHwpInner(file, {signal} = {}) {
   check(di, 'format', 'HWP document information is missing.');
   const model = {kind: 'hwp', version: [ver >>> 24, (ver >>> 16) & 255, (ver >>> 8) & 255, ver & 255].join('.'), fonts: [], charShapes: [], paraShapes: [], sections: [], bin: new Map(),
     lost: ['styles (flattened)', 'headers/footers', 'footnotes/endnotes', 'drawing shapes, text boxes, equations, OLE objects', 'fields except text', 'page numbering', 'change tracking', 'scripts'], warnings: [], lostCounts: {shapes: 0, equations: 0, ole: 0, pictures: 0, headers: 0}};
-  if (unlocked) model.warnings.push('distribution document: saved as a normal document, the distribution protection is not kept');
+  // The writer (hwp-write.mjs) patches the original streams: it keeps the (unlocked) source and, per paragraph / char shape, the records it came from.
+  Object.defineProperty(model, '_file', {value: file});
+  if (unlocked || dist) { model.dist = dist || {copyBlock: false, printBlock: false, flags: 0x8000}; model.warnings.push('distribution document: it can be saved as a normal document or kept as a distribution document'); }
   const binInfo = []; let idCounts = null;
   for (const r of records(await stream(di))) {
     const d = r.d;
@@ -87,8 +89,10 @@ async function readHwpInner(file, {signal} = {}) {
     else if (r.tag === T.FACE) { const n = d[1] | d[2] << 8; model.fonts.push(utf16(d, 3, Math.min(n, (d.length - 3) >> 1))); }
     else if (r.tag === T.CHAR && d.length >= 56) {
       const v = dv(d), attr = v.getUint32(46, true);
-      model.charShapes.push({face: v.getUint16(0, true), faces: [0, 1, 2, 3, 4, 5, 6].map(k => v.getUint16(2 * k, true)), height: v.getInt32(42, true), color: bgr(v.getUint32(52, true)), bold: !!(attr & 2), italic: !!(attr & 1),
-        underline: ((attr >> 2) & 3) === 1, strike: ((attr >> 18) & 7) !== 0});
+      const cs = {face: v.getUint16(0, true), faces: [0, 1, 2, 3, 4, 5, 6].map(k => v.getUint16(2 * k, true)), height: v.getInt32(42, true), color: bgr(v.getUint32(52, true)), bold: !!(attr & 2), italic: !!(attr & 1),
+        underline: ((attr >> 2) & 3) === 1, strike: ((attr >> 18) & 7) !== 0};
+      Object.defineProperty(cs, '_d', {value: d});
+      model.charShapes.push(cs);
     } else if (r.tag === T.PARASHAPE && d.length >= 24) {
       const v = dv(d), a = v.getUint32(0, true);
       // Line spacing: files from 5.0.2.5 on carry attr3 (bits 0-4 = type) at 46 and the spacing at 50; older files only the
@@ -103,6 +107,7 @@ async function readHwpInner(file, {signal} = {}) {
   }
   // Fonts are stored per language group (Hangul, Latin, Hanja, Japanese, other, symbol, user); keep each group's own names.
   if (idCounts && idCounts.every(n => n >= 0) && idCounts.reduce((a, b) => a + b, 0) === model.fonts.length) { let o = 0; model.fontLangs = idCounts.map(n => model.fonts.slice(o, o += n)); }
+  Object.defineProperty(model, '_orig', {value: {cs: model.charShapes.length, faces: model.fontLangs ? model.fontLangs.map(l => l.length) : null}});
   if (!model.charShapes.length) model.charShapes.push({face: 0, height: 1000, color: '#000000', bold: false, italic: false, underline: false, strike: false});
   if (!model.paraShapes.length) model.paraShapes.push({align: 0, left: 0, right: 0, indent: 0, prev: 0, next: 0, line: 160, lineType: 0});
   if (!model.fonts.length) model.fonts.push('Malgun Gothic');
@@ -139,6 +144,7 @@ async function readHwpInner(file, {signal} = {}) {
       if (recs[i].tag === T.PARA && recs[i].level === 0) { const [p, next] = parsePara(recs, i, ctx); sec.blocks.push(p); i = next; }
       else i++;
     }
+    Object.defineProperty(sec, '_recs', {value: recs}); Object.defineProperty(sec, '_name', {value: 'Section' + si});
     model.sections.push(sec);
   }
   check(model.sections.length, 'format', 'HWP body text is missing.');
@@ -156,11 +162,14 @@ function parsePara(recs, i, ctx) {
   const para = {t: 'p', ps: h.d.length >= 10 ? v.getUint16(8, true) : 0, runs: []};
   let text = null, shapes = [];
   const ctrls = []; // [{rec, children}]
+  const src = {h, text: null, cshape: [], lineseg: [], range: []};
   for (let k = 0; k < sub.length; k++) {
     const r = sub[k];
     if (r.level !== L + 1) continue;
-    if (r.tag === T.TEXT) text = r.d;
-    else if (r.tag === T.CSHAPE) { for (let o = 0; o + 8 <= r.d.length; o += 8) shapes.push([dv(r.d).getUint32(o, true), dv(r.d).getUint32(o + 4, true)]); }
+    if (r.tag === T.TEXT) { text = r.d; src.text = r; }
+    else if (r.tag === T.LINESEG) src.lineseg.push(r);
+    else if (r.tag === T.RANGETAG) src.range.push(r);
+    else if (r.tag === T.CSHAPE) { src.cshape.push(r); for (let o = 0; o + 8 <= r.d.length; o += 8) shapes.push([dv(r.d).getUint32(o, true), dv(r.d).getUint32(o + 4, true)]); }
     else if (r.tag === T.CTRL) { let e = k + 1; while (e < sub.length && sub[e].level > L + 1) e++; ctrls.push({rec: r, kids: sub.slice(k + 1, e)}); k = e - 1; }
   }
   if (!shapes.length) shapes.push([0, 0]);
@@ -192,6 +201,7 @@ function parsePara(recs, i, ctx) {
     }
   }
   for (const r of para.runs) if (r.s) r.s.charCodeAt(0); // flatten V8 rope strings built char by char
+  Object.defineProperty(para, '_src', {value: src});
   return [para, j];
 }
 

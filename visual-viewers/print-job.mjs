@@ -190,6 +190,7 @@ function buildFrame(items, textEl) {
 // ---------- dialog ----------
 function el(tag, props = {}, ...kids) { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; }
 export async function openPrintDialog({ container, file, kind } = {}) {
+  if (container?.dataset?.hmpPrintLocked) { globalThis.hmpPrint?.note?.('The author of this distribution document has turned printing off. Enter its password (the "Enter password" button) to print it.'); return; } // password/gate.mjs: HWP distribution document with the print lock
   if (live) { try { live.dialog.isConnected && !live.dialog.open && live.dialog.showModal(); live.dialog.querySelector('button')?.focus(); } catch {} return; }
   // A viewer that prints its own page (the HTML viewer) prints it directly; when it cannot, the dialog below explains.
   if (opening) return; // the first call is already starting the dialog and will show it

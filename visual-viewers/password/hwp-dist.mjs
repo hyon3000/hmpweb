@@ -9,7 +9,9 @@
 // test for lifting the editing restriction (its SHA-1 must equal the stored one). The password itself is never kept.
 // The product notice Hancom asks for: "본 제품은 한글과컴퓨터의 한글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다."
 import { openCfb } from '../office-region/cfb-range.mjs?v=227';
-import { aesEcbDecrypt, hash, utf8, eq, concat } from './crypto.mjs?v=1';
+import { aesEcbDecrypt, aesEcbEncrypt, hash, utf8, utf16le, eq, concat } from './crypto.mjs?v=1';
+import { inflate } from '../office-region/flate.mjs?v=221';
+import { packStream, encodeRecords, encodeRecord } from '../rebuild/hwp/hwp-records.mjs';
 import { tidyDeflate } from './deflate-end.mjs';
 import { writeCfb } from './cfb-write.mjs?v=1';
 import { PwError } from './ooxml.mjs?v=1';
@@ -81,4 +83,90 @@ export async function decryptHwpDist(file, ctx, { signal } = {}) {
   await walk(cfb.root, '');
   if (!byName.has('FileHeader')) throw new PwError('corrupt');
   return writeCfb([...byName.values()]);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// WRITING a distribution document (same spec, other direction). buildHwpDist(plainHwp, {password, copyBlock, printBlock}) -> Blob:
+//   FileHeader bit 2 set; every BodyText/SectionN becomes ViewText/SectionN = [record 28 + AES-128-ECB(stream)], and BodyText/SectionN is
+//   replaced by a one-paragraph notice (what older readers show); Scripts/* and DocHistory/* are encrypted in place; DocInfo is NOT
+//   encrypted and is copied unchanged (the sample and the spec have no record 28 there); everything else is copied byte for byte, except
+//   PrvText (replaced: the preview would leak the text) and PrvImage (dropped: it is a picture of the page).
+// Each encrypted stream gets its own random seed. The password itself is only hashed (SHA-1 hex, upper case) and never stored.
+const KEEP_FLAGS = 0x8000; // bit 15 is set in every Hancom distribution document we have seen; its meaning is not documented, so a new document copies it
+const NOTICE = '이 문서는 배포용 문서입니다. 문서를 읽으려면 배포용 문서를 지원하는 최신 버전의 한글 또는 한글 전용 뷰어가 필요합니다.';
+const rec28 = (hex, flags, seed) => {
+  const d = new Uint8Array(256), off = (seed & 15) + 4;
+  d.set(utf16le(hex), off); d[off + 80] = flags & 255; d[off + 81] = (flags >> 8) & 255;
+  let st = seed >>> 0, left = 0, val = 0;
+  const rnd = () => { st = (Math.imul(st, 214013) + 2531011) >>> 0; return (st >>> 16) & 0x7fff; };
+  for (let i = 0; i < 256; i++) { if (left === 0) { val = rnd() & 0xff; left = (rnd() & 0x0f) + 1; } d[i] ^= val; left--; }
+  d[0] = seed & 255; d[1] = (seed >>> 8) & 255; d[2] = (seed >>> 16) & 255; d[3] = (seed >>> 24) & 255; // the seed itself is stored as is
+  return encodeRecord(REC_TAG, 0, d);
+};
+export const sha1Hex = async pw => [...await hash('sha1', utf8(pw))].map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+const randSeed = () => { const a = new Uint32Array(1); (globalThis.crypto || {}).getRandomValues?.(a); return (a[0] || (Math.random() * 4294967296)) >>> 0; };
+const EXT_UNITS = new Set([1, 2, 3, 11, 12, 14, 15, 16, 17, 18, 21, 22, 23]);
+// The notice section: the first paragraph of the real section keeps its section / column definition (page size and margins), the text is replaced.
+function noticeSection(recs) {
+  const i0 = recs.findIndex(r => r.tag === 0x42 && r.level === 0);
+  const units = []; const out = [];
+  const w = s => { for (let i = 0; i < s.length; i++) units.push(s.charCodeAt(i)); };
+  let hd = new Uint8Array(24), L = 0, ctrls = [];
+  if (i0 >= 0) {
+    const h = recs[i0]; L = h.level; hd = h.d.slice(0, Math.max(24, h.d.length));
+    let end = i0 + 1; while (end < recs.length && recs[end].level > L) end++;
+    const kids = recs.slice(i0 + 1, end), text = kids.find(r => r.tag === 0x43 && r.level === L + 1), blocks = [];
+    if (text) for (let u = 0, n = text.d.length >> 1; u < n; u++) {
+      const c = text.d[2 * u] | text.d[2 * u + 1] << 8;
+      if (EXT_UNITS.has(c) || (c >= 4 && c <= 8) || c === 19 || c === 20 || c === 9) { if (c === 2 && u + 8 <= n) blocks.push(u); u += 7; }
+    }
+    for (let k = 0; k < kids.length; k++) if (kids[k].tag === 0x47 && kids[k].level === L + 1) {
+      const id = String.fromCharCode(kids[k].d[3], kids[k].d[2], kids[k].d[1], kids[k].d[0]); let e = k + 1; while (e < kids.length && kids[e].level > L + 1) e++;
+      if (id === 'secd' || id === 'cold') ctrls.push(...kids.slice(k, e)); k = e - 1;
+    }
+    if (blocks.length && ctrls.filter(r => r.level === L + 1).length === blocks.length) for (const u of blocks) for (let k = 0; k < 8; k++) units.push(text.d[2 * (u + k)] | text.d[2 * (u + k) + 1] << 8);
+    else ctrls = [];
+  }
+  const nCtl = units.length >> 3;
+  w(NOTICE); units.push(13);
+  const t = new Uint8Array(units.length * 2); units.forEach((c, i) => { t[2 * i] = c & 255; t[2 * i + 1] = c >> 8; });
+  const v = new DataView(hd.buffer, hd.byteOffset, hd.byteLength);
+  v.setUint32(0, (units.length | 0x80000000) >>> 0, true); v.setUint32(4, nCtl ? 4 : 0, true); v.setUint16(12, 1, true); v.setUint16(14, 0, true); v.setUint16(16, 0, true); hd.fill(0, 18); // no line segments, no instance id (Hancom's own notice paragraph has none)
+  out.push({ tag: 0x42, level: L, d: hd }, { tag: 0x43, level: L + 1, d: t }, { tag: 0x44, level: L + 1, d: new Uint8Array(8) }, ...ctrls);
+  return encodeRecords(out);
+}
+export async function buildHwpDist(plain, { password, copyBlock = true, printBlock = true, baseFlags = KEEP_FLAGS, signal } = {}) {
+  if (!password) throw new PwError('need-password');
+  const { records } = await import('../rebuild/hwp/hwp-reader.mjs?v=228');
+  const cfb = await openCfb(plain, signal), streams = [];
+  const walk = async (parent, prefix) => {
+    for await (const e of cfb.children(parent)) {
+      signal?.throwIfAborted(); const path = prefix + e.name;
+      if (e.type === 1) { await walk(e, path + '/'); continue; }
+      if (e.type === 2) streams.push({ path, data: await readAll(cfb, e) });
+    }
+  };
+  await walk(cfb.root, '');
+  const fh = streams.find(s => s.path === 'FileHeader'); if (!fh || fh.data.length < 40) throw new PwError('corrupt');
+  const flags = (fh.data[36] | (fh.data[37] << 8) | (fh.data[38] << 16) | (fh.data[39] << 24)) >>> 0;
+  if (flags & ((1 << 1) | (1 << 2) | (1 << 4) | (1 << 8) | (1 << 10))) throw new PwError('unsupported'); // already protected
+  const compressed = !!(flags & 1), hex = await sha1Hex(password), key = utf16le(hex).slice(0, 16), optFlags = (baseFlags & ~3) | (copyBlock ? 1 : 0) | (printBlock ? 2 : 0);
+  const seal = async (raw, z) => { const body = await packStream(raw, compressed, 'aligned', z), enc = aesEcbEncrypt(key, body); return concat(rec28(hex, optFlags, randSeed()), enc); };
+  const unpack = async data => { if (!compressed) return { raw: data, z: null }; const z = await tidyDeflate(data); return { raw: await inflate(z, { raw: true, max: LIMIT }), z }; };
+  const out = [];
+  for (const s of streams) {
+    signal?.throwIfAborted();
+    if (s.path === 'FileHeader') { const d = s.data.slice(); d[36] |= 4; out.push({ name: s.path, data: d }); }
+    else if (/^BodyText\/Section\d+$/.test(s.path)) {
+      const { raw, z } = await unpack(s.data), n = s.path.slice(9);
+      out.push({ name: 'ViewText/' + n, data: await seal(raw, z) });
+      out.push({ name: s.path, data: await packStream(noticeSection(records(raw)), compressed, 'plain') });
+    } else if (/^(Scripts\/(JScriptVersion|DefaultJScript)|DocHistory\/(HistoryLastDoc|VersionLog\d+))$/.test(s.path)) { const { raw, z } = await unpack(s.data); out.push({ name: s.path, data: await seal(raw, z) }); }
+    else if (s.path === 'DocInfo') { const { raw, z } = await unpack(s.data); out.push({ name: s.path, data: compressed ? await packStream(raw, true, 'plain', z) : s.data }); } // not encrypted; Hancom ends it with the CRC-32 + size trailer
+    else if (s.path === 'PrvText') out.push({ name: s.path, data: utf16le('\r\n') });
+    else if (s.path === 'PrvImage') continue;
+    else out.push({ name: s.path, data: s.data });
+  }
+  if (!out.some(s => s.name.startsWith('ViewText/'))) throw new PwError('corrupt');
+  return writeCfb(out);
 }

@@ -6,12 +6,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { inspectOdf, unlockOdf, decryptOdf, encryptHwpx } from '../odf.mjs';
-import { inspectHwpDist, checkDistPassword, decryptHwpDist } from '../hwp-dist.mjs';
+import { inspectHwpDist, checkDistPassword, decryptHwpDist, buildHwpDist, parseDistRecord } from '../hwp-dist.mjs';
+import { aesEcbDecrypt } from '../crypto.mjs';
+import { tidyDeflate } from '../deflate-end.mjs';
+import { buildHwp } from '../../rebuild/tests/make-hwp.mjs';
+import * as hwpRebuild from '../../rebuild/hwp/hwp-rebuild.mjs';
 import { writeCfb } from '../cfb-write.mjs';
 import { openCfb } from '../../office-region/cfb-range.mjs';
 import { readCentralDirectory, readZipRange, u16 } from '../../office-region/zip-core.mjs';
 import { inflate } from '../../office-region/flate.mjs';
-import { readHwp } from '../../rebuild/hwp/hwp-reader.mjs';
+import { readHwp, records } from '../../rebuild/hwp/hwp-reader.mjs';
 import { remember } from '../unlocked.mjs';
 let bad = 0; const ok = (n, v, i = '') => { console.log((v ? 'PASS ' : 'FAIL ') + n, i); if (!v) bad++; };
 const skip = n => console.log('SKIP ' + n + ' (sample not found in ~/Downloads)');
@@ -73,5 +77,74 @@ if (!dx) skip('1234.hwpx'); else {
   const c = await inspectOdf(dx);
   ok('1234.hwpx: recognised as a Hancom distribution document (hpf:distribution="1")', !!c && c.distribution);
   ok('1234.hwpx: typing 11111 does NOT decrypt it (the distribution key is not the password; not publicly documented)', (await unlockOdf(dx, c, '11111')) === null);
+}
+// ---- SAVING a distribution document (synthetic document: no private data) -----------------------------------------------------------
+async function streamsOf(blob) {
+  const c = await openCfb(blob), out = new Map();
+  const walk = async (par, pre) => { for await (const e of c.children(par)) { if (e.type === 1) await walk(e, pre + e.name + '/'); else { const p = []; for await (const x of c.bytes(e)) p.push(x.slice()); out.set(pre + e.name, Buffer.concat(p)); } } };
+  await walk(c.root, ''); return out;
+}
+const textOf = m => m.paras.map(hwpRebuild.textOf).join('|');
+for (const compress of [true, false]) {
+  const tag = compress ? 'compressed' : 'uncompressed';
+  const src = new Blob([buildHwp({ compress, fonts: ['A', 'B'], faceCounts: [2, 0, 0, 0, 0, 0, 0], charShapes: [{ face: 0, height: 1000, color: 0 }], paraShapes: [{ align: 0 }], sections: [[{ secd: true, text: 'secret alpha text', shapes: [[0, 0]] }, { text: 'second paragraph' }]] })]);
+  const m = await hwpRebuild.load(src);
+  hwpRebuild.applyEdits(m, [{ id: '0:0', text: 'secret BETA text' }, { id: '0:1', fmt: [{ s: 0, e: 6, d: { bold: true, font: 'NewFont', color: '#ff0000' } }] }]);
+  const plainOut = (await hwpRebuild.saveChunks(m, { format: 'hwp' }).next()).value;
+  const mp = await readHwp(plainOut);
+  ok(`${tag}: plain .hwp save: edited text and new formatting are read back`, textOf(mp) === 'secret BETA text|second paragraph' && mp.paras[1].runs[0].s === 'second' && mp.charShapes.at(-1).bold && mp.charShapes.at(-1).color === '#ff0000' && mp.fontLangs[0].includes('NewFont'));
+  const sa = await streamsOf(src), sb = await streamsOf(plainOut);
+  ok(`${tag}: plain .hwp save: untouched streams are copied byte for byte (FileHeader)`, Buffer.compare(sa.get('FileHeader'), sb.get('FileHeader')) === 0);
+  const dist = await buildHwpDist(plainOut, { password: 'pä55', copyBlock: true, printBlock: false });
+  const dc = await inspectHwpDist(dist);
+  ok(`${tag}: distribution save: recognised, flags read back as chosen (copy blocked, print allowed)`, dc?.kind === 'dist' && dc.copyBlocked && !dc.printBlocked, 'flags 0x' + dc?.rec.flags.toString(16));
+  ok(`${tag}: distribution save: the new password lifts the lock, others do not`, await checkDistPassword(dc, 'pä55') && !(await checkDistPassword(dc, 'pa55')) && !(await checkDistPassword(dc, '')));
+  const sd = await streamsOf(dist), raw = Buffer.from(await dist.arrayBuffer());
+  ok(`${tag}: distribution save: FileHeader bit 2 set, compression flag kept`, (sd.get('FileHeader')[36] & 4) === 4 && (sd.get('FileHeader')[36] & 1) === (compress ? 1 : 0));
+  ok(`${tag}: distribution save: ViewText/Section0 replaces the body, BodyText/Section0 is only a notice`, sd.has('ViewText/Section0') && sd.has('BodyText/Section0') && sd.get('ViewText/Section0').length > 260 && (sd.get('ViewText/Section0').length - 260) % 16 === 0);
+  ok(`${tag}: distribution save: the text is not readable in the file (neither stream nor preview)`, !raw.includes(Buffer.from('BETA', 'utf16le')) && !raw.includes(Buffer.from('second', 'utf16le')) && !sd.has('PrvImage'));
+  const back = await decryptHwpDist(dist, dc), mb = await readHwp(back);
+  ok(`${tag}: distribution save: opens without a password and shows the edited text`, textOf(mb) === 'secret BETA text|second paragraph');
+  const again = await buildHwpDist(plainOut, { password: 'pä55', copyBlock: true, printBlock: false }), sg = await streamsOf(again);
+  ok(`${tag}: distribution save: every save uses a fresh random seed`, Buffer.compare(sd.get('ViewText/Section0').subarray(4, 8), sg.get('ViewText/Section0').subarray(4, 8)) !== 0);
+  const both = await buildHwpDist(plainOut, { password: 'x', copyBlock: true, printBlock: true }), nei = await buildHwpDist(plainOut, { password: 'x', copyBlock: false, printBlock: false });
+  const fl = async b => { const c = await inspectHwpDist(b); return [c.copyBlocked, c.printBlocked, c.rec.flags & 0x8000]; };
+  ok(`${tag}: distribution save: all four copy/print combinations read back`, JSON.stringify([await fl(both), await fl(nei)]) === JSON.stringify([[true, true, 0x8000], [false, false, 0x8000]]));
+  const kept = await buildHwpDist(plainOut, { password: 'x', copyBlock: false, printBlock: true, baseFlags: 0x8003 }); ok(`${tag}: distribution save: unknown flag bits of the original are kept`, (await inspectHwpDist(kept)).rec.flags === 0x8002);
+  let msg = ''; try { await buildHwpDist(plainOut, { password: '' }); } catch (e) { msg = e.code; } ok(`${tag}: distribution save: an empty password is refused`, msg === 'need-password');
+  msg = ''; try { await buildHwpDist(dist, { password: 'x' }); } catch (e) { msg = e.code; } ok(`${tag}: distribution save: an already protected file is refused, not double-wrapped`, msg === 'unsupported');
+}
+// ---- the real distribution sample: unlock, edit, save again as a distribution document, compare with Hancom's own layout
+if (!dh) skip('1234.hwp (save as distribution)'); else {
+  const c = await inspectHwpDist(dh), plain = await decryptHwpDist(dh, c), file = new File([plain], '1234.hwp');
+  const { rememberDist } = await import('../unlocked.mjs'); rememberDist(file, { copyBlock: c.copyBlocked, printBlock: c.printBlocked, flags: c.rec.flags });
+  const m = await hwpRebuild.load(file);
+  ok('1234.hwp: unlocked model knows it was a distribution document with its flags', m.dist?.copyBlock && m.dist?.printBlock && m.dist.flags === c.rec.flags && hwpRebuild.formatList(m)[0].value === 'hwp');
+  const same = await buildHwpDist(plain, { password: '11111', copyBlock: c.copyBlocked, printBlock: c.printBlocked, baseFlags: c.rec.flags });
+  // structural comparison: same content, same password and flags as Hancom's file
+  const A = await streamsOf(dh), B = await streamsOf(same);
+  const names = x => [...x.keys()].sort().join(',');
+  ok('compare: same streams as Hancom, except PrvImage (not written: it would show the page)', names(A).replace('PrvImage,', '') === names(B), names(A) + ' vs ' + names(B));
+  ok('compare: FileHeader identical', Buffer.compare(A.get('FileHeader'), B.get('FileHeader')) === 0);
+  ok('compare: DocInfo identical (not encrypted, ends with CRC-32 + size)', Buffer.compare(A.get('DocInfo'), B.get('DocInfo')) === 0);
+  const dec = async (S, n) => { const d = new Uint8Array(S.get(n)), r = parseDistRecord(d), body = d.subarray(260), o = new Uint8Array(body.length); aesEcbDecrypt(r.keyBytes.slice(0, 16), body, o); return { head: d.subarray(0, 4), rec: r, pl: o, seed: d.subarray(4, 8) }; };
+  for (const n of ['ViewText/Section0', 'Scripts/DefaultJScript', 'Scripts/JScriptVersion']) {
+    const a = await dec(A, n), b = await dec(B, n);
+    ok(`compare: ${n}: record header, size, hash and flags equal`, Buffer.compare(a.head, b.head) === 0 && A.get(n).length === B.get(n).length && a.rec.hash === b.rec.hash && a.rec.flags === b.rec.flags);
+    ok(`compare: ${n}: decrypted bytes identical (deflate, then CRC-32 and size, each 16-byte aligned)`, Buffer.compare(Buffer.from(a.pl), Buffer.from(b.pl)) === 0);
+    ok(`compare: ${n}: our seed is new`, Buffer.compare(Buffer.from(a.seed), Buffer.from(b.seed)) !== 0);
+  }
+  const recs = async S => records(await (await import('../../office-region/flate.mjs')).inflate(await tidyDeflate((await dec(S, 'ViewText/Section0')).pl), { raw: true }));
+  const sig = r => r.map(x => x.tag + '/' + x.level + '/' + x.d.length).join(' ');
+  ok('compare: ViewText/Section0 record layout (tags, levels, sizes) identical', sig(await recs(A)) === sig(await recs(B)));
+  const nb = async S => records(await (await import('../../office-region/flate.mjs')).inflate(await tidyDeflate(S.get('BodyText/Section0')), { raw: true }));
+  const na = await nb(A), nn = await nb(B), strip = r => r.filter(x => x.tag !== 0x43).map(x => x.tag + '/' + x.level + '/' + x.d.length).join(' ');
+  ok('compare: BodyText/Section0 notice has the same record layout (only its sentence differs)', strip(na) === strip(nn) && Buffer.compare(Buffer.from(na[0].d.subarray(4)), Buffer.from(nn[0].d.subarray(4))) === 0);
+  // edit and save again as a distribution document with a NEW password
+  hwpRebuild.applyEdits(m, [{ id: '0:0', text: '5678' }]);
+  const out = (await hwpRebuild.saveChunks(m, { format: 'hwp' }).next()).value, again = await buildHwpDist(out, { password: '22222', copyBlock: true, printBlock: true, baseFlags: m.dist.flags });
+  const ac = await inspectHwpDist(again);
+  ok('1234.hwp edited -> distribution: locked, new password only, same flags as the original', ac?.kind === 'dist' && ac.rec.flags === c.rec.flags && await checkDistPassword(ac, '22222') && !(await checkDistPassword(ac, '11111')));
+  ok('1234.hwp edited -> distribution: opens without a password and shows 5678', textOf(await readHwp(await decryptHwpDist(again, ac))) === '5678');
 }
 process.exit(bad ? 1 : 0);
