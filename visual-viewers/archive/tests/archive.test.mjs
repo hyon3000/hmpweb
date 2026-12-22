@@ -40,5 +40,8 @@ try {
   ok('RAR4 encrypted names, wrong password', await code(() => openArchive(R('rar4-encrypted-filenames.rar'), { password: 'nope' })) === 'wrong-password');
   o = await readAll('rar3-lowdist-reset.rar', null); ok('RAR3 LZ decoder (low-distance state reset)', o['lowdist-reset.bin']?.length === 64);
   o = await readAll('rar3-filter-e8e9-delta.rar', null); ok('RAR3 VM filters E8E9 + DELTA (recognised by program CRC; CRC32 of the exe verified)', o['bsdcat.exe']?.length === 204288);
+  o = await readAll('rar3-ppmd-best.rar', null); ok('RAR3 PPMd text blocks (best method, 3 files, CRC32 verified)', o['LibarchiveAddingTest.html']?.length === 20111 && o['testdir/test.txt']?.length === 20);
+  o = await readAll('rar3-ppmd-delta-filter.rar', null); ok('RAR3 PPMd block carrying a DELTA filter', o['f2500.bin']?.length === 10000);
+  o = await readAll('rar3-ppmd-to-lz.rar', null); ok('RAR3 PPMd block followed by LZ blocks (241 MB of text, CRC32 verified)', o['ppmd_lzss_conversion_test.txt']?.length === 241647978);
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 console.log(fails ? 'FAILED ' + fails : 'ALL PASSED'); process.exit(fails ? 1 : 0);
