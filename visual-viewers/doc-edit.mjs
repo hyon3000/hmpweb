@@ -7,8 +7,8 @@
 import { FORMATS, scan, applyEdits, firstDiff } from './doc-edit-xml.mjs?v=e7348e1b';
 import { readDirectory, readEntry, writePatched } from './doc-edit-zip.mjs?v=5c98d3c5';
 import { sniffEncoding, encodeSource } from './code/encoding.mjs?v=43770277';
-import { exportText, scanUnrepresentable } from './notepad/text-export.mjs?v=3dfb3ce5';
-import { clampLine, lineOffset } from './notepad/notepad-core.mjs?v=af393c53';
+import { exportText, scanUnrepresentable } from './notepad/text-export.mjs?v=0d023ccf';
+import { clampLine, lineOffset } from './notepad/notepad-core.mjs?v=2f1fdf59';
 
 export const LIMITS = { part: 24 * 1024 * 1024, total: 64 * 1024 * 1024, lines: 400, singleSection: 2 * 1024 * 1024, sectionBytes: 8 * 1024 * 1024, editedSections: 500, editedChars: 64 * 1024 * 1024 };
 export const ZIP_KINDS = { docx: 'docx', docm: 'docx', dotx: 'docx', dotm: 'docx', pptx: 'pptx', pptm: 'pptx', ppsx: 'pptx', ppsm: 'pptx', potx: 'pptx', potm: 'pptx', odt: 'odf', ott: 'odf', odp: 'odf', otp: 'odf', hwpx: 'hwpx' };

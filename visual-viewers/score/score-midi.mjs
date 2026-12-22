@@ -9,7 +9,7 @@
 // Also here: noteList (round trip checks), playOrder (lazy repeat / jump order), locate (seconds -> measure).
 import { TPQ, WHOLE, BLOCK, parsePitch, midiOf, evTicks, playTicks, measureLen, resolveStates, expandJumps, keyAlters, clefInfo, ottavaSemis, staffInit, DYN_VEL } from './score-model.mjs?v=ea6c3712';
 import { installMicro } from './score-midi-micro.mjs?v=8bc36d7c';
-import { applyPlayback, installPlaybackExt } from './score-playback-ext.mjs?v=cd337aef';
+import { applyPlayback, installPlaybackExt } from './score-playback-ext.mjs?v=2519b7ae';
 import { userPlayback, tempoSteps, usPerQuarter, bendRaw, bendTargetRaw, bendStream, bendBytes, rpnRange } from './score-controls.mjs?v=132fbd1f';
 export { parseMidi, midiToScore } from './score-midi-import.mjs?v=bab3afe9';
 

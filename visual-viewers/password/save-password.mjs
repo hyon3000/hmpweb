@@ -79,12 +79,12 @@ export async function encryptBlob(blob, ext, pw, { onProgress } = {}) {
   if (ext === 'hwp') {
     if (pw === NEED || !pw) throw Object.assign(new Error('Type a password for the distribution document first, or untick "Save as distribution document".'), { hmpFriendly: true });
     const o = hwpOpts || { copyBlock: true, printBlock: true };
-    try { return await (await import('./hwp-dist.mjs?v=7e40106d')).buildHwpDist(blob, { password: pw, copyBlock: o.copyBlock, printBlock: o.printBlock, baseFlags: o.flags }); }
+    try { return await (await import('./hwp-dist.mjs?v=43261e1e')).buildHwpDist(blob, { password: pw, copyBlock: o.copyBlock, printBlock: o.printBlock, baseFlags: o.flags }); }
     catch (e) { if (e?.name === 'AbortError') throw e; throw Object.assign(new Error('This document could not be saved as a distribution document.'), { hmpFriendly: true }); }
   }
-  if (OOXML.has(ext)) return (await import('./ooxml-write.mjs?v=243e0d6c')).encryptOoxml(blob, pw, { onProgress });
-  if (ODF.has(ext)) return (await import('./odf.mjs?v=20f90165')).encryptOdf(blob, pw, { onProgress });
-  if (ext === 'hwpx') return (await import('./odf.mjs?v=20f90165')).encryptHwpx(blob, pw, { onProgress });
+  if (OOXML.has(ext)) return (await import('./ooxml-write.mjs?v=5c5786cf')).encryptOoxml(blob, pw, { onProgress });
+  if (ODF.has(ext)) return (await import('./odf.mjs?v=f50bbabf')).encryptOdf(blob, pw, { onProgress });
+  if (ext === 'hwpx') return (await import('./odf.mjs?v=f50bbabf')).encryptHwpx(blob, pw, { onProgress });
   if (ext === 'pdf') return (await import('./pdf-encrypt.mjs?v=2a4808be')).encryptPdf(blob, pw, { onProgress });
   throw new Error('no writer');
 }

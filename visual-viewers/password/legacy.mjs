@@ -5,7 +5,7 @@
 // derivation here). The old XOR obfuscation is not supported (it is reported as such). The password is only used to derive keys.
 import { openCfb } from '../office-region/cfb-range.mjs?v=2bd701e9';
 import { utf16le, concat, eq, md5, hash, RC4 } from './crypto.mjs?v=ea39d5cf';
-import { PwError } from './ooxml.mjs?v=f809c7c1';
+import { PwError } from './ooxml.mjs?v=327ebc30';
 const le32 = n => Uint8Array.of(n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255);
 const u16 = (b, p) => b[p] | (b[p + 1] << 8), u32 = (b, p) => (b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24)) >>> 0;
 const LIMIT = 1 << 30;

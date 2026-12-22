@@ -8,7 +8,7 @@ import { readCentralDirectory, readZipRange, u16 } from '../office-region/zip-co
 import { zipBlob, crc32 } from '../office-region/zip-build.mjs?v=36bc7e2a';
 import { inflate, deflate } from '../office-region/flate.mjs?v=7806cbf2';
 import { utf8, hash, pbkdf2, aesCbcDecrypt, aesCbcEncrypt, eq } from './crypto.mjs?v=ea39d5cf';
-import { PwError } from './ooxml.mjs?v=f809c7c1';
+import { PwError } from './ooxml.mjs?v=327ebc30';
 import { tidyDeflate } from './deflate-end.mjs';
 const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const toB64 = u => btoa(String.fromCharCode(...u));

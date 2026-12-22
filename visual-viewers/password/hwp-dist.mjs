@@ -14,7 +14,7 @@ import { inflate } from '../office-region/flate.mjs?v=7806cbf2';
 import { packStream, encodeRecords, encodeRecord } from '../rebuild/hwp/hwp-records.mjs';
 import { tidyDeflate } from './deflate-end.mjs';
 import { writeCfb } from './cfb-write.mjs?v=99facb9a';
-import { PwError } from './ooxml.mjs?v=f809c7c1';
+import { PwError } from './ooxml.mjs?v=327ebc30';
 const REC_TAG = 28, LIMIT = 1 << 29;
 const ENC_PATH = /^(ViewText\/Section\d+|Scripts\/(JScriptVersion|DefaultJScript)|DocHistory\/(HistoryLastDoc|VersionLog\d+))$/;
 async function readAll(cfb, e, max = LIMIT) { const parts = []; let n = 0; for await (const c of cfb.bytes(e)) { n += c.length; if (n > max) throw new PwError('too-big'); parts.push(c); } return concat(...parts); }

@@ -4,8 +4,8 @@
 // (globalThis.hmpMidiBridge.renderPcm is used when present). Chunks are consumed as they arrive, so memory does not grow with length;
 // the WAV goes to a File System Access writable when the browser has one, otherwise into a list of small Blobs.
 // No renderer? Nothing fails: the result says so, and carries the MIDI file so the dialog can offer "Export MIDI" instead.
-import { scoreToMidiBlob } from './score-midi.mjs?v=171c9e3c';
-import { settings as pbSettings } from './score-playback-ext.mjs?v=cd337aef';
+import { scoreToMidiBlob } from './score-midi.mjs?v=2ae5b468';
+import { settings as pbSettings } from './score-playback-ext.mjs?v=2519b7ae';
 
 export const RATES = [44100, 48000];
 export const defaultAudioOptions = () => ({ format: 'wav', rate: 44100, countIn: false, tail: 2, normalize: false, pbPrefs: false });

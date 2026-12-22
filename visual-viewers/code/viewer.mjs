@@ -1,7 +1,7 @@
 import {sourceEncodings,encodeSource} from './encoding.mjs?v=43770277';
-import {languageFor,languages} from './languages.mjs?v=0a77eda3';
+import {languageFor,languages} from './languages.mjs?v=f1743830';
 import {createAsmNav} from './asm-nav.mjs?v=bd24d1cb';
-import {attachHighlight,darkColors,lightColors} from './edit-highlight.mjs?v=f2c394b5';
+import {attachHighlight,darkColors,lightColors} from './edit-highlight.mjs?v=2e7dfee2';
 import {attachInsnHelp,codeRowParts,makeHintLine} from '../exe/insn-help.mjs?v=d521f15e';
 const MAX_EDIT=2*1024*1024,MAX_EDITS=100,MAX_EDITS_BYTES=16*1024*1024;
 const depthColors=['#ffd166','#7de3b8','#82dcee','#c1a3ff','#ff9d9d','#ffb685'];
@@ -33,7 +33,7 @@ attachInsnHelp(pre,{status:hintEl,arch:()=>'x86_64',rowSel:'[data-row]',parts:co
  function hideTip(){clearTimeout(hoverTimer);tip.hidden=true;hoverName='';if(pending?.type==='hint')abort()}
  function abort(){if(pending){worker?.postMessage({type:'cancel',id:pending.id});const p=pending;pending=null;p.reject(new DOMException('Superseded','AbortError'));}}
  function stopWorker(){abort();worker?.terminate();worker=null}
- function init(){stopWorker();worker=new Worker(new URL('./worker.mjs?v=2f394eef',import.meta.url),{type:'module'});worker.onmessage=({data:m})=>{if(pending?.id!==m.id)return;const p=pending;pending=null;m.error?p.reject(Error(m.error)):p.resolve(m.result)};worker.onerror=e=>{if(!pending)return;const p=pending;pending=null;p.reject(Error(e.message||'Source worker failed'))};worker.postMessage({type:'open',file:source,language:lang,encoding:requestedEncoding});hintEl.hidden=lang!=='assembly';asm.reset();}
+ function init(){stopWorker();worker=new Worker(new URL('./worker.mjs?v=813f1fc6',import.meta.url),{type:'module'});worker.onmessage=({data:m})=>{if(pending?.id!==m.id)return;const p=pending;pending=null;m.error?p.reject(Error(m.error)):p.resolve(m.result)};worker.onerror=e=>{if(!pending)return;const p=pending;pending=null;p.reject(Error(e.message||'Source worker failed'))};worker.postMessage({type:'open',file:source,language:lang,encoding:requestedEncoding});hintEl.hidden=lang!=='assembly';asm.reset();}
  function ask(type,args){abort();return new Promise((resolve,reject)=>{const id=++seq;pending={id,resolve,reject,type};worker.postMessage({type,id,...args});});}
  function nextRow(n){let prev;do{prev=n;for(const [a,b] of folds)if(n>a&&n<b)n=b;n=asm.skip(n);}while(prev!==n);return n}
  function previousRow(n){let old;do{old=n;for(const [a,b] of folds)if(n>a&&n<b)n=a;n=asm.skipBack(n);}while(old!==n);return n}
@@ -70,7 +70,7 @@ attachInsnHelp(pre,{status:hintEl,arch:()=>'x86_64',rowSel:'[data-row]',parts:co
  // Click-to-type editing (doc-edit.mjs) puts a plain textarea over this viewer; keep the syntax colours live in it.
 // A failed section worker resolves its callers with null (the editor then starts from the plain lexer state) and is not restarted.
 function secFlush(){for(const [k,w] of secWait){secWait.delete(k);w(null)}}
-function sectionState(n){if(secWorker===false||closed)return Promise.resolve(null);const key=lang+'\n'+requestedEncoding;if(!secWorker){try{secWorker=new Worker(new URL('./worker.mjs?v=2f394eef',import.meta.url),{type:'module'})}catch{secWorker=false;return Promise.resolve(null)}secWorker.onmessage=({data:m})=>{const w=secWait.get(m.id);if(w){secWait.delete(m.id);w(m.error?null:m.result)}};secWorker.onerror=secWorker.onmessageerror=e=>{e?.preventDefault?.();try{secWorker.terminate()}catch{}secWorker=false;secFlush()};secWorker.key=null}
+function sectionState(n){if(secWorker===false||closed)return Promise.resolve(null);const key=lang+'\n'+requestedEncoding;if(!secWorker){try{secWorker=new Worker(new URL('./worker.mjs?v=813f1fc6',import.meta.url),{type:'module'})}catch{secWorker=false;return Promise.resolve(null)}secWorker.onmessage=({data:m})=>{const w=secWait.get(m.id);if(w){secWait.delete(m.id);w(m.error?null:m.result)}};secWorker.onerror=secWorker.onmessageerror=e=>{e?.preventDefault?.();try{secWorker.terminate()}catch{}secWorker=false;secFlush()};secWorker.key=null}
  if(secWorker.key!==key){secWorker.key=key;secWorker.postMessage({type:'open',file:source,language:lang,encoding:requestedEncoding})}
  return new Promise(res=>{const id=++secSeq;for(const [k,w] of secWait){secWait.delete(k);w(null)}secWait.set(id,res);secWorker.postMessage({type:'state',id,physical:n})})}
 function hlSection(ta){if(secHl.has(ta)||ta.readOnly||!ta.isConnected)return;const sec=Number(/section (\d+)/.exec(ta.getAttribute('aria-label')||'')?.[1]||1);

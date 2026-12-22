@@ -126,7 +126,7 @@ async function mountThreeMfFallback(file,container,reason,signal){
 }
 // G-code with no moves to draw (or a compressed/package file that cannot be drawn): the file is shown as text instead, never a dead end.
 async function gcodeAsText(file,wrap,container,stop,signal){stop();
- const {tempScope,SPILL_MIN}=await import(tempUrl.href),{mountCodeFile}=await import(new URL('../code/viewer.mjs?v=dc7d56e3',assets).href),{gcodeSource}=await import(new URL('extra-geometry.mjs?v=95001916',assets).href);
+ const {tempScope,SPILL_MIN}=await import(tempUrl.href),{mountCodeFile}=await import(new URL('../code/viewer.mjs?v=d81ec623',assets).href),{gcodeSource}=await import(new URL('extra-geometry.mjs?v=95001916',assets).href);
  const stem=file.name.replace(/\.[^.\\/]+$/,'')||file.name;let target=file;
  let scope=null;
  if(wrap){const src=await gcodeSource(file,wrap);let blob=null;

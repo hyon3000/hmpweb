@@ -151,7 +151,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 (()=>{const v=globalThis.hmpVisualViewers;if(v?.get('psd'))v.set('psb',v.get('psd'));})();
 </script>
 <script src="./visual-viewers/cad-assets/cad-depth.js?v=bb00bb17"></script>
-<script src="./visual-viewers/cad-viewer-dev2.js?v=99285d67"></script>
+<script src="./visual-viewers/cad-viewer-dev2.js?v=5fdd2a17"></script>
 <script src="./visual-viewers/cad-exchange-dev2.js?v=7786edf4"></script>
 <script src="./visual-viewers/fcstd-viewer.js?v=26e02714"></script>
 <script src="./hmp-playback-graph.js"></script><script src="./hmp-video-fx.js"></script>
@@ -727,12 +727,12 @@ const hmpDev2PageMounts = new Map([
 // OpenDocument drawings (HMP drawing renderer): odg, otg and flat fodg, streamed page by page.
 for(const extension of ['odg','otg','fodg'])hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/odg/mount-odg.mjs?v=71d10901')).mountOdg(file,container,opts));
 // E-books and comics (visual-viewers/ebook/): EPUB, MOBI/AZW/AZW3/KF8, FB2 (.fb2, .fb2.zip, .fbz), CBZ/CBR/CB7/CBT. Palm .pdb/.prc books are recognised by content (hmpSniff).
-for(const extension of 'epub mobi azw azw3 kf8 fb2 fbz cbz cbr cb7 cbt htmlz djvu djv'.split(' '))hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/ebook/mount.mjs?v=7fe8bc42')).mountEbook(file,container,opts));
+for(const extension of 'epub mobi azw azw3 kf8 fb2 fbz cbz cbr cb7 cbt htmlz djvu djv'.split(' '))hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/ebook/mount.mjs?v=e99021a1')).mountEbook(file,container,opts));
 // RAR and 7-Zip archives: a list of the files inside with a preview (password-protected ones are unlocked first by the password gate).
 for(const extension of ['rar','7z'])hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/archive/viewer.mjs?v=c8e93a37')).mountArchive(file,container,opts));
 // Music scores: .hmpscore opens in the docked score editor; the other score types are routed to the optional converter (visual-viewers/vendor/score-convert/).
-for(const extension of 'hmpscore nwc nwctxt mxl musicxml mscx mscz gp gp3 gp4 gp5 gpx mus musx'.split(' '))hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/score/mount-score.mjs?v=4852a03b')).mountScore(file,container,opts));
-for(const extension of HMP_CODE_EXT)hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/code/viewer.mjs?v=dc7d56e3')).mountCodeFile(file,container,opts));
+for(const extension of 'hmpscore nwc nwctxt mxl musicxml mscx mscz gp gp3 gp4 gp5 gpx mus musx'.split(' '))hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/score/mount-score.mjs?v=73903f48')).mountScore(file,container,opts));
+for(const extension of HMP_CODE_EXT)hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/code/viewer.mjs?v=d81ec623')).mountCodeFile(file,container,opts));
 // Diffs and patches (unified, git, format-patch, context, normal, combined) open as a paper-like list of changes; plain .txt/.log files that look like a diff get a small 'View as changes?' bar.
 hmpDev2PageMounts.set('diff',async(file,container,opts)=>(await import('./visual-viewers/diff/diff-view.mjs?v=d067d19c')).mountDiff(file,container,opts));
 {const t0=hmpDev2PageMounts.get('txt');if(t0)hmpDev2PageMounts.set('txt',async(file,container,opts)=>(await import('./visual-viewers/diff/diff-hint.mjs?v=f3f95e8c')).mountTextWithHint(t0,file,container,opts));}
@@ -775,7 +775,7 @@ function hmpVisualMountFor(file) {
     if(HMP_CODE_EXT.has(extension)&&hmpCodeAmbiguous(extension)&&(hmpForcedCodecs.get(file)==='video'||(!hmpForcedCodecs.has(file)&&/^video\//i.test(file.type||''))))return null;
     const mount = globalThis.hmpVisualViewers.get(extension);
     // Password-protected documents: ask for the password, decrypt in memory, open the plain copy (visual-viewers/password/gate.mjs).
-    const hmpPwWrap=m=>{const raw=hmpRawExt(file);return (HMP_PW_EXT.has(extension)||HMP_PW_EXT.has(raw))?(f,c,o)=>import('./visual-viewers/password/gate.mjs?v=f4bf1abe').then(g=>g.openWithPassword(m,f,c,o,HMP_PW_EXT.has(raw)?raw:extension)):m;};
+    const hmpPwWrap=m=>{const raw=hmpRawExt(file);return (HMP_PW_EXT.has(extension)||HMP_PW_EXT.has(raw))?(f,c,o)=>import('./visual-viewers/password/gate.mjs?v=71ee2487').then(g=>g.openWithPassword(m,f,c,o,HMP_PW_EXT.has(raw)?raw:extension)):m;};
     return typeof mount === 'function' ? hmpPwWrap(hmpRawExt(file)===extension?mount:(f,c,o)=>mount(hmpAliasFile(f,extension),c,o)) : null;
 }
 // Documents whose extension is also an everyday text file are opened only when chosen explicitly (Open / drop), never picked up by folder scans.
@@ -1846,7 +1846,7 @@ function hmpDocEditAttach(session, file) {
         if (session.docEdit) { sync(); return session.docEdit; }
         reason.textContent = 'Preparing text editing…'; session.editMessage = null; sync();
         try {
-            const m = await import(new URL('visual-viewers/doc-edit.mjs?v=bc95e450', location.href).href);
+            const m = await import(new URL('visual-viewers/doc-edit.mjs?v=03c7c6c1', location.href).href);
             const de = await m.startEditing({ file, mode: info.mode, kind: info.kind, ext: hmpRawExt(file), container: session.container, status: t => { reason.textContent = t; }, toast: t => session.implicit?.note(t), onChange: sync });
             if (hmpVisualSession !== session) { de.destroy(); return null; }
             session.docEdit = de; reason.textContent = ''; return de;
@@ -1860,7 +1860,7 @@ function hmpDocEditAttach(session, file) {
     redo.onclick = () => { session.docEdit?.redo(); sync(); };
     revert.onclick = () => { session.docEdit?.revert(); sync(); };
     // Notepad-style menus, Find/Replace, Go To, status bar, save with encoding (visual-viewers/notepad/): plain text and code files
-    if (info.mode === 'text' && !/^x?html?$/i.test(hmpRawExt(file))) import('./visual-viewers/notepad/notepad-ui.mjs?v=8b7652e0').then(m => {
+    if (info.mode === 'text' && !/^x?html?$/i.test(hmpRawExt(file))) import('./visual-viewers/notepad/notepad-ui.mjs?v=3b97d87d').then(m => {
         if (hmpVisualSession !== session) return;
         m.attachNotepad({ session, stage: host, begin: () => hmpDocEditBegin(), getEdit: () => session.docEdit, saveAs: () => $('file-save-as').click(), openFile: f => globalThis.hmpOpenLocalFile?.(f), note: (t, ms) => session.implicit?.note(t, ms), autoBegin: hmpExtOf(file) === 'txt' });
     }).catch(e => console.warn('[HMP] Notepad tools unavailable', e));
@@ -5779,7 +5779,7 @@ async function hmpRenderScorePdf(signal) {
     function updateFormat() {
         $('save-as-suffix').textContent = '.' + format.value;
         // Password box (shared component, merged into this dialog): only for formats that can be written with a password.
-        { const host = $('save-as-pw'); if (source?.kind === 'docedit') import('./visual-viewers/password/save-password.mjs?v=ae39c71f').then(m => m.sync(host, { ext: format.value, decrypted: !!source.visual?.container?.dataset?.hmpDecrypted })); else host.hidden = true; }
+        { const host = $('save-as-pw'); if (source?.kind === 'docedit') import('./visual-viewers/password/save-password.mjs?v=3b2b4fb3').then(m => m.sync(host, { ext: format.value, decrypted: !!source.visual?.container?.dataset?.hmpDecrypted })); else host.hidden = true; }
         if (source.kind === 'docedit') {
             $('save-as-bom-row').hidden = true; saveMode.disabled = true;
             if (source.visual?.docEdit?.rebuildNote) { message.textContent = source.visual.docEdit.rebuildNote; return; }
@@ -5919,7 +5919,7 @@ async function hmpRenderScorePdf(signal) {
                     catch (e) { if (e.name === 'AbortError') throw e; }
                 }
                 const parts = [];
-                const pwHost = $('save-as-pw'); let pwText = (await import('./visual-viewers/password/save-password.mjs?v=ae39c71f')).value(pwHost);
+                const pwHost = $('save-as-pw'); let pwText = (await import('./visual-viewers/password/save-password.mjs?v=3b2b4fb3')).value(pwHost);
                 if (dest && !pwText) stream = await dest.createWritable();
                 try {
                     await de.exportTo({ format: ext === 'txt' && hmpRawExt(source.file) !== 'txt' || ext === 'txt' && de.mode !== 'text' ? 'txt' : ext === 'hwp' ? 'hwp' : 'same', signal, onProgress: p => { message.textContent = 'Saving… ' + p + '%'; }, onChunk: async u => { signal.throwIfAborted(); if (stream) await stream.write(u); else parts.push(u); } });
@@ -5927,7 +5927,7 @@ async function hmpRenderScorePdf(signal) {
                     if (stream) { await stream.close(); stream = null; de.markSaved(); source.visual?.onSavedAs?.(dest); dialog.close(); status('Saved: ' + dest.name); return; }
                 } finally { if (stream) await stream.abort().catch(() => {}); }
                 blob = new Blob(parts, { type: 'application/octet-stream' });
-                if (pwText) { message.textContent = 'Protecting the file with your password…'; try { blob = await (await import('./visual-viewers/password/save-password.mjs?v=ae39c71f')).encryptBlob(blob, ext, pwText, { onProgress: p => { message.textContent = 'Protecting… ' + Math.round(p * 100) + '%'; } }); } finally { pwText = ''; (await import('./visual-viewers/password/save-password.mjs?v=ae39c71f')).clear(pwHost); } }
+                if (pwText) { message.textContent = 'Protecting the file with your password…'; try { blob = await (await import('./visual-viewers/password/save-password.mjs?v=3b2b4fb3')).encryptBlob(blob, ext, pwText, { onProgress: p => { message.textContent = 'Protecting… ' + Math.round(p * 100) + '%'; } }); } finally { pwText = ''; (await import('./visual-viewers/password/save-password.mjs?v=3b2b4fb3')).clear(pwHost); } }
                 if (dest) { const w = await dest.createWritable(); try { await w.write(blob); await w.close(); } catch (e) { await w.abort().catch(() => {}); throw e; } de.markSaved(); source.visual?.onSavedAs?.(dest); dialog.close(); status('Saved: ' + dest.name); return; }
                 hmpDownloadBlob(blob, outputName); browserDownload = true;
                 de.markSaved(); dialog.close(); status('Download requested: ' + outputName);
@@ -12027,4 +12027,4 @@ for(const id of ['midi','sf'])$(id).addEventListener('change',e=>{const selected
     window.addEventListener('unhandledrejection',e=>{if(e.reason?.name==='AbortError')return;status(e.reason?.hmpFriendly?e.reason.message:(globalThis.hmpFriendlyMessage?.(e.reason)||String(e.reason?.message||e.reason||'Something went wrong. Please try again.')))});
  window.addEventListener('error',e=>{if(e.error?.name==='AbortError')return;if(e.error?.hmpFriendly)return status(e.error.message);if(/ResizeObserver loop|^Script error\.?$/.test(e.message||''))return;if(e.message)status(globalThis.hmpFriendlyMessage?hmpFriendlyMessage(e.error||Error(e.message)):'Something went wrong. Please try again.')});
 })();
-})();</script><script src="hmp-wav-header.js?v=5a8dee67"></script><script src="hmp-rec-common.js?v=049c92bc"></script><script src="hmp-rec-audio.js?v=6f689ae2"></script><script src="hmp-rec-photo.js"></script><script src="hmp-rec-video-dev2.js?v=9cce7fed"></script><script src="hmp-editor-curves.js?v=2b9f1bd5"></script><script src="hmp-editor-graph.js?v=bfb623a6"></script><script src="hmp-midi-automation.js"></script><script src="hmp-automation-clock.js"></script><script src="hmp-automated-midi-pcm.js?v=73a7b4ab"></script><script src="hmp-live-wave.js"></script><script src="hmp-reverse-midi.js"></script><script src="hmp-stream-wav.js?v=27083d86"></script><script src="hmp-midi-render-fx.js?v=9ff94fef"></script><script src="hmp-stream-png.js?v=5571598b"></script><script src="hmp-editor-webm.js?v=e602f13f"></script><script src="hmp-editor-audio-tools.js?v=556370d7"></script><script src="hmp-editor-keyframes.js?v=bb217bf3"></script><script src="hmp-editor-tracks.js?v=50e19ac4"></script><script src="hmp-editor-render.js?v=25f997bf"></script><script src="hmp-editor-text.js?v=1d6207b2"></script><script src="hmp-editor-subs.js?v=feb05e58"></script><script src="hmp-editor-fx.js?v=294198a9"></script><script src="hmp-editor-trans.js?v=6d6be46b"></script><script src="hmp-media-editor.js?v=daad216b"></script><script src="hmp-equation.js?v=8740e667"></script><script src="hmp-curve-eval.js?v=7d9de94f"></script><script src="hmp-curve-editor.js?v=b1d701bd"></script><script src="hmp-fft.js?v=d5e19c29"></script><script src="hmp-audio-dsp.js?v=a7b70242"></script><script src="hmp-audio-expr.js?v=d7263937"></script><script src="hmp-audio-oplog.js?v=7476e8f4"></script><script src="hmp-audio-specpanel.js?v=6b22ae34"></script><script src="hmp-editor-shortcuts.js?v=d1f48738"></script><script src="hmp-audio-long.js?v=61ea2b66"></script><script src="hmp-audio-edit.js?v=d00b5161"></script><script src="hmp-score-edit.js?v=f78bd810"></script><script src="hmp-editor-focus.js?v=0b8ca7f2"></script><script src="hmp-convert-av.js"></script><script src="hmp-convert-img.js?v=c7d131f8"></script><script src="hmp-convert-cad.js"></script><script src="hmp-convert-doc.js?v=676d12f7"></script><script src="hmp-convert-pcb.js?v=8034d60a"></script></body></html>
+})();</script><script src="hmp-wav-header.js?v=5a8dee67"></script><script src="hmp-rec-common.js?v=049c92bc"></script><script src="hmp-rec-audio.js?v=6f689ae2"></script><script src="hmp-rec-photo.js"></script><script src="hmp-rec-video-dev2.js?v=9cce7fed"></script><script src="hmp-editor-curves.js?v=2b9f1bd5"></script><script src="hmp-editor-graph.js?v=bfb623a6"></script><script src="hmp-midi-automation.js"></script><script src="hmp-automation-clock.js"></script><script src="hmp-automated-midi-pcm.js?v=73a7b4ab"></script><script src="hmp-live-wave.js"></script><script src="hmp-reverse-midi.js"></script><script src="hmp-stream-wav.js?v=27083d86"></script><script src="hmp-midi-render-fx.js?v=9ff94fef"></script><script src="hmp-stream-png.js?v=5571598b"></script><script src="hmp-editor-webm.js?v=e602f13f"></script><script src="hmp-editor-audio-tools.js?v=556370d7"></script><script src="hmp-editor-keyframes.js?v=bb217bf3"></script><script src="hmp-editor-tracks.js?v=50e19ac4"></script><script src="hmp-editor-render.js?v=25f997bf"></script><script src="hmp-editor-text.js?v=1d6207b2"></script><script src="hmp-editor-subs.js?v=feb05e58"></script><script src="hmp-editor-fx.js?v=294198a9"></script><script src="hmp-editor-trans.js?v=6d6be46b"></script><script src="hmp-media-editor.js?v=daad216b"></script><script src="hmp-equation.js?v=8740e667"></script><script src="hmp-curve-eval.js?v=7d9de94f"></script><script src="hmp-curve-editor.js?v=b1d701bd"></script><script src="hmp-fft.js?v=d5e19c29"></script><script src="hmp-audio-dsp.js?v=a7b70242"></script><script src="hmp-audio-expr.js?v=d7263937"></script><script src="hmp-audio-oplog.js?v=7476e8f4"></script><script src="hmp-audio-specpanel.js?v=6b22ae34"></script><script src="hmp-editor-shortcuts.js?v=d1f48738"></script><script src="hmp-audio-long.js?v=61ea2b66"></script><script src="hmp-audio-edit.js?v=d00b5161"></script><script src="hmp-score-edit.js?v=d01ed0fb"></script><script src="hmp-editor-focus.js?v=0b8ca7f2"></script><script src="hmp-convert-av.js"></script><script src="hmp-convert-img.js?v=c7d131f8"></script><script src="hmp-convert-cad.js"></script><script src="hmp-convert-doc.js?v=676d12f7"></script><script src="hmp-convert-pcb.js?v=8034d60a"></script></body></html>

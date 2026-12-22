@@ -1,13 +1,13 @@
 // Score editor UI for user control objects: the "Controls" palette (pitch bend, tempo, time signature, key signature, bar lines, voltas,
 // navigation marks), click-to-place tools with a ghost preview, drag to move, double-click to edit, and the hairpin / dynamics dialogs. MIT.
-import { openForm } from './score-dialogs.mjs?v=6ef28ca9';
+import { openForm } from './score-dialogs.mjs?v=ab74e779';
 import { dialogKeys, shut } from './score-dialog-keys.mjs';
 import { QA_INFO } from './score-accidentals.mjs?v=d8381332';
 import { TEMPO_UNITS, fromQuarterBpm, makeTempo, makeTimeSig, parseTimeSig, makeKeyStd, makeKeyCustom, keyQ, makePitchBend, parseBendText, makeBarline, makeVolta, makeNav, USER_BARS, NAV, STEP_NAMES, describeCtl, isCtl,
   DYN_NAMES, DYN_EXTRA, dynTable, resolveLevel, stepDyn, hairpinLevels, checkMonotone, levelsLabel } from './score-controls.mjs?v=132fbd1f';
 import { DYN_VEL, TPQ, WHOLE } from './score-model.mjs?v=ea6c3712';
 import { previewSvg, svgUrl } from './score-preview.mjs?v=b8dfccbd';
-import { mountPlaybackButton } from './score-playback-ext.mjs?v=cd337aef';
+import { mountPlaybackButton } from './score-playback-ext.mjs?v=2519b7ae';
 
 const KEY_NAMES = ['C major / A minor', 'G major', 'D major', 'A major', 'E major', 'B major', 'F# major', 'C# major'];
 const stdKeyOpts = [...Array(15)].map((_, i) => { const f = i - 7; return [f, f === 0 ? 'No sharps or flats' : Math.abs(f) + (f > 0 ? ' sharp' : ' flat') + (Math.abs(f) > 1 ? 's' : '') + ' (' + (f > 0 ? KEY_NAMES[f] : ['', 'F major', 'B♭ major', 'E♭ major', 'A♭ major', 'D♭ major', 'G♭ major', 'C♭ major'][-f]) + ')']; });

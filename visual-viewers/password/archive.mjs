@@ -5,7 +5,7 @@
 import { openArchive, archiveKind, ArchiveError, MAX_UNPACKED } from '../archive/open.mjs?v=4c4c56c3';
 import { zipBlob, crc32 } from '../office-region/zip-build.mjs?v=36bc7e2a';
 import { SPILL_MIN, opfsAvailable } from '../opfs-temp.mjs';
-import { PwError } from './ooxml.mjs?v=f809c7c1';
+import { PwError } from './ooxml.mjs?v=327ebc30';
 const fail = e => { if (e?.name === 'AbortError' || e instanceof PwError) return e; return new PwError(e instanceof ArchiveError ? (e.code === 'too-big' ? 'too-big-unpacked' : e.code === 'unsupported' ? 'unsupported-pack' : 'corrupt') : 'corrupt'); };
 // -> {kind} when the archive needs a password, else null (not protected, or not something this path can say anything about)
 export async function inspectArchive(file, signal) {

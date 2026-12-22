@@ -1,5 +1,5 @@
-import {declarations,candidateVisible} from './analysis.mjs?v=1e24dc5b';
-import {codeOnly} from './lexer.mjs?v=b7096ae6';
+import {declarations,candidateVisible} from './analysis.mjs?v=8194f6b6';
+import {codeOnly} from './lexer.mjs?v=54b47f9b';
 import {cDeclarations} from './c-declarations.mjs?v=3b970699';
 export const initialScope=()=>({blocks:[],ids:[],pending:'',pendingId:'',indent:[],pyDirectives:[],uncertain:false,carry:null});
 const braceLang=new Set(['c','cpp','csharp','java','javascript','typescript','go','rust','php','kotlin','swift','r']);
