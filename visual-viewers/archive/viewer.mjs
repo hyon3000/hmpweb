@@ -2,7 +2,7 @@
 // Plain archive browser for RAR, 7-Zip and ZIP files: a list of the files inside and a preview pane (text, pictures; anything else can be saved).
 // Only the headers are read when the archive opens; a file's data is unpacked when you click it. Password-protected archives arrive here already
 // unlocked (password/gate.mjs rebuilds them as an ordinary ZIP), so this viewer never sees a password.
-import { openArchive, ArchiveError } from './open.mjs?v=1';
+import { openArchive, ArchiveError } from './open.mjs?v=2';
 const IMG = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', svg: 'image/svg+xml', avif: 'image/avif' };
 const PREVIEW_MAX = 2 * 1024 * 1024;
 const MSG = {

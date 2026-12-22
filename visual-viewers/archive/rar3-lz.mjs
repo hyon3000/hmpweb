@@ -1,14 +1,15 @@
 // MIT License. Copyright (c) HMP Web contributors.
 // RAR 2.9 / 3.x / 4.x decompressor (compression versions 29 and 36), written from the public description of the format: LZ + Huffman blocks.
-// Not included (reported as 'unsupported' so the caller can say so politely): PPMd text blocks and the VM-program filters.
+// The standard filters are in rar3-vm.mjs. Not included (reported as 'unsupported' so the caller can say so politely): PPMd text blocks.
 import { ArchiveError } from './common.mjs?v=1';
 import { Bits, buildHuff, decodeSym, readLengths } from './huff.mjs?v=1';
+import { FilterState } from './rar3-vm.mjs?v=1';
 const NC = 299, DC = 60, LDC = 17, RC = 28;
 const LBASE = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224], LBITS = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5];
 const SDBASE = [0, 4, 8, 16, 32, 64, 128, 192], SDBITS = [2, 2, 3, 4, 5, 6, 6, 6];
 const DBASE = [], DBITS = [];
 for (let i = 0, base = 0; i < DC; i++) { const b = i < 4 ? 0 : i < 36 ? (i >> 1) - 1 : i < 48 ? 16 : 18; DBITS.push(b); DBASE.push(base); base += 2 ** b; }
-export class Rar3State { constructor() { this.tabs = null; this.oldLens = new Uint8Array(NC + DC + LDC + RC); this.old = [0, 0, 0, 0]; this.lastLen = 0; this.lastDist = 0; this.lowRep = 0; this.prevLow = 0; this.tablesRead = false; } }
+export class Rar3State { constructor() { this.tabs = null; this.oldLens = new Uint8Array(NC + DC + LDC + RC); this.old = [0, 0, 0, 0]; this.lastLen = 0; this.lastDist = 0; this.lowRep = 0; this.prevLow = 0; this.tablesRead = false; this.fs = new FilterState(); } }
 const corrupt = () => new ArchiveError('corrupt');
 function readTables(st, bits) {
   bits.align(); st.lowRep = 0; st.prevLow = 0;
@@ -19,6 +20,8 @@ function readTables(st, bits) {
   st.tabs = { ld: buildHuff(L, 0, NC), dd: buildHuff(L, NC, DC), ldd: buildHuff(L, NC + DC, LDC), rd: buildHuff(L, NC + DC + LDC, RC) };
   st.tablesRead = true;
 }
+// Runs the filters recorded while decoding over a copy of one file's bytes (start = its offset in the solid group's buffer).
+export const applyFilters = (st, bytes, start) => st.fs.blocks.length ? st.fs.apply(bytes, start) : bytes;
 // Decode one file into out[start..end). The state carries over between the files of a solid archive.
 export function unpack3(st, src, out, start, end) {
   const bits = new Bits(src); let op = start;
@@ -49,7 +52,12 @@ export function unpack3(st, src, out, start, end) {
       if (newTable) readTables(st, bits);
       continue;
     }
-    if (sym === 257) throw new ArchiveError('unsupported'); // VM filter program
+    if (sym === 257) { // VM filter program: recorded now, applied to the finished file by applyFilters
+      const first = bits.read(8); let n = (first & 7) + 1; if (n === 7) n = bits.read(8) + 7; else if (n === 8) n = bits.read(16);
+      const code = new Uint8Array(n); for (let i = 0; i < n; i++) code[i] = bits.read(8);
+      if (bits.atEnd || !st.fs.add(first, code, op)) throw corrupt();
+      continue;
+    }
     if (sym === 258) { if (st.lastLen) copy(st.lastLen, st.lastDist); continue; }
     if (sym < 263) {
       const i = sym - 259, dist = st.old[i]; for (let k = i; k > 0; k--) st.old[k] = st.old[k - 1]; st.old[0] = dist;

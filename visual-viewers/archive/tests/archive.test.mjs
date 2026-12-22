@@ -2,7 +2,7 @@
 // (needs python3.12 with py7zr for the 7z fixtures; the RAR fixtures are the small real archives in ./fixtures).
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import crypto from 'node:crypto'; import { execFileSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
 import { sha1, sha256, Sha1 } from '../sha.mjs?v=1';
-import { openArchive } from '../open.mjs?v=1';
+import { openArchive } from '../open.mjs?v=2';
 const here = path.dirname(fileURLToPath(import.meta.url)), tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'hmp-arc-'));
 let fails = 0; const ok = (n, c, i = '') => { console.log((c ? 'PASS ' : 'FAIL ') + n, i); if (!c) fails++; };
 const blob = p => new Blob([fs.readFileSync(p)]), hex = b => Buffer.from(b).toString('hex');
@@ -39,5 +39,6 @@ try {
   o = await readAll('rar4-encrypted-filenames.rar', 'password'); ok('RAR4 AES-128 with encrypted names', o['a.txt']?.toString() === 'This is from a.txt' && o['d.txt']?.toString() === 'This is from d.txt');
   ok('RAR4 encrypted names, wrong password', await code(() => openArchive(R('rar4-encrypted-filenames.rar'), { password: 'nope' })) === 'wrong-password');
   o = await readAll('rar3-lowdist-reset.rar', null); ok('RAR3 LZ decoder (low-distance state reset)', o['lowdist-reset.bin']?.length === 64);
+  o = await readAll('rar3-filter-e8e9-delta.rar', null); ok('RAR3 VM filters E8E9 + DELTA (recognised by program CRC; CRC32 of the exe verified)', o['bsdcat.exe']?.length === 204288);
 } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 console.log(fails ? 'FAILED ' + fails : 'ALL PASSED'); process.exit(fails ? 1 : 0);
