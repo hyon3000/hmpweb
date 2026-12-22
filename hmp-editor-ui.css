@@ -113,3 +113,14 @@
 .hmp-shortcuts dt { white-space: nowrap; }
 .hmp-shortcuts dd { margin: 0; color: var(--hmp-text-dim); }
 .hmp-shortcuts kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; text-align: center; font: 12px/1.5 ui-monospace, monospace; color: var(--hmp-text); background: var(--hmp-surface-2); border: 1px solid var(--hmp-edge); border-bottom-width: 2px; border-radius: 4px; }
+
+/* Toolbar icons (hmp-editor-icons.js): icon + text from 450 px up, icon only below (title/aria-label carry the name) */
+.hmp-ico { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.hmp-editor button.hmp-has-ico, .hmp-editor label.hmp-has-ico-label { display: inline-flex; align-items: center; gap: 6px; }
+.hmp-editor button.hmp-ico-only { min-width: var(--hmp-control-h); justify-content: center; padding-inline: 8px; }
+.hmp-editor button.hmp-ico-only .hmp-ico-text { display: none; }
+@media (max-width: 449.98px) {
+  .hmp-has-ico .hmp-ico-text, .hmp-has-ico-label .hmp-ico-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .hmp-editor button.hmp-has-ico { min-width: 40px; justify-content: center; padding-inline: 8px; }
+}
+/* Docked effect panel column (audio editors): see hmp-audio-oplog.js */

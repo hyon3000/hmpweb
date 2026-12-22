@@ -93,12 +93,6 @@
   background: #fff2;
 }
 #dlg-media-editor .ed-clip-bar .ed-trim:hover, #dlg-media-editor .ed-clip-bar .ed-trim:focus-visible { background: #fff4; }
-#dlg-media-editor .ed-clip-bar .ed-time-resize {
-  position: absolute; right: -3px; bottom: -5px; z-index: 1; width: 11px; height: 11px;
-  padding: 0; border-radius: 2px; border: 1px solid #152741; background: #9cc7ff; cursor: ew-resize;
-}
-#dlg-media-editor .ed-clip-bar .ed-time-resize:hover,
-#dlg-media-editor .ed-clip-bar .ed-time-resize:focus-visible { background: #d6e6ff; }
 #dlg-media-editor #ed-opacity-controls { margin-top: 9px; }
 #dlg-media-editor #ed-opacity-controls label { color: var(--ed-soft); font-size: 12px; }
 #dlg-media-editor .ed-opacity-inputs { display: grid; grid-template-columns: minmax(0, 1fr) minmax(55px, 72px); gap: 7px; }
@@ -263,9 +257,6 @@
 #dlg-media-editor .ed-clip-bar .ed-fade { width: 12px; height: 12px; top: -4px; opacity: 0; pointer-events: none; }
 #dlg-media-editor .ed-clip-bar:has(.ed-clip-move[aria-pressed=true]) .ed-fade { opacity: 1; pointer-events: auto; }
 #dlg-media-editor .ed-clip-bar .ed-fade:focus-visible { opacity: 1; pointer-events: auto; }
-#dlg-media-editor .ed-clip-bar .ed-time-resize { opacity: 0; pointer-events: none; width: 12px; height: 12px; }
-#dlg-media-editor .ed-clip-bar:has(.ed-clip-move[aria-pressed=true]) .ed-time-resize { opacity: 1; pointer-events: auto; }
-#dlg-media-editor .ed-clip-bar .ed-time-resize:focus-visible { opacity: 1; pointer-events: auto; }
 
 /* Track header: name + three 28 px toggles + the "more" button; fits a 56 px lane */
 #dlg-media-editor .ed-track-head { gap: 4px; padding: 2px 4px 2px 0; justify-content: center; }
@@ -330,3 +321,11 @@
 #dlg-media-editor .ed-shell > footer.ed-panel-head { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
 #dlg-media-editor .ed-shell > footer .ed-actions { justify-content: flex-end; }
 #dlg-media-editor #ed-status:empty { display: none; }
+
+/* v235: snap line while dragging, Speed row, Volume row on one line, pinch-zoom on touch */
+#dlg-media-editor .ed-snapline { position: absolute; top: 0; bottom: 0; z-index: 6; width: 2px; margin-left: -1px; background: var(--hmp-accent, #87b6ff); box-shadow: 0 0 6px var(--hmp-accent, #87b6ff); pointer-events: none; }
+#dlg-media-editor #ed-timeline { touch-action: pan-x pan-y; }
+#dlg-media-editor .ed-field-row { flex-wrap: nowrap; }
+#dlg-media-editor .ed-field-row input { flex: 1 1 6em; min-width: 6em; width: auto; }
+#dlg-media-editor .ed-field-row .ed-curve-button { flex: none; }
+@media (max-width: 359.98px) { #dlg-media-editor .ed-field-row { flex-wrap: wrap; } }

@@ -52,6 +52,15 @@ for(const el of root.querySelectorAll('button,select,input,textarea,summary')){
   if(el.matches('input[type=checkbox],input[type=radio],input[type=range]')){const l=el.closest('label'); if(l&&l.getBoundingClientRect().height>=39.5)continue;}
   if(r.height<39.5)out.push((el.id||el.tagName)+' '+Math.round(r.height));
 }return out;"""
+ICONS = """const root=document.querySelector('#dlg-audio-long');const out={n:0,bad:[],noTitle:[],shown:0};
+for(const id of arguments[0]){const b=root.querySelector('#'+id); if(!b){out.bad.push(id+' missing');continue}
+  const s=b.querySelector('svg.hmp-ico'); if(!s){out.bad.push(id+' no svg');continue}
+  const r=s.getBoundingClientRect(); if(Math.round(r.width)!==18||s.getAttribute('aria-hidden')!=='true'||getComputedStyle(s).stroke!==getComputedStyle(b).color)out.bad.push(id);
+  out.n++; const t=b.querySelector('.hmp-ico-text'); if(t&&t.getBoundingClientRect().width>1)out.shown++; if(!b.title||!b.getAttribute('aria-label'))out.noTitle.push(id);}
+return out;"""
+AL_IDS = ['al-undo','al-redo','al-play','al-stop','al-cut','al-copy','al-paste','al-del','al-zin','al-zout','al-zfit','al-save']
+DOCK = """const side=document.querySelector('#dlg-audio-long .ol-side'),pop=document.getElementById('al-fxpop'),cv=document.getElementById('al-canvas').getBoundingClientRect(),pr=pop.getBoundingClientRect(),pn=side&&side.querySelector('.ol-panel');
+return {side:!!side,inSide:!!(side&&side.contains(pop)),panel:!!pn,pl:pr.left,pt:pr.top,cr:cv.right,cb:cv.bottom,panelBelow:!!(pn&&pn.getBoundingClientRect().top>=pr.top)}"""
 def pick(fx):
     js("document.querySelector('#al-fxrow button[data-fx=\"'+arguments[0]+'\"]').click()", fx); time.sleep(.8)
 def key(k, ctrl=False, shift=False, alt=False):
@@ -70,14 +79,18 @@ try:
     sm = js(SMALL); check(not sm, '450 px: no visible control under 40 px (%s)' % sm[:8])
     pick('chorus'); shot('long-after-chorus-450')
     sm = js(SMALL); check(not sm, '450 px with effect settings open: no control under 40 px (%s)' % sm[:8])
+    di = js(DOCK); check(di['inSide'] and di['panel'] and di['pt'] >= di['cb'] - 1, '450 px: effect settings are in the side column, stacked below the waveform (%s)' % di)
+    ic = js(ICONS, AL_IDS); check(not ic['bad'] and ic['n'] == len(AL_IDS) and ic['shown'] == len(AL_IDS) and not ic['noTitle'], '450 px: icons (18 px, aria-hidden, currentColor) with text kept on %d buttons (%s)' % (len(AL_IDS), ic))
     check(js("return document.querySelectorAll('#dlg-audio-long .hmp-toolbar .hmp-group').length>=5"), 'toolbar uses hmp-toolbar / hmp-group')
     d.quit(); shutil.rmtree(prof, ignore_errors=True)
     launch(1280, 900); boot(); open_long(); shot('long-after-loaded-1280')
     for fx in ('chorus', 'eq', 'amplify'):
         pick(fx)
-        r = js("const q=document.getElementById('al-params').firstElementChild.getBoundingClientRect(),p=document.getElementById('al-fxpop');return [!p.hidden&&q.height>0&&q.top>=0&&q.bottom<=innerHeight,q.top,q.bottom,innerHeight]")
+        r = js("const q=document.getElementById('al-params').firstElementChild.getBoundingClientRect(),p=document.getElementById('al-fxpop');return [!p.hidden&&q.height>0&&q.top>=0&&q.top<innerHeight-60,q.top,q.bottom,innerHeight]")
         check(r[0], 'effect settings in view after picking %s (%s)' % (fx, r[1:]))
         shot('long-after-%s-1280' % fx)
+        di = js(DOCK); check(di['inSide'] and di['pl'] >= di['cr'] - 2 and di['panelBelow'], '1280 px: %s settings sit beside the waveform, Applied effects under them (%s)' % (fx, di))
+    ic = js(ICONS, AL_IDS); check(not ic['bad'] and ic['n'] == len(AL_IDS), '1280 px: icons on %d toolbar buttons (%s)' % (len(AL_IDS), ic))
     js("document.getElementById('al-fxpop-close').click()")
     # graph colours are dark
     bg = js("return getComputedStyle(document.getElementById('al-canvas')).backgroundColor"); check(bg.replace(' ', '') in ('rgb(18,21,26)',), 'waveform box is dark (%s)' % bg)

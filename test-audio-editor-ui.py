@@ -44,6 +44,20 @@ for(const el of root.querySelectorAll('button,select,input,textarea,summary')){
   if(el.matches('input[type=checkbox],input[type=radio],input[type=range]')){const l=el.closest('label'); if(l&&l.getBoundingClientRect().height>=39.5)continue;}
   if(r.height<39.5)out.push((el.id||el.tagName)+' '+Math.round(r.height));
 }return out;"""
+
+ICONS = """const root=document.querySelector(arguments[0]);const out={n:0,bad:[],textHidden:0,noTitle:[]};
+for(const id of arguments[1]){const b=root.querySelector('#'+id); if(!b){out.bad.push(id+' missing');continue}
+  const s=b.querySelector('svg.hmp-ico'); if(!s){out.bad.push(id+' no svg');continue}
+  const r=s.getBoundingClientRect(),cs=getComputedStyle(s);
+  if(Math.round(r.width)!==18||Math.round(r.height)!==18||s.getAttribute('aria-hidden')!=='true'||cs.stroke!==getComputedStyle(b).color)out.bad.push(id+' svg '+Math.round(r.width)+' '+s.getAttribute('aria-hidden'));
+  out.n++; const t=b.querySelector('.hmp-ico-text'); if(t&&t.getBoundingClientRect().width<=1)out.textHidden++; if(t&&t.getBoundingClientRect().width>1)out.textShown=(out.textShown||0)+1;
+  if(!b.title||!b.getAttribute('aria-label'))out.noTitle.push(id);}
+return out;"""
+AE_IDS = ['ae-undo','ae-redo','ae-play','ae-stop','ae-cut','ae-copy','ae-paste','ae-del','ae-zin','ae-zout','ae-zfit','ae-save']
+def dock_info():
+    return js("""const side=document.querySelector('#dlg-audio-editor .ol-side'),cv=document.getElementById('ae-canvas').getBoundingClientRect(),pa=document.getElementById('ae-params').getBoundingClientRect(),
+      pn=side&&side.querySelector('.ol-panel'),fx=side&&side.querySelector('.ae-fx-d');
+      return {side:!!side,pl:pa.left,pt:pa.top,cr:cv.right,cb:cv.bottom,inSide:!!(side&&side.contains(document.getElementById('ae-params'))),panelBelow:!!(pn&&fx&&pn.getBoundingClientRect().top>=fx.getBoundingClientRect().top),panel:!!pn}""")
 def pick(fx):
     js("const s=document.getElementById('ae-fx');s.value=arguments[0];s.dispatchEvent(new Event('change'))", fx); time.sleep(.8)
 try:
@@ -51,6 +65,15 @@ try:
     sm = js(SMALL); check(not sm, '450 px: no visible button/control under 40 px (%s)' % sm[:6])
     pick('eq'); shot('after-eq-450')
     sm = js(SMALL); check(not sm, '450 px with EQ open: no control under 40 px (%s)' % sm[:6])
+    di = dock_info(); check(di['inSide'] and di['panel'] and di['pt'] >= di['cb'] - 1, '450 px: effect panel is docked in the side column and stacks below the waveform (%s)' % di)
+    ic = js(ICONS, '#dlg-audio-editor', AE_IDS); check(not ic['bad'] and ic['n'] == len(AE_IDS) and ic.get('textShown', 0) == len(AE_IDS), '450 px: 18 px aria-hidden currentColor icons on %d toolbar buttons, text still shown (%s)' % (len(AE_IDS), ic))
+    check(js("const l=document.getElementById('ae-snap').closest('label');return !!l.querySelector('svg.hmp-ico')"), '450 px: Snap has an icon')
+    d.set_window_size(420, 800); time.sleep(.6)
+    ic = js(ICONS, '#dlg-audio-editor', AE_IDS); iw = js('return innerWidth')
+    rule = js("return [...document.styleSheets].some(ss=>{try{return [...ss.cssRules].some(r=>r.media&&/max-width:\\s*449\\.98px/.test(r.conditionText||r.media.mediaText)&&[...r.cssRules].some(x=>/hmp-ico-text/.test(x.selectorText)))}catch(e){return false}})")
+    check(not ic['noTitle'] and (ic['textHidden'] == len(AE_IDS) if iw < 450 else rule), 'below 450 px: icon only, with tooltip and aria-label (innerWidth %d, media rule present %s, %s)' % (iw, rule, ic)); shot('after-icons-420')
+    sm = js(SMALL); check(not sm, '420 px icon-only: no control under 40 px (%s)' % sm[:6])
+    d.set_window_size(450, 800)
     d.quit(); shutil.rmtree(prof, ignore_errors=True)
     launch(1280, 900); open_editor(); shot('after-loaded-1280')
     for fx in ('chorus', 'pitchShift', 'eq'):
@@ -58,6 +81,15 @@ try:
         r = js("const m=document.querySelector('#dlg-audio-editor .ae-main').getBoundingClientRect(),q=document.getElementById('ae-params').firstElementChild.getBoundingClientRect();return [q.top>=Math.max(m.top,0)-1&&q.top<Math.min(m.bottom,innerHeight)-20,q.top,m.top,m.bottom]")
         check(r[0], 'effect settings in view after picking %s (%s)' % (fx, r[1:]))
         shot('after-%s-1280' % fx)
+        di = dock_info(); check(di['inSide'] and di['pl'] >= di['cr'] - 2 and di['panel'], '1280 px: %s settings sit beside the waveform in the right column (%s)' % (fx, di))
+    # Applied effects is a collapsible section under the effect panel
+    check(di['panelBelow'], 'Applied effects section is under the effect panel')
+    js("document.querySelector('#dlg-audio-editor .ol-chev').click()"); time.sleep(.2)
+    check(js("return document.querySelector('#dlg-audio-editor .ol-panel').classList.contains('collapsed')&&getComputedStyle(document.querySelector('#dlg-audio-editor .ol-list')).display==='none'"), 'Applied effects collapses')
+    js("document.querySelector('#dlg-audio-editor .ol-chev').click()"); time.sleep(.2)
+    ic = js(ICONS, '#dlg-audio-editor', AE_IDS); check(not ic['bad'] and ic['n'] == len(AE_IDS), '1280 px: icons on %d toolbar buttons (%s)' % (len(AE_IDS), ic))
+    import re as _re
+    check(js("return !!document.getElementById('ae-play').textContent.trim()"), '1280 px: toolbar text kept next to the icons')
     # EQ: add two points, select one, Delete removes it
     svg = d.find_element(By.CSS_SELECTOR, '#dlg-audio-editor svg.eq-svg')
     d.execute_script('arguments[0].scrollIntoView({block:"center"})', svg); time.sleep(.3)

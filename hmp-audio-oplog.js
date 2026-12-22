@@ -27,6 +27,10 @@
 .ol-empty{margin:8px;color:#9aa;font-size:12px}
 .ol-panel.collapsed{width:34px}.ol-panel.collapsed .ol-head b,.ol-panel.collapsed .ol-count,.ol-panel.collapsed .ol-list,.ol-panel.collapsed .ol-empty{display:none}
 .ol-panel.collapsed .ol-head{padding:6px 4px;justify-content:center}
+.ol-wrap.ol-has-side>.ol-side{grid-area:1/2/3/3;width:340px;max-width:44vw;overflow:hidden;border-left:1px solid #3a4150;background:#20242b;display:flex;flex-direction:column;gap:8px;padding:6px;box-sizing:border-box;max-height:none!important;min-height:0}
+.ol-side>details,.ol-side>.al-pop{flex:1 1 auto;min-height:140px;overflow:auto;min-width:0}.ol-side .ol-panel.ol-docked{grid-area:auto;width:auto;flex:none;border:1px solid #3a4150;border-radius:6px;max-height:none}.ol-side .ol-panel.ol-docked .ol-list{flex:none;max-height:20vh}
+.ol-side .ol-panel.ol-docked.collapsed{width:auto;max-height:none}.ol-side .ol-panel.ol-docked.collapsed .ol-head b,.ol-side .ol-panel.ol-docked.collapsed .ol-count{display:inline}.ol-side .ol-panel.ol-docked.collapsed .ol-head{justify-content:flex-start;padding:6px 8px}
+@media (max-width:700px){.ol-wrap.ol-has-side>.ol-side{grid-area:3/1;width:auto;max-width:none;border-left:0;border-top:1px solid #3a4150;overflow:visible}.ol-side>details,.ol-side>.al-pop{overflow:visible;flex:none}.ol-side .ol-panel.ol-docked{max-height:none}}
 .ol-toast{position:absolute;right:12px;bottom:56px;z-index:5;background:#101216;border:1px solid #58f;border-radius:6px;padding:6px 10px;display:flex;gap:10px;align-items:center;max-width:min(420px,90vw);box-shadow:0 4px 14px #0008}
 .ol-toast[hidden]{display:none}.ol-toast button{padding:2px 9px;background:#3a4150;color:#fff;border:1px solid #556;border-radius:3px;cursor:pointer}
 @media (max-width:700px){#dlg-audio-long[open],#dlg-audio-editor[open]{overflow-y:auto!important}.ol-wrap{flex:none;min-height:460px}.ol-wrap{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto}.ol-wrap>*:first-child{grid-area:1/1}.ol-panel{grid-area:3/1;width:auto;max-height:40vh;border-left:0;border-top:1px solid #3a4150}.ol-panel.collapsed{width:auto;max-height:none}
@@ -104,10 +108,12 @@
     const wrap = document.createElement('div'); wrap.className = 'ol-wrap'; main.before(wrap); wrap.append(main);
     const panel = document.createElement('aside'); panel.className = 'ol-panel'; panel.setAttribute('aria-label', 'Applied effects');
     panel.innerHTML = `<div class="ol-head"><button class="ol-chev" type="button" aria-expanded="true" title="Show or hide the list of applied effects" aria-label="Show or hide the list of applied effects"></button><b>Applied effects</b><span class="ol-count"></span></div><ol class="ol-list" aria-label="Applied effects, in order"></ol><p class="ol-empty">Nothing yet. Every effect or edit you apply will be listed here. You can switch one off or remove it later, even after other steps.</p>`;
-    wrap.append(panel);
+    const side = host.sideSel ? dlg.querySelector(host.sideSel) : null;
+    if (side) { side.classList.add('ol-side'); wrap.classList.add('ol-has-side'); wrap.append(side); side.append(panel); panel.classList.add('ol-docked'); } else wrap.append(panel);
+    ctl.side = side;
     const toast = document.createElement('div'); toast.className = 'ol-toast'; toast.hidden = true; toast.setAttribute('role', 'status'); dlg.append(toast);
     const list = panel.querySelector('.ol-list'), chev = panel.querySelector('.ol-chev');
-    const setCollapsed = c => { panel.classList.toggle('collapsed', c); chev.textContent = c ? '◀' : '▶'; chev.setAttribute('aria-expanded', String(!c)); try { localStorage.setItem('hmp-oplog-collapsed', c ? '1' : ''); } catch { } };
+    const setCollapsed = c => { panel.classList.toggle('collapsed', c); chev.textContent = panel.classList.contains('ol-docked') ? (c ? '▸' : '▾') : (c ? '◀' : '▶'); chev.setAttribute('aria-expanded', String(!c)); try { localStorage.setItem('hmp-oplog-collapsed', c ? '1' : ''); } catch { } };
     chev.onclick = () => { setCollapsed(!panel.classList.contains('collapsed')); host.refresh(); };
     let c0 = false; try { c0 = !!localStorage.getItem('hmp-oplog-collapsed'); } catch { } setCollapsed(c0);
     if (matchMedia('(max-width:700px)').matches && !c0) setCollapsed(true);

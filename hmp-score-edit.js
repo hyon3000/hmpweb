@@ -100,7 +100,7 @@
 @media (max-width:640px){#dlg-score-editor button,#dlg-score-editor select{min-height:40px!important}#dlg-score-editor .se-bar button{min-width:40px!important}#dlg-score-editor .se-bar .se-grp{flex-wrap:nowrap}#dlg-score-editor input[type=checkbox]{width:22px;height:22px}#dlg-score-editor .se-bar label{min-height:40px;display:inline-flex;align-items:center;gap:4px}}
 #dlg-score-editor [hidden]{display:none!important}`;
   document.head.appendChild(css);
-  const dlg = document.createElement('dialog'); dlg.id = 'dlg-score-editor'; dlg.classList.add('hmp-editor'); for (const [t, a, b] of [['link', 'href', 'hmp-editor-ui.css?v=231'], ['script', 'src', 'hmp-editor-shortcuts.js?v=229']]) { const n = b.split('?')[0]; if (!document.querySelector(`${t}[${a}^="${n}"]`)) { const el = document.createElement(t); if (t === 'link') el.rel = 'stylesheet'; el[a] = b; document.head.appendChild(el); } } dlg.setAttribute('aria-labelledby', 'se-title');
+  const dlg = document.createElement('dialog'); dlg.id = 'dlg-score-editor'; dlg.classList.add('hmp-editor'); for (const [t, a, b] of [['link', 'href', 'hmp-editor-ui.css?v=235'], ['script', 'src', 'hmp-editor-shortcuts.js?v=229']]) { const n = b.split('?')[0]; if (!document.querySelector(`${t}[${a}^="${n}"]`)) { const el = document.createElement(t); if (t === 'link') el.rel = 'stylesheet'; el[a] = b; document.head.appendChild(el); } } dlg.setAttribute('aria-labelledby', 'se-title');
   dlg.innerHTML = '<div class="se-bar"><h2 id="se-title">Score editor</h2><span class="tool-stub se-dim">Loading the score editor…</span></div>';
   document.body.appendChild(dlg);
   let api = null, loading = null;

@@ -1,10 +1,11 @@
 /* promotion safety: a page that does not list hmp-wav-header.js yet (older index.html) still gets it while the parser is running */
 if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpWavHeader)document.write('<script src="hmp-wav-header.js?v=221"><\/script>');
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpEditorIcons)document.write('<script src="hmp-editor-icons.js?v=235"><\/script>');
 /* Local browser media editor for HMP. */
 (() => {
   'use strict';
   // shared editor look (older pages do not list the stylesheet or the dialog class)
-  if (!document.querySelector('link[href^="hmp-editor-ui.css"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'hmp-editor-ui.css?v=231'; document.head.appendChild(l); }
+  if (!document.querySelector('link[href^="hmp-editor-ui.css"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'hmp-editor-ui.css?v=235'; document.head.appendChild(l); }
   document.getElementById('dlg-media-editor')?.classList.add('hmp-editor');
 
   const RATE = 48000;
@@ -1018,6 +1019,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       };
       for (const [key, input] of inputs) if (values[key] !== undefined) input.value = Number(values[key].toFixed(3));
       if ($('ed-fade-dip')) { $('ed-fade-dip').value = clip.fade?.dip || 'alpha'; $('ed-fade-curve').value = clip.fade?.curve || 'linear'; }
+      if ($('ed-speed-now')) $('ed-speed-now').textContent = 'Now ' + (1 / clip.stretch).toFixed(2) + '\u00d7';
       if ($('ed-volume-db')) $('ed-volume-db').textContent = '= ' + T.formatDb(T.dbOf(clip.volume));
       inputs.get('in').max = clip.asset.length;
       inputs.get('out').max = clip.asset.length;
@@ -1056,12 +1058,21 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       const targets = [0, playhead];
       for (const other of project.clips) if (clip !== other && !moving.includes(other)) targets.push(other.start, endOf(other));
       targets.push(...project.markers);
-      let best = time, distance = 8 * scale / width;
+      let best = time, distance = 8 * scale / width, hit = null;
       for (const target of targets) for (const offset of matchEnd ? [0, lengthOf(clip)] : [0]) {
         const candidate = target - offset, gap = Math.abs(time - candidate);
-        if (candidate >= 0 && gap < distance) { distance = gap; best = candidate; }
+        if (candidate >= 0 && gap < distance) { distance = gap; best = candidate; hit = target; }
       }
+      snapLine(hit);
       return best;
+    }
+    // Accent line shown on the timeline while a drag is snapping to an edge, marker or the playhead.
+    function snapLine(time) {
+      const lanes = tl.lanes; if (!lanes) return;
+      let line = lanes.querySelector(':scope > .ed-snapline');
+      if (time == null) { line?.remove(); return; }
+      if (!line) { line = element('i', { className: 'ed-snapline', title: 'Snapped' }); lanes.append(line); }
+      line.style.left = (LABEL_W + GAP_W + time * tl.pps) + 'px';
     }
 
     function setClipSection(clip, initial, from, to) {
@@ -1147,12 +1158,6 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
         project.time = Math.max(clip.start, endOf(clip) - 0.001);
       }
       clip.renderedAudio = null;
-    }
-
-    function resizeTime(clip, initialLength, delta) {
-      setStretch(clip, clamp(milliseconds(initialLength + delta) * speedMap(clip).mean / (clip.out - clip.in), 0.2, 10));
-      clip.renderedAudio = null;
-      project.time = clamp(project.time, clip.start, Math.max(clip.start, endOf(clip) - 0.001));
     }
 
     // ---- Timeline: zoom, ruler, virtualised lanes, time-range selection ----
@@ -1284,7 +1289,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
           setRange(snap(t0), snap(timeAt(move, el)));
         };
         el.onpointerup = el.onpointercancel = () => {
-          el.onpointermove = el.onpointerup = el.onpointercancel = null;
+          el.onpointermove = el.onpointerup = el.onpointercancel = null; snapLine(null);
           rangeAnchor = dragging && project.range ? project.range.start : t0;
           if (!dragging) scrubTo(t0);
           timelineEl.focus({ preventScroll: true });
@@ -1414,7 +1419,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       tipEl.style.left = clamp(event.clientX + 12, 4, innerWidth - tipEl.offsetWidth - 4) + 'px';
       tipEl.style.top = Math.max(4, event.clientY - 34) + 'px';
     }
-    const tipHide = () => { tipEl?.remove(); tipEl = null; };
+    const tipHide = () => { tipEl?.remove(); tipEl = null; snapLine(null); };
     let menuEl = null, menuOff = null;
     function closeMenu(refocus) {
       if (!menuEl) return;
@@ -1481,21 +1486,17 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
         box.prepend(...(f ? [f] : []), ...(w ? [w] : []));
       };
       const handle = edge => {
-        const resize = edge === 'resize';
-        const title = resize ? 'Stretch clip duration' : 'Trim ' + edge + ' edge';
-        const button = element('button', { type: 'button', className: (resize ? 'ed-time-resize' : 'ed-trim') + ' hmp-grip',
-          textContent: resize ? '' : '⋮', title });
+        const title = 'Trim ' + edge + ' edge';
+        const button = element('button', { type: 'button', className: 'ed-trim hmp-grip', textContent: '⋮', title });
         button.setAttribute('aria-label', title + ' of ' + clip.asset.file.name);
-        if (resize) button.dataset.edTimeResize = '';
-        else button.dataset.edTrim = edge;
+        button.dataset.edTrim = edge;
         let tc = { mode: 'normal', followers: [], neighbor: null };
         const adjust = (delta, initial) => {
-          if (resize) resizeTime(clip, initial.length, delta);
-          else applyTrim(clip, edge, delta, initial, tc);
+          applyTrim(clip, edge, delta, initial, tc);
         };
         const snapshot = () => ({ ...clip, length: lengthOf(clip) });
-        const modeOf = event => resize ? 'normal' : event.shiftKey ? 'ripple' : (event.ctrlKey || event.metaKey) ? 'roll' : event.altKey ? 'slip' : ($('ed-trim-mode')?.value || 'normal');
-        const handleSelector = resize ? '[data-ed-time-resize]' : '[data-ed-trim="' + edge + '"]';
+        const modeOf = event => event.shiftKey ? 'ripple' : (event.ctrlKey || event.metaKey) ? 'roll' : event.altKey ? 'slip' : ($('ed-trim-mode')?.value || 'normal');
+        const handleSelector = '[data-ed-trim="' + edge + '"]';
         const restoreFocus = () => timeline.querySelector('[data-ed-clip="' + clip.id + '"]')?.parentElement
           .querySelector(handleSelector)?.focus({ preventScroll: true });
         button.onpointerdown = event => {
@@ -1514,7 +1515,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
             adjust(tc.mode === 'slip' ? delta : snapTime(clip, edgeTime + delta, scale, width, false, playhead, [...tc.followers.map(f => f[0]), tc.neighbor?.clip]) - edgeTime, initial);
             fitBar();
             repaintArt();
-            tipAt(move, resize ? 'Length ' + displayTime(lengthOf(clip)) : (edge === 'left' ? 'Start ' + displayTime(clip.start) : 'End ' + displayTime(endOf(clip))) + ' \u00b7 length ' + displayTime(lengthOf(clip)));
+            tipAt(move, (edge === 'left' ? 'Start ' + displayTime(clip.start) : 'End ' + displayTime(endOf(clip))) + ' \u00b7 length ' + displayTime(lengthOf(clip)));
             showProperties();
             updateTimeDisplay(scale);
             void stillPreview();
@@ -1576,7 +1577,6 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       box.append(...(film ? [film] : []), ...(wave ? [wave] : []), shapeIn, shapeOut, ...(transBadge ? [transBadge] : []), handle('left'), bar, handle('right'));
       if (kindOf(clip) !== 'audio') box.append(fadeHandle('in'), fadeHandle('out'));
       else box.append(fadeHandle('in'), fadeHandle('out'));
-      if (kindOf(clip) !== 'image') box.append(handle('resize'));
       fitBar();
       bar.onclick = event => {
         if (event.detail === 0 && !busy()) { selectClip(clip); refresh(); }
@@ -2991,6 +2991,24 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       const dy = event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
       zoomBy(clamp(Math.pow(1.002, -dy), 0.5, 2), [(timelineEl.scrollLeft + x) / tl.pps, x]);
     }, { passive: false });
+    { // pinch-zoom with two fingers (touch): the time under the middle of the fingers stays put
+      const fingers = new Map(); let pinch = null;
+      const mid = () => { const [a, b] = [...fingers.values()]; return [(a.x + b.x) / 2, Math.abs(a.x - b.x) || 1]; };
+      const viewX = x => clamp(x - timelineEl.getBoundingClientRect().left - LABEL_W - GAP_W, 0, trackViewWidth());
+      timelineEl.addEventListener('pointerdown', e => {
+        if (e.pointerType !== 'touch') return;
+        fingers.set(e.pointerId, { x: e.clientX });
+        if (fingers.size === 2 && project.clips.length) { const [m, d] = mid(), vx = viewX(m); pinch = { d, pps: tl.pps, time: (timelineEl.scrollLeft + vx) / tl.pps }; }
+      }, true);
+      timelineEl.addEventListener('pointermove', e => {
+        if (!fingers.has(e.pointerId)) return;
+        fingers.get(e.pointerId).x = e.clientX;
+        if (pinch && fingers.size === 2) { const [m, d] = mid(); setZoom(pinch.pps * d / pinch.d, pinch.time, viewX(m)); }
+      }, true);
+      const lift = e => { fingers.delete(e.pointerId); if (fingers.size < 2) pinch = null; };
+      timelineEl.addEventListener('pointerup', lift, true); timelineEl.addEventListener('pointercancel', lift, true);
+      timelineEl.addEventListener('touchmove', e => { if (e.touches.length === 2) e.preventDefault(); }, { passive: false });
+    }
     timelineEl.addEventListener('scroll', () => {
       if (tl.raf) return;
       tl.raf = requestAnimationFrame(() => { tl.raf = 0; drawRuler(); renderRows(false); });
@@ -4698,13 +4716,32 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       const group = (title, ...nodes) => { const d = element('details', { className: 'hmp-section ed-tools-group' }, element('summary', { textContent: title }), ...nodes); return d; };
       const rest = [...panel.children].filter(c => ![panel.querySelector('.ed-panel-head'), $('ed-empty'), $('ed-trim-hint'), toolbar, timelineEl, tools].includes(c) && !c.matches('details.ed-tools-group'));
       for (const extra of ['ed-zoom-sel', 'ed-zoom-text']) { const e = $(extra); if (e) rest.push(e); }
-      const g1 = tools ? group('Selection, gain, fades and speed', tools) : null, g2 = group('Tracks, markers, subtitles and titles', ...rest);
+      // Speed: a labelled control (replaces the old stretch square on the clip), first in the clip tools
+      if (tools && $('ed-speed-factor')) {
+        const sl = $('ed-speed-factor').closest('label'), sb = $('ed-speed-apply');
+        if (sl.firstChild?.nodeType === 3) sl.firstChild.textContent = 'Speed (\u00d7 faster) ';
+        sl.title = 'How much faster the selected clip or range plays than now: 2 = twice as fast (half as long), 0.5 = half speed. The clip\u2019s exact speed is also in the Selected clip panel (Stretch %).';
+        sb.textContent = 'Change speed';
+        const now = element('output', { id: 'ed-speed-now', className: 'ed-dim' });
+        tools.querySelector('#ed-range-info')?.after((() => { const row = element('div', { className: 'ed-actions ed-tool-row ed-speed-row' }, sl, sb, now); row.setAttribute('role', 'group'); row.setAttribute('aria-label', 'Speed'); return row; })());
+      }
+      { const hint = $('ed-trim-hint'); if (hint) hint.title = hint.title.replace(', or the lower-right square to stretch time', ' and the grey dots to fade; change speed under Clip tools'); }
+      const g1 = tools ? group('Clip tools: speed, gain, fades and selection', tools) : null, g2 = group('Tracks, markers, subtitles and titles', ...rest);
       timelineEl.after(...(g1 ? [g1] : []), g2);
       // transport buttons (jump, frame step, shuttle) and the level meter: one folded group under the preview bar
       const tr = dialog.querySelector('.ed-transport'), meter = dialog.querySelector('.ed-meter-row');
       if (tr) { const t = group('More playback controls', tr, ...(meter ? [meter] : [])); dialog.querySelector('.ed-preview-bar').after(t); }
     }
     tidyTimelinePanel();
+    { // toolbar icons (shared set, hmp-editor-icons.js): text stays from 450 px up, icon only below
+      const I = globalThis.HmpEditorIcons;
+      if (I) {
+        I.applyAll(dialog, { 'ed-tl-split': 'split', 'ed-tl-delete': 'delete', 'ed-tl-undo': 'undo', 'ed-tl-redo': 'redo', 'ed-export': 'save', 'ed-add-marker': 'marker' }); I.applyLabel($('ed-snap')?.closest('label'), 'snap');
+        I.apply($('ed-play'), text => /pause/i.test(text) ? 'pause' : 'play');
+        I.apply($('ed-zoom-in'), 'zoomIn', { iconOnly: true, label: 'Zoom in' }); I.apply($('ed-zoom-out'), 'zoomOut', { iconOnly: true, label: 'Zoom out' });
+        I.apply($('ed-zoom-fit'), 'fit', { label: 'Show the whole timeline' });
+      }
+    }
 
     return {
       open() {

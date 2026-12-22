@@ -36,6 +36,7 @@ const milliseconds = value => Math.round(value * 1000) / 1000, EPS = 0.0005;
 const ui = { 'ed-snap': { checked: true }, 'ed-freeze-length': { valueAsNumber: 2 }, 'ed-transition-time': { valueAsNumber: 2 } };
 const $ = id => ui[id] || {};
 var project = { clips: [], markers: [], time: 0, selected: null };
+const snapLine = () => {}; // DOM-only helper (accent line while snapping), covered by test-editor-ui.py
 const busy = () => false, lockedClip = () => false, lockNote = () => {}, refresh = () => {}, setStatus = () => {}, showProperties = () => {};
 const selectClip = clip => { project.selected = clip; }, videoElement = () => ({}), alignedDetachedAudio = () => null;
 const sourceTime = () => 3, cloneClip = c => ({ ...c, id: 99 }), splitGroupAt = () => [];

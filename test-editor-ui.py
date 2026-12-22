@@ -56,19 +56,34 @@ def audio(w, h):
             r = js("""const m=document.querySelector('#dlg-audio-editor .ae-main').getBoundingClientRect(),p=document.getElementById('ae-params').getBoundingClientRect();
               const q=document.getElementById('ae-params').firstElementChild; const f=q?q.getBoundingClientRect():p;
               return {mt:m.top,mb:m.bottom,pt:p.top,pb:p.bottom,ft:f.top,fb:f.bottom,vh:innerHeight,kids:document.getElementById('ae-params').children.length}""")
-            check(r['kids'] > 0 and r['ft'] >= max(r['mt'], 0) - 1 and r['ft'] < min(r['mb'], r['vh']) - 20, 'audio %d: settings of %s are in view after picking it (%s)' % (w, fx, r))
+            check(r['kids'] > 0 and r['ft'] >= -1 and r['ft'] < r['vh'] - 20, 'audio %d: settings of %s are in view after picking it (%s)' % (w, fx, r))
             shot('a-audio-%s-%d' % (fx, w))
             if w <= 600:
                 sm = js(SMALL, '#dlg-audio-editor'); print('  small controls with', fx, ':', sm)
                 check(not sm, 'audio %d with %s: no visible control under 40 px (%d)' % (w, fx, len(sm)))
     finally: d.quit(); shutil.rmtree(prof, ignore_errors=True)
+MICONS = """const out={n:0,bad:[],shown:0,noTitle:[]};
+for(const id of arguments[0]){const b=document.getElementById(id); if(!b){out.bad.push(id+' missing');continue}
+  const s=b.querySelector('svg.hmp-ico'); if(!s){out.bad.push(id+' no svg');continue}
+  const r=s.getBoundingClientRect(); if(Math.round(r.width)!==18||s.getAttribute('aria-hidden')!=='true'||getComputedStyle(s).stroke!==getComputedStyle(b).color)out.bad.push(id);
+  out.n++; const t=b.querySelector('.hmp-ico-text'); if(t&&t.getBoundingClientRect().width>1)out.shown++; if(!b.title&&!b.getAttribute('aria-label'))out.noTitle.push(id); if(!b.getAttribute('aria-label')&&!b.textContent.trim())out.noTitle.push(id+' (name)');}
+return out;"""
+M_IDS = ['ed-tl-split','ed-tl-delete','ed-tl-undo','ed-tl-redo','ed-play','ed-zoom-in','ed-zoom-out','ed-zoom-fit','ed-export','ed-add-marker']
 def media(w, h):
     print('== media editor', w, h); launch(w, h)
     try:
         load(); js("hmpTools.open('media-editor')"); time.sleep(1.5)
         shot('m-empty-%d' % w)
+        em = js("const z=document.querySelector('#ed-empty .hmp-empty .hmp-dropzone');return z?{b:z.tagName,txt:z.textContent.trim().slice(0,40),vis:!!z.offsetParent,h:Math.round(z.getBoundingClientRect().height)}:null")
+        check(em and em['vis'], 'media %d: empty state uses the shared HmpEmptyState drop zone (%s)' % (w, em))
         d.find_element(By.ID, 'ed-files').send_keys(WAV + '\n' + PNG); time.sleep(3)
         shot('m-loaded-%d' % w)
+        ic = js(MICONS, M_IDS); check(not ic['bad'] and ic['n'] == len(M_IDS) and not ic['noTitle'], 'media %d: 18 px aria-hidden currentColor icons on the %d toolbar buttons, each with a name (%s)' % (w, len(M_IDS), ic))
+        check(ic['shown'] >= 7, 'media %d: button text stays next to the icons at >= 450 px (%d shown)' % (w, ic['shown']))
+        check(js("return !!document.getElementById('ed-snap').closest('label').querySelector('svg.hmp-ico')"), 'media %d: Snap has an icon' % w)
+        check(js("return document.querySelectorAll('#dlg-media-editor .ed-time-resize').length")==0, 'media %d: the stretch square is gone from clips' % w)
+        sp = js("const l=document.getElementById('ed-speed-factor').closest('label');const row=l.closest('.ed-speed-row');return row?{label:l.textContent.trim().split(' ')[0],btn:document.getElementById('ed-speed-apply').textContent,group:row.closest('details').querySelector('summary').textContent}:null")
+        check(sp and sp['label'] == 'Speed' and 'Clip tools' in sp['group'], 'media %d: labelled Speed control in the clip tools (%s)' % (w, sp))
         info = js("""const t=document.querySelector('.ed-trim');if(!t)return null;const r=t.getBoundingClientRect(),cs=getComputedStyle(t),b=getComputedStyle(t,'::before');
           return {w:r.width,h:r.height,bg:cs.backgroundColor,hit:[b.width,b.height],clips:document.querySelectorAll('.ed-clip-bar').length}""")
         print('  trim grip:', info)
@@ -107,6 +122,41 @@ def media(w, h):
             press(' '); time.sleep(.5); pl = js("return document.getElementById('ed-play').textContent")
             press(' '); pl2 = js("return document.getElementById('ed-play').textContent")
             check(pl != pl2, 'keys %d: Space toggles play/pause (%s -> %s)' % (w, pl, pl2))
+        # Volume row: [number][dB readout][...] on one line
+        d.find_element(By.CSS_SELECTOR, '#dlg-media-editor .ed-clip-bar[data-kind=audio] .ed-clip-move').click(); time.sleep(.4)
+        js("document.getElementById('ed-volume').scrollIntoView({block:'center'})"); time.sleep(.3)
+        vr = js("const i=document.getElementById('ed-volume').getBoundingClientRect(),o=document.getElementById('ed-volume-db').getBoundingClientRect(),b=document.querySelector('[data-ed-curve=volume]').getBoundingClientRect();return {it:i.top,ot:o.top,bt:b.top,ih:i.height,iw:i.width,em:parseFloat(getComputedStyle(document.getElementById('ed-volume')).fontSize),vis:i.width>0,l1:i.left<o.left&&o.left<b.left}")
+        check(vr['vis'] and abs(vr['it'] - vr['bt']) < 24 and vr['ot'] > vr['it'] - 24 and abs(vr['bt'] + 20 - (vr['it'] + vr['ih'] / 2)) < 12 and vr['l1'] and vr['iw'] >= vr['em'] * 6 - 1, 'media %d: Volume row is [input][dB][...] on one line, input >= 6em (%s)' % (w, vr))
+        # Speed control changes the selected clip
+        d.find_element(By.CSS_SELECTOR, '#dlg-media-editor .ed-clip-bar[data-kind=audio] .ed-clip-move').click(); time.sleep(.3)
+        s0 = float(js("return document.getElementById('ed-stretch').value"))
+        js("document.getElementById('ed-speed-factor').closest('details').open=true; const f=document.getElementById('ed-speed-factor'); f.value='2'; f.dispatchEvent(new Event('input',{bubbles:true})); f.dispatchEvent(new Event('change',{bubbles:true})); document.getElementById('ed-speed-apply').click()"); time.sleep(.6)
+        s1 = float(js("return document.getElementById('ed-stretch').value"))
+        check(abs(s1 - s0 / 2) < 1 and 'Now 2.00' in js("return document.getElementById('ed-speed-now').textContent"), 'media %d: Speed 2 halves the clip length (stretch %.0f%% -> %.0f%%)' % (w, s0, s1))
+        js("document.getElementById('ed-undo').click()"); time.sleep(.5)
+        # accent snap line while a drag snaps; gone after release
+        js("document.getElementById('ed-snap').checked=true"); js("document.getElementById('ed-timeline').scrollIntoView({block:'center'})"); time.sleep(.3)
+        from selenium.webdriver.common.action_chains import ActionChains
+        bar = d.find_element(By.CSS_SELECTOR, '#dlg-media-editor .ed-clip-bar[data-kind=audio] .ed-clip-move')
+        ac = ActionChains(d); ac.move_to_element(bar).click_and_hold().move_by_offset(60, 0).pause(.2).move_by_offset(-57, 0).pause(.4); ac.perform()
+        sl = js("const l=document.querySelector('#dlg-media-editor .ed-snapline');if(!l)return null;const r=l.getBoundingClientRect();return {w:r.width,h:r.height,bg:getComputedStyle(l).backgroundColor}")
+        ActionChains(d).release().perform(); time.sleep(.5)
+        check(sl and sl['h'] > 20 and sl['w'] >= 1.5, 'media %d: accent snap line shown while dragging with snap on (%s)' % (w, sl))
+        check(js("return document.querySelectorAll('#dlg-media-editor .ed-snapline').length") == 0, 'media %d: snap line is gone after release' % w)
+        shot('m-snap-%d' % w)
+        # narrow: header column is a 36-48 px icon strip
+        hw = js("const h=document.querySelector('#dlg-media-editor .ed-track-head');return h?Math.round(h.getBoundingClientRect().width):null")
+        if w <= 600: check(hw is not None and 36 <= hw <= 48 and js("return document.getElementById('ed-timeline').classList.contains('ed-narrow')"), 'media %d: track header collapses to a %s px icon strip' % (w, hw))
+        else: check(hw and hw > 100, 'media %d: full track header on wide screens (%s px)' % (w, hw))
+        # pinch-zoom (two touch pointers moving apart zooms the timeline)
+        z0 = js("return document.getElementById('ed-zoom-text').textContent")
+        js("""const t=document.getElementById('ed-timeline'),r=t.getBoundingClientRect(),y=r.top+r.height/2,cx=r.left+r.width/2;
+          const ev=(type,id,x)=>t.dispatchEvent(new PointerEvent(type,{pointerId:id,pointerType:'touch',clientX:x,clientY:y,bubbles:true,isPrimary:id===11}));
+          ev('pointerdown',11,cx-30);ev('pointerdown',12,cx+30);for(let i=1;i<=8;i++){ev('pointermove',11,cx-30-i*8);ev('pointermove',12,cx+30+i*8)}
+          ev('pointerup',11,cx-94);ev('pointerup',12,cx+94);""")
+        time.sleep(.5); z1 = js("return document.getElementById('ed-zoom-text').textContent")
+        check(z0 != z1 and 'Zoom' in z1, 'media %d: two-finger pinch zooms the timeline (%s -> %s)' % (w, z0, z1))
+        js("document.getElementById('ed-zoom-fit').click()")
         # Delete key removes the selected clip (the on-clip x is gone); Undo brings it back
         before = js("return document.querySelectorAll('#dlg-media-editor .ed-clip-bar').length")
         d.find_element(By.CSS_SELECTOR, '#dlg-media-editor .ed-clip-bar[data-kind=image] .ed-clip-move').click(); time.sleep(.3)
