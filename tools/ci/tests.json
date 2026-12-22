@@ -50,10 +50,6 @@
    "kind": "node"
   },
   {
-   "file": "test-pdf-range.mjs",
-   "kind": "node"
-  },
-  {
    "file": "test-playback-graph-ui.cjs",
    "kind": "node"
   },
@@ -219,6 +215,10 @@
   },
   {
    "file": "visual-viewers/score/tests/chords.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/entry.test.mjs",
    "kind": "node"
   },
   {

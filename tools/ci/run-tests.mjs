@@ -12,8 +12,9 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const mode = process.argv[2] || 'check';
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'tools/ci/tests.json'), 'utf8')).tests;
 const listed = new Set(manifest.map(t => t.file));
-const found = [...fs.readdirSync(root).filter(f => /^test-.*\.(cjs|mjs|py)$/.test(f)),
-  ...execFileSync('git', ['ls-files', '*.test.mjs'], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean)];
+// tracked or new-but-not-ignored files only, so a local run matches a fresh CI clone (ignored scratch tests are skipped)
+const gitFiles = (...pats) => execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', ...pats], { cwd: root, encoding: 'utf8' }).split('\n').filter(Boolean);
+const found = [...new Set([...gitFiles('test-*.cjs', 'test-*.mjs', 'test-*.py').filter(f => !f.includes('/')), ...gitFiles('*.test.mjs')])];
 const missing = found.filter(f => !listed.has(f)), stale = [...listed].filter(f => !fs.existsSync(path.join(root, f)));
 for (const f of missing) console.log('NOT IN MANIFEST ' + f);
 for (const f of stale) console.log('LISTED BUT MISSING ' + f);
