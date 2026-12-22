@@ -2,12 +2,9 @@ const fs=require('node:fs');
 const path=require('node:path');
 const assert=require('node:assert/strict');
 const file=process.argv[2]||'C:/Users/1jd92/Downloads/같이 한번 춤춰볼까요 신나는 EDM 음악 Shall We Dance by Plum.mid';
-const h=fs.readFileSync('index_dev2.html','utf8');
-const fa=h.indexOf('function hmpQuantize'),ka=h.lastIndexOf('"reverse-worker.js":"',fa);
-assert(fa>=0&&ka>=0);
-const valueStart=ka+'"reverse-worker.js":"'.length, re=/","[a-z0-9-]+\.js":"/g; re.lastIndex=valueStart;
-const z=re.exec(h), worker=Function('return "'+h.slice(valueStart,z.index)+'"')();
-const guarded=worker.replace(/let prior=-1;for\(const c of clusters\)\{/,'let prior=-Infinity;const minRestore=Math.max(1,Math.round(unit\/4));for(const c of clusters){').replace(/if\(t<=prior\)t=prior\+1;/,'if(t<=prior)t=prior+minRestore;').replace(/if\(n\.collisionRestored\)\{len=Math\.max\(1,Math\.min\(n\.tbRaw,lim\)-n\.ta\);\}/,'if(n.collisionRestored){const maxLen=Math.min(lim-n.ta,Math.max(unit,n.tbRaw-n.ta));len=fit(Math.max(unit,n.tbRaw-n.ta,maxLen),maxLen);}');
+const worker=fs.readFileSync(path.join(__dirname,'workers','reverse-worker.js'),'utf8');
+assert(worker.includes('function hmpQuantize'));
+const guarded=worker; // the audit-only guards that used to be patched in here are now part of workers/reverse-worker.js
 const qs=guarded.indexOf('function hmpQuantize'), qe=guarded.indexOf('\n\nfunction quantizeTranscription',qs);
 const context={clamp:(x,a,b)=>Math.max(a,Math.min(b,x))};
 require('node:vm').createContext(context);

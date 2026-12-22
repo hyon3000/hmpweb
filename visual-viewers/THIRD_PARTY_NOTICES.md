@@ -2,7 +2,7 @@
 
 Audit date: 2026-12-11. Claims were checked against files in this folder unless marked **UNVERIFIED**. The root [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) has the summary table, the GPL-module section (FFmpeg core and LibreDWG) and the open questions. HMP-written files in this folder are under MIT OR Beerware (see the root [license](../license)); files from upstream keep their own licenses.
 
-Integration (verified): `index_dev2.html` loads `vendor/tiff-libraries.js`, `image-viewer.js`, `cad-viewer.js` and `pdf-viewer.mjs` (script tags at lines 36–38 and 49). `index.html` and `index_dev.html` do not reference this folder. The folder is still published with the repository, so the obligations below apply to what is in it.
+Integration (verified): `index_dev.html` loads the viewer scripts in this folder (`image-viewer`, `cad-viewer`, `kicad-viewer`, `pdf-viewer`; `*-dev2` file variants). `index_dev2.html` was removed; line numbers were not re-verified. The folder is still published with the repository, so the obligations below apply to what is in it.
 
 ## PDF.js 6.5.438 — Apache-2.0
 

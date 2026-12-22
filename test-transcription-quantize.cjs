@@ -2,18 +2,9 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
-const html = fs.readFileSync(process.env.HMP_TRANSCRIPTION_TEST_HTML ||
-  require('node:path').join(__dirname, 'index_dev2.html'), 'utf8');
-const functionAt = html.indexOf('function hmpQuantize');
-const keyAt = html.lastIndexOf('"reverse-worker.js":"', functionAt);
-assert.notEqual(functionAt, -1, 'embedded reverse worker contains quantizer');
-assert.notEqual(keyAt, -1, 'quantizer belongs to embedded reverse-worker.js');
-const valueStart = keyAt + '"reverse-worker.js":"'.length;
-const nextWorker = /","[a-z0-9-]+\.js":"/g;
-nextWorker.lastIndex = valueStart;
-const next = nextWorker.exec(html);
-assert.ok(next, 'reverse worker source has a following worker boundary');
-const worker = Function('return "' + html.slice(valueStart, next.index) + '"')();
+const worker = fs.readFileSync(process.env.HMP_TRANSCRIPTION_TEST_WORKER ||
+  require('node:path').join(__dirname, 'workers', 'reverse-worker.js'), 'utf8');
+assert.ok(worker.includes('function hmpQuantize'), 'reverse-worker.js contains quantizer');
 const qStart = worker.indexOf('function hmpQuantize');
 const qEnd = worker.indexOf('\n\nfunction quantizeTranscription', qStart);
 const eStart = worker.indexOf('function projectDetectedNotes', qEnd);

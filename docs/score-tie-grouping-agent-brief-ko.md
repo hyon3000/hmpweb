@@ -1,3 +1,5 @@
+> 참고: `index_dev2.html`은 삭제되었다. 현재 기준은 `index_dev.html`과 `workers/`, `modules/`이다. 아래 `index_dev2.html` 언급은 이 묶음으로 읽는다(원문은 이력으로 유지).
+
 # 악보 렌더러 붙임줄 묶기 외주 작업지시서
 
 ## 기준과 금지사항

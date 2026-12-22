@@ -18,7 +18,7 @@
 //     Blanking makes the version independent of the numbers currently written in the file, so --write is idempotent, and a file's
 //     version changes when ANY transitive child changes (a cached parent can never keep loading a stale child URL).
 //   * Computed bottom-up; a cycle (strongly connected component) shares one version over all its members.
-//   * index.html, index_dev2.html, lab/test pages, tests/ tools/ build/ folders are not sources (same list as test-module-query.cjs);
+//   * index.html, lab/test pages, tests/ tools/ build/ folders are not sources (same list as test-module-query.cjs);
 //     index_dev.html is the source page; index.html is produced by the deploy copy and is never touched.
 //   * --add-missing adds ?v= to module-context references (import/from/src/href/new URL/Worker/importScripts) that have none, but only
 //     when the same file is referenced WITH ?v= elsewhere (a mixed spelling loads the module twice); --add-missing=all adds it to every
@@ -41,7 +41,7 @@ if (mode.length !== 1) {
 }
 
 const SKIP_DIR = new Set(['.git', '.claude', 'node_modules', 'tests', 'test', 'build', 'performance', 'tools', '__pycache__']);
-const SKIP_FILE = new Set(['index.html', 'index_dev2.html', 'hmp-media-lab.html', 'pdf-test.html', 'mcp.js', 'mcp-server.js']);
+const SKIP_FILE = new Set(['index.html', 'hmp-media-lab.html', 'pdf-test.html', 'mcp.js', 'mcp-server.js']);
 const SCAN_EXT = /\.(m?js|cjs|html?|css)$/i;
 const MAX_SCAN = 30e6;
 const VER = /^[A-Za-z0-9_.\-]+$/;

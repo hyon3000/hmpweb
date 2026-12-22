@@ -4,7 +4,7 @@
 const fs = require('node:fs'), path = require('node:path');
 const root = __dirname, skipDir = new Set(['.git', '.claude', 'node_modules', 'tests', 'test', 'build', 'performance', 'tools', '__pycache__']);
 // Pages that are not the app (the public copy is replaced at release; dev2 / lab / test pages load files without queries on purpose); mcp.js runs in node.
-const skipFile = new Set(['index.html', 'index_dev2.html', 'hmp-media-lab.html', 'pdf-test.html', 'mcp.js', 'mcp-server.js']);
+const skipFile = new Set(['index.html', 'hmp-media-lab.html', 'pdf-test.html', 'mcp.js', 'mcp-server.js']);
 const ref = /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+|new\s+URL\s*\(\s*|importScripts\s*\([^)]*?|new\s+(?:Shared)?Worker\s*\(\s*|src\s*=\s*|href\s*=\s*)["'`]((?:\.{0,2}\/)?[A-Za-z0-9_\-./]*?\.(?:m?js|wasm|css))(\?v=[A-Za-z0-9_.]+)?["'`]/g;
 const seen = new Map();
 (function walk(dir) {
