@@ -1830,7 +1830,7 @@ function hmpDocEditAttach(session, file) {
         if (session.docEdit) { sync(); return session.docEdit; }
         reason.textContent = 'Preparing text editing…'; session.editMessage = null; sync();
         try {
-            const m = await import(new URL('visual-viewers/doc-edit.mjs?v=223', location.href).href);
+            const m = await import(new URL('visual-viewers/doc-edit.mjs?v=224', location.href).href);
             const de = await m.startEditing({ file, mode: info.mode, kind: info.kind, ext: hmpRawExt(file), container: session.container, status: t => { reason.textContent = t; }, toast: t => session.implicit?.note(t), onChange: sync });
             if (hmpVisualSession !== session) { de.destroy(); return null; }
             session.docEdit = de; reason.textContent = ''; return de;
@@ -1844,7 +1844,7 @@ function hmpDocEditAttach(session, file) {
     redo.onclick = () => { session.docEdit?.redo(); sync(); };
     revert.onclick = () => { session.docEdit?.revert(); sync(); };
     // Notepad-style menus, Find/Replace, Go To, status bar, save with encoding (visual-viewers/notepad/): plain text and code files
-    if (info.mode === 'text' && !/^x?html?$/i.test(hmpRawExt(file))) import('./visual-viewers/notepad/notepad-ui.mjs?v=223').then(m => {
+    if (info.mode === 'text' && !/^x?html?$/i.test(hmpRawExt(file))) import('./visual-viewers/notepad/notepad-ui.mjs?v=224').then(m => {
         if (hmpVisualSession !== session) return;
         m.attachNotepad({ session, stage: host, begin: () => hmpDocEditBegin(), getEdit: () => session.docEdit, saveAs: () => $('file-save-as').click(), openFile: f => globalThis.hmpOpenLocalFile?.(f), note: (t, ms) => session.implicit?.note(t, ms), autoBegin: hmpExtOf(file) === 'txt' });
     }).catch(e => console.warn('[HMP] Notepad tools unavailable', e));

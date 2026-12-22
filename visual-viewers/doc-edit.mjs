@@ -7,8 +7,8 @@
 import { FORMATS, scan, applyEdits, firstDiff } from './doc-edit-xml.mjs?v=223';
 import { readDirectory, readEntry, writePatched } from './doc-edit-zip.mjs?v=222';
 import { sniffEncoding, encodeSource } from './code/encoding.mjs?v=223';
-import { exportText, scanUnrepresentable } from './notepad/text-export.mjs?v=223';
-import { clampLine, lineOffset } from './notepad/notepad-core.mjs?v=223';
+import { exportText, scanUnrepresentable } from './notepad/text-export.mjs?v=224';
+import { clampLine, lineOffset } from './notepad/notepad-core.mjs?v=224';
 
 export const LIMITS = { part: 24 * 1024 * 1024, total: 64 * 1024 * 1024, lines: 400, singleSection: 2 * 1024 * 1024, sectionBytes: 8 * 1024 * 1024, editedSections: 500, editedChars: 64 * 1024 * 1024 };
 export const ZIP_KINDS = { docx: 'docx', docm: 'docx', dotx: 'docx', dotm: 'docx', pptx: 'pptx', pptm: 'pptx', ppsx: 'pptx', ppsm: 'pptx', potx: 'pptx', potm: 'pptx', odt: 'odf', ott: 'odf', odp: 'odf', otp: 'odf', hwpx: 'hwpx' };
@@ -199,11 +199,11 @@ async function buildIndex(file, enc, onProgress, signal) {
 async function textEditor(ctx) {
   const { file, setStatus, store } = ctx, attach = !!ctx.attach, host = ctx.container;
   setStatus?.('Preparing…');
-  const enc = sniffEncoding(new Uint8Array(await file.slice(0, 65536).arrayBuffer()));
+  const enc = sniffEncoding(new Uint8Array(await file.slice(0, 65536).arrayBuffer()), ctx.sourceEncoding || 'auto'); // sourceEncoding: File > Reopen with encoding
   const idx = await buildIndex(file, enc, p => setStatus?.('Preparing… ' + p + '%'), ctx.signal);
   const { offs } = idx, n = offs.length, end = k => k + 1 < n ? offs[k + 1] : file.size;
   const fileEol = idx.crlf ? '\r\n' : idx.cr ? '\r' : idx.lines ? '\n' : '\r\n', L = idx.L, origEol = idx.crlf ? 'crlf' : idx.cr ? 'cr' : idx.lines ? 'lf' : 'crlf'; // no line break yet: new lines are Windows (CRLF), as in Notepad
-  const dec = new TextDecoder(enc.encoding, { fatal: true, ignoreBOM: true });
+  const dec = new TextDecoder(enc.encoding, { fatal: !ctx.sourceEncoding, ignoreBOM: true }); // a chosen encoding shows every byte (wrong ones as ?), never refuses a section
   let cur = 0, ta = null, tracking = null;
   const ro = attach && typeof ResizeObserver === 'function' ? new ResizeObserver(() => fit()) : null;
   ro?.observe(host);
@@ -235,11 +235,12 @@ async function textEditor(ctx) {
   function commit() {
     if (!tracking || !ta) return;
     const { k, sec } = tracking, v = ta.value;
-    const had = store.edits.get(k);
-    if (v === sec.disp) { if (had) store.typing(k, undefined); }
+    const had = store.edits.get(k), endsNl = had ? had.endsNl : sec.endsNl; // a joined section (closing line break consumed by a cross-border replace) stays joined
+    if (v === sec.disp && endsNl === sec.endsNl) { if (had) store.typing(k, undefined); }
+    else if (had && had.text === v && had.endsNl === endsNl) return; // nothing new since the last commit: no empty Undo step
     else {
       if (!had && store.edits.size >= LIMITS.editedSections) { ctx.toast?.('You have changed a lot of sections. Save them first, then continue in the new file.'); ta.value = sec.disp; return; }
-      store.typing(k, { text: v, endsNl: sec.endsNl, eol: sec.eol });
+      store.typing(k, { text: v, endsNl, eol: sec.eol });
     }
   }
   let token = 0;
@@ -344,10 +345,10 @@ async function textEditor(ctx) {
     // Replace the text of several sections as ONE undo step. Returns false when too many sections would be edited.
     async writeMany(items) {
       commit(); store.flush(); const changes = [];
-      for (const [k, text] of items) {
+      for (const [k, text, keepBreak] of items) { // keepBreak === false: the section's closing line break is gone (a match joined it to the next section)
         const sec = await load(k); if (sec.locked) continue;
-        const had = store.edits.get(k), now = text === sec.disp ? undefined : { text, endsNl: sec.endsNl, eol: sec.eol };
-        if (had === now || (had && now && had.text === now.text)) continue;
+        const endsNl = keepBreak === false ? false : sec.endsNl, had = store.edits.get(k), now = text === sec.disp && endsNl === sec.endsNl ? undefined : { text, endsNl, eol: sec.eol };
+        if (had === now || (had && now && had.text === now.text && had.endsNl === now.endsNl)) continue;
         changes.push({ key: k, before: had, after: now });
       }
       const fresh = changes.filter(c => c.before === undefined && c.after !== undefined).length;

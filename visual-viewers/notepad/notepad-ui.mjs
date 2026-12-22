@@ -1,9 +1,10 @@
 // Notepad for text files: File / Edit / View menus, Find + Replace, Go To, Font, zoom, word wrap, a Windows-style status bar,
-// Save with encoding + line ending, and drafts of unsaved changes. It drives the text editor of doc-edit.mjs (the typing surface
+// Save with encoding + line ending, drafts of unsaved changes, and TABS (several documents at once, each with its own editor, undo
+// history, cursor and encoding; a tab of a huge file holds only its own 400-line window). It drives the text editor of doc-edit.mjs (the typing surface
 // laid over the viewer) through its `nav` object; the logic lives in notepad-core.mjs (find / replace / position / line endings) and
 // code/encoding.mjs (encodings). Loaded only when a text or code file is opened; nothing here grows with the file.
-import * as C from './notepad-core.mjs?v=223';
-import { encodingNames } from '../code/encoding.mjs?v=223';
+import * as C from './notepad-core.mjs?v=224';
+import { encodingNames, sourceEncodings } from '../code/encoding.mjs?v=223';
 
 const KEY = 'hmp.notepad.v1', DRAFTS = 'hmp.notepad.drafts.v1', MAX_DRAFT = 1000000, AUTO_BEGIN = 32 * 1024 * 1024, MODAL = 'dialog[open]:not(#playlist):not(.hmp-offline-banner)';
 const FONTS = ['Consolas', 'Courier New', 'Lucida Console', 'Menlo', 'Monaco', 'DejaVu Sans Mono', 'Liberation Mono', 'Malgun Gothic', 'Segoe UI', 'Arial', 'Verdana', 'Tahoma', 'Times New Roman', 'Georgia', 'monospace', 'sans-serif', 'serif'];
@@ -22,9 +23,10 @@ function css() {
   const st = document.createElement('style'); st.id = 'hnp-css';
   st.textContent = `
 #hmp-visual-stage.hnp-on{display:flex;flex-direction:column}
-#hmp-visual-stage.hnp-on>.hnp-bar{height:auto;width:100%}
+#hmp-visual-stage.hnp-on>.hnp-bar,#hmp-visual-stage.hnp-on>.hnp-tabs{height:auto;width:100%}
 #hmp-visual-stage.hnp-on>.hnp-panel{height:auto;width:min(440px,calc(100% - 24px))}
-#hmp-visual-stage.hnp-on>div:not(.hnp-bar):not(.hmp-editbar):not(.hnp-panel):not(#hmp-docfind){flex:1 1 0;min-height:0;height:auto}
+#hmp-visual-stage.hnp-on>div:not(.hnp-bar):not(.hnp-tabs):not(.hmp-editbar):not(.hnp-panel):not(#hmp-docfind){flex:1 1 0;min-height:0;height:auto}
+#hmp-visual-stage.hnp-sec .hmp-editbar{display:none!important}
 .hnp-bar{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:0 2px;background:#f3f3f3;color:#111;font:13px "Segoe UI",system-ui,sans-serif;border-bottom:1px solid #d0d0d0;position:relative;z-index:12}
 .hnp-status{border-top:1px solid #d0d0d0;border-bottom:0;gap:0;padding:0 4px;min-height:26px}
 .hnp-status>*{padding:3px 12px;border-left:1px solid #d9d9d9;white-space:nowrap}.hnp-status>:first-child{border-left:0;flex:1 1 auto}
@@ -37,28 +39,38 @@ function css() {
 .hnp-pop button{display:flex;width:100%;justify-content:space-between;gap:24px;text-align:left;font:inherit;border:0;background:none;padding:6px 14px 6px 24px;cursor:pointer;color:inherit;min-height:30px;position:relative}
 .hnp-pop button:hover:not(:disabled),.hnp-pop button:focus-visible{background:#dde8f6;outline:0}.hnp-pop button:disabled{color:#999;cursor:default}
 .hnp-pop button[aria-checked=true]::before{content:"\\2713";position:absolute;left:6px}.hnp-pop kbd{font:inherit;color:#666}.hnp-pop hr{border:0;border-top:1px solid #ddd;margin:3px 0}
-.hnp-panel{position:absolute;right:16px;top:36px;z-index:30;background:#f7f7f7;color:#111;border:1px solid #aaa;border-radius:5px;box-shadow:0 4px 16px #0005;padding:10px 12px;font:13px "Segoe UI",system-ui,sans-serif;width:min(440px,calc(100% - 24px));box-sizing:border-box}
+.hnp-panel{position:absolute;right:16px;top:84px;z-index:30;background:#f7f7f7;color:#111;border:1px solid #aaa;border-radius:5px;box-shadow:0 4px 16px #0005;padding:10px 12px;font:13px "Segoe UI",system-ui,sans-serif;width:min(440px,calc(100% - 24px));box-sizing:border-box}
 .hnp-panel[hidden]{display:none}.hnp-panel h3{margin:0 0 8px;font:600 13px "Segoe UI",system-ui,sans-serif}
 .hnp-panel label.hnp-row{display:flex;align-items:center;gap:8px;margin:4px 0}.hnp-panel label.hnp-row>span{width:90px;flex:none}.hnp-panel input[type=text],.hnp-panel input[type=number],.hnp-panel select{flex:1 1 auto;min-width:0;font:inherit;padding:4px 6px;min-height:30px;box-sizing:border-box}
 .hnp-opts{display:flex;flex-wrap:wrap;gap:2px 14px;margin:6px 0}.hnp-opts label{display:flex;align-items:center;gap:4px;min-height:26px}
 .hnp-btns{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.hnp-btns button{font:inherit;padding:4px 12px;min-height:32px}
 .hnp-msg{min-height:18px;margin-top:6px;color:#333}.hnp-sample{border:1px solid #bbb;background:#fff;padding:10px;margin:6px 0;min-height:48px;overflow:hidden}
+.hnp-tabs{flex:none;display:flex;align-items:flex-end;gap:2px;background:#e3e3e3;padding:4px 6px 0;overflow-x:auto;scrollbar-width:thin;border-bottom:1px solid #d0d0d0;font:13px "Segoe UI",system-ui,sans-serif;color:#222;position:relative;z-index:12}
+.hnp-tab{flex:0 1 190px;min-width:96px;display:flex;align-items:center;gap:4px;min-height:32px;padding:0 2px 0 12px;background:#d3d3d3;border:1px solid #c4c4c4;border-bottom:0;border-radius:6px 6px 0 0;cursor:pointer;box-sizing:border-box}
+.hnp-tab:hover{background:#dcdcdc}.hnp-tab[aria-selected=true]{background:#f3f3f3;font-weight:600}.hnp-tab:focus-visible{outline:2px solid #1a6fd6;outline-offset:-2px}
+.hnp-tname{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hnp-dot{color:#c42b1c;font-size:12px;flex:none}.hnp-dot[hidden]{display:none}
+.hnp-tab .hnp-x,.hnp-tabs .hnp-plus{font:inherit;border:0;background:none;color:inherit;cursor:pointer;min-width:28px;min-height:28px;border-radius:4px;flex:none}
+.hnp-tab .hnp-x:hover,.hnp-tabs .hnp-plus:hover{background:#0002}.hnp-tabs .hnp-plus{font-size:16px;margin-bottom:2px}
+.hnp-tabhost{position:relative;overflow:hidden;background:#fff}.hnp-surface{position:absolute;inset:0}
+.hnp-panel.hnp-ask{left:50%;right:auto;top:84px;transform:translateX(-50%);width:min(460px,calc(100% - 24px))}.hnp-panel.hnp-ask p{margin:4px 0 6px}
+.hnp-panel#hnp-reopen select{height:auto}
 .hnp-notice{flex:none;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#fff4ce;color:#3d3000;border-top:1px solid #e6d38a;padding:5px 12px;font:13px "Segoe UI",system-ui,sans-serif}.hnp-notice[hidden]{display:none}.hnp-notice button{font:inherit;padding:2px 10px;min-height:28px}
 .hnp-plain [data-hl-backdrop]{display:none!important}.hnp-plain textarea.hl-themed{color:#e0e5ee!important;background:#141923!important;padding:8px!important}
-@media (max-width:600px){#hmp-visual-stage.hnp-on>.hnp-panel{width:auto}.hnp-bar>button.hnp-m{min-height:42px;padding:6px 14px}.hnp-pop button{min-height:42px}.hnp-panel{right:6px;left:6px;width:auto}.hnp-status>*{padding:6px 8px}}
-@media print{.hnp-bar,.hnp-panel,.hnp-notice{display:none!important}}`;
+@media (max-width:600px){#hmp-visual-stage.hnp-on>.hnp-panel{width:auto}.hnp-panel.hnp-ask{left:6px;right:6px;transform:none;width:auto}.hnp-tab{min-height:40px}.hnp-bar>button.hnp-m{min-height:42px;padding:6px 14px}.hnp-pop button{min-height:42px}.hnp-panel{right:6px;left:6px;width:auto}.hnp-status>*{padding:6px 8px}}
+@media print{.hnp-bar,.hnp-tabs,.hnp-panel,.hnp-notice{display:none!important}}`;
   document.head.append(st);
 }
 const h = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) { if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k in e && k !== 'list') e[k] = v; else e.setAttribute(k, v); } e.append(...kids); return e; };
 
 // ---- drafts: unsaved changes survive a reload (small files only; the file itself is never touched) ----
-const draftKey = f => f.name + '|' + f.size + '|' + f.lastModified;
+const draftKey = f => f.name + '|' + f.size + '|' + f.lastModified; // an untitled tab has no file yet: its draft is not kept across visits
 function draftLoad(f) { try { const all = JSON.parse(localStorage.getItem(DRAFTS) || '{}'); return all[draftKey(f)] || null; } catch { return null; } }
-function draftSave(f, data) {
+function draftSave(t, data) {
+  if (t.untitled) return true;
   try {
-    const all = JSON.parse(localStorage.getItem(DRAFTS) || '{}'), k = draftKey(f);
+    const all = JSON.parse(localStorage.getItem(DRAFTS) || '{}'), k = draftKey(t.file);
     if (data) { delete all[k]; all[k] = data; } else delete all[k];
-    for (const old of Object.keys(all).slice(0, -8)) delete all[old]; // keep the last few
+    for (const old of Object.keys(all).slice(0, -16)) delete all[old]; // keep the last few (one per open tab)
     localStorage.setItem(DRAFTS, JSON.stringify(all)); return true;
   } catch { return false; }
 }
@@ -66,13 +78,24 @@ function draftSave(f, data) {
 export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile, note, autoBegin = false }) {
   css();
   const c = session.container, file = session.file, S = loadSettings();
-  let dead = false, panelOpen = null, lastFind = { q: '', matchCase: false, wholeWord: false, wrap: true, regex: false, dir: 'down' }, repl = '', timer = 0, draftTimer = 0, lastKey = '', lastDirty = null, draftNote = false;
+  // ---- tabs: tabs[0] is the file the viewer opened (its editor lives in the viewer's container c); every other tab has its own
+  // container (a .hnp-tabhost) and its own editor. Only the active tab's editor is session.docEdit, so Save As, the edit strip and
+  // the viewer's "unsaved" checks always talk to the tab you see. A tab keeps nothing but its editor: for a huge file that is a
+  // sparse section index plus the one 400-line section on screen, so memory per tab does not grow with the file.
+  let tabSeq = 0, untitledN = 0;
+  const mkTab = (f, extra = {}) => ({ id: ++tabSeq, file: f, name: f.name, de: null, host: null, handle: null, view: null, timer: 0, noted: false, ...extra });
+  const primary = mkTab(file, { primary: true, host: c });
+  const tabs = [primary]; let active = primary;
+  const rawExt = n => (/\.([^.\\/]+)$/.exec(n) || [])[1] || '';
+  let dead = false, panelOpen = null, lastFind = { q: '', matchCase: false, wholeWord: false, wrap: true, regex: false, dir: 'down' }, repl = '', timer = 0, lastKey = '', lastDirty = null, crossHit = null, tabFree = false;
   const save = () => saveSettings(S);
   const live = () => !dead && c.isConnected;
 
   // ---- editor access ----
   async function editor() { // the text editor, with the typing surface on screen
-    const de = await begin(); if (!de?.nav) return null;
+    // begin() starts the viewer's own editor (the first tab's) and caches its answer, so it is asked only while that tab has no editor yet
+    const cur = active.primary ? session.docEdit || active.de : active.de;
+    const de = cur || (active.primary ? await begin() : null); if (!de?.nav) return null;
     if (!de.nav.textarea && de.nav.sections) await de.nav.show(de.nav.cur);
     return de;
   }
@@ -116,21 +139,25 @@ export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile
   }
   const items = {
     File: () => [
-      { t: 'New', k: 'Ctrl+N', f: () => newDoc() }, { t: 'Open…', k: 'Ctrl+O', f: () => document.getElementById('midi')?.click() }, '-',
-      { t: 'Save', k: 'Ctrl+S', f: () => saveNow() }, { t: 'Save as…', k: 'Ctrl+Shift+S', f: () => saveAs() }, '-',
-      { t: 'Print…', k: 'Ctrl+P', f: () => globalThis.hmpPrint?.open() }, { t: 'Close', f: () => document.getElementById('stop')?.click() },
+      { t: 'New tab', k: 'Ctrl+N', f: () => newDoc() }, { t: 'Open…', k: 'Ctrl+O', f: () => openFiles() }, '-',
+      { t: 'Save', k: 'Ctrl+S', f: () => saveNow() }, { t: 'Save as…', k: 'Ctrl+Shift+S', f: () => saveAsNow() }, { t: 'Reopen with encoding…', on: () => !active.untitled, f: () => openReopen() }, '-',
+      { t: 'Close tab', k: 'Ctrl+F4', f: () => closeTab(active) }, { t: 'Close all tabs', f: () => closeAll() },
+      { t: 'Next tab', k: 'Ctrl+PageDown', on: () => tabs.length > 1, f: () => stepTab(1) }, { t: 'Previous tab', k: 'Ctrl+PageUp', on: () => tabs.length > 1, f: () => stepTab(-1) }, '-',
+      { t: 'Print…', k: 'Ctrl+P', f: () => globalThis.hmpPrint?.open() },
     ],
     Edit: () => [
       { t: 'Undo', k: 'Ctrl+Z', on: () => !!getEdit()?.canUndo(), f: () => getEdit()?.undo() }, { t: 'Redo', k: 'Ctrl+Y', on: () => !!getEdit()?.canRedo(), f: () => getEdit()?.redo() }, '-',
       { t: 'Cut', k: 'Ctrl+X', f: () => clip('cut') }, { t: 'Copy', k: 'Ctrl+C', f: () => clip('copy') }, { t: 'Paste', k: 'Ctrl+V', f: () => paste() }, { t: 'Delete', k: 'Del', f: () => clip('delete') }, '-',
       { t: 'Find…', k: 'Ctrl+F', f: () => openFind(false) }, { t: 'Find next', k: 'F3', f: () => findNext('down') }, { t: 'Find previous', k: 'Shift+F3', f: () => findNext('up') },
       { t: 'Replace…', k: 'Ctrl+H', f: () => openFind(true) }, { t: 'Go to…', k: 'Ctrl+G', on: () => !S.wrap, f: () => openGoto() }, '-',
-      { t: 'Select all', k: 'Ctrl+A', f: () => selectAll() }, { t: 'Time/Date', k: 'F5', f: () => timeDate() },
+      { t: 'Select all', k: 'Ctrl+A', f: () => selectAll() }, { t: 'Time/Date', k: 'F5', f: () => timeDate() }, '-',
+      { t: 'Indent line(s)', k: 'Tab', f: () => tabMenu(false) }, { t: 'Outdent line(s)', k: 'Shift+Tab', f: () => tabMenu(true) },
     ],
     View: () => [
       { t: 'Zoom in', k: 'Ctrl+Plus', f: () => zoom(1) }, { t: 'Zoom out', k: 'Ctrl+Minus', f: () => zoom(-1) }, { t: 'Restore default zoom', k: 'Ctrl+0', f: () => zoom(0) }, '-',
       { t: 'Font…', f: () => openFont() }, { t: 'Status bar', ck: () => S.status, f: () => { S.status = !S.status; save(); applyChrome(); } }, { t: 'Word wrap', ck: () => S.wrap, f: () => { S.wrap = !S.wrap; save(); applyAll(); if (S.wrap) panelOpen === goto && closePanel(); } },
     ],
+    Help: () => [{ t: 'Keyboard shortcuts', k: '?', f: () => openKeys() }],
   };
   for (const name of Object.keys(items)) {
     const b = h('button', { type: 'button', class: 'hnp-m', 'aria-haspopup': 'menu', 'aria-expanded': 'false' }, name);
@@ -166,23 +193,25 @@ export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile
     }
     if (nav) { eolBtn.textContent = C.EOL_NAMES[nav.saveOpts.eol] || ''; encBtn.textContent = encLabel(nav.saveOpts); }
     zoomEl.textContent = S.zoom + '%';
-    const dirty = !!de?.dirty(); if (dirty !== lastDirty || force) { lastDirty = dirty; title.textContent = (dirty ? '● ' : '') + file.name; }
-    if (de && dirty) scheduleDraft(de); else if (!dirty && lastDirty === false) {}
+    const dirty = !!de?.dirty(); if (dirty !== lastDirty || force) { lastDirty = dirty; title.textContent = (dirty ? '● ' : '') + active.name; }
+    enforceActive();
+    for (const t of tabs) { t.dirty = !!deOf(t)?.dirty(); if (t.dirty && !t.timer) scheduleDraft(t); }
+    renderTabs();
   }
   function applyChrome() { statusbar.hidden = !S.status; refresh(true); }
 
   // ---- view: font, zoom, word wrap (applied to every typing surface that appears) ----
   function applyView(ta) {
     const f = S.font, plain = S.wrap || S.zoom !== 100 || !!f.family || f.style !== 'Regular' || !!f.size;
-    c.classList.toggle('hnp-plain', plain);
+    for (const t of tabs) t.host?.classList.toggle('hnp-plain', plain);
     ta.wrap = S.wrap ? 'soft' : 'off'; ta.style.whiteSpace = S.wrap ? 'pre-wrap' : 'pre'; ta.style.overflowX = S.wrap ? 'hidden' : 'auto';
     for (const k of ['fontFamily', 'fontStyle', 'fontWeight', 'fontSize']) ta.style[k] = '';
     if (plain) { const css = C.fontCss({ family: f.family, style: f.style, size: f.size || 10.5 }, S.zoom); for (const [k, v] of Object.entries(css)) if (v) ta.style[k] = v; if (!f.family) ta.style.fontFamily = ''; }
     ta.setAttribute('aria-label', (ta.getAttribute('aria-label') || 'Text').replace(/^Text editor, |^/, ''));
   }
-  function applyAll() { for (const ta of c.querySelectorAll('textarea.hde-text')) applyView(ta); refresh(true); if (!getEdit()) editor(); }
+  function applyAll() { for (const ta of stage.querySelectorAll('textarea.hde-text')) applyView(ta); refresh(true); if (!getEdit() && active.primary) editor(); }
   const obs = new MutationObserver(ms => { for (const m of ms) for (const n of m.addedNodes) if (n.nodeType === 1) { if (n.matches?.('textarea.hde-text')) applyView(n); else n.querySelectorAll?.('textarea.hde-text').forEach(applyView); } });
-  obs.observe(c, { childList: true, subtree: true });
+  obs.observe(c, { childList: true, subtree: true }); // (every tab's own container is watched too, see openTab)
   function zoom(dir) { S.zoom = dir === 0 ? 100 : C.stepZoom(S.zoom, dir); save(); applyAll(); say('Zoom ' + S.zoom + '%', 1200); }
 
   // ---- edit commands ----
@@ -211,7 +240,8 @@ export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile
     h('div', { class: 'hnp-opts' }, lCase, lWord, lWrap, lRe, h('label', {}, rUp, 'Up'), h('label', {}, rDown, 'Down')), h('div', { class: 'hnp-btns' }, bNext, bRep, bAll, bX), fmsg);
   const findOpts = () => ({ matchCase: cCase.checked, wholeWord: cWord.checked, wrap: cWrap.checked, regex: cRe.checked });
   function openFind(withReplace) {
-    const ta = taOf(getEdit()), sel = ta && ta.selectionEnd > ta.selectionStart && !/\n/.test(ta.value.slice(ta.selectionStart, ta.selectionEnd)) ? ta.value.slice(ta.selectionStart, ta.selectionEnd) : '';
+    const ta = taOf(getEdit()), onHit = !!crossHit && !!ta && ta.selectionStart === crossHit.start && ta.selectionEnd === ta.value.length, // the selection is a found match that goes on in the next section: keep the pattern
+      sel = ta && !onHit && ta.selectionEnd > ta.selectionStart && !/\n/.test(ta.value.slice(ta.selectionStart, ta.selectionEnd)) ? ta.value.slice(ta.selectionStart, ta.selectionEnd) : '';
     if (sel) fq.value = sel; else if (!fq.value) fq.value = lastFind.q;
     rRow.hidden = bRep.hidden = bAll.hidden = !withReplace; fPanel.querySelector('h3').textContent = withReplace ? 'Replace' : 'Find'; fmsg.textContent = '';
     showPanel(fPanel); fq.focus(); fq.select(); if (!getEdit()) editor().then(() => { if (panelOpen === fPanel) fq.focus(); });
@@ -225,15 +255,23 @@ export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile
     if (r?.error) { fmsg.textContent = 'That is not a valid pattern. Check the regular expression.'; say(fmsg.textContent, 4000); return null; }
     if (!r) { fmsg.textContent = C.notFoundMessage(q); say(fmsg.textContent, 3000); return null; }
     if (r.k !== nav.cur || !nav.textarea) await nav.show(r.k);
-    nav.caretTo(r.start, r.end - r.start);
-    fmsg.textContent = r.wrapped ? 'Search wrapped around the ' + (dir === 'down' ? 'end' : 'start') + ' of the file.' : '';
+    // A match that runs over the end of this 400-line section into the next one: the end of this section is selected, Replace handles both parts.
+    const len = nav.textarea?.value.length ?? 0; crossHit = r.cross ? { k: r.k, start: r.start, end: r.end } : null;
+    nav.caretTo(r.start, (r.cross ? len : r.end) - r.start);
+    fmsg.textContent = r.cross ? 'This match continues into the next part of the file.' : r.wrapped ? 'Search wrapped around the ' + (dir === 'down' ? 'end' : 'start') + ' of the file.' : '';
     if (keepFocus && panelOpen === fPanel) fq.focus();
     return r;
   }
   const findNext = dir => { if (!fq.value && !lastFind.q) return openFind(false); fq.value ||= lastFind.q; return find(dir, false); };
   async function replaceOne() {
     const de = await editor(); if (!de) return; const nav = de.nav; nav.sync(); const ta = nav.textarea; if (!ta) return;
-    const o = findOpts(), q = fq.value, rep = C.replacementFor(ta.value, ta.selectionStart, ta.selectionEnd, q, fr.value, o);
+    const o = findOpts(), q = fq.value;
+    const hit = crossHit; crossHit = null;
+    if (hit && hit.k === nav.cur && ta.selectionStart === hit.start && ta.selectionEnd === ta.value.length && nav.cur + 1 < nav.sections) { // the match found over a section border
+      const k = nav.cur, cur = ta.value, head = cur.slice(0, hit.start), next = await nav.read(k + 1), cr = C.crossReplacement(cur, next, hit.start, hit.end, q, fr.value, o);
+      if (cr && await nav.writeMany([[k, head + cr.text, false], [k + 1, next.slice(cr.nextFrom)]])) { nav.caretTo(head.length + cr.text.length); await find('down'); return; }
+    }
+    const rep = C.replacementFor(ta.value, ta.selectionStart, ta.selectionEnd, q, fr.value, o);
     if (rep !== null) { ta.setRangeText(rep, ta.selectionStart, ta.selectionEnd, 'end'); fireInput(ta); nav.sync(); }
     await find('down');
   }
@@ -241,7 +279,7 @@ export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile
     const q = fq.value; if (!q) return;
     const de = await editor(); if (!de) return; const nav = de.nav; nav.sync(); const o = findOpts(), items2 = [];
     fmsg.textContent = 'Replacing…';
-    const r = await C.replaceAllAcross({ count: nav.sections, read: nav.read, write: async (k, t) => { items2.push([k, t]); }, query: q, repl: fr.value, maxSections: nav.maxNewSections(), maxChars: 32 * 1024 * 1024, ...o });
+    const r = await C.replaceAllAcross({ count: nav.sections, read: nav.read, write: async (k, t, keep) => { items2.push([k, t, keep]); }, query: q, repl: fr.value, maxSections: nav.maxNewSections(), maxChars: 32 * 1024 * 1024, ...o });
     if (r.error) { fmsg.textContent = 'That is not a valid pattern. Check the regular expression.'; return; }
     if (r.tooMany) { fmsg.textContent = 'There are too many matches in this large file to replace at once. Narrow the search, or use Replace to go one by one.'; return; }
     if (!r.count) { fmsg.textContent = C.notFoundMessage(q); return; }
@@ -279,21 +317,206 @@ export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile
   fDef.onclick = () => { S.font = { ...DEFAULTS.font }; save(); closePanel(); applyAll(); }; fNo.onclick = () => closePanel();
   ftPanel.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePanel(); } else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); fOk.click(); } });
 
-  // ---- file: new / save ----
-  function newDoc() { const f = new File([], 'Untitled.txt', { type: 'text/plain', lastModified: 0 }); f.hmpNewDoc = true; openFile?.(f); }
-  async function saveNow() {
-    const de = getEdit(); de?.flush?.();
-    if (!de || !de.dirty()) { say('Nothing to save yet. Click in the text and type to make a change.', 3000); return; }
-    const hnd = session.npHandle;
-    if (!hnd) { saveAs(); return; }
-    try {
-      const w = await hnd.createWritable(); let ok = false;
-      try { await de.exportTo({ format: 'same', onChunk: u => w.write(u), onProgress: p => say('Saving… ' + p + '%', 1500) }); await w.close(); ok = true; } finally { if (!ok) await w.abort().catch(() => {}); }
-      de.markSaved(); draftSave(file, null); say('Saved: ' + hnd.name, 3000);
-      if (hnd.name === file.name) { const f = await hnd.getFile(); openFile?.(f); } // the open file was just replaced: show the saved one
-    } catch (e) { console.warn('[HMP] Save failed, using Save As', e); session.npHandle = null; saveAs(); }
+  // ---- tabs ----
+  const tabbar = h('div', { class: 'hnp-tabs', role: 'tablist', 'aria-label': 'Open documents' });
+  const plusBtn = h('button', { type: 'button', class: 'hnp-plus', title: 'New tab (Ctrl+N)', 'aria-label': 'New tab', onclick: () => newDoc() }, '+');
+  let tabSig = '';
+  const deOf = t => (t.primary && t === active ? session.docEdit || t.de : t.de);
+  function enforceActive() { // the viewer starts its own editor lazily; keep session.docEdit pointing at the tab in front
+    if (active.primary) { if (session.docEdit && active.de !== session.docEdit) active.de = session.docEdit; return; }
+    if (session.docEdit !== active.de) { if (!primary.de && session.docEdit && !tabs.some(t => t.de === session.docEdit)) primary.de = session.docEdit; session.docEdit = active.de; }
   }
-  session.onSavedAs = hnd => { session.npHandle = hnd; };
+  function renderTabs(force) {
+    const sig = tabs.map(t => t.id + ':' + t.name + ':' + (t.dirty ? 1 : 0)).join('|') + '#' + active.id;
+    if (sig === tabSig && !force) return; tabSig = sig;
+    const focusId = tabbar.contains(document.activeElement) ? document.activeElement.closest?.('[data-tab]')?.dataset.tab : null;
+    const els = tabs.map(t => {
+      const sel = t === active;
+      const x = h('button', { type: 'button', class: 'hnp-x', tabindex: -1, 'aria-label': 'Close ' + t.name, title: 'Close tab (Ctrl+F4)', onclick: e => { e.stopPropagation(); closeTab(t); } }, '×');
+      const el = h('div', { class: 'hnp-tab', role: 'tab', tabindex: sel ? 0 : -1, 'aria-selected': String(sel), 'data-tab': t.id, title: t.name + (t.dirty ? ' (unsaved changes)' : '') }, h('span', { class: 'hnp-tname' }, t.name), h('span', { class: 'hnp-dot', hidden: !t.dirty, 'aria-label': 'unsaved changes' }, '●'), x);
+      el.onclick = () => activate(t);
+      el.onauxclick = e => { if (e.button === 1) { e.preventDefault(); closeTab(t); } };
+      el.onkeydown = e => {
+        if (e.target !== el) return;
+        const i = tabs.indexOf(t);
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(t); } else if (e.key === 'Delete') { e.preventDefault(); closeTab(t); }
+        else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); const n = tabs[(i + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length]; activate(n, { focus: false }).then(() => tabbar.querySelector('[data-tab="' + n.id + '"]')?.focus()); }
+      };
+      return el;
+    });
+    tabbar.replaceChildren(...els, plusBtn);
+    if (focusId) tabbar.querySelector('[data-tab="' + focusId + '"]')?.focus();
+  }
+  const saveView = t => { const ta = t.de?.nav?.textarea; if (ta) t.view = { s: ta.selectionStart, e: ta.selectionEnd, top: ta.scrollTop, left: ta.scrollLeft }; };
+  async function activate(t, { focus = true } = {}) {
+    if (!tabs.includes(t) || dead) return;
+    if (t !== active) {
+      enforceActive(); saveView(active); deOf(active)?.flush?.();
+      if (active.host) active.host.style.display = 'none';
+      active = t; t.host.style.display = '';
+      session.docEdit = t.de; // null for the viewer's own file until it was edited: the viewer starts that editor on the first click
+      stage.classList.toggle('hnp-sec', !t.primary); closePop(); notice.hidden = true; crossHit = null;
+    }
+    lastKey = ''; lastDirty = null; renderTabs(true);
+    const de = t.de;
+    if (de?.nav) {
+      if (!de.nav.textarea) await de.nav.show(de.nav.cur);
+      const restore = () => { const ta = active === t ? de.nav.textarea : null; if (!ta) return; applyView(ta); const v = t.view; if (v) { try { ta.setSelectionRange(v.s, v.e); } catch {} ta.scrollTop = v.top; ta.scrollLeft = v.left; } };
+      restore(); setTimeout(restore, 80); if (focus && active === t) de.nav.textarea?.focus({ preventScroll: true });
+    }
+    refresh(true);
+  }
+  const stepTab = dir => { if (tabs.length > 1) activate(tabs[(tabs.indexOf(active) + dir + tabs.length) % tabs.length]); };
+  async function startTab(t, extra = {}) {
+    const m = await import('../doc-edit.mjs?v=224');
+    const de = await m.startEditing({ file: t.file, mode: 'text', kind: 'text', ext: rawExt(t.file.name), container: t.host, status: () => {}, toast: x => say(x, 4000), onChange: () => {}, ...extra });
+    if (dead || !tabs.includes(t)) { de.destroy(); return null; }
+    t.de = de; if (t === active) session.docEdit = de; return de;
+  }
+  async function openTab(f, extra = {}) {
+    if (!extra.untitled) { const same = tabs.find(t => !t.untitled && t.file.name === f.name && t.file.size === f.size && t.file.lastModified === f.lastModified); if (same) { await activate(same); return same; } }
+    const t = mkTab(f, extra);
+    t.host = h('div', { class: 'hnp-tabhost', style: 'display:none' }, h('div', { class: 'hnp-surface', 'data-hmp-edit-surface': '' }));
+    statusbar.before(t.host); obs.observe(t.host, { childList: true, subtree: true });
+    tabs.push(t); renderTabs(true);
+    try { if (!await startTab(t)) return null; }
+    catch (e) { console.warn('[HMP] Could not open a tab', e); tabs.splice(tabs.indexOf(t), 1); t.host.remove(); renderTabs(true); say(e?.friendly ? e.message : 'This file could not be opened for editing here.', 6000); return null; }
+    await activate(t); t.de.nav.textarea && t.de.nav.caretTo(0);
+    offerDraft(t); return t;
+  }
+  function newDoc() {
+    untitledN++; const f = new File([], untitledN === 1 ? 'Untitled.txt' : 'Untitled ' + untitledN + '.txt', { type: 'text/plain', lastModified: 0 }); f.hmpNewDoc = true;
+    return openTab(f, { untitled: true });
+  }
+  const openInput = h('input', { type: 'file', multiple: true, id: 'hnp-open-input', 'aria-label': 'Open files in new tabs', tabindex: -1, style: 'position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;left:0;top:0' });
+  openInput.onchange = async () => { const fs = [...openInput.files]; openInput.value = ''; for (const f of fs) await openTab(f); };
+  async function openFiles() { // File > Open opens in new tabs (the file you are editing stays where it is)
+    if (typeof globalThis.showOpenFilePicker === 'function') {
+      try { for (const hd of await globalThis.showOpenFilePicker({ multiple: true })) { const t = await openTab(await hd.getFile()); if (t && !t.handle) t.handle = hd; } return; }
+      catch (e) { if (e?.name === 'AbortError') return; }
+    }
+    openInput.click();
+  }
+  // Question strip: Save / Don't save / Cancel (closing a tab), Reopen / Cancel. Resolves with the value of the chosen button; Esc = 'cancel'.
+  const askPanel = panel('hnp-ask', 'Confirm'); askPanel.classList.add('hnp-ask'); askPanel.setAttribute('role', 'alertdialog');
+  function ask(text, buttons) {
+    return new Promise(res => {
+      const done = v => { askPanel.hidden = true; if (panelOpen === askPanel) panelOpen = null; askPanel.onkeydown = null; res(v); };
+      askPanel.replaceChildren(h('p', { id: 'hnp-ask-text' }, text), h('div', { class: 'hnp-btns' }, ...buttons.map(([t, v]) => h('button', { type: 'button', class: 'hnp-ask-' + v, onclick: () => done(v) }, t))));
+      askPanel.setAttribute('aria-describedby', 'hnp-ask-text');
+      askPanel.onkeydown = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done('cancel'); } };
+      showPanel(askPanel); askPanel.querySelector('button')?.focus();
+    });
+  }
+  async function closeTab(t) {
+    if (!tabs.includes(t)) return true;
+    if (t === active) enforceActive();
+    deOf(t)?.flush?.();
+    if (deOf(t)?.dirty()) {
+      await activate(t, { focus: false });
+      const r = await ask('Do you want to save the changes to ' + t.name + '?', [['Save', 'save'], ["Don't save", 'discard'], ['Cancel', 'cancel']]);
+      if (r === 'cancel') { t.de?.nav?.textarea?.focus(); return false; }
+      if (r === 'save') { if (!await saveTab(t, { pick: !(t.primary ? session.npHandle : t.handle), reload: false })) return false; }
+      else draftSave(t, null);
+    }
+    removeTab(t); return true;
+  }
+  function removeTab(t) {
+    const i = tabs.indexOf(t); if (i < 0) return;
+    clearTimeout(t.timer); const de = deOf(t), wasActive = t === active;
+    if (wasActive) session.docEdit = null;
+    tabs.splice(i, 1); if (!t.primary) t.host.remove(); else c.style.display = 'none';
+    try { de?.destroy(); } catch {}
+    if (!tabs.length) { stage.classList.remove('hnp-sec'); renderTabs(true); document.getElementById('stop')?.click(); return; }
+    if (wasActive) activate(tabs[Math.min(i, tabs.length - 1)]); else renderTabs(true);
+  }
+  async function closeAll() { for (const t of [...tabs]) if (!await closeTab(t)) return false; return true; }
+  function download(blob, name) { const a = h('a', { href: URL.createObjectURL(blob), download: name }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); }
+  const setHandle = (t, hnd) => { t.handle = hnd; if (t.primary) session.npHandle = hnd; };
+  // Write a tab's document: to its file handle when there is one (or the user picks one), otherwise the browser downloads the new file.
+  async function saveTab(t, { pick = false, reload = true } = {}) {
+    const de = deOf(t); if (!de) return true; de.flush();
+    let hnd = pick ? null : (t.primary ? session.npHandle : t.handle) || null;
+    if (!hnd && typeof globalThis.showSaveFilePicker === 'function') {
+      try { hnd = await globalThis.showSaveFilePicker({ suggestedName: t.name, excludeAcceptAllOption: true, types: [{ accept: { 'application/octet-stream': ['.' + (rawExt(t.name) || 'txt')] } }] }); }
+      catch (e) { if (e?.name === 'AbortError') return false; hnd = null; }
+    }
+    try {
+      const prog = p => say('Saving… ' + p + '%', 1500);
+      if (hnd) {
+        const w = await hnd.createWritable(); let ok = false;
+        try { await de.exportTo({ format: 'same', onChunk: u => w.write(u), onProgress: prog }); await w.close(); ok = true; } finally { if (!ok) await w.abort().catch(() => {}); }
+        setHandle(t, hnd);
+      } else { const parts = []; await de.exportTo({ format: 'same', onChunk: u => { parts.push(u); }, onProgress: prog }); download(new Blob(parts, { type: 'application/octet-stream' }), t.name); }
+      de.markSaved(); draftSave(t, null); say(hnd ? 'Saved: ' + hnd.name : 'Download requested: ' + t.name, 3000);
+      if (hnd && reload && hnd.name === t.file.name) { const f = await hnd.getFile(); if (tabs.length === 1) openFile?.(f); else await reloadTab(t, f); } // the open file was just replaced: show the saved one
+      return true;
+    } catch (e) { console.warn('[HMP] Save failed', e); say(e?.friendly ? e.message : 'The file could not be saved. Try Save as… and pick another place.', 6000); return false; }
+  }
+  // The same tab with a new editor on `f` (after a save, or File > Reopen with encoding): the old editor and its edits are dropped.
+  async function reloadTab(t, f, extra = {}) {
+    const old = deOf(t); t.file = f; t.name = f.name; t.untitled = false; t.view = null; t.noted = false; if (t === active) session.docEdit = null;
+    try { old?.destroy(); } catch {} t.de = null;
+    await startTab(t, extra);
+    if (t === active && t.de) { session.docEdit = t.de; await t.de.nav.show(0); t.de.nav.caretTo(0); }
+    renderTabs(true); refresh(true);
+  }
+  async function saveNow() {
+    const t = active, de = getEdit(); de?.flush?.();
+    if (!de || !de.dirty()) { say('Nothing to save yet. Click in the text and type to make a change.', 3000); return; }
+    if (t.primary && !session.npHandle) { saveAs(); return; } // the Save As window (with its encoding and line ending rows)
+    if (!await saveTab(t, { pick: !t.primary && !t.handle }) && t.primary && session.npHandle) { session.npHandle = null; saveAs(); }
+  }
+  function saveAsNow() { if (active.primary) saveAs(); else saveTab(active, { pick: true }); }
+  session.onSavedAs = hnd => { session.npHandle = hnd; primary.handle = hnd; };
+  const saveAsCapture = e => { if (!live() || active.primary) return; e.preventDefault(); e.stopImmediatePropagation(); saveTab(active, { pick: true }); }; // the Save As button belongs to the tab in front
+  const onUnload = e => { if (tabs.some(t => deOf(t)?.dirty())) { e.preventDefault(); e.returnValue = ''; } };
+  window.addEventListener('beforeunload', onUnload);
+
+  // ---- File > Reopen with encoding ----
+  const rePanel = panel('hnp-reopen', 'Reopen with encoding'), reSel = h('select', { id: 'hnp-reopen-enc', 'aria-label': 'Encoding' }, ...[['auto', 'Auto-detect'], ...sourceEncodings.slice(1).map(k => [k, encodingNames[k] || k])].map(([k, t]) => h('option', { value: k }, t)));
+  const reOk = h('button', { type: 'button', id: 'hnp-reopen-ok' }, 'Reopen'), reNo = h('button', { type: 'button' }, 'Cancel'), reMsg = h('div', { class: 'hnp-msg', role: 'status' });
+  rePanel.append(h('h3', {}, 'Reopen with encoding'), h('p', {}, 'Reads this file again and decodes it with the encoding you choose. Use it when letters look wrong.'), h('label', { class: 'hnp-row' }, h('span', {}, 'Encoding'), reSel), reMsg, h('div', { class: 'hnp-btns' }, reOk, reNo));
+  async function openReopen() {
+    if (active.untitled) { say('A new document has no file to reopen.', 3000); return; }
+    const de = await editor(); reMsg.textContent = de?.dirty() ? 'You have unsaved changes in this tab. Reopening drops them.' : '';
+    reSel.value = de?.nav?.sourceEncoding?.encoding && sourceEncodings.includes(de.nav.sourceEncoding.encoding) ? de.nav.sourceEncoding.encoding : 'auto';
+    showPanel(rePanel); reSel.focus();
+  }
+  async function doReopen() {
+    const t = active, de = await editor(); if (!de) return;
+    if (de.dirty() && await ask('Reopening reads "' + t.name + '" again and drops your unsaved changes in this tab. Reopen anyway?', [['Reopen anyway', 'ok'], ['Cancel', 'cancel']]) !== 'ok') { showPanel(rePanel); return; }
+    closePanel(false); draftSave(t, null); const k = reSel.value;
+    try { await reloadTab(t, t.file, { sourceEncoding: k === 'auto' ? undefined : k }); say('Reopened as ' + (k === 'auto' ? 'auto-detected ' : '') + encLabel(getEdit()?.nav?.saveOpts || { encoding: 'utf-8' }), 4000); }
+    catch (e) { console.warn('[HMP] Reopen failed', e); say('This file could not be reopened with that encoding.', 5000); }
+  }
+  reOk.onclick = doReopen; reNo.onclick = () => closePanel(); rePanel.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePanel(); } else if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') { e.preventDefault(); doReopen(); } });
+
+  // ---- Tab / Shift+Tab ----
+  function tabKey(ta, shift) {
+    const ed = C.tabEdit(ta.value, ta.selectionStart, ta.selectionEnd, shift);
+    if (!ed || (ed.from === ed.to && !ed.insert)) return;
+    ta.setSelectionRange(ed.from, ed.to);
+    if (ed.insert) insert(ta, ed.insert); else { let ok = false; try { ok = document.execCommand('delete'); } catch {} if (!ok) { ta.setRangeText('', ed.from, ed.to, 'end'); fireInput(ta); } }
+    ta.setSelectionRange(ed.start, ed.end);
+  }
+  async function tabMenu(shift) { const ta = taOf(await editor()); if (ta) { ta.focus(); tabKey(ta, shift); } }
+
+  // ---- ? sheet ----
+  const KEY_GROUPS = [
+    { name: 'Tabs', items: [['Ctrl+N / Ctrl+T', 'New tab'], ['Ctrl+O', 'Open files in new tabs'], ['Ctrl+PageDown / Ctrl+Tab', 'Next tab'], ['Ctrl+PageUp / Ctrl+Shift+Tab', 'Previous tab'], ['Ctrl+1 … Ctrl+8', 'Go to that tab'], ['Ctrl+9', 'Go to the last tab'], ['Ctrl+F4 / Ctrl+W', 'Close tab (your browser may keep Ctrl+W, Ctrl+T and Ctrl+Tab for itself: use the × on the tab or the File menu)']] },
+    { name: 'File', items: [['Ctrl+S', 'Save'], ['Ctrl+Shift+S', 'Save as…'], ['Ctrl+P', 'Print']] },
+    { name: 'Edit', items: [['Ctrl+Z', 'Undo (each tab has its own history)'], ['Ctrl+Y', 'Redo'], ['Ctrl+X / Ctrl+C / Ctrl+V', 'Cut / copy / paste'], ['Ctrl+A', 'Select all'], ['F5', 'Insert time and date'], ['Tab', 'Insert a tab; with several lines selected, indent them'], ['Shift+Tab', 'Outdent the selected lines, or remove one tab before the caret'], ['Esc, then Tab', 'Leave the text box']] },
+    { name: 'Find', items: [['Ctrl+F', 'Find'], ['F3 / Shift+F3', 'Find next / previous'], ['Ctrl+H', 'Replace'], ['Ctrl+G', 'Go to line']] },
+    { name: 'View', items: [['Ctrl+Plus / Ctrl+Minus', 'Zoom in / out'], ['Ctrl+0', 'Restore default zoom'], ['Ctrl+mouse wheel', 'Zoom']] },
+  ];
+  let keysApi = null;
+  const loadKeys = async () => {
+    if (!globalThis.HmpEditorShortcuts) await new Promise(r => { const sc = document.createElement('script'); sc.src = new URL('../../hmp-editor-shortcuts.js?v=229', import.meta.url).href; sc.onload = sc.onerror = r; document.head.append(sc); });
+    if (!keysApi && !dead && globalThis.HmpEditorShortcuts) keysApi = globalThis.HmpEditorShortcuts.attach({ dialog: stage, title: 'Text editor', groups: KEY_GROUPS });
+    return keysApi;
+  };
+  async function openKeys() { (await loadKeys())?.open(); }
 
   // ---- Save As dialog: encoding and line ending rows ----
   function saveAsRows() {
@@ -313,34 +536,40 @@ export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile
   const saveAsBtn = document.getElementById('file-save-as'), onSaveAsClick = () => setTimeout(saveAsRows, 30);
   saveAsBtn?.addEventListener('click', onSaveAsClick);
 
-  // ---- drafts ----
-  function scheduleDraft(de) {
-    clearTimeout(draftTimer);
-    draftTimer = setTimeout(() => {
-      if (!live() || !de.dirty()) return;
-      const data = de.nav.dump(), chars = data.reduce((a, x) => a + x[1].length, 0);
-      if (chars > MAX_DRAFT) { if (!draftNote) { draftNote = true; say('This file is too large to keep a backup of your unsaved changes. Please save soon.', 6000); } return; }
-      draftSave(file, { t: Date.now(), d: data, o: { ...de.nav.saveOpts } });
-    }, 1500);
+  // ---- drafts (one per tab) ----
+  function scheduleDraft(t) {
+    clearTimeout(t.timer);
+    t.timer = setTimeout(() => { t.timer = 0; writeDraft(t); }, 1500);
   }
-  async function offerDraft(de) {
-    const d = draftLoad(file); if (!d || !Array.isArray(d.d) || de.dirty()) return;
-    warn('You have unsaved changes from your last visit to this file.', [['Restore them', async () => { try { await de.nav.restore(d.d); if (d.o) de.nav.setSaveOptions({ encoding: d.o.encoding, bom: d.o.bom, ...(d.o.eolSet ? { eol: d.o.eol } : {}) }); } catch {} refresh(true); }], ['Discard them', () => draftSave(file, null)]]);
+  function writeDraft(t) {
+    const de = deOf(t); if (!de?.dirty() || t.untitled) return;
+    const data = de.nav.dump(), chars = data.reduce((a, x) => a + x[1].length, 0), sig = data.map(x => x[0] + ':' + x[1].length + ':' + x[1].slice(0, 32) + x[1].slice(-32)).join('|');
+    if (chars > MAX_DRAFT) { if (!t.noted) { t.noted = true; say('This file is too large to keep a backup of your unsaved changes. Please save soon.', 6000); } return; }
+    if (sig !== t.draftSig) { t.draftSig = sig; draftSave(t, { t: Date.now(), d: data, o: { ...de.nav.saveOpts } }); }
+  }
+  async function offerDraft(t) {
+    const de = deOf(t), d = t.untitled ? null : draftLoad(t.file); if (!de || !d || !Array.isArray(d.d) || de.dirty()) return;
+    warn('You have unsaved changes from your last visit to ' + (tabs.length > 1 ? t.name + '.' : 'this file.'), [['Restore them', async () => { try { await de.nav.restore(d.d); if (d.o) de.nav.setSaveOptions({ encoding: d.o.encoding, bom: d.o.bom, ...(d.o.eolSet ? { eol: d.o.eol } : {}) }); } catch {} refresh(true); }], ['Discard them', () => draftSave(t, null)]]);
   }
 
   // ---- keyboard ----
   const onKey = e => {
     if (!live() || e.isComposing || document.querySelector(MODAL)) return;
     const t = e.target; if (t && t !== document.body && !stage.contains(t)) return;
-    const mod = e.ctrlKey || e.metaKey, k = e.key, lk = k.toLowerCase();
+    const mod = e.ctrlKey || e.metaKey, k = e.key, lk = k.toLowerCase(), inTa = !!t?.matches?.('textarea.hde-text'), wasFree = tabFree;
+    tabFree = k === 'Escape' && inTa; // Esc, then Tab: the Tab key leaves the text box (keyboard users must not get stuck)
     let run = null;
     if (mod && !e.altKey) {
       if (lk === 'f' && !e.shiftKey) { if (api.preferFind()) run = () => openFind(false); } else if (lk === 'h' && !e.shiftKey) run = () => openFind(true);
-      else if (lk === 'g' && !e.shiftKey) run = () => openGoto(); else if (lk === 'n' && !e.shiftKey) run = () => newDoc();
+      else if (lk === 'g' && !e.shiftKey) run = () => openGoto(); else if ((lk === 'n' || lk === 't') && !e.shiftKey) run = () => newDoc();
+      else if (lk === 'o' && !e.shiftKey) run = () => openFiles(); else if (lk === 'w' && !e.shiftKey || lk === 'f4') run = () => closeTab(active);
+      else if (lk === 'pagedown' || (lk === 'tab' && !e.shiftKey)) run = () => stepTab(1); else if (lk === 'pageup' || lk === 'tab') run = () => stepTab(-1);
+      else if (/^[1-9]$/.test(k) && !e.shiftKey) run = () => { const i = k === '9' ? tabs.length - 1 : Number(k) - 1; if (tabs[i]) activate(tabs[i]); };
       else if (lk === 's') run = e.shiftKey ? () => saveAs() : () => saveNow();
       else if (k === '+' || k === '=' || e.code === 'NumpadAdd') run = () => zoom(1); else if (k === '-' || k === '_' || e.code === 'NumpadSubtract') run = () => zoom(-1); else if (k === '0' || e.code === 'Numpad0') run = () => zoom(0);
     } else if (!mod && !e.altKey) {
       if (k === 'F3') run = () => findNext(e.shiftKey ? 'up' : 'down'); else if (k === 'F5' && !e.shiftKey) run = () => timeDate();
+      else if (k === 'Tab' && inTa && !t.readOnly && !wasFree) run = () => tabKey(t, e.shiftKey);
     }
     if (!run) return;
     e.preventDefault(); e.stopImmediatePropagation(); run();
@@ -352,21 +581,26 @@ export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile
   document.addEventListener('pointerdown', onDoc, true);
 
   // ---- mount ----
-  stage.insertBefore(menubar, c); stage.insertBefore(notice, c); stage.classList.add('hnp-on'); c.after(statusbar); stage.append(fPanel, gPanel, ftPanel);
-  title.textContent = file.name; applyChrome();
+  stage.insertBefore(menubar, c); menubar.before(tabbar); stage.insertBefore(notice, c); stage.classList.add('hnp-on'); c.after(statusbar); stage.append(fPanel, gPanel, ftPanel, rePanel, askPanel, openInput);
+  title.textContent = file.name; renderTabs(true); applyChrome(); loadKeys();
+  saveAsBtn?.addEventListener('click', saveAsCapture, true);
   timer = setInterval(() => refresh(false), 250);
   const api = {
-    openFind: () => openFind(false), preferFind: () => file.size <= AUTO_BEGIN || !!getEdit()?.open, openReplace: () => openFind(true), openGoto, openFont, find, findNext, newDoc, saveNow, zoom, settings: S, refresh,
+    tabs, activate, openTab, closeTab, openKeys, openReopen, stepTab, openFiles, saveTab, get active() { return active; },
+    openFind: () => openFind(false), preferFind: () => active.file.size <= AUTO_BEGIN || !!getEdit()?.open, openReplace: () => openFind(true), openGoto, openFont, find, findNext, newDoc, saveNow, zoom, settings: S, refresh,
     destroy() {
-      dead = true; clearInterval(timer); clearTimeout(draftTimer); clearTimeout(noticeTimer); obs.disconnect(); document.removeEventListener('keydown', onKey, true); document.removeEventListener('pointerdown', onDoc, true);
+      for (const t of tabs) { clearTimeout(t.timer); if (t !== active) { try { writeDraft(t); } catch {} } } // a tab you did not look at last is not lost either
+      dead = true; clearInterval(timer); clearTimeout(noticeTimer); obs.disconnect(); window.removeEventListener('beforeunload', onUnload); saveAsBtn?.removeEventListener('click', saveAsCapture, true);
+      for (const t of tabs) if (!t.primary) { try { t.de?.destroy(); } catch {} t.host?.remove(); }
+      c.style.display = ''; if (session.docEdit && tabs.some(t => !t.primary && t.de === session.docEdit)) session.docEdit = null; document.removeEventListener('keydown', onKey, true); document.removeEventListener('pointerdown', onDoc, true);
       c.removeEventListener('wheel', onWheel, true); saveAsBtn?.removeEventListener('click', onSaveAsClick); document.getElementById('hnp-saveas-rows')?.remove();
-      for (const e of [menubar, notice, statusbar, fPanel, gPanel, ftPanel]) e.remove(); document.querySelectorAll('.hnp-pop').forEach(p => p.remove()); stage.classList.remove('hnp-on'); c.classList.remove('hnp-plain');
+      for (const e of [tabbar, menubar, notice, statusbar, fPanel, gPanel, ftPanel, rePanel, askPanel, openInput]) e.remove(); stage.classList.remove('hnp-sec'); document.querySelectorAll('.hnp-pop').forEach(p => p.remove()); stage.classList.remove('hnp-on'); c.classList.remove('hnp-plain');
     },
   };
   session.notepad = api;
   session.controller?.signal.addEventListener('abort', () => api.destroy(), { once: true });
   // A plain text file of moderate size opens straight into the typing surface (like Notepad); code and huge files start editing on the first click.
-  if (autoBegin && file.size <= AUTO_BEGIN) editor().then(async de => { if (de?.nav && live()) { await de.nav.show(0); for (const ta of c.querySelectorAll('textarea.hde-text')) { applyView(ta); try { ta.setSelectionRange(0, 0); ta.scrollTop = 0; } catch {} } offerDraft(de); refresh(true); } }).catch(() => {});
-  else begin && getEdit() && offerDraft(getEdit());
+  if (autoBegin && file.size <= AUTO_BEGIN) editor().then(async de => { if (de?.nav && live()) { primary.de = de; await de.nav.show(0); for (const ta of c.querySelectorAll('textarea.hde-text')) { applyView(ta); try { ta.setSelectionRange(0, 0); ta.scrollTop = 0; } catch {} } offerDraft(primary); refresh(true); } }).catch(() => {});
+  else begin && getEdit() && offerDraft(primary);
   return api;
 }

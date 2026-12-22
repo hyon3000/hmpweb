@@ -110,5 +110,49 @@ eq(C.formatTimeDate(new Date(2026, 0, 3, 0, 7), 'en-US'), '12:07 AM 1/3/2026', '
 eq([C.stepZoom(100, 1), C.stepZoom(100, -1), C.stepZoom(500, 1), C.stepZoom(10, -1), C.stepZoom(95, 1)], [110, 90, 500, 10, 110], 'zoom steps and limits');
 eq([C.clampZoom(5), C.clampZoom(9999), C.clampZoom('x')], [10, 500, 100], 'clamp zoom');
 eq(C.fontCss({ family: 'Consolas', style: 'Bold Italic', size: 12 }, 150), { fontFamily: 'Consolas', fontStyle: 'italic', fontWeight: '700', fontSize: '24px' }, 'font css');
+
+// ---- matches across the border of two sections (regular expressions) ----
+{
+  const secs = ['alpha beta', 'gamma delta', 'omega'];            // sections have no closing line break; the real text is alpha beta\ngamma delta\nomega
+  const read = async k => secs[k];
+  const R = { regex: true, wrap: false };
+  const f1 = async (q, from, o = {}) => { const r = await C.findAcross({ count: 3, read, query: q, from, ...R, ...o }); return r && (r.error ? r : [r.k, r.start, r.end, !!r.cross]); };
+  eq(await f1('beta\\ngamma', { k: 0, off: 0 }), [0, 6, 16, true], 'regex \\n: match across the border is found');
+  eq(await f1('beta\\s+gamma', { k: 0, off: 0 }), [0, 6, 16, true], 'regex \\s across the border');
+  eq(await f1('delta\\nomega', { k: 0, off: 0 }), [1, 6, 17, true], 'second border');
+  eq(await f1('\\n', { k: 0, off: 0 }), [0, 10, 11, true], 'a bare line break matches at the end of the section (start == length)');
+  eq(await f1('beta\\ngamma', { k: 1, off: 0 }), null, 'no wrap: nothing after');
+  eq(await f1('beta\\ngamma', { k: 1, off: 0 }, { wrap: true }), [0, 6, 16, true], 'wrap finds the cross match again');
+  eq(await f1('delta\\nomega', { k: 2, off: 5 }, { dir: 'up' }), [1, 6, 17, true], 'up: cross match is found from a later section');
+  eq(await f1('a', { k: 0, off: 0 }), [0, 0, 1, false], 'plain matches still work next to borders');
+  eq(await f1('beta\\ngamma', { k: 0, off: 7 }), null, 'a match that starts before the caret is not found');
+  eq([C.canCrossBorder('foo', { regex: false }), C.canCrossBorder('a\\nb', { regex: false }), C.canCrossBorder('foo', { regex: true }), C.canCrossBorder('a\\nb', { regex: true }), C.canCrossBorder('a[^x]b', { regex: true }), C.canCrossBorder('a\\s+b', { regex: true })], [false, false, false, true, true, true], 'only regular expressions that can match a line break search over the border');
+  const crep = C.crossReplacement('alpha beta', 'gamma delta', 6, 16, 'beta\\ngamma', 'X', R);
+  eq(crep, { text: 'X', nextFrom: 5 }, 'crossReplacement text and how much of the next section it used');
+  eq(C.crossReplacement('alpha beta', 'gamma delta', 6, 15, 'beta\\ngamma', 'X', R), null, 'not exactly one match: nothing');
+  const w = secs.slice(), out = [];
+  const r = await C.replaceAllAcross({ count: 3, read: async k => w[k], write: async (k, t, keep) => { out.push([k, t, keep]); }, query: '(a)\\n(g)', repl: '$2$1', ...R });
+  eq([r, out], [{ count: 1, sections: 2 }, [[0, 'alpha betga', false], [1, 'amma delta', true]]], 'replace all across a border: closing line break consumed, next section starts after the match');
+  const out2 = [];
+  await C.replaceAllAcross({ count: 3, read: async k => w[k], write: async (k, t, keep) => { out2.push([k, t, keep]); }, query: '\\n', repl: ' ', ...R });
+  eq(out2, [[0, 'alpha beta ', false], [1, 'gamma delta ', false]], 'replace every line break: sections join, the last one is untouched (not even written)');
+}
+
+// ---- Tab / Shift+Tab ----
+{
+  const ap = (t, e) => t.slice(0, e.from) + e.insert + t.slice(e.to);
+  const T = (t, a, b, shift) => { const e = C.tabEdit(t, a, b, shift); return [ap(t, e), e.start, e.end]; };
+  eq(T('abc', 1, 1, false), ['a\tbc', 2, 2], 'Tab inserts a tab character');
+  eq(T('abc', 0, 2, false), ['\tc', 1, 1], 'Tab on a one-line selection replaces it');
+  eq(T('a\nb\nc', 0, 5, false), ['\ta\n\tb\n\tc', 0, 8], 'Tab with several lines selected indents each');
+  eq(T('a\nb\nc', 2, 5, false), ['a\n\tb\n\tc', 2, 7], 'indent starts at the first selected line');
+  eq(T('a\nb\n', 0, 4, false), ['\ta\n\tb\n', 0, 6], 'a selection ending at the start of a line does not indent that line');
+  eq(T('\ta\n\tb', 0, 5, true), ['a\nb', 0, 3], 'Shift+Tab outdents each selected line by one tab');
+  eq(T('    a\n  b\n      c', 0, 17, true), ['a\nb\n  c', 0, 7], 'Shift+Tab takes up to 4 spaces');
+  eq(T('ab\t', 3, 3, true), ['ab', 2, 2], 'Shift+Tab with a caret removes the tab before it');
+  eq(T('ab      ', 8, 8, true), ['ab  ', 4, 4], 'Shift+Tab with a caret removes up to 4 spaces before it');
+  eq(T('\tab', 3, 3, true), ['ab', 2, 2], 'Shift+Tab with a caret and no tab before it outdents the line');
+  eq(T("ab", 1, 1, true), ["ab", 1, 1], "Shift+Tab with nothing to remove changes nothing");
+}
 if (fails) { console.error(fails + ' of ' + n + ' failed'); process.exit(1); }
 console.log('notepad-core tests ok (' + n + ' checks)');
