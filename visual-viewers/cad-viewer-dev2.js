@@ -3,6 +3,7 @@
 'use strict';
 const assets=new URL('./cad-assets/',document.currentScript.src);
 const pagedSvgUrl=new URL('svg-paged.mjs?v=f6a65419',document.currentScript.src);
+const tempUrl=new URL('opfs-temp.mjs',document.currentScript.src);
 const moduleUrl=new URL('cadview/cadview.js',assets);
 const registry=globalThis.hmpVisualViewers??=new Map();
 const clampPx=x=>Number.isFinite(Number(x))?Math.max(0,Math.min(100,Number(x))):0;
@@ -125,14 +126,21 @@ async function mountThreeMfFallback(file,container,reason,signal){
 }
 // G-code with no moves to draw (or a compressed/package file that cannot be drawn): the file is shown as text instead, never a dead end.
 async function gcodeAsText(file,wrap,container,stop,signal){stop();
- const {mountCodeFile}=await import(new URL('../code/viewer.mjs?v=dc7d56e3',assets).href),{gcodeSource}=await import(new URL('extra-geometry.mjs?v=95001916',assets).href);
+ const {tempScope,SPILL_MIN}=await import(tempUrl.href),{mountCodeFile}=await import(new URL('../code/viewer.mjs?v=dc7d56e3',assets).href),{gcodeSource}=await import(new URL('extra-geometry.mjs?v=95001916',assets).href);
  const stem=file.name.replace(/\.[^.\\/]+$/,'')||file.name;let target=file;
- if(wrap){const src=await gcodeSource(file,wrap);if(!(src.size<=64*1048576)){const e=Error('This G-code file has no moves that can be drawn, and it is too large to show as text.');e.hmpFriendly=true;throw e;}target=new File([await new Response(src.stream()).blob()],stem+'.gcode',{type:'text/plain'});}
+ let scope=null;
+ if(wrap){const src=await gcodeSource(file,wrap);let blob=null;
+  // A compressed / packaged G-code is unpacked to a disk temp file (OPFS) in small chunks, so a file of any size opens in the segmented text viewer.
+  if(!(src.size<=SPILL_MIN&&file.size<=SPILL_MIN)){scope=tempScope();const sink=await scope.sink(src.size);
+   if(sink){try{const rd=src.stream().getReader();for(;;){if(signal?.aborted)throw new DOMException('Cancelled','AbortError');const{done,value}=await rd.read();if(done)break;await sink.write(value);}blob=await sink.finish('text/plain');}catch(e){await sink.abort();await scope.dispose();scope=null;throw e;}}
+   else{await scope.dispose();scope=null;}}
+  if(!blob){if(!(src.size<=64*1048576)){const e=Error('This G-code file has no moves that can be drawn, and it is packed too large to show as text without temporary disk storage, which this browser does not offer.');e.hmpFriendly=true;throw e;}blob=await new Response(src.stream()).blob();}
+  target=new File([blob],stem+'.gcode',{type:'text/plain'});}
  else if(!/\.(gcode|gco|gc|g|nc|ngc|tap|cnc|mpf|ncc|cam|eia|min|anc)$/i.test(file.name))target=new File([file],stem+'.gcode',{type:file.type});
  const close=await mountCodeFile(target,container,{});
  if(signal?.aborted){close?.();throw new DOMException('Cancelled','AbortError');}
  const note=document.createElement('div');note.textContent='No moves to draw in this G-code file, so it is shown as text.';note.style.cssText='position:absolute;bottom:8px;left:10px;max-width:95%;pointer-events:none;background:#18212de6;color:white;padding:4px 8px;border-radius:4px;font:12px sans-serif;z-index:5';container.append(note);
- return ()=>{note.remove();close?.();};
+ return ()=>{note.remove();close?.();scope?.dispose();};
 }
 // A frame of primitives as typed arrays (3 or 2 points of 3 doubles each, optional colour); the worker transfers it without copying.
 const EMPTY_FR={n:0,pts:new Float64Array(0),cnt:new Uint8Array(0),col:new Uint8Array(0)};

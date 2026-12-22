@@ -4,6 +4,7 @@
 // SHA-1/256/384/512) and Standard encryption (versions 2.2/3.2/4.2: AES-128/192/256-ECB). The package is decrypted in 4 KiB segments
 // straight from the file in ~1 MiB steps and returned as a Blob; the password is only used to derive keys and is never kept.
 import { openCfb } from '../office-region/cfb-range.mjs?v=2bd701e9';
+import { SPILL_MIN } from '../opfs-temp.mjs';
 import { utf16le, concat, eq, hash, hashLen, aesCbcDecrypt, aesEcbDecrypt, wipe } from './crypto.mjs?v=ea39d5cf';
 export class PwError extends Error { constructor(code, message) { super(message || code); this.name = 'PwError'; this.code = code; } }
 const STEP = 4096 * 256;
@@ -82,9 +83,10 @@ export async function deriveKey(info, password, onTick) {
   return key;
 }
 // Streams the decrypted package out as a Blob. onProgress(0..1) is called between ~1 MiB steps.
-export async function decryptPackage(file, ctx, key, { signal, onProgress } = {}) {
+export async function decryptPackage(file, ctx, key, { signal, onProgress, temp } = {}) {
   const { cfb, pkg, info } = ctx;
   if (pkg.size < 8) throw new PwError('corrupt');
+  const sink = temp && pkg.size > SPILL_MIN ? await temp.sink(pkg.size) : null; // big package: decrypted chunks go to a disk temp file instead of memory (opfs-temp.mjs)
   const runs = cfb.extents(pkg); let run = null, runPos = 0, skip = 8, got = 0;
   const head = new Uint8Array(8); let headFill = 0;
   const outParts = []; let carry = new Uint8Array(0), seg = 0, total = null, written = 0;
@@ -107,7 +109,7 @@ export async function decryptPackage(file, ctx, key, { signal, onProgress } = {}
       if (info.kind === 'agile') { const iv = (await hash(info.keyData.hash, concat(info.keyData.salt, le32(seg)))).slice(0, 16); aesCbcDecrypt(key, iv, piece.subarray(0, whole), out.subarray(o, o + whole)); }
       else aesEcbDecrypt(key, piece.subarray(0, whole), out.subarray(o, o + whole));
     }
-    const take = Math.min(out.length, total - written); if (take > 0) { outParts.push(take === out.length ? out : out.subarray(0, take)); written += take; }
+    const take = Math.min(out.length, total - written); if (take > 0) { const c = take === out.length ? out : out.subarray(0, take); if (sink) await sink.write(c); else outParts.push(c); written += take; }
   };
   for (;;) {
     signal?.throwIfAborted();
@@ -121,6 +123,7 @@ export async function decryptPackage(file, ctx, key, { signal, onProgress } = {}
     onProgress?.(Math.min(1, got / pkg.size)); await yieldUi();
   }
   if (carry.length) { await emit(carry); }
-  if (total === null || written < total) throw new PwError('corrupt');
+  if (total === null || written < total) { await sink?.abort(); throw new PwError('corrupt'); }
+  if (sink) return sink.finish('application/octet-stream');
   return new Blob(outParts, { type: 'application/octet-stream' });
 }

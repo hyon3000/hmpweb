@@ -8,6 +8,7 @@ import { readCentralDirectory, readZipRange, u16, u32 } from '../office-region/z
 import { zipBlob, crc32 } from '../office-region/zip-build.mjs?v=36bc7e2a';
 import { inflate } from '../office-region/flate.mjs?v=7806cbf2';
 import { utf8, pbkdf2, hmac, AES, aesCtrLE, newCtr, concat, eq } from './crypto.mjs?v=ea39d5cf';
+import { SPILL_MIN } from '../opfs-temp.mjs';
 import { PwError } from './ooxml.mjs?v=f809c7c1';
 const STEP = 1 << 20;
 const CT = Uint32Array.from({ length: 256 }, (_, i) => { let c = i; for (let j = 0; j < 8; j++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
@@ -68,7 +69,7 @@ async function decryptMember(file, e, pw, p, parts) {
     p ||= await aesParams(file, e, pw);
     const aes = new AES(p.enc), st = newCtr();
     const small = !parts && e.csize <= 64 << 20, raw = [];
-    for (let o = 0; o < p.len; o += STEP) { const b = new Uint8Array(await file.slice(p.start + o, p.start + Math.min(p.len, o + STEP)).arrayBuffer()); if (small) raw.push(b.slice()); out.push(aesCtrLE(aes, st, b)); }
+    for (let o = 0; o < p.len; o += STEP) { const b = new Uint8Array(await file.slice(p.start + o, p.start + Math.min(p.len, o + STEP)).arrayBuffer()); if (small) raw.push(b.slice()); { const c = aesCtrLE(aes, st, b); if (out.write) await out.write(c); else out.push(c); } }
     if (parts) return out;
     if (small) { // authentication code (HMAC-SHA1 over the ciphertext, first 10 bytes)
       const all = concat(...out), mac = (await hmac('sha1', p.auth, concat(...raw))).subarray(0, 10), want = new Uint8Array(await file.slice(p.start + p.len, p.start + p.len + 10).arrayBuffer());
@@ -79,11 +80,11 @@ async function decryptMember(file, e, pw, p, parts) {
   }
   const k = new ZipCryptoKeys(pw); k.dec(new Uint8Array(await file.slice(e.dataStart, e.dataStart + 12).arrayBuffer()));
   const len = e.csize - 12, start = e.dataStart + 12;
-  for (let o = 0; o < len; o += STEP) out.push(k.dec(new Uint8Array(await file.slice(start + o, start + Math.min(len, o + STEP)).arrayBuffer())));
+  for (let o = 0; o < len; o += STEP) { const c = k.dec(new Uint8Array(await file.slice(start + o, start + Math.min(len, o + STEP)).arrayBuffer())); if (out.write) await out.write(c); else out.push(c); }
   return parts ? out : concat(...out);
 }
 // Rebuilds the whole archive with plain members. onProgress(0..1).
-export async function decryptZip(file, ctx, unlock, { signal, onProgress } = {}) {
+export async function decryptZip(file, ctx, unlock, { signal, onProgress, temp } = {}) {
   const pw = unlock.password, rows = [], total = ctx.cd.entries.length; let i = 0;
   for (const e of ctx.cd.entries) {
     signal?.throwIfAborted();
@@ -91,7 +92,8 @@ export async function decryptZip(file, ctx, unlock, { signal, onProgress } = {})
     if (e.name.endsWith('/')) { i++; continue; }
     let data, method = e.method, crc = e.crc;
     if (p) {
-      const parts = await decryptMember(file, p, pw, null, []); data = new Blob(parts);
+      const sink = temp && p.csize > SPILL_MIN ? await temp.sink(p.csize) : null; // big member: decrypted chunks go to a disk temp file (opfs-temp.mjs)
+      if (sink) { await decryptMember(file, p, pw, null, sink); data = await sink.finish(); } else data = new Blob(await decryptMember(file, p, pw, null, []));
       if (p.aes) { method = p.aes.method; if (!crc && e.usize <= 64 << 20) { const all = new Uint8Array(await data.arrayBuffer()); crc = method === 8 ? crc32(await inflate(all, { raw: true, max: e.usize + 16 })) : crc32(all); } }
     } else {
       const l = await readZipRange(file, e.lho, 30, signal), s = e.lho + 30 + u16(l, 26) + u16(l, 28); data = file.slice(s, s + e.csize);

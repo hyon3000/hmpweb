@@ -23,12 +23,33 @@ first window; the first picture of a deflated 1 GB FB2 appears after the member 
 for 1.2 GB measured; the ZIP format does not allow random access into a deflated member); the OPFS temp file needs as
 much free disk as the unpacked FB2 (otherwise the slower cursor path is used).
 
+## Fixed: password documents, encrypted archives, packed G-code (disk temp files)
+
+New shared helper `visual-viewers/opfs-temp.mjs` (`tempScope()` -> `sink(expect)` -> `write` / `finish` -> disk-backed `File`, `dispose()` on close; stale files swept after 6 h; no OPFS or no free space -> `sink()` is `null` and the caller keeps its old in-memory path). The crypto is untouched: only where the decrypted bytes go.
+
+| Where | Was | Now |
+|---|---|---|
+| `visual-viewers/password/gate.mjs`, `ooxml.mjs` (`decryptPackage`) password DOCX/XLSX/PPTX (agile + standard) | The decrypted package was kept as Blob parts in memory; refused above 1 GiB | Decrypted 1 MiB steps are written to an OPFS temp file; the normal region viewers open the File. No size limit while there is free disk (checked before asking). Fallback without OPFS: old memory path, 1 GiB limit. |
+| `password/zip.mjs` password ZIP / CBZ (ZipCrypto, WinZip AES) | Each decrypted member held in memory; refused above 1 GiB | A member over 8 MiB is decrypted straight into a temp file; compressed members of the rebuilt zip are slices of it. Limit now the rebuilt ZIP's 4 GiB (the writer has no ZIP64). |
+| `password/archive.mjs` + gate: encrypted RAR / 7z | Refused when the total unpacked size was over 512 MiB | The total cap is gone while OPFS is available: each member is unpacked, written to a temp file and freed, so only the largest member is in memory. See open #2 for what remains. |
+| `visual-viewers/cad-viewer-dev2.js` `gcodeAsText`: `.gcode.gz` / UFP package without drawable moves | Over 64 MiB unpacked: "too large to show as text" | Unpacked in chunks to a temp file, opened by the segmented text viewer at any size; temp file removed on close. Without OPFS the 64 MiB note stays (a plain, unpacked G-code always opened at any size). |
+
+Measured with headless Firefox (RSS of the browser's process tree, peak minus idle), `test-huge-spill.py` + ad-hoc runs:
+
+| Case | Size | Before | After |
+|---|---|---|---|
+| Password ZIP/CBZ (stored member) | 100 MB / 300 MB / 1.2 GB | +191 / +563 MB / refused | +91 / +99 / +329 MB |
+| Password DOCX (agile) | 100 MB / 300 MB / 1.2 GB | +269 / +655 MB / refused | +211 / +362 / +343 MB |
+| Packed G-code (.gcode.gz, no moves) | 60 MB / 300 MB / 1000 MB unpacked | +57 MB / refused / refused | +80 / +247 / +634 MB |
+
+Part of the "after" figures is the viewers themselves (the text viewer's line index grows with the line count: a plain 300 MB G-code with no packing costs +208 MB), not the temp file.
+
 ## Open exceptions
 
 | # | Where (file) | Cause | Behaviour today | Fixable? | Effort |
 |---|---|---|---|---|---|
-| 1 | `visual-viewers/password/gate.mjs` (`SIZE_LIMIT = 1 << 30`) password-protected documents | Decryption and the document reader take the whole file as bytes | Above 1 GiB: friendly "too large to unlock in the browser" note; below it the whole file is in memory (several copies at peak) | Partly: block ciphers (AES-CBC/CTR, RC4, ODF/OOXML segment ciphers) can be decrypted as a stream to an OPFS file and then opened by the normal segmented viewers. Agile OOXML and legacy BIFF/DOC RC4 need per-block keys, still streamable. | L |
-| 2 | `visual-viewers/password/gate.mjs`, `archive/common.mjs` (`MAX_UNPACKED` 512 MiB) encrypted RAR / 7z | Whole archive is unpacked into memory (solid archives, wasm unpacker) | Above 512 MiB unpacked: friendly note. Peak is 4-6x the unpacked size (compressed + unpacked + copies) | Partly: needs a streaming unpacker that writes members to OPFS; solid 7z/RAR still must decode sequentially | L |
+| 1 | `visual-viewers/password/gate.mjs` (`SIZE_LIMIT = 1 << 30`) password documents other than OOXML and ZIP | `legacy.mjs` (DOC/XLS/PPT RC4 and CryptoAPI), `ppt.mjs`, `hwp-pw.mjs` (0.5 GiB) and `odf.mjs` (whole member) read the stream / member as bytes | Above 1 GiB: friendly "too large to unlock in the browser"; below it the file is in memory | Yes in principle (same sink as OOXML); the formats are small in practice (legacy Office files are capped by their own 2-4 GB structure) and rewriting the CFB/ODF rebuild is risky next to a signed-off password module | M |
+| 2 | `visual-viewers/archive` (`MAX_UNPACKED` 512 MiB), `password/archive.mjs` encrypted RAR / 7z: one member, or one solid run / 7z folder, over 512 MiB | The wasm/JS unpackers decode a solid run into one buffer (`rar.mjs`, `sevenzip.mjs`) | Friendly "too large once unpacked" note | Needs streaming decoders that emit to a sink; solid archives still decode sequentially. Archives made of many smaller members or non-solid now open at any total size | L |
 | 3 | `visual-viewers/password/pdf-encrypt.mjs` (`LIMIT = 256 MB`) saving a PDF with a password | The PDF writer rebuilds the file in memory | Above 256 MB the "Protect with a password" save refuses politely; the PDF itself still opens and views | Yes in principle (stream the object table, encrypt object by object into a file handle) | M-L |
 | 4 | `visual-viewers/office-region/rhwp-body-worker.mjs` (`MAXFILE` 8 MiB) HWP "document view" (rhwp renderer) | rhwp needs the whole file in the wasm heap | Above 8 MiB the page-faithful view is skipped; the text region viewer (`hwp-region.mjs`) still opens it segmented | By design (fallback exists) | - |
 | 5 | `visual-viewers/office-wasm.mjs` LibreOffice fallback (1 GiB wasm heap) | Fixed wasm heap | Over-budget documents show a friendly "ran out of memory" note; docx/xlsx/pptx/odf normally open through the region viewers instead | By design (last-resort path) | - |
@@ -39,7 +60,6 @@ much free disk as the unpacked FB2 (otherwise the slower cursor path is used).
 | 9b | `visual-viewers/ebook/djvu-doc.mjs` (`MAX_FORM` 256 MiB per page, JB2 page 64 MP, directory 2 000 000 pages); `djvu.mjs` pages over 16 MP are averaged down | One page (not the file) is read and decoded whole; the file itself is only sliced (tested with a 3 GB sparse book) | A single DjVu page over 256 MiB or 64 MP reports a friendly "too large" note | No real-world case: scanned pages are a few hundred KB | S |
 | 10 | `visual-viewers/tex/tex-worker.mjs` (`MAX_BYTES` 64 MiB), `tex-build.mjs` | The TeX engine needs the source and its aux files in its virtual disk | Over 64 MiB: "too large to build", source shown as text instead (segmented) | By design | - |
 | 11 | `visual-viewers/cad-assets/exchange-worker.js` (`legacyBudget`, 48-256 MiB by device memory) STEP/IGES/BREP via stock OCCT | The kernel needs the whole input and the B-rep in memory | Over budget: friendly error, other CAD formats stay paged | Hard (needs a streaming B-rep reader) | L |
-| 12 | `visual-viewers/cad-viewer-dev2.js` G-code without drawable moves over 64 MiB | Falls back to "show as text" which is only done below 64 MiB | Friendly note | Yes: route to the segmented text viewer | S |
 | 13 | `visual-viewers/exe/exe-java.mjs` class files over 256 MB | Class parser is whole-file | Contents not parsed; bytes still readable in hex | No real-world case | - |
 | 14 | `visual-viewers/raster-jpeg.js` progressive JPEG over 384 MiB when temp disk is refused | Progressive JPEG needs all coefficients | Friendly "needs temporary disk storage" note (the normal path uses OPFS) | Needs OPFS; none without it | - |
 | 15 | `visual-viewers/raster-webp.js` huge animated WebP | Frames are decoded for playback | First frame shown with a note | Yes, windowed frame decode | M |
@@ -58,3 +78,7 @@ round, for EPUB, FB2.ZIP, MOBI and CBZ), no iframe or listener survives a close,
 noise, which is probably what the 189 MB figure was). What *does* grow by 4 DOM nodes per open is the app's
 **playlist window** (every opened file is listed there, with its remove button); that is not the e-book viewer and is
 left alone. See the numbers in the pull request / test output.
+
+## Found while testing (not changed, outside this task's area)
+
+`index_dev.html` registers every `HMP_CODE_EXT` extension, including `gcode`, `nc`, `g`, ..., on the code viewer, and the page routes a `.gcode.gz` name to the same entry. A packed `.gcode.gz` opened from the page therefore shows the compressed bytes as text instead of reaching the CAD viewer's unpack path fixed above (the CAD mount is still used for G-code inside a 3MF/UFP and for the `stl`/`dxf` registry entries). `test-huge-spill.py` calls that CAD mount directly. Decision for the owner of `index_dev.html`/the code viewer: let the code viewer unpack `.gz` through the same temp-file helper.

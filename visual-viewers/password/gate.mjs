@@ -3,10 +3,13 @@
 // Detects protection by looking at the container only, asks with the shared dialog (password-prompt.mjs), checks the password with the
 // format's own verifier, rebuilds the file as an ordinary one (original untouched) and hands it to the normal viewer.
 import { askPassword } from '../password-prompt.mjs?v=5019913a';
+import { tempScope, opfsAvailable } from '../opfs-temp.mjs';
 import { remember, rememberDist, rememberPwSource } from './unlocked.mjs';
 export const GATED = new Set('docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm doc dot xls xlt ppt pps pot odt ott ods ots odp otp hwp hwpx cbz zip rar 7z cbr cb7'.split(' '));
 const OOX = new Set('docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm'.split(' ')), LEG = new Set(['doc', 'dot', 'xls', 'xlt']), PPT = new Set(['ppt', 'pps', 'pot']), ODFX = new Set('odt ott ods ots odp otp hwpx'.split(' '));
-export const SIZE_LIMIT = 1 << 30;
+export const SIZE_LIMIT = 1 << 30; // in-memory path; OOXML / ZIP / RAR / 7z stream to a disk temp file (opfs-temp.mjs) and have no limit while there is free disk
+const STREAMS = new Set(['ooxml', 'zip', 'archive']);
+async function diskRoom(n) { try { const e = await navigator.storage.estimate(); return !e.quota || e.quota - (e.usage || 0) > n * 1.1 + 64 * 1024 * 1024; } catch { return true; } }
 const MSG = {
   corrupt: 'This protected file looks damaged or incomplete, so it cannot be opened.',
   unsupported: 'This file uses a kind of password protection that is not supported here.',
@@ -35,35 +38,36 @@ async function detect(file, ext, signal) {
   return null;
 }
 // Tries one password; returns the decrypted Blob, or null when the password is wrong.
-async function tryPassword(d, file, pw, progress, signal) {
+async function tryPassword(d, file, pw, progress, signal, temp) {
   if (d.kind === 'hwppw') { const k = await d.m.unlockHwpPw(d.c, pw); return k ? d.m.decryptHwpPw(file, d.c, k, { signal }) : null; }
-  if (d.kind === 'ooxml') { const key = await d.m.deriveKey(d.c.info, pw, p => progress(p * 0.5)); if (!key) return null; return d.m.decryptPackage(file, d.c, key, { signal, onProgress: p => progress(0.5 + p / 2) }); }
+  if (d.kind === 'ooxml') { const key = await d.m.deriveKey(d.c.info, pw, p => progress(p * 0.5)); if (!key) return null; return d.m.decryptPackage(file, d.c, key, { signal, temp, onProgress: p => progress(0.5 + p / 2) }); }
   if (d.kind === 'legacy') { const u = await d.m.unlockLegacy(d.c, pw); return u ? d.m.decryptLegacy(file, d.c, u, { signal }) : null; }
   if (d.kind === 'ppt') { const l = await import('./legacy.mjs?v=07db1250'), u = await l.unlockLegacy(d.c, pw); return u ? d.m.decryptPpt(file, d.c, u, { signal }) : null; }
-  if (d.kind === 'archive') { const u = await d.m.unlockArchive(file, d.c, pw, signal); return u ? d.m.decryptArchive(file, d.c, u, { signal, onProgress: progress }) : null; }
+  if (d.kind === 'archive') { const u = await d.m.unlockArchive(file, d.c, pw, signal); return u ? d.m.decryptArchive(file, d.c, u, { signal, temp, onProgress: progress }) : null; }
   if (d.kind === 'odf') { const u = await d.m.unlockOdf(file, d.c, pw); return u ? d.m.decryptOdf(file, d.c, u, { signal, onProgress: progress }) : null; }
-  const u = await d.m.unlockZip(file, d.c, pw); return u ? d.m.decryptZip(file, d.c, u, { signal, onProgress: progress }) : null;
+  const u = await d.m.unlockZip(file, d.c, pw); return u ? d.m.decryptZip(file, d.c, u, { signal, temp, onProgress: progress }) : null;
 }
 // mount(file, container, opts) is the normal viewer; returns whatever it returns (the cleanup function).
 export async function openWithPassword(mount, file, container, opts, ext) {
   let d = null;
   try { d = await detect(file, ext, opts?.signal); } catch (e) { if (e?.name === 'AbortError') throw e; d = e?.code ? { error: e.code } : null; }
   if (!d) return mount(file, container, opts);
-  let cleanup = null, gone = false;
-  const bye = () => { gone = true; container.querySelectorAll('[data-hmp-pw-note]').forEach(n => n.remove()); if (typeof cleanup === 'function') return cleanup(); };
+  let cleanup = null, gone = false, scope = null;
+  const bye = () => { gone = true; scope?.dispose(); container.querySelectorAll('[data-hmp-pw-note]').forEach(n => n.remove()); if (typeof cleanup === 'function') return cleanup(); };
   const attempt = async () => {
     container.querySelectorAll('[data-hmp-pw-note]').forEach(n => n.remove());
     if (d.kind === 'hwpxdist') { note(container, MSG['hwpx-dist']); return; }
     if (d.kind === 'hwpdist') { cleanup = await openDistribution(d, mount, file, container, opts); return; }
     if (d.error) { note(container, MSG[d.error] || MSG.corrupt); return; }
-    if (file.size > SIZE_LIMIT) { note(container, MSG['too-big']); return; }
+    if (file.size > SIZE_LIMIT && !(STREAMS.has(d.kind) && opfsAvailable() && await diskRoom(file.size))) { note(container, MSG['too-big']); return; }
+    scope?.dispose(); scope = tempScope();
     let wrong = false, blob = null;
     for (;;) {
       let pw = await askPassword({ fileName: file.name, wrong, doc: container.ownerDocument });
       if (pw == null || gone) { if (!gone) note(container, 'This file is password protected, so it cannot be shown here.', { label: 'Enter password', run: attempt }); return; }
       const st = note(container, 'Unlocking…');
-      try { blob = await tryPassword(d, file, pw, p => { st.firstChild.textContent = 'Unlocking… ' + Math.round(p * 100) + '%'; }, opts?.signal); }
-      catch (e) { st.remove(); if (e?.name === 'AbortError') throw e; note(container, MSG[e?.code] || MSG.corrupt); return; }
+      try { blob = await tryPassword(d, file, pw, p => { st.firstChild.textContent = 'Unlocking… ' + Math.round(p * 100) + '%'; }, opts?.signal, scope); }
+      catch (e) { st.remove(); scope.dispose(); if (e?.name === 'AbortError') throw e; note(container, MSG[e?.code] || MSG.corrupt); return; }
       finally { pw = null; }
       st.remove();
       if (blob) break; wrong = true;
