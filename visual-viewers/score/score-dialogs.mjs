@@ -50,6 +50,7 @@ export function openForm(host, { title, fields, values, ok = 'OK', note, live })
     b2.onclick = () => fin(null); d.addEventListener('cancel', e => { e.preventDefault(); fin(null); });
     d.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.isComposing && /^(INPUT|SELECT)$/.test(e.target.tagName) && e.target.type !== 'checkbox' && e.target.type !== 'button') { e.preventDefault(); b1.click(); } });   // Enter = OK (Esc = Cancel); the focus goes back to the score when the window closes
     host.append(d); d.showModal();
+    const first = body.querySelector('input:not([type=checkbox]):not([type=button]),select'); if (first) { first.focus(); try { first.select?.(); } catch { /* not a text box */ } }   // typing replaces the old value
   });
 }
 // ------------------------------------------------------------------ field tables
