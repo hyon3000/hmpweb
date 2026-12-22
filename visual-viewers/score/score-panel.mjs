@@ -1,20 +1,23 @@
 // HMP score editor panel (non-modal, docked like the audio editor). MIT.
 // Editing works on any score size: the file stays read-only, edits live in a sparse overlay (score-store.mjs) and Save streams a new file.
-import { BLOCK, CLEFS, normalizeScore, resolveStates, emptyScore, midiOf, parsePitch, STEPS, KINDS, HEADS, DYNAMICS, cloneJSON, evTicks, keyAlters } from './score-model.mjs?v=221';
-import { ScoreEditor } from './score-editor.mjs?v=221';
+import { BLOCK, CLEFS, normalizeScore, resolveStates, emptyScore, midiOf, parsePitch, STEPS, KINDS, HEADS, DYNAMICS, cloneJSON, evTicks, keyAlters, beatTicks } from './score-model.mjs?v=221';
+import { migrateTempo } from './score-tempo.mjs?v=233';
+import { mountKeys } from './score-panel-keys.mjs?v=233';
+import { QA_INFO } from './score-accidentals.mjs?v=221';
+import { ScoreEditor } from './score-editor.mjs?v=233';
 import { ScoreStore } from './score-store.mjs?v=221';
-import { openForm, renderInspector, SCORE_FIELDS, PAGE_FIELDS, STAFF_FIELDS, MEASURE_FIELDS, ART_GROUPS, ART_NAMES, GM, CLEF_IDS, clefName, setPath, getPath } from './score-dialogs.mjs?v=221';
+import { openForm, renderInspector, SCORE_FIELDS, PAGE_FIELDS, STAFF_FIELDS, MEASURE_FIELDS, ART_GROUPS, ART_NAMES, GM, CLEF_IDS, clefName, setPath, getPath } from './score-dialogs.mjs?v=233';
 import { mountPiano } from './score-piano.mjs?v=221';
-import * as MIDI from './score-midi.mjs?v=223';
-import { createPlayback } from './score-play.mjs?v=223';
-import { startViewHost, MSG_INPAGE } from './score-view-host.mjs?v=222';
-import { mountStaffTools } from './score-staves-ui.mjs?v=221';
+import * as MIDI from './score-midi.mjs?v=233';
+import { createPlayback } from './score-play.mjs?v=233';
+import { startViewHost, MSG_INPAGE } from './score-view-host.mjs?v=233';
+import { mountStaffTools } from './score-staves-ui.mjs?v=233';
 import { mountAccPalette } from './score-panel-acc.mjs?v=221';
 import { DUR_ICON } from './score-acc-icons.mjs?v=221';
-import { mountControlsUi } from './score-panel-ctl.mjs?v=222';
+import { mountControlsUi } from './score-panel-ctl.mjs?v=233';
 import { mountChordStrip } from './score-panel-chords.mjs?v=221';
-import { mountEditTools } from './score-panel-tools.mjs?v=221';
-import { mountObjectsUi } from './score-objects-ui.mjs?v=221';
+import { mountEditTools } from './score-panel-tools.mjs?v=233';
+import { mountObjectsUi } from './score-objects-ui.mjs?v=233';
 import { scoreToXml } from './score-xml.mjs?v=221';
 import { gracePalette, graceKey } from './score-panel-grace.mjs?v=221';
 import { ornPalette, ornKey } from './score-panel-orn.mjs?v=221';
@@ -45,38 +48,48 @@ function groupPatch(patch, old) {
 }
 
 export function mountPanel(dlg) {
-  dlg.innerHTML = `<div class="se-bar"><h2 id="se-title">Score editor</h2>
-<button id="se-new">New</button><button id="se-open">Open score…</button><button id="se-midi-in">Import MIDI…</button><input id="se-file" type="file" hidden accept=".hmpscore,.mid,.midi,.kar,.nwc,.nwctxt,.mxl,.musicxml,.mscx,.mscz,.gp,.gp3,.gp4,.gp5,.gpx,.musx">
-<button id="se-save">Save score…</button><select id="se-export" aria-label="Export"><option value="">Export…</option><option value="mid">MIDI file (.mid)</option><option value="xml">MusicXML (.musicxml)</option><option value="mscz">MuseScore 4 (.mscz)</option><option value="mscx">MuseScore 4 (.mscx)</option><option value="doc">Export score… (PDF, pictures, audio)</option><option value="png">This page as PNG</option><option value="svg">This page as SVG</option></select>
-<button id="se-info" title="Title, composer and other details">Score info…</button><button id="se-dyn" title="How loud p, mf, f ... play">Dynamics…</button><button id="se-page" title="Paper, margins, fonts, parts">Page setup…</button><button id="se-mixer" title="Volume, pan and sound of each staff">Mixer…</button><button id="se-standBtn" title="Full-screen page view for playing from the screen">Music stand</button><button id="se-pianoBtn" title="Play notes in with a piano, MIDI keyboard, drums or guitar frets">Piano…</button><button id="se-inspBtn" class="on" title="Show or hide the side panel with the details of the selection">Details panel</button><button id="se-close">Close</button></div>
+  dlg.innerHTML = `<div class="se-top"><div class="se-bar"><h2 id="se-title">Score editor</h2>
+<button id="se-new" title="Start a blank score (Ctrl+Alt+N)">New</button><button id="se-open" title="Open a score or a MIDI file (Ctrl+O)">Open score…</button><button id="se-midi-in">Import MIDI…</button><input id="se-file" type="file" hidden accept=".hmpscore,.mid,.midi,.kar,.nwc,.nwctxt,.mxl,.musicxml,.mscx,.mscz,.gp,.gp3,.gp4,.gp5,.gpx,.musx">
+<button id="se-save" title="Save the score (Ctrl+S)">Save score…</button><select id="se-export" aria-label="Export" title="Export the score. Ctrl+E saves a MIDI file right away."><option value="">Export…</option><option value="mid">MIDI file (.mid)</option><option value="xml">MusicXML (.musicxml)</option><option value="mscz">MuseScore 4 (.mscz)</option><option value="mscx">MuseScore 4 (.mscx)</option><option value="doc">Export score… (PDF, pictures, audio)</option><option value="png">This page as PNG</option><option value="svg">This page as SVG</option></select>
+<button id="se-info" title="Title, composer and other details">Score info…</button><button id="se-dyn" title="How loud p, mf, f ... play">Dynamics…</button><button id="se-page" title="Paper, margins, fonts, parts">Page setup…</button><button id="se-mixer" title="Volume, pan and sound of each staff">Mixer…</button><button id="se-standBtn" title="Full-screen page view for playing from the screen">Music stand</button><button id="se-pianoBtn" title="Play notes in with a piano, MIDI keyboard, drums or guitar frets (Alt+P)">Piano…</button><button id="se-inspBtn" class="on" title="Show or hide the panel with the details of the selection (Alt+I)">Details panel</button><button id="se-close">Close</button></div>
 <div class="se-bar se-tools" role="toolbar" aria-label="Editing"><span class="se-grp" role="group" aria-label="Edit"><button id="se-undo" disabled title="Undo (Ctrl+Z)">↶ Undo</button><button id="se-redo" disabled title="Redo (Ctrl+Shift+Z or Ctrl+Y)">↷ Redo</button><button id="se-del" disabled title="Delete the selected objects (Delete)">Delete</button><button id="se-props" disabled title="Settings of the selected object (Menu key, Shift+F10, or right-click an object)">Object settings…</button></span>
 <span class="se-grp" role="group" aria-label="Play"><button id="se-play" title="Play from the cursor (Space)">▶ Play</button><button id="se-pause" disabled title="Pause">❚❚ Pause</button><button id="se-stop" title="Stop">■ Stop</button></span>
 <span class="se-grp" role="group" aria-label="Bars"><button id="se-bprev" title="Previous bar (Shift+Tab)" aria-label="Previous bar">◀ Bar</button><button id="se-bnext" title="Next bar (Tab)" aria-label="Next bar">Bar ▶</button></span>
 <span class="se-grp" role="group" aria-label="Note length and rest"><span class="se-dim">Length</span>${DUR.map(([d, n, k]) => `<button data-dur="${d}" title="${n} (key ${k})" aria-label="${n}">${ICO(d)}</button>`).join('')}
-<button id="se-dot" title="Dotted (key .)" aria-label="Dot">${ICO('dot', 10)}</button><button id="se-rest" title="Rest (key R)" aria-label="Rest">${ICO('rest', 20)}</button></span>
+<button id="se-dot" title="Dot: press again for a double dot (key .). Shift+1 to 7 give dotted lengths." aria-label="Dot">${ICO('dot', 10)}</button><button id="se-rest" title="Rest (key R)" aria-label="Rest">${ICO('rest', 20)}</button></span>
 <span class="se-grp" role="group" aria-label="Accidentals"><button id="se-sharp" title="Sharp (key +)" aria-label="Sharp">♯</button><button id="se-flat" title="Flat (key -)" aria-label="Flat">♭</button><button id="se-nat" title="Natural (key =)" aria-label="Natural">♮</button><span id="se-accs" role="group" aria-label="More accidentals: double, triple and quarter-tone signs" style="display:inline-flex;gap:2px"></span></span>
-<span class="se-grp" role="group" aria-label="Ties, tuplets, voice"><button id="se-tie" title="Tie (key T)">Tie</button><button id="se-slur" title="Slur (key S)">Slur</button>
+<span class="se-grp" role="group" aria-label="Ties, tuplets, voice"><button id="se-tie" title="Tie to the next note (key T)">Tie</button><button id="se-slur" title="Slur (key S)">Slur</button>
 <select id="se-tuplet" aria-label="Tuplet" title="Tuplet">${TUPLETS.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>
 <button id="se-over" title="Overwrite mode (Insert key): new notes replace the ones they land on">Overwrite</button>
 <label class="se-dim" title="Voice (Alt+1 to Alt+8)">Voice <select id="se-voice">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<option value="${i - 1}">${i}</option>`).join('')}</select></label>
-<label class="se-dim" title="A single click on the staff puts a note there"><input id="se-click" type="checkbox"> Click adds notes</label><label class="se-dim" title="Draw notes with a pen or finger; resting your palm is ignored"><input id="se-pen" type="checkbox"> Pen draws notes</label><button id="se-keys" type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">? Keys</button></span></div>
+<label class="se-dim" title="A single click on the staff puts a note there"><input id="se-click" type="checkbox"> Click adds notes</label><label class="se-dim" title="Draw notes with a pen or finger; resting your palm is ignored"><input id="se-pen" type="checkbox"> Pen draws notes</label><button id="se-keys" type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">? Keys</button></span>
+<span class="se-grp" role="group" aria-label="View"><button id="se-zoomout" title="Smaller score (Ctrl+-)" aria-label="Zoom out">−</button><span id="se-zoomlbl" class="se-dim" title="Size of the score on screen (Ctrl+wheel, Ctrl+= and Ctrl+- also zoom)">100%</span><button id="se-zoomin" title="Bigger score (Ctrl+=)" aria-label="Zoom in">+</button><button id="se-tabsBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="se-popup" title="More tools: marks, loudness and tempo, words, measure, staff … (Ctrl+K)">More tools ▾</button></span></div>
+<div class="se-bar" id="se-stv" role="toolbar" aria-label="Staves and hidden objects"></div></div>
 <style>#dlg-score-editor button.armed{background:#b8860b;color:#fff;box-shadow:inset 0 0 0 2px #ffd54a}</style><p class="se-dim" id="se-arm-hint" role="status" hidden style="margin:2px 8px;color:#ffd54a"></p>
-<div class="se-bar" id="se-stv" role="toolbar" aria-label="Staves and hidden objects"></div>
-<div class="se-bar se-tabs" role="tablist" aria-label="Palettes">${[['marks', 'Marks'], ['grace', 'Grace notes'], ['orn', 'Ornaments'], ['dyn', 'Loudness, tempo'], ['words', 'Words and symbols'], ['lines', 'Lines'], ['measure', 'Measure'], ['staff', 'Staff and voices'], ['controls', 'Controls'], ['edit', 'Quick edit'], ['tools', 'Edit tools']].map(([k, n]) => `<button role="tab" data-tab="${k}" aria-selected="false" aria-controls="se-pal">${n}</button>`).join('')}</div>
-<div class="se-bar se-pal" id="se-pal" hidden></div>
 <div class="se-main"><div class="se-wrap" id="se-wrap"><div class="se-band" id="se-band" hidden></div></div><input class="se-scroll" id="se-scroll" type="range" min="0" max="0" value="0" aria-label="Scroll through the score"><aside class="se-insp" id="se-insp" aria-label="Details of the selection"></aside></div>
 <div class="se-piano" id="se-piano" hidden></div>
 <div class="se-statusrow"><span class="se-mode" id="se-mode" title="What a click or a key does right now"></span><div class="se-status" id="se-status" role="status" aria-live="polite">Choose New to start a blank score, or Open score / Import MIDI to load one.</div><button type="button" id="se-cancel" hidden style="flex:none;margin:2px 6px">Cancel</button></div>
+<div class="se-popup" id="se-popup" hidden><div class="se-tabs" role="tablist" aria-label="Palettes">${[['marks', 'Marks'], ['grace', 'Grace notes'], ['orn', 'Ornaments'], ['dyn', 'Loudness, tempo'], ['words', 'Words and symbols'], ['lines', 'Lines'], ['measure', 'Measure'], ['staff', 'Staff and voices'], ['controls', 'Controls'], ['edit', 'Quick edit'], ['tools', 'Edit tools']].map(([k, n]) => `<button role="tab" data-tab="${k}" aria-selected="false" aria-controls="se-pal">${n}</button>`).join('')}</div><div class="se-bar se-pal" id="se-pal" hidden></div></div>
 <details class="se-help" id="se-help"><summary>Keyboard and mouse help</summary><div class="se-helpbody">
-<div><b>Enter notes</b><br>Click a staff to place the cursor, then type A–G (Shift+letter adds to a chord). 1–7 set the length (1 = 64th … 7 = whole), . dots it, R or 0 = rest. + / - = sharp / flat (press again for double and triple), = natural, * and / = quarter tones up and down. T tie, S slur, Insert switches overwrite, Alt+R repeats the last note, Alt+1 to 8 or Tab / Shift+Tab pick the voice.</div>
-<div><b>Move and select</b><br>Left / Right move the cursor, Up / Down move the selected notes (or the cursor to another staff), Ctrl+Up / Down shift an octave, Enter goes to the next measure, PageUp / PageDown scroll. Drag a box to select several notes, Ctrl+A selects the staff, Shift-drag moves notes by semitones. Mouse wheel zooms, Ctrl+wheel turns pages.</div>
-<div><b>Change</b><br>Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo, Ctrl+X / C / V cut, copy, paste, Delete or Backspace removes, H hides the selection (Shift+H hides and mutes), Ctrl+S saves, Space plays, Esc stops the current tool, drag or menu.</div>
-<div><b>Ornaments</b> (on the selected notes, Alt+Shift+letter)<br>T trill, M mordent, P upper mordent, N turn, I inverted turn, E tremolo strokes, A arpeggio, F fermata, B breath, C caesura.</div>
-<div><b>Grace notes</b><br>Alt+G grace-note entry (Alt+Shift+G appoggiatura, Ctrl+Shift+G after-grace), Ctrl+G turns the selection into grace notes.</div>
-<div><b>Edit tools</b><br>Ctrl+Alt+2 to 9 add a note a 2nd to 9th above (with Shift: below), Ctrl+Alt+M opens the measure settings, Ctrl+R puts hand-moved objects back.</div>
-<div><b>Object settings</b><br>Right-click an object, or press the Menu key or Shift+F10 on a selected object (long-press on a touch screen), for its settings, Cut, Copy, Paste, Delete and Hide.</div></div></details>`;
+<div><b>Everything works from the keyboard.</b> Press ? for the full list, grouped by task. Ctrl+K opens the tools popup (marks, loudness, words, measure, staff …).</div>
+<div><b>Enter notes</b><br>Type A–G (Shift+letter adds to a chord). 1–7 set the length (1 = 64th … 7 = whole), Shift+1–7 the dotted length, . dots it (twice = double dot), R or 0 = rest. ' and , (or Shift+PageUp / PageDown, or Up / Down when nothing is selected) change the octave of the next note. + / - = sharp / flat (the chip shows “next: ♯”), = natural, * and / = quarter tones. T ties the last note to the next one, S slur, Ctrl+3 triplet, Alt+1 to 8 voices, Alt+R repeats the last note.</div>
+<div><b>Move and select</b><br>Left / Right move the cursor, Tab / Shift+Tab or Ctrl+Left / Right change bar, Ctrl+G goes to a bar, Alt+Up / Down change staff. Shift+Left / Right select from the cursor, Ctrl+A the staff, Ctrl+Shift+A the bar. The note you just typed is selected: Up / Down move it a step, Shift+Up / Down an octave. Drag a box (it may start on a note) to select with the mouse.</div>
+<div><b>Change</b><br>Ctrl+Z undo, Ctrl+Y or Ctrl+Shift+Z redo, Ctrl+X / C / V cut, copy, paste (without a selection: the bar), Delete or Backspace removes, Ctrl+Insert / Ctrl+Delete add / remove a bar, Ctrl+Alt+D copies the bar, Ctrl+Shift+N adds a staff, Alt+T tempo, Alt+K key / time / clef, Alt+D loudness, Space plays, Ctrl+S saves, Ctrl+E exports MIDI.</div>
+<div><b>Ornaments, grace notes, intervals</b><br>Alt+Shift+T trill, M mordent, P upper mordent, N turn, I inverted turn, E tremolo, A arpeggio, F fermata, B breath, C caesura. Alt+G grace-note entry (Alt+Shift+G appoggiatura, Ctrl+Shift+G after-grace), Ctrl+Alt+G turns the selection into grace notes. Ctrl+Alt+2 to 9 add a 2nd to 9th above (with Shift: below), Ctrl+Alt+M measure settings, Ctrl+R puts hand-moved objects back.</div>
+<div><b>View</b><br>Ctrl+= / Ctrl+- / Ctrl+0 or Ctrl+wheel zoom, PageUp / PageDown or the wheel turn pages. Right-click an object, or press the Menu key / Shift+F10, for its settings.</div></div></details>`;
   const $ = id => dlg.querySelector('#' + id), wrap = $('se-wrap');
   const say = t => { $('se-status').textContent = t; };
+  let lastSig = '';
+  // default status line: where the cursor is and what is selected (shown again whenever the cursor or the selection moves)
+  function statusText() {
+    if (!ed || !ed.store.has(ed.cur.m)) return null; const c = ed.cur; let t = 'Bar ' + (c.m + 1) + ' of ' + ed.count;
+    try { const st = ed.state(c.m), b = ed.tickOf(c.m, c.s, c.v, c.i) / beatTicks(st.ts) + 1; t += ', beat ' + (Math.round(b * 100) / 100); } catch { /* not loaded yet */ }
+    if (ed.staves.length > 1) t += ' · Staff ' + (c.s + 1) + (ed.staves[c.s]?.name ? ' (' + ed.staves[c.s].name + ')' : '');
+    if (c.v) t += ' · Voice ' + (c.v + 1);
+    const n = ed.sel.size; t += n ? ' · ' + n + (n === 1 ? ' object' : ' objects') + ' selected' : ' · nothing selected';
+    return t;
+  }
+  function refreshStatus() { if (!ed) { lastSig = ''; return; } const sig = ed.cur.m + ':' + ed.cur.s + ':' + ed.cur.v + ':' + ed.cur.i + ':' + ed.sel.size + ':' + ed.count; if (sig === lastSig) return; lastSig = sig; const t = statusText(); if (t) say(t); }
   let ed = null, srcFile = null, count = 0, top = 0, sp = 8, view = { next: 0, prev: 0, last: 0 }, hits = { events: [], measures: [], systems: [] };
   let spacingRefresh = () => {}, hold = false, host = null, startTok = 0, inPageNote = false, playM = null, canvas = null, seq = 0, rseq = 0, pending = new Map(), fontOK = true, rafId = 0, title = 'score', ready = null, sentIds = new Set(), sentRev = -1, fresh = true, inspRaf = 0, piano = null, busy = Promise.resolve(), tab = '', lastPen = 0;
 
@@ -132,13 +145,14 @@ export function mountPanel(dlg) {
   });
   // ------------------------------------------------------------ model helpers
   async function setModel(sc, name, opts = {}) {
+    for (const m of sc.measures) migrateTempo(m);   // tempo marks live on staff 0 only (older scores kept a copy per staff)
     ed = new ScoreEditor({ hdr: sc.hdr, staves: sc.staves, measures: sc.measures }); hookEd(); srcFile = null; top = 0; title = name || 'score'; count = ed.count; fresh = true; sentIds = new Set(); sentRev = -1;
     $('se-title').textContent = 'Score editor — ' + (sc.hdr.title || title); say(opts.msg || 'Ready. Click on the staff and type notes.');
     await startView(); await pushChanges(); syncUi(); schedule(); canvas.focus();
   }
   // Closing the panel forgets the document completely, so the next open (a different file) starts from a clean state and the
   // old score can never be sent to the new view by a late onOpen.
-  function resetDoc() { ed = null; srcFile = null; count = 0; top = 0; title = 'score'; view = { next: 0, prev: 0, last: 0 }; hits = { events: [], measures: [], systems: [] }; fresh = true; sentIds = new Set(); sentRev = -1; playM = null; rseq++; $('se-title').textContent = 'Score editor'; try { syncUi(); } catch { /* panel is closing */ } }
+  function resetDoc() { lastSig = ''; ed = null; srcFile = null; count = 0; top = 0; title = 'score'; view = { next: 0, prev: 0, last: 0 }; hits = { events: [], measures: [], systems: [] }; fresh = true; sentIds = new Set(); sentRev = -1; playM = null; rseq++; $('se-title').textContent = 'Score editor'; try { syncUi(); } catch { /* panel is closing */ } }
   function hookEd() { ed.onChange = () => { syncUi(); schedule(); }; ed.onHairpin = ctl.askHairpin; ctl.attach(); }
   let opening = 0;
   async function openFile(file) { opening++; try { return await openFile1(file); } finally { opening--; } }
@@ -172,7 +186,7 @@ export function mountPanel(dlg) {
     catch (e) { say(ac.signal.aborted ? 'Import cancelled. Nothing was changed.' : e.empty ? 'That MIDI file has no notes to show.' : 'That MIDI file could not be turned into a score.'); }
     finally { cancelBtn.hidden = true; cancelBtn.onclick = null; }
   }
-  function newScore() { startView().then(() => setModel((() => { const s = emptyScore(); s.hdr.bars = 'manual'; return s; })(), 'Untitled', { msg: 'New score. Click a note length (Quarter, Eighth ...), then click the staff to place notes, or click the staff and type A to G. Bar lines are placed by you: open the Controls tab.' })); }
+  function newScore() { startView().then(() => setModel(emptyScore(), 'Untitled', { msg: 'New score. Type A to G to enter notes (1–7 set the length). Bar lines appear by themselves; a note that runs over a bar line is split and tied. Press ? for all keys.' })); }
   async function confirmClose() { if (ed?.dirty && !confirm('This score has changes that are not saved. Close it anyway?')) return false; return true; }
   // ------------------------------------------------------------ playback + export
   const readRange = (a, b) => call('range', { from: a, to: b }).then(r => r.measures);
@@ -218,7 +232,7 @@ export function mountPanel(dlg) {
   }
   async function doExport(kind) {
     if (!ed) { say('Open or create a score first.'); return; }
-    if (kind === 'doc') { try { await busy; await pushChanges(); const m = await import('./score-panel-export.mjs?v=223'); m.openExportDialog({ host: dlg, doc: { hdr: ed.hdr, staves: ed.staves, count, read: readRange, title }, say, prepare: async () => { await busy; await pushChanges(); } }); } catch (e) { console.warn('[score] export dialog', e); say('The export window could not open. Try again.'); } return; }
+    if (kind === 'doc') { try { await busy; await pushChanges(); const m = await import('./score-panel-export.mjs?v=233'); m.openExportDialog({ host: dlg, doc: { hdr: ed.hdr, staves: ed.staves, count, read: readRange, title }, say, prepare: async () => { await busy; await pushChanges(); } }); } catch (e) { console.warn('[score] export dialog', e); say('The export window could not open. Try again.'); } return; }
     try {
       await busy; await pushChanges(); const name = safeName(), a = count > MAX_EXPORT ? ed.cur.m : 0, b = Math.min(count, a + MAX_EXPORT), part = count > MAX_EXPORT;
       if (kind === 'mid') { download(await midiBlob(a, b), name + '.mid'); say(part ? 'The score is very long, so the MIDI file holds ' + (b - a) + ' measures from measure ' + (a + 1) + '.' : 'Saved the MIDI file.'); }
@@ -243,17 +257,24 @@ export function mountPanel(dlg) {
     for (const b of dlg.querySelectorAll('[data-dur]')) b.classList.toggle('on', +b.dataset.dur === ed.input.d); paintArm();
     $('se-dot').classList.toggle('on', !!ed.input.dt); $('se-rest').classList.toggle('on', !!ed.input.rest); $('se-over').classList.toggle('on', !!ed.input.overwrite); graceUp?.();
     $('se-sharp').classList.toggle('on', ed.input.alter === 1); $('se-flat').classList.toggle('on', ed.input.alter === -1); $('se-nat').classList.toggle('on', ed.input.alter === 0); accPal?.refresh();
-    $('se-voice').value = String(ed.cur.v); $('se-tuplet').value = ed.input.tp ? ed.input.tp.join(':') : '';
+    refreshStatus(); $('se-voice').value = String(ed.cur.v); $('se-tuplet').value = ed.input.tp ? ed.input.tp.join(':') : '';
     if (ed.store.has(ed.cur.m)) { try { const st = ed.state(ed.cur.m), m = ed.M(ed.cur.m); const set = (id, v) => { const el = dlg.querySelector('#' + id); if (el) el.value = v; }; set('se-key', String(st.ks)); set('se-time', st.ts[0] + '/' + st.ts[1]); set('se-tempo', st.tmp); set('se-clef', st.clefs[ed.cur.s]); set('se-prog', ed.staves[ed.cur.s]?.prog ?? 0); set('se-end', m.end ? String(m.end[0]) : ''); } catch { /* not loaded yet */ } }
     if (!inspRaf) inspRaf = requestAnimationFrame(() => { inspRaf = 0; if (!ed || $('se-insp').hidden) return; if ($('se-insp').contains(document.activeElement) && document.activeElement.tagName === 'TEXTAREA') return; try { renderInspector($('se-insp'), ed, inspApi); } catch (e) { if (!e.nres) console.warn('[score] inspector', e); } });
     piano?.refresh?.(); spacingRefresh(); stv?.refresh(); paintMode();
   }
   // always-visible chip beside the status line: what a click or a key does now
+  const ACC_SYM = { '-2': '𝄫', '-1': '♭', 0: '♮', 1: '♯', 2: '𝄪' };
+  const QA_SYM = { 4: '𝄪', 2: '♯', 0: '♮', '-2': '♭', '-4': '𝄫', 1: 'quarter-tone sharp', 3: 'three-quarter-tone sharp', '-1': 'quarter-tone flat', '-3': 'three-quarter-tone flat' };
+  const accLabel = () => { const i = ed.input; if (i.qa != null) return QA_SYM[i.qa] || QA_INFO[i.qa]?.name || 'quarter tone'; return i.alter != null ? ACC_SYM[i.alter] : null; };
   function paintMode() {
     const c = $('se-mode'); if (!c) return; if (!ed) { c.textContent = 'No score'; return; }
-    const bits = [armed ? 'Adding ' + (DUR_NAME[ed.input.d] || 'note') + (restMode ? ' rests' : ed.input.grace ? ' grace notes' : ' notes') : $('se-click').checked || $('se-pen').checked ? 'Click adds notes' : 'Select / type'];
-    bits.push('Length: ' + (ed.input.dt ? 'dotted ' : '') + (DUR_NAME[ed.input.d] || 'quarter'));
-    if (ed.input.overwrite) bits.push('Overwrite'); if (ed.input.grace && !armed) bits.push('Grace entry'); if (ed.cur.v) bits.push('Voice ' + (ed.cur.v + 1));
+    const i = ed.input, bits = [armed ? 'Adding ' + (DUR_NAME[i.d] || 'note') + (restMode ? ' rests' : i.grace ? ' grace notes' : ' notes') : $('se-click').checked || $('se-pen').checked ? 'Click adds notes' : 'Select / type'];
+    bits.push('Length: ' + (i.dt === 2 ? 'double-dotted ' : i.dt ? 'dotted ' : '') + (DUR_NAME[i.d] || 'quarter'));
+    if (i.oct != null) bits.push('Octave: ' + i.oct + ' (next note)');
+    const al = accLabel(); if (al) bits.push('next: ' + al);
+    if (i.tp) bits.push('Tuplet ' + i.tp.join(':'));
+    if (ed.tieState()) bits.push('Tied to next note');
+    if (i.overwrite) bits.push('Overwrite'); if (i.grace && !armed) bits.push('Grace entry'); if (ed.staves.length > 1) bits.push('Staff ' + (ed.cur.s + 1)); if (ed.cur.v) bits.push('Voice ' + (ed.cur.v + 1));
     c.textContent = bits.join(' · ');
   }
   const inspApi = {
@@ -261,8 +282,8 @@ export function mountPanel(dlg) {
     measureApply: (m, patch) => run(async () => { const p = { ...patch }; for (const k of ['ks', 'ts', 'tmp']) if (k in p) { const v = p[k]; delete p[k]; if (v !== undefined) await ed.setAttr(k, v, m); } if (Object.keys(p).length) ed.setMeasure(m, p); }),
   };
   // ------------------------------------------------------------ palettes
-  const btn = (label, fn, tip) => { const b = document.createElement('button'); b.textContent = label; if (tip) b.title = tip; b.onclick = () => { fn(); canvas?.focus(); }; return b; };
-  const sel2 = (label, opts, fn) => { const l = document.createElement('label'); l.className = 'se-dim'; l.append(label + ' '); const s = document.createElement('select'); for (const [v, n] of opts) { const o = document.createElement('option'); o.value = v; o.textContent = n; s.append(o); } s.onchange = () => { if (s.value !== '') fn(s.value); s.value = ''; canvas?.focus(); }; l.append(s); return l; };
+  const btn = (label, fn, tip) => { const b = document.createElement('button'); b.textContent = label; if (tip) b.title = tip; b.onclick = () => { fn(); closePopup(); }; return b; };
+  const sel2 = (label, opts, fn) => { const l = document.createElement('label'); l.className = 'se-dim'; l.append(label + ' '); const s = document.createElement('select'); for (const [v, n] of opts) { const o = document.createElement('option'); o.value = v; o.textContent = n; s.append(o); } let kb = false; s.onkeydown = e => { if (e.key === 'Enter' && s.value !== '') { e.preventDefault(); e.stopPropagation(); kb = false; const v = s.value; s.value = ''; fn(v); closePopup(); } else if (/^(Arrow|Home|End|Page)/.test(e.key) || e.key.length === 1) kb = true; }; s.onchange = () => { if (kb) { kb = false; return; } if (s.value !== '') fn(s.value); s.value = ''; closePopup(); }; l.append(s); return l; };   // keyboard: arrows only look at the choices, Enter applies one
   const needSel = () => { if (ed.sel.size) return true; say('Select some notes first: drag a box around them, or click one.'); return false; };
   async function ask(title, fields, values = {}) { const r = await openForm(dlg, { title, fields, values }); return r; }
   const ctl = mountControlsUi({ dlg, $, wrap, ed: () => ed, hits: () => hits, sp: () => sp, canvas: () => canvas, run, say, schedule: () => schedule(), fontUrl: FONT_URL, previewVel: v => globalThis.hmpMidiBridge?.previewNote(72, ed?.staves[ed.cur.s]?.prog || 0, 450, v, ed?.staves[ed.cur.s]?.ch) });
@@ -335,15 +356,32 @@ export function mountPanel(dlg) {
         sel2('Transpose by…', [[2, 'Up a tone'], [3, 'Up a minor third'], [5, 'Up a fourth'], [7, 'Up a fifth'], [-2, 'Down a tone'], [-3, 'Down a minor third'], [-5, 'Down a fourth'], [-7, 'Down a fifth']], v => { if (needSel()) run(() => ed.transpose(+v)); }));
       p.insertAdjacentHTML('beforeend', `<label class="se-dim">Lyric <input id="se-lyric" type="text" placeholder="words for selected notes" style="width:150px"></label><button id="se-lyric-set">Set</button><label class="se-dim" title="How big the score is drawn on screen (does not change printing)">Zoom <select id="se-zoom"><option value="6">Small</option><option value="8" selected>Normal</option><option value="10">Large</option><option value="13">Huge</option></select></label>`);
       $('se-lyric-set').onclick = () => run(() => { if (!ed.setLyric($('se-lyric').value)) say('Select some notes first, then type the words.'); });
-      $('se-zoom').onchange = e => { sp = +e.target.value; schedule(); };
+      $('se-zoom').onchange = e => { setSp(+e.target.value, ed ? ed.cur.m : null); }; syncZoom();
     },
   };
   editTools ||= mountEditTools({ dlg, getEd: () => ed, run, say, needSel });   // also binds the Ctrl+Alt+2..9 / Ctrl+Alt+M / Ctrl+R shortcuts
+  // The tool palettes live in a popup over the score (they used to push the staff area down): Ctrl+K or the "More tools" button opens it.
+  const popup = $('se-popup'), tabsBtn = $('se-tabsBtn');
+  function placePopup() { const d = dlg.getBoundingClientRect(), b = tabsBtn.getBoundingClientRect(); popup.style.top = Math.max(0, b.bottom - d.top + 2) + 'px'; }
+  function closePopup(focus = true) {
+    if (popup.hidden && !tab) return; tab = ''; for (const b of dlg.querySelectorAll('[data-tab]')) { b.classList.remove('on'); b.setAttribute('aria-selected', 'false'); }
+    const pal = $('se-pal'); pal.textContent = ''; pal.hidden = true; popup.hidden = true; tabsBtn.setAttribute('aria-expanded', 'false'); tabsBtn.classList.remove('on'); if (focus) canvas?.focus();
+  }
+  function openPopup() { if (!ed) return; popup.hidden = false; tabsBtn.setAttribute('aria-expanded', 'true'); tabsBtn.classList.add('on'); placePopup(); (dlg.querySelector('[data-tab].on') || dlg.querySelector('[data-tab]'))?.focus(); }
   function showTab(k) {
-    const pal = $('se-pal'); if (tab === k) k = ''; tab = k; for (const b of dlg.querySelectorAll('[data-tab]')) { b.classList.toggle('on', b.dataset.tab === k); b.setAttribute('aria-selected', String(b.dataset.tab === k)); }
-    pal.textContent = ''; pal.hidden = !k; if (!k) return; PALETTES[k](pal); syncUi();
+    const pal = $('se-pal'); if (tab === k || !k) { closePopup(!!k); return; } tab = k;
+    for (const b of dlg.querySelectorAll('[data-tab]')) { b.classList.toggle('on', b.dataset.tab === k); b.setAttribute('aria-selected', String(b.dataset.tab === k)); }
+    pal.textContent = ''; pal.hidden = false; popup.hidden = false; tabsBtn.setAttribute('aria-expanded', 'true'); tabsBtn.classList.add('on'); placePopup(); PALETTES[k](pal); syncUi();
+    const first = pal.querySelector('button, input, select, summary'); if (first && document.activeElement?.closest?.('.se-popup')) first.focus();
   }
   for (const b of dlg.querySelectorAll('[data-tab]')) b.onclick = () => showTab(b.dataset.tab);
+  tabsBtn.onclick = () => { if (!popup.hidden) closePopup(); else openPopup(); };
+  popup.addEventListener('keydown', e => {   // arrows move between the tool groups, Esc closes the popup
+    if (e.target.closest('dialog.se-dlg')) return;
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePopup(); return; }
+    if (e.target.closest('.se-tabs') && /^Arrow/.test(e.key)) { e.preventDefault(); e.stopPropagation(); const bs = [...dlg.querySelectorAll('[data-tab]')], i = bs.indexOf(e.target), d = /Right|Down/.test(e.key) ? 1 : -1; bs[(i + d + bs.length) % bs.length]?.focus(); }
+  });
+  document.addEventListener('pointerdown', e => { if (!popup.hidden && !popup.contains(e.target) && !tabsBtn.contains(e.target) && !e.target.closest?.('dialog.se-dlg')) closePopup(false); }, true);
   function bindMeasureControls() {
     const on = (id, f) => { const e = dlg.querySelector('#' + id); if (e) e.onchange = f; };
     on('se-key', e => run(() => ed.setAttr('ks', +e.target.value))); on('se-time', e => run(() => ed.setAttr('ts', e.target.value.split('/').map(Number))));
@@ -394,7 +432,7 @@ export function mountPanel(dlg) {
         tb.append(tr);
       });
     };
-    draw(); d.querySelector('button').onclick = () => { d.close(); d.remove(); }; d.addEventListener('close', () => d.remove()); d.addEventListener('keydown', e => e.stopPropagation()); dlg.append(d); d.showModal();
+    draw(); d.querySelector('button').onclick = () => { d.close(); d.remove(); }; d.addEventListener('close', () => d.remove()); d.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && e.target.tagName === 'SELECT') { e.preventDefault(); d.querySelector('button').click(); } }); dlg.append(d); d.showModal();
   }
   // ------------------------------------------------------------ input
   function preview(midi, vel = 90, ch, cents = 0) { const s = ed.staves[ed.cur.s]; globalThis.hmpMidiBridge?.previewNote(Math.max(0, Math.min(127, midi + (ch === 9 ? 0 : s.trans || 0))), s.prog || 0, 450, vel, ch, cents); }  // cents (6th argument): quarter-tone bend; a bridge that ignores it plays the nearest semitone
@@ -408,7 +446,7 @@ export function mountPanel(dlg) {
     if (keys.length) { ed.select(keys); say('Bar ' + (m + 1) + ' selected.'); }
   }
   function onKey(e) {
-    if (!ed) return; const k = e.key, ctrl = e.ctrlKey || e.metaKey;
+    if (!ed) return; if (keys.handle(e)) return; const k = e.key, ctrl = e.ctrlKey || e.metaKey;
     const done = () => { e.preventDefault(); e.stopPropagation(); };
     if ((ctrl || e.altKey) && graceKey(e, ed, run, say)) { done(); return; }
     if (e.altKey && e.shiftKey && ornKey(e, ed, run, say)) { done(); return; }
@@ -510,18 +548,21 @@ export function mountPanel(dlg) {
       try { const midi = ed.enterNote(STEPS[t.step], t.chord, t.oct); if (midi != null) preview(midi); } finally { ed.input.overwrite = ow; }
     });
   }
-  // Wheel over the score: plain = zoom (kept near the pointer), Ctrl = scroll. Pinch on a trackpad also zooms.
+  // Zoom: buttons, Ctrl+wheel, pinch and Ctrl+= / Ctrl+-. The cursor bar (or the bar under the pointer) stays in view.
+  const SP_MIN = 5, SP_MAX = 20;
+  function syncZoom() { const z = dlg.querySelector('#se-zoom'); if (z) { let b = z.options[0]; for (const o of z.options) if (Math.abs(+o.value - sp) < Math.abs(+b.value - sp)) b = o; z.value = b.value; } const l = $('se-zoomlbl'); if (l) l.textContent = Math.round(sp / 8 * 100) + '%'; }
+  function setSp(ns, anchor) { ns = Math.max(SP_MIN, Math.min(SP_MAX, ns)); if (Math.abs(ns - sp) < 1e-3) return; zoomAnchor = anchor ?? null; sp = ns; syncZoom(); schedule(); }
+  const zoomBy = f => { if (ed || srcFile) { setSp(sp * f, ed ? ed.cur.m : null); say('Zoom ' + Math.round(Math.max(SP_MIN, Math.min(SP_MAX, sp * f)) / 8 * 100) + '%.'); } };
+  const zoomReset = () => { if (ed || srcFile) { setSp(8, ed ? ed.cur.m : null); say('Zoom 100%.'); } };
+  // Wheel over the score turns pages; Ctrl+wheel (and a trackpad pinch) zooms, keeping the bar under the pointer in view.
   function onWheel(e) {
     e.preventDefault(); if (!ed && !srcFile) return;
     const px = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
-    if (e.ctrlKey && Number.isInteger(e.deltaY)) { wheelAcc += px; if (Math.abs(wheelAcc) >= 40) { const next = wheelAcc > 0 ? view.next : view.prev; wheelAcc = 0; if (next !== top) { top = next; schedule(); } } return; }
-    const f = e.ctrlKey ? Math.exp(-px * 0.01) : Math.pow(1.1, -Math.max(-3, Math.min(3, px / 100)));
-    const ns = Math.max(6, Math.min(13, sp * f)); if (Math.abs(ns - sp) < 1e-3) return;
+    if (!e.ctrlKey && !e.metaKey) { wheelAcc += px; if (Math.abs(wheelAcc) >= 40) { const next = wheelAcc > 0 ? view.next : view.prev; wheelAcc = 0; if (next !== top) { top = next; schedule(); } } return; }
+    const f = Math.exp(-Math.max(-300, Math.min(300, px)) * (Number.isInteger(e.deltaY) ? 0.003 : 0.01));
     const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
     const hm = hits.measures.find(h => x >= h.x0 && x < h.x1 && y >= h.staffs[0] - 3 * sp && y <= h.staffs[h.staffs.length - 1] + 7 * sp);
-    zoomAnchor = hm ? hm.m : null; sp = ns;
-    const z = dlg.querySelector('#se-zoom'); if (z) { let b = z.options[0]; for (const o of z.options) if (Math.abs(+o.value - sp) < Math.abs(+b.value - sp)) b = o; z.value = b.value; }
-    schedule();
+    setSp(sp * f, hm ? hm.m : null);
   }
   let drag = null;
   function bindCanvas() {
@@ -536,7 +577,7 @@ export function mountPanel(dlg) {
       const hitE = hits.events.find(h => x >= h.x - 4 && x <= h.x + h.w && y >= h.y0 && y <= h.y1);
       if (armed && e.button !== 0) return;
       drag = { id: e.pointerId, x0: x, y0: y, hit: hitE, mode: armed ? 'arm' : null, add: e.ctrlKey || e.shiftKey, steps: 0, type: e.pointerType };
-      if (armed) hover(e); else if (hitE && !ed.sel.has(hitE.key) && !drag.add) { ed.select([hitE.key]); }
+      if (armed) hover(e);   // a note that is not selected yet is selected when the button is released; dragging from it draws the selection box
       try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     });
     canvas.addEventListener('pointermove', e => {
@@ -573,6 +614,22 @@ export function mountPanel(dlg) {
     host.hidden = false; $('se-pianoBtn').classList.add('on'); if (piano) return;
     piano = mountPiano(host, { ed: () => ed, say, run, preview: (n, vel, ch) => globalThis.hmpMidiBridge?.previewNote(Math.max(0, Math.min(127, n)), ed?.staves[ed.cur.s]?.prog || 0, 450, vel, ch), hide: () => { host.hidden = true; $('se-pianoBtn').classList.remove('on'); } });
   }
+  // ------------------------------------------------------------ keyboard layer (score-panel-keys.mjs)
+  const togglePlay = () => { if (pb.state === 'playing') pb.stop(); else void play(); };
+  const keys = mountKeys({ dlg, ed: () => ed, run, say, openForm, clefs: CLEF_IDS.map(c => [c, clefName(c)]), zoomBy, zoomReset, barStep, toggleInsp: () => toggleInsp(), togglePiano: () => togglePiano(), togglePlay, newScore: () => newScore(), openFileDialog: () => $('se-open').click(), openPalette: () => { if (ed) openPopup(); }, exportMidi: () => void doExport('mid') });
+  // keys that must work wherever the focus is: Ctrl+Alt+N, Ctrl+O, Ctrl+K, Ctrl+E; and letters typed while a toolbar button has the focus go to the score
+  dlg.addEventListener('keydown', e => {
+    if (keys.globalKey(e)) return; if (e.defaultPrevented || !ed || !canvas || e.target === canvas) return;
+    const t = e.target; if (t.closest?.('dialog.se-dlg, .se-popup, .se-insp, .se-piano, .se-chords, [role=menu]')) return;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && t.type !== 'checkbox') return;
+    if (t.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter')) return;
+    if (e.key === 'Tab' || e.key === 'Escape' || e.key === '?' || /^F\d+$/.test(e.key) || e.key === 'Shift' || e.key === 'Control' || e.key === 'Alt' || e.key === 'Meta') return;
+    canvas.focus(); onKey(e);
+  });
+  // after a toolbar button or list was used the focus returns to the score, so letter keys keep entering notes
+  const refocus = () => setTimeout(() => { if (!ed || !canvas || !popup.hidden || dlg.querySelector('dialog.se-dlg[open]') || document.querySelector('dialog.hmp-shortcuts[open]')) return; const a = document.activeElement; if (a && a !== canvas && dlg.contains(a) && !a.closest('.se-insp, .se-piano, .se-popup, .se-chords, dialog') && (a.tagName === 'BUTTON' || a.tagName === 'SELECT' || a.tagName === 'SUMMARY' || (a.tagName === 'INPUT' && a.type === 'checkbox'))) canvas.focus(); }, 80);
+  $('se-popup').closest('dialog')?.addEventListener('click', e => { const b = e.target.closest?.('button'); if (b && !b.closest('dialog.se-dlg, .se-popup, .se-insp, .se-piano, .se-chords') && b.id !== 'se-tabsBtn' && b.id !== 'se-keys') refocus(); });
+  dlg.addEventListener('change', e => { if (e.target.closest?.('.se-top')) refocus(); });
   // ------------------------------------------------------------ buttons
   $('se-new').onclick = newScore; $('se-open').onclick = () => { $('se-file').accept = '.hmpscore,.nwc,.nwctxt,.mxl,.musicxml,.mscx,.mscz,.mid,.midi,.kar'; $('se-file').click(); }; $('se-midi-in').onclick = () => { $('se-file').accept = '.mid,.midi,.kar'; $('se-file').click(); };
   $('se-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) void openFile(f); };
@@ -581,18 +638,27 @@ export function mountPanel(dlg) {
   $('se-export').onchange = e => { const v = e.target.value; e.target.value = ''; if (v) void doExport(v); };
   stv = mountStaffTools({ dlg, getEd: () => ed, run, say, call, schedule, clefs: CLEF_IDS.map(c => [c, clefName(c)]), gm: GM });
   $('se-info').onclick = infoDialog; $('se-dyn').onclick = () => ctl.dynamicsDialog(); $('se-page').onclick = pageDialog; $('se-mixer').onclick = mixerDialog; $('se-pianoBtn').onclick = togglePiano;
-  $('se-inspBtn').onclick = () => { const a = $('se-insp'); a.hidden = !a.hidden; $('se-inspBtn').classList.toggle('on', !a.hidden); syncUi(); schedule(); };
+  function toggleInsp() { const a = $('se-insp'); a.hidden = !a.hidden; $('se-inspBtn').classList.toggle('on', !a.hidden); $('se-inspBtn').setAttribute('aria-pressed', String(!a.hidden)); syncUi(); schedule(); }
+  $('se-inspBtn').onclick = toggleInsp;
+  { const mq = globalThis.matchMedia?.('(max-width:640px)'); const fit = () => { if (!mq) return; const a = $('se-insp'); a.hidden = mq.matches; $('se-inspBtn').classList.toggle('on', !a.hidden); $('se-inspBtn').setAttribute('aria-pressed', String(!a.hidden)); }; let was = mq?.matches; fit(); const chg = () => { if (mq && mq.matches !== was) { was = mq.matches; fit(); } }; mq?.addEventListener?.('change', chg); window.addEventListener('resize', chg); }   // small screens: the details panel is a bottom sheet that starts closed
+  $('se-zoomin').onclick = () => zoomBy(1.15); $('se-zoomout').onclick = () => zoomBy(1 / 1.15);
   $('se-del').onclick = () => { run(() => ed.deleteSelection()); canvas?.focus(); }; $('se-props').onclick = () => objs.props();
   $('se-bprev').onclick = () => { if (ed) barStep(-1); canvas?.focus(); }; $('se-bnext').onclick = () => { if (ed) barStep(1); canvas?.focus(); };
   const SC = globalThis.HmpEditorShortcuts;
   const keySheet = SC?.attach({ dialog: dlg, title: 'Score editor', groups: [
-    { name: 'Enter notes', items: [['A–G', 'Note at the nearest octave'], ['Shift + A–G', 'Add to a chord'], ['1–7', 'Length: 1 = 64th, 4 = eighth, 5 = quarter, 6 = half, 7 = whole'], ['.', 'Dotted'], ['R / 0', 'Rest'], ['+ / - / =', 'Sharp / flat / natural'], ['T / S', 'Tie / slur'], ['Insert', 'Overwrite mode'], ['Alt + 1–8', 'Voice 1–8'], ['Alt + R', 'Repeat last note']] },
-    { name: 'Move and select', items: [['Left / Right', 'Cursor'], ['Up / Down', 'Previous / next staff (selection: one step)'], ['Shift + Up / Down', 'Selection one octave'], ['Ctrl + Up / Down', 'Selection one octave'], ['Tab / Shift + Tab', 'Next / previous bar'], ['Enter', 'Next bar'], ['PageUp / PageDown', 'Scroll'], ['Ctrl + A', 'Select all in staff']] },
-    { name: 'Edit', items: [['Delete / Backspace', 'Delete selection'], ['Ctrl + Z', 'Undo'], ['Ctrl + Shift + Z / Ctrl + Y', 'Redo'], ['Ctrl + C / X / V', 'Copy / cut / paste (no selection: copies the bar)'], ['H / Shift + H', 'Hide / hide and mute'], ['Esc', 'Stop a tool, clear selection']] },
-    { name: 'Play and file', items: [['Space', 'Play / stop'], ['Ctrl + S', 'Save score'], ['?', 'This list']] },
+    { name: 'Start, open and save', items: [['Ctrl + Alt + N', 'New score (automatic bar lines)'], ['Ctrl + O', 'Open a score or MIDI file'], ['Ctrl + S', 'Save score'], ['Ctrl + E', 'Export a MIDI file'], ['Ctrl + K', 'Tools popup (marks, words, measure, staff …): arrows choose, Enter opens, Esc closes'], ['?', 'This list'], ['Esc', 'Stop a tool or clear the selection; at the end it leaves the editor (asks if unsaved)']] },
+    { name: 'Enter notes', items: [['A–G', 'Note (nearest octave, or the octave you set)'], ['Shift + A–G', 'Add to the chord of the last note'], ["' / ,", 'Next note one octave higher / lower'], ['Shift + PageUp / PageDown', 'Same (octave of the next note, shown in the status chip)'], ['Up / Down', 'Nothing selected: octave of the next note. The note you just typed is selected, so Up / Down moves it a step'], ['Ctrl + Alt + 2–9', 'Add a 2nd … 9th above the selected notes (Shift: below)']] },
+    { name: 'Lengths, rests and ties', items: [['1–7', 'Length: 1 = 64th, 2 = 32nd, 3 = 16th, 4 = eighth, 5 = quarter, 6 = half, 7 = whole'], ['Shift + 1–7', 'Dotted length (shown in the chip, e.g. “dotted 16th”)'], ['.', 'Dot on / double dot / off'], ['R / 0', 'Rest of the current length'], ['T', 'Tie the last note to the next one (or the selected notes)'], ['S', 'Slur over the selection'], ['Ctrl + 2–7 / Alt + Shift + 2–7', 'Duplet, triplet, quadruplet, quintuplet, sextuplet, septuplet (same key again stops); Ctrl + 0 / Alt + Shift + 0 = no tuplet'], ['Insert', 'Overwrite mode']] },
+    { name: 'Accidentals', items: [['+ / -', 'Sharp / flat for the NEXT note (again: double). The chip shows “next: ♯”'], ['=', 'Natural'], ['* / /', 'Quarter tone up / down'], ['Alt + Shift + .  /  Alt + .  /  Alt + -', 'Accent / staccato / tenuto on the selection']] },
+    { name: 'Move and select', items: [['Left / Right', 'Cursor by one note'], ['Home / End', 'Start / end of the bar'], ['Tab / Shift + Tab', 'Next / previous bar'], ['Ctrl + Left / Right', 'Previous / next bar'], ['Ctrl + Home / End', 'First / last bar'], ['Ctrl + G', 'Go to bar number …'], ['Enter', 'Next bar'], ['Alt + Up / Down', 'Staff above / below'], ['Alt + 1–8', 'Voice 1–8'], ['Shift + Left / Right', 'Select from the cursor, note by note'], ['Ctrl + A / Ctrl + Shift + A', 'Select the staff / the bar']] },
+    { name: 'Change notes', items: [['Up / Down', 'Selected notes one step'], ['Shift + Up / Down  or  Ctrl + Up / Down', 'Selected notes one octave'], ['Ctrl + Shift + Up / Down', 'Selected notes one semitone'], ['Delete / Backspace', 'Delete (Backspace removes the note before the cursor)'], ['Ctrl + Z / Ctrl + Shift + Z / Ctrl + Y', 'Undo / redo'], ['Ctrl + X / C / V', 'Cut / copy / paste (nothing selected: copies the bar)'], ['Alt + R', 'Repeat the last note'], ['H / Shift + H', 'Hide / hide and mute']] },
+    { name: 'Bars, staves, key, tempo', items: [['Ctrl + Insert / Ctrl + Delete', 'Insert an empty bar after this one / delete this bar'], ['Ctrl + Alt + D', 'Copy this bar into a new bar after it'], ['Ctrl + Shift + N  or  Alt + Insert', 'Add a staff below (no dialog)'], ['Alt + Delete', 'Remove this staff'], ['Alt + T', 'Tempo from the cursor (type the number, Enter)'], ['Alt + K', 'Key, time signature, clef and tempo of this bar'], ['Ctrl + Alt + M', 'All settings of this bar']] },
+    { name: 'Loudness, grace notes, ornaments', items: [['Alt + D', 'Loudness (pp … ff, sfz), cresc., dim. or any word'], ['Alt + G / Alt + Shift + G / Ctrl + Shift + G', 'Grace-note entry: slashed / appoggiatura / after-grace'], ['Ctrl + Alt + G', 'Turn the selection into grace notes'], ['Alt + Shift + T M P N I E A F B C', 'Trill, mordent, upper mordent, turn, inverted turn, tremolo, arpeggio, fermata, breath, caesura']] },
+    { name: 'Play and view', items: [['Space', 'Play from the cursor / stop'], ['Ctrl + = / Ctrl + - / Ctrl + 0', 'Zoom in / out / 100% (Ctrl + wheel too)'], ['PageUp / PageDown', 'Scroll one page (the wheel too)'], ['Alt + I', 'Details panel on / off'], ['Alt + P', 'Piano / drum entry panel'], ['Menu key / Shift + F10', 'Settings of the selected object']] },
   ] });
   if (keySheet) $('se-keys').onclick = () => keySheet.open(); else $('se-keys').hidden = true;
   if (SC) for (const [id, k] of [['se-undo', 'Ctrl+Z'], ['se-redo', 'Ctrl+Shift+Z'], ['se-play', 'Space'], ['se-del', 'Delete'], ['se-tie', 'T'], ['se-slur', 'S'], ['se-rest', 'R'], ['se-dot', '.'], ['se-sharp', '+'], ['se-flat', '-'], ['se-nat', '=']]) SC.tip($(id), k);
+  { const pk = globalThis.document; pk.addEventListener('close', e => { if (e.target?.classList?.contains('hmp-shortcuts') && ed && dlg.open) canvas?.focus(); }, true); }   // the shortcut sheet hands the focus back to the score
   $('se-undo').onclick = () => { run(() => ed.undo()); canvas?.focus(); }; $('se-redo').onclick = () => { run(() => ed.redo()); canvas?.focus(); };
   for (const b of dlg.querySelectorAll('[data-dur]')) b.onclick = () => { const d = +b.dataset.dur; if (armed && ed?.input.d === d) disarm(); else { armed = true; paintArm(); } run(() => ed.setDuration(d)); canvas?.focus(); };
   $('se-dot').onclick = () => run(() => ed.toggleDot()); $('se-rest').onclick = () => { if (armed) { restMode = !restMode; paintArm(); canvas?.focus(); } else run(() => ed.enterRest()); };
@@ -608,7 +674,7 @@ export function mountPanel(dlg) {
   new ResizeObserver(() => schedule()).observe(wrap);
   // focus goes back to the score after any popup closes (keyboard users continue where they were)
   new MutationObserver(ms => { if (ms.some(m => [...m.removedNodes].some(n => n.classList?.contains('se-dlg'))) && !dlg.querySelector('dialog.se-dlg[open]')) canvas?.focus(); }).observe(dlg, { childList: true });
-  dlg.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (e.target.closest?.('[role=menu]')) return; /* the object menu closes itself */ e.stopPropagation(); if (drag && drag.mode !== 'arm') { try { canvas.releasePointerCapture(drag.id); } catch { /* ignore */ } drag = null; band().hidden = true; say('Drag cancelled, nothing changed.'); return; } if (ctl.cancelDrag()) return; if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return; if (ctl.tool()) { ctl.disarm(); say('Tool stopped.'); return; } if (armed) disarm(); else if (ed?.sel.size) ed.select([]); else if (e.target.closest?.('dialog') === dlg) void globalThis.hmpTools?.close('score-editor'); /* nothing left to cancel: Esc leaves the editor (asks first when there are unsaved changes) */ }, true);
+  dlg.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (e.target.closest?.('[role=menu]')) return; if (!popup.hidden && !e.target.closest?.('dialog.se-dlg')) { e.stopPropagation(); closePopup(); return; } /* the object menu closes itself */ e.stopPropagation(); if (drag && drag.mode !== 'arm') { try { canvas.releasePointerCapture(drag.id); } catch { /* ignore */ } drag = null; band().hidden = true; say('Drag cancelled, nothing changed.'); return; } if (ctl.cancelDrag()) return; if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return; if (ctl.tool()) { ctl.disarm(); say('Tool stopped.'); return; } if (armed) disarm(); else if (ed?.sel.size) ed.select([]); else if (e.target.closest?.('dialog') === dlg) void globalThis.hmpTools?.close('score-editor'); /* nothing left to cancel: Esc leaves the editor (asks first when there are unsaved changes) */ }, true);
   dlg.addEventListener('cancel', e => { if (ed?.dirty) { e.preventDefault(); void confirmClose().then(ok => { if (ok) globalThis.hmpTools.close('score-editor'); }); } });
   window.addEventListener('beforeunload', e => { if (ed?.dirty && dlg.open) { e.preventDefault(); e.returnValue = ''; } });
   // ------------------------------------------------------------ music stand (full-screen performance view, score-stand.mjs)
@@ -616,18 +682,18 @@ export function mountPanel(dlg) {
   async function openStandFromPanel() {
     if (standApi) return;
     try {
-      const { openStand } = await import('./score-stand.mjs?v=223');
+      const { openStand } = await import('./score-stand.mjs?v=233');
       const items = []; if (ed) { await pushChanges(); items.push({ name: title + '.hmpscore', file: srcFile || null, size: srcFile ? srcFile.size : 0, overlay: ed.store.describe(new Set()) }); }
       standApi = await openStand({ items, onClose: () => { standApi = null; if (host?.mode === 'page') { host.claim(); void api.onOpen(); } } });
     } catch (e) { console.warn('[score] stand', e); say('The music stand could not be opened. Try again.'); }
   }
   // ------------------------------------------------------------ lifecycle
   const api = {
-    openFile, saveScore, confirmClose, state: () => ({ ed, count, top, readOnly: false, fontOK }), ed: () => ed, importMidi,
-    async onOpen() { hold = true; objs.attach(); try { await startView(); if (opening) { /* a file is being opened right now: it sets everything up itself */ } else if (srcFile && ed) { await call('openFile', { file: srcFile }); fresh = false; sentIds = new Set(); sentRev = -1; await pushChanges(); } else if (ed) { fresh = true; sentIds = new Set(); sentRev = -1; await pushChanges(); } else say('Choose Open score, New or Import MIDI to begin.'); } finally { hold = false; } schedule(); syncUi(); },
+    focus() { if (canvas) canvas.focus(); else $('se-new').focus(); }, openFile, saveScore, confirmClose, state: () => ({ ed, count, top, readOnly: false, fontOK }), ed: () => ed, importMidi,
+    async onOpen() { hold = true; objs.attach(); try { await startView(); if (opening) { /* a file is being opened right now: it sets everything up itself */ } else if (srcFile && ed) { await call('openFile', { file: srcFile }); fresh = false; sentIds = new Set(); sentRev = -1; await pushChanges(); } else if (ed) { fresh = true; sentIds = new Set(); sentRev = -1; await pushChanges(); } else say('Choose New (Ctrl+Alt+N), Open score (Ctrl+O) or Import MIDI to begin.'); } finally { hold = false; } schedule(); syncUi(); if (ed) canvas?.focus(); else $('se-new').focus(); },
     onClose() { objs.dispose(); pb.stop(); globalThis.hmpMidiBridge?.release?.(); standApi?.close(); stopView(); resetDoc(); },
     _test: { call, midiBlob, doc: () => ed, windowMeasures: (a, b) => readRange(a, b), render, view: () => view, setTop: t => { top = t; }, hits: () => hits, run, showTab, openStaff: staffDialog, openPage: pageDialog },
   };
-  syncUi(); showTab('');
+  syncUi();
   return api;
 }

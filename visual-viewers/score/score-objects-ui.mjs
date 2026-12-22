@@ -1,6 +1,6 @@
 // Right-click menu, object chooser and settings popups of the score editor (DOM part; the logic is in score-objects.mjs). MIT.
 // Mouse right-click, long press on touch, Menu key / Shift+F10, Enter (or the Properties button) on the selected object.
-import { openForm, CLEF_IDS, clefName } from './score-dialogs.mjs?v=221';
+import { openForm, CLEF_IDS, clefName } from './score-dialogs.mjs?v=233';
 import { BARS } from './score-model.mjs?v=221';
 import { keyQ } from './score-controls.mjs?v=221';
 import { pickObjects, objSpec, CTL_KINDS, visLevel, setVisible, canHide, eventLabel } from './score-objects.mjs?v=221';

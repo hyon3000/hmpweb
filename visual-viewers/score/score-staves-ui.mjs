@@ -28,7 +28,7 @@ export function mountStaffTools(ctx) {
     const body = el('div', { className: 'se-dlg-body' }); d.append(body); build(body);
     const b = el('div', { className: 'se-bar' }), o = el('button', { textContent: okText }), c = el('button', { textContent: 'Cancel' }); if (okText) b.append(o); b.append(c); d.append(b);
     const close = () => { d.close(); d.remove(); };
-    o.onclick = () => { if (onOk() !== false) close(); }; c.onclick = close; d.addEventListener('cancel', e => { e.preventDefault(); close(); }); d.addEventListener('keydown', e => e.stopPropagation());
+    o.onclick = () => { if (onOk() !== false) close(); }; c.onclick = close; d.addEventListener('cancel', e => { e.preventDefault(); close(); }); d.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && okText && /^(INPUT|SELECT)$/.test(e.target.tagName) && e.target.type !== 'checkbox') { e.preventDefault(); o.click(); } });
     dlg.append(d); d.showModal(); return d;
   }
   const field = (label, input) => el('label', { className: 'se-dim', style: 'display:block;margin:6px 0' }, label + ' ', input);

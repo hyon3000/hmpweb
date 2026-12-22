@@ -143,7 +143,7 @@ export const marksMixin = {
     }
     // marks (text kinds, tempo, chord ...)
     for (const it of marks) {
-      const e = it.e, x = posX(it.t) + (e.x ? e.x * sp : 0), yo = e.y ? -e.y * sp : 0;
+      const e = it.e, x = posX(e.t === 'tempo' && e.at != null ? e.at : it.t) + (e.x ? e.x * sp : 0), yo = e.y ? -e.y * sp : 0;
       if (C.opts?.hits) { const below = e.pos === 'b' || (e.k === 'x' && e.dyn && !e.txt) || e.t === 'dyn', w = Math.max(3, 1.5 + 0.7 * String(e.txt ?? e.dyn ?? e.v ?? e.t ?? '').length) * sp; (C.opts.hits.marks ||= []).push({ m: m.m, s, v: it.v, i: it.i, x: x - 0.3 * sp, w, y0: below ? bottom + 1.2 * sp + yo : top - 3.4 * sp + yo, y1: below ? bottom + 4.8 * sp + yo : top - 0.4 * sp + yo, key: m.m + ':' + s + ':' + it.v + ':' + it.i, t: it.t }); }
       if (e.k === 'x') {
         if (e.dyn && !e.txt) { this.drawDyn(g, x, below0 + yo, e.dyn); continue; }
@@ -160,6 +160,7 @@ export const marksMixin = {
         }
         case 'dyn': this.drawDyn(g, x, (e.pos === 'a' ? top - 2.2 * sp : below0) + yo, e.v || '', 0.8); break;
         case 'tempo': {
+          if (s !== C.firstVis) break;   // a tempo belongs to the whole score: drawn once, above the top staff
           const y = top - 3.2 * sp - (s === C.firstVis && P.m.end ? 1.8 * sp : 0);
           const txt = [e.txt, e.var && e.var !== 'fermata-delay' ? (e.var === 'a-tempo' ? 'a tempo' : e.var === 'rit' ? 'rit.' : e.var === 'accel' ? 'accel.' : e.var) : null].filter(Boolean).join(' ');
           if (e.vis === 0 && !txt) break;

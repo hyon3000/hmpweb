@@ -1,4 +1,5 @@
 // Windowed access to a .hmpscore file: a sparse index (one offset per 64 measures) keeps memory flat for any file size.
+import { migrateTempo } from './score-tempo.mjs?v=233';
 import { BLOCK, parseLine, lineOf, resolveStates, newStreamState, streamStateAt, normalizeStream, cloneJSON, newUpgrader } from './score-model.mjs?v=221';
 import { applyFx, startsOf, locate, kfPos } from './score-store.mjs?v=221';
 import { remapMeasure } from './score-staves.mjs?v=221';
@@ -34,7 +35,7 @@ export class FileSource {
     const a = this.offs[b], e = b + 1 < this.offs.length ? this.offs[b + 1] : this.file.size;
     const txt = td.decode(new Uint8Array(await this.file.slice(a, e).arrayBuffer()));
     const out = [];
-    for (const ln of txt.split('\n')) { const o = parseLine(ln); if (o && o.m != null) { this.up(o); if (!o.v) o.v = this.staves.map(() => [[]]); out.push(o); } }
+    for (const ln of txt.split('\n')) { const o = parseLine(ln); if (o && o.m != null) { this.up(o); if (!o.v) o.v = this.staves.map(() => [[]]); migrateTempo(o); out.push(o); } }
     this.cache.set(b, out); while (this.cache.size > 6) this.cache.delete(this.cache.keys().next().value);
     return out;
   }
@@ -46,7 +47,7 @@ export class FileSource {
         const take = Math.min(n, e - a), txt = td.decode(new Uint8Array(await this.file.slice(a, a + take).arrayBuffer())), nl = txt.indexOf('\n');
         if (nl >= 0 || a + take >= e) { o = parseLine(nl >= 0 ? txt.slice(0, nl) : txt); break; } n *= 4;
       }
-      if (o) { this.up(o); if (!o.v) o.v = this.staves.map(() => [[]]); out.push(o); }
+      if (o) { this.up(o); if (!o.v) o.v = this.staves.map(() => [[]]); migrateTempo(o); out.push(o); }
     }
     return out;
   }

@@ -1,7 +1,7 @@
 // "Export score…" dialog: page-accurate PDF / PNG / SVG and audio (WAV, MP3, OGG). Loaded only when the dialog is opened. MIT.
 // Everything long runs page by page (or chunk by chunk) with a progress bar and a Cancel button; failures turn into friendly sentences.
-import { exportScore, countPages, PAPER_CHOICES, defaultExportOptions } from './score-export-pages.mjs?v=222';
-import { exportAudio, RATES } from './score-export-audio.mjs?v=223';
+import { exportScore, countPages, PAPER_CHOICES, defaultExportOptions } from './score-export-pages.mjs?v=233';
+import { exportAudio, RATES } from './score-export-audio.mjs?v=233';
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const row = (label, input, help) => { const l = el('label', { className: 'se-row' }, el('span', { textContent: label }), input); if (help) l.append(el('small', { textContent: help })); return l; };
@@ -71,7 +71,7 @@ export function openExportDialog(ctx) {
   }
   go.onclick = () => void start(); midiBtn.onclick = () => { if (midiBlob) download(midiBlob, midiName); };
   const close = () => { ac?.abort(); d.close(); d.remove(); };
-  cancel.onclick = () => { if (ac) ac.abort(); else close(); }; d.addEventListener('cancel', e => { e.preventDefault(); if (ac) ac.abort(); else close(); }); d.addEventListener('keydown', e => e.stopPropagation());
+  cancel.onclick = () => { if (ac) ac.abort(); else close(); }; d.addEventListener('cancel', e => { e.preventDefault(); if (ac) ac.abort(); else close(); }); d.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && /^(INPUT|SELECT)$/.test(e.target.tagName) && e.target.type !== 'checkbox' && e.target.type !== 'button') { e.preventDefault(); go.click(); } });
   for (const e of [fmt, size, orient, cw, ch, scale, staff, parts, pages, ...Object.values(mg), ...stv.map(s => s[0])]) e.addEventListener('change', refresh);
   ctx.host.append(d); d.showModal(); refresh(); return d;
 }

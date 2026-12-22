@@ -34,6 +34,12 @@
 #dlg-score-editor .se-warn{color:#fb7;margin:2px 0}
 #dlg-score-editor .se-tabs button.on{background:#2f5fb8}
 #dlg-score-editor .se-pal{background:#20242b;max-height:130px;overflow:auto}
+#dlg-score-editor .se-top{flex:none}
+#dlg-score-editor .se-popup{position:absolute;left:8px;right:8px;top:90px;z-index:60;background:#20242b;border:1px solid #778;border-radius:6px;box-shadow:0 8px 28px rgba(0,0,0,.6);max-height:min(62%,560px);overflow:auto}
+#dlg-score-editor .se-popup .se-tabs{display:flex;flex-wrap:wrap;gap:5px;padding:6px 8px;background:#262a31;position:sticky;top:0;z-index:1}
+#dlg-score-editor .se-popup .se-pal{max-height:none;overflow:visible}
+#dlg-score-editor #se-zoomlbl{min-width:3.2em;text-align:center}
+#dlg-score-editor .se-main{position:relative}
 #dlg-score-editor .se-pal details{display:inline-block;margin-right:6px;vertical-align:top}
 #dlg-score-editor .se-pal summary{cursor:pointer;color:#9bd}
 #dlg-score-editor .se-form{display:grid;grid-template-columns:1fr;gap:4px}
@@ -64,19 +70,26 @@
 #dlg-score-editor button:focus-visible,#dlg-score-editor select:focus-visible,#dlg-score-editor input:focus-visible,#dlg-score-editor textarea:focus-visible,#dlg-score-editor summary:focus-visible,#dlg-score-editor [tabindex]:focus-visible{outline:2px solid #8cf;outline-offset:1px}
 #dlg-score-editor canvas:focus-visible{outline:none;box-shadow:inset 0 0 0 3px #8cf}
 @media (max-width:640px){
+#dlg-score-editor .se-top{display:flex;flex-wrap:nowrap;align-items:center;overflow-x:auto;scrollbar-width:thin;gap:4px;padding:3px 6px;background:#262a31}
+#dlg-score-editor .se-top>.se-bar{display:contents}
+#dlg-score-editor .se-top .se-bar>*,#dlg-score-editor .se-top>*{flex:none}
+#dlg-score-editor .se-top .se-bar h2{display:none}
 #dlg-score-editor .se-bar{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin;gap:4px;padding:3px 6px}
 #dlg-score-editor .se-bar>*{flex:none}
 #dlg-score-editor .se-bar h2{font-size:14px;margin-right:6px}
 #dlg-score-editor button{min-height:34px;padding:4px 10px}
-#dlg-score-editor .se-main{flex-direction:column;min-height:150px}
+#dlg-score-editor .se-main{flex-direction:column;min-height:150px;position:relative}
 #dlg-score-editor .se-main>.se-wrap{min-height:140px}
-#dlg-score-editor .se-insp{width:auto;max-height:34%;border-left:0;border-top:1px solid #555}
-#dlg-score-editor .se-scroll{writing-mode:horizontal-tb;width:auto;height:24px;margin:2px 6px;order:2}
+#dlg-score-editor .se-insp{position:absolute;left:0;right:0;bottom:0;width:auto;max-height:46%;border:0;border-top:2px solid #58f;border-radius:10px 10px 0 0;box-shadow:0 -8px 18px rgba(0,0,0,.55);z-index:5}
+#dlg-score-editor .se-scroll{display:none}
+#dlg-score-editor .se-statusrow{flex-wrap:wrap}
+#dlg-score-editor .se-mode{white-space:normal;margin:2px 6px;align-self:flex-start}
+#dlg-score-editor .se-popup{left:4px;right:4px;max-height:64%}
 #dlg-score-editor .se-bar.se-pal{flex-wrap:wrap;overflow-x:hidden;overflow-y:auto;max-height:110px!important}
 #dlg-score-editor .se-bar.se-pal>*{flex:0 1 auto}
 #dlg-score-editor #se-help{display:none}
 #dlg-score-editor .se-chords{max-height:64px;overflow:auto}
-#dlg-score-editor .se-status{max-height:3.4em;overflow:auto}
+#dlg-score-editor .se-status{flex:1 1 100%;max-height:none;overflow:visible}
 #dlg-score-editor .se-piano{max-height:150px}
 #dlg-score-editor dialog.se-dlg{width:96vw;padding:8px 10px}
 #dlg-score-editor .se-row{grid-template-columns:1fr}
@@ -91,10 +104,11 @@
   dlg.innerHTML = '<div class="se-bar"><h2 id="se-title">Score editor</h2><span class="tool-stub se-dim">Loading the score editor…</span></div>';
   document.body.appendChild(dlg);
   let api = null, loading = null;
-  const load = () => loading ||= (globalThis.HmpEditorShortcuts ? Promise.resolve() : new Promise(r => { const t = setTimeout(r, 1500), el = document.querySelector('script[src^="hmp-editor-shortcuts.js"]'); el ? (el.addEventListener('load', () => { clearTimeout(t); r(); }), el.addEventListener('error', () => r())) : r(); })).then(() => import('./visual-viewers/score/score-panel.mjs?v=230')).then(m => (api = m.mountPanel(dlg)), e => { console.error('[score] panel failed', e); dlg.querySelector('.tool-stub').textContent = 'The score editor could not be loaded. Please reload the page.'; return null; });
+  const load = () => loading ||= (globalThis.HmpEditorShortcuts ? Promise.resolve() : new Promise(r => { const t = setTimeout(r, 1500), el = document.querySelector('script[src^="hmp-editor-shortcuts.js"]'); el ? (el.addEventListener('load', () => { clearTimeout(t); r(); }), el.addEventListener('error', () => r())) : r(); })).then(() => import('./visual-viewers/score/score-panel.mjs?v=233')).then(m => (api = m.mountPanel(dlg)), e => { console.error('[score] panel failed', e); dlg.querySelector('.tool-stub').textContent = 'The score editor could not be loaded. Please reload the page.'; return null; });
   globalThis.hmpScoreReady = new Promise(res => { globalThis.hmpScoreResolve = res; });
-  const openStand = async (items, opt) => { const { openStand: o } = await import('./visual-viewers/score/score-stand.mjs?v=223'); return o({ items: items || [], ...opt }); };
+  const openStand = async (items, opt) => { const { openStand: o } = await import('./visual-viewers/score/score-stand.mjs?v=233'); return o({ items: items || [], ...opt }); };
   document.getElementById('tool-score-stand')?.addEventListener('click', () => { for (const m of document.querySelectorAll('.menu')) m.open = false; openStand().catch(() => alert('The music stand could not be opened. Try again.')); });
   globalThis.hmpScoreEdit = { stand: openStand, isOpen: () => dlg.open && !!api, saveAs: () => api?.saveScore(), openFile: async f => { hmpTools.open('score-editor'); const a = await load(); return a?.openFile(f); }, state: () => api?.state, test: () => api?._test };
+  document.addEventListener('keydown', e => { if (e.ctrlKey && e.altKey && !e.shiftKey && !e.metaKey && (e.key === 'e' || e.key === 'E')) { e.preventDefault(); if (dlg.open && api) api.focus(); else globalThis.hmpTools?.open('score-editor'); } });   // Ctrl+Alt+E opens the score editor from anywhere (keyboard only: no menu needed)
   globalThis.hmpTools?.register('score-editor', { open() { load().then(a => { a && globalThis.hmpScoreResolve?.(a); a?.onOpen(); }); }, close() { api?.onClose(); }, beforeClose: () => api ? api.confirmClose() : true });
 })();

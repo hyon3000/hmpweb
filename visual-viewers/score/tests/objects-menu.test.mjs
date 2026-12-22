@@ -32,6 +32,7 @@ const ons = (sc, o = {}) => parseMidi(D.scoreToMidi(sc.staves, sc.measures, { hd
   ok(OE.expLabel(2).includes('quarter') && OE.expLabel(-1).includes('breve'), 'friendly labels');
   const b = OE.beatsToDur('3/2'); ok(b.d === 4 && b.dt === 1, 'beats 3/2 = dotted quarter'); ok(OE.beatsToDur('1').d === 4, '1 beat'); ok(OE.beatsToDur('8').d === 0.5, '8 beats = breve'); throws(() => OE.beatsToDur('5/3'), 'unwritable beats');
   const sc = mk([[n('C4', 4), n('D4', 4), n('E4', 4), n('F4', 4)]]), ed = edOf(sc);
+  ed.hdr.nosplit = 1;   // the old rule (a note that is too long moves whole to the next bar) is the 'do not split' option now
   ed.setStemProps([0, 0, 0, 0], { n: -1 }); ok(ed.eventAt([0, 0, 0, 0]).d === 0.5, 'breve set');
   ok(M.evTicks(ed.eventAt([0, 0, 0, 0])) === 8 * M.TPQ, 'breve = 8 quarter notes of ticks');
   ok(ed.count === 2 && ed.M(0).v[0][0].length === 1, 'automatic bars: overflow moved to the next measure (existing rule)');

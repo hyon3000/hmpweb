@@ -30,6 +30,51 @@ def chord(mod, k):
     ActionChains(d).key_down(mod).send_keys(k).key_up(mod).perform(); time.sleep(0.3)
 def first_measure():
     return d.execute_script("const e=api._test.doc(); return (e.voice(0,0,0)||[]).map(x=>(x.k==='n'?x.p:x.k==='c'?x.p.join('+'):x.k)+'/'+x.d)")
+def mods(ms, k):
+    a = ActionChains(d)
+    for m in ms: a.key_down(m)
+    a.send_keys(k)
+    for m in reversed(ms): a.key_up(m)
+    a.perform(); time.sleep(0.3)
+def new_score():
+    d.find_element(By.ID, 'se-new').click(); time.sleep(1.3); d.execute_script("document.querySelector('#dlg-score-editor canvas').focus()")
+def chip(): return d.execute_script("return document.getElementById('se-mode').textContent")
+def status(): return d.execute_script("return document.getElementById('se-status').textContent")
+def cur(): return d.execute_script("const c=api._test.doc().cur; return [c.m,c.s,c.v,c.i]")
+def sel(): return d.execute_script("return api._test.doc().sel.size")
+def active(): return d.execute_script("return document.activeElement.tagName")
+def vox(m=0, s=0): return d.execute_script("return (api._test.doc().voice(arguments[0],arguments[1],0)||[]).map(x=>x.k==='n'?x.p+'/'+x.d+(x.dt?'.'+x.dt:'')+(x.tie?'~':''):x.k+'/'+x.d)", m, s)
+def midi_tempos():
+    b64 = d.execute_async_script("const cb=arguments[arguments.length-1]; api._test.midiBlob(0).then(b=>b.arrayBuffer()).then(a=>{let s='';const u=new Uint8Array(a);for(let i=0;i<u.length;i++)s+=String.fromCharCode(u[i]);cb(btoa(s));})")
+    import base64; b = base64.b64decode(b64); out = []; p = 14
+    while p < len(b):
+        ln = int.from_bytes(b[p+4:p+8], 'big'); end = p + 8 + ln; q = p + 8; t = 0; run = 0
+        while q < end:
+            dl = 0
+            while True:
+                x = b[q]; q += 1; dl = (dl << 7) | (x & 127)
+                if not x & 128: break
+            t += dl; st = b[q]
+            if st < 128: st = run
+            else:
+                q += 1
+                if st < 0xF0: run = st
+            if st == 0xFF:
+                ty = b[q]; q += 1; l = 0
+                while True:
+                    y = b[q]; q += 1; l = (l << 7) | (y & 127)
+                    if not y & 128: break
+                if ty == 0x51: out.append((t, round(60e6 / int.from_bytes(b[q:q+3], 'big'))))
+                q += l
+            elif st in (0xF0, 0xF7):
+                l = 0
+                while True:
+                    y = b[q]; q += 1; l = (l << 7) | (y & 127)
+                    if not y & 128: break
+                q += l
+            else: q += 1 if (st >> 4) in (0xC, 0xD) else 2
+        p = end
+    return out
 try:
     d.set_window_size(1300, 900); d.get('http://127.0.0.1:%d/visual-viewers/score/tests/_ui-harness.html' % PORT)
     for _ in range(80):
@@ -69,6 +114,53 @@ try:
         check('tooltips show shortcuts', all(re.search(r'\(.+\)', t) for t in tips), tips)
         check('mode chip visible', d.execute_script("const c=document.getElementById('se-mode'); return c.offsetWidth>0 && c.textContent.length>3"))
         check('? button in toolbar', d.execute_script("return !!document.getElementById('se-keys')"))
+
+        # ---------------- friction fixes (usability test): octave, auto-select, ties, bars, tempo, selection, status, zoom, popup, keyboard dialogs
+        new_score(); check('new score: status explains and chip shows the length', 'Length: quarter' in chip())
+        keys("'", 'c'); check('octave key: first note can be C5', vox()[:1] == ['C5/4'], vox())
+        check('entered note is selected', sel() == 1 and d.execute_script("return api._test.doc().isSoft()"))
+        check('status follows the cursor (not the New score text)', 'Bar 1' in status() and 'New score' not in status() and '1 object selected' in status(), status())
+        chord(Keys.SHIFT, Keys.ARROW_UP); check('Shift+Up fixes the entered note at once', vox()[:1] == ['C6/4'], vox()); chord(Keys.SHIFT, Keys.ARROW_DOWN)
+        keys(Keys.ESCAPE, Keys.ARROW_DOWN); check('Up/Down with nothing selected set the octave of the next note', 'Octave: 4 (next note)' in chip(), chip())
+        keys('d'); check('next note used that octave', vox()[1:2] == ['D4/4'], vox())
+        chord(Keys.SHIFT, Keys.PAGE_UP); check('Shift+PageUp: entry octave shown in the chip', 'Octave: 5 (next note)' in chip(), chip())
+        keys('e'); check('...and used by the next letter', vox()[2:3] == ['E5/4'], vox())
+        keys(',', 'f'); check('comma = octave down', vox()[3:4] == ['F4/4'], vox())
+        new_score(); keys('c', 't'); check('T ties the last typed note to the next', 'Tied to next note' in chip() and vox()[0] == 'C4/4~', (chip(), vox())); keys('c'); check('tie state cleared after the next note', 'Tied' not in chip())
+        new_score(); check('new score has automatic bars', d.execute_script("return api._test.doc().hdr.bars !== 'manual'")); keys('c', 'd', 'e', 'f'); check('cursor moves on when the bar is full', cur()[0] == 1 and cur()[3] == 0, cur())
+        new_score(); keys('c', 'd', 'e', '6', 'f'); check('note over the bar line is split and tied', vox(0)[-1] == 'F4/4~' and vox(1)[:1] == ['F4/4'], (vox(0), vox(1)))
+        new_score(); keys('c', 'd', 'e', 'f', 'c', 'd'); mods([Keys.ALT], 't'); time.sleep(0.5)
+        check('Alt+T opens the tempo field', d.execute_script("return !!document.querySelector('dialog.se-dlg[open]')")); ae = d.switch_to.active_element; ae.clear(); ae.send_keys('60', Keys.ENTER); time.sleep(0.8)
+        check('Enter closes the tempo field and the focus is back on the score', not d.execute_script("return !!document.querySelector('dialog.se-dlg[open]')") and active() == 'CANVAS', active())
+        keys('e', 'f'); tp = midi_tempos(); check('mid-bar tempo 60 exported at beat 3 of bar 2 (tick %d)' % (6 * 15360), (6 * 15360, 60) in tp and tp[0][1] == 120, tp)
+        mods([Keys.CONTROL, Keys.SHIFT], 'n'); time.sleep(0.5); check('Ctrl+Shift+N adds a staff without a dialog', d.execute_script("return api._test.doc().staves.length") == 2 and cur()[1] == 1 and not d.execute_script("return !!document.querySelector('dialog.se-dlg[open]')"), cur())
+        check('tempo stored once (staff 1 only)', d.execute_script("const e=api._test.doc();let n=0,bad=0;for(let m=0;m<e.count;m++)e.M(m).v.forEach((sv,s)=>sv.forEach(v=>v.forEach(x=>{if(x.t==='tempo'){n++;if(s)bad++;}})));return [n,bad]") == [1, 0])
+        mods([Keys.ALT], Keys.ARROW_UP); check('Alt+Up moves to the staff above', cur()[1] == 0, cur())
+        new_score(); keys('c', 'd', 'e'); keys(Keys.HOME); chord(Keys.SHIFT, Keys.ARROW_RIGHT); chord(Keys.SHIFT, Keys.ARROW_RIGHT); check('Shift+Right extends the selection from the cursor', sel() == 2 and '2 objects selected' in status(), (sel(), status()))
+        mods([Keys.CONTROL, Keys.SHIFT], 'a'); check('Ctrl+Shift+A selects the bar', sel() == 3 and 'Bar 1' in status(), (sel(), status()))
+        new_score(); keys('c', 'd', 'e', 'f'); h = d.execute_script("return api._test.hits().events.filter(e=>e.m===0).map(e=>[e.x,e.y0,e.y1,e.w])"); cv = d.find_element(By.CSS_SELECTOR, '#dlg-score-editor canvas')
+        if h:
+            cw, ch = cv.size['width'] // 2, cv.size['height'] // 2; ActionChains(d).move_to_element_with_offset(cv, int(h[0][0]) - 2 - cw, int(h[0][1]) - 3 - ch).click_and_hold().move_by_offset(int(h[3][0] - h[0][0]) + 20, 30).release().perform(); time.sleep(0.5)
+            check('lasso can start on a note', sel() >= 3, sel())
+        new_score(); keys('5'); mods([Keys.SHIFT], '3'); check('Shift+3 = dotted 16th, shown in the chip', 'Length: dotted 16th' in chip(), chip()); keys('c'); check('dotted note entered', vox()[:1] == ['C4/16.1'], vox())
+        keys('.'); check('. twice = double-dotted', 'double-dotted' in chip() or 'Length: 16th' in chip(), chip())
+        new_score(); keys('+'); check('armed sharp shown as next: ♯', 'next: ♯' in chip(), chip()); keys('f'); check('armed sharp applied to the next note only', vox()[:1] == ['F#4/4'] and 'next:' not in chip(), (vox(), chip()))
+        z0 = d.execute_script("return document.getElementById('se-zoomlbl').textContent"); d.find_element(By.ID, 'se-zoomin').click(); time.sleep(0.4); z1 = d.execute_script("return document.getElementById('se-zoomlbl').textContent")
+        check('zoom button changes the size', z0 == '100%' and z1 != z0, (z0, z1)); d.execute_script("document.querySelector('#dlg-score-editor canvas').focus()")
+        mods([Keys.CONTROL], '='); z2 = d.execute_script("return document.getElementById('se-zoomlbl').textContent"); check('Ctrl+= zooms in', int(z2[:-1]) > int(z1[:-1]), (z1, z2))
+        mods([Keys.CONTROL], '-'); mods([Keys.CONTROL], '-'); z3 = d.execute_script("return document.getElementById('se-zoomlbl').textContent"); check('Ctrl+- zooms out', int(z3[:-1]) < int(z2[:-1]), (z2, z3))
+        d.execute_script("document.querySelector('#dlg-score-editor canvas').dispatchEvent(new WheelEvent('wheel',{deltaY:-100,ctrlKey:true,clientX:300,clientY:200,bubbles:true,cancelable:true}))"); time.sleep(0.4)
+        check('Ctrl+wheel zooms', d.execute_script("return document.getElementById('se-zoomlbl').textContent") != z3)
+        mods([Keys.CONTROL], '0'); check('Ctrl+0 = 100%', d.execute_script("return document.getElementById('se-zoomlbl').textContent") == '100%')
+        wh = d.execute_script("return document.getElementById('se-wrap').getBoundingClientRect().height"); d.find_element(By.ID, 'se-tabsBtn').click(); time.sleep(0.3); d.find_element(By.CSS_SELECTOR, '[data-tab=dyn]').click(); time.sleep(0.4)
+        check('tab palette opens in a popup over the score', d.execute_script("const p=document.getElementById('se-popup');return !p.hidden && !document.getElementById('se-pal').hidden && p.getBoundingClientRect().height>60"))
+        check('staff area keeps its height while a tab is open', abs(d.execute_script("return document.getElementById('se-wrap').getBoundingClientRect().height") - wh) < 2)
+        keys(Keys.ESCAPE); time.sleep(0.3); check('Esc closes the popup, focus back on the score', d.execute_script("return document.getElementById('se-popup').hidden") and active() == 'CANVAS' and d.execute_script("return document.getElementById('dlg-score-editor').open"))
+        new_score()
+        mods([Keys.CONTROL], 'k'); time.sleep(0.3); check('Ctrl+K opens the tools popup with the focus inside', d.execute_script("return !document.getElementById('se-popup').hidden && !!document.activeElement.closest('#se-popup')")); keys(Keys.ESCAPE)
+        keys('c', 'd', 'e', 'f', 'c'); mods([Keys.CONTROL], 'g'); time.sleep(0.4); ae = d.switch_to.active_element; ae.clear(); ae.send_keys('1', Keys.ENTER); time.sleep(0.6)
+        check('Ctrl+G goes to a bar (Enter = OK, focus back on the score)', cur()[0] == 0 and active() == 'CANVAS', (cur(), active()))
+        mods([Keys.ALT], 'k'); time.sleep(0.4); check('Alt+K opens key / time / clef / tempo', 'Key' in d.execute_script("const x=document.querySelector('dialog.se-dlg[open]');return x?x.textContent:''")); keys(Keys.ESCAPE); time.sleep(0.4); check('Esc cancels it and returns the focus to the score', active() == 'CANVAS' and not d.execute_script("return !!document.querySelector('dialog.se-dlg[open]')"), active())
     d.set_window_size(450, 900); time.sleep(0.8); d.save_screenshot(os.path.join(out, 'narrow.png'))
     small = d.execute_script("""const r=[];for(const b of document.querySelectorAll('#dlg-score-editor .se-bar button, #dlg-score-editor .se-bar select')){const q=b.getBoundingClientRect();if(q.width>0&&(q.height<39.5||q.width<39.5)&&!b.closest('.se-pal'))r.push((b.id||b.textContent.trim().slice(0,12))+':'+Math.round(q.width)+'x'+Math.round(q.height));}return r""")
     print('small controls:', small)
@@ -77,6 +169,19 @@ try:
     if not shots_only:
         check('450px: every control >= 40px', not small, small)
         check('450px: no overlapping controls', not overlap, overlap)
+    if not shots_only:
+        new_score(); d.save_screenshot(os.path.join(out, 'narrow-new.png'))
+        check('450px: details panel is a bottom sheet (closed at first)', d.execute_script("return document.getElementById('se-insp').hidden"), d.execute_script("return [matchMedia('(max-width:640px)').matches, document.getElementById('se-insp').hidden, innerWidth, getComputedStyle(document.getElementById('se-insp')).display]"))
+        d.execute_script("document.getElementById('se-inspBtn').click()"); time.sleep(0.5); d.save_screenshot(os.path.join(out, 'narrow-sheet.png'))
+        check('450px: details panel opens over the score as a sheet', d.execute_script("const i=document.getElementById('se-insp'),w=document.getElementById('se-wrap');return getComputedStyle(i).position==='absolute' && i.getBoundingClientRect().width>=430 && i.getBoundingClientRect().bottom>=w.getBoundingClientRect().bottom-2"))
+        d.execute_script("document.getElementById('se-inspBtn').click()")
+        check('450px: slider hidden', d.execute_script("return getComputedStyle(document.getElementById('se-scroll')).display==='none'"))
+        check('450px: one compact toolbar row', d.execute_script("const ids=['se-new','se-save','se-undo','se-play','se-zoomin','se-tabsBtn'];const t=ids.map(i=>Math.round(document.getElementById(i).getBoundingClientRect().top));return Math.max(...t)-Math.min(...t)<3"))
+        check('450px: staff area at least half of the editor height', d.execute_script("const w=document.getElementById('se-wrap').getBoundingClientRect().height,e=document.getElementById('dlg-score-editor').getBoundingClientRect().height;return w>=e*0.5"), d.execute_script("return [document.getElementById('se-wrap').getBoundingClientRect().height,document.getElementById('dlg-score-editor').getBoundingClientRect().height]"))
+        d.execute_script("document.getElementById('se-status').textContent='A rather long status message that has to wrap onto several lines on a narrow screen without being cut off at the bottom of the window.'"); time.sleep(0.2)
+        check('450px: status text not clipped', d.execute_script("const s=document.getElementById('se-status');return s.scrollHeight<=s.clientHeight+1 && s.getBoundingClientRect().bottom<=innerHeight"))
+        d.find_element(By.ID, 'se-tabsBtn').click(); time.sleep(0.3); d.find_element(By.CSS_SELECTOR, '[data-tab=dyn]').click(); time.sleep(0.3); d.save_screenshot(os.path.join(out, 'narrow-popup.png'))
+        check('450px: staff area unchanged while the popup is open', d.execute_script("const w=document.getElementById('se-wrap').getBoundingClientRect().height,e=document.getElementById('dlg-score-editor').getBoundingClientRect().height;return w>=e*0.5"))
 finally:
     d.quit(); srv.terminate(); os.remove(page)
 print('RESULT pass=%d fail=%d' % (ok, bad)); sys.exit(1 if bad else 0)

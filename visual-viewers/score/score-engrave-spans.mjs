@@ -2,7 +2,7 @@
 // pedal, gliss, tremolo, bracket, volta, slurx, lyricx). Spanners are resolved once per block from events and the keyframe `sp` list. MIT.
 import { KINDS, WHOLE } from './score-model.mjs?v=221';
 import { GL } from './score-glyphs.mjs?v=221';
-import { wave } from './score-engrave-marks.mjs?v=221';
+import { wave } from './score-engrave-marks.mjs?v=233';
 
 export const spansMixin = {
   // Resolve every spanner of a block. preps = prepared measures of the block (index k). Returns [{kind, st, e, a:{k,t}, z:{k,t}|null, contL, contR}].

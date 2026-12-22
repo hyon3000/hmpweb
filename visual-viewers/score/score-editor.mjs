@@ -9,6 +9,7 @@ import { installCtlEdit } from './score-editor-ctl.mjs?v=221';
 import { installObjEdit } from './score-editor-obj.mjs?v=221';
 import { installGraceEdit } from './score-editor-grace.mjs?v=221';
 import { installOrnEdit } from './score-editor-orn.mjs?v=221';
+import { installEntry } from './score-editor-entry.mjs?v=233';
 import { semisOf, centsOf, pitchWith, needsQa } from './score-accidentals.mjs?v=221';
 
 export const MAX_EDIT_MEASURES = Infinity;       // kept for older callers: there is no size limit any more
@@ -27,7 +28,7 @@ export class ScoreEditor {
   constructor(src) {
     this.store = src && src.pieces && src.describe ? src : new ScoreStore(src ? { hdr: src.hdr, staves: src.staves, measures: src.measures } : (() => { const s = emptyScore(); return { hdr: s.hdr, staves: s.staves, measures: s.measures }; })());
     this.cur = { m: 0, s: 0, v: 0, i: 0 }; this.sel = new Set();
-    this.input = { d: 4, dt: 0, rest: false, alter: null, overwrite: false, tp: null };
+    this.input = { d: 4, dt: 0, rest: false, alter: null, overwrite: false, tp: null, oct: null, advance: true };
     this.clip = []; this.undoS = []; this.redoS = []; this.bytes = 0; this.dirty = false; this.onChange = null; this._tx = null; this.lastErr = null;
   }
   get sc() { return { hdr: this.store.hdr, staves: this.store.staves, measures: this.store.measures }; }
@@ -65,13 +66,13 @@ export class ScoreEditor {
     const tx = this._tx = this._begin(o.meta, o.bfx);
     try { for (const i of touch || []) this.touch(i); fn(); this._renum(tx); this._syncMt(tx); }
     catch (e) { this._tx = null; this._undoOps(tx); this.cur = tx.cur; if (tx.meta) this._restoreMeta(tx.meta); if (tx.bfx) this._restoreBfx(tx.bfx); throw e; }
-    this._tx = null; this._commit(tx); this._fire();
+    this._tx = null; this._commit(tx); this._runPost(); this._fire();
   }
   async editAsync(touch, fn, o = {}) {
     const tx = this._tx = this._begin(o.meta, o.bfx);
     try { for (const i of touch || []) this.touch(i); await fn(); this._renum(tx); this._syncMt(tx); }
     catch (e) { this._tx = null; this._undoOps(tx); this.cur = tx.cur; if (tx.meta) this._restoreMeta(tx.meta); if (tx.bfx) this._restoreBfx(tx.bfx); throw e; }
-    this._tx = null; this._commit(tx); this._fire();
+    this._tx = null; this._commit(tx); this._runPost(); this._fire();
   }
   // bars inserted / removed / pasted: the keyframes' measure-number shift (nadj) is stale -> refresh it (not for streamed huge files: their save re-derives nadj)
   _renum(tx) { if (!this.store.huge && tx.ops.some(o => o.ins !== o.del.length)) refreshNumbering(this); }
@@ -136,23 +137,27 @@ export class ScoreEditor {
       v.splice(c.i, 0, e);
       if (got > need) { let pos = this.tickOf(c.m, c.s, c.v, c.i) + need; const beat = beatTicks(this.state(c.m).ts); const rests = splitLength(got - need, pos, beat).map(r => ({ k: 'r', d: r.d, ...(r.dt ? { dt: r.dt } : {}) })); v.splice(c.i + 1, 0, ...rests); }
     } else v.splice(c.i, 0, e);
-    c.i++; this._reflow(c);
+    c.i++; this._reflow(c); this._ent = { m: c.m, s: c.s, v: c.v, i: c.i - 1 }; this._autoAdvance(c);
   }
   tickOf(m, s, v, i) { let t = 0; const vv = this.M(m).v[s]?.[v] || []; for (let k = 0; k < Math.min(i, vv.length); k++) t += evTicks(vv[k]); return t; }
   enterPitch(ps, addToChord = false, qa = null) {
-    const c = this.cur, m0 = c.m; let midi = midiOf(parsePitch(ps));
+    const c = this.cur; let midi = midiOf(parsePitch(ps));
     this.lastMt = qa === null ? null : { semi: semisOf(qa) - parsePitch(ps).alter, cents: centsOf(qa) };   // for the key-press preview (pitch bend)
+    if (addToChord && c.i === 0 && c.m > 0 && this.store.has(c.m - 1)) { const pv = this.M(c.m - 1).v[c.s]?.[c.v] || []; if (pv.length && isNote(pv[pv.length - 1])) { c.m--; c.i = pv.length; } }   // the bar just filled up: the chord note goes on the last note of the previous bar
+    const m0 = c.m;
     this.edit([m0, Math.min(this.count - 1, m0 + 1)], () => {
-      const v = this.voice(), staff = this.staves[c.s];
+      this._ent = null; const v = this.voice(), staff = this.staves[c.s];
       if (addToChord && c.i > 0 && isNote(v[c.i - 1])) {
         this._addHead(v[c.i - 1], ps, qa === null ? 2 * parsePitch(ps).alter : qa);   // keeps heads sorted, per-head data aligned, quarter-tone stem rule
+        this._ent = { m: c.m, s: c.s, v: c.v, i: c.i - 1 }; this._autoAdvance(c);
       } else { void staff; this._put(this._newEvent({ k: 'n', p: ps, ...(qa !== null && needsQa(qa) ? { qa } : {}) })); }
+      this._entered();
     });
-    this.input.alter = null; this.input.qa = null; return midi;
+    this.input.alter = null; this.input.qa = null; this.input.oct = null; return midi;
   }
   enterNote(letter, addToChord = false, octOverride = null) {
     const step = STEPS.indexOf(letter.toUpperCase()); if (step < 0) return null;
-    const c = this.cur, st = this.state(c.m), inKey = keyAlters(st.ks)[step], alter = this.input.alter ?? inKey, oct = octOverride ?? this.nearestOctave(step);
+    const c = this.cur, st = this.state(c.m), inKey = keyAlters(st.ks)[step], alter = this.input.alter ?? inKey, oct = octOverride ?? this.input.oct ?? this.nearestOctave(step);
     const qa = this.input.qa ?? null;   // exact quarter-tone alteration chosen in the accidental palette (null = key signature / semitone input)
     if (qa !== null) { const r = this.enterPitch(pitchWith(step, oct, qa), addToChord, qa); return r; }
     return this.enterPitch(pitchOf(step, alter, oct), addToChord);
@@ -183,7 +188,7 @@ export class ScoreEditor {
     this.edit([this.cur.m], () => { const e = this.voice()[this.cur.i - 1]; if (e?.k === 'n') { e.fret = fret; e.str = str; } else if (e?.k === 'c') { const q = e.p.indexOf(ps); e.nd ||= e.p.map(() => ({})); while (e.nd.length < e.p.length) e.nd.push({}); if (q >= 0) Object.assign(e.nd[q], { fret, str }); } });
     return n;
   }
-  enterRest() { this.edit([this.cur.m, Math.min(this.count - 1, this.cur.m + 1)], () => this._put(this._newEvent({ k: 'r' }))); }
+  enterRest() { this.edit([this.cur.m, Math.min(this.count - 1, this.cur.m + 1)], () => { this._ent = null; this._put(this._newEvent({ k: 'r' })); this._entered(); }); }
   // hands-free helpers
   tieLast() { const c = this.cur; if (c.i <= 0) return false; this.edit([c.m], () => { const e = this.voice()[c.i - 1]; if (isNote(e)) { if (e.tie) delete e.tie; else e.tie = 1; } }); return true; }
   repeatLast() { const c = this.cur; if (c.i <= 0) return false; const prev = this.voice()[c.i - 1]; if (!hasDur(prev)) return false; this.edit([c.m, Math.min(this.count - 1, c.m + 1)], () => { const e = cloneJSON(prev); delete e.tie; delete e.sl; delete e.ly; this._put(e); }); return true; }
@@ -201,7 +206,13 @@ export class ScoreEditor {
     let m = c.m;
     for (let guard = 0; guard < 50; guard++) {
       if (m >= this.count) return; const ms = this.touch(m); const cap = this._cap(m), v = ms.v[c.s]?.[c.v]; if (!v) return;
-      let t = 0, cut = -1; for (let i = 0; i < v.length; i++) { t += evTicks(v[i]); if (t > cap && cut < 0 && !(i === 0)) cut = i; }
+      let t = 0, cut = -1; for (let i = 0; i < v.length; i++) {
+        const t0 = t; t += evTicks(v[i]);
+        if (t > cap && cut < 0) {
+          if (t0 < cap && !ms.pick) { const sp = this._splitAt(v, i, cap - t0, beatTicks(this.state(m).ts)); if (sp) { v.splice(i, 1, ...sp.parts); if (c.m === m && c.i > i) c.i += sp.parts.length - 1; cut = i + sp.nA; break; } }   // a note over the bar line: split at the line, tie the parts
+          if (i !== 0) cut = i;
+        }
+      }
       if (cut < 0 || ms.pick) return;
       const moved = v.splice(cut);
       if (m + 1 >= this.count) this.splice(this.count, 0, [newMeasure(m + 1, this.staves.length)]);
@@ -222,7 +233,7 @@ export class ScoreEditor {
   _ms(refs) { return [...new Set(refs.map(r => r[0]))]; }
   deleteSelection() {
     const refs = this._refs();
-    if (!refs.length) { const c = this.cur; if (c.i > 0) this.edit([c.m], () => { this.voice().splice(c.i - 1, 1); c.i--; }); return; }
+    if (!refs.length) { const c = this.cur; if (c.i > 0) this.edit([c.m], () => { this.voice().splice(c.i - 1, 1); c.i--; }); else if (c.m > 0 && this.store.has(c.m - 1) && (this.M(c.m - 1).v[c.s]?.[c.v] || []).length) this.edit([c.m - 1], () => { c.m--; const v = this.voice(); v.pop(); c.i = v.length; }); return; }   // at the start of a bar: take back the last event of the previous bar
     this.edit(this._ms(refs), () => { for (const [m, s, v, i] of refs.slice().reverse()) this.M(m).v[s][v].splice(i, 1); const f = refs[0]; this.cur = { m: f[0], s: f[1], v: f[2], i: Math.min(f[3], this.M(f[0]).v[f[1]][f[2]].length) }; });
   }
   _forSel(fn) { const refs = this._refs(); if (!refs.length) return false; const keys = [...this.sel]; this.edit(this._ms(refs), () => { for (const [m, s, v, i] of refs) { const e = this.M(m).v[s][v][i]; if (e) fn(e, [m, s, v, i]); } }); for (const k of keys) this.sel.add(k); this._fire(); return true; }
@@ -395,3 +406,4 @@ installCtlEdit(ScoreEditor);
 installObjEdit(ScoreEditor);
 installGraceEdit(ScoreEditor);
 installOrnEdit(ScoreEditor);
+installEntry(ScoreEditor);

@@ -277,7 +277,7 @@ export class MidiExporter {
       case 'sysex': { const hex = String(e.hex || '').replace(/[^0-9a-fA-F]/g, ''); const b = []; for (let k = 0; k + 1 < hex.length; k += 2) b.push(parseInt(hex.substr(k, 2), 16)); if (b.length) { if (b[0] !== 0xF0) b.unshift(0xF0); const body = b.slice(1); if (body[body.length - 1] !== 0xF7) body.push(0xF7); emit(ps, PRIO.ctl, [0xF0, ...vlq(body.length), ...body]); } break; }
       case 'swing': if (e.r) S.swing = e.r; break;
       case 'tempo': {
-        if (s === 0 || true) { if (e.bpm > 0) { const entry = { t: ps, bpm: e.bpm }; if (e.to > 0 && e.len > 0) { for (const st of tempoSteps(e)) tl.push({ t: ps + st.t, bpm: st.bpm }); } else if (e.len > 0 && /rit|accel/.test(e.var || '')) { const from = tl[tl.length - 1].bpm, n = Math.min(4096, Math.max(1, Math.ceil(e.len / (240 * K)))); for (let k = 1; k <= n; k++) tl.push({ t: ps + Math.round(e.len * k / n), bpm: from + (e.bpm - from) * k / n }); } else tl.push(entry); } }
+        if (e.bpm > 0) { const tp = Math.max(0, Math.min(len, e.at != null ? e.at : ps)), entry = { t: tp, bpm: e.bpm }; if (e.to > 0 && e.len > 0) { for (const st of tempoSteps(e)) tl.push({ t: tp + st.t, bpm: st.bpm }); } else if (e.len > 0 && /rit|accel/.test(e.var || '')) { const from = tl[tl.length - 1].bpm, n = Math.min(4096, Math.max(1, Math.ceil(e.len / (240 * K)))); for (let k = 1; k <= n; k++) tl.push({ t: tp + Math.round(e.len * k / n), bpm: from + (e.bpm - from) * k / n }); } else tl.push(entry); }   // every tempo mark of every staff is exported at its exact time
         break;
       }
       case 'fermata': { const nx = voice.slice(i + 1).find(x => x.k !== 'o' && x.k !== 'x' && !x.gr); if (nx) ferm.push({ t0: ps, t1: ps + evTicks(nx), f: e.hold || this.opts.fermataFactor || 2 }); break; }
@@ -316,6 +316,7 @@ export class MidiExporter {
   }
   emitTempo(T, tl, ferm, len, idx) {
     const cond = this.cond;
+    tl = tl.map((x, k) => [x, k]).sort((a, b) => a[0].t - b[0].t || a[1] - b[1]).map(x => x[0]);   // marks of different staves arrive in staff order, not in time order
     const pts = new Set(tl.map(x => x.t)); for (const f of ferm) { pts.add(f.t0); pts.add(f.t1); } pts.add(0);
     const at = t => { let b = tl[0].bpm; for (const x of tl) if (x.t <= t) b = x.bpm; return b; };
     const factor = t => { let f = 1; if (this.opts.fermata === false) return 1; for (const x of ferm) if (t >= x.t0 && t < x.t1 && x.f > f) f = x.f; return f; };
@@ -324,7 +325,7 @@ export class MidiExporter {
     if (this.played % BLOCK === 0 && !this.dry) this.index.push({ i: this.played, m: idx, tick: T, sec: this.sec });
     this.played++;
     for (const t of [...pts].sort((a, b) => a - b)) {
-      if (t >= len && t !== 0) continue;
+      if (t >= len && t !== 0 && !(t === len && tl.some(x => x.t === len))) continue;   // a tempo mark at the very end of the bar is exported at the start of the next one (it used to be dropped)
       const bpm = at(t) / factor(t) * (this.opts.speed || 1), abs = T + t;
       if (Math.abs(bpm - this.lastBpmEff) > 1e-9) {
         if (this.lastBpmEff) this.sec += (abs - this.lastTickT) * 60 / (this.lastBpmEff * TPQ); this.lastTickT = abs;
@@ -332,7 +333,7 @@ export class MidiExporter {
       }
     }
     if (!this.lastBpmEff) this.lastBpmEff = at(0) * (this.opts.speed || 1);
-    this.base = at(len - 1 >= 0 ? len - 1 : 0) > 0 && tl.length > 1 ? at(len - 1) : this.base;
+    this.base = at(len) > 0 && tl.length > 1 ? at(len) : this.base;
   }
   // finished: Blob parts (header, per-track header + body blobs) and total size
   finish() {

@@ -47,7 +47,8 @@ export function openForm(host, { title, fields, values, ok = 'OK', note, live })
     const autos = [...body.querySelectorAll('input')].filter(el => fields.some(f => f.auto && f.k === el.dataset.k));
     if (autos.length) { const rb = document.createElement('button'); rb.textContent = 'Reset to automatic'; rb.title = 'Empty the spacing boxes so the program chooses the spacing'; rb.onclick = () => { for (const el of autos) el.value = ''; preview(); }; bar.append(rb); }
     b1.onclick = () => { try { fin(form.changes()); } catch (e) { msg.textContent = 'Please fix the highlighted box (' + (e.field || 'text') + ' is not valid).'; } };
-    b2.onclick = () => fin(null); d.addEventListener('cancel', e => { e.preventDefault(); fin(null); }); d.addEventListener('keydown', e => e.stopPropagation());
+    b2.onclick = () => fin(null); d.addEventListener('cancel', e => { e.preventDefault(); fin(null); });
+    d.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.isComposing && /^(INPUT|SELECT)$/.test(e.target.tagName) && e.target.type !== 'checkbox' && e.target.type !== 'button') { e.preventDefault(); b1.click(); } });   // Enter = OK (Esc = Cancel); the focus goes back to the score when the window closes
     host.append(d); d.showModal();
   });
 }
@@ -58,6 +59,7 @@ export const SCORE_FIELDS = [
   { sec: 'Title and credits' }, { k: 'title', l: 'Title' }, { k: 'subtitle', l: 'Subtitle' }, { k: 'composer', l: 'Composer' }, { k: 'lyricist', l: 'Lyricist' }, { k: 'arranger', l: 'Arranger' },
   { k: 'copyright', l: 'Copyright line 1' }, { k: 'copyright2', l: 'Copyright line 2' }, { k: 'comments', l: 'Comments', t: 'textarea' },
   { sec: 'Bar lines' }, { k: 'bars', l: 'Bar lines', t: 'select', opts: [['', 'Automatic: a bar line at the end of every measure'], ['manual', 'Manual: only the bar lines you place yourself']], h: 'Manual lets you put single, double and repeat bar lines anywhere (Controls tab). Measures are then only used for counting time. Changing this never changes the notes.' },
+  { k: 'nosplit', l: 'Do not split a note that runs over a bar line (otherwise it is split and tied)', t: 'check', h: 'With automatic bar lines, a note that does not fit in the bar is cut at the bar line and the parts are tied.' },
   { sec: 'Playing' }, { k: 'swing', l: 'Swing (0.5 = straight)', t: 'number', min: 0.5, max: 0.8, step: 0.01 }, { k: 'concert', l: 'Show concert pitch (sounding notes)', t: 'check' },
 ];
 export const PAGE_FIELDS = [
