@@ -1,9 +1,9 @@
 // MIT License. Copyright (c) HMP Web contributors.
-// Comic book viewer: CBZ (ZIP), CBT (TAR), CBR (RAR, stored pages) - a stack of pictures in natural page order.
+// Comic book viewer: CBZ (ZIP), CBT (TAR), CBR (RAR), CB7 (7-Zip) - a stack of pictures in natural page order.
 // Only the page list is read when a book opens. One or two pages are decoded at a time (the next one is prepared in advance),
 // so memory does not depend on the number of pages. Pages the browser cannot decode fall back to the app's own image viewer.
 import { naturalCompare, BookError } from './zip-reader.mjs?v=225';
-import { openZipArchive, openTarArchive, openRarArchive } from './archive.mjs?v=225';
+import { openZipArchive, openTarArchive, openRarArchive } from './archive.mjs?v=226';
 import { parseXml, find, textOf, clean, decodeText } from './xml-lite.mjs?v=225';
 
 const IMG = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', avif: 'image/avif', jfif: 'image/jpeg' };
@@ -27,7 +27,7 @@ const CSS = `.hmpcmx{height:100%;display:flex;flex-direction:column;background:#
 export async function mountComic(file, container, { signal, sniff } = {}) {
   const s = sniff || {};
   let arc;
-  const kind = s.kind === 'rar' ? 'rar' : s.kind === 'tar' ? 'tar' : 'zip';
+  const kind = s.kind === 'rar' || s.kind === '7z' ? 'rar' : s.kind === 'tar' ? 'tar' : 'zip'; // 'rar' here means: RAR or 7-Zip (the shared reader sniffs which)
   arc = kind === 'rar' ? await openRarArchive(file, { signal }) : kind === 'tar' ? await openTarArchive(file, { signal }) : await openZipArchive(file, { signal });
   if (arc.packed) throw new BookError('rar-packed', 'This comic uses RAR compression.');
   const pages = arc.entries.filter(e => IMG[extOf(e.name)] && !/(^|\/)(__MACOSX\/|\.)/.test(e.name)).map(e => e.name).sort(naturalCompare);

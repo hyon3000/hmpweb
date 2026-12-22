@@ -49,16 +49,17 @@ export function mountPanel(dlg) {
 <button id="se-new">New</button><button id="se-open">Open score…</button><button id="se-midi-in">Import MIDI…</button><input id="se-file" type="file" hidden accept=".hmpscore,.mid,.midi,.kar,.nwc,.nwctxt,.mxl,.musicxml,.mscx,.mscz,.gp,.gp3,.gp4,.gp5,.gpx,.musx">
 <button id="se-save">Save score…</button><select id="se-export" aria-label="Export"><option value="">Export…</option><option value="mid">MIDI file (.mid)</option><option value="xml">MusicXML (.musicxml)</option><option value="mscz">MuseScore 4 (.mscz)</option><option value="mscx">MuseScore 4 (.mscx)</option><option value="doc">Export score… (PDF, pictures, audio)</option><option value="png">This page as PNG</option><option value="svg">This page as SVG</option></select>
 <button id="se-info" title="Title, composer and other details">Score info…</button><button id="se-dyn" title="How loud p, mf, f ... play">Dynamics…</button><button id="se-page" title="Paper, margins, fonts, parts">Page setup…</button><button id="se-mixer" title="Volume, pan and sound of each staff">Mixer…</button><button id="se-standBtn" title="Full-screen page view for playing from the screen">Music stand</button><button id="se-pianoBtn" title="Play notes in with a piano, MIDI keyboard, drums or guitar frets">Piano…</button><button id="se-inspBtn" class="on" title="Show or hide the side panel with the details of the selection">Details panel</button><button id="se-close">Close</button></div>
-<div class="se-bar" role="toolbar" aria-label="Editing"><button id="se-undo" disabled>Undo</button><button id="se-redo" disabled>Redo</button><button id="se-del" disabled title="Delete the selected objects">Delete</button><button id="se-props" disabled title="Settings of the selected object (Menu key, Shift+F10, or right-click an object)">Object settings…</button>
-<button id="se-play">Play</button><button id="se-pause" disabled>Pause</button><button id="se-stop">Stop</button>
-<span class="se-dim">Length</span>${DUR.map(([d, n, k]) => `<button data-dur="${d}" title="${n} (key ${k})" aria-label="${n}">${ICO(d)}</button>`).join('')}
-<button id="se-dot" title="Dotted (key .)" aria-label="Dot">${ICO('dot', 10)}</button><button id="se-rest" title="Rest (key R)" aria-label="Rest">${ICO('rest', 20)}</button>
-<button id="se-sharp" title="Sharp (key +)" aria-label="Sharp">♯</button><button id="se-flat" title="Flat (key -)" aria-label="Flat">♭</button><button id="se-nat" title="Natural (key =)" aria-label="Natural">♮</button><span id="se-accs" role="group" aria-label="More accidentals: double, triple and quarter-tone signs" style="display:inline-flex;gap:2px"></span>
-<button id="se-tie" title="Tie (key T)">Tie</button><button id="se-slur" title="Slur (key S)">Slur</button>
-<select id="se-tuplet" aria-label="Tuplet">${TUPLETS.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>
+<div class="se-bar se-tools" role="toolbar" aria-label="Editing"><span class="se-grp" role="group" aria-label="Edit"><button id="se-undo" disabled title="Undo (Ctrl+Z)">↶ Undo</button><button id="se-redo" disabled title="Redo (Ctrl+Shift+Z or Ctrl+Y)">↷ Redo</button><button id="se-del" disabled title="Delete the selected objects (Delete)">Delete</button><button id="se-props" disabled title="Settings of the selected object (Menu key, Shift+F10, or right-click an object)">Object settings…</button></span>
+<span class="se-grp" role="group" aria-label="Play"><button id="se-play" title="Play from the cursor (Space)">▶ Play</button><button id="se-pause" disabled title="Pause">❚❚ Pause</button><button id="se-stop" title="Stop">■ Stop</button></span>
+<span class="se-grp" role="group" aria-label="Bars"><button id="se-bprev" title="Previous bar (Shift+Tab)" aria-label="Previous bar">◀ Bar</button><button id="se-bnext" title="Next bar (Tab)" aria-label="Next bar">Bar ▶</button></span>
+<span class="se-grp" role="group" aria-label="Note length and rest"><span class="se-dim">Length</span>${DUR.map(([d, n, k]) => `<button data-dur="${d}" title="${n} (key ${k})" aria-label="${n}">${ICO(d)}</button>`).join('')}
+<button id="se-dot" title="Dotted (key .)" aria-label="Dot">${ICO('dot', 10)}</button><button id="se-rest" title="Rest (key R)" aria-label="Rest">${ICO('rest', 20)}</button></span>
+<span class="se-grp" role="group" aria-label="Accidentals"><button id="se-sharp" title="Sharp (key +)" aria-label="Sharp">♯</button><button id="se-flat" title="Flat (key -)" aria-label="Flat">♭</button><button id="se-nat" title="Natural (key =)" aria-label="Natural">♮</button><span id="se-accs" role="group" aria-label="More accidentals: double, triple and quarter-tone signs" style="display:inline-flex;gap:2px"></span></span>
+<span class="se-grp" role="group" aria-label="Ties, tuplets, voice"><button id="se-tie" title="Tie (key T)">Tie</button><button id="se-slur" title="Slur (key S)">Slur</button>
+<select id="se-tuplet" aria-label="Tuplet" title="Tuplet">${TUPLETS.map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>
 <button id="se-over" title="Overwrite mode (Insert key): new notes replace the ones they land on">Overwrite</button>
-<label class="se-dim">Voice <select id="se-voice">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<option value="${i - 1}">${i}</option>`).join('')}</select></label>
-<label class="se-dim" title="A single click on the staff puts a note there"><input id="se-click" type="checkbox"> Click adds notes</label><label class="se-dim" title="Draw notes with a pen or finger; resting your palm is ignored"><input id="se-pen" type="checkbox"> Pen draws notes</label></div>
+<label class="se-dim" title="Voice (Alt+1 to Alt+8)">Voice <select id="se-voice">${[1, 2, 3, 4, 5, 6, 7, 8].map(i => `<option value="${i - 1}">${i}</option>`).join('')}</select></label>
+<label class="se-dim" title="A single click on the staff puts a note there"><input id="se-click" type="checkbox"> Click adds notes</label><label class="se-dim" title="Draw notes with a pen or finger; resting your palm is ignored"><input id="se-pen" type="checkbox"> Pen draws notes</label><button id="se-keys" type="button" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts">? Keys</button></span></div>
 <style>#dlg-score-editor button.armed{background:#b8860b;color:#fff;box-shadow:inset 0 0 0 2px #ffd54a}</style><p class="se-dim" id="se-arm-hint" role="status" hidden style="margin:2px 8px;color:#ffd54a"></p>
 <div class="se-bar" id="se-stv" role="toolbar" aria-label="Staves and hidden objects"></div>
 <div class="se-bar se-tabs" role="tablist" aria-label="Palettes">${[['marks', 'Marks'], ['grace', 'Grace notes'], ['orn', 'Ornaments'], ['dyn', 'Loudness, tempo'], ['words', 'Words and symbols'], ['lines', 'Lines'], ['measure', 'Measure'], ['staff', 'Staff and voices'], ['controls', 'Controls'], ['edit', 'Quick edit'], ['tools', 'Edit tools']].map(([k, n]) => `<button role="tab" data-tab="${k}" aria-selected="false" aria-controls="se-pal">${n}</button>`).join('')}</div>
@@ -251,6 +252,7 @@ export function mountPanel(dlg) {
   function paintMode() {
     const c = $('se-mode'); if (!c) return; if (!ed) { c.textContent = 'No score'; return; }
     const bits = [armed ? 'Adding ' + (DUR_NAME[ed.input.d] || 'note') + (restMode ? ' rests' : ed.input.grace ? ' grace notes' : ' notes') : $('se-click').checked || $('se-pen').checked ? 'Click adds notes' : 'Select / type'];
+    bits.push('Length: ' + (ed.input.dt ? 'dotted ' : '') + (DUR_NAME[ed.input.d] || 'quarter'));
     if (ed.input.overwrite) bits.push('Overwrite'); if (ed.input.grace && !armed) bits.push('Grace entry'); if (ed.cur.v) bits.push('Voice ' + (ed.cur.v + 1));
     c.textContent = bits.join(' · ');
   }
@@ -398,6 +400,13 @@ export function mountPanel(dlg) {
   function preview(midi, vel = 90, ch, cents = 0) { const s = ed.staves[ed.cur.s]; globalThis.hmpMidiBridge?.previewNote(Math.max(0, Math.min(127, midi + (ch === 9 ? 0 : s.trans || 0))), s.prog || 0, 450, vel, ch, cents); }  // cents (6th argument): quarter-tone bend; a bridge that ignores it plays the nearest semitone
   function enter(letter, chord) { const midi = ed.enterNote(letter, chord), mt = ed.lastMt; if (midi != null) preview(midi + (mt ? mt.semi : 0), 90, undefined, mt ? mt.cents : 0); }
   function ensureVisible() { if (!ed) return; const m = ed.cur.m; if (m < view.top || m >= view.last) { top = m; } schedule(); }
+  // bar navigation and whole-bar selection (used by Tab, the Bar buttons and Ctrl+C without a selection)
+  function barStep(dx) { run(() => ed.setCursor(ed.cur.m + dx, ed.cur.s, ed.cur.v, 0)); say('Bar ' + (ed.cur.m + 1) + '.'); }
+  function selectBar() {
+    if (!ed || !ed.store.has(ed.cur.m)) return; const { m, s } = ed.cur, keys = [];
+    for (let v = 0; v < 8; v++) (ed.M(m).v[s]?.[v] || []).forEach((_, i) => keys.push(ed.keyOf(m, s, v, i)));
+    if (keys.length) { ed.select(keys); say('Bar ' + (m + 1) + ' selected.'); }
+  }
   function onKey(e) {
     if (!ed) return; const k = e.key, ctrl = e.ctrlKey || e.metaKey;
     const done = () => { e.preventDefault(); e.stopPropagation(); };
@@ -405,7 +414,7 @@ export function mountPanel(dlg) {
     if (e.altKey && e.shiftKey && ornKey(e, ed, run, say)) { done(); return; }
     if (ctrl) {
       const lk = k.toLowerCase();
-      if (lk === 'z') { done(); run(() => (e.shiftKey ? ed.redo() : ed.undo())); } else if (lk === 'y') { done(); run(() => ed.redo()); } else if (lk === 'c') { if (ed.sel.size) { done(); copyOut(); } } else if (lk === 'x') { if (ed.sel.size) { done(); copyOut(); run(() => ed.deleteSelection()); } } else if (lk === 'v') { done(); void pasteIn(); } else if (lk === 'a') { done(); run(() => ed.selectAllInStaff()); } else if (lk === 's') { done(); void saveScore(); }
+      if (lk === 'z') { done(); run(() => (e.shiftKey ? ed.redo() : ed.undo())); } else if (lk === 'y') { done(); run(() => ed.redo()); } else if (lk === 'c') { if (!ed.sel.size) selectBar(); if (ed.sel.size) { done(); copyOut(); } } else if (lk === 'x') { if (ed.sel.size) { done(); copyOut(); run(() => ed.deleteSelection()); } } else if (lk === 'v') { done(); void pasteIn(); } else if (lk === 'a') { done(); run(() => ed.selectAllInStaff()); } else if (lk === 's') { done(); void saveScore(); }
       else if (k === 'ArrowUp') { done(); run(() => ed.transpose(12)); } else if (k === 'ArrowDown') { done(); run(() => ed.transpose(-12)); }
       return;
     }
@@ -420,10 +429,11 @@ export function mountPanel(dlg) {
     else if (k === 'Insert') { done(); ed.input.overwrite = !ed.input.overwrite; say(ed.input.overwrite ? 'Overwrite on: new notes replace the notes they land on.' : 'Overwrite off: new notes are inserted.'); syncUi(); }
     else if (k === 'Delete' || k === 'Backspace') { done(); run(() => ed.deleteSelection()); }
     else if (k === 'ArrowLeft') { done(); run(() => ed.moveCursor(-1)); } else if (k === 'ArrowRight') { done(); run(() => ed.moveCursor(1)); }
+    else if (e.shiftKey && (k === 'ArrowUp' || k === 'ArrowDown')) { done(); if (ed.sel.size) run(() => ed.transpose(k === 'ArrowUp' ? 12 : -12)); else say('Select notes first, then Shift+Up / Shift+Down moves them an octave.'); }
     else if (k === 'ArrowUp') { done(); run(() => { if (ed.sel.size) ed.shiftStep(1); else ed.setCursor(ed.cur.m, ed.cur.s - 1, ed.cur.v, ed.cur.i); }); }
     else if (k === 'ArrowDown') { done(); run(() => { if (ed.sel.size) ed.shiftStep(-1); else ed.setCursor(ed.cur.m, ed.cur.s + 1, ed.cur.v, ed.cur.i); }); }
     else if (k === 'Enter') { done(); run(() => ed.setCursor(ed.cur.m + 1, ed.cur.s, ed.cur.v, 0)); }
-    else if (k === 'Tab') { done(); run(() => { const v = (ed.cur.v + (e.shiftKey ? 7 : 1)) % 8; ed.setCursor(ed.cur.m, ed.cur.s, v, ed.voice(ed.cur.m, ed.cur.s, v).length); }); }
+    else if (k === 'Tab') { done(); barStep(e.shiftKey ? -1 : 1); }   // voices: Alt+1..8
     else if (k === 'Escape') { done(); if (drag && drag.mode !== 'arm') { try { canvas.releasePointerCapture(drag.id); } catch { /* ignore */ } drag = null; band().hidden = true; say('Drag cancelled, nothing changed.'); } else if (armed) disarm(); else ed.select([]); }   // Esc first cancels a drag in progress
     else if (k === ' ') { done(); void play(); }
     else if (k === 'PageDown') { done(); top = view.next; schedule(); } else if (k === 'PageUp') { done(); top = view.prev; schedule(); }
@@ -573,6 +583,16 @@ export function mountPanel(dlg) {
   $('se-info').onclick = infoDialog; $('se-dyn').onclick = () => ctl.dynamicsDialog(); $('se-page').onclick = pageDialog; $('se-mixer').onclick = mixerDialog; $('se-pianoBtn').onclick = togglePiano;
   $('se-inspBtn').onclick = () => { const a = $('se-insp'); a.hidden = !a.hidden; $('se-inspBtn').classList.toggle('on', !a.hidden); syncUi(); schedule(); };
   $('se-del').onclick = () => { run(() => ed.deleteSelection()); canvas?.focus(); }; $('se-props').onclick = () => objs.props();
+  $('se-bprev').onclick = () => { if (ed) barStep(-1); canvas?.focus(); }; $('se-bnext').onclick = () => { if (ed) barStep(1); canvas?.focus(); };
+  const SC = globalThis.HmpEditorShortcuts;
+  const keySheet = SC?.attach({ dialog: dlg, title: 'Score editor', groups: [
+    { name: 'Enter notes', items: [['A–G', 'Note at the nearest octave'], ['Shift + A–G', 'Add to a chord'], ['1–7', 'Length: 1 = 64th, 4 = eighth, 5 = quarter, 6 = half, 7 = whole'], ['.', 'Dotted'], ['R / 0', 'Rest'], ['+ / - / =', 'Sharp / flat / natural'], ['T / S', 'Tie / slur'], ['Insert', 'Overwrite mode'], ['Alt + 1–8', 'Voice 1–8'], ['Alt + R', 'Repeat last note']] },
+    { name: 'Move and select', items: [['Left / Right', 'Cursor'], ['Up / Down', 'Previous / next staff (selection: one step)'], ['Shift + Up / Down', 'Selection one octave'], ['Ctrl + Up / Down', 'Selection one octave'], ['Tab / Shift + Tab', 'Next / previous bar'], ['Enter', 'Next bar'], ['PageUp / PageDown', 'Scroll'], ['Ctrl + A', 'Select all in staff']] },
+    { name: 'Edit', items: [['Delete / Backspace', 'Delete selection'], ['Ctrl + Z', 'Undo'], ['Ctrl + Shift + Z / Ctrl + Y', 'Redo'], ['Ctrl + C / X / V', 'Copy / cut / paste (no selection: copies the bar)'], ['H / Shift + H', 'Hide / hide and mute'], ['Esc', 'Stop a tool, clear selection']] },
+    { name: 'Play and file', items: [['Space', 'Play / stop'], ['Ctrl + S', 'Save score'], ['?', 'This list']] },
+  ] });
+  if (keySheet) $('se-keys').onclick = () => keySheet.open(); else $('se-keys').hidden = true;
+  if (SC) for (const [id, k] of [['se-undo', 'Ctrl+Z'], ['se-redo', 'Ctrl+Shift+Z'], ['se-play', 'Space'], ['se-del', 'Delete'], ['se-tie', 'T'], ['se-slur', 'S'], ['se-rest', 'R'], ['se-dot', '.'], ['se-sharp', '+'], ['se-flat', '-'], ['se-nat', '=']]) SC.tip($(id), k);
   $('se-undo').onclick = () => { run(() => ed.undo()); canvas?.focus(); }; $('se-redo').onclick = () => { run(() => ed.redo()); canvas?.focus(); };
   for (const b of dlg.querySelectorAll('[data-dur]')) b.onclick = () => { const d = +b.dataset.dur; if (armed && ed?.input.d === d) disarm(); else { armed = true; paintArm(); } run(() => ed.setDuration(d)); canvas?.focus(); };
   $('se-dot').onclick = () => run(() => ed.toggleDot()); $('se-rest').onclick = () => { if (armed) { restMode = !restMode; paintArm(); canvas?.focus(); } else run(() => ed.enterRest()); };

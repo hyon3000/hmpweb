@@ -96,7 +96,7 @@
   let OL = null, SP = null, worker = null, rid = 0; const pend = new Map(), progCb = new Map();
 
   function startWorker() {
-    if (worker) return worker; worker = new Worker('hmp-audio-store-worker.js?v=222');
+    if (worker) return worker; worker = new Worker('hmp-audio-store-worker.js?v=232');
     worker.onmessage = e => { const m = e.data; if (m.type === 'progress') { progCb.get(m.id)?.(m); return; } if (m.type === 'opening') { progCb.get(m.id)?.(m); return; } const p = pend.get(m.id); if (!p) return; pend.delete(m.id); progCb.delete(m.id); m.type === 'error' ? p.rej(new Error(m.message)) : p.res(m); };
     worker.onerror = () => { try { worker?.terminate(); } catch { } for (const p of pend.values()) p.rej(new Error('The long-sound engine stopped. Please reopen the file.')); pend.clear(); worker = null; };
     return worker;
@@ -430,7 +430,7 @@
   if (globalThis.HmpAudioExpr) {
     const prm = j => ({ expr: j.expr, gainDb: j.gainDb, seed: j.seed, clamp: j.clamp });
     let pv = null;
-    const oneShot = (msg, transfer) => new Promise((res, rej) => { const w = new Worker('hmp-audio-edit-worker.js?v=222'); pv = { w, rej }; w.onmessage = e => { const m = e.data; if (m.type === 'progress') return; w.terminate(); pv = null; m.type === 'error' ? rej(new Error(m.message)) : res(m); }; w.onerror = () => { w.terminate(); pv = null; rej(new Error('The preview could not run in this browser.')); }; w.postMessage(msg, transfer || []); });
+    const oneShot = (msg, transfer) => new Promise((res, rej) => { const w = new Worker('hmp-audio-edit-worker.js?v=232'); pv = { w, rej }; w.onmessage = e => { const m = e.data; if (m.type === 'progress') return; w.terminate(); pv = null; m.type === 'error' ? rej(new Error(m.message)) : res(m); }; w.onerror = () => { w.terminate(); pv = null; rej(new Error('The preview could not run in this browser.')); }; w.postMessage(msg, transfer || []); });
     const exprHost = {
       id: 'al', say, hasDoc: () => S.frames > 0, busy: () => S.busy,
       cancel() { if (pv) { pv.w.terminate(); pv.rej(Object.assign(new Error('Cancelled.'), { cancelled: true })); pv = null; return; } worker?.postMessage({ type: 'cancel' }); say('Cancelling…'); },

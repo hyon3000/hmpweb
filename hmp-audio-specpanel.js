@@ -8,13 +8,14 @@
   const D = globalThis.HmpAudioDsp;
   const css = document.createElement('style');
   css.textContent = `.sp-panel{grid-area:2/1;justify-self:end;position:relative;box-sizing:border-box;background:#0b0d12;border:1px solid #3a4150;border-radius:4px 0 0 0;margin:0;display:flex;flex-direction:column;min-width:200px;max-width:100%;color:#cde;font-size:12px}
-.sp-head{display:flex;align-items:center;gap:6px;padding:2px 6px;background:#262a31;height:22px;flex:none}.sp-head b{flex:1;font-weight:600}
-.sp-head button{padding:0 6px!important;line-height:1.3;background:#3a4150;color:#fff;border:1px solid #556;border-radius:3px;cursor:pointer}
+.sp-head{display:flex;align-items:center;gap:6px;padding:2px 6px;background:#262a31;min-height:22px;flex:none}.sp-head b{flex:1;font-weight:600}
+.sp-head button{min-height:0!important;padding:0 6px!important;line-height:1.3;background:#3a4150;color:#fff;border:1px solid #556;border-radius:3px;cursor:pointer}
 .sp-body{position:relative;flex:1;min-height:0}.sp-body canvas{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;display:block}
 .sp-note{position:absolute;left:44px;right:6px;top:4px;color:#fc8;font-size:11px;pointer-events:none}
 .sp-grip{position:absolute;left:0;top:0;width:14px;height:14px;cursor:nwse-resize;z-index:3;background:linear-gradient(135deg,#8ab 0 2px,transparent 2px 4px,#8ab 4px 6px,transparent 6px);opacity:.8;touch-action:none}
 .sp-panel.collapsed{height:auto!important;min-width:0}.sp-panel.collapsed .sp-body,.sp-panel.collapsed .sp-grip{display:none}
-@media (max-width:700px){.sp-panel{grid-area:auto;justify-self:stretch;width:auto!important;border-radius:0}}`;
+@media (max-width:700px){.sp-panel{grid-area:auto;justify-self:stretch;width:auto!important;border-radius:0}}
+.sp-inflow{flex:none;justify-self:stretch;width:100%!important;border-radius:4px}`;
   document.head.appendChild(css);
   // same colour map as the mp3 viewer (hmpSpecLUT): value 0..255 -> hue 240..4, lightness 0..0.55
   const LUT = (() => { const lut = new Uint32Array(256), le = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1; for (let v = 0; v < 256; v++) { const h = 240 - v * .94, l = v / 255 * .55, a = Math.min(l, 1 - l), k = n => (n + h / 30) % 12, f = n => Math.round(255 * (l - a * Math.max(-1, Math.min(k(n) - 3, 9 - k(n), 1)))), r = f(0), g = f(8), b = f(4); lut[v] = le ? ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0 : ((r << 24) | (g << 16) | (b << 8) | 255) >>> 0; } return lut; })();
@@ -22,12 +23,12 @@
   function attach(host) {
     const st = (() => { try { return JSON.parse(localStorage.getItem(LS) || '{}'); } catch { return {}; } })();
     const save = () => { try { localStorage.setItem(LS, JSON.stringify(st)); } catch { } };
-    const el = document.createElement('section'); el.className = 'sp-panel'; el.setAttribute('aria-label', 'Spectrogram of the visible part');
+    const el = document.createElement('section'); el.className = 'sp-panel' + (host.mount ? ' sp-inflow' : ''); el.setAttribute('aria-label', 'Spectrogram of the visible part');
     el.innerHTML = '<div class="sp-head"><button type="button" class="sp-chev" aria-expanded="true" title="Show or hide the spectrogram" aria-label="Show or hide the spectrogram"></button><b>Spectrogram</b><span class="sp-info"></span></div><div class="sp-body"><canvas class="sp-cv"></canvas><div class="sp-note" hidden></div></div><div class="sp-grip" title="Drag to resize" aria-hidden="true"></div>';
-    host.grid.append(el);
+    (host.mount || host.grid).append(el);
     const body = el.querySelector('.sp-body'), cv = el.querySelector('.sp-cv'), note = el.querySelector('.sp-note'), chev = el.querySelector('.sp-chev'), info = el.querySelector('.sp-info');
     const clampSize = () => { const gw = host.grid.clientWidth || 800; if (st.w) st.w = Math.max(200, Math.min(gw, st.w)); st.h = Math.max(100, Math.min(420, st.h || 140)); };
-    if (st.c === undefined && matchMedia('(max-width:700px), (max-height:760px)').matches) st.c = true; // small windows: start folded so the effects stay in reach
+    if (st.c === undefined) st.c = true; // folded by default so the effect settings stay in reach; one click on the arrow opens it
     const apply = () => { clampSize(); el.style.width = st.w ? st.w + 'px' : '100%'; el.style.height = st.c ? 'auto' : st.h + 'px'; el.classList.toggle('collapsed', !!st.c); chev.textContent = st.c ? '▲' : '▼'; chev.setAttribute('aria-expanded', String(!st.c)); };
     chev.onclick = () => { st.c = !st.c; save(); apply(); host.relayout?.(); if (!st.c) sp.update(); };
     // resize by dragging the top-left corner (panel is right-aligned, so dragging left/up grows it)

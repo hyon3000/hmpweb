@@ -81,13 +81,17 @@
 #dlg-score-editor dialog.se-dlg{width:96vw;padding:8px 10px}
 #dlg-score-editor .se-row{grid-template-columns:1fr}
 }
+#dlg-score-editor .se-grp{display:inline-flex;flex-wrap:wrap;gap:4px;align-items:center;padding-right:10px;margin-right:2px;border-right:1px solid #4a5160}
+#dlg-score-editor .se-grp:last-child{border-right:0}
+#dlg-score-editor .se-mode{white-space:nowrap}
+@media (max-width:640px){#dlg-score-editor button,#dlg-score-editor select{min-height:40px!important}#dlg-score-editor .se-bar button{min-width:40px!important}#dlg-score-editor .se-bar .se-grp{flex-wrap:nowrap}#dlg-score-editor input[type=checkbox]{width:22px;height:22px}#dlg-score-editor .se-bar label{min-height:40px;display:inline-flex;align-items:center;gap:4px}}
 #dlg-score-editor [hidden]{display:none!important}`;
   document.head.appendChild(css);
-  const dlg = document.createElement('dialog'); dlg.id = 'dlg-score-editor'; dlg.setAttribute('aria-labelledby', 'se-title');
+  const dlg = document.createElement('dialog'); dlg.id = 'dlg-score-editor'; dlg.classList.add('hmp-editor'); for (const [t, a, b] of [['link', 'href', 'hmp-editor-ui.css?v=231'], ['script', 'src', 'hmp-editor-shortcuts.js?v=229']]) { const n = b.split('?')[0]; if (!document.querySelector(`${t}[${a}^="${n}"]`)) { const el = document.createElement(t); if (t === 'link') el.rel = 'stylesheet'; el[a] = b; document.head.appendChild(el); } } dlg.setAttribute('aria-labelledby', 'se-title');
   dlg.innerHTML = '<div class="se-bar"><h2 id="se-title">Score editor</h2><span class="tool-stub se-dim">Loading the score editor…</span></div>';
   document.body.appendChild(dlg);
   let api = null, loading = null;
-  const load = () => loading ||= import('./visual-viewers/score/score-panel.mjs?v=223').then(m => (api = m.mountPanel(dlg)), e => { console.error('[score] panel failed', e); dlg.querySelector('.tool-stub').textContent = 'The score editor could not be loaded. Please reload the page.'; return null; });
+  const load = () => loading ||= (globalThis.HmpEditorShortcuts ? Promise.resolve() : new Promise(r => { const t = setTimeout(r, 1500), el = document.querySelector('script[src^="hmp-editor-shortcuts.js"]'); el ? (el.addEventListener('load', () => { clearTimeout(t); r(); }), el.addEventListener('error', () => r())) : r(); })).then(() => import('./visual-viewers/score/score-panel.mjs?v=230')).then(m => (api = m.mountPanel(dlg)), e => { console.error('[score] panel failed', e); dlg.querySelector('.tool-stub').textContent = 'The score editor could not be loaded. Please reload the page.'; return null; });
   globalThis.hmpScoreReady = new Promise(res => { globalThis.hmpScoreResolve = res; });
   const openStand = async (items, opt) => { const { openStand: o } = await import('./visual-viewers/score/score-stand.mjs?v=223'); return o({ items: items || [], ...opt }); };
   document.getElementById('tool-score-stand')?.addEventListener('click', () => { for (const m of document.querySelectorAll('.menu')) m.open = false; openStand().catch(() => alert('The music stand could not be opened. Try again.')); });

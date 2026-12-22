@@ -435,7 +435,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       }
     }
   }
-  add('eq', 'Filters & EQ', 'Equalizer', 'Shape the sound with a curve: click an empty spot to add a point, drag a point to move it, click a point to remove it. It is the same equalizer as in Play Settings.',
+  add('eq', 'Filters & EQ', 'Equalizer', 'Shape the sound with a curve: click an empty spot to add a point, drag a point to move it, click a point to select it and press Delete (or Remove point) to remove it. It is the same equalizer as in Play Settings.',
     [{ id: 'points', label: 'Curve', type: 'eq', def: [], hint: '' }],
     async (chs, sr, p, ctx) => { await eqProcess(chs, sr, p.points, ctx); });
   const EQ_BANDS = [31.25, 62.5, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];

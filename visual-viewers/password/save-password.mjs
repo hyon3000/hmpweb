@@ -3,7 +3,7 @@
 // switch that says which formats can be written with a password. The typed text is kept only in the field and cleared after saving.
 export const OOXML = new Set('docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm'.split(' '));
 export const ODF = new Set('odt ott ods ots odp otp'.split(' '));
-export const canEncrypt = ext => OOXML.has(ext) || ODF.has(ext);
+export const canEncrypt = ext => OOXML.has(ext) || ODF.has(ext) || ext === 'pdf';
 // (re)builds the field inside `host` for the given file; call again whenever the format changes. Returns false when the format has no
 // password writer (the host is hidden then: no box at all).
 export function sync(host, { ext, decrypted = false }) {
@@ -32,5 +32,6 @@ export function clear(host) { const i = host.querySelector('input'); if (i) { i.
 export async function encryptBlob(blob, ext, pw, { onProgress } = {}) {
   if (OOXML.has(ext)) return (await import('./ooxml-write.mjs?v=1')).encryptOoxml(blob, pw, { onProgress });
   if (ODF.has(ext)) return (await import('./odf.mjs?v=1')).encryptOdf(blob, pw, { onProgress });
+  if (ext === 'pdf') return (await import('./pdf-encrypt.mjs?v=1')).encryptPdf(blob, pw, { onProgress });
   throw new Error('no writer');
 }

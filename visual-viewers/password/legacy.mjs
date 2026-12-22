@@ -1,25 +1,25 @@
 // MIT License. Copyright (c) HMP Web contributors.
 // Password-protected legacy Office files in the OLE (CFB) container: Excel 97-2003 (.xls, BIFF8 "FilePass": RC4 and RC4 CryptoAPI) and
 // Word 97-2003 (.doc, RC4 and RC4 CryptoAPI). The streams are decrypted in memory and written back in place (same sizes), and the
-// "encrypted" marks are cleared, so the normal viewers read the result as an ordinary file. PowerPoint 97-2003 and the old XOR
-// obfuscation are not supported (they are reported as such). The password is only used to derive keys.
+// "encrypted" marks are cleared, so the normal viewers read the result as an ordinary file. PowerPoint 97-2003 lives in ppt.mjs (it reuses the key
+// derivation here). The old XOR obfuscation is not supported (it is reported as such). The password is only used to derive keys.
 import { openCfb } from '../office-region/cfb-range.mjs?v=227';
 import { utf16le, concat, eq, md5, hash, RC4 } from './crypto.mjs?v=1';
 import { PwError } from './ooxml.mjs?v=1';
 const le32 = n => Uint8Array.of(n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255);
 const u16 = (b, p) => b[p] | (b[p + 1] << 8), u32 = (b, p) => (b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24)) >>> 0;
 const LIMIT = 1 << 30;
-async function readStream(cfb, e) { const parts = []; for await (const c of cfb.bytes(e)) parts.push(c); return concat(...parts); }
+export async function readStream(cfb, e) { const parts = []; for await (const c of cfb.bytes(e)) parts.push(c); return concat(...parts); }
 async function head(cfb, e, n) { const out = []; let got = 0; for await (const c of cfb.bytes(e)) { out.push(c); got += c.length; if (got >= n) break; } return concat(...out).subarray(0, n); }
 function parseVerifierStd(b, o) { return { salt: b.slice(o, o + 16), ev: b.slice(o + 16, o + 32), evh: b.slice(o + 32, o + 48) }; }
 // CryptoAPI header starting at the vMajor field (o): -> {bits, salt, ev, evh}
 function parseVerifierCapi(b, o) {
-  const hlen = u32(b, o + 8), h = o + 12, bits = u32(b, h + 12), alg = u32(b, h + 8), at = h + hlen;
+  const hlen = u32(b, o + 8), h = o + 12, bits = u32(b, h + 16), alg = u32(b, h + 8), at = h + hlen;
   if (at + 4 + 16 + 16 + 4 + 20 > b.length) throw new PwError('corrupt');
   if (alg !== 0x6801 && alg !== 0) throw new PwError('unsupported');
   return { bits: bits || 40, salt: b.slice(at + 4, at + 20), ev: b.slice(at + 20, at + 36), evh: b.slice(at + 40, at + 60) };
 }
-function parseEnc(b, o) { // b[o..] = EncryptionVersionInfo (vMajor, vMinor) ...
+export function parseEnc(b, o) { // b[o..] = EncryptionVersionInfo (vMajor, vMinor) ...
   const major = u16(b, o), minor = u16(b, o + 2);
   if (major === 1 && minor === 1) return { kind: 'rc4', ...parseVerifierStd(b, o + 4) };
   if ((major === 2 || major === 3 || major === 4) && minor === 2) return { kind: 'capi', ...parseVerifierCapi(b, o) };
@@ -112,7 +112,7 @@ export async function decryptLegacy(file, ctx, unlock, { signal } = {}) {
   }
   return applyEdits(file, cfb, edits);
 }
-async function applyEdits(file, cfb, edits) {
+export async function applyEdits(file, cfb, edits) {
   // collect every extent of every edited stream, sorted by file offset
   const runs = [];
   for (const [entry, bytes] of edits) { let pos = 0; for await (const [off, len] of cfb.extents(entry)) { runs.push([off, len, bytes, pos]); pos += len; } }

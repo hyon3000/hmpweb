@@ -1,0 +1,115 @@
+/* HMP editor UI: one static stylesheet shared by the audio editor, the media editor and the video timeline.
+ * Add class "hmp-editor" to a dialog to get the tokens, the button/field look, the focus ring and the touch size rule.
+ * Editor-specific layout stays in hmp-media-editor.css and in hmp-audio-edit.js; colours and sizes come from here. */
+.hmp-editor {
+  --hmp-bg: #161a21;
+  --hmp-surface: #212631;
+  --hmp-surface-2: #292f3b;
+  --hmp-surface-sunken: #12151a;
+  --hmp-edge: #3d4656;
+  --hmp-text: #ecf1fa;
+  --hmp-text-dim: #aebbd0;
+  --hmp-text-faint: #8f9bb0;
+  --hmp-accent: #87b6ff;
+  --hmp-accent-fill: #a9ccff;
+  --hmp-on-accent: #10213d;
+  --hmp-danger: #ff8a8a;
+  --hmp-grid: #3a4252;
+  --hmp-radius: 6px;
+  --hmp-gap: 8px;
+  --hmp-gap-lg: 16px;
+  --hmp-control-h: 32px;
+  --hmp-font: 14px/1.35 system-ui, sans-serif;
+  --hmp-small: 12px;
+  color-scheme: dark;
+  color: var(--hmp-text);
+  scrollbar-color: #56627a #1b2029;
+}
+@media (max-width: 600px), (pointer: coarse) { .hmp-editor { --hmp-control-h: 40px; } }
+
+/* Buttons: .hmp-btn (default), .hmp-btn-primary, .hmp-btn-ghost, .hmp-btn-icon. Plain <button> inside .hmp-editor looks the same. */
+.hmp-btn, .hmp-editor button {
+  font: inherit; box-sizing: border-box; min-height: var(--hmp-control-h); padding: 4px 12px;
+  color: var(--hmp-text); background: var(--hmp-surface-2); border: 1px solid var(--hmp-edge); border-radius: var(--hmp-radius); cursor: pointer;
+}
+.hmp-btn:hover:not(:disabled), .hmp-editor button:hover:not(:disabled) { border-color: var(--hmp-accent); }
+.hmp-btn:disabled, .hmp-editor button:disabled { opacity: 1; cursor: default; color: var(--hmp-text-faint); background: transparent; border-style: dashed; }
+.hmp-btn-primary, .hmp-editor button.hmp-btn-primary { background: var(--hmp-accent-fill); color: var(--hmp-on-accent); border-color: var(--hmp-accent-fill); font-weight: 650; }
+.hmp-btn-primary:disabled, .hmp-editor button.hmp-btn-primary:disabled { background: transparent; color: var(--hmp-text-faint); border-color: var(--hmp-edge); }
+.hmp-btn-ghost, .hmp-editor button.hmp-btn-ghost { background: transparent; border-color: transparent; color: var(--hmp-text-dim); }
+.hmp-btn-ghost:hover:not(:disabled), .hmp-editor button.hmp-btn-ghost:hover:not(:disabled) { border-color: var(--hmp-edge); color: var(--hmp-text); }
+.hmp-btn-icon, .hmp-editor button.hmp-btn-icon { min-width: var(--hmp-control-h); padding: 4px 8px; }
+
+/* Fields: .hmp-field = label above, input below. */
+.hmp-field { display: grid; gap: 2px; min-width: 0; font-size: var(--hmp-small); color: var(--hmp-text-dim); }
+.hmp-editor select, .hmp-editor input:is([type=text], [type=number], [type=search], :not([type])), .hmp-editor textarea {
+  font: inherit; box-sizing: border-box; min-height: var(--hmp-control-h); padding: 4px 8px;
+  color: var(--hmp-text); background: var(--hmp-surface-2); border: 1px solid var(--hmp-edge); border-radius: var(--hmp-radius);
+}
+.hmp-editor input:disabled, .hmp-editor select:disabled { color: var(--hmp-text-faint); border-style: dashed; }
+.hmp-editor input[type=file] { font: inherit; color: var(--hmp-text-dim); max-width: 100%; }
+.hmp-editor input[type=file]::file-selector-button {
+  font: inherit; min-height: var(--hmp-control-h); margin-right: var(--hmp-gap); padding: 4px 12px; cursor: pointer;
+  color: var(--hmp-text); background: var(--hmp-surface-2); border: 1px solid var(--hmp-edge); border-radius: var(--hmp-radius);
+}
+.hmp-editor input[type=file]::file-selector-button:hover { border-color: var(--hmp-accent); }
+
+/* One focus ring everywhere. */
+.hmp-editor :is(button, select, input, textarea, summary, canvas, [tabindex]):focus-visible { outline: 2px solid var(--hmp-accent); outline-offset: 2px; }
+
+/* Toolbar clusters: .hmp-toolbar holds .hmp-group blocks. Each cluster is its own soft pill, so a wrapped row never starts with a stray divider. */
+.hmp-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hmp-gap); }
+.hmp-toolbar .hmp-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--hmp-gap); padding: 4px; background: var(--hmp-surface-sunken); border-radius: calc(var(--hmp-radius) + 2px); }
+/* Sections (<details>), one hint line, and dark graph boxes. */
+.hmp-section { background: var(--hmp-surface); border: 1px solid var(--hmp-edge); border-radius: var(--hmp-radius); padding: 4px 10px; }
+.hmp-section > summary { cursor: pointer; font-weight: 600; }
+.hmp-hint { color: var(--hmp-text-dim); font-size: var(--hmp-small); line-height: 1.35; margin: 2px 0; }
+.hmp-graph { background: var(--hmp-surface-sunken); border: 1px solid var(--hmp-edge); border-radius: 4px; }
+.hmp-graph canvas, canvas.hmp-graph { background: var(--hmp-surface-sunken); }
+
+/* Touch / narrow: every control is at least 40 px tall. Drag grips keep their look and get a 40 px hit area from ::before instead (class hmp-grip). */
+@media (max-width: 600px), (pointer: coarse) {
+  .hmp-editor :is(button, select, textarea, input:is([type=text], [type=number], [type=search], [type=range], :not([type]))):not(.hmp-grip) { min-height: 40px !important; }
+  .hmp-editor summary { padding-block: 10px; line-height: 20px; }
+  .hmp-editor label:has(> input:is([type=checkbox], [type=radio])) { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+  .hmp-editor input:is([type=checkbox], [type=radio]) { width: 22px; height: 22px; flex: none; }
+}
+.hmp-grip { position: relative; touch-action: none; }
+.hmp-grip::before { content: ''; position: absolute; inset: 0; }
+@media (max-width: 600px), (pointer: coarse) { .hmp-grip::before { inset: auto; left: 50%; top: 50%; width: 40px; height: 40px; transform: translate(-50%, -50%); } }
+
+/* Graphs (curve editor, equalizer): classes set by hmp-curve-editor.js and hmp-eq-editor.js. Outside .hmp-editor (Play Settings) the light defaults stay. */
+.hmp-editor .hmp-g-plot { fill: var(--hmp-surface-sunken); stroke: var(--hmp-edge); }
+.hmp-editor .hmp-g-grid { stroke: var(--hmp-grid); }
+.hmp-editor .hmp-g-zero { stroke: #7d889c; }
+.hmp-editor .hmp-g-text { fill: var(--hmp-text-dim); }
+.hmp-editor .hmp-g-line { stroke: var(--hmp-accent); }
+.hmp-editor .hmp-g-dot { fill: var(--hmp-accent); stroke: var(--hmp-surface-sunken); }
+.hmp-editor .hmp-g-dot.hmp-g-sel { fill: #ffb454; stroke: #fff; }
+.hmp-editor .cv-box { background: var(--hmp-surface); color: var(--hmp-text); border-color: var(--hmp-edge); }
+.hmp-editor .cv-svg, .hmp-editor svg.eq-svg, .hmp-editor .hmp-g-svg { background: var(--hmp-surface-sunken); }
+.hmp-editor .cv-row label, .hmp-editor .cv-msg, .hmp-editor .eq-hint { color: var(--hmp-text-dim); }
+.hmp-editor .cv-field, .hmp-editor .eq-field { color: var(--hmp-text); background: var(--hmp-surface-2); border: 1px solid var(--hmp-edge); }
+.hmp-editor .cv-field:disabled, .hmp-editor .eq-field:disabled { color: var(--hmp-text-faint); background: transparent; }
+.hmp-editor .eq-msg { color: #ffc27a; }
+.hmp-editor .eq-tablewrap { background: var(--hmp-surface-sunken); border-color: var(--hmp-edge); }
+.hmp-editor .eq-table { color: var(--hmp-text); }
+.hmp-editor .eq-table th { background: var(--hmp-surface-2); color: var(--hmp-text-dim); }
+.hmp-editor .eq-table tr.eq-sel td { background: #ffb454; color: #1a1205; }
+.hmp-editor .eq-table tbody tr:focus { outline-color: var(--hmp-accent); }
+.hmp-editor .eq-count { color: var(--hmp-text-dim); }
+.hmp-editor .eq-svg:focus-visible { outline: 2px solid var(--hmp-accent); outline-offset: 2px; }
+@media (max-width: 600px), (pointer: coarse) { .hmp-editor .eq-table td, .hmp-editor .eq-table th { padding-block: 10px; } .hmp-editor .eq-tablewrap { max-height: 170px; } }
+
+/* Shortcut sheet (hmp-editor-shortcuts.js) */
+.hmp-shortcuts { padding: 16px 20px; width: min(620px, 94vw); max-height: 88vh; overflow: auto; background: var(--hmp-bg); border: 1px solid var(--hmp-edge); border-radius: 10px; font: var(--hmp-font); }
+.hmp-shortcuts::backdrop { background: #000a; }
+.hmp-shortcuts-head { display: flex; align-items: center; justify-content: space-between; gap: var(--hmp-gap); margin-bottom: var(--hmp-gap); }
+.hmp-shortcuts h2 { margin: 0; font-size: 18px; }
+.hmp-shortcuts h3 { margin: 12px 0 4px; font-size: 13px; color: var(--hmp-text-dim); text-transform: uppercase; letter-spacing: .04em; }
+.hmp-shortcuts-body { columns: 1; }
+.hmp-shortcuts section { break-inside: avoid; }
+.hmp-shortcuts dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; }
+.hmp-shortcuts dt { white-space: nowrap; }
+.hmp-shortcuts dd { margin: 0; color: var(--hmp-text-dim); }
+.hmp-shortcuts kbd { display: inline-block; min-width: 1.6em; padding: 1px 6px; text-align: center; font: 12px/1.5 ui-monospace, monospace; color: var(--hmp-text); background: var(--hmp-surface-2); border: 1px solid var(--hmp-edge); border-bottom-width: 2px; border-radius: 4px; }

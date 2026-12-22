@@ -5,7 +5,8 @@ import { join } from 'node:path';
 const dir = process.argv[2], hugeIdx = process.argv.indexOf('--huge'), huge = hugeIdx > 0 ? process.argv[hugeIdx + 1] : null;
 const V = '?v=225';
 const root = new URL('..', import.meta.url).href;
-const imp = n => import(root + n + V);
+const V2 = '?v=226'; // archive.mjs, comic.mjs and mount.mjs moved to 226 with the shared RAR / 7z readers
+const imp = n => import(root + n + (/^(archive|comic|mount)\.mjs$/.test(n) ? V2 : V));
 const { openEpub } = await imp('epub.mjs'), { openMobi, palmdocInflate } = await imp('mobi.mjs'), { openFb2 } = await imp('fb2.mjs');
 const { openZipArchive, openTarArchive, openRarArchive } = await imp('archive.mjs'), { openZipBook, naturalCompare, BookError, resolvePath } = await imp('zip-reader.mjs');
 const { sniffBook } = await imp('mount.mjs'), { parseXml, find } = await imp('xml-lite.mjs');
@@ -95,7 +96,7 @@ for (const [name, zip] of [['book.fb2', false], ['utf8.fb2', false], ['book.fb2.
     const r = await openRarArchive(await open(n)); const b = new Uint8Array(await (await r.blob('page3.png')).arrayBuffer());
     t(n + ' (RAR stored) lists and reads pages', r.entries.length === 8 && !r.packed && b[1] === 80 && b[2] === 78, `${r.entries.length}`);
   }
-  t('packed RAR detected (friendly convert-to-CBZ note)', (await openRarArchive(await open('packed.cbr'))).packed === true);
+  t('packed RAR: the page is unpacked by the shared reader (the fixture holds no real LZ data, so a friendly error)', ['rar-packed', 'corrupt'].includes(await code(async () => (await openRarArchive(await open('packed.cbr'))).bytes('page1.png'))));
   t('encrypted RAR refused', (await code(async () => openRarArchive(await open('encrypted.cbr')))) === 'encrypted');
 }
 // --- huge sparse EPUB ---

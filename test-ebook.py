@@ -271,10 +271,11 @@ try:
         for n in ('stored4.cbr', 'stored5.cbr'):
             open_book(files[n]); check(n + ' (RAR, stored) opens', (st() or {}).get('pages') == 8, str(st())); close_doc()
         open_book(files['zipnamedcbr.cbr']); check('a ZIP named .cbr opens', (st() or {}).get('pages') == 20); close_doc()
-        open_book(files['packed.cbr']); check('compressed RAR: friendly convert-to-CBZ note', 'convert' in notice().lower() and 'CBZ' in notice(), notice()); shot('cbr-note'); close_doc()
-        open_book(files['encrypted.cbr']); check('password-protected RAR: friendly note', 'password' in notice().lower(), notice()); close_doc()
+        open_book(files['packed.cbr']); check('compressed RAR: read by the shared RAR reader (this fixture holds no real LZ data: a friendly page note, never a raw error)', (st() or {}).get('pages') == 8 or 'could not' in notice().lower(), str(st()) + notice()); shot('cbr-note'); close_doc()
+        open_book(files['encrypted.cbr']); time.sleep(2); check('password-protected RAR: the shared password prompt appears', bool(js("return !!document.querySelector('dialog[data-hmp-password]')")))
+        js("document.querySelectorAll('dialog[data-hmp-password]').forEach(x=>x.remove())"); close_doc()
         open_book(files['nopics.cbz']); check('archive without pictures: friendly note', 'No pictures' in notice() or 'could not be opened' in notice(), notice()); close_doc()
-        open_book(files['book.cb7']); check('CB7: friendly convert note', 'convert' in notice().lower(), notice()); close_doc()
+        open_book(files['book.cb7']); time.sleep(1); check('CB7 (a stub that is not a real 7z): friendly note', 'could not be opened' in notice().lower() or 'damaged' in notice().lower(), notice()); close_doc()
         open_book(files['book.djvu']) if False else None
     if only in (None, 'corrupt'):
         for n, want in (('garbage.epub', 'could not be opened'), ('trunc.epub', 'could not be opened')):

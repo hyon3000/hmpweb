@@ -1,3 +1,5 @@
+/* promotion safety: a page that does not list hmp-editor-shortcuts.js yet gets it too */
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpEditorShortcuts)document.write('<script src="hmp-editor-shortcuts.js?v=229"><\/script>');
 /* promotion safety: a page that does not list hmp-wav-header.js yet (older index.html) still gets it while the parser is running */
 if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpWavHeader)document.write('<script src="hmp-wav-header.js?v=221"><\/script>');
 /* HMP audio editor panel (GoldWave/Audacity-style). Tools > Audio editor, and "Edit audio..." on a clip in the media editor.
@@ -6,54 +8,60 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
   'use strict';
   const D = globalThis.HmpAudioDsp; if (!D) return;
   const MAX_SAMPLES = 130e6, HISTORY_BYTES = 400e6, PEAK = 256;
+  if (!document.querySelector('link[href^="hmp-editor-ui.css"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'hmp-editor-ui.css?v=231'; document.head.appendChild(l); } // shared tokens/buttons/focus (older pages do not list it)
   const css = document.createElement('style');
-  css.textContent = `#dlg-audio-editor{color-scheme:dark;scrollbar-color:#667 #14161a;padding:0;border:1px solid #666;background:#1b1d22;color:#e6e6e6;width:min(1100px,96vw);height:min(92vh,900px);max-width:none}
+  css.textContent = `#dlg-audio-editor{padding:0;border:1px solid var(--hmp-edge);background:var(--hmp-bg);color:var(--hmp-text);font:var(--hmp-font);width:min(1100px,96vw);height:min(92vh,900px);max-width:none}
 #dlg-audio-editor[open]{display:flex;flex-direction:column;position:fixed;inset:32px 0 70px;margin:0;width:100%;height:auto;max-width:none;max-height:none;border-radius:0;border-width:1px 0;z-index:85;overflow:hidden}
-#dlg-audio-editor .ae-head,#dlg-audio-editor .ae-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 8px;background:#262a31}
-#dlg-audio-editor h2{margin:0 auto 0 0;font-size:16px}
-#dlg-audio-editor button,#dlg-audio-editor select,#dlg-audio-editor input{font:inherit}
-#dlg-audio-editor button{padding:3px 9px;background:#3a4150;color:#fff;border:1px solid #556;border-radius:3px;cursor:pointer}
-#dlg-audio-editor button:disabled{opacity:.45;cursor:default}
+#dlg-audio-editor .ae-head,#dlg-audio-editor .ae-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 8px;background:var(--hmp-surface)}
+#dlg-audio-editor h2{margin:0 auto 0 0;font-size:16px}#dlg-audio-editor .ae-head #ae-meter{flex:none}
 #dlg-audio-editor .ae-main{flex:1;min-height:0;overflow:auto;padding:6px 8px;display:flex;flex-direction:column;gap:6px}
-#dlg-audio-editor select,#dlg-audio-editor input[type=number],#dlg-audio-editor input[type=text]{background:#2b303a;color:#eee;border:1px solid #556;border-radius:3px}
 #dlg-audio-editor [hidden]{display:none!important}
-#dlg-audio-editor canvas{position:static;inset:auto;flex:none;width:100%;height:clamp(150px,30vh,260px);background:#0d0f12;display:block;touch-action:none;outline:none}
+#dlg-audio-editor canvas{position:static;inset:auto;flex:none;width:100%;height:clamp(150px,30vh,260px);background:var(--hmp-surface-sunken);display:block;touch-action:none;outline:none}
 #dlg-audio-editor .ae-plot{display:flex;flex:none}#dlg-audio-editor .ae-plot #ae-axis{width:46px;flex:none;cursor:ns-resize;height:clamp(150px,30vh,260px)}#dlg-audio-editor .ae-plot #ae-canvas{flex:1;min-width:0;width:auto}
-#dlg-audio-editor canvas:focus{box-shadow:0 0 0 2px #58f}
-#dlg-audio-editor details{background:#22262d;border-radius:4px;padding:4px 8px}
+#dlg-audio-editor canvas:focus-visible{outline:2px solid var(--hmp-accent);outline-offset:-2px}
+#dlg-audio-editor details{background:var(--hmp-surface);border-radius:var(--hmp-radius);padding:4px 10px}
 #dlg-audio-editor summary{cursor:pointer;font-weight:600}
 #dlg-audio-editor .ae-params{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:4px 12px;margin:6px 0}
 #dlg-audio-editor .ae-params label{display:flex;gap:6px;align-items:center;font-size:13px}
 #dlg-audio-editor .ae-params input[type=range]{flex:1;min-width:60px}
 #dlg-audio-editor .ae-params input[type=number]{width:72px}
-#dlg-audio-editor .ae-dim{color:#9aa;font-size:12px}
-#dlg-audio-editor .ae-status{padding:3px 8px;background:#14161a;font-size:13px;min-height:18px}
+#dlg-audio-editor .ae-dim{color:var(--hmp-text-dim);font-size:12px}
+#dlg-audio-editor .ae-status{padding:3px 8px;background:var(--hmp-surface-sunken);font-size:13px;min-height:18px}
 #dlg-audio-editor progress{width:120px}
 #dlg-audio-editor pre{margin:4px 0;font-size:12px;white-space:pre-wrap}
 #dlg-audio-editor #ae-meter:not(.on){visibility:hidden}
-#dlg-audio-editor button:focus-visible,#dlg-audio-editor summary:focus-visible,#dlg-audio-editor select:focus-visible,#dlg-audio-editor input:focus-visible{outline:2px solid #8cf;outline-offset:1px}`;
+#dlg-audio-editor .ae-head{align-items:center}#dlg-audio-editor .ae-head-actions{display:flex;gap:var(--hmp-gap);align-items:center}
+#dlg-audio-editor .ae-bar.hmp-toolbar{padding:6px 10px}
+#dlg-audio-editor .ae-more{position:relative;background:none;padding:0}#dlg-audio-editor .ae-more>summary{list-style:none;display:inline-flex;align-items:center;min-height:var(--hmp-control-h);padding:4px 12px;border:1px solid var(--hmp-edge);border-radius:var(--hmp-radius);background:var(--hmp-surface-2);cursor:pointer;font-weight:400}
+#dlg-audio-editor .ae-more>summary::-webkit-details-marker{display:none}#dlg-audio-editor .ae-more>summary::after{content:' \\25be'}
+#dlg-audio-editor .ae-pop{position:absolute;z-index:20;top:calc(100% + 4px);left:0;display:flex;flex-wrap:wrap;gap:var(--hmp-gap);align-items:center;width:max-content;max-width:min(520px,92vw);padding:8px;background:var(--hmp-surface);border:1px solid var(--hmp-edge);border-radius:var(--hmp-radius);box-shadow:0 8px 24px #000a}
+#dlg-audio-editor .ae-help-d{background:none;padding:0}#dlg-audio-editor .ae-help-d>summary{font-weight:400;color:var(--hmp-text-dim);font-size:12px}
+@media (max-width:600px){#dlg-audio-editor .ae-head{flex-wrap:wrap}#dlg-audio-editor .ae-head-actions{display:contents}#dlg-audio-editor h2{order:1}#dlg-audio-editor #ae-close{order:2}#dlg-audio-editor #ae-save,#dlg-audio-editor #ae-apply-clip{order:3;flex:1 1 40%}
+#dlg-audio-editor #ae-meter:not(.on){display:none}#dlg-audio-editor .ae-pop{position:static;box-shadow:none;margin-top:6px;max-width:none}#dlg-audio-editor .ae-more{flex:1 1 100%}}`;
   document.head.appendChild(css);
 
-  const dlg = document.createElement('dialog'); dlg.id = 'dlg-audio-editor'; dlg.setAttribute('aria-labelledby', 'ae-title');
+  const dlg = document.createElement('dialog'); dlg.id = 'dlg-audio-editor'; dlg.className = 'hmp-editor'; dlg.setAttribute('aria-labelledby', 'ae-title');
   dlg.innerHTML = `<div class="ae-head"><h2 id="ae-title">Audio editor</h2>
-<button id="ae-open" title="Open a sound or video file to edit">Open audio file…</button><input id="ae-file" type="file" accept="audio/*,video/*,.wav,.flac,.ogg,.opus,.mp3,.m4a,.aac" hidden>
-<button id="ae-undo" disabled title="Undo the last change (Ctrl+Z)">Undo</button><button id="ae-redo" disabled title="Redo (Ctrl+Y)">Redo</button>
-<button id="ae-save" disabled title="Save the sound as a WAV file. Bit depth and dithering are under Save options, further down.">Save as WAV…</button><button id="ae-apply-clip" hidden>Use in video editor</button><button id="ae-close" title="Close the audio editor (Esc)">Close</button></div>
-<div class="ae-bar" role="toolbar" aria-label="Playback and editing">
-<button id="ae-play" disabled title="Play the selection, or from the cursor to the end (Space)">Play</button><button id="ae-stop" disabled title="Stop playing">Stop</button>
-<button id="ae-cut" disabled title="Cut the selection (Ctrl+X)">Cut</button><button id="ae-copy" disabled title="Copy the selection (Ctrl+C)">Copy</button><button id="ae-paste" disabled title="Paste at the cursor, or over the selection (Ctrl+V)">Paste</button><button id="ae-mixpaste" disabled title="Ctrl+Shift+V: blend the copied sound with what is already there">Mix paste</button>
-<button id="ae-del" disabled title="Delete the selection (Delete key)">Delete</button><button id="ae-crop" disabled title="Throw away everything except the selection">Keep only selection</button><button id="ae-dup" disabled title="Repeat the selected part right after itself">Duplicate</button>
-<button id="ae-sil" disabled title="Replace the selection with silence (the length stays the same)">Make silent</button><label class="ae-dim">Add silence (s) <input id="ae-silen" type="number" min="0.01" max="600" step="0.1" value="1" style="width:60px"></label><button id="ae-inssil" disabled title="Insert the chosen length of silence at the cursor">Insert silence</button>
-<button id="ae-all" disabled title="Select the whole sound (Ctrl+A)">Select all</button>
+<canvas id="ae-meter" width="240" height="30" style="width:200px;height:28px;display:inline-block" title="Live spectrum while playing" aria-hidden="true"></canvas>
+<div class="ae-head-actions"><button id="ae-apply-clip" hidden>Use in video editor</button><button id="ae-save" class="hmp-btn-primary" disabled title="Save the sound as a WAV file. Bit depth and dithering are under Save options, further down.">Save as WAV…</button><button id="ae-close" class="hmp-btn-ghost" title="Close the audio editor (Esc)">Close</button></div></div>
+<div class="ae-bar hmp-toolbar" role="toolbar" aria-label="Playback and editing">
+<div class="hmp-group"><button id="ae-open" title="Open a sound or video file to edit">Open audio file…</button><input id="ae-file" type="file" accept="audio/*,video/*,.wav,.flac,.ogg,.opus,.mp3,.m4a,.aac" hidden>
+<button id="ae-undo" disabled title="Undo the last change (Ctrl+Z)">Undo</button><button id="ae-redo" disabled title="Redo (Ctrl+Y)">Redo</button></div>
+<div class="hmp-group"><button id="ae-play" disabled title="Play the selection, or from the cursor to the end (Space)">Play</button><button id="ae-stop" disabled title="Stop playing">Stop</button></div>
+<div class="hmp-group"><button id="ae-cut" disabled title="Cut the selection (Ctrl+X)">Cut</button><button id="ae-copy" disabled title="Copy the selection (Ctrl+C)">Copy</button><button id="ae-paste" disabled title="Paste at the cursor, or over the selection (Ctrl+V)">Paste</button><button id="ae-del" disabled title="Delete the selection (Delete key)">Delete</button>
+<details class="ae-more"><summary title="More ways to edit: mix paste, duplicate, silence">More edits</summary><div class="ae-pop"><button id="ae-mixpaste" disabled title="Ctrl+Shift+V: blend the copied sound with what is already there">Mix paste</button><button id="ae-dup" disabled title="Repeat the selected part right after itself">Duplicate</button>
+<button id="ae-sil" disabled title="Replace the selection with silence (the length stays the same)">Make silent</button><label class="ae-dim">Add silence (s) <input id="ae-silen" type="number" min="0.01" max="600" step="0.1" value="1" style="width:72px"></label><button id="ae-inssil" disabled title="Insert the chosen length of silence at the cursor">Insert silence</button></div></details></div>
+<div class="hmp-group"><button id="ae-all" disabled title="Select the whole sound (Ctrl+A)">Select all</button><button id="ae-crop" disabled title="Throw away everything except the selection">Keep only selection</button>
+</div>
+<span class="ae-dim" id="ae-chsel"></span></div>
+<div class="ae-bar hmp-toolbar" role="toolbar" aria-label="View">
+<div class="hmp-group"><button id="ae-zin" title="Zoom in (+ key, or the mouse wheel)">Zoom in</button><button id="ae-zout" title="Zoom out (- key, or the mouse wheel)">Zoom out</button><button id="ae-zfit" title="Fit the whole sound in the window">Show all</button><button id="ae-zsel" title="Zoom to the selected part">Zoom to selection</button><button id="ae-z1" title="Zoom until single samples are visible">Sample level</button></div>
+<div class="hmp-group"><label class="ae-dim">View <select id="ae-view"><option value="wave">Waveform</option><option value="wavedb">Waveform (dB scale)</option><option value="spec">Spectrogram (pitch view)</option></select></label></div>
 <label class="ae-dim"><input type="checkbox" id="ae-snap" checked> Snap to quiet points</label>
-<span class="ae-dim" id="ae-chsel"></span><canvas id="ae-meter" width="240" height="30" style="width:240px;height:30px;display:inline-block" title="Live spectrum while playing" aria-hidden="true"></canvas></div>
-<div class="ae-bar" role="toolbar" aria-label="View">
-<button id="ae-zin" title="Zoom in (+ key, or the mouse wheel)">Zoom in</button><button id="ae-zout" title="Zoom out (- key, or the mouse wheel)">Zoom out</button><button id="ae-zfit" title="Fit the whole sound in the window">Show all</button><button id="ae-zsel" title="Zoom to the selected part">Zoom to selection</button><button id="ae-z1" title="Zoom until single samples are visible">Sample level</button>
-<label class="ae-dim">View <select id="ae-view"><option value="wave">Waveform</option><option value="wavedb">Waveform (dB scale)</option><option value="spec">Spectrogram (pitch view)</option></select></label>
 <span class="ae-dim" id="ae-pos" aria-live="off"></span></div>
 <div class="ae-main"><div class="ae-stick"><div class="ae-plot"><canvas id="ae-axis" width="46" height="260" aria-label="Amplitude scale from -1 to 1. Wheel zooms the height, drag moves it, double-click resets."></canvas><canvas id="ae-canvas" tabindex="0" aria-label="Waveform. Drag to select. Arrow keys move, Shift+arrows select, plus and minus zoom."></canvas></div>
 <input id="ae-scroll" type="range" min="0" max="1000" value="0" aria-label="Scroll position" style="width:calc(100% - 46px);margin:0 0 0 46px"></div>
-<p class="ae-dim" id="ae-help">Drag on the wave to select a part, or click to place the cursor. Mouse wheel zooms time and height. The wheel on the left scale zooms the height only, and on the time ruler the time only. Shift + wheel scrolls sideways. Double-click the left scale to reset the height.<br>Keys (click the wave first): Space = play or stop, arrows = move, Shift + arrows = select, + and - = zoom, Home and End = go to the start or end, Delete = delete, M = add a marker, Ctrl+X, C, V = cut, copy, paste (Ctrl+Shift+V mixes in), Ctrl+A = select all, Ctrl+Z, Y = undo, redo.</p>
+<details class="ae-help-d"><summary>Help: mouse and keys</summary><p class="ae-dim" id="ae-help">Drag on the wave to select a part, or click to place the cursor. Mouse wheel zooms time and height. The wheel on the left scale zooms the height only, and on the time ruler the time only. Shift + wheel scrolls sideways. Double-click the left scale to reset the height.<br>Keys (click the wave first): Space = play or stop, arrows = move, Shift + arrows = select, + and - = zoom, Home and End = go to the start or end, Delete = delete, M = add a marker, Ctrl+X, C, V = cut, copy, paste (Ctrl+Shift+V mixes in), Ctrl+A = select all, Ctrl+D = duplicate, Alt + arrows = nudge by 10 ms, Ctrl+S = save, Ctrl+Z, Y = undo, redo. Press ? for the full list.</p></details>
 <details open><summary>Effects</summary>
 <div class="ae-bar" style="background:none;padding:2px 0"><select id="ae-fx" aria-label="Effect"></select><button id="ae-preview" disabled title="Listen to the effect on the first few seconds, without changing anything">Preview</button><button id="ae-hear-orig" disabled title="Listen to the same part without the effect, to compare">Hear original</button><button id="ae-fx-apply" disabled title="Apply the effect with the settings below. You can undo it.">Apply to selection</button><button id="ae-fx-learn" hidden disabled title="Pick a quiet part with only noise in it, then press this">Learn noise from selection</button><button id="ae-fx-chain" disabled title="Keep these settings as a step to run later with Apply chain, or on many files in Batch">Add to chain</button><button id="ae-fx-cancel" hidden title="Stop the running job. Nothing is changed.">Cancel</button><progress id="ae-prog" max="1" value="0" hidden aria-label="Progress"></progress></div>
 <p class="ae-dim" id="ae-fx-desc"></p><div class="ae-params" id="ae-params"></div>
@@ -67,6 +75,19 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
 </div><div class="ae-status" id="ae-status" role="status" aria-live="polite">Open an audio file to begin, or use Generate to make a sound.</div>`;
   document.body.appendChild(dlg);
   const $ = id => dlg.querySelector('#' + id);
+  const initKeys = () => { // shortcut sheet (shared component hmp-editor-shortcuts.js) and the key in each tooltip
+    const ES = globalThis.HmpEditorShortcuts;
+    if (ES) {
+      const keys = ES.attach({ dialog: dlg, title: 'Audio editor', groups: [
+        { name: 'Playback and view', items: [['Space', 'Play or pause'], ['Home / End', 'Go to the start / end'], ['+ / -', 'Zoom in / out'], ['M', 'Add a marker at the cursor']] },
+        { name: 'Edit', items: [['Ctrl+Z', 'Undo'], ['Ctrl+Shift+Z / Ctrl+Y', 'Redo'], ['Ctrl+X / Ctrl+C / Ctrl+V', 'Cut, copy, paste'], ['Ctrl+Shift+V', 'Mix paste'], ['Delete / Backspace', 'Delete the selection'], ['Ctrl+D', 'Duplicate the selection'], ['Ctrl+A', 'Select all'], ['Ctrl+S', 'Save as WAV']] },
+        { name: 'Move and select', items: [['Left / Right', 'Move the cursor'], ['Shift+Left / Right', 'Extend the selection'], ['Ctrl+Left / Right', 'Move 10 times farther'], ['Alt+Left / Right', 'Nudge the selection by 10 ms']] },
+        { name: 'Help', items: [['?', 'Show this list'], ['Esc', 'Close the editor']] }] });
+      keys.button($('ae-chsel').parentNode);
+      for (const [id, k] of [['ae-play', 'Space'], ['ae-save', 'Ctrl+S'], ['ae-dup', 'Ctrl+D'], ['ae-all', 'Ctrl+A'], ['ae-zin', '+'], ['ae-zout', '-'], ['ae-undo', 'Ctrl+Z'], ['ae-redo', 'Ctrl+Y']]) ES.tip($(id), k);
+    }
+  };
+  if (globalThis.HmpEditorShortcuts) initKeys(); else document.addEventListener('DOMContentLoaded', initKeys, { once: true }); // the fallback script written above runs right after this file
 
   // ---------------------------------------------------------------- state
   const S = { regions: [], loop: null, chs: null, sr: 48000, name: 'audio', sel: [0, 0], selF: null, cursor: 0, start: 0, spp: 100, clip: null, markers: [], undo: [], redo: [], histBytes: 0, dirty: false, onApply: null, version: 0, peaks: null, peaksVer: -1, az: null, locked: false, profile: null, chain: [], worker: null, play: null, chOn: [] };
@@ -199,7 +220,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       const off = document.createElement('canvas'); off.width = cols; off.height = rows; off.getContext('2d').putImageData(img, 0, 0); specCache = { key, off };
     }
     g.imageSmoothingEnabled = true; g.drawImage(specCache.off, 0, top, w, h - top);
-    g.fillStyle = '#9ab'; g.font = '10px sans-serif'; for (const f of [1000, 2000, 5000, 10000, 20000]) if (f < S.sr / 2) g.fillText(f / 1000 + 'k', 2, top + (h - top) * (1 - f / (S.sr / 2)));
+    g.fillStyle = '#b4c2d6'; g.font = '11px sans-serif'; { let lastY = -1e9; for (const f of [1000, 2000, 5000, 10000, 20000].filter(f => f < S.sr / 2).reverse()) { const y = top + (h - top) * (1 - f / (S.sr / 2)); if (y - lastY < 13) continue; lastY = y; g.fillText(f / 1000 + 'k', 2, y); } } // skip a label that would touch the one below it
   }
   const fitSpp = () => Math.max(1 / 32, len() / W());
   function clampView() { const w = W(); S.spp = Math.min(Math.max(1 / 32, S.spp), Math.max(1 / 32, len() / w)); S.start = Math.max(0, Math.min(S.start, Math.max(0, len() - w * S.spp))); }
@@ -279,7 +300,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
   function runWorker(msg, transfer) {
     return new Promise((res, rej) => {
       if (S.worker) { rej(new Error('busy')); return; }
-      const w = new Worker('hmp-audio-edit-worker.js?v=222'); S.worker = { w, rej }; syncButtons(); $('ae-prog').value = 0;
+      const w = new Worker('hmp-audio-edit-worker.js?v=232'); S.worker = { w, rej }; syncButtons(); $('ae-prog').value = 0;
       w.onmessage = e => { const m = e.data; if (m.type === 'progress') { $('ae-prog').value = m.f; S.progCb?.(m.f); return; } w.terminate(); S.worker = null; syncButtons(); m.type === 'error' ? rej(new Error(m.message)) : res(m); };
       w.onerror = e => { w.terminate(); S.worker = null; syncButtons(); rej(new Error('The effect could not run in this browser.')); };
       w.postMessage(msg, transfer);
@@ -346,6 +367,8 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
   function onFxChange() { if (curId !== 'eq') return; clearTimeout(eqLiveTimer); eqLiveTimer = setTimeout(() => { if (curId === 'eq' && S.play && S.play.fxPrev === 'eq' && !S.worker) void previewFx(false); }, 400); }
   function showFx(id, values) { curId = id; const fx = D.EFFECTS[id]; curParams = values || D.defaultsOf(id); $('ae-fx-desc').textContent = fx.desc; paramControls($('ae-params'), fx.params, curParams, onFxChange); $('ae-fx-learn').hidden = id !== 'noiseReduce'; listPresets();
     if (id === 'spectralEdit' && S.selF) { curParams.f1 = Math.round(S.selF[0]); curParams.f2 = Math.round(S.selF[1]); paramControls($('ae-params'), fx.params, curParams, onFxChange); } }
+  // After the user picks an effect, bring its settings into view (the page can be scrolled far away from them).
+  function revealFx() { requestAnimationFrame(() => { const main = dlg.querySelector('.ae-main'), box = $('ae-params'); if (!main || !box) return; const m = main.getBoundingClientRect(), r = box.getBoundingClientRect(); if (r.top >= Math.max(m.top, 0) && r.top < Math.min(m.bottom, innerHeight) - 40) return; $('ae-fx').scrollIntoView({ block: 'start', inline: 'nearest' }); }); }
   const presetKey = () => 'hmp-audio-presets-' + curId;
   const loadPresets = () => { try { return JSON.parse(localStorage.getItem(presetKey()) || '{}'); } catch { return {}; } };
   function listPresets() { const sel = $('ae-preset'); sel.textContent = ''; sel.append(new Option('Presets…', '')); for (const k of Object.keys(loadPresets())) sel.append(new Option(k, k)); }
@@ -442,21 +465,34 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
     ax.addEventListener('pointermove', e => { if (!dr) return; const ch = cv.clientHeight || 260, L = dr.az[1] - dr.az[0], d = (e.clientY - dr.y) / ((ch - 18) / S.chs.length) * L; let a = dr.az[0] + d, b = a + L; if (a < 0) { a = 0; b = L; } if (b > 1) { b = 1; a = 1 - L; } S.az = [a, b]; draw(); });
     ax.addEventListener('pointerup', () => { dr = null; }); }
   $('ae-scroll').oninput = e => { const maxStart = Math.max(0, len() - W() * S.spp); S.start = maxStart * e.target.value / 1000; draw(); };
-  cv.addEventListener('keydown', e => {
-    if (!S.chs) return; const k = e.key, ctrl = e.ctrlKey || e.metaKey; let used = true;
-    if (ctrl && k.toLowerCase() === 'z' && !e.shiftKey) undoRedo(true); else if (ctrl && (k.toLowerCase() === 'y' || (k.toLowerCase() === 'z' && e.shiftKey))) undoRedo(false);
-    else if (ctrl && k.toLowerCase() === 'x') doCut(); else if (ctrl && k.toLowerCase() === 'c') doCopy(); else if (ctrl && k.toLowerCase() === 'v') doPaste(e.shiftKey); else if (ctrl && k.toLowerCase() === 'a') { S.sel = [0, len()]; refreshAll(); }
+  const NUDGE_S = 0.01; // Alt+Left / Alt+Right move the selection (or the cursor) by 10 ms
+  function nudge(dir) { const d = Math.max(1, Math.round(S.sr * NUDGE_S)) * dir, n = len(); if (hasSel()) { const w = S.sel[1] - S.sel[0], a = Math.max(0, Math.min(n - w, S.sel[0] + d)); S.sel = [a, a + w]; S.cursor = a; } else S.cursor = Math.max(0, Math.min(n, S.cursor + d)); if (S.cursor < S.start || S.cursor > S.start + W() * S.spp) S.start = Math.max(0, S.cursor - W() * S.spp / 2); clampView(); draw(); syncButtons(); }
+  // One key table for the waveform and for the rest of the editor (see the dialog handler below). Returns true when it used the key.
+  function editorKey(e) {
+    if (!S.chs) return false; const k = e.key, kl = k.toLowerCase(), ctrl = e.ctrlKey || e.metaKey; let used = true;
+    if (ctrl && kl === 'z' && !e.shiftKey) undoRedo(true); else if (ctrl && (kl === 'y' || (kl === 'z' && e.shiftKey))) undoRedo(false);
+    else if (ctrl && kl === 's') { if (!$('ae-save').disabled) saveWav(); }
+    else if (ctrl && kl === 'd') doDup();
+    else if (ctrl && kl === 'x') doCut(); else if (ctrl && kl === 'c') doCopy(); else if (ctrl && kl === 'v') doPaste(e.shiftKey); else if (ctrl && kl === 'a') { S.sel = [0, len()]; refreshAll(); }
+    else if (e.altKey && !ctrl && (k === 'ArrowLeft' || k === 'ArrowRight')) nudge(k === 'ArrowLeft' ? -1 : 1);
+    else if (e.altKey || (ctrl && !/^Arrow/.test(k))) used = false;
     else if (k === 'Delete' || k === 'Backspace') doDelete(); else if (k === ' ') play(); else if (k === '+' || k === '=') zoomAt(0.5); else if (k === '-') zoomAt(2);
     else if (k === 'm' || k === 'M') addMarker(); else if (k === 'Home') { S.cursor = 0; S.sel = [0, 0]; S.start = 0; draw(); } else if (k === 'End') { S.cursor = len(); S.sel = [0, 0]; S.start = Math.max(0, len() - W() * S.spp); draw(); }
-    else if (k === 'ArrowLeft' || k === 'ArrowRight') { const step = Math.max(1, Math.round(S.spp * (ctrl ? 100 : 10))) * (k === 'ArrowLeft' ? -1 : 1), base = hasSel() && e.shiftKey ? (S.cursor === S.sel[0] ? S.sel[1] : S.sel[0]) : S.cursor, np = Math.max(0, Math.min(len(), (e.shiftKey ? S.cursor : S.cursor) + step));
+    else if (k === 'ArrowLeft' || k === 'ArrowRight') { const step = Math.max(1, Math.round(S.spp * (ctrl ? 100 : 10))) * (k === 'ArrowLeft' ? -1 : 1), np = Math.max(0, Math.min(len(), S.cursor + step));
       if (e.shiftKey) { const anchor = hasSel() ? (S.cursor === S.sel[0] ? S.sel[1] : S.sel[0]) : S.cursor; S.sel = [Math.min(anchor, np), Math.max(anchor, np)]; S.cursor = np; if (S.sel[0] === S.sel[1]) S.sel = [0, 0]; } else { S.sel = [0, 0]; S.cursor = np; }
       if (S.cursor < S.start || S.cursor > S.start + W() * S.spp) S.start = Math.max(0, S.cursor - W() * S.spp / 2); clampView(); draw(); syncButtons(); }
     else used = false;
-    if (used) { e.preventDefault(); e.stopPropagation(); }
-  });
-  dlg.addEventListener('keydown', e => { // undo / redo also work when a button or the effects panel has the focus
-    if (e.defaultPrevented || !(e.ctrlKey || e.metaKey) || e.altKey || !S.chs || e.target === cv || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
-    const k = e.key.toLowerCase(); if (k === 'z' && !e.shiftKey) { e.preventDefault(); undoRedo(true); } else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); undoRedo(false); }
+    return used;
+  }
+  cv.addEventListener('keydown', e => { if (editorKey(e)) { e.preventDefault(); e.stopPropagation(); } });
+  // The same keys work anywhere in the editor, except while typing in a field. A focused button / link / slider keeps its own Space, Enter and arrows.
+  dlg.addEventListener('keydown', e => {
+    if (e.defaultPrevented || e.isComposing || !S.chs || e.target === cv || (globalThis.HmpEditorShortcuts ? HmpEditorShortcuts.typing(e) : /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable)) return;
+    const t = e.target, ctrl = e.ctrlKey || e.metaKey, kl = e.key.toLowerCase(), own = t.closest?.('button,summary,a,input,select,svg,.eq-param,.cv-box,#ae-axis,#ae-scroll');
+    if (ctrl) { if (!['z', 'y', 's', 'd', 'x', 'c', 'v', 'a'].includes(kl)) return; if (['x', 'c', 'a'].includes(kl) && (t.closest?.('.eq-param,.cv-box') || String(getSelection()).length)) return; if (kl === 'v' && t.closest?.('.eq-param,.cv-box')) return; }
+    else if (e.altKey) { if (!/^Arrow(Left|Right)$/.test(e.key) || own) return; }
+    else if (own || !['Delete', 'Backspace', ' ', '+', '=', '-', 'Home', 'End'].includes(e.key)) return;
+    if (editorKey(e)) e.preventDefault();
   });
   function addMarker() { if (!S.chs) return; S.markers.push({ pos: S.cursor, label: 'Marker ' + (S.markers.length + 1) }); S.version += 0; refreshAll(); say('Marker added at ' + fmtT(S.cursor / S.sr) + '.'); }
   $('ae-mk-add').onclick = addMarker; $('ae-mk-clear').onclick = () => { S.markers = []; refreshAll(); };
@@ -468,7 +504,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
   $('ae-zin').onclick = () => zoomAt(0.5); $('ae-zout').onclick = () => zoomAt(2); $('ae-zfit').onclick = () => { S.spp = fitSpp(); S.start = 0; clampView(); draw(); };
   $('ae-zsel').onclick = () => { if (hasSel()) { S.spp = Math.max(1 / 32, (S.sel[1] - S.sel[0]) / W()); S.start = S.sel[0]; clampView(); draw(); } }; $('ae-z1').onclick = () => { S.spp = 1 / 24; const c = hasSel() ? S.sel[0] : S.cursor; S.start = c - W() * S.spp / 2; clampView(); draw(); };
   $('ae-view').onchange = draw; $('ae-save').onclick = saveWav; $('ae-an-run').onclick = analyze;
-  $('ae-fx').onchange = () => { const v = $('ae-fx').value; if (v === '__expr') { $('ae-fx').value = curId; exprPanel?.focus('fx'); return; } showFx(v); };
+  $('ae-fx').onchange = () => { const v = $('ae-fx').value; if (v === '__expr') { $('ae-fx').value = curId; exprPanel?.focus('fx'); return; } showFx(v); revealFx(); };
   $('ae-preview').onclick = () => previewFx(false); $('ae-hear-orig').onclick = () => previewFx(true); $('ae-fx-cancel').onclick = cancelWorker;
   $('ae-fx-apply').onclick = () => applyEffect(curId, { ...curParams });
   $('ae-fx-learn').onclick = async () => { if (!hasSel()) { say('Select a quiet part that contains only the noise first.'); return; } const cps = S.chs.map(x => x.slice(S.sel[0], S.sel[1])); try { const r = await runWorker({ type: 'learn', sr: S.sr, chs: cps }, cps.map(x => x.buffer)); S.profile = r.profile; say('Noise learned from ' + fmtT((S.sel[1] - S.sel[0]) / S.sr) + '. Now select the sound to clean and press Apply.'); } catch (e) { say(e.cancelled ? 'Cancelled.' : e.message); } };
@@ -570,6 +606,6 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       async rollbackTo(d) { while (S.undo.length > d) undoRedo(true); },
       async replay(op, a, b) { OL.lastRec = null; let ok = false; try { ok = await op.recipe.run(a, b); } catch (e) { say(friendly(e.message || '')); } if (!ok) return null; return { map: OL.lastRec ? OL.lastRec.map : null }; },
     });
-    if (globalThis.HmpAudioSpec) SP = globalThis.HmpAudioSpec.attach({ dlg, grid: OL.wrap, sr: () => S.sr, view: () => ({ start: S.start, spp: S.spp, w: W() }), frames: () => len(), read: async (a, n) => S.chs.map(x => x.subarray(a, a + n)), sel: () => S.sel, cursor: () => S.cursor, playAt: () => S.play?.at?.() ?? null, highlight: () => OL.highlight(), relayout: () => { dock(); draw(); } });
+    if (globalThis.HmpAudioSpec) SP = globalThis.HmpAudioSpec.attach({ dlg, grid: OL.wrap, mount: dlg.querySelector('.ae-stick'), sr: () => S.sr, view: () => ({ start: S.start, spp: S.spp, w: W() }), frames: () => len(), read: async (a, n) => S.chs.map(x => x.subarray(a, a + n)), sel: () => S.sel, cursor: () => S.cursor, playAt: () => S.play?.at?.() ?? null, highlight: () => OL.highlight(), relayout: () => { dock(); draw(); } });
   }
 })();

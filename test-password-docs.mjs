@@ -8,7 +8,7 @@ import { encryptOoxml } from './visual-viewers/password/ooxml-write.mjs?v=1';
 import { encryptStandard } from './tools/gen-password-fixtures.mjs';
 import { inspectZip, unlockZip, decryptZip, encryptZipAes } from './visual-viewers/password/zip.mjs?v=1';
 import { inspectOdf, unlockOdf, decryptOdf, encryptOdf } from './visual-viewers/password/odf.mjs?v=1';
-import { inspectLegacy, unlockLegacy, decryptLegacy } from './visual-viewers/password/legacy.mjs?v=1';
+import { inspectLegacy, unlockLegacy, decryptLegacy } from './visual-viewers/password/legacy.mjs?v=2';
 let bad = 0; const ok = (n, v, i = '') => { console.log((v ? 'PASS ' : 'FAIL ') + n, i); if (!v) bad++; };
 const hex = u => Buffer.from(u).toString('hex'), fromHex = s => Uint8Array.from(s.match(/../g) || [], x => parseInt(x, 16)), same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 // --- known vectors ---

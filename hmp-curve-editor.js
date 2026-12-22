@@ -9,7 +9,7 @@
   'use strict';
   if (typeof document !== 'undefined' && !document.getElementById('hmp-curve-editor-css')) {
     const st = document.createElement('style'); st.id = 'hmp-curve-editor-css';
-    st.textContent = '.cv-box{grid-column:1/-1;max-width:640px;min-width:0;background:#f2f2f2;color:#222;border:1px solid #bbb;border-radius:4px;padding:6px 8px;margin:4px 0}.cv-box b{font-size:12px}.cv-svg{display:block;width:100%;height:150px;touch-action:none;user-select:none;cursor:crosshair;background:#fff;border-radius:3px}.cv-svg [data-cv-point]{cursor:move}.cv-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:4px 0}.cv-row label{display:flex;align-items:center;gap:4px;font-size:12px;color:#222}.cv-field{width:84px;height:24px;border:1px solid #999;background:#fff;color:#000;padding:2px 4px;text-align:right}.cv-field:disabled{background:#eee}.cv-btn{min-width:30px;font-weight:bold}.cv-msg{font-size:11px;color:#555;margin:2px 0}.cv-more{grid-column:1/-1}.cv-more>summary{cursor:pointer;font-size:13px}';
+    st.textContent = '.cv-box{grid-column:1/-1;max-width:640px;min-width:0;background:#f2f2f2;color:#222;border:1px solid #bbb;border-radius:4px;padding:6px 8px;margin:4px 0}.cv-box b{font-size:12px}.cv-svg{display:block;width:100%;height:150px;touch-action:none;user-select:none;cursor:crosshair;background:#fff;border-radius:3px}.cv-svg [data-cv-point]{cursor:move}.cv-row{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;margin:4px 0}.cv-row label{display:flex;align-items:center;gap:4px;font-size:12px;color:#222}.cv-field{width:84px;height:24px;border:1px solid #999;background:#fff;color:#000;padding:2px 4px;text-align:right}.cv-field:disabled{background:#eee}.cv-btn{min-width:30px;font-weight:bold}.cv-msg{font-size:12px;color:#555;margin:2px 0}.cv-more{grid-column:1/-1}.cv-more>summary{cursor:pointer;font-size:13px}';
     document.head.appendChild(st);
   }
   const NS = 'http://www.w3.org/2000/svg', W = 320, H = 150, L = 38, R = 312, T = 10, B = 128, GAP = 0.0005;
@@ -56,16 +56,16 @@
     function curveY(x) { const f = g.HmpCurve && g.HmpCurve.evaluator(pts); return f ? f(x) : base(); }
     function draw() {
       svg.replaceChildren(); const d = dur();
-      el('rect', { x: L, y: T, width: R - L, height: B - T, fill: '#fff', stroke: '#999' });
-      for (const v of [q.min, (q.min + q.max) / 2, q.max]) { const y = py(v); el('line', { x1: L, x2: R, y1: y, y2: y, stroke: '#ddd' }); el('text', { x: L - 3, y: y + 3, 'text-anchor': 'end', 'font-size': 8, fill: '#333' }, fmtNum(v)); }
-      for (let k = 0; k <= 4; k++) { const x = px(k / 4); el('line', { x1: x, x2: x, y1: T, y2: B, stroke: '#eee' }); el('text', { x, y: B + 11, 'text-anchor': k === 0 ? 'start' : k === 4 ? 'end' : 'middle', 'font-size': 8, fill: '#333' }, fmtNum(d * k / 4) + (k === 4 ? ' s' : '')); }
-      el('text', { x: 3, y: 8, 'font-size': 8, fill: '#333' }, q.unit || '');
-      el('text', { x: (L + R) / 2, y: H - 3, 'text-anchor': 'middle', 'font-size': 8, fill: '#555' }, 'Time from the start of the selection');
-      if (!pts.length) { const y = py(base()); el('line', { x1: L, x2: R, y1: y, y2: y, stroke: '#1768a2', 'stroke-width': 1.5, 'stroke-dasharray': '5 4' }); }
+      el('rect', { x: L, y: T, width: R - L, height: B - T, fill: '#fff', stroke: '#999', class: 'hmp-g-plot' });
+      for (const v of [q.min, (q.min + q.max) / 2, q.max]) { const y = py(v); el('line', { x1: L, x2: R, y1: y, y2: y, stroke: '#ddd', class: 'hmp-g-grid' }); el('text', { x: L - 3, y: y + 4, 'text-anchor': 'end', 'font-size': 10, fill: '#333', class: 'hmp-g-text' }, fmtNum(v)); }
+      for (let k = 0; k <= 4; k++) { const x = px(k / 4); el('line', { x1: x, x2: x, y1: T, y2: B, stroke: '#eee', class: 'hmp-g-grid' }); el('text', { x, y: B + 12, 'text-anchor': k === 0 ? 'start' : k === 4 ? 'end' : 'middle', 'font-size': 10, fill: '#333', class: 'hmp-g-text' }, fmtNum(d * k / 4) + (k === 4 ? ' s' : '')); }
+      el('text', { x: 3, y: 9, 'font-size': 10, fill: '#333', class: 'hmp-g-text' }, q.unit || '');
+      el('text', { x: (L + R) / 2, y: H - 3, 'text-anchor': 'middle', 'font-size': 10, fill: '#555', class: 'hmp-g-text' }, 'Time from the start of the selection');
+      if (!pts.length) { const y = py(base()); el('line', { x1: L, x2: R, y1: y, y2: y, stroke: '#1768a2', 'stroke-width': 1.5, 'stroke-dasharray': '5 4', class: 'hmp-g-line' }); }
       else {
         const f = g.HmpCurve.evaluator(pts), dense = []; for (let k = 0; k <= 160; k++) dense.push(`${k ? 'L' : 'M'}${px(k / 160)},${py(f(k / 160))}`);
-        el('path', { d: dense.join(' '), fill: 'none', stroke: '#1768a2', 'stroke-width': 2 });
-        pts.forEach((p, i) => { const c = el('circle', { cx: px(p.x), cy: py(p.y), r: i === sel ? 6 : 4.5, fill: i === sel ? '#e07b00' : '#1768a2', stroke: 'white', 'stroke-width': 1, 'data-cv-point': i }); const t = document.createElementNS(NS, 'title'); t.textContent = fmtTime(p.x * d) + ', ' + fmtVal(p.y, q); c.append(t); });
+        el('path', { d: dense.join(' '), fill: 'none', stroke: '#1768a2', 'stroke-width': 2, class: 'hmp-g-line' });
+        pts.forEach((p, i) => { const c = el('circle', { cx: px(p.x), cy: py(p.y), r: i === sel ? 7 : 5, fill: i === sel ? '#e07b00' : '#1768a2', stroke: 'white', 'stroke-width': 2, class: i === sel ? 'hmp-g-dot hmp-g-sel' : 'hmp-g-dot', 'data-cv-point': i }); const t = document.createElementNS(NS, 'title'); t.textContent = fmtTime(p.x * d) + ', ' + fmtVal(p.y, q); c.append(t); });
       }
       sync();
     }

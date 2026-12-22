@@ -71,6 +71,7 @@ function installPrompt(app) {
       const { askPassword } = await import('../../../password-prompt.mjs?v=1');
       const pw = await askPassword({ fileName: activeFile?.name || '', wrong: reason === 2, doc: document });
       const c = cb; cb = null; if (!c) return;
+      if (pw != null) try { window.frameElement?.parentElement?.parentElement?.setAttribute('data-hmp-decrypted', '1'); } catch {}   // Save As: a password-opened PDF saves without one unless a new one is typed
       if (pw == null) { pwCancelled = true; c(new Error('PasswordPrompt cancelled.')); } else c(pw);
     },
     async close() {},
@@ -84,6 +85,7 @@ async function openFile(file) {
     const app = await ready();
     if (token !== generation) return;
     installPrompt(app); pwCancelled = false;
+    try { window.frameElement?.parentElement?.parentElement?.removeAttribute('data-hmp-decrypted'); } catch {}
     await app.close();
     clearUrl();
     if (token !== generation) return;

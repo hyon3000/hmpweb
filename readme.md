@@ -202,7 +202,7 @@ Long and huge audio and video are read in segments. Half-gigabyte, three-hour MK
 
 *Sheet view of a MIDI file next to the playlist.*
 
-- Password-protected files (Office, PDF, ZIP, OpenDocument…) open after you type the password; the password stays in memory only. Saving an edited Word, Excel, PowerPoint or OpenDocument file lets you set a new password (leave it empty for none).
+- Password-protected files (Office including old .ppt, PDF, ZIP, OpenDocument…) open after you type the password; the password stays in memory only; password-protected RAR and 7z archives (up to 512 MB unpacked) open the same way and show a file list with a preview. Saving an edited Word, Excel, PowerPoint, OpenDocument or PDF file lets you set a new password (AES-256; leave it empty for none).
 
 ## Quick start
 

@@ -60,8 +60,8 @@ export class PdfWriter {
     this._emit(data);
     this._emit(latin1('\nendstream\nendobj\n'));
   }
-  // Writes xref + trailer; returns a Blob (or null when a sink is used). idHex is optional (no /ID when omitted).
-  finish(rootId, infoId, idHex) {
+  // Writes xref + trailer; returns a Blob (or null when a sink is used). idHex is optional (no /ID when omitted). extraTrailer: more trailer entries as text (e.g. /Encrypt 5 0 R).
+  finish(rootId, infoId, idHex, extraTrailer = '') {
     const n = this.next, xrefPos = this.pos;
     let x = 'xref\n0 ' + n + '\n0000000000 65535 f \n';
     for (let i = 1; i < n; i++) {
@@ -69,7 +69,7 @@ export class PdfWriter {
       x += String(this.offsets[i]).padStart(10, '0') + ' 00000 n \n';
       if (x.length >= 20480) { this._emit(latin1(x)); x = ''; }   // emitted in pieces: no single huge string for many objects
     }
-    x += 'trailer\n<< /Size ' + n + ' /Root ' + rootId + ' 0 R' + (infoId ? ' /Info ' + infoId + ' 0 R' : '') + (idHex ? ' /ID [<' + idHex + '> <' + idHex + '>]' : '') + ' >>\nstartxref\n' + xrefPos + '\n%%EOF\n';
+    x += 'trailer\n<< /Size ' + n + ' /Root ' + rootId + ' 0 R' + (infoId ? ' /Info ' + infoId + ' 0 R' : '') + (idHex ? ' /ID [<' + idHex + '> <' + idHex + '>]' : '') + (extraTrailer ? ' ' + extraTrailer : '') + ' >>\nstartxref\n' + xrefPos + '\n%%EOF\n';
     this._emit(latin1(x));
     return this._done();
   }

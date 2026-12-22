@@ -2,11 +2,11 @@
  * Tracks are listed top to bottom; an upper video track is drawn above the tracks below it. */
 (() => {
   'use strict';
-  const HEIGHTS = [40, 64, 96];
+  const HEIGHTS = [56, 72, 96];
   let counter = 0;
   const newId = () => 't' + Date.now().toString(36) + (counter++).toString(36);
   const clipKind = (clip, kindOf) => kindOf(clip) === 'audio' ? 'audio' : 'video';
-  const makeTrack = (kind, name, h = 64) => ({ id: newId(), kind, name, locked: false, muted: false, solo: false, hidden: false, h });
+  const makeTrack = (kind, name, h = 56) => ({ id: newId(), kind, name, locked: false, muted: false, solo: false, hidden: false, h });
   function nextName(tracks, kind) {
     const label = kind === 'audio' ? 'Audio ' : 'Video ';
     let n = tracks.filter(t => t.kind === kind).length + 1;
@@ -15,7 +15,7 @@
   }
   const clean = track => ({ id: String(track.id), kind: track.kind === 'audio' ? 'audio' : 'video',
     name: String(track.name || '').slice(0, 40) || 'Track', locked: !!track.locked, muted: !!track.muted,
-    solo: !!track.solo, hidden: !!track.hidden, h: HEIGHTS.includes(track.h) ? track.h : 64,
+    solo: !!track.solo, hidden: !!track.hidden, h: HEIGHTS.includes(track.h) ? track.h : 56,
     ...(Number.isFinite(track.gainDb) && track.gainDb !== 0 ? { gainDb: Math.max(-60, Math.min(12, track.gainDb)) } : {}) });
   // Old projects (no tracks): every clip gets a level above every earlier clip it overlaps, so the old
   // "later in the list is drawn on top" order is kept exactly. Level 1 is the lowest track.

@@ -3,6 +3,9 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
 /* Local browser media editor for HMP. */
 (() => {
   'use strict';
+  // shared editor look (older pages do not list the stylesheet or the dialog class)
+  if (!document.querySelector('link[href^="hmp-editor-ui.css"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'hmp-editor-ui.css?v=231'; document.head.appendChild(l); }
+  document.getElementById('dlg-media-editor')?.classList.add('hmp-editor');
 
   const RATE = 48000;
   const FPS = 30;
@@ -1153,7 +1156,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
     }
 
     // ---- Timeline: zoom, ruler, virtualised lanes, time-range selection ----
-    const LABEL_W = 150, GAP_W = 8, RULER_H = 30, MAX_TRACK_PX = 8e6;
+    let LABEL_W = 150; const NARROW = matchMedia('(max-width: 600px), (pointer: coarse)'); const GAP_W = 8, RULER_H = 30, MAX_TRACK_PX = 8e6;
     const zoom = { pps: 0, fit: true };
     const tl = { scale: 5, pps: 1, trackPx: 1, lanes: null, rulerTick: null, winFrom: Infinity, winTo: -Infinity, raf: 0 };
     const timelineEl = $('ed-timeline');
@@ -1403,6 +1406,47 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       if (!clip.fade.offset) delete clip.fade.offset;
     }
 
+    // ---- Small shared pieces: a time bubble while dragging, and one pop-up menu (track "⋯" menu, clip right-click menu) ----
+    let tipEl = null;
+    function tipAt(event, text) {
+      if (!tipEl) { tipEl = element('div', { className: 'ed-drag-tip', role: 'status' }); dialog.append(tipEl); }
+      tipEl.textContent = text;
+      tipEl.style.left = clamp(event.clientX + 12, 4, innerWidth - tipEl.offsetWidth - 4) + 'px';
+      tipEl.style.top = Math.max(4, event.clientY - 34) + 'px';
+    }
+    const tipHide = () => { tipEl?.remove(); tipEl = null; };
+    let menuEl = null, menuOff = null;
+    function closeMenu(refocus) {
+      if (!menuEl) return;
+      const back = menuEl._back; menuEl.remove(); menuEl = null; menuOff?.(); menuOff = null;
+      if (refocus && back?.isConnected) back.focus({ preventScroll: true });
+    }
+    // items: [{ label, run, pressed? }] or { node } for a ready-made row. at: a point {x, y}; back: the element that gets focus again.
+    function openMenu(at, items, back) {
+      closeMenu();
+      const menu = element('div', { className: 'ed-menu', role: 'menu' });
+      menu._back = back;
+      for (const item of items) {
+        if (item.node) { menu.append(item.node); continue; }
+        const b = element('button', { type: 'button', textContent: item.label });
+        b.setAttribute('role', item.pressed === undefined ? 'menuitem' : 'menuitemcheckbox');
+        if (item.pressed !== undefined) b.setAttribute('aria-checked', String(!!item.pressed));
+        if (item.disabled) b.disabled = true;
+        b.onclick = () => { closeMenu(true); item.run(); };
+        menu.append(b);
+      }
+      dialog.append(menu); menuEl = menu;
+      menu.style.left = clamp(at.x, 4, Math.max(4, innerWidth - menu.offsetWidth - 4)) + 'px';
+      menu.style.top = clamp(at.y, 4, Math.max(4, innerHeight - menu.offsetHeight - 4)) + 'px';
+      menu.querySelector('button:not(:disabled)')?.focus({ preventScroll: true });
+      const down = e => { if (!menu.contains(e.target)) closeMenu(false); };
+      const key = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeMenu(true); } };
+      document.addEventListener('pointerdown', down, true); document.addEventListener('keydown', key, true);
+      menuOff = () => { document.removeEventListener('pointerdown', down, true); document.removeEventListener('keydown', key, true); };
+    }
+    dialog.addEventListener('close', () => { closeMenu(false); tipHide(); });
+    NARROW.addEventListener?.('change', () => { if (dialog.open) drawTimeline(); });
+
     // ---- Timeline: clip boxes and track rows ----
     function buildClipBox(clip, track, rowH) {
       const scale = tl.scale, timeline = timelineEl;
@@ -1425,7 +1469,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
         shapeOut.style.width = (100 * local.out / len) + '%';
         for (const b of box.querySelectorAll('.ed-fade')) {
           const out = b.dataset.edFade === 'out';
-          b.style[out ? 'right' : 'left'] = 'calc(' + (100 * (out ? local.out : local.in) / len) + '% - 5px)';
+          b.style[out ? 'right' : 'left'] = 'calc(' + (100 * (out ? local.out : local.in) / len) + '% - 6px)';
           b.title = 'Fade ' + (out ? 'out' : 'in') + ': ' + (out ? local.out : local.in).toFixed(2) + ' s. Drag to change, or use the arrow keys.';
         }
       };
@@ -1439,7 +1483,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       const handle = edge => {
         const resize = edge === 'resize';
         const title = resize ? 'Stretch clip duration' : 'Trim ' + edge + ' edge';
-        const button = element('button', { type: 'button', className: resize ? 'ed-time-resize' : 'ed-trim',
+        const button = element('button', { type: 'button', className: (resize ? 'ed-time-resize' : 'ed-trim') + ' hmp-grip',
           textContent: resize ? '' : '⋮', title });
         button.setAttribute('aria-label', title + ' of ' + clip.asset.file.name);
         if (resize) button.dataset.edTimeResize = '';
@@ -1470,12 +1514,14 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
             adjust(tc.mode === 'slip' ? delta : snapTime(clip, edgeTime + delta, scale, width, false, playhead, [...tc.followers.map(f => f[0]), tc.neighbor?.clip]) - edgeTime, initial);
             fitBar();
             repaintArt();
+            tipAt(move, resize ? 'Length ' + displayTime(lengthOf(clip)) : (edge === 'left' ? 'Start ' + displayTime(clip.start) : 'End ' + displayTime(endOf(clip))) + ' \u00b7 length ' + displayTime(lengthOf(clip)));
             showProperties();
             updateTimeDisplay(scale);
             void stillPreview();
           };
           button.onpointerup = button.onpointercancel = () => {
             button.onpointermove = button.onpointerup = button.onpointercancel = null;
+            tipHide();
             refresh();
             restoreFocus();
           };
@@ -1494,7 +1540,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
         return button;
       };
       const fadeHandle = edge => {
-        const button = element('button', { type: 'button', className: 'ed-fade' });
+        const button = element('button', { type: 'button', className: 'ed-fade hmp-grip' });
         button.dataset.edFade = edge;
         button.setAttribute('aria-label', 'Fade ' + edge + ' of ' + clip.asset.file.name);
         const current = () => localFade(clip)[edge];
@@ -1523,24 +1569,27 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
         };
         return button;
       };
-      const remove = element('button', { type: 'button', className: 'ed-lane-remove', textContent: '×',
-        title: 'Delete clip', ariaLabel: 'Delete ' + clip.asset.file.name });
-      remove.onpointerdown = event => event.stopPropagation();
-      remove.onclick = event => {
-        event.stopPropagation();
-        if (!busy()) { selectClip(clip); removeClip(false); }
-      };
       const transBadge = clip.trans ? element('i', { className: 'ed-trans-shape', title: 'Transition: ' + (TRN.TYPES.find(t => t[0] === clip.trans.type)?.[1] || clip.trans.type) + ', ' + clip.trans.dur.toFixed(2) + ' s' }) : null;
       if (transBadge) transBadge.style.width = (100 * clip.trans.dur / (lengthOf(clip) || 1)) + '%';
       const wave = waveCanvas(clip, rowH);
       const film = filmCanvas(clip, rowH);
-      box.append(...(film ? [film] : []), ...(wave ? [wave] : []), shapeIn, shapeOut, ...(transBadge ? [transBadge] : []), handle('left'), bar, handle('right'), remove);
+      box.append(...(film ? [film] : []), ...(wave ? [wave] : []), shapeIn, shapeOut, ...(transBadge ? [transBadge] : []), handle('left'), bar, handle('right'));
       if (kindOf(clip) !== 'audio') box.append(fadeHandle('in'), fadeHandle('out'));
       else box.append(fadeHandle('in'), fadeHandle('out'));
       if (kindOf(clip) !== 'image') box.append(handle('resize'));
       fitBar();
       bar.onclick = event => {
         if (event.detail === 0 && !busy()) { selectClip(clip); refresh(); }
+      };
+      // Right-click (or the menu key): the clip actions that used to be a small × on the clip
+      bar.oncontextmenu = event => {
+        event.preventDefault();
+        if (busy()) return;
+        selectClip(clip); refresh();
+        const run = id => () => { const b = $(id); if (b && !b.disabled) b.click(); };
+        openMenu({ x: event.clientX, y: event.clientY }, [
+          { label: 'Delete clip', run: run('ed-remove') }, { label: 'Delete and close the gap', run: run('ed-ripple') },
+          { label: 'Split at playhead', run: run('ed-split') }, { label: 'Duplicate', run: run('ed-duplicate') }], null);
       };
       bar.onpointerdown = event => {
         if (event.button !== 0 || busy()) return;
@@ -1565,9 +1614,11 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
           for (const lane of timeline.querySelectorAll('.ed-lane')) lane.classList.toggle('ed-drop', lane.dataset.track === dropTrack && dropTrack !== clip.track);
           fitBar();
           showProperties();
+          tipAt(e, 'Start ' + displayTime(clip.start));
         };
         const finish = () => {
           bar.onpointermove = bar.onpointerup = bar.onpointercancel = null;
+          tipHide();
           if (dropTrack !== clip.track) clip.track = dropTrack;
           refresh();
         };
@@ -1594,19 +1645,28 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       name.setAttribute('aria-label', 'Track name');
       name.onfocus = () => { project.activeTrack = track.id; };
       name.onchange = () => { if (!busy()) { track.name = name.value.trim().slice(0, 40) || track.name; refresh(); } };
+      // Header: the name and three small toggles; everything else is in the "⋯" menu. On a narrow or touch screen only the 40 px "⋯" button is shown.
       const flags = element('div', { className: 'ed-track-row' },
-        flag('Mute', 'Mute ' + track.name + ' (silence its sound)', track.muted, toggle('muted')),
-        flag('Solo', 'Solo ' + track.name + ' (hear only soloed tracks)', track.solo, toggle('solo')),
-        flag('Lock', 'Lock ' + track.name + ' (protect its clips from changes)', track.locked, toggle('locked')));
-      if (track.kind === 'video') flags.append(flag('Hide', 'Hide ' + track.name + ' (do not show or export its picture)', track.hidden, toggle('hidden')));
-      const acts = element('div', { className: 'ed-track-row' },
-        flag('Up', 'Move ' + track.name + ' up', false, () => moveTrack(track.id, -1)),
-        flag('Down', 'Move ' + track.name + ' down', false, () => moveTrack(track.id, 1)),
-        flag('Size', 'Change the height of ' + track.name, false, () => { track.h = TR.HEIGHTS[(TR.HEIGHTS.indexOf(track.h) + 1) % TR.HEIGHTS.length]; refresh(); }),
-        flag('Remove', 'Remove ' + track.name, false, () => removeTrack(track.id)));
+        flag('M', 'Mute ' + track.name + ' (silence its sound)', track.muted, toggle('muted')),
+        flag('S', 'Solo ' + track.name + ' (hear only soloed tracks)', track.solo, toggle('solo')),
+        flag('L', 'Lock ' + track.name + ' (protect its clips from changes)', track.locked, toggle('locked')));
+      flags.querySelectorAll('button').forEach(b => b.classList.add('ed-track-toggle'));
+      const more = element('button', { type: 'button', className: 'ed-track-flag ed-track-more', textContent: '\u22ef', title: 'More for ' + track.name + ': mute, solo, lock, move, height, remove' });
+      more.setAttribute('aria-label', 'More for ' + track.name); more.setAttribute('aria-haspopup', 'menu');
+      more.onclick = () => {
+        if (busy()) return;
+        const r = more.getBoundingClientRect(), items = [
+          { label: 'Mute', pressed: track.muted, run: toggle('muted') }, { label: 'Solo', pressed: track.solo, run: toggle('solo') }, { label: 'Lock', pressed: track.locked, run: toggle('locked') },
+          ...(track.kind === 'video' ? [{ label: 'Hide picture', pressed: track.hidden, run: toggle('hidden') }] : []),
+          { label: 'Move up', run: () => moveTrack(track.id, -1) }, { label: 'Move down', run: () => moveTrack(track.id, 1) },
+          { label: 'Change height', run: () => { track.h = TR.HEIGHTS[(TR.HEIGHTS.indexOf(track.h) + 1) % TR.HEIGHTS.length]; refresh(); } },
+          { label: 'Remove track', run: () => removeTrack(track.id) }];
+        if (track.kind === 'audio') items.push({ node: faderRow(track) });
+        openMenu({ x: r.left, y: r.bottom + 2 }, items, more);
+      };
+      flags.append(more);
       const head = element('div', { className: 'ed-track-head' }, name, flags);
-      if (track.h >= 64) head.append(acts);
-      if (track.kind === 'audio' && track.h >= 64) head.append(faderRow(track));
+      if (track.kind === 'audio' && track.h >= 72) head.append(faderRow(track));
       const lane = element('div', { className: 'ed-lane' + (track.id === project.activeTrack ? ' ed-lane-active' : '') }, head, trackEl);
       lane.dataset.track = track.id; lane.dataset.kind = track.kind;
       lane.style.top = top + 'px'; lane.style.height = track.h + 'px';
@@ -1630,6 +1690,8 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       }
 
       function drawTimeline() {
+        LABEL_W = NARROW.matches ? 48 : 150;
+        timelineEl.classList.toggle('ed-narrow', NARROW.matches);
         const scale = timelineScale(), pps = currentPps(scale);
         Object.assign(tl, { scale, pps, trackPx: Math.round(scale * pps) });
         const left = timelineEl.scrollLeft, top = timelineEl.scrollTop;
@@ -2086,7 +2148,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
           }
           if (added.length) project.time = project.selected.start;
           if (added.length && !visualClips().length && $('ed-format').value === 'video') $('ed-format').value = 'audio';
-          setStatus(errors.length ? errors.join(' ') : added.length + ' clip(s) added.');
+          setStatus(errors.length ? errors.join(' ') : added.length === 1 ? 'Added ' + added[0].file.name + '.' : added.length + ' clips added.');
         }
         refresh();
       }
@@ -2950,7 +3012,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
         else rangeAnchor = t;
         scrubTo(t);
       };
-      const step = event.ctrlKey || event.metaKey ? 1 : event.altKey ? 0.01 : 0.1;
+      const step = event.ctrlKey || event.metaKey ? 1 : event.altKey ? 1 / FPS : 0.1; // Alt = one frame
       if (key === 'ArrowLeft' || key === 'ArrowRight') { event.preventDefault(); move(project.time + (key === 'ArrowLeft' ? -step : step)); }
       else if (key === 'Home') { event.preventDefault(); move(0); }
       else if (key === 'End') { event.preventDefault(); move(duration()); }
@@ -2962,6 +3024,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       else if (key.toLowerCase() === 'o' && !busy()) { event.preventDefault(); setRange(validRange()?.start ?? 0, project.time); }
       else if (key === 'Escape' && validRange()) { event.preventDefault(); clearRange(); }
       else if ((key === 'Delete' || key === 'Backspace') && validRange() && !busy()) { event.preventDefault(); deleteRange(event.shiftKey); }
+      else if ((key === 'Delete' || key === 'Backspace') && project.selected && !busy()) { event.preventDefault(); removeClip(event.shiftKey); }
     });
     if (globalThis.ResizeObserver) {
       let lastWidth = 0;
@@ -3601,7 +3664,8 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
     };
     // ================= Wave 3: subtitle store (up to 200,000 cues, compact typed arrays) =================
     const SB = globalThis.HMPEditorSubs;
-    const SUB_LANE_H = 26, CUE_ROW = 22;
+    const SUB_LANE_H = 26;
+    const cueRowH = () => matchMedia('(max-width: 600px), (pointer: coarse)').matches ? 40 : 22; // touch size rule: rows are 40 px tall on narrow or touch screens
     const cueCache = new Map(), srtCache = new WeakMap();
     let cueSel = -1, subsToken = 0, cueRaf = 0;
     function cueBitmap(store, i) {
@@ -3653,11 +3717,12 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
     function drawCueRows() {
       const view = $('ed-cue-view');
       if (!view || !project.subs) return;
-      const store = project.subs, first = Math.max(0, Math.floor(view.scrollTop / CUE_ROW) - 2), count = Math.ceil(view.clientHeight / CUE_ROW) + 5;
+      const CUE_ROW = cueRowH(), store = project.subs, first = Math.max(0, Math.floor(view.scrollTop / CUE_ROW) - 2), count = Math.ceil(view.clientHeight / CUE_ROW) + 5;
+      $('ed-cue-spacer').style.height = (store.n * CUE_ROW) + 'px';
       const rows = [];
       for (let i = first; i < Math.min(store.n, first + count); i++) {
         const row = element('button', { type: 'button', className: 'ed-cue-row', textContent: (i + 1) + '  ' + SB.stamp(store.starts[i], false) + '  ' + SB.textOf(store, i).replace(/\s+/g, ' ').slice(0, 90) });
-        row.style.top = (i * CUE_ROW) + 'px';
+        row.style.top = (i * CUE_ROW) + 'px'; row.style.height = CUE_ROW + 'px'; row.style.lineHeight = (CUE_ROW - 2) + 'px';
         row.setAttribute('role', 'option'); row.setAttribute('aria-selected', String(i === cueSel));
         row.onclick = () => { if (!busy()) { cueSel = i; scrubTo(store.starts[i]); drawCueRows(); } };
         rows.push(row);
@@ -3670,7 +3735,6 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       box.hidden = !store?.n;
       if (!store?.n) { cueSel = -1; return; }
       $('ed-cues-summary').textContent = 'Subtitles: ' + store.n + ' cue' + (store.n === 1 ? '' : 's') + ' from ' + store.name;
-      $('ed-cue-spacer').style.height = (store.n * CUE_ROW) + 'px';
       if (cueSel >= store.n) cueSel = -1;
       drawCueRows();
       $('ed-cue-delete').disabled = busy() || cueSel < 0;
@@ -4002,6 +4066,49 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       } else if (mod && !event.altKey && !event.shiftKey && lower === 'i') take(() => { if (!busy()) clearIn(); });
       else if (mod && !event.altKey && !event.shiftKey && lower === 'o') take(() => { if (!busy()) clearOut(); });
     });
+
+    // ================= Shortcuts that work anywhere in the editor, and the "?" sheet =================
+    // (Existing keys stay as they are: J K L, P, comma and period, Up/Down, [ and ] = marker jumps, I and O, Ctrl+D, S, M, X, Ctrl+Z/Y/X/C/V.)
+    {
+      const KEYS = globalThis.HmpEditorShortcuts;
+      function trimToPlayhead(edge) {
+        const clip = project.selected;
+        if (!clip || busy()) { if (!clip) setStatus('Click a clip first.'); return; }
+        if (lockedClip(clip)) { lockNote(); return; }
+        const t = project.time, edgeTime = edge === 'left' ? clip.start : endOf(clip);
+        if (!(t > clip.start + 0.01 && t < endOf(clip) - 0.01)) { setStatus('Move the playhead inside the selected clip first.'); return; }
+        const initial = { ...clip, length: lengthOf(clip) };
+        applyTrim(clip, edge, t - edgeTime, initial, trimContext(clip, edge, initial, 'normal'));
+        refresh();
+        setStatus(edge === 'left' ? 'Trimmed the start of the clip to the playhead.' : 'Trimmed the end of the clip to the playhead.');
+      }
+      const spaceTarget = t => !t || (!/^(INPUT|TEXTAREA|SELECT|SUMMARY|A)$/.test(t.tagName) && (t.tagName !== 'BUTTON' || !!t.closest('#ed-timeline')) && !t.isContentEditable);
+      dialog.addEventListener('keydown', event => {
+        if (event.defaultPrevented || event.isComposing || (KEYS ? KEYS.typing(event) : /^(TEXTAREA|SELECT)$/.test(event.target?.tagName || ''))) return;
+        const key = event.key, lower = key.toLowerCase(), mod = event.ctrlKey || event.metaKey;
+        const take = fn => { event.preventDefault(); event.stopPropagation(); fn(); };
+        if (key === ' ' && !mod && !event.altKey && spaceTarget(event.target)) take(() => { if (!busy() || play) void togglePlayback(); });
+        else if (mod && !event.altKey && !event.shiftKey && lower === 's') take(() => { const b = $('ed-export'); if (b && !b.disabled && !busy()) b.click(); else setStatus('Add a clip first, then press Ctrl+S to export.'); });
+        else if (mod && !event.altKey && lower === 'a' && !event.target.closest?.('#ed-timeline')) take(() => { if (!busy()) { setRange(0, duration()); rangeAnchor = 0; } });
+        else if (!mod && !event.altKey && !event.shiftKey && lower === 'n') take(() => { const b = $('ed-snap'); b.checked = !b.checked; b.dispatchEvent(new Event('change', { bubbles: true })); setStatus(b.checked ? 'Snap is on.' : 'Snap is off.'); });
+        else if (event.altKey && !mod && (key === 'ArrowLeft' || key === 'ArrowRight')) take(() => { if (!busy()) scrubTo(clamp(Math.round(project.time * FPS) / FPS + (key === 'ArrowLeft' ? -1 : 1) / FPS, 0, duration())); });
+        else if (event.altKey && !mod && (key === '[' || key === ']')) take(() => trimToPlayhead(key === '[' ? 'left' : 'right'));
+        else if (!mod && !event.altKey && (key === '+' || key === '=') && !event.target.closest?.('#ed-timeline')) take(() => zoomBy(1.5));
+        else if (!mod && !event.altKey && (key === '-' || key === '_') && !event.target.closest?.('#ed-timeline')) take(() => zoomBy(1 / 1.5));
+        else if (!mod && !event.altKey && (key === 'Delete' || key === 'Backspace') && !event.target.closest?.('#ed-timeline')) take(() => { if (busy()) return; if (validRange()) deleteRange(event.shiftKey); else removeClip(event.shiftKey); });
+      });
+      dialog.addEventListener('keyup', event => { if (event.key === ' ' && !event.ctrlKey && !event.metaKey && !event.altKey && event.target?.closest?.('#ed-timeline') && spaceTarget(event.target)) event.preventDefault(); }); // a focused clip button must not also "click" on Space
+      if (KEYS) {
+        const sheet = KEYS.attach({ dialog, title: 'Media editor', groups: [
+          { name: 'Playback', items: [['Space', 'Play or pause'], ['K', 'Pause'], ['J / L', 'Play backwards / forwards (press again for faster)'], ['P', 'Play the selected range'], ['Home / End', 'Go to the start / end'], [', / .', 'Back / forward one frame'], ['Alt + Left / Right', 'Back / forward one frame'], ['Up / Down', 'Previous / next cut'], ['[ / ]', 'Previous / next marker']] },
+          { name: 'Edit', items: [['S', 'Split the clip at the playhead'], ['Delete / Backspace / X', 'Delete the selection or the selected clip'], ['Shift + Delete', 'Delete and close the gap'], ['Ctrl + D', 'Duplicate the clip'], ['Ctrl + X / C / V', 'Cut, copy, paste'], ['Alt + [ / Alt + ]', 'Trim the start / end of the clip to the playhead'], ['I / O', 'Start / end of the time selection at the playhead'], ['Ctrl + A', 'Select the whole timeline'], ['Esc', 'Clear the selection']] },
+          { name: 'Project', items: [['Ctrl + Z', 'Undo'], ['Ctrl + Shift + Z / Ctrl + Y', 'Redo'], ['Ctrl + S', 'Export'], ['M', 'Add a marker'], ['N', 'Turn snapping on or off'], ['+ / -', 'Zoom the timeline'], ['0', 'Show the whole timeline (timeline focused)'], ['Z', 'Zoom to the selection (timeline focused)'], ['?', 'Show this list']] }] });
+        const head = dialog.querySelector('.ed-head');
+        if (head) { const b = sheet.button(); head.insertBefore(b, $('ed-close')); }
+        for (const [id, k] of [['ed-play', 'Space'], ['ed-export', 'Ctrl+S'], ['ed-remove', 'Delete'], ['ed-split', 'S'], ['ed-ripple', 'Shift+Delete'], ['ed-duplicate', 'Ctrl+D'], ['ed-add-marker', 'M']]) { const b = $(id); if (b) KEYS.tip(b, k); }
+        KEYS.tip($('ed-snap')?.closest('label'), 'N');
+      }
+    }
 
     // ================= Wave 3b: aspect presets, background, fit modes, export presets =================
     const ASPECTS = [['16:9', 16, 9], ['9:16', 9, 16], ['1:1', 1, 1], ['4:5', 4, 5], ['4:3', 4, 3], ['21:9', 21, 9]];
@@ -4572,6 +4679,31 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
     }
 
     let opening;
+    // Timeline panel layout: one slim toolbar (Split, Delete, Undo, Redo, Snap, zoom) right above the timeline; every other tool sits in two collapsible groups below it.
+    function tidyTimelinePanel() {
+      const panel = timelineEl.closest('section'); if (!panel || panel.dataset.tidy) return; panel.dataset.tidy = '1';
+      const zoomBar = panel.querySelector('.ed-zoom-bar'), tools = $('ed-range-tools'), snap = $('ed-snap')?.closest('label');
+      const mirror = (button, source) => { const sync = () => { button.disabled = source.disabled; }; sync(); new MutationObserver(sync).observe(source, { attributes: true, attributeFilter: ['disabled'] }); };
+      const mk = (id, text, title, run, source) => { const b = element('button', { type: 'button', id, textContent: text, title }); b.setAttribute('aria-label', title); b.onclick = run; if (source) mirror(b, source); return b; };
+      const edit = element('div', { className: 'hmp-group' },
+        mk('ed-tl-split', 'Split', 'Split the selected clip at the playhead (S)', () => { const b = $('ed-split'); if (b && !b.disabled) b.click(); }, $('ed-split')),
+        mk('ed-tl-delete', 'Delete', 'Delete the selected range or clip (Delete key)', () => { if (validRange()) deleteRange(false); else removeClip(false); }),
+        mk('ed-tl-undo', 'Undo', 'Undo (Ctrl+Z)', () => undo(), $('ed-undo')), mk('ed-tl-redo', 'Redo', 'Redo (Ctrl+Y)', () => redo(), $('ed-redo')));
+      if (snap) edit.append(snap);
+      const view = element('div', { className: 'hmp-group' }); if (zoomBar) view.append(zoomBar);
+      const toolbar = element('div', { className: 'hmp-toolbar ed-tl-toolbar', role: 'toolbar' }, edit, view); toolbar.setAttribute('aria-label', 'Timeline');
+      timelineEl.before(toolbar);
+      const group = (title, ...nodes) => { const d = element('details', { className: 'hmp-section ed-tools-group' }, element('summary', { textContent: title }), ...nodes); return d; };
+      const rest = [...panel.children].filter(c => ![panel.querySelector('.ed-panel-head'), $('ed-empty'), $('ed-trim-hint'), toolbar, timelineEl, tools].includes(c) && !c.matches('details.ed-tools-group'));
+      for (const extra of ['ed-zoom-sel', 'ed-zoom-text']) { const e = $(extra); if (e) rest.push(e); }
+      const g1 = tools ? group('Selection, gain, fades and speed', tools) : null, g2 = group('Tracks, markers, subtitles and titles', ...rest);
+      timelineEl.after(...(g1 ? [g1] : []), g2);
+      // transport buttons (jump, frame step, shuttle) and the level meter: one folded group under the preview bar
+      const tr = dialog.querySelector('.ed-transport'), meter = dialog.querySelector('.ed-meter-row');
+      if (tr) { const t = group('More playback controls', tr, ...(meter ? [meter] : [])); dialog.querySelector('.ed-preview-bar').after(t); }
+    }
+    tidyTimelinePanel();
+
     return {
       open() {
         if (!workspaceReady) {

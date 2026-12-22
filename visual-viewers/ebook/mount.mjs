@@ -50,8 +50,7 @@ export async function mountEbook(file, container, opts = {}) {
       case 'epub': { const { openEpub } = await import('./epub.mjs?v=225'); const { mountBook } = await import('./reader.mjs?v=225'); const book = await openEpub(file, opts); return await mountBook(book, file, container, opts); }
       case 'mobi': { const { openMobi } = await import('./mobi.mjs?v=225'); const { mountBook } = await import('./reader.mjs?v=225'); const book = await openMobi(file, opts); return await mountBook(book, file, container, opts); }
       case 'fb2': case 'fb2zip': { const { openFb2 } = await import('./fb2.mjs?v=225'); const { mountBook } = await import('./reader.mjs?v=225'); const book = await openFb2(file, { ...opts, zip: s.zip, entry: s.entry }); return await mountBook(book, file, container, opts); }
-      case 'comic': case 'rar': case 'tar': { const { mountComic } = await import('./comic.mjs?v=225'); return await mountComic(file, container, { ...opts, sniff: s }); }
-      case '7z': return fail('Please convert this comic to CBZ', 'Comic books packed as 7-Zip (CB7) cannot be opened yet. Please convert the book to CBZ (a normal ZIP of pictures) and open that.');
+      case 'comic': case 'rar': case '7z': case 'tar': { const { mountComic } = await import('./comic.mjs?v=226'); return await mountComic(file, container, { ...opts, sniff: s }); }
       case 'djvu': return fail('DjVu books are not supported yet', 'This DjVu book cannot be shown here yet. If you have a PDF or EPUB copy of it, open that instead.');
       case 'drm': return fail('This book is protected by DRM', 'This book is protected by DRM and cannot be opened.');
       default: return fail('This is not a book file we can open', SAD);
@@ -62,7 +61,7 @@ export async function mountEbook(file, container, opts = {}) {
     if (e instanceof BookError || e?.code) {
       if (e.code === 'drm') return fail('This book is protected by DRM', 'This book is protected by DRM and cannot be opened.');
       if (e.code === 'encrypted') return fail('This book is password protected', 'This file is protected with a password, so it cannot be opened.');
-      if (e.code === 'rar-packed') return fail('Please convert this comic to CBZ', 'This comic uses RAR compression that cannot be opened here. Please convert it to CBZ (a normal ZIP of pictures) and open that.');
+      if (e.code === 'rar-packed') return fail('Please convert this comic to CBZ', 'This comic uses a packing method that cannot be opened here. Please convert it to CBZ (a normal ZIP of pictures) and open that.');
       return fail('This book could not be opened', e.message && e instanceof BookError ? e.message : SAD);
     }
     return fail('This book could not be opened', SAD);
