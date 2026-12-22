@@ -824,6 +824,10 @@ function hmpFormatSize(bytes){let v=Math.max(0,Number(bytes)||0)/1024,i=0;const 
 function hmpDownloadBlob(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.append(a);try{a.click();}finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}}
 function hmpSynthMemoryBudget(){const gb=globalThis.navigator?.deviceMemory||4;return Math.max(512*1048576,gb*1073741824/2);}
 globalThis.__hmpScoreFontURL=new URL('assets/fonts/Bravura.woff2',document.baseURI).href;
+// The playback sheet has no size limit. Small pieces are engraved whole (repeat folding, PDF export, exact note counter); a long or large MIDI is engraved in windows
+// (SheetView.prepareWindowed): only the chunks around the playhead exist, so memory does not grow with the piece.
+const HMP_SHEET_WINDOW_BYTES = 8 * 1048576, HMP_SHEET_WINDOW_SECONDS = 2 * 3600;
+function hmpSheetWindowed(song) { return !!song && (song.approximate === true || song.duration > HMP_SHEET_WINDOW_SECONDS || song.file?.size > HMP_SHEET_WINDOW_BYTES); }
 function makeWorker(name){const font=name==='sheet-worker.js'?'globalThis.__hmpScoreFontURL='+JSON.stringify(globalThis.__hmpScoreFontURL)+';\n':'';const url=URL.createObjectURL(new Blob(['globalThis.__hmpMidiCacheBytes='+getMidiCacheBytes()+';\n',font,hmpWorkerSource(name)],{type:'text/javascript'}));try{return new Worker(url)}finally{setTimeout(()=>URL.revokeObjectURL(url),1000)}}
 // The picker must never silently succeed while the application failed to load.
 (()=>{
@@ -1291,11 +1295,10 @@ player.prepareVisual = async (song, position, speed, valid) => { if ($('graphic-
     else
         await new Promise(r => setTimeout(r, 10));
 } };
-// The playback score is memory-bound by its measure count (~30 KB per measure measured on a 144 h piece), so very long pieces play without it.
-const HMP_SHEET_MAX_SECONDS = 24 * 3600, hmpSheetNoted = new WeakSet();
+// Chords / key / tempo analysis (a different feature) still has its own limit.
+const HMP_SHEET_MAX_SECONDS = 24 * 3600;
 function hmpSheetTooBig(song) { return !!song && (song.approximate === true || song.duration > HMP_SHEET_MAX_SECONDS || song.file?.size > 512 * 1048576 * 4); }
-function hmpSheetSkip(song) { if (!hmpSheetTooBig(song)) return false; if (!hmpSheetNoted.has(song)) { hmpSheetNoted.add(song); if (sheetModeSelected()) { status('The score view is available for pieces up to 24 hours and 2 GB. This piece plays without it.'); if (sheet.root) sheet.root.textContent = 'The score view is available for pieces up to 24 hours and 2 GB. This piece plays without it.'; } } return true; }
-async function prepareSheet(song, force = false) { cancelBackground(); if (!song?.streaming || sheetReady(song) || (!force && hmpSheetSkip(song)))
+async function prepareSheet(song, force = false) { cancelBackground(); if (!song?.streaming || sheetReady(song))
     return; if (sheet.song === song && sheet.pending)
     return sheet.task; const bar = $('load-progress'); bar.hidden = false; bar.value = 0; try {
     const task = sheet.prepare(song, p => { bar.value = p * 100; sheet.lowPriority(player.playing); if (sheetModeSelected()) status(sheetProgressText(bar.value)); });
@@ -1331,7 +1334,7 @@ function sheetProgressText(pct) {
     return `Preparing score ${p}`;
 }
 async function sheetStartGate(song, valid = () => true) {
-    if (!sheetModeSelected() || !song?.streaming || sheetReady(song) || hmpSheetSkip(song)) return;
+    if (!sheetModeSelected() || !song?.streaming || sheetReady(song)) return;
     const task = prepareSheet(song); let how = 'early';
     // Only the first start of a render is subject to the rule; once playback has begun early (partial pages shown),
     // pause/resume and seeks do not wait again (jumping ahead shows the placeholder instead).
@@ -4470,7 +4473,7 @@ function hmpNps(song, t, speed) {
 // at all (it is too big to engrave), and then the counter was stuck at 0: use the note-on histogram of the scan instead (exact at bin edges,
 // linear inside a bin, so within the notes of one bin; the HUD marks it with a tilde). No new memory: the same running sum the NPS meter uses.
 function hmpSheetCount(song, st) {
-    if (sheet.pages || sheet.part?.n) { song.countApprox = false; return sheet.pages ? sheet.countAt(st) : sheet.partCountAt(st); }
+    if (!sheet.win && (sheet.pages || sheet.part?.n)) { song.countApprox = false; return sheet.pages ? sheet.countAt(st) : sheet.partCountAt(st); }
     const P = hmpOnsetPrefix(song); if (!P) { if (song.streaming) hmpDensityLoad(song); return 0; }
     song.countApprox = true; return Math.round(hmpOnsetCum(P, st));
 }
@@ -5298,6 +5301,7 @@ async function hmpRenderScorePdf(signal) {
     const source = original;
     if (!sheetReady(source)) await prepareSheet(source, true);
     signal.throwIfAborted();
+    if (sheet.win) throw Error('Printing the score is available for pieces up to 8 MB and 2 hours. This piece shows its score while it plays.');
     if (original !== source || !sheet.pages?.length) throw Error('No score pages are available.');
     const pages = sheet.pages;
     $('score-pdf').disabled = true;
@@ -6583,13 +6587,14 @@ const score_pages_js_1 = require("./score-pages.js");
 const sheet_zoom_js_1 = require("./sheet-zoom.js");
 function scoreLayerPlan(defs,layout,opts={}){const band=26,groups=new Map();for(let i=0;i<defs.length;i++){const d=defs[i],group=Number(opts.groups?.[d.ch]??(d.ch===9?10:1));let g=groups.get(group);if(!g)groups.set(group,g={treble:[],bass:[],perc:[]});g[d.clef].push(i);}const rows=[];let y=83+(opts.chords===false?0:band);for(const [group,g] of [...groups].sort((a,b)=>a[0]-b[0])){if(g.treble.length&&g.bass.length&&g.perc.length)g.treble.push(...g.perc.splice(0));for(const clef of ['treble','bass','perc']){const ids=g[clef];if(!ids.length)continue;const layers=ids.map(i=>{const bounds=layout.staffBands?.[i];if(!bounds)throw Error('Stale score raster layout');const top=bounds.top+band,bottom=bounds.bottom+band,anchor=layout.offsets[i]+band;return {i,top,bottom,above:anchor-top,below:bottom-anchor};});const above=Math.max(...layers.map(l=>l.above)),below=Math.max(...layers.map(l=>l.below));rows.push({group,clef,anchor:y+above,layers:layers.map(l=>({...l,dest:y+above-l.above}))});y+=above+below;}}return {header:83+(opts.chords===false?0:band),headerStart:opts.chords===false?band:0,rows,height:Math.max(150,y+18)};}
 exports.scoreLayerPlan=scoreLayerPlan;
+function winLayoutSig(defs){return (defs||[]).map(d=>[d.staffId,d.clef,d.group,(d.tracks||[]).join(',')].join('/')).join('|');}
 // Both copies are patched at build time; the worker string is the single
 // source passed to the preparation, page-rendering and export workers.
 function hmpScoreWorkerSource() { return hmpWorkerSource("sheet-worker.js"); }
 class SheetView {
     constructor(root) { this.root = root; this.generation = 0; this.current = -1; this.pages = null; this.zoom = 1; this.time = 0; root.addEventListener('wheel', e => { if (!this.pages?.length || !root.clientWidth || e.shiftKey || !e.deltaY)
         return; e.preventDefault(); const delta = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? root.clientHeight : 1); this.zoom = (0, sheet_zoom_js_1.wheelZoom)(this.zoom, delta); this.update(this.song, this.time); }, { passive: false }); }
-    close() { this.generation++; this.client?.close(); this.client = null; this.part = null; this.gauge = null; this.phNodes = null; this.song = null; this.task = null; this.pages = null; this.sourcePages=null;this.sourceLayout=null;this.layerPlan=null;this.counts = null; this.timeline = null; this.wrap = null; this.head = null; this.windowKey = null; this.current = -1; for (const p of this.images || [])
+    close() { this.generation++; this.winClose(); this.client?.close(); this.client = null; this.part = null; this.gauge = null; this.phNodes = null; this.song = null; this.task = null; this.pages = null; this.sourcePages=null;this.sourceLayout=null;this.layerPlan=null;this.counts = null; this.timeline = null; this.wrap = null; this.head = null; this.windowKey = null; this.current = -1; for (const p of this.images || [])
         URL.revokeObjectURL(p); this.images = []; this.root.replaceChildren(); }
     get pending() { return !!this.task; }
     // ---- Early playback: rendered pages are shown (and follow the cursor) while the rest of the score is still rendering ----
@@ -6613,7 +6618,7 @@ class SheetView {
         return Math.max(0, dt * (1 - g.d) / dp - (now - g.td) / 1000); }
     showPartial() { if (this.part && !this.part.show) { this.part.show = true; this.windowKey = null; } }
     lowPriority(on) { on = !!on; if (this.low === on || !this.client) return; this.low = on; try { this.client.worker.postMessage({ type: 'throttle', low: on }); } catch { } }
-    phText() { return `Rendering score… ${((this.gauge?.p || 0) * 100).toFixed(1)}%`; }
+    phText() { return this.win ? 'Engraving the score here…' : `Rendering score… ${((this.gauge?.p || 0) * 100).toFixed(1)}%`; }
     partCountAt(time) { const q = this.part; if (!q?.n) return 0; const end = q.pages[q.n - 1].cntEnd; return end ? q.cnt[Math.floor(Math.max(0, Math.min(end - 1, Math.floor(time * 100 + 1e-8))) / q.cntK)] : 0; }
     // Contiguous rendered prefix + 6 virtual pages (never rendered, drawn as placeholders) so that a row may extend past the prefix.
     partialView() { const q = this.part; if (!q || !q.show) return null; if (!q.defs) return q.empty || (q.empty = { pages: [], n: 0, timeline: null, ver: 0 });
@@ -6632,7 +6637,7 @@ class SheetView {
             return Promise.resolve();
         if (this.task)
             return this.task;
-    } this.close(); this.song = song; const generation = this.generation; const now0 = performance.now(); this.gauge = { t0: now0, t: now0, t2: 0, p: 0, d: 0, td: 0 }; this.low = false; this.part = { show: false, pages: [], tl: [], ...(() => { const f = Math.ceil((song.duration || 0) * 100) + 2, k = Math.max(1, Math.ceil(f / 1048576)); return { cntFrames: f, cntK: k, cnt: new Float64Array(Math.ceil(f / k) + 1) }; })(), n: 0, ver: 0, defs: null, layout: null }; this.root.textContent = 'Preparing score … 0%'; const task = this.task = (async () => { const wasm = await (await embeddedFetch("wasm/core.wasm")).arrayBuffer(); if (generation !== this.generation)
+    } if (hmpSheetWindowed(song)) return this.prepareWindowed(song, onProgress); this.close(); this.song = song; const generation = this.generation; const now0 = performance.now(); this.gauge = { t0: now0, t: now0, t2: 0, p: 0, d: 0, td: 0 }; this.low = false; this.part = { show: false, pages: [], tl: [], ...(() => { const f = Math.ceil((song.duration || 0) * 100) + 2, k = Math.max(1, Math.ceil(f / 1048576)); return { cntFrames: f, cntK: k, cnt: new Float64Array(Math.ceil(f / k) + 1) }; })(), n: 0, ver: 0, defs: null, layout: null }; this.root.textContent = 'Preparing score … 0%'; const task = this.task = (async () => { const wasm = await (await embeddedFetch("wasm/core.wasm")).arrayBuffer(); if (generation !== this.generation)
         throw new DOMException('Cancelled', 'AbortError'); const client = this.client = new mev_client_js_1.MevClient(makeWorker("sheet-worker.js")); try {
         const thr=this.scoreOptions?.notationThreshold??50000, groups=this.scoreOptions?.groups;let warm=hmpPrepared.get(song.file)?.score;if(!hmpScoreMatches(warm,thr,groups))warm=await hmpScoreGet(song.file);const { result } = hmpScoreMatches(warm,thr,groups)?{result:warm.result}:await client.request('prepare', { file: song.file, wasm, rate: song.clockRate || 44100, duration: song.duration, scoreOptions: {chords:true,notationThreshold:thr,groups},partial:true,pageWorkerSource:hmpScoreWorkerSource(),renderWorkers:Math.max(1,Math.min(8,(navigator.hardwareConcurrency||2)-1,Math.floor((navigator.deviceMemory||4)*2))) }, p => { if (generation === this.generation) {
             this.note(p); if (!this.part?.show) this.root.textContent = `Preparing score … ${(p.progress * 100).toFixed(1)}% (${p.renderWorkers||1} render workers)`;
@@ -6664,11 +6669,93 @@ class SheetView {
         if (generation === this.generation && !this.pages) this.part = null;
     } })(); return task.finally(() => { if (this.task === task)
         this.task = null; }); }
-    applyOptions(opts,redraw=true){this.scoreOptions=opts;if(!this.sourcePages||!this.sourceLayout)return;this.layerPlan=scoreLayerPlan(this.defs,this.sourceLayout,opts);this.pages=this.sourcePages.map(p=>({...p,height:this.layerPlan.height}));this.windowKey=null;if(redraw)this.update(this.song,this.time);}
+    // ---- Windowed score (very long / huge MIDI): O(1) memory ----
+    // An index worker walks the bars once without engraving (about 1 s per 16 MB) and keeps one tiny checkpoint per chunk (48 bars = 12 pages).
+    // A chunk is engraved on demand from the nearest checkpoint at or before it by its own worker; only the chunk under the playhead and its two neighbours are kept
+    // (PNG blobs), the rest is released. A seek therefore costs one chunk, wherever it goes, and needs no whole-file pass. The staff layout (clefs, staves) comes from
+    // the index pass; a chunk engraved before it was known uses its own local layout (replaced only if the final layout differs).
+    prepareWindowed(song, onProgress = () => { }) {
+        if (this.song === song) { if (this.pages) return Promise.resolve(); if (this.task) return this.task; }
+        this.close(); this.song = song; const generation = this.generation, now0 = performance.now();
+        this.gauge = { t0: now0, t: now0, t2: 0, p: 0, d: 0, td: 0 }; this.low = false; this.part = null;
+        const W = this.win = { gen: generation, cps: [], stride: 1, covered: 0, done: false, staves: null, prov: null, provSig: '', chunks: new Map(), job: null, idx: null, wasm: null, failed: 0, retryAt: 0 };
+        this.root.textContent = 'Preparing score …';
+        const task = this.task = (async () => {
+            W.wasm = await (await embeddedFetch("wasm/core.wasm")).arrayBuffer();
+            if (generation !== this.generation) throw new DOMException('Cancelled', 'AbortError');
+            const rate = song.clockRate || 44100, idx = W.idx = new mev_client_js_1.MevClient(makeWorker("sheet-worker.js"));
+            idx.request('skim', { file: song.file, wasm: W.wasm, rate, groups: this.scoreOptions?.groups }, p => {
+                if (generation !== this.generation) return;
+                if (p.stride > W.stride) { W.stride = p.stride; W.cps = W.cps.filter(c => (c.bar / 48) % W.stride === 0); }
+                for (const c of p.cps || []) if ((c.bar / 48) % W.stride === 0 && (!W.cps.length || c.bar > W.cps.at(-1).bar)) W.cps.push(c);
+                W.covered = Math.max(W.covered, p.covered || 0);
+            }).then(r => { if (generation !== this.generation) return; W.done = true; W.staves = r.staves; W.covered = Infinity; this.winStavesKnown(); })
+              .catch(e => { if (generation === this.generation && e?.name !== 'AbortError') { W.done = true; W.indexFailed = true; } }).finally(() => { idx.close(); if (W.idx === idx) W.idx = null; });
+            await this.winLoad({ chunk: 0 }, generation);
+            if (generation !== this.generation) throw new DOMException('Cancelled', 'AbortError');
+            this.winSync(0); this.update(song, 0); onProgress(1);
+        })();
+        return task.finally(() => { if (this.task === task) this.task = null; });
+    }
+    winClose() { const W = this.win; if (!W) return; this.win = null; if (W.job) { W.job.cancelled = true; W.job.client.close(); } W.idx?.close(); for (const c of W.chunks.values()) for (const u of c.urls) URL.revokeObjectURL(u); W.chunks.clear(); }
+    // The layout from the index pass is final: keep chunks engraved with an identical layout, drop the others.
+    winStavesKnown() { const W = this.win; if (!W?.staves) return; const sig = winLayoutSig(W.staves.defs); if (W.provSig && W.provSig !== sig) { for (const [g, c] of W.chunks) if (c.prov) { for (const u of c.urls) URL.revokeObjectURL(u); W.chunks.delete(g); } W.runKey = null; this.windowKey = null; } for (const c of W.chunks.values()) c.prov = false; W.prov = null; }
+    // The checkpoint to start from for a chunk / a clock second: the last one at or before it (null = the start of the file).
+    winResume(chunk, time) { const cps = this.win.cps; let lo = 0, hi = cps.length; while (lo < hi) { const m = (lo + hi) >> 1; if (chunk !== undefined ? cps[m].bar / 48 <= chunk : cps[m].time <= time) lo = m + 1; else hi = m; } return lo ? cps[lo - 1] : null; }
+    winLoad(want, generation) {
+        const W = this.win, song = this.song; if (!W || W.job) return W?.job?.promise;
+        if (W.failed >= 3 && performance.now() < W.retryAt) return null;
+        const client = new mev_client_js_1.MevClient(makeWorker("sheet-worker.js")), thr = this.scoreOptions?.notationThreshold ?? 50000;
+        const job = W.job = { key: want.chunk !== undefined ? 'c' + want.chunk : 't', time: want.time, client, final: !!W.staves, prefetch: !!want.prefetch };
+        job.promise = client.request('window', { file: song.file, wasm: W.wasm, rate: song.clockRate || 44100, chunk: want.chunk, time: want.time, resume: this.winResume(want.chunk, want.time), staves: W.staves || W.prov || null,
+            scoreOptions: { chords: true, notationThreshold: thr, groups: this.scoreOptions?.groups }, partial: false, pageWorkerSource: hmpScoreWorkerSource(), renderWorkers: Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) }).then(({ result: r }) => {
+            if (generation !== this.generation || this.win !== W || !r.pages.length && !r.eof) return;
+            W.failed = 0; const g = r.firstBar / 48;
+            if (!r.pages.length) return;
+            if (W.chunks.has(g)) return;
+            if (!job.final && W.staves && winLayoutSig(r.defs) !== winLayoutSig(W.staves.defs)) return;   // engraved with a provisional layout that the index pass has since replaced
+            if (!W.staves && !W.prov) { W.prov = r.staves; W.provSig = winLayoutSig(r.defs); }
+            const urls = [], pages = r.pages.map(pg => { const url = URL.createObjectURL(pg.image); urls.push(url); const { image, ...rest } = pg; return { ...rest, url }; });
+            if (!this.defs || W.chunks.size === 0) { this.defs = r.defs; this.sourceLayout = r.sourceLayout; this.layerPlan = null; }
+            W.chunks.set(g, { g, pages, urls, t0: pages[0].start, t1: pages.at(-1).end, eof: !!r.eof, prov: !job.final });
+            W.runKey = null; this.winEvict();
+        })
+          .catch(e => { if (!job.cancelled && generation === this.generation && e?.name !== 'AbortError') { W.failed++; W.retryAt = performance.now() + 2000; console.warn('Score window failed:', e); } })
+          .finally(() => { client.close(); if (W.job === job) W.job = null; });
+        return job.promise;
+    }
+    winEvict() { const W = this.win, cur = this.winCurrent(this.time); if (!cur) return; for (const [g, c] of W.chunks) if (Math.abs(g - cur.g) > 1) { for (const u of c.urls) URL.revokeObjectURL(u); W.chunks.delete(g); W.runKey = null; } }
+    winCurrent(time) { for (const c of this.win.chunks.values()) if (time >= c.t0 && (time < c.t1 || c.eof)) return c; return null; }
+    // Called on every update(): returns true when the pages around `time` are available (this.pages is then the contiguous run of loaded chunks).
+    winSync(time) {
+        const W = this.win; if (!W) return true; this.time = time; const generation = this.generation;
+        const cur = this.winCurrent(time);
+        if (!cur) {
+            // Seeked (or ran) out of the loaded chunks: load the chunk at this clock second now (a running prefetch makes way).
+            if (W.job && (W.job.prefetch || W.job.key === 't' && Math.abs(W.job.time - time) > 30)) { W.job.cancelled = true; W.job.client.close(); W.job = null; }
+            if (!W.job) this.winLoad({ time }, generation);
+            this.showPlaceholder(); return false;
+        }
+        // Prefetch: the next chunk once past 35 % of this one (the previous one in the first 35 %, for reverse playback / scrubbing back).
+        if (!W.job) { const span = Math.max(1e-6, cur.t1 - cur.t0), f = (time - cur.t0) / span;
+            if (!cur.eof && f > .35 && !W.chunks.has(cur.g + 1)) this.winLoad({ chunk: cur.g + 1, prefetch: true }, generation);
+            else if (cur.g > 0 && f < .35 && !W.chunks.has(cur.g - 1)) this.winLoad({ chunk: cur.g - 1, prefetch: true }, generation); }
+        this.winEvict();
+        // The contiguous run around the current chunk.
+        let lo = cur.g, hi = cur.g; while (W.chunks.has(lo - 1)) lo--; while (W.chunks.has(hi + 1)) hi++;
+        const key = lo + ':' + hi + ':' + (this.scoreOptions ? JSON.stringify(this.scoreOptions.groups) + this.scoreOptions.chords : '');
+        if (W.runKey !== key || !this.pages) {
+            const run = []; for (let g = lo; g <= hi; g++) run.push(...W.chunks.get(g).pages);
+            if (!this.layerPlan) this.layerPlan = scoreLayerPlan(this.defs, this.sourceLayout, this.scoreOptions);
+            this.sourcePages = run; this.pages = run.map(pg => ({ ...pg, height: this.layerPlan.height })); this.timeline = null; this.counts = null; W.runKey = key; this.windowKey = null;
+        }
+        return true;
+    }
+    applyOptions(opts,redraw=true){this.scoreOptions=opts;if(this.win){this.layerPlan=null;this.win.runKey=null;this.windowKey=null;if(redraw)this.update(this.song,this.time);return;}if(!this.sourcePages||!this.sourceLayout)return;this.layerPlan=scoreLayerPlan(this.defs,this.sourceLayout,opts);this.pages=this.sourcePages.map(p=>({...p,height:this.layerPlan.height}));this.windowKey=null;if(redraw)this.update(this.song,this.time);}
     // Re-render the whole score for printing: higher pixel density and the narrower print measure width (the on-screen pages stay untouched).
     async exportPages(scale, measureWidth, onProgress = () => { }) {
         const song = this.song, generation = this.generation, count = this.sourcePages?.length;
-        if (!song?.streaming || !count)
+        if (!song?.streaming || !count || this.win)
             return null;
         const wasm = await (await embeddedFetch("wasm/core.wasm")).arrayBuffer();
         if (generation !== this.generation)
@@ -6690,7 +6777,7 @@ class SheetView {
     }
     countAt(time) { return (0, score_pages_js_1.scoreCountAt)(this.counts, time); }
     update(song, time) { if (this.song !== song)
-        return; let pages = this.pages, timeline = this.timeline, part = null; if (!pages?.length) { part = this.partialView(); if (!part) return; pages = part.pages; timeline = part.timeline; }
+        return; if (this.win && !this.winSync(time)) return; let pages = this.pages, timeline = this.timeline, part = null; if (!pages?.length) { part = this.partialView(); if (!part) return; pages = part.pages; timeline = part.timeline; }
         this.time = time; if (part && (!part.n || !(time < pages[part.n - 1].end) || this.root.clientWidth <= 0)) { this.showPlaceholder(); return; }
         const w = (0, sheet_zoom_js_1.scoreWindow)(pages, time, this.root.clientWidth, this.zoom, timeline); if (!w)
         return; const key = [w.start, w.count, w.scale, part ? (w.start + w.capacity > part.n * 4 ? part.n : -1) : 0].join(':'); if (key !== this.windowKey) {
@@ -6698,6 +6785,7 @@ class SheetView {
         wrap.className = 'score-zoom-row'; this.phNodes = [];
         wrap.style.cssText = `position:relative;width:${w.width}px;height:${w.height}px;overflow:hidden;background:white`;
         wrap.dataset.firstMeasure = String(w.start + 1);
+        wrap.dataset.startTime = String(pages[Math.floor(w.start / 4)].start);   // clock second where the first drawn measure starts (the headless tests read it)
         wrap.dataset.measureCount = String(w.count);
         wrap.dataset.scale = String(w.scale);
         const crop=(page,sourceX,left,width)=>{if(page.virtual){const ph=document.createElement('div');ph.className='score-render-ph';ph.style.cssText=`position:absolute;left:${left*w.scale}px;top:0;width:${width*w.scale}px;height:${w.height}px;display:flex;align-items:center;justify-content:center;overflow:hidden;white-space:nowrap;background:#f4f4f4;color:#555;font:${Math.max(11,15*w.scale)}px sans-serif`;ph.textContent=this.phText();wrap.append(ph);this.phNodes.push(ph);return;}const plan=this.layerPlan,sourceHeight=this.sourceLayout.height+26;const add=(sx,sy,dx,dy,sw,sh,blend=false)=>{if(sw<=0||sh<=0)return;const box=document.createElement('div');box.style.cssText=`position:absolute;overflow:hidden;left:${dx*w.scale}px;top:${dy*w.scale}px;width:${sw*w.scale}px;height:${sh*w.scale}px;${blend?'mix-blend-mode:multiply;':''}`;const img=document.createElement('img');img.alt='';img.draggable=false;img.src=page.url;img.style.cssText=`position:absolute;max-width:none;left:${-sx*w.scale}px;top:${-sy*w.scale}px;width:${score_pages_js_1.WIDTH*w.scale}px;height:${sourceHeight*w.scale}px;display:block;pointer-events:none`;box.append(img);wrap.append(box);};add(sourceX,plan.headerStart,left,0,width,plan.header);for(const row of plan.rows){for(const l of row.layers){const skip=sourceX===0?44:0;add(sourceX+skip,l.top,left+skip,l.dest,width-skip,l.bottom-l.top,true);}if(sourceX===0){const lab=document.createElement('div');lab.style.cssText=`position:absolute;left:2px;top:${(row.anchor-3)*w.scale}px;width:${44*w.scale}px;font-size:${12*w.scale}px;line-height:1.25;color:#111;pointer-events:none`;lab.textContent='G'+row.group+' '+(row.clef==='treble'?'Treble':row.clef==='bass'?'Bass':'Drums');wrap.append(lab);}}};

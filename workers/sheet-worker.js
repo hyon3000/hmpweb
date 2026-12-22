@@ -3,9 +3,17 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 const score_pages_js_1 = require("./score-pages.js");
 self.onmessage = async ({ data: d }) => { try {
+    if(d.type==='skim'){
+        // Index pass of the windowed score: one checkpoint per chunk (thinned when there would be too many) + the staff layout of the whole file.
+        const sp=score_pages_js_1; let buf=[],count=0,stride=1,cap=0,covered=0;const post=(extra)=>{const m={id:d.id,progress:lastP,stride,covered};if(buf.length)m.cps=buf;Object.assign(m,extra);buf=[];self.postMessage(m);};let lastP=0;
+        const r=await sp.skimScore(d.file,d.wasm,d.rate,{staves:true,groups:d.groups,onChunk:cp=>{const chunk=cp.bar/sp.CHUNK_BARS;covered=cp.time;if(!cap)cap=Math.max(64,Math.min(20000,Math.floor(16*1048576/((cp.cur.tr.length/4)*32+800))));
+            if(chunk%stride)return;buf.push(cp);if(++count>cap){stride*=2;count=Math.ceil(count/2);}
+            if(buf.length>=256)post();}},p=>{lastP=p;if(buf.length)post();});
+        self.postMessage({id:d.id,result:{staves:r.staves,stride,covered}});return;
+    }
     if(d.type==='renderPage'){await score_pages_js_1.loadScoreFont();const canvas=score_pages_js_1.renderPage(d.defs,d.measures,true,d.layout,d.scale||1,d.measureWidth||undefined);const image=await canvas.convertToBlob({type:'image/png'});self.postMessage({id:d.id,result:{image,height:canvas.height}});return;}
     if(d.type==='throttle'){self.__hmpThrottle&&self.__hmpThrottle(!!d.low);return;}
-    if (d.type === 'prepare') {
+    if (d.type === 'prepare' || d.type === 'window') {
         const workers=[], idle=[];let url=null,seq=0,lastProgress=0;
         const pending=new Map();const options={...d.scoreOptions};
         // Early playback: every finished page is posted at once (first message carries defs + layout); out-of-order is fine.
@@ -16,7 +24,19 @@ self.onmessage = async ({ data: d }) => { try {
                 try{url=URL.createObjectURL(new Blob(['globalThis.__hmpScoreFontURL='+JSON.stringify(globalThis.__hmpScoreFontURL)+';\n',d.pageWorkerSource],{type:'text/javascript'}));for(let i=0;i<n;i++){const w=new Worker(url);workers.push(w);idle.push(w);w.onmessage=({data:m})=>{const p=pending.get(m.id);if(!p)return;pending.delete(m.id);idle.push(w);m.error?p.reject(Error(m.error)):p.resolve(m.result);};w.onerror=e=>{for(const p of pending.values())p.reject(Error(e.message||'Score render worker failed'));pending.clear();};}}catch(e){workers.forEach(w=>w.terminate());workers.length=idle.length=0;}
                 if(workers.length){options.renderConcurrency=workers.length;self.__hmpThrottle=low=>{options.renderConcurrency=low?Math.max(1,Math.ceil(workers.length/2)):workers.length;};options.renderPageAsync=(defs,measures,layout,scale,measureWidth)=>new Promise((resolve,reject)=>{const w=idle.pop(),id=++seq;if(!w){reject(Error('No page worker available'));return;}pending.set(id,{resolve,reject});try{w.postMessage({id,type:'renderPage',defs,measures,layout,scale,measureWidth});}catch(e){pending.delete(id);idle.push(w);reject(e);}});}
             }
-            const result=await score_pages_js_1.prepareScore(d.file,d.wasm,d.rate,d.duration,progress=>{lastProgress=progress;self.postMessage({id:d.id,progress,renderWorkers:workers.length||1});},true,options);self.postMessage({id:d.id,result});
+            if(d.type==='window'){
+                // One chunk. Pass A (no engraving) finds the checkpoint at the chunk start and the clock second where the chunk ends; pass B engraves it.
+                const sp=score_pages_js_1;let g=d.chunk,from=d.resume||null,found=null;options.chords=d.scoreOptions?.chords!==false;
+                if(g===undefined){
+                    // By clock second: the chunk that contains it is the last chunk start at or before it (walk from the given checkpoint).
+                    let last=from;await sp.skimScore(d.file,d.wasm,d.rate,{resume:from,stopTime:d.time,onChunk:c=>{if(c.time<=d.time)last=c;}});
+                    from=last;g=last?last.bar/sp.CHUNK_BARS:0;
+                }
+                const a=await sp.skimScore(d.file,d.wasm,d.rate,{resume:from,stopBar:(g+1)*sp.CHUNK_BARS,onChunk:c=>{if(c.bar===g*sp.CHUNK_BARS)found=c;}});
+                if(g>0&&!found){self.postMessage({id:d.id,result:{pages:[],eof:true,firstBar:g*sp.CHUNK_BARS}});return;}
+                const r=await sp.windowScore(d.file,d.wasm,d.rate,{cp:g>0?found:null,endTime:a.stopped?a.stopped.time:Infinity,staves:d.staves||null,options},progress=>{lastProgress=progress;self.postMessage({id:d.id,progress,renderWorkers:workers.length||1});});
+                self.postMessage({id:d.id,result:{...r,eof:!a.stopped,provisional:!d.staves}});
+            }else{const result=await score_pages_js_1.prepareScore(d.file,d.wasm,d.rate,d.duration,progress=>{lastProgress=progress;self.postMessage({id:d.id,progress,renderWorkers:workers.length||1});},true,options);self.postMessage({id:d.id,result});}
         }finally{self.__hmpThrottle=null;workers.forEach(w=>w.terminate());if(url)URL.revokeObjectURL(url);}
     }
 }
@@ -37,6 +57,9 @@ exports.loadScoreFont = loadScoreFont;
 exports.pageAt = pageAt;
 exports.playheadX = playheadX;
 exports.scoreCountAt = scoreCountAt;
+exports.CHUNK_BARS = 48;
+exports.skimScore = skimScore;
+exports.windowScore = windowScore;
 // Fixed-layout score preparation. MIDI records are consumed through the reusable WASM cursor.
 const midi_cursor_js_1 = require("./midi-cursor.js");
 const score_repeats_js_1 = require("./score-repeats.js");
@@ -102,8 +125,18 @@ function scoreQuarter(onsets, durations, div, bpm = 120) {
 // SMF PPQ, tempo and time signatures are authoritative. Never infer a new
 // quarter-note length or insert a synthetic pickup in the score renderer.
 function scoreTimebase(file, wasm, rate) { return Promise.resolve({ factor: 1, pickup: 0 }); }
-async function scoreCursor(file, wasm, rate) {
-    const base = await scoreTimebase(file, wasm, rate), c = await (0, midi_cursor_js_1.midiCursor)(file, wasm, rate);
+// win (windowed score only): { resume (checkpoint), limit (stop after this clock second), cacheBytes, onEvent(record) }.
+// The cursor continues at a checkpoint taken between two bars: the one event that was already read ahead is replayed first.
+async function scoreCursor(file, wasm, rate, win = null) {
+    const base = await scoreTimebase(file, wasm, rate), c0 = await (0, midi_cursor_js_1.midiCursor)(file, wasm, rate, 1, 65535, win?.cacheBytes, win?.resume?.cur);
+    let c = c0;
+    if (win) {
+        let pend = win.resume ? Float64Array.from(win.resume.e) : null, tempoUs = win.resume ? win.resume.tempoUs : 500000;
+        const limit = win.limit ?? Infinity, hook = win.onEvent || null;
+        c = Object.create(c0);
+        c.tempoUs = () => tempoUs;
+        c.next = () => { let r; if (pend) { r = pend; pend = null; } else r = c0.next(); if (!r || r[10] > limit) return null; if (r[5] === 81 && r[8] > 0) tempoUs = r[8]; if (hook) hook(r); return r; };
+    }
     if (base.factor === 1 && !base.pickup) return c;
     const f = base.factor, sig = new Float64Array(12), sigBytes = Uint8Array.of(4, 2, 24, 8), synthetic = r => r === sig;
     let held = null, pending = base.pickup > 0;
@@ -125,43 +158,23 @@ async function scoreCursor(file, wasm, rate) {
             return r;
         } };
 }
-async function scoreLayout(file, wasm, rate, progress = () => { }, options = {}) {
-    let lastOn = -1;
-    const tempoEvents = [];
-    const groups=normalizeGroups(options.groups);
-    const c = await scoreCursor(file, wasm, rate), stats = new Map(), tracks = new Map();
-    // A logical MIDI subtrack is a physical track/channel pair, in every SMF format.
-    // Channel alone is used for grouping, never for clef selection.
-    const clefId=(track,ch)=>track*16+ch;
-    let e, n = 0, scoreKey=0;
-    const costs=getClefTables();
-    const ppq = c.division, performance = new score_notation_js_1.PerformanceScan(ppq, file.size <= 16 * 1024 * 1024);
-    const threshold=notationDetailsThreshold(options.notationThreshold),denseMeasures=[];let pendingPerformance=[];
-    const repeatScan=(0,score_repeats_js_1.createMeasureHasher)(c,(start,end,notes)=>{if(notes>=threshold){denseMeasures.push({start,end,notes});const ge=performance.graceEnabled;performance.graceEnabled=false;for(const r of pendingPerformance)performance.event(r,start);performance.graceEnabled=ge;for(const st of performance.states.values())performance.flush(st);performance.states.clear();}else for(const r of pendingPerformance)performance.event(r,start);pendingPerformance=[];},!!options.collectRepeats);
-    while (e = c.next()) {
-        repeatScan.consume(e);
-        if(performance.graceEnabled&&((e[2]>>4)===8||(e[2]>>4)===9)&&(e[2]&15)!==9&&(repeatScan.noteCount<threshold||pendingPerformance.length<262144))pendingPerformance.push([e[0],e[1],e[2],e[3],e[4]]);
-        if(e[5]===81&&e[8])tempoEvents.push([e[0],60000000/e[8]]);if(e[5]===89&&e[7]>=2)scoreKey=clamp(e[11],-7,7);
-        if ((e[2] >> 4) === 9 && e[4]) {
-            if (e[0] > lastOn)
-                lastOn = e[0];
-            const track = e[1], ch = e[2] & 15, id = track * 16 + ch, k = e[3];
-            let s = stats.get(id);
-            if (!s) {
-                stats.set(id, s = { track, ch, keys: new Uint8Array(128), lastTick:NaN, cost:null });
-                if(ch!==9){s.cost={track,channel:ch,notes:0,treble:0,bass:0,trebleDistance:0,bassDistance:0};tracks.set(id,s.cost);}
-            }
-            s.keys[k] = 1;
-            if (ch !== 9) {
-                if(!performance.graceEnabled&&s.lastTick!==e[0]){s.lastTick=e[0];if(repeatScan.noteCount<threshold)pendingPerformance.push([e[0],e[1],e[2],e[3],e[4]]);}
-                const t=s.cost;
-                const cost=costs[scoreKey<0?1:0], tr=cost.treble[k], ba=cost.bass[k];
-                t.notes++;t.treble+=tr[0];t.bass+=ba[0];t.trebleDistance+=tr[1];t.bassDistance+=ba[1];
-            }
-        }
-        if ((++n & 262143) === 0)
-            progress(c.progress * .18);
+// One note-on into the per-subtrack statistics (keys used, ledger-line cost per clef). Shared by the full layout scan and the windowed score's index pass.
+function staffNote(stats, tracks, costs, scoreKey, e) {
+    const track = e[1], ch = e[2] & 15, id = track * 16 + ch, k = e[3];
+    let s = stats.get(id);
+    if (!s) {
+        stats.set(id, s = { track, ch, keys: new Uint8Array(128), lastTick: NaN, cost: null });
+        if (ch !== 9) { s.cost = { track, channel: ch, notes: 0, treble: 0, bass: 0, trebleDistance: 0, bassDistance: 0 }; tracks.set(id, s.cost); }
     }
+    s.keys[k] = 1;
+    if (ch !== 9) {
+        const t = s.cost, cost = costs[scoreKey < 0 ? 1 : 0], tr = cost.treble[k], ba = cost.bass[k];
+        t.notes++; t.treble += tr[0]; t.bass += ba[0]; t.trebleDistance += tr[1]; t.bassDistance += ba[1];
+    }
+    return s;
+}
+function buildStaffDefs(stats, tracks, groups) {
+    const clefId = (track, ch) => track * 16 + ch;
     // Clef unit: MIDI subtrack (physical track + channel), all formats.
     // Channel -> group; channel+clef -> source staff layer, independent of clef selection.
     const defs = [], mapping = new Map(), pitchSplit = new Map(), ranges = [], byStaff = new Map(), trackClefs=new Map();
@@ -187,6 +200,35 @@ async function scoreLayout(file, wasm, rate, progress = () => { }, options = {})
             ranges.push(staff.keys);
         }
     }
+    return { defs, mapping, pitchSplit, ranges, trackClefs };
+}
+async function scoreLayout(file, wasm, rate, progress = () => { }, options = {}) {
+    let lastOn = -1;
+    const tempoEvents = [];
+    const groups=normalizeGroups(options.groups);
+    const c = await scoreCursor(file, wasm, rate, options.win), stats = new Map(), tracks = new Map();
+    // A logical MIDI subtrack is a physical track/channel pair, in every SMF format.
+    // Channel alone is used for grouping, never for clef selection.
+    const clefId=(track,ch)=>track*16+ch;
+    let e, n = 0, scoreKey=0;
+    const costs=getClefTables();
+    const ppq = c.division, performance = new score_notation_js_1.PerformanceScan(ppq, file.size <= 16 * 1024 * 1024);
+    const threshold=notationDetailsThreshold(options.notationThreshold),denseMeasures=[];let pendingPerformance=[];
+    const repeatScan=(0,score_repeats_js_1.createMeasureHasher)(c,(start,end,notes)=>{if(notes>=threshold){denseMeasures.push({start,end,notes});const ge=performance.graceEnabled;performance.graceEnabled=false;for(const r of pendingPerformance)performance.event(r,start);performance.graceEnabled=ge;for(const st of performance.states.values())performance.flush(st);performance.states.clear();}else for(const r of pendingPerformance)performance.event(r,start);pendingPerformance=[];},!!options.collectRepeats);
+    while (e = c.next()) {
+        repeatScan.consume(e);
+        if(performance.graceEnabled&&((e[2]>>4)===8||(e[2]>>4)===9)&&(e[2]&15)!==9&&(repeatScan.noteCount<threshold||pendingPerformance.length<262144))pendingPerformance.push([e[0],e[1],e[2],e[3],e[4]]);
+        if(e[5]===81&&e[8])tempoEvents.push([e[0],60000000/e[8]]);if(e[5]===89&&e[7]>=2)scoreKey=clamp(e[11],-7,7);
+        if ((e[2] >> 4) === 9 && e[4]) {
+            if (e[0] > lastOn)
+                lastOn = e[0];
+            const ch = e[2] & 15, k = e[3], s = staffNote(stats, tracks, costs, scoreKey, e);
+            if (ch !== 9 && !performance.graceEnabled && s.lastTick !== e[0]) { s.lastTick = e[0]; if (repeatScan.noteCount < threshold) pendingPerformance.push([e[0], e[1], e[2], e[3], e[4]]); }
+        }
+        if ((++n & 262143) === 0)
+            progress(c.progress * .18);
+    }
+    let { defs, mapping, pitchSplit, ranges, trackClefs } = options.staves || buildStaffDefs(stats, tracks, groups);
     const repeatIds=repeatScan.finish();return { defs, mapping, pitchSplit, ranges, trackClefs, repeatIds:options.collectRepeats?repeatIds:undefined, denseMeasures, lastOn, tempoEvents, ...performance.finish() };
 }
 const flags = n => Math.max(0, Math.round(Math.log2(16 / baseLength(n))));
@@ -399,15 +441,45 @@ class DenseNoteState {
  delete(k){const v=this.slots[k];this.slots[k]=0;return !!v;}
  *[Symbol.iterator](){const a=this.slots;for(let i=0;i<a.length;i++)if(a[i])yield [i,a[i]-1];}
 }
+const CHUNK_BARS = 48;   // a chunk = 12 pages of 4 bars: windows start at chunk boundaries, so the rows of a window never shift when the next one is loaded
+const SKIM_CACHE = 16 * 1048576;
+// Windowed score (very long / huge MIDI, O(1) memory). skimScore walks the bars without engraving anything (events still update tempo, meter and key) and
+//   - reports a checkpoint at the start of every stride-th chunk (o.onChunk), each a few hundred bytes (cursor positions + the small bar state),
+//   - gathers the staff layout of the whole file (o.staves) from the same pass,
+//   - can start at a checkpoint (o.resume) and stop at a bar (o.stopBar) or a clock second (o.stopTime).
+async function skimScore(file, wasm, rate, o = {}, progress = () => { }) {
+    const stats = new Map(), tracks = new Map(), costs = getClefTables(); let scoreKey = 0, stopped = null;
+    const stride = Math.max(1, o.stride | 0 || 1);
+    const onEvent = o.staves ? r => { if (r[5] === 89 && r[7] >= 2) scoreKey = clamp(r[11], -7, 7); if ((r[2] >> 4) === 9 && r[4]) staffNote(stats, tracks, costs, scoreKey, r); } : null;
+    const skim = {
+        chunk: o.onChunk ? cp => { if ((cp.bar / CHUNK_BARS) % stride === 0) o.onChunk(cp); } : null,
+        stop: (o.stopBar !== undefined || o.stopTime !== undefined) ? (bar, time) => { if (bar >= (o.stopBar ?? Infinity) || time >= (o.stopTime ?? Infinity)) { stopped = { bar, time }; return true; } return false; } : null
+    };
+    await prepareScore(file, wasm, rate, 1e12, progress, false, { chords: false, win: { resume: o.resume || null, cacheBytes: SKIM_CACHE, onEvent }, skim });
+    return { staves: o.staves ? buildStaffDefs(stats, tracks, normalizeGroups(o.groups)) : null, stopped };
+}
+// Engrave one chunk (CHUNK_BARS bars from the checkpoint cp, or from the start when cp is null) as raster pages. endTime = clock second where the chunk ends (Infinity at the end of the file).
+async function windowScore(file, wasm, rate, o, progress = () => { }) {
+    const first = o.cp ? o.cp.bar : 0, options = o.options;   // options: the worker's score options (+ page render hooks); staves/win are set here
+    options.staves = o.staves || undefined;
+    options.win = { resume: o.cp || null, limit: Number.isFinite(o.endTime) ? o.endTime + .5 : Infinity, cacheBytes: SKIM_CACHE, retainFrom: first, retainTo: first + CHUNK_BARS };
+    const r = await prepareScore(file, wasm, rate, 1e12, progress, true, options);
+    return { defs: r.defs, pages: r.pages, sourceLayout: r.sourceLayout, firstBar: first, staves: r.staves };
+}
 async function prepareScore(file, wasm, rate, duration, progress = () => { }, raster = false, options = {}) {
-    const { repeatIds, defs, mapping, pitchSplit = new Map(), ranges, tripletBeats, graces, ornamentOn, ornamentOff, denseMeasures, lastOn = -1, tempoEvents = [] } = await scoreLayout(file, wasm, rate, progress, {...options,collectRepeats:true});
+    const win = options.win || null, skim = options.skim || null;
+    // Windowed score (huge MIDI): no repeat folding, no whole-file scan; the staff layout comes from the index pass (options.staves) or from the window itself.
+    let { repeatIds, defs, mapping, pitchSplit = new Map(), ranges, tripletBeats, graces, ornamentOn, ornamentOff, denseMeasures, lastOn = -1, tempoEvents = [] } = skim
+        ? { repeatIds: [], defs: [], mapping: new Map(), ranges: [], tripletBeats: new Set(), graces: new Map(), ornamentOn: new Map(), ornamentOff: new Map(), denseMeasures: [] }
+        : await scoreLayout(file, wasm, rate, progress, {...options,collectRepeats:!win});
+    if (win) lastOn = -1;
     progress(.18);
     function denseAt(t){let lo=0,hi=denseMeasures.length;while(lo<hi){const m=(lo+hi)>>>1;if(denseMeasures[m].end<=t)lo=m+1;else hi=m;}const m=denseMeasures[lo];return m&&m.start<=t?m:null;}
-    const identities = repeatIds, plan = (0, score_repeats_js_1.repeatPlan)(identities), keep = new Set(plan.keep), timeline = [];
+    const identities = repeatIds || [], plan = win ? { keep: [], map: [], marks: [] } : (0, score_repeats_js_1.repeatPlan)(identities), keep = new Set(plan.keep), timeline = [];
     let previousBar = null;
     const fixedLayout = staffLayout(defs, ranges);
     const exportList = options.exportScore ? [] : null, exportStem = exportList ? { rows: scoreRowsForStems(defs), pos: scoreStemPositions(defs) } : null, exportInfo = { dense: false };
-    const c = await scoreCursor(file, wasm, rate);
+    const c = await scoreCursor(file, wasm, rate, win);
     let e = c.next(), ppq = c.division, smpte = !!(ppq & 32768);
     if (smpte) {
         const f = 256 - (ppq >> 8);
@@ -453,7 +525,10 @@ async function prepareScore(file, wasm, rate, duration, progress = () => { }, ra
       }}
     const ornamentHeld = new Map(), velocityBucket=new Float64Array(defs.length).fill(-1), velocityRecord=Array(defs.length);
     const graceQueue = [], markQueue = [], navigationQueue = [], velocityStats = new Map(), expression = new Uint8Array(16).fill(127), legato = new Uint8Array(16), pedal = new Uint8Array(16), previousDynamics = new Int8Array(defs.length).fill(-1), explicitDynamics = new Uint8Array(defs.length);
-    const pages = [], pending = [], counts = new Float64Array(Math.ceil(duration * 100) + 2);
+    const pages = [], pending = [], counts = new Float64Array(win ? 2 : Math.ceil(duration * 100) + 2);
+    if (win?.resume) { const r = win.resume; tick = r.tick; time = r.time; tempo = r.tempo; num = r.num; den = r.den; key = r.key; minor = r.minor; bar = r.bar + 1; expression.set(r.expr); legato.set(r.leg); pedal.set(r.ped); }
+    // A checkpoint between two bars: everything needed to start engraving at this bar without the earlier ones (notes sounding across the boundary are not carried).
+    const checkpoint = (index, t, tm) => ({ bar: index, tick: t, time: tm, tempo, tempoUs: c.tempoUs ? c.tempoUs() : 500000, num, den, key, minor, e: Float64Array.from(e), cur: { ...c.snapshot(), secs: e[10], tempo: c.tempoUs ? c.tempoUs() : 500000 }, expr: Array.from(expression), leg: Array.from(legato), ped: Array.from(pedal) });
     const move = t => { time += Math.max(0, t - tick) / ppq * 60 / (smpte ? 120 : tempo); tick = t; };
     function consume() {
         const s = e[2], type = s >> 4, ch = s & 15, k = e[3], id = e[1] * 2048 + ch * 128 + k, t = e[0];
@@ -604,6 +679,8 @@ async function prepareScore(file, wasm, rate, duration, progress = () => { }, ra
         if(raster&&typeof OffscreenCanvas==='undefined')throw Error('Score preparation requires OffscreenCanvas. Use a current Chromium or Firefox browser.');if(raster)await loadScoreFont();const rendered=renderPage(defs,measures,raster,fixedLayout);const graphic=raster?{image:await rendered.convertToBlob({type:'image/png'}),height:rendered.height}:{svg:rendered};pages.push({...metadata,...graphic}); }
     do {
         const startTick = tick, start = time;
+        if (skim) { if (skim.chunk && e && (bar - 1) % CHUNK_BARS === 0) skim.chunk(checkpoint(bar - 1, startTick, start)); if (skim.stop && skim.stop(bar - 1, start)) break; }
+        else if (win && bar - 1 >= win.retainTo) break;
         while (at() <= startTick) {
             consume();
         }
@@ -615,7 +692,7 @@ async function prepareScore(file, wasm, rate, duration, progress = () => { }, ra
         const scale = triplets.size ? 3 : 1, step = ppq / (16 * scale);
         let end = startTick + mn * 4 / md * ppq;
         const cells = [], attacks = [], clock = [[0, start]], chordCells=[], usedPitches=new Uint8Array(size);
-        const originalIndex=bar-1,known=originalIndex<identities.length,display=known?plan.map[originalIndex]:plan.keep.length+originalIndex-identities.length,retained=!known||keep.has(originalIndex)||!!options.exportScore;
+        const originalIndex=bar-1,known=originalIndex<identities.length,display=known?plan.map[originalIndex]:plan.keep.length+originalIndex-identities.length,retained=win?(!skim&&originalIndex>=win.retainFrom):(!known||keep.has(originalIndex)||!!options.exportScore);
         let lastTempo = tempo;
         function advanceEvent() { move(at()); consume(); if (tempo !== lastTempo) {
             clock.push([(tick - startTick) / step, time, tempo]);
@@ -715,7 +792,7 @@ async function prepareScore(file, wasm, rate, duration, progress = () => { }, ra
         const leadingGrace = Math.max(0, ...decoration.ornaments.flat().filter(g=>g.at===0).map(g=>g.count||1)); const inset = 18 + (leadingGrace ? 12*leadingGrace+8 : 0) + (keyChanged ? Math.abs(mk) * 10 + (previousBar && previousBar.key !== mk ? Math.abs(previousBar.key) * 10 : 0) : 0) + (meterChanged ? 30 : 0) + (rmark.repeatStart ? 12 : 0);
         let chords=null,chordCuts=null;if(chordEnabled){if(retained){if(options.chordLegacy){const mid=startTick+(end-startTick)/2,split=Math.ceil(chordCells.length/2),a=chordHalf(chordCells.slice(0,split),chordOnsets,startTick,mid),b=chordHalf(chordCells.slice(split),chordOnsets,mid,end);chords=chooseChords(rankChords(a.hist,a.bass,mk,mi,a.evidence),rankChords(b.hist,b.bass,mk,mi,b.evidence));}else{const cc=barChords(chordCells,chordOnsets,startTick,end,mn,md,mk,mi,chordState,options,start);chords=cc.names;chordCuts=cc.cuts;}}for(const t of chordOnsets.keys())if(t<end)chordOnsets.delete(t);if(onsetTick<end){onsetTick=NaN;onsetCounts=null;}}
         const measure = { originalIndex, dense, chords, chordCuts, ...decoration, legatoStart, number: display + 1, start, end: time, num: mn, den: md, tempo: mt, key: mk, minor: mi, keyChanged, meterChanged, tempoChanged, oldKey: previousBar?.key || 0, repeat: rmark, inset, units: Math.max(1, cells.length), beat, rows, clock };
-        timeline.push({ start, end: time, display, clock, units: measure.units });
+        if (!win) timeline.push({ start, end: time, display, clock, units: measure.units });
         bar++;
         if (retained) {
             reconcileScoreTies(previousBar,measure);
@@ -728,7 +805,7 @@ async function prepareScore(file, wasm, rate, duration, progress = () => { }, ra
             progress(.18 + .8 * c.progress);
         if (finalHold)
             break;
-    } while (e && time < Math.max(duration + 1, 1) || time < duration - 1e-6);
+    } while (e && time < Math.max(duration + 1, 1) || (!win && time < duration - 1e-6));
     reconcileScoreTies(previousBar,null);
     while (pending.length)
         await finishPage();
@@ -736,7 +813,7 @@ async function prepareScore(file, wasm, rate, duration, progress = () => { }, ra
     for (let i = 1; i < counts.length; i++)
         counts[i] += counts[i - 1];
     progress(1);
-    return { defs, pages, counts, denseMeasures, sourceLayout:fixedLayout, timeline: timeline.some((m, i) => m.display !== i) ? timeline : null, exportScore: exportList ? { defs: defs.map(d => ({ ch: d.ch, clef: d.clef })), measures: exportList, dense: exportInfo.dense } : undefined };
+    return { defs, pages, counts, denseMeasures, sourceLayout:fixedLayout, timeline: !win && timeline.some((m, i) => m.display !== i) ? timeline : null, staves: win ? { defs, mapping, pitchSplit, ranges } : undefined, exportScore: exportList ? { defs: defs.map(d => ({ ch: d.ch, clef: d.clef })), measures: exportList, dense: exportInfo.dense } : undefined };
 }
 const BLACK=Uint8Array.from({length:128},(_,k)=>[1,3,6,8,10].includes(k%12)?1:0);
 const black=k=>k>=0&&k<128&&Number.isInteger(k)?!!BLACK[k]:[1,3,6,8,10].includes(k%12);
@@ -1513,7 +1590,7 @@ function hmpResetMode(status,b){
     if(a.length>=7&&a[0]===67&&(a[1]&240)===16&&a[2]===76&&a[3]===0&&a[4]===0&&a[5]===126&&a[6]===0)return 4;
     return 0;
 }
-function pagedMidiCursor(file,rate,speed,channelMask,exactClock,cacheBytes=configuredMidiCacheBytes()){
+function pagedMidiCursor(file,rate,speed,channelMask,exactClock,cacheBytes=configuredMidiCacheBytes(),resume=null){
     const pageCount=Math.max(1,Math.min(65536,Math.floor(cacheBytes/MIDI_PAGE_SIZE)||1024));
     const size=file.size;
     if(!Number.isSafeInteger(size)||size<14)throw Error('Invalid MIDI size');
@@ -1535,15 +1612,18 @@ function pagedMidiCursor(file,rate,speed,channelMask,exactClock,cacheBytes=confi
     function take(t){if(t.p>=t.end)throw Error('Truncated MIDI event');let ref=t.ref;if(!ref||!ref.data||t.p<t.pageStart||t.p>=t.pageEnd){const i=Math.floor(t.p/MIDI_PAGE_SIZE);ref=t.ref=pageRef(i);t.pageStart=i*MIDI_PAGE_SIZE;t.pageEnd=t.pageStart+ref.data.length;}return ref.data[t.p++-t.pageStart];}
     // A valid reference avoids Map lookups across interleaved tracks.
     function vl(t){let v=0;for(let i=0;i<4;i++){const b=take(t);v=v*128+(b&127);if(b<128)return v;}throw Error('Invalid MIDI VLQ');}
-    function advance(t){try{return advanceEvent(t);}catch(e){if(t.clamped&&/^(Truncated MIDI|Invalid MIDI VLQ)/.test(e.message)){t.p=t.end;return false;}throw e;}}function advanceEvent(t){if(t.p>=t.end)return false;const before=t.p;t.tick+=vl(t);let s=take(t);if(s<128){if(!t.run)throw Error('Invalid MIDI running status');t.p--;s=t.run;}else if(s<240)t.run=s;
+    function advance(t){try{return advanceEvent(t);}catch(e){if(t.clamped&&/^(Truncated MIDI|Invalid MIDI VLQ)/.test(e.message)){t.p=t.end;return false;}throw e;}}function advanceEvent(t){if(t.p>=t.end)return false;const before=t.p;t.q=before;t.k=t.tick;t.r=t.run;t.tick+=vl(t);let s=take(t);if(s<128){if(!t.run)throw Error('Invalid MIDI running status');t.p--;s=t.run;}else if(s<240)t.run=s;
         t.s=s;t.a=t.b=t.len=t.off=t.tempo=0;t.meta=256;
         if(s===255||s===240||s===247){if(s===255)t.meta=take(t);const len=vl(t);t.off=t.p;t.len=len;if(t.p+len>t.end)throw Error('Truncated MIDI payload');if(t.meta===81&&len===3)t.tempo=be(t.p,3);t.p+=len;}
         else if(s>=128&&s<240){t.a=take(t);if((s>>4)!==12&&(s>>4)!==13)t.b=take(t);if(t.a>127||t.b>127)throw Error('Invalid MIDI channel data');}
         else throw Error('Unsupported MIDI status '+s);
         consumed+=t.p-before;if(t.ref&&t.ref.data)t.ref.last=++clock;return true;}
-    let pos=8+header;for(let id=0;id<tracks;id++){if(pos+8>size||be(pos,4)!==0x4d54726b){if(id)break;throw Error('Missing MIDI track');}let n=be(pos+4,4);pos+=8;const clamped=pos+n>size;if(clamped)n=size-pos;total+=n;const t={id,p:pos,end:pos+n,clamped,tick:0,run:0,ref:null,pageStart:-1,pageEnd:-1};if(advance(t))push(t);pos+=n;}
+    const rmap=resume?new Map(Array.from({length:resume.tr.length/4},(_,i)=>[resume.tr[i*4],i])):null;if(resume)consumed=resume.used;
+    let pos=8+header;for(let id=0;id<tracks;id++){if(pos+8>size||be(pos,4)!==0x4d54726b){if(id)break;throw Error('Missing MIDI track');}let n=be(pos+4,4);pos+=8;const clamped=pos+n>size;if(clamped)n=size-pos;total+=n;const t={id,p:pos,end:pos+n,clamped,tick:0,run:0,ref:null,pageStart:-1,pageEnd:-1};if(rmap){const i=rmap.get(id);if(i===undefined){pos+=n;continue;}t.p=resume.tr[i*4+1];t.tick=resume.tr[i*4+2];t.run=resume.tr[i*4+3];}if(advance(t))push(t);pos+=n;}
     let last=0,next=0,sample=0,clockBase=0,period=rate*60/(division*120*speed),time=0;const record=new Float64Array(12),decoder=new TextDecoder();
-    return {tracks,division,format,get progress(){return heap.length?Math.min(1,consumed/Math.max(1,total)):1;},get duration(){return (sample+clockBase)/rate;},get pageStats(){return {capacity:MIDI_PAGE_SIZE*pageCount,highWater,reads,tracks};},bytes,byteChunks(r){return chunks(r[6],r[7]);},text(r){return decoder.decode(bytes(r));},next(){while(heap.length){const t=heap[0],s=t.s,tick=t.tick;record[0]=tick;record[1]=t.id;record[2]=s;record[3]=t.a;record[4]=t.b;record[5]=t.meta;record[6]=t.off;record[7]=t.len;record[8]=t.tempo;record[11]=t.meta===89&&t.len>=2?(byte(t.off)<<24)>>24:0;if(s===240||s===247){const mode=hmpResetMode(s,bytes(record,16));if(mode){record[5]=257;record[11]=mode;}}
+    // Resume from a checkpoint: tick-domain position -> this cursor's own clock (same scheme as the MIDI player's seek index).
+    if(resume){last=resume.last;if(division&32768){time=resume.secs;sample=Math.floor(time*rate/speed);}else{period=rate*resume.tempo/(division*1e6*speed);next=resume.secs*rate/speed;sample=Math.floor(next+1e-8);}}
+    return {tracks,division,format,snapshot(){const tr=new Float64Array(heap.length*4);let pend=0;for(let i=0;i<heap.length;i++){const t=heap[i];tr[i*4]=t.id;tr[i*4+1]=t.q;tr[i*4+2]=t.k;tr[i*4+3]=t.r;pend+=t.p-t.q;}return {tr,last,used:consumed-pend};},get consumed(){return consumed;},get progress(){return heap.length?Math.min(1,consumed/Math.max(1,total)):1;},get duration(){return (sample+clockBase)/rate;},get pageStats(){return {capacity:MIDI_PAGE_SIZE*pageCount,highWater,reads,tracks};},bytes,byteChunks(r){return chunks(r[6],r[7]);},text(r){return decoder.decode(bytes(r));},next(){while(heap.length){const t=heap[0],s=t.s,tick=t.tick;record[0]=tick;record[1]=t.id;record[2]=s;record[3]=t.a;record[4]=t.b;record[5]=t.meta;record[6]=t.off;record[7]=t.len;record[8]=t.tempo;record[11]=t.meta===89&&t.len>=2?(byte(t.off)<<24)>>24:0;if(s===240||s===247){const mode=hmpResetMode(s,bytes(record,16));if(mode){record[5]=257;record[11]=mode;}}
         if(advance(t))down();else{const z=heap.pop();if(heap.length){heap[0]=z;down();}}
         if(s<240&&!(channelMask&(1<<(s&15))))continue;
         const gap=tick-last;if(division&32768){time+=gap/((fps===29?30000/1001:fps)*(division&255));sample=Math.floor(time*rate/speed);}else if(gap>0){next+=gap*period;sample=Math.floor(next+1e-8);}
@@ -1551,8 +1631,9 @@ function pagedMidiCursor(file,rate,speed,channelMask,exactClock,cacheBytes=confi
     }return null;}};
 }
 
-async function midiCursor(buffer, wasm, rate = 44100, speed = 1, channelMask = 65535, cacheBytes = configuredMidiCacheBytes()) {
-    if (typeof buffer?.size === "number" && (typeof FileReaderSync === "function" || typeof buffer.readAt === "function")) return pagedMidiCursor(buffer,rate,speed,channelMask,false,cacheBytes);
+async function midiCursor(buffer, wasm, rate = 44100, speed = 1, channelMask = 65535, cacheBytes = configuredMidiCacheBytes(), resume = null) {
+    if (typeof buffer?.size === "number" && (typeof FileReaderSync === "function" || typeof buffer.readAt === "function")) return pagedMidiCursor(buffer,rate,speed,channelMask,false,cacheBytes,resume);
+    if (resume) throw Error('Windowed score needs a paged MIDI source');
     if(typeof buffer?.size === "number") throw Error("Paged MIDI requires a dedicated worker");
     const m = await (0, wasm_engine_js_1.engine)(wasm), size = buffer.byteLength, p = m.alloc(size), q = m.alloc(8192 * 80);
     m.u8(p, size).set(new Uint8Array(buffer));
