@@ -46,4 +46,39 @@ const rd=async(bytes,enc='auto')=>{const r=new CodeReader(new File([bytes],'x.c'
  const bf=k('brainfuck','abc ++[>-<] note');ok(bf.some(t=>t.kind==='bracket')&&bf[0].kind==='comment'&&bf.at(-1).kind==='comment','brainfuck: only +-<>[].,');
  ok(k('whitespace',' \tx')[0].text==='\u00b7\u2192','whitespace shows spaces and tabs');
  const big='+[->]'.repeat(2e6);const t0=Date.now();const r=lexLine(big,'brainfuck',initialState(),true);ok(r.tokens.length>1&&Date.now()-t0<3000,'10 MB brainfuck line lexes fast');}
+// 14. script highlighting: brainfuck bracket depth, PowerShell block comments / here-strings, batch variables
+{const T=(l,t,st)=>lexLine(t,l,st||initialState());
+ // brainfuck: one token per bracket, depth carried, unbalanced ] flagged
+ {const r=T('brainfuck','+[>[-]<]]');const b=r.tokens.filter(t=>t.kind==='bracket');
+  ok(b.length===5&&b.map(t=>t.depth).join()==='0,1,1,0,0'&&b.every(t=>t.text.length===1),'bf bracket depth: '+b.map(t=>t.depth));
+  ok(b[4].unbalanced&&!b[3].unbalanced&&r.state.depth===0,'bf unbalanced ]');
+  const r2=T('brainfuck','[[');ok(r2.state.depth===2,'bf open depth in state');const r3=T('brainfuck','-]',r2.state);ok(r3.tokens.at(-1).depth===1&&r3.state.depth===1,'bf depth survives next row/segment');
+  ok(T('brainfuck','[[]]').tokens.length===4,'adjacent brackets are separate tokens');}
+ // brainfuck pair lookup (findPair) works on single bracket tokens, also in a segmented single line
+ {const {findPair}=await import('../analysis.mjs');const src='+[>+[-]<-]'+'x'.repeat(40000)+'[+]';const rd=new CodeReader(new Blob([src]),'brainfuck');
+  const p=await findPair(rd,1,1);ok(p&&p.start.col===1&&p.end.row===1&&p.end.col===9,'bf findPair outer: '+JSON.stringify(p));
+  const q=await findPair(rd,1,4);ok(q&&q.start.col===4&&q.end.col===6,'bf findPair inner');
+  ok((await findPair(rd,1,9))?.start.col===1,'bf findPair from ]');}
+ // huge single-line brainfuck stays fast and bounded: 50 MB read in 16 KB segments through the reader
+ {const unit='+[->]-[<+>]';const seg=unit.repeat(Math.ceil(16384/unit.length)).slice(0,16384);let st=initialState(),mx=0,n=0;const t0=Date.now();
+  for(let i=0;i<3200;i++){const r=lexLine(seg,'brainfuck',st,true);st=r.state;mx=Math.max(mx,r.tokens.length);n++}
+  ok(Date.now()-t0<20000&&mx<=16384,'50 MB bf in 16 KB segments: '+(Date.now()-t0)+' ms, max tokens '+mx);ok(Number.isInteger(st.depth),'bf depth state is one integer');}
+ // PowerShell
+ {let r=T('powershell','a <# c1');ok(r.state.gb==='#>','ps <# opens');r=T('powershell','still comment',r.state);ok(r.tokens.length===1&&r.tokens[0].kind==='comment'&&r.state.gb==='#>','ps comment spans lines');
+  r=T('powershell','end #> $x = 1',r.state);ok(r.tokens[0].kind==='comment'&&r.state.gb===''&&r.tokens.some(t=>t.text==='$x'||t.text==='x'),'ps comment ends, code resumes');
+  let h=T('powershell','$s = @"');ok(h.state.here==='"'&&h.tokens.at(-1).kind==='string','here-string opens');
+  h=T('powershell','# not a comment $x <# nor this',h.state);ok(h.tokens.length===1&&h.tokens[0].kind==='string'&&h.state.here==='"'&&h.state.gb==='','here-string body is string');
+  h=T('powershell','"@ | Out-Null',h.state);ok(h.state.here===''&&h.tokens[0].kind==='string'&&h.tokens[0].text==='"@'&&h.tokens.length>1,'here-string closes at line start');
+  let g=T('powershell',"@'");g=T('powershell',"it's \"@ inside",g.state);ok(g.state.here==="'",'single-quote here-string ignores "@');g=T('powershell',"'@",g.state);ok(g.state.here==='','single-quote here-string closes');
+  ok(T('powershell','$h = @{a=1}').state.here==='','@{ is not a here-string');
+  ok(T('powershell','x = @"text').state.here==='','@" followed by text on the same line is not a here-string');}
+ // batch
+ {const v=t=>T('batch',t).tokens.filter(x=>x.kind==='variable').map(x=>x.text);
+  ok(v('echo %NAME% and %1 %~dp0 %* %%i').join('|')==='%NAME%|%1|%~dp0|%*|%%i','batch %var% %1 %~dp0 %* %%i: '+v('echo %NAME% and %1 %~dp0 %* %%i'));
+  ok(v('echo !count! !a:~0,1!').join('|')==='!count!|!a:~0,1!','batch !var!');
+  ok(v('echo 100% done').length===0&&v('echo hi!').length===0,'batch lone % / ! are plain');
+  ok(v('rem %X%').length===0&&v(':: %X%').length===0,'batch REM / :: stay comments');
+  const l=T('batch','  :loop').tokens;ok(l.some(t=>t.kind==='function'&&t.text===':loop'),'batch :label');ok(T('batch',':: c').tokens.every(t=>t.kind==='comment'),':: not a label');
+  ok(T('batch','set /a n=5').tokens.some(t=>t.kind==='keyword'&&t.text==='set')&&T('batch','goto :eof').tokens.some(t=>t.text==='goto'&&t.kind==='keyword'),'batch keywords still work');}
+}
 if(fails){console.error(fails+' failed');process.exit(1)}console.log('lexer tests ok');

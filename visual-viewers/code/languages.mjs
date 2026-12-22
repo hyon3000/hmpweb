@@ -19,7 +19,7 @@ export const languages={
  assembly:cfg('asm s inc nasm masm a51 lst lss disasm nas a65 z80 sx dis objdump','asm','mov lea push pop add sub mul imul div idiv inc dec xor or and not cmp test jmp je jne jz jnz call ret nop int syscall sysret section segment global extern equ db dw dd dq dt resb resw resd resq byte word dword qword proc endp macro endm include .text .data .bss .byte .word .long .quad .globl .section',{ignoreCase:true}),
  gcode:cfg('gcode gco gc g nc ngc tap cnc mpf ncc cam eia min anc','asm','G0 G00 G1 G01 G2 G02 G3 G03 G4 G04 G17 G18 G19 G20 G21 G28 G40 G41 G42 G43 G49 G54 G55 G80 G81 G82 G83 G84 G90 G91 G92 G94 M0 M1 M2 M3 M4 M5 M6 M7 M8 M9 M30 M82 M83 M84 M104 M105 M106 M107 M109 M117 M140 M190 M201 M204 M220 M221 O N T S F',{paren:true}),
  // Light highlighting for scripts, shells, esoteric and other widely used languages. lc: line-comment starters, bc: [open,close] block comment (not nested), noApos: ' is not a string quote, codeChars: only these characters are code (esoteric), ws: Whitespace.
- batch:cfg('bat cmd btm','none','if else for in do goto call exit set echo off on not exist defined errorlevel equ neq lss leq gtr geq setlocal endlocal enabledelayedexpansion shift pause cls rem start type copy del dir cd md rd move ren',{lc:['::','REM ','rem ','Rem ','@rem ','@REM '],ignoreCase:true}),
+ batch:cfg('bat cmd btm','none','if else for in do goto call exit set echo off on not exist defined errorlevel equ neq lss leq gtr geq setlocal endlocal enabledelayedexpansion shift pause cls rem start type copy del dir cd md rd move ren',{lc:['::','REM ','rem ','Rem ','@rem ','@REM '],ignoreCase:true,extraStops:'%!:'}),
  powershell:cfg('ps1 psm1 psd1 ps1xml psc1 pssc','hash','if elseif else switch foreach for while do until break continue function filter param begin process end return throw try catch finally trap exit in class enum using data workflow parallel $true $false $null',{bc:['<#','#>'],ignoreCase:true}),
  vbscript:cfg('vbs vbe vba bas frm vb wsc','none','Dim ReDim Set Let Const Private Public Static Sub Function End If Then Else ElseIf Select Case For Each Next To Step While Wend Do Loop Until Exit Call With Class Property Get New Nothing True False Null Empty And Or Not Xor Mod Is On Error Resume GoTo Option Explicit Attribute As Integer Long String Boolean Double Variant Byte Object ByVal ByRef Imports Module Namespace Inherits Implements Dim',{lc:["'",'REM ','Rem ','rem '],ignoreCase:true}),
  ini:cfg('reg inf','none','',{lc:[';']}),
@@ -89,7 +89,7 @@ export const languages={
  odin:cfg('odin gleam ha pony vala vapi wren','slash','package import foreign proc struct enum union defer when if else for in switch case return break continue using true false nil fn pub let const type opaque assert use try class new actor be object trait primitive iftype var',{nested:true}),
  janet:cfg('janet','hash','def defn defmacro var let fn if cond do while for loop each case when unless import use nil true false and or not quote',{}),
  io:cfg('io','both','if else while for foreach return self super nil true false method block do list map Object clone setSlot getSlot',{}),
- brainfuck:cfg('bf b brainfuck bfk','none','',{codeChars:'+-<>[].,'}),
+ brainfuck:cfg('bf b brainfuck bfk','none','',{codeChars:'+-<>[].,',bfDepth:true}),
  ook:cfg('ook','none','Ook',{}),
  whitespace:cfg('ws','none','',{ws:true}),
  malbolge:cfg('mal mb','none','',{}),
