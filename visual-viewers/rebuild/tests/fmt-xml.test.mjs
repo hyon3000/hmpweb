@@ -6,8 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FORMATS, scan, applyEdits } from '../../doc-edit-xml.mjs?v=223';
-import { applyFormats, baseSpans, fonts } from '../../doc-edit-fmt.mjs?v=223';
+import { FORMATS, scan, applyEdits } from '../../doc-edit-xml.mjs?v=e7348e1b';
+import { applyFormats, baseSpans, fonts } from '../../doc-edit-fmt.mjs?v=d04315e9';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const run = (cmd, args, opt = {}) => spawnSync(cmd, args, { encoding: 'utf8', ...opt });
