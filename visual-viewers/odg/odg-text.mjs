@@ -1,7 +1,7 @@
 // HMP drawing renderer: text inside drawing shapes (text:p, text:h, text:list, text:span, text:a, text:s, text:tab, text:line-break, fields).
 // Own layout: greedy word wrap, alignment, spacing, bullets and numbers, vertical anchoring. Paints with fillText and reports runs.
-import { len, pct, color, bool } from './odg-style.mjs';
-import { cjkTail } from '../office-region/font-fallback.mjs?v=221';
+import { len, pct, color, bool, assignText } from './odg-style.mjs?v=222';
+import { cjkTail } from '../office-region/font-fallback.mjs?v=222';
 const CJK = '\\u2e80-\\u9fff\\uac00-\\ud7af\\uff00-\\uffef\\u3040-\\u30ff';
 const ATOM = new RegExp(`[ \\t]+|[${CJK}]|[^ \\t${CJK}]+`, 'g');
 const FIELDS = new Set(['text:page-number', 'text:page-count', 'text:date', 'text:time', 'text:file-name', 'text:title', 'text:subject', 'text:author-name', 'text:initial-creator', 'text:creator', 'text:description', 'text:keywords', 'text:placeholder', 'text:variable-set', 'text:variable-get', 'text:user-defined', 'text:sender-firstname', 'text:modification-date', 'text:creation-date', 'text:print-date', 'text:page-continuation', 'text:chapter', 'text:word-count', 'text:character-count', 'text:paragraph-count', 'text:text-input', 'text:expression', 'text:sequence', 'text:reference-ref', 'text:bookmark-ref', 'text:meta-field', 'text:meta', 'text:ruby-base', 'text:user-field-get', 'text:database-display', 'text:dde-connection', 'text:script', 'text:measure', 'text:presentation-footer', 'text:presentation-header', 'text:presentation-date-time']);
@@ -25,7 +25,7 @@ export function fontInfo(styles, tp, defSize = 18 * 96 / 72) {
   fcache.set(key, r);
   return r;
 }
-function merge(a, b) { return b ? Object.assign({}, a, b) : a; }
+function merge(a, b) { return b ? assignText(Object.assign({}, a), b) : a; }
 // Convert text:* nodes into paragraphs: [{runs:[{t,fi,href,br,tab}], pp, label, indent}]
 export function flatten(styles, node, base, ctxInfo) {
   const paras = []; const counters = [];

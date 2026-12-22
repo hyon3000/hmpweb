@@ -5,7 +5,7 @@ import { QA_INFO } from './score-accidentals.mjs?v=221';
 import { TEMPO_UNITS, fromQuarterBpm, makeTempo, makeTimeSig, parseTimeSig, makeKeyStd, makeKeyCustom, keyQ, makePitchBend, parseBendText, makeBarline, makeVolta, makeNav, USER_BARS, NAV, STEP_NAMES, describeCtl, isCtl,
   DYN_NAMES, DYN_EXTRA, dynTable, resolveLevel, stepDyn, hairpinLevels, checkMonotone, levelsLabel } from './score-controls.mjs?v=221';
 import { DYN_VEL, TPQ, WHOLE } from './score-model.mjs?v=221';
-import { previewSvg, svgUrl } from './score-preview.mjs?v=221';
+import { previewSvg, svgUrl } from './score-preview.mjs?v=222';
 import { mountPlaybackButton } from './score-playback-ext.mjs?v=221';
 
 const KEY_NAMES = ['C major / A minor', 'G major', 'D major', 'A major', 'E major', 'B major', 'F# major', 'C# major'];

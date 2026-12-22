@@ -407,7 +407,7 @@ export async function mountDiff(file, container, { signal } = {}) {
   // ---- plain text fallback ----
   async function ensurePlain() {
     if (plain) return; plain = true; plainAbort = new AbortController(); const stem = file.name.replace(/\.[^.\\/]+$/, '') || file.name;
-    try { const m = await import('../office-region/mount-text-region.mjs?v=221'); plainCleanup = await m.mountTextRegion(new File([file], stem + '.txt', { type: 'text/plain', lastModified: file.lastModified }), textHost, { signal: plainAbort.signal }); } catch { textHost.textContent = 'The plain text view could not be opened.'; }
+    try { const m = await import('../office-region/mount-text-region.mjs?v=222'); plainCleanup = await m.mountTextRegion(new File([file], stem + '.txt', { type: 'text/plain', lastModified: file.lastModified }), textHost, { signal: plainAbort.signal }); } catch { textHost.textContent = 'The plain text view could not be opened.'; }
   }
   async function togglePlain(force) {
     const on = force === true ? true : textHost.hidden; textHost.hidden = !on; filesPane.hidden = on || !S.showFiles; doc.hidden = on; bText.textContent = on ? 'Show changes' : 'Plain text'; for (const b of [seg, lWs, lWrap, lAll, tabSel, bPrint, bFiles]) b.hidden = on; if (on) await ensurePlain(); else { resize(); }
@@ -461,7 +461,7 @@ export async function mountDiff(file, container, { signal } = {}) {
   const finder = {
     note: 'Searching the whole file',
     async iterate(query, opts, onHit, signal2, onProgress) {
-      const m = await import('../doc-find.mjs?v=221'); const re = m.makeMatcher(query, opts.matchCase); if (!re) return { total: 0 };
+      const m = await import('../doc-find.mjs?v=222'); const re = m.makeMatcher(query, opts.matchCase); if (!re) return { total: 0 };
       let n = 0, pos = 0, chunks = 0; const size = file.size, dec2 = new TextDecoder('utf-8', { ignoreBOM: true });
       while (pos < size) {
         if (signal2.aborted) return { total: n };
@@ -476,7 +476,7 @@ export async function mountDiff(file, container, { signal } = {}) {
     async reveal(hit) { flash = null; document.getSelection()?.removeAllRanges(); layer.querySelectorAll('.hit').forEach(x => x.classList.remove('hit')); await gotoOffset(hit.off, { source: hit.src, flags: hit.fl.replace('g', '') }); return true; },
     clear() { flash = null; layer.querySelectorAll('.hit').forEach(x => x.classList.remove('hit')); }
   };
-  import('../doc-find.mjs?v=221').then(m => { if (!live()) return; try { m.installDocFind(); globalThis.hmpDocFind?.register?.(container, finder); } catch { } }).catch(() => { });
+  import('../doc-find.mjs?v=222').then(m => { if (!live()) return; try { m.installDocFind(); globalThis.hmpDocFind?.register?.(container, finder); } catch { } }).catch(() => { });
   disposers.push(() => { try { globalThis.hmpDocFind?.unregister?.(container); } catch { } });
 
   // ---- events ----

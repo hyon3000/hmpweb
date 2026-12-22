@@ -1,6 +1,6 @@
 // Save As > TXT (text only) for RTF. Streams the file part by part, so memory stays flat for huge files.
 // Formatting, pictures and table borders are not kept; table cells are separated by tabs. Own MIT code.
-import {RtfParser, blockText} from './rtf-parser.mjs';
+import {RtfParser, blockText} from './rtf-parser.mjs?v=222';
 import {newTables} from './rtf-tables.mjs';
 
 const READ = 327680;

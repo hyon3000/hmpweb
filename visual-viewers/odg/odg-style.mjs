@@ -1,7 +1,7 @@
 // HMP drawing renderer: lengths, colours, transforms and the style registry (office:styles, automatic styles, master pages).
 // Only the public OASIS OpenDocument 1.3 vocabulary is used. Own MIT code.
 import { kids, kid, textOf } from './odg-xml.mjs';
-import { parseCssColor } from '../office-region/colors.mjs?v=221';
+import { parseCssColor } from '../office-region/colors.mjs?v=222';
 import { PX_PER_CM } from '../office-region/office-units.mjs?v=221';
 export const PX_CM = PX_PER_CM;
 // Length to CSS px (96 dpi). pct = what 100% means. Returns d when the text is not a length.
@@ -18,6 +18,16 @@ export function len(v, d = 0, pct = 0) {
     case 'cm': return n * PX_CM; case 'mm': return n * PX_CM / 10; case 'in': return n * 96; case 'pt': return n * 96 / 72;
     case 'pc': return n * 16; case 'px': return n; case 'em': return n * 16; default: return n;
   }
+}
+// Text properties layered parent -> child: a child's percent font size is a share of the size it inherits, not of the default size.
+export function assignText(dst, src) {
+  const f = src['fo:font-size'], prev = dst['fo:font-size'];
+  Object.assign(dst, src);
+  if (f && prev && f.endsWith('%')) {
+    const k = parseFloat(f) / 100, base = prev.endsWith('%') ? parseFloat(prev) : len(prev, NaN);
+    if (k === k && base === base) dst['fo:font-size'] = prev.endsWith('%') ? (base * k) + '%' : (base * k).toFixed(3) + 'px';
+  }
+  return dst;
 }
 export function pct(v, d = 100) { if (v == null) return d; const n = parseFloat(v); return n === n ? n : d; }
 export function bool(v, d = false) { return v == null ? d : v === 'true' || v === '1'; }
@@ -131,8 +141,8 @@ export class Styles {
     r = {};
     const chain = []; let cur = name, guard = 0;
     while (cur && guard++ < 16) { const s = this.style(family, cur); if (!s) break; chain.push(s); cur = s.parent; }
-    const d = this.defaults[family]?.[which]; if (d) Object.assign(r, d);
-    for (let i = chain.length - 1; i >= 0; i--) { const p = chain[i][which]; if (p) Object.assign(r, p); }
+    const d = this.defaults[family]?.[which], merge = which === 'tp' ? assignText : Object.assign; if (d) merge(r, d);
+    for (let i = chain.length - 1; i >= 0; i--) { const p = chain[i][which]; if (p) merge(r, p); }
     if (this.cache.size > 20000) this.cache.clear();
     this.cache.set(key, r);
     return r;

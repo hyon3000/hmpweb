@@ -23,7 +23,7 @@ export function parseMidi(bytes) {
       tick += rv(); let st = bytes[q];
       if (st < 0x80) st = run; else { q++; if (st < 0xF0) run = st; }
       if (st === 0xFF) { const ty = bytes[q++], l = rv(); evs.push({ tick, meta: ty, data: bytes.subarray(q, q + l) }); q += l; if (ty === 0x2F) break; }
-      else if (st === 0xF0 || st === 0xF7) { q += rv(); }
+      else if (st === 0xF0 || st === 0xF7) { const l = rv(); q += l; }   // not `q += rv()`: the left q would be read before rv() moves it, so the payload would be one byte short
       else { const ty = st >> 4, a = bytes[q++], b = (ty === 12 || ty === 13) ? 0 : bytes[q++]; evs.push({ tick, ty, ch: st & 15, a, b }); }
     }
     tracks.push(evs);

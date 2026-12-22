@@ -1,5 +1,5 @@
 /* Audio editor worker: runs HmpAudioDsp effects off the main thread. Cancel = the page terminates this worker. */
-importScripts('hmp-v120-stretch.js', 'hmp-equation.js?v=203', 'hmp-eq-math.js?v=215', 'hmp-curve-eval.js?v=216', 'hmp-fft.js?v=221', 'hmp-audio-dsp.js?v=216');
+importScripts('hmp-v120-stretch.js', 'hmp-equation.js?v=203', 'hmp-eq-math.js?v=222', 'hmp-curve-eval.js?v=216', 'hmp-fft.js?v=221', 'hmp-audio-dsp.js?v=222');
 const D = self.HmpAudioDsp;
 let lastProgress = 0;
 const mkCtx = (profile, post) => ({ profile, markers: null, tick: async f => { const now = Date.now(); if (now - lastProgress > 80) { lastProgress = now; post({ type: 'progress', f }); await new Promise(r => setTimeout(r, 0)); } } });

@@ -793,7 +793,8 @@
       const pre = failNote || note;
       if (!s.convert || r.file.type === 'video/mp4') say(pre ? pre + ' The part recorded so far is saved.' : 'Done. Your video is saved.');
     } catch (e) {
-      held = s;
+      if (e && e.name === 'AbortError') held = s;   // the user cancelled the picker: Save again can retry
+      else { held = null; try { await s.abort(); } catch { /* an errored stream can never close */ } }
       say(saveMsg(e));
     }
     failNote = '';

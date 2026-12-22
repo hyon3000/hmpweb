@@ -1,7 +1,8 @@
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpCrc32)document.write('<script src="hmp-crc32.js?v=222"><\/script>');
 /* Streaming RGBA PNG encoder: bounded IDAT blocks and source-row fragments. */
 (function(g){'use strict';
-const N=65536,table=Uint32Array.from({length:256},(_,i)=>{for(let j=0;j<8;j++)i=i&1?0xedb88320^(i>>>1):i>>>1;return i>>>0});
-function chunk(name,data){const out=new Uint8Array(data.length+12),d=new DataView(out.buffer);d.setUint32(0,data.length);for(let i=0;i<4;i++)out[4+i]=name.charCodeAt(i);out.set(data,8);let crc=0xffffffff;for(let i=4;i<8+data.length;i++)crc=table[(crc^out[i])&255]^(crc>>>8);d.setUint32(8+data.length,(crc^0xffffffff)>>>0);return out;}
+const N=65536;
+function chunk(name,data){const out=new Uint8Array(data.length+12),d=new DataView(out.buffer);d.setUint32(0,data.length);for(let i=0;i<4;i++)out[4+i]=name.charCodeAt(i);out.set(data,8);d.setUint32(8+data.length,(g.HmpCrc32.update(0xffffffff,out.subarray(4,8+data.length))^0xffffffff)>>>0);return out;}
 async function encode(width,height,read,write,signal,progress=()=>{}){
  if(!Number.isInteger(width)||!Number.isInteger(height)||width<1||height<1||width>0x7fffffff||height>0x7fffffff)throw Error('PNG dimensions exceed standard limits');
  const emit=async a=>{signal?.throwIfAborted();await write(a)};

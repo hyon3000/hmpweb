@@ -41,7 +41,7 @@ class VideoSync{
   }
   if(this.mode!=='wasm')return;
   if(!g.HMPVideoFx&&this.canvas.style.transform!==v.style.transform)this.canvas.style.transform=v.style.transform;if(this.canvas.style.filter!==v.style.filter)this.canvas.style.filter=v.style.filter;
-  const n=this.framesPerBlock,frame=Math.max(0,Math.min(Math.ceil(e.duration*this.fps)-1,Math.floor(t*this.fps))),k=Math.floor(frame/n),dir=e.speed<0?-1:1;
+  const n=this.framesPerBlock,frame=Math.max(0,Math.min(Math.ceil(e.duration*this.fps)-1,Math.floor(t*this.fps+1e-6))),k=Math.floor(frame/n),dir=e.speed<0?-1:1;
   if(this.lastBlock!==undefined&&(Math.abs(k-this.lastBlock)>1||this.lastDir!==dir)){this.epoch++;this.decodeAbort?.abort();this.decodeAbort=new AbortController();this.loading.clear();this.drawn=null;}
   this.lastBlock=k;this.lastDir=dir;this.decodeAbort??=new AbortController();
   for(const key of this.blocks.keys())if(key!==k&&key!==k+dir)this.blocks.delete(key);

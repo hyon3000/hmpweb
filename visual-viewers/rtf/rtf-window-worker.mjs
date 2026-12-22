@@ -2,7 +2,7 @@
 // part starts (a typed position array plus one JSON snapshot per checkpoint; the stride doubles when the index is full,
 // so the index never exceeds MAX_CK entries whatever the file size) and renders only the requested part, re-reading
 // from the nearest checkpoint. Own MIT code.
-import {RtfParser} from './rtf-parser.mjs';
+import {RtfParser} from './rtf-parser.mjs?v=222';
 import {newTables} from './rtf-tables.mjs';
 
 const READ = 1048576;

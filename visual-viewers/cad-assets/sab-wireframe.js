@@ -44,8 +44,9 @@ export function sabPrimitives(bytes,emit=null){
  if(transforms.length>1)throw Error('Multiple body transforms require separate traversal');
  let transform=p=>p;
  if(transforms.length){const r=transforms[0],m=r.filter(t=>t.tag===20).map(t=>t.value);
- if(m.length>=4)transform=p=>[0,1,2].map(k=>m[3][k]+p[0]*m[0][k]+p[1]*m[1][k]+p[2]*m[2][k]);
- else {const a=r.find(t=>t.tag===18)?.value?.trim().split(/\s+/).slice(0,12).map(Number);if(a?.length===12&&a.every(Number.isFinite))transform=p=>[0,1,2].map(k=>a[9+k]+p[0]*a[k]+p[1]*a[3+k]+p[2]*a[6+k]);else throw Error('Unsupported SAB transform');}}
+ // ACIS transform = (p * matrix) * scale + translation; the uniform scale is the float after the four vectors (1 when absent).
+ if(m.length>=4){const last=r.map(t=>t.tag).lastIndexOf(20),sc=r.slice(last+1).find(t=>t.tag===6)?.value,S=Number.isFinite(sc)&&sc>1e-9&&sc<1e9?sc:1;transform=p=>[0,1,2].map(k=>m[3][k]+S*(p[0]*m[0][k]+p[1]*m[1][k]+p[2]*m[2][k]));}
+ else {const a=r.find(t=>t.tag===18)?.value?.trim().split(/\s+/).slice(0,13).map(Number),S=a?.length===13&&Number.isFinite(a[12])&&a[12]>1e-9&&a[12]<1e9?a[12]:1;if(a?.length>=12&&a.slice(0,12).every(Number.isFinite))transform=p=>[0,1,2].map(k=>a[9+k]+S*(p[0]*a[k]+p[1]*a[3+k]+p[2]*a[6+k]));else throw Error('Unsupported SAB transform');}}
  function vertex(r){if(!is(r,'vertex'))return null;for(const t of r.slice(4)){if(t.tag===12){const p=records[t.value];if(is(p,'point'))return p.find(t=>t.tag===19)?.value;}}return null;}
  function push(p){if(p.every(q=>q?.every(Number.isFinite))){const q=p.map(transform);if(emit)emit(q);else objects.push(q);primitiveCount++;}}
  for(let i=0;i<records.length;i++){const r=records[i];if(!is(r,'edge'))continue;

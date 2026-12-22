@@ -1,11 +1,11 @@
 import {bindPrefixCache,openOpfsPrefixStore,createPrefixCache} from './zip-prefix-cache.mjs?v=221';
-import {readOdfText,readOdfCells,readOdfSlide} from './odf-region.mjs?v=221';
+import {readOdfText,readOdfCells,readOdfSlide} from './odf-region.mjs?v=222';
 import {recordText,takeText} from './text-record.mjs';
 import {EMU_PER_PX,PT_PER_PX} from './office-units.mjs?v=221';
-import {readRegion} from './xlsx-region.mjs?v=221';
-import {readSlideRegion} from './presentation-region.mjs';
-import {readHwpxRange} from './hwpx-region.mjs?v=221';
-import {readWordParagraphRange} from './word-region.mjs?v=221';
+import {readRegion} from './xlsx-region.mjs?v=222';
+import {readSlideRegion} from './presentation-region.mjs?v=222';
+import {readHwpxRange} from './hwpx-region.mjs?v=222';
+import {readWordParagraphRange} from './word-region.mjs?v=222';
 import {renderTile,jpegPdf} from './tile-pdf.mjs';
 let active=null,sessionFile=null,sessionId=null,prefix=null;
 async function renderPreview(kind,result,v){

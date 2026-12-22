@@ -1,15 +1,15 @@
 // Public API of the .doc -> .docx rebuild module. See ../README.md.
-import { load as loadModel, limits, paragraphs as paragraphObjects, finalize, TOO_BIG } from './doc-model.mjs';
-import { applyParagraphEdits, textOf } from '../common/edits.mjs';
-import { classifyLoadError } from '../common/bytes.mjs';
-import { save as saveDocx, saveChunks, buildDocx } from './docx-writer.mjs';
+import { load as loadModel, limits, paragraphs as paragraphObjects, finalize, TOO_BIG } from './doc-model.mjs?v=222';
+import { applyParagraphEdits, textOf } from '../common/edits.mjs?v=222';
+import { classifyLoadError } from '../common/bytes.mjs?v=222';
+import { save as saveDocx, saveChunks, buildDocx } from './docx-writer.mjs?v=222';
 
 export { limits, finalize, saveChunks, buildDocx };
-export { RebuildError } from '../common/bytes.mjs';
+export { RebuildError } from '../common/bytes.mjs?v=222';
 export const inputExts = ['doc', 'dot']; // same list the viewer's legacy reader accepts
 export const outputExt = 'docx';
 export const outputMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-export { friendlyError } from '../common/bytes.mjs';
+export { friendlyError } from '../common/bytes.mjs?v=222';
 export const note = 'Saving rebuilds this file as a new Word document (.docx); some advanced formatting may be simplified.';
 
 /** Friendly check before loading. */

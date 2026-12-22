@@ -4,7 +4,8 @@
  * so undo is just the previous piece list. Waveform = min/max pyramid (256 / 4096 / 65536 frames per bin) built while writing.
  * RAM use is constant (a few chunks); everything else is on disk. */
 'use strict';
-importScripts('hmp-wav-header.js?v=221', 'hmp-v120-stretch.js', 'hmp-equation.js?v=203', 'hmp-eq-math.js?v=215', 'hmp-curve-eval.js?v=216', 'hmp-fft.js?v=221', 'hmp-audio-dsp.js?v=216');
+function fi(v) { return Math.max(0, Math.trunc(+v || 0)); }   // frame counts as safe integers (|0 wraps at 2^31 frames: 3.1 h at 192 kHz)
+importScripts('hmp-wav-header.js?v=221', 'hmp-v120-stretch.js', 'hmp-equation.js?v=203', 'hmp-eq-math.js?v=222', 'hmp-curve-eval.js?v=216', 'hmp-fft.js?v=221', 'hmp-audio-dsp.js?v=222');
 const D = self.HmpAudioDsp;
 const P0 = 256, P1 = 4096, P2 = 65536, RC = 1 << 22;
 let CHUNK = 1 << 20, UNDO_CAP = 2.5e9;
@@ -13,7 +14,7 @@ const post = (o, t) => self.postMessage(o, t || []);
 const sources = new Map();
 const doc = { pieces: [], nch: 0, sr: 48000, frames: 0, name: '', keepIds: new Set() };
 let undoStack = [], redoStack = [], clip = null, trimmed = false;
-const friendly = m => /cancel/i.test(m) ? 'Cancelled. Nothing was changed.' : m;
+const friendly = m => /typed array|out of memory|allocation/i.test(m) ? 'That setting is too large for this sound. Use a smaller value.' : /cancel/i.test(m) ? 'Cancelled. Nothing was changed.' : m;
 
 // ------------------------------------------------------------------ storage
 class RamFile {
@@ -278,14 +279,14 @@ async function opPeaks(m) {
 
 // ------------------------------------------------------------------ structural edits
 async function opEdit(m) {
-  const { op } = m; let a = Math.max(0, Math.min(doc.frames, m.a | 0)), b = Math.max(a, Math.min(doc.frames, m.b == null ? m.a : m.b | 0));
+  const { op } = m; let a = Math.max(0, Math.min(doc.frames, fi(m.a))), b = Math.max(a, Math.min(doc.frames, m.b == null ? m.a : fi(m.b)));
   if (op === 'copy') { clip = { pieces: slicePieces(doc.pieces, a, b), frames: b - a, fromMix: false }; clip.pieces = merged(clip.pieces); return { ...sizes(), clipFrames: clip.frames }; }
   if (op === 'noop') return await commit('Markers', doc.pieces.map(p => ({ ...p })), {}); // history step without audio change (marker edits are undoable too)
   if (op === 'delete') { const r = await commit('Delete', replacePieces(doc.pieces, a, b, []), { edit: { at: a, removed: b - a, added: 0 } }); return r; }
   if (op === 'cut') { clip = { pieces: merged(slicePieces(doc.pieces, a, b)), frames: b - a }; return await commit('Cut', replacePieces(doc.pieces, a, b, []), { edit: { at: a, removed: b - a, added: 0 }, clipFrames: clip.frames }); }
   if (op === 'crop') { return await commit('Keep selection', slicePieces(doc.pieces, a, b), { edit: { crop: [a, b] } }); }
   if (op === 'silence') { return await commit('Silence', replacePieces(doc.pieces, a, b, [{ s: 0, o: 0, n: b - a }]), { edit: { at: a, removed: 0, added: 0 } }); }
-  if (op === 'insertSilence') { const n = Math.max(1, m.n | 0); return await commit('Insert silence', replacePieces(doc.pieces, a, b, [{ s: 0, o: 0, n }]), { edit: { at: a, removed: b - a, added: n } }); }
+  if (op === 'insertSilence') { const n = Math.max(1, fi(m.n)); return await commit('Insert silence', replacePieces(doc.pieces, a, b, [{ s: 0, o: 0, n }]), { edit: { at: a, removed: b - a, added: n } }); }
   if (op === 'paste') { if (!clip || !clip.frames) throw new Error('Copy something first.'); return await commit('Paste', replacePieces(doc.pieces, a, b, clip.pieces), { edit: { at: a, removed: b - a, added: clip.frames } }); }
   if (op === 'duplicate') { const pc = slicePieces(doc.pieces, a, b); return await commit('Duplicate', replacePieces(doc.pieces, b, b, pc), { edit: { at: b, removed: 0, added: b - a } }); }
   throw new Error('Unknown edit.');
@@ -316,7 +317,7 @@ async function streamInto(a, b, id, fn, phase, outNch) { // fn(planarChunk, posI
   out.pk.finish(); out.done = true; return out;
 }
 async function opEffect(m) {
-  const id = m.effect, a = Math.max(0, m.a | 0), b = Math.min(doc.frames, m.b == null ? doc.frames : m.b | 0), sr = doc.sr, nch = doc.nch; cancelFlag = false;
+  const id = m.effect, a = Math.max(0, fi(m.a)), b = Math.min(doc.frames, m.b == null ? doc.frames : fi(m.b)), sr = doc.sr, nch = doc.nch; cancelFlag = false;
   if (b - a < 2) throw new Error('Select some sound first.');
   if (m.chunk) CHUNK = m.chunk | 0 || CHUNK;
   const fx = D.EFFECTS[id]; if (!fx) throw new Error('Unknown effect.');
@@ -330,7 +331,8 @@ async function opEffect(m) {
       groups.forEach((g, k) => { const s = st[k]; for (const c of g) { const x = d[c]; let pk = s.peak, ss = s.ss; for (let i = 0; i < n; i++) { const v = x[i], av = v < 0 ? -v : v; if (av > pk) pk = av; ss += v * v; } s.peak = pk; s.ss = ss; } s.n += n * g.length; if (s.meter) s.meter.push(g.map(c => d[c])); });
       prog(m.id, 0.5 * (pos - a + n) / N, 'Measuring'); await new Promise(r => setTimeout(r, 0)); }
     const gains = st.map(s => { if (p.mode === 'lufs') { const l = s.meter.finish(); return isFinite(l.lufs) ? D.dbToLin(p.target - l.lufs) : 1; } const mm = p.mode === 'peak' ? s.peak : Math.sqrt(s.ss / Math.max(1, s.n)); return mm > 1e-9 ? D.dbToLin(p.target) / mm : 1; });
-    out = await streamInto(a, b, m.id, (d) => { groups.forEach((g, k) => { for (const c of g) { const x = d[c], gk = gains[k]; for (let i = 0; i < x.length; i++) x[i] *= gk; } }); return d; }, 'Applying');
+    const tf = D.curveOf(p.targetCurve, { total: N }, N); // optional target-over-time curve (x = fraction of the selection)
+    out = await streamInto(a, b, m.id, (d, pos) => { groups.forEach((g, k) => { for (const c of g) { const x = d[c], gk = gains[k]; if (tf) for (let i = 0; i < x.length; i++) x[i] *= gk * D.dbToLin(tf(pos + i) - p.target); else for (let i = 0; i < x.length; i++) x[i] *= gk; } }); return d; }, 'Applying');
     return await swapIn(out, 'Normalize', { gains });
   }
   if (id === 'dc') {
@@ -391,8 +393,8 @@ async function opEffect(m) {
 // short cross-fade (the engine needs the whole signal in memory, so a fresh instance is used for each ~20 s piece; memory stays constant).
 // Expression generator: makes new sound from a formula, chunk by chunk (insert / replace the selection / mix into it). Memory stays constant.
 async function opGenerate(m) {
-  cancelFlag = false; const sr = doc.sr, nch = doc.nch, a = Math.max(0, Math.min(doc.frames, m.a | 0)), place = m.place || 'insert', p = m.params || {};
-  const N = Math.max(1, m.n | 0), CH = chunkFor(sr);
+  cancelFlag = false; const sr = doc.sr, nch = doc.nch, a = Math.max(0, Math.min(doc.frames, fi(m.a))), place = m.place || 'insert', p = m.params || {};
+  const N = Math.max(1, fi(m.n)), CH = chunkFor(sr);
   if (place === 'mix' && Math.min(doc.frames, a + N) - a < 1) throw new Error('Move the cursor inside the sound to mix there.');
   const E = self.HmpEquation, rn = E.createRunner(p.expr, { sr, nch, len: N, seed: p.seed, clamp: p.clamp }); if (rn.error) throw new Error(rn.error);
   const gn = Math.pow(10, (+p.gainDb || 0) / 20);
@@ -409,14 +411,14 @@ async function opGenerate(m) {
 }
 async function opStretch(m, id, p, a, b, swapIn) {
   const S = self.HMPMediaStretch; if (!S) throw new Error('The time-stretch engine is not loaded.');
-  const sr = doc.sr, nch = doc.nch, N = b - a, speed = id === 'tempo' ? p.percent / 100 : 1, semis = id === 'pitch' ? p.semitones + p.cents / 100 : 0, pitchR = 2 ** (semis / 12);
-  const outN = Math.max(1, Math.ceil(N / speed)), SEG = chunkFor(sr), OV = Math.round(sr * 0.1), M = Math.ceil(sr * (0.2 + 0.1 * Math.max(1, pitchR) * 2));
+  const sr = doc.sr, nch = doc.nch, N = b - a, plan = D.warpPlan(id, p, N), speed = plan ? 1 : id === 'tempo' ? p.percent / 100 : 1, semis = id === 'pitch' ? p.semitones + p.cents / 100 : 0, pitchR = plan ? plan.maxRatio : 2 ** (semis / 12);
+  const outN = plan ? plan.frames : Math.max(1, Math.ceil(N / speed)), SEG = chunkFor(sr), OV = Math.round(sr * 0.1), M = Math.ceil(sr * (0.2 + 0.1 * Math.max(1, pitchR) * 2));
   const out = await newSource(nch, 'f32', 'effect', outN), LM = Math.round(sr * 0.02); let tailPrev = null;
   try {
     for (let o = 0; o < outN; o += SEG) {
       checkCancel(); const n = Math.min(SEG, outN - o), ext = Math.min(OV, outN - (o + n)), lead = tailPrev ? Math.min(LM, o) : 0, want = lead + n + ext + (tailPrev ? LM : 0);
-      const o0 = o - lead, wlo = Math.max(0, Math.floor(o0 * speed) - M), whi = Math.min(N, Math.ceil((o0 + want) * speed) + M), win = await docRead(a + wlo, whi - wlo);
-      const st = new S(win, sr, o0 * speed - wlo, speed, semis), blk = st.read(want);
+      const o0 = o - lead, s0 = plan ? plan.pos(o0) : o0 * speed, s1 = plan ? plan.pos(o0 + want) : (o0 + want) * speed, wlo = Math.max(0, Math.floor(s0) - M), whi = Math.min(N, Math.ceil(s1) + M), win = await docRead(a + wlo, whi - wlo);
+      const st = plan ? new S(win, sr, s0 - wlo, 1, 0, plan.timing(o0, wlo, want)) : new S(win, sr, o0 * speed - wlo, speed, semis), blk = st.read(want);
       const full = blk.map(x => { if (x.length >= want) return x; const y = new Float32Array(want); y.set(x); return y; });
       let L = 0; // join: pick the shift (+-20 ms) at which this piece best continues the tail of the previous piece, so the cross-fade does not cancel
       if (tailPrev) {
@@ -464,11 +466,11 @@ async function opWhole(m, id, p) { // changes channel count or rate: the whole d
 const _undo = opUndo;
 async function opUndo2(redo) { const stack = redo ? redoStack : undoStack, top = stack[stack.length - 1]; const r = await _undo(redo); if (top && top.whole) { const cur = { nch: doc.nch, sr: doc.sr }; doc.nch = top.nch; doc.sr = top.sr; const other = redo ? undoStack : redoStack, e = other[other.length - 1]; if (e) { e.whole = true; e.nch = cur.nch; e.sr = cur.sr; } r.layout = { nch: doc.nch, sr: doc.sr }; } return r; }
 
-async function opLearn(m) { const a = m.a | 0, b = Math.min(doc.frames, m.b | 0, a + doc.sr * 60), d = await docRead(a, b - a); const prof = await D.learnNoise(d, doc.sr, { tick: async () => { } }); return { profile: prof }; }
+async function opLearn(m) { const a = fi(m.a), b = Math.min(doc.frames, fi(m.b), a + doc.sr * 60), d = await docRead(a, b - a); const prof = await D.learnNoise(d, doc.sr, { tick: async () => { } }); return { profile: prof }; }
 
 // ------------------------------------------------------------------ analysis (two passes over the range, constant memory)
 async function opAnalyze(m) {
-  const a = Math.max(0, m.a | 0), b = Math.min(doc.frames, m.b == null ? doc.frames : m.b | 0), nch = doc.nch, sr = doc.sr, CH = chunkFor(sr), meter = new D.LoudMeter(sr, nch); cancelFlag = false;
+  const a = Math.max(0, fi(m.a)), b = Math.min(doc.frames, m.b == null ? doc.frames : fi(m.b)), nch = doc.nch, sr = doc.sr, CH = chunkFor(sr), meter = new D.LoudMeter(sr, nch); cancelFlag = false;
   const st = []; for (let c = 0; c < nch; c++) st.push({ peak: 0, peakAt: 0, ss: 0, sum: 0, clipped: 0 });
   for (let pos = a; pos < b; pos += CH) {
     checkCancel(); const n = Math.min(CH, b - pos), d = await docRead(pos, n);
@@ -491,7 +493,7 @@ async function findSilences(a, b, thr, minLen, id) { // streaming findSilence (a
   return spans;
 }
 async function opSilences(m) {
-  const a = m.a | 0, b = Math.min(doc.frames, m.b == null ? doc.frames : m.b | 0), sr = doc.sr; cancelFlag = false;
+  const a = fi(m.a), b = Math.min(doc.frames, m.b == null ? doc.frames : fi(m.b)), sr = doc.sr; cancelFlag = false;
   const spans = await findSilences(a, b, D.dbToLin(m.threshold), Math.round(m.minlen * sr / 1000), m.id);
   if (m.truncate) { // delete the middle of each long gap in the piece table
     const keep = Math.min(Math.round(m.keep * sr / 1000), Math.round(m.minlen * sr / 1000)); let ps = doc.pieces, removed = 0, regions = 0;
@@ -505,7 +507,7 @@ async function opSilences(m) {
 
 // ------------------------------------------------------------------ export WAV
 async function opExport(m) {
-  const a = Math.max(0, m.a | 0), b = Math.min(doc.frames, m.b == null ? doc.frames : m.b | 0), N = b - a, nch = doc.nch, sr = doc.sr, bits = +m.bits || 16, float = bits === 32, bps = bits / 8, name = m.fileName || 'export.wav'; cancelFlag = false;
+  const a = Math.max(0, fi(m.a)), b = Math.min(doc.frames, m.b == null ? doc.frames : fi(m.b)), N = b - a, nch = doc.nch, sr = doc.sr, bits = +m.bits || 16, float = bits === 32, bps = bits / 8, name = m.fileName || 'export.wav'; cancelFlag = false;
   const dataBytes = N * nch * bps, meta = D.wavMetaChunks({ markers: m.markers || [], regions: m.regions || [], loop: m.loop || null, sr }), pad = dataBytes & 1;
   // Over 4 GB (or when forced) the file is written as RF64 (EBU Tech 3306): 'ds64' chunk carries the 64-bit sizes, the 32-bit size fields hold 0xFFFFFFFF.
   const rf64 = !!m.rf64 || 36 + dataBytes + pad + meta.length > 4294967000, hl = rf64 ? 80 : 44, totalSize = hl - 8 + dataBytes + pad + meta.length;

@@ -3,7 +3,7 @@
 // Order: a copy already readable without asking (files opened together, a dropped folder, the launcher's folder,
 // folders granted earlier), then the file picker, then a plain file input. The app's own opener does the rest.
 // The ?v suffix keeps an older cached local-folder.mjs (which lacks these exports) from breaking this viewer.
-import { Index, Resolver, rememberedHandles } from '../local-folder.mjs?v=200';
+import { Index, Resolver, rememberedHandles } from '../local-folder.mjs?v=221';
 
 const splitPath = p => String(p || '').split(/[\\/]+/).filter(Boolean);
 const same = (a, b) => String(a || '').toLowerCase() === String(b || '').toLowerCase();

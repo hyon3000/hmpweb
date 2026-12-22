@@ -78,7 +78,7 @@ export function midiEvents(u8) {
       tick += vlq(); let s = u8[p]; if (s < 128) s = rs; else { p++; if (s < 0xf0) rs = s; }
       const T = Math.round(tick * 960 / tpq);
       if (s === 0xff) { const ty = u8[p++], l = vlq(); if (ty === 0x51) ev.push([T, 0, 'tempo', Math.round(60000000 / ((u8[p] << 16) | (u8[p + 1] << 8) | u8[p + 2]))]); p += l; }
-      else if (s === 0xf0 || s === 0xf7) { p += vlq(); }
+      else if (s === 0xf0 || s === 0xf7) { const n = vlq(); p += n; }
       else { const k = s & 0xf0, ch = s & 15; const a = u8[p++], b = (k === 0xc0 || k === 0xd0) ? 0 : u8[p++];
         if (k === 0x90 && b > 0) ev.push([T, ch, 'on', a, b]); else if (k === 0x80 || k === 0x90) ev.push([T, ch, 'off', a, 0]); else if (k === 0xc0) ev.push([T, ch, 'prog', a, 0]); else if (k === 0xb0) ev.push([T, ch, 'cc', a, b]); }
     }

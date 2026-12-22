@@ -5,8 +5,8 @@
 //  - Word, PowerPoint, OpenDocument, HWPX: paragraphs are read from the XML parts that hold text (limit below); Save As
 //    rewrites only the changed parts and copies every other part of the package unchanged.
 import { FORMATS, scan, applyEdits, firstDiff } from './doc-edit-xml.mjs';
-import { readDirectory, readEntry, writePatched } from './doc-edit-zip.mjs';
-import { sniffEncoding, encodeSource } from './code/encoding.mjs';
+import { readDirectory, readEntry, writePatched } from './doc-edit-zip.mjs?v=222';
+import { sniffEncoding, encodeSource } from './code/encoding.mjs?v=222';
 
 export const LIMITS = { part: 24 * 1024 * 1024, total: 64 * 1024 * 1024, lines: 400, sectionBytes: 8 * 1024 * 1024, editedSections: 500, editedChars: 64 * 1024 * 1024 };
 export const ZIP_KINDS = { docx: 'docx', docm: 'docx', dotx: 'docx', dotm: 'docx', pptx: 'pptx', pptm: 'pptx', ppsx: 'pptx', ppsm: 'pptx', potx: 'pptx', potm: 'pptx', odt: 'odf', ott: 'odf', odp: 'odf', otp: 'odf', hwpx: 'hwpx' };
@@ -70,9 +70,24 @@ function partsFor(kind, names) {
   return sorted(/^Contents\/section(\d+)\.xml$/i, n => 'Section ' + (n + 1));
 }
 
+// HWPX body sections in the package's own (spine) order: the one resolver in office-region/hwpx-package.mjs. A broken or
+// unusual package returns null and partsFor falls back to the conventional Contents/sectionN.xml numbering.
+async function hwpxParts(dir) {
+  try {
+    const { openHwpxPackage } = await import('./office-region/hwpx-package.mjs?v=222');
+    const zip = {
+      find: async paths => new Map(paths.filter(p => dir.byName.has(p)).map(p => [p, dir.byName.get(p)])),
+      stream: async e => new Blob([await readEntry(dir, e.name, LIMITS.part)]).stream(),
+    };
+    const pkg = await openHwpxPackage(zip), out = [];
+    for (const [i, s] of pkg.sections.entries()) out.push({ name: await pkg.resolve(s), title: 'Section ' + (i + 1) });
+    return out.length ? out : null;
+  } catch { return null; }
+}
+
 async function openPackage(file, kind, setStatus) {
   const dir = await readDirectory(file);
-  const wanted = partsFor(kind, dir.entries.map(e => e.name)).filter(p => dir.byName.has(p.name));
+  const wanted = (kind === 'hwpx' && await hwpxParts(dir)) || partsFor(kind, dir.entries.map(e => e.name)).filter(p => dir.byName.has(p.name));
   let total = 0;
   for (const p of wanted) { const en = dir.byName.get(p.name); if (en.usize > LIMITS.part) throw Object.assign(new Error('big'), { big: true }); total += en.usize; }
   if (total > LIMITS.total) throw Object.assign(new Error('big'), { big: true });
@@ -334,7 +349,7 @@ export async function startEditing(ctx) {
   let impl;
   try {
     const base = { ...ctx, store, signal: abort.signal, setStatus: t => ctx.status?.(t), mountParagraphs, attach: ctx.mode === 'text' && !htmlFrame, undo: () => api.undo(), redo: () => api.redo() };
-    impl = ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=221')).rebuildEditor({ ...base, kind: ctx.kind }) : await zipEditor({ ...base, kind: ctx.mode });
+    impl = ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=222')).rebuildEditor({ ...base, kind: ctx.kind }) : await zipEditor({ ...base, kind: ctx.mode });
   } catch (e) { abort.abort(); throw e; }
   // Editing is always in place: pages drawn as canvas + text layer get boxes over the drawn paragraphs (doc-overlay.mjs),
   // rebuilt formats fit boxes over the drawn text, web pages are edited inside their own frame, plain text / code use a

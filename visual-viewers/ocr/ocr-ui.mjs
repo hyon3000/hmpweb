@@ -125,7 +125,7 @@ function createController({ app, root, frame, file, container }) {
     running = true; paused = false; stopped = false; note = ''; if (!chip) showChip(); else mount(chip.b);
     updateChip();
     try {
-      const { createOcrEngine, OCR_DOWNLOAD_MB } = await import('./ocr-engine.mjs?v=221');
+      const { createOcrEngine, OCR_DOWNLOAD_MB } = await import('./ocr-engine.mjs?v=222');
       note = `Downloading text-recognition data (${OCR_DOWNLOAD_MB} MB)…`; updateChip();
       engine = createOcrEngine({ onDownload: (a, t) => { note = `Downloading text-recognition data (${Math.round(t / 1048576)} MB)… ${Math.round(a / t * 100)}%`; updateChip(); } });
       await engine.start(); note = ''; updateChip();
@@ -183,7 +183,7 @@ function createController({ app, root, frame, file, container }) {
     const hf = globalThis.hmpDocFind; if (findReg || !hf?.register || !container) return;
     findReg = true; clearInterval(findTimer);
     try {
-      const df = await import('../doc-find.mjs?v=221'), inner = df.pdfAdapter(frame);
+      const df = await import('../doc-find.mjs?v=222'), inner = df.pdfAdapter(frame);
       const textOf = (rec) => df.nfc(rec.lines.map((l, k) => l[0] + (k + 1 < rec.lines.length ? (rec.lines[k + 1][7] === 0 ? '\t' : '\n') : '')).join(''));
       hf.register(container, {
         focus: inner.focus,
@@ -227,7 +227,7 @@ function createController({ app, root, frame, file, container }) {
         const want = store && store.meta.done > 0 && ((includeBox ? includeBox.checked : true) || store.editCount > 0);
         if (want) {
           const src = data ? new Blob([data], { type: 'application/pdf' }) : file;
-          const w = await import('./ocr-pdf-write.mjs?v=221');
+          const w = await import('./ocr-pdf-write.mjs?v=222');
           const r = await w.writeOcrText(src, {
             pageIndices: [...store.meta.pages].sort((a, b) => a - b), includeText: includeBox ? includeBox.checked : true,
             getPage: async (i) => {

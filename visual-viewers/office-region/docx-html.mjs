@@ -1,6 +1,6 @@
-import {xmlEsc} from '../rebuild/common/bytes.mjs';
-import {hexColor, highlightColor} from './colors.mjs?v=221';
-import {fontSubstitute, SERIF_FACE} from './font-fallback.mjs?v=221';
+import {xmlEsc} from '../rebuild/common/bytes.mjs?v=222';
+import {hexColor, highlightColor} from './colors.mjs?v=222';
+import {fontSubstitute, SERIF_FACE} from './font-fallback.mjs?v=222';
 import {TW_PER_PX, EMU_PER_PX, HALF_PT_PER_PX, PX_PER_PT, paraLineHeight} from './office-units.mjs?v=221';
 // WordprocessingML -> HTML for the page view (MIT, own code, no DOM needed: strings in, strings out).
 // Input: small element trees ({n:'w:p',a:{'w:val':..},c:[...]}; text nodes {n:'#',t}) built by word-rich-region.mjs, one top-level
@@ -60,7 +60,7 @@ const parseP = n => {
   for (const k of n.c) {
     const v = W(k, 'val');
     switch (k.n) {
-      case 'w:jc': p.jc = v; break; case 'w:pStyle': p.ps = v; break; case 'w:pageBreakBefore': p.pbb = on(k); break;
+      case 'w:jc': p.jc = v; break; case 'w:bidi': p.bidi = on(k); break; case 'w:pStyle': p.ps = v; break; case 'w:pageBreakBefore': p.pbb = on(k); break;
       case 'w:ind': p.ind = defd({ l: W(k, 'left') ?? W(k, 'start'), r: W(k, 'right') ?? W(k, 'end'), fl: W(k, 'firstLine'), h: W(k, 'hanging') }); break;
       case 'w:spacing': p.sp = defd({ b: W(k, 'before'), a: W(k, 'after'), line: W(k, 'line'), rule: W(k, 'lineRule'), bl: W(k, 'beforeLines'), al: W(k, 'afterLines') }); break;
       case 'w:shd': p.shd = hex(W(k, 'fill')); break; case 'w:pBdr': p.bdr = borders(k); break;
@@ -277,9 +277,12 @@ export function makeConverter({ styles = [], numbering = [], rels = new Map(), d
     runs(pn, pp.r, 0); flush();
     const mk0 = marker(pp, state);
     const sp = p.sp || {}, ind = p.ind || {}, st = [];
-    if (p.jc) { const j = { center: 'center', right: 'right', end: 'right', both: 'justify', distribute: 'justify', left: 'left', start: 'left' }[p.jc]; if (j) st.push('text-align:' + j); }
+    // Right-to-left paragraph (w:bidi): the base direction flips and, as in Word/LibreOffice, "left"/"right" and the left/right indents mean start/end.
+    const rtl = !!p.bidi; if (rtl) st.push('direction:rtl');
+    if (p.jc) { const j = { center: 'center', right: rtl ? 'left' : 'right', end: rtl ? 'left' : 'right', both: 'justify', distribute: 'justify', left: rtl ? 'right' : 'left', start: rtl ? 'right' : 'left' }[p.jc]; if (j) st.push('text-align:' + j); }
     const l = tw(ind.l), rr = tw(ind.r), fl = tw(ind.fl), h = tw(ind.h);
-    if (l + h) st.push(`padding-left:${(l).toFixed(1)}px`); if (rr) st.push(`padding-right:${rr.toFixed(1)}px`);
+    const [padS, padE] = rtl ? ['padding-right', 'padding-left'] : ['padding-left', 'padding-right'];
+    if (l + h) st.push(`${padS}:${(l).toFixed(1)}px`); if (rr) st.push(`${padE}:${rr.toFixed(1)}px`);
     if (h) st.push(`text-indent:-${h.toFixed(1)}px`); else if (fl) st.push(`text-indent:${fl.toFixed(1)}px`);
     const sb = sp.b !== undefined ? tw(sp.b) : 0, sa = sp.a !== undefined ? tw(sp.a) : 0;
     if (sb) st.push(`margin-top:${sb.toFixed(1)}px`); if (sa) st.push(`margin-bottom:${sa.toFixed(1)}px`);
@@ -314,7 +317,8 @@ export function makeConverter({ styles = [], numbering = [], rels = new Map(), d
     }
     rows.forEach((row, ri) => { for (const c of row.cells) if (c.vm === 'restart') { for (let j = ri + 1; j < rows.length; j++) { const m = rows[j].cells.find(x => x.col === c.col && x.vm === 'cont'); if (!m) break; m.skip = true; c.rs++; } } });
     const ncols = Math.max(grid.length, ...rows.map(r => r.cells.reduce((a, c) => Math.max(a, c.col + c.span), 0)), 1);
-    let h = `<table style="border-collapse:collapse;table-layout:${grid.length ? 'fixed' : 'auto'};${width}${jc === 'center' ? 'margin-left:auto;margin-right:auto;' : jc === 'right' ? 'margin-left:auto;' : ind ? `margin-left:${ind.toFixed(1)}px;` : ''}">`;
+    const rtlTable = !!first(pr, 'w:bidiVisual'); // columns run right to left; the cell text direction stays with the paragraphs
+    let h = `<table style="${rtlTable ? 'direction:rtl;' : ''}border-collapse:collapse;table-layout:${grid.length ? 'fixed' : 'auto'};${width}${jc === 'center' ? 'margin-left:auto;margin-right:auto;' : jc === 'right' ? 'margin-left:auto;' : ind ? `margin-left:${ind.toFixed(1)}px;` : ''}">`;
     if (grid.length) h += '<colgroup>' + grid.map(g => `<col style="width:${g.toFixed(1)}px">`).join('') + '</colgroup>';
     h += '<tbody>';
     rows.forEach((row, ri) => {
@@ -331,7 +335,7 @@ export function makeConverter({ styles = [], numbering = [], rels = new Map(), d
         st.push(`padding:${m.top}px ${m.right}px ${m.bottom}px ${m.left}px`, 'overflow-wrap:anywhere');
         const tcW = first(c.tp, 'w:tcW'); if (!grid.length && W(tcW, 'type') === 'dxa') st.push(`width:${tw(W(tcW, 'w')).toFixed(1)}px`);
         const inner = blocks(c.tc.c, depth + 1, state);
-        h += `<td${c.span > 1 ? ` colspan="${c.span}"` : ''}${c.rs > 1 ? ` rowspan="${c.rs}"` : ''} style="${st.join(';')}"><div style="display:flex;flex-direction:column">${inner || '<p style="margin:0">​</p>'}</div></td>`;
+        h += `<td${c.span > 1 ? ` colspan="${c.span}"` : ''}${c.rs > 1 ? ` rowspan="${c.rs}"` : ''} style="${st.join(';')}${rtlTable ? ';direction:ltr' : ''}"><div style="display:flex;flex-direction:column">${inner || '<p style="margin:0">​</p>'}</div></td>`;
       }
       h += '</tr>';
     });

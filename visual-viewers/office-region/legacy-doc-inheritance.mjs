@@ -1,5 +1,5 @@
 // MS-DOC STSH: index offsets once, read only requested style and ancestors.
-import {directChpx,directPapx} from './legacy-doc-style.mjs';
+import {directChpx,directPapx} from './legacy-doc-style.mjs?v=222';
 const dv=b=>new DataView(b.buffer,b.byteOffset,b.byteLength),u16=(b,p=0)=>dv(b).getUint16(p,true),u32=(b,p=0)=>dv(b).getUint32(p,true),ok=(x,m)=>{if(!x)throw Error(m)};
 export function applyCharacter(base,delta){const out={...base,...delta};for(const k of ['bold','italic','strike']){const v=delta[k];if(v===128)out[k]=!!base[k];else if(v===129)out[k]=!base[k];}return out;}
 export async function openDocStyles(t,pair){const start=u32(pair),size=u32(pair,4),end=start+size;const empty={count:0,async resolve(){return {character:{},paragraph:{}}}};if(size<20||end>t.size)return empty;const cb=u16(await t.read(start,2));ok(cb>=18&&start+2+cb<=end,'DOC STSHI');const h=await t.read(start+2,18),count=u16(h),base=u16(h,2);ok(count<=4094&&(base===10||base===18),'DOC style metadata');const defaultFont=u16(h,12),offsets=new Uint32Array(count),sizes=new Uint16Array(count);let pos=start+2+cb;for(let i=0;i<count;i++){ok(pos+2<=end,'DOC LPStd');const n=u16(await t.read(pos,2));pos+=2;ok(pos+n<=end,'DOC LPStd length');offsets[i]=pos;sizes[i]=n;pos+=n;}const cache=new Map();

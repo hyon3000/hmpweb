@@ -8,7 +8,7 @@
 // Invisible text uses ONE shared non-embedded Type0 / Identity-H / CIDFontType2 font with a ToUnicode map for the characters used.
 // Edited (visible) words use a subset of an embedded font given by the caller (NanumGothic, SIL OFL, via sfnt-subset.mjs).
 // Line geometry is in PDF user space (points): {t, x, y, w, h, a(degrees, counter-clockwise), c} with x,y = centre of the line box.
-import { PdfDoc, Ref, serValue } from '../rebuild/pdf/pdf-objs.mjs?v=221';
+import { PdfDoc, Ref, serValue } from '../rebuild/pdf/pdf-objs.mjs?v=222';
 import { PdfWriter, latin1, pdfNum, pdfName as nameStr, utf16hex } from '../rebuild/pdf/pdf-writer.mjs';
 
 export const SAVE_LIMIT_BYTES = 256 * 1024 * 1024; // the file is read once to find its pages; larger files keep working in the viewer only

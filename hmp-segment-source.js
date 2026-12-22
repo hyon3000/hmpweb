@@ -80,7 +80,27 @@ class Mp3Index{
   return {blob:this.file.slice(this.offs[k0],this.offs[k1]),trim:(raw-f0*spf)*rate/sr};
  }
 }
-async function open(file,{rate=48000,channels=2,bits=32,workerURL=new URL('./hmp-ffmpeg-worker.js',g.location.href).href,pcmWorkerURL='./hmp-pcm-worker.js',coreURL=new URL('./ffmpeg/ffmpeg-core.js',g.location.href).href,core,pcmWorkers,ffmpegWorkers=2,readAhead=true,audioStreamIndex,gapPolicy='strict',sourceKind='auto',mp3Index=true}={}){
+// Core chain: main core -> "extra" core (AV1 via libdav1d, tracker/game music, JPEG 2000 ...). Formats only the extra core
+// reads (hmpPreferExtraCore) start there; a main-core open that fails, or that finds a codec only the extra core decodes
+// (AV1), is retried once on the other core. mk(extraCore|null) builds a Pool; the extra core is loaded on demand.
+const EXTRA_ONLY_CODECS=new Set(['av1']);
+const wantsExtra=i=>!!i&&(EXTRA_ONLY_CODECS.has(i.videoInfo?.codec_name)||(i.audioTracks||[]).some(t=>EXTRA_ONLY_CODECS.has(t.codec_name)));
+async function startPool(mk,file,mainCore){
+ const loadExtra=()=>typeof g.hmpBundledExtraCore==='function'?g.hmpBundledExtraCore():Promise.reject(Error('No extra decoder'));
+ let order=g.hmpPreferExtraCore?.(file)?['extra','main']:['main','extra'],lastErr=null;
+ for(let k=0;k<order.length;k++){
+  let c=null;
+  if(order[k]==='extra'){try{c=await loadExtra();}catch(e){if(e?.name==='AbortError')throw e;lastErr||=e;continue;}}
+  const pool=mk(c);
+  try{
+   const info=await pool.first();
+   if(order[k]==='main'&&wantsExtra(info)&&order.includes('extra')){pool.close();order=['extra'];k=-1;continue;}
+   return {pool,info};
+  }catch(e){pool.close();if(e?.name==='AbortError')throw e;lastErr=e;}
+ }
+ throw lastErr||Error('No decoder could open this file');
+}
+async function open(file,{rate=48000,channels=2,bits=32,workerURL=new URL('./hmp-ffmpeg-worker.js?v=222',g.location.href).href,pcmWorkerURL='./hmp-pcm-worker.js',coreURL=new URL('./ffmpeg/ffmpeg-core.js',g.location.href).href,core,pcmWorkers,ffmpegWorkers=2,readAhead=true,audioStreamIndex,gapPolicy='strict',sourceKind='auto',mp3Index=true}={}){
  if(!core&&typeof g.hmpBundledCodecCore==='function')core=await g.hmpBundledCodecCore();// hosted pages: ffmpeg-core.wasm lives in hmpweb_storage, not next to the page
  const hw=g.navigator?.hardwareConcurrency||2,mem=g.navigator?.deviceMemory||4;
  const pcmN=limit(pcmWorkers??Math.min(hw>2?hw-1:hw,mem<=2?2:4),8);
@@ -117,7 +137,7 @@ async function open(file,{rate=48000,channels=2,bits=32,workerURL=new URL('./hmp
    }catch(e){pool.close();if(sourceKind==='pcm'||!/^Unsupported (WAVE|CAF|AIFF) codec/.test(String(e?.message||e)))throw e;}
   }
   if(sourceKind==='pcm')throw Error('Not a PCM container (paged PCM decoder not applicable)');
-  pool=new Pool(workerURL,{file,coreURL,core,audioStreamIndex,gapPolicy},ffN,FFMPEG_WORKER_CALL_LIMIT);const info=await pool.first();
+  let info;({pool,info}=await startPool(c=>new Pool(workerURL,{file,coreURL:c?undefined:coreURL,core:c||core,audioStreamIndex,gapPolicy},ffN,FFMPEG_WORKER_CALL_LIMIT),file,core));
   let ix=null;
   const tr=info.audioTracks?.find(t=>t.index===info.audioStreamIndex);
   if(mp3Index&&tr?.codec_name==='mp3'&&info.audio&&!info.video&&(type.slice(0,3)==='ID3'||(head[0]===0xFF&&(head[1]&0xE0)===0xE0))){
@@ -142,9 +162,9 @@ async function open(file,{rate=48000,channels=2,bits=32,workerURL=new URL('./hmp
     return sl?pool.call('decode',{start,count,rate,channels,bits,slice:sl},opts).catch(e=>{if(e?.name==='AbortError'||opts.signal?.aborted)throw e;ix.good=false;return plain();}):plain();},stats:()=>pool.stats(),close:()=>{ix?.close();pool.close();}};
  }catch(e){pool?.close();throw e;}
 }
-async function openVideo(file,{workerURL=new URL('./hmp-ffmpeg-worker.js',g.location.href).href,coreURL=new URL('./ffmpeg/ffmpeg-core.js',g.location.href).href,core,videoWorkers=2}={}){
+async function openVideo(file,{workerURL=new URL('./hmp-ffmpeg-worker.js?v=222',g.location.href).href,coreURL=new URL('./ffmpeg/ffmpeg-core.js',g.location.href).href,core,videoWorkers=2}={}){
  if(!core&&typeof g.hmpBundledCodecCore==='function')core=await g.hmpBundledCodecCore();// hosted pages: ffmpeg-core.wasm lives in hmpweb_storage
- const pool=new Pool(workerURL,{file,coreURL,core},limit(videoWorkers,Math.min(g.navigator?.hardwareConcurrency||2,(g.navigator?.deviceMemory||4)<=2?1:2)),FFMPEG_WORKER_CALL_LIMIT);try{const info=await pool.first();if(!info.video)throw Error('No video stream');return {...info,parallelism:pool.size,decode:(at,seconds,width,height,fps,opts={})=>pool.call('video',{at,seconds,width,height,fps,frameCount:opts.frameCount},opts),stats:()=>pool.stats(),close:()=>pool.close()};}catch(e){pool.close();throw e;}
+ let pool;try{let info;({pool,info}=await startPool(c=>new Pool(workerURL,{file,coreURL:c?undefined:coreURL,core:c||core},limit(videoWorkers,Math.min(g.navigator?.hardwareConcurrency||2,(g.navigator?.deviceMemory||4)<=2?1:2)),FFMPEG_WORKER_CALL_LIMIT),file,core));if(!info.video)throw Error('No video stream');return {...info,parallelism:pool.size,decode:(at,seconds,width,height,fps,opts={})=>pool.call('video',{at,seconds,width,height,fps,frameCount:opts.frameCount},opts),stats:()=>pool.stats(),close:()=>pool.close()};}catch(e){pool?.close();throw e;}
 }
 g.HMPSegmentSource={open,openVideo,Pool};
 })(globalThis);

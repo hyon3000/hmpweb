@@ -34,9 +34,11 @@
   function mountCurve(container, values, q, opts = {}) {
     const dur = () => { const d = opts.duration ? Number(opts.duration()) : 0; return d > 0 ? d : 1; };
     const idp = (opts.idPrefix || 'cv') + '-' + q.id, span = q.max - q.min;
+    // Live plot size (CSS px, = the SVG viewBox via hmp-svg-fit.js): these shadow the default module constants so markers stay true circles at any size.
+    let W = 320, H = 150, R = 312, B = 128;
     const box = document.createElement('div'); box.className = 'cv-box';
     const title = document.createElement('b'); title.textContent = q.label; box.append(title);
-    const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('class', 'cv-svg'); svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('aria-label', q.label + ': click to add a point, drag a point to move it'); svg.id = idp + '-graph'; svg.tabIndex = 0; box.append(svg);
+    const svg = document.createElementNS(NS, 'svg'); svg.setAttribute('class', 'cv-svg'); svg.setAttribute('aria-label', q.label + ': click to add a point, drag a point to move it'); svg.id = idp + '-graph'; svg.tabIndex = 0; box.append(svg);
     const row = document.createElement('div'); row.className = 'cv-row'; box.append(row);
     const field = (label, kind) => { const l = document.createElement('label'); l.append(label + ' '); const i = document.createElement('input'); i.type = 'text'; i.className = 'cv-field'; i.id = idp + '-' + kind; i.autocomplete = 'off'; l.append(i); row.append(l); return i; };
     const fT = field('Time', 'time'), fV = field('Value', 'value');
@@ -84,7 +86,7 @@
       if (at < 0) { say('There is no room for another point there.'); return; } sel = at; commit();
     }
     function delSel() { if (sel < 0 || sel >= pts.length) return; pts.splice(sel, 1); sel = Math.min(sel, pts.length - 1); commit(); }
-    function coords(e) { const r = svg.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height }; }
+    function coords(e) { const r = svg.getBoundingClientRect(); return { x: (e.clientX - r.left) * W / (r.width || 1), y: (e.clientY - r.top) * H / (r.height || 1) }; }
     const toX = x => clamp((x - L) / (R - L), 0, 1), toY = y => q.max - clamp((y - T) / (B - T), 0, 1) * span;
     svg.addEventListener('pointerdown', e => {
       if (e.button !== 0 || drag) return; const { x, y } = coords(e); if (x < L - 6 || x > R + 6 || y < T - 6 || y > B + 6) return; svg.focus();
@@ -108,8 +110,8 @@
     const stored = g.HmpCurve ? g.HmpCurve.clean(values[q.id]) : []; const done = seeded.get(values) || new Set(); seeded.set(values, done);
     pts = stored.length ? stored : (q.always && q.seed && !done.has(q.id) ? q.seed.map(p => ({ ...p })) : []); done.add(q.id);
     values[q.id] = pts.map(p => ({ ...p })); if (q.syncText) values[q.syncText] = toText(values[q.id], dur());
-    container.append(box); draw();
-    const api = { el: box, refresh() { pts = g.HmpCurve.clean(values[q.id]); if (sel >= pts.length) sel = pts.length - 1; draw(); }, points: () => pts, setPoints(p) { pts = g.HmpCurve.clean(p); sel = -1; commit(); }, destroy() { registry.delete(api); } };
+    container.append(box); draw(); const fit = g.HmpSvgFit && g.HmpSvgFit.attach(svg, (w, h) => { W = w; H = h; R = w - 8; B = h - 22; draw(); }, { w: 320, h: 150 });
+    const api = { el: box, refresh() { pts = g.HmpCurve.clean(values[q.id]); if (sel >= pts.length) sel = pts.length - 1; draw(); }, points: () => pts, setPoints(p) { pts = g.HmpCurve.clean(p); sel = -1; commit(); }, destroy() { registry.delete(api); if (fit) fit.dispose(); } };
     registry.add(api); return api;
   }
 
@@ -123,7 +125,7 @@
     const sum = document.createElement('summary'); sum.textContent = 'Change over time…'; sum.title = 'Make this effect stronger or weaker as the sound plays'; det.append(sum);
     const note = document.createElement('div'); note.className = 'cv-msg'; note.textContent = 'Optional. Draw a graph so these settings change while the selection plays. Without points, the settings above are used for the whole selection.'; det.append(note);
     const inner = document.createElement('div'); inner.style.cssText = 'display:grid;gap:4px'; det.append(inner);
-    const open = optional.some(q => Array.isArray(values[q.id]) && values[q.id].length); // reopen when a curve is already set
+    const open = true; // graphs are shown by default so they are easy to find; the user can still fold the section
     for (const q of optional) mountCurve(inner, values, q, opts);
     det.open = open; det.addEventListener('toggle', () => { if (det.open) refreshAll(); });
     container.append(det);

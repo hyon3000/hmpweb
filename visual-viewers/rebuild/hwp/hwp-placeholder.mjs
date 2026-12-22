@@ -1,7 +1,7 @@
 // A small grey "picture placeholder" PNG (own code, no dependency), used by the HWP -> HWPX rebuild for objects the HWPX writer
 // cannot carry over (drawing shapes, text boxes, equations, OLE objects, charts, pictures in unsupported formats).
 // The box is stretched to the object's original size, so the page layout around it does not jump.
-import {crc32} from '../../doc-edit-zip.mjs';
+import {crc32} from '../../doc-edit-zip.mjs?v=222';
 
 const be32 = n => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
 function chunk(type, data) {

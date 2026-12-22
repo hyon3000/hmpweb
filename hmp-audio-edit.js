@@ -279,7 +279,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
   function runWorker(msg, transfer) {
     return new Promise((res, rej) => {
       if (S.worker) { rej(new Error('busy')); return; }
-      const w = new Worker('hmp-audio-edit-worker.js?v=216'); S.worker = { w, rej }; syncButtons(); $('ae-prog').value = 0;
+      const w = new Worker('hmp-audio-edit-worker.js?v=222'); S.worker = { w, rej }; syncButtons(); $('ae-prog').value = 0;
       w.onmessage = e => { const m = e.data; if (m.type === 'progress') { $('ae-prog').value = m.f; S.progCb?.(m.f); return; } w.terminate(); S.worker = null; syncButtons(); m.type === 'error' ? rej(new Error(m.message)) : res(m); };
       w.onerror = e => { w.terminate(); S.worker = null; syncButtons(); rej(new Error('The effect could not run in this browser.')); };
       w.postMessage(msg, transfer);
@@ -315,7 +315,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
     return true;
   }
   async function resampleAll(p) { const cps = S.chs.map(x => x.slice()); const r = await runWorker({ type: 'run', effect: 'resample', params: p, sr: S.sr, chs: cps }, cps.map(x => x.buffer)); return r.chs; }
-  const friendly = m => /noise/i.test(m) ? m : /Cancelled/.test(m) ? m : m.length < 140 ? m : 'That effect could not be applied.';
+  const friendly = m => /typed array|out of memory|allocation/i.test(m) ? 'That setting is too large for this sound. Use a smaller value.' : /noise/i.test(m) ? m : /Cancelled/.test(m) ? m : m.length < 140 ? m : 'That effect could not be applied.';
 
   // ---------------------------------------------------------------- parameter UI
   let curParams = {}, curId = 'amplify';

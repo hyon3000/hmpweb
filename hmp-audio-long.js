@@ -96,14 +96,14 @@
   let OL = null, SP = null, worker = null, rid = 0; const pend = new Map(), progCb = new Map();
 
   function startWorker() {
-    if (worker) return worker; worker = new Worker('hmp-audio-store-worker.js?v=216');
+    if (worker) return worker; worker = new Worker('hmp-audio-store-worker.js?v=222');
     worker.onmessage = e => { const m = e.data; if (m.type === 'progress') { progCb.get(m.id)?.(m); return; } if (m.type === 'opening') { progCb.get(m.id)?.(m); return; } const p = pend.get(m.id); if (!p) return; pend.delete(m.id); progCb.delete(m.id); m.type === 'error' ? p.rej(new Error(m.message)) : p.res(m); };
     worker.onerror = () => { try { worker?.terminate(); } catch { } for (const p of pend.values()) p.rej(new Error('The long-sound engine stopped. Please reopen the file.')); pend.clear(); worker = null; };
     return worker;
   }
   const call = (msg, onProg, transfer) => new Promise((res, rej) => { const id = ++rid; pend.set(id, { res, rej }); if (onProg) progCb.set(id, onProg); startWorker().postMessage({ ...msg, id }, transfer || []); });
   const len = () => S.frames, hasSel = () => S.sel[1] > S.sel[0], range = () => hasSel() ? [S.sel[0], S.sel[1]] : [0, len()], W = () => $('al-canvas').clientWidth || 800;
-  const friendly = m => /^Cancelled/i.test(m) ? 'Cancelled. Nothing was changed.' : /LONG_UNSUPPORTED/.test(m) ? 'This effect is not available for very long sounds. Select a shorter part, or use another effect.' : /NOT_WAV/.test(m) ? 'This file could not be opened as sound.' : /NO_AUDIO/.test(m) ? 'This file has no sound track.' : /CODEC_LOAD/.test(m) ? 'The sound decoder could not be loaded. It needs an internet connection the first time. Please check the connection and try again.' : /FFmpeg|ffprobe|Unknown duration|No playable|Requested audio/i.test(m) ? 'This file could not be decoded. It may be damaged or in a format this browser cannot read.' : /UNSUPPORTED/.test(m) ? 'This kind of WAV (for example compressed) is not supported here. Convert it to a normal WAV first.' : /quota|storage|space/i.test(m) ? 'There is not enough free disk space in the browser storage for this step. Close other tabs or free some space.' : m.length < 160 ? m : 'That step could not be completed.';
+  const friendly = m => /typed array|out of memory|allocation/i.test(m) ? 'That setting is too large for this sound. Use a smaller value.' : /^Cancelled/i.test(m) ? 'Cancelled. Nothing was changed.' : /LONG_UNSUPPORTED/.test(m) ? 'This effect is not available for very long sounds. Select a shorter part, or use another effect.' : /NOT_WAV/.test(m) ? 'This file could not be opened as sound.' : /NO_AUDIO/.test(m) ? 'This file has no sound track.' : /CODEC_LOAD/.test(m) ? 'The sound decoder could not be loaded. It needs an internet connection the first time. Please check the connection and try again.' : /FFmpeg|ffprobe|Unknown duration|No playable|Requested audio/i.test(m) ? 'This file could not be decoded. It may be damaged or in a format this browser cannot read.' : /UNSUPPORTED/.test(m) ? 'This kind of WAV (for example compressed) is not supported here. Convert it to a normal WAV first.' : /quota|storage|space/i.test(m) ? 'There is not enough free disk space in the browser storage for this step. Close other tabs or free some space.' : m.length < 160 ? m : 'That step could not be completed.';
 
   // ---------------------------------------------------------------- drawing
   let peakBusy = false, wantDraw = false;
@@ -239,7 +239,7 @@
       decodeCancel = () => { cur?.rej(new Error('Cancelled')); kill(); void call({ type: 'streamAbort' }).catch(() => { }); };
       try {
         let core; try { core = await globalThis.hmpBundledCodecCore?.(); } catch (e) { if (e && e.name === 'AbortError') throw e; throw new Error('CODEC_LOAD'); }
-        say('Loading the sound decoder…'); ff = new Worker('hmp-ffmpeg-worker.js');
+        say('Loading the sound decoder…'); ff = new Worker('hmp-ffmpeg-worker.js?v=222');
         const info = await fcall({ op: 'open', file, core }); if (!info.audio) throw new Error('NO_AUDIO');
         const rate = Math.round(info.rate) || 48000, nch = Math.max(1, Math.min(2, info.channels || 2)), expect = Math.ceil(info.duration * rate), fmt = expect * nch * 4 > 2.2e9 ? 'i16' : 'f32';
         let direct = false;
@@ -323,7 +323,7 @@
   async function cleanOut() { for (const o of outFiles.splice(0)) await o.dir.removeEntry(o.name).catch(() => { }); }
   async function encodeFile(wav, spec, q, onP, wantRam) {
     let core; try { core = await globalThis.hmpBundledCodecCore?.(); } catch (e) { throw new Error('CODEC_LOAD'); }
-    const ff = new Worker('hmp-ffmpeg-worker.js'); let rejEnc = null; encCancel = () => { try { ff.terminate(); } catch { } rejEnc?.(new Error('Cancelled')); }; const id = ++rid;
+    const ff = new Worker('hmp-ffmpeg-worker.js?v=222'); let rejEnc = null; encCancel = () => { try { ff.terminate(); } catch { } rejEnc?.(new Error('Cancelled')); }; const id = ++rid;
     try {
       let fh = wantRam ? null : await opfsOut(), parts = null, mc = null, done = null;
       if (!fh) { mc = new MessageChannel(); parts = { buf: new Uint8Array(1 << 20), size: 0 }; mc.port1.onmessage = e => { const d = e.data; if (!d.data) return; const u = new Uint8Array(d.data), end = d.at + u.length; if (end > parts.buf.length) { const nb = new Uint8Array(Math.max(end, parts.buf.length * 2)); nb.set(parts.buf.subarray(0, parts.size)); parts.buf = nb; } parts.buf.set(u, d.at); parts.size = Math.max(parts.size, end); }; }
@@ -430,7 +430,7 @@
   if (globalThis.HmpAudioExpr) {
     const prm = j => ({ expr: j.expr, gainDb: j.gainDb, seed: j.seed, clamp: j.clamp });
     let pv = null;
-    const oneShot = (msg, transfer) => new Promise((res, rej) => { const w = new Worker('hmp-audio-edit-worker.js?v=216'); pv = { w, rej }; w.onmessage = e => { const m = e.data; if (m.type === 'progress') return; w.terminate(); pv = null; m.type === 'error' ? rej(new Error(m.message)) : res(m); }; w.onerror = () => { w.terminate(); pv = null; rej(new Error('The preview could not run in this browser.')); }; w.postMessage(msg, transfer || []); });
+    const oneShot = (msg, transfer) => new Promise((res, rej) => { const w = new Worker('hmp-audio-edit-worker.js?v=222'); pv = { w, rej }; w.onmessage = e => { const m = e.data; if (m.type === 'progress') return; w.terminate(); pv = null; m.type === 'error' ? rej(new Error(m.message)) : res(m); }; w.onerror = () => { w.terminate(); pv = null; rej(new Error('The preview could not run in this browser.')); }; w.postMessage(msg, transfer || []); });
     const exprHost = {
       id: 'al', say, hasDoc: () => S.frames > 0, busy: () => S.busy,
       cancel() { if (pv) { pv.w.terminate(); pv.rej(Object.assign(new Error('Cancelled.'), { cancelled: true })); pv = null; return; } worker?.postMessage({ type: 'cancel' }); say('Cancelling…'); },

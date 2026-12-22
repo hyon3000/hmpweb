@@ -1,7 +1,7 @@
 // Dev2 continuous view for large HWPX. Logical page descriptors outlive their
 // rendered images; a single bounded worker window is active at a time.
-import {readHwpxRange} from './hwpx-region.mjs?v=221';
-import {readSavedHwpPreview} from './hwp-preview.mjs?v=221';
+import {readHwpxRange} from './hwpx-region.mjs?v=222';
+import {readSavedHwpPreview} from './hwp-preview.mjs?v=222';
 import {workerRpc} from './worker-rpc.mjs?v=221';
 import {pageSvgSize} from './page-svg-size.mjs?v=221';
 const COUNT=32,SVG_LIMIT=40*1048576,MAX_LIVE=5;
@@ -9,10 +9,10 @@ export async function mountHwpxWindow(file,container,options={}){
  // Prefer source-cached geometry when it fits the strict metadata budget. This
  // avoids paragraph-window repagination and has no WASM heap requirement.
  // Unsupported/large metadata uses the original bounded rHWP route instead.
- if(!options.workerFactory){try{const [{openHwpxCachedPages},{mountCachedPages}]=await Promise.all([import('./hwpx-cached-pages.mjs?v=221'),import('./mount-pptx-pages-dev2.mjs')]);return await mountCachedPages(file,container,{...options,openPages:openHwpxCachedPages,dataset:'hmpHwpxWindow',layoutLabel:'saved-position partial layout'});}catch(e){if(options.signal?.aborted||e.name==='AbortError')throw e;console.warn('HWPX cached page layout unavailable:',e.message);}}
+ if(!options.workerFactory){try{const [{openHwpxCachedPages},{mountCachedPages}]=await Promise.all([import('./hwpx-cached-pages.mjs?v=222'),import('./mount-pptx-pages-dev2.mjs?v=222')]);return await mountCachedPages(file,container,{...options,openPages:openHwpxCachedPages,dataset:'hmpHwpxWindow',layoutLabel:'saved-position partial layout'});}catch(e){if(options.signal?.aborted||e.name==='AbortError')throw e;console.warn('HWPX cached page layout unavailable:',e.message);}}
  return mountRhwpWindows(file,container,options);
 }
-async function mountRhwpWindows(file,container,{signal,workerFactory=()=>new Worker(new URL('./hwpx-window-worker.mjs?v=221',import.meta.url),{type:'module'})}={}){
+async function mountRhwpWindows(file,container,{signal,workerFactory=()=>new Worker(new URL('./hwpx-window-worker.mjs?v=222',import.meta.url),{type:'module'})}={}){
  signal?.throwIfAborted();
  const root=document.createElement('section'),bar=document.createElement('div'),status=document.createElement('div'),holder=document.createElement('div'),scroller=document.createElement('div'),column=document.createElement('div');root.dataset.hmpHwpxWindow='';
  Object.assign(root.style,{height:'100%',width:'100%',minHeight:'0',display:'flex',flexDirection:'column',overflow:'hidden'});Object.assign(bar.style,{display:'flex',flexWrap:'wrap',alignItems:'center',gap:'6px',padding:'5px'});Object.assign(holder.style,{position:'relative',flex:'1 1 0',minHeight:'0',overflow:'hidden',background:'#ddd'});Object.assign(scroller.style,{position:'absolute',inset:'0',overflow:'auto',overflowAnchor:'none',background:'#ddd'});Object.assign(column.style,{position:'relative',display:'flex',flexDirection:'column',alignItems:'center',gap:'10px',padding:'10px 0',boxSizing:'border-box'});scroller.append(column);holder.append(scroller);status.setAttribute('role','status');status.style.overflowWrap='anywhere';

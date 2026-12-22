@@ -1,3 +1,5 @@
+import '../../hmp-crc32.js?v=222'; // side effect: defines globalThis.HmpCrc32 (the one CRC-32)
+const HmpCrc32=globalThis.HmpCrc32;
 // HMP bounded ZIP/ZIP64 directory and entry reader. No whole-archive read.
 const MAX_DIR=32*1024*1024,MAX_ENTRIES=100000,MAX_TAIL=65557;
 const utf8=new TextDecoder('utf-8',{fatal:true});
@@ -25,7 +27,6 @@ export async function openZip(file,{signal}={}){
  }
  requireOk(i===len,'Unexpected trailing central directory records');return {file,entries,directoryOffset:off};
 }
-const table=Uint32Array.from({length:256},(_,k)=>{for(let j=0;j<8;j++)k=(k&1)?0xedb88320^(k>>>1):k>>>1;return k>>>0});
 export async function readZipEntry(zip,name,{maxBytes=64*1024*1024,signal}={}){
  signal?.throwIfAborted();const e=zip.entries.get(name);requireOk(e,'Missing ZIP entry: '+name);requireOk(!(e.flags&1)&&[0,8].includes(e.method),'Unsupported encrypted or compressed ZIP entry: '+name);requireOk(e.size<=maxBytes,'Expanded ZIP entry exceeds current input budget: '+name);
  const h=data(await slice(zip.file,e.local,30));requireOk(signature(h,0,0x04034b50)&&h.getUint16(8,true)===e.method&&h.getUint16(6,true)===e.flags,'Invalid local ZIP header');const nl=h.getUint16(26,true),el=h.getUint16(28,true),begin=e.local+30+nl+el;
@@ -33,7 +34,7 @@ export async function readZipEntry(zip,name,{maxBytes=64*1024*1024,signal}={}){
  if(e.method===0)requireOk(e.compressed===e.size,'Invalid stored ZIP sizes');
  let stream=zip.file.slice(begin,begin+e.compressed).stream();if(e.method===8)stream=stream.pipeThrough(new DecompressionStream('deflate-raw'));
  const reader=stream.getReader(),output=new Uint8Array(e.size);let pos=0,crc=0xffffffff;
- try{while(true){signal?.throwIfAborted();const {done,value}=await reader.read();if(done)break;requireOk(pos+value.length<=e.size,'ZIP expanded data exceeds advertised size');output.set(value,pos);pos+=value.length;for(const b of value)crc=table[(crc^b)&255]^(crc>>>8);}requireOk(pos===e.size&&((crc^0xffffffff)>>>0)===e.crc,'ZIP entry length or CRC mismatch: '+name);return output;}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+ try{while(true){signal?.throwIfAborted();const {done,value}=await reader.read();if(done)break;requireOk(pos+value.length<=e.size,'ZIP expanded data exceeds advertised size');output.set(value,pos);pos+=value.length;crc=HmpCrc32.update(crc,value);}requireOk(pos===e.size&&((crc^0xffffffff)>>>0)===e.crc,'ZIP entry length or CRC mismatch: '+name);return output;}finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
 }
 
 // MF3VIEW: streamed entry reader (bounded chunks, no whole-entry buffer). Size is checked; CRC is not (callers parse and validate the content).

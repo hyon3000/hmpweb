@@ -4,10 +4,10 @@
 //
 // Output is pure 7-bit ASCII: every non-ASCII character is written as \uN (signed 16-bit, UTF-16 unit by unit) with a
 // '?' fallback, so the result never depends on a code page (CP949 / CP932 / CP1252 readers all agree).
-import {RtfParser} from '../../rtf/rtf-parser.mjs';
+import {RtfParser} from '../../rtf/rtf-parser.mjs?v=222';
 import {newTables} from '../../rtf/rtf-tables.mjs';
-import {toBlob as anyBlob} from '../common/bytes.mjs';
-import {applyRunEdits, replaceRunRange} from '../common/edits.mjs';
+import {toBlob as anyBlob} from '../common/bytes.mjs?v=222';
+import {applyRunEdits, replaceRunRange} from '../common/edits.mjs?v=222';
 
 export const outputExt = 'rtf';
 export const outputMime = 'application/rtf';

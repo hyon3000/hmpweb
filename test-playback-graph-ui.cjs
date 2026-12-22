@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
-const html = fs.readFileSync('index_dev2.html','utf8');
+const page = process.argv[2] || 'index_dev.html', html = fs.readFileSync(page,'utf8');   // the released page by default; pass index_dev2.html to check the dev2 page
 const start = html.indexOf('const playbackCurveButtons = new Map();');
 const end = html.indexOf("document.addEventListener('DOMContentLoaded'", start);
 assert(start >= 0 && end > start);
@@ -19,7 +19,7 @@ let applied;
 const ctx={Map,Set,Number,Math,Event,document:{activeElement:speed,createElement:()=>new Field('number')},
   $:id=>id==='speed'?speed:pitch,
   clearPlaybackCurve:id=>{delete curves[id]}, appliedPlaybackCurves:new Map(),
-  playbackScalar:()=>100};
+  playbackScalar:()=>100, player:{signedSpeed:1}};   // the page's global player (forward playback)
 vm.createContext(ctx);
 vm.runInContext(html.slice(start,end),ctx);
 vm.runInContext("installPlaybackNumber('speed', $('speed'), 'Speed')",ctx);
@@ -32,9 +32,9 @@ for (const text of ['2','20','200']) {
 }
 speed.dispatchEvent(new Event('change')); speed.onchange();
 assert.equal(applied,2);
-assert(html.includes("HMP Web v184"));
+assert(/HMP Web v\d+/.test(html));
 new vm.Script(fs.readFileSync('hmp-playback-graph.js','utf8'));
-console.log('Numeric input regression passed');
+console.log('Numeric input regression passed (' + page + ')');
 
 async function checkSpeedCommit() {
   const begin=html.indexOf("$('speed').onchange = e => run(");

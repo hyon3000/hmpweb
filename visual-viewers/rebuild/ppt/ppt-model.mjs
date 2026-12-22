@@ -3,7 +3,7 @@
 // OfficeArt (Escher) shape parsing and text-style decoding are new, written from the public MS-PPT / MS-ODRAWING
 // layouts and checked against files produced by LibreOffice.
 import { openCfb } from '../../office-region/cfb-range.mjs';
-import { EditLimitError, readStream, toBlob, u16, i16, u32, i32, dibToBmp, inflate, sniffImage, imageSize, colorFromBgr } from '../common/bytes.mjs';
+import { EditLimitError, readStream, toBlob, u16, i16, u32, i32, dibToBmp, inflate, sniffImage, imageSize, colorFromBgr } from '../common/bytes.mjs?v=222';
 
 export const limits = Object.freeze({
   maxBytes: 48 * 1024 * 1024,
@@ -114,7 +114,7 @@ export async function load(fileOrBytes, { signal } = {}) {
         else if ([0xf01a, 0xf01b].includes(r.type)) {
           const h = r.p + ((r.inst & 1) ? 32 : 16), comp = pictures[h + 32], cb = u32(pictures, h + 28);
           const raw = pictures.subarray(h + 34, Math.min(r.end, h + 34 + cb));
-          bytes = comp === 0 ? await inflate(raw) : raw.slice();
+          bytes = comp === 0 ? await inflate(raw, { max: Math.max(0, limits.maxMediaBytes - mediaBytes) + 1 }) : raw.slice();   // a compressed picture can never expand past the media budget
         }
         const kind = bytes && sniffImage(bytes);
         if (kind && ['png', 'jpeg', 'bmp', 'gif', 'tiff', 'emf', 'wmf'].includes(kind.ext) && mediaBytes + bytes.length <= limits.maxMediaBytes) {

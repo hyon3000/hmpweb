@@ -1,6 +1,6 @@
 // HMP bounded OOXML package primitives. No whole-file reads.
 // This is an incremental reader, not an ISO/IEC 29500 conformance claim.
-import {openZip} from './xlsx-region.mjs?v=221';
+import {openZip} from './xlsx-region.mjs?v=222';
 import {decodeXmlStrict} from './xml-entities.mjs?v=221';
 const N={
  p:new Set(['http://schemas.openxmlformats.org/presentationml/2006/main','http://purl.oclc.org/ooxml/presentationml/main']),

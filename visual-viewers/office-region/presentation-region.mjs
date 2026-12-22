@@ -1,7 +1,7 @@
 // PresentationML bounded slide selection and simple shape geometry extraction.
 // NOT a complete slide renderer: unsupported layout/shape features are reported.
-import {readSlideObjects} from './slide-objects.mjs';
-import {openPackage,is,attr} from './ooxml-parts.mjs?v=221';
+import {readSlideObjects} from './slide-objects.mjs?v=222';
+import {openPackage,is,attr} from './ooxml-parts.mjs?v=222';
 import {EMU_PER_PX} from './office-units.mjs?v=221';
 const num=(v)=>{const n=Number(v);if(!Number.isSafeInteger(n)||v==null)throw new Error('Invalid EMU coordinate');return n};
 export async function readSlideRegion(file,slideNumber,rect,{signal}={}){

@@ -1,6 +1,6 @@
 // Model -> brand-new minimal .docx (WordprocessingML written from scratch; nothing of the source file is reused).
-import { xmlEsc, xmlText } from '../common/bytes.mjs';
-import { zipChunks, zipBlob } from '../common/zip-writer.mjs';
+import { xmlEsc, xmlText } from '../common/bytes.mjs?v=222';
+import { zipChunks, zipBlob } from '../common/zip-writer.mjs?v=222';
 
 const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';

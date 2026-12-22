@@ -13,7 +13,8 @@ export const FONT_SUBSTITUTES = Object.freeze({
 /** Substitute list for a face name (case-insensitive), or null. */
 export const fontSubstitute = (name) => { const k = String(name).toLowerCase(); return Object.hasOwn(FONT_SUBSTITUTES, k) ? FONT_SUBSTITUTES[k] : null; };
 // Face names that should fall back to a serif family.
-export const SERIF_FACE = /serif|times|batang|myeongjo|명조|바탕|cambria|georgia|song|mincho|궁서|garamond|palatino|book/i;
+// "Sans Serif" / "sans-serif" faces (Microsoft Sans Serif, MS Sans Serif) are NOT serif faces.
+export const SERIF_FACE = /(?<!sans[ -]?)serif|times|batang|myeongjo|명조|바탕|cambria|georgia|song|mincho|궁서|garamond|palatino|book/i;
 
 // Korean first (the main audience), then other CJK. Used after the document's own face, before the generic family.
 export const CJK_FALLBACK = Object.freeze(['Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', 'Noto Sans CJK KR', 'Nanum Gothic', 'NanumGothic', 'Noto Sans CJK SC']);

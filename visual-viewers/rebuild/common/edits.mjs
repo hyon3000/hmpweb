@@ -3,7 +3,7 @@
 //   {id, offset, remove?, insert?}  replace `remove` UTF-16 units at `offset` by `insert`
 // `index` maps id -> paragraph ({id, runs:[{text}|{picture}...]}) or run ({id, text}); run ids edit just that run.
 // Edits are applied in order against the current text. Unknown id / bad range throws RebuildError('id'|'range').
-import { RebuildError } from './bytes.mjs';
+import { RebuildError } from './bytes.mjs?v=222';
 
 export const textOf = (p) => (p.runs ?? []).reduce((s, r) => s + (r.text ?? ''), '');
 

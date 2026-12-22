@@ -4,7 +4,7 @@
 // a copy already readable here), and then go through the app's normal open path. All UI is built with createElement and
 // textContent. The whole shortcut view lives in the page body: no dialogs, no popups.
 import { CAP, parseShortcut } from './shortcut-parse.mjs';
-import { findLocally, pickFile, openFolderViaApp, openInApp, sameName } from './shortcut-open.mjs';
+import { findLocally, pickFile, openFolderViaApp, openInApp, sameName } from './shortcut-open.mjs?v=222';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const CSS = `
@@ -198,7 +198,7 @@ export async function mountShortcut(file, container, { signal } = {}) {
                 bar.append(back);
                 const host = el('div', 'hmp-sc-text');
                 root.append(bar, host);
-                const m = await import('../office-region/mount-text-region.mjs?v=221');
+                const m = await import('../office-region/mount-text-region.mjs?v=222');
                 const stem = file.name.replace(/\.[^.\\/]+$/, '') || file.name;
                 const c = await m.mountTextRegion(new File([file], stem + '.txt', { type: 'text/plain' }), host, { signal: ac.signal });
                 if (alive()) textCleanup = typeof c === 'function' ? c : null; else c?.();

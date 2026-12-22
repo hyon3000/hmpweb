@@ -1,6 +1,6 @@
 // ODF 1.x bounded logical preview. Not a complete ODF layout engine.
-import {openZip} from './xlsx-region.mjs?v=221';
-import {scanXml} from './ooxml-parts.mjs?v=221';
+import {openZip} from './xlsx-region.mjs?v=222';
+import {scanXml} from './ooxml-parts.mjs?v=222';
 import {PX_PER_CM,PX_PER_MM,PX_PER_INCH,PX_PER_PT} from './office-units.mjs?v=221';
 const NS=Object.fromEntries(['office','text','table','drawing','svg-compatible'].map(k=>[k,`urn:oasis:names:tc:opendocument:xmlns:${k}:1.0`]));
 const is=(t,n,l)=>t.uri===NS[n]&&t.local===l;

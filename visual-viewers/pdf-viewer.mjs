@@ -75,9 +75,9 @@ export async function mountPdfFile(file, container) {
 
 // Office conversions execute inside a same-origin browser WASM engine.
 import { openOfficeSession, OFFICE_LAYOUT_LIMIT } from './office-wasm.mjs';
-import { mountXlsxRegionPreview } from './office-region/mount-region-preview.mjs?v=221';
-import { mountOoxmlPreview } from './office-region/mount-ooxml-preview.mjs?v=221';
-import { mountHwpReader } from './office-region/mount-hwp-reader.mjs?v=221';
+import { mountXlsxRegionPreview } from './office-region/mount-region-preview.mjs?v=222';
+import { mountOoxmlPreview } from './office-region/mount-ooxml-preview.mjs?v=222';
+import { mountHwpReader } from './office-region/mount-hwp-reader.mjs?v=222';
 import { mountLegacyRegion } from './office-region/mount-legacy-region.mjs';
 export const officeExtensions = new Set('hwp hwpx doc docx docm dot dotx odt ott rtf txt wps wpd html htm fodt xls xlsx xlsm xlsb xlt xltx ods ots csv tsv fods ppt pptx pptm pps ppsx odp otp fodp odg otg fodg vsd vsdx pub'.split(' '));
 function extension(file) { return (file.name || '').split('.').at(-1).toLowerCase(); }

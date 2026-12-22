@@ -3,8 +3,8 @@
 // pictures, layout) is carried over byte for byte, so nothing is lost. save() writes a NEW zip: new local headers and a new
 // central directory; unchanged parts are copied as compressed bytes (no recompression).
 import {FORMATS, scan, applyEdits as patchXml, diffParagraph} from '../../doc-edit-xml.mjs';
-import {readDirectory, readEntry, writePatched} from '../../doc-edit-zip.mjs';
-import {openHwpxPackage} from '../../office-region/hwpx-package.mjs?v=221';
+import {readDirectory, readEntry, writePatched} from '../../doc-edit-zip.mjs?v=222';
+import {openHwpxPackage} from '../../office-region/hwpx-package.mjs?v=222';
 
 export const outputExt = 'hwpx';
 export const outputMime = 'application/hwp+zip';

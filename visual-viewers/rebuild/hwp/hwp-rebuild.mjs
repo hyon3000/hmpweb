@@ -1,9 +1,9 @@
 // HWP 5.x (binary) -> HWPX rebuild-on-save. See ../README.md. load() reads the .hwp with hwp-reader.mjs, applyEdits() changes
 // paragraph text by id ("<section>:<n>", the same ids the existing HWPX editor uses), save() writes a NEW .hwpx.
-import {readHwp, HwpError, LIMITS, numberParas} from './hwp-reader.mjs';
-import {hwpxChunks, HWPX_MIME} from './hwpx-writer.mjs';
-import {toBlob as anyBlob} from '../common/bytes.mjs';
-import {applyRunEdits} from '../common/edits.mjs';
+import {readHwp, HwpError, LIMITS, numberParas} from './hwp-reader.mjs?v=222';
+import {hwpxChunks, HWPX_MIME} from './hwpx-writer.mjs?v=222';
+import {toBlob as anyBlob} from '../common/bytes.mjs?v=222';
+import {applyRunEdits} from '../common/edits.mjs?v=222';
 
 export const outputExt = 'hwpx';
 export const outputMime = HWPX_MIME;

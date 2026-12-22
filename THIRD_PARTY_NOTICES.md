@@ -59,6 +59,27 @@ Maintainer's position: HMP's MIT OR Beerware code is not a derivative of the GPL
   - Provide corresponding source, or a written offer, for the core as distributed: ffmpeg.wasm v0.12.10 [source and build scripts](https://github.com/ffmpegwasm/ffmpeg.wasm/tree/v0.12.10/build), the FFmpeg source of the matching release (exact tag to be recorded; [FFmpeg legal](https://ffmpeg.org/legal.html)), and the source of libx264, libx265 and the other linked libraries at the versions built. GPL-2.0 section 3 is the relevant clause.
   - Libraries inside the core under LGPL (for example libmp3lame and libfribidi) have their own notices, which are not on disk: UNVERIFIED.
 
+### FFmpeg "extra" core (GPL-2.0-or-later): AV1, tracker modules, game music, JPEG 2000
+
+- **Files:** `ffmpeg/ffmpeg-core-extra.js` (203,564 bytes, in this repository) and `ffmpeg-core-extra.wasm` (19,321,014 bytes, served from hmpweb_storage like `ffmpeg-core.wasm`; manifest row in `hmp-offline-assets.js`). SHA-256: `ffmpeg-core-extra.js` `7cecf476bdca2dd38568a03d605ac08562f6ad0d76753dca2bbbfc6fa8ac28c3`, `ffmpeg-core-extra.wasm` `d1a115dd68657e5f0a9b5c78938710eec06d8bc3a742c4d970ba480e645f71b2`. Same loader API as the main core (`hmp-ffmpeg-module.js` drives both); the page verifies both hashes before use. Loaded lazily, only when the main core cannot open a file (AV1 video, tracker/game-music files start on it).
+- **What is inside (built by `ffmpeg/build/build-extra-core.sh`, single thread, no non-free code):** FFmpeg 5.1.4 (`--enable-gpl`, all native decoders, demuxers, parsers, bitstream filters, filters, native encoders and muxers) plus:
+
+| Library | Version | Licence | Source (SHA-256 of the tarball the script fetches) |
+| --- | --- | --- | --- |
+| FFmpeg | 5.1.4 | GPL-2.0-or-later as configured | https://ffmpeg.org/releases/ffmpeg-5.1.4.tar.xz (`54383bb890a1cd62580e9f1eaa8081203196ed53bde9e98fb6b0004423f49063`) |
+| ffmpeg.wasm fftools (browser-adapted `ffmpeg.c`, `cmdutils.c`, ...) | 0.12.10 | LGPL-2.1+/GPL as FFmpeg; wrapper patches MIT | https://github.com/ffmpegwasm/ffmpeg.wasm/archive/refs/tags/v0.12.10.tar.gz (`3f1c3f94143d11e3bbb322bd8a1a3189965f31162cf7e889fd3b7e21a928d1ea`) |
+| libdav1d (AV1 decoder) | 1.5.1 | BSD-2-Clause | https://code.videolan.org/videolan/dav1d/-/archive/1.5.1/dav1d-1.5.1.tar.gz (`fa635e2bdb25147b1384007c83e15de44c589582bb3b9a53fc1579cb9d74b695`) |
+| libopenmpt (tracker modules: mod xm s3m it 669 mptm and about 30 more) | 0.7.13 | BSD-3-Clause | https://lib.openmpt.org/files/libopenmpt/src/libopenmpt-0.7.13+release.autotools.tar.gz (`dcd7cde4f9c498eb496c4556e1c1b81353e2a74747e8270a42565117ea42e1f1`) |
+| game-music-emu / libgme (vgm nsf spc gbs hes kss ay sap gym) | 0.6.3 | LGPL-2.1-or-later | https://github.com/libgme/game-music-emu/archive/refs/tags/0.6.3.tar.gz (`4c5a7614acaea44e5cb1423817d2889deb82674ddbc4e3e1291614304b86fca0`) |
+| OpenJPEG (JPEG 2000 decode/encode) | 2.5.3 | BSD-2-Clause | https://github.com/uclouvain/openjpeg/archive/refs/tags/v2.5.3.tar.gz (`368fe0468228e767433c9ebdea82ad9d801a3ad1e4234421f352c8b06e7aa707`) |
+| zlib, bzip2 | Emscripten 3.1.40 ports | zlib licence; bzip2 BSD-style | fetched by emcc (`-sUSE_ZLIB=1 -sUSE_BZIP2=1`) |
+
+- **Toolchain:** Emscripten 3.1.40 (the version ffmpeg.wasm 0.12.10 used), meson 1.13 and ninja (PyPI, build tools only, not linked). `-O3 -fexceptions`, `-sWASM_BIGINT -sMODULARIZE -sALLOW_MEMORY_GROWTH -sMAXIMUM_MEMORY=2GB`. FFmpeg configure line (also written to the build output as `ffmpeg-config.txt`): `--target-os=none --arch=x86_32 --enable-cross-compile --disable-asm --disable-autodetect --disable-programs --disable-pthreads --enable-gpl --enable-zlib --enable-bzlib --enable-libdav1d --enable-libopenjpeg --enable-libopenmpt --enable-libgme --ld=em++`. No `--enable-nonfree`.
+- **What it does not contain:** libx264, libx265, libvpx, libmp3lame, libopus, libvorbis, libtheora, libwebp, libass (the main core has them; the extra core therefore cannot encode H.264/HEVC/VP8/VP9/MP3 and cannot do the legacy "convert video to MP4" path; it reads video through the frame engine).
+- **Why two cores:** the extra core is 19 MB. A single larger core would make every codec-fallback user download the AV1/tracker additions; the main core stays 32 MB.
+- **GPL obligations (maintainer's position, as for the main core):** keep `ffmpeg/build/` with the shipped binary (it is the build script, the glue `bind.js` and `patch-fftools.py`; with the pinned tarballs above it reproduces the binary), keep `licenses/GPL-2.0.txt`. The glue module stays the only file that talks to the core. libgme is LGPL-2.1+: the corresponding source is the tarball above; relinking is possible with the script. libopenmpt, libdav1d and OpenJPEG need their copyright notices kept (in their tarballs; BSD licences).
+- **Known limits:** experimental FFmpeg decoders (for example `sonic`) are off, as in every FFmpeg default build. HAP and VVC are not decodable (HAP needs snappy; VVC is not in FFmpeg 5.1).
+
 ### LibreDWG via `@mlightcad/libredwg-web` 0.9.11 (GPL-3.0)
 
 - **Files:** `visual-viewers/cad-assets/libredwg/COPYING` (GPL-3.0 full text, on disk), `dist/libredwg-web.js` (308,449 bytes), `wasm/libredwg-web.js` (110,386 bytes), `wasm/libredwg-web.wasm` (7,879,291 bytes). No version string was found in the binary or the JavaScript; the version 0.9.11 and the upstream commit are from the earlier documentation pass and are UNVERIFIED on disk. The wrapper's own license (`@mlightcad/libredwg-web`) is not on disk: UNVERIFIED.

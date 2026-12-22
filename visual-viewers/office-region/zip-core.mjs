@@ -1,10 +1,10 @@
 // The ONE ZIP central-directory parser (ZIP64-aware) shared by the streaming reader (xlsx-region.mjs openZip) and the
 // patching writer (doc-edit-zip.mjs). Only bounded range reads; nothing here reads the members themselves.
-import {findEocd} from './zip-build.mjs?v=221';
+import {findEocd} from './zip-build.mjs?v=222';
 const LIMIT=1024*1024;
 export const check=(x,msg)=>{if(!x)throw new Error(msg)};
-const u16=(b,o)=>new DataView(b.buffer,b.byteOffset,b.byteLength).getUint16(o,true);
-const u32=(b,o)=>new DataView(b.buffer,b.byteOffset,b.byteLength).getUint32(o,true);
+import {u16,u32} from '../rebuild/common/bytes.mjs?v=222';
+export {u16,u32};
 function u64(b,o){const n=new DataView(b.buffer,b.byteOffset,b.byteLength).getBigUint64(o,true);check(n<=BigInt(Number.MAX_SAFE_INTEGER),'ZIP offset too large');return Number(n)}
 // Bounded range read (at most 1 MiB).
 export async function readZipRange(file,offset,len,signal){

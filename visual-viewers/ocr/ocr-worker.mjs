@@ -18,15 +18,15 @@ async function cachedFetch(key, onBytes) {
   let cache = null;
   try { cache = cacheDead ? null : await caches.open(CACHE); } catch { cacheDead = true; }
   let res = cache ? await cache.match(url).catch(() => null) : null;
-  if (res) { const b = await res.arrayBuffer(); onBytes(b.byteLength); return b; }
+  if (res) { const b = await res.arrayBuffer(); if (b.byteLength === SIZES[key]) { onBytes(b.byteLength); return b; } await cache.delete(url).catch(() => {}); } // a damaged cached copy is fetched again
   res = await fetch(url);
   if (!res.ok) throw new Error('download ' + res.status);
-  const copy = cache ? res.clone() : null;
   const reader = res.body.getReader(), parts = [];
   let got = 0;
   for (;;) { const { done, value } = await reader.read(); if (done) break; parts.push(value); got += value.length; onBytes(value.length); }
+  if (got !== SIZES[key]) throw new Error('download size ' + got); // a truncated file or an error page must never be cached
   const buf = new Uint8Array(got); let o = 0; for (const p of parts) { buf.set(p, o); o += p.length; }
-  if (copy) { try { await cache.put(url, new Response(buf.buffer.slice(0), { headers: { 'content-type': 'application/octet-stream' } })); } catch { /* quota: fine */ } }
+  if (cache) { try { await cache.put(url, new Response(buf.buffer.slice(0), { headers: { 'content-type': 'application/octet-stream' } })); } catch { /* quota: fine */ } }
   return buf.buffer;
 }
 
@@ -36,7 +36,7 @@ async function makeSessions(prefer) {
   const attempt = async (ep) => {
     const opt = { executionProviders: [ep], graphOptimizationLevel: 'all', logSeverityLevel: 3 };
     const d = await ort.InferenceSession.create(new Uint8Array(models.det), opt);
-    const r = await ort.InferenceSession.create(new Uint8Array(models.rec), opt);
+    let r; try { r = await ort.InferenceSession.create(new Uint8Array(models.rec), opt); } catch (e) { try { await d.release(); } catch { /* gone */ } throw e; }
     return [d, r];
   };
   if (wantGpu) {

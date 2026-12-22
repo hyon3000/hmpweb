@@ -1,7 +1,7 @@
 // Bounded PresentationML picture/table extraction. Coordinates are EMU.
 // Only ungrouped, unrotated pictures and ordinary tables; no claim of complete drawing fidelity.
-import {is,attr} from './ooxml-parts.mjs?v=221';
-import {imageInfo} from '../rebuild/common/bytes.mjs';
+import {is,attr} from './ooxml-parts.mjs?v=222';
+import {imageInfo} from '../rebuild/common/bytes.mjs?v=222';
 const budget=8*1024*1024;
 const number=v=>{const n=Number(v);if(v==null||!Number.isSafeInteger(n))throw Error('Invalid DrawingML coordinate');return n};
 // Only PNG and JPEG are shown; anything else (or a damaged header) is reported as a warning.

@@ -1,7 +1,7 @@
 // HMP drawing renderer: viewer for OpenDocument drawings (odg, otg, fodg).
 // One canvas per visible page, continuous vertical scroll, zoom (fit width, Ctrl+wheel, pinch), selectable text layer.
 // Parsing and painting run in workers and are streamed, so a huge drawing opens at its first page quickly.
-const W_URL = new URL('./odg-worker.mjs?v=221', import.meta.url), IW_URL = new URL('./odg-index-worker.mjs?v=221', import.meta.url);
+const W_URL = new URL('./odg-worker.mjs?v=222', import.meta.url), IW_URL = new URL('./odg-index-worker.mjs?v=222', import.meta.url);
 const GAP = 12, MAX_LIVE = 5, PIX_BUDGET = 8e6;
 let cssDone = false;
 function addCss() {
@@ -248,7 +248,7 @@ export async function mountOdg(file, container, opts = {}) {
           const c = new OffscreenCanvas(w, h); c.getContext('2d').drawImage(img, 0, 0, w, h); bitmap = await createImageBitmap(c);
         } finally { URL.revokeObjectURL(url); }
       } else {
-        const { renderMetafile } = await import('../office-region/emf-render.mjs');
+        const { renderMetafile } = await import('../office-region/emf-render.mjs?v=222');
         const r = await renderMetafile(new Uint8Array(m.bytes), { width: Math.min(2048, m.hint || 800) });
         bitmap = await createImageBitmap(r.canvas); r.canvas.width = r.canvas.height = 1;
       }

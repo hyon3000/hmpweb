@@ -4,10 +4,10 @@
 // A session keeps the open section cursor: a range after the previous one continues from there (no re-inflate from the
 // section start), so paging forward is O(1) amortised. Memory: one stream chunk + a small level stack, never the section.
 import {openCfb} from './cfb-range.mjs';
-import {jsHwpText} from './hwp-text-kernel.mjs?v=221';
-import {checkHwpHeader,recordHeader,HWP_EXT_SIZE} from './hwp-cfb-header.mjs?v=221';
+import {jsHwpText} from './hwp-text-kernel.mjs?v=222';
+import {checkHwpHeader,recordHeader,HWP_EXT_SIZE} from './hwp-cfb-header.mjs?v=222';
 const check=(v,m)=>{if(!v)throw new Error(m)};
-const u32=(b,p)=>new DataView(b.buffer,b.byteOffset,b.byteLength).getUint32(p,true);
+import {u32} from '../rebuild/common/bytes.mjs?v=222';
 const PARA=66,TEXT=67,CTRL=71,LIST=72,TEXT_LIMIT=262144;
 function sectionCursor(stream,section){
  const reader=stream.getReader();let chunk=new Uint8Array(),p=0;

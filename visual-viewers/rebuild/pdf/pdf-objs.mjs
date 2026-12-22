@@ -101,7 +101,8 @@ export function parseValue(lx, allowRef = true, first) {
 
 // zlib inflate for PDF streams (shared implementation: office-region/flate.mjs). partial: keep what a damaged stream yielded;
 // trimRetry: PDFs that count the EOL before "endstream" in /Length still decode in Firefox.
-export const inflate = (u8, { partial = true } = {}) => flateInflate(u8, { partial, trimRetry: true });
+// max: one decoded stream may not exceed 512 MiB (a flate bomb must not exhaust memory); larger streams are reported as damaged.
+export const inflate = (u8, { partial = true } = {}) => flateInflate(u8, { partial, trimRetry: true, max: 512 * 1048576 });
 function unpredict(d, parms) {
   const pred = parms?.Predictor || 1; if (pred < 10) return d;
   const cols = parms.Columns || 1, colors = parms.Colors || 1, bpc = parms.BitsPerComponent || 8, bpp = Math.max(1, (colors * bpc + 7) >> 3), rb = (cols * colors * bpc + 7) >> 3;

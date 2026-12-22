@@ -11,9 +11,10 @@
 //   tbl  = {rows:[[cell]], cols, w, h}   cell = {col,row,cs,rs,w,h,paras:[para]}
 //   pic  = {bin, w, h}
 import {openCfb} from '../../office-region/cfb-range.mjs';
-import {placeholderPng} from './hwp-placeholder.mjs';
+import {placeholderPng} from './hwp-placeholder.mjs?v=222';
+import {colorFromBgr} from '../common/bytes.mjs?v=222';
 import {inflateRaw as flateRaw} from '../../office-region/flate.mjs?v=221';
-import {checkHwpHeader, recordAt} from '../../office-region/hwp-cfb-header.mjs?v=221';
+import {checkHwpHeader, recordAt} from '../../office-region/hwp-cfb-header.mjs?v=222';
 
 export class HwpError extends Error { constructor(code, message) { super(message); this.code = code; } }
 export const LIMITS = {maxFile: 32 * 1024 * 1024, maxStream: 48 * 1024 * 1024, maxParas: 150000, maxBin: 24 * 1024 * 1024};
@@ -45,7 +46,7 @@ export function records(u8) {
   return out;
 }
 const utf16 = (d, o, n) => { let s = ''; for (let i = 0; i < n; i++) s += String.fromCharCode(d[o + 2 * i] | d[o + 2 * i + 1] << 8); return s; };
-const bgr = c => '#' + [c & 255, (c >> 8) & 255, (c >> 16) & 255].map(x => x.toString(16).padStart(2, '0')).join('');
+const bgr = colorFromBgr;   // COLORREF -> '#rrggbb' (one copy in ../common/bytes.mjs)
 
 export async function readHwp(file, opts = {}) {
   try { return await readHwpInner(file, opts); }

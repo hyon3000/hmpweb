@@ -106,6 +106,8 @@
     return { from: firstLive(store, t0), to: Math.min(store.n, upper(store, t1)) };
   }
   const pad = (n, w) => String(n).padStart(w, '0');
+  // A blank line ends a cue in SRT / VTT, so blank lines inside a text (titles may have them) are dropped.
+  const cueText = text => String(text).trim().replace(/\n(?:[ \t]*\n)+/g, '\n');
   function stamp(seconds, comma) {
     const ms = Math.round(seconds * 1000), h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60;
     return `${pad(h, 2)}:${pad(m, 2)}:${pad(s, 2)}${comma ? ',' : '.'}${pad(ms % 1000, 3)}`;
@@ -116,7 +118,7 @@
     let chunk = [];
     for (let i = 0; i < store.n; i++) {
       const head = kind === 'vtt' ? '' : (i + 1) + '\n';
-      chunk.push(`${head}${stamp(store.starts[i], kind !== 'vtt')} --> ${stamp(store.ends[i], kind !== 'vtt')}\n${textOf(store, i)}\n`);
+      chunk.push(`${head}${stamp(store.starts[i], kind !== 'vtt')} --> ${stamp(store.ends[i], kind !== 'vtt')}\n${cueText(textOf(store, i))}\n`);
       if (chunk.length >= 2000) { parts.push(chunk.join('\n') + '\n'); chunk = []; }
     }
     if (chunk.length) parts.push(chunk.join('\n'));

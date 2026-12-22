@@ -1,5 +1,5 @@
 /* HMP KiCad/Gerber viewer: synchronous registry, worker-backed read-only mount. */
-(()=>{'use strict';const here=new URL('./kicad/worker.mjs',document.currentScript.src),GERBER=/\.(gbr|ger|gm1|gko|gtl|gbl|gts|gbs|gto|gbo|g[23]|drl|xln)$/i,ext='kicad_sch sch kicad_pcb gbr ger gm1 gko gtl gbl gts gbs gto gbo g2 g3 drl xln hmpgerber'.split(' ');
+(()=>{'use strict';const here=new URL('./kicad/worker.mjs?v=222',document.currentScript.src),GERBER=/\.(gbr|ger|gm1|gko|gtl|gbl|gts|gbs|gto|gbo|g[23]|drl|xln)$/i,ext='kicad_sch sch kicad_pcb gbr ger gm1 gko gtl gbl gts gbs gto gbo g2 g3 drl xln hmpgerber'.split(' ');
 // Preserve original File objects and playlist order. Sessions are in-memory only.
 const groups=new WeakMap(), states=new WeakMap();
 function group(files,paths=null){const sets=new Map();for(const f of files){if(!GERBER.test(f.name))continue;const path=paths?.get(f)||f.webkitRelativePath||'',dir=path.slice(0,path.lastIndexOf('/')+1);if(!sets.has(dir))sets.set(dir,[]);sets.get(dir).push(f);}for(const a of sets.values()){if(a.length<=128&&new Set(a.map(f=>f.name)).size===a.length)for(const f of a)groups.set(f,a);}return files;}

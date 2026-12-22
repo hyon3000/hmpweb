@@ -2,6 +2,8 @@
    Save As MID event writer; original score and source time stay untouched. */
 (function(g){'use strict';
 const abort=()=>new DOMException('Cancelled','AbortError');
+// Above this PCM size the piece is rendered lazily around the playhead (O(1) disk and memory) instead of pre-rendered to one file.
+const EAGER_BYTES=256*1048576,LAZY_SKIP_S=8;
 class DiskPCM{
  constructor(synth,onerror=()=>{},deps={}){Object.assign(this,{synth,onerror,deps,closed:false,pending:true,reusable:true,reverse:false,ready:0,startOffset:0,started:false,epoch:0,tailDone:false});this.cancel=new AbortController();}
  check(){this.cancel.signal.throwIfAborted();}
@@ -24,24 +26,67 @@ class DiskPCM{
    await this.midiWriter.close();this.midiWriter=null;this.check();const file=await mid.getFile();this.check();
    const core=await wasm();this.check();const result=await scan(file,rate,core,signal,p=>progress(.02,0,false,0,'Scanning automated MIDI'));this.check();target={...result,file,streaming:true};this.core=core;actualSpeed=1;actualPitch=0;
   }
-  const handle=await this.dir.getFileHandle('pcm.f32',{create:true});this.check();this.writer=await handle.createWritable();this.check();
-  const core=this.core||await wasm();this.core=null;this.check();this.pool=new Pool();
+  const lazy=Math.ceil(target.duration/actualSpeed*rate)*this.stride*4>EAGER_BYTES;this.lazy=lazy;let handle=null;
+  if(!lazy){handle=await this.dir.getFileHandle('pcm.f32',{create:true});this.check();this.writer=await handle.createWritable();this.check();}
+  const core=this.core||await wasm();this.core=lazy?core:null;this.check();this.pool=new Pool();
   const opts={...options(this.synth,rate,actualSpeed,actualPitch,0,target.duration,'pcm'),stereo:this.stride===2,exportCacheBytes:16*1048576};
   const {remaining}=await this.pool.init(target,this.synth,opts,core);this.check();if(!Number.isSafeInteger(remaining)||remaining<1||!Number.isSafeInteger(remaining*this.stride*4))throw Error('Invalid disk MIDI PCM frame count');
   this.fullTotal=this.total=remaining;
+  if(lazy)return this.openLazy(target,actualSpeed,rate,core,opts,remaining,progress);
   for(let done=0;done<remaining;){this.check();const n=Math.min(16384,remaining-done),{result}=await this.pool.chunk(n,false);this.check();if(result.length!==n*this.stride)throw Error('Short disk MIDI PCM chunk');await this.writer.write(result);done+=n;progress(Math.min(.999,done/remaining),0,false,0,this.automated?'Automated MIDI PCM':'Disk forward MIDI PCM');}
   this.pool.close();this.pool=null;await this.writer.close();this.writer=null;this.check();this.file=await handle.getFile();this.check();if(this.file.size!==remaining*this.stride*4)throw Error('Incomplete disk MIDI PCM');
   const self=this,source={rate,channels:this.stride,frames:remaining,duration:remaining/rate,async decode(first,count,{signal}={}){signal?.throwIfAborted();const data=await self.readFrames(first,count);signal?.throwIfAborted();return data;},close(){}};
-  this.engine=await HMPWindowEngine.Engine.open(source,this.synth.ctx,{ramBytes:32*1048576,diskBytes:0,destination:this.synth.master,onState:s=>{if(s.error)this.fail(Error(s.error));}});this.check();
+  this.engineSource=source;this.engineOpts={ramBytes:32*1048576,diskBytes:0};await this.ensureEngine();this.check();
   this.ready=remaining;this.pending=false;this.tailDone=true;progress(1,0,false,0,this.mode);
  }
+ // Lazy path: no whole-piece pre-render. The engine asks for one-second pages around the playhead; a sequential read continues the
+ // running render, a seek (or a gap larger than LAZY_SKIP_S) restarts the render workers at that frame (state restore), so a 144 h piece
+ // costs a bounded window of RAM/OPFS and the first sound comes after one page, not after rendering the whole piece.
+ async openLazy(target,speed,rate,core,opts,remaining,progress){
+  Object.assign(this,{target,lazyCore:core,lazyOpts:opts,lazySpeed:speed,at:0,lazyTail:Promise.resolve()});
+  const self=this,source={rate,channels:this.stride,frames:remaining,duration:remaining/rate,decode(first,count,{signal}={}){return self.lazyDecode(first,count,signal);},close(){}};
+  this.engineSource=source;this.engineOpts={ramBytes:32*1048576,diskBytes:512*1048576,diskWindowOnly:true};await this.ensureEngine();this.check();
+  this.ready=remaining;this.pending=false;this.tailDone=true;progress(1,0,false,0,this.mode);
+ }
+ lazyDecode(first,count,signal){const run=this.lazyTail.then(()=>this.lazyRead(first,count,signal));this.lazyTail=run.catch(()=>{});return run;}
+ async lazyRestart(first){
+  try{this.pool?.close();}catch{}this.pool=null;this.at=-1;this.check();
+  const pool=new this.deps.Pool();this.pool=pool;
+  // Restoring state at a far position re-reads every earlier event: on a very large file that takes a while, so say so and never show a raw error.
+  const timer=setTimeout(()=>this.deps.note?.('Jumping far into a very large file takes a while…'),3000);
+  try{await pool.init(this.target,this.synth,{...this.lazyOpts,position:(first+.5)/this.rate*this.lazySpeed},this.lazyCore);}
+  catch(e){if(e.hmpStall)throw Error('That position in this very large file could not be reached in time. Try a position nearer the start.');throw e;}
+  finally{clearTimeout(timer);}
+  this.check();this.at=first;
+ }
+ async lazyChunk(n,signal){
+  for(let attempt=0;;attempt++){
+   try{const {result}=await this.pool.chunk(n,false);this.check();signal?.throwIfAborted();if(result.length!==n*this.stride)throw Error('Short disk MIDI PCM chunk');this.at+=n;return result;}
+   catch(e){if(!e.hmpStall||this.closed||attempt>=2)throw e;await this.lazyRestart(this.at);}
+  }
+ }
+ async lazyRead(first,count,signal){
+  this.check();signal?.throwIfAborted();
+  if(!Number.isSafeInteger(first)||!Number.isInteger(count)||first<0||count<0||count>Math.max(this.rate,16384)||first+count>this.fullTotal)throw Error('Invalid disk MIDI PCM read');
+  const gap=first-this.at;
+  if(!this.pool||this.at<0||gap<0||gap>this.rate*LAZY_SKIP_S)await this.lazyRestart(first);
+  else for(let skip=gap;skip>0;){const n=Math.min(16384,skip);await this.lazyChunk(n,signal);skip-=n;}
+  const stride=this.stride,out=Array.from({length:stride},()=>new Float32Array(count));
+  for(let done=0;done<count;){const n=Math.min(16384,count-done),r=await this.lazyChunk(n,signal);for(let c=0;c<stride;c++){const o=out[c];for(let i=0;i<n;i++)o[done+i]=r[i*stride+c];}done+=n;}
+  return out;
+ }
+ // The live AudioContext replaces the initial offline one at the first user gesture. An engine prepared before that (the speculative
+ // prepare at file open) must be rebuilt on the live context, or Play fails with "Can't resume OfflineAudioContext".
+ ensureEngine(){const run=async()=>{const e=this.engine;if(e&&e.ctx===this.synth.ctx&&e.destination===this.synth.master)return;this.engine=null;if(e){try{await e.close();}catch{}}if(this.closed)throw abort();
+   const n=await HMPWindowEngine.Engine.open(this.engineSource,this.synth.ctx,{...this.engineOpts,destination:this.synth.master,onState:s=>{if(s.error)this.fail(Error(s.error));}});if(this.closed){try{await n.close();}catch{}throw abort();}this.engine=n;};
+  const p=(this.engineTask||Promise.resolve()).then(run);this.engineTask=p.catch(()=>{});return p;}
  fail(e){if(!this.closed&&this.started)this.onerror(e);}
  async readFrames(first,count){this.check();if(!this.file||!Number.isSafeInteger(first)||!Number.isInteger(count)||first<0||count<0||count>Math.max(this.rate,16384)||first+count>this.fullTotal)throw Error('Invalid disk MIDI PCM read');const a=new Float32Array(await this.file.slice(first*this.stride*4,(first+count)*this.stride*4).arrayBuffer());this.check();if(a.length!==count*this.stride)throw Error('Short disk MIDI PCM read');return Array.from({length:this.stride},(_,c)=>Float32Array.from({length:count},(_,i)=>a[i*this.stride+c]));}
  canReuse(){return !this.closed;}
  async waitForPosition(position){this.check();const out=this.clock?await this.clock.seek(position):position/this.speed;this.check();this.preparedPosition=position;this.preparedOutput=out;}
- previewPosition(position){if(this.started||this.pending||this.closed||this.previewing||this.preparedPosition===position)return;this.previewing=true;const epoch=this.epoch;this.waitForPosition(position).then(()=>{if(!this.closed&&!this.started&&epoch===this.epoch)return this.engine.seek(this.preparedOutput);}).catch(e=>{if(e.name!=='AbortError')this.fail(e);}).finally(()=>{this.previewing=false;});}
+ previewPosition(position){if(this.started||this.pending||this.closed||this.previewing||this.preparedPosition===position)return;this.previewing=true;const epoch=this.epoch;this.waitForPosition(position).then(()=>{if(!this.closed&&!this.started&&epoch===this.epoch)return this.engine?.seek(this.preparedOutput);}).catch(e=>{if(e.name!=='AbortError')this.fail(e);}).finally(()=>{this.previewing=false;});}
  start(anchor,position=0){this.started=true;this.position=position;const epoch=++this.epoch;
-  const run=async()=>{if(this.preparedPosition!==position)await this.waitForPosition(position);if(this.closed||!this.started||epoch!==this.epoch)return;this.base=Math.min((this.fullTotal-1)/this.rate,Math.max(0,this.preparedOutput));await this.engine.seek(this.base);if(this.closed||!this.started||epoch!==this.epoch)return;await this.engine.play();};run().catch(e=>{if(!this.closed&&this.started&&epoch===this.epoch)this.onerror(e);});}
+  const run=async()=>{await this.ensureEngine();if(this.closed||!this.started||epoch!==this.epoch)return;if(this.preparedPosition!==position)await this.waitForPosition(position);if(this.closed||!this.started||epoch!==this.epoch)return;this.base=Math.min((this.fullTotal-1)/this.rate,Math.max(0,this.preparedOutput));await this.engine.seek(this.base);if(this.closed||!this.started||epoch!==this.epoch)return;await this.engine.play();};run().catch(e=>{if(!this.closed&&this.started&&epoch===this.epoch)this.onerror(e);});}
  pump(){}
  get outputTime(){return this.engine?.time??this.preparedOutput??0;}
  get elapsed(){if(!this.started||!this.engine)return 0;const src=this.clock?this.clock.sample(this.engine.time):this.engine.time*this.speed;return Math.max(0,(Math.min(this.duration,src)-this.position)/this.transportSpeed);}

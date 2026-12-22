@@ -582,7 +582,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
   async function encodeMp3File(file, outputHandle, sink) {
     const core = await ffmpegCoreBlobs();
     return new Promise((resolve, reject) => {
-      const workerUrl = new URL('hmp-ffmpeg-worker.js', document.baseURI);
+      const workerUrl = new URL('hmp-ffmpeg-worker.js?v=222', document.baseURI);
       const worker = new Worker(workerUrl);
       let settled = false;
       const finish = (err, value) => {
@@ -670,6 +670,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
         } else res = wavRes;
       } else res = await s.sink.finish();
     } catch (e) {
+      if (s.sink && s.sink !== s.outputSink) { try { await s.sink.abort(); } catch { /* best effort: removes the temporary recording file */ } }
       if (s.outputSink) { try { await s.outputSink.abort(); } catch { /* best effort */ } }
       if (s.mp3TempName) { try { await (await navigator.storage.getDirectory()).removeEntry(s.mp3TempName); } catch { /* cleanup is best effort */ } }
       S = null;

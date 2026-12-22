@@ -5,13 +5,13 @@ import { ScoreEditor } from './score-editor.mjs?v=221';
 import { ScoreStore } from './score-store.mjs?v=221';
 import { openForm, renderInspector, SCORE_FIELDS, PAGE_FIELDS, STAFF_FIELDS, MEASURE_FIELDS, ART_GROUPS, ART_NAMES, GM, CLEF_IDS, clefName, setPath, getPath } from './score-dialogs.mjs?v=221';
 import { mountPiano } from './score-piano.mjs?v=221';
-import * as MIDI from './score-midi.mjs?v=221';
-import { createPlayback } from './score-play.mjs?v=221';
-import { startViewHost, MSG_INPAGE } from './score-view-host.mjs?v=221';
+import * as MIDI from './score-midi.mjs?v=222';
+import { createPlayback } from './score-play.mjs?v=222';
+import { startViewHost, MSG_INPAGE } from './score-view-host.mjs?v=222';
 import { mountStaffTools } from './score-staves-ui.mjs?v=221';
 import { mountAccPalette } from './score-panel-acc.mjs?v=221';
 import { DUR_ICON } from './score-acc-icons.mjs?v=221';
-import { mountControlsUi } from './score-panel-ctl.mjs?v=221';
+import { mountControlsUi } from './score-panel-ctl.mjs?v=222';
 import { mountChordStrip } from './score-panel-chords.mjs?v=221';
 import { mountEditTools } from './score-panel-tools.mjs?v=221';
 import { mountObjectsUi } from './score-objects-ui.mjs?v=221';
@@ -159,7 +159,7 @@ export function mountPanel(dlg) {
   }
   async function importMidi(file) {
     if (file.size > 64 * 1048576) { say('This MIDI file is very large for the score editor, which works on files up to 64 MB. You can still play it in the main player.'); return; }
-    try { say('Turning the MIDI file into notes…'); const r = MIDI.midiToScore(new Uint8Array(await file.arrayBuffer()), file.name); await startView(); await setModel(normalizeScore(r), file.name.replace(/\.[^.]*$/, ''), { msg: 'Imported ' + file.name + '. ' + (r.note || '') }); }
+    try { say('Turning the MIDI file into notes…'); const bytes = new Uint8Array(await file.arrayBuffer()); let r = null; /* the player's sheet engine (rhythm fitting incl. staccato / portato) when the host offers it; one implementation, no copy here */ try { r = await globalThis.hmpMidiSheetScore?.(file, bytes); } catch { r = null; } r ||= MIDI.midiToScore(bytes, file.name); await startView(); await setModel(normalizeScore(r), file.name.replace(/\.[^.]*$/, ''), { msg: 'Imported ' + file.name + '. ' + (r.note || '') }); }
     catch (e) { say(e.empty ? 'That MIDI file has no notes to show.' : 'That MIDI file could not be turned into a score.'); }
   }
   function newScore() { startView().then(() => setModel((() => { const s = emptyScore(); s.hdr.bars = 'manual'; return s; })(), 'Untitled', { msg: 'New score. Click a note length (Quarter, Eighth ...), then click the staff to place notes, or click the staff and type A to G. Bar lines are placed by you: open the Controls tab.' })); }
@@ -208,7 +208,7 @@ export function mountPanel(dlg) {
   }
   async function doExport(kind) {
     if (!ed) { say('Open or create a score first.'); return; }
-    if (kind === 'doc') { try { await busy; await pushChanges(); const m = await import('./score-panel-export.mjs?v=221'); m.openExportDialog({ host: dlg, doc: { hdr: ed.hdr, staves: ed.staves, count, read: readRange, title }, say, prepare: async () => { await busy; await pushChanges(); } }); } catch (e) { console.warn('[score] export dialog', e); say('The export window could not open. Try again.'); } return; }
+    if (kind === 'doc') { try { await busy; await pushChanges(); const m = await import('./score-panel-export.mjs?v=222'); m.openExportDialog({ host: dlg, doc: { hdr: ed.hdr, staves: ed.staves, count, read: readRange, title }, say, prepare: async () => { await busy; await pushChanges(); } }); } catch (e) { console.warn('[score] export dialog', e); say('The export window could not open. Try again.'); } return; }
     try {
       await busy; await pushChanges(); const name = safeName(), a = count > MAX_EXPORT ? ed.cur.m : 0, b = Math.min(count, a + MAX_EXPORT), part = count > MAX_EXPORT;
       if (kind === 'mid') { download(await midiBlob(a, b), name + '.mid'); say(part ? 'The score is very long, so the MIDI file holds ' + (b - a) + ' measures from measure ' + (a + 1) + '.' : 'Saved the MIDI file.'); }
@@ -587,7 +587,7 @@ export function mountPanel(dlg) {
   async function openStandFromPanel() {
     if (standApi) return;
     try {
-      const { openStand } = await import('./score-stand.mjs?v=221');
+      const { openStand } = await import('./score-stand.mjs?v=222');
       const items = []; if (ed) { await pushChanges(); items.push({ name: title + '.hmpscore', file: srcFile || null, size: srcFile ? srcFile.size : 0, overlay: ed.store.describe(new Set()) }); }
       standApi = await openStand({ items, onClose: () => { standApi = null; if (host?.mode === 'page') { host.claim(); void api.onOpen(); } } });
     } catch (e) { console.warn('[score] stand', e); say('The music stand could not be opened. Try again.'); }

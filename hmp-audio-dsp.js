@@ -164,19 +164,22 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
 
   // ---------------------------------------------------------------- resampling (Kaiser windowed sinc)
   function bessel0(x) { let s = 1, t = 1; for (let k = 1; k < 40; k++) { t *= (x / (2 * k)) * (x / (2 * k)); s += t; if (t < 1e-14 * s) break; } return s; }
-  function resampleChannel(x, from, to, quality) {
-    if (from === to) return Float32Array.from(x);
-    const ratio = to / from, outLen = Math.max(1, Math.round(x.length * ratio));
-    const fc = Math.min(1, ratio) * 0.985; // cutoff as a fraction of the input Nyquist
-    const zc = quality === 'fast' ? 8 : quality === 'best' ? 32 : 16;
-    const half = Math.ceil(zc / fc), beta = quality === 'fast' ? 6 : 9;
-    const PER = 256, table = new Float64Array(half * PER + 2), i0 = bessel0(beta);
+  function sincTable(fc, zc, beta) { // Kaiser-windowed sinc, cutoff fc (fraction of the input Nyquist), zc zero crossings; PER entries per sample of distance
+    const half = Math.ceil(zc / fc), PER = 256, table = new Float64Array(half * PER + 2), i0 = bessel0(beta);
     for (let i = 0; i < table.length; i++) {
       const d = i / PER, u = d / half;
       const w = u >= 1 ? 0 : bessel0(beta * Math.sqrt(1 - u * u)) / i0;
       const arg = Math.PI * fc * d;
       table[i] = (d === 0 ? fc : Math.sin(arg) / (Math.PI * d)) * w;
     }
+    return { table, half, PER };
+  }
+  function resampleChannel(x, from, to, quality) {
+    if (from === to) return Float32Array.from(x);
+    const ratio = to / from, outLen = Math.max(1, Math.round(x.length * ratio));
+    const fc = Math.min(1, ratio) * 0.985; // cutoff as a fraction of the input Nyquist
+    const zc = quality === 'fast' ? 8 : quality === 'best' ? 32 : 16;
+    const beta = quality === 'fast' ? 6 : 9, { table, half, PER } = sincTable(fc, zc, beta);
     const out = new Float32Array(outLen), step = from / to, n = x.length;
     for (let o = 0; o < outLen; o++) {
       const c = o * step, ci = Math.floor(c);
@@ -268,9 +271,41 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
     curve: (id, label, o) => ({ id, label, type: 'curve', def: [], min: o.min, max: o.max, unit: o.unit || '', base: o.base || '', noun: o.noun || '', always: !!o.always, seed: o.seed || null, syncText: o.syncText || '', hint: o.hint || '' }),
   };
   // per-sample value function for a curve param (null = no curve, keep the fixed value); total = length of the whole selection
-  const curveOf = (pts, ctx, n) => (pts && pts.length && g.HmpCurve) ? g.HmpCurve.perSample(pts, ctx.total || n) : null;
+  // A curve array that went through clampParams carries lo / hi (the setting's min / max, non-enumerable): every sample is clamped into that range, so no effect can see NaN / Inf / out-of-range values.
+  const curveOf = (pts, ctx, n) => { if (!(pts && pts.length && g.HmpCurve)) return null; const f = g.HmpCurve.perSample(pts, ctx.total || n), lo = pts.lo, hi = pts.hi; return f && lo !== undefined ? i => { const v = f(i); return v < lo ? lo : v > hi ? hi : v; } : f; };
+  // clampParams(defs, p): copy of p where every numeric setting is inside its [min, max] (not a number -> the setting's default) and every curve array has clean points
+  // (y clamped to the range of its setting, a point whose y is not a number gets the setting's default, a point whose x is not a number is dropped). Used by add() for every effect and by warpPlan.
+  const clampParams = (defs, p) => {
+    const q = Object.assign({}, p), num = (v, d) => (typeof v === 'number' || (typeof v === 'string' && v.trim() !== '')) && !Number.isNaN(+v) ? +v : d; // +-Infinity is clamped to the range, NaN / text -> default
+    for (const d of defs) {
+      if (d.type === 'num' && d.id in q) { const v = num(q[d.id], d.def); q[d.id] = v < d.min ? d.min : v > d.max ? d.max : v; }
+      else if (d.type === 'curve' && Array.isArray(q[d.id])) {
+        const b = defs.find(x => x.id === d.base), def = b ? b.def : Number.isFinite(d.min) && Number.isFinite(d.max) ? (d.min + d.max) / 2 : 0, ok = Number.isFinite(d.min) && Number.isFinite(d.max);
+        const pts = g.HmpCurve.clean(q[d.id].map(o => { const y = num(o && o.y, def); return o && typeof o === 'object' ? { x: o.x, y: ok ? (y < d.min ? d.min : y > d.max ? d.max : y) : y, m: o.m } : null; }).filter(Boolean));
+        if (ok) Object.defineProperties(pts, { lo: { value: d.min }, hi: { value: d.max } });
+        q[d.id] = pts;
+      }
+    }
+    return q;
+  };
+  // The numeric setting `id` as a per-sample function f(i) (i = index inside this block, ctx.offset = where the block starts in the selection):
+  // its "over time" curve p[id + 'Curve'] (value in the setting's own units) or, without points, the fixed p[id]. f.v tells whether a curve is used.
+  const vf = (p, id, ctx, n) => { const c = curveOf(p[id + 'Curve'], ctx, n), o = (ctx && ctx.offset) || 0, f = c ? i => c(i + o) : () => p[id]; f.v = !!c; return f; };
+  // CV(params, ids, over): adds one optional "over time" curve per numeric setting in ids (same range and unit as the setting; over[id] may override label / min / max / noun).
+  const CV = (params, ids, over = {}) => params.concat(ids.map(id => { const q = params.find(x => x.id === id), o = over[id] || {}; return P.curve(id + 'Curve', o.label || q.label + ' over time', Object.assign({ min: q.min, max: q.max, unit: q.unit, base: id, noun: q.label.toLowerCase() }, o)); }));
+  // LFO phase (cycles) at sample i from a rate curve: the running sum of rate(i) / sr, kept in S.ph between blocks. Call once per sample, in order.
+  const lfoAdvance = (rateF, sr, S) => i => { const v = S.ph || 0; S.ph = v + rateF(i) / sr; return v; };
+  // Cascade of biquads whose coefficients follow a curve: coefsAt(i) -> the stage coefficients at block index i; refreshed every TVB samples on a grid fixed to the
+  // selection (off = block start inside it), so chunked runs match one pass. Same filter maths as cascade().
+  const TVB = 32;
+  function tvCascade(coefsAt, off) {
+    const live = coefsAt(0).slice(), casc = cascade(live);
+    return { process(x, from = 0, to = x.length) {
+      for (let a = from; a < to;) { const abs = a + off, blk = abs - (abs % TVB), e = Math.min(to, a + (blk + TVB - abs)), nc = coefsAt(blk + (TVB >> 1) - off); for (let k = 0; k < live.length; k++) live[k] = nc[k]; casc.process(x, a, e); a = e; }
+    } };
+  }
   const EFFECTS = {};
-  const add = (id, group, name, desc, params, run, extra) => { EFFECTS[id] = Object.assign({ id, group, name, desc, params, run }, extra); };
+  const add = (id, group, name, desc, params, run, extra) => { EFFECTS[id] = Object.assign({ id, group, name, desc, params, run: run && g.HmpCurve ? (chs, sr, p, ctx) => run(chs, sr, clampParams(params, p), ctx) : run }, extra); };
   const maskPeak = chs => peakOf(chs);
 
   // ---------------------------------------------------------------- BASIC LEVEL / EDIT EFFECTS
@@ -290,9 +325,9 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
     async (chs, sr, p, ctx) => { const cf = curveOf(p.dbCurve, ctx, chs[0].length); if (cf) { const o = ctx.offset || 0; await eachSlice(chs, ctx, (a, b) => { for (let i = a; i < b; i++) { const k = dbToLin(cf(i + o)); for (const x of chs) x[i] *= k; } }); return; } const k = dbToLin(p.db); await eachSlice(chs, ctx, (a, b) => { for (const x of chs) for (let i = a; i < b; i++) x[i] *= k; }); });
 
   add('normalize', 'Volume', 'Normalize', 'Set the loudest point (or the average loudness) to a target level.',
-    [P.sel('mode', 'Measure', [['peak', 'Loudest peak'], ['rms', 'Average level (RMS)'], ['lufs', 'Loudness (LUFS)']], 'peak'),
+    CV([P.sel('mode', 'Measure', [['peak', 'Loudest peak'], ['rms', 'Average level (RMS)'], ['lufs', 'Loudness (LUFS)']], 'peak'),
      P.num('target', 'Target (dB / LUFS)', -60, 0, -1, { unit: 'dB' }),
-     P.bool('linked', 'Keep left/right balance', true)],
+     P.bool('linked', 'Keep left/right balance', true)], ['target']),
     async (chs, sr, p, ctx) => {
       const gains = [];
       const measure = async xs => p.mode === 'peak' ? peakOf(xs) : p.mode === 'rms' ? rmsOf(xs) : null;
@@ -303,7 +338,8 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
         else { const m = await measure(grp); gain = m > 1e-9 ? dbToLin(p.target) / m : 1; }
         gains.push(gain);
       }
-      await eachSlice(chs, ctx, (a, b) => { chs.forEach((x, c) => { const k = gains[groups.length === 1 ? 0 : c]; for (let i = a; i < b; i++) x[i] *= k; }); });
+      const tf = curveOf(p.targetCurve, ctx, chs[0].length), to = ctx.offset || 0; // a target curve moves the gain with the target (relative to the fixed target)
+      await eachSlice(chs, ctx, (a, b) => { chs.forEach((x, c) => { const k = gains[groups.length === 1 ? 0 : c]; if (tf) { for (let i = a; i < b; i++) x[i] *= k * dbToLin(tf(i + to) - p.target); return; } for (let i = a; i < b; i++) x[i] *= k; }); });
     });
 
   add('fadeIn', 'Volume', 'Fade in', 'Start silent and rise to full volume across the selection.',
@@ -360,18 +396,22 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
   add('swap', 'Channels', 'Swap left and right', 'Exchange the two channels (stereo only).', [],
     async (chs) => { if (chs.length >= 2) { const t = chs[0].slice(); chs[0].set(chs[1]); chs[1].set(t); } });
   add('stereoWidth', 'Channels', 'Stereo width', 'Make the stereo image narrower (0 %) or wider (up to 200 %). 0 % is mono.',
-    [P.num('width', 'Width (%)', 0, 200, 100, { unit: '%' })],
-    async (chs, sr, p, ctx) => { if (chs.length < 2) return; const k = p.width / 100; await eachSlice(chs, ctx, (a, b) => { for (let i = a; i < b; i++) { const m = (chs[0][i] + chs[1][i]) / 2, s = (chs[0][i] - chs[1][i]) / 2 * k; chs[0][i] = m + s; chs[1][i] = m - s; } }); });
+    CV([P.num('width', 'Width (%)', 0, 200, 100, { unit: '%' })], ['width']),
+    async (chs, sr, p, ctx) => { if (chs.length < 2) return; const k = p.width / 100, wF = vf(p, 'width', ctx, chs[0].length); await eachSlice(chs, ctx, (a, b) => { for (let i = a; i < b; i++) { const m = (chs[0][i] + chs[1][i]) / 2, s = (chs[0][i] - chs[1][i]) / 2 * (wF.v ? wF(i) / 100 : k); chs[0][i] = m + s; chs[1][i] = m - s; } }); });
 
   // ---------------------------------------------------------------- FILTERS & EQ
   add('filter', 'Filters & EQ', 'Filter', 'Remove or keep part of the frequency range: low-pass keeps bass, high-pass keeps treble, band-pass keeps a band, notch removes a band.',
-    [P.sel('type', 'Type', [['lowpass', 'Low-pass (cut treble)'], ['highpass', 'High-pass (cut bass)'], ['bandpass', 'Band-pass'], ['notch', 'Notch (cut a narrow band)']], 'lowpass'),
+    CV([P.sel('type', 'Type', [['lowpass', 'Low-pass (cut treble)'], ['highpass', 'High-pass (cut bass)'], ['bandpass', 'Band-pass'], ['notch', 'Notch (cut a narrow band)']], 'lowpass'),
      P.num('freq', 'Frequency (Hz)', 20, 20000, 1000, { unit: 'Hz', step: 1 }), P.num('q', 'Sharpness (Q)', 0.1, 20, 0.707, { step: 0.01 }),
-     P.sel('slope', 'Steepness', [['1', '12 dB per octave'], ['2', '24 dB per octave'], ['4', '48 dB per octave']], '1')],
+     P.sel('slope', 'Steepness', [['1', '12 dB per octave'], ['2', '24 dB per octave'], ['4', '48 dB per octave']], '1')], ['freq', 'q']),
     async (chs, sr, p, ctx) => {
-      const n = +p.slope; const cs = []; for (let i = 0; i < n; i++) cs.push(biquad(p.type, p.freq, sr, n > 1 && (p.type === 'lowpass' || p.type === 'highpass') ? 0.7071 : p.q));
+      const n = +p.slope, mk = (f, q) => { const cs = []; for (let i = 0; i < n; i++) cs.push(biquad(p.type, f, sr, n > 1 && (p.type === 'lowpass' || p.type === 'highpass') ? 0.7071 : q)); return cs; };
+      const fF = vf(p, 'freq', ctx, chs[0].length), qF = vf(p, 'q', ctx, chs[0].length);
+      if (fF.v || qF.v) { const off = ctx.offset || 0; for (const x of chs) { const t = tvCascade(i => mk(fF(i), qF(i)), off); await eachSlice([x], ctx, (a, b) => t.process(x, a, b)); } return; }
+      const cs = mk(p.freq, p.q);
       for (const x of chs) { const f = cascade(cs); await eachSlice([x], ctx, (a, b) => f.process(x, a, b)); }
     });
+
   // Equalizer with any number of points: the SAME maths as the playback "FFT Equalizer" (hmp-eq-math.js: log-frequency axis, straight lines in dB
   // between points, gain bins of an FFT of size eqFftSize) applied by the same sqrt-Hann, 50 % overlap STFT. Zero phase, no filter ringing.
   // Frames sit on a grid of hop-size multiples counted from the start of the edited range (ctx.offset = where this piece starts inside the
@@ -417,9 +457,12 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       for (const x of chs) { const f = cascade(cs); await eachSlice([x], ctx, (a, b) => f.process(x, a, b)); }
     }, { hidden: true }); // legacy, see geq
   add('hum', 'Repair', 'Remove hum (50 / 60 Hz)', 'Remove mains hum and its harmonics with very narrow notch filters.',
-    [P.sel('base', 'Mains frequency', [['50', '50 Hz (Europe, Asia)'], ['60', '60 Hz (Americas, Korea)']], '60'), P.num('harmonics', 'Harmonics to remove', 1, 12, 4, { step: 1 }), P.num('q', 'Narrowness (Q)', 5, 80, 30, { step: 1 })],
+    CV([P.sel('base', 'Mains frequency', [['50', '50 Hz (Europe, Asia)'], ['60', '60 Hz (Americas, Korea)']], '60'), P.num('harmonics', 'Harmonics to remove', 1, 12, 4, { step: 1 }), P.num('q', 'Narrowness (Q)', 5, 80, 30, { step: 1 })], ['q']),
     async (chs, sr, p, ctx) => {
-      const cs = []; for (let h = 1; h <= p.harmonics; h++) if (+p.base * h < sr * 0.45) cs.push(biquad('notch', +p.base * h, sr, p.q));
+      const hs = []; for (let h = 1; h <= p.harmonics; h++) if (+p.base * h < sr * 0.45) hs.push(+p.base * h);
+      const mk = q => hs.map(f => biquad('notch', f, sr, q)), qF = vf(p, 'q', ctx, chs[0].length);
+      if (qF.v) { const off = ctx.offset || 0; for (const x of chs) { const t = tvCascade(i => mk(qF(i)), off); await eachSlice([x], ctx, (a, b) => t.process(x, a, b)); } return; }
+      const cs = mk(p.q);
       for (const x of chs) { const f = cascade(cs); await eachSlice([x], ctx, (a, b) => f.process(x, a, b)); }
     });
 
@@ -434,13 +477,13 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
     return (1 / R - 1) * o;
   }
   add('compressor', 'Dynamics', 'Compressor', 'Make loud parts quieter so the overall sound is more even. Raise "Makeup gain" to make the result louder again.',
-    [P.num('threshold', 'Threshold (dB)', -60, 0, -20, { unit: 'dB' }), P.num('ratio', 'Ratio (x : 1)', 1, 30, 4, { step: 0.1 }),
+    CV([P.num('threshold', 'Threshold (dB)', -60, 0, -20, { unit: 'dB' }), P.num('ratio', 'Ratio (x : 1)', 1, 30, 4, { step: 0.1 }),
      P.num('attack', 'Attack (ms)', 0.1, 200, 5, { unit: 'ms' }), P.num('release', 'Release (ms)', 5, 2000, 120, { unit: 'ms' }),
-     P.num('knee', 'Soft knee (dB)', 0, 24, 0, { unit: 'dB' }), P.num('makeup', 'Makeup gain (dB)', 0, 36, 0, { unit: 'dB' })],
+     P.num('knee', 'Soft knee (dB)', 0, 24, 0, { unit: 'dB' }), P.num('makeup', 'Makeup gain (dB)', 0, 36, 0, { unit: 'dB' })], ['threshold', 'ratio', 'attack', 'release', 'knee', 'makeup']),
     async (chs, sr, p, ctx) => {
       // Peak detector = sliding maximum over 10 ms (exact peak for any tone >= 50 Hz, no ripple), static curve in dB,
       // then attack/release smoothing of the gain change in dB (so steady tones sit exactly on the static curve).
-      const [ac, rc] = followerCoefs(sr, p.attack, p.release), mk = dbToLin(p.makeup), n = chs[0].length;
+      let [ac, rc] = followerCoefs(sr, p.attack, p.release), mk = dbToLin(p.makeup); const n = chs[0].length, thF = vf(p, 'threshold', ctx, n), raF = vf(p, 'ratio', ctx, n), atF = vf(p, 'attack', ctx, n), reF = vf(p, 'release', ctx, n), knF = vf(p, 'knee', ctx, n), mkF = vf(p, 'makeup', ctx, n);
       const Wd = Math.max(1, Math.round(sr * 0.01)), dqi = new Int32Array(Wd + 1), dqv = new Float32Array(Wd + 1); let h = 0, t = 0, gdb = 0, pos = 0;
       const cap = Wd + 1;
       await eachSlice(chs, ctx, (a, b) => {
@@ -449,7 +492,9 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
           while (t > h && dqv[(t - 1) % cap] <= v) t--;
           dqv[t % cap] = v; dqi[t % cap] = pos; t++;
           while (dqi[h % cap] <= pos - Wd) h++;
-          const tgt = compressorGainDb(linToDb(dqv[h % cap]), p.threshold, p.ratio, p.knee);
+          if (atF.v || reF.v) [ac, rc] = followerCoefs(sr, atF(i), reF(i));
+          if (mkF.v) mk = dbToLin(mkF(i));
+          const tgt = compressorGainDb(linToDb(dqv[h % cap]), thF(i), raF(i), knF(i));
           gdb = tgt < gdb ? ac * gdb + (1 - ac) * tgt : rc * gdb + (1 - rc) * tgt;
           const g = dbToLin(gdb) * mk;
           for (const x of chs) x[i] *= g;
@@ -459,13 +504,14 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
     }, { analytic: compressorGainDb });
 
   add('limiter', 'Dynamics', 'Limiter', 'Stop the sound from ever going above a ceiling, with a short look-ahead so there is no harsh distortion.',
-    [P.num('ceiling', 'Ceiling (dB)', -30, 0, -1, { unit: 'dB' }), P.num('lookahead', 'Look-ahead (ms)', 0.5, 20, 5, { unit: 'ms' }), P.num('release', 'Release (ms)', 5, 1000, 80, { unit: 'ms' }),
-     P.num('gain', 'Input gain (dB)', 0, 30, 0, { unit: 'dB' })],
+    CV([P.num('ceiling', 'Ceiling (dB)', -30, 0, -1, { unit: 'dB' }), P.num('lookahead', 'Look-ahead (ms)', 0.5, 20, 5, { unit: 'ms' }), P.num('release', 'Release (ms)', 5, 1000, 80, { unit: 'ms' }),
+     P.num('gain', 'Input gain (dB)', 0, 30, 0, { unit: 'dB' })], ['ceiling', 'release', 'gain']),
     async (chs, sr, p, ctx) => {
       const n = chs[0].length, L = Math.max(1, Math.round(sr * p.lookahead / 1000)), ceil = dbToLin(p.ceiling), pre = dbToLin(p.gain);
-      for (const x of chs) for (let i = 0; i < n; i++) x[i] *= pre;
+      const ceF = vf(p, 'ceiling', ctx, n), gaF = vf(p, 'gain', ctx, n), reF = vf(p, 'release', ctx, n), ceAt = ceF.v ? i => dbToLin(ceF(i)) : null;
+      if (gaF.v) { for (const x of chs) for (let i = 0; i < n; i++) x[i] *= dbToLin(gaF(i)); } else for (const x of chs) for (let i = 0; i < n; i++) x[i] *= pre;
       const gr = new Float32Array(n);
-      for (let i = 0; i < n; i++) { let v = 0; for (const x of chs) { const t = Math.abs(x[i]); if (t > v) v = t; } gr[i] = v > ceil ? ceil / v : 1; }
+      for (let i = 0; i < n; i++) { let v = 0; for (const x of chs) { const t = Math.abs(x[i]); if (t > v) v = t; } const cl = ceAt ? ceAt(i) : ceil; gr[i] = v > cl ? cl / v : 1; }
       await ctx.tick(0.1);
       // sliding minimum over (2L-1) then moving average over (2L-1): result <= gr everywhere
       const W = 2 * L - 1, mn = new Float32Array(n), dq = new Int32Array(n + 1); let h = 0, t = 0;
@@ -483,29 +529,30 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
         // average of window of mn, edges padded with 1
         const s = pre1[hi] - pre1[lo] + Math.max(0, L - 1 - i) * mn[0] + Math.max(0, i + L - n) * mn[n - 1];
         const gAvg = s / W;
-        r = Math.min(gAvg, 1 - (1 - r) * rc);
+        r = Math.min(gAvg, 1 - (1 - r) * (reF.v ? pole(reF(i), sr) : rc));
         const gg = Math.min(gAvg, r);
         for (const x of chs) x[i] *= gg;
         if ((i & 0xffff) === 0xffff) await ctx.tick(0.4 + 0.6 * i / n);
       }
       // safety net for rounding
-      for (const x of chs) for (let i = 0; i < n; i++) { if (x[i] > ceil) x[i] = ceil; else if (x[i] < -ceil) x[i] = -ceil; }
+      for (const x of chs) for (let i = 0; i < n; i++) { const cl = ceAt ? ceAt(i) : ceil; if (x[i] > cl) x[i] = cl; else if (x[i] < -cl) x[i] = -cl; }
     });
 
   add('gate', 'Dynamics', 'Noise gate / expander', 'Quiet the sound whenever it falls below a level, so background noise between words or notes disappears.',
-    [P.num('threshold', 'Open above (dB)', -90, 0, -45, { unit: 'dB' }), P.num('range', 'Reduce by up to (dB)', 3, 90, 60, { unit: 'dB' }),
+    CV([P.num('threshold', 'Open above (dB)', -90, 0, -45, { unit: 'dB' }), P.num('range', 'Reduce by up to (dB)', 3, 90, 60, { unit: 'dB' }),
      P.num('ratio', 'Ratio (x : 1)', 1, 20, 8, { step: 0.5 }), P.num('attack', 'Attack (ms)', 0.1, 100, 2, { unit: 'ms' }),
-     P.num('hold', 'Hold (ms)', 0, 1000, 50, { unit: 'ms' }), P.num('release', 'Release (ms)', 5, 2000, 150, { unit: 'ms' })],
+     P.num('hold', 'Hold (ms)', 0, 1000, 50, { unit: 'ms' }), P.num('release', 'Release (ms)', 5, 2000, 150, { unit: 'ms' })], ['threshold', 'range', 'ratio', 'attack', 'hold', 'release']),
     async (chs, sr, p, ctx) => {
-      const [dummy, rc] = followerCoefs(sr, 1, p.release), ac = pole(p.attack, sr), holdN = Math.round(sr * p.hold / 1000);
+      let [dummy, rc] = followerCoefs(sr, 1, p.release), ac = pole(p.attack, sr), holdN = Math.round(sr * p.hold / 1000); const gn = chs[0].length, thF = vf(p, 'threshold', ctx, gn), rgF = vf(p, 'range', ctx, gn), raF = vf(p, 'ratio', ctx, gn), atF = vf(p, 'attack', ctx, gn), hoF = vf(p, 'hold', ctx, gn), reF = vf(p, 'release', ctx, gn);
       const detA = Math.exp(-1 / Math.max(1, sr * 0.002)), detR = Math.exp(-1 / Math.max(1, sr * 0.02));
       let env = 0, gain = 1, hold = 0;
       await eachSlice(chs, ctx, (a, b) => {
         for (let i = a; i < b; i++) {
           let v = 0; for (const x of chs) { const t = Math.abs(x[i]); if (t > v) v = t; }
           env = v > env ? detA * env + (1 - detA) * v : detR * env + (1 - detR) * v;
-          const ld = linToDb(env); let targetDb = 0;
-          if (ld < p.threshold) { hold = Math.max(0, hold - 1); if (hold > 0) targetDb = 0; else targetDb = -Math.min(p.range, (p.threshold - ld) * (p.ratio - 1)); }
+          if (atF.v) ac = pole(atF(i), sr); if (reF.v) rc = pole(reF(i), sr); if (hoF.v) holdN = Math.round(sr * hoF(i) / 1000);
+          const ld = linToDb(env), th = thF(i); let targetDb = 0;
+          if (ld < th) { hold = Math.max(0, hold - 1); if (hold > 0) targetDb = 0; else targetDb = -Math.min(rgF(i), (th - ld) * (raF(i) - 1)); }
           else hold = holdN;
           const tg = dbToLin(targetDb);
           gain = tg > gain ? ac * gain + (1 - ac) * tg : rc * gain + (1 - rc) * tg;
@@ -522,17 +569,18 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
     return { buf, write(v) { buf[w & mask] = v; w++; }, read(d) { const pos = w - 1 - d, i = Math.floor(pos), f = pos - i; return hermite(buf[(i - 1) & mask], buf[i & mask], buf[(i + 1) & mask], buf[(i + 2) & mask], f); } };
   }
   add('echo', 'Time effects', 'Echo / delay', 'Repeat the sound after a short wait, getting quieter each time.',
-    [P.num('delay', 'Delay (ms)', 10, 2000, 350, { unit: 'ms', step: 1 }), P.num('feedback', 'Repeats (%)', 0, 95, 40, { unit: '%' }),
+    CV([P.num('delay', 'Delay (ms)', 10, 2000, 350, { unit: 'ms', step: 1 }), P.num('feedback', 'Repeats (%)', 0, 95, 40, { unit: '%' }),
      P.num('mix', 'Echo level (%)', 0, 100, 50, { unit: '%' }), P.num('tail', 'Let echoes fade after the end (s)', 0, 10, 2, { unit: 's' }),
-     P.curve('mixCurve', 'Echo level (%) over time', { min: 0, max: 100, unit: '%', base: 'mix', noun: 'mix' })],
+     P.curve('mixCurve', 'Echo level (%) over time', { min: 0, max: 100, unit: '%', base: 'mix', noun: 'mix' })], ['delay', 'feedback']),
     async (chs, sr, p, ctx) => {
       const n = chs[0].length, tailN = Math.round(p.tail * sr), total = n + tailN, D = Math.max(1, Math.round(p.delay * sr / 1000)), mixF = curveOf(p.mixCurve, ctx, n), eo = ctx.offset || 0;
+      const dF = vf(p, 'delay', ctx, n), fbF = vf(p, 'feedback', ctx, n), maxD = dF.v ? Math.ceil(Math.max(p.delay, g.HmpCurve.maxY(p.delayCurve, 0)) * sr / 1000) + 8 : 0; // a delay curve reads the echo from a fractional delay line
       const out = chs.map(() => new Float32Array(total)), fb = p.feedback / 100, mix = p.mix / 100;
       for (let c = 0; c < chs.length; c++) {
-        const st = ctx.carry ? (ctx.carry[c] ||= { buf: new Float32Array(D), w: 0 }) : { buf: new Float32Array(D), w: 0 }, buf = st.buf, o = out[c], x = chs[c]; let w = st.w; // ctx.carry: state kept between chunks (long audio editor)
+        const mk = () => dF.v ? { dl: makeDelay(maxD) } : { buf: new Float32Array(D), w: 0 }, st = ctx.carry ? (ctx.carry[c] ||= mk()) : mk(), dl = st.dl, buf = st.buf, o = out[c], x = chs[c]; let w = st.w; // ctx.carry: state kept between chunks (long audio editor)
         for (let i = 0; i < total; i++) {
-          const d = buf[w], inp = i < n ? x[i] : 0;
-          buf[w] = inp + d * fb; if (++w === D) w = 0;
+          const d = dl ? dl.read(Math.max(0, dF(i) * sr / 1000 - 1)) : buf[w], inp = i < n ? x[i] : 0, f = fbF.v ? fbF(i) / 100 : fb;
+          if (dl) dl.write(inp + d * f); else { buf[w] = inp + d * f; if (++w === D) w = 0; }
           o[i] = inp + d * (mixF ? mixF(i + eo) / 100 : mix);
           if ((i & 0xffff) === 0xffff) await ctx.tick(i / total);
         }
@@ -543,23 +591,27 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
 
   const COMB = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617], ALLP = [556, 441, 341, 225];
   add('reverb', 'Time effects', 'Reverb', 'Add the sound of a room or hall. Longer decay = bigger space.',
-    [P.num('decay', 'Decay time (s)', 0.2, 12, 2, { unit: 's' }), P.num('damp', 'Soften the highs (%)', 0, 95, 30, { unit: '%' }),
+    CV([P.num('decay', 'Decay time (s)', 0.2, 12, 2, { unit: 's' }), P.num('damp', 'Soften the highs (%)', 0, 95, 30, { unit: '%' }),
      P.num('predelay', 'Pre-delay (ms)', 0, 200, 15, { unit: 'ms' }), P.num('mix', 'Reverb level (%)', 0, 100, 30, { unit: '%' }),
      P.num('tail', 'Let it ring after the end (s)', 0, 12, 2, { unit: 's' }),
-     P.curve('mixCurve', 'Reverb level (%) over time', { min: 0, max: 100, unit: '%', base: 'mix', noun: 'mix' })],
+     P.curve('mixCurve', 'Reverb level (%) over time', { min: 0, max: 100, unit: '%', base: 'mix', noun: 'mix' })], ['decay', 'damp', 'predelay']),
     async (chs, sr, p, ctx) => {
       const wetF = curveOf(p.mixCurve, ctx, chs[0].length), ro = ctx.offset || 0;
       const n = chs[0].length, tailN = Math.round(p.tail * sr), total = n + tailN, scale = sr / 44100, pre = Math.round(p.predelay * sr / 1000);
+      const deF = vf(p, 'decay', ctx, n), daF = vf(p, 'damp', ctx, n), prF = vf(p, 'predelay', ctx, n), maxPre = prF.v ? Math.ceil(Math.max(p.predelay, g.HmpCurve.maxY(p.predelayCurve, 0)) * sr / 1000) + 2 : 0;
       const out = chs.map(() => new Float32Array(total)), damp = p.damp / 100, wet = p.mix / 100;
       for (let c = 0; c < chs.length; c++) {
         const spread = c * 23, mk = () => ({ combs: COMB.map(d => { const len = Math.max(8, Math.round((d + spread) * scale)); return { buf: new Float32Array(len), len, i: 0, st: 0, g: Math.pow(10, -3 * len / (sr * p.decay)) }; }),
           aps: ALLP.map(d => { const len = Math.max(4, Math.round((d + spread) * scale)); return { buf: new Float32Array(len), len, i: 0 }; }), dl: new Float32Array(pre + 1), dw: 0 });
         const S = ctx.carry ? (ctx.carry[c] ||= mk()) : mk(), combs = S.combs, aps = S.aps, x = chs[c], o = out[c], dl = S.dl; let dw = S.dw;
+        if (prF.v && !S.pd) S.pd = makeDelay(maxPre + 8); const pd = prF.v ? S.pd : null; // a pre-delay curve uses a fractional delay line
         for (let i = 0; i < total; i++) {
           const dry = i < n ? x[i] : 0;
-          dl[dw] = dry; const inp = dl[(dw + 1) % dl.length]; dw = (dw + 1) % dl.length;
+          let inp; if (pd) { pd.write(dry); inp = pd.read(Math.max(0, prF(i) * sr / 1000)); } else { dl[dw] = dry; inp = dl[(dw + 1) % dl.length]; dw = (dw + 1) % dl.length; }
+          if (deF.v && (!S.gset || ((i + ro) & 31) === 0)) { S.gset = true; for (const cb of combs) cb.g = Math.pow(10, -3 * cb.len / (sr * Math.max(0.05, deF(i)))); } // comb feedback follows the decay curve (refreshed every 32 samples)
+          const dm = daF.v ? daF(i) / 100 : damp;
           let s = 0;
-          for (const cb of combs) { const y = cb.buf[cb.i]; cb.st = y * (1 - damp) + cb.st * damp; cb.buf[cb.i] = inp * 0.125 + cb.st * cb.g; if (++cb.i === cb.len) cb.i = 0; s += y; }
+          for (const cb of combs) { const y = cb.buf[cb.i]; cb.st = y * (1 - dm) + cb.st * dm; cb.buf[cb.i] = inp * 0.125 + cb.st * cb.g; if (++cb.i === cb.len) cb.i = 0; s += y; }
           for (const ap of aps) { const b = ap.buf[ap.i]; ap.buf[ap.i] = s + b * 0.5; s = b - s * 0.5; if (++ap.i === ap.len) ap.i = 0; }
           const w = wetF ? wetF(i + ro) / 100 : wet;
           o[i] = dry * (1 - w) + s * w * 2.2;
@@ -573,15 +625,17 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
   function modDelayEffect(kind) {
     return async (chs, sr, p, ctx) => {
       const mix = p.mix / 100, n = chs[0].length, mixF = kind === 'vibrato' ? null : curveOf(p.mixCurve, ctx, n), depF = curveOf(p.depthCurve, ctx, n);
+      const rateF = vf(p, 'rate', ctx, n), delF = kind === 'vibrato' ? null : vf(p, 'delay', ctx, n), fbF = kind === 'flanger' ? vf(p, 'feedback', ctx, n) : null;
       for (let c = 0; c < chs.length; c++) {
         const base = kind === 'chorus' ? p.delay : kind === 'flanger' ? p.delay : p.depth + 1; // ms
-        const depth = p.depth, depMax = depF ? Math.max(depth, g.HmpCurve.maxY(p.depthCurve, 0)) : depth, maxD = Math.ceil((base + depMax + (kind === 'vibrato' ? depMax - depth : 0) + 2) * sr / 1000) + 8, dl = makeDelay(maxD), x = chs[c];
-        const ph = c * Math.PI / 2, fb = (p.feedback || 0) / 100, off = ctx.offset || 0, S = ctx.carry ? (ctx.carry[c] ||= { dl, last: 0 }) : { dl, last: 0 }; let last = S.last; const dl2 = S.dl;
+        const depth = p.depth, depMax = depF ? Math.max(depth, g.HmpCurve.maxY(p.depthCurve, 0)) : depth, baseMax = delF && delF.v ? Math.max(base, g.HmpCurve.maxY(p.delayCurve, 0)) : base;
+        const maxD = Math.ceil((baseMax + depMax + (kind === 'vibrato' ? depMax - depth : 0) + 2) * sr / 1000) + 8, dl = makeDelay(maxD), x = chs[c];
+        const ph = c * Math.PI / 2, fb = (p.feedback || 0) / 100, off = ctx.offset || 0, S = ctx.carry ? (ctx.carry[c] ||= { dl, last: 0 }) : { dl, last: 0 }; let last = S.last; const dl2 = S.dl, adv = rateF.v ? lfoAdvance(rateF, sr, S) : null;
         for (let i = 0; i < n; i++) {
-          const lfo = 0.5 + 0.5 * Math.sin(TAU * p.rate * (i + off) / sr + ph);
-          const dep = depF ? Math.max(0, depF(i + off)) : depth, bs = depF && kind === 'vibrato' ? dep + 1 : base, mx = mixF ? mixF(i + off) / 100 : mix;
+          const lfo = 0.5 + 0.5 * Math.sin((adv ? TAU * adv(i) : TAU * p.rate * (i + off) / sr) + ph);
+          const dep = depF ? Math.max(0, depF(i + off)) : depth, bs = depF && kind === 'vibrato' ? dep + 1 : delF && delF.v ? delF(i) : base, mx = mixF ? mixF(i + off) / 100 : mix, fbv = fbF && fbF.v ? fbF(i) / 100 : fb;
           const d = (bs - (kind === 'chorus' ? dep * 0.5 : 0) + dep * lfo) * sr / 1000;
-          dl2.write(x[i] + last * fb);
+          dl2.write(x[i] + last * fbv);
           const wet = dl2.read(Math.max(1, d)); last = wet;
           x[i] = kind === 'vibrato' ? wet : kind === 'chorus' ? x[i] * (1 - mx) + wet * mx : (x[i] + wet * mx) / (1 + mx);
           if ((i & 0xffff) === 0xffff) await ctx.tick(i / n);
@@ -591,60 +645,71 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
     };
   }
   add('chorus', 'Time effects', 'Chorus', 'Thicken the sound so it seems played by several voices.',
-    [P.num('rate', 'Speed (Hz)', 0.05, 10, 0.8, { unit: 'Hz', step: 0.05 }), P.num('depth', 'Depth (ms)', 0.5, 15, 4, { unit: 'ms' }), P.num('delay', 'Base delay (ms)', 5, 40, 20, { unit: 'ms' }), P.num('mix', 'Effect level (%)', 0, 100, 50, { unit: '%' }),
-     P.curve('mixCurve', 'Effect level (%) over time', { min: 0, max: 100, unit: '%', base: 'mix', noun: 'mix' }), P.curve('depthCurve', 'Depth (ms) over time', { min: 0.5, max: 15, unit: 'ms', base: 'depth', noun: 'depth' })],
+    CV([P.num('rate', 'Speed (Hz)', 0.05, 10, 0.8, { unit: 'Hz', step: 0.05 }), P.num('depth', 'Depth (ms)', 0.5, 15, 4, { unit: 'ms' }), P.num('delay', 'Base delay (ms)', 5, 40, 20, { unit: 'ms' }), P.num('mix', 'Effect level (%)', 0, 100, 50, { unit: '%' }),
+     P.curve('mixCurve', 'Effect level (%) over time', { min: 0, max: 100, unit: '%', base: 'mix', noun: 'mix' }), P.curve('depthCurve', 'Depth (ms) over time', { min: 0.5, max: 15, unit: 'ms', base: 'depth', noun: 'depth' })], ['rate', 'delay']),
     modDelayEffect('chorus'));
   add('flanger', 'Time effects', 'Flanger', 'A sweeping, jet-plane whoosh.',
-    [P.num('rate', 'Speed (Hz)', 0.05, 10, 0.3, { unit: 'Hz', step: 0.05 }), P.num('depth', 'Depth (ms)', 0.2, 8, 3, { unit: 'ms' }), P.num('delay', 'Base delay (ms)', 0.1, 10, 1, { unit: 'ms', step: 0.1 }),
+    CV([P.num('rate', 'Speed (Hz)', 0.05, 10, 0.3, { unit: 'Hz', step: 0.05 }), P.num('depth', 'Depth (ms)', 0.2, 8, 3, { unit: 'ms' }), P.num('delay', 'Base delay (ms)', 0.1, 10, 1, { unit: 'ms', step: 0.1 }),
      P.num('feedback', 'Resonance (%)', 0, 90, 40, { unit: '%' }), P.num('mix', 'Effect level (%)', 0, 100, 50, { unit: '%' }),
-     P.curve('mixCurve', 'Effect level (%) over time', { min: 0, max: 100, unit: '%', base: 'mix', noun: 'mix' }), P.curve('depthCurve', 'Depth (ms) over time', { min: 0.2, max: 8, unit: 'ms', base: 'depth', noun: 'depth' })],
+     P.curve('mixCurve', 'Effect level (%) over time', { min: 0, max: 100, unit: '%', base: 'mix', noun: 'mix' }), P.curve('depthCurve', 'Depth (ms) over time', { min: 0.2, max: 8, unit: 'ms', base: 'depth', noun: 'depth' })], ['rate', 'delay', 'feedback']),
     modDelayEffect('flanger'));
   add('vibrato', 'Time effects', 'Vibrato', 'Make the pitch wobble up and down, like a singer or a violin.',
-    [P.num('rate', 'Speed (Hz)', 0.5, 15, 5.5, { unit: 'Hz', step: 0.1 }), P.num('depth', 'Depth (ms)', 0.1, 6, 1.5, { unit: 'ms', step: 0.1 }), P.num('mix', 'Effect level (%)', 100, 100, 100, { unit: '%' }),
-     P.curve('depthCurve', 'Depth (ms) over time', { min: 0.1, max: 6, unit: 'ms', base: 'depth', noun: 'depth' })],
+    CV([P.num('rate', 'Speed (Hz)', 0.5, 15, 5.5, { unit: 'Hz', step: 0.1 }), P.num('depth', 'Depth (ms)', 0.1, 6, 1.5, { unit: 'ms', step: 0.1 }), P.num('mix', 'Effect level (%)', 100, 100, 100, { unit: '%' }),
+     P.curve('depthCurve', 'Depth (ms) over time', { min: 0.1, max: 6, unit: 'ms', base: 'depth', noun: 'depth' })], ['rate']),
     modDelayEffect('vibrato'));
   add('tremolo', 'Time effects', 'Tremolo', 'Make the volume pulse up and down.',
-    [P.num('rate', 'Speed (Hz)', 0.1, 30, 5, { unit: 'Hz', step: 0.1 }), P.num('depth', 'Depth (%)', 0, 100, 60, { unit: '%' }),
-     P.curve('depthCurve', 'Depth (%) over time', { min: 0, max: 100, unit: '%', base: 'depth', noun: 'depth' })],
-    async (chs, sr, p, ctx) => { const d = p.depth / 100, df = curveOf(p.depthCurve, ctx, chs[0].length); await eachSlice(chs, ctx, (a, b) => { const o = ctx.offset || 0; if (df) { for (let i = a; i < b; i++) { const k = 1 - (df(i + o) / 100) * 0.5 * (1 - Math.cos(TAU * p.rate * (i + o) / sr)); for (const x of chs) x[i] *= k; } return; } for (const x of chs) for (let i = a; i < b; i++) x[i] *= 1 - d * 0.5 * (1 - Math.cos(TAU * p.rate * (i + o) / sr)); }); });
+    CV([P.num('rate', 'Speed (Hz)', 0.1, 30, 5, { unit: 'Hz', step: 0.1 }), P.num('depth', 'Depth (%)', 0, 100, 60, { unit: '%' }),
+     P.curve('depthCurve', 'Depth (%) over time', { min: 0, max: 100, unit: '%', base: 'depth', noun: 'depth' })], ['rate']),
+    async (chs, sr, p, ctx) => {
+      const d = p.depth / 100, df = curveOf(p.depthCurve, ctx, chs[0].length), rf = vf(p, 'rate', ctx, chs[0].length), S = ctx.carry ? (ctx.carry.trem ||= {}) : {}, adv = rf.v ? lfoAdvance(rf, sr, S) : null;
+      await eachSlice(chs, ctx, (a, b) => { const o = ctx.offset || 0;
+        if (df || adv) { for (let i = a; i < b; i++) { const dd = df ? df(i + o) / 100 : d, k = 1 - dd * 0.5 * (1 - Math.cos(adv ? TAU * adv(i) : TAU * p.rate * (i + o) / sr)); for (const x of chs) x[i] *= k; } return; }
+        for (const x of chs) for (let i = a; i < b; i++) x[i] *= 1 - d * 0.5 * (1 - Math.cos(TAU * p.rate * (i + o) / sr)); });
+    });
   add('phaser', 'Time effects', 'Phaser', 'A swirling, watery sweep.',
-    [P.num('rate', 'Speed (Hz)', 0.05, 10, 0.5, { unit: 'Hz', step: 0.05 }), P.num('stages', 'Stages', 2, 12, 6, { step: 2 }), P.num('minf', 'Lowest sweep (Hz)', 100, 2000, 300, { unit: 'Hz', step: 10 }), P.num('maxf', 'Highest sweep (Hz)', 500, 8000, 3000, { unit: 'Hz', step: 10 }),
-     P.num('feedback', 'Resonance (%)', 0, 90, 50, { unit: '%' }), P.num('mix', 'Effect level (%)', 0, 100, 50, { unit: '%' })],
+    CV([P.num('rate', 'Speed (Hz)', 0.05, 10, 0.5, { unit: 'Hz', step: 0.05 }), P.num('stages', 'Stages', 2, 12, 6, { step: 2 }), P.num('minf', 'Lowest sweep (Hz)', 100, 2000, 300, { unit: 'Hz', step: 10 }), P.num('maxf', 'Highest sweep (Hz)', 500, 8000, 3000, { unit: 'Hz', step: 10 }),
+     P.num('feedback', 'Resonance (%)', 0, 90, 50, { unit: '%' }), P.num('mix', 'Effect level (%)', 0, 100, 50, { unit: '%' })], ['rate', 'minf', 'maxf', 'feedback', 'mix']),
     async (chs, sr, p, ctx) => {
       const n = chs[0].length, st = Math.round(p.stages), mix = p.mix / 100, fb = p.feedback / 100, lo = Math.log(p.minf), hi = Math.log(Math.max(p.maxf, p.minf + 1));
+      const rateF = vf(p, 'rate', ctx, n), loF = vf(p, 'minf', ctx, n), hiF = vf(p, 'maxf', ctx, n), fbF = vf(p, 'feedback', ctx, n), mxF = vf(p, 'mix', ctx, n);
       for (let c = 0; c < chs.length; c++) {
-        const x = chs[c], off = ctx.offset || 0, S = ctx.carry ? (ctx.carry[c] ||= { zs: new Float64Array(st), last: 0 }) : { zs: new Float64Array(st), last: 0 }, zs = S.zs; let last = S.last;
+        const x = chs[c], off = ctx.offset || 0, S = ctx.carry ? (ctx.carry[c] ||= { zs: new Float64Array(st), last: 0 }) : { zs: new Float64Array(st), last: 0 }, zs = S.zs; let last = S.last; const adv = rateF.v ? lfoAdvance(rateF, sr, S) : null;
         for (let i = 0; i < n; i++) {
-          const f = Math.exp(lo + (hi - lo) * (0.5 + 0.5 * Math.sin(TAU * p.rate * (i + off) / sr + c * 1.0))), tn = Math.tan(Math.PI * Math.min(f, sr * 0.45) / sr), a = (tn - 1) / (tn + 1);
-          let v = x[i] + last * fb;
+          const mnf = loF(i), l0 = loF.v ? Math.log(mnf) : lo, h0 = loF.v || hiF.v ? Math.log(Math.max(hiF(i), mnf + 1)) : hi, fbv = fbF.v ? fbF(i) / 100 : fb, mxv = mxF.v ? mxF(i) / 100 : mix;
+          const f = Math.exp(l0 + (h0 - l0) * (0.5 + 0.5 * Math.sin((adv ? TAU * adv(i) : TAU * p.rate * (i + off) / sr) + c * 1.0))), tn = Math.tan(Math.PI * Math.min(f, sr * 0.45) / sr), a = (tn - 1) / (tn + 1);
+          let v = x[i] + last * fbv;
           for (let s = 0; s < st; s++) { const y = a * v + zs[s]; zs[s] = v - a * y; v = y; }
-          last = v; x[i] = x[i] * (1 - mix * 0.5) + v * mix * 0.5;
+          last = v; x[i] = x[i] * (1 - mxv * 0.5) + v * mxv * 0.5;
           if ((i & 0xffff) === 0xffff) await ctx.tick(i / n);
         }
         S.last = last;
       }
     });
   add('wah', 'Time effects', 'Wah-wah', 'A "wow-wow" tone sweep, like a guitar wah pedal.',
-    [P.num('rate', 'Speed (Hz)', 0.1, 10, 1.5, { unit: 'Hz', step: 0.1 }), P.num('minf', 'Lowest (Hz)', 200, 1500, 400, { unit: 'Hz', step: 10 }), P.num('maxf', 'Highest (Hz)', 800, 5000, 2200, { unit: 'Hz', step: 10 }), P.num('q', 'Sharpness (Q)', 0.5, 10, 3, { step: 0.1 }), P.num('mix', 'Effect level (%)', 0, 100, 80, { unit: '%' })],
+    CV([P.num('rate', 'Speed (Hz)', 0.1, 10, 1.5, { unit: 'Hz', step: 0.1 }), P.num('minf', 'Lowest (Hz)', 200, 1500, 400, { unit: 'Hz', step: 10 }), P.num('maxf', 'Highest (Hz)', 800, 5000, 2200, { unit: 'Hz', step: 10 }), P.num('q', 'Sharpness (Q)', 0.5, 10, 3, { step: 0.1 }), P.num('mix', 'Effect level (%)', 0, 100, 80, { unit: '%' })], ['rate', 'minf', 'maxf', 'q', 'mix']),
     async (chs, sr, p, ctx) => {
       const n = chs[0].length, q = 1 / p.q, mix = p.mix / 100, lo = Math.log(p.minf), hi = Math.log(Math.max(p.maxf, p.minf + 1));
+      const rateF = vf(p, 'rate', ctx, n), loF = vf(p, 'minf', ctx, n), hiF = vf(p, 'maxf', ctx, n), qF = vf(p, 'q', ctx, n), mxF = vf(p, 'mix', ctx, n);
       for (let c = 0; c < chs.length; c++) {
-        const x = chs[c], off = ctx.offset || 0, S = ctx.carry ? (ctx.carry[c] ||= { lowS: 0, bandS: 0 }) : { lowS: 0, bandS: 0 }; let lowS = S.lowS, bandS = S.bandS;
+        const x = chs[c], off = ctx.offset || 0, S = ctx.carry ? (ctx.carry[c] ||= { lowS: 0, bandS: 0 }) : { lowS: 0, bandS: 0 }; let lowS = S.lowS, bandS = S.bandS; const adv = rateF.v ? lfoAdvance(rateF, sr, S) : null;
         for (let i = 0; i < n; i++) {
-          const f = Math.exp(lo + (hi - lo) * (0.5 + 0.5 * Math.sin(TAU * p.rate * (i + off) / sr))), F = 2 * Math.sin(Math.PI * f / sr);
-          const hp = x[i] - lowS - q * bandS; bandS += F * hp; lowS += F * bandS;
-          x[i] = x[i] * (1 - mix) + bandS * mix * 1.5;
+          const mnf = loF(i), l0 = loF.v ? Math.log(mnf) : lo, h0 = loF.v || hiF.v ? Math.log(Math.max(hiF(i), mnf + 1)) : hi, qv = qF.v ? 1 / qF(i) : q, mxv = mxF.v ? mxF(i) / 100 : mix;
+          const f = Math.exp(l0 + (h0 - l0) * (0.5 + 0.5 * Math.sin(adv ? TAU * adv(i) : TAU * p.rate * (i + off) / sr))), F = 2 * Math.sin(Math.PI * f / sr);
+          const hp = x[i] - lowS - qv * bandS; bandS += F * hp; lowS += F * bandS;
+          x[i] = x[i] * (1 - mxv) + bandS * mxv * 1.5;
           if ((i & 0xffff) === 0xffff) await ctx.tick(i / n);
         }
         S.lowS = lowS; S.bandS = bandS;
       }
     });
   add('distortion', 'Time effects', 'Distortion / overdrive', 'Add grit and crunch. Soft = warm tube-like, Hard = fuzzy, Crush = lo-fi digital.',
-    [P.sel('shape', 'Style', [['soft', 'Soft (warm)'], ['hard', 'Hard clip'], ['fold', 'Wave fold'], ['crush', 'Bit crush']], 'soft'), P.num('drive', 'Drive (dB)', 0, 40, 12, { unit: 'dB' }),
-     P.num('bits', 'Crush: bits', 2, 16, 8, { step: 1 }), P.num('level', 'Output level (dB)', -30, 6, -6, { unit: 'dB' }), P.num('mix', 'Effect level (%)', 0, 100, 100, { unit: '%' })],
+    CV([P.sel('shape', 'Style', [['soft', 'Soft (warm)'], ['hard', 'Hard clip'], ['fold', 'Wave fold'], ['crush', 'Bit crush']], 'soft'), P.num('drive', 'Drive (dB)', 0, 40, 12, { unit: 'dB' }),
+     P.num('bits', 'Crush: bits', 2, 16, 8, { step: 1 }), P.num('level', 'Output level (dB)', -30, 6, -6, { unit: 'dB' }), P.num('mix', 'Effect level (%)', 0, 100, 100, { unit: '%' })], ['drive', 'bits', 'level', 'mix']),
     async (chs, sr, p, ctx) => {
-      const k = dbToLin(p.drive), lv = dbToLin(p.level), mix = p.mix / 100, steps = Math.pow(2, p.bits - 1), norm = Math.tanh(k);
+      const k0 = dbToLin(p.drive), lv0 = dbToLin(p.level), mix0 = p.mix / 100, steps0 = Math.pow(2, p.bits - 1), norm0 = Math.tanh(k0), n = chs[0].length;
+      const drF = vf(p, 'drive', ctx, n), lvF = vf(p, 'level', ctx, n), mxF = vf(p, 'mix', ctx, n), btF = vf(p, 'bits', ctx, n);
       await eachSlice(chs, ctx, (a, b) => { for (const x of chs) for (let i = a; i < b; i++) {
+        const k = drF.v ? dbToLin(drF(i)) : k0, norm = drF.v ? Math.tanh(k) : norm0, lv = lvF.v ? dbToLin(lvF(i)) : lv0, mix = mxF.v ? mxF(i) / 100 : mix0, steps = btF.v ? Math.pow(2, Math.round(btF(i)) - 1) : steps0;
         const v = x[i] * k; let y;
         if (p.shape === 'soft') y = Math.tanh(v) / (norm || 1);
         else if (p.shape === 'hard') y = clamp(v, -1, 1);
@@ -653,6 +718,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
         x[i] = (x[i] * (1 - mix) + y * mix) * lv;
       } });
     });
+
 
   // ---------------------------------------------------------------- LENGTH-CHANGING EDITS
   add('silence', 'Edit', 'Silence', 'Replace the selection with silence (the length stays the same).', [],
@@ -693,16 +759,19 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
 
   // ---------------------------------------------------------------- REPAIR
   add('duck', 'Dynamics', 'Ducking (lower the music when the voice is loud)', 'Lower the volume by a set amount while the trigger sound in the same file is louder than the trigger level, then bring it back smoothly. For a voice on the left and music on the right, trigger on "Left" and lower "The other channels". With "All channels" everything is lowered while the sound is loud.',
-    [P.sel('trigger', 'Trigger sound', [['mix', 'All channels'], ['left', 'Left channel'], ['right', 'Right channel']], 'mix'), P.sel('target', 'Lower', [['all', 'All channels'], ['others', 'The other channels (not the trigger)']], 'all'),
+    CV([P.sel('trigger', 'Trigger sound', [['mix', 'All channels'], ['left', 'Left channel'], ['right', 'Right channel']], 'mix'), P.sel('target', 'Lower', [['all', 'All channels'], ['others', 'The other channels (not the trigger)']], 'all'),
      P.num('threshold', 'Trigger level (dB)', -80, 0, -30, { unit: 'dB' }), P.num('amount', 'Lower by (dB)', 0, 60, 12, { unit: 'dB' }),
-     P.num('attack', 'Lower within (ms)', 1, 1000, 30, { unit: 'ms' }), P.num('hold', 'Keep lowered for at least (ms)', 0, 3000, 400, { unit: 'ms' }), P.num('release', 'Come back within (ms)', 10, 5000, 600, { unit: 'ms' })],
+     P.num('attack', 'Lower within (ms)', 1, 1000, 30, { unit: 'ms' }), P.num('hold', 'Keep lowered for at least (ms)', 0, 3000, 400, { unit: 'ms' }), P.num('release', 'Come back within (ms)', 10, 5000, 600, { unit: 'ms' })], ['threshold', 'amount', 'attack', 'hold', 'release']),
     async (chs, sr, p, ctx) => {
       const n = chs[0].length, nc = chs.length, S = ctx.carry ? (ctx.carry.duck ||= { env: 0, g: 0, hold: 0, gain: 1 }) : { env: 0, g: 0, hold: 0, gain: 1 };
-      const thr = dbToLin(p.threshold), aC = 1 - Math.exp(-1 / (Math.max(1, p.attack) * 0.001 * sr)), rC = 1 - Math.exp(-1 / (Math.max(1, p.release) * 0.001 * sr)), dec = Math.exp(-1 / (0.005 * sr)), holdN = Math.round(p.hold * sr / 1000), amt = -p.amount;
+      const thF = vf(p, 'threshold', ctx, n), amF = vf(p, 'amount', ctx, n), atF = vf(p, 'attack', ctx, n), hoF = vf(p, 'hold', ctx, n), reF = vf(p, 'release', ctx, n);
+      let thr = dbToLin(p.threshold), aC = 1 - Math.exp(-1 / (Math.max(1, p.attack) * 0.001 * sr)), rC = 1 - Math.exp(-1 / (Math.max(1, p.release) * 0.001 * sr)), dec = Math.exp(-1 / (0.005 * sr)), holdN = Math.round(p.hold * sr / 1000), amt = -p.amount;
       const trig = p.trigger === 'left' ? [0] : p.trigger === 'right' ? [nc - 1] : chs.map((_, c) => c), tset = new Set(trig);
       const tgt = p.target === 'others' && p.trigger !== 'mix' && nc > 1 ? chs.map((_, c) => c).filter(c => !tset.has(c)) : chs.map((_, c) => c);
       let { env, g, hold, gain } = S;
       for (let i = 0; i < n; i++) {
+        if (thF.v) thr = dbToLin(thF(i)); if (amF.v) amt = -amF(i); if (hoF.v) holdN = Math.round(hoF(i) * sr / 1000);
+        if (atF.v) aC = 1 - Math.exp(-1 / (Math.max(1, atF(i)) * 0.001 * sr)); if (reF.v) rC = 1 - Math.exp(-1 / (Math.max(1, reF(i)) * 0.001 * sr));
         let lv = 0; for (let k = 0; k < trig.length; k++) { const v = chs[trig[k]][i], av = v < 0 ? -v : v; if (av > lv) lv = av; }
         env = lv > env ? lv : env * dec;
         if (env > thr) hold = holdN; else if (hold > 0) hold--;
@@ -714,9 +783,9 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       S.env = env; S.g = g; S.hold = hold; S.gain = gain;
     });
   add('declick', 'Repair', 'Remove clicks and pops', 'Find short sharp crackles (vinyl pops, mouth clicks, digital glitches) and smooth them over.',
-    [P.num('sens', 'Sensitivity (1 gentle … 10 aggressive)', 1, 10, 6, { step: 0.5 }), P.num('maxlen', 'Longest click to fix (samples)', 2, 200, 40, { unit: '', step: 1 })],
+    CV([P.num('sens', 'Sensitivity (1 gentle … 10 aggressive)', 1, 10, 6, { step: 0.5 }), P.num('maxlen', 'Longest click to fix (samples)', 2, 200, 40, { unit: '', step: 1 })], ['sens', 'maxlen']),
     async (chs, sr, p, ctx) => {
-      const thr = 14 - p.sens, win = Math.max(256, Math.round(sr / 40)); let count = 0;
+      const thr = 14 - p.sens, win = Math.max(256, Math.round(sr / 40)), seF = vf(p, 'sens', ctx, chs[0].length), mlF = vf(p, 'maxlen', ctx, chs[0].length); let count = 0;
       for (const x of chs) {
         const n = x.length, r = new Float32Array(n);
         for (let i = 2; i < n; i++) r[i] = x[i] - 2 * x[i - 1] + x[i - 2];
@@ -725,14 +794,14 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
         const flagged = new Uint8Array(n);
         for (let i = 2; i < n; i++) {
           const lo = Math.max(0, i - win), hi = Math.min(n, i + win), mean = (pre[hi] - pre[lo]) / (hi - lo);
-          if (Math.abs(r[i]) > thr * Math.max(mean, 1e-4)) { flagged[i] = 1; flagged[i - 1] = 1; flagged[i - 2] = 1; }
+          if (Math.abs(r[i]) > (seF.v ? 14 - seF(i) : thr) * Math.max(mean, 1e-4)) { flagged[i] = 1; flagged[i - 1] = 1; flagged[i - 2] = 1; }
         }
         let i = 0;
         while (i < n) {
           if (!flagged[i]) { i++; continue; }
           let j = i; while (j < n && flagged[j]) j++;
           const a = Math.max(0, i - 1), b = Math.min(n, j + 1);
-          if (b - a <= p.maxlen && a > 0 && b < n) { repairRun(x, a, b); count++; }
+          if (b - a <= (mlF.v ? mlF(a) : p.maxlen) && a > 0 && b < n) { repairRun(x, a, b); count++; }
           i = j + 1;
           if ((i & 0x3ffff) === 0) await ctx.tick(i / n);
         }
@@ -740,15 +809,15 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       ctx.repaired = count;
     });
   add('declip', 'Repair', 'Repair clipped peaks', 'Rebuild the flattened tops of waveforms that were recorded too loud.',
-    [P.num('level', 'Clipping level (% of the highest peak)', 80, 100, 99, { unit: '%', step: 0.5 }), P.num('reduce', 'Lower the result by (dB)', 0, 12, 3, { unit: 'dB' })],
+    CV([P.num('level', 'Clipping level (% of the highest peak)', 80, 100, 99, { unit: '%', step: 0.5 }), P.num('reduce', 'Lower the result by (dB)', 0, 12, 3, { unit: 'dB' })], ['level', 'reduce']),
     async (chs, sr, p, ctx) => {
       const peak = peakOf(chs); if (peak <= 0) return;
-      const lim = peak * p.level / 100, k = dbToLin(-p.reduce); let count = 0;
+      const lim = peak * p.level / 100, k = dbToLin(-p.reduce), lvF = vf(p, 'level', ctx, chs[0].length), rdF = vf(p, 'reduce', ctx, chs[0].length), limAt = i => lvF.v ? peak * lvF(i) / 100 : lim; let count = 0;
       for (const x of chs) {
         const n = x.length; let i = 0;
         while (i < n) {
-          if (Math.abs(x[i]) < lim) { i++; continue; }
-          const sgn = Math.sign(x[i]); let j = i; while (j < n && Math.abs(x[j]) >= lim && Math.sign(x[j]) === sgn) j++;
+          if (Math.abs(x[i]) < limAt(i)) { i++; continue; }
+          const sgn = Math.sign(x[i]); let j = i; while (j < n && Math.abs(x[j]) >= limAt(j) && Math.sign(x[j]) === sgn) j++;
           if (j - i >= 2 && j - i < sr / 200 && i > 1 && j < n - 1) {
             // cubic through two samples on each side, using slopes, then enforce at least the clip level
             const a = i - 1, b = j, y0 = x[a - 1], y1 = x[a], y2 = x[b], y3 = x[Math.min(n - 1, b + 1)], span = b - a;
@@ -762,22 +831,24 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
           }
           i = j + 1;
         }
-        for (let q = 0; q < n; q++) x[q] *= k;
+        for (let q = 0; q < n; q++) x[q] *= rdF.v ? dbToLin(-rdF(q)) : k;
       }
       ctx.repaired = count;
     });
   add('noiseReduce', 'Repair', 'Noise reduction', 'Remove steady background noise (hiss, fans, hum). First select a quiet part that contains only the noise and press "Learn noise", then select the sound and apply.',
-    [P.num('reduction', 'Noise reduction (dB)', 3, 60, 18, { unit: 'dB' }), P.num('sens', 'Sensitivity (0 gentle … 10 strong)', 0, 10, 5, { step: 0.5 }), P.num('smooth', 'Smoothing (%)', 0, 100, 50, { unit: '%' }), P.bool('residue', 'Listen to what is removed', false)],
+    CV([P.num('reduction', 'Noise reduction (dB)', 3, 60, 18, { unit: 'dB' }), P.num('sens', 'Sensitivity (0 gentle … 10 strong)', 0, 10, 5, { step: 0.5 }), P.num('smooth', 'Smoothing (%)', 0, 100, 50, { unit: '%' }), P.bool('residue', 'Listen to what is removed', false)], ['reduction', 'sens', 'smooth']),
     async (chs, sr, p, ctx) => {
       if (!ctx.profile) throw new Error('First select a section with only background noise and press "Learn noise".');
       const size = fftSizeFor(sr), nb = size / 2 + 1, floorG = dbToLin(-p.reduction), alpha = 1 + p.sens * 0.35, relG = Math.exp(-1 / ((sr * 0.06) / (size / 4)));
+      const rdF = vf(p, 'reduction', ctx, chs[0].length), seF = vf(p, 'sens', ctx, chs[0].length), smF = vf(p, 'smooth', ctx, chs[0].length);
       for (let c = 0; c < chs.length; c++) {
         const prof = ctx.profile.mags[Math.min(c, ctx.profile.mags.length - 1)], x = chs[c], orig = p.residue ? x.slice() : null;
         if (ctx.profile.size !== size) throw new Error('The noise sample was taken at a different sample rate. Learn the noise again.');
         const gPrev = new Float64Array(nb).fill(1), g = new Float64Array(nb);
-        const out = await stftProcess(x, size, (re, im) => {
-          for (let k = 0; k < nb; k++) { const m = Math.hypot(re[k], im[k]) + 1e-20; g[k] = Math.max(floorG, 1 - alpha * prof[k] / m); }
-          const s = p.smooth / 100;
+        const out = await stftProcess(x, size, (re, im, fr) => {
+          const ci = Math.max(0, -(size - size / 4) + fr * (size / 4) + size / 2), fl = rdF.v ? dbToLin(-rdF(ci)) : floorG, al = seF.v ? 1 + seF(ci) * 0.35 : alpha; // curve values at the centre of this frame
+          for (let k = 0; k < nb; k++) { const m = Math.hypot(re[k], im[k]) + 1e-20; g[k] = Math.max(fl, 1 - al * prof[k] / m); }
+          const s = (smF.v ? smF(ci) : p.smooth) / 100;
           for (let k = 0; k < nb; k++) {
             let v = g[k]; if (s > 0 && k > 0 && k < nb - 1) v = g[k] * (1 - s * 0.5) + (g[k - 1] + g[k + 1]) * 0.25 * s;
             v = Math.max(v, gPrev[k] * (s > 0 ? relG : 0)); gPrev[k] = v; g[k] = v;
@@ -822,26 +893,63 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
     });
 
   // ---------------------------------------------------------------- SPEED / PITCH (existing HMPMediaStretch, public API only)
-  function stretchRun(chs, sr, speed, semitones, ctx) {
+  // Time-varying speed / pitch. warpPlan returns null when no curve is drawn (the fixed setting is used, exactly as before); otherwise an object that maps OUTPUT
+  // samples to the source: pos(o) = source sample (fractional) read for output sample o, speed(o) = source samples per output sample there, ratio(o) = pitch ratio,
+  // frames = output length. The speed curve is a function of the position along the ORIGINAL selection (x = 0..1), so the output length is the integral of 1 / speed.
+  // The table has one entry per WSTEP source samples, so memory stays tiny for long sounds.
+  const WSTEP = 1024, WMAX = 65536;
+  function warpPlan(kind, p, N) {
+    const C = g.HmpCurve; if (C && EFFECTS[kind]) p = clampParams(EFFECTS[kind].params, p); // same range limits as the effect itself (speed / tempo 25-400 %)
+    const ST = Math.max(WSTEP, Math.ceil(N / WMAX)), has = a => Array.isArray(a) && a.length > 0, pitch = kind === 'pitch';
+    if (!C || !(pitch ? has(p.semitonesCurve) || has(p.centsCurve) : has(p.percentCurve))) return null;
+    const den = Math.max(1, N - 1), ev = a => has(a) ? C.evaluator(a) : null, spF = pitch ? null : ev(p.percentCurve), semF = pitch ? ev(p.semitonesCurve) : null, cenF = pitch ? ev(p.centsCurve) : null;
+    const M = pitch ? 0 : Math.ceil(N / ST), cum = pitch ? null : new Float64Array(M + 1);
+    if (cum) for (let k = 0; k < M; k++) { const a = k * ST, b = Math.min(N, a + ST); cum[k + 1] = cum[k] + (b - a) / Math.max(0.01, spF((a + b) / 2 / den) / 100); }
+    const frames = cum ? Math.max(1, Math.round(cum[M])) : N; let k = 0;
+    const seg = o => { if (!(cum[k] <= o && o < cum[k + 1])) { let lo = 0, hi = M - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (cum[m] <= o) lo = m; else hi = m - 1; } k = lo; } return k; };
+    const speed = o => { if (!cum) return 1; const s = seg(Math.max(0, Math.min(o, cum[M] - 1e-9))); return (Math.min(N, (s + 1) * ST) - s * ST) / Math.max(1e-9, cum[s + 1] - cum[s]); };
+    const pos = o => { if (!cum) return o; if (o <= 0) return 0; if (o >= cum[M]) return N; const s = seg(o); return s * ST + (o - cum[s]) * speed(o); };
+    const semis = s => (semF ? semF(s / den) : p.semitones) + (cenF ? cenF(s / den) : p.cents) / 100, ratio = pitch ? o => Math.pow(2, semis(pos(o)) / 12) : () => 1;
+    const maxSemi = pitch ? (has(p.semitonesCurve) ? C.maxY(p.semitonesCurve, -Infinity) : p.semitones) + (has(p.centsCurve) ? C.maxY(p.centsCurve, -Infinity) : p.cents) / 100 : 0;
+    // the stretch engine's `timing` for output samples o0 .. o0 + n, reading a source window that starts at sample wlo
+    return { frames, tableSize: cum ? cum.length : 0, pos, speed, ratio, maxRatio: Math.pow(2, maxSemi / 12), timing: (o0, wlo, n) => ({ frames: n, pitch: c => ratio(o0 + c), position: c => pos(o0 + c) - wlo }) };
+  }
+  function stretchRun(chs, sr, speed, semitones, ctx, plan) {
     const S = g.HMPMediaStretch; if (!S) throw new Error('The time-stretch engine is not loaded.');
     return (async () => {
-      const st = new S(chs, sr, 0, speed, semitones), total = st.total, out = chs.map(() => new Float32Array(total)); let done = 0;
+      const st = plan ? new S(chs, sr, 0, 1, 0, plan.timing(0, 0, plan.frames)) : new S(chs, sr, 0, speed, semitones), total = st.total, out = chs.map(() => new Float32Array(total)); let done = 0;
       while (done < total) { const cnt = Math.min(1 << 14, total - done), blk = st.read(cnt); for (let c = 0; c < out.length; c++) out[c].set(blk[c], done); done += cnt; await ctx.tick(done / total); }
       return out;
     })();
   }
   add('pitch', 'Pitch & speed', 'Change pitch (keep length)', 'Make the sound higher or lower without changing how long it lasts. 12 semitones = one octave.',
-    [P.num('semitones', 'Semitones', -24, 24, 2, { step: 0.01 }), P.num('cents', 'Fine tune (cents)', -100, 100, 0, { step: 1 })],
-    async (chs, sr, p, ctx) => stretchRun(chs, sr, 1, p.semitones + p.cents / 100, ctx));
+    CV([P.num('semitones', 'Semitones', -24, 24, 2, { step: 0.01 }), P.num('cents', 'Fine tune (cents)', -100, 100, 0, { step: 1 })], ['semitones', 'cents']),
+    async (chs, sr, p, ctx) => stretchRun(chs, sr, 1, p.semitones + p.cents / 100, ctx, warpPlan('pitch', p, chs[0].length)));
   add('tempo', 'Pitch & speed', 'Change tempo (keep pitch)', 'Make the sound faster or slower without changing its pitch.',
-    [P.num('percent', 'Speed (%)', 25, 400, 125, { unit: '%', step: 1 })],
-    async (chs, sr, p, ctx) => stretchRun(chs, sr, p.percent / 100, 0, ctx));
+    CV([P.num('percent', 'Speed (%)', 25, 400, 125, { unit: '%', step: 1 })], ['percent'], { percent: { label: 'Speed (%) over time (along the original selection)' } }),
+    async (chs, sr, p, ctx) => stretchRun(chs, sr, p.percent / 100, 0, ctx, warpPlan('tempo', p, chs[0].length)));
   add('speed', 'Pitch & speed', 'Change speed (pitch follows, like tape)', 'Play faster or slower: pitch rises and falls with the speed, like a record or tape.',
-    [P.num('percent', 'Speed (%)', 25, 400, 150, { unit: '%', step: 1 })],
-    async (chs, sr, p, ctx) => { const s = p.percent / 100; return resampleChannelsKeepRate(chs, s, ctx); });
+    CV([P.num('percent', 'Speed (%)', 25, 400, 150, { unit: '%', step: 1 })], ['percent'], { percent: { label: 'Speed (%) over time (along the original selection)' } }),
+    async (chs, sr, p, ctx) => { const plan = warpPlan('speed', p, chs[0].length); if (plan) return resampleWarp(chs, plan, ctx); const s = p.percent / 100; return resampleChannelsKeepRate(chs, s, ctx); });
   async function resampleChannelsKeepRate(chs, s, ctx) { // read at speed s: resample so that duration/s with same rate label
     const from = 1000000, to = Math.round(1000000 / s); const out = [];
     for (const x of chs) { out.push(resampleChannel(x, from, to, 'fast')); await ctx.tick(0.5); }
+    return out;
+  }
+  // Variable-rate resampling (tape): output sample o is the source interpolated at plan.pos(o) with the same Kaiser-sinc kernel as resampleChannel ('fast'),
+  // its cutoff lowered where the source is read faster than it was recorded (no aliasing).
+  async function resampleWarp(chs, plan, ctx) {
+    const zc = 8, { table, PER } = sincTable(1, zc, 6), out = [];
+    for (let c = 0; c < chs.length; c++) {
+      const x = chs[c], n = x.length, o = new Float32Array(plan.frames);
+      for (let k = 0; k < plan.frames; k++) {
+        const pc = plan.pos(k), fc = Math.min(1, 1 / Math.max(1e-3, plan.speed(k))) * 0.985, H = Math.ceil(zc / fc), ci = Math.floor(pc); let acc = 0;
+        for (let i = ci - H + 1; i <= ci + H; i++) { if (i < 0 || i >= n) continue; const d = Math.abs(i - pc) * fc * PER, kk = d | 0; if (kk + 1 >= table.length) continue; const f = d - kk; acc += x[i] * fc * (table[kk] * (1 - f) + table[kk + 1] * f); }
+        o[k] = acc;
+        if ((k & 0xffff) === 0xffff) await ctx.tick((c + k / plan.frames) / chs.length);
+      }
+      out.push(o);
+    }
     return out;
   }
   add('resample', 'Format', 'Change sample rate', 'Convert the audio to a different sample rate (for example 48000 to 44100 Hz) with high-quality filtering.',
@@ -854,17 +962,21 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
 
   // ---------------------------------------------------------------- MULTIBAND COMPRESSOR
   // Linkwitz-Riley 4th-order crossovers (flat when the bands are added back), one compressor per band (levels linked across channels).
+  // thr / ratio / knee / attMs / relMs / mk (linear makeup gain) are numbers, or functions f(i) of the sample index (a curve, see vf).
   function compressSync(chs, sr, thr, ratio, knee, attMs, relMs, mk) {
-    const [ac, rc] = followerCoefs(sr, attMs, relMs), n = chs[0].length, Wd = Math.max(1, Math.round(sr * 0.01)), cap = Wd + 1, dqi = new Int32Array(cap), dqv = new Float32Array(cap);
+    const F = v => typeof v === 'function' ? v : null, tF = F(thr), rF = F(ratio), kF = F(knee), aF = F(attMs), lF = F(relMs), mF = F(mk);
+    let [ac, rc] = followerCoefs(sr, aF ? aF(0) : attMs, lF ? lF(0) : relMs), mkv = mF ? mF(0) : mk; const n = chs[0].length, Wd = Math.max(1, Math.round(sr * 0.01)), cap = Wd + 1, dqi = new Int32Array(cap), dqv = new Float32Array(cap);
     let h = 0, t = 0, gdb = 0;
     for (let i = 0; i < n; i++) {
       let v = 0; for (const x of chs) { const q = Math.abs(x[i]); if (q > v) v = q; }
       while (t > h && dqv[(t - 1) % cap] <= v) t--;
       dqv[t % cap] = v; dqi[t % cap] = i; t++;
       while (dqi[h % cap] <= i - Wd) h++;
-      const tgt = compressorGainDb(linToDb(dqv[h % cap]), thr, ratio, knee);
+      if (aF || lF) [ac, rc] = followerCoefs(sr, aF ? aF(i) : attMs, lF ? lF(i) : relMs);
+      if (mF) mkv = mF(i);
+      const tgt = compressorGainDb(linToDb(dqv[h % cap]), tF ? tF(i) : thr, rF ? rF(i) : ratio, kF ? kF(i) : knee);
       gdb = tgt < gdb ? ac * gdb + (1 - ac) * tgt : rc * gdb + (1 - rc) * tgt;
-      const g = dbToLin(gdb) * mk; for (const x of chs) x[i] *= g;
+      const g = dbToLin(gdb) * mkv; for (const x of chs) x[i] *= g;
     }
   }
   const lr4 = (type, f, sr) => cascade([biquad(type, f, sr, 0.70710678), biquad(type, f, sr, 0.70710678)]);
@@ -875,15 +987,16 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
     return [low, ...splitBands(hi, freqs.slice(1), sr)];
   }
   add('multiband', 'Dynamics', 'Multiband compressor', 'Compress the bass, middle and treble separately so a loud kick drum does not squash the voice. Each band has its own gain trim.',
-    [P.sel('bands', 'Bands', [['2', '2 bands'], ['3', '3 bands'], ['4', '4 bands']], '3'), P.num('x1', 'Crossover 1 (Hz)', 40, 2000, 200, { unit: 'Hz', step: 1 }), P.num('x2', 'Crossover 2 (Hz)', 200, 8000, 2000, { unit: 'Hz', step: 1 }), P.num('x3', 'Crossover 3 (Hz)', 1000, 18000, 6000, { unit: 'Hz', step: 1 }),
+    CV([P.sel('bands', 'Bands', [['2', '2 bands'], ['3', '3 bands'], ['4', '4 bands']], '3'), P.num('x1', 'Crossover 1 (Hz)', 40, 2000, 200, { unit: 'Hz', step: 1 }), P.num('x2', 'Crossover 2 (Hz)', 200, 8000, 2000, { unit: 'Hz', step: 1 }), P.num('x3', 'Crossover 3 (Hz)', 1000, 18000, 6000, { unit: 'Hz', step: 1 }),
      P.num('threshold', 'Threshold (dB)', -60, 0, -24, { unit: 'dB' }), P.num('ratio', 'Ratio (x : 1)', 1, 30, 3, { step: 0.1 }), P.num('attack', 'Attack (ms)', 0.1, 200, 10, { unit: 'ms' }), P.num('release', 'Release (ms)', 5, 2000, 120, { unit: 'ms' }),
-     P.num('knee', 'Soft knee (dB)', 0, 24, 6, { unit: 'dB' }), P.num('g1', 'Band 1 gain (dB)', -24, 24, 0, { unit: 'dB' }), P.num('g2', 'Band 2 gain (dB)', -24, 24, 0, { unit: 'dB' }), P.num('g3', 'Band 3 gain (dB)', -24, 24, 0, { unit: 'dB' }), P.num('g4', 'Band 4 gain (dB)', -24, 24, 0, { unit: 'dB' })],
+     P.num('knee', 'Soft knee (dB)', 0, 24, 6, { unit: 'dB' }), P.num('g1', 'Band 1 gain (dB)', -24, 24, 0, { unit: 'dB' }), P.num('g2', 'Band 2 gain (dB)', -24, 24, 0, { unit: 'dB' }), P.num('g3', 'Band 3 gain (dB)', -24, 24, 0, { unit: 'dB' }), P.num('g4', 'Band 4 gain (dB)', -24, 24, 0, { unit: 'dB' })], ['threshold', 'ratio', 'attack', 'release', 'knee', 'g1', 'g2', 'g3', 'g4']),
     async (chs, sr, p, ctx) => {
       const nb = +p.bands, freqs = [p.x1, p.x2, p.x3].slice(0, nb - 1).map(f => Math.min(f, sr * 0.45)).sort((a, b) => a - b), trims = [p.g1, p.g2, p.g3, p.g4];
       for (let c = 0; c < chs.length; c++) chs[c].__bands = splitBands(chs[c], freqs, sr);
       await ctx.tick(0.3);
       for (let k = 0; k < nb; k++) {
-        const band = chs.map(x => x.__bands[k]); compressSync(band, sr, p.threshold, p.ratio, p.knee, p.attack, p.release, dbToLin(trims[k]));
+        const band = chs.map(x => x.__bands[k]), cf = id => { const f = vf(p, id, ctx, band[0].length); return f.v ? f : p[id]; }, tf = vf(p, 'g' + (k + 1), ctx, band[0].length);
+        compressSync(band, sr, cf('threshold'), cf('ratio'), cf('knee'), cf('attack'), cf('release'), tf.v ? i => dbToLin(tf(i)) : dbToLin(trims[k]));
         await ctx.tick(0.3 + 0.7 * (k + 1) / nb);
       }
       for (const x of chs) { const bs = x.__bands; delete x.__bands; for (let i = 0; i < x.length; i++) { let s = 0; for (let k = 0; k < nb; k++) s += bs[k][i]; x[i] = s; } }
@@ -1014,6 +1127,6 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
 
   g.HmpAudioDsp = {
     EFFECTS, GENERATORS, P, defaultsOf, fft, hannWindow, biquad, biquadMagnitudeDb, cascade, dbToLin, linToDb, lin2db, formatClock, peakOf, rmsOf, meanOf, loudness, LoudMeter, channelStats, spectrum,
-    exprGenerate, resampleChannel, quantize, wavMetaChunks, parseWavMeta, zipStore, crc32, compressSync, rng, packPcm, findSilence, parseEnvelope, learnNoise, generate, stftProcess, compressorGainDb, hermite, EQ_BANDS, fftSizeFor, kWeighting, eqProcess,
+    exprGenerate, resampleChannel, quantize, wavMetaChunks, parseWavMeta, zipStore, crc32, compressSync, rng, packPcm, findSilence, parseEnvelope, learnNoise, generate, stftProcess, compressorGainDb, hermite, curveOf, warpPlan, EQ_BANDS, fftSizeFor, kWeighting, eqProcess,
   };
 })(typeof globalThis !== 'undefined' ? globalThis : self);

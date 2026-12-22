@@ -5,8 +5,8 @@
 import { PdfWriter, pdfNum, pdfName, pdfTextString, latin1, deflate } from './pdf-writer.mjs';
 import { CidFontEmbed, parseSfnt } from './sfnt-subset.mjs';
 import { expandText, winAnsi, stdFontName, stdWidth } from './std-metrics.mjs';
-import { PdfDoc, Copier } from './pdf-objs.mjs?v=221';
-import { readPage, planPage, renderHybrid, missingChars, pickAddedFont } from './pdf-hybrid.mjs?v=221';
+import { PdfDoc, Copier } from './pdf-objs.mjs?v=222';
+import { readPage, planPage, renderHybrid, missingChars, pickAddedFont } from './pdf-hybrid.mjs?v=222';
 
 export const outputExt = 'pdf';
 export const outputMime = 'application/pdf';
@@ -212,7 +212,8 @@ export async function findSystemFont(families = ['Malgun Gothic', 'Noto Sans CJK
 }
 /** Browser rasteriser for the raster-background mode (JPEG of the rendered page). Not available in plain Node. */
 export function browserRasterizer({ maxPixels = limits.rasterPixels, quality = 0.9 } = {}) {
-  return async function rasterize(page) {
+  // regions (optional): [{x, y, w, h}] in page user space; `samples[i]` = '#rrggbb' of the picture just outside region i (median of its ring), the colour to cover old words with.
+  return async function rasterize(page, regions = []) {
     const v1 = page.getViewport({ scale: 1 }); let scale = 3; while (v1.width * v1.height * scale * scale > maxPixels && scale > 0.5) scale -= 0.25;
     const vp = page.getViewport({ scale });
     // A real <canvas> when a document exists: web fonts (FontFace) are not applied to OffscreenCanvas on the main thread.
@@ -220,8 +221,20 @@ export function browserRasterizer({ maxPixels = limits.rasterPixels, quality = 0
     const ctx = cv.getContext('2d', { alpha: false }); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
     await page.render({ canvasContext: ctx, viewport: vp }).promise;
     const blob = cv.convertToBlob ? await cv.convertToBlob({ type: 'image/jpeg', quality }) : await new Promise(r => cv.toBlob(r, 'image/jpeg', quality));
+    const samples = regions.map(g => {
+      try {
+        const pts = [vp.convertToViewportPoint(g.x, g.y), vp.convertToViewportPoint(g.x + g.w, g.y + g.h)], m = 3;
+        const x0 = Math.max(0, Math.floor(Math.min(pts[0][0], pts[1][0]) - m)), y0 = Math.max(0, Math.floor(Math.min(pts[0][1], pts[1][1]) - m));
+        const x1 = Math.min(cv.width, Math.ceil(Math.max(pts[0][0], pts[1][0]) + m)), y1 = Math.min(cv.height, Math.ceil(Math.max(pts[0][1], pts[1][1]) + m));
+        if (x1 - x0 < 2 || y1 - y0 < 2) return null;
+        const d = ctx.getImageData(x0, y0, x1 - x0, y1 - y0).data, W = x1 - x0, H = y1 - y0, ch = [[], [], []];
+        for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) { if (i >= m && i < W - m && j >= m && j < H - m) continue; const k = (j * W + i) * 4; ch[0].push(d[k]); ch[1].push(d[k + 1]); ch[2].push(d[k + 2]); }
+        if (!ch[0].length) return null;
+        return '#' + ch.map(a => { a.sort((u, v) => u - v); return a[a.length >> 1].toString(16).padStart(2, '0'); }).join('');
+      } catch { return null; }
+    });
     const jpeg = new Uint8Array(await blob.arrayBuffer()); const w = cv.width, h = cv.height; cv.width = cv.height = 0;
-    return { jpeg, width: w, height: h };
+    return { jpeg, width: w, height: h, samples };
   };
 }
 
@@ -331,13 +344,14 @@ export async function save(model, opts = {}) {
       body.push(s + 'ET Q');
     };
     if (raster) {
-      const bg = await opts.rasterize(page);
+      const edited = runs.filter(q => q.edited && !q.added && q.orig), bg = await opts.rasterize(page, edited.map(q => ({ x: q.x, y: q.y - q.size * 0.25, w: Math.max(q.width, 1), h: q.size * 1.15 })));
       const jid = w.alloc(); await writeJpeg(w, jid, bg);
       res.xo.set('Bg', jid); const [x0, y0, x1, y1] = mp.view;
       body.push(`q ${pdfNum(x1 - x0)} 0 0 ${pdfNum(y1 - y0)} ${pdfNum(x0)} ${pdfNum(y0)} cm /Bg Do Q`);
       for (const r of runs) {
         if (r.edited && !r.added && r.orig) { // cover the original words, then typeset the new ones visibly
-          body.push(`q ${(r.bg ? hex2rgb(r.bg) : [1, 1, 1]).map(pdfNum).join(' ')} rg ${pdfNum(r.x)} ${pdfNum(r.y - r.size * 0.25)} ${pdfNum(Math.max(r.width, 1))} ${pdfNum(r.size * 1.15)} re f Q`);
+          const cover = bg.samples?.[edited.indexOf(r)] || r.bg; // the colour just outside the old words (white when the picture could not be sampled)
+          body.push(`q ${(cover ? hex2rgb(cover) : [1, 1, 1]).map(pdfNum).join(' ')} rg ${pdfNum(r.x)} ${pdfNum(r.y - r.size * 0.25)} ${pdfNum(Math.max(r.width, 1))} ${pdfNum(r.size * 1.15)} re f Q`);
           await emitText(r, null);
         } else if (r.added) await emitText(r, null);
         else if (r.str && !r.invisible) { r.hideOriginal = true; await emitText(r, null); r.hideOriginal = false; }

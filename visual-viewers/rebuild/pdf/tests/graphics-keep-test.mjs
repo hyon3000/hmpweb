@@ -2,7 +2,7 @@
 // Regression: deleting/inserting ONE character must never make pictures, lines, forms or link annotations disappear.
 // Hand-built PDFs: (A) vector lines + image XObject (ASCIIHex) + Form XObject + resources inherited from the /Pages node + Contents split in two
 // streams + Tm-positioned text + Link annotation; (B) scanned style: one page-size image + invisible text (3 Tr).
-// Each case is edited twice: normally, and with the run forced down the "overlay" path (white box + new text over the untouched original page).
+// Each case is edited twice: normally, and with the run forced down the "overlay" path (cover = replay of the page graphics under the old words + new text over the original page).
 import './env.mjs';
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process'; import * as R from '../pdf-rebuild.mjs'; import { PdfDoc, Stream, Lexer, Op } from '../pdf-objs.mjs';
@@ -76,10 +76,10 @@ async function run(label, bytes, find, mk, force) {
   const re = await R.load(ob.slice()); const txt = re.pages[0].runs.map(r => r.str).join(' '); await re.close();
   ok(txt.includes(want.trim()) , label + ': new text present when re-opened');
   if (hasPoppler && hasPil) { const d = diffBox(f0, f1); ok(d.bbox === null || (d.bbox[1] >= 0 && d.bbox[3] - d.bbox[1] < 40), label + ': pixels differ only in the edited line ' + JSON.stringify(d.bbox)); }
-  if (force === 'ord') { // in place: old text really gone from the saved page, nothing was covered with a white box
+  if (force === 'ord') { // in place: old text really gone from the saved page, no cover was needed
     const re2 = await R.load(ob.slice()); const t2 = re2.pages[0].runs.map(r => r.str).join(' '); await re2.close();
     ok(!t2.includes(run.orig.trim()) && !!t2.length, label + ': old text is NOT extractable from the saved file');
-    ok((after.cnt.re || 0) === (before.cnt.re || 0) && (after.cnt.cm || 0) === (before.cnt.cm || 0), label + ': no white box / overlay added');
+    ok((after.cnt.re || 0) === (before.cnt.re || 0) && (after.cnt.cm || 0) === (before.cnt.cm || 0), label + ': no cover / overlay added');
     for (const other of ['Second line stays']) ok(find === 'Hello' ? t2.includes(other) : true, label + ': later text untouched');
   }
   return { before, after };

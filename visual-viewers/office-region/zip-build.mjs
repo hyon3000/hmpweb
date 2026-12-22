@@ -1,5 +1,5 @@
 // Shared ZIP-writing primitives for the document paths (one copy of CRC-32 and of the "pass original members through" ZIP assembler).
-// Used by slide-package, hwpx-window-package, doc-edit-zip and rebuild/common/zip-writer; keep them format-neutral.
+// Used by hwpx-window-package, doc-edit-zip and rebuild/common/zip-writer; keep them format-neutral.
 let T=null;
 // Slicing-by-8 tables: 8 KB, built on first use.
 function tables(){

@@ -2,8 +2,8 @@
 // top-level blocks up to the next page break). Memory is bounded by the largest single block; seeking uses the same sparse
 // XML checkpoints as word-region.mjs. Pure module (runs inside word-rich-worker.mjs).
 import {getIndex} from './xml-position-index.mjs';
-import {openPackage,is,attr} from './ooxml-parts.mjs?v=221';
-import {makeConverter,pageProps,NS} from './docx-html.mjs';
+import {openPackage,is,attr} from './ooxml-parts.mjs?v=222';
+import {makeConverter,pageProps,NS} from './docx-html.mjs?v=222';
 const NODE_LIMIT=300000,TEXT_PARENTS=new Set(['w:t','m:t']),PAGE_BLOCKS=40,PAGE_HTML=400000,PREPASS_MAX=48*1048576;
 const nm=(uri,local)=>(NS[uri]||'x')+':'+local;
 function builder(depthOf,onTop){

@@ -13,10 +13,11 @@ export class OcrUnavailable extends Error { constructor(why) { super(FRIENDLY); 
 /** createOcrEngine({prefer, onDownload(loadedBytes,totalBytes)}) -> {start, recognize, backend, dispose}
  * recognize(canvas, {maxSide}) -> {w, h, lines:[{t,cx,cy,w,h,a,c,nl}], ms}, coordinates in canvas pixels. */
 export function createOcrEngine({ prefer = OCR_PREFER_BACKEND, onDownload } = {}) {
-  let worker = null, backend = '', pending = new Map(), seq = 0, forced = null, readyP = null, dead = false;
+  let worker = null, backend = '', pending = new Map(), seq = 0, forced = null, readyP = null, dead = false, failReady = null;
   const spawn = (pref) => new Promise((resolve, reject) => {
+    failReady = reject; // dispose() during the download / model start must not leave start() waiting forever
     let w;
-    try { w = new Worker(new URL('./ocr-worker.mjs?v=221', import.meta.url), { type: 'module' }); } catch (e) { reject(new OcrUnavailable(e)); return; }
+    try { w = new Worker(new URL('./ocr-worker.mjs?v=222', import.meta.url), { type: 'module' }); } catch (e) { reject(new OcrUnavailable(e)); return; }
     w.onerror = (e) => { reject(new OcrUnavailable(e.message)); for (const p of pending.values()) p.reject(new OcrUnavailable(e.message)); pending.clear(); };
     w.onmessage = (e) => {
       const m = e.data;
@@ -44,6 +45,6 @@ export function createOcrEngine({ prefer = OCR_PREFER_BACKEND, onDownload } = {}
       }
     }
   }
-  function dispose() { dead = true; try { worker?.terminate(); } catch { /* gone */ } worker = null; for (const p of pending.values()) p.reject(new OcrUnavailable('stopped')); pending.clear(); }
+  function dispose() { dead = true; try { worker?.terminate(); } catch { /* gone */ } worker = null; try { failReady?.(new OcrUnavailable('stopped')); } catch { /* settled */ } failReady = null; for (const p of pending.values()) p.reject(new OcrUnavailable('stopped')); pending.clear(); }
   return { start, recognize, dispose, get backend() { return backend; } };
 }

@@ -6,7 +6,7 @@
 // unique file name), (b) a folder the user chose (remembered for the session; Chromium also keeps the handle for next visits),
 // (c) a folder dropped on the page. Folders are only INDEXED (names, no bytes). A file's bytes are read only when the document
 // refers to it, and the total handed to the engine is capped, so a 200 MB folder is never loaded wholesale.
-import { Index, pickFolder, joinPath, dirOfPath } from '../local-folder.mjs';
+import { Index, pickFolder, joinPath, dirOfPath } from '../local-folder.mjs?v=221';
 
 const MAX_ONE = 24 * 1048576, MAX_TOTAL = 48 * 1048576, MAX_FILES = 400, MAX_SCAN = 1048576, MAX_DEPTH = 5;
 const GFX = ['', '.png', '.jpg', '.jpeg', '.pdf'];

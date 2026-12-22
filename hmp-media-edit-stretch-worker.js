@@ -1,6 +1,6 @@
 /* Compute per-clip audio edits without blocking the editor. */
 'use strict';
-importScripts('./hmp-v120-stretch.js', './hmp-editor-curves.js');
+importScripts('./hmp-v120-stretch.js', './hmp-editor-curves.js?v=222');
 
 self.onmessage = ({ data }) => {
   try {

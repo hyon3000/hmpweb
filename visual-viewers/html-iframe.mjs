@@ -4,7 +4,8 @@
 const SANDBOX = 'allow-scripts allow-forms allow-popups allow-modals'; // no allow-popups-to-escape-sandbox: popups stay sandboxed
 const SHOW_LIMIT_MS = 30000;      // no sign of the page after this long: its text is shown instead
 const SCAN_CHARS = 1024 * 1024;   // how much of the file is searched for relative references
-import { createLocalContext, isLocalRef, dirOfPath, extOf, mimeFor } from './local-folder.mjs';
+import { createLocalContext, isLocalRef, dirOfPath, extOf, mimeFor } from './local-folder.mjs?v=221';
+import { detectEncodingBytes } from './office-region/text-regions.mjs?v=222';
 const RES_CAP = 64 * 1048576, TOTAL_CAP = 512 * 1048576, DATA_CAP = 8 * 1048576, DATA_TOTAL = 128 * 1048576, CSS_DEPTH = 5, PAGE_DEPTH = 3;
 const FALLBACK = 'This page could not be shown as a web page, so its text is shown instead.';
 // Pictures, style sheets and links with a relative address (no scheme, no leading // or #).
@@ -99,7 +100,7 @@ function htmlViewHelper() {
 const HELPER = '<script>(' + htmlViewHelper.toString() + ')();</script>';
 
 // Encoding: BOM, then a declared charset (meta or XML declaration; the browser would honour it too),
-// then UTF-8 if the bytes are valid UTF-8, then a guess between EUC-KR, Shift_JIS and windows-1252.
+// then UTF-8 if the bytes are valid UTF-8, then the app-wide legacy guess (text-regions.detectEncodingBytes).
 function sniffEncoding(b) {
     if (b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) return 'utf-8';
     if (b[0] === 0xff && b[1] === 0xfe) return 'utf-16le';
@@ -112,22 +113,11 @@ function sniffEncoding(b) {
         return /^utf-16/.test(name) ? 'utf-8' : name; // WHATWG: a UTF-16 declaration in an ASCII page means UTF-8
     } catch { return null; }
 }
-function guessLegacy(b) {
-    const sample = b.subarray(0, 262144);
-    let best = 'windows-1252', bestScore = 8; // a legacy guess needs at least 8 plausible letters
-    for (const [name, rx] of [['euc-kr', /[가-힣]/g], ['shift_jis', /[぀-ヿ｡-ﾟ]/g]]) {
-        const s = new TextDecoder(name).decode(sample);
-        const bad = (s.match(/�/g) || []).length;
-        const score = (s.match(rx) || []).length - bad * 8;
-        if (score > bestScore) { best = name; bestScore = score; }
-    }
-    return best;
-}
 function decodeHtml(b) {
     const enc = sniffEncoding(b);
     if (enc) return new TextDecoder(enc).decode(b);
     try { return new TextDecoder('utf-8', { fatal: true }).decode(b); } catch { /* not UTF-8 */ }
-    return new TextDecoder(guessLegacy(b)).decode(b);
+    return new TextDecoder(detectEncodingBytes(b.subarray(0, 262144), { total: b.length })).decode(b);
 }
 // The helper goes right after the doctype (before it, the page would lose standards mode).
 function withHelper(text) {
@@ -320,7 +310,7 @@ export async function mountHtmlFrame(file, container, { signal } = {}) {
         showBar(true);
         note.textContent = message;
         try {
-            const { mountTextRegion } = await import('./office-region/mount-text-region.mjs?v=221');
+            const { mountTextRegion } = await import('./office-region/mount-text-region.mjs?v=222');
             if (done) return;
             textCleanup = await mountTextRegion(file, body, { signal });
             if (done) { textCleanup?.(); textCleanup = null; }

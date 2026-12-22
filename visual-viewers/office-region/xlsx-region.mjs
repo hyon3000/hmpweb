@@ -1,13 +1,11 @@
 // HMP experimental XLSX visible-region reader. No full-file reads, no external services.
 // Scope: explicit worksheet cell rectangle, cached cell values. NOT an Excel print-layout engine.
 import {prefixCacheFor} from './zip-prefix-cache.mjs?v=221';
-import {readZipRange as read,locateCentral,centralFields} from './zip-core.mjs?v=221';
+import {readZipRange as read,locateCentral,centralFields,u16,u32} from './zip-core.mjs?v=222';
 import {decodeXml} from './xml-entities.mjs?v=221';
 const td=new TextDecoder('utf-8',{fatal:true}),tdLoose=new TextDecoder('utf-8');   // central names are decoded loosely: one legacy-codepage name elsewhere in the archive must not stop a lookup
 const LIMIT=1024*1024, MAX_CELLS=4096, MAX_VALUE=65536;
 const check=(x,msg)=>{if(!x)throw new Error(msg)};
-const u16=(b,o)=>new DataView(b.buffer,b.byteOffset,b.byteLength).getUint16(o,true);
-const u32=(b,o)=>new DataView(b.buffer,b.byteOffset,b.byteLength).getUint32(o,true);
 export async function openZip(file,signal){
   // EOCD / ZIP64 location and per-record ZIP64 fields come from the one shared parser (zip-core.mjs).
   const {off,size,count}=await locateCentral(file,signal);
@@ -82,7 +80,7 @@ export async function openZip(file,signal){
     repackEntries:(limit,maxEntries)=>find(null,limit,maxEntries)};
 }
 // Shared namespace-aware XML scanner, with OPC root relationship discovery.
-import {scanXml,openPackage,attr} from './ooxml-parts.mjs?v=221';
+import {scanXml,openPackage,attr} from './ooxml-parts.mjs?v=222';
 import {getIndex} from './xml-position-index.mjs';
 const S=new Set(['http://schemas.openxmlformats.org/spreadsheetml/2006/main','http://purl.oclc.org/ooxml/spreadsheetml/main']);
 const R='http://schemas.openxmlformats.org/package/2006/relationships';
@@ -97,8 +95,9 @@ async function scan(stream,visit,signal,options){
  },signal,options);
 }
 export async function discoverSheets(file,signal){
- const pkg=await openPackage(file,signal),sheets=[],rels=new Map();
+ const pkg=await openPackage(file,signal),sheets=[],rels=new Map();let date1904=false;   // Mac Excel workbooks count dates from 1904-01-01 (1462 days later than 1900)
  await pkg.scanPart(pkg.main,t=>{
+  if(t.type==='start'&&S.has(t.uri)&&t.local==='workbookPr'){const v=attr(t,null,'date1904');date1904=v==='1'||v==='true'}
   if(t.type==='start'&&S.has(t.uri)&&t.local==='sheet'){
    check(sheets.length<4096,'Too many worksheet records');
    const id=attr(t,'r','id'),name=attr(t,null,'name')??'Sheet';
@@ -107,14 +106,14 @@ export async function discoverSheets(file,signal){
   }
  });
  const wanted=new Set(sheets.map(x=>x.id));let sharedPart;
- const {resolvePart,relPart}=await import('./ooxml-parts.mjs?v=221'),rel=relPart(pkg.main);
+ const {resolvePart,relPart}=await import('./ooxml-parts.mjs?v=222'),rel=relPart(pkg.main);
  await pkg.scanPart(rel,t=>{
   if(t.type!=='start'||t.uri!==R||t.local!=='Relationship'||attr(t,null,'TargetMode')==='External')return;
   const id=attr(t,null,'Id'),type=attr(t,null,'Type');
   if(type?.endsWith('/worksheet')&&wanted.has(id))rels.set(id,resolvePart(pkg.main,attr(t,null,'Target')));
   if(type?.endsWith('/sharedStrings'))sharedPart=resolvePart(pkg.main,attr(t,null,'Target'));
  });
- return sheets.filter(x=>rels.has(x.id)).map(x=>({name:x.name,sheetPart:rels.get(x.id),sharedPart:sharedPart??'xl/sharedStrings.xml'}));
+ return sheets.filter(x=>rels.has(x.id)).map(x=>({name:x.name,sheetPart:rels.get(x.id),sharedPart:sharedPart??'xl/sharedStrings.xml',date1904}));
 }
 
 function coord(s){const m=/^([A-Z]{1,3})([1-9]\d{0,6})$/.exec(s??'');if(!m)return null;let c=0;for(const x of m[1])c=c*26+x.charCodeAt(0)-64;const r=+m[2];return r<=1048576&&c<=16384?{r,c}:null}

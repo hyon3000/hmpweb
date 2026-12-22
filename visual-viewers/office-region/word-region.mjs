@@ -2,7 +2,7 @@
 // A paragraph number is NOT a printed page number. A true layout engine must
 // resolve sections, styles, fonts, tables and flow before requesting paper regions.
 import {getIndex} from './xml-position-index.mjs';
-import {openPackage,is,attr} from './ooxml-parts.mjs?v=221';
+import {openPackage,is,attr} from './ooxml-parts.mjs?v=222';
 // Streaming mode (Ctrl+F): pass onParagraph (called once per paragraph, in order, for the whole body) and optionally gate (awaited before every
 // 64 KB read of the file: lets the consumer apply back-pressure). One pass, no seek index, nothing kept: memory does not grow with the document.
 const gated=(file,gate)=>({size:file.size,name:file.name,slice:(a,b)=>({arrayBuffer:async()=>{await gate();return file.slice(a,b).arrayBuffer()}})});

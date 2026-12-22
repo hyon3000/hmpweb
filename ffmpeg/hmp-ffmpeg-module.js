@@ -274,6 +274,7 @@ function video(m) {
 async function legacy(m) {
   const { file, video: wantVideo, core } = m;
   if (!core?.js || !core?.wasm) throw Error('FFmpeg bundle is missing');
+  if (m.extra && wantVideo) throw Error('The extra decoder reads video through the frame engine only');
   post({ stage: 'Loading bundled FFmpeg decoder…' });
   await loadCore(core);
   ff.setProgress(({ progress }) => post({ progress: Number.isFinite(progress) ? Math.max(0, Math.min(1, progress)) : 0 }));

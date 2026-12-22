@@ -1,5 +1,5 @@
 // ONE HWP 5 FileHeader check and ONE record-header decoder (own MIT code from the public HWP 5.0 format description).
-// Shared by hwp-preview, hwp-region, hwp-section-package and the rebuild reader (rebuild/hwp/hwp-reader.mjs).
+// Shared by hwp-preview, hwp-region and the rebuild reader (rebuild/hwp/hwp-reader.mjs).
 //   FileHeader: 32 bytes signature "HWP Document File" (zero padded), u32 version at 32, u32 properties at 36.
 //   properties bit 0 compressed, 1 password, 2 distribution document, 4 DRM, 8 public-key encryption, 10 certificate DRM.
 export const HWP_SIGNATURE = 'HWP Document File';

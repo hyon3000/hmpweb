@@ -9,12 +9,11 @@ const MiB=1048576, RAM_LIMIT=32*MiB, WINDOW=65536, PREVIEW_MAX=2048, ROW_LIMIT=5
 const dv=b=>new DataView(b.buffer,b.byteOffset,b.byteLength);
 const fail=m=>{throw Object.assign(Error(m),{friendly:true})};
 const ascii=(b,o)=>String.fromCharCode(b[o],b[o+1],b[o+2],b[o+3]);
-const CRC=Uint32Array.from({length:256},(_,i)=>{let c=i;for(let j=0;j<8;j++)c=(c&1)?0xedb88320^(c>>>1):c>>>1;return c>>>0});
 const BASE=g.document?.currentScript?.src||'';
 // Optional WASM kernel (hmp-raster-kernel.c): inflate, CRC-32 and PNG unfilter. Any failure keeps the JavaScript code below.
 async function wasmKernel(){try{if(!g.HMPRasterWasm){if(typeof importScripts==='function')importScripts('./hmp-raster-wasm.js');else if(BASE)await new Promise((res,rej)=>{const s=document.createElement('script');s.src=new URL('./hmp-raster-wasm.js',BASE).href;s.onload=res;s.onerror=rej;document.head.append(s)})}await g.HMPRasterWasm?.ready(3);return g.HMPRasterWasm?.get()?g.HMPRasterWasm:null}catch{return null}}
 let WK=null;
-const crcJs=(c,a)=>{for(let i=0;i<a.length;i++)c=CRC[(c^a[i])&255]^(c>>>8);return c};
+const crcJs=(c,a)=>g.HmpCrc32.update(c,a);   // the one CRC-32: hmp-crc32.js (loaded before this file by image-viewer-dev2.js)
 const crcOf=(c,a)=>{if(WK&&a.length>=64){let o=0;while(o<a.length){const m=Math.min(a.length-o,WK.scrCap);WK.u8.set(a.subarray(o,o+m),WK.scrA);c=WK.x.crc32(c,WK.scrA,m);o+=m}return c}return crcJs(c,a)};
 // Exactly n bytes from the file. A range past the end reads as zeros (truncated files stay viewable).
 async function bytes(file,off,n,signal){signal?.throwIfAborted();const out=new Uint8Array(n);let o=0;

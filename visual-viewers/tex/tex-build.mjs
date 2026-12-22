@@ -1,7 +1,7 @@
 // LaTeX files (.tex .ltx .latex) open as the BUILT document: the source is typeset by the TeX engine module
 // (see tex-worker.mjs) and the PDF is shown in the PDF viewer. If the build cannot run, the source is shown.
 // Also: a friendly page for compiled DVI files.
-import { createProjectBuild, missingFromLog, projectInfo, restoreFolder, chooseFolder, reconnectFolder, clearFolder, refreshFolder } from './tex-project.mjs?v=210';
+import { createProjectBuild, missingFromLog, projectInfo, restoreFolder, chooseFolder, reconnectFolder, clearFolder, refreshFolder } from './tex-project.mjs?v=222';
 const AUTO_LIMIT = 5 * 1048576, MAX_COMPILE = 64 * 1048576, TIMEOUT_MS = 300000;
 const ENGINES = ['pdflatex', 'xelatex', 'lualatex'];
 
@@ -62,7 +62,7 @@ export async function mountTexFile(file, container, { signal } = {}) {
   async function mountSource() {
     if (!srcPromise) srcPromise = (async () => {
       const txt = new File([file], stem + '.txt', { type: 'text/plain', lastModified: file.lastModified });
-      const mod = await import('../office-region/mount-text-region.mjs?v=221');
+      const mod = await import('../office-region/mount-text-region.mjs?v=222');
       srcCleanup = await mod.mountTextRegion(txt, srcHolder, { signal: life.signal });
     })().catch(() => { srcHolder.textContent = 'The source could not be displayed.'; });
     return srcPromise;

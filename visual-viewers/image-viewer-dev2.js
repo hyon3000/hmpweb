@@ -93,13 +93,16 @@
     const rasterScripts=new Map();
     function loadRasterScript(name,globalName){
         if(globalThis[globalName])return Promise.resolve(globalThis[globalName]);
-        if(!rasterScripts.has(name))rasterScripts.set(name,new Promise((resolve,reject)=>{
+        if(!rasterScripts.has(name))rasterScripts.set(name,(globalThis.HmpCrc32||name!=='raster-png-bmp.js?v=222'?Promise.resolve():new Promise(done=>{
+            // the one CRC-32 (hmp-crc32.js) is normally already on the page; load it first if this viewer runs without it
+            const dep=document.createElement('script');dep.src=new URL('../hmp-crc32.js?v=222',viewerScript||location.href).href;dep.onload=dep.onerror=()=>done();document.head.append(dep);
+        })).then(()=>new Promise((resolve,reject)=>{
             const script=document.createElement('script');
             script.src=new URL('./'+name,viewerScript||location.href).href;
             script.onload=()=>globalThis[globalName]?resolve(globalThis[globalName]):reject(Error('Picture reader did not start'));
             script.onerror=()=>{rasterScripts.delete(name);reject(Error('Picture reader could not be loaded'))};
             document.head.append(script);
-        }));
+        })));
         return rasterScripts.get(name);
     }
     async function openRaster(file,kind,lifetime){
@@ -149,7 +152,7 @@
             outerSignal?.addEventListener('abort',abort,{once:true});
             let info=null,err=null;
             try{
-                if(!globalThis.HMPRasterImg&&viewerScript)await new Promise((res,rej)=>{const s=document.createElement('script');s.src=new URL('./raster-img.js',viewerScript);s.onload=res;s.onerror=rej;document.head.append(s);});
+                if(!globalThis.HMPRasterImg&&viewerScript)await new Promise((res,rej)=>{const s=document.createElement('script');s.src=new URL('./raster-img.js?v=222',viewerScript);s.onload=res;s.onerror=rej;document.head.append(s);});
                 info=await globalThis.HMPRasterImg?.open(file,mime,lifetime)||null;
             }catch(e){err=e;}
             if(info){
@@ -173,7 +176,7 @@
             const abort=()=>lifetime.abort(outerSignal?.reason);
             outerSignal?.addEventListener('abort',abort,{once:true});
             try {
-                await loadRasterScript('raster-png-bmp.js','HMPPngBmp');
+                await loadRasterScript('raster-png-bmp.js?v=222','HMPPngBmp');
                 const gif=await loadRasterScript('raster-gif.js','HMPGif');
                 const info=await gif.open(file,lifetime.signal);
                 const dispose=gif.mount(info,container,lifetime,file);
@@ -186,7 +189,7 @@
             const abort=()=>lifetime.abort(outerSignal?.reason);
             outerSignal?.addEventListener('abort',abort,{once:true});
             try {
-                const reader=await loadRasterScript('raster-png-bmp.js','HMPPngBmp');
+                const reader=await loadRasterScript('raster-png-bmp.js?v=222','HMPPngBmp');
                 const info=await reader.open(file,lifetime.signal);
                 const dispose=await mountBoundedTiff(info,container,lifetime,file);
                 return ()=>{outerSignal?.removeEventListener('abort',abort);dispose()};

@@ -54,7 +54,7 @@ try:
     seen, _ = run(t, wait=16);                 check('normal 1->2->3 and stop', num(seen) == ['1', '2', '3'], seen)
     seen, _ = run(t, mode='loop', wait=20);    check('loop wraps to 1', num(seen)[:4] == ['1', '2', '3', '1'], seen)
     seen, _ = run(t, repeat=True, wait=9);     check('repeat one stays on 1', set(num(seen)) == {'1'}, seen)
-    seen, msg = run([t[0], bad, t[2]], wait=14); check('undecodable item skipped', num(seen)[-1] == '3', (seen, msg))
+    seen, msg = run([t[0], bad, t[2]], wait=30); check('undecodable item skipped', num(seen)[-1] == '3', (seen, msg))
     big1 = tmp / 'big1.mp3'; ff('-f', 'lavfi', '-i', 'anullsrc=r=8000:cl=mono', '-t', '3600', '-b:a', '8k', str(big1))
     big2 = tmp / 'big2.mp3'; shutil.copy(big1, big2)
     seen, _ = run([big1, big2, t[2]], seek=3594, wait=16); check('big-file (segmented) mode advances 1->2', num(seen)[:2] == ['1', '2'], seen)

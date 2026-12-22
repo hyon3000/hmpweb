@@ -28,4 +28,20 @@ const near=(a,b,eps=1e-6)=>a.every((x,i)=>Math.abs(x-b[i])<eps);
 {const g='G04 old*\n%FSLAX24Y24*%\n%IPPOS*%\n%OFA0B0*%\n%SFA1B1*%\n%LNTOP*%\nG70*\n%ADD10C,0.010*%\nD10*\nX0Y0D02*\nX10000Y0D01*\nM02*\n';
  const {out,meta}=await objs(g,'old.gtl');assert.equal(meta.unit,'inch');assert.ok(near(out[0].p[1],[25.4,-0]),'1 inch line');console.log('Gerber G70 + IPPOS/OFA0B0/SFA1B1/LN accepted: ok');
  await assert.rejects(objs(g.replace('%IPPOS*%','%IPNEG*%'),'neg.gtl'),/Unsupported Gerber extended command IPNEG/);}
+// Aperture macros: thermal (7), moire (6) and the deprecated vector line (2) draw instead of failing the whole layer.
+{const sh=async(x,n)=>(await objs(x,n)).out.flatMap(o=>o.t==='group'?o.shapes:[o]);const g=(prim)=>`%FSLAX24Y24*%\n%MOMM*%\n%AMM*\n${prim}*%\n%ADD10M*%\nD10*\nX0Y0D03*\nM02*\n`;
+ const th=(await sh(g('7,0,0,4,2,0.5,0'),'t.gtl'));assert.equal(th.length,4,'thermal = four arcs');assert.ok(th.every(o=>o.t==='poly'&&o.fill&&o.p.length>8));
+ const bb=th.flatMap(o=>o.p);assert.ok(Math.abs(Math.max(...bb.map(p=>Math.hypot(p[0],p[1])))-2)<.01,'outer radius 2 mm');
+ const mo=(await sh(g('6,0,0,4,0.3,0.2,3,0.1,5,0'),'m.gtl'));assert.equal(mo.length,3+2,'3 rings + 2 cross lines');
+ const vl=(await sh(g('2,1,0.2,0,0,3,0,0'),'v.gtl'));assert.equal(vl.length,1);assert.equal(vl[0].t,'line');
+ await assert.rejects(objs(g('3,1,1,0,0'),'u.gtl'),/Unsupported aperture macro primitive 3/);console.log('Gerber macro primitives 2, 6, 7: ok');}
+// Step and repeat (%SR%) repeats the block on the grid; Excellon tool lines may carry F/S before C.
+{const g='%FSLAX24Y24*%\n%MOMM*%\n%ADD10C,1*%\nD10*\n%SRX3Y2I5.0J4.0*%\nX0Y0D03*\n%SR*%\nX0Y0D03*\nM02*\n';
+ const {out}=await objs(g,'sr.gtl');assert.equal(out.length,7,'6 repeated + 1 after the block');
+ const cs=out.slice(0,6).map(o=>o.o).sort((a,b)=>a[1]-b[1]||a[0]-b[0]);assert.ok(near(cs[0],[0,-4])&&near(cs[5],[10,0]),'grid corners: '+JSON.stringify(cs));
+ const {out:d}=await objs('M48\nMETRIC,LZ\nT01F00S00C0.8\nT02C1.0F200S65\n%\nT01\nX1.0Y1.0\nT02\nX2.0Y2.0\nM30\n','t.drl');assert.equal(d.length,2);assert.ok(Math.abs(d[0].r-.4)<1e-9&&Math.abs(d[1].r-.5)<1e-9);console.log('Gerber %SR% and T01F00S00C0.8 drill tools: ok');}
+// Polygon outlines with (arc start mid end) entries are sampled, not skipped.
+{const {out}=await objs('(kicad_pcb (version 20240108) (gr_poly (pts (xy -1 0) (arc (start -1 0) (mid 0 1) (end 1 0)) (xy 1 -1) (xy -1 -1)) (layer Edge.Cuts) (width 0.1) (fill solid)))','p.kicad_pcb');
+ const pl=out[0];assert.equal(pl.t,'poly');assert.ok(pl.p.length>8,'arc sampled into segments: '+pl.p.length);assert.ok(pl.p.some(q=>Math.abs(q[1]-1)<.02&&Math.abs(q[0])<.2),'passes through the arc top (0,1) in KiCad y');
+ assert.ok(near(pl.p[0],[-1,0])&&near(pl.p.at(-3),[1,0]),'starts and ends exactly at the arc ends');console.log('KiCad polygon pts with arcs: ok');}
 console.log('PASS kicad-parse');

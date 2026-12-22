@@ -11,7 +11,7 @@ async function gridRows(file,sep){const g=new CsvRows(file,{sep:sep.charCodeAt(0
 async function searchRows(file,sep,chunk){let t='';for await(const u of csvSearchText(file,{sep,chunk}))t+=u.text;const r=t.split('\u0003');if(r.at(-1)==='')r.pop();return r.map(x=>trim(x.split('\u0001')))}
 // reference: per-character parse of the decoded text with the documented rules
 function ref(s,sep){const out=[];let row=[],f='',st=0;for(let i=0;i<s.length;i++){const c=s[i];if(st===2){if(c==='"'){if(s[i+1]==='"'){f+='"';i++}else st=4}else f+=c;continue}
- if(c===sep){row.push(f);f='';st=0}else if(c==='\n'||c==='\r'){if(c==='\r'&&s[i+1]==='\n')i++;row.push(f);out.push(trim(row));row=[];f='';st=0}else if(st===4){}else if(c==='"'&&st===0)st=2;else{st=1;f+=c}}
+ if(c===sep){row.push(f);f='';st=0}else if(c==='\n'||c==='\r'){if(c==='\r'&&s[i+1]==='\n')i++;row.push(f);out.push(trim(row));row=[];f='';st=0}else if(st===4){f+=c}else if(c==='"'&&st===0)st=2;else{st=1;f+=c}}
  if(f||row.length||st)row.push(f),out.push(trim(row));return out}
 const same=(a,b)=>a.length===b.length&&a.every((x,i)=>JSON.stringify(x)===JSON.stringify(b[i]));
 // 1. legacy encodings: a separator / quote / CR / LF byte is never the trail byte of a multibyte character
@@ -42,6 +42,11 @@ for(const [en,f] of Object.entries(encs))for(const sep of [',','\t'])for(const e
 }
 // 4. a cell that starts with U+FEFF keeps it (only the file's own BOM is skipped)
 {const file=new File([Buffer.from('﻿a,﻿b\n')],'x.csv'),{out}=await gridRows(file,',');ok(JSON.stringify(out)===JSON.stringify([['a','﻿b']]),'U+FEFF at the start of a cell: '+JSON.stringify(out))}
+// 4b. text after a closing quote is kept (Excel / LibreOffice: "abc"def -> abcdef), grid and search agree, also across tiny chunks
+{const src='"abc"def,"x""y"z,""q,"a"\n"m"n"o,k\r\n"p"""tail\r\nlast""';const want=[['abcdef','x"yz','q','a'],['mn"o','k'],['p"tail'],['last""']],file=new File([src],'x.csv');
+ const {out}=await gridRows(file,',');ok(same(out,want),'grid keeps text after a closing quote: '+JSON.stringify(out));for(const ch of [1,2,3,7,1<<20])ok(same(await searchRows(file,',',ch),want),'search keeps text after a closing quote (chunk '+ch+')');
+ ok(same(ref(src,','),want),'reference agrees');
+ let t='';for await(const u of csvSearchText(file,{sep:','}))t+=u.text;ok(t.includes('def')&&t.includes('abcdef'),'search finds def')}
 // 5. row ends split across read chunks, empty file, no final newline
 {const file=new File(['a\r\n"b\r\nc"\r\nd'],'x.csv');ok(same(await searchRows(file,',',2),[['a'],['b\r\nc'],['d']]),'CRLF / quoted CRLF across 2-byte chunks');
  const e=new File([],'x.csv');ok(same(await searchRows(e,','),[]),'empty file: no rows');}

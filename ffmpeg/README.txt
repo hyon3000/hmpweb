@@ -14,3 +14,15 @@ Corresponding source and build scripts:
   https://github.com/ffmpegwasm/ffmpeg.wasm/tree/v0.12.10
   https://github.com/ffmpegwasm/ffmpeg.wasm/tree/v0.12.10/build
   https://ffmpeg.org/legal.html
+
+----------------------------------------------------------------------
+Extra core (added): FFmpeg 5.1.4 + libdav1d 1.5.1 + libopenmpt 0.7.13 + libgme 0.6.3 + OpenJPEG 2.5.3
+(GPL-2.0-or-later). Loaded only when the main core cannot open a file.
+
+  ffmpeg-core-extra.js    sha256 7cecf476bdca2dd38568a03d605ac08562f6ad0d76753dca2bbbfc6fa8ac28c3
+  ffmpeg-core-extra.wasm  sha256 d1a115dd68657e5f0a9b5c78938710eec06d8bc3a742c4d970ba480e645f71b2
+                          (19,321,014 bytes; served from hmpweb_storage, not in this repository)
+
+Build: ffmpeg/build/build-extra-core.sh (pinned source tarballs with SHA-256, Emscripten 3.1.40).
+Tests: ffmpeg/build/test-extra-core.py and test-extra-huge.py (headless Firefox, real app path).
+Sources: see THIRD_PARTY_NOTICES.md, section "FFmpeg extra core".

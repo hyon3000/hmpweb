@@ -538,9 +538,9 @@ globalThis.hmpVisualViewers ??= new Map();
 // Dev2 bounded document page paths. Register after the outer viewer completes.
 const hmpDev2PageMounts = new Map([
     ['txt', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-text-region.mjs')).mountTextRegion(file, container, opts)],
-    // CSV/TSV are text tables; bypass whole-office WASM and use bounded row/column reads.
-    ['csv', async (file, container, opts) => (await import('./visual-viewers/office-region/delimited-region.mjs')).mountDelimitedRegion(file, container, opts)],
-    ['tsv', async (file, container, opts) => (await import('./visual-viewers/office-region/delimited-region.mjs')).mountDelimitedRegion(file, container, opts)],
+    // CSV/TSV are text tables; the same bounded sheet grid as the main page (sheet-worker + csv-rows).
+    ['csv', async (file, container, opts) => (await import('./visual-viewers/sheet-view.mjs?v=222')).mountSheetFile(file, container, opts)],
+    ['tsv', async (file, container, opts) => (await import('./visual-viewers/sheet-view.mjs?v=222')).mountSheetFile(file, container, opts)],
     ['hwpx', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-hwpx-window-dev2.mjs')).mountHwpxWindow(file, container, opts)],
     ['pptx', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-continuous-office-dev2.mjs')).mountContinuousOfficeDev2(file, container, {...opts, kind: 'pptx'})]
 ]);
@@ -12988,4 +12988,4 @@ for(const id of ['midi','sf'])$(id).addEventListener('change',e=>{const selected
     window.addEventListener('unhandledrejection',e=>status(e.reason?.hmpFriendly?e.reason.message:(globalThis.hmpFriendlyMessage?.(e.reason)||'Error: '+(e.reason?.message||e.reason))));
  window.addEventListener('error',e=>{if(e.message)status('Error: '+e.message)});
 })();
-})();</script><script src="hmp-rec-common.js"></script><script src="hmp-rec-audio.js"></script><script src="hmp-rec-photo.js"></script><script src="hmp-rec-video-dev2.js"></script><script src="hmp-editor-curves.js"></script><script src="hmp-editor-graph.js"></script><script src="hmp-midi-automation.js"></script><script src="hmp-automation-clock.js"></script><script src="hmp-automated-midi-pcm.js"></script><script src="hmp-live-wave.js"></script><script src="hmp-reverse-midi.js"></script><script src="hmp-stream-wav.js"></script><script src="hmp-stream-png.js"></script><script src="hmp-editor-webm.js"></script><script src="hmp-media-editor.js"></script></body></html>
+})();</script><script src="hmp-wav-header.js?v=221"></script><script src="hmp-rec-common.js"></script><script src="hmp-rec-audio.js"></script><script src="hmp-rec-photo.js"></script><script src="hmp-rec-video-dev2.js"></script><script src="hmp-editor-curves.js"></script><script src="hmp-editor-graph.js"></script><script src="hmp-midi-automation.js"></script><script src="hmp-automation-clock.js"></script><script src="hmp-automated-midi-pcm.js"></script><script src="hmp-live-wave.js"></script><script src="hmp-reverse-midi.js"></script><script src="hmp-stream-wav.js"></script><script src="hmp-stream-png.js"></script><script src="hmp-editor-webm.js"></script><script src="hmp-media-editor.js"></script></body></html>

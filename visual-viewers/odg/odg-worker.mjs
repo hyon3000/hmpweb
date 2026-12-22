@@ -1,9 +1,9 @@
 // HMP drawing renderer: render worker. Opens the package, reads the (small) style sections once, then renders one page at a time
 // as a stream: shapes are parsed and painted as they arrive, so memory does not grow with the size of the document.
 import { Tokenizer, TreeBuilder, kids } from './odg-xml.mjs';
-import { openSource, readPart, contentBytes, scanPages, OdgError } from './odg-source.mjs?v=221';
-import { Styles, len, PX_CM } from './odg-style.mjs';
-import { Painter } from './odg-paint.mjs?v=221';
+import { openSource, readPart, contentBytes, scanPages, OdgError } from './odg-source.mjs?v=222';
+import { Styles, len, PX_CM } from './odg-style.mjs?v=222';
+import { Painter } from './odg-paint.mjs?v=222';
 const WANT = new Set(['office:font-face-decls', 'office:styles', 'office:automatic-styles', 'office:master-styles']);
 const SKIP = new Set(['office:forms', 'anim:par', 'anim:seq', 'presentation:notes', 'svg:title', 'svg:desc', 'office:event-listeners', 'office:annotation', 'presentation:settings', 'draw:glue-point', 'draw:layer-set']);
 let src = null, styles = new Styles(), firstOffset = -1, contentSize = 0;
@@ -42,7 +42,7 @@ async function openDoc(file) {
   if (src.encrypted) return { encrypted: true };
   if (src.kind === 'zip') {
     const e = src.ents.get('styles.xml');
-    if (e && e.usize < 96 << 20) { async function* one() { yield await (await import('./odg-source.mjs?v=221')).readPart(src, 'styles.xml', 96 << 20); } await parseSections(one(), null); }
+    if (e && e.usize < 96 << 20) { async function* one() { yield await (await import('./odg-source.mjs?v=222')).readPart(src, 'styles.xml', 96 << 20); } await parseSections(one(), null); }
   }
   let total = 0;
   firstOffset = -1;

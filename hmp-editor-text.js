@@ -109,7 +109,9 @@
     const ms = Math.round(seconds * 1000), h = Math.floor(ms / 3600000), m = Math.floor(ms / 60000) % 60, s = Math.floor(ms / 1000) % 60;
     return `${pad(h, 2)}:${pad(m, 2)}:${pad(s, 2)}${comma ? ',' : '.'}${pad(ms % 1000, 3)}`;
   }
-  const formatSrt = cues => cues.map((c, i) => `${i + 1}\n${stamp(c.start, true)} --> ${stamp(c.end, true)}\n${c.text}\n`).join('\n');
-  const formatVtt = cues => 'WEBVTT\n\n' + cues.map(c => `${stamp(c.start, false)} --> ${stamp(c.end, false)}\n${c.text}\n`).join('\n');
+  // A blank line ends a cue in SRT / VTT, so blank lines inside a text are dropped.
+  const cueText = text => String(text).trim().replace(/\n(?:[ \t]*\n)+/g, '\n');
+  const formatSrt = cues => cues.map((c, i) => `${i + 1}\n${stamp(c.start, true)} --> ${stamp(c.end, true)}\n${cueText(c.text)}\n`).join('\n');
+  const formatVtt = cues => 'WEBVTT\n\n' + cues.map(c => `${stamp(c.start, false)} --> ${stamp(c.end, false)}\n${cueText(c.text)}\n`).join('\n');
   globalThis.HMPEditorText = { FONTS, ANIMS, measure, draw, parseSubtitles, formatSrt, formatVtt, fontOf };
 })();

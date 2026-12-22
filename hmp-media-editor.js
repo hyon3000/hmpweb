@@ -351,7 +351,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       plane.set(samples);
       return plane;
     });
-    const worker = new Worker('hmp-media-edit-stretch-worker.js');
+    const worker = new Worker('hmp-media-edit-stretch-worker.js?v=222');
     try {
       const output = await new Promise((resolve, reject) => {
         const abort = () => finish(signal.reason);
@@ -1047,10 +1047,11 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       if (!at(clip, project.time)) project.time = clip.start;
     }
 
-    function snapTime(clip, time, scale, width, matchEnd = false, playhead = project.time) {
+    // `moving`: clips that move with the dragged edge (linked mates, ripple followers, the roll neighbour) are not targets.
+    function snapTime(clip, time, scale, width, matchEnd = false, playhead = project.time, moving = []) {
       if (!$('ed-snap').checked || !width) return time;
       const targets = [0, playhead];
-      for (const other of project.clips) if (clip !== other) targets.push(other.start, endOf(other));
+      for (const other of project.clips) if (clip !== other && !moving.includes(other)) targets.push(other.start, endOf(other));
       targets.push(...project.markers);
       let best = time, distance = 8 * scale / width;
       for (const target of targets) for (const offset of matchEnd ? [0, lengthOf(clip)] : [0]) {
@@ -1069,7 +1070,11 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       clip.out = forwardSource(initial, forwardTo);
       clip.curves = Object.fromEntries(Object.entries(initial.curves || {}).map(([key, points]) => {
         const forward = initial.reverse && (key === 'speed' || key === 'pitch');
-        return [key, forward ? Curves.slice(points, forwardFrom, forwardTo) : Curves.slice(points, from, to)];
+        if (forward) return [key, Curves.slice(points, forwardFrom, forwardTo)];
+        // Hold and smooth keyframes: the new end points get the value the clip really shows there (slice() is linear).
+        const cut = Curves.slice(points, from, to), mode = key === 'speed' || key === 'pitch' ? undefined : initial.curveModes?.[key];
+        if (mode && cut.length) { cut[0].y = KF.value(points, from, cut[0].y, mode); cut[cut.length - 1].y = KF.value(points, to, cut[cut.length - 1].y, mode); }
+        return [key, cut];
       }));
       if (initial.fade) clip.fade = { ...initial.fade, offset: (initial.fade.offset || 0) + from * length,
         length: initial.fade.length ?? length };
@@ -1383,6 +1388,13 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       const f = clip.fade || {}, len = lengthOf(clip), offset = f.offset || 0, total = f.length ?? len;
       return { in: clamp((f.in || 0) - offset, 0, len), out: clamp((f.out || 0) - (total - offset - len), 0, len) };
     }
+    // Fade for the clip that gets a new fade-in (edge 'in') or fade-out ('out') of `length` s at its own start / end. The other
+    // side plays exactly as before: a split part keeps its offset into the longer fade it was cut from.
+    function crossFade(clip, edge, length) {
+      const f = clip.fade || {}, len = lengthOf(clip), offset = f.offset || 0, tail = Math.max(0, (f.length ?? len) - offset - len);
+      return edge === 'in' ? { in: length, out: f.out || 0, ...(tail ? { length: len + tail } : {}), curve: 'power' }
+        : { in: f.in || 0, ...(offset ? { offset, length: offset + len } : {}), out: length, audioOut: true, curve: 'power' };
+    }
     function setFade(clip, edge, value) {
       const f = clip.fade || {}, local = localFade(clip), len = lengthOf(clip);
       const next = { in: local.in, out: local.out, [edge]: clamp(milliseconds(value), 0, len) };
@@ -1417,6 +1429,13 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
           b.title = 'Fade ' + (out ? 'out' : 'in') + ': ' + (out ? local.out : local.in).toFixed(2) + ' s. Drag to change, or use the arrow keys.';
         }
       };
+      // Waveform / filmstrip are drawn for one clip geometry: while a trim handle drags they are redrawn for the new one
+      // (else they slide along with the left edge and overhang the right edge until release).
+      const repaintArt = () => {
+        for (const old of box.querySelectorAll(':scope > .ed-wave, :scope > .ed-film')) old.remove();
+        const f = filmCanvas(clip, rowH), w = waveCanvas(clip, rowH);
+        box.prepend(...(f ? [f] : []), ...(w ? [w] : []));
+      };
       const handle = edge => {
         const resize = edge === 'resize';
         const title = resize ? 'Stretch clip duration' : 'Trim ' + edge + ' edge';
@@ -1448,8 +1467,9 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
             if (move.pointerId !== event.pointerId || !width) return;
             const delta = (move.clientX - event.clientX) / width * scale;
             const edgeTime = edge === 'left' ? initial.start : endOf(initial);
-            adjust(tc.mode === 'slip' ? delta : snapTime(clip, edgeTime + delta, scale, width, false, playhead) - edgeTime, initial);
+            adjust(tc.mode === 'slip' ? delta : snapTime(clip, edgeTime + delta, scale, width, false, playhead, [...tc.followers.map(f => f[0]), tc.neighbor?.clip]) - edgeTime, initial);
             fitBar();
+            repaintArt();
             showProperties();
             updateTimeDisplay(scale);
             void stillPreview();
@@ -1535,7 +1555,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
         bar.setPointerCapture(event.pointerId);
         bar.onpointermove = e => {
           if (e.pointerId !== event.pointerId) return;
-          const target = snapTime(clip, initial + (e.clientX - x) / width * scale, scale, width, true, playhead);
+          const target = snapTime(clip, initial + (e.clientX - x) / width * scale, scale, width, true, playhead, group);
           const d = Math.max(clamp(target, 0, scale) - initial, -floor);
           clip.start = milliseconds(initial + d);
           group.forEach((o, i) => { if (o !== clip) o.start = milliseconds(starts[i] + d); });
@@ -2099,7 +2119,8 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
         trimBySource(clip, 'left', clamp(value, 0, clip.out - gap));
         $('ed-source-time').value = clip.in;
       } else if (key === 'out') trimBySource(clip, 'right', clamp(value, clip.in + gap, clip.asset.length));
-      else if (key === 'length') clip.out = clip.in + clamp(value, 0.01, 86400);
+      // The field shows the timeline length (lengthOf), so the source span divides out the clip's speed.
+      else if (key === 'length') clip.out = clip.in + clamp(value, 0.01, 86400) * speedMap(clip).mean / clip.stretch;
       else if (key === 'start') { clip.start = clamp(value, 0, 86400); project.time = clip.start; }
       else if (key === 'fadeIn' || key === 'fadeOut') setFade(clip, key === 'fadeIn' ? 'in' : 'out', value);
       else if (key === 'speed') setStretch(clip, clamp(1 / value, 0.2, 10));
@@ -3113,6 +3134,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       for (const other of project.clips) if (other.start >= time - EPS) other.start = milliseconds(other.start + length);
       Object.assign(frozen, { start: milliseconds(time), in: picture, out: picture + length, stretch: 1, curves: {}, curveModes: undefined,
         reverse: false, freeze: true, silent: true, fade: undefined, pitch: 0, track: clip.track });
+      delete frozen.trans; // the held picture continues the clip: no transition in from the layers below
       frozen.preview = videoElement(clip.asset.url);
       project.clips.push(frozen);
       selectClip(frozen);
@@ -3436,10 +3458,10 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       const start = endOf(previous) - transition;
       for (const incoming of [clip, incomingAudio]) if (incoming) {
         incoming.start = start;
-        incoming.fade = { in: transition, out: incoming.fade?.out ?? 0, curve: 'power' };
+        incoming.fade = crossFade(incoming, 'in', transition);
       }
       for (const outgoing of [previous, outgoingAudio]) if (outgoing) {
-        outgoing.fade = { in: outgoing.fade?.in ?? 0, out: transition, audioOut: true, curve: 'power' };
+        outgoing.fade = crossFade(outgoing, 'out', transition);
       }
       const index = project.clips.indexOf(clip), before = project.clips.indexOf(previous);
       if (index < before) { project.clips.splice(index, 1); project.clips.splice(before, 0, clip); }
@@ -3854,9 +3876,9 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
         const start = milliseconds(endOf(previous) - length);
         for (const incoming of [clip, incomingAudio]) if (incoming) {
           incoming.start = start;
-          incoming.fade = { in: length, out: incoming.fade?.out ?? 0, curve: 'power' };
+          incoming.fade = crossFade(incoming, 'in', length);
         }
-        for (const outgoing of [previous, outgoingAudio]) if (outgoing) outgoing.fade = { in: outgoing.fade?.in ?? 0, out: length, audioOut: true, curve: 'power' };
+        for (const outgoing of [previous, outgoingAudio]) if (outgoing) outgoing.fade = crossFade(outgoing, 'out', length);
         clip.trans = { type: type.value, dur: length, ease: easing.value };
         const index = project.clips.indexOf(clip), before = project.clips.indexOf(previous);
         if (index < before) { project.clips.splice(index, 1); project.clips.splice(before, 0, clip); }

@@ -100,6 +100,15 @@ ok(lineFactor(276) === 276 / 240 * 1.2 && 300 / TW_PER_PX === 20, 'factor and tw
   ok(!/function|native code/.test(html), 'prototype names never reach the CSS');
 }
 
+// ---- DOCX right-to-left paragraph (w:bidi): jc left/start = the start side (visually right), right/end = the end side (visually left)
+{
+  const E = (n, a = {}, c = []) => ({ n, a, c }), conv = makeConverter();
+  const css = jc => conv.topBlock(E('w:p', {}, [E('w:pPr', {}, [E('w:bidi'), E('w:jc', { 'w:val': jc })]), E('w:r', {}, [E('w:t', {}, [{ n: '#', t: 'x' }])])]), { cnt: {}, fn: 0 }, 0).html;
+  const al = h => /text-align:(\w+)/.exec(h)?.[1];
+  ok(css('left').includes('direction:rtl'), 'RTL: base direction flips');
+  eq([al(css('left')), al(css('start')), al(css('right')), al(css('end'))], ['right', 'right', 'left', 'left'], 'RTL: start side is right, end side is left (never both right)');
+}
+
 // ---- RTF pictures: \picw/\pich are HIMETRIC for metafiles/blips, pixels for DIBs
 {
   const run = (rtf) => { const blocks = [], blobs = []; const p = RtfParser.restore(null, 0, { T: newTables(), collect: true, sink: (b) => blocks.push(b), blobs }); const u8 = new TextEncoder().encode(rtf); p.feed(u8, 0, u8.length, 0); p.finish(); return { r: blocks.flatMap((b) => b.rs || []).find((r) => r.img !== undefined), blobs }; };

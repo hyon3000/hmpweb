@@ -1,6 +1,6 @@
 
 import {LibreDwg,Dwg_Object_Type,Dwg_Error} from './libredwg/dist/libredwg-web.js';
-import {sabPrimitives} from './sab-wireframe.js';
+import {sabPrimitives} from './sab-wireframe.js?v=222';
 import {createDwgIO} from './dwg-disk-io.js';
 self.onmessage=async({data})=>{
  let l,ptr,io,keep=false;

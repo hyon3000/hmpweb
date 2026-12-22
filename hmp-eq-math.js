@@ -23,6 +23,15 @@
   function eqBins(points, n, rate) { return Float32Array.from({ length: n / 2 + 1 }, (_, k) => 10 ** (eqDbAt(points, freqX(k * rate / n)) / 20)); }
   function moveEqPoint(points, i, x, db) { const p = points[i]; if (!p) return; const lo = i ? points[i - 1].x + EQ_GAP : 0, hi = i + 1 < points.length ? points[i + 1].x - EQ_GAP : 1; p.x = clamp(x, lo, hi); p.db = clamp(db, -EQ_DB, EQ_DB); }
   function addEqPoint(points, x) { x = clamp(x, 0, 1); if (points.some(p => Math.abs(p.x - x) < EQ_GAP)) return -1; const db = eqDbAt(points, x), i = points.findIndex(p => p.x > x), at = i < 0 ? points.length : i; points.splice(at, 0, { x, db }); return at; }
+  // Point-list operations used by the editor UI (pure, no DOM, so they are unit-tested).
+  // Insert a point at x; if that spot is taken (within EQ_GAP of another point) try just beside it. Returns the new index or -1. Gain = the curve's gain there.
+  function insertEqPoint(points, x) { for (const u of [x, x + 2.5 * EQ_GAP, x - 2.5 * EQ_GAP]) { if (u < 0 || u > 1) continue; const at = addEqPoint(points, u); if (at >= 0) return at; } return -1; }
+  // "+": new point midway (log-frequency axis) between point `sel` and the next one (or the top end), on the current curve. Returns the new index or -1.
+  function addEqAfter(points, sel) { if (!points.length) return addEqPoint(points, 0.5); const i = sel >= 0 && sel < points.length ? sel : points.length - 1, x1 = i + 1 < points.length ? points[i + 1].x : 1; return insertEqPoint(points, (points[i].x + x1) / 2); }
+  // "-": remove point i; refuses (-1) when that would leave no point. Returns the index to select afterwards (a neighbour).
+  function removeEqPoint(points, i) { if (!(i >= 0 && i < points.length) || points.length < 2) return -1; points.splice(i, 1); return Math.min(i, points.length - 1); }
+  // Set point i from typed values (frequency in Hz, gain in dB): both are clamped to the valid range and to the neighbours.
+  function setEqPoint(points, i, freq, db) { moveEqPoint(points, i, freqX(clamp(freq, EQ_MIN, EQ_MAX)), db); }
   // Clean untrusted points (saved presets, old operations): finite numbers only, sorted by x, gain limited to +-EQ_DB.
   function cleanPoints(points) {
     if (!Array.isArray(points)) return [];
@@ -31,5 +40,5 @@
   }
   // FFT size the playback equalizer uses for a sample rate (same choice in the offline version).
   const eqFftSize = rate => rate >= 88200 ? 8192 : 4096;
-  g.HmpEqMath = { EQ_MIN, EQ_MAX, EQ_DB, EQ_GAP, freqX, xFreq, eqDbAt, eqBins, moveEqPoint, addEqPoint, cleanPoints, eqFftSize };
+  g.HmpEqMath = { EQ_MIN, EQ_MAX, EQ_DB, EQ_GAP, freqX, xFreq, eqDbAt, eqBins, moveEqPoint, addEqPoint, cleanPoints, eqFftSize, insertEqPoint, addEqAfter, removeEqPoint, setEqPoint };
 })(typeof globalThis !== 'undefined' ? globalThis : self);

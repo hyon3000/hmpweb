@@ -1,10 +1,10 @@
 // CSV / TSV rows: the one set of quote rules for the spreadsheet grid (sheet-worker.mjs) and for Ctrl+F (doc-find-adapters.mjs).
 // Rules: a quote opens a quoted cell only at the start of a cell; "" inside quotes is one quote; text after the closing quote up to the
-// next separator is dropped; CR, LF and CRLF end a row (inside quotes they are cell text). The file's own BOM is skipped.
+// next separator is kept and appended ("abc"def -> abcdef, as Excel and LibreOffice do); CR, LF and CRLF end a row (inside quotes they are cell text). The file's own BOM is skipped.
 // Bytes are scanned directly (the separator, quote, CR and LF are single ASCII units in every encoding detectEncoding returns: UTF-8,
 // EUC-KR/CP949, Shift_JIS, GBK/GB18030, Big5 and windows-125x never use them as trail bytes; UTF-16 is scanned as 16-bit units).
 // Memory: one read window plus one offset per 256 rows (Float64Array); nothing grows with the cell count.
-import {detectEncoding} from './text-regions.mjs?v=221';
+import {detectEncoding} from './text-regions.mjs?v=222';
 const NUM=/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?%?$/;
 export const STRIDE=256;
 export class CsvRows{
@@ -68,12 +68,12 @@ export class CsvRows{
  }
  // One segment. Only complete rows are consumed (res.used units); rows outside i0..r2-1 are skipped without decoding.
  parse(u,n,eof,rowNo,i0,r2,c1,c2,cells){
-  const sep=this.sep;let st=0,col=0,fs=0,fe=-1,qi=0,quoted=false,used=0,maxCols=1,skipLF=false;
+  const sep=this.sep;let st=0,col=0,fs=0,fe=-1,qi=0,ts=0,quoted=false,used=0,maxCols=1,skipLF=false;
   let cur=rowNo>=i0&&rowNo<r2?[]:null;
-  const field=end=>{if(cur&&col>=c1-1&&col<c2){const e=fe>=0?fe:(st===3?qi:end);if(e>fs)cur.push([col,fs,e,quoted])}col++};
+  const field=end=>{if(cur&&col>=c1-1&&col<c2){const e=fe>=0?fe:(st===3?qi:end),te=fe>=0?end:0;if(e>fs||te>ts)cur.push([col,fs,e,quoted,fe>=0?ts:0,te])}col++};
   const row=next=>{
    if(col>maxCols)maxCols=col;
-   if(cur)for(const [c,a,e,q] of cur){let t=this.str(u,a,e);if(q&&t.indexOf('"')>=0)t=t.replace(/""/g,'"');if(t!=='')cells.push([rowNo+1,c+1,t,NUM.test(t)?'r':''])}
+   if(cur)for(const [c,a,e,q,ta,te] of cur){let t=this.str(u,a,e);if(q&&t.indexOf('"')>=0)t=t.replace(/""/g,'"');if(te>ta)t+=this.str(u,ta,te);if(t!=='')cells.push([rowNo+1,c+1,t,NUM.test(t)?'r':''])}
    rowNo++;used=next;col=0;st=0;fs=next;fe=-1;quoted=false;cur=rowNo>=i0&&rowNo<r2?[]:null;
   };
   let i=0;
@@ -81,7 +81,7 @@ export class CsvRows{
    const b=u[i];
    if(skipLF){skipLF=false;if(b===10){used=i+1;fs=i+1;continue}}
    if(st===2){if(b===34){st=3;qi=i}continue}
-   if(st===3){if(b===34){st=2;continue}st=4;fe=qi}
+   if(st===3){if(b===34){st=2;continue}st=4;fe=qi;ts=i}
    if(b===sep){field(i);fs=i+1;fe=-1;st=0;quoted=false}
    else if(b===10){field(i);row(i+1)}
    else if(b===13){if(i+1>=n&&!eof)break;field(i);row(i+1);skipLF=true}
@@ -121,7 +121,7 @@ export async function* csvSearchText(file,{sep=',',signal,encoding,chunk=1<<20,f
 const count1=(t,from)=>{let n=0;for(let k=t.indexOf('\u0001',from);k>=0;k=t.indexOf('\u0001',k+1))n++;return n};
 const ROW_END=/\r\n?|\n/g;
 // One decoded piece of the file -> search text. S carries the state between pieces: st 0 start of a cell, 1 inside a plain cell,
-// 2 inside quotes, 3 just after a quote inside quotes (closing, or the first of ""), 4 dropping text after a closing quote; cr: the piece
+// 2 inside quotes, 3 just after a quote inside quotes (closing, or the first of ""), 4 copying text after a closing quote (appended to the cell); cr: the piece
 // ended with a row-ending CR (a LF that starts the next piece belongs to it). Plain runs are converted with two replaces, not per char.
 export function csvTextStep(s,S,sep){
  if(s.indexOf('\u0001')>=0||s.indexOf('\u0003')>=0)s=s.replace(/[\u0001\u0003]/g,' ');
@@ -130,7 +130,7 @@ export function csvTextStep(s,S,sep){
  while(i<n){
   if(st===2){const q=s.indexOf('"',i);if(q<0){out+=s.slice(i);i=n;break}out+=s.slice(i,q);i=q+1;st=3;continue}
   if(st===3){if(s.charCodeAt(i)===34){out+='"';i++;st=2;continue}st=4}
-  if(st===4){let j=i;for(;j<n;j++){const c=s.charCodeAt(j);if(c===sc||c===10||c===13)break}i=j;if(j<n)st=1;continue}
+  if(st===4){let j=i;for(;j<n;j++){const c=s.charCodeAt(j);if(c===sc||c===10||c===13)break}if(j>i)out+=s.slice(i,j);i=j;if(j<n)st=1;continue}
   // plain text up to the next quote that opens a quoted cell (one at the start of a cell; any other quote is cell text)
   let q=s.indexOf('"',i);
   while(q>=0){const c=q===i?-1:s.charCodeAt(q-1);if(q===i?st===0:(c===sc||c===10||c===13))break;q=s.indexOf('"',q+1)}

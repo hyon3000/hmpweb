@@ -1,8 +1,8 @@
-import {parseMesh,parsePly,gcodeSource,parseGcode,parseGcodeBytes} from './extra-geometry.mjs?v=203';
+import {parseMesh,parsePly,gcodeSource,parseGcode,parseGcodeBytes} from './extra-geometry.mjs?v=222';
 import {displayPrimitives} from './dxf-standard-geometry.mjs?v=203';
 import {openMeshDxf,UnsupportedMesh} from './mesh-dxf-index.mjs?v=203';
 import {selectVisible3,selectVisibleFrame} from './cad-visibility.mjs?v=203';
-import {readThreeMf} from './mesh-3mf.mjs?v=203';
+import {readThreeMf} from './mesh-3mf.mjs?v=222';
 
 import {inspectDxf,entityBatches} from './stream-dxf.js?v=203';
 import {parseDxf,SpatialIndex} from './cadview/cadview.js';

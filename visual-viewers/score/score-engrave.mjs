@@ -117,7 +117,7 @@ export class Engraver {
     const sp = this.sp, ts = st.ts, len = measureLen(m, ts), beat = beatTicks(ts), hdr = this.hdr;
     const on = new Map();
     const items = staves.map(() => []);
-    const need = t => { let x = on.get(t); if (!x) on.set(t, x = { lead: 0, lyr: 0, trail: 0, solid: false }); return x; };
+    const need = t => { let x = on.get(t); if (!x) on.set(t, x = { lead: 0, lyr: 0, trail: 0, right: 0, solid: false }); return x; };
     const info = staves.map(() => ({})), accAll = [];
     for (let s = 0; s < staves.length; s++) {
       const staff = staves[s], sv = m.v[s] || [[]], flat = [];
@@ -165,6 +165,8 @@ export class Engraver {
           });
         }
         const ox = need(it.t);
+        // right extent of a note head / rest with its augmentation dots: the next column may not start inside it, however far the bar is squeezed
+        if (e.k === 'r' || e.k === 'n' || e.k === 'c') ox.right = Math.max(ox.right, ((e.k === 'r' ? 1.4 : 1.18) + (e.dt ? (e.k === 'r' ? 0.5 : 0.4) + 0.6 * e.dt : 0)) * sp);
         if (it.acc && it.acc.some(a => a !== null)) ox.lead = Math.max(ox.lead, (1.3 + 0.9 * Math.max(0, it.acc.filter(a => a !== null).length > 3 ? 1 : 0) + it.acc.reduce((s, a) => s + (a === null ? 0 : Math.max(0, accWidth(a) - 0.95)), 0)) * sp);
         if (it.gn && !it.after) ox.lead = Math.max(ox.lead, (it.gn * 1.7 + 0.4) * sp);
         if (it.after) ox.trail = Math.max(ox.trail, (it.gk + 1) * 1.5 * sp);
@@ -184,13 +186,13 @@ export class Engraver {
     }
     // onsets: marks that do not sit on a note/rest/lead-bearing onset do not create spacing
     const keys = [...on.keys()].filter(t => { const x = on.get(t); return x.solid || x.lead > 0; }).sort((a, b) => a - b);
-    const onsets = keys.map(t => ({ t, lead: on.get(t).lead, lyr: on.get(t).lyr, trail: on.get(t).trail }));
+    const onsets = keys.map(t => ({ t, lead: on.get(t).lead, lyr: on.get(t).lyr, trail: on.get(t).trail, right: on.get(t).right }));
     const gapFor = d => sp * (2.4 + 1.55 * Math.log2(Math.max(1, d / (TPQ / 8))));
     let pos = 0; const posOf = new Map(); const mst = m.mst > 0 ? m.mst : 1;   // mst = stretch factor of this bar (Measure properties)
     for (let k = 0; k < onsets.length; k++) {
       const x = onsets[k]; pos += x.lead + (k === 0 ? 0.8 * sp : 0); x.pos = pos; posOf.set(x.t, pos);
       const next = k + 1 < onsets.length ? onsets[k + 1].t : len;
-      x.gap = Math.max(gapFor(Math.max(TPQ / 8, next - x.t)), x.lyr, x.trail + 1.6 * sp, 2.2 * sp) * mst;
+      x.gap = Math.max(gapFor(Math.max(TPQ / 8, next - x.t)), x.lyr, x.trail + 1.6 * sp, x.right + 0.6 * sp, 2.2 * sp) * mst;
       pos += x.gap;
     }
     const content = Math.max(pos, 4 * sp * Math.max(1, len / TPQ) * 0.6 * mst);
@@ -272,6 +274,7 @@ export class Engraver {
       const isLast = j >= preps.length, forced = !isLast && breakBefore(preps[j]);
       if (!(f > 0) || ((isLast || forced) && f > 1.35)) f = Math.min(Math.max(f, .6), (isLast || forced) ? 1.0 : 3);
       f = Math.min(f, 3.2);
+      f = Math.max(f, 0.8);   // never squeeze columns below 80% of their spacing: notes, rests and dots would run into each other (an over-full bar runs past the line instead)
       if (this.hdr.page && this.hdr.page.just === 0) f = Math.min(f, 1.0);
       const court = preps[j] && preps[j].st.ksChanged ? preps[j].keyW : 0;
       systems.push({ a: i, b: j, f, hdr, first, court, pb: !!(preps[i].m.pb || hasBreak(preps[i], 'page')) });

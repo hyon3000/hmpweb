@@ -1,4 +1,4 @@
-// ONE boot of the bundled rHWP engine for the rHWP workers (rhwp-body-worker, hwpx-window-worker, legacy-layout-worker).
+// ONE boot of the bundled rHWP engine for the rHWP workers (rhwp-body-worker, hwpx-window-worker).
 // The .wasm comes from the same folder when the app runs from file:, otherwise from the project's asset mirror (as before).
 import {capRhwpMemory} from './rhwp-memory-limit.mjs';
 export const rhwpWasmUrl=()=>location.protocol==='file:'?new URL('../vendor/rhwp/rhwp_bg.wasm',import.meta.url):new URL('https://raw.githubusercontent.com/hyon3000/hmpweb_storage/main/visual-viewers/vendor/rhwp/rhwp_bg.wasm');

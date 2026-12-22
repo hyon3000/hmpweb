@@ -67,6 +67,7 @@ Not O(1) in editing mode, by design: the model and PDF.js hold the document, whi
 Writer buffering peak: 0.1-6 MB per save (4 MiB flush). `load({size:3e9})` returns view-only immediately (no read).
 
 ## Tests
+Overlay edits (a run whose show operator cannot be identified): the old words are removed from the page when whole operators lie inside the run, and the box under them is covered by a REPLAY of the page's own graphics (text left out) clipped to the box, so coloured cells, gradients, patterns and pictures stay as they were (never a white box). `node tests/cover-bg-test.mjs` (poppler; 111 checks).
 `node tests/run-tests.mjs` (17 checks: model, edits, save, re-open in PDF.js, limits, CFF/TTC Korean+Japanese, TrueType Cyrillic/Greek, no-font warning).
 `tests/roundtrip.mjs in.pdf out.pdf [--edit] [--font=x.ttc]`, `tests/make-sample.mjs` (authors our own sample PDFs), `tests/browser-test.html` + `browser-server.mjs`
 (headless Firefox run of load/save incl. raster mode). Also checked with poppler (`pdftotext`, `pdffonts`, `pdftoppm`) and Ghostscript (no errors).

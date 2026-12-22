@@ -169,4 +169,12 @@ const makeBlocks = (N, stv) => {
   console.log('stream export: ' + N + ' measures, ' + (res.size / 1048576).toFixed(1) + ' MB output, ' + (Date.now() - t0) + ' ms, heap growth ' + ((peak - base) / 1048576).toFixed(1) + ' MB');
   ok(res.measures === N, 'all 120k measures exported'); ok(peak - base < 60 * 1048576, 'heap stays flat during 120k-measure export');
 }
+// sysex inside a track: the importer must skip exactly its payload (regression: `q += rv()` landed one byte short and garbled every later delta)
+{
+  const { parseMidi } = await import('../score-midi-import.mjs');
+  const trk = [0x00, 0x90, 60, 100, 0x60, 0x80, 60, 0, 0x00, 0xF0, 0x05, 0x7E, 0x7F, 0x09, 0x01, 0xF7, 0x00, 0xF7, 0x02, 0x01, 0xF7, 0x60, 0x90, 62, 100, 0x60, 0x80, 62, 0, 0x00, 0xFF, 0x2F, 0x00];
+  const f = new Uint8Array([0x4D, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 0, 0, 1, 0x01, 0xE0, 0x4D, 0x54, 0x72, 0x6B, 0, 0, 0, trk.length, ...trk]);
+  const ev = parseMidi(f).tracks[0].filter(e => e.ty !== undefined).map(e => e.tick + ':' + e.ty + ':' + e.a);
+  ok(ev.join() === '0:9:60,96:8:60,192:9:62,288:8:62', 'sysex (F0 and F7 forms) is skipped exactly: ' + ev);
+}
 console.log(pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);

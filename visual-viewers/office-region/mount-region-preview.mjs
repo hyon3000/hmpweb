@@ -1,6 +1,6 @@
 // Experimental fixed-grid viewport preview. Explicit opt-in only.
-import {openRegionSession} from './region-client.mjs?v=221';
-import {discoverSheets} from './xlsx-region.mjs?v=221';
+import {openRegionSession} from './region-client.mjs?v=222';
+import {discoverSheets} from './xlsx-region.mjs?v=222';
 export async function mountXlsxRegionPreview(file,container,{sheetPart,sharedPart,kind='xlsx'}={}){
   const pdfjs=await import('../vendor/pdfjs/build/pdf.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc=new URL('../vendor/pdfjs/build/pdf.worker.mjs',import.meta.url).href;

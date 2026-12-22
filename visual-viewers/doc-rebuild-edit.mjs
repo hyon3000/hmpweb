@@ -6,7 +6,7 @@
 // A click is matched to the nearest paragraph on the page; where there is no text at all a small hint says so.
 // Memory: the module's document model (bounded by its own limits) + one box per edited paragraph on screen. Huge files never get here.
 import { norm, realAt, firstDiff } from './doc-edit-xml.mjs';
-const MODS = { rtf: './rebuild/rtf/rtf-rebuild.mjs', hwp: './rebuild/hwp/hwp-rebuild.mjs?v=221', doc: './rebuild/doc/doc-rebuild.mjs', ppt: './rebuild/ppt/ppt-rebuild.mjs', pdf: './rebuild/pdf/pdf-rebuild.mjs?v=221' };
+const MODS = { rtf: './rebuild/rtf/rtf-rebuild.mjs?v=222', hwp: './rebuild/hwp/hwp-rebuild.mjs?v=222', doc: './rebuild/doc/doc-rebuild.mjs?v=222', ppt: './rebuild/ppt/ppt-rebuild.mjs?v=222', pdf: './rebuild/pdf/pdf-rebuild.mjs?v=222' };
 const friendly = (e, fallback) => (e && (e.code || e.friendly) && e.message ? e.message : fallback || 'This file could not be prepared for text editing. You can still read it.');
 const cssDone = new WeakSet();
 function css(doc) {
@@ -20,7 +20,7 @@ function css(doc) {
 export async function rebuildEditor(ctx) {
   const { file, kind, store, container, setStatus } = ctx;
   setStatus?.('Preparing text editing…');
-  const mod = await import(MODS[kind].includes('?') ? MODS[kind] : MODS[kind] + '?v=207');
+  const mod = await import(MODS[kind].includes('?') ? MODS[kind] : MODS[kind] + '?v=221');
   const tooBig = mod.tooBigNote || mod.VIEW_ONLY_NOTE || 'This document is too large to edit here, but you can still read it.';
   if (mod.limits?.maxBytes && file.size > mod.limits.maxBytes) throw Object.assign(new Error(tooBig), { friendly: true });
   let model;

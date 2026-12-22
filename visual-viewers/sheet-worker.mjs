@@ -1,10 +1,10 @@
 // Spreadsheet data worker for the grid viewer (sheet-view.mjs / sheet-grid.mjs).
 // Windowed readers only: CSV/TSV (office-region/csv-rows.mjs: sparse row index, one offset per 256 rows), XLSX/ODS (existing region readers),
 // XLS (existing legacy reader). Nothing here reads a whole file into memory.
-import {CsvRows} from './office-region/csv-rows.mjs?v=221';
-import {openZip,discoverSheets,readRegion} from './office-region/xlsx-region.mjs?v=221';
-import {scanXml} from './office-region/ooxml-parts.mjs?v=221';
-import {discoverOdfSheets,readOdfCells} from './office-region/odf-region.mjs?v=221';
+import {CsvRows} from './office-region/csv-rows.mjs?v=222';
+import {openZip,discoverSheets,readRegion} from './office-region/xlsx-region.mjs?v=222';
+import {scanXml} from './office-region/ooxml-parts.mjs?v=222';
+import {discoverOdfSheets,readOdfCells} from './office-region/odf-region.mjs?v=222';
 import {openLegacyRegion} from './office-region/legacy-region.mjs';
 import {createEngine,PENDING} from './sheet-formula.mjs';
 import {bindPrefixCache,createPrefixCache,openOpfsPrefixStore,removePrefixSession,prefixBudget} from './office-region/zip-prefix-cache.mjs?v=221';
@@ -36,8 +36,9 @@ const MON=['January','February','March','April','May','June','July','August','Se
 const p2=n=>String(n).padStart(2,'0');
 function stripCode(code){return code.split(';')[0].replace(/\[[^\]]*\]/g,m=>/^\[\$/.test(m)?(m.slice(2).split('-')[0]):'').replace(/_./g,'').replace(/\*./g,'')}
 function isDateCode(code){if(!code||/^general$/i.test(code))return false;const c=code.split(';')[0].replace(/"[^"]*"/g,'').replace(/\\./g,'').replace(/\[[^\]]*\]/g,'');return /[ymdhs]/i.test(c)&&!/^[#0?.,%\s$]*$/.test(c)}
+let DATE_SHIFT=0;   // 1462 days for date1904 workbooks
 function fmtDate(v,code){
- const ms=Math.round((v-25569)*86400000),d=new Date(ms);if(!Number.isFinite(ms)||Math.abs(ms)>8.64e15)return String(v);
+ const ms=Math.round((v+DATE_SHIFT-25569+(!DATE_SHIFT&&v>=1&&v<60?1:0))*86400000) /* Excel's 1900 system counts the non-existent 1900-02-29, so serials 1..59 are one day later than the 1970 arithmetic gives */,d=new Date(ms);if(!Number.isFinite(ms)||Math.abs(ms)>8.64e15)return String(v);
  const Y=d.getUTCFullYear(),M=d.getUTCMonth(),D=d.getUTCDate(),h=d.getUTCHours(),mi=d.getUTCMinutes(),s=d.getUTCSeconds(),wd=d.getUTCDay();
  const c=stripCode(code),ampm=/AM\/PM|A\/P/i.test(c);let out='',prevH=false;
  const re=/"([^"]*)"|\\(.)|(yyyy|yy|mmmm|mmm|mm|m|dddd|ddd|dd|d|hh|h|ss|s|AM\/PM|A\/P|\.0+)|(.)/gi;let m;
@@ -123,7 +124,7 @@ async function parseStyles(file,id){
 const colNum=s=>{let c=0;for(let i=0;i<s.length;i++)c=c*26+s.charCodeAt(i)-64;return c};
 class Xlsx{
  constructor(file){this.file=file;this.heads=new Map()}
- async init(id){await bindDiskPrefix(this.file);this.list=await discoverSheets(this.file);if(!this.list.length)throw new Error('No sheets');this.styles=await parseStyles(this.file,id);return {sheets:this.list.map(s=>({name:s.name})),styles:this.styles.table}}
+ async init(id){await bindDiskPrefix(this.file);this.list=await discoverSheets(this.file);if(!this.list.length)throw new Error('No sheets');DATE_SHIFT=this.list[0].date1904?1462:0;this.styles=await parseStyles(this.file,id);return {sheets:this.list.map(s=>({name:s.name})),styles:this.styles.table}}
  async sheet(i,id){
   const sh=this.list[i],meta={rows:0,cols:0,final:false,colW:{},defW:64,merges:[],freeze:null};
   const zip=await openZip(this.file),e=(await zip.find([sh.sheetPart])).get(sh.sheetPart);
@@ -246,7 +247,7 @@ function typedXlsx(c){const v=c.value;if(c.type==='b')return v==='1';if(c.type==
 Xlsx.prototype.rawTyped=async function(i,r1,r2,c1,c2){const sh=this.list[i];const got=await readRegion(this.file,{r1,r2,c1,c2},{sheetPart:sh.sheetPart,sharedPart:sh.sharedPart,cap:110000});return got.map(c=>({r:c.row,c:c.col,v:typedXlsx(c),f:c.f||undefined,cached:c.value!==''&&c.value!=null}))};
 Csv.prototype.rawTyped=async function(s,r1,r2,c1,c2){const rd=await this.read(r1,r2,c1,c2);return rd.cells.map(t=>({r:t[0],c:t[1],v:tOf(t[2])}))};
 for(const C of [Ods,Xls])C.prototype.rawTyped=async function(s,r1,r2,c1,c2){const rd=await this.read(s,r1,r2,c1,c2);return rd.cells.map(t=>({r:t[0],c:t[1],v:t[3]==='c'&&(t[2]==='TRUE'||t[2]==='FALSE')?t[2]==='TRUE':tOf(t[2])}))};
-const serial=(y,m,d,hh=0,mi=0,ss=0)=>Date.UTC(y,m-1,d,hh,mi,ss)/86400000+25569;
+const serial=(y,m,d,hh=0,mi=0,ss=0)=>{const v=Date.UTC(y,m-1,d,hh,mi,ss)/86400000+25569;return v-DATE_SHIFT-(!DATE_SHIFT&&v>=2&&v<61?1:0)};   // a typed date as a serial of THIS workbook's system (inverse of fmtDate: 1904 shift, Excel's 1900-02-29)
 function parseInput(raw){
  if(raw==='')return {kind:'e',v:null};
  if(raw[0]==="'")return {kind:'s',v:raw.slice(1)};

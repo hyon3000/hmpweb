@@ -1,3 +1,4 @@
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpCrc32)document.write('<script src="hmp-crc32.js?v=222"><\/script>');
 /* HMP image converter for Save As: streams image sources into BMP, PNG, TIFF (all pages),
    PDF (one page per image/TIFF page), GIF (single frame) and bounded-size WebP/JPG.
    Bulk pixels only ever live in one reusable band (about 4 MiB of RGBA); tables kept in
@@ -301,12 +302,9 @@
     dv.setUint32(0, data.length);
     for (let i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
     out.set(data, 8);
-    let crc = 0xffffffff;
-    for (let i = 4; i < 8 + data.length; i++) crc = CRC[(crc ^ out[i]) & 255] ^ (crc >>> 8);
-    dv.setUint32(8 + data.length, (crc ^ 0xffffffff) >>> 0);
+    dv.setUint32(8 + data.length, (g.HmpCrc32.update(0xffffffff, out.subarray(4, 8 + data.length)) ^ 0xffffffff) >>> 0);   // the one CRC-32: hmp-crc32.js
     return out;
   }
-  const CRC = Uint32Array.from({ length: 256 }, (_, i) => { let c = i; for (let j = 0; j < 8; j++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
 
   // Optional graphic effects (same CSS filter model as the Save As effects dialog), applied per band.
   function fxPlan(fx) {

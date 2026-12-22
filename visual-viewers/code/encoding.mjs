@@ -1,4 +1,5 @@
 // All source ranges use original byte offsets. Encoding changes are explicit; no source bytes are uploaded.
+import {detectEncodingBytes} from '../office-region/text-regions.mjs?v=222';
 export const sourceEncodings=['auto','utf-8','utf-16le','utf-16be','euc-kr','windows-1252'];
 function valid(b,enc){try{new TextDecoder(enc,{fatal:true}).decode(b,{stream:true});return true}catch{return false}}
 export function sniffEncoding(b,requested='auto'){
@@ -15,10 +16,8 @@ export function sniffEncoding(b,requested='auto'){
   if(b.length>=4&&even>b.length*.18&&odd<b.length*.05)return {encoding:'utf-16be',bom:0};
   return {encoding:valid(b,'utf-8')?'utf-8':'windows-1252',bom:0}; // stray NUL bytes: still show the text
  }
- if(valid(b,'utf-8'))return {encoding:'utf-8',bom:0};
- if(valid(b,'euc-kr'))return {encoding:'euc-kr',bom:0};
- if(valid(b,'windows-1252'))return {encoding:'windows-1252',bom:0};
- throw Error('Unknown source encoding; select a supported encoding.');
+ // The one app-wide detector, limited to what encodeSource can write back (a head cut inside a character is not an error).
+ return {encoding:detectEncodingBytes(b,{total:b.length+1,allow:sourceEncodings.slice(1)}),bom:0};
 }
 let cp949,cp1252;
 function getReverse(enc){

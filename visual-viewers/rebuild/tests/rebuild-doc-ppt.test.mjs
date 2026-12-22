@@ -98,9 +98,6 @@ function unzip(buf) {
   const out = Buffer.from(await (await ppt.save(m)).arrayBuffer());
   const z = unzip(out);
   check(z.get('ppt/slides/slide1.xml').toString().includes('EDITED line one') && z.has('ppt/slides/slide2.xml') && z.has('ppt/media/image1.png'), 'ppt: pptx has edit, 2 slides, media');
-  const { buildSlidePackage } = await import('../../office-region/slide-package.mjs');
-  const sp = await buildSlidePackage(new File([out], 'x.pptx'), 1);
-  check(sp.blob.size > 0, "ppt: viewer's own pptx slide reader accepts the file");
   const m2 = await ppt.load(blob('t2.ppt'));
   check(m2.slides[0].shapes.some((s) => s.paragraphs?.some((p) => p.bullet && p.level === 1)), 'ppt: nested bullet level');
 }

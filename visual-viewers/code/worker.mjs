@@ -1,4 +1,4 @@
-import {CodeReader} from './range-reader.mjs?v=221';
+import {CodeReader} from './range-reader.mjs?v=222';
 import {findPair,findDeclaration} from './analysis.mjs?v=221';
 let reader,active=null,queue=null,running=false;
 async function pump(){if(running)return;running=true;try{while(queue){const m=queue;queue=null;const c=new AbortController();active={id:m.id,c};try{

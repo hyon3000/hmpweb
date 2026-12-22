@@ -1,8 +1,9 @@
 // Markdown reader (GitHub-style rendering). Dependency-free, lazy module; safe: every node is created with
 // createElement/textContent (no innerHTML), HTML in the source is escaped or reduced to a tiny attribute-free allowlist.
 // Small files render progressively in time slices; files over 5 MB use a byte-offset block index plus windowed rendering.
-import { createLocalContext, isLocalRef } from './local-folder.mjs';
+import { createLocalContext, isLocalRef } from './local-folder.mjs?v=221';
 import { decodeHtml } from './office-region/xml-entities.mjs?v=221';
+import { detectEncoding } from './office-region/text-regions.mjs?v=222';   // the one encoding detector for the whole app
 const BIG = 5 * 1048576, CHUNK = 2 << 20, HARD = 1 << 20, PLAIN_LIMIT = 200000;
 const INL_MAX = 20000; // inline parsing is skipped (plain text) above this many chars: its worst cases are quadratic
 const K_OTHER = 0, K_LIST = 1, K_ICODE = 2, K_HEAD = 3, K_FM = 4;
@@ -530,13 +531,11 @@ function bright(el) {
 async function readAll(file) {
   // Returns the file as UTF-8 bytes (re-encoded when the source is UTF-16 or a legacy code page) and the BOM length.
   const head = new Uint8Array(await file.slice(0, 65536).arrayBuffer());
-  let enc = null;
-  if (head[0] === 0xff && head[1] === 0xfe) enc = 'utf-16le'; else if (head[0] === 0xfe && head[1] === 0xff) enc = 'utf-16be';
-  else { try { new TextDecoder('utf-8', { fatal: true }).decode(head, { stream: true }); } catch { enc = 'euc-kr'; } }
-  if (!enc) return { bom: head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf ? 3 : 0, mem: null };
+  const enc = await detectEncoding(file);
+  if (enc === 'utf-8') return { bom: head[0] === 0xef && head[1] === 0xbb && head[2] === 0xbf ? 3 : 0, mem: null };
   if (file.size > 32 * 1048576) throw Object.assign(new Error('encoding'), { fallback: true });
   const raw = await file.arrayBuffer(); let text;
-  if (enc === 'euc-kr') { try { text = new TextDecoder('euc-kr', { fatal: true }).decode(raw); } catch { text = new TextDecoder('windows-1252').decode(raw); } } else text = new TextDecoder(enc).decode(raw);
+  text = new TextDecoder(enc).decode(raw);
   return { bom: 0, mem: new TextEncoder().encode(text.replace(/^﻿/, '')) };
 }
 
@@ -569,7 +568,7 @@ async function mountInner(file, container, signal) {
       srcHost = mk('div', 'hmpmd-src'); root.insertBefore(srcHost, toc); srcAC = new AbortController();
       try {
         const stem = file.name.replace(/\.[^.\\/]+$/, '') || file.name, plainFile = new File([file], stem + '.txt', { type: 'text/plain', lastModified: file.lastModified });
-        const m = await import('./office-region/mount-text-region.mjs?v=221'); const c = await m.mountTextRegion(plainFile, srcHost, { signal: srcAC.signal });
+        const m = await import('./office-region/mount-text-region.mjs?v=222'); const c = await m.mountTextRegion(plainFile, srcHost, { signal: srcAC.signal });
         if (!live() || !srcHost) { c?.(); return; } srcCleanup = c;
       } catch (e) { if (srcHost) { srcHost.textContent = 'The plain text view could not be opened.'; } }
     } else {
@@ -739,7 +738,7 @@ export async function mountMdReader(file, container, { signal } = {}) {
     if (e?.name === 'AbortError' || signal?.aborted) throw e;
     console.warn('[HMP] Markdown reader unavailable, showing plain text', e);
     const stem = file.name.replace(/\.[^.\\/]+$/, '') || file.name;
-    const m = await import('./office-region/mount-text-region.mjs?v=221');
+    const m = await import('./office-region/mount-text-region.mjs?v=222');
     return m.mountTextRegion(new File([file], stem + '.txt', { type: 'text/plain' }), container, { signal });
   }
 }

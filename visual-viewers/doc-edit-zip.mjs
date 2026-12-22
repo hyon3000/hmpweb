@@ -2,8 +2,8 @@
 // Only the central directory is read into memory; entries are copied as Blob slices (no recompression, no big buffers).
 // The central directory is parsed by the one shared ZIP64-aware parser (office-region/zip-core.mjs); output uses ZIP64 records
 // only where a value does not fit the classic 16/32-bit fields.
-import {crc32,zip64Extra,endRecords,Z32} from './office-region/zip-build.mjs?v=221';
-import {readCentralDirectory} from './office-region/zip-core.mjs?v=221';
+import {crc32,zip64Extra,endRecords,Z32} from './office-region/zip-build.mjs?v=222';
+import {readCentralDirectory} from './office-region/zip-core.mjs?v=222';
 import {inflate as flateInflate,deflate as flateDeflate,FlateLimit} from './office-region/flate.mjs?v=221';
 const u16 = (b, o) => b[o] | b[o + 1] << 8, u32 = (b, o) => (b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0;
 export {crc32};

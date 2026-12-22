@@ -1,7 +1,7 @@
 // Spreadsheet viewer entry point: CSV, TSV, XLSX/XLSM/XLTX, XLS/XLT, ODS/OTS/FODS all open in the same grid.
 // A module worker (sheet-worker.mjs) does every file read; this side only draws.
 import {mountGrid} from './sheet-grid.mjs';
-import {sheetClient} from './sheet-client.mjs?v=221';
+import {sheetClient} from './sheet-client.mjs?v=222';
 const KIND={csv:'csv',tsv:'tsv',xlsx:'xlsx',xlsm:'xlsx',xltx:'xlsx',xltm:'xlsx',xls:'xls',xlt:'xls',ods:'ods',ots:'ods',fods:'ods'};
 export const sheetExtensions=Object.keys(KIND);
 export async function mountSheetFile(file,container,{signal}={}){

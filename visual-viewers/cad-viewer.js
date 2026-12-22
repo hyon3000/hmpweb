@@ -33,7 +33,7 @@ function controls(canvas, handlers){
 }
 function convertDwg(file){
  return new Promise((resolve,reject)=>{
- const worker=new Worker(new URL('dwg-to-dxf.js',assets),{type:'module'});
+ const worker=new Worker(new URL('dwg-to-dxf.js?v=222',assets),{type:'module'});
  let done=false;
  function finish(error,value){if(done)return;done=true;worker.terminate();error?reject(error):resolve(value);}
  worker.onmessage=({data})=>data.dxf?finish(null,{file:data.dxf instanceof Blob?data.dxf:new Blob([data.dxf]),solidGeometry:data.solidGeometry,solidInfo:data.solidInfo,cacheName:data.cacheName}):finish(Error(data.error||'DWG conversion failed.'));
@@ -94,7 +94,7 @@ async function mountCad(file,container){
  const input=format==='dwg'&&!directDwg?await convertDwg(file):{file};cacheName=input.cacheName;
  if(!container.isConnected)throw Error('Viewer closed.');
  const lib=await libPromise;
- worker=new Worker(new URL(directDwg?'dwg-direct-worker.mjs':'paged-cad-worker.js?v=203',assets),{type:'module'});
+ worker=new Worker(new URL(directDwg?'dwg-direct-worker.mjs?v=222':'paged-cad-worker.js?v=222',assets),{type:'module'});
  const initial=new Promise((resolve,reject)=>{resolveReady=resolve;rejectReady=reject;});
  worker.onmessage=({data:m})=>{
   if(m.type==='closed'){worker.terminate();return;}

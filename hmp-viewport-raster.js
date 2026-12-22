@@ -1,3 +1,4 @@
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpCrc32)document.write('<script src="hmp-crc32.js?v=222"><\/script>');
 /* Random-access BMP and streaming non-interlaced PNG. No whole-file/pixel allocation. */
 (function(g){'use strict';
 const READ=1024**2,ROW=32*1024**2,MAX_PIXELS=1024**2;
@@ -70,8 +71,7 @@ async function bmp(file,signal){
  }};
 }
 const paeth=(a,b,c)=>{const p=a+b-c,pa=Math.abs(p-a),pb=Math.abs(p-b),pc=Math.abs(p-c);return pa<=pb&&pa<=pc?a:pb<=pc?b:c;};
-const crcTable=Uint32Array.from({length:256},(_,i)=>{let c=i;for(let j=0;j<8;j++)c=(c&1)?0xedb88320^(c>>>1):c>>>1;return c>>>0;});
-function crcUpdate(c,a){for(let i=0;i<a.length;i++)c=crcTable[(c^a[i])&255]^(c>>>8);return c>>>0;} // indexed loop: about 4-7x faster than for-of on a Uint8Array (node/V8: 97-188 -> 700 MB/s)
+const crcUpdate=(c,a)=>g.HmpCrc32.update(c,a)>>>0; // the one CRC-32: hmp-crc32.js (indexed loop, 700 MB/s in node/V8)
 async function png(file,signal,{diskBytes=2*1024**3}={}){
  const h0=await bytes(file,0,33,signal),h=dv(h0),w=h.getUint32(16),height=h.getUint32(20),depth=h0[24],type=h0[25],interlace=h0[28];
  const channels=({0:1,2:3,3:1,4:2,6:4})[type],allowed=({0:[1,2,4,8,16],2:[8,16],3:[1,2,4,8],4:[8,16],6:[8,16]})[type];

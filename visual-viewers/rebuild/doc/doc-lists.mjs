@@ -1,7 +1,7 @@
 // Minimal MS-DOC list support: which paragraphs are bulleted / numbered (ilfo + ilvl from the paragraph's PAPX)
 // and whether that list's level uses a bullet (nfc 23) or a number. Number styles other than plain decimal are
 // simplified to decimal on save.
-import { u16, u32 } from '../common/bytes.mjs';
+import { u16, u32 } from '../common/bytes.mjs?v=222';
 
 /** Raw PAPX group-of-sprms reader (own FKP walk; the viewer's reader only returns decoded properties). */
 export function makeRawPapx(w, t, pair) {

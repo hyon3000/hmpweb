@@ -221,7 +221,10 @@ async function open(file,life,opts={}){
  // ---- coefficient rows for rendering ----
  const rr=createReader(file,stream?newKernel():null);let rrBusy=Promise.resolve();
  function newRowBufs(){return {dc:comps.map(c=>new Int16Array(c.vi*c.bw)),ac:comps.map(c=>new Int16Array(c.vi*c.bw*63))}}
- function remember(m,o){cache.set(m,o);while(cache.size>ROW_CACHE){cache.delete(cache.keys().next().value)}}
+ // Keep enough decoded MCU rows (<= 32 MiB, 6..64 rows; O(width), never O(file)) for one 1:1 tile band, so the next tile beside it
+ // reuses them instead of Huffman-decoding the same rows again.
+ const KEEP=Math.max(ROW_CACHE,Math.min(64,Math.floor(32*MiB/Math.max(1,comps.reduce((t,c)=>t+c.vi*c.bw*128,0)))));
+ function remember(m,o){cache.set(m,o);while(cache.size>KEEP){cache.delete(cache.keys().next().value)}}
  async function decodeStreamRow(m,signal){ // sequential decode from the nearest index entry; caches every row passed
   const k=Math.floor(m/stride),r0=k*stride;if(ixPos[k]<0)return null;
   const S=makeScan(first.sos,first.start);S.ri=H.ri;const st={pos:ixPos[k],bb:ixBB[k],bc:ixBC[k]};
@@ -229,7 +232,7 @@ async function open(file,life,opts={}){
   for(let r=r0;r<=m;r++){signal?.throwIfAborted();life?.throwIfAborted();const o=cache.get(r)||newRowBufs();
    for(let i=0;i<S.comps.length;i++){S.comps[i].dc=o.dc[i];S.comps[i].ac=o.ac[i];o.dc[i].fill(0);o.ac[i].fill(0)}
    let u=0;while(u<mcusX){u=rr.run(S,u,mcusX,r,mcusX,null);if(u<mcusX)await rr.more()}
-   if(r>=m-ROW_CACHE+1||r===m)remember(r,o);if(r===m)return o}
+   if(r>=m-KEEP+1||r===m)remember(r,o);if(r===m)return o}
   return null}
  async function getRow(m,signal){
   if(prog||!stream){if(!finished){while(!finished)await waitProgress(signal)}}else while(rowsReady<=m&&!finished)await waitProgress(signal);

@@ -3,7 +3,7 @@
 // graph (font programs, encodings, widths, ToUnicode, images, shadings ... copied object-for-object with new numbers, stream bytes
 // untouched). New letters are encoded with the original font when its subset has them; others use a fallback font (see pdf-rebuild.mjs).
 // Anything that cannot be proven safe returns null and the caller uses the old "re-typeset" path for that page only.
-import { Name, Ref, Str, Stream, Op, Lexer, parseValue } from './pdf-objs.mjs?v=221';
+import { Name, Ref, Str, Stream, Op, Lexer, parseValue } from './pdf-objs.mjs?v=222';
 import { pdfNum, latin1 } from './pdf-writer.mjs';
 import { stdWidth, stdFontName, winAnsi } from './std-metrics.mjs';
 
@@ -124,11 +124,13 @@ export async function walkContent(doc, bytes, res, ctx, depth = 0, ctm0 = ID, in
   const fontRes = doc.resolve(res?.Font), xoRes = doc.resolve(res?.XObject);
   for (;;) {
     lx.skipWs(); const here = lx.p; const t = lx.next(); if (t === undefined) break;
-    if (!(t instanceof Op) || t.o === '[' || t.o === '<<') { if (argStart < 0) argStart = here; try { args.push(t instanceof Op ? parseValue(lx, false, t) : t); } catch { break; } continue; }
+    if (!(t instanceof Op) || t.o === '[' || t.o === '<<') { if (argStart < 0) argStart = here; try { args.push(t instanceof Op ? parseValue(lx, false, t) : t); } catch { if (!depth) ctx.partial = true; break; } continue; }
     const o = t.o, end = lx.p, s = argStart < 0 ? here : argStart; const n = args.length;
     switch (o) {
-      case 'q': stack.push({ ...g }); break;
-      case 'Q': if (stack.length) g = stack.pop(); break;
+      // The page's own stream (depth 0): a Q with nothing to restore is ignored by viewers, so it is recorded (renderHybrid removes it: inside a wrapper it
+      // would pop the wrapper's state); qBal > 0 at the end = q left open (renderHybrid closes them, so no state leaks into the cover or the new text).
+      case 'q': stack.push({ ...g }); if (!depth) ctx.qBal = (ctx.qBal || 0) + 1; break;
+      case 'Q': if (stack.length) { g = stack.pop(); if (!depth) ctx.qBal--; } else if (!depth) (ctx.extraQ ||= []).push([s, end]); break;
       case 'cm': if (n >= 6) g.ctm = mul(args.slice(n - 6), g.ctm); break;
       case 'BT': tm = tlm = ID; break;
       case 'Tm': if (n >= 6) tm = tlm = args.slice(n - 6); break;
@@ -147,8 +149,9 @@ export async function walkContent(doc, bytes, res, ctx, depth = 0, ctm0 = ID, in
         if (xo instanceof Stream && doc.resolve(xo.dict.Subtype)?.n === 'Form' && depth < 8) {
           let data; try { data = await doc.decode(xo); } catch { ctx.bad = 'form stream'; break; }
           const mt = doc.resolve(xo.dict.Matrix); const m = Array.isArray(mt) && mt.length === 6 ? mt.map(v => doc.resolve(v)) : ID;
-          const fres = doc.resolve(xo.dict.Resources) || res;
+          const fres = doc.resolve(xo.dict.Resources) || res, before = ctx.events.length;
           await walkContent(doc, data, fres, ctx, depth + 1, mul(m, g.ctm), true);
+          if (depth === 0 && ctx.events.length > before) (ctx.textForms ||= []).push({ s, e: end }); // a form that draws text: left out of the cover replay
         } break;
       }
       case 'BI': { // inline image: skip to EI
@@ -235,8 +238,8 @@ export function pickAddedFont(fonts, r) {
  */
 export async function planPage(doc, mp, rp, nEv) {
   if (!rp) return { ok: false, why: 'unreadable' };
-  // Never drop the page's pictures/lines: whatever cannot be patched in place is covered with a white box and the new text is drawn on top (overlay).
-  const edits = [], adds = [], overlays = [], notes = [];
+  // Never drop the page's pictures/lines: whatever cannot be patched in place is covered by a replay of the page graphics under the old words and the new text is drawn on top (overlay).
+  const edits = [], adds = [], overlays = [], notes = [], blank = new Set();
   const raw = !!rp.why; if (raw) { rp.raw = true; rp.pageFonts = new Map(); notes.push(rp.why); }
   const events = rp.events || [];
   const allOverlay = raw || events.length !== nEv; if (!raw && allOverlay) notes.push(`show-operator count differs (${events.length} vs ${nEv})`);
@@ -246,12 +249,26 @@ export async function planPage(doc, mp, rp, nEv) {
     const tol = Math.max(0.75, r.size * 0.05), near = (e) => Math.abs(e.x - r.x) <= tol && Math.abs(e.y - r.y) <= tol;
     let ev = raw || r.noInPlace ? null : events[r.ord]; // r.noInPlace: test hook that forces the overlay path
     // The ordinal can be off (count differs, or the run maps to another operator): look for THE operator that sits at the run's position and
-    // reads as the start of its text. Only a unique hit is used; anything else is an overlay (and the old text stays under the white box).
+    // reads as the start of its text. Only a unique hit is used; anything else is an overlay (the old text is covered by a replay of the page graphics).
     if (!raw && !r.noInPlace && (allOverlay || !ev || r.ord < 0 || ev.inForm || !near(ev))) {
       const want0 = normText(r.orig), hits = events.filter(e => !e.inForm && near(e) && (() => { const d = decodeEvent(e); const n = d === null ? '' : normText(d); return n.length > 0 && want0.startsWith(n); })());
       ev = hits.length === 1 ? hits[0] : null;
     }
-    if (!ev) { overlays.push(r); notes.push(`run ${r.id}: drawn as overlay, the old text stays in the page under a white box`); continue; }
+    if (!ev) {
+      overlays.push(r);
+      // The old words of an overlay run are also taken out of the page when whole show operators can be recognised as lying inside the run (same
+      // baseline, text a substring of the run's old text): the pen advance is kept, so nothing after them moves. What cannot be recognised stays
+      // under the cover (renderHybrid).
+      if (!raw && r.orig) {
+        const sz = r.size || 1, t = r.tf || [sz, 0, 0, sz, r.x, r.y], dx = t[0] / sz, dy = t[1] / sz, wd = r.width || 0, want0 = normText(r.orig);
+        for (const e of events) {
+          if (e.inForm || blank.has(e)) continue;
+          const px = e.x - r.x, py = e.y - r.y, along = px * dx + py * dy, across = Math.abs(px * dy - py * dx);
+          if (across > tol || along < -tol || along > wd + tol) continue;
+          const d = decodeEvent(e); const n = d === null ? '' : normText(d); if (n.length && want0.includes(n) && e.advKnown) blank.add(e);
+        }
+      }
+      notes.push(`run ${r.id}: drawn as overlay, the old text is covered by a replay of the page graphics`); continue; }
     const covered = [ev]; const want = normText(r.orig); let acc = decodeEvent(ev);
     if (acc !== null && normText(acc).length < want.length) {
       for (let j = ev.ord + 1; j < events.length; j++) {
@@ -261,7 +278,7 @@ export async function planPage(doc, mp, rp, nEv) {
     }
     edits.push({ r, ev, covered });
   }
-  return { ok: true, edits, adds, overlays, notes, fonts: rp.pageFonts };
+  return { ok: true, edits, adds, overlays, blank: [...blank], notes, fonts: rp.pageFonts };
 }
 
 /** Copies the page's non-form annotations (link borders, shapes, notes ...). Links to other pages lose their target (the page tree is rebuilt); web links stay. */
@@ -281,6 +298,7 @@ async function copyAnnots(env, pe) {
 }
 
 /** Writes one page that keeps its original content stream and resources. env: {w, copier, doc, pagesId, stdId, getFallback, hex2rgb, log, stats} */
+const COVER_REPLAY_MAX = 16 * 1048576;
 export async function renderHybrid(env, mp, pe, rp, plan, compress) {
   const { w, copier, doc } = env; const patches = []; const extraFonts = new Map(); const stdName = new Map();
   const fontKey = (kind, key, id) => { const nm = kind === 's' ? 'HMPs' + key : 'HMPc' + key; extraFonts.set(nm, id); return nm; };
@@ -320,15 +338,36 @@ export async function renderHybrid(env, mp, pe, rp, plan, compress) {
       patches.push({ s: e.s, e: e.e, rep });
     }
   }
+  for (const e of plan.blank || []) { // overlay runs: the old words are removed, the pen keeps its place
+    const pre = (e.op === "'" || e.op === '"') ? (e.op === '"' ? `${pdfNum(e.tw)} Tw ${pdfNum(e.tc)} Tc ` : '') + 'T* ' : '';
+    patches.push({ s: e.s, e: e.e, rep: pre + (e.size && Math.abs(e.adv) > 1e-6 ? `[${pdfNum(-e.adv * 1000 / e.size)}] TJ ` : '') });
+  }
+  patches.sort((a, b) => a.s - b.s);
+  const qe = rp.raw ? 0 : Math.max(0, rp.ctx?.qBal || 0), extraQ = rp.raw ? [] : rp.ctx?.extraQ || []; // q the stream leaves open / Q it has nothing to restore for
+  for (const [s, e] of extraQ) patches.push({ s, e, rep: ' ' });
   patches.sort((a, b) => a.s - b.s);
   const parts = [latin1('q\n')]; let pos = 0; const c = rp.content || new Uint8Array(0);
   if (!rp.raw) { for (const p of patches) { if (p.s < pos) continue; parts.push(c.subarray(pos, p.s), latin1(p.rep)); pos = p.e; } parts.push(c.subarray(pos)); }
-  parts.push(latin1('\nQ\n'));
-  // overlay: text that could not be patched inside the original stream. White box over the old words (in the run's own text space, so
-  // rotation/skew follow), then the new words on top. Everything else on the page stays exactly as it was.
-  for (const r of plan.overlays || []) {
-    const sz = r.size || 1, t = r.tf || [sz, 0, 0, sz, r.x, r.y], wd = Math.max((r.width || 0) / sz, 0.1) + 0.06;
-    parts.push(latin1(`q ${t.map(pdfNum).join(' ')} cm 1 1 1 rg -0.03 -0.25 ${pdfNum(wd)} 1.2 re f Q\n`));
+  parts.push(latin1('\n' + 'Q\n'.repeat(1 + qe)));
+  // overlay: text that could not be patched inside the original stream. The old words are covered by REPLAYING the page's own graphics
+  // (fills, shadings, patterns, pictures, lines, with the same alpha / blend settings) inside the words' box with every text operator left
+  // out, so whatever lies under the old text (a coloured table cell, a gradient, a picture) is drawn again exactly and the old words vanish;
+  // white paper is the base under the replay. Then the new words go on top (in the run's own text space, so rotation/skew follow).
+  const ovl = plan.overlays || [];
+  if (ovl.length) {
+    const boxes = ovl.map(r => { const sz = r.size || 1, t = r.tf || [sz, 0, 0, sz, r.x, r.y], wd = Math.max((r.width || 0) / sz, 0.1) + 0.06;
+      return [[-0.03, -0.25], [-0.03 + wd, -0.25], [-0.03 + wd, 0.95], [-0.03, 0.95]].map(([x, y]) => [t[0] * x + t[2] * y + t[4], t[1] * x + t[3] * y + t[5]]); });
+    const path = boxes.map(q => q.map(([x, y], i) => `${pdfNum(x)} ${pdfNum(y)} ${i ? 'l' : 'm'}`).join(' ') + ' h').join(' ');
+    parts.push(latin1(`q 1 1 1 rg ${path} f Q\n`));
+    if (!rp.raw && !rp.ctx?.partial && c.length <= COVER_REPLAY_MAX) { // a stream the walker could not read to the end may hold text it never saw: white cover only
+      const cut = [...(rp.events || []).filter(e => !e.inForm).map(e => [e.s, e.e]), ...(rp.ctx?.textForms || []).map(f => [f.s, f.e]), ...extraQ].sort((x, y) => x[0] - y[0]);
+      parts.push(latin1(`q ${path} W n\nq\n`)); let at = 0;
+      for (const [x, y] of cut) { if (x < at) continue; parts.push(c.subarray(at, x), latin1(' ')); at = y; }
+      parts.push(c.subarray(at), latin1('\n' + 'Q\n'.repeat(1 + qe) + 'Q\n')); // back to the state before the clip, whatever the stream left open
+    }
+  }
+  for (const r of ovl) {
+    const sz = r.size || 1, t = r.tf || [sz, 0, 0, sz, r.x, r.y];
     if (!r.removed && r.str) {
       const body = await emitRun(null, r.str, r, null, 0, null, sz, 0, 0);
       parts.push(latin1(`q ${env.hex2rgb(r.color).map(pdfNum).join(' ')} rg BT ${[t[0] / sz, t[1] / sz, t[2] / sz, t[3] / sz, t[4], t[5]].map(pdfNum).join(' ')} Tm ${body}ET Q\n`));

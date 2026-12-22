@@ -114,6 +114,6 @@ export function dibToBmp(dib) {
   out.set(bmpFileHeader(dib, dib.length)); out.set(dib, 14);
   return out;
 }
-export const inflate = (bytes) => flateInflate(bytes);   // zlib framing; shared implementation in office-region/flate.mjs
+export const inflate = (bytes, opts) => flateInflate(bytes, opts);   // zlib framing; shared implementation in office-region/flate.mjs
 /** One friendly English line for any load failure (never show raw parser errors to users). */
 export const friendlyError = (e) => classifyLoadError(e).message;

@@ -1,6 +1,6 @@
 // Dev2-only continuous document view.  It deliberately keeps a small number
 // of logical ranges alive; the document-specific readers remain bounded.
-import {openRegionSession} from './region-client.mjs?v=221';
+import {openRegionSession} from './region-client.mjs?v=222';
 
 const LIVE=5, AHEAD=900, CHUNK=8;
 const isSlide=k=>k==='pptx'||k==='odp';
@@ -19,7 +19,7 @@ function shell(container,label){
 
 export async function mountContinuousOfficeDev2(file,container,{kind='docx',sheetPart,sharedPart,signal}={}){
   signal?.throwIfAborted();
-  if(kind==='pptx'){try{const {mountPptxPages}=await import('./mount-pptx-pages-dev2.mjs');return await mountPptxPages(file,container,{signal});}catch(e){if(signal?.aborted||e.name==='AbortError')throw e;console.warn('Native slide layout unavailable; using existing bounded preview:',e.message);}}
+  if(kind==='pptx'){try{const {mountPptxPages}=await import('./mount-pptx-pages-dev2.mjs?v=222');return await mountPptxPages(file,container,{signal});}catch(e){if(signal?.aborted||e.name==='AbortError')throw e;console.warn('Native slide layout unavailable; using existing bounded preview:',e.message);}}
   await import('../pdfjs-compat.mjs');
   const pdfjs=await import('../vendor/pdfjs/build/pdf.mjs');
   pdfjs.GlobalWorkerOptions.workerSrc=new URL('../pdfjs-worker-compat.mjs',import.meta.url).href;

@@ -17,7 +17,7 @@ const container=()=>{const c=fakeElement('div');return c;};
 const walk=(e,f)=>{if(f(e))return e;for(const c of e.children||[]){const r=walk(c,f);if(r)return r;}return null;};
 // A: abort while the DWG converter is running.
 {const ac=new AbortController(),p=reg.get('dwg')(new File([new Uint8Array(64)],'plan.dwg'),container(),{signal:ac.signal});let err=null;p.catch(e=>err=e);
- await tick(20);const w=workers.find(w=>/dwg-to-dxf\.js$/.test(w.url));assert.ok(w,'converter started');const posted=w.sent[0];
+ await tick(20);const w=workers.find(w=>/dwg-to-dxf\.js(\?v=\d+)?$/.test(w.url));assert.ok(w,'converter started');const posted=w.sent[0];
  assert.match(posted.name,/^hmp-dwg-[0-9a-f-]{36}\.dwg$/);assert.equal(posted.size,64);
  ac.abort();await tick(10);assert.equal(err?.name,'AbortError');assert.ok(w.terminated,'converter worker terminated on abort');
  await tick(400);assert.ok(removed.includes(posted.name.slice(0,-4)),'OPFS scratch folder removed');

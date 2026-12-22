@@ -17,25 +17,37 @@ async function laterEucKr(file,headLen){
  return 'utf-8';
 }
 // BOM, then NUL pattern (UTF-16 without BOM), then valid UTF-8; otherwise the legacy code page whose decoded text looks most like real writing.
-export async function detectEncoding(file){
- const b=new Uint8Array(await file.slice(0,65536).arrayBuffer());
- if(b[0]===255&&b[1]===254)return 'utf-16le';if(b[0]===254&&b[1]===255)return 'utf-16be';
- if(b.length>=4&&b.includes(0)){let even=0,odd=0;for(let i=0;i<b.length;i++)if(!b[i])i%2?odd++:even++;if(odd>b.length*.18&&even<b.length*.05)return 'utf-16le';if(even>b.length*.18&&odd<b.length*.05)return 'utf-16be';}
- const ok=e=>{try{new TextDecoder(e,{fatal:true}).decode(b,{stream:file.size>b.length});return true}catch{return false}};
- if(ok('utf-8'))return file.size>b.length?await laterEucKr(file,b.length):'utf-8'; // ASCII-only head, legacy Korean later (typical for logs)
+// ONE detector for every text path (viewer, Ctrl+F, CSV, Markdown, HTML, code editor). detectEncodingBytes works on a head sample:
+//   total  size of the whole file (a head cut in the middle of a character is not an error when total > b.length)
+//   allow  null = every candidate, or an array of the labels the caller can handle (e.g. the code editor cannot write Shift_JIS back)
+export function detectEncodingBytes(b,{total=b.length,allow=null}={}){
+ const can=e=>!allow||allow.includes(e);
+ if(b[0]===255&&b[1]===254&&can('utf-16le'))return 'utf-16le';if(b[0]===254&&b[1]===255&&can('utf-16be'))return 'utf-16be';
+ if(b.length>=4&&b.includes(0)){let even=0,odd=0;for(let i=0;i<b.length;i++)if(!b[i])i%2?odd++:even++;if(odd>b.length*.18&&even<b.length*.05&&can('utf-16le'))return 'utf-16le';if(even>b.length*.18&&odd<b.length*.05&&can('utf-16be'))return 'utf-16be';}
+ const ok=e=>{if(!can(e))return false;try{new TextDecoder(e,{fatal:true}).decode(b,{stream:total>b.length});return true}catch{return false}};
+ if(ok('utf-8'))return 'utf-8';
  let high=0,paired=0,run=0;for(let i=0;i<=b.length;i++){if(i<b.length&&b[i]>127){high++;run++}else{if(run>1)paired+=run;run=0}}
  const cjk=high>b.length*.12&&paired>=high*.6; // real CJK text has runs of high bytes; Latin accents are isolated
  const sample=b.subarray(0,Math.max(0,b.length-3)),count=(e,re)=>{const s=new TextDecoder(e).decode(sample),m=s.match(re);return {n:m?m.length:0,all:(s.match(/[^\x00-\x7f]/g)||[]).length}};
- const euc=ok('euc-kr'),hg=euc?count('euc-kr',/[\uac00-\ud7a3]/g):null;
+ const euc=ok('euc-kr'),hg=euc?count('euc-kr',/[가-힣]/g):null;
  // Shift_JIS kana bytes also decode as (mostly) valid Hangul, so test full-width kana first; Korean text read as Shift_JIS yields only half-width katakana.
- if(cjk&&ok('shift_jis')){const k=count('shift_jis',/[\u3040-\u30ff]/g);if(k.n>0&&k.n>=k.all*.2)return 'shift_jis';}
+ if(cjk&&ok('shift_jis')){const k=count('shift_jis',/[぀-ヿ]/g);if(k.n>0&&k.n>=k.all*.2)return 'shift_jis';}
  if(euc&&hg.n>=hg.all*.8)return 'euc-kr';
- if(cjk&&ok('shift_jis')){const k=count('shift_jis',/[\u3040-\u30ff\uff61-\uff9f]/g),h=count('shift_jis',/[\u4e00-\u9fff]/g);if(k.n>0&&k.n+h.n>=k.all*.8)return 'shift_jis';}
- if(cjk&&ok('gbk')){const h=count('gbk',/[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/g);if(h.n>=h.all*.8&&h.n>0)return 'gbk';}
- if(cjk&&ok('big5')){const h=count('big5',/[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]/g);if(h.n>=h.all*.8&&h.n>0)return 'big5';}
+ // GB2312 bytes decode as half-width katakana + kanji too: this fallback needs a full-width kana (GB text has none).
+ if(cjk&&ok('shift_jis')){const k=count('shift_jis',/[぀-ヿ｡-ﾟ]/g),h=count('shift_jis',/[一-鿿]/g),f=count('shift_jis',/[぀-ヿ]/g);if(f.n>0&&k.n+h.n>=k.all*.8)return 'shift_jis';}
+ if(cjk){
+  // Almost every Big5 byte pair is also a valid GBK pair, so "decodes cleanly" cannot tell them apart. GB2312 text never has a trail
+  // byte below 0xA1; Big5 puts roughly a third of its trail bytes in 0x40-0x7E. Test the likelier of the two first.
+  let pairs=0,low=0;for(let i=0;i+1<b.length;i++){const a=b[i];if(a>=0x81&&a<=0xfe){const t=b[i+1];if(t>=0x40&&t<=0xfe&&t!==0x7f){pairs++;if(t<0x7f)low++;i++}}}
+  for(const e of pairs&&low/pairs>=.12?['big5','gbk']:['gbk','big5'])if(ok(e)){const h=count(e,/[一-鿿　-〿＀-￯]/g);if(h.n>=h.all*.8&&h.n>0)return e}
+ }
  if(euc)return 'euc-kr';
- if(high>b.length*.25){const c=count('windows-1251',/[\u0400-\u04ff]/g);if(c.n>=c.all*.7)return 'windows-1251';}
- return 'windows-1252';
+ if(high>b.length*.25&&can('windows-1251')){const c=count('windows-1251',/[Ѐ-ӿ]/g);if(c.n>=c.all*.7)return 'windows-1251';}
+ return can('windows-1252')?'windows-1252':'utf-8';
+}
+export async function detectEncoding(file){
+ const b=new Uint8Array(await file.slice(0,65536).arrayBuffer()),e=detectEncodingBytes(b,{total:file.size});
+ return e==='utf-8'&&file.size>b.length?await laterEucKr(file,b.length):e; // ASCII-only head, legacy Korean later (typical for logs)
 }
 // Each visible block retains at most 64 * 8192 UTF-16 chars. Long physical lines continue as blocks.
 export async function readTextRange(file,first,count=64,{signal,markdown=false}={}){

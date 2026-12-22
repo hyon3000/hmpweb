@@ -21,7 +21,9 @@ def check(c, msg):
 try:
     d.set_script_timeout(60); d.get('http://127.0.0.1:%d/prod-copy.html' % PORT); time.sleep(5)
     html = open(os.path.join(ROOT, 'index.html'), encoding='utf8', errors='replace').read()
-    check('hmp-fft.js' not in html and 'hmp-wav-header.js' not in html, 'index.html does not list the new files (so only the shims can supply them)')
+    check('hmp-crc32.js' not in html, 'index.html does not list hmp-crc32.js (so only the document.write shims can supply it; hmp-fft.js / hmp-wav-header.js are listed since v221)')
+    r = d.execute_script("return {crc:typeof HmpCrc32, upd:typeof (globalThis.HmpCrc32||{}).update, png:typeof HMPStreamPNG}"); print(r)
+    check(r['crc'] == 'object' and r['upd'] == 'function', 'prod: hmp-crc32.js got loaded by the shim of hmp-stream-png / hmp-convert-img / hmp-viewport-raster')
     r = d.execute_script("return {fft:typeof HmpFft, wav:typeof HmpWavHeader, dsp:typeof HmpAudioDsp, l2d:typeof (globalThis.HmpAudioDsp||{}).lin2db}")
     print(r)
     check(r['fft'] == 'object' and r['dsp'] == 'object' and r['l2d'] == 'function', 'prod: hmp-audio-dsp.js got hmp-fft.js through the document.write shim')

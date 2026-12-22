@@ -142,7 +142,7 @@
 
   /* ---------- main ---------- */
   async function pcbToGerberZip({ file, signal, progress, out, name, netAttrs = !g.HMP_NO_NETATTR }) {
-    const P = await import(new URL('visual-viewers/kicad/parse.mjs', document.baseURI).href);
+    const P = await import(new URL('visual-viewers/kicad/parse.mjs?v=222', document.baseURI).href);
     const notes = [], meta = { wild: true, warn: m => notes.push(m), layers: null };
     const layers = new Map(), pth = new Map(), npth = new Map(), seen = new Set();
     const project = name.replace(/-gerbers$/i, '');
