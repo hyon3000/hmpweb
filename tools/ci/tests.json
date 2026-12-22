@@ -42,6 +42,10 @@
    "kind": "node"
   },
   {
+   "file": "test-mcp-password.cjs",
+   "kind": "node"
+  },
+  {
    "file": "test-midi-parsers.cjs",
    "kind": "node"
   },

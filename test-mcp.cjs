@@ -180,6 +180,8 @@ async function run() {
     await sv.close();
     const own = spawnSync(node, [path.join(ROOT, 'mcp-server.js'), '--selftest'], { encoding: 'utf8' }); process.stdout.write(own.stdout.split('\n').map(l => l ? 'server-selftest> ' + l : l).join('\n'));
     ok('mcp-server.js --selftest', own.status === 0);
+    const pwt = spawnSync(node, [path.join(ROOT, 'test-mcp-password.cjs')], { encoding: 'utf8' }); process.stdout.write(pwt.stdout.split('\n').map(l => l ? 'password-test> ' + l : l).join('\n'));
+    ok('test-mcp-password.cjs (password references, no cleartext in protocol/logs)', pwt.status === 0);
     // the server file must stay a protocol layer
     const srcServer = fs.readFileSync(path.join(ROOT, 'mcp-server.js'), 'utf8');
     ok('mcp-server.js contains no file-format/DSP logic (no zlib, no readline, no pdf/wav code, no vm)', !/require\('(zlib|readline|vm|child_process_not)'\)/.test(srcServer.replace(/child_process/g, '')) && !/inflate|RIFF|parseMidi|HmpAudioDsp|createReadStream/.test(srcServer));
