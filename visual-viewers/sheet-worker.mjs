@@ -5,8 +5,8 @@ import {CsvRows} from './office-region/csv-rows.mjs?v=222';
 import {openZip,discoverSheets,readRegion} from './office-region/xlsx-region.mjs?v=222';
 import {scanXml} from './office-region/ooxml-parts.mjs?v=222';
 import {discoverOdfSheets,readOdfCells} from './office-region/odf-region.mjs?v=222';
-import {openLegacyRegion} from './office-region/legacy-region.mjs';
-import {createEngine,PENDING} from './sheet-formula.mjs';
+import {openLegacyRegion} from './office-region/legacy-region.mjs?v=228';
+import {createEngine,PENDING} from './sheet-formula.mjs?v=228';
 import {bindPrefixCache,createPrefixCache,openOpfsPrefixStore,removePrefixSession,prefixBudget} from './office-region/zip-prefix-cache.mjs?v=221';
 // Disk-backed (OPFS) store of the decompressed sheet, so any row can be reached without re-inflating from the start. RAM use stays bounded.
 let prefixSession=null;
@@ -291,7 +291,7 @@ Xlsx.prototype.fastAgg=async function(i,r1,c1,r2,c2){
 const MAXEDITS=200000;
 const overlay=new Map(),ovExt=new Map();let engine=null;
 const okey=(s,r,c)=>(s*1048577+r)*32768+c;
-const host={names:[],defined:new Map(),overlay,key:okey,
+const host={names:[],defined:new Map(),overlay,key:okey,dateShift:()=>DATE_SHIFT,
  fastAgg:(s,r1,c1,r2,c2)=>kind==='xlsx'&&back.fastAgg?back.fastAgg(s,r1,c1,r2,c2):null,
  raw:(s,r1,r2,c1,c2)=>back.rawTyped(s,r1,r2,c1,c2),
  async extent(s){let b;if(kind==='csv'||kind==='tsv')b={rows:back.rows,cols:back.cols};else{let e=extNow.get(s);if(!e){const m=await back.sheet(s);e={rows:m.rows||0,cols:m.cols||0};extNow.set(s,e)}b=e}const o=ovExt.get(s)||{rows:0,cols:0};return {rows:Math.max(b.rows,o.rows),cols:Math.max(b.cols,o.cols)}}};

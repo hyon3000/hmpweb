@@ -2,6 +2,8 @@
 /dev/
 
 # Development-only files (not part of the deployed site)
+/native_glue/build/*
+!/native_glue/build/.gitkeep
 /performance/
 /test-pdf-range.mjs
 /pdf-test.html

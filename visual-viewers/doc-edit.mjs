@@ -4,11 +4,13 @@
 //    8 bytes per section); only the section on screen is read; edited sections are kept in the overlay.
 //  - Word, PowerPoint, OpenDocument, HWPX: paragraphs are read from the XML parts that hold text (limit below); Save As
 //    rewrites only the changed parts and copies every other part of the package unchanged.
-import { FORMATS, scan, applyEdits, firstDiff } from './doc-edit-xml.mjs';
+import { FORMATS, scan, applyEdits, firstDiff } from './doc-edit-xml.mjs?v=223';
 import { readDirectory, readEntry, writePatched } from './doc-edit-zip.mjs?v=222';
-import { sniffEncoding, encodeSource } from './code/encoding.mjs?v=222';
+import { sniffEncoding, encodeSource } from './code/encoding.mjs?v=223';
+import { exportText, scanUnrepresentable } from './notepad/text-export.mjs?v=223';
+import { clampLine, lineOffset } from './notepad/notepad-core.mjs?v=223';
 
-export const LIMITS = { part: 24 * 1024 * 1024, total: 64 * 1024 * 1024, lines: 400, sectionBytes: 8 * 1024 * 1024, editedSections: 500, editedChars: 64 * 1024 * 1024 };
+export const LIMITS = { part: 24 * 1024 * 1024, total: 64 * 1024 * 1024, lines: 400, singleSection: 2 * 1024 * 1024, sectionBytes: 8 * 1024 * 1024, editedSections: 500, editedChars: 64 * 1024 * 1024 };
 export const ZIP_KINDS = { docx: 'docx', docm: 'docx', dotx: 'docx', dotm: 'docx', pptx: 'pptx', pptm: 'pptx', ppsx: 'pptx', ppsm: 'pptx', potx: 'pptx', potm: 'pptx', odt: 'odf', ott: 'odf', odp: 'odf', otp: 'odf', hwpx: 'hwpx' };
 const FRIENDLY = 'This file could not be prepared for text editing. You can still read it.';
 
@@ -30,14 +32,25 @@ const button = (text, onclick, title) => { const b = el('button', { type: 'butto
 // ---- shared overlay with undo / redo / revert all ------------------------------------------------------------------
 export function makeStore(onChange) {
   const edits = new Map(); let undo = [], redo = [], version = 0, saved = 0;
-  let pend = null, timer = 0;
+  let pend = null, timer = 0, pendM = null;
   const apply = (key, val) => { if (val === undefined) edits.delete(key); else edits.set(key, val); version++; onChange(); };
   return {
     edits, get size() { return edits.size; },
     dirty: () => version !== saved, markSaved() { saved = version; onChange(); },
     // Typing is grouped: one Undo step per burst of keystrokes in one field.
-    typing(key, val) { if (pend && pend.key !== key) this.flush(); if (!pend) pend = { key, before: edits.get(key) }; apply(key, val); clearTimeout(timer); timer = setTimeout(() => this.flush(), 700); },
-    flush() { clearTimeout(timer); if (!pend) return; const p = pend; pend = null; this.push(p.key, p.before, edits.get(p.key)); },
+    // Typing that changes two entries together (the words and their formatting): one Undo step for the whole burst.
+    typingMulti(pairs) {
+      if (pend) this.flush();
+      if (pendM && pairs.some(([k]) => !pendM.has(k))) this.flush();
+      if (!pendM) pendM = new Map();
+      for (const [k, v] of pairs) { if (!pendM.has(k)) pendM.set(k, edits.get(k)); apply(k, v); }
+      clearTimeout(timer); timer = setTimeout(() => this.flush(), 700);
+    },
+    typing(key, val) { if (pendM) this.flush(); if (pend && pend.key !== key) this.flush(); if (!pend) pend = { key, before: edits.get(key) }; apply(key, val); clearTimeout(timer); timer = setTimeout(() => this.flush(), 700); },
+    flush() {
+      clearTimeout(timer);
+      if (pendM) { const m = pendM; pendM = null; const ch = [...m].map(([key, before]) => ({ key, before, after: edits.get(key) })).filter(c => JSON.stringify(c.before) !== JSON.stringify(c.after)); if (ch.length) { undo.push({ multi: ch, sz: 0 }); redo = []; onChange(); } }
+      if (!pend) return; const p = pend; pend = null; this.push(p.key, p.before, edits.get(p.key)); },
     push(key, before, after) {
       if (before === after) return; const sz = v => (v == null ? 0 : typeof v === 'string' ? v.length : (v.text?.length ?? 0));
       undo.push({ key, before, after, sz: sz(before) + sz(after) }); redo = [];
@@ -51,7 +64,7 @@ export function makeStore(onChange) {
     // One undo step that changes several entries at once (for example joining two blocks).
     group(changes) { this.flush(); for (const c of changes) { if (c.after === undefined) edits.delete(c.key); else edits.set(c.key, c.after); } version++; undo.push({ multi: changes, sz: 0 }); redo = []; onChange(); },
     revertAll() { this.flush(); if (!edits.size) return; undo.push({ all: true, before: new Map(edits), after: new Map() }); redo = []; edits.clear(); version++; onChange(); },
-    canUndo: () => undo.length > 0 || !!pend, canRedo: () => redo.length > 0,
+    canUndo: () => undo.length > 0 || !!pend || !!pendM, canRedo: () => redo.length > 0,
   };
 }
 
@@ -121,18 +134,36 @@ async function zipEditor(ctx) {
   if (!pkg.parts.length) throw Object.assign(new Error('No editable text was found in this file.'), { friendly: true });
   const ui = mountParagraphs({ pkg, store });
   const textOf = () => { const lines = []; for (const it of ui.items) lines.push(ui.valueOf(it).replace(/\t/g, ' ')); return lines.join('\n') + '\n'; };
+  // Character formatting (store keys 'fmt:<partIdx>:<paraIndex>' = SPANS): written by doc-edit-fmt.mjs; hwpx needs Contents/header.xml, odf reads styles.xml.
+  const F = await import('./doc-edit-fmt.mjs?v=223'), caps = (await import('./rebuild/common/charfmt.mjs?v=222')).capsFor(kind), extra = {};
+  let extraReady = null;
+  const loadExtra = () => extraReady ||= (async () => {
+    try {
+      const nm = kind === 'hwpx' ? 'Contents/header.xml' : kind === 'odf' ? 'styles.xml' : null;
+      if (nm && pkg.dir.byName.has(nm)) { const t = new TextDecoder('utf-8', { ignoreBOM: true }).decode(await readEntry(pkg.dir, nm, LIMITS.part)); if (kind === 'hwpx') extra.header = t; else extra.styles = t; }
+    } catch (e) { console.debug('doc-edit format extra', e); }
+  })();
+  loadExtra();
+  const fmt = {
+    kind, caps, ready: loadExtra,
+    base: it => { try { return F.baseSpans(pkg.parts[it.pi].xml, pkg.parts[it.pi].cfg, it.para, extra); } catch (e) { console.debug('doc-edit base format', e); return []; } },
+    fonts: () => { try { return F.fonts(FORMATS[kind], pkg.parts.map(p => p.xml), extra); } catch { return []; } },
+  };
   return {
-    refresh: ui.refresh, locate: ui.locate,
+    refresh: ui.refresh, locate: ui.locate, fmt,
     overlayModel: { items: ui.items, store, scopeOf: (it, page) => (kind === 'pptx' ? (+/slide(\d+)\.xml$/.exec(pkg.parts[it.pi].name)?.[1] === page) : null) },
     hint: 'Click in any text and type. Layout and pictures stay as they are; the preview shows the original until you save.',
     async exportTo(format, onChunk, signal, onProgress) {
       if (format === 'txt') { await onChunk(new Blob([textOf()], { type: 'text/plain' })); return; }
       const rep = new Map(), enc = new TextEncoder();
+      await loadExtra(); let ex = { ...extra };
       pkg.parts.forEach((part, pi) => {
-        const m = new Map();
-        for (const para of part.paras) { const k = pi + ':' + para.i; if (store.edits.has(k)) m.set(para.i, store.edits.get(k)); }
-        if (m.size) { const out = applyEdits(part.xml, part.cfg, m, part.paras); if (out !== part.xml) rep.set(part.name, enc.encode(out)); }
+        const m = new Map(), f = new Map();
+        for (const para of part.paras) { const k = pi + ':' + para.i; if (store.edits.has(k)) m.set(para.i, store.edits.get(k)); const sp = store.edits.get('fmt:' + k); if (sp?.length) f.set(para.i, sp); }
+        if (f.size) { const r = F.applyFormats(part.xml, part.cfg, m, f, ex); ex = r.extra || ex; if (r.xml !== part.xml) rep.set(part.name, enc.encode(r.xml)); }
+        else if (m.size) { const out = applyEdits(part.xml, part.cfg, m, part.paras); if (out !== part.xml) rep.set(part.name, enc.encode(out)); }
       });
+      if (ex.header && ex.header !== extra.header) rep.set('Contents/header.xml', enc.encode(ex.header));
       await writePatched(pkg.dir, rep, onChunk, signal);
       onProgress?.(100);
     },
@@ -142,16 +173,17 @@ async function zipEditor(ctx) {
 
 // ---- plain text / code ----------------------------------------------------------------------------------------------
 async function buildIndex(file, enc, onProgress, signal) {
-  const unit = enc.encoding.startsWith('utf-16') ? 2 : 1, be = enc.encoding === 'utf-16be', L = LIMITS.lines;
-  const offs = [enc.bom]; let lines = 0, pos = 0, sawCRLF = null;
+  const unit = enc.encoding.startsWith('utf-16') ? 2 : 1, be = enc.encoding === 'utf-16be', L = file.size <= LIMITS.singleSection ? Infinity : LIMITS.lines; // a small file is ONE section (Select All, Ctrl+End, Go To behave like Notepad)
+  const offs = [enc.bom]; let lines = 0, pos = 0, sawCRLF = null, brk = 10;
   // Read in 1 MiB slices one after another (not a stream) so at most one slice is alive at a time.
   for (let at = 0; at < file.size; ) {
     signal?.throwIfAborted();
     const v = new Uint8Array(await file.slice(at, Math.min(file.size, at + (1 << 20))).arrayBuffer()); at += v.length;
     if (!v.length) break;
     let i = 0;
+    if (pos === 0 && v.indexOf(10) < 0 && v.indexOf(13) >= 0) brk = 13; // old Mac files: CR alone ends a line
     if (sawCRLF === null) { const k = v.indexOf(10); if (k >= 0) sawCRLF = unit === 1 ? v[k - 1] === 13 : false; }
-    while ((i = v.indexOf(10, i)) >= 0) {
+    while ((i = v.indexOf(brk, i)) >= 0) {
       const g = pos + i; i++;
       if (unit === 2 && (be ? !(g & 1) : (g & 1))) continue;
       lines++;
@@ -161,7 +193,7 @@ async function buildIndex(file, enc, onProgress, signal) {
     onProgress?.(Math.round(pos / Math.max(1, file.size) * 100));
   }
   if (offs.length > 1 && offs.at(-1) >= file.size) offs.pop();
-  return { offs, lines: lines + (pos > (offs.at(-1) ?? 0) ? 0 : 0), crlf: !!sawCRLF };
+  return { offs, lines: lines + (pos > (offs.at(-1) ?? 0) ? 0 : 0), crlf: !!sawCRLF, cr: brk === 13, L };
 }
 
 async function textEditor(ctx) {
@@ -170,7 +202,7 @@ async function textEditor(ctx) {
   const enc = sniffEncoding(new Uint8Array(await file.slice(0, 65536).arrayBuffer()));
   const idx = await buildIndex(file, enc, p => setStatus?.('Preparing… ' + p + '%'), ctx.signal);
   const { offs } = idx, n = offs.length, end = k => k + 1 < n ? offs[k + 1] : file.size;
-  const fileEol = idx.crlf ? '\r\n' : '\n';
+  const fileEol = idx.crlf ? '\r\n' : idx.cr ? '\r' : idx.lines ? '\n' : '\r\n', L = idx.L, origEol = idx.crlf ? 'crlf' : idx.cr ? 'cr' : idx.lines ? 'lf' : 'crlf'; // no line break yet: new lines are Windows (CRLF), as in Notepad
   const dec = new TextDecoder(enc.encoding, { fatal: true, ignoreBOM: true });
   let cur = 0, ta = null, tracking = null;
   const ro = attach && typeof ResizeObserver === 'function' ? new ResizeObserver(() => fit()) : null;
@@ -193,9 +225,10 @@ async function textEditor(ctx) {
     try {
       const bytes = new Uint8Array(await file.slice(offs[k], end(k)).arrayBuffer());
       const text = dec.decode(bytes);
-      const endsNl = /\n$/.test(text);
+      const endsNl = /[\r\n]$/.test(text);
       const eol = /\r\n/.test(text) ? '\r\n' : /\n/.test(text) ? '\n' : /\r/.test(text) ? '\r' : fileEol;
-      let disp = text.replace(/\r\n?/g, '\n'); if (endsNl) disp = disp.slice(0, -1);
+      let disp = text.replace(/\r\n?/g, '\n'); if (endsNl && k < n - 1) disp = disp.slice(0, -1); // the last break of the file stays visible, so Ctrl+End lands on the empty last line like in Notepad
+      if (endsNl && k === n - 1) return { disp, endsNl: false, eol };
       return { disp, endsNl, eol };
     } catch { return { locked: 'This part contains data that cannot be shown as text, so it cannot be edited.' }; }
   }
@@ -241,6 +274,9 @@ async function textEditor(ctx) {
         if (e.isComposing || !(e.ctrlKey || e.metaKey) || e.altKey) return;
         const key = e.key.toLowerCase();
         if (key === 'z' && !e.shiftKey) { e.preventDefault(); ctx.undo?.(); } else if (key === 'y' || (key === 'z' && e.shiftKey)) { e.preventDefault(); ctx.redo?.(); }
+        // Ctrl+Home / Ctrl+End go to the start / end of the whole document (a big file is shown in sections).
+        else if (!e.shiftKey && key === 'end' && cur < n - 1) { e.preventDefault(); show(n - 1).then(() => caretTo(ta.value.length)); }
+        else if (!e.shiftKey && key === 'home' && cur > 0) { e.preventDefault(); show(0).then(() => caretTo(0)); }
       });
     }
   }
@@ -254,8 +290,8 @@ async function textEditor(ctx) {
   }
   // hint: { line (0-based original line, when the preview knows it), block, snippet, offset, sel, ratio }
   async function locate(h = {}) {
-    const lines = LIMITS.lines; let k = cur, inSec = -1;
-    if (Number.isFinite(h.line) && h.line >= 0) { k = Math.floor(h.line / lines); inSec = h.line - k * lines; }
+    const lines = L; let k = cur, inSec = -1;
+    if (Number.isFinite(h.line) && h.line >= 0) { k = Math.floor(h.line / lines); inSec = h.line - (k ? k * lines : 0); }
     else if (Number.isFinite(h.ratio)) k = Math.round(h.ratio * (n - 1));
     k = Math.min(n - 1, Math.max(0, k));
     if (k !== cur || !ta) await show(k);
@@ -279,7 +315,7 @@ async function textEditor(ctx) {
   // The edited section is merged line by line with the original text: lines before and after the change keep their exact
   // original text and line ending (even in files with mixed endings); only the changed lines use the section's line ending.
   const toks = raw => { const out = []; let i = 0; while (i < raw.length) { let j = i; while (j < raw.length && raw[j] !== '\n' && raw[j] !== '\r') j++; let e = ''; if (j < raw.length) e = raw[j] === '\r' && raw[j + 1] === '\n' ? '\r\n' : raw[j]; out.push({ t: raw.slice(i, j), e }); i = j + e.length; } return out; };
-  const encodeEdit = (e, orig) => {
+  const mergeEdit = (e, orig) => {
     let t;
     const O = toks(orig ?? ''), L = e.text.split('\n'), N = L.map((x, i) => ({ t: x, e: i < L.length - 1 || e.endsNl ? e.eol : '' }));
     if (orig == null || (e.text === '' && !e.endsNl)) { t = e.text.replace(/\n/g, e.eol); if (e.endsNl) t += e.eol; }
@@ -289,10 +325,53 @@ async function textEditor(ctx) {
       let b = 0; while (b < O.length - a && b < N.length - a && same(O[O.length - 1 - b], N[N.length - 1 - b])) b++; const b0 = b;
       t = O.slice(0, a).map(x => x.t + x.e).join('') + N.slice(a, N.length - b).map((x, i) => x.t + (x.e && a + i < O.length - b0 && O[a + i].e ? O[a + i].e : x.e)).join('') + O.slice(O.length - b).map(x => x.t + x.e).join('');
     }
-    try { return encodeSource(t, enc.encoding); } catch { throw Object.assign(new Error("A character you typed can't be saved in this file's text encoding. Please remove it and try again."), { friendly: true }); }
+    return t;
+  };
+  const encodeEdit = (e, orig) => {
+      try { return encodeSource(mergeEdit(e, orig), enc.encoding); } catch { throw Object.assign(new Error("A character you typed can't be saved in this file's text encoding. Please remove it and try again."), { friendly: true }); }
+  };
+  // Notepad-style access (visual-viewers/notepad/*): sections as text, line numbers, and how Save As writes the file.
+  const saveOpts = { encoding: enc.encoding, bom: !!enc.bom, eol: origEol, eolSet: false };
+  const sectionRead = async k => { const e = store.edits.get(k); if (e) return e.text; const sec = await load(k); return sec.locked ? '' : sec.disp; };
+  const needsTranscode = () => saveOpts.encoding !== enc.encoding || saveOpts.bom !== !!enc.bom || saveOpts.eolSet;
+  const exportArgs = () => ({ file, offs, end, src: enc, getEdit: k => store.edits.get(k), merge: mergeEdit });
+  const nav = {
+    sections: n, linesPerSection: L, totalLines: idx.lines + 1, origEol, saveOpts, sourceEncoding: enc,
+    get cur() { return cur; }, get textarea() { return ta && !ta.hidden && ta.isConnected && !ta.readOnly ? ta : null; },
+    sync() { commit(); store.flush(); }, // make the text on screen count as an edit before reading other sections
+    read: async k => sectionRead(k),
+    show: async k => { await show(k); return ta; }, caretTo,
+    // Replace the text of several sections as ONE undo step. Returns false when too many sections would be edited.
+    async writeMany(items) {
+      commit(); store.flush(); const changes = [];
+      for (const [k, text] of items) {
+        const sec = await load(k); if (sec.locked) continue;
+        const had = store.edits.get(k), now = text === sec.disp ? undefined : { text, endsNl: sec.endsNl, eol: sec.eol };
+        if (had === now || (had && now && had.text === now.text)) continue;
+        changes.push({ key: k, before: had, after: now });
+      }
+      const fresh = changes.filter(c => c.before === undefined && c.after !== undefined).length;
+      if (store.edits.size + fresh > LIMITS.editedSections) return false;
+      if (changes.length) { store.group(changes); tracking = null; await show(cur); ctx.container?.hmpHtmlRefreshed?.(cur, undefined, ta?.value); }
+      return true;
+    },
+    maxNewSections: () => Math.max(0, LIMITS.editedSections - store.size),
+    async gotoLine(line) {
+      const target = clampLine(line, nav.totalLines), k = Math.min(n - 1, Math.floor((target - 1) / L));
+      if (k !== cur || !ta) await show(k);
+      if (!ta || ta.readOnly) return target;
+      caretTo(lineOffset(ta.value, target - (k ? k * L : 0)).offset); return target;
+    },
+    optsDirty: false,
+    setSaveOptions(o) { this.optsDirty = true; ctx.onChange?.(); if ('encoding' in o) saveOpts.encoding = o.encoding; if ('bom' in o) saveOpts.bom = !!o.bom; if ('eol' in o) { saveOpts.eol = o.eol; saveOpts.eolSet = true; } },
+    needsTranscode,
+    checkEncoding: (encoding, onProgress) => { commit(); store.flush(); return scanUnrepresentable(exportArgs(), { encoding }, onProgress); },
+    // Unsaved changes survive a reload: the edited sections as plain data (the caller bounds the size).
+    dump: () => { commit(); store.flush(); return [...store.edits].map(([k, v]) => [k, v.text, v.endsNl, v.eol]); },
+    async restore(list) { const ch = list.filter(x => Number.isInteger(x[0]) && x[0] >= 0 && x[0] < n && typeof x[1] === 'string').map(x => ({ key: x[0], before: store.edits.get(x[0]), after: { text: x[1], endsNl: !!x[2], eol: x[3] || fileEol } })); if (ch.length) { store.group(ch); tracking = null; await show(cur); } return ch.length; },
   };
   return {
-    commit, locate,
+    commit, locate, nav,
     get open() { return !!ta && !ta.hidden && ta.isConnected; },
     destroy() { ro?.disconnect(); host.removeEventListener('pointerdown', onBar, true); if (ta) { backdropOf(ta)?.remove(); ta.remove(); } },
     refresh: async u => {
@@ -305,17 +384,22 @@ async function textEditor(ctx) {
     },
     // Change a few characters at (line, column) of the ORIGINAL numbering; used by in-place editing of web pages.
     async splice(line, col, delLen, ins) {
-      const k = Math.floor(line / LIMITS.lines);
+      const k = Math.floor(line / L);
       if (k !== cur || !ta) await show(k);
       if (!ta || ta.readOnly) return false;
       const v = ta.value; let p = 0;
-      for (let i = 0; i < line - k * LIMITS.lines; i++) { const j = v.indexOf('\n', p); if (j < 0) return false; p = j + 1; }
+      for (let i = 0; i < line - (k ? k * L : 0); i++) { const j = v.indexOf('\n', p); if (j < 0) return false; p = j + 1; }
       const at = p + col; if (col < 0 || at + delLen > v.length) return false;
       ta.setRangeText(ins, at, at + delLen, 'preserve'); commit(); return true;
     },
     hint: 'Click in the text and type. Use Save As when you are done; the original file is never changed. Edited sections keep this file\'s line endings.',
     async exportTo(format, onChunk, signal, onProgress) {
       commit();
+      if (needsTranscode()) { // another encoding, byte-order mark or line ending: rewrite the whole text section by section
+        const bad = await scanUnrepresentable({ ...exportArgs(), signal }, saveOpts, p => onProgress?.(Math.round(p / 3)));
+        if (bad.chars.length) throw Object.assign(new Error('Some characters (' + bad.chars.slice(0, 6).join(' ') + ') cannot be saved in this encoding. Choose UTF-8 instead.'), { friendly: true, hmpFriendly: true, chars: bad.chars });
+        await exportText({ ...exportArgs(), signal }, { ...saveOpts, eol: saveOpts.eolSet ? saveOpts.eol : null }, onChunk, p => onProgress?.(33 + Math.round(p * .67))); return;
+      }
       let run = 0;
       const ks = [...store.edits.keys()].sort((a, b) => a - b);
       for (let i = 0; i < ks.length; i++) {
@@ -345,32 +429,43 @@ export async function startEditing(ctx) {
   if (getComputedStyle(ctx.container).position === 'static') ctx.container.style.position = 'relative';
   const store = makeStore(() => ctx.onChange?.());
   const abort = new AbortController();
+  let bar = null; // the shared formatting toolbar (doc-format-bar.mjs)
   const htmlFrame = ctx.mode === 'text' && /^x?html?$/i.test(ctx.ext || '') && !!ctx.container.querySelector('iframe');
   let impl;
   try {
-    const base = { ...ctx, store, signal: abort.signal, setStatus: t => ctx.status?.(t), mountParagraphs, attach: ctx.mode === 'text' && !htmlFrame, undo: () => api.undo(), redo: () => api.redo() };
-    impl = ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=222')).rebuildEditor({ ...base, kind: ctx.kind }) : await zipEditor({ ...base, kind: ctx.mode });
+    const base = { ...ctx, store, signal: abort.signal, fmtRefresh: () => bar?.refresh(), setStatus: t => ctx.status?.(t), mountParagraphs, attach: ctx.mode === 'text' && !htmlFrame, undo: () => api.undo(), redo: () => api.redo() };
+    impl = ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=223')).rebuildEditor({ ...base, kind: ctx.kind }) : await zipEditor({ ...base, kind: ctx.mode });
   } catch (e) { abort.abort(); throw e; }
   // Editing is always in place: pages drawn as canvas + text layer get boxes over the drawn paragraphs (doc-overlay.mjs),
   // rebuilt formats fit boxes over the drawn text, web pages are edited inside their own frame, plain text / code use a
   // typing surface laid exactly over the viewer's text. There is no separate list or section editor.
+  if (impl.overlayModel && impl.fmt) impl.overlayModel.fmt = impl.fmt; // the overlays read the file's own formatting from it
   let ov = null; const wantOv = () => !!impl.overlayModel && !!ctx.container.querySelector('[data-hmp-page]');
   if (wantOv()) {
     try {
-      ov = (await import('./doc-overlay.mjs?v=207')).attachOverlay({ container: ctx.container, model: impl.overlayModel, ui: { toast: t => ctx.toast?.(t), undo: () => api.undo(), redo: () => api.redo(), onEdit: () => ctx.onChange?.() } });
+      ov = (await import('./doc-overlay.mjs?v=223')).attachOverlay({ container: ctx.container, model: impl.overlayModel, ui: { toast: t => ctx.toast?.(t), undo: () => api.undo(), redo: () => api.redo(), onEdit: () => ctx.onChange?.() } });
     } catch (e) { console.debug('in-place editing unavailable', e); ov = null; }
   }
   if (!ov && impl.overlayModel && ctx.container.querySelector('[data-hmp-html-doc]')) { // Word pages drawn as HTML: edit the paragraph where it is drawn
-    try { ov = (await import('./doc-html-overlay.mjs?v=1')).attachHtmlOverlay({ container: ctx.container, model: impl.overlayModel, ui: { toast: t => ctx.toast?.(t), onEdit: () => ctx.onChange?.() } }); }
+    try { ov = (await import('./doc-html-overlay.mjs?v=223')).attachHtmlOverlay({ container: ctx.container, model: impl.overlayModel, ui: { toast: t => ctx.toast?.(t), onEdit: () => ctx.onChange?.() } }); }
     catch (e) { console.debug('in-place editing unavailable', e); ov = null; }
   }
   if (!ov && impl.makeOverlay) { // formats saved by rebuilding the file (RTF, HWP, DOC, PPT, PDF): boxes fitted over the drawn text
     try { ov = impl.makeOverlay({ undo: () => api.undo(), redo: () => api.redo() }); } catch (e) { console.debug('in-place editing unavailable', e); ov = null; }
   }
+  // Character formatting: one toolbar for every overlay that has a formatting adapter and a format that can store it.
+  if (ov?.fmt && impl.fmt) {
+    const hintText = 'Select words, then use the buttons. Ctrl+B, Ctrl+I and Ctrl+U also work.';
+    try {
+      const m = await import('./doc-format-bar.mjs?v=223');
+      bar = m.createFormatBar({ container: ctx.container, caps: impl.fmt.caps, fonts: () => impl.fmt.fonts?.() || [], onApply: d => ov.fmt.apply(d), getState: () => ov.fmt.state(), hint: hintText });
+    } catch (e) { console.debug('formatting bar unavailable', e); bar = null; }
+    if (impl.hint) impl.hint += ' Select text to change its bold, size or colour.';
+  }
   const textSurface = ctx.mode === 'text' && !htmlFrame;
   const upperExt = (ctx.ext || '').toUpperCase();
   const api = {
-    mode: ctx.mode, ext: ctx.ext,
+    mode: ctx.mode, ext: ctx.ext, nav: impl.nav || null,
     get open() { return !!impl.open; },
     overlay: true,
     splice: (...a) => impl.splice ? impl.splice(...a) : Promise.resolve(false),
@@ -385,15 +480,15 @@ export async function startEditing(ctx) {
       ctx.toast?.('Click on text to edit it');
     },
     flush() { if (impl.commit) impl.commit(); store.flush(); },
-    dirty: () => store.dirty() && store.size > 0,
+    dirty: () => (store.dirty() && store.size > 0) || !!impl.nav?.optsDirty,
     count: () => store.size, canUndo: () => store.canUndo(), canRedo: () => store.canRedo(),
     undo() { const u = store.undo(); if (u) { if (textSurface || htmlFrame) impl.refresh(u); ov?.refresh(u); } }, redo() { const u = store.redo(); if (u) { if (textSurface || htmlFrame) impl.refresh(u); ov?.refresh(u); } },
     revert() { store.revertAll(); if (textSurface || htmlFrame) impl.refresh(); ov?.refresh(); },
     rebuildNote: impl.note || '',
     formats: () => (impl.outputExt ? [{ value: impl.outputExt, label: 'Save as ' + impl.outputExt.toUpperCase() + ' (new file)' }] : [{ value: '__same__', label: 'Save as ' + upperExt }]).concat(impl.canTxt ? [{ value: 'txt', label: 'Save as TXT (text only)' }] : []),
     async exportTo({ format, onChunk, signal, onProgress }) { api.flush(); await impl.exportTo(format === 'txt' ? 'txt' : 'same', onChunk, signal, onProgress); },
-    markSaved: () => store.markSaved(),
-    destroy() { ov?.destroy(); impl.destroy?.(); abort.abort(); },
+    markSaved: () => { store.markSaved(); if (impl.nav) impl.nav.optsDirty = false; },
+    destroy() { bar?.destroy(); ov?.destroy(); impl.destroy?.(); abort.abort(); },
   };
   return api;
 }

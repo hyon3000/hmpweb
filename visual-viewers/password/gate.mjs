@@ -1,0 +1,65 @@
+// MIT License. Copyright (c) HMP Web contributors.
+// The ONE entry point that turns "password protected" into "ask, decrypt, open": wrap any viewer mount with openWithPassword().
+// Detects protection by looking at the container only, asks with the shared dialog (password-prompt.mjs), checks the password with the
+// format's own verifier, rebuilds the file as an ordinary one (original untouched) and hands it to the normal viewer.
+import { askPassword } from '../password-prompt.mjs?v=1';
+export const GATED = new Set('docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm doc dot xls xlt odt ott ods ots odp otp cbz zip'.split(' '));
+const OOX = new Set('docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm'.split(' ')), LEG = new Set(['doc', 'dot', 'xls', 'xlt']), ODFX = new Set('odt ott ods ots odp otp'.split(' '));
+export const SIZE_LIMIT = 1 << 30;
+const MSG = {
+  corrupt: 'This protected file looks damaged or incomplete, so it cannot be opened.',
+  unsupported: 'This file uses a kind of password protection that is not supported here.',
+  'too-big': 'This protected file is too large to unlock in the browser (the limit is 1 GB). Please unlock it in its own application first.',
+};
+const note = (container, text, button) => {
+  const d = container.ownerDocument, el = d.createElement('div'); el.setAttribute('role', 'status'); el.dataset.hmpPwNote = '1';
+  Object.assign(el.style, { padding: '16px', font: '14px system-ui,sans-serif', color: 'inherit' }); el.append(text);
+  if (button) { const b = d.createElement('button'); b.type = 'button'; b.textContent = button.label; b.style.marginLeft = '10px'; b.addEventListener('click', button.run); el.append(b); }
+  container.append(el); return el;
+};
+async function detect(file, ext, signal) {
+  const h = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+  const cfbMagic = h[0] === 0xd0 && h[1] === 0xcf && h[2] === 0x11 && h[3] === 0xe0, zip = h[0] === 0x50 && h[1] === 0x4b;
+  if (cfbMagic && OOX.has(ext)) { const m = await import('./ooxml.mjs?v=1'), c = await m.inspectOoxml(file, signal); if (c) return { kind: 'ooxml', m, c }; }
+  if (cfbMagic && LEG.has(ext)) { const m = await import('./legacy.mjs?v=1'), c = await m.inspectLegacy(file, signal); if (c) return { kind: 'legacy', m, c }; }
+  if (zip && ODFX.has(ext)) { const m = await import('./odf.mjs?v=1'), c = await m.inspectOdf(file, signal); if (c) return { kind: 'odf', m, c }; }
+  if (zip && (ext === 'cbz' || ext === 'zip')) { const m = await import('./zip.mjs?v=1'), c = await m.inspectZip(file, signal); if (c) return { kind: 'zip', m, c }; }
+  return null;
+}
+// Tries one password; returns the decrypted Blob, or null when the password is wrong.
+async function tryPassword(d, file, pw, progress, signal) {
+  if (d.kind === 'ooxml') { const key = await d.m.deriveKey(d.c.info, pw, p => progress(p * 0.5)); if (!key) return null; return d.m.decryptPackage(file, d.c, key, { signal, onProgress: p => progress(0.5 + p / 2) }); }
+  if (d.kind === 'legacy') { const u = await d.m.unlockLegacy(d.c, pw); return u ? d.m.decryptLegacy(file, d.c, u, { signal }) : null; }
+  if (d.kind === 'odf') { const u = await d.m.unlockOdf(file, d.c, pw); return u ? d.m.decryptOdf(file, d.c, u, { signal, onProgress: progress }) : null; }
+  const u = await d.m.unlockZip(file, d.c, pw); return u ? d.m.decryptZip(file, d.c, u, { signal, onProgress: progress }) : null;
+}
+// mount(file, container, opts) is the normal viewer; returns whatever it returns (the cleanup function).
+export async function openWithPassword(mount, file, container, opts, ext) {
+  let d = null;
+  try { d = await detect(file, ext, opts?.signal); } catch (e) { if (e?.name === 'AbortError') throw e; d = e?.code ? { error: e.code } : null; }
+  if (!d) return mount(file, container, opts);
+  let cleanup = null, gone = false;
+  const bye = () => { gone = true; container.querySelectorAll('[data-hmp-pw-note]').forEach(n => n.remove()); if (typeof cleanup === 'function') return cleanup(); };
+  const attempt = async () => {
+    container.querySelectorAll('[data-hmp-pw-note]').forEach(n => n.remove());
+    if (d.error) { note(container, MSG[d.error] || MSG.corrupt); return; }
+    if (file.size > SIZE_LIMIT) { note(container, MSG['too-big']); return; }
+    let wrong = false, blob = null;
+    for (;;) {
+      let pw = await askPassword({ fileName: file.name, wrong, doc: container.ownerDocument });
+      if (pw == null || gone) { if (!gone) note(container, 'This file is password protected, so it cannot be shown here.', { label: 'Enter password', run: attempt }); return; }
+      const st = note(container, 'Unlocking…');
+      try { blob = await tryPassword(d, file, pw, p => { st.firstChild.textContent = 'Unlocking… ' + Math.round(p * 100) + '%'; }, opts?.signal); }
+      catch (e) { st.remove(); if (e?.name === 'AbortError') throw e; note(container, MSG[e?.code] || MSG.corrupt); return; }
+      finally { pw = null; }
+      st.remove();
+      if (blob) break; wrong = true;
+    }
+    const plain = new File([blob], file.name, { type: file.type, lastModified: file.lastModified });
+    container.dataset.hmpDecrypted = '1';
+    cleanup = await mount(plain, container, opts);
+    note(container, 'Decrypted view — the original file is unchanged.').style.cssText += ';position:absolute;right:8px;bottom:8px;padding:4px 8px;font-size:12px;background:rgba(0,0,0,.75);color:#fff;border-radius:4px;pointer-events:none;z-index:2';
+  };
+  await attempt();
+  return bye;
+}

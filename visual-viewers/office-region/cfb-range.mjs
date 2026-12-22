@@ -27,6 +27,13 @@ export async function openCfb(file,signal){
   if(remain<4096){while(remain){check(id<root.size/ms,'Mini stream');const p=id*ms,b=await cached(await rootAt(Math.floor(p/ss))),n=Math.min(ms,remain);yield b.subarray(p%ss,p%ss+n);remain-=n;id=await miniNext(id)}if(e.size)check(id===END,'Mini chain length');return}
   while(remain){check(valid(id),'CFB stream sector');const start=id;let count=1,next=await fat(id);while(count*ss<CHUNK&&count*ss<remain&&next===id+1&&valid(next)){id=next;count++;next=await fat(id)}const n=Math.min(remain,count*ss);yield await read((start+1)*ss,n);remain-=n;id=next}check(id===END,'CFB stream chain length');
  }
+ // Where a stream lives in the file: yields [fileOffset,length] runs in stream order (adjacent sectors merged). Used by writers that patch a stream in place.
+ async function* extents(e){check(e?.type===2&&e.size<=file.size,'CFB stream');let remain=e.size,id=e.start,run=null;
+  const push=function*(o,n){if(run&&run[0]+run[1]===o)run[1]+=n;else{if(run)yield run;run=[o,n]}};
+  if(remain<4096){while(remain){check(id<root.size/ms,'Mini stream');const p=id*ms,sid=await rootAt(Math.floor(p/ss)),n=Math.min(ms,remain);yield* push((sid+1)*ss+p%ss,n);remain-=n;id=await miniNext(id)}if(run)yield run;return}
+  while(remain){check(valid(id),'CFB stream sector');const n=Math.min(remain,ss);yield* push((id+1)*ss,n);remain-=n;id=await fat(id)}
+  if(run)yield run;
+ }
  // A stream cursor and bounded sector cache support arbitrary range reads.
  function stream(e){check(e?.type===2&&e.size<=file.size,'CFB stream');const small=e.size<4096,unit=small?ms:ss;const at=small?null:cursor(e.start,Math.ceil(e.size/ss));let miniPos=0,miniId=e.start;
   async function mini(n){if(n<miniPos){miniPos=0;miniId=e.start}while(miniPos<n){miniId=await miniNext(miniId);miniPos++}check(miniId<root.size/ms,'Mini stream');return miniId}
@@ -34,5 +41,5 @@ export async function openCfb(file,signal){
  }
  // Children of a storage in directory order (in-order walk of the sibling tree); bounded depth and count on corrupt trees.
  async function* children(parent){const stack=[];let i=parent.child,n=0;while(stack.length||i!==FREE){while(i!==FREE){check(stack.length<128&&++n<=65536,'CFB directory tree');const e=await entry(i);stack.push(e);i=e.left}const e=stack.pop();yield e;i=e.right}}
- return {root,lookup,bytes,stream,children,async open(name){const e=await lookup(root,name);return e?.type===2?stream(e):null}};
+ return {root,lookup,bytes,extents,stream,children,async open(name){const e=await lookup(root,name);return e?.type===2?stream(e):null}};
 }

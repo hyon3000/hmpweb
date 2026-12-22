@@ -59,6 +59,23 @@ async function ready() {
   }
   throw new Error('PDF.js viewer initialization timed out');
 }
+// Password-protected PDFs: PDF.js does all the decryption (RC4, AES-128, AES-256, user and owner password); only the question is HMP's
+// shared password dialog. The typed text goes straight to PDF.js and is not kept here.
+let pwCancelled = false;
+function installPrompt(app) {
+  if (app.__hmpPw) return; app.__hmpPw = true;
+  let cb = null, reason = 0;
+  app.passwordPrompt = {
+    async setUpdateCallback(c, r) { cb = c; reason = r; },
+    async open() {
+      const { askPassword } = await import('../../../password-prompt.mjs?v=1');
+      const pw = await askPassword({ fileName: activeFile?.name || '', wrong: reason === 2, doc: document });
+      const c = cb; cb = null; if (!c) return;
+      if (pw == null) { pwCancelled = true; c(new Error('PasswordPrompt cancelled.')); } else c(pw);
+    },
+    async close() {},
+  };
+}
 function clearUrl() { if (objectUrl) URL.revokeObjectURL(objectUrl); objectUrl = null; activeFile = null; }
 async function openFile(file) {
   if (!file || typeof file.slice !== 'function' || !Number.isSafeInteger(file.size) || !file.size) throw new Error('Select a nonempty PDF');
@@ -66,6 +83,7 @@ async function openFile(file) {
   const job = serial.catch(() => {}).then(async () => {
     const app = await ready();
     if (token !== generation) return;
+    installPrompt(app); pwCancelled = false;
     await app.close();
     clearUrl();
     if (token !== generation) return;
@@ -77,7 +95,7 @@ async function openFile(file) {
     try {
       await app.open({url: objectUrl, originalUrl: encodeURIComponent(file.name || 'document.pdf'), range, length: file.size,
         rangeChunkSize: CHUNK, disableAutoFetch: true, disableStream: true, disableRange: false, useWasm: true, isEvalSupported: false});
-    } catch (error) { range.abort(); clearUrl(); throw error; }
+    } catch (error) { range.abort(); clearUrl(); if (pwCancelled) throw new Error('This PDF is password protected, so it cannot be shown here. Open it again to type the password.'); throw error; }
   });
   serial = job;
   // Interrupt a password dialog or a slow previous load instead of waiting forever.

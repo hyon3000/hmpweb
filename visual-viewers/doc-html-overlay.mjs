@@ -2,6 +2,7 @@
 // where it is drawn; every change goes to the shared edit store (doc-edit.mjs) keyed "<part>:<paragraph number>", exactly like
 // the canvas overlay, so Save As, undo and redo work unchanged. The file itself is never touched.
 // Paragraphs carry data-i = paragraph number in word/document.xml (same numbering as doc-edit-xml.scan).
+import { FMT, makeFmt, paintBlock, readSpans, commitTyping, shiftBase, basePtOf, spansSig } from './doc-fmt-dom.mjs?v=223';
 const textOf = p => { const c = p.cloneNode(true); for (const e of c.querySelectorAll('[data-x],math,img,p')) e.remove(); return c.textContent.replace(/​/g, ''); };
 export function attachHtmlOverlay({ container, model, ui }) {
   const { items, store } = model, byI = new Map();
@@ -18,16 +19,31 @@ export function attachHtmlOverlay({ container, model, ui }) {
     }
     return el && container.contains(el) ? el : null;
   };
-  const wired = new WeakSet();
+  const wired = new WeakSet(), baseCache = new Map();
+  const baseOf = it => { if (!baseCache.has(it.key)) { let b; try { b = model.fmt?.base?.(it); } catch { b = undefined; } baseCache.set(it.key, Array.isArray(b) ? b : undefined); } return baseCache.get(it.key); };
+  const wrapOf = el => el.querySelector(':scope>[data-fb]');
+  const touched = it => store.edits.has(it.key) || store.edits.has(FMT + it.key);
+  const fmtStale = (el, it) => { const w = wrapOf(el); return spansSig(w ? readSpans(w) : []) !== spansSig(store.edits.get(FMT + it.key) || []); };
+  const fmt = makeFmt({
+    store, onChange: () => ui.onEdit?.(), kind: model.fmt?.kind, caps: model.fmt?.caps, fonts: () => model.fmt?.fonts?.(),
+    find() {
+      const sel = getSelection(), n = sel?.anchorNode, host = n && (n.nodeType === 1 ? n : n.parentElement), el = host?.closest?.('p[data-i]');
+      if (!el || !el.isContentEditable || !container.contains(el)) return null;
+      const it = byI.get(+el.dataset.i); if (!it) return null;
+      const base = baseOf(it);
+      return { key: it.key, block: wrapOf(el) || el, editable: el, orig: it.para.text, base, basePt: basePtOf(base), prepare: () => { if (!wrapOf(el)) put(el, it); return wrapOf(el); } };
+    },
+  });
   function wire(el, it) {
     el.contentEditable = 'true'; el.spellcheck = false; el.setAttribute('role', 'textbox'); el.setAttribute('aria-label', 'Edit this paragraph');
     el.style.outline = '2px solid #1a6fd6'; el.style.outlineOffset = '1px'; el.style.cursor = 'text';
     if (wired.has(el)) return; wired.add(el);
-    el.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); ui.toast('Splitting a paragraph is not available here. You can change its words.'); } });
+    el.addEventListener('beforeinput', e => { fmt.beforeinput(e); });
+    el.addEventListener('keydown', e => { if (fmt.shortcut(e)) return; if (e.key === 'Enter') { e.preventDefault(); ui.toast('Splitting a paragraph is not available here. You can change its words.'); } });
     el.addEventListener('paste', e => { e.preventDefault(); const t = (e.clipboardData?.getData('text/plain') || '').replace(/[\r\n]+/g, ' '); document.execCommand('insertText', false, t); });
     el.addEventListener('input', () => {
       if (dead) return; const now = textOf(el).replace(/[\r\n]+/g, ' ');
-      store.typing(it.key, now === it.para.text ? undefined : now); ui.onEdit?.();
+      commitTyping(store, it.key, now === it.para.text ? undefined : now, wrapOf(el)); ui.onEdit?.();
     });
     el.addEventListener('blur', () => { el.style.outline = ''; });
   }
@@ -35,22 +51,25 @@ export function attachHtmlOverlay({ container, model, ui }) {
     if (!orig.has(el)) orig.set(el, el.innerHTML);
     const keep = [...el.querySelectorAll('[data-x]')].filter(e => e.parentNode === el && e.previousSibling == null);
     const sp = el.querySelector('span:not([data-x])'), st = sp?.getAttribute('style') || '';
-    const nodes = [...keep.map(k => k.cloneNode(true)), Object.assign(document.createElement('span'), { textContent: valueOf(it) })];
-    nodes.at(-1).setAttribute('style', st); el.replaceChildren(...nodes);
+    const w = document.createElement('span'), text = valueOf(it), base = baseOf(it); w.dataset.fb = '1';
+    if (st) w.setAttribute('style', st);
+    paintBlock(w, text, store.edits.get(FMT + it.key) || [], { base: shiftBase(base, it.para.text, text), basePt: basePtOf(base) });
+    el.replaceChildren(...keep.map(k => k.cloneNode(true)), w);
   }
   function refreshAll() {
     for (const el of container.querySelectorAll('[data-hmp-html-doc] p[data-i]')) {
       const it = byI.get(+el.dataset.i); if (!it) continue;
-      const edited = store.edits.has(it.key);
-      if (edited) { if (textOf(el) !== valueOf(it)) put(el, it); } else if (orig.has(el)) { el.innerHTML = orig.get(el); orig.delete(el); }
+      const edited = touched(it);
+      if (edited) { if (textOf(el) !== valueOf(it) || fmtStale(el, it)) put(el, it); } else if (orig.has(el)) { el.innerHTML = orig.get(el); orig.delete(el); }
     }
   }
   const mo = new MutationObserver(() => { if (!dead) queueMicrotask(refreshEdited); });
   function refreshEdited() { // pages that scroll back into view show their edits again
-    for (const el of container.querySelectorAll('[data-hmp-html-doc] p[data-i]:not([contenteditable])')) { const it = byI.get(+el.dataset.i); if (it && store.edits.has(it.key) && textOf(el) !== valueOf(it)) put(el, it); }
+    for (const el of container.querySelectorAll('[data-hmp-html-doc] p[data-i]:not([contenteditable])')) { const it = byI.get(+el.dataset.i); if (it && touched(it) && (textOf(el) !== valueOf(it) || fmtStale(el, it))) put(el, it); }
   }
   const root = container.querySelector('[data-hmp-html-doc]'); if (root) mo.observe(root, { childList: true, subtree: true });
   return {
+    fmt,
     async locate(h = {}) {
       const el = paraAt(h); if (!el) return false;
       const it = byI.get(+el.dataset.i);

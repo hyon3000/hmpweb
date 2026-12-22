@@ -13,7 +13,10 @@ function runXml(r, defPts) {
   const attrs = [`lang="${/[가-힯]/.test(r.text) ? 'ko-KR' : 'en-US'}"`];
   const pts = r.points || defPts;
   if (pts) attrs.push(`sz="${Math.max(100, Math.min(400000, Math.round(pts * 100)))}"`);
-  if (r.bold) attrs.push('b="1"'); if (r.italic) attrs.push('i="1"'); if (r.underline) attrs.push('u="sng"');
+  if (r.bold) attrs.push('b="1"'); else if (r.bold === false) attrs.push('b="0"');
+  if (r.italic) attrs.push('i="1"'); else if (r.italic === false) attrs.push('i="0"');
+  if (r.underline) attrs.push('u="sng"'); else if (r.underline === false) attrs.push('u="none"');
+  if (r.strike) attrs.push('strike="sngStrike"'); else if (r.strike === false) attrs.push('strike="noStrike"');
   if (r.script === 1) attrs.push('baseline="30000"'); else if (r.script === 2) attrs.push('baseline="-25000"');
   let inner = '';
   const c = hex(r.color); if (c) inner += `<a:solidFill><a:srgbClr val="${c}"/></a:solidFill>`;

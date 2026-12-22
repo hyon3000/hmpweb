@@ -1,6 +1,6 @@
 // Bounded legacy Office preview. MS-CFB / MS-DOC / MS-XLS / MS-PPT.
 // No layout fidelity claim: only the requested character range, worksheet tile or slide text.
-import {openCfb} from './cfb-range.mjs';
+import {openCfb} from './cfb-range.mjs?v=227';
 const ok=(v,m)=>{if(!v)throw Error(m)};
 const dv=b=>new DataView(b.buffer,b.byteOffset,b.byteLength),u16=(b,p=0)=>dv(b).getUint16(p,true),u32=(b,p=0)=>dv(b).getUint32(p,true),f64=(b,p)=>dv(b).getFloat64(p,true);
 const utf=b=>new TextDecoder('utf-16le').decode(b),ansi=b=>new TextDecoder('windows-1252').decode(b),latin=b=>Array.from(b,c=>String.fromCharCode(c)).join('');

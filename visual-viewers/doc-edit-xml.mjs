@@ -8,7 +8,8 @@ export const FORMATS = {
   odf: { p: ['text:p', 'text:h'], t: null, run: 'text:span', rich: ['draw:frame', 'text:note', 'draw:custom-shape', 'draw:g', 'text:section', 'text:table-of-content', 'text:alphabetical-index', 'text:date', 'text:time', 'text:page-number', 'text:variable-set', 'text:user-field-get', 'text:sequence', 'text:reference-mark-start', 'text:meta', 'text:ruby'], marks: { 'text:tab': '\t', 'text:line-break': '\n', 'text:s': ' ' }, skip: ['office:annotation', 'text:note-citation', 'text:bookmark-ref'] },
   hwpx: { p: ['hp:p'], t: 'hp:t', run: 'hp:run', rich: ['hp:pic', 'hp:ctrl', 'hp:tbl', 'hp:equation', 'hp:ole', 'hp:container', 'hp:rect', 'hp:ellipse', 'hp:line', 'hp:arc', 'hp:polygon', 'hp:curve', 'hp:connectLine', 'hp:textart', 'hp:compose', 'hp:dutmal', 'hp:btn', 'hp:checkBtn', 'hp:radioBtn', 'hp:comboBox', 'hp:edit', 'hp:listBox', 'hp:scrollBar', 'hp:video', 'hp:chart', 'hp:secPr', 'hp:colPr', 'hp:fieldBegin', 'hp:fieldEnd'], marks: { 'hp:tab': '\t', 'hp:lineBreak': '\n', 'hp:fwSpace': ' ', 'hp:nbSpace': ' ' } },
 };
-const TOKEN = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<(\/?)([A-Za-z_][\w:.-]*)((?:"[^"]*"|'[^']*'|[^>"'])*?)(\/?)>|([^<]+)/g;
+// Also used by doc-edit-fmt.mjs (build a private copy with new RegExp(TOKEN.source, 'g'); lastIndex of this one is shared).
+export const TOKEN = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<(\/?)([A-Za-z_][\w:.-]*)((?:"[^"]*"|'[^']*'|[^>"'])*?)(\/?)>|([^<]+)/g;
 // A reference to an unusable code point stays as written.
 export const decode = s => decodeXml(s, m => m);
 export const encode = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/g, '');
@@ -121,7 +122,9 @@ export function cloneParagraph(cfg, para, text) {
   return open + (para.runOpen || '<hp:run charPrIDRef="0">') + '<hp:t>' + encode(text) + '</hp:t></hp:run></hp:p>';
 }
 // edits: Map(paragraphIndex -> new text). Returns the new XML string.
-export function applyEdits(xml, cfg, edits, scanned) {
+// `log` (optional array): receives { a, b, off } for every change made, in order: the replaced range [a, b) of the INPUT xml and
+// the running size difference (output length - input length) after it. Used to find a paragraph again after the edit.
+export function applyEdits(xml, cfg, edits, scanned, log) {
   const paras = scanned || scan(xml, cfg), ops = [];
   const isOdf = cfg === FORMATS.odf;
   for (const para of paras) {
@@ -167,6 +170,7 @@ export function applyEdits(xml, cfg, edits, scanned) {
       if (/^<w:t(\s[^>]*)?>$/.test(tag) && !/xml:space=/.test(tag)) head = head.slice(0, lt) + tag.replace(/^<w:t/, '<w:t xml:space="preserve"');
     }
     out += head + o.raw; pos = o.b;
+    if (log) log.push({ a: o.a, b: o.b, off: out.length - pos });
   }
   return out + xml.slice(pos);
 }

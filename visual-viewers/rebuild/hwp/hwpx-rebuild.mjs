@@ -2,7 +2,8 @@
 // (doc-edit-xml.mjs), same ids ("<part index>:<paragraph number>"), same ZIP writer. Everything not edited (styles, tables,
 // pictures, layout) is carried over byte for byte, so nothing is lost. save() writes a NEW zip: new local headers and a new
 // central directory; unchanged parts are copied as compressed bytes (no recompression).
-import {FORMATS, scan, applyEdits as patchXml, diffParagraph} from '../../doc-edit-xml.mjs';
+import {FORMATS, scan, applyEdits as patchXml, diffParagraph} from '../../doc-edit-xml.mjs?v=223';
+import {capsFor} from '../common/charfmt.mjs?v=222';
 import {readDirectory, readEntry, writePatched} from '../../doc-edit-zip.mjs?v=222';
 import {openHwpxPackage} from '../../office-region/hwpx-package.mjs?v=222';
 
@@ -71,12 +72,26 @@ export function applyEdits(model, edits) {
       if (off < 0 || rem < 0 || off + rem > cur.length) throw new HwpxError('range', 'Edit outside the paragraph.');
       next = cur.slice(0, off) + (e.insert || '') + cur.slice(off + rem);
     }
+    if (Array.isArray(e.fmt)) { // character formatting {id, fmt: SPANS}: written by the shared in-place XML patcher (../../doc-edit-fmt.mjs)
+      if (e.fmt.length) (model.fmts || (model.fmts = new Map())).set(e.id, e.fmt); else model.fmts?.delete(e.id);
+      if (next === cur) changed++;
+    }
     if (next === cur) continue;
     if (next === p.text) model.edits.delete(e.id); else model.edits.set(e.id, next);
     changed++;
   }
   return changed;
 }
+export const fmtCaps = capsFor('hwpx');
+let fmtMod = null;
+const fmtModule = async () => fmtMod || (fmtMod = await import('../../doc-edit-fmt.mjs?v=223'));
+// Existing formatting of paragraph `id` as SPANS over its text (shared reader of doc-edit-fmt.mjs).
+export async function baseSpans(model, id) {
+  const p = model.paras.find(q => q.id === id); if (!p) return [];
+  return (await fmtModule()).baseSpans(model.parts[p.part].xml, FORMATS.hwpx, p.para, await headerExtra(model));
+}
+const headerExtra = async (model) => model.fmtExtra ||= { header: model.dir.byName.has('Contents/header.xml') ? new TextDecoder('utf-8', {ignoreBOM: true}).decode(await readEntry(model.dir, 'Contents/header.xml', limits.maxPartBytes)) : '' };
+export async function fonts(model) { const f = await fmtModule(); return f.fonts ? f.fonts(FORMATS.hwpx, model.parts.map(x => x.xml), await headerExtra(model)) : []; }
 // Text changes that touch tabs or line breaks cannot be applied safely (the existing editor refuses them too).
 export function unsafeEdits(model) {
   const bad = [];
@@ -85,11 +100,20 @@ export function unsafeEdits(model) {
 }
 export async function save(model, {signal} = {}) {
   const rep = new Map(), enc = new TextEncoder();
+  const fm = model.fmts?.size ? await fmtModule() : null;
+  let ex = {};
+  if (fm && model.dir.byName.has('Contents/header.xml')) ex.header = new TextDecoder('utf-8', {ignoreBOM: true}).decode(await readEntry(model.dir, 'Contents/header.xml', limits.maxPartBytes));
+  const header0 = ex.header;
   model.parts.forEach((part, pi) => {
-    const m = new Map();
-    for (const p of part.paras) { const k = pi + ':' + p.i; if (model.edits.has(k)) m.set(p.i, model.edits.get(k)); }
-    if (m.size) { const out = patchXml(part.xml, FORMATS.hwpx, m, part.paras); if (out !== part.xml) rep.set(part.name, part.wide ? encodeUtf16(out, part.wide) : enc.encode(out)); }
+    const m = new Map(), fp = new Map();
+    for (const p of part.paras) { const k = pi + ':' + p.i; if (model.edits.has(k)) m.set(p.i, model.edits.get(k)); if (fm && model.fmts.has(k)) fp.set(p.i, model.fmts.get(k)); }
+    if (m.size || fp.size) {
+      let out;
+      if (fp.size) { const r = fm.applyFormats(part.xml, FORMATS.hwpx, m, fp, ex); ex = r.extra || ex; out = r.xml; } else out = patchXml(part.xml, FORMATS.hwpx, m, part.paras);
+      if (out !== part.xml) rep.set(part.name, part.wide ? encodeUtf16(out, part.wide) : enc.encode(out));
+    }
   });
+  if (ex.header && ex.header !== header0) rep.set('Contents/header.xml', enc.encode(ex.header));
   const chunks = [];
   await writePatched(model.dir, rep, async c => { chunks.push(c); }, signal);
   return new Blob(chunks, {type: outputMime});

@@ -225,3 +225,7 @@ Copyright (c) 2025-2026 Edward Kim. License: MIT. Text: [visual-viewers/vendor/r
 - CHiAKi: keep the credit and version line and the terms link in the work or its documentation. If a paid work embeds the voicebank, send the voice@chiaki.ch notice.
 - Keep the FFmpeg codec fallback's embedded-asset map free of `ffmpeg/core.*` entries, so the GPL core stays a separate file.
 - Re-check this file after any change to `ort/`, `ffmpeg/`, `assets/` or the visual-viewer folders.
+
+## Build tools (not distributed)
+- Zig 0.17.1 (MIT, https://ziglang.org): downloaded by `make` into `native_glue/build/tools` to cross-compile the native apps; it is a build tool only and is not part of the repository or of the apps.
+- Chrome for Testing 159.0.8154.112 (Chromium, BSD-3-Clause, plus the third-party licences shipped inside the download): fetched on demand on Linux, only after the user agrees, from Google's official storage into the user's own `~/.local/share/hmp-web`; downloaded on demand, not distributed in this repository.

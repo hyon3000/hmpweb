@@ -1,6 +1,6 @@
 // Regression tests for the code viewer lexer / range reader. Run: node visual-viewers/code/tests/lexer.test.mjs
-import {lexLine,initialState} from '../lexer.mjs?v=221';
-import {CodeReader} from '../range-reader.mjs?v=221';
+import {lexLine,initialState} from '../lexer.mjs?v=226';
+import {CodeReader} from '../range-reader.mjs?v=226';
 let fails=0;const ok=(c,m)=>{if(!c){fails++;console.error('FAIL',m)}};
 // kinds string for a line: S=string C=comment N=number B=bracket K=keyword I=identifier .=plain
 const KM={string:'S',comment:'C',number:'N',bracket:'B',keyword:'K',identifier:'I',plain:'.'};
@@ -35,4 +35,15 @@ ok(cls('javascript','#!/usr/bin/env node').s==='C'.repeat(19),'shebang');ok(!cls
 const rd=async(bytes,enc='auto')=>{const r=new CodeReader(new File([bytes],'x.c'),'c',enc);const rows=[];let f=1;for(;;){const p=await r.range(f,64);if(!p.rows.length)break;rows.push(...p.rows);f=p.rows.at(-1).row+1}return rows};
 {const b=Uint8Array.of(0xff,0xfe,104,0,105,0,0x41);const rows=await rd(b);ok(rows.length===1&&rows[0].text.startsWith('hi'),'odd utf-16 shows text');ok(rows.at(-1).end<=b.length,'row end clamped');}
 {const b=new Uint8Array(70000+40000);b.fill(0x61,0,70000);b.fill(0x80,70000);const rows=await rd(b);ok(rows.reduce((n,r)=>n+r.text.length,0)>=100000-1,'continuation bytes do not throw');}
+// 13. scripts, esoteric and extra languages
+{const k=(l,t,st)=>lexLine(t,l,st||initialState()).tokens;
+ ok(k('batch','rem hello')[0].kind==='comment'&&k('batch','  :: x').at(-1).kind==='comment','batch REM and :: comments');
+ ok(k('powershell','$a = 1 # c').at(-1).kind==='comment','powershell # comment');
+ {const s1=lexLine('<# start','powershell',initialState());ok(s1.state.gb==='#>'&&lexLine('end #> x','powershell',s1.state).state.gb==='','powershell <# #> block spans lines');}
+ ok(k('vbscript',"Dim x ' note").at(-1).kind==='comment'&&k('vbscript','dim y')[0].kind==='keyword','vbscript apostrophe comment, case-insensitive keywords');
+ ok(k('haskell','f x -- c').at(-1).kind==='comment','haskell -- comment');
+ ok(k('yaml','a: b#c').every(t=>t.kind!=='comment')&&k('yaml','a: b #c').at(-1).kind==='comment','yaml # needs a space before it');
+ const bf=k('brainfuck','abc ++[>-<] note');ok(bf.some(t=>t.kind==='bracket')&&bf[0].kind==='comment'&&bf.at(-1).kind==='comment','brainfuck: only +-<>[].,');
+ ok(k('whitespace',' \tx')[0].text==='\u00b7\u2192','whitespace shows spaces and tabs');
+ const big='+[->]'.repeat(2e6);const t0=Date.now();const r=lexLine(big,'brainfuck',initialState(),true);ok(r.tokens.length>1&&Date.now()-t0<3000,'10 MB brainfuck line lexes fast');}
 if(fails){console.error(fails+' failed');process.exit(1)}console.log('lexer tests ok');

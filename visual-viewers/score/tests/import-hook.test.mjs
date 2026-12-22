@@ -28,5 +28,18 @@ const mid = D.scoreToMidi(sc.staves, sc.measures, { repeats: false }), p = D.par
 for (const e of p.tracks.flat()) { if (e.ty === 9 && e.b > 0) on.set(e.a, e.tick); else if ((e.ty === 8 || e.ty === 9) && on.has(e.a)) { lens.push(Math.round((e.tick - on.get(e.a)) * 480 / p.div)); on.delete(e.a); } }
 ok(lens.slice(0, 4).every(l => Math.abs(l - 240) <= 24), 'exported staccato notes sound about half a quarter (' + lens.slice(0, 4) + ')');
 ok(lens.slice(6, 8).every(l => Math.abs(l - 480) <= 24), 'unmarked notes keep their full value (' + lens.slice(6, 8) + ')');
+// staff order: the worker lists a channel bass-first (pitch split of one piano track); the score must read treble above bass, braced, with the notes on the right staff
+const mk = (k, ch) => ({ chords: [{ ...chord(0), ks: [k], w: 64 }], rests: [], dyn: [] });
+const split = sheetToScore({ defs: [{ clef: 'bass', ch: 0 }, { clef: 'treble', ch: 0 }], measures: [{ num: 4, den: 4, key: 0, minor: false, tempo: 120, scale: 1, staves: [mk(48), mk(72)] }] }, smf, 'split.mid');
+const keyOf = s => { const e = split.measures[0].v[s][0].find(x => x.k === 'n'); return e && (e.p ?? e.ks ?? e.m ?? e.n ?? JSON.stringify(e)); };
+ok(split.staves[0].clef === 'g' && split.staves[1].clef === 'f', 'pitch-split piano: treble staff first, bass second (' + split.staves.map(s => s.clef) + ')');
+ok(split.staves[0].brace === 1, 'pitch-split piano: grand-staff brace on the treble staff');
+ok(JSON.stringify(keyOf(0)) !== JSON.stringify(keyOf(1)), 'each staff keeps its own notes after re-ordering');
+const hi = sheetToScore({ defs: [{ clef: 'bass', ch: 0 }, { clef: 'treble', ch: 0 }], measures: [{ num: 4, den: 4, key: 0, minor: false, tempo: 120, scale: 1, staves: [{ chords: [], rests: [{ at: 0, len: 64, w: 64, full: 1 }], dyn: [] }, mk(72)] }] }, smf, 'split2.mid');
+ok(hi.measures[0].v[0][0].some(e => e.k === 'n') && hi.measures[0].v[1][0].every(e => e.k !== 'n'), 'notes follow their staff (treble has the note, bass only a rest)');
+// right-hand track first (ch0 treble, ch1 bass): unchanged order; two channels swapped (ch0 bass, ch1 treble) keep the file's channel order
+const two = (c0, c1) => sheetToScore({ defs: [{ clef: c0, ch: 0 }, { clef: c1, ch: 1 }], measures: [{ num: 4, den: 4, key: 0, minor: false, tempo: 120, scale: 1, staves: [mk(60), mk(60)] }] }, smf, 't.mid').staves.map(s => s.clef + s.ch);
+ok(two('treble', 'bass').join() === 'g0,f1', 'right-hand track first stays first');
+ok(two('bass', 'treble').join() === 'f0,g1', 'separate channels keep the file order (a bass part that comes first stays first)');
 void M;
 console.log(`import-hook tests: ${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

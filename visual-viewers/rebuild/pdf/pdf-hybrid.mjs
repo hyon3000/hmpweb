@@ -4,6 +4,7 @@
 // untouched). New letters are encoded with the original font when its subset has them; others use a fallback font (see pdf-rebuild.mjs).
 // Anything that cannot be proven safe returns null and the caller uses the old "re-typeset" path for that page only.
 import { Name, Ref, Str, Stream, Op, Lexer, parseValue } from './pdf-objs.mjs?v=222';
+import { runPieces, hasFmt, lineRects, coreName, familyOfName, isCjkName, FMT_NOTES } from './pdf-fmt.mjs?v=223';
 import { pdfNum, latin1 } from './pdf-writer.mjs';
 import { stdWidth, stdFontName, winAnsi } from './std-metrics.mjs';
 
@@ -227,6 +228,17 @@ export async function pageFonts(doc, res, ctx) {
   for (const k in fr) { const r = fr[k]; if (!(r instanceof Ref)) continue; let fi = ctx.fonts.get(r.num); if (!fi) { fi = await fontInfo(doc, r); ctx.fonts.set(r.num, fi); } out.set(k, fi); }
   return out;
 }
+/** A page font with exactly this style: {core?, family, bold, italic}; with `core` the font name must match (same family of fonts). null when there is none. */
+export function pickFont(fonts, want) {
+  let best = null, bs = -1;
+  for (const [name, fi] of fonts) {
+    if (!fi.canEdit) continue; const base = fi.base.replace(/^[A-Z]{6}\+/, ''), st = styleOf(base);
+    if (st.bold !== !!want.bold || st.italic !== !!want.italic) continue;
+    if (want.core ? coreName(base) !== want.core : st.family !== (want.family || 'sans')) continue;
+    const sc = fi.embedded ? 2 : 1; if (sc > bs) { bs = sc; best = { name, info: fi }; }
+  }
+  return best;
+}
 export function pickAddedFont(fonts, r) {
   let best = null, bs = 3;
   for (const [name, fi] of fonts) { if (!fi.canEdit) continue; const st = styleOf(fi.base.replace(/^[A-Z]{6}\+/, '')); const sc = (st.family === (r.family || 'sans') ? 2 : 0) + (st.bold === !!r.bold ? 1 : 0) + (st.italic === !!r.italic ? 1 : 0) + (fi.embedded ? 0.5 : 0); if (sc > bs) { bs = sc; best = { name, info: fi }; } }
@@ -304,11 +316,11 @@ export async function renderHybrid(env, mp, pe, rp, plan, compress) {
   const fontKey = (kind, key, id) => { const nm = kind === 's' ? 'HMPs' + key : 'HMPc' + key; extraFonts.set(nm, id); return nm; };
   const hex = (arr) => '<' + arr.map(c => c.toString(16).padStart(2, '0')).join('') + '>';
   // builds the operator text for new `text` using original font `info` (may be null); ev = geometry context (or null for added text)
-  const emitRun = async (info, text, st, ev, origAdv, origFontName, size, tc, tw) => {
+  const emitRun = async (info, text, st, ev, origAdv, origFontName, size, tc, tw, meas) => {
     const bold = !!st.bold; let fb = null;
-    if (missingChars(info, text).length) fb = await env.getFallback(bold);
+    if (st.useBundled || missingChars(info, text).length) fb = await env.getFallback(bold);
     const stdN = stdFontName(st.family || 'sans', bold, !!st.italic);
-    const plan = planText(info, text, cp => (!info && winAnsi(cp) >= 0) ? 's' : (fb && fb.cid.glyph(cp)) ? 'c' : null);
+    const plan = planText(info, text, cp => st.useBundled ? ((fb && fb.cid.glyph(cp)) ? 'c' : winAnsi(cp) >= 0 ? 's' : null) : (!info && winAnsi(cp) >= 0) ? 's' : (fb && fb.cid.glyph(cp)) ? 'c' : null);
     const skipped = plan.items.filter(i => i.k === 'skip').map(i => String.fromCodePoint(i.cp)); for (const ch of skipped) env.skipped.add(ch);
     if (plan.missing.length && fb && plan.missing.length > skipped.length) env.fallbackUsed = true;
     let out = '', arr = [], width = 0; const flush = () => { if (arr.length) { out += '[' + arr.join(' ') + '] TJ '; arr = []; } };
@@ -325,15 +337,45 @@ export async function renderHybrid(env, mp, pe, rp, plan, compress) {
     }
     flush();
     if (switched && origFontName) out += `/${origFontName} ${pdfNum(size)} Tf `;
+    if (meas) meas.width = width;
     return out;
   };
+  // Formatted run (character formatting spans): drawn piece by piece after the page content, each piece with its own font/size/colour and the
+  // correct advance; underline / strike are filled rectangles in the piece's colour. base = {info,name} of the run's original font (or null).
+  const note = (m) => { (env.fmtNotes ||= new Set()).add(m); };
+  const drawFormatted = async (r, base) => {
+    const sz0 = r.size || 12, t = r.tf || [sz0, 0, 0, sz0, r.x, r.y], u = [t[0] / sz0, t[1] / sz0, t[2] / sz0, t[3] / sz0]; let off = 0, outS = '';
+    for (const p of runPieces(r)) {
+      if (!p.text) continue;
+      let info = null, name = null; const st = { family: r.family || 'sans', bold: p.bold, italic: p.italic };
+      if (p.font) { st.family = familyOfName(p.font); }
+      if (p.font && isCjkName(p.font)) { st.useBundled = true; note(`"${p.font}" is not in this PDF, so the built-in font is used instead.`); }
+      else if (!p.changed) { if (base?.info) { info = base.info; name = base.name; } }
+      else {
+        const hit = pickFont(rp.pageFonts || new Map(), { core: p.font ? coreName(p.font) : coreName(r.psName), family: st.family, bold: p.bold, italic: p.italic });
+        if (hit) { info = hit.info; name = hit.name; }
+        else if (p.font) note(`"${p.font}" is not in this PDF, so a similar built-in font is used instead.`);
+        else if (p.bold !== !!r.bold) note(FMT_NOTES.bold); else note(FMT_NOTES.italic);
+      }
+      const meas = {}, body = await emitRun(info, p.text, st, null, 0, name, p.size, 0, 0, meas); if (!body) continue;
+      const tm = [u[0], u[1], u[2], u[3], t[4] + off * u[0], t[5] + off * u[1]].map(pdfNum).join(' ');
+      outS += `q ${env.hex2rgb(p.color).map(pdfNum).join(' ')} rg BT ${tm} Tm ${info ? '/' + name + ' ' + pdfNum(p.size) + ' Tf ' : ''}${body}ET `;
+      const ln = lineRects(p, meas.width); if (ln) outS += `${tm} cm ${ln}`;
+      outS += 'Q\n'; off += meas.width;
+    }
+    return outS;
+  };
+  const fmtDraws = [];
   for (const { r, ev, covered } of plan.edits) {
     const text = r.removed ? '' : r.str;
+    if (!r.removed && hasFmt(r)) { fmtDraws.push({ r, base: ev.font?.ok && ev.fname ? { info: ev.font, name: ev.fname } : null }); }
+    const fd = fmtDraws.at(-1)?.r === r;
     for (let k = 0; k < covered.length; k++) {
       const e = covered[k]; let pre = '';
       if (e.op === "'" || e.op === '"') pre = (e.op === '"' ? `${pdfNum(e.tw)} Tw ${pdfNum(e.tc)} Tc ` : '') + 'T* ';
       let rep;
-      if (k === 0) rep = pre + await emitRun(ev.font?.ok ? ev.font : null, text, r, ev, ev.adv, ev.fname, ev.size, ev.tc, ev.tw);
+      if (fd) rep = pre + (e.advKnown && e.size && Math.abs(e.adv) > 1e-6 ? `[${pdfNum(-e.adv * 1000 / e.size)}] TJ ` : ''); // formatted run: old operator kept as a pen move, new text drawn below
+      else if (k === 0) rep = pre + await emitRun(ev.font?.ok ? ev.font : null, text, r, ev, ev.adv, ev.fname, ev.size, ev.tc, ev.tw);
       else rep = pre + (e.advKnown && e.size && Math.abs(e.adv) > 1e-6 ? `[${pdfNum(-e.adv * 1000 / e.size)}] TJ ` : '');
       patches.push({ s: e.s, e: e.e, rep });
     }
@@ -368,13 +410,16 @@ export async function renderHybrid(env, mp, pe, rp, plan, compress) {
   }
   for (const r of ovl) {
     const sz = r.size || 1, t = r.tf || [sz, 0, 0, sz, r.x, r.y];
-    if (!r.removed && r.str) {
+    if (!r.removed && r.str && hasFmt(r)) parts.push(latin1(await drawFormatted(r, null)));
+    else if (!r.removed && r.str) {
       const body = await emitRun(null, r.str, r, null, 0, null, sz, 0, 0);
       parts.push(latin1(`q ${env.hex2rgb(r.color).map(pdfNum).join(' ')} rg BT ${[t[0] / sz, t[1] / sz, t[2] / sz, t[3] / sz, t[4], t[5]].map(pdfNum).join(' ')} Tm ${body}ET Q\n`));
     }
   }
+  for (const { r, base } of fmtDraws) parts.push(latin1(await drawFormatted(r, base)));
   for (const { r } of plan.adds) {
     const pick = pickAddedFont(rp.pageFonts, r); const size = r.size || 12;
+    if (hasFmt(r)) { parts.push(latin1(await drawFormatted(r, pick))); continue; }
     const body = await emitRun(pick?.info || null, r.str, r, null, 0, pick?.name, size, 0, 0);
     // emitRun switches fonts only for fallbacks; the chosen page font must be selected first
     parts.push(latin1(`q ${env.hex2rgb(r.color).map(pdfNum).join(' ')} rg BT ${pick ? '/' + pick.name + ' ' + pdfNum(size) + ' Tf ' : ''}${pdfNum(r.x)} ${pdfNum(r.y)} Td ${body}ET Q\n`));

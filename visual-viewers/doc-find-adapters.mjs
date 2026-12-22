@@ -4,8 +4,8 @@
 // a 1 MB chunk of a text file), each unit is matched and dropped, and only a tiny record per hit is kept (capped by doc-find.mjs).
 // Text that flows (plain text, RTF parts, old Word pages) is cut into chunks with a short overlap, so a match that crosses a chunk
 // boundary is still found exactly once. The matcher (NFC, case-insensitive, whitespace-run-insensitive) is the one from doc-find.mjs.
-import { makeMatcher, matchesIn, domAdapter, paint, unpaint, rangesInDom, scrollToRange, tick, nfc } from './doc-find.mjs?v=222';
-import { sheetClient } from './sheet-client.mjs?v=222';
+import { makeMatcher, matchesIn, domAdapter, paint, unpaint, rangesInDom, scrollToRange, tick, nfc } from './doc-find.mjs?v=223';
+import { sheetClient } from './sheet-client.mjs?v=223';
 
 const SEP = '\u0001', ROW_END = '\u0003';                       // cell separator inside one spreadsheet row string; it is not whitespace, so a match never spans two cells
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -271,7 +271,7 @@ async function* hwpxUnits(file, signal, progress) {
 }
 async function* hwpUnits(file, signal, progress) {
   // Same reader and the same paragraph numbering (body + table-cell paragraphs) as the viewer and the editor, one kept session: sequential ranges are O(1) each.
-  const { openHwpRegion, readHwpRegion } = await import('./office-region/hwp-region.mjs?v=222');
+  const { openHwpRegion, readHwpRegion } = await import('./office-region/hwp-region.mjs?v=228');
   const session = await openHwpRegion(file, signal), B = 128;
   try {
     for (let section = 1; ; section++) {
@@ -288,7 +288,7 @@ async function* hwpUnits(file, signal, progress) {
   } finally { await session.close(); }
 }
 async function* legacyUnits(file, signal, progress) {
-  const { openLegacyRegion } = await import('./office-region/legacy-region.mjs');
+  const { openLegacyRegion } = await import('./office-region/legacy-region.mjs?v=228');
   const rd = await openLegacyRegion(file, signal), total = rd.total || 1;
   if (rd.kind === 'ppt') {
     for (let n = 1; n <= total; n++) {

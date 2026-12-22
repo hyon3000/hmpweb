@@ -1,9 +1,10 @@
 // HWP 5.x (binary) -> HWPX rebuild-on-save. See ../README.md. load() reads the .hwp with hwp-reader.mjs, applyEdits() changes
 // paragraph text by id ("<section>:<n>", the same ids the existing HWPX editor uses), save() writes a NEW .hwpx.
-import {readHwp, HwpError, LIMITS, numberParas} from './hwp-reader.mjs?v=222';
+import {readHwp, HwpError, LIMITS, numberParas} from './hwp-reader.mjs?v=228';
 import {hwpxChunks, HWPX_MIME} from './hwpx-writer.mjs?v=222';
 import {toBlob as anyBlob} from '../common/bytes.mjs?v=222';
-import {applyRunEdits} from '../common/edits.mjs?v=222';
+import {applyRunEdits, baseSpansOf, uniqueNames} from '../common/edits.mjs?v=223';
+import {capsFor} from '../common/charfmt.mjs?v=222';
 
 export const outputExt = 'hwpx';
 export const outputMime = HWPX_MIME;
@@ -31,7 +32,44 @@ export const paragraphs = model => model.paras.map(p => ({id: p.id, text: textOf
 
 // edit: {id, text} | {id, offset, remove?, insert?}
 // One implementation shared with rtf-rebuild.mjs (../common/edits.mjs); HWP paragraphs keep their runs under 'runs'.
-export const applyEdits = (model, edits) => applyRunEdits(model, edits, {Err: HwpError, runKey: 'runs'});
+// {id, fmt: SPANS} sets character formatting: each touched run gets a (new or reused) charShape = the old one + the delta;
+// hwpx-writer.mjs writes every charShape as an hh:charPr (a new font gets an entry in every language's font list).
+export const fmtCaps = capsFor('hwp');
+const HANGUL = /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]/;
+function fontIndex(m, name) {
+  let at = m.fonts.indexOf(name);
+  if (at < 0) { m.fonts.push(name); at = m.fonts.length - 1; }
+  if (!m.fontLangs) return {face: at};
+  // fontLangs lists are slices of fonts: keep them in step, one entry per language group
+  const faces = m.fontLangs.map(l => { let i = l.indexOf(name); if (i < 0) { l.push(name); i = l.length - 1; } return i; });
+  return {face: faces[0], faces};
+}
+function charShapeFor(m, base, d) {
+  const c = {...base, faces: base.faces ? [...base.faces] : undefined};
+  if (!c.faces) delete c.faces;
+  for (const k of ['bold', 'italic', 'underline', 'strike']) if (typeof d[k] === 'boolean') c[k] = d[k];
+  if (d.size !== undefined) c.height = Math.round(d.size * 100);
+  if (d.color !== undefined) c.color = d.color === 'auto' ? '#000000' : d.color;
+  if (d.font !== undefined) { const f = fontIndex(m, d.font); c.face = f.face; if (f.faces) c.faces = f.faces; }
+  const cache = m._csCache || (m._csCache = new Map()), key = JSON.stringify(c);
+  let at = cache.get(key);
+  if (at === undefined) { const i = m.charShapes.findIndex(x => JSON.stringify(x) === key); if (i >= 0) at = i; else { m.charShapes.push(c); at = m.charShapes.length - 1; } cache.set(key, at); }
+  return at;
+}
+export const applyEdits = (model, edits) => applyRunEdits(model, edits, {Err: HwpError, runKey: 'runs', apply: (r, d) => { r.cs = charShapeFor(model, model.charShapes[r.cs | 0] || model.charShapes[0], d); }});
+// Font name of charShape `c` for text `s`: the Hangul face for Korean text, else the Latin one.
+const faceName = (m, c, s) => { const li = HANGUL.test(s) ? 0 : 1; const l = m.fontLangs && c.faces ? m.fontLangs[li] : null; return (l && l[c.faces[li]]) || m.fonts[c.face]; };
+// The existing formatting of paragraph `id` as SPANS over its text.
+export function baseSpans(model, id) {
+  const p = model.paras.find(q => q.id === id); if (!p) return [];
+  return baseSpansOf(p.runs, r => {
+    const c = model.charShapes[r.cs | 0]; if (!c) return null;
+    const d = {bold: !!c.bold, italic: !!c.italic, underline: !!c.underline, strike: !!c.strike, size: c.height > 0 ? c.height / 100 : 10, color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color.toLowerCase() : 'auto'};
+    const f = faceName(model, c, r.s); if (f) d.font = f;
+    return d;
+  });
+}
+export const fonts = model => uniqueNames(model.fontLangs ? model.fontLangs.flat() : model.fonts);
 export async function* saveChunks(model, opts) { yield* hwpxChunks(model, opts); }
 export async function save(model, opts) {
   const parts = [];

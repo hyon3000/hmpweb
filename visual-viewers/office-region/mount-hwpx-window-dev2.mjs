@@ -1,7 +1,7 @@
 // Dev2 continuous view for large HWPX. Logical page descriptors outlive their
 // rendered images; a single bounded worker window is active at a time.
 import {readHwpxRange} from './hwpx-region.mjs?v=222';
-import {readSavedHwpPreview} from './hwp-preview.mjs?v=222';
+import {readSavedHwpPreview} from './hwp-preview.mjs?v=228';
 import {workerRpc} from './worker-rpc.mjs?v=221';
 import {pageSvgSize} from './page-svg-size.mjs?v=221';
 const COUNT=32,SVG_LIMIT=40*1048576,MAX_LIVE=5;
@@ -9,7 +9,7 @@ export async function mountHwpxWindow(file,container,options={}){
  // Prefer source-cached geometry when it fits the strict metadata budget. This
  // avoids paragraph-window repagination and has no WASM heap requirement.
  // Unsupported/large metadata uses the original bounded rHWP route instead.
- if(!options.workerFactory){try{const [{openHwpxCachedPages},{mountCachedPages}]=await Promise.all([import('./hwpx-cached-pages.mjs?v=222'),import('./mount-pptx-pages-dev2.mjs?v=222')]);return await mountCachedPages(file,container,{...options,openPages:openHwpxCachedPages,dataset:'hmpHwpxWindow',layoutLabel:'saved-position partial layout'});}catch(e){if(options.signal?.aborted||e.name==='AbortError')throw e;console.warn('HWPX cached page layout unavailable:',e.message);}}
+ if(!options.workerFactory){try{const [{openHwpxCachedPages},{mountCachedPages}]=await Promise.all([import('./hwpx-cached-pages.mjs?v=228'),import('./mount-pptx-pages-dev2.mjs?v=222')]);return await mountCachedPages(file,container,{...options,openPages:openHwpxCachedPages,dataset:'hmpHwpxWindow',layoutLabel:'saved-position partial layout'});}catch(e){if(options.signal?.aborted||e.name==='AbortError')throw e;console.warn('HWPX cached page layout unavailable:',e.message);}}
  return mountRhwpWindows(file,container,options);
 }
 async function mountRhwpWindows(file,container,{signal,workerFactory=()=>new Worker(new URL('./hwpx-window-worker.mjs?v=222',import.meta.url),{type:'module'})}={}){

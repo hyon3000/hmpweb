@@ -5,8 +5,10 @@
 // Nothing is written until Save As: then the matching rebuild module writes a NEW file (rtf, hwpx, docx, pptx, pdf).
 // A click is matched to the nearest paragraph on the page; where there is no text at all a small hint says so.
 // Memory: the module's document model (bounded by its own limits) + one box per edited paragraph on screen. Huge files never get here.
-import { norm, realAt, firstDiff } from './doc-edit-xml.mjs';
-const MODS = { rtf: './rebuild/rtf/rtf-rebuild.mjs?v=222', hwp: './rebuild/hwp/hwp-rebuild.mjs?v=222', doc: './rebuild/doc/doc-rebuild.mjs?v=222', ppt: './rebuild/ppt/ppt-rebuild.mjs?v=222', pdf: './rebuild/pdf/pdf-rebuild.mjs?v=222' };
+import { norm, realAt, firstDiff } from './doc-edit-xml.mjs?v=223';
+import { FMT, makeFmt, paintBlock, readSpans, commitTyping, shiftBase, basePtOf, setSelection, spansSig } from './doc-fmt-dom.mjs?v=223';
+import { capsFor } from './rebuild/common/charfmt.mjs?v=222';
+const MODS = { rtf: './rebuild/rtf/rtf-rebuild.mjs?v=223', hwp: './rebuild/hwp/hwp-rebuild.mjs?v=223', doc: './rebuild/doc/doc-rebuild.mjs?v=223', ppt: './rebuild/ppt/ppt-rebuild.mjs?v=223', pdf: './rebuild/pdf/pdf-rebuild.mjs?v=223' };
 const friendly = (e, fallback) => (e && (e.code || e.friendly) && e.message ? e.message : fallback || 'This file could not be prepared for text editing. You can still read it.');
 const cssDone = new WeakSet();
 function css(doc) {
@@ -69,16 +71,23 @@ export async function rebuildEditor(ctx) {
     ro.observe(host); ros.set(host, ro);
   }
   const partsText = el => (el.textContent || '').replace(/[\r\n]+/g, ' ');
-  function setCaret(el, off) {
-    const d = el.ownerDocument, sel = d.getSelection(), r = d.createRange(), t = el.firstChild;
-    if (t && t.nodeType === 3) r.setStart(t, Math.min(off, t.length)); else r.setStart(el, 0);
-    r.collapse(true); sel.removeAllRanges(); sel.addRange(r);
+  function setCaret(el, off) { setSelection(el, off, off); }
+  // Formatting (doc-fmt-dom.mjs): what the file already has (asked from the module's own reader) + the user's changes ('fmt:<key>').
+  const baseCache = new Map();
+  const baseOf = it => { if (!baseCache.has(it.key)) { let b; try { b = mod.baseSpans?.(model, it.id); } catch { b = undefined; } baseCache.set(it.key, Array.isArray(b) ? b : undefined); } return baseCache.get(it.key); };
+  function paintBox(el, it, text) {
+    const spans = store.edits.get(FMT + it.key), base = baseOf(it);
+    if (!spans?.length && !base?.length) { el.textContent = text; return; }
+    paintBlock(el, text, spans || [], { base: shiftBase(base, it.para.text, text), basePt: basePtOf(base, 12) });
   }
+  const fmtStale = (el, it) => spansSig(readSpans(el)) !== spansSig(store.edits.get(FMT + it.key) || []);
+  const hasEdit = key => store.edits.has(key) || store.edits.has(FMT + key);
+  const selDocs = new WeakSet();
   function wire(el, it) {
     let comp = false;
     const onInput = () => {
       if (dead) return; const t = partsText(el);
-      store.typing(it.key, t === it.para.text ? undefined : t);
+      commitTyping(store, it.key, t === it.para.text ? undefined : t, el);
       if (!noted && note) { noted = true; ui.toast(note); }
       ctx.onChange?.();
     };
@@ -86,10 +95,12 @@ export async function rebuildEditor(ctx) {
     el.addEventListener('compositionend', () => { comp = false; onInput(); });
     el.addEventListener('input', onInput);
     el.addEventListener('beforeinput', e => {
+      if (fmt.beforeinput(e)) return;
       if (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak') { e.preventDefault(); ui.toast('New lines cannot be added in this kind of file. Change the words in this line instead.'); return; }
       if (e.inputType === 'insertFromPaste' || e.inputType === 'insertFromDrop') { const t = e.dataTransfer?.getData('text/plain'); if (t != null) { e.preventDefault(); el.ownerDocument.execCommand('insertText', false, t.replace(/[\r\n]+/g, ' ')); } }
     });
     el.addEventListener('keydown', e => {
+      if (fmt.shortcut(e)) return;
       const mod2 = e.ctrlKey || e.metaKey; if (!mod2 || e.altKey || e.isComposing) return;
       const k = e.key.toLowerCase();
       if (k === 'z' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); api.undo(); } else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); e.stopPropagation(); api.redo(); }
@@ -107,7 +118,8 @@ export async function rebuildEditor(ctx) {
     el.style.cssText = `position:absolute;z-index:6;margin:0;padding:0;box-sizing:content-box;outline:2px solid #1a6fd6;cursor:text;overflow-wrap:anywhere;font-family:${u.family};font-weight:${u.weight};font-style:${u.style};color:${u.colour};background:${u.bg || '#fff'};white-space:${u.multi ? 'pre-wrap' : 'pre'};${u.multi ? '' : 'width:max-content;'}`;
     if (u.multi) el.style.width = (geom.fw * w) + 'px';
     el.contentEditable = 'true'; el.spellcheck = false; el.setAttribute('role', 'textbox'); el.setAttribute('aria-label', 'Edit this text');
-    el.textContent = text;
+    paintBox(el, it, text);
+    if (!selDocs.has(doc)) { selDocs.add(doc); doc.addEventListener('selectionchange', () => ctx.fmtRefresh?.()); }
     if (getComputedStyle(u.host).position === 'static') u.host.style.position = 'relative';
     const b = { el, geom, host: u.host, hostSel: u.hostSel, root: u.root, u: { ...u, rect: null } };
     boxes.set(it.key, b); u.host.append(el); layout(b); watch(u.host); wire(el, it);
@@ -117,15 +129,15 @@ export async function rebuildEditor(ctx) {
   function reapply() {
     if (dead) return;
     for (const [key, b] of boxes) {
-      const it = items[byKey.get(key)], has = store.edits.has(key);
-      if (!has) { if (b.el.isConnected) { if (b.el.ownerDocument.activeElement === b.el) { if (partsText(b.el) !== it.para.text) b.el.textContent = it.para.text; } else b.el.remove(); } continue; } // keep the focused box so Redo (Ctrl+Y) still reaches it
-      if (b.el.isConnected && b.el.parentNode === b.host && b.host.isConnected) { const t = textOf(it); if (partsText(b.el) !== t) b.el.textContent = t; continue; }
+      const it = items[byKey.get(key)], has = hasEdit(key);
+      if (!has) { if (b.el.isConnected) { if (b.el.ownerDocument.activeElement === b.el || document.activeElement?.closest?.('.hmp-fmtbar')) { if (partsText(b.el) !== it.para.text || fmtStale(b.el, it)) paintBox(b.el, it, it.para.text); } else b.el.remove(); } continue; } // keep the focused box so Redo (Ctrl+Y) still reaches it
+      if (b.el.isConnected && b.el.parentNode === b.host && b.host.isConnected) { const t = textOf(it); if (partsText(b.el) !== t || fmtStale(b.el, it)) paintBox(b.el, it, t); continue; }
       const host = b.hostSel && b.root?.querySelector?.(b.hostSel); if (!host) continue;
-      b.host = host; b.el.textContent = textOf(it); host.append(b.el); layout(b); watch(host);
+      b.host = host; paintBox(b.el, it, textOf(it)); host.append(b.el); layout(b); watch(host);
     }
   }
   let rt = 0;
-  const mo = new MutationObserver(ms => { if (ms.every(m => [...m.addedNodes, ...m.removedNodes].every(n => n.nodeType !== 1 || n.classList?.contains('hmp-rb')))) return; clearTimeout(rt); rt = setTimeout(reapply, 120); });
+  const mo = new MutationObserver(ms => { if (ms.every(m => [...m.addedNodes, ...m.removedNodes].every(n => n.nodeType !== 1 || n.classList?.contains('hmp-rb') || n.parentElement?.closest?.('.hmp-rb') || m.target?.closest?.('.hmp-rb')))) return; clearTimeout(rt); rt = setTimeout(reapply, 120); });
   mo.observe(container, { childList: true, subtree: true });
   const frameMo = new Map();
   function watchFrames() {
@@ -270,8 +282,20 @@ export async function rebuildEditor(ctx) {
     return true;
   }
   const locate = h => locateAsync(h);
+  const fmt = makeFmt({
+    store, onChange: () => ctx.onChange?.(), kind, caps: capsFor(kind), fonts: () => mod.fonts?.(model),
+    find() {
+      for (const [key, b] of boxes) {
+        if (!b.el.isConnected) continue;
+        const sel = b.el.ownerDocument.getSelection(); if (!sel?.rangeCount || !b.el.contains(sel.anchorNode)) continue;
+        const it = items[byKey.get(key)], base = baseOf(it);
+        return { key, block: b.el, editable: b.el, orig: it.para.text, base, basePt: basePtOf(base, 12) };
+      }
+      return null;
+    },
+  });
   const ov = {
-    locate,
+    fmt, locate,
     refresh(u) {
       reapply();
       const k = u && typeof u.key === 'string' ? u.key : null, b = k && boxes.get(k);
@@ -286,10 +310,19 @@ export async function rebuildEditor(ctx) {
   // ---- saving ----
   let fontChoice; // undefined: not asked yet; Uint8Array: chosen; null: continue without
   const applied = new Set();
+  const appliedFmt = new Set();
   function syncModel() {
-    const edits = [];
-    for (const [key, v] of store.edits) { const t = typeof v === 'string' ? v : v?.gone ? '' : (v?.parts || []).join(' '); const id = key.slice(2); edits.push(kind === 'pdf' && v?.gone ? { id, remove: true } : { id, text: t }); applied.add(id); }
-    for (const id of [...applied]) if (!store.edits.has('0:' + id)) { const it = items[byKey.get('0:' + id)]; if (it) edits.push({ id, text: it.para.text }); applied.delete(id); }
+    const byId = new Map(), get = id => byId.get(id) || byId.set(id, { id }).get(id);
+    for (const [key, v] of store.edits) {
+      if (key.startsWith(FMT)) { get(key.slice(FMT.length + 2)).fmt = Array.isArray(v) ? v : []; continue; }
+      const t = typeof v === 'string' ? v : v?.gone ? '' : (v?.parts || []).join(' '), id = key.slice(2), o = get(id);
+      if (kind === 'pdf' && v?.gone) o.remove = true; else o.text = t;
+      applied.add(id);
+    }
+    for (const id of [...applied]) if (!store.edits.has('0:' + id)) { const it = items[byKey.get('0:' + id)]; if (it) get(id).text = it.para.text; applied.delete(id); }
+    for (const id of byId.keys()) if (byId.get(id).fmt) appliedFmt.add(id);
+    for (const id of [...appliedFmt]) if (!store.edits.has(FMT + '0:' + id)) { get(id).fmt = []; appliedFmt.delete(id); }
+    const edits = [...byId.values()].filter(e => e.text !== undefined || e.remove || e.fmt);
     if (edits.length) mod.applyEdits(model, edits);
   }
   function askFont() {
@@ -306,6 +339,7 @@ export async function rebuildEditor(ctx) {
     });
   }
   return {
+    fmt: { kind, base: it => baseOf(it), fonts: () => (mod.fonts?.(model) || []).map(f => (typeof f === 'string' ? f : f?.name)).filter(Boolean), caps: capsFor(kind) },
     refresh: panelUi.refresh, locate: panelUi.locate, makeOverlay: parent => { ctx.api = parent; return ov; },
     note, outputExt: mod.outputExt, rebuild: true,
     hint: 'Click in any text and type. The preview keeps your wording until you save. Save As writes a new ' + mod.outputExt.toUpperCase() + ' file; the original is not changed.',

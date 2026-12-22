@@ -2,7 +2,7 @@
 // Reuses the viewer's own readers: cfb-range (container), legacy-doc-style (CHPX/PAPX + sprm decoding),
 // legacy-doc-inheritance (style sheet), legacy-doc-resources (sections, pictures) and legacy-doc-dom
 // (paragraph / table block builder). Everything above the byte level is new code.
-import { openCfb } from '../../office-region/cfb-range.mjs';
+import { openCfb } from '../../office-region/cfb-range.mjs?v=227';
 import { makeChpxReader, readDocFonts } from '../../office-region/legacy-doc-style.mjs?v=222';
 import { openDocStyles, applyCharacter } from '../../office-region/legacy-doc-inheritance.mjs?v=222';
 import { openDocSections, readDocPicture } from '../../office-region/legacy-doc-resources.mjs?v=222';

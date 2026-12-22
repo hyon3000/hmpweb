@@ -1,5 +1,5 @@
 import {cDeclarations} from './c-declarations.mjs?v=221';
-import {codeOnly} from './lexer.mjs?v=221';
+import {codeOnly} from './lexer.mjs?v=226';
 // Explicit, file-local declaration candidates. Deliberately do not promise compiler-grade scope/type inference.
 export function declarations(line,tokens,lang){
  const s=codeOnly(line,tokens),out=[];

@@ -83,18 +83,18 @@ export async function mountPdfFile(file, container, {signal}={}) {
   catch (error) { signal?.removeEventListener('abort',abort);viewer.destroy();throw error; }
   hideNavigation();
   // Scanned PDFs: offer text recognition (OCR). Lazy: nothing but this small module is fetched, and the models only after consent.
-  let ocr=null;import('./ocr/ocr-ui.mjs?v=222').then(m=>{if(!signal?.aborted)ocr=m.attachOcr({frame,root:viewer.element,container,file,signal});}).catch(e=>console.debug('Text recognition unavailable',e));
+  let ocr=null;import('./ocr/ocr-ui.mjs?v=223').then(m=>{if(!signal?.aborted)ocr=m.attachOcr({frame,root:viewer.element,container,file,signal});}).catch(e=>console.debug('Text recognition unavailable',e));
   return () => {signal?.removeEventListener('abort',abort);try{ocr?.destroy()}catch{}viewer.destroy()};
 }
 (globalThis.hmpVisualViewers ??= new Map()).set('pdf', mountPdfFile);
 
 import { mountXlsxRegionPreview } from './office-region/mount-region-preview.mjs?v=222';
 import { mountOoxmlPreview } from './office-region/mount-ooxml-preview.mjs?v=222';
-import { mountContinuousOfficeDev2 } from './office-region/mount-continuous-office-dev2.mjs?v=222';
-import { mountHwpReader } from './office-region/mount-hwp-reader.mjs?v=222';
-import { mountHwpxWindow as mountLargeHwpxDev2 } from './office-region/mount-hwpx-window-dev2.mjs?v=222';
-import { mountLegacyRegion } from './office-region/mount-legacy-region.mjs';
-export const officeExtensions = new Set('hwp hwpx doc docx docm dot dotx odt ott rtf txt wps wpd html htm fodt xls xlsx xlsm xlsb xlt xltx ods ots csv tsv fods ppt pptx pptm pps ppsx odp otp fodp odg otg fodg vsd vsdx pub'.split(' '));
+import { mountContinuousOfficeDev2 } from './office-region/mount-continuous-office-dev2.mjs?v=228';
+import { mountHwpReader } from './office-region/mount-hwp-reader.mjs?v=228';
+import { mountHwpxWindow as mountLargeHwpxDev2 } from './office-region/mount-hwpx-window-dev2.mjs?v=228';
+import { mountLegacyRegion } from './office-region/mount-legacy-region.mjs?v=228';
+export const officeExtensions = new Set('hwp hwpx doc docx docm dot dotx odt ott rtf txt html htm fodt xls xlsx xlsm xlt xltx ods ots csv tsv fods ppt pptx pptm pps ppsx odp otp fodp odg otg fodg'.split(' '));
 function extension(file) { return (file.name || '').split('.').at(-1).toLowerCase(); }
 function officeNote(container,text) {
   container.style.position='relative';
@@ -125,7 +125,7 @@ export async function mountOfficeFile(file,container,{signal}={}) {
     return cleanup;
   }
   const legacy=['doc','dot','xls','xlt','ppt','pps'].includes(ext);
-  if(['xlsx','xlsm','xltx','xls','xlt','ods','ots','fods'].includes(ext)){try{return await (await import('./sheet-view.mjs?v=222')).mountSheetFile(file,container,{signal})}catch(e){signal?.throwIfAborted();console.debug('Sheet grid unavailable; using the page view:',e)}}
+  if(['xlsx','xlsm','xltx','xls','xlt','ods','ots','fods'].includes(ext)){try{return await (await import('./sheet-view.mjs?v=223')).mountSheetFile(file,container,{signal})}catch(e){signal?.throwIfAborted();console.debug('Sheet grid unavailable; using the page view:',e)}}
   let region=null;
   if(['xlsx','xlsm','xltx'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'xlsx',signal});
   else if(['pptx','pptm','ppsx'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'pptx',signal});
@@ -146,7 +146,7 @@ export async function mountDocumentFile(file,container,options) {
   return extension(file)==='pdf'?mountPdfFile(file,container,options):mountOfficeFile(file,container,options);
 }
 // Types with no renderer are left unregistered so the router reports them as unsupported; text-like types get text mounts from the page.
-const officeNoRenderer=new Set('wps wpd xlsb odg otg fodg vsd vsdx pub txt csv tsv rtf html htm'.split(' '));
+const officeNoRenderer=new Set('odg otg fodg txt csv tsv rtf html htm'.split(' '));
 for(const ext of officeExtensions) if(!officeNoRenderer.has(ext)) globalThis.hmpVisualViewers.set(ext,mountOfficeFile);
 // RTF and HTML are shown as plain text (never executed); the bounded text reader handles both.
 const textOnlyMount=async(file,container,opts)=>(await import('./office-region/mount-text-region.mjs?v=222')).mountTextRegion(file,container,opts);

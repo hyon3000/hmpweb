@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>HMP - app window</title>
+<!-- Served by the HMP app at /__hmp_getbrowser?t=TOKEN when no Chromium-based browser is installed (Linux). Self-contained. -->
+<style>:root{color-scheme:light dark}body{font:16px/1.5 system-ui,sans-serif;max-width:560px;margin:8vh auto;padding:0 16px}
+button{font:inherit;padding:9px 18px;margin:6px 8px 6px 0;border-radius:6px;border:1px solid #888;cursor:pointer}button.go{background:#0b5fd1;color:#fff;border-color:#0b5fd1}
+progress{width:100%;height:18px}p.s{color:#888}</style></head><body>
+<h1>Show HMP in its own window?</h1>
+<p>To show HMP in its own window we need a small browser component (about 200 MB, downloaded once from Google's official Chrome for Testing storage and kept in <code>~/.local/share/hmp-web</code>). Nothing else is installed, and you can remove it any time with <code>hmp-web-linux-x64 --remove-browser</code>.</p>
+<p>Download now?</p>
+<div id="b"><button id="go" class="go" type="button">Download</button><button id="no" type="button">Not now</button></div>
+<progress id="p" max="100" value="0" hidden></progress><p id="m" role="status"></p>
+<p class="s">Not now: HMP opens in your normal browser tab. You will not be asked again; run <code>hmp-web-linux-x64 --get-browser</code> to see this page again.</p>
+<script>
+const t = new URLSearchParams(location.search).get('t') || '', H = { 'X-HMP-Token': t }, $ = i => document.getElementById(i);
+const post = p => fetch('/__hmp_getbrowser/' + p, { method: 'POST', headers: H }).then(r => r.json());
+setInterval(() => fetch('/__hmp_launcher_ping').catch(() => {}), 15000);
+$('no').onclick = () => { post('decline').then(() => { $('m').textContent = 'OK. HMP is opening in your normal browser. You can close this page.'; }); $('b').hidden = true; };
+$('go').onclick = () => { $('b').hidden = true; $('p').hidden = false; $('m').textContent = 'Downloading...'; post('start');
+  const w = setInterval(() => fetch('/__hmp_getbrowser/progress', { headers: H }).then(r => r.json()).then(s => {
+    $('p').value = s.percent; if (s.state === 1) $('m').textContent = 'Downloading... ' + s.percent + '%';
+    if (s.state === 2) { clearInterval(w); $('p').value = 100; $('m').textContent = 'Done. HMP is opening in its own window. You can close this page.'; }
+    if (s.state === 3) { clearInterval(w); $('p').hidden = true; $('m').textContent = s.error + ' HMP is opening in your normal browser instead.'; }
+  }).catch(() => {}), 700); };
+</script></body></html>

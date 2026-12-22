@@ -17,7 +17,7 @@ export function createEngine(host){
   if(parser)return;
   FP=(await import('./vendor/formula/fast-formula-parser.min.mjs')).FormulaParser;
   const onVariable=name=>host.defined.get(String(name).toUpperCase())??null;
-  parser=new FP({onCell:ref=>cur?cur.cell(ref):0,onRange:ref=>cur?cur.range(ref):[[0]],onVariable,functions:{WEBSERVICE:()=>{throw FP.FormulaError.NA},FILTERXML:()=>{throw FP.FormulaError.NA},...extraFunctions(FP)}});
+  parser=new FP({onCell:ref=>cur?cur.cell(ref):0,onRange:ref=>cur?cur.range(ref):[[0]],onVariable,functions:{WEBSERVICE:()=>{throw FP.FormulaError.NA},FILTERXML:()=>{throw FP.FormulaError.NA},...extraFunctions(FP,()=>host.dateShift?.()||0)}});
   dep=new FP.DepParser({onVariable});
  }
  async function rawCell(s,r,c){
@@ -113,7 +113,7 @@ export function createEngine(host){
 }
 
 // The bundled engine leaves out a few common functions; these small additions follow Excel's rules.
-function extraFunctions(FP){
+function extraFunctions(FP,dateShift=()=>0){
  const E=FP.FormulaError;
  const flat=a=>a.isRangeRef||Array.isArray(a.value)?a.value.flat():[a.value];
  const direct=a=>!(a.isRangeRef||Array.isArray(a.value));
@@ -158,6 +158,9 @@ function extraFunctions(FP){
   XLOOKUP:(k,a,r,nf)=>{const x=flat(a),y=flat(r),i=x.findIndex(z=>eqv(z,k.value));if(i<0){if(nf)return nf.value;throw E.NA}return y[i]},
   TEXTJOIN:(d,ie,...a)=>{const sep=str(d),skip=!!ie.value,o=[];for(const x of a)for(const v of flat(x)){if(skip&&(v==null||v===''))continue;o.push(v==null?'':typeof v==='boolean'?(v?'TRUE':'FALSE'):String(v))}return o.join(sep)},
   SWITCH:(e,...a)=>{for(let i=0;i+1<a.length;i+=2)if(eqv(a[i].value,e.value))return a[i+1].value;if(a.length%2)return a[a.length-1].value;throw E.NA},
+  // the built-in TODAY/NOW always count from 1900; a Mac (date1904) workbook counts from 1904, 1462 days fewer
+  TODAY:()=>{const t=new Date;return Math.floor(Date.UTC(t.getFullYear(),t.getMonth(),t.getDate())/864e5)+25569-dateShift()},
+  NOW:()=>{const t=new Date;return Date.UTC(t.getFullYear(),t.getMonth(),t.getDate(),t.getHours(),t.getMinutes(),t.getSeconds(),t.getMilliseconds())/864e5+25569-dateShift()},
  };
  return f;
 }

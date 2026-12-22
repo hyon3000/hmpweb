@@ -40,6 +40,13 @@ const near=(a,b,eps=1e-6)=>a.every((x,i)=>Math.abs(x-b[i])<eps);
  const {out}=await objs(g,'sr.gtl');assert.equal(out.length,7,'6 repeated + 1 after the block');
  const cs=out.slice(0,6).map(o=>o.o).sort((a,b)=>a[1]-b[1]||a[0]-b[0]);assert.ok(near(cs[0],[0,-4])&&near(cs[5],[10,0]),'grid corners: '+JSON.stringify(cs));
  const {out:d}=await objs('M48\nMETRIC,LZ\nT01F00S00C0.8\nT02C1.0F200S65\n%\nT01\nX1.0Y1.0\nT02\nX2.0Y2.0\nM30\n','t.drl');assert.equal(d.length,2);assert.ok(Math.abs(d[0].r-.4)<1e-9&&Math.abs(d[1].r-.5)<1e-9);console.log('Gerber %SR% and T01F00S00C0.8 drill tools: ok');}
+// A huge step-and-repeat (4096 x 4096 copies of 3 objects) is capped: bounded work and memory, a friendly note, the first repeats kept; cancelling stops it.
+{const {SR_MAX_OBJECTS}=await import('../parse.mjs');const g='%FSLAX24Y24*%\n%MOMM*%\n%ADD10C,1*%\nD10*\n%SRX4096Y4096I1.0J1.0*%\nX0Y0D03*\nX10Y0D03*\nX20Y0D03*\n%SR*%\nM02*\n',warns=[],out=[];
+ const t0=Date.now();await parse(new File([g],'big.gtl'),o=>{if(out.length<5)out.push(o);out.n=(out.n||0)+1;},{warn:w=>warns.push(w)});
+ assert.ok(out.n<=SR_MAX_OBJECTS+3&&out.n>=SR_MAX_OBJECTS-3,'objects emitted are capped: '+out.n);assert.ok(Date.now()-t0<20000,'capped run is fast');
+ assert.ok(warns.some(w=>/^Showing the first 166,666 of 16,777,216 repeats/.test(w)),'friendly note: '+warns);assert.ok(!warns.some(w=>/limit|Error/i.test(w)),'no raw wording');
+ let n=0,threw=false;try{await parse(new File([g],'big.gtl'),()=>{if(++n>1000)throw Error('Cancelled');},{warn:()=>{}});}catch(e){threw=e.message==='Cancelled';}assert.ok(threw&&n===1001,'cancel stops the repeat loop at once');
+ console.log('huge step-and-repeat capped to '+SR_MAX_OBJECTS+' objects with a note, cancellable: ok');}
 // Polygon outlines with (arc start mid end) entries are sampled, not skipped.
 {const {out}=await objs('(kicad_pcb (version 20240108) (gr_poly (pts (xy -1 0) (arc (start -1 0) (mid 0 1) (end 1 0)) (xy 1 -1) (xy -1 -1)) (layer Edge.Cuts) (width 0.1) (fill solid)))','p.kicad_pcb');
  const pl=out[0];assert.equal(pl.t,'poly');assert.ok(pl.p.length>8,'arc sampled into segments: '+pl.p.length);assert.ok(pl.p.some(q=>Math.abs(q[1]-1)<.02&&Math.abs(q[0])<.2),'passes through the arc top (0,1) in KiCad y');

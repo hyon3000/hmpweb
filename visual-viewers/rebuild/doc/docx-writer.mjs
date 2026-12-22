@@ -13,12 +13,12 @@ function rPr(r) {
     const f = xmlEsc(r.font || r.eastFont), e = xmlEsc(r.eastFont || r.font);
     x += `<w:rFonts w:ascii="${f}" w:hAnsi="${f}" w:eastAsia="${e}" w:cs="${f}"/>`;
   }
-  if (r.bold) x += '<w:b/><w:bCs/>';
-  if (r.italic) x += '<w:i/><w:iCs/>';
-  if (r.strike) x += '<w:strike/>';
+  if (r.bold) x += '<w:b/><w:bCs/>'; else if (r.bold === false) x += '<w:b w:val="0"/><w:bCs w:val="0"/>'; // false only after an edit: switches off style bold
+  if (r.italic) x += '<w:i/><w:iCs/>'; else if (r.italic === false) x += '<w:i w:val="0"/><w:iCs w:val="0"/>';
+  if (r.strike) x += '<w:strike/>'; else if (r.strike === false) x += '<w:strike w:val="0"/>';
   const c = hex(r.color); if (c) x += `<w:color w:val="${c}"/>`;
   if (r.points) { const s = clampInt(r.points * 2, 2, 3276); x += `<w:sz w:val="${s}"/><w:szCs w:val="${s}"/>`; }
-  if (r.underline) x += '<w:u w:val="single"/>';
+  if (r.underline) x += '<w:u w:val="single"/>'; else if (r.underline === false) x += '<w:u w:val="none"/>';
   if (r.script === 1) x += '<w:vertAlign w:val="superscript"/>'; else if (r.script === 2) x += '<w:vertAlign w:val="subscript"/>';
   return x ? `<w:rPr>${x}</w:rPr>` : '';
 }

@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HMP - file types</title>
+<!-- HMP file-type chooser. Self-contained (no external requests). Served by the HMP app at /__hmp_assoc?t=TOKEN.
+     The list below is filled in from native_glue/shared/file-types.json by `make filetypes`; this file is the source of truth for the page. -->
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1d1d1f;--mut:#666;--line:#d6d6db;--acc:#0b5fd1;--card:#f5f5f7}
+@media(prefers-color-scheme:dark){:root{--bg:#1c1c1e;--fg:#f2f2f7;--mut:#a0a0a8;--line:#3a3a3e;--acc:#6aa9ff;--card:#2a2a2d}}
+*{box-sizing:border-box}body{margin:0;font:15px/1.45 system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--fg)}
+main{max-width:860px;margin:0 auto;padding:16px 16px 96px}h1{font-size:1.4em;margin:.3em 0}p{margin:.4em 0;color:var(--mut)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}input[type=search]{flex:1 1 200px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--fg);font:inherit}
+button{padding:8px 14px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);font:inherit;cursor:pointer}button.go{background:var(--acc);color:#fff;border-color:var(--acc)}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+details{border:1px solid var(--line);border-radius:8px;margin:8px 0;background:var(--card)}summary{padding:10px 12px;cursor:pointer;display:flex;gap:8px;align-items:center;font-weight:600}
+button.sm{padding:3px 8px;font-size:.85em}summary .n{margin-left:auto;font-weight:400;color:var(--mut)}.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:4px 12px;padding:4px 14px 12px}
+label{display:flex;gap:6px;align-items:center}.list label span.f{color:var(--mut);font-size:.85em}.hide{display:none}
+.foot{position:fixed;left:0;right:0;bottom:0;background:var(--bg);border-top:1px solid var(--line);padding:10px 16px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center}
+#msg{font-weight:600;flex:1 1 100%;text-align:center}
+</style></head><body><main>
+<h1>Choose the file types HMP opens</h1>
+<p>Pick the file types you want HMP to open when you double-click them. Leave unchecked any type you prefer to open with another app. You can come back to this page any time.</p>
+<div class="bar"><input id="q" type="search" placeholder="Search a type, for example mp3" aria-label="Search file types">
+<button id="all" type="button">Select all</button><button id="none" type="button">Select none</button><button id="rec" type="button">Reset to recommended</button>
+<span id="count" aria-live="polite"></span></div>
+<div id="cats"></div>
+</main>
+<div class="foot"><div id="msg" role="status"></div><button id="apply" class="go" type="button">Apply</button><button id="skip" type="button">Skip</button></div>
+<script id="data" type="application/json">{"categories":[{"title":"Music","exts":["669","8svx","a52","a64","aac","ac3","adts","adx","aif","aifc","aiff","alac","amf","amr","ams","ape","at3","au","awb","ay","bfstm","brstm","bw64","caf","dbm","dff","dfpwm","dmf","dsf","dsm","dss","dts","dtshd","eac3","ec3","far","flac","genh","gsm","gym","hca","hes","ircam","it","j2b","kss","m4a","m4b","m4p","mdl","med","mka","mlp","mmf","mo3","mp1","mp2","mp3","mpa","mpc","mptm","msbc","mt2","mtm","nist","nsf","nsfe","ofr","oga","ogg","okt","oma","opus","paf","psm","ptm","pvf","ra","rf64","rifx","s3m","sap","sbc","sd2","sf2","shn","sln","snd","sox","spc","sph","spx","stm","svag","svx","tak","thd","truehd","tta","ult","umx","vgm","vgz","voc","w64","wav","wave","wma","wv","xm","xwma"]},{"title":"Scores","exts":["gp","gp3","gp4","gp5","gpx","hmpscore","kar","mid","midi","mscx","mscz","mus","musicxml","musx","mxl","nwc","nwctxt","rmi"]},{"title":"Video","exts":["264","265","3g2","3gp","3gpp","3gpp2","amv","asf","av1","avi","avs","bik","bk2","cavs","dif","dirac","divx","drc","dv","evo","f4v","flc","fli","flv","flx","gxf","h261","h263","h264","h265","hevc","ivf","ivr","jpgv","m1v","m2t","m2ts","m2v","m4s","m4v","mj2","mjpg","mkv","mod","mov","mp4","mp4v","mpe","mpeg","mpg","mpv","mtv","mve","mxf","mxg","nsv","nut","nuv","obu","ogm","ogv","pmp","qt","rm","rmvb","roq","smk","swf","thp","tp","trp","vc1","vob","vqa","webm","wmv","wtv","wve","xmv","y4m"]},{"title":"Images","exts":["apng","avif","bmp","cur","gif","heic","heif","ico","jfi","jfif","jif","jp2","jpe","jpeg","jpg","jxl","png","psb","psd","tif","tiff","webp"]},{"title":"Documents","exts":["doc","docm","docx","dot","dotx","dvi","fodg","fodt","htm","html","hwp","hwpx","latex","ltx","markdown","md","mdown","mkd","mkdn","odg","odt","otg","ott","pdf","rtf","tex","xhtml"]},{"title":"Spreadsheets","exts":["csv","fods","ods","ots","tsv","xls","xlsm","xlsx","xlt","xltx"]},{"title":"Presentations","exts":["fodp","odp","otp","pps","ppsx","ppt","pptm","pptx"]},{"title":"Drawings","exts":["3mf","ai","anc","bgcode","brep","cam","cnc","drl","dwg","dxf","eia","eps","fcstd","g","g2","g3","gbl","gbo","gbr","gbs","gc","gco","gcode","ger","gko","gm1","gtl","gto","gts","hmpgerber","iges","igs","kicad_pcb","kicad_sch","min","mpf","nc","ncc","ngc","obj","off","ply","sch","step","stl","stp","svg","tap","ufp","xln"]},{"title":"Other","exts":["4th","a51","a65","abap","ada","adb","ads","agda","ahk","ahk2","apl","aplf","apln","applescript","arnoldc","asd","ash","asm","ass","astro","au3","aut","awk","azw","azw3","b","b98","bas","bash","bash_login","bash_logout","bash_profile","bashrc","bef","befunge","bf","bf93","bfk","bqn","brainfuck","btm","c","c++","cairo","cb7","cbl","cbr","cbt","cbz","cc","cginc","chef","cjs","cl","clh","clj","cljc","cljs","cmake","cob","cobol","command","comp","compute","containerfile","cpp","cpy","cr","cs","csh","cshrc","css","csx","cts","cu","cuh","cxx","d","dart","dash","ddl","di","dis","disasm","dml","dockerfile","dpr","dyalog","edn","eex","ejs","el","epub","erb","erl","escript","ex","exs","f","f03","f08","f77","f90","f95","fb2","fbz","fish","for","forth","fpp","frag","frm","fs","fsi","fsscript","fsx","fth","ftn","fx","fxh","gawk","gd","gemspec","geojson","geom","gleam","glsl","gmk","go","gpr","gql","gradle","graphql","graphqls","groovy","gs","gst","gvy","h","ha","haml","handlebars","hbs","hcl","heex","hh","hip","hjson","hlsl","hlsli","hpp","hrl","hs","hsc","hxx","i","idr","ijs","ijt","inc","ink","inl","ino","io","ipp","itcl","j2","jade","janet","java","jinja","jinja2","jl","json","json5","jsonc","jsonl","jsx","k","kf8","ksh","kshrc","kt","kts","lean","less","lg","lhs","liquid","lisp","logo","lol","lolcode","lols","lpr","lrc","lsp","lss","lst","lua","luau","mak","make","mal","masm","mb","meson","metal","mjs","mk","ml","mli","mll","mly","mm","mobi","mojo","move","mts","mustache","mysql","nas","nasm","ndjson","nim","nimble","nims","ninja","nix","njk","nomad","objdump","odin","ook","osascript","p6","pas","pcss","pgsql","php","phtml","pl","plg","plsql","pm","pm6","pony","pp","pro","profile","prolog","proto","ps1xml","psc1","psql","pssc","pug","py","pyi","pyw","r","rake","raku","rakudoc","rakumod","rakutest","rb","rchit","re","rei","res","resi","rgen","rkt","rktd","rktl","rmiss","rock","rs","rscript","s","sami","sass","sbt","sc","scala","scm","scpt","scrbl","scss","sed","shader","sld","slim","smi","sol","spl","sps","sql","srt","ss","ssa","st","styl","stylus","sv","svelte","svh","svi","swift","sx","tcl","tcsh","tcshrc","tesc","tese","tf","tfstack","tfvars","thrift","tk","toml","tpp","tres","ts","tscn","tsql","tsx","tw","twee","twig","unl","usf","ush","vala","vapi","vb","vba","vert","vh","vhd","vhdl","vho","vtt","vue","vy","wgsl","wren","ws","wsc","yaml","yml","z80","zig","zlogin","zprofile","zsh","zshenv","zshrc"]}],"names":{"mid":"MIDI","midi":"MIDI","kar":"Karaoke MIDI","mp3":"MP3","wav":"WAV","flac":"FLAC","ogg":"Ogg","m4a":"AAC/M4A","aac":"AAC","opus":"Opus","wma":"WMA","mp4":"MP4","mkv":"Matroska","webm":"WebM","avi":"AVI","mov":"QuickTime","wmv":"WMV","png":"PNG","jpg":"JPEG","jpeg":"JPEG","gif":"GIF","webp":"WebP","bmp":"Bitmap","svg":"SVG","tif":"TIFF","tiff":"TIFF","pdf":"PDF","doc":"Word","docx":"Word","xls":"Excel","xlsx":"Excel","ppt":"PowerPoint","pptx":"PowerPoint","hwp":"Hangul","hwpx":"Hangul","odt":"OpenDocument text","ods":"OpenDocument sheet","odp":"OpenDocument slides","rtf":"Rich text","md":"Markdown","csv":"Table","stl":"3D model","obj":"3D model","dwg":"AutoCAD","dxf":"AutoCAD","step":"STEP","gcode":"G-code","sf2":"SoundFont","srt":"Subtitles","lrc":"Lyrics"}}</script>
+<script>
+/* ---- pure logic (also run by native_glue/scripts/test-chooser.mjs) ---- */
+function buildModel(data, registered) {          /* registered: extensions already set up, or empty = first time -> everything checked */
+  const have = new Set(registered || []), first = have.size === 0, seen = new Set(), cats = [];
+  for (const c of data.categories) { const items = []; for (const e of c.exts) if (!seen.has(e)) { seen.add(e); items.push({ ext: e, name: (data.names || {})[e] || '', on: first || have.has(e) }); } if (items.length) cats.push({ title: c.title, items, open: c.title !== 'Other' }); }
+  return { cats };
+}
+function selected(model) { const o = []; for (const c of model.cats) for (const i of c.items) if (i.on) o.push(i.ext); return o; }
+/* ---- page ---- */
+if (typeof document !== 'undefined') (() => {
+  const data = JSON.parse(document.getElementById('data').textContent), token = new URLSearchParams(location.search).get('t') || '';
+  const H = { 'X-HMP-Token': token }, $ = id => document.getElementById(id), msg = t => { $('msg').textContent = t; };
+  let model = buildModel(data, []);
+  const post = (path, body) => fetch(path, { method: 'POST', headers: { ...H, 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then(r => r.ok ? r.json() : Promise.reject(new Error('http ' + r.status)));
+  setInterval(() => fetch('/__hmp_launcher_ping').catch(() => {}), 15000);
+  function draw() {
+    const root = $('cats'); root.textContent = ''; const q = $('q').value.trim().toLowerCase().replace(/^\./, '');
+    model.cats.forEach((c, ci) => {
+      const d = document.createElement('details'), s = document.createElement('summary'), box = document.createElement('input'), t = document.createElement('span'), n = document.createElement('span'), list = document.createElement('div');
+      d.open = !!q || c.open; d.ontoggle = () => { if (!q) c.open = d.open; }; box.type = 'checkbox'; box.setAttribute('aria-label', 'All ' + c.title);
+      const on = c.items.filter(i => i.on).length; box.checked = on === c.items.length; box.indeterminate = on > 0 && on < c.items.length;
+      box.onclick = e => { e.stopPropagation(); c.items.forEach(i => { i.on = box.checked; }); draw(); };
+      t.textContent = c.title; n.className = 'n'; n.textContent = on + ' of ' + c.items.length + ' selected';
+      const mk = (txt, v) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = txt; b.className = 'sm'; b.onclick = e => { e.preventDefault(); e.stopPropagation(); c.items.forEach(i => { i.on = v; }); draw(); }; return b; };
+      s.append(box, t, n, mk('Select all', true), mk('Select none', false)); list.className = 'list';
+      let shown = 0;
+      for (const i of c.items) {
+        if (q && !(i.ext.includes(q) || i.name.toLowerCase().includes(q) || c.title.toLowerCase().includes(q))) continue; shown++;
+        const l = document.createElement('label'), cb = document.createElement('input'), x = document.createElement('span');
+        cb.type = 'checkbox'; cb.checked = i.on; cb.onchange = () => { i.on = cb.checked; count(); const pb = s.firstChild, k = c.items.filter(z => z.on).length; pb.checked = k === c.items.length; pb.indeterminate = k > 0 && k < c.items.length; n.textContent = k + ' of ' + c.items.length + ' selected'; };
+        x.textContent = '.' + i.ext; l.append(cb, x); if (i.name) { const f = document.createElement('span'); f.className = 'f'; f.textContent = i.name; l.append(f); } list.append(l);
+      }
+      d.append(s, list); if (shown) root.append(d);
+    });
+    count();
+  }
+  function count() { $('count').textContent = selected(model).length + ' of ' + model.cats.reduce((a, c) => a + c.items.length, 0) + ' selected'; }
+  const setAll = v => { model.cats.forEach(c => c.items.forEach(i => { i.on = v; })); draw(); };
+  $('q').oninput = draw; $('all').onclick = () => setAll(true); $('none').onclick = () => setAll(false); $('rec').onclick = () => setAll(true);
+  $('apply').onclick = () => { const list = selected(model); $('apply').disabled = true;
+    post('/__hmp_assoc/apply', { exts: list }).then(r => { msg(list.length ? 'Done — ' + r.count + ' file types now open with HMP. Windows may ask you to confirm some of them.' : 'Done — no file types are set to open with HMP.'); return post('/__hmp_assoc/done'); })
+      .catch(() => { msg('Sorry, that did not work. Please close this page and try again.'); $('apply').disabled = false; }); };
+  $('skip').onclick = () => { post('/__hmp_assoc/done').catch(() => {}); msg('Skipped. Nothing was changed. You can close this page.'); };
+  fetch('/__hmp_assoc/state', { headers: H }).then(r => r.json()).then(s => { model = buildModel(data, s.exts); draw(); }).catch(() => draw());
+})();
+if (typeof module !== 'undefined') module.exports = { buildModel, selected };
+</script></body></html>

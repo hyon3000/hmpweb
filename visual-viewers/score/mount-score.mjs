@@ -12,7 +12,7 @@ export async function mountScore(file, container, { signal } = {}) {
   if (!r.file) {
     wrap.firstChild.textContent = r.message;
     const raw = /\.(nwctxt|hmpscore)$/i.test(file.name);
-    if (raw) button(wrap, 'Open as plain text', async () => { wrap.remove(); try { await (await import('../code/viewer.mjs?v=222')).mountCodeFile(file, container, { signal }); } catch { box(container, 'This file could not be shown as text either.'); } });
+    if (raw) button(wrap, 'Open as plain text', async () => { wrap.remove(); try { await (await import('../code/viewer.mjs?v=226')).mountCodeFile(file, container, { signal }); } catch { box(container, 'This file could not be shown as text either.'); } });
     button(wrap, 'Save a copy', () => { const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); });
     return () => wrap.remove();
   }

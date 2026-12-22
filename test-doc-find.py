@@ -208,8 +208,15 @@ try:
     if find(rt, '한글검색', 6, open_wait=6): next_hit(); time.sleep(1); check('rtf: Next works', counter().startswith('2 of 6'), counter())
     finish()
     tx = tmp / 'notes.txt'; tx.write_text(''.join(f'line {i} some text' + (' tokenneedle' if i in (5, 400) else '') + '\n' for i in range(1, 501)), encoding='utf-8')
-    if find(tx, 'tokenneedle', 2): next_hit(); time.sleep(1.5); check('txt: Next reveals line 400 text', 'line 400' in js("return document.getElementById('hmp-visual-stage').innerText"), '')
-    finish()
+    # Text files use the Notepad-style Find panel (visual-viewers/notepad): same matcher, whole-document, Enter = next
+    open_file(tx, 6); ctrlf(); time.sleep(.5)
+    check('notes.txt: Notepad find panel opens', js("return !!document.getElementById('hnp-find') && !document.getElementById('hnp-find').hidden") and not bar())
+    q = d.find_element(By.ID, 'hnp-find-q'); q.send_keys('tokenneedle'); q.send_keys(Keys.ENTER); time.sleep(.8)
+    s1 = js("const t=document.querySelector('textarea.hde-text');return t.value.slice(t.selectionStart,t.selectionEnd)+'|'+t.value.slice(0,t.selectionStart).split('\\n').length")
+    q.send_keys(Keys.ENTER); time.sleep(.8)
+    s2 = js("const t=document.querySelector('textarea.hde-text');return t.value.slice(t.selectionStart,t.selectionEnd)+'|'+t.value.slice(0,t.selectionStart).split('\\n').length")
+    check('txt: first hit on line 5, Next reaches line 400', s1 == 'tokenneedle|5' and s2 == 'tokenneedle|400', s1 + ' ' + s2)
+    q.send_keys(Keys.ESCAPE); time.sleep(.3); close_doc()
     md = tmp / 'read.md'; md.write_text('# Title\n\n' + ''.join(f'Paragraph {i} with mdneedle word\n\n' for i in range(1, 30)), encoding='utf-8')
     find(md, 'mdneedle', 29); finish()
     # large Markdown (> 5 MB, windowed reader): the hit near the end must be revealed through the reader's jumpBlock

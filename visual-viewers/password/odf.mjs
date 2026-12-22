@@ -1,0 +1,94 @@
+// MIT License. Copyright (c) HMP Web contributors.
+// Password-protected OpenDocument files (.odt .ods .odp and templates): ODF 1.2 encryption described in META-INF/manifest.xml
+// (AES-256-CBC, PBKDF2-HMAC-SHA1 key from SHA-1 or SHA-256 of the password, SHA-1/256 "first 1 KiB" checksum that detects a wrong password).
+// Reading rebuilds the package with plain members (compressed bytes are decrypted, never recompressed); writing encrypts every member
+// except mimetype and the manifest. Blowfish (old OpenOffice files) is reported as unsupported. The password is never kept.
+import { readCentralDirectory, readZipRange, u16 } from '../office-region/zip-core.mjs?v=222';
+import { zipBlob, crc32 } from '../office-region/zip-build.mjs?v=222';
+import { inflate, deflate } from '../office-region/flate.mjs?v=221';
+import { utf8, hash, pbkdf2, aesCbcDecrypt, aesCbcEncrypt, eq } from './crypto.mjs?v=1';
+import { PwError } from './ooxml.mjs?v=1';
+const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+const toB64 = u => btoa(String.fromCharCode(...u));
+const attr = (s, n) => new RegExp('(?:^|\\s)' + n + '="([^"]*)"').exec(s)?.[1];
+async function member(file, e, signal) { const l = await readZipRange(file, e.lho, 30, signal), s = e.lho + 30 + u16(l, 26) + u16(l, 28); return { start: s, bytes: () => file.slice(s, s + e.csize) }; }
+// -> {cd, enc: Map(path -> params)} or null
+export async function inspectOdf(file, signal) {
+  if (file.size < 22) return null;
+  const h = new Uint8Array(await file.slice(0, 4).arrayBuffer()); if (!(h[0] === 0x50 && h[1] === 0x4b)) return null;
+  let cd; try { cd = await readCentralDirectory(file, signal); } catch (e) { if (e?.name === 'AbortError') throw e; return null; }
+  const man = cd.entries.find(e => e.name === 'META-INF/manifest.xml'); if (!man || man.usize > 4 << 20) return null;
+  const m = await member(file, man, signal), raw = new Uint8Array(await m.bytes().arrayBuffer());
+  const xml = new TextDecoder().decode(man.method === 8 ? await inflate(raw, { raw: true, max: 5 << 20 }) : raw);
+  const enc = new Map();
+  for (const fe of xml.matchAll(/<manifest:file-entry\b([^>]*?)(?:\/>|>([\s\S]*?)<\/manifest:file-entry>)/g)) {
+    const body = fe[2] || ''; if (!/<manifest:encryption-data/.test(body)) continue;
+    const path = attr(fe[1], 'manifest:full-path'), alg = /<manifest:algorithm\b([^>]*)>/.exec(body)?.[1] || '', kd = /<manifest:key-derivation\b([^>]*)>/.exec(body)?.[1] || '', sk = /<manifest:start-key-generation\b([^>]*)>/.exec(body)?.[1] || '', ed = /<manifest:encryption-data\b([^>]*)>/.exec(body)?.[1] || '';
+    if (!/aes256-cbc/i.test(attr(alg, 'manifest:algorithm-name') || '') || !/PBKDF2/i.test(attr(kd, 'manifest:key-derivation-name') || '')) throw new PwError('unsupported');
+    enc.set(path, { size: +(attr(fe[1], 'manifest:size') || 0), iv: b64(attr(alg, 'manifest:initialisation-vector')), salt: b64(attr(kd, 'manifest:salt')), iter: +attr(kd, 'manifest:iteration-count'), keySize: +(attr(kd, 'manifest:key-size') || 32),
+      start: /sha256/i.test(attr(sk, 'manifest:start-key-generation-name') || '') ? 'sha256' : 'sha1', check: attr(ed, 'manifest:checksum'), checkType: /sha256/i.test(attr(ed, 'manifest:checksum-type') || '') ? 'sha256' : 'sha1' });
+  }
+  return enc.size ? { cd, enc, man } : null;
+}
+async function entryKey(p, pw) { const sk = await hash(p.start, utf8(pw)); return pbkdf2('sha1', sk, p.salt, p.iter, p.keySize); }
+async function decryptEntry(file, e, p, pw, signal) {
+  const m = await member(file, e, signal), ct = new Uint8Array(await m.bytes().arrayBuffer());
+  if (ct.length % 16 || !ct.length) throw new PwError('corrupt');
+  const pt = aesCbcDecrypt(await entryKey(p, pw), p.iv, ct), pad = pt[pt.length - 1];
+  return pad >= 1 && pad <= 16 ? pt.subarray(0, pt.length - pad) : pt;
+}
+// Returns {password} or null for a wrong password (checks the first small encrypted member's checksum).
+export async function unlockOdf(file, ctx, pw) {
+  const [path, p] = [...ctx.enc].map(([k, v]) => [k, v]).sort(() => 0)[0];
+  const e = ctx.cd.entries.find(x => x.name === path); if (!e) throw new PwError('corrupt');
+  const pt = await decryptEntry(file, e, p, pw);
+  const sum = await hash(p.checkType, pt.subarray(0, 1024));
+  return p.check && eq(sum, b64(p.check)) ? { password: pw } : null;
+}
+export async function decryptOdf(file, ctx, unlock, { signal, onProgress } = {}) {
+  const rows = [], total = ctx.cd.entries.length; let i = 0;
+  for (const e of ctx.cd.entries) {
+    signal?.throwIfAborted(); onProgress?.(++i / total);
+    if (e.name.endsWith('/')) continue;
+    const p = ctx.enc.get(e.name);
+    if (e.name === 'META-INF/manifest.xml') {
+      const m = await member(file, e, signal), raw = new Uint8Array(await m.bytes().arrayBuffer());
+      const xml = new TextDecoder().decode(e.method === 8 ? await inflate(raw, { raw: true, max: 5 << 20 }) : raw).replace(/<manifest:encryption-data[\s\S]*?<\/manifest:encryption-data>/g, '').replace(/\smanifest:size="\d+"/g, '').replace(/>\s*<\/manifest:file-entry>/g, '/>');
+      const data = utf8(xml); rows.push({ name: e.name, data, method: 0, usize: data.length, checksum: crc32(data) }); continue;
+    }
+    if (p) {
+      // ODF deflates first and encrypts after; the zip member itself is "stored". Decrypting gives raw deflate data of manifest:size bytes.
+      const pt = await decryptEntry(file, e, p, unlock.password, signal); let crc = 0;
+      if (pt.length <= 64 << 20) { try { crc = crc32(await inflate(pt, { raw: true, max: (p.size || e.usize) + 16 })); } catch { /* keep 0 */ } }
+      rows.push({ name: e.name, data: pt, method: 8, usize: p.size || e.usize, checksum: crc });
+    } else { const m = await member(file, e, signal); rows.push({ name: e.name, data: m.bytes(), method: e.method, usize: e.usize, checksum: e.crc }); }
+  }
+  return zipBlob(rows, 2 ** 32 - 1, { type: 'application/zip' });
+}
+// Save path: plain ODF Blob -> encrypted ODF Blob
+export async function encryptOdf(file, pw, { onProgress } = {}) {
+  const cd = await readCentralDirectory(file), rows = []; let manXml = '', manIdx = -1;
+  const sk = await hash('sha256', utf8(pw)), infos = new Map();
+  let i = 0;
+  for (const e of cd.entries) {
+    onProgress?.(++i / cd.entries.length);
+    if (e.name.endsWith('/')) continue;
+    const m = await member(file, e), raw = new Uint8Array(await m.bytes().arrayBuffer());
+    if (e.name === 'META-INF/manifest.xml') { manXml = new TextDecoder().decode(e.method === 8 ? await inflate(raw, { raw: true, max: 5 << 20 }) : raw).replace(/>\s*<\/manifest:file-entry>/g, '/>'); manIdx = rows.length; rows.push(null); continue; }
+    if (e.name === 'mimetype') { rows.push({ name: e.name, data: raw, method: e.method, usize: e.usize, checksum: e.crc }); continue; }
+    const salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(16)), key = await pbkdf2('sha1', sk, salt, 100000, 32);
+    const comp = e.method === 8 ? raw : await deflate(raw, { raw: true });
+    const padn = 16 - (comp.length % 16), padded = new Uint8Array(comp.length + padn); padded.set(comp); padded.fill(padn, comp.length);
+    const ct = aesCbcEncrypt(key, iv, padded);
+    infos.set(e.name, { salt, iv, size: e.usize, sum: await hash('sha256', comp.subarray(0, 1024)) });
+    rows.push({ name: e.name, data: ct, method: 0, usize: ct.length, checksum: crc32(ct) });
+  }
+  if (manIdx < 0) throw new PwError('unsupported');
+  let xml = manXml;
+  for (const [path, f] of infos) {
+    const esc = path.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    xml = xml.replace(new RegExp('<manifest:file-entry\\b([^>]*?manifest:full-path="' + esc + '"[^>]*?)\\s*/>'), (_, a) => `<manifest:file-entry ${a.trim()} manifest:size="${f.size}"><manifest:encryption-data manifest:checksum-type="urn:oasis:names:tc:opendocument:xmlns:manifest:1.0#sha256-1k" manifest:checksum="${toB64(f.sum)}"><manifest:algorithm manifest:algorithm-name="http://www.w3.org/2001/04/xmlenc#aes256-cbc" manifest:initialisation-vector="${toB64(f.iv)}"/><manifest:key-derivation manifest:key-derivation-name="PBKDF2" manifest:key-size="32" manifest:iteration-count="100000" manifest:salt="${toB64(f.salt)}"/><manifest:start-key-generation manifest:start-key-generation-name="http://www.w3.org/2000/09/xmldsig#sha256" manifest:key-size="32"/></manifest:encryption-data></manifest:file-entry>`);
+  }
+  const mb = utf8(xml); rows[manIdx] = { name: 'META-INF/manifest.xml', data: mb, method: 0, usize: mb.length, checksum: crc32(mb) };
+  return zipBlob(rows, 2 ** 32 - 1, { type: 'application/zip' });
+}

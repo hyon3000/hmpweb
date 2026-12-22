@@ -11,7 +11,7 @@ import { TPQ, WHOLE, BLOCK, parsePitch, midiOf, evTicks, playTicks, measureLen, 
 import { installMicro } from './score-midi-micro.mjs?v=221';
 import { applyPlayback, installPlaybackExt } from './score-playback-ext.mjs?v=221';
 import { userPlayback, tempoSteps, usPerQuarter, bendRaw, bendTargetRaw, bendStream, bendBytes, rpnRange } from './score-controls.mjs?v=221';
-export { parseMidi, midiToScore } from './score-midi-import.mjs?v=222';
+export { parseMidi, midiToScore } from './score-midi-import.mjs?v=223';
 
 // MIDI variable-length quantity (max 0x0FFFFFFF). Plain arithmetic, not 32-bit bit operations: tick deltas of long scores can exceed 2^31 at TPQ 15360 before the VLQ limit is hit.
 const VLQ_MAX = 0x0FFFFFFF;

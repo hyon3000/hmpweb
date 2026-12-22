@@ -1,8 +1,9 @@
 // Public API of the .doc -> .docx rebuild module. See ../README.md.
-import { load as loadModel, limits, paragraphs as paragraphObjects, finalize, TOO_BIG } from './doc-model.mjs?v=222';
-import { applyParagraphEdits, textOf } from '../common/edits.mjs?v=222';
+import { load as loadModel, limits, paragraphs as paragraphObjects, finalize, TOO_BIG } from './doc-model.mjs?v=228';
+import { applyParagraphEdits, textOf, baseSpansOf, uniqueNames } from '../common/edits.mjs?v=223';
+import { capsFor, normColor } from '../common/charfmt.mjs?v=222';
 import { classifyLoadError } from '../common/bytes.mjs?v=222';
-import { save as saveDocx, saveChunks, buildDocx } from './docx-writer.mjs?v=222';
+import { save as saveDocx, saveChunks, buildDocx } from './docx-writer.mjs?v=223';
 
 export { limits, finalize, saveChunks, buildDocx };
 export { RebuildError } from '../common/bytes.mjs?v=222';
@@ -31,5 +32,25 @@ export const paragraphs = (model) => [...paragraphObjects(model)].map((p) => ({ 
  * A run id ("p3.r1" / "s0.sh1.p0.r0") works as id too and then addresses just that run's text.
  * Applied in order; unknown id / bad range throws RebuildError('id'|'range'). Returns the number of changed paragraphs.
  */
-export const applyEdits = (model, edits) => applyParagraphEdits(targets(model), edits);
+
+// ---- character formatting ({id, fmt: SPANS} in applyEdits; see ../common/charfmt.mjs) ----
+export const fmtCaps = capsFor('doc');
+function applyDelta(r, d) {
+  for (const k of ['bold', 'italic', 'underline', 'strike']) if (typeof d[k] === 'boolean') r[k] = d[k]; // false = explicitly off (writers emit it)
+  if (d.size !== undefined) r.points = d.size;
+  if (d.color !== undefined) { if (d.color === 'auto') delete r.color; else r.color = d.color; }
+  if (d.font !== undefined) { r.font = d.font; r.eastFont = d.font; }
+}
+export const applyEdits = (model, edits) => applyParagraphEdits(targets(model), edits, { apply: applyDelta });
+// Existing formatting of paragraph `id` as SPANS over its text.
+export function baseSpans(model, id) {
+  const p = targets(model).get(id); if (!p || !Array.isArray(p.runs)) return [];
+  return baseSpansOf(p.runs, (r) => {
+    const d = { bold: !!r.bold, italic: !!r.italic, underline: !!r.underline, strike: !!r.strike, color: normColor(r.color) || 'auto' };
+    if (r.points) d.size = r.points;
+    if (r.font) d.font = r.font;
+    return d;
+  }, 'text');
+}
+export const fonts = (model) => uniqueNames([...paragraphObjects(model)].flatMap((p) => p.runs.map((r) => r.font)));
 export function save(model) { return saveDocx(model); }

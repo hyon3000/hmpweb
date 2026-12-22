@@ -2,7 +2,7 @@
 // Container access reuses the viewer's cfb-range.mjs. The record walker, persist-directory resolution,
 // OfficeArt (Escher) shape parsing and text-style decoding are new, written from the public MS-PPT / MS-ODRAWING
 // layouts and checked against files produced by LibreOffice.
-import { openCfb } from '../../office-region/cfb-range.mjs';
+import { openCfb } from '../../office-region/cfb-range.mjs?v=227';
 import { EditLimitError, readStream, toBlob, u16, i16, u32, i32, dibToBmp, inflate, sniffImage, imageSize, colorFromBgr } from '../common/bytes.mjs?v=222';
 
 export const limits = Object.freeze({

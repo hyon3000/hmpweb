@@ -1,10 +1,18 @@
-import {languages} from './languages.mjs?v=221';
-export const initialState=()=>({block:0,quote:'',raw:'',rawTail:'',escape:false,lineComment:false,blockTail:'',regexAllowed:true,tpl:'',verb:false});
+import {languages} from './languages.mjs?v=226';
+export const initialState=()=>({block:0,quote:'',raw:'',rawTail:'',escape:false,lineComment:false,blockTail:'',regexAllowed:true,tpl:'',verb:false,gb:''});
+// Esoteric lexers for huge single-line files: runs of the same class become one token (no per-character tokens).
+function lexSpecial(line,cfg){const tokens=[],n=line.length;let i=0;
+ if(cfg.ws){while(i<n){const a=i,sp=line[i]===' '||line[i]==='\t';if(sp){while(i<n&&(line[i]===' '||line[i]==='\t'))i++;tokens.push({start:a,end:i,kind:'keyword',text:line.slice(a,i).replace(/ /g,'\u00b7').replace(/\t/g,'\u2192')})}else{while(i<n&&line[i]!==' '&&line[i]!=='\t')i++;tokens.push({start:a,end:i,kind:'comment',text:line.slice(a,i)})}}return tokens}
+ const set=cfg.codeChars,kindOf=c=>set.includes(c)?(c==='['||c===']'?'bracket':'keyword'):'comment';
+ while(i<n){const a=i,k=kindOf(line[i]);i++;while(i<n&&kindOf(line[i])===k)i++;tokens.push({start:a,end:i,kind:k,text:line.slice(a,i)})}return tokens}
+const mkStops=cfg=>{const s=new Set();for(const x of cfg.lc||[])s.add(x[0]);if(cfg.bc)s.add(cfg.bc[0][0]);return s.size?s:null};
 // Same sets as /[A-Za-z_$\u0080-\uffff]/ and /[\w$\u0080-\uffff]/ on one UTF-16 unit, without a regex call per character.
 const identStart=c=>{if(!c)return false;const x=c.charCodeAt(0);return x>=97&&x<=122||x>=65&&x<=90||x===95||x===36||x>=128},identChar=c=>{if(!c)return false;const x=c.charCodeAt(0);return x>=97&&x<=122||x>=65&&x<=90||x>=48&&x<=57||x===95||x===36||x>=128};
 const cFamily=new Set(['c','cpp']);
 export function lexLine(line,lang,prior=initialState(),continuation=false){
  const cfg=languages[lang],state={...prior},tokens=[];let i=0;
+ if(cfg.codeChars||cfg.ws)return {tokens:lexSpecial(line,cfg),state};
+ const stops=cfg.stops===undefined?(cfg.stops=mkStops(cfg)):cfg.stops;
  const slash=['slash','both'].includes(cfg.comment),hash=['hash','both'].includes(cfg.comment),asm=cfg.comment==='asm',js=lang==='javascript'||lang==='typescript',cpp=lang==='cpp';
  function add(start,end,kind){if(end>start)tokens.push({start,end,kind,text:line.slice(start,end)})}
  function block(start){
@@ -19,8 +27,11 @@ export function lexLine(line,lang,prior=initialState(),continuation=false){
  while(i<line.length){let a=i,c=line[i];
   if(state.lineComment){add(a,line.length,'comment');i=line.length;break}
   if(state.block){block(a);continue}if(state.raw){raw(a);continue}if(state.verb){verbatim(a);continue}if(state.quote){if(!quoted(a)&&!state.quote&&state.tpl==='')state.regexAllowed=false;continue}
+  if(state.gb){const e=line.indexOf(state.gb,i);if(e<0){add(a,line.length,'comment');i=line.length;break}i=e+state.gb.length;state.gb='';add(a,i,'comment');continue}
+  if(cfg.bc&&line.startsWith(cfg.bc[0],i)){state.gb=cfg.bc[1];i+=cfg.bc[0].length;add(a,i,'comment');continue}
+  if(cfg.lc&&cfg.lc.some(x=>line.startsWith(x,i))){add(a,line.length,'comment');i=line.length;break}
   if(cfg.paren&&c==='('){const e=line.indexOf(')',i),end=e<0?line.length:e+1;add(a,end,'comment');i=end;continue}
-  if((slash&&line.startsWith('//',i))||(hash&&c==='#'&&!(lang==='bash'&&i>0&&!/[\s;&|()<>]/.test(line[i-1])||lang==='php'&&line[i+1]==='['))||(asm&&(c===';'||c==='#'&&lang!=='gcode'))||(js&&i===0&&line.startsWith('#!'))){add(a,line.length,'comment');i=line.length;state.lineComment=continuation||cFamily.has(lang)&&/\\$/.test(line);break}
+  if((slash&&line.startsWith('//',i))||(hash&&c==='#'&&!(lang==='bash'&&i>0&&!/[\s;&|()<>]/.test(line[i-1])||lang==='php'&&line[i+1]==='['||cfg.hashWs&&i>0&&!/\s/.test(line[i-1])))||(asm&&(c===';'||c==='#'&&lang!=='gcode'))||(js&&i===0&&line.startsWith('#!'))){add(a,line.length,'comment');i=line.length;state.lineComment=continuation||cFamily.has(lang)&&/\\$/.test(line);break}
   if(slash&&line.startsWith('/*',i)){state.block=1;i+=2;block(a);continue}
   if(cFamily.has(lang)&&c==='#'&&!line.slice(0,i).trim()){const m=/^#\s*[A-Za-z_]\w*/.exec(line.slice(i));if(m){i+=m[0].length;add(a,i,'keyword');continue}}
   // C++ raw string prefix and Rust raw string prefix (common lexical forms).
@@ -31,11 +42,11 @@ export function lexLine(line,lang,prior=initialState(),continuation=false){
   if(lang==='csharp'){const m=/^(?:\$@|@\$|@)"/.exec(line.slice(i,i+3));if(m){i+=m[0].length;state.verb=true;verbatim(a);state.regexAllowed=false;continue}}
   if(js&&state.tpl&&(c==='{'||c==='}')){if(c==='{')state.tpl+='{';else if(state.tpl.endsWith('{'))state.tpl=state.tpl.slice(0,-1);else{state.tpl=state.tpl.slice(0,-1);state.quote='\x60';i++;if(!quoted(a))state.regexAllowed=false;continue}}
   if(lang==='rust'&&c==="'"&&identStart(line[i+1])&&line[i+2]!=="'"&&!(/[\ud800-\udbff]/.test(line[i+1])&&line[i+3]==="'")){i++;while(identChar(line[i]))i++;add(a,i,'identifier');continue;}
-  if(c==='"'||c==="'"||(cfg.backtick&&c==='\x60')){const q=cfg.triple&&line.startsWith(c.repeat(3),i)?c.repeat(3):c;state.quote=q;i+=q.length;if(!quoted(a))state.regexAllowed=false;continue}
+  if(c==='"'||(c==="'"&&!cfg.noApos)||(cfg.backtick&&c==='\x60')){const q=cfg.triple&&line.startsWith(c.repeat(3),i)?c.repeat(3):c;state.quote=q;i+=q.length;if(!quoted(a))state.regexAllowed=false;continue}
   if(identStart(c)||(asm&&c==='.'&&identStart(line[i+1]))){i++;while(i<line.length&&identChar(line[i]))i++;const w=line.slice(a,i),key=cfg.ignoreCase?w.toLowerCase():w;add(a,i,cfg.keywords.has(key)?'keyword':'identifier');state.regexAllowed=js&&/^(return|throw|case|delete|typeof|void|yield|await|new|in|of)$/.test(w);continue}
   if(/[0-9]/.test(c)){i++;while(i<line.length){const d=line[i];if(d==='.'&&line[i+1]==='.')break;if(/[\w.]/.test(d)||cpp&&d==="'"&&/[0-9a-fA-F]/.test(line[i+1]||' ')){i++;continue}if((d==='+'||d==='-')&&/[0-9]/.test(line[i+1]||' ')&&/^[0-9_.]+[eE]$/.test(line.slice(a,i))){i++;continue}break}add(a,i,'number');state.regexAllowed=false;continue}
   if('()[]{}'.includes(c)){i++;add(a,i,'bracket');state.regexAllowed='([{'.includes(c);continue}
-  i++;while(i<line.length&&!identStart(line[i])&&!/[0-9"'\x60()\[\]{}\/#;@]/.test(line[i]))i++;const plain=line.slice(a,i);add(a,i,'plain');const last=plain.trim().at(-1);if(last)state.regexAllowed=/[=,:;!?&|+*%~^<>-]/.test(last);
+  i++;while(i<line.length&&!identStart(line[i])&&!/[0-9"'\x60()\[\]{}\/#;@]/.test(line[i])&&!(stops&&stops.has(line[i])))i++;const plain=line.slice(a,i);add(a,i,'plain');const last=plain.trim().at(-1);if(last)state.regexAllowed=/[=,:;!?&|+*%~^<>-]/.test(last);
  }
  if(!continuation){state.lineComment=state.lineComment&&cFamily.has(lang)&&/\\$/.test(line);state.blockTail='';state.rawTail='';state.escape=false;if(state.quote.length===1&&state.quote!=='\x60'&&!/\\$/.test(line))state.quote='';}
  return {tokens,state};

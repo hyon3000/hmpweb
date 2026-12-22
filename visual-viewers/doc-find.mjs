@@ -8,7 +8,18 @@ const registry = new WeakMap();
 
 // ---- text matching (shared) ----
 export const nfc = s => { try { return String(s).normalize('NFC'); } catch { return String(s); } };
-export function makeMatcher(query, matchCase) {
+// opt (Notepad-style find, notepad/notepad-core.mjs): { exact } keep the text exactly as typed (no trim, no whitespace folding, no NFC, so
+// offsets stay valid), { wholeWord } only whole words, { regex } the query is a regular expression (invalid -> null). Without opt: unchanged.
+export function makeMatcher(query, matchCase, opt) {
+  if (opt && (opt.exact || opt.regex || opt.wholeWord)) {
+    const q = String(query ?? ''); if (!q) return null;
+    const flags = matchCase ? 'gu' : 'giu', word = '[\\p{L}\\p{N}_]';
+    try {
+      let src = opt.regex ? q : q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (opt.wholeWord) src = (new RegExp('^' + word, 'u').test(q) ? '(?<!' + word + ')' : '') + '(?:' + src + ')' + (new RegExp(word + '$', 'u').test(q) ? '(?!' + word + ')' : '');
+      return new RegExp(src, flags);
+    } catch { return null; }
+  }
   const q = nfc(query).trim();
   if (!q) return null;
   const src = q.split(/\s+/).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+');
@@ -261,7 +272,7 @@ export function docxAdapter(container, file) {
 // Whole-document adapters (doc-find-adapters.mjs) are loaded on first use; until they are ready, or if none fits, the old adapter answers.
 function lazyAdapter(session, fallback) {
   let real = null, loading = null;
-  const get = () => loading ||= import('./doc-find-adapters.mjs?v=222').then(m => { real = m.adapterFor(session) || fallback; return real; }).catch(() => (real = fallback));
+  const get = () => loading ||= import('./doc-find-adapters.mjs?v=223').then(m => { real = m.adapterFor(session) || fallback; return real; }).catch(() => (real = fallback));
   return {
     get note() { return (real || fallback).note; },
     async iterate(...a) { return (await get()).iterate(...a); },
@@ -349,6 +360,7 @@ export function installDocFind() {
   }
   function open(sess) {
     if (!sess || !sess.container.isConnected) return;
+    if (sess.notepad?.preferFind?.()) { sess.notepad.openFind(); return; } // text files that can be edited here: the Notepad-style Find / Replace panel (notepad/notepad-ui.mjs) uses the same matcher
     if (bar && session !== sess) closeBar(false);
     if (!bar) {
       session = sess; adapter = detect(sess); mkbar();

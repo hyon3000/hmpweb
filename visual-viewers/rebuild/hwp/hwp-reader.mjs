@@ -10,7 +10,7 @@
 //   para = {t:'p', id, ps, cs0, runs:[ {s, cs} | {tbl} | {pic} ]}
 //   tbl  = {rows:[[cell]], cols, w, h}   cell = {col,row,cs,rs,w,h,paras:[para]}
 //   pic  = {bin, w, h}
-import {openCfb} from '../../office-region/cfb-range.mjs';
+import {openCfb} from '../../office-region/cfb-range.mjs?v=227';
 import {placeholderPng} from './hwp-placeholder.mjs?v=222';
 import {colorFromBgr} from '../common/bytes.mjs?v=222';
 import {inflateRaw as flateRaw} from '../../office-region/flate.mjs?v=221';

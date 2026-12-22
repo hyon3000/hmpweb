@@ -1,0 +1,312 @@
+#!/usr/bin/env python3.12
+"""E-book / comic regression test (headless Firefox + selenium + node parser tests). Generated fixtures only; temp files are deleted.
+Run: taskset -c 0-15 nice -n 10 python3.12 test-ebook.py [index_dev.html] [--shots DIR] [--only NAME] [--no-huge]
+Covers: EPUB 2/3 (TOC, CSS, images, sanitising, theme, size, paged mode, RTL, vertical, search, position restore, DRM note),
+MOBI/AZW3, FB2, CBZ/CBT/CBR, corrupt files, a 2 GB sparse EPUB (opens fast, flat memory)."""
+import functools, http.server, os, pathlib, shutil, subprocess, sys, tempfile, threading, time
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / 'visual-viewers' / 'ebook' / 'tests'))
+import make_fixtures as fx
+from selenium import webdriver
+from selenium.webdriver.common.keys import Keys
+from selenium.webdriver.common.by import By
+from selenium.webdriver.common.action_chains import ActionChains
+from selenium.webdriver.firefox.options import Options
+
+args = sys.argv[1:]
+shots = pathlib.Path(args[args.index('--shots') + 1]) if '--shots' in args else None
+only = args[args.index('--only') + 1] if '--only' in args else None
+page = next((a for a in args if a.endswith('.html')), 'index_dev.html')
+root = pathlib.Path(__file__).resolve().parent
+tmp = pathlib.Path(tempfile.mkdtemp(prefix='hmp-bk-'))
+fails = []
+def check(name, ok, info=''):
+    print(('PASS ' if ok else 'FAIL ') + name, info)
+    if not ok: fails.append(name)
+if shots: shots.mkdir(parents=True, exist_ok=True)
+
+files = fx.make_all(tmp / 'fx')
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a, **k): pass
+h = functools.partial(Quiet, directory=str(root))
+srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), h); threading.Thread(target=srv.serve_forever, daemon=True).start()
+url = f'http://127.0.0.1:{srv.server_address[1]}/{page}'
+prof = tempfile.mkdtemp(prefix='ffp-bk-')
+o = Options(); o.add_argument('-headless'); o.add_argument('-profile'); o.add_argument(prof); o.add_argument('--width=1280'); o.add_argument('--height=800')
+d = webdriver.Firefox(options=o)
+js = d.execute_script
+
+def rss_mb():
+    pids = {d.service.process.pid}; tot = 0; changed = True
+    while changed:
+        changed = False
+        for p in os.listdir('/proc'):
+            if p.isdigit() and int(p) not in pids:
+                try: pp = int(open(f'/proc/{p}/stat').read().rsplit(')', 1)[1].split()[1])
+                except Exception: continue
+                if pp in pids: pids.add(int(p)); changed = True
+    for p in pids:
+        try: tot += int(open(f'/proc/{p}/statm').read().split()[1]) * 4096
+        except Exception: pass
+    return tot / 1048576
+def shot(name):
+    if shots: d.save_screenshot(str(shots / (name + '.png')))
+def wait(cond, t=15, step=.15):
+    end = time.time() + t
+    while time.time() < end:
+        try:
+            v = cond()
+            if v: return v
+        except Exception: pass
+        time.sleep(step)
+    return None
+def open_file(path):
+    d.find_element(By.ID, 'midi').send_keys(str(path))
+def open_book(path, t=20):
+    t0 = time.time(); open_file(path)
+    ok = wait(lambda: js("return !!document.querySelector('.hmpbk-bar, .hmpbk-notice, .hmpcmx')"), t)
+    js("const p=document.getElementById('playlist');if(p&&p.open)p.close()")  # the app lists every opened file in its playlist window
+    if ok and js("return !!document.querySelector('.hmpbk-notice')"): print('   notice:', notice())
+    return time.time() - t0 if ok else None
+def close_doc():
+    js("document.getElementById('stop')?.click();const p=document.getElementById('playlist');if(p&&p.open)p.close()"); time.sleep(.8)
+def st(): return js("const r=document.querySelector('.hmpbk,.hmpcmx');return (r&&r.parentElement.hmpBook&&r.parentElement.hmpBook.state)||null")
+def bk(code, *a): return js("const c=(document.querySelector('.hmpbk,.hmpcmx')||{}).parentElement;const B=c&&c.hmpBook;" + code, *a)
+def fdoc(code, *a): return js("const f=document.querySelector('.hmpbk iframe');const D=f.contentDocument;const W=f.contentWindow;" + code, *a)
+def click_text(sel, text):
+    for e in d.find_elements(By.CSS_SELECTOR, sel):
+        if e.text.strip() == text: e.click(); return True
+    return False
+def notice(): return js("return document.querySelector('.hmpbk-notice')?.innerText||''")
+def chapter_ready(n=None): return wait(lambda: (bk("return B&&B.state.chapter") == n) if n is not None else True, 10)
+def ctrlf():
+    ActionChains(d).key_down(Keys.CONTROL).send_keys('f').key_up(Keys.CONTROL).perform(); time.sleep(.5)
+
+def run_node():
+    node = os.environ.get('NODE') or '/home/a/build/emsdk/node/24.19.0_64bit/bin/node'
+    p = subprocess.run([node, str(root / 'visual-viewers/ebook/tests/ebook-core.test.mjs'), str(tmp / 'fx')], capture_output=True, text=True, timeout=300)
+    for line in p.stdout.splitlines():
+        if line.startswith('PASS') or line.startswith('FAIL'): print('node ' + line); (fails.append(line) if line.startswith('FAIL') else None)
+    if p.returncode and not any(l.startswith('FAIL') for l in p.stdout.splitlines()): check('node parser tests ran', False, p.stderr[-400:])
+
+try:
+    if only in (None, 'node'): run_node()
+    d.get(url); time.sleep(3)
+    if only in (None, 'epub'):
+        t = open_book(files['book3.epub'])
+        check('EPUB3 opens', t is not None and bk('return !!B'), f'{t and round(t, 2)}s')
+        shot('epub3-first')
+        s = st(); check('EPUB3 state', s and s['chapters'] == 3 and s['chapter'] == 0 and s['mode'] == 'scroll', str(s))
+        check('title shown', 'Test Book EN' in js("return document.querySelector('.hmpbk-toc h2').textContent"))
+        d.find_element(By.XPATH, "//button[text()='Contents']").click(); time.sleep(.3)
+        n_toc = js("return document.querySelectorAll('.hmpbk-toc li button').length")
+        check('TOC lists 4 entries (3 chapters + nested section)', n_toc == 4, str(n_toc))
+        check('metadata (author/language) shown', 'Ada Tester' in js("return document.querySelector('.hmpbk-toc .meta').textContent") and 'Language: en' in js("return document.querySelector('.hmpbk-toc .meta').textContent"))
+        check('cover thumbnail in TOC', wait(lambda: js("return !!document.querySelector('.hmpbk-toc img')?.naturalWidth")) is not None)
+        shot('epub3-toc')
+        txt = fdoc("return D.body.textContent")
+        check('chapter text rendered', 'Chapter 1 paragraph 3' in txt)
+        check('local picture is a blob: URL', fdoc("return (D.getElementById('localpic').getAttribute('src')||'').startsWith('blob:')"))
+        check('remote picture blocked', fdoc("return !D.getElementById('remotepic').getAttribute('src')"))
+        check('scripts, frames, forms removed', fdoc("return !D.querySelector('script,iframe,form,input')") and fdoc("return !D.getElementById('evil').hasAttribute('onclick')"))
+        check('inline remote url() removed', 'example.com' not in (fdoc("return D.getElementById('evil').getAttribute('style')||''")))
+        check('javascript: link neutralised', fdoc("const a=D.getElementById('lnk-js');return !/javascript/i.test(a.outerHTML)"))
+        check('book script did not run', js("return document.title") != 'PWNED')
+        check('sandbox has no scripts', 'allow-scripts' not in js("return document.querySelector('.hmpbk iframe').getAttribute('sandbox')"))
+        check('book CSS applied (h1 colour)', fdoc("return W.getComputedStyle(D.querySelector('h1')).color") == 'rgb(170, 0, 0)')
+        check('CSS url() resolved to blob', fdoc("return /blob:/.test(W.getComputedStyle(D.querySelector('h1')).backgroundImage)"))
+        # next chapter
+        d.find_element(By.XPATH, "//button[contains(text(),'Next')]").click(); chapter_ready(1)
+        check('Next goes to chapter 2', st()['chapter'] == 1)
+        # internal link
+        d.find_element(By.XPATH, "//button[text()='Chapter 1']").click(); chapter_ready(0); time.sleep(.5)
+        fdoc("D.getElementById('lnk-note').click()"); chapter_ready(1); time.sleep(.6)
+        check('internal link with fragment', st()['chapter'] == 1 and fdoc("return D.scrollingElement.scrollTop") > 50, str(fdoc("return D.scrollingElement.scrollTop")))
+        # TOC nested entry
+        d.find_element(By.XPATH, "//button[text()='Chapter 1']").click(); chapter_ready(0)
+        click_text('.hmpbk-toc li button', 'Section 30'); chapter_ready(1); time.sleep(.6)
+        check('TOC nested entry scrolls to anchor', fdoc("return D.scrollingElement.scrollTop") > 500)
+        # theme + size
+        sel = d.find_element(By.CSS_SELECTOR, '.hmpbk-bar select[aria-label=Colors]'); sel.send_keys('Dark'); time.sleep(.5)
+        check('dark theme', fdoc("return W.getComputedStyle(D.body).backgroundColor") == 'rgb(21, 23, 28)')
+        shot('epub3-dark')
+        sel.send_keys('Sepia'); time.sleep(.3); shot('epub3-sepia')
+        fs0 = fdoc("return parseFloat(W.getComputedStyle(D.querySelector('p')).fontSize)")
+        d.find_element(By.XPATH, "//button[text()='A+']").click(); time.sleep(.3)
+        check('A+ enlarges text', fdoc("return parseFloat(W.getComputedStyle(D.querySelector('p')).fontSize)") > fs0)
+        d.find_element(By.XPATH, "//button[text()='A−']").click(); d.find_element(By.XPATH, "//button[text()='A−']").click(); time.sleep(.3)
+        check('A- shrinks text', fdoc("return parseFloat(W.getComputedStyle(D.querySelector('p')).fontSize)") < fs0)
+        d.find_element(By.XPATH, "//button[text()='A+']").click(); time.sleep(.2)
+        sel.send_keys('Light')
+        # paged
+        m = d.find_element(By.CSS_SELECTOR, '.hmpbk-bar select[aria-label="Reading style"]'); m.send_keys('Pages'); time.sleep(.8)
+        s = st(); check('paged mode has several pages', s['mode'] == 'pages' and s['pages'] > 2, str(s))
+        shot('epub3-paged')
+        d.find_element(By.XPATH, "//button[contains(text(),'Next')]").click(); time.sleep(.3)
+        check('Next turns the page', st()['page'] == 1 or st()['chapter'] != 1, str(st()))
+        ActionChains(d).send_keys(Keys.ARROW_RIGHT).perform(); time.sleep(.3)
+        check('Right arrow turns the page', st()['page'] >= 2, str(st()))
+        # last page -> next chapter
+        bk("B.show(1,{end:true})"); time.sleep(.8)
+        s = st(); check('end of chapter = last page', s['page'] == s['pages'] - 1, str(s))
+        d.find_element(By.XPATH, "//button[contains(text(),'Next')]").click(); chapter_ready(2); check('last page + Next -> next chapter', st()['chapter'] == 2)
+        m.send_keys('Scroll'); time.sleep(.5)
+        # search
+        bk("B.root.focus()"); ctrlf()
+        check('Ctrl+F opens find bar', js("return !!document.getElementById('hmp-docfind')"))
+        inp = d.find_element(By.CSS_SELECTOR, '#hmp-docfind input[type=text]'); inp.send_keys('zebraword'); time.sleep(2)
+        cnt = js("return document.querySelector('#hmp-docfind .hmp-df-count')?.textContent||''")
+        check('whole-book search finds the word in chapter 3', cnt.startswith('1 of 1'), cnt)
+        check('search jumped to chapter 3 and highlights', st()['chapter'] == 2 and fdoc("return W.CSS&&W.CSS.highlights?!!W.CSS.highlights.get('hmp-find-cur'):String(W.getSelection()).includes('zebraword')"), str(st()))
+        shot('epub3-search')
+        inp.send_keys(Keys.CONTROL, 'a'); inp.send_keys('Chapter 1 paragraph'); time.sleep(2.5)
+        cnt = js("return document.querySelector('#hmp-docfind .hmp-df-count')?.textContent||''")
+        check('search counts hits across chapters', ' of 60' in cnt, cnt)
+        inp.send_keys(Keys.ESCAPE); time.sleep(.3)
+        # position restore
+        bk("B.show(1,{frac:0.5})"); time.sleep(1.2)
+        f_before = st()['frac']; close_doc(); time.sleep(.5)
+        open_book(files['book3.epub']); time.sleep(1.5)
+        s = st(); check('reading position restored', s and s['chapter'] == 1 and abs(s['frac'] - f_before) < .08, f'{s} vs {f_before}')
+        # print hook
+        check('print hook present', bk("return typeof B !== 'undefined' && typeof c.hmpPrintNow==='function'") is True)
+        # ctrl+f then close -> memory flat on repeated open/close
+        close_doc()
+    if only in (None, 'epub2'):
+        open_book(files['book2.epub']); s = st()
+        check('EPUB2 (NCX) opens, 3 TOC entries', s and js("return document.querySelectorAll('.hmpbk-toc li button').length") == 3, str(s))
+        check('EPUB2 cover via meta cover', wait(lambda: js("return !!document.querySelector('.hmpbk-toc img')?.naturalWidth")) is not None)
+        close_doc()
+    if only in (None, 'rtl'):
+        open_book(files['rtl.epub']); s = st()
+        check('RTL book detected', s and s['rtl'], str(s))
+        d.find_element(By.CSS_SELECTOR, '.hmpbk-bar select[aria-label="Reading style"]').send_keys('Pages'); time.sleep(.8)
+        bk("B.root.focus()"); ActionChains(d).send_keys(Keys.ARROW_LEFT).perform(); time.sleep(.4)
+        check('RTL paged: Left arrow advances (negative scrollLeft)', st()['page'] == 1 and fdoc("return D.scrollingElement.scrollLeft") < 0, str(st()))
+        shot('epub-rtl')
+        d.find_element(By.CSS_SELECTOR, '.hmpbk-bar select[aria-label="Reading style"]').send_keys('Scroll'); close_doc()
+        open_book(files['vertical.epub']); time.sleep(.8); s = st()
+        check('vertical CJK honoured (writing-mode)', s and s['vertical'] and fdoc("return W.getComputedStyle(D.body).writingMode").startswith('vertical'), str(s))
+        shot('epub-vertical'); close_doc()
+    if only in (None, 'drm'):
+        open_book(files['drm.epub']); check('DRM epub: friendly note', 'protected by DRM' in notice(), notice()); shot('drm-note'); close_doc()
+        open_book(files['fontobf.epub']); check('font-obfuscated epub still opens', bk('return !!B')); close_doc()
+    if only in (None, 'mobi'):
+        t = open_book(files['book.mobi']); s = st()
+        check('MOBI opens', s and s['chapters'] == 3, f'{t and round(t, 2)}s {s}')
+        shot('mobi-first')
+        check('MOBI title/author from EXTH', 'Test Mobi Book' in js("return document.querySelector('.hmpbk-toc h2').textContent") and 'Mobi Author' in js("return document.querySelector('.hmpbk-toc .meta').textContent"))
+        check('MOBI picture from a record (blob:)', fdoc("const i=D.querySelector('img');return !!i&&i.getAttribute('src').startsWith('blob:')&&i.naturalWidth>0"))
+        check('MOBI text + bold', fdoc("return D.body.textContent.includes('Opening text with bold')&&!!D.querySelector('b')"))
+        d.find_element(By.XPATH, "//button[text()='Contents']").click(); click_text('.hmpbk-toc li button', 'Second Chapter'); chapter_ready(1); time.sleep(.5)
+        check('MOBI contents navigation', st()['chapter'] == 1)
+        fdoc("D.querySelector('a[data-hmp-ch]').click()"); chapter_ready(2); time.sleep(.4)
+        check('MOBI filepos link goes to the third chapter', st()['chapter'] == 2 and fdoc("return D.body.textContent.includes('Third chapter text')"), str(st()))
+        shot('mobi-third')
+        close_doc()
+        open_book(files['huff.mobi']); check('MOBI with HUFF/CDIC compression opens', (st() or {}).get('chapters') == 3 and fdoc("return D.body.textContent.includes('Opening text')"))
+        close_doc()
+        open_book(files['plain.prc']); check('Palm .prc plain text book opens (by content)', bk('return !!B') and fdoc("return D.body.textContent.includes('Line 1:')"))
+        close_doc()
+        open_book(files['book.azw3']); s = st()
+        check('AZW3 (KF8) opens with 2 files', s and s['chapters'] == 2, str(s))
+        check('AZW3 CSS flow + picture + text', fdoc("const h=D.querySelector('h1');return !!h&&W.getComputedStyle(h).color==='rgb(0, 170, 85)'&&D.querySelector('img').naturalWidth>0&&D.body.textContent.includes('Kindle paragraph 39')"))
+        shot('azw3-first')
+        d.find_element(By.XPATH, "//button[text()='Contents']").click(); n = js("return document.querySelectorAll('.hmpbk-toc li button').length"); check('AZW3 NCX contents (3 entries)', n == 3, str(n))
+        fdoc("D.querySelector('a[data-hmp-ch]').click()"); chapter_ready(1); check('AZW3 kindle:pos link navigates', st()['chapter'] == 1)
+        close_doc()
+        open_book(files['drm.azw']); check('DRM Kindle/Mobi book: friendly note', 'protected by DRM' in notice(), notice()); shot('mobi-drm'); close_doc()
+        open_book(files['trunc.mobi']); check('truncated MOBI: friendly note, no crash', 'could not be opened' in notice() or 'damaged' in notice(), notice()); close_doc()
+    if only in (None, 'fb2'):
+        for n in ('book.fb2', 'book.fb2.zip', 'utf8.fb2'):
+            t = open_book(files[n]); s = st()
+            check(f'{n} opens ({t and round(t, 2)}s)', s and s['chapters'] == 4, str(s))
+            check(f'{n} Cyrillic text and picture', fdoc("return D.body.textContent.length>0") and 'Тестовая книга FB2' in js("return document.querySelector('.hmpbk-toc h2').textContent"))
+            if n == 'book.fb2':
+                shot('fb2-title'); bk("B.show(1,{})"); time.sleep(.8)
+                check('FB2 windows-1251 decoded', fdoc("return D.body.textContent.includes('Привет, мир!')"))
+                check('FB2 embedded base64 picture shown', fdoc("const i=D.querySelector('img');return !!i&&(i.getAttribute('src')||'').startsWith('blob:')&&i.naturalWidth>0"))
+                check('FB2 poem and epigraph', fdoc("return !!D.querySelector('.poem .v')&&!!D.querySelector('.epigraph')"))
+                shot('fb2-chapter')
+                fdoc("D.querySelector('a.note').click()"); chapter_ready(3); time.sleep(.4)
+                check('FB2 footnote link opens the notes', st()['chapter'] == 3 and fdoc("return D.body.textContent.includes('Текст сноски')"), str(st()))
+                bk("B.root.focus()"); ctrlf(); i = d.find_element(By.CSS_SELECTOR, '#hmp-docfind input[type=text]'); i.send_keys('zebraword'); time.sleep(2)
+                check('FB2 whole-book search', js("return document.querySelector('#hmp-docfind .hmp-df-count')?.textContent||''").startswith('1 of 1'))
+                i.send_keys(Keys.ESCAPE)
+            close_doc()
+    if only in (None, 'comic'):
+        t = open_book(files['book.cbz']); s = st()
+        check('CBZ (200 pages) opens', s and s['pages'] == 200, f'{t and round(t, 2)}s {s}')
+        check('comic: natural order (first page is page1.png)', js("return document.querySelector('.hmpcmx-page').alt")=='Page 1' and 'P1' != '')
+        shot('cbz-first')
+        bk("B.go(9)"); time.sleep(.6)
+        check('comic: 10th page is page10 (natural sort)', st()['page'] == 9 and js("return document.querySelector('.hmpcmx-page').src.startsWith('blob:')"))
+        ActionChains(d).send_keys(Keys.ARROW_RIGHT).perform(); time.sleep(.4); check('Right arrow = next page', st()['page'] == 10)
+        ActionChains(d).send_keys(Keys.ARROW_LEFT).perform(); time.sleep(.3); check('Left arrow = previous page', st()['page'] == 9)
+        d.find_element(By.XPATH, "//button[contains(text(),'Next')]").click(); time.sleep(.3); check('Next button', st()['page'] == 10)
+        ni = d.find_element(By.CSS_SELECTOR, '.hmpcmx-bar input[type=number]'); ni.click(); ni.send_keys(Keys.BACKSPACE * 5 + '150' + Keys.ENTER); time.sleep(.5)
+        check('jump to page number', st()['page'] == 149, str(st()))
+        # RTL toggle: arrows flip
+        d.find_element(By.XPATH, "//button[text()='Right to left']").click(); time.sleep(.3); bk("B.root.focus()")
+        ActionChains(d).send_keys(Keys.ARROW_LEFT).perform(); time.sleep(.4); check('RTL: Left arrow = next page', st()['page'] == 150, str(st()))
+        d.find_element(By.XPATH, "//button[text()='Right to left']").click()
+        # two-page spread
+        d.find_element(By.XPATH, "//button[text()='Two pages']").click(); time.sleep(.8)
+        n_img = js("return document.querySelectorAll('.hmpcmx-page').length"); check('two-page spread shows 2 pictures', n_img == 2, str(n_img)); shot('cbz-spread')
+        bk("B.go(0)"); time.sleep(.6); check('spread: the cover is shown alone', js("return document.querySelectorAll('.hmpcmx-page').length") == 1)
+        d.find_element(By.XPATH, "//button[text()='Two pages']").click(); time.sleep(.3)
+        # fit modes
+        sel = d.find_element(By.CSS_SELECTOR, '.hmpcmx-bar select[aria-label=Fit]'); sel.send_keys('Fit width'); time.sleep(.5); shot('cbz-fitwidth')
+        check('fit width fills the width', js("const i=document.querySelector('.hmpcmx-page');const s=document.querySelector('.hmpcmx-stage');return Math.abs(i.getBoundingClientRect().width-s.clientWidth)<30"))
+        sel.send_keys('Fit page')
+        # scroll layout
+        d.find_element(By.CSS_SELECTOR, '.hmpcmx-bar select[aria-label=Layout]').send_keys('Scroll'); time.sleep(1)
+        loaded = js("return document.querySelectorAll('.hmpcmx-slot img').length"); check('scroll layout decodes only pages near the view', 0 < loaded < 40, str(loaded)); shot('cbz-scroll')
+        d.find_element(By.CSS_SELECTOR, '.hmpcmx-bar select[aria-label=Layout]').send_keys('Page by page'); time.sleep(.5)
+        bk("B.go(77)"); time.sleep(.5); close_doc(); open_book(files['book.cbz']); time.sleep(1)
+        check('comic position restored', st()['page'] == 77, str(st())); close_doc()
+        open_book(files['manga.cbz']); s = st(); check('ComicInfo Manga=YesAndRightToLeft sets right-to-left', s and s['rtl'], str(s))
+        check('ComicInfo title shown', 'Test Series #7 The Tester' in js("return document.querySelector('.hmpcmx-title').textContent")); close_doc()
+        d.execute_script("localStorage.removeItem('hmp-comic-prefs')")
+        open_book(files['book.cbt']); check('CBT opens', (st() or {}).get('pages') == 12); close_doc()
+        for n in ('stored4.cbr', 'stored5.cbr'):
+            open_book(files[n]); check(n + ' (RAR, stored) opens', (st() or {}).get('pages') == 8, str(st())); close_doc()
+        open_book(files['zipnamedcbr.cbr']); check('a ZIP named .cbr opens', (st() or {}).get('pages') == 20); close_doc()
+        open_book(files['packed.cbr']); check('compressed RAR: friendly convert-to-CBZ note', 'convert' in notice().lower() and 'CBZ' in notice(), notice()); shot('cbr-note'); close_doc()
+        open_book(files['encrypted.cbr']); check('password-protected RAR: friendly note', 'password' in notice().lower(), notice()); close_doc()
+        open_book(files['nopics.cbz']); check('archive without pictures: friendly note', 'No pictures' in notice() or 'could not be opened' in notice(), notice()); close_doc()
+        open_book(files['book.cb7']); check('CB7: friendly convert note', 'convert' in notice().lower(), notice()); close_doc()
+        open_book(files['book.djvu']) if False else None
+    if only in (None, 'corrupt'):
+        for n, want in (('garbage.epub', 'could not be opened'), ('trunc.epub', 'could not be opened')):
+            open_book(files[n]); nt = notice(); check(n + ': friendly note, no raw error', want in nt and 'Error' not in nt and 'undefined' not in nt and 'at ' not in nt, nt.replace('\n', ' ')[:90]); close_doc()
+        open_file(files['empty.epub']); time.sleep(2); bt = js("return document.body.innerText")
+        check('empty.epub: friendly "empty" message', 'file is empty' in bt and 'TypeError' not in bt, '')
+        close_doc()
+    if only in (None, 'huge') and '--no-huge' not in args:
+        hp = tmp / 'huge.epub'; fx.make_huge_epub(hp, 2 * 1024 ** 3)
+        node = os.environ.get('NODE') or '/home/a/build/emsdk/node/24.19.0_64bit/bin/node'
+        p = subprocess.run([node, str(root / 'visual-viewers/ebook/tests/ebook-core.test.mjs'), str(tmp / 'fx'), '--huge', str(hp)], capture_output=True, text=True, timeout=300)
+        for line in p.stdout.splitlines():
+            if 'huge' in line: print('node ' + line); (fails.append(line) if line.startswith('FAIL') else None)
+        bm, bf = tmp / 'big.mobi', tmp / 'big.fb2'; fx.make_big_mobi(bm, 300); fx.make_big_fb2(bf, 600)
+        p = subprocess.run([node, '--expose-gc', str(root / 'visual-viewers/ebook/tests/ebook-core.test.mjs'), str(tmp / 'fx'), '--bigmobi', str(bm), '--bigfb2', str(bf)], capture_output=True, text=True, timeout=300)
+        for line in p.stdout.splitlines():
+            if 'big ' in line: print('node ' + line); (fails.append(line) if line.startswith('FAIL') else None)
+        r0 = rss_mb(); t = open_book(bf, 30); s = st(); time.sleep(1.5); r1 = rss_mb()
+        check('600 MB FB2 opens in the browser in under 3 s', t is not None and t < 3.0 and s and s['chapters'] == 4, f'{t and round(t, 2)}s'); check('600 MB FB2: browser memory flat (grew < 150 MB)', r1 - r0 < 150, f'{r0:.0f} -> {r1:.0f} MB'); close_doc()
+        bm.unlink(); bf.unlink()
+        r0 = rss_mb(); t = open_book(hp, 30); s = st(); time.sleep(1.5); r1 = rss_mb()
+        check('2 GB EPUB opens in the browser in under 3 s', t is not None and t < 3.0 and s and s['chapters'] == 2, f'{t and round(t, 2)}s')
+        check('2 GB EPUB: browser memory flat (grew < 150 MB)', r1 - r0 < 150, f'{r0:.0f} -> {r1:.0f} MB')
+        shot('epub-huge'); close_doc()
+        # open/close 20 times: DOM and memory stay flat
+        base = js("return document.getElementById('hmp-visual-stage').getElementsByTagName('*').length"); m0 = rss_mb()
+        for _ in range(20): open_book(files['book3.epub']); time.sleep(.2); close_doc()
+        m1 = rss_mb(); after = js("return document.getElementById('hmp-visual-stage').getElementsByTagName('*').length")
+        check('open/close 20 times leaves the page flat', after <= base + 5 and m1 - m0 < 150, f'dom {base}->{after}, rss {m0:.0f}->{m1:.0f} MB')
+finally:
+    try: d.quit()
+    except Exception: pass
+    srv.shutdown(); shutil.rmtree(tmp, ignore_errors=True); shutil.rmtree(prof, ignore_errors=True)
+print('\n%d failed: %s' % (len(fails), fails) if fails else '\nALL PASSED')
+sys.exit(1 if fails else 0)

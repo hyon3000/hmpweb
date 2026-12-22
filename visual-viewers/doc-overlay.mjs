@@ -4,7 +4,8 @@
 // Nothing here touches the file: every change goes to the shared edit store (doc-edit.mjs), and Save As writes the new file.
 // Memory: a few DOM boxes for edited paragraphs on pages that are on screen; a norm-text lookup of the paragraph list that
 // doc-edit.mjs already keeps (one string per paragraph).
-import { canSplit, canMergeWithPrev, norm, realAt, firstDiff } from './doc-edit-xml.mjs';
+import { canSplit, canMergeWithPrev, norm, realAt, firstDiff } from './doc-edit-xml.mjs?v=223';
+import { FMT, makeFmt, paintBlock, readSpans, commitTyping, shiftBase, basePtOf, spansSig } from './doc-fmt-dom.mjs?v=223';
 
 // Drawn text layers sometimes lose the spaces between words, so paragraphs are matched without any whitespace.
 const NUM = /^\d+[  ]/;
@@ -13,6 +14,7 @@ function css() {
   if (cssDone) return; cssDone = true;
   const s = document.createElement('style');
   s.textContent = '.hmp-ov{position:absolute;z-index:5;background:#fff;margin:0;padding:0;white-space:pre-wrap;overflow-wrap:anywhere;cursor:text;outline:none;box-sizing:content-box;user-select:text;-moz-user-select:text;caret-shadow:none}'
+    + '.hmpTextLayer .hmp-ov span{color:inherit;position:static;white-space:inherit;transform:none;cursor:text}.hmpTextLayer .hmp-ov::selection,.hmpTextLayer .hmp-ov ::selection{color:inherit}' // the page's transparent text layer must not hide the formatted pieces
     + '.hmp-ov:focus{box-shadow:0 0 0 2px #1a6fd6}.hmp-ov>div{min-height:1em}.hmp-ov[data-gone]{pointer-events:none}'
     + '.hmpSvgLayer{position:absolute;margin:0;padding:0;transform-origin:0 0;pointer-events:none;line-height:1;overflow:visible}.hmpSvgLayer>span{position:absolute;white-space:pre;color:transparent;transform-origin:0 0}.hmpSvgLayer .hmp-ov{pointer-events:auto}';
   document.head.append(s);
@@ -81,11 +83,28 @@ export function attachOverlay({ container, model, ui }) {
   }
 
   // ---- the editable box -------------------------------------------------------------------------------------------
-  function paint(el, parts) {
+  // Formatting (doc-fmt-dom.mjs): the file's own formatting of each paragraph (asked once, from the format's reader) and the user's
+  // changes (store key 'fmt:<key>'), painted into the first part of the box. Formatting belongs to part 0 of a split paragraph.
+  const baseCache = new Map();
+  const baseOf = it => { if (!baseCache.has(it.key)) { let b; try { b = model.fmt?.base?.(it); } catch { b = undefined; } baseCache.set(it.key, Array.isArray(b) ? b : undefined); } return baseCache.get(it.key); };
+  function paint(el, parts, it) {
     const frag = document.createDocumentFragment();
     for (const t of parts) { const d = document.createElement('div'); if (t) d.textContent = t; else d.append(document.createElement('br')); frag.append(d); }
     el.replaceChildren(frag);
+    const spans = it && store.edits.get(FMT + it.key), base = it && baseOf(it);
+    if (it && parts[0] && (spans?.length || base?.length) && el.firstElementChild) paintBlock(el.firstElementChild, parts[0], spans || [], { base: shiftBase(base, it.para.text, parts[0]), basePt: basePtOf(base) });
   }
+  const fmtStale = (el, it) => { const b = el.firstElementChild; return !!b && spansSig(readSpans(b)) !== spansSig(store.edits.get(FMT + it.key) || []); };
+  const fmt = makeFmt({
+    store, onChange: () => ui.onEdit?.(), kind: model.fmt?.kind, caps: model.fmt?.caps, fonts: () => model.fmt?.fonts?.(),
+    find() {
+      const sel = getSelection(), n = sel?.anchorNode, host = n && (n.nodeType === 1 ? n : n.parentElement), el = host?.closest?.('.hmp-ov');
+      if (!el || !el.isContentEditable || !container.contains(el)) return null;
+      const it = items[keyIdx.get(el.dataset.key)], block = el.firstElementChild;
+      if (!it || !block || block.tagName !== 'DIV' || !block.contains(sel.anchorNode) || !block.contains(sel.focusNode)) return null;
+      const base = baseOf(it); return { key: it.key, block, editable: el, orig: it.para.text, base, basePt: basePtOf(base) };
+    },
+  });
   const readParts = el => { const kids = [...el.childNodes]; const out = []; for (const k of kids) out.push(k.nodeType === 3 ? k.data : k.textContent); const r = out.length ? out : ['']; return r.map(t => t.replace(/[\r\n]+/g, ' ')); };
   function ink(layer, box) { // darkest pixel colour under the original text, so the box looks the same
     try {
@@ -152,9 +171,9 @@ export function attachOverlay({ container, model, ui }) {
   }
 
   // ---- editing the box --------------------------------------------------------------------------------------------
-  function setValue(it, parts) {
+  function setValue(it, parts, el) {
     const same = parts.length === 1 && parts[0] === it.para.text;
-    store.typing(it.key, same ? undefined : parts.length === 1 ? parts[0] : { parts });
+    commitTyping(store, it.key, same ? undefined : parts.length === 1 ? parts[0] : { parts }, el?.firstElementChild);
   }
   function caretAt(el, blockIdx, off) {
     const b = el.childNodes[Math.min(blockIdx, el.childNodes.length - 1)]; if (!b) return;
@@ -169,11 +188,12 @@ export function attachOverlay({ container, model, ui }) {
     const onInput = () => {
       if (dead) return;
       const before = partsOf(it) || [''], parts = readParts(el);
-      if (parts.length !== before.length) { store.flush(); setValue(it, parts); store.flush(); } else setValue(it, parts);
+      if (parts.length !== before.length) { store.flush(); setValue(it, parts, el); store.flush(); } else setValue(it, parts, el);
       ui.onEdit?.();
     };
     el.addEventListener('input', () => { if (!composing || true) onInput(); });
     el.addEventListener('beforeinput', e => {
+      if (fmt.beforeinput(e)) return;
       if (e.inputType === 'insertParagraph' || e.inputType === 'insertLineBreak') {
         if (!canSplit(it.para)) { e.preventDefault(); ui.toast('This paragraph has special content, so it cannot be split. You can still change its words.'); }
         return;
@@ -191,6 +211,7 @@ export function attachOverlay({ container, model, ui }) {
     });
     el.addEventListener('keydown', e => {
       const mod = e.ctrlKey || e.metaKey;
+      if (fmt.shortcut(e)) return;
       if (mod && !e.altKey && !e.isComposing) {
         const k = e.key.toLowerCase();
         if (k === 'z' && !e.shiftKey) { e.preventDefault(); e.stopPropagation(); ui.undo(); }
@@ -207,8 +228,8 @@ export function attachOverlay({ container, model, ui }) {
     const mine = readParts(el), caret = pParts.at(-1).length;
     const merged = [...pParts.slice(0, -1), pParts.at(-1) + mine[0], ...mine.slice(1)];
     store.flush();
-    const bf1 = store.edits.get(prev.key), bf2 = store.edits.get(it.key);
-    store.group([{ key: prev.key, before: bf1, after: merged.length === 1 && merged[0] === prev.para.text ? undefined : merged.length === 1 ? merged[0] : { parts: merged } }, { key: it.key, before: bf2, after: { gone: true } }]);
+    const bf1 = store.edits.get(prev.key), bf2 = store.edits.get(it.key), bf3 = store.edits.get(FMT + it.key);
+    store.group([...(bf3 !== undefined ? [{ key: FMT + it.key, before: bf3, after: undefined }] : []), { key: prev.key, before: bf1, after: merged.length === 1 && merged[0] === prev.para.text ? undefined : merged.length === 1 ? merged[0] : { parts: merged } }, { key: it.key, before: bf2, after: { gone: true } }]);
     ui.onEdit?.();
     let target = pel;
     if (!target) { // the paragraph above has not been touched yet: place its box now
@@ -232,17 +253,17 @@ export function attachOverlay({ container, model, ui }) {
     const g = occ[nth]; locs.set(it.key, { page, nth });
     els.get(it.key)?.remove();
     const el = build(layer, info, g, it, !partsOf(it));
-    if (partsOf(it)) paint(el, partsOf(it));
+    if (partsOf(it)) paint(el, partsOf(it), it);
     els.set(it.key, el); return { g, el };
   }
   function rebuildLayer(layer, exceptKey) {
     const page = Number(layer.closest('[data-hmp-page]')?.dataset.hmpPage) || 0;
     for (const [key, l] of locs) {
       if (l.page !== page) continue;
-      const it = items[keyIdx.get(key)], has = store.edits.has(key), el = els.get(key);
+      const it = items[keyIdx.get(key)], has = store.edits.has(key) || store.edits.has(FMT + key), el = els.get(key);
       if (!has) { el?.remove(); els.delete(key); continue; }
       if (el && el.isConnected && el.parentElement === layer) {
-        if (el.dataset.gone && partsOf(it)) { const info = infoOf(layerSpans(layer)); locate(layer, info, it); } else if (!el.dataset.gone && !partsOf(it)) { const info = infoOf(layerSpans(layer)); locate(layer, info, it); } else if (key !== exceptKey || true) { const want = partsOf(it); if (want && readParts(el).join('\n') !== want.join('\n')) paint(el, want); }
+        if (el.dataset.gone && partsOf(it)) { const info = infoOf(layerSpans(layer)); locate(layer, info, it); } else if (!el.dataset.gone && !partsOf(it)) { const info = infoOf(layerSpans(layer)); locate(layer, info, it); } else if (key !== exceptKey || true) { const want = partsOf(it); if (want && (readParts(el).join('\n') !== want.join('\n') || fmtStale(el, it))) paint(el, want, it); }
       } else { const info = infoOf(layerSpans(layer)); locate(layer, info, it); }
     }
   }
@@ -331,6 +352,7 @@ export function attachOverlay({ container, model, ui }) {
     return null;
   }
   const api = {
+    fmt,
     // h: hint from doc-implicit (h.node = text node of the clicked drawn line, h.nodeOff, h.x/h.y, h.ratio). Returns true when a box was opened.
     async locate(h = {}) {
       const host = hostAt(h.x, h.y); if (host) await ensureSvgLayer(host);

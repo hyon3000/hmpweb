@@ -54,6 +54,9 @@
       if (st.zero === 'T') d = d.padEnd(ip + dp, '0');
       return (neg ? -1 : 1) * Number(d) / 10 ** dp * st.unit;
     };
+    /* step and repeat: the repeated copies are kept in memory here, so at most SR_MAX objects in all (the first repeats), with a note */
+    const SR_MAX = 200000;
+    const runSR = (b, add) => { const total = b.nx * b.ny, n = Math.min(total, Math.max(1, Math.floor(SR_MAX / Math.max(1, b.buf.length)))); if (n < total) notes.add('Only the first ' + n.toLocaleString('en-US') + ' of ' + total.toLocaleString('en-US') + ' repeats of a repeated pattern were kept.'); let k = 0; for (let iy = 0; iy < b.ny && k < n; iy++) for (let ix = 0; ix < b.nx && k < n; ix++) { k++; for (const o of b.buf) add(move(o, ix * b.i, iy * b.j)); } };
     const push = o => {
       if (sr && !ab) { sr.buf.push(o); return; }
       if (ab) { ab.objs.push(o); return; }
@@ -135,7 +138,7 @@
           else if (macros.has(nm)) { let prims = []; try { prims = macroPrims(macros.get(nm), (m[3] || '').split(/[xX]/).filter(s => s !== '').map(Number).map(x => x)).map(q => q.c ? { c: q.c.map(z => z * st.unit) } : { p: q.p.map(a => [a[0] * st.unit, a[1] * st.unit]) }); } catch (e) { notes.add('A custom pad shape could not be read and was skipped.'); } aps.set(code, { t: 'M', prims, name: nm, raw: (m[3] || '').split(/[xX]/).filter(s => s !== '').map(Number).map(x => x * st.unit) }); }
         } else if (cmd === 'LPD') st.clear = false; else if (cmd === 'LPC') st.clear = true;
         else if ((m = /^SR(?:X(\d+)Y(\d+)I([-\d.]+)J([-\d.]+))?$/.exec(cmd))) {
-          if (sr) { const b = sr; sr = null; for (let iy = 0; iy < b.ny; iy++) for (let ix = 0; ix < b.nx; ix++) for (const o of b.buf) push(move(o, ix * b.i, iy * b.j)); }
+          if (sr) { const b = sr; sr = null; runSR(b, push); }
           if (m[1]) sr = { nx: Math.min(+m[1], 4096), ny: Math.min(+m[2], 4096), i: +m[3] * st.unit, j: +m[4] * st.unit, buf: [] };
         } else if ((m = /^AB(?:D(\d+))?$/.exec(cmd))) {
           if (m[1]) { ab = { code: +m[1], objs: [] }; abStack.push(ab); } else if (ab) { aps.set(ab.code, { t: 'B', objs: ab.objs }); abStack.pop(); ab = abStack.at(-1) || null; }
@@ -157,7 +160,7 @@
       if (++n % 8 === 0) await tick();
       if (done) break;
     }
-    if (sr) { const b = sr; sr = null; for (let iy = 0; iy < b.ny; iy++) for (let ix = 0; ix < b.nx; ix++) for (const o of b.buf) objs.push(move(o, ix * b.i, iy * b.j)); }
+    if (sr) { const b = sr; sr = null; runSR(b, o => objs.push(o)); }
     if (!unitSeen && !objs.length) throw fail('This file does not look like a Gerber layer.');
     return { objs, attrs: attrsFile, notes: [...notes] };
   }

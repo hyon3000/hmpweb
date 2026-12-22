@@ -7,7 +7,8 @@
 import {RtfParser} from '../../rtf/rtf-parser.mjs?v=222';
 import {newTables} from '../../rtf/rtf-tables.mjs';
 import {toBlob as anyBlob} from '../common/bytes.mjs?v=222';
-import {applyRunEdits, replaceRunRange} from '../common/edits.mjs?v=222';
+import {applyRunEdits, replaceRunRange, baseSpansOf, uniqueNames} from '../common/edits.mjs?v=223';
+import {capsFor, normColor, ptToHalf} from '../common/charfmt.mjs?v=222';
 
 export const outputExt = 'rtf';
 export const outputMime = 'application/rtf';
@@ -88,7 +89,36 @@ export const textOf = p => (p.rs || []).map(r => r.s || '').join('');
 // ---- edits -----------------------------------------------------------------------------------------------------
 // edit: {id, text}                      replace the whole paragraph text (keeps the formatting of the first text run)
 //       {id, offset, remove?, insert?}  replace `remove` characters at `offset` by `insert`
-export const applyEdits = (model, edits) => applyRunEdits(model, edits, {Err: RebuildError, runKey: 'rs'});
+//       {id, fmt: SPANS}                character formatting over the (edited) paragraph text, see ../common/charfmt.mjs
+const F_B = 1, F_I = 2, F_U = 4, F_S = 8;
+const toRgb = hexc => { const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/.exec(hexc); return m ? `rgb(${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)})` : null; };
+// One run <- one DELTA: flags f (bold/italic/underline/strike), z half-points, c 'rgb(r,g,b)', n font name. save() appends new fonts / colours to the tables.
+function applyDelta(r, d) {
+  let f = r.f | 0;
+  for (const [k, bit] of [['bold', F_B], ['italic', F_I], ['underline', F_U], ['strike', F_S]]) if (typeof d[k] === 'boolean') f = d[k] ? f | bit : f & ~bit;
+  if (f) r.f = f; else delete r.f;
+  if (d.size !== undefined) { const z = ptToHalf(d.size); if (z === 24) delete r.z; else r.z = z; }
+  if (d.color !== undefined) { if (d.color === 'auto') delete r.c; else { const c = toRgb(d.color); if (c) r.c = c; } }
+  if (d.font !== undefined) r.n = d.font;
+}
+export const applyEdits = (model, edits) => applyRunEdits(model, edits, {Err: RebuildError, runKey: 'rs', apply: applyDelta});
+export const fmtCaps = capsFor('rtf'); // every property can be stored (\b \i \ul \strike \fs \cf \f)
+// The existing formatting of paragraph `id` as SPANS over its text (effective direct formatting of each run).
+export function baseSpans(model, id) {
+  const p = model.paras.find(q => q.id === id); if (!p) return [];
+  return baseSpansOf(p.rs, r => {
+    const f = r.f | 0, d = {bold: !!(f & F_B), italic: !!(f & F_I), underline: !!(f & F_U), strike: !!(f & F_S), size: (r.z || 24) / 2, color: (r.c && normColor(r.c)) || 'auto'};
+    if (r.n) d.font = r.n;
+    return d;
+  });
+}
+// Font names used in the document (for the font list).
+export function fonts(model) {
+  const out = [];
+  const walk = b => { if (b.t === 'p') for (const r of b.rs || []) { if (r.n) out.push(r.n); } else if (b.t === 'row') for (const c of b.cells) for (const x of c.bl) walk(x); };
+  for (const b of model.blocks) walk(b);
+  return uniqueNames(out);
+}
 // Shared with hwp-rebuild.mjs (one copy: ../common/edits.mjs).
 export const replaceRange = replaceRunRange;
 

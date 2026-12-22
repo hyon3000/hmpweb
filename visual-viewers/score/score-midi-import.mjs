@@ -387,7 +387,11 @@ function valueParts(L, pos, beat) {
 // index_dev.html). The MIDI file only supplies staff details (instrument, volume, pan, drum names) and the title.
 const SHEET_DUR = { 64: [1, 0], 48: [2, 1], 32: [2, 0], 24: [4, 1], 16: [4, 0], 12: [8, 1], 8: [8, 0], 6: [16, 1], 4: [16, 0], 3: [32, 1], 2: [32, 0], 1: [64, 0] };
 const SHEET_ART = { staccato: ['stac'], portato: ['ten', 'stac'] };
-export function sheetToScore(sx, bytes, name = 'Imported', opts = {}) {
+export function sheetToScore(sx0, bytes, name = 'Imported', opts = {}) {
+  // The sheet worker lists a channel's staves bass-first (alphabetical); a score reads treble above bass (and the brace below needs that order).
+  // Keep channels in order and put treble, then bass, then drums inside each channel. Measures are re-indexed the same way.
+  const rank = c => c === 'treble' ? 0 : c === 'bass' ? 1 : 2, order = sx0.defs.map((d, i) => i).sort((x, y) => sx0.defs[x].ch - sx0.defs[y].ch || rank(sx0.defs[x].clef) - rank(sx0.defs[y].clef) || x - y);
+  const sx = order.every((v, i) => v === i) ? sx0 : { ...sx0, defs: order.map(i => sx0.defs[i]), measures: sx0.measures.map(m => ({ ...m, staves: order.map(i => m.staves[i]) })) };
   const maxM = opts.maxMeasures || 5000, truncated = sx.measures.length > maxM, src = sx.measures.slice(0, maxM);
   if (!src.length || !sx.defs.length) throw Object.assign(new Error('empty'), { friendly: true, empty: true });
   let base = null; try { base = midiToScore(bytes, name, { maxMeasures: 1 }); } catch { base = null; }

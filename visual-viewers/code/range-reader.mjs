@@ -1,6 +1,6 @@
-import {semanticLine,initialScope,annotatePage} from './semantic.mjs?v=221';
-import {lexLine,initialState} from './lexer.mjs?v=221';
-import {sniffEncoding,safeCut} from './encoding.mjs?v=222';
+import {semanticLine,initialScope,annotatePage} from './semantic.mjs?v=226';
+import {lexLine,initialState} from './lexer.mjs?v=226';
+import {sniffEncoding,safeCut} from './encoding.mjs?v=223';
 const CHUNK=256*1024,SEG=16*1024,MAX_MARKS=8192,MAX_PAGE=64;
 export class CodeReader {
  constructor(file,lang,requested='auto'){this.file=file;this.lang=lang;this.requested=requested;this.marks=[{row:1,physical:1,segment:0,offset:0,state:initialState(),scope:initialScope()}];this.stride=128;this.ready=null;this.total=null;this.bytesRead=0;this.encoding='utf-8';this.symbols=new Map();this.symbolCount=0}

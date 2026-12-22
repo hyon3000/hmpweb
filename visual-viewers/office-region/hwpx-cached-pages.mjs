@@ -1,7 +1,7 @@
 // Saved HWPX line-position preview. Bounded XML metadata, page-local drawing,
 // no embedded document execution. Pagination for overflowing objects is inferred.
 import {openZip} from './xlsx-region.mjs?v=222';
-import {openCfb} from './cfb-range.mjs';
+import {openCfb} from './cfb-range.mjs?v=227';
 import {openHwpxPackage} from './hwpx-package.mjs?v=222';
 import {recordText,takeText} from './text-record.mjs';
 import {imageInfo} from '../rebuild/common/bytes.mjs?v=222';

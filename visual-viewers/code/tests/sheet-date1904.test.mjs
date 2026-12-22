@@ -25,5 +25,13 @@ for(const [d1904,serials,want] of [[true,[0,43830],['1904-01-01','2024-01-01']],
  ok(text(r.cells,1,2)==='2024-01-15',`${label}: a typed date shows as typed (got ${text(r.cells,1,2)})`);
  if(!d1904)ok(text(r.cells,2,2)==='1900-01-15',`${label}: a typed early-1900 date shows as typed (got ${text(r.cells,2,2)})`);
  await call({t:'edit',clear:true});
+ // TODAY() / NOW() are computed in the workbook's own date system (a 1904 workbook must not show them four years off)
+ const ld=new Date(),pad=x=>String(x).padStart(2,'0'),day=ld.getFullYear()+'-'+pad(ld.getMonth()+1)+'-'+pad(ld.getDate());
+ await call({t:'edit',changes:[[0,1,3,'=TODAY()'],[0,2,3,'=NOW()'],[0,3,3,'=IF(TODAY()=INT(NOW()),"same","differ")']]});
+ r=await call({t:'read',sheet:0,r1:1,r2:3,c1:3,c2:3});
+ ok(text(r.cells,1,3)===day,`${label}: TODAY() shows today (${day}; got ${text(r.cells,1,3)})`);
+ ok(String(text(r.cells,2,3)).startsWith(day),`${label}: NOW() shows today (got ${text(r.cells,2,3)})`);
+ ok(text(r.cells,3,3)==='same',`${label}: TODAY() and INT(NOW()) are the same serial (got ${text(r.cells,3,3)})`);
+ await call({t:'edit',clear:true});
 }
 console.log(bad?bad+' of '+n+' failed':'sheet date tests ok ('+n+')');process.exit(bad?1:0);

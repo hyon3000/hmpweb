@@ -1,0 +1,8 @@
+{
+ "note": "Official Chrome for Testing build, downloaded on demand (Linux only). Pinned once. Google publishes only md5/crc32c in the storage headers (md5 matched); the sha256 was computed from the official file.",
+ "version": "159.0.8154.112",
+ "url": "https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.112/linux64/chrome-linux64.zip",
+ "size": 209036698,
+ "md5": "7048c2f8a68e3bf5c932645ac42e530e",
+ "sha256": "6b10f4a9d82f26bff4c2ad4884f3ff955245de7cd8c9ec0745eee485fdd2f4eb"
+}

@@ -6,7 +6,11 @@ import { PdfWriter, pdfNum, pdfName, pdfTextString, latin1, deflate } from './pd
 import { CidFontEmbed, parseSfnt } from './sfnt-subset.mjs';
 import { expandText, winAnsi, stdFontName, stdWidth } from './std-metrics.mjs';
 import { PdfDoc, Copier } from './pdf-objs.mjs?v=222';
-import { readPage, planPage, renderHybrid, missingChars, pickAddedFont } from './pdf-hybrid.mjs?v=222';
+import { readPage, planPage, renderHybrid, missingChars, pickAddedFont } from './pdf-hybrid.mjs?v=223';
+import { runPieces, hasFmt, lineRects, familyOfName, isCjkName, coreName, FMT_NOTES } from './pdf-fmt.mjs?v=223';
+import { cleanSpans } from '../common/charfmt.mjs?v=222';
+import { fonts } from './pdf-fmt.mjs?v=223';
+export { baseSpans, fonts, fmtCaps } from './pdf-fmt.mjs?v=223';
 
 export const outputExt = 'pdf';
 export const outputMime = 'application/pdf';
@@ -114,7 +118,7 @@ function fontStyle(page, fontName, tcStyle) {
   let family = 'sans';
   if (f?.isMonospace || STYLE_MONO.test(nm) || (!nm && tcStyle?.fontFamily === 'monospace')) family = 'mono';
   else if (f?.isSerifFont || STYLE_SERIF.test(nm) || tcStyle?.fontFamily === 'serif') family = 'serif';
-  return { family, bold: !!(f?.bold || STYLE_BOLD.test(nm)), italic: !!(f?.italic || STYLE_ITAL.test(nm)), psName: nm };
+  return { family, bold: !!(f?.bold || STYLE_BOLD.test(nm)), italic: !!(f?.italic || STYLE_ITAL.test(nm)), psName: nm, embedded: /^[A-Z]{6}\+/.test(f?.name || '') };  // heuristic (subset prefix); probeFonts() reads the real /FontFile entries
 }
 const hex2rgb = h => { const m = /^#?([0-9a-f]{6})$/i.exec(h || ''); const v = m ? parseInt(m[1], 16) : 0; return [(v >> 16) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255]; };
 
@@ -195,11 +199,33 @@ export function applyEdits(model, edits) {
     }
     const hit = byId.get(e.id); if (!hit) { missing.push(e.id); continue; }
     const r = hit[1];
-    if (e.remove) { r.removed = true; r.edited = true; } else { r.str = String(e.text); r.edited = r.str !== r.orig; r.removed = false; }
+    if (e.remove) { r.removed = true; r.edited = true; }
+    else {
+      if (e.text !== undefined) { r.str = String(e.text); r.removed = false; }
+      if (e.fmt !== undefined) { r.fmt = cleanSpans(e.fmt, r.str.length); if (!r.fmt.length) delete r.fmt; } // character formatting: SPANS over the edited text
+      else if (r.fmt) { r.fmt = cleanSpans(r.fmt, r.str.length); if (!r.fmt.length) delete r.fmt; }
+      r.edited = r.str !== r.orig || hasFmt(r);
+    }
     applied++;
   }
   model.needsFont = model.pages.some(p => p.runs.some(r => !r.removed && needsCid(r.str)));
   return { applied, missing };
+}
+
+/** Reads the real font dictionaries of the PDF and sets `embedded` (true/false) on every run and `model.fontList` (name, embedded). Safe to call any time; never throws. */
+export async function probeFonts(model) {
+  try {
+    const doc = await PdfDoc.open(await sourceBytes(model)); if (doc.encrypted) return model.fontList = fonts(model);
+    const emb = new Map(); const pages = doc.pages();
+    for (const pe of pages) {
+      const res = doc.resolve(pe.inh.Resources), fr = doc.resolve(res?.Font); if (!fr) continue;
+      for (const k in fr) { const d = doc.resolve(fr[k]); if (!d || typeof d !== 'object') continue; const base = (doc.resolve(d.BaseFont)?.n || '').replace(/^[A-Z]{6}\+/, '');
+        let desc = doc.resolve(d.FontDescriptor); if (!desc && doc.resolve(d.Subtype)?.n === 'Type0') desc = doc.resolve(doc.resolve(doc.resolve(d.DescendantFonts)?.[0])?.FontDescriptor);
+        const e = !!(desc && (desc.FontFile || desc.FontFile2 || desc.FontFile3)); if (base) emb.set(base, emb.get(base) || e); }
+    }
+    for (const p of model.pages) for (const r of p.runs) { const n = (r.psName || '').replace(/^[A-Z]{6}\+/, ''); if (emb.has(n)) r.embedded = emb.get(n); }
+  } catch { /* keep the heuristic */ }
+  return model.fontList = fonts(model);
 }
 
 // ---------------- font helpers ----------------
@@ -298,7 +324,7 @@ export async function save(model, opts = {}) {
       else { hpages = hdoc.pages(); if (hpages.length !== model.pages.length) { dbg('page tree differs: original fonts are not copied'); hdoc = null; } else copier = new Copier(hdoc, w); }
     } catch (e) { dbg('original structure unreadable (' + (e.message || e) + '): fonts re-typeset'); hdoc = null; }
   }
-  const henv = { w, get copier() { return copier; }, get doc() { return hdoc; }, pagesId, stdId, getFallback, hex2rgb, skipped, set fallbackUsed(v) { if (v) fallbackUsed = true; }, get fallbackUsed() { return fallbackUsed; } };
+  const henv = { w, get copier() { return copier; }, get doc() { return hdoc; }, pagesId, stdId, getFallback, hex2rgb, skipped, set fallbackUsed(v) { if (v) fallbackUsed = true; }, get fallbackUsed() { return fallbackUsed; }, fmtNotes: new Set() };
   const kids = [];
   for (const mp of model.pages) {
     opts.onProgress?.(mp.number, model.pages.length);
@@ -322,26 +348,38 @@ export async function save(model, opts = {}) {
     const body = []; let q = 0;
     const fontRes = (key, id) => { if (!res.fonts.has(key)) res.fonts.set(key, id); return key; };
     const emitText = async (r, ctmInv) => {
-      const T = r.tf; const M = ctmInv ? mul(T, ctmInv) : T;
-      const std = stdFontName(r.family, r.bold, r.italic);
-      const segs = []; let est = 0, lossy = 0, cur = null;
-      for (const ch of expandText(r.str)) {
-        const cp = ch.codePointAt(0); let code = winAnsi(cp), g;
-        if (code >= 0) { if (cur?.k !== 's') segs.push(cur = { k: 's', v: [] }); cur.v.push(code); est += stdWidth(std, code); continue; }
-        if (cid && (g = cid.glyph(cp))) { if (cur?.k !== 'c') segs.push(cur = { k: 'c', v: [] }); cur.v.push(g.cid); est += cid.advance1000(cp); stats.cidChars++; continue; }
-        if (!ch.trim()) { code = 0x20; if (cur?.k !== 's') segs.push(cur = { k: 's', v: [] }); cur.v.push(code); est += stdWidth(std, code); continue; }
-        lossy++; skipped.add(ch); continue; // no glyph anywhere: leave it out (never a '?' or an empty box)
-      }
-      stats.lossyChars += lossy; if (!segs.length) return;
-      let s = 'q ' + hex2rgb(r.color).map(pdfNum).join(' ') + ' rg BT ';
+      const T = r.tf; const M = ctmInv ? mul(T, ctmInv) : T; const fmtd = hasFmt(r), r0 = r.size || 1;
+      const pieces = fmtd ? runPieces(r) : [{ text: r.str, bold: r.bold, italic: r.italic, size: r0, color: r.color, underline: false, strike: false, font: null }];
+      let s = 'q BT ', est0 = 0, any = false, off = 0, lines = '';
       if (r.invisible || r.hideOriginal) s += '3 Tr ';
-      if (!r.edited && r.width > 0 && est > 0) { const sc = r.width / (est / 1000 * r.size) * 100; if (sc > 40 && sc < 200 && Math.abs(sc - 100) > 0.5) s += pdfNum(sc) + ' Tz '; }
       s += M.map(pdfNum).join(' ') + ' Tm ';
-      for (const sg of segs) {
-        if (sg.k === 's') { s += '/' + fontRes('F' + std, stdId(std)) + ' 1 Tf ('; for (const c of sg.v) s += (c < 32 || c > 126 || c === 40 || c === 41 || c === 92) ? '\\' + c.toString(8).padStart(3, '0') : String.fromCharCode(c); s += ') Tj '; }
-        else { s += '/' + fontRes('FC', cidId) + ' 1 Tf <' + sg.v.map(c => c.toString(16).padStart(4, '0')).join('') + '> Tj '; }
+      for (const pc of pieces) {
+        const std = stdFontName(pc.font ? familyOfName(pc.font) : r.family, pc.bold, pc.italic), k = pc.size / r0;
+        if (pc.font) { const m = isCjkName(pc.font) ? `"${pc.font}" is not in this PDF, so the built-in font is used instead.` : `"${pc.font}" is not in this PDF, so a similar built-in font is used instead.`; if (!henv.fmtNotes.has(m)) henv.fmtNotes.add(m); }
+        else if (fmtd && pc.bold !== !!r.bold) henv.fmtNotes.add(FMT_NOTES.bold); else if (fmtd && pc.italic !== !!r.italic) henv.fmtNotes.add(FMT_NOTES.italic);
+        const useCid = pc.font && isCjkName(pc.font);
+        const segs = []; let est = 0, lossy = 0, cur = null;
+        for (const ch of expandText(pc.text)) {
+          const cp = ch.codePointAt(0); let code = winAnsi(cp), g;
+          if (useCid && cid && (g = cid.glyph(cp))) { if (cur?.k !== 'c') segs.push(cur = { k: 'c', v: [] }); cur.v.push(g.cid); est += cid.advance1000(cp); stats.cidChars++; continue; }
+          if (code >= 0) { if (cur?.k !== 's') segs.push(cur = { k: 's', v: [] }); cur.v.push(code); est += stdWidth(std, code); continue; }
+          if (cid && (g = cid.glyph(cp))) { if (cur?.k !== 'c') segs.push(cur = { k: 'c', v: [] }); cur.v.push(g.cid); est += cid.advance1000(cp); stats.cidChars++; continue; }
+          if (!ch.trim()) { code = 0x20; if (cur?.k !== 's') segs.push(cur = { k: 's', v: [] }); cur.v.push(code); est += stdWidth(std, code); continue; }
+          lossy++; skipped.add(ch); continue; // no glyph anywhere: leave it out (never a '?' or an empty box)
+        }
+        stats.lossyChars += lossy; if (!segs.length) continue; any = true; if (!est0) est0 = est;
+        s += hex2rgb(pc.color).map(pdfNum).join(' ') + ' rg ';
+        if (!fmtd && !r.edited && r.width > 0 && est > 0) { const sc = r.width / (est / 1000 * r.size) * 100; if (sc > 40 && sc < 200 && Math.abs(sc - 100) > 0.5) s += pdfNum(sc) + ' Tz '; }
+        for (const sg of segs) {
+          if (sg.k === 's') { s += '/' + fontRes('F' + std, stdId(std)) + ' ' + pdfNum(k) + ' Tf ('; for (const c of sg.v) s += (c < 32 || c > 126 || c === 40 || c === 41 || c === 92) ? '\\' + c.toString(8).padStart(3, '0') : String.fromCharCode(c); s += ') Tj '; }
+          else { s += '/' + fontRes('FC', cidId) + ' ' + pdfNum(k) + ' Tf <' + sg.v.map(c => c.toString(16).padStart(4, '0')).join('') + '> Tj '; }
+        }
+        const w1 = est / 1000 * pc.size; // advance in pt; the line rectangles live in pt space along the baseline
+        if (pc.underline || pc.strike) { const rc = lineRects(pc, w1); if (rc) lines += `q ${hex2rgb(pc.color).map(pdfNum).join(' ')} rg ${[M[0] / r0, M[1] / r0, M[2] / r0, M[3] / r0, M[4] + off * M[0] / r0, M[5] + off * M[1] / r0].map(pdfNum).join(' ')} cm ${rc}Q `; }
+        off += w1;
       }
-      body.push(s + 'ET Q');
+      if (!any) return;
+      body.push(s + 'ET Q' + (lines ? ' ' + lines : ''));
     };
     if (raster) {
       const edited = runs.filter(q => q.edited && !q.added && q.orig), bg = await opts.rasterize(page, edited.map(q => ({ x: q.x, y: q.y - q.size * 0.25, w: Math.max(q.width, 1), h: q.size * 1.15 })));
@@ -436,6 +474,7 @@ export async function save(model, opts = {}) {
   for (const [n, id] of stdFonts) w.obj(id, `<< /Type /Font /Subtype /Type1 /BaseFont /${n} ${/Symbol|Zapf/.test(n) ? '' : '/Encoding /WinAnsiEncoding '}>>`);
   for (const f of cidFonts.values()) if (f) await f.cid.write(w, compress, f.id);
   copier?.flush();
+  for (const m of henv.fmtNotes) if (!warnings.includes(m)) warnings.push(m);
   w.obj(pagesId, `<< /Type /Pages /Kids [${kids.map(k => k + ' 0 R').join(' ')}] /Count ${kids.length} >>`);
   w.obj(catalogId, `<< /Type /Catalog /Pages ${pagesId} 0 R >>`);
   const d = new Date(), z = n => String(n).padStart(2, '0');

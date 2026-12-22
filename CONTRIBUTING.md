@@ -133,3 +133,6 @@ merged). A name added without a contribution will be removed.
 - Bump the version label (`vNN`) on every push. When you change a shared module that other
   scripts import by URL, add a `?v=NN` suffix to the import so browsers do not keep the old file.
 - Do not commit secrets, tokens or generated test data.
+
+## Native apps
+The portable Windows/Linux apps are one C file in `native_glue/` (see its README); prebuilt files are in `bin/`. They open the hosted site or a local folder and need no rebuild when the web changes. `make help` lists the build targets; outputs go to `native_glue/build/` (ignored).

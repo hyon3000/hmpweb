@@ -147,7 +147,7 @@
     let done = false, res;
     try {
       const o = { ...S.opts }; const base = outName.replace(/\.[^.]+$/, '');
-      if (mode === 'pcb2gbr') { await loadScript('hmp-crc32.js?v=222'); await loadScript('hmp-pcb-gerber.js?v=222'); res = await HMPPcbGerber.pcbToGerberZip({ file, signal, progress, out: stream, name: base }); }
+      if (mode === 'pcb2gbr') { await loadScript('hmp-crc32.js?v=222'); await loadScript('hmp-pcb-gerber.js?v=223'); res = await HMPPcbGerber.pcbToGerberZip({ file, signal, progress, out: stream, name: base }); }
       else if (mode === 'gbr2pcb') {
         await Promise.all([loadScript('hmp-gerber-pcb.js')]); const set = (g.hmpGerberGroupOf?.(file) || [file]).slice(0, 128);
         res = await HMPGerberPcb.gerberToPcb({ files: set, signal, progress, out: stream, name: base });

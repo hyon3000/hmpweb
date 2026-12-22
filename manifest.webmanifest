@@ -41,8 +41,7 @@
    ],
    "accept": {
     "image/svg+xml": [
-     ".svg",
-     ".svgz"
+     ".svg"
     ],
     "audio/x-soundfont": [
      ".sf2"
@@ -252,12 +251,6 @@
     "model/iges": [
      ".iges",
      ".igs"
-    ],
-    "model/gltf+json": [
-     ".gltf"
-    ],
-    "model/gltf-binary": [
-     ".glb"
     ],
     "application/octet-stream": [
      ".ai",
