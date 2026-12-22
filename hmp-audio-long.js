@@ -1,3 +1,5 @@
+/* promotion safety: a page that does not list hmp-editor-shortcuts.js yet gets it too */
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpEditorShortcuts)document.write('<script src="hmp-editor-shortcuts.js?v=229"><\/script>');
 /* HMP long-audio editor panel: sound of any length (hours) on disk via hmp-audio-store-worker.js (piece table + OPFS).
  * Opened automatically by the audio editor for big WAV files, or: hmpAudioLong.open(file). Also exports HmpAudioEnv (mouse-drawn volume
  * envelope helper) and HmpAudioMeter (live spectrum meter) which the normal audio editor uses too. */
@@ -53,39 +55,45 @@
   globalThis.HmpAudioMeter = HmpAudioMeter; globalThis.HmpAudioEnv = HmpAudioEnv;
 
   // ---------------------------------------------------------------- panel
+  if (!document.querySelector('link[href^="hmp-editor-ui.css"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'hmp-editor-ui.css?v=231'; document.head.appendChild(l); } // shared tokens/buttons/focus (older pages do not list it)
   const css = document.createElement('style');
-  css.textContent = `#dlg-audio-long{color-scheme:dark;scrollbar-color:#667 #14161a;padding:0;border:1px solid #666;background:#1b1d22;color:#e6e6e6;width:min(1100px,96vw);height:min(92vh,880px);max-width:none}
+  css.textContent = `#dlg-audio-long{padding:0;border:1px solid var(--hmp-edge);background:var(--hmp-bg);width:min(1100px,96vw);height:min(92vh,880px);max-width:none;font:var(--hmp-font)}
 #dlg-audio-long[open]{display:flex;flex-direction:column;position:fixed;inset:32px 0 70px;margin:0;width:100%;height:auto;max-width:none;max-height:none;border-radius:0;border-width:1px 0;z-index:85;overflow:hidden}
-#dlg-audio-long .al-bar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 8px;background:#262a31}
-#dlg-audio-long h2{margin:0 auto 0 0;font-size:16px}
-#dlg-audio-long button,#dlg-audio-long select,#dlg-audio-long input{font:inherit}
-#dlg-audio-long button{padding:3px 9px;background:#3a4150;color:#fff;border:1px solid #556;border-radius:3px;cursor:pointer}
-#dlg-audio-long button:disabled{opacity:.45;cursor:default}
-#dlg-audio-long .al-main{flex:1;min-height:0;overflow:auto;padding:6px 8px;display:flex;flex-direction:column;gap:6px}
-#dlg-audio-long select,#dlg-audio-long input[type=number],#dlg-audio-long input[type=text]{background:#2b303a;color:#eee;border:1px solid #556;border-radius:3px}
+#dlg-audio-long .al-head{display:flex;flex-wrap:wrap;gap:var(--hmp-gap);align-items:center;padding:6px 10px;background:var(--hmp-surface)}
+#dlg-audio-long .al-head-actions{display:flex;gap:var(--hmp-gap);align-items:center;margin-left:auto}
+#dlg-audio-long .al-bar{display:flex;flex-wrap:wrap;gap:var(--hmp-gap);align-items:center;padding:6px 10px;background:var(--hmp-surface)}
+#dlg-audio-long .al-bar.hmp-toolbar{padding:6px 10px}
+#dlg-audio-long h2{margin:0;font-size:16px}
+#dlg-audio-long .al-main{flex:1;min-height:0;overflow:auto;padding:6px 10px;display:flex;flex-direction:column;gap:6px}
 #dlg-audio-long [hidden]{display:none!important}
-#dlg-audio-long canvas{position:static;inset:auto;flex:none;width:100%;display:block;background:#0d0f12;touch-action:none;outline:none}
+#dlg-audio-long canvas{position:static;inset:auto;flex:none;width:100%;display:block;background:var(--hmp-surface-sunken);touch-action:none;outline:none}
+#dlg-audio-long canvas:focus-visible{outline:2px solid var(--hmp-accent);outline-offset:-2px}
 #dlg-audio-long .al-params{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:4px 12px;margin:6px 0}
 #dlg-audio-long .al-params label{display:flex;gap:6px;align-items:center;font-size:13px}
 #dlg-audio-long .al-params input[type=range]{flex:1;min-width:60px}#dlg-audio-long .al-params input[type=number]{width:72px}
-#dlg-audio-long .al-dim{color:#9aa;font-size:12px}#dlg-audio-long .al-status{padding:3px 8px;background:#14161a;font-size:13px;min-height:18px}
-#dlg-audio-long details{background:#22262d;border-radius:4px;padding:4px 8px}#dlg-audio-long summary{cursor:pointer;font-weight:600}
+#dlg-audio-long .al-dim{color:var(--hmp-text-dim);font-size:12px}#dlg-audio-long .al-status{padding:3px 10px;background:var(--hmp-surface-sunken);font-size:13px;min-height:18px}
+#dlg-audio-long details{background:var(--hmp-surface);border:1px solid var(--hmp-edge);border-radius:var(--hmp-radius);padding:4px 10px}#dlg-audio-long summary{cursor:pointer;font-weight:600}
 #dlg-audio-long pre{margin:4px 0;font-size:12px;white-space:pre-wrap}
-#dlg-audio-long .al-fxrow{gap:4px;background:#22262d}#dlg-audio-long .al-fxrow button{padding:2px 7px;font-size:13px}#dlg-audio-long .al-fxrow .al-gap{margin-left:8px}@media (max-width:700px){#dlg-audio-long .al-fxrow{max-height:88px;overflow-y:auto}}
+#dlg-audio-long .al-fxrow{gap:4px;background:var(--hmp-surface)}#dlg-audio-long .al-fxrow button{padding:2px 8px;font-size:13px}#dlg-audio-long .al-fxrow .al-gap{margin-left:8px}@media (max-width:700px){#dlg-audio-long .al-fxrow{max-height:140px;overflow-y:auto}}
 #dlg-audio-long .al-plot{display:flex;flex:none}#dlg-audio-long .al-plot #al-axis{width:46px;flex:none;cursor:ns-resize}#dlg-audio-long .al-plot #al-canvas{flex:1;min-width:0;width:auto}
-#dlg-audio-long .al-pop{background:#1f232a;padding:2px 8px;border-bottom:1px solid #3a4150;max-height:40%;overflow:auto;flex:none}#dlg-audio-long .al-pop b{margin-right:auto}`;
+#dlg-audio-long .al-pop{background:var(--hmp-surface-2);padding:2px 10px;border-bottom:1px solid var(--hmp-edge);max-height:40%;overflow:auto;flex:none}#dlg-audio-long .al-pop b{margin-right:auto}
+@media (max-width:600px){#dlg-audio-long .al-head{flex-wrap:wrap}#dlg-audio-long .al-head-actions{display:contents}#dlg-audio-long h2{order:1}#dlg-audio-long #al-close{order:2;margin-left:auto}#dlg-audio-long #al-save{order:3;flex:1 1 40%}}`;
   document.head.appendChild(css);
-  const dlg = document.createElement('dialog'); dlg.id = 'dlg-audio-long'; dlg.setAttribute('aria-labelledby', 'al-title');
-  dlg.innerHTML = `<div class="al-bar"><h2 id="al-title">Long audio editor</h2><button id="al-open" title="Open a sound or video file of any length">Open audio file…</button><input id="al-file" type="file" accept="audio/*,video/*,.wav,.flac,.ogg,.opus,.mp3,.m4a,.aac,.wma,.aif,.aiff,.mp4,.mkv,.webm,.mov" hidden>
-<button id="al-undo" disabled title="Undo the last change (Ctrl+Z)">Undo</button><button id="al-redo" disabled title="Redo (Ctrl+Y)">Redo</button><button id="al-save" disabled>Save…</button><button id="al-close" title="Close the long audio editor (Esc)">Close</button></div>
-<div class="al-bar"><button id="al-play" disabled>Play</button><button id="al-stop" disabled>Stop</button><button id="al-cut" disabled>Cut</button><button id="al-copy" disabled>Copy</button><button id="al-paste" disabled>Paste</button><button id="al-del" disabled>Delete</button><button id="al-crop" disabled title="Throw away everything except the selection">Keep only selection</button><button id="al-sil" disabled title="Replace the selection with silence (the length stays the same)">Make silent</button>
-<label class="al-dim">Add silence (s) <input id="al-silen" type="number" min="0.01" max="3600" step="0.1" value="1" style="width:60px"></label><button id="al-inssil" disabled>Insert silence</button><button id="al-all" disabled>Select all</button>
-<button id="al-zin">Zoom in</button><button id="al-zout">Zoom out</button><button id="al-zfit">Show all</button><button id="al-zsel">Zoom to selection</button><span class="al-dim" id="al-pos"></span></div>
+  const dlg = document.createElement('dialog'); dlg.id = 'dlg-audio-long'; dlg.className = 'hmp-editor'; dlg.setAttribute('aria-labelledby', 'al-title');
+  dlg.innerHTML = `<div class="al-head"><h2 id="al-title">Long audio editor</h2><div class="al-head-actions"><button id="al-save" class="hmp-btn-primary" disabled title="Save the sound. File type, quality and bit depth are under Save options, further down.">Save…</button><button id="al-close" class="hmp-btn-ghost" title="Close the long audio editor (Esc)">Close</button></div></div>
+<div class="al-bar hmp-toolbar" role="toolbar" aria-label="Playback and editing">
+<div class="hmp-group"><button id="al-open" title="Open a sound or video file of any length">Open audio file…</button><input id="al-file" type="file" accept="audio/*,video/*,.wav,.flac,.ogg,.opus,.mp3,.m4a,.aac,.wma,.aif,.aiff,.mp4,.mkv,.webm,.mov" hidden>
+<button id="al-undo" disabled title="Undo the last change (Ctrl+Z)">Undo</button><button id="al-redo" disabled title="Redo (Ctrl+Y)">Redo</button></div>
+<div class="hmp-group"><button id="al-play" disabled title="Play the selection, or from the cursor to the end (Space)">Play</button><button id="al-stop" disabled title="Stop playing">Stop</button></div>
+<div class="hmp-group"><button id="al-cut" disabled title="Cut the selection (Ctrl+X)">Cut</button><button id="al-copy" disabled title="Copy the selection (Ctrl+C)">Copy</button><button id="al-paste" disabled title="Paste at the cursor, or over the selection (Ctrl+V)">Paste</button><button id="al-del" disabled title="Delete the selection (Delete key)">Delete</button><button id="al-dup" disabled title="Repeat the selected part right after itself (Ctrl+D)">Duplicate</button></div>
+<div class="hmp-group"><button id="al-all" disabled title="Select the whole sound (Ctrl+A)">Select all</button><button id="al-crop" disabled title="Throw away everything except the selection">Keep only selection</button></div>
+<div class="hmp-group"><button id="al-sil" disabled title="Replace the selection with silence (the length stays the same)">Make silent</button><label class="al-dim">Add silence (s) <input id="al-silen" type="number" min="0.01" max="3600" step="0.1" value="1" style="width:72px"></label><button id="al-inssil" disabled title="Insert the chosen length of silence at the cursor">Insert silence</button></div></div>
+<div class="al-bar hmp-toolbar" role="toolbar" aria-label="View"><div class="hmp-group"><button id="al-zin" title="Zoom in (+ key, or the mouse wheel)">Zoom in</button><button id="al-zout" title="Zoom out (- key, or the mouse wheel)">Zoom out</button><button id="al-zfit" title="Fit the whole sound in the window">Show all</button><button id="al-zsel" title="Zoom to the selected part">Zoom to selection</button></div><span class="al-dim" id="al-pos"></span></div>
 <div class="al-bar al-fxrow" id="al-fxrow" role="toolbar" aria-label="Effects" title="Effects are processed in pieces, so any length works. Each one applies to the selection, or to the whole sound if nothing is selected."><span class="al-dim" id="al-fxcap">Effects:</span><button id="al-fx-cancel" hidden>Cancel</button><progress id="al-prog" max="1" value="0" hidden></progress></div>
 <div class="al-pop" id="al-fxpop" hidden><div class="al-bar" style="background:none;padding:2px 0"><b id="al-fxpop-title"></b><button id="al-fx-apply" disabled>Apply to selection (or all)</button><button id="al-fx-learn" hidden disabled>Learn noise from selection</button><button id="al-fxpop-close" type="button">Close</button></div><p class="al-dim" id="al-fx-desc"></p><div class="al-params" id="al-params"></div></div>
 <div class="al-main"><div class="al-plot"><canvas id="al-axis" width="46" height="300" aria-label="Amplitude scale from -1 to 1. Wheel zooms the height, drag moves it, double-click resets."></canvas><canvas id="al-canvas" tabindex="0" height="300" aria-label="Waveform of the long sound. Drag to select. Arrow keys move, plus and minus zoom."></canvas></div>
-<input id="al-scroll" type="range" min="0" max="1000" value="0" style="width:calc(100% - 46px);margin:0 0 0 46px" aria-label="Scroll position"><p class="al-dim" id="al-hint" style="margin:0 0 0 46px">Wheel: zoom (time and height) - wheel on the left scale: height only - wheel on the time ruler: time only - Shift+wheel: scroll sideways - double-click the scale to reset.</p><div class="al-bar" style="background:none;padding:0"><span class="al-dim">Live spectrum while playing:</span><canvas id="al-meter" width="480" height="40" style="width:480px;height:40px"></canvas></div>
-<details><summary>Analyze (levels and loudness)</summary><div class="al-bar" style="background:none"><button id="al-an-run" disabled>Analyze selection (or all)</button></div><pre id="al-an-out">Not measured yet.</pre></details>
+<input id="al-scroll" type="range" min="0" max="1000" value="0" style="width:calc(100% - 46px);margin:0 0 0 46px" aria-label="Scroll position"><p class="hmp-hint" id="al-hint" style="margin:0 0 0 46px">Wheel: zoom (time and height) - wheel on the left scale: height only - wheel on the time ruler: time only - Shift+wheel: scroll sideways - double-click the scale to reset.</p><div class="al-bar" style="background:none;padding:0"><span class="al-dim">Live spectrum while playing:</span><canvas id="al-meter" class="hmp-graph" width="480" height="40" style="width:480px;height:40px"></canvas></div>
+<details><summary>Analyze (levels and loudness)</summary><div class="al-bar" style="background:none"><button id="al-an-run" disabled>Analyze selection (or all)</button></div><pre id="al-an-out" class="hmp-graph" style="padding:6px">Not measured yet.</pre></details>
 <details><summary>Markers, regions, loop and splitting</summary><div class="al-bar" style="background:none"><button id="al-mk-add" disabled>Add marker at cursor</button><button id="al-rg-add" disabled>Region from selection</button><button id="al-lp-set" disabled>Loop from selection</button><button id="al-mk-clear" disabled title="Remove all markers, regions and the loop">Remove all markers and regions</button></div>
 <div class="al-bar" style="background:none"><label class="al-dim">Quiet below (dB) <input id="al-sp-thr" type="number" value="-50" min="-90" max="-10" style="width:60px"></label><label class="al-dim">for at least (ms) <input id="al-sp-min" type="number" value="1000" min="50" max="20000" style="width:70px"></label><button id="al-sp-mark" disabled>Mark silences</button><button id="al-sp-trunc" disabled>Shorten silences</button><button id="al-sp-split" disabled>Split into separate files…</button></div><p class="al-dim" id="al-mk-list">No markers.</p></details>
 <details><summary>Save options</summary><div class="al-params"><label>File type <select id="al-fmt"><option value="wav">WAV (any length; over 4 GB it is saved as RF64)</option><option value="flac">FLAC (lossless, smaller)</option><option value="mp3">MP3</option><option value="opus">Opus</option><option value="ogg">OGG Vorbis</option></select></label><label>Quality <select id="al-q"></select></label><label>Bit depth <select id="al-bits"><option value="16">16-bit</option><option value="24">24-bit</option><option value="32">32-bit float</option><option value="8">8-bit</option></select></label><label>Dither <select id="al-dither"><option value="">None</option><option value="tpdf" selected>Standard (TPDF)</option><option value="shaped">Noise-shaped (quieter in the mid range)</option></select></label></div></details></div>
@@ -175,7 +183,7 @@
   function syncButtons() {
     const has = S.frames > 0, sel = has && hasSel(), busy = S.busy;
     for (const id of ['al-play', 'al-all', 'al-inssil', 'al-save', 'al-an-run', 'al-mk-add', 'al-fx-apply', 'al-fx-learn', 'al-sp-mark', 'al-sp-trunc', 'al-sp-split']) $(id).disabled = !has || busy;
-    for (const id of ['al-cut', 'al-copy', 'al-del', 'al-crop', 'al-sil', 'al-rg-add', 'al-lp-set']) $(id).disabled = !sel || busy;
+    for (const id of ['al-cut', 'al-copy', 'al-del', 'al-dup', 'al-crop', 'al-sil', 'al-rg-add', 'al-lp-set']) $(id).disabled = !sel || busy;
     $('al-paste').disabled = !has || !S.clipFrames || busy; $('al-undo').disabled = !S.canUndo || busy; $('al-redo').disabled = !S.canRedo || busy; $('al-stop').disabled = !S.play;
     $('al-fx-cancel').hidden = !busy; $('al-prog').hidden = !busy; $('al-fxrow').querySelectorAll('button[data-fx]').forEach(x => { x.disabled = !has || busy; }); $('al-mk-clear').disabled = !(S.markers.length + S.regions.length) && !S.loop; $('al-open').disabled = busy; exprPanel?.sync();
     $('al-mk-list').textContent = (S.markers.length ? S.markers.length + ' marker(s). ' : '') + (S.regions.length ? S.regions.length + ' region(s). ' : '') + (S.loop ? 'Loop ' + fmtT(S.loop.start / S.sr) + ' – ' + fmtT(S.loop.end / S.sr) + '.' : '') || 'No markers.';
@@ -269,6 +277,7 @@
   const doPaste = async () => { const a = hasSel() ? S.sel[0] : S.cursor, b = hasSel() ? S.sel[1] : S.cursor; if (await edit('paste', { a, b }, 'Pasting')) { S.sel = [a, a + S.clipFrames]; draw(); say('Pasted. Undo is available.'); } };
   const doSilence = async () => { if (hasSel()) { const [a, b] = S.sel; if (await edit('silence', { a, b }, 'Silencing')) { S.sel = [a, b]; draw(); } } };
   const doInsSil = async () => { const n = Math.round(Math.max(0.01, Math.min(3600, +$('al-silen').value || 1)) * S.sr), a = hasSel() ? S.sel[0] : S.cursor; if (await edit('insertSilence', { a, b: a, n }, 'Inserting')) { S.sel = [a, a + n]; draw(); } };
+  const doDup = async () => { if (!hasSel()) return; const [a, b] = S.sel; if (await edit('duplicate', { a, b }, 'Duplicating')) { S.sel = [b, b + (b - a)]; draw(); say('Duplicated. Undo is available.'); } };
   const doCrop = async () => { if (hasSel()) { const [a, b] = S.sel; if (await edit('crop', { a, b }, 'Cropping')) { S.spp = fitSpp(); view(); } } };
   async function undoRedo(redo) { if (S.busy) return; if (!redo && OL?.canUndoMark()) { void OL.undoMark(); return; } const r = await busyRun(redo ? 'Redoing' : 'Undoing', () => call({ type: redo ? 'redo' : 'undo' })); if (r) { const cur = snap(); if (redo) { const nx = S.hist.r.pop(); S.hist.u.push(cur); if (nx) restoreSnap(nx); } else { const pv = S.hist.u.pop(); S.hist.r.push(cur); if (pv) restoreSnap(pv); } applyResult({ ...r, edit: null }); say(redo ? 'Redone.' : 'Undone.'); } }
 
@@ -393,17 +402,49 @@
     ax.addEventListener('pointermove', e => { if (!dr) return; const L = dr.az[1] - dr.az[0], d = (e.clientY - dr.y) / ((300 - 18) / S.nch) * L; let a = dr.az[0] + d, b = a + L; if (a < 0) { a = 0; b = L; } if (b > 1) { b = 1; a = 1 - L; } S.az = [a, b]; draw(); });
     ax.addEventListener('pointerup', () => { dr = null; }); }
   $('al-scroll').oninput = e => { S.start = Math.max(0, S.frames - W() * S.spp) * e.target.value / 1000; view(); };
-  cv.addEventListener('keydown', e => {
-    if (!S.frames) return; const k = e.key, ctrl = e.ctrlKey || e.metaKey; let used = true;
-    if (ctrl && k.toLowerCase() === 'z') void undoRedo(e.shiftKey); else if (ctrl && k.toLowerCase() === 'y') void undoRedo(true); else if (ctrl && k.toLowerCase() === 'x') void doCut(); else if (ctrl && k.toLowerCase() === 'c') void doCopy(); else if (ctrl && k.toLowerCase() === 'v') void doPaste(); else if (ctrl && k.toLowerCase() === 'a') { S.sel = [0, S.frames]; syncButtons(); draw(); }
+  const NUDGE_S = 0.01; // Alt+Left / Alt+Right move the selection (or the cursor) by 10 ms
+  const nudge = dir => { const d = Math.max(1, Math.round(S.sr * NUDGE_S)) * dir, n = S.frames; if (hasSel()) { const w = S.sel[1] - S.sel[0], a = Math.max(0, Math.min(n - w, S.sel[0] + d)); S.sel = [a, a + w]; S.cursor = a; } else S.cursor = Math.max(0, Math.min(n, S.cursor + d)); if (S.cursor < S.start || S.cursor > S.start + W() * S.spp) S.start = Math.max(0, S.cursor - W() * S.spp / 2); view(); syncButtons(); };
+  const addMarker = () => { if (S.frames) void markerStep(() => S.markers.push({ pos: S.cursor, label: 'Marker ' + (S.markers.length + 1) })); };
+  // One key table for the waveform and for the rest of the editor (see the dialog handler below). Returns true when it used the key.
+  function editorKey(e) {
+    if (!S.frames) return false; const k = e.key, kl = k.toLowerCase(), ctrl = e.ctrlKey || e.metaKey; let used = true;
+    if (ctrl && kl === 'z') void undoRedo(e.shiftKey); else if (ctrl && kl === 'y') void undoRedo(true);
+    else if (ctrl && kl === 's') { if (!$('al-save').disabled) void save(); }
+    else if (ctrl && kl === 'd') void doDup();
+    else if (ctrl && kl === 'x') void doCut(); else if (ctrl && kl === 'c') void doCopy(); else if (ctrl && kl === 'v') void doPaste(); else if (ctrl && kl === 'a') { S.sel = [0, S.frames]; syncButtons(); draw(); }
+    else if (e.altKey && !ctrl && (k === 'ArrowLeft' || k === 'ArrowRight')) nudge(k === 'ArrowLeft' ? -1 : 1);
+    else if (e.altKey || (ctrl && !/^Arrow/.test(k))) used = false;
     else if (k === 'Delete' || k === 'Backspace') void doDelete(); else if (k === ' ') void play(); else if (k === '+' || k === '=') zoomAt(0.5); else if (k === '-') zoomAt(2);
-    else if (k === 'ArrowLeft' || k === 'ArrowRight') { const step = Math.max(1, Math.round(S.spp * 10)) * (k === 'ArrowLeft' ? -1 : 1), np = Math.max(0, Math.min(S.frames, S.cursor + step)); if (e.shiftKey) { const anchor = hasSel() ? (S.cursor === S.sel[0] ? S.sel[1] : S.sel[0]) : S.cursor; S.sel = [Math.min(anchor, np), Math.max(anchor, np)]; S.cursor = np; } else { S.sel = [0, 0]; S.cursor = np; } if (S.cursor < S.start || S.cursor > S.start + W() * S.spp) S.start = Math.max(0, S.cursor - W() * S.spp / 2); view(); syncButtons(); }
+    else if (k === 'm' || k === 'M') addMarker();
+    else if (k === 'Home') { S.cursor = 0; S.sel = [0, 0]; S.start = 0; view(); syncButtons(); } else if (k === 'End') { S.cursor = S.frames; S.sel = [0, 0]; S.start = Math.max(0, S.frames - W() * S.spp); view(); syncButtons(); }
+    else if (k === 'ArrowLeft' || k === 'ArrowRight') { const step = Math.max(1, Math.round(S.spp * (ctrl ? 100 : 10))) * (k === 'ArrowLeft' ? -1 : 1), np = Math.max(0, Math.min(S.frames, S.cursor + step)); if (e.shiftKey) { const anchor = hasSel() ? (S.cursor === S.sel[0] ? S.sel[1] : S.sel[0]) : S.cursor; S.sel = [Math.min(anchor, np), Math.max(anchor, np)]; S.cursor = np; if (S.sel[0] === S.sel[1]) S.sel = [0, 0]; } else { S.sel = [0, 0]; S.cursor = np; } if (S.cursor < S.start || S.cursor > S.start + W() * S.spp) S.start = Math.max(0, S.cursor - W() * S.spp / 2); view(); syncButtons(); }
     else used = false;
-    if (used) { e.preventDefault(); e.stopPropagation(); }
+    return used;
+  }
+  cv.addEventListener('keydown', e => { if (editorKey(e)) { e.preventDefault(); e.stopPropagation(); } });
+  // The same keys work anywhere in the editor, except while typing in a field. A focused button / link / slider keeps its own Space, Enter and arrows.
+  dlg.addEventListener('keydown', e => {
+    if (e.defaultPrevented || e.isComposing || !S.frames || e.target === cv || (globalThis.HmpEditorShortcuts ? HmpEditorShortcuts.typing(e) : /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable)) return;
+    const t = e.target, ctrl = e.ctrlKey || e.metaKey, kl = e.key.toLowerCase(), own = t.closest?.('button,summary,a,input,select,svg,.cv-box,.eq-param,#al-axis,#al-scroll');
+    if (ctrl) { if (!['z', 'y', 's', 'd', 'x', 'c', 'v', 'a'].includes(kl)) return; if (['x', 'c', 'a'].includes(kl) && (t.closest?.('.eq-param,.cv-box') || String(getSelection()).length)) return; if (kl === 'v' && t.closest?.('.eq-param,.cv-box')) return; }
+    else if (e.altKey) { if (!/^Arrow(Left|Right)$/.test(e.key) || own) return; }
+    else if (own || !['Delete', 'Backspace', ' ', '+', '=', '-', 'Home', 'End'].includes(e.key)) return;
+    if (editorKey(e)) e.preventDefault();
   });
+  const initKeys = () => { const ES = globalThis.HmpEditorShortcuts; // shortcut sheet (shared component hmp-editor-shortcuts.js): only keys this editor really has
+    if (ES) {
+      const keys = ES.attach({ dialog: dlg, title: 'Long audio editor', groups: [
+        { name: 'Playback and view', items: [['Space', 'Play or pause'], ['Home / End', 'Go to the start / end'], ['+ / -', 'Zoom in / out'], ['M', 'Add a marker at the cursor']] },
+        { name: 'Edit', items: [['Ctrl+Z', 'Undo'], ['Ctrl+Shift+Z / Ctrl+Y', 'Redo'], ['Ctrl+X / Ctrl+C / Ctrl+V', 'Cut, copy, paste'], ['Delete / Backspace', 'Delete the selection'], ['Ctrl+D', 'Duplicate the selection'], ['Ctrl+A', 'Select all'], ['Ctrl+S', 'Save']] },
+        { name: 'Move and select', items: [['Left / Right', 'Move the cursor'], ['Shift+Left / Right', 'Extend the selection'], ['Ctrl+Left / Right', 'Move 10 times farther'], ['Alt+Left / Right', 'Nudge the selection by 10 ms']] },
+        { name: 'Help', items: [['?', 'Show this list'], ['Esc', 'Close the editor']] }] });
+      keys.button($('al-pos').parentNode);
+      for (const [id, k] of [['al-play', 'Space'], ['al-save', 'Ctrl+S'], ['al-dup', 'Ctrl+D'], ['al-all', 'Ctrl+A'], ['al-zin', '+'], ['al-zout', '-'], ['al-undo', 'Ctrl+Z'], ['al-redo', 'Ctrl+Y']]) ES.tip($(id), k);
+    } };
+  if (globalThis.HmpEditorShortcuts) initKeys(); else document.addEventListener('DOMContentLoaded', initKeys, { once: true }); // pages that list the script later get it from the fallback line at the top of this file
   $('al-open').onclick = () => $('al-file').click(); $('al-file').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) void openFile(f); };
   $('al-undo').onclick = () => undoRedo(false); $('al-redo').onclick = () => undoRedo(true); $('al-play').onclick = () => void play(); $('al-stop').onclick = stopPlay;
-  $('al-cut').onclick = doCut; $('al-copy').onclick = doCopy; $('al-paste').onclick = doPaste; $('al-del').onclick = doDelete; $('al-crop').onclick = doCrop; $('al-sil').onclick = doSilence; $('al-inssil').onclick = doInsSil;
+  $('al-cut').onclick = doCut; $('al-copy').onclick = doCopy; $('al-paste').onclick = doPaste; $('al-del').onclick = doDelete; $('al-dup').onclick = doDup; $('al-crop').onclick = doCrop; $('al-sil').onclick = doSilence; $('al-inssil').onclick = doInsSil;
   $('al-all').onclick = () => { S.sel = [0, S.frames]; syncButtons(); draw(); }; $('al-zin').onclick = () => zoomAt(0.5); $('al-zout').onclick = () => zoomAt(2); $('al-zfit').onclick = () => { S.spp = fitSpp(); S.start = 0; view(); };
   $('al-zsel').onclick = () => { if (hasSel()) { S.spp = Math.max(minSpp, (S.sel[1] - S.sel[0]) / W()); S.start = S.sel[0]; view(); } };
   const closePop = () => { $('al-fxpop').hidden = true; if (curId === 'envelope') showFx('amplify'); };
