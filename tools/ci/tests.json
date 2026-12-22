@@ -14,6 +14,10 @@
    "kind": "node"
   },
   {
+   "file": "test-app-modules.cjs",
+   "kind": "node"
+  },
+  {
    "file": "test-worker-files.cjs",
    "kind": "node"
   },
