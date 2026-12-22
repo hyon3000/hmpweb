@@ -14,9 +14,11 @@ Several people or agents can change HMP Web at the same time if they follow thes
 - New features go into new files where possible, with a single small hook in the shared file.
 
 ## 3. Cache-busting versions
-- Until versions are generated automatically, a task bumps `?v=` only for files it changed and does not renumber others.
-- At integration the release gate makes every path's `?v` consistent (`node test-module-query.cjs`).
-- Planned: `?v` values become content hashes written by a script at release time, so tasks never choose numbers.
+- Never edit a `?v=` value by hand and never renumber one. A task changes code and leaves every `?v=` as it is (a new module reference may be written without `?v=`, or with any placeholder).
+- `?v=` values are content hashes (they also cover the files a module imports, so a changed leaf changes all its ancestors). They are written once, at release time, by `node tools/version-assets.mjs --write` (add `--add-missing` to also version module references that have none). `--dry-run` prints the plan.
+- `node tools/version-assets.mjs --check` (CI, advisory until the first release run) fails on a stale, mixed or missing value; it is a superset of `node test-module-query.cjs`.
+- Because no task chooses numbers, two branches never conflict on them. If a merge conflict touches only `?v=` values, take either side: the release run rewrites them.
+- Runtime-built URLs (a base variable plus `'?v=' + V`) are invisible to the tool; keep them out of new code or list them in the release notes.
 
 ## 4. Integration order
 1. Merge one branch into `main` (in the main checkout).
@@ -26,4 +28,4 @@ Several people or agents can change HMP Web at the same time if they follow thes
 
 ## 5. Planned structure changes
 - Split `index_dev.html`: move worker sources and large features into their own files, so most tasks never touch it.
-- Content-hash `?v` (see 3).
+- Content-hash `?v` (see 3): the tool exists; the first `--write` happens at a release.

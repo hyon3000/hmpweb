@@ -130,8 +130,9 @@ merged). A name added without a contribution will be removed.
   push, and load the page to confirm it reaches Ready with no console errors.
 - Develop in `index_dev.html` and the shared modules. `index.html` is the public page and is
   updated only when a release is deployed.
-- Bump the version label (`vNN`) on every push. When you change a shared module that other
-  scripts import by URL, add a `?v=NN` suffix to the import so browsers do not keep the old file.
+- Bump the version label (`vNN`) on every push. Cache-busting `?v=` suffixes on module, worker and
+  stylesheet URLs are content hashes: do not edit them by hand. Run `node tools/version-assets.mjs --write`
+  at release time (`--check` verifies; see docs/parallel-work.md section 3).
 - Do not commit secrets, tokens or generated test data.
 
 ## Native apps

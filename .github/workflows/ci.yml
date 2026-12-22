@@ -27,6 +27,12 @@ jobs:
         run: node tools/ci/run-tests.mjs check
       - name: Node tests
         run: node tools/ci/run-tests.mjs node
+      # Cache-busting ?v= values must equal the content hashes. They are rewritten once at release time
+      # (node tools/version-assets.mjs --write), so until the first release with the tool this step reports
+      # stale values: it is advisory (continue-on-error). Remove continue-on-error after that first --write.
+      - name: ?v values match file contents (advisory)
+        continue-on-error: true
+        run: node tools/version-assets.mjs --check
 
   # 2. Browsers: the selenium tests in Firefox (job browsers), the Playwright smoke suite in Chromium, Firefox and WebKit (browsers-playwright)
   browsers:
