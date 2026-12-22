@@ -1,6 +1,6 @@
 // Worker entry for svg-paged.mjs: indexes a large SVG off the main thread and returns typed arrays.
 // While indexing it posts progress and a small density overview (so the viewer can paint at once).
-import { indexSvgFile, transferList } from './svg-paged.mjs?v=222';
+import { indexSvgFile, transferList } from './svg-paged.mjs?v=f6a65419';
 
 self.onmessage = async (ev) => {
   try {

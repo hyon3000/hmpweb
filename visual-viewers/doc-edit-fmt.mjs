@@ -9,8 +9,8 @@
 //   baseSpans(xml, cfg, para, extra) -> SPANS describing the formatting the paragraph already has (for the toolbar state).
 //       extra: hwpx { header }, odf { styles: text of styles.xml } (optional, for named styles).
 //   fonts(cfg, xmls, extra) -> [font names used]
-import { FORMATS, scan, applyEdits, TOKEN, decode, encode } from './doc-edit-xml.mjs?v=223';
-import { cleanSpans, segments, sameDelta, ptToHalf, ptToHundredth, hex6, normColor } from './rebuild/common/charfmt.mjs?v=222';
+import { FORMATS, scan, applyEdits, TOKEN, decode, encode } from './doc-edit-xml.mjs?v=e7348e1b';
+import { cleanSpans, segments, sameDelta, ptToHalf, ptToHundredth, hex6, normColor } from './rebuild/common/charfmt.mjs?v=a7f94eec';
 
 const esc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const q = s => encode(s).replace(/"/g, '&quot;');

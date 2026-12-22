@@ -9,10 +9,10 @@
 //    (record header 8, rgbUid1 16, rgbUid2 16 when recInstance is odd, metafile header 34 or the 1-byte tag, then the data).
 // Like legacy.mjs the streams are decrypted in memory and written back in place (same sizes); the encrypted marks are cleared so the normal viewers read an
 // ordinary file. The key derivation and the password verifier are the ones of legacy.mjs (one implementation). The password is only used to derive keys.
-import { openCfb } from '../office-region/cfb-range.mjs?v=227';
-import { RC4 } from './crypto.mjs?v=1';
-import { PwError } from './ooxml.mjs?v=1';
-import { parseEnc, readStream, applyEdits } from './legacy.mjs?v=2';
+import { openCfb } from '../office-region/cfb-range.mjs?v=2bd701e9';
+import { RC4 } from './crypto.mjs?v=ea39d5cf';
+import { PwError } from './ooxml.mjs?v=f809c7c1';
+import { parseEnc, readStream, applyEdits } from './legacy.mjs?v=07db1250';
 const u16 = (b, p) => b[p] | (b[p + 1] << 8), u32 = (b, p) => (b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24)) >>> 0;
 const LIMIT = 1 << 30, ENC_TOKEN = 0xf3d1c4df, PLAIN_TOKEN = 0xe391c05f, REC_USER_EDIT = 0x0ff5, REC_PERSIST_DIR = 0x1772, REC_CRYPT = 0x2f14;
 const bad = () => new PwError('corrupt');

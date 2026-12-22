@@ -1,7 +1,7 @@
 // Isolated rHWP window worker. Never hand the original large HWPX to the WASM constructor.
-import {buildHwpxWindow} from './hwpx-window-package.mjs?v=222';
+import {buildHwpxWindow} from './hwpx-window-package.mjs?v=7562671b';
 import {installRhwpWorkerCanvas} from './rhwp-worker-canvas.mjs';
-import {loadRhwp} from './rhwp-loader.mjs?v=222';
+import {loadRhwp} from './rhwp-loader.mjs?v=301077a1';
 const HEAP_PAGES=2048,SVG_LIMIT=40*1048576;
 let doc=null,runtime=null,busy=false,broken=false;
 async function boot(){

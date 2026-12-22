@@ -1,7 +1,7 @@
 // MusicXML for user control objects (best effort): tempo, time, key (also custom keys), bar lines and repeats, navigation marks.
 // Pitch bends and volta brackets have no MusicXML form here and are skipped (a comment is written for bends). MIT.
-import { xmlAccidental } from './score-accidentals.mjs?v=221';
-import { TPQ, WHOLE } from './score-model.mjs?v=221';
+import { xmlAccidental } from './score-accidentals.mjs?v=d8381332';
+import { TPQ, WHOLE } from './score-model.mjs?v=ea6c3712';
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const UNIT = { 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th' };
 const STEPS = 'CDEFGAB', ORDER_S = [3, 0, 4, 1, 5, 2, 6], ORDER_F = [6, 2, 5, 1, 4, 0, 3];

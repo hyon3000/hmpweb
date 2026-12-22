@@ -3,8 +3,8 @@
 // history, cursor and encoding; a tab of a huge file holds only its own 400-line window). It drives the text editor of doc-edit.mjs (the typing surface
 // laid over the viewer) through its `nav` object; the logic lives in notepad-core.mjs (find / replace / position / line endings) and
 // code/encoding.mjs (encodings). Loaded only when a text or code file is opened; nothing here grows with the file.
-import * as C from './notepad-core.mjs?v=224';
-import { encodingNames, sourceEncodings } from '../code/encoding.mjs?v=223';
+import * as C from './notepad-core.mjs?v=af393c53';
+import { encodingNames, sourceEncodings } from '../code/encoding.mjs?v=43770277';
 
 const KEY = 'hmp.notepad.v1', DRAFTS = 'hmp.notepad.drafts.v1', MAX_DRAFT = 1000000, AUTO_BEGIN = 32 * 1024 * 1024, MODAL = 'dialog[open]:not(#playlist):not(.hmp-offline-banner)';
 const FONTS = ['Consolas', 'Courier New', 'Lucida Console', 'Menlo', 'Monaco', 'DejaVu Sans Mono', 'Liberation Mono', 'Malgun Gothic', 'Segoe UI', 'Arial', 'Verdana', 'Tahoma', 'Times New Roman', 'Georgia', 'monospace', 'sans-serif', 'serif'];
@@ -368,7 +368,7 @@ export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile
   }
   const stepTab = dir => { if (tabs.length > 1) activate(tabs[(tabs.indexOf(active) + dir + tabs.length) % tabs.length]); };
   async function startTab(t, extra = {}) {
-    const m = await import('../doc-edit.mjs?v=224');
+    const m = await import('../doc-edit.mjs?v=bc95e450');
     const de = await m.startEditing({ file: t.file, mode: 'text', kind: 'text', ext: rawExt(t.file.name), container: t.host, status: () => {}, toast: x => say(x, 4000), onChange: () => {}, ...extra });
     if (dead || !tabs.includes(t)) { de.destroy(); return null; }
     t.de = de; if (t === active) session.docEdit = de; return de;
@@ -512,7 +512,7 @@ export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile
   ];
   let keysApi = null;
   const loadKeys = async () => {
-    if (!globalThis.HmpEditorShortcuts) await new Promise(r => { const sc = document.createElement('script'); sc.src = new URL('../../hmp-editor-shortcuts.js?v=229', import.meta.url).href; sc.onload = sc.onerror = r; document.head.append(sc); });
+    if (!globalThis.HmpEditorShortcuts) await new Promise(r => { const sc = document.createElement('script'); sc.src = new URL('../../hmp-editor-shortcuts.js?v=d1f48738', import.meta.url).href; sc.onload = sc.onerror = r; document.head.append(sc); });
     if (!keysApi && !dead && globalThis.HmpEditorShortcuts) keysApi = globalThis.HmpEditorShortcuts.attach({ dialog: stage, title: 'Text editor', groups: KEY_GROUPS });
     return keysApi;
   };

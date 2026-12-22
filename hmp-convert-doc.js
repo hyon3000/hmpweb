@@ -14,9 +14,9 @@
   let modsP = null;
   function mods() {
     modsP ??= Promise.all([
-      import(new URL('visual-viewers/office-region/xlsx-region.mjs?v=222', document.baseURI).href),
-      import(new URL('visual-viewers/office-region/ooxml-parts.mjs?v=222', document.baseURI).href),
-      import(new URL('visual-viewers/office-region/hwpx-package.mjs?v=222', document.baseURI).href),
+      import(new URL('visual-viewers/office-region/xlsx-region.mjs?v=328752b0', document.baseURI).href),
+      import(new URL('visual-viewers/office-region/ooxml-parts.mjs?v=328752b0', document.baseURI).href),
+      import(new URL('visual-viewers/office-region/hwpx-package.mjs?v=b27fa239', document.baseURI).href),
     ]).then(([x, p, h]) => ({ openZip: x.openZip, scanXml: p.scanXml, attr: p.attr, resolvePart: p.resolvePart, openHwpxPackage: h.openHwpxPackage }));
     return modsP;
   }
@@ -322,7 +322,7 @@
   async function convertDoc(file, ext, originalExt, o) {
     const M = await mods();
     if (ext === 'txt' && originalExt === 'rtf') {
-      const { writeRtfText } = await import(new URL('visual-viewers/rtf/rtf-text.mjs?v=222', document.baseURI).href);
+      const { writeRtfText } = await import(new URL('visual-viewers/rtf/rtf-text.mjs?v=80a6b5c2', document.baseURI).href);
       const rtfSink = sinkFor(o.out);
       await writeRtfText(file, async s => { rtfSink.add(s); await rtfSink.drain(); }, o.signal);
       return { notes: [] };

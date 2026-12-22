@@ -1,7 +1,7 @@
 // Keyboard layer of the score editor panel: every operation needed to copy a MIDI score has a key, no mouse needed. MIT.
 // handle(e) is called first by the score view's key handler and returns true when it used the key. globalKey(e) is for keys that must also work
 // when the focus is on a toolbar button or when no score is open yet.
-import { addStaffAt, deleteStaffAt } from './score-staves.mjs?v=221';
+import { addStaffAt, deleteStaffAt } from './score-staves.mjs?v=587e1d00';
 
 const TUPLET = { 2: [2, 3], 3: [3, 2], 4: [4, 3], 5: [5, 4], 6: [6, 4], 7: [7, 4] };
 const TUPLET_NAME = { 2: 'duplet', 3: 'triplet', 4: 'quadruplet', 5: 'quintuplet', 6: 'sextuplet', 7: 'septuplet' };

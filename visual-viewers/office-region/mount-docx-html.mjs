@@ -1,7 +1,7 @@
 // Word (.docx) page view: real formatting, tables, pictures, equations and page breaks (word-rich-region.mjs draws one page at a
 // time in a worker). Only a few pages are kept in the DOM; far pages are replaced by an empty box of the same height, so memory
 // does not grow with the document. Rejects if the first page cannot be drawn: the caller then falls back (text only).
-import {removePrefixSession} from './zip-prefix-cache.mjs?v=221';
+import {removePrefixSession} from './zip-prefix-cache.mjs?v=6db3cd95';
 const LIVE=5,AHEAD=1400;
 export async function mountDocxPages(file,container,{signal}={}){
  signal?.throwIfAborted();
@@ -12,7 +12,7 @@ export async function mountDocxPages(file,container,{signal}={}){
  Object.assign(column.style,{display:'flex',flexDirection:'column',alignItems:'center',padding:'10px 0'});
  const sheet=document.createElement('style');sheet.textContent='.hmp-dxp{background:#fff;width:794px;height:480px;flex:none;box-sizing:border-box;margin-top:10px;color:#111;overflow:hidden}.hmp-dxs{margin-top:0}';
  holder.append(column);root.append(sheet,holder);container.append(root);
- const session=crypto.randomUUID?.()??null,worker=new Worker(new URL('./word-rich-worker.mjs?v=222',import.meta.url),{type:'module'});
+ const session=crypto.randomUUID?.()??null,worker=new Worker(new URL('./word-rich-worker.mjs?v=0eb1eace',import.meta.url),{type:'module'});
  let closed=false,serial=0,busy=false,frame=0,done=false;const pages=[],pending=new Map();
  worker.onmessage=({data})=>{const p=pending.get(data.id);if(!p)return;pending.delete(data.id);clearTimeout(p.t);data.type==='error'?p.rej(new Error(data.message)):p.res(data)};
  worker.onerror=e=>{for(const p of pending.values()){clearTimeout(p.t);p.rej(new Error(e.message||'worker failed'))}pending.clear()};
@@ -42,7 +42,7 @@ export async function mountDocxPages(file,container,{signal}={}){
    p.urls=[];const map=new Map();
    for(const im of r.images){
     let blob=new Blob([im.bytes],{type:im.mime});
-    if(/x-(emf|wmf)/.test(im.mime)){try{const {renderMetafile}=await import('./emf-render.mjs?v=222');const m=await renderMetafile(new Uint8Array(im.bytes),{maxEdge:2048});blob=await new Promise(ok=>m.canvas.toBlob(ok,'image/png'));m.canvas.width=m.canvas.height=1}catch{blob=null}}
+    if(/x-(emf|wmf)/.test(im.mime)){try{const {renderMetafile}=await import('./emf-render.mjs?v=c4d20225');const m=await renderMetafile(new Uint8Array(im.bytes),{maxEdge:2048});blob=await new Promise(ok=>m.canvas.toBlob(ok,'image/png'));m.canvas.width=m.canvas.height=1}catch{blob=null}}
     if(blob){const u=URL.createObjectURL(blob);p.urls.push(u);map.set(im.part,u)}
    }
    const z=fit(pr.w);

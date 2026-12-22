@@ -1,6 +1,6 @@
 // Model -> brand-new minimal .pptx (PresentationML written from scratch; one blank master + layout + theme).
-import { xmlEsc, xmlText } from '../common/bytes.mjs?v=222';
-import { zipChunks, zipBlob } from '../common/zip-writer.mjs?v=222';
+import { xmlEsc, xmlText } from '../common/bytes.mjs?v=2922f7f6';
+import { zipChunks, zipBlob } from '../common/zip-writer.mjs?v=b46d7dd1';
 
 const HEAD = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const NS = 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';

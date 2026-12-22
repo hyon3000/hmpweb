@@ -7,7 +7,7 @@ let HJOB=null;
 self.onmessage=e=>{const d=e.data;
  if(d.x){try{HJOB=analyzeJob(d.x,d.rate,d.opts||{},+d.pos||0);HJOB.run().catch(err=>postMessage({ok:false,error:String(err&&err.message||err)}));}catch(err){postMessage({ok:false,error:String(err&&err.message||err)});}}
  else if(HJOB&&d.focus!==undefined)HJOB.focus=+d.focus||0;};
-importScripts((self.__hmpBase||'')+'hmp-fft.js?v=221');   // the one FFT (a blob-URL worker sets self.__hmpBase to the page folder)
+importScripts((self.__hmpBase||'')+'hmp-fft.js?v=d5e19c29');   // the one FFT (a blob-URL worker sets self.__hmpBase to the page folder)
 function tables(n){const win=new Float64Array(n);
  for(let i=0;i<n;i++)win[i]=.5-.5*Math.cos(2*Math.PI*i/n);
  return {n,win,re:new Float64Array(n),im:new Float64Array(n),mag:new Float64Array(n/2+1)};}

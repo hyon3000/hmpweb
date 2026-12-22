@@ -1,7 +1,7 @@
 // One live render worker. Exact previously visited viewports may use a bounded OPFS cache.
 import {createRegionCache,viewportKey} from './region-cache.mjs';
-import {removePrefixSession} from './zip-prefix-cache.mjs?v=221';
-export function openRegionSession(file,{sheetPart,sharedPart,kind="xlsx",cache=createRegionCache(),workerFactory=()=>new Worker(new URL('./region-worker.mjs?v=222',import.meta.url),{type:'module'})}={}){
+import {removePrefixSession} from './zip-prefix-cache.mjs?v=6db3cd95';
+export function openRegionSession(file,{sheetPart,sharedPart,kind="xlsx",cache=createRegionCache(),workerFactory=()=>new Worker(new URL('./region-worker.mjs?v=48b52c20',import.meta.url),{type:'module'})}={}){
   let worker=null,seq=0,pending=null,closed=false,busy=false,prefixSession=null;
   function dispose(){
     worker?.terminate();worker=null;busy=false;

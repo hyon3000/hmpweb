@@ -1,7 +1,7 @@
 // Starts the score view worker (score-worker.mjs). If module workers are blocked or fail to start (old browsers, policies), the same
 // worker code runs on the page itself instead, so the score always shows. MIT.
 // host = { mode: 'worker' | 'page', post(msg, transfer), terminate(), claim(), canvasFor(canvasEl) -> { value, transfer } }
-const WORKER_URL = new URL('./score-worker.mjs?v=235', import.meta.url);
+const WORKER_URL = new URL('./score-worker.mjs?v=7e25075b', import.meta.url);
 export const MSG_INPAGE = 'Your browser does not allow background processing here, so the score is drawn on the main page. It still works, but large scores may feel slower.';
 
 let page = null; // the one in-page instance (the worker module keeps global state, so only one view can use it at a time)
@@ -15,7 +15,7 @@ async function pageHost(onmessage) {
     });
     const had = Object.getOwnPropertyDescriptor(real, 'self');
     Object.defineProperty(real, 'self', { value: proxy, configurable: true, writable: true });
-    try { await import('./score-worker.mjs?v=235'); }
+    try { await import('./score-worker.mjs?v=7e25075b'); }
     catch (e) { if (had) Object.defineProperty(real, 'self', had); else delete real.self; throw e; }
     page = own;
   }

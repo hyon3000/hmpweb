@@ -1,8 +1,8 @@
 // HMP executable viewer: Intel OMF object modules and OMF libraries (MIT). Parse only; nothing is run.
 // Layouts follow the public Intel/TIS OMF 1.1 description (records: type, length, data, checksum).
 // Where a detail is recalled rather than checked against the printed spec it is marked "unverified" in the notes.
-import { Src, cstr, hex } from './exe-core.mjs?v=221';
-import { winList, undecorate, implibHandle, buildImplibTab } from './exe-implib.mjs?v=221';
+import { Src, cstr, hex } from './exe-core.mjs?v=eb1f56c6';
+import { winList, undecorate, implibHandle, buildImplibTab } from './exe-implib.mjs?v=7172e319';
 const REC_CAP = 2000000, SYM_CAP = 1000000, LID_MAX = 4 << 20, SEG_BASE = 4294967296;
 const T_NAME = { 0x80: 'THEADR', 0x82: 'LHEADR', 0x88: 'COMENT', 0x8a: 'MODEND', 0x8b: 'MODEND32', 0x8c: 'EXTDEF', 0x8e: 'TYPDEF', 0x90: 'PUBDEF', 0x91: 'PUBDEF32', 0x94: 'LINNUM', 0x95: 'LINNUM32', 0x96: 'LNAMES', 0x98: 'SEGDEF', 0x99: 'SEGDEF32', 0x9a: 'GRPDEF', 0x9c: 'FIXUPP', 0x9d: 'FIXUPP32', 0xa0: 'LEDATA', 0xa1: 'LEDATA32', 0xa2: 'LIDATA', 0xa3: 'LIDATA32', 0xb0: 'COMDEF', 0xb2: 'BAKPAT', 0xb3: 'BAKPAT32', 0xb4: 'LEXTDEF', 0xb5: 'LEXTDEF32', 0xb6: 'LPUBDEF', 0xb7: 'LPUBDEF32', 0xc2: 'COMDAT', 0xc3: 'COMDAT32', 0xc6: 'ALIAS', 0xf0: 'LIBHDR', 0xf1: 'LIBNAM', 0xf2: 'LIBLOC', 0xf3: 'LIBDIC' };
 const RN = t => T_NAME[t] || ('Record 0x' + t.toString(16).padStart(2, '0'));

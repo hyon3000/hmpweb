@@ -1,7 +1,7 @@
 // HMP PDF character formatting helpers (MIT): turns the shared charfmt SPANS of an edited run into drawable pieces, reads the formatting a run
 // already has (baseSpans), lists the fonts of the PDF (fonts) and tells the toolbar which properties fall back to a built-in font (fmtCaps).
 // The drawing itself lives in pdf-hybrid.mjs (original content kept) and pdf-rebuild.mjs (re-typeset pages).
-import { segments, cleanSpans, cleanDelta } from '../common/charfmt.mjs?v=222';
+import { segments, cleanSpans, cleanDelta } from '../common/charfmt.mjs?v=a7f94eec';
 
 export const FMT_NOTES = Object.freeze({
   bold: 'Uses the built-in bold font because this PDF does not include one.',

@@ -1,7 +1,7 @@
 // LaTeX files (.tex .ltx .latex) open as the BUILT document: the source is typeset by the TeX engine module
 // (see tex-worker.mjs) and the PDF is shown in the PDF viewer. If the build cannot run, the source is shown.
 // Also: a friendly page for compiled DVI files.
-import { createProjectBuild, missingFromLog, projectInfo, restoreFolder, chooseFolder, reconnectFolder, clearFolder, refreshFolder } from './tex-project.mjs?v=222';
+import { createProjectBuild, missingFromLog, projectInfo, restoreFolder, chooseFolder, reconnectFolder, clearFolder, refreshFolder } from './tex-project.mjs?v=6e8604e3';
 const AUTO_LIMIT = 5 * 1048576, MAX_COMPILE = 64 * 1048576, TIMEOUT_MS = 300000;
 const ENGINES = ['pdflatex', 'xelatex', 'lualatex'];
 
@@ -62,7 +62,7 @@ export async function mountTexFile(file, container, { signal } = {}) {
   async function mountSource() {
     if (!srcPromise) srcPromise = (async () => {
       const txt = new File([file], stem + '.txt', { type: 'text/plain', lastModified: file.lastModified });
-      const mod = await import('../office-region/mount-text-region.mjs?v=222');
+      const mod = await import('../office-region/mount-text-region.mjs?v=cf8711b3');
       srcCleanup = await mod.mountTextRegion(txt, srcHolder, { signal: life.signal });
     })().catch(() => { srcHolder.textContent = 'The source could not be displayed.'; });
     return srcPromise;
@@ -114,7 +114,7 @@ export async function mountTexFile(file, container, { signal } = {}) {
         if (closed || n !== gen) return;
       }
       token = crypto.randomUUID();
-      worker = new Worker(new URL('./tex-worker.mjs?v=210', import.meta.url), { type: 'module' });
+      worker = new Worker(new URL('./tex-worker.mjs?v=1b28ac5d', import.meta.url), { type: 'module' });
       timer = setTimeout(() => { if (n !== gen) return; void stopWorker(); done(); fallbackToSource('The build took too long, so it was stopped. Showing the LaTeX source instead.', '', 'Build stopped'); }, TIMEOUT_MS);
       worker.onerror = () => { if (n !== gen || closed) return; void stopWorker(); done(); fallbackToSource('The TeX engine could not start in this browser. Showing the LaTeX source instead.', '', 'Build not available'); };
       worker.onmessage = async ({ data: m }) => {

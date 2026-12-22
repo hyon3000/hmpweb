@@ -68,7 +68,7 @@ function installPrompt(app) {
   app.passwordPrompt = {
     async setUpdateCallback(c, r) { cb = c; reason = r; },
     async open() {
-      const { askPassword } = await import('../../../password-prompt.mjs?v=1');
+      const { askPassword } = await import('../../../password-prompt.mjs?v=5019913a');
       const pw = await askPassword({ fileName: activeFile?.name || '', wrong: reason === 2, doc: document });
       const c = cb; cb = null; if (!c) return;
       if (pw != null) try { window.frameElement?.parentElement?.parentElement?.setAttribute('data-hmp-decrypted', '1'); } catch {}   // Save As: a password-opened PDF saves without one unless a new one is typed

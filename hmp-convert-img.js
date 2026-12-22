@@ -1,4 +1,4 @@
-if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpCrc32)document.write('<script src="hmp-crc32.js?v=222"><\/script>');
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpCrc32)document.write('<script src="hmp-crc32.js?v=8886fe34"><\/script>');
 /* HMP image converter for Save As: streams image sources into BMP, PNG, TIFF (all pages),
    PDF (one page per image/TIFF page), GIF (single frame) and bounded-size WebP/JPG.
    Bulk pixels only ever live in one reusable band (about 4 MiB of RGBA); tables kept in

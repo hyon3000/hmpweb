@@ -3,7 +3,7 @@
 // Slice, beam-lattice and texture data are skipped. Streams the ZIP (fcstd-zip.mjs) and the XML bytes (below):
 // no DOM, no whole-file string. Triangles go to pages of 10 floats (9 local coordinates + packed colour + 1),
 // stored through OPFS sync access handles (memory fallback without them). Object instances are placements (matrix + colour).
-import {openZip, streamZipEntry} from './fcstd-zip.mjs?v=222';
+import {openZip, streamZipEntry} from './fcstd-zip.mjs?v=e6a131cf';
 const SCALE={micron:0.001,millimeter:1,centimeter:10,meter:1000,inch:25.4,foot:304.8};
 const VCH=4096, TCH=4096, TF=10, MAX_TAG=1<<20, MAX_DEPTH=64, MAX_COMP=32, MAX_PLACEMENTS=50000, MAX_FILES=512, MAX_JSON=8<<20;
 const SKIP=new Set(['slicestack','beamlattice','texture2dgroup','displacement2dgroup','volumetricstack']);

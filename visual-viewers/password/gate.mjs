@@ -2,7 +2,7 @@
 // The ONE entry point that turns "password protected" into "ask, decrypt, open": wrap any viewer mount with openWithPassword().
 // Detects protection by looking at the container only, asks with the shared dialog (password-prompt.mjs), checks the password with the
 // format's own verifier, rebuilds the file as an ordinary one (original untouched) and hands it to the normal viewer.
-import { askPassword } from '../password-prompt.mjs?v=1';
+import { askPassword } from '../password-prompt.mjs?v=5019913a';
 import { remember, rememberDist } from './unlocked.mjs';
 export const GATED = new Set('docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm doc dot xls xlt ppt pps pot odt ott ods ots odp otp hwp hwpx cbz zip rar 7z cbr cb7'.split(' '));
 const OOX = new Set('docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm'.split(' ')), LEG = new Set(['doc', 'dot', 'xls', 'xlt']), PPT = new Set(['ppt', 'pps', 'pot']), ODFX = new Set('odt ott ods ots odp otp hwpx'.split(' '));
@@ -25,13 +25,13 @@ const note = (container, text, button) => {
 async function detect(file, ext, signal) {
   const h = new Uint8Array(await file.slice(0, 8).arrayBuffer());
   const cfbMagic = h[0] === 0xd0 && h[1] === 0xcf && h[2] === 0x11 && h[3] === 0xe0, zip = h[0] === 0x50 && h[1] === 0x4b;
-  if (cfbMagic && OOX.has(ext)) { const m = await import('./ooxml.mjs?v=1'), c = await m.inspectOoxml(file, signal); if (c) return { kind: 'ooxml', m, c }; }
-  if (cfbMagic && LEG.has(ext)) { const m = await import('./legacy.mjs?v=2'), c = await m.inspectLegacy(file, signal); if (c) return { kind: 'legacy', m, c }; }
-  if (cfbMagic && PPT.has(ext)) { const m = await import('./ppt.mjs?v=1'), c = await m.inspectPpt(file, signal); if (c) return { kind: 'ppt', m, c }; }
-  if (zip && ODFX.has(ext)) { const m = await import('./odf.mjs?v=1'), c = await m.inspectOdf(file, signal); if (c) return c.distribution ? { kind: 'hwpxdist', c } : { kind: 'odf', m, c }; }
-  if (cfbMagic && ext === 'hwp') { const m = await import('./hwp-dist.mjs?v=1'), c = await m.inspectHwpDist(file, signal); if (c?.kind === 'dist') return { kind: 'hwpdist', m, c }; if (c?.kind === 'password') return { kind: 'hwppw', m: await import('./hwp-pw.mjs?v=1'), c }; }
-  if ((h[0] === 0x52 && h[1] === 0x61) || (h[0] === 0x37 && h[1] === 0x7a)) { const m = await import('./archive.mjs?v=1'), c = await m.inspectArchive(file, signal); if (c) return { kind: 'archive', m, c }; }
-  if (zip && (ext === 'cbz' || ext === 'zip')) { const m = await import('./zip.mjs?v=1'), c = await m.inspectZip(file, signal); if (c) return { kind: 'zip', m, c }; }
+  if (cfbMagic && OOX.has(ext)) { const m = await import('./ooxml.mjs?v=f809c7c1'), c = await m.inspectOoxml(file, signal); if (c) return { kind: 'ooxml', m, c }; }
+  if (cfbMagic && LEG.has(ext)) { const m = await import('./legacy.mjs?v=07db1250'), c = await m.inspectLegacy(file, signal); if (c) return { kind: 'legacy', m, c }; }
+  if (cfbMagic && PPT.has(ext)) { const m = await import('./ppt.mjs?v=9e345aae'), c = await m.inspectPpt(file, signal); if (c) return { kind: 'ppt', m, c }; }
+  if (zip && ODFX.has(ext)) { const m = await import('./odf.mjs?v=20f90165'), c = await m.inspectOdf(file, signal); if (c) return c.distribution ? { kind: 'hwpxdist', c } : { kind: 'odf', m, c }; }
+  if (cfbMagic && ext === 'hwp') { const m = await import('./hwp-dist.mjs?v=7e40106d'), c = await m.inspectHwpDist(file, signal); if (c?.kind === 'dist') return { kind: 'hwpdist', m, c }; if (c?.kind === 'password') return { kind: 'hwppw', m: await import('./hwp-pw.mjs?v=396343c7'), c }; }
+  if ((h[0] === 0x52 && h[1] === 0x61) || (h[0] === 0x37 && h[1] === 0x7a)) { const m = await import('./archive.mjs?v=27a92e04'), c = await m.inspectArchive(file, signal); if (c) return { kind: 'archive', m, c }; }
+  if (zip && (ext === 'cbz' || ext === 'zip')) { const m = await import('./zip.mjs?v=fcfcade5'), c = await m.inspectZip(file, signal); if (c) return { kind: 'zip', m, c }; }
   return null;
 }
 // Tries one password; returns the decrypted Blob, or null when the password is wrong.
@@ -39,7 +39,7 @@ async function tryPassword(d, file, pw, progress, signal) {
   if (d.kind === 'hwppw') { const k = await d.m.unlockHwpPw(d.c, pw); return k ? d.m.decryptHwpPw(file, d.c, k, { signal }) : null; }
   if (d.kind === 'ooxml') { const key = await d.m.deriveKey(d.c.info, pw, p => progress(p * 0.5)); if (!key) return null; return d.m.decryptPackage(file, d.c, key, { signal, onProgress: p => progress(0.5 + p / 2) }); }
   if (d.kind === 'legacy') { const u = await d.m.unlockLegacy(d.c, pw); return u ? d.m.decryptLegacy(file, d.c, u, { signal }) : null; }
-  if (d.kind === 'ppt') { const l = await import('./legacy.mjs?v=2'), u = await l.unlockLegacy(d.c, pw); return u ? d.m.decryptPpt(file, d.c, u, { signal }) : null; }
+  if (d.kind === 'ppt') { const l = await import('./legacy.mjs?v=07db1250'), u = await l.unlockLegacy(d.c, pw); return u ? d.m.decryptPpt(file, d.c, u, { signal }) : null; }
   if (d.kind === 'archive') { const u = await d.m.unlockArchive(file, d.c, pw, signal); return u ? d.m.decryptArchive(file, d.c, u, { signal, onProgress: progress }) : null; }
   if (d.kind === 'odf') { const u = await d.m.unlockOdf(file, d.c, pw); return u ? d.m.decryptOdf(file, d.c, u, { signal, onProgress: progress }) : null; }
   const u = await d.m.unlockZip(file, d.c, pw); return u ? d.m.decryptZip(file, d.c, u, { signal, onProgress: progress }) : null;

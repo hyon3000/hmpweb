@@ -2,8 +2,8 @@
 // Grace notes carry gr:1 and gt: 'acc' (slashed), 'app' (unslashed) or 'after' (played at the end of the previous note). They take no metric time.
 // gsl (0/1) on a grace group's notes overrides the default slur to the main note (default: on for 'app', off for 'acc'/'after').
 export const GRACE_KINDS = [['acc', 'Acciaccatura (slashed, very short)'], ['app', 'Appoggiatura (takes time from the main note)'], ['after', 'After-grace (after the main note)']];
-import { setGraceKind } from './score-editor-obj.mjs?v=221';
-import { voiceTicks } from './score-model.mjs?v=221';
+import { setGraceKind } from './score-editor-obj.mjs?v=3db13695';
+import { voiceTicks } from './score-model.mjs?v=ea6c3712';
 const isNote = e => e && (e.k === 'n' || e.k === 'c');
 export function installGraceEdit(C) {
   const P = C.prototype, newEvent = P._newEvent, enterPitch = P.enterPitch, enterRest = P.enterRest;

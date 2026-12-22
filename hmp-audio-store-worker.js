@@ -5,7 +5,7 @@
  * RAM use is constant (a few chunks); everything else is on disk. */
 'use strict';
 function fi(v) { return Math.max(0, Math.trunc(+v || 0)); }   // frame counts as safe integers (|0 wraps at 2^31 frames: 3.1 h at 192 kHz)
-importScripts('hmp-wav-header.js?v=221', 'hmp-v120-stretch.js', 'hmp-equation.js?v=203', 'hmp-eq-math.js?v=222', 'hmp-curve-eval.js?v=216', 'hmp-fft.js?v=221', 'hmp-audio-dsp.js?v=229');
+importScripts('hmp-wav-header.js?v=5a8dee67', 'hmp-v120-stretch.js', 'hmp-equation.js?v=8740e667', 'hmp-eq-math.js?v=f7fa61df', 'hmp-curve-eval.js?v=7d9de94f', 'hmp-fft.js?v=d5e19c29', 'hmp-audio-dsp.js?v=a7b70242');
 const D = self.HmpAudioDsp;
 const P0 = 256, P1 = 4096, P2 = 65536, RC = 1 << 22;
 let CHUNK = 1 << 20, UNDO_CAP = 2.5e9;

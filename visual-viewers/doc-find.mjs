@@ -226,7 +226,7 @@ export function docxAdapter(container, file) {
     note: '',
     async iterate(query, opts, onHit, signal, onProgress) {
       const re = makeMatcher(query, opts.matchCase); if (!re) return { total: 0 };
-      let mod; try { mod = await import('./office-region/word-region.mjs?v=222'); } catch { return dom.iterate(query, opts, onHit, signal, onProgress); }
+      let mod; try { mod = await import('./office-region/word-region.mjs?v=952ecd44'); } catch { return dom.iterate(query, opts, onHit, signal, onProgress); }
       const STEP = 256; let first = 1, n = 0, chars = 0;
       try {
         for (;;) {
@@ -272,7 +272,7 @@ export function docxAdapter(container, file) {
 // Whole-document adapters (doc-find-adapters.mjs) are loaded on first use; until they are ready, or if none fits, the old adapter answers.
 function lazyAdapter(session, fallback) {
   let real = null, loading = null;
-  const get = () => loading ||= import('./doc-find-adapters.mjs?v=223').then(m => { real = m.adapterFor(session) || fallback; return real; }).catch(() => (real = fallback));
+  const get = () => loading ||= import('./doc-find-adapters.mjs?v=4946f02b').then(m => { real = m.adapterFor(session) || fallback; return real; }).catch(() => (real = fallback));
   return {
     get note() { return (real || fallback).note; },
     async iterate(...a) { return (await get()).iterate(...a); },

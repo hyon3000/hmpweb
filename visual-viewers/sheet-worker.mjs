@@ -1,13 +1,13 @@
 // Spreadsheet data worker for the grid viewer (sheet-view.mjs / sheet-grid.mjs).
 // Windowed readers only: CSV/TSV (office-region/csv-rows.mjs: sparse row index, one offset per 256 rows), XLSX/ODS (existing region readers),
 // XLS (existing legacy reader). Nothing here reads a whole file into memory.
-import {CsvRows} from './office-region/csv-rows.mjs?v=222';
-import {openZip,discoverSheets,readRegion} from './office-region/xlsx-region.mjs?v=222';
-import {scanXml} from './office-region/ooxml-parts.mjs?v=222';
-import {discoverOdfSheets,readOdfCells} from './office-region/odf-region.mjs?v=222';
-import {openLegacyRegion} from './office-region/legacy-region.mjs?v=228';
-import {createEngine,PENDING} from './sheet-formula.mjs?v=228';
-import {bindPrefixCache,createPrefixCache,openOpfsPrefixStore,removePrefixSession,prefixBudget} from './office-region/zip-prefix-cache.mjs?v=221';
+import {CsvRows} from './office-region/csv-rows.mjs?v=3b9a1761';
+import {openZip,discoverSheets,readRegion} from './office-region/xlsx-region.mjs?v=328752b0';
+import {scanXml} from './office-region/ooxml-parts.mjs?v=328752b0';
+import {discoverOdfSheets,readOdfCells} from './office-region/odf-region.mjs?v=9d154f7f';
+import {openLegacyRegion} from './office-region/legacy-region.mjs?v=c4160ff2';
+import {createEngine,PENDING} from './sheet-formula.mjs?v=dcf6a02d';
+import {bindPrefixCache,createPrefixCache,openOpfsPrefixStore,removePrefixSession,prefixBudget} from './office-region/zip-prefix-cache.mjs?v=6db3cd95';
 // Disk-backed (OPFS) store of the decompressed sheet, so any row can be reached without re-inflating from the start. RAM use stays bounded.
 let prefixSession=null;
 async function bindDiskPrefix(file){

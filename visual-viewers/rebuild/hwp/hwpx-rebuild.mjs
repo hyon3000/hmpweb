@@ -2,10 +2,10 @@
 // (doc-edit-xml.mjs), same ids ("<part index>:<paragraph number>"), same ZIP writer. Everything not edited (styles, tables,
 // pictures, layout) is carried over byte for byte, so nothing is lost. save() writes a NEW zip: new local headers and a new
 // central directory; unchanged parts are copied as compressed bytes (no recompression).
-import {FORMATS, scan, applyEdits as patchXml, diffParagraph} from '../../doc-edit-xml.mjs?v=223';
-import {capsFor} from '../common/charfmt.mjs?v=222';
-import {readDirectory, readEntry, writePatched} from '../../doc-edit-zip.mjs?v=222';
-import {openHwpxPackage} from '../../office-region/hwpx-package.mjs?v=222';
+import {FORMATS, scan, applyEdits as patchXml, diffParagraph} from '../../doc-edit-xml.mjs?v=e7348e1b';
+import {capsFor} from '../common/charfmt.mjs?v=a7f94eec';
+import {readDirectory, readEntry, writePatched} from '../../doc-edit-zip.mjs?v=5c98d3c5';
+import {openHwpxPackage} from '../../office-region/hwpx-package.mjs?v=b27fa239';
 
 export const outputExt = 'hwpx';
 export const outputMime = 'application/hwp+zip';
@@ -84,7 +84,7 @@ export function applyEdits(model, edits) {
 }
 export const fmtCaps = capsFor('hwpx');
 let fmtMod = null;
-const fmtModule = async () => fmtMod || (fmtMod = await import('../../doc-edit-fmt.mjs?v=223'));
+const fmtModule = async () => fmtMod || (fmtMod = await import('../../doc-edit-fmt.mjs?v=d04315e9'));
 // Existing formatting of paragraph `id` as SPANS over its text (shared reader of doc-edit-fmt.mjs).
 export async function baseSpans(model, id) {
   const p = model.paras.find(q => q.id === id); if (!p) return [];

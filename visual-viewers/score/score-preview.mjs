@@ -1,5 +1,5 @@
 // Small engraved preview of one control object (used by the control dialogs). Loads the engraver only when a dialog opens. MIT.
-import { normalizeScore, defaultHeader, BLOCK } from './score-model.mjs?v=221';
+import { normalizeScore, defaultHeader, BLOCK } from './score-model.mjs?v=ea6c3712';
 let fontCss = null;
 async function font(url) {
   if (fontCss !== null) return fontCss;
@@ -9,7 +9,7 @@ async function font(url) {
 const n = (p, d, x = {}) => ({ k: 'n', p, d, ...x });
 // events: what to put among four quarter notes. Returns an SVG string (or '' when something is invalid).
 export async function previewSvg(events, o = {}) {
-  const { Engraver, SvgCtx, resolveStatesX } = await import('./score-engrave.mjs?v=235');
+  const { Engraver, SvgCtx, resolveStatesX } = await import('./score-engrave.mjs?v=33acaf29');
   const hdr = { ...defaultHeader(), bars: 'manual', ...(o.hdr || {}) }, staves = [{ staff: 0, name: '', clef: 'g', prog: 0, ch: 0, trans: 0, vol: 100, pan: 64 }];
   const pitches = ['C5', 'D5', 'E5', 'F5', 'G5', 'A5'], v = [];
   pitches.forEach((p, i) => { for (const e of events.filter(x => x.at === i)) { const { at, ...r } = e; v.push(r); } v.push(n(p, 4)); });

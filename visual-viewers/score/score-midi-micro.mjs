@@ -8,8 +8,8 @@
 // from its staff, the bend range RPN 0 = +-2 semitones, then the bend; after the note off it writes the bend back to the centre (8192)
 // in the same event, so a later note on that channel is never bent. When no pool channel is free for the whole note the note is rounded
 // to the nearest semitone and played normally; `mtRounded` counts them (the UI shows one friendly line).
-import { rpnRange, bendBytes } from './score-controls.mjs?v=221';
-import { qaOf, isMtEvent, midiBend, bendOf, semisOf } from './score-accidentals.mjs?v=221';
+import { rpnRange, bendBytes } from './score-controls.mjs?v=132fbd1f';
+import { qaOf, isMtEvent, midiBend, bendOf, semisOf } from './score-accidentals.mjs?v=d8381332';
 export const MT_RANGE = 2;                          // semitones of bend range (RPN 0), written before every microtone note
 const PRIO = { off: 0, ctl: 1, on: 2 };
 const chain = msgs => { const o = []; msgs.forEach((m, i) => { if (i) o.push(0); o.push(...m); }); return o; };   // messages joined by delta time 0

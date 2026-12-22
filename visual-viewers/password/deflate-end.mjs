@@ -1,5 +1,5 @@
 // MIT License. Copyright (c) HMP Web contributors.
-import { inflate } from '../office-region/flate.mjs?v=221';
+import { inflate } from '../office-region/flate.mjs?v=7806cbf2';
 // Block padding follows the end of the deflate stream and strict inflaters (Firefox, Node) reject it. Finds the exact end of the stream: the
 // smallest length that is not "truncated" (a longer cut fails with "input after the end", a shorter one with "end of input") and cuts there.
 // The data itself is not recompressed. Unchanged when the stream is already clean or its end cannot be found.

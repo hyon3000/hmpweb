@@ -4,8 +4,8 @@
 // paragraph offsets, works out the state of the toolbar buttons (the file's own formatting + the user's changes) and applies
 // a toolbar change to the selected words (or the word at the caret). Own MIT code; the model is rebuild/common/charfmt.mjs.
 // The user's changes are kept in the shared edit store under 'fmt:<paragraph key>' as a span list (replaced as a whole).
-import { addDelta, cleanSpans, deltaOver, editSpans, mergeDelta, segments, MIXED, PROPS } from './rebuild/common/charfmt.mjs?v=222';
-import { fontSubstitute, SERIF_FACE } from './office-region/font-fallback.mjs?v=222';
+import { addDelta, cleanSpans, deltaOver, editSpans, mergeDelta, segments, MIXED, PROPS } from './rebuild/common/charfmt.mjs?v=a7f94eec';
+import { fontSubstitute, SERIF_FACE } from './office-region/font-fallback.mjs?v=67bf10ea';
 
 export const FMT = 'fmt:';
 export const DEFAULT_PT = 11;

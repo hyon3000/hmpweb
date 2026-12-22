@@ -1,10 +1,10 @@
 // Bounded HWPX layout input. Selected paragraphs + referenced binary resources only.
 // Original ZIP members are represented by Blob slices, never by an entire source buffer.
-import {openZip} from './xlsx-region.mjs?v=222';
-import {scanXml} from './ooxml-parts.mjs?v=222';
-import {openHwpxPackage} from './hwpx-package.mjs?v=222';
-import {crc32,zipBlob as zipBuild} from './zip-build.mjs?v=222';
-import {xmlEsc} from '../rebuild/common/bytes.mjs?v=222';
+import {openZip} from './xlsx-region.mjs?v=328752b0';
+import {scanXml} from './ooxml-parts.mjs?v=328752b0';
+import {openHwpxPackage} from './hwpx-package.mjs?v=b27fa239';
+import {crc32,zipBlob as zipBuild} from './zip-build.mjs?v=36bc7e2a';
+import {xmlEsc} from '../rebuild/common/bytes.mjs?v=2922f7f6';
 const HP='http://www.hancom.co.kr/hwpml/2011/paragraph', HS='http://www.hancom.co.kr/hwpml/2011/section', HH='http://www.hancom.co.kr/hwpml/2011/head', OPF='http://www.idpf.org/2007/opf/';
 const enc=new TextEncoder(),check=(v,m)=>{if(!v)throw Error(m)},esc=xmlEsc;
 export const HWPX_WINDOW_LIMIT=8*1048576;

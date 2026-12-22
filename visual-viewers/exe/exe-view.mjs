@@ -1,7 +1,7 @@
 // HMP executable viewer UI (MIT). The file is only displayed and parsed as data; it is never run.
-import { RAW_CHOICES, ARCH, hex, sizeStr } from './exe-core.mjs?v=221';
-import { attachInsnHelp, makeHintLine } from './insn-help.mjs?v=221';
-import { extraTabList, isExtraTab, extraBuild } from './exe-omf.mjs?v=221';
+import { RAW_CHOICES, ARCH, hex, sizeStr } from './exe-core.mjs?v=eb1f56c6';
+import { attachInsnHelp, makeHintLine } from './insn-help.mjs?v=d521f15e';
+import { extraTabList, isExtraTab, extraBuild } from './exe-omf.mjs?v=0c0af069';
 const CSS = `
 .hxe{height:100%;min-height:0;width:100%;display:flex;flex-direction:column;background:#141923;color:#e0e5ee;font:13px system-ui;overflow:hidden;position:relative}
 .hxe *{box-sizing:border-box}.hxe button,.hxe select,.hxe input{background:#2b3648;color:#e0e5ee;border:1px solid #475671;border-radius:4px;padding:3px 8px;font:inherit}
@@ -33,13 +33,13 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 let addrW = 8; const h8 = n => n.toString(16).padStart(addrW, '0');
 export async function mountExeFile(file, container, { signal } = {}) {
   // Python bytecode (.pyc/.pyo, or a file whose header is a Python magic number) has its own viewer.
-  if (/\.py[co]$/i.test(file.name || '') || await (await import('./exe-pyc.mjs?v=221')).sniffPyc(file)) return (await import('./exe-pyc.mjs?v=221')).mountPycFile(file, container, { signal });
+  if (/\.py[co]$/i.test(file.name || '') || await (await import('./exe-pyc.mjs?v=7708540c')).sniffPyc(file)) return (await import('./exe-pyc.mjs?v=7708540c')).mountPycFile(file, container, { signal });
   if (!cssDone) { const st = document.createElement('style'); st.textContent = CSS; document.head.append(st); cssDone = true; }
   const root = document.createElement('section'); root.className = 'hxe'; container.append(root);
   root.innerHTML = '<div class="hxe-sum"></div><div class="hxe-note">This file is only displayed. It is never run.</div><div class="hxe-bar"></div><div class="hxe-tabs"></div><div class="hxe-prog"><i></i></div><div class="hxe-body"></div><div class="hxe-st"></div>';
   const $ = s => root.querySelector(s); const sumEl = $('.hxe-sum'), barEl = $('.hxe-bar'), tabsEl = $('.hxe-tabs'), body = $('.hxe-body'), st = $('.hxe-st'), prog = $('.hxe-prog i');
   const hintEl = makeHintLine(); hintEl.hidden = true; barEl.after(hintEl);
-  let worker = new Worker(new URL('./exe-worker.mjs?v=221', import.meta.url), { type: 'module' }); let seq = 0; const pend = new Map(); const listeners = new Set(); let closed = false;
+  let worker = new Worker(new URL('./exe-worker.mjs?v=97090486', import.meta.url), { type: 'module' }); let seq = 0; const pend = new Map(); const listeners = new Set(); let closed = false;
   worker.onmessage = e => { const m = e.data; if (m.id && pend.has(m.id)) { const p = pend.get(m.id); pend.delete(m.id); m.ok === false ? p.rej(new Error(m.err)) : p.res(m); } else for (const l of listeners) l(m); };
   worker.onerror = e => { setStatus('The viewer helper stopped unexpectedly. Please reopen the file.'); };
   const ask = (t, o = {}, tr) => new Promise((res, rej) => { const id = ++seq; pend.set(id, { res, rej }); worker.postMessage({ id, t, ...o }, tr); });
@@ -55,7 +55,7 @@ export async function mountExeFile(file, container, { signal } = {}) {
   }
   function build() {
     if (sum.isJava) { buildJava(); return; }
-    if (sum.format === 'WASM') { import('./exe-wasm-ui.mjs?v=221').then(W => { if (!closed) W.buildWasm({ root, sumEl, barEl, tabsEl, body, setStatus, ask, isClosed: () => closed }, sum); }).catch(() => setStatus('The WebAssembly viewer could not be loaded. The file is not changed.')); return; }
+    if (sum.format === 'WASM') { import('./exe-wasm-ui.mjs?v=d61b35b8').then(W => { if (!closed) W.buildWasm({ root, sumEl, barEl, tabsEl, body, setStatus, ask, isClosed: () => closed }, sum); }).catch(() => setStatus('The WebAssembly viewer could not be loaded. The file is not changed.')); return; }
     addrW = sum.sections.some(x => x.va + x.vsize > 0xffffffff) || sum.entry > 0xffffffff ? 16 : 8; root.style.setProperty('--aw', (addrW * 7.6 + 6) + 'px');
     sumEl.innerHTML = ''; const add = (k, v) => { const s = document.createElement('span'); s.innerHTML = '<b>' + esc(k) + '</b>' + esc(v); sumEl.append(s); };
     add('Format', sum.fmtName); add('Architecture', sum.archName + (sum.bits ? ' / ' + sum.bits + '-bit' : '')); if (sum.entry) add('Entry', hex(sum.entry)); if (sum.imageBase) add('Image base', hex(sum.imageBase)); add('Size', sizeStr(sum.size));
@@ -82,7 +82,7 @@ export async function mountExeFile(file, container, { signal } = {}) {
   }
   // Java .class files: the class viewer (exe-java-view.mjs) builds its own tabs on the same worker and panes.
   function buildJava() {
-    import('./exe-java-view.mjs?v=221').then(J => { if (!closed) J.mountJavaUi({ root, sum, file, ask, setStatus, sumEl, barEl, tabsEl, body, vlist, makeHexPane, esc, sizeStr, listeners, cleanup, goHexPane: () => hexPane }); }).catch(e => setStatus('The class viewer could not be loaded. The file is not changed.'));
+    import('./exe-java-view.mjs?v=4645c17a').then(J => { if (!closed) J.mountJavaUi({ root, sum, file, ask, setStatus, sumEl, barEl, tabsEl, body, vlist, makeHexPane, esc, sizeStr, listeners, cleanup, goHexPane: () => hexPane }); }).catch(e => setStatus('The class viewer could not be loaded. The file is not changed.'));
   }
   function rawControls(btn) {
     const sel = document.createElement('select'); sel.title = 'Architecture used to disassemble this raw image'; sel.setAttribute('aria-label', 'Architecture');

@@ -2,7 +2,7 @@
 // repeat selection, selection filters, slash fill, transpose by interval. Every tool is ONE undoable step (it runs through ScoreEditor.edit).
 // Tools work on the editor selection (ed.selected()) or, for measure-wide tools, on the cursor measure. MIT. No dependencies.
 // Time is handled as a "stream": the events of one voice over a measure range with absolute tick positions, rewritten with bar lines and ties.
-import { parsePitch, pitchStr, midiOf, diaOf, evTicks, capacity, keyAlters, newMeasure, cloneJSON, splitLength, beatTicks, measureLen, clefInfo, spellMidi, voiceTicks, TPQ } from './score-model.mjs?v=221';
+import { parsePitch, pitchStr, midiOf, diaOf, evTicks, capacity, keyAlters, newMeasure, cloneJSON, splitLength, beatTicks, measureLen, clefInfo, spellMidi, voiceTicks, TPQ } from './score-model.mjs?v=ea6c3712';
 
 const isNote = e => e && (e.k === 'n' || e.k === 'c');
 const isDur = e => e && (e.k === 'n' || e.k === 'c' || e.k === 'r') && !e.gr;

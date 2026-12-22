@@ -1,6 +1,6 @@
 /* promotion safety: a page that does not list hmp-editor-shortcuts.js yet gets it too */
-if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpEditorShortcuts)document.write('<script src="hmp-editor-shortcuts.js?v=229"><\/script>');
-if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpEditorIcons)document.write('<script src="hmp-editor-icons.js?v=235"><\/script>');
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpEditorShortcuts)document.write('<script src="hmp-editor-shortcuts.js?v=d1f48738"><\/script>');
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpEditorIcons)document.write('<script src="hmp-editor-icons.js?v=23f80476"><\/script>');
 /* HMP long-audio editor panel: sound of any length (hours) on disk via hmp-audio-store-worker.js (piece table + OPFS).
  * Opened automatically by the audio editor for big WAV files, or: hmpAudioLong.open(file). Also exports HmpAudioEnv (mouse-drawn volume
  * envelope helper) and HmpAudioMeter (live spectrum meter) which the normal audio editor uses too. */
@@ -56,7 +56,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
   globalThis.HmpAudioMeter = HmpAudioMeter; globalThis.HmpAudioEnv = HmpAudioEnv;
 
   // ---------------------------------------------------------------- panel
-  if (!document.querySelector('link[href^="hmp-editor-ui.css"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'hmp-editor-ui.css?v=235'; document.head.appendChild(l); } // shared tokens/buttons/focus (older pages do not list it)
+  if (!document.querySelector('link[href^="hmp-editor-ui.css"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'hmp-editor-ui.css?v=517adaa4'; document.head.appendChild(l); } // shared tokens/buttons/focus (older pages do not list it)
   const css = document.createElement('style');
   css.textContent = `#dlg-audio-long{padding:0;border:1px solid var(--hmp-edge);background:var(--hmp-bg);width:min(1100px,96vw);height:min(92vh,880px);max-width:none;font:var(--hmp-font)}
 #dlg-audio-long[open]{display:flex;flex-direction:column;position:fixed;inset:32px 0 70px;margin:0;width:100%;height:auto;max-width:none;max-height:none;border-radius:0;border-width:1px 0;z-index:85;overflow:hidden}
@@ -107,7 +107,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
   let OL = null, SP = null, worker = null, rid = 0; const pend = new Map(), progCb = new Map();
 
   function startWorker() {
-    if (worker) return worker; worker = new Worker('hmp-audio-store-worker.js?v=232');
+    if (worker) return worker; worker = new Worker('hmp-audio-store-worker.js?v=f90fa494');
     worker.onmessage = e => { const m = e.data; if (m.type === 'progress') { progCb.get(m.id)?.(m); return; } if (m.type === 'opening') { progCb.get(m.id)?.(m); return; } const p = pend.get(m.id); if (!p) return; pend.delete(m.id); progCb.delete(m.id); m.type === 'error' ? p.rej(new Error(m.message)) : p.res(m); };
     worker.onerror = () => { try { worker?.terminate(); } catch { } for (const p of pend.values()) p.rej(new Error('The long-sound engine stopped. Please reopen the file.')); pend.clear(); worker = null; };
     return worker;
@@ -250,7 +250,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       decodeCancel = () => { cur?.rej(new Error('Cancelled')); kill(); void call({ type: 'streamAbort' }).catch(() => { }); };
       try {
         let core; try { core = await globalThis.hmpBundledCodecCore?.(); } catch (e) { if (e && e.name === 'AbortError') throw e; throw new Error('CODEC_LOAD'); }
-        say('Loading the sound decoder…'); ff = new Worker('hmp-ffmpeg-worker.js?v=233');
+        say('Loading the sound decoder…'); ff = new Worker('hmp-ffmpeg-worker.js?v=5232c116');
         const info = await fcall({ op: 'open', file, core }); if (!info.audio) throw new Error('NO_AUDIO');
         const rate = Math.round(info.rate) || 48000, nch = Math.max(1, Math.min(2, info.channels || 2)), expect = Math.ceil(info.duration * rate), fmt = expect * nch * 4 > 2.2e9 ? 'i16' : 'f32';
         let direct = false;
@@ -335,7 +335,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
   async function cleanOut() { for (const o of outFiles.splice(0)) await o.dir.removeEntry(o.name).catch(() => { }); }
   async function encodeFile(wav, spec, q, onP, wantRam) {
     let core; try { core = await globalThis.hmpBundledCodecCore?.(); } catch (e) { throw new Error('CODEC_LOAD'); }
-    const ff = new Worker('hmp-ffmpeg-worker.js?v=233'); let rejEnc = null; encCancel = () => { try { ff.terminate(); } catch { } rejEnc?.(new Error('Cancelled')); }; const id = ++rid;
+    const ff = new Worker('hmp-ffmpeg-worker.js?v=5232c116'); let rejEnc = null; encCancel = () => { try { ff.terminate(); } catch { } rejEnc?.(new Error('Cancelled')); }; const id = ++rid;
     try {
       let fh = wantRam ? null : await opfsOut(), parts = null, mc = null, done = null;
       if (!fh) { mc = new MessageChannel(); parts = { buf: new Uint8Array(1 << 20), size: 0 }; mc.port1.onmessage = e => { const d = e.data; if (!d.data) return; const u = new Uint8Array(d.data), end = d.at + u.length; if (end > parts.buf.length) { const nb = new Uint8Array(Math.max(end, parts.buf.length * 2)); nb.set(parts.buf.subarray(0, parts.size)); parts.buf = nb; } parts.buf.set(u, d.at); parts.size = Math.max(parts.size, end); }; }
@@ -474,7 +474,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
   if (globalThis.HmpAudioExpr) {
     const prm = j => ({ expr: j.expr, gainDb: j.gainDb, seed: j.seed, clamp: j.clamp });
     let pv = null;
-    const oneShot = (msg, transfer) => new Promise((res, rej) => { const w = new Worker('hmp-audio-edit-worker.js?v=232'); pv = { w, rej }; w.onmessage = e => { const m = e.data; if (m.type === 'progress') return; w.terminate(); pv = null; m.type === 'error' ? rej(new Error(m.message)) : res(m); }; w.onerror = () => { w.terminate(); pv = null; rej(new Error('The preview could not run in this browser.')); }; w.postMessage(msg, transfer || []); });
+    const oneShot = (msg, transfer) => new Promise((res, rej) => { const w = new Worker('hmp-audio-edit-worker.js?v=561000e1'); pv = { w, rej }; w.onmessage = e => { const m = e.data; if (m.type === 'progress') return; w.terminate(); pv = null; m.type === 'error' ? rej(new Error(m.message)) : res(m); }; w.onerror = () => { w.terminate(); pv = null; rej(new Error('The preview could not run in this browser.')); }; w.postMessage(msg, transfer || []); });
     const exprHost = {
       id: 'al', say, hasDoc: () => S.frames > 0, busy: () => S.busy,
       cancel() { if (pv) { pv.w.terminate(); pv.rej(Object.assign(new Error('Cancelled.'), { cancelled: true })); pv = null; return; } worker?.postMessage({ type: 'cancel' }); say('Cancelling…'); },

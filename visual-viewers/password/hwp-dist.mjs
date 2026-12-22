@@ -8,13 +8,13 @@
 // So the key travels inside the file: a distribution document opens for everybody (as in Hancom's own viewer); the password is only the
 // test for lifting the editing restriction (its SHA-1 must equal the stored one). The password itself is never kept.
 // The product notice Hancom asks for: "본 제품은 한글과컴퓨터의 한글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다."
-import { openCfb } from '../office-region/cfb-range.mjs?v=227';
-import { aesEcbDecrypt, aesEcbEncrypt, hash, utf8, utf16le, eq, concat } from './crypto.mjs?v=1';
-import { inflate } from '../office-region/flate.mjs?v=221';
+import { openCfb } from '../office-region/cfb-range.mjs?v=2bd701e9';
+import { aesEcbDecrypt, aesEcbEncrypt, hash, utf8, utf16le, eq, concat } from './crypto.mjs?v=ea39d5cf';
+import { inflate } from '../office-region/flate.mjs?v=7806cbf2';
 import { packStream, encodeRecords, encodeRecord } from '../rebuild/hwp/hwp-records.mjs';
 import { tidyDeflate } from './deflate-end.mjs';
-import { writeCfb } from './cfb-write.mjs?v=1';
-import { PwError } from './ooxml.mjs?v=1';
+import { writeCfb } from './cfb-write.mjs?v=99facb9a';
+import { PwError } from './ooxml.mjs?v=f809c7c1';
 const REC_TAG = 28, LIMIT = 1 << 29;
 const ENC_PATH = /^(ViewText\/Section\d+|Scripts\/(JScriptVersion|DefaultJScript)|DocHistory\/(HistoryLastDoc|VersionLog\d+))$/;
 async function readAll(cfb, e, max = LIMIT) { const parts = []; let n = 0; for await (const c of cfb.bytes(e)) { n += c.length; if (n > max) throw new PwError('too-big'); parts.push(c); } return concat(...parts); }
@@ -137,7 +137,7 @@ function noticeSection(recs) {
 }
 export async function buildHwpDist(plain, { password, copyBlock = true, printBlock = true, baseFlags = KEEP_FLAGS, signal } = {}) {
   if (!password) throw new PwError('need-password');
-  const { records } = await import('../rebuild/hwp/hwp-reader.mjs?v=228');
+  const { records } = await import('../rebuild/hwp/hwp-reader.mjs?v=cafbacba');
   const cfb = await openCfb(plain, signal), streams = [];
   const walk = async (parent, prefix) => {
     for await (const e of cfb.children(parent)) {

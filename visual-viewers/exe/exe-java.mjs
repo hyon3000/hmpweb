@@ -1,6 +1,6 @@
 // HMP Java class file reader (MIT). Written from the public JVM specification: JVMS chapter 4 (class file format)
 // and chapter 6 (instruction set). The class is only read as data, never run. All reads go through Src windows.
-import { Src } from './exe-core.mjs?v=221';
+import { Src } from './exe-core.mjs?v=eb1f56c6';
 
 export const JAVA_MAX_BYTES = 256 * 1048576;
 const CP_MAX = 65535, METHOD_MAX = 65535, LIST_CAP = 200, CODE_MAX = 65535;

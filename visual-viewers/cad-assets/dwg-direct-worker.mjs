@@ -2,7 +2,7 @@ import {DwgPages,blobSource,opfsScratch} from './dwg-paged-source.mjs';
 import {decodePrimitive,entityData} from './dwg-direct-line.mjs';
 import {GeometryDiskIndex} from './dwg-geometry-index.mjs';
 import {AcDs,isSab} from './dwg-acds.mjs';
-import {sabPrimitives} from './sab-wireframe.js?v=222';
+import {sabPrimitives} from './sab-wireframe.js?v=98cf285d';
 import {parseDxf} from './cadview/cadview.js';
 let scratch,reader,index,baseEntity,mode=2,closed=false,opening=false,pending=null,querying=false,paused=false,announced=false;
 const template='0\nSECTION\n2\nENTITIES\n0\nLINE\n8\n0\n10\n0\n20\n0\n11\n1\n21\n1\n0\nENDSEC\n0\nEOF\n';

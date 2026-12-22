@@ -4,8 +4,8 @@
 // and never change the score file. With every option at its default nothing here touches the output, so old scores export identically.
 // Hooks: score-midi.mjs calls applyPlayback() on its options and installPlaybackExt() on the exporter class; score-play.mjs reads
 // loop / speed; score-panel-ctl.mjs mounts the button.
-import { TPQ, WHOLE, measureLen, evTicks, parsePitch, midiOf } from './score-model.mjs?v=221';
-import { usPerQuarter, rpnRange, bendBytes } from './score-controls.mjs?v=221';
+import { TPQ, WHOLE, measureLen, evTicks, parsePitch, midiOf } from './score-model.mjs?v=ea6c3712';
+import { usPerQuarter, rpnRange, bendBytes } from './score-controls.mjs?v=132fbd1f';
 
 export const KEY = 'hmp.score.playback';
 export const DEFAULTS = Object.freeze({

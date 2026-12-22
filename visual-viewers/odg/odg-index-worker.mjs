@@ -1,5 +1,5 @@
 // HMP drawing renderer: background page index. Streams the main document once and reports byte offsets of every draw:page.
-import { openSource, scanPages } from './odg-source.mjs?v=222';
+import { openSource, scanPages } from './odg-source.mjs?v=e24092ba';
 let ac = null;
 self.onmessage = async ({ data }) => {
   if (data.type === 'cancel') { ac?.abort(); return; }

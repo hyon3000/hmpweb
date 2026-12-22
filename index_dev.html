@@ -77,11 +77,11 @@ document.addEventListener('DOMContentLoaded',()=>{
   if(typeof hmpSettingsVisibility==='function')hmpSettingsVisibility();
   if(typeof hmpOfflineStartup==='function') hmpOfflineStartup();
 });
-</script><script src="./hmp-offline-assets.js?v=234"></script><script src="./hmp-crc32.js?v=222"></script><script src="./visual-viewers/vendor/tiff-libraries.js"></script>
+</script><script src="./hmp-offline-assets.js?v=a38541ab"></script><script src="./hmp-crc32.js?v=8886fe34"></script><script src="./visual-viewers/vendor/tiff-libraries.js"></script>
 <script src="./visual-viewers/raster-region.js"></script>
-<script src="./hmp-first-run.js?v=229"></script><script src="./hmp-eq-math.js?v=222"></script><script src="./hmp-svg-fit.js?v=222"></script><script src="./hmp-eq-editor.js?v=229"></script><script src="./hmp-pinch-wheel.js"></script>
+<script src="./hmp-first-run.js?v=0e19be11"></script><script src="./hmp-eq-math.js?v=f7fa61df"></script><script src="./hmp-svg-fit.js?v=1cf950ff"></script><script src="./hmp-eq-editor.js?v=ccd73667"></script><script src="./hmp-pinch-wheel.js"></script>
 <script src="./hmp-native-video-speed.js"></script>
-<script src="./visual-viewers/image-viewer-dev2.js?v=222"></script>
+<script src="./visual-viewers/image-viewer-dev2.js?v=d0f9171d"></script>
 <script>
 /* dev2-only bounded PSD composite viewer.  It never calls file.arrayBuffer();
    only the PSD header, row tables and the visible rows are read. */
@@ -150,27 +150,27 @@ document.addEventListener('DOMContentLoaded',()=>{
 // Dev2 image metadata overlay and PSB alias. The raster viewer remains tile/row bounded.
 (()=>{const v=globalThis.hmpVisualViewers;if(v?.get('psd'))v.set('psb',v.get('psd'));})();
 </script>
-<script src="./visual-viewers/cad-assets/cad-depth.js?v=203"></script>
-<script src="./visual-viewers/cad-viewer-dev2.js?v=228"></script>
-<script src="./visual-viewers/cad-exchange-dev2.js?v=222"></script>
-<script src="./visual-viewers/fcstd-viewer.js?v=222"></script>
+<script src="./visual-viewers/cad-assets/cad-depth.js?v=bb00bb17"></script>
+<script src="./visual-viewers/cad-viewer-dev2.js?v=99285d67"></script>
+<script src="./visual-viewers/cad-exchange-dev2.js?v=7786edf4"></script>
+<script src="./visual-viewers/fcstd-viewer.js?v=26e02714"></script>
 <script src="./hmp-playback-graph.js"></script><script src="./hmp-video-fx.js"></script>
-<script src="./visual-viewers/kicad-viewer.js?v=223"></script>
-<script src="./hmp-segment-source.js?v=233"></script>
+<script src="./visual-viewers/kicad-viewer.js?v=598b846d"></script>
+<script src="./hmp-segment-source.js?v=7abc0c42"></script>
 <script src="./hmp-v120-stretch.js"></script><script src="./hmp-video-color.js"></script>
-<script src="./hmp-window-engine.js?v=221"></script>
+<script src="./hmp-window-engine.js?v=f54c0b69"></script>
 <script src="./hmp-window-analysis.js"></script>
 <script src="./hmp-long-info.js"></script>
 <script src="./hmp-seg-chords.js"></script>
 <script src="./hmp-window-ai.js"></script>
 <script src="./hmp-window-effects.js"></script>
-<script src="./hmp-video-sync-dev2.js?v=233"></script>
-<script src="./hmp-viewport-raster.js?v=222"></script>
+<script src="./hmp-video-sync-dev2.js?v=5feee7c6"></script>
+<script src="./hmp-viewport-raster.js?v=01b2ece3"></script>
 <script src="./hmp-v120-bridge.js"></script>
 <script>if(globalThis.isSecureContext&&'serviceWorker' in navigator)globalThis.hmpSegSw=navigator.serviceWorker.register('hmp-coi-sw.js',{scope:'./hmp-'}).then(r=>{const w=r.active||r.waiting||r.installing;return !w||w.state==='activated'?r:new Promise(res=>{w.addEventListener('statechange',()=>{if(w.state==='activated')res(r)});setTimeout(()=>res(r),5000)})}).catch(()=>null);</script>
 <script>globalThis.hmpViewerState={};globalThis.hmpViewersReady=new Promise(res=>{globalThis.hmpViewerState.done=res;});</script>
-<script type="module" src="./visual-viewers/pdf-viewer-dev2.mjs?v=224" onload="hmpViewerState.pdf='loaded';hmpViewerState.done()" onerror="hmpViewerState.pdf='failed';setTimeout(()=>console.warn('pdf-viewer.mjs failed to load'),3000);hmpViewerState.done()"></script>
-<link rel="stylesheet" href="hmp-first-run.css?v=229"><link rel="stylesheet" href="hmp-editor-ui.css?v=235"><link rel="stylesheet" href="hmp-media-editor.css?v=235"><style>
+<script type="module" src="./visual-viewers/pdf-viewer-dev2.mjs?v=4dea29f1" onload="hmpViewerState.pdf='loaded';hmpViewerState.done()" onerror="hmpViewerState.pdf='failed';setTimeout(()=>console.warn('pdf-viewer.mjs failed to load'),3000);hmpViewerState.done()"></script>
+<link rel="stylesheet" href="hmp-first-run.css?v=d03786a9"><link rel="stylesheet" href="hmp-editor-ui.css?v=517adaa4"><link rel="stylesheet" href="hmp-media-editor.css?v=a225cea3"><style>
 [data-hmp-record-audio] #stage > :not(#rec-audio-spectrum):not(#info),
 [data-hmp-record-audio] #graphic :is(#midi-graphic-mode, #fall-controls, #sheet-staff-groups),
 [data-hmp-record-audio] .transport-open, [data-hmp-record-audio] #seek,
@@ -596,17 +596,17 @@ window.hmpResetWindowPosition=reset;
 }
 })();
 </script>
-<script src="./modules/singing.js?v=1"></script>
+<script src="./modules/singing.js?v=6517450c"></script>
 
-<script src="./modules/player.js?v=1"></script>
+<script src="./modules/player.js?v=298e4d1c"></script>
 
-<script src="./modules/synth.js?v=1"></script>
+<script src="./modules/synth.js?v=9da8adad"></script>
 
-<script src="./modules/render-core.js?v=1"></script>
+<script src="./modules/render-core.js?v=aa714ee1"></script>
 
-<script src="./modules/hmp-rules.js?v=1"></script>
+<script src="./modules/hmp-rules.js?v=46b0c1f8"></script>
 
-<script src="./modules/metadata.js?v=1"></script>
+<script src="./modules/metadata.js?v=1b3c89e7"></script>
 <script>(()=>{const embeddedAssets={"wasm/core.wasm":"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","wasm/stft.wasm":"AGFzbQEAAAABDgFgCn9/f39/f39/f3wAAwIBAAUDAQACBg8CfwFBgIgEC38AQYCIBAsHIwMGbWVtb3J5AgAIc3RmdF9mZnQAAAtfX2hlYXBfYmFzZQMBCtAEAc0EAgp/BXwCQCACRQ0AIAJBf2ohCkEAIQtBACEMA0AgBiALQQN0Ig1qIAMgDEEDdGorAwAgACAMIAFqIApxQQJ0aioCALuiOQMAIAcgDWpCADcDACACIQ0gCyEOAkADQCAOIA1BAXYiD3MhCyANQQJJDQEgDiAPcSEQIA8hDSALIQ4gEA0ACwsgDEEBaiIMIAJHDQALIAJBAUYNAEECIREDQCARQQF2Ig1BASANQQFLGyESIBFBAnQhECARQQN0IQogAiARbiEDQQAhEyAGIQEgByEAA0AgASENIAAhDiASIQtBACEPA0AgDSAQaiIMIA0rAwAgDCsDACIUIAQgDyADbEEDdCIMaisDACIVoiAFIAxqKwMAIhYgDiAQaiIMKwMAIheioSIYoTkDACAMIA4rAwAgFCAWoiAVIBeioCIUoTkDACANIBggDSsDAKA5AwAgDiAUIA4rAwCgOQMAIA1BCGohDSAOQQhqIQ4gD0EBaiEPIAtBf2oiCw0ACyABIApqIQEgACAKaiEAIBMgEWoiEyACSQ0ACyARQQF0IhEgAk0NAAsLIAggBisDACIUIBSiIAcrAwAiFCAUoqCfIAmiRAAAAAAAAOA/orY4AgACQCACQQJJDQAgAkEBdiENIAZBCGohDiAHQQhqIQ8gCEEEaiELA0AgC0QAAAAAAADgP0QAAAAAAADwPyANQQFGGyAOKwMAIhQgFKIgDysDACIUIBSioJ8gCaKitjgCACAOQQhqIQ4gD0EIaiEPIAtBBGohCyANQX9qIg0NAAsLCwAyBG5hbWUACglzdGZ0Lndhc20BCwEACHN0ZnRfZmZ0BxIBAA9fX3N0YWNrX3BvaW50ZXIAfwlwcm9kdWNlcnMBDHByb2Nlc3NlZC1ieQEFY2xhbmdfMTcuMC4wIChodHRwczovL2dpdGh1Yi5jb20vc3dpZnRsYW5nL2xsdm0tcHJvamVjdC5naXQgMTA5OTliNmQwMzRmZTMxOGYzZDU2YzgzYmRkYjY1NzI1OTNhOGJiMCkASQ90YXJnZXRfZmVhdHVyZXMEKwptdWx0aXZhbHVlKw9tdXRhYmxlLWdsb2JhbHMrD3JlZmVyZW5jZS10eXBlcysIc2lnbi1leHQ=","wasm/noise.wasm":"AGFzbQEAAAABCwFgB39/f39/f38AAwIBAAUDAQACBg8CfwFBgIgEC38AQYCIBAsHJAMGbWVtb3J5AgAJbm9pc2VfZmZ0AAALX19oZWFwX2Jhc2UDAQr1BQHyBQQEfwJ9CH8DfQJAIAVFDQBBACEHIAAhCCABIQkDQAJAIAQoAgAiCiAHTQ0AIAkqAgAhCyAIKgIAIQwgCCAAIApBAnQiCmoiDSoCADgCACAJIAEgCmoiCioCADgCACANIAw4AgAgCiALOAIACyAIQQRqIQggCUEEaiEJIARBBGohBCAFIAdBAWoiB0cNAAsCQCAFQQFGDQACQCAGRQ0AQQIhDgNAIA5BAXYiBEEBIARBAUsbIQ8gDkEBdCEKIA5BAnQhECAFIA5uIRFBACESIAAhEyABIRQDQCATIQQgFCEHIA8hCUEAIQgDQCAEIApqIg0gBCoCACANKgIAIgsgAiAIIBFsQQJ0Ig1qKgIAIgyUIAMgDWoqAgAiFSAHIApqIg0qAgAiFpSSIheTOAIAIA0gByoCACAMIBaUIAsgFZSTIguTOAIAIAQgFyAEKgIAkjgCACAHIAsgByoCAJI4AgAgBEEEaiEEIAdBBGohByAIQQFqIQggCUF/aiIJDQALIBMgEGohEyAUIBBqIRQgEiAOaiISIAVJDQALIAohDiAKIAVNDQAMAgsLQQIhDgNAIA5BAXYiBEEBIARBAUsbIQ8gDkEBdCEKIA5BAnQhECAFIA5uIRFBACESIAAhEyABIRQDQCATIQQgFCEHIA8hCUEAIQgDQCAEIApqIg0gBCoCACANKgIAIgsgAiAIIBFsQQJ0Ig1qKgIAIgyUIAMgDWoqAgAiFSAHIApqIg0qAgAiFpSTIheTOAIAIA0gByoCACALIBWUIAwgFpSSIguTOAIAIAQgFyAEKgIAkjgCACAHIAsgByoCAJI4AgAgBEEEaiEEIAdBBGohByAIQQFqIQggCUF/aiIJDQALIBMgEGohEyAUIBBqIRQgEiAOaiISIAVJDQALIAohDiAKIAVNDQALCyAGRQ0AIAWzIQsDQCAAIAAqAgAgC5U4AgAgASABKgIAIAuVOAIAIABBBGohACABQQRqIQEgBUF/aiIFDQALCwsANARuYW1lAAsKbm9pc2Uud2FzbQEMAQAJbm9pc2VfZmZ0BxIBAA9fX3N0YWNrX3BvaW50ZXIAfwlwcm9kdWNlcnMBDHByb2Nlc3NlZC1ieQEFY2xhbmdfMTcuMC4wIChodHRwczovL2dpdGh1Yi5jb20vc3dpZnRsYW5nL2xsdm0tcHJvamVjdC5naXQgMTA5OTliNmQwMzRmZTMxOGYzZDU2YzgzYmRkYjY1NzI1OTNhOGJiMCkASQ90YXJnZXRfZmVhdHVyZXMEKwptdWx0aXZhbHVlKw9tdXRhYmxlLWdsb2JhbHMrD3JlZmVyZW5jZS10eXBlcysIc2lnbi1leHQ=",};
 // Worker programs live in workers/<name> (one real file each; byte-identical to the former embedded strings). A worker is started from a tiny Blob that sets the page's
 // globals and importScripts() the shared file by absolute URL (Blob workers cannot resolve relative URLs). Bump the number after a name when that file changes.
@@ -712,35 +712,35 @@ const hmpCodeAmbiguous=e=>e==='ts'||e==='mts';
 globalThis.hmpVisualViewers ??= new Map();
 // Dev2 bounded document page paths. Register after the outer viewer completes.
 const hmpDev2PageMounts = new Map([
-    ['txt', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-text-region.mjs?v=222')).mountTextRegion(file, container, opts)],
+    ['txt', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-text-region.mjs?v=cf8711b3')).mountTextRegion(file, container, opts)],
     // LaTeX opens as the built (typeset) document; the source stays one click away. DVI gets a friendly note.
-    ['tex', async (file, container, opts) => (await import('./visual-viewers/tex/tex-build.mjs?v=222')).mountTexFile(file, container, opts)],
-    ['dvi', async (file, container, opts) => (await import('./visual-viewers/tex/tex-build.mjs?v=222')).mountDviNote(file, container, opts)],
-    ['rtf', async (file, container, opts) => (await import('./visual-viewers/rtf/mount-rtf.mjs?v=222')).mountRtf(file, container, opts)],
-    ['html', async (file, container, opts) => (await import('./visual-viewers/html-iframe.mjs?v=222')).mountHtmlFrame(file, container, opts)],
+    ['tex', async (file, container, opts) => (await import('./visual-viewers/tex/tex-build.mjs?v=8dc4af60')).mountTexFile(file, container, opts)],
+    ['dvi', async (file, container, opts) => (await import('./visual-viewers/tex/tex-build.mjs?v=8dc4af60')).mountDviNote(file, container, opts)],
+    ['rtf', async (file, container, opts) => (await import('./visual-viewers/rtf/mount-rtf.mjs?v=906bcd6d')).mountRtf(file, container, opts)],
+    ['html', async (file, container, opts) => (await import('./visual-viewers/html-iframe.mjs?v=e96884fc')).mountHtmlFrame(file, container, opts)],
     // CSV/TSV are text tables; bypass whole-office WASM and use bounded row/column reads.
-    ['csv', async (file, container, opts) => (await import('./visual-viewers/sheet-view.mjs?v=223')).mountSheetFile(file, container, opts)],
-    ['tsv', async (file, container, opts) => (await import('./visual-viewers/sheet-view.mjs?v=223')).mountSheetFile(file, container, opts)],
-    ['hwpx', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-hwpx-window-dev2.mjs?v=228')).mountHwpxWindow(file, container, opts)],
-    ['pptx', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-continuous-office-dev2.mjs?v=228')).mountContinuousOfficeDev2(file, container, {...opts, kind: 'pptx'})]
+    ['csv', async (file, container, opts) => (await import('./visual-viewers/sheet-view.mjs?v=dff6ca80')).mountSheetFile(file, container, opts)],
+    ['tsv', async (file, container, opts) => (await import('./visual-viewers/sheet-view.mjs?v=dff6ca80')).mountSheetFile(file, container, opts)],
+    ['hwpx', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-hwpx-window-dev2.mjs?v=e7c87806')).mountHwpxWindow(file, container, opts)],
+    ['pptx', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-continuous-office-dev2.mjs?v=37cb5880')).mountContinuousOfficeDev2(file, container, {...opts, kind: 'pptx'})]
 ]);
 // OpenDocument drawings (HMP drawing renderer): odg, otg and flat fodg, streamed page by page.
-for(const extension of ['odg','otg','fodg'])hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/odg/mount-odg.mjs?v=222')).mountOdg(file,container,opts));
+for(const extension of ['odg','otg','fodg'])hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/odg/mount-odg.mjs?v=71d10901')).mountOdg(file,container,opts));
 // E-books and comics (visual-viewers/ebook/): EPUB, MOBI/AZW/AZW3/KF8, FB2 (.fb2, .fb2.zip, .fbz), CBZ/CBR/CB7/CBT. Palm .pdb/.prc books are recognised by content (hmpSniff).
-for(const extension of 'epub mobi azw azw3 kf8 fb2 fbz cbz cbr cb7 cbt'.split(' '))hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/ebook/mount.mjs?v=227')).mountEbook(file,container,opts));
+for(const extension of 'epub mobi azw azw3 kf8 fb2 fbz cbz cbr cb7 cbt'.split(' '))hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/ebook/mount.mjs?v=7fe8bc42')).mountEbook(file,container,opts));
 // RAR and 7-Zip archives: a list of the files inside with a preview (password-protected ones are unlocked first by the password gate).
-for(const extension of ['rar','7z'])hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/archive/viewer.mjs?v=1')).mountArchive(file,container,opts));
+for(const extension of ['rar','7z'])hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/archive/viewer.mjs?v=c8e93a37')).mountArchive(file,container,opts));
 // Music scores: .hmpscore opens in the docked score editor; the other score types are routed to the optional converter (visual-viewers/vendor/score-convert/).
-for(const extension of 'hmpscore nwc nwctxt mxl musicxml mscx mscz gp gp3 gp4 gp5 gpx mus musx'.split(' '))hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/score/mount-score.mjs?v=228')).mountScore(file,container,opts));
-for(const extension of HMP_CODE_EXT)hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/code/viewer.mjs?v=226')).mountCodeFile(file,container,opts));
+for(const extension of 'hmpscore nwc nwctxt mxl musicxml mscx mscz gp gp3 gp4 gp5 gpx mus musx'.split(' '))hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/score/mount-score.mjs?v=4852a03b')).mountScore(file,container,opts));
+for(const extension of HMP_CODE_EXT)hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/code/viewer.mjs?v=dc7d56e3')).mountCodeFile(file,container,opts));
 // Diffs and patches (unified, git, format-patch, context, normal, combined) open as a paper-like list of changes; plain .txt/.log files that look like a diff get a small 'View as changes?' bar.
-hmpDev2PageMounts.set('diff',async(file,container,opts)=>(await import('./visual-viewers/diff/diff-view.mjs?v=223')).mountDiff(file,container,opts));
-{const t0=hmpDev2PageMounts.get('txt');if(t0)hmpDev2PageMounts.set('txt',async(file,container,opts)=>(await import('./visual-viewers/diff/diff-hint.mjs?v=223')).mountTextWithHint(t0,file,container,opts));}
+hmpDev2PageMounts.set('diff',async(file,container,opts)=>(await import('./visual-viewers/diff/diff-view.mjs?v=d067d19c')).mountDiff(file,container,opts));
+{const t0=hmpDev2PageMounts.get('txt');if(t0)hmpDev2PageMounts.set('txt',async(file,container,opts)=>(await import('./visual-viewers/diff/diff-hint.mjs?v=f3f95e8c')).mountTextWithHint(t0,file,container,opts));}
 {const dIn=document.getElementById('midi');if(dIn)for(const x of ['.diff','.patch','.rej'])if(!dIn.accept.toLowerCase().includes(x))dIn.accept+=','+x;}
 // Executable viewer (PE, ELF, Mach-O, ar archives, object files, firmware images, Java .class files). Programs are only displayed, never run.
 const HMP_EXE_EXT=new Set('exe dll sys ocx scr efi cpl drv mui so elf o ko axf dylib bundle macho obj a lib ar hex ihx srec s19 s28 s37 mot bin rom fw class pyc pyo wasm'.split(' '));
 // Executable mount. .obj is shared by the CAD viewer (Wavefront text) and COFF/OMF object files: routed by content below.
-const hmpExeMount=async(file,container,opts)=>(await import('./visual-viewers/exe/exe-view.mjs?v=221')).mountExeFile(file,container,opts);
+const hmpExeMount=async(file,container,opts)=>(await import('./visual-viewers/exe/exe-view.mjs?v=b57c99e5')).mountExeFile(file,container,opts);
 const hmpCadObjMount=globalThis.hmpVisualViewers.get('obj'); // CAD mount registered by cad-viewer-dev2.js before this script runs
 // Binary signatures (ELF, OMF THEADR/LIBHDR, COFF machine words, Mach-O, ar) are checked before any text test: they always go to the executable viewer.
 const hmpBinarySig=h=>(h[0]===0x7F&&h[1]===0x45&&h[2]===0x4C&&h[3]===0x46)||h[0]===0x80||h[0]===0x82||[0x8664,0x014C,0xAA64,0x01C4,0x01C0].includes(h[0]|h[1]<<8)||
@@ -761,13 +761,13 @@ async function hmpObjIsWavefront(file){
 for(const extension of HMP_EXE_EXT)if(extension!=='obj')hmpDev2PageMounts.set(extension,hmpExeMount);
 hmpDev2PageMounts.set('obj',async(file,container,opts)=>((hmpCadObjMount&&await hmpObjIsWavefront(file))?hmpCadObjMount(file,container,opts):hmpExeMount(file,container,opts)));
 {const exeInput=document.getElementById('midi');if(exeInput){const acc=new Set(exeInput.accept.split(',').filter(Boolean));for(const extension of HMP_EXE_EXT)acc.add('.'+extension);exeInput.accept=[...acc].join(',');}}
-for(const extension of ['lnk','desktop','directory','url','website','webloc','fileloc','library-ms','searchconnector-ms'])hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/shortcut/shortcut-viewer.mjs?v=222')).mountShortcut(file,container,opts));
+for(const extension of ['lnk','desktop','directory','url','website','webloc','fileloc','library-ms','searchconnector-ms'])hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/shortcut/shortcut-viewer.mjs?v=2605656d')).mountShortcut(file,container,opts));
 {const shortcutInput=document.getElementById('midi');if(shortcutInput)for(const extension of ['lnk','desktop','directory','url','website','webloc','fileloc','library-ms','searchconnector-ms'])if(!shortcutInput.accept.toLowerCase().includes('.'+extension))shortcutInput.accept+=',.'+extension;}
 for (const [extension, mount] of hmpDev2PageMounts) globalThis.hmpVisualViewers.set(extension, mount);
 globalThis.hmpViewersReady?.then(() => { for (const [extension, mount] of hmpDev2PageMounts) globalThis.hmpVisualViewers.set(extension, mount); });
 // Markdown (.md etc.) is rendered like a Markdown reader; it still counts as plain text for routing (View source switches back).
 const HMP_MD_EXT = new Set('md markdown mdown mkd mkdn'.split(' '));
-const hmpMdMount = async (file, container, opts) => (await import('./visual-viewers/md-reader.mjs?v=222')).mountMdReader(file, container, opts);
+const hmpMdMount = async (file, container, opts) => (await import('./visual-viewers/md-reader.mjs?v=3793fb8b')).mountMdReader(file, container, opts);
 const HMP_PW_EXT = new Set('docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm doc dot xls xlt odt ott ods ots odp otp cbz zip ppt pps pot hwp hwpx rar 7z cbr cb7'.split(' '));
 function hmpVisualMountFor(file) {
     if (HMP_MD_EXT.has(hmpRawExt(file)) && !hmpKnownText.has(file)) return hmpMdMount;
@@ -775,7 +775,7 @@ function hmpVisualMountFor(file) {
     if(HMP_CODE_EXT.has(extension)&&hmpCodeAmbiguous(extension)&&(hmpForcedCodecs.get(file)==='video'||(!hmpForcedCodecs.has(file)&&/^video\//i.test(file.type||''))))return null;
     const mount = globalThis.hmpVisualViewers.get(extension);
     // Password-protected documents: ask for the password, decrypt in memory, open the plain copy (visual-viewers/password/gate.mjs).
-    const hmpPwWrap=m=>{const raw=hmpRawExt(file);return (HMP_PW_EXT.has(extension)||HMP_PW_EXT.has(raw))?(f,c,o)=>import('./visual-viewers/password/gate.mjs?v=3').then(g=>g.openWithPassword(m,f,c,o,HMP_PW_EXT.has(raw)?raw:extension)):m;};
+    const hmpPwWrap=m=>{const raw=hmpRawExt(file);return (HMP_PW_EXT.has(extension)||HMP_PW_EXT.has(raw))?(f,c,o)=>import('./visual-viewers/password/gate.mjs?v=fda3c54b').then(g=>g.openWithPassword(m,f,c,o,HMP_PW_EXT.has(raw)?raw:extension)):m;};
     return typeof mount === 'function' ? hmpPwWrap(hmpRawExt(file)===extension?mount:(f,c,o)=>mount(hmpAliasFile(f,extension),c,o)) : null;
 }
 // Documents whose extension is also an everyday text file are opened only when chosen explicitly (Open / drop), never picked up by folder scans.
@@ -1612,7 +1612,7 @@ function showSong() { if (!original)
 
 const HMP_FFMPEG_FILES={js:{path:'ffmpeg/ffmpeg-core.js',type:'text/javascript',sha256:'b266ab5b952555881dd6310663986994a182acb2b7ff25cf10a25f7a37ac2b21'},wasm:{path:'ffmpeg/ffmpeg-core.wasm',type:'application/wasm',sha256:'9f57947a5bd530d8f00c5b3f2cb2a3492faa7e5d823315342d6a8656d0a6b7b7'}};
 // Second ("extra") FFmpeg core, loaded only when the main core cannot open a file: libdav1d (AV1), libopenmpt (tracker modules), libgme (game music), libopenjpeg.
-const HMP_FFMPEG_EXTRA_FILES={js:{path:'ffmpeg/ffmpeg-core-extra.js?v=222',type:'text/javascript',sha256:'7cecf476bdca2dd38568a03d605ac08562f6ad0d76753dca2bbbfc6fa8ac28c3'},wasm:{path:'ffmpeg/ffmpeg-core-extra.wasm',type:'application/wasm',sha256:'d1a115dd68657e5f0a9b5c78938710eec06d8bc3a742c4d970ba480e645f71b2'}};
+const HMP_FFMPEG_EXTRA_FILES={js:{path:'ffmpeg/ffmpeg-core-extra.js?v=aaf672cf',type:'text/javascript',sha256:'7cecf476bdca2dd38568a03d605ac08562f6ad0d76753dca2bbbfc6fa8ac28c3'},wasm:{path:'ffmpeg/ffmpeg-core-extra.wasm',type:'application/wasm',sha256:'d1a115dd68657e5f0a9b5c78938710eec06d8bc3a742c4d970ba480e645f71b2'}};
 const HMP_EXTRA_EXT=/\.(mod|xm|s3m|it|669|mtm|stm|umx|mptm|okt|far|ult|amf|ams|dbm|dmf|dsm|mdl|med|mt2|psm|ptm|j2b|mo3|vgm|vgz|nsf|nsfe|spc|gbs|hes|kss|ay|sap|gym)$/i;
 globalThis.hmpPreferExtraCore=f=>!!f&&HMP_EXTRA_EXT.test(f.name||'');
 let hmpFfmpegExtraCache=null;
@@ -1663,7 +1663,7 @@ async function decodeFallbackCore(file,video,signal,quiet,extra){
     if(file.size>512*1024*1024)throw Error('Codec fallback is limited to 512 MiB because the browser decoder stores files in memory.');
     signal?.throwIfAborted();
     const core=await (extra?hmpBundledExtraCore(signal):hmpBundledCodecCore(signal));
-    const worker=new Worker(new URL('hmp-ffmpeg-worker.js?v=233',location.href));
+    const worker=new Worker(new URL('hmp-ffmpeg-worker.js?v=5232c116',location.href));
     const bar=quiet?{}:$('load-progress');if(!quiet){bar.hidden=false;bar.value=0;}
     try{return await new Promise((resolve,reject)=>{
         const abort=()=>reject(new DOMException('Cancelled','AbortError'));
@@ -1763,7 +1763,7 @@ function clearVideo() { videoLoadAbort?.abort(); videoLoadAbort = null; const v 
     URL.revokeObjectURL(videoURL); videoURL = null; player.video = null; }
 let hmpVisualSession = null;
 globalThis.hmpVisualSessionNow = () => hmpVisualSession;
-const hmpSlideshowOpen = file => { if (/\.(pptx|pptm|ppsx|ppsm|potx|potm|ppt|pps|pot|odp|otp|fodp)$/i.test(file?.name || '')) import('./visual-viewers/slideshow/slideshow.mjs?v=221').then(m => m.installSlideshow()).catch(() => {}); }; // slide show (F5): loaded only when a presentation is opened
+const hmpSlideshowOpen = file => { if (/\.(pptx|pptm|ppsx|ppsm|potx|potm|ppt|pps|pot|odp|otp|fodp)$/i.test(file?.name || '')) import('./visual-viewers/slideshow/slideshow.mjs?v=98774c3c').then(m => m.installSlideshow()).catch(() => {}); }; // slide show (F5): loaded only when a presentation is opened
 function hmpVisualTransport(active) {
     for (const id of ['play', 'replay', 'back', 'forward', 'seek']) $(id).disabled = active;
     $('clock').hidden = active;
@@ -1833,7 +1833,7 @@ function hmpDocEditAttach(session, file) {
     // Click-to-edit is the only way to edit: clicking in the text (or typing after selecting some) puts the caret in place.
     session.editInfo = info;
     const implicitSync = () => session.implicit?.update();
-    import('./visual-viewers/doc-implicit.mjs?v=208').then(m => {
+    import('./visual-viewers/doc-implicit.mjs?v=9f50bf35').then(m => {
         if (hmpVisualSession !== session) return;
         session.implicit = m.attachImplicit({ session, begin: () => hmpDocEditBegin(), getEdit: () => session.docEdit, saveAs: () => $('file-save-as').click(), blocked: () => !!document.querySelector('dialog[open]:not(#playlist):not(.hmp-offline-banner)') });
         implicitSync();
@@ -1846,7 +1846,7 @@ function hmpDocEditAttach(session, file) {
         if (session.docEdit) { sync(); return session.docEdit; }
         reason.textContent = 'Preparing text editing…'; session.editMessage = null; sync();
         try {
-            const m = await import(new URL('visual-viewers/doc-edit.mjs?v=224', location.href).href);
+            const m = await import(new URL('visual-viewers/doc-edit.mjs?v=bc95e450', location.href).href);
             const de = await m.startEditing({ file, mode: info.mode, kind: info.kind, ext: hmpRawExt(file), container: session.container, status: t => { reason.textContent = t; }, toast: t => session.implicit?.note(t), onChange: sync });
             if (hmpVisualSession !== session) { de.destroy(); return null; }
             session.docEdit = de; reason.textContent = ''; return de;
@@ -1860,7 +1860,7 @@ function hmpDocEditAttach(session, file) {
     redo.onclick = () => { session.docEdit?.redo(); sync(); };
     revert.onclick = () => { session.docEdit?.revert(); sync(); };
     // Notepad-style menus, Find/Replace, Go To, status bar, save with encoding (visual-viewers/notepad/): plain text and code files
-    if (info.mode === 'text' && !/^x?html?$/i.test(hmpRawExt(file))) import('./visual-viewers/notepad/notepad-ui.mjs?v=224').then(m => {
+    if (info.mode === 'text' && !/^x?html?$/i.test(hmpRawExt(file))) import('./visual-viewers/notepad/notepad-ui.mjs?v=8b7652e0').then(m => {
         if (hmpVisualSession !== session) return;
         m.attachNotepad({ session, stage: host, begin: () => hmpDocEditBegin(), getEdit: () => session.docEdit, saveAs: () => $('file-save-as').click(), openFile: f => globalThis.hmpOpenLocalFile?.(f), note: (t, ms) => session.implicit?.note(t, ms), autoBegin: hmpExtOf(file) === 'txt' });
     }).catch(e => console.warn('[HMP] Notepad tools unavailable', e));
@@ -1943,7 +1943,7 @@ globalThis.hmpDocFindKey = e => {
     if (!s || s.kind !== 'document' || !s.container.isConnected || document.querySelector('dialog[open]:not(#playlist):not(.hmp-offline-banner)')) return;
     if (t?.closest && !t.closest('#hmp-docfind') && ((t.closest('input,textarea,select') && !t.closest('.hsg-kb')) || (t.isContentEditable && !t.closest('#hmp-visual-stage')))) return;
     e.preventDefault(); e.stopImmediatePropagation();
-    import('./visual-viewers/doc-find.mjs?v=223').then(m => m.installDocFind().open(s)).catch(() => {});
+    import('./visual-viewers/doc-find.mjs?v=4946f02b').then(m => m.installDocFind().open(s)).catch(() => {});
 };
 document.addEventListener('keydown', globalThis.hmpDocFindKey, true);
 document.addEventListener('keydown', e => {
@@ -2890,7 +2890,7 @@ $('midioutput').addEventListener('change',()=>setTimeout(hmpMidiFxSync,0));
 setInterval(hmpMidiFxSync,500);
 // Chords, key and BPM for audio files, computed from FFT spectra in a worker (no MIDI transcription).
 // One copy of the analysis worker: hmp-chord-worker.js (also used by hmp-window-analysis.js). Blob workers cannot importScripts relative URLs, so the page folder is passed in.
-const HMP_ANALYSIS_WORKER='self.__hmpBase='+JSON.stringify(new URL('./',location.href).href)+';importScripts(self.__hmpBase+"hmp-chord-worker.js?v=221");';
+const HMP_ANALYSIS_WORKER='self.__hmpBase='+JSON.stringify(new URL('./',location.href).href)+';importScripts(self.__hmpBase+"hmp-chord-worker.js?v=944fc9aa");';
 const hmpAudioAnalysis=new WeakMap();
 try{$('audio-analysis').checked=localStorage.getItem('hmp.audioAnalysis')!=='false';}catch{}
 $('audio-analysis').addEventListener('change',e=>{try{localStorage.setItem('hmp.audioAnalysis',String(e.target.checked));}catch{}});
@@ -3241,7 +3241,7 @@ try{$('mr-detect').checked=localStorage.getItem('hmp.mrDetect')!=='false';}catch
 $('mr-detect').addEventListener('change',e=>{try{localStorage.setItem('hmp.mrDetect',String(e.target.checked));}catch{}});
 const hmpSha=async buf=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',buf))].map(b=>b.toString(16).padStart(2,'0')).join('');
 function hmpMRReset(){hmpMR.worker?.terminate();hmpMR.worker=null;hmpMR.ready=null;for(const p of hmpMR.pending.values())p.reject(Error('MR cancelled'));hmpMR.pending.clear();}
-function hmpMRWorker(){if(hmpMR.worker)return hmpMR.worker;const url=URL.createObjectURL(new Blob(['self.__hmpBase='+JSON.stringify(new URL('./',location.href).href)+';importScripts(self.__hmpBase+"hmp-fft.js?v=221");',HMP_MR_WORKER],{type:'text/javascript'})),w=hmpMR.worker=new Worker(url);URL.revokeObjectURL(url);
+function hmpMRWorker(){if(hmpMR.worker)return hmpMR.worker;const url=URL.createObjectURL(new Blob(['self.__hmpBase='+JSON.stringify(new URL('./',location.href).href)+';importScripts(self.__hmpBase+"hmp-fft.js?v=d5e19c29");',HMP_MR_WORKER],{type:'text/javascript'})),w=hmpMR.worker=new Worker(url);URL.revokeObjectURL(url);
  w.onmessage=e=>{const d=e.data,p=hmpMR.pending.get(d.id);if(!p)return;if('progress' in d){p.onProgress?.(d.progress,d.stage);return;}hmpMR.pending.delete(d.id);d.ok?p.resolve(d.result):p.reject(Error(d.error));};
  w.onerror=e=>{const err=Error(e.message||'MR worker failed');for(const p of hmpMR.pending.values())p.reject(err);hmpMR.pending.clear();hmpMR.worker=null;hmpMR.ready=null;w.terminate();};
  return w;}
@@ -5763,7 +5763,7 @@ async function hmpRenderScorePdf(signal) {
             const budget = await import(new URL('visual-viewers/document-pdf-budget.mjs', location.href).href);
         const staged = file.size > budget.FULL_PDF_BUFFER_LIMIT;
         if (originalExt === 'hwp' || originalExt === 'hwpx') {
-            const { exportHwpPdf } = await import(new URL('visual-viewers/office-region/hwp-save-as.mjs?v=228', location.href).href);
+            const { exportHwpPdf } = await import(new URL('visual-viewers/office-region/hwp-save-as.mjs?v=4aa5f081', location.href).href);
             const render = write => exportHwpPdf(file, signal, (page, pages) => {
                 message.textContent = 'Rendering PDF page ' + page + ' of ' + pages + '…';
             }, write);
@@ -5779,7 +5779,7 @@ async function hmpRenderScorePdf(signal) {
     function updateFormat() {
         $('save-as-suffix').textContent = '.' + format.value;
         // Password box (shared component, merged into this dialog): only for formats that can be written with a password.
-        { const host = $('save-as-pw'); if (source?.kind === 'docedit') import('./visual-viewers/password/save-password.mjs?v=2').then(m => m.sync(host, { ext: format.value, decrypted: !!source.visual?.container?.dataset?.hmpDecrypted })); else host.hidden = true; }
+        { const host = $('save-as-pw'); if (source?.kind === 'docedit') import('./visual-viewers/password/save-password.mjs?v=2da1ae76').then(m => m.sync(host, { ext: format.value, decrypted: !!source.visual?.container?.dataset?.hmpDecrypted })); else host.hidden = true; }
         if (source.kind === 'docedit') {
             $('save-as-bom-row').hidden = true; saveMode.disabled = true;
             if (source.visual?.docEdit?.rebuildNote) { message.textContent = source.visual.docEdit.rebuildNote; return; }
@@ -5843,7 +5843,7 @@ async function hmpRenderScorePdf(signal) {
     // The MIDI player's sheet engine as a score (rhythm fitting incl. staccato / portato, voices, beams); used by Save As .hmpscore and by the score editor's Import MIDI (globalThis.hmpMidiSheetScore). null = not possible, the caller falls back to the plain importer.
     async function hmpMidiSheetScore(file, midiBytes, o = {}) {
         try {
-            const SM = await import(new URL('visual-viewers/score/score-midi-import.mjs?v=223', location.href).href), song = player.song;
+            const SM = await import(new URL('visual-viewers/score/score-midi-import.mjs?v=bab3afe9', location.href).href), song = player.song;
             const same = song?.file && (song.file === file || (song.file.name === file.name && song.file.size === file.size));
             let duration = song?.duration, rate = song?.clockRate || 44100;
             if (!same) {   // a file that is not the loaded song (the score editor's Import MIDI): measure its length from the tempo map
@@ -5919,7 +5919,7 @@ async function hmpRenderScorePdf(signal) {
                     catch (e) { if (e.name === 'AbortError') throw e; }
                 }
                 const parts = [];
-                const pwHost = $('save-as-pw'); let pwText = (await import('./visual-viewers/password/save-password.mjs?v=2')).value(pwHost);
+                const pwHost = $('save-as-pw'); let pwText = (await import('./visual-viewers/password/save-password.mjs?v=2da1ae76')).value(pwHost);
                 if (dest && !pwText) stream = await dest.createWritable();
                 try {
                     await de.exportTo({ format: ext === 'txt' && hmpRawExt(source.file) !== 'txt' || ext === 'txt' && de.mode !== 'text' ? 'txt' : ext === 'hwp' ? 'hwp' : 'same', signal, onProgress: p => { message.textContent = 'Saving… ' + p + '%'; }, onChunk: async u => { signal.throwIfAborted(); if (stream) await stream.write(u); else parts.push(u); } });
@@ -5927,7 +5927,7 @@ async function hmpRenderScorePdf(signal) {
                     if (stream) { await stream.close(); stream = null; de.markSaved(); source.visual?.onSavedAs?.(dest); dialog.close(); status('Saved: ' + dest.name); return; }
                 } finally { if (stream) await stream.abort().catch(() => {}); }
                 blob = new Blob(parts, { type: 'application/octet-stream' });
-                if (pwText) { message.textContent = 'Protecting the file with your password…'; try { blob = await (await import('./visual-viewers/password/save-password.mjs?v=2')).encryptBlob(blob, ext, pwText, { onProgress: p => { message.textContent = 'Protecting… ' + Math.round(p * 100) + '%'; } }); } finally { pwText = ''; (await import('./visual-viewers/password/save-password.mjs?v=2')).clear(pwHost); } }
+                if (pwText) { message.textContent = 'Protecting the file with your password…'; try { blob = await (await import('./visual-viewers/password/save-password.mjs?v=2da1ae76')).encryptBlob(blob, ext, pwText, { onProgress: p => { message.textContent = 'Protecting… ' + Math.round(p * 100) + '%'; } }); } finally { pwText = ''; (await import('./visual-viewers/password/save-password.mjs?v=2da1ae76')).clear(pwHost); } }
                 if (dest) { const w = await dest.createWritable(); try { await w.write(blob); await w.close(); } catch (e) { await w.abort().catch(() => {}); throw e; } de.markSaved(); source.visual?.onSavedAs?.(dest); dialog.close(); status('Saved: ' + dest.name); return; }
                 hmpDownloadBlob(blob, outputName); browserDownload = true;
                 de.markSaved(); dialog.close(); status('Download requested: ' + outputName);
@@ -5967,7 +5967,7 @@ async function hmpRenderScorePdf(signal) {
                 }
                 if (source.file.size > 8 * 1048576) { const er = Error('This MIDI file is too big to turn into sheet music (the limit is 8 MB). You can still save it as MID or WAV.'); er.hmpFriendly = true; throw er; }
                 message.textContent = 'Turning the notes into sheet music…';
-                const SM = await import(new URL('visual-viewers/score/score-midi-import.mjs?v=223', location.href).href), MM = await import(new URL('visual-viewers/score/score-model.mjs?v=221', location.href).href);
+                const SM = await import(new URL('visual-viewers/score/score-midi-import.mjs?v=bab3afe9', location.href).href), MM = await import(new URL('visual-viewers/score/score-model.mjs?v=ea6c3712', location.href).href);
                 let sc = null;
                 const midiBytes = new Uint8Array(await source.file.arrayBuffer());
                 // First choice: exactly the sheet music the Sheet view shows (same rhythm fitting, voices, beams and stem directions).
@@ -8866,7 +8866,7 @@ function loadLyricsClient() {
   if (globalThis.LyricsTranscriber) return Promise.resolve();
   if (!lyricsClientLoad) lyricsClientLoad = new Promise((resolve, reject) => {
     const s = document.createElement('script');
-    s.src = new URL('assets/lyrics/lyrics-client.js?v=195-gpu-editor1', document.baseURI).href;
+    s.src = new URL('assets/lyrics/lyrics-client.js?v=c2bdc2c4', document.baseURI).href;
     s.onload = () => resolve();
     s.onerror = () => { lyricsClientLoad = null; s.remove(); reject(Error('the lyrics files (assets/lyrics/) could not be loaded')); };
     document.head.append(s);
@@ -8907,7 +8907,7 @@ async function transcribeLyrics(a16, { signal, onStage = () => { }, language = '
   signal?.throwIfAborted();
   // Transformers.js appends the requested filename itself.  Including {path}
   // here makes it request .../{path}/config.json literally.
-  const lt = new LyricsTranscriber({ baseUrl: new URL('assets/lyrics/', document.baseURI).href, useBlob: false, workerUrl: new URL('assets/lyrics/lyrics-worker.js?v=195-gpu-editor1',document.baseURI).href, transformersUrl: new URL('assets/lyrics/transformers.min.js?v=194-whisper-fix1',document.baseURI).href, wasmBase: location.protocol==='file:' ? new URL('assets/lyrics/', document.baseURI).href : HMP_STORAGE_BASE+'ort/', wasmFiles: { mjs: 'ort-wasm-simd-threaded.asyncify.mjs', wasm: 'ort-wasm-simd-threaded.asyncify.wasm' }, device, dtype: 'q4', remoteHost: LYRICS_MODEL_ROOT.replace(/onnx-community\/whisper-large-v3-turbo\/resolve\/main\/$/, ''), remotePathTemplate: '{model}/resolve/{revision}/', retries: 0, fallbackToWasm: false });
+  const lt = new LyricsTranscriber({ baseUrl: new URL('assets/lyrics/', document.baseURI).href, useBlob: false, workerUrl: new URL('assets/lyrics/lyrics-worker.js?v=330a66b7',document.baseURI).href, transformersUrl: new URL('assets/lyrics/transformers.min.js?v=06b48714',document.baseURI).href, wasmBase: location.protocol==='file:' ? new URL('assets/lyrics/', document.baseURI).href : HMP_STORAGE_BASE+'ort/', wasmFiles: { mjs: 'ort-wasm-simd-threaded.asyncify.mjs', wasm: 'ort-wasm-simd-threaded.asyncify.wasm' }, device, dtype: 'q4', remoteHost: LYRICS_MODEL_ROOT.replace(/onnx-community\/whisper-large-v3-turbo\/resolve\/main\/$/, ''), remotePathTemplate: '{model}/resolve/{revision}/', retries: 0, fallbackToWasm: false });
   const t0 = performance.now(), est = (40 + dur * 1.5) * 1000, WATCHDOG = 15 * 60000;
   const st = { stage: 'vad', loaded: 0, total: 0, dl: t0, runStart: 0, f: 0, evAt: 0 };
   let last = t0, dead = false, timedOut = false, timer = 0;
@@ -12027,4 +12027,4 @@ for(const id of ['midi','sf'])$(id).addEventListener('change',e=>{const selected
     window.addEventListener('unhandledrejection',e=>{if(e.reason?.name==='AbortError')return;status(e.reason?.hmpFriendly?e.reason.message:(globalThis.hmpFriendlyMessage?.(e.reason)||String(e.reason?.message||e.reason||'Something went wrong. Please try again.')))});
  window.addEventListener('error',e=>{if(e.error?.name==='AbortError')return;if(e.error?.hmpFriendly)return status(e.error.message);if(/ResizeObserver loop|^Script error\.?$/.test(e.message||''))return;if(e.message)status(globalThis.hmpFriendlyMessage?hmpFriendlyMessage(e.error||Error(e.message)):'Something went wrong. Please try again.')});
 })();
-})();</script><script src="hmp-wav-header.js?v=221"></script><script src="hmp-rec-common.js?v=221"></script><script src="hmp-rec-audio.js?v=222"></script><script src="hmp-rec-photo.js"></script><script src="hmp-rec-video-dev2.js?v=222"></script><script src="hmp-editor-curves.js?v=222"></script><script src="hmp-editor-graph.js?v=222"></script><script src="hmp-midi-automation.js"></script><script src="hmp-automation-clock.js"></script><script src="hmp-automated-midi-pcm.js?v=223"></script><script src="hmp-live-wave.js"></script><script src="hmp-reverse-midi.js"></script><script src="hmp-stream-wav.js?v=221"></script><script src="hmp-midi-render-fx.js?v=221"></script><script src="hmp-stream-png.js?v=222"></script><script src="hmp-editor-webm.js?v=222"></script><script src="hmp-editor-audio-tools.js?v=221"></script><script src="hmp-editor-keyframes.js?v=222"></script><script src="hmp-editor-tracks.js?v=229"></script><script src="hmp-editor-render.js?v=222"></script><script src="hmp-editor-text.js?v=222"></script><script src="hmp-editor-subs.js?v=222"></script><script src="hmp-editor-fx.js?v=222"></script><script src="hmp-editor-trans.js?v=222"></script><script src="hmp-media-editor.js?v=235"></script><script src="hmp-equation.js?v=203"></script><script src="hmp-curve-eval.js?v=216"></script><script src="hmp-curve-editor.js?v=229"></script><script src="hmp-fft.js?v=221"></script><script src="hmp-audio-dsp.js?v=229"></script><script src="hmp-audio-expr.js?v=203"></script><script src="hmp-audio-oplog.js?v=235"></script><script src="hmp-audio-specpanel.js?v=229"></script><script src="hmp-editor-shortcuts.js?v=229"></script><script src="hmp-audio-long.js?v=235"></script><script src="hmp-audio-edit.js?v=235"></script><script src="hmp-score-edit.js?v=235"></script><script src="hmp-editor-focus.js?v=221"></script><script src="hmp-convert-av.js"></script><script src="hmp-convert-img.js?v=222"></script><script src="hmp-convert-cad.js"></script><script src="hmp-convert-doc.js?v=222"></script><script src="hmp-convert-pcb.js?v=223"></script></body></html>
+})();</script><script src="hmp-wav-header.js?v=5a8dee67"></script><script src="hmp-rec-common.js?v=049c92bc"></script><script src="hmp-rec-audio.js?v=6f689ae2"></script><script src="hmp-rec-photo.js"></script><script src="hmp-rec-video-dev2.js?v=9cce7fed"></script><script src="hmp-editor-curves.js?v=2b9f1bd5"></script><script src="hmp-editor-graph.js?v=bfb623a6"></script><script src="hmp-midi-automation.js"></script><script src="hmp-automation-clock.js"></script><script src="hmp-automated-midi-pcm.js?v=73a7b4ab"></script><script src="hmp-live-wave.js"></script><script src="hmp-reverse-midi.js"></script><script src="hmp-stream-wav.js?v=27083d86"></script><script src="hmp-midi-render-fx.js?v=9ff94fef"></script><script src="hmp-stream-png.js?v=5571598b"></script><script src="hmp-editor-webm.js?v=e602f13f"></script><script src="hmp-editor-audio-tools.js?v=556370d7"></script><script src="hmp-editor-keyframes.js?v=bb217bf3"></script><script src="hmp-editor-tracks.js?v=50e19ac4"></script><script src="hmp-editor-render.js?v=25f997bf"></script><script src="hmp-editor-text.js?v=1d6207b2"></script><script src="hmp-editor-subs.js?v=feb05e58"></script><script src="hmp-editor-fx.js?v=294198a9"></script><script src="hmp-editor-trans.js?v=6d6be46b"></script><script src="hmp-media-editor.js?v=daad216b"></script><script src="hmp-equation.js?v=8740e667"></script><script src="hmp-curve-eval.js?v=7d9de94f"></script><script src="hmp-curve-editor.js?v=b1d701bd"></script><script src="hmp-fft.js?v=d5e19c29"></script><script src="hmp-audio-dsp.js?v=a7b70242"></script><script src="hmp-audio-expr.js?v=d7263937"></script><script src="hmp-audio-oplog.js?v=7476e8f4"></script><script src="hmp-audio-specpanel.js?v=6b22ae34"></script><script src="hmp-editor-shortcuts.js?v=d1f48738"></script><script src="hmp-audio-long.js?v=61ea2b66"></script><script src="hmp-audio-edit.js?v=d00b5161"></script><script src="hmp-score-edit.js?v=f78bd810"></script><script src="hmp-editor-focus.js?v=0b8ca7f2"></script><script src="hmp-convert-av.js"></script><script src="hmp-convert-img.js?v=c7d131f8"></script><script src="hmp-convert-cad.js"></script><script src="hmp-convert-doc.js?v=676d12f7"></script><script src="hmp-convert-pcb.js?v=8034d60a"></script></body></html>

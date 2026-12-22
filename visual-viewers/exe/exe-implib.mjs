@@ -1,7 +1,7 @@
 // HMP executable viewer: import libraries (MIT). Parses only; nothing is run.
 // Short import members (MS link.exe / GNU dlltool style, Sig1 0000 / Sig2 FFFF) and
 // classic COFF import members (.idata$2..$7 sections) are read from their documented layouts.
-import { cstr } from './exe-core.mjs?v=221';
+import { cstr } from './exe-core.mjs?v=eb1f56c6';
 export const IMP_TYPE = ['CODE', 'DATA', 'CONST'], IMP_NAME = ['ORDINAL', 'NAME', 'NAME_NOPREFIX', 'NAME_UNDECORATE'];
 export const MACHINE = { 0: 'any', 0x14c: 'x86', 0x8664: 'x64', 0x1c0: 'ARM', 0x1c4: 'ARM Thumb-2', 0xaa64: 'ARM64', 0x166: 'MIPS', 0x1f0: 'PowerPC', 0x200: 'IA-64', 0x5064: 'RISC-V 64' };
 export const machineName = m => MACHINE[m] || ('0x' + (m >>> 0).toString(16));

@@ -1,5 +1,5 @@
 /* promotion safety: a page that does not list hmp-fft.js yet (older index.html) still gets it while the parser is running */
-if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpFft)document.write('<script src="hmp-fft.js?v=221"><\/script>');
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpFft)document.write('<script src="hmp-fft.js?v=d5e19c29"><\/script>');
 /* HMP audio DSP library: pure functions on arrays of Float32Array (one per channel).
  * Loaded by the audio editor worker (importScripts) and by the audio editor panel (for effect metadata).
  * Every effect: EFFECTS[id] = { name, group, desc, params:[...], run: async (chs, sr, p, ctx) }.

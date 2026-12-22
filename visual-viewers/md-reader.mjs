@@ -1,9 +1,9 @@
 // Markdown reader (GitHub-style rendering). Dependency-free, lazy module; safe: every node is created with
 // createElement/textContent (no innerHTML), HTML in the source is escaped or reduced to a tiny attribute-free allowlist.
 // Small files render progressively in time slices; files over 5 MB use a byte-offset block index plus windowed rendering.
-import { createLocalContext, isLocalRef } from './local-folder.mjs?v=221';
-import { decodeHtml } from './office-region/xml-entities.mjs?v=221';
-import { detectEncoding } from './office-region/text-regions.mjs?v=222';   // the one encoding detector for the whole app
+import { createLocalContext, isLocalRef } from './local-folder.mjs?v=52515af4';
+import { decodeHtml } from './office-region/xml-entities.mjs?v=8a250126';
+import { detectEncoding } from './office-region/text-regions.mjs?v=ef3a1d94';   // the one encoding detector for the whole app
 const BIG = 5 * 1048576, CHUNK = 2 << 20, HARD = 1 << 20, PLAIN_LIMIT = 200000;
 const INL_MAX = 20000; // inline parsing is skipped (plain text) above this many chars: its worst cases are quadratic
 const K_OTHER = 0, K_LIST = 1, K_ICODE = 2, K_HEAD = 3, K_FM = 4;
@@ -568,7 +568,7 @@ async function mountInner(file, container, signal) {
       srcHost = mk('div', 'hmpmd-src'); root.insertBefore(srcHost, toc); srcAC = new AbortController();
       try {
         const stem = file.name.replace(/\.[^.\\/]+$/, '') || file.name, plainFile = new File([file], stem + '.txt', { type: 'text/plain', lastModified: file.lastModified });
-        const m = await import('./office-region/mount-text-region.mjs?v=222'); const c = await m.mountTextRegion(plainFile, srcHost, { signal: srcAC.signal });
+        const m = await import('./office-region/mount-text-region.mjs?v=cf8711b3'); const c = await m.mountTextRegion(plainFile, srcHost, { signal: srcAC.signal });
         if (!live() || !srcHost) { c?.(); return; } srcCleanup = c;
       } catch (e) { if (srcHost) { srcHost.textContent = 'The plain text view could not be opened.'; } }
     } else {
@@ -738,7 +738,7 @@ export async function mountMdReader(file, container, { signal } = {}) {
     if (e?.name === 'AbortError' || signal?.aborted) throw e;
     console.warn('[HMP] Markdown reader unavailable, showing plain text', e);
     const stem = file.name.replace(/\.[^.\\/]+$/, '') || file.name;
-    const m = await import('./office-region/mount-text-region.mjs?v=222');
+    const m = await import('./office-region/mount-text-region.mjs?v=cf8711b3');
     return m.mountTextRegion(new File([file], stem + '.txt', { type: 'text/plain' }), container, { signal });
   }
 }

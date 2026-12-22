@@ -1,7 +1,7 @@
 // MIT License. Copyright (c) HMP Web contributors.
 // Low-level HWP 5 writing helpers shared by the plain writer (hwp-write.mjs) and the distribution writer (password/hwp-dist.mjs):
 // record encoding, CRC-32, and packing a record stream the way Hancom stores it (raw deflate; optional CRC-32 + size trailer).
-import {deflate} from '../../office-region/flate.mjs?v=221';
+import {deflate} from '../../office-region/flate.mjs?v=7806cbf2';
 
 let table = null;
 export function crc32(u8) {

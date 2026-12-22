@@ -4,7 +4,7 @@
 // Bytes are scanned directly (the separator, quote, CR and LF are single ASCII units in every encoding detectEncoding returns: UTF-8,
 // EUC-KR/CP949, Shift_JIS, GBK/GB18030, Big5 and windows-125x never use them as trail bytes; UTF-16 is scanned as 16-bit units).
 // Memory: one read window plus one offset per 256 rows (Float64Array); nothing grows with the cell count.
-import {detectEncoding} from './text-regions.mjs?v=222';
+import {detectEncoding} from './text-regions.mjs?v=ef3a1d94';
 const NUM=/^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?%?$/;
 export const STRIDE=256;
 export class CsvRows{

@@ -1,16 +1,16 @@
 // Score editing operations (no DOM): cursor, selection, entry, generic event/property editing, spans, voices, measures, staves,
 // clipboard and bounded undo/redo that works on any kind of data. Works on a ScoreStore, so scores of any size can be edited
 // (only the measures around the cursor and the ones the user changed are held in memory). MIT.
-import { STEPS, parsePitch, pitchStr, midiOf, diaOf, evTicks, voiceTicks, capacity, keyAlters, newMeasure, defaultStaff, cloneJSON, emptyScore, spellMidi, splitLength, measureLen, resolveStates, KINDS, ARTICS, HEADS, TPQ, WHOLE, beatTicks } from './score-model.mjs?v=221';
-import { ScoreStore, kfPos, nres } from './score-store.mjs?v=221';
-import { refreshNumbering } from './score-measure-props.mjs?v=221';
-import { installAccEdit } from './score-editor-acc.mjs?v=221';
-import { installCtlEdit } from './score-editor-ctl.mjs?v=221';
-import { installObjEdit } from './score-editor-obj.mjs?v=221';
-import { installGraceEdit } from './score-editor-grace.mjs?v=221';
-import { installOrnEdit } from './score-editor-orn.mjs?v=221';
-import { installEntry } from './score-editor-entry.mjs?v=235';
-import { semisOf, centsOf, pitchWith, needsQa } from './score-accidentals.mjs?v=221';
+import { STEPS, parsePitch, pitchStr, midiOf, diaOf, evTicks, voiceTicks, capacity, keyAlters, newMeasure, defaultStaff, cloneJSON, emptyScore, spellMidi, splitLength, measureLen, resolveStates, KINDS, ARTICS, HEADS, TPQ, WHOLE, beatTicks } from './score-model.mjs?v=ea6c3712';
+import { ScoreStore, kfPos, nres } from './score-store.mjs?v=5e294033';
+import { refreshNumbering } from './score-measure-props.mjs?v=e945bacb';
+import { installAccEdit } from './score-editor-acc.mjs?v=d9754157';
+import { installCtlEdit } from './score-editor-ctl.mjs?v=1cd7195c';
+import { installObjEdit } from './score-editor-obj.mjs?v=3db13695';
+import { installGraceEdit } from './score-editor-grace.mjs?v=ba422cff';
+import { installOrnEdit } from './score-editor-orn.mjs?v=92ba97d7';
+import { installEntry } from './score-editor-entry.mjs?v=811bd613';
+import { semisOf, centsOf, pitchWith, needsQa } from './score-accidentals.mjs?v=d8381332';
 
 export const MAX_EDIT_MEASURES = Infinity;       // kept for older callers: there is no size limit any more
 const HIST_MAX = 150, HIST_BYTES = 24e6;

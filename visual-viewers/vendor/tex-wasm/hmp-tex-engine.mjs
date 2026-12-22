@@ -7,7 +7,7 @@
 // "TeX engine not installed" note.
 export const HMP_TEX_DISK_API = 1;
 
-const GLUE = new URL('./swiftlatex/hmp-tex-glue.js?v=210', import.meta.url).href;
+const GLUE = new URL('./swiftlatex/hmp-tex-glue.js?v=64487b4e', import.meta.url).href;
 const WASM = new URL('./swiftlatex/swiftlatexpdftex.wasm', import.meta.url).href;
 // TeX Live files: use the copy next to this module when it exists (offline / native / local use); otherwise the
 // hosted copy in the storage repo (static hosting cannot hold the ~115 MB tree). Only files LaTeX asks for are fetched.

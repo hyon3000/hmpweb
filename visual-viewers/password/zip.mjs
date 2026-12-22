@@ -4,11 +4,11 @@
 // writer (office-region/zip-build.mjs zipBlob). Each encrypted member is decrypted in 1 MiB steps and the archive is rebuilt as a
 // Blob of plain members (compressed bytes are copied, never recompressed), so any normal viewer can read it. The password
 // is only used to derive keys.
-import { readCentralDirectory, readZipRange, u16, u32 } from '../office-region/zip-core.mjs?v=222';
-import { zipBlob, crc32 } from '../office-region/zip-build.mjs?v=222';
-import { inflate } from '../office-region/flate.mjs?v=221';
-import { utf8, pbkdf2, hmac, AES, aesCtrLE, newCtr, concat, eq } from './crypto.mjs?v=1';
-import { PwError } from './ooxml.mjs?v=1';
+import { readCentralDirectory, readZipRange, u16, u32 } from '../office-region/zip-core.mjs?v=f42637e0';
+import { zipBlob, crc32 } from '../office-region/zip-build.mjs?v=36bc7e2a';
+import { inflate } from '../office-region/flate.mjs?v=7806cbf2';
+import { utf8, pbkdf2, hmac, AES, aesCtrLE, newCtr, concat, eq } from './crypto.mjs?v=ea39d5cf';
+import { PwError } from './ooxml.mjs?v=f809c7c1';
 const STEP = 1 << 20;
 const CT = Uint32Array.from({ length: 256 }, (_, i) => { let c = i; for (let j = 0; j < 8; j++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
 const crcb = (c, b) => (CT[(c ^ b) & 255] ^ (c >>> 8)) >>> 0;
@@ -103,7 +103,7 @@ export async function decryptZip(file, ctx, unlock, { signal, onProgress } = {})
 }
 // WinZip AES-256 AE-2 writer (and ZipCrypto-free): entries [{name, data: Uint8Array}] -> Blob. Used for Save with a password and tests.
 export async function encryptZipAes(entries, pw) {
-  const { deflate } = await import('../office-region/flate.mjs?v=221');
+  const { deflate } = await import('../office-region/flate.mjs?v=7806cbf2');
   const rows = [];
   for (const e of entries) {
     const plain = e.data, comp = plain.length > 32 ? await deflate(plain, { raw: true }) : plain, method = comp === plain || comp.length >= plain.length ? 0 : 8, body = method ? comp : plain;

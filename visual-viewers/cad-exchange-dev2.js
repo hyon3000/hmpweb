@@ -1,6 +1,6 @@
 (() => {
     'use strict';
-    const workerUrl=new URL('./cad-assets/exchange-worker.js?v=222',document.currentScript.src);
+    const workerUrl=new URL('./cad-assets/exchange-worker.js?v=3f6c887c',document.currentScript.src);
     const registry=globalThis.hmpVisualViewers??=new Map(),extensions=['step','stp','iges','igs','brep'];
     async function mountExchange(file,container,{signal,fcstdParts}={}){
         signal?.throwIfAborted();const extension=fcstdParts?'fcstd':file.name.split('.').at(-1).toLowerCase(),message=document.createElement('p');message.textContent='Loading CAD importer and tessellating '+file.name+'…';message.style.color='white';container.append(message);

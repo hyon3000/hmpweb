@@ -3,7 +3,7 @@
 // encrypted files are reported (`doc.encrypted`) and the caller falls back to its old path. Used by pdf-hybrid.mjs to reuse the original
 // font programs and original content streams when a PDF is rebuilt.
 import { latin1, pdfName as nameStr } from './pdf-writer.mjs';
-import { inflate as flateInflate } from '../../office-region/flate.mjs?v=221';
+import { inflate as flateInflate } from '../../office-region/flate.mjs?v=7806cbf2';
 
 export class Name { constructor(n) { this.n = n; } }
 export class Ref { constructor(num, gen) { this.num = num; this.gen = gen; } }

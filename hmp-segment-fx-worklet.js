@@ -1,4 +1,4 @@
-import './hmp-fft.js?v=221';   // defines globalThis.HmpFft (the one FFT) in this worklet scope
+import './hmp-fft.js?v=d5e19c29';   // defines globalThis.HmpFft (the one FFT) in this worklet scope
 
 class HmpMidiFx extends AudioWorkletProcessor{
  constructor(options){super();const n=this.n=2048,h=this.h=1024;this.amount=0;this.eq=null;

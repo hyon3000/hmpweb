@@ -1,6 +1,6 @@
 // Ctrl+F row scanner for .xlsx: a small worker that streams each sheet once (see scanSheetRows) and posts rows in bounded batches.
 // It never opens the sheet index or the OPFS prefix cache, so its memory does not grow with the row count. The caller terminates it when done.
-import {discoverSheets,scanSheetRows} from './office-region/xlsx-region.mjs?v=222';
+import {discoverSheets,scanSheetRows} from './office-region/xlsx-region.mjs?v=328752b0';
 let queued=0,waiter=null;
 const wake=()=>{if(waiter){const w=waiter;waiter=null;w()}};
 const gate=async()=>{while(queued>=4)await new Promise(r=>waiter=r)};

@@ -1,15 +1,15 @@
 /* promotion safety: a page that does not list hmp-editor-shortcuts.js yet gets it too */
-if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpEditorShortcuts)document.write('<script src="hmp-editor-shortcuts.js?v=229"><\/script>');
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpEditorShortcuts)document.write('<script src="hmp-editor-shortcuts.js?v=d1f48738"><\/script>');
 /* promotion safety: a page that does not list hmp-wav-header.js yet (older index.html) still gets it while the parser is running */
-if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpWavHeader)document.write('<script src="hmp-wav-header.js?v=221"><\/script>');
-if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpEditorIcons)document.write('<script src="hmp-editor-icons.js?v=235"><\/script>');
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpWavHeader)document.write('<script src="hmp-wav-header.js?v=5a8dee67"><\/script>');
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpEditorIcons)document.write('<script src="hmp-editor-icons.js?v=23f80476"><\/script>');
 /* HMP audio editor panel (GoldWave/Audacity-style). Tools > Audio editor, and "Edit audio..." on a clip in the media editor.
  * All DSP lives in hmp-audio-dsp.js and runs in hmp-audio-edit-worker.js. Public API: hmpAudioEdit.open({channels, sampleRate, name, onApply}). */
 (() => {
   'use strict';
   const D = globalThis.HmpAudioDsp; if (!D) return;
   const MAX_SAMPLES = 130e6, HISTORY_BYTES = 400e6, PEAK = 256;
-  if (!document.querySelector('link[href^="hmp-editor-ui.css"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'hmp-editor-ui.css?v=235'; document.head.appendChild(l); } // shared tokens/buttons/focus (older pages do not list it)
+  if (!document.querySelector('link[href^="hmp-editor-ui.css"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'hmp-editor-ui.css?v=517adaa4'; document.head.appendChild(l); } // shared tokens/buttons/focus (older pages do not list it)
   const css = document.createElement('style');
   css.textContent = `#dlg-audio-editor{padding:0;border:1px solid var(--hmp-edge);background:var(--hmp-bg);color:var(--hmp-text);font:var(--hmp-font);width:min(1100px,96vw);height:min(92vh,900px);max-width:none}
 #dlg-audio-editor[open]{display:flex;flex-direction:column;position:fixed;inset:32px 0 70px;margin:0;width:100%;height:auto;max-width:none;max-height:none;border-radius:0;border-width:1px 0;z-index:85;overflow:hidden}
@@ -305,7 +305,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
   function runWorker(msg, transfer) {
     return new Promise((res, rej) => {
       if (S.worker) { rej(new Error('busy')); return; }
-      const w = new Worker('hmp-audio-edit-worker.js?v=232'); S.worker = { w, rej }; syncButtons(); $('ae-prog').value = 0;
+      const w = new Worker('hmp-audio-edit-worker.js?v=561000e1'); S.worker = { w, rej }; syncButtons(); $('ae-prog').value = 0;
       w.onmessage = e => { const m = e.data; if (m.type === 'progress') { $('ae-prog').value = m.f; S.progCb?.(m.f); return; } w.terminate(); S.worker = null; syncButtons(); m.type === 'error' ? rej(new Error(m.message)) : res(m); };
       w.onerror = e => { w.terminate(); S.worker = null; syncButtons(); rej(new Error('The effect could not run in this browser.')); };
       w.postMessage(msg, transfer);

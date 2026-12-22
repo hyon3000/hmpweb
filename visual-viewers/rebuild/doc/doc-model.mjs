@@ -2,13 +2,13 @@
 // Reuses the viewer's own readers: cfb-range (container), legacy-doc-style (CHPX/PAPX + sprm decoding),
 // legacy-doc-inheritance (style sheet), legacy-doc-resources (sections, pictures) and legacy-doc-dom
 // (paragraph / table block builder). Everything above the byte level is new code.
-import { openCfb } from '../../office-region/cfb-range.mjs?v=227';
-import { makeChpxReader, readDocFonts } from '../../office-region/legacy-doc-style.mjs?v=222';
-import { openDocStyles, applyCharacter } from '../../office-region/legacy-doc-inheritance.mjs?v=222';
-import { openDocSections, readDocPicture } from '../../office-region/legacy-doc-resources.mjs?v=222';
-import { buildLegacyDocBlocks } from '../../office-region/legacy-doc-dom.mjs?v=222';
-import { makeRawPapx, listInfo, readListKinds } from './doc-lists.mjs?v=222';
-import { EditLimitError, memPart, readStream, toBlob, u16, u32 } from '../common/bytes.mjs?v=222';
+import { openCfb } from '../../office-region/cfb-range.mjs?v=2bd701e9';
+import { makeChpxReader, readDocFonts } from '../../office-region/legacy-doc-style.mjs?v=eb2326e8';
+import { openDocStyles, applyCharacter } from '../../office-region/legacy-doc-inheritance.mjs?v=20b5c4d6';
+import { openDocSections, readDocPicture } from '../../office-region/legacy-doc-resources.mjs?v=2da809af';
+import { buildLegacyDocBlocks } from '../../office-region/legacy-doc-dom.mjs?v=a3a8f2cb';
+import { makeRawPapx, listInfo, readListKinds } from './doc-lists.mjs?v=c323b2fa';
+import { EditLimitError, memPart, readStream, toBlob, u16, u32 } from '../common/bytes.mjs?v=2922f7f6';
 
 export const limits = Object.freeze({
   maxBytes: 24 * 1024 * 1024,      // source file size accepted for editing

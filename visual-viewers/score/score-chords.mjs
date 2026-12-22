@@ -3,8 +3,8 @@
 //   recognizeChord(pitches, opts)    -> ranked chord candidates for the notes that sound together
 //   notesAt / notesOfRefs            -> the sounding notes at one point / of a selection (written -> sounding pitch)
 //   createScanner / analyseWindow    -> streaming scan: chord per beat or bar, merged into segments (O(1) memory)
-import { parsePitch, midiOf, evTicks, measureLen, beatTicks, keyAlters, STEPS, SHARP_NAMES } from './score-model.mjs?v=221';
-import { qaOf } from './score-accidentals.mjs?v=221';
+import { parsePitch, midiOf, evTicks, measureLen, beatTicks, keyAlters, STEPS, SHARP_NAMES } from './score-model.mjs?v=ea6c3712';
+import { qaOf } from './score-accidentals.mjs?v=d8381332';
 
 export const NAME_STYLES = ['standard', 'jazz', 'roman', 'nashville'];
 const STEP_SEMI = [0, 2, 4, 5, 7, 9, 11];

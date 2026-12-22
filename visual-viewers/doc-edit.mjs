@@ -4,11 +4,11 @@
 //    8 bytes per section); only the section on screen is read; edited sections are kept in the overlay.
 //  - Word, PowerPoint, OpenDocument, HWPX: paragraphs are read from the XML parts that hold text (limit below); Save As
 //    rewrites only the changed parts and copies every other part of the package unchanged.
-import { FORMATS, scan, applyEdits, firstDiff } from './doc-edit-xml.mjs?v=223';
-import { readDirectory, readEntry, writePatched } from './doc-edit-zip.mjs?v=222';
-import { sniffEncoding, encodeSource } from './code/encoding.mjs?v=223';
-import { exportText, scanUnrepresentable } from './notepad/text-export.mjs?v=224';
-import { clampLine, lineOffset } from './notepad/notepad-core.mjs?v=224';
+import { FORMATS, scan, applyEdits, firstDiff } from './doc-edit-xml.mjs?v=e7348e1b';
+import { readDirectory, readEntry, writePatched } from './doc-edit-zip.mjs?v=5c98d3c5';
+import { sniffEncoding, encodeSource } from './code/encoding.mjs?v=43770277';
+import { exportText, scanUnrepresentable } from './notepad/text-export.mjs?v=3dfb3ce5';
+import { clampLine, lineOffset } from './notepad/notepad-core.mjs?v=af393c53';
 
 export const LIMITS = { part: 24 * 1024 * 1024, total: 64 * 1024 * 1024, lines: 400, singleSection: 2 * 1024 * 1024, sectionBytes: 8 * 1024 * 1024, editedSections: 500, editedChars: 64 * 1024 * 1024 };
 export const ZIP_KINDS = { docx: 'docx', docm: 'docx', dotx: 'docx', dotm: 'docx', pptx: 'pptx', pptm: 'pptx', ppsx: 'pptx', ppsm: 'pptx', potx: 'pptx', potm: 'pptx', odt: 'odf', ott: 'odf', odp: 'odf', otp: 'odf', hwpx: 'hwpx' };
@@ -87,7 +87,7 @@ function partsFor(kind, names) {
 // unusual package returns null and partsFor falls back to the conventional Contents/sectionN.xml numbering.
 async function hwpxParts(dir) {
   try {
-    const { openHwpxPackage } = await import('./office-region/hwpx-package.mjs?v=222');
+    const { openHwpxPackage } = await import('./office-region/hwpx-package.mjs?v=b27fa239');
     const zip = {
       find: async paths => new Map(paths.filter(p => dir.byName.has(p)).map(p => [p, dir.byName.get(p)])),
       stream: async e => new Blob([await readEntry(dir, e.name, LIMITS.part)]).stream(),
@@ -135,7 +135,7 @@ async function zipEditor(ctx) {
   const ui = mountParagraphs({ pkg, store });
   const textOf = () => { const lines = []; for (const it of ui.items) lines.push(ui.valueOf(it).replace(/\t/g, ' ')); return lines.join('\n') + '\n'; };
   // Character formatting (store keys 'fmt:<partIdx>:<paraIndex>' = SPANS): written by doc-edit-fmt.mjs; hwpx needs Contents/header.xml, odf reads styles.xml.
-  const F = await import('./doc-edit-fmt.mjs?v=223'), caps = (await import('./rebuild/common/charfmt.mjs?v=222')).capsFor(kind), extra = {};
+  const F = await import('./doc-edit-fmt.mjs?v=d04315e9'), caps = (await import('./rebuild/common/charfmt.mjs?v=a7f94eec')).capsFor(kind), extra = {};
   let extraReady = null;
   const loadExtra = () => extraReady ||= (async () => {
     try {
@@ -424,7 +424,7 @@ export async function startEditing(ctx) {
   { const { recall } = await import('./password/unlocked.mjs'); const plain = recall(ctx.file); if (plain) ctx = { ...ctx, file: plain }; } // a password-protected file the user already unlocked: edit its plain copy
   // Markdown shown as a rendered page: edit right in the page (md-edit.mjs); other cases use the text editor below.
   if (ctx.mode === 'md') {
-    try { return await (await import('./md-edit.mjs?v=221')).startMdEditing(ctx, makeStore); }
+    try { return await (await import('./md-edit.mjs?v=0c428046')).startMdEditing(ctx, makeStore); }
     catch (e) { if (!e?.fallback) throw e; ctx = { ...ctx, mode: 'text' }; }
   }
   css();
@@ -436,7 +436,7 @@ export async function startEditing(ctx) {
   let impl;
   try {
     const base = { ...ctx, store, signal: abort.signal, fmtRefresh: () => bar?.refresh(), setStatus: t => ctx.status?.(t), mountParagraphs, attach: ctx.mode === 'text' && !htmlFrame, undo: () => api.undo(), redo: () => api.redo() };
-    impl = ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=223')).rebuildEditor({ ...base, kind: ctx.kind }) : await zipEditor({ ...base, kind: ctx.mode });
+    impl = ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=ae64dde3')).rebuildEditor({ ...base, kind: ctx.kind }) : await zipEditor({ ...base, kind: ctx.mode });
   } catch (e) { abort.abort(); throw e; }
   // Editing is always in place: pages drawn as canvas + text layer get boxes over the drawn paragraphs (doc-overlay.mjs),
   // rebuilt formats fit boxes over the drawn text, web pages are edited inside their own frame, plain text / code use a
@@ -445,11 +445,11 @@ export async function startEditing(ctx) {
   let ov = null; const wantOv = () => !!impl.overlayModel && !!ctx.container.querySelector('[data-hmp-page]');
   if (wantOv()) {
     try {
-      ov = (await import('./doc-overlay.mjs?v=223')).attachOverlay({ container: ctx.container, model: impl.overlayModel, ui: { toast: t => ctx.toast?.(t), undo: () => api.undo(), redo: () => api.redo(), onEdit: () => ctx.onChange?.() } });
+      ov = (await import('./doc-overlay.mjs?v=871fc0b8')).attachOverlay({ container: ctx.container, model: impl.overlayModel, ui: { toast: t => ctx.toast?.(t), undo: () => api.undo(), redo: () => api.redo(), onEdit: () => ctx.onChange?.() } });
     } catch (e) { console.debug('in-place editing unavailable', e); ov = null; }
   }
   if (!ov && impl.overlayModel && ctx.container.querySelector('[data-hmp-html-doc]')) { // Word pages drawn as HTML: edit the paragraph where it is drawn
-    try { ov = (await import('./doc-html-overlay.mjs?v=223')).attachHtmlOverlay({ container: ctx.container, model: impl.overlayModel, ui: { toast: t => ctx.toast?.(t), onEdit: () => ctx.onChange?.() } }); }
+    try { ov = (await import('./doc-html-overlay.mjs?v=13e2d48d')).attachHtmlOverlay({ container: ctx.container, model: impl.overlayModel, ui: { toast: t => ctx.toast?.(t), onEdit: () => ctx.onChange?.() } }); }
     catch (e) { console.debug('in-place editing unavailable', e); ov = null; }
   }
   if (!ov && impl.makeOverlay) { // formats saved by rebuilding the file (RTF, HWP, DOC, PPT, PDF): boxes fitted over the drawn text
@@ -459,7 +459,7 @@ export async function startEditing(ctx) {
   if (ov?.fmt && impl.fmt) {
     const hintText = 'Select words, then use the buttons. Ctrl+B, Ctrl+I and Ctrl+U also work.';
     try {
-      const m = await import('./doc-format-bar.mjs?v=223');
+      const m = await import('./doc-format-bar.mjs?v=9685bcc7');
       bar = m.createFormatBar({ container: ctx.container, caps: impl.fmt.caps, fonts: () => impl.fmt.fonts?.() || [], onApply: d => ov.fmt.apply(d), getState: () => ov.fmt.state(), hint: hintText });
     } catch (e) { console.debug('formatting bar unavailable', e); bar = null; }
     if (impl.hint) impl.hint += ' Select text to change its bold, size or colour.';

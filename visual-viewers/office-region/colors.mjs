@@ -5,7 +5,7 @@
 export const hexColor = (v) => (/^[0-9a-fA-F]{6}$/.test(v || '') ? '#' + v : null);
 
 // '#rrggbb' from a Windows COLORREF; defined in rebuild/common/bytes.mjs so the HWP/PPT readers share it.
-export { colorFromBgr } from '../rebuild/common/bytes.mjs?v=222';
+export { colorFromBgr } from '../rebuild/common/bytes.mjs?v=2922f7f6';
 
 // Word's 16 highlight colours (w:highlight names). The legacy DOC "ico" index uses the same 16 colours.
 export const WORD_HIGHLIGHT = Object.freeze({

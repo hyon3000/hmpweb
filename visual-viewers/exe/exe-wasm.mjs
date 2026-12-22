@@ -2,7 +2,7 @@
 // instruction set (MVP, sign extension, saturating truncation, bulk memory, reference types, multi-value,
 // SIMD, threads/atomics, exception handling, tail calls, GC and typed references) and the name and custom
 // sections. The file is only read through Blob.slice windows. The module is never instantiated or run.
-import { hex } from './exe-core.mjs?v=221';
+import { hex } from './exe-core.mjs?v=eb1f56c6';
 
 const CK = 256;                  // instructions per decoder checkpoint (restart points for fast windows)
 const MAX_FUNCS = 1000000;       // functions indexed / listed at most

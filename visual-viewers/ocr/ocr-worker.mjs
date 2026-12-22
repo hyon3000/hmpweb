@@ -5,7 +5,7 @@
 // fallback to the WASM (SIMD + threads) backend of the same models. One page at a time; nothing is kept between pages.
 // Messages in : {op:'init', base, prefer:'auto'|'webgpu'|'wasm'}   {op:'page', id, bitmap, maxSide}   {op:'close'}
 // Messages out: {op:'dl', loaded, total}  {op:'ready', backend, info}  {op:'result', id, w, h, lines, ms}  {op:'error', id?, message}
-import { detSize, ctcDecode, dbBoxes, readingOrder } from './ocr-postprocess.mjs?v=221';
+import { detSize, ctcDecode, dbBoxes, readingOrder } from './ocr-postprocess.mjs?v=a2fed132';
 
 const CACHE = 'hmp-ocr-v1';
 const FILES = { det: 'paddle/det.onnx', rec: 'paddle/rec-korean.onnx', dict: 'paddle/dict-korean.txt', wasm: 'ort/ort-wasm-simd-threaded.jsep.wasm' };

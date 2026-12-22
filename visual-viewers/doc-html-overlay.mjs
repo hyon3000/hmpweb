@@ -2,7 +2,7 @@
 // where it is drawn; every change goes to the shared edit store (doc-edit.mjs) keyed "<part>:<paragraph number>", exactly like
 // the canvas overlay, so Save As, undo and redo work unchanged. The file itself is never touched.
 // Paragraphs carry data-i = paragraph number in word/document.xml (same numbering as doc-edit-xml.scan).
-import { FMT, makeFmt, paintBlock, readSpans, commitTyping, shiftBase, basePtOf, spansSig } from './doc-fmt-dom.mjs?v=223';
+import { FMT, makeFmt, paintBlock, readSpans, commitTyping, shiftBase, basePtOf, spansSig } from './doc-fmt-dom.mjs?v=e67635b8';
 const textOf = p => { const c = p.cloneNode(true); for (const e of c.querySelectorAll('[data-x],math,img,p')) e.remove(); return c.textContent.replace(/​/g, ''); };
 export function attachHtmlOverlay({ container, model, ui }) {
   const { items, store } = model, byI = new Map();

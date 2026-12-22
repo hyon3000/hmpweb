@@ -1,5 +1,5 @@
 // Score editor dialogs and the property inspector. Declarative field tables -> forms; no knowledge of the engraver. MIT.
-import { KINDS, ARTICS, HEADS, BARS, STAFF_KINDS, DYNAMICS, DURATIONS, CLEFS, validateEvent, midiOf, parsePitch } from './score-model.mjs?v=221';
+import { KINDS, ARTICS, HEADS, BARS, STAFF_KINDS, DYNAMICS, DURATIONS, CLEFS, validateEvent, midiOf, parsePitch } from './score-model.mjs?v=ea6c3712';
 
 // ------------------------------------------------------------------ generic helpers
 export const getPath = (o, p) => p.split('.').reduce((a, k) => (a == null ? undefined : a[k]), o);
@@ -122,7 +122,7 @@ export const ART_NAMES = { stac: 'Staccato', acc: 'Accent', ten: 'Tenuto', marc:
 // ------------------------------------------------------------------ inspector
 const guessType = v => typeof v === 'number' ? 'number' : typeof v === 'boolean' ? 'bool' : (v && typeof v === 'object') ? 'json' : 'text';
 // Fill `host` for the current selection / cursor measure. `api` = { ed, apply(patchFn), measureApply(m, patch) , refresh() }.
-import { pitchText, isMtEvent, isPitchText } from './score-accidentals.mjs?v=221';
+import { pitchText, isMtEvent, isPitchText } from './score-accidentals.mjs?v=d8381332';
 export function renderInspector(host, ed, api) {
   host.textContent = ''; const refs = ed.selected();
   const title = (t, sub) => { const h = document.createElement('h3'); h.textContent = t; host.append(h); if (sub) { const p = document.createElement('p'); p.className = 'se-dim'; p.textContent = sub; host.append(p); } };

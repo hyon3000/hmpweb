@@ -5,7 +5,7 @@
 const LIMIT_PX=40e6,LIMIT_BYTES=128*1048576;
 const base=document.currentScript?.src;
 function load(src){return new Promise((res,rej)=>{const s=document.createElement('script');s.src=src;s.onload=res;s.onerror=()=>rej(Error('Image module missing: '+src));document.head.append(s)})}
-let ready=null;const ensure=()=>ready??=(async()=>{if(!g.HMPRasterJpeg)await load(new URL('./raster-jpeg.js?v=222',base));if(!g.HMPRasterWebp)await load(new URL('./raster-webp.js',base))})();
+let ready=null;const ensure=()=>ready??=(async()=>{if(!g.HMPRasterJpeg)await load(new URL('./raster-jpeg.js?v=5023a4e5',base));if(!g.HMPRasterWebp)await load(new URL('./raster-webp.js',base))})();
 async function open(file,mime,lifetime){
  await ensure();const kind=mime==='image/webp'?'webp':'jpeg',mod=kind==='webp'?g.HMPRasterWebp:g.HMPRasterJpeg;
  const p=await mod.probe(file).catch(()=>null);
@@ -13,7 +13,7 @@ async function open(file,mime,lifetime){
  if(!huge)return null;
  const direct=async()=>mod.open(file,lifetime.signal);
  if(typeof Worker!=='function'||!/^https?:/.test(base||''))return direct();
- let worker;try{worker=new Worker(new URL('./raster-img-worker.js?v=222',base))}catch{return direct()}
+ let worker;try{worker=new Worker(new URL('./raster-img-worker.js?v=813549d2',base))}catch{return direct()}
  let seq=0,closed=false,dead=false;const pending=new Map();let timer;
  const fail=e=>{dead=true;for(const q of pending.values())q.reject(e);pending.clear();worker.terminate()};
  worker.onerror=e=>{const err=Error(e.message||'Image worker failed to start');err.workerFailure=true;fail(err)};

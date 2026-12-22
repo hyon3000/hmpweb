@@ -1,6 +1,6 @@
 // HMP drawing renderer: package access. ODG/OTG are ZIP packages (content.xml, styles.xml, Pictures/...), FODG is one flat XML file.
 // Everything is read as streams from the File; nothing is loaded whole except small parts (styles, one picture).
-import { openZip } from '../office-region/xlsx-region.mjs?v=222';
+import { openZip } from '../office-region/xlsx-region.mjs?v=328752b0';
 const PAT = new TextEncoder().encode('<draw:page');
 const MAX_SMALL = 96 << 20;
 export class OdgError extends Error { constructor(code, msg) { super(msg || code); this.code = code; } }

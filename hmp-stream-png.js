@@ -1,4 +1,4 @@
-if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpCrc32)document.write('<script src="hmp-crc32.js?v=222"><\/script>');
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpCrc32)document.write('<script src="hmp-crc32.js?v=8886fe34"><\/script>');
 /* Streaming RGBA PNG encoder: bounded IDAT blocks and source-row fragments. */
 (function(g){'use strict';
 const N=65536;

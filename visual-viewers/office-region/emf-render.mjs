@@ -1,9 +1,9 @@
 // Own EMF / WMF -> canvas renderer (MIT, written from the public Microsoft specs [MS-EMF], [MS-WMF], [MS-EMFPLUS]).
 // Never throws on unknown records (they are skipped). renderMetafile() throws only when the bytes are not a metafile at all.
 // Lazily imported by the slide/page renderers; the returned canvas is owned (and released) by the caller.
-import {CJK_SANS_TAIL} from './font-fallback.mjs?v=222';
-import {colorFromBgr} from './colors.mjs?v=222';
-import {PX_PER_MM} from './office-units.mjs?v=221';
+import {CJK_SANS_TAIL} from './font-fallback.mjs?v=67bf10ea';
+import {colorFromBgr} from './colors.mjs?v=7596fc6e';
+import {PX_PER_MM} from './office-units.mjs?v=effa3dc7';
 import {codePageOf, decodeHighBytes} from '../rtf/rtf-tables.mjs';
 const MAX_RECORDS = 400000;
 const FONT_TAIL = CJK_SANS_TAIL;

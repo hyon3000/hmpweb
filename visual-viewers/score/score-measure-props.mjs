@@ -1,7 +1,7 @@
 // Measure properties and measure/time insertion tools (no DOM). Every function is ONE undoable step on a ScoreEditor. MIT.
 // New measure fields (see FORMAT.md "Measure properties"): act [n,d] actual duration (irregular bar), nocnt:1 not counted in the measure numbers,
 // mno N shifts the displayed number, mst stretch factor (1 = normal), mmb:1 break a multi-measure rest before this bar, plus the existing rep, sb, pb.
-import { capacity, evTicks, newMeasure, splitLength, beatTicks, measureLen, cloneJSON, WHOLE, TPQ, BLOCK } from './score-model.mjs?v=221';
+import { capacity, evTicks, newMeasure, splitLength, beatTicks, measureLen, cloneJSON, WHOLE, TPQ, BLOCK } from './score-model.mjs?v=ea6c3712';
 
 const restOf = (d, dt) => ({ k: 'r', d, ...(dt ? { dt } : {}) });
 const no = reason => ({ ok: false, reason }), ok = (x = {}) => ({ ok: true, ...x });

@@ -4,8 +4,8 @@
 // (globalThis.hmpMidiBridge.renderPcm is used when present). Chunks are consumed as they arrive, so memory does not grow with length;
 // the WAV goes to a File System Access writable when the browser has one, otherwise into a list of small Blobs.
 // No renderer? Nothing fails: the result says so, and carries the MIDI file so the dialog can offer "Export MIDI" instead.
-import { scoreToMidiBlob } from './score-midi.mjs?v=235';
-import { settings as pbSettings } from './score-playback-ext.mjs?v=221';
+import { scoreToMidiBlob } from './score-midi.mjs?v=171c9e3c';
+import { settings as pbSettings } from './score-playback-ext.mjs?v=cd337aef';
 
 export const RATES = [44100, 48000];
 export const defaultAudioOptions = () => ({ format: 'wav', rate: 44100, countIn: false, tail: 2, normalize: false, pbPrefs: false });
@@ -14,7 +14,7 @@ export function normalizeAudioOptions(o = {}) {
   const r = { ...defaultAudioOptions() }; r.format = ['wav', 'mp3', 'ogg'].includes(o.format) ? o.format : 'wav';
   r.rate = RATES.includes(+o.rate) ? +o.rate : 44100; r.countIn = !!o.countIn; r.tail = clampN(o.tail, 2, 0, 30); r.normalize = !!o.normalize; r.pbPrefs = !!o.pbPrefs; return r;
 }
-import '../../hmp-wav-header.js?v=221';   // defines globalThis.HmpWavHeader, the one WAV header writer
+import '../../hmp-wav-header.js?v=5a8dee67';   // defines globalThis.HmpWavHeader, the one WAV header writer
 export function wavHeader(frames, rate, channels = 2) {
   const data = frames * channels * 2;
   if (!Number.isSafeInteger(data) || data + 36 > 0xffffffff) throw Object.assign(new Error('too long'), { friendly: true });

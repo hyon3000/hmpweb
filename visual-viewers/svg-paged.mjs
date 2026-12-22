@@ -1108,7 +1108,7 @@ function loadIndex(file, hooks) {
   let settle, fail, cancelled = false, worker = null;
   const done = new Promise((res, rej) => { settle = res; fail = rej; });
   const inThread = () => { indexSvgFile(file, hooks).then(settle, fail); };
-  try { worker = new Worker(new URL('./svg-paged-worker.mjs?v=222', import.meta.url), { type: 'module' }); }
+  try { worker = new Worker(new URL('./svg-paged-worker.mjs?v=f6a65419', import.meta.url), { type: 'module' }); }
   catch { inThread(); return { done, cancel() { cancelled = true; } }; }
   worker.onmessage = (ev) => {
     const m = ev.data;

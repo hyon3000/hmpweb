@@ -1,7 +1,7 @@
 /* FreeCAD document solid preview. All processing is local; no document scripts are executed. */
 (() => {
  'use strict';
- const url=new URL('./cad-assets/fcstd-reader.mjs?v=222',document.currentScript.src),registry=globalThis.hmpVisualViewers??=new Map();
+ const url=new URL('./cad-assets/fcstd-reader.mjs?v=1517618f',document.currentScript.src),registry=globalThis.hmpVisualViewers??=new Map();
  const CHUNK=120,FILTER_FROM=12,MAX_PARTS=10000;
  async function mount(file,container,{signal}={}){
   signal?.throwIfAborted();const {readFcstd}=await import(url.href),manifest=await readFcstd(file,{signal});

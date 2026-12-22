@@ -5,9 +5,9 @@
 //   KF8 (AZW3): flows (FDST) + skeleton/chunk indexes (SKEL, DIV) rebuild each HTML file; pictures and style sheets are records.
 // Only the record list and the section boundaries are kept in memory; sections and pictures are decompressed when shown.
 // Books with Amazon / Mobipocket DRM are recognised and refused with a friendly note. DRM is never removed or worked around.
-import { BookError } from './zip-reader.mjs?v=225';
-import { decodeText, clean } from './xml-lite.mjs?v=225';
-import { buildChapter, stripForSearch } from './sanitize.mjs?v=225';
+import { BookError } from './zip-reader.mjs?v=657d68d4';
+import { decodeText, clean } from './xml-lite.mjs?v=680701cc';
+import { buildChapter, stripForSearch } from './sanitize.mjs?v=f87f61d5';
 
 const u16 = (b, o) => (b[o] << 8) | b[o + 1];
 const u32 = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;

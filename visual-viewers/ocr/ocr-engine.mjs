@@ -17,7 +17,7 @@ export function createOcrEngine({ prefer = OCR_PREFER_BACKEND, onDownload } = {}
   const spawn = (pref) => new Promise((resolve, reject) => {
     failReady = reject; // dispose() during the download / model start must not leave start() waiting forever
     let w;
-    try { w = new Worker(new URL('./ocr-worker.mjs?v=222', import.meta.url), { type: 'module' }); } catch (e) { reject(new OcrUnavailable(e)); return; }
+    try { w = new Worker(new URL('./ocr-worker.mjs?v=42452922', import.meta.url), { type: 'module' }); } catch (e) { reject(new OcrUnavailable(e)); return; }
     w.onerror = (e) => { reject(new OcrUnavailable(e.message)); for (const p of pending.values()) p.reject(new OcrUnavailable(e.message)); pending.clear(); };
     w.onmessage = (e) => {
       const m = e.data;

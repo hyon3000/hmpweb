@@ -1,7 +1,7 @@
 // Text paragraphs inside the XML of Word, PowerPoint, OpenDocument and HWPX files: list them, and rewrite only the
 // characters the user changed. Everything else (runs, tabs, styles, pictures) stays byte-for-byte as it was.
 // Pure functions (no DOM) so they can be tested anywhere. Memory is proportional to one XML part (the caller caps it).
-import { decodeXml } from './office-region/xml-entities.mjs?v=221';
+import { decodeXml } from './office-region/xml-entities.mjs?v=8a250126';
 export const FORMATS = {
   docx: { p: ['w:p'], t: 'w:t', ppr: 'w:pPr', rpr: 'w:rPr', run: 'w:r', rich: ['w:drawing', 'w:pict', 'w:object', 'w:fldChar', 'w:fldSimple', 'w:footnoteReference', 'w:endnoteReference', 'w:commentReference', 'w:sectPr', 'w:sym', 'w:ruby'], skip: ['w:pPr', 'w:rPr'], marks: { 'w:tab': '\t', 'w:br': '\n', 'w:cr': '\n' }, preserve: true },
   pptx: { p: ['a:p'], t: 'a:t', ppr: 'a:pPr', rpr: 'a:rPr', run: 'a:r', rich: ['a:fld', 'a:graphic', 'a:graphicData'], shape: ['p:sp', 'p:pic', 'p:graphicFrame', 'p:cxnSp'], shapeId: 'p:cNvPr', marks: { 'a:br': '\n' } },

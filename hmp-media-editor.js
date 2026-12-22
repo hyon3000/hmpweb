@@ -1,11 +1,11 @@
 /* promotion safety: a page that does not list hmp-wav-header.js yet (older index.html) still gets it while the parser is running */
-if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpWavHeader)document.write('<script src="hmp-wav-header.js?v=221"><\/script>');
-if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpEditorIcons)document.write('<script src="hmp-editor-icons.js?v=235"><\/script>');
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpWavHeader)document.write('<script src="hmp-wav-header.js?v=5a8dee67"><\/script>');
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpEditorIcons)document.write('<script src="hmp-editor-icons.js?v=23f80476"><\/script>');
 /* Local browser media editor for HMP. */
 (() => {
   'use strict';
   // shared editor look (older pages do not list the stylesheet or the dialog class)
-  if (!document.querySelector('link[href^="hmp-editor-ui.css"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'hmp-editor-ui.css?v=235'; document.head.appendChild(l); }
+  if (!document.querySelector('link[href^="hmp-editor-ui.css"]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = 'hmp-editor-ui.css?v=517adaa4'; document.head.appendChild(l); }
   document.getElementById('dlg-media-editor')?.classList.add('hmp-editor');
 
   const RATE = 48000;
@@ -355,7 +355,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       plane.set(samples);
       return plane;
     });
-    const worker = new Worker('hmp-media-edit-stretch-worker.js?v=222');
+    const worker = new Worker('hmp-media-edit-stretch-worker.js?v=7caa35ca');
     try {
       const output = await new Promise((resolve, reject) => {
         const abort = () => finish(signal.reason);

@@ -1,4 +1,4 @@
-if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpCrc32)document.write('<script src="hmp-crc32.js?v=222"><\/script>');
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpCrc32)document.write('<script src="hmp-crc32.js?v=8886fe34"><\/script>');
 /* Random-access BMP and streaming non-interlaced PNG. No whole-file/pixel allocation. */
 (function(g){'use strict';
 const READ=1024**2,ROW=32*1024**2,MAX_PIXELS=1024**2;

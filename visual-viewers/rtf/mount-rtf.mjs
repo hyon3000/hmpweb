@@ -1,6 +1,6 @@
 // RTF viewer: formatted, paged reader for .rtf files. Only one part (about 256 KB of RTF) is turned into DOM at a time.
 // Text is set with textContent only; links are limited to http, https and mailto. Own MIT code.
-import {TW_PER_PT, TW_PER_PX, paraLineHeight} from '../office-region/office-units.mjs?v=221';
+import {TW_PER_PT, TW_PER_PX, paraLineHeight} from '../office-region/office-units.mjs?v=effa3dc7';
 const BORDER_STYLE = {s: 'solid', th: 'solid', triple: 'double', hair: 'solid', dashsm: 'dashed', dashd: 'dashed',
   dashdd: 'dashed', dash: 'dashed', dot: 'dotted', db: 'double', none: 'none', inset: 'inset', outset: 'outset'};
 const ALIGN = ['left', 'center', 'right', 'justify'];
@@ -56,7 +56,7 @@ function imageEl(r, ctx) {
     holder.textContent = 'Loading picture...';
     ctx.pending.push(async () => {
       try {
-        const {renderMetafile} = await import('../office-region/emf-render.mjs?v=222');
+        const {renderMetafile} = await import('../office-region/emf-render.mjs?v=c4d20225');
         const bytes = new Uint8Array(await item.blob.arrayBuffer());
         const canvas = await renderMetafile(bytes, {width: r.w || undefined, height: r.h || undefined});
         canvas.style.maxWidth = '100%';
@@ -211,7 +211,7 @@ export async function mountRtf(file, container, {signal} = {}) {
     cleanup();
     closed = true;
     root.remove();
-    import('../office-region/mount-text-region.mjs?v=222').then(m => m.mountTextRegion(file, container, {signal})).catch(() => {
+    import('../office-region/mount-text-region.mjs?v=cf8711b3').then(m => m.mountTextRegion(file, container, {signal})).catch(() => {
       const note = document.createElement('p');
       note.textContent = reason || 'This document could not be displayed here. Save a copy as DOCX or ODT and open that instead.';
       container.append(note);
@@ -342,7 +342,7 @@ export async function mountRtf(file, container, {signal} = {}) {
   };
   pageInput.onkeydown = (e) => { if (e.key === 'Enter') pageInput.onchange(); };
 
-  worker = new Worker(new URL('./rtf-window-worker.mjs?v=222', import.meta.url), {type: 'module'});
+  worker = new Worker(new URL('./rtf-window-worker.mjs?v=03bca078', import.meta.url), {type: 'module'});
   worker.onmessage = onWorkerMessage;
   worker.onerror = onWorkerError;
   setStatus('Opening...');

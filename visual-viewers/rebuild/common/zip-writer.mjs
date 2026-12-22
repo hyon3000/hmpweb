@@ -1,8 +1,8 @@
 // Minimal ZIP writer (PKZIP appnote 6.3.x subset): local headers, central directory, DEFLATE via
 // CompressionStream('deflate-raw') when the browser has it, otherwise STORE. ZIP64 end records / offsets when the package needs them
 // (more than 65534 entries or over 4 GiB); a single member of 4 GiB or more is refused with a friendly error (never wrapped).
-import {crc32,zip64Extra,endRecords,Z32} from '../../office-region/zip-build.mjs?v=222';
-import {deflate} from '../../office-region/flate.mjs?v=221';
+import {crc32,zip64Extra,endRecords,Z32} from '../../office-region/zip-build.mjs?v=36bc7e2a';
+import {deflate} from '../../office-region/flate.mjs?v=7806cbf2';
 const te = new TextEncoder();
 export {crc32};
 const NOCOMP = new Set(['png', 'jpeg', 'jpg', 'gif']);

@@ -1,9 +1,9 @@
 // Object settings for ScoreEditor (mixin installed by score-editor.mjs): notehead, stem/flag object (duration 2^n, dots, rest, stem, beam,
 // slur, marks), visibility (`hid`, per-head `nd[k].hid`, parts `hx`, measure parts `hv`), measure attributes in ONE undo step, staff groups.
 // Every operation here is a single undoable step. Plain data in, plain data out: no DOM. MIT.
-import { DURATIONS, WHOLE, TPQ, evTicks } from './score-model.mjs?v=221';
-import { parseText, needsQa } from './score-accidentals.mjs?v=221';
-import { midiOf, parsePitch } from './score-model.mjs?v=221';
+import { DURATIONS, WHOLE, TPQ, evTicks } from './score-model.mjs?v=ea6c3712';
+import { parseText, needsQa } from './score-accidentals.mjs?v=d8381332';
+import { midiOf, parsePitch } from './score-model.mjs?v=ea6c3712';
 
 export const EXP_MIN = -3, EXP_MAX = 12, DOTS_MAX = 4;
 // n -> note value 1/2^n: n=0 whole, 1 half, 2 quarter ... 8 = 256th ... 12 = 4096th; n=-1 breve (double whole), n=-2 longa (four wholes), n=-3 maxima (eight wholes).

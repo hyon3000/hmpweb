@@ -2,9 +2,9 @@
 // Comic book viewer: CBZ (ZIP), CBT (TAR), CBR (RAR), CB7 (7-Zip) - a stack of pictures in natural page order.
 // Only the page list is read when a book opens. One or two pages are decoded at a time (the next one is prepared in advance),
 // so memory does not depend on the number of pages. Pages the browser cannot decode fall back to the app's own image viewer.
-import { naturalCompare, BookError } from './zip-reader.mjs?v=225';
-import { openZipArchive, openTarArchive, openRarArchive } from './archive.mjs?v=226';
-import { parseXml, find, textOf, clean, decodeText } from './xml-lite.mjs?v=225';
+import { naturalCompare, BookError } from './zip-reader.mjs?v=657d68d4';
+import { openZipArchive, openTarArchive, openRarArchive } from './archive.mjs?v=4c4c56c3';
+import { parseXml, find, textOf, clean, decodeText } from './xml-lite.mjs?v=680701cc';
 
 const IMG = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', avif: 'image/avif', jfif: 'image/jpeg' };
 const extOf = n => (/\.([a-z0-9]+)$/i.exec(n) || [])[1]?.toLowerCase() || '';

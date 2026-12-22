@@ -1,8 +1,8 @@
-import {insertTransforms} from './dxf-standard-geometry.mjs?v=203';
+import {insertTransforms} from './dxf-standard-geometry.mjs?v=3b5e30ab';
 import {binaryInfo} from './binary-dxf.mjs';
 // Disk-backed ASCII DXF path for large 3D mesh/LINE blocks. Unsupported
 // constructs are rejected explicitly, so the normal DXF parser can be tried.
-import {records} from './stream-dxf.js?v=203';
+import {records} from './stream-dxf.js?v=70de21ff';
 import {GeometryDiskIndex} from './dwg-geometry-index.mjs';
 import {opfsScratch} from './dwg-paged-source.mjs';
 export class UnsupportedMesh extends Error{}

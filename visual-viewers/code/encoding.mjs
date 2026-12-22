@@ -1,5 +1,5 @@
 // All source ranges use original byte offsets. Encoding changes are explicit; no source bytes are uploaded.
-import {detectEncodingBytes} from '../office-region/text-regions.mjs?v=222';
+import {detectEncodingBytes} from '../office-region/text-regions.mjs?v=ef3a1d94';
 // Everything encodeSource can write back. 'shift_jis' / 'gbk' / 'big5' were added for the Notepad-style Save As (one encoder for the whole app).
 export const sourceEncodings=['auto','utf-8','utf-16le','utf-16be','euc-kr','windows-1252','shift_jis','gbk','big5'];
 // Friendly names (Notepad style) for the encoding menus. 'utf-8-bom' is utf-8 written with a byte-order mark.

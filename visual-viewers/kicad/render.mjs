@@ -1,4 +1,4 @@
-import {LIMITS} from './store.mjs?v=223';
+import {LIMITS} from './store.mjs?v=e527003e';
 export const colors={'F.Cu':'#e05050','B.Cu':'#5378d5','In1.Cu':'#b7a43b','In2.Cu':'#44af9c','Edge.Cuts':'#e9d96d','F.SilkS':'#f3f3e7','B.SilkS':'#a4b7dc','F.Mask':'#429b76','B.Mask':'#427294','Vias':'#e0ba78','Wire':'#16672d','Bus':'#2455a3','Symbols':'#9b2525','Pins':'#8b2828','Fields':'#263947','Labels':'#245047','Sheets':'#944793'};
 export const palette=['#e55c52','#53a6e0','#e6bb55','#53c797','#b995e7','#e49555','#95b9b8','#c3dd68'];
 export function worldToScreen(p,v){return [(p[0]-v.x)*v.scale+v.w/2,(p[1]-v.y)*v.scale+v.h/2];}

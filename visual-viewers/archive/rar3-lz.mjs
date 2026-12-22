@@ -1,10 +1,10 @@
 // MIT License. Copyright (c) HMP Web contributors.
 // RAR 2.9 / 3.x / 4.x decompressor (compression versions 29 and 36), written from the public description of the format: LZ + Huffman blocks.
 // PPMd text blocks use rar3-ppmd.mjs; the standard VM filters are in rar3-vm.mjs (any other filter program is reported as 'unsupported').
-import { ArchiveError } from './common.mjs?v=1';
-import { Bits, buildHuff, decodeSym, readLengths } from './huff.mjs?v=1';
-import { FilterState } from './rar3-vm.mjs?v=1';
-import { Ppmd7 } from './rar3-ppmd.mjs?v=1';
+import { ArchiveError } from './common.mjs?v=12678b62';
+import { Bits, buildHuff, decodeSym, readLengths } from './huff.mjs?v=9970d751';
+import { FilterState } from './rar3-vm.mjs?v=8c30e43e';
+import { Ppmd7 } from './rar3-ppmd.mjs?v=27e4c228';
 const NC = 299, DC = 60, LDC = 17, RC = 28;
 const LBASE = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224], LBITS = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5];
 const SDBASE = [0, 4, 8, 16, 32, 64, 128, 192], SDBITS = [2, 2, 3, 4, 5, 6, 6, 6];

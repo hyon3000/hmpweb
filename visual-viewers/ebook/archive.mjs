@@ -1,7 +1,7 @@
 // MIT License. Copyright (c) HMP Web contributors.
 // Page sources for comic archives: ZIP (CBZ, through zip-reader.mjs), TAR (CBT), RAR (CBR) and 7-Zip (CB7).
 // Each returns {entries:[{name,size}], blob(name,type), text(name)}; only headers are read when opening, member data when a page is shown.
-import { openZipBook, BookError } from './zip-reader.mjs?v=225';
+import { openZipBook, BookError } from './zip-reader.mjs?v=657d68d4';
 const U8 = new TextDecoder('utf-8');
 const slice = async (f, a, z) => new Uint8Array(await f.slice(a, z).arrayBuffer());
 
@@ -44,5 +44,5 @@ const wrap = async (open, file, signal) => {
   const map = new Map(a.entries.filter(e => !e.dir).map(e => [e.name, e])), get = async n => { if (!map.has(n)) throw new BookError('missing', 'A page is missing.'); try { return await a.read(n); } catch (e) { if (e?.name === 'AbortError') throw e; throw new BookError(e?.code === 'too-big' ? 'too-big' : 'corrupt', 'This page could not be unpacked.'); } };
   return { kind: a.kind, packed: false, entries: [...map.values()].map(e => ({ name: e.name, size: e.size })), blob: async (n, t) => new Blob([await get(n)], { type: t || '' }), bytes: async n => (await get(n)).subarray(0, 8e6) };
 };
-export async function openRarArchive(file, { signal } = {}) { const { openArchive } = await import('../archive/open.mjs?v=2'); return wrap(openArchive, file, signal); }
+export async function openRarArchive(file, { signal } = {}) { const { openArchive } = await import('../archive/open.mjs?v=4c4c56c3'); return wrap(openArchive, file, signal); }
 export const openSevenArchive = openRarArchive; // openArchive() recognises the format itself

@@ -5,8 +5,8 @@
 // small chunks (memory stays flat) and read back with File.slice(). With no OPFS or no free space it falls back to a forward-only
 // cursor over a fresh inflate stream (slow for random jumps, still O(1) memory, reads inside a sliding 8 MiB tail are free).
 //   makeParts(src, start, end, partSize) -> { n, range(k) }  cuts a huge text range into windows at tag ends (</p>, <br/> ...) lazily.
-import { readCentralDirectory, readZipRange, u16, u32 } from '../office-region/zip-core.mjs?v=222';
-import { BookError } from './zip-reader.mjs?v=225';
+import { readCentralDirectory, readZipRange, u16, u32 } from '../office-region/zip-core.mjs?v=f42637e0';
+import { BookError } from './zip-reader.mjs?v=657d68d4';
 
 const DIR = 'hmp-ebook-unpack-v1', STALE_MS = 6 * 3600 * 1000, TAIL = 8 * 1024 * 1024;
 

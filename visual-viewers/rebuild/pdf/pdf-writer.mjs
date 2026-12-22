@@ -1,7 +1,7 @@
 // HMP PDF writer (MIT, HMP-written from ISO 32000-1 public structure: header, objects, xref table, trailer).
 // Streaming: finished objects are appended to a chunk list; every ~4 MiB the list is folded into a Blob, so the
 // writer itself does not hold the whole output as JS memory (browsers may back Blobs by disk).
-import { deflate as flateDeflate } from '../../office-region/flate.mjs?v=221';
+import { deflate as flateDeflate } from '../../office-region/flate.mjs?v=7806cbf2';
 const enc = new TextEncoder();
 export const latin1 = s => { const u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i) & 255; return u; };
 

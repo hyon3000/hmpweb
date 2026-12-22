@@ -5,10 +5,10 @@
 // Nothing is written until Save As: then the matching rebuild module writes a NEW file (rtf, hwpx, docx, pptx, pdf).
 // A click is matched to the nearest paragraph on the page; where there is no text at all a small hint says so.
 // Memory: the module's document model (bounded by its own limits) + one box per edited paragraph on screen. Huge files never get here.
-import { norm, realAt, firstDiff } from './doc-edit-xml.mjs?v=223';
-import { FMT, makeFmt, paintBlock, readSpans, commitTyping, shiftBase, basePtOf, setSelection, spansSig } from './doc-fmt-dom.mjs?v=223';
-import { capsFor } from './rebuild/common/charfmt.mjs?v=222';
-const MODS = { rtf: './rebuild/rtf/rtf-rebuild.mjs?v=223', hwp: './rebuild/hwp/hwp-rebuild.mjs?v=223', doc: './rebuild/doc/doc-rebuild.mjs?v=223', ppt: './rebuild/ppt/ppt-rebuild.mjs?v=223', pdf: './rebuild/pdf/pdf-rebuild.mjs?v=223' };
+import { norm, realAt, firstDiff } from './doc-edit-xml.mjs?v=e7348e1b';
+import { FMT, makeFmt, paintBlock, readSpans, commitTyping, shiftBase, basePtOf, setSelection, spansSig } from './doc-fmt-dom.mjs?v=e67635b8';
+import { capsFor } from './rebuild/common/charfmt.mjs?v=a7f94eec';
+const MODS = { rtf: './rebuild/rtf/rtf-rebuild.mjs?v=2cd1684e', hwp: './rebuild/hwp/hwp-rebuild.mjs?v=04b94734', doc: './rebuild/doc/doc-rebuild.mjs?v=3797a634', ppt: './rebuild/ppt/ppt-rebuild.mjs?v=dac9c0b9', pdf: './rebuild/pdf/pdf-rebuild.mjs?v=8d0b6927' };
 const friendly = (e, fallback) => (e && (e.code || e.friendly) && e.message ? e.message : fallback || 'This file could not be prepared for text editing. You can still read it.');
 const cssDone = new WeakSet();
 function css(doc) {
@@ -267,7 +267,7 @@ export async function rebuildEditor(ctx) {
   }
   // HWP only: the other places where HWP text is shown (Quick section view, saved preview) live in their own module.
   let hv = null;
-  const hwpViews = async () => hv ||= (await import('./doc-rebuild-hwp-views.mjs?v=1')).makeHwpViews({ container, norm, cssOf, unionRect, byKey, items, fromHwp, toast: t => ui.toast(t) });
+  const hwpViews = async () => hv ||= (await import('./doc-rebuild-hwp-views.mjs?v=15529d68')).makeHwpViews({ container, norm, cssOf, unionRect, byKey, items, fromHwp, toast: t => ui.toast(t) });
   async function locateAsync(h = {}) {
     let g = null;
     if ((kind === 'rtf' || kind === 'doc' || kind === 'ppt') && !(h.node?.nodeType === 3 && container.contains(h.node))) h = nearNode(h);

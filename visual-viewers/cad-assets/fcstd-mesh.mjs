@@ -1,5 +1,5 @@
 // Read one stored shape at a time, using OCCT for its exact BREP and writing bounded STL pages.
-import {openZip,readZipEntry} from './fcstd-zip.mjs?v=222';
+import {openZip,readZipEntry} from './fcstd-zip.mjs?v=e6a131cf';
 const FACETS=4096,FALLBACK=64*1024*1024,MAX_FLOAT=3.4028234663852886e38;
 export async function emitFcstd(occt,file,parts,params,dir,{inputBudget=48*1024*1024,progress=()=>{}}={}){
  if(!Array.isArray(parts)||!parts.length||parts.length>10000)throw Error('Choose 1–10,000 stored FreeCAD solids');

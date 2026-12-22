@@ -96,7 +96,7 @@ async function viaModule(mod, file, ext, sink, ctl) {
 
 function viaClassicWorker(file, ext, ctl) {
   return new Promise((res, rej) => {
-    let w; try { w = new Worker(new URL('./score-convert-worker.mjs?v=221', import.meta.url)); } catch { const e = new Error('worker'); e.workerBlocked = true; rej(e); return; }
+    let w; try { w = new Worker(new URL('./score-convert-worker.mjs?v=a5e9d1ed', import.meta.url)); } catch { const e = new Error('worker'); e.workerBlocked = true; rej(e); return; }
     const stop = () => { w.terminate(); rej(new DOMException('Aborted', 'AbortError')); };
     ctl.signal.addEventListener('abort', stop, { once: true });
     w.onmessage = ({ data: m }) => {
@@ -129,7 +129,7 @@ export async function convertToHmpscore(file, { signal } = {}) {
   if (!['nwc', 'nwctxt', 'mxl', 'musicxml', 'mscx', 'mscz', 'gp', 'gp3', 'gp4', 'gp5', 'gpx', 'musx'].includes(ext)) return { message: MSG_OTHER, kind: 'other' };
   if (file.size > MAX) return { message: 'This score file is very large, so it cannot be converted here. Try saving a smaller part of it.', kind: 'failed' };
   let mod;
-  try { mod = await import('../vendor/score-convert/hmp-score-convert.mjs?v=221'); } catch { return { message: MSG_MISSING, kind: 'missing' }; }
+  try { mod = await import('../vendor/score-convert/hmp-score-convert.mjs?v=b08fd9f4'); } catch { return { message: MSG_MISSING, kind: 'missing' }; }
   const ac = new AbortController(); signal?.addEventListener('abort', () => ac.abort(), { once: true });
   const ctl = { signal: ac.signal, ui: progressUi(file.name, () => ac.abort()) };
   const sink = await makeSink();

@@ -1,6 +1,6 @@
 // MIT License. Copyright (c) HMP Web contributors.
 // Plain-text files that look like a diff get a small bar: "This looks like a diff. View as changes?" (never switches by itself).
-import { sniffDiff } from './diff-parse.mjs?v=221';
+import { sniffDiff } from './diff-parse.mjs?v=5ea82219';
 export async function mountTextWithHint(textMount, file, container, opts) {
   let cleanup = await textMount(file, container, opts), diffCleanup = null, bar = null;
   const done = () => { bar?.remove(); bar = null; };
@@ -15,7 +15,7 @@ export async function mountTextWithHint(textMount, file, container, opts) {
       const mk = (txt, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = txt; b.style.cssText = 'font:inherit;padding:2px 10px;border-radius:6px;border:1px solid #fff;background:transparent;color:#fff;cursor:pointer'; b.onclick = fn; return b; };
       bar.append(t, mk('View as changes', async () => {
         done(); try { cleanup?.(); } catch { } cleanup = null;
-        const m = await import('./diff-view.mjs?v=223'); const name = /\.diff$/i.test(file.name) ? file.name : file.name.replace(/\.[^.\\/]*$/, '') + '.diff';
+        const m = await import('./diff-view.mjs?v=d067d19c'); const name = /\.diff$/i.test(file.name) ? file.name : file.name.replace(/\.[^.\\/]*$/, '') + '.diff';
         diffCleanup = await m.mountDiff(file, container, opts);
       }), mk('No thanks', done));
       if (getComputedStyle(container).position === 'static') container.style.position = 'relative'; container.append(bar);

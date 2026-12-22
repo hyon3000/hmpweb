@@ -1,16 +1,16 @@
 // Public API of the .doc -> .docx rebuild module. See ../README.md.
-import { load as loadModel, limits, paragraphs as paragraphObjects, finalize, TOO_BIG } from './doc-model.mjs?v=228';
-import { applyParagraphEdits, textOf, baseSpansOf, uniqueNames } from '../common/edits.mjs?v=223';
-import { capsFor, normColor } from '../common/charfmt.mjs?v=222';
-import { classifyLoadError } from '../common/bytes.mjs?v=222';
-import { save as saveDocx, saveChunks, buildDocx } from './docx-writer.mjs?v=223';
+import { load as loadModel, limits, paragraphs as paragraphObjects, finalize, TOO_BIG } from './doc-model.mjs?v=8bf5580d';
+import { applyParagraphEdits, textOf, baseSpansOf, uniqueNames } from '../common/edits.mjs?v=1b445f45';
+import { capsFor, normColor } from '../common/charfmt.mjs?v=a7f94eec';
+import { classifyLoadError } from '../common/bytes.mjs?v=2922f7f6';
+import { save as saveDocx, saveChunks, buildDocx } from './docx-writer.mjs?v=53ff3277';
 
 export { limits, finalize, saveChunks, buildDocx };
-export { RebuildError } from '../common/bytes.mjs?v=222';
+export { RebuildError } from '../common/bytes.mjs?v=2922f7f6';
 export const inputExts = ['doc', 'dot']; // same list the viewer's legacy reader accepts
 export const outputExt = 'docx';
 export const outputMime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-export { friendlyError } from '../common/bytes.mjs?v=222';
+export { friendlyError } from '../common/bytes.mjs?v=2922f7f6';
 export const note = 'Saving rebuilds this file as a new Word document (.docx); some advanced formatting may be simplified.';
 
 /** Friendly check before loading. */

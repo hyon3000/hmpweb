@@ -11,11 +11,11 @@
 //   tbl  = {rows:[[cell]], cols, w, h}   cell = {col,row,cs,rs,w,h,paras:[para]}
 //   pic  = {bin, w, h}
 import {recall, distOf} from '../../password/unlocked.mjs';
-import {openCfb} from '../../office-region/cfb-range.mjs?v=227';
-import {placeholderPng} from './hwp-placeholder.mjs?v=222';
-import {colorFromBgr} from '../common/bytes.mjs?v=222';
-import {inflateRaw as flateRaw} from '../../office-region/flate.mjs?v=221';
-import {checkHwpHeader, recordAt} from '../../office-region/hwp-cfb-header.mjs?v=222';
+import {openCfb} from '../../office-region/cfb-range.mjs?v=2bd701e9';
+import {placeholderPng} from './hwp-placeholder.mjs?v=db0113a0';
+import {colorFromBgr} from '../common/bytes.mjs?v=2922f7f6';
+import {inflateRaw as flateRaw} from '../../office-region/flate.mjs?v=7806cbf2';
+import {checkHwpHeader, recordAt} from '../../office-region/hwp-cfb-header.mjs?v=3996efbf';
 
 export class HwpError extends Error { constructor(code, message) { super(message); this.code = code; } }
 export const LIMITS = {maxFile: 32 * 1024 * 1024, maxStream: 48 * 1024 * 1024, maxParas: 150000, maxBin: 24 * 1024 * 1024};

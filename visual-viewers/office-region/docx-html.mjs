@@ -1,7 +1,7 @@
-import {xmlEsc} from '../rebuild/common/bytes.mjs?v=222';
-import {hexColor, highlightColor} from './colors.mjs?v=222';
-import {fontSubstitute, SERIF_FACE} from './font-fallback.mjs?v=222';
-import {TW_PER_PX, EMU_PER_PX, HALF_PT_PER_PX, PX_PER_PT, paraLineHeight} from './office-units.mjs?v=221';
+import {xmlEsc} from '../rebuild/common/bytes.mjs?v=2922f7f6';
+import {hexColor, highlightColor} from './colors.mjs?v=7596fc6e';
+import {fontSubstitute, SERIF_FACE} from './font-fallback.mjs?v=67bf10ea';
+import {TW_PER_PX, EMU_PER_PX, HALF_PT_PER_PX, PX_PER_PT, paraLineHeight} from './office-units.mjs?v=effa3dc7';
 // WordprocessingML -> HTML for the page view (MIT, own code, no DOM needed: strings in, strings out).
 // Input: small element trees ({n:'w:p',a:{'w:val':..},c:[...]}; text nodes {n:'#',t}) built by word-rich-region.mjs, one top-level
 // body block at a time, so memory is bounded by the largest single block, never by the document.

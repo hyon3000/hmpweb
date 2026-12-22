@@ -3,8 +3,8 @@
 // Windows: the document is cut into parts at token starts (never inside tables, footnotes, pictures or
 // field instructions) so that each part can be re-read later from a small JSON snapshot.
 import {codePageOf, decodeHighBytes, symbolAscii, formatNumber, bulletGlyph, colorCss, fontInfo} from './rtf-tables.mjs';
-import {bmpFileHeader} from '../rebuild/common/bytes.mjs?v=222';
-import {TW_PER_PX, PX_PER_INCH, HIMETRIC_PER_INCH} from '../office-region/office-units.mjs?v=221';
+import {bmpFileHeader} from '../rebuild/common/bytes.mjs?v=2922f7f6';
+import {TW_PER_PX, PX_PER_INCH, HIMETRIC_PER_INCH} from '../office-region/office-units.mjs?v=effa3dc7';
 
 export const WIN_BYTES = 262144;
 export const WIN_EVENTS = 300;

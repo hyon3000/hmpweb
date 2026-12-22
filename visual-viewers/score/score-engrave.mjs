@@ -2,14 +2,14 @@
 // Works on any CanvasRenderingContext2D-like object (canvas, OffscreenCanvas, or SvgCtx below). MIT.
 // Music symbols come from the Bravura font (SIL OFL 1.1, assets/fonts/Bravura.woff2; codepoints in score-glyphs.mjs);
 // without the font simple shapes are drawn. Marks, spanners and page layout live in score-engrave-*.mjs (mixed into Engraver).
-import { qaOf, accGlyph, accWidth, isMtEvent, isMicro } from './score-accidentals.mjs?v=221';
-import { WHOLE, TPQ, STEPS, parsePitch, midiOf, diaOf, keyAlters, evTicks, measureLen, beatTicks, clefInfo, spellMidi } from './score-model.mjs?v=221';
-import { GL, FLAG, cp, HEAD_W, headCode } from './score-glyphs.mjs?v=221';
-import { marksMixin, bindKeyHelpers } from './score-engrave-marks.mjs?v=235';
-import { keyMarkWidth } from './score-controls.mjs?v=221';
-import { ctlMixin } from './score-engrave-ctl.mjs?v=221';
-import { spansMixin } from './score-engrave-spans.mjs?v=235';
-import { pageMixin } from './score-engrave-page.mjs?v=221';
+import { qaOf, accGlyph, accWidth, isMtEvent, isMicro } from './score-accidentals.mjs?v=d8381332';
+import { WHOLE, TPQ, STEPS, parsePitch, midiOf, diaOf, keyAlters, evTicks, measureLen, beatTicks, clefInfo, spellMidi } from './score-model.mjs?v=ea6c3712';
+import { GL, FLAG, cp, HEAD_W, headCode } from './score-glyphs.mjs?v=65187dec';
+import { marksMixin, bindKeyHelpers } from './score-engrave-marks.mjs?v=202dd8bd';
+import { keyMarkWidth } from './score-controls.mjs?v=132fbd1f';
+import { ctlMixin } from './score-engrave-ctl.mjs?v=67c32a7c';
+import { spansMixin } from './score-engrave-spans.mjs?v=c1f5545c';
+import { pageMixin } from './score-engrave-page.mjs?v=93f78719';
 export { HEAD_W };
 
 // ------------------------------------------------------------- state resolution (extends model resolveStates with key/time display state)

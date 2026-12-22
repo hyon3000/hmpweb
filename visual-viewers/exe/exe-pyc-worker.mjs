@@ -1,5 +1,5 @@
 // HMP Python bytecode viewer worker (MIT). Reads the .pyc through Blob.slice with FileReaderSync; never runs it.
-import { LIM, parseHeader, parseMarshal, lineRanges, excEntries, opTable, CodeBytes, indexCode, rowsFrom, argRepr, lineAt, flagNames, floatRepr, PycError } from './exe-pyc-core.mjs?v=221';
+import { LIM, parseHeader, parseMarshal, lineRanges, excEntries, opTable, CodeBytes, indexCode, rowsFrom, argRepr, lineAt, flagNames, floatRepr, PycError } from './exe-pyc-core.mjs?v=c54c278c';
 
 let W = null; let cancelled = { c: false }; const idxCache = new Map();
 const post = (m) => postMessage(m);

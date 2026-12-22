@@ -2,7 +2,7 @@
 // order, conventional "section*.xml" parts), header part, and manifest href -> ZIP member path. Streaming XML scan with
 // bounded metadata; nothing of the section bodies is read here.
 // Used by hwpx-region, hwpx-window-package, hwpx-cached-pages, rebuild/hwp/hwpx-rebuild and hmp-convert-doc.js.
-import {scanXml,attr,resolvePart} from './ooxml-parts.mjs?v=222';
+import {scanXml,attr,resolvePart} from './ooxml-parts.mjs?v=328752b0';
 const OPF='http://www.idpf.org/2007/opf',MAX_ITEMS=1048576,META_LIMIT=48*1048576; // 1M items / 48 MiB of manifest strings (~150 MB of JS objects worst case); real packages with tens of thousands of BinData/section parts stay far below
 export const HWPX_SECTION=/(?:^|\/)section[^/]*\.xml$/i,HWPX_HEADER=/(?:^|\/)header\.xml$/i;
 const check=(v,m)=>{if(!v)throw new Error(m)};

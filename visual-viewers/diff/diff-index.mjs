@@ -1,7 +1,7 @@
 // MIT License. Copyright (c) HMP Web contributors.
 // Streams a file through the Indexer in ~1 MB pieces (O(1) memory), posting compact batches. Runs inside diff-worker.mjs,
 // or on the main thread (with yields) when workers are unavailable.
-import { Indexer, utf8Cut } from './diff-parse.mjs?v=221';
+import { Indexer, utf8Cut } from './diff-parse.mjs?v=5ea82219';
 export async function indexFile(file, { ws = false, post, cancelled = () => false, yieldFn = null, maxNames = 50000 }) {
   const ix = new Indexer({ ws, maxNames }), reader = file.stream().getReader(), dec = new TextDecoder('utf-8', { ignoreBOM: true });
   let pieces = [], psize = 0, base = 0, first = true, lastPost = performance.now(), lastYield = lastPost;

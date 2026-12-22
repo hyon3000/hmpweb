@@ -1,8 +1,8 @@
 // HMP experimental XLSX visible-region reader. No full-file reads, no external services.
 // Scope: explicit worksheet cell rectangle, cached cell values. NOT an Excel print-layout engine.
-import {prefixCacheFor} from './zip-prefix-cache.mjs?v=221';
-import {readZipRange as read,locateCentral,centralFields,u16,u32} from './zip-core.mjs?v=222';
-import {decodeXml} from './xml-entities.mjs?v=221';
+import {prefixCacheFor} from './zip-prefix-cache.mjs?v=6db3cd95';
+import {readZipRange as read,locateCentral,centralFields,u16,u32} from './zip-core.mjs?v=f42637e0';
+import {decodeXml} from './xml-entities.mjs?v=8a250126';
 const td=new TextDecoder('utf-8',{fatal:true}),tdLoose=new TextDecoder('utf-8');   // central names are decoded loosely: one legacy-codepage name elsewhere in the archive must not stop a lookup
 const LIMIT=1024*1024, MAX_CELLS=4096, MAX_VALUE=65536;
 const check=(x,msg)=>{if(!x)throw new Error(msg)};
@@ -80,7 +80,7 @@ export async function openZip(file,signal){
     repackEntries:(limit,maxEntries)=>find(null,limit,maxEntries)};
 }
 // Shared namespace-aware XML scanner, with OPC root relationship discovery.
-import {scanXml,openPackage,attr} from './ooxml-parts.mjs?v=222';
+import {scanXml,openPackage,attr} from './ooxml-parts.mjs?v=328752b0';
 import {getIndex} from './xml-position-index.mjs';
 const S=new Set(['http://schemas.openxmlformats.org/spreadsheetml/2006/main','http://purl.oclc.org/ooxml/spreadsheetml/main']);
 const R='http://schemas.openxmlformats.org/package/2006/relationships';
@@ -106,7 +106,7 @@ export async function discoverSheets(file,signal){
   }
  });
  const wanted=new Set(sheets.map(x=>x.id));let sharedPart;
- const {resolvePart,relPart}=await import('./ooxml-parts.mjs?v=222'),rel=relPart(pkg.main);
+ const {resolvePart,relPart}=await import('./ooxml-parts.mjs?v=328752b0'),rel=relPart(pkg.main);
  await pkg.scanPart(rel,t=>{
   if(t.type!=='start'||t.uri!==R||t.local!=='Relationship'||attr(t,null,'TargetMode')==='External')return;
   const id=attr(t,null,'Id'),type=attr(t,null,'Type');

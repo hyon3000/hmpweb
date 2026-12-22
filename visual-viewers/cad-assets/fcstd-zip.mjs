@@ -1,4 +1,4 @@
-import '../../hmp-crc32.js?v=222'; // side effect: defines globalThis.HmpCrc32 (the one CRC-32)
+import '../../hmp-crc32.js?v=8886fe34'; // side effect: defines globalThis.HmpCrc32 (the one CRC-32)
 const HmpCrc32=globalThis.HmpCrc32;
 // HMP bounded ZIP/ZIP64 directory and entry reader. No whole-archive read.
 const MAX_DIR=32*1024*1024,MAX_ENTRIES=100000,MAX_TAIL=65557;

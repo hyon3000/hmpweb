@@ -1,7 +1,7 @@
 // MIT License. Copyright (c) HMP Web contributors.
 // Entry point for e-books and comics: mountEbook(file, container, {signal}) picks the format from the file's first bytes (the extension
 // is only a hint, a misnamed file still opens), loads only that format's reader, and turns every failure into a short friendly note.
-import { looksLikeZip, openZipBook, BookError } from './zip-reader.mjs?v=225';
+import { looksLikeZip, openZipBook, BookError } from './zip-reader.mjs?v=657d68d4';
 
 const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); Object.assign(e, props); e.append(...kids); return e; };
 export function showNotice(container, heading, text, file) {
@@ -47,10 +47,10 @@ export async function mountEbook(file, container, opts = {}) {
     const s = await sniffBook(file);
     opts.signal?.throwIfAborted();
     switch (s.kind) {
-      case 'epub': { const { openEpub } = await import('./epub.mjs?v=230'); const { mountBook } = await import('./reader.mjs?v=225'); const book = await openEpub(file, opts); return await mountBook(book, file, container, opts); }
-      case 'mobi': { const { openMobi } = await import('./mobi.mjs?v=225'); const { mountBook } = await import('./reader.mjs?v=225'); const book = await openMobi(file, opts); return await mountBook(book, file, container, opts); }
-      case 'fb2': case 'fb2zip': { const { openFb2 } = await import('./fb2.mjs?v=230'); const { mountBook } = await import('./reader.mjs?v=225'); const book = await openFb2(file, { ...opts, zip: s.zip, entry: s.entry }); return await mountBook(book, file, container, opts); }
-      case 'comic': case 'rar': case '7z': case 'tar': { const { mountComic } = await import('./comic.mjs?v=226'); return await mountComic(file, container, { ...opts, sniff: s }); }
+      case 'epub': { const { openEpub } = await import('./epub.mjs?v=8ebd0e84'); const { mountBook } = await import('./reader.mjs?v=6d4c2088'); const book = await openEpub(file, opts); return await mountBook(book, file, container, opts); }
+      case 'mobi': { const { openMobi } = await import('./mobi.mjs?v=e909625f'); const { mountBook } = await import('./reader.mjs?v=6d4c2088'); const book = await openMobi(file, opts); return await mountBook(book, file, container, opts); }
+      case 'fb2': case 'fb2zip': { const { openFb2 } = await import('./fb2.mjs?v=0f6b3b18'); const { mountBook } = await import('./reader.mjs?v=6d4c2088'); const book = await openFb2(file, { ...opts, zip: s.zip, entry: s.entry }); return await mountBook(book, file, container, opts); }
+      case 'comic': case 'rar': case '7z': case 'tar': { const { mountComic } = await import('./comic.mjs?v=83f7b3ea'); return await mountComic(file, container, { ...opts, sniff: s }); }
       case 'djvu': return fail('DjVu books are not supported yet', 'This DjVu book cannot be shown here yet. If you have a PDF or EPUB copy of it, open that instead.');
       case 'drm': return fail('This book is protected by DRM', 'This book is protected by DRM and cannot be opened.');
       default: return fail('This is not a book file we can open', SAD);

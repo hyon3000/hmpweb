@@ -2,12 +2,12 @@
 // 7-Zip (.7z) reader written from the public 7z format description: signature header, (encoded / encrypted) header, folders of coders.
 // Coders: Copy, LZMA, LZMA2, Deflate, BCJ x86, Delta and 7zAES (AES-256-CBC, SHA-256 key derivation). Not supported (reported politely):
 // BZip2/PPMd/BCJ2/other branch filters. A folder is decoded into memory at once (cap MAX_UNPACKED); the page loads only the headers.
-import { ArchiveError, MAX_UNPACKED, readBytes, u32, u64, utf16 } from './common.mjs?v=1';
-import { Sha256 } from './sha.mjs?v=1';
-import { lzmaDecode, lzma2Decode } from './lzma.mjs?v=1';
-import { aesCbcDecrypt, utf16le } from '../password/crypto.mjs?v=1';
-import { crc32 } from '../office-region/zip-build.mjs?v=222';
-import { inflateRaw } from '../office-region/flate.mjs?v=221';
+import { ArchiveError, MAX_UNPACKED, readBytes, u32, u64, utf16 } from './common.mjs?v=12678b62';
+import { Sha256 } from './sha.mjs?v=fc918bde';
+import { lzmaDecode, lzma2Decode } from './lzma.mjs?v=03da028f';
+import { aesCbcDecrypt, utf16le } from '../password/crypto.mjs?v=ea39d5cf';
+import { crc32 } from '../office-region/zip-build.mjs?v=36bc7e2a';
+import { inflateRaw } from '../office-region/flate.mjs?v=7806cbf2';
 const SIG = [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c];
 const hex = b => [...b].map(x => x.toString(16).padStart(2, '0')).join('');
 const ID_COPY = '00', ID_LZMA2 = '21', ID_LZMA = '030101', ID_AES = '06f10701', ID_BCJ = '03030103', ID_BCJ2 = '0303011b', ID_DELTA = '03', ID_DEFLATE = '040108', ID_PPMD = '030401', ID_BZIP2 = '040202';

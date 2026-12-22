@@ -1,20 +1,20 @@
 // HMP executable viewer worker (MIT). All file access is windowed through Blob.slice; nothing is ever executed.
-import { Src, SV, damage, hex, ARCH, sectionKind, RAW_CHOICES, cstr } from './exe-core.mjs?v=221';
-import { parseELF } from './exe-elf.mjs?v=221';
-import { parsePE, peResources, peResourceText } from './exe-pe.mjs?v=221';
-import { parseMachO, machoSniff } from './exe-macho.mjs?v=221';
-import { parseAR, arSymbols, arMemberInfo, arSniff } from './exe-ar.mjs?v=221';
-import { sniffText, parseImageText, guessArch, rawModel } from './exe-raw.mjs?v=221';
-import { omfSniffLib, omfSniffObj, parseOMFLib, parseOMFObj, omfMemberInfo, omfSummary, omfHandle } from './exe-omf.mjs?v=221';
-import { implibProbe, implibHandle, undecorate } from './exe-implib.mjs?v=221';
-import { javaWanted, openJava, javaOp, javaListing, javaInfoRows } from './exe-java.mjs?v=221';
-import { prepare, makeCtx, decodeForward, decodeBefore, enrich, hexRows, scanStrings, sampleEntropy, vaToOff, funcAt, funcEnd } from './exe-decode.mjs?v=221';
+import { Src, SV, damage, hex, ARCH, sectionKind, RAW_CHOICES, cstr } from './exe-core.mjs?v=eb1f56c6';
+import { parseELF } from './exe-elf.mjs?v=07564f4f';
+import { parsePE, peResources, peResourceText } from './exe-pe.mjs?v=a01aa901';
+import { parseMachO, machoSniff } from './exe-macho.mjs?v=5dc612c5';
+import { parseAR, arSymbols, arMemberInfo, arSniff } from './exe-ar.mjs?v=e92bd6b0';
+import { sniffText, parseImageText, guessArch, rawModel } from './exe-raw.mjs?v=21aa1963';
+import { omfSniffLib, omfSniffObj, parseOMFLib, parseOMFObj, omfMemberInfo, omfSummary, omfHandle } from './exe-omf.mjs?v=0c0af069';
+import { implibProbe, implibHandle, undecorate } from './exe-implib.mjs?v=7172e319';
+import { javaWanted, openJava, javaOp, javaListing, javaInfoRows } from './exe-java.mjs?v=67b9e750';
+import { prepare, makeCtx, decodeForward, decodeBefore, enrich, hexRows, scanStrings, sampleEntropy, vaToOff, funcAt, funcEnd } from './exe-decode.mjs?v=ef2841bc';
 class Fold { constructor() { this.all = false; this.set = new Set(); this.except = new Set(); } has(v) { return this.all ? !this.except.has(v) : this.set.has(v); } get size() { return this.all ? 0 : this.set.size; } [Symbol.iterator]() { return this.all ? [][Symbol.iterator]() : this.set[Symbol.iterator](); } }
 let W = null, stack = [], strIdx = null, cancelFlag = { c: 0 }; const post = (m, t) => postMessage(m, t);
 const friendly = e => 'This file could not be read as an executable (' + (e && e.message ? e.message : e) + ').';
 async function cortexSetup(M, keepBase, src) {
   try {
-    const mg = await import('./mcu/mcu-disasm.mjs?v=221'); const sec0 = M.sections[0]; const head = await (M.srcOverride || src).read(sec0.off, 4096); const info = mg.cortexMInfo(head, { maxVectors: 128 }); if (!info || !info.valid) return;
+    const mg = await import('./mcu/mcu-disasm.mjs?v=e3bf1730'); const sec0 = M.sections[0]; const head = await (M.srcOverride || src).read(sec0.off, 4096); const info = mg.cortexMInfo(head, { maxVectors: 128 }); if (!info || !info.valid) return;
     const base = keepBase ? sec0.va : (M.hexKind ? sec0.va : (info.flashBase || 0x08000000)); sec0.va = base; M.imageBase = base; M.cortexM = true;
     const vlen = Math.min(info.vectorCount * 4, sec0.fsize); const names = new Map(); let defName = false;
     for (const v of info.vectors) { if (v.index === 0 || !v.thumb || !v.value) continue; const a = v.value & ~1; if (names.has(a)) continue; let n = v.isDefault ? 'Default_Handler' : v.name.replace(/[^A-Za-z0-9]+/g, '_') + '_Handler'; if (v.isDefault && defName) continue; if (v.isDefault) defName = true; names.set(a, n); M.symbols.push({ va: a, size: 0, name: n, f: true }); }
@@ -32,7 +32,7 @@ const MCU_KEY = { avr: 'avr', '8051': 'i8051', pic12: 'pic12', pic16: 'pic16', p
 async function pickImageArch(sample, hexSmall) {
   const G = guessArch(sample); const bv = G.scores[G.arch] || 0; const dens = bv / (Math.max(sample.length, 256) / 1024);
   const clear = G.arch === 'thumb' ? !!G.cortexM : (G.confident && dens >= 25);
-  let top = null; try { const mg = await import('./mcu/mcu-disasm.mjs?v=221'); const t = mg.guessArch(sample.subarray(0, 65536))[0]; if (t && MCU_KEY[t.arch]) top = { key: MCU_KEY[t.arch], score: t.score }; } catch (e) { }
+  let top = null; try { const mg = await import('./mcu/mcu-disasm.mjs?v=e3bf1730'); const t = mg.guessArch(sample.subarray(0, 65536))[0]; if (t && MCU_KEY[t.arch]) top = { key: MCU_KEY[t.arch], score: t.score }; } catch (e) { }
   if (!clear && top) { if (top.score >= 0.75) return { key: top.key, probably: top.score < 0.9, conf: top.score >= 0.9 }; if (hexSmall && top.score >= 0.2) return { key: top.key, probably: true, conf: false }; }
   return { key: G.arch, probably: false, conf: !!G.confident };
 }
@@ -47,7 +47,7 @@ async function build(file, opts, name) {
   else if (await omfSniffLib(src, head)) M = await parseOMFLib(src);
   else if (await omfSniffObj(src, head)) M = await parseOMFObj(src, name);
   else if (head[0] === 0x4d && head[1] === 0x5a) { M = await parsePE(src); }
-  else if (head[0] === 0 && head[1] === 0x61 && head[2] === 0x73 && head[3] === 0x6d) { M = await (await import('./exe-wasm.mjs?v=221')).parseWasm(src, name); }
+  else if (head[0] === 0 && head[1] === 0x61 && head[2] === 0x73 && head[3] === 0x6d) { M = await (await import('./exe-wasm.mjs?v=6f5e041c')).parseWasm(src, name); }
   else {
     const tk = await sniffText(src);
     if (tk) { const r = await parseImageText(src, tk); if (r.error) { M = rawModel(src, 'x86_64', 0, { fmtName: 'Hex text file (shown as raw bytes)', note: r.error }); } else {
@@ -124,8 +124,8 @@ async function handle(m) {
       case 'find': { const M = W.M; const q = (m.q || '').trim(); const out = []; const lq = q.toLowerCase(); if (/^(0x)?[0-9a-f]+$/i.test(q)) { out.push({ va: parseInt(q.replace(/^0x/i, ''), 16), name: 'address' }); } for (const f of (M.fl || [])) { if (f.name.toLowerCase().includes(lq)) { out.push({ va: f.va, name: f.name }); if (out.length > 40) break; } } reply({ ok: true, rows: out }); break; }
       case 'resources': { const r = await peResources(W.M.S, W.M); reply({ ok: true, items: r.items }); break; }
       case 'restext': { reply({ ok: true, text: await peResourceText(W.M.S, W.M, m.item) }); break; }
-      case 'listing': { cancelFlag = { c: 0 }; const my = cancelFlag; if (W.M.isJava) await javaSave(my, id); else if (W.M.format === 'WASM') await (await import('./exe-wasm.mjs?v=221')).wasmListing(W.M, m, my, post, id); else await listing(m, my, id); break; }
-      case 'wasm': { reply(await (await import('./exe-wasm.mjs?v=221')).wasmRequest(W.M, m)); break; }
+      case 'listing': { cancelFlag = { c: 0 }; const my = cancelFlag; if (W.M.isJava) await javaSave(my, id); else if (W.M.format === 'WASM') await (await import('./exe-wasm.mjs?v=6f5e041c')).wasmListing(W.M, m, my, post, id); else await listing(m, my, id); break; }
+      case 'wasm': { reply(await (await import('./exe-wasm.mjs?v=6f5e041c')).wasmRequest(W.M, m)); break; }
       case 'cancel': { cancelFlag.c = 1; reply({ ok: true }); break; }
       case 'jclass': case 'jcp': case 'jmem': case 'jmethod': case 'jattrs': case 'jbsm': case 'jcount': case 'jrows': case 'jfold': case 'jlocate': case 'jgo': {
         reply(await javaOp(W.M.J, m, pct => post({ id: 0, t: 'progress', what: 'jcount', pct }))); break; }

@@ -1,5 +1,5 @@
 // Dedicated worker for assembly navigation. Kept separate from the analysis worker so a long index pass never delays paging.
-import {AsmIndex} from './asm-index.mjs?v=221';
+import {AsmIndex} from './asm-index.mjs?v=720dee90';
 let idx=null,ctl=null,cctl=null;
 const send=(m,t)=>postMessage(m,t||[]);
 self.onmessage=async({data:m})=>{

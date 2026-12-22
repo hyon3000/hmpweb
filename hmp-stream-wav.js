@@ -1,5 +1,5 @@
 /* promotion safety: a page that does not list hmp-wav-header.js yet (older index.html) still gets it while the parser is running */
-if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpWavHeader)document.write('<script src="hmp-wav-header.js?v=221"><\/script>');
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpWavHeader)document.write('<script src="hmp-wav-header.js?v=5a8dee67"><\/script>');
 /* PCM16 RIFF/RF64 writer. The sink is seekable; the caller owns commit/abort. */
 (function(g){'use strict';
 function header(frames,rate,channels){

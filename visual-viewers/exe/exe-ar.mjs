@@ -1,4 +1,4 @@
-import { SV, cstr, hex, ts } from './exe-core.mjs?v=221';
+import { SV, cstr, hex, ts } from './exe-core.mjs?v=eb1f56c6';
 const MAG = '!<arch>\n', THIN = '!<thin>\n';
 export async function arSniff(src) { const m = await src.read(0, 8); const s = String.fromCharCode(...m); return s === MAG ? 'ar' : s === THIN ? 'thin' : null; }
 const num = (u, o, n, radix = 10) => parseInt(cstr(u, o, n).trim() || '0', radix) || 0;

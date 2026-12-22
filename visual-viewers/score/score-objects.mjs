@@ -1,9 +1,9 @@
 // Right-click object settings, no DOM: which objects are under a point (hit test), their labels, and one settings form per kind
 // (field tables for openForm in score-dialogs.mjs + apply functions that call the editor, one undo step each). MIT.
-import { HEADS, DYNAMICS, BARS, KINDS, TPQ } from './score-model.mjs?v=221';
-import { pitchText, parseText } from './score-accidentals.mjs?v=221';
-import { EXP_MIN, EXP_MAX, DOTS_MAX, expName, expLabel, durToExp, beatsOf, expToDur, beatsToDur } from './score-editor-obj.mjs?v=221';
-import { describeCtl } from './score-controls.mjs?v=221';
+import { HEADS, DYNAMICS, BARS, KINDS, TPQ } from './score-model.mjs?v=ea6c3712';
+import { pitchText, parseText } from './score-accidentals.mjs?v=d8381332';
+import { EXP_MIN, EXP_MAX, DOTS_MAX, expName, expLabel, durToExp, beatsOf, expToDur, beatsToDur } from './score-editor-obj.mjs?v=3db13695';
+import { describeCtl } from './score-controls.mjs?v=132fbd1f';
 
 const isNote = e => e && (e.k === 'n' || e.k === 'c');
 export const HEAD_NAMES = { normal: 'Round (normal)', x: 'X', none: 'Hidden (not drawn)', diamond: 'Diamond', 'diamond-open': 'Diamond (open)', 'tri-up': 'Triangle up', 'tri-down': 'Triangle down', slash: 'Slash', square: 'Square', 'circle-x': 'Circle X', plus: 'Plus', 'cross-circle': 'Cross in circle', 'back-slash': 'Back slash', cue: 'Cue size', slashed: 'Slashed', harmonic: 'Harmonic' };

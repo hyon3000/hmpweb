@@ -4,8 +4,8 @@
 // Nothing here touches the file: every change goes to the shared edit store (doc-edit.mjs), and Save As writes the new file.
 // Memory: a few DOM boxes for edited paragraphs on pages that are on screen; a norm-text lookup of the paragraph list that
 // doc-edit.mjs already keeps (one string per paragraph).
-import { canSplit, canMergeWithPrev, norm, realAt, firstDiff } from './doc-edit-xml.mjs?v=223';
-import { FMT, makeFmt, paintBlock, readSpans, commitTyping, shiftBase, basePtOf, spansSig } from './doc-fmt-dom.mjs?v=223';
+import { canSplit, canMergeWithPrev, norm, realAt, firstDiff } from './doc-edit-xml.mjs?v=e7348e1b';
+import { FMT, makeFmt, paintBlock, readSpans, commitTyping, shiftBase, basePtOf, spansSig } from './doc-fmt-dom.mjs?v=e67635b8';
 
 // Drawn text layers sometimes lose the spaces between words, so paragraphs are matched without any whitespace.
 const NUM = /^\d+[  ]/;

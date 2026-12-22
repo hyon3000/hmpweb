@@ -1,5 +1,5 @@
 // Bounded streaming index for assembly navigation (labels, procedures, address anchors). MIT, original code.
-import {parseAsmLine,branchOf,isInstruction,DATA,DIRS,fnv,mixScope,stripPlt,looksLikeRegister} from './asm-core.mjs?v=221';
+import {parseAsmLine,branchOf,isInstruction,DATA,DIRS,fnv,mixScope,stripPlt,looksLikeRegister} from './asm-core.mjs?v=f2a5f52e';
 export const LIMITS={labels:2000000,procs:1000000,anchors:1<<18,addrAnchors:500000,runs:4096,longLine:16000};
 class Grow{constructor(){this.a=new Uint32Array(1024);this.n=0}push(v){if(this.n===this.a.length){const b=new Uint32Array(this.a.length*2);b.set(this.a);this.a=b}this.a[this.n++]=v}}
 // maxLine bounds memory: a line longer than that is yielded unfinished (the rest of the file is not read), so a file without

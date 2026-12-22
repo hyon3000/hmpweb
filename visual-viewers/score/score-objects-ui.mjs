@@ -1,10 +1,10 @@
 // Right-click menu, object chooser and settings popups of the score editor (DOM part; the logic is in score-objects.mjs). MIT.
 // Mouse right-click, long press on touch, Menu key / Shift+F10, Enter (or the Properties button) on the selected object.
-import { openForm, CLEF_IDS, clefName } from './score-dialogs.mjs?v=235';
-import { BARS } from './score-model.mjs?v=221';
-import { keyQ } from './score-controls.mjs?v=221';
-import { pickObjects, objSpec, CTL_KINDS, visLevel, setVisible, canHide, eventLabel } from './score-objects.mjs?v=221';
-import { parseText } from './score-accidentals.mjs?v=221';
+import { openForm, CLEF_IDS, clefName } from './score-dialogs.mjs?v=6ef28ca9';
+import { BARS } from './score-model.mjs?v=ea6c3712';
+import { keyQ } from './score-controls.mjs?v=132fbd1f';
+import { pickObjects, objSpec, CTL_KINDS, visLevel, setVisible, canHide, eventLabel } from './score-objects.mjs?v=5ab1e471';
+import { parseText } from './score-accidentals.mjs?v=d8381332';
 
 const CSS = 'position:absolute;z-index:20;min-width:210px;max-width:min(320px,92vw);background:#262a31;color:#eee;border:1px solid #778;border-radius:6px;padding:4px;box-shadow:0 4px 18px rgba(0,0,0,.5);font:13px system-ui,sans-serif';
 const ITEM = 'display:block;width:100%;text-align:left;padding:5px 10px;margin:1px 0;background:transparent;color:inherit;border:0;border-radius:3px;cursor:pointer;font:inherit';

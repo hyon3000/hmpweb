@@ -3,7 +3,7 @@
 // again so the view always shows the real result. The file is never written while editing: edits live in a small in-memory
 // overlay (one entry per changed block); Save As streams the original through them, so unchanged bytes stay identical.
 // Memory grows only with the edits, never with the file (blocks outside the window are not touched).
-import { HTML_ENTITY_SOURCE, htmlEntity } from './office-region/xml-entities.mjs?v=221';
+import { HTML_ENTITY_SOURCE, htmlEntity } from './office-region/xml-entities.mjs?v=8a250126';
 const SEP = '\u0001', ATOM = '\u0002', EMPTY = '\u0003';
 const BLOCK_TAGS = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'TD', 'TH', 'PRE', 'BLOCKQUOTE', 'TR', 'UL', 'OL', 'HR', 'TABLE', 'DETAILS', 'DIV']);
 const UNIT = 'p,li,h1,h2,h3,h4,h5,h6,td,th,pre';

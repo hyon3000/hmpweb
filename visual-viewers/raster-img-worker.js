@@ -1,5 +1,5 @@
 'use strict';
-importScripts('./raster-jpeg.js?v=222','./raster-webp.js');
+importScripts('./raster-jpeg.js?v=5023a4e5','./raster-webp.js');
 let info=null,life=new AbortController(),tail=Promise.resolve(),jobs=new Map();
 self.onmessage=({data:m})=>{
  if(m.type==='cancel'){jobs.get(m.id)?.abort();return}

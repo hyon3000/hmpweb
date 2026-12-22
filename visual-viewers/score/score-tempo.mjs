@@ -1,7 +1,7 @@
 // Tempo marks are stored once for the whole score: as {k:'o', t:'tempo', bpm, ...} events of staff 0, voice 0. `at` (ticks from the start of the bar)
 // is only written when the mark does not sit exactly on a note boundary of that voice (the exporter and the engraver use it for the exact time).
 // Older files kept a copy per staff: migrateTempo moves those marks to staff 0 without losing any (identical ones at the same time become one). MIT.
-import { evTicks } from './score-model.mjs?v=221';
+import { evTicks } from './score-model.mjs?v=ea6c3712';
 
 const isTempo = e => e && e.k === 'o' && e.t === 'tempo';
 const same = (a, b) => a.bpm === b.bpm && (a.txt || '') === (b.txt || '') && (a.var || '') === (b.var || '') && (a.base || 0) === (b.base || 0) && (a.to || 0) === (b.to || 0);

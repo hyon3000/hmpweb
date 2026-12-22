@@ -4,9 +4,9 @@
 // Controls: tap zones (left = back, right = forward, middle = menu), swipe, arrow / Space / PageUp / PageDown / Enter keys (page-turner
 // pedals send these), game controller buttons, auto-turn while playing (with look-ahead), half-page turns, pen / highlighter notes that are
 // kept per score in the browser (OPFS, else localStorage), a set list, night mode, and a screen wake lock.
-import { startViewHost, MSG_INPAGE } from './score-view-host.mjs?v=235';
-import { createPlayback } from './score-play.mjs?v=235';
-import { convertToHmpscore } from './score-convert.mjs?v=221';
+import { startViewHost, MSG_INPAGE } from './score-view-host.mjs?v=53db2350';
+import { createPlayback } from './score-play.mjs?v=d1cc9e64';
+import { convertToHmpscore } from './score-convert.mjs?v=a24d7cf8';
 
 const FONT_URL = new URL('../../assets/fonts/Bravura.woff2', import.meta.url).href;
 const PROBE_W = 800;

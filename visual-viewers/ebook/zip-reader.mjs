@@ -2,8 +2,8 @@
 // Random-access ZIP member reader for e-books and comics (EPUB, CBZ, FB2.ZIP). Built on the ONE shared central-directory parser
 // (office-region/zip-core.mjs) and the ONE inflate wrapper (office-region/flate.mjs). Only the central directory (a few bytes per
 // member) is held; a member is read with Blob.slice() when asked for, so a multi-gigabyte archive opens by reading its tail only.
-import { readCentralDirectory, readZipRange, u16, u32 } from '../office-region/zip-core.mjs?v=222';
-import { inflate } from '../office-region/flate.mjs?v=221';
+import { readCentralDirectory, readZipRange, u16, u32 } from '../office-region/zip-core.mjs?v=f42637e0';
+import { inflate } from '../office-region/flate.mjs?v=7806cbf2';
 
 export class BookError extends Error { constructor(code, message) { super(message || code); this.name = 'BookError'; this.code = code; } }
 const MAX_MEMBER = 256 * 1024 * 1024; // a single member larger than this is never inflated into memory

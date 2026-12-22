@@ -1,7 +1,7 @@
 // HMP drawing renderer: streaming XML tokenizer (no DOM, no DTD, no entity expansion beyond the five XML ones and
 // character references) and a small tree builder. Own MIT code. Works in workers. Memory is bounded by the buffer
 // limits below, never by the size of the document.
-import { decodeXml } from '../office-region/xml-entities.mjs?v=221';
+import { decodeXml } from '../office-region/xml-entities.mjs?v=8a250126';
 // A reference to an unusable code point is dropped.
 export const decodeEntities = (s) => decodeXml(s, '');
 // Canonical ODF namespace prefixes. Documents that bind these URIs to other prefixes are remapped on the fly.

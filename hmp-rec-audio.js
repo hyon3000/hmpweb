@@ -1,5 +1,5 @@
 /* promotion safety: a page that does not list hmp-wav-header.js yet (older index.html) still gets it while the parser is running */
-if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpWavHeader)document.write('<script src="hmp-wav-header.js?v=221"><\/script>');
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpWavHeader)document.write('<script src="hmp-wav-header.js?v=5a8dee67"><\/script>');
 /* HMP Web - "Record audio" tool. Plain browser JS: no modules, no build step.
  * SPDX-License-Identifier: MIT OR Beerware
  * Needs hmp-rec-common.js (globalThis.HMPRecCommon) loaded first, and the #dlg-rec-audio shell from index_dev.html.
@@ -582,7 +582,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
   async function encodeMp3File(file, outputHandle, sink) {
     const core = await ffmpegCoreBlobs();
     return new Promise((resolve, reject) => {
-      const workerUrl = new URL('hmp-ffmpeg-worker.js?v=233', document.baseURI);
+      const workerUrl = new URL('hmp-ffmpeg-worker.js?v=5232c116', document.baseURI);
       const worker = new Worker(workerUrl);
       let settled = false;
       const finish = (err, value) => {

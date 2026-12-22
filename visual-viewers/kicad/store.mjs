@@ -1,4 +1,4 @@
-import {bounds} from './parse.mjs?v=223';
+import {bounds} from './parse.mjs?v=f1ce3be8';
 export const LIMITS=Object.freeze({ram:8*1048576,page:2*1048576,objects:256,layers:128,frame:2048,search:100});
 const enc=new TextEncoder(),dec=new TextDecoder(),ENTRY=56;
 export const intersects=(a,b)=>a[0]<=b[2]&&a[2]>=b[0]&&a[1]<=b[3]&&a[3]>=b[1];

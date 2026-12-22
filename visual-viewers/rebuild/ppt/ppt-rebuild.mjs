@@ -1,12 +1,12 @@
 // Public API of the .ppt -> .pptx rebuild module. See ../README.md.
-import { load as loadModel, limits, paragraphs as paragraphObjects, finalize, TOO_BIG } from './ppt-model.mjs?v=228';
-import { save as savePptx, saveChunks, buildPptx } from './pptx-writer.mjs?v=223';
-import { applyParagraphEdits, textOf, baseSpansOf, uniqueNames } from '../common/edits.mjs?v=223';
-import { capsFor, normColor } from '../common/charfmt.mjs?v=222';
-import { classifyLoadError } from '../common/bytes.mjs?v=222';
+import { load as loadModel, limits, paragraphs as paragraphObjects, finalize, TOO_BIG } from './ppt-model.mjs?v=98d6d65d';
+import { save as savePptx, saveChunks, buildPptx } from './pptx-writer.mjs?v=702ca632';
+import { applyParagraphEdits, textOf, baseSpansOf, uniqueNames } from '../common/edits.mjs?v=1b445f45';
+import { capsFor, normColor } from '../common/charfmt.mjs?v=a7f94eec';
+import { classifyLoadError } from '../common/bytes.mjs?v=2922f7f6';
 
 export { limits, finalize, saveChunks, buildPptx };
-export { RebuildError, friendlyError } from '../common/bytes.mjs?v=222';
+export { RebuildError, friendlyError } from '../common/bytes.mjs?v=2922f7f6';
 export const inputExts = ['ppt', 'pps']; // same list the viewer's legacy reader accepts
 export const outputExt = 'pptx';
 export const outputMime = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';

@@ -1,7 +1,7 @@
 // MusicXML 3.1 (partwise) writer for the score model. Write only. Yields strings so the output can be streamed into a Blob.
-import { qaOf, xmlAlter, xmlAccidental } from './score-accidentals.mjs?v=221';
-import { TPQ, parsePitch, evTicks, resolveStates } from './score-model.mjs?v=221';
-import { ctlXml } from './score-xml-ctl.mjs?v=221';
+import { qaOf, xmlAlter, xmlAccidental } from './score-accidentals.mjs?v=d8381332';
+import { TPQ, parsePitch, evTicks, resolveStates } from './score-model.mjs?v=ea6c3712';
+import { ctlXml } from './score-xml-ctl.mjs?v=ed632d9c';
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const TYPE = { 0.125: 'maxima', 0.25: 'long', 0.5: 'breve', 1: 'whole', 2: 'half', 4: 'quarter', 8: 'eighth', 16: '16th', 32: '32nd', 64: '64th', 128: '128th', 256: '256th', 512: '512th', 1024: '1024th', 2048: '1024th', 4096: '1024th' };   // MusicXML has no 2048th/4096th <type>; <duration> (divisions = TPQ) stays exact
 const CLEF = { g: ['G', 2], f: ['F', 4], c: ['C', 3], t: ['C', 4], p: ['percussion', 2] };

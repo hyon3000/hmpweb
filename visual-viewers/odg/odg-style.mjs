@@ -1,8 +1,8 @@
 // HMP drawing renderer: lengths, colours, transforms and the style registry (office:styles, automatic styles, master pages).
 // Only the public OASIS OpenDocument 1.3 vocabulary is used. Own MIT code.
 import { kids, kid, textOf } from './odg-xml.mjs';
-import { parseCssColor } from '../office-region/colors.mjs?v=222';
-import { PX_PER_CM } from '../office-region/office-units.mjs?v=221';
+import { parseCssColor } from '../office-region/colors.mjs?v=7596fc6e';
+import { PX_PER_CM } from '../office-region/office-units.mjs?v=effa3dc7';
 export const PX_CM = PX_PER_CM;
 // Length to CSS px (96 dpi). pct = what 100% means. Returns d when the text is not a length.
 export function len(v, d = 0, pct = 0) {

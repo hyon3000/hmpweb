@@ -1,7 +1,7 @@
 // Engraver additions for user control objects (pitch bend marker, manual-barline accidental carry, navigation text, key courtesy). MIT.
 // Mixed into Engraver by score-engrave.mjs. Draws only text and lines (no new glyphs); music symbols still come from Bravura.
-import { bendLabel, keyMarkWidth } from './score-controls.mjs?v=221';
-import { keyAlters } from './score-model.mjs?v=221';
+import { bendLabel, keyMarkWidth } from './score-controls.mjs?v=132fbd1f';
+import { keyAlters } from './score-model.mjs?v=ea6c3712';
 
 export const ctlMixin = {
   // Accidental memory entering measure i of a block in Manual-bars mode: the memory of the previous measure (looked up a few measures back

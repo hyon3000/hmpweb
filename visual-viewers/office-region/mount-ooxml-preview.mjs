@@ -1,5 +1,5 @@
 // Experimental partial preview, not a standards-conformant Office renderer.
-import {openRegionSession} from './region-client.mjs?v=222';
+import {openRegionSession} from './region-client.mjs?v=319d94d0';
 export async function mountOoxmlPreview(file,container,kind,{awaitFirst=false}={}){
  const pdfjs=await import('../vendor/pdfjs/build/pdf.mjs');
  pdfjs.GlobalWorkerOptions.workerSrc=new URL('../vendor/pdfjs/build/pdf.worker.mjs',import.meta.url).href;

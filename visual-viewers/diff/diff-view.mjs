@@ -1,8 +1,8 @@
 // MIT License. Copyright (c) HMP Web contributors.
 // Diff viewer: a paper-like document of changes. The file is indexed once by a worker (compact per-file / per-chunk records,
 // never the lines); only the chunks near the viewport are read back with slice() and drawn (virtual list, Fenwick tree of heights).
-import { decodeBlock, layoutRows, parseHeader, parseMail, u8len, utf8Cut, B_HH, B_FIRST, B_STUB, B_COMB, F_BIN, F_MODE, F_MAIL, F_EMPTY, F_CTX, F_NORM, F_COMB, F_BAD, S_A, S_D, S_R, S_C } from './diff-parse.mjs?v=221';
-import { wordDiff } from './diff-word.mjs?v=221';
+import { decodeBlock, layoutRows, parseHeader, parseMail, u8len, utf8Cut, B_HH, B_FIRST, B_STUB, B_COMB, F_BIN, F_MODE, F_MAIL, F_EMPTY, F_CTX, F_NORM, F_COMB, F_BAD, S_A, S_D, S_R, S_C } from './diff-parse.mjs?v=5ea82219';
+import { wordDiff } from './diff-word.mjs?v=d420e195';
 
 const ROW_H = 20, FILE_H = 46, HUNK_H = 30, STUB_H = 64, PAD = 16, CARD_EST = 150, XH = 24, FL_H = 40, MAXH = 8e6, C = 3;
 const PREF_KEY = 'hmp-diff-prefs';
@@ -376,8 +376,8 @@ export async function mountDiff(file, container, { signal } = {}) {
       else if (m.type === 'done') { target.done = true; target.add = m.add; target.del = m.del; target.bad = m.bad; target.mails = m.mails; try { w?.terminate(); } catch { } if (w === worker) worker = null; onDone(m); }
       else if (m.type === 'error') { try { w?.terminate(); } catch { } onDone(m); }
     };
-    const runMain = async () => { if (fallbackStarted) return; fallbackStarted = true; const { indexFile } = await import('./diff-index.mjs?v=221'); indexFile(file, { ws, post: x => handle({ ...x, id }), cancelled: () => closed || id !== passId, yieldFn: () => new Promise(r => setTimeout(r, 0)) }); };
-    try { w = new Worker(new URL('./diff-worker.mjs?v=221', import.meta.url), { type: 'module' }); w.onmessage = e => handle(e.data); w.onerror = e => { try { w.terminate(); } catch { } if (!target.done) { e.preventDefault?.(); runMain(); } }; w.postMessage({ type: 'start', file, ws, id }); if (target === ix) worker = w; }
+    const runMain = async () => { if (fallbackStarted) return; fallbackStarted = true; const { indexFile } = await import('./diff-index.mjs?v=fe428ff4'); indexFile(file, { ws, post: x => handle({ ...x, id }), cancelled: () => closed || id !== passId, yieldFn: () => new Promise(r => setTimeout(r, 0)) }); };
+    try { w = new Worker(new URL('./diff-worker.mjs?v=4d0667f5', import.meta.url), { type: 'module' }); w.onmessage = e => handle(e.data); w.onerror = e => { try { w.terminate(); } catch { } if (!target.done) { e.preventDefault?.(); runMain(); } }; w.postMessage({ type: 'start', file, ws, id }); if (target === ix) worker = w; }
     catch { runMain(); }
     return () => { try { w?.postMessage({ type: 'cancel' }); w?.terminate(); } catch { } };
   }
@@ -407,7 +407,7 @@ export async function mountDiff(file, container, { signal } = {}) {
   // ---- plain text fallback ----
   async function ensurePlain() {
     if (plain) return; plain = true; plainAbort = new AbortController(); const stem = file.name.replace(/\.[^.\\/]+$/, '') || file.name;
-    try { const m = await import('../office-region/mount-text-region.mjs?v=222'); plainCleanup = await m.mountTextRegion(new File([file], stem + '.txt', { type: 'text/plain', lastModified: file.lastModified }), textHost, { signal: plainAbort.signal }); } catch { textHost.textContent = 'The plain text view could not be opened.'; }
+    try { const m = await import('../office-region/mount-text-region.mjs?v=cf8711b3'); plainCleanup = await m.mountTextRegion(new File([file], stem + '.txt', { type: 'text/plain', lastModified: file.lastModified }), textHost, { signal: plainAbort.signal }); } catch { textHost.textContent = 'The plain text view could not be opened.'; }
   }
   async function togglePlain(force) {
     const on = force === true ? true : textHost.hidden; textHost.hidden = !on; filesPane.hidden = on || !S.showFiles; doc.hidden = on; bText.textContent = on ? 'Show changes' : 'Plain text'; for (const b of [seg, lWs, lWrap, lAll, tabSel, bPrint, bFiles]) b.hidden = on; if (on) await ensurePlain(); else { resize(); }
@@ -461,7 +461,7 @@ export async function mountDiff(file, container, { signal } = {}) {
   const finder = {
     note: 'Searching the whole file',
     async iterate(query, opts, onHit, signal2, onProgress) {
-      const m = await import('../doc-find.mjs?v=223'); const re = m.makeMatcher(query, opts.matchCase); if (!re) return { total: 0 };
+      const m = await import('../doc-find.mjs?v=4946f02b'); const re = m.makeMatcher(query, opts.matchCase); if (!re) return { total: 0 };
       let n = 0, pos = 0, chunks = 0; const size = file.size, dec2 = new TextDecoder('utf-8', { ignoreBOM: true });
       while (pos < size) {
         if (signal2.aborted) return { total: n };
@@ -476,7 +476,7 @@ export async function mountDiff(file, container, { signal } = {}) {
     async reveal(hit) { flash = null; document.getSelection()?.removeAllRanges(); layer.querySelectorAll('.hit').forEach(x => x.classList.remove('hit')); await gotoOffset(hit.off, { source: hit.src, flags: hit.fl.replace('g', '') }); return true; },
     clear() { flash = null; layer.querySelectorAll('.hit').forEach(x => x.classList.remove('hit')); }
   };
-  import('../doc-find.mjs?v=223').then(m => { if (!live()) return; try { m.installDocFind(); globalThis.hmpDocFind?.register?.(container, finder); } catch { } }).catch(() => { });
+  import('../doc-find.mjs?v=4946f02b').then(m => { if (!live()) return; try { m.installDocFind(); globalThis.hmpDocFind?.register?.(container, finder); } catch { } }).catch(() => { });
   disposers.push(() => { try { globalThis.hmpDocFind?.unregister?.(container); } catch { } });
 
   // ---- events ----

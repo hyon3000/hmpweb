@@ -1,8 +1,8 @@
 // MIT License. Copyright (c) HMP Web contributors.
 // RAR 5 decompressor (LZ + Huffman blocks, delta / x86 / ARM filters) written from the public description of the RAR 5 format.
 // The output buffer holds the whole unpacked run (a solid archive's files one after another), so it doubles as the dictionary.
-import { ArchiveError } from './common.mjs?v=1';
-import { Bits, buildHuff, decodeSym, readLengths } from './huff.mjs?v=1';
+import { ArchiveError } from './common.mjs?v=12678b62';
+import { Bits, buildHuff, decodeSym, readLengths } from './huff.mjs?v=9970d751';
 const NC = 306, LDC = 16, RC = 44;
 export class Rar5State {
   constructor(dcSize) { this.dc = dcSize; this.tabs = null; this.old = [0, 0, 0, 0]; this.lastLen = 0; }

@@ -1,6 +1,6 @@
-import {parse,GERBER,bounds} from './parse.mjs?v=223';
-import {RegionStore,opfsDisk,LIMITS} from './store.mjs?v=223';
-import {renderRegion,colors,palette,viewBounds} from './render.mjs?v=223';
+import {parse,GERBER,bounds} from './parse.mjs?v=f1ce3be8';
+import {RegionStore,opfsDisk,LIMITS} from './store.mjs?v=e527003e';
+import {renderRegion,colors,palette,viewBounds} from './render.mjs?v=9528e393';
 let store=null,sequence=0,busy=false,pending=null,schematic=false,meta=[],session='',closed=false,opening=false,queryBusy=false,queryPending=null;
 const warn=new Set();function warning(s){if(warn.size<64)warn.add(String(s).slice(0,200));}
 async function unpack(file){if(!file.name.endsWith('.hmpgerber'))return [file];if(file.size<4)throw Error('Invalid Gerber session');let n=new DataView(await file.slice(0,4).arrayBuffer()).getUint32(0,true);if(n>65536||n+4>file.size)throw Error('Invalid Gerber session header');let a=JSON.parse(await file.slice(4,4+n).text()),off=4+n;if(!Array.isArray(a)||a.length<1||a.length>128)throw Error('Invalid Gerber session count');let out=[];for(let f of a){if(!GERBER.test(f.name)||!Number.isSafeInteger(f.size)||f.size<0||off+f.size>file.size)throw Error('Invalid Gerber member');let b=file.slice(off,off+f.size);Object.defineProperty(b,'name',{value:f.name});out.push(b);off+=f.size;}if(off!==file.size)throw Error('Invalid Gerber session size');return out;}

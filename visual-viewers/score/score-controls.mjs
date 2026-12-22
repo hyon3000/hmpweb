@@ -2,8 +2,8 @@
 // and the playback planner that honours repeats / voltas / D.C. / D.S. at any TIME position. MIT, no dependencies. See FORMAT.md "Controls".
 // Everything here is pure (no DOM). Control objects are ordinary generic events {k:'o', t:<kind>, u:1, ...}; `u:1` marks "placed by the user":
 // only such objects (and every object of a score whose header says bars:'manual') take part in the new planner, so older scores play exactly as before.
-import { TPQ, WHOLE, evTicks, measureLen, splitLength, keyAlters, DYN_VEL, cloneJSON } from './score-model.mjs?v=221';
-import { bendOf } from './score-accidentals.mjs?v=221';
+import { TPQ, WHOLE, evTicks, measureLen, splitLength, keyAlters, DYN_VEL, cloneJSON } from './score-model.mjs?v=ea6c3712';
+import { bendOf } from './score-accidentals.mjs?v=d8381332';
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const num = (x, d = NaN) => { const n = typeof x === 'number' ? x : parseFloat(String(x).replace(',', '.')); return Number.isFinite(n) ? n : d; };

@@ -1,10 +1,10 @@
 // MIT License. Copyright (c) HMP Web contributors.
 // EPUB 2 / EPUB 3 reader: container.xml -> OPF (metadata, manifest, spine) -> table of contents (nav or NCX) -> chapters on demand.
 // Only the ZIP central directory and the chapter being shown are read, so a book of any size opens at once (see zip-reader.mjs).
-import { openZipBook, resolvePath, BookError } from './zip-reader.mjs?v=225';
-import { parseXml, child, kids, find, findAll, textOf, clean, decodeText, declaredEncoding } from './xml-lite.mjs?v=225';
-import { buildChapter, splitHref, stripForSearch } from './sanitize.mjs?v=225';
-import { memberSource, makeParts } from './member-source.mjs?v=230';
+import { openZipBook, resolvePath, BookError } from './zip-reader.mjs?v=657d68d4';
+import { parseXml, child, kids, find, findAll, textOf, clean, decodeText, declaredEncoding } from './xml-lite.mjs?v=680701cc';
+import { buildChapter, splitHref, stripForSearch } from './sanitize.mjs?v=f87f61d5';
+import { memberSource, makeParts } from './member-source.mjs?v=b1b61ac4';
 
 const RTL_LANG = /^(ar|he|iw|fa|ur|yi|ps|sd|ug|dv)(-|$)/i;
 const IMG_MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif', bmp: 'image/bmp' };

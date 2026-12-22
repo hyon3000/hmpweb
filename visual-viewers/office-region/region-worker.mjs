@@ -1,11 +1,11 @@
-import {bindPrefixCache,openOpfsPrefixStore,createPrefixCache} from './zip-prefix-cache.mjs?v=221';
-import {readOdfText,readOdfCells,readOdfSlide} from './odf-region.mjs?v=222';
+import {bindPrefixCache,openOpfsPrefixStore,createPrefixCache} from './zip-prefix-cache.mjs?v=6db3cd95';
+import {readOdfText,readOdfCells,readOdfSlide} from './odf-region.mjs?v=9d154f7f';
 import {recordText,takeText} from './text-record.mjs';
-import {EMU_PER_PX,PT_PER_PX} from './office-units.mjs?v=221';
-import {readRegion} from './xlsx-region.mjs?v=222';
-import {readSlideRegion} from './presentation-region.mjs?v=222';
-import {readHwpxRange} from './hwpx-region.mjs?v=222';
-import {readWordParagraphRange} from './word-region.mjs?v=222';
+import {EMU_PER_PX,PT_PER_PX} from './office-units.mjs?v=effa3dc7';
+import {readRegion} from './xlsx-region.mjs?v=328752b0';
+import {readSlideRegion} from './presentation-region.mjs?v=395aaf4a';
+import {readHwpxRange} from './hwpx-region.mjs?v=d34e752f';
+import {readWordParagraphRange} from './word-region.mjs?v=952ecd44';
 import {renderTile,jpegPdf} from './tile-pdf.mjs';
 let active=null,sessionFile=null,sessionId=null,prefix=null;
 async function renderPreview(kind,result,v){

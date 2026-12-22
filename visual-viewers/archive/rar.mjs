@@ -3,13 +3,13 @@
 // compressed (rar5-lz.mjs, rar3-lz.mjs). Encryption: RAR 5 = AES-256-CBC with PBKDF2-HMAC-SHA256 (and its password-check value),
 // RAR 3/4 = AES-128-CBC with a SHA-1 based key derivation. Only for archives whose owner types the password: nothing here guesses.
 // Unpacked data is held in memory per file (a solid run as one buffer), capped at MAX_UNPACKED.
-import { ArchiveError, MAX_UNPACKED, readBytes, u16, u32 } from './common.mjs?v=1';
-import { Sha1 } from './sha.mjs?v=1';
-import { Rar5State, unpack5, applyFilters5 } from './rar5-lz.mjs?v=1';
-import { Rar3State, unpack3, applyFilters } from './rar3-lz.mjs?v=2';
-import { pbkdf2, hmac, utf8, utf16le, aesCbcDecrypt, eq } from '../password/crypto.mjs?v=1';
-import { crc32 } from '../office-region/zip-build.mjs?v=222';
-import { sha256 } from './sha.mjs?v=1';
+import { ArchiveError, MAX_UNPACKED, readBytes, u16, u32 } from './common.mjs?v=12678b62';
+import { Sha1 } from './sha.mjs?v=fc918bde';
+import { Rar5State, unpack5, applyFilters5 } from './rar5-lz.mjs?v=c3438b18';
+import { Rar3State, unpack3, applyFilters } from './rar3-lz.mjs?v=014880cd';
+import { pbkdf2, hmac, utf8, utf16le, aesCbcDecrypt, eq } from '../password/crypto.mjs?v=ea39d5cf';
+import { crc32 } from '../office-region/zip-build.mjs?v=36bc7e2a';
+import { sha256 } from './sha.mjs?v=fc918bde';
 const L1 = s => String.fromCharCode(...s);
 export async function rarVersion(file) { const h = await readBytes(file, 0, 8); if (L1(h.subarray(0, 6)) !== 'Rar!\x1a\x07') return 0; return h[6] === 0 ? 4 : h[6] === 1 && h[7] === 0 ? 5 : 0; }
 const vint = (b, p) => { let v = 0, n = 0; for (;;) { const c = b[p + n++]; if (c === undefined || n > 10) throw new ArchiveError('corrupt'); v += (c & 0x7f) * 2 ** (7 * (n - 1)); if (!(c & 0x80)) return [v, n]; } };

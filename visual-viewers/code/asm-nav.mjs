@@ -1,6 +1,6 @@
 // Assembly navigation for the code viewer: hyperlinks on branch targets, caller lists, per-procedure folding, back/forward.
 // All heavy work (index, resolution, caller scan) happens in asm-worker.mjs; this file only draws. MIT, original code.
-import {parseAsmLine,branchOf,procIdentity} from './asm-core.mjs?v=221';
+import {parseAsmLine,branchOf,procIdentity} from './asm-core.mjs?v=f2a5f52e';
 const CSS='.asm-link{cursor:pointer;text-decoration:underline dotted rgba(160,185,230,.5);text-underline-offset:2px;border-radius:2px}.asm-link:hover,.asm-link:focus{text-decoration-color:currentColor;background:rgba(124,156,255,.18);outline:0}'
  +'.asm-fold{position:absolute;left:0;top:-5px;width:32px;height:32px;border:0;background:none;color:#8da2c0;font:16px/32px system-ui;cursor:pointer;padding:0;z-index:1;user-select:none;touch-action:manipulation}.asm-fold:hover{color:#fff;background:rgba(124,156,255,.18)}'
  +'.asm-chip,.asm-sum{margin-left:14px;font:11px system-ui;padding:1px 7px;border:1px solid #4a5d78;border-radius:9px;background:#212b3a;color:#b9c9de;cursor:pointer;white-space:nowrap;user-select:none}.asm-chip:hover,.asm-sum:hover{background:#2e3d54;color:#fff}'
@@ -24,7 +24,7 @@ export function createAsmNav(env){
   active=env.getLang()==='assembly';box.hidden=!active;if(!active)return;
   const f=env.getSource();if(!f||!f.size)return;
   setProg('Indexing procedures… 0%');
-  startTimer=setTimeout(()=>{if(my!==gen)return;try{worker=new Worker(new URL('./asm-worker.mjs?v=221',import.meta.url),{type:'module'});worker.onmessage=onMsg;worker.onerror=worker.onmessageerror=e=>{e?.preventDefault?.();if(my!==gen)return;try{worker?.terminate()}catch{}worker=null;for(const w of waiting.values())w(null);waiting.clear();inflight.clear();fail('Navigation is not available in this browser.')};worker.postMessage({type:'open',file:f})}catch{fail('Navigation is not available in this browser.')}},250);
+  startTimer=setTimeout(()=>{if(my!==gen)return;try{worker=new Worker(new URL('./asm-worker.mjs?v=70e66a34',import.meta.url),{type:'module'});worker.onmessage=onMsg;worker.onerror=worker.onmessageerror=e=>{e?.preventDefault?.();if(my!==gen)return;try{worker?.terminate()}catch{}worker=null;for(const w of waiting.values())w(null);waiting.clear();inflight.clear();fail('Navigation is not available in this browser.')};worker.postMessage({type:'open',file:f})}catch{fail('Navigation is not available in this browser.')}},250);
  }
  function fail(t){failed=t;setProg(t);done=true}
  function grow(){if(P.n<P.s.length)return;const s=new Uint32Array(P.s.length*2),e=new Uint32Array(P.e.length*2);s.set(P.s);e.set(P.e);P.s=s;P.e=e}

@@ -4,9 +4,9 @@
 // streams that name the /Identity crypt filter; object streams are unpacked and the cross-reference table is rewritten (classic table).
 // Also holds the matching verifier (unlockPdf / decryptBytes), used by the tests and by anything that must check a protected file.
 // Whole-file in memory: optional small/medium-file feature, refused politely above LIMIT. The password is never stored or logged.
-import { PdfDoc, Ref, Str, Name, Stream, serValue } from '../rebuild/pdf/pdf-objs.mjs?v=222';
+import { PdfDoc, Ref, Str, Name, Stream, serValue } from '../rebuild/pdf/pdf-objs.mjs?v=0366bbd1';
 import { PdfWriter, latin1 } from '../rebuild/pdf/pdf-writer.mjs';
-import { hash, concat, utf8, eq, aesCbcEncrypt, aesCbcDecrypt, aesEcbEncrypt, aesEcbDecrypt } from './crypto.mjs?v=1';
+import { hash, concat, utf8, eq, aesCbcEncrypt, aesCbcDecrypt, aesEcbEncrypt, aesEcbDecrypt } from './crypto.mjs?v=ea39d5cf';
 
 export const LIMIT = 256 * 1048576;
 const subtle = globalThis.crypto?.subtle, rnd = n => globalThis.crypto.getRandomValues(new Uint8Array(n));

@@ -1,4 +1,4 @@
-import {languages} from './languages.mjs?v=226';
+import {languages} from './languages.mjs?v=0a77eda3';
 export const initialState=()=>({block:0,quote:'',raw:'',rawTail:'',escape:false,lineComment:false,blockTail:'',regexAllowed:true,tpl:'',verb:false,gb:''});
 // Esoteric lexers for huge single-line files: runs of the same class become one token (no per-character tokens).
 function lexSpecial(line,cfg){const tokens=[],n=line.length;let i=0;

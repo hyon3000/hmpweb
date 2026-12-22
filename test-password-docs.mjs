@@ -2,13 +2,13 @@
 // Run: node test-password-docs.mjs [FIXTURE_DIR]   (FIXTURE_DIR from tools/gen-password-fixtures-lo.py enables the LibreOffice-made xls/doc/odt checks)
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
-import * as c from './visual-viewers/password/crypto.mjs?v=1';
-import { inspectOoxml, deriveKey, decryptPackage } from './visual-viewers/password/ooxml.mjs?v=1';
-import { encryptOoxml } from './visual-viewers/password/ooxml-write.mjs?v=1';
+import * as c from './visual-viewers/password/crypto.mjs?v=ea39d5cf';
+import { inspectOoxml, deriveKey, decryptPackage } from './visual-viewers/password/ooxml.mjs?v=f809c7c1';
+import { encryptOoxml } from './visual-viewers/password/ooxml-write.mjs?v=243e0d6c';
 import { encryptStandard } from './tools/gen-password-fixtures.mjs';
-import { inspectZip, unlockZip, decryptZip, encryptZipAes } from './visual-viewers/password/zip.mjs?v=1';
-import { inspectOdf, unlockOdf, decryptOdf, encryptOdf } from './visual-viewers/password/odf.mjs?v=1';
-import { inspectLegacy, unlockLegacy, decryptLegacy } from './visual-viewers/password/legacy.mjs?v=2';
+import { inspectZip, unlockZip, decryptZip, encryptZipAes } from './visual-viewers/password/zip.mjs?v=fcfcade5';
+import { inspectOdf, unlockOdf, decryptOdf, encryptOdf } from './visual-viewers/password/odf.mjs?v=20f90165';
+import { inspectLegacy, unlockLegacy, decryptLegacy } from './visual-viewers/password/legacy.mjs?v=07db1250';
 let bad = 0; const ok = (n, v, i = '') => { console.log((v ? 'PASS ' : 'FAIL ') + n, i); if (!v) bad++; };
 const hex = u => Buffer.from(u).toString('hex'), fromHex = s => Uint8Array.from(s.match(/../g) || [], x => parseInt(x, 16)), same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 // --- known vectors ---
@@ -54,7 +54,7 @@ const au = await unlockZip(aesz, az, 'new pw'); ok('WinZip AES-256: right passwo
   const nc = await import('node:crypto'), b = new Uint8Array(await aesz.arrayBuffer()), start = 30 + 5 + 11, salt = b.subarray(start, start + 16), km = nc.pbkdf2Sync('new pw', salt, 1000, 66, 'sha1');
   const ct = b.subarray(start + 18, start + 18 + (az.prot[0].csize - 28)), out = Buffer.alloc(ct.length); const key = km.subarray(0, 32);
   for (let i = 0; i < ct.length; i += 16) { const ctr = Buffer.alloc(16); ctr.writeUIntLE(i / 16 + 1, 0, 6); const ks = nc.createCipheriv('aes-256-ecb', key, null).setAutoPadding(false).update(ctr); for (let j = 0; j < 16 && i + j < ct.length; j++) out[i + j] = ct[i + j] ^ ks[j]; }
-  const { inflate } = await import('./visual-viewers/office-region/flate.mjs?v=221'); ok('WinZip AES-256: independent node:crypto decrypt matches', Buffer.from(await inflate(new Uint8Array(out), { raw: true })).toString() === txt && km[64] === b[start + 16]);
+  const { inflate } = await import('./visual-viewers/office-region/flate.mjs?v=7806cbf2'); ok('WinZip AES-256: independent node:crypto decrypt matches', Buffer.from(await inflate(new Uint8Array(out), { raw: true })).toString() === txt && km[64] === b[start + 16]);
 }
 const zout = await decryptZip(aesz, az, au); ok('WinZip AES-256: rebuilt archive readable', !!(await inspectZip(zout) === null) && zout.size > 0);
 // --- LibreOffice-made fixtures (optional) ---

@@ -1,9 +1,9 @@
 // ONE formatting toolbar for every document that is in text-edit mode (Bold, Italic, Underline, Strike-through, size, colour,
 // font). It shows while the caret / selection is inside editable text and is hidden otherwise. It owns no formatting logic:
 // getState() says what the selection looks like, onApply(delta) changes it (doc-fmt-dom.mjs does both for every overlay).
-import { COMMON_SIZES, COMMON_FONTS, BUNDLED_FONTS, CAP_REASON, MIXED, normSize, pushRecent } from './rebuild/common/charfmt.mjs?v=222';
-import { fontSubstitute } from './office-region/font-fallback.mjs?v=222';
-import { cssFamily } from './doc-fmt-dom.mjs?v=223';
+import { COMMON_SIZES, COMMON_FONTS, BUNDLED_FONTS, CAP_REASON, MIXED, normSize, pushRecent } from './rebuild/common/charfmt.mjs?v=a7f94eec';
+import { fontSubstitute } from './office-region/font-fallback.mjs?v=67bf10ea';
+import { cssFamily } from './doc-fmt-dom.mjs?v=e67635b8';
 
 let cssDone = false;
 function css() {

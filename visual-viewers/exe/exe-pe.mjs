@@ -1,4 +1,4 @@
-import { SV, u64, cstr, hex, ts } from './exe-core.mjs?v=221';
+import { SV, u64, cstr, hex, ts } from './exe-core.mjs?v=eb1f56c6';
 const MACH = { 0x14c: ['x86_32', 'x86 (i386)'], 0x8664: ['x86_64', 'x86-64 (AMD64)'], 0x1c0: ['arm', 'ARM'], 0x1c4: ['thumb', 'ARM Thumb-2 (ARMNT)'], 0xaa64: ['aarch64', 'ARM64'], 0x166: ['mips32', 'MIPS R4000'], 0x1f1: ['ppc32', 'PowerPC FP'], 0x1f0: ['ppc32', 'PowerPC'], 0x5032: ['riscv32', 'RISC-V 32'], 0x5064: ['riscv64', 'RISC-V 64'], 0xebc: [null, 'EFI byte code'], 0x200: [null, 'Itanium'], 0xa641: ['aarch64', 'ARM64EC'] };
 const SUBSYS = { 1: 'Native', 2: 'Windows GUI', 3: 'Windows console', 5: 'OS/2 console', 7: 'POSIX console', 9: 'Windows CE', 10: 'EFI application', 11: 'EFI boot driver', 12: 'EFI runtime driver', 13: 'EFI ROM', 14: 'Xbox', 16: 'Windows boot application' };
 const DIRS = ['Export', 'Import', 'Resource', 'Exception', 'Certificate (Authenticode)', 'Base relocation', 'Debug', 'Architecture', 'Global pointer', 'TLS', 'Load config', 'Bound import', 'IAT', 'Delay import', 'CLR runtime (.NET)', 'Reserved'];

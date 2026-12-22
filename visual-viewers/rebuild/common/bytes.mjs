@@ -1,6 +1,6 @@
 // Shared helpers for the rebuild-on-save modules (clean-room, MIT).
 // Same error shape as the other rebuild modules: .code is 'too-big' | 'format' | 'protected' | 'corrupt' | 'id' | 'range'.
-import { inflate as flateInflate } from '../../office-region/flate.mjs?v=221';
+import { inflate as flateInflate } from '../../office-region/flate.mjs?v=7806cbf2';
 export class RebuildError extends Error {
   constructor(code, message) { super(message); this.name = 'RebuildError'; this.code = code; }
 }

@@ -1,6 +1,6 @@
 // Bounded on-demand top-level Markdown reference definitions, not a full global block parser.
 import './marked-vendor.mjs';
-import {textLines,detectEncoding} from './text-regions.mjs?v=222';
+import {textLines,detectEncoding} from './text-regions.mjs?v=ef3a1d94';
 import {BoundedMap} from './bounded-seek.mjs';
 const norm=s=>s.toLowerCase().trim().replace(/\s+/g,' ');
 export function wantedReferences(rows){const out=new Set();for(const r of rows){const s=r.raw??r.text;if(r.kind==='code'||r.kind==='fence')continue;for(const m of s.matchAll(/\[([^\[\]\n]{1,999})\]/g)){out.add(norm(m[1]));if(out.size>=128)return out}}return out;}

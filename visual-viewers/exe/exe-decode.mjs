@@ -1,5 +1,5 @@
 // Disassembly windows, strings, entropy, listing. Runs inside the worker. Capstone (BSD-3) is loaded as WASM on demand.
-import { ARCH, upperBound, hex, entropyOf } from './exe-core.mjs?v=221';
+import { ARCH, upperBound, hex, entropyOf } from './exe-core.mjs?v=eb1f56c6';
 const wasmCache = {};
 export async function loadDis(group) {
   if (!wasmCache[group]) wasmCache[group] = (async () => {
@@ -13,7 +13,7 @@ export async function loadDis(group) {
 }
 export class Dis {
   constructor(archKey) { this.key = archKey; this.a = ARCH[archKey]; }
-  async init() { if (this.a.group === 'mcu') { const m = await import('./mcu/mcu-disasm.mjs?v=221'); this.mcu = m.createDisassembler(this.a.mcu, this.a.mcu === 'avr' ? { ioNames: true } : {}); return this; }
+  async init() { if (this.a.group === 'mcu') { const m = await import('./mcu/mcu-disasm.mjs?v=e3bf1730'); this.mcu = m.createDisassembler(this.a.mcu, this.a.mcu === 'avr' ? { ioNames: true } : {}); return this; }
     this.w = await loadDis(this.a.group); const k = this.key; if (!this.w.handles[k]) { this.w.handles[k] = this.w.ex.hmp_open(this.a.cs[0], this.a.cs[1]); } this.h = this.w.handles[k]; if (!this.h) throw new Error('cs_open'); return this; }
   // returns array of {a,size,m,o} ; bytes Uint8Array
   run(bytes, addr, maxn) {

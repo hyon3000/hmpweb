@@ -1,6 +1,6 @@
 // SMuFL glyph table for the Bravura font bundled in assets/fonts/Bravura.woff2 (SIL OFL 1.1, see THIRD_PARTY_NOTICES.md). MIT.
 // Codepoints follow the SMuFL 1.4 standard; tests/glyph-sheet.mjs renders every entry so a human can verify them.
-import { HEADS } from './score-model.mjs?v=221';
+import { HEADS } from './score-model.mjs?v=ea6c3712';
 
 export const HEAD_W = 1.18;
 export const cp = n => String.fromCodePoint(n);

@@ -11,11 +11,11 @@
 //   check: the first record of the inflated DocInfo has TagID 0x010 (DOCUMENT_PROPERTIES) at bytes 0-1 [and 0x011 at byte 286 when the
 //        fixed 256 bytes follow], the first record of a section has TagID 0x042 (PARA_HEADER), JScriptVersion starts 01 00 00 00 00 00 00 00.
 import { desEcbDecrypt } from './des.mjs';
-import { inflate } from '../office-region/flate.mjs?v=221';
+import { inflate } from '../office-region/flate.mjs?v=7806cbf2';
 import { tidyDeflate } from './deflate-end.mjs';
-import { writeCfb } from './cfb-write.mjs?v=1';
-import { PwError } from './ooxml.mjs?v=1';
-import { concat } from './crypto.mjs?v=1';
+import { writeCfb } from './cfb-write.mjs?v=99facb9a';
+import { PwError } from './ooxml.mjs?v=f809c7c1';
+import { concat } from './crypto.mjs?v=ea39d5cf';
 const LIMIT = 1 << 29, ENC = /^(DocInfo|BodyText\/Section\d+|Scripts\/(JScriptVersion|DefaultJScript))$/;
 export function deriveKey(password) {
   const buf = new Uint8Array(7); let n = 0;

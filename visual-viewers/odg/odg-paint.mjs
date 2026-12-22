@@ -1,9 +1,9 @@
 // HMP drawing renderer: paints one drawing page (shapes, styles, text, pictures) onto a 2D canvas context.
 // Written from the OASIS OpenDocument 1.3 specification (draw:, svg:, style:, fo:). Own MIT code. Works in workers.
-import { len, pct, bool, angle, color, rgb, hex, mix, scaleColor, mul, ID, parseTransform } from './odg-style.mjs?v=222';
+import { len, pct, bool, angle, color, rgb, hex, mix, scaleColor, mul, ID, parseTransform } from './odg-style.mjs?v=cc63899f';
 import { kids, kid, textOf } from './odg-xml.mjs';
 import { parseSvgPath, parsePoints, bounds, toPath, mapOps, endTangents, makeEnv, runEnhancedPath, presetPath, PRESET_TEXT } from './odg-geom.mjs';
-import { flatten, layout, paint as paintLines, fontInfo, measure } from './odg-text.mjs?v=222';
+import { flatten, layout, paint as paintLines, fontInfo, measure } from './odg-text.mjs?v=87490d6c';
 const DEG = Math.PI / 180;
 const MAX_RUNS = 20000, MAX_RUN_CHARS = 400000;
 const TEXT_KINDS = new Set(['draw:rect', 'draw:ellipse', 'draw:circle', 'draw:custom-shape', 'draw:polygon', 'draw:polyline', 'draw:path', 'draw:line', 'draw:connector', 'draw:measure', 'draw:caption', 'draw:regular-polygon']);

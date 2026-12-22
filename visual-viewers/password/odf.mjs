@@ -4,11 +4,11 @@
 // Reading rebuilds the package with plain members (compressed bytes are decrypted, never recompressed); writing encrypts every member
 // except mimetype and the manifest. Hancom HWPX (hwp+zip) uses the same scheme with an "odf:" prefix, entries compressed before encrypting and
 // the checksum taken over the UNcompressed bytes; it is read and written here too (ctx.hwp). Blowfish (old OpenOffice files) is reported as unsupported. The password is never kept.
-import { readCentralDirectory, readZipRange, u16 } from '../office-region/zip-core.mjs?v=222';
-import { zipBlob, crc32 } from '../office-region/zip-build.mjs?v=222';
-import { inflate, deflate } from '../office-region/flate.mjs?v=221';
-import { utf8, hash, pbkdf2, aesCbcDecrypt, aesCbcEncrypt, eq } from './crypto.mjs?v=1';
-import { PwError } from './ooxml.mjs?v=1';
+import { readCentralDirectory, readZipRange, u16 } from '../office-region/zip-core.mjs?v=f42637e0';
+import { zipBlob, crc32 } from '../office-region/zip-build.mjs?v=36bc7e2a';
+import { inflate, deflate } from '../office-region/flate.mjs?v=7806cbf2';
+import { utf8, hash, pbkdf2, aesCbcDecrypt, aesCbcEncrypt, eq } from './crypto.mjs?v=ea39d5cf';
+import { PwError } from './ooxml.mjs?v=f809c7c1';
 import { tidyDeflate } from './deflate-end.mjs';
 const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const toB64 = u => btoa(String.fromCharCode(...u));

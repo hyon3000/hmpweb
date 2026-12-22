@@ -1,6 +1,6 @@
 // MIT License. Copyright (c) HMP Web contributors.
 // MSB-first bit reader and canonical Huffman tables shared by the RAR 3/4 and RAR 5 decoders. Reads past the end of the data return zero bits.
-import { ArchiveError } from './common.mjs?v=1';
+import { ArchiveError } from './common.mjs?v=12678b62';
 export class Bits {
   constructor(b) { this.b = b; this.bp = 0; }
   peek(n) { const b = this.b, i = this.bp >>> 3; return (((((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) << (this.bp & 7)) | ((b[i + 4] | 0) >>> (8 - (this.bp & 7)))) >>> (32 - n)); } // n <= 24

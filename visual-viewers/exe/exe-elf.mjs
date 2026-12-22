@@ -1,4 +1,4 @@
-import { SV, u64, cstr, hex, ARCH } from './exe-core.mjs?v=221';
+import { SV, u64, cstr, hex, ARCH } from './exe-core.mjs?v=eb1f56c6';
 const EM = { 3: 'Intel 80386', 4: 'Motorola 68000', 8: 'MIPS', 20: 'PowerPC', 21: 'PowerPC64', 40: 'ARM', 62: 'x86-64', 183: 'AArch64', 243: 'RISC-V', 94: 'Xtensa', 247: 'eBPF', 0x53: 'AVR' };
 const ET = { 0: 'NONE', 1: 'REL (relocatable object)', 2: 'EXEC (executable)', 3: 'DYN (shared object / PIE)', 4: 'CORE (core dump)' };
 const PT = { 0: 'NULL', 1: 'LOAD', 2: 'DYNAMIC', 3: 'INTERP', 4: 'NOTE', 5: 'SHLIB', 6: 'PHDR', 7: 'TLS', 0x6474e550: 'GNU_EH_FRAME', 0x6474e551: 'GNU_STACK', 0x6474e552: 'GNU_RELRO', 0x6474e553: 'GNU_PROPERTY' };

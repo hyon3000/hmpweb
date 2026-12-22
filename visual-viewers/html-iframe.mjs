@@ -4,8 +4,8 @@
 const SANDBOX = 'allow-scripts allow-forms allow-popups allow-modals'; // no allow-popups-to-escape-sandbox: popups stay sandboxed
 const SHOW_LIMIT_MS = 30000;      // no sign of the page after this long: its text is shown instead
 const SCAN_CHARS = 1024 * 1024;   // how much of the file is searched for relative references
-import { createLocalContext, isLocalRef, dirOfPath, extOf, mimeFor } from './local-folder.mjs?v=221';
-import { detectEncodingBytes } from './office-region/text-regions.mjs?v=222';
+import { createLocalContext, isLocalRef, dirOfPath, extOf, mimeFor } from './local-folder.mjs?v=52515af4';
+import { detectEncodingBytes } from './office-region/text-regions.mjs?v=ef3a1d94';
 const RES_CAP = 64 * 1048576, TOTAL_CAP = 512 * 1048576, DATA_CAP = 8 * 1048576, DATA_TOTAL = 128 * 1048576, CSS_DEPTH = 5, PAGE_DEPTH = 3;
 const FALLBACK = 'This page could not be shown as a web page, so its text is shown instead.';
 // Pictures, style sheets and links with a relative address (no scheme, no leading // or #).
@@ -252,7 +252,7 @@ export async function mountHtmlFrame(file, container, { signal } = {}) {
         const h = () => { clearTimeout(t); res(container.hmpDocEdit || null); };
         container.addEventListener('hmp-html-de', h, { once: true });
     });
-    const htmlEditor = () => editorP ||= import('./html-edit.mjs?v=207').then(m => {
+    const htmlEditor = () => editorP ||= import('./html-edit.mjs?v=05506f4b').then(m => {
         const ed = m.createHtmlEditor({ getText: () => srcText, getDe, toast, post: msg => frame?.contentWindow?.postMessage(msg, '*') });
         container.hmpHtmlRefreshed = (k, a, b) => ed.refreshed(k, a, b);
         return ed;
@@ -310,7 +310,7 @@ export async function mountHtmlFrame(file, container, { signal } = {}) {
         showBar(true);
         note.textContent = message;
         try {
-            const { mountTextRegion } = await import('./office-region/mount-text-region.mjs?v=222');
+            const { mountTextRegion } = await import('./office-region/mount-text-region.mjs?v=cf8711b3');
             if (done) return;
             textCleanup = await mountTextRegion(file, body, { signal });
             if (done) { textCleanup?.(); textCleanup = null; }

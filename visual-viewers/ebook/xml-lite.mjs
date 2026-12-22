@@ -1,8 +1,8 @@
 // MIT License. Copyright (c) HMP Web contributors.
 // A tiny tolerant XML reader for book metadata (OPF, NCX, container.xml, FB2, ComicInfo). No DOM needed, so it also runs in a worker or in node.
 // Tree: {n: local name, a: {attribute local name: value}, c: [child nodes or text strings]}. Entities: the five XML names and numeric references only.
-import { decodeXml } from '../office-region/xml-entities.mjs?v=221';
-import { sniffEncoding } from '../code/encoding.mjs?v=223'; // the app-wide encoding detector (windows-1251, EUC-KR, Shift_JIS ...)
+import { decodeXml } from '../office-region/xml-entities.mjs?v=8a250126';
+import { sniffEncoding } from '../code/encoding.mjs?v=43770277'; // the app-wide encoding detector (windows-1251, EUC-KR, Shift_JIS ...)
 const TOKEN = /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<\?[\s\S]*?\?>|<!(?:DOCTYPE|ENTITY|ELEMENT|ATTLIST)[^>]*(?:\[[\s\S]*?\]\s*)?>|<(\/?)([A-Za-z_][\w:.\-]*)((?:\s+[^\s=\/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|([^<]+)|</g;
 const ATTR = /([^\s=\/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
 const local = s => { const i = s.indexOf(':'); return i < 0 ? s : s.slice(i + 1); };

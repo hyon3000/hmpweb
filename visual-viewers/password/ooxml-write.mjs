@@ -2,9 +2,9 @@
 // Encrypts an Office Open XML package with Agile encryption (MS-OFFCRYPTO 2.3.4.10-14): AES-256-CBC, SHA-512, spinCount 100000,
 // fresh random salts, verifier and data-integrity HMAC so Word / Excel / PowerPoint accept the file. The new password is used only
 // to derive keys. The package is processed in memory (Save path: the document is already in memory when it is saved).
-import { writeCfb } from './cfb-write.mjs?v=1';
-import { utf16le, concat, hash, hmac, aesCbcEncrypt } from './crypto.mjs?v=1';
-import { iterHash, BK, fit, le32 } from './ooxml.mjs?v=1';
+import { writeCfb } from './cfb-write.mjs?v=99facb9a';
+import { utf16le, concat, hash, hmac, aesCbcEncrypt } from './crypto.mjs?v=ea39d5cf';
+import { iterHash, BK, fit, le32 } from './ooxml.mjs?v=f809c7c1';
 const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 8192) s += String.fromCharCode(...u.subarray(i, i + 8192)); return btoa(s); };
 const rnd = n => crypto.getRandomValues(new Uint8Array(n));
 const padTo16 = u => { const o = new Uint8Array(Math.ceil(u.length / 16) * 16); o.set(u); return o; };

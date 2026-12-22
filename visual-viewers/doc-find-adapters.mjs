@@ -4,8 +4,8 @@
 // a 1 MB chunk of a text file), each unit is matched and dropped, and only a tiny record per hit is kept (capped by doc-find.mjs).
 // Text that flows (plain text, RTF parts, old Word pages) is cut into chunks with a short overlap, so a match that crosses a chunk
 // boundary is still found exactly once. The matcher (NFC, case-insensitive, whitespace-run-insensitive) is the one from doc-find.mjs.
-import { makeMatcher, matchesIn, domAdapter, paint, unpaint, rangesInDom, scrollToRange, tick, nfc } from './doc-find.mjs?v=223';
-import { sheetClient } from './sheet-client.mjs?v=223';
+import { makeMatcher, matchesIn, domAdapter, paint, unpaint, rangesInDom, scrollToRange, tick, nfc } from './doc-find.mjs?v=4946f02b';
+import { sheetClient } from './sheet-client.mjs?v=c472712f';
 
 const SEP = '\u0001', ROW_END = '\u0003';                       // cell separator inside one spreadsheet row string; it is not whitespace, so a match never spans two cells
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -162,7 +162,7 @@ const clickGo = container => [...container.querySelectorAll('button')].find(b =>
 
 // ---------------------------------------------------------------------------------------------------------------- Office Open XML / OpenDocument (single pass over the XML parts)
 async function* pptxUnits(file, signal, progress) {
-  const { openPackage, is, attr } = await import('./office-region/ooxml-parts.mjs?v=222');
+  const { openPackage, is, attr } = await import('./office-region/ooxml-parts.mjs?v=328752b0');
   const pkg = await openPackage(file, signal), rids = [];
   await pkg.scanPart(pkg.main, t => { if (t.type === 'start' && is(t, 'p', 'sldId')) rids.push(attr(t, 'r', 'id')); });
   for (let i = 0; i < rids.length; i++) {
@@ -185,12 +185,12 @@ async function odfContent(file, signal) {
     let pos = 0;
     return new ReadableStream({ async pull(c) { try { signal.throwIfAborted(); if (pos >= file.size) { c.close(); return; } const end = Math.min(file.size, pos + 65536); c.enqueue(new Uint8Array(await file.slice(pos, end).arrayBuffer())); pos = end; } catch (e) { c.error(e); } } }, { highWaterMark: 1 });
   }
-  const { openZip } = await import('./office-region/xlsx-region.mjs?v=222');
+  const { openZip } = await import('./office-region/xlsx-region.mjs?v=328752b0');
   const z = await openZip(file, signal); return z.stream((await z.find(['content.xml'])).get('content.xml'));
 }
 // Paragraphs of an ODF text document (numbered like odf-region.mjs readOdfText) or slides of a presentation (draw:page).
 async function* odfUnits(file, signal, progress, slides) {
-  const { scanXml } = await import('./office-region/ooxml-parts.mjs?v=222');
+  const { scanXml } = await import('./office-region/ooxml-parts.mjs?v=328752b0');
   const T = ODF('text'), D = ODF('draw'), O = ODF('office');
   const queue = []; let body = -1, p = null, idx = 0, page = 0, done = false, wake = null, err = null;
   // Back-pressure at chunk level (scanXml is a push parser and cannot pause inside a chunk): the next chunk is read only while fewer than
@@ -232,7 +232,7 @@ async function* odfUnits(file, signal, progress, slides) {
 // ---------------------------------------------------------------------------------------------------------------- docx (paragraph ranges, resumable)
 async function* docxUnits(file, signal, progress) {
   // ONE streaming pass over word/document.xml (no per-range restart, no seek index); a small queue with back-pressure keeps it O(1).
-  const mod = await import('./office-region/word-region.mjs?v=222');
+  const mod = await import('./office-region/word-region.mjs?v=952ecd44');
   const q = [], ac = new AbortController(), onAbort = () => ac.abort(); signal.addEventListener('abort', onAbort);
   let wake = null, low = null, finished = false, failure = null, chars = 0, n = 0;
   const gate = () => (q.length >= 256 || chars > 1048576) ? new Promise(r => { low = r; }) : undefined;
@@ -255,7 +255,7 @@ async function* docxUnits(file, signal, progress) {
 
 // ---------------------------------------------------------------------------------------------------------------- HWPX / HWP / legacy binary Word & PowerPoint
 async function* hwpxUnits(file, signal, progress) {
-  const { readHwpxRange } = await import('./office-region/hwpx-region.mjs?v=222');
+  const { readHwpxRange } = await import('./office-region/hwpx-region.mjs?v=d34e752f');
   const STEP = 512;
   for (let section = 1; ; section++) {
     for (let first = 1; ; first += STEP) {
@@ -271,7 +271,7 @@ async function* hwpxUnits(file, signal, progress) {
 }
 async function* hwpUnits(file, signal, progress) {
   // Same reader and the same paragraph numbering (body + table-cell paragraphs) as the viewer and the editor, one kept session: sequential ranges are O(1) each.
-  const { openHwpRegion, readHwpRegion } = await import('./office-region/hwp-region.mjs?v=228');
+  const { openHwpRegion, readHwpRegion } = await import('./office-region/hwp-region.mjs?v=0205451d');
   const session = await openHwpRegion(file, signal), B = 128;
   try {
     for (let section = 1; ; section++) {
@@ -288,7 +288,7 @@ async function* hwpUnits(file, signal, progress) {
   } finally { await session.close(); }
 }
 async function* legacyUnits(file, signal, progress) {
-  const { openLegacyRegion } = await import('./office-region/legacy-region.mjs?v=228');
+  const { openLegacyRegion } = await import('./office-region/legacy-region.mjs?v=c4160ff2');
   const rd = await openLegacyRegion(file, signal), total = rd.total || 1;
   if (rd.kind === 'ppt') {
     for (let n = 1; n <= total; n++) {
@@ -311,8 +311,8 @@ async function* legacyUnits(file, signal, progress) {
 
 // ---------------------------------------------------------------------------------------------------------------- RTF (its own window worker, one part at a time)
 async function* rtfUnits(file, signal, progress) {
-  const { blockText } = await import('./rtf/rtf-parser.mjs?v=222');
-  const worker = new Worker(new URL('./rtf/rtf-window-worker.mjs?v=222', import.meta.url), { type: 'module' });
+  const { blockText } = await import('./rtf/rtf-parser.mjs?v=e30dcb81');
+  const worker = new Worker(new URL('./rtf/rtf-window-worker.mjs?v=03bca078', import.meta.url), { type: 'module' });
   let waiter = null; const q = [];
   worker.onmessage = ({ data }) => { q.push(data); waiter?.(); };
   worker.onerror = () => { q.push({ type: 'fatal' }); waiter?.(); };
@@ -344,7 +344,7 @@ const SHEET_KIND = { csv: 'csv', tsv: 'tsv', xlsx: 'xlsx', xlsm: 'xlsx', xltx: '
 // It is terminated as soon as the search ends. If it cannot run (huge shared-string table, worker failure) nothing was yielded yet or the
 // rows seen so far are skipped, and the indexed reader below takes over from the same row.
 async function* xlsxScanUnits(file, signal, progress, state) {
-  const worker = new Worker(new URL('./sheet-scan-worker.mjs?v=222', import.meta.url), { type: 'module' });
+  const worker = new Worker(new URL('./sheet-scan-worker.mjs?v=a1f317dd', import.meta.url), { type: 'module' });
   const q = []; let wake = null;
   worker.onmessage = ({ data }) => { q.push(data); wake?.(); };
   worker.onerror = e => { q.push({ t: 'error', error: e.message || 'scan failed' }); wake?.(); };
@@ -417,7 +417,7 @@ async function* indexedSheetUnits(file, signal, progress) {
 // CSV / TSV: one streaming pass (office-region/csv-rows.mjs, the grid's own quote rules). Each unit is up to ~1 MiB of rows joined as
 // cell \u0001 cell ... \u0003, so the matcher runs once per unit instead of once per row and no per-row objects are made.
 async function* csvUnits(file, signal, progress) {
-  const { csvSearchText } = await import('./office-region/csv-rows.mjs?v=222');
+  const { csvSearchText } = await import('./office-region/csv-rows.mjs?v=3b9a1761');
   const sep = extOf(file) === 'tsv' ? '\t' : ',';
   for await (const u of csvSearchText(file, { sep, signal })) {
     const text = nfc(u.text), row0 = u.row, col0 = u.col;
@@ -491,7 +491,7 @@ export function adapterFor(session) {
   if (!NOT_TEXT.has(ext) && (codeRow || textBlock || md)) {
     return unitAdapter(c, {
       units: async function* (s, p, q) {
-        const { detectEncoding } = await import('./office-region/text-regions.mjs?v=222');
+        const { detectEncoding } = await import('./office-region/text-regions.mjs?v=ef3a1d94');
         const enc = file.size ? await detectEncoding(file) : 'utf-8';
         yield* flowUnits(fileChunks(file, s, enc), q.qlen, p, { bytes: !!md && enc === 'utf-8' });
       },

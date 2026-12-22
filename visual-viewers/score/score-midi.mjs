@@ -7,11 +7,11 @@
 //   scoreToMidi(staves, measures, opts)         whole array in memory -> Uint8Array (kept for the editor)
 //   scoreToMidiBlob({staves, hdr, count, read, from, to, opts})   async, block reader -> { blob, index, seconds, measures }
 // Also here: noteList (round trip checks), playOrder (lazy repeat / jump order), locate (seconds -> measure).
-import { TPQ, WHOLE, BLOCK, parsePitch, midiOf, evTicks, playTicks, measureLen, resolveStates, expandJumps, keyAlters, clefInfo, ottavaSemis, staffInit, DYN_VEL } from './score-model.mjs?v=221';
-import { installMicro } from './score-midi-micro.mjs?v=221';
-import { applyPlayback, installPlaybackExt } from './score-playback-ext.mjs?v=221';
-import { userPlayback, tempoSteps, usPerQuarter, bendRaw, bendTargetRaw, bendStream, bendBytes, rpnRange } from './score-controls.mjs?v=221';
-export { parseMidi, midiToScore } from './score-midi-import.mjs?v=223';
+import { TPQ, WHOLE, BLOCK, parsePitch, midiOf, evTicks, playTicks, measureLen, resolveStates, expandJumps, keyAlters, clefInfo, ottavaSemis, staffInit, DYN_VEL } from './score-model.mjs?v=ea6c3712';
+import { installMicro } from './score-midi-micro.mjs?v=8bc36d7c';
+import { applyPlayback, installPlaybackExt } from './score-playback-ext.mjs?v=cd337aef';
+import { userPlayback, tempoSteps, usPerQuarter, bendRaw, bendTargetRaw, bendStream, bendBytes, rpnRange } from './score-controls.mjs?v=132fbd1f';
+export { parseMidi, midiToScore } from './score-midi-import.mjs?v=bab3afe9';
 
 // MIDI variable-length quantity (max 0x0FFFFFFF). Plain arithmetic, not 32-bit bit operations: tick deltas of long scores can exceed 2^31 at TPQ 15360 before the VLQ limit is hit.
 const VLQ_MAX = 0x0FFFFFFF;

@@ -1,5 +1,5 @@
 /* promotion safety: a page that does not list hmp-fft.js yet (older index.html) still gets it while the parser is running */
-if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpFft)document.write('<script src="hmp-fft.js?v=221"><\/script>');
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpFft)document.write('<script src="hmp-fft.js?v=d5e19c29"><\/script>');
 /* Offline version of the MIDI listening chain for Save As WAV (volume, noise reduction, EQ, chorus, reverb,
    compressor, balance), with the time graphs of the Play settings evaluated at 100 Hz on the SOURCE timeline.
    Streaming and bounded: PCM comes in 16384-frame pulls, the chain runs on ~20 s pieces (3 s of warm-up before each

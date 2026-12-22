@@ -1,4 +1,4 @@
-import {SymbolStore} from './symbol-store.mjs?v=221';
+import {SymbolStore} from './symbol-store.mjs?v=b2aa7f58';
 // HMP KiCad read-only region parser. Coordinates: mm, screen Y down.
 export const GERBER=/\.(gbr|ger|gm1|gko|gtl|gbl|gts|gbs|gto|gbo|g[23]|drl|xln)$/i;
 export const EXT='kicad_sch sch kicad_pcb gbr ger gm1 gko gtl gbl gts gbs gto gbo g2 g3 drl xln hmpgerber'.split(' ');

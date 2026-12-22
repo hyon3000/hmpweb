@@ -5,9 +5,9 @@
 // downloaded (cached), pages are recognised one at a time (nearest to the reading position first) in a worker, results go to
 // IndexedDB (ocr-store.mjs) and become an invisible DOM text layer (ocr-layer.mjs). Save writes the text into a copy of the
 // file (ocr-pdf-write.mjs). The original file is never modified. Nothing is uploaded.
-import { looksScanned } from './ocr-detect.mjs?v=221';
-import { docKeyOf, openStore } from './ocr-store.mjs?v=221';
-import { attachLayer } from './ocr-layer.mjs?v=221';
+import { looksScanned } from './ocr-detect.mjs?v=edf617e4';
+import { docKeyOf, openStore } from './ocr-store.mjs?v=d1a35df9';
+import { attachLayer } from './ocr-layer.mjs?v=e44712d5';
 
 const MAX_PIXELS = 16_000_000, TARGET_DPI = 200;
 const declined = new Set(), prompted = new Set(); // per file name + size, this session only
@@ -125,7 +125,7 @@ function createController({ app, root, frame, file, container }) {
     running = true; paused = false; stopped = false; note = ''; if (!chip) showChip(); else mount(chip.b);
     updateChip();
     try {
-      const { createOcrEngine, OCR_DOWNLOAD_MB } = await import('./ocr-engine.mjs?v=222');
+      const { createOcrEngine, OCR_DOWNLOAD_MB } = await import('./ocr-engine.mjs?v=abafdad4');
       note = `Downloading text-recognition data (${OCR_DOWNLOAD_MB} MB)…`; updateChip();
       engine = createOcrEngine({ onDownload: (a, t) => { note = `Downloading text-recognition data (${Math.round(t / 1048576)} MB)… ${Math.round(a / t * 100)}%`; updateChip(); } });
       await engine.start(); note = ''; updateChip();
@@ -183,7 +183,7 @@ function createController({ app, root, frame, file, container }) {
     const hf = globalThis.hmpDocFind; if (findReg || !hf?.register || !container) return;
     findReg = true; clearInterval(findTimer);
     try {
-      const df = await import('../doc-find.mjs?v=223'), inner = df.pdfAdapter(frame);
+      const df = await import('../doc-find.mjs?v=4946f02b'), inner = df.pdfAdapter(frame);
       const textOf = (rec) => df.nfc(rec.lines.map((l, k) => l[0] + (k + 1 < rec.lines.length ? (rec.lines[k + 1][7] === 0 ? '\t' : '\n') : '')).join(''));
       hf.register(container, {
         focus: inner.focus,
@@ -227,7 +227,7 @@ function createController({ app, root, frame, file, container }) {
         const want = store && store.meta.done > 0 && ((includeBox ? includeBox.checked : true) || store.editCount > 0);
         if (want) {
           const src = data ? new Blob([data], { type: 'application/pdf' }) : file;
-          const w = await import('./ocr-pdf-write.mjs?v=222');
+          const w = await import('./ocr-pdf-write.mjs?v=4c16f5dc');
           const r = await w.writeOcrText(src, {
             pageIndices: [...store.meta.pages].sort((a, b) => a - b), includeText: includeBox ? includeBox.checked : true,
             getPage: async (i) => {

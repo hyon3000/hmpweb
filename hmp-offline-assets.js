@@ -58,7 +58,7 @@
     ["assets/gm.sf2",5969788,"c5378b62028c920cb11e4803327983fee2f2cdff5dc89c708e39da417e51c854","l"],
     ["assets/lyrics/ort-wasm-simd-threaded.asyncify.wasm",26861777,"49871f5a4409519797e127440868a6d1923339d9185907f301a5b2a1d90af082","s"],
     ["drums.onnx",47610914,"3bb7679ab3993c4093d3076c682b14ffff0814fd1c66c57f5aec5214762e8e06","s"],
-    ["ffmpeg/ffmpeg-core-extra.js?v=222",203564,"7cecf476bdca2dd38568a03d605ac08562f6ad0d76753dca2bbbfc6fa8ac28c3","l"],
+    ["ffmpeg/ffmpeg-core-extra.js?v=aaf672cf",203564,"7cecf476bdca2dd38568a03d605ac08562f6ad0d76753dca2bbbfc6fa8ac28c3","l"],
     ["ffmpeg/ffmpeg-core-extra.wasm",19321014,"d1a115dd68657e5f0a9b5c78938710eec06d8bc3a742c4d970ba480e645f71b2","s"],
     ["ffmpeg/ffmpeg-core.js",112059,"b266ab5b952555881dd6310663986994a182acb2b7ff25cf10a25f7a37ac2b21","sl"],
     ["ffmpeg/ffmpeg-core.wasm",32232419,"9f57947a5bd530d8f00c5b3f2cb2a3492faa7e5d823315342d6a8656d0a6b7b7","s"],

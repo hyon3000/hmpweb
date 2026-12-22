@@ -2,7 +2,7 @@
 (() => {
 'use strict';
 const assets=new URL('./cad-assets/',document.currentScript.src);
-const pagedSvgUrl=new URL('svg-paged.mjs?v=222',document.currentScript.src);
+const pagedSvgUrl=new URL('svg-paged.mjs?v=f6a65419',document.currentScript.src);
 const moduleUrl=new URL('cadview/cadview.js',assets);
 const registry=globalThis.hmpVisualViewers??=new Map();
 const clampPx=x=>Number.isFinite(Number(x))?Math.max(0,Math.min(100,Number(x))):0;
@@ -40,7 +40,7 @@ function convertDwg(file,signal){
  return new Promise((resolve,reject)=>{
  const cancelled=()=>new DOMException('Cancelled','AbortError');if(signal?.aborted){reject(cancelled());return;}
  // The OPFS scratch folder name travels as the File name, so a conversion stopped mid-way can have its folder removed.
- const cache='hmp-dwg-'+crypto.randomUUID(),worker=new Worker(new URL('dwg-to-dxf.js?v=222',assets),{type:'module'});
+ const cache='hmp-dwg-'+crypto.randomUUID(),worker=new Worker(new URL('dwg-to-dxf.js?v=05661859',assets),{type:'module'});
  let done=false;
  const abort=()=>{if(done)return;finish(cancelled());const sweep=t=>setTimeout(()=>navigator.storage?.getDirectory?.().then(r=>r.removeEntry(cache,{recursive:true})).catch(()=>{if(t<8000)sweep(t*3);}),t);sweep(300);};signal?.addEventListener('abort',abort,{once:true});
  function finish(error,value){if(done)return;done=true;signal?.removeEventListener('abort',abort);worker.terminate();error?reject(error):resolve(value);}
@@ -100,7 +100,7 @@ async function mountThreeMfFallback(file,container,reason,signal){
  const urls=[];let gcodeOff=null,gone=false;const gcodeAbort=new AbortController();
  const cleanupFallback=()=>{if(gone)return;gone=true;gcodeAbort.abort();urls.forEach(u=>URL.revokeObjectURL(u));gcodeOff?.();gcodeOff=null;box.remove();};
  try{
-  const mod=await import(new URL('mesh-3mf.mjs?v=222',assets).href);
+  const mod=await import(new URL('mesh-3mf.mjs?v=d1856152',assets).href);
   const info=await mod.inspectThreeMf(file);
   if(info.ok){
    box.append(note);
@@ -125,7 +125,7 @@ async function mountThreeMfFallback(file,container,reason,signal){
 }
 // G-code with no moves to draw (or a compressed/package file that cannot be drawn): the file is shown as text instead, never a dead end.
 async function gcodeAsText(file,wrap,container,stop,signal){stop();
- const {mountCodeFile}=await import(new URL('../code/viewer.mjs?v=226',assets).href),{gcodeSource}=await import(new URL('extra-geometry.mjs?v=222',assets).href);
+ const {mountCodeFile}=await import(new URL('../code/viewer.mjs?v=dc7d56e3',assets).href),{gcodeSource}=await import(new URL('extra-geometry.mjs?v=95001916',assets).href);
  const stem=file.name.replace(/\.[^.\\/]+$/,'')||file.name;let target=file;
  if(wrap){const src=await gcodeSource(file,wrap);if(!(src.size<=64*1048576)){const e=Error('This G-code file has no moves that can be drawn, and it is too large to show as text.');e.hmpFriendly=true;throw e;}target=new File([await new Response(src.stream()).blob()],stem+'.gcode',{type:'text/plain'});}
  else if(!/\.(gcode|gco|gc|g|nc|ngc|tap|cnc|mpf|ncc|cam|eia|min|anc)$/i.test(file.name))target=new File([file],stem+'.gcode',{type:file.type});
@@ -155,7 +155,7 @@ async function mountCad(file,container,{signal}={}){
  const input=format==='dwg'&&!directDwg?await convertDwg(file,signal):{file};cacheName=input.cacheName;
  if(!container.isConnected)throw Error('Viewer closed.');
  const lib=await libPromise;if(closed)throw new DOMException('Cancelled','AbortError');
- worker=new Worker(new URL(directDwg?'dwg-direct-worker.mjs?v=222':'paged-cad-worker.js?v=222',assets),{type:'module'});
+ worker=new Worker(new URL(directDwg?'dwg-direct-worker.mjs?v=47db0380':'paged-cad-worker.js?v=f2525b1b',assets),{type:'module'});
  const initial=new Promise((resolve,reject)=>{resolveReady=resolve;rejectReady=reject;});
  worker.onmessage=({data:m})=>{
   if(m.type==='closed'){worker.terminate();return;}
