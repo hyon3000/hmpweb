@@ -1,5 +1,6 @@
 // Panel UI for staves (add / delete / group / show-hide) and hidden objects. MIT.
 // ctx: { dlg, getEd, run, say, call, schedule, clefs:[[id,name]...], gm:[names] }
+import { dialogKeys, shut } from './score-dialog-keys.mjs';
 import { addStaffAt, deleteStaffAt, countStaffNotes, groupNames, setStaffShown, hideEvents } from './score-staves.mjs?v=587e1d00';
 
 export function mountStaffTools(ctx) {
@@ -27,9 +28,9 @@ export function mountStaffTools(ctx) {
     const d = el('dialog', { className: 'se-dlg' }); d.append(el('h2', { textContent: title }));
     const body = el('div', { className: 'se-dlg-body' }); d.append(body); build(body);
     const b = el('div', { className: 'se-bar' }), o = el('button', { textContent: okText }), c = el('button', { textContent: 'Cancel' }); if (okText) b.append(o); b.append(c); d.append(b);
-    const close = () => { d.close(); d.remove(); };
-    o.onclick = () => { if (onOk() !== false) close(); }; c.onclick = close; d.addEventListener('cancel', e => { e.preventDefault(); close(); }); d.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && okText && /^(INPUT|SELECT)$/.test(e.target.tagName) && e.target.type !== 'checkbox') { e.preventDefault(); o.click(); } });
-    dlg.append(d); d.showModal(); return d;
+    const close = () => shut(d);
+    o.onclick = () => { if (onOk() !== false) close(); }; c.onclick = close; d.addEventListener('cancel', e => { e.preventDefault(); close(); });
+    dlg.append(d); dialogKeys(d, { ok: okText ? o : c }); d.showModal(); return d;
   }
   const field = (label, input) => el('label', { className: 'se-dim', style: 'display:block;margin:6px 0' }, label + ' ', input);
   const select = (opts, v) => { const s = el('select'); for (const [k, n] of opts) s.append(el('option', { value: k, textContent: n })); s.value = v; return s; };

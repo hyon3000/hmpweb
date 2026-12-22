@@ -102,8 +102,29 @@ export function installEntry(ScoreEditor) {
     const v = this.voice(c.m, c.s, c.v); if (!v || c.i !== v.length) return;
     let t = 0; for (const e of v) t += evTicks(e);
     if (t < this._cap(c.m)) return;
-    if (c.m + 1 >= this.count) this.splice(this.count, 0, [newMeasure(c.m + 1, this.staves.length)]);
+    if (c.m + 1 >= this.count) { this._autoMk = true; try { this.splice(this.count, 0, [newMeasure(c.m + 1, this.staves.length)]); } finally { this._autoMk = false; } this._pendMin = Math.min(this._pendMin, c.m + 1); }   // the bar the cursor moves into: it only exists until a note is put in it
     c.m++; c.i = 0;
+  };
+  // ---------------- no empty bar at the end of the score
+  // Trailing empty bars that the user did not add on purpose (the bar the cursor moved into after a full bar, or the blank bars of a new score) are not part of the music.
+  // trimTail(false): drops the automatic bar once the cursor left it (called whenever the cursor moves). trimTail(true): before export / save / play: drops every such bar,
+  // and moves the cursor to the end of the last real bar. A blank score is left alone. Bars that hold anything (notes, rests, key / time / tempo ...) and bars added with Insert bar are never dropped.
+  P._isBlankBar = function (i) { if (!this.store.has(i)) return false; const m = this.M(i); for (const k in m) if (k !== 'm' && k !== 'v') return false; return m.v.every(sv => sv.every(v => !v.length)); };
+  P._tailChain = function (force) {
+    if (this.store.huge || !this.count) return 0; let n = 0, i = this.count - 1; const lo = Math.max(1, this._keepTo + 1, force ? 0 : this._pendMin, force ? 0 : this.cur.m + 1);
+    while (i >= lo && this._isBlankBar(i)) { n++; i--; }
+    if (force && i < 1 && n && this.M(0).v.every(sv => sv.every(v => !v.length))) return 0;   // nothing in the score at all
+    return n;
+  };
+  P.contentCount = function () { return this.count - this._tailChain(true); };
+  P.trimTail = function (force = false) {
+    if (this._tx) return false; let n = this._tailChain(force); if (!n) { if (!force && this._pendMin !== Infinity && this._pendMin >= this.count) this._pendMin = Infinity; return false; }
+    const p = this.count - n, strippable = o => o.at >= p && ((o.del.length === 0 && o.ins === 1) || (o.ins === 1 && o.del.length === 1) || (o.ins === 0 && o.del.length === 1));
+    for (const st of [this.undoS, this.redoS]) for (const e of st) for (const o of e.ops) if (o.at >= p && !strippable(o)) return false;   // history that depends on those bars: keep them
+    for (const st of [this.undoS, this.redoS]) for (const e of st) if (e.ops.some(o => o.at >= p)) { if (st === this.undoS) this.bytes -= this._size(e); e.ops = e.ops.filter(o => o.at < p); if (st === this.undoS) this.bytes += this._size(e); }
+    this.store.splice(p, n, []); this._pendMin = Infinity; this._keepTo = Math.min(this._keepTo, this.count - 1); this.store.rev++;
+    if (this.cur.m >= this.count) { this.cur.m = this.count - 1; this.cur.i = (this.voice(this.cur.m, this.cur.s, this.cur.v) || []).length; }
+    return true;
   };
   // an event that runs over the bar line is split at the line and the parts are tied (rests are simply split)
   P._splitAt = function (v, i, room, beat) {

@@ -22,6 +22,7 @@ def check(name, cond, info=''):
     global ok, bad
     if cond: ok += 1; print('PASS', name)
     else: bad += 1; print('FAIL', name, info)
+    return bool(cond)
 def keys(*ks):
     a = ActionChains(d)
     for k in ks: a.send_keys(k)
@@ -44,6 +45,7 @@ def cur(): return d.execute_script("const c=api._test.doc().cur; return [c.m,c.s
 def sel(): return d.execute_script("return api._test.doc().sel.size")
 def active(): return d.execute_script("return document.activeElement.tagName")
 def vox(m=0, s=0): return d.execute_script("return (api._test.doc().voice(arguments[0],arguments[1],0)||[]).map(x=>x.k==='n'?x.p+'/'+x.d+(x.dt?'.'+x.dt:'')+(x.tie?'~':''):x.k+'/'+x.d)", m, s)
+LAST = [0]
 def midi_tempos():
     b64 = d.execute_async_script("const cb=arguments[arguments.length-1]; api._test.midiBlob(0).then(b=>b.arrayBuffer()).then(a=>{let s='';const u=new Uint8Array(a);for(let i=0;i<u.length;i++)s+=String.fromCharCode(u[i]);cb(btoa(s));})")
     import base64; b = base64.b64decode(b64); out = []; p = 14
@@ -65,6 +67,7 @@ def midi_tempos():
                     y = b[q]; q += 1; l = (l << 7) | (y & 127)
                     if not y & 128: break
                 if ty == 0x51: out.append((t, round(60e6 / int.from_bytes(b[q:q+3], 'big'))))
+                if ty == 0x2F: LAST[0] = max(LAST[0], t)
                 q += l
             elif st in (0xF0, 0xF7):
                 l = 0
@@ -161,6 +164,89 @@ try:
         keys('c', 'd', 'e', 'f', 'c'); mods([Keys.CONTROL], 'g'); time.sleep(0.4); ae = d.switch_to.active_element; ae.clear(); ae.send_keys('1', Keys.ENTER); time.sleep(0.6)
         check('Ctrl+G goes to a bar (Enter = OK, focus back on the score)', cur()[0] == 0 and active() == 'CANVAS', (cur(), active()))
         mods([Keys.ALT], 'k'); time.sleep(0.4); check('Alt+K opens key / time / clef / tempo', 'Key' in d.execute_script("const x=document.querySelector('dialog.se-dlg[open]');return x?x.textContent:''")); keys(Keys.ESCAPE); time.sleep(0.4); check('Esc cancels it and returns the focus to the score', active() == 'CANVAS' and not d.execute_script("return !!document.querySelector('dialog.se-dlg[open]')"), active())
+
+        # ---------------- every dialog is operable by keyboard: initial focus, Tab cycle, Esc cancels, focus back on the staff, Enter applies, letter keys enter notes afterwards
+        def notes_n(): return d.execute_script("const e=api._test.doc();let n=0;for(let m=0;m<e.count;m++)e.M(m).v.forEach(sv=>sv.forEach(v=>v.forEach(x=>{if(x.k==='n')n++;})));return n")
+        def top_modal(): return d.execute_script("const x=[...document.querySelectorAll('dialog')].filter(e=>e.open&&e.matches(':modal'));const t=x[x.length-1];return t?(t.querySelector('h2')?.textContent||t.className):null")
+        def in_modal(): return d.execute_script("const t=[...document.querySelectorAll('dialog')].filter(e=>e.open&&e.matches(':modal')).pop();return !!t&&!!document.activeElement&&t.contains(document.activeElement)&&document.activeElement!==t")
+        def focus_canvas(): d.execute_script("document.querySelector('#dlg-score-editor canvas').focus()")
+        def fresh_score():
+            new_score(); keys('c', 'd'); focus_canvas()
+        def dialog_protocol(name, opener, enter_ok=True, closer_key=Keys.ESCAPE, setup=None):
+            for _ in range(3):
+                if top_modal() is None: break
+                keys(Keys.ESCAPE)
+            fresh_score()
+            if setup: setup()
+            n0 = notes_n(); opener(); time.sleep(0.6); t = top_modal()
+            if not check('[%s] opens a modal dialog' % name, t is not None, t): return
+            check('[%s] first field focused on open' % name, in_modal() and d.execute_script("const a=document.activeElement;return !(a.closest('[role=toolbar]')||a.closest('.se-top'))"), d.execute_script("const a=document.activeElement;return a.tagName+'#'+a.id"))
+            seen = []; trapped = True
+            for _ in range(40):
+                keys(Keys.TAB); seen.append(d.execute_script("const a=document.activeElement;return a.tagName+'#'+(a.id||a.className||a.textContent.slice(0,10))"))
+                if not in_modal(): trapped = False; break
+            check('[%s] Tab stays inside the dialog and cycles' % name, trapped and len(set(seen)) < len(seen), seen[:12])
+            chord(Keys.SHIFT, Keys.TAB); check('[%s] Shift+Tab stays inside' % name, in_modal())
+            keys('q'); check('[%s] letter keys in a dialog do not enter notes' % name, notes_n() == n0, (n0, notes_n()))
+            keys(closer_key); time.sleep(0.5)
+            check('[%s] Esc closes it' % name, top_modal() is None and d.execute_script("return document.getElementById('dlg-score-editor').open"), top_modal())
+            check('[%s] focus returns to the staff' % name, active() == 'CANVAS', d.execute_script("const a=document.activeElement;return a.tagName+'#'+a.id"))
+            if enter_ok:
+                opener(); time.sleep(0.6); keys(Keys.ENTER); time.sleep(0.8)
+                check('[%s] Enter applies / closes and focus returns to the staff' % name, top_modal() is None and active() == 'CANVAS', (top_modal(), d.execute_script("const a=document.activeElement;return a.tagName+'#'+a.id")))
+            n1 = notes_n(); keys('e'); check('[%s] a letter key afterwards enters a note' % name, notes_n() == n1 + 1, (n1, notes_n()))
+        def click_id(i):
+            d.find_element(By.ID, i).click()
+        def click_text(t, root='#dlg-score-editor'):
+            d.execute_script("const b=[...document.querySelectorAll(arguments[1]+' button')].find(x=>x.textContent.trim()===arguments[0]); b.scrollIntoView(); b.focus(); b.click()", t, root)
+        def tab_btn(tab, text):
+            def f():
+                d.execute_script("api._test.showTab('')"); time.sleep(0.2)
+                for k in ['tools', 'edit', 'measure', 'staff', 'controls', 'words', 'lines', 'marks']:
+                    d.execute_script("api._test.showTab(arguments[0])", k); time.sleep(0.25)
+                    if d.execute_script("return [...document.querySelectorAll('#se-popup button')].some(x=>x.textContent.trim()===arguments[0])", text): break
+                click_text(text, '#se-popup')
+            return f
+        dialog_protocol('Alt+K key/time/clef', lambda: mods([Keys.ALT], 'k'))
+        dialog_protocol('Alt+T tempo', lambda: mods([Keys.ALT], 't'))
+        dialog_protocol('Alt+D dynamics', lambda: mods([Keys.ALT], 'd'))
+        dialog_protocol('Ctrl+G go to bar', lambda: mods([Keys.CONTROL], 'g'))
+        dialog_protocol('Score info', lambda: click_id('se-info'))
+        dialog_protocol('Dynamics table', lambda: click_id('se-dyn'))
+        dialog_protocol('Page setup', lambda: click_id('se-page'))
+        dialog_protocol('Mixer', lambda: click_id('se-mixer'))
+        dialog_protocol('Playback options', lambda: click_id('se-playback'))
+        dialog_protocol('Add staff', lambda: click_text('Add staff…', '#se-stv'))
+        dialog_protocol('Delete staff', lambda: click_text('Delete staff…', '#se-stv'), enter_ok=False, setup=lambda: (mods([Keys.CONTROL, Keys.SHIFT], 'n'), focus_canvas()))
+        dialog_protocol('Staves list', lambda: click_text('Staves…', '#se-stv'), enter_ok=False)
+        dialog_protocol('Insert measures', tab_btn('tools', 'Insert measures…'))
+        dialog_protocol('Select by kind', tab_btn('tools', 'Select by kind…'))
+        dialog_protocol('Export', lambda: d.execute_script("const s=document.getElementById('se-export');s.value='doc';s.dispatchEvent(new Event('change',{bubbles:true}))"), enter_ok=False)
+        dialog_protocol('? shortcut sheet', lambda: click_id('se-keys'), enter_ok=False)
+
+        # ---------------- no trailing empty bar
+        def count(): return d.execute_script("return api._test.doc().count")
+        def ccount(): return d.execute_script("return api._test.doc().contentCount()")
+        def midi_bars():
+            LAST[0] = 0; midi_tempos(); return LAST[0] / 61440
+        new_score(); keys('c', 'd', 'e', 'f')
+        check('full bar: the cursor waits in the next (new) bar', cur()[0] == 1 and 'new bar' in status() and 'of 4' not in status(), (cur(), status()))
+        check('exported MIDI holds exactly the one real bar', abs(midi_bars() - 1) < 0.01, midi_bars())
+        check('export removed the empty bars from the model', count() == 1 and cur()[0] == 0, (count(), cur()))
+        keys('g'); check('a letter key at the end of a full bar still adds the note (in a new bar)', vox(1) == ['G4/4'] and count() == 2, (vox(1), count()))
+        new_score(); keys(*list('cdef' * 4)); keys('g')
+        check('5th bar made automatically while typing past the template', count() == 5 and cur()[0] == 4, (count(), cur()))
+        keys(Keys.ARROW_LEFT); keys(Keys.HOME); chord(Keys.SHIFT, Keys.TAB)
+        keys('c', 'd', 'e', 'f', 'c', 'd', 'e', 'f'); keys(Keys.ESCAPE)
+        new_score(); keys(*list('cdef' * 4))
+        check('16 notes fill the 4 template bars: cursor in a 5th empty bar', count() == 5 and cur()[0] == 4 and ccount() == 4, (count(), cur(), ccount()))
+        keys(Keys.TAB, Keys.TAB) if False else keys(Keys.ARROW_LEFT)
+        check('cursor leaving the empty last bar drops it ("Bar 4 of 4")', count() == 4 and 'of 4' in status(), (count(), status()))
+        chord(Keys.CONTROL, 'z'); check('undo still works after that (removes the last note)', len(vox(3)) == 3 and count() == 4, (vox(3), count()))
+        keys('f'); keys('c'); check('typing at the end afterwards works and re-creates the bar', count() == 5 and vox(4) == ['C4/4'], (count(), vox(4)))
+        new_score(); keys('c', 'd', 'e', 'f'); d.execute_script("api._test.doc().insertBarAfter(0)"); time.sleep(0.2); n_pre = count()
+        check('a bar added on purpose is kept (blank template bars after it are not)', n_pre == 5 and midi_bars() >= 1 and count() == 2 and ccount() == 2, (n_pre, ccount(), count(), midi_bars()))
+        new_score(); check('a blank new score keeps its bars', count() == 4 and ccount() == 4, (count(), ccount()))
     d.set_window_size(450, 900); time.sleep(0.8); d.save_screenshot(os.path.join(out, 'narrow.png'))
     small = d.execute_script("""const r=[];for(const b of document.querySelectorAll('#dlg-score-editor .se-bar button, #dlg-score-editor .se-bar select')){const q=b.getBoundingClientRect();if(q.width>0&&(q.height<39.5||q.width<39.5)&&!b.closest('.se-pal'))r.push((b.id||b.textContent.trim().slice(0,12))+':'+Math.round(q.width)+'x'+Math.round(q.height));}return r""")
     print('small controls:', small)

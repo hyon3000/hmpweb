@@ -1,4 +1,5 @@
 // Score editor dialogs and the property inspector. Declarative field tables -> forms; no knowledge of the engraver. MIT.
+import { dialogKeys, shut } from './score-dialog-keys.mjs';
 import { KINDS, ARTICS, HEADS, BARS, STAFF_KINDS, DYNAMICS, DURATIONS, CLEFS, validateEvent, midiOf, parsePitch } from './score-model.mjs?v=ea6c3712';
 
 // ------------------------------------------------------------------ generic helpers
@@ -41,15 +42,14 @@ export function openForm(host, { title, fields, values, ok = 'OK', note, live })
     const form = buildForm(fields, values); const body = document.createElement('div'); body.className = 'se-dlg-body'; body.append(form.el); d.append(body);
     const bar = document.createElement('div'); bar.className = 'se-bar'; const b1 = document.createElement('button'), b2 = document.createElement('button'); b1.textContent = ok; b2.textContent = 'Cancel'; bar.append(b1, b2); d.append(bar);
     const msg = document.createElement('p'); msg.className = 'se-dim'; d.append(msg);
-    let done = false, tm = 0, prev = false; const fin = v => { if (done) return; done = true; clearTimeout(tm); if (v === null && live && prev) live(null); d.close(); d.remove(); res(v); };
+    let done = false, tm = 0, prev = false; const fin = v => { if (done) return; done = true; clearTimeout(tm); if (v === null && live && prev) live(null); shut(d); res(v); };
     const preview = () => { if (!live) return; clearTimeout(tm); tm = setTimeout(() => { try { live(form.changes()); prev = true; } catch { /* a box is mid-edit */ } }, 120); };
     body.addEventListener('input', preview); body.addEventListener('change', preview);
     const autos = [...body.querySelectorAll('input')].filter(el => fields.some(f => f.auto && f.k === el.dataset.k));
     if (autos.length) { const rb = document.createElement('button'); rb.textContent = 'Reset to automatic'; rb.title = 'Empty the spacing boxes so the program chooses the spacing'; rb.onclick = () => { for (const el of autos) el.value = ''; preview(); }; bar.append(rb); }
     b1.onclick = () => { try { fin(form.changes()); } catch (e) { msg.textContent = 'Please fix the highlighted box (' + (e.field || 'text') + ' is not valid).'; } };
     b2.onclick = () => fin(null); d.addEventListener('cancel', e => { e.preventDefault(); fin(null); });
-    d.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.isComposing && /^(INPUT|SELECT)$/.test(e.target.tagName) && e.target.type !== 'checkbox' && e.target.type !== 'button') { e.preventDefault(); b1.click(); } });   // Enter = OK (Esc = Cancel); the focus goes back to the score when the window closes
-    host.append(d); d.showModal();
+    host.append(d); dialogKeys(d, { ok: b1 }); d.showModal();   // Tab cycles inside, Enter = OK, Esc = Cancel; the focus goes back to the score when the window closes
     const first = body.querySelector('input:not([type=checkbox]):not([type=button]),select'); if (first) { first.focus(); try { first.select?.(); } catch { /* not a text box */ } }   // typing replaces the old value
   });
 }

@@ -1,6 +1,7 @@
 // Score editor UI for user control objects: the "Controls" palette (pitch bend, tempo, time signature, key signature, bar lines, voltas,
 // navigation marks), click-to-place tools with a ghost preview, drag to move, double-click to edit, and the hairpin / dynamics dialogs. MIT.
 import { openForm } from './score-dialogs.mjs?v=6ef28ca9';
+import { dialogKeys, shut } from './score-dialog-keys.mjs';
 import { QA_INFO } from './score-accidentals.mjs?v=d8381332';
 import { TEMPO_UNITS, fromQuarterBpm, makeTempo, makeTimeSig, parseTimeSig, makeKeyStd, makeKeyCustom, keyQ, makePitchBend, parseBendText, makeBarline, makeVolta, makeNav, USER_BARS, NAV, STEP_NAMES, describeCtl, isCtl,
   DYN_NAMES, DYN_EXTRA, dynTable, resolveLevel, stepDyn, hairpinLevels, checkMonotone, levelsLabel } from './score-controls.mjs?v=132fbd1f';
@@ -218,10 +219,10 @@ export function mountControlsUi(X) {
     }
     refresh();
     d.querySelector('#dyn-reset').onclick = () => { for (const n of Object.keys(inputs)) { cur[n] = DYN_VEL[n]; inputs[n].value = DYN_VEL[n]; } refresh(); };
-    const close = () => { d.close(); d.remove(); };
-    d.querySelector('#dyn-cancel').onclick = close; d.addEventListener('cancel', ev => { ev.preventDefault(); close(); }); d.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Enter' && /^(INPUT|SELECT)$/.test(ev.target.tagName) && ev.target.type !== 'checkbox' && ev.target.type !== 'button') { ev.preventDefault(); d.querySelector('#dyn-ok').click(); } });
+    const close = () => shut(d);
+    d.querySelector('#dyn-cancel').onclick = close; d.addEventListener('cancel', ev => { ev.preventDefault(); close(); });
     d.querySelector('#dyn-ok').onclick = () => { close(); X.run(() => { const w = e.setDynTable(cur); X.say(w.length ? 'Saved. Note: ' + w[0] + '.' : 'Saved. Playback uses the new volumes.'); }); };
-    dlg.append(d); d.showModal();
+    dlg.append(d); dialogKeys(d, { ok: d.querySelector('#dyn-ok') }); d.showModal();
   }
   // ------------------------------------------------------------------ palette
   function palette(p) {

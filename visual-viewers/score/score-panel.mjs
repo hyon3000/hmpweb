@@ -6,6 +6,7 @@ import { mountKeys } from './score-panel-keys.mjs?v=079786fe';
 import { QA_INFO } from './score-accidentals.mjs?v=d8381332';
 import { ScoreEditor } from './score-editor.mjs?v=a4616d27';
 import { ScoreStore } from './score-store.mjs?v=5e294033';
+import { dialogKeys, shut } from './score-dialog-keys.mjs';
 import { openForm, renderInspector, SCORE_FIELDS, PAGE_FIELDS, STAFF_FIELDS, MEASURE_FIELDS, ART_GROUPS, ART_NAMES, GM, CLEF_IDS, clefName, setPath, getPath } from './score-dialogs.mjs?v=6ef28ca9';
 import { mountPiano } from './score-piano.mjs?v=dddff8bc';
 import * as MIDI from './score-midi.mjs?v=171c9e3c';
@@ -82,7 +83,7 @@ export function mountPanel(dlg) {
   let lastSig = '';
   // default status line: where the cursor is and what is selected (shown again whenever the cursor or the selection moves)
   function statusText() {
-    if (!ed || !ed.store.has(ed.cur.m)) return null; const c = ed.cur; let t = 'Bar ' + (c.m + 1) + ' of ' + ed.count;
+    if (!ed || !ed.store.has(ed.cur.m)) return null; const c = ed.cur; const cc = ed.contentCount(); let t = c.m >= cc ? 'Bar ' + (c.m + 1) + ' (new bar, starts when you enter a note)' : 'Bar ' + (c.m + 1) + ' of ' + cc;
     try { const st = ed.state(c.m), b = ed.tickOf(c.m, c.s, c.v, c.i) / beatTicks(st.ts) + 1; t += ', beat ' + (Math.round(b * 100) / 100); } catch { /* not loaded yet */ }
     if (ed.staves.length > 1) t += ' · Staff ' + (c.s + 1) + (ed.staves[c.s]?.name ? ' (' + ed.staves[c.s].name + ')' : '');
     if (c.v) t += ' · Voice ' + (c.v + 1);
@@ -146,7 +147,7 @@ export function mountPanel(dlg) {
   // ------------------------------------------------------------ model helpers
   async function setModel(sc, name, opts = {}) {
     for (const m of sc.measures) migrateTempo(m);   // tempo marks live on staff 0 only (older scores kept a copy per staff)
-    ed = new ScoreEditor({ hdr: sc.hdr, staves: sc.staves, measures: sc.measures }); hookEd(); srcFile = null; top = 0; title = name || 'score'; count = ed.count; fresh = true; sentIds = new Set(); sentRev = -1;
+    ed = new ScoreEditor({ hdr: sc.hdr, staves: sc.staves, measures: sc.measures }); hookEd(); if (opts.template) ed._keepTo = 0; srcFile = null; top = 0; title = name || 'score'; count = ed.count; fresh = true; sentIds = new Set(); sentRev = -1;
     $('se-title').textContent = 'Score editor — ' + (sc.hdr.title || title); say(opts.msg || 'Ready. Click on the staff and type notes.');
     await startView(); await pushChanges(); syncUi(); schedule(); canvas.focus();
   }
@@ -186,13 +187,14 @@ export function mountPanel(dlg) {
     catch (e) { say(ac.signal.aborted ? 'Import cancelled. Nothing was changed.' : e.empty ? 'That MIDI file has no notes to show.' : 'That MIDI file could not be turned into a score.'); }
     finally { cancelBtn.hidden = true; cancelBtn.onclick = null; }
   }
-  function newScore() { startView().then(() => setModel(emptyScore(), 'Untitled', { msg: 'New score. Type A to G to enter notes (1–7 set the length). Bar lines appear by themselves; a note that runs over a bar line is split and tied. Press ? for all keys.' })); }
+  function newScore() { startView().then(() => setModel(emptyScore(), 'Untitled', { template: true, msg: 'New score. Type A to G to enter notes (1–7 set the length). Bar lines appear by themselves; a note that runs over a bar line is split and tied. Press ? for all keys.' })); }
   async function confirmClose() { if (ed?.dirty && !confirm('This score has changes that are not saved. Close it anyway?')) return false; return true; }
   // ------------------------------------------------------------ playback + export
+  const settle = () => { if (ed && ed.trimTail(true)) { lastSig = ''; schedule(); refreshStatus(); } };   // no empty bar at the end of what is saved, played or exported
   const readRange = (a, b) => call('range', { from: a, to: b }).then(r => r.measures);
   // whole score, any length (score-midi.mjs reads it in 64-measure blocks); `from` is the first measure played
   async function midiBlob(a = 0, b, prefs = false) {
-    await pushChanges(); const n = count, to = Math.min(n, b ?? n);
+    settle(); await pushChanges(); const n = count, to = Math.min(n, b ?? n);
     const r = await MIDI.scoreToMidiBlob({ staves: ed.staves, hdr: ed.hdr, count: n, read: readRange, from: a, to, opts: { title, ...(prefs ? { pbPrefs: true } : { pbOff: true }) } }); return r.blob;   // exported MIDI is deterministic: fixed defaults unless prefs=true (an explicit 'include playback options' choice)
   }
   const playCur = document.createElement('div'); playCur.className = 'se-playcur'; playCur.hidden = true; wrap.append(playCur);
@@ -211,7 +213,7 @@ export function mountPanel(dlg) {
   async function play() {
     if (!globalThis.hmpMidiBridge || !ed) { say('Playback is not available in this view.'); return; }
     if (pb.state === 'paused') { await pb.resume(); return; }
-    try { await pushChanges(); await pb.play(ed.cur.m); } catch (e) { console.warn('[score] play', e); say('Playback could not start. Try again.'); }
+    try { settle(); await pushChanges(); await pb.play(ed.cur.m); } catch (e) { console.warn('[score] play', e); say('Playback could not start. Try again.'); }
   }
   function download(blob, name) {
     const a = document.createElement('a'), u = URL.createObjectURL(blob); a.href = u; a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 8000);
@@ -222,7 +224,7 @@ export function mountPanel(dlg) {
     try {
       let handle = null;
       if (globalThis.showSaveFilePicker) { try { handle = await showSaveFilePicker({ suggestedName: safeName() + '.hmpscore', types: [{ description: 'HMP score', accept: { 'application/x-ndjson': ['.hmpscore'] } }] }); } catch (e) { if (e?.name === 'AbortError') return; handle = null; } }
-      say('Saving…'); await busy; await pushChanges();
+      say('Saving…'); await busy; settle(); await pushChanges();
       const r = await call('save', { target: handle ? { handle } : {} });
       if (r.kind === 'opfs') { const root = await navigator.storage.getDirectory(), f = await (await root.getFileHandle(r.name)).getFile(); download(f, safeName() + '.hmpscore'); setTimeout(() => root.removeEntry(r.name).catch(() => { }), 120000); say('Saved (' + fmtMB(r.size) + '). The file was written in one pass; your original was not touched.'); }
       else if (r.kind === 'blob') { download(r.blob, safeName() + '.hmpscore'); say('Saved. The file was written in one pass; your original was not touched.'); }
@@ -232,9 +234,9 @@ export function mountPanel(dlg) {
   }
   async function doExport(kind) {
     if (!ed) { say('Open or create a score first.'); return; }
-    if (kind === 'doc') { try { await busy; await pushChanges(); const m = await import('./score-panel-export.mjs?v=cd1d848f'); m.openExportDialog({ host: dlg, doc: { hdr: ed.hdr, staves: ed.staves, count, read: readRange, title }, say, prepare: async () => { await busy; await pushChanges(); } }); } catch (e) { console.warn('[score] export dialog', e); say('The export window could not open. Try again.'); } return; }
+    if (kind === 'doc') { try { await busy; settle(); await pushChanges(); const m = await import('./score-panel-export.mjs?v=cd1d848f'); m.openExportDialog({ host: dlg, doc: { hdr: ed.hdr, staves: ed.staves, count, read: readRange, title }, say, prepare: async () => { await busy; settle(); await pushChanges(); } }); } catch (e) { console.warn('[score] export dialog', e); say('The export window could not open. Try again.'); } return; }
     try {
-      await busy; await pushChanges(); const name = safeName(), a = count > MAX_EXPORT ? ed.cur.m : 0, b = Math.min(count, a + MAX_EXPORT), part = count > MAX_EXPORT;
+      await busy; settle(); await pushChanges(); const name = safeName(), a = count > MAX_EXPORT ? ed.cur.m : 0, b = Math.min(count, a + MAX_EXPORT), part = count > MAX_EXPORT;
       if (kind === 'mid') { download(await midiBlob(a, b), name + '.mid'); say(part ? 'The score is very long, so the MIDI file holds ' + (b - a) + ' measures from measure ' + (a + 1) + '.' : 'Saved the MIDI file.'); }
       else if (kind === 'mscz' || kind === 'mscx') {
         const from = Math.floor(a / BLOCK) * BLOCK, ms = (await readRange(from, b)).slice(a - from);
@@ -434,7 +436,7 @@ export function mountPanel(dlg) {
         tb.append(tr);
       });
     };
-    draw(); d.querySelector('button').onclick = () => { d.close(); d.remove(); }; d.addEventListener('close', () => d.remove()); d.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && e.target.tagName === 'SELECT') { e.preventDefault(); d.querySelector('button').click(); } }); dlg.append(d); d.showModal();
+    draw(); const done = d.querySelector('.se-bar button'); done.onclick = () => shut(d); d.addEventListener('cancel', e => { e.preventDefault(); shut(d); }); dlg.append(d); dialogKeys(d, { ok: done }); d.showModal(); done.focus();
   }
   // ------------------------------------------------------------ input
   function preview(midi, vel = 90, ch, cents = 0) { const s = ed.staves[ed.cur.s]; globalThis.hmpMidiBridge?.previewNote(Math.max(0, Math.min(127, midi + (ch === 9 ? 0 : s.trans || 0))), s.prog || 0, 450, vel, ch, cents); }  // cents (6th argument): quarter-tone bend; a bridge that ignores it plays the nearest semitone
@@ -658,6 +660,9 @@ export function mountPanel(dlg) {
     { name: 'Loudness, grace notes, ornaments', items: [['Alt + D', 'Loudness (pp … ff, sfz), cresc., dim. or any word'], ['Alt + G / Alt + Shift + G / Ctrl + Shift + G', 'Grace-note entry: slashed / appoggiatura / after-grace'], ['Ctrl + Alt + G', 'Turn the selection into grace notes'], ['Alt + Shift + T M P N I E A F B C', 'Trill, mordent, upper mordent, turn, inverted turn, tremolo, arpeggio, fermata, breath, caesura']] },
     { name: 'Play and view', items: [['Space', 'Play from the cursor / stop'], ['Ctrl + = / Ctrl + - / Ctrl + 0', 'Zoom in / out / 100% (Ctrl + wheel too)'], ['PageUp / PageDown', 'Scroll one page (the wheel too)'], ['Alt + I', 'Details panel on / off'], ['Alt + P', 'Piano / drum entry panel'], ['Menu key / Shift + F10', 'Settings of the selected object']] },
   ] });
+  if (keySheet) {   // the shared "?" sheet: Tab stays on it, and the focus goes back to the staff when it closes
+    const open0 = keySheet.open; keySheet.open = () => { open0(); const sh = document.querySelector('dialog.hmp-shortcuts'); if (sh && !sh._scoreKeys) { sh._scoreKeys = 1; dialogKeys(sh, { canvas }); sh.addEventListener('close', () => canvas?.focus()); } };
+  }
   if (keySheet) $('se-keys').onclick = () => keySheet.open(); else $('se-keys').hidden = true;
   if (SC) for (const [id, k] of [['se-undo', 'Ctrl+Z'], ['se-redo', 'Ctrl+Shift+Z'], ['se-play', 'Space'], ['se-del', 'Delete'], ['se-tie', 'T'], ['se-slur', 'S'], ['se-rest', 'R'], ['se-dot', '.'], ['se-sharp', '+'], ['se-flat', '-'], ['se-nat', '=']]) SC.tip($(id), k);
   { const pk = globalThis.document; pk.addEventListener('close', e => { if (e.target?.classList?.contains('hmp-shortcuts') && ed && dlg.open) canvas?.focus(); }, true); }   // the shortcut sheet hands the focus back to the score

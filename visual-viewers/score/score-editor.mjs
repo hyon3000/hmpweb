@@ -29,6 +29,7 @@ export class ScoreEditor {
     this.store = src && src.pieces && src.describe ? src : new ScoreStore(src ? { hdr: src.hdr, staves: src.staves, measures: src.measures } : (() => { const s = emptyScore(); return { hdr: s.hdr, staves: s.staves, measures: s.measures }; })());
     this.cur = { m: 0, s: 0, v: 0, i: 0 }; this.sel = new Set();
     this.input = { d: 4, dt: 0, rest: false, alter: null, overwrite: false, tp: null, oct: null, advance: true };
+    this._keepTo = this.store.count - 1; this._pendMin = Infinity; this._autoMk = false;
     this.clip = []; this.undoS = []; this.redoS = []; this.bytes = 0; this.dirty = false; this.onChange = null; this._tx = null; this.lastErr = null;
   }
   get sc() { return { hdr: this.store.hdr, staves: this.store.staves, measures: this.store.measures }; }
@@ -51,6 +52,7 @@ export class ScoreEditor {
   }
   splice(at, del, ins = []) {
     const tx = this._tx, removed = []; for (let k = 0; k < del; k++) removed.push(JSON.stringify(this.store.at(at + k)));
+    if (!this._autoMk) { const n = ins.length - del; if (n > 0) this._keepTo = Math.max(this._keepTo >= at ? this._keepTo + n : this._keepTo, at + ins.length - 1); else if (n < 0 && this._keepTo >= at) this._keepTo = Math.max(at - 1, this._keepTo + n); }   // bars added or removed by the user are never trimmed away
     this.store.splice(at, del, ins); if (tx) { tx.ops.push({ at, del: removed, ins: ins.length }); tx.touched = new Set(); }
   }
   _size(e) { let n = (e.meta?.length || 0) + (e.bfx?.length || 0); for (const o of e.ops) for (const t of o.del) n += t.length; return n; }
@@ -76,7 +78,7 @@ export class ScoreEditor {
   }
   // bars inserted / removed / pasted: the keyframes' measure-number shift (nadj) is stale -> refresh it (not for streamed huge files: their save re-derives nadj)
   _renum(tx) { if (!this.store.huge && tx.ops.some(o => o.ins !== o.del.length)) refreshNumbering(this); }
-  _fire() { this.onChange?.(); }
+  _fire() { if (!this._tx) this.trimTail(false); this.onChange?.(); }
   _restoreMeta(t) { const o = JSON.parse(t), h = this.store.hdr; for (const k of Object.keys(h)) delete h[k]; Object.assign(h, o.hdr); if (o.sx !== undefined && (o.sx || this.store.sx)) { this.store.sx = o.sx; this.store.xf = !!o.sx; if (this._keep) this.store.dropDirty(this._keep); this.store.compact(0, 0); } this.store.staves.splice(0, this.store.staves.length, ...o.staves); this.store.rev++; this.store.bfxVer++; }
   _restoreBfx(t) { this.store.bfx = new Map(JSON.parse(t)); this.store.bfxVer++; this.store.rev++; }
   // apply the ops of an entry in reverse; returns the entry that undoes it
@@ -215,7 +217,7 @@ export class ScoreEditor {
       }
       if (cut < 0 || ms.pick) return;
       const moved = v.splice(cut);
-      if (m + 1 >= this.count) this.splice(this.count, 0, [newMeasure(m + 1, this.staves.length)]);
+      if (m + 1 >= this.count) { this._autoMk = true; try { this.splice(this.count, 0, [newMeasure(m + 1, this.staves.length)]); } finally { this._autoMk = false; } }
       const nm = this.touch(m + 1), nv = nm.v[c.s]; while (nv.length <= c.v) nv.push([]);
       nv[c.v].unshift(...moved);
       if (c.m === m && c.i > cut) { c.m = m + 1; c.i -= cut; }

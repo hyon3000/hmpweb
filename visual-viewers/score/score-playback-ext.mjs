@@ -4,6 +4,7 @@
 // and never change the score file. With every option at its default nothing here touches the output, so old scores export identically.
 // Hooks: score-midi.mjs calls applyPlayback() on its options and installPlaybackExt() on the exporter class; score-play.mjs reads
 // loop / speed; score-panel-ctl.mjs mounts the button.
+import { dialogKeys, shut } from './score-dialog-keys.mjs';
 import { TPQ, WHOLE, measureLen, evTicks, parsePitch, midiOf } from './score-model.mjs?v=ea6c3712';
 import { usPerQuarter, rpnRange, bendBytes } from './score-controls.mjs?v=132fbd1f';
 
@@ -211,10 +212,10 @@ export function openPlaybackDialog(X = {}) {
   }
   const bar = document.createElement('div'); bar.className = 'bar';
   const rs = document.createElement('button'); rs.textContent = 'Reset to defaults'; rs.onclick = () => { cur = { ...DEFAULTS }; save(cur); refresh(); };
-  const cl = document.createElement('button'); cl.textContent = 'Close'; cl.onclick = () => { d.close(); d.remove(); };
+  const cl = document.createElement('button'); cl.textContent = 'Close'; cl.onclick = () => shut(d);
   bar.append(rs, cl); d.append(bar); refresh();
-  d.addEventListener('close', () => d.remove());   // Esc closes the dialog too: never leave old ones in the page
-  (X.host || document.body).append(d); d.showModal(); return d;
+  d.addEventListener('cancel', e => { e.preventDefault(); shut(d); });   // Esc closes it, never leave old ones in the page, focus back on the staff
+  (X.host || document.body).append(d); dialogKeys(d, { ok: cl, canvas: X.canvas?.() }); d.showModal(); (d.querySelector('input:not([type=checkbox]),select') || cl).focus(); return d;
 }
 // adds a "Playback…" button next to the Play button of the panel toolbar
 export function mountPlaybackButton(X) {
