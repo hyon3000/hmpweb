@@ -266,6 +266,10 @@
    "kind": "node"
   },
   {
+   "file": "visual-viewers/score/tests/import-order.test.mjs",
+   "kind": "node"
+  },
+  {
    "file": "visual-viewers/score/tests/midi.test.mjs",
    "kind": "node"
   },

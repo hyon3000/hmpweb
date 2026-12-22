@@ -389,12 +389,19 @@ const SHEET_DUR = { 64: [1, 0], 48: [2, 1], 32: [2, 0], 24: [4, 1], 16: [4, 0], 
 const SHEET_ART = { staccato: ['stac'], portato: ['ten', 'stac'] };
 export function sheetToScore(sx0, bytes, name = 'Imported', opts = {}) {
   // The sheet worker lists a channel's staves bass-first (alphabetical); a score reads treble above bass (and the brace below needs that order).
-  // Keep channels in order and put treble, then bass, then drums inside each channel. Measures are re-indexed the same way.
-  const rank = c => c === 'treble' ? 0 : c === 'bass' ? 1 : 2, order = sx0.defs.map((d, i) => i).sort((x, y) => sx0.defs[x].ch - sx0.defs[y].ch || rank(sx0.defs[x].clef) - rank(sx0.defs[y].clef) || x - y);
+  // Staves are grouped by General MIDI program (groups in order of first appearance, percussion last); inside a group they read treble, then
+  // alto/tenor, then bass (a piano's two channels become one grand staff, whatever their order in the file). 'Right Hand'/'RH' (before) and
+  // 'Left Hand'/'LH' (after) break ties between staves of the same clef. Different instruments keep the file's order. Only the staff order changes:
+  // each staff keeps its own channel. Measures are re-indexed the same way.
+  let base = null; try { base = midiToScore(bytes, name, { maxMeasures: 1 }); } catch { base = null; }
+  const baseOf = d => { const b = base && base.staves.filter(s => s.ch === d.ch); return (b && (d.clef === 'perc' ? b.find(s => s.kind === 'perc') : b.find(s => s.kind !== 'perc'))) || null; };
+  const rank = c => c === 'treble' ? 0 : c === 'alto' || c === 'tenor' ? 1 : c === 'bass' ? 2 : 3;
+  const hand = t => { const n = (t && t.name) || ''; return /\b(right|rh|r\.h)\b/i.test(n) ? 0 : /\b(left|lh|l\.h)\b/i.test(n) ? 2 : 1; };
+  const progKey = new Map(), grp = sx0.defs.map(d => { if (d.clef === 'perc') return Infinity; const t = baseOf(d), k = t ? t.prog : 0; if (!progKey.has(k)) progKey.set(k, progKey.size); return progKey.get(k); });
+  const order = sx0.defs.map((d, i) => i).sort((x, y) => grp[x] - grp[y] || rank(sx0.defs[x].clef) - rank(sx0.defs[y].clef) || hand(baseOf(sx0.defs[x])) - hand(baseOf(sx0.defs[y])) || x - y);
   const sx = order.every((v, i) => v === i) ? sx0 : { ...sx0, defs: order.map(i => sx0.defs[i]), measures: sx0.measures.map(m => ({ ...m, staves: order.map(i => m.staves[i]) })) };
   const maxM = opts.maxMeasures || 5000, truncated = sx.measures.length > maxM, src = sx.measures.slice(0, maxM);
   if (!src.length || !sx.defs.length) throw Object.assign(new Error('empty'), { friendly: true, empty: true });
-  let base = null; try { base = midiToScore(bytes, name, { maxMeasures: 1 }); } catch { base = null; }
   const used = sx.defs.map(() => new Set());
   src.forEach(m => m.staves.forEach((s, i) => s.chords.forEach(c => c.ks.forEach(k => used[i].add(k)))));
   const staves = [], seen = new Map();
@@ -408,7 +415,7 @@ export function sheetToScore(sx0, bytes, name = 'Imported', opts = {}) {
     if (perc) { stf.kind = 'perc'; const have = t && t.perc && t.perc.map; stf.perc = (have && [...used[i]].every(k => Object.values(have).some(v => v.midi === k))) ? t.perc : { map: drumMap([...used[i]]), lines: 5 }; }
     staves.push(stf);
   });
-  for (let i = 0; i + 1 < staves.length; i++) if (sx.defs[i].ch === sx.defs[i + 1].ch && sx.defs[i].clef === 'treble' && sx.defs[i + 1].clef === 'bass') staves[i].brace = 1;
+  for (let i = 0; i + 1 < staves.length; i++) if ((sx.defs[i].ch === sx.defs[i + 1].ch || staves[i].prog === staves[i + 1].prog) && sx.defs[i].clef === 'treble' && sx.defs[i + 1].clef === 'bass') staves[i].brace = 1;
   const measures = src.map((m, i) => newMeasure(i, staves.length));
   let prev = null, approx = 0, tuplets = false;
   src.forEach((m, mi) => {
