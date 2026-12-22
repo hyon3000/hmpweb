@@ -148,10 +148,11 @@ async function encode({ file, kind, ext, core, target, effects, reverseTargets, 
         let inputs=['-i',input], mapping=maps[kind], timing=[], audioFilters=[],videoFilters=[],reverseDuration=null;
         if(effects){
             const speed=Number(effects.speed);if(!Number.isFinite(speed)||speed===0||Math.abs(speed)>5)throw Error('Invalid or zero export speed');
-            run('ffprobe',['-v','error','-show_entries','format=duration:stream=index,codec_type,channels,sample_rate,width,height,avg_frame_rate,duration,sample_aspect_ratio:stream_disposition=attached_pic:stream_side_data=rotation:stream_tags=rotate','-of','json','-o','/probe.json',input],true);
+            run('ffprobe',['-v','error','-show_entries','format=duration:stream=index,codec_type,channels,sample_rate,width,height,avg_frame_rate,r_frame_rate,duration,sample_aspect_ratio:stream_disposition=attached_pic:stream_side_data=rotation:stream_tags=rotate','-of','json','-o','/probe.json',input],true);
             const meta=JSON.parse(FS.readFile('/probe.json',{encoding:'utf8'}));FS.unlink('/probe.json');
             const audios=meta.streams.filter(s=>s.codec_type==='audio'),audio=Number.isInteger(effects.audioStreamIndex)?audios.find(s=>s.index===effects.audioStreamIndex):audios[0];
             const video=kind==='video'?meta.streams.find(s=>s.codec_type==='video'&&!s.disposition?.attached_pic):null;
+            if(video){const ok=r=>{const q=String(r||'').split('/').map(Number);return q[0]/(q[1]??1)>0;};if(!ok(video.avg_frame_rate)&&ok(video.r_frame_rate))video.avg_frame_rate=video.r_frame_rate;}// IVF / raw streams report avg_frame_rate 0/0: use the container's base rate (same fallback as hmp-video-sync-dev2.js)
             if((kind==='audio'&&!audio)||(kind==='video'&&!video)||(Number.isInteger(effects.audioStreamIndex)&&!audio))throw Error('Requested media stream is unavailable');
             const rate=Number(audio?.sample_rate),channels=Number(audio?.channels);
             const knownDuration=(...values)=>values.map(Number).find(v=>Number.isFinite(v)&&v>0);
