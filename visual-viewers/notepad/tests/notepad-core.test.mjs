@@ -138,6 +138,22 @@ eq(C.fontCss({ family: 'Consolas', style: 'Bold Italic', size: 12 }, 150), { fon
   eq(out2, [[0, 'alpha beta ', false], [1, 'gamma delta ', false]], 'replace every line break: sections join, the last one is untouched (not even written)');
 }
 
+// ---- a section glued to the next one (its closing line break was consumed by an earlier cross-border Replace) ----
+{
+  const R = { regex: true, wrap: false }, secs = ['xx ab', 'cd yy', 'zz'], read = async k => secs[k], joined = async k => k === 0; // real text: "xx abcd yy\nzz"
+  const f = async (q, o = {}) => { const r = await C.findAcross({ count: 3, read, joined, query: q, from: { k: 0, off: 0 }, ...R, ...o }); return r && [r.k, r.start, r.end, !!r.cross]; };
+  eq(await f('b\\s*c'), [0, 4, 6, true], 'glued border: b\\s*c matches b+c with no break between');
+  eq(await f('b\\nc'), null, 'glued border: \\n does NOT match the old (gone) line break');
+  eq(await f('\\n'), [1, 5, 6, true], 'glued border: the only line break left is the next border');
+  eq(await C.findAcross({ count: 3, read, query: 'b\\nc', from: { k: 0, off: 0 }, ...R }).then(r => !!r), true, 'not glued: the same pattern still matches a real break');
+  eq(C.crossReplacement('xx ab', 'cd yy', 4, 6, 'bc', 'Q', R, ''), { text: 'Q', nextFrom: 1 }, 'crossReplacement over a glued border (no break to skip)');
+  eq(C.crossReplacement('xx ab', 'cd yy', 4, 6, 'b\\sc', 'Q', R, ''), null, 'crossReplacement: \\s no longer matches at a glued border');
+  const out = []; await C.replaceAllAcross({ count: 3, read, joined, write: async (k, t, keep) => { out.push([k, t, keep]); }, query: 'b\\s*c', repl: '-', ...R });
+  eq(out, [[0, 'xx a-', false], [1, 'd yy', true]], 'replace all across a glued border: counts the border as no character');
+  const out3 = []; await C.replaceAllAcross({ count: 3, read, joined, write: async (k, t, keep) => { out3.push([k, t, keep]); }, query: 'x\\s', repl: 'X', ...R });
+  eq(out3, [[0, 'xXab', false]], 'a glued section that is rewritten stays glued (keepBreak false)');
+}
+
 // ---- Tab / Shift+Tab ----
 {
   const ap = (t, e) => t.slice(0, e.from) + e.insert + t.slice(e.to);

@@ -6,7 +6,7 @@
 import * as C from './notepad-core.mjs?v=af393c53';
 import { encodingNames, sourceEncodings } from '../code/encoding.mjs?v=43770277';
 
-const KEY = 'hmp.notepad.v1', DRAFTS = 'hmp.notepad.drafts.v1', MAX_DRAFT = 1000000, AUTO_BEGIN = 32 * 1024 * 1024, MODAL = 'dialog[open]:not(#playlist):not(.hmp-offline-banner)';
+const KEY = 'hmp.notepad.v1', DRAFTS = 'hmp.notepad.drafts.v1', TABS = 'hmp.notepad.tabs.v1', MAX_DRAFT = 1000000, AUTO_BEGIN = 32 * 1024 * 1024, MODAL = 'dialog[open]:not(#playlist):not(.hmp-offline-banner)';
 const FONTS = ['Consolas', 'Courier New', 'Lucida Console', 'Menlo', 'Monaco', 'DejaVu Sans Mono', 'Liberation Mono', 'Malgun Gothic', 'Segoe UI', 'Arial', 'Verdana', 'Tahoma', 'Times New Roman', 'Georgia', 'monospace', 'sans-serif', 'serif'];
 const ENC_ITEMS = [['utf-8', 'UTF-8'], ['utf-8-bom', 'UTF-8 with BOM'], ['utf-16le', 'UTF-16 LE'], ['utf-16be', 'UTF-16 BE'], ['windows-1252', 'ANSI (Windows-1252)'], ['euc-kr', 'Korean (CP949)'], ['shift_jis', 'Japanese (Shift_JIS)'], ['gbk', 'Chinese Simplified (GBK)'], ['big5', 'Chinese Traditional (Big5)']];
 const encKey = o => (o.encoding === 'utf-8' && o.bom ? 'utf-8-bom' : o.encoding);
@@ -48,7 +48,7 @@ function css() {
 .hnp-tabs{flex:none;display:flex;align-items:flex-end;gap:2px;background:#e3e3e3;padding:4px 6px 0;overflow-x:auto;scrollbar-width:thin;border-bottom:1px solid #d0d0d0;font:13px "Segoe UI",system-ui,sans-serif;color:#222;position:relative;z-index:12}
 .hnp-tab{flex:0 1 190px;min-width:96px;display:flex;align-items:center;gap:4px;min-height:32px;padding:0 2px 0 12px;background:#d3d3d3;border:1px solid #c4c4c4;border-bottom:0;border-radius:6px 6px 0 0;cursor:pointer;box-sizing:border-box}
 .hnp-tab:hover{background:#dcdcdc}.hnp-tab[aria-selected=true]{background:#f3f3f3;font-weight:600}.hnp-tab:focus-visible{outline:2px solid #1a6fd6;outline-offset:-2px}
-.hnp-tname{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hnp-dot{color:#c42b1c;font-size:12px;flex:none}.hnp-dot[hidden]{display:none}
+.hnp-tname{flex:1 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hnp-dot{color:#c42b1c;font-size:12px;flex:none}.hnp-dot[hidden]{display:none}.hnp-rec{color:#1a6fd6;flex:none;font-size:12px}
 .hnp-tab .hnp-x,.hnp-tabs .hnp-plus{font:inherit;border:0;background:none;color:inherit;cursor:pointer;min-width:28px;min-height:28px;border-radius:4px;flex:none}
 .hnp-tab .hnp-x:hover,.hnp-tabs .hnp-plus:hover{background:#0002}.hnp-tabs .hnp-plus{font-size:16px;margin-bottom:2px}
 .hnp-tabhost{position:relative;overflow:hidden;background:#fff}.hnp-surface{position:absolute;inset:0}
@@ -63,17 +63,21 @@ function css() {
 const h = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) { if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k in e && k !== 'list') e[k] = v; else e.setAttribute(k, v); } e.append(...kids); return e; };
 
 // ---- drafts: unsaved changes survive a reload (small files only; the file itself is never touched) ----
-const draftKey = f => f.name + '|' + f.size + '|' + f.lastModified; // an untitled tab has no file yet: its draft is not kept across visits
+const draftKey = f => f.name + '|' + f.size + '|' + f.lastModified;
+const draftKeyT = t => (t.untitled ? 'untitled|' + t.name : draftKey(t.file)); // a new document (or a recovered draft) has no file: its draft is kept under its name
+const draftsAll = () => { try { return JSON.parse(localStorage.getItem(DRAFTS) || '{}'); } catch { return {}; } };
+let offeredThisLoad = false; // the "restore your tabs" question is asked once per page load, for the first file opened
 function draftLoad(f) { try { const all = JSON.parse(localStorage.getItem(DRAFTS) || '{}'); return all[draftKey(f)] || null; } catch { return null; } }
 function draftSave(t, data) {
-  if (t.untitled) return true;
   try {
-    const all = JSON.parse(localStorage.getItem(DRAFTS) || '{}'), k = draftKey(t.file);
+    const all = draftsAll(), k = draftKeyT(t);
     if (data) { delete all[k]; all[k] = data; } else delete all[k];
     for (const old of Object.keys(all).slice(0, -16)) delete all[old]; // keep the last few (one per open tab)
     localStorage.setItem(DRAFTS, JSON.stringify(all)); return true;
   } catch { return false; }
 }
+
+function draftDrop(k) { try { const all = draftsAll(); if (k in all) { delete all[k]; localStorage.setItem(DRAFTS, JSON.stringify(all)); } } catch {} }
 
 export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile, note, autoBegin = false }) {
   css();
@@ -87,7 +91,7 @@ export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile
   const primary = mkTab(file, { primary: true, host: c });
   const tabs = [primary]; let active = primary;
   const rawExt = n => (/\.([^.\\/]+)$/.exec(n) || [])[1] || '';
-  let dead = false, panelOpen = null, lastFind = { q: '', matchCase: false, wholeWord: false, wrap: true, regex: false, dir: 'down' }, repl = '', timer = 0, lastKey = '', lastDirty = null, crossHit = null, tabFree = false;
+  let dead = false, panelOpen = null, lastFind = { q: '', matchCase: false, wholeWord: false, wrap: true, regex: false, dir: 'down' }, repl = '', timer = 0, lastKey = '', lastDirty = null, crossHit = null, tabFree = false, hold = false, stateOff = false, stateJson = '', tick = 0, gate = null, quotaNoted = false;
   const save = () => saveSettings(S);
   const live = () => !dead && c.isConnected;
 
@@ -106,9 +110,11 @@ export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile
 
   // ---- notice strip (friendly warnings with an optional button) ----
   const notice = h('div', { class: 'hnp-notice hnp-bar', hidden: true, role: 'status' });
-  let noticeTimer = 0;
-  function warn(text, actions = []) {
-    notice.replaceChildren(h('span', {}, text), ...actions.map(([t, f]) => h('button', { type: 'button', onclick: () => { notice.hidden = true; f(); } }, t)), h('button', { type: 'button', onclick: () => { notice.hidden = true; } }, 'Dismiss'));
+  let noticeTimer = 0, noticeDone = null;
+  const closeNotice = () => { const f = noticeDone; noticeDone = null; f?.(); }; // whoever asked is told when the question is answered, dismissed or replaced by another
+  function warn(text, actions = [], onClose = null) {
+    closeNotice(); noticeDone = onClose;
+    notice.replaceChildren(h('span', {}, text), ...actions.map(([t, f]) => h('button', { type: 'button', onclick: () => { notice.hidden = true; f(); closeNotice(); } }, t)), h('button', { type: 'button', onclick: () => { notice.hidden = true; closeNotice(); } }, 'Dismiss'));
     notice.hidden = false; clearTimeout(noticeTimer); if (!actions.length) noticeTimer = setTimeout(() => { notice.hidden = true; }, 9000);
   }
 
@@ -251,7 +257,7 @@ export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile
     const de = await editor(); if (!de) return null; const nav = de.nav; nav.sync();
     const ta = nav.textarea, o = findOpts(); lastFind = { ...lastFind, q, ...o, dir };
     const from = ta ? { k: nav.cur, off: dir === 'down' ? ta.selectionEnd : ta.selectionStart } : { k: 0, off: 0 };
-    const r = await C.findAcross({ count: nav.sections, read: nav.read, from, query: q, dir, ...o });
+    const r = await C.findAcross({ count: nav.sections, read: nav.read, joined: nav.joined, from, query: q, dir, ...o });
     if (r?.error) { fmsg.textContent = 'That is not a valid pattern. Check the regular expression.'; say(fmsg.textContent, 4000); return null; }
     if (!r) { fmsg.textContent = C.notFoundMessage(q); say(fmsg.textContent, 3000); return null; }
     if (r.k !== nav.cur || !nav.textarea) await nav.show(r.k);
@@ -268,7 +274,7 @@ export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile
     const o = findOpts(), q = fq.value;
     const hit = crossHit; crossHit = null;
     if (hit && hit.k === nav.cur && ta.selectionStart === hit.start && ta.selectionEnd === ta.value.length && nav.cur + 1 < nav.sections) { // the match found over a section border
-      const k = nav.cur, cur = ta.value, head = cur.slice(0, hit.start), next = await nav.read(k + 1), cr = C.crossReplacement(cur, next, hit.start, hit.end, q, fr.value, o);
+      const k = nav.cur, cur = ta.value, head = cur.slice(0, hit.start), next = await nav.read(k + 1), cr = C.crossReplacement(cur, next, hit.start, hit.end, q, fr.value, o, nav.joined(k) ? '' : '\n');
       if (cr && await nav.writeMany([[k, head + cr.text, false], [k + 1, next.slice(cr.nextFrom)]])) { nav.caretTo(head.length + cr.text.length); await find('down'); return; }
     }
     const rep = C.replacementFor(ta.value, ta.selectionStart, ta.selectionEnd, q, fr.value, o);
@@ -279,7 +285,7 @@ export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile
     const q = fq.value; if (!q) return;
     const de = await editor(); if (!de) return; const nav = de.nav; nav.sync(); const o = findOpts(), items2 = [];
     fmsg.textContent = 'Replacing…';
-    const r = await C.replaceAllAcross({ count: nav.sections, read: nav.read, write: async (k, t, keep) => { items2.push([k, t, keep]); }, query: q, repl: fr.value, maxSections: nav.maxNewSections(), maxChars: 32 * 1024 * 1024, ...o });
+    const r = await C.replaceAllAcross({ count: nav.sections, read: nav.read, joined: nav.joined, write: async (k, t, keep) => { items2.push([k, t, keep]); }, query: q, repl: fr.value, maxSections: nav.maxNewSections(), maxChars: 32 * 1024 * 1024, ...o });
     if (r.error) { fmsg.textContent = 'That is not a valid pattern. Check the regular expression.'; return; }
     if (r.tooMany) { fmsg.textContent = 'There are too many matches in this large file to replace at once. Narrow the search, or use Replace to go one by one.'; return; }
     if (!r.count) { fmsg.textContent = C.notFoundMessage(q); return; }
@@ -334,7 +340,7 @@ export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile
       const sel = t === active;
       const x = h('button', { type: 'button', class: 'hnp-x', tabindex: -1, 'aria-label': 'Close ' + t.name, title: 'Close tab (Ctrl+F4)', onclick: e => { e.stopPropagation(); closeTab(t); } }, '×');
       const el = h('div', { class: 'hnp-tab', role: 'tab', tabindex: sel ? 0 : -1, 'aria-selected': String(sel), 'data-tab': t.id, title: t.name + (t.dirty ? ' (unsaved changes)' : '') }, h('span', { class: 'hnp-tname' }, t.name), h('span', { class: 'hnp-dot', hidden: !t.dirty, 'aria-label': 'unsaved changes' }, '●'), x);
-      el.onclick = () => activate(t);
+      el.onclick = () => activate(t); if (t.recovered) { el.title += ' (recovered draft: the original file is not reattached)'; el.querySelector('.hnp-tname').after(h('span', { class: 'hnp-rec', 'aria-hidden': 'true' }, '\u21BA')); }
       el.onauxclick = e => { if (e.button === 1) { e.preventDefault(); closeTab(t); } };
       el.onkeydown = e => {
         if (e.target !== el) return;
@@ -385,7 +391,8 @@ export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile
     offerDraft(t); return t;
   }
   function newDoc() {
-    untitledN++; const f = new File([], untitledN === 1 ? 'Untitled.txt' : 'Untitled ' + untitledN + '.txt', { type: 'text/plain', lastModified: 0 }); f.hmpNewDoc = true;
+    let nm; do { untitledN++; nm = untitledN === 1 ? 'Untitled.txt' : 'Untitled ' + untitledN + '.txt'; } while (tabs.some(x => x.name === nm)); // two tabs never share a name (the name keys the draft)
+    const f = new File([], nm, { type: 'text/plain', lastModified: 0 }); f.hmpNewDoc = true;
     return openTab(f, { untitled: true });
   }
   const openInput = h('input', { type: 'file', multiple: true, id: 'hnp-open-input', 'aria-label': 'Open files in new tabs', tabindex: -1, style: 'position:absolute;width:1px;height:1px;opacity:0;pointer-events:none;left:0;top:0' });
@@ -427,7 +434,7 @@ export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile
     if (wasActive) session.docEdit = null;
     tabs.splice(i, 1); if (!t.primary) t.host.remove(); else c.style.display = 'none';
     try { de?.destroy(); } catch {}
-    if (!tabs.length) { stage.classList.remove('hnp-sec'); renderTabs(true); document.getElementById('stop')?.click(); return; }
+    if (!tabs.length) { stateOff = true; try { localStorage.removeItem(TABS); } catch {} stage.classList.remove('hnp-sec'); renderTabs(true); document.getElementById('stop')?.click(); return; }
     if (wasActive) activate(tabs[Math.min(i, tabs.length - 1)]); else renderTabs(true);
   }
   async function closeAll() { for (const t of [...tabs]) if (!await closeTab(t)) return false; return true; }
@@ -471,7 +478,7 @@ export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile
   session.onSavedAs = hnd => { session.npHandle = hnd; primary.handle = hnd; };
   const saveAsCapture = e => { if (!live() || active.primary) return; e.preventDefault(); e.stopImmediatePropagation(); saveTab(active, { pick: true }); }; // the Save As button belongs to the tab in front
   const onUnload = e => { if (tabs.some(t => deOf(t)?.dirty())) { e.preventDefault(); e.returnValue = ''; } };
-  window.addEventListener('beforeunload', onUnload);
+  window.addEventListener('beforeunload', onUnload); window.addEventListener('pagehide', onHide); document.addEventListener('visibilitychange', onHide);
 
   // ---- File > Reopen with encoding ----
   const rePanel = panel('hnp-reopen', 'Reopen with encoding'), reSel = h('select', { id: 'hnp-reopen-enc', 'aria-label': 'Encoding' }, ...[['auto', 'Auto-detect'], ...sourceEncodings.slice(1).map(k => [k, encodingNames[k] || k])].map(([k, t]) => h('option', { value: k }, t)));
@@ -542,11 +549,62 @@ export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile
     t.timer = setTimeout(() => { t.timer = 0; writeDraft(t); }, 1500);
   }
   function writeDraft(t) {
-    const de = deOf(t); if (!de?.dirty() || t.untitled) return;
+    const de = deOf(t); if (!de?.dirty()) return;
     const data = de.nav.dump(), chars = data.reduce((a, x) => a + x[1].length, 0), sig = data.map(x => x[0] + ':' + x[1].length + ':' + x[1].slice(0, 32) + x[1].slice(-32)).join('|');
     if (chars > MAX_DRAFT) { if (!t.noted) { t.noted = true; say('This file is too large to keep a backup of your unsaved changes. Please save soon.', 6000); } return; }
-    if (sig !== t.draftSig) { t.draftSig = sig; draftSave(t, { t: Date.now(), d: data, o: { ...de.nav.saveOpts } }); }
+    if (sig !== t.draftSig) { t.draftSig = sig; if (!draftSave(t, { t: Date.now(), d: data, o: { ...de.nav.saveOpts } }) && !quotaNoted) { quotaNoted = true; say('Your browser has no room left to keep a backup of your unsaved changes. Please save soon.', 6000); } }
   }
+  // ---- the set of open tabs survives a reload ----
+  // Only light facts are stored here (name, size, cursor, scroll, encoding, which part is open): never file content. The unsaved text itself
+  // lives in the per-tab drafts above (capped at MAX_DRAFT each), and a huge file keeps nothing but its identity and window position.
+  const tabInfo = t => {
+    const de = deOf(t), nav = de?.nav, ta = t === active ? nav?.textarea : null, v = ta ? { s: ta.selectionStart, e: ta.selectionEnd, top: ta.scrollTop, left: ta.scrollLeft } : t.view;
+    return { name: t.name, size: t.file.size, mt: t.file.lastModified, un: !!t.untitled, n: nav?.sections || 1, k: nav?.cur || 0, dirty: !!de?.dirty(), dk: draftKeyT(t), v: v || null, o: nav ? { encoding: nav.saveOpts.encoding, bom: nav.saveOpts.bom, eol: nav.saveOpts.eol } : null };
+  };
+  function saveState() {
+    if (dead || hold || stateOff) return;
+    try { const j = JSON.stringify({ v: 1, a: tabs.indexOf(active), tabs: tabs.map(tabInfo) }); if (j !== stateJson) { stateJson = j; localStorage.setItem(TABS, j); } } catch {}
+  }
+  function onHide() { if (document.visibilityState === 'hidden' || document.visibilityState === undefined) { for (const t of tabs) { try { writeDraft(t); } catch {} } saveState(); } }
+  async function doRestore(st, rest, drafts) {
+    const made = [];
+    for (const e of rest) {
+      const d = drafts[e.dk]; if (!d) continue;
+      let name = e.name; while (tabs.some(x => x.name === name)) name = name.replace(/(\.[^.]*)?$/, m => ' (recovered)' + m);
+      const f = new File([], name, { type: 'text/plain', lastModified: 0 }); f.hmpNewDoc = true;
+      const t = await openTab(f, { untitled: true, recovered: true }); if (!t?.de?.nav) continue;
+      try { await t.de.nav.restore(d.d); if (d.o) t.de.nav.setSaveOptions({ encoding: d.o.encoding, bom: d.o.bom, ...(d.o.eolSet ? { eol: d.o.eol } : {}) }); } catch {}
+      if (draftKeyT(t) !== e.dk) draftDrop(e.dk); // the text now lives in this tab (and its own draft), not in the old file's slot
+      t.draftSig = ''; writeDraft(t); made.push([t, e]);
+    }
+    if (!made.length) return 0;
+    const target = (made.find(([, e]) => e.i === st.a) || made[made.length - 1])[0];
+    await activate(target, { focus: false });
+    for (const [t, e] of made) t.view = e.v ? { ...e.v } : null;
+    await activate(target); renderTabs(true);
+    warn('Brought back ' + made.length + (made.length === 1 ? ' tab' : ' tabs') + ' with your unsaved text. The original ' + (made.length === 1 ? 'file is' : 'files are') + ' not reattached (the browser does not allow that): Save asks where to put each one.');
+    return made.length;
+  }
+  function planRestore() { // once per page load: ask, never decide for the user
+    if (offeredThisLoad) return; offeredThisLoad = true;
+    let st = null; try { st = JSON.parse(localStorage.getItem(TABS) || 'null'); } catch {}
+    if (!st || !Array.isArray(st.tabs)) return;
+    const drafts = draftsAll(), same = e => !e.un && e.name === file.name && e.size === file.size && e.mt === file.lastModified, rest = [], other = []; let clean = 0;
+    st.tabs.forEach((e, i) => {
+      if (!e || typeof e.name !== 'string' || same(e)) return; e.i = i; const d = drafts[e.dk];
+      if (d && Array.isArray(d.d) && d.d.length) (e.n <= 1 && d.d.every(x => x[0] === 0) ? rest : other).push(e); else clean++;
+    });
+    if (!rest.length && !other.length) return;
+    hold = true; let chose = false, res; gate = new Promise(r => { res = r; });
+    const release = () => { hold = false; res(); gate = null; };
+    const names = l => l.map(e => e.name).join(', ');
+    const text = (rest.length ? 'Last time you also had ' + names(rest) + ' open with unsaved text. Bring ' + (rest.length === 1 ? 'it' : 'them') + ' back?' : '')
+      + (other.length ? (rest.length ? ' ' : '') + names(other) + (other.length === 1 ? ' is a large file with unsaved changes: open it again (File > Open) and you can get them back.' : ' are large files with unsaved changes: open them again (File > Open) and you can get them back.') : '')
+      + (clean ? ' (' + clean + ' unchanged ' + (clean === 1 ? 'tab was' : 'tabs were') + ' not kept: open ' + (clean === 1 ? 'it' : 'them') + ' again from File > Open.)' : '');
+    warn(text, rest.length ? [['Bring back ' + (rest.length === 1 ? 'the tab' : rest.length + ' tabs'), async () => { chose = true; try { await doRestore(st, rest, drafts); } catch (e) { console.warn('[HMP] Tab restore failed', e); } release(); }], ['Start fresh', () => { chose = true; try { localStorage.removeItem(TABS); } catch {} release(); }]] : [], () => { if (!chose) release(); });
+    if (!rest.length) { chose = true; release(); } // nothing to bring back: just a hint, the file's own draft offer may follow
+  }
+  const afterGate = f => (gate ? gate.then(f) : f());
   async function offerDraft(t) {
     const de = deOf(t), d = t.untitled ? null : draftLoad(t.file); if (!de || !d || !Array.isArray(d.d) || de.dirty()) return;
     warn('You have unsaved changes from your last visit to ' + (tabs.length > 1 ? t.name + '.' : 'this file.'), [['Restore them', async () => { try { await de.nav.restore(d.d); if (d.o) de.nav.setSaveOptions({ encoding: d.o.encoding, bom: d.o.bom, ...(d.o.eolSet ? { eol: d.o.eol } : {}) }); } catch {} refresh(true); }], ['Discard them', () => draftSave(t, null)]]);
@@ -584,13 +642,13 @@ export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile
   stage.insertBefore(menubar, c); menubar.before(tabbar); stage.insertBefore(notice, c); stage.classList.add('hnp-on'); c.after(statusbar); stage.append(fPanel, gPanel, ftPanel, rePanel, askPanel, openInput);
   title.textContent = file.name; renderTabs(true); applyChrome(); loadKeys();
   saveAsBtn?.addEventListener('click', saveAsCapture, true);
-  timer = setInterval(() => refresh(false), 250);
+  timer = setInterval(() => { refresh(false); if (++tick % 6 === 0) saveState(); }, 250);
   const api = {
     tabs, activate, openTab, closeTab, openKeys, openReopen, stepTab, openFiles, saveTab, get active() { return active; },
     openFind: () => openFind(false), preferFind: () => active.file.size <= AUTO_BEGIN || !!getEdit()?.open, openReplace: () => openFind(true), openGoto, openFont, find, findNext, newDoc, saveNow, zoom, settings: S, refresh,
     destroy() {
-      for (const t of tabs) { clearTimeout(t.timer); if (t !== active) { try { writeDraft(t); } catch {} } } // a tab you did not look at last is not lost either
-      dead = true; clearInterval(timer); clearTimeout(noticeTimer); obs.disconnect(); window.removeEventListener('beforeunload', onUnload); saveAsBtn?.removeEventListener('click', saveAsCapture, true);
+      for (const t of tabs) { clearTimeout(t.timer); if (t !== active) { try { writeDraft(t); } catch {} } } if (!stateOff) { try { saveState(); } catch {} } // a tab you did not look at last is not lost either
+      dead = true; clearInterval(timer); clearTimeout(noticeTimer); obs.disconnect(); window.removeEventListener('beforeunload', onUnload); window.removeEventListener('pagehide', onHide); document.removeEventListener('visibilitychange', onHide); saveAsBtn?.removeEventListener('click', saveAsCapture, true);
       for (const t of tabs) if (!t.primary) { try { t.de?.destroy(); } catch {} t.host?.remove(); }
       c.style.display = ''; if (session.docEdit && tabs.some(t => !t.primary && t.de === session.docEdit)) session.docEdit = null; document.removeEventListener('keydown', onKey, true); document.removeEventListener('pointerdown', onDoc, true);
       c.removeEventListener('wheel', onWheel, true); saveAsBtn?.removeEventListener('click', onSaveAsClick); document.getElementById('hnp-saveas-rows')?.remove();
@@ -599,8 +657,9 @@ export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile
   };
   session.notepad = api;
   session.controller?.signal.addEventListener('abort', () => api.destroy(), { once: true });
+  planRestore();
   // A plain text file of moderate size opens straight into the typing surface (like Notepad); code and huge files start editing on the first click.
-  if (autoBegin && file.size <= AUTO_BEGIN) editor().then(async de => { if (de?.nav && live()) { primary.de = de; await de.nav.show(0); for (const ta of c.querySelectorAll('textarea.hde-text')) { applyView(ta); try { ta.setSelectionRange(0, 0); ta.scrollTop = 0; } catch {} } offerDraft(primary); refresh(true); } }).catch(() => {});
-  else begin && getEdit() && offerDraft(primary);
+  if (autoBegin && file.size <= AUTO_BEGIN) editor().then(async de => { if (de?.nav && live()) { primary.de = de; await de.nav.show(0); for (const ta of c.querySelectorAll('textarea.hde-text')) { applyView(ta); try { ta.setSelectionRange(0, 0); ta.scrollTop = 0; } catch {} } afterGate(() => offerDraft(primary)); refresh(true); } }).catch(() => {});
+  else begin && getEdit() && afterGate(() => offerDraft(primary));
   return api;
 }

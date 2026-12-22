@@ -341,6 +341,7 @@ async function textEditor(ctx) {
     get cur() { return cur; }, get textarea() { return ta && !ta.hidden && ta.isConnected && !ta.readOnly ? ta : null; },
     sync() { commit(); store.flush(); }, // make the text on screen count as an edit before reading other sections
     read: async k => sectionRead(k),
+    joined: k => { const e = store.edits.get(k); return !!e && !e.endsNl && k < n - 1; }, // closing line break consumed by a cross-border replace: glued to the next section
     show: async k => { await show(k); return ta; }, caretTo,
     // Replace the text of several sections as ONE undo step. Returns false when too many sections would be edited.
     async writeMany(items) {

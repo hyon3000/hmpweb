@@ -7,7 +7,7 @@ from selenium.webdriver.firefox.service import Service
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.common.action_chains import ActionChains
-ROOT = os.path.dirname(os.path.abspath(__file__)); PORT = 18927
+ROOT = os.path.dirname(os.path.abspath(__file__)); PORT = int(os.environ.get('PORT', 18927))
 OUT = sys.argv[1] if len(sys.argv) > 1 else None
 if OUT: os.makedirs(OUT, exist_ok=True)
 tmp = tempfile.mkdtemp(prefix='np'); txt = os.path.join(tmp, 'notes.txt')
@@ -216,6 +216,60 @@ try:
     print(res); check(res[0].endswith('JOINED tail\r\nline 402 xxxx'[:len(res[0])-20]) or 'JOINED tail' in res[0], 'Replace across the border joins the two lines in the saved file: %r' % res[0])
     check(res[1] is False and res[2] is False, 'the old text is gone from the saved file')
     shot('16-cross-replaced')
+    # ---- a second cross-border regex search at the SAME joined spot (the join must not still count as a line break) ----
+    def find_msg(q_text):
+        chord(Keys.CONTROL, 'f'); time.sleep(0.3); qq = d.find_element(By.ID, 'hnp-find-q'); qq.clear(); qq.send_keys(q_text); qq.send_keys(Keys.ENTER); time.sleep(1.5)
+        return js("return document.querySelector('#hnp-find .hnp-msg').textContent")
+    m = find_msg('JOINED\\n tail')
+    check('Cannot find' in m, 'after the join, a pattern that needs a line break there finds nothing: %s' % m)
+    m = find_msg('JOINED\\s+tail'); s0 = sel()
+    check('continues into the next part' in m and val()[s0[0]:].startswith('JOINED'), 'second cross-border regex find at the joined spot matches (no stale line break): %s %s' % (m, s0))
+    chord(Keys.CONTROL, 'h'); time.sleep(0.3); r = d.find_element(By.ID, 'hnp-find-r'); r.clear(); r.send_keys('DONE')
+    d.find_element(By.ID, 'hnp-replace').click(); time.sleep(2.0)
+    res = d.execute_async_script("""const cb=arguments[arguments.length-1];const de=hmpVisualSessionNow().docEdit;const parts=[];de.exportTo({format:'same',onChunk:u=>parts.push(u)}).then(async()=>{const t=await new Blob(parts).text();const i=t.indexOf('DONE');cb([t.slice(Math.max(0,i-12),i+22),t.includes('JOINED'),t.includes('DONEl')])})""")
+    print(res); check(res[0].startswith('xxxxxxxx') or 'xx\r\nDONE\r\nline 402' in res[0], 'second Replace at the joined spot is exact: %r' % res[0])
+    check(res[1] is False and res[2] is False, 'no leftover text from the stale-border off-by-one')
+    shot('17-cross-second')
+    js("document.getElementById('hnp-find').hidden=true")
+    # plain-text search is unaffected by the glued border
+    chord(Keys.CONTROL, 'f'); time.sleep(0.3)
+    if js("return document.getElementById('hnp-re').checked"): js("document.getElementById('hnp-re').click()")
+    qq = d.find_element(By.ID, 'hnp-find-q'); qq.clear(); qq.send_keys('line 402'); qq.send_keys(Keys.ENTER); time.sleep(1.5)
+    check(js(VIS + "return t.value.slice(t.selectionStart,t.selectionEnd)") == 'line 402', 'plain-text Find still works across the changed border')
+    js("document.getElementById('hnp-find').hidden=true")
+
+    # ---- the set of open tabs comes back after a reload ----
+    def reload():
+        js("window.addEventListener('beforeunload',e=>e.stopImmediatePropagation(),true)")  # the "unsaved changes" prompt would block the test driver
+        d.get('http://127.0.0.1:%d/index_dev.html' % PORT); time.sleep(3)
+    reload(); js("localStorage.removeItem('hmp.notepad.tabs.v1');localStorage.removeItem('hmp.notepad.drafts.v1')"); reload()
+    r1, r2, oth = [os.path.join(tmp, n) for n in ('r1.txt', 'r2.txt', 'other.txt')]
+    open(r1, 'w').write('r1 first\nr1 second\nr1 third\n'); open(r2, 'w').write('r2 first\nr2 second\nr2 third\n'); open(oth, 'w').write('other file\n')
+    d.find_element(By.ID, 'midi').send_keys(r1); time.sleep(3.5)
+    ta().click(); chord(Keys.CONTROL, Keys.END); key('R1EDIT'); js(VIS + "t.setSelectionRange(3,5)")
+    d.find_element(By.ID, 'hnp-open-input').send_keys(r2); time.sleep(2.5)
+    ta().click(); chord(Keys.CONTROL, Keys.HOME); key('R2EDIT'); js(VIS + "t.setSelectionRange(10,12)")
+    chord(Keys.CONTROL, 'n'); time.sleep(0.8); ta().click(); key('scratch note'); time.sleep(0.4)
+    tab_click('r2.txt'); js(VIS + "t.setSelectionRange(10,12)"); time.sleep(3.2)
+    check([t[0] for t in tabs()] == ['r1.txt', 'r2.txt', 'Untitled.txt'] and all(t[1] for t in tabs()), 'three tabs with unsaved edits before the reload: %s' % tabs())
+    stored = js("return localStorage.getItem('hmp.notepad.tabs.v1')"); check(stored is not None and 'r1 first' not in stored and 'R1EDIT' not in stored and len(stored) < 2000, 'the stored tab list is light (identity and view state only, no text): %d bytes' % len(stored or ''))
+    reload()
+    d.find_element(By.ID, 'midi').send_keys(oth); time.sleep(3.5)
+    ntc = js("return document.querySelector('.hnp-notice:not([hidden])')?.textContent||''"); print(ntc)
+    check('r1.txt' in ntc and 'r2.txt' in ntc and 'Untitled.txt' in ntc and 'Bring back' in ntc and 'Start fresh' in ntc, 'a friendly "bring back your tabs?" question lists the tabs and offers Start fresh: %s' % ntc[:200]); shot('18-restore-prompt')
+    check([t[0] for t in tabs()] == ['other.txt'], 'nothing is added before the user answers: %s' % tabs())
+    js("[...document.querySelectorAll('.hnp-notice button')].find(b=>b.textContent.startsWith('Bring back')).click()"); time.sleep(4)
+    tb = tabs(); check([t[0] for t in tb] == ['other.txt', 'r1.txt', 'r2.txt', 'Untitled.txt'] and not tb[0][1] and all(t[1] for t in tb[1:]), 'tabs return, recovered ones marked unsaved: %s' % tb)
+    check(tb[2][2], 'the tab that was in front is in front again'); check(val().startswith('R2EDIT'), 'draft text of r2 is back: %r' % val()[:20]); check(sel() == [10, 12], 'its cursor is back: %s' % sel())
+    ntc = js("return document.querySelector('.hnp-notice:not([hidden])')?.textContent||''"); check('not reattached' in ntc, 'the note says the original file is not reattached: %s' % ntc[:120])
+    check(js("return document.querySelectorAll('.hnp-tab .hnp-rec').length") == 3, 'recovered tabs carry a marker')
+    tab_click('r1.txt'); check(val().endswith('R1EDIT') or 'R1EDIT' in val(), 'draft text of r1 is back: %r' % val()[-20:]); check(sel() == [3, 5], 'r1 cursor is back: %s' % sel())
+    tab_click('Untitled.txt'); check(val() == 'scratch note', 'the untitled draft is back: %r' % val()); shot('19-restored')
+    # answering "Start fresh" forgets the tabs: the next visit asks nothing
+    reload(); d.find_element(By.ID, 'midi').send_keys(oth); time.sleep(3.5)
+    ntc = js("return document.querySelector('.hnp-notice:not([hidden])')?.textContent||''"); check('Bring back' in ntc, 'the recovered tabs are offered again on the next visit (not lost)')
+    js("[...document.querySelectorAll('.hnp-notice button')].find(b=>b.textContent==='Start fresh').click()"); time.sleep(2)
+    check([t[0] for t in tabs()] == ['other.txt'] and js("return localStorage.getItem('hmp.notepad.tabs.v1')") in (None,) or 'r1.txt' not in (js("return localStorage.getItem('hmp.notepad.tabs.v1')") or ''), 'Start fresh keeps one tab and forgets the old list')
 finally:
     d.quit(); srv.terminate(); shutil.rmtree(prof, ignore_errors=True); shutil.rmtree(tmp, ignore_errors=True)
 print('FAILED: %d' % len(bad) if bad else 'ALL OK'); sys.exit(1 if bad else 0)

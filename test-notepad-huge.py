@@ -9,7 +9,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.common.action_chains import ActionChains
 MB = int(sys.argv[1]) if len(sys.argv) > 1 else 60; OUT = sys.argv[2] if len(sys.argv) > 2 else None
-ROOT = os.path.dirname(os.path.abspath(__file__)); PORT = 18929
+ROOT = os.path.dirname(os.path.abspath(__file__)); PORT = int(os.environ.get('PORT', 18929))
 tmp = tempfile.mkdtemp(prefix='nph'); path = os.path.join(tmp, 'big.txt'); N = MB * 1024 * 1024 // 40
 with open(path, 'w') as f:
     for i in range(1, N + 1): f.write('line %09d filler filler filler%s\n' % (i, ' NEEDLE' if i == N - 7 else ''))
@@ -81,6 +81,21 @@ try:
     check(n_ta == 2 and big < 100000, 'each tab holds one 400-line window only (%d textareas, largest %d chars)' % (n_ta, big))
     print('RSS MB: one file %d, two files in tabs %d, after 8 tab switches %d; second tab costs %.1f MB for a %d MB file' % (one, two, three, two - one, MB))
     check(two - one < max(150, MB * 0.5) and three - two < 60, 'memory flat: the second tab adds %d MB for a %d MB file, switching adds %d MB' % (two - one, MB, three - two))
+    # ---- reload: the tab list comes back lightly (a huge file keeps only its identity; the unsaved change is offered when the file is opened again) ----
+    time.sleep(3.5)
+    stored = js("return localStorage.getItem('hmp.notepad.tabs.v1')"); check(stored is not None and len(stored) < 3000 and 'FOUND' not in stored, 'the stored tab list of two huge files is light: %d bytes' % len(stored or ''))
+    js("window.addEventListener('beforeunload',e=>e.stopImmediatePropagation(),true)"); d.get('http://127.0.0.1:%d/index_dev.html' % PORT); time.sleep(3)
+    r0 = rss(); d.find_element(By.ID, 'midi').send_keys(path2); time.sleep(6)
+    ntc = js("return document.querySelector('.hnp-notice:not([hidden])')?.textContent||''"); print(ntc)
+    check('big.txt' in ntc and 'large file' in ntc, 'after a reload the huge tab with unsaved changes is named, with how to get the change back: %s' % ntc[:150])
+    r1 = rss(); check(js("return document.querySelectorAll('.hnp-tab').length") == 1 and r1 - r0 < max(150, MB * 0.5), 'nothing big is loaded by the restore step: tabs=1, RSS +%d MB' % (r1 - r0))
+    d.find_element(By.ID, 'hnp-open-input').send_keys(path)
+    for _ in range(120):
+        if js("return (document.querySelector('.hnp-notice:not([hidden])')?.textContent||'').includes('last visit')"): break
+        time.sleep(1)
+    ntc = js("return document.querySelector('.hnp-notice:not([hidden])')?.textContent||''"); check('unsaved changes from your last visit' in ntc, 'opening the big file again offers its unsaved change: %s' % ntc[:100])
+    js("[...document.querySelectorAll('.hnp-notice button')].find(b=>b.textContent.startsWith('Restore')).click()"); time.sleep(3)
+    r2 = rss(); check(r2 - r1 < max(150, MB * 0.5), 'memory stays flat while the big tab comes back: RSS +%d MB' % (r2 - r1))
     peak = rss(); print('RSS MB before/after open:', base, peak, 'slope MB/MB:', round((peak - base) / MB, 2))
     if OUT: os.makedirs(OUT, exist_ok=True); d.save_screenshot(os.path.join(OUT, 'huge-%dmb.png' % MB))
 finally:

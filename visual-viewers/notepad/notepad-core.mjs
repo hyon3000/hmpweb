@@ -48,18 +48,22 @@ export function findInText(text, query, o = {}) {
 export const BORDER = 65536;
 // Only a regular expression can match a line break (a plain query is typed in a one-line box): everything else skips the border work, so ordinary searches cost nothing extra.
 export const canCrossBorder = (query, o = {}) => !!o.regex && /\\[nrsSWDvhRHV0]|\\x0|\\u000|\\u2028|\\p\{|\[\^|\(\?[a-z]*s|[\r\n]/.test(String(query));
-export const crossLength = (secLen, end) => (end > secLen ? end - secLen - 1 : 0);
+export const crossLength = (secLen, end, sep = '\n') => (end > secLen ? end - secLen - sep.length : 0);
+// A section whose closing line break was consumed by an earlier cross-border Replace is GLUED to the next one: there is no line break at that
+// border any more, so the border text is joined with '' instead of '\n' (joined(k) -> true tells which). Otherwise a second search at the
+// same spot would still see a line break there.
+const sepOf = async (joined, k) => (joined && (await joined(k)) ? '' : '\n');
 // Matches of `re` that START inside t (index <= t.length) in the text t + '\n' + head. Returns [{start,end}] (empty matches skipped).
-function* sectionMatches(re, t, head, from = 0) {
-  const all = head == null ? t : t + '\n' + head; re.lastIndex = from; let m;
+function* sectionMatches(re, t, head, from = 0, sep = '\n') {
+  const all = head == null ? t : t + sep + head, last = sep ? t.length : t.length - 1; re.lastIndex = from; let m; // glued: a match starting at t.length starts in the next section
   while ((m = re.exec(all))) {
-    if (m.index > t.length) return;
+    if (m.index > last) return;
     if (!m[0].length) { re.lastIndex = m.index + 1; if (re.lastIndex > all.length) return; continue; }
     yield { start: m.index, end: m.index + m[0].length };
     re.lastIndex = m.index + 1; // overlapping candidates: the caller takes the first or the last one
   }
 }
-export async function findAcross({ count, read: read0, from, query, ...o }) {
+export async function findAcross({ count, read: read0, joined, from, query, ...o }) {
   const keep = new Map(), read = async k => { if (keep.has(k)) return keep.get(k); const t = await read0(k); keep.set(k, t); if (keep.size > 3) keep.delete(keep.keys().next().value); return t; }; // a section is read once, not once as itself and once as its neighbour's border
   const fwd = o.dir !== 'up', k0 = Math.min(count - 1, Math.max(0, from?.k ?? 0)), off = from?.off ?? 0;
   const re = matcherFor(query, o); if (!re) return { error: 'pattern' };
@@ -67,8 +71,8 @@ export async function findAcross({ count, read: read0, from, query, ...o }) {
   const look = async (k, f) => {
     const t = await read(k), at = f(t);
     if (!cross) { const r = findInText(t, query, { ...o, dir: fwd ? 'down' : 'up', from: at, wrap: false }); return r && !r.error ? { start: r.start, end: r.end, cross: false } : null; } // the usual search, one section at a time
-    const head = k + 1 < count ? (await read(k + 1)).slice(0, BORDER) : null; let best = null;
-    for (const r of sectionMatches(re, t, head, fwd ? Math.min(at, t.length) : 0)) {
+    const head = k + 1 < count ? (await read(k + 1)).slice(0, BORDER) : null, sep = head == null ? '\n' : await sepOf(joined, k); let best = null;
+    for (const r of sectionMatches(re, t, head, fwd ? Math.min(at, t.length) : 0, sep)) {
       if (fwd) { if (r.start >= at) return { ...r, cross: r.end > t.length }; continue; }
       if (r.end <= at) best = { ...r, cross: r.end > t.length }; else if (r.start >= at) break;
     }
@@ -84,11 +88,11 @@ export async function findAcross({ count, read: read0, from, query, ...o }) {
 }
 // The text that replaces a cross match [start, end) found by findAcross. secText = section k, nextText = section k + 1.
 // Returns {a, b, c}: new section k = secText.slice(0, start) + a, new section k + 1 = nextText.slice(b) (so section k loses its closing line break), or null.
-export function crossReplacement(secText, nextText, start, end, query, repl, o = {}) {
+export function crossReplacement(secText, nextText, start, end, query, repl, o = {}, sep = '\n') {
   const re = matcherFor(query, o); if (!re || end <= secText.length) return null;
-  const all = secText + '\n' + nextText.slice(0, BORDER); re.lastIndex = start; const m = re.exec(all);
+  const all = secText + sep + nextText.slice(0, BORDER); re.lastIndex = start; const m = re.exec(all);
   if (!m || m.index !== start || m[0].length !== end - start) return null;
-  return { text: piece(String(repl ?? ''), o)(m), nextFrom: crossLength(secText.length, end) };
+  return { text: piece(String(repl ?? ''), o)(m), nextFrom: crossLength(secText.length, end, sep) };
 }
 
 // ---- replace ----------------------------------------------------------------------------------------------------------
@@ -118,15 +122,15 @@ export function replacementFor(text, a, b, query, repl, o = {}) {
 export function countInText(text, query, o = {}) { const re = matcherFor(query, o); if (!re) return 0; let n = 0, m; re.lastIndex = 0; while ((m = re.exec(text))) { if (!m[0].length) { re.lastIndex++; continue; } n++; } return n; }
 // One section for Replace All. skip: characters at its start already used by a match that began in the previous section.
 // Returns {text, count, cross} (cross: null, or how many characters of the NEXT section the last match used; then text has no closing line break).
-export function replaceInSection(t, head, skip, query, repl, o = {}) {
+export function replaceInSection(t, head, skip, query, repl, o = {}, sep = '\n') {
   const re = matcherFor(query, o); if (!re) return { error: 'pattern' };
-  const make = piece(String(repl ?? ''), o), all = head == null ? t : t + '\n' + head;
+  const make = piece(String(repl ?? ''), o), all = head == null ? t : t + sep + head, limit = sep ? t.length : t.length - 1;
   let out = '', last = skip, count = 0, cross = null, m; re.lastIndex = skip;
   while ((m = re.exec(all))) {
-    if (m.index > t.length) break;
+    if (m.index > limit) break;
     if (!m[0].length) { re.lastIndex++; continue; }
     out += all.slice(last, m.index) + make(m); count++;
-    if (m.index + m[0].length > t.length) { cross = crossLength(t.length, m.index + m[0].length); last = t.length; break; }
+    if (m.index + m[0].length > t.length) { cross = crossLength(t.length, m.index + m[0].length, sep); last = t.length; break; }
     last = m.index + m[0].length;
   }
   return { text: out + t.slice(Math.min(last, t.length)), count, cross };
@@ -134,19 +138,20 @@ export function replaceInSection(t, head, skip, query, repl, o = {}) {
 // Replace All over a sectioned document: first count (reads only), then change. maxSections bounds the work kept in memory by the editor.
 // write(k, text, keepBreak): keepBreak false means the section's closing line break was consumed by a match that continues in the next section.
 // Returns {count, sections} (count 0: nothing written) or {tooMany:true, sections}.
-export async function replaceAllAcross({ count, read, write, query, repl, maxSections = Infinity, maxChars = Infinity, ...o }) {
+export async function replaceAllAcross({ count, read, write, joined, query, repl, maxSections = Infinity, maxChars = Infinity, ...o }) {
   const cross = canCrossBorder(query, o), hits = []; let skip = 0, total = 0, chars = 0, cur = null;
   const border = async k => (cross && k + 1 < count ? (await read(k + 1)).slice(0, BORDER) : null);
   for (let k = 0; k < count; k++) { // pass 1: count and remember which sections change (only a match that can cross a border needs the next section too)
     const t = cur ?? await read(k), head = cross && k + 1 < count ? await read(k + 1) : null;
-    const r = replaceInSection(t, head == null ? null : head.slice(0, BORDER), skip, query, repl, o); if (r.error) return { count: 0, sections: 0, error: 'pattern' };
+    const r = replaceInSection(t, head == null ? null : head.slice(0, BORDER), skip, query, repl, o, head == null ? '\n' : await sepOf(joined, k)); if (r.error) return { count: 0, sections: 0, error: 'pattern' };
     if (r.count || skip) { hits.push([k, skip]); total += r.count; chars += r.text.length; if (hits.length > maxSections || chars > maxChars) return { tooMany: true, sections: hits.length, count: total }; }
     skip = r.cross ?? 0; cur = head;
   }
   if (!total) return { count: 0, sections: 0 };
   for (const [k, sk] of hits) { // pass 2: only those sections
-    const r = replaceInSection(await read(k), await border(k), sk, query, repl, o);
-    await write(k, r.text, r.cross == null);
+    const bd = await border(k), sep = bd == null ? '\n' : await sepOf(joined, k), glued = !!joined && await joined(k);
+    const r = replaceInSection(await read(k), bd, sk, query, repl, o, sep);
+    await write(k, r.text, r.cross == null && !glued); // a glued section stays glued
   }
   return { count: total, sections: hits.length };
 }
