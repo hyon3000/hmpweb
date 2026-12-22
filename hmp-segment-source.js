@@ -100,7 +100,7 @@ async function startPool(mk,file,mainCore){
  }
  throw lastErr||Error('No decoder could open this file');
 }
-async function open(file,{rate=48000,channels=2,bits=32,workerURL=new URL('./hmp-ffmpeg-worker.js?v=222',g.location.href).href,pcmWorkerURL='./hmp-pcm-worker.js',coreURL=new URL('./ffmpeg/ffmpeg-core.js',g.location.href).href,core,pcmWorkers,ffmpegWorkers=2,readAhead=true,audioStreamIndex,gapPolicy='strict',sourceKind='auto',mp3Index=true}={}){
+async function open(file,{rate=48000,channels=2,bits=32,workerURL=new URL('./hmp-ffmpeg-worker.js?v=233',g.location.href).href,pcmWorkerURL='./hmp-pcm-worker.js',coreURL=new URL('./ffmpeg/ffmpeg-core.js',g.location.href).href,core,pcmWorkers,ffmpegWorkers=2,readAhead=true,audioStreamIndex,gapPolicy='strict',sourceKind='auto',mp3Index=true}={}){
  if(!core&&typeof g.hmpBundledCodecCore==='function')core=await g.hmpBundledCodecCore();// hosted pages: ffmpeg-core.wasm lives in hmpweb_storage, not next to the page
  const hw=g.navigator?.hardwareConcurrency||2,mem=g.navigator?.deviceMemory||4;
  const pcmN=limit(pcmWorkers??Math.min(hw>2?hw-1:hw,mem<=2?2:4),8);
@@ -162,7 +162,7 @@ async function open(file,{rate=48000,channels=2,bits=32,workerURL=new URL('./hmp
     return sl?pool.call('decode',{start,count,rate,channels,bits,slice:sl},opts).catch(e=>{if(e?.name==='AbortError'||opts.signal?.aborted)throw e;ix.good=false;return plain();}):plain();},stats:()=>pool.stats(),close:()=>{ix?.close();pool.close();}};
  }catch(e){pool?.close();throw e;}
 }
-async function openVideo(file,{workerURL=new URL('./hmp-ffmpeg-worker.js?v=222',g.location.href).href,coreURL=new URL('./ffmpeg/ffmpeg-core.js',g.location.href).href,core,videoWorkers=2}={}){
+async function openVideo(file,{workerURL=new URL('./hmp-ffmpeg-worker.js?v=233',g.location.href).href,coreURL=new URL('./ffmpeg/ffmpeg-core.js',g.location.href).href,core,videoWorkers=2}={}){
  if(!core&&typeof g.hmpBundledCodecCore==='function')core=await g.hmpBundledCodecCore();// hosted pages: ffmpeg-core.wasm lives in hmpweb_storage
  let pool;try{let info;({pool,info}=await startPool(c=>new Pool(workerURL,{file,coreURL:c?undefined:coreURL,core:c||core},limit(videoWorkers,Math.min(g.navigator?.hardwareConcurrency||2,(g.navigator?.deviceMemory||4)<=2?1:2)),FFMPEG_WORKER_CALL_LIMIT),file,core));if(!info.video)throw Error('No video stream');return {...info,parallelism:pool.size,decode:(at,seconds,width,height,fps,opts={})=>pool.call('video',{at,seconds,width,height,fps,frameCount:opts.frameCount},opts),stats:()=>pool.stats(),close:()=>pool.close()};}catch(e){pool?.close();throw e;}
 }

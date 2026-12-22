@@ -156,7 +156,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 <script src="./visual-viewers/fcstd-viewer.js?v=222"></script>
 <script src="./hmp-playback-graph.js"></script><script src="./hmp-video-fx.js"></script>
 <script src="./visual-viewers/kicad-viewer.js?v=223"></script>
-<script src="./hmp-segment-source.js?v=222"></script>
+<script src="./hmp-segment-source.js?v=233"></script>
 <script src="./hmp-v120-stretch.js"></script><script src="./hmp-video-color.js"></script>
 <script src="./hmp-window-engine.js?v=221"></script>
 <script src="./hmp-window-analysis.js"></script>
@@ -164,7 +164,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 <script src="./hmp-seg-chords.js"></script>
 <script src="./hmp-window-ai.js"></script>
 <script src="./hmp-window-effects.js"></script>
-<script src="./hmp-video-sync-dev2.js?v=222"></script>
+<script src="./hmp-video-sync-dev2.js?v=233"></script>
 <script src="./hmp-viewport-raster.js?v=222"></script>
 <script src="./hmp-v120-bridge.js"></script>
 <script>if(globalThis.isSecureContext&&'serviceWorker' in navigator)globalThis.hmpSegSw=navigator.serviceWorker.register('hmp-coi-sw.js',{scope:'./hmp-'}).then(r=>{const w=r.active||r.waiting||r.installing;return !w||w.state==='activated'?r:new Promise(res=>{w.addEventListener('statechange',()=>{if(w.state==='activated')res(r)});setTimeout(()=>res(r),5000)})}).catch(()=>null);</script>
@@ -1647,7 +1647,7 @@ async function decodeFallbackCore(file,video,signal,quiet,extra){
     if(file.size>512*1024*1024)throw Error('Codec fallback is limited to 512 MiB because the browser decoder stores files in memory.');
     signal?.throwIfAborted();
     const core=await (extra?hmpBundledExtraCore(signal):hmpBundledCodecCore(signal));
-    const worker=new Worker(new URL('hmp-ffmpeg-worker.js?v=222',location.href));
+    const worker=new Worker(new URL('hmp-ffmpeg-worker.js?v=233',location.href));
     const bar=quiet?{}:$('load-progress');if(!quiet){bar.hidden=false;bar.value=0;}
     try{return await new Promise((resolve,reject)=>{
         const abort=()=>reject(new DOMException('Cancelled','AbortError'));

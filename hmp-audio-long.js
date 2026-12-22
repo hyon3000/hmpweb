@@ -239,7 +239,7 @@
       decodeCancel = () => { cur?.rej(new Error('Cancelled')); kill(); void call({ type: 'streamAbort' }).catch(() => { }); };
       try {
         let core; try { core = await globalThis.hmpBundledCodecCore?.(); } catch (e) { if (e && e.name === 'AbortError') throw e; throw new Error('CODEC_LOAD'); }
-        say('Loading the sound decoder…'); ff = new Worker('hmp-ffmpeg-worker.js?v=222');
+        say('Loading the sound decoder…'); ff = new Worker('hmp-ffmpeg-worker.js?v=233');
         const info = await fcall({ op: 'open', file, core }); if (!info.audio) throw new Error('NO_AUDIO');
         const rate = Math.round(info.rate) || 48000, nch = Math.max(1, Math.min(2, info.channels || 2)), expect = Math.ceil(info.duration * rate), fmt = expect * nch * 4 > 2.2e9 ? 'i16' : 'f32';
         let direct = false;
@@ -323,7 +323,7 @@
   async function cleanOut() { for (const o of outFiles.splice(0)) await o.dir.removeEntry(o.name).catch(() => { }); }
   async function encodeFile(wav, spec, q, onP, wantRam) {
     let core; try { core = await globalThis.hmpBundledCodecCore?.(); } catch (e) { throw new Error('CODEC_LOAD'); }
-    const ff = new Worker('hmp-ffmpeg-worker.js?v=222'); let rejEnc = null; encCancel = () => { try { ff.terminate(); } catch { } rejEnc?.(new Error('Cancelled')); }; const id = ++rid;
+    const ff = new Worker('hmp-ffmpeg-worker.js?v=233'); let rejEnc = null; encCancel = () => { try { ff.terminate(); } catch { } rejEnc?.(new Error('Cancelled')); }; const id = ++rid;
     try {
       let fh = wantRam ? null : await opfsOut(), parts = null, mc = null, done = null;
       if (!fh) { mc = new MessageChannel(); parts = { buf: new Uint8Array(1 << 20), size: 0 }; mc.port1.onmessage = e => { const d = e.data; if (!d.data) return; const u = new Uint8Array(d.data), end = d.at + u.length; if (end > parts.buf.length) { const nb = new Uint8Array(Math.max(end, parts.buf.length * 2)); nb.set(parts.buf.subarray(0, parts.size)); parts.buf = nb; } parts.buf.set(u, d.at); parts.size = Math.max(parts.size, end); }; }

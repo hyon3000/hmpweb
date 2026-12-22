@@ -2,7 +2,7 @@
 (function(g){'use strict';
 const MAX_BLOCK=32*1048576;
 function geometry(meta){
- const width=Number(meta?.width),height=Number(meta?.height),parts=String(meta?.avg_frame_rate||'').split('/').map(Number),fps=parts[0]/(parts[1]??1);
+ const width=Number(meta?.width),height=Number(meta?.height),rate=r=>{const q=String(r||'').split('/').map(Number);return q[0]/(q[1]??1);},fps=[meta?.avg_frame_rate,meta?.r_frame_rate].map(rate).find(x=>Number.isFinite(x)&&x>0)??NaN;// avg_frame_rate is 0/0 for IVF and some raw streams: use the container's base rate then
  if(!Number.isInteger(width)||width<2||!Number.isInteger(height)||height<2||!Number.isFinite(fps)||fps<=0||fps>1000)throw Error('Unknown or unsupported source video geometry');
  const bytes=width*height*4;if(!Number.isSafeInteger(bytes)||bytes>MAX_BLOCK)throw Error('A source-resolution frame exceeds the 32 MiB decode budget');
  return {width,height,fps,framesPerBlock:Math.max(1,Math.min(Math.max(1,Math.floor(fps)),Math.floor(MAX_BLOCK/bytes)))};

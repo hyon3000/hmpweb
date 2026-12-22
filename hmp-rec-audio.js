@@ -582,7 +582,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
   async function encodeMp3File(file, outputHandle, sink) {
     const core = await ffmpegCoreBlobs();
     return new Promise((resolve, reject) => {
-      const workerUrl = new URL('hmp-ffmpeg-worker.js?v=222', document.baseURI);
+      const workerUrl = new URL('hmp-ffmpeg-worker.js?v=233', document.baseURI);
       const worker = new Worker(workerUrl);
       let settled = false;
       const finish = (err, value) => {
