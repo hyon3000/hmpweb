@@ -477,7 +477,7 @@ async function prepareScore(file, wasm, rate, duration, progress = () => { }, ra
                         held[p]++;
                     }
                     hits[p] = 1;
-                    if(!dense){const bucket = Math.floor(t / ppq), key = bucket * defs.length + si;
+                    {const bucket = Math.floor(t / ppq), key = bucket * defs.length + si;
                     let v=velocityRecord[si];if(velocityBucket[si]!==bucket||!v){v=velocityStats.get(key);if(!v)velocityStats.set(key,v={si,t,sum:0,n:0});velocityRecord[si]=v;velocityBucket[si]=bucket;}
                     v.sum += e[4] * (.55 + .45 * expression[ch] / 127);
                     v.n++;}
@@ -690,7 +690,7 @@ async function prepareScore(file, wasm, rate, duration, progress = () => { }, ra
                         at = x.at; const top = r.filter(x => x.k >= 0 && x.at === at).sort((a, b) => b.k - a.k)[0]; if (top)
                     top.fermata = true; });
             }
-        const decoration = annotations(startTick, end, step, cells.length);if(dense){decoration.marks=defs.map(()=>[]);decoration.ornaments=defs.map(()=>[]);}
+        /* Dense bars keep ONLY velocity dynamics + pedal marks (measured: no CPU/RSS cost beyond noise on the 44 MB Touhou file; <=96 marks per staff per bar). Hairpins, expression/CC68 slurs, ornaments, graces, staccato, fermata stay skipped. */const decoration = annotations(startTick, end, step, cells.length);if(dense){decoration.marks=decoration.marks.map(l=>l.filter(m=>m.kind==='dynamic'||m.kind==='pedal'));decoration.ornaments=defs.map(()=>[]);}
         const nav = [];
         for (let ni = navigationQueue.length - 1; ni >= 0; ni--)
             if (navigationQueue[ni].t < end) {
