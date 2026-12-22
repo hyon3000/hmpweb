@@ -11,3 +11,4 @@
 /build-pcm-wasm.py
 /hmp-pcm-kernel.c
 /hmp-document-notes/
+node_modules/

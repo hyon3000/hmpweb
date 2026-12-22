@@ -1,0 +1,7 @@
+{
+  "name": "hmp-ci-smoke",
+  "private": true,
+  "description": "CI-only helpers. Not part of the web app (the app has no build step).",
+  "type": "module",
+  "dependencies": { "playwright": "1.49.1" }
+}

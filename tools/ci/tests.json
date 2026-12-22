@@ -1,0 +1,404 @@
+{
+ "_doc": "Every test file of the repository must be listed here (tools/ci/run-tests.mjs fails on a test that is missing). kind: node = plain node, no browser (job node); selenium = python3 + selenium + headless Firefox (job browsers). skip = not run in CI, with the reason; there are no silent skips. args: {fx} is replaced by a folder of generated fixtures (tools/ci/make-fixtures.mjs).",
+ "tests": [
+  {
+   "file": "test-audio-curves-all.cjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-audio-curves.cjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-dense-stems.cjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-editor-subs.cjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-editor-timeline.cjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-eq-points.cjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-extension-count.cjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-mcp.cjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-midi-parsers.cjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-midi-seek-index.cjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-module-query.cjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-password-docs.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-playback-graph-ui.cjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-transcription-quantize.cjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-video-sync-frame.cjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-wav-header.cjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/archive/tests/archive.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/cad-assets/tests/cad-abort.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/cad-assets/tests/cad-parse-fast.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/cad-assets/tests/dxf-solid.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/cad-assets/tests/obj-random-index.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/cad-assets/tests/webp-anim-close.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/code/tests/asm-index.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/code/tests/csv-rows.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/code/tests/encoding.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/code/tests/lexer.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/code/tests/local-text.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/code/tests/md.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/code/tests/sheet-date1904.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/ebook/tests/ebook-core.test.mjs",
+   "kind": "node",
+   "skip": "needs a fixtures folder argument made by visual-viewers/ebook/tests/make_fixtures.py; test-ebook.py (selenium job) generates the fixtures and runs it"
+  },
+  {
+   "file": "visual-viewers/exe/tests/exe-macho-fstarts.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/exe/tests/exe-parse-safety.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/kicad/tests/gerber-pcb-sr.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/kicad/tests/kicad-parse.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/kicad/tests/kicad-progress.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/notepad/tests/notepad-core.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/notepad/tests/text-export.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/ocr/tests/engine-stop.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/ocr/tests/postprocess.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/odg/tests/odg-paint-text.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/odg/tests/odg-percent-font.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/odg/tests/odg-print-render.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/password/tests/pdf-encrypt.test.mjs",
+   "kind": "node",
+   "args": [
+    "{fx}/smoke.pdf"
+   ]
+  },
+  {
+   "file": "visual-viewers/password/tests/ppt-password.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/rebuild/pdf/tests/fmt-pdf.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/rebuild/tests/charfmt.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/rebuild/tests/fmt-rebuild.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/rebuild/tests/fmt-xml.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/rebuild/tests/rebuild-doc-ppt.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/rebuild/tests/shared-helpers.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/accidentals.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/chords.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/controls.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/dynamics.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/edit-tools.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/editor.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/engrave-measure-props.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/engrave.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/export-audio.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/export-pages.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/grace.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/import-hook.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/midi.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/model.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/objects-menu.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/ornaments.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/playback-ext.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/seconds.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/sheet-export.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/spacing.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/staves.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/store.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/stream.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/tpq.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-audio-editor-ui.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-crc-shared.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-diff-viewer.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-doc-find.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-ebook.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-editor-focus.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-editor-trim.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-editor-ui.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-format-bar-formats.py",
+   "kind": "selenium",
+   "skip": "needs LibreOffice (soffice) to render the saved files; not installed on the CI runner"
+  },
+  {
+   "file": "test-format-bar.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-notepad-huge.py",
+   "kind": "selenium",
+   "skip": "creates a 60 MB file and checks memory; too heavy for a shared runner, run locally before releases"
+  },
+  {
+   "file": "test-notepad.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-ocr.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-password-archives.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-password-docs.py",
+   "kind": "selenium",
+   "skip": "needs LibreOffice with python UNO to make xls/doc/odt fixtures (the node test-password-docs.mjs covers the crypto without them)"
+  },
+  {
+   "file": "test-password-ppt.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-pdf-encrypt-xcheck.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-pdf-save-password.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-playlist-autoadvance.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-prod-compat.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-score-editor-ui.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-script-files.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-shared-modules.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-slideshow.py",
+   "kind": "selenium"
+  }
+ ]
+}

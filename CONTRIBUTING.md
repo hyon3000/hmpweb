@@ -136,3 +136,6 @@ merged). A name added without a contribution will be removed.
 
 ## Native apps
 The portable Windows/Linux apps are one C file in `native_glue/` (see its README); prebuilt files are in `bin/`. They open the hosted site or a local folder and need no rebuild when the web changes. `make help` lists the build targets; outputs go to `native_glue/build/` (ignored).
+
+## Continuous integration
+`.github/workflows/ci.yml` runs on every push and pull request to `main`: **node** (every test that needs no browser), **browsers** (the selenium tests in headless Firefox), **browsers-playwright** (`tools/ci/smoke.mjs`: opens WAV, MIDI, PDF, DOCX and TXT and the media / audio / score editors in Chromium, Firefox and WebKit, and fails on page or console errors), **windows** (`bin/HMP-windows-x64.exe`: version, local server, COOP/COEP, file-type chooser token) and **linux-bin** (same for `bin/hmp-web-linux-x64`). `tools/ci/tests.json` lists every test file with how it runs; a new `test-*.cjs|mjs|py` or `*.test.mjs` must be added there (the job fails otherwise), and a test that cannot run in CI gets a `skip` with the reason. Locally: `node tools/ci/run-tests.mjs check|node|selenium`. The CI helpers need no change to the web app, which stays build-free.
