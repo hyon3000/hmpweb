@@ -201,7 +201,12 @@
    "file": "visual-viewers/password/tests/des-fast.test.mjs",
    "kind": "node"
   },
- {
+  {
+   "file": "visual-viewers/password/tests/hwp-pw-save-hwpx.test.mjs",
+   "kind": "node",
+   "skip": "the cases need the user's private Hancom Office sample ~/Downloads/123.hwp, which is not in the repository; the test prints SKIP when it is missing"
+  },
+  {
    "file": "visual-viewers/password/tests/hwp-pw-open.test.mjs",
    "kind": "node",
    "skip": "the 123.hwp cases need the user's private Hancom Office sample in ~/Downloads, which is not in the repository (the DES and key-derivation cases run anywhere; the sample cases print SKIP when the file is missing)"

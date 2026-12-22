@@ -3,7 +3,7 @@
 // Detects protection by looking at the container only, asks with the shared dialog (password-prompt.mjs), checks the password with the
 // format's own verifier, rebuilds the file as an ordinary one (original untouched) and hands it to the normal viewer.
 import { askPassword } from '../password-prompt.mjs?v=5019913a';
-import { remember, rememberDist } from './unlocked.mjs';
+import { remember, rememberDist, rememberPwSource } from './unlocked.mjs';
 export const GATED = new Set('docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm doc dot xls xlt ppt pps pot odt ott ods ots odp otp hwp hwpx cbz zip rar 7z cbr cb7'.split(' '));
 const OOX = new Set('docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm'.split(' ')), LEG = new Set(['doc', 'dot', 'xls', 'xlt']), PPT = new Set(['ppt', 'pps', 'pot']), ODFX = new Set('odt ott ods ots odp otp hwpx'.split(' '));
 export const SIZE_LIMIT = 1 << 30;
@@ -69,7 +69,7 @@ export async function openWithPassword(mount, file, container, opts, ext) {
       if (blob) break; wrong = true;
     }
     const plain = new File([blob], file.name, { type: file.type, lastModified: file.lastModified });
-    container.dataset.hmpDecrypted = '1'; remember(file, plain);
+    container.dataset.hmpDecrypted = '1'; remember(file, plain); if (d.kind === 'hwppw') { container.dataset.hmpDecryptedFrom = 'hwp'; rememberPwSource(file); } // lets the Save As password box offer "save as HWPX with a password" (save-password.mjs)
     cleanup = await mount(plain, container, opts);
     note(container, 'Decrypted view — the original file is unchanged.').style.cssText += ';position:absolute;right:8px;bottom:8px;padding:4px 8px;font-size:12px;background:rgba(0,0,0,.75);color:#fff;border-radius:4px;pointer-events:none;z-index:2';
   };

@@ -54,6 +54,53 @@ try:
         time.sleep(3)
         check('123.hwp: right password shows 123', has('123')); check('123.hwp: decrypted hint', has('Decrypted view'))
         time.sleep(2); d.save_screenshot(str(shot / 'hwp-password-123hwp.png'))
+    # ---- Save As an encrypted HWPX / old-format password HWP from the unlocked password .hwp ----
+    def reopen(blobname, fname, pw, want):
+        js("const dt=new DataTransfer();dt.items.add(new File([window.%s],'%s'));const i=document.getElementById('midi');i.files=dt.files;i.dispatchEvent(new Event('change',{bubbles:true}))" % (blobname, fname)); time.sleep(5)
+        r = dlg(); ok1 = bool(r); check(fname + ' reopens through the password prompt', ok1)
+        if r:
+            type_pw('11111'); r = dlg(); check(fname + ': the old password is not accepted', bool(r and "doesn't look right" in r['err']), r and r['err'])
+            type_pw(pw)
+            for _ in range(40):
+                if js("const b=[...document.querySelectorAll('button')].find(b=>(b.textContent==='Quick section view'||b.textContent==='Text fallback'));if(b){b.click();return true}"): break
+                time.sleep(.5)
+            time.sleep(3); d.save_screenshot(str(shot / ('saved-' + fname + '.png')))
+            time.sleep(3); check(fname + ': new password shows the saved text ' + want, has(want))
+    load('123.hwp'); r = dlg()
+    if r:
+        type_pw('11111'); has('Decrypted view'); time.sleep(3)
+        ac = ActionChains(d); ac.w3c_actions.pointer_action.move_to_location(372, 240); ac.w3c_actions.pointer_action.click(); ac.perform(); time.sleep(4)
+        ActionChains(d).send_keys('9').perform(); time.sleep(2)
+        js("document.getElementById('file-save-as').click()"); time.sleep(2)
+        r = js("const f=document.getElementById('save-as-format'),h=document.getElementById('save-as-pw');return {fmt:[...f.options].map(o=>o.value+'='+o.textContent),sel:f.value,label:h.querySelector('label[for=save-as-pw-input]').textContent,val:h.querySelector('#save-as-pw-input').value,hint:h.querySelector('#save-as-pw-hint').textContent,nopw:!h.querySelector('#save-as-nopw-row').hidden}")
+        check('Save As: HWPX (AES-256) and HWP (Hancom password) offered, label for the protected original, nothing prefilled, empty = warning + confirm box', bool(r and r['fmt'][0] == 'hwpx=HWPX (AES-256)' and 'hwp=HWP (Hancom password)' in r['fmt'] and r['sel'] == 'hwpx' and r['label'] == 'Password for the saved HWPX (the original .hwp was password-protected)' and r['val'] == '' and 'no password' in r['hint'] and r['nopw']), str(r))
+        d.save_screenshot(str(shot / 'hwp-save-as-encrypted-hwpx.png'))
+        js("window.__blobs=[];const o=URL.createObjectURL;URL.createObjectURL=b=>{window.__blobs.push(b);return o.call(URL,b)}")
+        btn = lambda: d.find_element(By.XPATH, "//dialog[@id='dlg-save-as']//button[text()='Save']")
+        btn().click(); time.sleep(4)
+        check('Save As: an empty password without the confirm is refused (no file written)', js("return window.__blobs.filter(b=>b.size>100).length") == 0 and 'password' in js("return document.querySelector('#dlg-save-as').innerText").lower())
+        d.find_element(By.ID, 'save-as-pw-input').send_keys('22222'); btn().click(); time.sleep(8)
+        r = d.execute_async_script("""const done=arguments[arguments.length-1];(async()=>{const b=window.__blobs.filter(x=>x.size>100).pop();if(!b)return done(null);window.__saved=b;
+          const m=await import('/visual-viewers/password/odf.mjs?v=1'),c=await m.inspectOdf(b);if(!c)return done({enc:false});
+          done({enc:true,old:!!(await m.unlockOdf(b,c,'11111')),neu:!!(await m.unlockOdf(b,c,'22222'))})})()""")
+        check('saved HWPX is encrypted: the new password opens it, the old one does not', bool(r and r.get('enc') and r['neu'] and not r['old']), str(r))
+        # now the same document as an old-format password HWP (experimental)
+        ac = ActionChains(d); ac.w3c_actions.pointer_action.move_to_location(372, 240); ac.w3c_actions.pointer_action.click(); ac.perform(); time.sleep(3)
+        ActionChains(d).send_keys('8').perform(); time.sleep(2)
+        js("document.getElementById('file-save-as').click()"); time.sleep(2)
+        js("const f=document.getElementById('save-as-format');f.value='hwp';f.dispatchEvent(new Event('change',{bubbles:true}))"); time.sleep(1)
+        r = js("const h=document.getElementById('save-as-pw');return {label:h.querySelector('label[for=save-as-pw-input]').textContent,dist:!h.querySelector('#save-as-dist-box').hidden,nopw:!h.querySelector('#save-as-nopw-row').hidden}")
+        check('Save As HWP: password label (not the distribution box), confirm box', bool(r and 'saved HWP' in r['label'] and not r['dist'] and r['nopw']), str(r))
+        d.find_element(By.ID, 'save-as-pw-input').send_keys('33333')
+        hint = js("return document.querySelector('#save-as-pw-hint').textContent"); check('Save As HWP: experimental note shown', 'Experimental' in hint and 'Hancom Office' in hint, hint)
+        d.save_screenshot(str(shot / 'hwp-save-as-hancom-password.png'))
+        js("window.__blobs=[]"); btn().click(); time.sleep(8)
+        r = d.execute_async_script("""const done=arguments[arguments.length-1];(async()=>{const b=window.__blobs.filter(x=>x.size>100).pop();if(!b)return done(null);window.__savedhwp=b;
+          const m=await import('/visual-viewers/password/hwp-dist.mjs?v=1'),w=await import('/visual-viewers/password/hwp-pw.mjs?v=1'),c=await m.inspectHwpDist(b);
+          done({kind:c&&c.kind,neu:c&&c.kind==='password'?!!(await w.unlockHwpPw(c,'33333')):null,old:c&&c.kind==='password'?!!(await w.unlockHwpPw(c,'11111')):null})})()""")
+        check('saved HWP is a password HWP: new password opens it, the old one does not', bool(r and r['kind'] == 'password' and r['neu'] and not r['old']), str(r))
+        reopen('__savedhwp', 'saved-123.hwp', '33333', '12983')
+        reopen('__saved', 'saved-123.hwpx', '22222', '1293')
     load('123.hwp'); r = dlg()
     if r:
         js("[...document.querySelectorAll('dialog[data-hmp-password] button')].find(b=>b.textContent==='Cancel').click()")

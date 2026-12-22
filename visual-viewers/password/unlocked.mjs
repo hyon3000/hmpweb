@@ -7,4 +7,8 @@ export const recall = file => map.get(file) || null;
 // What an unlocked HWP distribution document was protected with ({copyBlock, printBlock, flags}), for "keep it as a distribution document" when saving.
 const dist = new WeakMap();
 export const rememberDist = (file, info) => { dist.set(file, info); };
+// The password .hwp the open document was unlocked from (File object, only while that document is open): lets a same-password re-save reuse its encrypted streams.
+let pwSource = null;
+export const rememberPwSource = file => { pwSource = file; };
+export const pwSourceFile = () => pwSource;
 export const distOf = file => dist.get(file) || null;
