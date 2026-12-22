@@ -271,6 +271,33 @@ def make_cbz(path, n=200, rtl=False):
         for i in order: z.writestr('comic/page%d.png' % i, comic_page(i, 120 if i == 3 else 80, 80 if i == 3 else 120))
         z.writestr('comic/Thumbs.db', b'junk'); z.writestr('__MACOSX/comic/._page1.png', b'junk')
         z.writestr('ComicInfo.xml', '<?xml version="1.0"?><ComicInfo><Title>The Tester</Title><Series>Test Series</Series><Number>7</Number><Writer>Pat Pen</Writer>' + ('<Manga>YesAndRightToLeft</Manga>' if rtl else '') + '</ComicInfo>')
+def _n7(v):  # 7z variable-length number
+    if v < 0x80: return bytes([v])
+    for k in range(1, 8):
+        if v < 1 << (7 * (k + 1)): return bytes([(0xFF << (8 - k)) & 0xFF | (v >> (8 * k))]) + (v & ((1 << (8 * k)) - 1)).to_bytes(k, 'little')
+    return b'\xff' + v.to_bytes(8, 'little')
+def make_7z(path, files, method='lzma2'):
+    """A real solid 7-Zip archive written by hand (no 7z tool needed): one folder, files = [(name, bytes)], method copy | lzma2 | lzma."""
+    import zlib, lzma, struct
+    raw = b''.join(b for _, b in files)
+    if method == 'copy': packed, cid, props = raw, b'\x00', b''
+    elif method == 'lzma2': packed, cid, props = lzma.compress(raw, lzma.FORMAT_RAW, filters=[{'id': lzma.FILTER_LZMA2, 'dict_size': 1 << 20}]), b'\x21', bytes([16])
+    else:
+        packed = lzma.compress(raw, lzma.FORMAT_RAW, filters=[{'id': lzma.FILTER_LZMA1, 'dict_size': 1 << 20, 'lc': 3, 'lp': 0, 'pb': 2}]); cid = b'\x03\x01\x01'
+        props = bytes([(2 * 5 + 0) * 9 + 3]) + struct.pack('<I', 1 << 20)
+    h = b'\x01\x04\x06\x00\x01\x09' + _n7(len(packed)) + b'\x00'                       # PackInfo
+    h += b'\x07\x0b\x01\x00\x01' + bytes([len(cid) | (0x20 if props else 0)]) + cid + ((_n7(len(props)) + props) if props else b'') + b'\x0c' + _n7(len(raw)) + b'\x00'  # UnpackInfo
+    h += b'\x08\x0d' + _n7(len(files)) + b'\x09' + b''.join(_n7(len(b)) for _, b in files[:-1]) + b'\x0a\x01' + b''.join(struct.pack('<I', zlib.crc32(b)) for _, b in files) + b'\x00\x00'  # SubStreams
+    names = b''.join(n.encode('utf-16-le') + b'\0\0' for n, _ in files)
+    h += b'\x05' + _n7(len(files)) + b'\x11' + _n7(len(names) + 1) + b'\x00' + names + b'\x00\x00'
+    sh = struct.pack('<QQI', len(packed), len(h), zlib.crc32(h))
+    open(path, 'wb').write(b'7z\xbc\xaf\x27\x1c\x00\x04' + struct.pack('<I', zlib.crc32(sh)) + sh + packed + h)
+def make_cb7(path, n=200, rtl=False, method='lzma2'):
+    import random
+    order = list(range(1, n + 1)); random.Random(5).shuffle(order)
+    fl = [('comic/page%d.png' % i, comic_page(i, 120 if i == 3 else 80, 80 if i == 3 else 120)) for i in order]
+    fl.append(('ComicInfo.xml', ('<?xml version="1.0"?><ComicInfo><Title>The Tester</Title><Series>Test Series</Series><Number>7</Number><Writer>Pat Pen</Writer>' + ('<Manga>YesAndRightToLeft</Manga>' if rtl else '') + '</ComicInfo>').encode()))
+    make_7z(path, fl, method)
 def make_cbt(path, n=12):
     import tarfile
     with tarfile.open(path, 'w') as t:
@@ -391,6 +418,9 @@ def make_all(d):
     reg('book.cbz', make_cbz, 200)
     reg('manga.cbz', make_cbz, 20, True)
     reg('book.cbt', make_cbt, 12)
+    reg('book7.cb7', make_cb7, 20)
+    reg('manga7.cb7', make_cb7, 12, True, 'copy')
+    reg('lzma1.cb7', make_cb7, 6, False, 'lzma')
     reg('stored4.cbr', make_cbr, 8)
     reg('stored5.cbr', make_cbr, 8, True)
     reg('packed.cbr', make_cbr, 8, False, True)
@@ -402,7 +432,7 @@ def make_all(d):
     out['nopics.cbz'] = str(d / 'nopics.cbz')
     raw('zipnamedcbr.cbr', pathlib.Path(out['manga.cbz']).read_bytes())
     raw('book.djvu', b'AT&TFORM\0\0\0\x10DJVMDIRM' + b'\0' * 100)
-    raw('book.cb7', b'7z\xbc\xaf\x27\x1c' + b'\0' * 100)
+    raw('stub.cb7', b'7z\xbc\xaf\x27\x1c' + b'\0' * 100)
     return out
 
 if __name__ == '__main__':

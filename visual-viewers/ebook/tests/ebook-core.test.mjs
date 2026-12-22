@@ -40,7 +40,7 @@ t('PalmDOC: literal, space pair, back-reference', new TextDecoder().decode(palmd
 // --- sniffing ---
 {
   const k = async n => (await sniffBook(await open(n))).kind;
-  t('sniff: epub / mobi / azw3 / fb2 / fb2.zip / cbz / cbr(rar) / cbt / djvu / 7z', [await k('book3.epub'), await k('book.mobi'), await k('book.azw3'), await k('book.fb2'), await k('book.fb2.zip'), await k('book.cbz'), await k('stored4.cbr'), await k('book.cbt'), await k('book.djvu'), await k('book.cb7')].join() === 'epub,mobi,mobi,fb2,fb2zip,comic,rar,tar,djvu,7z');
+  t('sniff: epub / mobi / azw3 / fb2 / fb2.zip / cbz / cbr(rar) / cbt / djvu / 7z', [await k('book3.epub'), await k('book.mobi'), await k('book.azw3'), await k('book.fb2'), await k('book.fb2.zip'), await k('book.cbz'), await k('stored4.cbr'), await k('book.cbt'), await k('book.djvu'), await k('stub.cb7'), await k('book7.cb7')].join() === 'epub,mobi,mobi,fb2,fb2zip,comic,rar,tar,djvu,7z,7z');
   t('sniff: a zip named .cbr is read as a zip', await k('zipnamedcbr.cbr') === 'comic');
   t('sniff: Palm .prc text book', await k('plain.prc') === 'mobi');
   t('sniff: DRM azw is a mobi (refused later)', await k('drm.azw') === 'mobi');

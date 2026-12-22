@@ -34,7 +34,7 @@ export async function mountBook(book, file, container, { signal, onClose } = {})
   if (!THEMES[prefs.theme]) prefs.theme = 'light';
   const posKey = [file.name, file.size, file.lastModified].join('|');
   const N = book.chapters.length;
-  let cur = -1, seq = 0, disposed = false, chData = null, revokePrev = null, pages = 1, page = 0, vertical = false, rtlDoc = !!book.rtl, wantFrac = 0, saveTimer = 0, readyCh = false;
+  let cur = -1, seq = 0, disposed = false, chData = null, revokePrev = null, pages = 1, page = 0, vertical = false, vlr = false, rtlDoc = !!book.rtl, wantFrac = 0, saveTimer = 0, readyCh = false;
   let cleanups = [];
 
   const root = el('section', { className: 'hmpbk', tabIndex: 0 }); root.setAttribute('aria-label', 'E-book reader: ' + (book.meta.title || file.name));
@@ -67,13 +67,23 @@ export async function mountBook(book, file, container, { signal, onClose } = {})
 
   // ---- theme / layout ----
   function themeVars() { const t = THEMES[prefs.theme]; root.style.setProperty('--ui', t.ui); root.style.setProperty('--uifg', t.uifg); root.style.setProperty('--bd', t.bd); root.style.setProperty('--bg', t.bg); }
-  const paged = () => prefs.mode === 'pages' && !vertical;
+  const paged = () => prefs.mode === 'pages';
+  // Vertical writing, paged: lines stack right-to-left (vertical-rl) or left-to-right (vertical-lr); a page is a whole number of lines wide and the BODY is the scroller
+  // (the next page is further left / right), so the flow of the book is the reading direction and Left/Right arrows turn pages the way a Japanese book does.
+  const vPaged = () => vertical && paged();
+  const sc = d => (vPaged() ? d.body : d.scrollingElement || d.documentElement);
+  const pageW = () => { const W = Math.max(1, frame.clientWidth); if (!vPaged()) return W; const lh = vLine(); return Math.max(lh, Math.floor((W - 2 * Math.min(56, W * 0.06)) / lh) * lh); };
+  const vLine = () => Math.max(12, Math.round(prefs.size * 1.8));
+  const flipKeys = () => (vertical ? !vlr : rtlDoc); // true: the next page is to the left
   function layoutCss() {
     const t = THEMES[prefs.theme], W = Math.max(200, frame.clientWidth), H = Math.max(200, frame.clientHeight);
     let css = `html{background:${t.bg}!important;color-scheme:${prefs.theme === 'dark' ? 'dark' : 'light'}}body{background:${t.bg}!important;color:${t.fg}!important;font-size:${prefs.size}px!important;line-height:1.6;overflow-wrap:break-word;margin:0}`;
     if (prefs.theme !== 'light') css += `body *:not(svg):not(svg *){color:inherit!important;background-color:transparent!important;border-color:currentColor}a,a *{color:${t.link}!important}`;
     css += 'img,svg{max-width:100%;height:auto;object-fit:contain}table{max-width:100%}pre{white-space:pre-wrap}';
-    if (vertical) css += `html{overflow-x:auto;overflow-y:hidden;height:100%}body{max-width:none;height:100%;margin:0;padding:24px 28px}`;
+    if (vPaged()) {
+      const lh = vLine(), cw = pageW(), m = Math.floor((W - cw) / 2), py = 24;
+      css += `html{overflow:hidden!important;height:100%}body{position:static!important;width:${cw}px!important;height:${H - 2 * py}px!important;margin:${py}px ${m}px!important;padding:0!important;max-width:none!important;overflow:hidden!important;line-height:${lh}px!important}img,svg{max-height:${H - 2 * py}px;max-width:${cw}px}`;
+    } else if (vertical) css += `html{overflow-x:auto;overflow-y:hidden;height:100%}body{max-width:none;height:100%;margin:0;padding:24px 28px}`;
     else if (paged()) {
       const px = Math.round(Math.min(56, W * 0.06)), py = 24, cw = W - 2 * px;
       css += `html{overflow:hidden!important;height:100%}body{width:${cw}px!important;height:${H - 2 * py}px!important;margin:${py}px ${px}px!important;padding:0!important;column-width:${cw}px;column-gap:${2 * px}px;column-fill:auto;max-width:none!important}img,svg{max-height:${H - 2 * py}px;break-inside:avoid}h1,h2,h3{break-after:avoid}`;
@@ -83,15 +93,17 @@ export async function mountBook(book, file, container, { signal, onClose } = {})
   }
   function measure() {
     const d = D(); if (!d?.documentElement) return;
-    const se = d.scrollingElement || d.documentElement, W = Math.max(1, frame.clientWidth);
-    pages = paged() ? Math.max(1, Math.round(se.scrollWidth / W)) : 1;
+    const se = sc(d), W = pageW();
+    pages = paged() ? Math.max(1, Math.ceil(se.scrollWidth / W - 0.02)) : 1;
   }
   function applyLayout(keep = true) {
     const d = D(); if (!d?.getElementById('th')) return;
     const f = keep && readyCh ? getFrac() : wantFrac;
+    if (vertical) vlr = /-lr/.test(d.defaultView.getComputedStyle(d.body).writingMode);
     themeVars(); d.getElementById('th').textContent = layoutCss();
     d.documentElement.lang = chData?.lang || book.meta.language || '';
-    d.documentElement.dir = rtlDoc ? 'rtl' : 'ltr';
+    d.documentElement.dir = rtlDoc && !vertical ? 'rtl' : 'ltr';
+    if (vertical) vlr = /-lr/.test(d.defaultView.getComputedStyle(d.body).writingMode);
     measure(); setFrac(f); updateUi();
   }
   function getFrac() {
@@ -107,11 +119,12 @@ export async function mountBook(book, file, container, { signal, onClose } = {})
     else se.scrollTop = f * (se.scrollHeight - se.clientHeight);
   }
   function goPage(p, save = true) {
-    const d = D(); if (!d) return; const se = d.scrollingElement || d.documentElement, W = Math.max(1, frame.clientWidth);
-    page = clamp(p, 0, pages - 1); se.scrollLeft = (rtlDoc ? -1 : 1) * page * W; if (save) { updateUi(); scheduleSave(); } else updateUi();
+    const d = D(); if (!d) return; const se = sc(d), W = pageW();
+    page = clamp(p, 0, pages - 1); se.scrollLeft = (vertical ? (vlr ? 1 : -1) : rtlDoc ? -1 : 1) * page * W; if (save) { updateUi(); scheduleSave(); } else updateUi();
   }
   function pageOf(elm) { // which page holds an element (paged mode)
-    const d = D(), se = d.scrollingElement || d.documentElement, W = Math.max(1, frame.clientWidth), r = elm.getBoundingClientRect();
+    const d = D(), se = sc(d), W = pageW(), r = elm.getBoundingClientRect();
+    if (vPaged()) { const b = d.body.getBoundingClientRect(); const off = vlr ? r.left + 1 - b.left + se.scrollLeft : b.right - (r.right - 1) - se.scrollLeft; return clamp(Math.floor(off / W), 0, pages - 1); }
     const x = r.left + 1 + se.scrollLeft; return clamp(rtlDoc ? Math.floor((W - x) / W) : Math.floor(x / W), 0, pages - 1);
   }
   function scrollToElm(elm) { if (paged()) goPage(pageOf(elm)); else { elm.scrollIntoView({ block: 'start', inline: 'start' }); scheduleSave(); updateUi(); } }
@@ -170,7 +183,7 @@ export async function mountBook(book, file, container, { signal, onClose } = {})
     d.addEventListener('scroll', () => { if (!readyCh) return; if (!paged()) { updateUi(); scheduleSave(); } }, { passive: true, capture: true });
     d.addEventListener('wheel', e => {
       if (!readyCh) return;
-      if (vertical && !e.ctrlKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { const se = d.scrollingElement; const dir = d.defaultView.getComputedStyle(d.body).writingMode.includes('-lr') ? 1 : -1; se.scrollLeft += dir * e.deltaY; e.preventDefault(); }
+      if (vertical && !paged() && !e.ctrlKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) { const se = d.scrollingElement; const dir = d.defaultView.getComputedStyle(d.body).writingMode.includes('-lr') ? 1 : -1; se.scrollLeft += dir * e.deltaY; e.preventDefault(); }
       else if (paged()) { e.preventDefault(); if (Math.abs(e.deltaY) > 4 && !wheelBusy) { wheelBusy = true; setTimeout(() => { wheelBusy = false; }, 280); step(e.deltaY > 0 ? 1 : -1); } }
     }, { passive: false });
   }
@@ -190,8 +203,8 @@ export async function mountBook(book, file, container, { signal, onClose } = {})
       if (se && K[e.key] && !vertical && !(K[e.key][1] > 0 && se.scrollTop + se.clientHeight >= se.scrollHeight - 2) && !(K[e.key][1] < 0 && se.scrollTop <= 0)) { se.scrollBy(K[e.key][0], K[e.key][1]); e.preventDefault(); e.stopPropagation(); return; }
     } if (t?.closest?.('select,input,textarea') || (t?.tagName === 'BUTTON' && (e.key === ' ' || e.key === 'Enter'))) return;
     const d = D(), se = d?.scrollingElement; let used = true;
-    const fwd = e.key === 'ArrowRight' && !rtlDoc || e.key === 'ArrowLeft' && rtlDoc;
-    const back = e.key === 'ArrowLeft' && !rtlDoc || e.key === 'ArrowRight' && rtlDoc;
+    const flip = flipKeys(), fwd = e.key === 'ArrowRight' && !flip || e.key === 'ArrowLeft' && flip;
+    const back = e.key === 'ArrowLeft' && !flip || e.key === 'ArrowRight' && flip;
     if (e.key === ']') show(cur + 1, {});
     else if (e.key === '[') show(cur - 1, {});
     else if (paged() && (e.key === 'PageDown' || e.key === ' ' && !e.shiftKey || fwd)) step(1);
@@ -230,7 +243,7 @@ export async function mountBook(book, file, container, { signal, onClose } = {})
   bSmall.onclick = () => { prefs.size = clamp(prefs.size - 2, 10, 40); savePrefs(); applyLayout(); };
   bBig.onclick = () => { prefs.size = clamp(prefs.size + 2, 10, 40); savePrefs(); applyLayout(); };
   selTheme.onchange = () => { prefs.theme = selTheme.value; savePrefs(); applyLayout(); };
-  selMode.onchange = () => { prefs.mode = selMode.value; savePrefs(); applyLayout(); if (vertical && prefs.mode === 'pages') showNote(''); };
+  selMode.onchange = () => { prefs.mode = selMode.value; savePrefs(); applyLayout(); };
   bFind.onclick = () => globalThis.hmpDocFindKey?.({ ctrlKey: true, key: 'f', code: 'KeyF', target: root, preventDefault() { }, stopPropagation() { } });
   root.addEventListener('keydown', onKey);
   const ro = new ResizeObserver(() => { if (readyCh && D()) applyLayout(); }); ro.observe(view);
@@ -289,7 +302,7 @@ export async function mountBook(book, file, container, { signal, onClose } = {})
   };
 
   // ---- api for tests and other panels ----
-  container.hmpBook = { show, step, get state() { return { chapter: cur, chapters: N, page, pages, theme: prefs.theme, size: prefs.size, mode: prefs.mode, vertical, rtl: rtlDoc, frac: getFrac() }; }, frame, root, setToc };
+  container.hmpBook = { show, step, get state() { return { chapter: cur, chapters: N, page, pages, theme: prefs.theme, size: prefs.size, mode: prefs.mode, vertical, vlr, rtl: rtlDoc, frac: getFrac() }; }, frame, root, setToc };
 
   // ---- start ----
   mkToc();
