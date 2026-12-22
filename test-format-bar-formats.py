@@ -81,7 +81,7 @@ window.__box=()=>{for(const D of __docs()){const e=D.querySelector('.hmp-ov[cont
 window.__off=D=>{if(D===document)return [0,0];const f=[...document.querySelectorAll('iframe')].find(x=>x.contentDocument===D);const r=f.getBoundingClientRect();return [r.left+f.clientLeft,r.top+f.clientTop]};
 window.__find=w=>{for(const D of __docs()){const tw=D.createTreeWalker(D.body,NodeFilter.SHOW_TEXT);for(let t=tw.nextNode();t;t=tw.nextNode()){const i=t.data.indexOf(w);if(i<0)continue;const r=D.createRange();r.setStart(t,i);r.setEnd(t,i+w.length);const par=t.parentElement;par.scrollIntoView({block:'center',inline:'center'});const q=r.getBoundingClientRect();if(q.width>2&&q.height>2){const o=__off(D);return [q.left+q.width/2+o[0],q.top+q.height/2+o[1]]}}}return null};
 window.__pieceOf=w=>{const e=__box();if(!e)return null;for(const s of e.querySelectorAll('span[data-f]')){if(s.textContent===w){const c=e.ownerDocument.defaultView.getComputedStyle(s);return {w:c.fontWeight,i:c.fontStyle,d:c.textDecorationLine,fs:parseFloat(c.fontSize),color:c.color,fam:c.fontFamily}}}return null};
-window.__select=(w,w2)=>{const e=__box();e.focus();const D=e.ownerDocument;const tw=D.createTreeWalker(e,NodeFilter.SHOW_TEXT);let a=null,b=null;for(let t=tw.nextNode();t;t=tw.nextNode()){if(!a){const i=t.data.indexOf(w);if(i>=0)a=[t,i]}if(a){const j=t.data.indexOf(w2||w);if(j>=0&&(w2||t===a[0])){b=[t,j+(w2||w).length];break}}}if(!a||!b)return false;const r=D.createRange();r.setStart(a[0],a[1]);r.setEnd(b[0],b[1]);const s=D.defaultView.getSelection();s.removeAllRanges();s.addRange(r);return true};
+window.__select=(w,w2)=>{const e=__box();if(!e)return false;e.focus();const D=e.ownerDocument;const tw=D.createTreeWalker(e,NodeFilter.SHOW_TEXT);let a=null,b=null;for(let t=tw.nextNode();t;t=tw.nextNode()){if(!a){const i=t.data.indexOf(w);if(i>=0)a=[t,i]}if(a){const j=t.data.indexOf(w2||w);if(j>=0&&(w2||t===a[0])){b=[t,j+(w2||w).length];break}}}if(!a||!b)return false;const r=D.createRange();r.setStart(a[0],a[1]);r.setEnd(b[0],b[1]);const s=D.defaultView.getSelection();s.removeAllRanges();s.addRange(r);return true};
 window.__bar=()=>{const b=document.querySelector('.hmp-fmtbar');return !!b&&!b.hidden&&getComputedStyle(b).display!=='none'};
 """
 def lib(): js(JS_LIB)
@@ -96,6 +96,10 @@ def dump_text():
 def open_file(p, wait=7):
     d.get(url); time.sleep(3)
     d.find_element(By.ID, 'midi').send_keys(str(p)); time.sleep(wait); lib()
+    # a cold start (first wasm compile in a fresh profile) can need longer than `wait`: poll until a page is drawn (image/canvas/text), then let it settle
+    t0 = time.time()
+    while time.time() - t0 < 45 and not js("return __docs().some(D=>D.querySelector('[data-hmp-page] img,[data-hmp-page] canvas,.hmpTextLayer,p[data-i]'))"): time.sleep(.5)
+    time.sleep(1)
 def export_bytes():
     data = js("""const de=hmpVisualSessionNow().docEdit;const parts=[];return (async()=>{await de.exportTo({format:'same',onChunk:async c=>{parts.push(new Uint8Array(await new Blob([c]).arrayBuffer()))},signal:undefined,onProgress(){}});let n=0;for(const p of parts)n+=p.length;const o=new Uint8Array(n);let k=0;for(const p of parts){o.set(p,k);k+=p.length}return Array.from(o)})()""")
     return bytes(data)
