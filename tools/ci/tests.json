@@ -50,6 +50,10 @@
    "kind": "node"
   },
   {
+   "file": "test-pdf-range.mjs",
+   "kind": "node"
+  },
+  {
    "file": "test-playback-graph-ui.cjs",
    "kind": "node"
   },
@@ -67,6 +71,10 @@
   },
   {
    "file": "visual-viewers/archive/tests/archive.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/archive/tests/ppmd-stress.test.mjs",
    "kind": "node"
   },
   {
@@ -306,6 +314,15 @@
    "kind": "selenium"
   },
   {
+   "file": "test-audio-long-ui.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-av1-ivf.py",
+   "kind": "selenium",
+   "skip": "needs the FFmpeg .wasm files and ffmpeg+libaom, which are not in the repository (the test skips itself with a note when missing); run locally"
+  },
+  {
    "file": "test-crc-shared.py",
    "kind": "selenium"
   },
@@ -331,6 +348,10 @@
   },
   {
    "file": "test-editor-ui.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-first-run.py",
    "kind": "selenium"
   },
   {
