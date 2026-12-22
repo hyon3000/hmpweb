@@ -2,8 +2,9 @@
 // EPUB 2 / EPUB 3 reader: container.xml -> OPF (metadata, manifest, spine) -> table of contents (nav or NCX) -> chapters on demand.
 // Only the ZIP central directory and the chapter being shown are read, so a book of any size opens at once (see zip-reader.mjs).
 import { openZipBook, resolvePath, BookError } from './zip-reader.mjs?v=225';
-import { parseXml, child, kids, find, findAll, textOf, clean, decodeText } from './xml-lite.mjs?v=225';
+import { parseXml, child, kids, find, findAll, textOf, clean, decodeText, declaredEncoding } from './xml-lite.mjs?v=225';
 import { buildChapter, splitHref, stripForSearch } from './sanitize.mjs?v=225';
+import { memberSource, makeParts } from './member-source.mjs?v=230';
 
 const RTL_LANG = /^(ar|he|iw|fa|ur|yi|ps|sd|ug|dv)(-|$)/i;
 const IMG_MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif', bmp: 'image/bmp' };
@@ -99,6 +100,20 @@ export async function openEpub(file, { signal } = {}) {
   const tocClean = toc.filter(t => t.ch >= 0);
   for (const t of tocClean) if (!chapters[t.ch].title) chapters[t.ch].title = t.title;
 
+  // ---- very long chapters: a chapter over 4 MB is split into 1 MB windows ("part k of n"), cut at paragraph ends ----
+  const BIG = 4 * 1024 * 1024, PART = 1024 * 1024;
+  if (chapters.some(c => zip.sizeOf(c.path) > BIG)) {
+    const oldCh = chapters.slice(), first = [];
+    chapters.length = 0;
+    oldCh.forEach((c, i) => {
+      first[i] = chapters.length; const sz = zip.sizeOf(c.path);
+      if (sz <= BIG) { chapters.push(c); return; }
+      const n = Math.ceil(sz / PART);
+      for (let k = 0; k < n; k++) chapters.push({ ...c, title: (c.title || 'Part ' + (i + 1)) + ' (part ' + (k + 1) + ' of ' + n + ')', part: k, of: n });
+    });
+    for (const [pth, i] of chIndex) chIndex.set(pth, first[i]);
+    for (const t of tocClean) t.ch = first[t.ch];
+  }
   // ---- cover ----
   let coverItem = [...items.values()].find(i => i.props.includes('cover-image'));
   if (!coverItem) { const cm = kids(md, 'meta').find(m => m.a.name === 'cover'); if (cm) coverItem = items.get(cm.a.content); }
@@ -116,15 +131,26 @@ export async function openEpub(file, { signal } = {}) {
   }
   const cssText = async (href, base) => { const p = resolvePath(base, href); return zip.has(p) ? decodeText(await zip.bytes(p, 8 * 1024 * 1024)) : null; };
 
-  // A chapter bigger than 24 MB is shown from its beginning only (cut at a paragraph end) with a friendly note, so even odd books open.
-  async function chapterHtml(path) {
-    if (zip.sizeOf(path) <= 24 * 1024 * 1024) return decodeText(await zip.bytes(path, 32 * 1024 * 1024));
-    let t = decodeText(await zip.head(path, 12 * 1024 * 1024)); const cut = Math.max(t.lastIndexOf('</p>'), t.lastIndexOf('</div>'), t.lastIndexOf('<br/>')); if (cut > 0) t = t.slice(0, cut + 6);
-    return t.replace(/<\/body>[\s\S]*$/i, '') + '<p><i>This chapter is very large, so only its beginning is shown here.</i></p></body></html>';
+  // Big chapters are read through a random-access source (a temp file on disk for packed members) in 4 MB windows.
+  const bigs = [];
+  async function bigOf(path) {
+    let b = bigs.find(x => x.path === path); if (b) return b;
+    const u = await memberSource(file, zip.find(path) || path, { signal });
+    const h = new Uint8Array(await u.slice(0, Math.min(u.size, 1 << 20)).arrayBuffer());
+    const hm = /^[\s\S]*?<body[^>]*>/i.exec(new TextDecoder('latin1').decode(h));
+    b = { path, u, parts: makeParts(u, 0, u.size, PART), enc: declaredEncoding(h) || 'utf-8', head: hm ? hm[0] : '' };
+    bigs.push(b); while (bigs.length > 2) bigs.shift().u.dispose();
+    return b;
+  }
+  async function chapterHtml(ch) {
+    if (!ch.of) return decodeText(await zip.bytes(ch.path, 32 * 1024 * 1024));
+    const B = await bigOf(ch.path), [a, z] = await B.parts.range(ch.part);
+    const t = decodeText(new Uint8Array(await B.u.slice(a, z).arrayBuffer()), B.enc).replace(/<\/body>[\s\S]*$/i, '');
+    return (ch.part ? B.head : '') + t + '</body></html>';
   }
   async function chapter(i) {
     const ch = chapters[i], mine = [];
-    const html = await chapterHtml(ch.path);
+    const html = await chapterHtml(ch);
     let doc = new DOMParser().parseFromString(html, 'application/xhtml+xml');
     if (doc.querySelector('parsererror') || !doc.body) doc = new DOMParser().parseFromString(html, 'text/html');
     const ctx = {
@@ -138,12 +164,12 @@ export async function openEpub(file, { signal } = {}) {
     return { body: out.body, css: out.css, vertical, rtl: dir === 'rtl', lang: doc.documentElement.getAttribute('lang') || doc.documentElement.getAttribute('xml:lang') || meta.language, bodyAttrs: { class: doc.body.getAttribute('class') || '', id: doc.body.getAttribute('id') || '' }, revoke() { for (const u of mine) { URL.revokeObjectURL(u); urls.delete(u); } }, nodes: () => [...out.body.childNodes] };
   }
   async function searchBody(i) { // a detached, text-only copy of one chapter for whole-book search (same stripping as the shown copy)
-    const html = await chapterHtml(chapters[i].path);
+    const html = await chapterHtml(chapters[i]);
     const d = new DOMParser().parseFromString(html, 'text/html');
     stripForSearch(d.body);
     return d.body;
   }
   async function cover() { if (!coverItem || !zip.has(coverItem.path) || zip.sizeOf(coverItem.path) > 20e6) return null; try { return await zip.blob(coverItem.path, coverItem.type); } catch { return null; } }
-  return { kind: 'epub', meta, rtl, chapters, toc: tocClean, chapter, searchBody, rawHtml: async i => decodeText(await zip.bytes(chapters[i].path, 32 * 1024 * 1024)), cover, dispose() { for (const u of urls) URL.revokeObjectURL(u); urls.clear(); } };
+  return { kind: 'epub', meta, rtl, chapters, toc: tocClean, chapter, searchBody, rawHtml: i => chapterHtml(chapters[i]), cover, dispose() { for (const u of urls) URL.revokeObjectURL(u); urls.clear(); for (const b of bigs.splice(0)) b.u.dispose(); } };
 }
 function safeDec(s) { try { return decodeURIComponent(s); } catch { return s; } }

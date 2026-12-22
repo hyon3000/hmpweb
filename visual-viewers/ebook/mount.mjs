@@ -47,9 +47,9 @@ export async function mountEbook(file, container, opts = {}) {
     const s = await sniffBook(file);
     opts.signal?.throwIfAborted();
     switch (s.kind) {
-      case 'epub': { const { openEpub } = await import('./epub.mjs?v=225'); const { mountBook } = await import('./reader.mjs?v=225'); const book = await openEpub(file, opts); return await mountBook(book, file, container, opts); }
+      case 'epub': { const { openEpub } = await import('./epub.mjs?v=230'); const { mountBook } = await import('./reader.mjs?v=225'); const book = await openEpub(file, opts); return await mountBook(book, file, container, opts); }
       case 'mobi': { const { openMobi } = await import('./mobi.mjs?v=225'); const { mountBook } = await import('./reader.mjs?v=225'); const book = await openMobi(file, opts); return await mountBook(book, file, container, opts); }
-      case 'fb2': case 'fb2zip': { const { openFb2 } = await import('./fb2.mjs?v=225'); const { mountBook } = await import('./reader.mjs?v=225'); const book = await openFb2(file, { ...opts, zip: s.zip, entry: s.entry }); return await mountBook(book, file, container, opts); }
+      case 'fb2': case 'fb2zip': { const { openFb2 } = await import('./fb2.mjs?v=230'); const { mountBook } = await import('./reader.mjs?v=225'); const book = await openFb2(file, { ...opts, zip: s.zip, entry: s.entry }); return await mountBook(book, file, container, opts); }
       case 'comic': case 'rar': case '7z': case 'tar': { const { mountComic } = await import('./comic.mjs?v=226'); return await mountComic(file, container, { ...opts, sniff: s }); }
       case 'djvu': return fail('DjVu books are not supported yet', 'This DjVu book cannot be shown here yet. If you have a PDF or EPUB copy of it, open that instead.');
       case 'drm': return fail('This book is protected by DRM', 'This book is protected by DRM and cannot be opened.');

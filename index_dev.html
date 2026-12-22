@@ -714,7 +714,7 @@ const hmpDev2PageMounts = new Map([
 // OpenDocument drawings (HMP drawing renderer): odg, otg and flat fodg, streamed page by page.
 for(const extension of ['odg','otg','fodg'])hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/odg/mount-odg.mjs?v=222')).mountOdg(file,container,opts));
 // E-books and comics (visual-viewers/ebook/): EPUB, MOBI/AZW/AZW3/KF8, FB2 (.fb2, .fb2.zip, .fbz), CBZ/CBR/CB7/CBT. Palm .pdb/.prc books are recognised by content (hmpSniff).
-for(const extension of 'epub mobi azw azw3 kf8 fb2 fbz cbz cbr cb7 cbt'.split(' '))hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/ebook/mount.mjs?v=226')).mountEbook(file,container,opts));
+for(const extension of 'epub mobi azw azw3 kf8 fb2 fbz cbz cbr cb7 cbt'.split(' '))hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/ebook/mount.mjs?v=227')).mountEbook(file,container,opts));
 // RAR and 7-Zip archives: a list of the files inside with a preview (password-protected ones are unlocked first by the password gate).
 for(const extension of ['rar','7z'])hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/archive/viewer.mjs?v=1')).mountArchive(file,container,opts));
 // Music scores: .hmpscore opens in the docked score editor; the other score types are routed to the optional converter (visual-viewers/vendor/score-convert/).

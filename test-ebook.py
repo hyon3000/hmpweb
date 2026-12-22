@@ -305,6 +305,36 @@ try:
         for _ in range(20): open_book(files['book3.epub']); time.sleep(.2); close_doc()
         m1 = rss_mb(); after = js("return document.getElementById('hmp-visual-stage').getElementsByTagName('*').length")
         check('open/close 20 times leaves the page flat', after <= base + 5 and m1 - m0 < 150, f'dom {base}->{after}, rss {m0:.0f}->{m1:.0f} MB')
+    if only in (None, 'long') and '--no-huge' not in args:
+        # Long books (generated streamed, deleted after): .fb2.zip with a huge FB2 inside, one giant FB2 section, a giant EPUB chapter, UTF-16 FB2.
+        def opfs_left(): return d.execute_async_script("const cb=arguments[arguments.length-1];(async()=>{try{const r=await navigator.storage.getDirectory();const dd=await r.getDirectoryHandle('hmp-ebook-unpack-v1');const a=[];for await(const [n] of dd.entries())a.push(n);cb(a.length)}catch(e){cb(0)}})()")
+        def last_text(): return js("const f=document.querySelector('.hmpbk iframe');return f&&f.contentDocument&&f.contentDocument.body?f.contentDocument.body.innerText:''")
+        def go_last():
+            n = st()['chapters']; bk("B.show(arguments[0])", n - 1); wait(lambda: st()['chapter'] == n - 1, 20); time.sleep(1.2); return n
+        open_book(files['book3.epub']); time.sleep(.5); close_doc()   # warm-up so module loading is not counted as growth
+        sizes, grow = (100, 400, 1200), []
+        for mb in sizes:
+            lp = tmp / 'long.fb2.zip'; fx.make_long_fb2(lp, mb, 4, zipped=True)
+            r0 = rss_mb(); t = open_book(lp, 120); s = st(); n = go_last() if s else 0; txt = last_text(); r1 = rss_mb()
+            check(f'{mb} MB FB2 inside .fb2.zip opens segmented (windowed chapters)', t is not None and s and n > 4 * (mb // 4 // 1.1) // 4, f'{t and round(t, 2)}s, {n} parts, zip {lp.stat().st_size // 1048576} MB')
+            check(f'{mb} MB .fb2.zip: last part reachable and shows THE-END-MARKER', 'THE-END-MARKER' in txt)
+            grow.append(r1 - r0); print(f'   rss {r0:.0f} -> {r1:.0f} MB'); close_doc(); time.sleep(1.5)
+            check(f'{mb} MB .fb2.zip: temp file removed on close', opfs_left() == 0, str(opfs_left())); lp.unlink()
+        slope = (grow[-1] - grow[0]) / (sizes[-1] - sizes[0]); check('.fb2.zip memory slope < 0.1 MB per MB', slope < 0.1, f'growth {[round(g) for g in grow]} MB at {sizes} MB -> slope {slope:.3f} MB/MB')
+        gp = tmp / 'giant.fb2'; fx.make_long_fb2(gp, 300, 1)
+        r0 = rss_mb(); t = open_book(gp, 60); s = st(); n = go_last() if s else 0; txt = last_text(); r1 = rss_mb()
+        check('300 MB FB2 with ONE giant section: windowed, last part has the end marker', t is not None and n > 100 and 'THE-END-MARKER' in txt, f'{t and round(t, 2)}s, {n} parts'); check('giant section: memory flat (grew < 150 MB)', r1 - r0 < 150, f'{r0:.0f} -> {r1:.0f} MB')
+        close_doc(); gp.unlink()
+        up = tmp / 'u16.fb2'; fx.make_long_fb2(up, 80, 2, utf16=True)
+        t = open_book(up, 120); s = st(); n = go_last() if s else 0; check('80 MB UTF-16 FB2 opens (re-encoded to disk) and reaches the end', t is not None and n > 10 and 'THE-END-MARKER' in last_text(), f'{n} parts'); close_doc(); up.unlink(); time.sleep(1.2); check('UTF-16: temp file removed on close', opfs_left() == 0)
+        ep = tmp / 'longch.epub'; fx.make_long_chapter_epub(ep, 120)
+        r0 = rss_mb(); t = open_book(ep, 60); s = st(); n = s['chapters'] if s else 0
+        check('EPUB with a 120 MB chapter: windowed into parts (not cut off)', t is not None and n > 100, f'{t and round(t, 2)}s, {n} chapters')
+        if s:
+            bk("B.show(arguments[0])", n - 2); wait(lambda: st()['chapter'] == n - 2, 20); time.sleep(1.2); tx = last_text()
+            check('EPUB long chapter: last window ends with CH2-END', 'CH2-END' in tx); bk("B.show(arguments[0])", 0); time.sleep(.8)
+            r1 = rss_mb(); check('EPUB long chapter: memory flat (grew < 150 MB)', r1 - r0 < 150, f'{r0:.0f} -> {r1:.0f} MB')
+        close_doc(); time.sleep(1.2); check('EPUB long chapter: temp file removed on close', opfs_left() == 0); ep.unlink()
 finally:
     try: d.quit()
     except Exception: pass
