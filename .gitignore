@@ -12,3 +12,7 @@
 /hmp-pcm-kernel.c
 /hmp-document-notes/
 node_modules/
+
+# Python bytecode caches (tests run python3.12); never commit
+__pycache__/
+*.pyc
