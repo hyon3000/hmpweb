@@ -25,6 +25,10 @@ def check(name, ok, info=''):
 if shots: shots.mkdir(parents=True, exist_ok=True)
 
 files = fx.make_all(tmp / 'fx')
+_node = os.environ.get('NODE') or '/home/a/build/emsdk/node/24.19.0_64bit/bin/node'
+_dj = subprocess.run([_node, str(root / 'visual-viewers/ebook/tests/make-djvu.mjs'), str(tmp / 'djvu'), '2500000000'], capture_output=True, text=True, timeout=120)
+if _dj.returncode: print(_dj.stderr[-400:]); sys.exit(2)
+for _n in os.listdir(tmp / 'djvu'): files[_n] = str(tmp / 'djvu' / _n)
 class Quiet(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a, **k): pass
 h = functools.partial(Quiet, directory=str(root))
@@ -63,14 +67,14 @@ def open_file(path):
     d.find_element(By.ID, 'midi').send_keys(str(path))
 def open_book(path, t=20):
     t0 = time.time(); open_file(path)
-    ok = wait(lambda: js("return !!document.querySelector('.hmpbk-bar, .hmpbk-notice, .hmpcmx')"), t)
+    ok = wait(lambda: js("return !!document.querySelector('.hmpbk-bar, .hmpbk-notice, .hmpcmx, .hmpdjv')"), t)
     js("const p=document.getElementById('playlist');if(p&&p.open)p.close()")  # the app lists every opened file in its playlist window
     if ok and js("return !!document.querySelector('.hmpbk-notice')"): print('   notice:', notice())
     return time.time() - t0 if ok else None
 def close_doc():
     js("document.getElementById('stop')?.click();const p=document.getElementById('playlist');if(p&&p.open)p.close()"); time.sleep(.8)
-def st(): return js("const r=document.querySelector('.hmpbk,.hmpcmx');return (r&&r.parentElement.hmpBook&&r.parentElement.hmpBook.state)||null")
-def bk(code, *a): return js("const c=(document.querySelector('.hmpbk,.hmpcmx')||{}).parentElement;const B=c&&c.hmpBook;" + code, *a)
+def st(): return js("const r=document.querySelector('.hmpbk,.hmpcmx,.hmpdjv');return (r&&r.parentElement.hmpBook&&r.parentElement.hmpBook.state)||null")
+def bk(code, *a): return js("const c=(document.querySelector('.hmpbk,.hmpcmx,.hmpdjv')||{}).parentElement;const B=c&&c.hmpBook;" + code, *a)
 def fdoc(code, *a): return js("const f=document.querySelector('.hmpbk iframe');const D=f.contentDocument;const W=f.contentWindow;" + code, *a)
 def click_text(sel, text):
     for e in d.find_elements(By.CSS_SELECTOR, sel):
@@ -86,6 +90,10 @@ def run_node():
     p = subprocess.run([node, str(root / 'visual-viewers/ebook/tests/ebook-core.test.mjs'), str(tmp / 'fx')], capture_output=True, text=True, timeout=300)
     for line in p.stdout.splitlines():
         if line.startswith('PASS') or line.startswith('FAIL'): print('node ' + line); (fails.append(line) if line.startswith('FAIL') else None)
+    p2 = subprocess.run([node, str(root / 'visual-viewers/ebook/tests/djvu.test.mjs')], capture_output=True, text=True, timeout=300)
+    for line in p2.stdout.splitlines():
+        if line.startswith('PASS') or line.startswith('FAIL'): print('node djvu ' + line); (fails.append(line) if line.startswith('FAIL') else None)
+    if p2.returncode and not any(l.startswith('FAIL') for l in p2.stdout.splitlines()): check('node djvu tests ran', False, p2.stderr[-400:])
     if p.returncode and not any(l.startswith('FAIL') for l in p.stdout.splitlines()): check('node parser tests ran', False, p.stderr[-400:])
 
 try:
@@ -299,6 +307,35 @@ try:
         open_book(files['manga7.cb7']); s = st(); check('CB7 (stored): ComicInfo Manga=YesAndRightToLeft sets right-to-left', s and s['rtl'] and s['pages'] == 12, str(s)); close_doc()
         d.execute_script("localStorage.removeItem('hmp-comic-prefs')")
         open_book(files['lzma1.cb7']); check('CB7 (solid LZMA1) opens', (st() or {}).get('pages') == 6, str(st())); close_doc()
+    if only in (None, 'htmlz'):
+        t = open_book(files['book.htmlz']); s = st()
+        check('HTMLZ opens as a book (one chapter)', t is not None and s and s['chapters'] == 1, f'{t and round(t, 2)}s {s}')
+        check('HTMLZ: title and author from metadata.opf', 'HTMLZ Test Title' in js("return document.querySelector('.hmpbk-toc h2').textContent") and 'Zed Zipper' in js("return document.querySelector('.hmpbk-toc .meta').textContent"))
+        check('HTMLZ: text, book CSS and local picture shown', 'HTMLZ paragraph 59' in fdoc("return D.body.textContent") and fdoc("return W.getComputedStyle(D.querySelector('h1')).color") == 'rgb(170, 0, 0)' and fdoc("return (D.getElementById('localpic').getAttribute('src')||'').startsWith('blob:')"))
+        check('HTMLZ: scripts, forms, remote pictures and handlers removed', fdoc("return !D.querySelector('script,form,input') && !D.getElementById('remotepic').getAttribute('src') && !D.getElementById('evil').hasAttribute('onclick')") and js("return document.title") != 'PWNED')
+        d.find_element(By.XPATH, "//button[text()='Contents']").click(); time.sleep(.3)
+        check('HTMLZ: cover.jpg shown as the cover', wait(lambda: js("return !!document.querySelector('.hmpbk-toc img')?.naturalWidth")) is not None, js("return document.querySelector('.hmpbk-toc')?.innerHTML.slice(0,300)"))
+        shot('htmlz'); close_doc()
+        open_book(files['named.htmlz']); check('HTMLZ whose page is not called index.html still opens', (st() or {}).get('chapters') == 1, str(st())); close_doc()
+    if only in (None, 'djvu'):
+        t = open_book(files['single.djvu']); s = st()
+        check('DjVu (JB2 bitonal page) opens', t is not None and s and s['pages'] == 1 and s.get('djvu'), f'{t and round(t, 2)}s {s}')
+        px = wait(lambda: js("const c=document.querySelector('.hmpdjv canvas');if(!c)return 0;const d=c.getContext('2d').getImageData(0,0,c.width,c.height).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i]<128)n++;return n"))
+        check('DjVu: the page is really drawn (black pixels = the generated bitmap, 1431)', px == 1431, str(px)); shot('djvu-page'); close_doc()
+        open_book(files['book.djvu']); s = st(); check('DjVu book with a shared symbol dictionary: 4 pages', s and s['pages'] == 4 and s['page'] == 0, str(s))
+        bk("B.root.focus()"); ActionChains(d).send_keys(Keys.ARROW_RIGHT).perform(); time.sleep(.5)
+        check('DjVu: Right arrow turns to page 2, which is drawn', st()['page'] == 1 and js("return !!document.querySelector('.hmpdjv canvas')"), str(st()))
+        d.find_element(By.CSS_SELECTOR, '.hmpdjv-bar input').clear(); d.find_element(By.CSS_SELECTOR, '.hmpdjv-bar input').send_keys('4' + Keys.ENTER); time.sleep(.5)
+        check('DjVu: page number box jumps to page 4; Next is then disabled', st()['page'] == 3 and js("return [...document.querySelectorAll('.hmpdjv-bar button')].find(b=>b.textContent.includes('Next')).disabled"), str(st()))
+        d.find_element(By.CSS_SELECTOR, '.hmpdjv-bar select[aria-label=Fit]').send_keys('Fit page'); time.sleep(.3); check('DjVu: fit page keeps the canvas inside the stage', js("const c=document.querySelector('.hmpdjv canvas'),s=document.querySelector('.hmpdjv-stage');return c.getBoundingClientRect().height<=s.clientHeight+2"))
+        close_doc(); open_book(files['book.djvu']); time.sleep(.6); check('DjVu: reading position restored', st()['page'] == 3, str(st())); close_doc()
+        open_book(files['picture.djvu']); check('DjVu picture-only page: friendly "not supported yet" note, no error', 'supported yet' in js("return document.querySelector('.hmpdjv-stage').innerText"), js("return document.querySelector('.hmpdjv-stage')?.innerText||''")); close_doc()
+        open_book(files['garbage.djvu']); time.sleep(.8); nt = js("return (document.querySelector('.hmpbk-notice,.hmpdjv-stage')||{}).innerText||''"); check('DjVu garbage: friendly text, no raw error', nt != '' and 'TypeError' not in nt and 'undefined' not in nt, nt[:80]); close_doc()
+        if '--no-huge' not in args:
+            r0 = rss_mb(); t = open_book(files['huge.djvu'], 30); s = st(); time.sleep(.8)
+            check('2.5 GB DjVu (hole between pages) opens in under 3 s as 2 pages', t is not None and t < 3 and s and s['pages'] == 2, f'{t and round(t, 2)}s {s}')
+            bk("B.go(1)"); time.sleep(1); r1 = rss_mb()
+            check('2.5 GB DjVu: the last page (past the hole) is drawn, memory flat', js("return !!document.querySelector('.hmpdjv canvas')") and r1 - r0 < 150, f'{r0:.0f} -> {r1:.0f} MB'); close_doc()
     if only in (None, 'corrupt'):
         for n, want in (('garbage.epub', 'could not be opened'), ('trunc.epub', 'could not be opened')):
             open_book(files[n]); nt = notice(); check(n + ': friendly note, no raw error', want in nt and 'Error' not in nt and 'undefined' not in nt and 'at ' not in nt, nt.replace('\n', ' ')[:90]); close_doc()

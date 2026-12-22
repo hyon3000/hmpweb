@@ -138,6 +138,10 @@
    "kind": "node"
   },
   {
+   "file": "visual-viewers/ebook/tests/djvu.test.mjs",
+   "kind": "node"
+  },
+  {
    "file": "visual-viewers/ebook/tests/ebook-core.test.mjs",
    "kind": "node",
    "skip": "needs a fixtures folder argument made by visual-viewers/ebook/tests/make_fixtures.py; test-ebook.py (selenium job) generates the fixtures and runs it"

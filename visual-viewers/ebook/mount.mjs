@@ -16,11 +16,21 @@ export function showNotice(container, heading, text, file) {
 const head = async (file, n = 512) => new Uint8Array(await file.slice(0, n).arrayBuffer());
 const ascii = (b, a, z) => { let s = ''; for (let i = a; i < Math.min(z, b.length); i++) s += String.fromCharCode(b[i]); return s; };
 
+// The main page of a zipped HTML book: index.html (calibre's HTMLZ) or, for a .htmlz file, the shallowest .html member. A zip of pictures is a comic, never this.
+function htmlzMain(zip, ext) {
+  const html = zip.names.filter(n => /\.x?html?$/i.test(n) && !/(^|\/)(__MACOSX|\.)/.test(n)).sort((a, b) => a.split('/').length - b.split('/').length || a.length - b.length);
+  const idx = html.find(n => /(^|\/)index\.x?html?$/i.test(n) && n.split('/').length <= 2);
+  if (idx) return idx;
+  return ext === 'htmlz' ? html[0] || null : null;
+}
 export async function sniffBook(file) {
   const h = await head(file, 1024), ext = (/\.([^.\\/]+)$/.exec(file.name) || [])[1]?.toLowerCase() || '', low = file.name.toLowerCase();
   if (h[0] === 0x50 && h[1] === 0x4b) {
     const zip = await openZipBook(file);
-    if (zip.has('META-INF/container.xml') || zip.names.some(n => /\.opf$/i.test(n))) return { kind: 'epub', zip };
+    if (zip.has('META-INF/container.xml')) return { kind: 'epub', zip };
+    const main = htmlzMain(zip, ext);   // HTMLZ: a zipped web page (index.html + pictures + style sheets, usually a calibre metadata.opf); it has no META-INF/container.xml
+    if (main) return { kind: 'htmlz', zip, main };
+    if (zip.names.some(n => /\.opf$/i.test(n))) return { kind: 'epub', zip };
     const fb = zip.names.find(n => /\.fb2$/i.test(n)); if (fb) return { kind: 'fb2zip', zip, entry: fb };
     return { kind: 'comic', zip };
   }
@@ -48,10 +58,11 @@ export async function mountEbook(file, container, opts = {}) {
     opts.signal?.throwIfAborted();
     switch (s.kind) {
       case 'epub': { const { openEpub } = await import('./epub.mjs?v=8ebd0e84'); const { mountBook } = await import('./reader.mjs?v=6d4c2088'); const book = await openEpub(file, opts); return await mountBook(book, file, container, opts); }
+      case 'htmlz': { const { openEpub } = await import('./epub.mjs?v=8ebd0e84'); const { mountBook } = await import('./reader.mjs?v=6d4c2088'); const book = await openEpub(file, { ...opts, htmlz: s.main }); return await mountBook(book, file, container, opts); }
       case 'mobi': { const { openMobi } = await import('./mobi.mjs?v=e909625f'); const { mountBook } = await import('./reader.mjs?v=6d4c2088'); const book = await openMobi(file, opts); return await mountBook(book, file, container, opts); }
       case 'fb2': case 'fb2zip': { const { openFb2 } = await import('./fb2.mjs?v=0f6b3b18'); const { mountBook } = await import('./reader.mjs?v=6d4c2088'); const book = await openFb2(file, { ...opts, zip: s.zip, entry: s.entry }); return await mountBook(book, file, container, opts); }
       case 'comic': case 'rar': case '7z': case 'tar': { const { mountComic } = await import('./comic.mjs?v=83f7b3ea'); return await mountComic(file, container, { ...opts, sniff: s }); }
-      case 'djvu': return fail('DjVu books are not supported yet', 'This DjVu book cannot be shown here yet. If you have a PDF or EPUB copy of it, open that instead.');
+      case 'djvu': { const { mountDjvu } = await import('./djvu.mjs'); return await mountDjvu(file, container, opts); }
       case 'drm': return fail('This book is protected by DRM', 'This book is protected by DRM and cannot be opened.');
       default: return fail('This is not a book file we can open', SAD);
     }
@@ -60,6 +71,7 @@ export async function mountEbook(file, container, opts = {}) {
     console.warn('[HMP] e-book failed', e);
     if (e instanceof BookError || e?.code) {
       if (e.code === 'drm') return fail('This book is protected by DRM', 'This book is protected by DRM and cannot be opened.');
+      if (e.code === 'djvu-indirect') return fail('This DjVu book is in pieces', 'This DjVu book is stored as many separate files, so it cannot be opened from one file. If you have a single-file copy (a bundled DjVu), open that.');
       if (e.code === 'encrypted') return fail('This book is password protected', 'This file is protected with a password, so it cannot be opened.');
       if (e.code === 'rar-packed') return fail('Please convert this comic to CBZ', 'This comic uses a packing method that cannot be opened here. Please convert it to CBZ (a normal ZIP of pictures) and open that.');
       return fail('This book could not be opened', e.message && e instanceof BookError ? e.message : SAD);

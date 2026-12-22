@@ -298,6 +298,16 @@ def make_cb7(path, n=200, rtl=False, method='lzma2'):
     fl = [('comic/page%d.png' % i, comic_page(i, 120 if i == 3 else 80, 80 if i == 3 else 120)) for i in order]
     fl.append(('ComicInfo.xml', ('<?xml version="1.0"?><ComicInfo><Title>The Tester</Title><Series>Test Series</Series><Number>7</Number><Writer>Pat Pen</Writer>' + ('<Manga>YesAndRightToLeft</Manga>' if rtl else '') + '</ComicInfo>').encode()))
     make_7z(path, fl, method)
+def make_htmlz(path, main='index.html', evil=True):
+    """A zipped HTML book as calibre writes it: index.html + style.css + images/ + metadata.opf + cover.jpg."""
+    body = '<h1 id="top">HTMLZ Test Book</h1>' + ''.join('<p id="p%d">HTMLZ paragraph %d. The quick brown fox jumps over the lazy dog.</p>' % (i, i) for i in range(1, 60))
+    body += '<p><img id="localpic" src="images/pic.png" alt="pic"/></p><p><img id="remotepic" src="http://example.com/x.png"/></p>'
+    if evil: body += '<script>document.title="PWNED"</script><p id="evil" onclick="document.title=1" style="background:url(http://example.com/a.png)">evil</p><form><input name="x"></form>'
+    html = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>T</title><link rel="stylesheet" href="style.css"/></head><body>' + body + '</body></html>'
+    opf = '<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>HTMLZ Test Title</dc:title><dc:creator>Zed Zipper</dc:creator><dc:language>en</dc:language></metadata><manifest/><spine/></package>'
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr(main, html); z.writestr('style.css', 'h1{color:#aa0000}'); z.writestr('images/pic.png', png_bytes(80, 60, (10, 120, 200), 'HZ'))
+        z.writestr('metadata.opf', opf); z.writestr('cover.jpg', jpg_bytes(60, 80, (200, 30, 30), 'COVER'))
 def make_cbt(path, n=12):
     import tarfile
     with tarfile.open(path, 'w') as t:
@@ -418,6 +428,8 @@ def make_all(d):
     reg('book.cbz', make_cbz, 200)
     reg('manga.cbz', make_cbz, 20, True)
     reg('book.cbt', make_cbt, 12)
+    reg('book.htmlz', make_htmlz)
+    reg('named.htmlz', make_htmlz, 'my book.html')
     reg('book7.cb7', make_cb7, 20)
     reg('manga7.cb7', make_cb7, 12, True, 'copy')
     reg('lzma1.cb7', make_cb7, 6, False, 'lzma')

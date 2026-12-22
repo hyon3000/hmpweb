@@ -12,18 +12,21 @@ const FONT_MIME = { ttf: 'font/ttf', otf: 'font/otf', woff: 'font/woff', woff2: 
 const extOf = p => (/\.([a-z0-9]+)$/i.exec(p) || [])[1]?.toLowerCase() || '';
 const DRM_FONT_ALGOS = new Set(['http://www.idpf.org/2008/embedding', 'http://ns.adobe.com/pdf/enc#RC']);
 
-export async function openEpub(file, { signal } = {}) {
+// htmlz: the name of the main page of a zipped HTML book (HTMLZ: index.html + pictures + style sheets, optional metadata.opf); the book then has that one page,
+// shown through the same sanitiser, chapter splitting and reader as an EPUB chapter.
+export async function openEpub(file, { signal, htmlz } = {}) {
   const zip = await openZipBook(file, { signal });
   const dec = async name => decodeText(await zip.bytes(name, 32 * 1024 * 1024));
-  if (!zip.has('META-INF/container.xml') && !zip.names.some(n => /\.opf$/i.test(n))) throw new BookError('not-epub', 'This does not look like an e-book.');
+  if (!htmlz && !zip.has('META-INF/container.xml') && !zip.names.some(n => /\.opf$/i.test(n))) throw new BookError('not-epub', 'This does not look like an e-book.');
   let opfPath = null;
-  if (zip.has('META-INF/container.xml')) {
+  if (!htmlz && zip.has('META-INF/container.xml')) {
     const c = parseXml(await dec('META-INF/container.xml'));
     const rf = findAll(c, 'rootfile').find(r => /oebps-package|opf/i.test((r.a['media-type'] || '') + (r.a['full-path'] || ''))) || find(c, 'rootfile');
     opfPath = rf?.a['full-path'] || null;
   }
+  if (htmlz) opfPath = zip.find('metadata.opf') || 'metadata.opf';
   opfPath ||= zip.names.find(n => /\.opf$/i.test(n));
-  if (!opfPath || !zip.has(opfPath)) throw new BookError('corrupt', 'This e-book is missing its book description.');
+  if (!htmlz && (!opfPath || !zip.has(opfPath))) throw new BookError('corrupt', 'This e-book is missing its book description.');
   // DRM: encryption.xml that scrambles anything other than fonts means the text itself is locked.
   if (zip.has('META-INF/rights.xml') || zip.has('META-INF/encryption.xml')) {
     let locked = zip.has('META-INF/rights.xml');
@@ -33,7 +36,7 @@ export async function openEpub(file, { signal } = {}) {
     }
     if (locked) throw new BookError('drm', 'This book is protected by DRM and cannot be opened.');
   }
-  const opf = parseXml(await dec(opfPath)), pkg = find(opf, 'package');
+  const opf = parseXml(htmlz && !zip.has(opfPath) ? '<package><metadata/><manifest/><spine/></package>' : await dec(opfPath)), pkg = find(opf, 'package');
   if (!pkg) throw new BookError('corrupt', 'This e-book is missing its book description.');
   const md = child(pkg, 'metadata'), manifestEl = child(pkg, 'manifest'), spineEl = child(pkg, 'spine');
   const metaText = name => clean(textOf(findAll(md, name)[0] || ''));
@@ -54,6 +57,7 @@ export async function openEpub(file, { signal } = {}) {
     if (!it || !zip.has(it.path) || /^image\//.test(it.type)) continue;
     chIndex.set(it.path, chapters.length); chapters.push({ path: it.path, id: it.id, title: '' });
   }
+  if (htmlz) { chapters.length = 0; chIndex.clear(); chIndex.set(htmlz, 0); chapters.push({ path: htmlz, title: '' }); }
   if (!chapters.length) { // some broken books have no spine: use every HTML file in name order
     for (const n of zip.names.filter(n => /\.(x?html?)$/i.test(n)).sort()) { chIndex.set(n, chapters.length); chapters.push({ path: n, title: '' }); }
   }
@@ -118,6 +122,7 @@ export async function openEpub(file, { signal } = {}) {
   let coverItem = [...items.values()].find(i => i.props.includes('cover-image'));
   if (!coverItem) { const cm = kids(md, 'meta').find(m => m.a.name === 'cover'); if (cm) coverItem = items.get(cm.a.content); }
   if (coverItem && !/^image\//.test(coverItem.type)) coverItem = null;
+  if (!coverItem && htmlz) { const cn = zip.names.find(n => /(^|\/)cover\.(jpe?g|png|gif|webp)$/i.test(n)); if (cn) coverItem = { path: cn, type: IMG_MIME[extOf(cn)] }; }
 
   const urls = new Set();
   const mimeFor = (p, declared) => declared || IMG_MIME[extOf(p)] || FONT_MIME[extOf(p)] || (extOf(p) === 'css' ? 'text/css' : 'application/octet-stream');
