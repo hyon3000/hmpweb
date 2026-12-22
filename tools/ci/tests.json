@@ -470,6 +470,11 @@
   {
    "file": "test-slideshow.py",
    "kind": "selenium"
+  },
+  {
+   "file": "test-playback-sheet-window.py",
+   "kind": "selenium",
+   "skip": "needs the user's large MIDI files in ~/Downloads (Test piece.mid, Impossible Piano), which are not in the repository; the test skips itself when they are missing; run locally"
   }
  ]
 }
