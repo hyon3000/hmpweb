@@ -146,5 +146,21 @@ const same = (a, b, n = 9) => { for (let k = 0; k < n; k++) if (!(a[k] === b[k] 
     const iy = new Idx({ cps: [], done: false }, { size: 64e6 }); alive = false; const c2 = { request: (t, f, onP) => new Promise((_, rej) => { c2.rej = rej; setTimeout(() => onP({ progress: .1, seekCps: [] }), 2); }), close() { c2.rej(Error('closed')); } };
     await iy.run({ wasm: async () => 0, makeClient: () => c2, alive: () => alive }); ok(iy.cancelled && !iy.failed && !iy.running, 'run stops quietly when the song is replaced');
   }
+  // ---- Notes counter source (Sheet mode of a file too big to engrave): the scan's note-on histogram must reproduce the exact played-note count ----
+  // The page counts with hmpOnsetCum (index_dev.html): exact at bin edges, linear inside a bin. Compare with the exact count from the cursor.
+  for (const seed of [11, 12, 13]) {
+    const buf = randomSmf(seed * 31337, { events: 2500 }), file = memFile(buf), r = (await call('scan', { file, wasm: embeddedWasm(), prepareMev: false })).result;
+    const cur = await mc.midiCursor(file, null, 22050, 1, 65535, 1048576), times = []; for (let e; (e = cur.next());) if ((e[2] >> 4) === 9 && e[4]) times.push(e[10]);
+    const bins = r.onsetBins, rate = r.onsetRate, P = new Float64Array(bins.length + 1); for (let i = 0; i < bins.length; i++) P[i + 1] = P[i] + bins[i];
+    const cum = x => { if (!(x > 0)) return 0; const n = P.length - 1, f = x * rate, i = Math.floor(f); return i >= n ? P[n] : P[i] + (P[i + 1] - P[i]) * (f - i); };
+    ok(P[P.length - 1] === times.length && r.noteCount === times.length, `seed ${seed}: histogram total ${P[P.length - 1]} / noteCount ${r.noteCount} vs exact ${times.length}`);
+    let worstEdge = 0, worstMid = 0;
+    for (let i = 0; i <= bins.length; i++) { const x = i / rate, exact = times.filter(t => t < x - 1e-9).length; worstEdge = Math.max(worstEdge, Math.abs(cum(x) - exact)); if (i < bins.length) worstMid = Math.max(worstMid, Math.abs(cum(x + .5 / rate) - times.filter(t => t < x + .5 / rate).length) - bins[i] / 2); }
+    ok(worstEdge <= 1e-6, `seed ${seed}: counter at bin edges is exact (worst ${worstEdge})`); ok(worstMid <= 1e-6, `seed ${seed}: counter inside a bin is within half the bin's notes`);
+  }
+  if (fs.existsSync(process.env.HMP_BIG_MIDI || '')) { // optional: the 144-hour test piece
+    const big = fs.readFileSync(process.env.HMP_BIG_MIDI), f = memFile(big), r = (await call('scan', { file: f, wasm: embeddedWasm(), quick: false })).result;
+    const tot = Array.from(r.onsetBins).reduce((a, b) => a + b, 0); ok(r.noteCount > 0 && tot === r.noteCount, `big piece: histogram total ${tot} == noteCount ${r.noteCount}`);
+  }
   console.log(fails ? 'FAILED ' + fails : 'PASS'); process.exit(fails ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });

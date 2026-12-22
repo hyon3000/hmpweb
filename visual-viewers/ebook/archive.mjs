@@ -44,5 +44,5 @@ const wrap = async (open, file, signal) => {
   const map = new Map(a.entries.filter(e => !e.dir).map(e => [e.name, e])), get = async n => { if (!map.has(n)) throw new BookError('missing', 'A page is missing.'); try { return await a.read(n); } catch (e) { if (e?.name === 'AbortError') throw e; throw new BookError(e?.code === 'too-big' ? 'too-big' : 'corrupt', 'This page could not be unpacked.'); } };
   return { kind: a.kind, packed: false, entries: [...map.values()].map(e => ({ name: e.name, size: e.size })), blob: async (n, t) => new Blob([await get(n)], { type: t || '' }), bytes: async n => (await get(n)).subarray(0, 8e6) };
 };
-export async function openRarArchive(file, { signal } = {}) { const { openArchive } = await import('../archive/open.mjs?v=1'); return wrap(openArchive, file, signal); }
+export async function openRarArchive(file, { signal } = {}) { const { openArchive } = await import('../archive/open.mjs?v=2'); return wrap(openArchive, file, signal); }
 export const openSevenArchive = openRarArchive; // openArchive() recognises the format itself

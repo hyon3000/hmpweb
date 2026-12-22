@@ -1,7 +1,7 @@
 // "Edit tools" tab of the score editor: friendly buttons for the one-step edit tools (score-edit-tools.mjs) and the Measure properties dialog. MIT.
 import * as T from './score-edit-tools.mjs?v=221';
 import * as P from './score-measure-props.mjs?v=221';
-import { openForm } from './score-dialogs.mjs?v=233';
+import { openForm } from './score-dialogs.mjs?v=235';
 
 const WHY = {
   select: 'Select some notes first: drag a box around them, or click one.', nochords: 'There are no chords to split here. Select a staff with chords.', staves: 'Not enough empty staves below. Add staves under this one first.',

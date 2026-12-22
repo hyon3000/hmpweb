@@ -9,7 +9,7 @@ async function font(url) {
 const n = (p, d, x = {}) => ({ k: 'n', p, d, ...x });
 // events: what to put among four quarter notes. Returns an SVG string (or '' when something is invalid).
 export async function previewSvg(events, o = {}) {
-  const { Engraver, SvgCtx, resolveStatesX } = await import('./score-engrave.mjs?v=233');
+  const { Engraver, SvgCtx, resolveStatesX } = await import('./score-engrave.mjs?v=235');
   const hdr = { ...defaultHeader(), bars: 'manual', ...(o.hdr || {}) }, staves = [{ staff: 0, name: '', clef: 'g', prog: 0, ch: 0, trans: 0, vol: 100, pan: 64 }];
   const pitches = ['C5', 'D5', 'E5', 'F5', 'G5', 'A5'], v = [];
   pitches.forEach((p, i) => { for (const e of events.filter(x => x.at === i)) { const { at, ...r } = e; v.push(r); } v.push(n(p, 4)); });

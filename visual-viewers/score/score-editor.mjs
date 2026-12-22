@@ -9,7 +9,7 @@ import { installCtlEdit } from './score-editor-ctl.mjs?v=221';
 import { installObjEdit } from './score-editor-obj.mjs?v=221';
 import { installGraceEdit } from './score-editor-grace.mjs?v=221';
 import { installOrnEdit } from './score-editor-orn.mjs?v=221';
-import { installEntry } from './score-editor-entry.mjs?v=233';
+import { installEntry } from './score-editor-entry.mjs?v=235';
 import { semisOf, centsOf, pitchWith, needsQa } from './score-accidentals.mjs?v=221';
 
 export const MAX_EDIT_MEASURES = Infinity;       // kept for older callers: there is no size limit any more

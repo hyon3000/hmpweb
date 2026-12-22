@@ -1,0 +1,39 @@
+/* First-run experience, shared empty states, shortcut sheet and "Report a problem" dialog.
+   Empty states use the editors' own colours (inherit) so they look the same in every editor. */
+.hmp-empty{display:flex;flex-direction:column;align-items:center;gap:10px;margin:10px auto;padding:0 8px;max-width:560px;text-align:center;color:inherit;font:13px/1.5 system-ui,'Segoe UI',Arial,sans-serif}
+.hmp-empty[hidden],.hmp-dropzone[hidden]{display:none!important}
+.hmp-empty-hint{margin:0;opacity:.8}
+.hmp-dropzone{box-sizing:border-box;width:100%;display:flex;flex-direction:column;align-items:center;gap:6px;padding:18px 16px;border:2px dashed currentColor;border-color:color-mix(in srgb,currentColor 38%,transparent);border-radius:10px;background:color-mix(in srgb,currentColor 6%,transparent);color:inherit;cursor:pointer;font:inherit;text-align:center;-webkit-tap-highlight-color:transparent}
+.hmp-dropzone:hover,.hmp-dropzone:focus-visible,.hmp-dropzone.hmp-over{border-color:#4a9eff;background:color-mix(in srgb,#4a9eff 14%,transparent);outline:none}
+.hmp-dropzone:focus-visible{box-shadow:0 0 0 2px #4a9eff}
+.hmp-dropzone b{font-weight:600;font-size:14px}
+.hmp-dropzone small{opacity:.7;font-size:12px}
+.hmp-chips{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+.hmp-chip{font:inherit;font-size:12px;padding:3px 11px;min-height:26px;border:1px solid color-mix(in srgb,currentColor 40%,transparent);border-radius:999px;background:color-mix(in srgb,currentColor 8%,transparent);color:inherit;cursor:pointer}
+.hmp-chip:hover,.hmp-chip:focus-visible{border-color:#4a9eff;background:color-mix(in srgb,#4a9eff 16%,transparent);outline:none}
+.hmp-keyhint{margin:0;font-size:12px;opacity:.7}
+.hmp-keyhint kbd,.hmp-sheet kbd{font:inherit;font-size:11.5px;padding:0 6px;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 45%,transparent);border-radius:4px;background:color-mix(in srgb,currentColor 8%,transparent)}
+/* main page, nothing open: drop zone sits under the title line, before the privacy note */
+#hmp-first-run{display:none;flex-direction:column;align-items:center;gap:12px;margin-top:22px;max-width:560px;width:100%;color:var(--t1,#e4e6ea);text-shadow:var(--sh,none)}
+#stage.idle #hmp-first-run{display:flex;position:relative;z-index:3;order:3}
+#stage.idle #start-note{order:4;margin-top:22px}
+#hmp-first-run .hmp-dropzone{text-shadow:none}
+/* welcome card: never blocks, corner of the stage */
+#hmp-welcome{position:absolute;right:14px;top:14px;z-index:6;box-sizing:border-box;width:min(300px,calc(100% - 28px));padding:12px 14px;border-radius:10px;border:1px solid var(--rule,rgba(255,255,255,.25));background:rgba(32,34,40,.92);color:#e9ebef;font:13px/1.45 system-ui,'Segoe UI',Arial,sans-serif;box-shadow:0 4px 18px rgba(0,0,0,.35)}
+#stage:has(#sheet:not([hidden])) #hmp-welcome{background:rgba(255,255,255,.95);color:#222;border-color:rgba(0,0,0,.2)}
+#hmp-welcome[hidden]{display:none!important}
+#hmp-welcome h3{margin:0 0 6px;font-size:14px}
+#hmp-welcome ol{margin:0 0 10px;padding-left:20px}#hmp-welcome li{margin:3px 0}
+#hmp-welcome button{font:inherit;font-size:12.5px;padding:4px 14px;min-height:28px;cursor:pointer}
+#stage.idle{overflow-y:auto}
+@media(max-width:600px){#hmp-welcome{position:relative;right:auto;top:auto;margin:10px auto 14px;order:-1;flex:none;text-align:left}#stage.idle #hmp-first-run{flex:none}#stage:not(.idle) #hmp-welcome{position:absolute;right:8px;top:8px}}
+.hmp-sheet{padding:0;min-width:min(380px,calc(100vw - 16px))}
+.hmp-sheet .dialogbody{padding:10px 14px;max-height:70vh;overflow:auto}
+.hmp-sheet table{border-collapse:collapse;width:100%}
+.hmp-sheet td{padding:3px 0;vertical-align:top;font-size:13px}.hmp-sheet td:first-child{white-space:nowrap;padding-right:16px}
+.hmp-sheet h4{margin:10px 0 2px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;opacity:.65}
+.hmp-report textarea{width:100%;box-sizing:border-box;min-height:84px;resize:vertical;font:inherit}
+.hmp-report pre{margin:4px 0 8px;padding:6px 8px;background:#fff;border:1px solid #ccc;max-height:140px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:12px/1.4 ui-monospace,Consolas,monospace}
+.hmp-report .dialogbody{max-width:min(520px,calc(100vw - 32px))}
+.hmp-report .hmp-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
+.hmp-report p{margin:6px 0}

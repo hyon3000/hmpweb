@@ -59,7 +59,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
 <div class="hmp-group"><label class="ae-dim">View <select id="ae-view"><option value="wave">Waveform</option><option value="wavedb">Waveform (dB scale)</option><option value="spec">Spectrogram (pitch view)</option></select></label></div>
 <label class="ae-dim"><input type="checkbox" id="ae-snap" checked> Snap to quiet points</label>
 <span class="ae-dim" id="ae-pos" aria-live="off"></span></div>
-<div class="ae-main"><div class="ae-stick"><div class="ae-plot"><canvas id="ae-axis" width="46" height="260" aria-label="Amplitude scale from -1 to 1. Wheel zooms the height, drag moves it, double-click resets."></canvas><canvas id="ae-canvas" tabindex="0" aria-label="Waveform. Drag to select. Arrow keys move, Shift+arrows select, plus and minus zoom."></canvas></div>
+<div class="ae-main"><div id="ae-empty"></div><div class="ae-stick"><div class="ae-plot"><canvas id="ae-axis" width="46" height="260" aria-label="Amplitude scale from -1 to 1. Wheel zooms the height, drag moves it, double-click resets."></canvas><canvas id="ae-canvas" tabindex="0" aria-label="Waveform. Drag to select. Arrow keys move, Shift+arrows select, plus and minus zoom."></canvas></div>
 <input id="ae-scroll" type="range" min="0" max="1000" value="0" aria-label="Scroll position" style="width:calc(100% - 46px);margin:0 0 0 46px"></div>
 <details class="ae-help-d"><summary>Help: mouse and keys</summary><p class="ae-dim" id="ae-help">Drag on the wave to select a part, or click to place the cursor. Mouse wheel zooms time and height. The wheel on the left scale zooms the height only, and on the time ruler the time only. Shift + wheel scrolls sideways. Double-click the left scale to reset the height.<br>Keys (click the wave first): Space = play or stop, arrows = move, Shift + arrows = select, + and - = zoom, Home and End = go to the start or end, Delete = delete, M = add a marker, Ctrl+X, C, V = cut, copy, paste (Ctrl+Shift+V mixes in), Ctrl+A = select all, Ctrl+D = duplicate, Alt + arrows = nudge by 10 ms, Ctrl+S = save, Ctrl+Z, Y = undo, redo. Press ? for the full list.</p></details>
 <details open><summary>Effects</summary>
@@ -230,6 +230,7 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
   // ---------------------------------------------------------------- UI state
   function syncButtons() {
     const has = !!S.chs, sel = has && hasSel(), busy = !!S.worker || S.locked;
+    { const em = $('ae-empty'); if (em) { if (!em.firstChild && globalThis.HmpEmptyState) em.append(globalThis.HmpEmptyState.make({ hint: 'No sound is open yet. Open an audio or video file to edit it, or use Generate to make a sound.', accept: $('ae-file').accept, onFiles: f => void openFile(f[0]), onOpen: () => $('ae-open').click() })); em.hidden = has; } }
     for (const id of ['ae-play', 'ae-all', 'ae-sil', 'ae-inssil', 'ae-save', 'ae-an-run', 'ae-mk-add', 'ae-preview', 'ae-fx-apply', 'ae-fx-chain', 'ae-fx-learn', 'ae-hear-orig']) $(id).disabled = !has || busy;
     for (const id of ['ae-cut', 'ae-copy', 'ae-del', 'ae-crop', 'ae-dup']) $(id).disabled = !sel || busy;
     $('ae-sil').disabled = !sel || busy;

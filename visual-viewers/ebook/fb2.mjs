@@ -5,8 +5,9 @@
 import { BookError } from './zip-reader.mjs?v=225';
 import { parseXml, child, kids, find, findAll, textOf, clean, decodeText, declaredEncoding } from './xml-lite.mjs?v=225';
 import { buildChapter, stripForSearch } from './sanitize.mjs?v=225';
+import { memberSource, spillToDisk, makeParts } from './member-source.mjs?v=230';
 
-const WIN = 4 * 1024 * 1024, MAX_SECTION = 48 * 1024 * 1024, MAX_ZIPPED = 64 * 1024 * 1024;
+const WIN = 4 * 1024 * 1024, BIG_SECTION = 4 * 1024 * 1024, PART = 1024 * 1024, SMALL_ZIPPED = 8 * 1024 * 1024; // a section over 4 MB is shown in 1 MB windows ("part 2 of 9")
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const L1 = new TextDecoder('latin1'), ascii = (b, a, z) => L1.decode(b.subarray(a, Math.min(z, b.length)));
 const nameAt = (b, i) => { // tag name starting right after '<' at b[i], or ''
@@ -103,15 +104,25 @@ function block(n, ctx, depth) {
 const FB2_CSS = 'h1,h2,h3,h4,h5,h6{text-align:center;margin:1.2em 0 .6em}.epigraph{margin:1em 0 1em 25%;font-style:italic}.cite{margin:1em 2em}.poem{margin:1em 0 1em 15%}.stanza{margin:.8em 0}.v{text-indent:0;margin:0}.author{text-align:right;font-style:italic}.subtitle{text-align:center;font-weight:bold}p{margin:.3em 0;text-indent:1.2em;text-align:justify}img.block{display:block;margin:1em auto}.note{text-decoration:none}table{border-collapse:collapse}td,th{border:1px solid #888;padding:2px 6px}';
 
 export async function openFb2(file, { signal, zip, entry } = {}) {
-  let src = file, nameForTitle = file.name;
-  if (zip) { // .fb2.zip: the one packed member; a very large one must be unpacked first
-    if (zip.sizeOf(entry) > MAX_ZIPPED) throw new BookError('too-big', 'This packed book is very large. Please unpack the ZIP first and open the .fb2 file inside.');
-    src = new Blob([await zip.bytes(entry, MAX_ZIPPED)]);
+  let src = file, nameForTitle = file.name, unpacked = null;
+  const drop = () => { try { unpacked?.dispose?.(); } catch { /* ok */ } unpacked = null; };
+  try {
+  if (zip) { // .fb2.zip: the one packed member. A small one is inflated in memory; a big one is stream-inflated to a temp file on disk (or read through a forward cursor) so it opens segmented like a plain .fb2
+    if (zip.sizeOf(entry) <= SMALL_ZIPPED) src = new Blob([await zip.bytes(entry, SMALL_ZIPPED)]);
+    else { src = unpacked = await memberSource(file, zip.find(entry) || entry, { signal }); }
   }
   const head = new Uint8Array(await src.slice(0, 4096).arrayBuffer());
-  if ((head[0] === 0xff && head[1] === 0xfe) || (head[0] === 0xfe && head[1] === 0xff)) { // UTF-16: re-encode once so the byte scanner works
-    if (src.size > MAX_ZIPPED) throw new BookError('too-big', 'This book uses a text format that is only supported for books under 64 MB.');
-    src = new Blob([new TextEncoder().encode(decodeText(new Uint8Array(await src.arrayBuffer())).replace(/^(<\?xml[^>]*?)encoding\s*=\s*["'][^"']*["']/i, '$1encoding="utf-8"'))]);
+  if ((head[0] === 0xff && head[1] === 0xfe) || (head[0] === 0xfe && head[1] === 0xff)) { // UTF-16: re-encode once (streamed to disk) so the byte scanner works
+    const le = head[0] === 0xff, td = new TextDecoder('utf-8'), te = new TextEncoder();
+    if (src.size <= SMALL_ZIPPED) src = new Blob([te.encode(decodeText(new Uint8Array(await src.slice(0, src.size).arrayBuffer())).replace(/^(<\?xml[^>]*?)encoding\s*=\s*["'][^"']*["']/i, '$1encoding="utf-8"'))]);
+    else {
+      const from = src, enc = le ? 'utf-16le' : 'utf-16be';
+      if (!from.stream && !(from.slice(0, 1).stream)) throw new BookError('too-big', 'This book uses a text format that this browser can only open for smaller books.');
+      const open = () => (from.stream ? from.stream() : from.slice(0, from.size).stream()).pipeThrough(new TextDecoderStream(enc)).pipeThrough(new TransformStream({ transform(str, c) { c.enqueue(te.encode(str)); } }));
+      const u2 = await spillToDisk(open, from.size, { signal, transform: u8 => te.encode(td.decode(u8).replace(/^(<\?xml[^>]*?)encoding\s*=\s*["'][^"']*["']/i, '$1encoding="utf-8"')) });
+      if (!u2) throw new BookError('too-big', 'This book uses a text format that this browser can only open for smaller books.');
+      drop(); src = unpacked = u2;
+    }
   }
   const ev = await scan(src, signal);
   const bodies = [], bin = new Map(), secs = [];
@@ -140,6 +151,16 @@ export async function openFb2(file, { signal, zip, entry } = {}) {
   const dec = bytes => decodeText(bytes, encHint);
   // titles of the chapters (first <title> in each) and book description
   await Promise.all(chapters.map(async (c, i) => { if (c.title) return; const b = new Uint8Array(await src.slice(ranges[i].start, Math.min(ranges[i].end, ranges[i].start + 1500)).arrayBuffer()); const m = /<title[^>]*>([\s\S]*?)<\/title>/.exec(dec(b)); c.title = m ? clean(m[1].replace(/<[^>]+>/g, ' ')) : 'Part ' + (i + 1); }));
+  { // a section over 4 MB is split into 1 MB windows (cut at paragraph ends) shown as "part k of n"
+    const nc = [], nr = [], first = new Map();
+    chapters.forEach((c, i) => {
+      const r = ranges[i]; first.set(i, nc.length);
+      if (r.end - r.start <= BIG_SECTION) { nc.push(c); nr.push(r); return; }
+      const parts = makeParts(src, r.start, r.end, PART);
+      for (let k = 0; k < parts.n; k++) { nc.push({ title: c.title + ' (part ' + (k + 1) + ' of ' + parts.n + ')' }); nr.push({ ...r, parts, k }); }
+    });
+    if (nc.length !== chapters.length) { for (const [id, i] of idToCh) idToCh.set(id, first.get(i)); chapters.length = 0; chapters.push(...nc); ranges.length = 0; ranges.push(...nr); }
+  }
   const descEnd = Math.min(bodies[0].start, 2 * 1024 * 1024);
   const desc = parseXml(dec(new Uint8Array(await src.slice(0, descEnd).arrayBuffer())));
   const ti = find(desc, 'title-info');
@@ -177,11 +198,10 @@ export async function openFb2(file, { signal, zip, entry } = {}) {
     const out = await buildChapter(doc, ctx);
     return { body: out.body, css: FB2_CSS + out.css, vertical: false, lang: meta.language, nodes: () => [...out.body.childNodes], revoke() { for (const u of mine) { URL.revokeObjectURL(u); urls.delete(u); } } };
   }
-  // A section bigger than 48 MB is shown from its beginning only, cut at a paragraph end, with a friendly note.
   async function sectionXml(i) {
-    const r = ranges[i]; if (r.end - r.start <= MAX_SECTION) return dec(new Uint8Array(await src.slice(r.start, r.end).arrayBuffer()));
-    let t = dec(new Uint8Array(await src.slice(r.start, r.start + 16 * 1024 * 1024).arrayBuffer())); const cut = t.lastIndexOf('</p>'); if (cut > 0) t = t.slice(0, cut + 4);
-    return t + '<p><emphasis>This part of the book is very large, so only its beginning is shown here.</emphasis></p>';
+    const r = ranges[i]; let a = r.start, z = r.end;
+    if (r.parts) [a, z] = await r.parts.range(r.k);
+    return dec(new Uint8Array(await src.slice(a, z).arrayBuffer()));
   }
   async function rawHtml(i) { const xml = await sectionXml(i); const tree = parseXml('<root>' + xml.replace(/^<\?xml[^>]*\?>/, '') + '</root>'); return block({ n: 'x', a: {}, c: find(tree, 'root').c }, {}, 0); }
   async function searchBody(i) {
@@ -191,5 +211,6 @@ export async function openFb2(file, { signal, zip, entry } = {}) {
     stripForSearch(d.body); return d.body;
   }
   async function cover() { if (!coverId || !bin.has(coverId)) return null; const e = bin.get(coverId); if (e.len > 30e6) return null; const u = await binUrl(coverId); if (!u) return null; const b = await (await fetch(u)).blob(); URL.revokeObjectURL(u); urls.delete(u); return b; }
-  return { kind: 'fb2', meta, rtl: /^(ar|he|fa|ur)/i.test(meta.language), chapters, toc, chapter, searchBody, rawHtml, cover, dispose() { for (const u of urls) URL.revokeObjectURL(u); urls.clear(); } };
+  return { kind: 'fb2', meta, rtl: /^(ar|he|fa|ur)/i.test(meta.language), chapters, toc, chapter, searchBody, rawHtml, cover, dispose() { for (const u of urls) URL.revokeObjectURL(u); urls.clear(); drop(); } };
+  } catch (e) { drop(); throw e; }
 }

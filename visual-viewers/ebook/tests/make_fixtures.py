@@ -323,6 +323,51 @@ def make_big_fb2(path, mb=600):
         for _ in range(mb): f.write(blk)
         f.write(b'</binary></FictionBook>')
 
+def _lorem_block(tag, n=40):
+    return ''.join('<p>%s paragraph %d. The quick brown fox jumps over the lazy dog while reading a very long book.</p>' % (tag, i) for i in range(n))
+
+def make_long_fb2(path, mb=100, sections=4, zipped=False, utf16=False):
+    """A FictionBook of ~mb MB of text. sections=1 makes ONE giant section (windowed by the reader). Streamed (never held in memory).
+    The text holds markers 'SEC<k>-START' and 'SEC<k>-END' and the last paragraph 'THE-END-MARKER'. zipped -> .fb2.zip (deflate: small on disk)."""
+    import zipfile
+    blk = _lorem_block('Filler', 400).encode('utf-8'); per = max(1, int(mb * 1024 * 1024 / sections / len(blk)))
+    def gen():
+        yield b'<?xml version="1.0" encoding="utf-8"?>\n<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0" xmlns:l="http://www.w3.org/1999/xlink"><description><title-info><genre>prose</genre><author><first-name>Long</first-name><last-name>Writer</last-name></author><book-title>Long Test Book</book-title><lang>en</lang></title-info></description><body>'
+        for k in range(1, sections + 1):
+            yield ('<section id="s%d"><title><p>Section %d</p></title><p>SEC%d-START</p>' % (k, k, k)).encode()
+            for _ in range(per): yield blk
+            yield ('<p>SEC%d-END</p>%s</section>' % (k, '<p>THE-END-MARKER</p>' if k == sections else '')).encode()
+        yield b'</body></FictionBook>'
+    if utf16:
+        with open(path, 'wb') as f:
+            f.write(b'\xff\xfe')
+            for c in gen(): f.write(c.decode('utf-8').replace('encoding="utf-8"', 'encoding="utf-16"').encode('utf-16-le'))
+    elif zipped:
+        with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED, compresslevel=1) as z, z.open('long.fb2', 'w', force_zip64=True) as f:
+            for c in gen(): f.write(c)
+    else:
+        with open(path, 'wb') as f:
+            for c in gen(): f.write(c)
+
+def make_long_chapter_epub(path, mb=60):
+    """An EPUB whose chapter 2 is ONE xhtml file of ~mb MB (deflated, streamed). Markers CH2-START / CH2-END; chapters 1 and 3 are small."""
+    import zipfile
+    blk = _lorem_block('Filler', 400).encode('utf-8'); per = max(1, int(mb * 1024 * 1024 / len(blk)))
+    X = '<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml"><head><title>%s</title></head><body>%s'
+    opf = '<?xml version="1.0" encoding="utf-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="id"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="id">urn:uuid:777</dc:identifier><dc:title>Long Chapter Book</dc:title><dc:language>en</dc:language></metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="c2.xhtml" media-type="application/xhtml+xml"/><item id="c3" href="c3.xhtml" media-type="application/xhtml+xml"/><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/></manifest><spine><itemref idref="c1"/><itemref idref="c2"/><itemref idref="c3"/></spine></package>'
+    nav = '<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>nav</title></head><body><nav epub:type="toc"><ol><li><a href="c1.xhtml">One</a></li><li><a href="c2.xhtml">Two (long)</a></li><li><a href="c3.xhtml">Three</a></li></ol></nav></body></html>'
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr(zipfile.ZipInfo('mimetype'), 'application/epub+zip', zipfile.ZIP_STORED)
+        z.writestr('META-INF/container.xml', '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>', zipfile.ZIP_DEFLATED)
+        z.writestr('OEBPS/content.opf', opf, zipfile.ZIP_DEFLATED); z.writestr('OEBPS/nav.xhtml', nav, zipfile.ZIP_DEFLATED)
+        z.writestr('OEBPS/c1.xhtml', X % ('One', '<h1>One</h1><p>Small first chapter.</p></body></html>'), zipfile.ZIP_DEFLATED)
+        zi = zipfile.ZipInfo('OEBPS/c2.xhtml'); zi.compress_type = zipfile.ZIP_DEFLATED
+        with z.open(zi, 'w', force_zip64=True) as f:
+            f.write((X % ('Two', '<h1>Two</h1><p>CH2-START</p>')).encode())
+            for _ in range(per): f.write(blk)
+            f.write(b'<p>CH2-END</p></body></html>')
+        z.writestr('OEBPS/c3.xhtml', X % ('Three', '<h1>Three</h1><p>Small last chapter.</p></body></html>'), zipfile.ZIP_DEFLATED)
+
 def make_all(d):
     d = pathlib.Path(d); d.mkdir(parents=True, exist_ok=True); out = {}
     def reg(name, fn, *a, **k):

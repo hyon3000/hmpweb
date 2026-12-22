@@ -1,23 +1,23 @@
 // HMP score editor panel (non-modal, docked like the audio editor). MIT.
 // Editing works on any score size: the file stays read-only, edits live in a sparse overlay (score-store.mjs) and Save streams a new file.
 import { BLOCK, CLEFS, normalizeScore, resolveStates, emptyScore, midiOf, parsePitch, STEPS, KINDS, HEADS, DYNAMICS, cloneJSON, evTicks, keyAlters, beatTicks } from './score-model.mjs?v=221';
-import { migrateTempo } from './score-tempo.mjs?v=233';
-import { mountKeys } from './score-panel-keys.mjs?v=233';
+import { migrateTempo } from './score-tempo.mjs?v=235';
+import { mountKeys } from './score-panel-keys.mjs?v=235';
 import { QA_INFO } from './score-accidentals.mjs?v=221';
-import { ScoreEditor } from './score-editor.mjs?v=233';
+import { ScoreEditor } from './score-editor.mjs?v=235';
 import { ScoreStore } from './score-store.mjs?v=221';
-import { openForm, renderInspector, SCORE_FIELDS, PAGE_FIELDS, STAFF_FIELDS, MEASURE_FIELDS, ART_GROUPS, ART_NAMES, GM, CLEF_IDS, clefName, setPath, getPath } from './score-dialogs.mjs?v=233';
+import { openForm, renderInspector, SCORE_FIELDS, PAGE_FIELDS, STAFF_FIELDS, MEASURE_FIELDS, ART_GROUPS, ART_NAMES, GM, CLEF_IDS, clefName, setPath, getPath } from './score-dialogs.mjs?v=235';
 import { mountPiano } from './score-piano.mjs?v=221';
-import * as MIDI from './score-midi.mjs?v=233';
-import { createPlayback } from './score-play.mjs?v=233';
-import { startViewHost, MSG_INPAGE } from './score-view-host.mjs?v=233';
-import { mountStaffTools } from './score-staves-ui.mjs?v=233';
+import * as MIDI from './score-midi.mjs?v=235';
+import { createPlayback } from './score-play.mjs?v=235';
+import { startViewHost, MSG_INPAGE } from './score-view-host.mjs?v=235';
+import { mountStaffTools } from './score-staves-ui.mjs?v=235';
 import { mountAccPalette } from './score-panel-acc.mjs?v=221';
 import { DUR_ICON } from './score-acc-icons.mjs?v=221';
-import { mountControlsUi } from './score-panel-ctl.mjs?v=233';
+import { mountControlsUi } from './score-panel-ctl.mjs?v=235';
 import { mountChordStrip } from './score-panel-chords.mjs?v=221';
-import { mountEditTools } from './score-panel-tools.mjs?v=233';
-import { mountObjectsUi } from './score-objects-ui.mjs?v=233';
+import { mountEditTools } from './score-panel-tools.mjs?v=235';
+import { mountObjectsUi } from './score-objects-ui.mjs?v=235';
 import { scoreToXml } from './score-xml.mjs?v=221';
 import { gracePalette, graceKey } from './score-panel-grace.mjs?v=221';
 import { ornPalette, ornKey } from './score-panel-orn.mjs?v=221';
@@ -66,7 +66,7 @@ export function mountPanel(dlg) {
 <span class="se-grp" role="group" aria-label="View"><button id="se-zoomout" title="Smaller score (Ctrl+-)" aria-label="Zoom out">−</button><span id="se-zoomlbl" class="se-dim" title="Size of the score on screen (Ctrl+wheel, Ctrl+= and Ctrl+- also zoom)">100%</span><button id="se-zoomin" title="Bigger score (Ctrl+=)" aria-label="Zoom in">+</button><button id="se-tabsBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="se-popup" title="More tools: marks, loudness and tempo, words, measure, staff … (Ctrl+K)">More tools ▾</button></span></div>
 <div class="se-bar" id="se-stv" role="toolbar" aria-label="Staves and hidden objects"></div></div>
 <style>#dlg-score-editor button.armed{background:#b8860b;color:#fff;box-shadow:inset 0 0 0 2px #ffd54a}</style><p class="se-dim" id="se-arm-hint" role="status" hidden style="margin:2px 8px;color:#ffd54a"></p>
-<div class="se-main"><div class="se-wrap" id="se-wrap"><div class="se-band" id="se-band" hidden></div></div><input class="se-scroll" id="se-scroll" type="range" min="0" max="0" value="0" aria-label="Scroll through the score"><aside class="se-insp" id="se-insp" aria-label="Details of the selection"></aside></div>
+<div class="se-main"><div class="se-wrap" id="se-wrap"><div id="se-empty" style="position:absolute;inset:0;z-index:2;display:flex;align-items:center;justify-content:center;background:inherit"></div><div class="se-band" id="se-band" hidden></div></div><input class="se-scroll" id="se-scroll" type="range" min="0" max="0" value="0" aria-label="Scroll through the score"><aside class="se-insp" id="se-insp" aria-label="Details of the selection"></aside></div>
 <div class="se-piano" id="se-piano" hidden></div>
 <div class="se-statusrow"><span class="se-mode" id="se-mode" title="What a click or a key does right now"></span><div class="se-status" id="se-status" role="status" aria-live="polite">Choose New to start a blank score, or Open score / Import MIDI to load one.</div><button type="button" id="se-cancel" hidden style="flex:none;margin:2px 6px">Cancel</button></div>
 <div class="se-popup" id="se-popup" hidden><div class="se-tabs" role="tablist" aria-label="Palettes">${[['marks', 'Marks'], ['grace', 'Grace notes'], ['orn', 'Ornaments'], ['dyn', 'Loudness, tempo'], ['words', 'Words and symbols'], ['lines', 'Lines'], ['measure', 'Measure'], ['staff', 'Staff and voices'], ['controls', 'Controls'], ['edit', 'Quick edit'], ['tools', 'Edit tools']].map(([k, n]) => `<button role="tab" data-tab="${k}" aria-selected="false" aria-controls="se-pal">${n}</button>`).join('')}</div><div class="se-bar se-pal" id="se-pal" hidden></div></div>
@@ -232,7 +232,7 @@ export function mountPanel(dlg) {
   }
   async function doExport(kind) {
     if (!ed) { say('Open or create a score first.'); return; }
-    if (kind === 'doc') { try { await busy; await pushChanges(); const m = await import('./score-panel-export.mjs?v=233'); m.openExportDialog({ host: dlg, doc: { hdr: ed.hdr, staves: ed.staves, count, read: readRange, title }, say, prepare: async () => { await busy; await pushChanges(); } }); } catch (e) { console.warn('[score] export dialog', e); say('The export window could not open. Try again.'); } return; }
+    if (kind === 'doc') { try { await busy; await pushChanges(); const m = await import('./score-panel-export.mjs?v=235'); m.openExportDialog({ host: dlg, doc: { hdr: ed.hdr, staves: ed.staves, count, read: readRange, title }, say, prepare: async () => { await busy; await pushChanges(); } }); } catch (e) { console.warn('[score] export dialog', e); say('The export window could not open. Try again.'); } return; }
     try {
       await busy; await pushChanges(); const name = safeName(), a = count > MAX_EXPORT ? ed.cur.m : 0, b = Math.min(count, a + MAX_EXPORT), part = count > MAX_EXPORT;
       if (kind === 'mid') { download(await midiBlob(a, b), name + '.mid'); say(part ? 'The score is very long, so the MIDI file holds ' + (b - a) + ' measures from measure ' + (a + 1) + '.' : 'Saved the MIDI file.'); }
@@ -251,7 +251,9 @@ export function mountPanel(dlg) {
   // ------------------------------------------------------------ UI sync
   const KEEP_ENABLED = ['se-new', 'se-open', 'se-midi-in', 'se-close', 'se-export', 'se-play', 'se-pause', 'se-stop', 'se-standBtn', 'se-zoom', 'se-file', 'se-inspBtn'];
   function syncUi() {
-    const can = !!ed; for (const el of dlg.querySelectorAll('.se-bar button, .se-bar select, .se-bar input')) { if (KEEP_ENABLED.includes(el.id) || el.closest('.pn-bar')) continue; el.disabled = !can; }
+    const can = !!ed;
+    { const em = $('se-empty'); if (em) { if (!em.firstChild && globalThis.HmpEmptyState) em.append(globalThis.HmpEmptyState.make({ hint: 'No score is open yet. Choose New for a blank score, or open or import one.', accept: $('se-file').accept, onFiles: f => void openFile(f[0]), onOpen: () => $('se-open').click() })); em.hidden = can; } }
+    for (const el of dlg.querySelectorAll('.se-bar button, .se-bar select, .se-bar input')) { if (KEEP_ENABLED.includes(el.id) || el.closest('.pn-bar')) continue; el.disabled = !can; }
     if (!can) { armed = false; restMode = false; paintArm(); $('se-save').disabled = true; paintMode(); return; }
     $('se-del').disabled = !ed.sel.size; $('se-props').disabled = ed.sel.size !== 1; $('se-undo').disabled = !ed.undoS.length; $('se-redo').disabled = !ed.redoS.length; $('se-save').disabled = false;
     for (const b of dlg.querySelectorAll('[data-dur]')) b.classList.toggle('on', +b.dataset.dur === ed.input.d); paintArm();
@@ -682,7 +684,7 @@ export function mountPanel(dlg) {
   async function openStandFromPanel() {
     if (standApi) return;
     try {
-      const { openStand } = await import('./score-stand.mjs?v=233');
+      const { openStand } = await import('./score-stand.mjs?v=235');
       const items = []; if (ed) { await pushChanges(); items.push({ name: title + '.hmpscore', file: srcFile || null, size: srcFile ? srcFile.size : 0, overlay: ed.store.describe(new Set()) }); }
       standApi = await openStand({ items, onClose: () => { standApi = null; if (host?.mode === 'page') { host.claim(); void api.onOpen(); } } });
     } catch (e) { console.warn('[score] stand', e); say('The music stand could not be opened. Try again.'); }

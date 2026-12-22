@@ -6,7 +6,7 @@
 import { ArchiveError, MAX_UNPACKED, readBytes, u16, u32 } from './common.mjs?v=1';
 import { Sha1 } from './sha.mjs?v=1';
 import { Rar5State, unpack5, applyFilters5 } from './rar5-lz.mjs?v=1';
-import { Rar3State, unpack3 } from './rar3-lz.mjs?v=1';
+import { Rar3State, unpack3, applyFilters } from './rar3-lz.mjs?v=2';
 import { pbkdf2, hmac, utf8, utf16le, aesCbcDecrypt, eq } from '../password/crypto.mjs?v=1';
 import { crc32 } from '../office-region/zip-build.mjs?v=222';
 import { sha256 } from './sha.mjs?v=1';
@@ -173,7 +173,7 @@ async function openRar4(file, password, signal) {
     let start = 0;
     for (const x of run) { const sz = entries[x].size, idx = run.indexOf(x);
       if (idx > cache.upTo) { if (x > i) break; const d = await packedOf(entries[x], sig); try { unpack3(cache.state, d, cache.buf, start, start + sz); } catch (err) { if (err.code === 'corrupt' && entries[x].enc) throw new ArchiveError('wrong-password'); throw err; } cache.upTo = idx; }
-      if (x === i) { const out = cache.buf.slice(start, start + sz); verify(e, out); return out; }
+      if (x === i) { const out = applyFilters(cache.state, cache.buf.slice(start, start + sz), start); verify(e, out); return out; }
       start += sz; }
     throw new ArchiveError('corrupt');
   };

@@ -3,7 +3,7 @@
 //    set the NEXT note instead of changing the selected one), tie to the next note, extend selection from the cursor, bar / staff helpers,
 //    tempo marks stored once for the whole score (staff 0, voice 0, exact time in `at`), automatic bars (cursor moves on when a bar is full).
 import { evTicks, cloneJSON, newMeasure, splitLength } from './score-model.mjs?v=221';
-import { tempoAt } from './score-tempo.mjs?v=233';
+import { tempoAt } from './score-tempo.mjs?v=235';
 
 const isNote = e => e && (e.k === 'n' || e.k === 'c');
 const hasDur = e => e && (e.k === 'n' || e.k === 'c' || e.k === 'r');

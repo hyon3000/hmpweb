@@ -82,7 +82,7 @@ async function open(m) {
   await loadCore(m.core, m.coreURL);
   input = mountFile(m.file);
   // ffprobe writes JSON to a bounded temporary result, not a media copy.
-  run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration:stream=index,codec_type,codec_name,channels,sample_rate,start_time,duration,width,height,avg_frame_rate', '-of', 'json', '-o', '/probe.json', input]);
+  run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration:stream=index,codec_type,codec_name,channels,sample_rate,start_time,duration,width,height,avg_frame_rate,r_frame_rate', '-of', 'json', '-o', '/probe.json', input]);
   info = JSON.parse(ff.FS.readFile('/probe.json', { encoding: 'utf8' }));
   unlink('/probe.json');
   const tracks = info.streams.filter((s) => s.codec_type === 'audio');
