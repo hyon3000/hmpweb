@@ -248,12 +248,25 @@
   }
 
   /* ---------- public read API ---------- */
+  const NEED_WAIT_MS = 12000, NEED_QUIET_MS = 60000; let gaveUpAt = 0;
   async function fetchAsset(path, init = {}) {
     const e = byPath(path) || { path: normPath(path), size: 0, sha: '', src: 'l', url: '' };
     for (let round = 0; round < 2; round++) {
       const r = await getResponse(e, init.signal);
       if (r) return r;
-      if (round === 0) await new Promise(res => { waiters.push({ list: [e], res }); openDialog({ mode: 'need' }); });
+      // Ask the person once (the banner stays up). Nobody may be there to answer (playlist auto-advance, unattended playback): after
+      // NEED_WAIT_MS give up with the friendly error below so the caller can skip the item; while the banner is ignored, other
+      // missing files do not wait again (NEED_QUIET_MS) - an undecodable item must never hang the playlist.
+      if (round === 0 && Date.now() - gaveUpAt > NEED_QUIET_MS) {
+        const w = { list: [e], res: null, timer: 0 };
+        const answered = await new Promise(res => {
+          w.res = res; waiters.push(w); openDialog({ mode: 'need' });
+          w.timer = setTimeout(() => { waiters = waiters.filter(x => x !== w); res(false); }, NEED_WAIT_MS);
+          init.signal?.addEventListener('abort', () => { clearTimeout(w.timer); waiters = waiters.filter(x => x !== w); res(false); }, { once: true });
+        });
+        clearTimeout(w.timer);
+        if (!answered) { gaveUpAt = Date.now(); break; }
+      } else if (round === 0) break;
     }
     const err = new Error('HMP needs "' + friendlyName(e.path) + '", which is not saved for offline use yet. Choose your HMP folder, or connect to the internet once, then try again.');
     err.hmpFriendly = true;
