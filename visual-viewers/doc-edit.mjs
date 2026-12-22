@@ -420,6 +420,7 @@ async function textEditor(ctx) {
 // ---- entry ---------------------------------------------------------------------------------------------------------
 // ctx: { file, mode: 'text' | 'docx' | 'pptx' | 'odf' | 'hwpx', ext, container, bar, status(text), onChange() }
 export async function startEditing(ctx) {
+  { const { recall } = await import('./password/unlocked.mjs'); const plain = recall(ctx.file); if (plain) ctx = { ...ctx, file: plain }; } // a password-protected file the user already unlocked: edit its plain copy
   // Markdown shown as a rendered page: edit right in the page (md-edit.mjs); other cases use the text editor below.
   if (ctx.mode === 'md') {
     try { return await (await import('./md-edit.mjs?v=221')).startMdEditing(ctx, makeStore); }

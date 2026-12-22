@@ -755,7 +755,7 @@ globalThis.hmpViewersReady?.then(() => { for (const [extension, mount] of hmpDev
 // Markdown (.md etc.) is rendered like a Markdown reader; it still counts as plain text for routing (View source switches back).
 const HMP_MD_EXT = new Set('md markdown mdown mkd mkdn'.split(' '));
 const hmpMdMount = async (file, container, opts) => (await import('./visual-viewers/md-reader.mjs?v=222')).mountMdReader(file, container, opts);
-const HMP_PW_EXT = new Set('docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm doc dot xls xlt odt ott ods ots odp otp cbz zip ppt pps pot rar 7z cbr cb7'.split(' '));
+const HMP_PW_EXT = new Set('docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm doc dot xls xlt odt ott ods ots odp otp cbz zip ppt pps pot hwp hwpx rar 7z cbr cb7'.split(' '));
 function hmpVisualMountFor(file) {
     if (HMP_MD_EXT.has(hmpRawExt(file)) && !hmpKnownText.has(file)) return hmpMdMount;
     const extension = hmpCanonicalExt(file);

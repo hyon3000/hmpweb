@@ -13,7 +13,7 @@ const errOf = async b => { try { await hwp.load(b); return null; } catch (e) { r
 // locked files: friendly message and code, never a raw error
 for (const [name, flags] of [['password', 2], ['distribution', 4], ['DRM', 16], ['certificate', 256], ['CCL', 1024]]) {
   const e = await errOf(make({flags}, [secd]));
-  ok(e && e.code === 'protected' && /read-only|read it|cannot be edited/.test(e.message), name + ' refused friendly: ' + (e && e.message));
+  ok(e && e.code === 'protected' && /read-only|read it|cannot be edited|distribution document. Enter its password/.test(e.message), name + ' refused friendly: ' + (e && e.message));
 }
 // objects: shapes / equation / OLE / thin line / header become grey boxes (or are counted), text stays editable
 const m = await hwp.load(make({}, [secd, {text: 'Para two', shapes: [[0, 1]]}, {text: '', obj: {id: 'gso ', w: 9000, h: 5000, kid: 0x4c}}, {text: '', obj: {id: 'eqed', w: 6000, h: 1500}},

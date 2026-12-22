@@ -10,6 +10,7 @@
 //   para = {t:'p', id, ps, cs0, runs:[ {s, cs} | {tbl} | {pic} ]}
 //   tbl  = {rows:[[cell]], cols, w, h}   cell = {col,row,cs,rs,w,h,paras:[para]}
 //   pic  = {bin, w, h}
+import {recall} from '../../password/unlocked.mjs';
 import {openCfb} from '../../office-region/cfb-range.mjs?v=227';
 import {placeholderPng} from './hwp-placeholder.mjs?v=222';
 import {colorFromBgr} from '../common/bytes.mjs?v=222';
@@ -56,6 +57,8 @@ export async function readHwp(file, opts = {}) {
   }
 }
 async function readHwpInner(file, {signal} = {}) {
+  // A distribution document whose password was typed in the viewer is read from its unlocked plain copy (password/unlocked.mjs); without it the locked check below keeps it read-only.
+  const unlocked = recall(file); if (unlocked) file = unlocked;
   check(file.size <= LIMITS.maxFile, 'too-big', 'This document is too large to edit here, but you can still read it.');
   let cfb;
   try { cfb = await openCfb(file, signal); } catch { throw new HwpError('format', 'This does not look like an HWP 5 document.'); }
@@ -66,6 +69,7 @@ async function readHwpInner(file, {signal} = {}) {
   const {version: ver, compressed} = checkHwpHeader(hb, code => {
     if (code === 'format') throw new HwpError('format', 'This does not look like an HWP 5 document.');
     if (code === 'protected') throw new HwpError('protected', 'This HWP file is password protected, so it cannot be edited here.');
+    if (new DataView(hb.buffer, hb.byteOffset, hb.byteLength).getUint32(36, true) & 4) throw new HwpError('protected', 'This is a distribution document. Enter its password to edit it.');
     throw new HwpError('protected', 'This HWP file is a locked copy (distribution document, DRM or copy-protected), so it stays read-only.');
   });
   const stream = async e => { const raw = await collect(bytes(e), LIMITS.maxStream); return compressed ? inflateRaw(raw, LIMITS.maxStream) : raw; };
@@ -75,6 +79,7 @@ async function readHwpInner(file, {signal} = {}) {
   check(di, 'format', 'HWP document information is missing.');
   const model = {kind: 'hwp', version: [ver >>> 24, (ver >>> 16) & 255, (ver >>> 8) & 255, ver & 255].join('.'), fonts: [], charShapes: [], paraShapes: [], sections: [], bin: new Map(),
     lost: ['styles (flattened)', 'headers/footers', 'footnotes/endnotes', 'drawing shapes, text boxes, equations, OLE objects', 'fields except text', 'page numbering', 'change tracking', 'scripts'], warnings: [], lostCounts: {shapes: 0, equations: 0, ole: 0, pictures: 0, headers: 0}};
+  if (unlocked) model.warnings.push('distribution document: saved as a normal document, the distribution protection is not kept');
   const binInfo = []; let idCounts = null;
   for (const r of records(await stream(di))) {
     const d = r.d;

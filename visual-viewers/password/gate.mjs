@@ -3,14 +3,17 @@
 // Detects protection by looking at the container only, asks with the shared dialog (password-prompt.mjs), checks the password with the
 // format's own verifier, rebuilds the file as an ordinary one (original untouched) and hands it to the normal viewer.
 import { askPassword } from '../password-prompt.mjs?v=1';
-export const GATED = new Set('docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm doc dot xls xlt ppt pps pot odt ott ods ots odp otp cbz zip rar 7z cbr cb7'.split(' '));
-const OOX = new Set('docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm'.split(' ')), LEG = new Set(['doc', 'dot', 'xls', 'xlt']), PPT = new Set(['ppt', 'pps', 'pot']), ODFX = new Set('odt ott ods ots odp otp'.split(' '));
+import { remember } from './unlocked.mjs';
+export const GATED = new Set('docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm doc dot xls xlt ppt pps pot odt ott ods ots odp otp hwp hwpx cbz zip rar 7z cbr cb7'.split(' '));
+const OOX = new Set('docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm'.split(' ')), LEG = new Set(['doc', 'dot', 'xls', 'xlt']), PPT = new Set(['ppt', 'pps', 'pot']), ODFX = new Set('odt ott ods ots odp otp hwpx'.split(' '));
 export const SIZE_LIMIT = 1 << 30;
 const MSG = {
   corrupt: 'This protected file looks damaged or incomplete, so it cannot be opened.',
   unsupported: 'This file uses a kind of password protection that is not supported here.',
   'unsupported-pack': 'This protected archive uses a packing method that cannot be opened here.',
   'too-big-unpacked': 'This protected archive is too large to unlock in the browser once it is unpacked (the limit is 512 MB). Please unpack it with its own application.',
+  'hwp-password': 'This HWP file is protected with Hancom\'s own password method for the older .hwp format, which cannot be opened here. In Hancom Office, save it as HWPX (with its password) or without a password, and open that file.',
+  'hwpx-dist': 'This is a Hancom distribution document (HWPX). Its key is kept by Hancom Office, so it cannot be shown here. Open it in Hancom Office, or ask the author for a normal copy.',
   'too-big': 'This protected file is too large to unlock in the browser (the limit is 1 GB). Please unlock it in its own application first.',
 };
 const note = (container, text, button) => {
@@ -25,7 +28,8 @@ async function detect(file, ext, signal) {
   if (cfbMagic && OOX.has(ext)) { const m = await import('./ooxml.mjs?v=1'), c = await m.inspectOoxml(file, signal); if (c) return { kind: 'ooxml', m, c }; }
   if (cfbMagic && LEG.has(ext)) { const m = await import('./legacy.mjs?v=2'), c = await m.inspectLegacy(file, signal); if (c) return { kind: 'legacy', m, c }; }
   if (cfbMagic && PPT.has(ext)) { const m = await import('./ppt.mjs?v=1'), c = await m.inspectPpt(file, signal); if (c) return { kind: 'ppt', m, c }; }
-  if (zip && ODFX.has(ext)) { const m = await import('./odf.mjs?v=1'), c = await m.inspectOdf(file, signal); if (c) return { kind: 'odf', m, c }; }
+  if (zip && ODFX.has(ext)) { const m = await import('./odf.mjs?v=1'), c = await m.inspectOdf(file, signal); if (c) return c.distribution ? { kind: 'hwpxdist', c } : { kind: 'odf', m, c }; }
+  if (cfbMagic && ext === 'hwp') { const m = await import('./hwp-dist.mjs?v=1'), c = await m.inspectHwpDist(file, signal); if (c?.kind === 'dist') return { kind: 'hwpdist', m, c }; if (c?.kind === 'password') return { kind: 'hwppw', c }; }
   if ((h[0] === 0x52 && h[1] === 0x61) || (h[0] === 0x37 && h[1] === 0x7a)) { const m = await import('./archive.mjs?v=1'), c = await m.inspectArchive(file, signal); if (c) return { kind: 'archive', m, c }; }
   if (zip && (ext === 'cbz' || ext === 'zip')) { const m = await import('./zip.mjs?v=1'), c = await m.inspectZip(file, signal); if (c) return { kind: 'zip', m, c }; }
   return null;
@@ -48,6 +52,9 @@ export async function openWithPassword(mount, file, container, opts, ext) {
   const bye = () => { gone = true; container.querySelectorAll('[data-hmp-pw-note]').forEach(n => n.remove()); if (typeof cleanup === 'function') return cleanup(); };
   const attempt = async () => {
     container.querySelectorAll('[data-hmp-pw-note]').forEach(n => n.remove());
+    if (d.kind === 'hwppw') { note(container, MSG['hwp-password']); return; }
+    if (d.kind === 'hwpxdist') { note(container, MSG['hwpx-dist']); return; }
+    if (d.kind === 'hwpdist') { cleanup = await openDistribution(d, mount, file, container, opts); return; }
     if (d.error) { note(container, MSG[d.error] || MSG.corrupt); return; }
     if (file.size > SIZE_LIMIT) { note(container, MSG['too-big']); return; }
     let wrong = false, blob = null;
@@ -62,10 +69,38 @@ export async function openWithPassword(mount, file, container, opts, ext) {
       if (blob) break; wrong = true;
     }
     const plain = new File([blob], file.name, { type: file.type, lastModified: file.lastModified });
-    container.dataset.hmpDecrypted = '1';
+    container.dataset.hmpDecrypted = '1'; remember(file, plain);
     cleanup = await mount(plain, container, opts);
     note(container, 'Decrypted view — the original file is unchanged.').style.cssText += ';position:absolute;right:8px;bottom:8px;padding:4px 8px;font-size:12px;background:rgba(0,0,0,.75);color:#fff;border-radius:4px;pointer-events:none;z-index:2';
   };
   await attempt();
   return bye;
+}
+
+// HWP 5 distribution document: shown at once (its key travels inside the file, as in Hancom's own viewer); the password only lifts the
+// editing restriction. Copy is blocked while locked when the document asks for it. A wrong password keeps it locked.
+async function openDistribution(d, mount, file, container, opts) {
+  let plain;
+  try { plain = new File([await d.m.decryptHwpDist(file, d.c, { signal: opts?.signal })], file.name, { type: file.type, lastModified: file.lastModified }); }
+  catch (e) { if (e?.name === 'AbortError') throw e; note(container, MSG[e?.code] || MSG.corrupt); return null; }
+  container.dataset.hmpDistribution = '1';
+  const cleanup = await mount(plain, container, opts), d0 = container.ownerDocument;
+  let locked = true;
+  const block = e => { if (locked && d.c.copyBlocked) e.preventDefault(); };
+  for (const t of ['copy', 'cut', 'dragstart']) container.addEventListener(t, block);
+  if (d.c.copyBlocked) { container.dataset.hmpCopyLocked = '1'; container.style.userSelect = 'none'; }
+  const bar = note(container, 'This is a distribution document. Enter its password to edit it.', { label: 'Enter password', run: async () => {
+    let wrong = false;
+    for (;;) {
+      let pw = await askPassword({ fileName: file.name, wrong, doc: d0 });
+      if (pw == null) return;
+      let ok = false; try { ok = await d.m.checkDistPassword(d.c, pw); } finally { pw = null; }
+      if (ok) break; wrong = true;
+    }
+    locked = false; remember(file, plain); delete container.dataset.hmpCopyLocked; container.style.userSelect = '';
+    bar.firstChild.textContent = 'Editing is unlocked. Saving writes a normal document (the distribution protection is not kept).'; bar.querySelector('button')?.remove();
+  } });
+  bar.style.cssText += ';position:absolute;right:8px;bottom:8px;padding:4px 8px;font-size:12px;background:rgba(0,0,0,.75);color:#fff;border-radius:4px;z-index:2';
+  bar.querySelector('button').style.cssText += ';color:#111;background:#f2f2f2;border:1px solid #888;border-radius:3px;padding:2px 8px;cursor:pointer';
+  return () => { for (const t of ['copy', 'cut', 'dragstart']) container.removeEventListener(t, block); return typeof cleanup === 'function' ? cleanup() : undefined; };
 }

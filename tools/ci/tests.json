@@ -186,6 +186,11 @@
    ]
   },
   {
+   "file": "visual-viewers/password/tests/hwp-password.test.mjs",
+   "kind": "node",
+   "skip": "sample-based cases need the user's private Hancom Office files in ~/Downloads, which are not in the repository (the CFB writer case runs anywhere; each sample case prints SKIP when its file is missing)"
+  },
+  {
    "file": "visual-viewers/password/tests/ppt-password.test.mjs",
    "kind": "node"
   },
@@ -397,6 +402,11 @@
    "file": "test-password-docs.py",
    "kind": "selenium",
    "skip": "needs LibreOffice with python UNO to make xls/doc/odt fixtures (the node test-password-docs.mjs covers the crypto without them)"
+  },
+  {
+   "file": "test-password-hwp.py",
+   "kind": "selenium",
+   "skip": "needs the user's private Hancom Office samples in ~/Downloads (123.hwpx, 123.hwp, 1234.hwp, 1234.hwpx), which are not in the repository; the test skips itself when they are missing"
   },
   {
    "file": "test-password-ppt.py",

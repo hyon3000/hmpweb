@@ -228,6 +228,9 @@ Copyright (c) 2025-2026 Edward Kim. License: MIT. Text: [visual-viewers/vendor/r
 - Keep the FFmpeg codec fallback's embedded-asset map free of `ffmpeg/core.*` entries, so the GPL core stays a separate file.
 - Re-check this file after any change to `ort/`, `ffmpeg/`, `assets/` or the visual-viewer folders.
 
+## Format documentation
+- HWP 5.x distribution documents (visual-viewers/password/hwp-dist.mjs): own code written from Hancom's public "한글 문서 파일 형식 – 배포용 문서" revision 1.2. No code vendored. Hancom asks products built from its HWP documents to state: "본 제품은 한글과컴퓨터의 한글 문서 파일(.hwp) 공개 문서를 참고하여 개발하였습니다."
+
 ## Build tools (not distributed)
 - Zig 0.17.1 (MIT, https://ziglang.org): downloaded by `make` into `native_glue/build/tools` to cross-compile the native apps; it is a build tool only and is not part of the repository or of the apps.
 - Chrome for Testing 159.0.8154.112 (Chromium, BSD-3-Clause, plus the third-party licences shipped inside the download): fetched on demand on Linux, only after the user agrees, from Google's official storage into the user's own `~/.local/share/hmp-web`; downloaded on demand, not distributed in this repository.
