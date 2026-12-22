@@ -4,7 +4,7 @@ Run: taskset -c 0-2 nice -n 19 python3.12 test-playlist-autoadvance.py [index_de
 Covers: 3 tracks advance 1->2->3 and stop after the last, Loop wraps to 1, Repeat one stays,
 an undecodable item is skipped, and big-file (segmented) mode advances although the header
 duration of the file is longer than the real audio (the old stall). Temp files/profiles are deleted."""
-import functools, http.server, os, pathlib, shutil, subprocess, sys, tempfile, threading, time
+import functools, hashlib, http.server, os, pathlib, shutil, subprocess, sys, tempfile, threading, time
 from selenium import webdriver
 from selenium.webdriver.firefox.options import Options
 
@@ -20,9 +20,32 @@ def check(name, ok, info=''):
     print(('PASS ' if ok else 'FAIL ') + name, info)
     if not ok: fails.append(name)
 
-h = functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(root)); h.log_message = lambda *a, **k: None
-srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), h); threading.Thread(target=srv.serve_forever, daemon=True).start()
+# The two FFmpeg .wasm files are not in the repository (they live in the hmpweb_storage repo and are normally downloaded, ~50 MB).
+# Serve local copies so the test does not depend on the network speed: the main core from git history (as test-av1-ivf.py does),
+# the extra core from $EXTRA_WASM or the staging folder. If a file is missing the page falls back to downloading it.
+wasms = {}
+main_wasm = tmp / 'main.wasm'
+r = subprocess.run(['git', 'show', '14a5aa0:ffmpeg/ffmpeg-core.wasm'], cwd=root, capture_output=True)
+if r.returncode == 0 and r.stdout: main_wasm.write_bytes(r.stdout); wasms['/__wasm/main'] = main_wasm
+extra_wasm = pathlib.Path(os.environ.get('EXTRA_WASM', '/home/a/Desktop/stuff/hmpweb_storage_staging/ffmpeg/ffmpeg-core-extra.wasm'))
+if extra_wasm.exists(): wasms['/__wasm/extra'] = extra_wasm
+class H(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        p = self.path.split('?')[0]
+        if p in wasms:
+            data = wasms[p].read_bytes(); self.send_response(200); self.send_header('Content-Type', 'application/wasm'); self.send_header('Content-Length', str(len(data))); self.end_headers(); self.wfile.write(data); return
+        return super().do_GET()
+class Quiet(http.server.ThreadingHTTPServer):
+    def handle_error(self, *a): pass
+srv = Quiet(('127.0.0.1', 0), functools.partial(H, directory=str(root))); threading.Thread(target=srv.serve_forever, daemon=True).start()
 url = f'http://127.0.0.1:{srv.server_address[1]}/{page}'
+sha = lambda p: hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
+rows = []
+for key, path, name in (('/__wasm/main', main_wasm, 'ffmpeg/ffmpeg-core.wasm'), ('/__wasm/extra', extra_wasm, 'ffmpeg/ffmpeg-core-extra.wasm')):
+    if key in wasms: rows.append([name, path.stat().st_size, sha(path), 's', f'http://127.0.0.1:{srv.server_address[1]}{key}'])
+for name in ('ffmpeg/ffmpeg-core.js', 'ffmpeg/ffmpeg-core-extra.js'):
+    if rows: rows.append([name, (root / name).stat().st_size, sha(root / name), 'l'])
 
 CUR = "return [...document.querySelectorAll('#playlist li.current')].map(x=>x.dataset.id).join('|')"
 def run(files, mode='normal', repeat=False, seek=None, wait=16):
@@ -31,6 +54,7 @@ def run(files, mode='normal', repeat=False, seek=None, wait=16):
     d = webdriver.Firefox(options=o); seen = []
     try:
         d.get(url); time.sleep(6)
+        if rows: d.execute_script('window.HMP_OFFLINE_MANIFEST_OVERRIDE=arguments[0]', rows)
         d.find_element('id', 'midi').send_keys('\n'.join(map(str, files))); time.sleep(4)
         d.execute_script(f"document.getElementById('playlist{mode}').click();const r=document.getElementById('playlistrepeat');r.checked={str(repeat).lower()};r.dispatchEvent(new Event('change'))")
         d.find_element('id', 'play').click(); time.sleep(.5 if seek is None else 3)
