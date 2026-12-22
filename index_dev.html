@@ -4453,6 +4453,14 @@ function hmpNps(song, t, speed) {
     if (song.reverse) { const x = Math.max(0, song.duration - t); return hmpOnsetCum(P, x + w) - hmpOnsetCum(P, x); }
     return hmpOnsetCum(P, t) - hmpOnsetCum(P, t - w);
 }
+// Notes counter in Sheet mode: the score's own per-frame counts when the score (or its first pages) exists. A very long file may have no score
+// at all (it is too big to engrave), and then the counter was stuck at 0: use the note-on histogram of the scan instead (exact at bin edges,
+// linear inside a bin, so within the notes of one bin; the HUD marks it with a tilde). No new memory: the same running sum the NPS meter uses.
+function hmpSheetCount(song, st) {
+    if (sheet.pages || sheet.part?.n) { song.countApprox = false; return sheet.pages ? sheet.countAt(st) : sheet.partCountAt(st); }
+    const P = hmpOnsetPrefix(song); if (!P) { if (song.streaming) hmpDensityLoad(song); return 0; }
+    song.countApprox = true; return Math.round(hmpOnsetCum(P, st));
+}
 function hmpCompact(n) { n = Math.round(n); if (n < 1000) return String(n); let u = 'K', v = n / 1e3; if (v >= 999.5) { u = 'M'; v /= 1e3; } if (u === 'M' && v >= 999.5) { u = 'B'; v /= 1e3; } return parseFloat(v < 10 ? v.toFixed(2) : v < 100 ? v.toFixed(1) : v.toFixed(0)) + u; }
 // A scan cached by an older version has no onsetBins: one lazy pass in the MIDI worker (note-ons only), then stored with the scan.
 function hmpDensityLoad(song) {
@@ -5056,7 +5064,7 @@ function frame(ts) {
         if (sheetMode && song) {
             const st = song.reverse ? song.duration - t : t;
             sheet.update(song, st);
-            { const n = sheet.pages ? sheet.countAt(st) : sheet.partCountAt(st); song.playedCount = song.reverse ? Math.max(0, song.noteCount - n) : n; }
+            { const n = hmpSheetCount(song, st); song.playedCount = song.reverse ? Math.max(0, song.noteCount - n) : n; }
         }
         else if (!sheetMode)
             view.draw(song, t, player.pcmJob?.automated&&player.pcmJob.curves.pitch.length?HMPMidiAutomation.value(player.pcmJob.curves.pitch,Math.min(1,t/Math.max(.001,song?.duration||1))):player.pitch);
@@ -5072,7 +5080,7 @@ catch (e) {
     noteTimes = (lyricSong?.events || []).filter(e => (e.s >> 4) === 9 && e.b > 0).map(e => e.time).sort((a, b) => a - b);
     embedded = lyricSong?.lyrics || (lyricSong?.events || []).filter(e => (e.meta === 5 || e.meta === 1) && e.text);
 } const lines = externalLyrics !== null ? externalLyrics : (lyrics.length ? lyrics : embedded); const lyricTime = player.song?.reverse ? Math.max(0,player.song.duration-t) : t; const subtitle = (0, subtitles_js_1.subtitleAt)(lines, lyricTime - hmpSubtitleOffset); const sheetLyrics = $('sheet-lyrics'), sheetText = sheetMode ? (subtitle || '').trim() : ''; if (sheetLyrics.textContent !== sheetText)
-    sheetLyrics.textContent = sheetText; sheetLyrics.hidden = !sheetText; if ($('lyrics').classList.contains('sheet-info') !== !!sheetMode) $('lyrics').classList.toggle('sheet-info', sheetMode); hmpHudUpdate(hmpDisplayTime(t), sheetMode, subtitle, player.song && !player.video && !player.audioBuffer && !player.segmentedMedia && hmpHud.count ? 'Notes ' + (t === 0 && !player.playing ? 0 : (player.song.playedCount ?? (0, media_view_js_1.countAt)(noteTimes, t))).toLocaleString() + ' / ' + (player.song.noteCount ?? noteTimes.length).toLocaleString() : ''); requestAnimationFrame(frame); }
+    sheetLyrics.textContent = sheetText; sheetLyrics.hidden = !sheetText; if ($('lyrics').classList.contains('sheet-info') !== !!sheetMode) $('lyrics').classList.toggle('sheet-info', sheetMode); hmpHudUpdate(hmpDisplayTime(t), sheetMode, subtitle, player.song && !player.video && !player.audioBuffer && !player.segmentedMedia && hmpHud.count ? 'Notes ' + (player.song.countApprox && !(t === 0 && !player.playing) ? '≈ ' : '') + (t === 0 && !player.playing ? 0 : (player.song.playedCount ?? (0, media_view_js_1.countAt)(noteTimes, t))).toLocaleString() + ' / ' + (player.song.noteCount ?? noteTimes.length).toLocaleString() : ''); requestAnimationFrame(frame); }
 requestAnimationFrame(function tick() { try {
     frame();
 }
