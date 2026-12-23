@@ -96,7 +96,7 @@ export function installEntry(ScoreEditor) {
     this.setCursor(m + 1, s, this.cur.v, 0); return true;
   };
   // ---------------- automatic bars
-  P._autoBars = function () { return this.hdr.bars !== 'manual' && this.input.advance !== false; };
+  P._autoBars = function () { return this.hdr.bars !== 'manual' && this.input.advance !== false && !this._typed(); };
   P._autoAdvance = function (c) {
     if (!this._autoBars() || this.input.overwrite) return;
     const v = this.voice(c.m, c.s, c.v); if (!v || c.i !== v.length) return;

@@ -26,7 +26,7 @@ export function renderSvg(sc, o = {}) {
   const g = new SvgCtx(width, H, fontCss, eng.paper); let y = 12;
   if (th) { eng.titleBlock(g, margin, y, width - 2 * margin); y += th; }
   const hits = { events: [], measures: [], systems: [], caret: null };
-  items.forEach((it, i) => { it.L.sysIndex = i; y += eng.drawSystem(g, it.L, margin, y, width - 2 * margin, { hits }); });
+  items.forEach((it, i) => { it.L.sysIndex = i; y += eng.drawSystem(g, it.L, margin, y, width - 2 * margin, { hits, hint: o.hint }); });
   return { svg: g.toString(), hits, systems: items.length, height: H };
 }
 if (process.argv[1] && process.argv[1].endsWith('render-svg.mjs') && process.argv[2]) {

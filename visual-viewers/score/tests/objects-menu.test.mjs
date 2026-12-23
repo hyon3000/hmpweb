@@ -22,7 +22,7 @@ let pass = 0, fail = 0; const ok = (c, m) => { if (c) pass++; else { fail++; con
 const throws = (f, m) => { try { f(); ok(false, m + ' (should throw)'); } catch { ok(true, m); } };
 const n = (p, d, x = {}) => ({ k: 'n', p, d, ...x }), r = (d, x = {}) => ({ k: 'r', d, ...x });
 const mk = (bars, hdr = {}) => { const st = [{ staff: 0, name: 'P', clef: 'g', prog: 0, ch: 0, trans: 0, vol: 100, pan: 64 }]; const sc = { hdr: { ...M.defaultHeader(), ...hdr }, staves: st, measures: bars.map((v, i) => ({ m: i, v: [[v]] })) }; M.normalizeScore(sc); return sc; };
-const edOf = sc => new ScoreEditor({ hdr: sc.hdr, staves: sc.staves, measures: sc.measures });
+const edOf = sc => { const e = new ScoreEditor({ hdr: sc.hdr, staves: sc.staves, measures: sc.measures }); e.input.bars = "auto"; return e; };
 const ons = (sc, o = {}) => parseMidi(D.scoreToMidi(sc.staves, sc.measures, { hdr: sc.hdr, ...o })).tracks.flat().filter(e => e.ty === 9 && e.b > 0).map(e => [e.tick, e.a]);
 
 // ---------- duration 2^n

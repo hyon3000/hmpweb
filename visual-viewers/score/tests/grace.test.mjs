@@ -65,7 +65,7 @@ ok(M.evTicks(n('C5', 16, { gr: 1, gt: 'app' })) === 0, 'grace has zero ticks');
 { const sc = { hdr: M.defaultHeader(), staves: stv(), measures: mk([n('E5', 8, { gr: 1, gt: 'acc' }), n('F5', 8, { gr: 1, gt: 'app' }), n('C5', 4), n('D5', 8, { gr: 1, gt: 'after' }), r(2), r(4)].slice(0, 5).concat([r(4)])) };
   const xml = [...scoreToXml(sc.hdr, sc.staves, sc.measures)].join(''); ok(/<grace slash="yes"\/>/.test(xml) && /<grace\/>/.test(xml) && /steal-time-previous/.test(xml), 'MusicXML grace variants'); }
 // convertGrace keeps the bar consistent (note time changes) and shares the rule with setStemProps
-{ const tk = voice => { const e = new ScoreEditor({ hdr: M.defaultHeader(), staves: stv(), measures: mk(voice) }); return e; };
+{ const tk = voice => { const e = new ScoreEditor({ hdr: M.defaultHeader(), staves: stv(), measures: mk(voice) }); e.input.bars = "auto"; return e; };
   const e = tk([n('C5', 4), n('D5', 4), n('E5', 4), n('F5', 4)]); e.select([e.keyOf(0, 0, 0, 1)]); e.convertGrace('acc');
   ok(M.voiceTicks(e.M(0).v[0][0]) === 46080 && e.M(0).v[0][0][1].gr === 1, 'note -> grace: bar is short, never overfull');
   e.undo(); ok(e.M(0).v[0][0].length === 4 && !e.M(0).v[0][0][1].gr, 'convert is one undo step');

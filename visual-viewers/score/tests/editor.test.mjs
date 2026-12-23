@@ -75,7 +75,7 @@ const dump = ed => canon({ h: ed.hdr, s: ed.staves, m: Array.from({ length: ed.c
 }
 // short / long (act) bars: note entry, fillRests and reflow use the bar's own length, not the time signature
 {
-  const mkAct = (act, n) => { const e = new ScoreEditor(M.emptyScore()); e.input.d = 4; e.edit([0], () => { e.M(0).act = act; }); for (let i = 0; i < n; i++) e.enterName('c4'); return e; };
+  const mkAct = (act, n) => { const e = new ScoreEditor(M.emptyScore()); e.input.bars = "auto"; e.input.d = 4; e.edit([0], () => { e.M(0).act = act; }); for (let i = 0; i < n; i++) e.enterName('c4'); return e; };
   const e3 = mkAct([3, 4], 4); ok(M.voiceTicks(e3.M(0).v[0][0]) === 46080 && e3.M(0).v[0][0].length === 3 && e3.count >= 2 && e3.M(1).v[0][0].length === 1, '3/4 act bar in 4/4: 4th quarter flows to the next bar');
   const e5 = mkAct([5, 4], 5); ok(e5.M(0).v[0][0].length === 5 && M.voiceTicks(e5.M(0).v[0][0]) === 76800 && (e5.count === 1 || !e5.M(1).v[0][0].length), '5/4 act bar in 4/4: five quarters stay in the bar');
   const f = new ScoreEditor(M.emptyScore()); f.edit([0], () => { f.M(0).act = [3, 4]; f.M(0).v[0][0] = []; }); f.fillRests(0); ok(M.voiceTicks(f.M(0).v[0][0]) === 46080, 'fillRests fills only to the actual length');
