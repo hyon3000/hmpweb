@@ -11,7 +11,7 @@ self.onmessage = async ({ data: d }) => { try {
             if(buf.length>=256)post();}},p=>{lastP=p;if(buf.length)post();});
         self.postMessage({id:d.id,result:{staves:r.staves,stride,covered}});return;
     }
-    if(d.type==='renderPage'){await score_pages_js_1.loadScoreFont();const canvas=score_pages_js_1.renderPage(d.defs,d.measures,true,d.layout,d.scale||1,d.measureWidth||undefined);const image=await canvas.convertToBlob({type:'image/png'});self.postMessage({id:d.id,result:{image,height:canvas.height}});return;}
+    if(d.type==='renderPage'){await score_pages_js_1.loadScoreFont();const canvas=score_pages_js_1.renderPage(d.defs,d.measures,true,d.layout,d.scale||1,d.measureWidth||undefined);self.postMessage({id:d.id,result:await score_pages_js_1.pageImages(canvas)});return;}
     if(d.type==='throttle'){self.__hmpThrottle&&self.__hmpThrottle(!!d.low);return;}
     if (d.type === 'prepare' || d.type === 'window') {
         const workers=[], idle=[];let url=null,seq=0,lastProgress=0;
@@ -53,6 +53,7 @@ exports.classify = classify;
 exports.scoreLayout = scoreLayout;
 exports.prepareScore = prepareScore;
 exports.renderPage = renderPage;
+exports.pageImages = pageImages;
 exports.loadScoreFont = loadScoreFont;
 exports.pageAt = pageAt;
 exports.playheadX = playheadX;
@@ -677,7 +678,7 @@ async function prepareScore(file, wasm, rate, duration, progress = () => { }, ra
     async function finishPage() { const measures = pending.splice(0,4), index=pages.length; const metadata={start:measures[0].start,end:measures.at(-1).end,measures:measures.map(({start,end,units,clock,inset})=>({start,end,units,clock,inset}))};
         if(exportList){for(const m of measures){if(m.dense)exportInfo.dense=true;else exportList.push(scoreExportMeasure(defs,m,exportStem.rows,exportStem.pos));}return;}
         if(raster&&options.renderPageAsync){pages.push(null);const job=Promise.resolve().then(()=>options.renderPageAsync(defs,measures,fixedLayout)).then(graphic=>{pages[index]={...metadata,...graphic};},e=>{renderFailure=e;}).finally(()=>jobs.delete(job));jobs.add(job);if(jobs.size>=options.renderConcurrency)await Promise.race(jobs);if(renderFailure)throw renderFailure;return;}
-        if(raster&&typeof OffscreenCanvas==='undefined')throw Error('Score preparation requires OffscreenCanvas. Use a current Chromium or Firefox browser.');if(raster)await loadScoreFont();const rendered=renderPage(defs,measures,raster,fixedLayout);const graphic=raster?{image:await rendered.convertToBlob({type:'image/png'}),height:rendered.height}:{svg:rendered};pages.push({...metadata,...graphic}); }
+        if(raster&&typeof OffscreenCanvas==='undefined')throw Error('Score preparation requires OffscreenCanvas. Use a current Chromium or Firefox browser.');if(raster)await loadScoreFont();const rendered=renderPage(defs,measures,raster,fixedLayout);const graphic=raster?await pageImages(rendered):{svg:rendered.svg,layers:rendered.layers,height:rendered.height};pages.push({...metadata,...graphic}); }
     do {
         const startTick = tick, start = time;
         if (skim) { if (skim.chunk && e && (bar - 1) % CHUNK_BARS === 0) skim.chunk(checkpoint(bar - 1, startTick, start)); if (skim.stop && skim.stop(bar - 1, start)) break; }
@@ -1165,19 +1166,19 @@ function renderPage(defs, bars, raster = false, layout = null) {
         for (const s of m.rows[i])
             if (s.k >= 0)
                 keys[s.k] = 1; return keys; }));
-    const chordBand=bars.some(m=>m.chords)?26:0, height=baseHeight+chordBand;
-    const o = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${exports.WIDTH} ${height}" width="100%" role="img" aria-label="Four-measure score"><rect width="100%" height="100%" fill="white"/>`];
-    const canvas = raster ? new OffscreenCanvas(exports.WIDTH, height) : null, ctx = canvas?.getContext('2d', { alpha: false });
-    if (ctx) {
-        ctx.fillStyle = '#fff';
-        ctx.fillRect(0, 0, exports.WIDTH, height);
-        ctx.strokeStyle = '#171717';
-        ctx.fillStyle = '#111';
-    }
+    // Raster output = one HEADER image (chord symbols, measure numbers, repeats; HEAD_H tall) + one image PER STAFF, each sized from that staff's own drawn extent
+    // (heads, ledger lines, stems, beams, flags, marks): nothing is ever cut by a band that was guessed from pitch range, and a staff can never draw into another one.
+    // The SVG output stays one composite page (absolute coordinates, used by tests/diagnostics) and also carries the same per-staff slices in `layers`.
+    const chordBand=26, height=baseHeight+chordBand;
+    let o = [`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${exports.WIDTH} ${height}" width="100%" role="img" aria-label="Four-measure score"><rect width="100%" height="100%" fill="white"/>`];
+    const initCtx = c => { c.fillStyle = '#fff'; c.fillRect(0, 0, c.canvas.width, c.canvas.height); c.strokeStyle = '#171717'; c.fillStyle = '#111'; return c; };
+    let canvas = raster ? new OffscreenCanvas(exports.WIDTH, exports.HEAD_H) : null, ctx = canvas ? initCtx(canvas.getContext('2d', { alpha: false })) : null;
+    let ext0 = Infinity, ext1 = -Infinity;   // vertical extent of what the current staff has drawn (layout coordinates)
+    const tk = (a, b) => { if (a < ext0) ext0 = a; if (b > ext1) ext1 = b; };
     const lineWidths=new Map([['',1]]),fontCache=new Map();let currentWidth=1,currentFont='';
     const setWidth=w=>{if(currentWidth!==w){ctx.lineWidth=w;currentWidth=w;}};
     const setFont=f=>{if(currentFont!==f){ctx.font=f;currentFont=f;}};
-    const line = (x1, y1, x2, y2, extra = '') => { if (ctx) {
+    const line = (x1, y1, x2, y2, extra = '') => { tk(Math.min(y1, y2) - 2, Math.max(y1, y2) + 2); if (ctx) {
         let width=lineWidths.get(extra);if(width===undefined){width=Number(extra.match(/stroke-width="([\d.]+)"/)?.[1]||1);lineWidths.set(extra,width);}setWidth(width);
         ctx.beginPath();
         ctx.moveTo(x1, y1);
@@ -1186,7 +1187,7 @@ function renderPage(defs, bars, raster = false, layout = null) {
     }
     else
         o.push(`<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="#171717" ${extra}/>`); };
-    const text = (x, y, t, size = 14, extra = '') => { if (ctx) {
+    const text = (x, y, t, size = 14, extra = '') => { tk(y - size * 1.1, y + size * .4); if (ctx) {
         const italic=extra.includes('font-style="italic"'),id=size*2+Number(italic);let font=fontCache.get(id);if(!font){font=`${italic?'italic bold ':''}${size}px "Noto Music", "Bravura", "Segoe UI Symbol", serif`;fontCache.set(id,font);}setFont(font);
         ctx.fillText(t, x, y);
     }
@@ -1194,6 +1195,7 @@ function renderPage(defs, bars, raster = false, layout = null) {
         o.push(`<text x="${x}" y="${y}" font-size="${size}" font-family="Noto Music, Bravura, Segoe UI Symbol, serif" ${extra}>${esc(t)}</text>`); };
     const musicSymbol = (x, y, symbol, fallbackY, fallbackSize, extra = '', glyphSize = 40, glyphX = x) => {
         const glyph = scoreGlyphs[symbol];
+        tk(y - glyphSize, y + glyphSize * .6);
         if (!scoreFontReady || !glyph) { text(x, fallbackY, symbol, fallbackSize, extra); return; }
         if (ctx) { setFont(glyphSize + 'px "HMP Bravura"'); ctx.fillText(glyph, glyphX, y); }
         else o.push(`<text x="${glyphX}" y="${y}" font-size="${glyphSize}" font-family="HMP Bravura" ${extra}>${glyph}</text>`);
@@ -1215,7 +1217,7 @@ function renderPage(defs, bars, raster = false, layout = null) {
             musicSymbol(x + 23, y, '𝄌', y, 20, 'class="coda"', 32);
         } else text(x, y, label, 16, 'font-style="italic"');
     };
-    const expressionLabel = (x, y, t, kind) => { if (ctx) {
+    const expressionLabel = (x, y, t, kind) => { tk(y - 22, y + 8); if (ctx) {
         setFont(kind === 'dynamic' ? 'bold italic 19px serif' : 'italic 13px serif');
         ctx.fillText(t, x, y);
     }
@@ -1223,6 +1225,7 @@ function renderPage(defs, bars, raster = false, layout = null) {
         o.push(`<text x="${x}" y="${y}" font-size="${kind === 'dynamic' ? 19 : 13}" font-family="serif" font-style="italic" class="${kind}" ${kind === 'dynamic' ? 'font-weight="bold"' : ''}>${esc(t)}</text>`); };
     // Bravura hollow noteheads use alphabetic-baseline alignment.
     const head = (x, y, hollow, whole = false) => {
+        tk(y - 24, y + 10);
         if (hollow && scoreFontReady) {
             const glyph = String.fromCodePoint(whole ? 0xE0A2 : 0xE0A3);
             if (ctx) {
@@ -1248,25 +1251,25 @@ function renderPage(defs, bars, raster = false, layout = null) {
             o.push(`<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" transform="rotate(-17 ${x} ${y})" fill="${hollow ? 'white' : '#111'}" stroke="#111"${hollow ? ' stroke-width="1.5"' : ''}/>`);
         }
     };
-    const block = (x, y, w, h, extra = '') => { if (ctx)
+    const block = (x, y, w, h, extra = '') => { tk(y - 1, y + h + 1); if (ctx)
         ctx.fillRect(x, y, w, h);
     else
         o.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="#111" ${extra}/>`); };
-    const smallHead = (x, y) => { if (ctx) {
+    const smallHead = (x, y) => { tk(y - 6, y + 6); if (ctx) {
         ctx.beginPath();
         ctx.ellipse(x, y, 3.7, 2.5, -.3, 0, Math.PI * 2);
         ctx.fill();
     }
     else
         o.push(`<ellipse cx="${x}" cy="${y}" rx="3.7" ry="2.5" transform="rotate(-17 ${x} ${y})" fill="#111" class="grace-head"/>`); };
-    const dot = (x, y) => { if (ctx) {
+    const dot = (x, y) => { tk(y - 3, y + 3); if (ctx) {
         ctx.beginPath();
         ctx.arc(x, y, 1.7, 0, Math.PI * 2);
         ctx.fill();
     }
     else
         o.push(`<circle cx="${x}" cy="${y}" r="1.7"/>`); };
-    const curve = (x, y, cx, cy, ex, ey, w = 1) => { if (ctx) {
+    const curve = (x, y, cx, cy, ex, ey, w = 1) => { tk(Math.min(y, cy, ey) - 2, Math.max(y, cy, ey) + 2); if (ctx) {
         setWidth(w);
         ctx.beginPath();
         ctx.moveTo(x, y);
@@ -1299,8 +1302,17 @@ function renderPage(defs, bars, raster = false, layout = null) {
     const displayRows = scoreRowsForStems(defs);
     const stemsByBar = bars.map(m => scoreMeasureStems(defs, m, displayRows, stemPositions));
     const tripletPlans = bars.map(m => scoreTripletAlignmentPlan(defs, m, displayRows, stemPositions, offsets, expressionY));
-    for (let si = 0; si < defs.length; si++) {
-        const d = defs[si], y = offsets[si];
+    const headerCanvas = canvas, layers = [];
+    const kept = raster && renderPage.scratch;   // the scratch canvas (white between staves) is kept for the next page of this worker
+    let scr = kept ? kept.c : null, scrH = kept ? kept.h : 0, scrOY = kept ? kept.oy : 0;   // raster: one reusable scratch canvas; each staff is drawn on it, then copied out into its own exact-size canvas
+    for (let si = 0; si < defs.length; si++) for (let grow = 0; ; grow++) {
+        const d = defs[si], y = offsets[si], svgFrom = o.length;
+        ext0 = Infinity; ext1 = -Infinity;
+        if (raster) {
+            if (!scr) { scrH = 1000; scrOY = 450; scr = new OffscreenCanvas(exports.WIDTH, scrH); ctx = initCtx(scr.getContext('2d', { alpha: false })); }
+            else ctx = scr.getContext('2d');
+            ctx.setTransform(1, 0, 0, 1, 0, scrOY - y); currentWidth = -1; currentFont = '';
+        }
         const bottom = y + 40;
         const noteY = k => y + stemPositions[si][k];
         text(4, y + 5, d.group!=null?`Group ${d.group}`:`CH ${d.ch + 1}`, 14);
@@ -1354,6 +1366,7 @@ function renderPage(defs, bars, raster = false, layout = null) {
             if (emptyBar) {
                 const rx = left + (inset + exports.W - 18) / 2;
                 line(rx - 8, y + 10, rx + 8, y + 10, 'stroke-width="1"');
+                tk(y + 9, y + 16);
                 if (ctx) {
                     ctx.fillRect(rx - 6, y + 10, 12, 5);
                 }
@@ -1417,6 +1430,7 @@ function renderPage(defs, bars, raster = false, layout = null) {
                         dot(q.x + rightDx + 9, ny);
                     if (s.articulation === 'staccato' || s.articulation === 'portato') {
                         const ay = ny + (q.up ? 10 : -10);
+                        tk(ay - 3, ay + 3);
                         if (ctx)
                             dot(x, ay);
                         else
@@ -1553,13 +1567,31 @@ function renderPage(defs, bars, raster = false, layout = null) {
                 }
             }
         }
+        // ---- this staff is drawn: cut out exactly its own extent ----
+        const pad = 4, top = Math.floor(ext0) - pad, bot = Math.ceil(ext1) + pad, h = bot - top;
+        if (raster) {
+            const cy = top + scrOY - y;   // layout y -> scratch y
+            if (cy < 0 || cy + h > scrH) { scr = new OffscreenCanvas(exports.WIDTH, scrH = Math.max(scrH * 2, 2 * (h + 8))); scrOY = scrH / 2; ctx = initCtx(scr.getContext('2d', { alpha: false })); continue; }   // reaches past the scratch: redraw on a bigger one
+            const out = new OffscreenCanvas(exports.WIDTH, h), oc = out.getContext('2d', { alpha: false });
+            ctx.setTransform(1, 0, 0, 1, 0, 0);
+            oc.drawImage(scr, 0, cy, exports.WIDTH, h, 0, 0, exports.WIDTH, h);
+            ctx.fillStyle = '#fff'; ctx.fillRect(0, cy, exports.WIDTH, h); ctx.fillStyle = '#111';
+            layers.push({ i: si, canvas: out, above: y - top, below: bot - y });
+        } else
+            layers.push({ i: si, svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 ${top} ${exports.WIDTH} ${h}" width="100%" role="img" aria-label="Staff ${si + 1}"><rect x="0" y="${top}" width="${exports.WIDTH}" height="${h}" fill="white"/>` + o.slice(svgFrom).join('') + '</svg>', above: y - top, below: bot - y });
+        break;
     }
-    if (canvas)
-        return canvas;
+    if (raster) {
+        renderPage.scratch = { c: scr, h: scrH, oy: scrOY };
+        return { canvas: headerCanvas, layers, height: exports.HEAD_H };
+    }
     if(chordBand&&!ctx)o.push("</g>");
     o.push(`<line id="score-playhead" x1="${exports.L}" x2="${exports.L}" y1="30" y2="${height - 14}" stroke="#e00000" stroke-width="2.5" pointer-events="none"/></svg>`);
-    return o.join('');
+    return { svg: o.join(''), layers, height: exports.HEAD_H };
 }
+// Raster pieces -> blobs (header image + one image per staff).
+async function pageImages(r) { const image = await r.canvas.convertToBlob({ type: 'image/png' }), layers = []; for (const l of r.layers) layers.push({ i: l.i, above: l.above, below: l.below, image: await l.canvas.convertToBlob({ type: 'image/png' }) }); return { image, layers, height: r.height }; }
+exports.HEAD_H = 83 + 26;
 function pageAt(pages, t) { let lo = 0, hi = pages.length - 1; while (lo < hi) {
     const m = (lo + hi) >> 1;
     if (t >= pages[m].end)
