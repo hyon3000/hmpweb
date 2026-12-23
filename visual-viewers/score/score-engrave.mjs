@@ -287,9 +287,13 @@ export class Engraver {
   verseCount(preps, staves) { return staves.map((s, k) => { let n = 0; for (const P of preps) for (const it of P.items[k]) { const l = it.e.ly; if (!l) continue; if (Array.isArray(l)) { for (let q = l.length - 1; q >= n; q--) if (l[q]) { n = q + 1; break; } } else if (l && n < 1) n = 1; } return n; }); }
   extents(preps, staves, verses) {
     const n = staves.length, above = new Array(n).fill(0), below = new Array(n).fill(0); let topExtra = false;
-    for (const P of preps) {
+    // reach of the note heads, stems, flags and beams beyond the five lines, per measure (staff spaces; cheap: one pass over the items already prepared)
+    const up = staves.map(() => new Float32Array(preps.length)), dn = staves.map(() => new Float32Array(preps.length));
+    for (let pi = 0; pi < preps.length; pi++) {
+      const P = preps[pi];
       if (P.hidden) continue;
       const m = P.m; if (m.end || m.rehearsal || m.tmpt || P.st.tmpNew || (m.fl && m.fl.length) || (m.fl2 && m.fl2.length)) topExtra = true;
+      for (let s = 0; s < n; s++) { const r = this.noteReach(P.items[s], staves[s]); up[s][pi] = r[0]; dn[s][pi] = r[1]; }
       for (let s = 0; s < n; s++) for (const it of P.items[s]) {
         const e = it.e;
         if (e.cs || (e.k === 'o' && e.t === 'chord')) above[s] = Math.max(above[s], e.csg || e.gd ? 8.5 : 2.6);
@@ -303,7 +307,35 @@ export class Engraver {
       }
     }
     for (let s = 0; s < n; s++) { const k = P0kind(preps, s); if (k === 'tab') { above[s] = Math.max(above[s], 1.5); below[s] = Math.max(below[s], 1.5); } }
-    return { above, below, topExtra, bt: staves.map(s => (s.bt || 0)), bb: staves.map(s => (s.bb || 0)) };
+    return { above, below, topExtra, bt: staves.map(s => (s.bt || 0)), bb: staves.map(s => (s.bb || 0)), up, dn };
+  }
+  // How far (staff spaces) the notes of one staff in one measure reach above the top line / below the bottom line: heads, ledger lines, stems (ending at the
+  // middle line at least, as engraved), flags and beams. The stem direction is the engraver's own rule; with several voices both directions are assumed.
+  noteReach(items, staff) {
+    if (staffKind(staff, staff.clef || 'g') === 'tab') return [0, 0];
+    let up = 0, dn = 0, voices = 0, seen = 0;
+    for (const it of items) if (it.pp && !(seen & (1 << (it.v & 15)))) { seen |= 1 << (it.v & 15); voices++; }
+    for (const it of items) {
+      const e = it.e; if (!it.pp || !it.pp.length || e.k === 'r') continue;
+      const mid = ci(it.clef).mid, y = d => 2 + (mid - d) / 2; let hi = -1e9, lo = 1e9;
+      for (const p of it.pp) { const d = diaOf(p); if (d > hi) hi = d; if (d < lo) lo = d; }
+      const yTop = y(hi), yBot = y(lo), grace = e.gr ? 0.65 : 1;
+      up = Math.max(up, 0.6 - yTop); dn = Math.max(dn, yBot - 4 + 0.6);
+      if (e.d <= 1 && e.d !== 0.25 && e.d !== 0.125) continue;
+      const len = (e.d >= 128 ? 6 : e.d >= 32 ? 4.6 : 3.5) * grace + (e.d >= 8 ? 1.6 : 0.2);
+      const dir = e.st === 'u' || e.st === 'd' ? e.st : voices > 1 ? 'b' : (hi - mid) + (lo - mid) < 0 ? 'u' : 'd';
+      if (dir !== 'd') up = Math.max(up, -Math.min(yTop - len, 2));
+      if (dir !== 'u') dn = Math.max(dn, Math.max(yBot + len, 2) - 4);
+    }
+    return [up, dn];
+  }
+  // The extents of one system: the whole-score marks extents plus the note reach of the measures of THIS system (a loud outlier elsewhere adds nothing here).
+  sysExt(ext, sys) {
+    if (!ext || !ext.up || !sys) return ext;
+    if (sys.xe && sys.xe.src === ext) return sys.xe;
+    const reach = a => a.map(v => { let m = 0; for (let i = sys.a; i < sys.b; i++) if (v[i] > m) m = v[i]; return m; });
+    const reachUp = reach(ext.up), reachDown = reach(ext.dn);
+    return sys.xe = { ...ext, src: ext, reachUp, reachDown, shiftB: reachDown.map(v => Math.max(0, v - 3.7)) };
   }
   staffHeights(staves, verses, ext) {
     const sp = this.sp;
@@ -314,8 +346,9 @@ export class Engraver {
       const size = (s.size || 100) / 100;
       // bt/bb are NWC boundary units (half staff spaces): they set a minimum clear space, they do not add to the content-driven space
       // minAbove/minBelow: the content-driven tightest clear space; sa/sb: the user's explicit space above/below (FORMAT.md "Spacing")
-      return { above: Math.max(base + (e.above[k] || 0), (e.bt[k] || 0) / 2) * sp, below: Math.max(5 + (verses[k] || 0) * 2.4 + (e.below[k] || 0), (e.bb[k] || 0) / 2) * sp, box: box * sp * size,
-        minAbove: (k === 0 ? (ext && ext.topExtra ? 5 : 2.5) : 2.5 + (e.above[k] || 0)) * sp, minBelow: (2.5 + (verses[k] || 0) * 2.4 + (e.below[k] || 0)) * sp, sa: s.sa, sb: s.sb };
+      const ru = (e.reachUp && e.reachUp[k]) || 0, rd = (e.reachDown && e.reachDown[k]) || 0;   // note reach beyond the lines in this system: the gap grows to hold it, never less
+      return { above: Math.max(base + (e.above[k] || 0), (e.bt[k] || 0) / 2, ru + 1.2 + (e.above[k] || 0)) * sp, below: Math.max(5 + (verses[k] || 0) * 2.4 + (e.below[k] || 0), (e.bb[k] || 0) / 2, rd + 1.5 + (verses[k] || 0) * 2.4 + (e.below[k] || 0)) * sp, box: box * sp * size,
+        minAbove: Math.max(k === 0 ? (ext && ext.topExtra ? 5 : 2.5) : 2.5 + (e.above[k] || 0), ru + 0.8 + (e.above[k] || 0)) * sp, minBelow: Math.max(2.5 + (verses[k] || 0) * 2.4 + (e.below[k] || 0), rd + 0.8 + (verses[k] || 0) * 2.4 + (e.below[k] || 0)) * sp, sa: s.sa, sb: s.sb };
     });
   }
   // Vertical stacking of the visible staves of one system (px, relative to the system top): {tops, end}; end = bottom of the last staff incl. its space below.
@@ -342,7 +375,7 @@ export class Engraver {
   }
   // Height drawSystem will use for this system (page layout needs it without drawing).
   systemHeightOf(L, sys) {
-    const sp = this.sp, hts = this.staffHeights(L.staves, L.verses, L.ext), vis = this.visibleStaves({ preps: L.preps, staves: L.staves }, sys);
+    const sp = this.sp, hts = this.staffHeights(L.staves, L.verses, this.sysExt(L.ext, sys)), vis = this.visibleStaves({ preps: L.preps, staves: L.staves }, sys);
     return this.stack(hts, vis).end + 2 * sp;
   }
   // visible staves of one system
@@ -357,7 +390,8 @@ export class Engraver {
   // ------------------------------------------------------------- drawing
   // Draw one system. layout = {preps, sys, staves, verses, ext, spans}. Returns height used. opts: {sel:Set, cursor, hits}
   drawSystem(g, L, X, Y, W, opts = {}) {
-    const sp0 = this.sp, { preps, sys, staves, verses } = L, hts = this.staffHeights(staves, verses, L.ext);
+    const sp0 = this.sp, { preps, sys, staves, verses } = L; L = { ...L, ext: this.sysExt(L.ext, sys) };
+    const hts = this.staffHeights(staves, verses, L.ext);
     const vis = this.visibleStaves(L, sys), n = staves.length, hits = opts.hits;
     const stk = this.stack(hts, vis), tops = stk.tops.map(t => t + Y), boxes = new Array(n).fill(0); let yy = Y + stk.end, firstVis = -1, lastVis = -1;
     for (let s = 0; s < n; s++) if (vis[s]) { boxes[s] = hts[s].box; if (firstVis < 0) firstVis = s; lastVis = s; }

@@ -128,7 +128,7 @@ export const marksMixin = {
   },
   // ---- all per-staff marks of one measure
   drawMarks(g, C, P, s, top, posX, L1, marks, mp, staff) {
-    const sp = this.sp, bottom = top + 4 * sp, m = P.m, below0 = bottom + 3.4 * sp, ext = C.L.ext || { below: [] };
+    const sp = this.sp, bottom = top + 4 * sp, m = P.m, ext = C.L.ext || { below: [] }, sb = ((ext.shiftB && ext.shiftB[s]) || 0) * sp, below0 = bottom + 3.4 * sp + sb;   // sb: low notes of this system push the marks under the staff further down
     g.fillStyle = this.ink; g.strokeStyle = this.ink;
     let chordRow = false;
     // note-attached marks
@@ -139,7 +139,7 @@ export const marksMixin = {
       if (e.dyn) this.drawDyn(g, r.x, below0, e.dyn);
       if (e.dv) this.text(g, e.dv, r.x, below0, sp * 1.6, { style: 'italic bold', family: 'Georgia, serif' });
       if (e.cs || e.csg) { chordRow = true; if (e.csg) this.guitarDiagram(g, hx, top - 6.1 * sp, e.csg); if (e.cs) this.chordSymbol(g, r.x - 0.2 * sp, e.csg ? top - 7.7 * sp : top - 2.2 * sp, { s: e.cs }, sp * 1.7); }
-      if (e.fb) this.figured(g, hx, bottom + 3.0 * sp, e.fb);
+      if (e.fb) this.figured(g, hx, bottom + 3.0 * sp + sb, e.fb);
     }
     // marks (text kinds, tempo, chord ...)
     for (const it of marks) {
@@ -148,7 +148,7 @@ export const marksMixin = {
       if (e.k === 'x') {
         if (e.dyn && !e.txt) { this.drawDyn(g, x, below0 + yo, e.dyn); continue; }
         if (e.vis === 0) continue;
-        this.textMark(g, x, e.pos === 'b' ? bottom + 4.4 * sp + yo : top - 2.2 * sp - (chordRow ? 2.4 * sp : 0) + yo, e, e.pos === 'b');
+        this.textMark(g, x, e.pos === 'b' ? bottom + 4.4 * sp + sb + yo : top - 2.2 * sp - (chordRow ? 2.4 * sp : 0) + yo, e, e.pos === 'b');
         continue;
       }
       if (e.k !== 'o') continue;
@@ -156,7 +156,7 @@ export const marksMixin = {
         case 'text': case 'expr': case 'pstyle': {
           if (e.vis === 0) continue; const below = e.pos ? e.pos === 'b' : e.t === 'expr';
           const txt = e.t === 'pstyle' ? (e.style || e.txt || '') : (e.txt || '');
-          this.textMark(g, x, below ? bottom + 4.4 * sp + yo : top - 2.2 * sp - (chordRow ? 2.4 * sp : 0) + yo, { ...e, txt, sty: e.t === 'pstyle' || e.t === 'expr' ? 'i' : e.sty }, below); break;
+          this.textMark(g, x, below ? bottom + 4.4 * sp + sb + yo : top - 2.2 * sp - (chordRow ? 2.4 * sp : 0) + yo, { ...e, txt, sty: e.t === 'pstyle' || e.t === 'expr' ? 'i' : e.sty }, below); break;
         }
         case 'dyn': this.drawDyn(g, x, (e.pos === 'a' ? top - 2.2 * sp : below0) + yo, e.v || '', 0.8); break;
         case 'tempo': {
@@ -170,7 +170,7 @@ export const marksMixin = {
         case 'flow': { const fy = top - 2.2 * sp - (e.u === 1 && s === C.firstVis && P.st.tmpNew && it.t === 0 ? 1.8 * sp : 0), right = e.u === 1 && e.f !== 'segno' && e.f !== 'coda'; if (e.u === 1 && e.txt) this.flowMarkU(g, e, x, fy, right); else this.flowMark(g, e.f, x, fy, right ? 'r' : 'l'); break; }
         case 'pbend': if (e.vis !== 0) this.pbendMark(g, x, top - 1.4 * sp, e); break;
         case 'chord': { chordRow = true; if (e.gd) this.guitarDiagram(g, x + sp, top - 6.1 * sp, e.gd); this.chordSymbol(g, x, e.gd ? top - 7.7 * sp : top - 2.2 * sp, e, sp * 1.7); break; }
-        case 'fb': this.figured(g, x, bottom + 3.0 * sp, e.f || []); break;
+        case 'fb': this.figured(g, x, bottom + 3.0 * sp + sb, e.f || []); break;
         case 'fingering': (e.f || []).forEach((t, i) => this.text(g, String(t), x, top - (1.4 + i * 1.3) * sp, sp * 1.2, { family: 'sans-serif' })); break;
         case 'string': (Array.isArray(e.s) ? e.s : [e.n ?? e.s]).forEach((t, i) => this.circled(g, x, top - (1.6 + i * 1.8) * sp, String(t))); break;
         case 'breath': if (this.font) this.glyph(g, e.style === 'tick' ? GL.breathTick : e.style === 'salzedo' ? GL.breathSalzedo : GL.breathComma, x, top - 0.4 * sp); else this.text(g, ',', x, top, sp * 2); break;
@@ -291,7 +291,7 @@ export const marksMixin = {
   // ---- lyrics
   collectLyrics(C, s, top, r) {
     (C.notesX ||= [])[s] ||= []; C.notesX[s].push(r.x + (r.hw || this.hwOf(4)) / 2);
-    const e = r.e; if (!e.ly) return; const sp = this.sp, l = Array.isArray(e.ly) ? e.ly : [e.ly], ext = (C.L.ext && C.L.ext.below[s]) || 0;
+    const e = r.e; if (!e.ly) return; const sp = this.sp, l = Array.isArray(e.ly) ? e.ly : [e.ly], ext = ((C.L.ext && C.L.ext.below[s]) || 0) + ((C.L.ext && C.L.ext.shiftB && C.L.ext.shiftB[s]) || 0);
     l.forEach((syl, k) => {
       if (!syl) return; let t = String(syl), hy = false, mel = false;
       if (/\\_$/.test(t)) t = t.slice(0, -2) + '_'; else if (/_$/.test(t)) { mel = true; t = t.slice(0, -1); }

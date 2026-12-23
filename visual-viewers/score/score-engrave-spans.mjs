@@ -159,7 +159,7 @@ export const spansMixin = {
       let x1 = endsHere ? this.spanX(C, spn.z.k, spn.z.t, 'end') : C.xEnd - 0.8 * sp;
       if (spn.len === 0 && !spn.z) x1 = x0 + 2 * sp; if (x1 < x0 + 0.5 * sp) x1 = x0 + 1.5 * sp;
       g.strokeStyle = this.ink; g.fillStyle = this.ink; g.lineWidth = Math.max(1, sp * 0.13);
-      const ext = (L.ext && L.ext.below[s]) || 0;
+      const ext = ((L.ext && L.ext.below[s]) || 0) + ((L.ext && L.ext.shiftB && L.ext.shiftB[s]) || 0);
       switch (spn.kind) {
         case 'ottava': {
           const n = +e.n || 8, below = n < 0, lbl = Math.abs(n) === 15 ? (below ? '15mb' : '15ma') : Math.abs(n) === 22 ? (below ? '22mb' : '22ma') : (below ? '8vb' : '8va');
@@ -170,7 +170,7 @@ export const spansMixin = {
           break;
         }
         case 'hairpin': {
-          const lane_ = lane(lanes.b[s], x0, x1), y = bottom + 3.0 * sp + ext * sp * 0 + lane_ * 2 * sp, open = e.dir === '<', hh = Math.min(0.9 * sp, (x1 - x0) * 0.12 + 0.3 * sp);
+          const lane_ = lane(lanes.b[s], x0, x1), y = bottom + 3.0 * sp + ((L.ext && L.ext.shiftB && L.ext.shiftB[s]) || 0) * sp + lane_ * 2 * sp, open = e.dir === '<', hh = Math.min(0.9 * sp, (x1 - x0) * 0.12 + 0.3 * sp);
           let xa = x0, xb = x1;
           if (e.from && startsHere) { const w = this.drawDyn(g, x0, y + 0.8 * sp, e.from); xa = x0 + w + 0.5 * sp; }
           if (e.to && endsHere) { const w = this.tw(g, e.to, sp * 1.7, { style: 'italic bold' }); xb = Math.max(xa + sp, x1 - w - 0.4 * sp); this.drawDyn(g, xb + 0.4 * sp, y + 0.8 * sp, e.to); }

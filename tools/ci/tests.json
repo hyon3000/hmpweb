@@ -14,6 +14,10 @@
    "kind": "node"
   },
   {
+   "file": "test-sheet-clef-mode.cjs",
+   "kind": "node"
+  },
+  {
    "file": "test-app-modules.cjs",
    "kind": "node"
   },
@@ -334,6 +338,10 @@
   },
   {
    "file": "visual-viewers/score/tests/spacing.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/score/tests/stem-spacing.test.mjs",
    "kind": "node"
   },
   {

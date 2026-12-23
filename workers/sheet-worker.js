@@ -6,7 +6,7 @@ self.onmessage = async ({ data: d }) => { try {
     if(d.type==='skim'){
         // Index pass of the windowed score: one checkpoint per chunk (thinned when there would be too many) + the staff layout of the whole file.
         const sp=score_pages_js_1; let buf=[],count=0,stride=1,cap=0,covered=0;const post=(extra)=>{const m={id:d.id,progress:lastP,stride,covered};if(buf.length)m.cps=buf;Object.assign(m,extra);buf=[];self.postMessage(m);};let lastP=0;
-        const r=await sp.skimScore(d.file,d.wasm,d.rate,{staves:true,groups:d.groups,onChunk:cp=>{const chunk=cp.bar/sp.CHUNK_BARS;covered=cp.time;if(!cap)cap=Math.max(64,Math.min(20000,Math.floor(16*1048576/((cp.cur.tr.length/4)*32+800))));
+        const r=await sp.skimScore(d.file,d.wasm,d.rate,{staves:true,groups:d.groups,clefMode:d.clefMode,onChunk:cp=>{const chunk=cp.bar/sp.CHUNK_BARS;covered=cp.time;if(!cap)cap=Math.max(64,Math.min(20000,Math.floor(16*1048576/((cp.cur.tr.length/4)*32+800))));
             if(chunk%stride)return;buf.push(cp);if(++count>cap){stride*=2;count=Math.ceil(count/2);}
             if(buf.length>=256)post();}},p=>{lastP=p;if(buf.length)post();});
         self.postMessage({id:d.id,result:{staves:r.staves,stride,covered}});return;
@@ -173,7 +173,7 @@ function staffNote(stats, tracks, costs, scoreKey, e) {
     }
     return s;
 }
-function buildStaffDefs(stats, tracks, groups) {
+function buildStaffDefs(stats, tracks, groups, clefMode) {
     const clefId = (track, ch) => track * 16 + ch;
     // Clef unit: MIDI subtrack (physical track + channel), all formats.
     // Channel -> group; channel+clef -> source staff layer, independent of clef selection.
@@ -185,7 +185,8 @@ function buildStaffDefs(stats, tracks, groups) {
         staff.tracks.add(s.track);mapping.set(id,staffId);for(let k=0;k<128;k++)if(s.keys[k])staff.keys[k]=1;
     }
     for(const staff of [...byStaff.values()].sort((a,b)=>a.ch-b.ch||a.clef.localeCompare(b.clef))){
-        const low=staff.ch!==9&&staff.keys.slice(0,60).some(Boolean), high=staff.ch!==9&&staff.keys.slice(60).some(Boolean);
+        // clefMode 'single' (option "Keep each track on one clef"): no split at middle C; the whole subtrack sits on the clef that needs fewer ledger lines (trackClefs above)
+        const split=clefMode!=='single',low=split&&staff.ch!==9&&staff.keys.slice(0,60).some(Boolean), high=split&&staff.ch!==9&&staff.keys.slice(60).some(Boolean);
         if(low&&high){
             const lo={...staff,staffId:staff.staffId+':bass',clef:'bass',keys:staff.keys.slice(),tracks:new Set(staff.tracks)};
             const hi={...staff,staffId:staff.staffId+':treble',clef:'treble',keys:staff.keys.slice(),tracks:new Set(staff.tracks)};
@@ -228,7 +229,7 @@ async function scoreLayout(file, wasm, rate, progress = () => { }, options = {})
         if ((++n & 262143) === 0)
             progress(c.progress * .18);
     }
-    let { defs, mapping, pitchSplit, ranges, trackClefs } = options.staves || buildStaffDefs(stats, tracks, groups);
+    let { defs, mapping, pitchSplit, ranges, trackClefs } = options.staves || buildStaffDefs(stats, tracks, groups, options.clefMode);
     const repeatIds=repeatScan.finish();return { defs, mapping, pitchSplit, ranges, trackClefs, repeatIds:options.collectRepeats?repeatIds:undefined, denseMeasures, lastOn, tempoEvents, ...performance.finish() };
 }
 const flags = n => Math.max(0, Math.round(Math.log2(16 / baseLength(n))));
@@ -456,7 +457,7 @@ async function skimScore(file, wasm, rate, o = {}, progress = () => { }) {
         stop: (o.stopBar !== undefined || o.stopTime !== undefined) ? (bar, time) => { if (bar >= (o.stopBar ?? Infinity) || time >= (o.stopTime ?? Infinity)) { stopped = { bar, time }; return true; } return false; } : null
     };
     await prepareScore(file, wasm, rate, 1e12, progress, false, { chords: false, win: { resume: o.resume || null, cacheBytes: SKIM_CACHE, onEvent }, skim });
-    return { staves: o.staves ? buildStaffDefs(stats, tracks, normalizeGroups(o.groups)) : null, stopped };
+    return { staves: o.staves ? buildStaffDefs(stats, tracks, normalizeGroups(o.groups), o.clefMode) : null, stopped };
 }
 // Engrave one chunk (CHUNK_BARS bars from the checkpoint cp, or from the start when cp is null) as raster pages. endTime = clock second where the chunk ends (Infinity at the end of the file).
 async function windowScore(file, wasm, rate, o, progress = () => { }) {
@@ -813,7 +814,7 @@ async function prepareScore(file, wasm, rate, duration, progress = () => { }, ra
     for (let i = 1; i < counts.length; i++)
         counts[i] += counts[i - 1];
     progress(1);
-    return { defs, pages, counts, denseMeasures, sourceLayout:fixedLayout, timeline: !win && timeline.some((m, i) => m.display !== i) ? timeline : null, staves: win ? { defs, mapping, pitchSplit, ranges } : undefined, exportScore: exportList ? { defs: defs.map(d => ({ ch: d.ch, clef: d.clef })), measures: exportList, dense: exportInfo.dense } : undefined };
+    return { defs, clefMode: options.clefMode === 'single' ? 'single' : 'split', pages, counts, denseMeasures, sourceLayout:fixedLayout, timeline: !win && timeline.some((m, i) => m.display !== i) ? timeline : null, staves: win ? { defs, mapping, pitchSplit, ranges } : undefined, exportScore: exportList ? { defs: defs.map(d => ({ ch: d.ch, clef: d.clef })), measures: exportList, dense: exportInfo.dense } : undefined };
 }
 const BLACK=Uint8Array.from({length:128},(_,k)=>[1,3,6,8,10].includes(k%12)?1:0);
 const black=k=>k>=0&&k<128&&Number.isInteger(k)?!!BLACK[k]:[1,3,6,8,10].includes(k%12);
@@ -887,8 +888,9 @@ function scoreStemGroups(notes, beat) {
                 }
             }
             const members = voice.notes.slice(i, j);
-            const averageY = members.reduce((sum, q) => sum + (q.top + q.bottom) / 2, 0) / members.length;
-            groups.push({ notes: members, lane, up: voices.length > 1 ? lane % 2 === 0 : averageY >= 20 });
+            // one voice: the note farthest from the middle line decides (middle-line rule; a beamed group is judged as a whole)
+            const farUp = 20 - Math.min(...members.map(q => q.top)), farDown = Math.max(...members.map(q => q.bottom)) - 20;
+            groups.push({ notes: members, lane, up: voices.length > 1 ? lane % 2 === 0 : farDown >= farUp });
             i = j;
         }
     }
@@ -1523,7 +1525,7 @@ function renderPage(defs, bars, raster = false, layout = null) {
                 const group = notes.map(note => groups.get(note.id));
                 const q = group[0];
                 if (group.length > 1) {
-                    const sx = q => q.x + (up ? 5 : -5), first = group[0], last = group.at(-1), slope = clamp((up ? last.top - first.top : last.bottom - first.bottom) / Math.max(1, last.x - first.x), -.08, .08), yy = up ? Math.min(...group.map(q => q.top - 26 - (q.x - first.x) * slope)) : Math.max(...group.map(q => q.bottom + 26 - (q.x - first.x) * slope)), tip = q => yy + (q.x - first.x) * slope;
+                    const sx = q => q.x + (up ? 5 : -5), first = group[0], last = group.at(-1), slope = clamp((up ? last.top - first.top : last.bottom - first.bottom) / Math.max(1, last.x - first.x), -.08, .08), yy = up ? Math.min(...group.map(q => Math.min(q.top - 26, y + 20) - (q.x - first.x) * slope)) : Math.max(...group.map(q => Math.max(q.bottom + 26, y + 20) - (q.x - first.x) * slope)), tip = q => yy + (q.x - first.x) * slope;
                     for (const v of group)
                         line(sx(v), up ? v.bottom : v.top, sx(v), tip(v));
                     for (let k = 1; k <= 4; k++) {
@@ -1542,7 +1544,7 @@ function renderPage(defs, bars, raster = false, layout = null) {
                     }
                 }
                 else if (q.written < 64) {
-                    const x = q.x + (up ? 5 : -5), yy = up ? q.top - 26 : q.bottom + 26;
+                    const x = q.x + (up ? 5 : -5), yy = up ? Math.min(q.top - 26, y + 20) : Math.max(q.bottom + 26, y + 20);   // a stem always reaches the middle line
                     line(x, up ? q.bottom : q.top, x, yy);
                     for (let k = 0; k < flags(q.written); k++) {
                         const a = yy + (up ? 1 : -1) * k * 5;
