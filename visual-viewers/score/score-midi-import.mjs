@@ -5,6 +5,7 @@
 // staff `swing`), voice separation (up to 8 voices), key / time / tempo maps, pedal CC64 -> pedalpt, CC7/CC10 -> staff volume/pan
 // (later changes in `ps`), program changes -> instr, pitch bend / mod wheel / expression -> mpc, lyrics (KAR), markers, drums ->
 // percussion staff with a drum map. Transposition is never guessed.
+import { GM } from './score-gm.mjs';
 import { TPQ, splitLength as splitLengthM, defaultStaff, defaultHeader, normalizeScore, newMeasure, guessKey, spellMidi, pitchStr } from './score-model.mjs?v=ea6c3712';
 
 export function parseMidi(bytes) {
@@ -205,6 +206,8 @@ export function midiToScore(bytes, name = 'Imported', opts = {}) {
     controllers(o, marksHere, measures, barOf, bars);
     buildStaff(o, si, measures, bars, barOf, winStartFor(o), ksAt, marksHere);
   });
+  dropRestOnlyVoices(measures);
+  tidyStaves(staves);
   const hdr = defaultHeader(); hdr.title = (title && title !== 'HMP score' && !/^(Staff|Track)/.test(title)) ? title : name.replace(/\.[^.]*$/, '');
   if (copyright) hdr.copyright = copyright;
   const sc = normalizeScore({ hdr, staves, measures });
@@ -216,6 +219,32 @@ export function midiToScore(bytes, name = 'Imported', opts = {}) {
   return { ...sc, note, grid: 0 };
 }
 const winStartFor = () => null;
+
+// A second, third… voice that holds nothing but rests in a bar is not music: it would draw a stray rest in every bar. Drop it (voice 1 always stays).
+export function dropRestOnlyVoices(measures) {
+  for (const m of measures) for (const sv of m.v) {
+    for (let vi = sv.length - 1; vi >= 1; vi--) if (sv[vi].every(e => e.k === 'r')) sv[vi] = [];
+    while (sv.length > 1 && !sv[sv.length - 1].length) sv.pop();
+  }
+}
+// Names and grand-staff braces for the staves of an imported MIDI file. A track name that says nothing about the music (a plugin or host name
+// such as "ARIA Player", "Track 3", or one name on several staves) is replaced by the General MIDI instrument; a treble staff directly above a bass
+// staff of the same instrument becomes one grand staff (brace; the name is written once). Names a person typed ("Violin", "Right Hand") stay.
+const HOST_WORDS = /\b(player|plug-?in|vsti?|kontakt|aria|garritan|sforzando|sampler|synth|midi|out|in|port|channel|ch|untitled|default|instrument|new|track|staff|part|the)\b/gi;
+const HOSTISH = { test: n => !String(n).replace(HOST_WORDS, '').replace(/[\s\d.\-_:#]+/g, '') };   // nothing but host / generic words, digits and punctuation
+const gmLabel = p => p <= 3 ? 'Piano' : (GM[p] || 'Piano');
+export function tidyStaves(staves, { pair = true } = {}) {
+  const cnt = new Map(); for (const s of staves) cnt.set(s.name, (cnt.get(s.name) || 0) + 1);
+  for (const s of staves) if (s.kind !== 'perc' && (HOSTISH.test(s.name || '') || cnt.get(s.name) > 1)) s.name = gmLabel(s.prog || 0);
+  if (pair) for (let i = 0; i + 1 < staves.length; i++) {
+    const a = staves[i], b = staves[i + 1];
+    if (a.brace && b.kind !== 'perc') { if (a.name === b.name) b.name = ''; i++; continue; }
+    if (a.kind !== 'perc' && b.kind !== 'perc' && a.clef === 'g' && b.clef === 'f' && (a.prog || 0) === (b.prog || 0) && !a.brace && (i === 0 || !staves[i - 1].brace)) { a.brace = 1; if (a.name === b.name || HOSTISH.test(b.name || '')) b.name = ''; i++; }
+  }
+  // the same label on several staves that are not one grand staff: number them
+  const seen = new Map(); for (const s of staves) if (s.name) seen.set(s.name, (seen.get(s.name) || 0) + 1);
+  const k = new Map(); for (const s of staves) if (s.name && seen.get(s.name) > 1) { const n = (k.get(s.name) || 0) + 1; k.set(s.name, n); s.name += ' ' + n; }
+}
 
 // ---- swing: windows with onsets {0, ~2/3} dominate and there are no real triplets or straight eighths
 function detectSwing(notes, bars, barOf) {
@@ -374,7 +403,7 @@ const VALS = [[3840, 1, 0], [2880, 2, 1], [1920, 2, 0], [1440, 4, 1], [960, 4, 0
 // note values for a span of `L` ticks that starts `pos` ticks into the bar: one value when it is exact and sensible, otherwise cut at beat lines
 function valueParts(L, pos, beat) {
   const one = VALS.find(v => v[0] === L);
-  if (one && pos % Math.min(one[2] ? L * 2 / 3 : L, beat) === 0) return [{ d: one[1], dt: one[2], t: L }];
+  if (one && (pos % Math.min(one[2] ? L * 2 / 3 : L, beat) === 0 || (!one[2] && L * 2 <= beat && pos % beat + L <= beat))) return [{ d: one[1], dt: one[2], t: L }];   // second term: a half-beat value that starts off the grid but stays inside its beat (a syncopated eighth after a sixteenth) is one note, not a dotted note plus a tied sliver
   if (pos % beat && pos % beat + L > beat) { const cut = beat - pos % beat; return [...valueParts(cut, pos, beat), ...valueParts(L - cut, pos + cut, beat)]; }
   const parts = splitLength(L, pos, beat); let sum = 0; for (const p of parts) sum += p.t;
   if (sum === L) return parts;
@@ -387,18 +416,74 @@ function valueParts(L, pos, beat) {
 // index_dev.html). The MIDI file only supplies staff details (instrument, volume, pan, drum names) and the title.
 const SHEET_DUR = { 64: [1, 0], 48: [2, 1], 32: [2, 0], 24: [4, 1], 16: [4, 0], 12: [8, 1], 8: [8, 0], 6: [16, 1], 4: [16, 0], 3: [32, 1], 2: [32, 0], 1: [64, 0] };
 const SHEET_ART = { staccato: ['stac'], portato: ['ten', 'stac'] };
-export function sheetToScore(sx0, bytes, name = 'Imported', opts = {}) {
+// The sheet lists two staves (treble and bass) for every channel, whether or not the channel uses both. Tidy that before the staves are built:
+//  - a staff that never holds a note is dropped (it would only show bars of rests);
+//  - when the file keeps one hand per channel (several channels of the same instrument), the few notes a channel plays on the other clef's staff
+//    (a bass line that climbs above middle C) go back onto the channel's main staff, as ledger-line notes, instead of leaving a mostly empty staff.
+//    A single channel that plays both hands keeps its grand staff.
+const sameTime = (a, b) => a.at < b.at + b.len && b.at < a.at + a.len;
+function mergeStaff(A, B) {
+  const chords = A.chords.map(c => ({ ...c }));
+  for (const b0 of B.chords) {
+    const b = { ...b0, ks: b0.ks.slice(), ti: b0.ti.slice(), to: b0.to.slice() };
+    const twin = chords.find(c => c.at === b.at && c.len === b.len && c.lane === b.lane && c.w === b.w);
+    if (twin) { twin.ks.push(...b.ks); twin.ti.push(...b.ti); twin.to.push(...b.to); twin.ap = twin.ap || b.ap; twin.auto = 1; continue; }
+    let lane = b.lane; const clash = l => chords.some(c => c.lane === l && sameTime(c, b));
+    while (clash(lane) && lane < 7) lane++;
+    const mate = chords.find(c => c.lane === lane); if (mate) b.up = mate.up;
+    b.lane = lane; b.auto = 1; chords.push(b);
+  }
+  const hit = r => B.chords.some(b => sameTime(r, b));
+  const rests = A.rests.filter(r => !hit(r) && !(r.full && chords.length));
+  const auto = chords.some(c => c.auto); if (auto) for (const c of chords) c.auto = 1;
+  return { chords, rests, dyn: A.dyn.concat(B.dyn || []) };
+}
+export function tidySheet(sx, progOf) {
+  const nd = sx.defs.length, cnt = sx.defs.map(() => 0);
+  for (const m of sx.measures) m.staves.forEach((s, i) => { cnt[i] += s.chords.length; });
+  if (!cnt.some(c => c > 0)) return sx;
+  const into = sx.defs.map((d, i) => i), chans = [...new Set(sx.defs.filter(d => d.clef !== 'perc').map(d => d.ch))];
+  // an empty staff goes only when other channels play the same instrument (a lone piano keeps its grand staff, even when one hand rests)
+  const sib = (ch, prog) => chans.some(c => c !== ch && sx.defs.some((d, i) => d.ch === c && d.clef !== 'perc' && cnt[i] > 0 && progOf(d) === prog));
+  const alive = cnt.map((c, i) => c > 0 || sx.defs[i].clef === 'perc' || !sib(sx.defs[i].ch, progOf(sx.defs[i])));
+  for (const ch of chans) {
+    const idx = sx.defs.map((d, i) => i).filter(i => sx.defs[i].ch === ch && sx.defs[i].clef !== 'perc' && alive[i]);
+    if (idx.length !== 2 || sx.defs[idx[0]].clef === sx.defs[idx[1]].clef) continue;
+    const [major, minor] = cnt[idx[0]] >= cnt[idx[1]] ? idx : [idx[1], idx[0]];
+    const prog = progOf(sx.defs[major]);
+    const sibling = chans.some(c => c !== ch && sx.defs.some((d, i) => d.ch === c && d.clef !== 'perc' && alive[i] && progOf(d) === prog));
+    if (sibling && cnt[minor] * 4 <= cnt[major]) into[minor] = major;
+  }
+  const keep = sx.defs.map((d, i) => i).filter(i => alive[i] && into[i] === i);
+  if (keep.length === nd) return sx;
+  const defs = keep.map(i => sx.defs[i]);
+  const measures = sx.measures.map(m => ({ ...m, staves: keep.map(i => { let st = m.staves[i]; for (let j = 0; j < nd; j++) if (j !== i && into[j] === i) st = mergeStaff(st, m.staves[j]); return st; }) }));
+  return { ...sx, defs, measures };
+}
+const SHEET_APPROX_MAX = 0.12;   // above this share of approximate chords the sheet is not trusted
+export function sheetToScore(sx0_, bytes, name = 'Imported', opts = {}) {
   // The sheet worker lists a channel's staves bass-first (alphabetical); a score reads treble above bass (and the brace below needs that order).
   // Staves are grouped by General MIDI program (groups in order of first appearance, percussion last); inside a group they read treble, then
   // alto/tenor, then bass (a piano's two channels become one grand staff, whatever their order in the file). 'Right Hand'/'RH' (before) and
   // 'Left Hand'/'LH' (after) break ties between staves of the same clef. Different instruments keep the file's order. Only the staff order changes:
   // each staff keeps its own channel. Measures are re-indexed the same way.
-  let base = null; try { base = midiToScore(bytes, name, { maxMeasures: 1 }); } catch { base = null; }
+  let sx0 = sx0_, base = null; try { base = midiToScore(bytes, name, { maxMeasures: 1 }); } catch { base = null; }
   const baseOf = d => { const b = base && base.staves.filter(s => s.ch === d.ch); return (b && (d.clef === 'perc' ? b.find(s => s.kind === 'perc') : b.find(s => s.kind !== 'perc'))) || null; };
+  const progOf = d => { const t = baseOf(d); return t ? t.prog : 0; };
+  // A played-in (not machine-timed) file: the sheet's values are then mostly 'approximate' fits (odd dotted 32nds, slivers), and the plain reader,
+  // which fits every beat on its own grid, gives the cleaner score. Mostly-exact sheets are used as they are.
+  { let tot = 0, ap = 0; for (const m of sx0.measures) for (const st of m.staves) for (const c of st.chords) { tot++; if (c.ap) ap++; }
+    if (tot >= 16 && ap > tot * SHEET_APPROX_MAX) { try { const sc = midiToScore(bytes, name, { maxMeasures: opts.maxMeasures }); sc.note = 'The notes were played in freely, so the rhythm was fitted again beat by beat. ' + (sc.note || ''); return sc; } catch { /* keep the sheet */ } } }
+  sx0 = tidySheet(sx0, progOf);
   const rank = c => c === 'treble' ? 0 : c === 'alto' || c === 'tenor' ? 1 : c === 'bass' ? 2 : 3;
   const hand = t => { const n = (t && t.name) || ''; return /\b(right|rh|r\.h)\b/i.test(n) ? 0 : /\b(left|lh|l\.h)\b/i.test(n) ? 2 : 1; };
-  const progKey = new Map(), grp = sx0.defs.map(d => { if (d.clef === 'perc') return Infinity; const t = baseOf(d), k = t ? t.prog : 0; if (!progKey.has(k)) progKey.set(k, progKey.size); return progKey.get(k); });
-  const order = sx0.defs.map((d, i) => i).sort((x, y) => grp[x] - grp[y] || rank(sx0.defs[x].clef) - rank(sx0.defs[y].clef) || hand(baseOf(sx0.defs[x])) - hand(baseOf(sx0.defs[y])) || x - y);
+  const progKey = new Map(), grp = sx0.defs.map(d => { if (d.clef === 'perc') return Infinity; const k = progOf(d); if (!progKey.has(k)) progKey.set(k, progKey.size); return progKey.get(k); });
+  // a channel that still has both a treble and a bass staff is a whole keyboard part: its two staves stay together (a channel's treble above its bass, channels in file order)
+  const chOrder = []; for (const d of sx0.defs) if (!chOrder.includes(d.ch)) chOrder.push(d.ch);
+  const perCh = new Map(); for (const d of sx0.defs) perCh.set(d.ch, (perCh.get(d.ch) || 0) + 1);
+  const wholeCh = sx0.defs.map(d => d.clef !== 'perc' && perCh.get(d.ch) > 1);
+  const multi = new Set(sx0.defs.map((d, i) => wholeCh[i] ? grp[i] : -1)); multi.delete(-1);
+  const order = sx0.defs.map((d, i) => i).sort((x, y) => grp[x] - grp[y] || (multi.has(grp[x]) ? chOrder.indexOf(sx0.defs[x].ch) - chOrder.indexOf(sx0.defs[y].ch) : 0) || rank(sx0.defs[x].clef) - rank(sx0.defs[y].clef) || hand(baseOf(sx0.defs[x])) - hand(baseOf(sx0.defs[y])) || x - y);
   const sx = order.every((v, i) => v === i) ? sx0 : { ...sx0, defs: order.map(i => sx0.defs[i]), measures: sx0.measures.map(m => ({ ...m, staves: order.map(i => m.staves[i]) })) };
   const maxM = opts.maxMeasures || 5000, truncated = sx.measures.length > maxM, src = sx.measures.slice(0, maxM);
   if (!src.length || !sx.defs.length) throw Object.assign(new Error('empty'), { friendly: true, empty: true });
@@ -415,7 +500,8 @@ export function sheetToScore(sx0, bytes, name = 'Imported', opts = {}) {
     if (perc) { stf.kind = 'perc'; const have = t && t.perc && t.perc.map; stf.perc = (have && [...used[i]].every(k => Object.values(have).some(v => v.midi === k))) ? t.perc : { map: drumMap([...used[i]]), lines: 5 }; }
     staves.push(stf);
   });
-  for (let i = 0; i + 1 < staves.length; i++) if ((sx.defs[i].ch === sx.defs[i + 1].ch || staves[i].prog === staves[i + 1].prog) && sx.defs[i].clef === 'treble' && sx.defs[i + 1].clef === 'bass') staves[i].brace = 1;
+  for (let i = 0; i + 1 < staves.length; i++) if (sx.defs[i].clef === 'treble' && sx.defs[i + 1].clef === 'bass' && (sx.defs[i].ch === sx.defs[i + 1].ch || (staves[i].prog === staves[i + 1].prog && !wholeCh[order[i]] && !wholeCh[order[i + 1]]))) staves[i].brace = 1;
+  tidyStaves(staves);
   const measures = src.map((m, i) => newMeasure(i, staves.length));
   let prev = null, approx = 0, tuplets = false;
   src.forEach((m, mi) => {
@@ -429,6 +515,8 @@ export function sheetToScore(sx0, bytes, name = 'Imported', opts = {}) {
       const nv = Math.min(8, Math.max(1, ...s.chords.map(c => (c.lane || 0) + 1)));
       const dyns = (s.dyn || []).slice().sort((a, b) => a.at - b.at), allAt = s.chords.slice().sort((a, b) => a.at - b.at);
       const dynOf = new Map(); for (const d of dyns) { const c = allAt.find(x => x.at >= d.at); if (c && !dynOf.has(c)) dynOf.set(c, d.text); }
+      // the sheet keeps the played timing (a note a little early or late); the score puts every onset on the grid so no sliver rests appear
+      const fine = s.chords.concat(s.rests).some(x => !x.tr && x.w <= 3), g = fine ? 60 : 120, snapT = (at, x, near) => { const t = Math.round(at * u); return x.tr ? t : Math.abs(t - near) <= 90 ? near : Math.round(t / g) * g; };
       const sv = out.v[si]; while (sv.length < nv) sv.push([]);
       for (let vi = 0; vi < nv; vi++) {
         const items = s.chords.filter(c => Math.min(7, c.lane || 0) === vi).map(c => ({ c, at: c.at })).concat(vi === 0 ? s.rests.map(r => ({ r, at: r.at })) : []);
@@ -436,11 +524,11 @@ export function sheetToScore(sx0, bytes, name = 'Imported', opts = {}) {
         const voice = sv[vi]; let pos = 0;
         const fill = (to) => { if (to - pos < 30) { pos = to; return; } for (const pt of decompose(pos, to, ts, cap, false)) { const ob = { k: 'r', d: pt.d, ...(pt.dt ? { dt: pt.dt } : {}) }; if (pt.tp) { ob.tp = pt.tp; tuplets = true; } if (vi > 0) ob.ghostr = 1; voice.push(ob); } pos = to; };
         items.forEach((it, idx) => {
-          const st = Math.round(it.at * u), src = it.c || it.r, w = src.w;
+          const src = it.c || it.r, w = src.w, st = snapT(it.at, src, pos);
           if (it.r && it.r.full) { if (pos === 0) { voice.push({ k: 'r', d: 1, full: 1 }); pos = cap; } return; }
           const dv = SHEET_DUR[w]; if (!dv || pos >= cap) return;
           if (it.r && st < pos) return; // a rest the previous note's drawn value already covers: the gap is filled below if anything is left
-          let next = cap; for (let j = idx + 1; j < items.length; j++) if (items[j].at > it.at && (!it.c || items[j].c)) { next = Math.min(cap, Math.round(items[j].at * u)); break; }
+          let next = cap; for (let j = idx + 1; j < items.length; j++) if (items[j].at > it.at && (!it.c || items[j].c)) { next = Math.min(cap, snapT(items[j].at, items[j].c || items[j].r, Math.max(st, pos) + Math.round(w * (src.tr ? 40 : 60)))); break; }
           if (st > pos + 1) fill(Math.min(st, cap));
           const at0 = Math.max(st, pos), tr = src.tr, len = Math.round(w * (tr ? 40 : 60)), slot = next - at0;
           if (slot <= 0) return;
@@ -457,7 +545,7 @@ export function sheetToScore(sx0, bytes, name = 'Imported', opts = {}) {
             if (c) {
               const last = pi === parts.length - 1;
               if (!last || tos.every(Boolean)) e.tie = 1; else if (tos.some(Boolean) && ps.length > 1) e.nd = tos.map(x => x ? { tie: 1 } : {});
-              if (c.bs && !split) e.bs = c.bs; else if (pt.d >= 8) e.bm = 0;
+              if (c.auto) { /* beams decided by the engraver */ } else if (c.bs && !split) e.bs = c.bs; else if (pt.d >= 8) e.bm = 0;
               e.st = c.up ? 'u' : 'd';
               if (pi === 0) {
                 const ar = []; if (c.art && SHEET_ART[c.art]) ar.push(...SHEET_ART[c.art]); if (c.fer) ar.push('fer'); if (ar.length) e.ar = ar;
