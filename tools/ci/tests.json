@@ -94,6 +94,10 @@
    "kind": "node"
   },
   {
+   "file": "visual-viewers/cad-assets/tests/step-exchange.test.mjs",
+   "kind": "node"
+  },
+  {
    "file": "visual-viewers/cad-assets/tests/cad-abort.test.mjs",
    "kind": "node"
   },
@@ -515,6 +519,10 @@
   },
   {
    "file": "test-gcode-open.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-step-open.py",
    "kind": "selenium"
   }
  ]
