@@ -171,7 +171,7 @@ async function gcodeAsText(file,wrap,container,stop,signal,entry){stop();
 // A frame of primitives as typed arrays (3 or 2 points of 3 doubles each, optional colour); the worker transfers it without copying.
 const EMPTY_FR={n:0,pts:new Float64Array(0),cnt:new Uint8Array(0),col:new Uint8Array(0)};
 function frameFrom(objs){const n=objs.length,pts=new Float64Array(n*9),cnt=new Uint8Array(n),col=new Uint8Array(n*4);for(let i=0;i<n;i++){const p=objs[i],k=p.length;if(k===2||k===3){cnt[i]=k;for(let j=0;j<k;j++){pts[i*9+j*3]=p[j][0];pts[i*9+j*3+1]=p[j][1];pts[i*9+j*3+2]=p[j][2];}}if(p.c){col[i*4]=p.c[0];col[i*4+1]=p.c[1];col[i*4+2]=p.c[2];col[i*4+3]=1;}}return {n,pts,cnt,col};}
-async function mountCad(file,container,{signal,plate}={}){
+async function mountCad(file,container,{signal,plate,solid}={}){
  let format=plate?'gcode':/\.(gcode|gco|gc|g|nc|ngc|tap|cnc|mpf|ufp|bgcode|ncc|cam|eia|min|anc)(\.gz)?$/i.test(file.name)?'gcode':(((/\.(dxf|dwg|stl|obj|off|ply|3mf)$/i.exec(file.name))||[])[1]?.toLowerCase()||'cad');
  if(location.protocol==='file:')throw Error('CAD files can only be opened when this page is served from a web address (http or https), not from a local file.');
  const {canvas,status}=makeSurface(container,file.name);
@@ -209,7 +209,7 @@ async function mountCad(file,container,{signal,plate}={}){
  if(format==='gcode'&&!meta.total)return await gcodeAsText(file,wrap,container,cleanup,signal,plate);
  canvas.dataset.cadMode=String(mode);canvas.dataset.cadCount=String(meta.total);canvas.dataset.cadStorage=meta.disk?'OPFS':'Blob';
  const ctx=mode===3?canvas.getContext('2d',{alpha:false}):null;
- if(mode===3)depthRenderer=new HMPCadDepth.Renderer();
+ if(mode===3){depthRenderer=new HMPCadDepth.Renderer();if(solid)depthRenderer.noEdges=true;} // B-rep solids (STEP/IGES) are finely tessellated: outlining every triangle would blacken the shading
   // G-code preview controls: travel moves are hidden by default; the Layer slider shows the print up to layer N. Colour runs bottom (blue) to top (red) in the worker.
   let tpTravel=false,tpLayer=null,tpPanel=null,tpSlider=null,tpLabel=null;
   function tpSend(){worker.postMessage({type:'gview',travel:tpTravel,zmax:tpLayer==null?null:(meta.layers||[])[tpLayer]??null});change();}

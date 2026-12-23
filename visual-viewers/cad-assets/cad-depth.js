@@ -22,7 +22,7 @@ function packFrame(fr,v,minPx,pk){
   for(let j=0;j<k;j++){const o=i*9+j*3,d0=pts[o]-c[0],d1=pts[o+1]-c[1],d2=pts[o+2]-c[2],x=hw+(d0*R[0]+d1*R[1]+d2*R[2])*sc,y=hh-(d0*U[0]+d1*U[1]+d2*U[2])*sc,z=d0*F0+d1*F1+d2*F2;pr[o]=x;pr[o+1]=y;pr[o+2]=z;if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;}
   if(!(x0<=W&&x1>=0&&y0<=H&&y1>=0&&Math.max(x1-x0,y1-y0)>=minPx))continue;
   keep[i]=1;for(let j=0;j<k;j++){const z=pr[i*9+j*3+2];if(z<lo)lo=z;if(z>hi)hi=z;}
-  if(k===3){nt+=3;nl+=6;}else nl+=2;}
+  if(k===3){nt+=3;nl+=pk.noEdges?0:6;}else nl+=2;}
  if(!Number.isFinite(lo))lo=hi=0;const mid=lo+(hi-lo)/2,half=(hi-lo)/2||1;
  if(!pk.tri||pk.tri.length<nt*6)pk.tri=new Float32Array(Math.max(nt*6,1<<16));if(!pk.lin||pk.lin.length<nl*6)pk.lin=new Float32Array(Math.max(nl*6,1<<16));
  const triangles=pk.tri.subarray(0,nt*6),lines=pk.lin.subarray(0,nl*6);let ti=0,li=0;
@@ -31,7 +31,7 @@ function packFrame(fr,v,minPx,pk){
   if(k===3){const a0=pts[b+3]-pts[b],a1=pts[b+4]-pts[b+1],a2=pts[b+5]-pts[b+2],b0=pts[b+6]-pts[b],b1=pts[b+7]-pts[b+1],b2=pts[b+8]-pts[b+2],n0=a1*b2-a2*b1,n1=a2*b0-a0*b2,n2=a0*b1-a1*b0,
     light=.35+.55*Math.abs((0+n0*F0+n1*F1+n2*F2)/(Math.hypot(n0,n1,n2)||1)),cc=col[i*4+3]?[col[i*4],col[i*4+1],col[i*4+2]]:[118,185,238],cr=Math.round(cc[0]*light),cg=Math.round(cc[1]*light),cb=Math.round(cc[2]*light);
    for(let j=0;j<3;j++)ti=write(triangles,ti,b+j*3,cr,cg,cb);
-   for(let j=0;j<3;j++){li=write(lines,li,b+j*3,EDGE[0],EDGE[1],EDGE[2]);li=write(lines,li,b+((j+1)%3)*3,EDGE[0],EDGE[1],EDGE[2]);}
+   if(!pk.noEdges)for(let j=0;j<3;j++){li=write(lines,li,b+j*3,EDGE[0],EDGE[1],EDGE[2]);li=write(lines,li,b+((j+1)%3)*3,EDGE[0],EDGE[1],EDGE[2]);}
   }else{const lc=col[i*4+3]?[col[i*4],col[i*4+1],col[i*4+2]]:LINE;for(let j=0;j<2;j++)li=write(lines,li,b+j*3,lc[0],lc[1],lc[2]);}} // a segment with its own colour (G-code layers) keeps it
  return {triangles,lines};
 }
@@ -52,7 +52,7 @@ function software(width,height,w,h,triangles,lines){
 class Renderer{
  constructor(){this.canvas=document.createElement('canvas');try{this.gl=this.canvas.getContext('webgl',{alpha:false,antialias:true,depth:true,preserveDrawingBuffer:true});}catch{}if(!this.gl)return;try{const gl=this.gl,prog=gl.createProgram();for(const [type,src] of [[gl.VERTEX_SHADER,'attribute vec3 p; attribute vec3 c; uniform vec2 size; varying vec3 color; void main(){gl_Position=vec4(p.x/size.x*2.0-1.0,1.0-p.y/size.y*2.0,p.z,1.0);color=c;}'],[gl.FRAGMENT_SHADER,'precision mediump float; varying vec3 color;void main(){gl_FragColor=vec4(color,1.0);}']]){const shader=gl.createShader(type);gl.shaderSource(shader,src);gl.compileShader(shader);if(!gl.getShaderParameter(shader,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(shader));gl.attachShader(prog,shader);gl.deleteShader(shader);}gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));this.program=prog;this.buffer=gl.createBuffer();this.p=gl.getAttribLocation(prog,'p');this.c=gl.getAttribLocation(prog,'c');this.size=gl.getUniformLocation(prog,'size');}catch(e){console.warn('CAD depth GPU unavailable:',e);this.close();}}
  draw(ctx,width,height,w,h,projected,forward){const {triangles,lines}=pack(projected,forward);return this.paint(ctx,width,height,w,h,triangles,lines);}
- drawFrame(ctx,width,height,w,h,fr,view,minPx){const {triangles,lines}=packFrame(fr,view,minPx,this.pk??={});return this.paint(ctx,width,height,w,h,triangles,lines);}
+ drawFrame(ctx,width,height,w,h,fr,view,minPx){this.pk??={};this.pk.noEdges=!!this.noEdges;const {triangles,lines}=packFrame(fr,view,minPx,this.pk);return this.paint(ctx,width,height,w,h,triangles,lines);}
  paint(ctx,width,height,w,h,triangles,lines){const gl=this.gl;if(!gl||gl.isContextLost()){
   // Cap CPU buffer to four megapixels. Draw scaled if viewport exceeds budget.
   const scale=Math.min(1,Math.sqrt(4194304/(width*height))),W=Math.max(1,Math.floor(width*scale)),H=Math.max(1,Math.floor(height*scale));const data=software(W,H,w,h,triangles,lines);

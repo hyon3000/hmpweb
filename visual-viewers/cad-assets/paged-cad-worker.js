@@ -55,9 +55,10 @@ async function read(p){if(p.g!==undefined||p.gm)return gRead(p);if(p.M)return th
 async function sweepStale(){try{if(!navigator.locks?.query)return;const held=new Set(((await navigator.locks.query()).held||[]).map(l=>l.name));const stale=[];for await(const k of root.keys())if(k.startsWith('hmp-cad-')&&k!==self.diskName&&!held.has(k))stale.push(k);for(const k of stale)await root.removeEntry(k,{recursive:true}).catch(()=>{});}catch{}}
 async function disk(){try{root=await navigator.storage.getDirectory(); const name='hmp-cad-'+crypto.randomUUID();let locked=false;try{if(navigator.locks){await new Promise(r=>{navigator.locks.request(name,()=>{locked=true;r();return new Promise(()=>{});}).catch(r);});}}catch{}dir=await root.getDirectoryHandle(name,{create:true});self.diskName=name;if(locked)sweepStale();}catch{}}
 async function cleanup(){closed=true;try{gh?.close();}catch{}gh=null;threeStore?.close();threeStore=null;await mesh?.scratch.close();mesh=null;if(root&&self.diskName)await root.removeEntry(self.diskName,{recursive:true}).catch(()=>{});}
-function stlChunk(buf){const dv=new DataView(buf), a=[];for(let o=0;o+50<=dv.byteLength;o+=50){const p=[];for(let j=0;j<3;j++)p.push([0,1,2].map(k=>dv.getFloat32(o+12+j*12+k*4,true)));if(p.every(valid))a.push({p});}return a;}
+let stlColour=false; // set from the 84-byte header written by exchange-worker.js: attribute bytes are 0x8000|RGB555 only then
+function stlChunk(buf){const dv=new DataView(buf), a=[];for(let o=0;o+50<=dv.byteLength;o+=50){const p=[];for(let j=0;j<3;j++)p.push([0,1,2].map(k=>dv.getFloat32(o+12+j*12+k*4,true)));if(p.every(valid)){if(stlColour){const at=dv.getUint16(o+48,true);if(at&0x8000)p.c=[((at>>10)&31)*255/31|0,((at>>5)&31)*255/31|0,(at&31)*255/31|0];}a.push({p});}}return a;}
 async function stl(file){
- mode=3;source=file;const h=await file.slice(0,84).arrayBuffer();const count=h.byteLength===84?new DataView(h).getUint32(80,true):0;
+ mode=3;source=file;const h=await file.slice(0,84).arrayBuffer();stlColour=new TextDecoder().decode(h.slice(0,12))==='HMPSTLCOLOR1';const count=h.byteLength===84?new DataView(h).getUint32(80,true):0;
  if(h.byteLength===84&&84+count*50===file.size){
    for(let i=0;i<count;i+=CHUNK){const start=84+i*50,end=84+Math.min(count,i+CHUNK)*50;const b=empty(), a=stlChunk(await file.slice(start,end).arrayBuffer());for(const o of a)for(const p of o.p){extend(b,p);extend(bounds,p);}if(a.length){pages.push({b,start,end});total+=a.length;}if(closed)return;}
  }else{
