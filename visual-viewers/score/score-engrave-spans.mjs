@@ -114,15 +114,50 @@ export const spansMixin = {
     if (!ref.ys.length) return;
     const e = (ra || rb).e, dirU = e.sld ? e.sld === 'u' : ((ra || rb).dir !== 'u');
     const off = (lvl === 2 ? 1.9 : 0.9) * sp;
-    const yAt = r => dirU ? Math.min(...r.ys) - off : Math.max(...r.ys) + off;
+    // a slur starts outside the articulations of its end note and outside a stem end on its side; the notes under it are cleared below
+    const yAt = r => {
+      if (dirU) { let y = Math.min(...r.ys) - off; if (r.artUp != null) y = Math.min(y, r.artUp - 0.3 * sp); if (r.up && r.tip != null) y = Math.min(y, r.tip - 0.4 * sp); return y; }
+      let y = Math.max(...r.ys) + off; if (r.artDn != null) y = Math.max(y, r.artDn + 0.3 * sp); if (r.up === false && r.tip != null) y = Math.max(y, r.tip + 0.4 * sp); return y;
+    };
     const mp0 = C.mpos[0];
     const xa = ra ? ra.x + (ra.hw || sp) / 2 : (mp0 ? mp0.cx + 0.2 * sp : C.lx);
     const xb = rb ? rb.x + (rb.hw || sp) / 2 : xEnd - sp;
     const ya = ra ? yAt(ra) : (rb ? yAt(rb) : 0), yb = rb ? yAt(rb) : ya;
     const span = Math.max(1, xb - xa), h = Math.min(3.2 * sp, Math.max(1 * sp, span * 0.12));
     const dashed = e.slp === 'd';
-    if (dashed) this.dashedArc(g, xa, ya, xb, yb, dirU ? -h : h); else this.arc(g, xa, ya, xb, yb, dirU ? -h : h, 0.2 * sp);
+    // the curve (control point at the middle +2h) must also clear the heads, stems and marks of the notes under it: first by rising higher,
+    // near the ends by starting / ending further out
+    const sg = dirU ? -1 : 1, obs = [];   // obs: [t, y] the curve must stay beyond (above for a slur above)
+    {
+      for (const q of C.recs.values()) {
+        if (!((q.ps || q.rest) && !q.grace && q.s === ref.s && q.x > (ra ? ra.x : -Infinity) && q.x < (rb ? rb.x : Infinity) && q.ys.length)) continue;
+        const o = this.beyondNote(q, dirU);
+        for (const qx of [q.x - 0.5 * sp, q.x, q.x + (q.hw || sp) / 2, q.x + (q.hw || sp), q.x + (q.hw || sp) + 0.5 * sp]) { const t = (qx - xa) / span; if (t > 0.02 && t < 0.98) obs.push([t, o]); }   // across the whole width of the head and of the marks above it
+      }
+    }
+    const [ya2, yb2, hh] = this.clearArc(xa, ya, xb, yb, dirU ? -h : h, obs);
+    if (dashed) this.dashedArc(g, xa, ya2, xb, yb2, hh); else this.arc(g, xa, ya2, xb, yb2, hh, 0.2 * sp);
     void incoming; void outgoing;
+  },
+  // The y a slur or tie on one side (above: up) must stay beyond to clear a note: its heads (0.25 sp clear), the articulations, a stem end on that side and, over a slur, the marks above it
+  beyondNote(q, up, marks = true) {
+    const sp = this.sp;
+    if (up) { let o = Math.min(...q.ys) - 0.75 * sp; if (q.artUp != null) o = Math.min(o, q.artUp - 0.2 * sp); if (q.up && q.tip != null) o = Math.min(o, q.tip - 0.3 * sp); if (marks && q.markUp != null) o = Math.min(o, q.markUp - 0.15 * sp); return o; }
+    let o = Math.max(...q.ys) + 0.75 * sp; if (q.artDn != null) o = Math.max(o, q.artDn + 0.2 * sp); if (q.up === false && q.tip != null) o = Math.max(o, q.tip + 0.3 * sp); if (marks && q.markDn != null) o = Math.max(o, q.markDn + 0.15 * sp); return o;
+  },
+  // The ends and height of an arc (xa,ya) - (xb,yb) with default height h (negative: above) that stays beyond every obstacle [t, y] (t: 0..1 along x; beyond: above for h < 0):
+  // it rises higher where that is enough, otherwise starts / ends further out. Returns [ya, yb, h].
+  clearArc(xa, ya, xb, yb, h, obs) {
+    const sp = this.sp, sg = h < 0 ? -1 : 1;
+    let cy = (ya + yb) / 2 + 2 * h;
+    const yAtT = t => (1 - t) * (1 - t) * ya + 2 * t * (1 - t) * cy + t * t * yb;
+    for (let it = 0; it < 12 && obs.length; it++) {
+      let worst = 0, wt = 0; for (const [t, o] of obs) { const d = -sg * (yAtT(t) - o); if (d > worst) { worst = d; wt = t; } }   // d > 0: the curve is on the wrong side of o
+      if (worst < 0.05) break;
+      if (wt >= 0.2 && wt <= 0.8 && Math.abs(cy - (ya + yb) / 2) < 16 * sp) cy += sg * worst / (2 * wt * (1 - wt));
+      else if (wt < 0.5) ya += sg * worst / ((1 - wt) * (1 - wt)); else yb += sg * worst / (wt * wt);
+    }
+    return [ya, yb, (cy - (ya + yb) / 2) / 2];
   },
   dashedArc(g, x0, y0, x1, y1, h) {
     const sp = this.sp, mx = (x0 + x1) / 2, my = (y0 + y1) / 2 + h * 2; g.lineWidth = Math.max(1, sp * 0.14);

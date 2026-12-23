@@ -5,7 +5,7 @@
 import { qaOf, accGlyph, accWidth, isMtEvent, isMicro } from './score-accidentals.mjs?v=d8381332';
 import { WHOLE, TPQ, STEPS, parsePitch, midiOf, diaOf, keyAlters, evTicks, measureLen, beatTicks, clefInfo, spellMidi } from './score-model.mjs?v=ea6c3712';
 import { GL, FLAG, cp, HEAD_W, headCode } from './score-glyphs.mjs?v=65187dec';
-import { marksMixin, bindKeyHelpers } from './score-engrave-marks.mjs?v=95f4e15f';
+import { marksMixin, bindKeyHelpers, placeMarks } from './score-engrave-marks.mjs?v=95f4e15f';
 import { keyMarkWidth } from './score-controls.mjs?v=132fbd1f';
 import { ctlMixin } from './score-engrave-ctl.mjs?v=67c32a7c';
 import { spansMixin } from './score-engrave-spans.mjs?v=dcb21373';
@@ -289,11 +289,12 @@ export class Engraver {
     const n = staves.length, above = new Array(n).fill(0), below = new Array(n).fill(0); let topExtra = false;
     // reach of the note heads, stems, flags and beams beyond the five lines, per measure (staff spaces; cheap: one pass over the items already prepared)
     const up = staves.map(() => new Float32Array(preps.length)), dn = staves.map(() => new Float32Array(preps.length));
+    const dep = staves.map(() => ({}));   // open slur depth per voice, per staff
     for (let pi = 0; pi < preps.length; pi++) {
       const P = preps[pi];
       if (P.hidden) continue;
       const m = P.m; if (m.end || m.rehearsal || m.tmpt || P.st.tmpNew || (m.fl && m.fl.length) || (m.fl2 && m.fl2.length)) topExtra = true;
-      for (let s = 0; s < n; s++) { const r = this.noteReach(P.items[s], staves[s]); up[s][pi] = r[0]; dn[s][pi] = r[1]; }
+      for (let s = 0; s < n; s++) { const r = this.noteReach(P.items[s], staves[s], dep[s]); up[s][pi] = r[0]; dn[s][pi] = r[1]; }
       for (let s = 0; s < n; s++) for (const it of P.items[s]) {
         const e = it.e;
         if (e.cs || (e.k === 'o' && e.t === 'chord')) above[s] = Math.max(above[s], e.csg || e.gd ? 8.5 : 2.6);
@@ -310,22 +311,47 @@ export class Engraver {
     return { above, below, topExtra, bt: staves.map(s => (s.bt || 0)), bb: staves.map(s => (s.bb || 0)), up, dn };
   }
   // How far (staff spaces) the notes of one staff in one measure reach above the top line / below the bottom line: heads, ledger lines, stems (ending at the
-  // middle line at least, as engraved), flags and beams. The stem direction is the engraver's own rule; with several voices both directions are assumed.
-  noteReach(items, staff) {
+  // middle line at least, as engraved), flags and beams, and what is attached to them: articulations, ornaments, fermatas (placeMarks, the plan the drawing uses),
+  // slurs, ties and tuplet brackets. The stem direction is the engraver's own rule; with several voices both directions are assumed.
+  // dep: the open slur depth per voice of this staff, carried from measure to measure.
+  noteReach(items, staff, dep) {
     if (staffKind(staff, staff.clef || 'g') === 'tab') return [0, 0];
-    let up = 0, dn = 0, voices = 0, seen = 0;
+    let up = 0, dn = 0, voices = 0, seen = 0, gs = null;   // gs: side(s) of the slur from the grace notes just before the next note
     for (const it of items) if (it.pp && !(seen & (1 << (it.v & 15)))) { seen |= 1 << (it.v & 15); voices++; }
+    // runs of beamed notes (eighths and shorter, one voice): their stems follow the beam, so the extreme pitches of the run decide where the stems end
+    const run = new Map(); { let cur = null, cv = -1;
+      for (const it of items) { const e = it.e; if (!it.pp || !it.pp.length || e.k === 'r' || e.gr || !(e.d >= 8)) { cur = null; continue; }
+        if (!cur || cv !== it.v) { cur = { hi: -1e9, lo: 1e9 }; cv = it.v; } const mid = ci(it.clef).mid; for (const p of it.pp) { const d = diaOf(p) - mid; if (d > cur.hi) cur.hi = d; if (d < cur.lo) cur.lo = d; } run.set(it, cur); } }
     for (const it of items) {
       const e = it.e; if (!it.pp || !it.pp.length || e.k === 'r') continue;
       const mid = ci(it.clef).mid, y = d => 2 + (mid - d) / 2; let hi = -1e9, lo = 1e9;
       for (const p of it.pp) { const d = diaOf(p); if (d > hi) hi = d; if (d < lo) lo = d; }
       const yTop = y(hi), yBot = y(lo), grace = e.gr ? 0.65 : 1;
       up = Math.max(up, 0.6 - yTop); dn = Math.max(dn, yBot - 4 + 0.6);
-      if (e.d <= 1 && e.d !== 0.25 && e.d !== 0.125) continue;
-      const len = (e.d >= 128 ? 6 : e.d >= 32 ? 4.6 : 3.5) * grace + (e.d >= 8 ? 1.6 : 0.2);
+      const stems = !(e.d <= 1 && e.d !== 0.25 && e.d !== 0.125), len = (e.d >= 128 ? 6 : e.d >= 32 ? 4.6 : 3.5) * grace + (e.d >= 8 ? 1.6 : 0.2);
       const dir = e.st === 'u' || e.st === 'd' ? e.st : voices > 1 ? 'b' : (hi - mid) + (lo - mid) < 0 ? 'u' : 'd';
-      if (dir !== 'd') up = Math.max(up, -Math.min(yTop - len, 2));
-      if (dir !== 'u') dn = Math.max(dn, Math.max(yBot + len, 2) - 4);
+      if (stems) {
+        if (dir !== 'd') up = Math.max(up, -Math.min(yTop - len, 2));
+        if (dir !== 'u') dn = Math.max(dn, Math.max(yBot + len, 2) - 4);
+      }
+      if (e.gr) { if (!it.after && e.gt !== 'after' && (e.gsl !== undefined ? e.gsl : e.gt === 'app')) gs = dir === 'd' ? 'u' : dir === 'u' ? 'l' : 'b'; continue; }
+      const gSide = gs; gs = null;
+      // attached marks
+      let ids = e.ar ? e.ar.slice() : []; if (e.nd) for (const q of e.nd) if (q && q.ar) for (const a of q.ar) if (!ids.includes(a)) ids.push(a);
+      const tied = e.k === 'n' ? !!e.tie : !!(e.tie || (e.nd && e.nd.some(q => q && q.tie))), vd = dep && (dep[it.v] || 0);
+      const slur = !!(e.sl || e.sl2 || vd > 0), midSlur = !e.sl && vd > 0; if (dep) { if (e.sl === 1) dep[it.v] = (dep[it.v] || 0) + 1; else if (e.sl === -1 && dep[it.v] > 0) dep[it.v]--; }
+      if (!ids.length && !slur && !tied && !e.tp && !gSide) continue;
+      const fg = e.fg ? (Array.isArray(e.fg) ? e.fg.length : 1) : 0;
+      const both = dir === 'b' || (e.st !== 'u' && e.st !== 'd' && e.d >= 8);   // beamed notes take the direction of their group: either
+      for (const upStem of both ? [true, false] : [dir === 'u']) {
+        let arc2; const rn = run.get(it), tTop = rn ? Math.min(yTop, y(rn.hi + mid)) : yTop, tBot = rn ? Math.max(yBot, y(rn.lo + mid)) : yBot;   // beamed: the stem ends follow the beam of the run
+        const tip = stems ? (upStem ? Math.min(tTop - len, 2) : Math.max(tBot + len, 2)) : null;
+        const slurU = e.sld ? e.sld === 'u' : both ? null : dir !== 'u', arc = slur || tied ? { u: slurU == null || slurU, l: slurU == null || !slurU, mid: midSlur } : null;
+        if (gSide) { const a2 = arc || { u: false, l: false }; if (gSide !== 'l') a2.u = true; if (gSide !== 'u') a2.l = true; a2.h = 2.0; arc2 = a2; } else arc2 = arc;
+        let band = null; if (e.tp) { const ty = upStem ? Math.min(yTop, tip == null ? yTop : tip) - 1.3 : Math.max(yBot, tip == null ? yBot : tip) + 1.3; band = upStem ? { up: ty - 0.7, dn: -Infinity } : { up: Infinity, dn: ty + 0.7 }; if (upStem) up = Math.max(up, -(ty - 0.7)); else dn = Math.max(dn, ty + 0.7 - 4); }
+        const pl = placeMarks(ids, { yMin: yTop, yMax: yBot, tip, up: upStem, rest: false, band, arc: arc2 }, fg, e.sn ? 1 : 0);
+        up = Math.max(up, -pl.up); dn = Math.max(dn, pl.dn - 4);
+      }
     }
     return [up, dn];
   }
@@ -335,7 +361,7 @@ export class Engraver {
     if (sys.xe && sys.xe.src === ext) return sys.xe;
     const reach = a => a.map(v => { let m = 0; for (let i = sys.a; i < sys.b; i++) if (v[i] > m) m = v[i]; return m; });
     const reachUp = reach(ext.up), reachDown = reach(ext.dn);
-    return sys.xe = { ...ext, src: ext, reachUp, reachDown, shiftB: reachDown.map(v => Math.max(0, v - 3.7)) };
+    return sys.xe = { ...ext, src: ext, reachUp, reachDown, shiftB: reachDown.map(v => Math.max(0, v - 1.8)) };
   }
   staffHeights(staves, verses, ext) {
     const sp = this.sp;
@@ -347,7 +373,7 @@ export class Engraver {
       // bt/bb are NWC boundary units (half staff spaces): they set a minimum clear space, they do not add to the content-driven space
       // minAbove/minBelow: the content-driven tightest clear space; sa/sb: the user's explicit space above/below (FORMAT.md "Spacing")
       const ru = (e.reachUp && e.reachUp[k]) || 0, rd = (e.reachDown && e.reachDown[k]) || 0;   // note reach beyond the lines in this system: the gap grows to hold it, never less
-      return { above: Math.max(base + (e.above[k] || 0), (e.bt[k] || 0) / 2, ru + 1.2 + (e.above[k] || 0), ru > this.aboveClear ? base + (e.above[k] || 0) + this.liftOf(ru) + 0.6 : 0) * sp, below: Math.max(5 + (verses[k] || 0) * 2.4 + (e.below[k] || 0), (e.bb[k] || 0) / 2, rd + 1.5 + (verses[k] || 0) * 2.4 + (e.below[k] || 0)) * sp, box: box * sp * size, lift: this.liftOf(ru) * sp, reach: ru * sp + 0.8 * sp,   // lift/reach: marks above the top staff rise by lift; notes reach 'reach' above the top line
+      return { above: Math.max(base + (e.above[k] || 0), (e.bt[k] || 0) / 2, ru + 1.2 + (e.above[k] || 0), ru > this.aboveClear ? base + (e.above[k] || 0) + this.liftOf(ru) + 0.6 : 0) * sp, below: Math.max(5 + (verses[k] || 0) * 2.4 + (e.below[k] || 0), (e.bb[k] || 0) / 2, rd + 2.0 + (verses[k] || 0) * 2.4 + (e.below[k] || 0)) * sp, box: box * sp * size, lift: this.liftOf(ru) * sp, reach: ru * sp + 0.8 * sp,   // lift/reach: marks above the top staff rise by lift; notes reach 'reach' above the top line
         minAbove: Math.max(k === 0 ? (ext && ext.topExtra ? 5 : 2.5) : 2.5 + (e.above[k] || 0), ru + 0.8 + (e.above[k] || 0), ru > this.aboveClear ? 2.5 + (k === 0 ? 0 : e.above[k] || 0) + this.liftOf(ru) + 0.4 : 0) * sp, minBelow: Math.max(2.5 + (verses[k] || 0) * 2.4 + (e.below[k] || 0), rd + 0.8 + (verses[k] || 0) * 2.4 + (e.below[k] || 0)) * sp, sa: s.sa, sb: s.sb };
     });
   }
@@ -665,6 +691,37 @@ export class Engraver {
     const a = o[o.length - 1], end = P.len; return a.pos + (P.content - a.pos - 1.0 * this.sp) * Math.min(1, (t - a.t) / Math.max(1, end - a.t));
   }
   hwOf(d) { const sp = this.sp; return (d === 0.125 ? 3.2 : d <= 0.5 ? 1.9 : d === 1 ? 1.68 : HEAD_W) * sp; }
+  // ---- tuplet brackets and numbers of one voice's records (explicit tg roles first, otherwise grouped by ratio and duration)
+  drawTuplets(g, recs, top) {
+    const sp = this.sp;
+    const tgs = []; let tg = null;
+    const unsc = e => { let t = WHOLE / (e.d || 4); t = t * (2 - 1 / (1 << (e.dt || 0))); return t; };
+    for (const r of recs) {
+      const e = r.e;
+      if (e.tp && !r.grace) {
+        const same = tg && tg.tp[0] === e.tp[0] && tg.tp[1] === e.tp[1] && !tg.closed && e.tg !== 's';
+        if (same) { tg.rs.push(r); tg.sum += unsc(e); tg.min = Math.min(tg.min, unsc(e)); } else { tg = { tp: e.tp, rs: [r], sum: unsc(e), min: unsc(e), closed: false }; tgs.push(tg); }
+        if (e.tg === 'e' || (!recs.some(q => q.e.tg) && tg.sum >= tg.tp[0] * tg.min - 1)) tg.closed = true;
+      } else if (!e.tp) tg = null;
+    }
+    for (const tg2 of tgs) {
+      const hide = tg2.rs.some(r => r.e.tb === 'x'); if (hide) continue;
+      const style = tg2.rs.find(r => r.e.tb)?.e.tb, a = tg2.rs[0], z = tg2.rs[tg2.rs.length - 1];
+      const noteRs = tg2.rs.filter(r => r.ps);
+      const allBeamed = noteRs.length > 1 && noteRs.every(r => r.group && !r.group.dead && r.group === noteRs[0].group);
+      const up = a.dir ? a.dir === 'u' : true;
+      const ys = tg2.rs.flatMap(r => r.ys.concat(r.tip != null ? [r.tip] : [])); let y = up ? Math.min(...ys) - 1.3 * sp : Math.max(...ys) + 1.3 * sp;
+      if (a.rest && !a.ps) y = up ? top - 0.8 * sp : top + 4.8 * sp;
+      const xa = a.x, xb = (z.xR || z.x + this.hwOf(4));
+      const label = style === 'r' ? tg2.tp[0] + ':' + tg2.tp[1] : String(tg2.tp[0]);
+      g.fillStyle = this.ink; g.strokeStyle = this.ink; g.lineWidth = 1;
+      const bracket = style === 'b' || style === 'r' || (!style && !allBeamed);
+      const mx = (xa + xb) / 2, tw = label.length * 0.9 * sp;
+      if (bracket) { g.beginPath(); g.moveTo(xa, y + (up ? 0.6 : -0.6) * sp); g.lineTo(xa, y); g.lineTo(mx - tw / 2 - 0.3 * sp, y); g.moveTo(mx + tw / 2 + 0.3 * sp, y); g.lineTo(xb, y); g.lineTo(xb, y + (up ? 0.6 : -0.6) * sp); g.stroke(); }
+      this.text(g, label, mx, y + sp * 0.5, sp * 1.5, { align: 'center', style: 'italic' });
+      for (const r of tg2.rs) r.band = up ? { up: Math.min(y - 0.7 * sp, r.band ? r.band.up : Infinity), dn: r.band ? r.band.dn : -Infinity } : { up: r.band ? r.band.up : Infinity, dn: Math.max(y + 0.7 * sp, r.band ? r.band.dn : -Infinity) };   // ornaments and fermatas of these notes stay outside the bracket and its number
+    }
+  }
   drawVoice(g, C, P, s, top, vi, recs, multi, opts, hm, cx, f, kind, staff) {
     const sp = this.sp, beat = P.beat, st = P.st;
     const stemW = Math.max(1, sp * 0.13), hasTab = kind === 'tab', tabStems = hasTab && !(staff.tab && staff.tab.stems === 0);
@@ -832,36 +889,16 @@ export class Engraver {
       if (!r.grace || r.it.after || r.it.gk !== r.it.gn - 1 || !r.ys.length) continue;
       if (!(r.e.gsl !== undefined ? r.e.gsl : r.e.gt === 'app')) continue;
       const g0 = recs.find(q => q.grace && !q.it.after && q.vi === r.vi && q.t === r.t && q.it.gk === 0) || r, mn = recs.find(q => q.vi === r.vi && !q.grace && q.t === r.t && q.ps && q.ys.length); if (!mn) continue;
-      const up = !r.up, yy = q => up ? Math.min(...q.ys) - 0.8 * sp : Math.max(...q.ys) + 0.8 * sp, xa = g0.x + (g0.hw || sp) / 2, xb = mn.x + (mn.hw || sp) / 2, h = Math.min(2 * sp, Math.max(0.8 * sp, (xb - xa) * 0.15));
-      this.arc(g, xa, yy(g0), xb, yy(mn), up ? -h : h, 0.15 * sp);
+      // a stem on the slur's side: the slur ends outside the stem end
+      const up = !r.up, yy = q => up ? Math.min(Math.min(...q.ys) - 0.8 * sp, q.up && q.tip !== undefined ? q.tip - 0.5 * sp : Infinity) : Math.max(Math.max(...q.ys) + 0.8 * sp, q.up === false && q.tip !== undefined ? q.tip + 0.5 * sp : -Infinity), xa = g0.x + (g0.hw || sp) / 2, xb = mn.x + (mn.hw || sp) / 2, h = Math.min(2 * sp, Math.max(0.8 * sp, (xb - xa) * 0.15));
+      { this.markPlan(mn, top); const ya = yy(g0), yb = up ? Math.min(yy(mn), mn.artUp != null ? mn.artUp - 0.3 * sp : Infinity) : Math.max(yy(mn), mn.artDn != null ? mn.artDn + 0.3 * sp : -Infinity), span = Math.max(1, xb - xa);   // the end on the main note stays outside its articulations
+        const obs = []; for (const q of recs) if (q.ps && q.vi === r.vi && q.t === r.t && q.x >= g0.x && q.ys.length && q !== g0) { const o = this.beyondNote(q, up, false); for (const qx of [q.x - 0.3 * sp, q.x + (q.hw || sp) / 2, q.x + (q.hw || sp)]) { const t = (qx - xa) / span; if (t > 0.02 && t < 0.98) obs.push([t, o]); } }   // the heads between the grace note and the main note
+        const [ya2, yb2, hh] = this.clearArc(xa, ya, xb, yb, up ? -h : h, obs);
+        this.arc(g, xa, ya2, xb, yb2, hh, 0.15 * sp);
+        const apex = (ya2 + yb2) / 2 + hh; mn.band = up ? { up: Math.min(apex, ya2, yb2) - 0.3 * sp, dn: mn.band ? mn.band.dn : -Infinity } : { up: mn.band ? mn.band.up : Infinity, dn: Math.max(apex, ya2, yb2) + 0.3 * sp }; mn.plan = null; }   // ornaments and fermatas of the main note stay outside the slur
     }
-    // ---- tuplets (explicit tg roles first, otherwise grouped by ratio and duration)
-    const tgs = []; let tg = null;
-    const unsc = e => { let t = WHOLE / (e.d || 4); t = t * (2 - 1 / (1 << (e.dt || 0))); return t; };
-    for (const r of recs) {
-      const e = r.e;
-      if (e.tp && !r.grace) {
-        const same = tg && tg.tp[0] === e.tp[0] && tg.tp[1] === e.tp[1] && !tg.closed && e.tg !== 's';
-        if (same) { tg.rs.push(r); tg.sum += unsc(e); tg.min = Math.min(tg.min, unsc(e)); } else { tg = { tp: e.tp, rs: [r], sum: unsc(e), min: unsc(e), closed: false }; tgs.push(tg); }
-        if (e.tg === 'e' || (!recs.some(q => q.e.tg) && tg.sum >= tg.tp[0] * tg.min - 1)) tg.closed = true;
-      } else if (!e.tp) tg = null;
-    }
-    for (const tg2 of tgs) {
-      const hide = tg2.rs.some(r => r.e.tb === 'x'); if (hide) continue;
-      const style = tg2.rs.find(r => r.e.tb)?.e.tb, a = tg2.rs[0], z = tg2.rs[tg2.rs.length - 1];
-      const noteRs = tg2.rs.filter(r => r.ps);
-      const allBeamed = noteRs.length > 1 && noteRs.every(r => r.group && !r.group.dead && r.group === noteRs[0].group);
-      const up = a.dir ? a.dir === 'u' : true;
-      const ys = tg2.rs.flatMap(r => r.ys.concat(r.tip != null ? [r.tip] : [])); let y = up ? Math.min(...ys) - 1.3 * sp : Math.max(...ys) + 1.3 * sp;
-      if (a.rest && !a.ps) y = up ? top - 0.8 * sp : top + 4.8 * sp;
-      const xa = a.x, xb = (z.xR || z.x + this.hwOf(4));
-      const label = style === 'r' ? tg2.tp[0] + ':' + tg2.tp[1] : String(tg2.tp[0]);
-      g.fillStyle = this.ink; g.strokeStyle = this.ink; g.lineWidth = 1;
-      const bracket = style === 'b' || style === 'r' || (!style && !allBeamed);
-      const mx = (xa + xb) / 2, tw = label.length * 0.9 * sp;
-      if (bracket) { g.beginPath(); g.moveTo(xa, y + (up ? 0.6 : -0.6) * sp); g.lineTo(xa, y); g.lineTo(mx - tw / 2 - 0.3 * sp, y); g.moveTo(mx + tw / 2 + 0.3 * sp, y); g.lineTo(xb, y); g.lineTo(xb, y + (up ? 0.6 : -0.6) * sp); g.stroke(); }
-      this.text(g, label, mx, y + sp * 0.5, sp * 1.5, { align: 'center', style: 'italic' });
-    }
+    this.drawTuplets(g, recs, top);
+    { let d = (P.slurIn && P.slurIn[s] && P.slurIn[s][vi]) || 0; for (const r of recs) { if (!r.ps || r.grace) continue; const sl = r.e.sl; if (sl === 1) d++; if (d > 0 || sl) r.inSlur = true; if (sl === -1 && d > 0) d--; } }   // notes under a slur: their ornaments keep clear of it
     // ---- articulations / ornaments / fingering
     for (const r of recs) if (r.ps || r.rest) this.drawArtics(g, C, r, top, col(r), staff);
     // ---- tie / slur bookkeeping

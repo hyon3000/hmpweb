@@ -63,5 +63,20 @@ function stray(r) {   // drawn items that leave their staff's band
     for (const m of svg.matchAll(/<line x1="[-\d.]+" y1="([-\d.]+)" x2="[-\d.]+" y2="([-\d.]+)"/g)) ys.push(+m[1] + tr, +m[2] + tr);
     check(texts.length > 0 && ys.length > 50 && Math.min(...ys) > Math.max(...texts) + 4, mode + ': chord symbols (baseline ' + Math.max(...texts) + ') stay above the highest note/ledger/stem (' + Math.min(...ys).toFixed(0) + ') over ' + texts.length + ' symbols');
   }
+  // marks attached to notes at extreme pitches (staccato dots, tuplet numbers, fermatas): never on a ledger line, never on a notehead, fermata above every note of its staff
+  {
+    const stac = [], trip = [], fer = [];
+    for (let i = 0; i < 24; i++) { stac.push([0, i * 480, 90, [96, 100, 103, 108][i % 4]], [1, i * 480, 90, [21, 24, 28, 33][i % 4]]); }
+    for (let i = 0; i < 18; i++) trip.push([0, i * 160, 150, [96, 100, 103, 108][i % 4]], [1, i * 160, 150, [21, 24, 28, 33][i % 4]]);
+    for (let i = 0; i < 6; i++) fer.push([0, i * 480, 440, [96, 100, 103][i % 3]], [1, i * 480, 440, [21, 24, 28][i % 3]]); fer.push([0, 2880, 4000, 105], [1, 2880, 4000, 26]);
+    const geo = async (notes) => { const r = await sheet(notes, { clefMode: 'single' }), svg = r.pages.map(p => p.svg).join('\n'), num = m => m.map(Number);
+      return { svg, heads: [...svg.matchAll(/<ellipse [^>]*?cx="([-\d.]+)"[^>]*?cy="([-\d.]+)"/g)].map(m => num([m[1], m[2]])), ledger: [...svg.matchAll(/<line x1="([-\d.]+)" y1="([-\d.]+)" x2="([-\d.]+)" y2="([-\d.]+)"/g)].map(m => num(m.slice(1))).filter(l => l[1] === l[3] && l[2] - l[0] <= 20) }; };
+    let g = await geo(stac); const dots = [...g.svg.matchAll(/<circle class="staccato" cx="([-\d.]+)" cy="([-\d.]+)"/g)].map(m => [+m[1], +m[2]]);
+    check(dots.length >= 20 && !dots.some(d => g.ledger.some(l => l[0] - 3 <= d[0] && d[0] <= l[2] + 3 && Math.abs(d[1] - l[1]) < 2.6)) && !dots.some(d => g.heads.some(h => Math.hypot(h[0] - d[0], h[1] - d[1]) < 7)), 'staccato dots of ' + dots.length + ' extreme notes: none on a ledger line or a notehead');
+    g = await geo(trip); const digits = [...g.svg.matchAll(/<text x="([-\d.]+)" y="([-\d.]+)"[^>]*class="triplet"/g)].map(m => [+m[1], +m[2]]);
+    check(digits.length >= 6 && !digits.some(d => g.heads.some(h => Math.abs(h[0] - d[0]) < 8 && Math.abs(h[1] - d[1]) < 8) || g.ledger.some(l => l[0] - 6 <= d[0] && d[0] <= l[2] + 6 && Math.abs(l[1] - d[1]) < 6)), 'tuplet numbers over extreme notes (' + digits.length + '): clear of noteheads and ledger lines');
+    g = await geo(fer); const fers = [...g.svg.matchAll(/<text x="([-\d.]+)" y="([-\d.]+)"[^>]*class="fermata/g)].map(m => [+m[1], +m[2]]);
+    check(fers.length >= 2 && !fers.some(f => g.heads.some(h => Math.abs(h[0] - (f[0] + 7)) < 8 && Math.abs(h[1] - f[1]) < 8)), 'fermatas over extreme held notes (' + fers.length + '): not on a notehead');
+  }
   console.log(bad ? 'FAILED ' + bad : 'all ' + good + ' passed'); process.exit(bad ? 1 : 0);
 })();

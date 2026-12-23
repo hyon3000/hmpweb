@@ -42,6 +42,8 @@ export const ARTG = {
   stacc: [0xE4A6, 0xE4A7], portato: [0xE4B2, 0xE4B3], stress: [0xE4B6, 0xE4B7], unstress: [0xE4B8, 0xE4B9],
 };
 
+// Vertical extent [bottom, top] (staff spaces above the glyph's baseline) of the glyphs of ARTIC_SPEC, from the Bravura outlines: marks are stacked by their real height, so nothing lands on the next one
+export const GLY = { 0xE4A0: [0, 0.98], 0xE4A1: [-0.98, 0], 0xE4A2: [0, 0.34], 0xE4A3: [-0.34, 0], 0xE4A4: [0, 0.19], 0xE4A5: [-0.19, 0], 0xE4A6: [-0.01, 1.17], 0xE4A7: [-1.18, 0], 0xE4AC: [0, 1.01], 0xE4AD: [-1.02, 0], 0xE4B2: [0, 0.96], 0xE4B3: [-0.97, 0], 0xE4B6: [0.02, 0.95], 0xE4B7: [-0.94, 0], 0xE4B8: [0, 0.83], 0xE4B9: [-0.83, 0], 0xE4C0: [-0.01, 1.32], 0xE4C1: [-1.33, 0], 0xE4C4: [0, 1.36], 0xE4C5: [-1.36, 0], 0xE4C6: [0, 1.33], 0xE4C7: [-1.33, 0], 0xE4D1: [0, 2.13], 0xE566: [-0.04, 1.56], 0xE567: [0, 0.87], 0xE568: [0, 0.87], 0xE569: [-0.36, 1.22], 0xE56C: [0, 0.98], 0xE56D: [-0.29, 1.28], 0xE5E5: [0, 1.09], 0xE5E7: [0, 1.22], 0xE610: [0, 1.27], 0xE612: [0, 1.98], 0xE614: [0, 0.8], 0xE624: [0, 1.18], 0xE631: [0, 1.2], 0xE661: [0, 2.12], 0xE665: [0, 2.13] };
 // Specification of every id in ARTICS. kind: 'g' glyph pair (pos 'stem' = on the side away from the stem, 'above' = always above),
 // 't' text, 'draw' drawn by code (see marks mixin). A missing id is not drawn (forward compatible).
 export const ARTIC_SPEC = {

@@ -1,5 +1,5 @@
 // Engraver mixin: articulations, ornaments, text, dynamics, tempo, chord symbols, figured bass, flow marks, lyrics, measure heads. MIT.
-import { GL, DYNG, ARTIC_SPEC, cp, fontOf } from './score-glyphs.mjs?v=65187dec';
+import { GL, GLY, DYNG, ARTIC_SPEC, cp, fontOf } from './score-glyphs.mjs?v=65187dec';
 import { WHOLE, TPQ } from './score-model.mjs?v=ea6c3712';
 
 const DYN_OK = s => s && [...s].every(c => DYNG[c]);
@@ -222,49 +222,53 @@ export const marksMixin = {
     this.poly(g, [[ex, ey], [ex - 0.4 * sp, ey - d * 0.8 * sp], [ex + 0.4 * sp, ey - d * 0.8 * sp]]);
   },
   // ---- articulations / ornaments / techniques on a note or rest
+  // The plan (placeMarks) for the marks of one record; cached on it. It is the same plan the staff gap uses, so the marks never leave the room reserved for them.
+  // Also leaves r.artUp / r.artDn (outer edge of the articulations, px): slurs start outside of them.
+  markPlan(r, top, ids, nFing = 0, nStr = 0) {
+    if (r.plan) return r.plan; const sp = this.sp, e = r.e, rel = y => (y - top) / sp, ys = r.ys;
+    if (!ids) { ids = (e.ar || []).slice(); if (e.nd) for (const q of e.nd) if (q && q.ar) for (const a of q.ar) if (!ids.includes(a)) ids.push(a); }
+    const slur = !!(e.sl || e.sl2 || r.inSlur), tied = e.k === 'n' ? !!e.tie : !!(e.tie || (e.nd && e.nd.some(q => q && q.tie)));
+    const slurU = e.sld ? e.sld === 'u' : r.dir !== 'u', tieU = tied && this.tieUp(r, e), arc = slur || tied ? { u: (slur && slurU) || (tied && tieU), l: (slur && !slurU) || (tied && !tieU), mid: r.inSlur && !e.sl } : null;   // mid: a note inside a slur: the slur passes outside its marks
+    const pl = placeMarks(ids, { yMin: rel(Math.min(...ys)), yMax: rel(Math.max(...ys)), tip: r.tip !== undefined ? rel(r.tip) : null, up: r.rest ? false : r.up !== false, rest: !!r.rest, band: r.band && { up: rel(r.band.up), dn: rel(r.band.dn) }, arc }, nFing, nStr);
+    r.artUp = pl.artUp == null ? undefined : top + pl.artUp * sp; r.artDn = pl.artDn == null ? undefined : top + pl.artDn * sp;
+    r.markUp = pl.mu == null ? undefined : top + pl.mu * sp; r.markDn = pl.md == null ? undefined : top + pl.md * sp;   // outer edge of all marks above / below the note (a slur over the note passes outside them)
+    return r.plan = pl;
+  },
   drawArtics(g, C, r, top, color, staff) {
     const sp = this.sp, e = r.e; let ids = (e.ar || []).slice();
     if (e.nd) for (const q of e.nd) if (q && q.ar) for (const a of q.ar) if (!ids.includes(a)) ids.push(a);
     const fg = e.fg || (e.nd && e.nd.some(q => q && q.fing) ? e.nd.map(q => q && q.fing) : null), sn = e.sn || (e.nd && e.nd.some(q => q && q.str != null && q.fret == null) ? null : null);
     if (!ids.length && !fg && !sn) return;
     g.fillStyle = color; g.strokeStyle = color;
-    const ys = r.ys, yMin = Math.min(...ys), yMax = Math.max(...ys), up = r.dir === 'u' || (r.dir == null && true);
-    const bottomStaff = top + 4 * sp, cxm = r.xL !== undefined ? (r.xL + r.xR) / 2 : (r.restX !== undefined ? r.restX + 0.6 * sp : r.x + 0.6 * sp);
-    let above = Math.min(yMin, top) - 1.3 * sp, below = Math.max(yMax, bottomStaff) + 1.3 * sp;
-    if (r.tip !== undefined) { if (r.up) above = Math.min(above, r.tip - 0.9 * sp); else below = Math.max(below, r.tip + 0.9 * sp); }
-    if (r.rest) { above = top - 0.8 * sp; below = bottomStaff + 1.3 * sp; }
-    let near = r.up === false ? yMin - 1.1 * sp : yMax + 1.1 * sp; if (r.rest) near = r.up === false ? above : below;
-    // 'near' = notehead side: below the heads for stem-up notes, above them for stem-down notes
-    const headBelow = r.rest ? false : (r.up !== false);
-    if (headBelow) near = Math.max(yMax + 1.15 * sp, near); else near = Math.min(yMin - 1.15 * sp, near);
-    const stackNear = () => { const y = near; near += (headBelow ? 1 : -1) * 0.95 * sp; return y; };
-    for (const id of ids) {
-      const sp_ = ARTIC_SPEC[id]; if (!sp_) continue;
+    const ys = r.ys, yMin = Math.min(...ys), yMax = Math.max(...ys);
+    const cxm = r.xL !== undefined ? (r.xL + r.xR) / 2 : (r.restX !== undefined ? r.restX + 0.6 * sp : r.x + 0.6 * sp);
+    const arr = fg ? (Array.isArray(fg) ? fg : [fg]) : [], at = q => top + q * sp;
+    const fgOne = fg && arr.length === ys.length && ys.length > 1;   // one fingering per head, written beside the heads
+    const pl = this.markPlan(r, top, ids, fg && !fgOne ? arr.length : 0, sn ? (Array.isArray(sn) ? sn.length : 1) : 0);
+    let fi = 0, si = 0;
+    for (const p of pl) {
+      const sp_ = ARTIC_SPEC[p.id], y = at(p.y);
+      if (p.id === '@fg') { const t = arr[fi++]; if (t != null && t !== '') this.text(g, String(t), cxm, y + 0.3 * sp, sp * 1.1, { align: 'center', family: 'sans-serif' }); continue; }
+      if (p.id === '@sn') { this.circled(g, cxm - 0.4 * sp, y, String((Array.isArray(sn) ? sn : [sn])[si++])); continue; }
+      if (!sp_) continue;
       if (sp_.g) {
-        let y, glyphIdx = 0, pos = sp_.pos;
-        if (pos === 'stem') { if (headBelow) { y = stackNear(); glyphIdx = 1; } else { y = stackNear(); glyphIdx = 0; } if (!(this.font)) { g.beginPath(); g.arc(cxm, y, sp * 0.22, 0, 7); g.fill(); continue; } }
-        else if (pos === 'below') { y = below; below += 1.4 * sp; glyphIdx = 1; }
-        else if (pos === 'right') { y = top + 0.6 * sp; }
-        else { y = above; above -= (id.startsWith('fer') ? 1.9 : 1.5) * sp; }
-        const w = ({ stac: 0.4, stacc: 0.4, acc: 1.3, ten: 1.3, marc: 1.1, portato: 1.2, stress: 1.0, unstress: 1.2, caesura: 1.4 })[id] ?? (id.startsWith('fer') ? 2.4 : /trill|mord|prall|turn/.test(id) ? 1.9 : 1.1);
-        const gx = pos === 'right' ? (r.xR || r.x) + 0.6 * sp : cxm - w * sp / 2;
+        const glyphIdx = p.side === 'l' ? 1 : 0;
+        if (sp_.pos === 'stem' && !this.font) { g.beginPath(); g.arc(cxm, y, sp * 0.22, 0, 7); g.fill(); continue; }
+        const w = ({ stac: 0.4, stacc: 0.4, acc: 1.3, ten: 1.3, marc: 1.1, portato: 1.2, stress: 1.0, unstress: 1.2, caesura: 1.4 })[p.id] ?? (p.id.startsWith('fer') ? 2.4 : /trill|mord|prall|turn/.test(p.id) ? 1.9 : 1.1);
+        if (sp_.pos === 'right') { if (this.font) this.glyph(g, sp_.g[0], (r.xR || r.x) + 0.6 * sp, top + 0.6 * sp, 1); else this.text(g, '*', cxm, top + 0.6 * sp, sp * 2); continue; }
+        const gx = cxm - w * sp / 2;
         if (this.font) this.glyph(g, sp_.g[glyphIdx], gx, y, 1); else this.text(g, '*', cxm, y, sp * 2);
         if (sp_.acc && this.font) this.glyph(g, GL[sp_.acc], cxm + 1.0 * sp, y - 1.0 * sp, 0.5);
         if (sp_.t2) this.text(g, sp_.t2, cxm + 0.8 * sp, y - 0.9 * sp, sp * 1.0, { style: 'italic', family: 'sans-serif' });
       } else if (sp_.t) {
-        const below_ = sp_.pos === 'below'; const y = below_ ? below : above; if (below_) below += 1.4 * sp; else above -= 1.5 * sp;
         const w = this.tw(g, sp_.t, sp * 1.3, { style: sp_.style || '' });
         this.text(g, sp_.t, cxm - w / 2, y + 0.3 * sp, sp * 1.3, { style: sp_.style || '', family: 'Georgia, serif' });
         if (sp_.box) this.frame(g, cxm - w / 2 - 0.3 * sp, y - 0.8 * sp, w + 0.6 * sp, 1.6 * sp, 'box');
-      } else if (sp_.draw) this.drawTech(g, sp_, r, cxm, { top, above: () => { const y = above; above -= 1.4 * sp; return y; }, yMin, yMax, color });
+      } else if (sp_.draw) this.drawTech(g, sp_, r, cxm, { top, above: () => y, yMin, yMax, color });
     }
-    if (fg) {
-      const arr = Array.isArray(fg) ? fg : [fg];
-      if (arr.length === ys.length && ys.length > 1) { const ord = ys.map((y, i) => i).sort((a, b) => ys[b] - ys[a]); arr.forEach((t, i) => { if (t != null && t !== '') this.text(g, String(t), (r.xR || r.x) + 0.3 * sp, ys[ord[i]] + 0.45 * sp, sp * 1.1, { family: 'sans-serif' }); }); }
-      else arr.forEach((t, i) => { if (t != null && t !== '') this.text(g, String(t), cxm, above - i * 1.2 * sp + 0.3 * sp, sp * 1.1, { align: 'center', family: 'sans-serif' }); });
-      above -= arr.length * 1.2 * sp;
+    if (fgOne) {
+      { const ord = ys.map((y, i) => i).sort((a, b) => ys[b] - ys[a]); arr.forEach((t, i) => { if (t != null && t !== '') this.text(g, String(t), (r.xR || r.x) + 0.3 * sp, ys[ord[i]] + 0.45 * sp, sp * 1.1, { family: 'sans-serif' }); }); }
     }
-    if (sn) (Array.isArray(sn) ? sn : [sn]).forEach((t, i) => { this.circled(g, cxm - 0.4 * sp, above - i * 1.8 * sp, String(t)); });
   },
   drawTech(g, spec, r, x, c) {
     const sp = this.sp, d = spec.draw, yH = Math.min(...r.ys), yL = Math.max(...r.ys), yc = (yH + yL) / 2; g.lineWidth = Math.max(1, sp * 0.14);
@@ -325,6 +329,68 @@ export const marksMixin = {
     }));
   },
 };
+// Where the marks attached to one note go, in staff spaces from the top line (downward positive). Used by drawArtics (to draw) and noteReach (staff gap).
+// geo: { yMin, yMax: head extent; tip: stem end or null; up: stem up (the heads' side of the marks is below); rest; band: {up, dn} edges already taken by a tuplet bracket }
+// Order outwards on each side: articulation (next to the head, never on a ledger line), ornament or technique, fermata. Returns the placements [{ id, side, y, rank, lo, hi }]
+// (y: baseline of the glyph; lo/hi: its top and bottom edge) plus up/dn: the farthest edge of all marks above / below, artUp/artDn: of the articulations alone.
+const MARK_H = 1.4;   // height of a text mark / technique, staff spaces
+export function placeMarks(ids, geo, nFing = 0, nStr = 0) {
+  const { yMin, yMax, tip, up, rest, band, arc } = geo, out = [];
+  let artU = yMin - 1.15, artL = yMax + 1.15;   // next baseline of an articulation on the upper side / top edge on the lower side
+  let ornU = rest ? -0.8 : Math.min(yMin, 0) - 1.3, ornL = rest ? 5.3 : Math.max(yMax, 4) + 1.3;
+  if (tip != null) { if (up) ornU = Math.min(ornU, tip - 0.9); else ornL = Math.max(ornL, tip + 0.9); }
+  let usedU = false, usedL = false;   // a text mark is moved off the stack edge by its own depth only once something is stacked before it (ordinary scores keep their place)
+  if (band) { ornU = Math.min(ornU, band.up - 0.3); ornL = Math.max(ornL, band.dn + 0.3); usedU = band.up < Infinity; usedL = band.dn > -Infinity; }
+  const list = [];
+  for (const id of ids) {
+    const sp_ = ARTIC_SPEC[id]; if (!sp_) continue;
+    if (sp_.g && sp_.pos === 'right') { out.push({ id, side: 'r', y: 0.6, rank: 9, lo: 0.6, hi: 0.6 }); continue; }
+    if (sp_.draw && sp_.draw !== 'vib' && sp_.draw !== 'tongue') { out.push({ id, side: 'n', y: 0, rank: 8, lo: 0, hi: 0 }); continue; }   // drawn by code beside the head, no stack
+    const below = sp_.pos === 'below', stem = sp_.pos === 'stem', fer = id.startsWith('fer');
+    let h = MARK_H; if (sp_.g) { const b = GLY[sp_.g[below ? 1 : 0]]; if (b) h = b[1] - b[0]; }
+    list.push({ id, side: stem ? (up ? 'l' : 'u') : below ? 'l' : 'u', rank: stem ? 0 : fer ? 2 : 1, h, step: sp_.g ? (fer ? 1.9 : stem ? 0.95 : 1.5) : 1.5, glyph: !!sp_.g, box: !!sp_.box, stem });
+  }
+  for (let i = 0; i < nFing; i++) list.push({ id: '@fg', side: 'u', rank: 1, h: 1.2, step: 1.2 });
+  for (let i = 0; i < nStr; i++) list.push({ id: '@sn', side: 'u', rank: 1, h: 1.8, step: 1.8 });
+  list.sort((a, b) => a.rank - b.rank);
+  let upE = 0, dnE = 4, artUp = null, artDn = null, arcDone = false, mu = null, md = null;
+  // slurs and ties on a side: they start beside the head (outside the articulations) and rise about 1.2 sp; ornaments and fermatas go outside them
+  const arcs = () => {
+    if (arcDone) return; arcDone = true; if (!arc) return;
+    if (arc.u) { const t = Math.min(yMin - 0.9, artUp != null ? artUp - 0.3 : Infinity) - (arc.h || 1.2); upE = Math.min(upE, t); ornU = Math.min(ornU, t - 0.9); usedU = true; }   // 0.9: the curve is steeper than 1.2 sp a sp away from its end
+    if (arc.l) { const t = Math.max(yMax + 0.9, artDn != null ? artDn + 0.3 : -Infinity) + (arc.h || 1.2); dnE = Math.max(dnE, t); ornL = Math.max(ornL, t + 0.9); usedL = true; }
+  };
+  for (const it of list) {
+    if (it.rank > 0) arcs();
+    let y, lo, hi;
+    if (it.side === 'u') {
+      if (it.stem) {
+        let b = artU; const c = b - it.h / 2;
+        if (c < 0 || c > 4) b = Math.floor(c - 0.5 + 1e-9) + 0.5 + it.h / 2;   // outside the staff: in a space between two ledger lines, not on one
+        usedU = true; y = b; lo = b - it.h; hi = b; artU = lo - 0.25; ornU = Math.min(ornU, lo - 0.3); artUp = artUp == null ? lo : Math.min(artUp, lo);
+      } else {
+        const dn_ = it.glyph ? 0 : it.box ? 0.8 : 0.3, up_ = it.glyph ? it.h : it.box ? 0.8 : 1.0;   // how far the mark reaches below / above its baseline
+        y = ornU - (usedU ? dn_ : 0); usedU = true; lo = y - up_; hi = y + dn_; ornU = lo - Math.max(it.step - it.h, 0.3);
+      }
+      upE = Math.min(upE, lo); mu = mu == null ? lo : Math.min(mu, lo);
+    } else {
+      if (it.stem) {
+        let t = artL; const c = t + it.h / 2;
+        if (c < 0 || c > 4) t = Math.ceil(c - 0.5 - 1e-9) + 0.5 - it.h / 2;
+        usedL = true; y = t; lo = t; hi = t + it.h; artL = hi + 0.25; ornL = Math.max(ornL, hi + 0.3); artDn = artDn == null ? hi : Math.max(artDn, hi);
+      } else {
+        const up_ = it.glyph ? 0 : it.box ? 0.8 : 0.65, dn_ = it.glyph ? it.h : it.box ? 0.8 : 0.3;
+        y = ornL + (usedL ? up_ : 0); usedL = true; lo = y - up_; hi = y + dn_; ornL = hi + Math.max(it.step - it.h, 0.3);
+      }
+      dnE = Math.max(dnE, hi); md = md == null ? hi : Math.max(md, hi);
+    }
+    out.push({ id: it.id, side: it.side, y, rank: it.rank, lo, hi });
+  }
+  arcs();
+  if (arc && arc.mid) { if (arc.u && mu != null) upE = Math.min(upE, mu - 0.6); if (arc.l && md != null) dnE = Math.max(dnE, md + 0.6); }
+  out.up = upE; out.dn = dnE; out.artUp = artUp; out.artDn = artDn; out.mu = mu; out.md = md;
+  return out;
+}
 // The key helpers live in score-engrave.mjs, which registers them here (no import cycle, so any module may be loaded first).
 let _ke = () => [], _ne = () => [];
 export function bindKeyHelpers(ke, ne) { _ke = ke; _ne = ne; }
