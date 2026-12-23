@@ -292,13 +292,16 @@ try:
         d.execute_script("api._test.showTab('')"); time.sleep(0.2)
         tabs = d.execute_script("return [...document.querySelectorAll('#se-popup [data-tab]')].map(b=>[b.dataset.tab,b.getAttribute('role'),b.getAttribute('aria-controls')])")
         check('six palette tabs with role=tab and aria-controls', len(tabs) == 6 and all(t[1] == 'tab' and t[2] == 'se-pal' for t in tabs), tabs)
-        seen = {}; sizes2 = set()
+        seen = {}; heads = {}; sizes2 = set()
         for k in ['marks', 'dyn', 'words', 'measure', 'staff', 'edit']:
             d.execute_script("api._test.showTab('')"); time.sleep(0.15); d.execute_script("api._test.showTab(arguments[0])", k); time.sleep(0.3)
             check('[%s] exactly one tab is selected' % k, d.execute_script("return [...document.querySelectorAll('[data-tab]')].filter(b=>b.getAttribute('aria-selected')==='true').map(b=>b.dataset.tab)") == [k])
             for t, h in d.execute_script("return [...document.querySelectorAll('#se-pal button')].map(b=>[b.textContent.trim(),Math.round(b.getBoundingClientRect().height)])"):
                 seen.setdefault(t, []).append(k); sizes2.add(h)
+            for t in d.execute_script("return [...document.querySelectorAll('#se-pal .se-sechead, #se-pal summary, #se-pal div.se-dim')].map(e=>(e.matches('div.se-dim')?e.firstChild.textContent:e.textContent).trim().replace(/:$/,'')).filter(x=>x)"):
+                heads.setdefault(t, []).append(k)
         check('no button label appears in two tabs', not {n: v for n, v in seen.items() if len(v) > 1 and n}, {n: v for n, v in seen.items() if len(v) > 1 and n})
+        check('no heading (section, group or row title) is repeated in a tab or across tabs', not {n: v for n, v in heads.items() if len(v) > 1}, {n: v for n, v in heads.items() if len(v) > 1})
         check('one button size in all palettes', len(sizes2) == 1, sizes2)
         for old, new in [('grace', 'marks'), ('orn', 'marks'), ('lines', 'words'), ('controls', 'measure'), ('tools', 'edit')]:
             d.execute_script("api._test.showTab('')"); time.sleep(0.15); d.execute_script("api._test.showTab(arguments[0])", old); time.sleep(0.25)

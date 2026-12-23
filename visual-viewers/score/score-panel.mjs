@@ -21,7 +21,7 @@ import { mountEditTools } from './score-panel-tools.mjs?v=09fa4aef';
 import { mountObjectsUi } from './score-objects-ui.mjs?v=e6e1544e';
 import { scoreToXml } from './score-xml.mjs?v=61aac6c8';
 import { gracePalette, graceKey } from './score-panel-grace.mjs?v=994eb582';
-import { ornPalette, ornKey, ORN_GROUPS, ORN_LINES } from './score-panel-orn.mjs?v=94aafad0';
+import { ornKey, ORN_GROUPS, ORN_LINES } from './score-panel-orn.mjs?v=94aafad0';
 import { CONVERT_EXT, convertToHmpscore } from './score-convert.mjs?v=a24d7cf8';
 
 const FONT_URL = new URL('../../assets/fonts/Bravura.woff2', import.meta.url).href;
@@ -303,14 +303,23 @@ export function mountPanel(dlg) {
   const B = {   // the builders of the palette sections; the six tabs (PALETTES below) put several of them together, every button exists once
     tools: p => (editTools ||= mountEditTools({ dlg, getEd: () => ed, run, say, needSel })).palette(p),
     controls: p => ctl.palette(p),
+    // marks on notes: one row per topic. Ornament ids (ORN_GROUPS) use toggleOrn, the rest toggleArt; both write the same `ar` list of the note, nothing changes in the file format.
     marks: p => {
-      const inOrn = new Set(ORN_GROUPS.flatMap(([, l]) => l.map(x => x[0])));   // what the Ornaments section already offers is not repeated here
-      for (const [g, list] of ART_GROUPS) { const rest = list.filter(a => !inOrn.has(a)); if (!rest.length) continue; const d = document.createElement('details'); d.open = true; const s = document.createElement('summary'); s.textContent = g; d.append(s); for (const a of rest) d.append(btn(ART_NAMES[a] || a, () => { if (needSel()) run(() => ed.toggleArt(a)); })); p.append(d); }
+      const orn = new Map(ORN_GROUPS.flatMap(([, l]) => l.map(([id, name, tip]) => [id, { name, tip: tip + '. Click again to remove it from the selected notes.', f: () => ed.toggleOrn(id) }])));
+      const art = id => orn.get(id) || { name: ART_NAMES[id] || id, tip: '', f: () => ed.toggleArt(id) };
+      const TOPICS = [['Basic articulations', ['stac', 'acc', 'ten', 'marc', 'sfz-mark', 'stress', 'unstress', 'stacc', 'portato']], ['Fermatas and breaths', ['fer', 'fer-short', 'fer-long', 'fer-below', 'breath', 'caesura']],
+        ['Trills and mordents', ['trill', 'trill-sharp', 'trill-flat', 'trill-nat', 'mord', 'prall', 'mord-inv']], ['Turns and slides', ['turn', 'turn-inv', 'turn-slash', 'slide-up', 'slide-down']], ['Tremolo', ['trem1', 'trem2', 'trem3', 'trem4', 'trem5', 'trem-z']],
+        ['Arpeggio and glissando', ['arp', 'arp-up', 'arp-down', 'nonarp', 'gliss']], ['Jazz and brass', ['fall', 'doit', 'scoop', 'plop']], ['Strings and guitar', ['upbow', 'downbow', 'open', 'stopped', 'snap', 'harm', 'harm-art', 'harm-pinch', 'harm-tap', 'tap', 'slap', 'pop', 'pm', 'let-ring', 'dead', 'bend', 'release', 'dbl-bend', 'vib', 'vib-wide', 'sawtooth', 'dive', 'whammy', 'sul-pont', 'sul-tasto', 'toe', 'heel', 'thumb', 'tap-hand']], ['Wind', ['tongue-double', 'tongue-triple', 'ghost']]];
+      const used = new Set(TOPICS.flatMap(t => t[1])), left = [...new Set([...orn.keys(), ...ART_GROUPS.flatMap(g => g[1])])].filter(id => !used.has(id));
+      if (left.length) TOPICS.push(['More marks', left]);   // nothing is ever dropped
+      for (const [g, ids] of TOPICS) { const row = document.createElement('div'); row.className = 'se-dim'; row.append(g + ': '); for (const id of ids) { const a = art(id); row.append(btn(a.name, () => { if (needSel()) run(() => a.f()); }, a.tip || undefined)); } p.append(row); }
+    },
+    shape: p => {
+
       p.append(sel2('Notehead', HEADS.map(h => [h, h]), v => { if (needSel()) run(() => ed.setHead(v)); }),
         sel2('Stem', [['u', 'Up'], ['d', 'Down'], ['n', 'None'], ['x', 'Automatic']], v => { if (needSel()) run(() => ed.patchSel({ st: v === 'x' ? undefined : v })); }), sel2('Beam', [['s', 'Start'], ['m', 'Middle'], ['e', 'End'], ['n', 'No beam'], ['x', 'Automatic']], v => { if (needSel()) run(() => ed.patchSel({ bs: v === 'x' ? undefined : v })); }),
         btn('Cue size', () => { if (needSel()) run(() => ed.toggleFlag('cue')); }), btn('Ghost note', () => { if (needSel()) run(() => ed.toggleFlag('ghost')); }));
     },
-    orn: p => ornPalette({ p, ed: () => ed, run, say, needSel, btn, noLines: true }),   // its lines live in the Text and lines tab
     grace: p => { graceUp = gracePalette({ p, ed: () => ed, run, say, needSel, btn }); },
     dyn: p => {
       for (const d of ALL_DYN) p.append(btn(d, () => run(() => { if (ed.sel.size) ed.setDynamic(d); else ed.insertKind('dyn', { v: d }); }), 'Loudness ' + d + ' (on the selected notes, or at the cursor)'));
@@ -375,7 +384,7 @@ export function mountPanel(dlg) {
   const sec = (p, title) => { const d = document.createElement('div'); d.className = 'se-sec'; d.setAttribute('role', 'group'); d.setAttribute('aria-label', title); const h = document.createElement('b'); h.className = 'se-sechead'; h.textContent = title; d.append(h); p.append(d); return d; };
   const note = (p, t) => p.append(Object.assign(document.createElement('span'), { className: 'se-dim', textContent: t }));
   const PALETTES = {
-    marks: p => { B.marks(sec(p, 'Articulation and note shape')); B.orn(sec(p, 'Ornaments, fermatas, breaths and tremolo')); B.grace(sec(p, 'Grace notes')); },
+    marks: p => { B.marks(sec(p, 'Marks on the selected notes')); B.shape(sec(p, 'Note shape')); B.grace(sec(p, 'Grace notes')); },
     dyn: p => { B.dyn(sec(p, 'Loudness and tempo')); },
     words: p => { B.words(sec(p, 'Text, chords and symbols')); B.lines(sec(p, 'Lines')); },
     measure: p => { B.measure(sec(p, 'This bar')); B.controls(sec(p, 'Place on the staff: bar lines, repeats, endings, jumps')); },
