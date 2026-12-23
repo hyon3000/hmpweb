@@ -1,7 +1,7 @@
 // "Export score…" dialog: page-accurate PDF / PNG / SVG and audio (WAV, MP3, OGG). Loaded only when the dialog is opened. MIT.
 // Everything long runs page by page (or chunk by chunk) with a progress bar and a Cancel button; failures turn into friendly sentences.
 import { dialogKeys, shut } from './score-dialog-keys.mjs';
-import { exportScore, countPages, PAPER_CHOICES, defaultExportOptions } from './score-export-pages.mjs?v=be32514f';
+import { exportScore, countPages, PAPER_CHOICES, defaultExportOptions } from './score-export-pages.mjs?v=5177464c';
 import { exportAudio, RATES } from './score-export-audio.mjs?v=ba469d9d';
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };

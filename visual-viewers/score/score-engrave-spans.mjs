@@ -1,8 +1,8 @@
 // Engraver mixin: ties, slurs (continued across system breaks), hairpins and the spanner kinds of FORMAT.md (ottava, hairpin, trill,
 // pedal, gliss, tremolo, bracket, volta, slurx, lyricx). Spanners are resolved once per block from events and the keyframe `sp` list. MIT.
 import { KINDS, WHOLE } from './score-model.mjs?v=ea6c3712';
-import { GL } from './score-glyphs.mjs?v=65187dec';
-import { wave } from './score-engrave-marks.mjs?v=95f4e15f';
+import { GL } from './score-glyphs.mjs?v=1e485e34';
+import { wave } from './score-engrave-marks.mjs?v=2bb3d350';
 
 export const spansMixin = {
   // Resolve every spanner of a block. preps = prepared measures of the block (index k). Returns [{kind, st, e, a:{k,t}, z:{k,t}|null, contL, contR}].

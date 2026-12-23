@@ -4,12 +4,12 @@
 // without the font simple shapes are drawn. Marks, spanners and page layout live in score-engrave-*.mjs (mixed into Engraver).
 import { qaOf, accGlyph, accWidth, isMtEvent, isMicro } from './score-accidentals.mjs?v=d8381332';
 import { WHOLE, TPQ, STEPS, parsePitch, midiOf, diaOf, keyAlters, evTicks, measureLen, beatTicks, clefInfo, spellMidi } from './score-model.mjs?v=ea6c3712';
-import { GL, FLAG, cp, HEAD_W, headCode } from './score-glyphs.mjs?v=65187dec';
-import { marksMixin, bindKeyHelpers, placeMarks } from './score-engrave-marks.mjs?v=95f4e15f';
+import { GL, FLAG, cp, HEAD_W, headCode } from './score-glyphs.mjs?v=1e485e34';
+import { marksMixin, bindKeyHelpers, placeMarks } from './score-engrave-marks.mjs?v=2bb3d350';
 import { keyMarkWidth } from './score-controls.mjs?v=132fbd1f';
 import { ctlMixin } from './score-engrave-ctl.mjs?v=67c32a7c';
-import { spansMixin } from './score-engrave-spans.mjs?v=dcb21373';
-import { pageMixin } from './score-engrave-page.mjs?v=93f78719';
+import { spansMixin } from './score-engrave-spans.mjs?v=c8087873';
+import { pageMixin } from './score-engrave-page.mjs?v=2ab613c2';
 export { HEAD_W };
 
 // ------------------------------------------------------------- state resolution (extends model resolveStates with key/time display state)

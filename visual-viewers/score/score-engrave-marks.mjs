@@ -1,5 +1,5 @@
 // Engraver mixin: articulations, ornaments, text, dynamics, tempo, chord symbols, figured bass, flow marks, lyrics, measure heads. MIT.
-import { GL, GLY, DYNG, ARTIC_SPEC, cp, fontOf } from './score-glyphs.mjs?v=65187dec';
+import { GL, GLY, DYNG, ARTIC_SPEC, cp, fontOf } from './score-glyphs.mjs?v=1e485e34';
 import { WHOLE, TPQ } from './score-model.mjs?v=ea6c3712';
 
 const DYN_OK = s => s && [...s].every(c => DYNG[c]);
