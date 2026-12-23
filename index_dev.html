@@ -6715,7 +6715,7 @@ class SheetView {
                 if (p.stride > W.stride) { W.stride = p.stride; W.cps = W.cps.filter(c => (c.bar / 48) % W.stride === 0); }
                 for (const c of p.cps || []) if ((c.bar / 48) % W.stride === 0 && (!W.cps.length || c.bar > W.cps.at(-1).bar)) W.cps.push(c);
                 W.covered = Math.max(W.covered, p.covered || 0);
-            }).then(r => { if (generation !== this.generation) return; W.done = true; W.staves = r.result?.staves || null; W.covered = Infinity; this.winStavesKnown(); })
+            }).then(r => { if (generation !== this.generation) return; W.done = true; W.staves = r.result?.staves || null; W.covered = Infinity; this.winStavesKnown(); this.update(this.song, this.time); })
               .catch(e => { if (generation === this.generation && e?.name !== 'AbortError') { W.done = true; W.indexFailed = true; } }).finally(() => { idx.close(); if (W.idx === idx) W.idx = null; });
             await this.winLoad({ chunk: 0 }, generation);
             if (generation !== this.generation) throw new DOMException('Cancelled', 'AbortError');
@@ -6731,6 +6731,7 @@ class SheetView {
     winLoad(want, generation) {
         const W = this.win, song = this.song; if (!W || W.job) return W?.job?.promise;
         if (W.failed >= 3 && performance.now() < W.retryAt) return null;
+        if (!W.staves && !W.done && (W.chunks.size || W.prov)) return null;   // only the very first chunk is engraved before the index pass has the final staff layout; later ones wait for it (a chunk engraved from the provisional layout would be thrown away and engraved twice)
         const client = new mev_client_js_1.MevClient(makeWorker("sheet-worker.js")), thr = this.scoreOptions?.notationThreshold ?? 50000;
         const job = W.job = { key: want.chunk !== undefined ? 'c' + want.chunk : 't', time: want.time, client, final: !!W.staves, prefetch: !!want.prefetch };
         job.promise = client.request('window', { file: song.file, wasm: W.wasm, rate: song.clockRate || 44100, chunk: want.chunk, time: want.time, resume: this.winResume(want.chunk, want.time), staves: W.staves || W.prov || null,
@@ -8039,12 +8040,13 @@ function renderPage(defs, bars, raster = false, layout = null) {
     const stemsByBar = bars.map(m => scoreMeasureStems(defs, m, displayRows, stemPositions));
     const tripletPlans = bars.map(m => scoreTripletAlignmentPlan(defs, m, displayRows, stemPositions, offsets, expressionY));
     const headerCanvas = canvas, layers = [];
-    let scr = null, scrH = 0, scrOY = 0;   // raster: one reusable scratch canvas; each staff is drawn on it, then copied out into its own exact-size canvas
+    const kept = raster && renderPage.scratch;   // the scratch canvas (white between staves) is kept for the next page of this worker
+    let scr = kept ? kept.c : null, scrH = kept ? kept.h : 0, scrOY = kept ? kept.oy : 0;   // raster: one reusable scratch canvas; each staff is drawn on it, then copied out into its own exact-size canvas
     for (let si = 0; si < defs.length; si++) for (let grow = 0; ; grow++) {
         const d = defs[si], y = offsets[si], svgFrom = o.length;
         ext0 = Infinity; ext1 = -Infinity;
         if (raster) {
-            if (!scr) { scrH = 3200; scrOY = 1600; scr = new OffscreenCanvas(exports.WIDTH, scrH); ctx = initCtx(scr.getContext('2d', { alpha: false })); }
+            if (!scr) { scrH = 1000; scrOY = 450; scr = new OffscreenCanvas(exports.WIDTH, scrH); ctx = initCtx(scr.getContext('2d', { alpha: false })); }
             else ctx = scr.getContext('2d');
             ctx.setTransform(1, 0, 0, 1, 0, scrOY - y); currentWidth = -1; currentFont = '';
         }
@@ -8316,8 +8318,10 @@ function renderPage(defs, bars, raster = false, layout = null) {
             layers.push({ i: si, svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 ${top} ${exports.WIDTH} ${h}" width="100%" role="img" aria-label="Staff ${si + 1}"><rect x="0" y="${top}" width="${exports.WIDTH}" height="${h}" fill="white"/>` + o.slice(svgFrom).join('') + '</svg>', above: y - top, below: bot - y });
         break;
     }
-    if (raster)
+    if (raster) {
+        renderPage.scratch = { c: scr, h: scrH, oy: scrOY };
         return { canvas: headerCanvas, layers, height: exports.HEAD_H };
+    }
     if(chordBand&&!ctx)o.push("</g>");
     o.push(`<line id="score-playhead" x1="${exports.L}" x2="${exports.L}" y1="30" y2="${height - 14}" stroke="#e00000" stroke-width="2.5" pointer-events="none"/></svg>`);
     return { svg: o.join(''), layers, height: exports.HEAD_H };

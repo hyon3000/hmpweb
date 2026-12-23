@@ -84,6 +84,7 @@ function planChecks(label, r, groups) {
   check(html.includes('W.staves = r.result?.staves') && !html.includes('W.staves = r.staves;'), 'view: the index pass staves are read from r.result (the old r.staves was always undefined, so every chunk kept a provisional layout)');
   check(/function winLayoutSig\(defs,ranges\)/.test(html) && html.includes('winLayoutSig(r.defs, r.staves?.ranges)'), 'view: a chunk engraved from narrower provisional ranges is replaced by the final layout');
   check(!/function scoreLayerPlan\([^)]*\)\{[^\n]*staffBands/.test(html), 'view: the row plan no longer slices bands out of a shared page image');
+  check(html.includes('if (!W.staves && !W.done && (W.chunks.size || W.prov)) return null;'), 'view: after the first chunk, chunks wait for the final layout instead of being engraved twice');
   for (const [name, t] of [['worker', worker], ['page copy', html]])
     check(t.includes('layers.push({ i: si, canvas: out') && t.includes('headerCanvas'), name + ': renderPage draws each staff into its own canvas');
   console.log(bad ? 'FAILED ' + bad : 'all ' + good + ' passed'); process.exit(bad ? 1 : 0);

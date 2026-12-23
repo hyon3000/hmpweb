@@ -1303,12 +1303,13 @@ function renderPage(defs, bars, raster = false, layout = null) {
     const stemsByBar = bars.map(m => scoreMeasureStems(defs, m, displayRows, stemPositions));
     const tripletPlans = bars.map(m => scoreTripletAlignmentPlan(defs, m, displayRows, stemPositions, offsets, expressionY));
     const headerCanvas = canvas, layers = [];
-    let scr = null, scrH = 0, scrOY = 0;   // raster: one reusable scratch canvas; each staff is drawn on it, then copied out into its own exact-size canvas
+    const kept = raster && renderPage.scratch;   // the scratch canvas (white between staves) is kept for the next page of this worker
+    let scr = kept ? kept.c : null, scrH = kept ? kept.h : 0, scrOY = kept ? kept.oy : 0;   // raster: one reusable scratch canvas; each staff is drawn on it, then copied out into its own exact-size canvas
     for (let si = 0; si < defs.length; si++) for (let grow = 0; ; grow++) {
         const d = defs[si], y = offsets[si], svgFrom = o.length;
         ext0 = Infinity; ext1 = -Infinity;
         if (raster) {
-            if (!scr) { scrH = 3200; scrOY = 1600; scr = new OffscreenCanvas(exports.WIDTH, scrH); ctx = initCtx(scr.getContext('2d', { alpha: false })); }
+            if (!scr) { scrH = 1000; scrOY = 450; scr = new OffscreenCanvas(exports.WIDTH, scrH); ctx = initCtx(scr.getContext('2d', { alpha: false })); }
             else ctx = scr.getContext('2d');
             ctx.setTransform(1, 0, 0, 1, 0, scrOY - y); currentWidth = -1; currentFont = '';
         }
@@ -1580,8 +1581,10 @@ function renderPage(defs, bars, raster = false, layout = null) {
             layers.push({ i: si, svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 ${top} ${exports.WIDTH} ${h}" width="100%" role="img" aria-label="Staff ${si + 1}"><rect x="0" y="${top}" width="${exports.WIDTH}" height="${h}" fill="white"/>` + o.slice(svgFrom).join('') + '</svg>', above: y - top, below: bot - y });
         break;
     }
-    if (raster)
+    if (raster) {
+        renderPage.scratch = { c: scr, h: scrH, oy: scrOY };
         return { canvas: headerCanvas, layers, height: exports.HEAD_H };
+    }
     if(chordBand&&!ctx)o.push("</g>");
     o.push(`<line id="score-playhead" x1="${exports.L}" x2="${exports.L}" y1="30" y2="${height - 14}" stroke="#e00000" stroke-width="2.5" pointer-events="none"/></svg>`);
     return { svg: o.join(''), layers, height: exports.HEAD_H };
