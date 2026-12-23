@@ -11,6 +11,7 @@ self.onmessage = async ({ data: d }) => { try {
             if(buf.length>=256)post();}},p=>{lastP=p;if(buf.length)post();});
         self.postMessage({id:d.id,result:{staves:r.staves,stride,covered}});return;
     }
+    if(d.type==='prescan'){const t0=Date.now(),r=score_pages_js_1.prescanStaves(d.file,{groups:d.groups,clefMode:d.clefMode});self.postMessage({id:d.id,result:{staves:r&&!r.uncertain?r.staves:null,uncertain:!!r?.uncertain,ms:Date.now()-t0}});return;}
     if(d.type==='renderPage'){await score_pages_js_1.loadScoreFont();const canvas=score_pages_js_1.renderPage(d.defs,d.measures,true,d.layout,d.scale||1,d.measureWidth||undefined);self.postMessage({id:d.id,result:await score_pages_js_1.pageImages(canvas)});return;}
     if(d.type==='throttle'){self.__hmpThrottle&&self.__hmpThrottle(!!d.low);return;}
     if (d.type === 'prepare' || d.type === 'window') {
@@ -60,6 +61,7 @@ exports.playheadX = playheadX;
 exports.scoreCountAt = scoreCountAt;
 exports.CHUNK_BARS = 48;
 exports.skimScore = skimScore;
+exports.prescanStaves = prescanStaves;
 exports.windowScore = windowScore;
 // Fixed-layout score preparation. MIDI records are consumed through the reusable WASM cursor.
 const midi_cursor_js_1 = require("./midi-cursor.js");
@@ -459,6 +461,73 @@ async function skimScore(file, wasm, rate, o = {}, progress = () => { }) {
     };
     await prepareScore(file, wasm, rate, 1e12, progress, false, { chords: false, win: { resume: o.resume || null, cacheBytes: SKIM_CACHE, onEvent }, skim });
     return { staves: o.staves ? buildStaffDefs(stats, tracks, normalizeGroups(o.groups), o.clefMode) : null, stopped };
+}
+// Early staff layout of the windowed score: one tight scan of the raw note-on bytes (running status, no clock, no checkpoints, track after track) that yields exactly the
+// inputs buildStaffDefs needs - per subtrack (track, channel) a count per key and per key-signature sign (flat keys use the flat ledger-line cost table). The result is the
+// same layout as skimScore's (the view checks that when the index pass ends). { staves, uncertain }: uncertain = a flat key signature in a later track starts before notes
+// of an earlier one, so which cost table those notes use would depend on the merged clock order; the caller then waits for the index pass instead. null = unreadable.
+function prescanStaves(file, o = {}) {
+    const size = file.size; if (!Number.isSafeInteger(size) || size < 14) return null;
+    let reader = null;
+    const readAt = typeof file.readAt === 'function' ? (p, n) => file.readAt(p, n) : typeof FileReaderSync === 'function' ? (p, n) => new Uint8Array((reader ??= new FileReaderSync()).readAsArrayBuffer(file.slice(p, p + n))) : null;
+    if (!readAt) return null;
+    const be4 = (b, i) => ((b[i] << 24) | (b[i + 1] << 16) | (b[i + 2] << 8) | b[i + 3]) >>> 0;
+    const h = readAt(0, 14); if (be4(h, 0) !== 0x4d546864) return null;
+    const header = be4(h, 4), format = (h[8] << 8) | h[9], ntracks = (h[10] << 8) | h[11], division = (h[12] << 8) | h[13];
+    if (header < 6 || header + 8 > size || format > 1 || !ntracks || (format === 0 && ntracks !== 1) || !division) return null;
+    const BLOCK = 4 << 20, subs = new Map(), ks = []; let pos = 8 + header, maxEarlier = 0, anyNeg = false, uncertain = false;
+    try {
+        for (let id = 0; id < ntracks; id++) {
+            if (pos + 8 > size) { if (id) break; return null; }
+            const th = readAt(pos, 8); if (be4(th, 0) !== 0x4d54726b) { if (id) break; return null; }
+            let n = be4(th, 4); pos += 8; if (pos + n > size) n = size - pos;
+            const end = pos + n, prior = ks.slice().sort((a, b) => a.tick - b.tick || a.track - b.track);
+            let buf = null, bs = 0, bend = 0, p = pos, tick = 0, run = 0, ep = 0, pTick = -1, pNeg = 0, oTick = -1, oNeg = 0, neg = 0, nextPT = prior.length ? prior[0].tick : Infinity, trackMax = 0, cur = null, curId = -1;
+            while (p < end) {
+                if (p + 16 > bend && bend < end) { bs = p; const len = Math.min(BLOCK, end - p); buf = readAt(p, len); bend = p + len; }
+                let i = p - bs, v = 0, b, c = 0;
+                do { b = buf[i++]; v = v * 128 + (b & 127); if (++c > 4) return null; } while (b >= 128);
+                tick += v;
+                let s = buf[i++];
+                if (s < 128) { if (!run) return null; i--; s = run; } else if (s < 240) run = s;
+                if (tick >= nextPT) { while (ep < prior.length && prior[ep].tick <= tick) { pTick = prior[ep].tick; pNeg = prior[ep].neg; ep++; } nextPT = ep < prior.length ? prior[ep].tick : Infinity; neg = oTick >= pTick ? oNeg : pNeg; }
+                if (s === 255 || s === 240 || s === 247) {
+                    let meta = 0; if (s === 255) meta = buf[i++];
+                    let L = 0; c = 0; do { b = buf[i++]; L = L * 128 + (b & 127); if (++c > 4) return null; } while (b >= 128);
+                    if (meta === 89 && L >= 2) {
+                        const k = (buf[i] << 24) >> 24, ng = k < 0 ? 1 : 0;
+                        if (tick < maxEarlier && (ng || anyNeg)) uncertain = true;
+                        if (ng) anyNeg = true;
+                        ks.push({ tick, track: id, neg: ng }); oTick = tick; oNeg = ng; neg = oTick >= pTick ? oNeg : pNeg;
+                    }
+                    p = bs + i + L; continue;
+                }
+                if (s < 128 || s >= 240) return null;
+                const hi = s >> 4, a = buf[i++]; let bb = 0; if (hi !== 12 && hi !== 13) bb = buf[i++];
+                if (a > 127 || bb > 127) return null;
+                p = bs + i;
+                if (p > end) break;   // truncated last event (the cursor clamps the track the same way)
+                if (hi === 9 && bb) {
+                    const cid = id * 16 + (s & 15);
+                    if (cid !== curId) { curId = cid; if (!(cur = subs.get(cid))) subs.set(cid, cur = { track: id, ch: s & 15, cnt: new Uint32Array(256) }); }
+                    cur.cnt[(neg << 7) | a]++; if (tick > trackMax) trackMax = tick;
+                }
+            }
+            if (trackMax > maxEarlier) maxEarlier = trackMax;
+            pos += n;
+        }
+    } catch { return null; }
+    const costs = getClefTables(), stats = new Map(), tracks = new Map();
+    for (const [id, u] of [...subs].sort((a, b) => a[0] - b[0])) {
+        const s = { track: u.track, ch: u.ch, keys: new Uint8Array(128), lastTick: NaN, cost: null };
+        if (u.ch !== 9) s.cost = { track: u.track, channel: u.ch, notes: 0, treble: 0, bass: 0, trebleDistance: 0, bassDistance: 0 };
+        for (let f = 0; f < 2; f++) for (let k = 0; k < 128; k++) {
+            const m = u.cnt[f * 128 + k]; if (!m) continue; s.keys[k] = 1;
+            if (u.ch !== 9) { const t = s.cost, tr = costs[f].treble[k], ba = costs[f].bass[k]; t.notes += m; t.treble += m * tr[0]; t.bass += m * ba[0]; t.trebleDistance += m * tr[1]; t.bassDistance += m * ba[1]; }
+        }
+        stats.set(id, s); if (s.cost) tracks.set(id, s.cost);
+    }
+    return { staves: buildStaffDefs(stats, tracks, normalizeGroups(o.groups), o.clefMode), uncertain };
 }
 // Engrave one chunk (CHUNK_BARS bars from the checkpoint cp, or from the start when cp is null) as raster pages. endTime = clock second where the chunk ends (Infinity at the end of the file).
 async function windowScore(file, wasm, rate, o, progress = () => { }) {

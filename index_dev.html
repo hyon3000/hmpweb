@@ -6611,6 +6611,8 @@ function scoreLayerPlan(defs,ext,opts={}){const band=26,groups=new Map();for(let
 exports.scoreLayerPlan=scoreLayerPlan;
 // Staff set + each staff's pitch range (the range decides where marks sit): a chunk engraved from a narrower provisional range is NOT interchangeable with the final layout.
 function winLayoutSig(defs,ranges){return (defs||[]).map((d,i)=>{const r=ranges?.[i];let lo=-1,hi=-1,n=0;if(r)for(let k=0;k<r.length;k++)if(r[k]){if(lo<0)lo=k;hi=k;n++;}return [d.staffId,d.clef,d.group,(d.tracks||[]).join(','),lo,hi,n].join('/');}).join('|');}
+// Two staff layouts (early pre-scan / index pass) are the same when defs, ranges, the track->staff mapping and the pitch splits are equal (Map order is irrelevant).
+function winSameStaves(a,b){if(!a||!b)return false;const m=x=>JSON.stringify([...(x||[])].sort((p,q)=>p[0]-q[0]));return JSON.stringify(a.defs)===JSON.stringify(b.defs)&&JSON.stringify((a.ranges||[]).map(r=>Array.from(r)))===JSON.stringify((b.ranges||[]).map(r=>Array.from(r)))&&m(a.mapping)===m(b.mapping)&&m(a.pitchSplit)===m(b.pitchSplit);}
 // Blob URLs of one engraved page: the header image and every staff image.
 function sheetPageUrls(pg,sink){const {image,layers,...rest}=pg,url=URL.createObjectURL(image);sink.push(url);return {...rest,url,layers:(layers||[]).map(l=>{const u=URL.createObjectURL(l.image);sink.push(u);return {i:l.i,above:l.above,below:l.below,url:u};})};}
 // Both copies are patched at build time; the worker string is the single
@@ -6704,9 +6706,15 @@ class SheetView {
         if (this.song === song) { if (this.pages) return Promise.resolve(); if (this.task) return this.task; }
         this.close(); this.song = song; const generation = this.generation, now0 = performance.now();
         this.gauge = { t0: now0, t: now0, t2: 0, p: 0, d: 0, td: 0 }; this.low = false; this.part = null;
-        const W = this.win = { gen: generation, cps: [], stride: 1, covered: 0, done: false, staves: null, prov: null, provSig: '', chunks: new Map(), job: null, idx: null, wasm: null, failed: 0, retryAt: 0 };
+        const W = this.win = { gen: generation, cps: [], stride: 1, covered: 0, done: false, staves: null, prov: null, provSig: '', early: null, earlyPending: true, chunks: new Map(), job: null, idx: null, wasm: null, failed: 0, retryAt: 0 };
         this.root.textContent = 'Preparing score …';
         const task = this.task = (async () => {
+            // Early layout: a fast byte scan (own worker, so the index pass is not delayed) gives the final staff layout almost at once, so no chunk waits for the index pass and none is engraved twice.
+            // The index pass verifies it when it ends (winSameStaves); if they ever differ the chunks are replaced.
+            const pre = W.pre = new mev_client_js_1.MevClient(makeWorker("sheet-worker.js"));
+            const earlyDone = pre.request('prescan', { file: song.file, groups: this.scoreOptions?.groups, clefMode: this.scoreOptions?.clefMode })
+                .then(r => { if (generation === this.generation && !W.staves && r.result?.staves) { W.staves = W.early = r.result.staves; } }).catch(() => { })
+                .finally(() => { pre.close(); if (W.pre === pre) W.pre = null; if (generation === this.generation) { W.earlyPending = false; this.update(this.song, this.time); } });
             W.wasm = await (await embeddedFetch("wasm/core.wasm")).arrayBuffer();
             if (generation !== this.generation) throw new DOMException('Cancelled', 'AbortError');
             const rate = song.clockRate || 44100, idx = W.idx = new mev_client_js_1.MevClient(makeWorker("sheet-worker.js"));
@@ -6715,15 +6723,17 @@ class SheetView {
                 if (p.stride > W.stride) { W.stride = p.stride; W.cps = W.cps.filter(c => (c.bar / 48) % W.stride === 0); }
                 for (const c of p.cps || []) if ((c.bar / 48) % W.stride === 0 && (!W.cps.length || c.bar > W.cps.at(-1).bar)) W.cps.push(c);
                 W.covered = Math.max(W.covered, p.covered || 0);
-            }).then(r => { if (generation !== this.generation) return; W.done = true; W.staves = r.result?.staves || null; W.covered = Infinity; this.winStavesKnown(); this.update(this.song, this.time); })
+            }).then(r => { if (generation !== this.generation) return; W.done = true; const fin = r.result?.staves || null; if (W.early && !winSameStaves(W.early, fin)) { console.warn('Score: the early staff layout differed from the index pass; engraved chunks are replaced.'); for (const c of W.chunks.values()) c.prov = true; W.provSig = 'early'; } W.staves = fin; W.early = null; W.covered = Infinity; this.winStavesKnown(); this.update(this.song, this.time); })
               .catch(e => { if (generation === this.generation && e?.name !== 'AbortError') { W.done = true; W.indexFailed = true; } }).finally(() => { idx.close(); if (W.idx === idx) W.idx = null; });
+            await Promise.race([earlyDone, new Promise(r => setTimeout(() => { if (generation === this.generation) W.earlyPending = false; r(); }, 4000))]);   // the first chunk waits (briefly) for the early layout; a provisional one would be engraved again
+            if (generation !== this.generation) throw new DOMException('Cancelled', 'AbortError');
             await this.winLoad({ chunk: 0 }, generation);
             if (generation !== this.generation) throw new DOMException('Cancelled', 'AbortError');
             this.winSync(0); this.update(song, 0); onProgress(1);
         })();
         return task.finally(() => { if (this.task === task) this.task = null; });
     }
-    winClose() { const W = this.win; if (!W) return; this.win = null; if (W.job) { W.job.cancelled = true; W.job.client.close(); } W.idx?.close(); for (const c of W.chunks.values()) for (const u of c.urls) URL.revokeObjectURL(u); W.chunks.clear(); }
+    winClose() { const W = this.win; if (!W) return; this.win = null; if (W.job) { W.job.cancelled = true; W.job.client.close(); } W.idx?.close(); W.pre?.close(); for (const c of W.chunks.values()) for (const u of c.urls) URL.revokeObjectURL(u); W.chunks.clear(); }
     // The layout from the index pass is final: keep chunks engraved with an identical layout, drop the others.
     winStavesKnown() { const W = this.win; if (!W?.staves) return; const sig = winLayoutSig(W.staves.defs, W.staves.ranges); if (W.provSig && W.provSig !== sig) { for (const [g, c] of W.chunks) if (c.prov) { for (const u of c.urls) URL.revokeObjectURL(u); W.chunks.delete(g); } W.runKey = null; this.windowKey = null; W.ext = null; this.layerPlan = null; this.defs = null; } for (const c of W.chunks.values()) c.prov = false; W.prov = null; }
     // The checkpoint to start from for a chunk / a clock second: the last one at or before it (null = the start of the file).
@@ -6731,15 +6741,16 @@ class SheetView {
     winLoad(want, generation) {
         const W = this.win, song = this.song; if (!W || W.job) return W?.job?.promise;
         if (W.failed >= 3 && performance.now() < W.retryAt) return null;
-        if (!W.staves && !W.done && (W.chunks.size || W.prov)) return null;   // only the very first chunk is engraved before the index pass has the final staff layout; later ones wait for it (a chunk engraved from the provisional layout would be thrown away and engraved twice)
+        if (!W.staves && W.earlyPending) return null;   // wait for the early staff layout (a fast byte scan); only if that fails are chunks engraved from their own provisional layout and replaced when the index pass ends
         const client = new mev_client_js_1.MevClient(makeWorker("sheet-worker.js")), thr = this.scoreOptions?.notationThreshold ?? 50000;
-        const job = W.job = { key: want.chunk !== undefined ? 'c' + want.chunk : 't', time: want.time, client, final: !!W.staves, prefetch: !!want.prefetch };
+        const job = W.job = { key: want.chunk !== undefined ? 'c' + want.chunk : 't', time: want.time, client, final: !!W.staves, staves: W.staves, prefetch: !!want.prefetch };
         job.promise = client.request('window', { file: song.file, wasm: W.wasm, rate: song.clockRate || 44100, chunk: want.chunk, time: want.time, resume: this.winResume(want.chunk, want.time), staves: W.staves || W.prov || null,
             scoreOptions: { chords: true, notationThreshold: thr, groups: this.scoreOptions?.groups, clefMode: this.scoreOptions?.clefMode }, partial: false, pageWorkerSource: hmpScoreWorkerSource(), renderWorkers: Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) }).then(({ result: r }) => {
             if (generation !== this.generation || this.win !== W || !r.pages.length && !r.eof) return;
             W.failed = 0; const g = r.firstBar / 48;
             if (!r.pages.length) return;
             if (W.chunks.has(g)) return;
+            if (job.final && job.staves !== W.staves && !winSameStaves(job.staves, W.staves)) return;   // engraved from an early layout that the index pass then replaced
             if (!job.final && W.staves && winLayoutSig(r.defs, r.staves?.ranges) !== winLayoutSig(W.staves.defs, W.staves.ranges)) return;   // engraved with a provisional layout that the index pass has since replaced
             if (!W.staves && !W.prov) { W.prov = r.staves; W.provSig = winLayoutSig(r.defs, r.staves?.ranges); }
             const urls = [], pages = r.pages.map(pg => sheetPageUrls(pg, urls));

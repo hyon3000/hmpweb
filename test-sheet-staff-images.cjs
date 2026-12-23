@@ -81,10 +81,37 @@ function planChecks(label, r, groups) {
   // D) the groups option: two channels merged into one group of rows still stack without overlap
   r = await sheet(A); planChecks('merged group', r, Array.from({ length: 16 }, () => 1));
   // E) source guards: the index-pass result must be read as the worker's reply ({result:{staves}}), the layout signature includes pitch ranges, and the view no longer crops a shared page image
-  check(html.includes('W.staves = r.result?.staves') && !html.includes('W.staves = r.staves;'), 'view: the index pass staves are read from r.result (the old r.staves was always undefined, so every chunk kept a provisional layout)');
+  check(html.includes('const fin = r.result?.staves') && !html.includes('W.staves = r.staves;'), 'view: the index pass staves are read from r.result (the old r.staves was always undefined, so every chunk kept a provisional layout)');
   check(/function winLayoutSig\(defs,ranges\)/.test(html) && html.includes('winLayoutSig(r.defs, r.staves?.ranges)'), 'view: a chunk engraved from narrower provisional ranges is replaced by the final layout');
   check(!/function scoreLayerPlan\([^)]*\)\{[^\n]*staffBands/.test(html), 'view: the row plan no longer slices bands out of a shared page image');
-  check(html.includes('if (!W.staves && !W.done && (W.chunks.size || W.prov)) return null;'), 'view: after the first chunk, chunks wait for the final layout instead of being engraved twice');
+  check(html.includes('if (!W.staves && W.earlyPending) return null;') && html.includes("request('prescan'") && html.includes('winSameStaves(W.early, fin)'), 'view: chunks wait only for the early (byte scan) layout, which the index pass verifies; a mismatch replaces the chunks');
+  // F) the early layout (prescanStaves) must equal the index pass layout (skimScore staves) - synthetic multi-track files, running status, key signatures, drums
+  const same = new Function(fnLine('winSameStaves') + '\nreturn winSameStaves;')();
+  const u32 = n => [n >>> 24, n >> 16 & 255, n >> 8 & 255, n & 255];
+  // tracks: array of event lists [tick, bytes]; running = drop repeated status bytes of channel events
+  const smfTracks = (tracks, running) => { const out = [...Buffer.from('MThd'), ...u32(6), 0, 1, 0, tracks.length, 1, 0xE0]; for (const evs of tracks) { const ev = evs.slice().sort((a, b) => a[0] - b[0]); const tr = []; let last = 0, run = 0; for (const [t, b] of ev) { tr.push(...vlq(t - last)); last = t; if (running && b[0] < 0xF0 && b[0] === run) tr.push(...b.slice(1)); else { tr.push(...b); if (b[0] < 0xF0) run = b[0]; } } tr.push(0, 0xFF, 0x2F, 0); out.push(...Buffer.from('MTrk'), ...u32(tr.length), ...tr); } return Buffer.from(out); };
+  const asSrc = b => ({ size: b.length, readAt: (p, n) => new Uint8Array(b.buffer, b.byteOffset, b.length).subarray(p, p + n) });
+  const on = (t, ch, k, l = 60, v = 80) => [[t, [0x90 | ch, k, v]], [t + l, [0x80 | ch, k, 0]]];
+  const key = (t, sf) => [t, [0xFF, 0x59, 2, sf & 255, 0]];
+  let seed = 7; const rnd = n => (seed = (seed * 1103515245 + 12345) >>> 0, (seed >>> 8) % n);
+  const fixtures = {
+    'piano split + melody + drums, running status': [[...Array.from({ length: 400 }, (_, i) => on(i * 120, 0, 30 + rnd(60))).flat(), ...Array.from({ length: 200 }, (_, i) => on(i * 240, 1, 55 + rnd(30))).flat()], Array.from({ length: 300 }, (_, i) => on(i * 160, 9, 36 + rnd(10))).flat(), Array.from({ length: 300 }, (_, i) => on(i * 100, 2, 70 + rnd(20))).flat()],
+    'flat key signature in track 0 at tick 0': [[key(0, -3), ...Array.from({ length: 300 }, (_, i) => on(i * 120, 0, 40 + rnd(40))).flat()], Array.from({ length: 300 }, (_, i) => on(i * 120, 0, 45 + rnd(35))).flat()],
+    'key changes inside one track, notes of other tracks in between': [[key(0, 2), ...Array.from({ length: 200 }, (_, i) => on(i * 120, 0, 40 + rnd(40))).flat(), key(12000, -5), ...Array.from({ length: 200 }, (_, i) => on(24000 + i * 120, 3, 40 + rnd(40))).flat()], Array.from({ length: 300 }, (_, i) => on(i * 120, 4, 45 + rnd(35))).flat()],
+    'one track per channel, wide ranges': Array.from({ length: 6 }, (_, c) => Array.from({ length: 200 }, (_, i) => on(i * 90, c, 10 + rnd(110))).flat()),
+  };
+  for (const [name, tracks] of Object.entries(fixtures)) for (const running of [false, true]) {
+    const f = asSrc(smfTracks(tracks, running)), pre = sp.prescanStaves(f, {}), sk = await sp.skimScore(f, wasm, 44100, { staves: true }, () => {});
+    check(pre && !pre.uncertain && same(pre.staves, sk.staves) && pre.staves.defs.length > 1, 'early layout == index pass layout: ' + name + (running ? ' (running status)' : '') + ' [' + (pre?.staves.defs.length) + ' staves]');
+  }
+  { // a flat key signature in a LATER track that starts before notes of an earlier track: the cost table of those notes depends on the merged clock order -> uncertain (the view then waits for the index pass)
+    const f = asSrc(smfTracks([Array.from({ length: 100 }, (_, i) => on(i * 120, 0, 50 + rnd(20))).flat(), [key(0, -4)]], false)), pre = sp.prescanStaves(f, {});
+    check(pre && pre.uncertain, 'late flat key signature before earlier notes is reported as uncertain');
+    const bad = sp.prescanStaves({ size: 40, readAt: (p, n) => new Uint8Array(40).subarray(p, p + n) }, {});
+    check(bad === null, 'an unreadable file gives no early layout (null), never an exception');
+    const a = sp.prescanStaves(asSrc(smfTracks(fixtures['one track per channel, wide ranges'], false)), {}).staves, cdefs = { ...a, defs: a.defs.map((d, i) => i ? d : { ...d, clef: d.clef === 'bass' ? 'treble' : 'bass' }) };
+    check(same(a, a) && !same(a, cdefs) && !same(a, null), 'winSameStaves tells a different layout apart (the fallback path replaces the chunks)');
+  }
   for (const [name, t] of [['worker', worker], ['page copy', html]])
     check(t.includes('layers.push({ i: si, canvas: out') && t.includes('headerCanvas'), name + ': renderPage draws each staff into its own canvas');
   console.log(bad ? 'FAILED ' + bad : 'all ' + good + ' passed'); process.exit(bad ? 1 : 0);
