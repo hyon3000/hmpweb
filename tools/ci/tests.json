@@ -18,6 +18,10 @@
    "kind": "node"
   },
   {
+   "file": "test-sheet-staff-images.cjs",
+   "kind": "node"
+  },
+  {
    "file": "test-app-modules.cjs",
    "kind": "node"
   },
