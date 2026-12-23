@@ -15,6 +15,7 @@ export function ornPalette(X) {
     for (const [id, name, tip] of list) row.append(btn(name, () => { if (needSel()) run(() => ed().toggleOrn(id)); }, tip + '. Click again to remove it from the selected notes.'));
     p.append(row);
   }
+  if (X.noLines) return;   // the lines are in the Text and lines tab
   const lr = document.createElement('div'); lr.className = 'se-dim'; lr.append('Lines (select the notes first): ');
   for (const [t, props, name, tip] of ORN_LINES) lr.append(btn(name, () => { if (needSel()) run(() => { if (!ed().addSpan(t, props)) say('Select the notes the line should cover.'); else say(name + ' added. Right-click it to change its length or look.'); }); }, tip));
   p.append(lr);

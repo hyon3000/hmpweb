@@ -281,13 +281,32 @@ try:
         d.execute_script("const c=document.querySelector('#dlg-score-editor canvas');api._test.doc().setCursor(0,0,0,5);c.focus();c.dispatchEvent(new KeyboardEvent('keydown',{key:'\u20a9',code:'Backslash',shiftKey:true,bubbles:true,cancelable:true}))"); time.sleep(0.4)
         check('| on a Korean keyboard (Shift + the won key) works too', cur()[0] == 1, cur())
         d.execute_script("api._test.doc().setCursor(0,0,0,5)"); time.sleep(0.2); check('Fix bar lines is in Edit tools', True)
-        d.find_element(By.ID, 'se-tabsBtn').click(); time.sleep(0.3); d.find_element(By.CSS_SELECTOR, '[data-tab=tools]').click(); time.sleep(0.4)
+        d.find_element(By.ID, 'se-tabsBtn').click(); time.sleep(0.3); d.find_element(By.CSS_SELECTOR, '[data-tab=edit]').click(); time.sleep(0.4)
         b = [x for x in d.find_elements(By.CSS_SELECTOR, '#se-pal button') if x.text == 'Fix bar lines']; check('Fix bar lines button exists', len(b) == 1)
         if b:
             b[0].click(); time.sleep(0.6); check('Fix bar lines re-bars 5 beats into 4 + 1', count() >= 2 and act(0) == 'null' and vox(0) == ['C4/4', 'D4/4', 'E4/4', 'F4/4'] and vox(1)[:1] == ['G4/4'], (count(), act(0), vox(0), vox(1)))
             d.execute_script("document.querySelector('#dlg-score-editor canvas').focus()"); chord(Keys.CONTROL, 'z'); check('...one undo step', vox(0) == ['C4/4', 'D4/4', 'E4/4', 'F4/4', 'G4/4'], vox(0))
         keys(Keys.ESCAPE)
         d.execute_script("api._test.doc().setCursor(0,0,0,5)"); time.sleep(0.5); shot('typed-3-hint.png')
+        # ---------------- six tabs, every button once, one button size, old tab ids still open the right place
+        d.execute_script("api._test.showTab('')"); time.sleep(0.2)
+        tabs = d.execute_script("return [...document.querySelectorAll('#se-popup [data-tab]')].map(b=>[b.dataset.tab,b.getAttribute('role'),b.getAttribute('aria-controls')])")
+        check('six palette tabs with role=tab and aria-controls', len(tabs) == 6 and all(t[1] == 'tab' and t[2] == 'se-pal' for t in tabs), tabs)
+        seen = {}; sizes2 = set()
+        for k in ['marks', 'dyn', 'words', 'measure', 'staff', 'edit']:
+            d.execute_script("api._test.showTab('')"); time.sleep(0.15); d.execute_script("api._test.showTab(arguments[0])", k); time.sleep(0.3)
+            check('[%s] exactly one tab is selected' % k, d.execute_script("return [...document.querySelectorAll('[data-tab]')].filter(b=>b.getAttribute('aria-selected')==='true').map(b=>b.dataset.tab)") == [k])
+            for t, h in d.execute_script("return [...document.querySelectorAll('#se-pal button')].map(b=>[b.textContent.trim(),Math.round(b.getBoundingClientRect().height)])"):
+                seen.setdefault(t, []).append(k); sizes2.add(h)
+        check('no button label appears in two tabs', not {n: v for n, v in seen.items() if len(v) > 1 and n}, {n: v for n, v in seen.items() if len(v) > 1 and n})
+        check('one button size in all palettes', len(sizes2) == 1, sizes2)
+        for old, new in [('grace', 'marks'), ('orn', 'marks'), ('lines', 'words'), ('controls', 'measure'), ('tools', 'edit')]:
+            d.execute_script("api._test.showTab('')"); time.sleep(0.15); d.execute_script("api._test.showTab(arguments[0])", old); time.sleep(0.25)
+            check('old tab id %s opens %s' % (old, new), d.execute_script("return document.querySelector('[data-tab].on')?.dataset.tab") == new)
+        d.execute_script("api._test.showTab('')"); time.sleep(0.2)
+        d.execute_script("api._test.showTab('dyn')"); time.sleep(0.3)
+        check('Dynamics… is in the toolbar only', d.execute_script("return [...document.querySelectorAll('#dlg-score-editor button')].filter(b=>b.textContent.trim()==='Dynamics…').length") == 1)
+        d.execute_script("api._test.showTab('')"); time.sleep(0.2)
         # the switch: Automatic restores the old behaviour and is remembered
         sel_el = d.find_element(By.ID, 'se-barmode'); d.execute_script("arguments[0].value='auto';arguments[0].dispatchEvent(new Event('change'))", sel_el); time.sleep(0.3)
         check('switch to Automatic is remembered', d.execute_script("return localStorage.getItem('hmp.score.barmode')") == 'auto' and d.execute_script("return api._test.doc().input.bars") == 'auto')
