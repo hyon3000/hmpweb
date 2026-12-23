@@ -153,7 +153,7 @@ export const spansMixin = {
       const kA = spn.a.k, kZ = spn.z ? spn.z.k : L.preps.length - 1;
       if (kZ < sys.a || kA >= sys.b) continue;
       if (!C.vis[spn.st]) continue;
-      const s = spn.st, top = C.tops[s], bottom = top + 4 * sp, e = spn.e;
+      const s = spn.st, e = spn.e, top0 = C.tops[s], bottom = top0 + 4 * sp, top = top0 - (/^(ottava|trill|bracket|volta)$/.test(spn.kind) ? this.liftAbove(C, s, kA, spn.z ? spn.z.k : sys.b - 1) : 0);   // above-staff spans ride over the high notes they cover
       const startsHere = kA >= sys.a, endsHere = !!spn.z && spn.z.k < sys.b;
       const x0 = this.spanX(C, Math.max(kA, sys.a), kA >= sys.a ? spn.a.t : 0, 'start');
       let x1 = endsHere ? this.spanX(C, spn.z.k, spn.z.t, 'end') : C.xEnd - 0.8 * sp;

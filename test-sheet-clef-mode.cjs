@@ -55,5 +55,13 @@ function stray(r) {   // drawn items that leave their staff's band
     r = await sheet(hard, { clefMode: mode }); const s = stray(r);
     check(s.n > 50 && s.out === 0, mode + ': ' + s.n + ' noteheads/stems/beams of extreme notes, ' + s.out + ' outside their staff band');
   }
+  // chord symbols (Show chord symbols) sit in their own band above the top staff: very high notes, ledger lines, stems and beams never reach them
+  const chordy = []; for (let b = 0; b < 8; b++) for (const [k, n] of [[0, 96], [1, 100], [2, 103], [3, 108]]) { for (const key of [48, 52, 55]) chordy.push([0, b * 1920 + 0, 1900, key]); chordy.push([1, b * 1920 + k * 480, 440, n]); }
+  for (const mode of ['split', 'single']) {
+    r = await sheet(chordy, { clefMode: mode, chords: true }); const svg = r.pages.map(p => p.svg).join('\n'), tr = +((svg.match(/translate\(0 (\d+)\)/) || [0, 0])[1]);
+    const texts = [...svg.matchAll(/class="chord-symbol"[^>]*?y="([-\d.]+)"/g)].map(m => +m[1]), ys = [...svg.matchAll(/<ellipse [^>]*?cy="([-\d.]+)"/g)].map(m => +m[1] + tr);
+    for (const m of svg.matchAll(/<line x1="[-\d.]+" y1="([-\d.]+)" x2="[-\d.]+" y2="([-\d.]+)"/g)) ys.push(+m[1] + tr, +m[2] + tr);
+    check(texts.length > 0 && ys.length > 50 && Math.min(...ys) > Math.max(...texts) + 4, mode + ': chord symbols (baseline ' + Math.max(...texts) + ') stay above the highest note/ledger/stem (' + Math.min(...ys).toFixed(0) + ') over ' + texts.length + ' symbols');
+  }
   console.log(bad ? 'FAILED ' + bad : 'all ' + good + ' passed'); process.exit(bad ? 1 : 0);
 })();

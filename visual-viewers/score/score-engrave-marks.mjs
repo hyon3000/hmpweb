@@ -10,6 +10,8 @@ const wavy = (g, x0, y0, x1, y1, amp, wl, from = 0) => { // polyline wave along 
 export const wave = wavy;
 
 export const marksMixin = {
+  liftOf(r) { return r > this.aboveClear ? r - this.aboveClear + 0.5 : 0; },   // staff spaces the marks above the staff rise over notes reaching r above the top line (0.5 sp: air above the highest note)
+  aboveClear: 1.7,   // notes reaching no more than this many staff spaces above the top line leave the row of marks above the staff where it is (chord symbols sit 2.2 sp above)
   fontFor(role, size, family, style) { return fontOf(this.hdr.fonts, role, size, family || 'Georgia, serif', style, this.sp); },
   // text with a font role; returns width
   roleText(g, str, x, y, role, defSize, o = {}) {
@@ -67,7 +69,7 @@ export const marksMixin = {
   },
   // ---- measure-level things above the first visible staff
   drawMeasureHead(g, C, mp, first) {
-    const sp = this.sp, { P, x0, cx, xr } = mp, m = P.m, st = P.st, topY = C.tops[C.firstVis], hdr = this.hdr, pg = hdr.page || {};
+    const sp = this.sp, { P, x0, cx, xr } = mp, m = P.m, st = P.st, topY = C.tops[C.firstVis] - this.liftAbove(C, C.firstVis, m.end ? C.L.sys.a : mp.k, m.end ? C.L.sys.b - 1 : mp.k), hdr = this.hdr, pg = hdr.page || {};
     g.fillStyle = this.ink; g.strokeStyle = this.ink;
     if (!this.manual && m.bl && m.bl !== 'single') this.barlineAt(g, C, x0 + 0.3 * sp, m.bl, C.staves, true);
     if (m.rs && !this.manual) this.repeatStart(g, C, x0 + 0.1 * sp);
@@ -126,10 +128,18 @@ export const marksMixin = {
     const t = TXT[f] || f; this.text(g, t, x, y, sp * 1.4, { family: 'Georgia, serif', style: 'italic bold', align: align === 'r' ? 'right' : 'left' });
     if (f === 'tocoda' && this.font) this.glyph(g, GL.coda, align === 'r' ? x - this.tw(g, t, sp * 1.4, { style: 'italic bold' }) - 2.6 * sp : x + this.tw(g, t, sp * 1.4, { style: 'italic bold' }) + 0.4 * sp, y + 0.6 * sp, 0.6);
   },
+  // Staff spaces the marks above staff s must rise over the notes of the measures a..b (indexes of preps): 0 for notes inside the usual clear space above the staff.
+  // The same per-measure reach (ext.up) that sizes the gap above the staff, so a lifted mark never leaves its own gap.
+  liftAbove(C, s, a, b) {
+    const up = C.L.ext && C.L.ext.up && C.L.ext.up[s]; if (!up) return 0; let r = 0;
+    for (let i = Math.max(a, C.L.sys.a); i <= b && i < C.L.sys.b; i++) if (up[i] > r) r = up[i];
+    return this.liftOf(r) * this.sp;
+  },
   // ---- all per-staff marks of one measure
   drawMarks(g, C, P, s, top, posX, L1, marks, mp, staff) {
     const sp = this.sp, bottom = top + 4 * sp, m = P.m, ext = C.L.ext || { below: [] }, sb = ((ext.shiftB && ext.shiftB[s]) || 0) * sp, below0 = bottom + 3.4 * sp + sb;   // sb: low notes of this system push the marks under the staff further down
     g.fillStyle = this.ink; g.strokeStyle = this.ink;
+    const ta = top - this.liftAbove(C, s, mp.k, mp.k);   // ta: the 'top' of the marks above the staff, raised over the high notes of this measure
     let chordRow = false;
     // note-attached marks
     for (const r of L1) {
@@ -138,17 +148,17 @@ export const marksMixin = {
       this.collectLyrics(C, s, top, r);
       if (e.dyn) this.drawDyn(g, r.x, below0, e.dyn);
       if (e.dv) this.text(g, e.dv, r.x, below0, sp * 1.6, { style: 'italic bold', family: 'Georgia, serif' });
-      if (e.cs || e.csg) { chordRow = true; if (e.csg) this.guitarDiagram(g, hx, top - 6.1 * sp, e.csg); if (e.cs) this.chordSymbol(g, r.x - 0.2 * sp, e.csg ? top - 7.7 * sp : top - 2.2 * sp, { s: e.cs }, sp * 1.7); }
+      if (e.cs || e.csg) { chordRow = true; if (e.csg) this.guitarDiagram(g, hx, ta - 6.1 * sp, e.csg); if (e.cs) this.chordSymbol(g, r.x - 0.2 * sp, e.csg ? ta - 7.7 * sp : ta - 2.2 * sp, { s: e.cs }, sp * 1.7); }
       if (e.fb) this.figured(g, hx, bottom + 3.0 * sp + sb, e.fb);
     }
     // marks (text kinds, tempo, chord ...)
     for (const it of marks) {
       const e = it.e, x = posX(e.t === 'tempo' && e.at != null ? e.at : it.t) + (e.x ? e.x * sp : 0), yo = e.y ? -e.y * sp : 0;
-      if (C.opts?.hits) { const below = e.pos === 'b' || (e.k === 'x' && e.dyn && !e.txt) || e.t === 'dyn', w = Math.max(3, 1.5 + 0.7 * String(e.txt ?? e.dyn ?? e.v ?? e.t ?? '').length) * sp; (C.opts.hits.marks ||= []).push({ m: m.m, s, v: it.v, i: it.i, x: x - 0.3 * sp, w, y0: below ? bottom + 1.2 * sp + yo : top - 3.4 * sp + yo, y1: below ? bottom + 4.8 * sp + yo : top - 0.4 * sp + yo, key: m.m + ':' + s + ':' + it.v + ':' + it.i, t: it.t }); }
+      if (C.opts?.hits) { const below = e.pos === 'b' || (e.k === 'x' && e.dyn && !e.txt) || e.t === 'dyn', w = Math.max(3, 1.5 + 0.7 * String(e.txt ?? e.dyn ?? e.v ?? e.t ?? '').length) * sp; (C.opts.hits.marks ||= []).push({ m: m.m, s, v: it.v, i: it.i, x: x - 0.3 * sp, w, y0: below ? bottom + 1.2 * sp + yo : ta - 3.4 * sp + yo, y1: below ? bottom + 4.8 * sp + yo : ta - 0.4 * sp + yo, key: m.m + ':' + s + ':' + it.v + ':' + it.i, t: it.t }); }
       if (e.k === 'x') {
         if (e.dyn && !e.txt) { this.drawDyn(g, x, below0 + yo, e.dyn); continue; }
         if (e.vis === 0) continue;
-        this.textMark(g, x, e.pos === 'b' ? bottom + 4.4 * sp + sb + yo : top - 2.2 * sp - (chordRow ? 2.4 * sp : 0) + yo, e, e.pos === 'b');
+        this.textMark(g, x, e.pos === 'b' ? bottom + 4.4 * sp + sb + yo : ta - 2.2 * sp - (chordRow ? 2.4 * sp : 0) + yo, e, e.pos === 'b');
         continue;
       }
       if (e.k !== 'o') continue;
@@ -156,36 +166,36 @@ export const marksMixin = {
         case 'text': case 'expr': case 'pstyle': {
           if (e.vis === 0) continue; const below = e.pos ? e.pos === 'b' : e.t === 'expr';
           const txt = e.t === 'pstyle' ? (e.style || e.txt || '') : (e.txt || '');
-          this.textMark(g, x, below ? bottom + 4.4 * sp + sb + yo : top - 2.2 * sp - (chordRow ? 2.4 * sp : 0) + yo, { ...e, txt, sty: e.t === 'pstyle' || e.t === 'expr' ? 'i' : e.sty }, below); break;
+          this.textMark(g, x, below ? bottom + 4.4 * sp + sb + yo : ta - 2.2 * sp - (chordRow ? 2.4 * sp : 0) + yo, { ...e, txt, sty: e.t === 'pstyle' || e.t === 'expr' ? 'i' : e.sty }, below); break;
         }
-        case 'dyn': this.drawDyn(g, x, (e.pos === 'a' ? top - 2.2 * sp : below0) + yo, e.v || '', 0.8); break;
+        case 'dyn': this.drawDyn(g, x, (e.pos === 'a' ? ta - 2.2 * sp : below0) + yo, e.v || '', 0.8); break;
         case 'tempo': {
           if (s !== C.firstVis) break;   // a tempo belongs to the whole score: drawn once, above the top staff
-          const y = top - 3.2 * sp - (s === C.firstVis && P.m.end ? 1.8 * sp : 0);
+          const y = ta - 3.2 * sp - (s === C.firstVis && P.m.end ? 1.8 * sp : 0);
           const txt = [e.txt, e.var && e.var !== 'fermata-delay' ? (e.var === 'a-tempo' ? 'a tempo' : e.var === 'rit' ? 'rit.' : e.var === 'accel' ? 'accel.' : e.var) : null].filter(Boolean).join(' ');
           if (e.vis === 0 && !txt) break;
           this.tempoMark(g, x, y, { bpm: e.bpm, base: e.base, dots: e.bd, txt, vis: e.vis }); break;
         }
-        case 'rehearsal': { const t = String(e.txt || ''), px = sp * 1.8, w = this.tw(g, t, px, { style: 'bold', family: 'sans-serif' }), y = top - (P.st.tmpNew && s === C.firstVis ? 6.2 : 3.6) * sp - (s === C.firstVis && C.hasChord0 ? 2.6 * sp : 0); this.text(g, t, x, y, px, { style: 'bold', family: 'sans-serif' }); this.frame(g, x - 0.5 * sp, y - 1.4 * sp, w + sp, 2.0 * sp, e.circle ? 'circle' : e.box === 0 ? 'none' : 'box'); break; }
-        case 'flow': { const fy = top - 2.2 * sp - (e.u === 1 && s === C.firstVis && P.st.tmpNew && it.t === 0 ? 1.8 * sp : 0), right = e.u === 1 && e.f !== 'segno' && e.f !== 'coda'; if (e.u === 1 && e.txt) this.flowMarkU(g, e, x, fy, right); else this.flowMark(g, e.f, x, fy, right ? 'r' : 'l'); break; }
-        case 'pbend': if (e.vis !== 0) this.pbendMark(g, x, top - 1.4 * sp, e); break;
-        case 'chord': { chordRow = true; if (e.gd) this.guitarDiagram(g, x + sp, top - 6.1 * sp, e.gd); this.chordSymbol(g, x, e.gd ? top - 7.7 * sp : top - 2.2 * sp, e, sp * 1.7); break; }
+        case 'rehearsal': { const t = String(e.txt || ''), px = sp * 1.8, w = this.tw(g, t, px, { style: 'bold', family: 'sans-serif' }), y = ta - (P.st.tmpNew && s === C.firstVis ? 6.2 : 3.6) * sp - (s === C.firstVis && C.hasChord0 ? 2.6 * sp : 0); this.text(g, t, x, y, px, { style: 'bold', family: 'sans-serif' }); this.frame(g, x - 0.5 * sp, y - 1.4 * sp, w + sp, 2.0 * sp, e.circle ? 'circle' : e.box === 0 ? 'none' : 'box'); break; }
+        case 'flow': { const fy = ta - 2.2 * sp - (e.u === 1 && s === C.firstVis && P.st.tmpNew && it.t === 0 ? 1.8 * sp : 0), right = e.u === 1 && e.f !== 'segno' && e.f !== 'coda'; if (e.u === 1 && e.txt) this.flowMarkU(g, e, x, fy, right); else this.flowMark(g, e.f, x, fy, right ? 'r' : 'l'); break; }
+        case 'pbend': if (e.vis !== 0) this.pbendMark(g, x, ta - 1.4 * sp, e); break;
+        case 'chord': { chordRow = true; if (e.gd) this.guitarDiagram(g, x + sp, ta - 6.1 * sp, e.gd); this.chordSymbol(g, x, e.gd ? ta - 7.7 * sp : ta - 2.2 * sp, e, sp * 1.7); break; }
         case 'fb': this.figured(g, x, bottom + 3.0 * sp + sb, e.f || []); break;
-        case 'fingering': (e.f || []).forEach((t, i) => this.text(g, String(t), x, top - (1.4 + i * 1.3) * sp, sp * 1.2, { family: 'sans-serif' })); break;
-        case 'string': (Array.isArray(e.s) ? e.s : [e.n ?? e.s]).forEach((t, i) => this.circled(g, x, top - (1.6 + i * 1.8) * sp, String(t))); break;
-        case 'breath': if (this.font) this.glyph(g, e.style === 'tick' ? GL.breathTick : e.style === 'salzedo' ? GL.breathSalzedo : GL.breathComma, x, top - 0.4 * sp); else this.text(g, ',', x, top, sp * 2); break;
+        case 'fingering': (e.f || []).forEach((t, i) => this.text(g, String(t), x, ta - (1.4 + i * 1.3) * sp, sp * 1.2, { family: 'sans-serif' })); break;
+        case 'string': (Array.isArray(e.s) ? e.s : [e.n ?? e.s]).forEach((t, i) => this.circled(g, x, ta - (1.6 + i * 1.8) * sp, String(t))); break;
+        case 'breath': if (this.font) this.glyph(g, e.style === 'tick' ? GL.breathTick : e.style === 'salzedo' ? GL.breathSalzedo : GL.breathComma, x, ta - 0.4 * sp); else this.text(g, ',', x, top, sp * 2); break;
         case 'caesura': if (this.font) this.glyph(g, GL.caesura, x, top + 0.4 * sp); else this.text(g, '//', x, top, sp * 2); break;
-        case 'fermata': if (this.font) this.glyph(g, e.style === 'short' ? GL.fermataShortA : e.style === 'long' ? GL.fermataLongA : GL.fermataA, x - 1.0 * sp, top - 1.4 * sp); break;
+        case 'fermata': if (this.font) this.glyph(g, e.style === 'short' ? GL.fermataShortA : e.style === 'long' ? GL.fermataLongA : GL.fermataA, x - 1.0 * sp, ta - 1.4 * sp); break;
         case 'bar': { const sv = C.segs; C.segs = e.all ? sv.filter(q => q.a <= s && s <= q.z) : [{ a: s, z: s }]; if (e.u === 1 && e.style === 'repstart') this.barlineAt(g, C, x - 2.6 * sp, 'repstart', C.staves, false); else if (e.u === 1 && /^rep(end|both)$|^(double|final)$/.test(e.style || '')) this.barlineAt(g, C, x - 1.0 * sp, e.style, C.staves, false); else this.barlineAt(g, C, x - (e.u === 1 ? 0.8 : 0.6) * sp, e.style || 'single', C.staves, false); C.segs = sv; break; }
         case 'clef': this.drawClef(g, e.c, x - 2.4 * sp, top, 0.75, staff); break;
         case 'key': { const clef = it.clef; if (e.u === 1) { const nat = it.pk ? require_natural(clef, it.pk, e) : []; this.keyMark(g, e, it, x, top, staff, clef, require_keyEntries(clef, e.ks || 0, e.ka), nat); break; } this.drawKey(g, require_keyEntries(clef, e.ks || 0, e.ka), clef, x - ((e.ka ? 3 : Math.abs(e.ks || 0)) * 1.1 + 0.6) * sp, top, staff); break; }
         case 'time': this.drawTime(g, { ts: e.ts, tsd: e.tsd, tsa: e.tsa }, x - (e.u === 1 ? (e.tsa ? 3 + 1.8 * e.tsa.length : 3.4) : 3) * sp, top, staff); break;
-        case 'cue': if (e.txt || e.name) this.text(g, String(e.txt || e.name), x, top - 2.2 * sp, sp * 1.2, { style: 'italic', family: 'Georgia, serif' }); break;
-        case 'bend': this.bendArrow(g, x, top - 0.5 * sp, e); break;
-        case 'harm': if (e.txt || e.kind) this.text(g, e.txt || (e.kind === 'art' ? 'A.H.' : e.kind === 'pinch' ? 'P.H.' : e.kind === 'tap' ? 'T.H.' : 'N.H.'), x, top - 1.6 * sp, sp * 1.2, { style: 'italic' }); break;
+        case 'cue': if (e.txt || e.name) this.text(g, String(e.txt || e.name), x, ta - 2.2 * sp, sp * 1.2, { style: 'italic', family: 'Georgia, serif' }); break;
+        case 'bend': this.bendArrow(g, x, ta - 0.5 * sp, e); break;
+        case 'harm': if (e.txt || e.kind) this.text(g, e.txt || (e.kind === 'art' ? 'A.H.' : e.kind === 'pinch' ? 'P.H.' : e.kind === 'tap' ? 'T.H.' : 'N.H.'), x, ta - 1.6 * sp, sp * 1.2, { style: 'italic' }); break;
         case 'pedalpt': if (this.font) { if (e.s === 'up') this.glyph(g, GL.pedUp, x, below0 + 1 * sp, 0.8); else this.glyph(g, GL.pedPed, x, below0 + 1 * sp, 0.8); } else this.text(g, e.s === 'up' ? '*' : 'Ped.', x, below0 + sp, sp * 1.6, { style: 'italic' }); break;
-        case 'instr': if (e.name) this.text(g, String(e.name), x, top - 2.2 * sp, sp * 1.3, { style: 'italic', family: 'Georgia, serif' }); break;
-        case 'fmark': if (e.txt) this.text(g, String(e.txt), x, top - 2.2 * sp, sp * 1.2, { style: 'italic' }); break;
+        case 'instr': if (e.name) this.text(g, String(e.name), x, ta - 2.2 * sp, sp * 1.3, { style: 'italic', family: 'Georgia, serif' }); break;
+        case 'fmark': if (e.txt) this.text(g, String(e.txt), x, ta - 2.2 * sp, sp * 1.2, { style: 'italic' }); break;
         default: break;
       }
     }

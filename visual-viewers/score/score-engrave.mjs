@@ -347,8 +347,8 @@ export class Engraver {
       // bt/bb are NWC boundary units (half staff spaces): they set a minimum clear space, they do not add to the content-driven space
       // minAbove/minBelow: the content-driven tightest clear space; sa/sb: the user's explicit space above/below (FORMAT.md "Spacing")
       const ru = (e.reachUp && e.reachUp[k]) || 0, rd = (e.reachDown && e.reachDown[k]) || 0;   // note reach beyond the lines in this system: the gap grows to hold it, never less
-      return { above: Math.max(base + (e.above[k] || 0), (e.bt[k] || 0) / 2, ru + 1.2 + (e.above[k] || 0)) * sp, below: Math.max(5 + (verses[k] || 0) * 2.4 + (e.below[k] || 0), (e.bb[k] || 0) / 2, rd + 1.5 + (verses[k] || 0) * 2.4 + (e.below[k] || 0)) * sp, box: box * sp * size,
-        minAbove: Math.max(k === 0 ? (ext && ext.topExtra ? 5 : 2.5) : 2.5 + (e.above[k] || 0), ru + 0.8 + (e.above[k] || 0)) * sp, minBelow: Math.max(2.5 + (verses[k] || 0) * 2.4 + (e.below[k] || 0), rd + 0.8 + (verses[k] || 0) * 2.4 + (e.below[k] || 0)) * sp, sa: s.sa, sb: s.sb };
+      return { above: Math.max(base + (e.above[k] || 0), (e.bt[k] || 0) / 2, ru + 1.2 + (e.above[k] || 0), ru > this.aboveClear ? base + (e.above[k] || 0) + this.liftOf(ru) + 0.6 : 0) * sp, below: Math.max(5 + (verses[k] || 0) * 2.4 + (e.below[k] || 0), (e.bb[k] || 0) / 2, rd + 1.5 + (verses[k] || 0) * 2.4 + (e.below[k] || 0)) * sp, box: box * sp * size, lift: this.liftOf(ru) * sp, reach: ru * sp + 0.8 * sp,   // lift/reach: marks above the top staff rise by lift; notes reach 'reach' above the top line
+        minAbove: Math.max(k === 0 ? (ext && ext.topExtra ? 5 : 2.5) : 2.5 + (e.above[k] || 0), ru + 0.8 + (e.above[k] || 0), ru > this.aboveClear ? 2.5 + (k === 0 ? 0 : e.above[k] || 0) + this.liftOf(ru) + 0.4 : 0) * sp, minBelow: Math.max(2.5 + (verses[k] || 0) * 2.4 + (e.below[k] || 0), rd + 0.8 + (verses[k] || 0) * 2.4 + (e.below[k] || 0)) * sp, sa: s.sa, sb: s.sb };
     });
   }
   // Vertical stacking of the visible staves of one system (px, relative to the system top): {tops, end}; end = bottom of the last staff incl. its space below.
@@ -359,7 +359,7 @@ export class Engraver {
     const tops = new Array(hts.length).fill(0); let y = 0, prev = -1;
     for (let s = 0; s < hts.length; s++) {
       const h = hts[s]; if (!vis[s]) { tops[s] = y; continue; }
-      if (prev < 0) y += typeof h.sa === 'number' ? fit(h.sa, h.minAbove * 0.5) : h.above * 0.5;
+      if (prev < 0) y += typeof h.sa === 'number' ? fit(h.sa, h.minAbove * 0.5) : Math.max(h.above * 0.5 + (h.lift || 0), h.reach || 0);   // the top staff only needs half the usual space above, unless high notes (and the marks riding over them) need more
       else {
         const p = hts[prev], want = typeof h.sa === 'number' ? h.sa : typeof p.sb === 'number' ? p.sb : stgap;
         y += want == null ? p.below + h.above : fit(want, p.minBelow + h.minAbove);
