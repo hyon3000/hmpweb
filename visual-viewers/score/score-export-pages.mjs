@@ -9,7 +9,7 @@
 // Hidden objects are omitted (the normal view, never the "show hidden" ghost view). Page breaks (system `pb` flag) and line breaks are the
 // engraver's own (layoutBlock), the same ones the page view uses.
 import { BLOCK, pageOf } from './score-model.mjs?v=ea6c3712';
-import { Engraver, SvgCtx, resolveStatesX } from './score-engrave.mjs?v=a4e2b912';
+import { Engraver, SvgCtx, resolveStatesX } from './score-engrave.mjs?v=a68748e4';
 import { viewPlan, viewMeasures, clearViewCache } from './score-staves.mjs?v=587e1d00';
 import { PAPER, pageSizeMm } from './score-glyphs.mjs?v=1e485e34';
 import { PdfWriter, pdfNum, pdfTextString, latin1 } from '../rebuild/pdf/pdf-writer.mjs';

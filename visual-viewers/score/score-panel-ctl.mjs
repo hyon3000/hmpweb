@@ -1,12 +1,12 @@
 // Score editor UI for user control objects: the "Controls" palette (pitch bend, tempo, time signature, key signature, bar lines, voltas,
 // navigation marks), click-to-place tools with a ghost preview, drag to move, double-click to edit, and the hairpin / dynamics dialogs. MIT.
-import { openForm } from './score-dialogs.mjs?v=c037c399';
+import { openForm } from './score-dialogs.mjs?v=5a0a45b9';
 import { dialogKeys, shut } from './score-dialog-keys.mjs';
 import { QA_INFO } from './score-accidentals.mjs?v=d8381332';
 import { TEMPO_UNITS, fromQuarterBpm, makeTempo, makeTimeSig, parseTimeSig, makeKeyStd, makeKeyCustom, keyQ, makePitchBend, parseBendText, makeBarline, makeVolta, makeNav, USER_BARS, NAV, STEP_NAMES, describeCtl, isCtl,
   DYN_NAMES, DYN_EXTRA, dynTable, resolveLevel, stepDyn, hairpinLevels, checkMonotone, levelsLabel } from './score-controls.mjs?v=132fbd1f';
 import { DYN_VEL, TPQ, WHOLE } from './score-model.mjs?v=ea6c3712';
-import { previewSvg, svgUrl } from './score-preview.mjs?v=72be842f';
+import { previewSvg, svgUrl } from './score-preview.mjs?v=67abadb7';
 import { mountPlaybackButton } from './score-playback-ext.mjs?v=2519b7ae';
 
 const KEY_NAMES = ['C major / A minor', 'G major', 'D major', 'A major', 'E major', 'B major', 'F# major', 'C# major'];

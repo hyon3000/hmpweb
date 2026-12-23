@@ -5,10 +5,10 @@
 import { qaOf, accGlyph, accWidth, isMtEvent, isMicro } from './score-accidentals.mjs?v=d8381332';
 import { WHOLE, TPQ, STEPS, parsePitch, midiOf, diaOf, keyAlters, evTicks, measureLen, beatTicks, clefInfo, spellMidi } from './score-model.mjs?v=ea6c3712';
 import { GL, FLAG, cp, HEAD_W, headCode } from './score-glyphs.mjs?v=1e485e34';
-import { marksMixin, bindKeyHelpers, placeMarks } from './score-engrave-marks.mjs?v=2bb3d350';
+import { marksMixin, bindKeyHelpers, placeMarks } from './score-engrave-marks.mjs?v=12d32d09';
 import { keyMarkWidth } from './score-controls.mjs?v=132fbd1f';
 import { ctlMixin } from './score-engrave-ctl.mjs?v=67c32a7c';
-import { spansMixin } from './score-engrave-spans.mjs?v=c8087873';
+import { spansMixin } from './score-engrave-spans.mjs?v=c6e28dc6';
 import { pageMixin } from './score-engrave-page.mjs?v=2ab613c2';
 export { HEAD_W };
 

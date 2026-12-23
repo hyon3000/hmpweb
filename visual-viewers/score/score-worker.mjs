@@ -1,7 +1,7 @@
 // Score window worker: owns the canvas, reads measures from a file or memory, lays out and draws only the visible systems (scroll mode)
 // or whole pages (page mode, geometry from hdr.page). Only 64-measure blocks near the view are ever held, so memory stays flat for any size.
 import { BLOCK, pageOf } from './score-model.mjs?v=ea6c3712';
-import { Engraver, SvgCtx, resolveStatesX } from './score-engrave.mjs?v=a4e2b912';
+import { Engraver, SvgCtx, resolveStatesX } from './score-engrave.mjs?v=a68748e4';
 import { FileSource, MemSource, OverlaySource, writeOut } from './score-source.mjs?v=daae6a44';
 import { viewPlan, viewMeasures, cursorToView, selToView, hitsToReal, clearViewCache } from './score-staves.mjs?v=587e1d00';
 

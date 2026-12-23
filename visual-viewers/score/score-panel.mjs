@@ -4,24 +4,24 @@ import { BLOCK, CLEFS, normalizeScore, resolveStates, emptyScore, midiOf, parseP
 import { migrateTempo } from './score-tempo.mjs?v=507b4aff';
 import { mountKeys } from './score-panel-keys.mjs?v=079786fe';
 import { QA_INFO } from './score-accidentals.mjs?v=d8381332';
-import { ScoreEditor } from './score-editor.mjs?v=c6159020';
+import { ScoreEditor } from './score-editor.mjs?v=dd6de961';
 import { ScoreStore } from './score-store.mjs?v=5e294033';
 import { dialogKeys, shut } from './score-dialog-keys.mjs';
-import { openForm, renderInspector, SCORE_FIELDS, PAGE_FIELDS, STAFF_FIELDS, MEASURE_FIELDS, ART_GROUPS, ART_NAMES, GM, CLEF_IDS, clefName, setPath, getPath } from './score-dialogs.mjs?v=c037c399';
+import { openForm, renderInspector, SCORE_FIELDS, PAGE_FIELDS, STAFF_FIELDS, MEASURE_FIELDS, ART_GROUPS, ART_NAMES, GM, CLEF_IDS, clefName, setPath, getPath } from './score-dialogs.mjs?v=5a0a45b9';
 import { mountPiano } from './score-piano.mjs?v=dddff8bc';
 import * as MIDI from './score-midi.mjs?v=f970a4e6';
 import { createPlayback } from './score-play.mjs?v=99ac30b4';
-import { startViewHost, MSG_INPAGE } from './score-view-host.mjs?v=228365b0';
+import { startViewHost, MSG_INPAGE } from './score-view-host.mjs?v=f15c6928';
 import { mountStaffTools } from './score-staves-ui.mjs?v=3f759a93';
-import { mountAccPalette } from './score-panel-acc.mjs?v=916f2e6c';
-import { DUR_ICON, durBox } from './score-acc-icons.mjs?v=f6fa52b1';
-import { mountControlsUi } from './score-panel-ctl.mjs?v=a67edcee';
+import { mountAccPalette } from './score-panel-acc.mjs?v=3be9be4e';
+import { DUR_ICON, durBox } from './score-acc-icons.mjs?v=9869a5d8';
+import { mountControlsUi } from './score-panel-ctl.mjs?v=c71f464a';
 import { mountChordStrip } from './score-panel-chords.mjs?v=d802a759';
-import { mountEditTools } from './score-panel-tools.mjs?v=3bc290a4';
-import { mountObjectsUi } from './score-objects-ui.mjs?v=93f5ff88';
+import { mountEditTools } from './score-panel-tools.mjs?v=fe93a1b9';
+import { mountObjectsUi } from './score-objects-ui.mjs?v=ce345eea';
 import { scoreToXml } from './score-xml.mjs?v=61aac6c8';
 import { gracePalette, graceKey } from './score-panel-grace.mjs?v=994eb582';
-import { ornKey, ORN_GROUPS, ORN_LINES } from './score-panel-orn.mjs?v=94aafad0';
+import { ornKey, ORN_GROUPS, ORN_LINES } from './score-panel-orn.mjs?v=2ffcce7c';
 import { CONVERT_EXT, convertToHmpscore } from './score-convert.mjs?v=a24d7cf8';
 
 const FONT_URL = new URL('../../assets/fonts/Bravura.woff2', import.meta.url).href;
@@ -239,7 +239,7 @@ export function mountPanel(dlg) {
   }
   async function doExport(kind) {
     if (!ed) { say('Open or create a score first.'); return; }
-    if (kind === 'doc') { try { await busy; settle(); await pushChanges(); const m = await import('./score-panel-export.mjs?v=7634aead'); m.openExportDialog({ host: dlg, doc: { hdr: ed.hdr, staves: ed.staves, count, read: readRange, title }, say, prepare: async () => { await busy; settle(); await pushChanges(); } }); } catch (e) { console.warn('[score] export dialog', e); say('The export window could not open. Try again.'); } return; }
+    if (kind === 'doc') { try { await busy; settle(); await pushChanges(); const m = await import('./score-panel-export.mjs?v=afed2aed'); m.openExportDialog({ host: dlg, doc: { hdr: ed.hdr, staves: ed.staves, count, read: readRange, title }, say, prepare: async () => { await busy; settle(); await pushChanges(); } }); } catch (e) { console.warn('[score] export dialog', e); say('The export window could not open. Try again.'); } return; }
     try {
       await busy; settle(); await pushChanges(); const name = safeName(), a = count > MAX_EXPORT ? ed.cur.m : 0, b = Math.min(count, a + MAX_EXPORT), part = count > MAX_EXPORT;
       if (kind === 'mid') { download(await midiBlob(a, b), name + '.mid'); say(part ? 'The score is very long, so the MIDI file holds ' + (b - a) + ' measures from measure ' + (a + 1) + '.' : 'Saved the MIDI file.'); }
@@ -727,7 +727,7 @@ export function mountPanel(dlg) {
   async function openStandFromPanel() {
     if (standApi) return;
     try {
-      const { openStand } = await import('./score-stand.mjs?v=a9d719cb');
+      const { openStand } = await import('./score-stand.mjs?v=9503289f');
       const items = []; if (ed) { await pushChanges(); items.push({ name: title + '.hmpscore', file: srcFile || null, size: srcFile ? srcFile.size : 0, overlay: ed.store.describe(new Set()) }); }
       standApi = await openStand({ items, onClose: () => { standApi = null; if (host?.mode === 'page') { host.claim(); void api.onOpen(); } } });
     } catch (e) { console.warn('[score] stand', e); say('The music stand could not be opened. Try again.'); }

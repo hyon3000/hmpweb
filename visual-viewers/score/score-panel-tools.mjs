@@ -1,7 +1,7 @@
 // "Edit tools" tab of the score editor: friendly buttons for the one-step edit tools (score-edit-tools.mjs) and the Measure properties dialog. MIT.
 import * as T from './score-edit-tools.mjs?v=f0de28be';
 import * as P from './score-measure-props.mjs?v=e945bacb';
-import { openForm } from './score-dialogs.mjs?v=c037c399';
+import { openForm } from './score-dialogs.mjs?v=5a0a45b9';
 
 const WHY = {
   huge: 'This score is too big to fix all at once. Select the bars you want to fix (up to 4000) and try again.', notloaded: 'Part of that range is still loading. Please try again in a moment.', manualbars: 'This score draws its bar lines as separate objects, so there is nothing to fix.',
