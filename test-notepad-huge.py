@@ -9,7 +9,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.common.action_chains import ActionChains
 MB = int(sys.argv[1]) if len(sys.argv) > 1 else 60; OUT = sys.argv[2] if len(sys.argv) > 2 else None
-ROOT = os.path.dirname(os.path.abspath(__file__)); PORT = int(os.environ.get('PORT', 18929))
+ROOT = os.path.dirname(os.path.abspath(__file__)); PORT = int(os.environ.get('PORT') or 0) or (lambda s: (s.bind(('127.0.0.1', 0)), s.getsockname()[1], s.close())[1])(__import__('socket').socket())   # a free port unless PORT is set
 tmp = tempfile.mkdtemp(prefix='nph'); path = os.path.join(tmp, 'big.txt'); N = MB * 1024 * 1024 // 40
 with open(path, 'w') as f:
     for i in range(1, N + 1): f.write('line %09d filler filler filler%s\n' % (i, ' NEEDLE' if i == N - 7 else ''))

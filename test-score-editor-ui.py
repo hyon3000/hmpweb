@@ -8,7 +8,7 @@ from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.common.action_chains import ActionChains
 out = sys.argv[1] if len(sys.argv) > 1 and not sys.argv[1].startswith('--') else '/tmp/score-ui-shots'; os.makedirs(out, exist_ok=True)
 shots_only = '--shots-only' in sys.argv
-ROOT = os.path.dirname(os.path.abspath(__file__)); PORT = 18872
+ROOT = os.path.dirname(os.path.abspath(__file__)); PORT = int(os.environ.get('PORT') or 0) or (lambda s: (s.bind(('127.0.0.1', 0)), s.getsockname()[1], s.close())[1])(__import__('socket').socket())   # a free port unless PORT is set: parallel runs never share a server
 js = open(os.path.join(ROOT, 'hmp-score-edit.js')).read(); css = re.search(r'css\.textContent = `(.*?)`;', js, re.S).group(1)
 link = '<link rel=stylesheet href="../../../hmp-editor-ui.css"><script src="../../../hmp-editor-shortcuts.js"></script>'
 page = os.path.join(ROOT, 'visual-viewers/score/tests/_ui-harness.html')

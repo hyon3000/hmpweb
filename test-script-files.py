@@ -5,7 +5,7 @@ import sys, os, time, tempfile, subprocess, shutil
 from selenium import webdriver
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
-ROOT = os.path.dirname(os.path.abspath(__file__)); PORT = 18941
+ROOT = os.path.dirname(os.path.abspath(__file__)); PORT = int(os.environ.get('PORT') or 0) or (lambda s: (s.bind(('127.0.0.1', 0)), s.getsockname()[1], s.close())[1])(__import__('socket').socket())   # a free port unless PORT is set: parallel runs never share a server
 SH = '#!/bin/sh\n# demo\nset -e\nfor f in *.txt; do\n  echo "$f"\ndone\n'
 BASH = '#!/usr/bin/env bash\n# demo\nname="world"\nif [ -n "$name" ]; then echo "hello $name"; fi\n'
 S = {  # file name -> (content, expected language for the code viewer or None when plain text is fine)

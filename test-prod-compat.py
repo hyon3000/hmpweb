@@ -5,7 +5,7 @@ import os, sys, time, shutil, tempfile, threading, http.server, functools
 from selenium import webdriver
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
-ROOT = os.path.dirname(os.path.abspath(__file__)); PORT = 18919
+ROOT = os.path.dirname(os.path.abspath(__file__)); PORT = int(os.environ.get('PORT') or 0) or (lambda s: (s.bind(('127.0.0.1', 0)), s.getsockname()[1], s.close())[1])(__import__('socket').socket())   # a free port unless PORT is set: parallel runs never share a server
 class H(http.server.SimpleHTTPRequestHandler):
     def translate_path(self, p):
         if p.split('?')[0] == '/prod-copy.html': return os.path.join(ROOT, 'index.html')
