@@ -94,7 +94,7 @@ async function mountCad(file,container){
  const input=format==='dwg'&&!directDwg?await convertDwg(file):{file};cacheName=input.cacheName;
  if(!container.isConnected)throw Error('Viewer closed.');
  const lib=await libPromise;
- worker=new Worker(new URL(directDwg?'dwg-direct-worker.mjs?v=47db0380':'paged-cad-worker.js?v=f2525b1b',assets),{type:'module'});
+ worker=new Worker(new URL(directDwg?'dwg-direct-worker.mjs?v=47db0380':'paged-cad-worker.js?v=8d03a04a',assets),{type:'module'});
  const initial=new Promise((resolve,reject)=>{resolveReady=resolve;rejectReady=reject;});
  worker.onmessage=({data:m})=>{
   if(m.type==='closed'){worker.terminate();return;}

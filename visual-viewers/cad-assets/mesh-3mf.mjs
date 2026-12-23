@@ -405,7 +405,10 @@ export async function inspectThreeMf(file){
  let zip;try{zip=await openZip(file);}catch{return {ok:false,entries:[]};}
  const entries=[...zip.entries.values()].map(e=>({name:e.name,size:e.size})).sort((a,b)=>a.name.localeCompare(b.name));
  const thumb=entries.find(e=>/^Metadata\/plate_\d+\.png$/i.test(e.name))||entries.find(e=>/thumbnail.*\.png$/i.test(e.name))||null;
- const gcode=entries.find(e=>/^Metadata\/plate_\d+\.gcode$/i.test(e.name))||null;
- return {ok:true,entries,thumb:thumb&&thumb.size<=8<<20?thumb.name:null,gcode:gcode?gcode.name:null,zip};
+ // Sliced plates (Bambu / Orca / Prusa style): Metadata/plate_N.gcode, in plate order (plate_2 before plate_10). thumbs maps plate number -> preview PNG.
+ const num=n=>Number(/plate_(\d+)\.gcode$/i.exec(n)[1]);
+ const gcodes=entries.filter(e=>/^Metadata\/plate_\d+\.gcode$/i.test(e.name)).sort((a,b)=>num(a.name)-num(b.name)).map(e=>({name:e.name,size:e.size,plate:num(e.name)}));
+ const gcode=gcodes[0]||null;
+ return {ok:true,entries,thumb:thumb&&thumb.size<=8<<20?thumb.name:null,gcode:gcode?gcode.name:null,gcodes,zip};
 }
 export {friendly,DAMAGED,NO_MODEL,BAD_MODEL,streamZipEntry};

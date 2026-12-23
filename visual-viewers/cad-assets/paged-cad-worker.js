@@ -1,8 +1,8 @@
-import {parseMesh,parsePly,gcodeSource,parseGcode,parseGcodeBytes} from './extra-geometry.mjs?v=95001916';
+import {parseMesh,parsePly,gcodeSource,parseGcode,parseGcodeBytes,gcodeHasE} from './extra-geometry.mjs?v=3650a76c';
 import {displayPrimitives} from './dxf-standard-geometry.mjs?v=3b5e30ab';
 import {openMeshDxf,UnsupportedMesh} from './mesh-dxf-index.mjs?v=70d17a1e';
 import {selectVisible3,selectVisibleFrame} from './cad-visibility.mjs?v=32f7618d';
-import {readThreeMf} from './mesh-3mf.mjs?v=d1856152';
+import {readThreeMf} from './mesh-3mf.mjs?v=9eaa4bb2';
 
 import {inspectDxf,entityBatches} from './stream-dxf.js?v=70de21ff';
 import {parseDxf,SpatialIndex} from './cadview/cadview.js';
@@ -19,25 +19,37 @@ async function store(data,b){
  pages.push({b,name,blob});total+=data.length;
 }
 async function extra(file,format){mode=3;let a=[],b=empty();async function flush(){if(!dir&&pages.length>=128)throw Error("OPFS required for larger geometry");await store(a,b);a=[];b=empty();}async function emit(p){for(const x of p){extend(b,x);extend(bounds,x);}a.push({p});if(a.length>=CHUNK)await flush();}unsupported+=await (format==="ply"?parsePly(file,dir,emit,()=>closed):parseMesh(file,format,dir,emit,()=>closed));await flush();}
-let truncated=false,gAnnounced=false,gh=null,gOff=0,gRd=null;const GCODE_PAGE=16384;
+let truncated=false,gAnnounced=false,gh=null,gOff=0,gRd=null;const GCODE_PAGE=16384,GST=7; // GST doubles per stored G-code segment: ax ay az bx by bz kind (1 = extruding / cutting, 0 = travel)
+// G-code display state (set by the viewer): travel moves are hidden by default, 'layer' hides everything above a height, colour runs bottom -> top over the working moves.
+let gFinal=()=>({}),gTravel=false,gZmax=Infinity,gZlo=Infinity,gZhi=-Infinity;
+const GPAL=Array.from({length:64},(_,i)=>{const t=i/63,h=t*240/60,f=h-Math.floor(h),q=255*(1-f),u=255*f,k=[[0,u,255],[q,255,255],[0,255,u],[u,255,0],[255,q,0]][Math.min(4,Math.floor(h))];return [Math.round(k[0]),Math.round(k[1]),Math.round(k[2])];});
+const GTRAVEL=[130,110,120];
 // G-code (printer, CNC, laser, gz, UFP): streamed moves, read straight from the bytes. Segments are stored as pages of 6 doubles each in one OPFS file
 // (sync access handle; memory pages without OPFS) and the first pages are shown while the rest of the file is still being read. Past the budget the rest is not drawn (noted in the viewer).
-async function gcodeFile(file,wrap){mode=3;const src=await gcodeSource(file,wrap);
+async function gcodeFile(file,wrap,entry){mode=3;const src=await gcodeSource(file,wrap,entry);
  if(dir){try{gh=await (await dir.getFileHandle('g.bin',{create:true})).createSyncAccessHandle();gh.truncate(0);gOff=0;}catch{gh=null;}}
- const budget=gh?4000000:128*CHUNK,buf=new Float64Array(GCODE_PAGE*6),T0=performance.now();let n=0,segs=0,b=empty(),lastPub=0,gap=500;
- const msg=(indexing)=>({mode,bounds:bounds.slice(),total,unsupported:0,partial:false,disk:!!gh,doc:null,truncated:truncated||segs>=budget,indexing});
+ const budget=gh?4000000:128*CHUNK,buf=new Float64Array(GCODE_PAGE*GST),T0=performance.now();let n=0,segs=0,b=empty(),lastPub=0,gap=500;
+ // Framing ignores travel and strays: the extruding moves' x/y (0.25%..99.75% of a bounded uniform sample, so purge lines and parking moves fall outside) and their z range.
+ const CAP=65536,sx=new Float32Array(CAP),sy=new Float32Array(CAP),layerZ=new Set();let ns=0,stride=1,cnt=0,ezlo=Infinity,ezhi=-Infinity,manyLayers=false;
+ const trim=(a,k)=>{const v=a.slice(0,ns).sort();return [v[Math.floor((ns-1)*.0025)],v[Math.ceil((ns-1)*.9975)]];};
+ const fitBounds=()=>{if(!ns)return bounds.slice();const [x0,x1]=trim(sx),[y0,y1]=trim(sy),mx=(x1-x0)*.04,my=(y1-y0)*.04;return [x0-mx,y0-my,ezlo,x1+mx,y1+my,ezhi];};
+ const gLayers=()=>manyLayers?[]:[...layerZ].sort((a,b)=>a-b);gFinal=()=>({bounds:fitBounds(),layers:gLayers()});
+ const msg=(indexing)=>({mode,bounds:fitBounds(),layers:gLayers(),total,unsupported:0,partial:false,disk:!!gh,doc:null,truncated:truncated||segs>=budget,indexing});
  const publish=(final)=>{if(!total||closed)return;const now=performance.now();if(!final&&(now-T0<600||now-lastPub<gap))return;lastPub=now;if(gap<4000)gap*=2;
   if(!gAnnounced){gAnnounced=true;postMessage({type:'ready',...msg(!final)});}else postMessage({type:'indexed',...msg(!final)});};
- const flush=()=>{if(!n)return;let rec;if(gh){gh.write(new Uint8Array(buf.buffer,0,n*48),{at:gOff});rec={b,g:gOff,n};gOff+=n*48;}else rec={b,gm:buf.slice(0,n*6),n};
+ const flush=()=>{if(!n)return;let rec;if(gh){gh.write(new Uint8Array(buf.buffer,0,n*GST*8),{at:gOff});rec={b,g:gOff,n};gOff+=n*GST*8;}else rec={b,gm:buf.slice(0,n*GST),n};
   pages.push(rec);total+=n;for(let i=0;i<3;i++){if(b[i]<bounds[i])bounds[i]=b[i];if(b[i+3]>bounds[i+3])bounds[i+3]=b[i+3];}n=0;b=empty();publish(false);};
- const emit6=(ax,ay,az,bx,by,bz)=>{if(segs>=budget){truncated=true;return;}segs++;const o=n*6;buf[o]=ax;buf[o+1]=ay;buf[o+2]=az;buf[o+3]=bx;buf[o+4]=by;buf[o+5]=bz;
+ const emit6=(ax,ay,az,bx,by,bz,kd=1)=>{if(segs>=budget){truncated=true;return;}segs++;const o=n*GST;buf[o]=ax;buf[o+1]=ay;buf[o+2]=az;buf[o+3]=bx;buf[o+4]=by;buf[o+5]=bz;buf[o+6]=kd;
+  if(kd){if(az<ezlo)ezlo=az;if(bz<ezlo)ezlo=bz;if(az>ezhi)ezhi=az;if(bz>ezhi)ezhi=bz;gZlo=ezlo;gZhi=ezhi;
+   if(az===bz&&!manyLayers){layerZ.add(Math.round(az*1000)/1000);if(layerZ.size>4000){manyLayers=true;layerZ.clear();}}
+   if(cnt++%stride===0){if(ns===CAP){for(let i=0;i<CAP;i+=2){sx[i>>1]=sx[i];sy[i>>1]=sy[i];}ns=CAP>>1;stride*=2;}sx[ns]=(ax+bx)/2;sy[ns]=(ay+by)/2;ns++;}}
   if(ax<b[0])b[0]=ax;if(ax>b[3])b[3]=ax;if(ay<b[1])b[1]=ay;if(ay>b[4])b[4]=ay;if(az<b[2])b[2]=az;if(az>b[5])b[5]=az;
   if(bx<b[0])b[0]=bx;if(bx>b[3])b[3]=bx;if(by<b[1])b[1]=by;if(by>b[4])b[4]=by;if(bz<b[2])b[2]=bz;if(bz>b[5])b[5]=bz;
   if(++n===GCODE_PAGE)flush();};
  const stop=()=>closed||segs>=budget;
- if((src.enc||'utf-8')==='utf-8')await parseGcodeBytes(src,emit6,stop);else await parseGcode(src,async([x,y])=>emit6(x[0],x[1],x[2],y[0],y[1],y[2]),stop);
+ if((src.enc||'utf-8')==='utf-8')await parseGcodeBytes(src,emit6,stop,{printer:await gcodeHasE(src)});else await parseGcode(src,async([x,y])=>emit6(x[0],x[1],x[2],y[0],y[1],y[2]),stop);
  if(segs>=budget)truncated=true;flush();}
-function gRead(p){const f=p.gm||(gRd??=new Float64Array(GCODE_PAGE*6));if(!p.gm)gh.read(f.subarray(0,p.n*6),{at:p.g});const out=new Array(p.n);for(let i=0;i<p.n;i++){const o=i*6;out[i]={p:[[f[o],f[o+1],f[o+2]],[f[o+3],f[o+4],f[o+5]]]};}return out;}
+function gRead(p){const f=p.gm||(gRd??=new Float64Array(GCODE_PAGE*GST));if(!p.gm)gh.read(f.subarray(0,p.n*GST),{at:p.g});const out=new Array(p.n);for(let i=0;i<p.n;i++){const o=i*GST;out[i]={p:[[f[o],f[o+1],f[o+2]],[f[o+3],f[o+4],f[o+5]]]};}return out;}
 async function read(p){if(p.g!==undefined||p.gm)return gRead(p);if(p.M)return threeStore.read(p);return JSON.parse(await (p.blob||await (await dir.getFileHandle(p.name)).getFile()).text());}
 // Each open model holds a Web Lock named after its scratch folder until this worker dies; folders without a lock (tab closed or page left mid-load) are swept so abandoned scratch data never piles up.
 async function sweepStale(){try{if(!navigator.locks?.query)return;const held=new Set(((await navigator.locks.query()).held||[]).map(l=>l.name));const stale=[];for await(const k of root.keys())if(k.startsWith('hmp-cad-')&&k!==self.diskName&&!held.has(k))stale.push(k);for(const k of stale)await root.removeEntry(k,{recursive:true}).catch(()=>{});}catch{}}
@@ -125,8 +137,12 @@ function rawScan(pg,v,visit){
    for(let k=0;k<3;k++){const x=f[o+3*k],y=f[o+3*k+1],z=f[o+3*k+2];put(RP[k],RS[k],x*M[0]+y*M[3]+z*M[6]+M[9],x*M[1]+y*M[4]+z*M[7]+M[10],x*M[2]+y*M[5]+z*M[8]+M[11]);}
    const cc=f[o+9];if(cc){RC[0]=(cc-1)>>16&255;RC[1]=(cc-1)>>8&255;RC[2]=(cc-1)&255;RP.c=RC;}else if(pc)RP.c=pc;else RP.c=undefined;
    visit(RP,RS);}
- }else{const f=pg.gm||(gRd??=new Float64Array(GCODE_PAGE*6));if(!pg.gm)gh.read(f.subarray(0,pg.n*6),{at:pg.g});
-  for(let i=0;i<pg.n;i++){const o=i*6;put(GP[0],GS[0],f[o],f[o+1],f[o+2]);put(GP[1],GS[1],f[o+3],f[o+4],f[o+5]);visit(GP,GS);}}
+ }else{const f=pg.gm||(gRd??=new Float64Array(GCODE_PAGE*GST));if(!pg.gm)gh.read(f.subarray(0,pg.n*GST),{at:pg.g});
+  const span=gZhi-gZlo;
+  for(let i=0;i<pg.n;i++){const o=i*GST,work=f[o+6]!==0;
+   if(!work&&!gTravel)continue;if(f[o+2]>gZmax&&f[o+5]>gZmax)continue;
+   if(!work)GP.c=GTRAVEL;else GP.c=GPAL[span>0?Math.max(0,Math.min(63,Math.round((Math.max(f[o+2],f[o+5])-gZlo)/span*63))):0];
+   put(GP[0],GS[0],f[o],f[o+1],f[o+2]);put(GP[1],GS[1],f[o+3],f[o+4],f[o+5]);visit(GP,GS);}}
 }
 async function drain(){if(running)return;running=true;try{while(pending&&!closed){const q=pending;pending=null;await query(q);}}catch(e){postMessage({type:'error',error:e.message});}finally{running=false;}}
 async function open3mf(file){
@@ -145,6 +161,7 @@ async function open3mf(file){
 self.onmessage=async({data:m})=>{try{
  if(m.type==='close'){await cleanup();postMessage({type:'closed'});return;}
  if(m.type==='parts'){hiddenParts=new Set(m.hidden||[]);return;}
+ if(m.type==='gview'){gTravel=!!m.travel;gZmax=m.zmax==null?Infinity:m.zmax+1e-6;return;}
  if(m.type==='open'){
  inputFormat=m.format;
  if(m.format==='dxf'&&!m.solidGeometry&&m.file.size>32*1024*1024){
@@ -152,6 +169,6 @@ self.onmessage=async({data:m})=>{try{
    if(closed){await mesh.scratch.close();mesh=null;return;}mode=3;total=mesh.index.total;bounds=mesh.index.bounds;postMessage({type:'ready',mode,bounds,total,unsupported:mesh.paper||0,partial:!!mesh.paper,disk:true,doc:null});return;
   }catch(e){if(!(e instanceof UnsupportedMesh))throw e;}
  }
- await disk();if(m.format==='3mf'){await open3mf(m.file);return;}if(m.format==='stl')await stl(m.file);else if(m.format==='gcode')await gcodeFile(m.file,m.wrap);else if(['obj','off','ply'].includes(m.format))await extra(m.file,m.format);else await dxf(m.file,m.force3,m.solidGeometry,m.solidInfo);if(!total&&m.format!=='gcode')throw Error(inputFormat==='dxf'?'No drawable geometry was found in this DXF file. Text, hatches, dimensions and ACIS solids are not drawn by this viewer.':'No drawable geometry was found in this file.');postMessage({type:gAnnounced?'indexed':'ready',mode,bounds,total,unsupported,partial:unsupported>0||!!m.solidInfo?.solidCount,disk:!!dir,doc:mode===2?doc:null,truncated,...(m.format==='gcode'?{indexing:false}:{})});}
+ await disk();if(m.format==='3mf'){await open3mf(m.file);return;}if(m.format==='stl')await stl(m.file);else if(m.format==='gcode')await gcodeFile(m.file,m.wrap,m.entry);else if(['obj','off','ply'].includes(m.format))await extra(m.file,m.format);else await dxf(m.file,m.force3,m.solidGeometry,m.solidInfo);if(!total&&m.format!=='gcode')throw Error(inputFormat==='dxf'?'No drawable geometry was found in this DXF file. Text, hatches, dimensions and ACIS solids are not drawn by this viewer.':'No drawable geometry was found in this file.');postMessage({type:gAnnounced?'indexed':'ready',mode,bounds,total,unsupported,partial:unsupported>0||!!m.solidInfo?.solidCount,disk:!!dir,doc:mode===2?doc:null,truncated,...(m.format==='gcode'?{indexing:false,...gFinal()}:{})});}
  if(m.type==='view'){pending=m;void drain();}
  }catch(e){postMessage({type:'error',error:e.message||String(e)});}};

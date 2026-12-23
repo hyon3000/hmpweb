@@ -32,7 +32,7 @@ function packFrame(fr,v,minPx,pk){
     light=.35+.55*Math.abs((0+n0*F0+n1*F1+n2*F2)/(Math.hypot(n0,n1,n2)||1)),cc=col[i*4+3]?[col[i*4],col[i*4+1],col[i*4+2]]:[118,185,238],cr=Math.round(cc[0]*light),cg=Math.round(cc[1]*light),cb=Math.round(cc[2]*light);
    for(let j=0;j<3;j++)ti=write(triangles,ti,b+j*3,cr,cg,cb);
    for(let j=0;j<3;j++){li=write(lines,li,b+j*3,EDGE[0],EDGE[1],EDGE[2]);li=write(lines,li,b+((j+1)%3)*3,EDGE[0],EDGE[1],EDGE[2]);}
-  }else{for(let j=0;j<2;j++)li=write(lines,li,b+j*3,LINE[0],LINE[1],LINE[2]);}}
+  }else{const lc=col[i*4+3]?[col[i*4],col[i*4+1],col[i*4+2]]:LINE;for(let j=0;j<2;j++)li=write(lines,li,b+j*3,lc[0],lc[1],lc[2]);}} // a segment with its own colour (G-code layers) keeps it
  return {triangles,lines};
 }
 function software(width,height,w,h,triangles,lines){

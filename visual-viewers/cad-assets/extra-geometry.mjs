@@ -31,7 +31,8 @@ export async function gcodeEncoding(file) {
     return even + odd > b.length * .1 ? (odd > even ? 'utf-16le' : 'utf-16be') : 'utf-8';
 }
 // UFP (UltiMaker package) and other ZIP files: the largest G-code entry (e.g. /3D/model.gcode), read through its central directory only.
-async function zipGcodeEntry(file) {
+// want = exact entry name to use (a 3MF 'Metadata/plate_2.gcode'); without it the largest G-code entry is taken.
+async function zipGcodeEntry(file, want) {
     const tailN = Math.min(file.size, 65557), tail = new DataView(await file.slice(file.size - tailN).arrayBuffer());
     let e = -1;
     for (let i = tailN - 22; i >= 0; i--) if (tail.getUint32(i, true) === 0x06054b50) { e = i; break; }
@@ -43,7 +44,7 @@ async function zipGcodeEntry(file) {
     for (let i = 0, k = 0; k < count && i + 46 <= len && cd.getUint32(i, true) === 0x02014b50; k++) {
         const nl = cd.getUint16(i + 28, true), name = new TextDecoder().decode(new Uint8Array(cd.buffer, i + 46, nl)).replace(/^\/+/, '');
         const ent = { name, method: cd.getUint16(i + 10, true), csz: cd.getUint32(i + 20, true), usz: cd.getUint32(i + 24, true), lh: cd.getUint32(i + 42, true) };
-        if (/\.(gcode|gco|gc|g|nc|ngc|tap)$/i.test(name) && (!best || ent.usz > best.usz)) best = ent;
+        if (want ? name === want : /\.(gcode|gco|gc|g|nc|ngc|tap)$/i.test(name) && (!best || ent.usz > best.usz)) best = ent;
         i += 46 + nl + cd.getUint16(i + 30, true) + cd.getUint16(i + 32, true);
     }
     if (!best) throw Error('No G-code inside this package');
@@ -54,12 +55,12 @@ async function zipGcodeEntry(file) {
     return { stream, enc: 'utf-8', size: best.usz, name: best.name };
 }
 // Opens a G-code source: plain text (any encoding), gzip (.gcode.gz) or a ZIP package (UFP). Returns {stream(), enc, size, name}.
-export async function gcodeSource(file, wrap) {
+export async function gcodeSource(file, wrap, entry) {
     if (wrap === 'gzip') {
         const t = new Uint8Array(await file.slice(file.size - 4).arrayBuffer());
         return { stream: () => file.stream().pipeThrough(new DecompressionStream('gzip')), enc: 'utf-8', size: (t[0] | t[1] << 8 | t[2] << 16 | t[3] << 24) >>> 0, name: file.name };
     }
-    if (wrap === 'zip') return zipGcodeEntry(file);
+    if (wrap === 'zip') return zipGcodeEntry(file, entry);
     return { stream: () => file.stream(), enc: await gcodeEncoding(file), size: file.size, name: file.name };
 }
 // Physical lines split at CR, LF or CRLF; a line longer than GC_PIECE is cut at a space (end:false = same logical line continues).
@@ -187,17 +188,33 @@ export async function parseGcode(src, emit, stop = () => false) {
 // of each chunk directly (no per-line string, no regular expressions, numbers parsed from bytes). emit6(ax,ay,az,bx,by,bz) is synchronous.
 // Parser state lives across chunks, so there is no carry buffer and no line-length limit.
 const GCB_P10 = Array.from({ length: 23 }, (_, i) => 10 ** i);
-export async function parseGcodeBytes(src, emit6, stop = () => false) {
+// Does this look like 3D-printer G-code (G0-G3 moves carrying an E word)? Looks at the first 512 KB only; lets the reader tell travel from extrusion even before the first E move.
+export async function gcodeHasE(src) {
+    const r = src.stream().getReader(); let seen = 0, tail = '';
+    try {
+        for (; seen < 524288;) {
+            const { value, done } = await r.read(); if (done) break; seen += value.length;
+            const t = tail + new TextDecoder('latin1').decode(value); tail = t.slice(-200);
+            if (/^[ \t]*G0?[0-3][ \t][^;\r\n]*[ \t]E-?[\d.]/m.test(t)) return true;
+        }
+    } finally { await r.cancel().catch(() => {}); }
+    return false;
+}
+export async function parseGcodeBytes(src, emit6, stop = () => false, opts = {}) {
     let p = [0, 0, 0], abs = true, arcAbs = false, unit = 1, motion = -1, pl = [0, 1, 2], cz = 0, cr = 0;
-    let B = {}, nB = 0, home = false, setPos = false, pm = false, skip = false, ident = false, first = true, inParen = false, semi = false, prevL = false;
-    const seg = (a, b) => { if (a[0] === b[0] && a[1] === b[1] && a[2] === b[2]) return; emit6(a[0], a[1], a[2], b[0], b[1], b[2]); };
+    let relE = false, eAbs = 0, seenE = !!opts.printer, B = {}, nB = 0, home = false, setPos = false, pm = false, skip = false, ident = false, first = true, inParen = false, semi = false, prevL = false;
+    // kind: 1 = the tool works (extrusion; any G1/arc in a file with no E words, e.g. CNC), 0 = travel / rapid move.
+    let kind = 1;
+    const seg = (a, b) => { if (a[0] === b[0] && a[1] === b[1] && a[2] === b[2]) return; emit6(a[0], a[1], a[2], b[0], b[1], b[2], kind); };
     const val = (i, v) => abs ? v * unit : p[i] + v * unit;
     function commit() {
         const b = B; B = {}; nB = 0;
         if (home) { home = false; let any = false; for (let i = 0; i < 3; i++) if (b[GC_AX[i]] !== undefined) { p[i] = 0; any = true; } if (!any) p = [0, 0, 0]; return; }
-        if (setPos) { setPos = false; for (let i = 0; i < 3; i++) if (b[GC_AX[i]] !== undefined) p[i] = b[GC_AX[i]] * unit; return; }
+        if (setPos) { setPos = false; for (let i = 0; i < 3; i++) if (b[GC_AX[i]] !== undefined) p[i] = b[GC_AX[i]] * unit; if (b.E !== undefined) eAbs = b.E; return; }
         const q = p.slice(); let any = false;
         for (let i = 0; i < 3; i++) if (b[GC_AX[i]] !== undefined) { q[i] = val(i, b[GC_AX[i]]); any = true; }
+        if (b.E !== undefined) { seenE = true; const d = relE ? b.E : b.E - eAbs; if (!relE) eAbs = b.E; kind = d > 1e-9 ? 1 : 0; } else kind = seenE ? 0 : 1;
+        if (motion === 0) kind = 0;
         if (motion === 0 || motion === 1) { if (any) { seg(p, q); p = q; } return; }
         if (motion === 2 || motion === 3) {
             if (!any && b.I === undefined && b.J === undefined && b.K === undefined && b.R === undefined) return;
@@ -228,6 +245,7 @@ export async function parseGcodeBytes(src, emit6, stop = () => false) {
             if (b.Z !== undefined) cz = val(2, b.Z);
             if (b.R !== undefined) cr = b.R * unit;
             if (!any) return;
+            kind = 1;
             const top = [q[0], q[1], cr], bot = [q[0], q[1], cz];
             seg(p, top); if (cz !== cr) seg(top, bot);
             p = top;
@@ -248,8 +266,9 @@ export async function parseGcodeBytes(src, emit6, stop = () => false) {
             else if (g === 901) arcAbs = true; else if (g === 911) arcAbs = false;
             else if (g === 920) setPos = true;
         } else if (c === 77 || c === 84) {
+            if (c === 77 && !pm) { if (v === 83) relE = true; else if (v === 82) relE = false; }
             pm = true;
-        } else if (!pm && (c === 88 || c === 89 || c === 90 || c === 73 || c === 74 || c === 75 || c === 82)) {
+        } else if (!pm && (c === 88 || c === 89 || c === 90 || c === 73 || c === 74 || c === 75 || c === 82 || c === 69)) {
             const k = String.fromCharCode(c);
             if (B[k] !== undefined) commit();
             B[k] = v; nB++;

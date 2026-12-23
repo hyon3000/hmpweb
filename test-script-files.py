@@ -101,7 +101,8 @@ try:
     allext = [(e, l) for l, es in LANGS.items() for e in es]
     res = d.execute_async_script('''const done=arguments[arguments.length-1],list=arguments[0];(async()=>{const out=[];const acc=document.getElementById('midi').accept.toLowerCase().split(',');const L=await import('./visual-viewers/code/languages.mjs?v=226');
       for(const [e,l] of list){const f=new File(['x\\n'],'a.'+e);const r=await hmpRoute(f);out.push([e,l,r.kind,r.ext,acc.includes('.'+e),L.languageFor('a.'+e)]);}done(out)})()''', allext)
-    badr = [x for x in res if not (x[2] == 'document' and x[3] == x[0] and x[4] and x[5] == x[1])]
+    # G-code (gcode gco gc g nc ngc tap cnc mpf ncc cam eia min anc) is drawn as a toolpath by the CAD viewer (canonical ext 'gcode'); it keeps its code-viewer language for the 'no moves to draw' text fallback.
+    badr = [x for x in res if not ((x[2] == 'document' and x[3] == x[0] or x[1] == 'gcode' and x[2] == 'cad' and x[3] == 'gcode') and x[4] and x[5] == x[1])]
     print(('ok   ' if not badr else 'FAIL ') + 'routing/picker/language for all %d code extensions %s' % (len(res), badr[:8]))
     if badr: bad.append('routing')
     for n, (c, want) in S.items():

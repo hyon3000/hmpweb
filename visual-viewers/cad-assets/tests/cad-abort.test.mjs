@@ -1,5 +1,5 @@
 // cad-viewer-dev2.js: closing mid-DWG-conversion stops the converter worker and removes its OPFS folder;
-// closing the 3MF fallback while its G-code preview is still mounting closes that preview too.
+// aborting a mesh-less 3MF while its plate G-code toolpath is still mounting closes that viewer too.
 // Run: ELECTRON_RUN_AS_NODE=1 /usr/share/code/code visual-viewers/cad-assets/tests/cad-abort.test.mjs
 import {installDom,fakeElement} from '../../kicad/tests/fake-env.mjs';
 import {readFileSync} from 'node:fs';
@@ -22,13 +22,12 @@ const walk=(e,f)=>{if(f(e))return e;for(const c of e.children||[]){const r=walk(
  ac.abort();await tick(10);assert.equal(err?.name,'AbortError');assert.ok(w.terminated,'converter worker terminated on abort');
  await tick(400);assert.ok(removed.includes(posted.name.slice(0,-4)),'OPFS scratch folder removed');
  console.log('A DWG abort: worker terminated, folder',posted.name.slice(0,-4),'removed: ok');}
-// B: 3MF fallback -> G-code preview mounting -> fallback closed before the mount finishes.
+// B: 3MF without a mesh -> the plate's G-code toolpath starts mounting by itself (streamed from the ZIP by entry name) -> aborted before it is ready.
 {const zip=storedZip([['3D/3dmodel.model','<model/>'],['Metadata/plate_1.gcode','G1 X1 Y1\nG1 X2 Y2\n']]);
- const c=container(),cleanup=await reg.get('3mf')(new File([zip],'plate.3mf'),c,{signal:new AbortController().signal});assert.equal(typeof cleanup,'function');
- const b=walk(c,e=>e.textContent==='Open the G-code preview');assert.ok(b,'G-code button shown');const clicked=b.onclick();
- let gw=null;for(let i=0;i<100&&!gw;i++){await tick(10);gw=workers.find(w=>w.sent.some(m=>m?.type==='open'&&m.file?.name==='plate.gcode'));}assert.ok(gw,'G-code viewer started');
- cleanup();await clicked;assert.ok(gw.sent.some(m=>m?.type==='close'),'G-code sub-viewer closed with the fallback');
- console.log('B 3MF fallback closed during G-code mount: sub-viewer closed: ok');}
+ const ac=new AbortController(),c=container(),p=reg.get('3mf')(new File([zip],'plate.3mf'),c,{signal:ac.signal});let err=null;p.catch(e=>err=e);
+ let gw=null;for(let i=0;i<100&&!gw;i++){await tick(10);gw=workers.find(w=>w.sent.some(m=>m?.type==='open'&&m.format==='gcode'&&m.entry==='Metadata/plate_1.gcode'));}assert.ok(gw,'plate 1 G-code viewer started with its entry name');
+ ac.abort();await tick(50);assert.equal(err?.name,'AbortError');assert.ok(gw.sent.some(m=>m?.type==='close'),'G-code sub-viewer closed on abort');
+ console.log('B 3MF plate toolpath aborted while mounting: rejected AbortError, sub-viewer closed: ok');}
 // C: abort during a normal (non-DWG) mount rejects instead of hanging.
 {const ac=new AbortController(),p=reg.get('stl')(new File(['solid x\nendsolid x\n'],'a.stl'),container(),{signal:ac.signal});let err=null;p.catch(e=>err=e);
  await tick(20);const w=workers.at(-1);ac.abort();await tick(10);assert.equal(err?.name,'AbortError');assert.ok(w.sent.some(m=>m?.type==='close'));console.log('C STL abort mid-open: rejected AbortError, worker closed: ok');}
