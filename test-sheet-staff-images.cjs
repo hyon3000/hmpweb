@@ -3,7 +3,8 @@
 // beam that left its (pitch-range) band was cut off and showed up inside another staff (bars 57, 58, 69 of a 5.5 million note black MIDI).
 // Checks, on synthetic fixtures only: (1) every staff has its own layer and nothing it draws is outside its layer; (2) a stale / too narrow staff layout (what the
 // windowed score used while the index pass result was lost) cannot cut anything; (3) dense bars (>= the notation-details threshold) the same; (4) the rows the view
-// builds from the layers never overlap; (5) source guards for the pieces that caused the real-file failure.
+// builds from the layers never overlap; (5) source guards for the pieces that caused the real-file failure; (6) the bar lines drawn over the staff images are
+// painted at every zoom and pixel ratio (a div narrower than one device pixel is not painted when both edges round to the same pixel).
 // Run: node test-sheet-staff-images.cjs [index_dev.html]   (no browser needed)
 const fs = require('fs'), path = require('path');
 const root = __dirname, worker = fs.readFileSync(path.join(root, 'workers', 'sheet-worker.js'), 'utf8');
@@ -114,5 +115,22 @@ function planChecks(label, r, groups) {
   }
   for (const [name, t] of [['worker', worker], ['page copy', html]])
     check(t.includes('layers.push({ i: si, canvas: out') && t.includes('headerCanvas'), name + ': renderPage draws each staff into its own canvas');
+  { // (6) bar lines over the staff images: at 50-60 % zoom about half of them vanished (both edges of a 0.53 px wide div rounded to the same pixel)
+    const src = lines.find(l => l.startsWith('function hmpHairline(')), hair = src && new Function(src + '\nreturn hmpHairline;')();
+    check(!!hair, 'page copy: hmpHairline exists');
+    const snap = v => Math.round(Math.round(v * 1e6) / 1e6), painted = (a, b) => snap(b) - snap(a);   // device pixels painted for a box whose edges snap to the nearest device pixel (browsers place boxes in exact layout units; the 1e-6 step only removes float noise)
+    let n = 0, missing = 0, worst = 0, oldMissing = 0;
+    for (const dpr of [1, 1.25, 1.5, 2, 3]) for (let s = 0.2; s <= 2.5; s += 0.0137) for (let b = 0; b <= 4; b++) for (const off of [0, 0.3, 0.5, 0.71]) {
+      const x = 100 + b * 560, h = hair ? hair(x, s, dpr) : { left: x * s, width: 0 }; n++;
+      if (painted((off + h.left) * dpr, (off + h.left + h.width) * dpr) < 1) missing++;
+      worst = Math.max(worst, Math.abs(h.left + h.width / 2 - x * s) * dpr);
+      if (painted((off + x * s) * dpr, (off + x * s + Math.max(.5, s)) * dpr) < 1) oldMissing++;   // the old line: left x*s, width max(.5, s)
+    }
+    check(missing === 0, 'every bar line is painted at every zoom and pixel ratio (' + n + ' cases, ' + missing + ' missing)');
+    check(worst <= 1, 'bar lines stay within one device pixel of their place (worst ' + worst.toFixed(2) + ' px)');
+    check(oldMissing > 0, 'this check catches the old sub-pixel bar lines (' + oldMissing + ' of ' + n + ' would vanish)');
+    const crop = lines.find(l => l.includes('for(let b=0;b<=4;b++){const bx=')) || '', edge = lines.find(l => l.includes('edge.style.cssText')) || '', sub = /Math\.max\(\.5, ?w\.scale\)/;
+    check(crop.includes('hmpHairline(') && !sub.test(crop) && edge.includes('edgeLine.width') && !sub.test(edge), 'page copy: the bar lines and the closing line use hmpHairline (no sub-pixel widths)');
+  }
   console.log(bad ? 'FAILED ' + bad : 'all ' + good + ' passed'); process.exit(bad ? 1 : 0);
 })().catch(e => { console.log('FAIL ' + (e.stack || e)); process.exit(1); });
