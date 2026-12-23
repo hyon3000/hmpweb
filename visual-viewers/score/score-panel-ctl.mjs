@@ -1,6 +1,6 @@
 // Score editor UI for user control objects: the "Controls" palette (pitch bend, tempo, time signature, key signature, bar lines, voltas,
 // navigation marks), click-to-place tools with a ghost preview, drag to move, double-click to edit, and the hairpin / dynamics dialogs. MIT.
-import { openForm } from './score-dialogs.mjs?v=ab74e779';
+import { openForm } from './score-dialogs.mjs?v=c037c399';
 import { dialogKeys, shut } from './score-dialog-keys.mjs';
 import { QA_INFO } from './score-accidentals.mjs?v=d8381332';
 import { TEMPO_UNITS, fromQuarterBpm, makeTempo, makeTimeSig, parseTimeSig, makeKeyStd, makeKeyCustom, keyQ, makePitchBend, parseBendText, makeBarline, makeVolta, makeNav, USER_BARS, NAV, STEP_NAMES, describeCtl, isCtl,

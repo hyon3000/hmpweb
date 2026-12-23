@@ -1,7 +1,7 @@
 // Whole-score playback for the score panel and the music stand. MIT.
 // The score is turned into a MIDI file in blocks (score-midi.mjs, flat memory for any length), handed to the player through
 // hmpMidiBridge, and the player position is mapped back to a measure so a cursor can follow along.
-import { scoreToMidiBlob, locate } from './score-midi.mjs?v=2ae5b468';
+import { scoreToMidiBlob, locate } from './score-midi.mjs?v=f970a4e6';
 import { settings as pbSettings, loopRange } from './score-playback-ext.mjs?v=2519b7ae';
 
 // getDoc() -> { staves, hdr, count, read(a, b) -> Promise<measure[]>, title }
