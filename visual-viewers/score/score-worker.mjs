@@ -80,7 +80,7 @@ async function render(q) {
   let sysCount = 0;
   while (y < H && n < 400) {
     const sys = L.systems[si];
-    y += eng.drawSystem(g, sysL(L, si, sysCount), margin, y, W - 2 * margin, { sel, cursor: q.cursor, hits }) + scrollGap(sp);
+    y += eng.drawSystem(g, sysL(L, si, sysCount), margin, y, W - 2 * margin, { sel, cursor: q.cursor, hits, hint: q.hint }) + scrollGap(sp);
     last = L.preps[sys.b - 1].m.m + 1; sysCount++; n++; si++;
     if (si >= L.systems.length) { b++; if (b * BLOCK >= total) break; L = await blockLayout(b, W - 2 * margin, sp); si = 0; }
     if (sysCount === 1) nextTop = L.preps[L.systems[si].a].m.m;
@@ -130,7 +130,7 @@ async function renderPageTo(gc, q) {
   const res = await walkPages(geo, (page, y, L, i) => {
     if (page < p) return true; if (page > p) return false;
     eng.sp = geo.sp;
-    eng.drawSystem(gc, sysL(L, i, drawn++), x0, geo.mt + y, geo.cw, { sel, cursor: q.cursor, hits });
+    eng.drawSystem(gc, sysL(L, i, drawn++), x0, geo.mt + y, geo.cw, { sel, cursor: q.cursor, hits, hint: q.hint });
     return true;
   }, p);
   eng.sp = geo.sp; eng.drawFrames(gc, geo, p + 1); eng.footer(gc, x0, geo.H - geo.mb * 0.4, geo.cw);

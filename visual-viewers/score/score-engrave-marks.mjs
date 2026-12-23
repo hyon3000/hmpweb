@@ -83,6 +83,13 @@ export const marksMixin = {
       if (m.pick && !first) label = null;
     }
     if (label && !this.manual) { g.fillStyle = this.ink === '#111' ? '#666' : '#aaa'; this.text(g, label, x0 + 0.15 * sp, topY - 1.4 * sp, sp * 1.1, { family: 'sans-serif' }); g.fillStyle = this.ink; }
+    // editor-only hint (never printed or exported: only the editor's view passes opts.hint): a bar whose length differs from the time signature gets its length in orange and a thin orange line under it
+    const hint = C.opts && C.opts.hint;
+    if (hint && !this.manual && m.act && !m.pick && !(m.act[0] * st.ts[1] === st.ts[0] * m.act[1]) && !(hint.skip === m.m && m.act[0] * st.ts[1] < st.ts[0] * m.act[1])) {
+      const txt = m.act[0] + '/' + m.act[1], lw = label ? this.tw(g, label, sp * 1.1, { family: 'sans-serif' }) + 0.5 * sp : 0, bot = C.tops[C.lastVis] + 4 * sp + 2.6 * sp;
+      g.fillStyle = '#e07800'; this.text(g, txt, x0 + 0.15 * sp + lw, topY - 1.4 * sp, sp * 1.1, { family: 'sans-serif', style: 'bold' });
+      g.strokeStyle = '#e07800'; g.lineWidth = Math.max(1, sp * 0.18); g.beginPath(); g.moveTo(x0 + 0.3 * sp, bot); g.lineTo(xr - 0.3 * sp, bot); g.stroke(); g.fillStyle = this.ink; g.strokeStyle = this.ink;
+    }
     // tempo mark
     let chordUp = C.hasChord0 ? 2.6 * sp : 0;
     if (st.tmpNew && m.tmpv !== 0 && m.v[0]) {   // marks above the first note of the staff push the tempo mark up (only measures that show a tempo are scanned)

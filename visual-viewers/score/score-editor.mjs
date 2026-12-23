@@ -10,6 +10,7 @@ import { installObjEdit } from './score-editor-obj.mjs?v=3db13695';
 import { installGraceEdit } from './score-editor-grace.mjs?v=ba422cff';
 import { installOrnEdit } from './score-editor-orn.mjs?v=92ba97d7';
 import { installEntry } from './score-editor-entry.mjs?v=fb5d2237';
+import { installBars } from './score-editor-bars.mjs';
 import { semisOf, centsOf, pitchWith, needsQa } from './score-accidentals.mjs?v=d8381332';
 
 export const MAX_EDIT_MEASURES = Infinity;       // kept for older callers: there is no size limit any more
@@ -28,7 +29,7 @@ export class ScoreEditor {
   constructor(src) {
     this.store = src && src.pieces && src.describe ? src : new ScoreStore(src ? { hdr: src.hdr, staves: src.staves, measures: src.measures } : (() => { const s = emptyScore(); return { hdr: s.hdr, staves: s.staves, measures: s.measures }; })());
     this.cur = { m: 0, s: 0, v: 0, i: 0 }; this.sel = new Set();
-    this.input = { d: 4, dt: 0, rest: false, alter: null, overwrite: false, tp: null, oct: null, advance: true };
+    this.input = { d: 4, dt: 0, rest: false, alter: null, overwrite: false, tp: null, oct: null, advance: true, bars: 'typed' };
     this._keepTo = this.store.count - 1; this._pendMin = Infinity; this._autoMk = false;
     this.clip = []; this.undoS = []; this.redoS = []; this.bytes = 0; this.dirty = false; this.onChange = null; this._tx = null; this.lastErr = null;
   }
@@ -47,13 +48,15 @@ export class ScoreEditor {
   _begin(meta, bfx) { return { ops: [], cur: { ...this.cur }, meta: meta ? JSON.stringify({ hdr: this.store.hdr, staves: this.store.staves, sx: this.store.sx }) : null, bfx: bfx ? JSON.stringify([...this.store.bfx]) : null, touched: new Set() }; }
   touch(i) {
     const tx = this._tx; const m = this.store.at(i);
+    if (tx && tx.bars && tx.bars.get(i) === null) { this.store.touch(i); return m; }   // a bar inserted by this very step: its insertion already undoes it (and history must not point at a bar that is created later in the same step)
     if (tx && !tx.touched.has(i)) { tx.ops.push({ at: i, del: [JSON.stringify(m)], ins: 1 }); tx.touched.add(i); }
+    if (tx && m) { const b = tx.bars ||= new Map(); if (!b.has(i)) b.set(i, JSON.stringify(m.v)); }   // typed bar lines: which bars to re-measure after the edit (index -> its voices before the edit)
     this.store.touch(i); return m;
   }
   splice(at, del, ins = []) {
     const tx = this._tx, removed = []; for (let k = 0; k < del; k++) removed.push(JSON.stringify(this.store.at(at + k)));
     if (!this._autoMk) { const n = ins.length - del; if (n > 0) this._keepTo = Math.max(this._keepTo >= at ? this._keepTo + n : this._keepTo, at + ins.length - 1); else if (n < 0 && this._keepTo >= at) this._keepTo = Math.max(at - 1, this._keepTo + n); }   // bars added or removed by the user are never trimmed away
-    this.store.splice(at, del, ins); if (tx) { tx.ops.push({ at, del: removed, ins: ins.length }); tx.touched = new Set(); }
+    this.store.splice(at, del, ins); if (tx) { tx.ops.push({ at, del: removed, ins: ins.length }); tx.touched = new Set(); if (tx.bars) { const nb = new Map(); for (const [k, v] of tx.bars) { if (k < at) nb.set(k, v); else if (k >= at + del) nb.set(k + ins.length - del, v); } tx.bars = nb; } if (ins.length) { const b = tx.bars ||= new Map(); for (let k = 0; k < ins.length; k++) b.set(at + k, null); } }
   }
   _size(e) { let n = (e.meta?.length || 0) + (e.bfx?.length || 0); for (const o of e.ops) for (const t of o.del) n += t.length; return n; }
   _commit(tx) {
@@ -66,13 +69,13 @@ export class ScoreEditor {
   edit(touch, fn, o = {}) {
     if (this._tx) { for (const i of touch || []) this.touch(i); fn(); return; }
     const tx = this._tx = this._begin(o.meta, o.bfx);
-    try { for (const i of touch || []) this.touch(i); fn(); this._renum(tx); this._syncMt(tx); }
+    try { for (const i of touch || []) this.touch(i); fn(); this._syncActs(tx); this._renum(tx); this._syncMt(tx); }
     catch (e) { this._tx = null; this._undoOps(tx); this.cur = tx.cur; if (tx.meta) this._restoreMeta(tx.meta); if (tx.bfx) this._restoreBfx(tx.bfx); throw e; }
     this._tx = null; this._commit(tx); this._runPost(); this._fire();
   }
   async editAsync(touch, fn, o = {}) {
     const tx = this._tx = this._begin(o.meta, o.bfx);
-    try { for (const i of touch || []) this.touch(i); await fn(); this._renum(tx); this._syncMt(tx); }
+    try { for (const i of touch || []) this.touch(i); await fn(); this._syncActs(tx); this._renum(tx); this._syncMt(tx); }
     catch (e) { this._tx = null; this._undoOps(tx); this.cur = tx.cur; if (tx.meta) this._restoreMeta(tx.meta); if (tx.bfx) this._restoreBfx(tx.bfx); throw e; }
     this._tx = null; this._commit(tx); this._runPost(); this._fire();
   }
@@ -204,7 +207,7 @@ export class ScoreEditor {
   // Move events that no longer fit in the measure to the start of the next measure (creating it when needed).
   _cap(m) { return capacity(this.M(m).act || this.state(m).ts); }   // length of bar m: its own actual length (short / irregular bar) or the time signature
   _reflow(c) {
-    if (this.hdr.bars === 'manual') return;   // manual bars have no overflow rule (same as setHeadProps / setStemProps)
+    if (this.hdr.bars === 'manual' || (this._typed() && !this._fixing)) return;   // manual bars have no overflow rule (same as setHeadProps / setStemProps); typed bar lines never move notes over a bar line
     let m = c.m;
     for (let guard = 0; guard < 50; guard++) {
       if (m >= this.count) return; const ms = this.touch(m); const cap = this._cap(m), v = ms.v[c.s]?.[c.v]; if (!v) return;
@@ -409,3 +412,4 @@ installObjEdit(ScoreEditor);
 installGraceEdit(ScoreEditor);
 installOrnEdit(ScoreEditor);
 installEntry(ScoreEditor);
+installBars(ScoreEditor);

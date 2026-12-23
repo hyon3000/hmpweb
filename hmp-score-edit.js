@@ -42,6 +42,11 @@
 #dlg-score-editor .se-main{position:relative}
 #dlg-score-editor .se-pal details{display:inline-block;margin-right:6px;vertical-align:top}
 #dlg-score-editor .se-pal summary{cursor:pointer;color:#9bd}
+#dlg-score-editor .se-bar.se-pal>.se-sec{flex:1 1 100%;min-width:0;display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:4px 0;border-top:1px solid #3a3f48}
+#dlg-score-editor .se-pal>.se-sec:first-child{border-top:0}
+#dlg-score-editor .se-sec>.se-sechead{flex:0 0 100%;color:#9bd;font-size:12px;font-weight:600}
+#dlg-score-editor .se-sec>div{flex:1 1 100%;min-width:0}
+#dlg-score-editor .se-pal button,#dlg-score-editor .se-pal select{font-size:13px;padding:3px 8px;min-height:28px;box-sizing:border-box}
 #dlg-score-editor .se-form{display:grid;grid-template-columns:1fr;gap:4px}
 #dlg-score-editor .se-row{display:grid;grid-template-columns:44% 1fr;gap:6px;align-items:center}
 #dlg-score-editor .se-row.wide{grid-template-columns:1fr}

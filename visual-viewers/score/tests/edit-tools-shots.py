@@ -19,7 +19,7 @@ try:
         if d.execute_script('return !!window.ready'): break
         time.sleep(0.2)
     d.find_element(By.ID, 'se-new').click(); time.sleep(1.5)
-    d.find_element(By.CSS_SELECTOR, '[data-tab=tools]').click(); time.sleep(0.5)
+    d.find_element(By.CSS_SELECTOR, '[data-tab=edit]').click(); time.sleep(0.5)
     n = d.execute_script("return document.querySelectorAll('#se-pal button').length"); print('tool buttons', n)
     d.save_screenshot(os.path.join(out, 'edit-tools.png'))
     btn = [b for b in d.find_elements(By.CSS_SELECTOR, '#se-pal button') if b.text.startswith('Measure')][0]; btn.click(); time.sleep(0.7)

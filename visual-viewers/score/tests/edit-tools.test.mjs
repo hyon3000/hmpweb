@@ -7,7 +7,7 @@ let pass = 0, fail = 0;
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('FAIL:', msg); } };
 const canon = o => JSON.stringify(o, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(x => [x, v[x]])) : v);
 const dump = ed => canon({ h: ed.hdr, s: ed.staves, m: Array.from({ length: ed.count }, (_, i) => ed.M(i)) });
-const mk = (names, d = 4) => { const ed = new ScoreEditor(M.emptyScore()); ed.input.d = d; for (const n of names) ed.enterName(n); return ed; };
+const mk = (names, d = 4) => { const ed = new ScoreEditor(M.emptyScore()); ed.input.bars = "auto"; ed.input.d = d; for (const n of names) ed.enterName(n); return ed; };
 const sel = (ed, ...idx) => ed.select(idx.map(i => ed.keyOf(0, 0, 0, i)));
 const selAll = ed => { const k = []; ed.M(0).v[0][0].forEach((e, i) => k.push(ed.keyOf(0, 0, 0, i))); ed.select(k); };
 const V = (ed, m = 0, s = 0, v = 0) => ed.M(m).v[s][v];
@@ -54,7 +54,7 @@ const step = (ed, name, fn) => { const b = dump(ed); const r = fn(); const a = d
 { const ed = mk(['c4', 'd4', 'c4', 'e4']); V(ed)[1].d = 4; V(ed)[3].ar = ['stac']; V(ed)[2].ly = ['la']; sel(ed, 0); ok(T.selectSimilar(ed, 'pitch') === 2, 'same pitch'); sel(ed, 0); ok(T.selectSimilar(ed, 'length') === 4, 'same length'); sel(ed, 0); ok(T.selectSimilar(ed, 'voice') === 4, 'same voice');
   ed.sel.clear(); ok(T.filterSelection(ed, { kinds: ['articulations'] }) === 1, 'filter: articulations'); ed.sel.clear(); ok(T.filterSelection(ed, { kinds: ['lyrics'] }) === 1, 'filter: lyrics'); ed.sel.clear(); ok(T.filterSelection(ed, { voices: [1], kinds: ['notes'] }) === 0, 'filter: voice 2 empty'); }
 // measure properties
-{ const ed = new ScoreEditor(M.emptyScore()); ed.input.d = 4; ed.enterName('r'); ed.fillRests(0); const r = P.setMeasureProps(ed, 0, 0, { act: [3, 4] }); ok(r.ok && M.voiceTicks(V(ed)) === 46080 && M.measureLen(ed.M(0), [4, 4]) === 46080, 'bar shortened to 3/4');
+{ const ed = new ScoreEditor(M.emptyScore()); ed.input.bars = "auto"; ed.input.d = 4; ed.enterName('r'); ed.fillRests(0); const r = P.setMeasureProps(ed, 0, 0, { act: [3, 4] }); ok(r.ok && M.voiceTicks(V(ed)) === 46080 && M.measureLen(ed.M(0), [4, 4]) === 46080, 'bar shortened to 3/4');
   ok(P.setMeasureProps(ed, 0, 0, { act: [6, 4] }).ok && M.voiceTicks(V(ed)) === 92160, 'bar lengthened gets rests'); const e2 = mk(['c4', 'd4', 'e4', 'f4']); ok(!P.setMeasureProps(e2, 0, 0, { act: [2, 4] }).ok && V(e2).length === 4, 'notes in the way refuse');
   ok(P.setMeasureProps(ed, 0, 0, { nocnt: 1, mno: 3, mst: 1.5, sb: 1, mmb: 1, rep: 3 }).ok && ed.M(0).nocnt === 1 && ed.M(0).mno === 3 && ed.M(0).mst === 1.5 && ed.M(0).mmb === 1 && ed.M(0).rep === 3, 'flags set'); ed.undo(); ok(ed.M(0).nocnt === undefined, 'props undone in one step'); }
 // insert / delete measures & time

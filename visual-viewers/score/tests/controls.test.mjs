@@ -182,7 +182,7 @@ const dump = ed => canon({ h: ed.hdr, s: ed.staves, m: Array.from({ length: ed.c
   ed.select([ed.keyOf(0, 0, 0, ed.M(0).v[0][0].findIndex(e => e.t === 'bar' && e.style === 'double'))]); ed.setProp('hid', 1); ok(ed.M(0).v[0][0].some(e => e.t === 'bar' && e.hid === 1), 'hidden via hid:1');
   ed.select([ed.keyOf(0, 0, 0, ed.M(0).v[0][0].findIndex(e => e.t === 'bar' && e.hid === 1))]); const nb = ed.M(0).v[0][0].length; ed.deleteSelection(); ok(ed.M(0).v[0][0].length === nb - 1, 'Delete removes it');
   // volta across two measures
-  const ed2 = new ScoreEditor(M.emptyScore()); for (const l of ['c', 'd', 'e', 'f', 'g', 'a', 'b', 'c']) ed2.enterNote(l);
+  const ed2 = new ScoreEditor(M.emptyScore()); ed2.input.bars = "auto"; for (const l of ['c', 'd', 'e', 'f', 'g', 'a', 'b', 'c']) ed2.enterNote(l);
   await ed2.placeVolta(0, 0, 15360, 1, 30720, { txt: '1.-2.', closed: false }); const vv = ed2.M(0).v[0][0].find(e => e.t === 'volta'); ok(vv && vv.len === 61440 - 15360 + 30720 && vv.endc === 1 && vv.txt === '1.-2.', 'volta length across a measure line: ' + (vv && vv.len));
   // barline mode, dynamics table, hairpin levels
   ed2.setBarMode('manual'); ok(ed2.hdr.bars === 'manual' && ed2.barMode() === 'manual', 'manual set'); ed2.undo(); ok(ed2.barMode() === 'auto' && ed2.hdr.bars === undefined, 'manual undone');

@@ -234,7 +234,7 @@ export function mountControlsUi(X) {
       const ev = await askEvent(kind, init, { ok: 'Next: click where it goes' }); if (!ev) return;
       arm(kind, () => JSON.parse(JSON.stringify(ev)), { kind, ghost: describeCtl(ev) }); X.say(describeCtl(ev) + '. Click on the staff where it should go, or press Enter to put it at the cursor.');
     }, SPECS[kind].tip);
-    p.append(lab('Place:'), kindBtn('pbend', 'Pitch bend…'), kindBtn('tempo', 'Tempo…'), kindBtn('time', 'Time signature…'), kindBtn('key', 'Key signature…'));
+    p.append(lab('Place:'), kindBtn('pbend', 'Pitch bend…'), kindBtn('tempo', 'Tempo ramp (click to place)…'), kindBtn('time', 'Time signature…'), kindBtn('key', 'Key signature…'));
     // bar lines
     const times = Object.assign(document.createElement('select'), { title: 'How many times a repeat plays' }); for (let i = 2; i <= 9; i++) times.append(new Option(i + (i === 2 ? ' (usual)' : ''), i));
     const only = Object.assign(document.createElement('input'), { type: 'checkbox' }); const onlyL = Object.assign(document.createElement('label'), { className: 'se-dim', title: 'Draw the bar line on this staff only, not through the whole group' }); onlyL.append(only, ' this staff only');
@@ -244,8 +244,8 @@ export function mountControlsUi(X) {
       p.append(mkBtn(name, 'bar-' + st, () => { if (tool && tool.id === 'bar-' + st) { disarm(); return; } arm('bar-' + st, () => makeBarline(st, { times: +times.value, all: !only.checked }), { kind: 'bar', ghost: name, hint: 'Click between notes to place the bar line (Esc stops). Right-click a bar line to remove it, arrow keys move a selected one.' }); tool.thisStaff = only.checked; only.onchange = () => { if (tool) tool.thisStaff = only.checked; }; }, tip + '. Click on the staff to place it; it snaps between notes.'));
     }
     p.append(timesL, onlyL);
-    const barMode = document.createElement('button'); barMode.title = 'Automatic: the program draws a bar line at the end of every measure. Manual: only the bar lines you place are drawn.';
-    const showMode = () => { const e = ed(); barMode.textContent = 'Bar lines: ' + (e && e.barMode() === 'manual' ? 'Manual (switch to Automatic)' : 'Automatic (switch to Manual)'); }; showMode();
+    const barMode = document.createElement('button'); barMode.title = 'Off: a bar line is drawn at the end of every bar (end bars with the | key, or use Fix bar lines). On (advanced): the bars only count time and the bar lines you place here are the only ones drawn.';
+    const showMode = () => { const e = ed(); barMode.textContent = 'Place bar lines by hand: ' + (e && e.barMode() === 'manual' ? 'On (turn off)' : 'Off (turn on)'); }; showMode();
     barMode.onclick = () => { const e = ed(); if (!e) return; X.run(() => e.setBarMode(e.barMode() === 'manual' ? 'auto' : 'manual')).then(showMode); }; p.append(barMode);
     // volta + navigation
     p.append(document.createElement('br'), lab('Endings:'), mkBtn('Volta…', 'volta', () => {
@@ -260,14 +260,11 @@ export function mountControlsUi(X) {
     more.onchange = () => { const f = more.value; more.value = ''; if (f) arm('nav-' + f, () => makeNav(f), { kind: 'flow', ghost: NAV.find(x => x[0] === f)[1] }); }; p.append(more);
     const rj = Object.assign(document.createElement('input'), { type: 'checkbox' }); const rjL = Object.assign(document.createElement('label'), { className: 'se-dim', title: 'Normally repeats are not played again when jumping back with D.C. or D.S.' }); rjL.append(rj, ' Play repeats on the jump pass');
     rj.checked = !!(ed() && ed().hdr.rj); rj.onchange = () => X.run(() => ed().setHdr({ rj: rj.checked ? 1 : undefined })); p.append(rjL);
-    p.append(document.createElement('br'), lab('Loudness:'), (() => { const b = document.createElement('button'); b.textContent = 'Hairpin levels…'; b.title = 'Change the start and end volume of the selected crescendo / diminuendo'; b.onclick = () => { const e = ed(); const r = e && e.selected().find(x => e.eventAt(x)?.t === 'hairpin'); void hairpinDialog(r); }; return b; })(),
-      (() => { const b = document.createElement('button'); b.textContent = 'Dynamics…'; b.title = 'Set how loud p, mf, f ... play'; b.onclick = dynamicsDialog; return b; })());
     paintTool();
   }
   function dynExtras(p) {
-    const b = document.createElement('button'); b.textContent = 'Dynamics…'; b.title = 'Set how loud p, mf, f ... play'; b.onclick = dynamicsDialog;
     const h = document.createElement('button'); h.textContent = 'Hairpin levels…'; h.title = 'Change the start and end volume of the selected crescendo / diminuendo'; h.onclick = () => { const e = ed(); const r = e && e.selected().find(x => e.eventAt(x)?.t === 'hairpin'); void hairpinDialog(r); };
-    p.append(h, b);
+    p.append(h);   // the Dynamics… table button is in the top toolbar (one place)
   }
   // Esc while dragging a placed object: put nothing anywhere (called by the panel's Esc handler, which sees the key first)
   function cancelDrag() { if (!drag || !drag.mk) return false; try { X.canvas()?.releasePointerCapture(drag.id); } catch { /* ignore */ } drag = null; hideGhost(); X.say('Drag cancelled, nothing changed.'); return true; }

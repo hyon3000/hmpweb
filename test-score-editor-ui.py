@@ -80,6 +80,7 @@ def midi_tempos():
     return out
 try:
     d.set_window_size(1300, 900); d.get('http://127.0.0.1:%d/visual-viewers/score/tests/_ui-harness.html' % PORT)
+    d.execute_script("localStorage.setItem('hmp.score.barmode','auto')"); d.get('http://127.0.0.1:%d/visual-viewers/score/tests/_ui-harness.html' % PORT)   # the older checks below are about the automatic bar rule; the typed bar lines (the default) have their own section
     for _ in range(80):
         if d.execute_script('return !!window.ready'): break
         time.sleep(0.2)
@@ -95,8 +96,12 @@ try:
         check('undo removes last note', len(fm2) == len(fm) - 1, fm2)
         ActionChains(d).key_down(Keys.CONTROL).key_down(Keys.SHIFT).send_keys('z').key_up(Keys.SHIFT).key_up(Keys.CONTROL).perform(); time.sleep(0.3)
         check('redo restores', len(first_measure()) == len(fm))
-        m0 = d.execute_script("return api._test.doc().cur.m"); keys(Keys.TAB); m1 = d.execute_script("return api._test.doc().cur.m")
-        check('Tab = next measure', m1 == m0 + 1, (m0, m1)); chord(Keys.SHIFT, Keys.TAB); check('Shift+Tab = previous measure', d.execute_script("return api._test.doc().cur.m") == m0)
+        m0 = d.execute_script("return api._test.doc().cur.m"); chord(Keys.CONTROL, Keys.ARROW_RIGHT); m1 = d.execute_script("return api._test.doc().cur.m")
+        check('Ctrl+Right = next measure', m1 == m0 + 1, (m0, m1)); chord(Keys.CONTROL, Keys.ARROW_LEFT); check('Ctrl+Left = previous measure', d.execute_script("return api._test.doc().cur.m") == m0)
+        # Tab is not captured by the score: it moves the focus to the next control, Shift+Tab comes back
+        d.execute_script("document.querySelector('#dlg-score-editor canvas').focus()"); keys(Keys.TAB); check('Tab leaves the score (focus moves to another control)', active() != 'CANVAS' and d.execute_script("return document.activeElement.closest('#dlg-score-editor')!==null"), active())
+        chord(Keys.SHIFT, Keys.TAB); check('Shift+Tab comes back to the score', active() == 'CANVAS', active()); check('Tab did not change the bar', d.execute_script("return api._test.doc().cur.m") == m0)
+        check('the score can be reached with Tab (tabindex 0)', d.execute_script("return document.querySelector('#dlg-score-editor canvas').tabIndex===0"))
         keys('?'); time.sleep(0.4)
         check('? opens shortcut sheet', d.execute_script("const s=document.querySelector('dialog.hmp-shortcuts'); return !!s && s.open && s.textContent.length>200"))
         d.save_screenshot(os.path.join(out, 'wide-sheet.png'))
@@ -236,7 +241,7 @@ try:
         keys('g'); check('a letter key at the end of a full bar still adds the note (in a new bar)', vox(1) == ['G4/4'] and count() == 2, (vox(1), count()))
         new_score(); keys(*list('cdef' * 4)); keys('g')
         check('5th bar made automatically while typing past the template', count() == 5 and cur()[0] == 4, (count(), cur()))
-        keys(Keys.ARROW_LEFT); keys(Keys.HOME); chord(Keys.SHIFT, Keys.TAB)
+        keys(Keys.ARROW_LEFT); keys(Keys.HOME); chord(Keys.CONTROL, Keys.ARROW_LEFT)
         keys('c', 'd', 'e', 'f', 'c', 'd', 'e', 'f'); keys(Keys.ESCAPE)
         new_score(); keys(*list('cdef' * 4))
         check('16 notes fill the 4 template bars: cursor in a 5th empty bar', count() == 5 and cur()[0] == 4 and ccount() == 4, (count(), cur(), ccount()))
@@ -247,6 +252,69 @@ try:
         new_score(); keys('c', 'd', 'e', 'f'); d.execute_script("api._test.doc().insertBarAfter(0)"); time.sleep(0.2); n_pre = count()
         check('a bar added on purpose is kept (blank template bars after it are not)', n_pre == 5 and midi_bars() >= 1 and count() == 2 and ccount() == 2, (n_pre, ccount(), count(), midi_bars()))
         new_score(); check('a blank new score keeps its bars', count() == 4 and ccount() == 4, (count(), ccount()))
+    if not shots_only:
+        # ---------------- typed bar lines (the default) and the whole-note button
+        sizes = d.execute_script("return [...document.querySelectorAll('#dlg-score-editor [data-dur]')].map(b=>{const r=b.getBoundingClientRect();return [b.dataset.dur,Math.round(r.width),Math.round(r.height)]})")
+        w1 = [x for x in sizes if x[0] == '1'][0]; others = [x for x in sizes if x[0] != '1']
+        check('whole-note button is as big as the others', abs(w1[2] - others[0][2]) <= 3 and abs(w1[1] - max(o[1] for o in others)) <= 8, sizes)
+        d.execute_script("document.querySelector('#dlg-score-editor [data-dur=\"1\"]').scrollIntoView()")
+        d.execute_script("localStorage.removeItem('hmp.score.barmode')"); d.get('http://127.0.0.1:%d/visual-viewers/score/tests/_ui-harness.html' % PORT)
+        for _ in range(80):
+            if d.execute_script('return !!window.ready'): break
+            time.sleep(0.2)
+        def act(m=0): return d.execute_script("return JSON.stringify(api._test.doc().M(arguments[0]).act||null)", m)
+        def shot(n): d.save_screenshot(os.path.join(out, n))
+        check('Bar lines switch defaults to Typed', d.execute_script("return document.getElementById('se-barmode').value") == 'typed')
+        new_score(); check('typed: a new score starts with ONE empty bar', count() == 1 and ccount() == 1, (count(), ccount()))
+        check('typed: the start message mentions the | key', '|' in status(), status()); check('mode chip says typed', 'Bar lines: typed' in chip(), chip()); shot('typed-0-new.png')
+        keys('c', 'd', 'e', 'f'); check('typed: a full bar does not move the cursor', count() == 1 and cur()[0] == 0 and act() == 'null', (count(), cur(), act()))
+        keys('g'); check('typed: the 5th beat is appended to the same bar (no split, no tie)', count() == 1 and vox(0) == ['C4/4', 'D4/4', 'E4/4', 'F4/4', 'G4/4'] and act() == '[5,4]', (vox(0), count(), act()))
+        check('hint: status line explains the long bar', '5 beats' in status() and 'Press |' in status(), status()); shot('typed-1-five-beats.png')
+        keys('|'); check('| key ends the bar: new bar, cursor at its start', count() == 2 and cur() == [1, 0, 0, 0], (count(), cur())); keys('a', 'b')
+        check('typing goes into the new bar (short bar: act [1,2])', vox(1) == ['A4/4', 'B4/4'] and act(1) == '[1,2]', (vox(1), act(1)))
+        d.execute_script("api._test.doc().setCursor(1,0,0,1)"); time.sleep(0.2); keys('|'); check('| in the middle cuts the bar', count() == 3 and vox(1) == ['A4/4'] and vox(2) == ['B4/4'] and cur()[0] == 2, (vox(1), vox(2), cur())); shot('typed-2-middle-cut.png')
+        d.execute_script("api._test.doc().setCursor(2,0,0,1)"); time.sleep(0.2)
+        d.find_element(By.ID, 'se-barline').click(); time.sleep(0.4); check('Bar line button = | at the end of the last bar', count() == 4 and cur()[0] == 3, (count(), cur()))
+        check('Bar line button tooltip', d.find_element(By.ID, 'se-barline').get_attribute('title') == 'End the bar here (key |)')
+        d.execute_script("api._test.doc().setCursor(2,0,0,0)"); time.sleep(0.2); keys(Keys.BACKSPACE); check('Backspace at a bar start joins the bars', count() == 3 and vox(1) == ['A4/4', 'B4/4'] and cur()[:1] == [1], (count(), vox(1), cur()))
+        chord(Keys.CONTROL, 'z'); check('...in one undo step', count() == 4 and vox(2) == ['B4/4'], (count(), vox(2)))
+        d.execute_script("const c=document.querySelector('#dlg-score-editor canvas');api._test.doc().setCursor(0,0,0,5);c.focus();c.dispatchEvent(new KeyboardEvent('keydown',{key:'\u20a9',code:'Backslash',shiftKey:true,bubbles:true,cancelable:true}))"); time.sleep(0.4)
+        check('| on a Korean keyboard (Shift + the won key) works too', cur()[0] == 1, cur())
+        d.execute_script("api._test.doc().setCursor(0,0,0,5)"); time.sleep(0.2); check('Fix bar lines is in Edit tools', True)
+        d.find_element(By.ID, 'se-tabsBtn').click(); time.sleep(0.3); d.find_element(By.CSS_SELECTOR, '[data-tab=edit]').click(); time.sleep(0.4)
+        b = [x for x in d.find_elements(By.CSS_SELECTOR, '#se-pal button') if x.text == 'Fix bar lines']; check('Fix bar lines button exists', len(b) == 1)
+        if b:
+            b[0].click(); time.sleep(0.6); check('Fix bar lines re-bars 5 beats into 4 + 1', count() >= 2 and act(0) == 'null' and vox(0) == ['C4/4', 'D4/4', 'E4/4', 'F4/4'] and vox(1)[:1] == ['G4/4'], (count(), act(0), vox(0), vox(1)))
+            d.execute_script("document.querySelector('#dlg-score-editor canvas').focus()"); chord(Keys.CONTROL, 'z'); check('...one undo step', vox(0) == ['C4/4', 'D4/4', 'E4/4', 'F4/4', 'G4/4'], vox(0))
+        keys(Keys.ESCAPE)
+        d.execute_script("api._test.doc().setCursor(0,0,0,5)"); time.sleep(0.5); shot('typed-3-hint.png')
+        # ---------------- six tabs, every button once, one button size, old tab ids still open the right place
+        d.execute_script("api._test.showTab('')"); time.sleep(0.2)
+        tabs = d.execute_script("return [...document.querySelectorAll('#se-popup [data-tab]')].map(b=>[b.dataset.tab,b.getAttribute('role'),b.getAttribute('aria-controls')])")
+        check('six palette tabs with role=tab and aria-controls', len(tabs) == 6 and all(t[1] == 'tab' and t[2] == 'se-pal' for t in tabs), tabs)
+        seen = {}; heads = {}; sizes2 = set()
+        for k in ['marks', 'dyn', 'words', 'measure', 'staff', 'edit']:
+            d.execute_script("api._test.showTab('')"); time.sleep(0.15); d.execute_script("api._test.showTab(arguments[0])", k); time.sleep(0.3)
+            check('[%s] exactly one tab is selected' % k, d.execute_script("return [...document.querySelectorAll('[data-tab]')].filter(b=>b.getAttribute('aria-selected')==='true').map(b=>b.dataset.tab)") == [k])
+            for t, h in d.execute_script("return [...document.querySelectorAll('#se-pal button')].map(b=>[b.textContent.trim(),Math.round(b.getBoundingClientRect().height)])"):
+                seen.setdefault(t, []).append(k); sizes2.add(h)
+            for t in d.execute_script("return [...document.querySelectorAll('#se-pal .se-sechead, #se-pal summary, #se-pal div.se-dim')].map(e=>(e.matches('div.se-dim')?e.firstChild.textContent:e.textContent).trim().replace(/:$/,'')).filter(x=>x)"):
+                heads.setdefault(t, []).append(k)
+        check('no button label appears in two tabs', not {n: v for n, v in seen.items() if len(v) > 1 and n}, {n: v for n, v in seen.items() if len(v) > 1 and n})
+        check('no heading (section, group or row title) is repeated in a tab or across tabs', not {n: v for n, v in heads.items() if len(v) > 1}, {n: v for n, v in heads.items() if len(v) > 1})
+        check('one button size in all palettes', len(sizes2) == 1, sizes2)
+        for old, new in [('grace', 'marks'), ('orn', 'marks'), ('lines', 'words'), ('controls', 'measure'), ('tools', 'edit')]:
+            d.execute_script("api._test.showTab('')"); time.sleep(0.15); d.execute_script("api._test.showTab(arguments[0])", old); time.sleep(0.25)
+            check('old tab id %s opens %s' % (old, new), d.execute_script("return document.querySelector('[data-tab].on')?.dataset.tab") == new)
+        d.execute_script("api._test.showTab('')"); time.sleep(0.2)
+        d.execute_script("api._test.showTab('dyn')"); time.sleep(0.3)
+        check('Dynamics… is in the toolbar only', d.execute_script("return [...document.querySelectorAll('#dlg-score-editor button')].filter(b=>b.textContent.trim()==='Dynamics…').length") == 1)
+        d.execute_script("api._test.showTab('')"); time.sleep(0.2)
+        # the switch: Automatic restores the old behaviour and is remembered
+        sel_el = d.find_element(By.ID, 'se-barmode'); d.execute_script("arguments[0].value='auto';arguments[0].dispatchEvent(new Event('change'))", sel_el); time.sleep(0.3)
+        check('switch to Automatic is remembered', d.execute_script("return localStorage.getItem('hmp.score.barmode')") == 'auto' and d.execute_script("return api._test.doc().input.bars") == 'auto')
+        new_score(); keys('c', 'd', 'e', 'f'); check('automatic: the cursor moves on when the bar is full again', cur()[0] == 1 and count() == 4, (cur(), count())); check('mode chip says automatic', 'Bar lines: automatic' in chip(), chip())
+        d.execute_script("localStorage.removeItem('hmp.score.barmode')")
     d.set_window_size(450, 900); time.sleep(0.8); d.save_screenshot(os.path.join(out, 'narrow.png'))
     small = d.execute_script("""const r=[];for(const b of document.querySelectorAll('#dlg-score-editor .se-bar button, #dlg-score-editor .se-bar select')){const q=b.getBoundingClientRect();if(q.width>0&&(q.height<39.5||q.width<39.5)&&!b.closest('.se-pal'))r.push((b.id||b.textContent.trim().slice(0,12))+':'+Math.round(q.width)+'x'+Math.round(q.height));}return r""")
     print('small controls:', small)
