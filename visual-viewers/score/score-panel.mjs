@@ -14,7 +14,7 @@ import { createPlayback } from './score-play.mjs?v=dc34aebd';
 import { startViewHost, MSG_INPAGE } from './score-view-host.mjs?v=228365b0';
 import { mountStaffTools } from './score-staves-ui.mjs?v=3f759a93';
 import { mountAccPalette } from './score-panel-acc.mjs?v=916f2e6c';
-import { DUR_ICON } from './score-acc-icons.mjs?v=f6fa52b1';
+import { DUR_ICON, durBox } from './score-acc-icons.mjs?v=f6fa52b1';
 import { mountControlsUi } from './score-panel-ctl.mjs?v=a67edcee';
 import { mountChordStrip } from './score-panel-chords.mjs?v=d802a759';
 import { mountEditTools } from './score-panel-tools.mjs?v=09fa4aef';
@@ -27,7 +27,7 @@ import { CONVERT_EXT, convertToHmpscore } from './score-convert.mjs?v=a24d7cf8';
 const FONT_URL = new URL('../../assets/fonts/Bravura.woff2', import.meta.url).href;
 const KEYS = ['C♭ (7♭)', 'G♭ (6♭)', 'D♭ (5♭)', 'A♭ (4♭)', 'E♭ (3♭)', 'B♭ (2♭)', 'F (1♭)', 'C (none)', 'G (1♯)', 'D (2♯)', 'A (3♯)', 'E (4♯)', 'B (5♯)', 'F♯ (6♯)', 'C♯ (7♯)'];
 const TIMES = ['2/4', '3/4', '4/4', '5/4', '6/8', '9/8', '12/8', '2/2', '3/8', '7/8'];
-const ICO = (k, h = 22) => { const ic = DUR_ICON[k]; return `<span aria-hidden="true" style="display:inline-block;vertical-align:middle;height:${h}px;width:${Math.round(h * ic[1])}px;background:currentColor;-webkit-mask:url('${ic[0]}') center/contain no-repeat;mask:url('${ic[0]}') center/contain no-repeat"></span>`; }; // images, not font glyphs
+const ICO = (k, h = 22) => { const ic = DUR_ICON[k], b = durBox(k, h); return `<span aria-hidden="true" style="display:inline-block;vertical-align:middle;height:${b.h}px;width:${b.w}px;background:currentColor;-webkit-mask:url('${ic[0]}') center/contain no-repeat;mask:url('${ic[0]}') center/contain no-repeat"></span>`; }; // images, not font glyphs
 const DUR = [[64, '64th', '1'], [32, '32nd', '2'], [16, '16th', '3'], [8, 'Eighth', '4'], [4, 'Quarter', '5'], [2, 'Half', '6'], [1, 'Whole', '7']];
 const MAX_EXPORT = 6000;
 const TEMPI = [['Grave', 40], ['Largo', 50], ['Adagio', 66], ['Andante', 80], ['Moderato', 100], ['Allegretto', 112], ['Allegro', 132], ['Vivace', 160], ['Presto', 180]];
