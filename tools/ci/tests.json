@@ -429,6 +429,10 @@
    "kind": "node"
   },
   {
+   "file": "test-paint-fx-browser.py",
+   "kind": "selenium"
+  },
+  {
    "file": "test-audio-editor-ui.py",
    "kind": "selenium"
   },

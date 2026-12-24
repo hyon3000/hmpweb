@@ -94,7 +94,10 @@ export async function run(id, img, params, opts = {}) {
     if (!e.fallback) throw new Error('This effect could not be applied to this picture.', { cause: e });
   }
   const f = await get(id);                       // no worker here (or it failed to start): run on the main thread
-  return f.apply(img, params, opts);
+  try { return f.apply(img, params, opts); } catch (e) {
+    if (e.name === 'AbortError') throw e;
+    throw new Error('This effect could not be applied to this picture.', { cause: e });
+  }
 }
 
 // ---- histogram for the Paint UI ----
