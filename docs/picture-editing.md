@@ -221,3 +221,9 @@ Tests:
    - When `hide` exists, the UI calls it to take the original away while the picture is being edited, and to put it back. Only views without `hide` and without `el` get the flat `cover`.
 5. `at` is present whenever the top-left corner of an existing picture changed: on a move, and on a resize from the left or top edge.
 6. A moved existing picture stays on its own page, unless the scanner sets `can.movePage: true`. The writer must then support `at.page !== ref.page`.
+7. Sheets: an Existing record from the sheet scanner also carries `at = { kind: 'cell', sheet, row, col, dx, dy }`. That is the anchor cell plus a pt offset, the same shape as the grid adapter's `locate()`.
+   - `x` and `y` are pt from the top-left of the sheet's cell area at 100%; `page` is the sheet index.
+   - The UI places sheet pictures with `boxRect(Existing.at, width, height)`.
+   - Ids: xlsx `"<sheet>|<drawing part>|<anchor index>"`, ods/fods `"<sheet>|<frame ordinal>"`.
+8. `img:<id>.ref` must copy `width`, `height` and `crop` from the scanner record. Writers find a resize or a crop by comparing the edit with `ref`; a move is shown by `at` being present.
+9. The zip writer behind the zip editors (doc-edit-zip.mjs `writePatched`, core) must be able to leave a part out, so that `removePart` really drops unused media. Until then, families replace an orphaned image with a 1x1 picture.
