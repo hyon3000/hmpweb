@@ -141,7 +141,10 @@ export function describe(paint) {
     let file = 'File: ' + bits + ' ' + ({ gray: 'gray', cmyk: 'CMYK', lab: 'Lab', indexed: 'palette', rgb: 'RGB' }[src.space] || 'RGB');
     if (src.profile) file += ' · profile: ' + src.profile;
     lines.push(file);
-    if (src.bits === 16 || src.float) lines.push((src.float ? '32-bit float file' : '16-bit file') + ': shown in 8 bits with fine dithering. Save as PNG or TIFF can write 16 bits again.');
+    if (src.float) lines.push('32-bit float file: shown in 8 bits with the toning chosen when it was opened.');
+    else if (src.bits === 16) lines.push('16-bit file: ' + (src.layered16 ? 'its layers are shown and edited in 8 bits.'
+      : src.deepLost ? 'shown in 8 bits; it is very big, so only its 8-bit colours are kept.'
+        : 'shown in 8 bits with fine dithering. Save as PNG or TIFF writes its 16 bits again where nothing changed.'));
   }
   return lines;
 }

@@ -71,7 +71,12 @@ export default async function (t) {
   const lines = describe(paint);
   t.ok(/Indexed colour \(2 colours\)/.test(lines[0]), 'mode line: ' + lines[0]);
   t.ok(/16-bit RGB · profile: Adobe RGB \(1998\)/.test(lines[1]), 'file line: ' + lines[1]);
-  t.ok(lines.some(s => /^16-bit file/.test(s)), '"16-bit file" is said');
+  t.ok(lines.some(s => /^16-bit file: .*writes its 16 bits again/.test(s)), '"16-bit file" is said, with what Save keeps');
+  const said = src => { app.doc.ext = { ...app.doc.ext, [SOURCE_KEY]: src }; return describe(paint).slice(1).join(' | '); };
+  t.ok(/32-bit float RGB/.test(said({ format: 'tiff', bits: 32, float: true, space: 'rgb' })) && !/16 bits again/.test(said({ format: 'tiff', bits: 32, float: true, space: 'rgb' })), 'a float file is not promised its bits back');
+  t.ok(/layers are shown and edited in 8 bits/.test(said({ format: 'psd', bits: 16, space: 'rgb', layered16: true })), 'a layered 16-bit file: layers in 8 bits');
+  t.ok(/only its 8-bit colours are kept/.test(said({ format: 'png', bits: 16, space: 'rgb', deepLost: true })), 'a 16-bit file too big to keep says so');
+  t.ok(/File: 8-bit CMYK · profile: Coated FOGRA39/.test(said({ format: 'tiff', bits: 8, space: 'cmyk', profile: 'Coated FOGRA39' })), 'CMYK file line');
   // menus
   const img = app.shell.menus.find(([n]) => n === 'Image')[1], mode = img.find(it => it?.label === 'Mode');
   t.eq(mode?.sub?.map(s => s.label), ['RGB colour', 'Grayscale', 'Indexed colour…', 'Lab colour', 'CMYK colour…'], 'Image > Mode as in Photoshop');
