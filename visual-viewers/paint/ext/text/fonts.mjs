@@ -1,8 +1,7 @@
 // Paint text: fonts from the computer (checklist 159). A "Fonts…" button next to the Font list opens a window with a search box,
 // every name written in its own font. Where the browser has the Local Font Access API (Chrome, Edge) one click (after a
 // friendly note) lists the fonts installed on this computer; everywhere else "Use a font file…" loads a .ttf/.otf/.woff/.woff2
-// file for this visit through the FontFace API. The 17 built-in fonts are always there.
-import { FONTS } from '../../paint-tools.mjs?v=0';
+// file for this visit through the FontFace API. The 17 built-in fonts are always there (paint.fonts / paint.addFont).
 
 export const hasLocalFonts = () => typeof globalThis.queryLocalFonts === 'function';
 // Names (no duplicates, sorted) from what queryLocalFonts() gave: [{ family, fullName, ... }]
@@ -21,10 +20,10 @@ export default {
   setup(paint) {
     const { h } = paint.ui;
     let local = null; // family names of this computer once the person allowed it
-    for (const n of paint.settings.get('recentFonts', [])) if (!FONTS.includes(n)) FONTS.push(n); // earlier picks of system fonts are back in the list
+    for (const n of paint.settings.get('recentFonts', [])) paint.addFont(n); // earlier picks of system fonts are back in the list
     const choose = name => {
-      if (!FONTS.includes(name)) FONTS.push(name);
-      const app = paint.app; app.setOpt('font', name); app.shell?.syncOptions?.(true); app._tool?.setStyle?.({ font: name });
+      paint.addFont(name);
+      paint.setOption('font', name); paint.refreshOptions(); paint.activeTool?.setStyle?.({ font: name });
       if (!['serif', 'sans-serif', 'monospace', 'cursive'].includes(name) && local?.includes(name)) paint.settings.set('recentFonts', [name, ...paint.settings.get('recentFonts', []).filter(x => x !== name)].slice(0, 12));
     };
     async function loadFile(file) {
@@ -37,10 +36,10 @@ export default {
     function open() {
       const search = h('input', { type: 'search', class: 'pt-fontsearch', placeholder: 'Search fonts…', 'aria-label': 'Search fonts', autofocus: true });
       const list = h('div', { class: 'pt-fontlist', role: 'listbox', 'aria-label': 'Fonts' }), note = h('p', { class: 'pt-hint pt-fontnote' });
-      const cur = () => paint.app.opts.font;
+      const cur = () => paint.option('font');
       let dlg;
       const draw = () => {
-        const names = filterFonts([...FONTS, ...(local || []).filter(n => !FONTS.includes(n))], search.value);
+        const fonts = paint.fonts, names = filterFonts([...fonts, ...(local || []).filter(n => !fonts.includes(n))], search.value);
         list.replaceChildren(...names.map(n => { const b = h('button', { type: 'button', class: 'pt-fontitem' + (n === cur() ? ' on' : ''), role: 'option', textContent: n, title: n }); b.style.fontFamily = /\s/.test(n) ? `'${n}'` : n; b.addEventListener('click', () => { choose(n); dlg.close('ok'); }); return b; }),
           ...(names.length ? [] : [h('p', { class: 'pt-hint', textContent: 'No font has that name. Try fewer letters.' })]));
       };

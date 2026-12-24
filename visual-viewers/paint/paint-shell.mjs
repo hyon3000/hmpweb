@@ -168,6 +168,7 @@ export function buildShell(app) {
   buildPanels(app, panels);
 
   /* ----- options bar ----- */
+  optionsRow(app, optbar);
   let optKey = '';
   shell.syncOptions = force => { const k = app.toolId + '|' + !!app.float + '|' + app.advanced + '|' + (app.float ? '' : app.opts.brush); if (k === optKey && !force) return; optKey = k; buildOptions(app, optbar); };
   shell.syncFloat = () => { if (!app.float) return; const f = app.float, set = (n, v) => { const el = optbar.querySelector(`[data-f="${n}"]`); if (el && document.activeElement !== el) el.value = String(v); }; set('w', Math.round(Math.abs(f.sx) * 1000) / 10); set('h', Math.round(Math.abs(f.sy) * 1000) / 10); set('a', Math.round(f.angle * 100) / 100); set('x', Math.round(f.cx - Math.abs(f.w * f.sx) / 2)); set('y', Math.round(f.cy - Math.abs(f.h * f.sy) / 2)); syncStatus(); };
@@ -347,8 +348,8 @@ function buildOptions(app, bar) {
       field('Skew H', 'kx', f.skx, '°', v => f.setSkew(v, f.sky)), field('Skew V', 'ky', f.sky, '°', v => f.setSkew(f.skx, v)),
       btn('⇋', () => f.flip('h'), 'Flip horizontal'), btn('⥮', () => f.flip('v'), 'Flip vertical'),
       sel('Quality', 'filter', FILTERS.map(x => [x.id, x.name])),
-      btn('✔ Apply', () => app.commitFloat(), 'Put the picture down (Enter)', 'pt-primary'), btn('✖ Cancel', () => app.cancelFloat(), 'Cancel (Esc)'));
-    bar.replaceChildren(...kids); return;
+      btn('✔ Apply', () => app.commitFloat(), 'Put the picture down (Enter)', 'pt-primary'), btn('✖ Cancel', () => app.cancelFloat(), 'Cancel (Esc)', 'pt-pin'));
+    fillOptions(bar, kids, 'float'); return;
   }
   const brushLike = ['brush', 'eraser', 'clone', 'heal', 'smudge', 'blur', 'sharpen', 'dodge', 'burn', 'sponge'].includes(id);
   if (id === 'pencil') kids.push(num('Size', 'pencilSize', 1, 100, 1, 'px'));
@@ -397,7 +398,67 @@ function buildOptions(app, bar) {
   if (app.ext) kids.push(...app.ext.options(id)); // a feature tool's options, and options features add to any tool
   if (app.editMask && app.layer?.mask) kids.push(h('span', { class: 'pt-maskbadge', textContent: '◐ Painting on the layer mask' }));
   if (app.quickMask) kids.push(h('span', { class: 'pt-maskbadge', textContent: '◘ Quick mask' }));
-  bar.replaceChildren(...kids.filter(Boolean));
+  fillOptions(bar, kids, id);
+}
+// The bar is one row of fixed height (the picture never jumps). The main buttons (class pt-primary or pt-pin: Done, Apply,
+// Cancel, Crop, and a feature's ui.button({ primary: true })) stay at its right end; the controls that do not fit go into
+// "» More", a box that opens over the picture. They are the same elements, moved, so they keep working.
+function optionsRow(app, bar) {
+  const more = h('button', { type: 'button', class: 'pt-obtn pt-optmore', textContent: '» More', title: 'More options for this tool', 'aria-haspopup': 'true', 'aria-expanded': 'false', hidden: true });
+  const f = bar._fit = { more, end: h('span', { class: 'pt-optend' }), pop: h('div', { class: 'pt-optpop', role: 'group', 'aria-label': 'More tool options', hidden: true }), name: null, items: [], key: '' };
+  more.addEventListener('click', e => { showMore(bar, f.pop.hidden); if (!f.pop.hidden && !e.detail) f.pop.querySelector('input:not([type=range]),select,button,textarea')?.focus(); });
+  app.dialog.addEventListener('pointerdown', e => {
+    if (f.pop.hidden || f.pop.contains(e.target) || more.contains(e.target)) return;
+    showMore(bar, false);
+    if (app.view?.stage.contains(e.target)) { e.preventDefault(); e.stopPropagation(); } // a click on the picture only closes the box
+  }, true);
+  app.dialog.addEventListener('keydown', e => { if (e.key !== 'Escape' || f.pop.hidden) return; e.preventDefault(); e.stopPropagation(); const inside = f.pop.contains(document.activeElement); showMore(bar, false); if (inside) more.focus(); }, true);
+  f.pop.addEventListener('click', e => { const b = e.target.closest('button'); if (b && !b.classList.contains('pt-fmt')) showMore(bar, false); }); // an action closes it, like a menu (B, I, U, S stay)
+  app.dialog.addEventListener('close', () => showMore(bar, false));
+  let w = -1;
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => { if (bar.clientWidth !== w) { w = bar.clientWidth; fitOptions(bar); } }).observe(bar);
+}
+function fillOptions(bar, kids, key) {
+  const f = bar._fit, list = kids.filter(Boolean).map(x => x.nodeType === 1 ? x : h('span', { class: 'pt-hint', textContent: x.textContent ?? String(x) }));
+  f.name = list[0]?.classList.contains('pt-optname') ? list.shift() : null;
+  const pin = el => el.classList.contains('pt-primary') || el.classList.contains('pt-pin');
+  f.items = list.filter(el => !pin(el));
+  const keepOpen = !f.pop.hidden && f.key === key; f.key = key;
+  f.end.replaceChildren(f.more, ...list.filter(pin)); f.pop.replaceChildren();
+  bar.replaceChildren(...(f.name ? [f.name] : []), ...f.items, f.end, f.pop);
+  fitOptions(bar);
+  showMore(bar, keepOpen);
+}
+// Puts back into the row as many controls as fit (in their order) and the rest into the More box.
+function fitOptions(bar) {
+  const f = bar._fit; if (!f || !bar.clientWidth) return; // not on screen yet: done when it gets its size
+  const { items, end, more, pop } = f, focus = document.activeElement;
+  for (const el of items) if (el.parentNode !== bar) bar.insertBefore(el, end);
+  more.hidden = true;
+  const cs = getComputedStyle(bar), gap = parseFloat(cs.columnGap) || 0, right = bar.getBoundingClientRect().right - (parseFloat(cs.paddingRight) || 0) + 0.5;
+  if (end.getBoundingClientRect().right > right) {
+    more.hidden = false;
+    const endW = end.getBoundingClientRect().width;
+    let edge = f.name ? f.name.getBoundingClientRect().right : bar.getBoundingClientRect().left;
+    const edges = items.map(el => { const r = el.getBoundingClientRect(); if (r.width) edge = r.right; return edge; });
+    let k = items.length;
+    while (k > 0 && edges[k - 1] + gap + endW > right) k--;
+    for (let i = items.length - 1; i >= k; i--) pop.prepend(items[i]);
+  }
+  if (!pop.children.length) showMore(bar, false); else if (!pop.hidden) placeMore(bar);
+  if (focus && focus !== document.activeElement && focus.isConnected) focus.focus({ preventScroll: true });
+}
+function showMore(bar, on) {
+  const { more, pop } = bar._fit; on = !!on && pop.children.length > 0;
+  pop.hidden = !on; more.setAttribute('aria-expanded', String(on)); more.classList.toggle('on', on);
+  if (on) placeMore(bar);
+}
+// Under the bar, its right side under the More button, inside the window.
+function placeMore(bar) {
+  const { more, pop } = bar._fit, b = bar.getBoundingClientRect(), m = more.getBoundingClientRect(), vw = document.documentElement.clientWidth || innerWidth;
+  Object.assign(pop.style, { top: Math.round(b.bottom + 2) + 'px', left: '6px', maxHeight: Math.max(120, innerHeight - b.bottom - 12) + 'px' });
+  const w = pop.offsetWidth;
+  pop.style.left = Math.round(Math.max(6, Math.min(m.right - w, vw - w - 6))) + 'px';
 }
 
 /* ===================== dialogs ===================== */

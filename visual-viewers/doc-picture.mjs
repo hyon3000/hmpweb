@@ -303,6 +303,7 @@ export function attachPictures(container, A) {
     const r = hitOld(x, y, doc, ox, oy);
     if (!r) return;
     e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation?.(); e.__hmpPicHit = true;
+    globalThis.hmpPicPress = { x: x, y: y, t: performance.now(), hit: true, done: Promise.resolve() };   // the text editor reads this: the click that follows belongs to the picture, it must not open a text box
     const key = IMG + r.id; select(key);
     const w = els.get(key); if (w) down(e, key, w, { x, y, ox, oy, doc });
   }

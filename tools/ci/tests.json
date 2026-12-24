@@ -949,6 +949,10 @@
    "kind": "selenium"
   },
   {
+   "file": "test-paint-optbar.py",
+   "kind": "selenium"
+  },
+  {
    "file": "test-storage-fetch.cjs",
    "kind": "node"
   },
