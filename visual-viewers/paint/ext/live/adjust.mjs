@@ -6,7 +6,7 @@
 // on top with 'source-atop' (the picture keeps its transparency). On screen the adjusted copy is kept, and the next frame
 // redoes only the rectangle that changed below (painting on a lower layer stays fast). Saved files and merges get the full
 // picture adjusted at full size.
-import { ADJUST, isAdjust, effectsNow, effects, loadRunner, copyImage, isScreen, targetRect, canvasOf, resetCtx, drawMatte, diffBox, historyKey, openTiles, tellOnce } from './common.mjs?v=0';
+import { ADJUST, isAdjust, effectsNow, effects, loadRunner, copyImage, isScreen, targetRect, canvasOf, resetCtx, drawMatte, diffBox, historyKey, openTiles } from './common.mjs?v=0';
 import { KINDS, KIND, resolveKind, kindRunner, defaultParams } from './adjust-kinds.mjs?v=0';
 
 const previews = new WeakMap(); // layer -> { params, ver } while its settings window is open (not in the history)
@@ -64,9 +64,9 @@ export function maskFull(mask, d) {
 // On screen: the adjusted copy through the mask, kept and changed only where the copy or the mask changed
 function screenMasked(view, o, l, s, mask, m, smooth) {
   const h = view.app.history, hk = historyKey(h), R = s.R, mm = s.mm;
-  if (!mm || mm.mask !== mask || mm.data !== mask.data || mm.mk !== s.mk || mm.hk !== hk || mm.bg !== mask.background || mm.R !== R || openTiles(h, mask.data).length) {
-    const full = maskFull(mask, view.doc);
-    s.mm = { mask, data: mask.data, mk: s.mk, hk, bg: mask.background, R, full };
+  if (!mm || mm.mask !== mask || mm.data !== mask.data || mm.x !== mask.x || mm.y !== mask.y || mm.mk !== s.mk || mm.hk !== hk || mm.bg !== mask.background || mm.R !== R || openTiles(h, mask.data).length) {
+    const full = maskFull(mask, view.doc); // (the Move tool moves a mask by changing its x and y)
+    s.mm = { mask, data: mask.data, x: mask.x, y: mask.y, mk: s.mk, hk, bg: mask.background, R, full };
     if (!full) {
       const mt = drawMatte(view, o, mask, m, smooth);
       s.MC = canvasOf(R.w, R.h, s.MC); const g = s.MC.getContext('2d'); resetCtx(g); g.clearRect(0, 0, R.w, R.h); g.drawImage(mt, R.x, R.y, R.w, R.h, 0, 0, R.w, R.h);
@@ -118,14 +118,13 @@ export function drawAdjustment(c, l, m, o, view, force = {}) {
 // For tests and the timing check: how often the screen redid everything and how often only a part
 export const screenStats = l => { const s = screens.get(l); return s ? { full: s.full, part: s.part } : null; };
 
-function thumb(cv, l) {
-  const g = cv.getContext('2d'), k = KIND.get(l.ext?.adjust?.kind);
-  g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
-  const grad = g.createLinearGradient(0, 0, cv.width, 0); grad.addColorStop(0, '#222'); grad.addColorStop(1, '#eee');
-  g.fillStyle = grad; g.beginPath(); g.arc(cv.width / 2, cv.height / 2, cv.height * 0.38, 0, Math.PI * 2); g.fill();
-  g.strokeStyle = '#555'; g.lineWidth = 1; g.stroke();
-  g.fillStyle = '#1a73e8'; g.font = `bold ${Math.round(cv.height * 0.32)}px sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText((k?.name || '?').replace(/[^A-Za-z]/g, '').slice(0, 2), cv.width / 2, cv.height / 2 + 1);
+// The thumbnail: Photoshop's half-black circle (the name says which adjustment it is)
+function thumb(cv) {
+  const g = cv.getContext('2d'), W = cv.width, H = cv.height, r = H * 0.36, cx = W / 2, cy = H / 2;
+  g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#2b2f36'; g.beginPath(); g.arc(cx, cy, r, Math.PI / 2, Math.PI * 1.5); g.closePath(); g.fill();
+  g.strokeStyle = '#2b2f36'; g.lineWidth = 1.5; g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.stroke();
+  return true;
 }
 const uniqueName = (paint, base) => { const names = new Set(paint.layers.map(l => l.name)); let n = 1; while (names.has(`${base} ${n}`)) n++; return `${base} ${n}`; };
 
@@ -187,6 +186,5 @@ export default {
     paint.addMenuItem({ menu: 'Adjustments', label: 'New adjustment layer', separator: 'before', sub: items });
     paint.addMenuItem({ menu: 'Layer', label: 'Adjustment layer settings…', after: 'New adjustment layer', enabled: p => isAdjust(p.layer), run: p => editAdjustment(p, p.layer) });
     paint.on('doc', () => effectsNow(paint.app));
-    paint.on('tool', id => { if (id === 'picker' && paint.layers.some(isAdjust) && paint.app.opts?.sampleAll !== false) tellOnce(paint, 'picker', 'The colour picker reads the layers\' own pixels: adjustment layers are not included in the colour it picks.'); });
   },
 };

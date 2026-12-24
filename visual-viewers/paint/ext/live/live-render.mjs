@@ -19,7 +19,7 @@ export function maskAt(f, l, anchor) {
   return { ...f.mask, x: f.mask.x + (follow ? l.x - a.x : 0), y: f.mask.y + (follow ? l.y - a.y : 0) };
 }
 // Colour-only filters give the same pixels for a part of the picture as for the whole: they can be redone for a part.
-export const pointFilter = e => !!e && !e.sizeChange && (e.group === 'Adjust' || e.menu === 'adjust') && !/^(auto-|equalize|hmp:(look|chroma-key))/.test(e.id);
+export const pointFilter = e => !!e && !e.sizeChange && (e.group === 'Adjust' || e.menu === 'adjust') && !/^(auto-|equalize|dehaze|hmp:(look|chroma-key))/.test(e.id); // (dehaze looks at patches round each pixel)
 
 /* ---------- running the filters ---------- */
 // layer: { x, y, width, height, data } (pixels in document position), anchor: the layer box the masks belong to.
@@ -30,7 +30,7 @@ export async function runChain(app, layer, filters, list, { sync = false, signal
 }
 export function runChainSync(app, layer, filters, list, opts = {}) {
   let failed = false;
-  const res = runChainNow(app, layer, filters, list, { ...opts, wait: (e, img, p) => { const run = syncRunner(app, e); const out = run && run(img, p); if (!out) failed = true; return out || img; } });
+  const res = runChainNow(app, layer, filters, list, { owner: layer, ...opts, wait: (e, img, p) => { const run = syncRunner(app, e); const out = run && run(img, p); if (!out) failed = true; return out || img; } });
   return failed ? null : res;
 }
 function runChainNow(app, layer, filters, list, { region, anchor, owner, wait }) {

@@ -4,7 +4,7 @@
 // listed under the layer in the Layers panel. Layer > Live filters > Apply puts them into the pixels.
 import { BLENDS } from '../../paint-doc.mjs?v=0';
 import { groupsOf } from '../../paint-effects.mjs?v=0';
-import { LIVE, SMART, liveFilters, effects, effectById, tellOnce, typeOf } from './common.mjs?v=0';
+import { LIVE, SMART, liveFilters, effects, effectById, typeOf } from './common.mjs?v=0';
 import { drawLive, runChain, maskAt, forget } from './live-render.mjs?v=0';
 
 const defaultsOf = e => Object.fromEntries((e.params || []).map(p => [p.key, p.default && typeof p.default === 'object' ? JSON.parse(JSON.stringify(p.default)) : p.default]));
@@ -155,7 +155,6 @@ export default {
       { label: 'Delete all live filters', run: p => saveFilters(p, p.layer, [], 'Delete live filters'), enabled: p => liveFilters(p.layer).length > 0 },
     ] });
     paint.addMenuItem({ menu: 'Effects', label: 'Add as live filter…', separator: 'before', run: p => addLiveFilter(p) });
-    paint.on('tool', id => { if (id === 'picker' && paint.layers.some(l => liveFilters(l).length)) tellOnce(paint, 'picker-live', 'The colour picker reads the layers\' own pixels: live filters are not included in the colour it picks.'); });
   },
 };
 export { rows as filterRows };
