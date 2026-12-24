@@ -497,6 +497,18 @@
    "kind": "selenium"
   },
   {
+   "file": "visual-viewers/pic-edit/tests/hwpx-edit.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/pic-edit/tests/hwp-edit.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-pic-edit-hwp.py",
+   "kind": "selenium"
+  },
+  {
    "file": "visual-viewers/doc-picture.test.mjs",
    "kind": "node"
   },
