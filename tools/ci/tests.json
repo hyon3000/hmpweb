@@ -102,6 +102,10 @@
    "kind": "node"
   },
   {
+   "file": "visual-viewers/archive/tests/stream.test.mjs",
+   "kind": "node"
+  },
+  {
    "file": "visual-viewers/archive/tests/ppmd-stress.test.mjs",
    "kind": "node"
   },
@@ -499,6 +503,10 @@
   },
   {
    "file": "test-huge-spill.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-huge-archive.py",
    "kind": "selenium"
   },
   {

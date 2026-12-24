@@ -2,7 +2,9 @@
 // Plain archive browser for RAR, 7-Zip and ZIP files: a list of the files inside and a preview pane (text, pictures; anything else can be saved).
 // Only the headers are read when the archive opens; a file's data is unpacked when you click it. Password-protected archives arrive here already
 // unlocked (password/gate.mjs rebuilds them as an ordinary ZIP), so this viewer never sees a password.
+// A file inside a big solid archive (over 512 MiB unpacked) is unpacked as a stream into a disk temp file (opfs-temp.mjs); the temp files are removed on close.
 import { openArchive, ArchiveError } from './open.mjs?v=4c4c56c3';
+import { tempScope } from '../opfs-temp.mjs';
 const IMG = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', svg: 'image/svg+xml', avif: 'image/avif' };
 const PREVIEW_MAX = 2 * 1024 * 1024;
 const MSG = {
@@ -10,6 +12,8 @@ const MSG = {
   'wrong-password': "That password doesn't look right. Try again.",
   unsupported: 'This archive uses a packing method that cannot be opened here.',
   'too-big': 'This archive is too large to open here once unpacked.',
+  'no-disk': 'There is not enough free disk space to unpack this file. Free some space and try again.',
+  'window-too-big': 'This archive was packed in a way that needs more memory than this browser can give, so it cannot be unpacked here.',
 };
 const el = (t, p = {}, ...k) => { const e = document.createElement(t); Object.assign(e, p); e.append(...k); return e; };
 const human = n => n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
@@ -17,12 +21,12 @@ const isText = b => { const n = Math.min(b.length, 4096); let bad = 0; for (let 
 export async function mountArchive(file, container, { signal } = {}) {
   const root = el('section', { className: 'hmparc' }); root.setAttribute('aria-label', 'Archive: ' + file.name);
   root.style.cssText = 'height:100%;display:flex;flex-direction:column;font:14px system-ui,sans-serif;color:inherit;background:inherit;min-height:0';
-  container.append(root); let disposed = false, url = null;
-  const close = () => { disposed = true; if (url) URL.revokeObjectURL(url); root.remove(); delete container.hmpArchive; };
+  container.append(root); let disposed = false, url = null; const temp = tempScope(); let status = null;
+  const close = () => { disposed = true; temp.dispose(); if (url) URL.revokeObjectURL(url); root.remove(); delete container.hmpArchive; };
   signal?.addEventListener('abort', close, { once: true });
   const note = t => { root.replaceChildren(el('p', { textContent: t, role: 'status' })); root.firstChild.style.padding = '16px'; return close; };
   let arc;
-  try { arc = await openArchive(file, { signal }); }
+  try { arc = await openArchive(file, { signal, temp, onProgress: p => { if (status?.isConnected) status.textContent = 'Unpacking… ' + Math.round(p * 100) + '%'; } }); }
   catch (e) { if (e?.name === 'AbortError') return close; return note(e instanceof ArchiveError && MSG[e.code] ? MSG[e.code] : 'This archive looks damaged, so it cannot be opened.'); }
   const files = arc.entries.filter(e => !e.dir);
   if (!files.length) return note('This archive has no files in it.');
@@ -33,7 +37,7 @@ export async function mountArchive(file, container, { signal } = {}) {
   let token = 0;
   async function show(e, btn) {
     const my = ++token; for (const b of list.querySelectorAll('button')) b.setAttribute('aria-pressed', String(b === btn));
-    pane.replaceChildren(el('p', { textContent: 'Opening…', role: 'status' }));
+    status = el('p', { textContent: 'Opening…', role: 'status' }); pane.replaceChildren(status);
     if (url) { URL.revokeObjectURL(url); url = null; }
     try {
       const ext = (/\.([a-z0-9]+)$/i.exec(e.name) || [])[1]?.toLowerCase() || '', blob = await arc.blob(e.name, IMG[ext]); if (my !== token || disposed) return;

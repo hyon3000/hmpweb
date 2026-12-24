@@ -1,12 +1,14 @@
 // MIT License. Copyright (c) HMP Web contributors.
 // 7-Zip (.7z) reader written from the public 7z format description: signature header, (encoded / encrypted) header, folders of coders.
 // Coders: Copy, LZMA, LZMA2, Deflate, BCJ x86, Delta and 7zAES (AES-256-CBC, SHA-256 key derivation). Not supported (reported politely):
-// BZip2/PPMd/BCJ2/other branch filters. A folder is decoded into memory at once (cap MAX_UNPACKED); the page loads only the headers.
+// BZip2/PPMd/BCJ2/other branch filters. A folder up to MAX_UNPACKED is decoded into memory at once; a bigger one is decoded as a stream
+// (streamFolder: dictionary-sized window, chunks handed to the caller) when the caller can put the members on disk. The page loads only the headers.
 import { ArchiveError, MAX_UNPACKED, readBytes, u32, u64, utf16 } from './common.mjs?v=12678b62';
 import { Sha256 } from './sha.mjs?v=fc918bde';
-import { lzmaDecode, lzma2Decode } from './lzma.mjs?v=03da028f';
+import { lzmaDecode, lzma2Decode, lzmaStream, lzma2Stream } from './lzma.mjs?v=03da028f';
 import { aesCbcDecrypt, utf16le } from '../password/crypto.mjs?v=ea39d5cf';
 import { crc32 } from '../office-region/zip-build.mjs?v=36bc7e2a';
+import { CHUNK, fileChunks, limitTo, aesStage } from './stream-io.mjs';
 import { inflateRaw } from '../office-region/flate.mjs?v=7806cbf2';
 const SIG = [0x37, 0x7a, 0xbc, 0xaf, 0x27, 0x1c];
 const hex = b => [...b].map(x => x.toString(16).padStart(2, '0')).join('');
@@ -88,21 +90,33 @@ function aesProps(pr) { // -> {power, salt, iv}
   const ss = ((b0 >> 7) & 1) + ((pr[1] || 0) >> 4), is = ((b0 >> 6) & 1) + ((pr[1] || 0) & 15);
   const salt = pr.subarray(2, 2 + ss), iv = new Uint8Array(16); iv.set(pr.subarray(2 + ss, 2 + ss + is)); return { power, salt, iv };
 }
-function bcjX86(d) {
-  const allowed = [1, 1, 1, 0, 1, 0, 0, 0], bitNum = [0, 1, 2, 2, 3, 3, 3, 3], ms = b => b === 0 || b === 255; let pos = 0, prevMask = 0, prevPos = -1; const size = d.length;
-  if (size < 5) return d;
-  for (;;) {
-    let p = pos; const limit = size - 4; while (p < limit && (d[p] & 0xfe) !== 0xe8) p++; pos = p; if (p >= limit) break;
-    let gap = pos - prevPos;
-    if (gap > 3) prevMask = 0; else { prevMask = (prevMask << (gap - 1)) & 7; if (prevMask) { const b = d[p + 4 - bitNum[prevMask]]; if (!allowed[prevMask] || ms(b)) { prevPos = pos; prevMask = ((prevMask << 1) & 7) | 1; pos++; continue; } } }
-    prevPos = pos;
-    if (ms(d[p + 4])) {
-      let src = ((d[p + 4] << 24) | (d[p + 3] << 16) | (d[p + 2] << 8) | d[p + 1]) >>> 0, dest;
-      for (;;) { dest = (src - (pos + 5)) >>> 0; if (!prevMask) break; const idx = bitNum[prevMask] * 8, b = (dest >>> (24 - idx)) & 255; if (!ms(b)) break; src = (dest ^ (2 ** (32 - idx) - 1)) >>> 0; }
-      d[p + 4] = ((dest >>> 24) & 1) ? 255 : 0; d[p + 3] = dest >>> 16; d[p + 2] = dest >>> 8; d[p + 1] = dest; pos += 5;
-    } else { prevMask = ((prevMask << 1) & 7) | 1; pos++; }
+// x86 branch converter. run(d, final) converts d in place and returns how many bytes are finished; with final=false the last few bytes
+// (not yet examined) must be given again in front of the next data.
+class Bcj {
+  constructor() { this.base = 0; this.prevMask = 0; this.prevPos = -1; }
+  run(d, final) {
+    const allowed = [1, 1, 1, 0, 1, 0, 0, 0], bitNum = [0, 1, 2, 2, 3, 3, 3, 3], ms = b => b === 0 || b === 255, size = d.length, base = this.base;
+    if (size < 5) return final ? size : 0;
+    let pos = 0, prevMask = this.prevMask, prevPos = this.prevPos - base;
+    for (;;) {
+      let p = pos; const limit = size - 4; while (p < limit && (d[p] & 0xfe) !== 0xe8) p++; pos = p; if (p >= limit) break;
+      let gap = pos - prevPos;
+      if (gap > 3) prevMask = 0; else { prevMask = (prevMask << (gap - 1)) & 7; if (prevMask) { const b = d[p + 4 - bitNum[prevMask]]; if (!allowed[prevMask] || ms(b)) { prevPos = pos; prevMask = ((prevMask << 1) & 7) | 1; pos++; continue; } } }
+      prevPos = pos;
+      if (ms(d[p + 4])) {
+        let src = ((d[p + 4] << 24) | (d[p + 3] << 16) | (d[p + 2] << 8) | d[p + 1]) >>> 0, dest;
+        for (;;) { dest = (src - (base + pos + 5)) >>> 0; if (!prevMask) break; const idx = bitNum[prevMask] * 8, b = (dest >>> (24 - idx)) & 255; if (!ms(b)) break; src = (dest ^ (2 ** (32 - idx) - 1)) >>> 0; }
+        d[p + 4] = ((dest >>> 24) & 1) ? 255 : 0; d[p + 3] = dest >>> 16; d[p + 2] = dest >>> 8; d[p + 1] = dest; pos += 5;
+      } else { prevMask = ((prevMask << 1) & 7) | 1; pos++; }
+    }
+    const done = final ? size : Math.min(pos, size);
+    this.prevMask = prevMask; this.prevPos = prevPos + base; this.base = base + done; return done;
   }
-  return d;
+}
+// Delta filter: each byte is added to the byte `dist` places before it in the output (the ring keeps those bytes between chunks).
+class Delta {
+  constructor(dist) { this.dist = dist; this.ring = new Uint8Array(dist); this.k = 0; }
+  run(o) { const ring = this.ring, dist = this.dist; let k = this.k; for (let i = 0; i < o.length; i++) { const v = (o[i] + ring[k]) & 255; ring[k] = v; o[i] = v; if (++k === dist) k = 0; } this.k = k; return o; }
 }
 const UNSUP = new Set([ID_BCJ2, ID_PPMD, ID_BZIP2]);
 // Decode one folder from its packed streams -> Uint8Array(main output).
@@ -122,8 +136,8 @@ async function decodeFolder(f, packed, getKey) {
       else if (c.id === ID_LZMA) data = lzmaDecode(data, c.props, size);
       else if (c.id === ID_LZMA2) data = lzma2Decode(data, size);
       else if (c.id === ID_DEFLATE) data = await inflateRaw(data, size);
-      else if (c.id === ID_BCJ) data = bcjX86(data.slice(0, size));
-      else if (c.id === ID_DELTA) { const dist = (c.props[0] || 0) + 1, o = data.slice(0, size); for (let i = dist; i < o.length; i++) o[i] = (o[i] + o[i - dist]) & 255; data = o; }
+      else if (c.id === ID_BCJ) { data = data.slice(0, size); new Bcj().run(data, true); }
+      else if (c.id === ID_DELTA) data = new Delta((c.props[0] || 0) + 1).run(data.slice(0, size));
       else if (c.id === ID_AES) { const a = aesProps(c.props), key = getKey(a); if (data.length % 16) data = data.subarray(0, data.length - data.length % 16); data = aesCbcDecrypt(key, a.iv, data, data).subarray(0, size); } // in place: the packed bytes are our own copy
       else throw new ArchiveError('unsupported');
     } catch (e) { if (e instanceof ArchiveError) throw e; throw new ArchiveError(f.coders.some(x => x.id === ID_AES) ? 'wrong-password' : 'corrupt'); } // a decoder failing on decrypted garbage means a wrong password
@@ -131,9 +145,29 @@ async function decodeFolder(f, packed, getKey) {
   if (data.length < f.unpack) throw new ArchiveError('corrupt');
   return data;
 }
+// ---- streaming: one folder as a sequence of chunks (memory = dictionary + a few MiB, whatever the unpacked size) ----
+async function* bcjStage(it) { const f = new Bcj(); let carry = new Uint8Array(0); for await (const c of it) { const b = new Uint8Array(carry.length + c.length); b.set(carry); b.set(c, carry.length); const n = f.run(b, false); carry = b.slice(n); if (n) yield b.subarray(0, n); } if (carry.length) { f.run(carry, true); yield carry; } }
+async function* deltaStage(it, dist) { const f = new Delta(dist); for await (const c of it) yield f.run(c.slice()); } // c may be a view of the LZMA window: never edit it
+// the stages of folder f from the packed bytes to the unpacked ones
+function folderStages(f, getKey, packedIt) {
+  if (f.coders.some(c => c.nin !== 1 || c.nout !== 1)) throw new ArchiveError('unsupported');
+  let inIdx = f.packed[0], it = packedIt; const order = [];
+  for (let guard = 0; guard < 32; guard++) { const ci = f.coders.findIndex(c => c.inBase === inIdx); if (ci < 0) throw new ArchiveError('corrupt'); order.push(ci); const nb = f.binds.find(b => b.o === f.coders[ci].outBase); if (!nb) break; inIdx = nb.i; }
+  for (const ci of order) {
+    const c = f.coders[ci], size = f.sizes[c.outBase];
+    if (c.id === ID_COPY) it = limitTo(it, size);
+    else if (c.id === ID_LZMA) it = lzmaStream(it, c.props, size);
+    else if (c.id === ID_LZMA2) it = lzma2Stream(it, c.props[0] ?? 0xff, size);
+    else if (c.id === ID_BCJ) it = limitTo(bcjStage(it), size);
+    else if (c.id === ID_DELTA) it = limitTo(deltaStage(it, (c.props[0] || 0) + 1), size);
+    else if (c.id === ID_AES) { const a = aesProps(c.props); it = aesStage(it, getKey(a), a.iv, size); }
+    else throw new ArchiveError('unsupported'); // Deflate needs the whole stream: not in the streaming path
+  }
+  return it;
+}
 export const isSevenZip = async file => { const h = await readBytes(file, 0, 6); return SIG.every((v, i) => h[i] === v); };
 // Returns {entries:[{name,size,dir,folder,offset,crc}], encrypted, readFolder(index)}. Throws ArchiveError.
-export async function openSevenZip(file, { password = null, signal } = {}) {
+export async function openSevenZip(file, { password = null, signal, allowBig = false } = {}) {
   const head = await readBytes(file, 0, 32, signal); if (head.length < 32 || !SIG.every((v, i) => head[i] === v)) throw new ArchiveError('corrupt');
   if (crc32(head.subarray(12, 32)) !== u32(head, 8)) throw new ArchiveError('corrupt');
   const off = u64(head, 12), size = u64(head, 20), hcrc = u32(head, 28);
@@ -141,7 +175,8 @@ export async function openSevenZip(file, { password = null, signal } = {}) {
   if (size > 256 * 1024 * 1024 || 32 + off + size > file.size) throw new ArchiveError('corrupt');
   let hdr = await readBytes(file, 32 + off, 32 + off + size, signal); if (crc32(hdr) !== hcrc) throw new ArchiveError('corrupt');
   const packBase = 32;
-  const readPacked = async (s, fi) => { const f = s.folders[fi]; let p = packBase + s.packPos; for (let i = 0; i < f.firstPack; i++) p += s.packSizes[i]; const out = []; for (let i = 0; i < f.packed.length; i++) { const sz = s.packSizes[f.firstPack + i]; if (sz === undefined || p + sz > file.size) throw new ArchiveError('corrupt'); out.push(await readBytes(file, p, p + sz, signal)); p += sz; } return out; };
+  const packRanges = (s, fi) => { const f = s.folders[fi]; let p = packBase + s.packPos; for (let i = 0; i < f.firstPack; i++) p += s.packSizes[i]; const out = []; for (let i = 0; i < f.packed.length; i++) { const sz = s.packSizes[f.firstPack + i]; if (sz === undefined || p + sz > file.size) throw new ArchiveError('corrupt'); out.push([p, p + sz]); p += sz; } return out; };
+  const readPacked = async (s, fi) => { const out = []; for (const [a, b] of packRanges(s, fi)) out.push(await readBytes(file, a, b, signal)); return out; };
   // 7zAES keys take a few hundred thousand hashes: derive them once per (salt, cost) before the synchronous decoder needs them
   const keyCache = new Map();
   const derive = async s => { for (const f of s.folders) for (const c of f.coders) if (c.id === ID_AES) { const a = aesProps(c.props), k = hex(a.salt) + ':' + a.power; if (password == null) throw new ArchiveError('password-needed'); if (!keyCache.get(k)) { await new Promise(r => setTimeout(r, 0)); keyCache.set(k, await sevenKey(password, a.salt, a.power)); } } };
@@ -177,18 +212,31 @@ export async function openSevenZip(file, { password = null, signal } = {}) {
     const sz = streams.subs.sizes[si], crc = streams.subs.crcs[si]; si++;
     entries.push({ name: f.name, size: sz, dir: false, folder: fi, offset, crc }); offset += sz; inFolder++;
   }
-  let total = 0; for (const f of streams.folders) { if (f.unpack > MAX_UNPACKED) throw new ArchiveError('too-big'); total += f.unpack; }
-  if (total > 8 * MAX_UNPACKED) throw new ArchiveError('too-big');
+  // a folder over MAX_UNPACKED is only decoded as a stream (streamFolder), which needs a place for the members: the caller's disk temp scope (option allowBig)
+  let total = 0; for (const f of streams.folders) { if (f.unpack > MAX_UNPACKED && !allowBig) throw new ArchiveError('too-big'); total += f.unpack; }
+  if (total > 8 * MAX_UNPACKED && !allowBig) throw new ArchiveError('too-big');
   const readFolder = async (i, sig) => {
     await derive(streams); const f = streams.folders[i];
     const out = await decodeFolder(f, await readPacked(streams, i), a => keyCache.get(hex(a.salt) + ':' + a.power));
     return out.subarray(0, f.unpack);
   };
-  const api = { entries, encrypted, readFolder, folders: streams.folders.length, folderSize: i => streams.folders[i].unpack };
+  const key = async sig => { await derive(streams); return a => keyCache.get(hex(a.salt) + ':' + a.power); };
+  // chunks of the unpacked folder i (valid until the next chunk is asked for); memory: dictionary + a few MiB. Throws 'window-too-big' for a dictionary over 1 GiB.
+  const streamFolder = async function* (i, sig) { const gk = await key(sig), f = streams.folders[i], [r] = packRanges(streams, i); try { yield* folderStages(f, gk, fileChunks(file, r[0], r[1], sig)); } catch (e) { throw wrapErr(e, f); } };
+  const wrapErr = (e, f) => e instanceof ArchiveError || e?.name === 'AbortError' ? e : Object.assign(new ArchiveError(f.coders.some(x => x.id === ID_AES) ? 'wrong-password' : 'corrupt'), { cause: e });
+  const api = { entries, encrypted, readFolder, streamFolder, big: i => streams.folders[i].unpack > MAX_UNPACKED, folders: streams.folders.length, folderSize: i => streams.folders[i].unpack };
   if (encrypted) { // wrong-password check: decode the smallest encrypted folder and compare the file CRCs
     if (password == null) return api;
     let best = -1; streams.folders.forEach((f, i) => { if (f.coders.some(c => c.id === ID_AES) && (best < 0 || f.unpack < streams.folders[best].unpack)) best = i; });
-    let buf; try { buf = await readFolder(best, signal); } catch (e) { if (e?.code === 'corrupt') throw new ArchiveError('wrong-password'); throw e; }
+    let buf;
+    if (api.big(best)) { // too big to decode now: the first megabyte decides (garbage after a wrong password stops the decoder early); the full CRCs are checked when the files are unpacked
+      const parts = []; let n = 0;
+      try { for await (const c of streamFolder(best, signal)) { parts.push(c.slice()); n += c.length; if (n >= CHUNK) break; } } catch (e) { if (e?.code === 'corrupt') throw new ArchiveError('wrong-password'); throw e; }
+      buf = new Uint8Array(n); let o = 0; for (const p of parts) { buf.set(p, o); o += p.length; }
+      for (const e of entries) if (e.folder === best && e.crc != null && e.offset + e.size <= n && crc32(buf.subarray(e.offset, e.offset + e.size)) !== e.crc) throw new ArchiveError('wrong-password');
+      return api;
+    }
+    try { buf = await readFolder(best, signal); } catch (e) { if (e?.code === 'corrupt') throw new ArchiveError('wrong-password'); throw e; }
     for (const e of entries) if (e.folder === best && e.crc != null && crc32(buf.subarray(e.offset, e.offset + e.size)) !== e.crc) throw new ArchiveError('wrong-password');
     if (streams.folders[best].crc != null && crc32(buf) !== streams.folders[best].crc) throw new ArchiveError('wrong-password');
   }

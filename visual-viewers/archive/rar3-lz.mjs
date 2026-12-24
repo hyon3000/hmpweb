@@ -5,6 +5,7 @@ import { ArchiveError } from './common.mjs?v=12678b62';
 import { Bits, buildHuff, decodeSym, readLengths } from './huff.mjs?v=9970d751';
 import { FilterState } from './rar3-vm.mjs?v=8c30e43e';
 import { Ppmd7 } from './rar3-ppmd.mjs?v=27e4c228';
+import { IN_MARGIN } from './rar5-lz.mjs?v=c3438b18';
 const NC = 299, DC = 60, LDC = 17, RC = 28;
 const LBASE = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224], LBITS = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5];
 const SDBASE = [0, 4, 8, 16, 32, 64, 128, 192], SDBITS = [2, 2, 3, 4, 5, 6, 6, 6];
@@ -33,24 +34,28 @@ function readTables(st, bits) {
 }
 // Runs the filters recorded while decoding over a copy of one file's bytes (start = its offset in the solid group's buffer).
 export const applyFilters = (st, bytes, start) => st.fs.blocks.length ? st.fs.apply(bytes, start) : bytes;
-// Decode one file into out[start..end). The state carries over between the files of a solid archive.
-export function unpack3(st, src, out, start, end) {
-  const bits = new Bits(src); let op = start;
+// Decode one file into io.out[io.op..io.fileEnd). The state carries over between the files of a solid archive. A synchronous generator (see rar5-lz.mjs core5 for
+// the io fields): yields 1 = more packed input needed, 0 = window nearly full. unpack3 runs it over a whole file in one go.
+export function* core3(io, st) {
+  const out = io.out, bits = new Bits(io.buf);
+  let op = io.op, end = io.fileEnd, stop = Math.min(end, io.lim), inLim = io.eof ? Infinity : (io.buf.length - IN_MARGIN) * 8;
+  const reload = () => { bits.b = io.buf; bits.bp -= io.shift * 8; if (st.isPPM) { st.ppm.src = io.buf; st.ppm.pos -= io.shift; } io.shift = 0; op = io.op; end = io.fileEnd; stop = Math.min(end, io.lim); inLim = io.eof ? Infinity : (io.buf.length - IN_MARGIN) * 8; };
   if (!st.tablesRead) readTables(st, bits);
   if (!st.isPPM && !st.tabs) throw corrupt();
   const copy = (len, dist) => { if (dist > op || dist < 1) throw corrupt(); let n = Math.min(len, end - op), s = op - dist; if (dist >= n) { out.copyWithin(op, s, s + n); op += n; } else for (; n > 0; n--) out[op++] = out[s++]; };
   const ppmEnd = () => { st.tablesRead = false; }; // after a PPMd file the next one starts with a block header
-  while (op < end) {
+  outer: for (;;) {
+  while (op < stop && (st.isPPM ? st.ppm.pos * 8 : bits.bp) < inLim) {
     if (st.isPPM) {
-      const P = st.ppm, ch = P.decodeSymbol(); if (ch < 0 || P.pos > src.length + 8) throw corrupt();
+      const P = st.ppm, ch = P.decodeSymbol(); if (ch < 0 || P.pos > io.buf.length + 8) throw corrupt();
       if (ch !== st.esc) { out[op++] = ch; continue; }
       const nx = P.decodeSymbol();
       if (nx === 0) { bits.bp = P.pos * 8; readTables(st, bits); continue; }
-      if (nx === 2) { ppmEnd(); break; }
+      if (nx === 2) { ppmEnd(); break outer; }
       if (nx === 3) {
         const first = P.decodeSymbol(); let n = (first & 7) + 1; if (n === 7) n = P.decodeSymbol() + 7; else if (n === 8) n = P.decodeSymbol() * 256 + P.decodeSymbol();
         const code = new Uint8Array(n); for (let i = 0; i < n; i++) { const c = P.decodeSymbol(); if (c < 0) throw corrupt(); code[i] = c; }
-        if (first < 0 || !st.fs.add(first, code, op)) throw corrupt(); continue;
+        if (first < 0 || !st.fs.add(first, code, io.base + op)) throw corrupt(); continue;
       }
       if (nx === 4) { let dist = 0, len = 0; for (let i = 0; i < 4; i++) { const c = P.decodeSymbol(); if (c < 0) throw corrupt(); if (i === 3) len = c; else dist = dist * 256 + c; } copy(len + 32, dist + 2); continue; }
       if (nx === 5) { const len = P.decodeSymbol(); if (len < 0) throw corrupt(); copy(len + 4, 1); continue; }
@@ -76,14 +81,14 @@ export function unpack3(st, src, out, start, end) {
       const bf = bits.peek(16); let newTable, newFile = false;
       if (bf & 0x8000) { newTable = true; bits.skip(1); } else { newFile = true; newTable = !!(bf & 0x4000); bits.skip(2); }
       st.tablesRead = !newTable;
-      if (newFile) break;
+      if (newFile) break outer;
       if (newTable) readTables(st, bits);
       continue;
     }
     if (sym === 257) { // VM filter program: recorded now, applied to the finished file by applyFilters
       const first = bits.read(8); let n = (first & 7) + 1; if (n === 7) n = bits.read(8) + 7; else if (n === 8) n = bits.read(16);
       const code = new Uint8Array(n); for (let i = 0; i < n; i++) code[i] = bits.read(8);
-      if (bits.atEnd || !st.fs.add(first, code, op)) throw corrupt();
+      if (bits.atEnd || !st.fs.add(first, code, io.base + op)) throw corrupt();
       continue;
     }
     if (sym === 258) { if (st.lastLen) copy(st.lastLen, st.lastDist); continue; }
@@ -95,6 +100,11 @@ export function unpack3(st, src, out, start, end) {
     st.old[3] = st.old[2]; st.old[2] = st.old[1]; st.old[1] = st.old[0]; st.old[0] = dist; st.lastLen = 2; st.lastDist = dist; copy(2, dist);
     if (bits.atEnd) throw corrupt();
   }
+  if (op >= end) break;
+  if ((st.isPPM ? st.ppm.pos * 8 : bits.bp) >= inLim) { io.consumed = st.isPPM ? st.ppm.pos : bits.bp >>> 3; io.op = op; yield 1; } else { io.op = op; yield 0; }
+  reload();
+  }
+  io.op = op; const src = io.buf;
   if (op !== end) throw corrupt();
   if (st.isPPM) { // swallow the end-of-file marker (escape, 2) so the next file of a solid archive starts at its header
     try { const P = st.ppm; if (P.pos <= src.length + 4) { const c = P.decodeSymbol(); if (c === st.esc) { const nx = P.decodeSymbol(); if (nx === 2) { st.tablesRead = false; } else if (nx === 0) { st.tablesRead = false; } } } } catch { /* ignore */ }
@@ -102,4 +112,9 @@ export function unpack3(st, src, out, start, end) {
   }
   // the end-of-file marker may follow the last bytes: consume it so a solid successor sees the right state
   if (!bits.atEnd && st.tabs && bits.bp < src.length * 8 - 8) { try { const save = bits.bp, sym = decodeSym(bits, st.tabs.ld); if (sym === 256) { const bf = bits.peek(16); if (bf & 0x8000) { st.tablesRead = false; } else { st.tablesRead = !(bf & 0x4000); } } else bits.bp = save; } catch { /* ignore */ } }
+}
+// Decode one file in one go: src = its (decrypted) packed bytes, out[start..end) receives the data.
+export function unpack3(st, src, out, start, end) {
+  const io = { buf: src, eof: true, out, op: start, fileEnd: end, lim: Infinity, base: 0, shift: 0, consumed: 0 }, it = core3(io, st);
+  while (!it.next().done);
 }
