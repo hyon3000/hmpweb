@@ -151,6 +151,7 @@ export class Ext {
     this.toolOpts.push(...stage.toolOpts); this.menuSpecs.push(...stage.menus); this.shortcutSpecs.push(...stage.shortcuts);
     for (const [name, fn] of stage.listeners) this.listen(name, fn);
     this.features.push({ feature, api });
+    if (stage.tools.length) safe(() => this.app.shell?.syncTools?.()); // a feature added while Paint is open: its tools join the toolbox
     return true;
   }
   listen(name, fn) { if (!this.listeners.has(name)) this.listeners.set(name, new Set()); this.listeners.get(name).add(fn); return () => this.listeners.get(name)?.delete(fn); }
@@ -376,8 +377,13 @@ export class PaintApi {
   _needStep(what) { if (!this._app.history.active) throw devError(`${what}() needs an open step: use paint.step() or paint.beginStep()`); }
 
   /* ---------- registering (inside setup) ---------- */
-  // { id, name, icon, key?, cursor?, after?/before? (a tool id), create(paint) -> tool, options?(ui, paint) -> [elements] }
-  addTool(spec) { if (!spec?.id || typeof spec.create !== 'function') throw devError('addTool needs an id and create()'); this._reg('tools', { name: spec.id, icon: '•', key: '', ...spec }); }
+  // { id, name, icon, key?, cursor?, after?/before? (a tool id), group? (a toolbox group id, e.g. 'eraser'), create(paint) -> tool,
+  // options?(ui, paint) -> [elements] }. A tool with a group goes into that group's slot of the toolbox (its flyout).
+  addTool(spec) {
+    if (!spec?.id || typeof spec.create !== 'function') throw devError('addTool needs an id and create()');
+    if (spec.group != null && (typeof spec.group !== 'string' || !/^[a-z][a-z0-9-]*$/.test(spec.group))) throw devError(`addTool "${spec.id}": group must be a group id like 'eraser'`);
+    this._reg('tools', { name: spec.id, icon: '•', key: '', ...spec });
+  }
   // Adds controls to the options bar of tools (built-in or a feature's): build(ui, paint) -> [elements]
   addToolOptions(ids, build) { this._reg('toolOpts', { ids: [].concat(ids), build }); }
   // { menu: 'Image' | 'Edit/Transform' | a new menu, label, run(paint), after?/before? (a label), separator?, key?, enabled?(paint), checked?(paint), sub? }

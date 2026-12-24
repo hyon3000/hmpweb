@@ -394,7 +394,7 @@ def measure_part(tag):
     @part('measure')
     def _():
         js("__T.app.view.fit()"); time.sleep(.3)
-        check('the Measure tool is in the toolbox', js("return !!document.querySelector('#dlg-paint [data-tool=measure]')"))
+        check('the Measure tool is in the toolbox (the eyedropper group, with the colour picker)', js("return (__T.app.shell.toolSlots().find(s => s.group === 'eyedropper')?.tools || []).map(r => r[0]).join()") == 'picker,measure')
         js("__T.app.setTool('measure')"); time.sleep(.3)
         xy = lambda x, y: js("const a=__T.app,r=a.view.stage.getBoundingClientRect(),p=a.view.toScreen(arguments[0],arguments[1]);return [r.left+p.x,r.top+p.y]", x, y)
         a, b = xy(10, 10), xy(70, 14)
@@ -479,8 +479,8 @@ except SystemExit: raise
 except Exception as e:
     check('test ran without crashing', False, traceback.format_exc()[-800:])
 finally:
-    quit_(); srv.shutdown()
-    shutil.rmtree(tmp / 'downloads', ignore_errors=True)
+    try: quit_(); srv.shutdown()
+    finally: shutil.rmtree(tmp, ignore_errors=True) # this run's own folder (pictures, downloads, screenshots unless PAINT_SHOTS keeps them elsewhere), by its exact path
 print(f'\n{len(passes)} passed, {len(fails)} failed'); [print('FAILED:', f) for f in fails]
 print('screenshots:', *[p for p, _ in SHOT_LIST], sep='\n  ')
 sys.exit(1 if fails else 0)

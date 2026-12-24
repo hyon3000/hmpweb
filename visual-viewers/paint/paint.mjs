@@ -52,6 +52,7 @@ export class App {
     this.units = loadPrefs().units || 'px';
     this.colors = { fg: [0, 0, 0, 255], bg: [255, 255, 255, 255] };
     this.recent = loadPrefs().recent || []; this.custom = loadPrefs().custom || [];
+    this.toolSlots = loadPrefs().toolSlots || {}; // the tool each toolbox group shows (the one chosen last)
     this.sel = null; this.float = null; this.quickMask = false; this.editMask = false;
     this.paths = []; this.currentPath = null; this.picked = new Set(); this.scratch = {};
     this.toolId = 'brush'; this.prevTool = 'brush'; this.pointPick = null; this.clip = null;
@@ -156,7 +157,7 @@ export class App {
     });
   }
   baseName() { return baseName(this.fileName); }
-  savePrefs() { try { localStorage.setItem(PREFS, JSON.stringify({ opts: this.opts, advanced: this.advanced, units: this.units, recent: this.recent.slice(0, 16), custom: this.custom.slice(0, 16) })); } catch { /* private mode */ } }
+  savePrefs() { try { localStorage.setItem(PREFS, JSON.stringify({ opts: this.opts, advanced: this.advanced, units: this.units, recent: this.recent.slice(0, 16), custom: this.custom.slice(0, 16), toolSlots: this.toolSlots })); } catch { /* private mode */ } }
   setColor(which, c) { this.colors[which] = c.slice(); const k = c.slice(0, 3).join(); this.recent = [c.slice(), ...this.recent.filter(x => x.slice(0, 3).join() !== k)].slice(0, 16); this.shell.sync(); this.tool?.setStyle?.(which === 'fg' ? { color: c.slice() } : { bg: c.slice() }); this._tool?.restyle?.(which === 'fg' ? { stroke: c.slice() } : {}); this.savePrefs(); }
   addCustom(c) { this.custom = [c.slice(), ...this.custom].slice(0, 16); this.savePrefs(); }
   setOpt(k, v) { this.opts[k] = v; this.savePrefs(); this.shell.syncOptions?.(); }
@@ -848,6 +849,8 @@ export class App {
       if (k === 'Enter') { if (this.float) run(() => this.commitFloat()); return; }
       if (k === 'Delete' || k === 'Backspace') { run(() => this.float ? this.cancelFloat() : this.clearSelection()); return; }
       if (k === 'F11') { run(() => this.shell.fullScreen()); return; }
+      // Shift + a tool's letter goes round the tools of its group (Photoshop): Shift+M rectangle -> ellipse -> rectangle ...
+      if (e.shiftKey && !e.altKey && /^[a-z]$/.test(k) && this.shell.cycleTool?.(k)) { e.preventDefault(); e.stopPropagation(); return; }
       const tools = { b: 'brush', n: 'pencil', e: 'eraser', v: 'move', m: e.shiftKey ? 'select-ellipse' : 'select-rect', l: e.shiftKey ? 'select-poly' : 'select-free', w: 'wand', c: 'crop', t: 'text', g: e.shiftKey ? 'fill' : 'gradient', u: 'shape', p: 'pen', h: 'hand', s: 'clone', j: 'heal', o: e.shiftKey ? 'burn' : 'dodge', r: 'blur', k: 'fill' }; // I and Z: the picker and magnifier features
       if (tools[k] && !e.altKey) { run(() => this.setTool(tools[k])); return; }
       if (k === 'x') { run(() => { const f = this.colors.fg; this.colors.fg = this.colors.bg; this.colors.bg = f; this.shell.sync(); }); return; }

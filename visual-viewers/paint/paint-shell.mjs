@@ -13,17 +13,41 @@ import { groupsOf } from './paint-effects.mjs?v=0';
 
 const SEP = '-';
 const isNarrow = app => app.shell.root.clientWidth < 640;
-// Paint's own tools; the features' tools (ext/features.mjs, e.g. the colour picker and the magnifier) go in their places.
+// Paint's own tools, in Photoshop's order; the features' tools (ext/features.mjs, e.g. the colour picker and the magnifier)
+// go in their places (after / before a tool id).
 export const TOOLBOX = [
   ['move', '✥', 'V'], ['select-rect', '⬚', 'M'], ['select-ellipse', '◯', 'Shift+M'], ['select-free', '➰', 'L'], ['select-poly', '⬠', 'Shift+L'], ['wand', '✨', 'W'],
-  ['crop', '⌗', 'C'], ['brush', '🖌', 'B'], ['pencil', '✏', 'N'], ['eraser', '⌫', 'E'], ['fill', '🪣', 'K'], ['gradient', '▤', 'G'],
-  ['clone', '⎘', 'S'], ['heal', '✚', 'J'], ['smudge', '☝', ''], ['blur', '💧︎', 'R'], ['sharpen', '△', ''], ['dodge', '◐', 'O'], ['burn', '◑', 'Shift+O'], ['sponge', '◍', ''],
-  ['text', 'T', 'T'], ['line', '╱', ''], ['curve', '∿', ''], ['shape', '⬟', 'U'], ['pen', '✒', 'P'], ['hand', '✋', 'H'],
+  ['crop', '⌗', 'C'], ['heal', '✚', 'J'], ['brush', '🖌', 'B'], ['pencil', '✏', 'N'], ['clone', '⎘', 'S'], ['eraser', '⌫', 'E'], ['fill', '🪣', 'K'], ['gradient', '▤', 'G'],
+  ['blur', '💧︎', 'R'], ['sharpen', '△', ''], ['smudge', '☝', ''], ['dodge', '◐', 'O'], ['burn', '◑', 'Shift+O'], ['sponge', '◍', ''],
+  ['pen', '✒', 'P'], ['text', 'T', 'T'], ['line', '╱', ''], ['curve', '∿', ''], ['shape', '⬟', 'U'], ['hand', '✋', 'H'],
 ];
+// Tool groups, like Photoshop's: the toolbox shows one slot per group with the group's last-used tool, and the others in the
+// slot's flyout. A feature's tool names its group with addTool({ group }); these are the groups of Paint's own tools and of
+// the features' tools that came before groups. A tool without a group has a slot of its own.
+export const TOOL_GROUPS = {
+  move: 'move', 'select-rect': 'marquee', 'select-ellipse': 'marquee', 'select-free': 'lasso', 'select-poly': 'lasso', 'magnetic-lasso': 'lasso',
+  'quick-select': 'quick-select', wand: 'quick-select', crop: 'crop', picker: 'eyedropper', measure: 'eyedropper', heal: 'healing',
+  brush: 'brush', pencil: 'brush', clone: 'clone', eraser: 'eraser', fill: 'fill', gradient: 'fill', blur: 'blur', sharpen: 'blur', smudge: 'blur',
+  dodge: 'dodge', burn: 'dodge', sponge: 'dodge', pen: 'pen', text: 'type', 'direct-select': 'path-select', line: 'shape', curve: 'shape', shape: 'shape',
+  hand: 'hand', magnifier: 'zoom',
+};
 const ICON = Object.fromEntries(TOOLBOX.map(([id, i]) => [id, i]));
 const iconOf = (app, id) => app.ext?.tool(id)?.icon || ICON[id] || '';
 const nameOf = (app, id) => app.ext?.tool(id)?.name || TOOL_NAMES[id] || '';
 const hasTool = (app, id) => !!(ICON[id] || app.ext?.tool(id));
+export const groupOf = (app, id) => app.ext?.tool(id)?.group || TOOL_GROUPS[id] || null;
+// The letter of a tool key that Shift+letter goes round with ('M' and 'Shift+M' -> 'm'; 'Alt+R' and '' -> '')
+const keyLetter = k => { const s = String(k || '').replace(/^shift\+/i, ''); return /^[a-z]$/i.test(s) ? s.toLowerCase() : ''; };
+// The toolbox slots in order: [{ group, tools: [[id, icon, key], ...] }] (every tool of a group in the slot of its first tool)
+export function toolSlots(app) {
+  const out = [], byGroup = new Map();
+  for (const row of app.ext ? app.ext.toolbox(TOOLBOX) : TOOLBOX) {
+    const g = groupOf(app, row[0]), s = g ? byGroup.get(g) : null;
+    if (s) { s.tools.push(row); continue; }
+    const slot = { group: g, tools: [row] }; out.push(slot); if (g) byGroup.set(g, slot);
+  }
+  return out;
+}
 
 export function buildShell(app) {
   const root = app.dialog;
@@ -91,7 +115,7 @@ export function buildShell(app) {
   const closeMenus = () => { closeFrom(0); openBtn?.setAttribute('aria-expanded', 'false'); openBtn = null; };
   shell.closeMenus = closeMenus;
   // path: the menu names down to the item, e.g. ['Image', 'Rotate 90° right'] (features can record and replay it)
-  const runItem = (it, path) => { closeMenus(); app.focusCanvas(); app.ext?.emit('command', { path, label: it.label }); Promise.resolve().then(() => it.run()).catch(e => app.fail(e)); };
+  const runItem = (it, path) => { closeMenus(); app.focusCanvas(); if (!it.quiet) app.ext?.emit('command', { path, label: it.label }); Promise.resolve().then(() => it.run()).catch(e => app.fail(e)); }; // quiet: not a command (a tool from a toolbox flyout)
   const place = (el, x, y) => { const pr = appEl.getBoundingClientRect(), w = el.offsetWidth, hh = el.offsetHeight; Object.assign(el.style, { left: Math.max(0, Math.min(x, pr.width - w)) + 'px', top: Math.max(0, Math.min(y, pr.height - hh)) + 'px' }); };
   const renderMenu = async (items, host, back, level = 0, path = []) => {
     host.replaceChildren();
@@ -124,13 +148,21 @@ export function buildShell(app) {
       host.append(b);
     }
   };
-  const openMenu = (btn, items) => {
+  // o.side 'right': to the right of the button, or of element o.beside (the toolbox flyouts), else under the button;
+  // o.label names the menu; o.className adds a class
+  const openMenu = (btn, items, o = {}) => {
     closeMenus();
-    const m = h('div', { class: 'pt-menu', role: 'menu' });
+    const m = h('div', { class: 'pt-menu' + (o.className ? ' ' + o.className : ''), role: 'menu', 'aria-label': o.label || null });
     appEl.append(m); levels = [m]; openBtn = btn; btn.setAttribute('aria-expanded', 'true');
-    renderMenu(items, m, null, 0, [btn.dataset.menu || (btn.title || btn.textContent).replace(/\s*▾$/, '').trim()]).then(() => { if (levels[0] !== m) return; const r = btn.getBoundingClientRect(), pr = appEl.getBoundingClientRect(); place(m, r.left - pr.left, r.bottom - pr.top); m.querySelector('.pt-mi:not([disabled])')?.focus({ preventScroll: true }); });
+    renderMenu(items, m, null, 0, [btn.dataset.menu || (btn.title || btn.textContent).replace(/\s*▾$/, '').trim()]).then(() => {
+      if (levels[0] !== m) return;
+      const r = btn.getBoundingClientRect(), pr = appEl.getBoundingClientRect();
+      if (o.side === 'right') place(m, (o.beside || btn).getBoundingClientRect().right - pr.left + 2, r.top - pr.top); else place(m, r.left - pr.left, r.bottom - pr.top);
+      (m.querySelector('.pt-mi[aria-checked="true"]:not([disabled])') || m.querySelector('.pt-mi:not([disabled])'))?.focus({ preventScroll: true });
+    });
   };
   shell.openMenu = openMenu;
+  shell.menuOpenFor = btn => levels.length > 0 && openBtn === btn;
   appEl.addEventListener('pointerdown', e => { if (levels.length && !e.target.closest('.pt-menu') && !e.target.closest('.pt-menubtn') && !e.target.closest('.pt-ddbtn')) closeMenus(); }, true);
   appEl.addEventListener('keydown', e => {
     if (!levels.length) return;
@@ -151,12 +183,9 @@ export function buildShell(app) {
 
   /* ----- ribbon (simple view, like Windows Paint) ----- */
   buildRibbon(app, ribbon, openMenu);
-  /* ----- toolbox (Advanced) ----- */
-  for (const [id, icon, key] of app.ext ? app.ext.toolbox(TOOLBOX) : TOOLBOX) {
-    const b = h('button', { type: 'button', class: 'pt-tool', dataset: { tool: id }, title: nameOf(app, id) + (key ? ' (' + key + ')' : ''), 'aria-label': nameOf(app, id), textContent: icon });
-    b.addEventListener('click', () => app.setTool(id));
-    toolbox.append(b);
-  }
+  /* ----- toolbox (Advanced): one slot per tool group ----- */
+  const tools = buildToolbox(app, toolbox, openMenu);
+  Object.assign(shell, { toolSlots: () => tools.slots, cycleTool: tools.cycle, syncTools: tools.rebuild, toolName: id => nameOf(app, id) });
   const swatchFg = h('button', { type: 'button', class: 'pt-tb-fg', title: 'Colour 1 (click to change)', 'aria-label': 'Colour 1' }), swatchBg = h('button', { type: 'button', class: 'pt-tb-bg', title: 'Colour 2 (click to change)', 'aria-label': 'Colour 2' });
   swatchFg.addEventListener('click', () => editColours(app, 'fg')); swatchBg.addEventListener('click', () => editColours(app, 'bg'));
   const swap = h('button', { type: 'button', class: 'pt-tb-swap', title: 'Swap colours (X)', 'aria-label': 'Swap colours', textContent: '⇄' });
@@ -164,6 +193,7 @@ export function buildShell(app) {
   const qm = h('button', { type: 'button', class: 'pt-tool pt-qm', title: 'Quick mask (Q): paint the selection', 'aria-label': 'Quick mask', textContent: '◘' });
   qm.addEventListener('click', () => app.setQuickMask(!app.quickMask));
   toolbox.append(h('div', { class: 'pt-tb-colors' }, swatchFg, swatchBg, swap), qm);
+  tools.fit();
   /* ----- panels (Advanced) ----- */
   buildPanels(app, panels);
 
@@ -178,6 +208,7 @@ export function buildShell(app) {
     title.textContent = (app.dirty ? '• ' : '') + app.fileName + ' - Paint';
     adv.checked = app.advanced;
     appEl.classList.toggle('pt-adv', app.advanced);
+    tools.sync(); // (a slot shows the tool of its group chosen last)
     for (const b of appEl.querySelectorAll('[data-tool]')) { const on = b.dataset.tool === app.toolId; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
     swatchFg.style.background = css(app.colors.fg); swatchBg.style.background = css(app.colors.bg);
     qm.classList.toggle('on', app.quickMask);
@@ -189,6 +220,78 @@ export function buildShell(app) {
   shell.fullScreen = () => { const on = !appEl.classList.contains('pt-full'); appEl.classList.toggle('pt-full', on); try { if (on) root.requestFullscreen?.().catch(() => {}); else if (document.fullscreenElement) document.exitFullscreen(); } catch { /* fine */ } setTimeout(() => app.view.resize(), 50); };
   shell.newDialog = () => newDialog(app);
   return shell;
+}
+
+/* ===================== toolbox ===================== */
+// The Advanced toolbox: one slot per tool group, showing the group's last-used tool, with a corner mark when the group has
+// more tools. Holding the slot, a right-click or a click on the mark opens a flyout with the group's tools and their keys.
+// Shift + the key of a group's tool goes round the group (Photoshop); the keys alone choose their own tools as before.
+// The slots take more columns when the window is too short for them, so every tool, the colours and quick mask stay on screen.
+function buildToolbox(app, toolbox, openMenu) {
+  app.toolSlots ||= {};
+  const box = h('div', { class: 'pt-tbslots' }); // (display: contents: the slots are cells of the toolbox grid)
+  toolbox.prepend(box);
+  let slots = [], btns = [], holdT = 0, lastFit = '';
+  const shownOf = s => { const id = app.toolSlots[s.group]; return s.group && s.tools.some(r => r[0] === id) ? id : s.tools[0][0]; };
+  const letterOf = s => s.tools.map(r => keyLetter(r[2])).find(Boolean) || '';
+  const show = (b, s) => {
+    const id = shownOf(s), row = s.tools.find(r => r[0] === id), others = s.tools.filter(r => r[0] !== id);
+    if (b.dataset.tool === id && b._n === s.tools.length) return;
+    b.dataset.tool = id; b._n = s.tools.length;
+    b.firstChild.textContent = row[1];
+    b.setAttribute('aria-label', nameOf(app, id));
+    b.title = nameOf(app, id) + (row[2] ? ' (' + row[2] + ')' : '') + (others.length ? ' · hold or right-click for ' + others.map(r => nameOf(app, r[0])).join(', ') : '');
+  };
+  const flyout = (s, b) => {
+    if (app.shell?.menuOpenFor?.(b)) return;
+    const cur = shownOf(s), letter = letterOf(s);
+    const items = s.tools.map(([id, icon, key]) => ({ label: icon + '\u2002' + nameOf(app, id), key: key || '', run: () => app.setTool(id), checked: () => id === cur, quiet: true }));
+    if (letter) items.push(SEP, { label: 'Shift+' + letter.toUpperCase() + ' goes round these tools', run() {}, disabled: () => true, quiet: true });
+    openMenu(b, items, { side: 'right', beside: toolbox, label: nameOf(app, cur) + ' and similar tools', className: 'pt-flyout' });
+  };
+  const make = s => {
+    const many = s.tools.length > 1;
+    const b = h('button', { type: 'button', class: 'pt-tool pt-slot', dataset: { group: s.group || '' }, 'aria-haspopup': many ? 'menu' : null }, h('span', { class: 'pt-ticon' }), many ? h('span', { class: 'pt-tmark', 'aria-hidden': 'true' }) : null);
+    show(b, s);
+    b.addEventListener('pointerdown', e => { b._held = false; clearTimeout(holdT); if (e.button === 0 && many) holdT = setTimeout(() => { b._held = true; flyout(s, b); }, 450); });
+    for (const t of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(t, () => clearTimeout(holdT));
+    b.addEventListener('click', e => {
+      if (b._held) { b._held = false; return; } // held: the flyout is open, the tool stays
+      if (many && e.target.closest?.('.pt-tmark')) { flyout(s, b); return; }
+      app.setTool(b.dataset.tool);
+    });
+    b.addEventListener('contextmenu', e => { e.preventDefault(); if (many) flyout(s, b); });
+    return b;
+  };
+  const set = n => { toolbox.style.setProperty('--pt-tbcols', String(n)); toolbox.classList.toggle('pt-tb-1', n === 1); };
+  const fit = () => {
+    const hgt = toolbox.isConnected ? toolbox.clientHeight : 0; if (!hgt || typeof getComputedStyle !== 'function') return; // hidden: the simple view
+    const base = parseInt(getComputedStyle(toolbox).getPropertyValue('--pt-tbbase'), 10) || 2, key = hgt + '|' + base + '|' + slots.length;
+    if (key === lastFit) return;
+    lastFit = key;
+    let n = base; set(n);
+    while (n < 4 && toolbox.scrollHeight > toolbox.clientHeight + 1) set(++n);
+  };
+  if (typeof ResizeObserver === 'function') { let raf = 0; new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(fit); }).observe(toolbox); }
+  const rebuild = () => { slots = toolSlots(app); btns = slots.map(make); box.replaceChildren(...btns); lastFit = ''; fit(); app.shell?.sync?.(); };
+  rebuild();
+  return {
+    get slots() { return slots.map(s => ({ group: s.group, tools: s.tools.map(r => r.slice()), shown: shownOf(s) })); },
+    rebuild, fit,
+    // the slot of the chosen tool shows it from now on (kept between visits)
+    sync() {
+      const g = groupOf(app, app.toolId);
+      if (g && app.toolSlots[g] !== app.toolId && slots.some(s => s.group === g && s.tools.some(r => r[0] === app.toolId))) { app.toolSlots[g] = app.toolId; app.savePrefs?.(); }
+      slots.forEach((s, k) => show(btns[k], s));
+    },
+    // Shift + letter: the next tool of the group that has a tool with that key; false when no group has it
+    cycle(letter) {
+      const s = slots.find(x => x.tools.some(r => keyLetter(r[2]) === letter)); if (!s) return false;
+      const ids = s.tools.map(r => r[0]), from = ids.includes(app.toolId) ? app.toolId : shownOf(s);
+      app.setTool(ids[(ids.indexOf(from) + 1) % ids.length]);
+      return true;
+    },
+  };
 }
 
 /* ===================== menus ===================== */
