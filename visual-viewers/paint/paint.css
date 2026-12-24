@@ -155,6 +155,7 @@ dialog#dlg-paint::backdrop{background:#0006}
 /* progress */
 #dlg-paint .pt-progress{position:absolute;left:50%;bottom:44px;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:10px;padding:8px 12px;background:#fff;border:1px solid #c3cad8;border-radius:8px;box-shadow:0 6px 20px #0003;max-width:calc(100vw - 20px)}
 #dlg-paint .pt-progress progress{width:180px;margin:0}
+#dlg-paint:has(.pt-dlg:modal) .pt-progress{visibility:hidden} /* a question on screen (for example "Very big picture") hides the bar behind it */
 /* sub-windows */
 #dlg-paint .pt-dlg{padding:0;border:1px solid #9aa3b5;border-radius:8px;background:#fff;color:#1d2330;box-shadow:0 10px 30px #0004;min-width:min(340px,calc(100vw - 16px));max-width:min(560px,calc(100vw - 16px));max-height:calc(100dvh - 24px);overflow:auto}
 #dlg-paint .pt-dlg.pt-wide{max-width:min(980px,calc(100vw - 16px));width:min(980px,calc(100vw - 16px))}
