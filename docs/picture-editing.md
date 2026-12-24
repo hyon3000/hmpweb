@@ -205,3 +205,19 @@ Tests:
 - Each family uses its own files: node tests, plus `test-pic-edit-<family>.py` for the browser.
 - Each family adds its entries to tools/ci/tests.json; conflicts there are resolved at merge by keeping both.
 - Fixtures are made by the tests (synthetic). Private files must never be copied into the repo.
+
+## 6. Clarifications (v1.1, from the first family reports)
+
+1. `applyEdits` ctx:
+   - `getPart(name)` gives the part as it is now, as a string or bytes.
+   - `setPart(name, data)` takes a string or bytes.
+   - `removePart(name)` deletes a part from the output, for example an image nothing uses any more.
+   - `names` lists every part of the package, including the `_rels/*.rels` files.
+2. Errors: writers and pic-edit modules throw errors with `friendly: true` and a plain message. Every caller shows that message unchanged.
+   - Do not rely on `instanceof`: the `?v` cache tags can load a module twice.
+3. Every new picture handed to a writer carries `key: 'pic:<n>'` and its `crop`. rebuild/common/pictures.mjs `normalizePictures` keeps both fields; that file belongs to the core.
+4. `Existing.hide?(on) -> Promise | void` is optional.
+   - A view that can redraw its page without some pictures provides it: slides, HWP, ODF.
+   - When `hide` exists, the UI calls it to take the original away while the picture is being edited, and to put it back. Only views without `hide` and without `el` get the flat `cover`.
+5. `at` is present whenever the top-left corner of an existing picture changed: on a move, and on a resize from the left or top edge.
+6. A moved existing picture stays on its own page, unless the scanner sets `can.movePage: true`. The writer must then support `at.page !== ref.page`.
