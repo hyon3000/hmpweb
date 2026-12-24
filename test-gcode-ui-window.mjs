@@ -1,0 +1,24 @@
+// Node test (no browser): window planning of the G-code preview UI (visual-viewers/gcode-ui/window-plan.mjs).
+import assert from 'node:assert/strict';
+import { pickBudget, planRequest, needsReload, simplifiedNote, rowsOf } from './visual-viewers/gcode-ui/window-plan.mjs';
+let ok = 0; const t = (c, m) => { assert.ok(c, m); ok++; console.log('ok   ' + m); };
+t(pickBudget({}) === 1500000, 'default budget is 1.5 M vertices');
+t(pickBudget({ deviceMemory: 8 }) > 1500000, 'more memory -> larger budget');
+t(pickBudget({ mobile: true }) < 1500000 && pickBudget({ deviceMemory: 2 }) < 1500000, 'mobile / low memory -> smaller budget');
+t(pickBudget({ override: 1234 }) === 1234, 'override wins');
+const layers = Array.from({ length: 100 }, () => ({ n: 1000 })), meta = { layers, vertexCount: 100000 };
+let p = planRequest(meta, 200000, { lo: 10, hi: 20 }); t(p.from === 0 && p.to === 99, 'whole file fits the budget: everything is requested once');
+const big = { layers, vertexCount: 100000 };
+p = planRequest(big, 30000, { lo: 40, hi: 44 }); t(p.from <= 40 && p.to >= 44 && rowsOf(layers, p.from, p.to) <= 18000 && rowsOf(layers, p.from, p.to) >= 5000, `selection is padded to ~60% of the budget: ${p.from}..${p.to}`);
+p = planRequest(big, 30000, { lo: 0, hi: 99 }); t(p.from === 0 && p.to === 99, 'a selection larger than the budget is requested as is (the worker simplifies the lower part)');
+const win = { from: 30, to: 54, base: 30, fullFrom: 30, truncated: false };
+t(!needsReload(win, { lo: 35, hi: 50 }, big, 30000), 'a selection inside the window needs no reload');
+t(needsReload(win, { lo: 35, hi: 60 }, big, 30000), 'going above the window reloads');
+t(needsReload(win, { lo: 20, hi: 50 }, big, 30000), 'going below the window reloads');
+t(needsReload(null, { lo: 0, hi: 1 }, big, 30000), 'no window yet -> load');
+const lod = { from: 0, to: 99, base: 0, fullFrom: 90, truncated: false };
+t(needsReload(lod, { lo: 50, hi: 55 }, big, 30000), 'simplified part selected and a tighter window is possible -> reload');
+t(!needsReload({ from: 45, to: 60, base: 45, fullFrom: 45, truncated: false }, { lo: 50, hi: 55 }, big, 30000), 'full detail already -> no reload');
+t(simplifiedNote(lod, { lo: 50, hi: 99 }).includes('simplified') && simplifiedNote({ ...lod, fullFrom: 0 }, { lo: 0, hi: 99 }) === '', 'LOD note appears only when needed');
+t(simplifiedNote({ from: 0, to: 99, base: 40, fullFrom: 100, truncated: true }, { lo: 0, hi: 99 }).includes('left out'), 'left-out layers are explained');
+console.log(ok + ' ok');

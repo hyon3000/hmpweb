@@ -570,6 +570,10 @@
    "kind": "selenium"
   },
   {
+   "file": "test-gcode-ui-window.mjs",
+   "kind": "node"
+  },
+  {
    "file": "test-gcode-vg.py",
    "kind": "selenium"
   },

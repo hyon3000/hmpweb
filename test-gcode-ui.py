@@ -12,6 +12,7 @@ from selenium.webdriver.common.action_chains import ActionChains
 ROOT = os.path.dirname(os.path.abspath(__file__)); PORT = int(os.environ.get('PORT') or 0) or (lambda s: (s.bind(('127.0.0.1', 0)), s.getsockname()[1], s.close())[1])(__import__('socket').socket())
 NODE = os.environ.get('NODE', '/home/a/build/emsdk/node/24.19.0_64bit/bin/node')
 OUT = sys.argv[1] if len(sys.argv) > 1 else None
+REAL = os.environ.get('REAL') == '1'   # REAL=1: use the real libvgcode engine instead of the Canvas-2D test double (call spying is then skipped)
 BIG = int(os.environ.get('BIG_MB') or 0)
 if OUT: os.makedirs(OUT, exist_ok=True)
 tmp = tempfile.mkdtemp(prefix='gcui')
@@ -48,8 +49,10 @@ READY = "const u=%s;return !!u&&u.dataset.guFinal==='true'&&Number(u.dataset.guL
 def start(p, fake=True, budget=None, w=1280, h=800):
     d.set_window_size(w, h); d.get('http://127.0.0.1:%d/index_dev.html' % PORT); time.sleep(2.2)
     js("window.__errs=[];addEventListener('error',e=>__errs.push(e.message));addEventListener('unhandledrejection',e=>__errs.push('rej '+((e.reason&&e.reason.message)||e.reason)))")
-    if fake:
-        js("const cb=arguments[arguments.length-1];import('/tests/fake-gcode-renderer.mjs').then(m=>{window.hmpGcodeRendererFactory=m.fakeFactory;cb(1)})") if False else None
+    if fake and REAL:   # the real engine, wrapped so every call is still recorded in window.__gcSpy
+        d.execute_async_script("""const cb=arguments[arguments.length-1];import('/visual-viewers/gcode-vg/vg-api.mjs').then(m=>{window.hmpGcodeRendererFactory=async c=>{const R=await m.createGcodeRenderer(c,{});if(!R)return null;
+          return new Proxy(R,{get(t,k){const v=t[k];if(typeof v!=='function')return v;return (...a)=>{if(k!=='render'&&k!=='vertexAt'&&k!=='colorRange'&&k!=='roleColor'&&k!=='isRoleVisible'&&k!=='getMoveRange'&&k!=='option')(window.__gcSpy=window.__gcSpy||[]).push([k,...a.map(x=>ArrayBuffer.isView(x)?x.length/16:x)]);return v.apply(t,a);};}});};cb(1)})""")
+    elif fake:
         d.execute_async_script("const cb=arguments[arguments.length-1];import('/tests/fake-gcode-renderer.mjs').then(m=>{window.hmpGcodeRendererFactory=m.fakeFactory;cb(1)})")
     else:
         js("window.hmpGcodeRendererFactory=()=>null")
@@ -217,6 +220,8 @@ try:
     if BIG:
         start(F('big.gcode'), budget=1500000); t0 = time.time(); ok = wait("const u=%s;return !!u&&Number(u.dataset.guLoads)>=1" % UI, 240)
         check(ok, 'big file (%d MB): first layers shown after %.0f s while reading continues' % (BIG, time.time() - t0)); shot('big')
+except Exception:
+    import traceback; traceback.print_exc(); bad.append('test crashed (see traceback)')
 finally:
     print('%d ok, %d failed' % (n_ok, len(bad)))
     for b in bad: print('  FAILED:', b)

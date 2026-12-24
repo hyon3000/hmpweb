@@ -5,7 +5,7 @@ export const CSS = `
 .gu-host canvas.gu-ov{pointer-events:none}
 .gu-host canvas.gu-gl{touch-action:none;cursor:grab}
 .gu-host canvas.gu-gl:focus-visible{outline:2px solid #6ab0ff;outline-offset:-2px}
-.gu-host{--gu-bot:62px}.gu-left{position:absolute;top:8px;left:8px;bottom:var(--gu-bot);width:min(250px,calc(100% - 92px));display:flex;flex-direction:column;gap:6px;overflow-y:auto;overflow-x:hidden;pointer-events:none;scrollbar-width:thin}
+.gu-host{--gu-bot:62px}.gu-left{position:absolute;top:8px;left:8px;bottom:var(--gu-bot);width:min(310px,calc(100% - 200px));display:flex;flex-direction:column;gap:6px;overflow-y:auto;overflow-x:hidden;pointer-events:none;scrollbar-width:thin}
 .gu-left>*{pointer-events:auto;flex:none}
 .gu-panel{background:#18212de6;border:1px solid #ffffff22;border-radius:4px;padding:5px 8px}
 .gu-panel summary{cursor:pointer;font-weight:600;user-select:none}
@@ -13,7 +13,7 @@ export const CSS = `
 .gu-row{display:flex;align-items:center;gap:6px;padding:1px 0;min-width:0}
 .gu-row label{display:flex;align-items:center;gap:6px;cursor:pointer;min-width:0;flex:1}
 .gu-row .gu-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
-.gu-row .gu-num{color:#c7d0dc;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:11px}
+.gu-row .gu-num{color:#c7d0dc;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:10.5px}
 .gu-host input[type=color]{width:18px;height:18px;padding:0;border:1px solid #fff6;border-radius:3px;background:none;cursor:pointer;flex:none}
 .gu-host select,.gu-host button{font:12px system-ui,sans-serif}
 .gu-host button{background:#2b394b;color:#fff;border:1px solid #ffffff33;border-radius:3px;padding:2px 8px;cursor:pointer}
