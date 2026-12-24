@@ -20,6 +20,6 @@ async function probeBlob(b, n) {
 export async function tidyDeflateLength(blob, window = 32) {
   if (await probeBlob(blob, blob.size) === 'ok') return blob.size;
   let lo = Math.max(1, blob.size - window), hi = blob.size;
-  while (lo < hi) { const mid = (lo + hi) >> 1; if (await probeBlob(blob, mid) === 'short') lo = mid + 1; else hi = mid; }
+  while (lo < hi) { const mid = Math.floor((lo + hi) / 2); if (await probeBlob(blob, mid) === 'short') lo = mid + 1; else hi = mid; }
   return lo < blob.size && await probeBlob(blob, lo) === 'ok' ? lo : blob.size;
 }

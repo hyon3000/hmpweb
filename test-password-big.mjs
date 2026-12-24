@@ -51,7 +51,7 @@ const same = async (name, a, b) => ok(name, a.size === b.size && await blobSha(a
 // ---- generated files: memory path vs disk path, and content against the generator's plaintext hash ----
 const gen = {}; // (kept in a map so the files can be dropped as soon as a kind is done)
 for (const kind of ['xls', 'doc', 'hwp', 'odf', 'ppt']) {
-  const out = path.join(dir, 'g-' + kind + '.bin'); gen[kind] = { out, info: await makeBig(kind, out, kind === 'ppt' ? Math.max(1, BIG >> 2) : BIG) };
+  const out = path.join(dir, 'g-' + kind + '.bin'); gen[kind] = { out, info: await makeBig(kind, out, BIG) };
   const file = await fs.openAsBlob(out), { info } = gen[kind], sc = scope(), old = BIG <= 300;
   let c, u, a = null, b, m = null;
   if (kind === 'xls' || kind === 'doc') { c = await inspectLegacy(file); u = await unlockLegacy(c, PW); ok(`${kind}: wrong password refused`, (await unlockLegacy(c, 'nope')) === null); a = old ? await decryptLegacy(file, c, u) : null; m = await measure(() => decryptLegacy(file, c, u, { temp: sc, spillMin: LOW })); b = m.v; }
