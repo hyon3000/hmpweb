@@ -3,8 +3,12 @@
 const END=0xfffffffe,FREE=0xffffffff,CHUNK=65536;
 const check=(v,m)=>{if(!v)throw new Error(m)};
 const dv=b=>new DataView(b.buffer,b.byteOffset,b.byteLength),u16=(b,p)=>dv(b).getUint16(p,true),u32=(b,p)=>dv(b).getUint32(p,true);
+import {cachedFile} from './cached-file.mjs?v=0';
+const RUN=4*1024*1024;   // a stream's contiguous sectors are read with one slice each, up to this much
 export async function openCfb(file,signal){
+ file=cachedFile(file);
  async function read(p,n){signal?.throwIfAborted();check(Number.isSafeInteger(p)&&p>=0&&n>=0&&n<=CHUNK&&p+n<=file.size,'CFB range');const b=new Uint8Array(await file.slice(p,p+n).arrayBuffer());check(b.length===n,'CFB truncated');signal?.throwIfAborted();return b}
+ async function readRun(p,n){signal?.throwIfAborted();check(Number.isSafeInteger(p)&&p>=0&&n>=0&&p+n<=file.size,'CFB range');const b=new Uint8Array(await file.slice(p,p+n).arrayBuffer());check(b.length===n,'CFB truncated');signal?.throwIfAborted();return b}
  const h=await read(0,512),ss=2**u16(h,30),major=u16(h,26),ms=64;
  check([208,207,17,224,161,177,26,225].every((v,i)=>h[i]===v)&&u16(h,28)===65534&&((major===3&&ss===512)||(major===4&&ss===4096))&&u16(h,32)===6&&u32(h,56)===4096,'CFB header');
  const total=Math.floor(file.size/ss)-1,valid=i=>Number.isInteger(i)&&i>=0&&i<total&&i<0xfffffffa,sector=i=>{check(valid(i),'CFB sector');return read((i+1)*ss,ss)};
@@ -28,7 +32,7 @@ export async function openCfb(file,signal){
  async function miniNext(id){check(id<root.size/ms,'Mini FAT index');return u32(await cached(await miniAt(Math.floor(id/per))),id%per*4)}
  async function* bytes(e){check(e?.type===2&&e.size<=file.size,'CFB stream');let remain=e.size,id=e.start;
   if(remain<4096){while(remain){check(id<root.size/ms,'Mini stream');const p=id*ms,b=await cached(await rootAt(Math.floor(p/ss))),n=Math.min(ms,remain);yield b.subarray(p%ss,p%ss+n);remain-=n;id=await miniNext(id)}if(e.size)check(id===END,'Mini chain length');return}
-  while(remain){check(valid(id),'CFB stream sector');const start=id;let count=1,next=await fat(id);while(count*ss<CHUNK&&count*ss<remain&&next===id+1&&valid(next)){id=next;count++;next=await fat(id)}const n=Math.min(remain,count*ss);yield await read((start+1)*ss,n);remain-=n;id=next}check(id===END,'CFB stream chain length');
+  while(remain){check(valid(id),'CFB stream sector');const start=id;let count=1,next=await fat(id);while(count*ss<RUN&&count*ss<remain&&next===id+1&&valid(next)){id=next;count++;next=await fat(id)}const n=Math.min(remain,count*ss);yield await readRun((start+1)*ss,n);remain-=n;id=next}check(id===END,'CFB stream chain length');
  }
  // Where a stream lives in the file: yields [fileOffset,length] runs in stream order (adjacent sectors merged). Used by writers that patch a stream in place.
  async function* extents(e){check(e?.type===2&&e.size<=file.size,'CFB stream');let remain=e.size,id=e.start,run=null;

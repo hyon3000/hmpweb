@@ -634,7 +634,7 @@ try:
         install_helpers(); time.sleep(.6)
         wd = js("const r=document.querySelector('#dlg-paint .pt-app').getBoundingClientRect();return [r.width, document.documentElement.scrollWidth, innerWidth]")
         check('phone: window fits the width', wd[0] <= wd[2] + 1, str(wd))
-        shot('40-paint-390', 'Paint at 390 px (phone): menus, ribbon and options scroll sideways; picture fits')
+        shot('40-paint-390', 'Paint at 390 px (phone): menus and ribbon scroll sideways, options that do not fit are behind » More; picture fits')
         js("__T.app.view.fit()"); js("__T.app.setTool('pencil')"); gesture([(100, 100), (300, 300)])
         check('phone: drawing works', js('return __T.count(0,0,800,600,"dark")') > 100)
         menu('File'); time.sleep(.4)

@@ -50,8 +50,15 @@ export function attachImplicit({ session, begin, getEdit, saveAs, blocked }) {
     return h;
   }
 
-  async function startWith(hint) {
+  // A press that the picture layer takes (a picture, also one drawn over text) must not open a text box or place a caret: the click belongs to the picture.
+  async function pictureTookPress(x, y) {
+    const pp = globalThis.hmpPicPress; if (!pp || x == null || performance.now() - pp.t > 4000 || Math.abs(pp.x - x) > 8 || Math.abs(pp.y - y) > 8) return false;
+    if (pp.hit === undefined) { try { await pp.done; } catch {} }
+    return !!pp.hit;
+  }
+  async function startWith(hint, at) {
     if (!live()) return null;
+    if (at && await pictureTookPress(at.x, at.y)) return null;
     if (!starting) starting = (async () => {
       try {
         const de = await begin();
@@ -86,7 +93,8 @@ export function attachImplicit({ session, begin, getEdit, saveAs, blocked }) {
     const s = getSelection(); if (s && !s.isCollapsed) return; // dragging to select text (for copying) must keep working
     const info = session.editInfo;
     if (info?.no) { if (!noteShown) { noteShown = true; note(info.no); } return; }
-    await startWith(hintAt(e.clientX, e.clientY, e.target));
+    if (await pictureTookPress(e.clientX, e.clientY)) return;
+    await startWith(hintAt(e.clientX, e.clientY, e.target), { x: e.clientX, y: e.clientY });
     await replay();
   };
   c.addEventListener('click', click);
@@ -99,7 +107,9 @@ export function attachImplicit({ session, begin, getEdit, saveAs, blocked }) {
     const sel = d.getSelection(); if (sel && !sel.isCollapsed) return;
     if ((d.defaultView?.PDFViewerApplication?.pdfViewer?.annotationEditorMode ?? 0) > 0) return;
     if (session.editInfo?.no) { if (!noteShown) { noteShown = true; note(session.editInfo.no); } return; }
-    await startWith({ ratio: 0, frame: { doc: d, x: e.clientX, y: e.clientY, target: t } });
+    const fe = d.defaultView?.frameElement, fr = fe?.getBoundingClientRect(), fx = e.clientX + (fr ? fr.left + fe.clientLeft : 0), fy = e.clientY + (fr ? fr.top + fe.clientTop : 0);
+    if (await pictureTookPress(fx, fy)) return;
+    await startWith({ ratio: 0, frame: { doc: d, x: e.clientX, y: e.clientY, target: t } }, { x: fx, y: fy });
   };
   const frameKey = e => { if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's' && live()) { const de = session.docEdit; if (de && de.dirty()) { e.preventDefault(); e.stopImmediatePropagation(); saveAs(); } } };
   const hookTimer = session.editInfo?.mode === 'rebuild' ? setInterval(() => {
