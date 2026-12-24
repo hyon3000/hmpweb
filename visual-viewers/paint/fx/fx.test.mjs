@@ -332,6 +332,51 @@ for (const m of metas) {
   const ctl = new AbortController(); const t0 = Date.now(); const pr = fx.run('median', big, { radius: 20 }, { signal: ctl.signal }); setTimeout(() => ctl.abort(), 150);
   let ab = false; try { await pr; } catch (e) { ab = e.name === 'AbortError'; } ok(ab && Date.now() - t0 < 4000, 'a running worker job can be cancelled (' + (Date.now() - t0) + ' ms)');
   const again = await fx.run('threshold', photo, { level: 100 }); ok(again.data.length === photo.data.length, 'a new worker starts after a cancel');
+
+  // cancelling one run never ends the others (several runs at once share one worker; a hang shows as a time-out)
+  const within = (p, ms) => Promise.race([p, new Promise(res => setTimeout(() => res(new Error('timed out')), ms))]);
+  const want = async (id, im, p) => (await apply(id, im, p)).data;
+  {
+    // a waiting run is cancelled: the running one still finishes with the right pixels
+    const ctlB = new AbortController();
+    const pa = fx.run('median', photo, { radius: 3 }), pb = fx.run('posterize', photo, { levels: 4 }, { signal: ctlB.signal });
+    ctlB.abort();
+    const both = await within(Promise.all([pa.catch(e => e), pb.catch(e => e)]), 8000), [ra, rb] = Array.isArray(both) ? both : [both, null];
+    ok(rb && rb.name === 'AbortError', 'a waiting run can be cancelled');
+    ok(ra && ra.data && same(ra.data, await want('median', photo, { radius: 3 })), 'cancelling a waiting run leaves the running run alone (' + (ra && ra.message || 'done') + ')');
+  }
+  {
+    // the running run is cancelled: the waiting runs still finish, each with its own progress and the right pixels
+    const ctlA = new AbortController(), progB = [], progA = [];
+    const pa = fx.run('median', big, { radius: 20 }, { signal: ctlA.signal, onProgress: p => progA.push(p) });
+    const pb = fx.run('unsharp-mask', photo, { amount: 120, radius: 2 }, { onProgress: p => progB.push(p) });
+    const pc = fx.run('threshold', photo, { level: 90 });
+    setTimeout(() => ctlA.abort(), 150);
+    const t1 = Date.now(), all = await within(Promise.all([pa.catch(e => e), pb.catch(e => e), pc.catch(e => e)]), 15000);
+    ok(Array.isArray(all), 'no run is left hanging after a cancel (' + (Date.now() - t1) + ' ms)');
+    if (Array.isArray(all)) {
+      const [ra, rb, rc] = all;
+      ok(ra && ra.name === 'AbortError', 'the cancelled run says it was cancelled');
+      ok(rb && rb.data && same(rb.data, await want('unsharp-mask', photo, { amount: 120, radius: 2 })), 'a run waiting behind a cancelled one finishes with the right pixels');
+      ok(rc && rc.data && same(rc.data, await want('threshold', photo, { level: 90 })), 'every run waiting behind a cancelled one finishes');
+      ok(progB.length > 0 && progB[progB.length - 1] === 1 && progA.every(p => p < 1), 'progress goes to the run it belongs to');
+    }
+  }
+  {
+    // many runs, two cancelled at different moments: all the others finish with the right pixels, in order
+    const ids = [['threshold', { level: 60 }], ['median', { radius: 6 }], ['posterize', { levels: 3 }], ['gaussian-blur', { radius: 2 }], ['threshold', { level: 160 }]];
+    const ctls = ids.map(() => new AbortController()), order = [];
+    const ps = ids.map(([id, p], k) => fx.run(id, k === 1 ? big : photo, p, { signal: ctls[k].signal }).then(r => { order.push(k); return r; }, e => e));
+    ctls[3].abort(); setTimeout(() => ctls[1].abort(), 60);
+    const res = await within(Promise.all(ps), 15000);
+    ok(Array.isArray(res), 'five runs with two cancels all settle');
+    if (Array.isArray(res)) {
+      ok(res[1].name === 'AbortError' && res[3].name === 'AbortError', 'the two cancelled runs say so');
+      let good = true; for (const k of [0, 2, 4]) if (!(res[k].data && same(res[k].data, await want(ids[k][0], photo, ids[k][1])))) good = false;
+      ok(good, 'the three runs not cancelled give the right pixels');
+      ok(order.join() === '0,2,4', 'runs finish in the order they were started: ' + order.join());
+    }
+  }
   fx.useWorkerFactory(null);
   fs.rmSync(boot); fs.rmdirSync(tmp);
 }

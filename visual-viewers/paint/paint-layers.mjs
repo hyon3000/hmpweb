@@ -7,6 +7,7 @@ import { pathPolygon, pathCommands } from './paint-tools.mjs?v=0';
 import { Stroke } from './paint-brush.mjs?v=0';
 import { h, openDialog, numberField, paramControls } from './paint-ui.mjs?v=0';
 import { STILL_ADDING } from './paint-adjust.mjs?v=0';
+import { WorkerQueue } from './paint-jobs.mjs?v=0';
 
 const canvasImage = cv => ({ width: cv.width, height: cv.height, data: cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data });
 let layersLib = null, layersTried = null;
@@ -140,30 +141,17 @@ export function installLayerCommands(app) {
 
 /* ===================== separate, select and combine (the layer library) ===================== */
 const friendlyErr = m => Object.assign(new Error(m), { friendly: true });
-let opWorker = null, opSeq = 0;
-function worker() {
-  if (opWorker) return opWorker;
-  try { opWorker = new Worker(new URL('./paint-worker.mjs?v=0', import.meta.url), { type: 'module' }); } catch { opWorker = null; }
-  return opWorker;
-}
+// One worker runs the operations one after another (paint-jobs.mjs): cancelling one never ends another.
+const opJobs = new WorkerQueue(() => typeof Worker === 'undefined' ? null : new Worker(new URL('./paint-worker.mjs?v=0', import.meta.url), { type: 'module' }));
 // Runs a heavy operation with a progress bar and Cancel: in the worker, or here when no worker can start.
 export async function runOp(app, op, args, title) {
   const ac = new AbortController(), bar = app.progress(title + '…', () => ac.abort(), { now: true });
   try {
-    const w = worker();
-    if (w) {
-      try {
-        return await new Promise((resolve, reject) => {
-          const n = ++opSeq;
-          const done = (fn, v) => { w.removeEventListener('message', onMsg); w.removeEventListener('error', onErr); ac.signal.removeEventListener('abort', onAbort); fn(v); };
-          const onMsg = ev => { const m = ev.data || {}; if (m.n !== n) return; if (m.progress !== undefined) { bar.set(m.progress); return; } if (m.error) done(reject, friendlyErr(m.error)); else done(resolve, m.res); };
-          const onErr = ev => { ev.preventDefault?.(); try { w.terminate(); } catch { /* gone */ } opWorker = null; done(reject, Object.assign(new Error('worker'), { fallback: true })); };
-          const onAbort = () => { try { w.terminate(); } catch { /* gone */ } opWorker = null; done(reject, Object.assign(new Error('Cancelled'), { name: 'AbortError' })); };
-          w.addEventListener('message', onMsg); w.addEventListener('error', onErr); ac.signal.addEventListener('abort', onAbort);
-          w.postMessage({ n, op, args });
-        });
-      } catch (e) { if (!e.fallback) throw e; }
-    }
+    try {
+      const m = await opJobs.run({ op, args }, { onProgress: v => bar.set(v), signal: ac.signal });
+      if (m.error) throw friendlyErr(m.error);
+      return m.res;
+    } catch (e) { if (!e.fallback) throw e; }
     await new Promise(r => setTimeout(r, 40)); // let the progress bar show first
     const [L, ops] = await Promise.all([loadLayersLib(), import('./paint-ops.mjs?v=0')]);
     if (!L) throw friendlyErr(STILL_ADDING);
