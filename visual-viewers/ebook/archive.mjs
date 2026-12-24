@@ -50,23 +50,33 @@ export async function openTarArchive(file, { signal } = {}) {
 
 // RAR (CBR) and 7-Zip (CB7) come from the shared archive readers (visual-viewers/archive): stored or compressed members, one member unpacked when a page is shown.
 // A password-protected archive is reported (code 'encrypted'); the password gate normally unlocks it before the reader sees it.
-const wrap = async (open, file, signal) => {
-  let a; try { a = await open(file, { signal }); } catch (e) {
-    if (e?.name === 'AbortError') throw e;
-    if (e?.code === 'password-needed' || e?.code === 'wrong-password') throw new BookError('encrypted', 'This comic is protected with a password.');
-    if (e?.code === 'unsupported') throw new BookError('rar-packed', 'This comic uses a packing method that cannot be opened here.');
-    if (e?.code === 'too-big') throw new BookError('too-big', 'This comic is too large to open here.');
-    throw new BookError('corrupt', 'This archive looks damaged.');
+// The friendly comic message for an archive error (a page is never shown as a raw error).
+const friendly = (e, page) => {
+  const c = e?.code;
+  if (c === 'password-needed' || c === 'wrong-password') return new BookError('encrypted', 'This comic is protected with a password.');
+  if (c === 'unsupported') return new BookError('rar-packed', 'This comic uses a packing method that cannot be opened here.');
+  if (c === 'no-disk') return new BookError('no-disk', 'There is not enough free space on this device to open this big comic. Free up some space and try again.');
+  if (c === 'window-too-big') return new BookError('window-too-big', 'This comic was packed in a way that needs more memory than is available here, so it cannot be opened.');
+  if (c === 'too-big') return new BookError('too-big', page ? 'This page is too large to open here.' : 'This comic is too large to open here.');
+  return new BookError('corrupt', page ? 'This page could not be unpacked.' : 'This archive looks damaged.');
+};
+const wrap = async (open, file, signal, onProgress) => {
+  // A solid run over the memory limit is unpacked once, as a stream, into disk files of this scope (removed on close or when opening fails).
+  const scope = tempScope(), disk = pageDisk(); let a;
+  try { a = await open(file, { signal, temp: scope, onProgress }); } catch (e) {
+    scope.dispose(); if (e?.name === 'AbortError') throw e; throw friendly(e, false);
   }
-  if (a.encrypted) throw new BookError('encrypted', 'This comic is protected with a password.');
-  const map = new Map(a.entries.filter(e => !e.dir).map(e => [e.name, e])), get = async n => { if (!map.has(n)) throw new BookError('missing', 'A page is missing.'); try { return await a.read(n); } catch (e) { if (e?.name === 'AbortError') throw e; throw new BookError(e?.code === 'too-big' ? 'too-big' : 'corrupt', 'This page could not be unpacked.'); } };
-  // A big page is unpacked by the shared reader into one buffer; it is moved to a disk file at once so the buffer can be freed (the unpacker's own cap still applies).
-  const scope = tempScope(), disk = pageDisk();
+  if (a.encrypted) { scope.dispose(); throw new BookError('encrypted', 'This comic is protected with a password.'); }
+  const map = new Map(a.entries.filter(e => !e.dir).map(e => [e.name, e])), get = async n => { if (!map.has(n)) throw new BookError('missing', 'A page is missing.'); try { return await a.read(n); } catch (e) { if (e?.name === 'AbortError') throw e; throw friendly(e, true); } };
+  // A page in a big run is already a disk file (arc.blob). Any other big page is unpacked into one buffer and moved to a disk file at once so the buffer can be freed.
   const blob = async (n, t) => {
+    if (!map.has(n)) throw new BookError('missing', 'A page is missing.');
+    if (a.bigRun?.(n)) { try { return await a.blob(n, t); } catch (e) { if (e?.name === 'AbortError') throw e; throw friendly(e, true); } }
     if (map.get(n)?.size > BIG_PAGE) { const b = await disk.get(n, async () => { const f = await bytesToDiskBlob(scope, await get(n), t); return f && { blob: f }; }); if (b) return b; }
     return new Blob([await get(n)], { type: t || '' });
   };
-  return { kind: a.kind, packed: false, entries: [...map.values()].map(e => ({ name: e.name, size: e.size })), blob, bytes: async n => (await get(n)).subarray(0, 8e6), dispose() { disk.dispose(); scope.dispose(); } };
+  const bytes = async n => { if (a.bigRun?.(n) && map.get(n)?.size > 8e6) return new Uint8Array(await (await blob(n)).slice(0, 8e6).arrayBuffer()); return (await get(n)).subarray(0, 8e6); };
+  return { kind: a.kind, packed: false, entries: [...map.values()].map(e => ({ name: e.name, size: e.size })), blob, bytes, dispose() { disk.dispose(); scope.dispose(); } };
 };
-export async function openRarArchive(file, { signal } = {}) { const { openArchive } = await import('../archive/open.mjs?v=4c4c56c3'); return wrap(openArchive, file, signal); }
+export async function openRarArchive(file, { signal, onProgress } = {}) { const { openArchive } = await import('../archive/open.mjs?v=4c4c56c3'); return wrap(openArchive, file, signal, onProgress); }
 export const openSevenArchive = openRarArchive; // openArchive() recognises the format itself

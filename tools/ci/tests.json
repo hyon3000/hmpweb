@@ -448,6 +448,10 @@
    "kind": "selenium"
   },
   {
+   "file": "test-comic-big.py",
+   "kind": "selenium"
+  },
+  {
    "file": "test-ebook.py",
    "kind": "selenium"
   },
