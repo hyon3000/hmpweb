@@ -43,17 +43,18 @@ function buildPdf(objs) { // objs: Map num -> string | {dict, data}; classic xre
   put(t + `trailer\n<< /Size ${max + 1} /Root 1 0 R /ID [<00112233445566778899aabbccddeeff> <00112233445566778899aabbccddeeff>] >>\nstartxref\n${x}\n%%EOF\n`);
   return new Uint8Array(Buffer.concat(chunks));
 }
-const CONTENT1a = 'q 100 0 0 60 20 210 cm /ImA Do Q q 80 0 0 80 150 180 cm /ImB Do Q q 1 0 0 1 0 0 cm /Fm1 Do Q\n';
+const CONTENT1a = 'BT /F1 14 Tf 20 288 Td (Hello world) Tj ET q 100 0 0 60 20 210 cm /ImA Do Q q 80 0 0 80 150 180 cm /ImB Do Q q 1 0 0 1 0 0 cm /Fm1 Do Q\n';
 const CONTENT1b = 'q 80 0 0 50 60 200 cm /ImD Do Q q 50 0 0 50 220 50 cm BI /W 2 /H 2 /CS /RGB /BPC 8 /F /AHx ID ff8000 ff8000 ff8000 ff8000> EI Q q 110 10 50 60 re W n q 100 0 0 60 110 10 cm /ImF Do Q Q\n';
 function makeFixture() {
   const o = new Map(); o.set(1, '<< /Type /Catalog /Pages 2 0 R >>'); o.set(2, '<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 >>');
   o.set(10, '<< /ImA 20 0 R /ImB 21 0 R /ImD 23 0 R /ImF 24 0 R /Fm1 30 0 R >>');
-  o.set(3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /XObject 10 0 R >> /Contents [6 0 R 7 0 R] >>');
+  o.set(3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /XObject 10 0 R /Font << /F1 31 0 R >> >> /Contents [6 0 R 7 0 R] >>');
   o.set(4, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200] /Rotate 90 /Resources << /XObject << /ImA 20 0 R /ImB 21 0 R >> >> /Contents 8 0 R >>');
   o.set(5, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /XObject << /ImA 20 0 R /Fm1 30 0 R >> >> /Contents 9 0 R >>');
   o.set(6, { dict: '', data: Buffer.from(CONTENT1a) }); o.set(7, { dict: '/Filter /FlateDecode', data: zlib.deflateSync(Buffer.from(CONTENT1b)) });
   o.set(8, { dict: '', data: Buffer.from('q 0 50 -100 0 140 30 cm /ImA Do Q q 60 0 0 60 200 100 cm /ImB Do Q\n') });
   o.set(9, { dict: '/Filter /FlateDecode', data: zlib.deflateSync(Buffer.from('q 100 0 0 60 20 210 cm /ImA Do Q /Fm1 Do\n')) });
+  o.set(31, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
   o.set(20, IMGS.A); o.set(21, IMGS.B); o.set(23, IMGS.D); o.set(24, IMGS.F); o.set(25, IMGS.C);
   o.set(30, { dict: '/Type /XObject /Subtype /Form /BBox [0 0 300 300] /Matrix [1 0 0 1 10 0] /Resources << /XObject << /ImC 25 0 R >> >>', data: Buffer.from('q 60 0 0 60 30 70 cm /ImC Do Q\n') });
   return buildPdf(o);
@@ -99,7 +100,7 @@ ok(new Set(scan0[0].map(e => e.id)).size === 6, 'scanner: ids are unique');
 ok(scan0[1].length === 2, 'scanner: page 2 (rotated /Rotate 90) holds 2 pictures');
 const G = by(scan0[1], [30, 40]), H = scan0[1].find(e => e !== G);
 ok(G && G.can.move && Math.abs(G.width - 50) < 0.6 && Math.abs(G.height - 100) < 0.6, 'scanner: rotated page, the picture drawn upright keeps all tools');
-ok(H && !H.can.move && !H.can.resize && !H.can.crop && H.can.delete && H.can.copy && typeof H.why.move === 'string' && H.rotation != null, 'scanner: a picture turned by the file only offers copy / delete (with a reason)');
+ok(H && H.can.move && H.can.z && !H.can.resize && !H.can.crop && H.can.delete && H.can.copy && typeof H.why.resize === 'string' && H.rotation != null, 'scanner: a picture turned by the file offers move / z / copy / delete, not resize or crop (with a reason)');
 ok(scan0[2].length === 2, 'scanner: page 3 holds 2 pictures');
 const orig1 = render(origFile, 1);
 probe(orig1, 40, 60, 'red', 'original A'); probe(orig1, 110, 40, 'blue', 'original A'); probe(orig1, 100, 70, 'magenta', 'original D over A');
@@ -163,6 +164,10 @@ await run('rotated', { pictures: [entry(G, { at: { kind: 'page', page: 1, x: 100
   probe(img, 110, 170, 'red', 'rotated page: moved and resized (left half red)'); probe(img, 150, 170, 'blue', 'rotated page: right half blue'); probe(img, 50, 80, 'white', 'rotated page: old place empty');
   const g = by((await scanBytes(out))[1], [100, 150]); eq([g.width, g.height], [60, 40], 'rotated page: rescanned size');
 }, { pageNo: 2 });
+await run('move-turned', { pictures: [entry(H, { at: { kind: 'page', page: 1, x: 20, y: 230 } })], zorder: [] }, [], 1, async (img, f, out) => {
+  probe(img, 50, 260, 'green', 'turned picture moved: new place'); probe(img, 130, 230, 'white', 'turned picture moved: old place empty');
+  const g = by((await scanBytes(out))[1], [20, 230]); ok(g && !g.can.resize && Math.abs(g.width - 60) < 0.6 && Math.abs(g.height - 60) < 0.6, 'turned picture moved: still turned, same size when scanned again');
+}, { pageNo: 2 });
 await run('delete-turned', { pictures: [entry(H, { deleted: true })], zorder: [] }, [], 1, (img, f) => { ok(pdfimagesCount(f, 2) === 1, 'delete-turned: the turned picture is gone, one left'); }, { pageNo: 2 });
 // ---------------------------------------------------------------- new pictures: crop and z against existing ones
 const RB = (() => { // 2 x 1 PNG: left red, right blue
@@ -198,6 +203,27 @@ await run('new-above-existing', { pictures: [], zorder: [{ page: 0, id: 'pic:0',
   const img = render(f, 1, 'pw1234'); probe(img, 40, 60, 'white', 'protected file: A deleted'); probe(img, 200, 140, 'magenta', 'protected file: D moved'); probe(img, 70, 200, 'yellow', 'protected file: C (form) repainted in front');
   let bad = null; try { await savePdfWithPictures(new Blob([enc]), [], { password: 'nope', edits: { pictures: [entry(A, { deleted: true })], zorder: [] } }); } catch (e) { bad = e; }
   ok(bad?.friendly && /password/i.test(bad.message), 'protected file, wrong password: a friendly line about the password');
+}
+// ---------------------------------------------------------------- text edits and picture edits in one save
+{
+  const m = await R.load(new Blob([orig])); const run = m.pages[0].runs.find(r => /Hello/.test(r.str)); ok(!!run, 'text: the rebuild model reads the text of the fixture');
+  const textOf = file => spawnSync('pdftotext', ['-f', '1', '-l', '1', file, '-'], { encoding: 'utf8' }).stdout;
+  const edits = { pictures: [entry(A, { width: 50, height: 30 }), entry(C, { at: { kind: 'page', page: 0, x: 150, y: 150 } }), entry(F, { crop: { l: 0, t: 0, r: 0.75, b: 0 }, width: 25 }), entry(B, { deleted: true })], zorder: [{ page: 0, id: D.id, to: 'back' }] };
+  m.close && 0; R.applyEdits(m, [{ id: run.id, text: 'Howdy there' }]);
+  const { blob, note } = await savePdfWithPictures(new Blob([orig]), [newPic({ at: { kind: 'page', page: 0, x: 100, y: 120 }, width: 30, height: 40 })], { model: m, edits });
+  const out = new Uint8Array(await blob.arrayBuffer()), f = W('both.pdf', out), txt = textOf(f);
+  ok(/Howdy there/.test(txt) && !/Hello world/.test(txt), 'text + pictures: the new text is in the saved file, the old is gone (pdftotext: ' + txt.trim().slice(0, 30) + ')');
+  const img = render(f, 1);
+  probe(img, 30, 40, 'red', 'text + pictures: A resized'); probe(img, 100, 40, 'white', 'text + pictures: A old area empty'); probe(img, 180, 180, 'yellow', 'text + pictures: C (form) moved');
+  probe(img, 190, 80, 'white', 'text + pictures: B (jpeg) deleted'); probe(img, 120, 260, 'cyan', 'text + pictures: F crop kept'); probe(img, 150, 260, 'white', 'text + pictures: F cut away'); probe(img, 110, 140, 'orange', 'text + pictures: new picture');
+  probe(img, 100, 70, 'magenta', 'text + pictures: D (sent to back) still shows where A no longer covers');
+  ok(pdfimagesCount(f, 3) === 2 && /text/i.test(note) || /picture/i.test(note), 'text + pictures: a note is given (' + note.slice(0, 50) + '…)');
+  ok(pdfimagesCount(f, 3) === 2, 'text + pictures: page 3 untouched');
+  await m.close();
+  // text edits on the model of a different file than the saved one: ids are found again by wording and place
+  const m2 = await R.load(new Blob([orig])), r2 = m2.pages[0].runs.find(r => /Hello/.test(r.str)); R.applyEdits(m2, [{ id: r2.id, remove: true }]);
+  const o2 = new Uint8Array(await (await savePdfWithPictures(new Blob([orig]), [], { model: m2, edits: { pictures: [entry(D, { deleted: true })], zorder: [] } })).blob.arrayBuffer()), f2 = W('both2.pdf', o2);
+  ok(!/Hello/.test(textOf(f2)), 'text removed + picture deleted in one save'); probe(render(f2, 1), 100, 70, 'blue', 'text removed + picture deleted: D gone'); await m2.close();
 }
 // ---------------------------------------------------------------- DVI saved as PDF: the crop of a new picture
 {

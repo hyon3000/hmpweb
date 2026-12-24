@@ -16,7 +16,7 @@ import { Lexer, parseValue, Ref, Name, Str, Stream, Op, PdfDoc, serValue } from 
 import { PdfWriter, latin1, pdfNum } from './pdf-writer.mjs?v=ead3f090';
 import { Rd, PdfFile } from './pdf-lazy.mjs?v=34abe89a';
 import { writeImageXObject, writeRgbaXObject, putStream, parseJpeg } from './pdf-image.mjs?v=62109816';
-import { walkPage, applySplices, imageShown, inv as invMat, IDENT, friendlyErr } from './pdf-paints.mjs?v=0';
+import { walkPage, applySplices, imageShown, shownDeltaToUser, inv as invMat, IDENT, friendlyErr } from './pdf-paints.mjs?v=0';
 
 const friendly = (code, msg) => Object.assign(new Error(msg), { code, friendly: true });
 const BAD_PDF = () => friendly('damaged', 'This PDF could not be prepared for adding pictures.');
@@ -63,9 +63,10 @@ export function placement(g, box) {
   return { M, clip: [x0, y0, x1 - x0, y1 - y0] };
 }
 /** `q [inverse-of-ctm cm] [clip] M cm /Name Do Q` (ctm = the matrix in force where this text goes; it is undone so M is in page user space). */
+// (the undo matrix is written with more digits than pdfNum keeps: 1/160 must not become 0.0063)
 export function paintText(M, clip, what, ctmHere) {
   let t = 'q ';
-  if (ctmHere && ctmHere.some((v, i) => Math.abs(v - IDENT[i]) > 1e-9)) { const i = invMat(ctmHere); if (!i) throw friendlyErr('singular', 'This picture could not be edited in this PDF.'); t += i.map(pdfNum).join(' ') + ' cm '; }
+  if (ctmHere && ctmHere.some((v, i) => Math.abs(v - IDENT[i]) > 1e-9)) { const i = invMat(ctmHere); if (!i) throw friendlyErr('singular', 'This picture could not be edited in this PDF.'); t += i.map(n => { const r = n.toFixed(12).replace(/\.?0+$/, ''); return r === '-0' || r === '' ? '0' : r; }).join(' ') + ' cm '; }
   if (clip) t += clip.map(pdfNum).join(' ') + ' re W n ';
   return t + M.map(pdfNum).join(' ') + ' cm ' + what + ' Q\n';
 }
@@ -126,6 +127,7 @@ function planEdits(edits) {
             const k = x.p.k, f = found.get(k), e = x.e, ref = e.ref;
             if (!f) throw friendlyErr('changed', 'A picture of this page could not be found in the PDF any more. Please open the file again and retry.');
             const sh = imageShown(geom, f.ctm); let M = f.ctm, clip = null;
+            if (!sh.upright && ref && e.at) { const [dx, dy] = shownDeltaToUser(geom, e.at.x - ref.x, e.at.y - ref.y); M = [...f.ctm.slice(0, 4), f.ctm[4] + dx, f.ctm[5] + dy]; }   // turned or mirrored: only moved, the file's matrix stays
             if (sh.upright && ref) ({ M, clip } = placement(geom, { x: e.at?.x ?? ref.x, y: e.at?.y ?? ref.y, width: e.width ?? ref.width, height: e.height ?? ref.height, crop: e.crop ?? ref.crop }));
             const it = { key: e.id, text: ctmHere => paintText(M, clip, f.inline ? latin1str(f.inline) : '/' + nameFor(f.ref) + ' Do', ctmHere) };
             item.set(e.id, it); put(it, bucket(f.pts.after));
@@ -294,12 +296,48 @@ async function viaRebuild(file, pictures, { model, textEdits, password } = {}, w
   } finally { if (own) await m.close?.(); }
 }
 
+
+// ---------------------------------------------------------------- text edits AND existing-picture edits in one save
+// Stage 1: the picture edits (and new pictures) as an incremental update of the original. Stage 2: the text edits through the rebuild writer, on the result of stage 1.
+// Text runs are found again in the stage-1 file by their id (PDF.js reads text in content order, which stage 1 does not change) and checked against the original wording.
+const runEditsOf = model => { // the edits a rebuild model already holds
+  const out = [];
+  for (const p of model?.pages || []) for (const r of p.runs) {
+    if (r.added) out.push({ page: p.number, add: { x: r.x, y: r.y, size: r.size, text: r.str, color: r.color, bold: r.bold, italic: r.italic, family: r.family } });
+    else if (r.removed) out.push({ id: r.id, remove: true, orig: r.orig, page: p.number, x: r.x, y: r.y });
+    else if (r.edited) out.push({ id: r.id, text: r.str, ...(r.fmt ? { fmt: r.fmt } : {}), orig: r.orig, page: p.number, x: r.x, y: r.y });
+  }
+  return out;
+};
+async function twoStage(file, pictures, opts) {
+  let src = file; try { const { recall } = await import('../../password/unlocked.mjs?v=07e223bd'); const plain = recall(file); if (plain) src = plain; } catch { /* no unlocked copy */ }
+  const a = await incremental(src, pictures, opts);
+  if (a.blob.size > LIMIT_REBUILD) throw friendly('too-big', 'This PDF is too large to change its text and its pictures in one save (limit: 25 MB). Save the text first, then the pictures.');
+  const R = await import('./pdf-rebuild.mjs?v=91b5e94b'), m = await R.load(a.blob, opts.password ? { docParams: { password: opts.password } } : {});
+  try {
+    if (!m.editable) throw friendly('too-big', m.note || 'This PDF cannot be edited here.');
+    const want = [...runEditsOf(opts.model), ...(opts.textEdits || [])], byId = new Map(); for (const p of m.pages) for (const r of p.runs) byId.set(r.id, [p, r]);
+    const mapped = [];
+    for (const e of want) {
+      if (e.add) { mapped.push(e); continue; }
+      let hit = byId.get(e.id);
+      if (hit && e.orig !== undefined && hit[1].orig !== e.orig) hit = null;   // not the same words: look by place
+      if (!hit && e.orig !== undefined) { for (const p of m.pages) if (p.number === e.page) for (const r of p.runs) if (!hit && r.orig === e.orig && Math.abs(r.x - e.x) < 1.5 && Math.abs(r.y - e.y) < 1.5) hit = [p, r]; }
+      if (!hit) throw friendly('text-moved', 'The text could not be found again after the picture changes. Save the text changes first, then the picture changes.');
+      const { orig, page, x, y, ...rest } = e; mapped.push({ ...rest, id: hit[1].id });
+    }
+    R.applyEdits(m, mapped);
+    const r = await R.save(m, {});
+    return { blob: r.blob, note: R.describeChange(m) + ` Your picture changes were saved too.${pictures.length ? ' ' + plural(pictures.length) + ' added.' : ''}`, warnings: r.warnings, mode: 'rebuild', stats: { ...r.stats, edited: a.stats.edited } };
+  } finally { await m.close?.(); }
+}
+
 /** savePdfWithPictures(file, pictures, {model?, textEdits?, password?}) -> Promise<{blob, note}> */
 export async function savePdfWithPictures(file, pictures, opts = {}) {
   pictures = pictures || []; const edits = opts.edits, hasEdits = !!(edits?.pictures?.length || edits?.zorder?.length);
   checkPictures(pictures, edits);
   if (opts.textEdits?.length || hasTextEdits(opts.model)) {
-    if (hasEdits) throw friendly('both', 'Changes to the text and changes to existing pictures cannot be saved together in a PDF yet. Save the text first, then change the pictures.');
+    if (hasEdits) return twoStage(file, pictures, opts);
     return viaRebuild(file, pictures, opts);
   }
   let src = file;

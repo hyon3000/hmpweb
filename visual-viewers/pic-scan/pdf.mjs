@@ -72,7 +72,7 @@ export function existingFromPaints(paints, g, pageIndex) {
     const clipped = !!p.clip;
     let can = { move: true, resize: true, crop: true, z: true, delete: true, copy: true }, why;
     if (unknownClip) { can = { ...can, move: false, resize: false, crop: false, z: false }; why = { move: 'This picture is cut to a shape. It can be copied or deleted, but not moved or resized here.' }; why.resize = why.crop = why.z = why.move; }
-    else if (!F.upright) { const t = 'This picture is turned or mirrored in the PDF, so it can only be copied, deleted or moved to the front or back.'; can = { ...can, move: false, resize: false, crop: false, z: !clipped }; why = { move: t, resize: t, crop: t }; if (clipped) why.z = t; }
+    else if (!F.upright) { const t = 'This picture is turned or mirrored in the PDF, so it cannot be resized or cropped here. It can be moved, copied, deleted or put in front of or behind other pictures.', t2 = 'This picture is turned or mirrored and cut by the page, so it can only be copied or deleted here.'; can = { ...can, move: !clipped, resize: false, crop: false, z: !clipped }; why = { resize: t, crop: t }; if (clipped) why.move = why.z = t2; }
     out.push({ id: `${pageIndex}:${p.k}:${p.w}x${p.h}`, page: pageIndex, x: V.x, y: V.y, width: V.w, height: V.h, crop, z: p.k, kind: 'page', ...(F.upright ? {} : { rotation: F.rotation }), can, ...(why ? { why } : {}), cover: '#fff', _p: p });
   }
   return out;

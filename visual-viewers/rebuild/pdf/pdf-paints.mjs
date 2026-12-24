@@ -32,6 +32,11 @@ export function userToShown(g, x, y) {
   if (g.rotate === 0) { u = x - x0; v = y1 - y; } else if (g.rotate === 90) { u = y - y0; v = x - x0; } else if (g.rotate === 180) { u = x1 - x; v = y - y0; } else { u = y1 - y; v = x1 - x; }
   return [u * uu, v * uu];
 }
+/** A move of (du, dv) pt as shown -> the same move in page user space. */
+export function shownDeltaToUser(g, du, dv) {
+  const uu = g.userUnit; du /= uu; dv /= uu;
+  return g.rotate === 0 ? [du, -dv] : g.rotate === 90 ? [dv, du] : g.rotate === 180 ? [-du, dv] : [-dv, -du];
+}
 /** The box of an image (unit square under ctm) as shown: {x, y, w, h, upright, rotation}. upright = not turned, not mirrored, not skewed. */
 export function imageShown(g, ctm) {
   const p0 = userToShown(g, ...apply(ctm, 0, 0)), p1 = userToShown(g, ...apply(ctm, 1, 0)), p2 = userToShown(g, ...apply(ctm, 0, 1)), p3 = userToShown(g, ...apply(ctm, 1, 1));

@@ -132,7 +132,7 @@ try:
         f = [e for e in p0 if abs(e['y'] - 230) < 2][0] if p0 else None
         check(f'{tag}: the clipped picture reports a 50 % crop on the right', f and abs(f['crop']['r'] - 0.5) < 0.02 and f['crop']['l'] == 0, str(f and f['crop']))
         check(f'{tag}: rotated page: the upright picture is found with all tools', len(p1) == 2 and any(near((e['x'], e['y'], e['w'], e['h']), (30, 40, 50, 100)) and e['can']['move'] for e in p1), str(p1 and [(e['x'], e['y'], e['w'], e['h'], e['can']['move']) for e in p1]))
-        check(f'{tag}: rotated page: the picture turned by the file only offers copy / delete', any((not e['can']['move']) and e['can']['delete'] and e['rotation'] is not None for e in p1))
+        check(f'{tag}: rotated page: the picture turned by the file can move but not resize or crop', any(e['can']['move'] and (not e['can']['resize']) and (not e['can']['crop']) and e['can']['delete'] and e['rotation'] is not None for e in p1))
         check(f'{tag}: z order follows painting order', [e['z'] for e in sorted(p0, key=lambda q: q['z'])] == sorted(e['z'] for e in p0) and len({e['z'] for e in p0}) == 5)
         check(f'{tag}: the scale really changed' if zoom else f'{tag}: scale known', scale > 0 and (zoom is None or scale > 1.4), f'scale={scale:.2f}')
     ims = d.execute_async_script(IMG)
