@@ -324,7 +324,7 @@ function loadLocalImg(loc, ph, x, alt) {
     const im = document.createElement('img'); im.alt = alt; im.decoding = 'async';
     if (x.title) im.title = x.title; if (/^\d{1,4}$/.test(x.w || '')) im.width = +x.w; if (/^\d{1,4}$/.test(x.h || '')) im.height = +x.h;
     im.addEventListener('error', () => { if (im.isConnected) im.replaceWith(placeholder(alt, 'This picture could not be loaded.')); });
-    im.src = url; loc.pending.delete(ph); ph.replaceWith(im);
+    im.dataset.mdSrc = x.src; im.src = url; loc.pending.delete(ph); ph.replaceWith(im);
   }, () => { if (ph.isConnected) ph.textContent = 'This picture could not be loaded.'; });
 }
 function renderImg(x, parent, cx) {
@@ -340,7 +340,7 @@ function renderImg(x, parent, cx) {
         const a = document.createElement('a'); a.href = src; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Open the link to see it.'; s.append(a, ')'); im.replaceWith(s);
       } else im.replaceWith(placeholder(alt, 'This picture could not be loaded.'));
     });
-    im.src = src; parent.append(im);
+    im.dataset.mdSrc = src; im.src = src; parent.append(im); // mdSrc: the address as written in the source (pic-scan/flow.mjs)
   } else if (cx?.local && isLocalRef(src)) { const ph = placeholder(alt, ''); ph.textContent = STORED; ph.title = alt; parent.append(ph); loadLocalImg(cx.local, ph, x, alt); }
   else parent.append(placeholder(alt, 'This picture cannot be shown here.'));
 }

@@ -30,6 +30,8 @@ export async function scan(ctx) {
   return [];
 }
 
+const texts = new WeakMap();
+const textOf = (file) => { if (!texts.has(file)) texts.set(file, file.text()); return texts.get(file); };
 const bytesOf = (u8) => (u8 instanceof Uint8Array ? u8.slice() : new Uint8Array(u8));
 const sniff = (b) => (b[0] === 0x89 && b[1] === 0x50 ? 'image/png' : b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : null);
 /** Any browser-decodable picture bytes -> PNG (JPEG and PNG pass through untouched). */
@@ -116,4 +118,107 @@ async function pdfPlaced(pages) {
   })().catch(() => []);
   placedCache.set(pdf, job);
   return job;
+}
+
+// ================================================================== RTF
+const rtfModels = new WeakMap();
+function rtfModel(file) {
+  if (!rtfModels.has(file)) rtfModels.set(file, import('../rebuild/rtf/rtf-rebuild.mjs?v=0').then((m) => m.load(file)).catch(() => null));
+  return rtfModels.get(file);
+}
+async function scanRtf(ctx) {
+  const model = await rtfModel(ctx.file); if (!model) return [];
+  const { pictureRuns: runsOf } = await import('../rebuild/rtf/rtf-picture-edits.mjs?v=0');
+  const byN = new Map(runsOf(model).map((p) => [p.n, p]));
+  const pages = ctx.pages?.length ? ctx.pages : [], out = [];
+  for (const pg of pages) {
+    let z = 0;
+    for (const el of pg.el.querySelectorAll('[data-rtf-pic]')) {
+      const p = byN.get(+el.dataset.rtfPic); if (!p) continue;
+      const r = el.getBoundingClientRect(); if (!r.width) continue;
+      const blob = model.blobs[p.run.img], plain = blob && (blob.kind === 'png' || blob.kind === 'jpeg');
+      out.push({
+        id: 'k' + p.n, page: pg.index, ...toPt(pg, r), crop: p.run.cr ? { ...p.run.cr } : ZERO(), z: z++, kind: 'inline',
+        can: { move: true, resize: true, crop: true, z: false, delete: true, copy: !!plain }, why: { z: WHY_INLINE_Z, ...(plain ? {} : { copy: "This kind of picture can't be copied here." }) },
+        async image() {
+          const bytes = new Uint8Array(await blob.blob.arrayBuffer()), mime = blob.kind === 'jpeg' ? 'image/jpeg' : 'image/png', [w, h] = await dims(bytes, mime);
+          return { bytes, mime, pxWidth: w, pxHeight: h, name: 'picture.' + (blob.kind === 'jpeg' ? 'jpg' : 'png') };
+        },
+        el,
+      });
+    }
+  }
+  return out;
+}
+
+// ================================================================== HTML (the page is in a sandboxed frame, see html-iframe.mjs: probes 'imgs' and 'imgsrc')
+let seq = 5e6;
+function askFrame(ctx, frame, msg, want) {
+  return new Promise((res) => {
+    const id = ++seq; let done = false;
+    const on = (e) => { const d = e.detail; if (d && d.hmpHtmlView === want && d.id === id) fin(d); };
+    const fin = (d) => { if (done) return; done = true; ctx.container.removeEventListener('hmp-html-msg', on); clearTimeout(t); res(d); };
+    const t = setTimeout(() => fin(null), 2500);
+    ctx.container.addEventListener('hmp-html-msg', on);
+    try { frame.contentWindow.postMessage({ ...msg, id }, '*'); } catch { fin(null); }
+  });
+}
+const dataUrl = (s) => {
+  const m = /^data:([^;,]*)((?:;[^;,]*)*?),([\s\S]*)$/i.exec(String(s || '')); if (!m) return null;
+  const mime = (m[1] || 'text/plain').toLowerCase();
+  try {
+    if (/;base64/i.test(m[2])) { const b = atob(m[3].replace(/\s+/g, '')); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return { mime, bytes: u }; }
+    return { mime, bytes: new TextEncoder().encode(decodeURIComponent(m[3])) };
+  } catch { return null; }
+};
+async function imageFromData(src, name) {
+  const d = dataUrl(src); if (!d) throw new Error('no picture data');
+  const t = await asPng(d.bytes, d.mime), [w, h] = await dims(t.bytes, t.mime);
+  return { bytes: t.bytes, mime: t.mime, pxWidth: w, pxHeight: h, name };
+}
+const WHY_WEB = "This picture lives on the web, not in the file, so it can't be copied.";
+async function scanHtml(ctx) {
+  const frame = ctx.container.querySelector('iframe'); if (!frame) return [];
+  const d = await askFrame(ctx, frame, { hmpHtmlView: 'imgs' }, 'imgs'); if (!d?.list?.length) return [];
+  const { htmlImages } = await import('../rebuild/text/text-picture-edits.mjs?v=0');
+  const src = await textOf(ctx.file), tags = htmlImages(src);
+  if (tags.length !== d.list.length) return []; // the page makes pictures with scripts or the source and the page disagree: ids cannot be trusted
+  return d.list.filter((p) => p.w > 1 && p.h > 1).map((p) => {
+    const t = tags[p.n], c = p.crop ? p.crop.split(',').map(Number) : null, copy = p.kind === 'data' || (t.src.startsWith('data:'));
+    return {
+      id: 'h' + p.n, page: null, x: p.l * 0.75, y: p.t * 0.75, width: p.w * 0.75, height: p.h * 0.75,
+      crop: c && c.length === 4 && c.every(Number.isFinite) ? { l: c[0], t: c[1], r: c[2], b: c[3] } : ZERO(), z: p.n, kind: 'inline',
+      can: { move: true, resize: true, crop: true, z: false, delete: true, copy }, why: { z: WHY_FLOW_Z, ...(copy ? {} : { copy: p.kind === 'http' ? WHY_WEB : "This picture can't be copied here." }) },
+      cover: p.bg,
+      async image() {
+        if (t.src.startsWith('data:')) return imageFromData(t.src, 'picture.png');
+        const r = await askFrame(ctx, frame, { hmpHtmlView: 'imgsrc', n: p.n }, 'imgsrc');
+        return imageFromData(r?.src, 'picture.png');
+      },
+    };
+  });
+}
+
+// ================================================================== Markdown (md-reader.mjs marks each picture with data-md-src)
+const scrollerOf = (el) => { for (let e = el; e && e !== document.documentElement; e = e.parentElement) if (e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY)) return e; return null; };
+async function scanMd(ctx) {
+  const body = ctx.container.querySelector('.hmpmd-body'); if (!body || (ctx.file.size || 0) > 5 * 1048576) return [];
+  const imgs = [...body.querySelectorAll('img[data-md-src]')]; if (!imgs.length) return [];
+  const { mdImages } = await import('../rebuild/text/text-picture-edits.mjs?v=0');
+  const src = await textOf(ctx.file), tags = mdImages(src), used = new Map();
+  const sc = scrollerOf(body) || body, sr = sc.getBoundingClientRect(), ox = sr.left - sc.scrollLeft, oy = sr.top - sc.scrollTop;
+  const out = [];
+  for (const el of imgs) {
+    const key = el.dataset.mdSrc.trim(), k = used.get(key) || 0; used.set(key, k + 1);
+    const t = tags.filter((x) => x.src.trim() === key)[k]; if (!t) continue;
+    const r = el.getBoundingClientRect(); if (r.width < 2) continue;
+    const wrapped = !!t.wrap, data = key.startsWith('data:');
+    out.push({
+      id: t.id, page: null, x: (r.left - ox) * 0.75, y: (r.top - oy) * 0.75, width: r.width * 0.75, height: r.height * 0.75, crop: ZERO(), z: t.n, kind: 'inline',
+      can: { move: !wrapped, resize: !wrapped, crop: false, z: false, delete: true, copy: data },
+      why: { z: WHY_FLOW_Z, crop: 'A Markdown view cannot show a cropped picture. Crop it in a Word document instead.', ...(wrapped ? { move: 'This picture is cropped in the file; only deleting it works here.', resize: 'This picture is cropped in the file; only deleting it works here.' } : {}), ...(data ? {} : { copy: key.startsWith('http') ? WHY_WEB : "This picture can't be copied here." }) },
+      image: () => imageFromData(key, 'picture.png'), el,
+    });
+  }
+  return out;
 }

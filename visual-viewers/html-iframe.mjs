@@ -24,6 +24,8 @@ function htmlViewHelper() {
         else if (d.hmpHtmlView === 'set' && typeof d.id === 'number' && typeof d.data === 'string') { var x = reg[d.id]; if (x) { x.data = d.data; x.__p = d.data; } }
         else if (d.hmpHtmlView === 'print') doPrint();
         else if (d.hmpHtmlView === 'probe' && typeof d.id === 'number') probe(d);
+        else if (d.hmpHtmlView === 'imgs' && typeof d.id === 'number') imgs(d);
+        else if (d.hmpHtmlView === 'imgsrc' && typeof d.id === 'number') imgsrc(d);
     });
     // Picture placing (doc-picture-dom.mjs): which block of the page is at (x, y), and the page's scroll position.
     function probe(d) {
@@ -35,6 +37,21 @@ function htmlViewHelper() {
         }
         var r = el ? el.getBoundingClientRect() : null;
         try { P.postMessage({ hmpHtmlView: 'probed', id: d.id, text: el ? String(el.textContent || '').slice(0, 400) : '', top: r ? r.top : 0, bottom: r ? r.bottom : 0, scrollX: window.pageXOffset, scrollY: window.pageYOffset }, '*'); } catch (e) {}
+    }
+    // Picture editing (pic-scan/flow.mjs): the page's pictures with their boxes (CSS px from the top-left of the page), and one picture's address.
+    function imgs(d) {
+        var list = document.images, out = [], i, im, r, s, w, bg, e;
+        for (i = 0; i < list.length && i < 400; i++) {
+            im = list[i]; r = im.getBoundingClientRect(); s = im.currentSrc || im.src || ''; w = null;
+            e = im.parentElement; if (e && e.hasAttribute('data-hmp-crop')) { w = e.getAttribute('data-hmp-crop'); r = e.getBoundingClientRect(); }
+            bg = '#fff'; for (e = im.parentElement; e; e = e.parentElement) { var c = getComputedStyle(e).backgroundColor; if (c && c !== 'transparent' && c !== 'rgba(0, 0, 0, 0)') { bg = c; break; } }
+            out.push({ n: i, l: r.left + window.pageXOffset, t: r.top + window.pageYOffset, w: r.width, h: r.height, nw: im.naturalWidth, nh: im.naturalHeight, kind: s.slice(0, 5) === 'data:' ? 'data' : /^https?:/i.test(s) ? 'http' : s.slice(0, 5) === 'blob:' ? 'blob' : 'other', crop: w, bg: bg, ok: im.complete && im.naturalWidth > 0 });
+        }
+        try { P.postMessage({ hmpHtmlView: 'imgs', id: d.id, list: out, scrollX: window.pageXOffset, scrollY: window.pageYOffset }, '*'); } catch (x) {}
+    }
+    function imgsrc(d) {
+        var im = document.images[d.n], s = im ? (im.currentSrc || im.src || '') : '';
+        try { P.postMessage({ hmpHtmlView: 'imgsrc', id: d.id, src: s.slice(0, 5) === 'data:' && s.length < 16000000 ? s : '' }, '*'); } catch (x) {}
     }
     var scrollQueued = false;
     addEventListener('scroll', function () { if (scrollQueued) return; scrollQueued = true; requestAnimationFrame(function () { scrollQueued = false; try { P.postMessage({ hmpHtmlView: 'scroll', x: window.pageXOffset, y: window.pageYOffset }, '*'); } catch (e) {} }); }, true);
@@ -282,7 +299,7 @@ export async function mountHtmlFrame(file, container, { signal } = {}) {
             if (it) local.openLinked(it).catch(() => { });
         }
         else if (d.hmpHtmlView === 'begin') container.dispatchEvent(new CustomEvent('hmp-html-begin'));
-        else if (d.hmpHtmlView === 'probed' || d.hmpHtmlView === 'scroll') container.dispatchEvent(new CustomEvent('hmp-html-msg', { detail: { hmpHtmlView: d.hmpHtmlView, id: d.id, text: typeof d.text === 'string' ? d.text.slice(0, 400) : '', top: +d.top || 0, bottom: +d.bottom || 0, scrollX: +d.scrollX || 0, scrollY: +d.scrollY || 0, x: +d.x || 0, y: +d.y || 0 } }));
+        else if (d.hmpHtmlView === 'probed' || d.hmpHtmlView === 'scroll' || d.hmpHtmlView === 'imgs' || d.hmpHtmlView === 'imgsrc') container.dispatchEvent(new CustomEvent('hmp-html-msg', { detail: { hmpHtmlView: d.hmpHtmlView, id: d.id, list: d.hmpHtmlView === 'imgs' && Array.isArray(d.list) ? d.list.slice(0, 400) : undefined, src: d.hmpHtmlView === 'imgsrc' && typeof d.src === 'string' ? d.src : undefined, text: typeof d.text === 'string' ? d.text.slice(0, 400) : '', top: +d.top || 0, bottom: +d.bottom || 0, scrollX: +d.scrollX || 0, scrollY: +d.scrollY || 0, x: +d.x || 0, y: +d.y || 0 } }));
         else if (d.hmpHtmlView === 'node' && Number.isSafeInteger(d.id) && Number.isSafeInteger(d.nth) && typeof d.orig === 'string' && typeof d.data === 'string' && d.orig.length < 200000 && d.data.length < 200000) {
             container.dispatchEvent(new CustomEvent('hmp-html-begin'));
             htmlEditor().then(ed => ed?.onNode(d));
