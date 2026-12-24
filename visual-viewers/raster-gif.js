@@ -178,7 +178,7 @@ function mountGif(info,container,lifetime,file){
  function buildBar(){if(disposed||ctl)return;
   const bar=document.createElement('div');bar.setAttribute('role','group');bar.setAttribute('aria-label','Animation controls');
   Object.assign(bar.style,{position:'absolute',left:'0',right:'0',bottom:'0',height:'48px',boxSizing:'border-box',zIndex:'4',display:'flex',alignItems:'center',gap:'10px',padding:'6px 10px',background:'#18212d',color:'#fff',font:'13px Segoe UI,sans-serif'});
-  const play=document.createElement('button');play.type='button';Object.assign(play.style,{minWidth:'88px',minHeight:'36px',fontSize:'14px'});
+  const play=document.createElement('button');play.type='button';Object.assign(play.style,{minWidth:'88px',minHeight:'36px',fontSize:'14px',background:'#e8eaed',color:'#111',border:'1px solid #9aa0a6',borderRadius:'3px'}); // own colours: the bar's white text must not reach a light button
   const slider=document.createElement('input');slider.type='range';slider.min='0';slider.step='1';slider.setAttribute('aria-label','Frame');
   Object.assign(slider.style,{flex:'1 1 auto',minWidth:'60px',height:'36px',margin:'0',cursor:'pointer'});
   const count=document.createElement('span');Object.assign(count.style,{minWidth:'96px',textAlign:'right',whiteSpace:'nowrap',fontVariantNumeric:'tabular-nums'});
