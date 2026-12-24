@@ -85,17 +85,25 @@ function createUi(container, glCanvas, R, bus, hooks) {
     R.setLayers(Math.max(0, Math.min(last, S.sel.lo - base)), Math.max(0, Math.min(last, S.sel.hi - base)));
     syncMove(true); updateNote(); draw();
   }
+  // The move slider follows the TOP layer only, like OrcaSlicer: lower layers stay fully drawn, the top layer is drawn up to the slider.
+  // moveAll0 = first move of the whole layer range (the lower layers keep showing); the slider itself runs from the first move of the top layer.
   function moveFullOf() {
     const mr = R.getMoveRange(); let f = mr?.full;
-    if (f && !Array.isArray(f)) f = [f.min ?? f.first ?? f.from ?? f[0], f.max ?? f.last ?? f.to ?? f[1]];
-    return f && Number.isFinite(f[0]) ? [f[0], f[1]] : [0, Math.max(0, R.vertexCount - 1)];
+    if (f && !Array.isArray(f)) f = [f.min ?? f.first ?? f[0], f.max ?? f.last ?? f[1]];
+    f = f && Number.isFinite(f[0]) ? [f[0], f[1]] : [0, Math.max(0, R.vertexCount - 1)];
+    S.moveAll0 = f[0]; let top = f[0];
+    try { // ask the engine itself where its top layer starts (its "top layer only" view range), then switch that mode off again so the lower layers are not greyed
+      R.setTopLayerOnly(true); const e = R.getMoveRange()?.enabled; if (Array.isArray(e) && Number.isFinite(e[0]) && e[0] >= f[0] && e[0] <= f[1]) top = e[0];
+    } catch { top = f[0]; }
+    try { R.setTopLayerOnly(false); } catch { /* engine without it */ }
+    return [top, f[1]];
   }
   function syncMove(reset) {
     const f = moveFullOf(); S.moveFull = f; move.setRange(f[0], f[1]);
-    if (reset) { S.moveVal = f[1]; R.setMoveRange(f[0], f[1]); }
+    if (reset) { S.moveVal = f[1]; R.setMoveRange(S.moveAll0, f[1]); }
     move.setValue(S.moveVal); readout();
   }
-  function seek(v) { S.moveVal = Math.max(S.moveFull[0], Math.min(S.moveFull[1], Math.round(v))); S.markerOn = true; R.setMoveRange(S.moveFull[0], S.moveVal); move.setValue(S.moveVal); readout(); draw(); }
+  function seek(v) { S.moveVal = Math.max(S.moveFull[0], Math.min(S.moveFull[1], Math.round(v))); S.markerOn = true; R.setMoveRange(S.moveAll0, S.moveVal); move.setValue(S.moveVal); readout(); draw(); }
   function readout() {
     const v = R.vertexAt(S.moveVal); if (!v) { move.line.textContent = 'Line –'; return; }
     const names = S.meta?.roles, idx = S.meta ? S.meta.libvgcodeRoleOf.indexOf(v.role) : -1;

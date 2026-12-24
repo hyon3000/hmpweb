@@ -56,6 +56,7 @@ def start(p, fake=True, budget=None, w=1280, h=800, reset=False):
         d.execute_async_script("const cb=arguments[arguments.length-1];import('/tests/fake-gcode-renderer.mjs').then(m=>{window.hmpGcodeRendererFactory=m.fakeFactory;cb(1)})")
     else:
         js("window.hmpGcodeRendererFactory=()=>null")
+    if fake: js("const f=window.hmpGcodeRendererFactory;window.hmpGcodeRendererFactory=async c=>{const R=await f(c);window.__R=R;return R}")
     if reset: js("localStorage.removeItem('hmp.gcode.roleColors')")
     if budget: js("window.hmpGcodeBudget=arguments[0]", budget)
     js("window.__gcSpy=[]")
@@ -128,7 +129,21 @@ try:
     mx = js("return Number(%s.querySelector('[data-gu=move]').max)" % UI); mn = js("return Number(%s.querySelector('[data-gu=move]').min)" % UI)
     check(mx > mn, 'move slider has a range: %s..%s' % (mn, mx))
     canvas().click(); canvas().send_keys(Keys.ARROW_LEFT); canvas().send_keys(Keys.ARROW_LEFT)
-    check(last('setMoveRange') == [mn, mx - 2], 'Left arrow steps the move slider back: %s' % last('setMoveRange'))
+    full = js("return __R.getMoveRange().full")
+    check(last('setMoveRange') == [full[0], mx - 2] and mx == full[1], 'Left arrow steps the move slider back; the lower layers stay drawn (range starts at the first move): %s' % last('setMoveRange'))
+    # the slider spans the TOP layer's moves only (like OrcaSlicer), not every move of the selected layers
+    topz = js("const R=__R;let m=0;for(let i=0;i<R.vertexCount;i++)m=Math.max(m,R.vertexAt(i).z);return m")
+    zmin = js("return __R.vertexAt(arguments[0]).z", mn); zprev = js("return __R.vertexAt(arguments[0]-1).z", mn)
+    check(mn > full[0] and mx - mn + 1 < 0.2 * (full[1] - full[0] + 1) and zmin >= topz - 0.25 and zprev < topz - 0.01, 'move slider range = the top layer: %s..%s of %s..%s (z %s, top z %s)' % (mn, mx, full[0], full[1], zmin, topz))
+    check(js("return __R.getMoveRange().enabled[0]") == full[0], 'top-layer-only mode is left off after the slider asked for the top layer')
+    from PIL import Image; import io, numpy as np
+    def painted():
+        im = np.array(Image.open(io.BytesIO(canvas().screenshot_as_png)).convert('RGB')).astype(int); bg = im[2, 2]
+        return int((abs(im - bg).sum(axis=2) > 60).sum())
+    def set_move(v): js("const e=%s.querySelector('[data-gu=move]');e.value=arguments[0];e.dispatchEvent(new Event('input',{bubbles:true}))" % UI, v); time.sleep(.5)
+    set_move(mx); full_px = painted(); set_move(mn); low_px = painted()
+    check(low_px > 0.6 * full_px, 'scrubbing to the start of the top layer keeps the lower layers drawn in colour: %s px vs %s px' % (low_px, full_px))
+    set_move(mx - 2)
     v = js("return Number(%s.querySelector('[data-gu=move]').value)" % UI); check(v == mx - 2, 'slider value follows: %s' % v)
     check(js("return /^Line \\d/.test(%s.querySelector('[data-gu=line]').textContent)" % UI), 'line readout: %s' % txt('[data-gu=line]'))
     ln = js("return Number(%s.querySelector('[data-gu=line]').dataset.line)" % UI); vt = js("return Number(%s.querySelector('[data-gu=line]').dataset.vertex)" % UI)
