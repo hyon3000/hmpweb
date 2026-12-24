@@ -156,7 +156,7 @@
                 info=await globalThis.HMPRasterImg?.open(file,mime,lifetime)||null;
             }catch(e){err=e;}
             if(info){
-                try{const dispose=await mountBoundedTiff(info,container,lifetime,file);return ()=>{outerSignal?.removeEventListener('abort',abort);dispose()};}
+                try{const dispose=await mountBoundedRaster(info,container,lifetime,file);return ()=>{outerSignal?.removeEventListener('abort',abort);dispose()};}
                 catch(e){outerSignal?.removeEventListener('abort',abort);lifetime.abort();throw e;}
             }
             outerSignal?.removeEventListener('abort',abort);lifetime.abort();
@@ -167,7 +167,7 @@
             const lifetime=new AbortController();
             const abort=()=>lifetime.abort(outerSignal?.reason);
             outerSignal?.addEventListener('abort',abort,{once:true});
-            try {const info=await openRaster(file,mime==='image/tiff'?'tiff':'psd',lifetime);const dispose=await mountBoundedTiff(info,container,lifetime,file);return ()=>{outerSignal?.removeEventListener('abort',abort);dispose()};}
+            try {const info=await openRaster(file,mime==='image/tiff'?'tiff':'psd',lifetime);const dispose=await mountBoundedRaster(info,container,lifetime,file);return ()=>{outerSignal?.removeEventListener('abort',abort);dispose()};}
             catch(e){outerSignal?.removeEventListener('abort',abort);lifetime.abort();throw e;}
         }
         if (mime === 'image/gif') {
@@ -191,7 +191,7 @@
             try {
                 const reader=await loadRasterScript('raster-png-bmp.js?v=6fe3fda5','HMPPngBmp');
                 const info=await reader.open(file,lifetime.signal);
-                const dispose=await mountBoundedTiff(info,container,lifetime,file);
+                const dispose=await mountBoundedRaster(info,container,lifetime,file);
                 return ()=>{outerSignal?.removeEventListener('abort',abort);dispose()};
             } catch(e){outerSignal?.removeEventListener('abort',abort);lifetime.abort();throw e;}
         }
@@ -377,85 +377,72 @@
     }
 
 
-    // Per-open TIFF display cache. Coordinates are in original image pixels, not screen pixels.
-    // LRU uses Map order; visible tiles are protected ahead of off-screen tiles.
-    function createTiffDisplayCache(maxBytes=80*1024*1024,maxTiles=320){
+    // ---- Display tiles of the bounded picture viewer (PNG, BMP, huge JPEG and WebP, TIFF, PSD) ----
+    // Everything rendered stays in a multi-resolution tile cache across zoom and pan. A level is one tile lattice in
+    // source pixels (d = tile pixels per source pixel). Every paint draws the best cached tiles of each visible area over
+    // the preview (coarse first, best last), so a view change never falls back to the thumbnail where sharper pixels were
+    // already shown; sharper tiles replace them as they arrive. How a view picks its level (chooseLevel):
+    //  exact    pictures up to EXACT_MAX_PX: each view is rendered exactly as before (the viewport strips), old tiles bridge;
+    //  dyadic   tiled TIFF: power-of-two strides on fixed source tiles, as before, kept within the zoom band below;
+    //  adaptive bigger pictures: levels made at the view's scale (native pixels from 100% up). A level stays in use while it
+    //           holds 1/ZOOM_IN_KEEP .. ZOOM_OUT_KEEP times the detail the view needs, so small zooms re-render nothing.
+    // Tiles more than TOO_FINE times finer than the view needs only fill gaps; that area is rendered again for the view.
+    const RASTER_TILE=256,RASTER_RUN=16,EXACT_MAX_PX=16e6,ZOOM_IN_KEEP=1.4,ZOOM_OUT_KEEP=1.5,TOO_FINE=2,MiB=1048576;
+    const rectHit=(a,b)=>a.x<b.x2&&b.x<a.x2&&a.y<b.y2&&b.y<a.y2;
+    const rectAnd=(a,b)=>({x:Math.max(a.x,b.x),y:Math.max(a.y,b.y),x2:Math.min(a.x2,b.x2),y2:Math.min(a.y2,b.y2)});
+    const rectEmpty=r=>r.x2<=r.x||r.y2<=r.y;
+    // Is rect r inside the union of rects? (a partly covered area still needs its own tile)
+    function rectCovered(r,rects){
+        if(rectEmpty(r))return true;
+        const parts=[];
+        for(const t of rects){if(!rectHit(t,r))continue;if(t.x<=r.x&&t.y<=r.y&&t.x2>=r.x2&&t.y2>=r.y2)return true;parts.push(rectAnd(t,r));}
+        if(!parts.length)return false;
+        const xs=[r.x,r.x2];for(const p of parts)xs.push(p.x,p.x2);xs.sort((a,b)=>a-b);
+        for(let i=1;i<xs.length;i++){
+            if(xs[i]<=xs[i-1])continue;
+            const spans=parts.filter(p=>p.x<=xs[i-1]&&p.x2>=xs[i]).sort((a,b)=>a.y-b.y);
+            let end=r.y;for(const p of spans){if(p.y>end)break;end=Math.max(end,p.y2);if(end>=r.y2)break;}
+            if(end<r.y2)return false;
+        }
+        return true;
+    }
+    // Tile pixels per source pixel, capped at native: no tile holds more detail than the picture.
+    const tileDensity=t=>Math.min(1,t.cols/(t.x2-t.x),t.rows/(t.y2-t.y));
+    // Per-open cache of rendered tiles ({key,level,i,j,x,y,x2,y2,cols,rows,canvas}, source coordinates). Map order = LRU.
+    function createRasterTileCache(maxBytes=80*MiB,maxTiles=320){
         const tiles=new Map();let bytes=0,evictions=0;
-        const keyOf=r=>[r.x,r.y,r.w,r.h,r.cols,r.rows].join(':');
-        const intersects=(a,b)=>a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h;
-        const density=t=>Math.min(1,t.cols/t.w,t.rows/t.h);
-        const touch=(k,t)=>{tiles.delete(k);tiles.set(k,t);};
-        function visible(view,mark=false){
-            const out=[];
-            for(const [k,t] of tiles)if(intersects(t,view))out.push([k,t]);
-            if(mark)for(const [k,t] of out)touch(k,t);
-            return out.map(([,t])=>t).sort((a,b)=>density(a)-density(b));
-        }
-        // Union coverage, not just an overlap: a partially cached request still needs refinement.
-        function covered(r,minimum,exclude){
-            if(r.w<=0||r.h<=0)return true;
-            const x2=r.x+r.w,y2=r.y+r.h,rects=[];
-            for(const [k,t] of tiles){
-                if(k===exclude||density(t)+1e-12<minimum||!intersects(t,r))continue;
-                if(t.x<=r.x&&t.y<=r.y&&t.x+t.w>=x2&&t.y+t.h>=y2)return true;
-                rects.push([Math.max(r.x,t.x),Math.min(x2,t.x+t.w),Math.max(r.y,t.y),Math.min(y2,t.y+t.h)]);
-            }
-            if(!rects.length)return false;
-            const xs=[r.x,x2,...rects.flatMap(t=>[t[0],t[1]])].sort((a,b)=>a-b);
-            for(let i=1;i<xs.length;i++){
-                if(xs[i]<=xs[i-1])continue;
-                const spans=rects.filter(t=>t[0]<=xs[i-1]&&t[1]>=xs[i]).sort((a,b)=>a[2]-b[2]);
-                let end=r.y;for(const t of spans){if(t[2]>end)break;end=Math.max(end,t[3]);if(end>=y2)break;}
-                if(end<y2)return false;
-            }
-            return true;
-        }
         function remove(k){const t=tiles.get(k);if(!t)return;tiles.delete(k);bytes-=t.bytes;t.canvas.width=t.canvas.height=0;}
-        function put(r,rgba,view,pinned=new Set()){
-            const k=keyOf(r),cost=r.cols*r.rows*4;
-            if(tiles.has(k)){touch(k,tiles.get(k));return true;}
-            if(cost>maxBytes||maxTiles<1)return false;
+        // Over budget, off-screen tiles go first, then visible tiles the view can spare (hidden under better tiles, or far
+        // finer than it needs), then the least recently used. Tiles the current view still needs (pinned) stay.
+        function put(t,image,dx,view,pinned,spare){
+            const cost=t.cols*t.rows*4;remove(t.key);
+            if(cost>maxBytes)return false;
             while(bytes+cost>maxBytes||tiles.size>=maxTiles){
                 let victim;
-                // Exact tiles needed by the current render stay pinned until that view completes.
-                // Off-screen LRU first, then redundant visible tiles, then visible LRU.
-                for(const [key,t] of tiles)if(!pinned.has(key)&&!intersects(t,view)){victim=key;break;}
-                if(victim===undefined)for(const [key,t] of tiles)if(!pinned.has(key)&&covered(t,density(t),key)){victim=key;break;}
-                // If forced to discard visible detail, prefer tiles replaced by the incoming tile.
-                if(victim===undefined)for(const [key,t] of tiles)if(!pinned.has(key)&&r.x<=Math.max(view.x,t.x)&&r.y<=Math.max(view.y,t.y)&&r.x+r.w>=Math.min(view.x+view.w,t.x+t.w)&&r.y+r.h>=Math.min(view.y+view.h,t.y+t.h)){victim=key;break;}
-                if(victim===undefined)for(const key of tiles.keys())if(!pinned.has(key)){victim=key;break;}
-                if(victim===undefined)return false;remove(victim);evictions++;
+                for(const o of tiles.values())if(!pinned.has(o.key)&&!rectHit(o,view)){victim=o.key;break;}
+                if(victim===undefined)for(const o of tiles.values())if(!pinned.has(o.key)&&spare(o)){victim=o.key;break;}
+                if(victim===undefined)for(const o of tiles.values())if(!pinned.has(o.key)){victim=o.key;break;}
+                if(victim===undefined)return false;
+                remove(victim);evictions++;
             }
-            const canvas=document.createElement('canvas');canvas.width=r.cols;canvas.height=r.rows;
-            const c=canvas.getContext('2d');if(!c)throw Error('TIFF tile canvas unavailable');
-            c.putImageData(new ImageData(rgba,r.cols,r.rows),0,0);
-            tiles.set(k,{...r,canvas,bytes:cost});bytes+=cost;return true;
+            const canvas=document.createElement('canvas');canvas.width=t.cols;canvas.height=t.rows;
+            const c=canvas.getContext('2d');if(!c)throw Error('Picture tile canvas unavailable');
+            c.putImageData(image,-dx,0,dx,0,t.cols,t.rows);
+            t.canvas=canvas;t.bytes=cost;tiles.set(t.key,t);bytes+=cost;return true;
         }
-        function clear(){for(const k of tiles.keys())remove(k);}
-        return {visible,covered,put,clear,density,keyOf,has:r=>tiles.has(keyOf(r)),stats:()=>({bytes,tiles:tiles.size,maxBytes,maxTiles,evictions})};
+        return {
+            put,has:k=>tiles.has(k),size:()=>tiles.size,
+            touch(k){const t=tiles.get(k);if(t){tiles.delete(k);tiles.set(k,t);}},
+            visible(view){const out=[];for(const t of tiles.values())if(rectHit(t,view))out.push(t);return out;},
+            covered(r,ok){const rs=[];for(const t of tiles.values())if(rectHit(t,r)&&ok(t))rs.push(t);return rectCovered(r,rs);},
+            levelIds(){const s=new Set();for(const t of tiles.values())s.add(t.level);return s;},
+            setBudget(b,n){maxBytes=b;maxTiles=n;},
+            clear(){for(const k of [...tiles.keys()])remove(k);},
+            stats:()=>({bytes,tiles:tiles.size,maxBytes,maxTiles,evictions}),
+        };
     }
 
-    function* tiffDisplayRequests(info,rect,scale,viewWidth,viewHeight){
-        if(info.tiled){
-            // Fixed source-coordinate dyadic grid; at >=100% use native pixels, never upsample in the decoder.
-            const stride=2**Math.max(0,Math.floor(Math.log2(1/scale))),span=256*stride;
-            const x0=Math.max(0,rect.x),y0=Math.max(0,rect.y),x1=Math.min(info.width,rect.x+rect.w),y1=Math.min(info.height,rect.y+rect.h);
-            if(x1<=x0||y1<=y0)return;
-            for(let sy=Math.floor(y0/span)*span;sy<y1;sy+=span)for(let sx=Math.floor(x0/span)*span;sx<x1;sx+=span){
-                const w=Math.min(span,info.width-sx),h=Math.min(span,info.height-sy);
-                yield {x:sx,y:sy,w,h,cols:Math.ceil(w/stride),rows:Math.ceil(h/stride)};
-            }
-        }else{
-            // Preserve source-row order for stripped TIFF; don't split it into independent columns.
-            const step=Math.min(viewHeight,Math.max(1,Math.floor(262144/viewWidth)));
-            for(let top=0;top<viewHeight;top+=step){
-                const th=Math.min(step,viewHeight-top);
-                yield {x:rect.x,y:rect.y+top/scale,w:rect.w,h:th/scale,cols:viewWidth,rows:th};
-            }
-        }
-    }
-
-    async function mountBoundedTiff(info,container,lifetime,file){
+    async function mountBoundedRaster(info,container,lifetime,file){
         const cv=document.createElement('canvas'),ctx=cv.getContext('2d'),tmp=document.createElement('canvas'),tc=tmp.getContext('2d');
         if(!ctx||!tc){await info.close?.();throw Error('Canvas 2D unavailable')}
         const infoEl=document.createElement('div');
@@ -468,133 +455,298 @@
         Object.assign(cv.style,{width:'100%',height:'100%',display:'block',touchAction:'none',cursor:'grab'});
         cv.hmpSaveAsRaster = { width: info.width, height: info.height, render: info.render };
         container.append(cv);
-        let x=0,y=0,scale=0,drag=null,controller=null,revision=0,timer=0,preview=null,chain=Promise.resolve(),firstDone=false;
-        // Keep other formats on their existing streaming paths.
-        const tileCache=imageMime(file)==='image/tiff'?createTiffDisplayCache():null;
-        const view=()=>({x,y,w:cv.width/scale,h:cv.height/scale});
-        const inImage=r=>{const l=Math.max(0,r.x),t=Math.max(0,r.y),right=Math.min(info.width,r.x+r.w),bottom=Math.min(info.height,r.y+r.h);return {x:l,y:t,w:Math.max(0,right-l),h:Math.max(0,bottom-t)};};
-        let paintFrame=0;
+        const W=info.width,H=info.height,policy=info.tiled?'dyadic':W*H<=EXACT_MAX_PX?'exact':'adaptive';
+        const cache=createRasterTileCache(),levels=new Map(),picture={x:0,y:0,x2:W,y2:H};
+        let x=0,y=0,scale=0,drag=null,timer=0,preview=null,previewKind='',firstDone=false,frameDone=false,complete=false;
+        let level=null,levelSeq=0,changedAt=0,pumping=false,running=Promise.resolve(),job=null,previewTried=false,paintFrame=0;
+        const view=()=>({x,y,x2:x+cv.width/scale,y2:y+cv.height/scale});
+        const need=()=>Math.min(1,scale);
         const cancelPaint=()=>{if(paintFrame){cancelAnimationFrame(paintFrame);paintFrame=0;}};
         const schedulePaint=()=>{if(!paintFrame)paintFrame=requestAnimationFrame(()=>{paintFrame=0;if(!lifetime.signal.aborted)paint();});};
-        if(tileCache)cv.hmpTiffTileCacheStats=tileCache.stats;
+        cv.hmpRasterTileStats=cv.hmpTiffTileCacheStats=cache.stats;
+        cv.hmpRasterView=()=>({scale,x,y,policy,complete,frameDone,level:level&&{id:level.id,kind:level.kind,d:level.d}});
         let firstResolve,firstReject;const first=new Promise((r,j)=>{firstResolve=r;firstReject=j});
         const firstAbort=()=>firstReject(lifetime.signal.reason??new DOMException('Closed','AbortError'));lifetime.signal.addEventListener('abort',firstAbort,{once:true});
+        const ready=()=>{if(!firstDone){firstDone=true;firstResolve();}};
+        const message=(progress)=>{status.textContent=[progress,...(info.warnings??[])].filter(Boolean).join(' · ');status.hidden=!status.textContent;};
+        // ---- levels ----
+        function newLevel(props){const L={id:++levelSeq,rank:0,...props};levels.set(L.id,L);return L;}
+        // exact: the viewport strips the viewer always rendered, with the same rectangles, so the pixels are identical
+        function exactLevel(){
+            const cw=cv.width,ch=cv.height;
+            for(const L of levels.values())if(L.kind==='exact'&&L.d===scale&&L.x===x&&L.y===y&&L.cw===cw&&L.ch===ch)return L;
+            return newLevel({kind:'exact',d:scale,x,y,cw,ch,step:Math.min(ch,Math.max(1,Math.floor(262144/cw)))});
+        }
+        // a lattice anchored at the source origin (native pixels, or a TIFF power-of-two stride)
+        function originLevel(kind,d){
+            for(const L of levels.values())if(L.kind===kind&&L.d===d&&L.ax===0&&L.ay===0)return L;
+            return newLevel({kind,d,ax:0,ay:0,span:RASTER_TILE/d,clip:kind==='dyadic',stride:1/d});
+        }
+        function chooseLevel(){
+            if(policy==='exact')return exactLevel();
+            const n=need();
+            if(policy==='dyadic'){
+                if(level&&level.d>=n/ZOOM_IN_KEEP*(1-1e-9)&&level.d<2*n)return level;
+                return originLevel('dyadic',1/2**Math.max(0,Math.floor(Math.log2(1/scale))));
+            }
+            if(scale>=1)return originLevel('adaptive',1);
+            const inBand=L=>L.kind==='adaptive'&&L.d>=n/ZOOM_IN_KEEP*(1-1e-9)&&L.d<=n*ZOOM_OUT_KEEP*(1+1e-9);
+            if(level&&inBand(level))return level;
+            let best=null;for(const L of levels.values())if(inBand(L)&&(!best||Math.abs(Math.log(L.d/n))<Math.abs(Math.log(best.d/n))))best=L;
+            if(best)return best;
+            if(n*ZOOM_OUT_KEEP>=1)return originLevel('adaptive',1);
+            // anchored at the view, so this view's tiles land 1:1 on the canvas pixels
+            return newLevel({kind:'adaptive',d:n,ax:x,ay:y,span:RASTER_TILE/n,clip:false});
+        }
+        function pickLevel(){
+            level=chooseLevel();
+            const used=cache.levelIds();for(const id of [...levels.keys()])if(id!==level.id&&!used.has(id))levels.delete(id);
+        }
+        // tiles of level L for the current view (lattice levels: only those over the visible picture)
+        function wanted(L){
+            const out=[];
+            if(L.kind==='exact'){
+                for(let top=0,k=0;top<L.ch;top+=L.step,k++){
+                    const th=Math.min(L.step,L.ch-top),ty=L.y+top/L.d;
+                    out.push({key:L.id+':'+k,level:L.id,i:0,j:k,x:L.x,y:ty,x2:L.x+L.cw/L.d,y2:ty+th/L.d,cols:L.cw,rows:th});
+                }
+                return out;
+            }
+            const v=rectAnd(view(),picture);
+            if(rectEmpty(v))return out;
+            const i0=Math.floor((v.x-L.ax)/L.span),i1=Math.ceil((v.x2-L.ax)/L.span),j0=Math.floor((v.y-L.ay)/L.span),j1=Math.ceil((v.y2-L.ay)/L.span);
+            for(let j=j0;j<j1;j++)for(let i=i0;i<i1;i++){
+                const t={key:L.id+':'+i+':'+j,level:L.id,i,j,x:L.ax+i*L.span,y:L.ay+j*L.span,x2:L.ax+(i+1)*L.span,y2:L.ay+(j+1)*L.span,cols:RASTER_TILE,rows:RASTER_TILE};
+                if(L.clip){t.x2=Math.min(W,t.x2);t.y2=Math.min(H,t.y2);t.cols=Math.ceil((t.x2-t.x)/L.stride);t.rows=Math.ceil((t.y2-t.y)/L.stride);}
+                if(!rectEmpty(t)&&rectHit(t,v))out.push(t);
+            }
+            return out;
+        }
+        // Missing tiles of the current view. A lattice tile is skipped when cached tiles at least as sharp (and not far
+        // finer) already cover its visible part; exact strips are always rendered for their own view.
+        function plan(){
+            const L=level,n=need(),v=rectAnd(view(),picture),todo=[];
+            const sharp=o=>{const d=tileDensity(o);return d>=Math.min(1,L.d)*(1-1e-9)&&d<=TOO_FINE*n*(1+1e-9);};
+            for(const t of wanted(L)){
+                if(cache.has(t.key)){cache.touch(t.key);continue;}
+                if(L.kind!=='exact'&&cache.covered(rectAnd(t,v),sharp))continue;
+                todo.push(t);
+            }
+            return todo;
+        }
+        // One decoder call per run of neighbouring tiles in a tile row (row-ordered decoders then read each source row
+        // once); tiled TIFF keeps one call per tile. The run nearest the view centre goes first, except while the decoder
+        // still reads the file from the top (or before the first full frame): then top first.
+        function nextJob(todo){
+            const L=level,rows=new Map(),runs=[],maxRun=L.kind==='adaptive'?RASTER_RUN:1;
+            for(const t of todo){let r=rows.get(t.j);if(!r)rows.set(t.j,r=[]);r.push(t);}
+            for(const r of rows.values()){
+                r.sort((a,b)=>a.i-b.i);let run=[];
+                for(const t of r){const p=run[run.length-1];if(p&&(t.i!==p.i+1||run.length>=maxRun)){runs.push(run);run=[];}run.push(t);}
+                if(run.length)runs.push(run);
+            }
+            const st=info.stats?.(),scanning=st&&'finished' in st?!st.finished:!frameDone,v=view(),cx=(v.x+v.x2)/2,cy=(v.y+v.y2)/2;
+            let best=null,bestScore=Infinity;
+            for(const run of runs){
+                const a=run[0],b=run[run.length-1];
+                const score=scanning?a.y*1e6+a.x:Math.hypot((a.x+b.x2)/2-cx,(a.y+a.y2)/2-cy);
+                if(score<bestScore){bestScore=score;best=run;}
+            }
+            const a=best[0];
+            const rect=L.kind==='exact'?{x:a.x,y:a.y,w:L.cw/L.d,h:a.rows/L.d,cols:a.cols,rows:a.rows}
+                :L.kind==='dyadic'?{x:a.x,y:a.y,w:a.x2-a.x,h:a.y2-a.y,cols:a.cols,rows:a.rows}
+                :{x:a.x,y:a.y,w:best.length*L.span,h:L.span,cols:best.length*RASTER_TILE,rows:RASTER_TILE};
+            return {tiles:best,rect,level:L.id};
+        }
+        // ---- painting ----
+        function levelRank(L){
+            if(policy==='exact'&&L===level)return 1e9;
+            const d=Math.min(1,L.d);return d<=TOO_FINE*need()*(1+1e-9)?d:-1/d;
+        }
+        const better=(B,L)=>B.rank>L.rank||(B.rank===L.rank&&B.id>L.id);
+        // Does level L alone hold every tile over source rect r?
+        function levelCovers(L,r){
+            if(L.kind==='exact'){
+                if(r.x<L.x||r.x2>L.x+L.cw/L.d||r.y<L.y||r.y2>L.y+L.ch/L.d)return false;
+                const k0=Math.max(0,Math.floor((r.y-L.y)*L.d/L.step)),k1=Math.min(Math.ceil(L.ch/L.step),Math.ceil((r.y2-L.y)*L.d/L.step));
+                for(let k=k0;k<k1;k++)if(!cache.has(L.id+':'+k))return false;
+                return true;
+            }
+            const i0=Math.floor((r.x-L.ax)/L.span),i1=Math.ceil((r.x2-L.ax)/L.span),j0=Math.floor((r.y-L.ay)/L.span),j1=Math.ceil((r.y2-L.ay)/L.span);
+            if((i1-i0)*(j1-j0)>cache.size())return false;
+            for(let j=j0;j<j1;j++)for(let i=i0;i<i1;i++)if(!cache.has(L.id+':'+i+':'+j))return false;
+            return true;
+        }
+        // a visible tile the view can lose first: far finer than needed, off the picture, or hidden under a better level
+        function spare(o){
+            const L=levels.get(o.level);if(!L)return true;
+            L.rank=levelRank(L);if(L.rank<0)return true;
+            const r=rectAnd(o,rectAnd(view(),picture));if(rectEmpty(r))return true;
+            for(const B of levels.values()){if(B===L)continue;B.rank=levelRank(B);if(better(B,L)&&levelCovers(B,r))return true;}
+            return false;
+        }
+        const snap=v=>{const r=Math.round(v);return Math.abs(v-r)<1e-6?r:v;};
+        // exact canvas edges of a tile; adaptive tiles use their lattice, so neighbours share edges exactly
+        function tileEdges(t){
+            const L=levels.get(t.level);
+            if(L&&L.kind==='adaptive'){const s=snap(L.span*scale),ox=(L.ax-x)*scale,oy=(L.ay-y)*scale;return [ox+t.i*s,oy+t.j*s,ox+(t.i+1)*s,oy+(t.j+1)*s];}
+            return [(t.x-x)*scale,(t.y-y)*scale,(t.x2-x)*scale,(t.y2-y)*scale];
+        }
+        // A tile fills whole canvas pixels (neighbours meet without seams) and its pixels are mapped there exactly; a tile
+        // at its own scale is a plain 1:1 copy.
+        function drawTile(t){
+            const [ex,ey,ex2,ey2]=tileEdges(t),l=Math.round(ex),top=Math.round(ey),r=Math.round(ex2),b=Math.round(ey2);
+            const dl=Math.max(0,l),dt=Math.max(0,top),dr=Math.min(cv.width,r),db=Math.min(cv.height,b);
+            if(dr<=dl||db<=dt)return;
+            const tw=t.canvas.width,th=t.canvas.height,mx=(ex2-ex)/tw,my=(ey2-ey)/th;
+            let sx,sy,sw,sh;
+            if(levels.get(t.level)?.kind==='dyadic'){
+                // tiled TIFF keeps its earlier mapping (the tile stretched over its rounded box), so it looks as before
+                const fx=tw/(r-l),fy=th/(b-top);sx=(dl-l)*fx;sy=(dt-top)*fy;sw=(dr-dl)*fx;sh=(db-dt)*fy;
+            }else{
+                sx=snap(Math.min(tw,Math.max(0,(dl-ex)/mx)));sy=snap(Math.min(th,Math.max(0,(dt-ey)/my)));
+                sw=snap(Math.min(tw,Math.max(0,(dr-ex)/mx)))-sx;sh=snap(Math.min(th,Math.max(0,(db-ey)/my)))-sy;
+            }
+            if(sw<=0||sh<=0)return;
+            // shrunk: smooth; enlarged: smooth a reduced tile but keep native pixels sharp
+            const d=t.cols/(t.x2-t.x);
+            ctx.imageSmoothingEnabled=mx<1-1e-9||my<1-1e-9||((mx>1+1e-9||my>1+1e-9)&&d<1-1e-9);
+            // transparent pixels of a better tile replace, not blend with, what lies under it
+            ctx.clearRect(dl,dt,dr-dl,db-dt);
+            ctx.drawImage(t.canvas,sx,sy,sw,sh,dl,dt,dr-dl,db-dt);
+        }
         function paint(){
             ctx.clearRect(0,0,cv.width,cv.height);
             if(!scale)return;
-            if(preview){ctx.imageSmoothingEnabled=scale<1;const p=preview;ctx.drawImage(tmp,(p.x-x)*scale,(p.y-y)*scale,p.w*scale,p.h*scale);}
-            if(tileCache&&scale){
-                // Coarse first, fine last; transparent fine pixels must replace, not blend with, the preview.
-                for(const t of tileCache.visible(view())){
-                    const l=Math.round((t.x-x)*scale),top=Math.round((t.y-y)*scale),r=Math.round((t.x+t.w-x)*scale),b=Math.round((t.y+t.h-y)*scale);
-                    const dl=Math.max(0,l),dt=Math.max(0,top),dr=Math.min(cv.width,r),db=Math.min(cv.height,b);
-                    if(dr<=dl||db<=dt)continue;
-                    const fx=t.canvas.width/(r-l),fy=t.canvas.height/(b-top);
-                    ctx.imageSmoothingEnabled=tileCache.density(t)>scale;
-                    ctx.clearRect(dl,dt,dr-dl,db-dt);
-                    ctx.drawImage(t.canvas,(dl-l)*fx,(dt-top)*fy,(dr-dl)*fx,(db-dt)*fy,dl,dt,dr-dl,db-dt);
-                }
+            if(preview&&!(complete&&policy!=='dyadic')){ctx.imageSmoothingEnabled=policy==='dyadic'?scale<1:true;const p=preview;ctx.drawImage(tmp,(p.x-x)*scale,(p.y-y)*scale,p.w*scale,p.h*scale);}
+            const v=view(),vis=rectAnd(v,picture),byLevel=new Map(),order=[],draws=[];
+            for(const t of cache.visible(v)){let a=byLevel.get(t.level);if(!a)byLevel.set(t.level,a=[]);a.push(t);}
+            for(const id of byLevel.keys()){const L=levels.get(id);if(L){L.rank=levelRank(L);order.push(L);}}
+            order.sort((a,b)=>better(a,b)?-1:better(b,a)?1:0);
+            // best level first; a tile is left out when one better level holds every tile over its visible picture part
+            for(let n=0;n<order.length;n++)for(const t of byLevel.get(order[n].id)){
+                const r=rectAnd(t,vis);if(rectEmpty(r))continue;
+                let hidden=false;for(let m=0;m<n&&!hidden;m++)hidden=levelCovers(order[m],r);
+                if(!hidden)draws.push(t);
             }
+            for(let n=draws.length-1;n>=0;n--)drawTile(draws[n]);
+        }
+        // Once a finished view shows the whole picture, keep it as the preview: areas never rendered sharper then fall
+        // back to this frame, not to the small first preview.
+        function keepWholePicture(){
+            if(policy==='dyadic')return;
+            const px=-x*scale,py=-y*scale,pw=W*scale,ph=H*scale;
+            if(px<-.5||py<-.5||px+pw>cv.width+.5||py+ph>cv.height+.5)return;
+            const w=Math.max(1,Math.round(pw)),h=Math.max(1,Math.round(ph));
+            if(previewKind==='whole'&&tmp.width>=w)return;
+            const sx=Math.max(0,px),sy=Math.max(0,py);
+            tmp.width=w;tmp.height=h;tc.drawImage(cv,sx,sy,Math.min(cv.width-sx,pw),Math.min(cv.height-sy,ph),0,0,w,h);
+            preview={x:0,y:0,w:W,h:H};previewKind='whole';
+        }
+        // ---- rendering ----
+        // Keep a preview at its own resolution, at most the canvas size.
+        function remember(source,region,kind){
+            const f=Math.min(1,cv.width/source.width,cv.height/source.height);
+            tmp.width=Math.max(1,Math.round(source.width*f));tmp.height=Math.max(1,Math.round(source.height*f));
+            tc.drawImage(source,0,0,tmp.width,tmp.height);preview=region;previewKind=kind;
+        }
+        async function firstPreview(){
+            // An embedded JPEG thumbnail is not the full pixel raster and is never the final frame.
+            if(info.thumbnail&&typeof createImageBitmap==='function'){
+                let bitmap;
+                try{const t=info.thumbnail;bitmap=await createImageBitmap(new Blob([t.bytes],{type:'image/jpeg'}));
+                    if(lifetime.signal.aborted)return;
+                    if(bitmap.width!==t.width||bitmap.height!==t.height)throw Error('Thumbnail size mismatch');
+                    remember(bitmap,{x:0,y:0,w:W,h:H},'embedded');cv.dataset.hmpRasterFrame='preview';cv.dataset.hmpRasterPreview='embedded-jpeg';message('Embedded thumbnail · refining original pixels');
+                    cancelPaint();paint();ready();return;
+                }catch(e){if(lifetime.signal.aborted)return;console.debug('Embedded thumbnail unavailable:',e)}finally{bitmap?.close()}
+            }
+            if(scale<.75){
+                try{
+                    const rect={x,y,w:cv.width/scale,h:cv.height/scale},f=Math.min(1,256/Math.max(cv.width,cv.height)),pw=Math.max(1,Math.round(cv.width*f)),ph=Math.max(1,Math.round(cv.height*f));
+                    const quick=await info.render({...rect,cols:pw,rows:ph,quality:'preview',colorSpace:'srgb'},lifetime.signal);
+                    if(lifetime.signal.aborted)return;
+                    const qcv=document.createElement('canvas');qcv.width=pw;qcv.height=ph;qcv.getContext('2d').putImageData(new ImageData(quick,pw,ph),0,0);
+                    remember(qcv,{x:rect.x,y:rect.y,w:rect.w,h:rect.h},'sampled');qcv.width=qcv.height=0;cv.dataset.hmpRasterFrame='preview';cv.dataset.hmpRasterPreview='sampled';message('Sampled preview · refining original pixels');
+                    cancelPaint();paint();ready();
+                }catch(e){if(lifetime.signal.aborted)return;console.debug('Quick preview unavailable:',e)}
+            }
+        }
+        function finish(){
+            complete=true;frameDone=true;cancelPaint();paint();
+            cv.dataset.hmpRasterFrame='final';delete cv.dataset.hmpRasterPreview;message('');ready();
+            keepWholePicture();
+        }
+        function fail(e){
+            if(lifetime.signal.aborted)return;console.error(e);
+            status.textContent=e?.hmpFriendly||e?.friendly?String(e.message):'Part of this picture could not be shown. Zoom or move the picture to try again.';
+            status.hidden=false;cv.title=status.textContent;cv.dataset.hmpRasterFrame='error';if(!firstDone)firstReject(e);
+        }
+        const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+        // One decode at a time. The plan is made again before every decode, so the newest view always decides what comes
+        // next; a decode the view no longer needs is cancelled (request), a finished one is cached even if the view moved.
+        function pump(){
+            if(pumping||lifetime.signal.aborted)return;pumping=true;
+            running=(async()=>{try{
+                if(!previewTried&&!firstDone){previewTried=true;await firstPreview();}
+                for(;;){
+                    if(lifetime.signal.aborted||!level)return;
+                    const wait=changedAt+30-performance.now();if(wait>0){await sleep(wait);continue;}
+                    const todo=plan();
+                    if(!todo.length){finish();return;}
+                    if(!frameDone)message('Refining original pixels');
+                    const next=nextJob(todo),ac=new AbortController();job={...next,ac};
+                    let rgba;
+                    try{rgba=await info.render({...next.rect,colorSpace:'srgb'},ac.signal);}
+                    catch(e){if(lifetime.signal.aborted)return;if(ac.signal.aborted){job=null;continue;}throw e;}
+                    job=null;
+                    if(lifetime.signal.aborted)return;
+                    if(!levels.has(next.level))continue;
+                    // the newest view's tiles stay while this run is stored
+                    const image=new ImageData(rgba,next.rect.cols,next.rect.rows),keep=new Set(next.tiles.map(t=>t.key)),v=view();let dx=0;
+                    for(const t of wanted(level))keep.add(t.key);
+                    for(const t of next.tiles){
+                        if(!cache.put(t,image,dx,v,keep,spare))throw Object.assign(Error('This view of the picture needs more memory than the viewer keeps. Make the window smaller.'),{hmpFriendly:true});
+                        dx+=t.cols;
+                    }
+                    cv.dataset.hmpRasterFrame='preview';cv.dataset.hmpRasterPreview='cached-original';
+                    if(!firstDone){cancelPaint();paint();ready();}else schedulePaint();
+                }
+            }catch(e){fail(e);}
+            finally{pumping=false;job=null;}})();
         }
         function size(){
             const r=cv.getBoundingClientRect();if(r.width<1||r.height<1)return false;const w=Math.max(1,Math.min(2048,Math.round(r.width))),h=Math.max(1,Math.min(2048,Math.round(r.height)));
-            if(cv.width!==w||cv.height!==h){cv.width=w;cv.height=h;}
-            if(!scale){scale=Math.min(w/info.width,h/info.height);x=(info.width-w/scale)/2;y=(info.height-h/scale)/2;}return true;
+            if(cv.width!==w||cv.height!==h){
+                cv.width=w;cv.height=h;
+                // three times every tile one view can need (tiles are at least 128 canvas pixels wide), within 48..128 MiB
+                const most=(Math.ceil(w/128)+1)*(Math.ceil(h/128)+1)*RASTER_TILE*RASTER_TILE*4,b=Math.max(48*MiB,Math.min(128*MiB,3*most));
+                cache.setBudget(b,Math.ceil(b/(RASTER_TILE*RASTER_TILE*4))+64);
+            }
+            if(!scale){scale=Math.min(w/W,h/H);x=(W-w/scale)/2;y=(H-h/scale)/2;}return true;
         }
-        async function draw(){
-            if(!size())return;const id=++revision;controller?.abort();controller=new AbortController();
-            const sig=controller.signal,rect={x,y,w:cv.width/scale,h:cv.height/scale};
-            // Keep the old completed frame visible while the new view is built.
-            // Then render a bounded grid and commit each tile as soon as it arrives.
-            if(tileCache)tileCache.visible(rect,true);
+        // Every view change: pick the level, cancel a decode that no longer helps, repaint from the cache at once, and
+        // let the pump plan again after a short pause in the gesture.
+        function request(initial){
+            clearTimeout(timer);
+            if(lifetime.signal.aborted||!size())return;
+            changedAt=initial===true?0:performance.now();
+            pickLevel();complete=false;
+            if(job&&(job.level!==level.id||!job.tiles.some(t=>rectHit(t,view()))))job.ac.abort();
+            if(firstDone){cv.dataset.hmpRasterFrame='preview';cv.dataset.hmpRasterPreview='cached-original';}
             cancelPaint();paint();
-            try {
-                const valid=()=>!sig.aborted&&id===revision&&!lifetime.signal.aborted;
-                const remember=(source=cv,region=rect)=>{
-                    // Keep the preview at its own resolution rather than allocating another full viewport.
-                    const f=tileCache?Math.min(1,cv.width/source.width,cv.height/source.height):1;
-                    tmp.width=Math.max(1,Math.round(source.width*f));tmp.height=Math.max(1,Math.round(source.height*f));
-                    tc.drawImage(source,0,0,tmp.width,tmp.height);preview=region;
-                };
-                const ready=()=>{if(!firstDone){firstDone=true;firstResolve();}};
-                const message=(progress)=>{status.textContent=[progress,...(info.warnings??[])].filter(Boolean).join(' · ');status.hidden=!status.textContent;};
-                // This embedded JPEG is not the full pixel raster and is never the final frame.
-                if(!firstDone&&info.thumbnail&&typeof createImageBitmap==='function'){
-                    let bitmap;
-                    try{const t=info.thumbnail;bitmap=await createImageBitmap(new Blob([t.bytes],{type:'image/jpeg'}));
-                        if(!valid())return;
-                        if(bitmap.width!==t.width||bitmap.height!==t.height)throw Error('Thumbnail size mismatch');
-                        ctx.clearRect(0,0,cv.width,cv.height);ctx.imageSmoothingEnabled=true;
-                        ctx.drawImage(bitmap,-x*scale,-y*scale,info.width*scale,info.height*scale);
-                        if(tileCache)remember(bitmap,{x:0,y:0,w:info.width,h:info.height});else remember();cv.dataset.hmpRasterFrame='preview';cv.dataset.hmpRasterPreview='embedded-jpeg';message('Embedded thumbnail · refining original pixels');ready();
-                    }catch(e){if(!valid())return;console.debug('Embedded thumbnail unavailable:',e)}finally{bitmap?.close()}
-                }
-                // No redundant low-quality pass when the previous frame remains visible.
-                if(!firstDone&&!preview&&scale<.75){
-                    const f=Math.min(1,256/Math.max(cv.width,cv.height)),pw=Math.max(1,Math.round(cv.width*f)),ph=Math.max(1,Math.round(cv.height*f));
-                    const quick=await info.render({...rect,cols:pw,rows:ph,quality:'preview',colorSpace:'srgb'},sig);
-                    if(!valid())return;
-                    const qcv=document.createElement('canvas');qcv.width=pw;qcv.height=ph;qcv.getContext('2d').putImageData(new ImageData(quick,pw,ph),0,0);
-                    ctx.imageSmoothingEnabled=true;ctx.drawImage(qcv,0,0,cv.width,cv.height);if(tileCache)remember(qcv);else remember();qcv.width=qcv.height=0;cv.dataset.hmpRasterFrame='preview';cv.dataset.hmpRasterPreview='sampled';message('Sampled preview · refining original pixels');ready();
-                }
-                if(tileCache){
-                    cv.dataset.hmpRasterFrame='preview';cv.dataset.hmpRasterPreview='cached-original';message('Refining original pixels');
-                    const plan=[];
-                    for(const r of tiffDisplayRequests(info,rect,scale,cv.width,cv.height)){
-                        // Only the visible, in-image portion must be covered at the requested resolution.
-                        const part=inImage({x:Math.max(r.x,rect.x),y:Math.max(r.y,rect.y),w:Math.min(r.x+r.w,rect.x+rect.w)-Math.max(r.x,rect.x),h:Math.min(r.y+r.h,rect.y+rect.h)-Math.max(r.y,rect.y)});
-                        if(part.w>0&&part.h>0)plan.push({r,part});
-                    }
-                    const pinned=new Set(plan.map(({r})=>tileCache.keyOf(r)));
-                    const complete=({r,part})=>tileCache.has(r)||tileCache.covered(part,tileCache.density(r));
-                    // A 2048px viewport needs at most 17x17 of the 256px tiles at the chosen level.
-                    // Exact current-level tiles all fit; after eviction, repair only genuinely uncovered regions.
-                    let remaining=plan;
-                    for(let pass=0;remaining.length;pass++){
-                        if(pass>plan.length)throw Error('TIFF display cache could not cover the viewport');
-                        for(const entry of remaining){
-                            sig.throwIfAborted();if(!valid())return;
-                            if(complete(entry))continue;
-                            const r=entry.r,rgba=await info.render({...r,colorSpace:'srgb'},sig);
-                            if(lifetime.signal.aborted)return;
-                            // Cache completed work even if the user changed view during this request.
-                            const current=valid();
-                            if(!tileCache.put(r,rgba,view(),current?pinned:undefined))throw Error('TIFF display cache budget exhausted');
-                            if(!current){schedulePaint();return;}
-                            if(!firstDone){paint();ready();}else schedulePaint();
-                        }
-                        remaining=plan.filter(entry=>!complete(entry));
-                    }
-                    if(!valid())return;
-                    cancelPaint();paint();cv.dataset.hmpRasterFrame='final';delete cv.dataset.hmpRasterPreview;message('');ready();return;
-                }
-                // Stripped TIFF/PSD: one source-row ordered pass across the viewport.
-                // Tiled TIFF stays tile-local to avoid cache thrashing on very wide images.
-                const stepX=info.tiled?256:cv.width;
-                const stepY=info.tiled?256:Math.min(cv.height,Math.max(1,Math.floor(262144/cv.width)));
-                for(let top=0;top<cv.height;top+=stepY)for(let left=0;left<cv.width;left+=stepX){
-                    sig.throwIfAborted();if(!valid())return;
-                    const tw=Math.min(stepX,cv.width-left),th=Math.min(stepY,cv.height-top);
-                    const rgba=await info.render({x:x+left/scale,y:y+top/scale,w:tw/scale,h:th/scale,cols:tw,rows:th,colorSpace:'srgb'},sig);
-                    if(!valid())return;
-                    ctx.putImageData(new ImageData(rgba,tw,th),left,top);
-                    if(!firstDone){cv.dataset.hmpRasterFrame='preview';cv.dataset.hmpRasterPreview='partial-original';message('Rendering original pixels');ready();}
-                }
-                if(!valid())return;remember();cv.dataset.hmpRasterFrame='final';delete cv.dataset.hmpRasterPreview;message('');ready();
-            }catch(e){if(!sig.aborted&&!lifetime.signal.aborted){console.error(e);status.textContent='Image render error: '+String(e?.message??e);status.hidden=false;cv.title=status.textContent;cv.dataset.hmpRasterFrame='error';if(!firstDone)firstReject(e);}return;}
+            timer=setTimeout(pump,initial===true?0:30);
         }
-        function enqueue(){const expected=revision;chain=chain.catch(()=>{}).then(()=>{if(expected===revision&&!lifetime.signal.aborted)return draw()});}
-        function request(){controller?.abort();++revision;clearTimeout(timer);cancelPaint();if(tileCache&&scale){tileCache.visible(view(),true);cv.dataset.hmpRasterFrame='preview';cv.dataset.hmpRasterPreview='cached-original';}paint();timer=setTimeout(enqueue,30);}
         const xy=e=>{const r=cv.getBoundingClientRect();return [(e.clientX-r.left)*cv.width/r.width,(e.clientY-r.top)*cv.height/r.height];};
-        cv.addEventListener('wheel',e=>{e.preventDefault();const [px,py]=xy(e),ax=x+px/scale,ay=y+py/scale;scale=Math.max(Math.min(cv.width/info.width,cv.height/info.height)/8,Math.min(64,scale*Math.exp(-e.deltaY*.0015)));x=ax-px/scale;y=ay-py/scale;request();},{passive:false});
+        cv.addEventListener('wheel',e=>{e.preventDefault();if(!scale)return;const [px,py]=xy(e),ax=x+px/scale,ay=y+py/scale;scale=Math.max(Math.min(cv.width/W,cv.height/H)/8,Math.min(64,scale*Math.exp(-e.deltaY*.0015)));x=ax-px/scale;y=ay-py/scale;request();},{passive:false});
         const offPinch=globalThis.HMPPinchWheel?.attach(cv,.0015);
         cv.addEventListener('pointerdown',e=>{if(e.button!==0)return;drag={p:xy(e),x,y};cv.setPointerCapture(e.pointerId);cv.style.cursor='grabbing';});
-        cv.addEventListener('pointermove',e=>{if(!drag)return;const p=xy(e);x=drag.x-(p[0]-drag.p[0])/scale;y=drag.y-(p[1]-drag.p[1])/scale;request();});
+        cv.addEventListener('pointermove',e=>{if(!drag||!scale)return;const p=xy(e);x=drag.x-(p[0]-drag.p[0])/scale;y=drag.y-(p[1]-drag.p[1])/scale;request();});
         const up=()=>{drag=null;cv.style.cursor='grab';};
         cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
         let lastW=0,lastH=0;const ro=new ResizeObserver(()=>{const r=cv.getBoundingClientRect();if(r.width<1||r.height<1)return;if(Math.abs(r.width-lastW)<1&&Math.abs(r.height-lastH)<1)return;lastW=r.width;lastH=r.height;request()});
-        const initial=cv.getBoundingClientRect();lastW=initial.width;lastH=initial.height;ro.observe(cv);enqueue();const layoutTimer=setTimeout(()=>{if(!firstDone&&!scale)firstReject(Error('Image viewport has no visible size'))},10000);
-        let disposed=false;const dispose=()=>{if(disposed)return;disposed=true;offPinch?.();lifetime.abort();controller?.abort();clearTimeout(timer);cancelPaint();tileCache?.clear();tmp.width=tmp.height=0;ro.disconnect();void chain.finally(()=>info.close?.()).catch(()=>{});cv.remove();infoEl.remove();status.remove();};
+        const initial=cv.getBoundingClientRect();lastW=initial.width;lastH=initial.height;ro.observe(cv);request(true);const layoutTimer=setTimeout(()=>{if(!firstDone&&!scale)firstReject(Error('Image viewport has no visible size'))},10000);
+        let disposed=false;const dispose=()=>{if(disposed)return;disposed=true;offPinch?.();lifetime.abort();job?.ac.abort();clearTimeout(timer);cancelPaint();cache.clear();levels.clear();tmp.width=tmp.height=0;ro.disconnect();void running.finally(()=>info.close?.()).catch(()=>{});cv.remove();infoEl.remove();status.remove();};
         try{await first;return dispose}catch(e){dispose();throw e}finally{clearTimeout(layoutTimer);lifetime.signal.removeEventListener('abort',firstAbort)}
     }
 

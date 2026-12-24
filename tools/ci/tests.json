@@ -538,6 +538,11 @@
    "kind": "selenium"
   },
   {
+   "file": "test-bigimg-zoom.py",
+   "kind": "selenium",
+   "timeoutSec": 1800
+  },
+  {
    "file": "test-huge-archive.py",
    "kind": "selenium"
   },
