@@ -110,6 +110,10 @@
    "kind": "node"
   },
   {
+   "file": "visual-viewers/cad-assets/tests/cad-visibility-sample.test.mjs",
+   "kind": "node"
+  },
+  {
    "file": "visual-viewers/cad-assets/tests/step-exchange.test.mjs",
    "kind": "node"
   },

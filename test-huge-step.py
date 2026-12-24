@@ -115,6 +115,8 @@ try:
             from selenium.webdriver import ActionChains
             c = d.find_element(By.CSS_SELECTOR, 'canvas[data-cad-count]'); time.sleep(15); ActionChains(d).double_click(c).perform(); time.sleep(8)   # double click = fit the whole model
             d.save_screenshot(os.path.join(OUT, 'huge-step-%s.png' % os.path.basename(f)))
+            d.execute_script("const c=document.querySelector('canvas[data-cad-count]');const r=c.getBoundingClientRect();for(let i=0;i<6;i++)c.dispatchEvent(new WheelEvent('wheel',{deltaY:-240,clientX:r.left+r.width/2,clientY:r.top+r.height/2,bubbles:true,cancelable:true}))"); time.sleep(10)
+            d.save_screenshot(os.path.join(OUT, 'huge-step-%s-zoom.png' % os.path.basename(f)))
         if not os.environ.get('KEEP') and f.startswith(BIGDIR) and os.path.basename(f).startswith('big-'): os.remove(f)
 finally:
     cleanup()
