@@ -37,7 +37,7 @@ A_BOX, B_BOX, D_BOX, Y_BOX = (500000 / E, 900000 / E, 3000000 / E, 2000000 / E),
 def make_deck(path):
     for n, c in {'red': (255, 0, 0), 'green': (0, 200, 0), 'blue': (0, 0, 255), 'yellow': (255, 255, 0)}.items(): F.make_png(tmp / f'{n}.png', 160, 120, c)
     s1 = pic(4, 'rId2', 500000, 900000, 3000000, 2000000) + pic(5, 'rId3', 1500000, 1400000, 3000000, 2000000) + pic(9, 'rId4', 6500000, 900000, 1500000, 1000000, rot=5400000) + text(2, 'Slide one')
-    s2 = pic(4, 'rId2', 5000000, 3500000, 2000000, 1500000) + text(2, 'Slide two')
+    s2 = text(3, 'Covered text goes here', x=4600000, y=3700000) + pic(4, 'rId2', 5000000, 3500000, 2000000, 1500000) + text(2, 'Slide two')
     sl = lambda b: XH + f'<p:sld {NS}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{b}</p:spTree></p:cSld></p:sld>'
     with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr('[Content_Types].xml', XH + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/><Override PartName="/ppt/slides/slide2.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/></Types>')
@@ -151,8 +151,15 @@ def run_deck(kind, path):
     check(T + 'overlapping pictures: the one on top is selected', bool(kb) and kb != ka, str(kb))
     t = at_pt(1, 40, 20, False); click(*t); time.sleep(.7)
     check(T + 'a click on empty slide deselects', sel() is None, str(sel()))
+    # ---- over text (contract item 18): a picture in front of text is selected by a click; text beside it opens the text box ----
+    OT = at_pt(2, Y_BOX[0] + 60, 307); click(*OT); ko = wait(lambda: sel() is not None, 25) and sel()
+    check(T + 'overText: a click on the picture lying over text selects the picture', bool(ko) and ko.startswith('img:'), str(ko))
+    click(*at_pt(2, 600, 307, False)); time.sleep(1.2)
+    check(T + 'overText: a click on the text not covered by the picture does not select it', sel() is None, str(sel()))
+    check(T + 'overText: ... and opens the text box', wait(lambda: js("const a=document.activeElement;return !!(a&&a.closest&&a.closest('.hmp-rb,.hmp-ov'))"), 8))
+    shot(f'{kind}-00-over-text-1280'); press(Keys.ESCAPE); js('document.activeElement && document.activeElement.blur()'); time.sleep(.4)
     # ---- arrows ----
-    click(*at_pt(1, A_BOX[0] + 8, A_BOX[1] + 8, False)); wait(lambda: sel() == ka)
+    click(*at_pt(1, A_BOX[0] + 8, A_BOX[1] + 8)); wait(lambda: sel() == ka)
     press(Keys.ARROW_RIGHT); press(Keys.ARROW_RIGHT); press(Keys.ARROW_DOWN, mods=(SHIFT,)); time.sleep(.6)
     e = edits().get(ka)
     check(T + 'arrows nudge 1 pt, Shift+arrow 10 pt', bool(e) and e.get('at') and near(e['at']['x'], A_BOX[0] + 2, 1.5) and near(e['at']['y'], A_BOX[1] + 10, 1.5) and e['at'].get('page') == 0, str(e and e.get('at')))
@@ -187,11 +194,11 @@ def run_deck(kind, path):
     barclick('front'); time.sleep(.6); z = edits().get('zorder'); check(T + 'toolbar: To front', z and z[-1]['to'] == 'front', str(z))
     # ---- copy, paste onto slide 2, cut ----
     press('c', mods=(CTRL,)); time.sleep(.5)
-    click(*at_pt(2, 40, 300)); time.sleep(.7)   # an empty place on slide 2: deselects, slide 2 in view
+    click(*at_pt(2, 40, 480)); js('document.activeElement && document.activeElement.blur()'); time.sleep(.7)   # an empty place on slide 2: deselects, slide 2 in view
     press('v', mods=(CTRL,)); ok_p = wait(lambda: any(k_.startswith('pic:') for k_ in edits()), 10); ed = edits()
     pk = next((k_ for k_ in ed if k_.startswith('pic:')), None); P = ed.get(pk)
     check(T + 'Ctrl+C, then Ctrl+V on slide 2 pastes a new picture of the same size with the crop', ok_p and near(P['w'], e4['w'], .6) and near(P['h'], e4['h'], .6) and P['crop'] and abs(P['crop']['l'] - e3['crop']['l']) < 1e-3, str(P))
-    if not ok_p: print('DEBUG paste', sel(), list(ed), js("return [...document.querySelectorAll('[class*=toast],.hmp-pic-status')].map(e=>e.textContent).slice(-3)"))
+    if not ok_p: print('DEBUG paste', sel(), list(ed), js("const a=document.activeElement;return a.tagName+'.'+a.className+' '+(hmpVisualSessionNow().docEdit.pictureEditCount())"), js("return [...document.querySelectorAll('[class*=toast],.hmp-pic-status')].map(e=>e.textContent).slice(-3)"))
     check(T + 'the pasted picture is on slide 2', P and P['at'].get('page') == 1, str(P and P['at']))
     check(T + 'the pasted picture is selected', sel() == pk, str(sel()))
     shot(f'{kind}-05-pasted-slide2-1280')

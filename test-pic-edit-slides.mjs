@@ -120,6 +120,16 @@ check(by(s0, 3, 1) && by(s0, 3, 1).id === 'ppt/slides/slide2.xml#3', 'scan: id =
   const r2 = await edit(r.blob, { pictures: [{ id: A.id, ref: { page: 0, x: 100, y: 120, width: 150, height: 90, crop: a.crop }, width: 150, height: 90, crop: { l: 0, t: 0, r: 0, b: 0 } }] });
   check(!/srcRect l="10000"/.test(txt(r2.parts, 'ppt/slides/slide1.xml')) && by(await scanOf(r2.blob), 4).crop.l === 0, 'crop reset removes the a:srcRect');
 }
+// ---- overText (contract item 18): a picture drawn after a text shape it overlaps is in front of the text ----------------------------------------
+{
+  const z = await readZip(base), text = (id, y) => title.replace('id="2" name="Title"', `id="${id}" name="T${id}"`).replace('y="100000"', `y="${y}"`);
+  // slide 2: text T2 at y 100000, then a picture over it (in front); a picture first, then text T20 over it (the picture is behind); a picture away from every text
+  z.set('ppt/slides/slide2.xml', enc.encode(sld(text(2, 100000) + pic(3, 'rId2', 600000, 150000, 1000000, 800000) + pic(6, 'rId2', 600000, 2000000, 1000000, 800000) + text(20, 2100000) + pic(7, 'rId2', 600000, 4500000, 1000000, 800000))));
+  const sc = await scanOf(makeZip([...z])), f = id => by(sc, id, 1);
+  check(f(3) && f(3).overText === true, 'overText: a picture in front of the title text it overlaps');
+  check(f(6) && f(6).overText === false, 'overText: a picture drawn before the text over it is behind it (false)');
+  check(f(7) && f(7).overText === false, 'overText: a picture that overlaps no text (false)');
+}
 // ---- turned and flipped pictures can be moved: the turn and the flip stay -------------------------------------------------
 {
   const z = await readZip(base); z.set('ppt/slides/slide1.xml', enc.encode(txt(z, 'ppt/slides/slide1.xml').replace('rot="5400000"', 'rot="5400000" flipH="1"')));
