@@ -38,7 +38,7 @@ export const impl = {
     eachRow(h, opts, y => {
       for (let x = 0, i = y * w * 4; x < w; x++, i += 4) {
         sobel(L, w, h, x, y, g);
-        const m = (dir === 'horizontal' ? Math.abs(g[1]) : dir === 'vertical' ? Math.abs(g[0]) : Math.hypot(g[0], g[1])) * 0.35 * p.gain, v = clamp8(p.invert ? 255 - m : m);
+        const m = (dir === 'horizontal' ? Math.abs(g[1]) : dir === 'vertical' ? Math.abs(g[0]) : Math.hypot(g[0], g[1])) * 0.6 * p.gain, v = clamp8(p.invert ? 255 - m : m);
         out[i] = out[i + 1] = out[i + 2] = v; out[i + 3] = d[i + 3];
       }
     });

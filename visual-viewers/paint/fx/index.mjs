@@ -2,6 +2,7 @@
 // img = { width, height, data: Uint8ClampedArray RGBA, straight alpha }.  Filters never change their input.
 import { META as BASE_META, effectMargin } from './meta.mjs?v=0';
 import { PACK_META, PACK_MODS } from './packs.mjs?v=0';
+import { stripped } from './strips.mjs?v=0';
 import { mixMask, clone, parseColor, clamp } from './core.mjs?v=0';
 
 const META = [...BASE_META, ...PACK_META];
@@ -44,7 +45,7 @@ export async function get(id) {
   const apply = (img, params, opts = {}) => {
     if (!img || !(img.width >= 1) || !(img.height >= 1)) throw new Error('There is no picture to work on.');
     const p = normalize(meta, params);
-    const out = fn(img, p, opts);
+    const out = stripped(id, fn, img, p, opts);
     const same = out === img;
     const res = same ? clone(img) : out;
     if (opts.mask && !meta.sizeChange && opts.mask.length >= img.width * img.height) mixMask(img, res, opts.mask);
