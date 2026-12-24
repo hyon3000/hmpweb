@@ -497,6 +497,14 @@
    "kind": "selenium"
   },
   {
+   "file": "test-pic-edit-odf.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-pic-edit-odf.py",
+   "kind": "selenium"
+  },
+  {
    "file": "visual-viewers/doc-picture.test.mjs",
    "kind": "node"
   },

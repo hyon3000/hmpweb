@@ -19,6 +19,9 @@ export async function mountOoxmlPreview(file,container,kind,{awaitFirst=false}={
  if(kind==='hwpx')bar.append('Section number',sectionInput);
  bar.append((kind==='pptx'||kind==='odp')?'Slide number':'Paragraph number (not a page)',input,go,prev,next);
  holder.append(canvas);root.append(bar,status,holder);container.append(root);
+ // OpenDocument previews tell the picture editor where the page is and where each drawn picture sits (doc-picture-dom.mjs reads [data-hmp-page]; pic-scan/odf.mjs reads hmpOdfPics).
+ let pageBox=null;
+ if(kind==='odt'||kind==='odp'){root.dataset.hmpOdfView=kind;root.hmpOdfPics={kind,boxes:[],slide:null};pageBox=document.createElement('div');Object.assign(pageBox.style,{position:'absolute',left:'0',top:'0',width:'0',height:'0',pointerEvents:'none',visibility:'hidden'});holder.append(pageBox)}
  let index=1,x=0,y=0,zoom=1,epoch=0,closed=false,timer=null,task=null,paint=null,drag=null;
  const paragraphCount=8;
  function report(e){if(!closed&&e?.name!=='AbortError'&&e?.name!=='RenderingCancelledException'){if(kind==='hwpx'){status.textContent='Unable to display this section.';console.debug('HWPX preview:',e)}else status.textContent=String(e?.message??e)}}
@@ -40,6 +43,11 @@ export async function mountOoxmlPreview(file,container,kind,{awaitFirst=false}={
    const viewport=page.getViewport({scale:scale/.75});canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
    paint=page.render({canvas,viewport});await paint.promise;
    if(closed||id!==epoch)return;
+   if(pageBox){
+    const info=root.hmpOdfPics;info.boxes=result.details.boxes??[];
+    if(kind==='odp'){const sz=result.details.slide??{w:28*96/2.54,h:15.75*96/2.54};info.slide=sz;pageBox.dataset.hmpPage=String(index);pageBox.dataset.hmpPtW=String(sz.w*.75);pageBox.dataset.hmpPtH=String(sz.h*.75);Object.assign(pageBox.style,{left:-x*zoom+'px',top:-y*zoom+'px',width:sz.w*zoom+'px',height:sz.h*zoom+'px'})}
+    else{const v1=page.getViewport({scale:1});pageBox.dataset.hmpPage='1';pageBox.dataset.hmpPtW=String(v1.width);pageBox.dataset.hmpPtH=String(v1.height);Object.assign(pageBox.style,{left:'0',top:'0',width:'100%',height:'100%'})}
+   }
    status.textContent=((kind==='pptx'||kind==='odp')?`Slide ${index} partial shape preview`:`${kind==='hwpx'?'Section '+result.details.section+' · ':''}paragraphs ${result.details.paragraphs.join(', ')} text preview (not pages)`)+(kind==='hwpx'?' · original page layout, tables and pictures not restored':' · Incomplete: '+result.details.unsupported.join(', '));
   }finally{if(task===local){task=null;paint=null;await local.destroy().catch(()=>{})}}
  }

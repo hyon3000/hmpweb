@@ -2,7 +2,8 @@
 import {openZip} from './xlsx-region.mjs?v=328752b0';
 import {scanXml} from './ooxml-parts.mjs?v=328752b0';
 import {PX_PER_CM,PX_PER_MM,PX_PER_INCH,PX_PER_PT} from './office-units.mjs?v=effa3dc7';
-const NS=Object.fromEntries(['office','text','table','drawing','svg-compatible'].map(k=>[k,`urn:oasis:names:tc:opendocument:xmlns:${k}:1.0`]));
+const NS=Object.fromEntries(['office','text','table','drawing','svg-compatible','style'].map(k=>[k,`urn:oasis:names:tc:opendocument:xmlns:${k}:1.0`]));
+NS.fo='urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0';NS.xlink='http://www.w3.org/1999/xlink';
 const is=(t,n,l)=>t.uri===NS[n]&&t.local===l;
 const at=(t,n,l)=>t.attributes?.find(a=>a.uri===NS[n]&&a.local===l)?.value;
 const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
@@ -28,22 +29,83 @@ function textAppend(t,put){
  if(is(t,'text','tab'))put('\t');
  if(is(t,'text','line-break'))put('\n');
 }
+// ---- pictures (draw:frame / draw:image) for the preview views -----------------------------------------------------------------
+// Reading is streamed like the text. A picture is {href|b64, w,h (px), clip (fo:clip text of its graphic style), name, z, anchor}; its bytes are fetched
+// afterwards (loadPictureBlobs) and only for pictures that are really drawn. Styles come before the body in content.xml, so one pass is enough.
+const IMG_MAX=24*1048576,B64_MAX=IMG_MAX*4/3+16;
+function styleClips(){
+ const clips=new Map();let cur=null,size=null;
+ return {clips,get size(){return size},visit(t){
+  if(t.type==='start'&&is(t,'style','style'))cur=(at(t,'style','family')==='graphic'||at(t,'style','family')==='presentation')?at(t,'style','name'):null;
+  else if(t.type==='end'&&is(t,'style','style'))cur=null;
+  else if(t.type==='start'&&is(t,'style','graphic-properties')&&cur){const c=at(t,'fo','clip');if(c)clips.set(cur,c)}
+  else if(t.type==='start'&&is(t,'style','page-layout-properties')&&!size){const w=lengthPx(at(t,'fo','page-width')),h=lengthPx(at(t,'fo','page-height'));if(w>0&&h>0)size={w,h}}
+ }};
+}
+// A frame in progress: feed it every token inside the frame. Returns the picture when the frame closes (null when it is not a picture).
+function frameTracker(clips){
+ let f=null;
+ return {get active(){return !!f},get picture(){return !!f&&f.hasImage&&!f.bad},
+  start(t){f={depth:t.depth,bad:false,nested:0,href:null,b64:null,inBin:false,name:at(t,'drawing','name')??'',style:at(t,'drawing','style-name')??null,z:Number(at(t,'drawing','z-index')),anchor:at(t,'text','anchor-type')??null,w:lengthPx(at(t,'svg-compatible','width')),h:lengthPx(at(t,'svg-compatible','height')),x:lengthPx(at(t,'svg-compatible','x')),y:lengthPx(at(t,'svg-compatible','y')),transform:at(t,'drawing','transform')}},
+  feed(t){
+   if(!f)return null;
+   if(t.type==='start'&&t.depth===f.depth+1){
+    if(is(t,'drawing','image')){f.href=at(t,'xlink','href')??null;f.hasImage=true}
+    else if(t.uri===NS.drawing&&['text-box','object','object-ole','applet','plugin','floating-frame'].includes(t.local))f.bad=true;
+   }
+   if(t.type==='start'&&t.depth===f.depth+2&&is(t,'office','binary-data')){f.b64='';f.inBin=true}
+   if(t.type==='start'&&t.depth>f.depth+1&&is(t,'drawing','frame'))f.bad=true;
+   if(t.type==='text'&&f.inBin&&f.b64!==null&&f.b64.length<B64_MAX)f.b64+=t.text.replace(/\s+/g,'');
+   if(t.type==='end'&&is(t,'office','binary-data'))f.inBin=false;
+   if(t.type==='end'&&t.depth===f.depth&&is(t,'drawing','frame')){
+    const g=f;f=null;
+    if(!g.hasImage||g.bad||!(g.w>0)||!(g.h>0))return null;
+    return {name:g.name,href:g.href,b64:g.b64,w:g.w,h:g.h,x:g.x,y:g.y,z:Number.isFinite(g.z)?g.z:null,anchor:g.anchor,clip:g.style?clips.get(g.style)??null:null,transform:g.transform};
+   }
+   return null;
+  }};
+}
+export async function loadPictureBlobs(file,pics,signal){
+ const flat=/^fod[tsp]$/i.test(file.name?.split('.').pop()??'');let z=null;const cache=new Map();
+ for(const p of pics){
+  if(p.blob!==undefined)continue;p.blob=null;
+  try{
+   if(p.b64){const bin=atob(p.b64);if(bin.length>IMG_MAX)continue;const a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);p.blob=new Blob([a])}
+   else if(p.href&&!flat&&!/^[a-z]+:/i.test(p.href)){
+    const name=p.href.replace(/^\.\//,'');
+    if(!cache.has(name)){
+     z??=await openZip(file,signal);const found=(await z.find([name])).get(name);
+     cache.set(name,found?await new Response(await z.stream(found)).blob():null);
+    }
+    const b=cache.get(name);if(b&&b.size<=IMG_MAX)p.blob=b;
+   }
+  }catch(e){if(signal?.aborted)throw e;p.blob=null}
+  p.pre=null;
+ }
+}
 export async function readOdfText(file,first,last,{signal}={}){
  range(first,last);let body=-1,p=null,idx=0,chars=0;
  const paragraphs=[],unsupported=new Set(['paper pagination, style inheritance, fonts and layout not implemented']);
+ const sc=styleClips(),fr=frameTracker(sc.clips);let picCount=0;
  await content(file,t=>{
+   sc.visit(t);
    if(t.type==='start'&&is(t,'office','text'))body=t.depth;
    if(body<0)return;
    if(t.type==='end'&&is(t,'office','text')&&t.depth===body)return false;
    if(t.type==='start'&&(is(t,'text','p')||is(t,'text','h'))&&!p){
-     idx++;if(idx>last)return false;p={number:idx,depth:t.depth,text:'',visible:idx>=first};return;
+     idx++;if(idx>last)return false;p={number:idx,depth:t.depth,text:'',visible:idx>=first,images:[]};return;
    }
    if(!p)return;
+   if(p.visible){
+     if(!fr.active&&t.type==='start'&&is(t,'drawing','frame'))fr.start(t);
+     if(fr.active){const quiet=fr.picture,pic=fr.feed(t);if(pic){check(++picCount<=256,'Visible picture budget');p.images.push(pic)}if(quiet||pic)return}
+   }
    if(t.type==='end'&&t.depth===p.depth&&(is(t,'text','p')||is(t,'text','h'))){
-     if(p.visible)paragraphs.push({number:p.number,text:p.text});p=null;if(idx===last)return false;return;
+     if(p.visible)paragraphs.push({number:p.number,text:p.text,images:p.images});p=null;if(idx===last)return false;return;
    }
    if(p.visible)textAppend(t,s=>{chars+=s.length;check(chars<=MAX,'Visible text budget');p.text=bounded(p.text,s)});
  });
+ await loadPictureBlobs(file,paragraphs.flatMap(q=>q.images),signal);
  return {paragraphs,unsupported:[...unsupported],complete:false};
 }
 export async function discoverOdfSheets(file,signal){
@@ -106,8 +168,10 @@ function lengthPx(v){
 }
 export async function readOdfSlide(file,slide,rect,{signal}={}){
  check(Number.isSafeInteger(slide)&&slide>=1&&['x','y','w','h'].every(k=>Number.isFinite(rect[k]))&&rect.w>0&&rect.h>0,'Invalid ODF slide viewport');
- const shapes=[],unsupported=new Set(['master pages, styles, transforms, images and layout not implemented']);let body=-1,page=-1,index=0,s=null,chars=0;
+ const shapes=[],images=[],unsupported=new Set(['master pages, styles, transforms and layout not implemented']);let body=-1,page=-1,index=0,s=null,chars=0;
+ const sc=styleClips(),fr=frameTracker(sc.clips);
  await content(file,t=>{
+   sc.visit(t);
    if(t.type==='start'&&is(t,'office','presentation'))body=t.depth;
    if(body<0)return;
    if(t.type==='start'&&is(t,'drawing','page')&&t.depth===body+1){index++;if(index===slide)page=t.depth;return}
@@ -118,13 +182,17 @@ export async function readOdfSlide(file,slide,rect,{signal}={}){
      const [x,y,w,h]=['x','y','width','height'].map(k=>lengthPx(at(t,'svg-compatible',k)));
      if([x,y,w,h].some(v=>v===null)||w<=0||h<=0){unsupported.add('unsupported geometry');return}
      if(x>=rect.x+rect.w||x+w<=rect.x||y>=rect.y+rect.h||y+h<=rect.y)return;
+     if(t.local==='frame'){fr.start(t);fr.box={x,y,w,h}}
      s={depth:t.depth,box:{x,y,w,h},text:'',p:-1,seen:false};return;
    }
    if(!s)return;
+   if(fr.active){const quiet=fr.picture,pic=fr.feed(t);if(pic){check(images.length<256,'Visible picture budget');images.push({...pic,box:fr.box,order:images.length});s=null;return}if(quiet)return}
    if(t.type==='end'&&t.depth===s.depth){check(shapes.length<4096,'Visible shape budget');shapes.push({box:s.box,text:s.text});s=null;return}
    if(t.type==='start'&&(is(t,'text','p')||is(t,'text','h'))&&s.p<0){if(s.seen){chars++;check(chars<=MAX,'Visible text budget');s.text=bounded(s.text,'\n')}s.seen=true;s.p=t.depth;return}
    if(t.type==='end'&&t.depth===s.p&&(is(t,'text','p')||is(t,'text','h'))){s.p=-1;return}
    if(s.p>=0)textAppend(t,b=>{chars+=b.length;check(chars<=MAX,'Visible text budget');s.text=bounded(s.text,b)});
  });
- check(index>=slide,'ODF slide not found');return {shapes,unsupported:[...unsupported],complete:false};
+ check(index>=slide,'ODF slide not found');
+ await loadPictureBlobs(file,images,signal);
+ return {shapes,images,size:sc.size,unsupported:[...unsupported],complete:false};
 }
