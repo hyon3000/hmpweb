@@ -38,7 +38,7 @@ export function createLegend({ getR, getMeta, onViewType, onRole, onOption, getS
   const roleRow = (r) => {
     const R = getR(), vg = r.vg, cb = h('input', { type: 'checkbox', checked: true, 'aria-label': 'Show ' + r.name, 'data-role': String(vg), 'data-name': r.name });
     const col = h('input', { type: 'color', value: toHex(R.roleColor(vg)), 'aria-label': 'Color of ' + r.name, title: 'Click to change the color', 'data-role-color': String(vg), 'data-name': r.name });
-    cb.addEventListener('change', () => onRole(vg, cb.checked)); col.addEventListener('input', () => { savedColors.set(vg, col.value); getR().setRoleColor(vg, col.value); refreshSwatches(); onRole(vg, null); });
+    cb.addEventListener('change', () => onRole(vg, cb.checked)); col.addEventListener('input', () => { savedColors.set(r.name, col.value); getR().setRoleColor(vg, col.value); refreshSwatches(); onRole(vg, null); });
     const nm = h('span', { class: 'gu-name', title: r.name }, r.name), tm = h('span', { class: 'gu-num' }), fl = h('span', { class: 'gu-num' });
     const row = h('div', { class: 'gu-row', 'data-feature': r.name }, col, h('label', { title: r.name }, cb, nm), tm, fl);
     rows.set(r.i, { row, cb, col, tm, fl, vg }); return row;
@@ -57,7 +57,7 @@ export function createLegend({ getR, getMeta, onViewType, onRole, onOption, getS
     const list = meta.nc ? COLOR_BY_NC : COLOR_BY; const cur = type === 'layerTimeLog' ? 'layerTimeLinear' : type;
     if (sel.options.length !== list.length || sel.dataset.nc !== String(!!meta.nc)) { sel.textContent = ''; for (const [v, t] of list) sel.append(h('option', { value: v }, t)); sel.dataset.nc = String(!!meta.nc); }
     sel.value = cur; logRow.hidden = cur !== 'layerTimeLinear'; logBox.checked = type === 'layerTimeLog';
-    if (type === 'feature') { const tot = roleTotals(meta); for (const r of tot) body.append(roleRow(r)); if (!tot.length) body.append(h('div', { class: 'gu-note' }, 'No line types found yet.')); }
+    if (type === 'feature') { const tot = roleTotals(meta), owner = new Map(); for (const r of tot) { const row = roleRow(r); if (owner.has(r.vg)) { row.dataset.shared = owner.get(r.vg); row.title = 'Shares colour and visibility with ' + owner.get(r.vg) + ' (this file has more line types than the viewer has colour slots)'; row.querySelector('.gu-name').textContent = r.name + ' ↔'; } else owner.set(r.vg, r.name); body.append(row); } if (!tot.length) body.append(h('div', { class: 'gu-note' }, 'No line types found yet.')); }
     else if (type === 'tool') {
       const tools = meta.tools.filter(t => t.used || meta.tools.length === 1), cl = st.toolColors;
       for (const t of tools.length ? tools : meta.tools) body.append(h('div', { class: 'gu-row', 'data-tool': String(t.id) }, h('span', { class: 'gu-sw', style: 'background:' + (cl[t.id] || '#888') }), h('span', { class: 'gu-name' }, (meta.nc ? 'Tool T' : 'Filament ') + (meta.nc ? t.id : t.id + 1) + (meta.cfg?.filamentTypes?.[t.id] ? ' · ' + meta.cfg.filamentTypes[t.id] : ''))));

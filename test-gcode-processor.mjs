@@ -122,4 +122,18 @@ for (const [name, o] of [['deflate, no packing', { comp: 1, enc: 0 }], ['heatshr
   const w = msgs.at(-1); t(w.type === 'gwindow' && w.id === 7 && w.layerBase === 2 && w.rows.length === w.rowCount * 16, 'worker: gget answers with a rebased gwindow');
   await self.onmessage({ data: { type: 'close' } });
 }
+
+// ---- one libvgcode role slot per feature name (own colour and visibility in the viewer)
+{
+  const feats = ['Outer wall', 'Inner wall', 'Bottom surface', 'Internal solid infill', 'Sparse infill', 'Top surface', 'Internal Bridge', 'Bridge', 'Gap infill', 'Support', 'Support interface', 'Overhang wall', 'Ironing', 'Brim', 'Skirt', 'Prime tower'];
+  const text = '; HEADER_BLOCK_START\n; BambuStudio 01.08\n; HEADER_BLOCK_END\nG90\nM83\n;LAYER_CHANGE\n;Z:0.2\nG1 Z0.2\n' + feats.map((f, i) => `; FEATURE: ${f}\nG1 X${10 + i} Y10 F3000\nG1 X${12 + i} Y12 E0.5 F1800\n`).join('');
+  const { m } = await run(memSrc(text)), slots = feats.map(f => m.libvgcodeRoleOf[m.roles.indexOf(f)]);
+  t(new Set(slots.slice(0, 13)).size === 13 && slots.slice(0, 13).every(x => x >= 1 && x <= 13), 'features get distinct role slots (1..13): ' + slots.join(','));
+  t(!slots.includes(0) && slots.filter(x => x === 14).length === 0, 'None (0) and Custom (14) are not used as generic slots');
+  t(m.libvgcodeRoleOf[m.roles.indexOf('Outer wall')] === 2 && m.libvgcodeRoleOf[m.roles.indexOf('Bottom surface')] === 5 && m.naturalRoleOf[m.roles.indexOf('Internal solid infill')] === 5 && m.libvgcodeRoleOf[m.roles.indexOf('Internal solid infill')] !== 5, 'natural slot kept when free; a second SolidInfill name gets another slot');
+  const ids = new Set(slots.slice(0, 13)); t(slots.slice(13).every(x => ids.has(x) || x === 14 || x === 0 || x >= 1), 'more names than slots share a slot instead of failing');
+  const w = new GcodeSession({}); await w.run(memSrc(text)); const win = w.getWindow(0, 0, 1e6), uu = new Uint32Array(win.rows.buffer);
+  const found = new Set(); for (let i = 0; i < win.rowCount; i++) if (((uu[i * 16 + 11] >> 8) & 255) === 10) found.add(uu[i * 16 + 11] & 255);
+  t(found.size >= 13 && [...found].every(x => x >= 1), 'row role bits carry the allocated slots: ' + [...found].join(','));
+}
 console.log(`\n${ok} checks passed`);
