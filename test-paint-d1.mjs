@@ -296,6 +296,29 @@ const sq = (x, y, s, name = 'S') => ({ name, closed: true, points: sqPts(x, y, s
   check(tb.indexOf('direct-select') === tb.indexOf('pen') + 1, 'the Direct selection tool sits after the Pen');
 }
 
+/* ---------- pictures in tabs: each keeps its own paths and path undo ---------- */
+{
+  const app = headlessApp([]);
+  await sleep(0);
+  app.pathStep('New path', () => { app.paths.push(sq(10, 10, 30, 'A')); app.currentPath = app.paths[0]; });
+  const stA = app.docState();
+  await app.setDocState({ ...stA, doc: createDoc(80, 60), history: app.makeHistory(), paths: [], currentPath: null, sel: null, lastSel: null });
+  check(app.paths.length === 0, 'tabs: another picture shows none of the first one\'s paths');
+  app.pathStep('New path', () => { app.paths.push(sq(5, 5, 10, 'B')); app.currentPath = app.paths[0]; });
+  const stB = app.docState();
+  await app.setDocState(stA);
+  check(app.paths.length === 1 && app.paths[0].name === 'A' && app.currentPath === app.paths[0], 'tabs: back on the first picture, its own path again (and picked)');
+  await app.undo();
+  check(app.paths.length === 0, 'tabs: undo there takes back its own path step');
+  await app.redo();
+  check(app.paths.length === 1 && app.paths[0].name === 'A', '  and redo brings it back');
+  app.paths = []; app.currentPath = null; // as when the whole image is turned (Paint clears the paths then)
+  const stA2 = app.docState();
+  await app.setDocState(stB); await app.setDocState(stA2);
+  check(app.paths.length === 0, 'tabs: paths cleared on purpose stay cleared when the picture comes back from its tab');
+  check(stB.paths.length === 1 && stB.paths[0].name === 'B', 'tabs: the second picture kept its path');
+}
+
 /* ---------- the current path stays on the screen with other tools ---------- */
 {
   const app = headlessApp([showPath, directSelect]);
@@ -461,6 +484,25 @@ const sq = (x, y, s, name = 'S') => ({ name, closed: true, points: sqPts(x, y, s
   check(worst < 60, 'each pointer move takes ' + worst.toFixed(1) + ' ms at most (edge map ' + tMap.toFixed(0) + ' ms; in a worker in Paint)');
   const tr2 = runLasso(3, 0);
   check(tr2.anchors.length < tr.anchors.length, 'Frequency 0 lays far fewer anchors: ' + tr2.anchors.length);
+  { // a 2000 x 1500 picture: a star on a textured, noisy background, traced along its sides with a shaky hand
+    const BW = 2000, BH = 1500, star = Array.from({ length: 10 }, (_, i) => { const rr = i % 2 ? 300 : 650, a = i * Math.PI / 5 - Math.PI / 2; return [1000 + rr * Math.cos(a), 750 + rr * Math.sin(a)]; });
+    const sm = polygonMask(BW, BH, star, true), d = new Uint8ClampedArray(BW * BH * 4);
+    for (let p = 0; p < BW * BH; p++) { const x = p % BW, y = (p / BW) | 0, cov = sm.data[p] / 255, tex = 25 * Math.sin(x * 0.05) * Math.sin(y * 0.07); for (let k = 0; k < 3; k++) d[p * 4 + k] = ([90, 120, 140][k] + tex + gauss() * 15) * (1 - cov) + ([210, 180, 60][k] + gauss() * 10) * cov; d[p * 4 + 3] = 255; }
+    const t1 = performance.now(), big = edgeCost({ width: BW, height: BH, data: d }, { contrast: 10 }), tBig = performance.now() - t1;
+    const bt = new LassoTrace(big, { width: 10, spacing: spacingFor(57) });
+    let off = 0, n = 0, worstBig = 0, sum = 0;
+    for (let i = 0; i < 10; i++) {
+      const a = star[i], b = star[(i + 1) % 10], m = Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4);
+      for (let j = 0; j < m; j++) {
+        off = Math.max(-6, Math.min(6, off + gauss() * 2));
+        const q = [a[0] + (b[0] - a[0]) * j / m + off * 0.7, a[1] + (b[1] - a[1]) * j / m + off * 0.7], t2 = performance.now();
+        if (n++ === 0) bt.start(q); else bt.update(q);
+        const dt = performance.now() - t2; sum += dt; worstBig = Math.max(worstBig, dt);
+      }
+    }
+    const bm = polygonMask(BW, BH, bt.close(), true), bi = iouOf(bm.data, sm.data);
+    check(bi > 0.99 && worstBig < 60, `2000 x 1500: IoU ${bi.toFixed(4)}; pointer moves ${(sum / n).toFixed(2)} ms on average, ${worstBig.toFixed(1)} ms at most; edge map ${tBig.toFixed(0)} ms (in a worker in Paint)`);
+  }
   const t3 = new LassoTrace(map, { width: 10, spacing: Infinity });
   t3.start([cx + r, cy]); t3.add([cx, cy + r]); t3.add([cx - r, cy], true);
   check(t3.anchors.length === 3 && t3.segs[1].length === 2, 'Alt+click makes a straight segment');

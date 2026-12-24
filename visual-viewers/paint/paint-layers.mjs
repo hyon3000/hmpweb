@@ -589,8 +589,9 @@ export function installPathCommands(app) {
       seen = s; app.paths = s.list.map(clonePath); app.currentPath = app.paths[s.current] || null;
       app.onPathsChange?.(); app.view?.drawOverlay();
     },
-    // another picture: its own paths (a file that keeps the document's data brings them back)
-    pathsFromDoc() { const s = app.doc.ext?.paths; seen = s || null; if (s && !app.paths.length) { app.paths = s.list.map(clonePath); app.currentPath = null; changed(); } },
+    // another picture: its own paths (a file that keeps the document's data brings them back). Only a picture just opened:
+    // one coming back from a tab brings its paths with it, and paths cleared on purpose (the whole image turned) stay cleared.
+    pathsFromDoc() { const s = app.doc.ext?.paths; seen = s || null; if (s && !app.paths.length && !app.history?.steps?.length) { app.paths = s.list.map(clonePath); app.currentPath = null; changed(); } },
     selectPath(path) { app.currentPath = path || null; changed(); app.onPathsChange?.(); },
     deletePath(path) { if (path) app.pathStep('Delete path', () => removePath(app, path)); },
     duplicatePath(path) {
