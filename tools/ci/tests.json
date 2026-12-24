@@ -996,6 +996,14 @@
   {
    "file": "test-storage-fetch-sync.cjs",
    "kind": "node"
+  },
+  {
+   "file": "test-paint-c.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-paint-c.py",
+   "kind": "selenium"
   }
  ]
 }

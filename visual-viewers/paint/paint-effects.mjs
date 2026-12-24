@@ -128,6 +128,7 @@ export async function applyEffect(app, e, params) {
 }
 async function applyEffectNow(app, e, params) {
   const lt = app.layer?.ext?.type ? app.ext?.layerType(app.layer.ext.type) : null; // a feature's layer without pixels (an adjustment layer)
+  if (lt?.effect) return lt.effect(app.layer, e, params, lt.api); // a feature's layer type takes effects its own way (a smart object keeps them as live filters)
   if (lt && lt.pixels === false) { app.status(lt.note || 'This layer has no pixels to change. Pick a picture layer in the Layers panel.'); return false; }
   const t = target(app, e);
   if (!t) { app.status(app.sel ? 'The selection is empty.' : 'There is no layer to work on.'); return false; }

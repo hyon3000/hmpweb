@@ -206,8 +206,11 @@ export function maskRegion(l, r) {
   if (c) for (let j = c.y; j < c.y + c.h; j++) out.set(m.data.subarray((j - m.y) * m.width + (c.x - m.x), (j - m.y) * m.width + (c.x - m.x) + c.w), (j - r.y) * r.w + (c.x - r.x));
   return out;
 }
+// A feature whose layers this flatten cannot draw (adjustment layers, live filters) can give the region itself, or null.
+let flattenHook = null; export function setFlattenHook(fn) { flattenHook = typeof fn === 'function' ? fn : null; }
 // Composite of the visible layers (or the given list) inside rectangle r, on transparent or on background [r,g,b,a].
 export function flattenRegion(doc, r = { x: 0, y: 0, w: doc.width, h: doc.height }, { layers = doc.layers, background = null } = {}) {
+  const own = flattenHook?.(doc, r, { layers, background }); if (own) return own;
   const out = { width: r.w, height: r.h, data: new Uint8ClampedArray(r.w * r.h * 4) };
   if (background && background[3]) for (let o = 0; o < out.data.length; o += 4) out.data.set(background, o);
   for (const l of layers) {
