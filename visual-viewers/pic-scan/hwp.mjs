@@ -11,6 +11,7 @@ import { openZip } from '../office-region/xlsx-region.mjs?v=0';
 import { openHwpxPackage } from '../office-region/hwpx-package.mjs?v=0';
 import { listPics, readPic, eachTopParagraph } from '../pic-edit/hwpx.mjs?v=0';
 import { prepareImage } from '../doc-picture-image.mjs?v=0';
+import { markerName } from '../office-region/hwp-slim.mjs?v=0';
 
 const PT = 0.75;   // CSS px -> pt
 const near = (a, b, t = 1.5) => Math.abs((a || 0) - (b || 0)) <= t;
@@ -118,6 +119,8 @@ export function svgPictures(svg) {
   }
   return out;
 }
+// Big binary HWPs are drawn from a slim copy where each picture is a marker naming its BinData stream (office-region/hwp-slim.mjs): that names the picture exactly, no size guessing
+const markerBin = (href) => { const i = href.indexOf('base64,'); if (i < 0 || href.length > 600) return null; try { const n = markerName(Uint8Array.from(atob(href.slice(i + 7)), (c) => c.charCodeAt(0))); const m = n && /^BIN([0-9A-F]{4})\./i.exec(n); return m ? parseInt(m[1], 16) : null; } catch { return null; } };
 const b64len = (href) => { const i = href.indexOf('base64,'); if (i < 0) return -1; const s = href.slice(i + 7); return Math.floor(s.length * 3 / 4) - (s.endsWith('==') ? 2 : s.endsWith('=') ? 1 : 0); };
 const dataBytes = (href) => { const i = href.indexOf('base64,'); if (i < 0) return null; const bin = atob(href.slice(i + 7)), u = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k); return u; };
 // Where a picture is expected on the page (pt from the page's top-left), when its place does not depend on text: paper / page relative, offsets and alignment.
@@ -139,7 +142,7 @@ export function matchDrawn(drawn, cands, page = { ptW: 595.3, ptH: 841.9 }) {
   const res = new Array(drawn.length).fill(null), used = new Set();
   const fits = (c, d) => near(c.w, d.w) && near(c.h, d.h);
   const group = drawn.map((d) => cands.filter((c) => fits(c, d)));
-  group.forEach((el, i) => { const n = b64len(drawn[i].href); if (el.length > 1) { const same = el.filter((c) => c.size > 0 && c.size === n); if (same.length) group[i] = same; } });
+  group.forEach((el, i) => { const mb = drawn[i].bin; if (mb != null) { const x = el.filter((c) => c.bin === mb); if (x.length) { group[i] = x; return; } } const n = b64len(drawn[i].href); if (el.length > 1) { const same = el.filter((c) => c.size > 0 && c.size === n); if (same.length) group[i] = same; } });
   const place = (c, d) => { const e = expectedPlace(c, page); return (e.x != null || e.y != null) && (e.x == null || near(e.x, d.x, 3)) && (e.y == null || near(e.y, d.y, 3)); };
   // pass 1: a single candidate, or a single one that sits where the drawn picture is
   for (let i = 0; i < drawn.length; i++) {
@@ -166,18 +169,19 @@ export function matchDrawn(drawn, cands, page = { ptW: 595.3, ptH: 841.9 }) {
 async function fromSvg(file, ext, page, img, ctx) {
   const drawn = svgPictures(img.hmpSvg);
   if (!drawn.length) return [];
+  for (const d of drawn) { const b = markerBin(d.href); if (b != null) { d.bin = b; d.marker = true; } }
   let cands = [], limit = false;
   try { cands = /^hwpx$/i.test(ext) ? await hwpxCandidates(file, img.hmpWin) : await hwpCandidates(file); } catch (e) { console.debug('HWP pictures', e); limit = true; }
   const hits = matchDrawn(drawn, cands, page), out = [];
   drawn.forEach((d, i) => {
     const h = hits[i], base = { page: page.index, x: d.x, y: d.y, width: d.w, height: d.h };
-    const own = () => async () => { const u = dataBytes(d.href); if (!u) throw new Error('none'); return toImage(u, 'picture'); };
+    const own = () => async () => { const u = d.marker ? null : dataBytes(d.href); if (!u) throw new Error('none'); return toImage(u, 'picture'); };
     if (h && h !== 'same') {
       const { can, why } = caps({ inline: h.inline, inGroup: h.inGroup, inHF: h.inHF, rotation: d.rotation || h.rotation, copy: h.copy !== false });
       out.push({ ...base, id: h.id, part: h.part, crop: d.crop, z: h.z, kind: h.inline ? 'inline' : 'float', ...(d.rotation ? { rotation: d.rotation } : {}), can, why, image: h.image });
     } else {
       const why = {}; for (const k of ['move', 'resize', 'crop', 'z', 'delete']) why[k] = h === 'same' ? WHY.same : limit ? WHY.big : WHY.other;
-      out.push({ ...base, id: `fixed:${page.index}:${i}:${Math.round(d.x)}:${Math.round(d.y)}`, crop: d.crop, z: i, kind: 'float', can: { ...SAFE, copy: !!dataBytes(d.href) }, why, image: own() });
+      out.push({ ...base, id: `fixed:${page.index}:${i}:${Math.round(d.x)}:${Math.round(d.y)}`, crop: d.crop, z: i, kind: 'float', can: { ...SAFE, copy: !d.marker && !!dataBytes(d.href) }, why, image: own() });
     }
   });
   return out;
@@ -221,7 +225,7 @@ async function hwpCandidates(file) {
       const b = m.bin.get(p.bin); if (!b) return;   // (size: b.blob.size)
       const pl = p.place, pg = m.sections[si].page || {}, hu = (n) => (n || 0) / 100;
       const pos = pl && !pl.inline ? { vrel: ['PAPER', 'PAGE', 'PARA'][pl.vertRelTo], hrel: ['PAPER', 'PAGE', 'COLUMN', 'PARA'][pl.horzRelTo], v: hu(pl.vertOffset), h: hu(pl.horzOffset), valign: ['TOP', 'CENTER', 'BOTTOM'][pl.vertAlign], halign: ['LEFT', 'CENTER', 'RIGHT'][pl.horzAlign], margin: { l: hu(pg.ml), t: hu(pg.mt) + hu(pg.hd), r: hu(pg.mr), b: hu(pg.mb) + hu(pg.ft) } } : null;
-      out.push({ id: picId(si, ord), part: `Contents/section${si}.xml`, w: p.w / 100, h: p.h / 100, size: b.blob.size || 0, pos, crop: cropShares(p), z: p.z | 0, inline: !p.place || p.place.inline, inGroup: false, inHF: false, rotation: 0, copy: /^(png|jpe?g|gif|bmp)$/.test(b.ext),
+      out.push({ id: picId(si, ord), part: `Contents/section${si}.xml`, w: p.w / 100, h: p.h / 100, size: b.blob.size || 0, bin: p.bin, pos, crop: cropShares(p), z: p.z | 0, inline: !p.place || p.place.inline, inGroup: false, inHF: false, rotation: 0, copy: /^(png|jpe?g|gif|bmp)$/.test(b.ext),
         image: async () => toImage(new Uint8Array(await b.blob.arrayBuffer()), 'picture.' + b.ext) });
     });
     return out;

@@ -58,20 +58,42 @@ def run(name, path):
     if not g: return
     # the first picture of the synthetic file sits near (20, 20) pt of page 1 (the HWP: paper-relative; the HWPX: see hwpx-big.test.mjs) - click its middle; pictures are 40 x 40 pt
     k = g['w'] / 595.3; x, y = g['l'] + (20 + 20) * k, g['t'] + (20 + 20) * k
-    t1 = time.time(); a = ActionChains(d); pa = a.w3c_actions.pointer_action; pa.move_to_location(x, y); pa.click(); a.perform()
-    ok = wait(lambda: js("const c=hmpVisualSessionNow()&&hmpVisualSessionNow().pics;return !!(c&&c.selected)"), 120)
-    step(f'{name}: click on a picture -> selected = {ok}', t1)
-    if ok:
-        t2 = time.time(); a = ActionChains(d); pa = a.w3c_actions.pointer_action; pa.move_to_location(x, y); pa.pointer_down()
-        for i in range(1, 9): pa.move_to_location(x + 6 * i, y + 4 * i); pa.pause(.03)
+    d.set_script_timeout(900)
+    def pick(x, y, label):
+        t1 = time.time(); a = ActionChains(d); pa = a.w3c_actions.pointer_action; pa.move_to_location(x, y); pa.click(); a.perform()
+        ok = wait(lambda: js("const c=hmpVisualSessionNow()&&hmpVisualSessionNow().pics;return !!(c&&c.selected)"), 120)
+        step(f'{name}: click on a picture ({label}) -> selected = {ok}', t1); return ok
+    def move_selected(label):
+        L = js("const e=document.querySelector('.hmp-pic[data-sel]');if(!e)return null;const r=e.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}")
+        if not L: print(name, 'no selection layer'); return False
+        t2 = time.time(); a = ActionChains(d); pa = a.w3c_actions.pointer_action; pa.move_to_location(L['x'], L['y']); pa.pointer_down()
+        for i in range(1, 9): pa.move_to_location(L['x'] + 6 * i, L['y'] + 4 * i); pa.pause(.03)
         pa.pointer_up(); a.perform(); time.sleep(1)
-        edits = js("return [...hmpVisualSessionNow().docEdit.store.edits.keys()]"); print(name, 'edits', edits)
+        edits = js("return [...hmpVisualSessionNow().docEdit.store.edits.keys()]"); print(name, label, 'edits', edits); step(f'{name}: move ({label})', t2)
+        return any(str(e).startswith(('img:', 'pic:')) for e in edits)
+    ok = pick(x, y, 'page 1')
+    moved = move_selected('page 1') if ok else False
+    if name == 'hwp':   # a picture deep inside: scroll to a page in the middle, click the first picture drawn there
+        t4 = time.time()
+        js("const s=document.querySelector('[data-hmp-scroll=\"hwp-pages\"]');const n=s.querySelectorAll('[data-page]').length;s.scrollTop=s.querySelectorAll('[data-page]')[Math.floor(n/2)].offsetTop+5")
+        shown = wait(lambda: js("const s=document.querySelector('[data-hmp-scroll=\"hwp-pages\"]');const n=s.querySelectorAll('[data-page]').length;return !!s.querySelectorAll('[data-page]')[Math.floor(n/2)].querySelector('img')"), 120); step(f'{name}: middle page drawn ({shown})', t4)
+        time.sleep(3)
+        g2 = js("const s=document.querySelector('[data-hmp-scroll=\"hwp-pages\"]');const n=s.querySelectorAll('[data-page]').length;const i=s.querySelectorAll('[data-page]')[Math.floor(n/2)].querySelector('img');const r=i.getBoundingClientRect();return {l:r.left,t:r.top,w:r.width,n:n,pg:i.hmpPage,bigsvg:i.hmpSvg.length}")
+        print(name, 'middle page', g2)
+        if g2:
+            k2 = g2['w'] / 595.3
+            wait(lambda: js("const p=hmpVisualSessionNow().pics;return Object.values(p.existing).some(e=>e.page===arguments[0])", g2['pg'] - 1), 60)
+            e = js("const p=hmpVisualSessionNow().pics;const e=Object.values(p.existing).filter(e=>e.page===arguments[0]);return e.length?{x:e[e.length-1].x,y:e[e.length-1].y,w:e[e.length-1].width,h:e[e.length-1].height,n:e.length,id:e[e.length-1].id}:null", g2['pg'] - 1)
+            print(name, 'pictures known on the middle page:', e)
+            if e and pick(g2['l'] + (e['x'] + e['w'] / 2) * k2, g2['t'] + (e['y'] + e['h'] / 2) * k2, f"page {g2['pg']}"): move_selected(f"page {g2['pg']}")
+    if ok:
         t3 = time.time(); res = d.execute_async_script("""const cb=arguments[arguments.length-1];const de=hmpVisualSessionNow().docEdit;let n=0;
           de.exportTo({format:'same',onChunk:async c=>{n+=(typeof c==='string'?c.length:(c.size??c.byteLength))},signal:undefined,onProgress(){}}).then(()=>cb({ok:true,n}),e=>cb({ok:false,msg:String(e&&e.message||e)}))""")
         print(name, 'Save As ->', res); step(f'{name}: Save As', t3)
     print(name, 'status text:', js("return (document.querySelector('.hmp-editbar')||{}).textContent||''")[:200])
 try:
     for name, mb, script, ext in (('hwpx', HX, 'hwpx-big.test.mjs', 'hwpx'), ('hwp', HW, 'hwp-big.test.mjs', 'hwp')):
+        if os.environ.get('HMP_BIG_ONLY') and os.environ['HMP_BIG_ONLY'] != name: continue
         f = tmp / f'big.{ext}'
         t0 = time.time(); subprocess.run([NODE, str(root / 'visual-viewers/pic-edit/tests' / script), str(mb), str(f)], check=False, stdout=subprocess.DEVNULL, env={**os.environ, 'HMP_LIFT_LIMITS': ''})
         print(f'{name}: built {f.stat().st_size / 1048576:.0f} MB file in {time.time() - t0:.0f} s', flush=True)

@@ -25,7 +25,7 @@ function make(mbSize, compress) {
   const nBins = Math.max(2, Math.floor(mbSize / 4)), pngs = {};
   for (let i = 1; i <= nBins; i++) pngs[i] = Buffer.concat([Buffer.from(IMG.C), crypto.randomBytes(4 * 1048576)]);
   const nPics = nBins * 40, paras = [{ secd: true, ps: 0, text: 'Big document' }];
-  for (let i = 0; i < nPics; i++) paras.push({ ps: 0, text: 'Paragraph ' + i, pic: { bin: 1 + i % nBins, w: 4000 + i % 50, h: 4000, attr: 5 << 21, voff: 2000 + (i % 400) * 50, hoff: 2000 + (i % 300) * 50, z: 1 + i % 90, dim: [40, 40], crop: [0, 0, 40, 40] } });
+  for (let i = 0; i < nPics; i++) paras.push({ ps: 0, text: 'Paragraph ' + i, pic: { bin: 1 + i % nBins, w: 4000 + i % 50, h: 4000, attr: 5 << 21, voff: 2000 + (i % 997) * 20, hoff: 2000 + (i % 300) * 50, z: 1 + i % 90, dim: [40, 40], crop: [0, 0, 40, 40] } });
   return { bytes: buildHwp({ compress, fonts: ['Arial'], charShapes: [{ face: 0, height: 1000, color: 0 }], paraShapes: [{ align: 0, line: 160 }], pngs, sections: [paras] }), hashes: Object.values(pngs).map(sha), nBins, nPics };
 }
 
@@ -45,7 +45,7 @@ async function run(label, mbSize, compress, file) {
   const got = [...parts].filter(([k]) => k.startsWith('BinData/')).map(([, v]) => sha(v));
   ok(got.length === built.nBins && built.hashes.every((h) => got.includes(h)), `${label}: saved ${mb(o.size)}: all ${built.nBins} picture files are there, byte-identical to the source`);
   ok(![...parts.keys()].some((k) => /placeholder/i.test(k)) && [...parts].filter(([k]) => k.startsWith('BinData/')).every(([, v]) => v.length > 1000000), `${label}: no placeholder picture`);
-  ok(pic.w === 4000 + target % 50 && pic.place.vertOffset === 2000 + (target % 400) * 50, `${label}: the model is restored after the save (undo)`);
+  ok(pic.w === 4000 + target % 50 && pic.place.vertOffset === 2000 + (target % 997) * 20, `${label}: the model is restored after the save (undo)`);
   const sec = new TextDecoder().decode(parts.get('Contents/section0.xml'));
   ok(sec.includes('width="6000" height="5000"') , `${label}: the edit is in the saved section`);
 }
