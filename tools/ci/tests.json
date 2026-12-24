@@ -749,6 +749,11 @@
    "kind": "selenium"
   },
   {
+   "file": "test-pic-edit-flow-ui.py",
+   "kind": "selenium",
+   "skip": "needs LibreOffice (soffice) and poppler to check the saved files; about 15 minutes"
+  },
+  {
    "file": "test-pic-big-doc.py",
    "kind": "selenium",
    "skip": "needs a 300+ MB Word file made with LibreOffice (python3.12 generator in the report) and measures browser RSS; run by hand: python3.12 test-pic-big-doc.py <big.doc> <outdir>"

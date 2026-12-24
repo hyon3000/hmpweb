@@ -62,7 +62,6 @@ export async function mountLegacyDoc(file, container, {signal, fallback}) {
     }
     container.append(root);
 
-    let queue = Promise.resolve();
     const changed = () => { try { root?.dispatchEvent(new CustomEvent('hmp-doc-pages', {bubbles: true})); } catch {} };
     const firstNear = () => { const k = chunks.find((c) => c.near); return k ? k.i : 0; };
     async function load(c) {
@@ -103,15 +102,27 @@ export async function mountLegacyDoc(file, container, {signal, fallback}) {
         c.el.style.height = h + 'px'; c.el.style.overflow = 'hidden'; c.state = 'idle'; c.h = h;
       }
     }
-    const pump = () => {
-      if (stopped) return;
-      const want = chunks.filter((c) => c.near && c.state === 'idle' && (c.failed || 0) < 2);
-      for (const c of want) { c.state = 'loading'; queue = queue.then(() => load(c)).catch(() => {}); }
+    // One reader at a time (the worker answers one request at a time), but never a queue of old wishes: each time it is free, the part
+    // nearest to the middle of the screen that is still wanted goes first, so a jump reads and draws the target part before its neighbours.
+    let running = false;
+    const nextWanted = () => {
+      const vr = root.getBoundingClientRect(), mid = (vr.top + vr.bottom) / 2; let best = null, bd = Infinity;
+      for (const c of chunks) {
+        if (!c.near || c.state !== 'idle' || (c.failed || 0) >= 2) continue;
+        const r = c.el.getBoundingClientRect(), d = r.top <= mid && r.bottom >= mid ? 0 : Math.min(Math.abs(r.top - mid), Math.abs(r.bottom - mid));
+        if (d < bd) { bd = d; best = c; }
+      }
+      return best;
+    };
+    const pump = async () => {
+      if (running || stopped) return;
+      running = true;
+      try { for (let c; !stopped && (c = nextWanted());) { c.state = 'loading'; await load(c).catch(() => {}); } } finally { running = false; }
     };
     io = new IntersectionObserver((entries) => {
       for (const e of entries) chunks[+e.target.dataset.hmpDocPart].near = e.isIntersecting;
       pump();
-    }, {root, rootMargin: '120% 0px'});
+    }, {root, rootMargin: '60% 0px'});
     // The first page: read at once, so the view is not empty when it opens.
     chunks[0].state = 'loading'; chunks[0].near = true;
     await load(chunks[0]);

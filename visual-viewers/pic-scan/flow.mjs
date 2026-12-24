@@ -4,6 +4,7 @@
 //   rtf         id = 'k<N>' (N = the picture's number among all \pict groups of the file, rtf-parser picCount). Writer: rebuild/rtf/rtf-picture-edits.mjs.
 //   html htm xhtml   id = 'h<N>' (N-th <img> of the page in document order). Writer: rebuild/text/text-pictures.mjs applyHtmlEdits.
 //   md          id = 'm<N>' (N-th picture of the markdown source). Writer: rebuild/text/text-pictures.mjs applyMdEdits.
+import { scrollerOf } from '../doc-picture-dom.mjs?v=0';
 import { pictureRuns } from '../rebuild/doc/doc-picture-edits.mjs?v=0';
 
 const DOC = /^(doc|dot)$/i, RTF = /^rtf$/i, HTML = /^x?html?$/i, MD = /^(md|markdown|mkd|mdown)$/i;
@@ -87,7 +88,8 @@ async function scanDoc(ctx) {
   const rec = (p, pageIdx, box, el, z, extra = {}) => ({ id: p.id, page: pageIdx, x: box.x, y: box.y, width: box.width, height: box.height, crop: ZERO(), z, kind: 'inline', can: { ...ALL }, why: { z: WHY_INLINE_Z }, image: docImage(model, p), el, ...extra });
   const pages = pagesNow;
   // The page-by-page layout (a PDF drawn by pdf.js): look for the pictures in each page's drawing instructions and match them to the file's pictures in order and size.
-  const placed = await pdfPlaced(pages);
+  // The PDF family's scanner (pic-scan/pdf.mjs: paintsFromOps / existingFromPaints) finds the pictures on the pdf.js pages; ids come from the file's own pictures.
+  const placed = (await (await import('./pdf.mjs?v=0')).scan({ ...ctx, file: null, pages })).map((e) => ({ page: e.page, x: e.x, y: e.y, width: e.width, height: e.height, z: e.z, rec: e }));
   const taken = new Set(); let from = 0;
   for (const it of placed) {
     let hit = -1;
@@ -95,41 +97,11 @@ async function scanDoc(ctx) {
     if (hit < 0) continue;
     taken.add(hit); from = hit + 1;
     const pg = pages.find((q) => q.index === it.page); if (!pg) continue;
-    out.push(rec(pics[hit], it.page, it, null, it.z, { cover: '#fff' }));
+    const fl = !!pics[hit].picture.float;
+    out.push(rec(pics[hit], it.page, it, null, it.z, { cover: it.rec.cover || '#fff', kind: fl ? 'floating' : 'inline', can: { ...ALL, z: fl }, why: fl ? {} : { z: WHY_INLINE_Z }, image: it.rec.image }));
   }
   return out;
 }
-const placedCache = new WeakMap();
-/** Pictures drawn on the pdf.js pages: [{page, x, y, width, height (pt from the page's top-left), z}] in drawing order, all pages of the document. */
-async function pdfPlaced(pages) {
-  const win = pages[0]?.el?.ownerDocument?.defaultView; const app = win?.PDFViewerApplication; const pdf = app?.pdfDocument; if (!pdf) return [];
-  if (placedCache.has(pdf)) return placedCache.get(pdf);
-  const job = (async () => {
-    const OPS = win.pdfjsLib?.OPS ?? (await import('./../vendor/pdfjs/build/pdf.mjs?v=0')).OPS;
-    const out = [], mul = (a, b) => [a[0] * b[0] + a[2] * b[1], a[1] * b[0] + a[3] * b[1], a[0] * b[2] + a[2] * b[3], a[1] * b[2] + a[3] * b[3], a[0] * b[4] + a[2] * b[5] + a[4], a[1] * b[4] + a[3] * b[5] + a[5]];
-    const last = Math.min(pdf.numPages, 80);
-    for (let n = 1; n <= last; n++) {
-      const page = await pdf.getPage(n);
-      try {
-        if (page.rotate % 360) continue;
-        const [vx, , , vy1] = page.view; const ol = await page.getOperatorList(); let m = [1, 0, 0, 1, 0, 0]; const st = []; let z = 0;
-        for (let i = 0; i < ol.fnArray.length; i++) {
-          const f = ol.fnArray[i];
-          if (f === OPS.save) st.push(m); else if (f === OPS.restore) m = st.pop() || m; else if (f === OPS.transform) m = mul(m, ol.argsArray[i]);
-          else if (f === OPS.paintImageXObject || f === OPS.paintInlineImageXObject) {
-            const xs = [m[4], m[4] + m[0], m[4] + m[2], m[4] + m[0] + m[2]], ys = [m[5], m[5] + m[1], m[5] + m[3], m[5] + m[1] + m[3]];
-            const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-            if (x1 - x0 > 3 && y1 - y0 > 3) out.push({ page: n - 1, x: x0 - vx, y: vy1 - y1, width: x1 - x0, height: y1 - y0, z: z++ });
-          }
-        }
-      } finally { page.cleanup?.(); }
-    }
-    return out;
-  })().catch(() => []);
-  placedCache.set(pdf, job);
-  return job;
-}
-
 // ================================================================== RTF
 const rtfModels = new WeakMap();
 function rtfModel(file) {
@@ -233,7 +205,6 @@ async function scanHtml(ctx) {
 }
 
 // ================================================================== Markdown (md-reader.mjs marks each picture with data-md-src)
-const scrollerOf = (el) => { for (let e = el; e && e !== document.documentElement; e = e.parentElement) if (e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY)) return e; return null; };
 async function scanMd(ctx) {
   const body = ctx.container.querySelector('.hmpmd-body'), api = body?.hmpMdEdit; if (!body) return [];
   const imgs = [...body.querySelectorAll('img[data-md-src]')]; if (!imgs.length) return [];

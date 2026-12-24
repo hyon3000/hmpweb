@@ -54,6 +54,8 @@ function htmlViewHelper() {
         var im = document.images[d.n], s = im ? (im.currentSrc || im.src || '') : '';
         try { P.postMessage({ hmpHtmlView: 'imgsrc', id: d.id, src: s.slice(0, 5) === 'data:' && s.length < 16000000 ? s : '' }, '*'); } catch (x) {}
     }
+    // A press inside the page frame never reaches the host page: tell the host where it was (the picture tools need it to select a picture).
+    addEventListener('pointerdown', function (e) { try { P.postMessage({ hmpHtmlView: 'press', x: e.clientX, y: e.clientY, button: e.button, shift: !!e.shiftKey, id: e.pointerId }, '*'); } catch (x) {} }, true);
     var scrollQueued = false;
     addEventListener('scroll', function () { if (scrollQueued) return; scrollQueued = true; requestAnimationFrame(function () { scrollQueued = false; try { P.postMessage({ hmpHtmlView: 'scroll', x: window.pageXOffset, y: window.pageYOffset }, '*'); } catch (e) {} }); }, true);
     addEventListener('keydown', function (e) {
@@ -300,6 +302,10 @@ export async function mountHtmlFrame(file, container, { signal } = {}) {
             if (it) local.openLinked(it).catch(() => { });
         }
         else if (d.hmpHtmlView === 'begin') container.dispatchEvent(new CustomEvent('hmp-html-begin'));
+        else if (d.hmpHtmlView === 'press' && Number.isFinite(d.x) && Number.isFinite(d.y)) { // the same press, replayed on the frame element in the host page (picture tools hit-test it there)
+            const r = frame.getBoundingClientRect(), o = { bubbles: true, cancelable: true, composed: true, view: window, clientX: r.left + frame.clientLeft + d.x, clientY: r.top + frame.clientTop + d.y, button: d.button | 0, buttons: 1, pointerType: 'mouse', isPrimary: true, shiftKey: !!d.shift };
+            try { frame.dispatchEvent(new PointerEvent('pointerdown', o)); frame.dispatchEvent(new PointerEvent('pointerup', { ...o, buttons: 0 })); } catch { /* old browser: the picture tools stay off in this page */ }
+        }
         else if (d.hmpHtmlView === 'probed' || d.hmpHtmlView === 'scroll') container.dispatchEvent(new CustomEvent('hmp-html-msg', { detail: { hmpHtmlView: d.hmpHtmlView, id: d.id, text: typeof d.text === 'string' ? d.text.slice(0, 400) : '', top: +d.top || 0, bottom: +d.bottom || 0, scrollX: +d.scrollX || 0, scrollY: +d.scrollY || 0, x: +d.x || 0, y: +d.y || 0 } }));
         else if (d.hmpHtmlView === 'node' && Number.isSafeInteger(d.id) && Number.isSafeInteger(d.nth) && typeof d.orig === 'string' && typeof d.data === 'string' && d.orig.length < 200000 && d.data.length < 200000) {
             container.dispatchEvent(new CustomEvent('hmp-html-begin'));
