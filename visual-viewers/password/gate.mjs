@@ -7,8 +7,8 @@ import { tempScope, opfsAvailable } from '../opfs-temp.mjs';
 import { remember, rememberDist, rememberPwSource } from './unlocked.mjs?v=07e223bd';
 export const GATED = new Set('docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm doc dot xls xlt ppt pps pot odt ott ods ots odp otp hwp hwpx cbz zip rar 7z cbr cb7'.split(' '));
 const OOX = new Set('docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm'.split(' ')), LEG = new Set(['doc', 'dot', 'xls', 'xlt']), PPT = new Set(['ppt', 'pps', 'pot']), ODFX = new Set('odt ott ods ots odp otp hwpx'.split(' '));
-export const SIZE_LIMIT = 1 << 30; // in-memory path; OOXML / ZIP / RAR / 7z stream to a disk temp file (opfs-temp.mjs) and have no limit while there is free disk
-const STREAMS = new Set(['ooxml', 'zip', 'archive']);
+export const SIZE_LIMIT = 1 << 30; // in-memory path; every password kind (OOXML, ZIP, RAR / 7z, DOC / XLS / PPT, HWP, ODF) streams to a disk temp file (opfs-temp.mjs) and have no limit while there is free disk
+const STREAMS = new Set(['ooxml', 'zip', 'archive', 'legacy', 'ppt', 'hwppw', 'odf']);
 async function diskRoom(n) { try { const e = await navigator.storage.estimate(); return !e.quota || e.quota - (e.usage || 0) > n * 1.1 + 64 * 1024 * 1024; } catch { return true; } }
 const MSG = {
   corrupt: 'This protected file looks damaged or incomplete, so it cannot be opened.',
@@ -17,6 +17,7 @@ const MSG = {
   'too-big-unpacked': 'This protected archive is too large to unlock in the browser once it is unpacked (the limit is 512 MB). Please unpack it with its own application.',
   'hwp-password': 'This HWP file is protected with Hancom\'s own password method for the older .hwp format, which cannot be opened here. In Hancom Office, save it as HWPX (with its password) or without a password, and open that file.',
   'hwpx-dist': 'This is a Hancom distribution document (HWPX). Its key is kept by Hancom Office, so it cannot be shown here. Open it in Hancom Office, or ask the author for a normal copy.',
+  'too-big-zip': 'This protected file is too large to open once it is unlocked (the limit is 4 GB). Please unlock it in its own application first.',
   'too-big': 'This protected file is too large to unlock in the browser (the limit is 1 GB). Please unlock it in its own application first.',
 };
 const note = (container, text, button) => {
@@ -39,12 +40,12 @@ async function detect(file, ext, signal) {
 }
 // Tries one password; returns the decrypted Blob, or null when the password is wrong.
 async function tryPassword(d, file, pw, progress, signal, temp) {
-  if (d.kind === 'hwppw') { const k = await d.m.unlockHwpPw(d.c, pw); return k ? d.m.decryptHwpPw(file, d.c, k, { signal }) : null; }
+  if (d.kind === 'hwppw') { const k = await d.m.unlockHwpPw(d.c, pw); return k ? d.m.decryptHwpPw(file, d.c, k, { signal, temp }) : null; }
   if (d.kind === 'ooxml') { const key = await d.m.deriveKey(d.c.info, pw, p => progress(p * 0.5)); if (!key) return null; return d.m.decryptPackage(file, d.c, key, { signal, temp, onProgress: p => progress(0.5 + p / 2) }); }
-  if (d.kind === 'legacy') { const u = await d.m.unlockLegacy(d.c, pw); return u ? d.m.decryptLegacy(file, d.c, u, { signal }) : null; }
-  if (d.kind === 'ppt') { const l = await import('./legacy.mjs?v=1aafb6b9'), u = await l.unlockLegacy(d.c, pw); return u ? d.m.decryptPpt(file, d.c, u, { signal }) : null; }
+  if (d.kind === 'legacy') { const u = await d.m.unlockLegacy(d.c, pw); return u ? d.m.decryptLegacy(file, d.c, u, { signal, temp, onProgress: progress }) : null; }
+  if (d.kind === 'ppt') { const l = await import('./legacy.mjs?v=1aafb6b9'), u = await l.unlockLegacy(d.c, pw); return u ? d.m.decryptPpt(file, d.c, u, { signal, temp, onProgress: progress }) : null; }
   if (d.kind === 'archive') { const u = await d.m.unlockArchive(file, d.c, pw, signal); return u ? d.m.decryptArchive(file, d.c, u, { signal, temp, onProgress: progress }) : null; }
-  if (d.kind === 'odf') { const u = await d.m.unlockOdf(file, d.c, pw); return u ? d.m.decryptOdf(file, d.c, u, { signal, onProgress: progress }) : null; }
+  if (d.kind === 'odf') { const u = await d.m.unlockOdf(file, d.c, pw); return u ? d.m.decryptOdf(file, d.c, u, { signal, temp, onProgress: progress }) : null; }
   const u = await d.m.unlockZip(file, d.c, pw); return u ? d.m.decryptZip(file, d.c, u, { signal, temp, onProgress: progress }) : null;
 }
 // mount(file, container, opts) is the normal viewer; returns whatever it returns (the cleanup function).

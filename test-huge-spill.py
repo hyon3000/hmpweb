@@ -3,7 +3,9 @@
   1. a gzip G-code with no drawable moves, 100 MB unpacked (was: refused above 64 MB) -> opens in the segmented text viewer.
   2. a password-protected ZIP (ZipCrypto) with a 40 MB member -> opens, temp file exists in OPFS.
   3. a password-protected DOCX (agile) of 12 MB -> opens, temp file exists in OPFS.
-Run: taskset -c 0-15 nice -n 10 python3.12 test-huge-spill.py [index_dev.html] [GCODE_MB=100] [ZIP_MB=40]. Temp files and profiles are deleted."""
+  4. password-protected old Excel / Word / PowerPoint, HWP 5 and ODF files of PW_MB (default 30; made by visual-viewers/password/tests/make-big.mjs) -> unlocked through
+     a disk temp file (these were held whole in memory and refused above 1 GiB); peak memory is printed. PW_MB=1100 makes every one of them bigger than the old limit.
+Run: taskset -c 0-15 nice -n 10 python3.12 test-huge-spill.py [index_dev.html] [GCODE_MB=100] [ZIP_MB=40] [PW_MB=30]. Temp files and profiles are deleted. MAKEBIG=path/to/make-big.mjs uses the generator of another checkout (to measure an older tree on the same files)."""
 import functools, gzip, http.server, os, pathlib, shutil, subprocess, sys, tempfile, threading, time
 from selenium import webdriver
 from selenium.webdriver.common.by import By
@@ -11,7 +13,7 @@ from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
 page = sys.argv[1] if len(sys.argv) > 1 else 'index_dev.html'
-GMB = int(sys.argv[2]) if len(sys.argv) > 2 else 100; ZMB = int(sys.argv[3]) if len(sys.argv) > 3 else 40
+GMB = int(sys.argv[2]) if len(sys.argv) > 2 else 100; ZMB = int(sys.argv[3]) if len(sys.argv) > 3 else 40; PMB = int(sys.argv[4]) if len(sys.argv) > 4 else 30
 root = pathlib.Path(__file__).resolve().parent
 tmp = pathlib.Path(tempfile.mkdtemp(prefix='hmp-spill-')); fails = []
 NODE = os.environ.get('NODE', '/home/a/build/emsdk/node/24.19.0_64bit/bin/node')
@@ -44,6 +46,8 @@ with open(rnd, 'wb') as f:
 (tmp / 'note.txt').write_text('HMPZIPSECRET plain text\n')
 subprocess.run(['zip', '-q', '-0', '-P', 'secret', str(tmp / 'enc.cbz'), 'note.txt', 'pad.bin'], cwd=tmp, check=True)
 rnd.unlink()
+PWDOCS = [('xls', 'secret'), ('doc', 'secret'), ('ppt', 'password'), ('hwp', 'secret'), ('odf', 'secret')]
+EXT = {'xls': 'xls', 'doc': 'doc', 'ppt': 'ppt', 'hwp': 'hwp', 'odf': 'odt'}
 subprocess.run([NODE, str(root / 'tools/make-pw-docx.mjs'), str(tmp / 'enc.docx'), 'secret', '12'], check=True)
 class Q(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a, **k): pass
@@ -98,6 +102,27 @@ try:
     check('encrypted docx: prompt', type_pw('secret'))
     check('encrypted docx (12 MB): opens', body_has('HMPBIGDOCX', 90))
     check('encrypted docx: temp file in OPFS', temp_files() >= 1)
+    for kind, pw in [x for x in PWDOCS if x[0] in os.environ.get('KINDS', 'xls,doc,ppt,hwp,odf').split(',')]:
+        f = tmp / ('big-' + kind + '.' + EXT[kind])
+        subprocess.run([NODE, os.environ.get('MAKEBIG', str(root / 'visual-viewers/password/tests/make-big.mjs')), kind, str(f), str(PMB)], check=True, stdout=subprocess.DEVNULL)
+        mb = f.stat().st_size // 1048576
+        fresh(); pk.start()
+        d.find_element(By.ID, 'midi').send_keys(str(f))
+        check(f'{kind}: prompt', type_pw(pw))
+        seen = False; at_unlock = None
+        for _ in range(3600):  # poll: the peak while the 'Unlocking' text is shown is the decrypt step, what comes after is the normal viewer opening the result
+            t = js('return document.body.innerText')
+            if 'Unlocking' in t: seen = True
+            elif seen and at_unlock is None: at_unlock = pk.m - pk.base
+            if 'Decrypted view' in t: break
+            time.sleep(.25)
+        okk = 'Decrypted view' in js('return document.body.innerText')
+        if at_unlock is not None: print(f'RSS {kind}: while unlocking (before the viewer opens the result) +{at_unlock} MB', flush=True)
+        check(f'password {kind} ({mb} MB{" > 1 GiB" if mb > 1024 else ""}): unlocked', okk)
+        check(f'{kind}: temp file in OPFS', temp_files() >= 1)
+        m = pk.stop(); print(f'RSS {kind}: file {mb} MB, peak minus idle +{m} MB', flush=True)
+        check(f'{kind}: peak memory +{m} MB for {mb} MB', m < mb * 0.6 + 300 or m < 700, str(m))
+        f.unlink()
 finally:
     d.quit(); shutil.rmtree(prof, ignore_errors=True)
 print('FAILED: ' + ', '.join(fails) if fails else 'ALL PASSED')

@@ -6,6 +6,7 @@
 import { openCfb } from '../office-region/cfb-range.mjs?v=2bd701e9';
 import { utf16le, concat, eq, md5, hash, RC4 } from './crypto.mjs?v=ea39d5cf';
 import { PwError } from './ooxml.mjs?v=327ebc30';
+import { spillSink, copyInto, streamIO, STEP } from './spill.mjs?v=0';
 const le32 = n => Uint8Array.of(n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255);
 const u16 = (b, p) => b[p] | (b[p + 1] << 8), u32 = (b, p) => (b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24)) >>> 0;
 const LIMIT = 1 << 30;
@@ -65,7 +66,7 @@ export async function unlockLegacy(ctx, pw) {
   return eq(want.subarray(0, enc.kind === 'rc4' ? 16 : 20), evh.subarray(0, enc.kind === 'rc4' ? 16 : 20)) ? { keyFor: k } : null;
 }
 // Running keystream over a stream, re-keyed every `bs` bytes; consume(data|null,n) advances (null = skip over bytes that are stored plain).
-class BlockStream {
+export class BlockStream {
   constructor(keyFor, bs) { this.keyFor = keyFor; this.bs = bs; this.pos = 0; this.rc = null; this.blk = -1; this.keys = new Map(); }
   async seek(pos) { this.pos = pos; await this.ensure(); }
   async ensure() { const b = Math.floor(this.pos / this.bs); if (b !== this.blk) { this.blk = b; this.rc = new RC4(await this.keyFor(b)); const skip = this.pos % this.bs; if (skip) this.rc.apply(new Uint8Array(skip)); } }
@@ -84,7 +85,55 @@ async function patched(file, cfb, entry, bytes, extra = []) {
   for await (const [off, len] of cfb.extents(entry)) { if (off > at) parts.push(file.slice(at, off)); parts.push(bytes.subarray(pos, pos + len)); pos += len; at = off + len; }
   return { parts, at };
 }
-export async function decryptLegacy(file, ctx, unlock, { signal } = {}) {
+// Big file: the original is copied into a disk temp file and the decrypted stream bytes are patched in place, 1 MiB at a time (same
+// keystream, same rules as the in-memory path below), so memory stays small at any size. -> File
+async function decryptLegacySpill(file, ctx, unlock, sink, { signal, onProgress }) {
+  const { cfb } = ctx;
+  try {
+    await copyInto(sink, file, signal, p => onProgress?.(p * 0.2));
+    let done = 0; const tick = n => { done += n; onProgress?.(0.2 + 0.8 * Math.min(1, done / file.size)); };
+    // a stream whose every piece is run through fix(buf, pos) after the keystream
+    const whole = async (entry, bs, fix) => {
+      const io = streamIO(file, cfb, entry, sink);
+      for (let pos = 0; pos < entry.size; pos += STEP) {
+        signal?.throwIfAborted();
+        const buf = await io.read(pos, STEP); await bs.consume(buf, 0, buf.length, false); fix?.(buf, pos);
+        await io.write(pos, buf); tick(buf.length);
+      }
+    };
+    if (ctx.app === 'xls') {
+      const io = streamIO(file, cfb, ctx.stream, sink), size = ctx.stream.size, bs = new BlockStream(unlock.keyFor, 1024);
+      await io.write(ctx.filePass, Uint8Array.of(0xff, 0x00)); // FilePass -> an unknown record every reader skips
+      await bs.seek(ctx.end);
+      let buf = new Uint8Array(0), at = ctx.end; // buf = undecoded stream bytes from position `at`
+      for (;;) {
+        signal?.throwIfAborted();
+        const more = at + buf.length < size;
+        if (more && buf.length < 70000) buf = concat(buf, await io.read(at + buf.length, Math.min(STEP, size - at - buf.length)));
+        let q = 0;
+        while (q + 4 <= buf.length) {
+          const id = u16(buf, q), len = u16(buf, q + 2); if (q + 4 + len > buf.length) break;
+          await bs.consume(null, 0, 4, true);
+          const plainBytes = id === 0x0809 || id === 0x00e1 ? len : id === 0x0085 ? Math.min(4, len) : 0;
+          if (plainBytes) await bs.consume(null, 0, plainBytes, true);
+          await bs.consume(buf, q + 4 + plainBytes, len - plainBytes, false);
+          q += 4 + len;
+        }
+        if (q) { await io.write(at, buf.subarray(0, q)); buf = buf.slice(q); at += q; tick(q); }
+        else if (at + buf.length >= size) break;
+      }
+    } else {
+      const wdIo = streamIO(file, cfb, ctx.stream, sink), hdr = await wdIo.read(0, 68); // the 68-byte FIB base stays plain, its flags change
+      hdr[10] = (ctx.flags & ~0x100) & 255; hdr[11] = ((ctx.flags & ~0x100) >> 8) & 255; hdr.fill(0, 14, 18);
+      await whole(ctx.stream, new BlockStream(unlock.keyFor, 512), (buf, pos) => { if (pos < 68) buf.set(hdr.subarray(pos, Math.min(68, pos + buf.length)), 0); });
+      await whole(ctx.table, new BlockStream(unlock.keyFor, 512), (buf, pos) => { if (pos < ctx.lKey) buf.fill(0, 0, Math.min(buf.length, ctx.lKey - pos)); }); // the encryption header is not part of the table
+      const data = await cfb.lookup(cfb.root, 'Data'); if (data?.type === 2) await whole(data, new BlockStream(unlock.keyFor, 512));
+    }
+    return await sink.finish('application/octet-stream');
+  } catch (e) { await sink.abort(); throw e; }
+}
+export async function decryptLegacy(file, ctx, unlock, { signal, temp, onProgress, spillMin } = {}) {
+  const sink = await spillSink(temp, file.size, spillMin); if (sink) return decryptLegacySpill(file, ctx, unlock, sink, { signal, onProgress });
   if (file.size > LIMIT) throw new PwError('too-big');
   const { cfb } = ctx, edits = [];
   if (ctx.app === 'xls') {
