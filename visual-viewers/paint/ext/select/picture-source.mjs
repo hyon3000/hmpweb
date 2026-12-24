@@ -5,13 +5,14 @@ const ids = new WeakMap(); let nextId = 1;
 const idOf = o => { if (!ids.has(o)) ids.set(o, nextId++); return ids.get(o); };
 
 export function pictureKey(paint) {
-  const app = paint.app, H = app.history, steps = H?.steps || [];
-  let k = (H?.index ?? 0) - 1;
+  // the last undo step that changed pixels or layers (paint.app: the API has no "pixels changed" counter yet)
+  const H = paint.app.history, steps = H?.steps || [];
+  let k = (paint.historyIndex ?? 0) - 1;
   while (k >= 0 && !(steps[k]?.tiles?.length || steps[k]?.before)) k--;
-  return [idOf(app.doc), steps[k] ? idOf(steps[k]) : 0, app.opts.sampleAll ? 'all' : idOf(app.layer || app.doc)].join('|');
+  return [idOf(paint.doc), steps[k] ? idOf(steps[k]) : 0, paint.option('sampleAll', false) ? 'all' : idOf(paint.layer || paint.doc)].join('|');
 }
 // A copy of that picture, the size of the document: { width, height, data }
 export function pictureImage(paint) {
-  const app = paint.app, d = app.doc, r = { x: 0, y: 0, w: d.width, h: d.height };
-  return app.opts.sampleAll || !app.layer ? paint.composite(r) : paint.read(app.layer, r);
+  const d = paint.doc, r = { x: 0, y: 0, w: d.width, h: d.height };
+  return paint.option('sampleAll', false) || !paint.layer ? paint.composite(r) : paint.read(paint.layer, r);
 }

@@ -20,8 +20,8 @@ class DirectSelect {
   constructor(paint) { this.paint = paint; this.app = paint.app; this.sel = new Set(); this.drag = null; this.hover = null; }
   get path() { const p = this.app.currentPath; return p && this.app.paths.includes(p) ? p : null; }
   get mode() { return this.paint.settings.get('mode', 'move'); }
-  reach(p) { return (p?.type === 'touch' ? 16 : 7) / this.app.view.zoom; }
-  redraw() { this.app.view.drawOverlay(); syncOptions?.(this); }
+  reach(p) { return (p?.type === 'touch' ? 16 : 7) / this.paint.view.zoom; }
+  redraw() { this.paint.view.redrawOverlay(); syncOptions?.(this); }
   // the selected anchors that still exist (undo can take some away)
   prune() { const subs = subpathsOf(this.path); for (const kk of [...this.sel]) { const [s, k] = parse(kk); if (!subs[s]?.points[k]) this.sel.delete(kk); } }
   shown() { // handles of the selected anchors and of their neighbours (Photoshop)
@@ -105,10 +105,10 @@ class DirectSelect {
   origOf() { const subs = subpathsOf(this.path), o = new Map(); for (const kk of this.sel) { const [s, k] = parse(kk), q = subs[s]?.points[k]; if (q) o.set(kk, [q.x, q.y]); } return o; }
   move(p) {
     const d = this.drag, app = this.app; if (!d) return;
-    if (d.kind === 'box') { d.x1 = p.x; d.y1 = p.y; app.view.drawOverlay(); return; }
+    if (d.kind === 'box') { d.x1 = p.x; d.y1 = p.y; this.paint.view.redrawOverlay(); return; }
     const path = this.path; if (!path) return;
     let dx = p.x - d.p0.x, dy = p.y - d.p0.y;
-    if (!d.moved) { if (Math.hypot(dx, dy) * app.view.zoom < 3) return; d.moved = true; }
+    if (!d.moved) { if (Math.hypot(dx, dy) * this.paint.view.zoom < 3) return; d.moved = true; }
     if (!d.open) { d.open = true; app.beginPathStep({ anchors: 'Move anchor points', handle: 'Move curve handle', bend: 'Bend segment', pull: 'Convert anchor point' }[d.kind]); }
     const subs = subpathsOf(path);
     if (d.kind === 'anchors') {
@@ -123,13 +123,13 @@ class DirectSelect {
     } else if (d.kind === 'pull') {
       const q = subs[d.s]?.points[d.k]; if (q) pullHandles(q, p.x - q.x, p.y - q.y);
     }
-    app.view.drawOverlay();
+    this.paint.view.redrawOverlay();
   }
   up(p) {
     const d = this.drag, app = this.app; this.drag = null; if (!d) return;
     if (d.kind === 'box') {
       const x0 = Math.min(d.p0.x, d.x1), x1 = Math.max(d.p0.x, d.x1), y0 = Math.min(d.p0.y, d.y1), y1 = Math.max(d.p0.y, d.y1);
-      const tiny = (x1 - x0) * app.view.zoom < 3 && (y1 - y0) * app.view.zoom < 3, inBox = q => q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1;
+      const tiny = (x1 - x0) * this.paint.view.zoom < 3 && (y1 - y0) * this.paint.view.zoom < 3, inBox = q => q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1;
       if (tiny) { if (this.sel.size) this.sel.clear(); else if (!d.add) app.selectPath(null); this.redraw(); return; } // a click on nothing: deselect
       let path = this.path;
       const hits = q => { const out = []; subpathsOf(q).forEach((sp, s) => sp.points.forEach((a, k) => { if (inBox(a)) out.push(key(s, k)); })); return out; };
@@ -161,7 +161,7 @@ class DirectSelect {
     const path = this.path, h = path ? hitTest(path, p, this.reach(p), this.shown()) : null;
     const was = this.hover; this.hover = h;
     this.paint.setCursor(!h ? null : h.type === 'segment' ? (this.mode === 'add' ? 'copy' : 'pointer') : h.type === 'anchor' && this.mode === 'delete' ? 'not-allowed' : 'move');
-    if ((was?.type || '') + (was?.s ?? '') + (was?.k ?? '') !== (h?.type || '') + (h?.s ?? '') + (h?.k ?? '')) this.app.view.drawOverlay();
+    if ((was?.type || '') + (was?.s ?? '') + (was?.k ?? '') !== (h?.type || '') + (h?.s ?? '') + (h?.k ?? '')) this.paint.view.redrawOverlay();
   }
   // Deletes the selected anchors; a sub-path left with fewer than two goes, and a path with nothing left goes too
   deleteSelected() {
@@ -246,7 +246,7 @@ export default {
   setup(paint) {
     let current = null;
     paint.addTool({
-      id: 'direct-select', name: 'Direct selection (edit paths)', icon: '↖', key: 'A', after: 'pen', cursor: 'default',
+      id: 'direct-select', name: 'Direct selection', icon: '↖', key: 'A', after: 'pen', cursor: 'default',
       create: p => (current = new DirectSelect(p)),
       options: (ui, p) => {
         const h = ui.h, opSel = h('select', { 'aria-label': 'Shape operation', title: 'How the selected shape mixes with the shapes before it in the path' }, h('option', { value: '', textContent: '(select a shape)', disabled: true }), OPS.map(([v, n]) => h('option', { value: v, textContent: n })));

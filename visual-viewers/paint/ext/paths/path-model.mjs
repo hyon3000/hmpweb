@@ -3,6 +3,7 @@
 // anchor is { x, y, hx, hy, ix?, iy? } with handles stored as offsets from the anchor).
 import { subpathsOf, handleIn } from '../../paint-tools.mjs?v=0';
 import { fitCubic } from '../../../vendor/fit-curve/fit-curve.mjs?v=0';
+import { fitCubicWithin } from './trace.mjs?v=0';
 
 export { subpathsOf, handleIn };
 const EPS = 1e-9;
@@ -135,7 +136,10 @@ export function deleteAnchor(sp, k) {
   const tan = (p, h, far) => { const l = len(h[0], h[1]); if (l > 1e-9) return [h[0] / l, h[1] / l]; const d = [far[0] - p[0], far[1] - p[1]], m = len(d[0], d[1]) || 1; return [d[0] / m, d[1] / m]; };
   const tl = tan([a.x, a.y], [a.hx || 0, a.hy || 0], samples[Math.min(samples.length - 1, 3)]);
   const tr = tan([b.x, b.y], handleIn(b), samples[Math.max(0, samples.length - 4)]);
-  const [c] = fitCubic(samples, tl, tr, Infinity);
+  // the closest single curve: tight fits first (those also adjust the spacing along the curve), then whatever one curve gives
+  let c = null;
+  for (const e of [0.25, 1, 4, 16]) { const cs = fitCubicWithin(samples, tl, tr, e); if (cs.length === 1) { c = cs[0]; break; } }
+  c ||= fitCubic(samples, tl, tr, Infinity)[0];
   setOut(a, c[1][0] - a.x, c[1][1] - a.y); setIn(b, c[2][0] - b.x, c[2][1] - b.y);
   pts.splice(k, 1);
   return true;
@@ -173,7 +177,7 @@ export function hitTest(path, p, tol, shown = 'all') {
   subs.forEach((sp, s) => sp.points.forEach((q, k) => { const d = Math.hypot(p.x - q.x, p.y - q.y); if (d <= bd) { bd = d; best = { type: 'anchor', s, k }; } }));
   if (best) return best;
   bd = tol;
-  subs.forEach((sp, s) => { for (const g of segmentsOf(sp)) { const r = nearestOnCubic(g.P, p); if (r.d <= bd) { bd = r.d; best = { type: 'segment', s, k: g.k, t: r.t, d: r.d }; } } });
+  subs.forEach((sp, s) => { for (const g of segmentsOf(sp)) { const r = nearestOnCubic(g.P, [p.x, p.y]); if (r.d <= bd) { bd = r.d; best = { type: 'segment', s, k: g.k, t: r.t, d: r.d }; } } });
   return best;
 }
 // Even-odd inside test against the flattened sub-paths (for picking a filled path by clicking inside it)

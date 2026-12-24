@@ -1001,12 +1001,13 @@ export class PenTool extends Tool {
 }
 // Draws every path (the current one in blue, with its anchors). handles: 'all' (every anchor of the current path), or a
 // Set of 's:k' keys whose handles show (the Direct selection tool); selected: a Set of 's:k' keys drawn filled.
-export function drawPaths(o, v, app, { current = app.currentPath, handles = 'all', selected = null } = {}) {
-  for (const path of app.paths) {
+// only: just the current path; anchors: false draws the lines alone (the path shown while another tool is in use)
+export function drawPaths(o, v, app, { current = app.currentPath, handles = 'all', selected = null, only = false, anchors = true } = {}) {
+  for (const path of only ? (current && app.paths.includes(current) ? [current] : []) : app.paths) {
     o.save(); o.setTransform(...v.viewMatrix()); o.lineWidth = (path === current ? 1.5 : 1.2) / v.zoom; o.strokeStyle = path === current ? '#1a73e8' : '#3a8';
     o.stroke(toPath2D(pathCommands(path))); o.restore();
   }
-  if (!current || !app.paths.includes(current)) return;
+  if (!anchors || !current || !app.paths.includes(current)) return;
   const r = 3.5 * v.dpr, hr = 2.8 * v.dpr;
   subpathsOf(current).forEach((sp, s) => sp.points.forEach((q, k) => {
     const X = v.sx(q.x), Y = v.sy(q.y), key = s + ':' + k;

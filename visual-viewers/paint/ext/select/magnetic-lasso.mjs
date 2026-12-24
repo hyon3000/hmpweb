@@ -13,10 +13,11 @@ const WORKER = new URL('./livewire-worker.mjs?v=0', import.meta.url);
 export const spacingFor = freq => { const f = Math.max(0, Math.min(100, +freq || 0)); return f <= 0 ? 250 : 15 + 160 * (1 - f / 100) ** 2; };
 
 // One edge map per Paint window, made again when the picture, the layer, Contrast or All layers changed
-function edgeMaps(paint) {
-  const app = paint.app;
-  if (app._d1Edges) return app._d1Edges;
-  const st = app._d1Edges = { key: '', map: null, busy: null, ac: null, waiters: new Set() };
+const maps = new WeakMap(); // the feature's paint object -> its edge map state
+export function edgeMaps(paint) {
+  if (maps.has(paint)) return maps.get(paint);
+  const st = { key: '', map: null, busy: null, ac: null, waiters: new Set() };
+  maps.set(paint, st);
   st.keyNow = () => pictureKey(paint) + '|' + paint.settings.get('contrast', 10);
   st.get = () => (st.key === st.keyNow() ? st.map : null);
   st.ensure = () => {
@@ -36,49 +37,49 @@ function edgeMaps(paint) {
 }
 
 class MagneticLasso {
-  constructor(paint) { this.paint = paint; this.app = paint.app; this.tr = new LassoTrace(null, {}); this.op = 'new'; this.touch = null; }
+  constructor(paint) { this.paint = paint; this.view = paint.view; this.tr = new LassoTrace(null, {}); this.op = 'new'; this.touch = null; }
   get editing() { return this.tr.started; }
-  opts() { const s = this.paint.settings, z = this.app.view.zoom; return { width: Math.max(+s.get('width', 10) || 10, 3 / z), spacing: spacingFor(s.get('frequency', 57)) / z }; }
+  opts() { const s = this.paint.settings, z = this.view.zoom; return { width: Math.max(+s.get('width', 10) || 10, 3 / z), spacing: spacingFor(s.get('frequency', 57)) / z }; }
   sync() { const o = this.opts(); this.tr.width = o.width; this.tr.spacing = o.spacing; }
   activate() {
     const st = this.edges = edgeMaps(this.paint);
-    this.onMap = m => { if (this.tr.started && m && this.tr.map !== m) { this.tr.setMap(m); if (this.tr.cursor) this.tr.update(this.tr.cursor); this.app.view.drawOverlay(); } };
+    this.onMap = m => { if (this.tr.started && m && this.tr.map !== m) { this.tr.setMap(m); if (this.tr.cursor) this.tr.update(this.tr.cursor); this.view.redrawOverlay(); } };
     st.waiters.add(this.onMap);
     st.ensure();
   }
   deactivate() { this.edges?.waiters.delete(this.onMap); this.reset(); this.paint.setCursor(null); }
-  reset() { this.tr = new LassoTrace(this.tr.map, {}); this.touch = null; this.app.view.drawOverlay(); }
+  reset() { this.tr = new LassoTrace(this.tr.map, {}); this.touch = null; this.view.redrawOverlay(); }
   ready() { // the current edge map (or null while it is made: straight lines meanwhile)
     const st = this.edges, m = st?.get();
     if (m) { if (this.tr.map !== m) this.tr.setMap(m); return m; }
     st?.ensure();
     return null;
   }
-  closeTol() { return (this.touchType ? 14 : 8) / this.app.view.zoom; }
+  closeTol() { return (this.touchType ? 14 : 8) / this.view.zoom; }
   down(p) {
     this.sync(); this.ready(); this.touchType = p.type === 'touch';
     const tr = this.tr, pt = [p.x, p.y];
     if (!tr.started) {
-      this.op = p.shift && p.alt ? 'intersect' : p.shift ? 'add' : p.alt ? 'subtract' : this.app.opts.selMode || 'new';
+      this.op = p.shift && p.alt ? 'intersect' : p.shift ? 'add' : p.alt ? 'subtract' : this.paint.option('selMode', 'new') || 'new';
       tr.start(pt);
       if (!tr.map) this.paint.toast('Finding the edges of the picture… the line follows them in a moment.');
       this.touch = this.touchType ? { x: p.clientX, y: p.clientY, first: true } : null;
-      this.app.view.drawOverlay(); return;
+      this.view.redrawOverlay(); return;
     }
     if (tr.nearFirst(pt, this.closeTol())) { this.finish(); return; }
     if (this.touchType) { this.touch = { x: p.clientX, y: p.clientY }; tr.update(pt); }
     else tr.add(pt, !!p.alt);
-    this.app.view.drawOverlay();
+    this.view.redrawOverlay();
   }
-  move(p) { if (!this.tr.started) return; this.sync(); this.ready(); this.tr.update([p.x, p.y]); this.app.view.drawOverlay(); }
-  hover(p) { if (!this.tr.started) { this.app.view.drawOverlay(); return; } this.move(p); }
+  move(p) { if (!this.tr.started) return; this.sync(); this.ready(); this.tr.update([p.x, p.y]); this.view.redrawOverlay(); }
+  hover(p) { if (!this.tr.started) { this.view.redrawOverlay(); return; } this.move(p); }
   up(p) {
     const t = this.touch; this.touch = null;
     if (!t || !this.tr.started) return;
     const moved = Math.hypot(p.clientX - t.x, p.clientY - t.y) > 4;
     if (t.first && !moved) return; // the first tap only starts
     this.tr.add([p.x, p.y]); // a finger lifted (or a tap): an anchor there
-    this.app.view.drawOverlay();
+    this.view.redrawOverlay();
   }
   cancelDrag() { this.touch = null; }
   dblclick() { if (this.tr.started) this.finish(); }
@@ -86,16 +87,16 @@ class MagneticLasso {
     if (!this.tr.started) return false;
     if (e.key === 'Enter') { this.finish(); return true; }
     if (e.key === 'Escape') { this.reset(); return true; }
-    if (e.key === 'Backspace' || e.key === 'Delete') { if (!this.tr.removeLast()) this.reset(); this.app.view.drawOverlay(); return true; }
+    if (e.key === 'Backspace' || e.key === 'Delete') { if (!this.tr.removeLast()) this.reset(); this.view.redrawOverlay(); return true; }
     return false;
   }
   commit() { if (this.tr.started) this.finish(); }
   cancel() { this.reset(); }
   finish() {
-    const app = this.app, poly = this.tr.close();
+    const poly = this.tr.close();
     this.reset();
     if (!poly || poly.length < 3) { this.paint.toast('Go round the area with a few anchor points before closing the selection.'); return; }
-    const d = app.doc, m = polygonMask(d.width, d.height, poly, app.opts.antialias !== false);
+    const d = this.paint.doc, m = polygonMask(d.width, d.height, poly, this.paint.option('antialias', true) !== false);
     this.paint.applySelection(m, this.op);
   }
   overlay(o, v) {
@@ -120,9 +121,9 @@ export default {
   name: 'Magnetic lasso',
   setup(paint) {
     let current = null;
-    const remap = () => { paint.app._d1Edges?.ensure(); };
+    const remap = () => { edgeMaps(paint).ensure(); };
     paint.addTool({
-      id: 'magnetic-lasso', name: 'Magnetic lasso (snaps to edges)', icon: '🧲', after: 'select-poly', cursor: 'crosshair',
+      id: 'magnetic-lasso', name: 'Magnetic lasso', icon: '🧲', after: 'select-poly', cursor: 'crosshair',
       create: p => (current = new MagneticLasso(p)),
       options: ui => [
         ui.number({ label: 'Width', key: 'width', min: 1, max: 256, step: 1, unit: 'px', default: 10 }),
@@ -132,7 +133,7 @@ export default {
         ui.number({ label: 'Feather', opt: 'feather', min: 0, max: 250, step: 1, unit: 'px', default: 0 }),
         ui.check({ label: 'Smooth edges', opt: 'antialias', default: true }),
         ui.check({ label: 'All layers', opt: 'sampleAll', title: 'Find edges in all visible layers, not only the active one', onChange: remap }),
-        ui.button({ label: 'Close', title: 'Close the selection (or double-click, or press Enter)', run: () => current?.commit() }),
+        ui.button({ label: '✔ Close', title: 'Close the selection (or double-click, or press Enter)', primary: true, run: () => current?.commit() }),
       ],
     });
   },

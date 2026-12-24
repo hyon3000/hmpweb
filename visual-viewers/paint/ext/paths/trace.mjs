@@ -92,6 +92,25 @@ function stretch(at, u0, u1, p0, p1) {
   }
   return out;
 }
+// fit-curve tries better parameter values only when its first fit is within error squared (it works with squared
+// distances): with an error under one pixel that never happens and it splits at once, into too many pieces. Fitting in
+// coordinates scaled by 4 / e makes it try whenever the first fit is within 4 e (the usual rule of Schneider's method),
+// with the same final tolerance e (picture pixels). Returns cubics [[x, y] x 4].
+export function fitCubicWithin(P, tL, tR, e) {
+  const S = 4 / e, o = P[0], Q = P.map(([x, y]) => [(x - o[0]) * S, (y - o[1]) * S]);
+  return fitCubic(Q, tL, tR, (e * S) ** 2).map(c => c.map(([x, y]) => [x / S + o[0], y / S + o[1]]));
+}
+// One cubic for points P, the same way, without the splitting fit-curve goes on to when it does not fit (stopped through its
+// progress report: a split hands on a part of the points). Returns { bez, fits, split }: split is the index of the point
+// furthest off, where fit-curve would split.
+const STOP = Symbol('stop');
+export function fitOneCubic(P, tL, tR, e) {
+  const S = 4 / e, o = P[0], Q = P.map(([x, y]) => [(x - o[0]) * S, (y - o[1]) * S]), back = c => c.map(([x, y]) => [x / S + o[0], y / S + o[1]]);
+  let last = null, cs = null;
+  try { cs = fitCubic(Q, tL, tR, (e * S) ** 2, r => { if (r.points !== Q) throw STOP; last = r; }); } catch (x) { if (x !== STOP) throw x; }
+  if (cs?.length === 1) return { bez: back(cs[0]), fits: true, split: -1 };
+  return last ? { bez: back(last.bez), fits: false, split: last.maxPoint } : { bez: back(cs[0]), fits: false, split: P.length >> 1 };
+}
 // Fits a closed outline (an array of [x, y]) with anchors { x, y, hx, hy, ix?, iy? } within tolerance (document pixels).
 export function fitOutline(input, { tolerance = 2, cornerAngle = 40 } = {}) {
   const pts = [];
@@ -102,36 +121,56 @@ export function fitOutline(input, { tolerance = 2, cornerAngle = 40 } = {}) {
   if (L < 1e-6) return [];
   const w = Math.max(1.5, Math.min(6, 1 + tol, L / 8));
   let marks = findCorners(lp, pts, w, cornerAngle * DEG).map(c => ({ u: c.u, p: c.p, corner: true }));
-  const tangentAt = u => { const l = Math.min(w, L / 8), a = at(u - l / 2), b = at(u + l / 2); return norm(b[0] - a[0], b[1] - a[1]); };
-  if (!marks.length) { // a loop without corners starts where it turns most, and is split in two
+  // the direction of the outline at a smooth point: the chord over a stretch around it (wide enough to even out the steps of
+  // a hard edge; at the same point, the two curves that meet there use the same direction, so the anchor stays smooth)
+  const span = Math.max(w, Math.min(16, L / 16));
+  const tangentAt = u => { const a = at(u - span / 2), b = at(u + span / 2); return norm(b[0] - a[0], b[1] - a[1]); };
+  const dirOf = m => (m.t ||= tangentAt(m.u));
+  if (!marks.length) { // a loop without corners starts where it turns most (seen over a wide stretch: an oval's ends), and is split in two
     let bu = 0, bt = -1;
-    for (let k = 0; k < lp.n; k++) { const a = at(lp.s[k] - w), b = at(lp.s[k] + w), p = pts[k], t = angleBetween([p[0] - a[0], p[1] - a[1]], [b[0] - p[0], b[1] - p[1]]); if (t > bt) { bt = t; bu = lp.s[k]; } }
+    const W = Math.max(w, L / 16);
+    for (let k = 0; k < lp.n; k++) { const a = at(lp.s[k] - W), b = at(lp.s[k] + W), p = at(lp.s[k]), t = angleBetween([p[0] - a[0], p[1] - a[1]], [b[0] - p[0], b[1] - p[1]]); if (t > bt) { bt = t; bu = lp.s[k]; } }
     marks = [{ u: bu, p: at(bu), corner: false }];
   }
-  // stretches that bend round too far (a loop, a long arc) get a smooth point half-way
+  // stretches that bend round too far (a loop, an arc of more than about 140 degrees) get a smooth point half-way: an oval
+  // gets four anchors, like Photoshop's, which are easy to edit (a speck: two are enough)
   const runs = [];
   const split = (a, b, depth) => {
     let len = ((b.u - a.u) % L + L) % L; if (len < 1e-9) len = L;
     const chord = Math.hypot(b.p[0] - a.p[0], b.p[1] - a.p[1]);
-    if (depth < 8 && len > 3 && chord < 0.55 * len) { const u = a.u + len / 2, m = { u: u % L, p: at(u), corner: false }; split(a, m, depth + 1); split(m, b, depth + 1); return; }
+    if (depth < 8 && len > 3 && chord < (L > 24 && len > 12 ? 0.8 : 0.55) * len) { const u = a.u + len / 2, m = { u: u % L, p: at(u), corner: false }; split(a, m, depth + 1); split(m, b, depth + 1); return; }
     runs.push({ a, b, len });
   };
   marks.sort((x, y) => x.u - y.u);
   for (let i = 0; i < marks.length; i++) split(marks[i], marks[(i + 1) % marks.length], 0);
-  const beziers = [];
-  for (const r of runs) {
-    const P = stretch(at, r.a.u, r.a.u + r.len, r.a.p, r.b.p), p0 = P[0], p3 = P.at(-1);
-    let dev = 0; // straight when the whole stretch stays near its chord
-    const cx = p3[0] - p0[0], cy = p3[1] - p0[1], cl = Math.hypot(cx, cy);
-    for (const q of P) { const d = cl > 1e-9 ? Math.abs((q[0] - p0[0]) * cy - (q[1] - p0[1]) * cx) / cl : Math.hypot(q[0] - p0[0], q[1] - p0[1]); if (d > dev) dev = d; }
-    if (P.length < 4 || (dev <= Math.max(0.6, 0.5 * tol) && cl > 1e-9 && r.a.corner && r.b.corner) || dev <= Math.min(0.25, 0.5 * tol)) { beziers.push([p0, p0, p3, p3]); continue; }
+  const beziers = [], e = Math.max(0.35, 0.5 * tol); // curves keep closer than the tolerance: it smooths away wiggles, not the shape
+  // one stretch as one cubic; when that is not close enough, its two halves (split at a smooth point in the middle, where the
+  // outline's direction is known well), and so on
+  const fitRun = (a, b, len, depth) => {
+    const P = stretch(at, a.u, a.u + len, a.p, b.p), p0 = P[0], p3 = P.at(-1);
+    if (depth === 0) { // straight when the whole stretch stays near its chord
+      let dev = 0;
+      const cx = p3[0] - p0[0], cy = p3[1] - p0[1], cl = Math.hypot(cx, cy);
+      for (const q of P) { const d = cl > 1e-9 ? Math.abs((q[0] - p0[0]) * cy - (q[1] - p0[1]) * cx) / cl : Math.hypot(q[0] - p0[0], q[1] - p0[1]); if (d > dev) dev = d; }
+      if (P.length < 4 || (dev <= Math.max(0.6, 0.5 * tol) && cl > 1e-9 && a.corner && b.corner) || dev <= Math.min(0.25, 0.5 * tol)) { beziers.push([p0, p0, p3, p3]); return; }
+    }
     // tangents: one-sided at corners (second order), the outline's own direction at smooth points
-    const l = Math.min(r.len / 3, Math.max(2, tol)), q = u => at(r.a.u + u);
-    const tL = r.a.corner ? (() => { const a = q(l / 2), b = q(l); return norm(4 * a[0] - b[0] - 3 * p0[0], 4 * a[1] - b[1] - 3 * p0[1]); })() : tangentAt(r.a.u);
-    const tR = r.b.corner ? (() => { const a = q(r.len - l / 2), b = q(r.len - l); return norm(4 * a[0] - b[0] - 3 * p3[0], 4 * a[1] - b[1] - 3 * p3[1]); })() : (t => [-t[0], -t[1]])(tangentAt(r.b.u));
-    const e = Math.max(0.35, 0.5 * tol); // curves keep closer than the tolerance: the tolerance smooths away wiggles, not the shape
-    for (const c of fitCubic(P, tL, tR, e * e)) beziers.push(c);
-  }
+    const l = Math.min(len / 3, Math.max(2, tol)), q = u => at(a.u + u);
+    const tL = a.corner ? (() => { const s1 = q(l / 2), s2 = q(l); return norm(4 * s1[0] - s2[0] - 3 * p0[0], 4 * s1[1] - s2[1] - 3 * p0[1]); })() : dirOf(a);
+    const tR = b.corner ? (() => { const s1 = q(len - l / 2), s2 = q(len - l); return norm(4 * s1[0] - s2[0] - 3 * p3[0], 4 * s1[1] - s2[1] - 3 * p3[1]); })() : (t => [-t[0], -t[1]])(dirOf(b));
+    // the fit sees every point (1 px apart) for close tolerances, every second one from tolerance 2 (finer detail is smoothed
+    // away there anyway): half the work
+    if (depth >= 7 || len < 6) { beziers.push(...fitCubicWithin(P, tL, tR, e)); return; } // short: as many pieces as it takes
+    const n1 = P.length - 1, step = len > 24 && tol >= 2 ? 2 : 1, F = step > 1 ? P.filter((_, i) => i % step === 0 || i === n1) : P;
+    const one = fitOneCubic(F, tL, tR, e);
+    if (one.fits) { beziers.push(one.bez); return; }
+    // split where the single cubic was furthest off (where fit-curve would split), or in the middle
+    let k = Math.min(n1, one.split * step);
+    if (k < 3 || k > n1 - 3) k = n1 >> 1;
+    const du = len * k / n1, m = { u: (a.u + du) % L, p: at(a.u + du), corner: false };
+    fitRun(a, m, du, depth + 1); fitRun(m, b, len - du, depth + 1);
+  };
+  for (const r of runs) fitRun(r.a, r.b, r.len, 0);
   const N = beziers.length, anchors = [];
   for (let i = 0; i < N; i++) { const b = beziers[i]; anchors.push({ x: b[0][0], y: b[0][1], hx: b[1][0] - b[0][0], hy: b[1][1] - b[0][1] }); }
   for (let i = 0; i < N; i++) {
