@@ -5,6 +5,7 @@ import {hwpxChunks, HWPX_MIME} from './hwpx-writer.mjs?v=1cf52969';
 import {toBlob as anyBlob} from '../common/bytes.mjs?v=2922f7f6';
 import {applyRunEdits, baseSpansOf, uniqueNames} from '../common/edits.mjs?v=1b445f45';
 import {capsFor} from '../common/charfmt.mjs?v=a7f94eec';
+import {groupByPara, withPictures, blobOf} from '../common/pictures.mjs';
 
 export const outputExt = 'hwpx';
 export const outputMime = HWPX_MIME;
@@ -76,13 +77,46 @@ export const HWP_MIME = 'application/x-hwp';
 export const extraFormats = [{value: 'hwp', label: 'Save as HWP (new file)'}];
 // The Save As choices: an unlocked distribution document is offered as HWP first (it keeps its protection by default).
 export const formatList = model => model?.dist ? [{value: 'hwp', label: 'Save as HWP (distribution document)'}, {value: outputExt, label: 'Save as HWPX (new file)'}] : [{value: outputExt, label: 'Save as HWPX (new file)'}, ...extraFormats];
+/**
+ * Pictures added by the user: save(model, {pictures}) / saveChunks(model, {pictures}) (see ../common/pictures.mjs), written to the .hwpx.
+ * at = {kind:'flow', para:'<section>:<n>', after, page?, x?, y?}. With page/x/y the picture is a floating hp:pic inside a run of the anchor
+ * paragraph (treatAsChar=0, vertRelTo/horzRelTo=PAPER, offsets = x/y pt * 100 in HWPUNIT, textWrap=IN_FRONT_OF_TEXT; Hancom shows it on the page the
+ * anchor paragraph is on, so `page` itself is not stored). Without them it is an inline picture (treatAsChar=1) in a new paragraph before / after
+ * the anchor paragraph. The image goes to BinData/ and the manifest. The model is left unchanged. Not available for "Save as HWP" (binary).
+ */
+function addPictures(model, pics, undo) {
+  const groups = groupByPara(pics);
+  const home = new Map();
+  const walk = (arr) => { for (const p of arr) { home.set(p.id, [arr, p]); for (const r of p.runs) if (r.tbl) for (const row of r.tbl.rows) for (const c of row) walk(c.paras); } };
+  model.sections.forEach(sec => walk(sec.blocks));
+  let n = 0;
+  const keys = [];
+  undo.add(() => { for (const k of keys) model.bin.delete(k); });
+  const run = (p, float) => {
+    const key = 'user' + n++;
+    model.bin.set(key, {ext: p.ext === 'jpeg' ? 'jpg' : 'png', blob: new Blob([p.bytes], {type: p.mime})});
+    keys.push(key);
+    return {pic: {bin: key, w: Math.round(p.w * 100), h: Math.round(p.h * 100), ...(float ? {float: {x: Math.round(p.at.x * 100), y: Math.round(p.at.y * 100)}} : {})}};
+  };
+  for (const [para, g] of groups) {
+    const h = home.get(para);
+    if (!h) throw new HwpError('id', 'Unknown paragraph ' + para + '.');
+    const mk = (p) => ({t: 'p', ps: 0, cs0: 0, runs: [run(p, false)]});
+    if (g.before.length) undo.insert(h[0], h[1], false, g.before.map(mk));
+    if (g.after.length) undo.insert(h[0], h[1], true, g.after.map(mk));
+    if (g.float.length) {
+      const added = g.float.map(p => run(p, true));
+      h[1].runs.push(...added);
+      undo.add(() => { for (const r of added) { const i = h[1].runs.indexOf(r); if (i >= 0) h[1].runs.splice(i, 1); } });
+    }
+  }
+}
 export async function* saveChunks(model, opts) {
-  if (opts?.format === 'hwp') { yield await (await import('./hwp-write.mjs')).writeHwp(model, opts); return; }
-  yield* hwpxChunks(model, opts);
+  if (opts?.format === 'hwp') {
+    if (opts.pictures?.length) throw new HwpError('format', 'Pictures can be added when saving as HWPX, not as HWP.');
+    yield await (await import('./hwp-write.mjs')).writeHwp(model, opts); return;
+  }
+  yield* withPictures(model, opts?.pictures, addPictures, () => hwpxChunks(model, opts));
 }
-export async function save(model, opts) {
-  const parts = [];
-  for await (const c of saveChunks(model, opts)) parts.push(c);
-  return new Blob(parts, {type: outputMime});
-}
+export const save = (model, opts) => blobOf(saveChunks(model, opts), outputMime);
 export {numberParas};

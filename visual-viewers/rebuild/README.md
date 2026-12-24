@@ -93,3 +93,14 @@ gradient/pattern/picture fills, shadows, connectors become plain lines, freeform
 Tests: `node tests/rebuild-doc-ppt.test.mjs` (fixtures in `tests/fixtures`, authored from hand-written HTML / flat-ODP with LibreOffice; also runs the viewer's own
 `word-region` / `slide-package` readers on the output, plus 250 randomly corrupted files). Memory: edit mode holds source streams + model in RAM
 (measured about 7 MB of process RSS per MB of source file on top of the runtime; 20 MB .doc -> about 0.4 GB peak, 42 MB .ppt -> about 0.4 GB peak, see final report); output is streamed.
+
+## Pictures added by the user (all rebuild formats + the text family)
+`save(model, {pictures})` / `saveChunks(model, {pictures})` on `rtf`, `hwp` (-> hwpx), `doc` (-> docx), `ppt` (-> pptx) write pictures the user dragged in
+(PNG / JPEG bytes as given, never re-encoded). The shared shape (`Picture`, `normalizePictures`) is in `common/pictures.mjs`; the model is not changed by a save.
+Apply text edits first, then pass the pictures. `at = {kind:'flow', para, after, page?, x?, y?}` (`para` = the module's own paragraph id) or `{kind:'page', page, x, y}` (slides).
+- rtf: `{\pict\pngblip|\jpegblip \picw \pich \picwgoal \pichgoal hex}` in its own paragraph before / after `para` (always inline; RTF has no page anchor).
+- hwp -> hwpx: with page/x/y a floating `hp:pic` in a run of the anchor paragraph (treatAsChar=0, PAPER/PAPER, offsets pt*100 HWPUNIT, IN_FRONT_OF_TEXT); otherwise inline in a new paragraph. Not available for binary "Save as HWP".
+- doc -> docx: with page/x/y a floating `wp:anchor` (relativeFrom=page, wrapNone, in front of text) in the anchor paragraph; otherwise inline in a new paragraph.
+- ppt -> pptx: a picture shape on slide `page` at x/y (pt), on top.
+- `text/text-pictures.mjs` `saveTextWithPictures(kind, text, pictures, {name, encoding, bom})` for html / md / txt (-> docx) / tex (-> zip); the `para` ids (`line:<n>`, `line:<n>:<col>`, `byte:<b>`) are documented at its top.
+Tests: `tests/test-rebuild-pictures.mjs`, `tests/test-text-pictures.mjs`.

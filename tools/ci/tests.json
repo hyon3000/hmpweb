@@ -265,6 +265,14 @@
    "kind": "node"
   },
   {
+   "file": "visual-viewers/rebuild/tests/test-rebuild-pictures.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/rebuild/tests/test-text-pictures.mjs",
+   "kind": "node"
+  },
+  {
    "file": "visual-viewers/rebuild/tests/shared-helpers.test.mjs",
    "kind": "node"
   },
