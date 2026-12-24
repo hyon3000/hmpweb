@@ -145,6 +145,14 @@ def layer(key): return js("const e=[...document.querySelectorAll('.hmp-pic')].fi
 def handle(key, h): return js("const e=[...document.querySelectorAll('.hmp-pic')].find(x=>x.dataset.key===arguments[0]);const i=e&&e.querySelector('i[data-h=\"'+arguments[1]+'\"]');if(!i)return null;const r=i.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}", key, h)
 def bar(): return js("const b=document.querySelector('.hmp-pic-bar');if(!b||b.hidden)return null;return [...b.querySelectorAll('button')].filter(x=>!x.hidden).map(x=>({c:x.dataset.cmd,off:x.disabled,t:x.title}))")
 def barclick(cmd): js("document.querySelector('.hmp-pic-bar button[data-cmd=\"'+arguments[0]+'\"]').click()", cmd)
+def furniture_clear(label):   # the bottom-left strip never covers a sheet tab, the zoom box or the horizontal scrollbar: the element at the centre of each is that element
+    time.sleep(.5)
+    r = js("""const s=document.querySelector('.hmp-editbar');const out={strip:!!s&&!!s.getBoundingClientRect().width,bad:[],n:0};
+      const pts=[...document.querySelectorAll('.hsg-tab,.hsg-zoom button')].map(e=>[e,e.getBoundingClientRect()]);
+      const sb=document.querySelector('.hsg-body');if(sb){const q=sb.getBoundingClientRect();pts.push([sb,{left:q.left,right:q.right,top:q.bottom-8,bottom:q.bottom-1,width:q.width,height:7,sbar:1}])}
+      for(const [e,q] of pts){if(!q.width||q.right<0||q.left>innerWidth)continue;out.n++;const x=Math.min(Math.max((q.left+q.right)/2,1),innerWidth-1),y=(q.top+q.bottom)/2,t=document.elementFromPoint(x,y);if(t&&t.closest('.hmp-editbar'))out.bad.push((e.textContent||e.className||'').slice(0,20)+' @'+Math.round(x)+','+Math.round(y))}
+      return out""")
+    check(f'{label}: the edit strip is shown and covers no sheet tab, zoom button or scrollbar ({r["n"]} points)', r['strip'] and r['n'] >= 2 and not r['bad'], str(r))
 def shot(name): p = shots / (name + '.png'); d.save_screenshot(str(p)); print('SHOT', p, flush=True)
 def corner(r): return r['l'] + 6, r['t'] + 6   # near the top-left: cell numbers are right-aligned, and text under the press wins over a picture (docs: core textWins)
 def center(r): return r['l'] + r['w'] / 2, r['t'] + r['h'] / 2
@@ -236,6 +244,7 @@ def run_format(ext):
     L = layer(k); h = handle(k, 'w'); drag(h['x'], h['y'], h['x'] + L['w'] * 0.62, h['y']); time.sleep(.5); e = store().get(k)
     check(f'{ext}: the west crop handle cuts the left side (crop.l = %s)' % (e and e['crop']['l']), e and e['crop']['l'] > 0.55 and e['crop']['r'] == 0, str(e and e['crop']))
     press(Keys.ENTER); check(f'{ext}: Enter ends crop mode', wait(lambda: not cropping(), 5))
+    furniture_clear(f'{ext} 1280')
     shot(f'{ext}-2-cropped-1280')
     # --- drag to another cell: it is anchored there
     T = cellbox(0, 13, 11); L = layer(k); cx, cy = center(L); drag(cx, cy, T['l'] + L['w'] / 2 + 3, T['t'] + L['h'] / 2 + 2); time.sleep(.8); e = store().get(k)
@@ -335,6 +344,7 @@ try:
             if L:   # a resize with a finger-sized drag
                 h = handle(sel(), 'se'); k0 = sel(); drag(h['x'], h['y'], h['x'] + 20, h['y'] + 10); time.sleep(.6); e = store().get(k0)
                 check('phone width: the corner handle resizes', e and e['width'] > e['ref']['width'] + 4, str(e and (e['width'], e['ref']['width'])))
+            furniture_clear('phone 390 (innerWidth %s)' % js('return innerWidth'))
             shot('xlsx-6-phone-390')
 finally:
     quit_(); shutil.rmtree(tmp, ignore_errors=True)
