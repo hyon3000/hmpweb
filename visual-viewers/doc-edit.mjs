@@ -9,7 +9,7 @@ import { readDirectory, readEntry, writePatched } from './doc-edit-zip.mjs?v=1b6
 import { sniffEncoding, encodeSource } from './code/encoding.mjs?v=43770277';
 import { exportText, scanUnrepresentable } from './notepad/text-export.mjs?v=851aea74';
 import { clampLine, lineOffset } from './notepad/notepad-core.mjs?v=9c7c5756';
-import { isPicKey, picturesOf, pictureCount, textKindOf as textKindOfExt } from './doc-picture-keys.mjs?v=a9f103c9';
+import { isPicKey, picturesOf, pictureCount, pictureEditCount, pictureWork, pictureNoteFor, editsOf, hasEdits, textKindOf as textKindOfExt } from './doc-picture-keys.mjs?v=a9f103c9';
 
 export const LIMITS = { part: 24 * 1024 * 1024, total: 64 * 1024 * 1024, lines: 400, singleSection: 2 * 1024 * 1024, sectionBytes: 8 * 1024 * 1024, editedSections: 500, editedChars: 64 * 1024 * 1024 };
 export const ZIP_KINDS = { docx: 'docx', docm: 'docx', dotx: 'docx', dotm: 'docx', pptx: 'pptx', pptm: 'pptx', ppsx: 'pptx', ppsm: 'pptx', potx: 'pptx', potm: 'pptx', odt: 'odf', ott: 'odf', odp: 'odf', otp: 'odf', hwpx: 'hwpx' };
@@ -166,8 +166,8 @@ async function zipEditor(ctx) {
         else if (m.size) { const out = applyEdits(part.xml, part.cfg, m, part.paras); if (out !== part.xml) rep.set(part.name, enc.encode(out)); }
       });
       if (ex.header && ex.header !== extra.header) rep.set('Contents/header.xml', enc.encode(ex.header));
-      const pics = picturesOf(store);  // pictures go into the same parts, after this save's text edits (doc-picture-xml.mjs)
-      if (pics.length) await (await import('./doc-picture.mjs?v=6670fd3a')).zipAddPictures(kind, rep, name => readEntry(pkg.dir, name, LIMITS.part), pics, { parts: pkg.parts.map(p => p.name), names: pkg.dir.entries.map(e => e.name) });
+      const pics = picturesOf(store), edits = editsOf(store);  // pictures go into the same parts, after this save's text edits (doc-picture-xml.mjs)
+      if (pics.length || hasEdits(edits)) await (await import('./doc-picture.mjs?v=6670fd3a')).zipAddPictures(kind, rep, name => readEntry(pkg.dir, name, LIMITS.part), pics, { parts: pkg.parts.map(p => p.name), names: pkg.dir.entries.map(e => e.name), edits });
       await writePatched(pkg.dir, rep, onChunk, signal);
       onProgress?.(100);
     },
@@ -427,6 +427,7 @@ async function textEditor(ctx) {
 // Formats with no text editing today (drawings, flat ODF, ...) or whose text editor cannot open the file: a picture-only editor. It has
 // no text boxes; the pictures (store keys 'pic:<n>', see doc-picture.mjs) are written by the writer of the file type at Save As.
 // ctx.kind: 'odg' | 'docx' | 'pptx' | 'odf' | 'hwpx' (zip packages) | 'flatodf' | 'pdf' | 'dvi'
+const pdfPw = c => { try { for (const f of c?.querySelectorAll('iframe') || []) { const p = f.contentWindow?.__hmpPdfPw; if (p) return p; } } catch {} return ''; }; // the password typed when the PDF was opened (in memory, kept by the reader's window)
 async function pictureOnlyEditor(ctx) {
   const { file, kind, store } = ctx, friendly = m => Object.assign(new Error(m), { friendly: true, hmpFriendly: true });
   const pdf = kind === 'pdf', dvi = kind === 'dvi', tex = kind === 'tex';
@@ -438,15 +439,15 @@ async function pictureOnlyEditor(ctx) {
     hint: 'Drag a picture file onto the page to add it. Save As writes a new file; the original is not changed.',
     outputExt: pdf || dvi ? 'pdf' : tex ? 'zip' : undefined, canTxt: false, pictureOnly: true, note,
     async exportTo(format, onChunk, signal, onProgress) {
-      const pics = picturesOf(store); if (!pics.length) throw friendly('Add a picture first, then save.');
+      const pics = picturesOf(store), edits = editsOf(store); if (!pics.length && !hasEdits(edits)) throw friendly('There is nothing to save yet. Add or change a picture first, then save.');
       const P = await import('./doc-picture.mjs?v=6670fd3a'); onProgress?.(10);
-      if (pdf) { const r = await P.pdfWithPictures(file, pics, {}); await onChunk(r.blob); if (r.note) ctx.toast?.(r.note); }
+      if (pdf) { const r = await P.pdfWithPictures(file, pics, { edits, ...(pdfPw(ctx.container) ? { password: pdfPw(ctx.container) } : {}) }); await onChunk(r.blob); if (r.note) ctx.toast?.(r.note); }
       else if (kind === 'flatodf') {
         if (file.size > LIMITS.part) throw friendly('This document is too large to add pictures to here.');
-        const out = await P.flatOdfAddPictures(await file.text(), pics); await onChunk(new Blob([out], { type: 'application/xml' }));
+        const out = await P.flatOdfAddPictures(await file.text(), pics, { edits }); await onChunk(new Blob([out], { type: 'application/xml' }));
       } else if (tex) { // the LaTeX source goes through the text writer
         if (file.size > P.LIMITS.textBytes) throw friendly('This file is too large to add pictures to here. Pictures can be added to text files under 8 MB.');
-        const text = await file.text(), r = await P.textWithPictures('tex', text, P.remapLines(text, pics), { name: file.name, encoding: 'utf-8' });
+        const text = await file.text(), r = await P.textWithPictures('tex', text, P.remapLines(text, pics), { name: file.name, encoding: 'utf-8', edits });
         await onChunk(r.blob); if (r.note) ctx.toast?.(r.note);
       } else if (dvi) { // pages are drawn by the DVI viewer's own renderer, then written as a PDF with the pictures on top
         if (file.size > P.LIMITS.textBytes * 4) throw friendly('This file is too large to add pictures to here.');
@@ -454,7 +455,7 @@ async function pictureOnlyEditor(ctx) {
         try { const r = await P.dviAsPdf(src, pics); await onChunk(r.blob); if (r.note) ctx.toast?.(r.note); } finally { src.close?.(); }
       } else {
         let dir; try { dir = await readDirectory(file); } catch { throw friendly('This file could not be prepared for saving. You can still read it.'); }
-        const rep = new Map(); await P.zipAddPictures(kind, rep, name => readEntry(dir, name, LIMITS.part), pics, { names: dir.entries.map(e => e.name) });
+        const rep = new Map(); await P.zipAddPictures(kind, rep, name => readEntry(dir, name, LIMITS.part), pics, { names: dir.entries.map(e => e.name), edits });
         await writePatched(dir, rep, onChunk, signal);
       }
       onProgress?.(100);
@@ -464,12 +465,12 @@ async function pictureOnlyEditor(ctx) {
 // Text family (txt, html, md, tex): the whole edited text goes to saveTextWithPictures (rebuild/text/text-pictures.mjs). `inner` writes
 // the file with its text edits as it always did; `limit` keeps this to documents of a sane size.
 async function exportTextWithPictures({ inner, store, file, kind, encoding, signal, onChunk, onProgress, toast }) {
-  const P = await import('./doc-picture.mjs?v=6670fd3a'), pics = picturesOf(store);
+  const P = await import('./doc-picture.mjs?v=6670fd3a'), pics = picturesOf(store), edits = editsOf(store);
   if (file.size > P.LIMITS.textBytes) throw Object.assign(new Error('This file is too large to add pictures to here. Pictures can be added to text files under 8 MB.'), { friendly: true, hmpFriendly: true });
   const parts = []; await inner('same', c => { parts.push(c); }, signal, p => onProgress?.(Math.round(p * 0.6)));
   const decoded = /^utf-?16/i.test(encoding) ? new TextDecoder(encoding).decode(await new Blob(parts).arrayBuffer()) : await new Blob(parts).text();
   signal?.throwIfAborted();
-  const r = await P.textWithPictures(kind, decoded, P.remapLines(decoded, pics), { name: file.name, encoding });
+  const r = await P.textWithPictures(kind, decoded, P.remapLines(decoded, pics), { name: file.name, encoding, edits });
   await onChunk(r.blob); if (r.note) toast?.(r.note); onProgress?.(100);
 }
 
@@ -477,13 +478,13 @@ async function exportTextWithPictures({ inner, store, file, kind, encoding, sign
 function withPictures(api, store, ctx, { textKind, encoding }) {
   for (const name of ['undo', 'redo', 'revert']) { const f = api[name]; api[name] = (...a) => { const r = f.apply(api, a); api.pics?.refresh(); return r; }; }
   const exp = api.exportTo, fmts = api.formats;
-  Object.assign(api, { store, pictureCount: () => pictureCount(store), pics: null, textKind, pictureOnly: false, paraAt: async () => null });
-  api.formats = () => (pictureCount(store) && api.pictureExt ? [{ value: api.pictureExt, label: 'Save as ' + api.pictureExt.toUpperCase() + ' (with pictures)' }] : null) ?? fmts();
+  Object.assign(api, { store, pictureCount: () => pictureCount(store), pictureEditCount: () => pictureEditCount(store), pics: null, textKind, pictureOnly: false, paraAt: async () => null });
+  api.formats = () => (pictureWork(store) && api.pictureExt ? [{ value: api.pictureExt, label: 'Save as ' + api.pictureExt.toUpperCase() + ' (with pictures)' }] : null) ?? fmts();
   api.exportTo = async ({ format, onChunk, signal, onProgress }) => {
-    if (format !== 'txt' && pictureCount(store)) return exportTextWithPictures({ inner: (f, c, sg, pr) => exp.call(api, { format: f, onChunk: c, signal: sg, onProgress: pr }), store, file: ctx.file, kind: textKind, encoding, signal, onChunk, onProgress, toast: ctx.toast });
+    if (format !== 'txt' && pictureWork(store)) return exportTextWithPictures({ inner: (f, c, sg, pr) => exp.call(api, { format: f, onChunk: c, signal: sg, onProgress: pr }), store, file: ctx.file, kind: textKind, encoding, signal, onChunk, onProgress, toast: ctx.toast });
     return exp.call(api, { format, onChunk, signal, onProgress });
   };
-  Object.defineProperty(api, 'rebuildNote', { get() { const n = pictureCount(store); return n ? (api.pictureNote ? api.pictureNote + ' ' : '') + n + (n === 1 ? ' picture will be added where you placed it.' : ' pictures will be added where you placed them.') : ''; } });
+  Object.defineProperty(api, 'rebuildNote', { get() { const n = pictureWork(store); return n ? (api.pictureNote ? api.pictureNote + ' ' : '') + pictureNoteFor(store) : ''; } });
   return api;
 }
 
@@ -566,13 +567,13 @@ export async function startEditing(ctx) {
     undo() { const u = store.undo(); if (u) { if (textSurface || htmlFrame) impl.refresh(u); ov?.refresh(u); api.pics?.refresh(); } }, redo() { const u = store.redo(); if (u) { if (textSurface || htmlFrame) impl.refresh(u); ov?.refresh(u); api.pics?.refresh(); } },
     revert() { store.revertAll(); if (textSurface || htmlFrame) impl.refresh(); ov?.refresh(); api.pics?.refresh(); },
     // Pictures (doc-picture.mjs): the store holds them as 'pic:<n>'; the views ask the editors for the paragraph nearest to a point.
-    store, pictureCount: () => pictureCount(store), pics: null, textKind: textKind || null, pictureOnly: !!impl.pictureOnly,
+    store, pictureCount: () => pictureCount(store), pictureEditCount: () => pictureEditCount(store), pics: null, textKind: textKind || null, pictureOnly: !!impl.pictureOnly,
     paraAt: h => (ov?.paraAt ? ov.paraAt(h) : Promise.resolve(null)),
-    get rebuildNote() { const n = pictureCount(store), base = [impl.note, n && api.pictureNote].filter(Boolean).join(' '); return n ? (base ? base + ' ' : '') + n + (n === 1 ? ' picture will be added where you placed it.' : ' pictures will be added where you placed them.') : base; },
-    formats: () => (textKind && pictureCount(store) && api.pictureExt ? [{ value: api.pictureExt, label: 'Save as ' + api.pictureExt.toUpperCase() + ' (with pictures)' }] : null) ?? impl.formats?.() ?? (impl.outputExt ? [{ value: impl.outputExt, label: 'Save as ' + impl.outputExt.toUpperCase() + ' (new file)' }] : [{ value: '__same__', label: 'Save as ' + upperExt }]).concat(impl.canTxt ? [{ value: 'txt', label: 'Save as TXT (text only)' }] : []),
+    get rebuildNote() { const n = pictureWork(store), base = [impl.note, n && api.pictureNote].filter(Boolean).join(' '); return n ? (base ? base + ' ' : '') + pictureNoteFor(store) : base; },
+    formats: () => (textKind && pictureWork(store) && api.pictureExt ? [{ value: api.pictureExt, label: 'Save as ' + api.pictureExt.toUpperCase() + ' (with pictures)' }] : null) ?? impl.formats?.() ?? (impl.outputExt ? [{ value: impl.outputExt, label: 'Save as ' + impl.outputExt.toUpperCase() + ' (new file)' }] : [{ value: '__same__', label: 'Save as ' + upperExt }]).concat(impl.canTxt ? [{ value: 'txt', label: 'Save as TXT (text only)' }] : []),
     async exportTo({ format, onChunk, signal, onProgress }) {
       api.flush(); const fmtArg = format === 'txt' || format === 'hwp' ? format : 'same';
-      if (textKind && fmtArg === 'same' && pictureCount(store)) return exportTextWithPictures({ inner: (f, c, sg, pr) => impl.exportTo(f, c, sg, pr), store, file: ctx.file, kind: textKind, encoding: impl.nav?.sourceEncoding?.encoding || 'utf-8', signal, onChunk, onProgress, toast: ctx.toast });
+      if (textKind && fmtArg === 'same' && pictureWork(store)) return exportTextWithPictures({ inner: (f, c, sg, pr) => impl.exportTo(f, c, sg, pr), store, file: ctx.file, kind: textKind, encoding: impl.nav?.sourceEncoding?.encoding || 'utf-8', signal, onChunk, onProgress, toast: ctx.toast });
       await impl.exportTo(fmtArg, onChunk, signal, onProgress);
     },
     markSaved: () => { store.markSaved(); if (impl.nav) impl.nav.optsDirty = false; },

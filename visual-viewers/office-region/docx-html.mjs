@@ -175,7 +175,9 @@ export function makeConverter({ styles = [], numbering = [], rels = new Map(), d
   const math = (n, display) => `<math xmlns="http://www.w3.org/1998/Math/MathML"${display ? ' display="block"' : ''}>${mk('mrow', (n.c || []).filter(x => !x.n.endsWith('Pr')).map(x => mml(x)).join(''))}</math>`;
 
   // ---- pictures, shapes
-  const used = new Set(); let ctx = null;
+  const used = new Set(); let ctx = null, inBox = 0; // inBox: inside a text box (its pictures are not editable pictures of the page)
+  // Picture edits (pic-scan/docx.mjs): every picture carries which drawing it is (wp:docPr id), inline or anchor, its crop and stacking number.
+  const tagPic = (out, a) => (inBox || !out ? out : out.replace(/^<(img|span)\b/, `<$1 data-pic="${esc(String(a.id))}" data-pk="${a.kind}"${a.crop ? ` data-pcrop="${a.crop}"` : ''}${a.z != null ? ` data-pz="${a.z}"` : ''}${a.behind ? ' data-pbehind="1"' : ''}`));
   const EMU = EMU_PER_PX, ext = n => { const e = first(n, 'wp:extent'); return e ? { w: +e.a.cx / EMU, h: +e.a.cy / EMU } : null; };
   function find(n, name, depth = 0) { if (!n || depth > 24) return null; if (n.n === name) return n; for (const k of n.c || []) { const f = find(k, name, depth + 1); if (f) return f; } return null; }
   function imgTag(rid, w, h, crop) {
@@ -206,8 +208,12 @@ export function makeConverter({ styles = [], numbering = [], rels = new Map(), d
     const inl = first(d, 'wp:inline') || first(d, 'wp:anchor') || d, e = ext(inl) || { w: 0, h: 0 }, anchored = inl.n === 'wp:anchor';
     let out = '';
     const blip = find(inl, 'a:blip'), tx = find(inl, 'w:txbxContent');
-    if (blip && (blip.a['r:embed'] || blip.a['r:link'])) out = imgTag(blip.a['r:embed'] || blip.a['r:link'], e.w, e.h, crop(inl));
-    else if (tx) out = `<span style="display:inline-block;box-sizing:border-box;${e.w ? `width:${e.w}px;` : ''}vertical-align:top;text-align:left;white-space:normal">${blocks(tx.c, 1)}</span>`;
+    if (blip && (blip.a['r:embed'] || blip.a['r:link'])) {
+      const cr = crop(inl), dp = first(inl, 'wp:docPr'), rh = anchored ? +inl.a?.relativeHeight : null, behind = anchored && (inl.a?.behindDoc === '1' || inl.a?.behindDoc === 'true');
+      out = imgTag(blip.a['r:embed'] || blip.a['r:link'], e.w, e.h, cr);
+      if (dp?.a?.id != null) out = tagPic(out, { id: dp.a.id, kind: anchored ? 'anchor' : 'inline', crop: cr ? [cr.l, cr.t, cr.r, cr.b].map(v => +v.toFixed(5)).join(',') : '', z: Number.isFinite(rh) ? rh : null, behind });
+    }
+    else if (tx) { inBox++; try { out = `<span style="display:inline-block;box-sizing:border-box;${e.w ? `width:${e.w}px;` : ''}vertical-align:top;text-align:left;white-space:normal">${blocks(tx.c, 1)}</span>`; } finally { inBox--; } }
     else if (find(inl, 'c:chart') || /chart/.test(JSON.stringify(inl.a || {}))) out = box(e.w, e.h, 'Chart');
     else if (e.w) out = box(e.w, e.h, '');
     if (anchored && out) {
@@ -222,8 +228,8 @@ export function makeConverter({ styles = [], numbering = [], rels = new Map(), d
     const im = find(n, 'v:imagedata'), tx = find(n, 'w:txbxContent'), shp = find(n, 'v:shape') || find(n, 'v:rect') || n;
     const style = shp.a?.style || '', wm = /width:([\d.]+)(pt|px)/.exec(style), hm = /height:([\d.]+)(pt|px)/.exec(style), k = u => (u === 'pt' ? PX_PER_PT : 1);
     const w = wm ? +wm[1] * k(wm[2]) : 0, h = hm ? +hm[1] * k(hm[2]) : 0;
-    if (im && im.a['r:id']) return imgTag(im.a['r:id'], w, h, null);
-    if (tx) return `<span style="display:inline-block;${w ? `width:${w}px;` : ''}border:1px solid #888;vertical-align:top;text-align:left;white-space:normal">${blocks(tx.c, 1)}</span>`;
+    if (im && im.a['r:id']) return tagPic(imgTag(im.a['r:id'], w, h, null), { id: 'vml:' + (shp.a?.id || im.a['r:id']), kind: 'vml' });
+    if (tx) { inBox++; try { return `<span style="display:inline-block;${w ? `width:${w}px;` : ''}border:1px solid #888;vertical-align:top;text-align:left;white-space:normal">${blocks(tx.c, 1)}</span>`; } finally { inBox--; } }
     return w ? box(w, h, '') : '';
   }
 

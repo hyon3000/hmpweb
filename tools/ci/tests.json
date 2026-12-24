@@ -255,6 +255,14 @@
    "kind": "node"
   },
   {
+   "file": "visual-viewers/paint/fx/pack-lens.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/paint/fx/pack-artistic.test.mjs",
+   "kind": "node"
+  },
+  {
    "file": "visual-viewers/ocr/tests/ocr-pdf-write.test.mjs",
    "kind": "node"
   },
@@ -310,6 +318,14 @@
   },
   {
    "file": "visual-viewers/rebuild/pdf/tests/test-pdf-pictures.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/rebuild/pdf/tests/test-pdf-picture-edit.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/rebuild/pdf/tests/test-pdf-picture-edit-real.mjs",
    "kind": "node"
   },
   {
@@ -554,6 +570,10 @@
    "kind": "node"
   },
   {
+   "file": "visual-viewers/pic-geom.test.mjs",
+   "kind": "node"
+  },
+  {
    "file": "visual-viewers/tex/dvi-view.test.mjs",
    "kind": "node"
   },
@@ -623,6 +643,10 @@
   },
   {
    "file": "test-pdf-save-password.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-pic-edit-pdf.py",
    "kind": "selenium"
   },
   {
@@ -743,9 +767,26 @@
    "kind": "selenium"
   },
   {
+   "file": "visual-viewers/paint/layers/layers.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-paint-layers-browser.py",
+   "kind": "selenium"
+  },
+  {
    "file": "test-paint-io-gimp.py",
    "kind": "selenium",
    "skip": "needs GIMP 2.10 (gimp-console, script-fu) and Pillow; run locally before releases"
+  },
+  {
+   "file": "test-pic-edit-core.py",
+   "kind": "selenium",
+   "skip": "needs LibreOffice (soffice) to draw the saved Word file; not installed on the CI runner"
+  },
+  {
+   "file": "test-pic-edit-core.mjs",
+   "kind": "node"
   }
  ]
 }

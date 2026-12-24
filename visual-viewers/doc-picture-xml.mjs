@@ -21,7 +21,7 @@ const NS = {
   pic: 'http://schemas.openxmlformats.org/drawingml/2006/picture', r: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
   p: 'http://schemas.openxmlformats.org/presentationml/2006/main',
   draw: 'urn:oasis:names:tc:opendocument:xmlns:drawing:1.0', svg: 'urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0', xlink: 'http://www.w3.org/1999/xlink',
-  style: 'urn:oasis:names:tc:opendocument:xmlns:style:1.0', text: 'urn:oasis:names:tc:opendocument:xmlns:text:1.0', office: 'urn:oasis:names:tc:opendocument:xmlns:office:1.0',
+  style: 'urn:oasis:names:tc:opendocument:xmlns:style:1.0', fo: 'urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0', text: 'urn:oasis:names:tc:opendocument:xmlns:text:1.0', office: 'urn:oasis:names:tc:opendocument:xmlns:office:1.0',
   table: 'urn:oasis:names:tc:opendocument:xmlns:table:1.0', manifest: 'urn:oasis:names:tc:opendocument:xmlns:manifest:1.0',
   hp: 'http://www.hancom.co.kr/hwpml/2011/paragraph', hc: 'http://www.hancom.co.kr/hwpml/2011/core',
 };
@@ -100,10 +100,14 @@ export function canPlace(kind, at, info = {}) {
 
 // ---- builders other modules reuse ------------------------------------------------------------------------------------------
 // DrawingML picture. style 'pptx': <p:pic> (slide shape tree); 'graphic': <pic:pic> (inside a:graphicData, Word drawings); 'xdr': <xdr:pic> (Excel drawing anchors).
-export function dmlPicXml({ style = 'graphic', id, name, descr = '', rid, x = 0, y = 0, cx, cy }) {
+// crop = { l, t, r, b }: shares of the picture's full width / height cut away from each side (docs/picture-editing.md). null when not cropped.
+export const cropOf = c => { if (!c) return null; const v = k => Math.max(0, Math.min(0.95, +c[k] || 0)); const o = { l: v('l'), t: v('t'), r: v('r'), b: v('b') }; return o.l || o.t || o.r || o.b ? o : null; };
+export const srcRectXml = c => { const o = cropOf(c); return o ? `<a:srcRect l="${Math.round(o.l * 1e5)}" t="${Math.round(o.t * 1e5)}" r="${Math.round(o.r * 1e5)}" b="${Math.round(o.b * 1e5)}"/>` : ''; };
+export function dmlPicXml({ style = 'graphic', id, name, descr = '', rid, x = 0, y = 0, cx, cy, crop }) {
+  const src = srcRectXml(crop);
   const xfrm = `<a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>`;
-  const blip = `<a:blip xmlns:r="${NS.r}" r:embed="${esc(rid)}"/><a:stretch><a:fillRect/></a:stretch>`;
-  if (style === 'xdr') return `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${id}" name="${esc(name)}" descr="${esc(descr)}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="${esc(rid)}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr>${xfrm}</xdr:spPr></xdr:pic>`;   // inside an Excel drawing anchor (the anchor declares xdr, a and r)
+  const blip = `<a:blip xmlns:r="${NS.r}" r:embed="${esc(rid)}"/>${src}<a:stretch><a:fillRect/></a:stretch>`;
+  if (style === 'xdr') return `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${id}" name="${esc(name)}" descr="${esc(descr)}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="${esc(rid)}"/>${src}<a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr>${xfrm}</xdr:spPr></xdr:pic>`;   // inside an Excel drawing anchor (the anchor declares xdr, a and r)
   if (style === 'pptx') return `<p:pic xmlns:p="${NS.p}" xmlns:a="${NS.a}"><p:nvPicPr><p:cNvPr id="${id}" name="${esc(name)}" descr="${esc(descr)}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill>${blip}</p:blipFill><p:spPr>${xfrm}</p:spPr></p:pic>`;
   return `<pic:pic xmlns:pic="${NS.pic}" xmlns:a="${NS.a}"><pic:nvPicPr><pic:cNvPr id="${id}" name="${esc(name)}" descr="${esc(descr)}"/><pic:cNvPicPr><a:picLocks noChangeAspect="1"/></pic:cNvPicPr></pic:nvPicPr><pic:blipFill>${blip}</pic:blipFill><pic:spPr>${xfrm}</pic:spPr></pic:pic>`;
 }
@@ -120,13 +124,15 @@ export function odfFrameXml({ href, base64, name, styleName, anchor = 'as-char',
   return `<draw:frame${styleName ? ` draw:style-name="${esc(styleName)}"` : ''} draw:name="${esc(name)}"${a}${layer}${pos} svg:width="${ptStr(w)}" svg:height="${ptStr(h)}"${z}>${img}</draw:frame>`;
 }
 // The automatic graphic style a frame needs. 'front' = in front of the text at its page position; 'inline' = a character.
-export function odfGraphicStyleXml(name, mode) {
+// crop: the image's own size in pt (iw, ih) + the shares cut away -> fo:clip="rect(top right bottom left)" in absolute lengths of the image's own size (ODF).
+export const odfClip = (crop, iw, ih) => { const o = cropOf(crop); return o && iw > 0 && ih > 0 ? ` fo:clip="rect(${ptStr(o.t * ih)}, ${ptStr(o.r * iw)}, ${ptStr(o.b * ih)}, ${ptStr(o.l * iw)})"` : ''; };
+export function odfGraphicStyleXml(name, mode, clip = '') {
   const props = mode === 'front'
     ? 'style:wrap="run-through" style:run-through="foreground" style:number-wrapped-paragraphs="no-limit" style:vertical-pos="from-top" style:vertical-rel="page" style:horizontal-pos="from-left" style:horizontal-rel="page" draw:stroke="none" draw:fill="none"'
     : mode === 'inline' ? 'style:wrap="none" style:vertical-pos="top" style:vertical-rel="baseline" style:horizontal-pos="center" style:horizontal-rel="paragraph" draw:stroke="none" draw:fill="none"'
     : mode === 'cell' ? 'style:wrap="run-through" style:run-through="foreground" style:vertical-pos="from-top" style:vertical-rel="paragraph" style:horizontal-pos="from-left" style:horizontal-rel="paragraph" draw:stroke="none" draw:fill="none"'
     : 'draw:stroke="none" draw:fill="none"';
-  return `<style:style style:name="${esc(name)}" style:family="graphic"><style:graphic-properties ${props}/></style:style>`;
+  return `<style:style style:name="${esc(name)}" style:family="graphic"><style:graphic-properties ${props}${clip}/></style:style>`;
 }
 export { hwpPicXml };
 
@@ -134,8 +140,8 @@ export { hwpPicXml };
 function makeCtx(kind, getPart, opts) {
   const out = new Map(), wide = new Map(), cache = new Map(), media = new Map(), names = opts.names ? new Set(opts.names) : null;
   const ctx = {
-    kind, opts, out,
-    async bytes(name) { if (out.has(name)) return out.get(name); const b = await getPart(name); return b || null; },
+    kind, opts, out, added: [],
+    async bytes(name) { if (out.has(name)) return out.get(name); const b = await getPart(name); return b || null; },   // a part removed by a picture edit is null in `out`
     async text(name) {   // current text of a part (after text edits and after our own changes), null when missing
       if (cache.has(name)) return cache.get(name);
       const b = await ctx.bytes(name); if (!b) return null;
@@ -143,7 +149,7 @@ function makeCtx(kind, getPart, opts) {
       const t = (w ? new TextDecoder(w) : dec8).decode(b); cache.set(name, t); return t;
     },
     put(name, xml) { cache.set(name, xml); out.set(name, wide.has(name) ? encodeUtf16(xml, wide.get(name)) : enc8.encode(xml)); },
-    async exists(name) { if (out.has(name)) return true; if (names) return names.has(name); return !!(await getPart(name)); },
+    async exists(name) { if (out.has(name)) return out.get(name) !== null; if (names) return names.has(name); return !!(await getPart(name)); },
     async addMedia(dir, img) {   // the same picture twice in one save: one media part
       if (media.has(img.bytes)) return media.get(img.bytes);
       let k = 1, n; do n = `${dir}hmpimg${k++}.${extOf(img)}`; while (await ctx.exists(n));
@@ -266,10 +272,11 @@ async function addDocx(ctx, pics) {
     const media = await ctx.addMedia('word/media/', pic.image), rid = await ctx.addRel(name, media);
     await ctx.contentType(extOf(pic.image), pic.image.mime);
     const cx = emu(pic.width), cy = emu(pic.height), n = ++id, nm = 'Picture ' + n, floating = Number.isFinite(pic.at.x) && Number.isFinite(pic.at.y);
-    const graphic = `<a:graphic xmlns:a="${NS.a}"><a:graphicData uri="${NS.pic}">${dmlPicXml({ id: n, name: pic.image.name || nm, rid, cx, cy })}</a:graphicData></a:graphic>`;
+    const graphic = `<a:graphic xmlns:a="${NS.a}"><a:graphicData uri="${NS.pic}">${dmlPicXml({ id: n, name: pic.image.name || nm, rid, cx, cy, crop: pic.crop })}</a:graphicData></a:graphic>`;
     const locks = `<wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NS.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr>`;
     const docPr = `<wp:docPr id="${n}" name="${esc(nm)}" descr="${esc(pic.image.name || '')}"/>`;
     const list = ins.get(name) || ins.set(name, []).get(name);
+    ctx.added.push({ key: pic.key, part: name, mark: n });
     if (floating) {
       const d = `<w:r><w:drawing><wp:anchor xmlns:wp="${NS.wp}" distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${251658240 + ++z}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>${emu(pic.at.x)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>${emu(pic.at.y)}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>${docPr}${locks}${graphic}</wp:anchor></w:drawing></w:r>`;
       list.push({ at: para.b - closeLen(para), text: d });
@@ -297,7 +304,8 @@ async function addPptx(ctx, pics) {
     const media = await ctx.addMedia('ppt/media/', pic.image), rid = await ctx.addRel(name, media);
     await ctx.contentType(extOf(pic.image), pic.image.mime);
     const id = nextId.get(name) + 1; nextId.set(name, id);
-    const sp = dmlPicXml({ style: 'pptx', id, name: 'Picture ' + id, descr: pic.image.name || '', rid, x: emu(x), y: emu(y), cx: emu(pic.width), cy: emu(pic.height) });
+    const sp = dmlPicXml({ style: 'pptx', id, name: 'Picture ' + id, descr: pic.image.name || '', rid, x: emu(x), y: emu(y), cx: emu(pic.width), cy: emu(pic.height), crop: pic.crop });
+    ctx.added.push({ key: pic.key, part: name, mark: id });
     (ins.get(name) || ins.set(name, []).get(name)).push(sp);
   }
   for (const [name, list] of ins) {
@@ -331,30 +339,31 @@ function odfPlan(xml, pics, media, o) {
   const pages = o.pages ? drawPages(xml) : null;
   pics.forEach((pic, k) => {
     const m = media[k], style = 'hmpGr' + ++sn, name = 'HmpImage' + ++fn, at = pic.at, target = o.targets?.[k];
-    const base = { ...m, name, styleName: style, w: pic.width, h: pic.height };
+    const base = { ...m, name, styleName: style, w: pic.width, h: pic.height }, clip = odfClip(pic.crop, pic.image.pxWidth * 0.75, pic.image.pxHeight * 0.75);
+    o.added?.push({ key: pic.key, part: o.part || 'content.xml', mark: name });
     if (at.kind === 'page' || target?.slide != null) {   // a shape on a slide / drawing page
       const pg = pages?.[at.kind === 'page' ? at.page : target.slide];
       if (!pg) fail('bad-place', 'That page does not exist.');
       const x = at.kind === 'page' ? at.x : at.x ?? 36, y = at.kind === 'page' ? at.y : at.y ?? 36;
-      styleXml += odfGraphicStyleXml(style, 'draw');
+      styleXml += odfGraphicStyleXml(style, 'draw', clip);
       ins.push({ at: pg.close, text: odfFrameXml({ ...base, anchor: 'draw', x, y, zIndex: z + k }) });
     } else if (at.kind === 'cell') {
-      styleXml += odfGraphicStyleXml(style, 'cell');
+      styleXml += odfGraphicStyleXml(style, 'cell', clip);
       ins.push({ at: target.pos, text: odfFrameXml({ ...base, anchor: 'cell', x: at.dx || 0, y: at.dy || 0, zIndex: z + k }) });
     } else {
       const p = target.para, floating = Number.isFinite(at.x) && Number.isFinite(at.y);
       if (floating) {
-        styleXml += odfGraphicStyleXml(style, 'front');
+        styleXml += odfGraphicStyleXml(style, 'front', clip);
         ins.push({ at: p.b - closeLen(p), text: odfFrameXml({ ...base, anchor: 'page', page: (at.page ?? 0) + 1, x: at.x, y: at.y, zIndex: z + k }) });
       } else {
-        styleXml += odfGraphicStyleXml(style, 'inline');
+        styleXml += odfGraphicStyleXml(style, 'inline', clip);
         ins.push({ at: at.after ? p.b : p.a, text: `<text:p>${odfFrameXml({ ...base, anchor: 'as-char', zIndex: z + k })}</text:p>` });
       }
     }
   });
   let out = applyInserts(xml, ins);
   out = addAutoStyle(out, styleXml);
-  return ensureNs(out, ['office', 'text', 'draw', 'svg', 'xlink', 'style', ...(o.table ? ['table'] : [])]);
+  return ensureNs(out, ['office', 'text', 'draw', 'svg', 'xlink', 'style', ...(styleXml.includes('fo:clip') ? ['fo'] : []), ...(o.table ? ['table'] : [])]);
 }
 async function odfTargets(ctx, xml, pics, cfg, pagesMode, getCtxParas) {
   const cache = new Map(), res = [];
@@ -384,7 +393,7 @@ async function addOdf(ctx, pics) {
     ctx.manifestAdd ||= []; if (!ctx.manifestAdd.some(x => x.n === n)) ctx.manifestAdd.push({ n, mime: pic.image.mime });
   }
   // flow targets must point into the xml we are editing (positions are of ctx.text now; nothing else changed it)
-  ctx.put('content.xml', odfPlan(xml, pics, media, { pages, targets }));
+  ctx.put('content.xml', odfPlan(xml, pics, media, { pages, targets, added: ctx.added }));
   const mn = 'META-INF/manifest.xml', mx = await ctx.text(mn);
   if (mx !== null) {
     const pre = (/<(\w+):manifest\b/.exec(mx)?.[1] ?? 'manifest') + ':', entries = ctx.manifestAdd.map(a => `<${pre}file-entry ${pre}full-path="${a.n}" ${pre}media-type="${a.mime}"/>`).join('');
@@ -393,11 +402,15 @@ async function addOdf(ctx, pics) {
 }
 
 // Flat ODF (fodt / fodp / fods / fodg): everything in one XML text; pictures as base64 binary data.
-export function addPicturesFlatOdf(xmlText, pictures) {
+// Returns the new XML text; a Promise of it when `opts.edits` holds picture edits (pic-edit/odf.mjs applyEditsFlat).
+export function addPicturesFlatOdf(xmlText, pictures, opts = {}) {
   if (typeof xmlText !== 'string' || !xmlText.includes('<office:')) fail('bad-package', 'This does not look like an OpenDocument file.');
   if (!Array.isArray(pictures)) fail('bad-place', 'No pictures were given.');
   pictures.forEach(checkPicture);
-  if (!pictures.length) return xmlText;
+  const edits = hasPicEdits(opts.edits) ? opts.edits : null, added = [];
+  if (!pictures.length && !edits) return xmlText;
+  const finish = out => (edits ? editorOf('odf').then(async m => { if (typeof m.applyEditsFlat !== 'function') throw new PictureError('no-writer', MSG_EDIT_NO_WRITER); try { return await m.applyEditsFlat({ xml: out, edits, added }); } catch (e) { if (e instanceof PictureError || e?.friendly || e?.hmpFriendly || e?.code) throw e; console.debug('flat picture edits failed', e); throw new PictureError('failed', 'The picture changes could not be saved in this document.'); } }) : out);
+  if (!pictures.length) return finish(xmlText);
   const pages = isDrawing(xmlText), media = pictures.map(p => ({ base64: toBase64(p.image.bytes) })), targets = [];
   let flowCache = null;
   for (const pic of pictures) {
@@ -410,7 +423,7 @@ export function addPicturesFlatOdf(xmlText, pictures) {
     if (pages) { const pg = drawPages(xmlText), k = pg.findIndex(p => para.a > p.open && para.a < p.close); if (k < 0) fail('para-missing', 'That text is not on a page.'); targets.push({ slide: k }); }
     else targets.push({ para });
   }
-  return odfPlan(xmlText, pictures, media, { pages, targets, table: pictures.some(p => p.at.kind === 'cell') });
+  return finish(odfPlan(xmlText, pictures, media, { pages, targets, table: pictures.some(p => p.at.kind === 'cell'), added }));
 }
 function toBase64(b) {
   if (typeof Buffer !== 'undefined') return Buffer.from(b.buffer, b.byteOffset, b.length).toString('base64');
@@ -467,7 +480,8 @@ async function addHwpx(ctx, pics) {
     const path = await ctx.addMedia('BinData/', pic.image), bin = 'image' + ++binN;
     added.push({ bin, path, mime: pic.image.mime });
     const w = hwp(pic.width), h = hwp(pic.height), floating = Number.isFinite(pic.at.x) && Number.isFinite(pic.at.y), n = ++id;
-    const xml = hwpPicXml({ id: n, bin, w, h, floating, x: floating ? hwp(pic.at.x) : 0, y: floating ? hwp(pic.at.y) : 0 });
+    ctx.added.push({ key: pic.key, part: name, mark: n });
+    const xml = hwpPicXml({ id: n, bin, w, h, floating, x: floating ? hwp(pic.at.x) : 0, y: floating ? hwp(pic.at.y) : 0, crop: pic.crop });
     const list = ins.get(name) || ins.set(name, []).get(name);
     const cs = /charPrIDRef="(\d+)"/.exec(para.runOpen || '')?.[1] ?? '0';
     if (floating) {
@@ -489,20 +503,43 @@ async function addHwpx(ctx, pics) {
 // ---- entry point ---------------------------------------------------------------------------------------------------------
 // opts (all optional): parts = the editor's own part-name list (exact paragraph numbering), original(name) = part bytes before this save's
 // text edits (so ids of split / merged paragraphs still resolve), names = every part name of the package (skips probing).
+// Picture edits (docs/picture-editing.md section 4): the family writers live in pic-edit/<kind>.mjs, imported when a save has edits.
+const EDITORS = { docx: () => import('./pic-edit/docx.mjs?v=0'), pptx: () => import('./pic-edit/pptx.mjs?v=0'), odf: () => import('./pic-edit/odf.mjs?v=0'), hwpx: () => import('./pic-edit/hwpx.mjs?v=0') };
+export const MSG_EDIT_NO_WRITER = "Changes to existing pictures can't be saved in this file type yet. You can still add new pictures.";
+export const hasPicEdits = e => !!(e && ((e.pictures && e.pictures.length) || (e.zorder && e.zorder.length)));
+async function editorOf(kind) {
+  try { const m = await EDITORS[kind === 'odg' ? 'odf' : kind]?.(); if (m && typeof m.applyEdits === 'function') return m; } catch (e) { console.debug('picture edit writer unavailable', kind, e); }
+  throw new PictureError('no-writer', MSG_EDIT_NO_WRITER);
+}
 export async function addPictures(kind, getPart, pictures, opts = {}) {
   if (!KINDS.includes(kind)) fail('bad-kind', 'This kind of document cannot take pictures here.');
   if (typeof getPart !== 'function' || !Array.isArray(pictures)) fail('bad-place', 'No pictures were given.');
   pictures.forEach(checkPicture);
-  const ctx = makeCtx(kind, getPart, opts);
-  if (!pictures.length) return ctx.out;
+  const ctx = makeCtx(kind, getPart, opts), edits = hasPicEdits(opts.edits) ? opts.edits : null;
+  if (!pictures.length && !edits) return ctx.out;
   try {
-    if (kind === 'docx') await addDocx(ctx, pictures);
-    else if (kind === 'pptx') await addPptx(ctx, pictures);
-    else if (kind === 'hwpx') await addHwpx(ctx, pictures);
-    else await addOdf(ctx, pictures);
+    if (pictures.length) {
+      if (kind === 'docx') await addDocx(ctx, pictures);
+      else if (kind === 'pptx') await addPptx(ctx, pictures);
+      else if (kind === 'hwpx') await addHwpx(ctx, pictures);
+      else await addOdf(ctx, pictures);
+    }
   } catch (e) {
-    if (e instanceof PictureError) throw e;
+    if (e instanceof PictureError || e?.friendly || e?.hmpFriendly || e?.code) throw e;
     throw new PictureError('failed', 'The picture could not be added to this document.');
+  }
+  if (edits) {
+    const m = await editorOf(kind);
+    try {
+      await m.applyEdits({
+        kind, getPart: name => ctx.bytes(name), edits, added: ctx.added, parts: opts.parts, names: [...new Set([...(opts.names || []), ...[...ctx.out].filter(([, v]) => v).map(([k]) => k)])],
+        setPart: (name, v) => { if (v === null) { ctx.out.set(name, null); return; } if (typeof v === 'string') ctx.put(name, v); else { ctx.out.set(name, v); } },
+        removePart: name => { ctx.out.set(name, null); },
+      });
+    } catch (e) {
+      if (e instanceof PictureError || e?.friendly || e?.hmpFriendly || e?.code) throw e;
+      console.debug('picture edits failed', e); throw new PictureError('failed', 'The picture changes could not be saved in this document.');
+    }
   }
   return ctx.out;
 }

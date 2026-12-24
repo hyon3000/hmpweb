@@ -3,17 +3,9 @@
 // doc-picture.mjs's attachPictures its adapter (locate / boxRect) built on the grid's own hit test (root.hmpSheet.hit / .box).
 // Save As: root.hmpSheet.picturePlan() says which file type the sheet becomes when it holds pictures (and what to tell the user first),
 // root.hmpSheet.exportTo({pictures}) writes it (sheet-pictures.mjs: xlsx / ods / fods in place, .xls .csv .tsv as .xlsx).
-import * as KEYS from './doc-picture-keys.mjs?v=a9f103c9';
+import { picturesOf, pictureCount, pictureEditCount, pictureWork, pictureNoteFor, editsOf, hasEdits } from './doc-picture-keys.mjs?v=a9f103c9';
 import { picId } from './sheet-pic-xlsx.mjs?v=0';
 import { odsId } from './sheet-pic-ods.mjs?v=0';
-const { picturesOf, pictureCount } = KEYS;
-// The edits of the pictures the file holds + stacking: editsOf(store) of the core once it is merged, otherwise read from the store keys.
-const editsOf = store => KEYS.editsOf ? KEYS.editsOf(store) : {
-  pictures: [...store.edits].filter(([k, v]) => typeof k === 'string' && k.startsWith('img:') && v).map(([, v]) => v),
-  zorder: store.edits.get('zorder') || [],
-};
-// New pictures with the store key each one has (the stacking ops name them 'pic:<n>').
-const keyedPictures = store => [...store.edits].filter(([k, v]) => typeof k === 'string' && k.startsWith('pic:') && v).sort((a, b) => +a[0].slice(4) - +b[0].slice(4)).map(([k, v]) => ({ ...v, key: k }));
 
 export const SHEET_EXT = /^(xlsx|xlsm|xltx|xltm|xls|xlt|ods|ots|fods|csv|tsv)$/i;
 const friendly = m => Object.assign(new Error(m), { friendly: true, hmpFriendly: true });
@@ -26,19 +18,18 @@ export async function startSheetPictures(ctx, store) {
   const out = (plan && plan.ext) || 'xlsx';
   const api = {
     mode: 'sheet', ext: ctx.ext, store, pics: null, textKind: null, pictureOnly: false, overlay: false, nav: null,
-    pictureExt: out, pictureCount: () => pictureCount(store),
+    pictureExt: out, pictureCount: () => pictureCount(store), pictureEditCount: () => pictureEditCount(store),
     count: () => store.size, canUndo: () => store.canUndo(), canRedo: () => store.canRedo(),
     dirty: () => store.dirty() && store.size > 0,
     flush() { store.flush(); },
     undo() { if (store.undo()) api.pics?.refresh(); }, redo() { if (store.redo()) api.pics?.refresh(); },
     revert() { store.revertAll(); api.pics?.refresh(); },
     paraAt: async () => null, locate() {}, begin() {}, splice: () => Promise.resolve(false),
-    get rebuildNote() { const n = pictureCount(store); return n ? [plan?.note, n + (n === 1 ? ' picture will be added where you placed it.' : ' pictures will be added where you placed them.')].filter(Boolean).join(' ') : ''; },
+    get rebuildNote() { const n = pictureWork(store); return n ? [plan?.note, pictureNoteFor(store)].filter(Boolean).join(' ') : ''; },
     formats: () => [{ value: out, label: 'Save as ' + out.toUpperCase() + ' (with pictures)' }],
     async exportTo({ onChunk, onProgress }) {
       const g = grid(); if (!g) throw friendly('The open file changed. Reopen Save As for the current file.');
-      store.flush(); const pictures = keyedPictures(store), edits = editsOf(store);
-      if (!pictures.length && !edits.pictures.length && !edits.zorder.length) throw friendly('Add a picture first, then save.');
+      store.flush(); const pictures = picturesOf(store), edits = editsOf(store); if (!pictures.length && !hasEdits(edits)) throw friendly('There is nothing to save yet. Add or change a picture first, then save.');
       let r;
       try { r = await g.exportTo({ pictures, edits, onChunk: async u => { await onChunk(u); }, onProgress }); }
       catch (e) { console.debug('sheet save with pictures', e); if (e?.name === 'AbortError') throw e; throw friendly(e?.friendly || e?.hmpFriendly ? e.message : 'The pictures could not be saved into this sheet. Try saving without them, or as another file type.'); }
