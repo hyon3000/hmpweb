@@ -163,7 +163,7 @@ def overtext():
     click(x, y); time.sleep(1.5)
     sl = js("const c=hmpVisualSessionNow().pics;return c?c.selected:null"); box = js("const a=document.activeElement;return !!(a&&a.classList.contains('hmp-ov'))||document.querySelectorAll('.hmp-ov').length>arguments[0]", n0)
     check('overText: a click on the text under the picture selects the picture', bool(sl) and str(sl).startswith('img:'), f'selected={sl}')
-    print('INFO overText: a text box also opened under the selected picture:', box, '(core: doc-overlay does not look at the picture hit)', flush=True)
+    check('overText: no text box or caret opens under the selected picture for that same click', not box, f'box={box}')
     shot('odfui-overtext-1-picture-selected-1280')
     click(g['sl'] + 6, g['sy']); time.sleep(1.5)
     check('overText: a click on the same text OUTSIDE the picture still opens the text box', js("const a=document.activeElement;return !!(a&&a.classList.contains('hmp-ov'))||document.querySelectorAll('.hmp-ov').length>arguments[0]", n0))
