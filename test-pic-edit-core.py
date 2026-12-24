@@ -378,6 +378,21 @@ try:
         cr = js("const a=document.activeElement;if(!a||a===document.body)return null;const r=a.getBoundingClientRect();return {t:r.top,b:r.bottom,tag:a.tagName}")
         check('deck: text editing started and the format bar shows', bool(fb) and bool(cr), str((fb, cr)))
         check('deck: the edited text is not covered by the format bar', not (fb and cr and cr['t'] < fb['b'] and cr['b'] > fb['t']), str((fb, cr))); shot('16-deck-text-390')
+    # ---- a slide whose picture really overlaps a text box (drawn in front of the title): the press selects the picture and opens no text box; a press on the same title outside the picture opens it ----
+    DECK2 = tmp / 'deck2.pptx'; make_deck(DECK2)
+    z2 = zipfile.ZipFile(DECK2); f2 = {n: z2.read(n) for n in z2.namelist()}; z2.close()
+    f2['ppt/slides/slide1.xml'] = f2['ppt/slides/slide1.xml'].replace(b'<a:off x="7200000" y="3200000"/><a:ext cx="3600000" cy="2400000"/>', b'<a:off x="400000" y="350000"/><a:ext cx="2600000" cy="1000000"/>')   # over the left of the title box (x 500000..8500000, y 500000..1300000)
+    F.zipw(DECK2, f2)
+    launch(1280, 900); d.find_element(By.ID, 'midi').send_keys(str(DECK2))
+    check('deck over text: opens and shows a slide', wait(lambda: js("return !!document.querySelector('#hmp-visual-stage [data-hmp-pptx-pages]')"), 60, .5)); time.sleep(3)
+    sp = js("const r=document.querySelector('#hmp-visual-stage [data-hmp-pptx-pages]').getBoundingClientRect();return {l:r.left,t:r.top,w:r.width,h:r.height}")
+    kx = sp['w'] / 12192000; px_ = lambda ex, ey: (sp['l'] + ex * kx, sp['t'] + ey * kx)
+    click(*px_(1200000, 900000))   # on the title text, under the picture; the first press loads the picture tools
+    check('deck over text: a press on the title where the picture covers it selects the picture', wait(lambda: str(sel()).startswith('img:'), 60), str(sel()))
+    check('deck over text: and no text box or caret opens for that press', no_box())
+    press(Keys.ESCAPE); click(sp['l'] + 5, sp['t'] + sp['h'] - 5); time.sleep(.6)
+    click(*px_(5000000, 900000)); time.sleep(2.5)   # the same title, right of the picture
+    check('deck over text: a press on the same title outside the picture opens the text box and selects no picture', sel() is None and not no_box(), str(sel()))
     # ---- a floating picture drawn in front of text: a press on a letter under it selects the picture ----
     OVER = tmp / 'over.docx'; make_doc(OVER, (150, 80)); launch(1280, 900)
     check('over text: document opens', open_file(OVER)); time.sleep(2)
