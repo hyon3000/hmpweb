@@ -279,11 +279,12 @@ try:
     FB = "const b=document.querySelector('.hmp-fmtbar');if(!b||b.hidden)return null;const r=b.getBoundingClientRect();return {h:r.height,top:b.style.top,bottom:b.style.bottom,w:r.width}"
     fb = js(FB); check('phone: format bar shows and is one or two rows, never the whole page', bool(fb) and fb['h'] < 130 and fb['bottom'] in ('', 'auto'), str(fb))
     press('Z'); time.sleep(.5); check('phone: typing still works', js("return document.querySelector('#hmp-visual-stage .hmp-dxp').textContent.includes('Z')"))
-    COVER = """const out=[];for(const root of document.querySelectorAll('.hmp-fmtbar,.hmp-chip')){if(root.hidden||getComputedStyle(root).display==='none')continue;
-      for(const c of root.querySelectorAll('button,select,input')){if(c.hidden||c.closest('[hidden]'))continue;const r=c.getBoundingClientRect();if(!r.width||!r.height)continue;
+    COVER = """const out=[];for(const root of document.querySelectorAll('.hmp-fmtbar,.hmp-chip,.hde-chip')){if(root.hidden||getComputedStyle(root).display==='none')continue;
+      for(const c of (root.matches('button')?[root]:root.querySelectorAll('button,select,input'))){if(c.hidden||c.closest('[hidden]'))continue;const r=c.getBoundingClientRect();if(!r.width||!r.height)continue;
         const x=r.left+r.width/2,y=r.top+r.height/2,e=document.elementFromPoint(x,y);if(x<0||y<0||x>innerWidth||y>innerHeight||!(e===c||c.contains(e)))out.push((c.getAttribute('aria-label')||c.title||c.className||c.tagName)+'@'+Math.round(x)+','+Math.round(y)+' -> '+(e&&(e.className||e.tagName)))}}return out"""
     def covered(name):
-        bad = js(COVER); check('phone: every format-bar control and chip button is fully visible (' + name + ')', not bad, str(bad)); n = js("return document.querySelectorAll('.hmp-fmtbar button,.hmp-chip button').length"); check('phone: controls were found (' + name + ')', n >= 8, str(n))
+        bad = js(COVER); check('phone: every format-bar control and chip button is fully visible (' + name + ')', not bad, str(bad)); n = js("return document.querySelectorAll('.hmp-fmtbar button,.hmp-chip button,.hde-chip').length"); check('phone: controls were found (' + name + ')', n >= 9, str(n))
+        ov = js("const a=document.querySelector('.hde-chip'),b=document.querySelector('.hmp-chip');if(!a||a.hidden||!b)return false;const x=a.getBoundingClientRect(),y=b.getBoundingClientRect();return !(x.right<=y.left||x.left>=y.right||x.bottom<=y.top||x.top>=y.bottom)"); check('phone: the Save as pill and the edit chip do not overlap (' + name + ')', not ov)
     covered('text near the top'); shot('09a-phone-text-clicked-390')
     ch = js("const c=document.querySelector('.hmp-chip');const r=c.getBoundingClientRect();return {h:r.height,w:r.width}")
     check('phone: the edit chip is compact (one row of icon buttons)', ch and ch['h'] < 60 and ch['w'] < 390, str(ch))
@@ -314,6 +315,15 @@ try:
     check('phone: picture toolbar buttons are all reachable', not js("const b=document.querySelector('.hmp-pic-bar');return [...b.querySelectorAll('button')].filter(x=>!x.hidden).filter(c=>{const r=c.getBoundingClientRect(),e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !(e===c||c.contains(e))}).map(c=>c.dataset.cmd)"))
     shot('11b-phone-picture-bottom-390')
 
+    # ---- 360 css px: the Save as pill stacks above the chip when the row does not fit ----
+    launch(450, 844, dpp=round(450 / 360, 4))
+    check('phone 360: css viewport is 360 px wide', abs(js("return window.innerWidth") - 360) <= 1, str(js("return window.innerWidth")))
+    check('phone 360: document opens', open_file(DOC)); time.sleep(1.5)
+    tx = js("const p=document.querySelector('#hmp-visual-stage .hmp-dxp p');const r=p.getBoundingClientRect();return {x:r.left+20,y:r.top+r.height/2}"); click(tx['x'], tx['y']); time.sleep(.8); press('Z'); time.sleep(.8)
+    covered('360 px, text near the top'); shot('12-phone-360-text-390'.replace('390', '360'))
+    js("document.querySelector('#hmp-visual-stage .hmp-dxp [data-pic=\"3\"]').scrollIntoView({block:'end'})"); time.sleep(.8)
+    B3 = doc_pic(3); click(B3['l'] + 20, B3['t'] + B3['h'] / 2); wait(lambda: sel() == 'img:3', 10); time.sleep(.6)
+    covered('360 px, picture selected'); shot('13-phone-360-picture-360')
 finally:
     quit_()
     if not fails: shutil.rmtree(tmp, ignore_errors=True)
