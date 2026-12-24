@@ -12,36 +12,7 @@ for(const t of ['change','drop','click'])addEventListener(t,refuse,true);
 setTimeout(()=>{if(gate){gate=false;cancelled=true}},15000);
 navigator.serviceWorker.register('hmp-coi-sw.js',{scope:location.pathname.replace(/[^/]*$/,'')}).then(()=>navigator.serviceWorker.ready).then(()=>{
 let tried=false;try{tried=sessionStorage.getItem(k)==='1';sessionStorage.setItem(k,'1')}catch{tried=true}
-if(!tried&&!cancelled)location.reload();}).catch(e=>{gate=false;console.warn('HMP isolation service worker unavailable:',e)});})();</script><link rel="manifest" href="manifest.webmanifest"><link rel="icon" type="image/png" href="assets/icons/hmp-64.png"><script src="hmp-pwa.js" defer></script><title>HMP Web v245 — huge media player</title><style>#play-menu[hidden]{display:none!important}#cad-graphic-controls[hidden]{display:none!important}*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden}body{display:flex;flex-direction:column;background:#f0f0f0;color:#111;font:12px 'Segoe UI',Tahoma,Arial,sans-serif}button,input,select{font:inherit;color:inherit}button{border:1px solid #999;background:linear-gradient(#fdfdfd,#e5e5e5);border-radius:2px;padding:3px 9px;min-height:24px;cursor:pointer;white-space:nowrap}button:hover:not(:disabled){background:#e5f1fb;border-color:#0078d7}button:active:not(:disabled){background:#cce4f7}button:disabled{color:#888;cursor:default}button:focus-visible,summary:focus-visible,a:focus-visible{outline:2px solid #0078d7;outline-offset:1px}label.file-command:focus-visible{outline:2px solid #0078d7;outline-offset:1px}input[type=number]{width:76px}input[type=number],select{height:24px;border:1px solid #999;background:#fff;padding:2px 4px}input[type=checkbox]{vertical-align:middle;margin:0 3px 0 0}input[type=color]{width:42px;height:24px;padding:2px;border:1px solid #999;background:#eee;vertical-align:middle}.titlebar{height:30px;flex:none;display:flex;align-items:center;gap:7px;background:#fff;padding:0 8px;border-bottom:1px solid #d0d0d0;font-size:12px}.titlebar button{margin-left:auto;border:0;background:transparent;font-size:17px}.appicon{color:#174a91;font-weight:bold;font-size:17px}.menubar{display:flex;position:relative;z-index:5;flex:none;height:25px;align-items:stretch;background:#f5f5f5;border-bottom:1px solid #aaa;padding-left:3px}.menu{position:relative}.menu summary{list-style:none;padding:5px 10px;cursor:default;line-height:14px}.menu summary::-webkit-details-marker{display:none}.menu[open] summary,.menu summary:hover{background:#cce4f7}.popup{position:absolute;left:0;top:100%;min-width:215px;padding:3px;background:#f5f5f5;border:1px solid #999;box-shadow:2px 3px 6px #0005;display:grid;gap:0;z-index:10}.popup button,.popup a{display:flex;justify-content:space-between;text-align:left;text-decoration:none;color:inherit;min-height:23px;border:0;background:none;padding:4px 10px 4px 20px;border-radius:0;gap:12px}.popup button:hover,.popup a:hover{background:#cce4f7}.popup hr{border:0;border-top:1px solid #ccc;margin:3px 2px 3px 18px}.menu .tools-group>summary{display:block;background:none;padding:4px 10px 4px 20px;min-height:23px;line-height:15px}.menu .tools-group>summary:hover{background:#cce4f7}.menu .tools-group .tools-items{display:grid}.menu .tools-group .tools-items>button,.menu .tools-group .tools-items>label.file-command{padding-left:34px}.menu .tools-group .tools-group>summary{padding-left:34px}.menu .tools-group .tools-group .tools-items>button,.menu .tools-group .tools-group .tools-items>label.file-command{padding-left:48px}.tool-stub{color:#555;margin:8px 0}.tool-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.popup label{padding:3px 6px;display:flex;gap:5px;align-items:center}.popup select{max-width:155px}.popup kbd{font:inherit;color:#555}main{position:relative;flex:1;min-height:0;background:#000 center/cover}canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}#stage{--t1:#e4e6ea;--t2:#d9c09b;--t3:#7f8590;--t4:#767c87;--rule:rgba(255,255,255,.18);--sh:0 1px 3px rgba(0,0,0,.85),0 0 10px rgba(0,0,0,.45)}#stage:has(#sheet:not([hidden])){--t1:#272b33;--t2:#85571a;--t3:#656b76;--t4:#6e747f;--rule:rgba(0,0,0,.2);--sh:0 0 3px #fff,0 0 9px #fff}#info,#error,#lyrics{position:absolute;pointer-events:none}#lyrics{color:white;text-shadow:0 1px 2px black;bottom:12px;left:0;max-width:96%;white-space:pre-wrap}#info,#error{font-family:'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;line-height:18px;background:none;text-shadow:var(--sh)}#info{top:7px;left:8px;font-size:13px;letter-spacing:.025em;color:var(--t1)}#error{top:27px;left:8px;font-size:12px;letter-spacing:.03em;color:var(--t2)}#stage.idle{display:flex;flex-direction:column;align-items:center;justify-content:center;justify-content:safe center;padding:0 32px 5vh;text-align:center}#stage.idle:has(#scene:not([hidden])){padding-bottom:calc((100vh - 120px)*.36)}#stage.idle #info,#stage.idle #error,#stage.idle #start-note{position:relative;top:auto;left:auto;z-index:3;margin:0;max-width:640px}#stage.idle #info{order:1;font-weight:300;font-size:clamp(20px,2.7vw,30px);line-height:1.3;letter-spacing:.045em}#stage.idle #error{order:2;margin-top:10px;font-size:12.5px;line-height:1.5;letter-spacing:.1em}#stage.idle #error:empty{display:none}#stage.idle #start-note{order:3;margin-top:30px}#lyrics.sheet-info:empty{background:none;padding:0}#start-note{max-width:600px;font:13px/1.9 'Segoe UI',system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif;letter-spacing:.02em;color:var(--t3);text-shadow:var(--sh);pointer-events:none}#start-note::before{content:'';display:block;width:44px;height:1px;margin:0 auto 22px;background:var(--rule)}#start-note>span{display:block;margin-top:12px;font-size:11.5px!important;line-height:1.7;color:var(--t4)}footer{flex:none;background:#f0f0f0;border-top:1px solid #aaa}.transport,.statusbar{display:flex;align-items:center;gap:4px;padding:4px 5px;flex-wrap:wrap}.transport button{min-width:37px}#seek{flex:1;min-width:90px;margin:0 5px;accent-color:#666}#clock{font-variant-numeric:tabular-nums;white-space:nowrap}.statusbar{border-top:1px solid #ccc;padding:3px 5px}.statusbar span{flex:1;min-width:80px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#load-progress{flex:1 1 0;width:auto;min-width:120px}dialog progress{display:block;box-sizing:border-box;width:100%;min-width:0;max-width:100%;margin:6px 0}#recording-dialog{min-width:min(420px,calc(100vw - 16px))}.statusbar button{min-height:22px;padding:2px 8px}dialog{border:1px solid #777;background:#f0f0f0;color:#111;padding:0;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);width:max-content;box-shadow:0 5px 20px #0005;overflow:auto}dialog::backdrop{background:#0003}.caption{background:#fff;display:flex;align-items:center;justify-content:space-between;padding:4px 8px;border-bottom:1px solid #ccc;font-size:12px}.caption button{background:transparent;border:0;font-size:17px;padding:0 5px}.dialogbody{padding:10px 12px;overflow:auto}.settingrow{display:flex;align-items:center;gap:6px;margin:4px 0;flex-wrap:wrap}.settingrow>span:first-child,.settingrow>label:first-child:not(:only-child){min-width:110px}.inset{display:block;border:1px solid #aaa;border-top-color:#777;background:#fff;padding:4px;min-width:130px;flex:1;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.dialogbottom{display:flex;align-items:center;gap:8px;margin-top:9px;flex-wrap:wrap}.dialogbottom button:last-child{margin-left:auto;min-width:78px}.camera-grid{display:grid;grid-template-columns:repeat(6,minmax(46px,1fr));gap:5px}.camera-grid label{display:flex;flex-direction:column;text-align:center;gap:2px}.camera-grid input{width:100%}.mixer-grid{display:grid;grid-template-columns:repeat(2,minmax(170px,1fr));gap:5px 16px}.mixer-grid label,.playglobal label{display:flex;align-items:center;justify-content:space-between;gap:5px}.playglobal{display:grid;grid-template-columns:1fr 1fr;gap:5px 16px;margin-top:10px}fieldset{border:1px solid #aaa;margin:7px 0;padding:5px 8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}legend{padding:0 4px}#settings{width:540px}#graphic{width:420px}#playsettings{width:690px}#guide{width:480px}@media(max-width:540px){.camera-grid{grid-template-columns:repeat(3,1fr)}.mixer-grid,.playglobal{grid-template-columns:1fr}.transport button{padding:3px 6px}.popup{min-width:180px}.menu:last-child .popup{left:auto;right:0}}
-
-/* Explicit visibility and native file activation, independent of module startup. */
-.menu:not([open])>.popup{display:none}.menubar{z-index:100}.popup{z-index:101}.native-file{position:fixed;width:1px;height:1px;opacity:0;clip-path:inset(50%);pointer-events:none;overflow:hidden}.popup label.file-command{display:flex;justify-content:space-between;padding:4px 10px 4px 20px;min-height:23px;cursor:pointer}.file-command:hover{background:#cce4f7}.transport-open{display:inline-flex;align-items:center;justify-content:center;min-height:24px;border:1px solid #999;border-radius:2px;padding:3px 9px;background:linear-gradient(#fdfdfd,#e5e5e5);cursor:pointer}.transport-open:hover{background:#e5f1fb;border-color:#0078d7}
-
-canvas[hidden]{display:none!important}#lyrics{z-index:2;line-height:1.4;font-variant-numeric:tabular-nums}#bg-command[hidden]{display:none!important}#stage:not([data-bgok]){background-image:none!important}#subtitle{position:absolute;z-index:2;color:white;text-shadow:0 1px 2px black;top:85%;left:2%;max-width:96%;white-space:pre-wrap}#subtitle[hidden]{display:none}#lyrics,#subtitle{pointer-events:auto;cursor:move;touch-action:none;user-select:none;-webkit-user-select:none}#lyrics:empty,#subtitle:empty,#lyrics[hidden],#subtitle[hidden]{pointer-events:none}#graphic .subpos{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.subpos[hidden],label[hidden]{display:none!important}#graphic .subpos input{width:64px}#spectrum{background:#000;top:46px;height:calc(100% - 46px)}#stage:has(#spectrum:not([hidden])){background-image:none!important}#stage:has(#spectrum:not([hidden])) #info,#stage:has(#spectrum:not([hidden])) #error{max-width:calc(100% - 20px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#stage:has(#spectrum:not([hidden])) #info{max-width:var(--cvr-info,calc(100% - 20px))}#stage:has(#spectrum:not([hidden])) #error{max-width:var(--cvr-err,calc(100% - 20px))}
-
-#video{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#000}#video[hidden]{display:none!important}#hmp-visual-stage{position:absolute;inset:0;overflow:hidden;background:#151515;color:#fff}#hmp-visual-stage[hidden],#clock[hidden]{display:none!important}#hmp-visual-stage>div{width:100%;height:100%}#stage:has(#hmp-visual-stage:not([hidden])) #info{display:none}
-#stage:has(#hmp-visual-stage:not([hidden])) #error{display:none}#playlist{width:460px;position:fixed;inset:42px 12px auto auto;margin:0;z-index:110}#playlistitems{list-style:none;padding:0;margin:6px 0;max-height:45vh;min-height:100px;overflow:auto;border:1px solid #999;background:white}#playlistitems li{padding:7px 8px;cursor:default;border-bottom:1px solid #eee;overflow-wrap:anywhere}#playlistitems li.selected{background:#cce4f7}#playlistitems li.current{font-weight:bold}#playlistitems li.drop{outline:2px solid #0078d7;outline-offset:-2px}
-
-dialog>.caption,#hmp-note{cursor:move;touch-action:none;user-select:none;-webkit-user-select:none}dialog>.caption button{cursor:pointer}#playlistitems li{display:flex;align-items:center;gap:8px}#playlistitems li>span{flex:1;min-width:0}.playlist-remove{flex:none;min-width:24px;padding:0 5px;font-size:16px;line-height:20px}.playlist-remove:hover{background:#f6d4d4;color:#8b0000}
-
-#settings[data-mode="audio"]{width:340px}#settings [hidden]{display:none!important}
-.playlist-subtitle{display:block;font-weight:normal;color:#555;font-size:11px;margin-top:3px}.playlist-modes{justify-content:flex-start;gap:14px}.playlist-modes label:first-child{min-width:0}
-#sheet{position:absolute;inset:0;background:#fff;color:#111;display:flex;flex-direction:column;overflow:hidden;padding:12px 12px 65px}#sheet[hidden]{display:none}#sheet-score{flex:1;min-height:0;min-width:0;overflow:auto;padding-top:30px}#sheet-score{scrollbar-gutter:stable}#sheet-score>.score-zoom-row{min-width:0}#sheet-lyrics{flex:none;max-height:30%;overflow:auto;background:transparent;border:0;box-shadow:none;color:#e00000;white-space:pre-wrap;overflow-wrap:anywhere;text-align:center;font-size:16px;padding:4px 0}#sheet-lyrics[hidden],#sheet-lyrics:empty{display:none!important}#mev-warning{position:absolute;bottom:5px;left:8px;right:8px;background:#fff3cd;color:#6a4800;padding:6px;z-index:2;pointer-events:none}#mev-warning[hidden]{display:none}
-
-/* Same user-selected playback HUD position in both MIDI graphic modes. */
-#lyrics.sheet-info{background:rgba(0,0,0,.78);padding:3px 6px;border-radius:2px;z-index:3}#stage:has(#sheet:not([hidden])) #info{z-index:2}
-
-/* Camera and falling-note controls apply only to 3D Fall. */
-#fall-controls[hidden]{display:none!important}
-
-#playsettings [hidden]{display:none!important}#playsettings[data-mode="media"]{width:340px}#playsettings[data-mode="media"] .playglobal{grid-template-columns:1fr;margin-top:0}#playsettings[data-mode="media"] .playglobal label{min-height:28px}
-
-#media-eq-row{display:block;grid-column:1/-1;width:100%;margin:5px 0;padding:5px;min-width:0}#media-eq{display:block;width:100%;height:188px;touch-action:none;user-select:none;cursor:crosshair}#media-eq [data-eq-point]{cursor:move}#media-eq-reset{display:block;margin-left:auto}
-
-.hmp-nomedia{display:none!important}#video-color-controls[hidden],#midi-graphic-mode[hidden],#media-compressor-settings[hidden],#media-compressor-row[hidden]{display:none!important}#video-color-controls fieldset label{display:grid;grid-template-columns:8.5em minmax(70px,1fr) 5.5em auto;align-items:center;gap:8px;margin:4px 0}#video-color-controls output{display:none}#metadata-cover{max-width:180px;max-height:180px;object-fit:contain}#metadata-fields{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;overflow-wrap:anywhere}#metadata-fields dd{margin:0}#bookmark-list li{margin:5px 0;display:flex;gap:8px;justify-content:space-between}#bookmark-list li button:first-child{flex:1;text-align:left}.playlist-modes{flex-wrap:wrap}#graphic .dialogbody{max-height:75vh;overflow:auto}
-#sheet-staff-groups[hidden]{display:none!important}.staff-group-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 14px;width:100%}.staff-group-grid label{display:flex;justify-content:space-between;align-items:center;gap:5px}.staff-group-grid select{width:58px} 
-#corner-cover{position:absolute;right:12px;top:12px;width:clamp(64px,12vw,150px);height:auto;max-height:24%;object-fit:contain;z-index:2;pointer-events:auto;cursor:move;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-user-drag:none;-webkit-touch-callout:none;border:1px solid #555;box-shadow:0 2px 8px #0008}#corner-cover[hidden]{display:none!important}#corner-cover.dragging{cursor:grabbing;box-shadow:0 4px 14px #000a}#corner-cover-x{position:absolute;z-index:3;box-sizing:border-box;width:22px;height:22px;min-width:0;min-height:0;margin:0;padding:0;border:1px solid #fff9;border-radius:50%;background:#000c;color:#fff;font:bold 16px/18px Arial,sans-serif;text-align:center;cursor:pointer;opacity:0;pointer-events:none;transition:opacity .12s}#corner-cover-x[hidden]{display:none!important}@media (hover:hover){#corner-cover:hover+#corner-cover-x{opacity:1;pointer-events:auto}}#corner-cover-x:hover,#corner-cover-x:focus-visible,#corner-cover-x.show{opacity:1;pointer-events:auto}#corner-cover-x:hover{background:#c0392b}#corner-cover.dragging+#corner-cover-x{opacity:0!important;pointer-events:none!important}@media (pointer:coarse){#corner-cover-x{width:32px;height:32px;font-size:22px;line-height:28px}}
-button[hidden]{display:none!important}</style><script>
+if(!tried&&!cancelled)location.reload();}).catch(e=>{gate=false;console.warn('HMP isolation service worker unavailable:',e)});})();</script><link rel="manifest" href="manifest.webmanifest"><link rel="icon" type="image/png" href="assets/icons/hmp-64.png"><script src="hmp-pwa.js" defer></script><title>HMP Web v245 — huge media player</title><link rel="stylesheet" href="./hmp-main.css?v=0"><script>
 // Large immutable companion assets are served from hmpweb_storage when hosted.
 // file:// downloads keep using their local copies so the offline launcher works.
 // Raw GitHub is used until the storage repository's Pages site is enabled;
@@ -82,74 +53,8 @@ document.addEventListener('DOMContentLoaded',()=>{
 <script src="./hmp-first-run.js?v=0e19be11"></script><script src="./hmp-eq-math.js?v=f7fa61df"></script><script src="./hmp-svg-fit.js?v=1cf950ff"></script><script src="./hmp-eq-editor.js?v=ccd73667"></script><script src="./hmp-pinch-wheel.js"></script>
 <script src="./hmp-native-video-speed.js"></script>
 <script src="./visual-viewers/image-viewer-dev2.js?v=d0f9171d"></script>
-<script>
-/* dev2-only bounded PSD composite viewer.  It never calls file.arrayBuffer();
-   only the PSD header, row tables and the visible rows are read. */
-(function(){
-  'use strict';
-  const psdRead=async(file,p,n,signal)=>{signal?.throwIfAborted();if(!Number.isSafeInteger(p)||!Number.isSafeInteger(n)||n<0||p<0||p+n>file.size||n>8*1024*1024)throw Error('PSD range is invalid or too large');const b=await file.slice(p,p+n).arrayBuffer();signal?.throwIfAborted();if(b.byteLength!==n)throw Error('Truncated PSD');return new Uint8Array(b)};
-  const u16=(b,o)=>b[o]*256+b[o+1],u32=(b,o)=>b[o]*0x1000000+b[o+1]*0x10000+b[o+2]*256+b[o+3],u64=(b,o)=>{let n=0;for(let i=0;i<8;i++)n=n*256+b[o+i];if(!Number.isSafeInteger(n))throw Error('PSB offset exceeds safe range');return n};
-  async function openPsd(file,signal){
-    const h=await psdRead(file,0,26,signal),s=new TextDecoder().decode(h.subarray(0,4));
-    const version=u16(h,4),psb=version===2;
-    if(s!=='8BPS'||![1,2].includes(version))throw Error('Only PSD/PSB files are supported');
-    const channels=u16(h,12),height=u32(h,14),width=u32(h,18),depth=u16(h,22),mode=u16(h,24);
-    // PSB stores 32-bit dimensions. Do not reject a valid 108199×81503
-    // document merely because it exceeds the old arbitrary 100000 limit;
-    // viewport reads below remain bounded and never allocate width*height.
-    if(!width||!height||!channels||channels>4||![8,16].includes(depth)||![1,3].includes(mode))throw Error(`PSD requires RGB or grayscale, 8/16-bit composite data (channels=${channels}, depth=${depth}, mode=${mode})`);
-    // PSB color-mode and image-resource lengths stay 32-bit; only the
-    // layer/mask section uses an unsigned 64-bit big-endian length.
+<script src="./hmp-psd-viewer.js?v=0"></script>
 
-
-    let p=26;const sectionLength=async(section)=>{const wide=psb&&section===2,width=wide?8:4,b=await psdRead(file,p,width,signal),n=wide?u64(b,0):u32(b,0);p+=width;return n};
-    for(let section=0;section<3;section++){const n=await sectionLength(section);if(!Number.isSafeInteger(n)||n<0||p+n>file.size)throw Error('PSD section exceeds file bounds');p+=n;}
-    const bytes=depth/8,compressed=u16(await psdRead(file,p,2,signal),0),dataStart=p+2;if(![0,1].includes(compressed))throw Error('Unsupported PSD composite compression');
-    const rowBytes=width*bytes;if(!Number.isSafeInteger(rowBytes)||rowBytes>8*1024*1024)throw Error('PSD row is too large');
-    const channelRows=[];let data=p+2;
-    if(compressed===0){for(let c=0;c<channels;c++){channelRows.push(data);data+=rowBytes*height;}}
-    else{const rowLenBytes=psb?4:2,tableBytes=channels*height*rowLenBytes;if(tableBytes>64*1024*1024)throw Error('PSD RLE row table is too large');const t=await psdRead(file,data,tableBytes,signal);data+=tableBytes;for(let c=0;c<channels;c++){const rows=[];for(let y=0;y<height;y++){const at=(c*height+y)*rowLenBytes,n=psb?u32(t,at):u16(t,at);rows.push([data,n]);data+=n;}channelRows.push(rows);}}
-    if(data>file.size)throw Error('PSD composite data is truncated');
-    const channelAt=async(c,y,signal)=>{if(y<0||y>=height)return null;if(compressed===0)return psdRead(file,channelRows[c]+y*rowBytes,rowBytes,signal);const [off,n]=channelRows[c][y],src=await psdRead(file,off,n,signal),out=new Uint8Array(rowBytes);let i=0,o=0;while(i<src.length&&o<rowBytes){const n=src[i++];if(n<=127){const k=n+1;if(i+k>src.length||o+k>rowBytes)throw Error('Invalid PSD RLE row');out.set(src.subarray(i,i+k),o);i+=k;o+=k;}else if(n>=129){const k=257-n;if(i>=src.length||o+k>rowBytes)throw Error('Invalid PSD RLE run');out.fill(src[i++],o,o+k);o+=k;} }if(o!==rowBytes)throw Error('Truncated PSD RLE row');return out;};
-    async function render({x,y,w,h,cols,rows},abort){if(cols<1||rows<1||cols*rows>1024*1024)throw Error('PSD viewport too large');const out=new Uint8ClampedArray(cols*rows*4),cache=new Map();const sample=async(ix,iy)=>{if(ix<0||iy<0||ix>=width||iy>=height)return null;const yy=iy;let a=cache.get(yy);if(!a){a=[];for(let c=0;c<Math.min(channels,3);c++)a[c]=await channelAt(c,yy,abort);cache.set(yy,a);if(cache.size>16)cache.delete(cache.keys().next().value);}const p=ix*bytes,get=c=>depth===8?a[c]?.[p]??0:Math.round(((a[c]?.[p]*256+(a[c]?.[p+1]??0))/257));if(mode===1){const z=get(0);return [z,z,z]}return [get(0),get(1),get(2)];};const sx=Math.min(8,Math.max(1,Math.ceil((w/cols)/4))),sy=Math.min(8,Math.max(1,Math.ceil((h/rows)/4)));for(let j=0;j<rows;j++){abort?.throwIfAborted();for(let i=0;i<cols;i++){let r=0,g=0,b=0,n=0;for(let oy=0;oy<sy;oy++)for(let ox=0;ox<sx;ox++){const rgb=await sample(Math.floor(x+(i+(ox+.5)/sx)*w/cols),Math.floor(y+(j+(oy+.5)/sy)*h/rows));if(rgb){r+=rgb[0];g+=rgb[1];b+=rgb[2];n++;}}const q=(j*cols+i)*4;if(n){out[q]=Math.round(r/n);out[q+1]=Math.round(g/n);out[q+2]=Math.round(b/n);out[q+3]=255;}}}return out;}
-    return {width,height,render,close(){}};
-  }
-  function mountPsd(file,container){const life=new AbortController(),cv=document.createElement('canvas'),ctx=cv.getContext('2d'),infoPromise=openPsd(file,life.signal),meta=document.createElement('div');meta.textContent=`${file.name} · detecting dimensions… · ${file.size.toLocaleString()} bytes`;Object.assign(meta.style,{position:'absolute',top:'6px',left:'8px',zIndex:'4',padding:'3px 6px',background:'#18212dcc',color:'#fff',font:'12px Segoe UI,sans-serif',pointerEvents:'none'});container.style.position='relative';container.append(meta,cv);Object.assign(cv.style,{width:'100%',height:'100%',display:'block',background:'#000',touchAction:'none',cursor:'grab'});let info,scale=0,x=0,y=0,drag,rev=0,timer;cv.hmpSaveAsRaster={get width(){return info?.width||0},get height(){return info?.height||0},render:(r,s)=>info.render(r,s)};const xy=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*cv.width/r.width,(e.clientY-r.top)*cv.height/r.height]};async function draw(){info??=await infoPromise;meta.textContent=`${file.name} · ${info.width.toLocaleString()}×${info.height.toLocaleString()} · ${file.size.toLocaleString()} bytes`;const r=cv.getBoundingClientRect(),w=Math.max(1,Math.min(2048,Math.round(r.width))),h=Math.max(1,Math.min(2048,Math.round(r.height)));if(cv.width!==w||cv.height!==h)cv.width=w,cv.height=h;if(!scale){scale=Math.min(w/info.width,h/info.height);x=(info.width-w/scale)/2;y=(info.height-h/scale)/2}const id=++rev,rect={x,y,w:w/scale,h:h/scale},cols=Math.max(1,Math.min(1024,Math.round(w))),rows=Math.max(1,Math.min(1024,Math.round(h))),rgba=await info.render({...rect,cols,rows},life.signal);if(id!==rev)return;ctx.putImageData(new ImageData(rgba,cols,rows),0,0)}function request(){clearTimeout(timer);timer=setTimeout(()=>draw().catch(e=>{cv.title=e.message}),30)}cv.addEventListener('wheel',e=>{e.preventDefault();const[p,q]=xy(e),ax=x+p/scale,ay=y+q/scale;scale=Math.max(.01,Math.min(64,scale*Math.exp(-e.deltaY*.0015)));x=ax-p/scale;y=ay-q/scale;request()},{passive:false});cv.addEventListener('pointerdown',e=>{if(e.button!==0)return;drag={p:xy(e),x,y};cv.setPointerCapture(e.pointerId)});cv.addEventListener('pointermove',e=>{if(!drag)return;const p=xy(e);x=drag.x-(p[0]-drag.p[0])/scale;y=drag.y-(p[1]-drag.p[1])/scale;request()});cv.addEventListener('pointerup',()=>drag=null);new ResizeObserver(request).observe(cv);draw();return()=>{life.abort();clearTimeout(timer);cv.remove()}}
-  globalThis.hmpPsd={open:openPsd};globalThis.hmpVisualViewers??=new Map();
-  // Keep the generic viewer's registration order irrelevant: the dispatcher
-  // in image-viewer.js resolves hmpPsdMount when the file is actually opened.
-  // Also surface an asynchronous decoder failure instead of leaving a black
-  // canvas. The mount itself remains bounded and is not replaced by a second
-  // decoder instance.
-  const rawPsdMount=globalThis.hmpPsdMount||mountPsd;
-  const psdMount= (file,container) => {
-    container.dataset.hmpPsdViewer='1';
-    const status=document.createElement('div');
-    status.hidden=true; status.setAttribute('role','alert');
-    Object.assign(status.style,{position:'absolute',left:'8px',right:'8px',bottom:'8px',zIndex:'5',padding:'6px 8px',background:'#5b1010e8',color:'#fff',font:'12px Segoe UI,sans-serif',whiteSpace:'pre-wrap'});
-    container.append(status);
-    const show=e=>{const message=e?.reason?.message||e?.error?.message||e?.message;if(message&&container.isConnected){console.error('[HMP] PSD/PSB viewer:',message);status.textContent='This Photoshop file could not be displayed here. Save a copy as PNG or JPG and open that instead.';status.hidden=false;}};
-    addEventListener('unhandledrejection',show);
-    addEventListener('error',show);
-    let dispose, closed = false;
-    try{dispose=rawPsdMount(file,container);}catch(e){show({message:e.message});}
-    // The PSD decoder is async: its failure is marked friendly here (source). It stays unhandled, so the page status shows the friendly text.
-    if(dispose?.then) dispose = dispose.then(fn=>{if(closed)fn?.();else dispose=fn;}, e=>{if(e?.name==='AbortError')throw e;const f=Error('This Photoshop file could not be displayed here. Save a copy as PNG or JPG and open that instead.',{cause:e});f.hmpFriendly=true;throw f});
-    return ()=>{closed=true;removeEventListener('unhandledrejection',show);removeEventListener('error',show);if(typeof dispose==='function')dispose();status.remove();};
-  };
-  // Replace image-viewer.js placeholders for both extensions.
-  globalThis.hmpPsdMount=psdMount;
-  globalThis.hmpVisualViewers.set('psd',psdMount);
-  globalThis.hmpVisualViewers.set('psb',psdMount);
-  const addPsd=()=>{const input=document.getElementById('midi');if(input&&!input.accept.includes('.psd'))input.accept+=',.psd'};
-  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',addPsd,{once:true});else addPsd();
-  setInterval(()=>{const info=document.getElementById('info'),text=globalThis.hmpVisualInfo;if(info&&text&&info.textContent!==text)info.textContent=text},120);
-})();
-</script>
-<script>
-// Dev2 image metadata overlay and PSB alias. The raster viewer remains tile/row bounded.
-(()=>{const v=globalThis.hmpVisualViewers;if(v?.get('psd'))v.set('psb',v.get('psd'));})();
-</script>
 <script src="./visual-viewers/cad-assets/cad-depth.js?v=17b1caac"></script>
 <script src="./visual-viewers/cad-viewer-dev2.js?v=c61d5e36"></script>
 <script src="./visual-viewers/cad-exchange-dev2.js?v=d6989d99"></script>
@@ -170,42 +75,9 @@ document.addEventListener('DOMContentLoaded',()=>{
 <script>if(globalThis.isSecureContext&&'serviceWorker' in navigator)globalThis.hmpSegSw=navigator.serviceWorker.register('hmp-coi-sw.js',{scope:'./hmp-'}).then(r=>{const w=r.active||r.waiting||r.installing;return !w||w.state==='activated'?r:new Promise(res=>{w.addEventListener('statechange',()=>{if(w.state==='activated')res(r)});setTimeout(()=>res(r),5000)})}).catch(()=>null);</script>
 <script>globalThis.hmpViewerState={};globalThis.hmpViewersReady=new Promise(res=>{globalThis.hmpViewerState.done=res;});</script>
 <script type="module" src="./visual-viewers/pdf-viewer-dev2.mjs?v=651e98f7" onload="hmpViewerState.pdf='loaded';hmpViewerState.done()" onerror="hmpViewerState.pdf='failed';setTimeout(()=>console.warn('pdf-viewer.mjs failed to load'),3000);hmpViewerState.done()"></script>
-<link rel="stylesheet" href="hmp-first-run.css?v=d03786a9"><link rel="stylesheet" href="hmp-editor-ui.css?v=517adaa4"><link rel="stylesheet" href="hmp-media-editor.css?v=a225cea3"><style>
-[data-hmp-record-audio] #stage > :not(#rec-audio-spectrum):not(#info),
-[data-hmp-record-audio] #graphic :is(#midi-graphic-mode, #fall-controls, #sheet-staff-groups),
-[data-hmp-record-audio] .transport-open, [data-hmp-record-audio] #seek,
-[data-hmp-record-audio] #replay, [data-hmp-record-audio] #back, [data-hmp-record-audio] #forward,
-[data-hmp-record-audio] #next, [data-hmp-record-audio] #playlistbutton,
-[data-hmp-record-audio] .transport [data-dialog="bookmarks"],
-[data-hmp-record-audio] .statusbar :is(#pcm, #wav, #cancelwav, #load-progress) { display: none !important; }
-[data-hmp-record-audio] #rec-audio-spectrum { display: block; top: 46px; height: calc(100% - 46px); background: #080a12; }
-[data-hmp-record-audio] #info { color: #fff; background: #151922; text-shadow: 0 1px 2px #000; }
-</style>
+<link rel="stylesheet" href="hmp-first-run.css?v=d03786a9"><link rel="stylesheet" href="hmp-editor-ui.css?v=517adaa4"><link rel="stylesheet" href="hmp-media-editor.css?v=a225cea3"><link rel="stylesheet" href="./hmp-page.css?v=0">
 
-<style>
-#stage .hmp-subedit-panel[hidden],#hmp-subedit-dialog [hidden]{display:none!important}
-#stage #hmp-subedit-main-reopen{position:absolute;left:12px;top:44px;z-index:29;color:#222;background:#fff;padding:6px 10px;border:1px solid #888}#stage #hmp-subedit-main-reopen[hidden]{display:none!important}
-#stage #hmp-subedit-main{position:absolute;inset:8px;z-index:30;box-sizing:border-box}
-#hmp-subedit-dialog{width:min(960px,96vw);max-width:96vw;height:min(720px,88dvh);max-height:90dvh;padding:0;color:#222;background:#fff}
-#hmp-subedit-dialog::backdrop{background:#0007}
-#hmp-subedit-popup{height:100%;box-sizing:border-box}
-.hmp-subedit-panel{display:flex;flex-direction:column;gap:8px;padding:12px;background:#fff;color:#222;text-align:left;font:13px/1.4 Arial,sans-serif;border:1px solid #999;box-shadow:0 3px 14px #0004;min-height:0}
-.hmp-subedit-panel button,.hmp-subedit-panel input,.hmp-subedit-panel select,.hmp-subedit-panel textarea{font:inherit;color:#222;background:#fff}
-.hmp-subedit-head,.hmp-subedit-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.hmp-subedit-head strong{flex:1;overflow-wrap:anywhere}
-.hmp-subedit-scroll{flex:1;min-height:0;overflow:auto;border:1px solid #ccc;overscroll-behavior:contain}
-.hmp-subedit-table{border-collapse:collapse;width:100%;min-width:400px}
-.hmp-subedit-table th,.hmp-subedit-table td{border-bottom:1px solid #ddd;padding:5px;vertical-align:top}
-.hmp-subedit-table th{position:sticky;top:0;background:#eee;z-index:1;text-align:left}
-.hmp-subedit-table input{width:7em;max-width:100%;box-sizing:border-box}.hmp-subedit-table input[type=text]{width:100%;min-width:7em}
-.hmp-subedit-table textarea{width:100%;min-width:7em;min-height:2.5em;resize:vertical;box-sizing:border-box}
-.hmp-subedit-table td:last-child{white-space:nowrap}
-.hmp-subedit-panel select{max-width:100%}
-.hmp-subedit-notice{color:#555;overflow-wrap:anywhere}
-.hmp-subedit-actions{justify-content:flex-end}
-.hmp-subedit-actions .hmp-subedit-status{flex:1;min-width:100px;white-space:normal}
-@media(max-width:600px){#stage #hmp-subedit-main{inset:2px;padding:6px}.hmp-subedit-table{min-width:330px}.hmp-subedit-table input{width:5.4em}.hmp-subedit-table th,.hmp-subedit-table td{padding:3px}}
-</style>
+
 </head>
 <body><dialog id="dlg-recording" aria-labelledby="recording-host-title"><div class="caption"><span id="recording-host-title">Recording</span><button id="recording-host-close" data-close aria-label="Close">×</button></div><div class="dialogbody"><div id="recording-chooser"><p>Choose what to record:</p><div class="tool-actions"><button type="button" data-recording-tool="rec-audio">Record audio</button><button type="button" data-recording-tool="rec-video">Record video</button><button type="button" data-recording-tool="photo">Take photo</button></div></div><div id="recording-panels"></div></div></dialog>
 <header class="titlebar"><span class="appicon">♫</span><span>HMP Web v245 — huge media player</span><button id="fullscreen" title="Full screen" aria-label="Full screen">□</button></header>
@@ -419,18 +291,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     <div class="dialogbottom"><button id="save-as-submit" type="submit">Save</button><button id="save-as-cancel" type="button">Cancel</button></div>
   </form>
 </dialog>
-<section role="group" id="dlg-photo" aria-labelledby="dlg-photo-title"><div class="caption"><span id="dlg-photo-title">Take photo</span><button id="photo-x" data-close aria-label="Close">×</button></div><div class="dialogbody"><p><label for="photo-source">Source</label> <select id="photo-source"><option value="camera">Camera</option><option value="screen">Screen capture</option></select></p><p id="photo-status" role="status">Status: no photo yet.</p><p id="photo-stub" class="tool-stub">This tool is not available yet.</p><div class="tool-actions"><button id="photo-take" disabled>Take photo</button><button id="photo-save" disabled>Save</button></div><div class="dialogbottom"><button id="photo-close" data-close>Close</button></div></div></section><dialog id="metadata"><div class="caption">File Information <button data-close>×</button></div><div class="dialogbody"><img id="metadata-cover" hidden alt="Album cover"><dl id="metadata-fields"></dl><div class="dialogbottom"><button data-close>Close</button></div></div></dialog><dialog id="bookmarks"><div class="caption">Bookmarks <button data-close>×</button></div><div class="dialogbody"><button id="bookmark-save">Add current position</button><ol id="bookmark-list"></ol><div class="dialogbottom"><button data-close>Close</button></div></div></dialog><dialog id="recording-dialog"><div class="caption">Audio Transcription</div><div class="dialogbody"><p id="recording-status" role="status" aria-live="polite" style="white-space:pre-line">Preparing…</p><progress aria-label="Transcription in progress"></progress><div id="lyrics-option" style="margin:12px 0 0;max-width:32em"><label id="lyrics-checkbox-row"><input type="checkbox" id="transcribe-lyrics"> Transcribe lyrics (vocals)</label><label id="lyrics-separate-row" style="display:none;margin:6px 0"><input type="checkbox" id="lyrics-separate-vocals"> Separate vocals first (songs; extra model)</label><label id="lyrics-format-row" style="display:none;margin:6px 0">Output format <select id="lyrics-format" aria-label="Transcription output format"><option value="lrc">Lyrics (.lrc)</option><option value="smi">Subtitles (.smi)</option><option value="txt">Plain text (.txt)</option></select></label><label id="lyrics-device-row" style="display:none;margin:6px 0">Speech / lyrics backend <select id="lyrics-device"><option value="webgpu" selected>WebGPU (GPU required)</option><option value="wasm">CPU</option></select></label><label id="lyrics-lang-row" style="display:none;margin-left:12px">Language <select id="lyrics-language" aria-label="Lyrics language"><option value="auto" selected>Automatic (Korean, Japanese, English, Chinese)</option><option value="auto-any">Automatic (any language)</option><option value="ko">Korean</option><option value="ja">Japanese</option><option value="en">English</option><option value="zh">Chinese</option><option value="es">Spanish</option><option value="fr">French</option><option value="de">German</option></select></label><p id="lyrics-note" style="display:none;margin:6px 0 0;font-size:12px;line-height:1.45;color:#444">Optional. The first time, this downloads a speech model of about 760 MB from Hugging Face. It is kept in this browser, so it is downloaded only once. Reading the lyrics takes roughly 1–3 times the length of the song and uses about 3 GB of memory. Your audio never leaves this computer. If anything goes wrong or you cancel the lyrics step, you still get the MIDI.</p></div><div class="dialogbottom"><button id="voice-start" type="button" hidden>Start transcription</button><button id="recording-cancel" autofocus>Cancel</button></div></div></dialog><dialog id="guide"><style>
-#guide p{margin:4px 0;line-height:1.4}
-#guide ol,#guide ul{margin:4px 0;padding-left:20px;line-height:1.4}
-#guide li{margin:3px 0}
-#guide details{margin:6px 0;border:1px solid #b5bfcc;background:#fff}
-#guide summary{cursor:pointer;padding:6px 8px;font-weight:bold;background:#e4ebf4}
-#guide details[open] summary{border-bottom:1px solid #b5bfcc}
-#guide details>div{padding:6px 8px;line-height:1.4}
-#guide table{width:100%;min-width:0;border-collapse:collapse;margin:4px 0;font-size:11px;line-height:1.35}
-#guide th,#guide td{border:1px solid #c4cad3;padding:3px 5px;text-align:left;vertical-align:top;background:#fff}
-#guide th{background:#e4ebf4}
-</style><div class="caption">User Guide <button data-close>×</button></div><div class="dialogbody">
+<section role="group" id="dlg-photo" aria-labelledby="dlg-photo-title"><div class="caption"><span id="dlg-photo-title">Take photo</span><button id="photo-x" data-close aria-label="Close">×</button></div><div class="dialogbody"><p><label for="photo-source">Source</label> <select id="photo-source"><option value="camera">Camera</option><option value="screen">Screen capture</option></select></p><p id="photo-status" role="status">Status: no photo yet.</p><p id="photo-stub" class="tool-stub">This tool is not available yet.</p><div class="tool-actions"><button id="photo-take" disabled>Take photo</button><button id="photo-save" disabled>Save</button></div><div class="dialogbottom"><button id="photo-close" data-close>Close</button></div></div></section><dialog id="metadata"><div class="caption">File Information <button data-close>×</button></div><div class="dialogbody"><img id="metadata-cover" hidden alt="Album cover"><dl id="metadata-fields"></dl><div class="dialogbottom"><button data-close>Close</button></div></div></dialog><dialog id="bookmarks"><div class="caption">Bookmarks <button data-close>×</button></div><div class="dialogbody"><button id="bookmark-save">Add current position</button><ol id="bookmark-list"></ol><div class="dialogbottom"><button data-close>Close</button></div></div></dialog><dialog id="recording-dialog"><div class="caption">Audio Transcription</div><div class="dialogbody"><p id="recording-status" role="status" aria-live="polite" style="white-space:pre-line">Preparing…</p><progress aria-label="Transcription in progress"></progress><div id="lyrics-option" style="margin:12px 0 0;max-width:32em"><label id="lyrics-checkbox-row"><input type="checkbox" id="transcribe-lyrics"> Transcribe lyrics (vocals)</label><label id="lyrics-separate-row" style="display:none;margin:6px 0"><input type="checkbox" id="lyrics-separate-vocals"> Separate vocals first (songs; extra model)</label><label id="lyrics-format-row" style="display:none;margin:6px 0">Output format <select id="lyrics-format" aria-label="Transcription output format"><option value="lrc">Lyrics (.lrc)</option><option value="smi">Subtitles (.smi)</option><option value="txt">Plain text (.txt)</option></select></label><label id="lyrics-device-row" style="display:none;margin:6px 0">Speech / lyrics backend <select id="lyrics-device"><option value="webgpu" selected>WebGPU (GPU required)</option><option value="wasm">CPU</option></select></label><label id="lyrics-lang-row" style="display:none;margin-left:12px">Language <select id="lyrics-language" aria-label="Lyrics language"><option value="auto" selected>Automatic (Korean, Japanese, English, Chinese)</option><option value="auto-any">Automatic (any language)</option><option value="ko">Korean</option><option value="ja">Japanese</option><option value="en">English</option><option value="zh">Chinese</option><option value="es">Spanish</option><option value="fr">French</option><option value="de">German</option></select></label><p id="lyrics-note" style="display:none;margin:6px 0 0;font-size:12px;line-height:1.45;color:#444">Optional. The first time, this downloads a speech model of about 760 MB from Hugging Face. It is kept in this browser, so it is downloaded only once. Reading the lyrics takes roughly 1–3 times the length of the song and uses about 3 GB of memory. Your audio never leaves this computer. If anything goes wrong or you cancel the lyrics step, you still get the MIDI.</p></div><div class="dialogbottom"><button id="voice-start" type="button" hidden>Start transcription</button><button id="recording-cancel" autofocus>Cancel</button></div></div></dialog><dialog id="guide"><div class="caption">User Guide <button data-close>×</button></div><div class="dialogbody">
 <p><b>HMP</b> (huge media player) plays music, videos and MIDI music files. It also lets you look at pictures, documents and drawings.</p>
 <p>Everything happens in your browser. Your files never leave your computer.</p>
 <p><b>Quick start</b></p>
@@ -536,66 +397,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 </ul>
 </div></details>
 </div><div class="dialogbottom"><button data-close>OK</button></div></dialog>
-<script>(()=>{
-const $=id=>document.getElementById(id);
-const menus=[...document.querySelectorAll('.menu')];
-const closeMenus=()=>menus.forEach(m=>m.open=false);
-const openDialog=id=>{closeMenus();const d=$(id);if(id==='settings'&&document.querySelector('[data-dialog="settings"]')?.disabled)return;if(!d.open){if(id==='playlist')d.show();else d.showModal()}};
-for(const m of menus)m.querySelector('summary').addEventListener('click',()=>{for(const n of menus)if(n!==m)n.open=false});
-for(const label of document.querySelectorAll('.file-command')){label.tabIndex=0;label.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();label.click()}});label.addEventListener('click',()=>{setTimeout(closeMenus,0)})}
-document.addEventListener('pointerdown',e=>{if(!e.target.closest('.menu'))closeMenus()});
-for(const b of document.querySelectorAll('[data-click]'))b.addEventListener('click',()=>{closeMenus();$(b.dataset.click).click()});
-for(const b of document.querySelectorAll('[data-dialog]'))b.addEventListener('click',()=>openDialog(b.dataset.dialog));
-$('playlist').addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();$('playlist').close()}});
-$('dlg-media-editor').addEventListener('keydown',e=>{if(e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();globalThis.hmpTools?.close?.('media-editor')}});
-document.addEventListener('keydown',e=>{const d=$('dlg-media-editor');if(e.key!=='Escape'||e.defaultPrevented||!d?.open||d.contains(e.target)||e.target.closest?.('dialog'))return;e.preventDefault();globalThis.hmpTools?.close?.('media-editor')});
-for(const b of document.querySelectorAll('[data-close]'))b.addEventListener('click',()=>b.closest('dialog').close());
-function key(code){document.dispatchEvent(new KeyboardEvent('keydown',{code,bubbles:true,cancelable:true}))}
-for(const b of document.querySelectorAll('[data-key]'))b.addEventListener('click',()=>{closeMenus();key(b.dataset.key)});
-document.addEventListener('keydown',e=>{if(document.querySelector('dialog[open]:not(#playlist):not(.hmp-offline-banner)'))return;if(e.key==='Escape'&&menus.some(m=>m.open)){e.stopImmediatePropagation();closeMenus();return}if(e.ctrlKey&&e.code==='KeyO'){e.preventDefault();e.stopImmediatePropagation();(document.body.hasAttribute('data-hmp-record-audio')?$('rec-audio-exit'):$('midi')).click();return}if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)||e.target.isContentEditable)return;const mapped={Digit1:'KeyP',Digit2:'KeyA',Digit3:'KeyS',Digit4:'KeyR',Digit5:'ArrowUp',Digit6:'ArrowDown'}[e.code];if(mapped){e.preventDefault();e.stopImmediatePropagation();key(mapped)}},true);
-$('fullscreen').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen?.().catch(()=>{})};
-new MutationObserver(()=>{for(const b of document.querySelectorAll('[data-click="wav"]'))b.disabled=$('wav').disabled}).observe($('wav'),{attributes:true,attributeFilter:['disabled']});
-for(const b of document.querySelectorAll('[data-click="wav"]'))b.disabled=$('wav').disabled;
-
-// Move every window by its title bar (all <dialog>s with a .caption, also ones created later, and the lyrics notice).
-// One delegated pointer handler: mouse, pen and touch; the window always stays fully inside the page; buttons in the bar keep working.
-{
-const HOME=['position','left','top','right','bottom','margin','transform','width'],moved=new Set();
-const vw=()=>document.documentElement.clientWidth,vh=()=>document.documentElement.clientHeight;
-const shown=el=>el.isConnected&&(el.tagName==='DIALOG'?el.open:!el.hidden);
-const fit=(el,l,t)=>{const r=el.getBoundingClientRect();
- el.style.left=Math.round(Math.max(0,Math.min(vw()-r.width,l)))+'px';el.style.top=Math.round(Math.max(0,Math.min(vh()-r.height,t)))+'px'};
-const reset=el=>{const h=el._hmpHome;if(h)for(const p of HOME)el.style.setProperty(p,h[p]);moved.delete(el);ro.unobserve(el)};
-const ro=new ResizeObserver(list=>{for(const x of list){const el=x.target;if(moved.has(el)&&shown(el)){const r=el.getBoundingClientRect();fit(el,r.left,r.top)}}});
-let drag=null;
-document.addEventListener('pointerdown',e=>{
- if(e.button!==0||e.isPrimary===false||!e.target.closest)return;
- const grip=e.target.closest('dialog>.caption,#hmp-note');if(!grip)return;
- if(grip.classList.contains('caption')&&e.target.closest('button,a,input,select,textarea'))return;
- const el=grip.closest('dialog')||grip,r=el.getBoundingClientRect();
- if(!el._hmpHome){el._hmpHome={};for(const p of HOME)el._hmpHome[p]=el.style.getPropertyValue(p)}
- drag={el,grip,id:e.pointerId,dx:e.clientX-r.left,dy:e.clientY-r.top,x0:e.clientX,y0:e.clientY,go:false,notice:el===grip};
- try{grip.setPointerCapture(e.pointerId)}catch{}
- if(!drag.notice)e.preventDefault();
-});
-document.addEventListener('pointermove',e=>{
- if(!drag||e.pointerId!==drag.id)return;
- if(!drag.go){if(Math.hypot(e.clientX-drag.x0,e.clientY-drag.y0)<(drag.notice?5:1))return;
-  const el=drag.el,r=el.getBoundingClientRect();drag.go=true;
-  Object.assign(el.style,{position:'fixed',right:'auto',bottom:'auto',margin:'0',transform:'none',left:r.left+'px',top:r.top+'px'});
-  if(drag.notice)el.style.width=r.width+'px';
-  moved.add(el);ro.observe(el)}
- fit(drag.el,e.clientX-drag.dx,e.clientY-drag.dy);
-});
-const end=e=>{if(!drag||e.pointerId!==drag.id)return;const d=drag;drag=null;try{d.grip.releasePointerCapture(d.id)}catch{}
- if(d.go&&d.notice){const stop=ev=>{ev.stopPropagation();ev.preventDefault()};addEventListener('click',stop,true);setTimeout(()=>removeEventListener('click',stop,true),40)}};
-for(const t of ['pointerup','pointercancel','lostpointercapture'])document.addEventListener(t,end);
-// after the browser window changes size: keep open windows inside it; closed ones go back to their normal place
-addEventListener('resize',()=>{for(const el of [...moved]){if(!el.isConnected)moved.delete(el);else if(shown(el)){const r=el.getBoundingClientRect();fit(el,r.left,r.top)}else reset(el)}});
-window.hmpResetWindowPosition=reset;
-}
-})();
-</script>
+<script src="./hmp-menus.js?v=0"></script>
 <script src="./modules/singing.js?v=6517450c"></script>
 
 <script src="./modules/player.js?v=298e4d1c"></script>
