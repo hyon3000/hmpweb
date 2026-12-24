@@ -97,6 +97,8 @@ def press(*keys, mods=()):
     a.perform()
 CTRL, SHIFT = Keys.CONTROL, Keys.SHIFT
 def edits(): return js("""const de=hmpVisualSessionNow().docEdit;const o={};for(const [k,v] of de.store.edits){if(/^(pic|img):|^zorder$/.test(k)){o[k]=k.startsWith('pic:')?{w:v.width,h:v.height,at:v.at,crop:v.crop||null,mime:v.image.mime,n:v.image.bytes.length}:v}}return o""") or {}
+NOBOX = "for(const D of [document,...[...document.querySelectorAll('iframe')].map(f=>{try{return f.contentDocument}catch(e){return null}}).filter(Boolean)]){if(D.querySelector('.hmp-ov[contenteditable=true],.hmp-rb[contenteditable=true],p[data-i][contenteditable=true],textarea.hmp-ta'))return false}const a=document.activeElement;return !(a&&a!==document.body&&a.isContentEditable)"
+def no_box(): time.sleep(1.2); return js("return (function(){" + NOBOX + "})()")   # a press the picture takes opens no text box and places no caret
 def sel(): return js("const c=hmpVisualSessionNow().pics;return c?c.selected:null")
 def cropping(): return js("const c=hmpVisualSessionNow().pics;return !!(c&&c.cropping)")
 def doc_pic(id):
@@ -139,7 +141,7 @@ try:
     b = bar(); check('toolbar shows over the picture without covering the handles', bool(b) and (b['t'] + b['h'] <= L['t'] - 4 or b['t'] >= L['t'] + L['h'] + 4), str(b))
     check('toolbar has Crop, 4 order buttons, Copy, Cut, Delete', bool(b) and [x['c'] for x in b['btn']][:8] == ['crop', 'front', 'forward', 'backward', 'back', 'copy', 'cut', 'del'], str(b and [x['c'] for x in b['btn']]))
     shot('02-A-selected-1280')
-    check('a picture selected: the text-format bar is hidden (no text selection)', js("const b=document.querySelector('.hmp-fmtbar');return !b||b.hidden||getComputedStyle(b).display==='none'"))
+    check('a picture selected: the text-format bar is hidden (no text selection)', wait(lambda: js("const b=document.querySelector('.hmp-fmtbar');return !b||b.hidden||getComputedStyle(b).display==='none'"), 5, .1) and js("return !!document.querySelector('.hmp-pic[data-sel]')") and js("const b=document.querySelector('.hmp-fmtbar');return !b||b.getBoundingClientRect().height===0"))
     click(A['l'] + 30, A['t'] + 30); time.sleep(.3)   # first free the selection ...
     js("hmpVisualSessionNow().pics.deselect()"); time.sleep(.3)
     click(A['l'] + 3, A['t'] + 3); check('a tap 3 px inside the corner of a picture selects it', wait(lambda: sel() == 'img:2', 10), str(sel()))
@@ -151,6 +153,7 @@ try:
     click(tx['x'], tx['y']); time.sleep(.6)
     check('a click on text deselects the picture', sel() is None, str(sel()))
     check('and the click still reaches the text (caret as before)', js("return window.__pd") > n0)
+    if os.environ.get('HMP_CORE_FIRST_ONLY'): raise SystemExit   # repeat runs of the first scenario (flake hunting)
     # ---- keys: arrows nudge ----
     click(A['l'] + 10, A['t'] + 10); wait(lambda: sel() == 'img:2')
     press(Keys.ARROW_RIGHT); press(Keys.ARROW_RIGHT); press(Keys.ARROW_DOWN, mods=(SHIFT,)); time.sleep(.5)
@@ -364,6 +367,7 @@ try:
         FBH = "const b=document.querySelector('.hmp-fmtbar');return !b||b.hidden||getComputedStyle(b).display==='none'"
         click(pr['l'] + 3, pr['t'] + 3); check('deck: a tap 3 px inside the picture corner selects it', wait(lambda: str(sel()).startswith('img:'), 40), str(sel()))
         time.sleep(.5); check('deck: format bar is hidden while the picture is selected', js(FBH))
+        check('deck: and no text box or caret opens for the press the picture took', no_box())
         shot('14-deck-picture-selected-390')
         barclick('crop'); time.sleep(.6); check('deck: crop mode starts', cropping()); check('deck: format bar stays hidden while cropping', js(FBH)); shot('15-deck-crop-390')
         barclick('done'); time.sleep(.3)
@@ -382,6 +386,7 @@ try:
     check('over text: a letter lies under the picture', bool(gp), str(gp))
     if gp:
         click(gp['x'], gp['y']); check('over text: a press on that letter selects the picture drawn in front of it', wait(lambda: sel() == 'img:2', 40), str(sel()))
+        check('over text: and no text box or caret opens under the selected picture for that same click', no_box(), js("const a=document.activeElement;return a&&[a.tagName,a.className]"))
         # ---- the edit strip gets out of the way of a selected picture ----
         press(Keys.ARROW_RIGHT); time.sleep(.6)   # one edit, so the strip is shown
         cb = js("const c=document.querySelector('.hmp-chip');const r=c.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}")

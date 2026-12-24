@@ -36,11 +36,15 @@ export function markerName(u8) {
 const SIG = u => (u[0] === 0x89 && u[1] === 0x50) || (u[0] === 0xff && u[1] === 0xd8) || (u[0] === 0x47 && u[1] === 0x49) || (u[0] === 0x42 && u[1] === 0x4d) || (u[0] === 0x52 && u[1] === 0x49);
 // pixel size of a BinData picture from the first bytes of its stream (raw-deflated streams: only the first part is inflated); null when unknown
 async function pictureSize(cfb, e) {
-  const st = cfb.stream(e), n = Math.min(st.size, 4 * 65536), parts = [];
-  for (let p = 0; p < n; p += 65536) parts.push(await st.read(p, Math.min(65536, n - p)));
-  let u = new Uint8Array(await new Blob(parts).arrayBuffer());
-  if (!SIG(u)) { try { u = await inflate(u, {raw: true, partial: true, max: 1 << 20}); } catch (err) { if (err?.code !== 'too-big') return null; return null; } }
-  return imageSize(u);
+  const st = cfb.stream(e);
+  for (const want of [8192, 65536, 262144]) {   // most pictures give their size in the first few KB; read more only when they do not
+    const n = Math.min(st.size, want), parts = [];
+    for (let p = 0; p < n; p += 65536) parts.push(await st.read(p, Math.min(65536, n - p)));
+    let u = new Uint8Array(await new Blob(parts).arrayBuffer());
+    if (!SIG(u)) { try { u = await inflate(u, {raw: true, partial: true, max: 1 << 20}); } catch { return null; } }
+    const z = imageSize(u); if (z || n >= st.size) return z;
+  }
+  return null;
 }
 const CAP = 64 * 1024 * 1024;   // text streams copied into the slim file
 /** -> {blob, size, pictures} ; throws when the file cannot be slimmed (not a plain HWP 5, or the text alone is too big for the engine) */
@@ -102,7 +106,7 @@ export async function pictureRestorer(file, {signal, scale = 2} = {}) {
         url = await toDataUrl(out);
       } catch { url = await toDataUrl(new Blob([u], {type})); }   // cannot decode here: hand the picture over whole
     }
-    cache.set(key, url); if (cache.size > 24) cache.delete(cache.keys().next().value);
+    cache.set(key, url); if (cache.size > 64) cache.delete(cache.keys().next().value);
     return url;
   }
   return {

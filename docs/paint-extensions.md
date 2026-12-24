@@ -85,7 +85,7 @@ pixels. Colours are `[r, g, b, a]` (0..255).
 | Call | What it adds |
 | --- | --- |
 | `addTool({ id, name, icon, key?, cursor?, after?/before?, create(paint), options?(ui, paint) })` | A tool in the toolbox (after/before a tool id; otherwise at the end), its key, its CSS cursor over the picture and its controls in the options bar. `create` returns the tool object (4). |
-| `addToolOptions(ids, build(ui, paint))` | Controls in the options bar of other tools (built-in or a feature's), e.g. brush dynamics for `['brush', 'eraser']`. |
+| `addToolOptions(ids, build(ui, paint))` | Controls in the options bar of other tools (built-in or a feature's), e.g. brush dynamics for `['brush', 'eraser']`. The bar is one row of fixed height: controls that do not fit go behind "» More" (a box over the picture; the same elements, so they keep working), and a `ui.button({ primary: true })` (or any element with class `pt-primary` or `pt-pin`) stays at the right end, always visible. Give rarely used settings a button that opens a window (`Character…`). |
 | `addMenuItem({ menu, label, run(paint), after?/before?, separator?, key?, enabled?(paint), checked?(paint), sub? })` | A menu item. `menu`: a menu name (`'Image'`), a path (`'Edit/Transform'`, submenus made when missing) or a new menu (placed before Help). `after`/`before`: the label of an item there (a trailing `…` may be left out). `separator`: `true`/`'before'` or `'after'`. `sub`: a list of items (or `async paint => list`) instead of `run`. |
 | `addShortcut(key, run(paint), { label, enabled?, override? })` | A keyboard shortcut (`'Ctrl+Shift+K'`, `'Alt+F'`, `'F7'`). Paint's own keys come first; `override: true` puts it before them (only for the custom-shortcuts feature). |
 | `addPanel({ id, name, render(paint), after? })` | A tab in the Advanced panels (after a tab id). `render` returns an element and runs again when the panels refresh (after each change). |
@@ -156,6 +156,13 @@ for each change; never change `selection.data` in place.
   previews of your own work (e.g. a liquify drag).
 - `paint.addOverlay(fn(ctx, view))` returns a remove function: draws over the picture in device pixels (use `view.sx`,
   `view.sy`, `view.zoom * view.dpr`).
+- `paint.drawOnLayer(layer, fn(ctx, info))` returns a remove function: `fn` draws the layer's picture on the screen, in
+  picture pixels (`ctx` is already zoomed and scrolled: draw at the layer's place, e.g. `ctx.fillRect(layer.x, layer.y, ...)`).
+  It runs after the layer's pixels and before its mask, opacity and blend mode, so what it draws is masked and blended like
+  the layer; clear a part first to draw something in its place (shape layers are drawn from their shape this way, sharp at
+  any zoom). `info`: `{ zoom, dpr, layer, editing, styled }` (`editing`: a tool shows the layer itself while it is being
+  edited; `styled`: the layer has layer styles). Only the screen uses it: files, copies, effects and thumbnails use the
+  pixels. It stays with the layer object, also when undo takes the layer away and brings it back; the same `fn` is kept once.
 - `paint.ui` makes controls bound to a feature setting (`key`) or to one of Paint's options (`opt`):
   `number({ label, key|opt, default, min, max, step, unit, slider })`, `choice({ label, key|opt, choices: [[value, name]] })`,
   `check({ label, key|opt })`, `button({ label, run(paint), primary })`, `hint(text)`, `h(tag, props, ...children)`,
@@ -175,7 +182,13 @@ to device px on the overlay), `zoomTo(z, cx, cy)`, `zoomStep(±1, cx, cy)`, `pan
 
 ### 3.8 Tools, colours, messages, paths
 
-`tool`, `previousTool`, `setTool(id)`, `advanced` (the Advanced view is on), `color('fg' | 'bg')`, `setColor(which, rgba)`,
+`tool`, `previousTool`, `setTool(id)`, `activeTool` (the chosen tool's object: a feature tool's object, or one of Paint's
+tools, e.g. the Text tool with `box`, the text being typed, and `setStyle(patch)`; Paint's tools are internal, so check a
+method before calling it: `paint.activeTool?.setStyle?.({ font })`), `option(key, fallback)` / `setOption(key, value)`
+(Paint's tool options, the values the options bar shows: `'font'`, `'textSize'`, `'shapeSize'`, `'brush'`, ...; kept between
+visits), `refreshOptions()` (builds the options bar again after something it shows changed), `fonts` (the names in the
+Font list) and `addFont(name)` (adds one, e.g. a font of this computer or one loaded with the FontFace API; true when it
+was new; then `refreshOptions()`), `advanced` (the Advanced view is on), `color('fg' | 'bg')`, `setColor(which, rgba)`,
 `sampleColor(p)` (honours the picker's Sample and All layers options), `pickColor(p, which)`, `toast(text, kind)` (status
 bar; `'error'` shows red), `fail(err, fallbackText)`, `friendly(message)` (an Error whose message people may see),
 `settings.get(key, fallback)` / `settings.set(key, value)` / `settings.all()` (kept between visits, per feature),
@@ -183,7 +196,8 @@ bar; `'error'` shows red), `fail(err, fallbackText)`, `friendly(message)` (an Er
 
 ### 3.9 Files, documents, window
 
-- `paint.files.pick(accept, multiple)`, `decode(file, { builtin })` (`{ doc }`, `{ img }` or null when cancelled;
+- `paint.files.pick(accept, multiple = false)` (the browser's file window: one `File`, or null when cancelled; with
+  `multiple: true` an array, empty when cancelled), `decode(file, { builtin })` (`{ doc }`, `{ img }` or null when cancelled;
   `builtin: true` skips feature formats, so a format can hand a file to Paint's own readers), `encode(ext, { quality,
   canvas, builtin })` (`{ blob, notes, ext? }`), `save(blob, name, ext)` (the browser's save window or a download),
   `maxPixels()`, `offerSmaller(W, H)`.
