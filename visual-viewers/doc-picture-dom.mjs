@@ -14,6 +14,7 @@ export const isFixedExt = ext => FIXED.test(ext || '');
 const scrollerOf = el => { for (let e = el; e && e !== document.documentElement; e = e.parentElement) if (e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY)) return e; return null; };
 
 export function makeDomAdapter({ container, api, file, ext, readText }) {
+  const flowOnly = /^(rtf|x?html?|md|markdown|txt|text|tex|ltx|latex)$/i.test(ext || '');
   const fixed = isFixedExt(ext), isHtml = HTML.test(ext || ''), isMdNow = () => !!container.querySelector('.hmpmd-body');
   const html = { scroll: { x: 0, y: 0 }, waiting: new Map(), seq: 0 };
   const frameOf = () => (isHtml ? container.querySelector('iframe') : null);
@@ -131,6 +132,13 @@ export function makeDomAdapter({ container, api, file, ext, readText }) {
   const ratioOf = (list, p, cy) => { const n = Math.max(1, Math.max(...list.map(q => q.index)) + 1); return (p.index + Math.min(1, Math.max(0, (cy - p.rect.top) / Math.max(1, p.rect.height)))) / n; };
 
   const A = {
+    flowOnly,
+    pages: () => pagesNow(),   // the page list for the picture scanners (ctx.pages): [{ index, el, rect, ptW, ptH }]
+    frameDocs() { // the documents of iframes (the PDF reader) that picture presses must be seen in
+      const out = [];
+      for (const f of container.querySelectorAll('iframe')) { let d; try { d = f.contentDocument; } catch { continue; } if (d) { const r = f.getBoundingClientRect(); out.push({ doc: d, ox: r.left + f.clientLeft, oy: r.top + f.clientTop }); } }
+      return out;
+    },
     // ---- to the document --------------------------------------------------------------------------------------------
     async locate(cx, cy) {
       const unpaged = !fixed && (isHtml || isMdNow() || !!textArea() || !!container.querySelector('[data-hmp-edit-surface]')) && !pageList().length;

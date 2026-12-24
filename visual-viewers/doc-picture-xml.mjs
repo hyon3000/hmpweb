@@ -409,7 +409,7 @@ export function addPicturesFlatOdf(xmlText, pictures, opts = {}) {
   pictures.forEach(checkPicture);
   const edits = hasPicEdits(opts.edits) ? opts.edits : null, added = [];
   if (!pictures.length && !edits) return xmlText;
-  const finish = out => (edits ? editorOf('odf').then(async m => { if (typeof m.applyEditsFlat !== 'function') throw new PictureError('no-writer', MSG_EDIT_NO_WRITER); try { return await m.applyEditsFlat({ xml: out, edits, added }); } catch (e) { if (e instanceof PictureError || e?.friendly || e?.code) throw e; console.debug('flat picture edits failed', e); throw new PictureError('failed', 'The picture changes could not be saved in this document.'); } }) : out);
+  const finish = out => (edits ? editorOf('odf').then(async m => { if (typeof m.applyEditsFlat !== 'function') throw new PictureError('no-writer', MSG_EDIT_NO_WRITER); try { return await m.applyEditsFlat({ xml: out, edits, added }); } catch (e) { if (e instanceof PictureError || e?.friendly || e?.hmpFriendly || e?.code) throw e; console.debug('flat picture edits failed', e); throw new PictureError('failed', 'The picture changes could not be saved in this document.'); } }) : out);
   if (!pictures.length) return finish(xmlText);
   const pages = isDrawing(xmlText), media = pictures.map(p => ({ base64: toBase64(p.image.bytes) })), targets = [];
   let flowCache = null;
@@ -525,7 +525,7 @@ export async function addPictures(kind, getPart, pictures, opts = {}) {
       else await addOdf(ctx, pictures);
     }
   } catch (e) {
-    if (e instanceof PictureError) throw e;
+    if (e instanceof PictureError || e?.friendly || e?.hmpFriendly || e?.code) throw e;
     throw new PictureError('failed', 'The picture could not be added to this document.');
   }
   if (edits) {
@@ -537,7 +537,7 @@ export async function addPictures(kind, getPart, pictures, opts = {}) {
         removePart: name => { ctx.out.set(name, null); },
       });
     } catch (e) {
-      if (e instanceof PictureError || e?.friendly || e?.code) throw e;
+      if (e instanceof PictureError || e?.friendly || e?.hmpFriendly || e?.code) throw e;
       console.debug('picture edits failed', e); throw new PictureError('failed', 'The picture changes could not be saved in this document.');
     }
   }

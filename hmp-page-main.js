@@ -1322,7 +1322,20 @@ function hmpDocEditAttach(session, file) {
         insertPic.onclick = () => { if (info.pics.unsupported) { say(info.no); return; } picInput.click(); }; // the file chooser opens right away (it needs this very click)
         for (const t of ['dragenter', 'dragover']) document.addEventListener(t, onDrag, true);
         document.addEventListener('drop', onDrop, true); document.addEventListener('paste', onPaste, true);
-        session.picCleanup = () => { for (const t of ['dragenter', 'dragover']) document.removeEventListener(t, onDrag, true); document.removeEventListener('drop', onDrop, true); document.removeEventListener('paste', onPaste, true); hideShield(); session.pics?.destroy(); session.pics = null; };
+        // The first press on the document loads the picture tools and selects the picture under the pointer in that same click (existing pictures can be clicked).
+        const onFirstPress = (e, ox = 0, oy = 0) => {
+            if (ctl || loading || !live() || info.pics.unsupported || (e.button != null && e.button !== 0) || e.target?.closest?.('dialog,.hmp-editbar')) return;
+            const x = e.clientX + ox, y = e.clientY + oy; if (!inView(x, y) || document.querySelector('dialog[open]:not(#playlist):not(.hmp-offline-banner)')) return;
+            whenReady(c => c.press(x, y)).catch(() => {});
+        };
+        const pressMain = e => onFirstPress(e);
+        document.addEventListener('pointerdown', pressMain, true);
+        const framed = new Set();
+        const hookFramePress = setInterval(() => {
+            if (ctl || !live()) { if (ctl) clearInterval(hookFramePress); return; }
+            for (const f of session.container.querySelectorAll('iframe')) { let d; try { d = f.contentDocument; } catch { continue; } if (!d || framed.has(d)) continue; framed.add(d); d.addEventListener('pointerdown', e => { const r = f.getBoundingClientRect(); onFirstPress(e, r.left + f.clientLeft, r.top + f.clientTop); }, true); }
+        }, 800);
+        session.picCleanup = () => { clearInterval(hookFramePress); document.removeEventListener('pointerdown', pressMain, true); for (const t of ['dragenter', 'dragover']) document.removeEventListener(t, onDrag, true); document.removeEventListener('drop', onDrop, true); document.removeEventListener('paste', onPaste, true); hideShield(); session.pics?.destroy(); session.pics = null; };
         if (info.pics.unsupported || info.no) { reason.textContent = info.no; sync(); }
     }
     if (info.no) { if (!info.pics) { reason.textContent = info.no; } sync(); return; }
