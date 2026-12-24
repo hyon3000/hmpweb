@@ -61,6 +61,7 @@ export async function gcodeSource(file, wrap, entry) {
         return { stream: () => file.stream().pipeThrough(new DecompressionStream('gzip')), enc: 'utf-8', size: (t[0] | t[1] << 8 | t[2] << 16 | t[3] << 24) >>> 0, name: file.name };
     }
     if (wrap === 'zip') return zipGcodeEntry(file, entry);
+    { const h = new Uint8Array(await file.slice(0, 4).arrayBuffer()); if (h[0] === 0x47 && h[1] === 0x43 && h[2] === 0x44 && h[3] === 0x45) return (await import('./gcode-bgcode.mjs')).bgcodeSource(file); }   // binary G-code (.bgcode)
     return { stream: () => file.stream(), enc: await gcodeEncoding(file), size: file.size, name: file.name };
 }
 // Physical lines split at CR, LF or CRLF; a line longer than GC_PIECE is cut at a space (end:false = same logical line continues).
@@ -188,34 +189,51 @@ export async function parseGcode(src, emit, stop = () => false) {
 // of each chunk directly (no per-line string, no regular expressions, numbers parsed from bytes). emit6(ax,ay,az,bx,by,bz) is synchronous.
 // Parser state lives across chunks, so there is no carry buffer and no line-length limit.
 const GCB_P10 = Array.from({ length: 23 }, (_, i) => 10 ** i);
-// Does this look like 3D-printer G-code (G0-G3 moves carrying an E word)? Looks at the first 512 KB only; lets the reader tell travel from extrusion even before the first E move.
-export async function gcodeHasE(src) {
-    const r = src.stream().getReader(); let seen = 0, tail = '';
+// Looks at the first 512 KB of a G-code source: does it look like 3D-printer G-code (G0-G3 moves carrying an E word)? Lets the reader tell travel
+// from extrusion even before the first E move. Also returns the first 8 KB as text (slicer header comments) and whether slicer layer markers appear.
+export async function gcodeSniff(src) {
+    const r = src.stream().getReader(); let seen = 0, tail = '', printer = false, markers = false, head = '';
+    const dec = new TextDecoder('latin1');
     try {
         for (; seen < 524288;) {
             const { value, done } = await r.read(); if (done) break; seen += value.length;
-            const t = tail + new TextDecoder('latin1').decode(value); tail = t.slice(-200);
-            if (/^[ \t]*G0?[0-3][ \t][^;\r\n]*[ \t]E-?[\d.]/m.test(t)) return true;
+            const piece = dec.decode(value), t = tail + piece; tail = t.slice(-200);
+            if (head.length < 8192) head += piece.slice(0, 8192 - head.length);
+            if (!printer && /^[ \t]*G0?[0-3][ \t][^;\r\n]*[ \t]E-?[\d.]/m.test(t)) printer = true;
+            if (!markers && /^[ \t]*;[ \t]*(?:LAYER_CHANGE|CHANGE_LAYER|LAYER:|layer \d+, Z\s*=)/im.test(t)) markers = true;
+            if (printer && markers && head.length >= 8192) break;
         }
     } finally { await r.cancel().catch(() => {}); }
-    return false;
+    return { printer, markers, head };
 }
+export async function gcodeHasE(src) { return (await gcodeSniff(src)).printer; }
 export async function parseGcodeBytes(src, emit6, stop = () => false, opts = {}) {
     let p = [0, 0, 0], abs = true, arcAbs = false, unit = 1, motion = -1, pl = [0, 1, 2], cz = 0, cr = 0;
     let relE = false, eAbs = 0, seenE = !!opts.printer, B = {}, nB = 0, home = false, setPos = false, pm = false, skip = false, ident = false, first = true, inParen = false, semi = false, prevL = false;
     // kind: 1 = the tool works (extrusion; any G1/arc in a file with no E words, e.g. CNC), 0 = travel / rapid move.
     let kind = 1;
-    const seg = (a, b) => { if (a[0] === b[0] && a[1] === b[1] && a[2] === b[2]) return; emit6(a[0], a[1], a[2], b[0], b[1], b[2], kind); };
+    // opts.meta (opt-in side channel, see gcode-processor.mjs): {comment(text, line), code(st), eonly(st), line(n, byteOffset)}. emit6 then gets a reused state object
+    // as 8th argument ('ms'): {line, f (feed mm/min), de (E delta of the whole command, NaN = no E word), k/n (segment k of n for arcs and canned cycles), motion, sLine}.
+    const mt = opts.meta || null, ms = mt ? { line: 1, f: 0, de: NaN, k: 0, n: 1, motion: -1, sLine: NaN, m: -1, t: NaN, g: 0, s: NaN, p: NaN, r: NaN } : null;
+    let fv = 0, ln = 1, mv = -1, tv = NaN, sL = NaN, pL = NaN, rL = NaN, gf = 0, deC = NaN, cn = 0, pos = 0;
+    const cb = mt ? new Uint8Array(2048) : null, cdec = mt ? new TextDecoder() : null;
+    const fill = () => { ms.line = ln; ms.f = fv; ms.de = deC; ms.motion = motion; ms.sLine = sL; };
+    const eonly = () => { if (mt && deC === deC && deC !== 0) { fill(); ms.k = 0; ms.n = 1; mt.eonly(ms); } };
+    const seg = (a, b) => {
+        if (a[0] === b[0] && a[1] === b[1] && a[2] === b[2]) { if (mt) eonly(); return; }
+        if (mt) { fill(); emit6(a[0], a[1], a[2], b[0], b[1], b[2], kind, ms); } else emit6(a[0], a[1], a[2], b[0], b[1], b[2], kind);
+    };
     const val = (i, v) => abs ? v * unit : p[i] + v * unit;
     function commit() {
-        const b = B; B = {}; nB = 0;
+        const b = B; B = {}; nB = 0; deC = NaN;
         if (home) { home = false; let any = false; for (let i = 0; i < 3; i++) if (b[GC_AX[i]] !== undefined) { p[i] = 0; any = true; } if (!any) p = [0, 0, 0]; return; }
         if (setPos) { setPos = false; for (let i = 0; i < 3; i++) if (b[GC_AX[i]] !== undefined) p[i] = b[GC_AX[i]] * unit; if (b.E !== undefined) eAbs = b.E; return; }
         const q = p.slice(); let any = false;
         for (let i = 0; i < 3; i++) if (b[GC_AX[i]] !== undefined) { q[i] = val(i, b[GC_AX[i]]); any = true; }
-        if (b.E !== undefined) { seenE = true; const d = relE ? b.E : b.E - eAbs; if (!relE) eAbs = b.E; kind = d > 1e-9 ? 1 : 0; } else kind = seenE ? 0 : 1;
+        if (b.E !== undefined) { seenE = true; const d = relE ? b.E : b.E - eAbs; if (!relE) eAbs = b.E; kind = d > 1e-9 ? 1 : 0; deC = d; } else kind = seenE ? 0 : 1;
         if (motion === 0) kind = 0;
-        if (motion === 0 || motion === 1) { if (any) { seg(p, q); p = q; } return; }
+        if (mt) { ms.k = 0; ms.n = 1; }
+        if (motion === 0 || motion === 1) { if (any) { seg(p, q); p = q; } else eonly(); return; }
         if (motion === 2 || motion === 3) {
             if (!any && b.I === undefined && b.J === undefined && b.K === undefined && b.R === undefined) return;
             const [u, v, w] = pl; let c;
@@ -234,9 +252,11 @@ export async function parseGcodeBytes(src, emit6, stop = () => false, opts = {})
             if (same && b.R === undefined) d = motion === 3 ? GC_TAU : -GC_TAU;
             const n = Math.min(512, Math.max(1, Math.ceil(Math.abs(d) * r / 0.5)));
             let prev = p.slice();
+            if (mt) ms.n = n;
             for (let k = 1; k <= n; k++) {
                 const t = a0 + d * k / n, nx = k === n ? q.slice() : [0, 0, 0];
                 if (k < n) { nx[u] = c[0] + r * Math.cos(t); nx[v] = c[1] + r * Math.sin(t); nx[w] = p[w] + (q[w] - p[w]) * k / n; }
+                if (mt) ms.k = k - 1;
                 seg(prev, nx); prev = nx;
             }
             p = q; return;
@@ -247,11 +267,17 @@ export async function parseGcodeBytes(src, emit6, stop = () => false, opts = {})
             if (!any) return;
             kind = 1;
             const top = [q[0], q[1], cr], bot = [q[0], q[1], cz];
-            seg(p, top); if (cz !== cr) seg(top, bot);
+            if (mt) { ms.k = 0; ms.n = cz !== cr ? 2 : 1; }
+            seg(p, top); if (cz !== cr) { if (mt) ms.k = 1; seg(top, bot); }
             p = top;
         }
     }
     function word(c, v) {
+        if (mt) {
+            if (c === 77) { if (mv < 0) mv = v; } else if (c === 84) tv = v; else if (c === 83) sL = v; else if (c === 80) pL = v; else if (c === 82) rL = v;
+            else if (c === 70) { if (!pm) fv = v * unit; }
+            else if (c === 71) { const g = Math.round(v * 10); if (g === 100 || g === 110 || g === 40 || g === 920 || g === 280) gf = g; }
+        }
         if (c === 71) {
             const g = Math.round(v * 10);
             if (home || setPos || nB) commit();
@@ -319,10 +345,17 @@ export async function parseGcodeBytes(src, emit6, stop = () => false, opts = {})
         if (st === 3 || st === 4 || st === 6) fin();
         st = 0;
         if (!skip && !ident) commit(); else { B = {}; nB = 0; home = setPos = false; }
+        if (mt) {
+            if (!skip && !ident && (mv >= 0 || tv === tv || gf || sL === sL || pL === pL)) { fill(); ms.m = mv; ms.t = tv; ms.g = gf; ms.s = sL; ms.p = pL; ms.r = rL; mt.code(ms); }
+            if (cn) { mt.comment(cdec.decode(cb.subarray(0, cn)), ln); cn = 0; }
+            mv = -1; tv = NaN; sL = NaN; pL = NaN; rL = NaN; gf = 0;
+            if ((ln & 4095) === 1) mt.line(ln, pos);
+            ln++;
+        }
         skip = false; ident = false; pm = false; first = true; inParen = false; semi = false; prevL = false;
     };
     const reader = src.stream().getReader();
-    let prevCR = false, lines = 0, head = 1, dirty = false;
+    let prevCR = false, lines = 0, head = 1, dirty = false, base = 0;
     try {
         for (;;) {
             const { value, done } = await reader.read();
@@ -330,29 +363,32 @@ export async function parseGcodeBytes(src, emit6, stop = () => false, opts = {})
             if (stop()) return 0;
             const b = value, n = b.length;
             let i = 0;
+            if (mt) pos = base;
             if (head) { head = 0; if (n >= 3 && b[0] === 0xef && b[1] === 0xbb && b[2] === 0xbf) i = 3; }   // UTF-8 byte order mark
             for (; i < n; i++) {
                 let c = b[i];
                 if (c === 10 || c === 13) {
                     if (c === 10 && prevCR) { prevCR = false; continue; }
-                    prevCR = c === 13; eol(); dirty = false;
+                    prevCR = c === 13; if (mt) pos = base + i; eol(); dirty = false;
                     if ((++lines & 8191) === 0 && stop()) return 0;
                     continue;
                 }
                 prevCR = false; dirty = true;
                 const ws = c === 32 || c === 9 || c === 11 || c === 12;
                 if (first && !ws) { first = false; if (c === 37 || c === 36 || c === 63 || c === 33 || c === 126 || c === 42) skip = true; }
-                if (skip || semi) continue;
-                if (inParen) { if (c === 41) inParen = false; continue; }
-                if (c === 40) { inParen = true; continue; }
+                if (semi) { if (mt && cn < 2048) cb[cn++] = c; continue; }
+                if (skip) continue;
+                if (inParen) { if (c === 41) inParen = false; else if (mt && cn < 2048) cb[cn++] = c; continue; }
+                if (c === 40) { inParen = true; if (mt && cn && cn < 2048) cb[cn++] = 32; continue; }
                 if (c === 59) { semi = true; continue; }
                 if (ws) { prevL = false; continue; }
                 if (c >= 97 && c <= 122) c -= 32;
                 if (c >= 65 && c <= 90) { if (prevL) ident = true; prevL = true; } else prevL = false;
                 feed(c);
             }
+            base += n;
         }
-        if (dirty) eol();
+        if (dirty) { if (mt) pos = base; eol(); }
     } finally { await reader.cancel().catch(() => {}); try { reader.releaseLock(); } catch {} }
     return 0;
 }
