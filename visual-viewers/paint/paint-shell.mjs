@@ -38,7 +38,7 @@ export function buildShell(app) {
   const wrap = h('div', { class: 'pt-canvaswrap' }, h('div', { class: 'pt-corner' }), h('canvas', { class: 'pt-ruler-h' }), h('canvas', { class: 'pt-ruler-v' }), stage);
   const panels = h('div', { class: 'pt-panels', 'aria-label': 'Panels' });
   const panelToggle = h('button', { type: 'button', class: 'pt-paneltoggle', textContent: 'Layers ▸', title: 'Show or hide the panels' });
-  panelToggle.addEventListener('click', () => { appEl.classList.toggle('pt-panels-open'); app.view.resize(); app.refreshPanels(); });
+  panelToggle.addEventListener('click', () => { appEl.classList.toggle('pt-panels-open'); panelToggle.textContent = appEl.classList.contains('pt-panels-open') ? '✕ Close panels' : 'Layers ▸'; app.view.resize(); app.refreshPanels(); });
   const status = h('div', { class: 'pt-statusbar' });
   const progress = h('div', { class: 'pt-progress', hidden: true, role: 'status' });
   const appEl = h('div', { class: 'pt-app' }, titlebar, menubar, ribbon, optbar, h('div', { class: 'pt-body' }, toolbox, wrap, panels, panelToggle), status, progress);
@@ -79,35 +79,41 @@ export function buildShell(app) {
   };
 
   /* ----- menus ----- */
-  let openMenuEl = null, openBtn = null;
-  const closeMenus = () => { openMenuEl?.remove(); openMenuEl = null; openBtn?.setAttribute('aria-expanded', 'false'); openBtn = null; };
+  // The open menu and its submenus are siblings in the window (so a long menu can scroll without cutting off its submenus);
+  // levels[0] is the menu under the menu-bar button, levels[k] the submenu opened from levels[k - 1].
+  let levels = [], openBtn = null;
+  const closeFrom = n => { while (levels.length > n) levels.pop()?.remove(); };
+  const closeMenus = () => { closeFrom(0); openBtn?.setAttribute('aria-expanded', 'false'); openBtn = null; };
   shell.closeMenus = closeMenus;
-  const runItem = it => { closeMenus(); Promise.resolve().then(() => it.run()).catch(e => app.fail(e)); };
-  const renderMenu = async (items, host, back) => {
+  const runItem = it => { closeMenus(); app.focusCanvas(); Promise.resolve().then(() => it.run()).catch(e => app.fail(e)); };
+  const place = (el, x, y) => { const pr = appEl.getBoundingClientRect(), w = el.offsetWidth, hh = el.offsetHeight; Object.assign(el.style, { left: Math.max(0, Math.min(x, pr.width - w)) + 'px', top: Math.max(0, Math.min(y, pr.height - hh)) + 'px' }); };
+  const renderMenu = async (items, host, back, level = 0) => {
     host.replaceChildren();
-    if (back) { const b = h('button', { type: 'button', class: 'pt-mi pt-back', role: 'menuitem', textContent: '‹ ' + back.label }); b.addEventListener('click', () => renderMenu(back.items, host, back.back)); host.append(b); }
+    if (back) { const b = h('button', { type: 'button', class: 'pt-mi pt-back', role: 'menuitem', textContent: '‹ ' + back.label }); b.addEventListener('click', () => renderMenu(back.items, host, back.back, level)); host.append(b); }
     if (typeof items === 'function') { host.append(h('div', { class: 'pt-mi pt-dim', textContent: 'Loading…' })); items = await items(); host.replaceChildren(...[...host.children].filter(c => c.classList.contains('pt-back'))); }
     for (const it of items) {
       if (!it) continue;
       if (it === SEP) { host.append(h('div', { class: 'pt-msep', role: 'separator' })); continue; }
       const dis = it.disabled?.(), chk = it.checked?.();
-      const b = h('button', { type: 'button', class: 'pt-mi' + (it.sub ? ' pt-hassub' : ''), role: it.checked ? 'menuitemcheckbox' : 'menuitem', disabled: !!dis, 'aria-checked': it.checked ? String(!!chk) : null },
+      const b = h('button', { type: 'button', class: 'pt-mi' + (it.sub ? ' pt-hassub' : ''), role: it.checked ? 'menuitemcheckbox' : 'menuitem', disabled: !!dis, 'aria-checked': it.checked ? String(!!chk) : null, 'aria-haspopup': it.sub ? 'menu' : null },
         h('span', { class: 'pt-mcheck', textContent: chk ? '✓' : '' }), h('span', { class: 'pt-mlabel', textContent: it.label }), h('span', { class: 'pt-mkey', textContent: it.sub ? '▸' : it.key || '' }));
       if (it.sub) {
         const open = () => {
-          if (isNarrow(app)) { renderMenu(it.sub, host, { label: it.label, items, back }); return; }
-          host.querySelectorAll(':scope > .pt-menu').forEach(m => m.remove());
-          const sub = h('div', { class: 'pt-menu pt-submenu', role: 'menu' });
-          host.append(sub); renderMenu(it.sub, sub);
+          if (!host.isConnected) return;
+          if (isNarrow(app)) { renderMenu(it.sub, host, { label: it.label, items, back }, level).then(() => host.querySelector('.pt-mi:not([disabled])')?.focus({ preventScroll: true })); return; } // phones: the submenu replaces the menu, with a way back
+          if (levels[level + 1]?._owner === b) return;
+          closeFrom(level + 1);
+          const sub = h('div', { class: 'pt-menu pt-submenu', role: 'menu', 'aria-label': it.label });
+          sub._owner = b; appEl.append(sub); levels[level + 1] = sub;
           const r = b.getBoundingClientRect(), pr = appEl.getBoundingClientRect();
-          requestAnimationFrame(() => { const w = sub.offsetWidth, hh = sub.offsetHeight; let x = r.right - pr.left - 2, y = r.top - pr.top - 4; if (x + w > pr.width) x = r.left - pr.left - w + 2; if (y + hh > pr.height) y = Math.max(0, pr.height - hh); Object.assign(sub.style, { left: x + 'px', top: y + 'px' }); });
+          renderMenu(it.sub, sub, null, level + 1).then(() => { const w = sub.offsetWidth; let x = r.right - pr.left - 2; if (x + w > pr.width) x = r.left - pr.left - w + 2; place(sub, x, r.top - pr.top - 4); });
         };
         b.addEventListener('click', open);
         b.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') { clearTimeout(b._t); b._t = setTimeout(open, 120); } });
         b.addEventListener('pointerleave', () => clearTimeout(b._t));
       } else {
         b.addEventListener('click', () => runItem(it));
-        b.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') host.querySelectorAll(':scope > .pt-submenu').forEach(m => m.remove()); });
+        b.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse' && !isNarrow(app)) closeFrom(level + 1); });
       }
       host.append(b);
     }
@@ -115,23 +121,24 @@ export function buildShell(app) {
   const openMenu = (btn, items) => {
     closeMenus();
     const m = h('div', { class: 'pt-menu', role: 'menu' });
-    appEl.append(m); openMenuEl = m; openBtn = btn; btn.setAttribute('aria-expanded', 'true');
-    renderMenu(items, m).then(() => { const r = btn.getBoundingClientRect(), pr = appEl.getBoundingClientRect(); let x = r.left - pr.left; if (x + m.offsetWidth > pr.width) x = Math.max(0, pr.width - m.offsetWidth); Object.assign(m.style, { left: x + 'px', top: (r.bottom - pr.top) + 'px' }); m.querySelector('.pt-mi:not([disabled])')?.focus({ preventScroll: true }); });
+    appEl.append(m); levels = [m]; openBtn = btn; btn.setAttribute('aria-expanded', 'true');
+    renderMenu(items, m).then(() => { if (levels[0] !== m) return; const r = btn.getBoundingClientRect(), pr = appEl.getBoundingClientRect(); place(m, r.left - pr.left, r.bottom - pr.top); m.querySelector('.pt-mi:not([disabled])')?.focus({ preventScroll: true }); });
   };
   shell.openMenu = openMenu;
-  appEl.addEventListener('pointerdown', e => { if (openMenuEl && !e.target.closest('.pt-menu') && !e.target.closest('.pt-menubtn') && !e.target.closest('.pt-ddbtn')) closeMenus(); }, true);
+  appEl.addEventListener('pointerdown', e => { if (levels.length && !e.target.closest('.pt-menu') && !e.target.closest('.pt-menubtn') && !e.target.closest('.pt-ddbtn')) closeMenus(); }, true);
   appEl.addEventListener('keydown', e => {
-    if (!openMenuEl) return;
-    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); const b = openBtn; closeMenus(); b?.focus(); return; }
-    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); const menu = document.activeElement?.closest('.pt-menu') || openMenuEl, list = [...menu.querySelectorAll(':scope > .pt-mi:not([disabled])')], i = list.indexOf(document.activeElement); list[(i + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length]?.focus(); }
-    if (e.key === 'ArrowRight' && document.activeElement?.classList.contains('pt-hassub')) { e.preventDefault(); document.activeElement.click(); setTimeout(() => document.activeElement?.closest('.pt-menu')?.querySelector('.pt-submenu .pt-mi')?.focus(), 150); }
-    if (e.key === 'ArrowLeft') { const sub = document.activeElement?.closest('.pt-submenu'); if (sub) { e.preventDefault(); const owner = sub.parentElement; sub.remove(); owner.querySelector('.pt-hassub')?.focus(); } }
+    if (!levels.length) return;
+    const cur = document.activeElement, menu = cur?.closest('.pt-menu'), level = Math.max(0, levels.indexOf(menu));
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); if (level > 0) { const owner = levels[level]._owner; closeFrom(level); owner?.focus(); return; } const b = openBtn; closeMenus(); b?.focus(); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); const list = [...(menu || levels[0]).querySelectorAll(':scope > .pt-mi:not([disabled])')], i = list.indexOf(cur); list[(i + (e.key === 'ArrowDown' ? 1 : -1) + list.length) % list.length]?.focus(); }
+    if (e.key === 'ArrowRight' && cur?.classList.contains('pt-hassub')) { e.preventDefault(); cur.click(); setTimeout(() => levels.at(-1)?.querySelector('.pt-mi:not([disabled])')?.focus(), 200); }
+    if (e.key === 'ArrowLeft' && level > 0) { e.preventDefault(); const owner = levels[level]._owner; closeFrom(level); owner?.focus(); }
   });
   const MENUS = menuDefs(app);
   for (const [name, items] of MENUS) {
     const b = h('button', { type: 'button', class: 'pt-menubtn', role: 'menuitem', 'aria-haspopup': 'menu', 'aria-expanded': 'false', textContent: name, dataset: { menu: name } });
     b.addEventListener('click', () => openBtn === b ? closeMenus() : openMenu(b, items));
-    b.addEventListener('pointerenter', e => { if (openMenuEl && openBtn !== b && e.pointerType === 'mouse') openMenu(b, items); });
+    b.addEventListener('pointerenter', e => { if (levels.length && openBtn && openBtn !== b && openBtn.classList.contains('pt-menubtn') && e.pointerType === 'mouse') openMenu(b, items); });
     menubar.append(b);
   }
 
@@ -166,7 +173,7 @@ export function buildShell(app) {
     for (const b of appEl.querySelectorAll('[data-tool]')) { const on = b.dataset.tool === app.toolId; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
     swatchFg.style.background = css(app.colors.fg); swatchBg.style.background = css(app.colors.bg);
     qm.classList.toggle('on', app.quickMask);
-    panelToggle.textContent = appEl.classList.contains('pt-panels-open') ? 'Panels ▾' : 'Layers ▸';
+    panelToggle.textContent = appEl.classList.contains('pt-panels-open') ? '✕ Close panels' : 'Layers ▸';
     shell.syncRibbon?.();
     shell.syncOptions();
     syncStatus();
@@ -260,6 +267,11 @@ function buildRibbon(app, ribbon, openMenu) {
   const brushBtn = h('button', { type: 'button', class: 'pt-rbig pt-ddbtn', title: 'Brushes', 'aria-haspopup': 'menu', dataset: { tool: 'brush' } }, h('span', { class: 'pt-ricon', textContent: '🖌' }), h('span', { textContent: 'Brushes ▾' }));
   brushBtn.addEventListener('click', () => openMenu(brushBtn, BRUSHES.map(b => M(b.name, () => { app.setOpt('brush', b.id); app.setTool('brush'); }, { checked: () => app.opts.brush === b.id && app.toolId === 'brush' }))));
   ribbon.append(grp('Brushes', brushBtn));
+  // effects: the gallery, and "Fix blurry photo" (makes the soft edges of an out-of-focus photo crisp) one click away
+  const effectsBtn = small('✨', 'Effects', () => app.openGallery(), 'Effects: sepia tone, cartoon, oil paint and many more');
+  const fixBtn = small('🔍', 'Fix blurry photo', async () => { const all = await app.effectList(), f = all.find(e => /blurry/i.test(e.name)) || all.find(e => e.id === 'unsharp-mask') || all.find(e => e.group === 'Sharpen'); if (f) app.openEffect(f); }, 'Fix blurry photo: makes the soft edges of an out-of-focus photo crisp again');
+  const adjBtn = small('🎚', 'Adjust colours', () => openMenu(adjBtn, async () => { const all = await app.effectList(); return all.filter(e => e.group === 'Adjust').map(e => M(e.name + (e.params?.length ? '…' : ''), () => app.openEffect(e))); }), 'Brightness, contrast, hue, saturation, gamma and the other picture adjustments');
+  ribbon.append(grp('Effects', h('div', { class: 'pt-rcol' }, effectsBtn, fixBtn, adjBtn)));
   // shapes
   const shapeGrid = h('div', { class: 'pt-shapegrid', role: 'listbox', 'aria-label': 'Shapes' });
   for (const s of SHAPES) {
@@ -282,13 +294,12 @@ function buildRibbon(app, ribbon, openMenu) {
   c1.addEventListener('click', () => { which = 'fg'; sync(); }); c2.addEventListener('click', () => { which = 'bg'; sync(); });
   const pal = h('div', { class: 'pt-palette', role: 'listbox', 'aria-label': 'Palette' });
   const fillPal = () => {
-    pal.replaceChildren(...[...PALETTE, ...app.custom.slice(0, 10)].map(c => { const b = h('button', { type: 'button', class: 'pt-pcol', style: { background: css(c) }, title: hex(c), 'aria-label': 'Colour ' + hex(c) }); b.addEventListener('click', () => app.setColor(which, c)); b.addEventListener('contextmenu', e => { e.preventDefault(); app.setColor('bg', c); }); return b; }));
+    pal.replaceChildren(...[...PALETTE.map(x => parseHex(x)), ...app.custom.slice(0, 10)].filter(Boolean).map(c => { const b = h('button', { type: 'button', class: 'pt-pcol', style: { background: css(c) }, title: hex(c), 'aria-label': 'Colour ' + hex(c) }); b.addEventListener('click', () => app.setColor(which, c)); b.addEventListener('contextmenu', e => { e.preventDefault(); app.setColor('bg', c); }); return b; }));
   };
   fillPal();
   const editBtn = big('🎨', 'Edit colours', async () => { await editColours(app, which); fillPal(); }, 'Edit colours: any colour, with the colour picker');
-  const effectsBtn = big('✨', 'Effects', () => app.openGallery(), 'Effects: sepia, cartoon, oil paint, fix a blurry photo and many more');
-  const fixBtn = big('🔍', 'Fix blurry', async () => { const all = await app.effectList(), f = all.find(e => /blurry/i.test(e.name)) || all.find(e => e.id === 'unsharp-mask') || all.find(e => e.group === 'Sharpen'); if (f) app.openEffect(f); }, 'Fix a blurry photo: makes soft edges crisp again');
-  ribbon.append(grp('Colours', h('div', { class: 'pt-rcol2' }, c1, c2), pal, editBtn), grp('Effects', effectsBtn, fixBtn));
+  ribbon.append(grp('Colours', h('div', { class: 'pt-rcol2' }, c1, c2), pal, editBtn));
+  app.shell.fillPalette = fillPal;
   const sync = () => {
     c1.querySelector('.pt-chip').style.background = css(app.colors.fg); c2.querySelector('.pt-chip').style.background = css(app.colors.bg);
     c1.classList.toggle('on', which === 'fg'); c2.classList.toggle('on', which === 'bg');

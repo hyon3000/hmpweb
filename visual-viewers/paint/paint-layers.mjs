@@ -178,7 +178,8 @@ export const opParams = op => (op.params || []).map(([key, type, def, a, b]) => 
   if (type === 'bool') return { key, label, type, default: def };
   return { key, label, type: type === 'int' ? 'int' : 'number', default: def, min: a, max: b, step: type === 'int' ? 1 : (b - a) / 100 };
 });
-export async function libOperations() { const L = await loadLayersLib(); return L?.OPERATIONS ? [...L.OPERATIONS] : []; }
+// The library's operations, named in HMP's spelling (colour).
+export async function libOperations() { const L = await loadLayersLib(); return L?.OPERATIONS ? L.OPERATIONS.map(o => ({ ...o, name: o.name.replace(/olor/g, 'olour') })) : []; }
 const picked = app => { const s = app.selectedLayers(); return s.length > 1 ? s : app.doc.layers.filter(l => l.visible); };
 const docRect = app => ({ x: 0, y: 0, w: app.doc.width, h: app.doc.height });
 const visiblePicture = app => { const cv = composite(app.view, app.doc.layers, docRect(app)); return canvasImage(cv); };
@@ -201,6 +202,10 @@ export function addLayers(app, list, name, { dx = 0, dy = 0, group = null, hide 
 }
 // Layer > Separate, Select, Layer > Combine, File (animation): one entry of OPERATIONS.
 export async function runLibOp(app, opOrId) {
+  app.working = (app.working || 0) + 1;
+  try { return await runLibOpNow(app, opOrId); } finally { app.working--; }
+}
+async function runLibOpNow(app, opOrId) {
   const ops = await libOperations();
   const op = typeof opOrId === 'string' ? ops.find(o => o.id === opOrId) : opOrId;
   if (!op) { app.status(STILL_ADDING); return; }
@@ -402,7 +407,7 @@ function layersPanel(app) {
     parts.push(name);
     const marks = [x.locked ? '🔒︎' : x.lockPixels ? '✎' : x.lockPosition ? '✥' : x.lockAlpha ? '▦' : '', x.link ? '🔗︎' : '', app.hasStyles(x) ? 'fx' : '', x.text ? 'T' : ''].filter(Boolean).join(' ');
     if (marks) parts.push(h('span', { class: 'pt-lmarks', textContent: marks }));
-    row.append(...parts);
+    row.append(...parts.filter(Boolean));
     row.addEventListener('click', e => { if (e.shiftKey || e.ctrlKey || e.metaKey) { app.picked.has(x) ? app.picked.delete(x) : app.picked.add(x); app.picked.add(app.layer); } else { app.picked.clear(); app.editMask = false; } app.setActive(i); });
     row.addEventListener('dragstart', e => { e.dataTransfer.setData('text/x-paint-layer', String(i)); e.dataTransfer.effectAllowed = 'move'; });
     row.addEventListener('dragover', e => { if (e.dataTransfer.types.includes('text/x-paint-layer')) { e.preventDefault(); row.classList.add('pt-dropto'); } });

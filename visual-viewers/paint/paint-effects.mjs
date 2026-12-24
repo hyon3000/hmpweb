@@ -117,6 +117,10 @@ export function placeOf(src, out) {
 
 // Applies an effect to the active layer (one history step, with a progress bar and Cancel for big pictures).
 export async function applyEffect(app, e, params) {
+  app.working = (app.working || 0) + 1;
+  try { return await applyEffectNow(app, e, params); } finally { app.working--; }
+}
+async function applyEffectNow(app, e, params) {
   const t = target(app, e);
   if (!t) { app.status(app.sel ? 'The selection is empty.' : 'There is no layer to work on.'); return false; }
   if (t.l.locked || t.l.lockPixels) { app.lockedNote(); return false; }
@@ -214,13 +218,20 @@ export class Preview {
     if (this.manual && !force) return;
     if (this.running) { this.pending = { params: JSON.parse(JSON.stringify(params)), force: force || !!this.pending?.force }; return; }
     this.running = true;
-    const n = ++this.seq, ac = this.ac = new AbortController(), t0 = performance.now(), limit = warm.has(this.e.id) ? SLOW_MS : 1500; // the first run also loads the effect's code
-    const timer = force ? 0 : setTimeout(() => { if (this.running && n === this.seq) this.goManual(); }, limit);
+    const n = ++this.seq, ac = this.ac = new AbortController();
+    let timer = 0;
     this.onBusy?.(true);
     try {
       this.source();
+      if (!warm.has(this.e.id)) { // load the effect's code first on a tiny copy, so the timing below is the effect's own work
+        const tiny = shrink(this.src, Math.min(1, 24 / Math.max(this.src.width, this.src.height)));
+        try { await runEffect(this.app, this.e, tiny, scaleParams(this.e, params, this.k * tiny.width / this.src.width), { signal: ac.signal }); } catch (err) { if (err?.name === 'AbortError') throw err; }
+        warm.add(this.e.id);
+        if (n !== this.seq || this.stopped) return;
+      }
+      const t0 = performance.now();
+      if (!force) timer = setTimeout(() => { if (this.running && n === this.seq) this.goManual(); }, SLOW_MS);
       const out = await runEffect(this.app, this.e, this.src, scaleParams(this.e, params, this.k), { mask: this.mask, signal: ac.signal });
-      warm.add(this.e.id);
       const dt = performance.now() - t0; this.times.push(Math.round(dt));
       if (n !== this.seq || this.stopped) return;
       this.canvas.width = out.width; this.canvas.height = out.height;
@@ -345,7 +356,7 @@ export async function gallery(app, startGroup) {
     const wasLive = row ? row.live.checked : true;
     row = previewRow(app, pv, () => params); row.live.checked = wasLive;
     const refresh = () => { if (row.live.checked) pv.update(params); };
-    right.replaceChildren(h('div', { class: 'pt-gal-title', textContent: e.name }), e.params?.length ? paramControls(app, e.params, params, refresh, { pickPoint }) : h('p', { class: 'pt-hint', textContent: 'This effect has no settings.' }), row, sizeNote(app, e));
+    right.replaceChildren(h('div', { class: 'pt-gal-title', textContent: e.name }), e.params?.length ? paramControls(app, e.params, params, refresh, { pickPoint }) : h('p', { class: 'pt-hint', textContent: 'This effect has no settings.' }), row, sizeNote(app, e) || '');
     for (const b of grid.querySelectorAll('.pt-gal-item')) { const on = b.dataset.id === e.id; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); }
     if (row.live.checked) pv.update(params);
     app.effectDialogOpen = { e, pv, params, dialog: d.dlg };

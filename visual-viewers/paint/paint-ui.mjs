@@ -29,7 +29,7 @@ export function openDialog(app, title, { body, buttons = [['OK', 'ok', { primary
   dlg.append(h('div', { class: 'caption' }, h('span', { textContent: title }), x), h('div', { class: 'pt-dlg-body' }, body), actions);
   let done;
   const result = new Promise(r => { done = r; });
-  const finish = v => { if (!dlg.isConnected) return; dlg.close(); dlg.remove(); done(v); };
+  const finish = v => { if (!dlg.isConnected) return; dlg.close(); dlg.remove(); if (!app.dialog.querySelector('dialog.pt-dlg[open]')) app.focusCanvas?.(); done(v); }; // the keys go back to the picture
   for (const [label, value, o = {}] of buttons) {
     const b = h('button', { type: 'button', class: o.primary ? 'pt-primary' : '', textContent: label });
     b.addEventListener('click', async () => { if (onButton && await onButton(value, b) === false) return; finish(value); });

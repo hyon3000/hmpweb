@@ -22,7 +22,7 @@ export const TOOL_NAMES = {
 /* ===================== pointer plumbing ===================== */
 export function attachPointer(app) {
   const st = app.view.stage, pointers = new Map();
-  let pan = null, pinch = null, active = null, spaceDown = false;
+  let pan = null, pinch = null, active = null, spaceDown = false, last = null;
   const point = e => {
     const p = app.view.toDoc(e.clientX, e.clientY);
     p.pressure = e.pointerType === 'pen' ? (e.pressure || 0.5) : 1;
@@ -47,7 +47,7 @@ export function attachPointer(app) {
     e.preventDefault();
     app.focusCanvas();
     try { st.setPointerCapture(e.pointerId); } catch { /* fine */ }
-    active = e.pointerId;
+    active = e.pointerId; last = { x: e.clientX, y: e.clientY };
     try { app.tool?.down?.(point(e), e); } catch (err) { active = null; app.fail(err); }
   };
   const move = e => {
@@ -64,6 +64,7 @@ export function attachPointer(app) {
       }
     }
     if (active === e.pointerId) {
+      last = { x: e.clientX, y: e.clientY };
       try {
         const list = app.tool?.wantsAll && e.getCoalescedEvents ? e.getCoalescedEvents() : [];
         if (list.length > 1) for (const ce of list) app.tool.move?.(point(ce), ce);
@@ -77,7 +78,11 @@ export function attachPointer(app) {
     if (pan && e.pointerId === pan.id) { pan = null; return; }
     if (active !== e.pointerId) return;
     active = null;
-    try { app.tool?.up?.(point(e), e); } catch (err) { app.fail(err); }
+    try {
+      if (last && (last.x !== e.clientX || last.y !== e.clientY)) app.tool?.move?.(point(e), e); // the pointer moved again without a move event
+      last = null;
+      app.tool?.up?.(point(e), e);
+    } catch (err) { app.fail(err); }
   };
   st.addEventListener('pointerdown', down);
   st.addEventListener('pointermove', move);
@@ -679,7 +684,7 @@ export class ShapeTool extends Tool {
       if (s.id === 'curve' && s.phase < 3) { s.phase++; this.drag = { what: 'c' + s.phase, p0: p }; this.bend(p); return; } // the two bends after the first line
       if (s.id === 'polygon' && !s.closed) {
         const f = s.p[0];
-        if (s.p.length > 2 && Math.hypot(p.x - f[0], p.y - f[1]) * app.view.zoom < 8) { s.closed = true; s.p.pop(); app.view.invalidate(); app.view.drawOverlay(); return; }
+        if (s.p.length > 2 && Math.hypot(p.x - f[0], p.y - f[1]) * app.view.zoom < 8) { s.closed = true; app.view.invalidate(); app.view.drawOverlay(); return; } // a click on the first corner closes it
         s.p.push([p.x, p.y]); this.drag = { what: 'p' + (s.p.length - 1), p0: p }; app.view.invalidate(); return;
       }
       const h = this.hit(p);
@@ -731,7 +736,7 @@ export class ShapeTool extends Tool {
   }
   up() {
     const s = this.s, d = this.drag; this.drag = null; if (!s || !d) return;
-    if (d.what === 'new' && s.id === 'polygon') return;
+    if (d.what === 'new' && s.id === 'polygon') { if (s.p.length === 2 && Math.hypot(s.p[1][0] - s.p[0][0], s.p[1][1] - s.p[0][1]) * this.app.view.zoom < 3) s.p.pop(); return; } // a click (no drag) starts with one corner
     if (d.what === 'new') {
       const z = this.app.view.zoom, tiny = s.p ? Math.hypot(s.p.at(-1)[0] - s.p[0][0], s.p.at(-1)[1] - s.p[0][1]) * z < 3 : Math.abs(s.x1 - s.x0) * z < 3 && Math.abs(s.y1 - s.y0) * z < 3;
       if (tiny) { this.s = null; this.detach(); this.app.onShapeEdit?.(false); this.app.view.drawOverlay(); return; }
@@ -766,7 +771,7 @@ export class ShapeTool extends Tool {
   cancel() { this.s = null; this.detach(); this.app.onShapeEdit?.(false); this.app.view.drawOverlay(); }
   key(e) {
     const s = this.s; if (!s) return false;
-    if (e.key === 'Enter') { if (s.id === 'polygon' && !s.closed) { s.p.pop(); if (s.p.length > 2) s.closed = true; this.app.view.invalidate(); } else this.commit(); return true; }
+    if (e.key === 'Enter') { if (s.id === 'polygon' && !s.closed && s.p.length > 2) { s.closed = true; this.app.view.invalidate(); this.app.view.drawOverlay(); } else this.commit(); return true; }
     if (e.key === 'Escape') { this.cancel(); return true; }
     return false;
   }
