@@ -1,11 +1,13 @@
 // HMP Paint filter library. list() / get(id) / run(id, img, params, opts) / histogram(img, mask) / margin(id, params).
 // img = { width, height, data: Uint8ClampedArray RGBA, straight alpha }.  Filters never change their input.
-import { META, effectMargin } from './meta.mjs?v=0';
+import { META as BASE_META, effectMargin } from './meta.mjs?v=0';
+import { PACK_META, PACK_MODS } from './packs.mjs?v=0';
 import { mixMask, clone, parseColor, clamp } from './core.mjs?v=0';
 
+const META = [...BASE_META, ...PACK_META];
 export { META };
 const byId = new Map(META.map(m => [m.id, m]));
-const MODS = { adjust: () => import('./adjust.mjs?v=0'), blur: () => import('./blur.mjs?v=0'), sharpen: () => import('./sharpen.mjs?v=0'), noise: () => import('./noise.mjs?v=0'), distort: () => import('./distort.mjs?v=0'), stylize: () => import('./stylize.mjs?v=0'), render: () => import('./render.mjs?v=0'), light: () => import('./light.mjs?v=0') };
+const MODS = { ...PACK_MODS, adjust: () => import('./adjust.mjs?v=0'), blur: () => import('./blur.mjs?v=0'), sharpen: () => import('./sharpen.mjs?v=0'), noise: () => import('./noise.mjs?v=0'), distort: () => import('./distort.mjs?v=0'), stylize: () => import('./stylize.mjs?v=0'), render: () => import('./render.mjs?v=0'), light: () => import('./light.mjs?v=0') };
 const cache = new Map();
 
 const publicMeta = m => ({ id: m.id, name: m.name, group: m.group, params: m.params, preview: m.preview, ...(m.sizeChange ? { sizeChange: true } : {}), tier: m.tier });

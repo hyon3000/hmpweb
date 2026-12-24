@@ -1,16 +1,17 @@
 // The list of everything the Paint filter library offers (no code of the filters themselves: those load on demand).
 // mod = file that holds the code, tier = how important it is (1 core, 2 common, 3 extra).
-const num = (key, label, min, max, def, step = 1) => ({ key, label, type: 'number', min, max, step, default: def });
-const int = (key, label, min, max, def) => ({ key, label, type: 'int', min, max, step: 1, default: def });
-const angle = (key, label, def = 0) => ({ key, label, type: 'angle', min: -360, max: 360, step: 1, default: def });
-const color = (key, label, def) => ({ key, label, type: 'color', default: def });
-const bool = (key, label, def = false) => ({ key, label, type: 'bool', default: def });
-const choice = (key, label, choices, def) => ({ key, label, type: 'choice', choices, default: def || choices[0] });
-const point = (key, label, x = 0.5, y = 0.5) => ({ key, label, type: 'point', min: 0, max: 1, default: { x, y } });
+export const num = (key, label, min, max, def, step = 1) => ({ key, label, type: 'number', min, max, step, default: def });
+export const int = (key, label, min, max, def) => ({ key, label, type: 'int', min, max, step: 1, default: def });
+export const angle = (key, label, def = 0) => ({ key, label, type: 'angle', min: -360, max: 360, step: 1, default: def });
+export const color = (key, label, def) => ({ key, label, type: 'color', default: def });
+export const bool = (key, label, def = false) => ({ key, label, type: 'bool', default: def });
+export const choice = (key, label, choices, def) => ({ key, label, type: 'choice', choices, default: def || choices[0] });
+export const point = (key, label, x = 0.5, y = 0.5) => ({ key, label, type: 'point', min: 0, max: 1, default: { x, y } });
 const ident = { inBlack: 0, inWhite: 255, gamma: 1, outBlack: 0, outWhite: 255 };
-const levels = (key, label) => ({ key, label, type: 'levels', min: 0, max: 255, default: { ...ident } });
-const seed = () => int('seed', 'Random seed', 0, 99999, 1);
-const F = (id, name, group, mod, tier, preview, params, extra) => ({ id, name, group, params, preview, mod, tier, ...extra });
+export const levels = (key, label) => ({ key, label, type: 'levels', min: 0, max: 255, default: { ...ident } });
+export const seed = () => int('seed', 'Random seed', 0, 99999, 1);
+export const text = (key, label, def = '') => ({ key, label, type: 'text', default: def });
+export const F = (id, name, group, mod, tier, preview, params, extra) => ({ id, name, group, params, preview, mod, tier, ...extra });
 const cb = (p, name) => [num(p + 'CR', name + ': cyan to red', -100, 100, 0), num(p + 'MG', name + ': magenta to green', -100, 100, 0), num(p + 'YB', name + ': yellow to blue', -100, 100, 0)];
 const mix = (o, def) => ['r', 'g', 'b', 'c'].map((s, i) => num(o + s, `${{ r: 'Red', g: 'Green', b: 'Blue' }[o]} channel: ${['red', 'green', 'blue', 'constant'][i]} %`, -200, 200, i === 3 ? 0 : (s === o ? 100 : 0)));
 const light = (extra) => [color('color', 'Colour', '#000000'), num('opacity', 'Opacity %', 0, 100, 75), ...extra];
