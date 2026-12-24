@@ -393,6 +393,11 @@ try:
     check('overText (a): a full-page photo with a title painted over it has no flag', len(o3) == 1 and o3[0]['over'] is False, str(o3))
     check('overText (b): header, photo, caption over the photo: no flag', len(o4) == 1 and o4[0]['over'] is False, str(o4))
     goto_page(1); time.sleep(1); click(*at(1, (40, 10, 100, 60), .3, .5)[:2]); check('overText: a click on the picture where the text is under it selects the picture', wait(lambda: sel() is not None and sel().startswith('img:0:'), 40), str(sel()))
+    BOXJS = """const out=[];for(const D of [document,...[...document.querySelectorAll('iframe')].map(f=>{try{return f.contentDocument}catch(e){return null}}).filter(Boolean)]){const e=D.querySelector('.hmp-ov[contenteditable=true],.hmp-rb[contenteditable=true],[contenteditable=true]:not(body)');if(e)out.push(e.className||e.tagName)}return out"""
+    time.sleep(1.5); bx = js(BOXJS); check('overText: and no text box or caret opens under the picture for that same click (frameClick path)', not bx, str(bx))
+    press(Keys.ESCAPE); click(5, 400); time.sleep(.5); goto_page(1); time.sleep(1)
+    click(*at(1, (40, 10, 100, 60), 1.4, .5)[:2]); time.sleep(2.5)   # the same line of text, right of the picture's edge (the picture is 100 pt wide, the text about 180 pt)
+    bx2 = js(BOXJS); check('overText: a click on the same text outside the picture opens the text box and selects no picture', bool(bx2) and sel() is None, str((bx2, sel())))
     press(Keys.ESCAPE); click(5, 400); time.sleep(.5); goto_page(3)
     click(*at(3, (40, 40, 60, 20), .5, .5)[:2]); time.sleep(2.5)
     check('overText (a): a click on the title over the full-page photo does not select the photo (the text opens)', sel() is None and not sess("(s.pics&&s.pics.selected)||''"), str(sel()))
