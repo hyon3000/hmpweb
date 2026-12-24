@@ -7,6 +7,9 @@ const LIVE=5,AHEAD=1400;
 // (the page box is the .hmp-dxp element; its width and margins come from the section). They are absolute, so page height never changes.
 function placeFloating(page,inner,pr){
  const list=inner.querySelectorAll('[data-ab]');if(!list.length)return;
+ // stacking: the pictures drawn in front of the text follow their relativeHeight (data-pz), not just the order they were found
+ const front=[...list].filter(el=>el.style.zIndex==='2').map(el=>({el,z:+(el.querySelector('[data-pz]')?.dataset.pz)||0})).sort((a,b)=>a.z-b.z);
+ front.forEach((f,i)=>{f.el.style.zIndex=String(2+i)});
  const z=parseFloat(page.style.zoom)||1,pageTop=page.getBoundingClientRect().top;
  for(const el of list){
   const br=el.getBoundingClientRect(),w=br.width/z,h=br.height/z,d=el.dataset;
