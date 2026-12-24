@@ -14,6 +14,10 @@
    "kind": "node"
   },
   {
+   "file": "test-zip-add-entry.mjs",
+   "kind": "node"
+  },
+  {
    "file": "test-sheet-clef-mode.cjs",
    "kind": "node"
   },

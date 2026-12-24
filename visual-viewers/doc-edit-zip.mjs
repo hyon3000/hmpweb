@@ -36,7 +36,8 @@ function withoutZip64(x) {
   const out = new Uint8Array(keep.reduce((n, b) => n + b.length, 0)); let o = 0; for (const b of keep) { out.set(b, o); o += b.length; }
   return out;
 }
-// replacements: Map(name -> Uint8Array). write(blobOrBytes) is awaited in order. Returns the number of bytes written.
+// replacements: Map(name -> Uint8Array). A name the package does not have yet is ADDED as a new entry after the existing ones
+// (a picture and the like), in the order given. write(blobOrBytes) is awaited in order. Returns the number of bytes written.
 export async function writePatched(dir, replacements, write, signal) {
   const order = [...dir.entries].sort((a, b) => a.lho - b.lho);
   const lhoNew = new Map(), patch = new Map();
@@ -58,6 +59,22 @@ export async function writePatched(dir, replacements, write, signal) {
     v.setUint32(22, data.length, true); v.setUint16(26, nameBytes.length, true); v.setUint16(28, 0, true); head.set(nameBytes, 30);
     await write(head); await write(body); pos += head.length + body.length;
     patch.set(en, { method, crc, csize: body.length, usize: data.length, flags });
+  }
+  // New entries: UTF-8 names, today's DOS date/time, deflated unless that does not make them smaller (PNG / JPEG are stored).
+  const now = new Date(), dosTime = (now.getHours() << 11 | now.getMinutes() << 5 | now.getSeconds() >> 1) & 0xffff;
+  const dosDate = (Math.max(0, now.getFullYear() - 1980) << 9 | (now.getMonth() + 1) << 5 | now.getDate()) & 0xffff, added = [];
+  for (const [name, data] of replacements) {
+    if (dir.byName.has(name)) continue;
+    signal?.throwIfAborted();
+    if (data.length >= Z32) throw new ZipError('This part is too large to save inside the package.');
+    let method = 8, body = await flateDeflate(data, { raw: true });
+    if (!body || body.length >= data.length) { method = 0; body = data; }
+    const nameBytes = new TextEncoder().encode(name), crc = crc32(data), head = new Uint8Array(30 + nameBytes.length), v = new DataView(head.buffer);
+    v.setUint32(0, 0x04034b50, true); v.setUint16(4, 20, true); v.setUint16(6, 0x0800, true); v.setUint16(8, method, true);
+    v.setUint16(10, dosTime, true); v.setUint16(12, dosDate, true); v.setUint32(14, crc, true); v.setUint32(18, body.length, true);
+    v.setUint32(22, data.length, true); v.setUint16(26, nameBytes.length, true); v.setUint16(28, 0, true); head.set(nameBytes, 30);
+    added.push({ nameBytes, method, crc, csize: body.length, usize: data.length, lho: pos });
+    await write(head); await write(body); pos += head.length + body.length;
   }
   // Central directory in its original order, with the new offsets. A record keeps its bytes except the patched fields; it is only
   // re-laid-out when a value needs (or already had) a ZIP64 extra field.
@@ -82,8 +99,15 @@ export async function writePatched(dir, replacements, write, signal) {
     dv.setUint32(24, force[0] ? Z32 : vals[0], true); dv.setUint32(20, force[1] ? Z32 : vals[1], true); dv.setUint32(42, force[2] ? Z32 : vals[2], true);
     recs.push(rec); cdLen += rec.length;
   }
+  for (const a of added) {   // central records of the new entries (a ZIP64 extra only when the entry starts past 4 GiB)
+    const big = a.lho >= Z32, z = big ? zip64Extra([a.lho]) : new Uint8Array(0), rec = new Uint8Array(46 + a.nameBytes.length + z.length), dv = new DataView(rec.buffer);
+    dv.setUint32(0, 0x02014b50, true); dv.setUint16(4, big ? 45 : 20, true); dv.setUint16(6, big ? 45 : 20, true); dv.setUint16(8, 0x0800, true); dv.setUint16(10, a.method, true);
+    dv.setUint16(12, dosTime, true); dv.setUint16(14, dosDate, true); dv.setUint32(16, a.crc, true); dv.setUint32(20, a.csize, true); dv.setUint32(24, a.usize, true);
+    dv.setUint16(28, a.nameBytes.length, true); dv.setUint16(30, z.length, true); dv.setUint32(42, big ? Z32 : a.lho, true);
+    rec.set(a.nameBytes, 46); rec.set(z, 46 + a.nameBytes.length); recs.push(rec); cdLen += rec.length;
+  }
   const cdOut = new Uint8Array(cdLen); let o = 0; for (const r of recs) { cdOut.set(r, o); o += r.length; }
-  const eocd = endRecords(dir.entries.length, cdLen, cdStart);
+  const eocd = endRecords(dir.entries.length + added.length, cdLen, cdStart);
   await write(cdOut); await write(eocd);
   return cdStart + cdOut.length + eocd.length;
 }
