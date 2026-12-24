@@ -259,6 +259,9 @@ def run_format(ext):
     ed = store(); pk = next((x for x in ed if x.startswith('pic:')), None); P = ed.get(pk)
     check(f'{ext}: Ctrl+C, Ctrl+V pastes a new picture with the same size and crop', okp and abs(P['w'] - e['width']) < .6 and P['crop'] and abs(P['crop']['l'] - e['crop']['l']) < 1e-3 and P['at']['kind'] == 'cell', str(P))
     check(f'{ext}: the pasted picture is selected', sel() == pk, str(sel()))
+    lo_, lp_ = layer(k), layer(pk)   # the copy sits 18 pt right and below the original (in grid coordinates), then belongs to the cell under that point
+    kpx = lo_['w'] / e['width'] if lo_ and e.get('width') else 1
+    check(f'{ext}: the pasted copy lands 18 pt right and below the original', bool(lo_ and lp_) and abs((lp_['l'] - lo_['l']) - 18 * kpx) < 3 and abs((lp_['t'] - lo_['t']) - 18 * kpx) < 3, f'{lo_} -> {lp_} (px per pt {kpx:.2f})')
     press('x', mods=(CTRL,)); time.sleep(.6); check(f'{ext}: Ctrl+X removes it again', pk not in store(), str(list(store())))
     press('v', mods=(CTRL,)); check(f'{ext}: Ctrl+V puts it back from the program\'s own copy', wait(lambda: any(x.startswith('pic:') for x in store()), 10))
     # --- delete + undo / redo

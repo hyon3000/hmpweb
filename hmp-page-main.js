@@ -1211,7 +1211,7 @@ function hmpDocEditAttach(session, file) {
     if (!document.getElementById('hmp-editbar-css')) {
         const st = document.createElement('style'); st.id = 'hmp-editbar-css';
         st.textContent = '#hmp-visual-stage.hmp-has-editbar{display:flex;flex-direction:column}#hmp-visual-stage.hmp-has-editbar>div:not(.hmp-editbar){flex:1 1 0;min-height:0;height:auto}#hmp-visual-stage.hmp-has-editbar>.hmp-editbar{flex:none;height:auto}.hmp-editbar{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding:5px 8px;background:#e9edf3;color:#111;font:14px system-ui,sans-serif;border-bottom:1px solid #b9c2d0}.hmp-editbar button{font:inherit;padding:4px 10px;min-height:32px;color:#111}.hmp-editbar button:disabled{color:#7b8496}.hmp-editbar [hidden]{display:none}.hmp-editbar button[aria-pressed=true]{background:#1a6fd6;color:#fff}';
-        st.textContent += '.hmp-chip button svg{display:none}@media (max-width:600px){.hmp-chip{flex-wrap:nowrap;gap:2px;max-width:calc(100% - 128px)}.hmp-editbar.hmp-chip button{font-size:0;min-width:36px;padding:2px 3px}.hmp-chip button svg{display:block}.hmp-editbar.hmp-chip .hde-reason{flex:0 1 auto;font-size:12px}.hmp-editbar.hmp-chip .hde-reason:empty{display:none}.hmp-chip>span:first-child{font-size:12px;white-space:nowrap}.hmp-pic-status{display:none!important}.hde-chip{font-size:0!important;padding:5px 12px!important}.hde-chip::after{content:"Save as\\2026";font-size:13px}}@media (max-width:380px){.hde-chip{bottom:68px!important}.hmp-chip{max-width:calc(100% - 32px)}}';
+        st.textContent += '.hmp-chip button svg{display:none}@media (max-width:600px){.hmp-chip{flex-wrap:nowrap;gap:2px;max-width:calc(100% - 128px)}.hmp-editbar.hmp-chip button{font-size:0;min-width:36px;padding:2px 3px}.hmp-chip button svg{display:block}.hmp-editbar.hmp-chip .hde-reason{flex:0 1 auto;font-size:12px}.hmp-editbar.hmp-chip .hde-reason:empty{display:none}.hmp-chip>span:first-child{font-size:12px;white-space:nowrap}.hmp-pic-status{display:none!important}.hde-toast{bottom:68px!important}.hde-chip{font-size:0!important;padding:5px 12px!important}.hde-chip::after{content:"Save as\\2026";font-size:13px}}@media (max-width:380px){.hde-chip{bottom:68px!important}.hde-toast{bottom:112px!important}.hmp-chip{max-width:calc(100% - 32px)}}';
         document.head.append(st);
     }
     const host = $('hmp-visual-stage'), bar = document.createElement('div');
@@ -1229,6 +1229,22 @@ function hmpDocEditAttach(session, file) {
     bar.style.cssText = 'position:absolute;inset:auto auto 14px 16px;width:auto;height:auto;z-index:12;border:1px solid #b9c2d0;border-radius:6px;box-shadow:0 1px 4px #0003;padding:3px 6px';
     if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
     host.insertBefore(bar, session.container); session.editBar = bar;
+    // The strip floats over the page: when a selected picture or the active cell of a sheet is under it, it fades and lets presses through (so a press meant for a cell never hits Undo).
+    const dodge = () => {
+        if (hmpVisualSession !== session || !bar.isConnected) { clearInterval(dodgeT); return; }
+        let hit = false; const r = bar.getBoundingClientRect();
+        if (bar.style.display !== 'none' && r.width) for (const q of document.querySelectorAll('.hmp-pic[data-sel],.hsg-act')) {
+            if (q.hidden) continue; const x = q.getBoundingClientRect();
+            if (x.width && !(x.right < r.left - 4 || x.left > r.right + 4 || x.bottom < r.top - 4 || x.top > r.bottom + 4)) { hit = true; break; }
+        }
+        if (!hit && bar.style.display !== 'none' && r.width) {   // the text being edited (caret / focused box) under the strip
+            const a = document.activeElement, sel_ = getSelection(); let q = a && a !== document.body && session.container.contains(a) && !bar.contains(a) ? a.getBoundingClientRect() : null;
+            try { if (!q && sel_?.rangeCount && session.container.contains(sel_.anchorNode)) { const g = sel_.getRangeAt(0).getBoundingClientRect(); if (g.height) q = g; } } catch {}
+            if (q && q.width !== undefined && q.height < 160 && !(q.right < r.left - 4 || q.left > r.right + 4 || q.bottom < r.top - 4 || q.top > r.bottom + 4)) hit = true;
+        }
+        bar.style.opacity = hit ? '.3' : ''; bar.style.pointerEvents = hit ? 'none' : '';
+    };
+    const dodgeT = setInterval(dodge, 300); for (const t of ['pointerup', 'keyup']) document.addEventListener(t, () => setTimeout(dodge, 30), true);
     let sync = () => {
         const de = session.docEdit, n = de ? de.count() : 0, np = de?.pictureEditCount?.() ?? de?.pictureCount?.() ?? 0, nt = n - np, pl = (k, w) => k + ' ' + w + (k === 1 ? '' : 's');
         count.textContent = [nt ? pl(nt, 'text edit') : '', np ? pl(np, 'picture') : ''].filter(Boolean).join(' · ');
@@ -1318,7 +1334,7 @@ function hmpDocEditAttach(session, file) {
             const a = document.activeElement; if (a && a !== document.body && !session.container.contains(a) && a.closest?.('input,textarea,select')) return;
             e.preventDefault(); e.stopPropagation(); if (info.pics.unsupported) { say(info.no); return; } whenReady(c => c.pasted(fs));
         };
-        const picInput = Object.assign(document.createElement('input'), { type: 'file', multiple: true, accept: 'image/*', hidden: true });
+        const picInput = Object.assign(document.createElement('input'), { type: 'file', multiple: true, accept: 'image/*', hidden: true }); picInput.style.display = 'none'; picInput.tabIndex = -1; // a rule that sets display on the strip's children must not show the raw file box
         picInput.addEventListener('change', () => { const fs = [...picInput.files]; picInput.value = ''; if (fs.length) whenReady(c => c.pasted(fs)); });
         import('./visual-viewers/doc-picture-keys.mjs?v=a9f103c9').then(m => { kmod = m; picInput.accept = m.PICK_ACCEPT; }); // tiny module: tells a picture file from other files without loading the picture UI
         const isImg = f => (kmod ? kmod.isImageFile(f) : /^image\//.test(f.type || ''));

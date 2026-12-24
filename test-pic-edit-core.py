@@ -33,10 +33,10 @@ def inline(id, rid, w, h): cx, cy = w * E, h * E; return f'<w:r><w:drawing><wp:i
 def anchor(id, rid, w, h, rh, x, y): cx, cy = w * E, h * E; return (f'<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="{rh}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>'
     f'<wp:positionH relativeFrom="page"><wp:posOffset>{x * E}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>{y * E}</wp:posOffset></wp:positionV><wp:extent cx="{cx}" cy="{cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="{id}" name="Picture {id}"/><wp:cNvGraphicFramePr/>{graphic(id, rid, cx, cy)}</wp:anchor></w:drawing></w:r>')
 A_POS, B_POS, SIZE = (200, 250), (260, 290), (150, 100)
-def make_doc(path):
+def make_doc(path, apos=A_POS):
     for n, c in (('a', (220, 30, 30)), ('b', (30, 60, 220)), ('c', (30, 170, 60))): F.make_png(tmp / (n + '.png'), 120, 80, c)
     paras = [f'Paragraph number {i} lorem ipsum dolor sit amet consectetur adipiscing elit sed do' for i in range(1, 7)]
-    body = ''.join(f'<w:p><w:r><w:t xml:space="preserve">{p}</w:t></w:r>' + (inline(1, 'rId5', 90, 60) if i == 1 else '') + (anchor(2, 'rId6', *SIZE, 251660000, *A_POS) + anchor(3, 'rId7', *SIZE, 251660100, *B_POS) if i == 3 else '') + '</w:p>' for i, p in enumerate(paras))
+    body = ''.join(f'<w:p><w:r><w:t xml:space="preserve">{p}</w:t></w:r>' + (inline(1, 'rId5', 90, 60) if i == 1 else '') + (anchor(2, 'rId6', *SIZE, 251660000, *apos) + anchor(3, 'rId7', *SIZE, 251660100, *B_POS) if i == 3 else '') + '</w:p>' for i, p in enumerate(paras))
     F.zipw(path, {
       '[Content_Types].xml': XH + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
       '_rels/.rels': XH + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
@@ -290,6 +290,10 @@ try:
       for(const c of (root.matches('button')?[root]:root.querySelectorAll('button,select,input'))){if(c.hidden||c.closest('[hidden]'))continue;const r=c.getBoundingClientRect();if(!r.width||!r.height)continue;
         const x=r.left+r.width/2,y=r.top+r.height/2,e=document.elementFromPoint(x,y);if(x<0||y<0||x>innerWidth||y>innerHeight||!(e===c||c.contains(e)))out.push((c.getAttribute('aria-label')||c.title||c.className||c.tagName)+'@'+Math.round(x)+','+Math.round(y)+' -> '+(e&&(e.className||e.tagName)))}}return out"""
     def covered(name):
+        fi = js("return [...document.querySelectorAll('.hmp-chip input[type=file],#hmp-visual-stage input[type=file]')].filter(i=>{const r=i.getBoundingClientRect();return r.width>0&&r.height>0&&getComputedStyle(i).display!=='none'&&getComputedStyle(i).visibility!=='hidden'}).length")
+        check('phone: no raw file box is visible (' + name + ')', fi == 0, str(fi))
+        zt = js("const t=document.querySelector('.hde-toast'),c=document.querySelector('.hmp-chip');return t&&c?[+getComputedStyle(t).zIndex,+getComputedStyle(c).zIndex]:null")
+        check('phone: a toast is drawn above the edit strip (' + name + ')', bool(zt) and zt[0] > zt[1], str(zt))
         bad = js(COVER); check('phone: every format-bar control and chip button is fully visible (' + name + ')', not bad, str(bad)); n = js("return document.querySelectorAll('.hmp-fmtbar button,.hmp-chip button,.hde-chip').length"); check('phone: controls were found (' + name + ')', n >= 9, str(n))
         ov = js("const a=document.querySelector('.hde-chip'),b=document.querySelector('.hmp-chip');if(!a||a.hidden||!b)return false;const x=a.getBoundingClientRect(),y=b.getBoundingClientRect();return !(x.right<=y.left||x.left>=y.right||x.bottom<=y.top||x.top>=y.bottom)"); check('phone: the Save as pill and the edit chip do not overlap (' + name + ')', not ov)
     covered('text near the top'); shot('09a-phone-text-clicked-390')
@@ -370,6 +374,23 @@ try:
         cr = js("const a=document.activeElement;if(!a||a===document.body)return null;const r=a.getBoundingClientRect();return {t:r.top,b:r.bottom,tag:a.tagName}")
         check('deck: text editing started and the format bar shows', bool(fb) and bool(cr), str((fb, cr)))
         check('deck: the edited text is not covered by the format bar', not (fb and cr and cr['t'] < fb['b'] and cr['b'] > fb['t']), str((fb, cr))); shot('16-deck-text-390')
+    # ---- a floating picture drawn in front of text: a press on a letter under it selects the picture ----
+    OVER = tmp / 'over.docx'; make_doc(OVER, (150, 80)); launch(1280, 900)
+    check('over text: document opens', open_file(OVER)); time.sleep(2)
+    gp = js("""const a=document.querySelector('#hmp-visual-stage .hmp-dxp [data-pic="2"]');if(!a)return null;const R=a.getBoundingClientRect();const w=document.createTreeWalker(document.querySelector('#hmp-visual-stage .hmp-dxp'),NodeFilter.SHOW_TEXT);
+      for(let n=w.nextNode();n;n=w.nextNode()){if(a.contains(n)||!n.textContent.trim())continue;for(let i=0;i<n.length;i++){const r=document.createRange();r.setStart(n,i);r.setEnd(n,i+1);const b=r.getBoundingClientRect();if(b.width>2&&b.left>R.left+8&&b.right<R.right-8&&b.top>R.top+8&&b.bottom<R.bottom-8&&n.textContent[i].trim())return {x:(b.left+b.right)/2,y:(b.top+b.bottom)/2}}}return null""")
+    check('over text: a letter lies under the picture', bool(gp), str(gp))
+    if gp:
+        click(gp['x'], gp['y']); check('over text: a press on that letter selects the picture drawn in front of it', wait(lambda: sel() == 'img:2', 40), str(sel()))
+        # ---- the edit strip gets out of the way of a selected picture ----
+        press(Keys.ARROW_RIGHT); time.sleep(.6)   # one edit, so the strip is shown
+        cb = js("const c=document.querySelector('.hmp-chip');const r=c.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}")
+        L = layer('img:2'); cx0, cy0 = center(L); drag(cx0, cy0, cb['x'], cb['y']); time.sleep(1.0)
+        st_ = js("const c=document.querySelector('.hmp-chip');return [c.style.opacity,c.style.pointerEvents]")
+        check('a picture dragged under the edit strip: the strip fades and lets presses through', st_ == ['0.3', 'none'], str(st_)); shot('04a-chip-faded-1280')
+        L = layer('img:2'); cx0, cy0 = center(L); drag(cx0, cy0, 640, 300); time.sleep(1.0)
+        st_ = js("const c=document.querySelector('.hmp-chip');return [c.style.opacity,c.style.pointerEvents]")
+        check('and the strip is back when nothing is under it', st_ == ['', ''], str(st_))
     # ---- a picture that cannot be resized says why ----
     VDOC = tmp / 'vml.docx'
     zi = zipfile.ZipFile(DOC); vf = {n: zi.read(n) for n in zi.namelist()}; zi.close()
