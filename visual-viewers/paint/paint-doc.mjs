@@ -196,11 +196,12 @@ export function compositeInto(dst, src, blend = 'normal', alpha = 1, mask = null
   }
 }
 // The layer's mask (or null when it has none or it is turned off) cut to rectangle r, as a Uint8Array of r.w * r.h.
-// Outside the mask's own rectangle the mask's background value is used (mask.background, default 255 = show).
+// Outside the mask's own rectangle the mask's background value is used (mask.background; missing = 0 = hidden, as in the io
+// library's files). Masks made in Paint carry background 255 (reveal all) or 0 (hide all).
 export function maskRegion(l, r) {
   const m = l.mask;
   if (!m || m.enabled === false) return null;
-  const out = new Uint8Array(r.w * r.h).fill(m.background ?? 255), c = intersect(r, { x: m.x, y: m.y, w: m.width, h: m.height });
+  const out = new Uint8Array(r.w * r.h).fill(m.background ?? 0), c = intersect(r, { x: m.x, y: m.y, w: m.width, h: m.height });
   if (c) for (let j = c.y; j < c.y + c.h; j++) out.set(m.data.subarray((j - m.y) * m.width + (c.x - m.x), (j - m.y) * m.width + (c.x - m.x) + c.w), (j - r.y) * r.w + (c.x - r.x));
   return out;
 }
