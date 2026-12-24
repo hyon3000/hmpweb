@@ -173,6 +173,13 @@ export function parseOdf(xml, opts = {}) {
   return { kind, frames, shapes, styles, pageList, paraList, autoEnd, autoEmptyAt, bodyAt, pages };
 }
 
+// The fo:clip a frame's style gives (its own style, then the parents), or null. get(name) -> style entry of parseOdf().styles.
+export function effectiveClip(get, name) {
+  for (let st = name && get(name), n = 0; st && n < 8; st = st.parent && get(st.parent), n++) {
+    const m = st.gp && /\sfo:clip\s*=\s*"([^"]*)"/.exec(st.gp.tag); if (m) return parseClip(m[1]);
+  }
+  return null;
+}
 // A picture's id: where it is + its draw:name. Slides / drawings: "s<page>:<k>|<name>" (k = its number among the pictures of that page);
 // text: "p<paragraph>:<k>|<name>". The place lets a scanner that reads one page at a time give the same id as the writer; the name keeps the
 // id valid when paragraphs were added or removed by text edits. Frames named in `exclude` (pictures added by this very save) are not counted.

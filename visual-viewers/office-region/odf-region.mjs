@@ -12,16 +12,17 @@ function count(t,n){const s=at(t,'table',n)??'1';const v=Number(s);check(/^[0-9]
 function add(a,b){check(Number.isSafeInteger(a+b),'ODF coordinate overflow');return a+b}
 function range(first,last){check(Number.isSafeInteger(first)&&Number.isSafeInteger(last)&&first>=1&&last>=first&&last-first<1024,'Invalid paragraph range')}
 function bounded(s,b){check(s.length+b.length<=MAX,'Visible text budget');return s+b}
-async function content(file,visit,signal){
+async function contentStream(file,signal){
  let stream;
- if(/^fod[tsp]$/i.test(file.name?.split('.').pop()??'')){
+ if(/^fod[tspg]$/i.test(file.name?.split('.').pop()??'')){
    let pos=0;
    stream=new ReadableStream({async pull(c){try{signal?.throwIfAborted();if(pos>=file.size){c.close();return}const end=Math.min(file.size,pos+65536);const b=new Uint8Array(await file.slice(pos,end).arrayBuffer());pos=end;c.enqueue(b)}catch(e){c.error(e)}}},{highWaterMark:1});
  }else{
    const z=await openZip(file,signal);stream=await z.stream((await z.find(['content.xml'])).get('content.xml'));
  }
- return scanXml(stream,visit,signal);
+ return stream;
 }
+async function content(file,visit,signal){return scanXml(await contentStream(file,signal),visit,signal)}
 function textAppend(t,put){
  if(t.type==='text'){put(t.text);return}
  if(t.type!=='start')return;
@@ -33,17 +34,46 @@ function textAppend(t,put){
 // Reading is streamed like the text. A picture is {href|b64, w,h (px), clip (fo:clip text of its graphic style), name, z, anchor}; its bytes are fetched
 // afterwards (loadPictureBlobs) and only for pictures that are really drawn. Styles come before the body in content.xml, so one pass is enough.
 const IMG_MAX=24*1048576,B64_MAX=IMG_MAX*4/3+16;
-function styleClips(){
- const clips=new Map();let cur=null,size=null;
- return {clips,get size(){return size},visit(t){
-  if(t.type==='start'&&is(t,'style','style'))cur=(at(t,'style','family')==='graphic'||at(t,'style','family')==='presentation')?at(t,'style','name'):null;
-  else if(t.type==='end'&&is(t,'style','style'))cur=null;
-  else if(t.type==='start'&&is(t,'style','graphic-properties')&&cur){const c=at(t,'fo','clip');if(c)clips.set(cur,c)}
-  else if(t.type==='start'&&is(t,'style','page-layout-properties')&&!size){const w=lengthPx(at(t,'fo','page-width')),h=lengthPx(at(t,'fo','page-height'));if(w>0&&h>0)size={w,h}}
- }};
+// Styles: fo:clip of graphic styles (with their parents), page layouts and master pages. They come before the body in content.xml and in flat files;
+// for a package the common ones are read from styles.xml (docInfo).
+function styleInfo(){
+ const clips=new Map(),parents=new Map(),layouts=new Map(),masters=new Map();let cur=null,lay=null,size=null,firstLayout=null,firstMaster=null;
+ const px=v=>lengthPx(v)??0;
+ return {clips,layouts,masters,get size(){return size},get firstMaster(){return firstMaster},get firstLayout(){return firstLayout},
+  clipFor(name){for(let i=0;name&&i<8;i++){const c=clips.get(name);if(c)return c;name=parents.get(name)}return null},
+  layoutOfMaster(m){return layouts.get(masters.get(m))??null},
+  visit(t){
+   if(t.type==='start'&&is(t,'style','style')){const fam=at(t,'style','family');cur=(fam==='graphic'||fam==='presentation')?at(t,'style','name'):null;const par=at(t,'style','parent-style-name');if(cur&&par)parents.set(cur,par)}
+   else if(t.type==='end'&&is(t,'style','style'))cur=null;
+   else if(t.type==='start'&&is(t,'style','graphic-properties')&&cur){const c=at(t,'fo','clip');if(c)clips.set(cur,c)}
+   else if(t.type==='start'&&is(t,'style','page-layout'))lay=at(t,'style','name');
+   else if(t.type==='end'&&is(t,'style','page-layout'))lay=null;
+   else if(t.type==='start'&&is(t,'style','master-page')){const n=at(t,'style','name'),l=at(t,'style','page-layout-name');if(n&&l){masters.set(n,l);firstMaster??=n}}
+   else if(t.type==='start'&&is(t,'style','page-layout-properties')){
+    const w=lengthPx(at(t,'fo','page-width')),h=lengthPx(at(t,'fo','page-height'));
+    if(w>0&&h>0){const m=at(t,'fo','margin'),all=m==null?null:px(m);const o={w,h,ml:px(at(t,'fo','margin-left'))||(all??0),mr:px(at(t,'fo','margin-right'))||(all??0),mt:px(at(t,'fo','margin-top'))||(all??0),mb:px(at(t,'fo','margin-bottom'))||(all??0)};
+     if(lay)layouts.set(lay,o);if(!size){size={w,h};firstLayout=o}}
+   }
+  }};
+}
+// What the preview needs to know about the whole document, read once per file: whether it has any picture (documents without pictures keep their
+// old drawing, pixel for pixel), and the styles of styles.xml. Memory stays at one piece of the stream.
+const docCache=new WeakMap();
+export function odfDocInfo(file,signal){
+ let p=docCache.get(file);if(p)return p;
+ p=(async()=>{
+  const info=styleInfo();let has=false,tail='';
+  const flat=/^fod[tspg]$/i.test(file.name?.split('.').pop()??'');
+  if(!flat){try{const z=await openZip(file,signal),e=(await z.find(['styles.xml'])).get('styles.xml');if(e)await scanXml(await z.stream(e),t=>info.visit(t),signal)}catch(e){if(signal?.aborted)throw e}}
+  const r=(await contentStream(file,signal)).getReader(),dec=new TextDecoder();
+  try{for(;;){signal?.throwIfAborted();const {value,done}=await r.read();if(done)break;const text=tail+dec.decode(value,{stream:true});if(text.includes('<draw:image')){has=true;break}tail=text.slice(-12)}}finally{try{await r.cancel()}catch{}}
+  if(flat)try{await scanXml(await contentStream(file,signal),t=>{info.visit(t);if(t.type==='start'&&is(t,'office','body'))return false},signal)}catch(e){if(signal?.aborted)throw e}
+  return {hasPictures:has,style:info};
+ })();
+ p.catch(()=>docCache.delete(file));docCache.set(file,p);return p;
 }
 // A frame in progress: feed it every token inside the frame. Returns the picture when the frame closes (null when it is not a picture).
-function frameTracker(clips){
+function frameTracker(clips,common){
  let f=null;
  return {get active(){return !!f},get picture(){return !!f&&f.hasImage&&!f.bad},
   start(t){f={depth:t.depth,bad:false,nested:0,href:null,b64:null,inBin:false,name:at(t,'drawing','name')??'',style:at(t,'drawing','style-name')??null,z:Number(at(t,'drawing','z-index')),anchor:at(t,'text','anchor-type')??null,w:lengthPx(at(t,'svg-compatible','width')),h:lengthPx(at(t,'svg-compatible','height')),x:lengthPx(at(t,'svg-compatible','x')),y:lengthPx(at(t,'svg-compatible','y')),transform:at(t,'drawing','transform')}},
@@ -60,7 +90,7 @@ function frameTracker(clips){
    if(t.type==='end'&&t.depth===f.depth&&is(t,'drawing','frame')){
     const g=f;f=null;
     if(!g.hasImage||g.bad||!(g.w>0)||!(g.h>0))return null;
-    return {name:g.name,href:g.href,b64:g.b64,w:g.w,h:g.h,x:g.x,y:g.y,z:Number.isFinite(g.z)?g.z:null,anchor:g.anchor,clip:g.style?clips.get(g.style)??null:null,transform:g.transform};
+    return {name:g.name,href:g.href,b64:g.b64,w:g.w,h:g.h,x:g.x,y:g.y,z:Number.isFinite(g.z)?g.z:null,anchor:g.anchor,clip:g.style?(clips.clipFor?clips.clipFor(g.style):clips.get(g.style))??common?.clipFor(g.style)??null:null,transform:g.transform};
    }
    return null;
   }};
@@ -86,7 +116,7 @@ export async function loadPictureBlobs(file,pics,signal){
 export async function readOdfText(file,first,last,{signal}={}){
  range(first,last);let body=-1,p=null,idx=0,chars=0;
  const paragraphs=[],unsupported=new Set(['paper pagination, style inheritance, fonts and layout not implemented']);
- const sc=styleClips(),fr=frameTracker(sc.clips);let picCount=0;
+ const di=await odfDocInfo(file,signal),sc=styleInfo(),fr=frameTracker(sc,di.style);let picCount=0;
  await content(file,t=>{
    sc.visit(t);
    if(t.type==='start'&&is(t,'office','text'))body=t.depth;
@@ -106,7 +136,10 @@ export async function readOdfText(file,first,last,{signal}={}){
    if(p.visible)textAppend(t,s=>{chars+=s.length;check(chars<=MAX,'Visible text budget');p.text=bounded(p.text,s)});
  });
  await loadPictureBlobs(file,paragraphs.flatMap(q=>q.images),signal);
- return {paragraphs,unsupported:[...unsupported],complete:false};
+ // Documents with pictures are drawn at the real text width of their page layout (true picture sizes); others keep the old drawing.
+ let layout=null;
+ if(di.hasPictures){const l=di.style.layoutOfMaster(di.style.firstMaster)??di.style.firstLayout??{w:PX_PER_CM*21,ml:PX_PER_CM*2,mr:PX_PER_CM*2,mt:PX_PER_CM*2};layout={textW:Math.max(120,Math.min(3000,l.w-l.ml-l.mr)),ml:l.ml,mt:l.mt}}
+ return {paragraphs,layout,unsupported:[...unsupported],complete:false};
 }
 export async function discoverOdfSheets(file,signal){
  const sheets=[];let body=-1;
@@ -166,15 +199,15 @@ function lengthPx(v){
  if(!m)return null;const n=Number(m[1])*({cm:PX_PER_CM,mm:PX_PER_MM,in:PX_PER_INCH,pt:PX_PER_PT,pc:16,px:1}[m[2]]);
  return Number.isFinite(n)&&Math.abs(n)<=1e9?n:null;
 }
-export async function readOdfSlide(file,slide,rect,{signal}={}){
+export async function readOdfSlide(file,slide,rect,{signal,real=false}={}){
  check(Number.isSafeInteger(slide)&&slide>=1&&['x','y','w','h'].every(k=>Number.isFinite(rect[k]))&&rect.w>0&&rect.h>0,'Invalid ODF slide viewport');
  const shapes=[],images=[],unsupported=new Set(['master pages, styles, transforms and layout not implemented']);let body=-1,page=-1,index=0,s=null,chars=0;
- const sc=styleClips(),fr=frameTracker(sc.clips);
+ const di=await odfDocInfo(file,signal),sc=styleInfo(),fr=frameTracker(sc,di.style);let realSize=null;
  await content(file,t=>{
    sc.visit(t);
    if(t.type==='start'&&is(t,'office','presentation'))body=t.depth;
    if(body<0)return;
-   if(t.type==='start'&&is(t,'drawing','page')&&t.depth===body+1){index++;if(index===slide)page=t.depth;return}
+   if(t.type==='start'&&is(t,'drawing','page')&&t.depth===body+1){index++;if(index===slide){page=t.depth;if(real&&di.hasPictures){const m=at(t,'drawing','master-page-name'),l=di.style.layoutOfMaster(m)??sc.layoutOfMaster(m)??di.style.firstLayout??sc.firstLayout;if(l){realSize={w:l.w,h:l.h};rect={x:0,y:0,w:l.w,h:l.h}}}}return}
    if(page<0)return;
    if(t.type==='end'&&is(t,'drawing','page')&&t.depth===page)return false;
    if(t.type==='start'&&t.depth===page+1&&t.uri===NS.drawing){
@@ -194,5 +227,5 @@ export async function readOdfSlide(file,slide,rect,{signal}={}){
  });
  check(index>=slide,'ODF slide not found');
  await loadPictureBlobs(file,images,signal);
- return {shapes,images,size:sc.size,unsupported:[...unsupported],complete:false};
+ return {shapes,images,size:realSize??di.style.size??sc.size,realSize,unsupported:[...unsupported],complete:false};
 }

@@ -4,7 +4,7 @@
 // edits = { pictures: [{ id, ref, at?, width, height, crop, deleted? }], zorder: [{ page, id, to }] }
 // Nothing is re-encoded: resize = svg:width/height, move = svg:x/y (an inline frame becomes an "in front of text" frame anchored to the page),
 // crop = fo:clip in the frame's graphic style (a shared or common style is copied first), z = draw:z-index.
-import { parseOdf, assignIds, findById, stackOrder, setAttrs, xmlEsc, ptStr, imageDims, cropFromClip, clipFromCrop, parseClip } from './odf-frames.mjs?v=0';
+import { parseOdf, assignIds, findById, effectiveClip, stackOrder, setAttrs, xmlEsc, ptStr, imageDims, cropFromClip, clipFromCrop, parseClip } from './odf-frames.mjs?v=0';
 
 const friendly = (code, msg) => Object.assign(new Error(msg), { code, friendly: true });
 const MSG_MISSING = 'One of the pictures could not be found in the file any more, so it was left as it is.';
@@ -31,6 +31,7 @@ function resolve(xml, added) {
 function editXml(xml, edits, added, bytesOf, common = null) {
   const { p, frameOfId } = resolve(xml, added);
   const styleOf = name => p.styles.get(name) ?? common?.get(name) ?? null;
+  const clipOf = f => effectiveClip(styleOf, f.styleName);
 
   const ops = [];                       // { a, b, text } on the ORIGINAL offsets
   const tagEdits = new Map();           // shape/frame open-tag start -> { oe, tag, changes }
@@ -73,13 +74,6 @@ function editXml(xml, edits, added, bytesOf, common = null) {
       }
     }
   }
-  function clipOf(f) {
-    for (let st = f.styleName && styleOf(f.styleName), n = 0; st && n < 8; st = st.parent && styleOf(st.parent), n++) {
-      const m = st.gp && /\sfo:clip\s*=\s*"([^"]*)"/.exec(st.gp.tag); if (m) return parseClip(m[1]);
-    }
-    return null;
-  }
-
   // ---- z-order ----------------------------------------------------------------------------------------------------
   const dirty = new Set(), orders = new Map();
   const live = s => !(s.frame && deleted.has(s.frame));

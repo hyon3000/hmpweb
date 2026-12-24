@@ -61,11 +61,9 @@ SCAN = """const cb=arguments[arguments.length-1];
   const box=p?{left:p.rect.left+e.x*k,top:p.rect.top+e.y*k,width:e.width*k,height:e.height*k}:null;
   const px=[];
   if(box) for(const [fx,fy] of [[.25,.5],[.75,.5],[.5,.5],[.03,.05]]){
-   const cx=box.left+box.width*fx, cy=box.top+box.height*fy; let col=null;
-   const stack=document.elementsFromPoint(cx,cy).filter(n=>n.tagName==='CANVAS');
-   for(const c of stack){const r=c.getBoundingClientRect(); if(cx<r.left||cx>r.right||cy<r.top||cy>r.bottom||!c.width) continue;
-    const t=document.createElement('canvas');t.width=c.width;t.height=c.height;const g=t.getContext('2d');g.drawImage(c,0,0);
-    const x=Math.min(c.width-1,Math.floor((cx-r.left)/r.width*c.width)), y=Math.min(c.height-1,Math.floor((cy-r.top)/r.height*c.height)); col=[...g.getImageData(x,y,1,1).data].slice(0,3);break}
+   let col=null; const c=p.el.querySelector('canvas');
+   if(c&&c.width){const t=document.createElement('canvas');t.width=c.width;t.height=c.height;const g=t.getContext('2d');g.drawImage(c,0,0);
+    const x=Math.min(c.width-1,Math.max(0,Math.floor((e.x+fx*e.width)/p.ptW*c.width))), y=Math.min(c.height-1,Math.max(0,Math.floor((e.y+fy*e.height)/p.ptH*c.height))); col=[...g.getImageData(x,y,1,1).data].slice(0,3)}
    px.push(col)}
   out.push({id:e.id,page:e.page,x:e.x,y:e.y,w:e.width,h:e.height,crop:e.crop,z:e.z,kind:e.kind,can:e.can,why:e.why,box,px,hasImage:typeof e.image==='function'});
  }
@@ -98,15 +96,21 @@ try:
         check(f'{ext}: the family supports this view', r['sup'])
         L = {e['id']: e for e in r['out']}
         check(f'{ext}: 3 pictures found', len(L) == 3, str(list(L)))
+        if kind == 'odp': check(f'{ext}: the page box is the slide real size (28 x 15.75 cm)', abs(r['pages'][0]['ptW'] - 28 * CM) < 1 and abs(r['pages'][0]['ptH'] - 15.75 * CM) < 1, str(r['pages'][:1]))
         if kind == 'odt':
-            ins, A, B = L.get('n:Inline'), L.get('n:A'), L.get('n:B')
-            check(f'{ext}: inline kind and size', ins and ins['kind'] == 'inline' and abs(ins['w'] - 3 * CM) < 1 and abs(ins['h'] - 2.25 * CM) < 1, str(ins and (ins['kind'], ins['w'], ins['h'])))
+            ins, A, B = L.get('p2:0|Inline'), L.get('p3:0|A'), L.get('p3:1|B')
+            check(f'{ext}: ids are place + name', ins and A and B, str(list(L)))
+            tw = (21 - 4) / 2.54 * 96 + 56
+            check(f'{ext}: the preview page has the real text width of the page layout', r['pages'] and abs(r['pages'][0]['ptW'] - tw * .75) < 1, str(r['pages'][:1]) + f' want ptW={tw*.75:.1f}')
+            check(f'{ext}: inline picture kind and true size', ins and ins['kind'] == 'inline' and abs(ins['w'] - 3 * CM) < .6 and abs(ins['h'] - 2.25 * CM) < .6, str(ins and (ins['kind'], ins['w'], ins['h'])))
+            check(f'{ext}: A and B are floating, true size 4 cm wide, B is 1 cm right and down from A', A and B and A['kind'] == 'float' and abs(A['w'] - 4 * CM) < .6 and abs(B['x'] - A['x'] - CM) < .6 and abs(B['y'] - A['y'] - CM) < .6, str(A and (A['kind'], A['x'], A['y'], A['w'])) + str(B and (B['x'], B['y'])))
             check(f'{ext}: the preview draws the inline picture (red left, blue right)', ins and near(ins['px'][0], RED) and near(ins['px'][1], BLUE), str(ins and ins['px']))
-            check(f'{ext}: A is green, B is magenta where the scan says', A and near(A['px'][2], GREEN) and B and near(B['px'][2], MAG), str(A and A['px']) + str(B and B['px']))
-            check(f'{ext}: move and z are off in the preview with a friendly line', all(not e['can']['move'] and 'full page' in e['why']['move'] for e in r['out']))
+            check(f'{ext}: A is green at its corner, B (in front) is magenta in the middle', A and near(A['px'][3], GREEN) and B and near(B['px'][2], MAG), str(A and A['px']) + str(B and B['px']))
+            check(f'{ext}: z of the floating pictures: A below B', A and B and A['z'] < B['z'], str(A and A['z']) + str(B and B['z']))
+            check(f'{ext}: move is on for all, z only for the floating ones', all(e['can']['move'] for e in r['out']) and A['can']['z'] and B['can']['z'] and not ins['can']['z'] and 'line of text' in ins['why']['z'], str([e['can'] for e in r['out']]))
             check(f'{ext}: resize, crop, delete, copy are on', all(e['can']['resize'] and e['can']['crop'] and e['can']['delete'] and e['can']['copy'] for e in r['out']))
         else:
-            A, B, C = L.get('n:A'), L.get('n:B'), L.get('n:C')
+            A, B, C = L.get('s0:0|A'), L.get('s0:1|B'), L.get('s0:2|C')
             check(f'{ext}: A is at 2 cm, 2 cm and 6 x 4.5 cm', A and abs(A['x'] - 2 * CM) < .5 and abs(A['y'] - 2 * CM) < .5 and abs(A['w'] - 6 * CM) < .5 and abs(A['h'] - 4.5 * CM) < .5, str(A and (A['x'], A['y'], A['w'], A['h'])))
             check(f'{ext}: z order B above A, C above B', A and B and C and A['z'] < B['z'] < C['z'], str([e['z'] for e in (A, B, C) if e]))
             check(f'{ext}: top-left corner of A shows green, B shows magenta, in the view', A and near(A['px'][3], GREEN) and B and near(B['px'][2], MAG), str(A and A['px']) + str(B and B['px']))
@@ -114,6 +118,16 @@ try:
             check(f'{ext}: all can-flags are on', all(all(e['can'].values()) for e in r['out']), str([e['can'] for e in r['out']][:1]))
         check(f'{ext}: Copy gets the original PNG', r['img'] and r['img']['mime'] == 'image/png' and r['img']['w'] == 40, str(r['img']))
         check(f'{ext}: page list has the page', bool(r['pages']), str(r['pages']))
+    if not only or 'decks' in only:
+        for name, (sw, sh) in {'fx43.odp': (25.4, 19.05), 'fx169.odp': (28, 15.75)}.items():
+            print('=====', name, flush=True)
+            ok = open_file(tmp / name, lambda: js(READY['odp'])); check(f'{name}: the view is shown', ok)
+            if not ok: continue
+            time.sleep(2.5); d.save_screenshot(str(SCR / f'odfpic-{name}-{d.get_window_size()["width"]}.png'))
+            r = scan('odp'); L = {e['id']: e for e in r['out']}; A, B = L.get('s0:0|A'), L.get('s0:1|B')
+            pg = r['pages'][0]
+            check(f'{name}: page box = slide size {sw} x {sh} cm', abs(pg['ptW'] - sw * CM) < 1 and abs(pg['ptH'] - sh * CM) < 1, str(pg))
+            check(f'{name}: pictures at their file coordinates, painted where the scan says', A and B and abs(A['x'] - 2 * CM) < .5 and near(A['px'][3], GREEN) and near(B['px'][2], MAG), str(A and A['px']) + str(B and B['px']))
 finally:
     try: d.quit()
     except Exception: pass

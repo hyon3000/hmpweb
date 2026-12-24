@@ -39,7 +39,7 @@ export async function mountContinuousOfficeDev2(file,container,{kind='docx',shee
     if(isSlide(kind)||kind==='docx'||kind==='odt'||kind==='ott'||kind==='fodt'||kind==='odp'){
       if(!session)session=openRegionSession(file,{kind,sheetPart,sharedPart});
       const first=isSlide(kind)?d.n:(d.n-1)*CHUNK+1;
-      r=await session.render({x:0,y:0,w:pageWidth,h:kind==='docx'?160:pageHeight,scale:1,slide:isSlide(kind)?d.n:1,section:1,first,last:isSlide(kind)?d.n:first+CHUNK-1});
+      r=await session.render({x:0,y:0,w:pageWidth,h:kind==='docx'?160:pageHeight,scale:1,slide:isSlide(kind)?d.n:1,section:1,first,last:isSlide(kind)?d.n:first+CHUNK-1,realWidth:kind==='odt',realSize:kind==='odp'});
       if(closed||!near(d))return;visual=await pdfCanvas(r.pdf,pageWidth,pageHeight,r.textRuns||true)
     }else if(isSheet(kind)){
       if(!session)session=openRegionSession(file,{kind,sheetPart,sharedPart});
@@ -50,7 +50,7 @@ export async function mountContinuousOfficeDev2(file,container,{kind='docx',shee
       r=await requestLegacy(d.n===1?'open':'range',d.n===1?{file}:{section:1,first,col:1});
       if(closed||!near(d))return;visual={c:textBlock(r,d)}
     }
-    if(!near(d)){killDoc(visual.doc);return}d.el.style.height='auto';d.el.replaceChildren(visual.c);d.el.dataset.live='true';if(kind==='odt'||kind==='odp')d.el.hmpOdfPics={kind,boxes:r.details?.boxes??[]};live.set(d,visual);ui.status.textContent=`${file.name} · scroll to read · ${live.size} nearby ranges`;
+    if(!near(d)){killDoc(visual.doc);return}d.el.style.height='auto';d.el.replaceChildren(visual.c);d.el.dataset.live='true';if(kind==='odt'||kind==='odp')d.el.hmpOdfPics={kind,boxes:r.details?.boxes??[],tops:r.details?.tops??[],textLeft:r.details?.textLeft??48,real:!!(r.details?.layout||r.details?.slideReal)};live.set(d,visual);ui.status.textContent=`${file.name} · scroll to read · ${live.size} nearby ranges`;
     const empty=(!r)||(r.details?.paragraphs&&r.details.paragraphs.length===0)||(r.kind==='doc'&&!(r.text||r.paragraphs?.length))||(r.kind==='ppt'&&!(r.text||r.total&&d.n<=r.total))||(Number.isSafeInteger(r.total)&&d.n>=r.total);
     if(empty)done=true;
   }
