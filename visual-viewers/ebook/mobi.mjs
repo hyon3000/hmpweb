@@ -12,7 +12,7 @@ import { buildChapter, stripForSearch } from './sanitize.mjs?v=f87f61d5';
 const u16 = (b, o) => (b[o] << 8) | b[o + 1];
 const u32 = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;
 const L1 = new TextDecoder('latin1');
-const SOFT_CUT = 160 * 1024, MAX_RECORDS = 200000;
+const SOFT_CUT = 160 * 1024; // the PalmDB record count is a 16-bit field (at most 65535 records), so the record table is always small
 
 // ---- PalmDOC (LZ77) ----
 export function palmdocInflate(src) {
@@ -98,10 +98,10 @@ const sniffImage = b => b[0] === 0xff && b[1] === 0xd8 ? 'image/jpeg' : b[0] ===
 export async function openMobi(file, { signal } = {}) {
   const slice = async (a, z) => new Uint8Array(await file.slice(a, z).arrayBuffer());
   const h = await slice(0, 78); if (h.length < 78) throw new BookError('corrupt', 'This book file is incomplete.');
-  const nrec = u16(h, 76); if (!nrec || nrec > MAX_RECORDS) throw new BookError('corrupt', 'This book file looks damaged.');
+  const nrec = u16(h, 76); if (!nrec) throw new BookError('corrupt', 'This book file looks damaged.');
   const list = await slice(78, 78 + nrec * 8); if (list.length < nrec * 8) throw new BookError('corrupt', 'This book file is incomplete.');
-  const off = []; for (let i = 0; i < nrec; i++) off.push(u32(list, i * 8));
-  off.push(file.size);
+  const off = new Float64Array(nrec + 1); for (let i = 0; i < nrec; i++) off[i] = u32(list, i * 8); // 8 bytes per record, no object per record
+  off[nrec] = file.size;
   for (let i = 0; i < nrec; i++) if (off[i] > off[i + 1] || off[i] > file.size) throw new BookError('corrupt', 'This book file looks damaged or incomplete.');
   const recAbs = async i => { if (i < 0 || i >= nrec) return new Uint8Array(0); return slice(off[i], off[i + 1]); };
   let base = 0; // KF8 inside a combined file starts after the BOUNDARY record

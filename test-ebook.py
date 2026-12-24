@@ -227,6 +227,7 @@ try:
         close_doc()
         open_book(files['huff.mobi']); check('MOBI with HUFF/CDIC compression opens', (st() or {}).get('chapters') == 3 and fdoc("return D.body.textContent.includes('Opening text')"))
         close_doc()
+        open_book(files['many.mobi']); check('MOBI with 65000 records opens like any other', (st() or {}).get('chapters') == 3 and fdoc("return D.body.textContent.includes('Opening text')")); close_doc()
         open_book(files['plain.prc']); check('Palm .prc plain text book opens (by content)', bk('return !!B') and fdoc("return D.body.textContent.includes('Line 1:')"))
         close_doc()
         open_book(files['book.azw3']); s = st()

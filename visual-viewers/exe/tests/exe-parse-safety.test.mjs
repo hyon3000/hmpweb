@@ -140,4 +140,21 @@ function buildPe64() {
   const o = await call({ t: 'open', file: new FakeBlob(u, 'x.pyc') }, 5000); ok(o.ok, 'pyc: header-only file opens');
   const r = await call({ t: 'locate', code: 0, off: 6 }, 5000); ok(!(r.raw && /TypeError/.test(r.raw)), 'pyc: locate on a code object without instructions does not throw (' + (r.raw || '').split('\n')[0] + ')');
 }
+
+// ---------- Java: class files over 256 MB (and over 4 GiB) are parsed with windowed reads ----------
+{
+  const { openJava } = await import('../exe-java.mjs');   const b = []; const u2 = v => b.push(v >> 8 & 255, v & 255), u4 = v => b.push(v >>> 24, v >> 16 & 255, v >> 8 & 255, v & 255), utf = s => { b.push(1); u2(s.length); for (const c of s) b.push(c.charCodeAt(0)); };
+  u4(0xcafebabe); u2(0); u2(52); u2(4); utf('Big'); utf('Blob'); utf('SourceDebugExtension'); u2(0x21); u2(0); u2(0); u2(0); u2(0); u2(0); // pool: 3 utf8; no interfaces, fields, methods
+  const head = b.length, N = 3, LEN = 2200000000; u2(N); // three class attributes of 2.2 GB each (a 6.6 GB class file; offsets pass 2^32)
+  // a virtual 6.6 GB file: the real bytes are only the head and the three attribute headers, everything else is zeros (node's own file Blob wraps sizes past 4 GiB)
+  const pos0 = b.length, size = pos0 + N * (6 + LEN), heads = new Map(); for (let k = 0; k < N; k++) heads.set(pos0 + k * (6 + LEN), [0, 3, LEN >>> 24, LEN >> 16 & 255, LEN >> 8 & 255, LEN & 255]);
+  const bytesAt = (a, z) => { const o = new Uint8Array(z - a); for (let i = 0; i < o.length; i++) { const p = a + i; if (p < pos0) o[i] = b[p]; } for (const [h, v] of heads) for (let i = 0; i < 6; i++) { const p = h + i - a; if (p >= 0 && p < o.length) o[p] = v[i]; } return o; };
+  const vblob = { size, slice: (a, z) => ({ arrayBuffer: async () => bytesAt(a, Math.min(z, size)).buffer }) };
+  try {
+    const J = await openJava(vblob, 'Big.class'), t0 = performance.now();
+    ok(J.size > 6e9 && !J.tooBig && !J.damage && J.cnt === 4, 'Java: a 6.6 GB class file is parsed (no 256 MB cap), no damage: ' + JSON.stringify(J.damage));
+    ok(J.classAttr && J.classAttr.n === N && J.classAttr.off[2] > 2 ** 32 && J.classAttr.len[2] === LEN, 'Java: attribute offsets beyond 4 GiB are exact: ' + (J.classAttr && J.classAttr.off[2]));
+    ok(performance.now() - t0 < 5000 && J.damageText() === '', 'Java: parsing the huge class file is quick and shows no warning');
+  } finally { /* nothing on disk */ }
+}
 console.log(fail ? fail + ' FAILED, ' + pass + ' passed' : 'all ' + pass + ' passed'); process.exit(fail ? 1 : 0);

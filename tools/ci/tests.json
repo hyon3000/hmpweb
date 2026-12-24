@@ -510,6 +510,10 @@
    "kind": "selenium"
   },
   {
+   "file": "test-huge-misc.py",
+   "kind": "selenium"
+  },
+  {
    "file": "test-password-docs.py",
    "kind": "selenium",
    "skip": "needs LibreOffice with python UNO to make xls/doc/odt fixtures (the node test-password-docs.mjs covers the crypto without them)"

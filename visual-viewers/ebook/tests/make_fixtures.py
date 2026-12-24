@@ -169,7 +169,7 @@ MOBI_BOOK_HTML = ('<html><head><guide><reference type="toc" title="Contents" fil
   + ''.join('<p>Second paragraph %d, 日本語のテキスト and Ünïcödé text.</p>' % i for i in range(1, 60))
   + '<mbp:pagebreak/><h2 id="third">Third Chapter</h2><p>Third chapter text.</p></body></html>')
 
-def make_mobi(path, comp=2, extra_flags=3, drm=False, truncate=None, huff=False, joint=False):
+def make_mobi(path, comp=2, extra_flags=3, drm=False, truncate=None, huff=False, joint=False, pad_records=0):
     b = (MOBI_BOOK_HTML % {'fp': 0}).encode('utf-8'); fp = b.index(b'<h2 id="third">')
     text = (MOBI_BOOK_HTML % {'fp': fp}).encode('utf-8')
     trecs = build_records_text(text, 1 if huff else comp, extra_flags=extra_flags)
@@ -182,6 +182,7 @@ def make_mobi(path, comp=2, extra_flags=3, drm=False, truncate=None, huff=False,
         cdic = b'CDIC' + struct.pack('>III', 16, 256, 8) + struct.pack('>256H', *[512 + 3 * k for k in range(256)]) + slices
         extra = [huffrec, cdic]; hf = (first_image + len(imgs), 2)
     body_recs = trecs + imgs + extra + [b'\xe9\x8e\x0d\x0a']
+    if pad_records: body_recs += [b'\0\0\0\0'] * pad_records   # a record table of the largest size a PalmDB can have (16-bit count)
     items = [(100, 'Mobi Author'), (503, 'Test Mobi Book'), (524, 'en'), (201, 0)]
     kf8 = []
     if joint:   # MOBI 6 part + BOUNDARY record + a complete KF8 book (EXTH 121 = record number of the KF8 header)
@@ -417,6 +418,7 @@ def make_all(d):
     reg('fontobf.epub', make_epub, 3, drm='fonts')
     reg('book.mobi', make_mobi, 2, 3)
     reg('huff.mobi', make_mobi, 2, 0, huff=True)
+    reg('many.mobi', make_mobi, 2, 3, pad_records=65000)
     reg('plain.prc', make_plain_palmdoc)
     reg('book.azw3', make_azw3)
     reg('joint.azw3', make_mobi, 2, 3, joint=True)

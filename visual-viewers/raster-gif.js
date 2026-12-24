@@ -137,7 +137,7 @@ function mountGif(info,container,lifetime,file){
  container.style.position='relative';
  const cv=document.createElement('canvas');Object.assign(cv.style,{width:'100%',height:'100%',display:'block',touchAction:'none',cursor:'grab'});container.append(cv);
  const ctx=cv.getContext('2d');
- const label=document.createElement('div');label.textContent=`${file.name} · ${info.width.toLocaleString()}×${info.height.toLocaleString()} · ${file.size.toLocaleString()} bytes`;
+ const label=document.createElement('div');label.textContent=`${file.name} · ${info.width.toLocaleString()}×${info.height.toLocaleString()} · ${file.size.toLocaleString()} bytes${info.note?' · '+info.note:''}`;
  Object.assign(label.style,{position:'absolute',top:'6px',left:'8px',zIndex:'4',padding:'3px 6px',background:'#18212dcc',color:'#fff',font:'12px Segoe UI,sans-serif',pointerEvents:'none'});container.append(label);
  let scale=0,x=0,y=0,drag=null,timer=0,busy=false,again=false,disposed=false;
  async function paint(){if(busy){again=true;return}busy=true;

@@ -2,7 +2,7 @@
 // JB2 bilevel image decoder (DjVu Sjbz page masks and Djbz shared symbol dictionaries), written from the public DjVu v3 specification.
 // Symbols are small bitmaps (one byte per pixel, row 0 = bottom, as in the format); the page is returned top row first.
 import { ZpDecoder } from './djvu-zp.mjs';
-const LIMIT_PX = 64 * 1024 * 1024, SYM_PX = 16 * 1024 * 1024, MAX_RECORDS = 1 << 20;
+const LIMIT_PX = 64 * 1024 * 1024, REDUCED_PX = 16 * 1024 * 1024, SYM_PX = 16 * 1024 * 1024, MAX_RECORDS = 1 << 20;
 
 // Adaptive binary-tree number coder: decodes an integer in [low, high] with growing sets of contexts.
 class Num {
@@ -78,8 +78,10 @@ export function jb2Decode(data, { shared = null, dictOnly = false } = {}) {
   if (zp.bit(flag, 0)) throw new Error('jb2-flag');
   const dict = [];
   if (inherit) { if (!shared || inherit > shared.symbols.length) throw new Error('jb2-dict'); for (let i = 0; i < inherit; i++) dict.push(shared.symbols[i]); }
-  if (!dictOnly && W * H > LIMIT_PX) throw new Error('jb2-big');
-  const page = dictOnly ? null : new Uint8Array(W * H); // bottom row first while drawing
+  // A page over 64 MP is not held at full size: black pixels are counted into cells of S x S (top row first), about 16 MP of cells at most.
+  const S = !dictOnly && W * H > LIMIT_PX ? Math.max(2, Math.ceil(Math.sqrt(W * H / REDUCED_PX))) : 1, RW = Math.ceil(W / S), RH = Math.ceil(H / S);
+  if (S > 255) throw new Error('jb2-big');
+  const page = dictOnly ? null : S > 1 ? new Uint16Array(RW * RH) : new Uint8Array(W * H); // full size: bottom row first while drawing
   let firstLeft = -1, firstBottom = H - 1, lastRight = 0, base = [0, 0, 0], bi = -1, blitPx = 0;
   const coords = (sw, sh) => {
     let x, y;
@@ -95,6 +97,10 @@ export function jb2Decode(data, { shared = null, dictOnly = false } = {}) {
   const blit = (s, x, y) => {
     if (!page || s.w <= 0 || s.h <= 0) return;
     blitPx += s.w * s.h; if (blitPx > 512 * 1024 * 1024) throw new Error('jb2-big');
+    if (S > 1) {
+      for (let r = 0; r < s.h; r++) { const py = y + r; if (py < 0 || py >= H) continue; const row = Math.floor((H - 1 - py) / S) * RW; for (let c = 0; c < s.w; c++) { if (s.d[r * s.w + c]) { const pxx = x + c; if (pxx >= 0 && pxx < W) { const k = row + Math.floor(pxx / S); if (page[k] < S * S) page[k]++; } } } }
+      return;
+    }
     for (let r = 0; r < s.h; r++) { const py = y + r; if (py < 0 || py >= H) continue; for (let c = 0; c < s.w; c++) { if (s.d[r * s.w + c]) { const pxx = x + c; if (pxx >= 0 && pxx < W) page[py * W + pxx] = 1; } } }
   };
   const refSym = () => {
@@ -131,6 +137,7 @@ export function jb2Decode(data, { shared = null, dictOnly = false } = {}) {
     else throw new Error('jb2-record');
   }
   if (dictOnly) return { symbols: dict };
+  if (S > 1) return { width: W, height: H, scale: S, rw: RW, rh: RH, counts: page, bits: null, symbols: dict };
   const bits = new Uint8Array(W * H); for (let r = 0; r < H; r++) bits.set(page.subarray(r * W, r * W + W), (H - 1 - r) * W);
   return { width: W, height: H, bits, symbols: dict };
 }
