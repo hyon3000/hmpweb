@@ -63,8 +63,10 @@ function createUi(container, glCanvas, R, bus, hooks) {
     ...[['top', 'Top'], ['front', 'Front'], ['side', 'Side'], ['iso', 'Iso']].map(([k, t]) => h('button', { type: 'button', 'data-view': k, onclick: () => { cam.setView(k); draw(); } }, t)),
     h('button', { type: 'button', 'data-view': 'fit', title: 'Fit the whole print in the view', onclick: () => { cam.fit(); draw(); } }, 'Fit'));
   const foot = h('div', { class: 'gu-panel gu-foot' }, h('a', { href: new URL('../gcode-vg/README.md', import.meta.url).href, target: '_blank', rel: 'noopener', 'data-gu': 'source' }, 'Source and licence'));
-  const viewPanel = h('div', { class: 'gu-panel' }, h('div', { class: 'gu-note', style: 'color:#c7d0dc' }, 'View'), view);
-  const left = h('div', { class: 'gu-left' }, legend.root, viewPanel, stats.root, note, foot);
+  const viewPanel = h('div', { class: 'gu-panel gu-viewrow', 'aria-label': 'View' }, view);
+  // Left column: the View row on top, the scrolling part (legend, statistics, notes) in the middle, the source link at the bottom; nothing overlaps.
+  const scroller = h('div', { class: 'gu-scroll', tabindex: '0', 'aria-label': 'Legend and statistics' }, legend.root, stats.root, note);
+  const left = h('div', { class: 'gu-left' }, viewPanel, scroller, foot);
   host.append(glCanvas, ov, left, layers.root, move.root, toast);
   container.append(host);
 
@@ -85,17 +87,25 @@ function createUi(container, glCanvas, R, bus, hooks) {
     R.setLayers(Math.max(0, Math.min(last, S.sel.lo - base)), Math.max(0, Math.min(last, S.sel.hi - base)));
     syncMove(true); updateNote(); draw();
   }
+  // The move slider follows the TOP layer only, like OrcaSlicer: lower layers stay fully drawn, the top layer is drawn up to the slider.
+  // moveAll0 = first move of the whole layer range (the lower layers keep showing); the slider itself runs from the first move of the top layer.
   function moveFullOf() {
     const mr = R.getMoveRange(); let f = mr?.full;
-    if (f && !Array.isArray(f)) f = [f.min ?? f.first ?? f.from ?? f[0], f.max ?? f.last ?? f.to ?? f[1]];
-    return f && Number.isFinite(f[0]) ? [f[0], f[1]] : [0, Math.max(0, R.vertexCount - 1)];
+    if (f && !Array.isArray(f)) f = [f.min ?? f.first ?? f[0], f.max ?? f.last ?? f[1]];
+    f = f && Number.isFinite(f[0]) ? [f[0], f[1]] : [0, Math.max(0, R.vertexCount - 1)];
+    S.moveAll0 = f[0]; let top = f[0];
+    try { // ask the engine itself where its top layer starts (its "top layer only" view range), then switch that mode off again so the lower layers are not greyed
+      R.setTopLayerOnly(true); const e = R.getMoveRange()?.enabled; if (Array.isArray(e) && Number.isFinite(e[0]) && e[0] >= f[0] && e[0] <= f[1]) top = e[0];
+    } catch { top = f[0]; }
+    try { R.setTopLayerOnly(false); } catch { /* engine without it */ }
+    return [top, f[1]];
   }
   function syncMove(reset) {
     const f = moveFullOf(); S.moveFull = f; move.setRange(f[0], f[1]);
-    if (reset) { S.moveVal = f[1]; R.setMoveRange(f[0], f[1]); }
+    if (reset) { S.moveVal = f[1]; R.setMoveRange(S.moveAll0, f[1]); }
     move.setValue(S.moveVal); readout();
   }
-  function seek(v) { S.moveVal = Math.max(S.moveFull[0], Math.min(S.moveFull[1], Math.round(v))); S.markerOn = true; R.setMoveRange(S.moveFull[0], S.moveVal); move.setValue(S.moveVal); readout(); draw(); }
+  function seek(v) { S.moveVal = Math.max(S.moveFull[0], Math.min(S.moveFull[1], Math.round(v))); S.markerOn = true; R.setMoveRange(S.moveAll0, S.moveVal); move.setValue(S.moveVal); readout(); draw(); }
   function readout() {
     const v = R.vertexAt(S.moveVal); if (!v) { move.line.textContent = 'Line –'; return; }
     const names = S.meta?.roles, idx = S.meta ? S.meta.libvgcodeRoleOf.indexOf(v.role) : -1;
@@ -226,6 +236,7 @@ function createUi(container, glCanvas, R, bus, hooks) {
   // Keys: Up/Down move the top layer (Shift, or focus on the bottom handle = the bottom one), PageUp/PageDown by 10, Left/Right step the move slider, Space plays.
   host.addEventListener('keydown', e => {
     const tg = e.target; if (/^(INPUT|SELECT|TEXTAREA)$/.test(tg.tagName)) return;
+    if (tg === scroller && /^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/.test(e.key)) return; // focus is on the legend scroll area: these keys scroll it
     const which = e.shiftKey || tg.dataset?.thumb === 'lo' ? 'lo' : 'hi'; let used = true;
     if (e.key === 'ArrowUp') layers.move(which, 1); else if (e.key === 'ArrowDown') layers.move(which, -1);
     else if (e.key === 'PageUp') layers.move(which, 10); else if (e.key === 'PageDown') layers.move(which, -10);

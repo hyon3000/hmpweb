@@ -5,8 +5,12 @@ export const CSS = `
 .gu-host canvas.gu-ov{pointer-events:none}
 .gu-host canvas.gu-gl{touch-action:none;cursor:grab}
 .gu-host canvas.gu-gl:focus-visible{outline:2px solid #6ab0ff;outline-offset:-2px}
-.gu-host{--gu-bot:62px}.gu-left{position:absolute;top:8px;left:8px;bottom:var(--gu-bot);width:min(310px,calc(100% - 200px));display:flex;flex-direction:column;gap:6px;overflow-y:auto;overflow-x:hidden;pointer-events:none;scrollbar-width:thin}
+.gu-host{--gu-bot:62px}.gu-left{position:absolute;top:8px;left:8px;bottom:var(--gu-bot);width:min(310px,calc(100% - 200px));display:flex;flex-direction:column;gap:6px;overflow:hidden;pointer-events:none;color-scheme:dark}
 .gu-left>*{pointer-events:auto;flex:none}
+.gu-left>.gu-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:6px;pointer-events:none;scrollbar-width:thin;scrollbar-color:#3b4a5e transparent;outline:none}
+.gu-scroll>*{pointer-events:auto;flex:none}
+.gu-scroll:focus-visible{box-shadow:0 0 0 1px #4a90d9 inset}
+.gu-viewrow{padding:4px 8px}.gu-viewrow .gu-views{margin-top:0}
 .gu-panel{background:#18212de6;border:1px solid #ffffff22;border-radius:4px;padding:5px 8px}
 .gu-panel summary{cursor:pointer;font-weight:600;user-select:none}
 .gu-panel[open] summary{margin-bottom:4px}
@@ -41,5 +45,5 @@ export const CSS = `
 .gu-move .gu-line{min-width:110px;color:#e5ebf3;font-variant-numeric:tabular-nums;font-size:11px}
 .gu-toast{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);background:#18212df2;padding:3px 10px;border-radius:4px;pointer-events:none;max-width:90%;text-align:center}
 .gu-toast:empty{display:none}
-@media (max-width:480px){.gu-host{--gu-bot:100px}.gu-left{width:min(210px,calc(100% - 96px))}.gu-lab{font-size:10px}.gu-move{right:90px}.gu-move .gu-line{min-width:0;flex:1 0 100%}}
+@media (max-width:480px){.gu-row>.gu-num~.gu-num{display:none}.gu-viewrow .gu-views button{padding:1px 4px}.gu-host{--gu-bot:100px}.gu-left{width:min(210px,calc(100% - 96px))}.gu-lab{font-size:10px}.gu-move{right:90px}.gu-move .gu-line{min-width:0;flex:1 0 100%}}
 `;

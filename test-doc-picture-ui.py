@@ -324,6 +324,18 @@ try:
             at = list(pics().values())[0]['at']; b = boxes()
             check(f'{ext}: the box is at the drop point; at.kind is {"page" if ext == "ppt" else "flow"}', bool(b) and abs(b[0]['l'] - x) < 3 and at['kind'] == ('page' if ext == 'ppt' else 'flow'), f'{b} {at}')
 
+    # ================= a damaged DVI: the friendly note alone, no picture bar =================
+    if not only or 'dvi' in only or 'extras' in only:
+        print('===== damaged dvi', flush=True)
+        bad = tmp / 'broken.dvi'; bad.write_bytes(os.urandom(200))
+        reset_session(); js("window.__errs=[];addEventListener('error',e=>window.__errs.push(String(e.message)));addEventListener('unhandledrejection',e=>window.__errs.push(String(e.reason)))")
+        ok = open_file(bad, lambda: js("return !!document.querySelector('[data-hmp-no-pictures]')"), 40)
+        check('broken.dvi: the friendly note is shown', ok)
+        time.sleep(2)
+        info = js("""const bs=[...document.querySelectorAll('button')].filter(b=>/Insert picture/.test(b.textContent)&&b.offsetParent);
+          return {btn:bs.length,hint:/DVI pages are viewed only|add pictures/i.test(document.querySelector('#hmp-visual-stage')?.innerText||''),bar:!!document.querySelector('.hmp-editbar'),errs:window.__errs}""")
+        check('broken.dvi: no "Insert picture…" button, no picture hint, no script error', info and info['btn'] == 0 and not info['hint'] and not info['errs'], str(info))
+
 finally:
     d.quit()
     shutil.rmtree(tmp, ignore_errors=True)

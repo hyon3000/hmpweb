@@ -187,6 +187,7 @@ export async function mountTexFile(file, container, { signal } = {}) {
 export async function mountDviNote(file, container, { signal } = {}) {
   const box = el('div', 'padding:28px;max-width:560px;margin:40px auto;font:14px/1.5 system-ui,sans-serif;color:#222;background:#fff;border:1px solid #c9d0dc;border-radius:6px');
   box.append(el('div', 'font-weight:600;margin-bottom:8px', 'This is a compiled TeX page file (DVI).'), el('div', '', `${file.name} holds typeset pages in a format meant for printing tools. To read it here, open the LaTeX source (.tex) that produced it: HMP Web builds the pages for you.`));
+  box.dataset.hmpNoPictures = '1'; // the page reads this: with no pages drawn there is nothing to drop a picture on, so no picture bar
   container.append(box);
   const cleanup = () => { box.remove(); signal?.removeEventListener('abort', cleanup); };
   signal?.addEventListener('abort', cleanup, { once: true });

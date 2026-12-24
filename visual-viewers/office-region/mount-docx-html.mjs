@@ -3,6 +3,25 @@
 // does not grow with the document. Rejects if the first page cannot be drawn: the caller then falls back (text only).
 import {removePrefixSession} from './zip-prefix-cache.mjs?v=6db3cd95';
 const LIVE=5,AHEAD=1400;
+// "In front of / behind text" pictures (data-ab spans from docx-html.mjs) are put at their own place on the page box: left/top in page px
+// (the page box is the .hmp-dxp element; its width and margins come from the section). They are absolute, so page height never changes.
+function placeFloating(page,inner,pr){
+ const list=inner.querySelectorAll('[data-ab]');if(!list.length)return;
+ const z=parseFloat(page.style.zoom)||1,pageTop=page.getBoundingClientRect().top;
+ for(const el of list){
+  const br=el.getBoundingClientRect(),w=br.width/z,h=br.height/z,d=el.dataset;
+  const para=el.closest('p');
+  const pt=para?(para.getBoundingClientRect().top-pageTop)/z:0,line=(br.top-pageTop)/z;
+  const colW=pr.w-pr.l-pr.r,colL=pr.l;
+  let x=0,y=0;
+  const H={page:[0,pr.w],margin:[pr.l,colW],column:[colL,colW],leftMargin:[0,pr.l],rightMargin:[pr.w-pr.r,pr.r],insideMargin:[0,pr.l],outsideMargin:[pr.w-pr.r,pr.r]}[d.abh];
+  const V={page:[0,pr.h],margin:[pr.t,pr.h-pr.t-pr.b],topMargin:[0,pr.t],bottomMargin:[pr.h-pr.b,pr.b],insideMargin:[0,pr.t],outsideMargin:[pr.h-pr.b,pr.b],paragraph:[pt,0],line:[line,0]}[d.abv];
+  if(!H||!V)continue;
+  x=H[0]+(d.abha?({left:0,center:(H[1]-w)/2,right:H[1]-w,inside:0,outside:H[1]-w}[d.abha]??0):+d.abho);
+  y=V[0]+(d.abva?({top:0,center:(V[1]-h)/2,bottom:V[1]-h,inside:0,outside:V[1]-h}[d.abva]??0):+d.abvo);
+  el.style.left=x.toFixed(1)+'px';el.style.top=y.toFixed(1)+'px';
+ }
+}
 export async function mountDocxPages(file,container,{signal}={}){
  signal?.throwIfAborted();
  const root=document.createElement('section'),holder=document.createElement('div'),column=document.createElement('div');
@@ -10,7 +29,7 @@ export async function mountDocxPages(file,container,{signal}={}){
  Object.assign(root.style,{height:'100%',width:'100%',display:'flex',flexDirection:'column',minHeight:'0',overflow:'hidden'});
  Object.assign(holder.style,{position:'relative',flex:'1 1 0',minHeight:'0',overflow:'auto',background:'#d8d8d8'});
  Object.assign(column.style,{display:'flex',flexDirection:'column',alignItems:'center',padding:'10px 0'});
- const sheet=document.createElement('style');sheet.textContent='.hmp-dxp{background:#fff;width:794px;height:480px;flex:none;box-sizing:border-box;margin-top:10px;color:#111;overflow:hidden}.hmp-dxs{margin-top:0}';
+ const sheet=document.createElement('style');sheet.textContent='.hmp-dxp{background:#fff;width:794px;height:480px;flex:none;box-sizing:border-box;margin-top:10px;color:#111;overflow:hidden;position:relative;isolation:isolate}.hmp-dxs{margin-top:0}';
  holder.append(column);root.append(sheet,holder);container.append(root);
  const session=crypto.randomUUID?.()??null,worker=new Worker(new URL('./word-rich-worker.mjs?v=0eb1eace',import.meta.url),{type:'module'});
  let closed=false,serial=0,busy=false,frame=0,done=false;const pages=[],pending=new Map();
@@ -50,7 +69,7 @@ export async function mountDocxPages(file,container,{signal}={}){
    const inner=document.createElement('div');if(pr.cols>1)Object.assign(inner.style,{columnCount:String(pr.cols),columnGap:'36px'});else Object.assign(inner.style,{display:'flex',flexDirection:'column'});
    inner.innerHTML=r.html;
    for(const img of inner.querySelectorAll('img[data-p]')){const u=map.get(img.dataset.p);if(u)img.src=u;else img.replaceWith(Object.assign(document.createElement('span'),{textContent:'[picture]',style:'color:#888;font:12px sans-serif'}))}
-   p.el.replaceChildren(inner);p.live=true;p.next=r.next;p.nextState=r.state;
+   p.el.replaceChildren(inner);placeFloating(p.el,inner,pr);p.live=true;p.next=r.next;p.nextState=r.state;
    p.h=p.el.offsetHeight;
    const i=pages.indexOf(p);
    if(r.eof||r.next===null||r.next===undefined)done=true;else if(!pages[i+1])descriptor(r.next,r.state,p);

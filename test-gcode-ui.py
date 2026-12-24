@@ -56,10 +56,15 @@ def start(p, fake=True, budget=None, w=1280, h=800, reset=False):
         d.execute_async_script("const cb=arguments[arguments.length-1];import('/tests/fake-gcode-renderer.mjs').then(m=>{window.hmpGcodeRendererFactory=m.fakeFactory;cb(1)})")
     else:
         js("window.hmpGcodeRendererFactory=()=>null")
+    if fake: js("const f=window.hmpGcodeRendererFactory;window.hmpGcodeRendererFactory=async c=>{const R=await f(c);window.__R=R;return R}")
     if reset: js("localStorage.removeItem('hmp.gcode.roleColors')")
     if budget: js("window.hmpGcodeBudget=arguments[0]", budget)
     js("window.__gcSpy=[]")
     d.find_element(By.ID, 'midi').send_keys(p)
+FULLY = """const out=[];for(const sel of ['[data-view=top]','[data-view=front]','[data-view=side]','[data-view=iso]','[data-view=fit]','[data-gu=source]']){const e=document.querySelector(sel);if(!e){out.push(sel+' missing');continue}const r=e.getBoundingClientRect(),L=document.querySelector('.gu-left').getBoundingClientRect();
+  const pts=[[r.left+r.width/2,r.top+r.height/2],[r.left+2,r.top+2],[r.right-2,r.bottom-2]];
+  for(const [x,y] of pts){const t=document.elementFromPoint(x,y);if(!(t===e||e.contains(t)))out.push(sel+' covered at '+Math.round(x)+','+Math.round(y))}
+  if(r.top<L.top-1||r.bottom>L.bottom+1||r.left<L.left-1||r.right>L.right+1||r.bottom>innerHeight)out.push(sel+' outside the column')}return out"""
 def spy(name=None):
     r = js("return (window.__gcSpy||[]).filter(c=>!arguments[0]||c[0]===arguments[0])", name); return r
 def last(name):
@@ -128,7 +133,21 @@ try:
     mx = js("return Number(%s.querySelector('[data-gu=move]').max)" % UI); mn = js("return Number(%s.querySelector('[data-gu=move]').min)" % UI)
     check(mx > mn, 'move slider has a range: %s..%s' % (mn, mx))
     canvas().click(); canvas().send_keys(Keys.ARROW_LEFT); canvas().send_keys(Keys.ARROW_LEFT)
-    check(last('setMoveRange') == [mn, mx - 2], 'Left arrow steps the move slider back: %s' % last('setMoveRange'))
+    full = js("return __R.getMoveRange().full")
+    check(last('setMoveRange') == [full[0], mx - 2] and mx == full[1], 'Left arrow steps the move slider back; the lower layers stay drawn (range starts at the first move): %s' % last('setMoveRange'))
+    # the slider spans the TOP layer's moves only (like OrcaSlicer), not every move of the selected layers
+    topz = js("const R=__R;let m=0;for(let i=0;i<R.vertexCount;i++)m=Math.max(m,R.vertexAt(i).z);return m")
+    zmin = js("return __R.vertexAt(arguments[0]).z", mn); zprev = js("return __R.vertexAt(arguments[0]-1).z", mn)
+    check(mn > full[0] and mx - mn + 1 < 0.2 * (full[1] - full[0] + 1) and zmin >= topz - 0.25 and zprev < topz - 0.01, 'move slider range = the top layer: %s..%s of %s..%s (z %s, top z %s)' % (mn, mx, full[0], full[1], zmin, topz))
+    check(js("return __R.getMoveRange().enabled[0]") == full[0], 'top-layer-only mode is left off after the slider asked for the top layer')
+    from PIL import Image; import io, numpy as np
+    def painted():
+        im = np.array(Image.open(io.BytesIO(canvas().screenshot_as_png)).convert('RGB')).astype(int); bg = im[2, 2]
+        return int((abs(im - bg).sum(axis=2) > 60).sum())
+    def set_move(v): js("const e=%s.querySelector('[data-gu=move]');e.value=arguments[0];e.dispatchEvent(new Event('input',{bubbles:true}))" % UI, v); time.sleep(.5)
+    set_move(mx); full_px = painted(); set_move(mn); low_px = painted()
+    check(low_px > 0.6 * full_px, 'scrubbing to the start of the top layer keeps the lower layers drawn in colour: %s px vs %s px' % (low_px, full_px))
+    set_move(mx - 2)
     v = js("return Number(%s.querySelector('[data-gu=move]').value)" % UI); check(v == mx - 2, 'slider value follows: %s' % v)
     check(js("return /^Line \\d/.test(%s.querySelector('[data-gu=line]').textContent)" % UI), 'line readout: %s' % txt('[data-gu=line]'))
     ln = js("return Number(%s.querySelector('[data-gu=line]').dataset.line)" % UI); vt = js("return Number(%s.querySelector('[data-gu=line]').dataset.vertex)" % UI)
@@ -166,6 +185,7 @@ try:
     check(js("return window.__errs.length")==0, 'no script errors: %s' % js("return window.__errs"))
     # no overlap of the panels
     check(js("""const r=s=>document.querySelector(s).getBoundingClientRect();const a=r('.gu-left'),b=r('[data-gu=layers]'),c=r('[data-gu=movebar]');const hit=(p,q)=>p.left<q.right&&p.right>q.left&&p.top<q.bottom&&p.bottom>q.top;return !hit(a,b)&&!hit(a,c)&&!hit(b,c)"""), 'left panel, layer slider and move bar do not overlap')
+    r_ = js(FULLY); check(not r_, 'View buttons and the Source link are fully visible and not covered at 1280x800: %s' % r_)
 
     # ---- every line type has its own colour and checkbox (OrcaSlicer behaviour)
     start(F('features12.gcode'), reset=True); ok = wait(READY)
@@ -247,6 +267,14 @@ try:
     # ---- 360 px wide
     start(F('orca.gcode'), w=360, h=700); wait(READY); js("%s.parentElement.style.width='360px'" % UI); time.sleep(.6)
     check(js("""const r=s=>document.querySelector(s).getBoundingClientRect();const a=r('.gu-left'),b=r('[data-gu=layers]'),c=r('[data-gu=movebar]');const hit=(p,q)=>p.left<q.right-1&&p.right>q.left+1&&p.top<q.bottom-1&&p.bottom>q.top+1;return !hit(a,b)&&!hit(a,c)&&!hit(b,c)&&c.right<=window.innerWidth+1"""), '360 px wide: panels do not overlap and stay on screen'); shot('narrow')
+    r_ = js(FULLY); check(not r_, '360 px: View buttons and the Source link are fully visible and not covered: %s' % r_)
+    nw = js("return Math.min(...[...document.querySelectorAll('[data-feature] .gu-name')].map(e=>e.getBoundingClientRect().width))")
+    check(nw >= 60, '360 px: line type names keep room to be read (narrowest %.0f px)' % nw); shot('narrow')
+    sc = js("const e=document.querySelector('.gu-scroll');return {s:e.scrollHeight>e.clientHeight,t:e.tabIndex}")
+    if sc['s']:
+        d.find_element(By.CSS_SELECTOR, '.gu-scroll').send_keys(Keys.PAGE_DOWN); time.sleep(.3)
+        check(js("return document.querySelector('.gu-scroll').scrollTop>0"), '360 px: the legend scroll area scrolls by keyboard')
+        check(js("const e=document.querySelector('.gu-scroll');const r=e.getBoundingClientRect(),f=document.querySelector('.gu-foot').getBoundingClientRect();return r.bottom<=f.top+1"), '360 px: the scroll area ends above the footer')
     if BIG:
         start(F('big.gcode'), budget=1500000); t0 = time.time(); ok = wait("const u=%s;return !!u&&Number(u.dataset.guLoads)>=1" % UI, 240)
         check(ok, 'big file (%d MB): first layers shown after %.0f s while reading continues' % (BIG, time.time() - t0)); shot('big')

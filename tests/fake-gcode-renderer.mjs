@@ -5,7 +5,7 @@ const FIELD = { height: 3, width: 4, speed: 5, actualSpeed: 6, flow: 7, actualFl
 export function createFakeRenderer(canvas) {
   const spy = globalThis.__gcSpy ??= []; const rec = (...a) => spy.push(a);
   const ctx = canvas.getContext('2d');
-  let f = null, u = null, n = 0, vt = 'feature', lo = 0, hi = 0, mr = null, W = 300, H = 200, nLayers = 0;
+  let f = null, u = null, n = 0, vt = 'feature', lo = 0, hi = 0, mr = null, topOnly = false, W = 300, H = 200, nLayers = 0;
   const rc = ROLE_COL.slice(), rv = Array(15).fill(true), opt = { travels: false, wipes: false, retractions: false, unretractions: false, seams: false, toolChanges: false, colorChanges: false, pausePrints: false, customGCodes: false };
   let toolColors = [], ccColors = [];
   const layerRange = id => { let a = -1, b = -1; for (let i = 0; i < n; i++) if (u[i * 16 + 13] === id) { if (a < 0) a = i; b = i; } return [a, b]; };
@@ -19,7 +19,9 @@ export function createFakeRenderer(canvas) {
     setViewType(t) { rec('setViewType', t); vt = t; }, getViewType() { return vt; },
     setLayers(a, b) { rec('setLayers', a, b); lo = a; hi = b; mr = null; }, getLayers() { return [lo, hi]; },
     setMoveRange(a, b) { rec('setMoveRange', a, b); mr = [a, b]; },
-    getMoveRange() { const [a, b] = layerRange(hi); return { full: [a, b], enabled: !!mr && (mr[0] !== a || mr[1] !== b), visible: mr || [a, b] }; },
+    setTopLayerOnly(on) { rec('setTopLayerOnly', on); topOnly = !!on; mr = null; }, // like libvgcode: toggling resets the visible range
+    // full = all moves of the selected layers; enabled = the same, or only the top layer while "top layer only" is on; visible = what the slider shows
+    getMoveRange() { const a = layerRange(lo)[0], b = layerRange(hi)[1], full = [a, b], en = topOnly ? [layerRange(hi)[0], b] : full; return { full, enabled: en, visible: mr || en }; },
     setRoleVisible(r, on) { rec('setRoleVisible', r, on); rv[r] = !!on; }, isRoleVisible(r) { return rv[r]; },
     setRoleColor(r, c) { rec('setRoleColor', r, c); rc[r] = c; }, roleColor(r) { return rc[r]; },
     setOption(k, on) { rec('setOption', k, on); opt[k] = !!on; }, option(k) { return opt[k]; },
@@ -34,9 +36,9 @@ export function createFakeRenderer(canvas) {
       if (!n) return;
       const pr = (x, y, z) => { const vx = V[0] * x + V[4] * y + V[8] * z + V[12], vy = V[1] * x + V[5] * y + V[9] * z + V[13], vz = V[2] * x + V[6] * y + V[10] * z + V[14];
         const cx = P[0] * vx, cy = P[5] * vy, cw = -vz; if (cw <= 1e-6) return null; return [(cx / cw * .5 + .5) * canvas.width, (.5 - cy / cw * .5) * canvas.height]; };
-      const [t0, t1] = layerRange(hi); const m = mr || [t0, t1];
+      const m = mr || [0, n - 1];
       for (let i = 1; i < n; i++) {
-        const L = u[i * 16 + 13]; if (L < lo || L > hi) continue; if (L === hi && (i < m[0] || i > m[1])) continue;
+        const L = u[i * 16 + 13]; if (L < lo || L > hi) continue; if (i < m[0] || i > m[1]) continue;
         const t = rowType(i), r = rowRole(i); if (t === 10 ? !rv[r] : (t === 8 ? !opt.travels : true)) continue;
         const a = pr(f[(i - 1) * 16], f[(i - 1) * 16 + 1], f[(i - 1) * 16 + 2]), b = pr(f[i * 16], f[i * 16 + 1], f[i * 16 + 2]); if (!a || !b) continue;
         let col = rc[r];

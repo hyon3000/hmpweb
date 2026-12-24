@@ -1816,6 +1816,7 @@ function hmpDocEditAttach(session, file) {
     if (session.kind !== 'document') return;
     const info = hmpEditInfo(file);
     if (!info) return;
+    if (info.pics && session.container?.querySelector('[data-hmp-no-pictures]')) return; // the view drew no pages (e.g. a damaged DVI): the friendly note alone, no picture bar
     if (!document.getElementById('hmp-editbar-css')) {
         const st = document.createElement('style'); st.id = 'hmp-editbar-css';
         st.textContent = '#hmp-visual-stage.hmp-has-editbar{display:flex;flex-direction:column}#hmp-visual-stage.hmp-has-editbar>div:not(.hmp-editbar){flex:1 1 0;min-height:0;height:auto}#hmp-visual-stage.hmp-has-editbar>.hmp-editbar{flex:none;height:auto}.hmp-editbar{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding:5px 8px;background:#e9edf3;color:#111;font:14px system-ui,sans-serif;border-bottom:1px solid #b9c2d0}.hmp-editbar button{font:inherit;padding:4px 10px;min-height:32px;color:#111}.hmp-editbar button:disabled{color:#7b8496}.hmp-editbar [hidden]{display:none}.hmp-editbar button[aria-pressed=true]{background:#1a6fd6;color:#fff}';
