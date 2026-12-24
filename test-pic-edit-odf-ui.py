@@ -330,11 +330,32 @@ def text_story():
         shot_p = SCR / 'odfui-text-6-libreoffice.png'; im.save(shot_p); print('SHOT', shot_p, flush=True)
     shot('odfui-text-5-reopened-1280')
 
+# ---- a click on a paragraph opens the text box and typing changes it (odt with pictures, odt without pictures); flat odt says plainly it cannot ----
+def edit_story():
+    for name, can in (('fx.odt', True), ('np.odt', True), ('fx.fodt', False), ('fx.odp', None)):
+        print('=====', 'click to edit', name, flush=True)
+        launch(1280, 800); check(f'edit {name}: opens', open_file(tmp / name, name[-3:]))
+        check(f'edit {name}: the text layer is there (selectable and clickable text)', wait(lambda: js("return document.querySelectorAll('.hmpTextLayer span').length>0"), 15))
+        if can is None: continue   # decks: the text layer (selectable text) is the check here
+        pt = js("const s=document.querySelector('.hmpTextLayer span');if(!s)return null;const r=s.getBoundingClientRect();return {x:r.left+Math.min(60,r.width/2),y:r.top+r.height/2}")
+        if not pt: continue
+        click(pt['x'], pt['y']); time.sleep(1.5)
+        if can:
+            check(f'edit {name}: a click on a paragraph opens the text box', wait(lambda: js("return document.activeElement&&document.activeElement.classList.contains('hmp-ov')&&document.activeElement.isContentEditable"), 15))
+            act().send_keys('QQ').perform(); time.sleep(.8)
+            v = js("const de=hmpVisualSessionNow().docEdit;return de?[...de.store.edits].filter(([k])=>/^\\d+:\\d+$/.test(k)).map(([k,v])=>String(v)).join('|'):''")
+            check(f'edit {name}: typing changes the paragraph', 'QQ' in v, v)
+        else:
+            msg = js("return [...document.querySelectorAll('.hde-toast,.hmp-editbar')].map(e=>e.textContent).join(' | ')")
+            check(f'edit {name}: no box, and a plain sentence says the text cannot be edited here', 'cannot be edited' in msg, msg)
+        shot(f'odfui-edit-{name.replace(".", "-")}-1280')
+
 try:
     for ext in ['odt', 'odp', 'odg', 'fodt', 'fodp', 'fodg']:
         if only and ext not in only: continue
         story(ext)
     if not only or 'text' in only: text_story()
+    if not only or 'edit' in only: edit_story()
     if not only or 'phone' in only:
         phone('odt'); phone('odp')
 finally:
