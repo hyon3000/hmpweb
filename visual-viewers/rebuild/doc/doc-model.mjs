@@ -100,11 +100,11 @@ async function rawPapxOf(wp, tp, pair) {
  */
 /**
  * A file seen through a small block cache. The CFB reader asks for 512-byte sectors one by one, and in a browser every file read is a trip to
- * another process (milliseconds, much more on a busy machine): a part of a 350 MB file took thousands of reads. Reads are made in 256 KB
- * blocks instead, the last 64 kept; a big read (a picture) goes straight to the file.
+ * another process (milliseconds, much more on a busy machine): a part of a 350 MB file took thousands of reads. Reads are made in 64 KB
+ * blocks instead, the last 256 kept; a big read (a picture) goes straight to the file.
  */
 function cachedFile(file) {
-  const B = 262144, MAX = 64, blocks = new Map();
+  const B = 65536, MAX = 256, blocks = new Map();
   const block = async (i) => {
     let p = blocks.get(i);
     if (p) { blocks.delete(i); blocks.set(i, p); return p; }
@@ -180,10 +180,10 @@ export async function openDocReader(rawFile, { signal } = {}) {
   async function pictureAt(offset, charCp) {
     try {
       const read = () => readDocPicture(dp, offset, { maxBytes: limits.maxPictureBytes, maxPixels: 64_000_000 });
-      const r = await read();
+      const r = lazyMedia ? await readDocPicture(dp, offset, { maxBytes: limits.maxPictureBytes, maxPixels: 64_000_000, peek: true }) : await read(); // lazy: only the picture's head is read (its size and shape), the rest when it is written
       if (!r) { droppedPictures++; return null; }
       const mime = r.blob.type, wTw = r.width > 0 && r.width < 31680 ? r.width : r.pixels[0] * 15, hTw = r.height > 0 && r.height < 31680 ? r.height : r.pixels[1] * 15;
-      if (lazyMedia) media.push({ id: `m${media.length}`, mime, ext: EXT[mime] || 'png', bytes: null, size: r.blob.size, pixels: r.pixels, load: async () => new Uint8Array(await (await read()).blob.arrayBuffer()) });
+      if (lazyMedia) media.push({ id: `m${media.length}`, mime, ext: EXT[mime] || 'png', bytes: null, size: r.size ?? r.blob.size, pixels: r.pixels, load: async () => new Uint8Array(await (await read()).blob.arrayBuffer()) });
       else {
         const bytes = new Uint8Array(await r.blob.arrayBuffer());
         if (st.mediaBytes + bytes.length > limits.maxMediaBytes) { droppedPictures++; return null; }

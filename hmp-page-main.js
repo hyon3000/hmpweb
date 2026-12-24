@@ -1253,7 +1253,7 @@ function hmpDocEditAttach(session, file) {
         if (session.docEdit) { sync(); return session.docEdit; }
         const picOnly = !!(opts?.pics && info.pics && info.pics.mode === 'pics');
         if (info.no && !picOnly) return null;
-        reason.textContent = picOnly ? 'Preparing pictures…' : 'Preparing text editing…'; session.editMessage = null; sync();
+        reason.textContent = picOnly || opts?.pics ? 'Preparing pictures…' : 'Preparing text editing…'; session.editMessage = null; sync();
         try {
             const m = await import(new URL('visual-viewers/doc-edit.mjs?v=a56df4c3', location.href).href);
             const de = await m.startEditing({ file, mode: picOnly ? 'pics' : info.mode, kind: picOnly ? info.pics.kind : info.kind, ext: hmpRawExt(file), container: session.container, picturesFallback: !!opts?.pics, status: t => { reason.textContent = t; }, toast: t => session.implicit?.note(t), onChange: sync });
