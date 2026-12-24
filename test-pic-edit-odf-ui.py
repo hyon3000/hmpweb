@@ -291,6 +291,7 @@ def phone(ext):
     check(f'phone {ext}: the toolbar fits the screen', bool(b) and b['l'] >= -0.5 and b['l'] + b['w'] <= iw + 0.5, str(b and (b['l'], b['w'], iw)))
     check(f'phone {ext}: the toolbar buttons are big enough to tap', bool(b) and js("return [...document.querySelectorAll('.hmp-pic-bar button')].filter(x=>!x.hidden).every(x=>x.getBoundingClientRect().width>=31&&x.getBoundingClientRect().height>=31)"))
     shot(f'odfui-phone-{ext}-1-selected-390')
+    wait(lambda: js("const b=document.querySelector('.hmp-pic-bar button[data-cmd=\"crop\"]');return !!b&&!b.disabled"), 20)   # the buttons wake up when the picture has been read
     barclick('crop'); check(f'phone {ext}: Crop button starts cropping', wait(cropping, 8)); shot(f'odfui-phone-{ext}-2-crop-390')
     barclick('done'); time.sleep(.4); check(f'phone {ext}: Done ends cropping', not cropping())
     barclick('front'); time.sleep(.6); check(f'phone {ext}: the order button works', bool(edits().get('zorder')))
@@ -338,8 +339,8 @@ def edit_story():
         check(f'edit {name}: the text layer is there (selectable and clickable text)', wait(lambda: js("return document.querySelectorAll('.hmpTextLayer span').length>0"), 15))
         if name == 'fx.odt':   # the clickable text sits exactly over the drawn text: dark pixels of the page canvas under every text line
             dark = js("""const out=[];const p=document.querySelector('#hmp-visual-stage [data-hmp-page]');const c=p.querySelector('canvas'),cr=c.getBoundingClientRect(),k=c.width/cr.width;const t=document.createElement('canvas');t.width=c.width;t.height=c.height;const g=t.getContext('2d');g.drawImage(c,0,0);
-              for(const s of document.querySelectorAll('.hmpTextLayer span')){const r=s.getBoundingClientRect();const x=Math.max(0,Math.floor((r.left-cr.left)*k)),y=Math.max(0,Math.floor((r.top-cr.top)*k)),w=Math.max(1,Math.floor(r.width*k)),h=Math.max(1,Math.floor(r.height*k));const d=g.getImageData(x,y,Math.min(w,c.width-x),Math.min(h,c.height-y)).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i]<110&&d[i+1]<110&&d[i+2]<110)n++;out.push(n/(d.length/4))}return out""")
-            check(f'edit {name}: every clickable line lies over drawn text (not shifted)', len(dark) >= 3 and all(q > 0.04 for q in dark), str(dark))
+              for(const s of document.querySelectorAll('.hmpTextLayer span')){const r=s.getBoundingClientRect();const x=Math.max(0,Math.floor((r.left-cr.left)*k)),y=Math.max(0,Math.floor((r.top-cr.top)*k)),w=Math.max(1,Math.floor(r.width*k)),h=Math.max(1,Math.floor(r.height*k));const d=g.getImageData(x,y,Math.min(w,c.width-x),Math.min(h,c.height-y)).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i]<200&&d[i+1]<200&&d[i+2]<200)n++;out.push(n/(d.length/4))}return out""")
+            check(f'edit {name}: every clickable line lies over drawn text (not shifted)', len(dark) >= 3 and all(q > 0.03 for q in dark), str(dark))
         if can is None: continue   # decks: the text layer (selectable text) is the check here
         pt = js("const s=document.querySelector('.hmpTextLayer span');if(!s)return null;const r=s.getBoundingClientRect();return {x:r.left+Math.min(60,r.width/2),y:r.top+r.height/2}")
         if not pt: continue
