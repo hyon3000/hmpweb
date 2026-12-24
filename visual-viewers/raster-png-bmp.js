@@ -366,7 +366,8 @@ async function makeCopies(sess,signal){
   fail:drop,
   async remove(){const was=done;drop();for(const L of levels)await(was?L.store.remove():L.store.abort())}};
 }
-// One read of an uncompressed BMP, in file order, for the averaged copies.
+// One read of an uncompressed BMP, in file order, for the averaged copies. It starts when a view needs them, or once
+// the views have been quiet for a moment (so it does not slow the first view, which reads the file itself).
 async function scanBMP(sess,signal){const b=sess.bmp,C=sess.copies,per=Math.max(1,Math.floor(CHUNK/b.stride));
  try{for(let f0=0;f0<b.h;f0+=per){const n=Math.min(per,b.h-f0),buf=await bytes(sess.file,b.off+f0*b.stride,n*b.stride,signal);
    for(let k=0;k<n;k++){const fi=f0+k;await C.push(b.flip?b.h-1-fi:fi,buf.subarray(k*b.stride,(k+1)*b.stride))}}
@@ -379,7 +380,7 @@ async function renderBox(sess,r,out,signal){
  if(!RR||!(f>1)||!sess.huge||(sess.layout&&sess.layout.length>1))return false;
  const C=sess.copies;let L=null;
  if(f>=8){if(!C)return false;
-  if(!C.done){if(r.quality==='preview')return false;await until(C.ready,signal)}
+  if(!C.done){if(r.quality==='preview')return false;sess.scanStart?.();await until(C.ready,signal)}
   for(const c of C.levels)if(c.reader&&2*c.R<=f)L=c;
   if(!L)return false}
  const R=L?L.R:1,width=sess.w/R,height=sess.h/R,x=r.x/R,y=r.y/R,w=r.w/R,h=r.h/R,cols=r.cols,rows=r.rows,dy=h/rows;
@@ -415,7 +416,7 @@ async function open(file,signal){
   try{sess.copies=await makeCopies(sess,sig)}catch(e){if(e?.name==='AbortError')throw e;sess.copies=null}
   const C=sess.copies;
   if(C&&sess.emit){const emit=sess.emit;sess.emit=kind==='png'?async(L,i,row)=>{await emit(L,i,row);await C.push(i,row)}:async(yy,row)=>{await emit(yy,row);await C.push(sess.bmp.flip?sess.h-1-yy:yy,row)}}
-  else if(C)sess.scan=scanBMP(sess,sig);
+  else if(C)sess.scanStart=()=>{clearTimeout(sess.scanTimer);return sess.scan??=scanBMP(sess,sig)};
  }
  const decode=async()=>{
   if(kind==='png'){ // Decode once, streaming; partial results stay viewable.
@@ -440,9 +441,10 @@ async function open(file,signal){
    for(let j=0;j<r.rows;j++){const Y=ys[j];if(Y<0)continue;for(let i=0;i<r.cols;i++){const X=xs[i];if(X<0)continue;const q=(Math.floor(Y/G.S)*G.OW+Math.floor(X/G.S))*4,o=(j*r.cols+i)*4;out[o]=G.px[q];out[o+1]=G.px[q+1];out[o+2]=G.px[q+2];out[o+3]=G.px[q+3]}}
    return out}
   if(kind==='png'&&!sess.reader)fail('This picture is not ready yet');
-  if(sess.huge&&await renderBox(sess,r,out,abort))return out;
-  return kind==='png'?renderPNG(sess,r,out,abort):renderBMP(sess,r,out,abort)};
- info.close=async()=>{if(closed)return;closed=true;ac.abort();try{await ready}catch{}if(sess.store)await sess.store.remove();try{await sess.scan}catch{}await sess.copies?.remove();sess.reader=null};
+  try{if(sess.huge&&await renderBox(sess,r,out,abort))return out;
+   return await (kind==='png'?renderPNG(sess,r,out,abort):renderBMP(sess,r,out,abort))}
+  finally{if(sess.scanStart&&!sess.scan&&!closed){clearTimeout(sess.scanTimer);sess.scanTimer=setTimeout(sess.scanStart,300)}}};
+ info.close=async()=>{if(closed)return;closed=true;clearTimeout(sess.scanTimer);ac.abort();try{await ready}catch{}if(sess.store)await sess.store.remove();try{await sess.scan}catch{}await sess.copies?.remove();sess.reader=null};
  return info}
 g.HMPRasterStore={createStore};
 g.HMPPngBmp={open:async(file,signal)=>{try{return await open(file,signal)}catch(e){throw friendly(e)}}};
