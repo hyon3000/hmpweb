@@ -22,7 +22,7 @@ const metas = fx.list();
   ok(metas.length >= 55, 'at least 55 filters, got ' + metas.length);
   const ids = new Set(metas.map(m => m.id));
   eq(ids.size, metas.length, 'ids unique');
-  const groups = ['Adjust', 'Blur', 'Sharpen', 'Noise', 'Distort', 'Stylize', 'Render', 'Edge', 'Light', 'Artistic'], types = ['number', 'int', 'angle', 'color', 'bool', 'choice', 'levels', 'point', 'text'];
+  const groups = ['Adjust', 'Blur', 'Sharpen', 'Noise', 'Distort', 'Stylize', 'Render', 'Edge', 'Light', 'Artistic', 'Sketch', 'Brush strokes', 'Texture', 'Comic', 'Pixelate', 'Photo looks', 'Lens', 'Glitch', 'Weather', 'Frame', 'Other'], types = ['number', 'int', 'angle', 'color', 'bool', 'choice', 'levels', 'point', 'text'];
   for (const m of metas) {
     ok(groups.includes(m.group), m.id + ' group');
     ok(typeof m.name === 'string' && m.name.length > 2 && /^[A-Z]/.test(m.name), m.id + ' name');
