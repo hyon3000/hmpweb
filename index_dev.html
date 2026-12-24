@@ -1783,7 +1783,7 @@ function hmpCloseVisual() {
     session.controller.abort();
     hmpVisualCleanup(session.cleanup);
     session.container.remove();
-    session.implicit?.destroy(); session.docEdit?.destroy(); session.editBar?.remove(); $('hmp-visual-stage').classList.remove('hmp-has-editbar');
+    session.picCleanup?.(); session.implicit?.destroy(); session.docEdit?.destroy(); session.editBar?.remove(); $('hmp-visual-stage').classList.remove('hmp-has-editbar');
     $('hmp-visual-stage').hidden = true;
     $('cad-graphic-controls').hidden = true;
     hmpVisualTransport(false);
@@ -1795,15 +1795,19 @@ const HMP_EDIT_NO_OLD = 'This older file type cannot be edited here. Open it and
 function hmpEditInfo(file) {
     const ext = hmpExtOf(file), raw = hmpRawExt(file);
     const zip = /^(docx|docm|dotx|dotm)$/.test(raw) ? 'docx' : /^(pptx|pptm|ppsx|ppsm|potx|potm)$/.test(raw) ? 'pptx' : /^(odt|ott|odp|otp)$/.test(raw) ? 'odf' : raw === 'hwpx' ? 'hwpx' : null;
-    if (zip) return { mode: zip };
-    if (HMP_MD_EXT.has(raw) && !hmpKnownText.has(file)) return { mode: 'md' };
+    if (zip) return { mode: zip, pics: true };
+    if (HMP_MD_EXT.has(raw) && !hmpKnownText.has(file)) return { mode: 'md', pics: true };
     // Rebuild-on-save formats: click and type in the view; Save As writes a NEW file (rtf, hwpx, docx, pptx, pdf).
     const rbk = ext === 'pdf' ? 'pdf' : { rtf: 'rtf', hwp: 'hwp', doc: 'doc', dot: 'doc', ppt: 'ppt', pps: 'ppt' }[raw] || null;
-    if (rbk) return { mode: 'rebuild', kind: rbk };
+    if (rbk) return { mode: 'rebuild', kind: rbk, pics: true };
     if (ext === 'pdf') return { no: HMP_EDIT_NO_PDF };
-    if (/^(odg|otg|fodg)$/.test(raw)) return { no: 'Drawings are viewed only.' };
-    if (/^(doc|dot|wps|wpd|hwp|hwpml|ppt|pps|rtf|fodt|fodp|pages|key)$/.test(raw)) return { no: HMP_EDIT_NO_OLD };
-    if (ext === 'txt' || ext === 'html' || HMP_CODE_EXT.has(ext)) return { mode: 'text' };
+    // Pictures can be added to every document type, also those whose text cannot be edited here (picture-only path in doc-edit.mjs).
+    if (/^(odg|otg|fodg)$/.test(raw)) return { no: 'Drawings are viewed only. You can still add pictures.', pics: { mode: 'pics', kind: raw === 'fodg' ? 'flatodf' : 'odg' } };
+    if (/^(fodt|fodp)$/.test(raw)) return { no: HMP_EDIT_NO_OLD, pics: { mode: 'pics', kind: 'flatodf' } };
+    if (/^(tex|ltx|latex)$/.test(raw)) return { no: 'The typeset page is viewed only. You can still add pictures.', pics: { mode: 'pics', kind: 'tex' } };
+    if (raw === 'dvi') return { no: 'This compiled TeX file is not shown page by page here, so pictures cannot be placed on it. Open the LaTeX source (.tex) to add pictures.', pics: { unsupported: true } };
+    if (/^(wps|wpd|hwpml|pages|key)$/.test(raw)) return { no: HMP_EDIT_NO_OLD };
+    if (ext === 'txt' || ext === 'html' || HMP_CODE_EXT.has(ext)) return { mode: 'text', pics: /^(txt|text|log|nfo|asc|ascii|utf8|x?html?)$/.test(raw) };
     return null;
 }
 function hmpDocEditAttach(session, file) {
@@ -1819,18 +1823,20 @@ function hmpDocEditAttach(session, file) {
     bar.className = 'hmp-editbar';
     const mk = (t, title) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; if (title) b.title = title; return b; };
     const count = document.createElement('span'), undo = mk('Undo'), redo = mk('Redo'), revert = mk('Revert all'), reason = document.createElement('span');
+    const picOk = !!info.pics && !info.pics.unsupported, insertPic = mk('Insert picture…', 'Add a picture from your computer. You can also drag a picture file onto the page, or paste one.');
+    insertPic.hidden = !picOk; insertPic.dataset.hmpInsertPicture = '1';
     count.setAttribute('aria-live', 'polite'); reason.className = 'hde-reason';
-    bar.append(count, undo, redo, revert, reason);
+    bar.append(count, insertPic, undo, redo, revert, reason);
     // A small floating strip (not a toolbar row), so the page does not jump when the first edit makes it appear.
     bar.style.cssText = 'position:absolute;inset:auto auto 14px 16px;width:auto;height:auto;z-index:12;border:1px solid #b9c2d0;border-radius:6px;box-shadow:0 1px 4px #0003;padding:3px 6px';
     if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
     host.insertBefore(bar, session.container); session.editBar = bar;
     let sync = () => {
-        const de = session.docEdit, n = de ? de.count() : 0;
-        count.textContent = n ? n + (n === 1 ? ' text edit' : ' text edits') : '';
+        const de = session.docEdit, n = de ? de.count() : 0, np = de?.pictureCount?.() || 0, nt = n - np, pl = (k, w) => k + ' ' + w + (k === 1 ? '' : 's');
+        count.textContent = [nt ? pl(nt, 'text edit') : '', np ? pl(np, 'picture') : ''].filter(Boolean).join(' · ');
         undo.hidden = redo.hidden = revert.hidden = !de || !(n || de.canUndo() || de.canRedo());
         undo.disabled = !de?.canUndo(); redo.disabled = !de?.canRedo(); revert.disabled = !n;
-        bar.style.display = undo.hidden && !reason.textContent ? 'none' : 'flex'; // no tool strip until there is something to undo or say
+        bar.style.display = undo.hidden && !reason.textContent && insertPic.hidden ? 'none' : 'flex'; // no tool strip until there is something to undo or say (or pictures can be added)
     };
     // Click-to-edit is the only way to edit: clicking in the text (or typing after selecting some) puts the caret in place.
     session.editInfo = info;
@@ -1842,25 +1848,90 @@ function hmpDocEditAttach(session, file) {
     }).catch(e => console.warn('[HMP] click-to-edit unavailable', e));
     const sync0 = sync; sync = () => { sync0(); implicitSync(); };
     sync();
-    if (info.no) { reason.textContent = info.no; sync(); return; }
+    undo.onclick = () => { session.docEdit?.undo(); sync(); };
+    redo.onclick = () => { session.docEdit?.redo(); sync(); };
+    revert.onclick = () => { session.docEdit?.revert(); sync(); };
     let pending = null;
-    const hmpDocEditBegin = () => pending ||= (async () => {
+    // opts.pics: the person dropped / pasted / chose a picture, so start the editor that places pictures (also when the text cannot be edited).
+    const hmpDocEditBegin = opts => pending ||= (async () => {
         if (session.docEdit) { sync(); return session.docEdit; }
-        reason.textContent = 'Preparing text editing…'; session.editMessage = null; sync();
+        const picOnly = !!(opts?.pics && info.pics && info.pics.mode === 'pics');
+        if (info.no && !picOnly) return null;
+        reason.textContent = picOnly ? 'Preparing pictures…' : 'Preparing text editing…'; session.editMessage = null; sync();
         try {
             const m = await import(new URL('visual-viewers/doc-edit.mjs?v=03c7c6c1', location.href).href);
-            const de = await m.startEditing({ file, mode: info.mode, kind: info.kind, ext: hmpRawExt(file), container: session.container, status: t => { reason.textContent = t; }, toast: t => session.implicit?.note(t), onChange: sync });
+            const de = await m.startEditing({ file, mode: picOnly ? 'pics' : info.mode, kind: picOnly ? info.pics.kind : info.kind, ext: hmpRawExt(file), container: session.container, picturesFallback: !!opts?.pics, status: t => { reason.textContent = t; }, toast: t => session.implicit?.note(t), onChange: sync });
             if (hmpVisualSession !== session) { de.destroy(); return null; }
-            session.docEdit = de; reason.textContent = ''; return de;
+            session.docEdit = de; reason.textContent = picOnly ? info.no : ''; return de;
         } catch (e) {
             console.warn('[HMP] text editing unavailable', e);
             reason.textContent = session.editMessage = e?.friendly ? e.message : 'Text editing is not available for this file. You can still read it.';
             return null;
         } finally { pending = null; sync(); }
     })();
-    undo.onclick = () => { session.docEdit?.undo(); sync(); };
-    redo.onclick = () => { session.docEdit?.redo(); sync(); };
-    revert.onclick = () => { session.docEdit?.revert(); sync(); };
+    // ---- pictures: drag a picture file onto the page, paste one, or use the button. The picture module loads on the first of these. ----
+    if (info.pics) {
+        const say = t => { if (session.implicit) session.implicit.note(t); else reason.textContent = t; };
+        const live = () => hmpVisualSession === session && session.container.isConnected;
+        let ctl = null, loading = null, kmod = null;
+        const wire = () => loading ||= (async () => {
+            if (info.pics.unsupported) { say(info.no); return null; }
+            const de = session.docEdit || await hmpDocEditBegin({ pics: true });
+            if (!de) { say(session.editMessage || "Pictures can't be added to this file."); return null; }
+            if (!live()) return null;
+            const m = await import(new URL('visual-viewers/doc-picture.mjs', location.href).href);
+            ctl = session.pics = de.pics = await m.attachDocPictures({ session, de, file, ext: hmpRawExt(file), toast: say, onChange: sync });
+            return ctl;
+        })().finally(() => { loading = null; });
+        const whenReady = f => { if (ctl) return f(ctl); return wire().then(c => c && f(c)); };
+        const inView = (x, y) => { const r = session.container.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; };
+        const looksLikePicture = dt => { // while dragging, the browser shows only types: a picture file, or an address / web page piece dragged from a page
+            if (!dt) return false; const t = [...(dt.types || [])];
+            if (t.includes('Files')) { const f = [...(dt.items || [])].filter(i => i.kind === 'file'); return !f.length || f.some(i => !i.type || /^image\//.test(i.type)); }
+            return t.includes('text/uri-list') || t.includes('text/html');
+        };
+        let shield = null, shieldTimer = 0;
+        const hideShield = () => { clearTimeout(shieldTimer); shield?.remove(); shield = null; };
+        const showShield = () => { // a sandboxed page or the PDF reader would swallow the drop: a see-through cover over the view receives it
+            if (shield) return; const r = session.container.getBoundingClientRect();
+            shield = Object.assign(document.createElement('div'), { className: 'hmp-pic-shield', textContent: 'Drop the picture here' });
+            shield.style.cssText = `position:fixed;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;z-index:30;background:rgba(26,111,214,.10);outline:3px dashed #1a6fd6;outline-offset:-3px;display:flex;align-items:center;justify-content:center;font:600 16px system-ui,sans-serif;color:#0d4a99`;
+            shield.addEventListener('dragover', e => { e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; clearTimeout(shieldTimer); shieldTimer = setTimeout(hideShield, 700); });
+            shield.addEventListener('dragleave', e => { if (!shield?.contains(e.relatedTarget)) hideShield(); });
+            document.body.append(shield); shieldTimer = setTimeout(hideShield, 1500);
+        };
+        const onDrag = e => {
+            if (!live() || !looksLikePicture(e.dataTransfer) || !inView(e.clientX, e.clientY) || document.querySelector('dialog[open]:not(#playlist):not(.hmp-offline-banner)')) return;
+            e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'copy'; if (e.type === 'dragenter') showShield(); else if (shield) { clearTimeout(shieldTimer); shieldTimer = setTimeout(hideShield, 700); }
+        };
+        const onDrop = e => { // must decide at once (before the app's own drop handler runs)
+            const dt = e.dataTransfer; if (!live() || !looksLikePicture(dt) || !inView(e.clientX, e.clientY)) { hideShield(); return; }
+            const all = [...(dt.files || [])], pics = all.filter(isImg);
+            if (all.length && !pics.length) { hideShield(); return; } // not a picture: the app opens it as it always does
+            e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); hideShield();
+            const pack = { files: pics, uri: dt.getData('text/uri-list') || '', html: dt.getData('text/html') || '', x: e.clientX, y: e.clientY };
+            if (!pack.files.length && !pack.uri && !pack.html) return;
+            if (info.pics.unsupported) { say(info.no); return; }
+            whenReady(c => c.dropped(pack));
+        };
+        const onPaste = e => {
+            if (!live() || document.querySelector('dialog[open]:not(#playlist):not(.hmp-offline-banner)')) return;
+            const fs = [...(e.clipboardData?.files || [])].filter(isImg); if (!fs.length) return;
+            const a = document.activeElement; if (a && a !== document.body && !session.container.contains(a) && a.closest?.('input,textarea,select')) return;
+            e.preventDefault(); e.stopPropagation(); if (info.pics.unsupported) { say(info.no); return; } whenReady(c => c.pasted(fs));
+        };
+        const picInput = Object.assign(document.createElement('input'), { type: 'file', multiple: true, accept: 'image/*', hidden: true });
+        picInput.addEventListener('change', () => { const fs = [...picInput.files]; picInput.value = ''; if (fs.length) whenReady(c => c.pasted(fs)); });
+        import('./visual-viewers/doc-picture-keys.mjs').then(m => { kmod = m; picInput.accept = m.PICK_ACCEPT; }); // tiny module: tells a picture file from other files without loading the picture UI
+        const isImg = f => (kmod ? kmod.isImageFile(f) : /^image\//.test(f.type || ''));
+        bar.append(picInput);
+        insertPic.onclick = () => { if (info.pics.unsupported) { say(info.no); return; } picInput.click(); }; // the file chooser opens right away (it needs this very click)
+        for (const t of ['dragenter', 'dragover']) document.addEventListener(t, onDrag, true);
+        document.addEventListener('drop', onDrop, true); document.addEventListener('paste', onPaste, true);
+        session.picCleanup = () => { for (const t of ['dragenter', 'dragover']) document.removeEventListener(t, onDrag, true); document.removeEventListener('drop', onDrop, true); document.removeEventListener('paste', onPaste, true); hideShield(); session.pics?.destroy(); session.pics = null; };
+        if (info.pics.unsupported || info.no) { reason.textContent = info.no; sync(); }
+    }
+    if (info.no) { if (!info.pics) { reason.textContent = info.no; } sync(); return; }
     // Notepad-style menus, Find/Replace, Go To, status bar, save with encoding (visual-viewers/notepad/): plain text and code files
     if (info.mode === 'text' && !/^x?html?$/i.test(hmpRawExt(file))) import('./visual-viewers/notepad/notepad-ui.mjs?v=3b97d87d').then(m => {
         if (hmpVisualSession !== session) return;

@@ -449,6 +449,14 @@
    "kind": "selenium"
   },
   {
+   "file": "test-doc-picture-ui.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "visual-viewers/doc-picture.test.mjs",
+   "kind": "node"
+  },
+  {
    "file": "test-notepad-huge.py",
    "kind": "selenium",
    "skip": "creates a 60 MB file and checks memory; too heavy for a shared runner, run locally before releases"

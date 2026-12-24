@@ -23,7 +23,21 @@ function htmlViewHelper() {
         if (d.hmpHtmlView === 'ping') say('pong');
         else if (d.hmpHtmlView === 'set' && typeof d.id === 'number' && typeof d.data === 'string') { var x = reg[d.id]; if (x) { x.data = d.data; x.__p = d.data; } }
         else if (d.hmpHtmlView === 'print') doPrint();
+        else if (d.hmpHtmlView === 'probe' && typeof d.id === 'number') probe(d);
     });
+    // Picture placing (doc-picture-dom.mjs): which block of the page is at (x, y), and the page's scroll position.
+    function probe(d) {
+        var BL = /^(P|LI|H[1-6]|DIV|TD|TH|PRE|BLOCKQUOTE|DT|DD|FIGCAPTION|SECTION|ARTICLE)$/, el = document.elementFromPoint(d.x, d.y);
+        while (el && el !== document.body && el !== document.documentElement && !(BL.test(el.tagName) && (el.textContent || '').trim())) el = el.parentElement;
+        if (!el || el === document.body || el === document.documentElement) {
+            var all = document.querySelectorAll('p,li,h1,h2,h3,h4,h5,h6,pre,blockquote,td,dt,dd'), bd = 1e9; el = null;
+            for (var i = 0; i < all.length && i < 3000; i++) { if (!(all[i].textContent || '').trim()) continue; var q = all[i].getBoundingClientRect(), dd = d.y < q.top ? q.top - d.y : d.y > q.bottom ? d.y - q.bottom : 0; if (dd < bd) { bd = dd; el = all[i]; } }
+        }
+        var r = el ? el.getBoundingClientRect() : null;
+        try { P.postMessage({ hmpHtmlView: 'probed', id: d.id, text: el ? String(el.textContent || '').slice(0, 400) : '', top: r ? r.top : 0, bottom: r ? r.bottom : 0, scrollX: window.pageXOffset, scrollY: window.pageYOffset }, '*'); } catch (e) {}
+    }
+    var scrollQueued = false;
+    addEventListener('scroll', function () { if (scrollQueued) return; scrollQueued = true; requestAnimationFrame(function () { scrollQueued = false; try { P.postMessage({ hmpHtmlView: 'scroll', x: window.pageXOffset, y: window.pageYOffset }, '*'); } catch (e) {} }); }, true);
     addEventListener('keydown', function (e) {
         if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && (e.code === 'KeyP' || String(e.key).toLowerCase() === 'p')) {
             e.preventDefault(); e.stopImmediatePropagation();
@@ -268,6 +282,7 @@ export async function mountHtmlFrame(file, container, { signal } = {}) {
             if (it) local.openLinked(it).catch(() => { });
         }
         else if (d.hmpHtmlView === 'begin') container.dispatchEvent(new CustomEvent('hmp-html-begin'));
+        else if (d.hmpHtmlView === 'probed' || d.hmpHtmlView === 'scroll') container.dispatchEvent(new CustomEvent('hmp-html-msg', { detail: { hmpHtmlView: d.hmpHtmlView, id: d.id, text: typeof d.text === 'string' ? d.text.slice(0, 400) : '', top: +d.top || 0, bottom: +d.bottom || 0, scrollX: +d.scrollX || 0, scrollY: +d.scrollY || 0, x: +d.x || 0, y: +d.y || 0 } }));
         else if (d.hmpHtmlView === 'node' && Number.isSafeInteger(d.id) && Number.isSafeInteger(d.nth) && typeof d.orig === 'string' && typeof d.data === 'string' && d.orig.length < 200000 && d.data.length < 200000) {
             container.dispatchEvent(new CustomEvent('hmp-html-begin'));
             htmlEditor().then(ed => ed?.onNode(d));

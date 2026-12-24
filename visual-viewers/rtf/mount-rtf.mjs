@@ -262,6 +262,7 @@ export async function mountRtf(file, container, {signal} = {}) {
     const doc = m.doc || {};
     const page = (k) => Math.max(1, Math.round((k || 0) / TW_PER_PX));
     paper.style.maxWidth = Math.min(816, page(doc.pw || 12240)) + 'px';
+    paper.dataset.hmpPxW = String(Math.min(816, page(doc.pw || 12240))); // the page's own width in CSS px (picture placing, doc-picture-dom.mjs)
     paper.style.paddingLeft = `min(${Math.min(96, page(doc.ml || 1440))}px, 7vw)`;
     paper.style.paddingRight = `min(${Math.min(96, page(doc.mr || 1440))}px, 7vw)`;
     paper.style.paddingTop = `min(${Math.min(96, page(doc.mt || 1440))}px, 7vw)`;

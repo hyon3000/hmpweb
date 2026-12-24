@@ -372,36 +372,53 @@ export function attachOverlay({ container, model, ui }) {
     },
     destroy() { dead = true; mo.disconnect(); for (const e of els.values()) e.remove(); els.clear(); locs.clear(); },
   };
-  function locateNow(h = {}) {
-    {
-      let node = h.node, span = node?.isConnected ? node.parentElement : null, layer = span?.closest?.('.hmpTextLayer');
-      if (!layer) { const nr = nearestSpan(h); if (!nr) return false; span = nr.span; layer = nr.layer; h = { ...h, node: span.firstChild, nodeOff: nr.off }; }
-      if (span.closest('.hmp-ov')) return true;
-      const spans = layerSpans(layer), info = infoOf(spans), i = spans.indexOf(span); if (i < 0) return false;
-      const ga = groupAround(info, i) || groupByContainment(info, i); if (!ga) return false;
-      const page = Number(layer.closest('[data-hmp-page]')?.dataset.hmpPage) || 0;
-      const cands = scoped(ga.O, page);
-      if (!cands.length) return false;
-      const occ = occurrences(info, ga.O), nth = Math.max(0, occ.findIndex(o => o.from === ga.from));
-      const want = (h.ratio ?? 0) * (items.length - 1);
-      let pick = cands.find((k, r) => r === nth && cands.length === occ.length);
-      if (pick === undefined) pick = cands.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a));
-      const it = items[pick];
-      if (it.para.locked) { ui.toast('This text has special content and cannot be changed here.'); return true; }
-      // chars before the click inside the paragraph
-      let nsOff = 0; for (let k = ga.from; k < i; k++) nsOff += (info[k].v.at(-1) || '').length;
-      const m = NUM.exec(info[i].raw); const pre = m && info[i].v.length > 1 ? m[0].length : 0;
-      nsOff += norm(info[i].raw.slice(0, Math.max(0, (h.nodeOff ?? 0)))).length - (m && info[i].v.length > 1 ? norm(m[0]).length : 0);
-      const off = realAt(it.para.text, Math.max(0, nsOff));
-      let el = els.get(it.key);
-      if (!el || !el.isConnected || el.parentElement !== layer) { locs.delete(it.key); const r = locate(layer, info, it); if (!r) return false; el = r.el; locs.set(it.key, { page, nth: occ.findIndex(o => o.from === ga.from) }); }
-      if (el.dataset.gone) return false;
-      el.focus({ preventScroll: true });
-      const text = readParts(el); let rem = Math.min(off, text.join('\n').length), b = 0;
-      while (b < text.length - 1 && rem > text[b].length) { rem -= text[b].length + 1; b++; }
-      caretAt(el, b, rem);
-      return true;
-    }
+  // Which paragraph is this point on? Shared by locate (open a box there) and paraAt (picture placing asks only "which one").
+  function resolve(h) {
+    let node = h.node, span = node?.isConnected ? node.parentElement : null, layer = span?.closest?.('.hmpTextLayer');
+    if (!layer) { const nr = nearestSpan(h); if (!nr) return null; span = nr.span; layer = nr.layer; h = { ...h, node: span.firstChild, nodeOff: nr.off }; }
+    if (span.closest('.hmp-ov')) return { inBox: true };
+    const spans = layerSpans(layer), info = infoOf(spans), i = spans.indexOf(span); if (i < 0) return null;
+    const ga = groupAround(info, i) || groupByContainment(info, i); if (!ga) return null;
+    const page = Number(layer.closest('[data-hmp-page]')?.dataset.hmpPage) || 0;
+    const cands = scoped(ga.O, page);
+    if (!cands.length) return null;
+    const occ = occurrences(info, ga.O), nth = Math.max(0, occ.findIndex(o => o.from === ga.from));
+    const want = (h.ratio ?? 0) * (items.length - 1);
+    let pick = cands.find((k, r) => r === nth && cands.length === occ.length);
+    if (pick === undefined) pick = cands.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a));
+    return { h, span, layer, spans, info, i, ga, page, occ, it: items[pick] };
   }
+  function locateNow(h = {}) {
+    const r = resolve(h); if (!r) return false; if (r.inBox) return true;
+    const { span, layer, info, i, ga, page, occ, it } = r; h = r.h;
+    if (it.para.locked) { ui.toast('This text has special content and cannot be changed here.'); return true; }
+    // chars before the click inside the paragraph
+    let nsOff = 0; for (let k = ga.from; k < i; k++) nsOff += (info[k].v.at(-1) || '').length;
+    const m = NUM.exec(info[i].raw); const pre = m && info[i].v.length > 1 ? m[0].length : 0;
+    nsOff += norm(info[i].raw.slice(0, Math.max(0, (h.nodeOff ?? 0)))).length - (m && info[i].v.length > 1 ? norm(m[0]).length : 0);
+    const off = realAt(it.para.text, Math.max(0, nsOff));
+    let el = els.get(it.key);
+    if (!el || !el.isConnected || el.parentElement !== layer) { locs.delete(it.key); const r2 = locate(layer, info, it); if (!r2) return false; el = r2.el; locs.set(it.key, { page, nth: occ.findIndex(o => o.from === ga.from) }); }
+    if (el.dataset.gone) return false;
+    el.focus({ preventScroll: true });
+    const text = readParts(el); let rem = Math.min(off, text.join('\n').length), b = 0;
+    while (b < text.length - 1 && rem > text[b].length) { rem -= text[b].length + 1; b++; }
+    caretAt(el, b, rem);
+    return true;
+  }
+  // Picture placing: the paragraph (store key) nearest to a point, its drawn rectangle and the package part it lives in. No box is opened.
+  // When no drawn text is near the point, the paragraph is estimated from where the point is in the document (h.ratio).
+  api.paraAt = async function (h = {}) {
+    const host = hostAt(h.x, h.y); if (host) await ensureSvgLayer(host);
+    let r = null; try { r = resolve({ ...h, node: null }); } catch { r = null; }
+    if (r && !r.inBox) {
+      const rects = r.info.slice(r.ga.from, r.ga.to + 1).map(x => x.s.getBoundingClientRect()).filter(q => q.width > 0);
+      const top = Math.min(...rects.map(q => q.top)), bottom = Math.max(...rects.map(q => q.bottom));
+      return { key: r.it.key, part: model.partOf?.(r.it) || undefined, rect: Number.isFinite(top) ? { top, bottom, height: bottom - top } : null };
+    }
+    if (!items.length) return null;
+    const it = items[Math.min(items.length - 1, Math.max(0, Math.round((h.ratio ?? 0) * (items.length - 1))))];
+    return { key: it.key, part: model.partOf?.(it) || undefined, rect: null };
+  };
   return api;
 }
