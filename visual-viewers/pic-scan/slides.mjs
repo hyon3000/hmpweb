@@ -7,6 +7,7 @@
 // pictures keeps the plain text view, so supports() is false there.
 import { openPackage } from '../office-region/ooxml-parts.mjs?v=0';
 import { imageInfo } from '../rebuild/common/bytes.mjs?v=0';
+import { matchPlaceholder } from '../office-region/pptx-placeholder.mjs?v=0';
 import { parseSlide, parseXml, kid, path, local, attr, srcRect, EMU_PT } from '../pic-edit/pptx.mjs?v=0';
 
 const EXT = /^(pptx|pptm|ppsx|ppsm|potx|potm)$/i;
@@ -29,12 +30,12 @@ async function open(file) {   // no signal: the package is cached for later scan
 const rel = (c, part, pred) => c.pkg.relationship(part, pred).catch(() => null);
 
 // A placeholder without its own position (most titles and bodies) takes the layout's box, then the master's: the same lookup as the slide drawing
-// (pptx-page-renderer.mjs matching(): same idx and type, else same type; the master is matched by what the layout shape says).
+// (office-region/pptx-placeholder.mjs, the same function the slide drawing calls; the master is matched by what the layout shape says).
 async function placeholderBox(c, slidePart, ph) {
   if (!ph) return null;
   const lp = await rel(c, slidePart, (_, t) => t?.endsWith('/slideLayout')), mp = lp ? await rel(c, lp, (_, t) => t?.endsWith('/slideMaster')) : null;
-  const shapesOf = async part => { let s = c.layout.get(part); if (!s) c.layout.set(part, s = parseSlide(await c.read(part))); return (s.tree?.kids ?? []).filter(k => ['sp', 'pic'].includes(local(k)) && phOf(k)); };
-  const find = (shapes, p) => { const i = attr(p, 'idx') ?? '0', t = attr(p, 'type') ?? 'obj'; return shapes.find(k => (attr(phOf(k), 'idx') ?? '0') === i && (attr(phOf(k), 'type') ?? 'obj') === t) ?? shapes.find(k => (attr(phOf(k), 'type') ?? 'obj') === t) ?? null; };
+  const shapesOf = async part => { let s = c.layout.get(part); if (!s) c.layout.set(part, s = parseSlide(await c.read(part))); return (s.tree?.kids ?? []).filter(k => local(k) === 'sp' && phOf(k)); };
+  const find = (shapes, p) => matchPlaceholder({ type: attr(p, 'type'), idx: attr(p, 'idx') }, shapes.map(k => ({ type: attr(phOf(k), 'type'), idx: attr(phOf(k), 'idx'), ref: k })));
   const l = lp ? find(await shapesOf(lp), ph) : null, m = mp ? find(await shapesOf(mp), l ? phOf(l) : ph) : null;
   for (const sh of [l, m]) {
     const xf = sh && path(sh, 'spPr', 'xfrm'), off = kid(xf, 'off'), ext = kid(xf, 'ext');

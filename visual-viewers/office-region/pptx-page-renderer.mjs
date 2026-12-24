@@ -4,6 +4,7 @@ import {openPackage} from './ooxml-parts.mjs?v=328752b0';
 import {paintRichText,layoutRichText} from './slide-rich-text.mjs?v=0e4c3e8d';
 import {EMU_PER_PX,HUNDREDTH_PT_PER_PX} from './office-units.mjs?v=effa3dc7';
 import {BoundedMap} from './bounded-seek.mjs';
+import {matchPlaceholder} from './pptx-placeholder.mjs?v=0';
 const K=EMU_PER_PX, XML=4*1048576, IMAGE=24*1048576;
 const P='http://schemas.openxmlformats.org/presentationml/2006/main',A='http://schemas.openxmlformats.org/drawingml/2006/main';
 const children=(n,k)=>Array.from(n?.children??[]).filter(x=>!k||x.localName===k),c=(n,k)=>children(n,k)[0],path=(n,...ks)=>ks.reduce(c,n),a=(n,k,d)=>n?.getAttribute(k)??d,N=(n,k,d=0)=>{const v=Number(a(n,k,d));return Number.isFinite(v)?v:d},px=(n,k,d=0)=>N(n,k,d*K)/K;
@@ -12,7 +13,7 @@ const spTree=n=>path(n,'cSld','spTree'), ph=n=>path(n,c(n,'nvSpPr')?'nvSpPr':'nv
 const merge=(nodes,k,d)=>{for(let i=nodes.length-1;i>=0;i--){const v=a(nodes[i],k);if(v!=null)return v}return d};
 const box=x=>{const o=c(x,'off'),e=c(x,'ext');return o&&e?{x:px(o,'x'),y:px(o,'y'),w:px(e,'cx'),h:px(e,'cy')}:null};
 const xfrm=n=>path(n,'spPr','xfrm')??c(n,'xfrm');
-function matching(root,p){if(!p)return null;const shapes=children(spTree(root),'sp').filter(s=>ph(s));const i=a(p,'idx','0'),t=a(p,'type','obj');return shapes.find(s=>a(ph(s),'idx','0')===i&&a(ph(s),'type','obj')===t)??shapes.find(s=>a(ph(s),'type','obj')===t)??null}
+function matching(root,p){if(!p)return null;const shapes=children(spTree(root),'sp').filter(s=>ph(s));return matchPlaceholder({type:a(p,'type'),idx:a(p,'idx')},shapes.map(s=>({type:a(ph(s),'type'),idx:a(ph(s),'idx'),ref:s})))}
 function colorNode(n,theme,map){if(!n)return null;let val=a(n,'val','');if(n.localName==='schemeClr')val=theme.colors[map[val]??val]??theme.colors[val];else if(n.localName==='sysClr')val=a(n,'lastClr','000000');else if(n.localName==='scrgbClr'){const conv=x=>Math.round(255*(x<=.0031308?12.92*x:1.055*Math.pow(x,1/2.4)-.055));val=['r','g','b'].map(k=>Math.max(0,Math.min(255,conv(N(n,k)/100000))).toString(16).padStart(2,'0')).join('')}else if(n.localName==='prstClr')return /^[a-z]+$/i.test(val)?val:null;if(!/^[0-9a-f]{6}$/i.test(val??''))return null;let rgb=[0,2,4].map(i=>parseInt(val.slice(i,i+2),16)),alpha=1;for(const t of children(n)){const v=N(t,'val')/100000;if(t.localName==='tint')rgb=rgb.map(x=>x+(255-x)*(1-v));if(t.localName==='shade'||t.localName==='lumMod')rgb=rgb.map(x=>x*v);if(t.localName==='lumOff')rgb=rgb.map(x=>x+255*v);if(t.localName==='alpha')alpha=v}return `rgba(${rgb.map(x=>Math.round(Math.min(255,Math.max(0,x)))).join(',')},${Math.min(1,Math.max(0,alpha))})`}
 function solid(n,theme,map){return colorNode(children(c(n,'solidFill'))[0],theme,map)}
 function themeOf(root){const e=c(root,'themeElements'),colors={},fonts={};for(const x of children(c(e,'clrScheme'))){const n=children(x)[0];colors[x.localName]=a(n,'lastClr',a(n,'val'))}for(const [key,tag] of [['mj','majorFont'],['mn','minorFont']]){const n=path(e,'fontScheme',tag);for(const [k,t] of [['lt','latin'],['ea','ea'],['cs','cs']])fonts[key+'-'+k]=a(c(n,t),'typeface')||a(children(n,'font').find(x=>a(x,'script')==='Hang'),'typeface')||a(c(n,'latin'),'typeface')||'sans-serif'}return {colors,fonts,fmt:c(e,'fmtScheme')}}
