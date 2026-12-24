@@ -190,6 +190,18 @@ export function makeConverter({ styles = [], numbering = [], rels = new Map(), d
   }
   const crop = n => { const s = find(n, 'a:srcRect'); return s ? { l: (+s.a.l || 0) / 1e5, t: (+s.a.t || 0) / 1e5, r: (+s.a.r || 0) / 1e5, b: (+s.a.b || 0) / 1e5 } : null; };
   function box(w, h, label) { return `<span data-x="1" style="display:inline-block;box-sizing:border-box;${w > 0 ? `width:${w.toFixed(0)}px;height:${h.toFixed(0)}px;` : ''}border:1px dashed #bbb;background:#f6f6f6;color:#888;font:12px sans-serif;text-align:center;vertical-align:bottom;overflow:hidden">${esc(label)}</span>`; }
+  // "In front of / behind text" pictures (wp:wrapNone): drawn at their own place on the PAGE. The span is absolutely positioned (so it
+  // never changes the flow or the page height); the page view (mount-docx-html.mjs) reads the data-ab* values and sets left/top from
+  // the page size and margins. Returns '' for anchors it cannot place (unknown relativeFrom): those stay inline as before.
+  const H_FROM = new Set(['page', 'margin', 'column', 'leftMargin', 'rightMargin', 'insideMargin', 'outsideMargin']), V_FROM = new Set(['page', 'margin', 'topMargin', 'bottomMargin', 'insideMargin', 'outsideMargin', 'paragraph', 'line']);
+  function absAnchor(inl, out) {
+    const get = (p, set) => { const from = p?.a?.relativeFrom; if (!set.has(from)) return null; const al = first(p, 'wp:align')?.c?.[0]?.t?.trim(), po = first(p, 'wp:posOffset')?.c?.[0]?.t; if (al) return { from, al }; if (po !== undefined && Number.isFinite(+po)) return { from, off: +po / EMU }; return null; };
+    const h = get(first(inl, 'wp:positionH'), H_FROM), v = get(first(inl, 'wp:positionV'), V_FROM);
+    if (!h || !v) return '';
+    const attr = (k, o) => ` data-ab${k}="${esc(o.from)}" data-ab${k}${o.al ? 'a' : 'o'}="${esc(o.al || o.off.toFixed(2))}"`;
+    const behind = inl.a?.behindDoc === '1' || inl.a?.behindDoc === 'true';
+    return `<span data-x="1" data-ab="1"${attr('h', h)}${attr('v', v)} style="position:absolute;z-index:${behind ? -1 : 2}${behind ? ';pointer-events:none' : ''}">${out}</span>`;
+  }
   function drawing(d, st) {
     const inl = first(d, 'wp:inline') || first(d, 'wp:anchor') || d, e = ext(inl) || { w: 0, h: 0 }, anchored = inl.n === 'wp:anchor';
     let out = '';
@@ -200,6 +212,7 @@ export function makeConverter({ styles = [], numbering = [], rels = new Map(), d
     else if (e.w) out = box(e.w, e.h, '');
     if (anchored && out) {
       const wrap = first(inl, 'wp:wrapNone') ? 'none' : first(inl, 'wp:wrapTopAndBottom') ? 'tb' : 'sq';
+      if (wrap === 'none') { const a = absAnchor(inl, out); if (a) return a; }
       if (wrap === 'tb') return `<span style="display:block;text-align:center">${out}</span>`;
       if (wrap === 'sq') { const ph = first(inl, 'wp:positionH'), al = first(ph, 'wp:align')?.c?.[0]?.t, off = +first(ph, 'wp:posOffset')?.c?.[0]?.t; const right = al === 'right' || (!al && off / EMU > (ctx.pageW || 794) / 2); return `<span style="float:${right ? 'right' : 'left'};margin:0 8px 4px 0">${out}</span>`; }
     }
