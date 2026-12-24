@@ -108,6 +108,8 @@ function gaussBoxRadii(sigma, n = 3) {
   const out = []; for (let i = 0; i < n; i++) out.push(((i < m ? wl : wu) - 1) / 2);
   return out;
 }
+// rows or columns a Gaussian of this sigma reaches (sum of its three box radii)
+export function gaussSupport(sigma) { return sigma > 0.3 ? gaussBoxRadii(sigma).reduce((a, b) => a + b, 0) + 1 : 0; }
 // Gaussian (three box passes) on a float buffer with nch interleaved channels.
 export function gaussBuf(buf, w, h, nch, sx, sy = sx, opts) {
   const rx = sx > 0.3 ? gaussBoxRadii(sx) : [], ry = sy > 0.3 ? gaussBoxRadii(sy) : [];

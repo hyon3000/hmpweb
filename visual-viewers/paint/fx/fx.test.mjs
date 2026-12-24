@@ -253,6 +253,38 @@ for (const m of metas) {
   eq(fx.margin('levels', {}).left, 0, 'margin of a plain filter is zero');
 }
 
+
+// ---------- bands: processing in strips gives exactly the same pixels as the whole picture ----------
+{
+  const { STRIP } = await import('./strips.mjs');
+  const tall = img(37, 150, (x, y) => { const inside = Math.hypot(x - 18, y - 70) < 14 || (x > 5 && x < 12 && y > 100 && y < 140); return [x * 6 + (y & 7) * 3, (y * 3) & 255, ((x ^ y) * 5) & 255, inside ? 255 : (x + y) % 11 === 0 ? 120 : 0]; });
+  const variants = { 'gaussian-blur': [{ radius: 7 }, { radius: 0.5 }], 'box-blur': [{ radius: 9 }], 'unsharp-mask': [{ radius: 4, amount: 200 }], 'high-pass': [{ radius: 6 }], 'reduce-noise': [{}, { strength: 90 }], 'dust-scratches': [{ radius: 5 }], emboss: [{ height: 9 }], 'glowing-edges': [{ width: 6, smoothness: 9 }], 'drop-shadow': [{ distance: 12, size: 8, spread: 50 }, { angle: 300, distance: 9, size: 5, spread: -50 }], 'inner-shadow': [{ distance: 6, size: 6 }], 'outer-glow': [{ size: 9, spread: 4 }], 'inner-glow': [{ size: 8 }, { size: 8, source: 'center' }], stroke: [{ size: 5, position: 'center' }, { size: 6, position: 'inside' }], 'bevel-emboss': [{ size: 9 }] };
+  let n = 0;
+  for (const id of Object.keys(STRIP)) {
+    const f = await fx.get(id);
+    for (const p of variants[id] || [{}]) {
+      const whole = f.apply(tall, p, { memoryBudget: 1e12 });
+      for (const rows of [16, 40]) {
+        const prog = []; const bands = f.apply(tall, p, { stripRows: rows, onProgress: v => prog.push(v) });
+        ok(same(whole.data, bands.data), `${id} ${JSON.stringify(p)} in bands of ${rows} rows gives the same pixels`); n++;
+        ok(prog.length > 3 && prog[prog.length - 1] === 1, id + ' reports progress per band');
+      }
+    }
+    const ac = new AbortController(); ac.abort(); let stopped = false; try { f.apply(tall, {}, { stripRows: 16, signal: ac.signal }); } catch (e) { stopped = e.name === 'AbortError'; } ok(stopped, id + ' stops between bands');
+  }
+  ok(n >= 25, 'band equality tried ' + n);
+  const small = await apply('gaussian-blur', tall, { radius: 5 }, { memoryBudget: 20000 }); ok(same(small.data, (await apply('gaussian-blur', tall, { radius: 5 })).data), 'a tiny memory budget still gives the same pixels');
+  // motion blur: any angle, a flat picture stays flat, a dot becomes a line along the angle
+  const dotp = img(61, 61, (x, y) => (x === 30 && y === 30 ? [255, 255, 255, 255] : [0, 0, 0, 255]));
+  for (const ang of [0, 20, 45, 70, 90, 135, 200, 315]) {
+    const r = await apply('motion-blur', dotp, { angle: ang, distance: 24 });
+    const rad = ang * Math.PI / 180, ex = 30 + Math.cos(rad) * 8, ey = 30 - Math.sin(rad) * 8, ox = 30 - Math.cos(rad) * 8, oy = 30 + Math.sin(rad) * 8;
+    ok(px(r, Math.round(ex), Math.round(ey))[0] > 0 && px(r, Math.round(ox), Math.round(oy))[0] > 0, `motion blur at ${ang} degrees smears along its angle`);
+    const side = px(r, Math.round(30 + Math.sin(rad) * 8), Math.round(30 + Math.cos(rad) * 8))[0]; ok(side === 0, `motion blur at ${ang} degrees does not smear across`);
+    let e = 0; for (let i = 0; i < r.data.length; i += 4) e += r.data[i]; near(e, 255, 40, `motion blur at ${ang} keeps the energy`);
+  }
+}
+
 // ---------- histogram ----------
 {
   const im = img(4, 1, x => [[0, 0, 0, 255], [255, 255, 255, 255], [255, 0, 0, 128], [10, 20, 30, 0]][x]);
