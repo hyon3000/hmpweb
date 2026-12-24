@@ -45,7 +45,16 @@ export default {
       box.hidden = !view.turned;
       label.textContent = (view.rot ? '↻ ' + (+view.rot.toFixed(1)) + '°' : '') + (view.flipped ? (view.rot ? ' · ' : '') + '⇋ mirrored' : '');
     };
-    paint.on('view', sync);
-    paint.on('doc', sync);
+    // each picture keeps its own turn (pictures in tabs, as each window in Photoshop); a newly opened picture is upright
+    const turns = new WeakMap(); let shown = null;
+    const docChanged = () => {
+      const view = v(), doc = paint.doc; if (!view || !doc || doc === shown) return;
+      if (shown) turns.set(shown, { rot: view.rot, flipped: view.flipped });
+      shown = doc;
+      const t = turns.get(doc) || { rot: 0, flipped: false };
+      if (t.rot !== view.rot || t.flipped !== view.flipped) { const fitted = view.fitted; view.setTurn(t.rot, t.flipped); if (fitted) view.fit(); }
+    };
+    paint.on('view', () => { if (!shown) shown = paint.doc; sync(); });
+    paint.on('doc', () => { docChanged(); sync(); });
   },
 };

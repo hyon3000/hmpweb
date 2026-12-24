@@ -538,6 +538,26 @@ try:
         errs = js('return __errs') or []
         check('liquify: no page errors', not errs, str(errs[:6]))
 
+    @part('tabs')
+    def _():
+        # pictures in tabs (on by default): each picture keeps its own view turn; a new picture is upright
+        js("__T.app.setTool('brush'); __T.newPicture(400, 300, 'marks')"); time.sleep(.4)
+        tab = "return document.querySelector('#dlg-paint .pt-tab[aria-selected=true]')?.dataset.id || null"
+        first = js(tab)
+        js("__T.app.view.setTurn(30)"); time.sleep(.2)
+        js("__T.newPicture(300, 200, 'marks')"); time.sleep(.5)
+        second = js(tab)
+        check('tabs: a picture opened in a new tab is shown upright', first and second and first != second and st()['rot'] == 0, str([first, second, st()['rot']]))
+        d.find_element(By.CSS_SELECTOR, f'#dlg-paint .pt-tab[data-id="{first}"]').click(); time.sleep(.6)
+        check('tabs: back on the first picture its view is turned 30° again', js(tab) == first and abs(st()['rot'] - 30) < 1e-6, str([js(tab), st()['rot']]))
+        X, Y = turned_at(307, 67)
+        check('  and shows the red square where it belongs', js('return __T.kind(__T.shown(arguments[0], arguments[1]), "red")', X, Y))
+        d.find_element(By.CSS_SELECTOR, f'#dlg-paint .pt-tab[data-id="{second}"]').click(); time.sleep(.6)
+        check('tabs: the second picture is still upright', js(tab) == second and st()['rot'] == 0, str([js(tab), st()['rot']]))
+        js("__T.app.view.setTurn(0)")
+        errs = js('return __errs') or []
+        check('tabs: no page errors', not errs, str(errs[:6]))
+
     @part('morebox')
     def _():
         # the options bar's "More" box opens under the bar, in the same place, also when the view is turned
