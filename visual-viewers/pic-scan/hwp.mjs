@@ -76,7 +76,7 @@ async function fromCanvas(file, page, list) {
     const ext = await binExt(file, m.bin), copy = !ext || OK_COPY.test('x.' + ext);
     const { can, why } = caps({ inline: m.inline, inGroup: m.inGroup, inHF: m.inHF, rotation: m.rotation, copy });
     out.push({
-      id: `${m.part}#${m.ord}`, page: page.index, part: m.part, x: m.x, y: m.y, width: m.w, height: m.h, crop: m.crop || { l: 0, t: 0, r: 0, b: 0 }, z: m.z, kind: m.inline ? 'inline' : 'float',
+      id: `${m.part}#${m.ord}`, page: page.index, part: m.part, x: m.x, y: m.y, width: m.w, height: m.h, crop: m.crop || { l: 0, t: 0, r: 0, b: 0 }, z: m.z, kind: m.inline ? 'inline' : 'float', ...(!m.inline && m.wrap === 'IN_FRONT_OF_TEXT' ? { overText: true } : {}),
       ...(m.rotation ? { rotation: m.rotation } : {}), can, why,
       image: async () => { const { bytes, name } = await hwpxBin(file, m.bin); return toImage(bytes, name); },
     });
@@ -178,7 +178,7 @@ async function fromSvg(file, ext, page, img, ctx) {
     const own = () => async () => { const u = d.marker ? null : dataBytes(d.href); if (!u) throw new Error('none'); return toImage(u, 'picture'); };
     if (h && h !== 'same') {
       const { can, why } = caps({ inline: h.inline, inGroup: h.inGroup, inHF: h.inHF, rotation: d.rotation || h.rotation, copy: h.copy !== false });
-      out.push({ ...base, id: h.id, part: h.part, crop: d.crop, z: h.z, kind: h.inline ? 'inline' : 'float', ...(d.rotation ? { rotation: d.rotation } : {}), can, why, image: h.image });
+      out.push({ ...base, id: h.id, part: h.part, crop: d.crop, z: h.z, kind: h.inline ? 'inline' : 'float', ...(h.overText ? { overText: true } : {}), ...(d.rotation ? { rotation: d.rotation } : {}), can, why, image: h.image });
     } else {
       const why = {}; for (const k of ['move', 'resize', 'crop', 'z', 'delete']) why[k] = h === 'same' ? WHY.same : limit ? WHY.big : WHY.other;
       out.push({ ...base, id: `fixed:${page.index}:${i}:${Math.round(d.x)}:${Math.round(d.y)}`, crop: d.crop, z: i, kind: 'float', can: { ...SAFE, copy: !d.marker && !!dataBytes(d.href) }, why, image: own() });
@@ -206,7 +206,7 @@ export async function hwpxCandidates(file, win) {
       let size = sizes.get(r.bin);
       if (size === undefined) { try { size = (await hwpxEntry(file, r.bin)).e.usize; } catch { size = 0; } sizes.set(r.bin, size); }
       const ext = await binExt(file, r.bin);
-      out.push({ id: `${part}#${my}`, part, w: r.w, h: r.h, size, pos: { hrel: r.horzRelTo, vrel: r.vertRelTo, h: r.horzOffset / 100, v: r.vertOffset / 100, halign: r.horzAlign, valign: r.vertAlign, margin }, crop: r.crop, z: r.z, inline: r.treatAsChar, inGroup: p.inGroup, inHF: p.inHF, rotation: r.angle, bin: r.bin, copy: !ext || OK_COPY.test('x.' + ext),
+      out.push({ id: `${part}#${my}`, part, w: r.w, h: r.h, size, pos: { hrel: r.horzRelTo, vrel: r.vertRelTo, h: r.horzOffset / 100, v: r.vertOffset / 100, halign: r.horzAlign, valign: r.vertAlign, margin }, crop: r.crop, z: r.z, overText: !r.treatAsChar && r.wrap === 'IN_FRONT_OF_TEXT', inline: r.treatAsChar, inGroup: p.inGroup, inHF: p.inHF, rotation: r.angle, bin: r.bin, copy: !ext || OK_COPY.test('x.' + ext),
         image: async () => { const { bytes, name } = await hwpxBin(file, r.bin); return toImage(bytes, name); } });
     }
     return k < last;
@@ -225,7 +225,7 @@ async function hwpCandidates(file) {
       const b = m.bin.get(p.bin); if (!b) return;   // (size: b.blob.size)
       const pl = p.place, pg = m.sections[si].page || {}, hu = (n) => (n || 0) / 100;
       const pos = pl && !pl.inline ? { vrel: ['PAPER', 'PAGE', 'PARA'][pl.vertRelTo], hrel: ['PAPER', 'PAGE', 'COLUMN', 'PARA'][pl.horzRelTo], v: hu(pl.vertOffset), h: hu(pl.horzOffset), valign: ['TOP', 'CENTER', 'BOTTOM'][pl.vertAlign], halign: ['LEFT', 'CENTER', 'RIGHT'][pl.horzAlign], margin: { l: hu(pg.ml), t: hu(pg.mt) + hu(pg.hd), r: hu(pg.mr), b: hu(pg.mb) + hu(pg.ft) } } : null;
-      out.push({ id: picId(si, ord), part: `Contents/section${si}.xml`, w: p.w / 100, h: p.h / 100, size: b.blob.size || 0, bin: p.bin, pos, crop: cropShares(p), z: p.z | 0, inline: !p.place || p.place.inline, inGroup: false, inHF: false, rotation: 0, copy: /^(png|jpe?g|gif|bmp)$/.test(b.ext),
+      out.push({ id: picId(si, ord), part: `Contents/section${si}.xml`, w: p.w / 100, h: p.h / 100, size: b.blob.size || 0, bin: p.bin, pos, crop: cropShares(p), z: p.z | 0, overText: !!(p.place && !p.place.inline && p.place.wrap === 5), inline: !p.place || p.place.inline, inGroup: false, inHF: false, rotation: 0, copy: /^(png|jpe?g|gif|bmp)$/.test(b.ext),
         image: async () => toImage(new Uint8Array(await b.blob.arrayBuffer()), 'picture.' + b.ext) });
     });
     return out;

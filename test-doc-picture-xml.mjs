@@ -239,6 +239,14 @@ async function testOdpOdg(kind, make, label) {
     check(!!box && near(box.x, 120.5 * 4 / 3, 1.4) && near(box.y, 80 * 4 / 3, 1.4), 'odp: readOdfSlide finds the picture frame at the right place (within 1 pt)');
   }
 }
+async function testHwpxInlinePaste() {   // contract item 20: a pasted copy of an inline picture stays a character in the paragraph at the paste point
+  const r = await save(hwpx(), 'hwpx', [{ image: PNG, width: 60, height: 45, at: { kind: 'flow', para: '0:1', after: true, inline: true, page: 0, x: 150, y: 200 } }]);
+  const s = dec.decode(await r.o.get('Contents/section0.xml')), pp = [...s.matchAll(/<hp:pic\b[\s\S]*?<\/hp:pic>/g)].map(m => m[0]);
+  check(pp.length === 1 && /treatAsChar="1"/.test(pp[0]) && !/IN_FRONT_OF_TEXT/.test(pp[0]), 'hwpx: pasted inline picture is treatAsChar=1, not floating');
+  const pa = scan(s, FORMATS.hwpx).find(p => p.text === 'Beta two'); check(!!pa && s.slice(pa.a, pa.b).includes('<hp:pic'), 'hwpx: the inline picture sits in the "Beta two" paragraph (no new paragraph)');
+  check(scan(s, FORMATS.hwpx).length === 3, 'hwpx: no paragraph added');
+  await allWellFormed(r.o, 'hwpx-inline');
+}
 async function testHwpx() {
   const pics = [{ image: PNG, width: 100, height: 75, at: { kind: 'flow', para: '0:1', after: true, page: 0, x: 150, y: 200 } }, { image: JPG, width: 60, height: 45, at: { kind: 'flow', para: '0:2', after: false } }];
   const r = await save(hwpx(), 'hwpx', pics), { o } = r, s = dec.decode(await o.get('Contents/section0.xml')), hpf = dec.decode(await o.get('Contents/content.hpf'));
@@ -337,5 +345,5 @@ async function testLibreOffice() {
   }
 }
 
-await testDocx(); await testPptx(); await testOdt(); await testOdpOdg('odf', odp, 'odp'); await testOdpOdg('odg', odg, 'odg'); await testHwpx(); await testHwpxRebuild(); await testFlat(); await testErrors(); await testLibreOffice();
+await testDocx(); await testPptx(); await testOdt(); await testOdpOdg('odf', odp, 'odp'); await testOdpOdg('odg', odg, 'odg'); await testHwpx(); await testHwpxInlinePaste(); await testHwpxRebuild(); await testFlat(); await testErrors(); await testLibreOffice();
 console.log(`\n${good} passed, ${bad} failed`); process.exit(bad ? 1 : 0);
