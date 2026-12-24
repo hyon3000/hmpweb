@@ -116,7 +116,14 @@ export function attachPictures(container, A) {
     const dim = new Image(); dim.alt = ''; dim.draggable = false; dim.className = 'dim';
     w.append(dim, clip);
     for (const h of ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']) { const i = document.createElement('i'); i.dataset.h = h; w.append(i); }
-    w.addEventListener('pointerdown', e => down(e, key, w));
+    w.addEventListener('pointerdown', e => {
+      // The selected original is only an outline here (not drawn by us): a picture above it that is under the pointer takes the press.
+      if (isOld(key) && !e.target?.dataset?.h && !liftedIds().has(idOf(key)) && (e.button == null || e.button === 0)) {
+        const r = hitOld(e.clientX, e.clientY, document, 0, 0);
+        if (r && IMG + r.id !== key) { e.preventDefault(); e.stopPropagation(); const k2 = IMG + r.id; select(k2); const w2 = els.get(k2); if (w2) down(e, k2, w2, { x: e.clientX, y: e.clientY, ox: 0, oy: 0, doc: document }); return; }
+      }
+      down(e, key, w);
+    });
     w.addEventListener('keydown', e => keys(e, key));
     layer.append(w); return w;
   }
@@ -190,7 +197,8 @@ export function attachPictures(container, A) {
       const m = model(key); if (key === sel && m && !m.can.resize && !cropping) w.dataset.fixed = '1'; else delete w.dataset.fixed;
     }
     const s = sel && els.get(sel);
-    if (s && s.style.display !== 'none') {
+    const sr = s && s.style.display !== 'none' ? s.getBoundingClientRect() : null, onScreen = !!sr && sr.right > v.left + 8 && sr.left < v.right - 8 && sr.bottom > v.top + 8 && sr.top < v.bottom - 8;
+    if (s && onScreen) {
       status.hidden = false; status.textContent = cropping ? MSG_CROP : MSG_STATUS;
       status.style.left = Math.min(innerWidth - 150, Math.max(150, v.left + v.width / 2)) + 'px'; status.style.top = Math.max(4, Math.min(innerHeight, v.bottom) - 34) + 'px';
       if (!drag) updateBar(s); else bar?.hide();
