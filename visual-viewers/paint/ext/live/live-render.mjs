@@ -5,7 +5,7 @@
 import { drawLayer } from '../../paint-view.mjs?v=0';
 import { runEffect, placeOf } from '../../paint-effects.mjs?v=0';
 import { readRegion } from '../../paint-doc.mjs?v=0';
-import { liveFilters, effectsNow, effectById, marginOf, syncRunner, mixResult, maskCut, padImage, pasteImage, isScreen, historyKey, openTiles, diffBox, unite } from './common.mjs?v=0';
+import { liveFilters, effectsNow, effectById, marginOf, syncRunner, mixResult, maskCut, padImage, pasteImage, cutImage, isScreen, historyKey, openTiles, diffBox, unite } from './common.mjs?v=0';
 
 /* ---------- the filter list of a layer ---------- */
 export const activeFilters = l => liveFilters(l).filter(f => f && f.on !== false);
@@ -74,10 +74,27 @@ function startJob(app, view, l, st, list) {
   const filters = activeFilters(l), ac = new AbortController();
   st.ac = ac; st.jobCfg = cfg; st.again = false;
   const job = runChain(app, { ...input, data: copy }, filters, list, { signal: ac.signal, anchor, owner: l })
-    .then(out => { if (ac.signal.aborted) return; setOut(st, out, input, cfg, hk, new Uint32Array(copy.buffer), out.data !== copy); st.jobs = (st.jobs || 0) + 1; view?.invalidate(); })
+    .then(out => {
+      if (ac.signal.aborted) return;
+      const snap = new Uint32Array(copy.buffer);
+      if (!view || !patchOut(view, st, out)) { setOut(st, out, input, cfg, hk, snap, out.data !== copy); view?.invalidate(); }
+      else Object.assign(st, { cfg, data: input.data, x: input.x, y: input.y, w: input.width, h: input.height, hk, snap, error: null });
+      st.jobs = (st.jobs || 0) + 1;
+    })
     .catch(e => { if (e?.name === 'AbortError' || ac.signal.aborted) return; st.error = e; st.cfg = cfg; st.data = input.data; st.x = input.x; st.y = input.y; st.w = input.width; st.h = input.height; st.hk = hk; st.snap = new Uint32Array(copy.buffer); console.warn('[paint] live filter', e); app.status?.('A live filter could not run on this layer, so the layer is shown without its filters.'); view?.invalidate(); })
     .finally(() => { if (st.job === job) { st.job = null; if (st.again) { st.again = false; view?.invalidate(); } } });
   st.job = job;
+}
+// A new result of the same size as the one on screen: only the part that differs is copied into the shown picture, so the
+// screen uploads that part again, not the whole layer (painting on a big layer with a blur stays smooth). false = not possible.
+function patchOut(view, st, out) {
+  const old = st.out;
+  if (!st.proxy || !old || !st.ownOut || out.x !== old.x || out.y !== old.y || out.width !== old.width || out.height !== old.height) return false;
+  if ((out.data.byteOffset & 3) || (old.data.byteOffset & 3) || out.data.length !== old.data.length) return false;
+  const n = out.width * out.height, box = diffBox(new Uint32Array(out.data.buffer, out.data.byteOffset, n), new Uint32Array(old.data.buffer, old.data.byteOffset, n), out.width, out.height);
+  if (box) { pasteImage(old, cutImage(out, box.x, box.y, box.w, box.h), box.x, box.y); view.invalidate(st.proxy, { x: old.x + box.x, y: old.y + box.y, w: box.w, h: box.h }); }
+  st.patches = (st.patches || 0) + 1;
+  return true;
 }
 // Waits until every live layer's result belongs to its pixels (before saving a file)
 export async function settle(app, layers) {

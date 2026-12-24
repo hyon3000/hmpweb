@@ -135,7 +135,7 @@ function cropMatrix(paint, st, w, h) {
 function startTransform(paint, l) {
   const st = stateOf(paint), app = paint.app;
   if (st.session) return st.session.f;
-  if (l.locked || l.lockPosition) { app.lockedNote?.(); return null; }
+  if (l.locked || l.lockPosition || l.lockPixels) { app.lockedNote?.(); return null; }
   const S = l.ext.smart, img = contentImage(paint, S.content), { m, quad } = effective(l, S);
   const f = app.floatImage(img, 0, 0, 'Transform smart object', l); // opens the step; the float shows the original while it is changed
   const step = app.history.cur; mine.add(step);
@@ -177,7 +177,11 @@ export async function convert(paint) {
     const l = list[0], b = contentBounds(l) || { x: l.x, y: l.y, w: 1, h: 1 };
     const img = readRegion(l, b), inner = createLayer(b.w, b.h, { name: l.name, data: img.data });
     if (l.text) inner.text = JSON.parse(JSON.stringify(l.text)); if (l.shape) inner.shape = JSON.parse(JSON.stringify(l.shape));
-    if (l.hi16) inner.hi16 = l.hi16;
+    if (l.hi16?.length === l.width * l.height) { // the exact grey values of a channel layer, cut to the same box
+      const ox = b.x - l.x, oy = b.y - l.y, hi = new Uint16Array(b.w * b.h);
+      for (let y = 0; y < b.h; y++) hi.set(l.hi16.subarray((oy + y) * l.width + ox, (oy + y) * l.width + ox + b.w), y * b.w);
+      inner.hi16 = hi;
+    }
     const S = { content: { width: b.w, height: b.h, resolution: paint.doc.resolution, layers: [inner] }, m: translate(b.x, b.y), quad: null, at: { x: l.x, y: l.y } };
     await paint.step('Convert to smart object', () => {
       mine.add(app.history.cur);

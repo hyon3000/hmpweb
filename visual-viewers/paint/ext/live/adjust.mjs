@@ -174,6 +174,7 @@ export default {
   id: 'live.adjust',
   name: 'Adjustment layers',
   setup(paint) {
+    paint.addStyle(new URL('./live.css?v=0', import.meta.url));
     paint.addLayerType({
       type: ADJUST, pixels: false, mark: '◐',
       note: 'This is an adjustment layer: it has no pixels. Paint on its mask (the white thumbnail) to choose where it changes the picture, or pick a picture layer.',

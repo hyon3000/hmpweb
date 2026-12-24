@@ -15,6 +15,7 @@ export function takeSnapshot(paint, name) {
   const d = paint.doc, list = snapshotsOf(d).slice();
   const s = { name: name || 'Snapshot ' + (list.length + 1), time: Date.now(), doc: { width: d.width, height: d.height, resolution: d.resolution, layers: copies(d.layers), ext: cloneExt(d.ext) } };
   list.push(s); lists.set(d, list);
+  thumbs.set(s, thumbCanvas(paint, d.layers, d.width, d.height, false)); // drawn from the picture on screen (live filter results are ready)
   paint.app.refreshPanels?.();
   const mb = bytesOf(s) / 1048576;
   paint.toast(mb > 200 ? `Snapshot kept. It holds a full copy of the picture (${Math.round(mb)} MB of memory); delete snapshots you no longer need.` : 'Snapshot kept: click it in the Snapshots panel to go back to this picture.');
@@ -40,11 +41,18 @@ async function renameSnapshot(paint, s) {
   input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); d.close('ok'); } });
   if (await d.result === 'ok' && input.value.trim()) { s.name = input.value.trim().slice(0, 80); paint.app.refreshPanels?.(); }
 }
+function thumbCanvas(paint, layers, W, H, exact) {
+  const k = Math.min(48 / W, 36 / H, 1), out = document.createElement('canvas'); out.width = Math.max(1, Math.round(W * k)); out.height = Math.max(1, Math.round(H * k));
+  try {
+    // a snapshot read from a file: drawn at full size (its live filters are made then), unless that is very big
+    const c = paint.renderCanvas({ x: 0, y: 0, w: W, h: H }, { layers, scale: exact && W * H <= 4e6 ? 1 : k, background: [255, 255, 255, 255] });
+    const g = out.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, out.width, out.height); c.width = 0;
+  } catch { /* an empty thumbnail */ }
+  return out;
+}
 function thumbOf(paint, s) {
   let c = thumbs.get(s); if (c) return c;
-  const W = s.doc.width, H = s.doc.height, k = Math.min(48 / W, 36 / H, 1);
-  try { c = paint.renderCanvas({ x: 0, y: 0, w: W, h: H }, { layers: s.doc.layers, scale: k, background: [255, 255, 255, 255] }); }
-  catch { c = document.createElement('canvas'); c.width = 48; c.height = 36; }
+  c = thumbCanvas(paint, s.doc.layers, s.doc.width, s.doc.height, true);
   thumbs.set(s, c);
   return c;
 }
