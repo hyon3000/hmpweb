@@ -146,7 +146,7 @@ def handle(key, h): return js("const e=[...document.querySelectorAll('.hmp-pic')
 def bar(): return js("const b=document.querySelector('.hmp-pic-bar');if(!b||b.hidden)return null;return [...b.querySelectorAll('button')].filter(x=>!x.hidden).map(x=>({c:x.dataset.cmd,off:x.disabled,t:x.title}))")
 def barclick(cmd): js("document.querySelector('.hmp-pic-bar button[data-cmd=\"'+arguments[0]+'\"]').click()", cmd)
 def shot(name): p = shots / (name + '.png'); d.save_screenshot(str(p)); print('SHOT', p, flush=True)
-def corner(r): return r['l'] + 6, r['t'] + 6   # near the top-left: cell numbers are right-aligned, and text under the press wins over a picture (docs: core textWins)
+def corner(r): return center(r)   # the middle of the picture, over whatever number is there: pictures carry overText (contract item 18)
 def center(r): return r['l'] + r['w'] / 2, r['t'] + r['h'] / 2
 def cellbox(sheet, row, col): return js("const r=document.querySelector('.hsg').hmpSheet.box(arguments[0],arguments[1],arguments[2]);return r&&{l:r.left,t:r.top,w:r.width,h:r.height}", sheet, row, col)
 def scroll_to(x, y): js("document.querySelector('.hsg').hmpGrid.scrollTo(arguments[0],arguments[1])", x, y); time.sleep(.8)
@@ -225,6 +225,13 @@ def run_format(ext):
     b = bar(); check(f'{ext}: the toolbar offers Crop, order, Copy, Cut, Delete', bool(b) and [x['c'] for x in b][:8] == ['crop', 'front', 'forward', 'backward', 'back', 'copy', 'cut', 'del'], str(b))
     shot(f'{ext}-1-selected-1280')
     click(*corner(img('B'))); wait(lambda: sel() and sel() != k, 10); kb = sel(); check(f'{ext}: clicking another picture selects that one', kb and kb != k, str(kb))
+    # --- a click on a spot of picture B where a cell digit lies under it still selects the picture (overText)
+    pt = js("""const e=[...document.querySelectorAll('.hsg-pics img')].find(x=>x.alt==='B');const r=e.getBoundingClientRect();
+      for(let y=r.top+4;y<r.bottom-2;y+=4)for(let x=r.left+4;x<r.right-2;x+=4){const t=document.elementsFromPoint(x,y).find(q=>!q.closest('.hmp-pic,.hmp-pic-layer,.hmp-pic-bar'));if(!t||!t.childNodes)continue;
+        for(const n of t.childNodes){if(n.nodeType!==3||!n.nodeValue.trim())continue;const g=document.createRange();g.selectNodeContents(n);for(const q of g.getClientRects())if(x>=q.left&&x<=q.right&&y>=q.top&&y<=q.bottom)return {x:x,y:y}}}return null""")
+    if pt:
+        click(pt['x'], pt['y']); check(f'{ext}: a click on a cell digit under picture B selects the picture', wait(lambda: sel() == kb, 10), f'{pt} {sel()}')
+    else: check(f'{ext}: a cell digit lies under picture B (fixture)', False)
     # --- resize (corner keeps the shape)
     click(*corner(img('A'))); wait(lambda: sel() == k, 10)
     h = handle(k, 'se'); drag(h['x'], h['y'], h['x'] + 40, h['y'] + 20); time.sleep(.6)
@@ -257,7 +264,7 @@ def run_format(ext):
     click(*center(layer(k))); wait(lambda: sel() == k, 10); time.sleep(.3)
     press('c', mods=(CTRL,)); time.sleep(.5); press('v', mods=(CTRL,)); okp = wait(lambda: any(x.startswith('pic:') for x in store()), 10)
     ed = store(); pk = next((x for x in ed if x.startswith('pic:')), None); P = ed.get(pk)
-    check(f'{ext}: Ctrl+C, Ctrl+V pastes a new picture with the same size and crop', okp and abs(P['w'] - e['width']) < .6 and P['crop'] and abs(P['crop']['l'] - e['crop']['l']) < 1e-3 and P['at']['kind'] == 'cell', str(P))
+    check(f'{ext}: Ctrl+C, Ctrl+V pastes a new picture with the same size and crop, one cell-step from the original (+18 pt)', okp and P['at']['sheet'] == 0 and 0 <= P['at']['col'] - e['at']['col'] <= 1 and 0 <= P['at']['row'] - e['at']['row'] <= 2 and abs(P['w'] - e['width']) < .6 and P['crop'] and abs(P['crop']['l'] - e['crop']['l']) < 1e-3 and P['at']['kind'] == 'cell', str(P))
     check(f'{ext}: the pasted picture is selected', sel() == pk, str(sel()))
     lo_, lp_ = layer(k), layer(pk)   # the copy sits 18 pt right and below the original (in grid coordinates), then belongs to the cell under that point
     kpx = lo_['w'] / e['width'] if lo_ and e.get('width') else 1
@@ -270,6 +277,26 @@ def run_format(ext):
     js("hmpVisualSessionNow().docEdit.undo()"); time.sleep(.5); check(f'{ext}: Undo brings B back', not (store().get(kb) or {}).get('deleted'))
     js("hmpVisualSessionNow().docEdit.redo()"); time.sleep(.5); check(f'{ext}: Redo deletes it again', (store().get(kb) or {}).get('deleted') is True)
     shot(f'{ext}-3-before-save-1280')
+    # --- the strip at the bottom left fades when the active cell is under it, and a press on a cell under it reaches the cell
+    scroll_to(0, 0); time.sleep(.5)
+    sr = js("const b=document.querySelector('.hmp-editbar');const r=b&&b.getBoundingClientRect();return r&&{l:r.left,t:r.top,w:r.width,h:r.height}")
+    check(f'{ext}: the strip is there once pictures are edited', bool(sr), str(sr))
+    if sr:
+        click(sr['l'] + sr['w'] + 40, max(120, sr['t'] - 60)); time.sleep(.3)   # a cell above the strip's row, to the right of it
+        addr = lambda: js("return document.querySelector('.hsg-name').value")
+        actr = lambda: js("const a=document.querySelector('.hsg-act');const r=a&&a.getBoundingClientRect();return r&&{l:r.left,t:r.top,r:r.right,b:r.bottom}")
+        for _ in range(40):
+            a = actr()
+            if a and a['b'] > sr['t'] and a['t'] < sr['t'] + sr['h'] and a['r'] > sr['l'] and a['l'] < sr['l'] + sr['w']: break
+            press(Keys.ARROW_DOWN)
+        press(Keys.ARROW_LEFT, Keys.ARROW_LEFT); press(Keys.ARROW_LEFT); time.sleep(.9)
+        a = actr(); under = a and a['b'] > sr['t'] and a['t'] < sr['t'] + sr['h'] and a['r'] > sr['l'] and a['l'] < sr['l'] + sr['w']
+        faded = js("const b=document.querySelector('.hmp-editbar');return b.style.pointerEvents==='none'&&+getComputedStyle(b).opacity<1")
+        check(f'{ext}: with the active cell under the strip it fades and lets presses through', bool(under and faded), f'{a} {sr} faded={faded}')
+        before = addr(); click(sr['l'] + 6, sr['t'] + sr['h'] - 6); time.sleep(.5)
+        check(f'{ext}: a press on a cell under the faded strip reaches the cell ({before} -> {addr()})', addr() != before and js("return !document.querySelector('.hmp-editbar').contains(document.activeElement)"), str(addr()))
+        shot(f'{ext}-3b-strip-faded-1280')
+        if wait(lambda: not js("return document.querySelector('.hsg-act')&&1"), 0.1): pass
     # --- the far one: scroll far down, click, resize
     scroll_to(0, 2995 * 20 - 260); fr = img('FAR')
     if fr: scroll_to(0, 2995 * 20 - 260 + fr['t'] - 250); fr = img('FAR')   # put it in the middle of the view, clear of the floating tools
