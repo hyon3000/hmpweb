@@ -1,6 +1,6 @@
 // node tex/dvi-view.test.mjs -> the DVI reader: page count, page offsets, paper size from a papersize special, damaged files give a friendly error.
 // The DVI file is built here byte by byte (preamble, pages with a letter and a rule, postamble).
-import { openDvi } from './dvi-view.mjs?v=5df86764';
+import { openDvi } from './dvi-view.mjs?v=9b3e02b5';
 let fail = 0;
 const ok = (c, m) => { if (!c) { fail++; console.log('FAIL', m); } else console.log('ok  ', m); };
 const u32 = n => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];

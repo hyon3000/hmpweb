@@ -450,7 +450,7 @@ async function pictureOnlyEditor(ctx) {
         await onChunk(r.blob); if (r.note) ctx.toast?.(r.note);
       } else if (dvi) { // pages are drawn by the DVI viewer's own renderer, then written as a PDF with the pictures on top
         if (file.size > P.LIMITS.textBytes * 4) throw friendly('This file is too large to add pictures to here.');
-        const D = await import('./tex/dvi-view.mjs?v=5df86764'), src = await D.openDvi(file);
+        const D = await import('./tex/dvi-view.mjs?v=9b3e02b5'), src = await D.openDvi(file);
         try { const r = await P.dviAsPdf(src, pics); await onChunk(r.blob); if (r.note) ctx.toast?.(r.note); } finally { src.close?.(); }
       } else {
         let dir; try { dir = await readDirectory(file); } catch { throw friendly('This file could not be prepared for saving. You can still read it.'); }

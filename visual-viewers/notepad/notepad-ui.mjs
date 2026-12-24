@@ -374,7 +374,7 @@ export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile
   }
   const stepTab = dir => { if (tabs.length > 1) activate(tabs[(tabs.indexOf(active) + dir + tabs.length) % tabs.length]); };
   async function startTab(t, extra = {}) {
-    const m = await import('../doc-edit.mjs?v=7eaa3677');
+    const m = await import('../doc-edit.mjs?v=29d06592');
     const de = await m.startEditing({ file: t.file, mode: 'text', kind: 'text', ext: rawExt(t.file.name), container: t.host, status: () => {}, toast: x => say(x, 4000), onChange: () => {}, ...extra });
     if (dead || !tabs.includes(t)) { de.destroy(); return null; }
     t.de = de; if (t === active) session.docEdit = de; return de;

@@ -151,7 +151,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 (()=>{const v=globalThis.hmpVisualViewers;if(v?.get('psd'))v.set('psb',v.get('psd'));})();
 </script>
 <script src="./visual-viewers/cad-assets/cad-depth.js?v=17b1caac"></script>
-<script src="./visual-viewers/cad-viewer-dev2.js?v=f079883a"></script>
+<script src="./visual-viewers/cad-viewer-dev2.js?v=c61d5e36"></script>
 <script src="./visual-viewers/cad-exchange-dev2.js?v=d6989d99"></script>
 <script src="./visual-viewers/fcstd-viewer.js?v=26e02714"></script>
 <script src="./hmp-playback-graph.js"></script><script src="./hmp-video-fx.js"></script>
@@ -169,7 +169,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 <script src="./hmp-v120-bridge.js"></script>
 <script>if(globalThis.isSecureContext&&'serviceWorker' in navigator)globalThis.hmpSegSw=navigator.serviceWorker.register('hmp-coi-sw.js',{scope:'./hmp-'}).then(r=>{const w=r.active||r.waiting||r.installing;return !w||w.state==='activated'?r:new Promise(res=>{w.addEventListener('statechange',()=>{if(w.state==='activated')res(r)});setTimeout(()=>res(r),5000)})}).catch(()=>null);</script>
 <script>globalThis.hmpViewerState={};globalThis.hmpViewersReady=new Promise(res=>{globalThis.hmpViewerState.done=res;});</script>
-<script type="module" src="./visual-viewers/pdf-viewer-dev2.mjs?v=e8c69aae" onload="hmpViewerState.pdf='loaded';hmpViewerState.done()" onerror="hmpViewerState.pdf='failed';setTimeout(()=>console.warn('pdf-viewer.mjs failed to load'),3000);hmpViewerState.done()"></script>
+<script type="module" src="./visual-viewers/pdf-viewer-dev2.mjs?v=651e98f7" onload="hmpViewerState.pdf='loaded';hmpViewerState.done()" onerror="hmpViewerState.pdf='failed';setTimeout(()=>console.warn('pdf-viewer.mjs failed to load'),3000);hmpViewerState.done()"></script>
 <link rel="stylesheet" href="hmp-first-run.css?v=d03786a9"><link rel="stylesheet" href="hmp-editor-ui.css?v=517adaa4"><link rel="stylesheet" href="hmp-media-editor.css?v=a225cea3"><style>
 [data-hmp-record-audio] #stage > :not(#rec-audio-spectrum):not(#info),
 [data-hmp-record-audio] #graphic :is(#midi-graphic-mode, #fall-controls, #sheet-staff-groups),
@@ -715,8 +715,8 @@ globalThis.hmpVisualViewers ??= new Map();
 const hmpDev2PageMounts = new Map([
     ['txt', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-text-region.mjs?v=cf8711b3')).mountTextRegion(file, container, opts)],
     // LaTeX opens as the built (typeset) document; the source stays one click away. DVI gets a friendly note.
-    ['tex', async (file, container, opts) => (await import('./visual-viewers/tex/tex-build.mjs?v=3efa2ab0')).mountTexFile(file, container, opts)],
-    ['dvi', async (file, container, opts) => (await import('./visual-viewers/tex/dvi-view.mjs?v=5df86764')).mountDvi(file, container, opts)],
+    ['tex', async (file, container, opts) => (await import('./visual-viewers/tex/tex-build.mjs?v=47144f2e')).mountTexFile(file, container, opts)],
+    ['dvi', async (file, container, opts) => (await import('./visual-viewers/tex/dvi-view.mjs?v=9b3e02b5')).mountDvi(file, container, opts)],
     ['rtf', async (file, container, opts) => (await import('./visual-viewers/rtf/mount-rtf.mjs?v=d8caf146')).mountRtf(file, container, opts)],
     ['html', async (file, container, opts) => (await import('./visual-viewers/html-iframe.mjs?v=8b515a56')).mountHtmlFrame(file, container, opts)],
     // CSV/TSV are text tables; bypass whole-office WASM and use bounded row/column reads.
@@ -1862,7 +1862,7 @@ function hmpDocEditAttach(session, file) {
         if (info.no && !picOnly) return null;
         reason.textContent = picOnly ? 'Preparing pictures…' : 'Preparing text editing…'; session.editMessage = null; sync();
         try {
-            const m = await import(new URL('visual-viewers/doc-edit.mjs?v=7eaa3677', location.href).href);
+            const m = await import(new URL('visual-viewers/doc-edit.mjs?v=29d06592', location.href).href);
             const de = await m.startEditing({ file, mode: picOnly ? 'pics' : info.mode, kind: picOnly ? info.pics.kind : info.kind, ext: hmpRawExt(file), container: session.container, picturesFallback: !!opts?.pics, status: t => { reason.textContent = t; }, toast: t => session.implicit?.note(t), onChange: sync });
             if (hmpVisualSession !== session) { de.destroy(); return null; }
             session.docEdit = de; reason.textContent = picOnly ? info.no : ''; return de;
@@ -1936,7 +1936,7 @@ function hmpDocEditAttach(session, file) {
     }
     if (info.no) { if (!info.pics) { reason.textContent = info.no; } sync(); return; }
     // Notepad-style menus, Find/Replace, Go To, status bar, save with encoding (visual-viewers/notepad/): plain text and code files
-    if (info.mode === 'text' && !/^x?html?$/i.test(hmpRawExt(file))) import('./visual-viewers/notepad/notepad-ui.mjs?v=9b34123a').then(m => {
+    if (info.mode === 'text' && !/^x?html?$/i.test(hmpRawExt(file))) import('./visual-viewers/notepad/notepad-ui.mjs?v=0098ea71').then(m => {
         if (hmpVisualSession !== session) return;
         m.attachNotepad({ session, stage: host, begin: () => hmpDocEditBegin(), getEdit: () => session.docEdit, saveAs: () => $('file-save-as').click(), openFile: f => globalThis.hmpOpenLocalFile?.(f), note: (t, ms) => session.implicit?.note(t, ms), autoBegin: hmpExtOf(file) === 'txt' });
     }).catch(e => console.warn('[HMP] Notepad tools unavailable', e));

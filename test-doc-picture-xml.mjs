@@ -5,7 +5,7 @@
 import { readDirectory, readEntry, writePatched } from './visual-viewers/doc-edit-zip.mjs?v=1b63028d';
 import { addPictures, addPicturesFlatOdf, canPlace, PictureError } from './visual-viewers/doc-picture-xml.mjs?v=dec7fd42';
 import { FORMATS, scan, applyEdits, TOKEN } from './visual-viewers/doc-edit-xml.mjs?v=b8506a69';
-import { openWordRich, readWordPage } from './visual-viewers/office-region/word-rich-region.mjs?v=c3c1612d';
+import { openWordRich, readWordPage } from './visual-viewers/office-region/word-rich-region.mjs?v=9db21f0d';
 import { readOdfSlide } from './visual-viewers/office-region/odf-region.mjs?v=9d154f7f';
 import { readHwpxRange } from './visual-viewers/office-region/hwpx-region.mjs?v=d34e752f';
 import { deflateRawSync, deflateSync } from 'node:zlib';

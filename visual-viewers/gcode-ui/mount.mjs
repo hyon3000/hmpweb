@@ -6,7 +6,7 @@ import { Camera, attachCameraInput } from './camera.mjs?v=fe0a6332';
 import { pickBudget, isMobile, planRequest, needsReload, simplifiedNote } from './window-plan.mjs?v=e0146ba6';
 import { createLayerSlider, createMoveBar, h } from './sliders.mjs?v=69a87761';
 import { createLegend, createStats, fmtTime } from './panels.mjs?v=9e3719ef';
-import { CSS } from './ui-style.mjs?v=bfe40e0c';
+import { CSS } from './ui-style.mjs?v=5b44ee27';
 import { defaultFeatureColor } from './feature-colors.mjs?v=7e21305a';
 
 const LS_COLORS = 'hmp.gcode.roleColors';

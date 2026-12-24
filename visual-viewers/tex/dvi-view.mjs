@@ -165,7 +165,7 @@ export async function mountDvi(file, container, { signal } = {}) {
     // Not a DVI this viewer can draw (damaged, or another engine's variant such as XeTeX's XDV): fall back to the friendly DVI note
     // that points to the LaTeX source, instead of a bare error.
     console.debug('dvi open', e); root.remove();
-    return (await import('./tex-build.mjs?v=3efa2ab0')).mountDviNote(file, container, { signal });
+    return (await import('./tex-build.mjs?v=47144f2e')).mountDviNote(file, container, { signal });
   }
   const { w, h } = await dvi.pageSizePt(0), PX = 96 / 72;
   root.append(el('div', 'text-align:center;color:#e5e7eb;margin:0 0 10px', 'Letters are drawn with a plain font here; the layout is exactly as TeX set it.'));

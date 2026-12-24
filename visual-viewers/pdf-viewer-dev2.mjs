@@ -105,7 +105,7 @@ function officeNote(container,text) {
 // Word documents: page view with real formatting, tables, pictures and equations (any size: pages are streamed). If it cannot
 // draw the document, the text is still shown automatically, clearly labelled as text only.
 async function mountDocxPageView(file,container,signal) {
-  try { return await (await import('./office-region/mount-docx-html.mjs?v=4d0c1057')).mountDocxPages(file,container,{signal}); }
+  try { return await (await import('./office-region/mount-docx-html.mjs?v=b33b0454')).mountDocxPages(file,container,{signal}); }
   catch(e) { signal?.throwIfAborted(); console.debug('Word page view unavailable; showing text only:',e); }
   const cleanup=await mountContinuousOfficeDev2(file,container,{kind:'docx',signal});
   officeNote(container,'Text only: the page layout of this document could not be drawn, so only its text is shown.');
