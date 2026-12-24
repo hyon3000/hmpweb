@@ -27,7 +27,8 @@ export default {
       const m = measure(a, b), u = paint.app.units || 'px', dpi = paint.doc.resolution || 96;
       return `Length ${unitText(m.length, u, dpi)}${u === 'px' ? '' : ` (${Math.round(m.length * 10) / 10} px)`} · Angle ${m.angle}° · Across ${Math.round(Math.abs(m.dx) * 10) / 10}, down ${Math.round(Math.abs(m.dy) * 10) / 10} px`;
     };
-    const show = () => { if (readout) readout.textContent = text(); paint.app.status?.(text()); paint.view.redrawOverlay(); };
+    const brief = () => { if (!a || !b) return 'Drag to measure'; const m = measure(a, b); return `${unitText(m.length, paint.app.units || 'px', paint.doc.resolution || 96)} · ${m.angle}°`; };
+    const show = () => { if (readout) readout.textContent = brief(); paint.app.status?.(text()); paint.view.redrawOverlay(); };
     const near = (p, q) => q && Math.hypot(p.x - q.x, p.y - q.y) * paint.view.zoom <= 12;
     paint.addStyle(new URL('./app.css?v=0', import.meta.url));
     paint.on('doc', () => { a = b = drag = null; });
@@ -57,8 +58,8 @@ export default {
         },
       }),
       options: ui => {
-        readout = ui.h('span', { class: 'pt-measure-bar', textContent: text() });
-        return [readout, ui.button({ label: 'Straighten layer', title: 'Turn the picture by the measured angle so the line becomes level', run: () => straighten() }), ui.button({ label: 'Clear', run: () => { a = b = null; show(); } })];
+        readout = ui.h('span', { class: 'pt-opt pt-measure-bar', title: 'Length and angle', textContent: brief() });
+        return [readout, ui.button({ label: 'Straighten layer', title: 'Turn the picture by the measured angle so the line becomes level', run: () => straighten(), primary: true }), ui.button({ label: 'Clear', run: () => { a = b = null; show(); } })];
       },
     });
     paint.addMenuItem({ menu: 'Image', label: 'Straighten by the measured line', after: 'Rotate by any angle…', enabled: () => !!(a && b), run: () => straighten() });

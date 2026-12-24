@@ -48,6 +48,7 @@ export default {
         const c = custom(); if (!Object.keys(c).length) return;
         const t = e.target; if (t.closest?.('.pt-dlg') || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable) return;
         const k = eventKey(e); if (!k.key || ['control', 'shift', 'alt', 'meta'].includes(k.key)) return;
+        if (k.key === 'escape') return; // Escape stays with Paint (it closes the "More" box and floating work)
         const pressed = keyLabel(k);
         for (const [id, key] of Object.entries(c)) {
           if (!key || normKey(key) !== pressed) continue;

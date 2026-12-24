@@ -402,7 +402,7 @@ def measure_part(tag):
         pa.move_to_location(int(a[0]), int(a[1])); pa.pointer_down(); pa.move_to_location(int(b[0]), int(b[1])); pa.pointer_up(); ab.perform(); time.sleep(.4)
         s = js('return __T.status()'); import re
         check('dragging reports length and angle', re.search(r'Length 5\d(\.\d)? px · Angle -[3-6]', s) is not None, s)
-        check('  in the options bar too', 'Length' in js("return document.querySelector('#dlg-paint .pt-measure-bar')?.textContent||''"))
+        check('  in the options bar too', ' px · -' in js("return document.querySelector('#dlg-paint .pt-measure-bar')?.textContent||''"))
         shot(tag + '-measure', 'the Measure tool with a line drawn and the Straighten layer button')
         w0, h0 = js('return [__T.app.doc.width, __T.app.doc.height]')
         js("[...document.querySelectorAll('#dlg-paint .pt-obtn')].find(b=>b.textContent==='Straighten layer').click()"); idle(); time.sleep(.6)
