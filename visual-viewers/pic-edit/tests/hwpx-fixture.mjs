@@ -25,6 +25,23 @@ export const IMG = {
 };
 const ls = (y, h, w = 42520) => `<hp:linesegarray><hp:lineseg textpos="0" vertpos="${y}" vertsize="${h}" textheight="${h}" baseline="${Math.round(h * 0.85)}" spacing="600" horzpos="0" horzsize="${w}" flags="393216"/></hp:linesegarray>`;
 
+// Three IDENTICAL pictures (same file, same size) on one page, in paragraphs of their own, in the order given by `at`.
+// kind 'float': paper-relative at the given [x, y] pt (in document order); 'inline': in the line of text.
+export async function makeHwpxSame({ kind = 'float', at = [[400, 100], [100, 100], [250, 100]] } = {}) {
+  const base = await readDirectory(new Blob([fs.readFileSync(path.join(here, '../../rebuild/tests/out.hwpx'))]));
+  const hdr = await readEntry(base, 'Contents/header.xml'), sec0 = new TextDecoder().decode(await readEntry(base, 'Contents/section0.xml'));
+  const secPr = /<hp:secPr[\s\S]*?<\/hp:secPr>/.exec(sec0)[0], colPr = /<hp:ctrl><hp:colPr[\s\S]*?<\/hp:ctrl>/.exec(sec0)[0], NS = /<hs:sec ([^>]*)>/.exec(sec0)[1];
+  const pic = (i) => hwpPicXml(kind === 'float' ? { id: 1001 + i, bin: 'imageC', w: 7200, h: 7200, floating: true, x: at[i][0] * 100, y: at[i][1] * 100, zOrder: 1001 + i } : { id: 1001 + i, bin: 'imageC', w: 7200, h: 7200, floating: false });
+  const P = (inner) => `<hp:p id="0" paraPrIDRef="0" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">${inner}</hp:p>`;
+  const body = [P(`<hp:run charPrIDRef="0">${secPr}${colPr}</hp:run><hp:run charPrIDRef="0"><hp:t>Identical pictures</hp:t></hp:run>`),
+    ...[0, 1, 2].map((i) => P(`<hp:run charPrIDRef="0"><hp:t>Paragraph ${i + 1}</hp:t></hp:run><hp:run charPrIDRef="0">${pic(i)}</hp:run>`))].join('');
+  const hpf = new TextDecoder().decode(await readEntry(base, 'Contents/content.hpf')).replace('<opf:item id="image1" href="BinData/image1.png" media-type="image/png" isEmbeded="1"/>', '<opf:item id="imageC" href="BinData/imageC.png" media-type="image/png" isEmbeded="1"/>');
+  const entries = [{ name: 'mimetype', data: 'application/hwp+zip', store: true }];
+  for (const n of ['version.xml', 'META-INF/container.xml', 'META-INF/manifest.xml']) entries.push({ name: n, data: await readEntry(base, n) });
+  entries.push({ name: 'Contents/content.hpf', data: hpf }, { name: 'Contents/header.xml', data: hdr }, { name: 'Contents/section0.xml', data: `<?xml version="1.0" encoding="UTF-8" standalone="yes" ?><hs:sec ${NS}>${body}</hs:sec>` },
+    { name: 'BinData/imageC.png', data: IMG.C, store: true }, { name: 'settings.xml', data: await readEntry(base, 'settings.xml') }, { name: 'Preview/PrvText.txt', data: 'Identical pictures' });
+  return new Uint8Array(await (await zipBlob(entries, 'application/hwp+zip')).arrayBuffer());
+}
 export async function makeHwpx({ lines = true } = {}) {
   const base = await readDirectory(new Blob([fs.readFileSync(path.join(here, '../../rebuild/tests/out.hwpx'))]));
   const hdr = await readEntry(base, 'Contents/header.xml'), sec0 = new TextDecoder().decode(await readEntry(base, 'Contents/section0.xml'));

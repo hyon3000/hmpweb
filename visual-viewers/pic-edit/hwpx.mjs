@@ -69,7 +69,7 @@ export function readPic(el) {
     id: attr(open, 'id'), z: nattr(open, 'zOrder'), wrap: attr(open, 'textWrap'),
     w: w / 100, h: h / 100, crop: clean(crop), treatAsChar: attr(pos, 'treatAsChar') === '1', angle: nattr(rot, 'angle'),
     bin: attr(subC(el, 'img')?.tag || '', 'binaryItemIDRef'), org: { w: nattr(org, 'width', w), h: nattr(org, 'height', h) }, dim: { w: dw, h: dh },
-    horzRelTo: attr(pos, 'horzRelTo'), vertRelTo: attr(pos, 'vertRelTo'), horzOffset: nattr(pos, 'horzOffset'), vertOffset: nattr(pos, 'vertOffset'),
+    horzRelTo: attr(pos, 'horzRelTo'), vertRelTo: attr(pos, 'vertRelTo'), horzAlign: attr(pos, 'horzAlign'), vertAlign: attr(pos, 'vertAlign'), horzOffset: nattr(pos, 'horzOffset'), vertOffset: nattr(pos, 'vertOffset'),
   };
 }
 

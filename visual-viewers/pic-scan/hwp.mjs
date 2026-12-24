@@ -119,22 +119,55 @@ export function svgPictures(svg) {
 }
 const b64len = (href) => { const i = href.indexOf('base64,'); if (i < 0) return -1; const s = href.slice(i + 7); return Math.floor(s.length * 3 / 4) - (s.endsWith('==') ? 2 : s.endsWith('=') ? 1 : 0); };
 const dataBytes = (href) => { const i = href.indexOf('base64,'); if (i < 0) return null; const bin = atob(href.slice(i + 7)), u = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k); return u; };
-// cands: [{ id, part, w, h (pt), size (bytes of the picture file, when known), crop, z, inline, inGroup, inHF, rotation, bin, image() }]
-function matchDrawn(drawn, cands) {
-  const used = new Set();
-  return drawn.map((d) => {
-    let el = cands.filter((c) => !used.has(c) && near(c.w, d.w) && near(c.h, d.h));
-    if (el.length > 1) { const n = b64len(d.href); const same = el.filter((c) => c.size > 0 && c.size === n); if (same.length) el = same; }
-    if (el.length === 1) { used.add(el[0]); return el[0]; }
-    return el.length ? 'same' : null;
-  });
+// Where a picture is expected on the page (pt from the page's top-left), when its place does not depend on text: paper / page relative, offsets and alignment.
+// c.pos = { vrel: 'PAPER'|'PAGE'|other, hrel, v, h (offsets, pt), valign, halign, margin: { l, t } (page body origin, pt) }; page = { ptW, ptH }. Returns { x, y } with null for an axis that follows the text.
+function expectedPlace(c, page) {
+  const p = c.pos; if (!p || c.inline) return { x: null, y: null };
+  const axis = (rel, off, al, size, full, origin, bodyFull) => {
+    if (rel === 'PAPER') return (al === 'CENTER' ? (full - size) / 2 : al === 'RIGHT' || al === 'BOTTOM' ? full - size : 0) + off;
+    if (rel === 'PAGE') return origin + (al === 'CENTER' ? (bodyFull - size) / 2 : al === 'RIGHT' || al === 'BOTTOM' ? bodyFull - size : 0) + off;
+    return null;
+  };
+  const m = p.margin || { l: 0, t: 0, r: 0, b: 0 };
+  return { x: axis(p.hrel, p.h, p.halign, c.w, page.ptW, m.l, page.ptW - m.l - m.r), y: axis(p.vrel, p.v, p.valign, c.h, page.ptH, m.t, page.ptH - m.t - m.b) };
+}
+// cands: [{ id, part, w, h (pt), size (bytes of the picture file, when known), crop, z, inline, inGroup, inHF, rotation, bin, pos, image() }]
+// A drawn picture is matched to a picture of the file by size (and file size). When several fit, by where the file says it sits (paper / page relative pictures);
+// what is left is paired in reading order, but only when as many are drawn here as the file has (so none can be on another page). Anything still undecided is 'same'.
+export function matchDrawn(drawn, cands, page = { ptW: 595.3, ptH: 841.9 }) {
+  const res = new Array(drawn.length).fill(null), used = new Set();
+  const fits = (c, d) => near(c.w, d.w) && near(c.h, d.h);
+  const group = drawn.map((d) => cands.filter((c) => fits(c, d)));
+  group.forEach((el, i) => { const n = b64len(drawn[i].href); if (el.length > 1) { const same = el.filter((c) => c.size > 0 && c.size === n); if (same.length) group[i] = same; } });
+  const place = (c, d) => { const e = expectedPlace(c, page); return (e.x != null || e.y != null) && (e.x == null || near(e.x, d.x, 3)) && (e.y == null || near(e.y, d.y, 3)); };
+  // pass 1: a single candidate, or a single one that sits where the drawn picture is
+  for (let i = 0; i < drawn.length; i++) {
+    let el = group[i].filter((c) => !used.has(c));
+    if (el.length > 1) { const at = el.filter((c) => place(c, drawn[i])); if (at.length === 1) el = at; else if (at.length === 0) { const rest = el.filter((c) => { const e = expectedPlace(c, page); return e.x == null && e.y == null; }); if (rest.length) el = rest; } else el = at; }
+    if (el.length === 1) { res[i] = el[0]; used.add(el[0]); }
+  }
+  // pass 2: the same set of identical pictures on this page and in the file: reading order
+  const todo = drawn.map((_, i) => i).filter((i) => !res[i]);
+  const done = new Set();
+  for (const i of todo) {
+    if (done.has(i)) continue;
+    const key = group[i].map((c) => c.id).join('|'), same = todo.filter((j) => group[j].map((c) => c.id).join('|') === key);
+    same.forEach((j) => done.add(j));
+    const cs = group[i].filter((c) => !used.has(c));
+    if (!cs.length) continue;
+    if (same.length === cs.length) {
+      const ds = [...same].sort((a, b) => (Math.abs(drawn[a].y - drawn[b].y) > 2 ? drawn[a].y - drawn[b].y : drawn[a].x - drawn[b].x));
+      ds.forEach((j, k) => { res[j] = cs[k]; used.add(cs[k]); });
+    } else same.forEach((j) => { res[j] = 'same'; });
+  }
+  return res.map((r) => r || null).map((r, i) => (r === null && group[i].length ? 'same' : r));
 }
 async function fromSvg(file, ext, page, img, ctx) {
   const drawn = svgPictures(img.hmpSvg);
   if (!drawn.length) return [];
   let cands = [], limit = false;
   try { cands = /^hwpx$/i.test(ext) ? await hwpxCandidates(file, img.hmpWin) : await hwpCandidates(file); } catch (e) { console.debug('HWP pictures', e); limit = true; }
-  const hits = matchDrawn(drawn, cands), out = [];
+  const hits = matchDrawn(drawn, cands, page), out = [];
   drawn.forEach((d, i) => {
     const h = hits[i], base = { page: page.index, x: d.x, y: d.y, width: d.w, height: d.h };
     const own = () => async () => { const u = dataBytes(d.href); if (!u) throw new Error('none'); return toImage(u, 'picture'); };
@@ -162,13 +195,16 @@ async function hwpxCandidates(file, win) {
   const lo = spans[first - 1]?.[0] ?? 0, hi = spans[last - 1]?.[1] ?? xml.length;
   const out = [];
   const sizes = new Map();
+  // page body origin (pt), for page relative pictures: left / top + header margin (as the saved-position view takes it)
+  const pm = /<hp:pagePr\b[^>]*>\s*<hp:margin\b[^>]*>/.exec(xml)?.[0] || '', mg = (k) => { const m2 = new RegExp(`\\s${k}="(\\d+)"`).exec(pm); return m2 ? +m2[1] / 100 : 0; };
+  const margin = { l: mg('left'), t: mg('top') + mg('header'), r: mg('right'), b: mg('bottom') + mg('footer') };
   for (const [ord, p] of listPics(xml).entries()) {
     if (p.a < lo || p.a >= hi) continue;
     const r = readPic(xml.slice(p.a, p.b));
     let size = sizes.get(r.bin);
     if (size === undefined) { try { size = (await hwpxBin(file, r.bin)).bytes.length; } catch { size = 0; } sizes.set(r.bin, size); }
     const ext = await binExt(file, r.bin);
-    out.push({ id: `${part}#${ord}`, part, w: r.w, h: r.h, size, crop: r.crop, z: r.z, inline: r.treatAsChar, inGroup: p.inGroup, inHF: p.inHF, rotation: r.angle, bin: r.bin, copy: !ext || OK_COPY.test('x.' + ext),
+    out.push({ id: `${part}#${ord}`, part, w: r.w, h: r.h, size, pos: { hrel: r.horzRelTo, vrel: r.vertRelTo, h: r.horzOffset / 100, v: r.vertOffset / 100, halign: r.horzAlign, valign: r.vertAlign, margin }, crop: r.crop, z: r.z, inline: r.treatAsChar, inGroup: p.inGroup, inHF: p.inHF, rotation: r.angle, bin: r.bin, copy: !ext || OK_COPY.test('x.' + ext),
       image: async () => { const { bytes, name } = await hwpxBin(file, r.bin); return toImage(bytes, name); } });
   }
   return out;
@@ -182,7 +218,9 @@ async function hwpCandidates(file) {
     for (let si = 0; si < m.sections.length; si++) picturesOf(m, si).forEach(({ run }, ord) => {
       const p = run.pic; if (p.placeholder) return;
       const b = m.bin.get(p.bin); if (!b) return;
-      out.push({ id: picId(si, ord), part: `Contents/section${si}.xml`, w: p.w / 100, h: p.h / 100, size: b.blob.size, crop: cropShares(p), z: p.z | 0, inline: !p.place || p.place.inline, inGroup: false, inHF: false, rotation: 0, copy: /^(png|jpe?g|gif|bmp)$/.test(b.ext),
+      const pl = p.place, pg = m.sections[si].page || {}, hu = (n) => (n || 0) / 100;
+      const pos = pl && !pl.inline ? { vrel: ['PAPER', 'PAGE', 'PARA'][pl.vertRelTo], hrel: ['PAPER', 'PAGE', 'COLUMN', 'PARA'][pl.horzRelTo], v: hu(pl.vertOffset), h: hu(pl.horzOffset), valign: ['TOP', 'CENTER', 'BOTTOM'][pl.vertAlign], halign: ['LEFT', 'CENTER', 'RIGHT'][pl.horzAlign], margin: { l: hu(pg.ml), t: hu(pg.mt) + hu(pg.hd), r: hu(pg.mr), b: hu(pg.mb) + hu(pg.ft) } } : null;
+      out.push({ id: picId(si, ord), part: `Contents/section${si}.xml`, w: p.w / 100, h: p.h / 100, size: b.blob.size, pos, crop: cropShares(p), z: p.z | 0, inline: !p.place || p.place.inline, inGroup: false, inHF: false, rotation: 0, copy: /^(png|jpe?g|gif|bmp)$/.test(b.ext),
         image: async () => toImage(new Uint8Array(await b.blob.arrayBuffer()), 'picture.' + b.ext) });
     });
     return out;

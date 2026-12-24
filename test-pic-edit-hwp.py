@@ -152,6 +152,17 @@ try:
         check('hwp crop: right / bottom cut = 25 % each (as rHWP draws it)', P is not None and near(P['crop']['r'], .25, .01) and near(P['crop']['b'], .25, .01) and P['crop']['l'] < .01, str(P and P['crop']))
         check('hwp crop: all four sides 25 %', Q is not None and all(near(Q['crop'][k], .25, .01) for k in 'ltrb'), str(Q and Q['crop']))
         check('hwp crop: both pictures can be edited (same size and file, told apart by place)', P is not None and Q is not None and all(P['can'].values()) and all(Q['can'].values()), str(P and P['can']))
+    # ---- identical pictures: told apart by their place (floats) or by reading order (inline)
+    for name, kind in [('same_float.hwpx', 'float'), ('same_inline.hwpx', 'inline'), ('same_float.hwp', 'float'), ('same_inline.hwp', 'inline')]:
+        ok = open_doc(tmp / name); check(f'{name}: document is shown', ok)
+        if not ok: continue
+        r = scan(tmp / name)
+        if 'error' in r: check(f'{name}: scan ran', False, r['error'][:300]); continue
+        ps = sorted([p for p in r['out'] if near(p['width'], 72) and near(p['height'], 72)], key=lambda p: (round(p['y'] / 5), p['x']))
+        ids = [p['id'][-2:] for p in ps]
+        want = ['#1', '#2', '#0'] if kind == 'float' else ['#0', '#1', '#2']   # float: drawn left to right = file order 1, 2, 0 ; inline: top to bottom
+        check(f'{name}: 3 identical pictures, each matched to its own place in the file', len(ps) == 3 and ids == want, f'{ids} want {want}')
+        check(f'{name}: all three are editable', len(ps) == 3 and all(p['can']['resize'] and p['can']['delete'] for p in ps), str([p['can'] for p in ps][:1]))
     ok = open_doc(tmp / 'a_edited.hwpx'); check('hwp -> hwpx (with edits): document is shown', ok)
     if ok:
         r = scan(tmp / 'a_edited.hwpx', [[110, 210], [410, 110]])

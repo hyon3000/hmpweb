@@ -2,7 +2,7 @@
 //   lines.hwpx / nolines.hwpx (+ _resized _cropped _moved _front variants: pic-edit/hwpx.mjs applied), a.hwp (binary, with pictures) and a_edited.hwpx (a.hwp saved with edits)
 import fs from 'node:fs';
 import path from 'node:path';
-import { makeHwpx, readParts, IMG } from './hwpx-fixture.mjs';
+import { makeHwpx, makeHwpxSame, readParts, IMG } from './hwpx-fixture.mjs';
 import { applyEdits } from '../hwpx.mjs';
 import { zipBlob } from '../../rebuild/common/zip-writer.mjs';
 import { buildHwp } from '../../rebuild/tests/make-hwp.mjs';
@@ -50,5 +50,14 @@ fs.writeFileSync(path.join(dir, 'a_edited.hwpx'), new Uint8Array(await out.array
       { ps: 0, text: 'a', pic: { bin: 2, w: 4500, h: 6000, attr: F, voff: 5000, hoff: 5000, dim: [6000, 8000], crop: [0, 0, 4500, 6000] } },
       { ps: 0, text: 'b', pic: { bin: 2, w: 3000, h: 4000, attr: F, voff: 5000, hoff: 20000, dim: [6000, 8000], crop: [1500, 2000, 4500, 6000] } }]] };
   fs.writeFileSync(path.join(dir, 'crop.hwp'), buildHwp(d));
+}
+// three identical pictures on one page: floats (document order differs from left-to-right order) and inline, as HWPX and as binary HWP
+fs.writeFileSync(path.join(dir, 'same_float.hwpx'), await makeHwpxSame({ kind: 'float' }));
+fs.writeFileSync(path.join(dir, 'same_inline.hwpx'), await makeHwpxSame({ kind: 'inline' }));
+{
+  const F = 5 << 21, mk = (pics) => buildHwp({ compress: true, fonts: ['Arial'], charShapes: [{ face: 0, height: 1000, color: 0 }], paraShapes: [{ align: 0, line: 160 }], pngs: { 3: IMG.C },
+    sections: [[{ secd: true, ps: 0, text: 'Identical' }, ...pics.map((pc, i) => ({ ps: 0, text: 'P' + (i + 1), pic: { bin: 3, w: 7200, h: 7200, ...pc } }))]] });
+  fs.writeFileSync(path.join(dir, 'same_float.hwp'), mk([[400, 100], [100, 100], [250, 100]].map(([x, y]) => ({ attr: F, hoff: x * 100, voff: y * 100 }))));
+  fs.writeFileSync(path.join(dir, 'same_inline.hwp'), mk([{}, {}, {}]));
 }
 console.log('fixtures in', dir);
