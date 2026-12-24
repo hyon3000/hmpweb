@@ -11,15 +11,16 @@ export default {
   id: 'shapes.vector',
   name: 'Pattern fill and editable shape layers',
   setup(paint) {
-    const ui = paint.ui, { h } = ui, app = () => paint.app;
+    const ui = paint.ui, { h } = ui;
+    paint.addStyle(new URL('./shapes.css?v=0', import.meta.url));
     const own = () => paint.settings.get('patterns', []);
     const loadOwn = () => { for (const p of own()) customTiles.set(p.name, { w: p.w, h: p.h, b64: p.b64 }); };
     loadOwn();
-    const tool = () => { const t = app()._tool; return ['shape', 'line', 'curve'].includes(app().toolId) ? t : null; };
-    const current = () => app().opts.shapePattern || null;
+    const tool = () => ['shape', 'line', 'curve'].includes(paint.tool) ? paint.activeTool : null;
+    const current = () => paint.option('shapePattern') || null;
     // the pattern of the shape being drawn, else the default of the next shapes
     function apply(p) {
-      const a = app(); a.opts.shapePattern = p ? JSON.parse(JSON.stringify(p)) : undefined; a.savePrefs?.();
+      paint.setOption('shapePattern', p ? JSON.parse(JSON.stringify(p)) : undefined);
       const t = tool(); if (t?.s && t.s.p === undefined) t.restyle({ pattern: resolveShapePattern(p) });
     }
     function thumb(p) {
@@ -27,8 +28,8 @@ export default {
       cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(t.data), t.width, t.height), 0, 0); return cv;
     }
     function openPattern() {
-      const a = app(); let p = current() || null;
-      const colours = { fg: a.colors.fg.slice(), bg: a.colors.bg.slice() };
+      let p = current() || null;
+      const colours = { fg: paint.color('fg'), bg: paint.color('bg') };
       const mkp = id => ({ ...(p || defaultPattern()), id, name: undefined, fg: p?.fg || colours.fg, bg: p?.bg || colours.bg });
       const grid = h('div', { class: 'pt-patgrid', role: 'listbox', 'aria-label': 'Patterns' });
       const scale = ui.numberField({ label: 'Scale', min: 10, max: 800, step: 5, value: p?.scale ?? 100, unit: '%', slider: true, onInput: v => change({ scale: v }) });
@@ -44,10 +45,10 @@ export default {
         grid.replaceChildren(...cells.map(([id, name]) => {
           const isCustom = id.startsWith('custom:'), key = isCustom ? 'custom' : id;
           const on = id === 'none' ? !p : p && p.id === key && (!isCustom || p.name === id.slice(7));
-          const b = h('button', { type: 'button', class: 'pt-patcell' + (on ? ' on' : ''), role: 'option', title: name });
-          if (id === 'none') b.append(h('span', { textContent: '✕', style: 'font-size:28px;line-height:44px' }));
+          const b = h('button', { type: 'button', class: 'pt-patcell' + (on ? ' on' : ''), role: 'option', title: name, 'aria-selected': String(!!on), autofocus: !!on });
+          if (id === 'none') b.append(h('span', { textContent: '✕', style: 'font-size:28px;line-height:42px' }));
           else b.append(thumb(isCustom ? { id: 'custom', tile: own().find(o => o.name === id.slice(7)), fg: [0, 0, 0, 255], bg: [255, 255, 255, 255] } : { id, fg: p?.fg || colours.fg, bg: p?.bg || colours.bg }));
-          b.append(h('span', { textContent: name.length > 11 ? name.slice(0, 10) + '…' : name }));
+          b.append(h('span', { class: 'pt-patname', textContent: name })); // the whole name, on two lines when needed
           b.addEventListener('click', () => { if (id === 'none') { p = null; apply(null); draw(); } else pick(key, isCustom ? id.slice(7) : undefined); });
           return b;
         }));
@@ -62,15 +63,16 @@ export default {
       } });
       const del = ui.button({ label: 'Remove my pattern', run: () => { if (p?.id !== 'custom') { note.textContent = 'Pick one of your own patterns to remove it.'; return; } paint.settings.set('patterns', own().filter(o => o.name !== p.name)); customTiles.delete(p.name); p = null; apply(null); draw(); } });
       draw();
-      paint.dialog('Pattern fill for shapes', { body: h('div', { class: 'pt-char' }, grid, scale, ox, oy,
-        h('label', { class: 'pt-opt pt-field' }, h('span', { class: 'pt-label', textContent: 'Colour 1' }), c1), h('label', { class: 'pt-opt pt-field' }, h('span', { class: 'pt-label', textContent: 'Colour 2' }), c2),
-        h('div', { style: 'display:flex;gap:8px;flex-wrap:wrap' }, define, del), note), buttons: [['Close', 'ok', { primary: true }]], modal: false, cls: 'pt-side' });
+      // both colours on one row above the patterns (drawn in them), so they are on screen without scrolling, also on a phone
+      const colourRow = h('div', { class: 'pt-patcolours' }, h('label', { class: 'pt-field' }, h('span', { class: 'pt-label', textContent: 'Colour 1' }), c1), h('label', { class: 'pt-field' }, h('span', { class: 'pt-label', textContent: 'Colour 2' }), c2));
+      paint.dialog('Pattern fill for shapes', { body: h('div', { class: 'pt-patwin' }, colourRow, grid, scale, ox, oy,
+        h('div', { class: 'pt-patbtns' }, define, del), note), buttons: [['Close', 'ok', { primary: true }]], modal: false, cls: 'pt-side' });
     }
     const editLayer = () => {
       const l = paint.layer;
       if (!l?.shape) { paint.toast('Pick a shape layer first. Shapes put down with "As a new layer" are shape layers.'); return; }
       const id = l.shape.id, tid = id === 'line' ? 'line' : id === 'curve' ? 'curve' : 'shape';
-      paint.setTool(tid); const t = app()._tool; if (!t?.reedit?.(l)) paint.toast('This shape could not be opened.');
+      paint.setTool(tid); if (!paint.activeTool?.reedit?.(l)) paint.toast('This shape could not be opened.');
     };
     paint.addToolOptions(['shape'], u => [
       u.button({ label: 'Pattern…', title: 'Fill the shape with a pattern', run: openPattern }),
@@ -79,26 +81,20 @@ export default {
     paint.addCommand({ id: 'shapes.edit', name: 'Edit the shape layer', run: editLayer, enabled: p => !!p.layer?.shape });
     paint.addMenuItem({ menu: 'Layer', label: 'Edit shape', run: editLayer, enabled: p => !!p.layer?.shape });
 
-    // crisp shape layers: when zoomed in, the layer's raster is replaced on screen by the drawn shape
-    const fns = new WeakMap();
+    // crisp shape layers: when zoomed in, the layer's pixels are replaced on screen by the shape drawn at that zoom (not while the
+    // shape is open for editing, with layer styles or a fill below 100 %); files keep using the pixels
+    const crisp = (t, { layer: l, zoom, editing, styled }) => {
+      const s = l.shape; if (!s || zoom <= 1.01 || editing || styled || (l.fill ?? 1) !== 1) return;
+      t.clearRect(l.x, l.y, l.width, l.height);
+      t.save(); t.beginPath(); t.rect(l.x, l.y, l.width, l.height); t.clip(); drawShapeOn(t, s); t.restore();
+    };
+    const drawn = new WeakMap(); // layer -> remove function
     function sync() {
-      const a = app(), v = a.view; if (!v?.extras) return;
-      for (const l of a.doc.layers) {
-        if (!l.shape) continue;
-        let f = fns.get(l);
-        if (!f) {
-          f = (t, view) => {
-            const s = l.shape; if (!s || !l.visible || view.zoom <= 1.01 || view.hideLayer === l || a.doc.layers.indexOf(l) < 0) return;
-            if ((l.fill ?? 1) !== 1 || a.styled?.(l)) return;
-            t.clearRect(l.x, l.y, l.width, l.height); // the raster inside the layer is replaced by the shape drawn at this zoom
-            t.save(); t.beginPath(); t.rect(l.x, l.y, l.width, l.height); t.clip(); drawShapeOn(t, s); t.restore();
-          };
-          fns.set(l, f);
-        }
-        const list = v.extras.get(l) || [];
-        if (!list.includes(f)) v.extras.set(l, [...list, f]);
+      for (const l of paint.layers) {
+        if (l.shape && !drawn.has(l)) drawn.set(l, paint.drawOnLayer(l, crisp));
+        else if (!l.shape && drawn.has(l)) { drawn.get(l)(); drawn.delete(l); } // rasterized
       }
     }
-    for (const ev of ['history', 'doc', 'view', 'tool']) paint.on(ev, () => { try { sync(); } catch { /* only a sharper picture */ } });
+    for (const ev of ['history', 'doc']) paint.on(ev, () => { try { sync(); } catch { /* only a sharper picture */ } });
   },
 };

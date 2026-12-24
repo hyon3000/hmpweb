@@ -10,8 +10,4 @@
 #dlg-paint .pt-chargroup h4{margin:0;font-size:12px;text-transform:uppercase;letter-spacing:.04em;color:#556}
 #dlg-paint .pt-chargroup .pt-field{justify-content:space-between}
 #dlg-paint .pt-chargroup input[type=text]{width:100%;box-sizing:border-box}
-#dlg-paint .pt-patgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(54px,1fr));gap:6px;max-height:min(34vh,240px);overflow:auto;padding:2px}
-#dlg-paint .pt-patcell{border:2px solid transparent;border-radius:4px;background:#fff;padding:2px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:10px}
-#dlg-paint .pt-patcell.on{border-color:#1a73e8}
-#dlg-paint .pt-patcell canvas{width:44px;height:44px;image-rendering:pixelated;border:1px solid #ccd}
 #dlg-paint .pt-char{max-height:min(62vh,520px);overflow:auto;padding-right:4px}
