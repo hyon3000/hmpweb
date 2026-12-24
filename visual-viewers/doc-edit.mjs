@@ -5,7 +5,7 @@
 //  - Word, PowerPoint, OpenDocument, HWPX: paragraphs are read from the XML parts that hold text (limit below); Save As
 //    rewrites only the changed parts and copies every other part of the package unchanged.
 import { FORMATS, scan, applyEdits, firstDiff } from './doc-edit-xml.mjs?v=b8506a69';
-import { readDirectory, readEntry, writePatched } from './doc-edit-zip.mjs?v=1b63028d';
+import { readDirectory, readEntry, entryChunks, writePatched } from './doc-edit-zip.mjs?v=1b63028d';
 import { sniffEncoding, encodeSource } from './code/encoding.mjs?v=43770277';
 import { exportText, scanUnrepresentable } from './notepad/text-export.mjs?v=851aea74';
 import { clampLine, lineOffset } from './notepad/notepad-core.mjs?v=9c7c5756';
@@ -167,7 +167,7 @@ async function zipEditor(ctx) {
       });
       if (ex.header && ex.header !== extra.header) rep.set('Contents/header.xml', enc.encode(ex.header));
       const pics = picturesOf(store), edits = editsOf(store);  // pictures go into the same parts, after this save's text edits (doc-picture-xml.mjs)
-      if (pics.length || hasEdits(edits)) await (await import('./doc-picture.mjs?v=6670fd3a')).zipAddPictures(kind, rep, name => readEntry(pkg.dir, name, LIMITS.part), pics, { parts: pkg.parts.map(p => p.name), names: pkg.dir.entries.map(e => e.name), edits });
+      if (pics.length || hasEdits(edits)) await (await import('./doc-picture.mjs?v=6670fd3a')).zipAddPictures(kind, rep, name => readEntry(pkg.dir, name, LIMITS.part), pics, { parts: pkg.parts.map(p => p.name), names: pkg.dir.entries.map(e => e.name), edits, chunks: name => entryChunks(pkg.dir, name) });
       await writePatched(pkg.dir, rep, onChunk, signal);
       onProgress?.(100);
     },
@@ -455,7 +455,7 @@ async function pictureOnlyEditor(ctx) {
         try { const r = await P.dviAsPdf(src, pics); await onChunk(r.blob); if (r.note) ctx.toast?.(r.note); } finally { src.close?.(); }
       } else {
         let dir; try { dir = await readDirectory(file); } catch { throw friendly('This file could not be prepared for saving. You can still read it.'); }
-        const rep = new Map(); await P.zipAddPictures(kind, rep, name => readEntry(dir, name, LIMITS.part), pics, { names: dir.entries.map(e => e.name), edits });
+        const rep = new Map(); await P.zipAddPictures(kind, rep, name => readEntry(dir, name, LIMITS.part), pics, { names: dir.entries.map(e => e.name), edits, chunks: name => entryChunks(dir, name) });
         await writePatched(dir, rep, onChunk, signal);
       }
       onProgress?.(100);

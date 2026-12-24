@@ -33,7 +33,7 @@ export async function scan({ container, pages }) {
       const why = vml ? WHY_VML : inline ? WHY_INLINE : {};
       out.push({
         id, page: pg.index, part: 'word/document.xml', x: (r.left - pg.rect.left) / k, y: (r.top - pg.rect.top) / k, width: r.width / k, height: r.height / k,
-        crop: { l: c[0] || 0, t: c[1] || 0, r: c[2] || 0, b: c[3] || 0 }, z, kind: inline || vml ? 'inline' : 'float',
+        crop: { l: c[0] || 0, t: c[1] || 0, r: c[2] || 0, b: c[3] || 0 }, z, kind: inline || vml ? 'inline' : 'float', overText: !inline && !vml && !el.dataset.pbehind,   // drawn in front of the text under it (docs/picture-editing.md section 6, item 18)
         can: { move: !vml, resize: !vml, crop: !vml, z: !inline && !vml, delete: true, copy: true }, why, el,
         image: () => imageOf(el, id),
       });

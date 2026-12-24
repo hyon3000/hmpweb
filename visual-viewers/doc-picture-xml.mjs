@@ -158,11 +158,19 @@ export function odfGraphicStyleXml(name, mode, clip = '') {
 export { hwpPicXml, align as alignParagraphs };
 
 // ---- save context -------------------------------------------------------------------------------------------------------
+async function collect(it) { const parts = []; let n = 0; for await (const c of it) { parts.push(c); n += c.length; } const b = new Uint8Array(n); let o = 0; for (const c of parts) { b.set(c, o); o += c.length; } return b; }
 function makeCtx(kind, getPart, opts) {
   const out = new Map(), wide = new Map(), cache = new Map(), media = new Map(), names = opts.names ? new Set(opts.names) : null;
   const ctx = {
     kind, opts, out, added: [],
-    async bytes(name) { if (out.has(name)) return out.get(name); const b = await getPart(name); return b || null; },   // a part removed by a picture edit is null in `out`
+    async bytes(name) { if (out.has(name)) { const v = out.get(name); return typeof v === 'function' ? await collect(v()) : v; } const b = await getPart(name); return b || null; },
+    // Streaming for huge parts (docs/picture-editing.md section 6, item 19): the bytes of a part in pieces, and a replacement that is produced in pieces.
+    async *partChunks(name) {
+      if (out.has(name)) { const v = out.get(name); if (v === null) return; if (typeof v === 'function') yield* v(); else yield v; return; }
+      const it = opts.chunks?.(name); if (it) { yield* it; return; }
+      const b = await getPart(name); if (b) yield b;
+    },
+    setPartStream(name, fn) { cache.delete(name); wide.delete(name); out.set(name, fn); },   // a part removed by a picture edit is null in `out`
     async text(name) {   // current text of a part (after text edits and after our own changes), null when missing
       if (cache.has(name)) return cache.get(name);
       const b = await ctx.bytes(name); if (!b) return null;
@@ -563,6 +571,7 @@ export async function addPictures(kind, getPart, pictures, opts = {}) {
         kind, getPart: name => ctx.bytes(name), original: typeof opts.original === 'function' ? name => opts.original(name) : undefined, edits, added: ctx.added, parts: opts.parts, names: [...new Set([...(opts.names || []), ...[...ctx.out].filter(([, v]) => v).map(([k]) => k)])],
         setPart: (name, v) => { if (v === null) { ctx.out.set(name, null); return; } if (typeof v === 'string') ctx.put(name, v); else { ctx.out.set(name, v); } },
         removePart: name => { ctx.out.set(name, null); },
+        partChunks: name => ctx.partChunks(name), setPartStream: (name, fn) => ctx.setPartStream(name, fn),
       });
     } catch (e) {
       if (e instanceof PictureError || e?.friendly || e?.hmpFriendly || e?.code) throw e;
@@ -571,3 +580,4 @@ export async function addPictures(kind, getPart, pictures, opts = {}) {
   }
   return ctx.out;
 }
+export { makeCtx as _makeCtx };   // for the node tests
