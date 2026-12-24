@@ -75,5 +75,18 @@ ok(neu && neu.w === 50 && neu.h === 40 && neu.z <= Math.min(...e2.pics.map((p) =
 const lastPara = [...e2.xml.matchAll(/<hp:p\b[\s\S]*?<\/hp:p>/g)].map((x) => x[0]).find((p) => p.includes('Last'));
 ok(lastPara && lastPara.includes('vertOffset="2200"') , 'edit2: A re-anchored to the paragraph "Last"');
 ok(await (async () => { try { await hwp.save(m, { edits: { pictures: [{ id: 'Contents/section0.xml#9', width: 1, height: 1, crop: {}, ref: {} }] } }); return false; } catch (e) { return /could not be found/.test(e.message); } })(), 'unknown picture: friendly error');
+// text edit + picture edit in one save: a paragraph typed in before the paragraph the picture is dropped on must not shift the drop
+{
+  const blocks = m.sections[0].blocks, iLast = blocks.findIndex((q) => q.runs.some((r) => r.text === 'Last' || r.t === 'text' && r.s === 'Last') || JSON.stringify(q.runs).includes('Last'));
+  const lastId = blocks[iLast].id, fresh = JSON.parse(JSON.stringify(blocks[iLast])); fresh.id = '0:new'; JSON.stringify(fresh.runs); 
+  for (const r of fresh.runs) for (const k of ['text', 's']) if (typeof r[k] === 'string') r[k] = 'Typed in before';
+  blocks.splice(iLast, 0, fresh);
+  const t = await saved({ edits: { pictures: [{ id: R(2), width: 72, height: 72, crop: { l: 0, t: 0, r: 0, b: 0 }, ref: {}, at: { kind: 'flow', para: lastId, page: 0, x: 11, y: 22 } }] } });
+  const paras = [...t.xml.matchAll(/<hp:p\b[\s\S]*?<\/hp:p>/g)].map((x) => x[0]);
+  const withPic = paras.filter((q) => q.includes('vertOffset="2200"'));
+  ok(paras.some((q) => q.includes('Typed in before')), 'text+picture: the typed paragraph is saved');
+  ok(withPic.length === 1 && withPic[0].includes('Last') && !withPic[0].includes('Typed in before'), 'text+picture: C landed on "Last", not on the paragraph typed in before it');
+  blocks.splice(iLast, 1);
+}
 console.log(`\n${pass} passed, ${fails} failed`);
 process.exit(fails ? 1 : 0);

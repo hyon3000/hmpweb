@@ -135,7 +135,20 @@ export function placeFloat(el, x, y, z) {
 const asText = b => (b == null ? null : typeof b === 'string' ? b : dec8.decode(b));
 const sectionNames = names => [...names].filter(n => SECTION.test(n)).map(n => [n, +/(\d+)\.xml$/i.exec(n)?.[1] || 0]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
 
-export async function applyEdits({ kind = 'hwpx', getPart, setPart, removePart, names, parts, edits, added = [] }) {
+// original(name) (optional): the part's bytes before this save's text edits. at.para numbers the paragraphs as the editor showed them, so with it a paragraph typed in
+// before the drop target does not shift the drop. The core's own paragraph matcher (doc-picture-xml.mjs `alignParagraphs`) is used when it exports one;
+// otherwise paragraphs are matched by their text, in order.
+async function alignParas(O, E) {
+  if (O.length === E.length && O.every((o, k) => o.i === E[k].i)) return new Map(O.map((o, k) => [o.i, E[k]]));
+  try { const core = await import('../doc-picture-xml.mjs?v=0'); if (typeof core.alignParagraphs === 'function') return core.alignParagraphs(O, E); } catch { /* core not there: match by text */ }
+  const m = new Map(); let j = 0, prev = null;
+  for (const o of O) {
+    let f = -1; for (let k = j; k < E.length && k < j + 40; k++) if (E[k].text === o.text) { f = k; break; }
+    if (f >= 0) { m.set(o.i, E[f]); j = f + 1; prev = E[f]; } else if (prev) m.set(o.i, prev);
+  }
+  return m;
+}
+export async function applyEdits({ kind = 'hwpx', getPart, setPart, removePart, names, parts, edits, added = [], original }) {
   const pics = edits?.pictures || [], ops = edits?.zorder || [];
   if (!pics.length && !ops.length) return;
   const all = names ? [...names] : [];
@@ -234,7 +247,10 @@ export async function applyEdits({ kind = 'hwpx', getPart, setPart, removePart, 
     const m = /^(?:(\d+):)?(\d+)$/.exec(id); if (!m) return null;
     const name = secs[+(m[1] ?? 0)]; if (!name) return null;
     const xml = await text(name); if (xml == null) return null;
-    const E = scan(xml, FORMATS.hwpx); let para = E.find(p => p.i === +m[2]); if (!para) return null;
+    const E = scan(xml, FORMATS.hwpx); let para = null;
+    const ob = original ? await original(name) : null;
+    if (ob) { const O = scan(asText(ob), FORMATS.hwpx), map = await alignParas(O, E); para = map.get(+m[2]) || null; } else para = E.find(p => p.i === +m[2]);
+    if (!para) return null;
     const inTable = q => { const pre = xml.slice(0, q.a); return (pre.match(/<hp:tbl\b/g) || []).length > (pre.match(/<\/hp:tbl>/g) || []).length; };
     if (inTable(para)) { const k = E.indexOf(para), near2 = E.map((q, i) => [q, Math.abs(i - k)]).filter(([q]) => !inTable(q)).sort((p, q) => p[1] - q[1])[0]; if (near2) para = near2[0]; }
     return { name, para };

@@ -64,6 +64,20 @@ ok(base.xml === dec((await readParts(await makeHwpx())).get(S)), 'no edits: the 
   ok(inLast && !inSecond && r.pics.length === 3, 're-anchor: the picture now lives in the last paragraph, once');
   ok(r.pics.find(p => p.vertOffset === 6000 && p.horzOffset === 5000), 're-anchor: offsets 5000 / 6000');
 }
+// text edit + picture edit in one save: a paragraph typed in before the drop target (the editor numbers the target "0:4" as it was opened)
+{
+  const parts = await readParts(await makeHwpx()), orig = dec(parts.get(S));
+  const paras = [...orig.matchAll(/<hp:p\b[\s\S]*?<\/hp:p>/g)].map(m => m[0]), last = paras.at(-1), lastText = />([^<>]+)<\/hp:t>/.exec(last)?.[1];
+  const typed = '<hp:p id="0" paraPrIDRef="0" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="0"><hp:t>Typed in before</hp:t></hp:run></hp:p>';
+  const edited = orig.slice(0, orig.lastIndexOf(last)) + typed + orig.slice(orig.lastIndexOf(last));
+  const out = new Map(parts); out.set(S, new TextEncoder().encode(edited));
+  const e = { pictures: [{ id: id(1), ref: ref(0, 0, 90, 120), width: 90, height: 120, crop: { l: 0.25, t: 0, r: 0, b: 0 }, at: { kind: 'flow', para: '0:4', after: false, page: 1, x: 50, y: 60 } }], zorder: [] };
+  await applyEdits({ kind: 'hwpx', getPart: async n => out.get(n) ?? null, setPart: (n, v) => out.set(n, typeof v === 'string' ? new TextEncoder().encode(v) : v), removePart: n => out.delete(n), names: [...out.keys()], edits: e, added: [], original: async n => parts.get(n) ?? null });
+  const xml = dec(out.get(S)), ps = [...xml.matchAll(/<hp:p\b[\s\S]*?<\/hp:p>/g)].map(m => m[0]);
+  const host = ps.filter(q => q.includes('vertOffset="6000"'));
+  ok(lastText && ps.some(q => q.includes('Typed in before')), 'text+picture: the typed paragraph is in the part');
+  ok(host.length === 1 && host[0].includes(lastText) && !host[0].includes('Typed in before'), 'text+picture: B landed in the paragraph "' + lastText + '", not in the one typed in before it');
+}
 // z-order
 {
   const z = (r) => r.pics.map(p => p.z);
