@@ -10,7 +10,7 @@ import {applyPictureEdits, applyZOrder, paraIndex} from './hwp-pic-edit.mjs?v=0'
 
 export const outputExt = 'hwpx';
 export const outputMime = HWPX_MIME;
-export const limits = {maxBytes: LIMITS.maxFile, maxParagraphs: LIMITS.maxParas, maxStreamBytes: LIMITS.maxStream};
+export const limits = {maxParagraphs: LIMITS.maxParas, maxStreamBytes: LIMITS.maxStream};
 export const note = 'This HWP will be saved as a new .hwpx file. Your original stays untouched.';
 // The same line plus one quiet sentence about what may look different (counted while the file was read).
 export function describeChange(m) {

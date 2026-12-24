@@ -38,6 +38,6 @@ ok(/lang="LATIN" fontCnt="2"/.test(hx) && /lang="HANGUL" fontCnt="2"/.test(hx) &
 // size limit: refused politely above the limit
 let e2 = null; try { await hwp.load(new Blob([new Uint8Array(8)])); } catch (e) { e2 = e; }
 ok(e2 && e2.code === 'format' && e2.message.length < 120, 'not an HWP: friendly');
-console.log('limit', hwp.limits.maxBytes / 1048576, 'MB');
+console.log('limits', JSON.stringify(hwp.limits));
 console.log(fail ? 'FAILED ' + fail : 'ALL PASSED');
 process.exit(fail ? 1 : 0);
