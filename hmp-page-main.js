@@ -1211,11 +1211,13 @@ function hmpDocEditAttach(session, file) {
     if (!document.getElementById('hmp-editbar-css')) {
         const st = document.createElement('style'); st.id = 'hmp-editbar-css';
         st.textContent = '#hmp-visual-stage.hmp-has-editbar{display:flex;flex-direction:column}#hmp-visual-stage.hmp-has-editbar>div:not(.hmp-editbar){flex:1 1 0;min-height:0;height:auto}#hmp-visual-stage.hmp-has-editbar>.hmp-editbar{flex:none;height:auto}.hmp-editbar{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding:5px 8px;background:#e9edf3;color:#111;font:14px system-ui,sans-serif;border-bottom:1px solid #b9c2d0}.hmp-editbar button{font:inherit;padding:4px 10px;min-height:32px;color:#111}.hmp-editbar button:disabled{color:#7b8496}.hmp-editbar [hidden]{display:none}.hmp-editbar button[aria-pressed=true]{background:#1a6fd6;color:#fff}';
+        st.textContent += '@media (max-width:600px){.hmp-chip{flex-wrap:nowrap;gap:4px;max-width:calc(100% - 24px)}.hmp-editbar.hmp-chip button{font-size:0;min-width:40px;padding:2px 4px}.hmp-editbar.hmp-chip button::before{content:attr(data-ico);font-size:20px;line-height:1}.hmp-editbar.hmp-chip .hde-reason{flex:0 1 auto;font-size:12px}.hmp-editbar.hmp-chip .hde-reason:empty{display:none}.hmp-chip>span:first-child{font-size:13px;white-space:nowrap}.hmp-pic-status{display:none!important}}';
         document.head.append(st);
     }
     const host = $('hmp-visual-stage'), bar = document.createElement('div');
-    bar.className = 'hmp-editbar';
-    const mk = (t, title) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; if (title) b.title = title; return b; };
+    bar.className = 'hmp-editbar hmp-chip';
+    const ICO = { 'Insert picture…': '🖼', Undo: '↶', Redo: '↷', 'Revert all': '✕' };   // phone width: the label becomes an icon (see the .hmp-chip css), the label stays as title and aria-label
+    const mk = (t, title) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.title = title || t; b.setAttribute('aria-label', t.replace('…', '')); if (ICO[t]) b.dataset.ico = ICO[t]; return b; };
     const count = document.createElement('span'), undo = mk('Undo'), redo = mk('Redo'), revert = mk('Revert all'), reason = document.createElement('span');
     const picOk = !!info.pics && !info.pics.unsupported, insertPic = mk('Insert picture…', 'Add a picture from your computer. You can also drag a picture file onto the page, or paste one.');
     insertPic.hidden = !picOk; insertPic.dataset.hmpInsertPicture = '1';

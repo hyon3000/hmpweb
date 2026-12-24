@@ -279,7 +279,19 @@ try:
     FB = "const b=document.querySelector('.hmp-fmtbar');if(!b||b.hidden)return null;const r=b.getBoundingClientRect();return {h:r.height,top:b.style.top,bottom:b.style.bottom,w:r.width}"
     fb = js(FB); check('phone: format bar shows and is one or two rows, never the whole page', bool(fb) and fb['h'] < 130 and fb['bottom'] in ('', 'auto'), str(fb))
     press('Z'); time.sleep(.5); check('phone: typing still works', js("return document.querySelector('#hmp-visual-stage .hmp-dxp').textContent.includes('Z')"))
-    shot('09a-phone-text-clicked-390')
+    COVER = """const out=[];for(const root of document.querySelectorAll('.hmp-fmtbar,.hmp-chip')){if(root.hidden||getComputedStyle(root).display==='none')continue;
+      for(const c of root.querySelectorAll('button,select,input')){if(c.hidden||c.closest('[hidden]'))continue;const r=c.getBoundingClientRect();if(!r.width||!r.height)continue;
+        const x=r.left+r.width/2,y=r.top+r.height/2,e=document.elementFromPoint(x,y);if(x<0||y<0||x>innerWidth||y>innerHeight||!(e===c||c.contains(e)))out.push((c.getAttribute('aria-label')||c.title||c.className||c.tagName)+'@'+Math.round(x)+','+Math.round(y)+' -> '+(e&&(e.className||e.tagName)))}}return out"""
+    def covered(name):
+        bad = js(COVER); check('phone: every format-bar control and chip button is fully visible (' + name + ')', not bad, str(bad)); n = js("return document.querySelectorAll('.hmp-fmtbar button,.hmp-chip button').length"); check('phone: controls were found (' + name + ')', n >= 8, str(n))
+    covered('text near the top'); shot('09a-phone-text-clicked-390')
+    ch = js("const c=document.querySelector('.hmp-chip');const r=c.getBoundingClientRect();return {h:r.height,w:r.width}")
+    check('phone: the edit chip is compact (one row of icon buttons)', ch and ch['h'] < 60 and ch['w'] < 390, str(ch))
+    js("hmpVisualSessionNow().docEdit.undo()"); time.sleep(.3)
+    js("document.querySelector('#hmp-visual-stage .hmp-dxp p:last-of-type').scrollIntoView({block:'end'})"); time.sleep(.6)
+    tb = js("const ps=[...document.querySelectorAll('#hmp-visual-stage .hmp-dxp p')];const p=ps[ps.length-1];const r=p.getBoundingClientRect();return {x:r.left+20,y:r.top+r.height/2}")
+    click(tb['x'], tb['y']); time.sleep(.5); press('Y'); time.sleep(.8)
+    covered('text near the bottom'); shot('09b-phone-text-bottom-390')
     js("hmpVisualSessionNow().docEdit.undo()"); time.sleep(.3)
     js("document.querySelector('#hmp-visual-stage .hmp-dxp [data-pic=\"2\"]').scrollIntoView({block:'center'})"); time.sleep(.8)
     A = doc_pic(2); click(A['l'] + 10, A['t'] + 10)
@@ -293,6 +305,15 @@ try:
     barclick('front'); time.sleep(.6); check('phone: toolbar button changes the order', bool(edits().get('zorder')))
     L = layer(sel()); bar2 = bar(); check('phone: toolbar stays clear of the handles', bool(bar2 and L) and (bar2['t'] + bar2['h'] <= L['t'] - 3 or bar2['t'] >= L['t'] + L['h'] + 3), str((bar2, L)))
     shot('11-phone-after-order-390')
+    js("document.querySelector('#hmp-visual-stage .hmp-dxp [data-pic=\"3\"]').scrollIntoView({block:'end'})"); time.sleep(.8)
+    B3 = doc_pic(3); click(B3['l'] + 20, B3['t'] + B3['h'] / 2); wait(lambda: sel() == 'img:3', 10); time.sleep(.6)
+    pb = bar(); L = layer('img:3'); ih = js("return innerHeight")
+    check('phone: picture near the bottom: toolbar is on screen and clear of the picture', bool(pb and L) and pb['t'] >= 0 and pb['t'] + pb['h'] <= ih and (pb['t'] + pb['h'] <= L['t'] + 2 or pb['t'] >= L['t'] + L['h'] - 2), str((pb, L, ih)))
+    ovl = js("const b=document.querySelector('.hmp-pic-bar'),c=document.querySelector('.hmp-chip');if(!b||!c||getComputedStyle(c).display==='none')return false;const x=b.getBoundingClientRect(),y=c.getBoundingClientRect();return !(x.right<y.left||x.left>y.right||x.bottom<y.top||x.top>y.bottom)")
+    check('phone: picture toolbar does not overlap the edit chip', not ovl)
+    check('phone: picture toolbar buttons are all reachable', not js("const b=document.querySelector('.hmp-pic-bar');return [...b.querySelectorAll('button')].filter(x=>!x.hidden).filter(c=>{const r=c.getBoundingClientRect(),e=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return !(e===c||c.contains(e))}).map(c=>c.dataset.cmd)"))
+    shot('11b-phone-picture-bottom-390')
+
 finally:
     quit_()
     if not fails: shutil.rmtree(tmp, ignore_errors=True)
