@@ -19,6 +19,7 @@ export function canEdit() { return { ok: true }; }   // pictures are read from t
  * Shape ids are kept: the picture shape of s<slide>.sh<n> has p:cNvPr id n + 2, in the slide's only slide part (slide1.xml).
  */
 export async function slidePptx(model, si) {
+  if (model.ensureSlide) await model.ensureSlide(si);   // a lazily loaded deck parses this slide now
   const slide = model.slides[si], local = [], map = new Map();
   const shapes = [];
   for (const sh of slide.shapes) {

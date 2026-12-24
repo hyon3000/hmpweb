@@ -25,6 +25,7 @@ def pic(i, rid, x, y, cx, cy, rot=0, crop=''):
     return f'<p:pic><p:nvPicPr><p:cNvPr id="{i}" name="P{i}"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="{rid}"/>{crop}<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm{f" rot={chr(34)}{rot}{chr(34)}" if rot else ""}><a:off x="{x}" y="{y}"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>'
 grp = f'<p:grpSp><p:nvGrpSpPr><p:cNvPr id="10" name="G"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="5000000" y="3500000"/><a:ext cx="2000000" cy="2000000"/><a:chOff x="0" y="0"/><a:chExt cx="1000000" cy="1000000"/></a:xfrm></p:grpSpPr>{pic(11, "rId4", 100000, 100000, 500000, 500000)}</p:grpSp>'
 body = pic(4, 'rId2', 500000, 500000, 3000000, 2000000) + pic(5, 'rId3', 1500000, 1000000, 3000000, 2000000) + grp + pic(8, 'rId5', 500000, 4500000, 2000000, 1000000, crop='<a:srcRect l="25000" r="25000"/>') + pic(9, 'rId2', 6500000, 600000, 1500000, 1000000, rot=5400000)
+body += '<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="500000" y="100000"/><a:ext cx="4000000" cy="400000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en-US" sz="2400"/><a:t>Slide</a:t></a:r></a:p></p:txBody></p:sp>'   # drawn last: the picture numbers stay 0..4
 RT = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 rels = lambda l: XH + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + ''.join(f'<Relationship Id="{i}" Type="{RT}/{t}" Target="{g}"/>' for i, t, g in l) + '</Relationships>'
 colors = {'red': (255, 0, 0), 'green': (0, 200, 0), 'blue': (0, 0, 255), 'yellow': (255, 255, 0)}
@@ -129,6 +130,40 @@ try:
             d.find_element(By.ID, 'midi').send_keys(str(lo / 'plain0.ppt'))
             ok = wait(lambda: js("return /Only text here/.test(document.querySelector('#hmp-visual-stage')?.textContent||'')"))
             check('ppt without pictures: text view as before (no slide canvas)', ok and not js("return !!document.querySelector('#hmp-visual-stage [data-hmp-pptx-pages]')"))
+
+    # ---- type into the slide view of the .ppt, Save As, reopen: the text is there and the pictures are kept ----
+    if ppt.exists():
+        from selenium.webdriver.common.keys import Keys
+        d.get(url); time.sleep(3)
+        d.find_element(By.ID, 'midi').send_keys(str(ppt))
+        wait(lambda: js("return !!document.querySelector('#hmp-visual-stage [data-hmp-page] canvas')")); time.sleep(2)
+        FIND = "const e=[...document.querySelectorAll('#hmp-visual-stage span')].find(s=>s.textContent.trim()==='Slide');if(!e)return null;const b=e.getBoundingClientRect();return [b.left+b.width/2,b.top+b.height/2]"
+        wait(lambda: js(FIND), 20); t = js(FIND)
+        check('ppt slide view: the title text is there to click', bool(t))
+        if t:
+            js("const x=arguments[0],y=arguments[1],el=document.elementFromPoint(x,y);for(const k of ['mousedown','mouseup','click'])el.dispatchEvent(new MouseEvent(k,{bubbles:true,clientX:x,clientY:y}))", t[0], t[1]); time.sleep(2)
+            ok = wait(lambda: js("return !!document.querySelector('.hmp-rb')"), 10); check('ppt slide view: click opens the text box for editing', ok)
+            if ok:
+                box = d.find_element(By.CSS_SELECTOR, '.hmp-rb'); box.send_keys(Keys.END); box.send_keys(' TYPEDHERE'); time.sleep(1)
+                res = d.execute_async_script("""const cb=arguments[arguments.length-1];const de=hmpVisualSessionNow().docEdit;const parts=[];
+                  de.exportTo({format:'same',onChunk:async c=>{parts.push(typeof c==='string'?new TextEncoder().encode(c):new Uint8Array(await (c instanceof Blob?c.arrayBuffer():c)))},signal:undefined,onProgress(){}}).then(()=>{let n=0;for(const p of parts)n+=p.length;const o=new Uint8Array(n);let k=0;for(const p of parts){o.set(p,k);k+=p.length}let b='';for(let i=0;i<o.length;i+=8192)b+=String.fromCharCode.apply(null,o.subarray(i,i+8192));cb({ok:true,b64:btoa(b)})},e=>cb({ok:false,msg:String(e&&e.message||e)}))""")
+                check('ppt slide view: Save As writes a file', res.get('ok'), str(res.get('msg', '')))
+                if res.get('ok'):
+                    out = tmp / 'edited.pptx'; out.write_bytes(base64.b64decode(res['b64']))
+                    with zipfile.ZipFile(out) as z:
+                        s1 = z.read('ppt/slides/slide1.xml').decode(); pic_n = s1.count('<p:pic>'); media = [n for n in z.namelist() if n.startswith('ppt/media/')]
+                    check('saved PPTX: the typed text is in slide 1', 'TYPEDHERE' in s1)
+                    check('saved PPTX: the five pictures are kept', pic_n == 5 and len(media) >= 4, f'{pic_n} pictures, {len(media)} media files')
+                    d.get(url); time.sleep(3)
+                    d.find_element(By.ID, 'midi').send_keys(str(out))
+                    wait(lambda: js("return !!document.querySelector('#hmp-visual-stage [data-hmp-page] canvas')")); time.sleep(2)
+                    check('reopened in HMP: the typed text shows', wait(lambda: js("return /TYPEDHERE/.test(document.querySelector('#hmp-visual-stage')?.textContent||'')"), 10))
+                    r2 = d.execute_async_script(SCAN, base64.b64encode(out.read_bytes()).decode(), 'pptx')
+                    check('reopened in HMP: five pictures found', 'error' not in r2 and len(r2['out']) == 5, str(r2.get('error', ''))[:200])
+                    lo2 = tmp / 'lo2'; lo2.mkdir()
+                    subprocess.run(['taskset', '-c', '0-15', 'nice', '-n', '10', 'soffice', '--headless', f'-env:UserInstallation=file://{tmp}/lo-profile', '--convert-to', 'pdf', '--outdir', str(lo2), str(out)], capture_output=True, timeout=240)
+                    txt = subprocess.run(['pdftotext', str(lo2 / 'edited.pdf'), '-'], capture_output=True, text=True).stdout if (lo2 / 'edited.pdf').exists() else ''
+                    check('LibreOffice opens the saved PPTX and shows the typed text', 'TYPEDHERE' in txt)
 finally:
     try: d.quit()
     except Exception: pass
