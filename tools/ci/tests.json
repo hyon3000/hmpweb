@@ -586,6 +586,10 @@
    "kind": "selenium"
   },
   {
+   "file": "test-huge-step.py",
+   "kind": "selenium"
+  },
+  {
    "file": "test-sheet-pictures.mjs",
    "kind": "node"
   },

@@ -17,7 +17,7 @@ async function emitMesh(result,dir){
  const header=new Uint8Array(84);new DataView(header.buffer).setUint32(80,count,true);const coloured=result.meshes.some(m=>m.color||(m.brep_faces||[]).some(f=>f.color));if(coloured)header.set(new TextEncoder().encode('HMPSTLCOLOR1'));const chunks=[];let writer,handle,offset=0,part=new Uint8Array(FACETS*50),view=new DataView(part.buffer),used=0;
  const write=async b=>{if(writer)await writer.write(b);else chunks.push(b.slice())};
  try{if(dir){handle=await dir.getFileHandle('mesh.stl',{create:true});writer=await handle.createWritable();}await write(header);for(const m of result.meshes){const idx=m.index.array,pos=m.attributes.position.array,bf=m.brep_faces||[];let fi=0;for(let i=0;i<idx.length;i+=3){while(fi<bf.length-1&&i/3>bf[fi].last)fi++;const c=(bf[fi]&&bf[fi].color)||m.color;view.setUint16(used*50+48,coloured&&c?(0x8000|Math.round(c[0]*31)<<10|Math.round(c[1]*31)<<5|Math.round(c[2]*31)):0,true);for(let vertex=0;vertex<3;vertex++){const id=idx[i+vertex];if(!Number.isInteger(id)||id<0||id*3+2>=pos.length)throw Error('OCCT returned an invalid vertex index.');for(let axis=0;axis<3;axis++){const x=pos[id*3+axis];if(!Number.isFinite(x)||Math.abs(x)>3.4028234663852886e38)throw Error('The drawing contains invalid coordinates.');view.setFloat32(used*50+12+12*vertex+4*axis,x,true);}}used++;offset++;if(used===FACETS){await write(part);used=0;}if(offset%65536===0)self.postMessage({progress:`Writing tessellated geometry: ${offset.toLocaleString()} / ${count.toLocaleString()} facets`});}}
- if(used)await write(part.subarray(0,used*50));if(writer){await writer.close();writer=null;return {mesh:await handle.getFile(),count,faces,skipped,note,disk:true};}return {mesh:new Blob(chunks,{type:'model/stl'}),count,faces,skipped,note,disk:false};
+ if(used)await write(part.subarray(0,used*50));if(writer){await writer.close();writer=null;return {mesh:await handle.getFile(),count,faces,skipped,note,disk:true,parts:result.meshes.length};}return {mesh:new Blob(chunks,{type:'model/stl'}),count,faces,skipped,note,disk:false,parts:result.meshes.length};
  }catch(e){await writer?.abort().catch(()=>{});throw e;}
 }
 // The optional local HMP OCCT build exports a path reader and WORKERFS. It
@@ -43,7 +43,33 @@ function fillFaces(base,donor){
 function readBest(occt,method,bytes,params){let best=occt[method](bytes,params);
  for(const [lin,ang] of RETRY){if(!emptyFaces(best))break;let r;try{r=occt[method](bytes,{...params,linearDeflectionType:'bounding_box_ratio',linearDeflection:lin,angularDeflection:ang});}catch{continue;}best=best?.success?fillFaces(best,r):r;}
  return best;}
-async function importExchange(occt,file,extension,params,dir){
+// STEP over the budget (or forced by quality.splitStep, test only): index the file in slices, mesh it part by part with the stock kernel
+// and append every part to one disk-backed STL. Memory follows the size of one part, not of the file. See step-split.mjs.
+async function importStepSplit(occt,file,params,dir){
+ const S=await import('./step-split.mjs?v=0'),tell=progress=>self.postMessage({progress});
+ let indexAccess,access,handle,chunks=[],mem=0,first=occt;
+ try{
+  if(dir&&S.EntityIndex.wantsDisk(file.size)){try{indexAccess=await(await dir.getFileHandle('step-index.tmp',{create:true})).createSyncAccessHandle();indexAccess.truncate(0);}catch{indexAccess=null;}}
+  tell('Reading the structure of this large model…');
+  const indexed=await S.indexStep(file,{access:indexAccess,onProgress:f=>tell(`Reading the structure of this large model: ${Math.round(f*100)}%`)});
+  if(!indexed.lists.roots.length)throw Error('This STEP file has no solids or surfaces that can be shown.');
+  tell('Working out where every part is placed…');
+  const plan=await S.planInstances(file,indexed),styleMap=await S.buildStyleMap(file,indexed);
+  if(dir){handle=await dir.getFileHandle('mesh.stl',{create:true});access=await handle.createSyncAccessHandle();access.truncate(0);access.write(new Uint8Array(84),{at:0});}
+  let at=84;
+  const out=new S.StlOut(b=>{if(access){if(access.write(b,{at})!==b.length)throw Error('The disk is full, so this model cannot be opened.');at+=b.length;}else{mem+=b.length;if(mem>MAX_FALLBACK)throw Error('This model is too large to open here because this browser cannot give it temporary disk space. Try another browser.');chunks.push(b);}});
+  const r=await S.splitStepToStl({file,indexed,plan,styleMap,openKernel:()=>{const o=first;first=null;return o||openKernel();},params,meshStep:(o,b,p)=>readBest(o,'ReadStepFile',b,p),sink:(m,M)=>out.add(m,M),partBudget:legacyBudget(),
+   onProgress:p=>tell(`Showing part ${Math.min(p.done,p.total).toLocaleString()} of ${p.total.toLocaleString()}…`)});
+  out.flushPage();
+  if(out.count<1)throw Error('This drawing contains no tessellated surfaces to display.');
+  const header=new Uint8Array(84);new DataView(header.buffer).setUint32(80,out.count,true);if(out.coloured)header.set(new TextEncoder().encode('HMPSTLCOLOR1'));
+  let mesh;if(access){access.write(header,{at:0});access.flush();access.close();access=null;mesh=await handle.getFile();}else mesh=new Blob([header,...chunks],{type:'model/stl'});
+  const left=r.skipped,note=left?`${left.toLocaleString()} of ${r.parts.toLocaleString()} parts were too large or too complex to show and were left out.`:undefined;
+  return {mesh,count:out.count,faces:out.count,skipped:left,note,disk:!!handle,inputMode:'split',parts:r.parts,instances:r.instances,bbox:{min:out.min,max:out.max}};
+ }catch(e){try{access?.close();}catch{}try{await dir?.removeEntry('mesh.stl');}catch{}throw e;}
+ finally{try{indexAccess?.close();}catch{}try{await dir?.removeEntry('step-index.tmp');}catch{}}
+}
+async function importExchange(occt,file,extension,params,dir,force){
  const step=extension==='step'||extension==='stp';
  if(step&&typeof occt.HmpReadStepPath==='function'&&occt.FS&&(occt.WORKERFS||occt.FS.filesystems?.WORKERFS)&&dir){
   const fs=occt.FS,where='/hmp-step-input';let mounted=false,handle,access,count=0,at=84;
@@ -58,7 +84,8 @@ async function importExchange(occt,file,extension,params,dir){
   }catch(e){try{access?.close();}catch{}try{await dir.removeEntry('mesh.stl');}catch{}throw e;}
   finally{if(mounted)fs.unmount(where);try{fs.rmdir(where);}catch{}}
  }
- if(file.size>legacyBudget())throw Error(`Stock OCCT needs complete input and B-rep in memory. This ${file.size.toLocaleString()}-byte file exceeds the current legacy input budget (${legacyBudget().toLocaleString()} bytes). Install the local HMP path-reader WASM build with OPFS. No geometry was silently omitted.`);
+ if(step&&(file.size>legacyBudget()||force))return importStepSplit(occt,file,params,dir);
+ if(file.size>legacyBudget())throw Error('This model is too big to open in this browser. STEP files of any size can be opened; IGES and BREP files over '+Math.round(legacyBudget()/1048576)+' MB cannot yet.');
  let bytes=new Uint8Array(await file.arrayBuffer());let result;try{result=readBest(occt,methods[extension],bytes,params);}finally{bytes=null;}
  return {...await emitMesh(result,dir),inputMode:'legacy-buffer'};
 }
@@ -66,5 +93,5 @@ async function importExchange(occt,file,extension,params,dir){
 self.onmessage=async({data:{file,extension,dir,quality,parts}})=>{try{
  if(extension!=='fcstd'&&!Object.hasOwn(methods,extension))throw Error('Unknown CAD exchange format.');
  const params={...defaults};if(Number.isFinite(quality?.linearDeflection)&&quality.linearDeflection>0&&quality.linearDeflection<=.01)params.linearDeflection=quality.linearDeflection;if(Number.isFinite(quality?.angularDeflection)&&quality.angularDeflection>0&&quality.angularDeflection<=.5)params.angularDeflection=quality.angularDeflection;
- self.postMessage({progress:'Loading Open CASCADE B-rep importer…'});const occt=await openKernel();self.postMessage({progress:'Restoring B-rep topology and tessellating trimmed surfaces…'});const output=extension==='fcstd'?await (await import('./fcstd-mesh.mjs?v=1ff4d0db')).emitFcstd(occt,file,parts,params,dir,{inputBudget:legacyBudget(),progress:progress=>self.postMessage({progress})}):await importExchange(occt,file,extension,params,dir);self.postMessage(output);
+ self.postMessage({progress:'Loading Open CASCADE B-rep importer…'});const occt=await openKernel();self.postMessage({progress:'Restoring B-rep topology and tessellating trimmed surfaces…'});const output=extension==='fcstd'?await (await import('./fcstd-mesh.mjs?v=1ff4d0db')).emitFcstd(occt,file,parts,params,dir,{inputBudget:legacyBudget(),progress:progress=>self.postMessage({progress})}):await importExchange(occt,file,extension,params,dir,quality?.splitStep===true);self.postMessage(output);
  }catch(e){self.postMessage({error:e.message||String(e)});}};
