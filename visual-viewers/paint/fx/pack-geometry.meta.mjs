@@ -17,9 +17,9 @@ export const META = [
   F('fragment', 'Fragment', 'Pixelate', G, 2, true, [int('distance', 'Distance', 1, 200, 5)]),
   // ---- Stylize ----
   F('ascii-art', 'Text art (ASCII)', 'Stylize', G, 1, true, [int('size', 'Letter size', 4, 40, 10), choice('mode', 'Letters', ['colour', 'mono']), choice('background', 'Background', ['black', 'white', 'transparent'])]),
-  F('low-poly', 'Low poly', 'Stylize', G, 1, false, [int('size', 'Triangle size', 8, 200, 30), num('edge', 'Follow the detail %', 0, 100, 60), seed()]),
+  F('low-poly', 'Low poly', 'Stylize', G, 1, true, [int('size', 'Triangle size', 8, 200, 30), num('edge', 'Follow the detail %', 0, 100, 60), seed()]),
   F('trace-contour', 'Trace contour', 'Stylize', G, 2, true, [int('level', 'Level', 0, 255, 128), choice('edge', 'Edge', ['lower', 'upper'])]),
-  F('extrude', 'Extrude', 'Stylize', G, 3, false, [choice('type', 'Shape', ['blocks', 'pyramids']), int('size', 'Size', 4, 100, 20), int('depth', 'Depth', 0, 100, 40), choice('height', 'Height from', ['random', 'level-based']), seed()]),
+  F('extrude', 'Extrude', 'Stylize', G, 3, true, [choice('type', 'Shape', ['blocks', 'pyramids']), int('size', 'Size', 4, 100, 20), int('depth', 'Depth', 0, 100, 40), choice('height', 'Height from', ['random', 'level-based']), seed()]),
   // ---- Other ----
   F('offset', 'Offset', 'Other', G, 1, true, [int('x', 'Shift right (px)', -20000, 20000, 50), int('y', 'Shift down (px)', -20000, 20000, 30), choice('edges', 'Empty areas', ['wrap around', 'repeat edge', 'transparent'])]),
   F('maximum', 'Maximum (spread light)', 'Other', G, 2, true, [int('radius', 'Radius', 1, 40, 2), choice('shape', 'Shape', ['round', 'square'])]),
