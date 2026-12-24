@@ -4721,7 +4721,7 @@ $('media-compressor').addEventListener('input', () => clearPlaybackCurve('media-
 // Optional video-color loading must not prevent image/document opening.
 const colorDefaults = globalThis.HMPVideoColor?.defaults ?? Object.freeze({ brightness: 100, contrast: 100, saturation: 100, gamma: 1, hue: 0 });
 globalThis.HMPVideoColor ??= { defaults: colorDefaults, filter: () => '' };
-globalThis.HMPEditorFx = { createMediaEffects: require('./media-effects.js').createMediaEffects, eqBins: require('./media-eq.js').eqBins };
+globalThis.HMPEditorFx = Object.assign(globalThis.HMPEditorFx || {}, { createMediaEffects: require('./media-effects.js').createMediaEffects, eqBins: require('./media-eq.js').eqBins }); // shared with hmp-editor-fx.js, which adds the picture looks to the same object
 function applyVideoColor() { const v = {}; for (const k of Object.keys(colorDefaults)) {
     const id = 'video-' + k, points = playbackCurves.get(playbackCurveFile())?.[id];
     const duration = playbackDuration();
