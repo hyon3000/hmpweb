@@ -741,6 +741,16 @@
    "kind": "node"
   },
   {
+   "file": "test-pic-edit-sheet-real.mjs",
+   "kind": "node",
+   "skip": "node helper called by test-pic-edit-sheet-real.py with the LibreOffice-made fixtures it builds; not run on its own"
+  },
+  {
+   "file": "test-pic-edit-sheet-big.mjs",
+   "kind": "node",
+   "skip": "node helper called by test-pic-edit-sheet-big.py, which builds the very large sheets; not run on its own"
+  },
+  {
    "file": "test-pic-edit-sheet.py",
    "kind": "selenium"
   },
