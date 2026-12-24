@@ -683,6 +683,14 @@
    "kind": "selenium"
   },
   {
+   "file": "visual-viewers/paint/layers/layers.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-paint-layers-browser.py",
+   "kind": "selenium"
+  },
+  {
    "file": "test-paint-io-gimp.py",
    "kind": "selenium",
    "skip": "needs GIMP 2.10 (gimp-console, script-fu) and Pillow; run locally before releases"
