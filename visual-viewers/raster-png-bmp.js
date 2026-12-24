@@ -331,6 +331,7 @@ function rowAccess(rd,base,rowBytes,nRows,flip,b0,b1){
   if(!buf||fi<c0||fi>=c1){if(whole){c0=flip?Math.max(0,fi-per+1):fi;c1=Math.min(nRows,c0+per);buf=await rd.read(base+c0*rowBytes,(c1-c0)*rowBytes)}else{c0=fi;c1=fi+1;buf=await rd.read(base+fi*rowBytes+b0,span)}}
   return whole?buf.subarray((fi-c0)*rowBytes+b0,(fi-c0)*rowBytes+b1):buf}}
 // The averaged copies. push(Y,row) takes the source rows in order (top-down or bottom-up), finish() after the last.
+// They are optional: a failure (no room for a store, a write error) only drops them, views then pick pixels again.
 async function makeCopies(sess,signal){
  const RR=g.HMPRasterRegion?.boxReducer;if(!RR)return null;
  const W=sess.w,H=sess.h,flip=!!sess.bmp?.flip,levels=[];
@@ -338,7 +339,8 @@ async function makeCopies(sess,signal){
    levels.push({R,w,h,flip,store,reader:null,blk:-1,rows:0,sums:null,row:new Uint8Array(w*4)});if(Math.max(w,h)<=COPY_MAX)break}}
  catch(e){for(const L of levels)await L.store.remove();throw e}
  if(!levels.length)return null;
- let inp=null,box=null,scratch=null,done=false,resolve;const ready=new Promise(r=>resolve=r);
+ let inp=null,box=null,scratch=null,done=false,broken=false,resolve;const ready=new Promise(r=>resolve=r);
+ const drop=()=>{broken=true;for(const L of levels)L.reader=null;resolve()};
  async function flush(k){
   const L=levels[k],S=k?L.sums:box.sums,ch=inp.ch,o=L.row,R=inp.bgr?2:0,B=inp.bgr?0:2;
   for(let i=0;i<L.w;i++){const area=(Math.min(W,(i+1)*L.R)-i*L.R)*L.rows,q=i*4,s=i*ch;
@@ -349,15 +351,18 @@ async function makeCopies(sess,signal){
   const nb=Math.floor(L.blk/4);if(nb!==N.blk){if(N.blk>=0)await flush(k+1);N.sums.fill(0);N.blk=nb;N.rows=0}
   for(let i=0;i<L.w;i++){const d=(i>>2)*ch,s=i*ch;for(let c=0;c<ch;c++)N.sums[d+c]+=S[s+c]}N.rows+=L.rows}
  return {levels,ready,get done(){return done},
-  async push(Y,raw){const L=levels[0];
-   if(!inp){inp=boxInput(sess);box=RR(W,0,L.w*L.R,L.w,inp.ch,inp.ch===3?g.HMPRasterWasm:null);scratch=inp.conv?new Uint8Array(W*4):null;for(const N of levels.slice(1))N.sums=new Float64Array(N.w*inp.ch)}
-   const b=Math.floor(Y/L.R);if(b!==L.blk){if(L.blk>=0)await flush(0);box.clear();L.blk=b;L.rows=0}
-   if(scratch){inp.conv(raw,0,0,W,scratch);box.line(scratch)}else box.line(raw);
-   box.add(1);L.rows++},
-  async finish(){if(inp)for(let k=0;k<levels.length;k++)if(levels[k].blk>=0)await flush(k);
-   for(const L of levels)L.reader=await L.store.finish();done=true;resolve()},
-  fail(){resolve()},
-  async remove(){resolve();for(const L of levels)await L.store.remove()}};
+  async push(Y,raw){if(broken)return;const L=levels[0];
+   try{if(!inp){inp=boxInput(sess);box=RR(W,0,L.w*L.R,L.w,inp.ch,inp.ch===3?g.HMPRasterWasm:null);scratch=inp.conv?new Uint8Array(W*4):null;for(const N of levels.slice(1))N.sums=new Float64Array(N.w*inp.ch)}
+    const b=Math.floor(Y/L.R);if(b!==L.blk){if(L.blk>=0)await flush(0);box.clear();L.blk=b;L.rows=0}
+    if(scratch){inp.conv(raw,0,0,W,scratch);box.line(scratch)}else box.line(raw);
+    box.add(1);L.rows++}
+   catch{drop()}},
+  async finish(){if(broken)return;
+   try{if(inp)for(let k=0;k<levels.length;k++)if(levels[k].blk>=0)await flush(k);
+    for(const L of levels)L.reader=await L.store.finish();done=true;resolve()}
+   catch{drop()}},
+  fail:drop,
+  async remove(){const was=done;drop();for(const L of levels)await(was?L.store.remove():L.store.abort())}};
 }
 // One read of an uncompressed BMP, in file order, for the averaged copies.
 async function scanBMP(sess,signal){const b=sess.bmp,C=sess.copies,per=Math.max(1,Math.floor(CHUNK/b.stride));
@@ -407,7 +412,7 @@ async function open(file,signal){
   try{sess.copies=await makeCopies(sess,sig)}catch(e){if(e?.name==='AbortError')throw e;sess.copies=null}
   const C=sess.copies;
   if(C&&sess.emit){const emit=sess.emit;sess.emit=kind==='png'?async(L,i,row)=>{await emit(L,i,row);await C.push(i,row)}:async(yy,row)=>{await emit(yy,row);await C.push(sess.bmp.flip?sess.h-1-yy:yy,row)}}
-  else if(C)scanBMP(sess,sig);
+  else if(C)sess.scan=scanBMP(sess,sig);
  }
  const decode=async()=>{
   if(kind==='png'){ // Decode once, streaming; partial results stay viewable.
@@ -434,7 +439,7 @@ async function open(file,signal){
   if(kind==='png'&&!sess.reader)fail('This picture is not ready yet');
   if(sess.huge&&await renderBox(sess,r,out,abort))return out;
   return kind==='png'?renderPNG(sess,r,out,abort):renderBMP(sess,r,out,abort)};
- info.close=async()=>{if(closed)return;closed=true;ac.abort();try{await ready}catch{}if(sess.store)await sess.store.remove();await sess.copies?.remove();sess.reader=null};
+ info.close=async()=>{if(closed)return;closed=true;ac.abort();try{await ready}catch{}if(sess.store)await sess.store.remove();try{await sess.scan}catch{}await sess.copies?.remove();sess.reader=null};
  return info}
 g.HMPRasterStore={createStore};
 g.HMPPngBmp={open:async(file,signal)=>{try{return await open(file,signal)}catch(e){throw friendly(e)}}};

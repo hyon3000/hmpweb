@@ -137,6 +137,16 @@ for (const wasm of [true, false]) {
   check(q[0] === 10 && q[1] === 20 && q[2] === 30 && Math.abs(q[3] - 128) <= 1, `colour table with transparency, 10x smaller: half alpha, only the opaque colour (${q.slice(0, 4)})`);
   await pp.close();
 }
+{ // the averaged copies are optional: when making them fails, the picture still opens and views pick pixels again
+  const ctx = mkCtx([here + 'hmp-crc32.js', here + 'visual-viewers/hmp-raster-wasm.js', here + 'visual-viewers/raster-region.js', here + 'visual-viewers/raster-png-bmp.js'], true);
+  const real = ctx.HMPRasterRegion.boxReducer; let made = 0;
+  ctx.HMPRasterRegion.boxReducer = (...a) => { const b = real(...a); if (made++ === 0) b.line = () => { throw new Error('disk full'); }; return b; };
+  const W = 5000, H = 4000, P = await ctx.HMPPngBmp.open(png(W, H, 0, gray)), fit = { x: 0, y: 0, w: W, h: H, cols: 500, rows: 400 }, o = await P.render(fit);
+  let same = true; for (let j = 0; j < 400 && same; j++) for (let i = 0; i < 500; i++) if (o[(j * 500 + i) * 4 + 1] !== G(Math.floor((i + .5) * 10), Math.floor((j + .5) * 10))) { same = false; break; }
+  const n = await P.render({ x: 1000, y: 700, w: 2500, h: 2000, cols: 500, rows: 400 });
+  check(same && P.stats().copies === '' && !P.warnings.length && n[3] === 255, `copies that fail to be made: the picture opens, 10x smaller picks pixels, 5x smaller still averages (${JSON.stringify(P.stats())})`);
+  await P.close();
+}
 { // 3. up to 16 MP: picked pixels exactly as before
   const ctx = mkCtx([here + 'hmp-crc32.js', here + 'visual-viewers/hmp-raster-wasm.js', here + 'visual-viewers/raster-region.js', here + 'visual-viewers/raster-png-bmp.js'], true);
   const W = 4000, H = 4000, P = await ctx.HMPPngBmp.open(png(W, H, 0, gray)), r = { x: 3.5, y: 7.25, w: 3990, h: 3980, cols: 798, rows: 796 }, o = await P.render(r);
