@@ -407,14 +407,14 @@ async function doSave(m,id){
   if(b instanceof Blob){for(let o=0;o<b.size;o+=4194304)await out.send(new Uint8Array(await b.slice(o,Math.min(b.size,o+4194304)).arrayBuffer()))}
   else for(let o=0;o<b.length;o+=4194304)await out.send(b.slice(o,Math.min(b.length,o+4194304)));
  };
- const r=await saveSheetFile({file:back.file,ext:extOf(),pictures:m.pictures||[],overlay:list,sheets,readCells,write,onProgress:pct=>post({t:'progress',id,pct})});
+ const r=await saveSheetFile({file:back.file,ext:extOf(),pictures:m.pictures||[],edits:m.edits||null,overlay:list,sheets,readCells,write,onProgress:pct=>post({t:'progress',id,pct})});
  return {bytes:r.bytes,ext:r.ext,note:r.note};
 }
 // pictures already in the file: metadata first, bytes of one picture on request
 const picCache=new Map();
 async function picsOf(i){
  let l=picCache.get(i);
- if(!l){const raw=await readSheetPictures(back.file,extOf(),i,{sheetPart:back.list?.[i]?.sheetPart});l=Object.assign(raw.filter(p=>!p.abs),{bytes:raw.bytes});picCache.set(i,l)}
+ if(!l){const raw=await readSheetPictures(back.file,extOf(),i,{sheetPart:back.list?.[i]?.sheetPart});l=Object.assign(raw.slice(),{bytes:raw.bytes});picCache.set(i,l)}
  return l;
 }
 
@@ -465,7 +465,7 @@ self.onmessage=async({data:m})=>{
   if(m.t==='pics'){
    if(kind!=='xlsx'&&kind!=='ods'){post({id,result:[]});return}
    const l=await picsOf(m.sheet);
-   post({id,result:l.map(p=>({row:p.from.row,col:p.from.col,dx:p.from.dx,dy:p.from.dy,w:p.width,h:p.height,to:p.to,mime:p.mime,name:p.name}))});return;
+   post({id,result:l.map(p=>({abs:p.abs,row:p.from?.row??0,col:p.from?.col??0,dx:p.from?.dx??0,dy:p.from?.dy??0,w:p.width,h:p.height,to:p.to,mime:p.mime,name:p.name,index:p.index,drawing:p.drawing,anchor:p.anchor,crop:p.crop,z:p.z,locked:p.locked}))});return;
   }
   if(m.t==='pic'){
    const l=await picsOf(m.sheet),p=l[m.index],u=p&&await l.bytes(p);

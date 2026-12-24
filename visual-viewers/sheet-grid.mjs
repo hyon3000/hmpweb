@@ -60,6 +60,7 @@ const CSS=`
 `;
 const live=new Set();
 // Screen point -> {kind:'cell', sheet, row, col, dx, dy} (0-based cell, offset inside it in pt at 100%), or null when the point is not over a cell of a mounted sheet.
+const OVB=typeof CSS!=='undefined'&&!!CSS.supports&&CSS.supports('object-view-box','inset(10%)');   // a crop drawn by the browser itself where it can
 export function pictureTarget(clientX,clientY){for(const g of [...live].reverse()){const r=g.hit(clientX,clientY);if(r)return r}return null}
 // On-screen rectangle of a cell (current zoom and scroll), or null when that sheet is not the one shown.
 export function cellBoxRect(sheet,row,col){for(const g of [...live].reverse()){const r=g.box(sheet,row,col);if(r)return r}return null}
@@ -213,18 +214,23 @@ export function mountGrid(container,provider,{signal,title='Sheet'}={}){
  const PXPT=4/3;   // file px per pt
  const colX=c=>c<=dCols?lz[c]:lz[dCols]+(c-dCols)*Math.max(2,Math.round(wOf(c)*z));
  function picRect(p){
+  if(p.abs)return {x:p.abs.x*PXPT*z,y:p.abs.y*PXPT*z,w:Math.max(2,p.w*PXPT*z),h:Math.max(2,p.h*PXPT*z)};   // anchored to the sheet, not to a cell
   const x1=colX(p.col)+p.dx*PXPT*z,y1=p.row*rh+p.dy*PXPT*z;
   if(p.to)return {x:x1,y:y1,w:Math.max(2,colX(p.to.col)+p.to.dx*PXPT*z-x1),h:Math.max(2,p.to.row*rh+p.to.dy*PXPT*z-y1)};
   return {x:x1,y:y1,w:p.w*PXPT*z,h:p.h*PXPT*z};
  }
  function dropPic(key){const im=picImgs.get(key);if(im){im.remove();picImgs.delete(key)}const u=picUrls.get(key);if(u){URL.revokeObjectURL(u);picUrls.delete(key)}}
  function clearPics(){for(const k of [...picImgs.keys(),...picUrls.keys()])dropPic(k)}
- async function loadPictures(i){
+ let picLoad=Promise.resolve();
+ function loadPictures(i){return picLoad=loadPictures0(i)}
+ async function loadPictures0(i){
   picList=[];picR=picC=0;clearPics();
   if(!provider.pictures)return;
   let l;try{l=await provider.pictures(i)}catch{return}
   if(destroyed||sheet!==i||!l?.length)return;
-  picList=l;for(const p of l){picR=Math.max(picR,(p.to?p.to.row:p.row)+1);picC=Math.max(picC,(p.to?p.to.col:p.col)+1)}
+  picList=l;for(const p of l){
+   if(p.abs){picR=Math.max(picR,Math.ceil((p.abs.y+p.h)*PXPT/RH)+1);let c=0,x=0;const xe=(p.abs.x+p.w)*PXPT;while(x<xe&&c<maxCols){x+=wOf(c);c++}picC=Math.max(picC,c+1);continue}
+   picR=Math.max(picR,(p.to?p.to.row:p.row)+1);picC=Math.max(picC,(p.to?p.to.col:p.col)+1)}
   const kx=sx,ky=sy;relayout();sx=kx;sy=ky;schedule();
  }
  function drawPics(){
@@ -239,6 +245,13 @@ export function mountGrid(container,provider,{signal,title='Sheet'}={}){
     if(have)im.src=have;else{const sh=sheet;provider.picture(sheet,k).then(res=>{if(!res||destroyed||!picImgs.has(key)||sh!==sheet){return}const u=URL.createObjectURL(new Blob([res.data],{type:res.mime}));picUrls.set(key,u);im.src=u}).catch(()=>{})}
    }
    im.style.cssText=`left:${x}px;top:${y}px;width:${r.w}px;height:${r.h}px`;
+   {const c=p.crop;if(c&&(c.l||c.t||c.r||c.b)){
+    const ins=`inset(${c.t*100}% ${c.r*100}% ${c.b*100}% ${c.l*100}%)`;
+    if(OVB)im.style.objectViewBox=ins;
+    else{ // no object-view-box (Firefox): draw the whole picture, scaled so the kept part fills the box, and clip it to that part
+     const fw=r.w/Math.max(0.05,1-c.l-c.r),fh=r.h/Math.max(0.05,1-c.t-c.b);
+     im.style.cssText=`left:${x-c.l*fw}px;top:${y-c.t*fh}px;width:${fw}px;height:${fh}px;clip-path:${ins}`;
+    }}}
   });
   for(const [key,im] of picImgs)if(!keep.has(key)){im.style.display='none';if(picImgs.size>40)dropPic(key)}else im.style.display='';
  }
@@ -542,6 +555,14 @@ export function mountGrid(container,provider,{signal,title='Sheet'}={}){
  const warn=e=>{if(editCount>0){e.preventDefault();e.returnValue='You have unsaved edits.';return e.returnValue}};addEventListener('beforeunload',warn);
  // hit test for the picture placement box (see pictureTarget / cellBoxRect at the end of the file)
  const api={
+  async pictures(){
+   await picLoad;const sh=sheet;
+   return picList.map((p,k)=>{const r=picRect(p),im=picImgs.get(sh+':'+k);
+    // the cell a picture is anchored to + the offset in pt (a sheet-anchored picture: the cell under its top-left corner)
+    const c=p.abs?colAt(r.x):p.col,ro=p.abs?rowAt(r.y):p.row,at={kind:'cell',sheet:sh,row:ro,col:c,dx:p.abs?(r.x-lz[c])/z/PXPT:p.dx,dy:p.abs?(r.y-ro*rh)/z/PXPT:p.dy};
+    return {k,sheet:sh,meta:p,at,x:r.x/(PXPT*z),y:r.y/(PXPT*z),w:r.w/(PXPT*z),h:r.h/(PXPT*z),el:im||null}});
+  },
+  image:k=>provider.picture(sheet,k),
   hit(cx,cy){
    const b=body.getBoundingClientRect();if(!b.width||!root.isConnected)return null;
    const x=cx-b.left-hdrW,y=cy-b.top-HDR_H;if(x<0||y<0||x>=vw||y>=vh)return null;
@@ -557,7 +578,7 @@ export function mountGrid(container,provider,{signal,title='Sheet'}={}){
  root.hmpSheet={dirty:()=>editCount,
   // Save As: {pictures:[Picture], native:true} writes the sheet in its own kind of format (xlsx/ods/fods; an .xls or .csv becomes .xlsx) and resolves {bytes, ext, note};
   // otherwise {format:'csv'|'tsv'} writes the current sheet as text. picturePlan() resolves {ext, note} for the open file: show note before saving.
-  exportTo:o=>(o&&(o.pictures?.length||o.native)&&provider.saveFile)?provider.saveFile(o):provider.exportSheet(sheet,o),picturePlan:()=>provider.savePlan?.(),hit:api.hit,box:api.box,name:()=>provider.sheets[sheet]?.name||'Sheet'};
+  exportTo:o=>(o&&(o.pictures?.length||o.native||o.edits)&&provider.saveFile)?provider.saveFile(o):provider.exportSheet(sheet,o),picturePlan:()=>provider.savePlan?.(),hit:api.hit,box:api.box,pictures:api.pictures,pictureImage:api.image,name:()=>provider.sheets[sheet]?.name||'Sheet'};
  root.hmpGrid={startEdit,applyEdits,pasteText,undo,redo,revertAll,get state(){return {z,sx,sy,rows,cols,dRows,dCols,sel:{...sel},rh,hdrW,vw,vh,wins:wins.length,domCells:cells.childElementCount,final}},setSel,scrollTo,setZoom,colName,ready};
  return {ready,cleanup,root};
 }

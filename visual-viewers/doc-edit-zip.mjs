@@ -4,6 +4,7 @@
 // only where a value does not fit the classic 16/32-bit fields.
 import {crc32,zip64Extra,endRecords,Z32} from './office-region/zip-build.mjs?v=36bc7e2a';
 import {readCentralDirectory} from './office-region/zip-core.mjs?v=f42637e0';
+import {deflateStream} from './rebuild/common/zip-writer.mjs?v=0';
 import {inflate as flateInflate,deflate as flateDeflate,FlateLimit} from './office-region/flate.mjs?v=7806cbf2';
 const u16 = (b, o) => b[o] | b[o + 1] << 8, u32 = (b, o) => (b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0;
 export {crc32};
@@ -28,6 +29,20 @@ export async function readEntry(dir, name, maxSize = 32 * 1024 * 1024) {
   if (en.method === 8) { try { return await flateInflate(raw, { raw: true, max: maxSize }); } catch (e) { if (e instanceof FlateLimit) throw new ZipError('too large'); throw e; } }
   throw new ZipError('method');
 }
+// The decompressed bytes of one entry as an async iterable of chunks (nothing is held whole: a sheet of hundreds of MB passes through).
+export async function* entryChunks(dir, name) {
+  const en = dir.byName.get(name);
+  if (!en) return;
+  if (en.flags & 1) throw new ZipError('encrypted');
+  const h = new Uint8Array(await dir.file.slice(en.lho, en.lho + 30).arrayBuffer());
+  if (u32(h, 0) !== 0x04034b50) throw new ZipError('bad entry');
+  const start = en.lho + 30 + u16(h, 26) + u16(h, 28);
+  let s = dir.file.slice(start, start + en.csize).stream();
+  if (en.method === 8) s = s.pipeThrough(new DecompressionStream('deflate-raw'));
+  else if (en.method !== 0) throw new ZipError('method');
+  const r = s.getReader();
+  try { for (;;) { const { value, done } = await r.read(); if (done) return; yield value; } } finally { try { r.releaseLock(); } catch {} }
+}
 // Extra-field blocks of a central record without any old ZIP64 (type 1) block; a malformed tail is kept as it is.
 function withoutZip64(x) {
   const keep = []; let j = 0;
@@ -49,6 +64,24 @@ export async function writePatched(dir, replacements, write, signal) {
     if (data === null) { dropped.add(en); continue; }   // null = remove the entry (a picture's media part nothing uses any more)
     lhoNew.set(en, pos);
     if (!data) { const blob = dir.file.slice(en.lho, end); await write(blob); pos += blob.size; continue; }
+    if (typeof data === 'function') {   // a streamed replacement: () => async iterable of Uint8Array. Deflated as it goes, sizes and CRC in a data descriptor.
+      const nameBytes = dir.cd.subarray(en.cdPos + 46, en.cdPos + 46 + new DataView(dir.cd.buffer, dir.cd.byteOffset + en.cdPos + 28, 2).getUint16(0, true));
+      const method = typeof CompressionStream === 'undefined' ? 0 : 8;   // a browser without CompressionStream stores the part
+      const flags = (en.flags & 0x0800) | 0x0008, head = new Uint8Array(30 + nameBytes.length), v = new DataView(head.buffer);
+      v.setUint32(0, 0x04034b50, true); v.setUint16(4, 20, true); v.setUint16(6, flags, true); v.setUint16(8, method, true);
+      v.setUint16(10, u16(dir.cd, en.cdPos + 12), true); v.setUint16(12, u16(dir.cd, en.cdPos + 14), true); v.setUint16(26, nameBytes.length, true); head.set(nameBytes, 30);
+      await write(head);
+      let crc = 0, usize = 0, csize = 0;
+      const raw = (async function* () { for await (const c of data()) { signal?.throwIfAborted(); crc = crc32(c, crc); usize += c.length; yield c; } })();
+      if (!method) { for await (const c of raw) { csize += c.length; await write(c); } }
+      else for await (const c of deflateStream(raw)) { csize += c.length; await write(c); }
+      if (usize >= Z32 || csize >= Z32) throw new ZipError('This part is too large to save inside the package.');
+      const dd = new Uint8Array(16), dv = new DataView(dd.buffer);
+      dv.setUint32(0, 0x08074b50, true); dv.setUint32(4, crc, true); dv.setUint32(8, csize, true); dv.setUint32(12, usize, true);
+      await write(dd); pos += head.length + csize + 16;
+      patch.set(en, { method, crc, csize, usize, flags });
+      continue;
+    }
     let method = 8, body = await flateDeflate(data, { raw: true });
     if (!body || body.length >= data.length) { method = 0; body = data; }
     if (data.length >= Z32) throw new ZipError('This part is too large to save inside the package.');   // never wrap the 32-bit size fields
