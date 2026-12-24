@@ -218,6 +218,8 @@ async function testOdt() {
   check(f.length === 2 && f[0].anchor === 'page' && f[0].page === '1' && near(f[0].x, 150) && near(f[0].y, 200) && near(f[0].w, 100) && near(f[0].h, 75), 'odt: page-anchored frame at (150, 200), 100x75 pt');
   check(f[1].anchor === 'as-char' && near(f[1].w, 60), 'odt: as-char frame in its own paragraph');
   check(new RegExp(`style:name="${f[0].style}"[^>]*style:family="graphic"[\\s\\S]*?style:wrap="run-through" style:run-through="foreground"`).test(c), 'odt: automatic graphic style run-through / foreground');
+  { const r2 = await save(odt(), 'odf', [{ image: PNG, width: 100, height: 75, at: { kind: 'flow', para: '0:1', after: true, page: 0, x: 150, y: 200, inline: true } }]), c2 = dec.decode(await r2.o.get('content.xml')), g = frames(c2);
+    check(g.length === 1 && g[0].anchor === 'as-char' && !/svg:x=/.test(c2.slice(c2.indexOf('<draw:frame'), c2.indexOf('</draw:frame>'))), 'item 20 odt: a pasted copy of an inline picture (at.inline) is written as-char, not floating'); }
   const mf = dec.decode(await o.get('META-INF/manifest.xml'));
   check(f.every(x => mf.includes(`manifest:full-path="${x.href}"`) && o.dir.byName.has(x.href)), 'odt: manifest lists every picture and the part exists');
   check(textsOf(c, FORMATS.odf).join('|') === 'Alpha one|Beta two|Gamma three', 'odt: text unchanged');

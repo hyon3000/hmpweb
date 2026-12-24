@@ -905,6 +905,10 @@
    "kind": "selenium"
   },
   {
+   "file": "test-pic-edit-odf-text.py",
+   "kind": "selenium"
+  },
+  {
    "file": "test-paint-core.mjs",
    "kind": "node"
   },

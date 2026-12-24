@@ -387,7 +387,7 @@ function odfPlan(xml, pics, media, o) {
       styleXml += odfGraphicStyleXml(style, 'cell', clip);
       ins.push({ at: target.pos, text: odfFrameXml({ ...base, anchor: 'cell', x: at.dx || 0, y: at.dy || 0, zIndex: z + k }) });
     } else {
-      const p = target.para, floating = Number.isFinite(at.x) && Number.isFinite(at.y);
+      const p = target.para, floating = !at.inline && Number.isFinite(at.x) && Number.isFinite(at.y);   // a pasted copy of an inline picture stays as-char (contract item 20)
       if (floating) {
         styleXml += odfGraphicStyleXml(style, 'front', clip);
         ins.push({ at: p.b - closeLen(p), text: odfFrameXml({ ...base, anchor: 'page', page: (at.page ?? 0) + 1, x: at.x, y: at.y, zIndex: z + k }) });
