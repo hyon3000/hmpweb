@@ -18,8 +18,8 @@ export async function mountPptWithPictures(file, container, { signal } = {}) {
   let ppt, model;
   try {
     ppt = await import('../rebuild/ppt/ppt-rebuild.mjs?v=0');
-    model = await ppt.load(file, { signal });
-    if (!model.slides.length || !model.slides.some(s => s.shapes.some(sh => sh.kind === 'picture'))) return null;   // nothing to click
+    model = await ppt.load(file, { signal, lazy: true });   // slides are parsed one at a time, when shown (a deck of any size)
+    if (!model.slides.length) return null;
   } catch (e) { if (signal?.aborted || e?.name === 'AbortError') throw e; console.debug('PPT slide view unavailable; showing text:', e); return null; }
   const { mountCachedPages, openPptxPages } = await import('./mount-pptx-pages-dev2.mjs?v=0');
   const name = file.name.replace(/\.[^.]+$/, '') + '.pptx', files = new Map();

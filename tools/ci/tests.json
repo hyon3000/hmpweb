@@ -263,6 +263,10 @@
    "kind": "node"
   },
   {
+   "file": "visual-viewers/paint/fx/pack-sharp.test.mjs",
+   "kind": "node"
+  },
+  {
    "file": "visual-viewers/ocr/tests/ocr-pdf-write.test.mjs",
    "kind": "node"
   },
@@ -581,6 +585,11 @@
    "kind": "selenium"
   },
   {
+   "file": "test-pic-edit-slides-bigdoc.py",
+   "kind": "selenium",
+   "skip": "builds a PPT whose document stream is over 48 MB with soffice (many minutes) and measures browser RSS; run by hand: HMP_BIG_DIR=<scratch> python3.12 test-pic-edit-slides-bigdoc.py 1500"
+  },
+  {
    "file": "test-pic-edit-slides-big.py",
    "kind": "selenium",
    "skip": "builds a 370 MB deck with soffice (minutes) and measures browser RSS with psutil; run by hand: HMP_BIG_DIR=<scratch> python3.12 test-pic-edit-slides-big.py 70"
@@ -784,6 +793,18 @@
   {
    "file": "test-pic-edit-core.mjs",
    "kind": "node"
+  },
+  {
+   "file": "test-pic-edit-odf.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-pic-scan-odf-big.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-pic-edit-odf.py",
+   "kind": "selenium"
   }
  ]
 }

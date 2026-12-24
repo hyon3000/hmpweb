@@ -1,5 +1,6 @@
 import {bindPrefixCache,openOpfsPrefixStore,createPrefixCache} from './zip-prefix-cache.mjs?v=6db3cd95';
 import {readOdfText,readOdfCells,readOdfSlide} from './odf-region.mjs?v=9d154f7f';
+import {imageDims,naturalPt,parseClip} from '../pic-edit/odf-frames.mjs?v=0';
 import {recordText,takeText} from './text-record.mjs';
 import {EMU_PER_PX,PT_PER_PX} from './office-units.mjs?v=effa3dc7';
 import {readRegion} from './xlsx-region.mjs?v=328752b0';
@@ -8,6 +9,22 @@ import {readHwpxRange} from './hwpx-region.mjs?v=d34e752f';
 import {readWordParagraphRange} from './word-region.mjs?v=952ecd44';
 import {renderTile,jpegPdf} from './tile-pdf.mjs';
 let active=null,sessionFile=null,sessionId=null,prefix=null;
+// An ODF picture on the canvas: fo:clip is a length measured on the picture's own size (pixels at its own dpi), the frame shows the cut part stretched to the frame.
+async function drawOdfPicture(ctx,pic,left,top,width,height){
+ if(!pic.blob)return false;
+ const bmp=await createImageBitmap(pic.blob);
+ try{
+  let sx=0,sy=0,sw=bmp.width,sh=bmp.height;
+  const clip=parseClip(pic.clip);
+  if(clip){
+   const d=imageDims(new Uint8Array(await pic.blob.slice(0,262144).arrayBuffer()))??{w:bmp.width,h:bmp.height,dpiX:96,dpiY:96},n=naturalPt(d);
+   const k=bmp.width/n.w,m=bmp.height/n.h;
+   sx=Math.max(0,Math.min(bmp.width-1,clip.l*k));sy=Math.max(0,Math.min(bmp.height-1,clip.t*m));
+   sw=Math.max(1,bmp.width-sx-Math.max(0,clip.r*k));sh=Math.max(1,bmp.height-sy-Math.max(0,clip.b*m));
+  }
+  ctx.imageSmoothingQuality='high';ctx.drawImage(bmp,sx,sy,sw,sh,left,top,width,height);return true;
+ }finally{bmp.close?.()}
+}
 async function renderPreview(kind,result,v){
  const {x,y,w,h,scale=1}=v,pw=Math.ceil(w*scale),ph=Math.ceil(h*scale);
  if(![x,y,w,h,scale].every(Number.isFinite)||x<0||y<0||w<=0||h<=0||scale<=0||pw>4096||ph>4096||pw*ph>4194304)throw new Error('Viewport budget');
@@ -17,7 +34,12 @@ async function renderPreview(kind,result,v){
   ctx.fillStyle='#111';ctx.font='14px sans-serif';ctx.textBaseline='top';
   if(kind==='pptx'||kind==='odp'){
    const emu=kind==='pptx'?EMU_PER_PX:1; // 914400 EMU/inch, 96 CSS px/inch
+   if(kind==='odp')for(const pic of [...(result.images??[])].sort((a,b)=>(a.z??a.order)-(b.z??b.order)||a.order-b.order)){
+    const {x:left,y:top,w:width,h:height}=pic.box;
+    try{ctx.save();ctx.beginPath();ctx.rect(left,top,width,height);ctx.clip();if(!await drawOdfPicture(ctx,pic,left,top,width,height)){ctx.strokeStyle='#999';ctx.strokeRect(left,top,width,height)}}catch(e){result.unsupported.push('picture: '+String(e?.message??e))}finally{ctx.restore()}
+   }
    for(const shape of result.shapes){
+    if(shape.picture)continue; // drawn as a picture
     const {x:left,y:top,w:width,h:height}=Object.fromEntries(Object.entries(shape.box).map(([k,n])=>[k,n/emu]));
     if(width<=0||height<=0)continue;
     ctx.save();ctx.beginPath();ctx.rect(left,top,width,height);ctx.clip();
@@ -53,16 +75,34 @@ async function renderPreview(kind,result,v){
    // paragraphs up to the canvas budget; text past that limit is marked, never silently dropped.
    const maxW=Math.max(20,w-56),blocks=[];
    const wrap=text=>{const out=[];let line='';for(const tok of text.match(/\S+\s*|\s+/g)??['']){if(ctx.measureText(line+tok).width<=maxW){line+=tok;continue}if(line.trim()){out.push(line.trimEnd());line=''}if(ctx.measureText(tok).width<=maxW){line=tok;continue}for(const ch of tok){if(line&&ctx.measureText(line+ch).width>maxW){out.push(line);line=''}line+=ch}}out.push(line.trimEnd());return out};
-   for(const para of result.paragraphs){const rows=[];for(const text of para.text.split('\n'))rows.push(...wrap(text));blocks.push({num:para.number,rows})}
-   let need=8;for(const b of blocks)need+=b.rows.length*18+6;
+   // Pictures: one that sits in the line (as-char) stands under its paragraph's text; floating ones (paragraph, char or page anchored) are drawn at their
+   // svg:x / svg:y from the paragraph (page anchored: from the page's text area), in front of the text, in draw:z-index order. All at their true size.
+   const lay=result.layout??{ml:0,mt:0};
+   for(const para of result.paragraphs){const rows=[];for(const text of para.text.split('\n'))rows.push(...wrap(text));
+    const pics=[],floats=[];
+    (para.images??[]).forEach((im,k)=>{const fl=im.anchor&&im.anchor!=='as-char'&&im.anchor!=='char-inline'&&im.anchor!=='frame';if(fl)floats.push({im,k,w:im.w,h:im.h});else pics.push({im,k,w:im.w,h:im.h})});
+    blocks.push({num:para.number,rows,pics,floats})}
+   let top0=8;for(const b of blocks){b.top=top0;top0+=b.rows.length*18;for(const q of b.pics){q.y=top0;top0+=q.h+6}top0+=6}
+   let need=top0;const allFloats=[];
+   for(const b of blocks)for(const q of b.floats){
+    const page=q.im.anchor==='page';
+    q.x=48+(q.im.x??0)-(page?lay.ml:0);q.y=b.top+(q.im.y??0)-(page?lay.mt:0);q.para=b.num;q.order=allFloats.length;allFloats.push(q);need=Math.max(need,q.y+q.h+8);
+   }
+   result.tops=blocks.map(b=>[b.num,b.top]);result.textLeft=48;
    const H=Math.min(4096,Math.max(ph,Math.ceil(need)+8));
    canvas.height=H;ctx.setTransform(scale,0,0,scale,0,0);ctx.fillStyle='white';ctx.fillRect(0,0,pw,H);ctx.fillStyle='#111';ctx.font='14px sans-serif';ctx.textBaseline='top';
-   let top=8,clipped=false;
+   let top=8,clipped=false;const boxes=(result.boxes??=[]);
+   const put=async(q,x,y,float)=>{try{ctx.save();ctx.beginPath();ctx.rect(x,y,q.w,q.h);ctx.clip();if(!await drawOdfPicture(ctx,q.im,x,y,q.w,q.h)){ctx.strokeStyle='#999';ctx.strokeRect(x,y,q.w,q.h)}}catch{}finally{ctx.restore()}boxes.push({para:q.para??0,k:q.k,x,y,w:q.w,h:q.h,float,z:q.im.z??null})};
    outer:for(const b of blocks){
     ctx.fillStyle='#666';ctx.fillText(String(b.num),8,top);ctx.fillStyle='#111';
     for(const line of b.rows){if(top+18>H){clipped=true;break outer}ctx.fillText(line,48,top);top+=18}
+    for(const q of b.pics){
+     if(top+q.h>H){clipped=true;break outer}
+     q.para=b.num;await put(q,48,top,false);top+=q.h+6;
+    }
     top+=6;
    }
+   for(const q of allFloats.sort((m,n)=>(m.im.z??m.order)-(n.im.z??n.order)||m.order-n.order))if(q.y<H)await put(q,q.x,q.y,true);
    if(clipped){ctx.fillStyle='#666';ctx.fillText('More text in this block is not shown in this preview.',48,H-24)}
    outH=H;
   }
@@ -93,11 +133,14 @@ self.onmessage=async ({data})=>{
    const r=await readSlideRegion(file,v.slide,rect,{signal:ac.signal});
    pdf=await renderPreview(kind,r,v);details={size:r.size,unsupported:r.unsupported,complete:false};
   }else if(kind==='odp'){
-   const r=await readOdfSlide(file,v.slide,v,{signal:ac.signal});
-   pdf=await renderPreview(kind,r,v);details={unsupported:r.unsupported,complete:false};
+   const r=await readOdfSlide(file,v.slide,v,{signal:ac.signal,real:!!v.realSize});
+   // a deck with pictures is drawn on the slide's real size (the page layout of its master page)
+   const rv=r.realSize?{...v,x:0,y:0,w:r.realSize.w,h:r.realSize.h,scale:Math.min(v.scale??1,4096/Math.max(r.realSize.w,r.realSize.h))}:v;
+   pdf=await renderPreview(kind,r,rv);details={unsupported:r.unsupported,complete:false,slide:r.size??null,slideReal:!!r.realSize};
   }else if(kind==='odt'){
    const r=await readOdfText(file,v.first,v.last,{signal:ac.signal});
-   pdf=await renderPreview(kind,r,v);details={paragraphs:r.paragraphs.map(p=>p.number),unsupported:r.unsupported,complete:false};
+   const rv=r.layout&&v.realWidth?{...v,w:r.layout.textW+56}:v; // documents with pictures: the real text width of the page layout
+   pdf=await renderPreview(kind,r,rv);details={paragraphs:r.paragraphs.map(p=>p.number),unsupported:r.unsupported,complete:false,boxes:r.boxes??[],tops:r.tops??[],textLeft:r.textLeft??48,layout:r.layout??null};
   }else if(kind==='hwpx'){
    const r=await readHwpxRange(file,v.section,v.first,v.last,{signal:ac.signal});
    pdf=await renderPreview(kind,r,v);details={section:r.section,paragraphs:r.paragraphs.map(p=>p.number),unsupported:r.unsupported,complete:false};
