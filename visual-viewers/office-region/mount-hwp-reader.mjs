@@ -68,7 +68,7 @@ export async function mountHwpReader(file,container,{mountPdf,signal,mountLargeH
   function pageAt(y){let a=0,b=slots.length-1;while(a<b){const m=(a+b+1)>>1;if(slots[m].el.offsetTop<=y)a=m;else b=m-1}return a}
   async function attach(i,svg){
    if(dead)return;const s=slots[i],size=pageSvgSize(svg);let shown=svg;
-   if(restorer){try{shown=await restorer.restore(svg)}catch(e){console.debug('HWP pictures',e)}if(dead)return}   // big file: the real pictures go back into the page
+   // big file: the page shows at once with the pictures still as markers; the real pictures are put back as soon as they are read (restoreLater below)
    let url=URL.createObjectURL(new Blob([shown],{type:'image/svg+xml'}));
    try{
     const img=new Image();img.alt='Original document page';img.src=url;await img.decode();
@@ -76,7 +76,18 @@ export async function mountHwpReader(file,container,{mountPdf,signal,mountLargeH
     s.w=size.width;s.h=size.height;layoutSlot(s);Object.assign(img.style,{display:'block',width:'100%',height:'auto'});img.hmpSvg=svg;img.hmpPage=i+1;   // the page SVG text stays on the picture so picture editing can read the drawn pictures from it
     if(s.url)URL.revokeObjectURL(s.url);s.url=url;url=null;s.state=2;live.add(i);s.el.replaceChildren(img);
     if(i+1===page)setCurrent(page);
+    if(restorer)restoreLater(i,svg,img);
    }finally{if(url)URL.revokeObjectURL(url)}
+  }
+  async function restoreLater(i,svg,img){
+   let url=null;
+   try{
+    const shown=await restorer.restore(svg);if(dead||shown===svg||slots[i].state!==2||slots[i].el.firstChild!==img)return;
+    url=URL.createObjectURL(new Blob([shown],{type:'image/svg+xml'}));
+    const next=new Image();next.src=url;await next.decode();
+    if(dead||slots[i].state!==2||slots[i].el.firstChild!==img){return}
+    const old=slots[i].url;img.src=url;slots[i].url=url;url=null;if(old)URL.revokeObjectURL(old);
+   }catch(e){console.debug('HWP pictures',e)}finally{if(url)URL.revokeObjectURL(url)}
   }
   function sync(){
    frame=0;if(dead||!slots.length)return;
