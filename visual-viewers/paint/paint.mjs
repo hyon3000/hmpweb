@@ -396,6 +396,8 @@ export class App {
   // Ctrl+T: free transform of the selection, or of the whole active layer.
   async freeTransform() {
     await this.commitPending();
+    const lt = this.layer?.ext?.type ? this.ext.layerType(this.layer.ext.type) : null; // a feature's layer type transforms its own way (a smart object: from its kept original)
+    if (lt?.transform) return lt.transform(this.layer, lt.api);
     if (this.sel) return this.liftSelection({});
     const l = this.layer; if (!l) return null;
     if (l.locked || l.lockPixels || l.lockPosition) { this.lockedNote(); return null; }

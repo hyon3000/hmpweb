@@ -9,6 +9,12 @@ export const FEATURES = [
   // B transform and view
   // (end of B)
   // C non-destructive editing
+  () => import('./live/adjust.mjs?v=0'),
+  () => import('./live/filters.mjs?v=0'),
+  () => import('./live/smart.mjs?v=0'),
+  () => import('./live/snapshots.mjs?v=0'),
+  () => import('./live/hmpaint.mjs?v=0'),
+  () => import('./live/export.mjs?v=0'),
   // (end of C)
   // D1 selection and paths
   () => import('./paths/from-selection.mjs?v=0'),
@@ -25,6 +31,18 @@ export const FEATURES = [
   () => import('./shapes/shapes-ui.mjs?v=0'),
   // (end of D2)
   // E colour and files
+  () => import('./colour/colour-to-alpha.mjs?v=0'),
+  () => import('./colour/selective-colour.mjs?v=0'),
+  () => import('./colour/modes.mjs?v=0'),
+  () => import('./files/raster-formats.mjs?v=0'),
+  () => import('./files/xcf-save.mjs?v=0'),
+  () => import('./files/pdf-export.mjs?v=0'),
+  () => import('./files/pdf-import.mjs?v=0'),
+  () => import('./files/svg-export.mjs?v=0'),
+  () => import('./files/exr.mjs?v=0'),
+  () => import('./files/ico-tga.mjs?v=0'),
+  () => import('./files/camera-raw.mjs?v=0'),
+  () => import('./files/avif-heic.mjs?v=0'),
   // (end of E)
   // F app
   () => import('./app/tabs.mjs?v=0'),
