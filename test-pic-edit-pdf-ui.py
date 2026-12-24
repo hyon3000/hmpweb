@@ -375,7 +375,11 @@ try:
     b = bar(); check('phone: the crop toolbar is inside the screen', bool(b) and b['l'] >= -1 and b['l'] + b['w'] <= vw[0] + 1 and b['t'] >= 0, str(b and {x: b[x] for x in 'ltwh'}))
     shot('12-phone-crop-390')
     # ---------------- overText (contract item 18): a picture painted over visible text sets it; invisible OCR text on top of a scan does not ----------------
-    OT = {1: '<< /Type /Catalog /Pages 2 0 R >>', 2: '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>', 31: FONT, 20: OBJS[20],
+    OT = {1: '<< /Type /Catalog /Pages 2 0 R >>', 2: '<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R 9 0 R] /Count 4 >>', 31: FONT, 20: OBJS[20], 21: OBJS[21],
+          5: '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F1 31 0 R >> /XObject << /ImA 20 0 R /ImB 21 0 R >> >> /Contents 10 0 R >>',
+          9: '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F1 31 0 R >> /XObject << /ImA 20 0 R /ImB 21 0 R >> >> /Contents 11 0 R >>',
+          10: ('', b'q 300 0 0 300 0 0 cm /ImA Do Q BT /F1 40 Tf 20 240 Td (TITLE) Tj ET\n'),
+          11: ('', b'BT /F1 16 Tf 20 280 Td (Header line) Tj ET q 100 0 0 100 100 150 cm /ImB Do Q BT /F1 30 Tf 110 170 Td (CAPTION) Tj ET\n'),
           3: '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F1 31 0 R >> /XObject << /ImA 20 0 R >> >> /Contents 6 0 R >>',
           4: '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F1 31 0 R >> /XObject << /ImA 20 0 R >> >> /Contents 8 0 R >>',
           6: ('', b'BT /F1 40 Tf 20 240 Td (OVER TEXT) Tj ET q 100 0 0 60 40 230 cm /ImA Do Q\n'),
@@ -385,7 +389,14 @@ try:
     sc = scan(); o1 = [e for e in sc if e['page'] == 0]; o2 = [e for e in sc if e['page'] == 1]
     check('overText: a picture painted after visible text carries overText', len(o1) == 1 and o1[0]['over'] is True, str(o1))
     check('overText: a scan with invisible text painted after the image does not (glyph wins)', len(o2) == 1 and o2[0]['over'] is False, str(o2))
-    click(*at(1, (40, 10, 100, 60), .3, .5)[:2]); check('overText: a click on the picture where the text is under it selects the picture', wait(lambda: sel() is not None and sel().startswith('img:0:'), 40), str(sel()))
+    goto_page(3); time.sleep(2); o3 = [e for e in scan() if e['page'] == 2]; goto_page(4); time.sleep(2); o4 = [e for e in scan() if e['page'] == 3]
+    check('overText (a): a full-page photo with a title painted over it has no flag', len(o3) == 1 and o3[0]['over'] is False, str(o3))
+    check('overText (b): header, photo, caption over the photo: no flag', len(o4) == 1 and o4[0]['over'] is False, str(o4))
+    goto_page(1); time.sleep(1); click(*at(1, (40, 10, 100, 60), .3, .5)[:2]); check('overText: a click on the picture where the text is under it selects the picture', wait(lambda: sel() is not None and sel().startswith('img:0:'), 40), str(sel()))
+    press(Keys.ESCAPE); click(5, 400); time.sleep(.5); goto_page(3)
+    click(*at(3, (40, 40, 60, 20), .5, .5)[:2]); time.sleep(2.5)
+    check('overText (a): a click on the title over the full-page photo does not select the photo (the text opens)', sel() is None and not sess("(s.pics&&s.pics.selected)||''"), str(sel()))
+    check('overText (a): and the text editor started for that click', bool(sess('!!s.docEdit')))
     # ---------------- the 954 MB PDF in the browser ----------------
     if os.environ.get('HMP_BIG') != '0':
         NP = 121; objs = {1: '<< /Type /Catalog /Pages 2 0 R >>', 2: '<< /Type /Pages /Kids [' + ' '.join(f'{300 + i} 0 R' for i in range(NP)) + f'] /Count {NP} >>', 20: OBJS[20], 21: OBJS[21], 31: FONT}
