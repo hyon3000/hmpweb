@@ -13,6 +13,7 @@ import { openCfb } from '../office-region/cfb-range.mjs?v=2bd701e9';
 import { RC4 } from './crypto.mjs?v=ea39d5cf';
 import { PwError } from './ooxml.mjs?v=327ebc30';
 import { parseEnc, readStream, applyEdits } from './legacy.mjs?v=1aafb6b9';
+import { spillSink, copyInto, streamIO, STEP } from './spill.mjs?v=0';
 const u16 = (b, p) => b[p] | (b[p + 1] << 8), u32 = (b, p) => (b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24)) >>> 0;
 const LIMIT = 1 << 30, ENC_TOKEN = 0xf3d1c4df, PLAIN_TOKEN = 0xe391c05f, REC_USER_EDIT = 0x0ff5, REC_PERSIST_DIR = 0x1772, REC_CRYPT = 0x2f14;
 const bad = () => new PwError('corrupt');
@@ -56,21 +57,57 @@ export async function inspectPpt(file, signal) {
   return { app: 'ppt', cfb, enc };
 }
 // Picture field layout ([MS-ODRAW] OfficeArtBlip): the second uid is there when recInstance is odd; metafiles (EMF/WMF/PICT) have a 34-byte header, bitmaps a tag byte.
-function decryptPictures(pic, key0) {
+// seg(at, n) decrypts n bytes with a fresh RC4 and returns them when n <= 64; peek(at, n) returns bytes past the last field (never decrypted); both are
+// async so the same walk serves the in-memory stream and the disk copy.
+async function decryptPictures(size, seg, peek) {
   let pos = 0;
-  const seg = (at, n) => { if (n > 0) new RC4(key0).apply(pic.subarray(at, at + n)); };
-  while (pos + 8 <= pic.length) {
-    seg(pos, 8);
-    const inst = u16(pic, pos) >> 4, type = u16(pic, pos + 2), len = u32(pic, pos + 4), end = pos + 8 + len;
-    if (type < 0xf01a || type > 0xf02a || end > pic.length) throw bad();
+  while (pos + 8 <= size) {
+    const h = await seg(pos, 8);
+    const inst = u16(h, 0) >> 4, type = u16(h, 2), len = u32(h, 4), end = pos + 8 + len;
+    if (type < 0xf01a || type > 0xf02a || end > size) throw bad();
     let at = pos + 8; const uids = inst & 1 ? 2 : 1, meta = type >= 0xf01a && type <= 0xf01c ? 34 : 1;
-    for (let k = 0; k < uids; k++) { seg(at, 16); at += 16; }
+    for (let k = 0; k < uids; k++) { await seg(at, 16); at += 16; }
     if (at + meta > end) throw bad();
-    seg(at, meta); at += meta; seg(at, end - at); pos = end;
+    await seg(at, meta); at += meta; await seg(at, end - at); pos = end;
   }
-  if (pos !== pic.length && pic.subarray(pos).some(Boolean)) throw bad();
+  if (pos !== size) for (let p = pos; p < size; p += STEP) if ((await peek(p, Math.min(STEP, size - p))).some(Boolean)) throw bad();
 }
-export async function decryptPpt(file, ctx, unlock, { signal } = {}) {
+// Big file: same as decryptPpt below, but the original is copied into a disk temp file and the decrypted bytes are patched in place, one object
+// (in 1 MiB steps) at a time. -> File
+async function decryptPptSpill(file, ctx, unlock, sink, { signal, onProgress }) {
+  const { cfb } = ctx, cuE = await cfb.lookup(cfb.root, 'Current User'), pdE = await cfb.lookup(cfb.root, 'PowerPoint Document');
+  try {
+    await copyInto(sink, file, signal, p => onProgress?.(p * 0.2));
+    const cuIo = streamIO(file, cfb, cuE, sink), pdIo = streamIO(file, cfb, pdE, sink), cu = await cuIo.read(0, cuE.size);
+    const { edits: chainEdits, objects } = await chain((o, n) => pdIo.read(o, n), pdE.size, u32(cu, 16));
+    const done = [...objects].sort((a, b) => a[0] - b[0]), patches = []; let prevEnd = 0, n = 0;
+    for (const [off, id] of done) {
+      signal?.throwIfAborted(); onProgress?.(0.2 + 0.7 * (++n / done.length));
+      if (off < prevEnd || off + 8 > pdE.size) throw bad();
+      const h = await pdIo.read(off, 8), type = u16(h, 2);
+      if (type === REC_CRYPT && (h[0] & 15) === 15) { patches.push([off, Uint8Array.of(h[0] & 0xf0)]); prevEnd = off + 8 + u32(h, 4); continue; }
+      if (type === REC_USER_EDIT || type === REC_PERSIST_DIR) { prevEnd = off + 8 + u32(h, 4); continue; }
+      const rc = new RC4(await unlock.keyFor(id)); rc.apply(h);
+      const len = u32(h, 4), end = off + 8 + len; if (end > pdE.size) throw bad();
+      await pdIo.write(off, h);
+      for (let p = off + 8; p < end; p += STEP) { const b = await pdIo.read(p, Math.min(STEP, end - p)); rc.apply(b); await pdIo.write(p, b); }
+      prevEnd = end;
+    }
+    for (const e of chainEdits) if (e.len >= 0x20) patches.push([e.at + 36, new Uint8Array(4)]); // encryptSessionPersistIdRef -> none
+    patches.sort((a, b) => a[0] - b[0]);
+    for (const [at, bytes] of patches) await pdIo.write(at, bytes);
+    await cuIo.write(12, Uint8Array.of(PLAIN_TOKEN & 255, (PLAIN_TOKEN >>> 8) & 255, (PLAIN_TOKEN >>> 16) & 255, PLAIN_TOKEN >>> 24));
+    const picE = await cfb.lookup(cfb.root, 'Pictures');
+    if (picE?.type === 2 && picE.size) {
+      const picIo = streamIO(file, cfb, picE, sink), key0 = await unlock.keyFor(0);
+      const seg = async (at, len) => { if (len <= 0) return; const r = new RC4(key0); let keep = null; for (let p = at; p < at + len; p += STEP) { signal?.throwIfAborted(); const b = await picIo.read(p, Math.min(STEP, at + len - p)); r.apply(b); await picIo.write(p, b); if (len <= 64) keep = b; } return keep; };
+      await decryptPictures(picE.size, seg, (at, len) => picIo.read(at, len));
+    }
+    return await sink.finish('application/octet-stream');
+  } catch (e) { await sink.abort(); throw e; }
+}
+export async function decryptPpt(file, ctx, unlock, { signal, temp, onProgress, spillMin } = {}) {
+  const sink = await spillSink(temp, file.size, spillMin); if (sink) return decryptPptSpill(file, ctx, unlock, sink, { signal, onProgress });
   if (file.size > LIMIT) throw new PwError('too-big');
   const { cfb } = ctx, cuE = await cfb.lookup(cfb.root, 'Current User'), pdE = await cfb.lookup(cfb.root, 'PowerPoint Document');
   const cu = await readStream(cfb, cuE), pd = await readStream(cfb, pdE), edits = [[cuE, cu], [pdE, pd]];
@@ -88,6 +125,6 @@ export async function decryptPpt(file, ctx, unlock, { signal } = {}) {
   for (const e of chainEdits) if (e.len >= 0x20) pd.fill(0, e.at + 36, e.at + 40); // encryptSessionPersistIdRef -> none
   cu[12] = PLAIN_TOKEN & 255; cu[13] = (PLAIN_TOKEN >>> 8) & 255; cu[14] = (PLAIN_TOKEN >>> 16) & 255; cu[15] = PLAIN_TOKEN >>> 24;
   const picE = await cfb.lookup(cfb.root, 'Pictures');
-  if (picE?.type === 2 && picE.size) { const pic = await readStream(cfb, picE); decryptPictures(pic, await unlock.keyFor(0)); edits.push([picE, pic]); }
+  if (picE?.type === 2 && picE.size) { const pic = await readStream(cfb, picE); const k0 = await unlock.keyFor(0); await decryptPictures(pic.length, async (at, n) => { const v = pic.subarray(at, at + n); if (n > 0) new RC4(k0).apply(v); return v; }, async (at, n) => pic.subarray(at, at + n)); edits.push([picE, pic]); }
   return applyEdits(file, cfb, edits);
 }

@@ -19,7 +19,7 @@ export function opfsAvailable() { return !!globalThis.navigator?.storage?.getDir
 export function tempScope() {
   const names = [], open = []; let dir = null, swept = false;
   return {
-    // -> { write(u8), finish(type?) -> File, abort() } or null
+    // -> { write(u8), writeAt(pos, u8), finish(type?) -> File, abort() } or null
     async sink(expect = 0) {
       dir ||= await dirHandle(); if (!dir) return null;
       try { const e = await navigator.storage.estimate(); if (e.quota && e.quota - (e.usage || 0) < expect * 1.1 + 64 * 1024 * 1024) return null; } catch { /* unknown quota: try */ }
@@ -30,6 +30,7 @@ export function tempScope() {
       names.push(name); let done = false;
       const self = {
         write: chunk => w.write(chunk),
+        writeAt: (position, chunk) => w.write({ type: 'write', position, data: chunk }), // patch bytes already written (positional; a later write() continues after it)
         async finish(type = 'application/octet-stream') { await w.close(); done = true; const f = await fh.getFile(); return new File([f], name, { type }); }, // File over the disk file (slices stay on disk)
         async abort() { if (!done) { done = true; try { await w.abort(); } catch { /* ok */ } } },
       };

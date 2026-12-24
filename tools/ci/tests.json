@@ -498,6 +498,10 @@
    "kind": "node"
   },
   {
+   "file": "test-password-big.mjs",
+   "kind": "node"
+  },
+  {
    "file": "test-huge-spill.py",
    "kind": "selenium"
   },

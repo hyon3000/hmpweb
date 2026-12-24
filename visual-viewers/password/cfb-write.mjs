@@ -52,7 +52,7 @@ export async function writeCfb(streams) {
   for (let k = 0; k < 109; k++) hv.setUint32(76 + 4 * k, k < nFat ? fatStart + k : FREE, true);
   const difData = new Uint32Array(nDif * 128).fill(FREE);
   for (let d = 0; d < nDif; d++) { for (let k = 0; k < 127; k++) { const f = 109 + d * 127 + k; if (f < nFat) difData[d * 128 + k] = fatStart + f; } difData[d * 128 + 127] = d + 1 < nDif ? difStart + d + 1 : END; }
-  const miniFatBytes = new Uint8Array(nMiniFatSec * SS); new Uint32Array(miniFatBytes.buffer, 0, 0); { const v = new DataView(miniFatBytes.buffer); miniFat.forEach((x, k) => v.setUint32(4 * k, x, true)); for (let k = miniFat.length; k < nMiniFatSec * 128; k++) v.setUint32(4 * k, FREE, true); }
+  const miniFatBytes = new Uint8Array(nMiniFatSec * SS); new Uint32Array(miniFatBytes.buffer, 0, 0); if (nMiniFatSec) { const v = new DataView(miniFatBytes.buffer); miniFat.forEach((x, k) => v.setUint32(4 * k, x, true)); for (let k = miniFat.length; k < nMiniFatSec * 128; k++) v.setUint32(4 * k, FREE, true); }
   const pad = n => new Uint8Array((SS - (n % SS)) % SS);
   const parts = [h];
   for (const i of big) { parts.push(i.data, pad(i.size)); }

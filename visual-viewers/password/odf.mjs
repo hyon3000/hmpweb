@@ -6,10 +6,11 @@
 // the checksum taken over the UNcompressed bytes; it is read and written here too (ctx.hwp). Blowfish (old OpenOffice files) is reported as unsupported. The password is never kept.
 import { readCentralDirectory, readZipRange, u16 } from '../office-region/zip-core.mjs?v=f42637e0';
 import { zipBlob, crc32 } from '../office-region/zip-build.mjs?v=36bc7e2a';
-import { inflate, deflate } from '../office-region/flate.mjs?v=7806cbf2';
+import { inflate, deflate, FlateLimit } from '../office-region/flate.mjs?v=7806cbf2';
 import { utf8, hash, pbkdf2, aesCbcDecrypt, aesCbcEncrypt, eq } from './crypto.mjs?v=ea39d5cf';
 import { PwError } from './ooxml.mjs?v=327ebc30';
-import { tidyDeflate } from './deflate-end.mjs';
+import { tidyDeflate, tidyDeflateLength } from './deflate-end.mjs';
+import { STEP, SPILL_MIN } from './spill.mjs?v=0';
 const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const toB64 = u => btoa(String.fromCharCode(...u));
 const attr = (s, n) => new RegExp('(?:^|\\s)(?:\\w+:)?' + n + '="([^"]*)"').exec(s)?.[1];
@@ -47,6 +48,36 @@ async function decryptEntry(file, e, p, pw, signal, hwp = false) {
   if (hwp) return pt; // HWPX pads with filler after the end of the deflate stream: the inflater stops at the stream end
   return pad >= 1 && pad <= 16 ? pt.subarray(0, pt.length - pad) : pt;
 }
+// Big member (temp scope given): AES-CBC decrypted in 1 MiB steps straight into a disk temp file (each step chained to the last ciphertext block of the one
+// before), the padding handled on the last block as decryptEntry does. HWPX parts are then cut at the deflate end (by length) and inflated into a second
+// temp file with a running CRC. -> the row for zipBlob, or null when no temp file is available.
+async function decryptEntryToDisk(file, e, p, pw, temp, signal, hwp) {
+  const sink = await temp.sink(e.csize); if (!sink) return null;
+  try {
+    const m = await member(file, e, signal), n = e.csize; if (n % 16 || !n) throw new PwError('corrupt');
+    const key = await entryKey(p, pw); let iv = p.iv;
+    const take = async (o, k) => new Uint8Array(await file.slice(m.start + o, m.start + o + k).arrayBuffer());
+    for (let o = 0; o < n - 16; o += STEP) {
+      signal?.throwIfAborted();
+      const ct = await take(o, Math.min(STEP, n - 16 - o)); await sink.write(aesCbcDecrypt(key, iv, ct)); iv = ct.slice(ct.length - 16);
+    }
+    const pt = aesCbcDecrypt(key, iv, await take(n - 16, 16)), pad = pt[15];
+    await sink.write(hwp || !(pad >= 1 && pad <= 16) ? pt : pt.subarray(0, 16 - pad));
+    const f = await sink.finish(), size = p.size || e.usize;
+    if (!hwp) {
+      let crc = 0;
+      if (f.size <= 64 << 20) { try { crc = crc32(await inflate(new Uint8Array(await f.arrayBuffer()), { raw: true, max: size + 16 })); } catch { /* keep 0 */ } }
+      return { name: e.name, data: f, method: 8, usize: size, checksum: crc };
+    }
+    const out = await temp.sink(size + 16), cut = f.slice(0, await tidyDeflateLength(f));
+    if (!out) { const data = await inflate(new Uint8Array(await cut.arrayBuffer()), { raw: true, max: size + 16 }); return { name: e.name, data, method: 0, usize: data.length, checksum: crc32(data) }; }
+    try {
+      const rd = cut.stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader(); let crc = 0, total = 0;
+      for (;;) { signal?.throwIfAborted(); const { done, value } = await rd.read(); if (done) break; total += value.length; if (total > size + 16) { rd.cancel().catch(() => { }); throw new FlateLimit(); } crc = crc32(value, crc); await out.write(value); }
+      return { name: e.name, data: await out.finish(), method: 0, usize: total, checksum: crc };
+    } catch (err) { await out.abort(); throw err; }
+  } catch (err) { await sink.abort(); throw err; }
+}
 // Returns {password} or null for a wrong password (checks the first small encrypted member's checksum).
 export async function unlockOdf(file, ctx, pw) {
   const [path, p] = [...ctx.enc].map(([k, v]) => [k, v]).sort(() => 0)[0];
@@ -57,7 +88,7 @@ export async function unlockOdf(file, ctx, pw) {
   const sum = await hash(p.checkType, head);
   return p.check && eq(sum, b64(p.check)) ? { password: pw } : null;
 }
-export async function decryptOdf(file, ctx, unlock, { signal, onProgress } = {}) {
+export async function decryptOdf(file, ctx, unlock, { signal, onProgress, temp, spillMin = SPILL_MIN } = {}) {
   const rows = [], total = ctx.cd.entries.length; let i = 0;
   for (const e of ctx.cd.entries) {
     signal?.throwIfAborted(); onProgress?.(++i / total);
@@ -70,13 +101,14 @@ export async function decryptOdf(file, ctx, unlock, { signal, onProgress } = {})
     }
     if (p) {
       // ODF deflates first and encrypts after; the zip member itself is "stored". Decrypting gives raw deflate data of manifest:size bytes.
+      if (temp && (e.csize > spillMin || (ctx.hwp && (p.size || e.usize) > spillMin))) { const row = await decryptEntryToDisk(file, e, p, unlock.password, temp, signal, ctx.hwp); if (row) { rows.push(row); continue; } }
       const pt = await decryptEntry(file, e, p, unlock.password, signal, ctx.hwp); let crc = 0;
       if (ctx.hwp) { const data = await inflate(await tidyDeflate(pt), { raw: true, max: (p.size || e.usize) + 16 }); rows.push({ name: e.name, data, method: 0, usize: data.length, checksum: crc32(data) }); continue; }
       if (pt.length <= 64 << 20) { try { crc = crc32(await inflate(pt, { raw: true, max: (p.size || e.usize) + 16 })); } catch { /* keep 0 */ } }
       rows.push({ name: e.name, data: pt, method: 8, usize: p.size || e.usize, checksum: crc });
     } else { const m = await member(file, e, signal); rows.push({ name: e.name, data: m.bytes(), method: e.method, usize: e.usize, checksum: e.crc }); }
   }
-  return zipBlob(rows, 2 ** 32 - 1, { type: 'application/zip' });
+  try { return zipBlob(rows, 2 ** 32 - 1, { type: 'application/zip' }); } catch (err) { if (rows.reduce((n, r) => n + (r.data.size ?? r.data.length), 0) >= 2 ** 32 - 1) throw new PwError('too-big-zip'); throw err; } // the writer has no ZIP64
 }
 // Save path: plain ODF Blob -> encrypted ODF Blob
 export async function encryptOdf(file, pw, { onProgress } = {}) {

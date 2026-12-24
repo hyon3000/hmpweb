@@ -12,7 +12,8 @@
 //        fixed 256 bytes follow], the first record of a section has TagID 0x042 (PARA_HEADER), JScriptVersion starts 01 00 00 00 00 00 00 00.
 import { desEcbDecrypt } from './des.mjs';
 import { inflate } from '../office-region/flate.mjs?v=7806cbf2';
-import { tidyDeflate } from './deflate-end.mjs';
+import { tidyDeflate, tidyDeflateLength } from './deflate-end.mjs';
+import { streamBlob, SPILL_MIN } from './spill.mjs?v=0';
 import { writeCfb } from './cfb-write.mjs?v=99facb9a';
 import { PwError } from './ooxml.mjs?v=327ebc30';
 import { concat } from './crypto.mjs?v=ea39d5cf';
@@ -52,7 +53,28 @@ export async function unlockHwpPw(ctx, password) {
 }
 // Rebuilds an ordinary HWP: encrypted streams decrypted (padding after the deflate cut), FileHeader: password bit cleared, compressed bit set
 // (the data is deflated whatever the flag said), everything else byte for byte. Original untouched. -> Blob
-export async function decryptHwpPw(file, ctx, key, { signal } = {}) {
+// Big encrypted stream (needs `temp`): decrypted in small steps straight into a disk temp file, the padding after the deflate end is cut by
+// length (a Blob slice), nothing is held in memory. -> Blob, or null when no temp file is available.
+async function decryptStreamToDisk(cfb, e, key, temp, signal) {
+  const sink = await temp.sink(e.size); if (!sink) return null;
+  try {
+    let tail = null;
+    for await (const c of cfb.bytes(e)) {
+      signal?.throwIfAborted();
+      const n = c.length - c.length % 8; // whole DES blocks; a ragged tail (last chunk only) stays as it is, like in memory
+      if (n) { const out = new Uint8Array(n); desEcbDecrypt(key, c.subarray(0, n), out); await sink.write(out); }
+      if (n < c.length) tail = c.slice(n);
+    }
+    if (tail) await sink.write(tail);
+    const f = await sink.finish(), len = await tidyDeflateLength(f);
+    return len === f.size ? f : f.slice(0, len);
+  } catch (err) { await sink.abort(); throw err; }
+}
+// Rebuilds an ordinary HWP: encrypted streams decrypted (padding after the deflate cut), FileHeader: password bit cleared, compressed bit set
+// (the data is deflated whatever the flag said), everything else byte for byte. Original untouched. -> Blob
+// With `temp` (opfs-temp.mjs scope) a stream over the spill size is decrypted to a disk file and a plain stream is passed on as slices of the original,
+// so the size limit and the memory use do not depend on the file size (the CFB is then assembled from Blob parts).
+export async function decryptHwpPw(file, ctx, key, { signal, temp, spillMin = SPILL_MIN } = {}) {
   const { cfb } = ctx, byName = new Map(); let total = 0;
   const walk = async (parent, prefix) => {
     for await (const e of cfb.children(parent)) {
@@ -60,7 +82,12 @@ export async function decryptHwpPw(file, ctx, key, { signal } = {}) {
       const path = prefix + e.name;
       if (e.type === 1) { await walk(e, path + '/'); continue; }
       if (e.type !== 2) continue;
-      let data = await readAll(cfb, e); total += data.length; if (total > LIMIT) throw new PwError('too-big');
+      let data = null;
+      if (temp && e.size > spillMin && path !== 'FileHeader') {
+        data = ENC.test(path) ? await decryptStreamToDisk(cfb, e, key, temp, signal) : await streamBlob(file, cfb, e);
+        if (data) { byName.set(path, { name: path, data }); continue; }
+      }
+      data = await readAll(cfb, e); total += data.length; if (total > LIMIT) throw new PwError('too-big');
       if (ENC.test(path)) { const n = data.length - data.length % 8, plain = data.slice(); desEcbDecrypt(key, data.subarray(0, n), plain.subarray(0, n)); data = await tidyDeflate(plain); }
       else if (path === 'FileHeader') { data = data.slice(); data[36] = (data[36] & ~2) | 1; }
       byName.set(path, { name: path, data });
