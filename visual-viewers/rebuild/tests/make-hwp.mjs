@@ -94,7 +94,8 @@ function para(p, level) {
   out.push(...rec(0x42, level, [...u32(nchars), ...u32(0), ...u16(p.ps || 0), 0, 0, ...u16((p.shapes || [[0, 0]]).length), ...u16(0), ...u16(1), ...u32(0)]));
   out.push(...rec(0x43, level + 1, units));
   out.push(...rec(0x44, level + 1, (p.shapes || [[0, 0]]).flatMap(([a, b]) => [...u32(a), ...u32(b)])));
-  out.push(...rec(0x45, level + 1, new Array(36).fill(0)));
+  // line segment: text start, y, line height, text height, baseline, spacing, column start, width, flags (an inline picture makes the line as tall as the picture)
+  { const lh = p.pic && (p.pic.attr ?? 1) & 1 ? p.pic.h : 1000; out.push(...rec(0x45, level + 1, [...u32(0), ...u32(0), ...u32(lh), ...u32(lh), ...u32(Math.round(lh * 0.85)), ...u32(600), ...u32(0), ...u32(42520), ...u32(0)])); }
   if (p.secd) {
     out.push(...rec(0x47, level + 1, [...ctrlId('secd'), ...new Array(30).fill(0)]));
     const g = p.page || {}; // optional page definition override {w,h,ml,mr,mt,mb,hd,ft,gutter,attr}
@@ -111,10 +112,18 @@ function para(p, level) {
     }
   }
   if (p.pic) {
-    out.push(...rec(0x47, level + 1, [...ctrlId('gso '), ...u32(0), ...u32(0), ...u32(0), ...u32(p.pic.w), ...u32(p.pic.h), ...new Array(24).fill(0)]));
-    out.push(...rec(0x4c, level + 2, new Array(20).fill(0)));
-    const pd = new Array(90).fill(0); pd[71] = p.pic.bin & 255; pd[72] = p.pic.bin >> 8;
-    out.push(...rec(0x55, level + 3, pd));
+    out.push(...rec(0x47, level + 1, [...ctrlId('gso '), ...u32(((p.pic.attr ?? 1) | (4 << 15) | (2 << 18)) >>> 0), ...u32(p.pic.voff || 0), ...u32(p.pic.hoff || 0), ...u32(p.pic.w), ...u32(p.pic.h), ...u32(p.pic.z || 0), ...new Array(20).fill(0)]));   // attr bit 0 = as a character (default); bits 15-17 / 18-19 = width / height absolute (otherwise rHWP reads them as shares of the paper); see hwp-reader pictureOf
+    // shape component: the picture's own ids, offset, group level, versions, initial and current size, flip, angle, centre, then the rendering matrices
+    // (identity translation, scale and rotation). Without the sizes and matrices rHWP does not know the size of an inline picture.
+    const f64 = (x) => [...new Uint8Array(new Float64Array([x]).buffer)], ident = [1, 0, 0, 0, 1, 0].flatMap(f64);
+    const sc = p.pic.shape === false ? new Array(20).fill(0)
+      : [...ctrlId('$pic'), ...ctrlId('$pic'), ...u32(0), ...u32(0), ...u16(0), ...u16(0), ...u32(p.pic.w), ...u32(p.pic.h), ...u32(p.pic.w), ...u32(p.pic.h), ...u32(0), ...u16(0), ...u32(p.pic.w >> 1), ...u32(p.pic.h >> 1), ...[...u16(1), ...ident, ...ident, ...ident]];
+    out.push(...rec(0x4c, level + 2, sc));
+    // PICTURE record: border colour / width / attr, 4 corner x and y, crop rectangle (in the picture's own units, imgDim), padding, contrast / brightness / effect,
+    // binary id, then border opacity, instance id, effect flags (0) and the picture's full size (imgDim) as rHWP and Hancom write them.
+    const P = p.pic, dim = P.dim || [P.w, P.h], crop = P.crop || [0, 0, dim[0], dim[1]], i32 = (n) => u32(n >>> 0);
+    const pd = [...u32(0), ...u32(0), ...u32(0), ...[0, P.w, P.w, 0].flatMap(i32), ...[0, 0, P.h, P.h].flatMap(i32), ...crop.flatMap(i32), ...new Array(8).fill(0), 0, 0, 0, ...u16(P.bin), 0, ...u32(0), ...u32(0), ...u32(dim[0]), ...u32(dim[1])];
+    out.push(...rec(0x55, level + 2, pd));
   }
   if (p.obj) {
     out.push(...rec(0x47, level + 1, [...ctrlId(p.obj.id), ...u32(0), ...u32(0), ...u32(0), ...u32(p.obj.w || 0), ...u32(p.obj.h || 0), ...new Array(24).fill(0)]));

@@ -217,6 +217,34 @@ function readSecd(ctl, ctx) {
   }
 }
 
+// A picture keeps how it sits on the page: inline or floating (relative to paper / page / paragraph / column), offsets, stacking value and crop.
+// Object header (ctl.rec.d): id(4) attr(4) vertOffset(4) horzOffset(4) width(4) height(4) zOrder(4). attr bits: 0 as a character, 3-4 vertical
+// relative to (0 paper, 1 page, 2 paragraph), 5-7 vertical align, 8-9 horizontal relative to (0 paper, 1 page, 2 column, 3 paragraph),
+// 10-12 horizontal align, 21-23 text wrap (4 behind text, 5 in front of text). PICTURE record: crop rectangle (4 x i32) at offset 44.
+function pictureOf(ctl, pic, v, bin, w, h, ctx) {
+  const out = {bin, w, h}, d = ctl.rec.d;
+  if (d.length >= 28) {
+    const attr = v.getUint32(4, true);
+    out.place = {
+      inline: !!(attr & 1), vertRelTo: (attr >> 3) & 3, vertAlign: (attr >> 5) & 7, horzRelTo: (attr >> 8) & 3, horzAlign: (attr >> 10) & 7, wrap: (attr >> 21) & 7,
+      vertOffset: v.getInt32(8, true), horzOffset: v.getInt32(12, true),
+    };
+    out.z = v.getInt32(24, true);
+  }
+  if (pic.d.length >= 60) {
+    const p = dv(pic.d), l = p.getInt32(44, true), t = p.getInt32(48, true), r = p.getInt32(52, true), bt = p.getInt32(56, true);
+    // The picture's full size (imgDim) sits after the effect flags at the end of the record (border opacity 1, instance id 4, effect flags 4, size 8); rHWP
+    // reads it the same way. The crop rectangle is in those units, so the cut-away shares are rect / size (right and bottom: 1 - rect / size).
+    // Records with picture effects (flags != 0) have the size further on; they fall back to the rectangle's own right / bottom edge below.
+    let dim = null;
+    if (pic.d.length >= 90 && p.getUint32(78, true) === 0) { const dw = p.getUint32(82, true), dh = p.getUint32(86, true); if (dw > 0 && dh > 0 && dw < 1e8 && dh < 1e8) dim = {w: dw, h: dh}; }
+    if (r > l && bt > t) {
+      if (dim) { out.dim = dim; out.cropRect = {l, t, r, b: bt}; }
+      else if (l > 0 || t > 0) out.cropRect = {l, t, r, b: bt};   // size unknown: take the rectangle's right / bottom edge as the full size (only left / top crops are seen)
+    }
+  }
+  return out;
+}
 function parseObject(ctl, ctx) {
   const d = ctl.rec.d, id = String.fromCharCode(d[3], d[2], d[1], d[0]);
   if (d.length < 24) return null;
@@ -224,7 +252,7 @@ function parseObject(ctl, ctx) {
   if (id === 'tbl ') return {tbl: parseTable(ctl, ctx, w, hh)};
   if (id === 'gso ') {
     const pic = ctl.kids.find(r => r.tag === T.PICTURE);
-    if (pic && pic.d.length >= 73) { const bin = dv(pic.d).getUint16(71, true); if (ctx.model.bin.has(bin)) return {pic: {bin, w, h: hh}}; }
+    if (pic && pic.d.length >= 73) { const bin = dv(pic.d).getUint16(71, true); if (ctx.model.bin.has(bin)) return {pic: pictureOf(ctl, pic, v, bin, w, hh, ctx)}; }
     if (pic) ctx.model.lostCounts.pictures++; else if (ctl.kids.some(r => r.tag === 0x54)) ctx.model.lostCounts.ole++; else ctx.model.lostCounts.shapes++;
     return placeholder(ctx, w, hh);
   }

@@ -3,6 +3,7 @@
 import {zipChunks} from '../common/zip-writer.mjs?v=b46d7dd1';
 import {xmlText} from '../common/bytes.mjs?v=2922f7f6';
 import {hwpPicXml} from './hwpx-pic.mjs?v=ff5ed76d';
+import {cropShares} from './hwp-pic-edit.mjs?v=0';
 
 const NS = 'xmlns:ha="http://www.hancom.co.kr/hwpml/2011/app" xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph" xmlns:hp10="http://www.hancom.co.kr/hwpml/2016/paragraph" xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section" xmlns:hc="http://www.hancom.co.kr/hwpml/2011/core" xmlns:hh="http://www.hancom.co.kr/hwpml/2011/head" xmlns:hhs="http://www.hancom.co.kr/hwpml/2011/history" xmlns:hm="http://www.hancom.co.kr/hwpml/2011/master-page" xmlns:hpf="http://www.hancom.co.kr/schema/2011/hpf" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf/"';
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>\n';
@@ -83,7 +84,10 @@ export function* sectionXml(m, si, ids) {
   }
   function picture(p, name) {
     const fl = p.float; // a picture the user placed on the page (p.float = {x, y} in HWPUNIT from the paper's top-left): in front of the text
-    return hwpPicXml({ id: ++objId, bin: name, w: p.w || 8000, h: p.h || 6000, floating: !!fl, x: fl?.x, y: fl?.y });
+    // a picture read from a binary HWP keeps its placement (place), crop (cropRect, in the picture's own units) and stacking value (z)
+    const cr = p.cropRect, W = p.w || 8000, H = p.h || 6000;
+    const crop = cr || p.crop ? cropShares(p) : null;
+    return hwpPicXml({ id: ++objId, bin: name, w: W, h: H, floating: !!fl, x: fl?.x, y: fl?.y, crop, zOrder: p.z != null ? p.z : null, place: p.place || null });
   }
   function* table(t) {
     const id = ++objId;

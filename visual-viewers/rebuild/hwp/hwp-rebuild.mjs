@@ -5,7 +5,8 @@ import {hwpxChunks, HWPX_MIME} from './hwpx-writer.mjs?v=23492cc3';
 import {toBlob as anyBlob} from '../common/bytes.mjs?v=2922f7f6';
 import {applyRunEdits, baseSpansOf, uniqueNames} from '../common/edits.mjs?v=1b445f45';
 import {capsFor} from '../common/charfmt.mjs?v=a7f94eec';
-import {groupByPara, withPictures, blobOf} from '../common/pictures.mjs?v=0b19a581';
+import {groupByPara, withPictures, blobOf, normalizePictures, Undo} from '../common/pictures.mjs?v=0b19a581';
+import {applyPictureEdits, applyZOrder, paraIndex} from './hwp-pic-edit.mjs?v=0';
 
 export const outputExt = 'hwpx';
 export const outputMime = HWPX_MIME;
@@ -84,12 +85,9 @@ export const formatList = model => model?.dist ? [{value: 'hwp', label: 'Save as
  * anchor paragraph is on, so `page` itself is not stored). Without them it is an inline picture (treatAsChar=1) in a new paragraph before / after
  * the anchor paragraph. The image goes to BinData/ and the manifest. The model is left unchanged. Not available for "Save as HWP" (binary).
  */
-function addPictures(model, pics, undo) {
+function addPictures(model, pics, undo, made) {
   const groups = groupByPara(pics);
-  const home = new Map();
-  const outerOf = new Map();   // paragraph inside a table cell -> the top-level paragraph that holds the table
-  const walk = (arr, outer) => { for (const p of arr) { home.set(p.id, [arr, p]); if (outer) outerOf.set(p.id, outer); for (const r of p.runs) if (r.tbl) for (const row of r.tbl.rows) for (const c of row) walk(c.paras, outer || p); } };
-  model.sections.forEach(sec => walk(sec.blocks, null));
+  const {home, outerOf} = paraIndex(model);   // outerOf: paragraph inside a table cell -> the top-level paragraph that holds the table
   let n = 0;
   const keys = [];
   undo.add(() => { for (const k of keys) model.bin.delete(k); });
@@ -97,7 +95,9 @@ function addPictures(model, pics, undo) {
     const key = 'user' + n++;
     model.bin.set(key, {ext: p.ext === 'jpeg' ? 'jpg' : 'png', blob: new Blob([p.bytes], {type: p.mime})});
     keys.push(key);
-    return {pic: {bin: key, w: Math.round(p.w * 100), h: Math.round(p.h * 100), ...(float ? {float: {x: Math.round(p.at.x * 100), y: Math.round(p.at.y * 100)}} : {})}};
+    const r = {pic: {bin: key, w: Math.round(p.w * 100), h: Math.round(p.h * 100), ...(p.crop ? {crop: p.crop} : {}), ...(float ? {float: {x: Math.round(p.at.x * 100), y: Math.round(p.at.y * 100)}} : {})}};
+    if (p.key && made) made.set(p.key, r);
+    return r;
   };
   for (const [para, g] of groups) {
     const h = home.get(para);
@@ -119,7 +119,22 @@ export async function* saveChunks(model, opts) {
     if (opts.pictures?.length) throw new HwpError('format', 'Pictures can be added when saving as HWPX, not as HWP.');
     yield await (await import('./hwp-write.mjs')).writeHwp(model, opts); return;
   }
-  yield* withPictures(model, opts?.pictures, addPictures, () => hwpxChunks(model, opts));
+  const edits = opts?.edits;
+  if (!edits?.pictures?.length && !edits?.zorder?.length) {
+    // a new picture's crop and its key (picture-editing contract) ride along with the normalized record, by position
+    const src = opts?.pictures;
+    yield* withPictures(model, src, (m, pics, undo) => { if (src) pics.forEach((q, i) => { if (src[i]?.crop) q.crop = src[i].crop; if (src[i]?.key) q.key = src[i].key; }); addPictures(m, pics, undo); }, () => hwpxChunks(model, opts));
+    return;
+  }
+  // edits of pictures the file already holds (see hwp-pic-edit.mjs), then the new pictures, then the stacking order; the model is restored afterwards
+  const undo = new Undo(), made = new Map(), src = opts.pictures || [], pics = normalizePictures(src);
+  try {
+    applyPictureEdits(model, edits, undo);
+    pics.forEach((q, i) => { if (src[i]?.crop) q.crop = src[i].crop; if (src[i]?.key) q.key = src[i].key; });
+    if (pics.length) addPictures(model, pics, undo, made);
+    applyZOrder(model, edits.zorder, made, undo);
+    yield* hwpxChunks(model, opts);
+  } finally { undo.run(); }
 }
 export const save = (model, opts) => blobOf(saveChunks(model, opts), outputMime);
 export {numberParas};
