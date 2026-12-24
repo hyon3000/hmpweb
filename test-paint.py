@@ -392,6 +392,24 @@ try:
         keys(Keys.ENTER); idle()
         check('  and is put down', js('return __T.count(0,0,300,200,"green")') >= 1900, str(js('return __T.count(0,0,300,200,"green")')))
 
+    @part('very big picture')
+    def _():
+        js("""window.__big = null; const c = new OffscreenCanvas(7000, 5000), g = c.getContext('2d'); g.fillStyle = '#3070c0'; g.fillRect(0, 0, 7000, 5000); g.fillStyle = '#e04020'; g.fillRect(1000, 1000, 2000, 1500);
+              c.convertToBlob({ type: 'image/png' }).then(b => { window.__big = new File([b], 'big-test.png', { type: 'image/png' }); });""")
+        made = wait(lambda: js('return !!window.__big'), 90)
+        check('a 7000 x 5000 test picture was made', made)
+        js("__T.app.openFile(window.__big)")
+        ok = dlg_wait('Very big picture', 90)
+        check('very big picture: Paint offers a smaller copy', ok and 'smaller copy' in (js('return __T.topDlg()?.textContent') or ''), str(js('return __T.topDlg()?.textContent')))
+        if ok: time.sleep(.3); shot('32-dialog-very-big-1280', 'A very big picture (7000 x 5000 = 35 million pixels): Paint offers a smaller copy that fits in memory')
+        dlg_btn('Open smaller copy'); no_dlg(); idle(90)
+        wait(lambda: st()['file'] == 'big-test.png', 60)
+        s2 = st()
+        check('  the smaller copy opens and stays under the pixel limit', s2['file'] == 'big-test.png' and s2['w'] * s2['h'] <= js('return 32e6') and s2['w'] > 3000, f"{s2['w']}x{s2['h']} {s2['file']}")
+        px = js('return __T.flat(Math.round(__T.app.doc.width * 2000 / 7000), Math.round(__T.app.doc.height * 1750 / 5000))')
+        check('  the picture is right (the red block is where it was)', px[0] > 180 and px[1] < 110, str(px))
+        js("window.__big = null; __T.app.newImage(480, 360, [255,255,255,255])"); idle()
+
     @part('effects')
     def _():
         js("__T.app.newImage(480, 360, [255,255,255,255])"); time.sleep(.3)
@@ -587,6 +605,42 @@ try:
         dlg_btn('Cancel'); no_dlg()
         menu('Image', 'Rotate by any angle…'); dlg_wait('Rotate by any angle'); dlg_field('Angle in degrees', -37); time.sleep(.5)
         shot('44-dialog-rotate-390', 'Rotate by any angle at 390 px (typed -37, live preview)')
+        dlg_btn('Cancel'); no_dlg()
+        # every dialog at phone width: it fits on the screen and its buttons are not covered
+        fit_js = """const x = __T.topDlg(); if (!x) return null; const r = x.getBoundingClientRect();
+          const bs = [...x.querySelectorAll('.pt-dlg-actions button')];
+          const vis = bs.length > 0 && bs.every(b => { const q = b.getBoundingClientRect(), cx = q.left + q.width / 2, cy = q.top + q.height / 2, e = document.elementFromPoint(cx, cy); return q.width > 0 && cx >= 0 && cx <= innerWidth && cy >= 0 && cy <= innerHeight && (e === b || b.contains(e)); });
+          return [r.left >= -1 && r.right <= innerWidth + 1 && r.top >= -1 && r.bottom <= innerHeight + 1, vis, [Math.round(r.left), Math.round(r.right), Math.round(r.top), Math.round(r.bottom)]];"""
+        for path, title, name, what in [
+                (('File', 'New…'), 'New picture', '46-dialog-new-390', 'File > New at 390 px'),
+                (('Image', 'Resize and skew…'), 'Resize and skew', '47-dialog-resize-skew-390', 'Resize and skew at 390 px'),
+                (('Image', 'Canvas size…'), 'Canvas size', '48-dialog-canvas-size-390', 'Canvas size at 390 px'),
+                (('Image', 'Image properties…'), 'Image properties', '49-dialog-image-properties-390', 'Image properties at 390 px'),
+                (('File', 'Save as…'), 'Save as', '50-dialog-save-as-390', 'Save as at 390 px'),
+                (('Adjustments', 'Hue and saturation…'), 'Hue and saturation', '51-dialog-hue-saturation-390', 'Hue and saturation at 390 px: the picture stays visible above it'),
+                (('Layer', 'Separate into layers', 'Separate by colour…'), 'Separate by colour', '52-dialog-separate-colour-390', 'Separate by colour at 390 px'),
+                (('Select', 'Select subject and colours', 'Select colour range…'), None, '53-dialog-colour-range-390', 'Select colour range at 390 px'),
+                (('Layer', 'Layer style (shadow, glow, stroke, bevel)…'), None, '54-dialog-layer-style-390', 'Layer style at 390 px'),
+                (('Help', 'Keyboard shortcuts'), 'Keyboard shortcuts', '55-dialog-shortcuts-390', 'Keyboard shortcuts at 390 px'),
+                (('Help', 'About Paint'), 'About Paint', '56-dialog-about-390', 'About Paint at 390 px')]:
+            try:
+                menu(*path)
+                ok = dlg_wait(title, 10)
+                if ok: time.sleep(.5); shot(name, what)
+                f = js(fit_js) if ok else None
+                check('phone: ' + ' > '.join(path) + ' fits and its buttons can be pressed', bool(f and f[0] and f[1]), str(f))
+            finally:
+                js("for(const x of [...document.querySelectorAll('#dlg-paint dialog.pt-dlg')])if(x.open){const b=x.querySelector('.pt-dlg-x');b&&b.click()}"); no_dlg(5)
+        js("document.querySelector('#dlg-paint .pt-ribbon .pt-rbig[title^=\"Edit colours\"]').click()")
+        if dlg_wait('Edit colours', 10):
+            time.sleep(.4); shot('57-dialog-edit-colours-390', 'Edit colours at 390 px')
+            f = js(fit_js); check('phone: Edit colours fits and its buttons can be pressed', bool(f and f[0] and f[1]), str(f))
+        else: check('phone: Edit colours opens', False)
+        js("const x=__T.topDlg();x&&x.querySelector('.pt-dlg-x').click()"); no_dlg(5)
+        js("__T.app.openGallery()"); dlg_wait('Effects'); time.sleep(1)
+        f = js(fit_js); check('phone: gallery buttons can be pressed', bool(f and f[0] and f[1]), str(f))
+        gw = js("const g=document.querySelector('#dlg-paint .pt-gallery');return [g.scrollWidth, g.clientWidth, [...g.querySelectorAll('.pt-gal-params input[type=number]')].filter(i=>{const q=i.getBoundingClientRect();return q.width>0&&q.right<=innerWidth}).length, g.querySelectorAll('.pt-gal-params input[type=number]').length]")
+        check('phone: gallery is not wider than the screen and every setting can be reached', gw[0] <= gw[1] + 1 and gw[2] == gw[3] and gw[3] > 0, str(gw))
         dlg_btn('Cancel'); no_dlg()
         js("__T.app.setAdvanced(true)"); time.sleep(.4)
         d.find_element(By.CSS_SELECTOR, '#dlg-paint .pt-paneltoggle').click(); time.sleep(.5)

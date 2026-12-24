@@ -54,7 +54,7 @@ export function numberField({ label, min, max, step = 1, value, unit = '', onInp
   const fire = v => onInput?.(v);
   num.addEventListener('input', () => { const v = +num.value; if (!Number.isFinite(v)) return; if (range) range.value = String(v); fire(v); });
   range?.addEventListener('input', () => { num.value = range.value; fire(+range.value); });
-  const row = h('label', { class: 'pt-field' + (wide ? ' pt-field-wide' : '') }, h('span', { class: 'pt-label', textContent: label }), range, num, unit ? h('span', { class: 'pt-unit', textContent: unit }) : null);
+  const row = h('label', { class: 'pt-field pt-numfield' + (wide ? ' pt-field-wide' : '') }, h('span', { class: 'pt-label', textContent: label }), range, num, unit ? h('span', { class: 'pt-unit', textContent: unit }) : null);
   row.set = v => { num.value = String(v); if (range) range.value = String(v); };
   row.get = () => +num.value;
   row.input = num;
@@ -161,7 +161,8 @@ export async function editColours(app, which = 'fg') {
   const start = app.colors[which].slice();
   let [hh, s, v] = rgb2hsv(...start), a = start[3];
   const sv = h('canvas', { width: 200, height: 160, class: 'pt-sv', 'aria-label': 'Saturation and brightness' }), hue = h('canvas', { width: 20, height: 160, class: 'pt-hue', 'aria-label': 'Hue' });
-  const swatch = h('div', { class: 'pt-swatch-big' }), old = h('div', { class: 'pt-swatch-big', style: { background: hex(start) }, title: 'Before' });
+  const swatch = h('div', { class: 'pt-swatch-big', title: 'New' }), old = h('div', { class: 'pt-swatch-big', title: 'Before' });
+  old.style.setProperty('--c', `rgba(${start[0]},${start[1]},${start[2]},${start[3] / 255})`);
   const fields = {};
   const mk = (k, label, max) => { const f = h('input', { type: 'number', min: 0, max, step: 1, class: 'pt-num', 'aria-label': label }); fields[k] = f; return h('label', { class: 'pt-field' }, h('span', { class: 'pt-label', textContent: label }), f); };
   const hexIn = h('input', { type: 'text', maxLength: 7, class: 'pt-hex', 'aria-label': 'Hex colour code' });
@@ -173,7 +174,7 @@ export async function editColours(app, which = 'fg') {
     g.strokeStyle = v > 0.5 ? '#000' : '#fff'; g.beginPath(); g.arc(s * 200, (1 - v) * 160, 5, 0, Math.PI * 2); g.stroke();
     const k = hue.getContext('2d'); for (let y = 0; y < 160; y++) { k.fillStyle = `rgb(${hsv2rgb(y / 160 * 360, 1, 1)})`; k.fillRect(0, y, 20, 1); }
     k.strokeStyle = '#000'; k.strokeRect(0.5, hh / 360 * 160 - 1.5, 19, 3);
-    const c = cur(); swatch.style.background = `rgba(${c[0]},${c[1]},${c[2]},${a / 255})`;
+    const c = cur(); swatch.style.setProperty('--c', `rgba(${c[0]},${c[1]},${c[2]},${a / 255})`);
     const [H, S, V] = [hh, s, v]; fields.r.value = c[0]; fields.g.value = c[1]; fields.b.value = c[2]; fields.a.value = a; fields.h.value = Math.round(H); fields.s.value = Math.round(S * 100); fields.v.value = Math.round(V * 100);
     if (document.activeElement !== hexIn) hexIn.value = hex(c);
   };
@@ -191,7 +192,7 @@ export async function editColours(app, which = 'fg') {
   for (const k of ['h', 's', 'v']) fields[k].addEventListener('input', () => { hh = clampN(+fields.h.value || 0, 0, 359.99); s = clampN(+fields.s.value || 0, 0, 100) / 100; v = clampN(+fields.v.value || 0, 0, 100) / 100; paint(); });
   hexIn.addEventListener('input', () => { const c = parseHex(hexIn.value); if (c) { [hh, s, v] = rgb2hsv(...c); paint(); } });
   paint();
-  const r = await openDialog(app, 'Edit colours', { body, wide: true, buttons: [['Add to custom colours', 'custom'], ['OK', 'ok', { primary: true }], ['Cancel', 'cancel']], onButton: val => { if (val === 'custom') { app.addCustom(cur()); return true; } } }).result;
+  const r = await openDialog(app, 'Edit colours', { body, cls: 'pt-coldlg', buttons: [['Add to custom colours', 'custom'], ['OK', 'ok', { primary: true }], ['Cancel', 'cancel']], onButton: val => { if (val === 'custom') { app.addCustom(cur()); return true; } } }).result;
   if (r === 'ok' || r === 'custom') { app.setColor(which, cur()); return cur(); }
   return null;
 }

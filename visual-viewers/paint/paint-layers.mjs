@@ -224,7 +224,7 @@ async function runLibOpNow(app, opOrId) {
       if (!l) return;
       const img = readRegion(l, layerRect(l));
       const res = await runOp(app, op.id, op.id === 'decompose' ? { img, mode: params.mode } : { img, o: params }, title);
-      const list = res.layers || [];
+      const list = (res.layers || []).map(x => ({ ...x, name: x.name && x.name.replace(/\b([Cc])olor\b/g, '$1olour') })); // HMP spells it "colour"
       if (!list.length) { app.status('Nothing came out of this picture.'); return; }
       const folder = (op.id === 'decompose' ? 'Channels (' + String(params.mode).toUpperCase() + ')' : title) + ' of ' + l.name;
       addLayers(app, list, title, { dx: l.x, dy: l.y, group: [...(l.group || []), folder], hide: l });

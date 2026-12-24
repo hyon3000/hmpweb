@@ -158,6 +158,7 @@ dialog#dlg-paint::backdrop{background:#0006}
 /* sub-windows */
 #dlg-paint .pt-dlg{padding:0;border:1px solid #9aa3b5;border-radius:8px;background:#fff;color:#1d2330;box-shadow:0 10px 30px #0004;min-width:min(340px,calc(100vw - 16px));max-width:min(560px,calc(100vw - 16px));max-height:calc(100dvh - 24px);overflow:auto}
 #dlg-paint .pt-dlg.pt-wide{max-width:min(980px,calc(100vw - 16px));width:min(980px,calc(100vw - 16px))}
+#dlg-paint .pt-dlg.pt-coldlg{max-width:min(720px,calc(100vw - 16px))}
 #dlg-paint .pt-dlg::backdrop{background:#0002}
 #dlg-paint .pt-dlg.pt-modeless{position:fixed;z-index:40;margin:0}
 #dlg-paint .pt-dlg.pt-side{right:12px;top:110px;left:auto;bottom:auto;width:min(380px,calc(100vw - 24px))}
@@ -165,6 +166,10 @@ dialog#dlg-paint::backdrop{background:#0006}
 #dlg-paint .pt-dlg .caption{background:#f3f5f9;border-bottom:1px solid #dde2eb;padding:6px 10px;font-size:13px;font-weight:600;border-radius:8px 8px 0 0}
 #dlg-paint .pt-dlg-x{border:0;background:transparent;font-size:19px;padding:0 6px;min-height:24px}
 #dlg-paint .pt-dlg-body{padding:10px 12px}
+/* a tall dialog keeps its title and buttons on screen; only the middle scrolls */
+#dlg-paint .pt-dlg[open]{display:flex;flex-direction:column;overflow:hidden}
+#dlg-paint .pt-dlg[open]>.caption,#dlg-paint .pt-dlg[open]>.pt-dlg-actions{flex:none}
+#dlg-paint .pt-dlg[open]>.pt-dlg-body{flex:1 1 auto;min-height:0;overflow:auto}
 #dlg-paint .pt-dlg-body .pt-field{display:flex;margin:5px 0;justify-content:space-between;flex-wrap:wrap}
 #dlg-paint .pt-dlg-actions{display:flex;justify-content:flex-end;gap:6px;padding:8px 12px 12px}
 #dlg-paint .pt-dlg-actions button{min-width:76px;min-height:30px;border:1px solid #b9c1d0;background:#fff;border-radius:5px}
@@ -172,6 +177,20 @@ dialog#dlg-paint::backdrop{background:#0006}
 #dlg-paint .pt-wideinput{min-width:200px;flex:1;padding:3px 5px;font:inherit}
 #dlg-paint .pt-params{display:flex;flex-direction:column;gap:2px}
 #dlg-paint .pt-params .pt-field{justify-content:space-between}
+#dlg-paint .pt-params .pt-field.pt-check{justify-content:flex-start}
+/* number settings in dialogs line up in columns: label | slider | number | unit */
+#dlg-paint .pt-dlg-body .pt-numfield{display:grid;grid-template-columns:minmax(80px,1fr) minmax(56px,120px) 70px 26px;gap:6px;align-items:center}
+#dlg-paint .pt-dlg-body .pt-numfield>.pt-label{grid-column:1}
+#dlg-paint .pt-dlg-body .pt-numfield>input[type=range]{grid-column:2;width:100%;min-width:0;margin:0}
+#dlg-paint .pt-dlg-body .pt-numfield>.pt-num{grid-column:3;width:100%;box-sizing:border-box}
+#dlg-paint .pt-dlg-body .pt-numfield>.pt-unit{grid-column:4}
+#dlg-paint .pt-dlg-body .pt-numfield>button{grid-column:2/-1;justify-self:start}
+#dlg-paint .pt-gal-params .pt-numfield{grid-template-columns:minmax(0,1fr) 64px 26px;row-gap:1px}
+#dlg-paint .pt-gal-params .pt-numfield>.pt-label{grid-column:1/-1}
+#dlg-paint .pt-gal-params .pt-numfield>input[type=range]{grid-column:1}
+#dlg-paint .pt-gal-params .pt-numfield>.pt-num{grid-column:2}
+#dlg-paint .pt-gal-params .pt-numfield>.pt-unit{grid-column:3}
+#dlg-paint .pt-layerprops .pt-numfield{grid-template-columns:56px minmax(56px,1fr) 70px 26px}
 #dlg-paint .pt-params textarea{width:100%;min-height:70px;font:12px monospace}
 #dlg-paint .pt-levels{display:flex;flex-wrap:wrap;gap:4px;align-items:flex-end}
 #dlg-paint .pt-lv{display:flex;flex-direction:column;font-size:11px}
@@ -180,6 +199,19 @@ dialog#dlg-paint::backdrop{background:#0006}
 #dlg-paint .pt-busy{color:#6b7385;font-size:12px}
 #dlg-paint .pt-swatches{display:flex;gap:4px;flex-wrap:wrap}
 #dlg-paint .pt-swatch{width:24px;height:24px;border:1px solid #888;border-radius:4px;padding:0}
+/* Edit colours: colour lists on the left, the picker and the numbers on the right */
+#dlg-paint .pt-colours{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:18px;align-items:start}
+#dlg-paint .pt-col-left{min-width:0}
+#dlg-paint .pt-colgrid{display:flex;flex-wrap:wrap;gap:4px;max-width:330px}
+#dlg-paint .pt-colgrid .pt-chip{width:26px;height:26px}
+#dlg-paint .pt-svrow{display:flex;gap:8px;align-items:flex-start}
+#dlg-paint .pt-svrow canvas{cursor:crosshair;touch-action:none;border:1px solid #9aa3b5}
+#dlg-paint .pt-svrow .pt-swatches{flex-direction:column;flex-wrap:nowrap}
+#dlg-paint .pt-swatch-big{width:46px;height:34px;border:1px solid #9aa3b5;border-radius:4px;--c:transparent;background-image:linear-gradient(var(--c),var(--c)),linear-gradient(45deg,#ccc 25%,transparent 25%,transparent 75%,#ccc 75%),linear-gradient(45deg,#ccc 25%,#fff 25%,#fff 75%,#ccc 75%);background-size:100% 100%,10px 10px,10px 10px;background-position:0 0,0 0,5px 5px} /* the colour over a chequerboard, so see-through colours show */
+#dlg-paint .pt-colfields{display:grid;grid-template-columns:1fr 1fr;gap:2px 14px;margin-top:8px}
+#dlg-paint .pt-dlg-body .pt-colfields .pt-field{margin:0;flex-wrap:nowrap}
+#dlg-paint .pt-colfields .pt-field:last-child{grid-column:1/-1}
+@media (max-width:640px){#dlg-paint .pt-colours{grid-template-columns:1fr}}
 #dlg-paint .pt-anchor{display:grid;grid-template-columns:repeat(3,24px);gap:2px}
 #dlg-paint .pt-anc{width:24px;height:24px;padding:0;border:1px solid #b9c1d0;background:#fff;border-radius:3px}
 #dlg-paint .pt-anc.on{background:#1a73e8;border-color:#1a73e8}
@@ -219,15 +251,17 @@ dialog#dlg-paint::backdrop{background:#0006}
   #dlg-paint .pt-tb-swap{display:none}
   #dlg-paint .pt-s-cursor,#dlg-paint .pt-s-sel{display:none}
   #dlg-paint .pt-zslider{width:70px}
-  #dlg-paint .pt-gallery{grid-template-columns:1fr;grid-template-rows:auto auto minmax(120px,1fr) auto;height:auto;min-height:0}
+  #dlg-paint .pt-gallery{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(120px,1fr) auto;height:auto;min-height:0}
+  #dlg-paint .pt-gallery>*{min-width:0}
   #dlg-paint .pt-gal-groups{flex-direction:row;overflow-x:auto;overflow-y:hidden;white-space:nowrap}
+  #dlg-paint .pt-gal-group{flex:none}
   #dlg-paint .pt-gal-grid{grid-template-columns:repeat(auto-fill,minmax(82px,1fr));max-height:38dvh}
   #dlg-paint .pt-gal-item{min-height:84px}
   #dlg-paint .pt-thumb{width:74px;height:56px}
   #dlg-paint .pt-gal-params{border-left:0;padding-left:0;border-top:1px solid #eef0f4;padding-top:6px}
   #dlg-paint .pt-dlg.pt-gallery-dlg{left:4px;right:4px;top:4px;transform:none;width:auto;height:calc(100dvh - 8px);max-width:none}
-  #dlg-paint .pt-dlg.pt-side{left:4px;right:4px;top:auto;bottom:34px;width:auto;max-height:52dvh}
+  #dlg-paint .pt-dlg.pt-side{left:4px;right:4px;top:auto;bottom:44px;width:auto;max-height:52dvh}
   #dlg-paint .pt-rbig{min-height:46px}
   #dlg-paint button,#dlg-paint select{min-height:32px}
-  #dlg-paint .pt-pcol,#dlg-paint .pt-shapebtn{min-height:0}
+  #dlg-paint .pt-pcol,#dlg-paint .pt-shapebtn,#dlg-paint .pt-chip{min-height:0}
 }

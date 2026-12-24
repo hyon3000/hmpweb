@@ -26,10 +26,13 @@ export const fitSize = (w, h, cap = maxPixels()) => { const k = Math.min(1, Math
 // Asks before opening a smaller copy of a very big picture. Resolves with the smaller size, or null.
 export async function offerSmaller(app, W, H) {
   const s = fitSize(W, H);
+  const pr = app.shell?.root?.querySelector('.pt-progress'), was = !!pr && !pr.hidden; // no "Opening…" bar under the question
+  if (was) pr.hidden = true;
   const r = await openDialog(app, 'Very big picture', {
     body: h('p', { class: 'pt-msg', textContent: `This picture is very big (${W.toLocaleString()} × ${H.toLocaleString()} pixels). Paint will open a smaller copy (${s.w.toLocaleString()} × ${s.h.toLocaleString()}) so it fits in memory. The original file is not changed.` }),
     buttons: [['Open smaller copy', 'ok', { primary: true }], ['Cancel', 'cancel']],
   }).result;
+  if (was && r === 'ok') pr.hidden = false;
   return r === 'ok' ? s : null;
 }
 
