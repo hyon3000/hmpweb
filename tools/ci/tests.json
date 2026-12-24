@@ -562,6 +562,10 @@
    "kind": "node"
   },
   {
+   "file": "visual-viewers/pic-geom.test.mjs",
+   "kind": "node"
+  },
+  {
    "file": "visual-viewers/tex/dvi-view.test.mjs",
    "kind": "node"
   },
@@ -731,6 +735,15 @@
    "file": "test-paint-io-gimp.py",
    "kind": "selenium",
    "skip": "needs GIMP 2.10 (gimp-console, script-fu) and Pillow; run locally before releases"
+  },
+  {
+   "file": "test-pic-edit-core.py",
+   "kind": "selenium",
+   "skip": "needs LibreOffice (soffice) to draw the saved Word file; not installed on the CI runner"
+  },
+  {
+   "file": "test-pic-edit-core.mjs",
+   "kind": "node"
   }
  ]
 }

@@ -1195,8 +1195,8 @@ function hmpEditInfo(file) {
     if (rbk) return { mode: 'rebuild', kind: rbk, pics: true };
     if (ext === 'pdf') return { no: HMP_EDIT_NO_PDF };
     // Pictures can be added to every document type, also those whose text cannot be edited here (picture-only path in doc-edit.mjs).
-    if (/^(odg|otg|fodg)$/.test(raw)) return { no: 'Drawings are viewed only. You can still add pictures.', pics: { mode: 'pics', kind: raw === 'fodg' ? 'flatodf' : 'odg' } };
-    if (/^(fodt|fodp)$/.test(raw)) return { no: HMP_EDIT_NO_OLD, pics: { mode: 'pics', kind: 'flatodf' } };
+    if (/^(odg|otg|fodg)$/.test(raw)) return { no: 'Drawings are viewed only. You can still add and change pictures.', pics: { mode: 'pics', kind: raw === 'fodg' ? 'flatodf' : 'odg' } };
+    if (/^(fodt|fodp)$/.test(raw)) return { no: 'The text of this older file type cannot be edited here, but its pictures can. To edit the text, save a copy as DOCX, PPTX or ODT.', pics: { mode: 'pics', kind: 'flatodf' } };
     if (/^(tex|ltx|latex)$/.test(raw)) return { no: 'The typeset page is viewed only. You can still add pictures.', pics: { mode: 'pics', kind: 'tex' } };
     if (raw === 'dvi') return { no: 'DVI pages are viewed only. You can still add pictures; the copy is saved as a PDF.', pics: { mode: 'pics', kind: 'dvi' } };
     if (/^(wps|wpd|hwpml|pages|key)$/.test(raw)) return { no: HMP_EDIT_NO_OLD };
@@ -1226,7 +1226,7 @@ function hmpDocEditAttach(session, file) {
     if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
     host.insertBefore(bar, session.container); session.editBar = bar;
     let sync = () => {
-        const de = session.docEdit, n = de ? de.count() : 0, np = de?.pictureCount?.() || 0, nt = n - np, pl = (k, w) => k + ' ' + w + (k === 1 ? '' : 's');
+        const de = session.docEdit, n = de ? de.count() : 0, np = de?.pictureEditCount?.() ?? de?.pictureCount?.() ?? 0, nt = n - np, pl = (k, w) => k + ' ' + w + (k === 1 ? '' : 's');
         count.textContent = [nt ? pl(nt, 'text edit') : '', np ? pl(np, 'picture') : ''].filter(Boolean).join(' · ');
         undo.hidden = redo.hidden = revert.hidden = !de || !(n || de.canUndo() || de.canRedo());
         undo.disabled = !de?.canUndo(); redo.disabled = !de?.canRedo(); revert.disabled = !n;
@@ -1322,7 +1322,20 @@ function hmpDocEditAttach(session, file) {
         insertPic.onclick = () => { if (info.pics.unsupported) { say(info.no); return; } picInput.click(); }; // the file chooser opens right away (it needs this very click)
         for (const t of ['dragenter', 'dragover']) document.addEventListener(t, onDrag, true);
         document.addEventListener('drop', onDrop, true); document.addEventListener('paste', onPaste, true);
-        session.picCleanup = () => { for (const t of ['dragenter', 'dragover']) document.removeEventListener(t, onDrag, true); document.removeEventListener('drop', onDrop, true); document.removeEventListener('paste', onPaste, true); hideShield(); session.pics?.destroy(); session.pics = null; };
+        // The first press on the document loads the picture tools and selects the picture under the pointer in that same click (existing pictures can be clicked).
+        const onFirstPress = (e, ox = 0, oy = 0) => {
+            if (ctl || loading || !live() || info.pics.unsupported || (e.button != null && e.button !== 0) || e.target?.closest?.('dialog,.hmp-editbar')) return;
+            const x = e.clientX + ox, y = e.clientY + oy; if (!inView(x, y) || document.querySelector('dialog[open]:not(#playlist):not(.hmp-offline-banner)')) return;
+            whenReady(c => c.press(x, y)).catch(() => {});
+        };
+        const pressMain = e => onFirstPress(e);
+        document.addEventListener('pointerdown', pressMain, true);
+        const framed = new Set();
+        const hookFramePress = setInterval(() => {
+            if (ctl || !live()) { if (ctl) clearInterval(hookFramePress); return; }
+            for (const f of session.container.querySelectorAll('iframe')) { let d; try { d = f.contentDocument; } catch { continue; } if (!d || framed.has(d)) continue; framed.add(d); d.addEventListener('pointerdown', e => { const r = f.getBoundingClientRect(); onFirstPress(e, r.left + f.clientLeft, r.top + f.clientTop); }, true); }
+        }, 800);
+        session.picCleanup = () => { clearInterval(hookFramePress); document.removeEventListener('pointerdown', pressMain, true); for (const t of ['dragenter', 'dragover']) document.removeEventListener(t, onDrag, true); document.removeEventListener('drop', onDrop, true); document.removeEventListener('paste', onPaste, true); hideShield(); session.pics?.destroy(); session.pics = null; };
         if (info.pics.unsupported || info.no) { reason.textContent = info.no; sync(); }
     }
     if (info.no) { if (!info.pics) { reason.textContent = info.no; } sync(); return; }
