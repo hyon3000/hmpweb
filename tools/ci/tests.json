@@ -534,6 +534,10 @@
    "kind": "node"
   },
   {
+   "file": "test-gcode-processor.mjs",
+   "kind": "node"
+  },
+  {
    "file": "test-gcode-open.py",
    "kind": "selenium"
   },

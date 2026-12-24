@@ -1,4 +1,5 @@
-import {parseMesh,parsePly,gcodeSource,parseGcode,parseGcodeBytes,gcodeHasE} from './extra-geometry.mjs?v=3650a76c';
+import {parseMesh,parsePly,gcodeSource,parseGcode,parseGcodeBytes,gcodeSniff} from './extra-geometry.mjs?v=3650a76c';
+import {GcodeSession} from './gcode-pager.mjs';
 import {displayPrimitives} from './dxf-standard-geometry.mjs?v=3b5e30ab';
 import {openMeshDxf,UnsupportedMesh} from './mesh-dxf-index.mjs?v=70d17a1e';
 import {selectVisible3,selectVisibleFrame} from './cad-visibility.mjs?v=32f7618d';
@@ -26,7 +27,8 @@ const GPAL=Array.from({length:64},(_,i)=>{const t=i/63,h=t*240/60,f=h-Math.floor
 const GTRAVEL=[130,110,120];
 // G-code (printer, CNC, laser, gz, UFP): streamed moves, read straight from the bytes. Segments are stored as pages of 6 doubles each in one OPFS file
 // (sync access handle; memory pages without OPFS) and the first pages are shown while the rest of the file is still being read. Past the budget the rest is not drawn (noted in the viewer).
-async function gcodeFile(file,wrap,entry){mode=3;const src=await gcodeSource(file,wrap,entry);
+let gsess=null; // layered rows for the new G-code mode (gmeta / gget messages, see gcode-processor.mjs); fed by the same parse as the old segment pages
+async function gcodeFile(file,wrap,entry,wantMeta){mode=3;const src=await gcodeSource(file,wrap,entry);
  if(dir){try{gh=await (await dir.getFileHandle('g.bin',{create:true})).createSyncAccessHandle();gh.truncate(0);gOff=0;}catch{gh=null;}}
  const budget=gh?4000000:128*CHUNK,buf=new Float64Array(GCODE_PAGE*GST),T0=performance.now();let n=0,segs=0,b=empty(),lastPub=0,gap=500;
  // Framing ignores travel and strays: the extruding moves' x/y (0.25%..99.75% of a bounded uniform sample, so purge lines and parking moves fall outside) and their z range.
@@ -46,15 +48,21 @@ async function gcodeFile(file,wrap,entry){mode=3;const src=await gcodeSource(fil
   if(ax<b[0])b[0]=ax;if(ax>b[3])b[3]=ax;if(ay<b[1])b[1]=ay;if(ay>b[4])b[4]=ay;if(az<b[2])b[2]=az;if(az>b[5])b[5]=az;
   if(bx<b[0])b[0]=bx;if(bx>b[3])b[3]=bx;if(by<b[1])b[1]=by;if(by>b[4])b[4]=by;if(bz<b[2])b[2]=bz;if(bz>b[5])b[5]=bz;
   if(++n===GCODE_PAGE)flush();};
- const stop=()=>closed||segs>=budget;
- if((src.enc||'utf-8')==='utf-8')await parseGcodeBytes(src,emit6,stop,{printer:await gcodeHasE(src)});else await parseGcode(src,async([x,y])=>emit6(x[0],x[1],x[2],y[0],y[1],y[2]),stop);
+ let gp=null,gT=0;
+ const utf8=(src.enc||'utf-8')==='utf-8',sn=utf8?await gcodeSniff(src):null;
+ if(wantMeta&&utf8){const hd=async n=>{if(!dir)return null;try{const h=await (await dir.getFileHandle(n,{create:true})).createSyncAccessHandle();h.truncate(0);return h;}catch{return null;}};
+  gsess=new GcodeSession({fullHandle:await hd('g.rows'),lodHandle:await hd('g.lod'),kv:src.kv});gp=gsess.begin(sn);}
+ else if(wantMeta)postMessage({type:'gmeta',error:'unsupported-encoding'});
+ const stop=()=>{if(closed)return true;if(gp){const t=performance.now();if(t-gT>1500){gT=t;if(gp.nL>1)postMessage(gp.gmetaObject(false));}return false;}return segs>=budget;};
+ if(utf8)await parseGcodeBytes(src,gp?(ax,ay,az,bx,by,bz,kd,ms)=>{gp.onMove(ax,ay,az,bx,by,bz,kd,ms);emit6(ax,ay,az,bx,by,bz,kd);}:emit6,stop,{printer:sn.printer,...(gp?{meta:gp.meta}:{})});else await parseGcode(src,async([x,y])=>emit6(x[0],x[1],x[2],y[0],y[1],y[2]),stop);
+ if(gp&&!closed)postMessage(gsess.end());
  if(segs>=budget)truncated=true;flush();}
 function gRead(p){const f=p.gm||(gRd??=new Float64Array(GCODE_PAGE*GST));if(!p.gm)gh.read(f.subarray(0,p.n*GST),{at:p.g});const out=new Array(p.n);for(let i=0;i<p.n;i++){const o=i*GST;out[i]={p:[[f[o],f[o+1],f[o+2]],[f[o+3],f[o+4],f[o+5]]]};}return out;}
 async function read(p){if(p.g!==undefined||p.gm)return gRead(p);if(p.M)return threeStore.read(p);return JSON.parse(await (p.blob||await (await dir.getFileHandle(p.name)).getFile()).text());}
 // Each open model holds a Web Lock named after its scratch folder until this worker dies; folders without a lock (tab closed or page left mid-load) are swept so abandoned scratch data never piles up.
 async function sweepStale(){try{if(!navigator.locks?.query)return;const held=new Set(((await navigator.locks.query()).held||[]).map(l=>l.name));const stale=[];for await(const k of root.keys())if(k.startsWith('hmp-cad-')&&k!==self.diskName&&!held.has(k))stale.push(k);for(const k of stale)await root.removeEntry(k,{recursive:true}).catch(()=>{});}catch{}}
 async function disk(){try{root=await navigator.storage.getDirectory(); const name='hmp-cad-'+crypto.randomUUID();let locked=false;try{if(navigator.locks){await new Promise(r=>{navigator.locks.request(name,()=>{locked=true;r();return new Promise(()=>{});}).catch(r);});}}catch{}dir=await root.getDirectoryHandle(name,{create:true});self.diskName=name;if(locked)sweepStale();}catch{}}
-async function cleanup(){closed=true;try{gh?.close();}catch{}gh=null;threeStore?.close();threeStore=null;await mesh?.scratch.close();mesh=null;if(root&&self.diskName)await root.removeEntry(self.diskName,{recursive:true}).catch(()=>{});}
+async function cleanup(){closed=true;try{gsess?.close();}catch{}gsess=null;try{gh?.close();}catch{}gh=null;threeStore?.close();threeStore=null;await mesh?.scratch.close();mesh=null;if(root&&self.diskName)await root.removeEntry(self.diskName,{recursive:true}).catch(()=>{});}
 let stlColour=false; // set from the 84-byte header written by exchange-worker.js: attribute bytes are 0x8000|RGB555 only then
 function stlChunk(buf){const dv=new DataView(buf), a=[];for(let o=0;o+50<=dv.byteLength;o+=50){const p=[];for(let j=0;j<3;j++)p.push([0,1,2].map(k=>dv.getFloat32(o+12+j*12+k*4,true)));if(p.every(valid)){if(stlColour){const at=dv.getUint16(o+48,true);if(at&0x8000)p.c=[((at>>10)&31)*255/31|0,((at>>5)&31)*255/31|0,(at&31)*255/31|0];}a.push({p});}}return a;}
 async function stl(file){
@@ -162,6 +170,7 @@ async function open3mf(file){
 self.onmessage=async({data:m})=>{try{
  if(m.type==='close'){await cleanup();postMessage({type:'closed'});return;}
  if(m.type==='parts'){hiddenParts=new Set(m.hidden||[]);return;}
+ if(m.type==='gget'){const w=gsess?.getWindow(m.from,m.to,m.budget||2e6);if(!w){postMessage({type:'gwindow',id:m.id,error:'no-gmeta'});return;}postMessage({type:'gwindow',id:m.id,...w},[w.rows.buffer]);return;}
  if(m.type==='gview'){gTravel=!!m.travel;gZmax=m.zmax==null?Infinity:m.zmax+1e-6;return;}
  if(m.type==='open'){
  inputFormat=m.format;
@@ -170,6 +179,6 @@ self.onmessage=async({data:m})=>{try{
    if(closed){await mesh.scratch.close();mesh=null;return;}mode=3;total=mesh.index.total;bounds=mesh.index.bounds;postMessage({type:'ready',mode,bounds,total,unsupported:mesh.paper||0,partial:!!mesh.paper,disk:true,doc:null});return;
   }catch(e){if(!(e instanceof UnsupportedMesh))throw e;}
  }
- await disk();if(m.format==='3mf'){await open3mf(m.file);return;}if(m.format==='stl')await stl(m.file);else if(m.format==='gcode')await gcodeFile(m.file,m.wrap,m.entry);else if(['obj','off','ply'].includes(m.format))await extra(m.file,m.format);else await dxf(m.file,m.force3,m.solidGeometry,m.solidInfo);if(!total&&m.format!=='gcode')throw Error(inputFormat==='dxf'?'No drawable geometry was found in this DXF file. Text, hatches, dimensions and ACIS solids are not drawn by this viewer.':'No drawable geometry was found in this file.');postMessage({type:gAnnounced?'indexed':'ready',mode,bounds,total,unsupported,partial:unsupported>0||!!m.solidInfo?.solidCount,disk:!!dir,doc:mode===2?doc:null,truncated,...(m.format==='gcode'?{indexing:false,...gFinal()}:{})});}
+ await disk();if(m.format==='3mf'){await open3mf(m.file);return;}if(m.format==='stl')await stl(m.file);else if(m.format==='gcode')await gcodeFile(m.file,m.wrap,m.entry,m.gmeta);else if(['obj','off','ply'].includes(m.format))await extra(m.file,m.format);else await dxf(m.file,m.force3,m.solidGeometry,m.solidInfo);if(!total&&m.format!=='gcode')throw Error(inputFormat==='dxf'?'No drawable geometry was found in this DXF file. Text, hatches, dimensions and ACIS solids are not drawn by this viewer.':'No drawable geometry was found in this file.');postMessage({type:gAnnounced?'indexed':'ready',mode,bounds,total,unsupported,partial:unsupported>0||!!m.solidInfo?.solidCount,disk:!!dir,doc:mode===2?doc:null,truncated,...(m.format==='gcode'?{indexing:false,...gFinal()}:{})});}
  if(m.type==='view'){pending=m;void drain();}
  }catch(e){postMessage({type:'error',error:e.message||String(e)});}};
