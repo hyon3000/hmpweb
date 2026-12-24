@@ -1,0 +1,443 @@
+// Paint extension points (visual-viewers/paint/ext/index.mjs, guide: docs/paint-extensions.md). A fake feature registers a
+// tool, a filter, menu items, shortcuts, a panel, a file format, a command, a layer type and event handlers; the checks look
+// for them where Paint's window and commands look, and check that one undo step takes each change back. Also the shared
+// worker queue (paint-jobs.mjs) with fake workers. No browser.  Run: node test-paint-ext.mjs
+import { App, DEFAULT_OPTS } from './visual-viewers/paint/paint.mjs?v=0';
+import { Ext, loadFeatures, parseKey, eventKey, keyLabel } from './visual-viewers/paint/ext/index.mjs?v=0';
+import { FEATURES } from './visual-viewers/paint/ext/features.mjs?v=0';
+import { createDoc, createLayer, getPixel } from './visual-viewers/paint/paint-doc.mjs?v=0';
+import { makeMask } from './visual-viewers/paint/paint-mask.mjs?v=0';
+import { makeTool } from './visual-viewers/paint/paint-tools.mjs?v=0';
+import { effectList, applyEffect } from './visual-viewers/paint/paint-effects.mjs?v=0';
+import { decodeFile, encode, saveFormats } from './visual-viewers/paint/paint-files.mjs?v=0';
+import { menuDefs, TOOLBOX } from './visual-viewers/paint/paint-shell.mjs?v=0';
+import { WorkerQueue } from './visual-viewers/paint/paint-jobs.mjs?v=0';
+
+let pass = 0, fail = 0;
+const check = (ok, msg) => { if (ok) pass++; else { fail++; console.log('FAIL', msg); } };
+const tick = () => new Promise(r => setTimeout(r, 0));
+// just enough of a page for the option controls (paint-ui.mjs h() and numberField)
+class FakeEl {
+  constructor(tag) { Object.assign(this, { tagName: tag.toUpperCase(), nodeType: 1, children: [], style: {}, dataset: {}, attrs: {}, listeners: {}, className: '', value: '', checked: false, textContent: '', title: '', disabled: false, hidden: false, type: '' }); this.classList = { set: new Set(), add: c => this.classList.set.add(c), remove: c => this.classList.set.delete(c), toggle: (c, on) => (on ?? !this.classList.set.has(c)) ? this.classList.set.add(c) : this.classList.set.delete(c), contains: c => this.classList.set.has(c) }; }
+  append(...k) { this.children.push(...k); }
+  setAttribute(k, v) { this.attrs[k] = String(v); }
+  getAttribute(k) { return this.attrs[k] ?? null; }
+  addEventListener(t, f) { (this.listeners[t] ||= []).push(f); }
+  fire(t) { for (const f of this.listeners[t] || []) f({ target: this }); }
+}
+globalThis.document ??= { createElement: t => new FakeEl(t), createTextNode: t => ({ nodeType: 3, textContent: String(t) }), head: new FakeEl('head') };
+const quietly = async fn => { const w = console.warn; const said = []; console.warn = (...a) => said.push(a.map(String).join(' ')); try { await fn(); } finally { console.warn = w; } return said; };
+
+// A Paint window without a browser: the App's own code with stand-ins for the window, the view and the stage.
+function headlessApp(features, { w = 40, h = 30 } = {}) {
+  const app = Object.create(App.prototype), notes = [];
+  Object.assign(app, {
+    dialog: null, opts: { ...DEFAULT_OPTS }, advanced: true, units: 'px', colors: { fg: [0, 0, 0, 255], bg: [255, 255, 255, 255] }, recent: [], custom: [],
+    sel: null, float: null, quickMask: false, editMask: false, paths: [], currentPath: null, picked: new Set(), scratch: {},
+    toolId: 'brush', prevTool: 'brush', pointPick: null, fileName: 'Untitled.png', fileHandle: null, openedAs: 'New picture', styleCache: new WeakMap(),
+    working: 0, refreshPanels() {}, doc: createDoc(w, h), active: 0, notes,
+  });
+  const stage = { style: { cursor: '', vars: {}, setProperty(k, v) { this.vars[k] = v; }, removeProperty(k) { delete this.vars[k]; } }, dataset: {}, classList: { add() {}, remove() {}, toggle() {} }, focus() {} };
+  app.view = { invalidate() {}, invalidateAll() {}, selChanged() {}, drawOverlay() {}, extras: new Map(), overlays: new Set(), zoom: 1, dpr: 1, px: 0, py: 0, W: 400, H: 300, stage, zooms: [], fitted: null,
+    clampPan() {}, toScreen: (x, y) => ({ x, y }), toDoc: (x, y) => ({ x, y }), sx: x => x, sy: y => y,
+    zoomStep(d) { this.zooms.push(d); this.zoom *= d > 0 ? 2 : 0.5; }, fitRect(r) { this.fitted = r; }, fit() {}, actual() { this.zoom = 1; } };
+  app.shell = { sync() {}, syncOptions() {}, message: (t, k) => { if (t) notes.push([t, k || '']); }, progress: () => ({ set() {}, done() {} }), menus: null };
+  app.history = app.makeHistory();
+  app.ext = new Ext(app, features);
+  app.shell.menus = app.ext.menus(menuDefs(app));
+  app._tool = makeTool(app, app.toolId);
+  return app;
+}
+const red = (w, h) => { const d = new Uint8ClampedArray(w * h * 4); for (let k = 0; k < d.length; k += 4) { d[k] = 255; d[k + 3] = 255; } return { width: w, height: h, data: d }; };
+const px = (app, x, y, li = app.active) => Array.from(getPixel(app.doc.layers[li], x, y));
+const findItem = async (items, label) => { if (typeof items === 'function') items = await items(); return (items || []).find(it => it && it !== '-' && it.label === label) || null; };
+const labels = async items => { if (typeof items === 'function') items = await items(); return (items || []).map(it => it === '-' ? '-' : it.label); };
+
+/* ---------- the fake feature ---------- */
+const log = [];
+let enabledFlag = false, keptApi = null;
+const fake = {
+  id: 'test.fake',
+  setup(paint) {
+    keptApi = paint;
+    paint.addTool({
+      id: 'stamp-test', name: 'Test stamp', icon: '★', key: 'Shift+Y', cursor: 'cell', after: 'hand',
+      create: p => ({
+        down(pt) { p.beginStep('Test stamp'); this.dot(pt); },
+        move(pt) { this.dot(pt); },
+        up() { p.endStep(); },
+        dot(pt) { const n = p.settings.get('size', 2); p.write(p.layer, red(n, n), Math.floor(pt.x), Math.floor(pt.y)); },
+      }),
+      options: ui => [ui.number({ label: 'Size', key: 'size', default: 2, min: 1, max: 9 })],
+    });
+    paint.addToolOptions(['brush', 'stamp-test'], ui => ui.hint('extra option'));
+    paint.addFilter({
+      id: 'test.invert', name: 'Test invert', group: 'Test',
+      params: [{ key: 'amount', label: 'Amount', type: 'number', min: 0, max: 100, default: 100 }, { key: 'mode', label: 'Mode', type: 'choice', choices: [['all', 'All colours'], ['red', 'Red only']], default: 'all' }],
+      apply(img, prm) {
+        const out = { width: img.width, height: img.height, data: new Uint8ClampedArray(img.data) }, k = prm.amount / 100;
+        for (let i = 0; i < out.data.length; i += 4) for (let c = 0; c < (prm.mode === 'red' ? 1 : 3); c++) out.data[i + c] = Math.round(img.data[i + c] + (255 - 2 * img.data[i + c]) * k);
+        return out;
+      },
+    });
+    paint.addAdjustment({ id: 'test.same', name: 'Test same', apply: img => img }); // returns its input: Paint must copy it
+    paint.addFilter({ id: 'test.grow', name: 'Test grow', group: 'Test', sizeChange: true, apply: img => { const o = red(img.width + 4, img.height + 2); return o; } });
+    paint.addMenuItem({ menu: 'Image', label: 'Test after canvas size', after: 'Canvas size…', run: () => log.push('menu1') });
+    paint.addMenuItem({ menu: 'Image', label: 'Test before crop', before: 'Crop to selection', separator: 'after', run: () => log.push('menu0') });
+    paint.addMenuItem({ menu: 'Edit/Transform', label: 'Test transform item', after: 'Rotate 180°', run: () => log.push('transform') });
+    paint.addMenuItem({ menu: 'Edit/Test sub', label: 'Deep item', key: 'Ctrl+Alt+Y', run: () => log.push('deep') });
+    paint.addMenuItem({ menu: 'Tests', label: 'Own menu item', run: () => log.push('own'), enabled: () => enabledFlag, checked: () => true });
+    paint.addMenuItem({ menu: 'Effects', label: 'Test effects item', separator: true, run: () => log.push('fx-menu') });
+    paint.addShortcut('Shift+F9', () => log.push('shortcut'), { label: 'Test shortcut' });
+    paint.addShortcut('Ctrl+S', () => log.push('custom save'), { label: 'Custom save', override: true });
+    paint.addPanel({ id: 'test-panel', name: 'Test', render: () => 'panel body' });
+    paint.addFormat({
+      id: 'test.fakepic', name: 'Fake picture', ext: ['fakepic', '.FPX'], mime: 'image/x-fakepic',
+      open: async file => { const [w, h] = (await file.text()).split('x').map(Number); return { img: { width: w, height: h, data: new Uint8ClampedArray(w * h * 4).fill(200) } }; },
+      save: async p => ({ blob: new Blob([p.doc.width + 'x' + p.doc.height]), notes: ['fake'] }),
+    });
+    paint.addFormat({ id: 'test.bmp', name: 'BMP picture (test)', ext: 'bmp', mime: 'image/bmp', save: async () => ({ blob: new Blob(['bmp']), notes: [] }), quality: true });
+    paint.addCommand({ id: 'test.cmd', name: 'Test command', key: 'Alt+F8', run: (p, args) => { log.push('cmd:' + (args?.n ?? '')); return 42; } });
+    paint.addLayerType({ type: 'test-type', draw() {}, pixels: false, note: 'Nothing to paint here.', mark: '◑' });
+    paint.on('history', () => log.push('history'));
+    paint.on('tool', id => log.push('tool:' + id));
+    paint.on('effect', e => log.push('effect:' + e.id + ':' + e.params.amount));
+  },
+};
+
+/* ---------- keys ---------- */
+{
+  const k = parseKey('Ctrl+Shift+K');
+  check(k && k.ctrl && k.shift && !k.alt && k.key === 'k', 'parseKey reads Ctrl+Shift+K');
+  check(parseKey('Ctrl++')?.key === '+' && parseKey('Ctrl++').ctrl, 'parseKey reads Ctrl++');
+  check(parseKey('Del')?.key === 'delete' && parseKey('Cmd+S').ctrl, 'parseKey: Del and Cmd');
+  check(parseKey('') === null && parseKey('Ctrl+') === null, 'parseKey refuses an empty key');
+  const e = eventKey({ key: '!', code: 'Digit1', shiftKey: true });
+  check(e.key === '1' && e.shift, 'Shift+1 is still the 1 key');
+  check(eventKey({ key: 'å', code: 'KeyA', altKey: true }).key === 'a', 'Alt+letter on a Mac is the letter');
+  check(keyLabel(parseKey('alt+ctrl+g')) === 'Ctrl+Alt+G', 'key labels are written the same way: ' + keyLabel(parseKey('alt+ctrl+g')));
+}
+
+/* ---------- registering ---------- */
+const app = headlessApp([fake]);
+const ext = app.ext;
+{
+  check(ext.features.length === 1 && ext.tool('stamp-test')?.name === 'Test stamp', 'the fake tool is registered');
+  const box = ext.toolbox(TOOLBOX), ids = box.map(r => r[0]);
+  check(ids.indexOf('stamp-test') === ids.indexOf('hand') + 1, 'the tool sits after the hand in the toolbox');
+  check(box.length === TOOLBOX.length + 1 && box.find(r => r[0] === 'stamp-test')[1] === '★', 'the toolbox has one more button with its icon');
+  let threw = false; try { keptApi.addTool({ id: 'late', create: () => ({}) }); } catch { threw = true; }
+  check(threw && !ext.tool('late'), 'registering after setup() is refused');
+}
+
+/* ---------- a feature tool: one undo step ---------- */
+{
+  app.setTool('stamp-test');
+  check(app.toolId === 'stamp-test' && log.includes('tool:stamp-test'), 'the tool can be chosen, and features hear about it');
+  check(app.view.stage.style.vars['--pt-cursor'] === 'cell', 'the tool\'s own cursor is used');
+  const opts = ext.options('stamp-test');
+  check(opts.length === 2, 'the options bar gets the tool\'s options and the extra ones: ' + opts.length);
+  check(ext.options('brush').length === 1, 'options can be added to a built-in tool');
+  opts[0].input.value = '3'; opts[0].input.fire('input');
+  check(keptApi.settings.get('size') === 3, 'an option control keeps its value in the feature\'s settings');
+  const steps = app.history.index;
+  app.tool.down({ x: 5, y: 5 }); app.tool.move({ x: 12, y: 5 }); app.tool.up({ x: 12, y: 5 });
+  check(app.history.index === steps + 1 && app.history.names()[steps] === 'Test stamp', 'a drag is one undo step: ' + app.history.names().join(','));
+  check(px(app, 5, 5).join() === '255,0,0,255' && px(app, 13, 6).join() === '255,0,0,255', 'the tool painted');
+  check(log.includes('history'), 'features hear about the change');
+  await app.undo();
+  check(px(app, 5, 5).join() === '255,255,255,255' && px(app, 13, 6).join() === '255,255,255,255', 'undo takes the stroke back');
+  await app.redo();
+  check(px(app, 5, 5).join() === '255,0,0,255', 'redo puts it back');
+  await app.undo();
+  // writing outside the layer grows it (and undo shrinks it again)
+  const l = app.layer, w0 = l.width;
+  await keptApi.step('Outside', () => keptApi.write(l, red(4, 4), 38, 10));
+  check(l.width === 42 && px(app, 39, 11).join() === '255,0,0,255', 'write() grows the layer when needed: ' + l.width);
+  await app.undo();
+  check(app.layer.width === w0, 'undo shrinks it again');
+  let err = null; try { keptApi.write(l, red(1, 1), 0, 0); } catch (e) { err = e; }
+  check(err && /step/.test(err.message), 'write() outside a step is refused');
+  // a failing step takes back what it did
+  err = null;
+  try { await keptApi.step('Broken', () => { keptApi.write(app.layer, red(3, 3), 1, 1); throw new Error('boom'); }); } catch (e) { err = e; }
+  check(err?.message === 'boom' && px(app, 2, 2).join() === '255,255,255,255' && !app.history.active, 'a step that fails leaves the picture as it was');
+  // locked layers
+  app.layer.locked = true; err = null;
+  try { await keptApi.step('Locked', () => keptApi.write(app.layer, red(1, 1), 0, 0)); } catch (e) { err = e; }
+  check(err?.friendly && /locked/.test(err.message), 'a locked layer gives a plain message');
+  app.layer.locked = false;
+}
+
+/* ---------- a feature filter: in the effects list, applied as one undo step ---------- */
+{
+  const all = await effectList(app);
+  const e = all.find(x => x.id === 'test.invert');
+  check(e && e.source === 'ext' && e.group === 'Test', 'the filter is in the effects list');
+  check(all.filter(x => x.id === 'test.invert').length === 1, 'only once');
+  check(all.find(x => x.id === 'test.same')?.group === 'Adjust', 'an adjustment goes into the Adjust group');
+  const n = app.history.index;
+  const ok = await applyEffect(app, e, { amount: 100 });
+  check(ok && px(app, 3, 3).join() === '0,0,0,255', 'applying it changes the picture: ' + px(app, 3, 3));
+  check(app.history.index === n + 1 && app.history.names()[n] === 'Test invert', 'as one undo step');
+  check(log.includes('effect:test.invert:100'), 'features hear which effect was applied, with its settings (for actions)');
+  await app.undo();
+  check(px(app, 3, 3).join() === '255,255,255,255', 'undo takes the filter back');
+  // choices given as [id, name] and missing settings get their defaults; out-of-range numbers are kept in range
+  await applyEffect(app, e, { amount: 500, mode: 'red' });
+  check(px(app, 3, 3).join() === '0,255,255,255', 'choice and range of settings: ' + px(app, 3, 3));
+  await app.undo();
+  // the selection limits it
+  const m = makeMask(app.doc.width, app.doc.height); for (let y = 0; y < 10; y++) for (let x = 0; x < 10; x++) m.data[y * m.width + x] = 255;
+  app.sel = m;
+  await applyEffect(app, e, { amount: 100 });
+  check(px(app, 3, 3).join() === '0,0,0,255' && px(app, 20, 20).join() === '255,255,255,255', 'only the selection changes');
+  await app.undo(); app.sel = null;
+  // a filter that hands back its input
+  const same = all.find(x => x.id === 'test.same'), before = px(app, 3, 3).join();
+  await applyEffect(app, same, {});
+  check(px(app, 3, 3).join() === before, 'a filter that returns its input changes nothing and breaks nothing');
+  // a size-changing filter grows the layer and the canvas
+  const grow = all.find(x => x.id === 'test.grow'), W = app.doc.width;
+  check(grow?.sizeChange, 'size-changing filters say so');
+  await applyEffect(app, grow, {});
+  check(app.doc.width === W + 4, 'a size-changing filter grows the picture: ' + app.doc.width);
+  await app.undo();
+  check(app.doc.width === W, 'undo puts the size back');
+}
+
+/* ---------- menus, shortcuts, panels ---------- */
+{
+  const menus = app.shell.menus, get = name => menus.find(([n]) => n === name)?.[1];
+  const image = await labels(get('Image'));
+  check(image.indexOf('Test after canvas size') === image.indexOf('Canvas size…') + 1, 'a menu item after "Canvas size…": ' + image.slice(0, 7).join(' | '));
+  check(image[0] === 'Test before crop' && image[1] === '-' && image[2] === 'Crop to selection', 'a menu item before another, with a separator');
+  const transform = (await findItem(get('Edit'), 'Transform'))?.sub;
+  const tl = await labels(transform);
+  check(tl.indexOf('Test transform item') === tl.indexOf('Rotate 180°') + 1, 'a menu item in a submenu (Edit > Transform)');
+  const sub = await findItem(get('Edit'), 'Test sub'), deep = sub && await findItem(sub.sub, 'Deep item');
+  check(deep && deep.key === 'Ctrl+Alt+Y', 'a new submenu is made when needed, with the shortcut shown');
+  const names = menus.map(([n]) => n);
+  check(names.indexOf('Tests') === names.indexOf('Help') - 1, 'a new menu goes before Help: ' + names.join(' | '));
+  const own = await findItem(get('Tests'), 'Own menu item');
+  check(own.disabled() === true && own.checked() === true, 'enabled() and checked() work');
+  enabledFlag = true;
+  check(own.disabled() === false, '  and change with the state');
+  own.run(); check(log.includes('own'), 'running a feature menu item');
+  const fxl = await labels(get('Effects'));
+  check(fxl.at(-1) === 'Test effects item' && fxl.at(-2) === '-', 'items can be added to a menu that is built when opened (Effects)');
+  check(fxl.some(l => l.startsWith('Test (')), 'the filter\'s group shows in the Effects menu: ' + fxl.filter(l => /^Test/.test(l)).join(','));
+  const adj = await labels(get('Adjustments'));
+  check(adj.includes('Test same'), 'the adjustment shows in the Adjustments menu');
+  const items = await ext.allMenuItems();
+  check(items.some(i => i.path.join(' > ') === 'Edit > Test sub > Deep item') && items.some(i => i.path.join(' > ') === 'Image > Rotate 90° right'), 'every menu command can be listed (for actions and scripts): ' + items.length);
+  // keys
+  log.length = 0;
+  check(ext.key({ key: 'Y', code: 'KeyY', shiftKey: true }) === true, 'the tool key is taken');
+  app.setTool('brush'); await tick();
+  ext.key({ key: 'Y', code: 'KeyY', shiftKey: true }); await tick();
+  check(app.toolId === 'stamp-test', 'Shift+Y chooses the tool');
+  ext.key({ key: 'y', code: 'KeyY', ctrlKey: true, altKey: true }); await tick();
+  check(log.includes('deep'), 'a menu item\'s shortcut runs it');
+  ext.key({ key: 'F9', code: 'F9', shiftKey: true }); await tick();
+  check(log.includes('shortcut'), 'a shortcut runs');
+  ext.key({ key: 'F8', code: 'F8', altKey: true }); await tick();
+  check(log.includes('cmd:'), 'a command\'s key runs it');
+  check(ext.key({ key: 's', code: 'KeyS', ctrlKey: true }) === false, 'a custom key is not taken after Paint\'s own keys');
+  check(ext.key({ key: 's', code: 'KeyS', ctrlKey: true }, true) === true, '  but before them when it overrides');
+  check(ext.key({ key: 'q', code: 'KeyQ' }) === false, 'other keys are left alone');
+  // shortcuts written next to Paint's own menu items with Alt (Ctrl+Alt+C: canvas size, Alt+Ctrl+G: clipping mask)
+  const canvasItem = await findItem(get('Image'), 'Canvas size…'), clipItem = await findItem(get('Layer'), 'Create / release clipping mask');
+  canvasItem.run = () => log.push('canvas size'); clipItem.run = () => log.push('clip');
+  check(ext.menuKey({ key: 'c', code: 'KeyC', ctrlKey: true, altKey: true }) && ext.menuKey({ key: 'g', code: 'KeyG', ctrlKey: true, altKey: true }), 'Ctrl+Alt shortcuts shown in the menus are found');
+  await tick();
+  check(log.includes('canvas size') && log.includes('clip'), '  and run their items');
+  check(!ext.menuKey({ key: 'k', code: 'KeyK', ctrlKey: true, altKey: true }), '  other keys are left alone');
+  const rows = ext.shortcutRows();
+  check(rows.some(([k, v]) => k === 'Shift+Y' && v === 'Test stamp') && rows.some(([k]) => k === 'Shift+F9'), 'the keys are listed for Help > Keyboard shortcuts');
+  // panels
+  check(ext.panels().some(p => p.id === 'test-panel' && p.name === 'Test') && ext.renderPanel('test-panel') === 'panel body', 'the panel is listed and drawn');
+}
+
+/* ---------- formats ---------- */
+{
+  const f = await decodeFile(app, new File(['12x7'], 'pic.fakepic'));
+  check(f?.img?.width === 12 && f.img.height === 7, 'a feature format opens its files');
+  const g = await decodeFile(app, new File(['3x2'], 'PIC.FPX'));
+  check(g?.img?.width === 3, 'any of its extensions, in any case');
+  check(ext.openExtensions().join() === '.fakepic,.fpx', 'Open lists its extensions: ' + ext.openExtensions().join());
+  const types = saveFormats(app);
+  check(types.some(r => r[0] === 'fakepic' && r[1] === 'Fake picture'), 'Save as offers it');
+  const bmp = types.filter(r => r[0] === 'bmp');
+  check(bmp.length === 1 && bmp[0][1] === 'BMP picture (test)' && types.indexOf(bmp[0]) === 3, 'a format for a built-in type takes its place');
+  const out = await encode(app, 'fakepic');
+  check(out && await out.blob.text() === app.doc.width + 'x' + app.doc.height && out.notes[0] === 'fake', 'it saves');
+}
+
+/* ---------- commands, data on layers and the document, settings, layer types ---------- */
+{
+  log.length = 0;
+  check(await keptApi.runCommand('test.cmd', { n: 7 }) === 42 && log.includes('cmd:7'), 'a command runs by id with arguments');
+  check(keptApi.commands().some(c => c.id === 'test.cmd' && c.key === 'Alt+F8'), 'commands are listed');
+  let err = null; try { await keptApi.runCommand('nope'); } catch (e) { err = e; }
+  check(err?.friendly, 'an unknown command gives a plain message');
+  const l = app.layer, n = app.history.index;
+  keptApi.setLayerData(l, 'kind', { a: 1 }, 'Tag the layer');
+  check(keptApi.layerData(l, 'kind')?.a === 1 && app.history.index === n + 1 && app.history.names()[n] === 'Tag the layer', 'feature data on a layer is one undo step');
+  await app.undo();
+  check(keptApi.layerData(l, 'kind') === undefined, 'undo takes the layer data back');
+  await app.redo();
+  check(keptApi.layerData(l, 'kind')?.a === 1, 'redo puts it back');
+  keptApi.setDocData('mode', 'grey', 'Grey mode');
+  check(keptApi.docData('mode') === 'grey', 'feature data on the document');
+  await app.undo();
+  check(keptApi.docData('mode') === undefined, 'undo takes it back');
+  keptApi.settings.set('size', 5);
+  check(keptApi.settings.get('size') === 5 && keptApi.settings.get('none', 'x') === 'x', 'settings are kept per feature');
+  check(ext.layerType('test-type') && !ext.layerType('other'), 'layer types are registered');
+  // a layer of a type without pixels: painting and filters say so and change nothing
+  const adj = createLayer(app.doc.width, app.doc.height, { name: 'Adjustment' }); adj.ext = { type: 'test-type' };
+  keptApi.addLayer(adj);
+  check(app.layer === adj && app.paintTarget() === null && app.notes.at(-1)[0] === 'Nothing to paint here.', 'a layer type without pixels cannot be painted on: ' + JSON.stringify(app.notes.at(-1)));
+  const inv = (await effectList(app)).find(x => x.id === 'test.invert'), i0 = app.history.index;
+  check(await applyEffect(app, inv, {}) === false && app.history.index === i0, '  or filtered');
+  await app.undo();
+  // a new layer, and taking it away again
+  const k = app.doc.layers.length;
+  keptApi.addLayer(createLayer(10, 10, { name: 'Added' }));
+  check(app.doc.layers.length === k + 1 && app.layer.name === 'Added', 'a feature can add a layer');
+  await app.undo();
+  check(app.doc.layers.length === k, 'one undo step takes it away');
+  // selection
+  const m = keptApi.makeMask(); m.data.fill(255, 0, 40);
+  keptApi.setSelection(m, 'Test select');
+  check(app.sel === m && keptApi.selectionBounds()?.w === 40, 'a feature can set the selection');
+  await app.undo();
+  check(app.sel === null, 'undo takes the selection back');
+}
+
+/* ---------- several documents ---------- */
+{
+  const first = keptApi.documentState(), w = app.doc.width;
+  keptApi.openDocument(createDoc(64, 48), 'second.png');
+  check(app.doc.width === 64 && app.fileName === 'second.png' && app.history.steps.length === 0, 'another document opens with its own history');
+  const second = keptApi.documentState();
+  await keptApi.switchDocument(first);
+  check(app.doc.width === w && app.fileName === 'Untitled.png' && app.history.steps.length > 0, 'switching back brings the first one with its history');
+  await keptApi.switchDocument(second);
+  check(app.doc.width === 64, 'and forth');
+  await keptApi.switchDocument(first);
+}
+
+/* ---------- a feature that breaks is left out, whole ---------- */
+{
+  const said = await quietly(async () => {
+    const bad = { id: 'test.bad', setup(p) { p.addTool({ id: 'bad-tool', create: () => ({}) }); p.addMenuItem({ menu: 'Image', label: 'Bad item', run() {} }); throw new Error('broken feature'); } };
+    const asyncBad = { id: 'test.async', async setup(p) { p.addCommand({ id: 'async.cmd', run() {} }); } };
+    const dupTool = { id: 'test.dup', setup(p) { p.addTool({ id: 'stamp-test', create: () => ({}) }); p.addCommand({ id: 'dup.ok', run: () => 1 }); } };
+    const a2 = headlessApp([fake, bad, asyncBad, dupTool, fake]);
+    check(!a2.ext.tool('bad-tool') && !(await labels(a2.shell.menus.find(([n]) => n === 'Image')[1])).includes('Bad item'), 'a feature whose setup() fails adds nothing');
+    check(!a2.ext.commands().some(c => c.id === 'async.cmd'), 'a feature with an async setup() is left out');
+    check(a2.ext.tool('stamp-test')?.feature === 'test.fake' && a2.ext.commands().some(c => c.id === 'dup.ok'), 'a taken tool id is refused, the rest of that feature stays');
+    check(a2.ext.features.length === 2, 'a feature listed twice is used once: ' + a2.ext.features.map(f => f.feature.id).join(','));
+  });
+  check(said.length >= 4 && said.every(s => s.startsWith('[paint]')), 'each problem is one console note for developers: ' + said.length);
+  const said2 = await quietly(async () => {
+    const list = await loadFeatures([() => Promise.reject(new Error('missing file')), async () => ({ default: fake }), async () => ({ default: { id: 'no-setup' } })]);
+    check(list.length === 1 && list[0] === fake, 'a feature file that cannot load is left out; Paint still starts');
+  });
+  check(said2.length === 2, 'and says so in the console: ' + said2.length);
+}
+
+/* ---------- the features in ext/features.mjs ---------- */
+{
+  const list = await loadFeatures(FEATURES);
+  check(list.length === FEATURES.length, 'every listed feature loads: ' + list.map(f => f.id).join(', '));
+  const a3 = headlessApp(list);
+  check(a3.ext.features.length === list.length, 'and starts');
+  const box = a3.ext.toolbox(TOOLBOX).map(r => r[0]);
+  check(box.indexOf('magnifier') === box.indexOf('hand') + 1 && box.indexOf('picker') === box.indexOf('crop') + 1, 'the magnifier and the colour picker are in their old places');
+  a3.setTool('magnifier');
+  a3.tool.down({ x: 10, y: 10 }); a3.tool.up({ x: 10, y: 10 });
+  check(a3.view.zooms.join() === '1', 'the magnifier zooms in on a click');
+  a3.tool.down({ x: 10, y: 10, right: true }); a3.tool.up({ x: 10, y: 10, right: true });
+  check(a3.view.zooms.join() === '1,-1', '  and out on a right click');
+  a3.view.zoom = 1; a3.tool.down({ x: 2, y: 3 }); a3.tool.move({ x: 30, y: 25 }); a3.tool.up({ x: 30, y: 25 });
+  check(a3.view.fitted?.w === 28 && a3.view.fitted.h === 22, 'a dragged box fills the window');
+  check(a3.view.stage.style.vars['--pt-cursor'] === 'zoom-in', 'with the zoom cursor');
+  await a3.ext.features[0].api.step('Paint red', () => a3.ext.features[0].api.write(a3.layer, red(5, 5), 0, 0));
+  a3.advanced = true; a3.setTool('picker');
+  check(!a3.view.stage.style.vars['--pt-cursor'], 'the picker has the normal cursor');
+  a3.tool.down({ x: 2, y: 2 });
+  check(a3.colors.fg.join() === '255,0,0,255', 'the colour picker takes colour 1');
+  a3.tool.down({ x: 20, y: 20, right: true });
+  check(a3.colors.bg.join() === '255,255,255,255', '  and colour 2 with a right click');
+  a3.advanced = false; a3.prevTool = 'pencil'; a3.toolId = 'picker'; a3._tool = makeTool(a3, 'picker');
+  a3.tool.down({ x: 2, y: 2 });
+  check(a3.toolId === 'pencil', 'in the simple view it goes back to the tool used before, like Windows Paint');
+  const popts = a3.ext.options('picker');
+  check(popts.length >= 2, 'the picker has its options');
+  const sample = popts[0].children.find(c => c.tagName === 'SELECT');
+  sample.value = '3'; sample.fire('change');
+  check(a3.opts.pickSize === 3, 'its Sample option sets Paint\'s own option (as a number): ' + JSON.stringify(a3.opts.pickSize));
+}
+
+/* ---------- the shared worker queue ---------- */
+// A fake worker: answers each job after `ms` (in order), can crash before or after saying it is ready.
+function fakeWorker({ ms = 5, crashAtStart = false, crashOn = null } = {}) {
+  const w = { onmessage: null, onerror: null, terminated: false, listeners: {}, jobs: 0 };
+  w.addEventListener = (t, f) => { (w.listeners[t] ||= []).push(f); };
+  w.removeEventListener = () => {};
+  const fire = (t, ev) => { for (const f of w.listeners[t] || []) f(ev); if (t === 'message') w.onmessage?.(ev); if (t === 'error') w.onerror?.(ev); };
+  w.postMessage = msg => {
+    w.jobs++;
+    setTimeout(() => {
+      if (w.terminated) return;
+      if (crashOn !== null && msg.v === crashOn) { fire('error', { message: 'crash', preventDefault() {} }); return; }
+      fire('message', { data: { n: msg.n, progress: 0.5 } });
+      fire('message', { data: { n: msg.n, value: msg.v * 2 } });
+    }, ms);
+  };
+  w.terminate = () => { w.terminated = true; };
+  setTimeout(() => { if (crashAtStart) fire('error', { message: 'cannot start', preventDefault() {} }); else fire('message', { data: { ready: true } }); }, 1);
+  return w;
+}
+{
+  // no workers at all: every job says "do it on the page"
+  const q0 = new WorkerQueue(() => null);
+  let e0 = null; try { await q0.run({ v: 1 }); } catch (e) { e0 = e; }
+  check(e0?.fallback, 'without workers a job asks for the page fallback');
+  // jobs run one at a time, in order, each with its own progress
+  let made = 0; const q = new WorkerQueue(() => { made++; return fakeWorker(); });
+  const prog = [];
+  const res = await Promise.all([1, 2, 3].map(v => q.run({ v }, { onProgress: p => prog.push(v + ':' + p) })));
+  check(res.map(r => r.value).join() === '2,4,6' && made === 1, 'jobs share one worker and come back in order: ' + res.map(r => r.value) + ' / workers ' + made);
+  check(prog.join() === '1:0.5,2:0.5,3:0.5', 'each job gets its own progress: ' + prog.join());
+  // cancelling a waiting job leaves the others alone
+  const acB = new AbortController();
+  const pa = q.run({ v: 10 }), pb = q.run({ v: 20 }, { signal: acB.signal }), pc = q.run({ v: 30 });
+  acB.abort();
+  const [ra, rb, rc] = await Promise.allSettled([pa, pb, pc]);
+  check(ra.value?.value === 20 && rb.status === 'rejected' && rb.reason?.name === 'AbortError' && rc.value?.value === 60, 'cancelling a waiting job leaves the others alone');
+  // cancelling the running job ends only that one; the next starts in a new worker
+  made = 0; const q2 = new WorkerQueue(() => { made++; return fakeWorker({ ms: 30 }); });
+  const acR = new AbortController();
+  const p1 = q2.run({ v: 1 }, { signal: acR.signal }), p2 = q2.run({ v: 2 }), p3 = q2.run({ v: 3 });
+  setTimeout(() => acR.abort(), 10);
+  const r = await Promise.allSettled([p1, p2, p3]);
+  check(r[0].reason?.name === 'AbortError' && r[1].value?.value === 4 && r[2].value?.value === 6, 'cancelling the running job ends only that one');
+  check(made === 2, '  and the next job runs in a fresh worker: ' + made);
+  // a worker that cannot start: this job and later ones fall back to the page
+  const q3 = new WorkerQueue(() => fakeWorker({ crashAtStart: true }));
+  const f3 = await Promise.allSettled([q3.run({ v: 1 }), q3.run({ v: 2 })]);
+  check(f3.every(x => x.reason?.fallback) && q3.broken, 'a worker that cannot start: the jobs fall back to the page');
+  let e4 = null; try { await q3.run({ v: 3 }); } catch (e) { e4 = e; }
+  check(e4?.fallback, '  later jobs too, at once');
+  // a crash in the middle: only that job falls back, the next one gets a new worker
+  made = 0; const q4 = new WorkerQueue(() => { made++; return fakeWorker({ crashOn: 2 }); });
+  const f4 = await Promise.allSettled([q4.run({ v: 1 }), q4.run({ v: 2 }), q4.run({ v: 3 })]);
+  check(f4[0].value?.value === 2 && f4[1].reason?.fallback && f4[2].value?.value === 6 && made === 2, 'a crash ends only the job it happened in: ' + JSON.stringify(f4.map(x => x.value?.value ?? (x.reason?.fallback ? 'fallback' : String(x.reason)))) + ' workers ' + made);
+}
+
+console.log(`paint extension points: ${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);

@@ -12,7 +12,7 @@ const HANDLE = 5; // handle half size, CSS px
 const docRect = d => ({ x: 0, y: 0, w: d.width, h: d.height });
 export const css = c => `rgba(${c[0]},${c[1]},${c[2]},${(c[3] ?? 255) / 255})`;
 export const TOOL_NAMES = {
-  pencil: 'Pencil', brush: 'Brush', eraser: 'Eraser', fill: 'Fill with colour', picker: 'Colour picker', magnifier: 'Magnifier', text: 'Text',
+  pencil: 'Pencil', brush: 'Brush', eraser: 'Eraser', fill: 'Fill with colour', text: 'Text',
   line: 'Line', curve: 'Curve', shape: 'Shapes', 'select-rect': 'Rectangular selection', 'select-free': 'Free-form selection',
   'select-ellipse': 'Elliptical selection', 'select-poly': 'Polygonal selection', wand: 'Magic wand', move: 'Move', crop: 'Crop',
   gradient: 'Gradient', clone: 'Clone stamp', heal: 'Healing brush', smudge: 'Smudge', blur: 'Blur', sharpen: 'Sharpen', dodge: 'Dodge',
@@ -332,22 +332,7 @@ export class FillTool extends Tool {
   }
 }
 
-export class PickerTool extends Tool {
-  down(p) { this.app.pickColor(p, p.right ? 'bg' : 'fg'); if (!this.app.advanced && this.app.prevTool && this.app.prevTool !== 'picker') this.app.setTool(this.app.prevTool); }
-}
-export class MagnifierTool extends Tool {
-  down(p) { this.start = p; this.rect = null; }
-  move(p) { if (this.start) { this.rect = p; this.app.view.drawOverlay(); } }
-  up(p) {
-    const v = this.app.view, s = this.start; this.start = null; this.rect = null;
-    if (!s) return;
-    const w = Math.abs(p.x - s.x), h = Math.abs(p.y - s.y);
-    if (w * v.zoom > 10 && h * v.zoom > 10 && !p.right) { const z = Math.min(32, v.W / w, v.H / h); v.zoom = z; v.px = -Math.min(s.x, p.x) * z + (v.W - w * z) / 2; v.py = -Math.min(s.y, p.y) * z + (v.H - h * z) / 2; v.fitted = false; v.invalidate(); this.app.onView?.(); return; }
-    const sc = v.toScreen(p.x, p.y);
-    v.zoomStep(p.right || p.alt ? -1 : 1, sc.x, sc.y);
-  }
-  overlay(o, v) { if (!this.start || !this.rect) return; o.strokeStyle = '#1a73e8'; o.lineWidth = v.dpr; o.setLineDash([4 * v.dpr, 3 * v.dpr]); o.strokeRect(v.sx(Math.min(this.start.x, this.rect.x)), v.sy(Math.min(this.start.y, this.rect.y)), Math.abs(this.rect.x - this.start.x) * v.zoom * v.dpr, Math.abs(this.rect.y - this.start.y) * v.zoom * v.dpr); }
-}
+// The colour picker and the magnifier are features now: ext/tools/picker.mjs and ext/tools/magnifier.mjs.
 export class HandTool extends Tool {}
 
 /* ----- selections ----- */
@@ -922,10 +907,10 @@ export function pathCommands(path) {
 export const pathPolygon = path => flattenPath(pathCommands(path), 0.35)[0] || [];
 
 export function makeTool(app, id) {
+  const own = app.ext?.makeTool(id); // a feature's tool (ext/index.mjs)
+  if (own) return own;
   if (['pencil', 'brush', 'eraser', ...RETOUCH].includes(id)) return new PaintTool(app, id);
   if (id === 'fill') return new FillTool(app, id);
-  if (id === 'picker') return new PickerTool(app, id);
-  if (id === 'magnifier') return new MagnifierTool(app, id);
   if (id === 'hand') return new HandTool(app, id);
   if (id.startsWith('select-') || id === 'wand') return new SelectTool(app, id);
   if (id === 'move') return new MoveTool(app, id);

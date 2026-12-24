@@ -347,15 +347,18 @@ export async function layerStyleDialog(app) {
 }
 
 /* ===================== panels ===================== */
+const safeCall = fn => { try { fn(); return true; } catch (e) { console.warn('[paint] layer type thumbnail', e); return false; } };
 export function buildPanels(app, host) {
   const tabs = [['layers', 'Layers'], ['history', 'History'], ['channels', 'Channels'], ['paths', 'Paths'], ['histogram', 'Histogram'], ['adjust', 'Adjustments'], ['filters', 'Filters']];
+  for (const p of app.ext?.panels() || []) { const k = p.after ? tabs.findIndex(t => t[0] === p.after) : -1; tabs.splice(k < 0 ? tabs.length : k + 1, 0, [p.id, p.name]); } // the features' panels
   const bar = h('div', { class: 'pt-tabs', role: 'tablist' }), body = h('div', { class: 'pt-panel-body' });
   let cur = 'layers';
   const show = id => { cur = id; for (const b of bar.children) b.setAttribute('aria-selected', String(b.dataset.id === id)); render(); };
   for (const [id, name] of tabs) { const b = h('button', { type: 'button', role: 'tab', dataset: { id }, textContent: name }); b.addEventListener('click', () => show(id)); bar.append(b); }
   host.append(bar, body);
   let pending = 0;
-  const render = () => { pending = 0; if (host.hidden || !app.advanced) return; body.replaceChildren(({ layers: layersPanel, history: historyPanel, channels: channelsPanel, paths: pathsPanel, histogram: histogramPanel, adjust: adjustPanel, filters: filtersPanel })[cur](app)); };
+  const own = { layers: layersPanel, history: historyPanel, channels: channelsPanel, paths: pathsPanel, histogram: histogramPanel, adjust: adjustPanel, filters: filtersPanel };
+  const render = () => { pending = 0; if (host.hidden || !app.advanced) return; body.replaceChildren(own[cur] ? own[cur](app) : app.ext.renderPanel(cur)); };
   app.refreshPanels = () => { if (!pending) pending = requestAnimationFrame(render); };
   app.showPanel = show;
   show('layers');
@@ -387,13 +390,15 @@ function layersPanel(app) {
     const row = h('div', { class: 'pt-layerrow' + (i === app.active ? ' on' : '') + (app.picked.has(x) ? ' picked' : '') + (g ? ' ingroup' : ''), role: 'option', 'aria-selected': String(i === app.active), draggable: true, dataset: { i } });
     const eye = h('button', { type: 'button', class: 'pt-eye' + (x.visible ? ' on' : ''), title: x.visible ? 'Hide this layer' : 'Show this layer', 'aria-label': (x.visible ? 'Hide ' : 'Show ') + x.name, textContent: x.visible ? '👁︎' : '·' });
     eye.addEventListener('click', e => { e.stopPropagation(); app.toggleVisible(x); });
-    const th = h('canvas', { width: 40, height: 30, class: 'pt-lthumb' }); drawLayerThumb(app, th, x);
+    const lt = x.ext?.type ? app.ext?.layerType(x.ext.type) : null; // a feature's layer type: its own thumbnail and mark, double-click changes it
+    const th = h('canvas', { width: 40, height: 30, class: 'pt-lthumb' }); if (!lt?.thumb || !safeCall(() => lt.thumb(th, x, lt.api))) drawLayerThumb(app, th, x);
+    if (lt?.edit) { th.title = 'Double-click to change'; th.addEventListener('dblclick', e => { e.stopPropagation(); Promise.resolve().then(() => lt.edit(x, lt.api)).catch(err => app.fail(err)); }); }
     const parts = [eye, x.clip ? h('span', { class: 'pt-clipmark', title: 'Clipped to the layer below', textContent: '↳' }) : null, th];
     if (x.mask) { const mt = h('canvas', { width: 30, height: 30, class: 'pt-mthumb' + (app.editMask && i === app.active ? ' on' : '') + (x.mask.enabled === false ? ' off' : ''), title: 'Layer mask: click to paint on it' }); drawMaskThumb(mt, x.mask); mt.addEventListener('click', e => { e.stopPropagation(); app.setActive(i); app.editMask = !(app.editMask && i === app.active) || i !== app.active; app.refreshPanels(); app.onLayers?.(); }); parts.push(mt); }
     const name = h('span', { class: 'pt-lname', textContent: x.name });
     name.addEventListener('dblclick', e => { e.stopPropagation(); const inp = h('input', { type: 'text', value: x.name, class: 'pt-lrename', 'aria-label': 'Layer name' }); name.replaceWith(inp); inp.focus(); inp.select(); const done = () => { app.renameLayer(x, inp.value.trim()); app.refreshPanels(); }; inp.addEventListener('blur', done); inp.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Enter') inp.blur(); if (ev.key === 'Escape') { inp.value = x.name; inp.blur(); } }); });
     parts.push(name);
-    const marks = [x.locked ? '🔒︎' : x.lockPixels ? '✎' : x.lockPosition ? '✥' : x.lockAlpha ? '▦' : '', x.link ? '🔗︎' : '', app.hasStyles(x) ? 'fx' : '', x.text ? 'T' : ''].filter(Boolean).join(' ');
+    const marks = [x.locked ? '🔒︎' : x.lockPixels ? '✎' : x.lockPosition ? '✥' : x.lockAlpha ? '▦' : '', x.link ? '🔗︎' : '', app.hasStyles(x) ? 'fx' : '', x.text ? 'T' : '', lt?.mark || ''].filter(Boolean).join(' ');
     if (marks) parts.push(h('span', { class: 'pt-lmarks', textContent: marks }));
     row.append(...parts.filter(Boolean));
     row.addEventListener('click', e => { if (e.shiftKey || e.ctrlKey || e.metaKey) { app.picked.has(x) ? app.picked.delete(x) : app.picked.add(x); app.picked.add(app.layer); } else { app.picked.clear(); app.editMask = false; } app.setActive(i); });
