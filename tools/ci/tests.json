@@ -110,6 +110,18 @@
    "kind": "node"
   },
   {
+   "file": "visual-viewers/cad-assets/tests/step-split.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/cad-assets/tests/cad-visibility-sample.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/cad-assets/tests/cad-depth-dots.test.mjs",
+   "kind": "node"
+  },
+  {
    "file": "visual-viewers/cad-assets/tests/step-exchange.test.mjs",
    "kind": "node"
   },
@@ -615,6 +627,10 @@
   },
   {
    "file": "test-step-open.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-huge-step.py",
    "kind": "selenium"
   },
   {
