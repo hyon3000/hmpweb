@@ -1195,8 +1195,8 @@ function hmpEditInfo(file) {
     if (rbk) return { mode: 'rebuild', kind: rbk, pics: true };
     if (ext === 'pdf') return { no: HMP_EDIT_NO_PDF };
     // Pictures can be added to every document type, also those whose text cannot be edited here (picture-only path in doc-edit.mjs).
-    if (/^(odg|otg|fodg)$/.test(raw)) return { no: 'Drawings are viewed only. You can still add pictures.', pics: { mode: 'pics', kind: raw === 'fodg' ? 'flatodf' : 'odg' } };
-    if (/^(fodt|fodp)$/.test(raw)) return { no: HMP_EDIT_NO_OLD, pics: { mode: 'pics', kind: 'flatodf' } };
+    if (/^(odg|otg|fodg)$/.test(raw)) return { no: 'Drawings are viewed only. You can still add and change pictures.', pics: { mode: 'pics', kind: raw === 'fodg' ? 'flatodf' : 'odg' } };
+    if (/^(fodt|fodp)$/.test(raw)) return { no: 'The text of this older file type cannot be edited here, but its pictures can. To edit the text, save a copy as DOCX, PPTX or ODT.', pics: { mode: 'pics', kind: 'flatodf' } };
     if (/^(tex|ltx|latex)$/.test(raw)) return { no: 'The typeset page is viewed only. You can still add pictures.', pics: { mode: 'pics', kind: 'tex' } };
     if (raw === 'dvi') return { no: 'DVI pages are viewed only. You can still add pictures; the copy is saved as a PDF.', pics: { mode: 'pics', kind: 'dvi' } };
     if (/^(wps|wpd|hwpml|pages|key)$/.test(raw)) return { no: HMP_EDIT_NO_OLD };

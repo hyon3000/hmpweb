@@ -15,7 +15,7 @@ import { RebuildError, sniffImage } from './bytes.mjs?v=2922f7f6';
 export const pictureLimits = Object.freeze({ maxPictures: 200, maxBytes: 64 * 1024 * 1024 });
 const bad = (msg, code = 'format') => new RebuildError(code, msg);
 
-/** Checks the list and returns plain records {bytes, mime, ext:'png'|'jpeg', w, h (pt), pxW, pxH, name, at, key, crop}. Throws RebuildError. */
+/** Checks the list and returns plain records {bytes, mime, ext:'png'|'jpeg', w, h (pt), pxW, pxH, name, at}. Throws RebuildError. */
 export function normalizePictures(pictures) {
   if (!pictures || !pictures.length) return [];
   if (pictures.length > pictureLimits.maxPictures) throw bad('Too many pictures were added at once.', 'too-big');
@@ -30,7 +30,7 @@ export function normalizePictures(pictures) {
     const w = +p.width, h = +p.height;
     if (!(w > 0 && h > 0 && w < 20000 && h < 20000)) throw bad(`Picture ${i + 1} has no valid size.`);
     if (!p.at || !['flow', 'page', 'cell'].includes(p.at.kind)) throw bad(`Picture ${i + 1} has no position.`);
-    return { bytes, mime: kind.mime, ext: kind.ext, w, h, pxW: im.pxWidth | 0, pxH: im.pxHeight | 0, name: String(im.name ?? 'picture'), at: p.at, key: p.key, crop: p.crop };
+    return { bytes, mime: kind.mime, ext: kind.ext, w, h, pxW: im.pxWidth | 0, pxH: im.pxHeight | 0, name: String(im.name ?? 'picture'), at: p.at };
   });
 }
 export const hasPlace = (at) => Number.isFinite(at?.x) && Number.isFinite(at?.y) && Number.isInteger(at?.page) && at.page >= 0;

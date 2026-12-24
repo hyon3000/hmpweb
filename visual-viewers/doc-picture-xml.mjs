@@ -481,7 +481,7 @@ async function addHwpx(ctx, pics) {
     added.push({ bin, path, mime: pic.image.mime });
     const w = hwp(pic.width), h = hwp(pic.height), floating = Number.isFinite(pic.at.x) && Number.isFinite(pic.at.y), n = ++id;
     ctx.added.push({ key: pic.key, part: name, mark: n });
-    const xml = hwpPicXml({ id: n, bin, w, h, floating, x: floating ? hwp(pic.at.x) : 0, y: floating ? hwp(pic.at.y) : 0 });
+    const xml = hwpPicXml({ id: n, bin, w, h, floating, x: floating ? hwp(pic.at.x) : 0, y: floating ? hwp(pic.at.y) : 0, crop: pic.crop });
     const list = ins.get(name) || ins.set(name, []).get(name);
     const cs = /charPrIDRef="(\d+)"/.exec(para.runOpen || '')?.[1] ?? '0';
     if (floating) {

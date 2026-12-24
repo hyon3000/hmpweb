@@ -11,7 +11,7 @@ const FIXED = /^(pdf|ppt|pptx|pptm|pps|ppsx|ppsm|pot|potx|potm|odp|otp|fodp|odg|
 const HTML = /^x?html?$/i, TEX = /^(tex|ltx|latex)$/i;
 
 export const isFixedExt = ext => FIXED.test(ext || '');
-const scrollerOf = el => { for (let e = el; e && e !== document.documentElement; e = e.parentElement) if (e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY)) return e; return null; };
+export const scrollerOf = el => { for (let e = el; e && e !== document.documentElement; e = e.parentElement) if (e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY)) return e; return null; };
 
 export function makeDomAdapter({ container, api, file, ext, readText }) {
   const flowOnly = /^(rtf|x?html?|md|markdown|txt|text|tex|ltx|latex)$/i.test(ext || '');
