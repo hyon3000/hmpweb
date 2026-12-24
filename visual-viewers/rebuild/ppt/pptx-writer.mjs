@@ -45,6 +45,11 @@ function paraXml(p) {
   const end = !runs ? `<a:endParaRPr lang="en-US" sz="${Math.round((p.defaultPoints || 18) * 100)}"/>` : '';
   return `<a:p><a:pPr ${pp.join(' ')}>${inner}</a:pPr>${runs}${end}</a:p>`;
 }
+const srcRectXml = (c) => {
+  if (!c) return '';
+  const at = ['l', 't', 'r', 'b'].map((k) => [k, Math.round(Math.max(0, +c[k] || 0) * 100000)]).filter(([, v]) => v > 0).map(([k, v]) => ` ${k}="${v}"`).join('');
+  return at ? `<a:srcRect${at}/>` : '';
+};
 function xfrm(s) {
   const a = [];
   if (s.rot) a.push(`rot="${Math.round(s.rot * 60000)}"`); if (s.flipH) a.push('flipH="1"'); if (s.flipV) a.push('flipV="1"');
@@ -64,11 +69,11 @@ export function buildPptx(model) {
       const id = nid++, name = xmlEsc(`${s.kind === 'picture' ? 'Picture' : 'Shape'} ${id}`);
       if (s.kind === 'picture') {
         const m = model.media[s.media];
-        if (!m) continue;
+        if (!m || m.lost) continue;
         usedMedia.add(s.media);
         let rid = mediaRel.get(s.media);
         if (!rid) { rid = `rId${rels.length + 1}`; mediaRel.set(s.media, rid); rels.push(`<Relationship Id="${rid}" Type="${RT}/image" Target="../media/image${s.media + 1}.${m.ext}"/>`); }
-        body += `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${name}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${xfrm(s)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`;
+        body += `<p:pic><p:nvPicPr><p:cNvPr id="${id}" name="${name}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="${rid}"/>${srcRectXml(s.crop)}<a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr>${xfrm(s)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>`;
       } else if (s.kind === 'line') {
         body += `<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvCxnSpPr/><p:nvPr/></p:nvCxnSpPr><p:spPr>${xfrm(s)}<a:prstGeom prst="line"><a:avLst/></a:prstGeom>${spPrLine(s)}</p:spPr></p:cxnSp>`;
       } else {
@@ -106,7 +111,7 @@ export function buildPptx(model) {
     { name: 'ppt/theme/theme1.xml', data: THEME },
   ];
   slideXmls.forEach((x, i) => { out.push({ name: `ppt/slides/slide${i + 1}.xml`, data: x }, { name: `ppt/slides/_rels/slide${i + 1}.xml.rels`, data: slideRels[i] }); });
-  for (const i of usedMedia) out.push({ name: `ppt/media/image${i + 1}.${model.media[i].ext}`, data: model.media[i].bytes });
+  for (const i of usedMedia) out.push({ name: `ppt/media/image${i + 1}.${model.media[i].ext}`, data: model.media[i].bytes ?? (() => model.media[i].stream()), ...(model.media[i].bytes ? {} : { store: true }) });
   return out;
 }
 export const saveChunks = (model) => zipChunks(buildPptx(model));

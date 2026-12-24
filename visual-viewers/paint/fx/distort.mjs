@@ -67,7 +67,7 @@ export const impl = {
     }, opts);
   },
   'lens-distortion'(img, p, opts) {
-    const { width: w, height: h } = img, cx = (w - 1) / 2, cy = (h - 1) / 2, rm = Math.max(1, Math.hypot(cx, cy)), k = p.amount / 100, z = p.zoom / 100;
+    const { width: w, height: h } = img, cx = (w - 1) / 2, cy = (h - 1) / 2, rm = Math.max(1, Math.hypot(cx, cy)), k = p.amount / 100, z = p.zoom / 100 * (1 + Math.max(0, k));   // barrel is zoomed in just enough that no edge is smeared
     if (k === 0 && z === 1) return clone(img);
     return warp(img, (x, y, o) => {
       const dx = (x - cx) / z, dy = (y - cy) / z, r2 = (dx * dx + dy * dy) / (rm * rm), f = 1 + k * r2;

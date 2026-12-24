@@ -56,7 +56,7 @@ export function relief(img, heights, { amount = 50, angle = 135, invert = false 
   const H = (x, y) => heights[(y < 0 ? 0 : y >= h ? h - 1 : y) * w + (x < 0 ? 0 : x >= w ? w - 1 : x)];
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const dx = (H(x + 1, y) - H(x - 1, y)) * depth * sgn, dy = (H(x, y + 1) - H(x, y - 1)) * depth * sgn;
-    const len = Math.hypot(dx, dy, 1), shade = (-dx * lx - dy * ly + lz) / len / lz;   // 1 on a flat surface
+    const len = Math.hypot(dx, dy, 1), shade = 1 + (-dx * lx - dy * ly) / (len * lz);   // 1 on a flat surface; slopes facing the light brighten, others darken, so the average brightness stays
     const f = 1 + k * (shade - 1), i = (y * w + x) * 4;
     out[i] = d[i] * f; out[i + 1] = d[i + 1] * f; out[i + 2] = d[i + 2] * f; out[i + 3] = d[i + 3];
   }

@@ -126,6 +126,7 @@ export async function mountOfficeFile(file,container,{signal}={}) {
   }
   const legacy=['doc','dot','xls','xlt','ppt','pps'].includes(ext);
   if(['xlsx','xlsm','xltx','xls','xlt','ods','ots','fods'].includes(ext)){try{return await (await import('./sheet-view.mjs?v=5bf76526')).mountSheetFile(file,container,{signal})}catch(e){signal?.throwIfAborted();console.debug('Sheet grid unavailable; using the page view:',e)}}
+  if(['ppt','pps','pot'].includes(ext)){try{const v=await (await import('./office-region/mount-ppt-pictures.mjs?v=0')).mountPptWithPictures(file,container,{signal});if(v)return v}catch(e){signal?.throwIfAborted();console.debug('PPT slide view unavailable; using the text view:',e)}}   // decks with pictures: slides (pictures can be clicked)
   let region=null;
   if(['xlsx','xlsm','xltx'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'xlsx',signal});
   else if(['pptx','pptm','ppsx'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'pptx',signal});

@@ -19,5 +19,11 @@ ok(flat.data.every((v, i) => v === pic.data[i]), 'a flat surface leaves the pict
 const lit = relief(pic, texture('brick', 8, 8, { scale: 10 }), { amount: 100 });
 ok(lit.data.some((v, i) => v !== pic.data[i]) && lit.data.every((v, i) => i % 4 !== 3 || v === 200), 'relief shades colours and keeps alpha');
 ok(pic.data.every(v => v === 120 || v === 200), 'relief leaves its input unchanged');
+for (const k of TEXTURES) {                                   // relief keeps the average brightness of the picture
+  const W = 160, H = 120, grey = { width: W, height: H, data: new Uint8ClampedArray(W * H * 4).map((_, i) => (i % 4 === 3 ? 255 : 128)) };
+  const out = relief(grey, texture(k, W, H, { seed: 2 }), { amount: 100, angle: 135 });
+  let sum = 0; for (let i = 0; i < out.data.length; i += 4) sum += out.data[i];
+  const mean = sum / (W * H); ok(Math.abs(mean - 128) < 6, `${k}: relief keeps the average brightness (${mean.toFixed(1)})`);
+}
 console.log(`paint fx textures: ${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

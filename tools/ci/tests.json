@@ -227,7 +227,39 @@
    "kind": "node"
   },
   {
+   "file": "visual-viewers/paint/fx/pack-sketch.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/paint/fx/pack-tone.test.mjs",
+   "kind": "node"
+  },
+  {
    "file": "visual-viewers/paint/fx/textures.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/paint/fx/pack-strokes.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/paint/fx/pack-scene.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/paint/fx/pack-comic.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/paint/fx/pack-geometry.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/paint/fx/pack-lens.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/paint/fx/pack-artistic.test.mjs",
    "kind": "node"
   },
   {
@@ -511,6 +543,19 @@
   {
    "file": "test-doc-picture-ui.py",
    "kind": "selenium"
+  },
+  {
+   "file": "test-pic-edit-slides.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-pic-edit-slides.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-pic-edit-slides-big.py",
+   "kind": "selenium",
+   "skip": "builds a 370 MB deck with soffice (minutes) and measures browser RSS with psutil; run by hand: HMP_BIG_DIR=<scratch> python3.12 test-pic-edit-slides-big.py 70"
   },
   {
    "file": "visual-viewers/doc-picture.test.mjs",

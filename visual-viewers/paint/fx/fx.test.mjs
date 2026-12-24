@@ -22,7 +22,7 @@ const metas = fx.list();
   ok(metas.length >= 55, 'at least 55 filters, got ' + metas.length);
   const ids = new Set(metas.map(m => m.id));
   eq(ids.size, metas.length, 'ids unique');
-  const groups = ['Adjust', 'Blur', 'Sharpen', 'Noise', 'Distort', 'Stylize', 'Render', 'Edge', 'Light', 'Artistic'], types = ['number', 'int', 'angle', 'color', 'bool', 'choice', 'levels', 'point', 'text'];
+  const groups = ['Adjust', 'Blur', 'Sharpen', 'Noise', 'Distort', 'Stylize', 'Render', 'Edge', 'Light', 'Artistic', 'Sketch', 'Brush strokes', 'Texture', 'Comic', 'Pixelate', 'Photo looks', 'Lens', 'Glitch', 'Weather', 'Frame', 'Other'], types = ['number', 'int', 'angle', 'color', 'bool', 'choice', 'levels', 'point', 'text'];
   for (const m of metas) {
     ok(groups.includes(m.group), m.id + ' group');
     ok(typeof m.name === 'string' && m.name.length > 2 && /^[A-Z]/.test(m.name), m.id + ' name');
@@ -47,9 +47,11 @@ for (const m of metas) {
   const a = f.apply(photo, {}), b = f.apply(photo, {});
   ok(same(before, photo.data), m.id + ' leaves its input alone');
   ok(same(a.data, b.data), m.id + ' is deterministic');
-  ok(a.width === 40 && a.height === 30 && a.data.length === 40 * 30 * 4, m.id + ' keeps the size');
+  const grows = !!m.sizeChange, whole = r => r.width >= 1 && r.height >= 1 && r.data.length === r.width * r.height * 4;   // sizeChange effects (frames, enlarging) return another size
+  ok(grows ? whole(a) : a.width === 40 && a.height === 30 && a.data.length === 40 * 30 * 4, m.id + (grows ? ' gives a whole picture' : ' keeps the size'));
   ok(a !== photo && a.data !== photo.data, m.id + ' returns a new picture');
-  // mask: 0 = untouched, 255 = same as no mask, 128 = between
+  // mask: 0 = untouched, 255 = same as no mask, 128 = between (not for sizeChange effects: the library does not mask those)
+  if (!grows) {
   const zero = f.apply(photo, {}, { mask: new Uint8Array(1200) });
   ok(same(zero.data, photo.data), m.id + ' mask 0 leaves the picture as it was');
   const full = f.apply(photo, {}, { mask: new Uint8Array(1200).fill(255) });
@@ -58,20 +60,21 @@ for (const m of metas) {
   let between = true;
   for (let i = 0; i < a.data.length && between; i++) { const lo = Math.min(photo.data[i], a.data[i]) - 2, hi = Math.max(photo.data[i], a.data[i]) + 2; if (i % 4 !== 3 && (half.data[i] < lo || half.data[i] > hi) && photo.data[i + 3] > 0 && a.data[i + 3] > 0 && Math.abs(photo.data[i + 3] - a.data[i + 3]) < 4) between = false; }
   ok(between, m.id + ' half mask lands between source and result');
+  }
   // tiny and extreme
   const one = img(1, 1, () => [200, 100, 50, 255]);
   for (const p of [{}, hugeParams(m), Object.fromEntries(m.params.filter(d => d.type === 'number' || d.type === 'int').map(d => [d.key, d.min]))]) {
     const t0 = Date.now();
     const r = f.apply(one, p), r2 = f.apply(img(7, 5, (x, y) => [x * 30, y * 40, 99, 255]), p);
-    ok(r.width === 1 && r.height === 1 && r.data.length === 4 && !r.data.some(Number.isNaN), m.id + ' works on 1x1');
-    ok(r2.data.length === 140, m.id + ' works on 7x5 with extreme values');
+    ok((grows ? whole(r) : r.width === 1 && r.height === 1 && r.data.length === 4) && !r.data.some(Number.isNaN), m.id + ' works on 1x1');
+    ok(grows ? whole(r2) : r2.data.length === 140, m.id + ' works on 7x5 with extreme values');
     ok(Date.now() - t0 < 5000, m.id + ' extreme values do not hang (' + (Date.now() - t0) + ' ms)');
   }
   // fully transparent picture must not turn into NaN or colour; alpha stays 0 for filters that do not paint
   const clear = img(9, 9, () => [0, 0, 0, 0]), c = f.apply(clear, {});
-  ok(c.data.length === 324, m.id + ' works on a transparent picture');
-  const painters = new Set(['clouds', 'plasma', 'checkerboard', 'grid', 'lens-flare', 'difference-clouds']);
-  if (!painters.has(m.id) && m.id !== 'bevel-emboss') ok(c.data.every((v, i) => i % 4 !== 3 || v === 0) || ['gradient-map', 'color-balance'].includes(m.id), m.id + ' keeps transparent pixels transparent');
+  ok(grows ? whole(c) : c.data.length === 324, m.id + ' works on a transparent picture');
+  const painters = new Set(['clouds', 'plasma', 'checkerboard', 'grid', 'lens-flare', 'difference-clouds', 'fibers']);   // effects that paint the whole layer
+  if (!grows && !painters.has(m.id) && m.id !== 'bevel-emboss') ok(c.data.every((v, i) => i % 4 !== 3 || v === 0) || ['gradient-map', 'color-balance'].includes(m.id), m.id + ' keeps transparent pixels transparent');
 }
 
 // ---------- no colour bleeding and no dark edges ----------
@@ -251,6 +254,38 @@ for (const m of metas) {
   const bv = await apply('bevel-emboss', sq, { size: 4, depth: 100, angle: 135, altitude: 30 }); ok(px(bv, 20, 20).join() === '255,0,0,255' && !same(bv.data, sq.data) && px(bv, 5, 5)[3] === 0, 'bevel shades the edges only');
   const m1 = fx.margin('drop-shadow', { angle: 45, distance: 10, size: 5 }); ok(m1.right > m1.left && m1.bottom > m1.top && m1.left >= 0, 'margin tells where the shadow reaches');
   eq(fx.margin('levels', {}).left, 0, 'margin of a plain filter is zero');
+}
+
+
+// ---------- bands: processing in strips gives exactly the same pixels as the whole picture ----------
+{
+  const { STRIP } = await import('./strips.mjs');
+  const tall = img(37, 150, (x, y) => { const inside = Math.hypot(x - 18, y - 70) < 14 || (x > 5 && x < 12 && y > 100 && y < 140); return [x * 6 + (y & 7) * 3, (y * 3) & 255, ((x ^ y) * 5) & 255, inside ? 255 : (x + y) % 11 === 0 ? 120 : 0]; });
+  const variants = { 'gaussian-blur': [{ radius: 7 }, { radius: 0.5 }], 'box-blur': [{ radius: 9 }], 'unsharp-mask': [{ radius: 4, amount: 200 }], 'high-pass': [{ radius: 6 }], 'reduce-noise': [{}, { strength: 90 }], 'dust-scratches': [{ radius: 5 }], emboss: [{ height: 9 }], 'glowing-edges': [{ width: 6, smoothness: 9 }], 'drop-shadow': [{ distance: 12, size: 8, spread: 50 }, { angle: 300, distance: 9, size: 5, spread: -50 }], 'inner-shadow': [{ distance: 6, size: 6 }], 'outer-glow': [{ size: 9, spread: 4 }], 'inner-glow': [{ size: 8 }, { size: 8, source: 'center' }], stroke: [{ size: 5, position: 'center' }, { size: 6, position: 'inside' }], 'bevel-emboss': [{ size: 9 }] };
+  let n = 0;
+  for (const id of Object.keys(STRIP)) {
+    const f = await fx.get(id);
+    for (const p of variants[id] || [{}]) {
+      const whole = f.apply(tall, p, { memoryBudget: 1e12 });
+      for (const rows of [16, 40]) {
+        const prog = []; const bands = f.apply(tall, p, { stripRows: rows, onProgress: v => prog.push(v) });
+        ok(same(whole.data, bands.data), `${id} ${JSON.stringify(p)} in bands of ${rows} rows gives the same pixels`); n++;
+        ok(prog.length > 3 && prog[prog.length - 1] === 1, id + ' reports progress per band');
+      }
+    }
+    const ac = new AbortController(); ac.abort(); let stopped = false; try { f.apply(tall, {}, { stripRows: 16, signal: ac.signal }); } catch (e) { stopped = e.name === 'AbortError'; } ok(stopped, id + ' stops between bands');
+  }
+  ok(n >= 25, 'band equality tried ' + n);
+  const small = await apply('gaussian-blur', tall, { radius: 5 }, { memoryBudget: 20000 }); ok(same(small.data, (await apply('gaussian-blur', tall, { radius: 5 })).data), 'a tiny memory budget still gives the same pixels');
+  // motion blur: any angle, a flat picture stays flat, a dot becomes a line along the angle
+  const dotp = img(61, 61, (x, y) => (x === 30 && y === 30 ? [255, 255, 255, 255] : [0, 0, 0, 255]));
+  for (const ang of [0, 20, 45, 70, 90, 135, 200, 315]) {
+    const r = await apply('motion-blur', dotp, { angle: ang, distance: 24 });
+    const rad = ang * Math.PI / 180, ex = 30 + Math.cos(rad) * 8, ey = 30 - Math.sin(rad) * 8, ox = 30 - Math.cos(rad) * 8, oy = 30 + Math.sin(rad) * 8;
+    ok(px(r, Math.round(ex), Math.round(ey))[0] > 0 && px(r, Math.round(ox), Math.round(oy))[0] > 0, `motion blur at ${ang} degrees smears along its angle`);
+    const side = px(r, Math.round(30 + Math.sin(rad) * 8), Math.round(30 + Math.cos(rad) * 8))[0]; ok(side === 0, `motion blur at ${ang} degrees does not smear across`);
+    let e = 0; for (let i = 0; i < r.data.length; i += 4) e += r.data[i]; near(e, 255, 40, `motion blur at ${ang} keeps the energy`);
+  }
 }
 
 // ---------- histogram ----------
