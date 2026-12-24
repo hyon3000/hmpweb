@@ -536,6 +536,10 @@
    "kind": "selenium"
   },
   {
+   "file": "test-media-editor-sound-fx.py",
+   "kind": "selenium"
+  },
+  {
    "file": "test-editor-ui.py",
    "kind": "selenium"
   },
