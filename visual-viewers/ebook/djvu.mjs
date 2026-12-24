@@ -12,7 +12,7 @@ const CSS = `.hmpdjv{height:100%;display:flex;flex-direction:column;background:#
 .hmpdjv-bar{flex:none;display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:5px 8px;background:#2d2f33;border-bottom:1px solid #45484e}
 .hmpdjv-bar button,.hmpdjv-bar select,.hmpdjv-bar input{font:inherit;padding:3px 9px;border:1px solid #55585f;border-radius:5px;background:#3a3d42;color:#eee;min-height:28px;cursor:pointer}.hmpdjv-bar input{width:5em;cursor:text}
 .hmpdjv-bar button:disabled{opacity:.45;cursor:default}.hmpdjv-title{flex:1;min-width:6em;text-align:center;opacity:.85;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.hmpdjv-stage{flex:1;min-height:0;overflow:auto;display:flex;align-items:flex-start;background:#303134}.hmpdjv-stage canvas{display:block;margin:auto;background:#fff;box-shadow:0 0 8px #0008}
+.hmpdjv-stage{flex:1;min-height:0;overflow:auto;display:flex;align-items:flex-start;background:#303134;scrollbar-width:thin;scrollbar-color:#6b6e75 #303134}.hmpdjv-stage canvas{position:static;inset:auto;touch-action:auto;display:block;margin:auto;background:#fff;box-shadow:0 0 8px #0008}
 .hmpdjv-foot{flex:none;padding:3px 10px;font-size:12px;background:#2d2f33;border-top:1px solid #45484e;display:flex;justify-content:space-between;gap:8px}.hmpdjv-msg{margin:auto;padding:24px;text-align:center;max-width:30em;line-height:1.5}`;
 const MAX_CANVAS = 16e6; // pixels: bigger pages are averaged down
 
