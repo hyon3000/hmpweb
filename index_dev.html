@@ -716,7 +716,7 @@ const hmpDev2PageMounts = new Map([
     ['txt', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-text-region.mjs?v=cf8711b3')).mountTextRegion(file, container, opts)],
     // LaTeX opens as the built (typeset) document; the source stays one click away. DVI gets a friendly note.
     ['tex', async (file, container, opts) => (await import('./visual-viewers/tex/tex-build.mjs?v=8dc4af60')).mountTexFile(file, container, opts)],
-    ['dvi', async (file, container, opts) => (await import('./visual-viewers/tex/tex-build.mjs?v=8dc4af60')).mountDviNote(file, container, opts)],
+    ['dvi', async (file, container, opts) => (await import('./visual-viewers/tex/dvi-view.mjs')).mountDvi(file, container, opts)],
     ['rtf', async (file, container, opts) => (await import('./visual-viewers/rtf/mount-rtf.mjs?v=d8caf146')).mountRtf(file, container, opts)],
     ['html', async (file, container, opts) => (await import('./visual-viewers/html-iframe.mjs?v=8b515a56')).mountHtmlFrame(file, container, opts)],
     // CSV/TSV are text tables; bypass whole-office WASM and use bounded row/column reads.
@@ -1796,6 +1796,8 @@ function hmpEditInfo(file) {
     const ext = hmpExtOf(file), raw = hmpRawExt(file);
     const zip = /^(docx|docm|dotx|dotm)$/.test(raw) ? 'docx' : /^(pptx|pptm|ppsx|ppsm|potx|potm)$/.test(raw) ? 'pptx' : /^(odt|ott|odp|otp)$/.test(raw) ? 'odf' : raw === 'hwpx' ? 'hwpx' : null;
     if (zip) return { mode: zip, pics: true };
+    // Spreadsheets (grid view): no text editing here (the grid edits cells itself), but pictures can be dropped on cells (visual-viewers/sheet-picture-edit.mjs).
+    if (/^(xlsx|xlsm|xltx|xltm|xls|xlt|ods|ots|fods|csv|tsv)$/.test(raw)) return { mode: 'sheet', pics: true, sheet: true };
     if (HMP_MD_EXT.has(raw) && !hmpKnownText.has(file)) return { mode: 'md', pics: true };
     // Rebuild-on-save formats: click and type in the view; Save As writes a NEW file (rtf, hwpx, docx, pptx, pdf).
     const rbk = ext === 'pdf' ? 'pdf' : { rtf: 'rtf', hwp: 'hwp', doc: 'doc', dot: 'doc', ppt: 'ppt', pps: 'ppt' }[raw] || null;
@@ -1805,7 +1807,7 @@ function hmpEditInfo(file) {
     if (/^(odg|otg|fodg)$/.test(raw)) return { no: 'Drawings are viewed only. You can still add pictures.', pics: { mode: 'pics', kind: raw === 'fodg' ? 'flatodf' : 'odg' } };
     if (/^(fodt|fodp)$/.test(raw)) return { no: HMP_EDIT_NO_OLD, pics: { mode: 'pics', kind: 'flatodf' } };
     if (/^(tex|ltx|latex)$/.test(raw)) return { no: 'The typeset page is viewed only. You can still add pictures.', pics: { mode: 'pics', kind: 'tex' } };
-    if (raw === 'dvi') return { no: 'This compiled TeX file is not shown page by page here, so pictures cannot be placed on it. Open the LaTeX source (.tex) to add pictures.', pics: { unsupported: true } };
+    if (raw === 'dvi') return { no: 'DVI pages are viewed only. You can still add pictures; the copy is saved as a PDF.', pics: { mode: 'pics', kind: 'dvi' } };
     if (/^(wps|wpd|hwpml|pages|key)$/.test(raw)) return { no: HMP_EDIT_NO_OLD };
     if (ext === 'txt' || ext === 'html' || HMP_CODE_EXT.has(ext)) return { mode: 'text', pics: /^(txt|text|log|nfo|asc|ascii|utf8|x?html?)$/.test(raw) };
     return null;
@@ -1841,7 +1843,7 @@ function hmpDocEditAttach(session, file) {
     // Click-to-edit is the only way to edit: clicking in the text (or typing after selecting some) puts the caret in place.
     session.editInfo = info;
     const implicitSync = () => session.implicit?.update();
-    import('./visual-viewers/doc-implicit.mjs?v=9f50bf35').then(m => {
+    if (!info.sheet) import('./visual-viewers/doc-implicit.mjs?v=9f50bf35').then(m => {
         if (hmpVisualSession !== session) return;
         session.implicit = m.attachImplicit({ session, begin: () => hmpDocEditBegin(), getEdit: () => session.docEdit, saveAs: () => $('file-save-as').click(), blocked: () => !!document.querySelector('dialog[open]:not(#playlist):not(.hmp-offline-banner)') });
         implicitSync();
@@ -5502,7 +5504,8 @@ async function hmpRenderScorePdf(signal) {
         const audioOnlyElement = player.video?.readyState >= 2 && player.video.videoWidth === 0 && !player.segmentedMedia?.video;
         let kind = mediaKind === 'video' && audioOnlyElement ? 'audio' : mediaKind;
         // Spreadsheets shown in the grid can be saved as CSV/TSV with the user's edits applied.
-        if (kind === 'document' && hmpVisualSession?.container?.querySelector?.('.hsg')?.hmpSheet) kind = 'sheet';
+        // A sheet that holds dropped pictures is saved by its picture editor (docedit path); otherwise as CSV / TSV by the grid.
+        if (kind === 'document' && hmpVisualSession?.container?.querySelector?.('.hsg')?.hmpSheet) kind = hmpVisualSession.docEdit?.mode === 'sheet' && hmpVisualSession.docEdit.pictureCount() > 0 ? 'docedit' : 'sheet';
         else if (kind === 'document' && hmpVisualSession?.docEdit?.dirty()) kind = 'docedit';
         else if (kind === 'document' && hmpVisualSession?.container?.querySelector?.('.hxe')?.__hmpExe) kind = 'exe';
         if (!file || !formats[kind]) return null;
@@ -5855,7 +5858,7 @@ async function hmpRenderScorePdf(signal) {
         { const host = $('save-as-pw'); if (source?.kind === 'docedit') import('./visual-viewers/password/save-password.mjs?v=3f09d3b6').then(m => m.sync(host, { ext: format.value, decrypted: !!source.visual?.container?.dataset?.hmpDecrypted })); else host.hidden = true; }
         if (source.kind === 'docedit') {
             $('save-as-bom-row').hidden = true; saveMode.disabled = true;
-            if (source.visual?.docEdit?.rebuildNote) { message.textContent = source.visual.docEdit.rebuildNote; return; }
+            if (source.visual?.docEdit?.rebuildNote && !(format.value === 'txt' && source.visual.docEdit.mode !== 'text')) { message.textContent = source.visual.docEdit.rebuildNote; return; }
             message.textContent = format.value === 'txt' && source.visual?.docEdit?.mode !== 'text' ? 'Saves the text only (with your edits) as a plain TXT file. Layout and pictures are not kept.' : 'Saves a new file with your text edits. Everything else stays exactly as in the original, which is not changed.';
             return;
         }

@@ -87,8 +87,9 @@ export const formatList = model => model?.dist ? [{value: 'hwp', label: 'Save as
 function addPictures(model, pics, undo) {
   const groups = groupByPara(pics);
   const home = new Map();
-  const walk = (arr) => { for (const p of arr) { home.set(p.id, [arr, p]); for (const r of p.runs) if (r.tbl) for (const row of r.tbl.rows) for (const c of row) walk(c.paras); } };
-  model.sections.forEach(sec => walk(sec.blocks));
+  const outerOf = new Map();   // paragraph inside a table cell -> the top-level paragraph that holds the table
+  const walk = (arr, outer) => { for (const p of arr) { home.set(p.id, [arr, p]); if (outer) outerOf.set(p.id, outer); for (const r of p.runs) if (r.tbl) for (const row of r.tbl.rows) for (const c of row) walk(c.paras, outer || p); } };
+  model.sections.forEach(sec => walk(sec.blocks, null));
   let n = 0;
   const keys = [];
   undo.add(() => { for (const k of keys) model.bin.delete(k); });
@@ -106,8 +107,10 @@ function addPictures(model, pics, undo) {
     if (g.after.length) undo.insert(h[0], h[1], true, g.after.map(mk));
     if (g.float.length) {
       const added = g.float.map(p => run(p, true));
-      h[1].runs.push(...added);
-      undo.add(() => { for (const r of added) { const i = h[1].runs.indexOf(r); if (i >= 0) h[1].runs.splice(i, 1); } });
+      // a picture floating on the page is kept by the page, not by a table cell (HWP viewers drop page-anchored objects inside a cell)
+      const host = outerOf.get(para) || h[1];
+      host.runs.push(...added);
+      undo.add(() => { for (const r of added) { const i = host.runs.indexOf(r); if (i >= 0) host.runs.splice(i, 1); } });
     }
   }
 }

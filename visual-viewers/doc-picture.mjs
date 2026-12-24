@@ -181,7 +181,7 @@ export function attachPictures(container, A) {
     at = keepOnPage(at, w, h);
     const key = PIC + nextN(store), pic = { image: prep.image, width: w, height: h, at };
     change(key, undefined, pic); select(key);
-    toast(prep.note || 'Picture added. Drag it to move it, or press Delete to remove it.');
+    toast(prep.note || at.hint || 'Picture added. Drag it to move it, or press Delete to remove it.');
     return key;
   }
   async function dropped({ files = [], uri = '', html = '', x, y }) {
@@ -225,10 +225,13 @@ export async function writer(path) {
   try { return await import(path); } catch (e) { console.debug('picture writer unavailable', path, e); throw friendlyErr(MSG_NO_WRITER); }
 }
 // Zip packages (docx pptx odf hwpx odg): pictures go into the parts that the text edits already changed. rep = Map(part -> bytes).
-export async function zipAddPictures(kind, rep, readOriginal, pictures) {
+// `parts` = the editor's own part list (names in the order the editor numbers them: a paragraph id is '<index in parts>:<n>'), so ids
+// survive split / merged / removed paragraphs; `names` = every part name of the package (saves probing for missing parts).
+export async function zipAddPictures(kind, rep, readOriginal, pictures, { parts, names } = {}) {
   const m = await writer('./doc-picture-xml.mjs'); if (typeof m.addPictures !== 'function') throw friendlyErr(MSG_NO_WRITER);
-  const getPart = async name => rep.get(name) ?? (await readOriginal(name)) ?? null;
-  let more; try { more = await m.addPictures(kind, getPart, pictures); } catch (e) { console.debug('addPictures failed', e); throw friendlyErr(e?.friendly || e?.code ? e.message : 'The pictures could not be added to this file.'); }
+  const original = async name => { try { return (await readOriginal(name)) ?? null; } catch { return null; } };
+  const getPart = async name => rep.get(name) ?? (await original(name));
+  let more; try { more = await m.addPictures(kind, getPart, pictures, { ...(parts ? { parts } : {}), ...(names ? { names: [...new Set([...names, ...rep.keys()])] } : {}), original }); } catch (e) { console.debug('addPictures failed', e); throw friendlyErr(e?.friendly || e?.code ? e.message : 'The pictures could not be added to this file.'); }
   for (const [k, v] of more) rep.set(k, v);
 }
 export async function flatOdfAddPictures(xmlText, pictures) {
@@ -243,9 +246,24 @@ export async function dviAsPdf(source, pictures) {
   const m = await writer('./rebuild/pdf/pdf-pictures.mjs'); if (typeof m.saveDviAsPdf !== 'function') throw friendlyErr(MSG_NO_WRITER);
   try { return await m.saveDviAsPdf(source, pictures); } catch (e) { console.debug('saveDviAsPdf failed', e); throw friendlyErr('The pictures could not be added to this file.'); }
 }
+// The ids the text writer takes ('line:<n>'): the views give a bare 0-based line number (after remapLines); this is the one place that
+// turns it into the writer's own id. A line past the last real line (the empty piece after a final newline) means "after the last line".
+export function textPlaces(text, pictures) {
+  const real = Math.max(1, text.split('\n').length - (text.endsWith('\n') ? 1 : 0));
+  return pictures.map(p => {
+    if (typeof p.at?.para !== 'number') return p;
+    const past = p.at.para >= real;
+    return { ...p, at: { ...p.at, para: 'line:' + (past ? real - 1 : p.at.para), ...(past ? { after: true } : {}) } };
+  });
+}
 export async function textWithPictures(kind, text, pictures, opt) {
   const m = await writer('./rebuild/text/text-pictures.mjs'); if (typeof m.saveTextWithPictures !== 'function') throw friendlyErr(MSG_NO_WRITER);
-  try { return await m.saveTextWithPictures(kind, text, pictures, opt); } catch (e) { console.debug('saveTextWithPictures failed', e); throw friendlyErr(e?.friendly || e?.code ? e.message : 'The pictures could not be added to this file.'); }
+  try { return await m.saveTextWithPictures(kind, text, textPlaces(text, pictures), opt); } catch (e) { console.debug('saveTextWithPictures failed', e); throw friendlyErr(e?.friendly || e?.code ? e.message : 'The pictures could not be added to this file.'); }
+}
+// The rebuilt formats (RTF, HWP, DOC, PPT) name a paragraph 'p<N>' / '<section>:<n>' / 's<slide>.sh<n>.p<m>'; the editor's store key adds a
+// leading '0:' (its one part). The writers take the id without it.
+export function rebuildPlaces(pictures) {
+  return pictures.map(p => (typeof p.at?.para === 'string' && /^0:/.test(p.at.para) ? { ...p, at: { ...p.at, para: p.at.para.slice(2) } } : p));
 }
 // Text family: the editor names a paragraph by its line number at the time the picture was placed (and remembers the line's words in
 // at.anchor); the writer gets the line number in the FINAL text, found again by those words when lines were added or removed since.
@@ -262,22 +280,23 @@ export function remapLines(finalText, pictures) {
 // The file name extension the writer will give a text file that has pictures (learned once from the writer with a tiny sample), so the
 // Save As list shows the right type.
 const extCache = new Map();
-export async function textPictureExt(kind) {
-  if (extCache.has(kind)) return extCache.get(kind);
-  let ext = null;
-  try {
-    const m = await import('./rebuild/text/text-pictures.mjs'), png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
-    const r = await m.saveTextWithPictures(kind, 'x\n', [{ image: { bytes: png, mime: 'image/png', pxWidth: 1, pxHeight: 1, name: 'x.png' }, width: 1, height: 1, at: { kind: 'flow', para: 0, after: true } }], { name: 'x', encoding: 'utf-8' });
-    ext = r?.ext || null;
-  } catch { ext = null; }
-  extCache.set(kind, ext); return ext;
+export async function textPictureExt(kind, want = 'ext') {
+  if (!extCache.has(kind)) {
+    let r = null;
+    try {
+      const m = await import('./rebuild/text/text-pictures.mjs'), png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
+      r = await m.saveTextWithPictures(kind, 'x\n', [{ image: { bytes: png, mime: 'image/png', pxWidth: 1, pxHeight: 1, name: 'x.png' }, width: 1, height: 1, at: { kind: 'flow', para: 'line:0', after: true } }], { name: 'x', encoding: 'utf-8' });
+    } catch { r = null; }
+    extCache.set(kind, r ? { ext: r.ext || null, note: r.note || '' } : { ext: null, note: '' });
+  }
+  return extCache.get(kind)[want];
 }
 
 // The glue the page uses: the picture UI for a document view that is being edited (de = the api of doc-edit.mjs startEditing).
 export async function attachDocPictures({ session, de, file, ext, toast, onChange }) {
-  const dom = await import('./doc-picture-dom.mjs');
-  const adapter = dom.makeDomAdapter({ container: session.container, api: de, file, ext });
+  const adapter = de.mode === 'sheet' ? (await import('./sheet-picture-edit.mjs')).makeSheetAdapter({ container: session.container })
+    : (await import('./doc-picture-dom.mjs')).makeDomAdapter({ container: session.container, api: de, file, ext });
   const ctl = attachPictures(session.container, { ...adapter, store: de.store, toast, onChange });
-  if (de.textKind) textPictureExt(de.textKind).then(e => { if (e) de.pictureExt = e; });
+  if (de.textKind) Promise.all([textPictureExt(de.textKind), textPictureExt(de.textKind, 'note')]).then(([e, n]) => { if (e) de.pictureExt = e; de.pictureNote = n || ''; });
   return ctl;
 }

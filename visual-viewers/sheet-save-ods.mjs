@@ -1,6 +1,7 @@
 // Spreadsheet save, OpenDocument side: patch content.xml of an .ods/.ots package or a flat .fods (cell edits + pictures).
 // A picture is a draw:frame INSIDE the table:table-cell it is anchored to; svg:x / svg:y are offsets from that cell's top-left corner.
 import {ZipPkg,txt,esc,xmlText,SaveLimit,mimeOfName} from './sheet-save-xlsx.mjs';
+import {odfFrameXml} from './doc-picture-xml.mjs?v=6c02611c';
 
 const T_NS='urn:oasis:names:tc:opendocument:xmlns';
 const NEED_NS={office:`${T_NS}:office:1.0`,table:`${T_NS}:table:1.0`,text:`${T_NS}:text:1.0`,draw:`${T_NS}:drawing:1.0`,svg:`${T_NS}:svg-compatible:1.0`,xlink:'http://www.w3.org/1999/xlink'};
@@ -54,11 +55,8 @@ function cellContent(o){
   default:return {attrs:' office:value-type="string"',inner:para(o.v??'')};
  }
 }
-function frameXml(p,n,flat){
- const ext=p.image.mime==='image/png'?'png':'jpg';
- // TODO("use doc-picture-xml builder after merge"): an ODF draw:frame anchored in a cell
- const img=flat?`<draw:image><office:binary-data>${b64(p.image.bytes)}</office:binary-data></draw:image>`:`<draw:image xlink:href="Pictures/${p.__name}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>`;
- return `<draw:frame draw:z-index="${n}" draw:name="${esc(xmlText(p.image.name||'Picture '+n))}" text:anchor-type="paragraph" svg:width="${pt(p.width)}" svg:height="${pt(p.height)}" svg:x="${pt(p.at.dx||0)}" svg:y="${pt(p.at.dy||0)}">${img}</draw:frame>`;
+function frameXml(p,n,flat){   // the frame itself is doc-picture-xml.mjs's one builder; a cell picture is anchored to its paragraph inside the cell
+ return odfFrameXml({...(flat?{base64:b64(p.image.bytes)}:{href:'Pictures/'+p.__name}),name:xmlText(p.image.name||'Picture '+n),anchor:'paragraph',x:p.at.dx||0,y:p.at.dy||0,w:p.width,h:p.height,zIndex:n});
 }
 
 /* ------------------------------------------------------------------ patch one table */

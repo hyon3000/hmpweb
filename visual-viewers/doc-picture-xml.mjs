@@ -8,6 +8,7 @@
 import { FORMATS, scan, cloneParagraph } from './doc-edit-xml.mjs?v=b8506a69';
 import { EMU_PER_PT } from './office-region/office-units.mjs?v=effa3dc7';
 import { resolvePart, relPart } from './office-region/ooxml-parts.mjs?v=328752b0';
+import { hwpPicXml } from './rebuild/hwp/hwpx-pic.mjs';
 import { openHwpxPackage } from './office-region/hwpx-package.mjs?v=b27fa239';
 
 export class PictureError extends Error { constructor(code, message) { super(message); this.code = code; } }
@@ -70,8 +71,10 @@ function checkPicture(p) {
   const at = p.at;
   if (!at || !['flow', 'page', 'cell'].includes(at.kind)) fail('bad-place', 'Please choose where to put the picture.');
   if (at.kind === 'page' && !(Number.isInteger(at.page) && at.page >= 0 && Number.isFinite(at.x) && Number.isFinite(at.y))) fail('bad-place', 'Please drop the picture on a page.');
-  if (at.kind === 'flow' && at.para == null) fail('bad-place', 'Please drop the picture next to some text.');
+  if (at.kind === 'flow' && at.para == null && !pageAnchored(at)) fail('bad-place', 'Please drop the picture next to some text.');
 }
+// A flow picture with no paragraph (the view could not name one) but with a page and a place is anchored to the page itself.
+const pageAnchored = at => Number.isInteger(at.page) && at.page >= 0 && Number.isFinite(at.x) && Number.isFinite(at.y);
 export const extOf = img => (img.mime === 'image/png' ? 'png' : 'jpg');
 
 // canPlace(kind, at, info?) -> { ok, reason }. `info.pages` (number of slides / drawing pages) lets the UI refuse a page that does not exist.
@@ -87,7 +90,7 @@ export function canPlace(kind, at, info = {}) {
     return { ok: true };
   }
   if (at.kind === 'flow') {
-    if (at.para == null || !/^(\d+:)?\d+$/.test(String(at.para))) return no('Please drop the picture next to some text.');
+    if (!(at.para == null && pageAnchored(at)) && (at.para == null || !/^(\d+:)?\d+$/.test(String(at.para)))) return no('Please drop the picture next to some text.');
     if (at.page != null && !(Number.isInteger(at.page) && at.page >= 0)) return no('That page does not exist.');
     if ((kind === 'pptx' || kind === 'odg') && !(Number.isFinite(at.x) && Number.isFinite(at.y))) return no('Please drop the picture on the slide.');
     return { ok: true };
@@ -96,10 +99,11 @@ export function canPlace(kind, at, info = {}) {
 }
 
 // ---- builders other modules reuse ------------------------------------------------------------------------------------------
-// DrawingML picture. style 'pptx': <p:pic> (slide shape tree); 'graphic': <pic:pic> (inside a:graphicData, Word / Excel drawings).
+// DrawingML picture. style 'pptx': <p:pic> (slide shape tree); 'graphic': <pic:pic> (inside a:graphicData, Word drawings); 'xdr': <xdr:pic> (Excel drawing anchors).
 export function dmlPicXml({ style = 'graphic', id, name, descr = '', rid, x = 0, y = 0, cx, cy }) {
   const xfrm = `<a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>`;
   const blip = `<a:blip xmlns:r="${NS.r}" r:embed="${esc(rid)}"/><a:stretch><a:fillRect/></a:stretch>`;
+  if (style === 'xdr') return `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${id}" name="${esc(name)}" descr="${esc(descr)}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="${esc(rid)}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr>${xfrm}</xdr:spPr></xdr:pic>`;   // inside an Excel drawing anchor (the anchor declares xdr, a and r)
   if (style === 'pptx') return `<p:pic xmlns:p="${NS.p}" xmlns:a="${NS.a}"><p:nvPicPr><p:cNvPr id="${id}" name="${esc(name)}" descr="${esc(descr)}"/><p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr><p:blipFill>${blip}</p:blipFill><p:spPr>${xfrm}</p:spPr></p:pic>`;
   return `<pic:pic xmlns:pic="${NS.pic}" xmlns:a="${NS.a}"><pic:nvPicPr><pic:cNvPr id="${id}" name="${esc(name)}" descr="${esc(descr)}"/><pic:cNvPicPr><a:picLocks noChangeAspect="1"/></pic:cNvPicPr></pic:nvPicPr><pic:blipFill>${blip}</pic:blipFill><pic:spPr>${xfrm}</pic:spPr></pic:pic>`;
 }
@@ -113,7 +117,7 @@ export function odfFrameXml({ href, base64, name, styleName, anchor = 'as-char',
   const img = base64 != null
     ? `<draw:image><office:binary-data>${base64}</office:binary-data></draw:image>`
     : `<draw:image xlink:href="${esc(href)}" xlink:type="simple" xlink:show="embed" xlink:actuate="onLoad"/>`;
-  return `<draw:frame draw:style-name="${esc(styleName)}" draw:name="${esc(name)}"${a}${layer}${pos} svg:width="${ptStr(w)}" svg:height="${ptStr(h)}"${z}>${img}</draw:frame>`;
+  return `<draw:frame${styleName ? ` draw:style-name="${esc(styleName)}"` : ''} draw:name="${esc(name)}"${a}${layer}${pos} svg:width="${ptStr(w)}" svg:height="${ptStr(h)}"${z}>${img}</draw:frame>`;
 }
 // The automatic graphic style a frame needs. 'front' = in front of the text at its page position; 'inline' = a character.
 export function odfGraphicStyleXml(name, mode) {
@@ -124,12 +128,7 @@ export function odfGraphicStyleXml(name, mode) {
     : 'draw:stroke="none" draw:fill="none"';
   return `<style:style style:name="${esc(name)}" style:family="graphic"><style:graphic-properties ${props}/></style:style>`;
 }
-export function hwpPicXml({ id, bin, w, h, floating, x = 0, y = 0 }) {   // w h x y in HWPUNIT (1/7200 in)
-  const pos = floating
-    ? `<hp:pos treatAsChar="0" affectLSpacing="0" flowWithText="0" allowOverlap="1" holdAnchorAndSO="0" vertRelTo="PAPER" horzRelTo="PAPER" vertAlign="TOP" horzAlign="LEFT" vertOffset="${y}" horzOffset="${x}"/>`
-    : '<hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/>';
-  return `<hp:pic id="${id}" zOrder="${floating ? 1000 + (id % 1000) : 0}" numberingType="PICTURE" textWrap="${floating ? 'IN_FRONT_OF_TEXT' : 'TOP_AND_BOTTOM'}" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" href="" groupLevel="0" instid="${id}" reverse="0"><hp:offset x="0" y="0"/><hp:orgSz width="${w}" height="${h}"/><hp:curSz width="${w}" height="${h}"/><hp:flip horizontal="0" vertical="0"/><hp:rotationInfo angle="0" centerX="${w >> 1}" centerY="${h >> 1}" rotateimage="1"/><hp:renderingInfo><hc:transMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/><hc:scaMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/><hc:rotMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/></hp:renderingInfo><hp:imgRect><hc:pt0 x="0" y="0"/><hc:pt1 x="${w}" y="0"/><hc:pt2 x="${w}" y="${h}"/><hc:pt3 x="0" y="${h}"/></hp:imgRect><hp:imgClip left="0" right="${w}" top="0" bottom="${h}"/><hp:inMargin left="0" right="0" top="0" bottom="0"/><hp:imgDim dimwidth="${w}" dimheight="${h}"/><hc:img binaryItemIDRef="${esc(bin)}" bright="0" contrast="0" effect="REAL_PIC" alpha="0"/><hp:effects/><hp:sz width="${w}" height="${h}" widthRelTo="ABSOLUTE" heightRelTo="ABSOLUTE" protect="0"/>${pos}<hp:outMargin left="0" right="0" top="0" bottom="0"/></hp:pic>`;
-}
+export { hwpPicXml };
 
 // ---- save context -------------------------------------------------------------------------------------------------------
 function makeCtx(kind, getPart, opts) {
@@ -235,7 +234,7 @@ function align(O, E) {
   return m;
 }
 async function findParagraph(ctx, cfg, pic, cache) {
-  const raw = String(pic.at.para), mm = /^(?:(\d+):)?(\d+)$/.exec(raw);
+  const raw = pic.at.para == null && pageAnchored(pic.at) ? '0:0' : String(pic.at.para), mm = /^(?:(\d+):)?(\d+)$/.exec(raw);
   if (!mm) fail('para-missing', 'The paragraph for this picture was not found. Please try dropping it again.');
   const pi = +(mm[1] ?? 0), pn = +mm[2], parts = await partList(ctx), name = parts[pi];
   if (!name) fail('para-missing', 'The paragraph for this picture was not found. Please try dropping it again.');
@@ -404,7 +403,7 @@ export function addPicturesFlatOdf(xmlText, pictures) {
   for (const pic of pictures) {
     if (pic.at.kind === 'page') { if (!pages) fail('bad-place', 'This document has no pages to place a picture on.'); targets.push(null); continue; }
     if (pic.at.kind === 'cell') { targets.push(cellTarget(xmlText, pic.at)); continue; }
-    const mm = /^(?:(\d+):)?(\d+)$/.exec(String(pic.at.para));
+    const mm = /^(?:(\d+):)?(\d+)$/.exec(pic.at.para == null && pageAnchored(pic.at) ? '0' : String(pic.at.para));
     if (!mm) fail('para-missing', 'The paragraph for this picture was not found. Please try dropping it again.');
     flowCache ||= scan(xmlText, FORMATS.odf);
     const para = flowCache.find(p => p.i === +mm[2]); if (!para) fail('para-missing', 'The paragraph for this picture was not found. Please try dropping it again.');
@@ -457,7 +456,14 @@ async function addHwpx(ctx, pics) {
   let binN = maxNum(hpf, /\sid="image(\d+)"/);
   for (const pic of pics) {
     if (pic.at.kind !== 'flow') fail('bad-place', 'Drop the picture next to a paragraph.');
-    const { st, para, name } = await findParagraph(ctx, FORMATS.hwpx, pic, cache);
+    const found = await findParagraph(ctx, FORMATS.hwpx, pic, cache), { st, name } = found;
+    let para = found.para;
+    // A picture that floats on the page is anchored to a paragraph of the page itself, never to one inside a table cell (HWP does not keep a
+    // page-anchored object inside a cell, and the viewers drop it): take the nearest paragraph that is not in a table.
+    if (Number.isFinite(pic.at.x) && Number.isFinite(pic.at.y)) {
+      const inTable = q => { const pre = st.xml.slice(0, q.a); return (pre.match(/<hp:tbl\b/g) || []).length > (pre.match(/<\/hp:tbl>/g) || []).length; };
+      if (inTable(para)) { const k = st.E.indexOf(para), near = st.E.map((q, i) => [q, Math.abs(i - k)]).filter(([q]) => !inTable(q)).sort((x, y) => x[1] - y[1])[0]; if (near) para = near[0]; }
+    }
     const path = await ctx.addMedia('BinData/', pic.image), bin = 'image' + ++binN;
     added.push({ bin, path, mime: pic.image.mime });
     const w = hwp(pic.width), h = hwp(pic.height), floating = Number.isFinite(pic.at.x) && Number.isFinite(pic.at.y), n = ++id;
