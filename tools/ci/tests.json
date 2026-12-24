@@ -570,6 +570,10 @@
    "kind": "selenium"
   },
   {
+   "file": "test-gcode-vg.py",
+   "kind": "selenium"
+  },
+  {
    "file": "test-step-open.py",
    "kind": "selenium"
   },

@@ -1,0 +1,65 @@
+<!doctype html><meta charset="utf-8"><title>gcode-vg harness (test only, not shipped)</title>
+<body style="margin:0;background:#222"><canvas id="c" width="200" height="200"></canvas>
+<script type="module">
+import { createGcodeRenderer } from '../visual-viewers/gcode-vg/vg-api.mjs';
+window.__log = []; for (const k of ['log', 'warn', 'error']) { const o = console[k].bind(console); console[k] = (...a) => { window.__log.push(k + ': ' + a.join(' ')); o(...a); }; }
+const q = new URLSearchParams(location.search);
+// GL object accounting (createX/deleteX on every WebGL2 context)
+const cnt = { live: 0, made: 0 };
+for (const k of ['Buffer', 'Texture', 'Shader', 'Program', 'VertexArray', 'Framebuffer', 'Renderbuffer']) {
+  const P = WebGL2RenderingContext.prototype, c = P['create' + k], d = P['delete' + k];
+  P['create' + k] = function (...a) { const o = c.apply(this, a); if (o) { cnt.live++; cnt.made++; } return o; };
+  P['delete' + k] = function (o) { if (o) cnt.live--; return d.call(this, o); };
+}
+const gc = HTMLCanvasElement.prototype.getContext;
+if (q.get('nogl2')) HTMLCanvasElement.prototype.getContext = function (t, ...a) { return t === 'webgl2' ? null : gc.call(this, t, ...a); };
+// rows: 16 floats per vertex. build(): 3 layers, each with segments (see README of the test)
+const ROLE = { perim: 1, ext: 2, infill: 4, top: 6 };
+function build() {
+  const rows = []; const t = { times: 0, roleT: {}, layerT: [0, 0, 0], line: 0 };
+  const add = (x, y, z, o) => {
+    const f = new Float32Array(16), u = new Uint32Array(f.buffer);
+    f[0] = x; f[1] = y; f[2] = z; f[3] = o.h ?? .2; f[4] = o.w ?? 1.5; f[5] = o.feed ?? 50; f[6] = o.feed ?? 50; f[7] = o.type === 10 ? 1.2 : 0;
+    f[8] = o.fan ?? 0; f[9] = o.temp ?? 200;
+    u[11] = (o.role || 0) | ((o.type || 0) << 8) | ((o.tool || 0) << 16) | ((o.color || 0) << 24);
+    u[12] = ++t.line; u[13] = o.layer; f[14] = o.time ?? 1; f[15] = o.time ?? 1;
+    t.layerT[o.layer] += f[14]; if (o.type === 10) t.roleT[o.role] = (t.roleT[o.role] || 0) + f[14];
+    rows.push(f);
+  };
+  add(0, 0, .2, { type: 0, layer: 0, time: 0 });
+  // segs: [layer, role, tool, color, x0, x1, y, feed, fan, temp]
+  const segs = [
+    [0, ROLE.ext, 0, 0, 10, 30, 30, 20, 0, 200], [0, ROLE.perim, 0, 0, 10, 30, 60, 40, 50, 205],
+    [1, ROLE.infill, 1, 0, 40, 60, 30, 80, 100, 210],
+    [2, ROLE.top, 0, 1, 70, 90, 30, 120, 100, 215],
+  ];
+  for (const [l, role, tool, color, x0, x1, y, feed, fan, temp] of segs) {
+    const z = .2 * (l + 1);
+    add(x0, y, z, { type: 8, layer: l, tool, color, feed: 200, time: .5 });          // travel
+    add(x0, y, z, { type: 2, layer: l, tool, color, time: .1 });                     // unretract
+    add(x1, y, z, { type: 10, role, layer: l, tool, color, feed, fan, temp, time: 2 }); // extrusion
+    add(x1, y, z, { type: 3, layer: l, tool, color, time: 0 });                      // seam
+    add(x1, y, z, { type: 1, layer: l, tool, color, time: .1 });                     // retract
+  }
+  const n = rows.length, all = new Float32Array(n * 16); rows.forEach((r, i) => all.set(r, i * 16));
+  t.total = rows.reduce((s, r) => s + r[14], 0);
+  return { all, n, t };
+}
+// top-down orthographic camera over x,y in 0..100 (column-major)
+const view = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -100, 1]);
+const proj = new Float32Array([2 / 100, 0, 0, 0, 0, 2 / 100, 0, 0, 0, 0, -2 / 299, 0, -1, -1, -301 / 299, 1]);
+const c2 = document.createElement('canvas'), x2 = c2.getContext('2d', { willReadFrequently: true });
+function pixels(cv) { c2.width = cv.width; c2.height = cv.height; x2.drawImage(cv, 0, 0); return x2.getImageData(0, 0, cv.width, cv.height).data; }
+// the colour (r,g,b) of the pixel at world (wx,wy) (looking at the whole 3x3 neighbourhood; returns the farthest-from-background)
+function at(cv, wx, wy) {
+  const d = pixels(cv), px = Math.round(wx / 100 * cv.width), py = Math.round((1 - wy / 100) * cv.height);
+  let best = null, bs = -1;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    const i = ((py + dy) * cv.width + px + dx) * 4, r = d[i], g = d[i + 1], b = d[i + 2], s = Math.abs(r - 31) + Math.abs(g - 33) + Math.abs(b - 41);
+    if (s > bs) { bs = s; best = [r, g, b]; }
+  }
+  return best;
+}
+function inked(cv) { const d = pixels(cv); let n = 0; for (let i = 0; i < d.length; i += 4) if (Math.abs(d[i] - 31) + Math.abs(d[i + 1] - 33) + Math.abs(d[i + 2] - 41) > 30) n++; return n; }
+window.H = { createGcodeRenderer, build, view, proj, at, inked, cnt, pixels, canvas: document.getElementById('c'), ready: true };
+</script>

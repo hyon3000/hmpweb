@@ -1,0 +1,63 @@
+diff -ru a/src/OpenGLUtils.cpp b/src/OpenGLUtils.cpp
+--- a/src/OpenGLUtils.cpp	2026-12-24 12:08:49.573437442 +0900
++++ b/src/OpenGLUtils.cpp	2026-12-24 12:08:49.577437725 +0900
+@@ -4,6 +4,7 @@
+ ///|/
+ 
+ #include "OpenGLUtils.hpp"
++#include <EGL/egl.h>
+ 
+ #include <iostream>
+ #include <assert.h>
+@@ -70,7 +71,7 @@
+ 
+ #ifdef ENABLE_OPENGL_ES
+     s_valid_context = major > 3 || (major == 3 && minor >= 0);
+-    const int glad_res = gladLoaderLoadGLES2();
++    const int glad_res = gladLoadGLES2((GLADloadfunc)eglGetProcAddress);
+ #else
+     s_valid_context = major > 3 || (major == 3 && minor >= 2);
+     const int glad_res = gladLoaderLoadGL();
+@@ -89,7 +90,6 @@
+ void OpenGLWrapper::unload_opengl()
+ {
+ #ifdef ENABLE_OPENGL_ES
+-    gladLoaderUnloadGLES2();
+ #else
+     gladLoaderUnloadGL();
+ #endif // ENABLE_OPENGL_ES
+diff -ru a/src/ViewerImpl.cpp b/src/ViewerImpl.cpp
+--- a/src/ViewerImpl.cpp	2026-12-24 12:08:49.573437442 +0900
++++ b/src/ViewerImpl.cpp	2026-12-24 12:08:49.577437725 +0900
+@@ -1065,10 +1065,12 @@
+     if (!positions.empty()) {
+ #ifdef ENABLE_OPENGL_ES
+         m_texture_data.init(positions.size());
+-        // create and fill position textures
+-        m_texture_data.set_positions(positions);
+-        // create and fill height, width and angle textures
+-        m_texture_data.set_heights_widths_angles(heights_widths_angles);
++        { std::vector<Vec3> p3; p3.reserve(positions.size()); for (const Vec4& v : positions) p3.push_back({v[0],v[1],v[2]});
++          std::vector<Vec4>().swap(positions);
++          m_texture_data.set_positions(p3); }
++        { std::vector<Vec3> h3; h3.reserve(heights_widths_angles.size()); for (const Vec4& v : heights_widths_angles) h3.push_back({v[0],v[1],v[2]});
++          std::vector<Vec4>().swap(heights_widths_angles);
++          m_texture_data.set_heights_widths_angles(h3); }
+ #else
+         m_positions_tex_size = positions.size() * sizeof(Vec3);
+         m_height_width_angle_tex_size = heights_widths_angles.size() * sizeof(Vec3);
+@@ -1821,9 +1823,11 @@
+ void ViewerImpl::update_heights_widths()
+ {
+ #ifdef ENABLE_OPENGL_ES
+-    std::vector<Vec3> heights_widths_angles;
+-    heights_widths_angles.reserve(m_vertices.size());
+-    extract_pos_and_or_hwa(m_vertices, m_travels_radius, m_wipes_radius, m_valid_lines_bitset, nullptr, &heights_widths_angles);
++    std::vector<Vec4> hwa4;
++    hwa4.reserve(m_vertices.size());
++    extract_pos_and_or_hwa(m_vertices, m_travels_radius, m_wipes_radius, m_valid_lines_bitset, nullptr, &hwa4);
++    std::vector<Vec3> heights_widths_angles; heights_widths_angles.reserve(hwa4.size());
++    for (const Vec4& v : hwa4) heights_widths_angles.push_back({v[0],v[1],v[2]});
+     m_texture_data.set_heights_widths_angles(heights_widths_angles);
+ #else
+     if (m_heights_widths_angles_buf_id == 0)
