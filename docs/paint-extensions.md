@@ -329,3 +329,37 @@ paint.addMenuItem({ menu: 'File', label: 'Save a recovery copy now', after: 'Sav
   `hmpPaint.open()`, the `__T` helpers). One Firefox at a time.
 - Run before reporting: your tests, `node test-paint-ext.mjs`, `node test-module-query.cjs` (no new MIXED entries),
   `node test-app-modules.cjs`, and `python3.12 test-paint.py` when you changed anything visible.
+
+## 8. Script API (File > Scripts…)
+
+A person's own JavaScript runs in a separate Web Worker (`ext/app/script-sandbox.mjs`), never in the page. The worker is made
+from a `data:` URL, so it has an opaque origin and cannot reach HMP's storage or pages; `fetch`, `XMLHttpRequest`,
+`WebSocket`, `indexedDB`, `importScripts`, `Worker` and the like are removed from its global scope. It talks to Paint only by
+messages, and each message is checked by `makeApi(paint)` before anything happens (layer numbers, rectangles and sizes are
+validated; File commands and the script, batch and action windows cannot be called). A script that does not end is stopped
+after the time set in Preferences (60 s by default); Stop ends it at once. Every change a script makes is its own undo step.
+
+The script body is the body of an `async` function with two names: `paint` and `console` (`console.log` writes to the
+Script window). Layers are numbered from the bottom (0). Pixel data is `Uint8ClampedArray` RGBA.
+
+| Call | Result |
+| --- | --- |
+| `await paint.doc()` | `{ width, height, resolution, layerCount, activeLayer, fileName }` |
+| `await paint.layers()` | `[{ index, name, x, y, width, height, visible, opacity, blend, locked }]` |
+| `await paint.selection()` | `{ x, y, w, h }` (the selection's box) or `null` |
+| `await paint.getPixels(layer, rect?)` | `{ x, y, width, height, data }`; `rect` is `{ x, y, w, h }` in picture pixels, default the whole layer |
+| `await paint.setPixels(layer, img, x, y)` | writes `img` (`{ width, height, data }`) into the layer at `x, y`; one undo step |
+| `await paint.addLayer({ name, width, height, x, y, fill: [r,g,b,a], data })` | the new layer's number; `data` or `fill` is optional |
+| `await paint.setActive(layer)` | makes that layer the active one |
+| `await paint.effects()` | `[{ id, name, group, params }]`: every effect and adjustment |
+| `await paint.applyEffect(id, params)` | applies it to the active layer (selection respected); `true` when applied |
+| `await paint.commands()` | menu command names such as `'Image > Flip horizontal'` |
+| `await paint.runCommand(name)` | runs one of them |
+| `paint.log(...)`, `console.log(...)`, `await paint.sleep(ms)` | output and a pause (up to 10 s) |
+
+Limits: one picture or area of at most 50 million pixels per call; a wrong call (a layer that does not exist, data of the wrong
+length, a command that is not offered) rejects with a plain message that the script may catch. Scripts are saved in Paint's
+settings (`hmp-paint-app`, key `scripts`) and can be opened again from the Script window, which also has examples.
+
+From feature code the same engine is `runScript(paint, code, { onLog, timeoutMs, signal })` in `ext/app/script-sandbox.mjs`;
+`paint.runCommand('app.script-run', { code })` runs a script without the window.
