@@ -65,3 +65,17 @@ function readZip(buf) {
 }
 
 export { makeZip, readZip, png, makeFile, flatXml, contentXml, frame, P1, P2, P3, RED, BLUE, GREEN, MAG, MIME };
+
+// Documents without any picture (the views must draw them exactly as before the picture work)
+const strip = x => x.replace(/<draw:frame\b[\s\S]*?<\/draw:frame>/g, '');
+const shapes = '<draw:rect svg:x="2cm" svg:y="2cm" svg:width="8cm" svg:height="3cm"><text:p>Hello drawing</text:p></draw:rect><draw:rect svg:x="12cm" svg:y="6cm" svg:width="9cm" svg:height="4cm"><text:p>Second shape with some longer words inside</text:p></draw:rect>';
+const long = Array.from({ length: 30 }, (_, i) => `<text:p>Paragraph ${i + 1}: the quick brown fox jumps over the lazy dog, again and again, to make this line wrap across the page width more than once.</text:p>`).join('');
+function noPicBody(ext) { return ext === 'odt' ? `<office:text>${long}</office:text>` : ext === 'odp' ? `<office:presentation><draw:page draw:name="p1" draw:master-page-name="Default">${shapes}</draw:page><draw:page draw:name="p2" draw:master-page-name="Default"/></office:presentation>` : `<office:drawing><draw:page draw:name="p1" draw:master-page-name="Default">${shapes}</draw:page></office:drawing>`; }
+export function noPicFile(ext) {
+  const content = XH + `<office:document-content ${NS} office:version="1.2"><office:automatic-styles/><office:body>${noPicBody(ext)}</office:body></office:document-content>`;
+  return makeZip([['mimetype', `application/vnd.oasis.opendocument.${MIME[ext]}`, true], ['META-INF/manifest.xml', manifest(ext).replace(/<manifest:file-entry[^>]*Pictures[^>]*\/>/g, '')], ['content.xml', content], ['styles.xml', stylesXml(ext)]]);
+}
+export function noPicFlat(ext) {
+  const f = flatXml(ext).replace(/<office:body>[\s\S]*<\/office:body>/, `<office:body>${noPicBody(ext)}</office:body>`);
+  return strip(f);
+}

@@ -65,7 +65,7 @@ SCAN = """const cb=arguments[arguments.length-1];
    if(c&&c.width){const t=document.createElement('canvas');t.width=c.width;t.height=c.height;const g=t.getContext('2d');g.drawImage(c,0,0);
     const x=Math.min(c.width-1,Math.max(0,Math.floor((e.x+fx*e.width)/p.ptW*c.width))), y=Math.min(c.height-1,Math.max(0,Math.floor((e.y+fy*e.height)/p.ptH*c.height))); col=[...g.getImageData(x,y,1,1).data].slice(0,3)}
    px.push(col)}
-  out.push({id:e.id,page:e.page,x:e.x,y:e.y,w:e.width,h:e.height,crop:e.crop,z:e.z,kind:e.kind,can:e.can,why:e.why,box,px,hasImage:typeof e.image==='function'});
+  out.push({id:e.id,part:e.part,page:e.page,x:e.x,y:e.y,w:e.width,h:e.height,crop:e.crop,z:e.z,kind:e.kind,can:e.can,why:e.why,box,px,hasImage:typeof e.image==='function'});
  }
  let img=null; if(list[0]){const i=await list[0].image();img={mime:i.mime,w:i.pxWidth,h:i.pxHeight,n:i.bytes.length,name:i.name}}
  return {sup,out,pages:pages.map(p=>({index:p.index,ptW:p.ptW,ptH:p.ptH})),img};
@@ -128,6 +128,18 @@ try:
             pg = r['pages'][0]
             check(f'{name}: page box = slide size {sw} x {sh} cm', abs(pg['ptW'] - sw * CM) < 1 and abs(pg['ptH'] - sh * CM) < 1, str(pg))
             check(f'{name}: pictures at their file coordinates, painted where the scan says', A and B and abs(A['x'] - 2 * CM) < .5 and near(A['px'][3], GREEN) and near(B['px'][2], MAG), str(A and A['px']) + str(B and B['px']))
+    if not only or 'moved' in only:
+        print('===== moved.odt (a saved file with moved and re-ordered pictures, opened again)', flush=True)
+        ok = open_file(tmp / 'moved.odt', lambda: js(READY['odt'])); check('moved.odt: the view is shown', ok)
+        if ok:
+            time.sleep(2.5); d.save_screenshot(str(SCR / f'odfpic-moved-{d.get_window_size()["width"]}.png'))
+            r = scan('odt'); L = {e['id']: e for e in r['out']}; A = next((e for e in r['out'] if e['id'].endswith('|A')), None); B = next((e for e in r['out'] if e['id'].endswith('|B')), None)
+            top1 = next((t[1] for t in (A['part']['tops'] if A and A.get('part') else []) if t[0] == 1), None)
+            left = A['part']['textLeft'] if A and A.get('part') else 0
+            check('moved.odt: A is 100 pt right and 20 pt below the top of paragraph 1 (placed = reopened)', A and top1 is not None and abs(A['x'] - left - 100) < .6 and abs(A['y'] - top1 - 20) < .6, str(A and (A['x'], A['y'], top1, left)))
+            check('moved.odt: B is 110 / 30 from it, 10 pt right and down of A', B and abs(B['x'] - A['x'] - 10) < .6 and abs(B['y'] - A['y'] - 10) < .6, str(B and (B['x'], B['y'])))
+            check('moved.odt: A was brought to front: it is above B and covers B\'s middle in the picture', A and B and A['z'] > B['z'] and near(B['px'][2], GREEN), str(A and A['z']) + str(B and B['z']) + str(B and B['px']))
+            check('moved.odt: both pictures are floating now, in paragraph 1', A and B and A['kind'] == 'float' and B['kind'] == 'float')
 finally:
     try: d.quit()
     except Exception: pass
