@@ -7,7 +7,6 @@ import { EditLimitError, readStream, toBlob, u16, i16, u32, i32, imageSize, colo
 import { Rec, kids, findAll as findAllRecs, parseOpt as parseOptRec, anchorOf, shapeHead, cropOf, bstore, reader as picReader, blipSource } from '../common/officeart.mjs?v=0';
 
 export const limits = Object.freeze({
-  maxBytes: 48 * 1024 * 1024,   // kept for the callers that still read it; the 'PowerPoint Document' stream itself has no size limit any more
   maxContainerBytes: 96 * 1024 * 1024,   // one record (the document container, one slide, one master) read into memory at a time
   maxSlides: 20000,
   maxShapesPerSlide: 2000,

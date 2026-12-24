@@ -224,6 +224,9 @@ export function attachPictures(container, A) {
   function scheduleScan(ms = 250) { if (!A.scan || dead) return; clearTimeout(scanTimer); scanTimer = setTimeout(() => { rescan(); }, ms); }
   const onView = () => { relayout(); scheduleScan(350); };
   const unsub = A.subscribe?.(onView);
+  // A lazy view that draws its pages in parts fires a bubbling `hmp-doc-pages` event whenever parts load (docs/picture-editing.md section 6, item 17): look for pictures again.
+  const onParts = e => { if (e.target?.nodeType === 1 && (container.contains(e.target) || e.target.contains(container))) { relayout(); scheduleScan(120); } };
+  document.addEventListener('hmp-doc-pages', onParts);
   addEventListener('resize', onView); addEventListener('scroll', onView, true);
   const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(onView) : null; ro?.observe(container);
   const mo = new MutationObserver(ms => { if (ms.some(m => !layer.contains(m.target) && m.target !== status)) onView(); }); mo.observe(container, { childList: true, subtree: true });
@@ -561,7 +564,7 @@ export function attachPictures(container, A) {
     get selected() { return sel; }, get cropping() { return cropping; }, get existing() { return [...recs.values()]; },
     destroy() {
       dead = true; cancelAnimationFrame(raf); clearInterval(tick); clearInterval(hookTimer); clearTimeout(scanTimer); clearTimeout(pasteTimer); unsub?.();
-      removeEventListener('resize', onView); removeEventListener('scroll', onView, true); ro?.disconnect(); mo.disconnect();
+      document.removeEventListener('hmp-doc-pages', onParts); removeEventListener('resize', onView); removeEventListener('scroll', onView, true); ro?.disconnect(); mo.disconnect();
       document.removeEventListener('pointerdown', mainDown, true); document.removeEventListener('pointerdown', wantsOut, true); document.removeEventListener('keydown', onDocKey, true); document.removeEventListener('paste', onPasteEvent, true);
       for (const [d, o] of frames) { try { d.removeEventListener('pointerdown', o.fn, true); d.removeEventListener('pointerdown', o.out); } catch {} } frames.clear();
       for (const r of hidRec.values()) { try { r.hide(false); } catch {} } hidRec.clear();

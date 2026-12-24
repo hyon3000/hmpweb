@@ -6,6 +6,7 @@
 //  - text documents in the full page view (LibreOffice layout shown as PDF pages): only pictures anchored to a page, at their svg:x / y.
 // The file is read in pieces (streamChildren): one slide / paragraph at a time is parsed, only for the pages on screen, so memory stays small at any size.
 import { parseOdf, assignIds, imageDims, cropFromClip, effectiveClip, streamChildren, textPieces } from '../pic-edit/odf-frames.mjs?v=0';
+import { imageDpi } from '../doc-picture-xml.mjs?v=0';
 
 const EXT = /^(odt|ott|fodt|odp|otp|fodp|odg|otg|fodg)$/i, FLAT = /^fod[tpg]$/i, DRAW = /^(odp|otp|fodp|odg|otg|fodg)$/i;
 const MAX_IMG = 32 * 1048576;
@@ -112,7 +113,7 @@ async function toPng(bytes) {   // any other picture type becomes a PNG for Copy
 function imageFn(m, f, signal) {
   return async () => {
     const b = await bytesOf(m, f, signal); if (!b) throw Object.assign(new Error('This picture cannot be copied.'), { friendly: true });
-    const d = imageDims(b), name = (f.name || 'picture') + (d?.mime === 'image/jpeg' ? '.jpg' : '.png');
+    const d = imageDims(b, imageDpi), name = (f.name || 'picture') + (d?.mime === 'image/jpeg' ? '.jpg' : '.png');
     if (d) return { bytes: b, mime: d.mime, pxWidth: d.w, pxHeight: d.h, name };
     const o = await toPng(b); return { ...o, name: (f.name || 'picture') + '.png' };
   };
@@ -125,7 +126,7 @@ export async function scan(ctx) {
   const m = await model(file, ext, signal), out = [], draw = DRAW.test(ext);
   const live = (pages || []).filter(p => p.el?.dataset?.live !== 'false');   // pages of the continuous view that are not drawn yet have no picture to click
   const make = async (f, pageIdx, box, extra) => {
-    const bytes = await bytesOf(m, f, signal), dims = bytes && imageDims(bytes), clip = effectiveClip(styleGet(m), f.styleName);
+    const bytes = await bytesOf(m, f, signal), dims = bytes && imageDims(bytes, imageDpi), clip = effectiveClip(styleGet(m), f.styleName);
     const hard = f.transform || f.nested || f.grouped;
     const why = {}, can = { move: !hard, resize: !hard && f.w != null, crop: !hard && !!dims, z: !hard && !!f.shape, delete: true, copy: !!bytes, ...(extra?.can || {}) };
     if (hard) why.move = why.resize = why.crop = why.z = 'This picture is rotated or part of a group, so it can only be copied or deleted here.';
