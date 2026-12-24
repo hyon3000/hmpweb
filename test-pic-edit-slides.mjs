@@ -130,6 +130,22 @@ check(by(s0, 3, 1) && by(s0, 3, 1).id === 'ppt/slides/slide2.xml#3', 'scan: id =
   check(f(6) && f(6).overText === false, 'overText: a picture drawn before the text over it is behind it (false)');
   check(f(7) && f(7).overText === false, 'overText: a picture that overlaps no text (false)');
 }
+// ---- overText over placeholder text: the box comes from the layout (title) or the master (body), as the slide drawing does -------------------
+{
+  const z = await readZip(base);
+  const ph = (id, type, idx, body) => `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="P${id}"/><p:cNvSpPr/><p:nvPr><p:ph type="${type}"${idx ? ` idx="${idx}"` : ''}/></p:nvPr></p:nvSpPr><p:spPr/>${body}</p:sp>`;
+  const phx = (id, type, idx, x, y, cx, cy) => `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="L${id}"/><p:cNvSpPr/><p:nvPr><p:ph type="${type}"${idx ? ` idx="${idx}"` : ''}/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="${x}" y="${y}"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm></p:spPr></p:sp>`;
+  const tree = inner => `<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>${inner}</p:spTree>`;
+  const setTree = (name, inner) => z.set(name, enc.encode(txt(z, name).replace(/<p:spTree>[\s\S]*<\/p:spTree>/, tree(inner))));
+  setTree('ppt/slideLayouts/slideLayout1.xml', phx(2, 'title', '', 500000, 100000, 8000000, 300000));       // the layout has a title only
+  setTree('ppt/slideMasters/slideMaster1.xml', phx(2, 'title', '', 0, 0, 100, 100) + phx(3, 'body', '1', 500000, 2000000, 8000000, 2000000));   // the master has the body
+  const words = t => `<p:txBody><a:bodyPr/><a:p><a:r><a:t>${t}</a:t></a:r></a:p></p:txBody>`;
+  z.set('ppt/slides/slide2.xml', enc.encode(sld(ph(2, 'title', '', words('Layout title')) + pic(3, 'rId2', 600000, 150000, 1000000, 800000) + ph(4, 'body', '1', words('Master body')) + pic(6, 'rId2', 600000, 2200000, 1000000, 800000) + pic(7, 'rId2', 600000, 5500000, 1000000, 800000))));
+  const sc = await scanOf(makeZip([...z])), f = id => by(sc, id, 1);
+  check(f(3) && f(3).overText === true, 'overText: a picture over a title placeholder (box from the layout)');
+  check(f(6) && f(6).overText === true, 'overText: a picture over a body placeholder (box from the master)');
+  check(f(7) && f(7).overText === false, 'overText: a picture away from both placeholders is false');
+}
 // ---- turned and flipped pictures can be moved: the turn and the flip stay -------------------------------------------------
 {
   const z = await readZip(base); z.set('ppt/slides/slide1.xml', enc.encode(txt(z, 'ppt/slides/slide1.xml').replace('rot="5400000"', 'rot="5400000" flipH="1"')));

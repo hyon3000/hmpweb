@@ -28,19 +28,22 @@ async function open(file) {   // no signal: the package is cached for later scan
 }
 const rel = (c, part, pred) => c.pkg.relationship(part, pred).catch(() => null);
 
-async function layoutBox(c, slidePart, pic) {   // a picture placeholder without its own position takes the layout's, then the master's
-  if (!pic.ph) return null;
-  const idx = attr(pic.ph, 'idx') ?? '0', type = attr(pic.ph, 'type') ?? 'obj';
-  const lp = await rel(c, slidePart, (_, t) => t?.endsWith('/slideLayout')), parts = [lp];
-  if (lp) parts.push(await rel(c, lp, (_, t) => t?.endsWith('/slideMaster')));
-  for (const part of parts.filter(Boolean)) {
-    let s = c.layout.get(part); if (!s) c.layout.set(part, s = parseSlide(await c.read(part)));
-    const sh = s.tree?.kids.find(k => { const ph = path(k, 'nvSpPr', 'nvPr', 'ph') ?? path(k, 'nvPicPr', 'nvPr', 'ph'); return ph && (attr(ph, 'idx') ?? '0') === idx && (attr(ph, 'type') ?? 'obj') === type; });
-    const xf = sh && (path(sh, 'spPr', 'xfrm')); const off = kid(xf, 'off'), ext = kid(xf, 'ext');
+// A placeholder without its own position (most titles and bodies) takes the layout's box, then the master's: the same lookup as the slide drawing
+// (pptx-page-renderer.mjs matching(): same idx and type, else same type; the master is matched by what the layout shape says).
+async function placeholderBox(c, slidePart, ph) {
+  if (!ph) return null;
+  const lp = await rel(c, slidePart, (_, t) => t?.endsWith('/slideLayout')), mp = lp ? await rel(c, lp, (_, t) => t?.endsWith('/slideMaster')) : null;
+  const shapesOf = async part => { let s = c.layout.get(part); if (!s) c.layout.set(part, s = parseSlide(await c.read(part))); return (s.tree?.kids ?? []).filter(k => ['sp', 'pic'].includes(local(k)) && phOf(k)); };
+  const find = (shapes, p) => { const i = attr(p, 'idx') ?? '0', t = attr(p, 'type') ?? 'obj'; return shapes.find(k => (attr(phOf(k), 'idx') ?? '0') === i && (attr(phOf(k), 'type') ?? 'obj') === t) ?? shapes.find(k => (attr(phOf(k), 'type') ?? 'obj') === t) ?? null; };
+  const l = lp ? find(await shapesOf(lp), ph) : null, m = mp ? find(await shapesOf(mp), l ? phOf(l) : ph) : null;
+  for (const sh of [l, m]) {
+    const xf = sh && path(sh, 'spPr', 'xfrm'), off = kid(xf, 'off'), ext = kid(xf, 'ext');
     if (off && ext) return { x: +attr(off, 'x'), y: +attr(off, 'y'), w: +attr(ext, 'cx'), h: +attr(ext, 'cy'), rot: 0, flipH: false, flipV: false };
   }
   return null;
 }
+const phOf = k => path(k, 'nvSpPr', 'nvPr', 'ph') ?? path(k, 'nvPicPr', 'nvPr', 'ph');
+const layoutBox = (c, slidePart, pic) => placeholderBox(c, slidePart, pic.ph);   // a picture placeholder without its own position
 async function background(c, slidePart, slideXml) {   // a plain colour only; anything else is white
   const find = x => { const bg = path(parseSlide(x).sld, 'cSld', 'bg'), sf = path(bg, 'bgPr', 'solidFill'), clr = sf?.kids[0]; return clr && local(clr) === 'srgbClr' ? '#' + attr(clr, 'val') : null; };
   return find(slideXml) || '#fff';
@@ -78,7 +81,7 @@ export async function scan(ctx) {
       if (c.parsed.size > 24) c.parsed.delete(c.parsed.keys().next().value);
     }
     // overText (contract item 18): the picture is drawn after (in front of) a text shape whose frame it overlaps, so a click on it selects the picture, not the text
-    const frames = rec.s.texts.filter(t => t.xf).map(t => { const m = t.m, cx = t.xf.x + t.xf.w / 2, cy = t.xf.y + t.xf.h / 2, X = m[0] * cx + m[2] * cy + m[4], Y = m[1] * cx + m[3] * cy + m[5], w = t.xf.w * Math.hypot(m[0], m[1]), h = t.xf.h * Math.hypot(m[2], m[3]); return { order: t.order, x: X - w / 2, y: Y - h / 2, w, h }; });
+    const frames = []; for (const t of rec.s.texts) { const xf = t.xf ?? await placeholderBox(c, part, t.ph); if (!xf) continue; const m = t.m, cx = xf.x + xf.w / 2, cy = xf.y + xf.h / 2, X = m[0] * cx + m[2] * cy + m[4], Y = m[1] * cx + m[3] * cy + m[5], w = xf.w * Math.hypot(m[0], m[1]), h = xf.h * Math.hypot(m[2], m[3]); frames.push({ order: t.order, x: X - w / 2, y: Y - h / 2, w, h }); }
     const over = (p, b) => frames.some(f => f.order < p.order && f.x < b.x + b.w && f.x + f.w > b.x && f.y < b.y + b.h && f.y + f.h > b.y);
     const ids = new Map(); for (const p of rec.s.pics) ids.set(p.id, (ids.get(p.id) || 0) + 1);
     let z = 0;
