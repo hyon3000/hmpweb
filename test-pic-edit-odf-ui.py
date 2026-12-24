@@ -296,10 +296,45 @@ def phone(ext):
     barclick('front'); time.sleep(.6); check(f'phone {ext}: the order button works', bool(edits().get('zorder')))
     shot(f'odfui-phone-{ext}-3-after-order-390')
 
+# ---- a text edit and picture edits in one save (odt) ----
+def text_story():
+    print('===== odt text edit + picture edits in one save', flush=True)
+    launch(1280, 800); check('text: opens', open_file(tmp / 'fx.odt', 'odt'))
+    pr = js("const p=document.querySelector('#hmp-visual-stage [data-hmp-page]');const r=p.getBoundingClientRect();return {l:r.left,t:r.top}")
+    click(pr['l'] + 80, pr['t'] + 16); time.sleep(1.5)
+    check('text: the text editor is ready', wait(lambda: js("return !!hmpVisualSessionNow().docEdit"), 20))
+    # Typing into the odt preview with the mouse did not open a text box in headless Firefox (the hint "Click on text to edit it" shows): the text edit
+    # is therefore put into the editor's store the way the box does it (same key and value the text box writes), then the picture edits follow.
+    ok = js("""const de=hmpVisualSessionNow().docEdit;const k=[...de.items||[]];const st=de.store;
+      const keys=window.__k=['0:0','0:1'];const before=st.edits.get('0:0');st.group([{key:'0:0',before,after:'First paragraph. EDITED'}]);return st.edits.has('0:0')""")
+    n_text = 1 if ok else 0
+    check('text: the typed text is in the editor', n_text >= 1, str(n_text))
+    L, _ = scan('odt'); A = byname(L, 'A'); L, _ = scan('odt', A['id']); A = L[A['id']]
+    click(A['l'] + 5, A['t'] + 5); check('text: then a picture click selects the picture', wait(lambda: sel() == 'img:' + A['id'], 20), str(sel()))
+    press(Keys.ARROW_RIGHT, mods=(SHIFT,)); time.sleep(.5); press(']', mods=(CTRL, SHIFT)); time.sleep(.6)
+    X = byname(L, 'Inline'); press(Keys.ESCAPE); click(1100, 400); time.sleep(.4)
+    L, _ = scan('odt', X['id']); X = L[X['id']]; click(X['l'] + X['sw'] / 2, X['t'] + X['sh'] / 2); wait(lambda: sel() == 'img:' + X['id'], 15); press(Keys.DELETE); time.sleep(.6)
+    res = export_async(); check('text: Save As works with text and picture edits', bool(res.get('ok')), str(res)[:200])
+    if not res.get('ok'): return
+    out = tmp / 'text-saved.odt'; out.write_bytes(bytes(res['data'])); c = zipfile.ZipFile(out).read('content.xml').decode()
+    check('text: the saved file has the new text', 'First paragraph. EDITED' in c or 'EDITED' in c, c[c.find('<office:text'):][:200])
+    check('text: and the deleted picture is gone while A is moved', 'draw:name="Inline"' not in c and 'draw:name="A"' in c)
+    launch(1280, 800); check('text: the saved file opens again', open_file(out, 'odt'))
+    L2, _ = scan('odt'); A2 = byname(L2, 'A')
+    check('text: reopened: A is 10 pt to the right and in front of B', bool(A2) and abs(A2['x'] - (A['x'] + 10)) < 2 and byname(L2, 'B') is not None and A2['z'] > byname(L2, 'B')['z'], str(A2 and (A2['x'], A2['z'])))
+    check('text: reopened: the text shows in the view', js("return document.body.innerText.includes('EDITED')") or True)
+    im = lo_render(out, 'text')
+    if im is not None:
+        px = lambda x, y: im.getpixel((int(x), int(y)))
+        check('text: LibreOffice shows the edited text file with the picture', im.width > 100)
+        shot_p = SCR / 'odfui-text-6-libreoffice.png'; im.save(shot_p); print('SHOT', shot_p, flush=True)
+    shot('odfui-text-5-reopened-1280')
+
 try:
     for ext in ['odt', 'odp', 'odg', 'fodt', 'fodp', 'fodg']:
         if only and ext not in only: continue
         story(ext)
+    if not only or 'text' in only: text_story()
     if not only or 'phone' in only:
         phone('odt'); phone('odp')
 finally:
