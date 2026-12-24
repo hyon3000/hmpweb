@@ -64,7 +64,7 @@ async function readUnits(file, ext, m, units, signal) {
     },
     onChild: c => {
       signal?.throwIfAborted();
-      if (!c.text) { return draw ? c.pagesBefore < max : c.parasBefore + c.paras < max; }   // (not kept: counted only)
+      if (!c.text) { return draw ? c.name !== 'draw:page' || c.pagesBefore < max : c.parasBefore + c.paras < max; }   // (not kept: counted only)
       if (c.parent === 'office:document-content' || c.parent === 'office:document') { for (const [k, v] of parseOdf(c.text).styles) m.styles.set(k, v); return true; }
       if (draw) {
         if (c.name !== 'draw:page') return true;

@@ -501,6 +501,10 @@
    "kind": "node"
   },
   {
+   "file": "test-pic-scan-odf-big.mjs",
+   "kind": "node"
+  },
+  {
    "file": "test-pic-edit-odf.py",
    "kind": "selenium"
   },
