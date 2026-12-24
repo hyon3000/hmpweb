@@ -69,7 +69,7 @@ export function buildPptx(model) {
       const id = nid++, name = xmlEsc(`${s.kind === 'picture' ? 'Picture' : 'Shape'} ${id}`);
       if (s.kind === 'picture') {
         const m = model.media[s.media];
-        if (!m) continue;
+        if (!m || m.lost) continue;
         usedMedia.add(s.media);
         let rid = mediaRel.get(s.media);
         if (!rid) { rid = `rId${rels.length + 1}`; mediaRel.set(s.media, rid); rels.push(`<Relationship Id="${rid}" Type="${RT}/image" Target="../media/image${s.media + 1}.${m.ext}"/>`); }
@@ -111,7 +111,7 @@ export function buildPptx(model) {
     { name: 'ppt/theme/theme1.xml', data: THEME },
   ];
   slideXmls.forEach((x, i) => { out.push({ name: `ppt/slides/slide${i + 1}.xml`, data: x }, { name: `ppt/slides/_rels/slide${i + 1}.xml.rels`, data: slideRels[i] }); });
-  for (const i of usedMedia) out.push({ name: `ppt/media/image${i + 1}.${model.media[i].ext}`, data: model.media[i].bytes });
+  for (const i of usedMedia) out.push({ name: `ppt/media/image${i + 1}.${model.media[i].ext}`, data: model.media[i].bytes ?? (() => model.media[i].stream()) });
   return out;
 }
 export const saveChunks = (model) => zipChunks(buildPptx(model));

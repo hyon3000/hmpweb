@@ -3,30 +3,18 @@
 // OfficeArt (Escher) shape parsing and text-style decoding are new, written from the public MS-PPT / MS-ODRAWING
 // layouts and checked against files produced by LibreOffice.
 import { openCfb } from '../../office-region/cfb-range.mjs?v=2bd701e9';
-import { EditLimitError, readStream, toBlob, u16, i16, u32, i32, dibToBmp, inflate, sniffImage, imageSize, colorFromBgr } from '../common/bytes.mjs?v=2922f7f6';
+import { EditLimitError, readStream, toBlob, u16, i16, u32, i32, imageSize, colorFromBgr } from '../common/bytes.mjs?v=2922f7f6';
+import { Rec, kids, findAll as findAllRecs, parseOpt as parseOptRec, anchorOf, shapeHead, cropOf, bstore, reader as picReader, blipSource } from '../common/officeart.mjs?v=0';
 
 export const limits = Object.freeze({
   maxBytes: 48 * 1024 * 1024,
-  maxSlides: 500,
+  maxSlides: 20000,
   maxShapesPerSlide: 2000,
   maxMediaBytes: 64 * 1024 * 1024,
 });
-export const TOO_BIG = 'This PowerPoint file is too large to edit here (limit 48 MB). You can still view it normally.';
+export const TOO_BIG = 'The text and layout part of this PowerPoint file is too large to edit here. You can still view it normally.';
 const U = 576; // master units per inch
 const utf16 = new TextDecoder('utf-16le'), cp1252 = new TextDecoder('windows-1252');
-
-class Rec {
-  constructor(buf, p, limit) {
-    if (p + 8 > limit) throw new Error('PPT record header');
-    const v = u16(buf, p);
-    this.ver = v & 15; this.inst = v >>> 4; this.type = u16(buf, p + 2); this.len = u32(buf, p + 4);
-    this.p = p + 8; this.end = this.p + this.len; this.at = p;
-    if (this.end > limit) throw new Error('PPT record size');
-    this.buf = buf;
-  }
-  data() { return this.buf.subarray(this.p, this.end); }
-}
-function* kids(buf, rec) { for (let p = rec.p; p + 8 <= rec.end;) { const r = new Rec(buf, p, rec.end); yield r; p = r.end; } }
 
 function colorOf(v, scheme) {
   const r = v & 255, f = v >>> 24;
@@ -37,13 +25,12 @@ function colorOf(v, scheme) {
 
 export async function load(fileOrBytes, { signal } = {}) {
   const file = toBlob(fileOrBytes);
-  if (file.size > limits.maxBytes) throw new EditLimitError(TOO_BIG);
   const cfb = await openCfb(file, signal);
   const pd = await readStream(await cfb.open('PowerPoint Document'), limits.maxBytes);
   const cu = await readStream(await cfb.open('Current User'), 4096);
   if (!pd || !cu) throw new Error('This does not look like a PowerPoint presentation.');
   if (cu.length < 20 || u32(cu, 12) !== 0xe391c05f) throw new Error('This PowerPoint file is password protected or uses an unsupported format, so it cannot be edited.');
-  const pictures = await readStream(await cfb.open('Pictures'), limits.maxBytes);
+  const picEntry = await cfb.lookup(cfb.root, 'Pictures').then((e) => (e?.type === 2 ? e : null), () => null);   // never read whole: each picture is read from it when it is needed (media[i].read() / .stream())
   const warnings = [];
 
   // ---- persist directory chain (newest edit wins) ----
@@ -71,11 +58,11 @@ export async function load(fileOrBytes, { signal } = {}) {
   // ---- document-level: slide size, fonts, picture store, slide / master lists ----
   let slideW = 5760, slideH = 4320;
   const fonts = [], bse = [], slideRefs = [], masterRefs = new Map();
-  const findAll = (rec, type, out, depth = 0) => { for (const r of kids(pd, rec)) { if (r.type === type) out.push(r); else if (r.ver === 15 && depth < 8) findAll(r, type, out, depth + 1); } return out; };
+  const findAll = (rec, type, out) => findAllRecs(pd, rec, type, out);
   for (const r of kids(pd, doc)) {
     if (r.type === 1001) { slideW = i32(pd, r.p) || slideW; slideH = i32(pd, r.p + 4) || slideH; }
     else if (r.type === 1010) for (const f of findAll(r, 4023, [])) { let e = f.p; while (e + 1 < f.p + 64 && (pd[e] || pd[e + 1])) e += 2; fonts.push(utf16.decode(pd.subarray(f.p, e))); }
-    else if (r.type === 1035) for (const store of findAll(r, 0xf001, [])) for (const b of kids(pd, store)) if (b.type === 0xf007) bse.push({ fo: u32(pd, b.p + 28), size: u32(pd, b.p + 20) }); else bse.push(null);
+    else if (r.type === 1035) for (const store of findAll(r, 0xf001, [])) bse.push(...bstore(pd, store));
     else if (r.type === 4080) {
       let last = null;
       for (const s of kids(pd, r)) {
@@ -98,32 +85,17 @@ export async function load(fileOrBytes, { signal } = {}) {
   if (!slideRefs.length) warnings.push('No slides were found.');
 
   // ---- media ----
+  // The picture store (the 'Pictures' stream) can be hundreds of MB: nothing of it is read here. A media entry is a lazy blipSource
+  // (common/officeart.mjs): { id, mime, ext, size, ready(), read(), stream() }; mime / ext / size are set by ready().
   const media = [];
-  let mediaBytes = 0, lostPictures = 0;
+  let lostPictures = 0;
+  const picRd = picEntry ? picReader(file, { cfb, entry: picEntry }) : null;
   const mediaMemo = new Map();
   async function pictureFor(bid) {
     if (mediaMemo.has(bid)) return mediaMemo.get(bid);
     let result = null;
     const b = bse[bid - 1];
-    try {
-      if (b && pictures && b.fo + 8 <= pictures.length) {
-        const r = new Rec(pictures, b.fo, pictures.length), skip = (r.inst & 1) ? 17 + 16 : 17;
-        let bytes = null;
-        if ([0xf01d, 0xf01e, 0xf02a, 0xf029].includes(r.type)) bytes = pictures.slice(r.p + skip, r.end);
-        else if (r.type === 0xf01f) bytes = dibToBmp(pictures.slice(r.p + skip, r.end));
-        else if ([0xf01a, 0xf01b].includes(r.type)) {
-          const h = r.p + ((r.inst & 1) ? 32 : 16), comp = pictures[h + 32], cb = u32(pictures, h + 28);
-          const raw = pictures.subarray(h + 34, Math.min(r.end, h + 34 + cb));
-          bytes = comp === 0 ? await inflate(raw, { max: Math.max(0, limits.maxMediaBytes - mediaBytes) + 1 }) : raw.slice();   // a compressed picture can never expand past the media budget
-        }
-        const kind = bytes && sniffImage(bytes);
-        if (kind && ['png', 'jpeg', 'bmp', 'gif', 'tiff', 'emf', 'wmf'].includes(kind.ext) && mediaBytes + bytes.length <= limits.maxMediaBytes) {
-          mediaBytes += bytes.length;
-          media.push({ id: `m${media.length}`, mime: kind.mime, ext: kind.ext, bytes, pixels: imageSize(bytes) });
-          result = media.length - 1;
-        }
-      }
-    } catch { /* counted below */ }
+    if (b && picRd && b.fo >= 0 && b.fo + 8 <= picRd.size) { media.push(blipSource(picRd, b.fo, { maxBytes: limits.maxMediaBytes, id: `m${media.length}` })); result = media.length - 1; }
     if (result === null) lostPictures++;
     mediaMemo.set(bid, result);
     return result;
@@ -218,14 +190,7 @@ export async function load(fileOrBytes, { signal } = {}) {
   const shapeTypes = { 1: 'rect', 2: 'roundRect', 3: 'ellipse', 4: 'diamond', 5: 'triangle', 6: 'rtTriangle', 7: 'parallelogram', 8: 'trapezoid', 9: 'hexagon', 10: 'octagon', 11: 'plus', 13: 'rightArrow', 15: 'homePlate', 16: 'cube', 19: 'arc', 22: 'can', 23: 'donut', 56: 'pentagon', 202: 'rect', 75: 'rect', 20: 'line' };
   const isLine = (t) => t === 20 || (t >= 32 && t <= 40);
 
-  function parseOpt(rec) {
-    const props = new Map(), n = rec.inst;
-    for (let i = 0; i < n && rec.p + i * 6 + 6 <= rec.end; i++) {
-      const id = u16(pd, rec.p + i * 6), v = u32(pd, rec.p + i * 6 + 2);
-      props.set(id & 0x3fff, v);
-    }
-    return props;
-  }
+  const parseOpt = (rec) => parseOptRec(pd, rec);
   async function shapeFromContainer(sp, ctx, tf, out, slide, grpDepth) {
     let kind = null, flags = 0, props = new Map(), anchor = null, texts = null, placeholder = null, isGroup = false, outlineRef = null, textbox = null;
     for (const r of kids(pd, sp)) {
@@ -292,9 +257,7 @@ export async function load(fileOrBytes, { signal } = {}) {
       const idx = await pictureFor(props.get(0x104));
       if (idx !== null) {
         shape.kind = 'picture'; shape.media = idx; delete shape.geom;
-        // the picture's own crop: 16.16 fractions of the full picture (top, bottom, left, right)
-        const cf = (id) => ((props.get(id) ?? 0) | 0) / 65536, crop = { t: cf(0x100), b: cf(0x101), l: cf(0x102), r: cf(0x103) };
-        if ((crop.t || crop.b || crop.l || crop.r) && crop.l + crop.r < 0.99 && crop.t + crop.b < 0.99 && Math.min(crop.t, crop.b, crop.l, crop.r) >= 0) shape.crop = crop;
+        const crop = cropOf(props); if (crop) shape.crop = crop;
       }
     }
     if (shape.kind === 'shape' && shape.geom === 'rect' && !shape.fill && !shape.line && !shape.paragraphs && !shape.defaultedBox) return null;

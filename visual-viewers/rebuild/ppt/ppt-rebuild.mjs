@@ -1,6 +1,6 @@
 // Public API of the .ppt -> .pptx rebuild module. See ../README.md.
 import { load as loadModel, limits, paragraphs as paragraphObjects, finalize, TOO_BIG } from './ppt-model.mjs?v=98d6d65d';
-import { saveChunks as chunksPptx, buildPptx } from './pptx-writer.mjs?v=702ca632';
+import { saveChunks as chunksPptx, buildPptx, save as savePptx } from './pptx-writer.mjs?v=702ca632';
 import { withPictures, blobOf, normalizePictures, Undo } from '../common/pictures.mjs?v=0b19a581';
 import { applyParagraphEdits, textOf, baseSpansOf, uniqueNames } from '../common/edits.mjs?v=1b445f45';
 import { capsFor, normColor } from '../common/charfmt.mjs?v=a7f94eec';
@@ -13,9 +13,24 @@ export const outputExt = 'pptx';
 export const outputMime = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
 export const note = 'Saving rebuilds this file as a new PowerPoint presentation (.pptx); masters, animations and some advanced formatting may be simplified.';
 export const tooBigNote = TOO_BIG;
-export function canEdit(fileOrSize) {
-  const size = typeof fileOrSize === 'number' ? fileOrSize : fileOrSize.size;
-  return size <= limits.maxBytes ? { ok: true } : { ok: false, reason: TOO_BIG };
+export function canEdit() { return { ok: true }; }   // pictures are read from the file one at a time, so the file size does not matter; load() refuses a too large text / layout part
+/**
+ * One slide as a small PPTX (for the slide view of a big deck): only that slide and the pictures it uses are read from the file.
+ * Shape ids are kept: the picture shape of s<slide>.sh<n> has p:cNvPr id n + 2, in the slide's only slide part (slide1.xml).
+ */
+export async function slidePptx(model, si) {
+  const slide = model.slides[si], local = [], map = new Map();
+  const shapes = [];
+  for (const sh of slide.shapes) {
+    if (sh.kind !== 'picture') { shapes.push(sh); continue; }
+    if (!map.has(sh.media)) {
+      const m = model.media[sh.media];
+      let bytes = null; try { bytes = m ? (m.bytes ?? await m.read()) : null; } catch { bytes = null; }   // read() fills in m.ext / m.mime
+      map.set(sh.media, bytes ? local.push({ ext: m.ext, mime: m.mime, bytes }) - 1 : -1);
+    }
+    shapes.push({ ...sh, media: map.get(sh.media) });   // -1: the picture could not be read; the writer skips it, the numbering stays
+  }
+  return savePptx({ size: model.size, slides: [{ ...slide, shapes }], media: local });
 }
 /** load(fileOrBytes, {signal}) -> model. Throws RebuildError with .code 'too-big' | 'format' | 'protected' | 'corrupt'. */
 export async function load(src, opts) { try { return await loadModel(src, opts); } catch (e) { throw classifyLoadError(e); } }
@@ -118,7 +133,10 @@ function applyPictureEdits(model, edits, existing, added, keys, undo) {
     }
   }
 }
+// Pictures read from the file know their type after ready(): done for every picture a slide still uses, before the writer needs the names.
+async function readyMedia(model) { const used = new Set(); for (const sl of model.slides) for (const sh of sl.shapes) if (sh.kind === 'picture') used.add(sh.media); for (const i of used) { const m = model.media[i]; if (m?.ready) { if (!(await m.ready())) m.lost = true; } } }
 export async function* saveChunks(model, opts = {}) {
+  await readyMedia(model);
   const edits = opts.edits, has = (edits?.pictures?.length || edits?.zorder?.length);
   if (!has) { yield* withPictures(model, opts.pictures, (m, pics, undo) => addPictures(m, pics, undo, opts.pictures), () => chunksPptx(model)); return; }
   const pics = normalizePictures(opts.pictures), undo = new Undo(), existing = new Map();

@@ -1,4 +1,5 @@
 import {openPptxPages} from './pptx-page-renderer.mjs?v=7b9a06ea';
+export {openPptxPages};
 // Fixed paper geometry, known slide count, bounded live canvases.
 export async function mountPptxPages(file,container,opts={}){return mountCachedPages(file,container,{...opts,openPages:openPptxPages,label:'Slide',layoutLabel:opts.layoutLabel??'native partial layout',dataset:'hmpPptxPages'});}
 export async function mountCachedPages(file,container,{signal,openPages,label='Page',layoutLabel='saved-position partial layout',dataset='hmpCachedPages'}={}){

@@ -2,7 +2,7 @@
 // Contract: docs/picture-editing.md section 2. The parsing is shared with the writer (pic-edit/pptx.mjs).
 //
 // Binary .ppt / .pps / .pot: a deck that holds pictures is shown as slides (office-region/mount-ppt-pictures.mjs builds the slides from the
-// PPT model as an in-memory PPTX and the PPTX slide view draws them). That view's root carries `hmpPptx = { file }`; the scan reads that PPTX
+// PPT model as an in-memory PPTX and the PPTX slide view draws them). That view's root carries `hmpPptx = { fileFor }`; the scan reads the small PPTX of each slide (`hmpPptx.fileFor(i)`)
 // and gives each picture the id the PPT save resolves: 's<slide>.sh<n>' (the writer numbers shapes: p:cNvPr id = n + 2). A deck without
 // pictures keeps the plain text view, so supports() is false there.
 import { openPackage } from '../office-region/ooxml-parts.mjs?v=0';
@@ -13,7 +13,7 @@ const EXT = /^(pptx|pptm|ppsx|ppsm|potx|potm)$/i;
 const dec = new TextDecoder();
 const PPT = /^(ppt|pps|pot)$/i;
 const rootOf = container => container?.querySelector?.('[data-hmp-pptx-pages]') ?? null;
-export const supports = (ext, container) => { const r = rootOf(container); return !!r && (EXT.test(ext || '') || (PPT.test(ext || '') && !!r.hmpPptx)); };
+export const supports = (ext, container) => { const r = rootOf(container); return !!r && (EXT.test(ext || '') || (PPT.test(ext || '') && !!r.hmpPptx?.fileFor)); };
 
 const cache = new WeakMap();   // file -> { pkg, slides: [part], size, text: Map }
 async function open(file, signal) {
@@ -61,14 +61,15 @@ async function toImage(c, media, name) {
 }
 
 export async function scan(ctx) {
-  const root = rootOf(ctx.container), asPpt = PPT.test(ctx.ext || '') && !!root?.hmpPptx;
-  const { pages = [], signal } = ctx, file = asPpt ? root.hmpPptx.file : ctx.file, c = await open(file, signal), out = [];
+  const root = rootOf(ctx.container), asPpt = PPT.test(ctx.ext || '') && !!root?.hmpPptx?.fileFor;
+  const { pages = [], signal } = ctx, out = [];
   const hideOn = async (page, cid, on) => {   // the set lives on the view, so a second scan sees what is hidden
     const set = new Set(root?.hmpSlideSkips?.get(page + 1) ?? []); on ? set.add(String(cid)) : set.delete(String(cid));
     if (root?.hmpRedrawSlide) await root.hmpRedrawSlide(page + 1, set);
   };
   for (const pg of pages) {
-    const part = c.slides[pg.index]; if (!part) continue;
+    const c = await open(asPpt ? await root.hmpPptx.fileFor(pg.index) : ctx.file, signal);   // a PPT slide is a small PPTX of its own: its only slide is slide 0
+    const part = c.slides[asPpt ? 0 : pg.index]; if (!part) continue;
     let rec = c.parsed.get(part);
     if (!rec) {
       const xml = await c.read(part); rec = { xml, s: parseSlide(xml), rels: new Map(), cover: await background(c, part, xml) }; c.parsed.set(part, rec);
