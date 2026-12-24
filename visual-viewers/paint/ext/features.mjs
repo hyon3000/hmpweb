@@ -9,6 +9,8 @@ export const FEATURES = [
   // B transform and view
   // (end of B)
   // C non-destructive editing
+  () => import('./live/adjust.mjs?v=0'),
+  () => import('./live/filters.mjs?v=0'),
   // (end of C)
   // D1 selection and paths
   // (end of D1)
