@@ -29,8 +29,8 @@ each adds one line.
    `rebuild/pdf/` (PDF writer) and `vendor/` (pdf.js and others). Reuse; do not copy.
 4. **`?v=0`** on every new import, `new Worker(new URL(...))`, `new URL(...)` and CSS link you add. Use one spelling per
    file (the module-query test fails on two). Never run `tools/version-assets.mjs --write`.
-5. **No DOM work at import time.** Node tests import every feature file. Build elements inside `setup`'s callbacks, not
-   at the top of the module.
+5. **No DOM work and no top-level `await` at import time.** Node tests import every feature file, and a feature that
+   takes more than 15 s to load is left out. Build elements inside `setup`'s callbacks, not at the top of the module.
 6. **`setup(paint)` finishes at once** (no `async`, no `await`). Load heavy parts later, the first time they are used:
    `const m = await import('./heavy.mjs?v=0')`. What `setup` registers is kept only when it finishes without an error.
 7. **People are not technical.** Messages are one plain sentence that says what happened and what to do

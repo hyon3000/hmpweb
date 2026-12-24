@@ -343,10 +343,10 @@ const ext = app.ext;
   });
   check(said.length >= 4 && said.every(s => s.startsWith('[paint]')), 'each problem is one console note for developers: ' + said.length);
   const said2 = await quietly(async () => {
-    const list = await loadFeatures([() => Promise.reject(new Error('missing file')), async () => ({ default: fake }), async () => ({ default: { id: 'no-setup' } })]);
-    check(list.length === 1 && list[0] === fake, 'a feature file that cannot load is left out; Paint still starts');
+    const list = await loadFeatures([() => Promise.reject(new Error('missing file')), async () => ({ default: fake }), async () => ({ default: { id: 'no-setup' } }), () => new Promise(() => {})], { wait: 300 });
+    check(list.length === 1 && list[0] === fake, 'a feature file that cannot load, has no setup() or never finishes loading is left out; Paint still starts');
   });
-  check(said2.length === 2, 'and says so in the console: ' + said2.length);
+  check(said2.length === 3, 'and says so in the console: ' + said2.length);
 }
 
 /* ---------- the features in ext/features.mjs ---------- */

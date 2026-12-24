@@ -25,9 +25,14 @@ const safe = (fn, fallback) => { try { return fn(); } catch (e) { warn(e); retur
 const contains = (a, b) => b.x >= a.x && b.y >= a.y && b.x + b.w <= a.x + a.w && b.y + b.h <= a.y + a.h;
 
 /* ===================== loading the list ===================== */
-// Loads every feature of ext/features.mjs (or the given list of loaders); a feature that cannot load is left out.
-export async function loadFeatures(list = FEATURES) {
-  const settled = await Promise.allSettled(list.map(load => Promise.resolve().then(load)));
+// Loads every feature of ext/features.mjs (or the given list of loaders); a feature that cannot load, or takes longer than
+// wait ms (a top-level await that never ends, a very slow network), is left out so Paint always opens.
+const inTime = (p, ms) => new Promise((resolve, reject) => {
+  const t = setTimeout(() => reject(new Error('it took longer than ' + Math.round(ms / 1000) + ' s to load')), ms);
+  p.then(v => { clearTimeout(t); resolve(v); }, e => { clearTimeout(t); reject(e); });
+});
+export async function loadFeatures(list = FEATURES, { wait = 15000 } = {}) {
+  const settled = await Promise.allSettled(list.map(load => inTime(Promise.resolve().then(load), wait)));
   const out = [];
   settled.forEach((r, i) => {
     if (r.status !== 'fulfilled') { warn('feature ' + (i + 1) + ' of ext/features.mjs could not load; Paint starts without it.', r.reason); return; }
