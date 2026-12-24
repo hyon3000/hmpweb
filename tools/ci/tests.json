@@ -661,6 +661,15 @@
   {
    "file": "test-paint-io-roundtrip.mjs",
    "kind": "node"
+  },
+  {
+   "file": "test-paint-io-browser.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-paint-io-gimp.py",
+   "kind": "selenium",
+   "skip": "needs GIMP 2.10 (gimp-console, script-fu) and Pillow; run locally before releases"
   }
  ]
 }

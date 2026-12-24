@@ -24,10 +24,23 @@ export async function encodePng(width, height, data) {
   return new Blob(chunks, { type: 'image/png' });
 }
 // PNG bytes (Blob|Uint8Array) -> {width,height,data: Uint8ClampedArray RGBA}
+// The page's own bounded PNG decoder (raster-png-bmp.js) is tried first: it keeps the colour of nearly transparent pixels exactly.
+// The canvas is the fallback (it multiplies colour by alpha, which loses precision where alpha is small).
+async function exactPng(blob) {
+  await classic('../../../visual-viewers/raster-png-bmp.js?v=0', () => globalThis.HMPPngBmp);
+  const B = globalThis.HMPPngBmp; if (!B) return null;
+  const info = await B.open(blob);
+  try {
+    if (info.warnings?.length || !(info.width > 0 && info.height > 0)) return null;
+    const data = await info.render({ x: 0, y: 0, w: info.width, h: info.height, cols: info.width, rows: info.height });
+    return { width: info.width, height: info.height, data };
+  } finally { await info.close?.(); }
+}
 export async function decodePng(src) {
   if (injected.decodePng) return injected.decodePng(src instanceof Uint8Array ? src : new Uint8Array(await src.arrayBuffer()));
-  if (typeof createImageBitmap === 'undefined' || typeof OffscreenCanvas === 'undefined') throw friendly('This picture could not be opened here because the browser cannot decode PNG images.');
   const blob = src instanceof Blob ? src : new Blob([src], { type: 'image/png' });
+  if (typeof document !== 'undefined') { try { const r = await exactPng(blob); if (r) return r; } catch { /* fall back to the canvas */ } }
+  if (typeof createImageBitmap === 'undefined' || typeof OffscreenCanvas === 'undefined') throw friendly('This picture could not be opened here because the browser cannot decode PNG images.');
   let bmp;
   try { bmp = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' }); }
   catch { throw friendly('One of the pictures inside this file is damaged and could not be read.'); }
