@@ -22,7 +22,8 @@ function css(doc) {
 
 export async function rebuildEditor(ctx) {
   const { file, kind, store, container, setStatus } = ctx;
-  setStatus?.('Preparing text editing…');
+  // A picture was clicked first (picturesFallback): say so, and for a big file say that it takes a moment.
+  setStatus?.((ctx.picturesFallback ? 'Preparing pictures…' : 'Preparing text editing…') + (file.size > 50 * 1048576 ? ' This is a big file, it takes a moment.' : ''));
   const mod = await import(MODS[kind].includes('?') ? MODS[kind] : MODS[kind] + '?v=221');
   const tooBig = mod.tooBigNote || mod.VIEW_ONLY_NOTE || 'This document is too large to edit here, but you can still read it.';
   if (mod.limits?.maxBytes && file.size > mod.limits.maxBytes) throw Object.assign(new Error(tooBig), { friendly: true });
