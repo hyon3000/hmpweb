@@ -50,12 +50,12 @@ const same = async (name, a, b) => ok(name, a.size === b.size && await blobSha(a
 }
 // ---- generated files: memory path vs disk path, and content against the generator's plaintext hash ----
 const gen = {}; // (kept in a map so the files can be dropped as soon as a kind is done)
-for (const kind of ['xls', 'doc', 'hwp', 'odf', 'ppt']) {
+for (const kind of (process.env.KINDS || 'xls,doc,hwp,odf,ppt').split(',')) {
   const out = path.join(dir, 'g-' + kind + '.bin'); gen[kind] = { out, info: await makeBig(kind, out, BIG) };
   const file = await fs.openAsBlob(out), { info } = gen[kind], sc = scope(), old = BIG <= 300;
   let c, u, a = null, b, m = null;
   if (kind === 'xls' || kind === 'doc') { c = await inspectLegacy(file); u = await unlockLegacy(c, PW); ok(`${kind}: wrong password refused`, (await unlockLegacy(c, 'nope')) === null); a = old ? await decryptLegacy(file, c, u) : null; m = await measure(() => decryptLegacy(file, c, u, { temp: sc, spillMin: LOW })); b = m.v; }
-  if (kind === 'ppt') { c = await inspectPpt(file); u = await unlockLegacy(c, info.pw); a = await decryptPpt(file, c, u); m = await measure(() => decryptPpt(file, c, u, { temp: sc, spillMin: LOW })); b = m.v; }
+  if (kind === 'ppt') { c = await inspectPpt(file); u = await unlockLegacy(c, info.pw); a = old ? await decryptPpt(file, c, u) : null; m = await measure(() => decryptPpt(file, c, u, { temp: sc, spillMin: LOW })); b = m.v; }
   if (kind === 'hwp') { c = await inspectHwpDist(file); u = await unlockHwpPw(c, PW); ok('hwp: wrong password refused', (await unlockHwpPw(c, 'nope')) === null); a = old ? await decryptHwpPw(file, c, u) : null; m = await measure(() => decryptHwpPw(file, c, u, { temp: sc, spillMin: LOW })); b = m.v; }
   if (kind === 'odf') { c = await inspectOdf(file); u = await unlockOdf(file, c, PW); ok('odf: wrong password refused', (await unlockOdf(file, c, 'nope')) === null); a = old ? await decryptOdf(file, c, u) : null; m = await measure(() => decryptOdf(file, c, u, { temp: sc, spillMin: LOW })); b = m.v; }
   if (a) await same(`${kind} ${BIG} MB: disk result = memory result`, a, b); else ok(`${kind} ${BIG} MB: decrypted over the old limit`, b.size > 0, String(b.size));
