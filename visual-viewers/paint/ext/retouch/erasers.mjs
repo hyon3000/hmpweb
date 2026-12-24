@@ -241,10 +241,26 @@ export function softenEdge(m) {
   for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const k = (y0 + j) * m.width + x0 + i, v = Math.round(f[j * w + i]); if (v > out.data[k]) out.data[k] = v; }
   return out;
 }
+// Half-transparent pixels of the clicked colour (the colour fading out, such as the soft edge an earlier erase left) count as
+// that colour. Paint's flood fill also compares transparency, so without this erasing a background would leave a faint outline
+// of it around the parts erased before. Returns src itself, or a copy where those pixels are as opaque as the clicked one.
+export function withFadedEdges(src, x, y, ox, oy, t) {
+  const lx = Math.floor(x) - ox, ly = Math.floor(y) - oy, W = src.width, d = src.data;
+  if (lx < 0 || ly < 0 || lx >= W || ly >= src.height) return src;
+  const s = (ly * W + lx) * 4, r0 = d[s], g0 = d[s + 1], b0 = d[s + 2], a0 = d[s + 3];
+  if (a0 < 16) return src; // a click on a (nearly) transparent pixel: unchanged
+  let out = null;
+  for (let o = 0; o < d.length; o += 4) {
+    const a = d[o + 3]; // fully transparent pixels stay apart (their hidden colour says nothing)
+    if (a >= 8 && a < a0 - t && Math.abs(d[o] - r0) <= t && Math.abs(d[o + 1] - g0) <= t && Math.abs(d[o + 2] - b0) <= t) (out ||= new Uint8ClampedArray(d))[o + 3] = a0;
+  }
+  return out ? { width: W, height: src.height, data: out } : src;
+}
 // The magic eraser's area (a document mask): pixels like the one at (x, y) of src (a layer at ox, oy, or a picture).
 // o: { tolerance (0..100 %), contiguous, antialias, width, height (of the document), ox, oy, selection (a mask or null) }
 export function magicEraserMask(src, x, y, { tolerance = MAGIC.tolerance, contiguous = true, antialias = true, width, height, ox = 0, oy = 0, selection = null } = {}) {
-  let m = floodMask(src, x, y, { tolerance: tolerance * 255 / 100, contiguous, width, height, ox, oy });
+  const t = tolerance * 255 / 100;
+  let m = floodMask(withFadedEdges(src, x, y, ox, oy, t), x, y, { tolerance: t, contiguous, width, height, ox, oy });
   if (antialias) m = softenEdge(m);
   if (selection) m = combine(m, selection, 'intersect');
   return m;

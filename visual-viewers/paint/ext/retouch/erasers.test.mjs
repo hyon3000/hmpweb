@@ -68,6 +68,14 @@ const BLUE = [30, 60, 200], RED = [220, 30, 30], BLUE2 = [30, 60, 230];
   check(m.data.reduce((n, x) => n + (x ? 1 : 0), 0) === 30, 'magic eraser area: the 30 blue pixels');
   const r = eraseByMask(pic, m, { x: 0, y: 0, w: 10, h: 6 }, 0.5);
   check(r.changed === 30 && r.img.data[3] === 128 && r.img.data[(5 * 10 + 9) * 4 + 3] === 255, 'erased with opacity 50%: alpha 128 inside, 255 outside');
+  // the soft edge an earlier erase left (the background colour, half transparent) goes with the background; a fully transparent
+  // gap is no bridge to more of that colour beyond it, and a half transparent pixel of another colour stays
+  const faded = image(12, 4, x => x < 4 ? BLUE : x === 4 ? [...BLUE.slice(0, 3), 140] : x === 5 ? [...BLUE.slice(0, 3), 40] : x === 6 ? [...BLUE.slice(0, 3), 0] : x === 7 ? [...RED.slice(0, 3), 120] : BLUE);
+  const fm = magicEraserMask(faded, 1, 1, { tolerance: 13, contiguous: true, antialias: false, width: 12, height: 4 }), on = x => fm.data[x] === 255;
+  check(on(3) && on(4) && on(5) && !on(6) && !on(7) && !on(8), `magic eraser: the fading edge of the clicked colour goes too, nothing past a transparent gap or another colour (${[...fm.data.slice(0, 12)].map(v => v ? 1 : 0).join('')})`);
+  const half = image(6, 2, x => x < 3 ? [...BLUE.slice(0, 3), 90] : BLUE);
+  const hm = magicEraserMask(half, 0, 0, { tolerance: 13, contiguous: true, antialias: false, width: 6, height: 2 });
+  check(hm.data[0] === 255 && hm.data[3] === 0, 'a click on a half transparent pixel takes the same colour at that transparency, not the opaque part');
 }
 
 /* ===================== magic eraser tool ===================== */

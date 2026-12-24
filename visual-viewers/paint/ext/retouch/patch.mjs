@@ -5,7 +5,7 @@
 // widens the soft edge that mixes the patch in. The drag previews on the picture; the patch is one undo step.
 import { polygonMask, featherMask, maskBounds } from '../../paint-mask.mjs?v=0';
 import { seamlessClone } from './poisson.mjs?v=0';
-import { retouchPreview } from './preview.mjs?v=0';
+import { retouchPreview, wrapHint } from './preview.mjs?v=0';
 
 const WORKER = new URL('./inpaint-worker.mjs?v=0', import.meta.url);
 const NOT_LAYER = 'This tool works on picture layers. Switch off quick mask or mask painting first.';
@@ -154,13 +154,14 @@ export default {
   id: 'retouch.patch',
   name: 'Patch tool',
   setup(paint) {
+    paint.addStyle(new URL('./retouch.css?v=0', import.meta.url).href); // the hint's wrapping in the options bar's More panel
     paint.addTool({
       id: 'patch', name: 'Patch', icon: '▣', cursor: 'crosshair', after: 'heal',
       create: () => new PatchTool(paint),
       options: ui => [
         ui.choice({ label: 'Patch', key: 'mode', default: 'source', choices: [['source', 'Source'], ['destination', 'Destination']] }),
         ui.number({ label: 'Diffusion', key: 'diffusion', default: 5, min: 1, max: 7 }),
-        ui.hint('Draw around the area to repair, then drag it onto a good area (Source). Destination copies the selected part to where you drag it.'),
+        wrapHint(ui.hint('Draw around the area to repair, then drag it onto a good area (Source). Destination copies the selected part to where you drag it.')),
       ],
     });
   },

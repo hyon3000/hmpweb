@@ -14,6 +14,7 @@
 import { homography, convex } from '../../paint-geom.mjs?v=0';
 import { TILE, union } from '../../paint-doc.mjs?v=0';
 import { brushSettings, brushControls, MaskStroke, Originals, mixByCoverage, drawBrushOutline } from './stroke-mask.mjs?v=0';
+import { wrapHint } from './preview.mjs?v=0';
 
 const TOOL = 'persp-clone';
 const HANDLE = 5; // corner handle half size, CSS px (as Paint's transform handles)
@@ -385,6 +386,7 @@ export default {
   id: 'retouch.persp-clone',
   name: 'Perspective clone',
   setup(paint) {
+    paint.addStyle(new URL('./retouch.css?v=0', import.meta.url).href); // the hint's wrapping in the options bar's More panel
     const P = planes(paint);
     paint.addTool({
       id: TOOL, name: 'Perspective clone', icon: '▱', cursor: 'crosshair', after: 'clone',
@@ -395,7 +397,7 @@ export default {
         const reset = ui.button({ label: 'Reset plane', title: 'Make the plane the whole picture again (no perspective)', run: () => P.reset() });
         const done = ui.button({ label: 'Done: clone', primary: true, title: 'Use this plane and start cloning (Enter)', run: () => P.setMode('clone') });
         const pick = ui.button({ label: 'Set source', title: 'Click this, then click the place to copy from (the same as Alt+click; handy on touch screens)', run: () => { P.setMode('clone'); P.get().pickNext = true; paint.toast('Click the place to copy from.'); } });
-        const hint = ui.hint('');
+        const hint = wrapHint(ui.hint(''));
         Object.assign(P.ctl, { sel: selectIn(mode), done, pick, hint });
         P.sync();
         return [mode, reset, done, pick, ...brushControls(ui), ui.check({ label: 'Aligned', key: 'aligned', default: true, title: 'On: each stroke goes on copying from where the last one left off. Off: each stroke starts again at the source point.' }), hint];
