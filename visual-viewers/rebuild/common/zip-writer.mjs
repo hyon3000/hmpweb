@@ -26,6 +26,20 @@ export async function* zipChunks(entries) {
     const name = te.encode(e.name);
     let data = e.data;
     if (typeof data === 'function' && !hasCS()) { const parts = []; for await (const c of data()) parts.push(typeof c === 'string' ? te.encode(c) : c); data = new Blob(parts); data = new Uint8Array(await data.arrayBuffer()); }
+    if (typeof data === 'function' && e.store) {   // stored, streamed: one pass for the CRC and size, one pass to write; nothing is held and nothing is deflated (pictures)
+      let crc = 0, size = 0;
+      for await (const c of data()) { const b = typeof c === 'string' ? te.encode(c) : c; crc = crc32(b, crc); size += b.length; }
+      if (size >= Z32) throw tooBig();
+      const lh = new Uint8Array(30 + name.length), v = new DataView(lh.buffer);
+      v.setUint32(0, 0x04034b50, true); v.setUint16(4, 20, true); v.setUint16(6, 0x0800, true); v.setUint16(8, 0, true);
+      v.setUint16(10, dosTime, true); v.setUint16(12, dosDate, true); v.setUint32(14, crc, true); v.setUint32(18, size, true); v.setUint32(22, size, true); v.setUint16(26, name.length, true);
+      lh.set(name, 30); yield lh;
+      let sent = 0; for await (const c of data()) { const b = typeof c === 'string' ? te.encode(c) : c; sent += b.length; yield b; }
+      if (sent !== size) throw new Error('A picture changed while it was being saved.');
+      central.push({ name, method: 0, flags: 0x0800, crc, csize: size, size, offset });
+      offset += lh.length + size;
+      continue;
+    }
     if (typeof data === 'function') {
       const lh = new Uint8Array(30 + name.length), v = new DataView(lh.buffer);
       v.setUint32(0, 0x04034b50, true); v.setUint16(4, 20, true); v.setUint16(6, 0x0808, true); v.setUint16(8, 8, true);
