@@ -227,3 +227,5 @@ Tests:
    - Ids: xlsx `"<sheet>|<drawing part>|<anchor index>"`, ods/fods `"<sheet>|<frame ordinal>"`.
 8. `img:<id>.ref` must copy `width`, `height` and `crop` from the scanner record. Writers find a resize or a crop by comparing the edit with `ref`; a move is shown by `at` being present.
 9. The zip writer behind the zip editors (doc-edit-zip.mjs `writePatched`, core) must be able to leave a part out, so that `removePart` really drops unused media. Until then, families replace an orphaned image with a 1x1 picture.
+10. A z command on an existing picture also writes its `img:<id>` entry, if there is none yet. The entry has `ref` copied and nothing else changed, so every writer sees that picture's own crop and box.
+11. The PDF writer gets `{ …, edits, password }`, where `password` is the one the user gave when opening, and `ctx.file` is the open PDF's File or Blob. The PDF writer refuses existing-picture edits together with text edits, with this friendly line: "Changes to the text and changes to existing pictures cannot be saved together in a PDF yet. Save the text first, then change the pictures." The UI shows that line as it is.
