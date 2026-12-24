@@ -15,6 +15,7 @@ const MSG = {
   unsupported: 'This file uses a kind of password protection that is not supported here.',
   'unsupported-pack': 'This protected archive uses a packing method that cannot be opened here.',
   'too-big-unpacked': 'This protected archive is too large to unlock in the browser once it is unpacked (the limit is 512 MB). Please unpack it with its own application.',
+  'no-disk': 'There is not enough free disk space to unlock this file. Free some space and try again.',
   'hwp-password': 'This HWP file is protected with Hancom\'s own password method for the older .hwp format, which cannot be opened here. In Hancom Office, save it as HWPX (with its password) or without a password, and open that file.',
   'hwpx-dist': 'This is a Hancom distribution document (HWPX). Its key is kept by Hancom Office, so it cannot be shown here. Open it in Hancom Office, or ask the author for a normal copy.',
   'too-big-zip': 'This protected file is too large to open once it is unlocked (the limit is 4 GB). Please unlock it in its own application first.',

@@ -6,8 +6,8 @@ import { openArchive, archiveKind, ArchiveError, MAX_UNPACKED } from '../archive
 import { zipBlob, crc32 } from '../office-region/zip-build.mjs?v=36bc7e2a';
 import { SPILL_MIN, opfsAvailable } from '../opfs-temp.mjs';
 import { PwError } from './ooxml.mjs?v=327ebc30';
-const fail = e => { if (e?.name === 'AbortError' || e instanceof PwError) return e; return new PwError(e instanceof ArchiveError ? (e.code === 'too-big' || e.code === 'no-disk' ? 'too-big-unpacked' : e.code === 'unsupported' || e.code === 'window-too-big' ? 'unsupported-pack' : 'corrupt') : 'corrupt'); };
-// a big member / solid run (over MAX_UNPACKED unpacked) is unpacked as a stream into disk temp files by the archive reader (archive/spill.mjs); no disk -> 'too-big-unpacked'
+const fail = e => { if (e?.name === 'AbortError' || e instanceof PwError) return e; return new PwError(e instanceof ArchiveError ? (e.code === 'too-big' ? 'too-big-unpacked' : e.code === 'no-disk' ? 'no-disk' : e.code === 'unsupported' || e.code === 'window-too-big' ? 'unsupported-pack' : 'corrupt') : 'corrupt'); };
+// a big member / solid run (over MAX_UNPACKED unpacked) is unpacked as a stream into disk temp files by the archive reader (archive/spill.mjs); not enough free disk -> 'no-disk'
 // -> {kind} when the archive needs a password, else null (not protected, or not something this path can say anything about)
 export async function inspectArchive(file, signal) {
   const kind = await archiveKind(file); if (kind !== 'rar' && kind !== '7z') return null;
@@ -39,5 +39,5 @@ export async function decryptArchive(file, ctx, unlock, { signal, onProgress, te
     const crc = crc32(d), usize = d.length; d = null; // a Blob / disk file per member: the unpacked bytes are freed at once
     rows.push({ name: e.name, data, method: 0, usize, checksum: crc }); done += e.size; onProgress?.(total ? done / total : 1);
   }
-  try { return zipBlob(rows, 2 ** 32 - 1, { type: 'application/zip' }); } catch { throw new PwError('too-big-unpacked'); }
+  try { return zipBlob(rows, 2 ** 32 - 1, { type: 'application/zip' }); } catch { throw new PwError('too-big-zip'); } // the rebuilt zip has no ZIP64: 4 GiB at most
 }
