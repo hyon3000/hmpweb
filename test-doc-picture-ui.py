@@ -200,8 +200,6 @@ try:
             wait(lambda: any(abs(q['w'] - rect['w']) > 20 for q in page_rects()), 10)
             rs2 = sorted(page_rects(), key=lambda q: q['t'])
             bb = boxes()[0] if boxes() else None
-            if ext == 'docx' and rs2 and abs(rs2[0]['w'] - rect['w']) <= 20:
-                print('NOTE docx: the Word view does not rescale its pages while the window is resized (only when it is opened again), so the zoom checks are skipped for it', flush=True); rs2 = None
             if rs2 and bb:
                 r2 = rs2[0]
                 check(f'{ext}: zoom changed (page width {rect["w"]:.0f} -> {r2["w"]:.0f})', abs(r2['w'] - rect['w']) > 20, '')

@@ -97,7 +97,22 @@ export async function mountDocxPages(file,container,{signal}={}){
     if(!closed){const n=document.createElement('div');n.textContent='The rest of this document could not be drawn here.';Object.assign(n.style,{padding:'12px',font:'14px system-ui',color:'#444',textAlign:'center'});column.append(n);done=true}
    }finally{busy=false}
   }
-  function sync(){if(closed)return;if(!frame)frame=requestAnimationFrame(()=>{frame=0;void pump()})}
+  // Window / viewer resized: every page that has been drawn gets the zoom the open rule gives for the new width (fit()). Only the zoom
+  // style changes (floating pictures sit inside the zoomed page box, so they follow exactly; far pages keep their frozen height, which is
+  // zoomed the same way), nothing is drawn again. The paragraph at the top of the view is kept at the same place on screen.
+  let lastW=holder.clientWidth;
+  function refit(){
+   const w=holder.clientWidth;if(w===lastW||!w)return;lastW=w;
+   const top=holder.getBoundingClientRect().top;let anchor=null,off=0,zOld=1;
+   for(const p of pages){ // first live paragraph whose bottom is below the top edge of the view; off = its distance from that edge in page units
+    if(!p.live)continue;const pb=p.el.getBoundingClientRect();if(pb.bottom<=top)continue;zOld=parseFloat(p.el.style.zoom)||1;
+    for(const q of p.el.querySelectorAll('p')){const r=q.getBoundingClientRect();if(r.bottom>top){anchor=q;off=(r.top-top)/zOld;break}}
+    break;
+   }
+   for(const p of pages)if(p.props)p.el.style.zoom=String(fit(p.w));
+   if(anchor?.isConnected){const z=parseFloat(anchor.closest('.hmp-dxp').style.zoom)||1;holder.scrollTop+=anchor.getBoundingClientRect().top-top-off*z}
+  }
+  function sync(){if(closed)return;if(!frame)frame=requestAnimationFrame(()=>{frame=0;refit();void pump()})}
   syncNow=sync;
   const first=descriptor(1,null,null);
   await load(first); // rejects when page 1 cannot be drawn

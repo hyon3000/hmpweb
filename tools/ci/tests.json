@@ -598,6 +598,10 @@
    "kind": "selenium"
   },
   {
+   "file": "test-docx-resize.py",
+   "kind": "selenium"
+  },
+  {
    "file": "test-doc-picture-e2e.py",
    "kind": "selenium",
    "skip": "needs LibreOffice (soffice), latex, poppler, Pillow and numpy, and takes about 40 minutes for all 40 formats; run locally before releases (optional argument: comma-separated formats)"
