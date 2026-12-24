@@ -1,9 +1,9 @@
 // Paint: layer commands and the panels of the Advanced view (Layers, History, Channels, Paths, Histogram, Adjustments,
 // Filters). Separating a picture into layers and combining layers use the layer library (layers/index.mjs) when it is there.
 import { createLayer, copyLayer, readRegion, writeRegion, layerRect, contentBounds, mergeDown as docMergeDown, applyMask, BLENDS, intersect, union } from './paint-doc.mjs?v=0';
-import { makeMask, combine, maskBounds, invertMask, polygonMask, isEmpty } from './paint-mask.mjs?v=0';
+import { makeMask, combine, maskBounds, invertMask, polygonMaskBox, isEmpty } from './paint-mask.mjs?v=0';
 import { composite } from './paint-view.mjs?v=0';
-import { pathPolygon, pathCommands } from './paint-tools.mjs?v=0';
+import { pathPolygons, subpathsOf, clonePath, removePath, newPathName } from './paint-tools.mjs?v=0';
 import { Stroke } from './paint-brush.mjs?v=0';
 import { h, openDialog, numberField, paramControls } from './paint-ui.mjs?v=0';
 import { STILL_ADDING } from './paint-adjust.mjs?v=0';
@@ -459,20 +459,41 @@ function channelsPanel(app) {
   return box;
 }
 function pathsPanel(app) {
-  const box = h('div', { class: 'pt-paths' });
-  if (!app.paths.length) box.append(h('p', { class: 'pt-hint', textContent: 'Draw a path with the Pen tool (P): click for corners, drag for curves, click the first point to close.' }));
+  const box = h('div', { class: 'pt-paths' }), cur = app.currentPath, has = id => !!app.ext?.commands?.().some(c => c.id === id);
+  const run = (id, args) => Promise.resolve().then(() => app.ext.run(id, args)).catch(e => app.fail(e));
+  if (!app.paths.length) box.append(h('p', { class: 'pt-hint', textContent: 'Draw a path with the Pen tool (P): click for corners, drag for curves, click the first point to close. Or make one from a selection.' }));
+  const list = h('div', { class: 'pt-pathlist', role: 'listbox', 'aria-label': 'Paths' });
   for (const p of app.paths) {
-    const r = h('button', { type: 'button', class: 'pt-chrow' + (p === app.currentPath ? ' on' : ''), textContent: p.name + (p.closed ? '' : ' (open)') });
-    r.addEventListener('click', () => { app.currentPath = p; app.refreshPanels(); app.view.drawOverlay(); });
-    box.append(r);
+    const n = subpathsOf(p).filter(s => s.points.length).length;
+    const r = h('button', { type: 'button', class: 'pt-chrow' + (p === cur ? ' on' : ''), role: 'option', 'aria-selected': String(p === cur), title: 'Click to pick this path; double-click to rename it', textContent: p.name + (p.closed ? '' : ' (open)') + (n > 1 ? ` · ${n} shapes` : '') });
+    r.addEventListener('click', () => app.selectPath(p));
+    r.addEventListener('dblclick', () => renamePathDialog(app, p));
+    list.append(r);
   }
-  const act = (label, fn) => { const b = h('button', { type: 'button', textContent: label, disabled: !app.currentPath }); b.addEventListener('click', fn); return b; };
-  box.append(h('div', { class: 'pt-row' },
-    act('Make selection', () => app.pathToSelection(app.currentPath)), act('Fill with colour 1', () => app.fillPath(app.currentPath)), act('Stroke with the brush', () => app.strokePath(app.currentPath)),
-    act('Delete path', () => { app.paths.splice(app.paths.indexOf(app.currentPath), 1); app.currentPath = null; app.refreshPanels(); app.view.drawOverlay(); })));
-  const pen = h('button', { type: 'button', textContent: 'Pen tool' }); pen.addEventListener('click', () => app.setTool('pen'));
-  box.append(pen);
+  const act = (label, title, fn, on = !!cur) => { const b = h('button', { type: 'button', textContent: label, title, disabled: !on }); b.addEventListener('click', fn); return b; };
+  box.append(list,
+    h('div', { class: 'pt-row' },
+      has('paths.from-selection') ? act('From selection…', 'Make a path from the outline of the selection (Photoshop: Make work path)', () => run('paths.from-selection'), !!app.sel) : null,
+      act('Duplicate', 'Copy the path', () => app.duplicatePath(cur)), act('Rename…', 'Rename the path', () => renamePathDialog(app, cur)), act('Delete', 'Delete the path', () => app.deletePath(cur))),
+    h('div', { class: 'pt-row' },
+      act('Make selection', 'Select the area inside the path', () => app.pathToSelection(cur)), act('Fill with colour 1', 'Fill the area inside the path on the active layer', () => app.fillPath(cur)), act('Stroke with the brush', 'Paint along the path with the brush settings', () => app.strokePath(cur))));
+  if (has('paths.combine') && cur && app.paths.length > 1) {
+    const other = h('select', { 'aria-label': 'Combine with' }, app.paths.filter(p => p !== cur).map(p => h('option', { value: String(app.paths.indexOf(p)), textContent: p.name })));
+    const op = (label, k, title) => act(label, title, () => run('paths.combine', { op: k, with: app.paths[+other.value] }));
+    box.append(h('div', { class: 'pt-sub', textContent: 'Combine with another path' }), h('div', { class: 'pt-row' }, h('label', { class: 'pt-field' }, h('span', { class: 'pt-label', textContent: 'With' }), other)),
+      h('div', { class: 'pt-row' }, op('Unite', 'unite', 'Both areas together'), op('Subtract', 'subtract', 'Take the other path away from this one'), op('Intersect', 'intersect', 'Keep only where both paths overlap'), op('Exclude', 'exclude', 'Keep where only one of them is')));
+  }
+  if (has('paths.merge') && cur && subpathsOf(cur).filter(s => s.points.length).length > 1) box.append(h('div', { class: 'pt-row' }, act('Merge shapes', 'Work out the shapes of this path with their operations (combine, subtract, intersect, exclude) into one outline', () => run('paths.merge'))));
+  const tool = (id, label) => { if (id !== 'pen' && !app.ext?.tool(id)) return null; const b = h('button', { type: 'button', textContent: label }); b.addEventListener('click', () => app.setTool(id)); return b; };
+  box.append(h('div', { class: 'pt-row' }, tool('pen', 'Pen tool'), tool('direct-select', 'Direct selection tool')));
   return box;
+}
+async function renamePathDialog(app, path) {
+  if (!path) return;
+  const inp = h('input', { type: 'text', value: path.name, 'aria-label': 'Name', class: 'pt-text' });
+  const r = await openDialog(app, 'Rename path', { body: h('label', { class: 'pt-field' }, h('span', { class: 'pt-label', textContent: 'Name' }), inp) }).result;
+  const name = inp.value.trim();
+  if (r === 'ok' && name && name !== path.name) app.renamePath(path, name);
 }
 function histogramPanel(app) {
   const box = h('div', { class: 'pt-histo' }), cv = h('canvas', { width: 256, height: 120, class: 'pt-histcv', 'aria-label': 'Histogram' }), sel = h('select', { 'aria-label': 'Channel' }, ['luma', 'r', 'g', 'b', 'a'].map(k => h('option', { value: k, textContent: { luma: 'Brightness', r: 'Red', g: 'Green', b: 'Blue', a: 'Transparency' }[k] })));
@@ -507,27 +528,104 @@ function filtersPanel(app) {
   });
   return box;
 }
-// paths, used by the menus
+// The area of a path as a soft mask W x H: every sub-path filled (non-zero) and mixed into the ones before it by its
+// operation (add, subtract, intersect, exclude), like Photoshop's path operations. Open sub-paths count as closed.
+export function pathMask(path, W, H) {
+  const out = makeMask(W, H), O = out.data, polys = pathPolygons(path);
+  subpathsOf(path).forEach((sp, k) => {
+    const op = sp.op || 'add', box = polys[k].length >= 3 ? polygonMaskBox(W, H, polys[k], true) : null;
+    if (op === 'intersect') { // everything outside the shape goes
+      for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+        const o = j * W + i; if (!O[o]) continue;
+        const v = box && i >= box.x && j >= box.y && i < box.x + box.w && j < box.y + box.h ? box.data[(j - box.y) * box.w + i - box.x] : 0;
+        if (v < O[o]) O[o] = v;
+      }
+      return;
+    }
+    if (!box) return;
+    for (let j = 0; j < box.h; j++) for (let i = 0; i < box.w; i++) {
+      const v = box.data[j * box.w + i]; if (!v) continue;
+      const o = (box.y + j) * W + box.x + i, a = O[o];
+      O[o] = op === 'subtract' ? Math.min(a, 255 - v) : op === 'exclude' ? Math.round(a + v - 2 * a * v / 255) : Math.max(a, v);
+    }
+  });
+  return out;
+}
+// Paths, used by the menus, the Paths panel, the Pen tool and the path features (ext/paths). Path changes are undo steps:
+// a copy of the paths before and after goes into doc.ext.paths, and undo / redo bring the paths of that moment back.
 export function installPathCommands(app) {
+  let seen = null, open = null; // seen: the copy in doc.ext the live paths match; open: the copy taken when a change began
+  const snap = () => ({ list: app.paths.map(clonePath), current: app.paths.indexOf(app.currentPath) });
+  const hook = () => { if (app._pathHooks || !app.ext?.listen) return; app._pathHooks = true; app.ext.listen('history', () => app.syncPathsFromDoc()); app.ext.listen('doc', () => app.pathsFromDoc()); };
+  queueMicrotask(hook);
+  const changed = () => { app.refreshPanels(); app.view?.drawOverlay(); };
+  const lockedLayer = () => { const l = app.layer; if (!l || l.locked || l.lockPixels) { app.lockedNote(); return null; } return l; };
   Object.assign(app, {
-    pathToSelection(path) { if (!path || path.points.length < 3) { app.status('The path needs three or more points to make a selection.'); return; } const d = app.doc; app.applySelection(polygonMask(d.width, d.height, pathPolygon({ ...path, closed: true }), true), 'new'); },
+    // A change to the paths as one undo step: beginPathStep(name) before changing app.paths, endPathStep() after (a change
+    // that turns out to change nothing leaves no step), cancelPathStep() to take it back. pathStep(name, fn) does all three.
+    beginPathStep(name) {
+      hook();
+      const H = app.history;
+      if (!H.cur || !H.cur.before) { app.doc.ext = { ...(app.doc.ext || {}), paths: snap() }; seen = app.doc.ext.paths; } // the paths as they are now, for undo
+      open = { before: snap() };
+      app.beginStep(name, false); H.saveStructure();
+    },
+    endPathStep() {
+      const o = open; open = null;
+      if (o) { const s = snap(); if (JSON.stringify(s.list) !== JSON.stringify(o.before.list)) { app.doc.ext = { ...(app.doc.ext || {}), paths: s }; seen = app.doc.ext.paths; } }
+      app.endStep(); changed();
+    },
+    cancelPathStep() {
+      const o = open; open = null;
+      app.cancelStep();
+      if (o) { app.paths = o.before.list.map(clonePath); app.currentPath = app.paths[o.before.current] || null; seen = app.doc.ext?.paths || null; }
+      changed();
+    },
+    pathStep(name, fn) { app.beginPathStep(name); let r; try { r = fn(); } catch (e) { app.cancelPathStep(); throw e; } app.endPathStep(); return r; },
+    // after undo or redo: the paths of that moment (new objects: tools find their anchors again by index)
+    syncPathsFromDoc() {
+      const s = app.doc.ext?.paths;
+      if (!s || s === seen) return;
+      seen = s; app.paths = s.list.map(clonePath); app.currentPath = app.paths[s.current] || null;
+      app.onPathsChange?.(); app.view?.drawOverlay();
+    },
+    // another picture: its own paths (a file that keeps the document's data brings them back)
+    pathsFromDoc() { const s = app.doc.ext?.paths; seen = s || null; if (s && !app.paths.length) { app.paths = s.list.map(clonePath); app.currentPath = null; changed(); } },
+    selectPath(path) { app.currentPath = path || null; changed(); app.onPathsChange?.(); },
+    deletePath(path) { if (path) app.pathStep('Delete path', () => removePath(app, path)); },
+    duplicatePath(path) {
+      if (!path) return;
+      app.pathStep('Duplicate path', () => { const c = clonePath(path); c.name = newPathName(app, path.name.replace(/\s+\d+$/, '') + ' copy'); app.paths.splice(app.paths.indexOf(path) + 1, 0, c); app.currentPath = c; });
+    },
+    renamePath(path, name) { if (path && name) app.pathStep('Rename path', () => { path.name = String(name).slice(0, 80); }); },
+    pathToSelection(path, op = 'new') {
+      const d = app.doc, m = path ? pathMask(path, d.width, d.height) : null;
+      if (!m || isEmpty(m)) { app.status(path ? 'This path does not enclose an area inside the picture, so it cannot make a selection.' : 'Pick a path first (Paths panel), or draw one with the Pen tool.'); return; }
+      app.applySelection(m, op);
+    },
     fillPath(path) {
-      if (!path || path.points.length < 3) return;
-      const l = app.layer; if (!l || l.locked || l.lockPixels) { app.lockedNote(); return; }
-      const d = app.doc, m = polygonMask(d.width, d.height, pathPolygon({ ...path, closed: true }), true), b = maskBounds(m, 1); if (!b) return;
+      if (!path) return;
+      const l = lockedLayer(); if (!l) return;
+      const d = app.doc, m = pathMask(path, d.width, d.height), b = maskBounds(m, 1);
+      if (!b) { app.status('This path does not enclose an area inside the picture.'); return; }
       app.beginStep('Fill path'); app.coverDoc(l); app.history.touch(l, b);
       const img = readRegion(l, b), c = app.colors.fg, sel = app.sel;
       for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) { const X = b.x + i, Y = b.y + j; let a = m.data[Y * d.width + X] / 255 * c[3] / 255; if (sel) a *= sel.data[Y * d.width + X] / 255; if (!a) continue; const p = (j * b.w + i) * 4, da = img.data[p + 3] / 255, oa = a + da * (1 - a); for (let k = 0; k < 3; k++) img.data[p + k] = (c[k] * a + img.data[p + k] * da * (1 - a)) / oa; img.data[p + 3] = oa * 255; }
       writeRegion(l, img, b.x, b.y); app.view.invalidate(l, b); app.endStep();
     },
     strokePath(path) {
-      if (!path || path.points.length < 2) return;
-      const l = app.layer; if (!l || l.locked || l.lockPixels) { app.lockedNote(); return; }
+      const polys = path ? pathPolygons(path).filter(q => q.length >= 2) : [];
+      if (!polys.length) return;
+      const l = lockedLayer(); if (!l) return;
       app.beginStep('Stroke path'); app.coverDoc(l);
-      const o = app.opts, s = new Stroke({ target: l, history: app.history, tool: 'paint', brush: app.toolId === 'pencil' ? 'pencil' : o.brush, size: app.toolId === 'pencil' ? o.pencilSize : o.size, opacity: o.opacity / 100, flow: o.flow / 100, color: app.colors.fg, sel: app.sel });
-      for (const [x, y] of pathPolygon(path)) s.add(x, y, 1);
-      const r = s.end(); if (r) app.view.invalidate(l, r); app.endStep();
+      const o = app.opts, pencil = app.toolId === 'pencil';
+      for (const poly of polys) { // every sub-path is its own stroke
+        const s = new Stroke({ target: l, history: app.history, tool: 'paint', brush: pencil ? 'pencil' : o.brush, size: pencil ? o.pencilSize : o.size, opacity: o.opacity / 100, flow: o.flow / 100, color: app.colors.fg, sel: app.sel });
+        for (const [x, y] of poly) s.add(x, y, 1);
+        const r = s.end(); if (r) app.view.invalidate(l, r);
+      }
+      app.endStep();
     },
   });
-  void pathCommands; void combine; void invertMask;
+  void combine; void invertMask;
 }

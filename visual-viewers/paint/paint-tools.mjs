@@ -850,61 +850,128 @@ export class CropTool extends Tool {
 }
 
 /* ----- pen tool: paths that become selections, strokes or fills ----- */
+// A path is { name, points, closed, op?, subs? }. The path object is its first sub-path; subs holds the others,
+// [{ points, closed, op? }] (the holes of a traced selection, shapes combined with path operations). op says how a
+// sub-path's area mixes with the ones before it: 'add' (the default), 'subtract', 'intersect' or 'exclude'.
+// An anchor is { x, y, hx, hy, ix?, iy? }: (hx, hy) is its outgoing handle and (ix, iy) its incoming handle when that is
+// not the mirror of the outgoing one (a corner with two handles, or a smooth point with handles of different lengths).
+// Every change to the paths is one undo step (app.beginPathStep / endPathStep / pathStep, paint-layers.mjs).
+export const subpathsOf = path => path ? [path, ...(path.subs || [])] : [];
+export const handleIn = q => q.ix !== undefined ? [q.ix, q.iy] : [-(q.hx || 0), -(q.hy || 0)];
+const cloneAnchor = q => { const c = { x: q.x, y: q.y, hx: q.hx || 0, hy: q.hy || 0 }; if (q.ix !== undefined) { c.ix = q.ix; c.iy = q.iy; } return c; };
+const cloneSub = s => { const c = { points: s.points.map(cloneAnchor), closed: !!s.closed }; if (s.op && s.op !== 'add') c.op = s.op; return c; };
+export function clonePath(p) { const c = { name: p.name, ...cloneSub(p) }; if (p.subs?.length) c.subs = p.subs.map(cloneSub); return c; }
+export function newPathName(app, base = 'Path', bare = false) { const have = new Set(app.paths.map(p => p.name)); if (bare && !have.has(base)) return base; let n = bare ? 2 : 1; while (have.has(base + ' ' + n)) n++; return base + ' ' + n; }
+export function removePath(app, path) { const i = app.paths.indexOf(path); if (i >= 0) app.paths.splice(i, 1); if (app.currentPath === path) app.currentPath = null; }
+// The anchor of a path nearest to p within tol (document pixels): { s (sub-path), k (anchor) } or null
+export function findAnchor(path, p, tol) {
+  let best = null, bd = tol;
+  subpathsOf(path).forEach((sp, s) => sp.points.forEach((q, k) => { const d = Math.hypot(p.x - q.x, p.y - q.y); if (d <= bd) { bd = d; best = { s, k }; } }));
+  return best;
+}
 export class PenTool extends Tool {
   down(p) {
-    const app = this.app;
+    const app = this.app, z = app.view.zoom, now = performance.now(), last = this.lastAdd;
+    this.lastAdd = null;
     let path = app.currentPath;
-    if (path && !path.closed) {
-      const f = path.points[0];
-      if (path.points.length > 2 && Math.hypot(p.x - f.x, p.y - f.y) * app.view.zoom < 8) { path.closed = true; app.onPathsChange?.(); app.view.drawOverlay(); return; }
+    if (path && !path.closed && path.points.length) {
+      const pts = path.points, f = pts[0], q = pts.at(-1);
+      // the second click of a double-click adds nothing: the double-click finishes the path
+      if (last && now - last < 450 && Math.hypot(p.x - q.x, p.y - q.y) * z < 5) return;
+      if (pts.length > 2 && Math.hypot(p.x - f.x, p.y - f.y) * z < 8) { // the first point: close the path (a drag shapes the closing curve)
+        app.beginPathStep('Close path'); path.closed = true; this.drag = { s: 0, k: 0, close: true };
+        app.view.drawOverlay(); return;
+      }
+      app.beginPathStep('Add anchor point');
+      pts.push({ x: p.x, y: p.y, hx: 0, hy: 0 });
+      this.drag = { s: 0, k: pts.length - 1 };
     } else {
-      if (path) { const k = path.points.findIndex(q => Math.hypot(p.x - q.x, p.y - q.y) * app.view.zoom < 7); if (k >= 0) { this.drag = { k, edit: true }; return; } }
-      path = { name: 'Path ' + (app.paths.length + 1), points: [], closed: false };
-      app.paths.push(path); app.currentPath = path; app.onPathsChange?.();
+      const hit = path && findAnchor(path, p, 7 / z);
+      if (hit) { app.beginPathStep('Move anchor point'); this.drag = { ...hit, edit: true }; return; } // a finished path: drag its anchors
+      app.beginPathStep('New path');
+      path = { name: newPathName(app), points: [{ x: p.x, y: p.y, hx: 0, hy: 0 }], closed: false };
+      app.paths.push(path); app.currentPath = path;
+      this.drag = { s: 0, k: 0 };
     }
-    path.points.push({ x: p.x, y: p.y, hx: 0, hy: 0 });
-    this.drag = { k: path.points.length - 1 };
+    this.lastAdd = now;
     app.view.drawOverlay();
   }
   move(p) {
     const d = this.drag, path = this.app.currentPath; if (!d || !path) return;
-    const q = path.points[d.k];
-    if (d.edit) { q.x = p.x; q.y = p.y; } else { q.hx = p.x - q.x; q.hy = p.y - q.y; }
+    const q = subpathsOf(path)[d.s]?.points[d.k]; if (!q) return;
+    if (d.edit) { q.x = p.x; q.y = p.y; }
+    else {
+      const hx = p.x - q.x, hy = p.y - q.y;
+      if (d.close && !d.moved && Math.hypot(hx, hy) * this.app.view.zoom < 3) return; // a click on the first point keeps its handles
+      d.moved = true;
+      if (p.alt) { if (q.ix === undefined) { q.ix = -q.hx; q.iy = -q.hy; } } // Alt: only the outgoing handle moves (a corner)
+      else { delete q.ix; delete q.iy; }
+      q.hx = hx; q.hy = hy;
+    }
     this.app.view.drawOverlay();
   }
-  up() { this.drag = null; }
-  dblclick() { const path = this.app.currentPath; if (path && !path.closed) { path.points.pop(); this.app.currentPath = null; this.app.onPathsChange?.(); this.app.view.drawOverlay(); } }
+  up() { if (this.drag) { this.drag = null; this.app.endPathStep(); } }
+  cancelDrag() { if (this.drag) { this.drag = null; this.app.cancelPathStep(); } }
+  dblclick() { const app = this.app, path = app.currentPath; if (path && !path.closed) { app.currentPath = null; app.refreshPanels(); app.view.drawOverlay(); } }
   key(e) {
     const app = this.app, path = app.currentPath;
-    if (e.key === 'Enter' && path) { app.currentPath = null; app.onPathsChange?.(); app.view.drawOverlay(); return true; }
-    if (e.key === 'Escape' && path) { if (!path.closed && path.points.length < 2) app.paths.splice(app.paths.indexOf(path), 1); app.currentPath = null; app.onPathsChange?.(); app.view.drawOverlay(); return true; }
+    if (e.key === 'Enter' && path) { app.currentPath = null; app.refreshPanels(); app.view.drawOverlay(); return true; }
+    if (e.key === 'Escape' && path) { if (!path.closed && path.points.length < 2) app.pathStep('Delete path', () => removePath(app, path)); app.currentPath = null; app.refreshPanels(); app.view.drawOverlay(); return true; }
+    if ((e.key === 'Backspace' || e.key === 'Delete') && path && !path.closed && !this.drag) { // the last anchor of the path being drawn
+      app.pathStep('Delete anchor point', () => { path.points.pop(); if (!path.points.length) removePath(app, path); }); return true;
+    }
     return false;
   }
   overlay(o, v) {
-    const app = this.app;
-    for (const path of app.paths) {
-      o.save(); o.setTransform(...v.viewMatrix()); o.lineWidth = 1.5 / v.zoom; o.strokeStyle = path === app.currentPath ? '#1a73e8' : '#3a8';
-      o.stroke(toPath2D(pathCommands(path))); o.restore();
-      if (path !== app.currentPath) continue;
-      for (const q of path.points) {
-        const X = v.sx(q.x), Y = v.sy(q.y), r = 3.5 * v.dpr;
-        if (q.hx || q.hy) { o.strokeStyle = '#1a73e8'; o.lineWidth = v.dpr; o.beginPath(); o.moveTo(v.sx(q.x - q.hx), v.sy(q.y - q.hy)); o.lineTo(v.sx(q.x + q.hx), v.sy(q.y + q.hy)); o.stroke(); }
-        o.fillStyle = '#fff'; o.strokeStyle = '#1a73e8'; o.fillRect(X - r, Y - r, 2 * r, 2 * r); o.strokeRect(X - r, Y - r, 2 * r, 2 * r);
-      }
+    const app = this.app, path = app.currentPath;
+    drawPaths(o, v, app);
+    const c = v.cursor, q = path && !path.closed && !this.drag ? path.points.at(-1) : null;
+    if (q && c) { // the next segment, to where the pointer is
+      o.save(); o.setTransform(...v.viewMatrix()); o.lineWidth = 1 / v.zoom; o.setLineDash([4 / v.zoom, 3 / v.zoom]); o.strokeStyle = '#1a73e8';
+      o.beginPath(); o.moveTo(q.x, q.y); o.bezierCurveTo(q.x + q.hx, q.y + q.hy, c.x, c.y, c.x, c.y); o.stroke(); o.restore();
     }
   }
 }
-// A pen path as drawing commands (smooth points have handles hx, hy: the outgoing direction).
+// Draws every path (the current one in blue, with its anchors). handles: 'all' (every anchor of the current path), or a
+// Set of 's:k' keys whose handles show (the Direct selection tool); selected: a Set of 's:k' keys drawn filled.
+export function drawPaths(o, v, app, { current = app.currentPath, handles = 'all', selected = null } = {}) {
+  for (const path of app.paths) {
+    o.save(); o.setTransform(...v.viewMatrix()); o.lineWidth = (path === current ? 1.5 : 1.2) / v.zoom; o.strokeStyle = path === current ? '#1a73e8' : '#3a8';
+    o.stroke(toPath2D(pathCommands(path))); o.restore();
+  }
+  if (!current || !app.paths.includes(current)) return;
+  const r = 3.5 * v.dpr, hr = 2.8 * v.dpr;
+  subpathsOf(current).forEach((sp, s) => sp.points.forEach((q, k) => {
+    const X = v.sx(q.x), Y = v.sy(q.y), key = s + ':' + k;
+    if (handles === 'all' || handles?.has?.(key)) {
+      const [ix, iy] = handleIn(q);
+      for (const [dx, dy] of [[q.hx, q.hy], [ix, iy]]) {
+        if (!dx && !dy) continue;
+        const HX = v.sx(q.x + dx), HY = v.sy(q.y + dy);
+        o.strokeStyle = '#1a73e8'; o.lineWidth = v.dpr; o.beginPath(); o.moveTo(X, Y); o.lineTo(HX, HY); o.stroke();
+        o.fillStyle = '#1a73e8'; o.beginPath(); o.arc(HX, HY, hr, 0, Math.PI * 2); o.fill();
+      }
+    }
+    o.fillStyle = selected?.has(key) ? '#1a73e8' : '#fff'; o.strokeStyle = '#1a73e8'; o.lineWidth = v.dpr;
+    o.fillRect(X - r, Y - r, 2 * r, 2 * r); o.strokeRect(X - r, Y - r, 2 * r, 2 * r);
+  }));
+}
+// A pen path as drawing commands, every sub-path (M ... C ... Z).
 export function pathCommands(path) {
-  const pts = path.points, cmds = [];
-  if (!pts.length) return cmds;
-  cmds.push(['M', pts[0].x, pts[0].y]);
-  const seg = (a, b) => cmds.push(['C', a.x + a.hx, a.y + a.hy, b.x - b.hx, b.y - b.hy, b.x, b.y]);
-  for (let k = 1; k < pts.length; k++) seg(pts[k - 1], pts[k]);
-  if (path.closed && pts.length > 2) { seg(pts.at(-1), pts[0]); cmds.push(['Z']); }
+  const cmds = [];
+  for (const sp of subpathsOf(path)) {
+    const pts = sp.points;
+    if (!pts?.length) continue;
+    cmds.push(['M', pts[0].x, pts[0].y]);
+    const seg = (a, b) => { const [ix, iy] = handleIn(b); cmds.push(['C', a.x + (a.hx || 0), a.y + (a.hy || 0), b.x + ix, b.y + iy, b.x, b.y]); };
+    for (let k = 1; k < pts.length; k++) seg(pts[k - 1], pts[k]);
+    if (sp.closed && pts.length > 1) { seg(pts.at(-1), pts[0]); cmds.push(['Z']); }
+  }
   return cmds;
 }
+// The first sub-path as a polygon, and every sub-path as polygons (open ones are not closed here) in subpathsOf order.
 export const pathPolygon = path => flattenPath(pathCommands(path), 0.35)[0] || [];
+export const pathPolygons = (path, tol = 0.35) => subpathsOf(path).map(sp => sp.points?.length ? flattenPath(pathCommands({ points: sp.points, closed: sp.closed }), tol)[0] || [] : []);
 
 export function makeTool(app, id) {
   const own = app.ext?.makeTool(id); // a feature's tool (ext/index.mjs)
