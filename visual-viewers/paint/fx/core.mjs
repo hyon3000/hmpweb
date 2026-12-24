@@ -51,7 +51,7 @@ export function fromPremul(f, out) {
     const a = f[i + 3];
     if (a <= 0.0001) { out[i] = out[i + 1] = out[i + 2] = out[i + 3] = 0; continue; }
     const k = 255 / a;
-    out[i] = f[i] * k + 0.5; out[i + 1] = f[i + 1] * k + 0.5; out[i + 2] = f[i + 2] * k + 0.5; out[i + 3] = a + 0.5;
+    out[i] = f[i] * k; out[i + 1] = f[i + 1] * k; out[i + 2] = f[i + 2] * k; out[i + 3] = a;
   }
   return out;
 }
@@ -143,7 +143,7 @@ export function putAcc(out, i, acc) {
   const a = acc[3];
   if (a <= 0.001) { out[i] = out[i + 1] = out[i + 2] = out[i + 3] = 0; return; }
   const k = 255 / a;
-  out[i] = acc[0] * k + 0.5; out[i + 1] = acc[1] * k + 0.5; out[i + 2] = acc[2] * k + 0.5; out[i + 3] = a + 0.5;
+  out[i] = acc[0] * k; out[i + 1] = acc[1] * k; out[i + 2] = acc[2] * k; out[i + 3] = a;
 }
 // Build a picture by asking where each output pixel comes from: map(x, y, o) sets o[0], o[1] (source coordinates).
 export function warp(img, map, opts) {
@@ -216,7 +216,7 @@ export function mixMask(src, dst, mask) {
     const k = m / 255, sa = s[i + 3], da = d[i + 3], a = sa + (da - sa) * k;
     if (a <= 0.001) { d[i] = d[i + 1] = d[i + 2] = d[i + 3] = 0; continue; }
     const ws = sa * (1 - k), wd = da * k, t = 1 / (ws + wd);
-    d[i] = (s[i] * ws + d[i] * wd) * t + 0.5; d[i + 1] = (s[i + 1] * ws + d[i + 1] * wd) * t + 0.5; d[i + 2] = (s[i + 2] * ws + d[i + 2] * wd) * t + 0.5; d[i + 3] = a + 0.5;
+    d[i] = (s[i] * ws + d[i] * wd) * t; d[i + 1] = (s[i + 1] * ws + d[i + 1] * wd) * t; d[i + 2] = (s[i + 2] * ws + d[i + 2] * wd) * t; d[i + 3] = a;
   }
 }
 // straight-alpha "over": paint colour (r,g,b) with alpha a (0..1) over the pixel at i
@@ -225,7 +225,7 @@ export function overPx(d, i, r, g, b, a) {
   const da = d[i + 3] / 255, oa = a + da * (1 - a);
   if (oa <= 0) return;
   const k = 1 / oa;
-  d[i] = (r * a + d[i] * da * (1 - a)) * k + 0.5; d[i + 1] = (g * a + d[i + 1] * da * (1 - a)) * k + 0.5; d[i + 2] = (b * a + d[i + 2] * da * (1 - a)) * k + 0.5; d[i + 3] = oa * 255 + 0.5;
+  d[i] = (r * a + d[i] * da * (1 - a)) * k; d[i + 1] = (g * a + d[i + 1] * da * (1 - a)) * k; d[i + 2] = (b * a + d[i + 2] * da * (1 - a)) * k; d[i + 3] = oa * 255;
 }
 export function rgb2hsl(r, g, b) {
   r /= 255; g /= 255; b /= 255;

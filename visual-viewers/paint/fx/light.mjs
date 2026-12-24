@@ -30,7 +30,7 @@ function behind(img, color, op, size, spreadPx, dx, dy, opts) {
     if ((y & 63) === 0) check(opts);
     for (let x = 0, i = y * w * 4; x < w; x++, i += 4) {
       const a = shifted(S, w, h, x, y, dx, dy) * op;
-      out[i] = c[0]; out[i + 1] = c[1]; out[i + 2] = c[2]; out[i + 3] = a * 255 + 0.5;
+      out[i] = c[0]; out[i + 1] = c[1]; out[i + 2] = c[2]; out[i + 3] = a * 255;
       overPx(out, i, d[i], d[i + 1], d[i + 2], d[i + 3] / 255);
     }
   }
@@ -49,7 +49,7 @@ export const impl = {
   'outer-glow'(img, p, opts) { return behind(img, p.color, p.opacity / 100, p.size, p.spread, 0, 0, opts); },
   'inner-shadow'(img, p, opts) {
     const { width: w, height: h, data: d } = img, [dx, dy] = polar(p.angle, p.distance), B = alphaPlane(d).map(v => 1 - v);
-    const S = soften(grow(B, w, h, p.spread / 100 * p.size, opts), w, h, p.size, opts), ox = Math.round(-dx), oy = Math.round(-dy);
+    const S = soften(grow(B, w, h, p.spread / 100 * p.size, opts), w, h, p.size, opts), ox = Math.round(dx), oy = Math.round(dy);
     return inside(img, p.color, p.opacity / 100, (x, y) => shifted(S, w, h, x, y, ox, oy), opts);
   },
   'inner-glow'(img, p, opts) {
@@ -69,7 +69,7 @@ export const impl = {
       for (let x = 0, q = y * w; x < w; x++, q++) {
         const i = q * 4;
         const co = wantOut && !inn[q] ? clamp(r - dOut[q] + 1, 0, 1) * op : 0, ci = wantIn && inn[q] ? clamp(r - dIn[q] + 1, 0, 1) * op * A[q] : 0;
-        out[i] = c[0]; out[i + 1] = c[1]; out[i + 2] = c[2]; out[i + 3] = co * 255 + 0.5;
+        out[i] = c[0]; out[i + 1] = c[1]; out[i + 2] = c[2]; out[i + 3] = co * 255;
         overPx(out, i, d[i], d[i + 1], d[i + 2], d[i + 3] / 255);
         if (ci > 0) overPx(out, i, c[0], c[1], c[2], ci);
       }

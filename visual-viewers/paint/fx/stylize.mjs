@@ -86,7 +86,7 @@ export const impl = {
     for (let q = 0; q < w * h; q++) {
       const b = ids[q] * 5, a = sum[b + 3], o = q * 4;
       if (a <= 0) continue;
-      out[o] = sum[b] * 255 / a + 0.5; out[o + 1] = sum[b + 1] * 255 / a + 0.5; out[o + 2] = sum[b + 2] * 255 / a + 0.5; out[o + 3] = a / sum[b + 4] + 0.5;
+      out[o] = sum[b] * 255 / a; out[o + 1] = sum[b + 1] * 255 / a; out[o + 2] = sum[b + 2] * 255 / a; out[o + 3] = a / sum[b + 4];
     }
     return { width: w, height: h, data: out };
   },
@@ -157,7 +157,7 @@ function kuwahara(img, R, keep, opts) {
         }
         const n = (bx1 - bx0 + 1) * (by1 - by0 + 1), A = rect(3, bx0, by0, bx1, by1), o = (y * w + x) * 4;
         if (A <= 0) { out[o] = d[o]; out[o + 1] = d[o + 1]; out[o + 2] = d[o + 2]; out[o + 3] = 0; continue; }
-        for (let c = 0; c < 3; c++) out[o + c] = rect(c, bx0, by0, bx1, by1) * 255 / A * (1 - keep) + d[o + c] * keep + 0.5;
+        for (let c = 0; c < 3; c++) out[o + c] = rect(c, bx0, by0, bx1, by1) * 255 / A * (1 - keep) + d[o + c] * keep;
         out[o + 3] = d[o + 3];
       }
     }

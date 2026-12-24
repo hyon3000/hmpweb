@@ -69,7 +69,7 @@ export const impl = {
           }
         }
         if (sa <= 0) { out[ci] = cr; out[ci + 1] = cg; out[ci + 2] = cb; out[ci + 3] = 0; continue; }
-        out[ci] = sr / sa + 0.5; out[ci + 1] = sg / sa + 0.5; out[ci + 2] = sb / sa + 0.5; out[ci + 3] = sa / sw + 0.5;
+        out[ci] = sr / sa; out[ci + 1] = sg / sa; out[ci + 2] = sb / sa; out[ci + 3] = sa / sw;
       }
     });
     return rgbaOf(img, out);

@@ -8,7 +8,7 @@ function px(img, opts, fn) {
   eachRow(h, opts, y => {
     for (let x = 0, i = y * w * 4; x < w; x++, i += 4) {
       fn(d[i], d[i + 1], d[i + 2], o);
-      out[i] = o[0] + 0.5; out[i + 1] = o[1] + 0.5; out[i + 2] = o[2] + 0.5; out[i + 3] = d[i + 3];
+      out[i] = o[0]; out[i + 1] = o[1]; out[i + 2] = o[2]; out[i + 3] = d[i + 3];
     }
   });
   return { width: w, height: h, data: out };
@@ -42,12 +42,12 @@ function clipRange(hist, n, clipPct) {
   for (let i = 255; i >= 0; i--) { s += hist[i]; if (s > cut) { hi = i; break; } }
   return hi > lo ? [lo, hi] : [0, 255];
 }
-const stretchLut = (lo, hi, gamma = 1) => { const l = new Uint8ClampedArray(256); for (let x = 0; x < 256; x++) l[x] = 255 * Math.pow(clamp((x - lo) / (hi - lo), 0, 1), 1 / gamma) + 0.5; return l; };
+const stretchLut = (lo, hi, gamma = 1) => { const l = new Uint8ClampedArray(256); for (let x = 0; x < 256; x++) l[x] = 255 * Math.pow(clamp((x - lo) / (hi - lo), 0, 1), 1 / gamma); return l; };
 
 export const impl = {
   levels(img, p, opts) {
     const rgb = levelLut(p.rgb), ch = [p.red, p.green, p.blue].map(levelLut);
-    const lut = ch.map(c => { const l = new Uint8ClampedArray(256); for (let x = 0; x < 256; x++) l[x] = rgb[clamp(Math.round(c[x]), 0, 255)] + 0.5; return l; });
+    const lut = ch.map(c => { const l = new Uint8ClampedArray(256); for (let x = 0; x < 256; x++) l[x] = rgb[clamp(Math.round(c[x]), 0, 255)]; return l; });
     return lutApply(img, opts, lut[0], lut[1], lut[2]);
   },
   'auto-levels'(img, p, opts) {
@@ -82,7 +82,7 @@ export const impl = {
       for (let i = 0; i < 256; i++) l[i] = clamp(255 * (l[i] - mn) / den, 0, 255);
       return l;
     };
-    if (p.mode === 'each colour') { const l = [0, 1, 2].map(c => { const f = cdf(hs[c]); const u = new Uint8ClampedArray(256); for (let i = 0; i < 256; i++) u[i] = f[i] + 0.5; return u; }); return lutApply(img, opts, l[0], l[1], l[2]); }
+    if (p.mode === 'each colour') { const l = [0, 1, 2].map(c => { const f = cdf(hs[c]); const u = new Uint8ClampedArray(256); for (let i = 0; i < 256; i++) u[i] = f[i]; return u; }); return lutApply(img, opts, l[0], l[1], l[2]); }
     const f = cdf(hs[3]);
     return px(img, opts, (r, g, b, o) => { const L = luma(r, g, b), k = L < 0.5 ? 1 : f[Math.round(L)] / L; o[0] = clamp8(r * k); o[1] = clamp8(g * k); o[2] = clamp8(b * k); if (L < 0.5) { const v = f[0]; o[0] = o[1] = o[2] = v; } });
   },

@@ -9,7 +9,7 @@ export const impl = {
     eachRow(h, opts, y => {
       for (let x = 0, i = y * w * 4; x < w; x++, i += 4) {
         const v = cloudValue(n, x, y, p.scale, p.detail);
-        out[i] = a[0] + (b[0] - a[0]) * v + 0.5; out[i + 1] = a[1] + (b[1] - a[1]) * v + 0.5; out[i + 2] = a[2] + (b[2] - a[2]) * v + 0.5; out[i + 3] = 255;
+        out[i] = a[0] + (b[0] - a[0]) * v; out[i + 1] = a[1] + (b[1] - a[1]) * v; out[i + 2] = a[2] + (b[2] - a[2]) * v; out[i + 3] = 255;
       }
     });
     return { width: w, height: h, data: out };
@@ -19,7 +19,7 @@ export const impl = {
     eachRow(h, opts, y => {
       for (let x = 0, i = y * w * 4; x < w; x++, i += 4) {
         const v = cloudValue(n, x, y, p.scale, p.detail) * 255;
-        out[i] = Math.abs(d[i] - v) + 0.5; out[i + 1] = Math.abs(d[i + 1] - v) + 0.5; out[i + 2] = Math.abs(d[i + 2] - v) + 0.5; out[i + 3] = d[i + 3];
+        out[i] = Math.abs(d[i] - v); out[i + 1] = Math.abs(d[i + 1] - v); out[i + 2] = Math.abs(d[i + 2] - v); out[i + 3] = d[i + 3];
       }
     });
     return { width: w, height: h, data: out };
