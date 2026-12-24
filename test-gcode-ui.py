@@ -46,7 +46,7 @@ def wait(cond, t=30):
     return False
 UI = "document.querySelector('[data-hmp-gcode-ui]')"
 READY = "const u=%s;return !!u&&u.dataset.guFinal==='true'&&Number(u.dataset.guLoads)>=1" % UI
-def start(p, fake=True, budget=None, w=1280, h=800):
+def start(p, fake=True, budget=None, w=1280, h=800, reset=False):
     d.set_window_size(w, h); d.get('http://127.0.0.1:%d/index_dev.html' % PORT); time.sleep(2.2)
     js("window.__errs=[];addEventListener('error',e=>__errs.push(e.message));addEventListener('unhandledrejection',e=>__errs.push('rej '+((e.reason&&e.reason.message)||e.reason)))")
     if fake and REAL:   # the real engine, wrapped so every call is still recorded in window.__gcSpy
@@ -56,6 +56,7 @@ def start(p, fake=True, budget=None, w=1280, h=800):
         d.execute_async_script("const cb=arguments[arguments.length-1];import('/tests/fake-gcode-renderer.mjs').then(m=>{window.hmpGcodeRendererFactory=m.fakeFactory;cb(1)})")
     else:
         js("window.hmpGcodeRendererFactory=()=>null")
+    if reset: js("localStorage.removeItem('hmp.gcode.roleColors')")
     if budget: js("window.hmpGcodeBudget=arguments[0]", budget)
     js("window.__gcSpy=[]")
     d.find_element(By.ID, 'midi').send_keys(p)
@@ -166,6 +167,35 @@ try:
     # no overlap of the panels
     check(js("""const r=s=>document.querySelector(s).getBoundingClientRect();const a=r('.gu-left'),b=r('[data-gu=layers]'),c=r('[data-gu=movebar]');const hit=(p,q)=>p.left<q.right&&p.right>q.left&&p.top<q.bottom&&p.bottom>q.top;return !hit(a,b)&&!hit(a,c)&&!hit(b,c)"""), 'left panel, layer slider and move bar do not overlap')
 
+    # ---- every line type has its own colour and checkbox (OrcaSlicer behaviour)
+    start(F('features12.gcode'), reset=True); ok = wait(READY)
+    SW = "[...%s.querySelectorAll('[data-feature]')].map(e=>[e.dataset.feature,e.querySelector('input[type=color]').value,e.querySelector('input[type=color]').dataset.roleColor])" % UI
+    sw = js("return " + SW); cols = [c for _, c, _ in sw]; slots = [r for _, _, r in sw]
+    check(ok and len(sw) == 12 and len(set(cols)) == 12 and len(set(slots)) == 12, '12 feature names: 12 rows, 12 different colours, 12 different slots: %s' % [(n, c) for n, c, _ in sw][:4])
+    dc = {n: c for n, c, _ in sw}
+    check(dc['Outer wall'] == '#ff7d38' and dc['Inner wall'] == '#ffe64d' and dc['Bottom surface'] == '#665cc7' and dc['Internal solid infill'] == '#9654cc', 'defaults follow OrcaSlicer by name: %s' % dc)
+    sl = {n: r for n, _, r in sw}; check(sl['Bottom surface'] != sl['Internal solid infill'], 'Bottom surface and Internal solid infill no longer share a slot: %s / %s' % (sl['Bottom surface'], sl['Internal solid infill']))
+    # hiding one does not hide the other
+    js("%s.querySelector('[data-feature=\"Bottom surface\"] input[type=checkbox]').click()" % UI)
+    check(last('setRoleVisible') == [int(sl['Bottom surface']), False] and js("return %s.querySelector('[data-feature=\"Internal solid infill\"] input[type=checkbox]').checked" % UI), 'hiding Bottom surface leaves Internal solid infill visible: %s' % last('setRoleVisible'))
+    js("%s.querySelector('[data-feature=\"Bottom surface\"] input[type=checkbox]').click()" % UI)
+    # pixels: show only one of the two former SolidInfill features at a time; its colour must be on screen, the other's not
+    PIX = """const cb=arguments[arguments.length-1],hex=arguments[0],c=document.querySelector('[data-gu=canvas]');const im=new Image();im.onload=()=>{const k=document.createElement('canvas');k.width=im.width;k.height=im.height;const x=k.getContext('2d');x.drawImage(im,0,0);const D=x.getImageData(0,0,k.width,k.height).data,t=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));let n=0;for(let i=0;i<D.length;i+=4)if(Math.abs(D[i]-t[0])<12&&Math.abs(D[i+1]-t[1])<12&&Math.abs(D[i+2]-t[2])<12)n++;cb(n)};im.src=c.toDataURL()"""
+    def only(name):
+        js("for(const b of %s.querySelectorAll('[data-feature] input[type=checkbox]')){if(b.checked!==(b.dataset.name===arguments[0]))b.click()}" % UI, name); time.sleep(.5)
+    only('Bottom surface'); a1 = d.execute_async_script(PIX, dc['Bottom surface']); b1 = d.execute_async_script(PIX, dc['Internal solid infill'])
+    only('Internal solid infill'); a2 = d.execute_async_script(PIX, dc['Bottom surface']); b2 = d.execute_async_script(PIX, dc['Internal solid infill'])
+    check(a1 > 50 and b2 > 50 and a1 > 8 * max(b1, 1) and b2 > 8 * max(a2, 1), 'by pixels: each former SolidInfill feature is drawn in its own colour (%d/%d, %d/%d)' % (a1, b1, a2, b2))
+    only('Bottom surface')
+    for b in d.find_elements(By.CSS_SELECTOR, '[data-hmp-gcode-ui] [data-feature] input[type=checkbox]'):
+        if not b.is_selected(): js("arguments[0].click()", b)
+    # a colour picked for a name follows that name into the next file
+    js("const i=%s.querySelector('[data-feature=\"Bottom surface\"] input[type=color]');i.value='#12ab34';i.dispatchEvent(new Event('input',{bubbles:true}))" % UI)
+    start(F('orca.gcode')); wait(READY); dd = {n: c for n, c, _ in js("return " + SW)}
+    check(dd.get('Bottom surface') == '#12ab34' and dd.get('Inner wall') == '#ffe64d', 'a colour picked for Bottom surface stays with that name in the next file: %s' % dd)
+    start(F('features16.gcode'), reset=True); ok = wait(READY)
+    sh = js("return [...%s.querySelectorAll('[data-shared]')].map(e=>e.dataset.feature+' -> '+e.dataset.shared)" % UI)
+    check(ok and len(sh) >= 1 and js("return %s.querySelectorAll('[data-feature]').length" % UI) == 16, '16 names (more than the free slots): the extra ones are marked as sharing: %s' % sh)
     # ---- other slicers
     for n, want in [('prusa.gcode', ['External perimeter', 'Perimeter']), ('cura.gcode', ['WALL-OUTER', 'WALL-INNER'])]:
         start(F(n)); ok = wait(READY)

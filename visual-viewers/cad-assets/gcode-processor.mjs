@@ -76,6 +76,7 @@ export function guessVgRole(name) {
   if (/wall|perimeter|shell/.test(n)) return 1;
   return 14;
 }
+const GENERIC_SLOTS = [13, 7, 3, 9, 12, 8, 10, 11, 1, 2, 4, 5, 6];   // rarely-used natural slots first, so later features still find their own
 const RMAX = 32;                       // most feature names kept (the last slot collects the rest)
 const DEFAULT_FEED = 25, NC_RAPID = 10000 / 60;
 
@@ -114,7 +115,7 @@ export class GcodeProcessor {
     this.buf = new Float32Array(this.CAP * ROW); this.u = new Uint32Array(this.buf.buffer);
     this.n = 0; this.base = 0; this.tail = 0; this.storeFull = true;
     // feature / role tables
-    this.roles = this.nc ? NC_ROLES.slice() : ['Custom']; this.roleVg = this.nc ? NC_VG.slice() : [14]; this.roleIdx = new Map(this.roles.map((r, i) => [r.toLowerCase(), i]));
+    this.roles = this.nc ? NC_ROLES.slice() : ['Custom']; this.roleVg = this.nc ? NC_VG.slice() : [14]; this.roleNat = this.roleVg.slice(); this.slotUsed = new Set(this.roleVg); this.roleIdx = new Map(this.roles.map((r, i) => [r.toLowerCase(), i]));
     this.curRole = this.nc ? 0 : 0;
     // layer table
     this.cap = 256; this.nL = 0; this._grow(true); this.cur = -1; this.rowsInLayer = 0; this.markerSeen = false; this.pendingZ = NaN; this.layerExtZ = NaN; this.layerZExplicit = false;
@@ -145,12 +146,21 @@ export class GcodeProcessor {
     re('rT', Float32Array, RMAX); re('rMm', Float32Array, RMAX); re('rN', Uint32Array, RMAX);
   }
   // ---- features
+  // Every feature name gets its own libvgcode role slot (own colour + own visibility in the viewer), allocated in order of first appearance:
+  // the natural slot (FEATURE_VG / guessVgRole) when still free, else a free generic slot; only when all are taken does a name share its natural slot.
+  // Slots 0 (None) and 14 (Custom: libvgcode ignores it for layer heights) are not handed out as generic slots.
+  allocSlot(nat) {
+    const used = this.slotUsed;
+    if (!used.has(nat) && nat !== 0) { used.add(nat); return nat; }
+    for (const s of GENERIC_SLOTS) if (!used.has(s)) { used.add(s); return s; }
+    return nat || 14;
+  }
   featureId(name) {
     name = name.trim(); const k = name.toLowerCase(); let id = this.roleIdx.get(k);
     if (id !== undefined) return id;
     if (this.roles.length >= RMAX) return RMAX - 1;
     id = this.roles.length; this.roles.push(name); this.roleIdx.set(k, id);
-    this.roleVg.push(FEATURE_VG[k] ?? guessVgRole(k)); return id;
+    const nat = FEATURE_VG[k] ?? guessVgRole(k); this.roleNat.push(nat); this.roleVg.push(this.allocSlot(nat)); return id;
   }
   // ---- comments
   comment(text, line) {
@@ -446,7 +456,7 @@ export class GcodeProcessor {
     if (this.slicerG > 0) totals.slicerFilamentG = this.slicerG;
     if (this.m73Total > 0) totals.m73Total = this.m73Total;
     return {
-      type: 'gmeta', final: !!final, dialect: this.dialect, nc: this.nc, spindle: this.nc, layers, roles: this.roles.slice(), libvgcodeRoleOf: this.roleVg.slice(), tools, colorChanges: cc, totals,
+      type: 'gmeta', final: !!final, dialect: this.dialect, nc: this.nc, spindle: this.nc, layers, roles: this.roles.slice(), libvgcodeRoleOf: this.roleVg.slice(), naturalRoleOf: this.roleNat.slice(), tools, colorChanges: cc, totals,
       ranges: { feed: fin(this.rg.feed), fan: fin(this.rg.fan), temp: fin(this.rg.temp), width: fin(this.rg.width), height: fin(this.rg.height), flow: fin(this.rg.flow) },
       vertexCount: this.vertexCount, lod: !!this.lod, totalLayers: this.totalLayers > 0 ? this.totalLayers : undefined,
       cfg: { filamentDiameter: this.filDia, filamentDensity: this.filDensity, layerHeight: this.cfgLayerH > 0 ? this.cfgLayerH : undefined, nozzle: this.nozzle > 0 ? this.nozzle : undefined, filamentTypes: this.filTypes },
@@ -479,7 +489,7 @@ class LodBuilder {
   }
   _close() {
     if (!this.open) return; this.open = false;
-    const r = this.sRow, u = this.sU, feat = u[10], vg = (u[11] & 255), every = this.keepEvery[vg] ?? 1;
+    const r = this.sRow, u = this.sU, feat = u[10], vg = this.p.roleNat[feat] ?? (u[11] & 255), every = this.keepEvery[vg] ?? 1;
     if (every === 0) return;
     if (every > 1 && (this.cnt[feat & 63]++ % every) !== 0) return;
     const b = this.buf, ou = this.u;

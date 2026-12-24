@@ -7,6 +7,8 @@ import { pickBudget, isMobile, planRequest, needsReload, simplifiedNote } from '
 import { createLayerSlider, createMoveBar, h } from './sliders.mjs';
 import { createLegend, createStats } from './panels.mjs';
 import { CSS } from './ui-style.mjs';
+import { defaultFeatureColor } from './feature-colors.mjs';
+import { fmtTime } from './panels.mjs';
 
 const LS_COLORS = 'hmp.gcode.roleColors';
 const DEFAULT_TOOLS = ['#ff8a00', '#2f8cff', '#35c759', '#ff3b6b', '#c05cff', '#ffd60a', '#00c7be', '#a2845e'];
@@ -40,8 +42,9 @@ function createUi(container, glCanvas, R, bus, hooks) {
   const S = { meta: null, win: null, sel: { lo: 0, hi: 0 }, followTop: true, viewType: 'feature', options: { travels: false, retractions: false, unretractions: false, wipes: false, seams: false, toolChanges: false, colorChanges: false }, toolColors: [], ccColors: [],
     moveFull: [0, 0], moveVal: 0, markerOn: false, playing: false, speed: 1, ticket: 0, lastReq: '', loading: false, closed: false, boundsFit: false, rapid: null, loaded: false };
   const saved = new Map(), hiddenRoles = new Map();
-  try { for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem(LS_COLORS) || '{}'))) if (/^#[0-9a-f]{6}$/i.test(v)) saved.set(+k, v); } catch { /* no saved colours */ }
-  const savedStore = { set(vg, c) { saved.set(vg, c); try { localStorage.setItem(LS_COLORS, JSON.stringify(Object.fromEntries(saved))); } catch { /* storage off */ } } };
+  // Colours the user picked are remembered by FEATURE NAME (lower case), so "Bottom surface" keeps its colour in the next file.
+  try { for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem(LS_COLORS) || '{}'))) if (/^#[0-9a-f]{6}$/i.test(v) && !/^\d+$/.test(k)) saved.set(k, v); } catch { /* no saved colours */ }
+  const savedStore = { set(name, c) { saved.set(name.trim().toLowerCase(), c); try { localStorage.setItem(LS_COLORS, JSON.stringify(Object.fromEntries(saved))); } catch { /* storage off */ } } };
   const toast = h('div', { class: 'gu-toast', 'data-gu': 'toast', role: 'status' });
   const note = h('div', { class: 'gu-note gu-panel', 'data-gu': 'lod-note', hidden: true });
   const layerLabel = i => { const L = S.meta?.layers[i]; return (S.meta?.nc ? 'Level ' : 'Layer ') + (i + 1) + (L && Number.isFinite(L.z) ? ' · ' + (+L.z.toFixed(3)) + ' mm' : ''); };
@@ -68,9 +71,13 @@ function createUi(container, glCanvas, R, bus, hooks) {
   container.append(host);
 
   // After every R.load() everything the user chose is sent again (the renderer may reset it).
+  function applyColors() {
+    const m = S.meta, seen = new Set();                    // colour per feature name; when names share a slot the first one wins
+    if (m) m.roles.forEach((name, i) => { const slot = m.libvgcodeRoleOf[i]; if (slot === undefined || seen.has(slot)) return; seen.add(slot); R.setRoleColor(slot, saved.get(name.trim().toLowerCase()) || defaultFeatureColor(name)); });
+  }
   function applyAll() {
     R.setViewType(S.viewType);
-    for (const [vg, c] of saved) R.setRoleColor(vg, c);
+    applyColors();
     for (const [k, v] of Object.entries(S.options)) R.setOption(k, v);
     for (const [vg, on] of hiddenRoles) R.setRoleVisible(vg, on);
   }
@@ -94,7 +101,8 @@ function createUi(container, glCanvas, R, bus, hooks) {
   function readout() {
     const v = R.vertexAt(S.moveVal); if (!v) { move.line.textContent = 'Line –'; return; }
     const names = S.meta?.roles, idx = S.meta ? S.meta.libvgcodeRoleOf.indexOf(v.role) : -1;
-    move.line.textContent = 'Line ' + v.line.toLocaleString() + ' · move ' + (S.moveVal - S.moveFull[0] + 1) + '/' + (S.moveFull[1] - S.moveFull[0] + 1);
+    let tm = ''; try { const t = R.timeAt?.(S.moveVal); if (Number.isFinite(t)) tm = ' · ' + fmtTime(t); } catch { /* engine without timeAt */ }
+    move.line.textContent = 'Line ' + v.line.toLocaleString() + ' · move ' + (S.moveVal - S.moveFull[0] + 1) + '/' + (S.moveFull[1] - S.moveFull[0] + 1) + tm;
     move.line.title = (names && idx >= 0 ? names[idx] + ' · ' : '') + 'x ' + (+v.x.toFixed(2)) + ' y ' + (+v.y.toFixed(2)) + ' z ' + (+v.z.toFixed(2)) + (v.feed ? ' · ' + (+v.feed.toFixed(1)) + ' mm/s' : '');
     move.line.dataset.line = String(v.line); move.line.dataset.vertex = String(S.moveVal);
   }
@@ -154,7 +162,7 @@ function createUi(container, glCanvas, R, bus, hooks) {
     layers.setCount(N, S.followTop || first);
     const g = layers.get(); S.sel = { lo: first ? 0 : g.lo, hi: S.followTop || first ? N - 1 : Math.min(g.hi, N - 1) };
     layers.setRange(S.sel.lo, S.sel.hi);
-    if (S.loaded) legend.update();
+    if (S.loaded) { applyColors(); legend.update(); }
     stats.update(m.final ? '' : progressText());
     if (!m.final) say(progressText()); else if (!S.loading) say('');
     host.dataset.guLayers = String(N); host.dataset.guFinal = String(!!m.final); host.dataset.guNc = String(!!m.nc);
