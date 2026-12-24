@@ -386,8 +386,9 @@
     //  dyadic   tiled TIFF: power-of-two strides on fixed source tiles, as before, kept within the zoom band below;
     //  adaptive bigger pictures: levels made at the view's scale (native pixels from 100% up). A level stays in use while it
     //           holds 1/ZOOM_IN_KEEP .. ZOOM_OUT_KEEP times the detail the view needs, so small zooms re-render nothing.
-    // Tiles more than TOO_FINE times finer than the view needs only fill gaps; that area is rendered again for the view.
-    const RASTER_TILE=256,RASTER_RUN=16,EXACT_MAX_PX=16e6,ZOOM_IN_KEEP=1.4,ZOOM_OUT_KEEP=1.5,TOO_FINE=2,MiB=1048576;
+    // Cached tiles up to TOO_FINE times finer than the view needs still count for it (zooming out re-renders nothing they
+    // cover); tiles finer than that only fill gaps, and that area is rendered again for the view.
+    const RASTER_TILE=256,RASTER_RUN=16,EXACT_MAX_PX=16e6,ZOOM_IN_KEEP=1.4,ZOOM_OUT_KEEP=1.5,TOO_FINE=4,MiB=1048576;
     const rectHit=(a,b)=>a.x<b.x2&&b.x<a.x2&&a.y<b.y2&&b.y<a.y2;
     const rectAnd=(a,b)=>({x:Math.max(a.x,b.x),y:Math.max(a.y,b.y),x2:Math.min(a.x2,b.x2),y2:Math.min(a.y2,b.y2)});
     const rectEmpty=r=>r.x2<=r.x||r.y2<=r.y;
@@ -608,9 +609,10 @@
                 sw=snap(Math.min(tw,Math.max(0,(dr-ex)/mx)))-sx;sh=snap(Math.min(th,Math.max(0,(db-ey)/my)))-sy;
             }
             if(sw<=0||sh<=0)return;
-            // shrunk: smooth; enlarged: smooth a reduced tile but keep native pixels sharp
+            // shrunk: smooth (well filtered when much smaller); enlarged: smooth a reduced tile but keep native pixels sharp
             const d=t.cols/(t.x2-t.x);
             ctx.imageSmoothingEnabled=mx<1-1e-9||my<1-1e-9||((mx>1+1e-9||my>1+1e-9)&&d<1-1e-9);
+            ctx.imageSmoothingQuality=mx<.5||my<.5?'high':'low';
             // transparent pixels of a better tile replace, not blend with, what lies under it
             ctx.clearRect(dl,dt,dr-dl,db-dt);
             ctx.drawImage(t.canvas,sx,sy,sw,sh,dl,dt,dr-dl,db-dt);

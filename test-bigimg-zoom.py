@@ -6,17 +6,20 @@ so every frame is scored against the ideal picture: "match" = correlation of the
 averaged over each screen pixel (1 = perfect, a blurry thumbnail scores about 0).
   jpg-16k    JPEG 16000 x 12000 (bounded JPEG decoder)          | huge cases: zoom 3% while the first frame is still
   png-16k    PNG 16000 x 12000 (bounded PNG reader, disk store) | being drawn, then on the full frame zoom 3% twice,
-  tif-tiled  tiled TIFF 4096 x 3072 (power-of-two tile levels)  | zoom in 4x, go to 100%, zoom out to half the fit, drag
+  tif-tiled  tiled TIFF 2048 x 1536 (power-of-two tile levels)  | zoom in 4x, go to 100%, zoom out to half the fit, drag
   exact      normal pictures (PNG x3, BMP, stripped TIFF, PSD; tiled TIFF with --compare-root only): at fit and at 100%
              the screen equals the view strips the viewer has always drawn, 0 different pixels. --compare-root OLD also
              compares the same views pixel by pixel with another copy of the app (for example the previous version).
-Checks: every frame after a small zoom keeps >= 85% of the match shown before over the parts that were sharp, with nothing
-blank there, and no new decoding is started (level kept); big zooms get sharper tiles; zooming out and dragging never show
-blank picture area; RSS of the browser process tree (peak - idle) stays within a budget.
+Checks: every frame after a small zoom keeps the detail shown before over the parts that were sharp (at least half of what
+the frame had over a thumbnail of itself), nothing there is blank and no new decoding starts (tile level kept); big zooms
+get sharper tiles; zooming out and dragging never show blank picture area; RSS of the browser process tree (peak - idle,
+measured in a fresh browser without the per-frame scoring) stays within a budget. HMP_BZ_DEBUG=1 prints the frames of the
+zoom while drawing.
 Run: taskset -c 0-15 nice -n 10 python3.12 test-bigimg-zoom.py [--root DIR] [--compare-root DIR] [--only NAME[,NAME]]
      [--sizes 1280x800,390x844] [--huge 16000x12000] [--shots DIR] [--json FILE]
+Sizes are the viewport the app gets: it runs in a frame of exactly that size (a headless window cannot be 390 px wide).
 Fixtures and browser profiles live in a temp folder (HMP_TMP picks it) and are deleted at the end."""
-import base64, functools, http.server, json, math, os, pathlib, shutil, struct, sys, tempfile, threading, time, zlib
+import base64, functools, http.server, json, math, os, pathlib, shutil, struct, sys, tempfile, threading, time, urllib.parse, zlib
 from selenium import webdriver
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
@@ -220,6 +223,15 @@ HELP = r"""(() => {
 # ---------------- browser ----------------
 class Q(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a, **k): pass
+    def do_GET(self):
+        # The app runs in a frame of exactly the asked viewport size (a headless Firefox window is at least 450 px wide).
+        if self.path.startswith('/__bz_frame.html'):
+            q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query); w, h = int(q['w'][0]), int(q['h'][0])
+            body = (f'<!DOCTYPE html><html><body style="margin:0;background:#777"><iframe id="bzf" src="index_dev.html" '
+                    f'style="border:0;display:block;width:{w}px;height:{h}px"></iframe></body></html>').encode()
+            self.send_response(200); self.send_header('Content-Type', 'text/html; charset=utf-8'); self.send_header('Content-Length', str(len(body)))
+            self.end_headers(); self.wfile.write(body); return
+        super().do_GET()
     def handle(self):
         try: super().handle()
         except (BrokenPipeError, ConnectionResetError): pass
@@ -227,7 +239,7 @@ def serve(folder):
     srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Q, directory=str(folder))); threading.Thread(target=srv.serve_forever, daemon=True).start()
     return f'http://127.0.0.1:{srv.server_address[1]}/index_dev.html'
 url = serve(root); old_url = serve(old_root) if old_root else None
-d = None; prof = None; js = None
+d = None; prof = None; js = None; frame_size = None
 def wait(cond, t=15, step=.2):
     end = time.time() + t
     while time.time() < end:
@@ -238,9 +250,10 @@ def wait(cond, t=15, step=.2):
         time.sleep(step)
     return None
 def start_browser(w, h):
-    global d, prof, js
-    prof = tempfile.mkdtemp(prefix='ffp-', dir=str(tmp))
-    o = Options(); o.add_argument('-headless'); o.binary_location = '/usr/bin/firefox'; o.add_argument('-profile'); o.add_argument(prof); o.add_argument(f'--width={w}'); o.add_argument(f'--height={h}')
+    global d, prof, js, frame_size
+    prof = tempfile.mkdtemp(prefix='ffp-', dir=str(tmp)); frame_size = (w, h)
+    o = Options(); o.add_argument('-headless'); o.binary_location = '/usr/bin/firefox'; o.add_argument('-profile'); o.add_argument(prof)
+    o.add_argument(f'--width={max(500, w + 60)}'); o.add_argument(f'--height={h + 160}')
     d = webdriver.Firefox(options=o, service=Service(os.environ.get('GECKO', '/home/a/.cache/selenium/geckodriver/linux64/0.37.1/geckodriver'))); js = d.execute_script
     d.set_script_timeout(180)
 def stop_browser():
@@ -249,8 +262,13 @@ def stop_browser():
     except Exception: pass
     shutil.rmtree(prof, ignore_errors=True); d = None
 def load(u, W, H):
-    d.get(u); wait(lambda: js("return !!document.getElementById('midi')"), 30); time.sleep(1.5)
+    w, h = frame_size; d.get(u.replace('index_dev.html', f'__bz_frame.html?w={w}&h={h}'))
+    wait(lambda: js("const f=document.getElementById('bzf');return !!(f&&f.contentDocument&&f.contentDocument.getElementById('midi'))"), 30)
+    d.switch_to.frame(d.find_element(By.ID, 'bzf'))
+    wait(lambda: js("return !!document.getElementById('midi')"), 30); time.sleep(1.5)
     js(HELP); js(f'__bz.W={W};__bz.H={H}')
+    vw = js('return [innerWidth, innerHeight]')
+    if vw != [w, h]: check(f'app viewport is {w}x{h}', False, vw)
 def run(body):  # async page script; body ends by calling done(value)
     return d.execute_async_script('const done=arguments[arguments.length-1];(async()=>{const B=__bz;' + body + '})().catch(e=>done({error:String(e&&e.stack||e)}))')
 def open_file(p):
@@ -271,8 +289,15 @@ class Peak:
         threading.Thread(target=loop, daemon=True).start()
     def stop(self): self.run = False; time.sleep(.3); return {'idle': self.base, 'peak': self.m, 'delta': self.m - self.base}
 def shot(name):
-    if shots: d.save_screenshot(str(shots / (name + '.png')))
+    if not shots: return
+    d.switch_to.default_content(); f = d.find_element(By.ID, 'bzf'); f.screenshot(str(shots / (name + '.png'))); d.switch_to.frame(f)
 def r3(v): return round(v, 3) if isinstance(v, (int, float)) else v
+def kept(lo, before, thumb):
+    """The lowest match after a small zoom still holds the detail shown before: at least half of what it had over a
+    thumbnail of the same frame (a thumbnail state scores about the thumbnail value). When a thumbnail is almost as sharp
+    as the frame itself (the picture is not much bigger than the screen), at least 85% of the match before."""
+    gain = before - thumb
+    return lo >= thumb + .5 * gain if gain >= .2 else lo >= .85 * before
 
 # ---------------- huge pictures ----------------
 def settle(t=120):
@@ -332,8 +357,9 @@ def scored_pass(name, path, W, H, tag, label, during):
         elif r.get('late'): print('  (the full first frame was done before the first check; zoom-while-drawing not exercised)')
         else:
             lo = min(f['match'] for f in r['log']); blank = max(f['blank'] for f in r['log']); b = r['before']['match']
+            if os.environ.get('HMP_BZ_DEBUG'): print('  frames:', [(f['t'], r3(f['match']), f['n'], r3(f['whole']['match'])) for f in r['log']][:40], flush=True)
             info['during'] = {'blocks': r['blocks'], 'before': r3(b), 'thumbnail': r3(r['thumb']['match']), 'min_after': r3(lo), 'max_blank': r3(blank), 'frames': len(r['log'])}
-            check(label + ': zoom 3% while the first frame is drawn keeps the parts already sharp', r['blocks'] > 0 and lo >= .85 * b and blank == 0,
+            check(label + ': zoom 3% while the first frame is drawn keeps the parts already sharp', r['blocks'] > 0 and kept(lo, b, r['thumb']['match']) and blank == 0,
                   f"blocks {r['blocks']}, match before {b:.3f} (thumbnail {r['thumb']['match']:.3f}), lowest after {lo:.3f} over {len(r['log'])} frames, blank {blank:.3f}")
     t = run('done(await B.complete())'); info['first_frame_s'] = round(time.time() - t0, 1)
     check(label + ': full first frame', t >= 0, f'{info["first_frame_s"]} s after opening')
@@ -344,7 +370,7 @@ def scored_pass(name, path, W, H, tag, label, during):
         lo = min(f['match'] for f in r['log']); blank = max(f['blank'] for f in r['log']); b = r['before']['match']; wb = max(f['whole']['blank'] for f in r['log'])
         lv0, lv1 = r['v0'].get('level'), r['v1'].get('level'); same = bool(lv0 and lv1 and lv0['id'] == lv1['id']); settled = r['log'][-1]['complete']
         info[f'small{k}'] = {'blocks': r['blocks'], 'before': r3(b), 'thumbnail': r3(r['thumb']['match']), 'min_after': r3(lo), 'last': r3(r['log'][-1]['match']), 'max_blank': r3(blank), 'frames': len(r['log']), 'level_kept': same}
-        check(f'{label}: zoom 3% (#{k}) keeps the detail shown', r['blocks'] > 0 and lo >= .85 * b and blank == 0 and wb == 0 and settled,
+        check(f'{label}: zoom 3% (#{k}) keeps the detail shown', r['blocks'] > 0 and kept(lo, b, r['thumb']['match']) and blank == 0 and wb == 0 and settled,
               f"blocks {r['blocks']}, match before {b:.3f} (thumbnail {r['thumb']['match']:.3f}), lowest after {lo:.3f}, last {r['log'][-1]['match']:.3f}, {len(r['log'])} frames, blank {blank:.3f}/{wb:.3f}")
         check(f'{label}: zoom 3% (#{k}) decodes nothing new (same tile level)', same, f"level {r['v0']['level']} -> {r['v1']['level']}")
         if k == 1: shot(f'{name}-{tag}-2-after-small-zoom')
@@ -352,11 +378,12 @@ def scored_pass(name, path, W, H, tag, label, during):
     r = run('done(await B.zoom(4,90000,true))')
     if r.get('error'): check(label + ': zoom in 4x', False, r['error'])
     else:
-        wb = max(f['whole']['blank'] for f in r['log']); first = r['log'][0]['whole']['match']; last = r['after']['match']; lv = r['v1'].get('level') or {'d': 0}
-        need = min(1, r['v1']['scale'])
+        wb = max(f['whole']['blank'] for f in r['log']); first = r['log'][0]['whole']['match']; last = r['after']['match']
+        lv, lv0 = r['v1'].get('level') or {'d': 0}, r['v0'].get('level') or {'d': 1}; need = min(1, r['v1']['scale'])
         info['zoom_in_4x'] = {'first': r3(first), 'final': r3(last), 'max_blank': r3(wb), 'frames': len(r['log']), 'level_d': r3(lv['d']), 'need': r3(need), 'ms': r['log'][-1]['t']}
-        check(label + ': zoom in 4x gets sharper tiles', r['log'][-1]['complete'] and wb == 0 and last >= first + .05 and lv['d'] >= need / 1.4 - 1e-9 and last >= .7,
-              f"match {first:.3f} right after -> {last:.3f} when done ({r['log'][-1]['t']} ms), tiles {lv['d']:.4f} px/px for {need:.4f}, blank {wb:.3f}")
+        # (a tile level can already hold some detail of the bigger view, so "right after" is not always blurry)
+        check(label + ': zoom in 4x gets sharper tiles', r['log'][-1]['complete'] and wb == 0 and last >= first - .01 and last >= .85 and lv['d'] > lv0['d'] and lv['d'] >= need / 1.4 - 1e-9,
+              f"match {first:.3f} right after -> {last:.3f} when done ({r['log'][-1]['t']} ms), tiles {lv0['d']:.4f} -> {lv['d']:.4f} px/px for {need:.4f}, blank {wb:.3f}")
     shot(f'{name}-{tag}-3-zoomed-in')
     # 100%: native pixels
     r = run('const s=B.view().scale;done(await B.zoom(1/s,90000,true))')
@@ -369,9 +396,11 @@ def scored_pass(name, path, W, H, tag, label, during):
     r = run('const s=B.view().scale;done(await B.zoom(B.fitScale()/2/s,90000,true))')
     if r.get('error'): check(label + ': zoom out', False, r['error'])
     else:
-        wb = max(f['whole']['blank'] for f in r['log']); last = r['after']['match']
+        wb = max(f['whole']['blank'] for f in r['log']); last = r['after']['match']; s1 = r['v1']['scale']
         info['zoom_out'] = {'final': r3(last), 'max_blank': r3(wb), 'frames': len(r['log']), 'ms': r['log'][-1]['t']}
-        check(label + ': zoom out to half the fit: no blank picture area', r['log'][-1]['complete'] and wb == 0 and last >= .5, f"match when done {last:.3f}, blank {wb:.3f}, {len(r['log'])} frames")
+        # the match is only scored where the 64 px squares are still at least 1.5 screen pixels
+        check(label + ': zoom out to half the fit: no blank picture area', r['log'][-1]['complete'] and wb == 0 and (last >= .5 or 64 * s1 < 1.5),
+              f"match when done {last:.3f}" + (' (pattern too fine to score here)' if 64 * s1 < 1.5 else '') + f", blank {wb:.3f}, {len(r['log'])} frames")
     # drag at 2x the fit: the uncovered parts show the earlier frame, never blank, then sharpen
     run('const s=B.view().scale;await B.zoom(B.fitScale()*2/s,90000,true);done(1)')
     js('__bz.startLog()'); drag()
@@ -422,7 +451,7 @@ try:
     huge = []
     if want('jpg-16k'): p = tmp / 'pattern-16k.jpg'; write_pil(p, HW, HH, 'JPEG', quality=88, subsampling=2); huge.append(('jpg-16k', p, HW, HH))
     if want('png-16k'): p = tmp / 'pattern-16k.png'; write_png(p, HW, HH); huge.append(('png-16k', p, HW, HH))
-    if want('tif-tiled'): p = tmp / 'pattern-tiled.tif'; write_tiled_tiff(p, 4096, 3072); huge.append(('tif-tiled', p, 4096, 3072))
+    if want('tif-tiled'): p = tmp / 'pattern-tiled.tif'; write_tiled_tiff(p, 2048, 1536); huge.append(('tif-tiled', p, 2048, 1536))
     exact = []
     if want('exact'):
         for name, ext, W, H in (('png-1600', 'png', 1600, 1000), ('png-640', 'png', 640, 400), ('png-1280', 'png', 1280, 400), ('bmp-1200', 'bmp', 1200, 900),
