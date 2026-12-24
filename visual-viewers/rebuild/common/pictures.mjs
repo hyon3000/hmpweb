@@ -30,8 +30,17 @@ export function normalizePictures(pictures) {
     const w = +p.width, h = +p.height;
     if (!(w > 0 && h > 0 && w < 20000 && h < 20000)) throw bad(`Picture ${i + 1} has no valid size.`);
     if (!p.at || !['flow', 'page', 'cell'].includes(p.at.kind)) throw bad(`Picture ${i + 1} has no position.`);
-    return { bytes, mime: kind.mime, ext: kind.ext, w, h, pxW: im.pxWidth | 0, pxH: im.pxHeight | 0, name: String(im.name ?? 'picture'), at: p.at };
+    return { bytes, mime: kind.mime, ext: kind.ext, w, h, pxW: im.pxWidth | 0, pxH: im.pxHeight | 0, name: String(im.name ?? 'picture'), at: p.at, crop: normCrop(p.crop), key: typeof p.key === 'string' ? p.key : null };
   });
+}
+/** The picture contract's crop {l,t,r,b} (shares of the FULL image cut away, see docs/picture-editing.md) -> a clean copy, or null when nothing is cut. */
+export function normCrop(c) {
+  if (!c || typeof c !== 'object') return null;
+  const v = (x) => (Number.isFinite(+x) && +x > 0 ? Math.min(0.95, +x) : 0);
+  const o = { l: v(c.l), t: v(c.t), r: v(c.r), b: v(c.b) };
+  if (o.l + o.r > 0.95) { const k = 0.95 / (o.l + o.r); o.l *= k; o.r *= k; }
+  if (o.t + o.b > 0.95) { const k = 0.95 / (o.t + o.b); o.t *= k; o.b *= k; }
+  return o.l || o.t || o.r || o.b ? o : null;
 }
 export const hasPlace = (at) => Number.isFinite(at?.x) && Number.isFinite(at?.y) && Number.isInteger(at?.page) && at.page >= 0;
 
@@ -61,9 +70,9 @@ export class Undo {
 }
 
 /** Wraps an async-iterable saver: applies pictures to the model first, always restores it afterwards. */
-export async function* withPictures(model, pictures, apply, run) {
+export async function* withPictures(model, pictures, apply, run, { always = false } = {}) {
   const pics = normalizePictures(pictures);
-  if (!pics.length) { yield* run(); return; }
+  if (!pics.length && !always) { yield* run(); return; }
   const undo = new Undo();
   try { apply(model, pics, undo); yield* run(); } finally { undo.run(); }
 }

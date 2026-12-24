@@ -5,6 +5,7 @@ import { capsFor, normColor } from '../common/charfmt.mjs?v=a7f94eec';
 import { classifyLoadError, RebuildError } from '../common/bytes.mjs?v=2922f7f6';
 import { saveChunks as chunksDocx, buildDocx } from './docx-writer.mjs?v=3f42668d';
 import { groupByPara, withPictures, blobOf } from '../common/pictures.mjs?v=0b19a581';
+import { applyExisting, applyZ } from './doc-picture-edits.mjs?v=0';
 
 export { limits, finalize, buildDocx };
 export { RebuildError } from '../common/bytes.mjs?v=2922f7f6';
@@ -61,7 +62,8 @@ export const fonts = (model) => uniqueNames([...paragraphObjects(model)].flatMap
  * on the anchor paragraph at x/y pt from the page's top-left (Word puts it on the page where that paragraph is, so `page` is not needed);
  * without them it is inline in a new paragraph before / after the anchor paragraph. The model is left unchanged.
  */
-function addPictures(model, pics, undo) {
+function addPictures(model, pics, undo, edits) {
+  applyExisting(model, edits?.pictures, undo);
   const groups = groupByPara(pics);
   const home = new Map();
   const walk = (arr) => { for (const b of arr) { if (b.kind === 'paragraph') home.set(b.id, [arr, b]); else if (b.kind === 'table') for (const r of b.rows) for (const c of r.cells) walk(c.paragraphs); } };
@@ -70,7 +72,7 @@ function addPictures(model, pics, undo) {
   undo.add(() => { model.media.length = n0; });
   const run = (p, float) => {
     const media = model.media.push({ id: `m${model.media.length}`, mime: p.mime, ext: p.ext, bytes: p.bytes, pixels: p.pxW * p.pxH }) - 1;
-    return { picture: { media, width: Math.round(p.w * 20), height: Math.round(p.h * 20), name: p.name, ...(float ? { float: { x: p.at.x * 20, y: p.at.y * 20 } } : {}) } };
+    return { picture: { media, width: Math.round(p.w * 20), height: Math.round(p.h * 20), name: p.name, ...(p.crop ? { crop: p.crop } : {}), ...(p.key ? { key: p.key } : {}), ...(float ? { float: { x: p.at.x * 20, y: p.at.y * 20 } } : {}) } };
   };
   for (const [para, g] of groups) {
     const h = home.get(para);
@@ -85,5 +87,5 @@ function addPictures(model, pics, undo) {
     }
   }
 }
-export async function* saveChunks(model, opts = {}) { yield* withPictures(model, opts.pictures, addPictures, () => chunksDocx(model)); }
+export async function* saveChunks(model, opts = {}) { yield* withPictures(model, opts.pictures, (m, p, u) => { addPictures(m, p, u, opts.edits); applyZ(m, opts.edits?.zorder, u); }, () => chunksDocx(model), { always: !!(opts.edits?.pictures?.length || opts.edits?.zorder?.length) }); }
 export const save = (model, opts) => blobOf(saveChunks(model, opts), outputMime);

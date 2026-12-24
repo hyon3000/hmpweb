@@ -443,14 +443,23 @@ export class RtfParser {
       if (pic.t === 'dib') blobParts = [bmpFileHeader(parts.length ? parts[0] : new Uint8Array(0), pic.len), ...parts];
       const blob = new Blob(blobParts, {type: MIME[pic.t] || 'application/octet-stream'});
       const idx = this.blobs.push({blob, kind: pic.t}) - 1;
-      r = {img: idx};
+      r = {img: idx, pi: this.picCount - 1};
       // Without \picwgoal: \picw/\pich are pixels for a DIB bitmap, otherwise HIMETRIC (0.01 mm), which is what
       // the spec says for metafiles and what Word writes for PNG/JPEG blips too.
       const natural = v => pic.t === 'dib' ? v : v * PX_PER_INCH / HIMETRIC_PER_INCH;
       const pxW = pic.gw ? pic.gw / TW_PER_PX * (pic.sx / 100) : pic.pw ? natural(pic.pw) * (pic.sx / 100) : 0;
       const pxH = pic.gh ? pic.gh / TW_PER_PX * (pic.sy / 100) : pic.ph ? natural(pic.ph) * (pic.sy / 100) : 0;
-      if (pxW > 0) r.w = Math.round(Math.min(pxW, 4096));
-      if (pxH > 0) r.h = Math.round(Math.min(pxH, 4096));
+      // \piccropl/t/r/b are twips of the picture's goal size (\picwgoal / \pichgoal, else its own size); what is shown is (goal - crop) * scale. r.cr keeps the cut as shares of the whole picture.
+      const goalW = pic.gw || pxW * TW_PER_PX / (pic.sx / 100), goalH = pic.gh || pxH * TW_PER_PX / (pic.sy / 100);
+      let cr = null;
+      if (goalW > 0 && goalH > 0 && (pic.cl > 0 || pic.ct > 0 || pic.cr > 0 || pic.cb > 0)) {
+        const sh = (v, g) => Math.max(0, Math.min(0.9, v / g));
+        cr = {l: sh(pic.cl, goalW), t: sh(pic.ct, goalH), r: sh(pic.cr, goalW), b: sh(pic.cb, goalH)};
+        if (cr.l + cr.r > 0.95 || cr.t + cr.b > 0.95) cr = null;
+      }
+      if (cr) { r.cr = cr; if (pxW > 0) r.fw = Math.round(Math.min(pxW, 4096)); if (pxH > 0) r.fh = Math.round(Math.min(pxH, 4096)); }
+      if (pxW > 0) r.w = Math.round(Math.min(pxW * (cr ? 1 - cr.l - cr.r : 1), 4096));
+      if (pxH > 0) r.h = Math.round(Math.min(pxH * (cr ? 1 - cr.t - cr.b : 1), 4096));
     }
     this.pushRun(r);
   }
@@ -783,7 +792,7 @@ export class RtfParser {
         return;
       case 'pict':
         this.setDest('pict', 1);
-        this.pic = {t: '', gw: 0, gh: 0, pw: 0, ph: 0, sx: 100, sy: 100, chunks: [], cur: null, cn: 0, len: 0, over: false, pn: -1};
+        this.pic = {t: '', gw: 0, gh: 0, pw: 0, ph: 0, sx: 100, sy: 100, cl: 0, ct: 0, cr: 0, cb: 0, chunks: [], cur: null, cn: 0, len: 0, over: false, pn: -1};
         return;
       case 'pngblip': if (this.pic) this.pic.t = 'png'; return;
       case 'jpegblip': case 'jpgblip': if (this.pic) this.pic.t = 'jpeg'; return;
@@ -795,6 +804,10 @@ export class RtfParser {
       case 'pich': if (this.pic) this.pic.ph = v || 0; return;
       case 'picwgoal': if (this.pic) this.pic.gw = v || 0; return;
       case 'pichgoal': if (this.pic) this.pic.gh = v || 0; return;
+      case 'piccropl': if (this.pic) this.pic.cl = v || 0; return;
+      case 'piccropt': if (this.pic) this.pic.ct = v || 0; return;
+      case 'piccropr': if (this.pic) this.pic.cr = v || 0; return;
+      case 'piccropb': if (this.pic) this.pic.cb = v || 0; return;
       case 'picscalex': if (this.pic) this.pic.sx = v || 100; return;
       case 'picscaley': if (this.pic) this.pic.sy = v || 100; return;
       case 'object': this.setDest('object', 1); st.om = this.picCount; return;

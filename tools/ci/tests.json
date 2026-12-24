@@ -820,6 +820,24 @@
    "skip": "needs LibreOffice (soffice), latex, poppler, Pillow and numpy, and takes about 40 minutes for all 40 formats; run locally before releases (optional argument: comma-separated formats)"
   },
   {
+   "file": "visual-viewers/rebuild/tests/test-pic-edit-flow.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-pic-edit-flow.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-pic-edit-flow-ui.py",
+   "kind": "selenium",
+   "skip": "needs LibreOffice (soffice) and poppler to check the saved files; about 15 minutes"
+  },
+  {
+   "file": "test-pic-big-doc.py",
+   "kind": "selenium",
+   "skip": "needs a 300+ MB Word file made with LibreOffice (python3.12 generator in the report) and measures browser RSS; run by hand: python3.12 test-pic-big-doc.py <big.doc> <outdir>"
+  },
+  {
    "file": "test-psd-viewer-same-pixels.mjs",
    "kind": "node"
   },

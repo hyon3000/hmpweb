@@ -28,7 +28,9 @@ function addRef(refs, line) {
 const isWs = c => c === undefined || /\s/.test(c);
 const isP = c => c !== undefined && /[\p{P}\p{S}]/u.test(c);
 const R_AUTO = /<([a-zA-Z][a-zA-Z0-9+.-]{1,31}:[^\s<>]*)>/y, R_MAIL = /<([^\s<>@]+@[^\s<>@.]+(?:\.[^\s<>@.]+)+)>/y,
-  R_CMT = /<!--[\s\S]*?-->/y, R_BR = /<br\s*\/?>/iy, R_IMG = /<img\b[^>]{0,2000}>/iy,
+  R_CMT = /<!--[\s\S]*?-->/y, R_BR = /<br\s*\/?>/iy, R_IMG = /<img\b[^>]{0,16000000}>/iy,
+  // HMP's own crop wrapper (rebuild/text/text-picture-edits.mjs cropWrap): the crop comes from the data-hmp-crop numbers only, never from the style.
+  R_CROP = /<span\b[^<>]{0,600}?\bdata-hmp-crop\s*=\s*"([^"]{1,80})"([^<>]{0,600})>\s*(<img\b[^>]{0,16000000}>)\s*<\/span>/iy,
   R_PAIR = /<(kbd|sub|sup|b|i|em|strong|u|s|del|ins|mark|small|code|a)(\s[^<>]{0,2000})?>/iy,
   R_STRIP = /<\/?(p|div|span|center|details|summary|section|figure|figcaption|picture|source|font|h[1-6]|table|thead|tbody|tr|td|th)(?:\s[^<>]{0,2000})?\/?>/iy,
   R_BARE = /(?:https?:\/\/|www\.)[^\s<>"]+/y;
@@ -75,7 +77,7 @@ function finish(list) {
 }
 function attrs(a) { const o = {}; if (a) for (const m of a.matchAll(/\b(src|alt|width|height|href|title)\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) o[m[1].toLowerCase()] = m[2] ?? m[3]; return o; }
 function inl(s, refs, depth = 0) {
-  if (s.length > INL_MAX) return [{ t: 'x', v: s }];
+  if (s.length > INL_MAX && !/^\s*(?:!\[[^\]\n]{0,200}\]\(\s*data:|<img\b|<span\b[^<>]{0,600}data-hmp-crop)/i.test(s.slice(0, 900))) return [{ t: 'x', v: s }]; // (a picture written as data: is not that kind of long text)
   const out = [], n = s.length, failed = new Set(); let buf = '', i = 0, open = 0, lower = null;
   const flush = () => { if (buf) { out.push({ t: 'x', v: buf }); buf = ''; } };
   while (i < n) {
@@ -128,11 +130,16 @@ function inl(s, refs, depth = 0) {
     }
     if (c === '<') {
       let m;
-      R_AUTO.lastIndex = i; R_MAIL.lastIndex = i; R_CMT.lastIndex = i; R_BR.lastIndex = i; R_IMG.lastIndex = i; R_PAIR.lastIndex = i; R_STRIP.lastIndex = i;
+      R_AUTO.lastIndex = i; R_MAIL.lastIndex = i; R_CMT.lastIndex = i; R_BR.lastIndex = i; R_IMG.lastIndex = i; R_CROP.lastIndex = i; R_PAIR.lastIndex = i; R_STRIP.lastIndex = i;
       if ((m = R_AUTO.exec(s))) { flush(); out.push({ t: 'a', href: m[1], title: '', c: [{ t: 'x', v: m[1] }] }); i += m[0].length; continue; }
       if ((m = R_MAIL.exec(s))) { flush(); out.push({ t: 'a', href: 'mailto:' + m[1], title: '', c: [{ t: 'x', v: m[1] }] }); i += m[0].length; continue; }
       if ((m = R_CMT.exec(s))) { i += m[0].length; continue; }
       if ((m = R_BR.exec(s))) { flush(); out.push({ t: 'br' }); i += m[0].length; continue; }
+      if (c === '<' && (m = R_CROP.exec(s))) {
+        const cr = m[1].split(',').map(Number), at = attrs(m[3]), sz = /\bdata-hmp-size\s*=\s*"(\d{1,5}),(\d{1,5})"/i.exec(m[2]) || /(?:^|[\s;"])width\s*:\s*(\d{1,5})px\s*;[^"]*?height\s*:\s*(\d{1,5})px/i.exec(m[2]);
+        const ok = cr.length === 4 && cr.every(v => Number.isFinite(v) && v >= 0 && v < 1) && cr[0] + cr[2] < 0.96 && cr[1] + cr[3] < 0.96;
+        if (ok) { flush(); out.push({ t: 'img', src: at.src || '', title: at.title || '', c: [{ t: 'x', v: at.alt || '' }], crop: cr, sz: sz ? [+sz[1], +sz[2]] : null }); i += m[0].length; continue; }
+      }
       if ((m = R_IMG.exec(s))) { const at = attrs(m[0]); flush(); out.push({ t: 'img', src: at.src || '', title: at.title || '', c: [{ t: 'x', v: at.alt || '' }], w: at.width, h: at.height }); i += m[0].length; continue; }
       if (depth < 6 && (m = R_PAIR.exec(s))) {
         const tag = m[1].toLowerCase(); lower ??= s.toLowerCase(); const q = lower.indexOf('</' + tag + '>', R_PAIR.lastIndex);
@@ -324,8 +331,17 @@ function loadLocalImg(loc, ph, x, alt) {
     const im = document.createElement('img'); im.alt = alt; im.decoding = 'async';
     if (x.title) im.title = x.title; if (/^\d{1,4}$/.test(x.w || '')) im.width = +x.w; if (/^\d{1,4}$/.test(x.h || '')) im.height = +x.h;
     im.addEventListener('error', () => { if (im.isConnected) im.replaceWith(placeholder(alt, 'This picture could not be loaded.')); });
-    im.src = url; loc.pending.delete(ph); ph.replaceWith(im);
+    im.dataset.mdSrc = x.src; im.src = url; loc.pending.delete(ph); ph.replaceWith(x.crop ? cropped(im, x) : im);
   }, () => { if (ph.isConnected) ph.textContent = 'This picture could not be loaded.'; });
+}
+// A cropped picture (<span data-hmp-crop="l,t,r,b">): a box of the seen size that clips the whole picture, which is shifted by the cut parts.
+function cropped(im, x) {
+  const [l, t, r, b] = x.crop, wrap = document.createElement('span');
+  wrap.dataset.mdCrop = x.crop.join(',');
+  wrap.style.cssText = 'display:inline-block;overflow:hidden;vertical-align:bottom;max-width:100%';
+  const fit = (sw, sh) => { const fw = sw / (1 - l - r), fh = sh / (1 - t - b); wrap.style.width = sw + 'px'; wrap.style.height = sh + 'px'; Object.assign(im.style, { width: fw + 'px', height: fh + 'px', maxWidth: 'none', display: 'block', margin: `${-t * fh}px 0 0 ${-l * fw}px` }); };
+  if (x.sz) fit(x.sz[0], x.sz[1]); else im.addEventListener('load', () => { if (im.naturalWidth) fit(im.naturalWidth * (1 - l - r), im.naturalHeight * (1 - t - b)); });
+  wrap.append(im); return wrap;
 }
 function renderImg(x, parent, cx) {
   const alt = plain(x.c || []), src = (x.src || '').trim();
@@ -340,7 +356,7 @@ function renderImg(x, parent, cx) {
         const a = document.createElement('a'); a.href = src; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'Open the link to see it.'; s.append(a, ')'); im.replaceWith(s);
       } else im.replaceWith(placeholder(alt, 'This picture could not be loaded.'));
     });
-    im.src = src; parent.append(im);
+    im.dataset.mdSrc = src; im.src = src; parent.append(x.crop ? cropped(im, x) : im); // mdSrc: the address as written in the source (pic-scan/flow.mjs)
   } else if (cx?.local && isLocalRef(src)) { const ph = placeholder(alt, ''); ph.textContent = STORED; ph.title = alt; parent.append(ph); loadLocalImg(cx.local, ph, x, alt); }
   else parent.append(placeholder(alt, 'This picture cannot be shown here.'));
 }

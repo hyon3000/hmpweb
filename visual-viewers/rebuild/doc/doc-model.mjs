@@ -7,16 +7,18 @@ import { makeChpxReader, readDocFonts } from '../../office-region/legacy-doc-sty
 import { openDocStyles, applyCharacter } from '../../office-region/legacy-doc-inheritance.mjs?v=20b5c4d6';
 import { openDocSections, readDocPicture } from '../../office-region/legacy-doc-resources.mjs?v=2da809af';
 import { buildLegacyDocBlocks } from '../../office-region/legacy-doc-dom.mjs?v=a3a8f2cb';
-import { makeRawPapx, listInfo, readListKinds } from './doc-lists.mjs?v=c323b2fa';
-import { EditLimitError, memPart, readStream, toBlob, u16, u32 } from '../common/bytes.mjs?v=2922f7f6';
+import { grpprlAt, listInfo, readListKinds } from './doc-lists.mjs?v=c323b2fa';
+import { Rec, kids, findAll, parseOpt, shapeHead, cropOf, bstore, reader as blipReader, blipSource } from '../common/officeart.mjs?v=0';
+import { EditLimitError, memPart, readStream, toBlob, u16, u32, i32, imageInfo } from '../common/bytes.mjs?v=2922f7f6';
 
 export const limits = Object.freeze({
-  maxBytes: 24 * 1024 * 1024,      // source file size accepted for editing
+  maxBytes: Number.MAX_SAFE_INTEGER, // no size cap: big files are read in pieces (streams with random access, one picture at a time)
   maxChars: 16_000_000,            // main-story characters
-  maxMediaBytes: 48 * 1024 * 1024, // decoded pictures kept in the model
+  maxMediaBytes: 48 * 1024 * 1024, // decoded pictures kept in memory (a file over MEM_STREAM bytes keeps none: each picture is read again when it is written)
   maxPictureBytes: 16 * 1024 * 1024,
 });
-export const TOO_BIG = 'This Word file is too large to edit here (limit 24 MB). You can still view it normally.';
+export const TOO_BIG = 'This Word file is too large to edit here. You can still view it normally.';
+const MEM_STREAM = 16 * 1024 * 1024; // a stream up to this size is read into memory once; a bigger one is read in pieces on demand
 
 const DEFAULT_GEOMETRY = { width: 12240, height: 15840, left: 1800, right: 1800, top: 1440, bottom: 1440 };
 const GEO_KEYS = ['width', 'height', 'left', 'right', 'top', 'bottom', 'columnGap', 'columnsMinusOne', 'orientation'];
@@ -31,12 +33,12 @@ function fibLayout(w) {
   const csw = u16(w, p); p += 2 + csw * 2;
   const clw = u16(w, p); p += 2;
   ok(clw >= 4, 'Word FIB');
-  const ccpText = u32(w, p + 12);
+  const ccpText = u32(w, p + 12), ccpFtn = u32(w, p + 16), ccpHdd = u32(w, p + 20);
   p += clw * 4;
   const cb = u16(w, p);
   ok(cb >= 34, 'Word FIB pairs');
   const pair = (n) => w.subarray(p + 2 + n * 8, p + 10 + n * 8);
-  return { tableName: flags & 0x200 ? '1Table' : '0Table', ccpText, pair };
+  return { tableName: flags & 0x200 ? '1Table' : '0Table', ccpText, ccpFtn, ccpHdd, pair };
 }
 
 function parsePieces(t, clx) {
@@ -62,32 +64,107 @@ function parsePieces(t, clx) {
 
 const cp1252 = new TextDecoder('windows-1252'), utf16 = new TextDecoder('utf-16le');
 
-export async function load(fileOrBytes, { signal } = {}) {
-  const file = toBlob(fileOrBytes);
-  if (file.size > limits.maxBytes) throw new EditLimitError(TOO_BIG);
+/** A stream as a random-access part: small ones from memory, big ones read on demand in 64 KB steps. */
+async function partOf(stream) {
+  if (!stream) return null;
+  if (stream.size <= MEM_STREAM) return memPart(await readStream(stream, MEM_STREAM));
+  return { size: stream.size, async read(p, n) { if (n <= 65536) return stream.read(p, n); const out = new Uint8Array(n); for (let o = 0; o < n; o += 65536) out.set(await stream.read(p + o, Math.min(65536, n - o)), o); return out; } };
+}
+const readAll = async (part, p, n) => (n <= 0 ? new Uint8Array(0) : part.read(p, n));
+const pair2 = (fc, len) => { const b = new Uint8Array(8); new DataView(b.buffer).setUint32(0, fc, true); new DataView(b.buffer).setUint32(4, len, true); return b; };
+// The paragraph-property reader of doc-lists.mjs, on random-access parts: the bin table is read once, the 512-byte pages on demand.
+async function rawPapxOf(wp, tp, pair) {
+  const base = u32(pair, 0), len = u32(pair, 4);
+  if (len < 12 || len % 8 !== 4 || base + len > tp.size) return async () => null;
+  const plc = await readAll(tp, base, len), count = (len - 4) / 8, fc = (i) => u32(plc, 4 * i);
+  let page = null;
+  return async (at) => {
+    if (!(page && at >= page.start && at < page.end)) {
+      let a = 0, b = count;
+      while (a < b) { const m = (a + b) >> 1; if (fc(m + 1) <= at) a = m + 1; else b = m; }
+      if (a >= count || fc(a) > at) return null;
+      const pn = u32(plc, 4 * (count + 1) + 4 * a) & 0x3fffff;
+      if (pn * 512 + 512 > wp.size) return null;
+      const data = await wp.read(pn * 512, 512), n = data[511];
+      if (!n || 4 * (n + 1) + n * 13 > 511) return null;
+      page = { data, n, start: u32(data, 0), end: u32(data, 4 * n) };
+    }
+    return grpprlAt(page, at);
+  };
+}
+
+/**
+ * Opens a .doc for reading by character position: readRange(a, b, {media, lazyMedia}) -> blocks of the model for the characters [a, b).
+ * Streams of the file are read on demand (random access), so the cost of a call depends on the range, not on the size of the file.
+ * load() reads the whole text through it; the page-by-page view (office-region/mount-legacy-doc.mjs) reads one range per page on screen.
+ */
+/**
+ * A file seen through a small block cache. The CFB reader asks for 512-byte sectors one by one, and in a browser every file read is a trip to
+ * another process (milliseconds, much more on a busy machine): a part of a 350 MB file took thousands of reads. Reads are made in 256 KB
+ * blocks instead, the last 64 kept; a big read (a picture) goes straight to the file.
+ */
+function cachedFile(file) {
+  const B = 262144, MAX = 64, blocks = new Map();
+  const block = async (i) => {
+    let p = blocks.get(i);
+    if (p) { blocks.delete(i); blocks.set(i, p); return p; }
+    p = file.slice(i * B, Math.min(file.size, (i + 1) * B)).arrayBuffer().then((b) => new Uint8Array(b));
+    blocks.set(i, p); p.catch(() => blocks.delete(i));
+    if (blocks.size > MAX) blocks.delete(blocks.keys().next().value);
+    return p;
+  };
+  return {
+    size: file.size, name: file.name,
+    slice(a, b) {
+      b = Math.min(b ?? file.size, file.size);
+      return { async arrayBuffer() {
+        if (b - a > 2 * B) return file.slice(a, b).arrayBuffer();
+        const out = new Uint8Array(Math.max(0, b - a));
+        for (let i = Math.floor(a / B), pos = a; pos < b; i++) {
+          const blk = await block(i), from = pos - i * B, take = Math.min(b - pos, blk.length - from);
+          if (take <= 0) break;
+          out.set(blk.subarray(from, from + take), pos - a); pos += take;
+        }
+        return out.buffer;
+      } };
+    },
+  };
+}
+
+export async function openDocReader(rawFile, { signal } = {}) {
+  const file = cachedFile(rawFile);
   const warnings = [];
   const cfb = await openCfb(file, signal);
   const wStream = await cfb.open('WordDocument');
   if (!wStream) throw new Error('This does not look like a Word document.');
-  const w = await readStream(wStream, limits.maxBytes);
-  const fib = fibLayout(w);
-  const tBytes = await readStream(await cfb.open(fib.tableName), limits.maxBytes);
-  if (!tBytes) throw new Error('Word table stream missing');
-  const dBytes = await readStream(await cfb.open('Data'), limits.maxBytes);
-  const wp = memPart(w), tp = memPart(tBytes), dp = dBytes ? memPart(dBytes) : null;
+  const wp = await partOf(wStream);
+  const fib = fibLayout(await wp.read(0, Math.min(wp.size, 8192)));
+  const tStream = await cfb.open(fib.tableName);
+  if (!tStream) throw new Error('Word table stream missing');
+  const tp = await partOf(tStream);
+  const dStream = await cfb.open('Data'), dp = dStream ? await partOf(dStream) : null;
   if (fib.ccpText > limits.maxChars) throw new EditLimitError('This Word file has too much text to edit here. You can still view it normally.');
 
-  const pieces = parsePieces(tBytes, fib.pair(33));
+  const clx = fib.pair(33);
+  const pieces = parsePieces(await readAll(tp, u32(clx, 0), u32(clx, 4)), pair2(0, u32(clx, 4)));
   const styles = await openDocStyles(tp, fib.pair(1));
   const sections = await openDocSections(wp, tp, fib.pair(6));
   const fonts = await readDocFonts(tp, fib.pair(15));
   const chpx = await makeChpxReader(wp, tp, fib.pair(12), {});
   const papx = await makeChpxReader(wp, tp, fib.pair(13), { paragraph: true, dataStream: dp });
   if (!chpx || !papx) warnings.push('Character or paragraph formatting tables are damaged; text kept, formatting lost.');
-
-  const rawPapx = makeRawPapx(w, tBytes, fib.pair(13)), listKinds = readListKinds(tBytes, fib.pair(73), fib.pair(74));
-  const styleMemo = new Map(), media = [];
-  let mediaBytes = 0, droppedPictures = 0, droppedObjects = 0, geometryMemo = null;
+  const rawPapx = await rawPapxOf(wp, tp, fib.pair(13));
+  let listKinds = new Map();
+  { // the list tables: one window of the table stream holds both, offsets shifted
+    const pl = fib.pair(73), pf = fib.pair(74), lb = u32(pl, 0), ll = u32(pl, 4), fb = u32(pf, 0), fl = u32(pf, 4);
+    if (ll && fl) {
+      const lo = Math.min(lb, fb), hi = Math.min(tp.size, Math.max(lb + ll, fb + fl) + 262144);
+      if (hi > lo && hi - lo <= 64 * 1024 * 1024) listKinds = readListKinds(await readAll(tp, lo, hi - lo), pair2(lb - lo, ll), pair2(fb - lo, fl));
+    }
+  }
+  const styleMemo = new Map();
+  const st = { mediaBytes: 0, droppedPictures: 0, droppedObjects: 0 };
+  let droppedPictures = 0, droppedObjects = 0, geometryMemo = null, media = [], lazyMedia = false;
   const para = async (id) => { let v = styleMemo.get(id); if (!v) { v = await styles.resolve(id ?? 0); styleMemo.set(id ?? 0, v); } return v; };
   const geometryAt = async (cp) => {
     const g = await sections.at(cp);
@@ -98,15 +175,96 @@ export async function load(fileOrBytes, { signal } = {}) {
     if (g.orientation === 1 && out.width < out.height) [out.width, out.height] = [out.height, out.width];
     return (geometryMemo = out);
   };
+  const EXT = { 'image/png': 'png', 'image/jpeg': 'jpeg', 'image/x-emf': 'emf', 'image/x-wmf': 'wmf', 'image/bmp': 'bmp' };
+  // One picture of the file: its place in the Data stream is `offset`. lazyMedia: nothing is kept but how to read it again (one picture at a time in memory).
+  async function pictureAt(offset, charCp) {
+    try {
+      const read = () => readDocPicture(dp, offset, { maxBytes: limits.maxPictureBytes, maxPixels: 64_000_000 });
+      const r = await read();
+      if (!r) { droppedPictures++; return null; }
+      const mime = r.blob.type, wTw = r.width > 0 && r.width < 31680 ? r.width : r.pixels[0] * 15, hTw = r.height > 0 && r.height < 31680 ? r.height : r.pixels[1] * 15;
+      if (lazyMedia) media.push({ id: `m${media.length}`, mime, ext: EXT[mime] || 'png', bytes: null, size: r.blob.size, pixels: r.pixels, load: async () => new Uint8Array(await (await read()).blob.arrayBuffer()) });
+      else {
+        const bytes = new Uint8Array(await r.blob.arrayBuffer());
+        if (st.mediaBytes + bytes.length > limits.maxMediaBytes) { droppedPictures++; return null; }
+        st.mediaBytes += bytes.length;
+        media.push({ id: `m${media.length}`, mime, ext: EXT[mime] || 'png', bytes, pixels: r.pixels });
+      }
+      return { media: media.length - 1, width: wTw, height: hTw, cp: charCp };
+    } catch { droppedPictures++; return null; }
+  }
 
-  // Field state machine (0x13 begin, 0x14 separator, 0x15 end). Field code text is dropped; result text kept.
+
+  // ---- floating pictures (MS-DOC PlcfSpa + MS-ODRAW drawing layer): the shared Office Art reader, rebuild/common/officeart.mjs ----
+  // The anchors (character 0x08 in the text) come from PlcfSpaMom (body) and PlcfSpaHdr (headers), the shapes from the OfficeArtContent at
+  // fcDggInfo of the table stream, the pictures from its BStore: each BLIP is read from the WordDocument stream only when it is needed.
+  let floatsP = null, blipRd = null;
+  const floatMap = () => (floatsP ??= buildFloats().catch((e) => { warnings.push('Some floating pictures could not be read.'); return new Map(); }));
+  async function buildFloats() {
+    const out = new Map(), dgg = fib.pair(50), dfc = u32(dgg, 0), dlen = u32(dgg, 4);
+    if (!dlen || dfc + dlen > tp.size || dlen > 128 * 1024 * 1024) return out;
+    const buf = await readAll(tp, dfc, dlen);
+    const head = new Rec(buf, 0, buf.length);
+    if (head.type !== 0xf000) return out;
+    const store = [...kids(buf, head)].find((r) => r.type === 0xf001), blips = store ? bstore(buf, store) : [];
+    // one drawing per story kind: the first is the body, the second the headers and footers
+    const dgs = []; for (let q = head.end; q + 9 <= buf.length;) { q += 1; let r; try { r = new Rec(buf, q, buf.length); } catch { break; } if (r.type !== 0xf002) break; dgs.push(r); q = r.end; }
+    const shapes = [new Map(), new Map()];
+    dgs.slice(0, 2).forEach((dg, di) => {
+      let z = 0;
+      for (const sp of findAll(buf, dg, 0xf004)) {
+        let id = null, props = null;
+        for (const k of kids(buf, sp)) { if (k.type === 0xf00a) id = shapeHead(buf, k).id; else if (k.type === 0xf00b) props = parseOpt(buf, k); }
+        z++;
+        if (id == null || !props || !props.blip.has(0x104)) continue;
+        const pib = props.get(0x104); if (pib < 1 || !blips[pib - 1]) continue;
+        shapes[di].set(id, { blip: blips[pib - 1], crop: cropOf(props), z, buf });
+      }
+    });
+    if (!shapes[0].size && !shapes[1].size) return out;
+    blipRd = wStream.size <= MEM_STREAM ? wp : blipReader(file, { cfb, entry: await cfb.lookup(cfb.root, 'WordDocument') });
+    const origin = fib.ccpText + fib.ccpFtn;
+    for (const [di, pr] of [[0, fib.pair(40)], [1, fib.pair(41)]]) {
+      const base = u32(pr, 0), len = u32(pr, 4); if (len < 34 || base + len > tp.size) continue;
+      const plc = await readAll(tp, base, len), n = Math.floor((len - 4) / 30);
+      for (let i = 0; i < n; i++) {
+        const cp = u32(plc, 4 * i), o = 4 * (n + 1) + i * 26, spid = u32(plc, o), sh = shapes[di].get(spid); if (!sh) continue;
+        const fl = u16(plc, o + 20), l = i32(plc, o + 4), t = i32(plc, o + 8), r = i32(plc, o + 12), b = i32(plc, o + 16), wr = (fl >> 5) & 15;
+        out.set((di ? origin : 0) + cp, { sh, x: l, y: t, width: r - l, height: b - t, relH: ['column', 'margin', 'page'][(fl >> 1) & 3] ?? 'column', relV: ['paragraph', 'margin', 'page'][(fl >> 3) & 3] ?? 'paragraph', wrap: wr === 1 ? 'topAndBottom' : wr === 3 ? 'none' : 'square', behind: !!(fl & 0x4000) && wr === 3 });
+      }
+    }
+    return out;
+  }
+  async function floatAt(f, charCp) {
+    try {
+      const src = blipSource(blipRd, f.sh.blip.fo, { maxBytes: limits.maxPictureBytes, id: `m${media.length}` });
+      if (f.sh.blip.fo < 0 || !(await src.ready())) { droppedPictures++; return null; }
+      const w = Math.max(20, f.width), h = Math.max(20, f.height);
+      let pixels = [Math.round(w / 15), Math.round(h / 15)];
+      if (lazyMedia) media.push({ id: `m${media.length}`, mime: src.mime, ext: src.ext, bytes: null, size: src.size, pixels, load: async () => { const b = await blipSource(blipRd, f.sh.blip.fo, { maxBytes: limits.maxPictureBytes }).read(); if (!b) throw new Error('picture'); return b.slice(); } });
+      else {
+        const got = await src.read(), bytes = got && got.slice();   // an own copy: the reader may hand out a view of a bigger buffer
+        if (!bytes || st.mediaBytes + bytes.length > limits.maxMediaBytes) { droppedPictures++; return null; }
+        st.mediaBytes += bytes.length;
+        try { const inf = imageInfo(bytes); if (inf?.w > 0 && inf?.h > 0) pixels = [inf.w, inf.h]; } catch { /* the shape's own size stays */ }
+        media.push({ id: `m${media.length}`, mime: src.mime, ext: src.ext, bytes, pixels });
+      }
+      const pic = { media: media.length - 1, width: w, height: h, cp: charCp, float: { x: f.x, y: f.y, relH: f.relH, relV: f.relV }, wrap: f.wrap, z: f.sh.z };
+      if (f.behind) pic.behind = true;
+      if (f.sh.crop) pic.crop = f.sh.crop;
+      return pic;
+    } catch { droppedPictures++; return null; }
+  }
+
+  // run state (one range at a time)
+  let runs = [], last = null, blocks = [], lastGeo = -1, floats = new Map();
   const fields = [];
+  // Field state machine (0x13 begin, 0x14 separator, 0x15 end). Field code text is dropped; result text kept.
   const fieldLink = () => { for (let i = fields.length - 1; i >= 0; i--) if (fields[i].link) return fields[i].link; return undefined; };
   const inCode = () => fields.some((f) => f.phase === 'code');
   function endCode(f) { const m = /^\s*HYPERLINK\s+(?:\\[a-z]\s+)*"([^"]+)"/i.exec(f.instr); if (m && /^(https?:|mailto:)/i.test(m[1])) f.link = m[1]; }
 
-  const runs = [], pCache = new Map(), cCache = new Map();
-  let last = null;
+  const pCache = new Map(), cCache = new Map();
   async function emit(text, cp, charStyle, paraStyle, list) {
     const ps = await para(paraStyle.styleId);
     let base = ps.character;
@@ -165,25 +323,15 @@ export async function load(fileOrBytes, { signal } = {}) {
       if (inCode()) continue;
       if (code === 0x01) {
         flush(fieldLink());
-        let pic = null;
-        if (c.special && c.pictureOffset !== undefined && dp) {
-          try {
-            const r = await readDocPicture(dp, c.pictureOffset, { maxBytes: limits.maxPictureBytes, maxPixels: 64_000_000 });
-            if (r) {
-              const bytes = new Uint8Array(await r.blob.arrayBuffer());
-              if (mediaBytes + bytes.length <= limits.maxMediaBytes) {
-                mediaBytes += bytes.length;
-                media.push({ id: `m${media.length}`, mime: r.blob.type, ext: r.blob.type === 'image/png' ? 'png' : 'jpeg', bytes, pixels: r.pixels });
-                const wTw = r.width > 0 && r.width < 31680 ? r.width : r.pixels[0] * 15, hTw = r.height > 0 && r.height < 31680 ? r.height : r.pixels[1] * 15;
-                pic = { media: media.length - 1, width: wTw, height: hTw };
-              } else droppedPictures++;
-            } else droppedPictures++;
-          } catch { droppedPictures++; }
-        } else droppedPictures++;
+        const pic = c.special && c.pictureOffset !== undefined && dp ? await pictureAt(c.pictureOffset, cp + i) : (droppedPictures++, null);
         if (pic) { runs.push({ raw: '\x01', picture: pic, paragraph: p, geometry: undefined, ...props }); last = null; }
         continue;
       }
-      if (code === 0x08) { droppedObjects++; continue; }
+      if (code === 0x08) {
+        const fl = floats.get(cp + i);
+        if (fl) { flush(fieldLink()); const pic = await floatAt(fl, cp + i); if (pic) { runs.push({ raw: '\x01', picture: pic, paragraph: p, geometry: undefined, ...props }); last = null; } } else droppedObjects++;
+        continue;
+      }
       if (code === 0x1e) { buf += '-'; continue; }
       // 0x02 footnote ref, 0x05 comment ref, 0x1f optional hyphen and other controls are dropped
     }
@@ -193,8 +341,6 @@ export async function load(fileOrBytes, { signal } = {}) {
 
   // The viewer's block builder appends character by character (string ropes), so runs are handed to it in
   // batches ending on a paragraph boundary outside tables; finished blocks are cleaned and flattened at once.
-  const blocks = [];
-  let lastGeo = -1;
   function drain(force) {
     if (!force && runs.length < 4000) return;
     let end = runs.length - 1;
@@ -208,13 +354,19 @@ export async function load(fileOrBytes, { signal } = {}) {
     for (const b of buildLegacyDocBlocks({ runs: batch })) blocks.push(cleanBlock(b));
   }
 
+
+  async function readRange(a, b, opts = {}) {
+    runs = []; last = null; blocks = []; lastGeo = -1; fields.length = 0;
+    media = opts.media ?? []; lazyMedia = !!opts.lazyMedia; st.mediaBytes = 0;
+    const lim = opts.beyond ? Infinity : fib.ccpText;
+    floats = await floatMap();
   for (const piece of pieces) {
-    const l0 = Math.max(piece.cp0, 0), r0 = Math.min(piece.cp1, fib.ccpText);
+    const l0 = Math.max(piece.cp0, a, 0), r0 = Math.min(piece.cp1, b, lim);
     if (r0 <= l0) continue;
     const step = piece.compressed ? 1 : 2;
     for (let cp = l0; cp < r0;) {
       const n = Math.min(r0 - cp, 1024), fcA = piece.offset + (cp - piece.cp0) * step, fcB = fcA + n * step;
-      if (fcB > w.length) throw new Error('Word text range');
+      if (fcB > wp.size) throw new Error('Word text range');
       let cr = [{ start: fcA, end: fcB, style: {} }], pr = cr;
       try { if (chpx) cr = await chpx.ranges(fcA, fcB, step); } catch { warnings.push('Some character formatting could not be read.'); }
       try { if (papx) pr = await papx.ranges(fcA, fcB, step); } catch { warnings.push('Some paragraph formatting could not be read.'); }
@@ -222,14 +374,14 @@ export async function load(fileOrBytes, { signal } = {}) {
       for (const r of cr) { cuts.add(Math.max(fcA, r.start)); cuts.add(Math.min(fcB, r.end)); }
       for (const r of pr) { cuts.add(Math.max(fcA, r.start)); cuts.add(Math.min(fcB, r.end)); }
       const pts = [...cuts].filter((x) => x >= fcA && x <= fcB).sort((a, b) => a - b);
-      const bytes = w.subarray(fcA, fcB);
+      const bytes = await wp.read(fcA, fcB - fcA);
       const decoded = piece.compressed ? cp1252.decode(bytes) : utf16.decode(bytes);
       for (let i = 0; i + 1 < pts.length; i++) {
         const a = pts[i], b = pts[i + 1];
         if (b <= a) continue;
         const at = (list) => list.find((r) => a >= r.start && a < r.end)?.style ?? {};
         const from = (a - fcA) / step, to = (b - fcA) / step, first = runs.length;
-        await emit(decoded.slice(from, to), cp + from, at(cr), at(pr), listInfo(rawPapx(a)));
+        await emit(decoded.slice(from, to), cp + from, at(cr), at(pr), listInfo(await rawPapx(a)));
         if (runs.length > first) runs[first].geometry = await geometryAt(cp + from);
       }
       drain(false);
@@ -237,12 +389,78 @@ export async function load(fileOrBytes, { signal } = {}) {
     }
   }
 
+
   drain(true);
+  return blocks;
+  }
+  /** The text of [a, b) without formatting (for finding where a paragraph starts). */
+  async function textOf(a, b) {
+    let out = '';
+    for (const piece of pieces) {
+      const l0 = Math.max(piece.cp0, a, 0), r0 = Math.min(piece.cp1, b); if (r0 <= l0) continue;
+      const step = piece.compressed ? 1 : 2, fcA = piece.offset + (l0 - piece.cp0) * step, bytes = await wp.read(fcA, (r0 - l0) * step);
+      out += piece.compressed ? cp1252.decode(bytes) : utf16.decode(bytes);
+    }
+    return out;
+  }
+  /** cp itself when a paragraph starts there, else the start of the next paragraph. */
+  async function snap(cp) {
+    if (cp <= 0) return 0;
+    if (cp >= fib.ccpText) return fib.ccpText;
+    for (let from = cp - 1; from < fib.ccpText;) {
+      const to = Math.min(fib.ccpText, from + 2048), t = await textOf(from, to), k = t.search(/[\r\x07]/);
+      if (k >= 0) return from + k + 1;
+      from = to;
+    }
+    return fib.ccpText;
+  }
+
+  /**
+   * The header and footer stories of every section (the default and the first-page ones): [{section, kind: 'header'|'footer', type: 'default'|'first', blocks}].
+   * Their pictures go into the same `media` list as the body's. Stories without text or picture are left out.
+   */
+  async function readHeaders(opts = {}) {
+    const pair = fib.pair(11), base = u32(pair, 0), len = u32(pair, 4), out = [];
+    if (!len || len < 8 || base + len > tp.size || !fib.ccpHdd) return out;
+    const plc = await readAll(tp, base, len), n = Math.floor(len / 4), cps = Array.from({ length: n }, (_, i) => u32(plc, 4 * i)), origin = fib.ccpText + fib.ccpFtn;
+    const kinds = [[1, 'header', 'default'], [3, 'footer', 'default'], [4, 'header', 'first'], [5, 'footer', 'first']];
+    for (let sec = 0; 6 + sec * 6 + 5 < n - 1 + 1; sec++) {
+      for (const [t, kind, type] of kinds) {
+        const i = 6 + sec * 6 + t; if (i + 1 >= n) continue;
+        const a = origin + cps[i], b = origin + cps[i + 1];
+        if (!(b > a) || b - a > 1_000_000) continue;
+        const text = await textOf(a, b);
+        if (!/[^\r\x07\s]/.test(text.replace(/[\x13\x14\x15]/g, '')) && !text.includes('\x01')) continue;
+        const blocks = (await readRange(a, b, { media: opts.media, lazyMedia: opts.lazyMedia, beyond: true })).filter((x) => x.kind !== 'section' && x.kind !== 'pageBreak');
+        if (blocks.length) out.push({ section: sec, kind, type, blocks });
+      }
+    }
+    return out;
+  }
+  return { ccpText: fib.ccpText, readHeaders, hasPictures: async () => {
+      if ((await floatMap()).size > 0) return true;
+      if (!dp) return false;
+      if (dp.size > MEM_STREAM) return true;   // a big Data stream holds pictures
+      const d = await readAll(dp, 0, dp.size);   // PICF: cbHeader 0x44 and mfpf.mm 0x64 / 0x66 at offset 4..7
+      for (let i = 0; i + 8 <= d.length; i++) if (d[i + 4] === 0x44 && d[i + 5] === 0 && (d[i + 6] === 0x64 || d[i + 6] === 0x66) && d[i + 7] === 0) return true;
+      return false;
+    }, readRange, geometryAt, snap, warnings, stats: () => ({ droppedPictures, droppedObjects }), isBig: wStream.size > MEM_STREAM || (dStream?.size ?? 0) > MEM_STREAM };
+}
+
+export async function load(fileOrBytes, { signal } = {}) {
+  const file = toBlob(fileOrBytes);
+  const rd = await openDocReader(file, { signal });
+  const media = [], warnings0 = [];
+  const blocks = await rd.readRange(0, rd.ccpText, { media, lazyMedia: rd.isBig });
+  let headerFooters = [];
+  try { headerFooters = await rd.readHeaders({ media, lazyMedia: rd.isBig }); } catch { warnings0.push('Headers and footers could not be read.'); }
+  const { droppedPictures, droppedObjects } = rd.stats(), warnings = [...rd.warnings, ...warnings0];
   if (droppedPictures) warnings.push(`${droppedPictures} picture(s) could not be kept (unsupported picture type).`);
   if (droppedObjects) warnings.push(`${droppedObjects} floating drawing(s) or text box(es) were left out.`);
-  warnings.push('Headers, footers, footnotes, comments and text boxes are not carried over; list numbering is simplified to bullets or 1. 2. 3.');
-  return finalize({ format: 'doc', blocks, media, warnings: [...new Set(warnings)] });
+  warnings.push('Footnotes, comments and text boxes are not carried over; list numbering is simplified to bullets or 1. 2. 3.');
+  return finalize({ format: 'doc', blocks, headerFooters, media, warnings: [...new Set(warnings)] });
 }
+
 
 const RUN_KEYS = ['bold', 'italic', 'underline', 'strike', 'color', 'points', 'script', 'font', 'eastFont', 'link'];
 const PARA_KEYS = ['align', 'left', 'right', 'firstLine', 'before', 'after', 'lineSpacing', 'lineMultiple', 'keepNext', 'keepLines', 'pageBreakBefore', 'heading', 'styleName', 'list'];

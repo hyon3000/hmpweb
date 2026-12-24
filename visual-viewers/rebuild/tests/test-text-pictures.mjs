@@ -103,7 +103,7 @@ const HTML = [
 // ================================================================ Markdown
 const MD = ['---', 'title: 한글', '---', '', '# Heading', 'Intro line', 'second line', '', '```js', 'code', '', 'more code', '```', '', '- item one', '- item two', '', 'Last paragraph', ''].join('\n');
 {
-  const run = async (para, after, md = MD) => { const r = await saveTextWithPictures('md', md, [mk(PNG, 120, 90, para, after, 'shot [1].png')], { name: 'n.md' }); return { r, text: dec(await bytesOf(r.blob)) }; };
+  const run = async (para, after, md = MD) => { const r = await saveTextWithPictures('md', md, [mk(PNG, 30, 22.5, para, after, 'shot [1].png')  /* natural size (40 x 30 px): stays ![]() */], { name: 'n.md' }); return { r, text: dec(await bytesOf(r.blob)) }; };
   {
     const { r, text } = await run('line:5', false); const ins = inserted(MD, text);
     ok(r.ext === 'md' && strip(text, /!\[shot \\\[1\\\]\.png\]\(data:image\/png;base64,[A-Za-z0-9+/=]+\)\n\n/, MD), 'md: ![name](data:...) on its own line before the paragraph, blank line after, rest byte-identical');
@@ -115,7 +115,7 @@ const MD = ['---', 'title: 한글', '---', '', '# Heading', 'Intro line', 'secon
   { const { text } = await run('line:14', true); ok(inserted(MD, text) && text.indexOf('![') > text.indexOf('item two') && text.indexOf('![') < text.indexOf('Last paragraph'), 'md: after a whole list'); }
   { const { text } = await run('line:1', true); ok(inserted(MD, text) && text.indexOf('![') > text.indexOf('---', 5), 'md: front matter is a block of its own'); }
   { // last line without a final line break stays without one
-    const noEol = 'a\nb'; const r = await saveTextWithPictures('md', noEol, [mk(PNG, 10, 10, 'line:1', true)], { name: 'e.md' }); const t = dec(await bytesOf(r.blob)); ok(t.startsWith('a\nb\n\n![') && !t.endsWith('\n'), 'md: no closing line break invented');
+    const noEol = 'a\nb'; const r = await saveTextWithPictures('md', noEol, [mk(PNG, 30, 22.5, 'line:1', true)], { name: 'e.md' }); const t = dec(await bytesOf(r.blob)); ok(t.startsWith('a\nb\n\n![') && !t.endsWith('\n'), 'md: no closing line break invented');
   }
   { // CRLF file
     const crlf = MD.replace(/\n/g, '\r\n'); const { text } = await run('line:5', true, crlf); const ins = inserted(crlf, text); ok(strip(text, /\r\n\r\n!\[[^\]\\]*(?:\\.[^\]\\]*)*\]\(data:[^)]*\)/, crlf) && !/[^\r]\n/.test(text), 'md: CRLF file gets CRLF');
@@ -125,7 +125,7 @@ const MD = ['---', 'title: 한글', '---', '', '# Heading', 'Intro line', 'secon
   }
   for (const [enc, bom] of [['utf-8', true], ['utf-16le', true], ['euc-kr', false]]) {
     const src = (bom ? '\ufeff' : '') + MD; const ob = Buffer.from(encodeSource(src, enc));
-    const r = await saveTextWithPictures('md', src, [mk(JPG, 64, 48, 'line:5', true)], { name: 'n.md', encoding: enc });
+    const r = await saveTextWithPictures('md', src, [mk(JPG, 30, 22.5, 'line:5', true)], { name: 'n.md', encoding: enc });
     const nb = Buffer.from(await bytesOf(r.blob)); ok(inserted(ob, nb) !== null && nb.length > ob.length, `md ${enc}${bom ? ' + BOM' : ''}: bytes identical except the inserted line`);
   }
 }

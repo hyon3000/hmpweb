@@ -46,6 +46,7 @@ function imageEl(r, ctx) {
   const holder = document.createElement('span');
   holder.style.display = 'inline-block';
   holder.style.maxWidth = '100%';
+  if (r.pi !== undefined) holder.dataset.rtfPic = String(r.pi); // the picture's number in the file (pic-scan/flow.mjs)
   if (!item) { holder.textContent = '[Picture format not shown]'; return holder; }
   const size = (el) => {
     if (r.w) el.style.width = r.w + 'px';
@@ -58,8 +59,8 @@ function imageEl(r, ctx) {
       try {
         const {renderMetafile} = await import('../office-region/emf-render.mjs?v=c4d20225');
         const bytes = new Uint8Array(await item.blob.arrayBuffer());
-        const canvas = await renderMetafile(bytes, {width: r.w || undefined, height: r.h || undefined});
-        canvas.style.maxWidth = '100%';
+        const canvas = (await renderMetafile(bytes, {width: r.w || undefined, height: r.h || undefined})).canvas;   // renderMetafile() returns {canvas, kind, aspect}
+        canvas.style.cssText = 'position:static;inset:auto;display:block;max-width:100%;height:auto';   // the page's own canvas rule would lay it over the whole stage
         if (r.w) canvas.style.width = r.w + 'px';
         holder.replaceChildren(canvas);
       } catch {
@@ -75,6 +76,13 @@ function imageEl(r, ctx) {
   ctx.urls.push(url);
   img.onerror = () => { img.replaceWith(Object.assign(document.createElement('span'), {textContent: '[Picture format not shown]'})); };
   img.src = url;
+  if (r.cr && r.fw && r.fh && r.w && r.h) { // cropped (\piccropl...): show the wanted part of the whole picture
+    Object.assign(img.style, {width: r.fw + 'px', height: r.fh + 'px', maxWidth: 'none', marginLeft: (-r.cr.l * r.fw) + 'px', marginTop: (-r.cr.t * r.fh) + 'px', display: 'block'});
+    holder.style.overflow = 'hidden'; holder.style.verticalAlign = 'bottom'; holder.style.width = r.w + 'px'; holder.style.height = r.h + 'px';
+    holder.append(img);
+    return holder;
+  }
+  if (r.pi !== undefined) img.dataset.rtfPic = String(r.pi);
   return img;
 }
 
