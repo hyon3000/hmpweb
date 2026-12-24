@@ -5,7 +5,7 @@
   3. a password-protected DOCX (agile) of 12 MB -> opens, temp file exists in OPFS.
   4. password-protected old Excel / Word / PowerPoint, HWP 5 and ODF files of PW_MB (default 30; made by visual-viewers/password/tests/make-big.mjs) -> unlocked through
      a disk temp file (these were held whole in memory and refused above 1 GiB); peak memory is printed. PW_MB=1100 makes every one of them bigger than the old limit.
-Run: taskset -c 0-15 nice -n 10 python3.12 test-huge-spill.py [index_dev.html] [GCODE_MB=100] [ZIP_MB=40] [PW_MB=30]. Temp files and profiles are deleted."""
+Run: taskset -c 0-15 nice -n 10 python3.12 test-huge-spill.py [index_dev.html] [GCODE_MB=100] [ZIP_MB=40] [PW_MB=30]. Temp files and profiles are deleted. MAKEBIG=path/to/make-big.mjs uses the generator of another checkout (to measure an older tree on the same files)."""
 import functools, gzip, http.server, os, pathlib, shutil, subprocess, sys, tempfile, threading, time
 from selenium import webdriver
 from selenium.webdriver.common.by import By
@@ -104,7 +104,7 @@ try:
     check('encrypted docx: temp file in OPFS', temp_files() >= 1)
     for kind, pw in PWDOCS:
         f = tmp / ('big-' + kind + '.' + EXT[kind])
-        subprocess.run([NODE, str(root / 'visual-viewers/password/tests/make-big.mjs'), kind, str(f), str(PMB)], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([NODE, os.environ.get('MAKEBIG', str(root / 'visual-viewers/password/tests/make-big.mjs')), kind, str(f), str(PMB)], check=True, stdout=subprocess.DEVNULL)
         mb = f.stat().st_size // 1048576
         fresh(); pk.start()
         d.find_element(By.ID, 'midi').send_keys(str(f))
