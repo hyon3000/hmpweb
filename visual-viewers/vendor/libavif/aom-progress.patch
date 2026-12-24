@@ -1,0 +1,20 @@
+--- a/av1/encoder/encodeframe.c	2026-12-25 07:25:47.095965438 +0900
++++ b/av1/encoder/encodeframe.c	2026-12-25 07:25:47.119966982 +0900
+@@ -1557,6 +1557,17 @@
+   for (int mi_row = tile_info->mi_row_start; mi_row < tile_info->mi_row_end;
+        mi_row += cm->seq_params->mib_size) {
+     av1_encode_sb_row(cpi, td, tile_row, tile_col, mi_row);
++#if defined(HMP_AOM_PROGRESS)
++    {
++      // HMP Web: progress after each row of superblocks (single-threaded builds)
++      extern void hmp_aom_progress(int tile_index, int tile_count, int rows_done, int rows);
++      hmp_aom_progress(tile_row * cm->tiles.cols + tile_col,
++                       cm->tiles.rows * cm->tiles.cols,
++                       AOMMIN(mi_row + cm->seq_params->mib_size,
++                              tile_info->mi_row_end) - tile_info->mi_row_start,
++                       tile_info->mi_row_end - tile_info->mi_row_start);
++    }
++#endif
+   }
+   this_tile->abs_sum_level = td->abs_sum_level;
+ }
