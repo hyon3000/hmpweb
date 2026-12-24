@@ -125,6 +125,27 @@ export function odfFrameXml({ href, base64, name, styleName, anchor = 'as-char',
 }
 // The automatic graphic style a frame needs. 'front' = in front of the text at its page position; 'inline' = a character.
 // crop: the image's own size in pt (iw, ih) + the shares cut away -> fo:clip="rect(top right bottom left)" in absolute lengths of the image's own size (ODF).
+// The pixel density written in the image file (PNG pHYs, JPEG JFIF): LibreOffice sizes an image's own area from it (measured: 72 dpi -> 1 px = 1 pt,
+// 300 dpi -> 1 px = 0.24 pt, none / unusable -> 96 dpi). Returns { x, y } in dpi.
+export function imageDpi(bytes) {
+  const d = { x: 96, y: 96 }, b = bytes, ok = v => Number.isFinite(v) && v >= 1 && v < 100000;
+  if (!b || b.length < 32) return d;
+  if (b[0] === 0x89 && b[1] === 0x50) {   // PNG: walk the chunks up to the first IDAT
+    const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+    for (let i = 8; i + 12 <= b.length;) {
+      const len = dv.getUint32(i), type = String.fromCharCode(b[i + 4], b[i + 5], b[i + 6], b[i + 7]);
+      if (type === 'pHYs' && len >= 9 && b[i + 16] === 1) { const x = dv.getUint32(i + 8) * 0.0254, y = dv.getUint32(i + 12) * 0.0254; return { x: ok(x) ? x : 96, y: ok(y) ? y : 96 }; }
+      if (type === 'IDAT') break;
+      i += 12 + len;
+    }
+  } else if (b[0] === 0xff && b[1] === 0xd8) {   // JPEG: JFIF APP0 comes first
+    if (b[2] === 0xff && b[3] === 0xe0 && b[6] === 0x4a && b[7] === 0x46 && b[8] === 0x49 && b[9] === 0x46) {
+      const u = b[13], x = (b[14] << 8) | b[15], y = (b[16] << 8) | b[17], k = u === 1 ? 1 : u === 2 ? 2.54 : 0;
+      if (k && ok(x * k) && ok(y * k)) return { x: x * k, y: y * k };
+    }
+  }
+  return d;
+}
 export const odfClip = (crop, iw, ih) => { const o = cropOf(crop); return o && iw > 0 && ih > 0 ? ` fo:clip="rect(${ptStr(o.t * ih)}, ${ptStr(o.r * iw)}, ${ptStr(o.b * ih)}, ${ptStr(o.l * iw)})"` : ''; };
 export function odfGraphicStyleXml(name, mode, clip = '') {
   const props = mode === 'front'
@@ -339,7 +360,7 @@ function odfPlan(xml, pics, media, o) {
   const pages = o.pages ? drawPages(xml) : null;
   pics.forEach((pic, k) => {
     const m = media[k], style = 'hmpGr' + ++sn, name = 'HmpImage' + ++fn, at = pic.at, target = o.targets?.[k];
-    const base = { ...m, name, styleName: style, w: pic.width, h: pic.height }, clip = odfClip(pic.crop, pic.image.pxWidth * 0.75, pic.image.pxHeight * 0.75);
+    const base = { ...m, name, styleName: style, w: pic.width, h: pic.height }, dpi = imageDpi(pic.image.bytes), clip = odfClip(pic.crop, pic.image.pxWidth * 72 / dpi.x, pic.image.pxHeight * 72 / dpi.y);
     o.added?.push({ key: pic.key, part: o.part || 'content.xml', mark: name });
     if (at.kind === 'page' || target?.slide != null) {   // a shape on a slide / drawing page
       const pg = pages?.[at.kind === 'page' ? at.page : target.slide];
