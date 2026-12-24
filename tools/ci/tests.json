@@ -703,6 +703,16 @@
    "kind": "selenium"
   },
   {
+   "file": "test-pic-edit-sheet-real.py",
+   "kind": "selenium",
+   "skip": "needs LibreOffice (soffice), poppler, Pillow and numpy; run locally"
+  },
+  {
+   "file": "test-pic-edit-sheet-big.py",
+   "kind": "selenium",
+   "skip": "builds a 500 MB workbook and an 800 MB ods (about a minute, 1 GB of temporary disk); run locally"
+  },
+  {
    "file": "test-pic-edit-sheet-lo.py",
    "kind": "selenium",
    "skip": "needs LibreOffice (soffice), poppler, Pillow and numpy to render the saved files; run locally"
