@@ -20,10 +20,11 @@ export const colNumber=s=>{let c=0;for(let i=0;i<s.length;i++)c=c*26+s.charCodeA
 export class ZipPkg{
  constructor(dir){this.dir=dir;this.repl=new Map()}
  static async open(file){return new ZipPkg(await readDirectory(file))}
- has(n){return this.repl.has(n)||this.dir.byName.has(n)}
+ has(n){return this.repl.has(n)?this.repl.get(n)!==null:this.dir.byName.has(n)}
  async read(n){if(this.repl.has(n))return this.repl.get(n);try{return await readEntry(this.dir,n,MAXPART)}catch(e){if(e?.message==='too large')throw new SaveLimit('This sheet is too large to save with changes here. Please use a smaller sheet.');throw e}}
  write(n,b){this.repl.set(n,typeof b==='string'?te.encode(b):b)}
- names(){return [...new Set([...this.dir.byName.keys(),...this.repl.keys()])]}
+ remove(n){this.repl.set(n,null)} // a part nothing uses any more: writePatched leaves it out of the saved file
+ names(){return [...new Set([...this.dir.byName.keys(),...this.repl.keys()])].filter(n=>this.has(n))}
  flush(write,signal){return writePatched(this.dir,this.repl,write,signal)}
 }
 export class MemPkg{
@@ -31,6 +32,7 @@ export class MemPkg{
  has(n){return this.map.has(n)}
  async read(n){return this.map.get(n)||null}
  write(n,b){this.map.set(n,typeof b==='string'?te.encode(b):b)}
+ remove(n){this.map.delete(n)}
  names(){return [...this.map.keys()]}
  // every part deflated; the zip is built as a Blob and handed over in slices
  async flush(write,signal){

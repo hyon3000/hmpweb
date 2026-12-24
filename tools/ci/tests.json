@@ -727,6 +727,10 @@
    "kind": "selenium"
   },
   {
+   "file": "test-pic-edit-sheet-ui.py",
+   "kind": "selenium"
+  },
+  {
    "file": "test-pic-edit-sheet-real.py",
    "kind": "selenium",
    "skip": "needs LibreOffice (soffice), poppler, Pillow and numpy; run locally"

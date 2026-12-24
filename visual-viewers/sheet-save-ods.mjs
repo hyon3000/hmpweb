@@ -2,7 +2,6 @@
 // A picture is a draw:frame INSIDE the table:table-cell it is anchored to; svg:x / svg:y are offsets from that cell's top-left corner.
 import {ZipPkg,txt,esc,xmlText,SaveLimit,mimeOfName} from './sheet-save-xlsx.mjs?v=6c134737';
 import {odfFrameXml} from './doc-picture-xml.mjs?v=dec7fd42';
-import {TINY_PNG,TINY_JPG} from './sheet-pic-xlsx.mjs?v=0';
 import {editTable,stackTable,shapeList,parseOdsId,graphicStyles,cropOfFrame,naturalPt,getAttr,cropToClip,clippedStyle} from './sheet-pic-ods.mjs?v=0';
 
 const T_NS='urn:oasis:names:tc:opendocument:xmlns';
@@ -161,12 +160,11 @@ export async function patchOds(pkg,{edits,pictures,flat,picEdits}){
   if(close>=0)xml=xml.slice(0,close)+add+xml.slice(close);
   else{const m=/<office:automatic-styles\s*\/>/.exec(head);if(m)xml=xml.slice(0,m.index)+`<office:automatic-styles>${add}</office:automatic-styles>`+xml.slice(m.index+m[0].length);else xml=xml.slice(0,body>=0?body:xml.indexOf('>',xml.indexOf('<office:document'))+1)+`<office:automatic-styles>${add}</office:automatic-styles>`+xml.slice(body>=0?body:xml.indexOf('>',xml.indexOf('<office:document'))+1)}
  }
- // pictures deleted from the file: the picture part goes when no other frame uses it (bytes of a package part are replaced by a 1 x 1 picture)
+ // pictures deleted from the file: the picture part goes when no other frame uses it (left out of the saved file, and out of the manifest)
  if(!flat&&goneHrefs.length){
   for(const h of new Set(goneHrefs)){
    if(xml.includes(`"${h}"`)||!pkg.has(h))continue;
-   const ext=h.split('.').pop().toLowerCase();
-   if(ext==='png')pkg.write(h,TINY_PNG);else if(ext==='jpg'||ext==='jpeg')pkg.write(h,TINY_JPG);
+   pkg.remove(h);if(manifest)manifest=manifest.replace(new RegExp(`<manifest:file-entry\\b[^>]*manifest:full-path="${h.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')}"[^>]*/>`),'');
   }
  }
  xml=ensureNs(xml);

@@ -105,8 +105,6 @@ export function editAnchor(xml,e){
 
 // Remove the relationship of a deleted picture and the media part when nothing else uses it.
 // pkg has no "remove a part": the bytes of an orphan PNG / JPEG are replaced by a 1 x 1 picture so a deleted picture does not stay in the file.
-export const TINY_PNG=Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='),c=>c.charCodeAt(0));
-export const TINY_JPG=Uint8Array.from(atob('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA='),c=>c.charCodeAt(0));
 export async function dropRelAndMedia(pkg,drawingPart,rids,remainingXml){
  const relsName=relPart(drawingPart);let rels=txt(await pkg.read(relsName));if(!rels)return;
  const used=remainingXml.join('');
@@ -128,8 +126,7 @@ export async function dropRelAndMedia(pkg,drawingPart,rids,remainingXml){
    if(shared)break;
   }
   if(shared)continue;
-  const ext=media.split('.').pop().toLowerCase();
-  if(ext==='png')pkg.write(media,TINY_PNG);else if(ext==='jpg'||ext==='jpeg')pkg.write(media,TINY_JPG);
+  pkg.remove(media);
  }
  pkg.write(relsName,rels);
 }
