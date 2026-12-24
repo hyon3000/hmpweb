@@ -268,6 +268,8 @@ try:
     start(F('orca.gcode'), w=360, h=700); wait(READY); js("%s.parentElement.style.width='360px'" % UI); time.sleep(.6)
     check(js("""const r=s=>document.querySelector(s).getBoundingClientRect();const a=r('.gu-left'),b=r('[data-gu=layers]'),c=r('[data-gu=movebar]');const hit=(p,q)=>p.left<q.right-1&&p.right>q.left+1&&p.top<q.bottom-1&&p.bottom>q.top+1;return !hit(a,b)&&!hit(a,c)&&!hit(b,c)&&c.right<=window.innerWidth+1"""), '360 px wide: panels do not overlap and stay on screen'); shot('narrow')
     r_ = js(FULLY); check(not r_, '360 px: View buttons and the Source link are fully visible and not covered: %s' % r_)
+    nw = js("return Math.min(...[...document.querySelectorAll('[data-feature] .gu-name')].map(e=>e.getBoundingClientRect().width))")
+    check(nw >= 60, '360 px: line type names keep room to be read (narrowest %.0f px)' % nw); shot('narrow')
     sc = js("const e=document.querySelector('.gu-scroll');return {s:e.scrollHeight>e.clientHeight,t:e.tabIndex}")
     if sc['s']:
         d.find_element(By.CSS_SELECTOR, '.gu-scroll').send_keys(Keys.PAGE_DOWN); time.sleep(.3)

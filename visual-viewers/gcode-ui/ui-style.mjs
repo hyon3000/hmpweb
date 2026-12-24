@@ -45,5 +45,5 @@ export const CSS = `
 .gu-move .gu-line{min-width:110px;color:#e5ebf3;font-variant-numeric:tabular-nums;font-size:11px}
 .gu-toast{position:absolute;left:50%;bottom:64px;transform:translateX(-50%);background:#18212df2;padding:3px 10px;border-radius:4px;pointer-events:none;max-width:90%;text-align:center}
 .gu-toast:empty{display:none}
-@media (max-width:480px){.gu-host{--gu-bot:100px}.gu-left{width:min(210px,calc(100% - 96px))}.gu-lab{font-size:10px}.gu-move{right:90px}.gu-move .gu-line{min-width:0;flex:1 0 100%}}
+@media (max-width:480px){.gu-row>.gu-num~.gu-num{display:none}.gu-viewrow .gu-views button{padding:1px 4px}.gu-host{--gu-bot:100px}.gu-left{width:min(210px,calc(100% - 96px))}.gu-lab{font-size:10px}.gu-move{right:90px}.gu-move .gu-line{min-width:0;flex:1 0 100%}}
 `;
