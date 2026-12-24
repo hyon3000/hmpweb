@@ -7,7 +7,8 @@ averaged over each screen pixel (1 = perfect, a blurry thumbnail scores about 0)
   jpg-16k    JPEG 16000 x 12000 (bounded JPEG decoder)          | huge cases: zoom 3% while the first frame is still
   png-16k    PNG 16000 x 12000 (bounded PNG reader, disk store) | being drawn, then on the full frame zoom 3% twice,
   tif-tiled  tiled TIFF 2048 x 1536 (power-of-two tile levels)  | zoom in 4x, go to 100%, zoom out to half the fit, drag
-  webp-8k    still WebP 8000 x 6000 (bounded WebP decoder; only with --only webp-8k, it is slow)
+  webp-8k    still lossless WebP 8000 x 6000 (bounded WebP decoder; only with --only webp-8k; a lossy one this size
+             with this much fine detail cannot be encoded: libwebp's first partition overflows)
   exact      normal pictures (PNG x3, BMP, stripped TIFF, PSD; tiled TIFF with --compare-root only): at fit and at 100%
              the screen equals the view strips the viewer has always drawn, 0 different pixels. --compare-root OLD also
              compares the same views pixel by pixel with another copy of the app (for example the previous version).
@@ -470,7 +471,7 @@ try:
     if want('jpg-16k'): p = tmp / 'pattern-16k.jpg'; write_pil(p, HW, HH, 'JPEG', quality=88, subsampling=2); huge.append(('jpg-16k', p, HW, HH))
     if want('png-16k'): p = tmp / 'pattern-16k.png'; write_png(p, HW, HH); huge.append(('png-16k', p, HW, HH))
     if want('tif-tiled'): p = tmp / 'pattern-tiled.tif'; write_tiled_tiff(p, 2048, 1536); huge.append(('tif-tiled', p, 2048, 1536))
-    if 'webp-8k' in only: p = tmp / 'pattern-8k.webp'; write_pil(p, 8000, 6000, 'WEBP', quality=90, method=0); huge.append(('webp-8k', p, 8000, 6000))
+    if 'webp-8k' in only: p = tmp / 'pattern-8k.webp'; write_pil(p, 8000, 6000, 'WEBP', lossless=True, quality=0, method=0); huge.append(('webp-8k', p, 8000, 6000))
     exact = []
     if want('exact'):
         for name, ext, W, H in (('png-1600', 'png', 1600, 1000), ('png-640', 'png', 640, 400), ('png-1280', 'png', 1280, 400), ('bmp-1200', 'bmp', 1200, 900),
