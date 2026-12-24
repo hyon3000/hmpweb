@@ -63,7 +63,7 @@ export class ScoreEditor {
     if (!tx.ops.length && !tx.meta && !tx.bfx) return;
     this.undoS.push(tx); this.bytes += this._size(tx); this.redoS.length = 0;
     while (this.undoS.length > HIST_MAX || (this.bytes > HIST_BYTES && this.undoS.length > 1)) this.bytes -= this._size(this.undoS.shift());
-    this.dirty = true; this.sel.clear(); this.store.rev++;
+    this.dirty = true; this.sel.clear(); this.barSel = null; this.store.rev++;
   }
   // Run `fn` as one undoable step. `touch` = measure indexes that fn will change (snapshotted first); fn may call this.touch/splice itself.
   edit(touch, fn, o = {}) {
@@ -101,7 +101,7 @@ export class ScoreEditor {
     const inv = this._undoOps(e); this._keep = e.meta ? new Set(e.ops.map(o => o.at)) : null; inv.meta = e.meta ? JSON.stringify({ hdr: this.store.hdr, staves: this.store.staves, sx: this.store.sx }) : null; inv.bfx = e.bfx ? JSON.stringify([...this.store.bfx]) : null;
     if (e.meta) this._restoreMeta(e.meta); if (e.bfx) this._restoreBfx(e.bfx);
     if (from === this.undoS) this.bytes -= this._size(e); to.push(inv); if (to === this.undoS) this.bytes += this._size(inv);   // only undo entries are counted in this.bytes (redo entries never were)
-    this.cur = { ...e.cur }; this.sel.clear(); this.dirty = true; this.store.rev++; this._fire(); return true;
+    this.cur = { ...e.cur }; this.sel.clear(); this.barSel = null; this.dirty = true; this.store.rev++; this._fire(); return true;
   }
   undo() { return this._revert(this.undoS, this.redoS); }
   redo() { return this._revert(this.redoS, this.undoS); }
@@ -112,10 +112,10 @@ export class ScoreEditor {
     else { if (c.i > 0) c.i--; else if (c.m > 0) { c.m--; c.i = this.voice().length; } }
     this._fire();
   }
-  setCursor(m, s, v, i) { this.cur = { m: Math.max(0, Math.min(this.count - 1, m)), s: Math.max(0, Math.min(this.staves.length - 1, s)), v: Math.max(0, Math.min(7, v | 0)), i: i | 0 }; if (this.store.has(this.cur.m)) { const vv = this.voice(); this.cur.i = Math.min(this.cur.i, vv.length); } this._fire(); }
+  setCursor(m, s, v, i) { this.barSel = null; this.cur = { m: Math.max(0, Math.min(this.count - 1, m)), s: Math.max(0, Math.min(this.staves.length - 1, s)), v: Math.max(0, Math.min(7, v | 0)), i: i | 0 }; if (this.store.has(this.cur.m)) { const vv = this.voice(); this.cur.i = Math.min(this.cur.i, vv.length); } this._fire(); }
   // ---------------- selection
   keyOf(m, s, v, i) { return m + ':' + s + ':' + v + ':' + i; }
-  select(keys, add) { if (!add) this.sel.clear(); for (const k of keys) { if (add && this.sel.has(k)) this.sel.delete(k); else this.sel.add(k); } this._fire(); }
+  select(keys, add) { this.barSel = null; if (!add) this.sel.clear(); for (const k of keys) { if (add && this.sel.has(k)) this.sel.delete(k); else this.sel.add(k); } this._fire(); }
   selected() { return [...this.sel].map(k => k.split(':').map(Number)).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2] || a[3] - b[3]); }
   selectAllInStaff() { const keys = []; const { s, v } = this.cur; const lo = Math.max(0, this.cur.m - 64), hi = Math.min(this.count, this.cur.m + 64); for (let mi = lo; mi < hi; mi++) { if (!this.store.has(mi)) continue; (this.M(mi).v[s]?.[v] || []).forEach((e, i) => keys.push(this.keyOf(mi, s, v, i))); } this.select(keys); }
   // selection from a list of hit records {m,s,v,i} (rubber band)

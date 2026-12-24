@@ -146,4 +146,40 @@ const act = (ed, m) => JSON.stringify(ed.M(m).act);
   ok(hinted.includes('#e07800') && hinted.includes('>5/4<') && hinted.includes('>1/2<'), 'the editor hint shows 5/4 and 1/2 in orange (only bars that do not match 4/4)');
   const skip1 = renderSvg(sc(), { title: false, hint: { skip: 1 } }).svg; ok(!skip1.includes('>1/2<') && skip1.includes('>5/4<'), 'the short bar being typed in is not flagged');
 }
+// ---- a selected bar line is deleted with Delete (selectBarLine / deleteBarLine / deleteSelection)
+{
+  const three = () => { const ed = mk(); type(ed, 'cdef'); ed.endBar(); type(ed, 'gabc'); ed.endBar(); type(ed, 'defg'); ed.setCursor(0, 0, 0, 0); return ed; };
+  const ed = three(); const before = snap(ed);
+  ok(ed.count === 3 && ed.selectBarLine(0) && ed.barSel === 0 && ed.sel.size === 0, 'selecting a bar line selects no notes');
+  ok(snap(ed) === before, 'selecting changes nothing in the score');
+  ed.setCursor(0, 0, 0, 1); ok(ed.barSel === null, 'moving the cursor lets go of the bar line');
+  ed.selectBarLine(0); ed.select([ed.keyOf(0, 0, 0, 0)]); ok(ed.barSel === null && ed.sel.size === 1, 'selecting a note replaces the bar line selection');
+  ed.selectBarLine(0); const r = ed.deleteSelection(); ok(r.ok && ed.count === 2 && v(ed, 0).length === 8 && ed.barSel === null, 'Delete joins the two bars (' + ed.count + ')');
+  ok(v(ed, 0).map(e => e.p).join('') === 'C4D4E4F4G4A4B4C5' && v(ed, 0).length === 8, 'all notes of both bars are in the joined bar: ' + v(ed, 0).map(e => e.p).join(' '));
+  ed.undo(); ok(snap(ed) === before && ed.count === 3, 'undo restores the score exactly');
+  ed.redo(); ok(ed.count === 2 && v(ed, 0).length === 8, 'redo joins again'); ed.undo();
+  // Backspace has the same effect as Delete (one code path: mergeBarBack)
+  const ed2 = three(); ed2.selectBarLine(1); ed2.deleteSelection(); ok(ed2.count === 2 && v(ed2, 1).length === 8, 'the line between bars 2 and 3 can go too');
+  // first and final bar line
+  const ed3 = three(); let msg = ''; ed3.onNotice = m => { msg = m; };
+  ed3.selectBarLine(2); const f = ed3.deleteSelection(); ok(!f.ok && ed3.count === 3 && /final/.test(msg), 'the final bar line cannot be deleted: ' + msg);
+  ed3.selectBarLine(-1); const f1 = ed3.deleteSelection(); ok(!f1.ok && ed3.count === 3 && /starts the score/.test(msg), 'the first bar line cannot be deleted: ' + msg);
+  ok(ed3.selectBarLine(5) === false, 'a bar line that does not exist cannot be selected');
+  // own key / time / tempo of the next bar: refused, nothing changes
+  for (const [name, set, word] of [['key', M0 => { M0.ks = 2; }, /key/], ['time signature', M0 => { M0.ts = [3, 4]; }, /time signature/], ['tempo', M0 => { M0.tmp = 90; }, /tempo/]]) {
+    const e = three(); e.edit([1], () => set(e.M(1))); const b0 = snap(e); let m2 = ''; e.onNotice = m => { m2 = m; };
+    e.selectBarLine(0); const x = e.deleteSelection(); ok(!x.ok && e.count === 3 && snap(e) === b0 && word.test(m2), 'a bar with its own ' + name + ' keeps its bar line: ' + m2);
+  }
+  // repeat, double and final bar styles: refused, never lost
+  for (const [name, set] of [['repeat end', M0 => { M0.rep = 2; }], ['double', M0 => { M0.bar = 'double'; }], ['final', M0 => { M0.bar = 'final'; }], ['volta', M0 => { M0.end = [1]; }]]) {
+    const e = three(); e.edit([0], () => set(e.M(0))); const b0 = snap(e); let m2 = '';
+    e.onNotice = m => { m2 = m; }; e.selectBarLine(0); const x = e.deleteSelection(); ok(!x.ok && e.count === 3 && snap(e) === b0 && m2.length > 10, 'a ' + name + ' bar line is kept: ' + m2);
+  }
+  { const e = three(); e.edit([1], () => { e.M(1).rs = 1; }); e.selectBarLine(0); ok(!e.deleteSelection().ok && e.count === 3, 'a repeat start on the next bar is kept'); }
+  { const e = three(); e.edit([1], () => { e.M(1).bar = 'double'; }); e.selectBarLine(0); ok(e.deleteSelection().ok && e.M(0).bar === 'double', 'the style of the right-hand line moves to the joined bar'); }
+  // automatic mode: says how
+  { const e = three(); e.input.bars = 'auto'; let m2 = ''; e.onNotice = m => { m2 = m; }; e.selectBarLine(0); const x = e.deleteSelection(); ok(!x.ok && e.count === 3 && /Typed/.test(m2), 'automatic mode explains how to remove a bar line: ' + m2); }
+  // Backspace at a bar start still works as before
+  { const e = three(); e.setCursor(1, 0, 0, 0); ok(e.deleteSelection().ok && e.count === 2, 'Backspace at a bar start still joins'); }
+}
 console.log('bars tests: ' + pass + ' passed, ' + fail + ' failed'); process.exit(fail ? 1 : 0);

@@ -105,8 +105,31 @@ export function installBars(ScoreEditor) {
     });
     return { ok: true };
   };
+  // ---------------- a selected bar line (click it, then Delete). barSel = the bar whose right-hand line it is; -1 = the line that opens the score.
+  // Clicking only selects (nothing changes); the join itself is mergeBarBack, so the safety refusals are the same as for Backspace.
+  P.selectBarLine = function (m) { if (!(m >= -1 && m < this.count)) return false; this.sel.clear(); this.barSel = m; this._fire(); return true; };
+  // { ok:true } when the bar line after bar m can go, otherwise { ok:false, why } in plain words
+  P.canDeleteBarLine = function (m) {
+    if (m < 0) return { ok: false, why: 'This bar line starts the score, so it stays.' };
+    if (m >= this.count - 1) return { ok: false, why: 'This is the final bar line, so it stays. You can delete the bar itself instead.' };
+    if (this.hdr.bars === 'manual' || !this._typed()) return { ok: false, why: 'Bar lines follow the time signature right now. To remove one, switch the Bar lines setting to Typed first, then select it again and press Delete.' };
+    if (!this.store.has(m) || !this.store.has(m + 1)) return { ok: false, why: 'That part of the score is still loading. Please try again in a moment.' };
+    const A = this.M(m);   // the line to remove belongs to bar m: a repeat or a special style on it would be lost silently by the join
+    if (A.rep) return { ok: false, why: 'This bar line ends a repeat, so it stays. Take the repeat away first (right-click the bar line, then Properties), then try again.' };
+    if (A.bar) return { ok: false, why: 'This is a ' + A.bar + ' bar line, so it stays. Change it to a plain bar line first (right-click it, then Properties), then try again.' };
+    if (A.end || A.endt) return { ok: false, why: 'This bar line closes an ending (volta), so it stays. Remove the ending first, then try again.' };
+    return this.canMergeBar(m + 1);
+  };
+  P.deleteBarLine = function (m = this.barSel) {
+    if (m === null || m === undefined) return { ok: false, why: 'Select a bar line first.' };
+    const chk = this.canDeleteBarLine(m); if (!chk.ok) { this.notice(chk.why); return chk; }
+    const c = this.cur; this.cur = { m: m + 1, s: c.s, v: c.v, i: 0 };   // mergeBarBack keeps the cursor on the same staff and voice
+    const r = this.mergeBarBack(m + 1); if (!r.ok) { this.cur = c; this.notice(r.why); return r; }
+    this.barSel = null; this.notice('Bar line deleted: bars ' + (m + 1) + ' and ' + (m + 2) + ' are now one bar. Ctrl+Z brings it back.'); this._fire(); return r;
+  };
   const ds = P.deleteSelection;
   P.deleteSelection = function () {
+    if (this.barSel !== null && this.barSel !== undefined && !this.sel.size) return this.deleteBarLine(this.barSel);
     if (this._typed() && (!this._refs().length || this.isSoft()) && this.cur.i === 0 && this.cur.m > 0) { const r = this.mergeBarBack(this.cur.m); if (!r.ok) this.notice(r.why); return r; }
     return ds.call(this);
   };

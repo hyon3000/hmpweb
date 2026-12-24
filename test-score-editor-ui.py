@@ -288,6 +288,73 @@ try:
             d.execute_script("document.querySelector('#dlg-score-editor canvas').focus()"); chord(Keys.CONTROL, 'z'); check('...one undo step', vox(0) == ['C4/4', 'D4/4', 'E4/4', 'F4/4', 'G4/4'], vox(0))
         keys(Keys.ESCAPE)
         d.execute_script("api._test.doc().setCursor(0,0,0,5)"); time.sleep(0.5); shot('typed-3-hint.png')
+        # ---------------- a bar line can be clicked, highlighted and deleted
+        keys(Keys.ESCAPE); win0 = d.get_window_size(); d.set_window_size(1280, 800); time.sleep(0.6)
+        def hits_(): return d.execute_script("const h=api._test.hits();return {ms:h.measures.map(m=>({m:m.m,x0:m.x0,x1:m.x1,staffs:m.staffs,sys:m.sys})),ev:h.events.map(e=>({m:e.m,s:e.s,i:e.i,x:e.x,w:e.w,y0:e.y0,y1:e.y1}))}")
+        def canvas_click(x, y, right=False):
+            c = d.find_element(By.CSS_SELECTOR, '#dlg-score-editor canvas'); r = c.size
+            a = ActionChains(d).move_to_element_with_offset(c, int(x - r['width'] / 2), int(y - r['height'] / 2))
+            (a.context_click() if right else a.click()).perform(); time.sleep(0.5)
+        def barx(m, dx=0):
+            h = hits_(); hm = [q for q in h['ms'] if q['m'] == m][0]; return hm['x1'] + dx, hm['staffs'][0] + 16
+        def barsel(): return d.execute_script("return api._test.doc().barSel")
+        def hl(): return d.execute_script("return document.querySelectorAll('.se-barsel').length")
+        def three_bars():
+            new_score(); d.execute_script("api._test.doc().addStaff('f')"); time.sleep(0.4); d.execute_script("document.querySelector('#dlg-score-editor canvas').focus()")
+            keys('c', 'd', 'e', 'f', '|', 'g', 'a', 'b', 'c', '|', 'd', 'e', 'f', 'g'); time.sleep(0.6)
+        three_bars(); check('bar test setup: 3 bars, 2 staves', count() == 3 and d.execute_script("return api._test.doc().staves.length") == 2, (count(),))
+        canvas_click(*barx(0)); check('a click on a bar line selects it (no notes)', barsel() == 0 and sel() == 0, (barsel(), sel()))
+        check('the highlight covers every staff of the system', hl() == 2 and d.execute_script("const r=[...document.querySelectorAll('.se-barsel')].map(e=>e.getBoundingClientRect());return r[0].height>20 && r[1].top>r[0].bottom"), hl())
+        check('status line tells how to delete it', 'Bar line selected' in status() and 'Delete' in status(), status())
+        shot('barline-selected-1280.png')
+        canvas_click(*barx(0, -5)); check('a few pixels to the left still hits the bar line', barsel() == 0)
+        canvas_click(*barx(0, 3)); check('a few pixels to the right still hits the bar line', barsel() == 0)
+        keys(Keys.ESCAPE); check('Esc lets go of the bar line (and keeps the editor open)', barsel() is None and hl() == 0 and d.execute_script("return document.getElementById('dlg-score-editor').open"), barsel())
+        x, y = barx(0, 0); c = d.find_element(By.CSS_SELECTOR, '#dlg-score-editor canvas'); r = c.size
+        ActionChains(d).move_to_element_with_offset(c, int(x - r['width'] / 2), int(y - r['height'] / 2)).perform(); time.sleep(0.3)
+        check('the pointer shows a bar line is clickable', d.execute_script("const c=document.querySelector('#dlg-score-editor canvas');return c.style.cursor==='pointer' && /Bar line/.test(c.title)"))
+        ActionChains(d).move_to_element_with_offset(c, int(x - r['width'] / 2 - 60), int(y - r['height'] / 2)).perform(); time.sleep(0.3)
+        check('...and goes back to normal away from it', d.execute_script("const c=document.querySelector('#dlg-score-editor canvas');return c.style.cursor==='' && c.title===''"))
+        # a note right next to the bar line is still a note; a click inside a bar still places the cursor
+        h = hits_(); last = [e for e in h['ev'] if e['m'] == 0 and e['s'] == 0][-1]
+        canvas_click(last['x'] + 2, (last['y0'] + last['y1']) / 2); check('clicking the note next to a bar line selects the note', sel() == 1 and barsel() is None, (sel(), barsel()))
+        hm1 = [q for q in h['ms'] if q['m'] == 1][0]; canvas_click((hm1['x0'] + hm1['x1']) / 2, hm1['staffs'][0] + 32); check('a click clearly inside a bar still moves the cursor there', cur()[0] == 1 and barsel() is None and sel() == 0, cur())
+        # Delete, undo, redo
+        before = d.execute_script("return JSON.stringify(api._test.doc().measures)")
+        canvas_click(*barx(0)); keys(Keys.DELETE); check('Delete joins the two bars', count() == 2 and len(vox(0)) == 8 and barsel() is None, (count(), vox(0)))
+        check('status line says what happened', 'Bar line deleted' in status(), status())
+        chord(Keys.CONTROL, 'z'); check('undo brings the bar line back exactly', count() == 3 and d.execute_script("return JSON.stringify(api._test.doc().measures)") == before)
+        chord(Keys.CONTROL, 'y'); check('redo removes it again', count() == 2 and len(vox(0)) == 8); chord(Keys.CONTROL, 'z')
+        canvas_click(*barx(1)); keys(Keys.BACKSPACE); check('Backspace removes it too (the line between bars 2 and 3)', count() == 2 and len(vox(1)) == 8, (count(), vox(1))); chord(Keys.CONTROL, 'z')
+        # first and final bar line
+        canvas_click(*barx(2)); keys(Keys.DELETE); check('the final bar line stays, and the status says so', count() == 3 and 'final bar line' in status(), (count(), status()))
+        h = hits_(); hm0 = [q for q in h['ms'] if q['m'] == 0][0]; canvas_click(hm0['x0'], hm0['staffs'][0] + 16); keys(Keys.DELETE)
+        check('the first bar line stays, and the status says so', count() == 3 and 'starts the score' in status(), (count(), status(), barsel()))
+        # a bar with its own key / time signature / tempo
+        for what, js in [('key', "m.ks=2"), ('time signature', "m.ts=[3,4]"), ('tempo', "m.tmp=90")]:
+            d.execute_script("const e=api._test.doc();e.edit([1],()=>{const m=e.M(1);" + js + ";})"); time.sleep(0.6)
+            canvas_click(*barx(0)); keys(Keys.DELETE); check('own %s: the bar line stays and the status says why' % what, count() == 3 and what.split()[0] in status().lower(), (count(), status()))
+            keys(Keys.ESCAPE); chord(Keys.CONTROL, 'z'); time.sleep(0.4)
+        # a repeat sign is never lost
+        d.execute_script("const e=api._test.doc();e.edit([0],()=>{e.M(0).rep=2;})"); time.sleep(0.6)
+        canvas_click(*barx(0)); keys(Keys.DELETE); check('a repeat bar line is kept, and the status says so', count() == 3 and d.execute_script("return api._test.doc().M(0).rep") == 2 and 'repeat' in status(), (count(), status()))
+        keys(Keys.ESCAPE); chord(Keys.CONTROL, 'z'); time.sleep(0.4)
+        # right-click menu
+        canvas_click(*barx(0), right=True)
+        items = d.execute_script("return [...document.querySelectorAll('#dlg-score-editor [role=menuitem]')].map(b=>b.textContent.trim())")
+        check('right-click on a bar line offers Delete bar line', 'Delete bar line' in items and barsel() == 0, (items, barsel()))
+        d.execute_script("[...document.querySelectorAll('#dlg-score-editor [role=menuitem]')].find(b=>b.textContent.trim()==='Delete bar line').click()"); time.sleep(0.6)
+        check('...and it joins the bars', count() == 2 and len(vox(0)) == 8, count()); d.execute_script("document.querySelector('#dlg-score-editor canvas').focus()"); chord(Keys.CONTROL, 'z'); time.sleep(0.4)
+        # Automatic mode explains how
+        sel_el = d.find_element(By.ID, 'se-barmode'); d.execute_script("arguments[0].value='auto';arguments[0].dispatchEvent(new Event('change'))", sel_el); time.sleep(0.4)
+        d.execute_script("document.querySelector('#dlg-score-editor canvas').focus()"); canvas_click(*barx(0)); keys(Keys.DELETE)
+        check('Automatic mode: nothing is deleted, the status explains Typed bar lines', count() == 3 and 'Typed' in status(), (count(), status()))
+        d.execute_script("arguments[0].value='typed';arguments[0].dispatchEvent(new Event('change'))", sel_el); time.sleep(0.3); d.execute_script("localStorage.removeItem('hmp.score.barmode')")
+        # a bar line is selected again for the screenshots
+        d.execute_script("document.querySelector('#dlg-score-editor canvas').focus()"); canvas_click(*barx(0)); shot('barline-selected-1280-b.png')
+        d.set_window_size(400, 800); time.sleep(1.2); d.execute_script("document.querySelector('#dlg-score-editor canvas').focus()")
+        d.execute_script("const e=api._test.doc();e.selectBarLine(0)"); time.sleep(0.8); check('phone width: the selected bar line is highlighted on every staff', barsel() == 0 and hl() == 2, (barsel(), hl())); shot('barline-selected-400.png')
+        d.set_window_size(win0['width'], win0['height']); time.sleep(0.8); keys(Keys.ESCAPE)
         # ---------------- six tabs, every button once, one button size, old tab ids still open the right place
         d.execute_script("api._test.showTab('')"); time.sleep(0.2)
         tabs = d.execute_script("return [...document.querySelectorAll('#se-popup [data-tab]')].map(b=>[b.dataset.tab,b.getAttribute('role'),b.getAttribute('aria-controls')])")
