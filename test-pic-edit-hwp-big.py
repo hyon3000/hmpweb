@@ -88,7 +88,7 @@ def run(name, path):
             if e and pick(g2['l'] + (e['x'] + e['w'] / 2) * k2, g2['t'] + (e['y'] + e['h'] / 2) * k2, f"page {g2['pg']}"): move_selected(f"page {g2['pg']}")
     if ok:
         t3 = time.time(); res = d.execute_async_script("""const cb=arguments[arguments.length-1];const de=hmpVisualSessionNow().docEdit;let n=0;
-          de.exportTo({format:'same',onChunk:async c=>{n+=(typeof c==='string'?c.length:(c.size??c.byteLength))},signal:undefined,onProgress(){}}).then(()=>cb({ok:true,n}),e=>cb({ok:false,msg:String(e&&e.message||e)}))""")
+          de.exportTo({format:'same',onChunk:async c=>{n+=(typeof c==='string'?c.length:(c.size??c.byteLength))},signal:undefined,onProgress(){}}).then(()=>cb({ok:true,n}),e=>cb({ok:false,msg:String(e&&e.stack||e).slice(0,1500)}))""")
         print(name, 'Save As ->', res); step(f'{name}: Save As', t3)
     print(name, 'status text:', js("return (document.querySelector('.hmp-editbar')||{}).textContent||''")[:200])
 try:

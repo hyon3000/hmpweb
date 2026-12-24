@@ -6,7 +6,9 @@ so every frame is scored against the ideal picture: "match" = correlation of the
 averaged over each screen pixel (1 = perfect, a blurry thumbnail scores about 0).
   jpg-16k    JPEG 16000 x 12000 (bounded JPEG decoder)          | huge cases: zoom 3% while the first frame is still
   png-16k    PNG 16000 x 12000 (bounded PNG reader, disk store) | being drawn, then on the full frame zoom 3% twice,
-  tif-tiled  tiled TIFF 2048 x 1536 (power-of-two tile levels)  | zoom in 4x, go to 100%, zoom out to half the fit, drag
+  tif-tiled  tiled TIFF 2048 x 1536 (power-of-two tile levels)  | zoom in 1.25x and hold still, zoom in 4x, go to 100%,
+                                                                 | zoom out to half the fit, drag
+  bmp-24m    BMP 6000 x 4000, 24-bit bottom-up (read by range; first size only)
   webp-8k    still lossless WebP 8000 x 6000 (bounded WebP decoder; only with --only webp-8k; a lossy one this size
              with this much fine detail cannot be encoded: libwebp's first partition overflows)
   exact      normal pictures (PNG x3, BMP, stripped TIFF, PSD; tiled TIFF with --compare-root only): at fit and at 100%
@@ -14,20 +16,24 @@ averaged over each screen pixel (1 = perfect, a blurry thumbnail scores about 0)
              compares the same views pixel by pixel with another copy of the app (for example the previous version).
 Checks (besides no page or console errors): every frame after a small zoom keeps the detail shown before over the parts that were sharp (at least half of what
 the frame had over a thumbnail of itself), nothing there is blank and no new decoding starts (tile level kept); big zooms
-get sharper tiles; zooming out and dragging never show blank picture area; RSS of the browser process tree (peak - idle,
+get sharper tiles; a 1.25x zoom-in keeps its tiles while it moves and, once the view is still, sharpens to the match a
+finished view has, no frame worse than the one before; huge PNG/BMP at fit show the fine checkerboard as an even
+mid-tone (screen pixels average the source pixels, no moire: residual against the ideal picture "rms" <= 8 levels);
+zooming out and dragging never show blank picture area; RSS of the browser process tree (peak - idle,
 measured in a fresh browser without the per-frame scoring) stays within a budget. HMP_BZ_DEBUG=1 prints the frames of the
 zoom while drawing.
 Run: taskset -c 0-15 nice -n 10 python3.12 test-bigimg-zoom.py [--root DIR] [--compare-root DIR] [--only NAME[,NAME]]
      [--sizes 1280x800,390x844] [--huge 16000x12000] [--shots DIR] [--json FILE]
 Sizes are the viewport the app gets: it runs in a frame of exactly that size (a headless window cannot be 390 px wide).
 Fixtures and browser profiles live in a temp folder (HMP_TMP picks it) and are deleted at the end."""
-import base64, functools, http.server, json, math, os, pathlib, shutil, struct, sys, tempfile, threading, time, urllib.parse, zlib
+import base64, functools, http.server, json, math, os, pathlib, shutil, signal, struct, sys, tempfile, threading, time, urllib.parse, zlib
 from selenium import webdriver
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
 
+signal.signal(signal.SIGTERM, lambda *a: sys.exit(143))   # a `timeout` or kill ends the run through the finally block: the browser quits, temp files go
 args = sys.argv[1:]
 def opt(n, dflt=None): return args[args.index(n) + 1] if n in args else dflt
 here = pathlib.Path(__file__).resolve().parent
@@ -124,7 +130,7 @@ HELP = r"""(() => {
   // pooled match and blank share over the screen pixels whose footprint lies inside the source rects (null = picture)
   score(img, v, rects, step) {
     const cw = img.width, ch = img.height, d = img.data, s = v.scale;
-    let n = 0, blank = 0, se = 0, sg = 0, see = 0, sgg = 0, seg = 0;
+    let n = 0, blank = 0, se = 0, sg = 0, see = 0, sgg = 0, seg = 0, sr = 0;
     for (const r of rects || [{ x: 0, y: 0, x2: B.W, y2: B.H }]) {
       const i0 = Math.max(0, Math.ceil((Math.max(0, r.x) - v.x) * s - 1e-6)), i1 = Math.min(cw, Math.floor((Math.min(B.W, r.x2) - v.x) * s + 1e-6));
       const j0 = Math.max(0, Math.ceil((Math.max(0, r.y) - v.y) * s - 1e-6)), j1 = Math.min(ch, Math.floor((Math.min(B.H, r.y2) - v.y) * s + 1e-6));
@@ -137,13 +143,14 @@ HELP = r"""(() => {
           const p = (j * cw + i) * 4; n++;
           if (d[p + 3] < 8) { blank++; continue; }
           const A = a64[i - i0], C = a8[i - i0], e = .6 * (A + b64 - 2 * A * b64) + .4 * (C + b8 - 2 * C * b8), g = d[p + 1];
-          se += e; sg += g; see += e * e; sgg += g * g; seg += e * g;
+          se += e; sg += g; see += e * e; sgg += g * g; seg += e * g; sr += (g - 40 - 175 * e) ** 2;
         }
       }
     }
-    const m = n - blank; if (m < 16) return { match: 0, blank: n ? blank / n : 0, n };
+    const m = n - blank; if (m < 16) return { match: 0, blank: n ? blank / n : 0, n, rms: 0 };
     const ve = see / m - (se / m) ** 2, vg = sgg / m - (sg / m) ** 2, cov = seg / m - (se / m) * (sg / m);
-    return { match: ve > 1e-12 && vg > 1e-9 ? cov / Math.sqrt(ve * vg) : 0, blank: blank / n, n };
+    // rms: green levels off the ideal picture (40 + 175 x the pattern averaged over the screen pixel)
+    return { match: ve > 1e-12 && vg > 1e-9 ? cov / Math.sqrt(ve * vg) : 0, blank: blank / n, n, rms: Math.sqrt(sr / m) };
   },
   frame(rects, step = 1) {
     const c = B.cv(), v = B.view(); if (!c || !v || !c.width) return null;
@@ -220,6 +227,8 @@ HELP = r"""(() => {
     }
     return { diff, first, policy: v.policy, scale: v.scale };
   },
+  // a copy of the screen now, as a PNG data URL later
+  snap() { const c = B.cv(), k = document.createElement('canvas'); k.width = c.width; k.height = c.height; k.getContext('2d').drawImage(c, 0, 0); return k; },
   pixels() { const c = B.cv(), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let s = ''; for (let i = 0; i < d.length; i += 32768) s += String.fromCharCode.apply(null, d.subarray(i, i + 32768)); return [c.width, c.height, btoa(s)]; },
   hash() { const c = B.cv(); if (!c || !c.width) return 0; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let h = 2166136261; for (let i = 0; i < d.length; i += 7) h = Math.imul(h ^ d[i], 16777619); return h >>> 0; },
  };
@@ -327,18 +336,21 @@ def drag(frac=40, steps=12):
     a = ActionChains(d, duration=16); a.move_to_element(d.find_element(By.CSS_SELECTOR, '#hmp-visual-stage canvas')).click_and_hold()
     for _ in range(steps): a.move_by_offset(int(-cw / frac), int(-ch / frac))
     a.release().perform()
-def memory_pass(u, path, W, H, size):
+def memory_pass(u, path, W, H, size, shot_name=None):
     """In a fresh browser: RSS (peak - idle) for open + the same zooms and drag, without the per-frame scoring, and the
-    seconds each step took until the view was final and still."""
+    seconds each step took until the view was final and still. The first view (the whole picture fitted, nothing zoomed
+    yet) is scored once after opening."""
     start_browser(*size)
     try:
         load(u, W, H); peak = Peak(); peak.start(); steps = {}; t = time.time()
         if not open_file(path) or not settle(150): return None
         steps['open'] = round(time.time() - t, 1)
+        f = js('return __bz.frame(null,1)'); fit = {'match': r3(f['match']), 'rms': r3(f['rms'])}
+        if shot_name: shot(shot_name)
         for name, f in (('zoom3%', '1.03'), ('zoom3%b', '1.03'), ('in4x', '4'), ('100%', '1/__bz.view().scale'), ('out', '__bz.fitScale()/2/__bz.view().scale'), ('2xfit', '__bz.fitScale()*2/__bz.view().scale')):
             t = time.time(); js(f'const B=__bz,c=B.cv();B.wheel(c.width/2,c.height/2,-Math.log({f})/.0015)'); settle(); steps[name] = round(time.time() - t, 1)
         t = time.time(); drag(); settle(); steps['drag'] = round(time.time() - t, 1)
-        return {**peak.stop(), 'seconds': steps}
+        return {**peak.stop(), 'seconds': steps, 'fit': fit}
     finally:
         try: peak.run = False
         except NameError: pass
@@ -349,12 +361,18 @@ def huge_case(name, path, W, H, size, during=True):
     try: scored_pass(name, path, W, H, tag, label, during)
     finally: stop_browser()
     info = rows.setdefault(label, {})
-    m = memory_pass(url, path, W, H, size); info['rss'] = m
+    m = memory_pass(url, path, W, H, size, f'{name}-{tag}-0-fit'); info['rss'] = m
     if old_url:
-        o = memory_pass(old_url, path, W, H, size); info['rss_compared'] = o
+        o = memory_pass(old_url, path, W, H, size, f'{name}-{tag}-0-fit-{old_root.name}'); info['rss_compared'] = o
         print(f'  {old_root.name}: {o}', flush=True)
     budget = 600
     check(label + f': memory (browser RSS peak - idle <= {budget} MB, open + zooms + drag)', bool(m) and (m['delta'] <= budget or m['peak'] == 0), str(m))
+    # the whole picture fitted: every screen pixel stands for many source pixels, so the fine checkerboard must average
+    # to an even tone (not the moire of picked pixels)
+    if name.startswith(('png', 'bmp')):
+        f = (m or {}).get('fit') or {'rms': 99, 'match': 0}
+        check(label + ': at fit the fine checkerboard is an even mid-tone, no moire (rms <= 8 levels)', f['rms'] <= 8,
+              f"rms {f['rms']:.2f} levels off the ideal picture, match {f['match']:.3f}" + (f"; {old_root.name}: rms {o['fit']['rms']:.2f}, match {o['fit']['match']:.3f}" if old_url and o else ''))
 def scored_pass(name, path, W, H, tag, label, during):
     load(url, W, H); t0 = time.time(); info = rows.setdefault(label, {})
     if not open_file(path): check(label + ': opens', False, 'no picture canvas'); return
@@ -386,6 +404,29 @@ def scored_pass(name, path, W, H, tag, label, during):
               f"blocks {r['blocks']}, match before {b:.3f} (thumbnail {r['thumb']['match']:.3f}), lowest after {lo:.3f}, last {r['log'][-1]['match']:.3f}, {len(r['log'])} frames, blank {blank:.3f}/{wb:.3f}")
         check(f'{label}: zoom 3% (#{k}) decodes nothing new (same tile level)', same, f"level {r['v0']['level']} -> {r['v1']['level']}")
         if k == 1: shot(f'{name}-{tag}-2-after-small-zoom')
+    # zoom in 1.25x in five steps 80 ms apart (inside the zoom-in margin: the tiles stay), then hold still: after 250 ms the
+    # tiles are decoded at the view's detail; the screen never gets worse on the way and ends as sharp as a finished view
+    js(f'__bz.wantShots={"true" if shots else "false"}')
+    r = run("""await B.complete(60000);const c=B.cv(),k=Math.pow(1.25,1/5),f0=B.frame(null,1),v0=B.view(),levels=[],gaps=[];let t=performance.now();
+      for(let i=0;i<5;i++){const n=performance.now();B.wheel(c.width/2,c.height/2,-Math.log(k)/.0015);gaps.push(Math.round(n-t));t=n;const v=B.view();levels.push(v.level&&v.level.id);
+        while(performance.now()-t<80)await new Promise(r=>requestAnimationFrame(r));}
+      const soft=B.frame(null,2),k1=B.snap();soft.t=0;
+      const log=[soft,...await B.watch(null,null,700,false)];log.push(...await B.watch(null,null,90000,true));
+      const after=B.frame(null,1),k2=B.snap(),pics=B.wantShots?[k1.toDataURL(),k2.toDataURL()]:null;k1.width=k2.width=0;
+      done({f0,v0,levels,gaps,log,after,v1:B.view(),pics});""")
+    if r.get('error'): check(label + ': zoom in 1.25x and hold still', False, r['error'])
+    else:
+        log = r['log']; ms = [f['match'] for f in log]; drop = max([ms[i - 1] - ms[i] for i in range(1, len(ms))] or [0]); blank = max(f['blank'] for f in log)
+        lv0, lv1 = r['v0'].get('level') or {}, r['v1'].get('level') or {}; need = min(1, r['v1']['scale']); calm = max(r['gaps'][1:] or [0]) < 200
+        same = all(l == lv0.get('id') for l in r['levels']); sharp = lv1.get('d', 0) >= need / 1.15 - 1e-9
+        before, soft, fin = r['f0']['match'], ms[0], r['after']['match']
+        info['zoom_in_1.25x'] = {'finished_before': r3(before), 'right_after': r3(soft), 'when_still': r3(fin), 'worst_drop': r3(drop), 'frames': len(log), 'ms': log[-1]['t'] + 700 if len(log) > 1 else 0,
+                                'level_d': [r3(lv0.get('d')), r3(lv1.get('d'))], 'need': r3(need), 'step_gaps_ms': r['gaps'][1:], 'rms_when_still': r3(r['after']['rms'])}
+        check(label + ': zoom in 1.25x keeps its tiles while it moves', same or not calm, f"tile level {lv0.get('id')} -> {r['levels']}" + ('' if calm else f" (steps {r['gaps'][1:]} ms apart: the view was still in between, so sharpening may start)"))
+        check(label + ': ... and once still sharpens to a finished view, never worse on the way', log[-1]['complete'] and sharp and fin >= before - .02 and drop <= .02 and blank == 0,
+              f"match {before:.3f} finished before, {soft:.3f} right after, {fin:.3f} when still; worst drop between frames {drop:.3f} over {len(log)} frames; tiles {lv0.get('d', 0):.4f} -> {lv1.get('d', 0):.4f} px/px for {need:.4f}; blank {blank:.3f}")
+        if r.get('pics'):
+            for nm, u in zip(('2b-zoom1.25-moving', '2c-zoom1.25-still'), r['pics']): (shots / f'{name}-{tag}-{nm}.png').write_bytes(base64.b64decode(u.split(',', 1)[1]))
     # zoom in a lot: sharper tiles arrive, nothing blank on the way
     r = run('done(await B.zoom(4,90000,true))')
     if r.get('error'): check(label + ': zoom in 4x', False, r['error'])
@@ -396,7 +437,8 @@ def scored_pass(name, path, W, H, tag, label, during):
         # sharper when done: a clear gain, or already very sharp (a tile level can hold some detail of the bigger view, so
         # "right after" is not always blurry); PNG is point sampled, so its fine checkerboard stays a little noisy
         sharper = last >= first - .01 and (last >= first + .15 or last >= .9)
-        check(label + ': zoom in 4x gets sharper tiles', r['log'][-1]['complete'] and wb == 0 and sharper and lv['d'] > lv0['d'] and lv['d'] >= need / 1.4 - 1e-9,
+        # (a tiled TIFF can hold the detail needed already: the 1.25x step before took it to full size)
+        check(label + ': zoom in 4x gets sharper tiles', r['log'][-1]['complete'] and wb == 0 and sharper and (lv['d'] > lv0['d'] or lv0['d'] >= need - 1e-9) and lv['d'] >= need / 1.4 - 1e-9,
               f"match {first:.3f} right after -> {last:.3f} when done ({r['log'][-1]['t']} ms), tiles {lv0['d']:.4f} -> {lv['d']:.4f} px/px for {need:.4f}, blank {wb:.3f}")
     shot(f'{name}-{tag}-3-zoomed-in')
     # 100%: native pixels
@@ -471,6 +513,7 @@ try:
     if want('jpg-16k'): p = tmp / 'pattern-16k.jpg'; write_pil(p, HW, HH, 'JPEG', quality=88, subsampling=2); huge.append(('jpg-16k', p, HW, HH))
     if want('png-16k'): p = tmp / 'pattern-16k.png'; write_png(p, HW, HH); huge.append(('png-16k', p, HW, HH))
     if want('tif-tiled'): p = tmp / 'pattern-tiled.tif'; write_tiled_tiff(p, 2048, 1536); huge.append(('tif-tiled', p, 2048, 1536))
+    if want('bmp-24m'): p = tmp / 'pattern-24m.bmp'; write_pil(p, 6000, 4000, 'BMP'); huge.append(('bmp-24m', p, 6000, 4000))
     if 'webp-8k' in only: p = tmp / 'pattern-8k.webp'; write_pil(p, 8000, 6000, 'WEBP', lossless=True, quality=0, method=0); huge.append(('webp-8k', p, 8000, 6000))
     exact = []
     if want('exact'):
@@ -486,7 +529,7 @@ try:
     print(f'fixtures made in {time.time() - t0:.1f} s:', ', '.join(f'{p.name} {p.stat().st_size // 1048576} MB' for _, p, _, _ in huge + exact), flush=True)
     for n, size in enumerate(sizes):
         for name, p, W, H in huge:
-            if n and name == 'tif-tiled': continue  # the second size checks the two huge formats only
+            if n and name in ('tif-tiled', 'bmp-24m'): continue  # the second size checks the two biggest pictures only
             huge_case(name, p, W, H, size)
         if exact and n == 0:
             start_browser(*size)

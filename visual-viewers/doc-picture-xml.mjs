@@ -161,16 +161,23 @@ export { hwpPicXml, align as alignParagraphs };
 async function collect(it) { const parts = []; let n = 0; for await (const c of it) { parts.push(c); n += c.length; } const b = new Uint8Array(n); let o = 0; for (const c of parts) { b.set(c, o); o += c.length; } return b; }
 function makeCtx(kind, getPart, opts) {
   const out = new Map(), wide = new Map(), cache = new Map(), media = new Map(), names = opts.names ? new Set(opts.names) : null;
+  const sourceOf = name => {   // the chunks of a part as it is NOW (a snapshot of what `out` holds at this moment)
+    const v = out.has(name) ? out.get(name) : undefined;
+    return async function* () {
+      if (v === null) return;
+      if (typeof v === 'function') { yield* v(); return; }
+      if (v !== undefined) { yield v; return; }
+      const it = opts.chunks?.(name); if (it) { yield* it; return; }
+      const b = await getPart(name); if (b) yield b;
+    };
+  };
   const ctx = {
     kind, opts, out, added: [],
     async bytes(name) { if (out.has(name)) { const v = out.get(name); return typeof v === 'function' ? await collect(v()) : v; } const b = await getPart(name); return b || null; },
     // Streaming for huge parts (docs/picture-editing.md section 6, item 19): the bytes of a part in pieces, and a replacement that is produced in pieces.
-    async *partChunks(name) {
-      if (out.has(name)) { const v = out.get(name); if (v === null) return; if (typeof v === 'function') yield* v(); else yield v; return; }
-      const it = opts.chunks?.(name); if (it) { yield* it; return; }
-      const b = await getPart(name); if (b) yield b;
-    },
-    setPartStream(name, fn) { cache.delete(name); wide.delete(name); out.set(name, fn); },   // a part removed by a picture edit is null in `out`
+    partChunks(name) { return sourceOf(name)(); },
+    // fn(prev): prev() = the chunks of the part as they were when this replacement was set (a replacement that reads the part again must use it, not partChunks, which now returns the replacement)
+    setPartStream(name, fn) { const prev = sourceOf(name); cache.delete(name); wide.delete(name); out.set(name, () => fn(prev)); },   // a part removed by a picture edit is null in `out`
     async text(name) {   // current text of a part (after text edits and after our own changes), null when missing
       if (cache.has(name)) return cache.get(name);
       const b = await ctx.bytes(name); if (!b) return null;
@@ -509,18 +516,18 @@ async function addHwpx(ctx, pics) {
     let para = found.para;
     // A picture that floats on the page is anchored to a paragraph of the page itself, never to one inside a table cell (HWP does not keep a
     // page-anchored object inside a cell, and the viewers drop it): take the nearest paragraph that is not in a table.
-    if (Number.isFinite(pic.at.x) && Number.isFinite(pic.at.y)) {
+    if (!pic.at.inline && Number.isFinite(pic.at.x) && Number.isFinite(pic.at.y)) {
       const inTable = q => { const pre = st.xml.slice(0, q.a); return (pre.match(/<hp:tbl\b/g) || []).length > (pre.match(/<\/hp:tbl>/g) || []).length; };
       if (inTable(para)) { const k = st.E.indexOf(para), near = st.E.map((q, i) => [q, Math.abs(i - k)]).filter(([q]) => !inTable(q)).sort((x, y) => x[1] - y[1])[0]; if (near) para = near[0]; }
     }
     const path = await ctx.addMedia('BinData/', pic.image), bin = 'image' + ++binN;
     added.push({ bin, path, mime: pic.image.mime });
-    const w = hwp(pic.width), h = hwp(pic.height), floating = Number.isFinite(pic.at.x) && Number.isFinite(pic.at.y), n = ++id;
+    const w = hwp(pic.width), h = hwp(pic.height), floating = !pic.at.inline && Number.isFinite(pic.at.x) && Number.isFinite(pic.at.y), n = ++id;   // a pasted copy of an inline picture (at.inline) stays a character in the paragraph at the paste point
     ctx.added.push({ key: pic.key, part: name, mark: n });
     const xml = hwpPicXml({ id: n, bin, w, h, floating, x: floating ? hwp(pic.at.x) : 0, y: floating ? hwp(pic.at.y) : 0, crop: pic.crop });
     const list = ins.get(name) || ins.set(name, []).get(name);
     const cs = /charPrIDRef="(\d+)"/.exec(para.runOpen || '')?.[1] ?? '0';
-    if (floating) {
+    if (floating || pic.at.inline) {
       const lineseg = st.xml.lastIndexOf('<hp:linesegarray', para.b), at = lineseg > para.a && lineseg < para.b ? lineseg : para.b - closeLen(para);
       list.push({ at, text: `<hp:run charPrIDRef="${cs}">${xml}</hp:run>` });
     } else {
