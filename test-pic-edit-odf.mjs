@@ -138,6 +138,23 @@ check(applyEditsFlat({ xml: flatXml('odt'), edits: { pictures: [], zorder: [] },
   }
 }
 
+{ // a picture inside a hyperlink (draw:a): the link moves with it, and goes when the picture is deleted
+  const link = x => x.replace(/(<draw:frame[^>]*draw:name="C"[\s\S]*?<\/draw:frame>)/, '<draw:a xlink:href="https://example.com/" xlink:type="simple">$1</draw:a>');
+  const files = readZip(makeFile('odp')); files.set('content.xml', enc.encode(link(dec.decode(files.get('content.xml')))));
+  const run = async edits => { const out = new Map(); await applyEdits({ kind: 'odf', getPart: async n => files.get(n) ?? null, setPart: (n, v) => out.set(n, v), edits, added: [] }); return out.get('content.xml') ?? dec.decode(files.get('content.xml')); };
+  const id = Object.fromEntries([...rows(dec.decode(files.get('content.xml'))).ids].map(([f, i]) => [f.name, i]));
+  const r0 = rows(dec.decode(files.get('content.xml'))); check(r0.by.C && r0.by.C.linked && r0.by.C.wrap, 'the reader sees that C sits inside a link');
+  const mv = await run({ pictures: [E(id.C, { width: 100, height: 70, at: { kind: 'page', page: 1, x: 30, y: 40 } })], zorder: [] });
+  const r1 = rows(mv), page2 = mv.slice(mv.indexOf('draw:name="page2"'));
+  check(r1.by.C && r1.by.C.page === 1 && /<draw:a [^>]*xlink:href="https:\/\/example.com\/"[^>]*><draw:frame[^>]*draw:name="C"/.test(page2), 'moved to slide 2: the link wrapper went with the picture (link kept)');
+  check((mv.match(/<draw:a\b/g) || []).length === 1 && (mv.match(/<\/draw:a>/g) || []).length === 1, 'and no empty wrapper is left on slide 1');
+  const del = await run({ pictures: [E(id.C, { width: 1, height: 1, deleted: true })], zorder: [] });
+  check(!/draw:a\b/.test(del) && !/draw:name="C"/.test(del) && rows(del).p.frames.length === 2, 'deleted: the emptied link is removed too');
+  const link2 = dec.decode(files.get('content.xml')).replace('<draw:a xlink:href="https://example.com/" xlink:type="simple">', '<draw:a xlink:href="https://example.com/" xlink:type="simple"><text:p>other</text:p>');
+  files.set('content.xml', enc.encode(link2)); const del2 = await run({ pictures: [E(id.C, { width: 1, height: 1, deleted: true })], zorder: [] });
+  check(/<draw:a\b[^>]*><text:p>other<\/text:p><\/draw:a>/.test(del2), 'a link that holds other things stays when only the picture goes');
+}
+
 // ---- 3. LibreOffice draws the results ----------------------------------------------------------------------------------
 const hasSoffice = spawnSync('soffice', ['--version']).status === 0 && spawnSync('pdftoppm', ['-v']).status === 0;
 if (!hasSoffice) console.log('skip LibreOffice checks (soffice / pdftoppm not installed)');
@@ -219,6 +236,37 @@ else {
   check(m2 && is(m2.px(px0 + 110 + 30, py0 + 30 + 30), GREEN), 'odt: z change on paragraph-anchored pictures (A to front) shows in LibreOffice');
   const m3 = await lo('odt', { pictures: [E2('|Inline', 150, 40)], zorder: [] }, 'odt-para-inline');
   check(m3 && is(m3.px(px0 + 150 + 5, py0 + 40 + 5), RED), 'odt: an inline picture dropped into paragraph 1 floats there in front of the text (LibreOffice)');
+// ---- 4. crop and the picture's own density (core rule: imageDpi; LibreOffice sizes the clip area by the file's density) ----------------------------------
+{
+  const { imageDpi } = await import('./visual-viewers/doc-picture-xml.mjs?v=0');
+  const crcT = new Uint32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = b => { let c = ~0; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return ~c >>> 0; };
+  const withPhys = (png, ppm) => { // a pHYs chunk right after IHDR (unit: metre)
+    const d = Buffer.alloc(9); d.writeUInt32BE(ppm, 0); d.writeUInt32BE(ppm, 4); d[8] = 1;
+    const t = Buffer.concat([Buffer.from('pHYs'), d]), c = Buffer.alloc(12 + 9); c.writeUInt32BE(9, 0); t.copy(c, 4); c.writeUInt32BE(crc(t), 4 + 4 + 9);
+    return Buffer.concat([png.subarray(0, 33), c, png.subarray(33)]);
+  };
+  const jpg = dpi => { const f = path.join(SCR, `dpi${dpi}.jpg`); const r = spawnSync('python3.12', ['-c', `from PIL import Image\nim=Image.new('RGB',(40,30),(255,0,0))\nfor x in range(20,40):\n  for y in range(30): im.putpixel((x,y),(0,0,255))\nim.save(${JSON.stringify(f)},'JPEG',quality=95,dpi=(${dpi},${dpi}))`]); return r.status === 0 ? fs.readFileSync(f) : null; };
+  const variants = [['png 72 dpi', withPhys(P1, 2835), 72], ['png 300 dpi', withPhys(P1, 11811), 300], ['png no density', P1, 96], ['jpeg 300 dpi', jpg(300), 300], ['jpeg 72 dpi', jpg(72), 72]].filter(v => v[1]);
+  for (const [name, bytes, want] of variants) {
+    const d = imageDims(bytes, imageDpi), r = imageDpi(bytes);
+    check(Math.abs(d.dpiX - want) < 0.6 && Math.abs(r.x - want) < 0.6, `${name}: one density rule (writer/scanner use the core's imageDpi: ${r.x.toFixed(1)} dpi)`);
+  }
+  {
+    for (const [name, bytes, want] of variants) {
+      const files = readZip(makeFile('odp')), parts = new Map(); files.set('Pictures/p2.png', bytes);
+      await applyEdits({ kind: 'odf', getPart: async n => files.get(n) ?? null, setPart: (n, v) => parts.set(n, v), edits: { pictures: [E('|A', { width: 3 * CM, height: 4.5 * CM, crop: { l: 0.5, t: 0, r: 0, b: 0 } })], zorder: [] }, added: [] });
+      // the clip is written in the picture's own measure: the scanner reads the same share back
+      const r2 = rows(parts.get('content.xml')), f = r2.by.A, clip = parseClip(/fo:clip="([^"]*)"/.exec(r2.p.styles.get(f.styleName).gp.tag)?.[1]);
+      const back = cropFromClip(clip, imageDims(bytes, imageDpi));
+      check(near(back.l, 0.5, 0.01), `${name}: the saved clip reads back as 50% (${back.l.toFixed(3)})`);
+      const entries = [['mimetype', 'application/vnd.oasis.opendocument.presentation', true]]; for (const [n, b] of files) if (n !== 'mimetype') entries.push([n, parts.has(n) ? parts.get(n) : b]);
+      const file = path.join(SCR, `dpi-${want}-${name.replace(/\W+/g, '')}.odp`); fs.writeFileSync(file, makeZip(entries));
+      const o = render(file);
+      check(!!o && is(o.px(2 * CM + 6, 2 * CM + 20), BLUE, 70) && is(o.px(2 * CM + 3 * CM - 8, 2 * CM + 20), BLUE, 70), `${name}: LibreOffice shows only the right (blue) half after a 50% crop, the red half is cut away`);
+    }
+  }
+}
 }
 console.log(`\n${good} passed, ${bad} failed`);
 process.exit(bad ? 1 : 0);
