@@ -7,14 +7,27 @@ import { Lexer, parseValue, Ref, Stream, Op, PdfDoc } from './pdf-objs.mjs?v=d7a
 const friendly = (code, msg) => Object.assign(new Error(msg), { code, friendly: true });
 const BAD_PDF = () => friendly('damaged', 'This PDF could not be prepared for adding pictures.');
 const dec = new PdfDoc(new Uint8Array(0));   // only used for its stream decoder (Flate + predictors)
-const BLK = 65536;
+const BLK = 65536, WIN = 4 * 1048576, WIN_MAX = 262144;
 export class LazyStream { constructor(dict, pos, len) { this.dict = dict; this.pos = pos; this.len = len; } }
 // ---------------------------------------------------------------- reading a PDF from a Blob (bounded memory)
 export class Rd {
-  constructor(src) { this.src = src; this.size = src.size ?? src.length; this.blocks = new Map(); }
+  constructor(src) { this.src = src; this.size = src.size ?? src.length; this.blocks = new Map(); this.wins = new Map(); this.missWin = -1; this.misses = 0; }
+  // Small reads (objects, xref rows) are served from 4 MiB aligned windows, the last two kept (loaded once a window has had 4 small reads): many small objects cost one Blob slice per window.
+  // Big reads (stream bodies, copied in pieces) go straight to the Blob and are not cached.
   async slice(a, b) {
     a = Math.max(0, a); b = Math.min(this.size, b); if (b <= a) return new Uint8Array(0);
-    return this.src instanceof Uint8Array ? this.src.subarray(a, b) : new Uint8Array(await this.src.slice(a, b).arrayBuffer());
+    if (this.src instanceof Uint8Array) return this.src.subarray(a, b);
+    if (b - a > WIN_MAX) return new Uint8Array(await this.src.slice(a, b).arrayBuffer());
+    const w0 = Math.floor(a / WIN), w1 = Math.floor((b - 1) / WIN);
+    if (w0 !== w1) return new Uint8Array(await this.src.slice(a, b).arrayBuffer());   // straddles a window edge: rare, one direct slice
+    let k = this.wins.get(w0);
+    if (k) { this.wins.delete(w0); this.wins.set(w0, k); }
+    else {   // a window is only worth loading once small reads keep landing in it (many small objects); a few scattered reads stay direct slices
+      if (this.missWin !== w0) { this.missWin = w0; this.misses = 0; }
+      if (++this.misses < 4) return new Uint8Array(await this.src.slice(a, b).arrayBuffer());
+      k = new Uint8Array(await this.src.slice(w0 * WIN, Math.min(this.size, (w0 + 1) * WIN)).arrayBuffer()); this.wins.set(w0, k); if (this.wins.size > 2) this.wins.delete(this.wins.keys().next().value);
+    }
+    return k.subarray(a - w0 * WIN, b - w0 * WIN);
   }
   async _blk(i) {
     let k = this.blocks.get(i); if (k) { this.blocks.delete(i); this.blocks.set(i, k); return k; }

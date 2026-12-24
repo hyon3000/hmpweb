@@ -46,6 +46,7 @@ async function makeEncryption(password) {
 }
 
 const isIdentityCrypt = async (res, d) => {
+  if (d.Filter === undefined) return false;   // the usual case: no filter at all, nothing to look up
   const f = await res(d.Filter); const fl = []; for (const x of Array.isArray(f) ? f : f ? [f] : []) fl.push(await res(x));
   if (!fl.some(x => x instanceof Name && x.n === 'Crypt')) return false;
   let p = await res(d.DecodeParms ?? d.DP); if (Array.isArray(p)) { const q = []; for (const x of p) q.push(await res(x)); p = q; } else p = [p];
@@ -115,12 +116,12 @@ async function build(doc, password, sink, onProgress) {
     return v;
   };
   // renumber: object streams and xref streams disappear, their members become ordinary objects
-  const map = new Map(), nums = [];
+  const map = new Map(), nums = [], kept = new Map();   // kept: the first objects as parsed in this pass, so the write pass does not parse them again (bounded)
   for (const n of await doc.nums()) {
     let o; try { o = await doc.get(n); } catch { continue; }
     if (!o.stream && (o.value === null || o.value === undefined)) continue;
-    if (o.stream && ['XRef', 'ObjStm'].includes((await res(o.stream.dict.Type))?.n)) continue;
-    nums.push(n);
+    if (o.stream) { const t = o.stream.dict.Type, tn = (t instanceof Ref ? await res(t) : t)?.n; if (tn === 'XRef' || tn === 'ObjStm') continue; }
+    nums.push(n); if (kept.size < 100000) kept.set(n, o);
   }
   // output: PdfWriter lays out the file and the cross-reference table; its pieces are handed to the sink after every object
   let buf = [], bufBytes = 0;
@@ -136,18 +137,20 @@ async function build(doc, password, sink, onProgress) {
   const ser = v => serValue(v, ref);
   let done = 0;
   for (const n of nums) {
-    const o = await doc.get(n), id = map.get(n);
+    const o = kept.get(n) ?? await doc.get(n), id = map.get(n); kept.delete(n);
     if (o.stream) {
       const st = o.stream, d = { ...st.dict }; delete d.Length;
       const s = ser(await mapStr(d)), plain = await isIdentityCrypt(res, st.dict);
       const outLen = plain ? st.len : 16 + (Math.floor(st.len / 16) + 1) * 16;
       w.offsets[id] = w.pos;
       emit(latin1(id + ' 0 obj\n<< ' + s.slice(2, -2) + ' /Length ' + outLen + ' >>\nstream\n'));
-      if (plain) for (let a = 0; a < st.len; a += CHUNK) { emit(await st.read(a, Math.min(st.len, a + CHUNK))); await flush(); }
+      // the next piece is read while the current one is encrypted / written
+      const rdp = a => a < st.len ? st.read(a, Math.min(st.len, a + CHUNK)) : null;
+      if (plain) { let nx = rdp(0); for (let a = 0; a < st.len; a += CHUNK) { const piece = await nx; nx = rdp(a + CHUNK); emit(piece); await flush(); } }
       else {   // AES-CBC in pieces: every piece but the last drops WebCrypto's padding block, whose predecessor is the next piece's IV
-        let iv = rnd(16); emit(iv);
+        let iv = rnd(16); emit(iv); let nx = st.len ? rdp(0) : st.read(0, 0);
         for (let a = 0; ; a += CHUNK) {
-          const last = a + CHUNK >= st.len, piece = await st.read(a, last ? st.len : a + CHUNK);
+          const last = a + CHUNK >= st.len, piece = await nx; if (!last) nx = rdp(a + CHUNK);
           let c = new Uint8Array(await subtle.encrypt({ name: 'AES-CBC', iv }, key, piece));
           if (!last) { c = c.subarray(0, c.length - 16); iv = c.slice(c.length - 16); }
           emit(c); await flush(); if (last) break;
