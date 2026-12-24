@@ -5,8 +5,12 @@ export const CSS = `
 .gu-host canvas.gu-ov{pointer-events:none}
 .gu-host canvas.gu-gl{touch-action:none;cursor:grab}
 .gu-host canvas.gu-gl:focus-visible{outline:2px solid #6ab0ff;outline-offset:-2px}
-.gu-host{--gu-bot:62px}.gu-left{position:absolute;top:8px;left:8px;bottom:var(--gu-bot);width:min(310px,calc(100% - 200px));display:flex;flex-direction:column;gap:6px;overflow-y:auto;overflow-x:hidden;pointer-events:none;scrollbar-width:thin;scrollbar-color:#3b4a5e transparent;color-scheme:dark}
+.gu-host{--gu-bot:62px}.gu-left{position:absolute;top:8px;left:8px;bottom:var(--gu-bot);width:min(310px,calc(100% - 200px));display:flex;flex-direction:column;gap:6px;overflow:hidden;pointer-events:none;color-scheme:dark}
 .gu-left>*{pointer-events:auto;flex:none}
+.gu-left>.gu-scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overflow-x:hidden;display:flex;flex-direction:column;gap:6px;pointer-events:none;scrollbar-width:thin;scrollbar-color:#3b4a5e transparent;outline:none}
+.gu-scroll>*{pointer-events:auto;flex:none}
+.gu-scroll:focus-visible{box-shadow:0 0 0 1px #4a90d9 inset}
+.gu-viewrow{padding:4px 8px}.gu-viewrow .gu-views{margin-top:0}
 .gu-panel{background:#18212de6;border:1px solid #ffffff22;border-radius:4px;padding:5px 8px}
 .gu-panel summary{cursor:pointer;font-weight:600;user-select:none}
 .gu-panel[open] summary{margin-bottom:4px}
@@ -27,7 +31,7 @@ export const CSS = `
 .gu-sw{width:14px;height:14px;border-radius:2px;border:1px solid #fff6;flex:none}
 .gu-kv{display:flex;justify-content:space-between;gap:8px}.gu-kv span:first-child{color:#c7d0dc}
 .gu-note{color:#ffd88a;font-size:11px}
-.gu-foot{font-size:11px;padding:3px 8px;position:sticky;bottom:0;z-index:1;background:#18212d}.gu-foot a{color:#9fd0ff}
+.gu-foot{font-size:11px;padding:3px 8px}.gu-foot a{color:#9fd0ff}
 .gu-table{width:100%;border-collapse:collapse;font-size:11px;margin-top:4px}.gu-table td,.gu-table th{padding:1px 3px;text-align:right;white-space:nowrap}.gu-table td:first-child,.gu-table th:first-child{text-align:left;overflow:hidden;text-overflow:ellipsis;max-width:90px}
 .gu-layers{position:absolute;right:8px;top:48px;bottom:var(--gu-bot);width:76px;pointer-events:none}
 .gu-track{position:absolute;right:10px;top:12px;bottom:12px;width:6px;background:#ffffff33;border-radius:3px;pointer-events:auto;cursor:pointer;touch-action:none}

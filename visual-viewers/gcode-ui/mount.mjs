@@ -63,8 +63,10 @@ function createUi(container, glCanvas, R, bus, hooks) {
     ...[['top', 'Top'], ['front', 'Front'], ['side', 'Side'], ['iso', 'Iso']].map(([k, t]) => h('button', { type: 'button', 'data-view': k, onclick: () => { cam.setView(k); draw(); } }, t)),
     h('button', { type: 'button', 'data-view': 'fit', title: 'Fit the whole print in the view', onclick: () => { cam.fit(); draw(); } }, 'Fit'));
   const foot = h('div', { class: 'gu-panel gu-foot' }, h('a', { href: new URL('../gcode-vg/README.md', import.meta.url).href, target: '_blank', rel: 'noopener', 'data-gu': 'source' }, 'Source and licence'));
-  const viewPanel = h('div', { class: 'gu-panel' }, h('div', { class: 'gu-note', style: 'color:#c7d0dc' }, 'View'), view);
-  const left = h('div', { class: 'gu-left' }, legend.root, viewPanel, stats.root, note, foot);
+  const viewPanel = h('div', { class: 'gu-panel gu-viewrow', 'aria-label': 'View' }, view);
+  // Left column: the View row on top, the scrolling part (legend, statistics, notes) in the middle, the source link at the bottom; nothing overlaps.
+  const scroller = h('div', { class: 'gu-scroll', tabindex: '0', 'aria-label': 'Legend and statistics' }, legend.root, stats.root, note);
+  const left = h('div', { class: 'gu-left' }, viewPanel, scroller, foot);
   host.append(glCanvas, ov, left, layers.root, move.root, toast);
   container.append(host);
 
@@ -234,6 +236,7 @@ function createUi(container, glCanvas, R, bus, hooks) {
   // Keys: Up/Down move the top layer (Shift, or focus on the bottom handle = the bottom one), PageUp/PageDown by 10, Left/Right step the move slider, Space plays.
   host.addEventListener('keydown', e => {
     const tg = e.target; if (/^(INPUT|SELECT|TEXTAREA)$/.test(tg.tagName)) return;
+    if (tg === scroller && /^(Arrow(Up|Down)|Page(Up|Down)|Home|End| )$/.test(e.key)) return; // focus is on the legend scroll area: these keys scroll it
     const which = e.shiftKey || tg.dataset?.thumb === 'lo' ? 'lo' : 'hi'; let used = true;
     if (e.key === 'ArrowUp') layers.move(which, 1); else if (e.key === 'ArrowDown') layers.move(which, -1);
     else if (e.key === 'PageUp') layers.move(which, 10); else if (e.key === 'PageDown') layers.move(which, -10);
