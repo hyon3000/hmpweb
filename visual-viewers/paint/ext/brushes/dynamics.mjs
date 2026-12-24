@@ -35,7 +35,7 @@ export default {
     }
 
     let open = null; // the open Brush settings window
-    const openSettings = async (toolId = paint.app?.toolId) => {
+    const openSettings = async (toolId = paint.tool) => {
       const id = settingsTool(toolId);
       if (open?.isOpen()) { open.show(id); return; }
       const { openBrushSettings } = await import('./settings-dialog.mjs?v=0');

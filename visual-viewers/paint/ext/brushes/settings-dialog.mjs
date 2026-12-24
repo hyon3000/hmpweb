@@ -8,7 +8,7 @@ import { DYN_DEFAULTS, CONTROLS, ANGLE_CONTROLS, CURVE_PRESETS, PRESETS, normDyn
 const TABS = [['tip', 'Tip shape'], ['shape', 'Shape dynamics', 'shape'], ['scatter', 'Scattering', 'scatter'], ['color', 'Colour dynamics', 'color'], ['transfer', 'Transfer', 'transfer'], ['pen', 'Pen']];
 
 export function openBrushSettings(paint, ctx, toolId) {
-  const ui = paint.ui, h = ui.h, app = paint.app;
+  const ui = paint.ui, h = ui.h, opt = (k, d) => paint.option(k, d);
   let tool = toolId, d = { ...ctx.dynOf(tool) }, tab = 'tip', user = null, closed = false;
   const forName = h('span', { class: 'pt-bs-for' });
   const presetSel = h('select', { 'aria-label': 'Brush preset' }, h('option', { value: '', textContent: 'Choose a preset…' }), ...PRESETS.map(p => h('option', { value: p.id, textContent: p.name })));
@@ -47,12 +47,12 @@ export function openBrushSettings(paint, ctx, toolId) {
     box.addEventListener('change', () => set('spacing', box.checked ? Math.round(defaultSpacing() * 100) : null, true));
     return [h('label', { class: 'pt-check pt-bs-chk', title: 'Off: the brush\'s own spacing' }, box, h('span', { textContent: 'Own spacing (distance between brush marks, % of the size)' })), f];
   }
-  const defaultSpacing = () => { const t = provided('tip')?.(tool); return t ? t.spacing ?? 0.25 : tool === 'brush' && app.opts.brush === 'airbrush' ? 0.12 : 0.08; };
+  const defaultSpacing = () => { const t = provided('tip')?.(tool); return t ? t.spacing ?? 0.25 : tool === 'brush' && opt('brush') === 'airbrush' ? 0.12 : 0.08; };
 
   function penTab() {
     const pen = { ...ctx.penOf() };
     const savePen = () => { ctx.savePen(pen); schedule(); drawCurve(); };
-    const coreChk = (label, opt) => { const c = h('input', { type: 'checkbox', checked: opt === 'pressureSize' ? app.opts.pressureSize !== false : !!app.opts[opt] }); c.addEventListener('change', () => { app.opts[opt] = c.checked; app.savePrefs?.(); app.shell?.syncOptions?.(true); schedule(); }); return h('label', { class: 'pt-check pt-bs-chk' }, c, h('span', { textContent: label })); };
+    const coreChk = (label, key) => { const c = h('input', { type: 'checkbox', checked: key === 'pressureSize' ? opt(key) !== false : !!opt(key) }); c.addEventListener('change', () => { paint.setOption(key, c.checked); paint.refreshOptions(); schedule(); }); return h('label', { class: 'pt-check pt-bs-chk' }, c, h('span', { textContent: label })); };
     const flowBox = h('input', { type: 'checkbox', checked: pen.flow }); flowBox.addEventListener('change', () => { pen.flow = flowBox.checked; savePen(); });
     const curveSel = h('select', { 'aria-label': 'Pressure curve' }, [['soft', 'Soft (light touch gives more)'], ['normal', 'Normal'], ['firm', 'Firm (press harder for more)'], ['custom', 'Custom']].map(([v, n]) => h('option', { value: v, textContent: n })));
     curveSel.value = pen.curve;
@@ -112,11 +112,11 @@ export function openBrushSettings(paint, ctx, toolId) {
   let pending = 0, lastPressure = null, penDraw = null;
   const schedule = () => { if (pending) return; pending = (globalThis.requestAnimationFrame || setTimeout)(() => { pending = 0; if (!user) drawPreview(); }); };
   const baseOptions = (img, size) => {
-    const o = app.opts, pencil = tool === 'pencil';
-    return { target: img, tool: 'paint', brush: pencil ? 'pencil' : tool === 'brush' ? o.brush : 'brush', size, opacity: pencil ? 1 : (o.opacity ?? 100) / 100, flow: pencil ? 1 : (o.flow ?? 100) / 100,
-      hardness: pencil ? undefined : o.hardnessSet || tool !== 'brush' ? (o.hardness ?? 80) / 100 : undefined, color: paint.color('fg'), pressureSize: o.pressureSize !== false, pressureOpacity: !!o.pressureOpacity, seed: 7 };
+    const pencil = tool === 'pencil';
+    return { target: img, tool: 'paint', brush: pencil ? 'pencil' : tool === 'brush' ? opt('brush') : 'brush', size, opacity: pencil ? 1 : opt('opacity', 100) / 100, flow: pencil ? 1 : opt('flow', 100) / 100,
+      hardness: pencil ? undefined : opt('hardnessSet') || tool !== 'brush' ? opt('hardness', 80) / 100 : undefined, color: paint.color('fg'), pressureSize: opt('pressureSize') !== false, pressureOpacity: !!opt('pressureOpacity'), seed: 7 };
   };
-  const previewSize = () => Math.max(3, Math.min(tool === 'pencil' ? app.opts.pencilSize || 1 : app.opts.size || 8, cv.height * 0.5));
+  const previewSize = () => Math.max(3, Math.min(tool === 'pencil' ? opt('pencilSize') || 1 : opt('size') || 8, cv.height * 0.5));
   function newStroke(img) {
     const base = baseOptions(img, previewSize()), extra = strokeExtras(paint, tool, base) || {};
     return new Stroke({ ...base, ...extra, noHooks: true });

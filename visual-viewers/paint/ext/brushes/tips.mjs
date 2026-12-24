@@ -123,7 +123,7 @@ export default {
       const r = sb ? { x: Math.max(0, sb.x), y: Math.max(0, sb.y), w: Math.min(d.width, sb.x + sb.w) - Math.max(0, sb.x), h: Math.min(d.height, sb.y + sb.h) - Math.max(0, sb.y) } : { x: 0, y: 0, w: d.width, h: d.height };
       if (r.w < 1 || r.h < 1) { paint.toast('The selection is outside the picture.', 'error'); return null; }
       const img = paint.composite(r), mask = sb ? paint.selectionIn(r) : null;
-      const tool = BRUSH_TOOLS.includes(paint.app?.toolId) ? paint.app.toolId : 'brush';
+      const tool = BRUSH_TOOLS.includes(paint.tool) ? paint.tool : 'brush';
       if (args.name !== undefined) return addTip(img, { name: args.name, mask, spacing: args.spacing ?? 0.25, tool });
       const probe = tipFromImage(img, { mask });
       if (!probe) { paint.toast('This area is empty (white or transparent), so there is nothing to make a brush tip from. Draw a dark shape first.', 'error'); return null; }
@@ -138,18 +138,15 @@ export default {
     }
     async function fromFile(tool, then) {
       if (typeof document === 'undefined') return;
-      const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'image/*';
-      inp.addEventListener('change', async () => {
-        const f = inp.files?.[0]; if (!f) return;
-        try {
-          const bmp = await createImageBitmap(f), k = Math.min(1, 2048 / Math.max(bmp.width, bmp.height)), w = Math.max(1, Math.round(bmp.width * k)), hh = Math.max(1, Math.round(bmp.height * k));
-          const c = document.createElement('canvas'); c.width = w; c.height = hh; const g = c.getContext('2d'); g.drawImage(bmp, 0, 0, w, hh); bmp.close?.();
-          const id = g.getImageData(0, 0, w, hh);
-          await addTip({ width: w, height: hh, data: id.data }, { name: f.name.replace(/\.[^.]+$/, '').slice(0, 60), tool });
-          then?.();
-        } catch { paint.toast('This file could not be read as a picture. Try a PNG or JPEG file.', 'error'); }
-      });
-      inp.click();
+      const f = await paint.files.pick('image/*');
+      if (!f) return;
+      try {
+        const bmp = await createImageBitmap(f), k = Math.min(1, 2048 / Math.max(bmp.width, bmp.height)), w = Math.max(1, Math.round(bmp.width * k)), hh = Math.max(1, Math.round(bmp.height * k));
+        const c = document.createElement('canvas'); c.width = w; c.height = hh; const g = c.getContext('2d'); g.drawImage(bmp, 0, 0, w, hh); bmp.close?.();
+        const id = g.getImageData(0, 0, w, hh);
+        await addTip({ width: w, height: hh, data: id.data }, { name: f.name.replace(/\.[^.]+$/, '').slice(0, 60), tool });
+        then?.();
+      } catch { paint.toast('This file could not be read as a picture. Try a PNG or JPEG file.', 'error'); }
     }
 
     paint.addMenuItem({ menu: 'Edit', label: 'Define brush preset…', after: 'Stroke the selection…', separator: 'before', run: () => definePreset() });

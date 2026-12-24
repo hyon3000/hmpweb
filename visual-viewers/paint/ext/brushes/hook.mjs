@@ -17,7 +17,7 @@ export function provide(paint, kind, fn) {
   providers[kind] = fn;
   if (installed?.app === paint.app) return;
   installed?.off();
-  const off = setStrokeHook('brushes', o => strokeExtras(paint, settingsTool(paint.app?.toolId), o));
+  const off = setStrokeHook('brushes', o => strokeExtras(paint, settingsTool(paint.tool), o));
   installed = { app: paint.app, off };
   paint.on('close', () => { if (installed?.app === paint.app) { installed.off(); installed = null; for (const k of Object.keys(providers)) delete providers[k]; } });
 }
@@ -34,7 +34,7 @@ export function strokeExtras(paint, toolId, o) {
   if (tip) extra.tip = tip;
   const dynOn = dynActive(dyn), penOn = penActive(pen, { pressureOpacity: o.pressureOpacity });
   if (dynOn || penOn || tip) {
-    const app = paint.app, fg = app?.colors?.fg, bg = app?.colors?.bg, c = o.color;
+    const fg = paint.color('fg'), bg = paint.color('bg'), c = o.color;
     extra.dabs = makeDabber({
       dyn: dynOn ? dyn : null, pen, pressureSize: o.pressureSize !== false, pressureOpacity: !!o.pressureOpacity,
       flow: o.flow ?? brushById(o.tool === 'paint' || o.tool === 'erase' ? o.brush || 'brush' : 'brush').flow ?? 1,
