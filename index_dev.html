@@ -12,7 +12,7 @@ for(const t of ['change','drop','click'])addEventListener(t,refuse,true);
 setTimeout(()=>{if(gate){gate=false;cancelled=true}},15000);
 navigator.serviceWorker.register('hmp-coi-sw.js',{scope:location.pathname.replace(/[^/]*$/,'')}).then(()=>navigator.serviceWorker.ready).then(()=>{
 let tried=false;try{tried=sessionStorage.getItem(k)==='1';sessionStorage.setItem(k,'1')}catch{tried=true}
-if(!tried&&!cancelled)location.reload();}).catch(e=>{gate=false;console.warn('HMP isolation service worker unavailable:',e)});})();</script><link rel="manifest" href="manifest.webmanifest"><link rel="icon" type="image/png" href="assets/icons/hmp-64.png"><script src="hmp-pwa.js" defer></script><title>HMP Web v245 — huge media player</title><link rel="stylesheet" href="./hmp-main.css?v=0"><script>
+if(!tried&&!cancelled)location.reload();}).catch(e=>{gate=false;console.warn('HMP isolation service worker unavailable:',e)});})();</script><link rel="manifest" href="manifest.webmanifest"><link rel="icon" type="image/png" href="assets/icons/hmp-64.png"><script src="hmp-pwa.js" defer></script><title>HMP Web v246 — huge media player</title><link rel="stylesheet" href="./hmp-main.css?v=98b53d48"><script>
 // Large immutable companion assets are served from hmpweb_storage when hosted.
 // file:// downloads keep using their local copies so the offline launcher works.
 // Raw GitHub is used until the storage repository's Pages site is enabled;
@@ -32,8 +32,8 @@ document.addEventListener('DOMContentLoaded',()=>{
     const tokens=el.dataset.media?.split(/\s+/)||[];
     if(!tokens.includes('image')) el.dataset.media=(el.dataset.media+' image').trim();
   });
-  document.title='HMP Web v245 — huge media player';
-  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v245 — huge media player';
+  document.title='HMP Web v246 — huge media player';
+  const ver=document.querySelector('.titlebar span:nth-child(2)');if(ver)ver.textContent='HMP Web v246 — huge media player';
   const volume=document.getElementById('volume');
   if(volume)Object.assign(volume,{type:'number',min:'-1',max:'1',step:'.01'});
   for(const [id,min,max,step] of [['media-balance',-100,100,1],['media-chorus',0,100,1],['media-reverb',0,100,1]]){
@@ -53,11 +53,11 @@ document.addEventListener('DOMContentLoaded',()=>{
 <script src="./hmp-first-run.js?v=0e19be11"></script><script src="./hmp-eq-math.js?v=f7fa61df"></script><script src="./hmp-svg-fit.js?v=1cf950ff"></script><script src="./hmp-eq-editor.js?v=ccd73667"></script><script src="./hmp-pinch-wheel.js"></script>
 <script src="./hmp-native-video-speed.js"></script>
 <script src="./visual-viewers/image-viewer-dev2.js?v=d0f9171d"></script>
-<script src="./hmp-psd-viewer.js?v=0"></script>
+<script src="./hmp-psd-viewer.js?v=19d836b4"></script>
 
-<script src="./visual-viewers/cad-assets/cad-depth.js?v=17b1caac"></script>
-<script src="./visual-viewers/cad-viewer-dev2.js?v=c61d5e36"></script>
-<script src="./visual-viewers/cad-exchange-dev2.js?v=d6989d99"></script>
+<script src="./visual-viewers/cad-assets/cad-depth.js?v=9c74b246"></script>
+<script src="./visual-viewers/cad-viewer-dev2.js?v=283f852c"></script>
+<script src="./visual-viewers/cad-exchange-dev2.js?v=8841896e"></script>
 <script src="./visual-viewers/fcstd-viewer.js?v=26e02714"></script>
 <script src="./hmp-playback-graph.js"></script><script src="./hmp-video-fx.js"></script>
 <script src="./visual-viewers/kicad-viewer.js?v=598b846d"></script>
@@ -74,13 +74,13 @@ document.addEventListener('DOMContentLoaded',()=>{
 <script src="./hmp-v120-bridge.js"></script>
 <script>if(globalThis.isSecureContext&&'serviceWorker' in navigator)globalThis.hmpSegSw=navigator.serviceWorker.register('hmp-coi-sw.js',{scope:'./hmp-'}).then(r=>{const w=r.active||r.waiting||r.installing;return !w||w.state==='activated'?r:new Promise(res=>{w.addEventListener('statechange',()=>{if(w.state==='activated')res(r)});setTimeout(()=>res(r),5000)})}).catch(()=>null);</script>
 <script>globalThis.hmpViewerState={};globalThis.hmpViewersReady=new Promise(res=>{globalThis.hmpViewerState.done=res;});</script>
-<script type="module" src="./visual-viewers/pdf-viewer-dev2.mjs?v=651e98f7" onload="hmpViewerState.pdf='loaded';hmpViewerState.done()" onerror="hmpViewerState.pdf='failed';setTimeout(()=>console.warn('pdf-viewer.mjs failed to load'),3000);hmpViewerState.done()"></script>
-<link rel="stylesheet" href="hmp-first-run.css?v=d03786a9"><link rel="stylesheet" href="hmp-editor-ui.css?v=517adaa4"><link rel="stylesheet" href="hmp-media-editor.css?v=a225cea3"><link rel="stylesheet" href="./hmp-page.css?v=0">
+<script type="module" src="./visual-viewers/pdf-viewer-dev2.mjs?v=3da4f7da" onload="hmpViewerState.pdf='loaded';hmpViewerState.done()" onerror="hmpViewerState.pdf='failed';setTimeout(()=>console.warn('pdf-viewer.mjs failed to load'),3000);hmpViewerState.done()"></script>
+<link rel="stylesheet" href="hmp-first-run.css?v=d03786a9"><link rel="stylesheet" href="hmp-editor-ui.css?v=517adaa4"><link rel="stylesheet" href="hmp-media-editor.css?v=a225cea3"><link rel="stylesheet" href="./hmp-page.css?v=51cf0cbc">
 
 
 </head>
 <body><dialog id="dlg-recording" aria-labelledby="recording-host-title"><div class="caption"><span id="recording-host-title">Recording</span><button id="recording-host-close" data-close aria-label="Close">×</button></div><div class="dialogbody"><div id="recording-chooser"><p>Choose what to record:</p><div class="tool-actions"><button type="button" data-recording-tool="rec-audio">Record audio</button><button type="button" data-recording-tool="rec-video">Record video</button><button type="button" data-recording-tool="photo">Take photo</button></div></div><div id="recording-panels"></div></div></dialog>
-<header class="titlebar"><span class="appicon">♫</span><span>HMP Web v245 — huge media player</span><button id="fullscreen" title="Full screen" aria-label="Full screen">□</button></header>
+<header class="titlebar"><span class="appicon">♫</span><span>HMP Web v246 — huge media player</span><button id="fullscreen" title="Full screen" aria-label="Full screen">□</button></header>
 <nav class="menubar" aria-label="Main menu">
 <details class="menu"><summary><u>F</u>ile</summary><div class="popup"><label class="file-command" for="midi">Open… <kbd>Ctrl+O</kbd></label><label class="file-command" for="music-folder">Open Folder…</label><button id="file-save-as" type="button">Save As…</button><button id="file-print" type="button" disabled>Print… <kbd>Ctrl+P</kbd></button><button id="make-mr" hidden>Make MR (remove vocals)…</button><button id="fileplaylist" data-dialog="playlist" aria-haspopup="dialog" aria-controls="playlist">Playlist…</button><hr><label>Recent <select id="recent"><option value="">Select</option></select></label><button id="clearrecent">Clear All</button><hr><details class="tools-group" id="tools-group"><summary>Tools ▸</summary><div class="tools-items"><details class="tools-group" id="tools-transcribe"><summary>Transcribe</summary><div class="tools-items"><label class="file-command" for="reverse-recording">Transcribe MIDI/lyrics</label><label class="file-command" for="voice-recording">Transcribe Speech</label><button id="save-lrc" hidden>Save transcription (.lrc)…</button><button id="save-smi" hidden>Save transcription (.smi)…</button><button id="save-txt" hidden>Save transcription (.txt)…</button></div></details><button id="tool-recording" data-tool="recording" aria-haspopup="dialog" aria-controls="dlg-recording">Recording…</button><button id="tool-media-editor" data-tool="media-editor" aria-haspopup="dialog" aria-controls="dlg-media-editor">Media editor&hellip;</button><button id="tool-audio-editor" data-tool="audio-editor" aria-haspopup="dialog" aria-controls="dlg-audio-editor">Audio editor&hellip;</button><button id="tool-score-editor" data-tool="score-editor" aria-haspopup="dialog" aria-controls="dlg-score-editor">Score editor&hellip;</button></div></details><hr><button data-dialog="metadata">File Information…</button></div></details>
 <details class="menu" id="play-menu"><summary><u>P</u>lay</summary><div class="popup"><button data-key="KeyP">Play <kbd>1</kbd></button><button data-key="KeyA">Pause <kbd>2</kbd></button><button data-click="stop">Stop <kbd>3</kbd></button><button data-click="replay">Replay <kbd>4</kbd></button><hr><button data-key="ArrowUp">Volume Up <kbd>5</kbd></button><button data-key="ArrowDown">Volume Down <kbd>6</kbd></button><button data-click="forward">Skip Forward <kbd>7</kbd></button><button data-click="back">Skip Back <kbd>8</kbd></button><hr><button data-key="Digit9">Pitch Up <kbd>9</kbd></button><button data-key="Digit0">Pitch Down <kbd>0</kbd></button><button data-key="Minus">Speed Up <kbd>-</kbd></button><button data-key="Equal">Speed Down <kbd>=</kbd></button><hr><button id="bookmark-add">Add Bookmark</button><button data-dialog="bookmarks">Bookmarks…</button><hr><button data-click="resetplay">Reset</button><button data-dialog="playsettings" data-media="playback">Play Settings…</button></div></details>
@@ -397,7 +397,7 @@ document.addEventListener('DOMContentLoaded',()=>{
 </ul>
 </div></details>
 </div><div class="dialogbottom"><button data-close>OK</button></div></dialog>
-<script src="./hmp-menus.js?v=0"></script>
+<script src="./hmp-menus.js?v=1d761994"></script>
 <script src="./modules/singing.js?v=6517450c"></script>
 
 <script src="./modules/player.js?v=298e4d1c"></script>
@@ -409,24 +409,24 @@ document.addEventListener('DOMContentLoaded',()=>{
 <script src="./modules/hmp-rules.js?v=46b0c1f8"></script>
 
 <script src="./modules/metadata.js?v=1b3c89e7"></script>
-<script src="./modules/midi-cursor.js?v=0"></script>
-<script src="./modules/score-pdf.js?v=0"></script>
-<script src="./modules/score-pages.js?v=0"></script>
-<script src="./modules/score-repeats.js?v=0"></script>
-<script src="./modules/score-notation.js?v=0"></script>
-<script src="./modules/sheet-zoom.js?v=0"></script>
-<script src="./modules/visual-timeline.js?v=0"></script>
-<script src="./modules/subtitles.js?v=0"></script>
-<script src="./modules/mev-cursor.js?v=0"></script>
-<script src="./modules/pcm-cache.js?v=0"></script>
-<script src="./modules/stft.js?v=0"></script>
-<script src="./modules/web-midi.js?v=0"></script>
-<script src="./modules/extras.js?v=0"></script>
-<script src="./modules/tuning.js?v=0"></script>
-<script src="./modules/sf2.js?v=0"></script>
-<script src="./modules/midi.js?v=0"></script>
-<script src="./modules/video-pitch.js?v=0"></script>
-<script src="./modules/media-effects.js?v=0"></script>
-<script src="./modules/media-stretch.js?v=0"></script>
-<script src="./modules/view.js?v=0"></script>
-<script src="./hmp-page-main.js?v=0"></script><script src="hmp-wav-header.js?v=5a8dee67"></script><script src="hmp-rec-common.js?v=049c92bc"></script><script src="hmp-rec-audio.js?v=6f689ae2"></script><script src="hmp-rec-photo.js"></script><script src="hmp-rec-video-dev2.js?v=9cce7fed"></script><script src="hmp-editor-curves.js?v=2b9f1bd5"></script><script src="hmp-editor-graph.js?v=bfb623a6"></script><script src="hmp-midi-automation.js"></script><script src="hmp-automation-clock.js"></script><script src="hmp-automated-midi-pcm.js?v=73a7b4ab"></script><script src="hmp-live-wave.js"></script><script src="hmp-reverse-midi.js"></script><script src="hmp-stream-wav.js?v=27083d86"></script><script src="hmp-midi-render-fx.js?v=9ff94fef"></script><script src="hmp-stream-png.js?v=5571598b"></script><script src="hmp-editor-webm.js?v=e602f13f"></script><script src="hmp-editor-audio-tools.js?v=556370d7"></script><script src="hmp-editor-keyframes.js?v=bb217bf3"></script><script src="hmp-editor-tracks.js?v=50e19ac4"></script><script src="hmp-editor-render.js?v=25f997bf"></script><script src="hmp-editor-text.js?v=1d6207b2"></script><script src="hmp-editor-subs.js?v=feb05e58"></script><script src="hmp-editor-fx.js?v=294198a9"></script><script src="hmp-editor-trans.js?v=6d6be46b"></script><script src="hmp-media-editor.js?v=daad216b"></script><script src="hmp-equation.js?v=8740e667"></script><script src="hmp-curve-eval.js?v=7d9de94f"></script><script src="hmp-curve-editor.js?v=b1d701bd"></script><script src="hmp-fft.js?v=d5e19c29"></script><script src="hmp-audio-dsp.js?v=a7b70242"></script><script src="hmp-audio-expr.js?v=d7263937"></script><script src="hmp-audio-oplog.js?v=7476e8f4"></script><script src="hmp-audio-specpanel.js?v=6b22ae34"></script><script src="hmp-editor-shortcuts.js?v=d1f48738"></script><script src="hmp-audio-long.js?v=61ea2b66"></script><script src="hmp-audio-edit.js?v=d00b5161"></script><script src="hmp-score-edit.js?v=91110809"></script><script src="hmp-editor-focus.js?v=0b8ca7f2"></script><script src="hmp-convert-av.js"></script><script src="hmp-convert-img.js?v=c7d131f8"></script><script src="hmp-convert-cad.js"></script><script src="hmp-convert-doc.js?v=676d12f7"></script><script src="hmp-convert-pcb.js?v=8034d60a"></script></body></html>
+<script src="./modules/midi-cursor.js?v=82b1cbc6"></script>
+<script src="./modules/score-pdf.js?v=a8c51681"></script>
+<script src="./modules/score-pages.js?v=c39fd66c"></script>
+<script src="./modules/score-repeats.js?v=e9e21a03"></script>
+<script src="./modules/score-notation.js?v=97b81938"></script>
+<script src="./modules/sheet-zoom.js?v=8519082c"></script>
+<script src="./modules/visual-timeline.js?v=0b1060de"></script>
+<script src="./modules/subtitles.js?v=3fda90d2"></script>
+<script src="./modules/mev-cursor.js?v=0fec0600"></script>
+<script src="./modules/pcm-cache.js?v=1de10145"></script>
+<script src="./modules/stft.js?v=ddca34b9"></script>
+<script src="./modules/web-midi.js?v=972dfdca"></script>
+<script src="./modules/extras.js?v=45700aa5"></script>
+<script src="./modules/tuning.js?v=9e4dde24"></script>
+<script src="./modules/sf2.js?v=e87dbbcd"></script>
+<script src="./modules/midi.js?v=c3b175b3"></script>
+<script src="./modules/video-pitch.js?v=38f805ff"></script>
+<script src="./modules/media-effects.js?v=b72c40f4"></script>
+<script src="./modules/media-stretch.js?v=b66ae86d"></script>
+<script src="./modules/view.js?v=9d73ebf0"></script>
+<script src="./hmp-page-main.js?v=a18962c9"></script><script src="hmp-wav-header.js?v=5a8dee67"></script><script src="hmp-rec-common.js?v=049c92bc"></script><script src="hmp-rec-audio.js?v=6f689ae2"></script><script src="hmp-rec-photo.js"></script><script src="hmp-rec-video-dev2.js?v=9cce7fed"></script><script src="hmp-editor-curves.js?v=2b9f1bd5"></script><script src="hmp-editor-graph.js?v=bfb623a6"></script><script src="hmp-midi-automation.js"></script><script src="hmp-automation-clock.js"></script><script src="hmp-automated-midi-pcm.js?v=73a7b4ab"></script><script src="hmp-live-wave.js"></script><script src="hmp-reverse-midi.js"></script><script src="hmp-stream-wav.js?v=27083d86"></script><script src="hmp-midi-render-fx.js?v=9ff94fef"></script><script src="hmp-stream-png.js?v=5571598b"></script><script src="hmp-editor-webm.js?v=e602f13f"></script><script src="hmp-editor-audio-tools.js?v=556370d7"></script><script src="hmp-editor-keyframes.js?v=bb217bf3"></script><script src="hmp-editor-tracks.js?v=50e19ac4"></script><script src="hmp-editor-render.js?v=25f997bf"></script><script src="hmp-editor-text.js?v=1d6207b2"></script><script src="hmp-editor-subs.js?v=feb05e58"></script><script src="hmp-editor-fx.js?v=294198a9"></script><script src="hmp-editor-trans.js?v=6d6be46b"></script><script src="hmp-media-editor.js?v=daad216b"></script><script src="hmp-equation.js?v=8740e667"></script><script src="hmp-curve-eval.js?v=7d9de94f"></script><script src="hmp-curve-editor.js?v=b1d701bd"></script><script src="hmp-fft.js?v=d5e19c29"></script><script src="hmp-audio-dsp.js?v=a7b70242"></script><script src="hmp-audio-expr.js?v=d7263937"></script><script src="hmp-audio-oplog.js?v=7476e8f4"></script><script src="hmp-audio-specpanel.js?v=6b22ae34"></script><script src="hmp-editor-shortcuts.js?v=d1f48738"></script><script src="hmp-audio-long.js?v=61ea2b66"></script><script src="hmp-audio-edit.js?v=d00b5161"></script><script src="hmp-score-edit.js?v=5ea48d44"></script><script src="hmp-editor-focus.js?v=0b8ca7f2"></script><script src="hmp-convert-av.js"></script><script src="hmp-convert-img.js?v=c7d131f8"></script><script src="hmp-convert-cad.js"></script><script src="hmp-convert-doc.js?v=676d12f7"></script><script src="hmp-convert-pcb.js?v=8034d60a"></script></body></html>

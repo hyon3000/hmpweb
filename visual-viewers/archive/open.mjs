@@ -5,11 +5,11 @@
 // (opfs-temp.mjs tempScope, option `temp` or arc.setTemp later; the caller disposes the scope): blob(name) then returns that disk-backed File and read(name) works
 // for members up to MAX_UNPACKED. Without a scope (or without OPFS / free disk) such an archive keeps the old refusal (ArchiveError 'too-big' / 'no-disk').
 // allowBig: open such an archive anyway (a scope is set later with setTemp). onProgress(0..1) reports the streaming decode.
-import { ArchiveError, MAX_UNPACKED, readBytes } from './common.mjs?v=12678b62';
-import { openRar, rarVersion } from './rar.mjs?v=910fe579';
-import { openSevenZip, isSevenZip } from './sevenzip.mjs?v=15cd08df';
+import { ArchiveError, MAX_UNPACKED, readBytes } from './common.mjs?v=8eefb130';
+import { openRar, rarVersion } from './rar.mjs?v=fa6d0972';
+import { openSevenZip, isSevenZip } from './sevenzip.mjs?v=f5d5ac08';
 import { spillMembers, requireRoom } from './spill.mjs';
-export { ArchiveError, MAX_UNPACKED, setMaxUnpackedForTests } from './common.mjs?v=12678b62';
+export { ArchiveError, MAX_UNPACKED, setMaxUnpackedForTests } from './common.mjs?v=8eefb130';
 export { tune as rarWindowTune, planWindow as rarPlanWindow } from './rar-stream.mjs'; // tests only
 export const archiveKind = async file => { if (file.size < 8) return null; const h = await readBytes(file, 0, 4); if (h[0] === 0x52 && h[1] === 0x61 && await rarVersion(file)) return 'rar'; if (h[0] === 0x37 && h[1] === 0x7a && await isSevenZip(file)) return '7z'; if (h[0] === 0x50 && h[1] === 0x4b) return 'zip'; return null; };
 export async function openArchive(file, { password = null, signal, temp = null, allowBig = false, onProgress } = {}) {
@@ -62,7 +62,7 @@ export async function openArchive(file, { password = null, signal, temp = null, 
     return { kind, encrypted: a.encrypted, entries: a.entries.map(e => ({ name: e.name, size: e.size, dir: e.dir })), read, blob, bigRun: n => isBig(a.entries[idx.get(n)]), setTemp };
   }
   if (kind === 'zip') {
-    const { openZipArchive } = await import('../ebook/archive.mjs?v=4c4c56c3');
+    const { openZipArchive } = await import('../ebook/archive.mjs?v=cdc8d198');
     const z = await openZipArchive(file, { signal });
     return { kind, encrypted: false, entries: z.entries.map(e => ({ name: e.name, size: e.size, dir: false })), read: async n => new Uint8Array(await (await z.blob(n)).arrayBuffer()), blob: (n, t) => z.blob(n, t), bigRun: () => false, setTemp };
   }

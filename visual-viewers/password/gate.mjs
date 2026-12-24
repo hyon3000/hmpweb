@@ -31,11 +31,11 @@ async function detect(file, ext, signal) {
   const h = new Uint8Array(await file.slice(0, 8).arrayBuffer());
   const cfbMagic = h[0] === 0xd0 && h[1] === 0xcf && h[2] === 0x11 && h[3] === 0xe0, zip = h[0] === 0x50 && h[1] === 0x4b;
   if (cfbMagic && OOX.has(ext)) { const m = await import('./ooxml.mjs?v=327ebc30'), c = await m.inspectOoxml(file, signal); if (c) return { kind: 'ooxml', m, c }; }
-  if (cfbMagic && LEG.has(ext)) { const m = await import('./legacy.mjs?v=1aafb6b9'), c = await m.inspectLegacy(file, signal); if (c) return { kind: 'legacy', m, c }; }
-  if (cfbMagic && PPT.has(ext)) { const m = await import('./ppt.mjs?v=84e02726'), c = await m.inspectPpt(file, signal); if (c) return { kind: 'ppt', m, c }; }
-  if (zip && ODFX.has(ext)) { const m = await import('./odf.mjs?v=f50bbabf'), c = await m.inspectOdf(file, signal); if (c) return c.distribution ? { kind: 'hwpxdist', c } : { kind: 'odf', m, c }; }
-  if (cfbMagic && ext === 'hwp') { const m = await import('./hwp-dist.mjs?v=6d215bb8'), c = await m.inspectHwpDist(file, signal); if (c?.kind === 'dist') return { kind: 'hwpdist', m, c }; if (c?.kind === 'password') return { kind: 'hwppw', m: await import('./hwp-pw.mjs?v=3b7af9c3'), c }; }
-  if ((h[0] === 0x52 && h[1] === 0x61) || (h[0] === 0x37 && h[1] === 0x7a)) { const m = await import('./archive.mjs?v=5d668262'), c = await m.inspectArchive(file, signal); if (c) return { kind: 'archive', m, c }; }
+  if (cfbMagic && LEG.has(ext)) { const m = await import('./legacy.mjs?v=c3fa63ac'), c = await m.inspectLegacy(file, signal); if (c) return { kind: 'legacy', m, c }; }
+  if (cfbMagic && PPT.has(ext)) { const m = await import('./ppt.mjs?v=05d8c7a4'), c = await m.inspectPpt(file, signal); if (c) return { kind: 'ppt', m, c }; }
+  if (zip && ODFX.has(ext)) { const m = await import('./odf.mjs?v=10d6416d'), c = await m.inspectOdf(file, signal); if (c) return c.distribution ? { kind: 'hwpxdist', c } : { kind: 'odf', m, c }; }
+  if (cfbMagic && ext === 'hwp') { const m = await import('./hwp-dist.mjs?v=69e31a1a'), c = await m.inspectHwpDist(file, signal); if (c?.kind === 'dist') return { kind: 'hwpdist', m, c }; if (c?.kind === 'password') return { kind: 'hwppw', m: await import('./hwp-pw.mjs?v=67bd29f3'), c }; }
+  if ((h[0] === 0x52 && h[1] === 0x61) || (h[0] === 0x37 && h[1] === 0x7a)) { const m = await import('./archive.mjs?v=d0bca5ea'), c = await m.inspectArchive(file, signal); if (c) return { kind: 'archive', m, c }; }
   if (zip && (ext === 'cbz' || ext === 'zip')) { const m = await import('./zip.mjs?v=b0dafd27'), c = await m.inspectZip(file, signal); if (c) return { kind: 'zip', m, c }; }
   return null;
 }
@@ -44,7 +44,7 @@ async function tryPassword(d, file, pw, progress, signal, temp) {
   if (d.kind === 'hwppw') { const k = await d.m.unlockHwpPw(d.c, pw); return k ? d.m.decryptHwpPw(file, d.c, k, { signal, temp }) : null; }
   if (d.kind === 'ooxml') { const key = await d.m.deriveKey(d.c.info, pw, p => progress(p * 0.5)); if (!key) return null; return d.m.decryptPackage(file, d.c, key, { signal, temp, onProgress: p => progress(0.5 + p / 2) }); }
   if (d.kind === 'legacy') { const u = await d.m.unlockLegacy(d.c, pw); return u ? d.m.decryptLegacy(file, d.c, u, { signal, temp, onProgress: progress }) : null; }
-  if (d.kind === 'ppt') { const l = await import('./legacy.mjs?v=1aafb6b9'), u = await l.unlockLegacy(d.c, pw); return u ? d.m.decryptPpt(file, d.c, u, { signal, temp, onProgress: progress }) : null; }
+  if (d.kind === 'ppt') { const l = await import('./legacy.mjs?v=c3fa63ac'), u = await l.unlockLegacy(d.c, pw); return u ? d.m.decryptPpt(file, d.c, u, { signal, temp, onProgress: progress }) : null; }
   if (d.kind === 'archive') { const u = await d.m.unlockArchive(file, d.c, pw, signal); return u ? d.m.decryptArchive(file, d.c, u, { signal, temp, onProgress: progress }) : null; }
   if (d.kind === 'odf') { const u = await d.m.unlockOdf(file, d.c, pw); return u ? d.m.decryptOdf(file, d.c, u, { signal, temp, onProgress: progress }) : null; }
   const u = await d.m.unlockZip(file, d.c, pw); return u ? d.m.decryptZip(file, d.c, u, { signal, temp, onProgress: progress }) : null;

@@ -2,8 +2,8 @@
 // RAR 2.9 / 3.x / 4.x filter programs. RAR stores post-processing filters as small programs for its own virtual machine; the six filters
 // every RAR writer emits are recognised by the length and CRC32 of their program (as other readers do) and run natively. Any other program
 // is reported as 'unsupported'. Written from the public description of the format.
-import { ArchiveError } from './common.mjs?v=12678b62';
-import { Bits } from './huff.mjs?v=9970d751';
+import { ArchiveError } from './common.mjs?v=8eefb130';
+import { Bits } from './huff.mjs?v=fc540d2a';
 const CRC = (() => { const t = new Uint32Array(256); for (let i = 0; i < 256; i++) { let c = i; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[i] = c >>> 0; } return t; })();
 const crc32 = b => { let c = 0xffffffff; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
 // [code length, CRC32 of the whole program (first byte is its XOR check byte)] -> filter

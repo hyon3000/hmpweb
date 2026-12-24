@@ -1,4 +1,4 @@
-import {selectVisible3} from './cad-visibility.mjs?v=32f7618d';
+import {selectVisible3} from './cad-visibility.mjs?v=ff346b9a';
 // Append-only disk BVH: a bounded fanout forest, leaf batches and no RAM directory.
 const N=256,F=32,S=80,I=64;
 const empty=()=>[Infinity,Infinity,Infinity,-Infinity,-Infinity,-Infinity],dv=b=>new DataView(b.buffer,b.byteOffset,b.byteLength);

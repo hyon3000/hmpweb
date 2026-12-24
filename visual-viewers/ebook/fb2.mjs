@@ -5,7 +5,7 @@
 import { BookError } from './zip-reader.mjs?v=657d68d4';
 import { parseXml, child, kids, find, findAll, textOf, clean, decodeText, declaredEncoding } from './xml-lite.mjs?v=680701cc';
 import { buildChapter, stripForSearch } from './sanitize.mjs?v=f87f61d5';
-import { memberSource, spillToDisk, makeParts } from './member-source.mjs?v=b1b61ac4';
+import { memberSource, spillToDisk, makeParts } from './member-source.mjs?v=466e3d3a';
 
 const WIN = 4 * 1024 * 1024, BIG_SECTION = 4 * 1024 * 1024, PART = 1024 * 1024, SMALL_ZIPPED = 8 * 1024 * 1024; // a section over 4 MB is shown in 1 MB windows ("part 2 of 9")
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

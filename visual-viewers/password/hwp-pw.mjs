@@ -13,8 +13,8 @@
 import { desEcbDecrypt } from './des.mjs';
 import { inflate } from '../office-region/flate.mjs?v=7806cbf2';
 import { tidyDeflate, tidyDeflateLength } from './deflate-end.mjs';
-import { streamBlob, SPILL_MIN, STEP } from './spill.mjs?v=0';
-import { writeCfb } from './cfb-write.mjs?v=99facb9a';
+import { streamBlob, SPILL_MIN, STEP } from './spill.mjs?v=6889043f';
+import { writeCfb } from './cfb-write.mjs?v=2c524455';
 import { PwError } from './ooxml.mjs?v=327ebc30';
 import { concat } from './crypto.mjs?v=ea39d5cf';
 const LIMIT = 1 << 29, ENC = /^(DocInfo|BodyText\/Section\d+|Scripts\/(JScriptVersion|DefaultJScript))$/;

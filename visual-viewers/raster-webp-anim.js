@@ -71,7 +71,7 @@ async function open(file,signal){
  let worker=null,jobId=0;const jobs=new Map();
  function recycle(buf){if(worker&&!closed)try{worker.postMessage({give:buf},[buf])}catch{}}   // the result buffer goes back to the worker for the next frame (no new 64 MB allocation per frame)
  function rowDecode(blob,w,h,rw,rh){
-  if(!worker){worker=new Worker(new URL('./raster-webp-frame-worker.js?v=0',BASE));
+  if(!worker){worker=new Worker(new URL('./raster-webp-frame-worker.js?v=c1c413b7',BASE));
    worker.onmessage=({data:m})=>{const j=jobs.get(m.id);if(!j)return;jobs.delete(m.id);m.rgba?j.res(m.rgba):j.rej(Object.assign(Error(m.error||'frame'),{friendly:true}))};
    worker.onerror=()=>{for(const j of jobs.values())j.rej(Error('worker'));jobs.clear()}}
   return new Promise((res,rej)=>{const id=++jobId;jobs.set(id,{res,rej});worker.postMessage({id,blob,w,h,rw,rh})})}

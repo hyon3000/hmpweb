@@ -7,7 +7,7 @@ import { parseAR, arSymbols, arMemberInfo, arSniff } from './exe-ar.mjs?v=e92bd6
 import { sniffText, parseImageText, guessArch, rawModel } from './exe-raw.mjs?v=21aa1963';
 import { omfSniffLib, omfSniffObj, parseOMFLib, parseOMFObj, omfMemberInfo, omfSummary, omfHandle } from './exe-omf.mjs?v=0c0af069';
 import { implibProbe, implibHandle, undecorate } from './exe-implib.mjs?v=7172e319';
-import { javaWanted, openJava, javaOp, javaListing, javaInfoRows } from './exe-java.mjs?v=67b9e750';
+import { javaWanted, openJava, javaOp, javaListing, javaInfoRows } from './exe-java.mjs?v=4e397c21';
 import { prepare, makeCtx, decodeForward, decodeBefore, enrich, hexRows, scanStrings, sampleEntropy, vaToOff, funcAt, funcEnd } from './exe-decode.mjs?v=ef2841bc';
 class Fold { constructor() { this.all = false; this.set = new Set(); this.except = new Set(); } has(v) { return this.all ? !this.except.has(v) : this.set.has(v); } get size() { return this.all ? 0 : this.set.size; } [Symbol.iterator]() { return this.all ? [][Symbol.iterator]() : this.set[Symbol.iterator](); } }
 let W = null, stack = [], strIdx = null, cancelFlag = { c: 0 }; const post = (m, t) => postMessage(m, t);

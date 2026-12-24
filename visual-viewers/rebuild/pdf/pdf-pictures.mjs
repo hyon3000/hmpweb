@@ -10,7 +10,7 @@
 // Picture = { image:{bytes, mime, pxWidth, pxHeight, name}, width, height, at:{kind:'page', page, x, y} }  (pt; x,y = top-left from the page's top-left as SHOWN)
 import { Lexer, parseValue, Ref, Name, Str, Stream, Op, PdfDoc, serValue } from './pdf-objs.mjs?v=d7a6faf0';
 import { PdfWriter, latin1, pdfNum } from './pdf-writer.mjs?v=ead3f090';
-import { Rd, PdfFile } from './pdf-lazy.mjs?v=0';
+import { Rd, PdfFile } from './pdf-lazy.mjs?v=34abe89a';
 import { writeImageXObject, writeRgbaXObject, putStream } from './pdf-image.mjs?v=62109816';
 
 const friendly = (code, msg) => Object.assign(new Error(msg), { code, friendly: true });
@@ -75,7 +75,7 @@ async function makeCrypt(pdf, password) {
   const method = name => { if (V < 4) return 'RC4'; if (!name || name.n === 'Identity') return 'None'; const m = cf[name.n]?.CFM?.n; return m === 'V2' ? 'RC4' : m === 'AESV2' ? 'AESV2' : m === 'AESV3' ? 'AESV3' : 'None'; };
   let fileKey, n = 32;
   if (R >= 5) {
-    const { unlockPdf } = await import('../../password/pdf-encrypt.mjs?v=b09fcb4f'); let k = null;
+    const { unlockPdf } = await import('../../password/pdf-encrypt.mjs?v=b775d1e1'); let k = null;
     try { k = await unlockPdf(e, password ?? ''); } catch { throw UNSUP('This PDF uses a kind of protection that pictures cannot be added to here.'); }
     if (!k) throw WRONG_PW(); fileKey = k;
   } else {
@@ -162,7 +162,7 @@ async function incremental(src, pictures, { password } = {}) {
 // ---------------------------------------------------------------- text edits (or a fallback): the rebuild writer draws the pictures too
 const hasTextEdits = m => !!m?.pages?.some(p => p.runs.some(r => r.edited || r.removed));
 async function viaRebuild(file, pictures, { model, textEdits, password } = {}, why = '') {
-  const R = await import('./pdf-rebuild.mjs?v=24f9be11'); let m = model, own = false;
+  const R = await import('./pdf-rebuild.mjs?v=91b5e94b'); let m = model, own = false;
   if (!m) { if ((file.size ?? file.length) > LIMIT_REBUILD) throw friendly('too-big', 'This PDF is too large to add pictures to here (limit for this kind of file: 25 MB). Pictures can be added to smaller PDFs.'); m = await R.load(file, password ? { docParams: { password } } : {}); own = true; }
   try {
     if (!m.editable) throw friendly('too-big', m.note || 'This PDF cannot get pictures added here.');

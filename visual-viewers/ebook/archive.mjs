@@ -2,7 +2,7 @@
 // Page sources for comic archives: ZIP (CBZ, through zip-reader.mjs), TAR (CBT), RAR (CBR) and 7-Zip (CB7).
 // Each returns {entries:[{name,size}], blob(name,type), text(name)}; only headers are read when opening, member data when a page is shown.
 import { openZipBook, BookError } from './zip-reader.mjs?v=657d68d4';
-import { diskBlob, bytesToDiskBlob } from './member-source.mjs?v=b1b61ac4';
+import { diskBlob, bytesToDiskBlob } from './member-source.mjs?v=466e3d3a';
 import { tempScope } from '../opfs-temp.mjs';
 const BIG_PAGE = 16 * 1024 * 1024; // a page above this goes through a disk file instead of memory
 const U8 = new TextDecoder('utf-8');
@@ -78,5 +78,5 @@ const wrap = async (open, file, signal, onProgress) => {
   const bytes = async n => { if (a.bigRun?.(n) && map.get(n)?.size > 8e6) return new Uint8Array(await (await blob(n)).slice(0, 8e6).arrayBuffer()); return (await get(n)).subarray(0, 8e6); };
   return { kind: a.kind, packed: false, entries: [...map.values()].map(e => ({ name: e.name, size: e.size })), blob, bytes, dispose() { disk.dispose(); scope.dispose(); } };
 };
-export async function openRarArchive(file, { signal, onProgress } = {}) { const { openArchive } = await import('../archive/open.mjs?v=4c4c56c3'); return wrap(openArchive, file, signal, onProgress); }
+export async function openRarArchive(file, { signal, onProgress } = {}) { const { openArchive } = await import('../archive/open.mjs?v=cdc8d198'); return wrap(openArchive, file, signal, onProgress); }
 export const openSevenArchive = openRarArchive; // openArchive() recognises the format itself

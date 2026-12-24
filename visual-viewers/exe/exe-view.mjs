@@ -39,7 +39,7 @@ export async function mountExeFile(file, container, { signal } = {}) {
   root.innerHTML = '<div class="hxe-sum"></div><div class="hxe-note">This file is only displayed. It is never run.</div><div class="hxe-bar"></div><div class="hxe-tabs"></div><div class="hxe-prog"><i></i></div><div class="hxe-body"></div><div class="hxe-st"></div>';
   const $ = s => root.querySelector(s); const sumEl = $('.hxe-sum'), barEl = $('.hxe-bar'), tabsEl = $('.hxe-tabs'), body = $('.hxe-body'), st = $('.hxe-st'), prog = $('.hxe-prog i');
   const hintEl = makeHintLine(); hintEl.hidden = true; barEl.after(hintEl);
-  let worker = new Worker(new URL('./exe-worker.mjs?v=97090486', import.meta.url), { type: 'module' }); let seq = 0; const pend = new Map(); const listeners = new Set(); let closed = false;
+  let worker = new Worker(new URL('./exe-worker.mjs?v=0bf70a68', import.meta.url), { type: 'module' }); let seq = 0; const pend = new Map(); const listeners = new Set(); let closed = false;
   worker.onmessage = e => { const m = e.data; if (m.id && pend.has(m.id)) { const p = pend.get(m.id); pend.delete(m.id); m.ok === false ? p.rej(new Error(m.err)) : p.res(m); } else for (const l of listeners) l(m); };
   worker.onerror = e => { setStatus('The viewer helper stopped unexpectedly. Please reopen the file.'); };
   const ask = (t, o = {}, tr) => new Promise((res, rej) => { const id = ++seq; pend.set(id, { res, rej }); worker.postMessage({ id, t, ...o }, tr); });

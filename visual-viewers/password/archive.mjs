@@ -2,7 +2,7 @@
 // Password-protected RAR and 7-Zip archives for the shared password gate (gate.mjs): same three steps as zip.mjs -
 // inspectArchive (is it protected?), unlockArchive (does the password fit? the format's own check decides), decryptArchive (rebuild an ordinary
 // stored ZIP of the plain files, which the normal archive / comic viewers open). The original file is never changed.
-import { openArchive, archiveKind, ArchiveError, MAX_UNPACKED } from '../archive/open.mjs?v=4c4c56c3';
+import { openArchive, archiveKind, ArchiveError, MAX_UNPACKED } from '../archive/open.mjs?v=cdc8d198';
 import { zipBlob, crc32 } from '../office-region/zip-build.mjs?v=36bc7e2a';
 import { SPILL_MIN, opfsAvailable } from '../opfs-temp.mjs';
 import { PwError } from './ooxml.mjs?v=327ebc30';

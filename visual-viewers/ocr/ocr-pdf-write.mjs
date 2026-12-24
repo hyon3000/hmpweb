@@ -11,7 +11,7 @@
 // and the result is the original File/Blob plus the appended bytes, so there is no size limit and memory does not grow with the file.
 // Line geometry is in PDF user space (points): {t, x, y, w, h, a(degrees, counter-clockwise), c} with x,y = centre of the line box.
 import { Ref, serValue } from '../rebuild/pdf/pdf-objs.mjs?v=d7a6faf0';
-import { Rd, PdfFile } from '../rebuild/pdf/pdf-lazy.mjs?v=0';
+import { Rd, PdfFile } from '../rebuild/pdf/pdf-lazy.mjs?v=34abe89a';
 import { PdfWriter, latin1, pdfNum, pdfName as nameStr, utf16hex } from '../rebuild/pdf/pdf-writer.mjs?v=ead3f090';
 
 const friendly = (code, msg) => Object.assign(new Error(msg), { code, friendly: true });

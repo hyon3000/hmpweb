@@ -4,7 +4,7 @@ import { BLOCK, CLEFS, normalizeScore, resolveStates, emptyScore, midiOf, parseP
 import { migrateTempo } from './score-tempo.mjs?v=507b4aff';
 import { mountKeys } from './score-panel-keys.mjs?v=079786fe';
 import { QA_INFO } from './score-accidentals.mjs?v=d8381332';
-import { ScoreEditor } from './score-editor.mjs?v=dd6de961';
+import { ScoreEditor } from './score-editor.mjs?v=d46cf6e4';
 import { ScoreStore } from './score-store.mjs?v=5e294033';
 import { dialogKeys, shut } from './score-dialog-keys.mjs';
 import { openForm, renderInspector, SCORE_FIELDS, PAGE_FIELDS, STAFF_FIELDS, MEASURE_FIELDS, ART_GROUPS, ART_NAMES, GM, CLEF_IDS, clefName, setPath, getPath } from './score-dialogs.mjs?v=5a0a45b9';
@@ -18,7 +18,7 @@ import { DUR_ICON, durBox } from './score-acc-icons.mjs?v=9869a5d8';
 import { mountControlsUi } from './score-panel-ctl.mjs?v=c71f464a';
 import { mountChordStrip } from './score-panel-chords.mjs?v=d802a759';
 import { mountEditTools } from './score-panel-tools.mjs?v=fe93a1b9';
-import { mountObjectsUi } from './score-objects-ui.mjs?v=ce345eea';
+import { mountObjectsUi } from './score-objects-ui.mjs?v=a4482f73';
 import { scoreToXml } from './score-xml.mjs?v=61aac6c8';
 import { gracePalette, graceKey } from './score-panel-grace.mjs?v=994eb582';
 import { ornKey, ORN_GROUPS, ORN_LINES } from './score-panel-orn.mjs?v=2ffcce7c';

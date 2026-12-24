@@ -2,8 +2,8 @@
 // Streaming driver for the RAR decoders (rar5-lz.mjs core5, rar3-lz.mjs core3): decodes the compressed files of one solid run one after another into a SLIDING
 // window (dictionary size + slack, never the whole run) and hands the finished bytes out in chunks. Filters (delta / x86 / ARM / RAR VM) are applied to the
 // finished bytes on the way out, so the window keeps the unfiltered bytes the dictionary needs. Memory: window + one packed chunk + one filter block (<= 4 MiB).
-import { ArchiveError } from './common.mjs?v=12678b62';
-import { IN_MARGIN } from './rar5-lz.mjs?v=c3438b18';
+import { ArchiveError } from './common.mjs?v=8eefb130';
+import { IN_MARGIN } from './rar5-lz.mjs?v=d3094481';
 const MIB = 1 << 20, MAX_WINDOW = 1024 * MIB, MAX_BLOCK = 4 * MIB, GAP = 65536; // GAP: a match started before the soft limit always fits (matches are far shorter)
 export const tune = { slack: 16 * MIB, maxDict: Infinity }; // tests only: a small window makes small fixtures slide it
 export const planWindow = (dict, total) => {

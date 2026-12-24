@@ -432,7 +432,7 @@ async function pictureOnlyEditor(ctx) {
   const pdf = kind === 'pdf', dvi = kind === 'dvi', tex = kind === 'tex';
   // What the saved file is, when it is not the same type as the original (shown in the Save As dialog before saving).
   let note = '';
-  if (dvi) note = (await import('./rebuild/pdf/pdf-pictures.mjs?v=24f9be11')).DVI_NOTE;
+  if (dvi) note = (await import('./rebuild/pdf/pdf-pictures.mjs?v=91b5e94b')).DVI_NOTE;
   else if (tex) note = await (await import('./doc-picture.mjs?v=6670fd3a')).textPictureExt('tex', 'note');
   return {
     hint: 'Drag a picture file onto the page to add it. Save As writes a new file; the original is not changed.',
@@ -508,7 +508,7 @@ export async function startEditing(ctx) {
   let impl;
   try {
     const base = { ...ctx, store, signal: abort.signal, fmtRefresh: () => bar?.refresh(), setStatus: t => ctx.status?.(t), mountParagraphs, attach: ctx.mode === 'text' && !htmlFrame, undo: () => api.undo(), redo: () => api.redo() };
-    impl = ctx.mode === 'pics' ? await pictureOnlyEditor({ ...base, kind: ctx.kind }) : ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=0ea98c7f')).rebuildEditor({ ...base, kind: ctx.kind }) : await zipEditor({ ...base, kind: ctx.mode });
+    impl = ctx.mode === 'pics' ? await pictureOnlyEditor({ ...base, kind: ctx.kind }) : ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=889d54e2')).rebuildEditor({ ...base, kind: ctx.kind }) : await zipEditor({ ...base, kind: ctx.mode });
   } catch (e) {
     // A picture was dropped but the text of this file cannot be edited (too large, no text parts, not editable): pictures still work.
     const picKind = ctx.mode === 'rebuild' ? (ctx.kind === 'pdf' ? 'pdf' : null) : ctx.mode in ZIP_KIND_SET ? ctx.mode : null;

@@ -1,7 +1,7 @@
 // MIT License. Copyright (c) HMP Web contributors.
 // Puts the members of a big solid run (a 7z folder, a RAR solid run) on disk while the run is decoded ONCE as a stream: later members are then
 // ready without decoding again. Members under SMALL stay in memory (up to SMALL_BUDGET in all), the others go to OPFS temp files (../opfs-temp.mjs).
-import { ArchiveError } from './common.mjs?v=12678b62';
+import { ArchiveError } from './common.mjs?v=8eefb130';
 import { crc32 } from '../office-region/zip-build.mjs?v=36bc7e2a';
 import { opfsAvailable } from '../opfs-temp.mjs';
 const MIB = 1 << 20, SMALL = 4 * MIB, SMALL_BUDGET = 64 * MIB;

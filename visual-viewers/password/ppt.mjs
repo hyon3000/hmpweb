@@ -12,8 +12,8 @@
 import { openCfb } from '../office-region/cfb-range.mjs?v=2bd701e9';
 import { RC4 } from './crypto.mjs?v=ea39d5cf';
 import { PwError } from './ooxml.mjs?v=327ebc30';
-import { parseEnc, readStream, applyEdits } from './legacy.mjs?v=1aafb6b9';
-import { spillSink, copyInto, streamIO, STEP } from './spill.mjs?v=0';
+import { parseEnc, readStream, applyEdits } from './legacy.mjs?v=c3fa63ac';
+import { spillSink, copyInto, streamIO, STEP } from './spill.mjs?v=6889043f';
 const u16 = (b, p) => b[p] | (b[p + 1] << 8), u32 = (b, p) => (b[p] | (b[p + 1] << 8) | (b[p + 2] << 16) | (b[p + 3] << 24)) >>> 0;
 const LIMIT = 1 << 30, ENC_TOKEN = 0xf3d1c4df, PLAIN_TOKEN = 0xe391c05f, REC_USER_EDIT = 0x0ff5, REC_PERSIST_DIR = 0x1772, REC_CRYPT = 0x2f14;
 const bad = () => new PwError('corrupt');

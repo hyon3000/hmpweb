@@ -2,7 +2,7 @@ import {parseMesh,parsePly,gcodeSource,parseGcode,parseGcodeBytes,gcodeSniff} fr
 import {GcodeSession} from './gcode-pager.mjs?v=7cb1c7a7';
 import {displayPrimitives} from './dxf-standard-geometry.mjs?v=3b5e30ab';
 import {openMeshDxf,UnsupportedMesh} from './mesh-dxf-index.mjs?v=70d17a1e';
-import {selectVisible3,selectVisibleFrame} from './cad-visibility.mjs?v=32f7618d';
+import {selectVisible3,selectVisibleFrame} from './cad-visibility.mjs?v=ff346b9a';
 import {readThreeMf} from './mesh-3mf.mjs?v=9eaa4bb2';
 
 import {inspectDxf,entityBatches} from './stream-dxf.js?v=70de21ff';

@@ -3,7 +3,7 @@
 // preallocated buffer that doubles as the dictionary, so the caller must know the unpacked size (7z always does). When the unpacked size is
 // bigger than dictionary + slack the buffer is a sliding window instead (dictionary size + slack, never the whole output): the finished part
 // is handed out in chunks (lzmaStream / lzma2Stream), the last `dictionary` bytes are moved to the front and decoding goes on.
-import { ArchiveError } from './common.mjs?v=12678b62';
+import { ArchiveError } from './common.mjs?v=8eefb130';
 export class LzmaError extends Error { constructor(m = 'corrupt') { super(m); this.name = 'LzmaError'; this.code = 'corrupt'; } }
 const IS_MATCH = 0, IS_REP = 192, IS_REP_G0 = 204, IS_REP_G1 = 216, IS_REP_G2 = 228, IS_REP0_LONG = 240, POS_SLOT = 432, SPEC_POS = 688, ALIGN = 803, LEN = 819, REP_LEN = 819 + 514, LITERAL = 1847;
 const NEXT_LIT = [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 4, 5], NEXT_MATCH = [7, 7, 7, 7, 7, 7, 7, 10, 10, 10, 10, 10], NEXT_REP = [8, 8, 8, 8, 8, 8, 8, 11, 11, 11, 11, 11], NEXT_SHORT = [9, 9, 9, 9, 9, 9, 9, 11, 11, 11, 11, 11];

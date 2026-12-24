@@ -227,7 +227,7 @@ function createController({ app, root, frame, file, container }) {
         const want = store && store.meta.done > 0 && ((includeBox ? includeBox.checked : true) || store.editCount > 0);
         if (want) {
           const src = data ? new Blob([data], { type: 'application/pdf' }) : file;
-          const w = await import('./ocr-pdf-write.mjs?v=8c761977');
+          const w = await import('./ocr-pdf-write.mjs?v=9a781986');
           const r = await w.writeOcrText(src, {
             pageIndices: [...store.meta.pages].sort((a, b) => a - b), includeText: includeBox ? includeBox.checked : true,
             getPage: async (i) => {

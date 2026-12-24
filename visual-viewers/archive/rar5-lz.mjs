@@ -3,8 +3,8 @@
 // The output buffer is the dictionary: it holds the whole unpacked run (a solid archive's files one after another) or, for a big run, a sliding window
 // (rar-stream.mjs moves it). The decoder is a synchronous generator so that both uses share it: it yields 1 = "I need more packed input" and 0 = "the window is
 // nearly full, take the finished output" (see the io fields below); unpack5 runs it over a whole file in one go.
-import { ArchiveError } from './common.mjs?v=12678b62';
-import { Bits, buildHuff, decodeSym, readLengths } from './huff.mjs?v=9970d751';
+import { ArchiveError } from './common.mjs?v=8eefb130';
+import { Bits, buildHuff, decodeSym, readLengths } from './huff.mjs?v=fc540d2a';
 const NC = 306, LDC = 16, RC = 44;
 export class Rar5State {
   constructor(dcSize) { this.dc = dcSize; this.tabs = null; this.old = [0, 0, 0, 0]; this.lastLen = 0; }

@@ -4,11 +4,11 @@
 // RAR 3/4 = AES-128-CBC with a SHA-1 based key derivation. Only for archives whose owner types the password: nothing here guesses.
 // Unpacked data is held in memory per file (a solid run as one buffer) up to MAX_UNPACKED; a bigger member or run is decoded as a stream
 // (plan / members / stream below: rar-stream.mjs, sliding window) and the caller puts the members on disk (spill.mjs).
-import { ArchiveError, MAX_UNPACKED, readBytes, u16, u32 } from './common.mjs?v=12678b62';
+import { ArchiveError, MAX_UNPACKED, readBytes, u16, u32 } from './common.mjs?v=8eefb130';
 import { Sha1 } from './sha.mjs?v=fc918bde';
-import { Rar5State, unpack5, applyFilters5, core5 } from './rar5-lz.mjs?v=c3438b18';
-import { Rar3State, unpack3, applyFilters, core3 } from './rar3-lz.mjs?v=014880cd';
-import { runStd } from './rar3-vm.mjs?v=8c30e43e';
+import { Rar5State, unpack5, applyFilters5, core5 } from './rar5-lz.mjs?v=d3094481';
+import { Rar3State, unpack3, applyFilters, core3 } from './rar3-lz.mjs?v=b42efeb4';
+import { runStd } from './rar3-vm.mjs?v=db19630d';
 import { runStream } from './rar-stream.mjs';
 import { fileChunks, aesStage } from './stream-io.mjs';
 import { pbkdf2, hmac, utf8, utf16le, aesCbcDecrypt, eq } from '../password/crypto.mjs?v=ea39d5cf';

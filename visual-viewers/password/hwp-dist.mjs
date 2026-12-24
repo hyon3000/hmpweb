@@ -13,7 +13,7 @@ import { aesEcbDecrypt, aesEcbEncrypt, hash, utf8, utf16le, eq, concat } from '.
 import { inflate } from '../office-region/flate.mjs?v=7806cbf2';
 import { packStream, encodeRecords, encodeRecord } from '../rebuild/hwp/hwp-records.mjs';
 import { tidyDeflate } from './deflate-end.mjs';
-import { writeCfb } from './cfb-write.mjs?v=99facb9a';
+import { writeCfb } from './cfb-write.mjs?v=2c524455';
 import { PwError } from './ooxml.mjs?v=327ebc30';
 const REC_TAG = 28, LIMIT = 1 << 29;
 const ENC_PATH = /^(ViewText\/Section\d+|Scripts\/(JScriptVersion|DefaultJScript)|DocHistory\/(HistoryLastDoc|VersionLog\d+))$/;

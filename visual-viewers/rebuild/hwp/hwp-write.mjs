@@ -8,7 +8,7 @@
 import {openCfb} from '../../office-region/cfb-range.mjs?v=2bd701e9';
 import {inflate} from '../../office-region/flate.mjs?v=7806cbf2';
 import {tidyDeflate} from '../../password/deflate-end.mjs';
-import {writeCfb} from '../../password/cfb-write.mjs?v=99facb9a';
+import {writeCfb} from '../../password/cfb-write.mjs?v=2c524455';
 import {records, HwpError, LIMITS} from './hwp-reader.mjs?v=f5205dc6';
 import {encodeRecords, packStream} from './hwp-records.mjs';
 

@@ -83,7 +83,7 @@ export async function mountPdfFile(file, container, {signal}={}) {
   catch (error) { signal?.removeEventListener('abort',abort);viewer.destroy();throw error; }
   hideNavigation();
   // Scanned PDFs: offer text recognition (OCR). Lazy: nothing but this small module is fetched, and the models only after consent.
-  let ocr=null;import('./ocr/ocr-ui.mjs?v=4331ad79').then(m=>{if(!signal?.aborted)ocr=m.attachOcr({frame,root:viewer.element,container,file,signal});}).catch(e=>console.debug('Text recognition unavailable',e));
+  let ocr=null;import('./ocr/ocr-ui.mjs?v=87ab15b3').then(m=>{if(!signal?.aborted)ocr=m.attachOcr({frame,root:viewer.element,container,file,signal});}).catch(e=>console.debug('Text recognition unavailable',e));
   return () => {signal?.removeEventListener('abort',abort);try{ocr?.destroy()}catch{}viewer.destroy()};
 }
 (globalThis.hmpVisualViewers ??= new Map()).set('pdf', mountPdfFile);
@@ -105,7 +105,7 @@ function officeNote(container,text) {
 // Word documents: page view with real formatting, tables, pictures and equations (any size: pages are streamed). If it cannot
 // draw the document, the text is still shown automatically, clearly labelled as text only.
 async function mountDocxPageView(file,container,signal) {
-  try { return await (await import('./office-region/mount-docx-html.mjs?v=b33b0454')).mountDocxPages(file,container,{signal}); }
+  try { return await (await import('./office-region/mount-docx-html.mjs?v=c14f8128')).mountDocxPages(file,container,{signal}); }
   catch(e) { signal?.throwIfAborted(); console.debug('Word page view unavailable; showing text only:',e); }
   const cleanup=await mountContinuousOfficeDev2(file,container,{kind:'docx',signal});
   officeNote(container,'Text only: the page layout of this document could not be drawn, so only its text is shown.');

@@ -3,7 +3,7 @@
 // Only the headers are read when the archive opens; a file's data is unpacked when you click it. Password-protected archives arrive here already
 // unlocked (password/gate.mjs rebuilds them as an ordinary ZIP), so this viewer never sees a password.
 // A file inside a big solid archive (over 512 MiB unpacked) is unpacked as a stream into a disk temp file (opfs-temp.mjs); the temp files are removed on close.
-import { openArchive, ArchiveError } from './open.mjs?v=4c4c56c3';
+import { openArchive, ArchiveError } from './open.mjs?v=cdc8d198';
 import { tempScope } from '../opfs-temp.mjs';
 const IMG = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', svg: 'image/svg+xml', avif: 'image/avif' };
 const PREVIEW_MAX = 2 * 1024 * 1024;

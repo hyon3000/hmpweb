@@ -3,9 +3,9 @@
 // Coders: Copy, LZMA, LZMA2, Deflate, BCJ x86, Delta and 7zAES (AES-256-CBC, SHA-256 key derivation). Not supported (reported politely):
 // BZip2/PPMd/BCJ2/other branch filters. A folder up to MAX_UNPACKED is decoded into memory at once; a bigger one is decoded as a stream
 // (streamFolder: dictionary-sized window, chunks handed to the caller) when the caller can put the members on disk. The page loads only the headers.
-import { ArchiveError, MAX_UNPACKED, readBytes, u32, u64, utf16 } from './common.mjs?v=12678b62';
+import { ArchiveError, MAX_UNPACKED, readBytes, u32, u64, utf16 } from './common.mjs?v=8eefb130';
 import { Sha256 } from './sha.mjs?v=fc918bde';
-import { lzmaDecode, lzma2Decode, lzmaStream, lzma2Stream } from './lzma.mjs?v=03da028f';
+import { lzmaDecode, lzma2Decode, lzmaStream, lzma2Stream } from './lzma.mjs?v=95e06daa';
 import { aesCbcDecrypt, utf16le } from '../password/crypto.mjs?v=ea39d5cf';
 import { crc32 } from '../office-region/zip-build.mjs?v=36bc7e2a';
 import { CHUNK, fileChunks, limitTo, aesStage } from './stream-io.mjs';

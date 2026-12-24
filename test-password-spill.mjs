@@ -2,7 +2,7 @@
 // (each member is unpacked, written to the temp file, freed); without a scope the old friendly refusal stays. The archive reader is a stub
 // (no wasm unpacker in node); the scope is a counting stand-in for visual-viewers/opfs-temp.mjs (OPFS is browser-only).
 // Run: node test-password-spill.mjs
-import { decryptArchive } from './visual-viewers/password/archive.mjs?v=5d668262';
+import { decryptArchive } from './visual-viewers/password/archive.mjs?v=d0bca5ea';
 import { tempScope, SPILL_MIN } from './visual-viewers/opfs-temp.mjs';
 let bad = 0; const ok = (n, v, i = '') => { console.log((v ? 'PASS ' : 'FAIL ') + n, i); if (!v) bad++; };
 const MB = 1048576, size = 200 * MB;

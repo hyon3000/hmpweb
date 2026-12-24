@@ -46,7 +46,7 @@ function readBest(occt,method,bytes,params){let best=occt[method](bytes,params);
 // STEP over the budget (or forced by quality.splitStep, test only): index the file in slices, mesh it part by part with the stock kernel
 // and append every part to one disk-backed STL. Memory follows the size of one part, not of the file. See step-split.mjs.
 async function importStepSplit(occt,file,params,dir){
- const S=await import('./step-split.mjs?v=0'),tell=progress=>self.postMessage({progress});
+ const S=await import('./step-split.mjs?v=7efff6d8'),tell=progress=>self.postMessage({progress});
  let indexAccess,access,handle,chunks=[],mem=0,first=occt;
  try{
   if(dir&&S.EntityIndex.wantsDisk(file.size)){try{indexAccess=await(await dir.getFileHandle('step-index.tmp',{create:true})).createSyncAccessHandle();indexAccess.truncate(0);}catch{indexAccess=null;}}

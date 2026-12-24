@@ -9,7 +9,7 @@ import { norm, realAt, firstDiff } from './doc-edit-xml.mjs?v=b8506a69';
 import { FMT, makeFmt, paintBlock, readSpans, commitTyping, shiftBase, basePtOf, setSelection, spansSig } from './doc-fmt-dom.mjs?v=e67635b8';
 import { capsFor } from './rebuild/common/charfmt.mjs?v=a7f94eec';
 import { isPicKey, picturesOf } from './doc-picture-keys.mjs?v=a9f103c9';
-const MODS = { rtf: './rebuild/rtf/rtf-rebuild.mjs?v=50facbf3', hwp: './rebuild/hwp/hwp-rebuild.mjs?v=528377bd', doc: './rebuild/doc/doc-rebuild.mjs?v=8f710e9c', ppt: './rebuild/ppt/ppt-rebuild.mjs?v=e134033f', pdf: './rebuild/pdf/pdf-rebuild.mjs?v=24f9be11' };
+const MODS = { rtf: './rebuild/rtf/rtf-rebuild.mjs?v=50facbf3', hwp: './rebuild/hwp/hwp-rebuild.mjs?v=528377bd', doc: './rebuild/doc/doc-rebuild.mjs?v=8f710e9c', ppt: './rebuild/ppt/ppt-rebuild.mjs?v=e134033f', pdf: './rebuild/pdf/pdf-rebuild.mjs?v=91b5e94b' };
 const friendly = (e, fallback) => (e && (e.code || e.friendly) && e.message ? e.message : fallback || 'This file could not be prepared for text editing. You can still read it.');
 const cssDone = new WeakSet();
 function css(doc) {

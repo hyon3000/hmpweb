@@ -113,7 +113,7 @@ for (const [name, o] of [['deflate, no packing', { comp: 1, enc: 0 }], ['heatshr
 { t(parseDuration('1d 2h 3m 4s') === 93784 && parseDuration('3h 2m') === 10920 && parseDuration('01:02:03') === 3723 && parseDuration('90') === 90, 'durations parse'); t(FEATURE_VG['bottom surface'] === 5 && FEATURE_VG['prime tower'] === 13 && FEATURE_VG['internal bridge'] === 8, 'role mapping table'); }
 { // the worker's new mode (one parse feeds the old segment pages and the new rows), driven through a fake worker scope
   const msgs = []; globalThis.self = globalThis; globalThis.postMessage = m => msgs.push(m);
-  await import('./visual-viewers/cad-assets/paged-cad-worker.js?v=24148b83');
+  await import('./visual-viewers/cad-assets/paged-cad-worker.js?v=d58dec8a');
   const f = blobOf(Buffer.from(genPrint({ dialect: 'orca', layers: 10 }).text), 'a.gcode');
   await self.onmessage({ data: { type: 'open', format: 'gcode', file: f, gmeta: true } });
   const gm = msgs.find(m => m.type === 'gmeta' && m.final), rd = msgs.find(m => m.type === 'ready');

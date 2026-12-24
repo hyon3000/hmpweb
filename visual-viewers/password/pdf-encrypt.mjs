@@ -57,7 +57,7 @@ const isIdentityCrypt = async (res, d) => {
 // damaged file that has to be repaired first and is below LIMIT, from a PdfDoc in memory. Both give the same answers here:
 //   { trailer, nums() -> [objNum...] ascending, get(n) -> {value} | {stream:{dict, len, read(a, b) -> Uint8Array}} | null, res(x) }
 async function lazySource(blob) {
-  const { Rd, PdfFile, LazyStream } = await import('../rebuild/pdf/pdf-lazy.mjs?v=0');
+  const { Rd, PdfFile, LazyStream } = await import('../rebuild/pdf/pdf-lazy.mjs?v=34abe89a');
   const rd = new Rd(blob), f = new PdfFile(rd); await f.open();
   return {
     trailer: f.trailer, res: x => f.res(x), nums: () => f.nums(),

@@ -119,9 +119,9 @@ const hmpDev2PageMounts = new Map([
 // OpenDocument drawings (HMP drawing renderer): odg, otg and flat fodg, streamed page by page.
 for(const extension of ['odg','otg','fodg'])hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/odg/mount-odg.mjs?v=2de6e354')).mountOdg(file,container,opts));
 // E-books and comics (visual-viewers/ebook/): EPUB, MOBI/AZW/AZW3/KF8, FB2 (.fb2, .fb2.zip, .fbz), CBZ/CBR/CB7/CBT. Palm .pdb/.prc books are recognised by content (hmpSniff).
-for(const extension of 'epub mobi azw azw3 kf8 fb2 fbz cbz cbr cb7 cbt htmlz djvu djv'.split(' '))hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/ebook/mount.mjs?v=8871a4ac')).mountEbook(file,container,opts));
+for(const extension of 'epub mobi azw azw3 kf8 fb2 fbz cbz cbr cb7 cbt htmlz djvu djv'.split(' '))hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/ebook/mount.mjs?v=9fcf360e')).mountEbook(file,container,opts));
 // RAR and 7-Zip archives: a list of the files inside with a preview (password-protected ones are unlocked first by the password gate).
-for(const extension of ['rar','7z'])hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/archive/viewer.mjs?v=c8e93a37')).mountArchive(file,container,opts));
+for(const extension of ['rar','7z'])hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/archive/viewer.mjs?v=0d7c2ef8')).mountArchive(file,container,opts));
 // Music scores: .hmpscore opens in the docked score editor; the other score types are routed to the optional converter (visual-viewers/vendor/score-convert/).
 for(const extension of 'hmpscore nwc nwctxt mxl musicxml mscx mscz gp gp3 gp4 gp5 gpx mus musx'.split(' '))hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/score/mount-score.mjs?v=73903f48')).mountScore(file,container,opts));
 for(const extension of HMP_CODE_EXT)hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/code/viewer.mjs?v=d81ec623')).mountCodeFile(file,container,opts));
@@ -132,7 +132,7 @@ hmpDev2PageMounts.set('diff',async(file,container,opts)=>(await import('./visual
 // Executable viewer (PE, ELF, Mach-O, ar archives, object files, firmware images, Java .class files). Programs are only displayed, never run.
 const HMP_EXE_EXT=new Set('exe dll sys ocx scr efi cpl drv mui so elf o ko axf dylib bundle macho obj a lib ar hex ihx srec s19 s28 s37 mot bin rom fw class pyc pyo wasm'.split(' '));
 // Executable mount. .obj is shared by the CAD viewer (Wavefront text) and COFF/OMF object files: routed by content below.
-const hmpExeMount=async(file,container,opts)=>(await import('./visual-viewers/exe/exe-view.mjs?v=b57c99e5')).mountExeFile(file,container,opts);
+const hmpExeMount=async(file,container,opts)=>(await import('./visual-viewers/exe/exe-view.mjs?v=022ce3f1')).mountExeFile(file,container,opts);
 const hmpCadObjMount=globalThis.hmpVisualViewers.get('obj'); // CAD mount registered by cad-viewer-dev2.js before this script runs
 // Binary signatures (ELF, OMF THEADR/LIBHDR, COFF machine words, Mach-O, ar) are checked before any text test: they always go to the executable viewer.
 const hmpBinarySig=h=>(h[0]===0x7F&&h[1]===0x45&&h[2]===0x4C&&h[3]===0x46)||h[0]===0x80||h[0]===0x82||[0x8664,0x014C,0xAA64,0x01C4,0x01C0].includes(h[0]|h[1]<<8)||
@@ -167,7 +167,7 @@ function hmpVisualMountFor(file) {
     if(HMP_CODE_EXT.has(extension)&&hmpCodeAmbiguous(extension)&&(hmpForcedCodecs.get(file)==='video'||(!hmpForcedCodecs.has(file)&&/^video\//i.test(file.type||''))))return null;
     const mount = globalThis.hmpVisualViewers.get(extension);
     // Password-protected documents: ask for the password, decrypt in memory, open the plain copy (visual-viewers/password/gate.mjs).
-    const hmpPwWrap=m=>{const raw=hmpRawExt(file);return (HMP_PW_EXT.has(extension)||HMP_PW_EXT.has(raw))?(f,c,o)=>import('./visual-viewers/password/gate.mjs?v=0167e768').then(g=>g.openWithPassword(m,f,c,o,HMP_PW_EXT.has(raw)?raw:extension)):m;};
+    const hmpPwWrap=m=>{const raw=hmpRawExt(file);return (HMP_PW_EXT.has(extension)||HMP_PW_EXT.has(raw))?(f,c,o)=>import('./visual-viewers/password/gate.mjs?v=57d3e3b6').then(g=>g.openWithPassword(m,f,c,o,HMP_PW_EXT.has(raw)?raw:extension)):m;};
     return typeof mount === 'function' ? hmpPwWrap(hmpRawExt(file)===extension?mount:(f,c,o)=>mount(hmpAliasFile(f,extension),c,o)) : null;
 }
 // Documents whose extension is also an everyday text file are opened only when chosen explicitly (Open / drop), never picked up by folder scans.
@@ -1253,7 +1253,7 @@ function hmpDocEditAttach(session, file) {
         if (info.no && !picOnly) return null;
         reason.textContent = picOnly ? 'Preparing pictures…' : 'Preparing text editing…'; session.editMessage = null; sync();
         try {
-            const m = await import(new URL('visual-viewers/doc-edit.mjs?v=29d06592', location.href).href);
+            const m = await import(new URL('visual-viewers/doc-edit.mjs?v=a56df4c3', location.href).href);
             const de = await m.startEditing({ file, mode: picOnly ? 'pics' : info.mode, kind: picOnly ? info.pics.kind : info.kind, ext: hmpRawExt(file), container: session.container, picturesFallback: !!opts?.pics, status: t => { reason.textContent = t; }, toast: t => session.implicit?.note(t), onChange: sync });
             if (hmpVisualSession !== session) { de.destroy(); return null; }
             session.docEdit = de; reason.textContent = picOnly ? info.no : ''; return de;
@@ -1327,7 +1327,7 @@ function hmpDocEditAttach(session, file) {
     }
     if (info.no) { if (!info.pics) { reason.textContent = info.no; } sync(); return; }
     // Notepad-style menus, Find/Replace, Go To, status bar, save with encoding (visual-viewers/notepad/): plain text and code files
-    if (info.mode === 'text' && !/^x?html?$/i.test(hmpRawExt(file))) import('./visual-viewers/notepad/notepad-ui.mjs?v=0098ea71').then(m => {
+    if (info.mode === 'text' && !/^x?html?$/i.test(hmpRawExt(file))) import('./visual-viewers/notepad/notepad-ui.mjs?v=5ee25dae').then(m => {
         if (hmpVisualSession !== session) return;
         m.attachNotepad({ session, stage: host, begin: () => hmpDocEditBegin(), getEdit: () => session.docEdit, saveAs: () => $('file-save-as').click(), openFile: f => globalThis.hmpOpenLocalFile?.(f), note: (t, ms) => session.implicit?.note(t, ms), autoBegin: hmpExtOf(file) === 'txt' });
     }).catch(e => console.warn('[HMP] Notepad tools unavailable', e));
@@ -5247,7 +5247,7 @@ async function hmpRenderScorePdf(signal) {
     function updateFormat() {
         $('save-as-suffix').textContent = '.' + format.value;
         // Password box (shared component, merged into this dialog): only for formats that can be written with a password.
-        { const host = $('save-as-pw'); if (source?.kind === 'docedit') import('./visual-viewers/password/save-password.mjs?v=003ac9ad').then(m => m.sync(host, { ext: format.value, decrypted: !!source.visual?.container?.dataset?.hmpDecrypted })); else host.hidden = true; }
+        { const host = $('save-as-pw'); if (source?.kind === 'docedit') import('./visual-viewers/password/save-password.mjs?v=7706af9b').then(m => m.sync(host, { ext: format.value, decrypted: !!source.visual?.container?.dataset?.hmpDecrypted })); else host.hidden = true; }
         if (source.kind === 'docedit') {
             $('save-as-bom-row').hidden = true; saveMode.disabled = true;
             if (source.visual?.docEdit?.rebuildNote && !(format.value === 'txt' && source.visual.docEdit.mode !== 'text')) { message.textContent = source.visual.docEdit.rebuildNote; return; }
@@ -5387,7 +5387,7 @@ async function hmpRenderScorePdf(signal) {
                     catch (e) { if (e.name === 'AbortError') throw e; }
                 }
                 const parts = [];
-                const pwHost = $('save-as-pw'); let pwText = (await import('./visual-viewers/password/save-password.mjs?v=003ac9ad')).value(pwHost);
+                const pwHost = $('save-as-pw'); let pwText = (await import('./visual-viewers/password/save-password.mjs?v=7706af9b')).value(pwHost);
                 if (dest && !pwText) stream = await dest.createWritable();
                 try {
                     await de.exportTo({ format: ext === 'txt' && hmpRawExt(source.file) !== 'txt' || ext === 'txt' && de.mode !== 'text' ? 'txt' : ext === 'hwp' ? 'hwp' : 'same', signal, onProgress: p => { message.textContent = 'Saving… ' + p + '%'; }, onChunk: async u => { signal.throwIfAborted(); if (stream) await stream.write(u); else parts.push(u); } });
@@ -5395,7 +5395,7 @@ async function hmpRenderScorePdf(signal) {
                     if (stream) { await stream.close(); stream = null; de.markSaved(); source.visual?.onSavedAs?.(dest); dialog.close(); status('Saved: ' + dest.name); return; }
                 } finally { if (stream) await stream.abort().catch(() => {}); }
                 blob = new Blob(parts, { type: 'application/octet-stream' });
-                if (pwText) { message.textContent = 'Protecting the file with your password…'; try { blob = await (await import('./visual-viewers/password/save-password.mjs?v=003ac9ad')).encryptBlob(blob, ext, pwText, { onProgress: p => { message.textContent = 'Protecting… ' + Math.round(p * 100) + '%'; } }); } finally { pwText = ''; (await import('./visual-viewers/password/save-password.mjs?v=003ac9ad')).clear(pwHost); } }
+                if (pwText) { message.textContent = 'Protecting the file with your password…'; try { blob = await (await import('./visual-viewers/password/save-password.mjs?v=7706af9b')).encryptBlob(blob, ext, pwText, { onProgress: p => { message.textContent = 'Protecting… ' + Math.round(p * 100) + '%'; } }); } finally { pwText = ''; (await import('./visual-viewers/password/save-password.mjs?v=7706af9b')).clear(pwHost); } }
                 if (dest) { const w = await dest.createWritable(); try { await w.write(blob); await w.close(); } catch (e) { await w.abort().catch(() => {}); throw e; } de.markSaved(); source.visual?.onSavedAs?.(dest); dialog.close(); status('Saved: ' + dest.name); return; }
                 hmpDownloadBlob(blob, outputName); browserDownload = true;
                 de.markSaved(); dialog.close(); status('Download requested: ' + outputName);

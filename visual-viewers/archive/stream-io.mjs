@@ -1,6 +1,6 @@
 // MIT License. Copyright (c) HMP Web contributors.
 // Small stream stages shared by the 7z and RAR streaming decoders: read a file range in chunks, cut a stream to a size, decrypt AES-CBC chunk by chunk.
-import { readBytes } from './common.mjs?v=12678b62';
+import { readBytes } from './common.mjs?v=8eefb130';
 import { aesCbcDecrypt } from '../password/crypto.mjs?v=ea39d5cf';
 export const CHUNK = 1 << 20;
 export async function* fileChunks(file, a, b, signal) { for (let p = a; p < b; p += CHUNK) yield await readBytes(file, p, Math.min(b, p + CHUNK), signal); }
