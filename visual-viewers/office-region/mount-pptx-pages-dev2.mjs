@@ -1,10 +1,13 @@
 import {openPptxPages} from './pptx-page-renderer.mjs?v=7b9a06ea';
+export {openPptxPages};
 // Fixed paper geometry, known slide count, bounded live canvases.
-export async function mountPptxPages(file,container,opts={}){return mountCachedPages(file,container,{...opts,openPages:openPptxPages,label:'Slide',layoutLabel:'native partial layout',dataset:'hmpPptxPages'});}
+export async function mountPptxPages(file,container,opts={}){return mountCachedPages(file,container,{...opts,openPages:openPptxPages,label:'Slide',layoutLabel:opts.layoutLabel??'native partial layout',dataset:'hmpPptxPages'});}
 export async function mountCachedPages(file,container,{signal,openPages,label='Page',layoutLabel='saved-position partial layout',dataset='hmpCachedPages'}={}){
  const ac=new AbortController();signal?.throwIfAborted();const stop=()=>ac.abort();signal?.addEventListener('abort',stop,{once:true});let doc;try{doc=await openPages(file,{signal:ac.signal})}catch(e){signal?.removeEventListener('abort',stop);throw e}
  const root=document.createElement('section'),status=document.createElement('div'),scroller=document.createElement('div'),column=document.createElement('div');root.dataset[dataset]='';root.style.cssText='height:100%;width:100%;display:flex;flex-direction:column;min-height:0';status.style.cssText='flex:none;padding:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';scroller.style.cssText='position:relative;flex:1;min-height:0;overflow:auto;background:#ddd';column.style.cssText='position:relative;margin:auto;display:flex;flex-direction:column;align-items:center;gap:10px;padding:10px 0';scroller.append(column);root.append(status,scroller);container.append(root);
  let closed=false,busy=false,frame=0,queue=[],wanted=new Set(),current=1;const live=new Map(),failed=new Map(),slots=[];const MAX=5;
+ const skips=new Map();root.hmpSlideSkips=skips; // slide number -> Set of picture ids drawn left out (picture editing); the picture module calls hmpRedrawSlide
+ root.hmpRedrawSlide=async(n,ids)=>{if(ids&&ids.size)skips.set(n,new Set(ids));else skips.delete(n);const r0=live.get(n);if(!r0||closed)return;const r=await doc.render(n,{skip:skips.get(n)});if(closed||live.get(n)!==r0){r.canvas.width=r.canvas.height=1;return}const g=r0.canvas.getContext('2d',{alpha:false});g.setTransform(1,0,0,1,0,0);g.drawImage(r.canvas,0,0,r0.canvas.width,r0.canvas.height);r.canvas.width=r.canvas.height=1};
  root.hmpPrintSource={count:doc.count,current:()=>current,render:async n=>(await doc.render(n)).canvas};
  for(let n=1;n<=doc.count;n++){const el=document.createElement('div'),dims=doc.dimensions?.[n-1]??doc;el.dataset.hmpPage=String(n);el.dataset.hmpPxW=String(dims.width);el.dataset.hmpPxH=String(dims.height);el.dataset.live='false';el.style.cssText=`position:relative;flex:none;width:min(100%,${dims.width}px);aspect-ratio:${dims.width}/${dims.height};background:white;display:flex;align-items:center;justify-content:center;overflow:hidden;color:#666`;el.textContent=label+' '+n;column.append(el);slots.push(el)}
  function release(n){const r=live.get(n);if(r){r.textLayer?.destroy();r.canvas.width=r.canvas.height=1;live.delete(n)}const el=slots[n-1];el.dataset.live='false';el.textContent=failed.has(n)?`${label} ${n}: ${failed.get(n)}`:`${label} ${n}`}
@@ -17,7 +20,7 @@ export async function mountCachedPages(file,container,{signal,openPages,label='P
     const n=queue.shift();
     if(!wanted.has(n)||live.has(n)||failed.has(n))continue;
     try{
-     const r=await doc.render(n);
+     const r=await doc.render(n,{skip:skips.get(n)});
      if(closed||!wanted.has(n)){r.canvas.width=r.canvas.height=1;continue}
      while(live.size>=MAX)release(live.keys().next().value);
      const el=slots[n-1];
