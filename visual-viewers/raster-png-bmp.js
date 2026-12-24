@@ -335,8 +335,10 @@ function rowAccess(rd,base,rowBytes,nRows,flip,b0,b1){
 async function makeCopies(sess,signal){
  const RR=g.HMPRasterRegion?.boxReducer;if(!RR)return null;
  const W=sess.w,H=sess.h,flip=!!sess.bmp?.flip,levels=[];
- try{for(let R=4;;R*=4){const w=Math.ceil(W/R),h=Math.ceil(H/R),store=await createStore(w*h*4,signal);if(!store)break;
-   levels.push({R,w,h,flip,store,reader:null,blk:-1,rows:0,sums:null,row:new Uint8Array(w*4)});if(Math.max(w,h)<=COPY_MAX)break}}
+ // (without room for the 1/4 copy, for example without OPFS, the coarser ones that fit in memory are still made)
+ try{for(let R=4;;R*=4){const w=Math.ceil(W/R),h=Math.ceil(H/R),store=await createStore(w*h*4,signal);
+   if(store)levels.push({R,w,h,flip,store,reader:null,blk:-1,rows:0,sums:null,row:new Uint8Array(w*4)});else if(levels.length)break;
+   if(Math.max(w,h)<=COPY_MAX)break}}
  catch(e){for(const L of levels)await L.store.remove();throw e}
  if(!levels.length)return null;
  let inp=null,box=null,scratch=null,done=false,broken=false,resolve;const ready=new Promise(r=>resolve=r);
@@ -382,7 +384,8 @@ async function renderBox(sess,r,out,signal){
   if(!L)return false}
  const R=L?L.R:1,width=sess.w/R,height=sess.h/R,x=r.x/R,y=r.y/R,w=r.w/R,h=r.h/R,cols=r.cols,rows=r.rows,dy=h/rows;
  const left=Math.max(0,Math.floor(x)),right=Math.min(Math.ceil(width),Math.ceil(x+w));if(right<=left)return true;
- const inp=L?{ch:4,bpp:4}:(sess.boxIn??=boxInput(sess)),box=RR(width,x,w,cols,inp.ch,inp.ch===3?g.HMPRasterWasm:null);
+ // JavaScript only here: a WASM instance per view would cost 8 MB each until collected (the copies use one per picture)
+ const inp=L?{ch:4,bpp:4}:(sess.boxIn??=boxInput(sess)),box=RR(width,x,w,cols,inp.ch,null);
  let rd,base=0,rowBytes,nRows,flip=false;
  if(L){rd=L.reader;rowBytes=L.w*4;nRows=L.h;flip=L.flip}
  else if(sess.bmp){const b=sess.bmp;rd=sess.reader??{read:(o,n)=>bytes(sess.file,o,n,signal)};base=sess.reader?0:b.off;rowBytes=b.stride;nRows=b.h;flip=b.flip}
