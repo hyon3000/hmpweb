@@ -39,6 +39,7 @@ async function renderPreview(kind,result,v){
     try{ctx.save();ctx.beginPath();ctx.rect(left,top,width,height);ctx.clip();if(!await drawOdfPicture(ctx,pic,left,top,width,height)){ctx.strokeStyle='#999';ctx.strokeRect(left,top,width,height)}}catch(e){result.unsupported.push('picture: '+String(e?.message??e))}finally{ctx.restore()}
    }
    for(const shape of result.shapes){
+    if(shape.picture)continue; // drawn as a picture
     const {x:left,y:top,w:width,h:height}=Object.fromEntries(Object.entries(shape.box).map(([k,n])=>[k,n/emu]));
     if(width<=0||height<=0)continue;
     ctx.save();ctx.beginPath();ctx.rect(left,top,width,height);ctx.clip();

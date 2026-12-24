@@ -186,7 +186,7 @@ export async function readOdfSlide(file,slide,rect,{signal}={}){
      s={depth:t.depth,box:{x,y,w,h},text:'',p:-1,seen:false};return;
    }
    if(!s)return;
-   if(fr.active){const quiet=fr.picture,pic=fr.feed(t);if(pic){check(images.length<256,'Visible picture budget');images.push({...pic,box:fr.box,order:images.length});s=null;return}if(quiet)return}
+   if(fr.active){const quiet=fr.picture,pic=fr.feed(t);if(pic){check(images.length<256,'Visible picture budget');images.push({...pic,box:fr.box,order:images.length});shapes.push({box:fr.box,text:'',picture:true});s=null;return}if(quiet)return}
    if(t.type==='end'&&t.depth===s.depth){check(shapes.length<4096,'Visible shape budget');shapes.push({box:s.box,text:s.text});s=null;return}
    if(t.type==='start'&&(is(t,'text','p')||is(t,'text','h'))&&s.p<0){if(s.seen){chars++;check(chars<=MAX,'Visible text budget');s.text=bounded(s.text,'\n')}s.seen=true;s.p=t.depth;return}
    if(t.type==='end'&&t.depth===s.p&&(is(t,'text','p')||is(t,'text','h'))){s.p=-1;return}
