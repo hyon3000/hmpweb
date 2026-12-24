@@ -6,6 +6,7 @@ import { PdfWriter, pdfNum, pdfName, pdfTextString, latin1, deflate } from './pd
 import { CidFontEmbed, parseSfnt } from './sfnt-subset.mjs';
 import { expandText, winAnsi, stdFontName, stdWidth } from './std-metrics.mjs';
 import { PdfDoc, Copier } from './pdf-objs.mjs?v=0366bbd1';
+import { makePicturePlacer } from './pdf-pictures.mjs';
 import { readPage, planPage, renderHybrid, missingChars, pickAddedFont } from './pdf-hybrid.mjs?v=095ab74c';
 import { runPieces, hasFmt, lineRects, familyOfName, isCjkName, coreName, FMT_NOTES } from './pdf-fmt.mjs?v=16524b50';
 import { cleanSpans } from '../common/charfmt.mjs?v=a7f94eec';
@@ -324,7 +325,8 @@ export async function save(model, opts = {}) {
       else { hpages = hdoc.pages(); if (hpages.length !== model.pages.length) { dbg('page tree differs: original fonts are not copied'); hdoc = null; } else copier = new Copier(hdoc, w); }
     } catch (e) { dbg('original structure unreadable (' + (e.message || e) + '): fonts re-typeset'); hdoc = null; }
   }
-  const henv = { w, get copier() { return copier; }, get doc() { return hdoc; }, pagesId, stdId, getFallback, hex2rgb, skipped, set fallbackUsed(v) { if (v) fallbackUsed = true; }, get fallbackUsed() { return fallbackUsed; }, fmtNotes: new Set() };
+  const placePics = opts.pictures?.length ? makePicturePlacer(w, opts.pictures) : null;   // pictures the user dropped onto pages (contract: pdf-pictures.mjs)
+  const henv = { w, picturesFor: placePics && ((mp, uu) => placePics(mp.number - 1, { box: mp.view, rotate: mp.rotate, userUnit: uu || 1 })), get copier() { return copier; }, get doc() { return hdoc; }, pagesId, stdId, getFallback, hex2rgb, skipped, set fallbackUsed(v) { if (v) fallbackUsed = true; }, get fallbackUsed() { return fallbackUsed; }, fmtNotes: new Set() };
   const kids = [];
   for (const mp of model.pages) {
     opts.onProgress?.(mp.number, model.pages.length);
@@ -459,6 +461,7 @@ export async function save(model, opts = {}) {
       for (const r of runs) if (!emitted.has(r)) await emitText(r, null); // added / unmatched runs go on top
       stats.vectorPages++;
     }
+    if (placePics) { const pp = await placePics(mp.number - 1, { box: mp.view, rotate: mp.rotate, userUnit: 1 }); if (pp) { body.push('q', pp.content.trim(), 'Q'); for (const [k, id] of pp.xo) res.xo.set(k, id); stats.pictures = (stats.pictures || 0) + 1; } }
     // content stream + page object
     const cId = w.alloc(); await w.stream(cId, '', latin1(body.join('\n')), { compress });
     const pId = w.alloc(); const [x0, y0, x1, y1] = mp.view;
