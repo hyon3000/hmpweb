@@ -201,6 +201,7 @@ export async function mountOfficeFile(file,container,{signal}={}) {
   else if(['ods','ots','fods'].includes(ext)) region=()=>mountXlsxRegionPreview(file,container,{kind:'ods'});
   else if(['odp','otp','fodp'].includes(ext)) region=()=>mountOoxmlPreview(file,container,'odp',{awaitFirst:true});
   else if(['docx','docm','dotx'].includes(ext)) region=()=>mountOoxmlPreview(file,container,'docx',{awaitFirst:true});
+  else if(legacy&&(ext==='doc'||ext==='dot')) region=async()=>(await import('./office-region/mount-legacy-doc.mjs?v=0')).mountLegacyDoc(file,container,{signal,fallback:()=>mountLegacyRegion(file,container)}); // Word files with pictures: drawn with their pictures
   else if(legacy) region=()=>mountLegacyRegion(file,container);
   let note='',oomCause=false;
   const lowMemory=typeof navigator.deviceMemory==='number'&&navigator.deviceMemory<=2;

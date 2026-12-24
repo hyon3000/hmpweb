@@ -4,8 +4,9 @@ import {readSavedHwpPreview} from './hwp-preview.mjs?v=a3728176';
 import {imageToPdf} from './hwp-raster-pdf.mjs';
 import {workerRpc} from './worker-rpc.mjs?v=96ad73ac';
 import {pageSvgSize} from './page-svg-size.mjs?v=64fc4681';
+import {pictureRestorer} from './hwp-slim.mjs?v=0';
 export {pageSvgSize};
-const SMALL_LIMIT=8*1024*1024;
+const SMALL_LIMIT=8*1024*1024;   // up to here the saved first-page preview is shown while the document loads; bigger files are drawn from a slim copy (hwp-slim.mjs)
 export async function mountHwpReader(file,container,{mountPdf,signal,mountLargeHwpx=mountHwpxWindow,workerFactory=()=>new Worker(new URL('./rhwp-body-worker.mjs?v=03dbcde0',import.meta.url),{type:'module'})}={}){
  if(/\.hwpx$/i.test(file.name))return mountLargeHwpx(file,container,{signal}).catch(e=>{if(signal?.aborted||e?.name==='AbortError')throw e;console.debug('HWPX open',e);throw new Error('This HWPX file could not be read. It may be empty, damaged, or not a real HWPX document.')});
  if(!mountPdf){({mountPdfFile:mountPdf}=await import('../pdf-viewer.mjs?v=4269caad'))}
@@ -23,12 +24,12 @@ export async function mountHwpReader(file,container,{mountPdf,signal,mountLargeH
  // Dev2 document navigation is scroll-only. Keep the controls in the internal
  // state machine for compatibility, but never expose page/range navigation UI.
  for(const el of [prev,input,go,next,sectionInput,sectionLabel])el.hidden=true;
- let closed=false,cleanupPdf=null,busy=false,pages=0,page=1,mode='',previewPdf=null,previewUnavailable=false,section=1,first=1,cleanupRegion=null,view=null;
+ let restorer=null,closed=false,cleanupPdf=null,busy=false,pages=0,page=1,mode='',previewPdf=null,previewUnavailable=false,section=1,first=1,cleanupRegion=null,view=null;
  const ac=new AbortController();
  const report=e=>{if(!closed){status.textContent='Unable to display this part.';console.debug('HWP viewer:',e)}};
  function controls(){
   zoom.hidden=mode!=='rhwp'||!view;zoom.disabled=busy;
-  const ranged=mode==='hwp-region';body.disabled=busy||mode==='rhwp'||file.size>SMALL_LIMIT;region.disabled=busy||mode==='region'||ranged;saved.disabled=busy||previewUnavailable||mode==='preview';
+  const ranged=mode==='hwp-region';body.disabled=busy||mode==='rhwp';region.disabled=busy||mode==='region'||ranged;saved.disabled=busy||previewUnavailable||mode==='preview';
   prev.textContent=ranged?'Previous paragraph':'Previous page';next.textContent=ranged?'Next paragraph':'Next page';prev.disabled=busy||(ranged?first<=1:page<=1||!pages);next.disabled=busy||(!ranged&&(page>=pages||!pages));go.disabled=input.disabled=busy||(!ranged&&!pages);input.value=String(ranged?first:page);if(ranged)input.removeAttribute('max');else input.max=String(pages||1);
   input.setAttribute('aria-label',ranged?'Paragraph number':'Original page number');sectionInput.disabled=busy||!ranged;sectionInput.hidden=!ranged;sectionLabel.hidden=!ranged;
  }
@@ -66,7 +67,9 @@ export async function mountHwpReader(file,container,{mountPdf,signal,mountLargeH
   function release(i){const s=slots[i];if(s.url)URL.revokeObjectURL(s.url);s.url=null;s.state=0;live.delete(i);s.el.replaceChildren(`Page ${i+1}`)}
   function pageAt(y){let a=0,b=slots.length-1;while(a<b){const m=(a+b+1)>>1;if(slots[m].el.offsetTop<=y)a=m;else b=m-1}return a}
   async function attach(i,svg){
-   if(dead)return;const s=slots[i],size=pageSvgSize(svg);let url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));
+   if(dead)return;const s=slots[i],size=pageSvgSize(svg);let shown=svg;
+   if(restorer){try{shown=await restorer.restore(svg)}catch(e){console.debug('HWP pictures',e)}if(dead)return}   // big file: the real pictures go back into the page
+   let url=URL.createObjectURL(new Blob([shown],{type:'image/svg+xml'}));
    try{
     const img=new Image();img.alt='Original document page';img.src=url;await img.decode();
     if(dead)return;
@@ -121,7 +124,8 @@ export async function mountHwpReader(file,container,{mountPdf,signal,mountLargeH
  async function action(fn){if(closed||busy)return;busy=true;controls();try{await fn()}catch(e){report(e)}finally{busy=false;controls()}}
  async function openBody(){
   disposeWorker();pages=0;mode='';status.textContent='Preparing document';
-  const r=await request('open',{file});if(closed)return;pages=r.pages;mode='rhwp';page=1;await startView();
+  restorer?.close();restorer=null;
+  const r=await request('open',{file});if(!closed&&file.size>SMALL_LIMIT)restorer=await pictureRestorer(file,{signal:ac.signal}).catch(e=>{console.debug('HWP pictures',e);return null});if(closed)return;pages=r.pages;mode='rhwp';page=1;await startView();
  }
  // Page 1 is rendered first: its size shapes the placeholders. The previous preview stays until this succeeds.
  async function startView(){
@@ -156,7 +160,7 @@ export async function mountHwpReader(file,container,{mountPdf,signal,mountLargeH
  busy=true;controls();
  try{
   if(file.size<=SMALL_LIMIT)try{await openPreview()}catch(e){console.debug('HWP saved preview:',e)}
-  await fallback([...(file.size<=SMALL_LIMIT?[openBody]:[]),openRegion,openPreview]);
+  await fallback([openBody,openRegion,openPreview]);
  }finally{busy=false;controls()}
- return ()=>{closed=true;ac.abort();rpc.close();cleanupPdf?.();cleanupRegion?.();root.remove()};
+ return ()=>{closed=true;restorer?.close();ac.abort();rpc.close();cleanupPdf?.();cleanupRegion?.();root.remove()};
 }

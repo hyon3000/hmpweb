@@ -127,17 +127,18 @@ export async function mountOfficeFile(file,container,{signal}={}) {
   const legacy=['doc','dot','xls','xlt','ppt','pps'].includes(ext);
   if(['xlsx','xlsm','xltx','xls','xlt','ods','ots','fods'].includes(ext)){try{return await (await import('./sheet-view.mjs?v=5bf76526')).mountSheetFile(file,container,{signal})}catch(e){signal?.throwIfAborted();console.debug('Sheet grid unavailable; using the page view:',e)}}
   if(['ppt','pps','pot'].includes(ext)){try{const v=await (await import('./office-region/mount-ppt-pictures.mjs?v=0')).mountPptWithPictures(file,container,{signal});if(v)return v}catch(e){signal?.throwIfAborted();console.debug('PPT slide view unavailable; using the text view:',e)}}   // decks with pictures: slides (pictures can be clicked)
-  let region=null;
+  let region=null,pictureView=false;
   if(['xlsx','xlsm','xltx'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'xlsx',signal});
   else if(['pptx','pptm','ppsx'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'pptx',signal});
   else if(['odt','ott','fodt'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'odt',signal});
   else if(['ods','ots','fods'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'ods',signal});
   else if(['odp','otp','fodp'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'odp',signal});
   else if(['docx','docm','dotx'].includes(ext)) region=()=>mountDocxPageView(file,container,signal);
+  else if(legacy&&(ext==='doc'||ext==='dot')) region=async()=>{const c=await (await import('./office-region/mount-legacy-doc.mjs?v=0')).mountLegacyDoc(file,container,{signal,fallback:()=>mountContinuousOfficeDev2(file,container,{kind:ext,signal})});if(c?.pictures)pictureView=true;return c}; // Word files with pictures: drawn with their pictures; others: text preview
   else if(legacy) region=()=>mountContinuousOfficeDev2(file,container,{kind:ext,signal});
   // These types have no page renderer yet: their text is shown, and the label says so plainly.
   const textOnly=['doc','dot'].includes(ext), odfText=['odt','ott','fodt'].includes(ext);
-  if(region){try{const cleanup=await region();if(textOnly)officeNote(container,'Text only: pictures, tables and page layout are not drawn for this file type.');else if(odfText)officeNote(container,'Pictures are shown under their paragraph; tables and page layout are not drawn for this file type.');return cleanup}catch(e){
+  if(region){try{const cleanup=await region();if(textOnly&&!pictureView)officeNote(container,'Text only: pictures, tables and page layout are not drawn for this file type.');else if(odfText)officeNote(container,'Pictures are shown under their paragraph; tables and page layout are not drawn for this file type.');return cleanup}catch(e){
     signal?.throwIfAborted();
     console.debug('Office region fallback:',e);
   }}

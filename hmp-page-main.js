@@ -1271,7 +1271,7 @@ function hmpDocEditAttach(session, file) {
         if (session.docEdit) { sync(); return session.docEdit; }
         const picOnly = !!(opts?.pics && info.pics && info.pics.mode === 'pics');
         if (info.no && !picOnly) return null;
-        reason.textContent = picOnly ? 'Preparing pictures…' : 'Preparing text editing…'; session.editMessage = null; sync();
+        reason.textContent = picOnly || opts?.pics ? 'Preparing pictures…' : 'Preparing text editing…'; session.editMessage = null; sync();
         try {
             const m = await import(new URL('visual-viewers/doc-edit.mjs?v=a56df4c3', location.href).href);
             const de = await m.startEditing({ file, mode: picOnly ? 'pics' : info.mode, kind: picOnly ? info.pics.kind : info.kind, ext: hmpRawExt(file), container: session.container, picturesFallback: !!opts?.pics, status: t => { reason.textContent = t; }, toast: t => session.implicit?.note(t), onChange: sync });
@@ -4744,7 +4744,7 @@ $('media-compressor').addEventListener('input', () => clearPlaybackCurve('media-
 // Optional video-color loading must not prevent image/document opening.
 const colorDefaults = globalThis.HMPVideoColor?.defaults ?? Object.freeze({ brightness: 100, contrast: 100, saturation: 100, gamma: 1, hue: 0 });
 globalThis.HMPVideoColor ??= { defaults: colorDefaults, filter: () => '' };
-globalThis.HMPEditorFx = { createMediaEffects: require('./media-effects.js').createMediaEffects, eqBins: require('./media-eq.js').eqBins };
+globalThis.HMPEditorFx = Object.assign(globalThis.HMPEditorFx || {}, { createMediaEffects: require('./media-effects.js').createMediaEffects, eqBins: require('./media-eq.js').eqBins }); // shared with hmp-editor-fx.js, which adds the picture looks to the same object
 function applyVideoColor() { const v = {}; for (const k of Object.keys(colorDefaults)) {
     const id = 'video-' + k, points = playbackCurves.get(playbackCurveFile())?.[id];
     const duration = playbackDuration();
@@ -5100,9 +5100,7 @@ async function hmpRenderScorePdf(signal) {
         cv.height = src.height = 1;
         const ctx = cv.getContext('2d'), sc = src.getContext('2d');
         if (!ctx || !sc) throw Error('Canvas 2D is unavailable.');
-        const css = globalThis.HMPImageFxCss?.(fx) || '';
-        const gamma = 1 / Math.max(.01, fx.gamma ?? 1);
-        const needsCSS = fx.brightness !== 100 || fx.contrast !== 100 || fx.saturation !== 100 || fx.hue !== 0;
+        const still = HMPVideoColor.still, css = still.css(fx), lut = still.gammaTable(fx.gamma), needsCSS = still.needsCss(fx); // shared with the converter and Paint
         try {
             await HMPStreamPNG.encode(raster.width, raster.height, async (x,y,n) => {
                 checkSource(); signal.throwIfAborted();
@@ -5111,13 +5109,10 @@ async function hmpRenderScorePdf(signal) {
                 if (cv.width !== n) { cv.width = n; src.width = n; }
                 sc.putImageData(new ImageData(a,n,1),0,0);
                 ctx.clearRect(0,0,n,1);
-                if (needsCSS) {
-                    ctx.filter=css;
-                    if (!css || !ctx.filter || ctx.filter==='none') throw Error('Canvas color filters are not supported by this browser.');
-                }
+                if (needsCSS) still.setFilter(ctx, css);
                 ctx.drawImage(src,0,0);ctx.filter='none';
                 const pixels = ctx.getImageData(0,0,n,1).data;
-                if(gamma!==1)for(let i=0;i<pixels.length;i+=4)for(let c=0;c<3;c++)pixels[i+c]=255*Math.pow(pixels[i+c]/255,gamma);
+                if (lut) still.applyTable(pixels, lut);
                 return new Uint8Array(pixels.buffer,pixels.byteOffset,pixels.byteLength);
             }, a=>{checkSource(); return stream.write(a);}, signal, (y,h)=>{message.textContent='Encoding PNG row '+y+' / '+h;});
             checkSource(); signal.throwIfAborted();
@@ -5201,9 +5196,8 @@ async function hmpRenderScorePdf(signal) {
         const ctx = canvas.getContext('2d');
         if (!ctx) throw Error('Could not create an image canvas.');
         fx ||= {brightness:100,contrast:100,saturation:100,gamma:1,hue:0};
-        const css=globalThis.HMPImageFxCss?.(fx)||'';
-        const needsCSS=fx.brightness!==100||fx.contrast!==100||fx.saturation!==100||fx.hue!==0;
-        const setFilter=()=>{if(needsCSS){ctx.filter=css;if(!css||!ctx.filter||ctx.filter==='none')throw Error('Canvas color filters are not supported by this browser.');}};
+        const still=HMPVideoColor.still,css=still.css(fx),needsCSS=still.needsCss(fx),lut=still.gammaTable(fx.gamma); // shared with the converter and Paint
+        const setFilter=()=>{if(needsCSS)still.setFilter(ctx,css);};
         if (ext === 'jpg' || ext === 'bmp') {
             ctx.fillStyle = '#fff';
             ctx.fillRect(0, 0, width, height);
@@ -5217,7 +5211,7 @@ async function hmpRenderScorePdf(signal) {
         } else {
             setFilter();ctx.drawImage(surface, 0, 0);ctx.filter='none';
         }
-        if(fx.gamma!==1){const image=ctx.getImageData(0,0,width,height),g=1/Math.max(.01,fx.gamma);for(let i=0;i<image.data.length;i+=4){image.data[i]=255*Math.pow(image.data[i]/255,g);image.data[i+1]=255*Math.pow(image.data[i+1]/255,g);image.data[i+2]=255*Math.pow(image.data[i+2]/255,g)}ctx.putImageData(image,0,0)}
+        if(lut){const image=ctx.getImageData(0,0,width,height);still.applyTable(image.data,lut);ctx.putImageData(image,0,0)}
         if (ext === 'jpg') return canvasBlob(canvas, 'image/jpeg');
         const png = await canvasBlob(canvas, 'image/png');
         if (ext === 'png') return png;

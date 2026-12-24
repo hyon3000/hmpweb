@@ -418,7 +418,8 @@ export function attachPictures(container, A) {
     if (!m.can.copy) { toast(m.why.copy || "This picture can't be copied."); return false; }
     let image = m.pic?.image; if (!image) { await prefetch(idOf(sel)); image = imgs.get(idOf(sel))?.image; }
     if (!image) { toast("This picture can't be copied here."); return false; }
-    const c = clipMod.setClip({ image, width: m.width, height: m.height, crop: m.crop }); c.owner = owner; c.key = sel; clipMod.toSystem(c);
+    const src = isOld(sel) ? (m.rec?.kind || recs.get(idOf(sel))?.kind || store.edits.get(sel)?.ref?.kind || null) : (m.pic?.at?.inline ? 'inline' : m.pic?.at?.kind === 'flow' ? 'floating' : null);
+    const c = clipMod.setClip({ image, width: m.width, height: m.height, crop: m.crop, src }); c.owner = owner; c.key = sel; clipMod.toSystem(c);
     paint(); return true;
   }
   async function cutSel() { const m = sel && model(sel); if (!m) return; if (!m.can.delete) { toast(m.why.delete || "This picture can't be removed."); return; } if (await copySel()) deleteSel(); }
@@ -443,6 +444,7 @@ export function attachPictures(container, A) {
     }
     if (!at) { toast('Click a page of the document first, then paste.'); return false; }
     at = keepOnPage(at, c.width, c.height);
+    if (c.src === 'inline' && at.kind === 'flow') at = { ...at, inline: true }; // a copied picture that sat in a line of text is pasted into the paragraph at the paste point, not floated
     const key = PIC + nextN(store), pic = { image: c.image, width: c.width, height: c.height, at, ...(G.isCropped(c.crop) ? { crop: { ...c.crop } } : {}) };
     change(key, undefined, pic); select(key); c.owner = owner; c.key = key; return true;
   }

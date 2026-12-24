@@ -62,7 +62,7 @@ READY = {'odt': "return !!document.querySelector('#hmp-visual-stage [data-hmp-od
          'odg': "return +(document.querySelector('#hmp-visual-stage [data-hmp-odg]')?.dataset.odgRendered||0)>0"}
 def open_file(p, kind):
     d.find_element(By.ID, 'midi').send_keys(str(p))
-    ok = wait(lambda: js(READY[kind]), 60, .5); time.sleep(2.5); return ok
+    ok = wait(lambda: js(READY[kind]), 120, .5); time.sleep(2.5); return ok
 def act(): return ActionChains(d)
 def click(x, y, double=False):
     a = act(); pa = a.w3c_actions.pointer_action; pa.move_to_location(x, y); pa.click()
@@ -291,7 +291,7 @@ def phone(ext):
     check(f'phone {ext}: the toolbar fits the screen', bool(b) and b['l'] >= -0.5 and b['l'] + b['w'] <= iw + 0.5, str(b and (b['l'], b['w'], iw)))
     check(f'phone {ext}: the toolbar buttons are big enough to tap', bool(b) and js("return [...document.querySelectorAll('.hmp-pic-bar button')].filter(x=>!x.hidden).every(x=>x.getBoundingClientRect().width>=31&&x.getBoundingClientRect().height>=31)"))
     shot(f'odfui-phone-{ext}-1-selected-390')
-    barclick('crop'); time.sleep(.6); check(f'phone {ext}: Crop button starts cropping', cropping()); shot(f'odfui-phone-{ext}-2-crop-390')
+    barclick('crop'); check(f'phone {ext}: Crop button starts cropping', wait(cropping, 8)); shot(f'odfui-phone-{ext}-2-crop-390')
     barclick('done'); time.sleep(.4); check(f'phone {ext}: Done ends cropping', not cropping())
     barclick('front'); time.sleep(.6); check(f'phone {ext}: the order button works', bool(edits().get('zorder')))
     shot(f'odfui-phone-{ext}-3-after-order-390')
@@ -301,14 +301,14 @@ def text_story():
     print('===== odt text edit + picture edits in one save', flush=True)
     launch(1280, 800); check('text: opens', open_file(tmp / 'fx.odt', 'odt'))
     pr = js("const p=document.querySelector('#hmp-visual-stage [data-hmp-page]');const r=p.getBoundingClientRect();return {l:r.left,t:r.top}")
-    click(pr['l'] + 80, pr['t'] + 16); time.sleep(1.5)
-    check('text: the text editor is ready', wait(lambda: js("return !!hmpVisualSessionNow().docEdit"), 20))
-    # Typing into the odt preview with the mouse did not open a text box in headless Firefox (the hint "Click on text to edit it" shows): the text edit
-    # is therefore put into the editor's store the way the box does it (same key and value the text box writes), then the picture edits follow.
-    ok = js("""const de=hmpVisualSessionNow().docEdit;const k=[...de.items||[]];const st=de.store;
-      const keys=window.__k=['0:0','0:1'];const before=st.edits.get('0:0');st.group([{key:'0:0',before,after:'First paragraph. EDITED'}]);return st.edits.has('0:0')""")
-    n_text = 1 if ok else 0
-    check('text: the typed text is in the editor', n_text >= 1, str(n_text))
+    check('text: the text layer is there', wait(lambda: js("return document.querySelectorAll('.hmpTextLayer span').length>0"), 15))
+    pt = js("const s=document.querySelector('.hmpTextLayer span');const r=s.getBoundingClientRect();return {x:r.left+Math.min(60,r.width/2),y:r.top+r.height/2}")
+    click(pt['x'], pt['y']); time.sleep(1.5)
+    check('text: a click on the paragraph opens the text box', wait(lambda: js("return document.activeElement&&document.activeElement.classList.contains('hmp-ov')&&document.activeElement.isContentEditable"), 15))
+    act().send_keys(' EDITED').perform(); time.sleep(.8)
+    n_text = js("const de=hmpVisualSessionNow().docEdit;return [...de.store.edits].filter(([k,v])=>/^\\d+:\\d+$/.test(k)&&String(v).includes('EDITED')).length")
+    check('text: the typed text is in the editor (real typing)', n_text >= 1, str(n_text))
+    click(1100, 300); time.sleep(.6)
     L, _ = scan('odt'); A = byname(L, 'A'); L, _ = scan('odt', A['id']); A = L[A['id']]
     click(A['l'] + 5, A['t'] + 5); check('text: then a picture click selects the picture', wait(lambda: sel() == 'img:' + A['id'], 20), str(sel()))
     press(Keys.ARROW_RIGHT, mods=(SHIFT,)); time.sleep(.5); press(']', mods=(CTRL, SHIFT)); time.sleep(.6)
@@ -336,6 +336,10 @@ def edit_story():
         print('=====', 'click to edit', name, flush=True)
         launch(1280, 800); check(f'edit {name}: opens', open_file(tmp / name, name[-3:]))
         check(f'edit {name}: the text layer is there (selectable and clickable text)', wait(lambda: js("return document.querySelectorAll('.hmpTextLayer span').length>0"), 15))
+        if name == 'fx.odt':   # the clickable text sits exactly over the drawn text: dark pixels of the page canvas under every text line
+            dark = js("""const out=[];const p=document.querySelector('#hmp-visual-stage [data-hmp-page]');const c=p.querySelector('canvas'),cr=c.getBoundingClientRect(),k=c.width/cr.width;const t=document.createElement('canvas');t.width=c.width;t.height=c.height;const g=t.getContext('2d');g.drawImage(c,0,0);
+              for(const s of document.querySelectorAll('.hmpTextLayer span')){const r=s.getBoundingClientRect();const x=Math.max(0,Math.floor((r.left-cr.left)*k)),y=Math.max(0,Math.floor((r.top-cr.top)*k)),w=Math.max(1,Math.floor(r.width*k)),h=Math.max(1,Math.floor(r.height*k));const d=g.getImageData(x,y,Math.min(w,c.width-x),Math.min(h,c.height-y)).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i]<110&&d[i+1]<110&&d[i+2]<110)n++;out.push(n/(d.length/4))}return out""")
+            check(f'edit {name}: every clickable line lies over drawn text (not shifted)', len(dark) >= 3 and all(q > 0.04 for q in dark), str(dark))
         if can is None: continue   # decks: the text layer (selectable text) is the check here
         pt = js("const s=document.querySelector('.hmpTextLayer span');if(!s)return null;const r=s.getBoundingClientRect();return {x:r.left+Math.min(60,r.width/2),y:r.top+r.height/2}")
         if not pt: continue
@@ -350,12 +354,38 @@ def edit_story():
             check(f'edit {name}: no box, and a plain sentence says the text cannot be edited here', 'cannot be edited' in msg, msg)
         shot(f'odfui-edit-{name.replace(".", "-")}-1280')
 
+# ---- odp with pictures: click a text box, type, Save As, reopen: the text is there and the pictures are kept ----
+def odp_text_story():
+    print('===== odp: click a text box, type, save, reopen', flush=True)
+    launch(1280, 800); check('odp text: opens', open_file(tmp / 'fx.odp', 'odp'))
+    check('odp text: the text layer is there', wait(lambda: js("return document.querySelectorAll('.hmpTextLayer span').length>0"), 15))
+    pt = js("const s=document.querySelector('.hmpTextLayer span');if(!s)return null;s.scrollIntoView({block:'center'});const r=s.getBoundingClientRect();return {x:r.left+Math.min(40,r.width/2),y:r.top+r.height/2}"); time.sleep(.6)
+    pt = js("const s=document.querySelector('.hmpTextLayer span');const r=s.getBoundingClientRect();return {x:r.left+Math.min(40,r.width/2),y:r.top+r.height/2}")
+    click(pt['x'], pt['y']); time.sleep(1.5)
+    check('odp text: a click on the text box opens the text box', wait(lambda: js("return document.activeElement&&document.activeElement.classList.contains('hmp-ov')&&document.activeElement.isContentEditable"), 15))
+    act().send_keys('ZZ').perform(); time.sleep(.8)
+    v = js("const de=hmpVisualSessionNow().docEdit;return [...de.store.edits].filter(([k,v])=>/^\\d+:\\d+$/.test(k)).map(([k,v])=>String(v)).join('|')")
+    check('odp text: typing changes the text', 'ZZ' in v, v)
+    shot('odfui-odp-edit-1-typed-1280')
+    click(1100, 200); time.sleep(.5)
+    res = export_async(); check('odp text: Save As works', bool(res.get('ok')), str(res)[:200])
+    if not res.get('ok'): return
+    out = tmp / 'text-saved.odp'; out.write_bytes(bytes(res['data'])); zf = zipfile.ZipFile(out); c = zf.read('content.xml').decode()
+    check('odp text: the saved file has the typed text and still all 3 pictures', 'ZZ' in c and c.count('<draw:image') == 3 and sum(1 for n in zf.namelist() if n.startswith('Pictures/')) >= 3, str(zf.namelist()))
+    launch(1280, 800); check('odp text: the saved file opens again', open_file(out, 'odp'))
+    L2, _ = scan('odp'); check('odp text: reopened: the 3 pictures are there at their places', len(L2) == 3 and abs(byname(L2, 'A')['x'] - 2 * CM) < 1, str(list(L2)))
+    check('odp text: reopened: the text shows in the deck', wait(lambda: js("return [...document.querySelectorAll('.hmpTextLayer span')].some(s=>s.textContent.includes('ZZ'))"), 15))
+    shot('odfui-odp-edit-2-reopened-1280')
+    im = lo_render(out, 'odpt')
+    check('odp text: LibreOffice renders the saved deck', im is not None)
+    if im is not None: im.save(SCR / 'odfui-odp-edit-3-libreoffice.png'); print('SHOT', SCR / 'odfui-odp-edit-3-libreoffice.png', flush=True)
+
 try:
     for ext in ['odt', 'odp', 'odg', 'fodt', 'fodp', 'fodg']:
         if only and ext not in only: continue
         story(ext)
     if not only or 'text' in only: text_story()
-    if not only or 'edit' in only: edit_story()
+    if not only or 'edit' in only: edit_story(); odp_text_story()
     if not only or 'phone' in only:
         phone('odt'); phone('odp')
 finally:

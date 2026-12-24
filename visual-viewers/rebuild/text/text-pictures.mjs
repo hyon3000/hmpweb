@@ -36,6 +36,7 @@ import { normalizePictures } from '../common/pictures.mjs?v=0b19a581';
 import { encodeSource, bomBytes } from '../../code/encoding.mjs?v=43770277';
 import { save as saveDocx } from '../doc/docx-writer.mjs?v=3f42668d';
 import { zipBlob } from '../common/zip-writer.mjs?v=b46d7dd1';
+import { existingOps, cropWrap, attrEsc } from './text-picture-edits.mjs?v=0';
 
 export const limits = Object.freeze({ maxChars: 64 * 1024 * 1024 });
 export const tooBigNote = 'This file is too large to add pictures to here, but you can still read it.';
@@ -63,6 +64,7 @@ function byteToChar(text, b, encoding, bomLen) {
 }
 // -> { line, col } : the place the id names, as a line number and an optional column
 function parsePlace(id, text, starts, encoding, bomLen) {
+  if (Number.isInteger(id) && id >= 0) id = 'line:' + id;   // a moved picture names its place by the line number the view reports
   const m = /^line:(\d+)(?::(\d+))?$/.exec(id || '') || null, b = /^byte:(\d+)$/.exec(id || '');
   if (m) {
     const line = +m[1];
@@ -79,9 +81,9 @@ function parsePlace(id, text, starts, encoding, bomLen) {
 }
 const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
 const apply = (text, ins) => {   // ins: [{pos, phase, str}] applied from the end so positions stay valid; equal positions keep the given order
-  const list = ins.map((x, i) => ({ ...x, i })).sort((a, c) => a.pos - c.pos || a.phase - c.phase || a.i - c.i);
+  const list = ins.map((x, i) => ({ ...x, i })).sort((a, c) => a.pos - c.pos || (a.end !== undefined) - (c.end !== undefined) || a.phase - c.phase || a.i - c.i);
   const parts = []; let at = 0;
-  for (const x of list) { parts.push(text.slice(at, x.pos), x.str); at = x.pos; }
+  for (const x of list) { if (x.pos < at) continue; parts.push(text.slice(at, x.pos), x.str); at = x.end ?? x.pos; }   // x.end: a replacement of [pos, end)
   parts.push(text.slice(at));
   return parts.join('');
 };
@@ -121,8 +123,8 @@ function htmlBlocks(text) {
   while (stack.length) { const e = stack.pop(); close(e, text.length, text.length); }
   return out;
 }
-function htmlPlan(text, groups, resolve) {
-  const els = htmlBlocks(text), ins = [], eol = eolOf(text);
+function htmlPlan(text, groups, resolve, extra = []) {
+  const els = htmlBlocks(text), ins = [...extra], eol = eolOf(text);
   const body = els.filter((e) => e.name === 'body').sort((a, b) => a.start - b.start)[0];
   // leading whitespace of the line when `pos` is the first thing on it, else null (then the picture is inserted without line breaks)
   const indentAt = (pos) => { const ls = Math.max(text.lastIndexOf('\n', pos - 1), text.lastIndexOf('\r', pos - 1)) + 1; const lead = /^[ \t]*/.exec(text.slice(ls, pos))[0]; return ls + lead.length === pos ? lead : null; };
@@ -134,7 +136,7 @@ function htmlPlan(text, groups, resolve) {
     let best = null;
     for (const e of els) if (e.name !== 'tr' && e.start <= pos && pos < Math.max(e.end, e.start + 1) && (!best || e.start >= best.start && e.end <= best.end)) best = e;
     const target = best || body || null;
-    const mk = (p) => `<p><img src="data:${p.mime};base64,${b64(p.bytes)}" width="${px(p.w)}" height="${px(p.h)}" alt="${attr(p.name)}"></p>`;
+    const mk = (p) => (p.raw !== undefined ? `<p>${p.raw}</p>` : p.crop ? `<p>${cropWrap(`<img src="data:${p.mime};base64,${b64(p.bytes)}" alt="${attr(p.name)}">`, p.w, p.h, p.crop)}</p>` : `<p><img src="data:${p.mime};base64,${b64(p.bytes)}" width="${px(p.w)}" height="${px(p.h)}" alt="${attr(p.name)}"></p>`);
     const emit = (list, after) => {
       if (!list.length) return;
       if (target) {
@@ -176,10 +178,13 @@ function mdBlockOf(lines, n) {
   while (e + 1 < lines.length && !blank(e + 1) && !head(e + 1) && !fenceStart(e + 1)) e++;
   return [s, e];
 }
-function mdPlan(text, groups, resolve) {
-  const starts = resolve.starts, eol = eolOf(text), ins = [];
+function mdPlan(text, groups, resolve, extra = []) {
+  const starts = resolve.starts, eol = eolOf(text), ins = [...extra];
   const lines = starts.map((s, i) => text.slice(s, resolve.end(i)));
-  const mk = (p) => `![${String(p.name).replace(/[\\\[\]\r\n]/g, (c) => (/[\r\n]/.test(c) ? ' ' : '\\' + c))}](data:${p.mime};base64,${b64(p.bytes)})`;
+  const plain = (p) => `![${String(p.name).replace(/[\\\[\]\r\n]/g, (c) => (/[\r\n]/.test(c) ? ' ' : '\\' + c))}](data:${p.mime};base64,${b64(p.bytes)})`;
+  // Markdown has no size and no crop of its own: a picture at its natural size stays ![](...); a resized one is an <img width height> tag, a cropped one has the wrapper too.
+  const natural = (p) => p.pxW > 0 && p.pxH > 0 && Math.abs(p.pxW * 0.75 - p.w) <= 1 && Math.abs(p.pxH * 0.75 - p.h) <= 1;
+  const mk = (p) => (p.raw !== undefined ? p.raw : p.crop || !natural(p) ? cropWrap(`<img src="data:${p.mime};base64,${b64(p.bytes)}" alt="${attrEsc(p.name)}">`, p.w, p.h, p.crop) : plain(p));
   for (const [para, g] of groups) {
     const [s, e] = mdBlockOf(lines, resolve(para).line);
     if (g.before.length) ins.push({ pos: starts[s], phase: 1, str: g.before.map((p) => mk(p) + eol + eol).join('') });
@@ -199,7 +204,10 @@ function texPlan(text, groups, resolve, files) {
   const envs = []; const open = [];
   code.forEach((l, i) => { for (const m of l.matchAll(/\\(begin|end)\s*\{([^}]*)\}/g)) { if (m[2] === 'document') continue; if (m[1] === 'begin') open.push({ name: m[2], at: i }); else { let k = open.length - 1; while (k >= 0 && open[k].name !== m[2]) k--; if (k >= 0) { const o = open.splice(k)[0]; if (!open.length) envs.push([o.at, i]); } } } });
   const blank = (i) => /^\s*$/.test(code[i]);
-  const mk = (p, name) => `\\begin{center}\\includegraphics[width=${num(p.w)}pt]{${name}}\\end{center}`;
+  // A crop is written as trim=l b r t with the picture's own \width / \height, so no pixel size has to be known; width= is the size of what is left (the cropped part).
+  const trim = (c) => (c ? `,trim={${num4(c.l)}\\width ${num4(c.b)}\\height ${num4(c.r)}\\width ${num4(c.t)}\\height},clip` : '');
+  const num4 = (v) => String(Math.round(v * 10000) / 10000);
+  const mk = (p, name) => `\\begin{center}\\includegraphics[width=${num(p.w)}pt${trim(p.crop)}]{${name}}\\end{center}`;
   const file = (p) => { const name = files.add(p); return mk(p, name); };
   for (const [para, g] of groups) {
     let n = resolve(para).line, s, e;
@@ -231,7 +239,7 @@ async function txtToDocx(text, groups, resolve, pics) {
   const pict = (p) => {
     let w = p.w * 20, h = p.h * 20; if (w > maxW) { h = h * maxW / w; w = maxW; }
     media.push({ ext: p.ext, bytes: p.bytes });
-    return { kind: 'paragraph', style: {}, runs: [{ picture: { media: media.length - 1, width: Math.round(w), height: Math.round(h) } }] };
+    return { kind: 'paragraph', style: {}, runs: [{ picture: { media: media.length - 1, width: Math.round(w), height: Math.round(h), ...(p.crop ? { crop: p.crop } : {}) } }] };
   };
   const at = new Map();
   for (const [para, g] of groups) { const l = resolve(para).line; if (l >= n) throw err('id', `This place (line ${l + 1}) is not in the file.`); at.set(l, g); }
@@ -249,7 +257,7 @@ async function txtToDocx(text, groups, resolve, pics) {
 // ---- entry -----------------------------------------------------------------------------------------------------------------------
 const norm = (e) => { e = String(e || 'utf-8').toLowerCase().replace('_', '-'); return { 'utf8': 'utf-8', 'utf-8-bom': 'utf-8', cp949: 'euc-kr', 'ks-c-5601-1987': 'euc-kr', 'utf-16': 'utf-16le', ansi: 'windows-1252' }[e] || e; };
 const stem = (name) => (String(name || 'document').split(/[\\/]/).pop().replace(/\.[^.]*$/, '').replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'document');
-export async function saveTextWithPictures(kind, text, pictures, { name = '', encoding = 'utf-8', bom = false } = {}) {
+export async function saveTextWithPictures(kind, text, pictures, { name = '', encoding = 'utf-8', bom = false, edits = null } = {}) {
   if (!['html', 'md', 'txt', 'tex'].includes(kind)) throw err('format', 'Pictures cannot be added to this kind of file.');
   if (typeof text !== 'string') throw err('format', 'The text of the file is missing.');
   if (text.length > limits.maxChars) throw err('too-big', tooBigNote);
@@ -266,16 +274,23 @@ export async function saveTextWithPictures(kind, text, pictures, { name = '', en
     (p.at.after ? g.after : g.before).push(p);
     resolve(p.at.para);   // unknown place -> friendly error before any work
   }
+  // Pictures the file already holds (docs/picture-editing.md): resized, cropped, cut or moved on the same original text, in the same pass.
+  const ex = kind === 'html' || kind === 'md' ? existingOps(kind, text, edits?.pictures, { byteToChar: (b) => byteToChar(text, b, enc, bomLen) }) : { ops: [], moves: [] };
+  for (const mv of ex.moves) {
+    const g = groups.get(mv.para) || groups.set(mv.para, { before: [], after: [], float: [] }).get(mv.para);
+    (mv.after ? g.after : g.before).push({ raw: mv.str, w: 0, h: 0 });
+    resolve(mv.para);
+  }
   const base = String(name || '').split(/[\\/]/).pop();
   const extOf = (d) => { const m = /\.([A-Za-z0-9]+)$/.exec(base); return m ? m[1].toLowerCase() : d; };
   const encode = (s) => { const head = text.charCodeAt(0) !== 0xfeff && wantBom ? bomBytes(enc, true) : new Uint8Array(0), body = encodeSource(s, enc); if (!head.length) return body; const o = new Uint8Array(head.length + body.length); o.set(head); o.set(body, head.length); return o; };
-  if (!pics.length) {
+  if (!pics.length && !ex.ops.length && !ex.moves.length) {
     if (kind === 'txt') return { blob: await txtToDocx(text, groups, resolve, pics), ext: 'docx', mime: DOCX_MIME, note: TXT_NOTE };
     if (kind === 'tex') { const z = await zipBlob([{ name: base || 'document.tex', data: encode(text) }], 'application/zip'); return { blob: z, ext: 'zip', mime: 'application/zip', note: TEX_NOTE }; }
     return { blob: new Blob([encode(text)], { type: kind === 'md' ? 'text/markdown' : 'text/html' }), ext: extOf(kind), mime: kind === 'md' ? 'text/markdown' : 'text/html', note: '' };
   }
-  if (kind === 'html') return { blob: new Blob([encode(htmlPlan(text, groups, resolve))], { type: 'text/html' }), ext: extOf('html'), mime: 'text/html', note: '' };
-  if (kind === 'md') return { blob: new Blob([encode(mdPlan(text, groups, resolve))], { type: 'text/markdown' }), ext: extOf('md'), mime: 'text/markdown', note: '' };
+  if (kind === 'html') return { blob: new Blob([encode(htmlPlan(text, groups, resolve, ex.ops))], { type: 'text/html' }), ext: extOf('html'), mime: 'text/html', note: '' };
+  if (kind === 'md') return { blob: new Blob([encode(mdPlan(text, groups, resolve, ex.ops))], { type: 'text/markdown' }), ext: extOf('md'), mime: 'text/markdown', note: '' };
   if (kind === 'txt') return { blob: await txtToDocx(text, groups, resolve, pics), ext: 'docx', mime: DOCX_MIME, note: TXT_NOTE };
   // tex
   const s = stem(base), used = [];

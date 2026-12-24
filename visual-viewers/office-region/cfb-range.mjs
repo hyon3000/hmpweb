@@ -12,7 +12,10 @@ export async function openCfb(file,signal){
  // Bounded LRU sector cache; DIFAT forward cursor avoids replay during sequential reads.
  const cache=new Map();async function cached(id){if(cache.has(id)){const v=cache.get(id);cache.delete(id);cache.set(id,v);return v}const v=await sector(id);cache.set(id,v);if(cache.size>64)cache.delete(cache.keys().next().value);return v}
  let difIndex=-1,difId=FREE,difBlock=null;
- async function fatId(n){check(n<nfat,'FAT index');if(n<109)return u32(h,76+4*n);const want=Math.floor((n-109)/(per-1));check(want<ndif,'DIFAT index');if(difIndex<0||want<difIndex){difIndex=0;difId=u32(h,68);difBlock=await cached(difId)}while(difIndex<want){difId=u32(difBlock,ss-4);difBlock=await cached(difId);difIndex++}return u32(difBlock,((n-109)%(per-1))*4)}
+ // DIFAT walk: one at a time (the cursor below is shared state; two overlapping reads of a file with more than 109 FAT sectors, i.e. over ~7 MB, used to see a half-moved cursor)
+ let difQueue=Promise.resolve();
+ function fatId(n){check(n<nfat,'FAT index');if(n<109)return u32(h,76+4*n);const r=difQueue.then(()=>difatId(n));difQueue=r.catch(()=>{});return r}
+ async function difatId(n){const want=Math.floor((n-109)/(per-1));check(want<ndif,'DIFAT index');if(difIndex<0||want<difIndex){difIndex=0;difId=u32(h,68);difBlock=await cached(difId)}while(difIndex<want){difId=u32(difBlock,ss-4);difBlock=await cached(difId);difIndex++}return u32(difBlock,((n-109)%(per-1))*4)}
  async function fat(id){check(valid(id),'FAT sector');return u32(await cached(await fatId(Math.floor(id/per))),id%per*4)}
  // Chain cursor is constant space; reset on backwards seek, bounded traversal on corrupt chains.
  function cursor(start,max=total){let pos=0,id=start;return async n=>{check(Number.isSafeInteger(n)&&n>=0&&n<max,'CFB chain index');if(n<pos){pos=0;id=start}while(pos<n){check(valid(id),'CFB chain');id=await fat(id);pos++}check(valid(id),'CFB chain');return id}}

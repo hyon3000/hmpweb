@@ -18,7 +18,9 @@ import {inflateRaw as flateRaw} from '../../office-region/flate.mjs?v=7806cbf2';
 import {checkHwpHeader, recordAt} from '../../office-region/hwp-cfb-header.mjs?v=3996efbf';
 
 export class HwpError extends Error { constructor(code, message) { super(message); this.code = code; } }
-export const LIMITS = {maxFile: 32 * 1024 * 1024, maxStream: 48 * 1024 * 1024, maxParas: 150000, maxBin: 24 * 1024 * 1024};
+// Pictures are not limited: each BinData stream is read from the file only when it is needed (see LazyBin). The limits below are for the TEXT streams (DocInfo, BodyText
+// sections), which the editable model holds in memory.
+export const LIMITS = {maxStream: 256 * 1024 * 1024, maxParas: 500000};
 
 const T = {DOC_PROPS: 0x10, ID_MAP: 0x11, BIN_DATA: 0x12, FACE: 0x13, BORDER: 0x14, CHAR: 0x15, PARASHAPE: 0x19, STYLE: 0x1A,
   PARA: 0x42, TEXT: 0x43, CSHAPE: 0x44, LINESEG: 0x45, RANGETAG: 0x46, CTRL: 0x47, LIST: 0x48, PAGEDEF: 0x49, SHAPE: 0x4C, TABLE: 0x4D, PICTURE: 0x55};
@@ -49,6 +51,19 @@ export function records(u8) {
 const utf16 = (d, o, n) => { let s = ''; for (let i = 0; i < n; i++) s += String.fromCharCode(d[o + 2 * i] | d[o + 2 * i + 1] << 8); return s; };
 const bgr = colorFromBgr;   // COLORREF -> '#rrggbb' (one copy in ../common/bytes.mjs)
 
+// A picture file that stays in the .hwp until it is needed: read (and inflated) one at a time, when a picture is drawn for the scanner, copied or written into the saved file.
+// Same shape as the Blob it replaces where the app needs it: type, size (when known without reading), arrayBuffer(); plus chunks() for the streamed zip entry.
+export class LazyBin {
+  constructor(type, read, size) { this.type = type; this._read = read; this._size = size; this.lazy = true; }
+  get size() { return this._size; }
+  async bytes() {
+    try { return await this._read(); }
+    catch (e) { if (e instanceof HwpError) throw e; throw new HwpError('picture', 'A picture in this document could not be read, so it cannot be saved. The file may be damaged.'); }
+  }
+  async *chunks() { yield await this.bytes(); }
+  async arrayBuffer() { const u = await this.bytes(); return u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength); }
+  async measure() { if (this._size == null) this._size = (await this.bytes()).length; return this._size; }
+}
 export async function readHwp(file, opts = {}) {
   try { return await readHwpInner(file, opts); }
   catch (e) {
@@ -59,7 +74,6 @@ export async function readHwp(file, opts = {}) {
 async function readHwpInner(file, {signal} = {}) {
   // A distribution document whose password was typed in the viewer is read from its unlocked plain copy (password/unlocked.mjs); without it the locked check below keeps it read-only.
   const unlocked = recall(file), dist = distOf(file); if (unlocked) file = unlocked;
-  check(file.size <= LIMITS.maxFile, 'too-big', 'This document is too large to edit here, but you can still read it.');
   let cfb;
   try { cfb = await openCfb(file, signal); } catch { throw new HwpError('format', 'This does not look like an HWP 5 document.'); }
   const {root, lookup, bytes} = cfb;
@@ -112,21 +126,21 @@ async function readHwpInner(file, {signal} = {}) {
   if (!model.paraShapes.length) model.paraShapes.push({align: 0, left: 0, right: 0, indent: 0, prev: 0, next: 0, line: 160, lineType: 0});
   if (!model.fonts.length) model.fonts.push('Malgun Gothic');
 
-  // ---- BinData (pictures): BIN_DATA record of the embedded type: attr u16, id u16, extension (u16 length + UTF-16)
+  // ---- BinData (pictures): BIN_DATA record of the embedded type: attr u16, id u16, extension (u16 length + UTF-16). Only the directory entry is looked up here; the bytes are
+  // read when needed (LazyBin), one picture at a time, whatever the number and size of the pictures.
   const binDir = await lookup(root, 'BinData');
-  let binTotal = 0;
   for (const b of binInfo) {
-    if (!binDir) continue;
-    const dd = b.d, n = dd[4] | dd[5] << 8, ext = utf16(dd, 6, Math.min(n, (dd.length - 6) >> 1)).toLowerCase();
-    if (!['png', 'jpg', 'jpeg', 'gif', 'bmp'].includes(ext)) { model.warnings.push('picture ' + ext + ' not kept'); continue; }
+    const dd = b.d, n = dd[4] | dd[5] << 8, ext = utf16(dd, 6, Math.min(n, (dd.length - 6) >> 1)).toLowerCase().replace(/[^a-z0-9]/g, '');
     const name = 'BIN' + b.id.toString(16).toUpperCase().padStart(4, '0') + '.' + ext;
-    const e = await lookup(binDir, name);
-    if (!e || e.type !== 2) continue;
-    binTotal += e.size; if (binTotal > LIMITS.maxBin) { model.warnings.push('pictures skipped (too large)'); break; }
-    let raw = await collect(bytes(e), LIMITS.maxBin);
-    const mode = (dv(dd).getUint16(0, true) >> 4) & 3;
-    if (mode === 1 || (mode === 0 && compressed)) { try { raw = await inflateRaw(raw, LIMITS.maxBin); } catch { /* stored as is */ } }
-    model.bin.set(b.id, {ext: ext === 'jpeg' ? 'jpg' : ext, blob: new Blob([raw], {type: 'image/' + (ext === 'jpg' ? 'jpeg' : ext)})});
+    const e = binDir ? await lookup(binDir, name) : null;
+    const mode = (dv(dd).getUint16(0, true) >> 4) & 3, packed = mode === 1 || (mode === 0 && compressed), mime = 'image/' + (ext === 'jpg' ? 'jpeg' : ext);
+    const gone = () => { throw new HwpError('picture', 'A picture file inside this document is missing, so it cannot be saved. The file may be damaged.'); };
+    const read = !e || e.type !== 2 ? gone : async () => {
+      let raw = await collect(bytes(e), 2 * 1024 * 1024 * 1024);
+      if (packed) { try { raw = await flateRaw(raw, 2 * 1024 * 1024 * 1024); } catch { /* stored as is */ } }
+      return raw;
+    };
+    model.bin.set(b.id, {ext: ext === 'jpeg' ? 'jpg' : ext, blob: new LazyBin(mime, read, e && !packed ? e.size : undefined)});
   }
 
   // ---- BodyText
