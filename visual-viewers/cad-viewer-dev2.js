@@ -254,6 +254,7 @@ async function mountCad(file,container,{signal,plate,solid}={}){
  function render3(){
   const {w,h}=size(canvas);view.w=w;view.h=h;
   ctx.setTransform(1,0,0,1,0,0);
+  depthRenderer.dots=limited&&format!=='gcode'; // over the detail budget: sub-pixel sampled primitives get a small dot so the overview stays visible
   canvas.dataset.cadDepth=depthRenderer.drawFrame(ctx,canvas.width,canvas.height,w,h,fr,view,minPx);
  }
  function query(){if(closed||uiMode)return;const {w,h}=size(canvas);let q;
