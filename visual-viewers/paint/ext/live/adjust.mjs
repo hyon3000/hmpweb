@@ -182,7 +182,17 @@ export default {
       thumb: thumb,
       edit: l => editAdjustment(paint, l),
     });
-    const items = KINDS.map(k => k ? { label: k.name + '…', run: p => newAdjustment(p, k.kind) } : '-');
+    // the kinds this Paint has the code for (Selective colour once group E's effect is there; Colour lookup with a look or a .cube reader)
+    const items = async () => {
+      const list = await effects(paint.app), out = [];
+      for (const k of KINDS) {
+        if (!k) { if (out.length && out[out.length - 1] !== '-') out.push('-'); continue; }
+        if (list.length && !resolveKind(k.kind, list)) continue;
+        out.push({ label: k.name + '…', run: p => newAdjustment(p, k.kind) });
+      }
+      if (out[out.length - 1] === '-') out.pop();
+      return out;
+    };
     paint.addMenuItem({ menu: 'Layer', label: 'New adjustment layer', after: 'New layer', sub: items });
     paint.addMenuItem({ menu: 'Adjustments', label: 'New adjustment layer', separator: 'before', sub: items });
     paint.addMenuItem({ menu: 'Layer', label: 'Adjustment layer settings…', after: 'New adjustment layer', enabled: p => isAdjust(p.layer), run: p => editAdjustment(p, p.layer) });

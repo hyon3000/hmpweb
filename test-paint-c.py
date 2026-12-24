@@ -156,6 +156,12 @@ try:
         dlg_btn('OK'); no_dlg()
         r = run("const l = A.doc.layers[A.active]; return [l.name, l.ext?.type, l.ext?.adjust?.kind, !!l.mask, A.history.names().slice(-1)[0]];")
         check('an adjustment layer with a white mask is added (one undo step)', r[1] == 'adjust' and r[2] == 'hue-saturation' and r[3] and r[4] == 'New adjustment layer: Hue and saturation', str(r))
+        menu('Layer', 'New adjustment layer'); time.sleep(.3)
+        labels = js("const ms = [...document.querySelectorAll('#dlg-paint .pt-menu')], m = ms[ms.length - 1]; return [...m.querySelectorAll(':scope > .pt-mi .pt-mlabel')].map(x => x.textContent.trim())")
+        js("A.shell.closeMenus()")
+        r = run("const list = await A.effectList(); return [list.some(e => /selective[-_ .]?colou?r/i.test(e.id) || /^selective colou?r/i.test(e.name || '')), list.some(e => e.id === 'lut-cube' || e.id === 'hmp:look')];")
+        want = ['Brightness and contrast…', 'Levels…', 'Curves…', 'Exposure…', 'Vibrance…', 'Hue and saturation…', 'Colour balance…', 'Black and white…', 'Photo filter…', 'Channel mixer…'] + (['Colour lookup…'] if r[1] else []) + ['Invert…', 'Posterize…', 'Threshold…', 'Gradient map…'] + (['Selective colour…'] if r[0] else [])
+        check('the New adjustment layer list has every kind this Paint can make (Selective colour only once its effect is there)', labels == want, str(labels))
         menu('Adjustments', 'New adjustment layer', 'Invert…')
         check('Adjustments > New adjustment layer > Invert', dlg_wait('Invert')); dlg_btn('OK'); no_dlg()
         r = run("""const P = T.api('live.adjust'), img = P.renderImage(), raw = A.doc.layers[0].data, o = (5 * A.doc.width + 5) * 4;
