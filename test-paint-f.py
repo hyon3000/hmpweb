@@ -461,7 +461,9 @@ try:
     launch(390, 844); install()
     if not ONLY or 'phone' in ONLY:
         with section('phone'):
-            d.execute_async_script("const done=arguments[arguments.length-1];import('/visual-viewers/paint/ext/app/store.mjs?v=0').then(m=>{m.store.set('actions',[{name:'Flip',steps:[{kind:'command',path:['Image','Flip horizontal'],on:true}]}]);done(1)})")
+            js("localStorage.setItem('hmp-paint-app', JSON.stringify({actions:[{name:'Flip',steps:[{kind:'command',path:['Image','Flip horizontal'],on:true}]}]}))")
+            d.get(url); time.sleep(3)
+            js("""window.__errs=[];window.__warns=[]"""); install()
             open_file(pic_a); js("__T.app.setAdvanced(false)"); open_file(pic_b); time.sleep(.5)
             check('phone: tabs fit the width', js("const b=document.querySelector('#dlg-paint .pt-tabs');return b.scrollWidth<=b.clientWidth+450") and len(js('return __T.tabs()')) == 2)
             shot('390-tabs', 'tabs at 390 px')

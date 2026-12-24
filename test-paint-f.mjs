@@ -144,6 +144,19 @@ const touch = (app, x, y, v = 255) => stepFn(app, 'dot', () => { const l = app.l
   check(app.doc.layers.length === before + 1 && app.history.canUndo, 'a dropped layer is one undo step');
 }
 
+/* ---------- tabs switched off ---------- */
+{
+  store.reset(); store.set('tabs', false);
+  const app = headlessApp(feats), docs = docsFor(api); await tick();
+  app.openDoc(createDoc(10, 10), 'one.png'); await touch(app, 1, 1);
+  app.openDoc(createDoc(12, 12), 'two.png');
+  check(docs.tabs.length === 1 && app.fileName === 'two.png', 'with tabs switched off Open replaces the picture like before');
+  let asked = 0; docs.orig.confirmDiscard = async () => { asked++; return true; };
+  await touch(app, 2, 2); await app.confirmDiscard();
+  check(asked === 1, 'and the question about unsaved changes is asked again');
+  store.reset();
+}
+
 /* ---------- shortcuts ---------- */
 {
   const app = headlessApp(feats), items = await api.menuItems();
@@ -158,6 +171,8 @@ const touch = (app, x, y, v = 255) => stepFn(app, 'dot', () => { const l = app.l
   const cl = findClashes(a, effectiveKeys(a, {}));
   check(cl.get('a')?.[0] === 'C' && cl.get('c')?.[0] === 'A' && !cl.has('b'), 'clashes are found both ways');
   check(!findClashes(a, effectiveKeys(a, { c: 'Ctrl+J' })).size, 'giving one of them another key clears the clash');
+  const same = [{ id: 'x', label: 'Edit › Free transform', name: 'Free transform', def: 'Ctrl+T' }, { id: 'y', label: 'Edit › Transform › Free transform', name: 'Free transform', def: 'Ctrl+T' }];
+  check(!findClashes(same, effectiveKeys(same, {})).size, 'the same command in two menus is not a clash');
   check(normKey('Shift+Ctrl+S') === 'Ctrl+Shift+S' && normKey('alt+ctrl+g') === 'Ctrl+Alt+G', 'keys are written the same way');
 }
 

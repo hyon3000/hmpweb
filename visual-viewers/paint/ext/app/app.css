@@ -32,9 +32,7 @@
 #dlg-paint .pt-app-grid input[type=number]{width:90px}
 #dlg-paint .pt-measure-bar{display:inline-flex;gap:10px;align-items:center;font-variant-numeric:tabular-nums}
 @media (max-width:600px){#dlg-paint .pt-app-grid{grid-template-columns:1fr}#dlg-paint .pt-tab{max-width:150px}#dlg-paint .pt-tab-name{max-width:90px}}
-#dlg-paint .pt-dlg-body .pt-app-grid .pt-numfield{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:2px 0}
-#dlg-paint .pt-dlg-body .pt-app-grid .pt-numfield .pt-label{flex:1}
+#dlg-paint .pt-dlg-body .pt-app-grid .pt-numfield{display:grid;grid-template-columns:minmax(60px,1fr) 84px minmax(30px,auto);gap:6px;align-items:center;margin:2px 0}
 #dlg-paint .pt-app-grid .pt-unit{white-space:nowrap}
 #dlg-paint .pt-app-grid .pt-row{margin:2px 0}
 #dlg-paint select.pt-app-names{width:100%;height:auto;min-height:7.5em;box-sizing:border-box}
-#dlg-paint .pt-dlg-body .pt-app-grid .pt-numfield{flex-wrap:wrap}

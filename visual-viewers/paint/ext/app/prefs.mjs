@@ -64,6 +64,7 @@ export default {
       const keys = h('button', { type: 'button', class: 'pt-mini', textContent: 'Keyboard shortcuts…' }); keys.addEventListener('click', () => { Promise.resolve(paint.runCommand('app.shortcuts-open')).catch(e => paint.fail(e)); });
       const body = h('div', { class: 'pt-app-grid' },
         h('label', { textContent: 'Units' }), sel('Units', [['px', 'Pixels'], ['cm', 'Centimetres'], ['in', 'Inches']], app.units || 'px', v => { app.units = v; app.savePrefs(); app.shell.sync(); app.view.drawOverlay(); }),
+        h('label', { textContent: 'Pictures' }), chk('Open pictures in tabs (several at once)', store.get('tabs', true) !== false, v => store.set('tabs', v)),
         h('label', { textContent: 'Rulers' }), chk('Show rulers', app.view?.showRulers, v => { store.set('rulers', v); app.view.setRulers(v); }),
         h('label', { textContent: 'Grid' }), h('div', {}, chk('Show the grid', app.view?.showGrid, v => { app.view.showGrid = v; app.view.drawOverlay(); }), ...num('Size', 'gridStep', 'px', '0 = automatic'), h('div', { class: 'pt-row' }, h('span', { textContent: 'Colour' }), color, resetColor)),
         h('label', { textContent: 'Checkerboard' }), h('div', {}, ...num('Square size', 'checker', 'px')),
@@ -73,7 +74,7 @@ export default {
         h('label', { textContent: 'Scripts' }), h('div', {}, ...num('Stop a script after', 'scriptSeconds', 'sec')),
         h('label', { textContent: 'Theme' }), sel('Theme', MODES, store.get('theme', 'auto'), v => store.set('theme', v)),
         h('label', { textContent: 'Keys' }), keys);
-      const r = await paint.dialog('Preferences', { body, wide: true, buttons: [['Put everything back to the defaults', 'reset'], ['Done', 'ok', { primary: true }]], onButton: v => { if (v === 'reset') { for (const k of [...Object.keys(LIMITS), 'gridColor', 'theme', 'rulers']) store.del(k); app.units = 'px'; app.savePrefs(); app.view.showGrid = false; app.view.setRulers(false); applyAll(); applyChecker(); app.shell.sync(); paint.toast('Preferences are back to the defaults.'); return true; } return true; } }).result;
+      const r = await paint.dialog('Preferences', { body, wide: true, buttons: [['Put everything back to the defaults', 'reset'], ['Done', 'ok', { primary: true }]], onButton: v => { if (v === 'reset') { for (const k of [...Object.keys(LIMITS), 'gridColor', 'theme', 'rulers', 'tabs']) store.del(k); app.units = 'px'; app.savePrefs(); app.view.showGrid = false; app.view.setRulers(false); applyAll(); applyChecker(); app.shell.sync(); paint.toast('Preferences are back to the defaults.'); return true; } return true; } }).result;
       void r;
     }
   },

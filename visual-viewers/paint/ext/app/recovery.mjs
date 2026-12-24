@@ -20,7 +20,7 @@ export default {
       const r = R(); if (!r || busy) return;
       busy = true;
       try {
-        await app.commitPending?.();
+        // (nothing is committed here: a copy in the background must never put down a floating selection or a text the person is still working on)
         const list = dirtyDocs();
         if (!list.length) { await r.clear(); changed = false; return; }
         let estimate = null; try { estimate = await navigator.storage?.estimate?.(); } catch { /* unknown */ }

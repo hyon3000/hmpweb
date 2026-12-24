@@ -19,7 +19,8 @@ export function findClashes(entries, keys) {
   const byKey = new Map();
   for (const e of entries) { const k = keys.get(e.id); if (k) { if (!byKey.has(k)) byKey.set(k, []); byKey.get(k).push(e); } }
   const out = new Map();
-  for (const list of byKey.values()) if (list.length > 1) for (const e of list) out.set(e.id, list.filter(x => x !== e).map(x => x.label));
+  const nm = e => String(e.name ?? e.label).replace(/[….]+$/, '').toLowerCase();
+  for (const list of byKey.values()) for (const e of list) { const other = list.filter(x => x !== e && nm(x) !== nm(e)); if (other.length) out.set(e.id, other.map(x => x.label)); } // (the same command in two menus is no clash)
   return out;
 }
 
@@ -65,7 +66,7 @@ export default {
 
     async function dialog() {
       await ensure(true);
-      const entries = items.map(i => ({ id: idOf(i), label: i.path.join(' › '), def: i.key }));
+      const entries = items.map(i => ({ id: idOf(i), label: i.path.join(' › '), name: i.label, def: i.key }));
       let recording = null, filter = '';
       const list = h('div', { class: 'pt-app-list', role: 'list' });
       const search = h('input', { type: 'search', class: 'pt-wideinput', placeholder: 'Find a command…', 'aria-label': 'Find a command' });

@@ -58,8 +58,10 @@ export function docsFor(paint) {
 export class Docs {
   constructor(paint) {
     this.paint = paint; this.app = paint.app; this.tabs = [{ id: 1, state: null }]; this.active = 1; this.nextId = 2;
-    this.listeners = new Set(); this.orig = {};
+    this.listeners = new Set(); this.orig = {}; this.one = 32e6; // (one picture's pixel limit of this device, read once)
   }
+  // Preferences > Open pictures in tabs (on by default); off: Open and New replace the picture, as in a single-picture Paint
+  tabsOn() { return store.get('tabs', true) !== false; }
   onChange(fn) { this.listeners.add(fn); return () => this.listeners.delete(fn); }
   changed() { for (const f of this.listeners) { try { f(); } catch (e) { console.warn('[paint] tabs', e); } } }
   cur() { return this.tabs.find(t => t.id === this.active); }
@@ -71,20 +73,16 @@ export class Docs {
   list() { return this.tabs.map(t => this.info(t)); }
   pixelsInUse() { return this.tabs.reduce((n, t) => n + pixelsOf(t.id === this.active ? this.app.doc : t.state?.doc), 0); }
   // Pixels all open pictures may hold together: Preferences > memory budget, else twice what one picture may have.
-  async budget() {
-    const own = store.get('memoryMp', 0);
-    if (own > 0) return own * 1e6;
-    let one = 32e6; try { one = await this.paint.files.maxPixels(); } catch { /* the default */ }
-    return one * 2;
-  }
+  budget() { const own = store.get('memoryMp', 0); return own > 0 ? own * 1e6 : this.one * 2; }
 
   install() {
     const app = this.app, o = this.orig;
     for (const k of ['openDoc', 'confirmDiscard', 'confirmClose', 'openFile', 'newImage']) o[k] = app[k].bind(app);
+    Promise.resolve(this.paint.files.maxPixels()).then(n => { if (n > 0) this.one = n; }, () => {});
     app.openDoc = (doc, name, notes) => this.addDoc(doc, name, notes);
-    app.confirmDiscard = async () => true; // the open picture goes into a tab, nothing is lost
+    app.confirmDiscard = async () => this.tabsOn() ? true : o.confirmDiscard(); // the open picture goes into a tab, nothing is lost (with tabs switched off Paint asks like before)
     app.openFile = async file => { if (file && !(await this.memoryOk(file.name, await sniffFile(file)))) return; return o.openFile(file); };
-    app.newImage = async (w, h, bg) => { if (!(await this.memoryOk('the new picture', { w, h }))) return; return o.newImage(w, h, bg); };
+    app.newImage = (w, h, bg) => { const ok = this.memoryOk('the new picture', { w, h }); return ok === true ? o.newImage(w, h, bg) : ok.then(v => v && o.newImage(w, h, bg)); };
     // closing Paint asks about every picture with changes, one after the other
     app.confirmClose = async () => {
       await app.commitPending();
@@ -101,13 +99,13 @@ export class Docs {
   // Open / New / drop: the picture goes into a new tab (a blank untouched picture is replaced instead).
   addDoc(doc, name, notes) {
     const app = this.app, t = this.cur();
-    if (app.isBlank?.()) { this.orig.openDoc(doc, name, notes); this.changed(); return; }
+    if (app.isBlank?.() || !this.tabsOn()) { this.orig.openDoc(doc, name, notes); this.changed(); return; }
     t.state = app.docState();
     const nt = { id: this.nextId++, state: null };
     this.tabs.push(nt); this.active = nt.id;
     this.orig.openDoc(doc, name, notes);
     this.changed();
-    this.budget().then(b => { const n = this.pixelsInUse(); if (n > b) app.status(`Several pictures are open (${mp(n)} in all). Close the ones you do not need so Paint stays quick.`); });
+    { const b = this.budget(), n = this.pixelsInUse(); if (n > b) app.status(`Several pictures are open (${mp(n)} in all). Close the ones you do not need so Paint stays quick.`); }
   }
   // A picture opened only for a batch: always its own tab (never replaces a blank one); dropTemp() takes it away again.
   addTemp(doc, name) {
@@ -133,7 +131,7 @@ export class Docs {
   }
   // A new blank picture in its own tab (the "+" button).
   async addBlank(w = 800, h = 600, background = [255, 255, 255, 255]) {
-    if (!(await this.memoryOk('the new picture', { w, h }))) return false;
+    if ((await this.memoryOk('the new picture', { w, h })) !== true) return false;
     await this.app.commitPending();
     this.app.openDoc(createDoc(w, h, { background }), 'Untitled.png');
     this.app.openedAs = 'New picture';
@@ -167,13 +165,12 @@ export class Docs {
     this.changed();
     return true;
   }
-  async memoryOk(name, size) {
+  // true at once when there is room (no waiting, so New and Open act as before); else a promise of the person's answer
+  memoryOk(name, size) {
     if (!size?.w || !size?.h) return true;
-    const incoming = size.w * size.h, total = this.pixelsInUse() + incoming, budget = await this.budget();
-    let one = 32e6; try { one = await this.paint.files.maxPixels(); } catch { /* the default */ }
-    if (total <= budget || incoming > one) return true; // (one picture that is too big for the device is handled by Paint's own "smaller copy" question)
+    const incoming = size.w * size.h, total = this.pixelsInUse() + incoming, budget = this.budget();
+    if (total <= budget || incoming > this.one) return true; // (one picture that is too big for the device is handled by Paint's own "smaller copy" question)
     const h = this.paint.ui.h;
-    const r = await this.paint.dialog('Memory', { body: h('div', { class: 'pt-msg' }, h('p', { textContent: `Opening ${name} (${mp(incoming)}) as well would use a lot of this device's memory: ${mp(total)} in all, and about ${mp(budget)} is comfortable.` }), h('p', { class: 'pt-hint', textContent: 'Paint may become slow, or the browser may run out of memory. You can close a picture you do not need first (the × on its tab) and open this one again.' })), buttons: [['Open anyway', 'ok'], ['Cancel', 'cancel', { primary: true }]] }).result;
-    return r === 'ok';
+    return this.paint.dialog('Memory', { body: h('div', { class: 'pt-msg' }, h('p', { textContent: `Opening ${name} (${mp(incoming)}) as well would use a lot of this device's memory: ${mp(total)} in all, and about ${mp(budget)} is comfortable.` }), h('p', { class: 'pt-hint', textContent: 'Paint may become slow, or the browser may run out of memory. You can close a picture you do not need first (the × on its tab) and open this one again.' })), buttons: [['Open anyway', 'ok'], ['Cancel', 'cancel', { primary: true }]] }).result.then(r => r === 'ok');
   }
 }
