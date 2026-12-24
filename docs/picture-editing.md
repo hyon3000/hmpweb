@@ -233,3 +233,6 @@ Tests:
     - doc-picture-dom.mjs (core) exports `scrollerOf` and the page-list helper; scanners import them.
     - pic-scan/pdf.mjs (pdf) exports its pdf.js page walker; the flow family's DOC route for pdf.js pages uses it.
 13. Big files: a view that draws pictures must not stop at a size cap. Decks and documents of any size open lazily, page by page, with bounded memory (the huge-file rule). This applies to the PPT slide view (slides) and the DOC page view (flow).
+14. Part removal is `removePart(name)` in the applyEdits ctx. There is no `setPart(name, null)` alias.
+15. Flat ODF `applyEditsFlat({ xml, edits, added })` is synchronous and returns the XML string. An `added` entry is `{ key, part, mark }`, where `mark` is what the family uses to find the new picture: hwpx = the `hp:pic` id, odf = the `draw:name`.
+16. Office Art (escher) records have one shared reader, visual-viewers/rebuild/common/officeart.mjs, owned by the slides family. It covers the record walk, shape properties, anchors, and the BStore with random-access BLIP fetch. Both PowerPoint .ppt and Word .doc floating pictures use it.
