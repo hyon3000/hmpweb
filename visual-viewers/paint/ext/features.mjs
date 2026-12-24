@@ -5,10 +5,19 @@ export const FEATURES = [
   () => import('./tools/magnifier.mjs?v=0'),
   () => import('./tools/picker.mjs?v=0'),
   // A retouch and brushes
+  // (end of A)
   // B transform and view
+  // (end of B)
   // C non-destructive editing
-  // D selection, paths, text and shapes
+  // (end of C)
+  // D1 selection and paths
+  // (end of D1)
+  // D2 text and shapes
+  // (end of D2)
   // E colour and files
+  // (end of E)
   // F app
+  // (end of F)
   // G AI models
+  // (end of G)
 ];
