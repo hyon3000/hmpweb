@@ -205,3 +205,34 @@ Tests:
 - Each family uses its own files: node tests, plus `test-pic-edit-<family>.py` for the browser.
 - Each family adds its entries to tools/ci/tests.json; conflicts there are resolved at merge by keeping both.
 - Fixtures are made by the tests (synthetic). Private files must never be copied into the repo.
+
+## 6. Clarifications (v1.1, from the first family reports)
+
+1. `applyEdits` ctx:
+   - `getPart(name)` gives the part as it is now, as a string or bytes.
+   - `setPart(name, data)` takes a string or bytes.
+   - `removePart(name)` deletes a part from the output, for example an image nothing uses any more.
+   - `names` lists every part of the package, including the `_rels/*.rels` files.
+2. Errors: writers and pic-edit modules throw errors with `friendly: true` and a plain message. Every caller shows that message unchanged.
+   - Do not rely on `instanceof`: the `?v` cache tags can load a module twice.
+3. Every new picture handed to a writer carries `key: 'pic:<n>'` and its `crop`. rebuild/common/pictures.mjs `normalizePictures` keeps both fields, and `withPictures` has an `{ always }` option for saves with edits but no new pictures. The flow family did this; the file now belongs to flow, and the core does not edit it.
+4. `Existing.hide?(on) -> Promise | void` is optional.
+   - A view that can redraw its page without some pictures provides it: slides, HWP, ODF.
+   - When `hide` exists, the UI calls it to take the original away while the picture is being edited, and to put it back. Only views without `hide` and without `el` get the flat `cover`.
+5. `at` is present whenever the top-left corner of an existing picture changed: on a move, and on a resize from the left or top edge.
+6. A moved existing picture stays on its own page, unless the scanner sets `can.movePage: true`. The writer must then support `at.page !== ref.page`.
+7. Sheets: an Existing record from the sheet scanner also carries `at = { kind: 'cell', sheet, row, col, dx, dy }`. That is the anchor cell plus a pt offset, the same shape as the grid adapter's `locate()`.
+   - `x` and `y` are pt from the top-left of the sheet's cell area at 100%; `page` is the sheet index.
+   - The UI places sheet pictures with `boxRect(Existing.at, width, height)`.
+   - Ids: xlsx `"<sheet>|<drawing part>|<anchor index>"`, ods/fods `"<sheet>|<frame ordinal>"`.
+8. `img:<id>.ref` must copy `width`, `height` and `crop` from the scanner record. Writers find a resize or a crop by comparing the edit with `ref`; a move is shown by `at` being present.
+9. The zip writer behind the zip editors (doc-edit-zip.mjs `writePatched`, core) must be able to leave a part out, so that `removePart` really drops unused media. Until then, families replace an orphaned image with a 1x1 picture.
+10. A z command on an existing picture also writes its `img:<id>` entry, if there is none yet. The entry has `ref` copied and nothing else changed, so every writer sees that picture's own crop and box.
+11. The PDF writer gets `{ …, edits, password }`, where `password` is the one the user gave when opening, and `ctx.file` is the open PDF's File or Blob. The PDF writer refuses existing-picture edits together with text edits, with this friendly line: "Changes to the text and changes to existing pictures cannot be saved together in a PDF yet. Save the text first, then change the pictures." The UI shows that line as it is.
+12. No second copies of helpers:
+    - doc-picture-dom.mjs (core) exports `scrollerOf` and the page-list helper; scanners import them.
+    - pic-scan/pdf.mjs (pdf) exports its pdf.js page walker; the flow family's DOC route for pdf.js pages uses it.
+13. Big files: a view that draws pictures must not stop at a size cap. Decks and documents of any size open lazily, page by page, with bounded memory (the huge-file rule). This applies to the PPT slide view (slides) and the DOC page view (flow).
+14. Part removal is `removePart(name)` in the applyEdits ctx. There is no `setPart(name, null)` alias.
+15. Flat ODF `applyEditsFlat({ xml, edits, added })` is synchronous and returns the XML string. An `added` entry is `{ key, part, mark }`, where `mark` is what the family uses to find the new picture: hwpx = the `hp:pic` id, odf = the `draw:name`.
+16. Office Art (escher) records have one shared reader, visual-viewers/rebuild/common/officeart.mjs, owned by the slides family. It covers the record walk, shape properties, anchors, and the BStore with random-access BLIP fetch. Both PowerPoint .ppt and Word .doc floating pictures use it.
