@@ -4,6 +4,8 @@ moves it, saves, and prints the time and the peak memory (RSS) of the browser pr
   HMP_BIG_DIR=<scratch dir> taskset -c 0-15 nice -n 10 python3.12 test-pic-edit-hwp-big.py [index_dev.html] [hwpx_MB=400] [hwp_MB=300]
 Files are synthetic (visual-viewers/pic-edit/tests/hwpx-big.test.mjs and hwp-big.test.mjs write them); they are deleted at the end."""
 import functools, http.server, os, pathlib, psutil, subprocess, sys, tempfile, threading, time
+import signal
+signal.signal(signal.SIGTERM, lambda *a: sys.exit(1))   # a `timeout` kill must run the finally block that quits the browser
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.action_chains import ActionChains

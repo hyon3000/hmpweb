@@ -4,6 +4,8 @@ calls scan() the way doc-picture-dom.mjs pagesNow() builds its page list, and ch
 Run: taskset -c 0-15 nice -n 10 python3.12 test-pic-edit-hwp.py [index_dev.html]
 Files are made by visual-viewers/pic-edit/tests/make-fixtures.mjs (synthetic; nothing from user folders)."""
 import base64, functools, http.server, json, pathlib, shutil, subprocess, sys, tempfile, threading, time
+import signal
+signal.signal(signal.SIGTERM, lambda *a: sys.exit(1))   # a `timeout` kill must run the finally block that quits the browser
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.firefox.options import Options

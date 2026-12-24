@@ -6,6 +6,8 @@ Run: taskset -c 0-15 nice -n 10 python3.12 test-pic-edit-hwp-ui.py [index_dev.ht
 Files are synthetic (visual-viewers/pic-edit/tests/make-fixtures.mjs); nothing comes from user folders. The rHWP engine is fetched from the asset mirror, which rate-limits (HTTP 429):
 when visual-viewers/vendor/rhwp/rhwp_bg.wasm exists (copy it there by hand, it is not in git) the test opens the page from file: so that the local copy is used."""
 import functools, http.server, json, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, time, zipfile
+import signal
+signal.signal(signal.SIGTERM, lambda *a: sys.exit(1))   # a `timeout` kill must run the finally block that quits the browser
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
