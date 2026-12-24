@@ -162,3 +162,9 @@ export async function writeHugeBook(path, gapBytes) {
   pos += gapBytes + (gapBytes & 1); await w(b.form); await fh.truncate(pos); await fh.close();
   return { expected: [a.expected, b.expected], width: W, height: H };
 }
+
+// a single bitonal page of any size (page areas over 64 MP use the reduced decoding path): {file, black (exact black pixel count), width, height}
+export function makeBigPage(width, height) {
+  const { items, placed } = makePage(width, height, 0, null), sj = chunk('Sjbz', [...jb2Encode({ width, height, items })]);
+  return { file: Uint8Array.from([...str('AT&T'), ...form('DJVU', [info(width, height), sj])]), black: placed.reduce((a, q) => a + q.sym.d.reduce((x, y) => x + y, 0), 0), width, height };
+}

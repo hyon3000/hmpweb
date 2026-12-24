@@ -2,7 +2,7 @@
 // and chapter 6 (instruction set). The class is only read as data, never run. All reads go through Src windows.
 import { Src } from './exe-core.mjs?v=eb1f56c6';
 
-export const JAVA_MAX_BYTES = 256 * 1048576;
+// Offsets are kept as Float64 columns, so a class file of any size (a gigabyte-sized attribute, a file past 4 GiB) is walked through windowed reads only.
 const CP_MAX = 65535, METHOD_MAX = 65535, LIST_CAP = 200, CODE_MAX = 65535;
 const TAG_NAME = { 1: 'Utf8', 3: 'Integer', 4: 'Float', 5: 'Long', 6: 'Double', 7: 'Class', 8: 'String', 9: 'Fieldref', 10: 'Methodref', 11: 'InterfaceMethodref', 12: 'NameAndType', 15: 'MethodHandle', 16: 'MethodType', 17: 'Dynamic', 18: 'InvokeDynamic', 19: 'Module', 20: 'Package' };
 const TAG_BYTES = { 3: 5, 4: 5, 5: 9, 6: 9, 7: 3, 8: 3, 9: 5, 10: 5, 11: 5, 12: 5, 15: 4, 16: 3, 17: 5, 18: 5, 19: 3, 20: 3 };
@@ -185,7 +185,6 @@ export class JavaClass {
   }
   damageText() {
     if (this.badMagic) return 'This file does not start with the Java class signature (CA FE BA BE), so it is not a Java class. Its bytes can be read with Hex | Code split on the Code tab.';
-    if (this.tooBig) return 'This class file is larger than 256 MB, so its contents are not parsed. Its bytes can still be read with Hex | Code split on the Code tab.';
     if (this.damage) return 'This class file is damaged or cut short while reading ' + this.damage.after + '. Everything read before that point is shown.';
     return '';
   }
@@ -203,14 +202,13 @@ export class JavaClass {
     const head = await this.src.read(0, 10);
     if (head.length < 4 || head[0] !== 0xca || head[1] !== 0xfe || head[2] !== 0xba || head[3] !== 0xbe) { this.badMagic = true; return; }
     if (head.length >= 8) { this.minor = (head[4] << 8) | head[5]; this.major = (head[6] << 8) | head[7]; }
-    if (this.size > JAVA_MAX_BYTES) { this.tooBig = true; return; }
     if (this.size < 10) throw new Cut(0, 'short');
     this.stage = 'the constant pool';
     this.stage = 'the constant pool count';
     const n = await this.u2(8); this.cnt = n;
     if (n === 0) throw new Cut(8, 'empty pool');
     this.stage = 'the constant pool';
-    this.cpOff = new Uint32Array(Math.max(1, n)); this.cpTag = new Uint8Array(Math.max(1, n));
+    this.cpOff = new Float64Array(Math.max(1, n)); this.cpTag = new Uint8Array(Math.max(1, n));
     let off = 10;
     try {
       for (let i = 1; i < n; i++) {
@@ -241,7 +239,7 @@ export class JavaClass {
   }
   async walkMembers(o, isMethod) {
     const n = await this.u2(o); o += 2;
-    const C = { n, off: new Uint32Array(n), acc: new Uint16Array(n), name: new Uint16Array(n), desc: new Uint16Array(n), attrN: new Uint16Array(n), codeAttr: isMethod ? new Uint32Array(n) : null, codeOff: isMethod ? new Uint32Array(n) : null, codeLen: isMethod ? new Uint32Array(n) : null, end: o };
+    const C = { n, off: new Float64Array(n), acc: new Uint16Array(n), name: new Uint16Array(n), desc: new Uint16Array(n), attrN: new Uint16Array(n), codeAttr: isMethod ? new Float64Array(n) : null, codeOff: isMethod ? new Float64Array(n) : null, codeLen: isMethod ? new Uint32Array(n) : null, end: o };
     let k = 0;
     try {
       for (; k < n; k++) {
@@ -267,7 +265,7 @@ export class JavaClass {
   }
   // Reads n attributes starting at o (no count prefix). Returns typed columns.
   async attrTable(o, n) {
-    const T = { n, off: new Uint32Array(n), name: new Uint16Array(n), len: new Uint32Array(n) }; let p = o;
+    const T = { n, off: new Float64Array(n), name: new Uint16Array(n), len: new Uint32Array(n) }; let p = o;
     for (let k = 0; k < n; k++) { const h = await this.bytes(p, 6); T.off[k] = p; T.name[k] = (h[0] << 8) | h[1]; T.len[k] = u32of(h, 2); if (p + 6 + T.len[k] > this.size) throw new Cut(p); p += 6 + T.len[k]; }
     T.end = p; return T;
   }

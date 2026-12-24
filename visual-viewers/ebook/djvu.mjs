@@ -38,7 +38,14 @@ export async function mountDjvu(file, container, { signal } = {}) {
   const save = () => store.set(PREF, { fit: prefs.fit, zoom: prefs.zoom });
   const savePos = () => { const all = store.get(POS) || {}; delete all[key]; all[key] = { pg: cur }; for (const k of Object.keys(all).slice(0, Math.max(0, Object.keys(all).length - 300))) delete all[k]; store.set(POS, all); };
 
+  function paintCounts(p) { // a very large page (over 64 MP) arrives already reduced: cells hold black-pixel counts
+    const m = p.mask, w = m.rw, h = m.rh, s2 = m.scale * m.scale, cv = el('canvas'); cv.width = w; cv.height = h;
+    const g = cv.getContext('2d'), im = g.createImageData(w, h), d = im.data, c = m.counts;
+    for (let i = 0; i < w * h; i++) { const v = 255 - Math.round(255 * Math.min(1, c[i] / s2)); d[i * 4] = d[i * 4 + 1] = d[i * 4 + 2] = v; d[i * 4 + 3] = 255; }
+    g.putImageData(im, 0, 0); cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', 'Page ' + (cur + 1)); return cv;
+  }
   function paint(p) { // the mask (1 = black) to a canvas; very large pages are averaged down so memory stays small
+    if (p.mask?.counts) return paintCounts(p);
     const W = p.width, H = p.height, s = Math.max(1, Math.ceil(Math.sqrt(W * H / MAX_CANVAS))), w = Math.ceil(W / s), h = Math.ceil(H / s);
     const cv = el('canvas'); cv.width = w; cv.height = h; const g = cv.getContext('2d'), im = g.createImageData(w, h), d = im.data, bits = p.mask?.bits;
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -65,7 +72,7 @@ export async function mountDjvu(file, container, { signal } = {}) {
       status = photo ? 'Picture page: not supported yet' : 'Empty page'; ui(); return;
     }
     const cv = paint(p); size(cv); stage.replaceChildren(cv); stage.scrollTop = 0; stage.scrollLeft = 0;
-    status = p.layers.length ? `${p.width} × ${p.height} · colour and photo layers are not drawn yet (text and line art are)` : `${p.width} × ${p.height}`; ui();
+    status = p.layers.length ? `${p.width} × ${p.height} · colour and photo layers are not drawn yet (text and line art are)` : `${p.width} × ${p.height}`; if (p.mask.counts) status += ' · very large page, shown at reduced size'; ui();
   }
   function ui() { footL.textContent = `Page ${cur + 1} of ${N}`; footR.textContent = status; bPrev.disabled = cur <= 0; bNext.disabled = cur >= N - 1; bZ1.disabled = bZ2.disabled = prefs.fit !== 'zoom'; savePos(); }
   function go(i) { i = clamp(i | 0, 0, N - 1); if (i === cur && stage.firstChild) return; cur = i; status = ''; render(); }

@@ -4,7 +4,7 @@
 import { openZipBook, resolvePath, BookError } from './zip-reader.mjs?v=657d68d4';
 import { parseXml, child, kids, find, findAll, textOf, clean, decodeText, declaredEncoding } from './xml-lite.mjs?v=680701cc';
 import { buildChapter, splitHref, stripForSearch } from './sanitize.mjs?v=f87f61d5';
-import { memberSource, makeParts } from './member-source.mjs?v=b1b61ac4';
+import { memberSource, makeParts, diskBlob } from './member-source.mjs?v=b1b61ac4';
 
 const RTL_LANG = /^(ar|he|iw|fa|ur|yi|ps|sd|ug|dv)(-|$)/i;
 const IMG_MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', svg: 'image/svg+xml', avif: 'image/avif', bmp: 'image/bmp' };
@@ -130,9 +130,24 @@ export async function openEpub(file, { signal, htmlz } = {}) {
     const path = resolvePath(base, href);
     if (!zip.has(path)) return null;
     const ext = extOf(path), it = byPath.get(path);
-    if (zip.sizeOf(path) > 40 * 1024 * 1024) return null; // a single picture / font this big is skipped, the text still shows
-    const u = URL.createObjectURL(await zip.blob(path, mimeFor(path, it?.type && /^(image|font|application\/(font|x-font|vnd\.ms))/.test(it.type) ? it.type : ''), 64 * 1024 * 1024));
+    const type = mimeFor(path, it?.type && /^(image|font|application\/(font|x-font|vnd\.ms))/.test(it.type) ? it.type : '');
+    if (zip.sizeOf(path) > BIG_RES) { // a big picture / font of any size is served from a disk file (or a slice of the book), never inflated into memory
+      const d = await bigRes(path, type);
+      if (d) { const u = URL.createObjectURL(d); urls.add(u); return u; }
+      if (zip.sizeOf(path) > 40 * 1024 * 1024) return null; // no disk to use: such a part is skipped, the text still shows
+    }
+    const u = URL.createObjectURL(await zip.blob(path, type, 64 * 1024 * 1024));
     urls.add(u); return u;
+  }
+  const BIG_RES = 16 * 1024 * 1024, bigBlobs = new Map(); // path -> Promise<{blob, dispose}|null>, the last 8 stay on disk while the book is open
+  async function bigRes(path, type) {
+    let p = bigBlobs.get(path);
+    if (!p) {
+      p = diskBlob(file, zip.find(path) || path, type, { signal }).catch(e => { if (e?.name === 'AbortError') throw e; return null; });
+      bigBlobs.set(path, p);
+      while (bigBlobs.size > 8) { const k = bigBlobs.keys().next().value, old = bigBlobs.get(k); bigBlobs.delete(k); old.then(o => o?.dispose(), () => { }); }
+    }
+    return (await p)?.blob || null;
   }
   const cssText = async (href, base) => { const p = resolvePath(base, href); return zip.has(p) ? decodeText(await zip.bytes(p, 8 * 1024 * 1024)) : null; };
 
@@ -174,7 +189,7 @@ export async function openEpub(file, { signal, htmlz } = {}) {
     stripForSearch(d.body);
     return d.body;
   }
-  async function cover() { if (!coverItem || !zip.has(coverItem.path) || zip.sizeOf(coverItem.path) > 20e6) return null; try { return await zip.blob(coverItem.path, coverItem.type); } catch { return null; } }
-  return { kind: 'epub', meta, rtl, chapters, toc: tocClean, chapter, searchBody, rawHtml: i => chapterHtml(chapters[i]), cover, dispose() { for (const u of urls) URL.revokeObjectURL(u); urls.clear(); for (const b of bigs.splice(0)) b.u.dispose(); } };
+  async function cover() { if (!coverItem || !zip.has(coverItem.path)) return null; try { if (zip.sizeOf(coverItem.path) > BIG_RES) return await bigRes(coverItem.path, coverItem.type); return await zip.blob(coverItem.path, coverItem.type); } catch { return null; } }
+  return { kind: 'epub', meta, rtl, chapters, toc: tocClean, chapter, searchBody, rawHtml: i => chapterHtml(chapters[i]), cover, dispose() { for (const u of urls) URL.revokeObjectURL(u); urls.clear(); for (const b of bigs.splice(0)) b.u.dispose(); for (const p of bigBlobs.values()) p.then(o => o?.dispose(), () => { }); bigBlobs.clear(); } };
 }
 function safeDec(s) { try { return decodeURIComponent(s); } catch { return s; } }

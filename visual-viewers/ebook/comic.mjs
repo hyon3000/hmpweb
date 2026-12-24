@@ -144,7 +144,7 @@ export async function mountComic(file, container, { signal, sniff } = {}) {
   urlFor(0).then(v => { if (!disposed) { container.hmpBookCover = v.blob; container.dispatchEvent(new CustomEvent('hmp-ebook-cover', { detail: v.blob })); } }).catch(() => { });
   await render();
   try { root.focus({ preventScroll: true }); } catch { /* ok */ }
-  const close = () => { if (disposed) return; disposed = true; token++; io?.disconnect(); ro.disconnect(); for (const p of urls.values()) p.then(v => URL.revokeObjectURL(v.url)).catch(() => { }); urls.clear(); delete container.hmpPrintNow; delete container.hmpBook; root.remove(); };
+  const close = () => { if (disposed) return; disposed = true; token++; io?.disconnect(); ro.disconnect(); for (const p of urls.values()) p.then(v => URL.revokeObjectURL(v.url)).catch(() => { }); urls.clear(); delete container.hmpPrintNow; delete container.hmpBook; root.remove(); arc.dispose?.(); };
   signal?.addEventListener('abort', close, { once: true }); if (signal?.aborted) close();
   return close;
 }

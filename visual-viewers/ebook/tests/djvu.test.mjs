@@ -1,7 +1,7 @@
 // DjVu reader tests (node, no browser): bitonal pages decode to exactly the generated bitmaps, a shared dictionary works, damaged files fail politely,
 // and a file with a 3 GB hole between its pages opens at once and reads only the pages (windowed). Fixtures are generated; temp files are deleted.
 import { openDjvu, DjvuError } from '../djvu-doc.mjs';
-import { makeSinglePage, makeBook, makePicturePage, writeHugeBook } from './djvu-fixture.mjs';
+import { makeSinglePage, makeBook, makePicturePage, writeHugeBook, makePage, jb2Encode, paintExpected, makeBigPage } from './djvu-fixture.mjs';
 import { openAsBlob } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -28,4 +28,25 @@ const blob = u8 => new Blob([u8]);
     t(`3 GB DjVu (sparse hole between pages) opens in ${ms} ms and both pages decode exactly`, d.count === 2 && eq(p0.mask.bits, h.expected[0]) && eq(p1.mask.bits, h.expected[1]) && ms < 3000);
     t(`3 GB DjVu: memory flat (grew ${grow.toFixed(1)} MB)`, grow < 100);
   } finally { await rm(path, { force: true }); } }
-console.log(fails ? 'FAILED ' + fails : 'ALL PASSED'); process.exit(fails ? 1 : 0);
+
+// ---- pages above the old caps ----
+{ // a 20000 x 10000 page (200 MP, over the 64 MP full-size limit): decoded as reduced cells; the black-pixel total is exact
+  const W = 20000, H = 10000, { file, black: exp } = makeBigPage(W, H);
+  const p = await (await openDjvu(blob(file))).page(0), m = p.mask;
+  let sum = 0; for (let i = 0; i < m.counts.length; i++) sum += m.counts[i];
+  t(`200 MP page decodes at reduced size (${m.rw} x ${m.rh} cells of ${m.scale} px), black total exact`, p.width === W && m.scale >= 3 && !m.bits && m.rw * m.rh <= 16.1e6 && sum === exp, `${sum} vs ${exp}`);
+}
+{ // a page whose FORM is over 256 MiB because of a huge photo layer: only INFO and Sjbz are read, the page still draws
+  const path = join(tmpdir(), 'hmp-bigform-' + process.pid + '.djvu'), W = 120, H = 100;
+  try {
+    const { items, placed } = makePage(W, H, 0, null), sj = jb2Encode({ width: W, height: H, items });
+    const be = n => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255], chunk = (id, d) => [...Buffer.from(id), ...be(d.length), ...d, ...(d.length & 1 ? [0] : [])];
+    const info = chunk('INFO', [0, W, 0, H, 24, 0, 44, 1, 22, 1]), GAP = 300 * 1048576, sjc = chunk('Sjbz', [...sj]);
+    const total = 4 + info.length + 8 + GAP + sjc.length, fs = await import('node:fs/promises'), fh = await fs.open(path, 'w');
+    const head = Uint8Array.from([...Buffer.from('AT&TFORM'), ...be(total), ...Buffer.from('DJVU'), ...info, ...Buffer.from('BG44'), ...be(GAP)]);
+    await fh.write(head, 0, head.length, 0); await fh.write(Uint8Array.from(sjc), 0, sjc.length, head.length + GAP); await fh.close();
+    const d = await openDjvu(await openAsBlob(path)), p = await d.page(0);
+    t('page with a 300 MiB photo layer (FORM over the old 256 MiB cap) draws exactly', eq(p.mask.bits, paintExpected(W, H, placed)));
+  } finally { await rm(path, { force: true }); }
+}
+console.log(fails ? 'FAILED' : 'ALL PASSED'); process.exit(fails ? 1 : 0);

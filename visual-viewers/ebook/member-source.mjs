@@ -34,7 +34,7 @@ export async function spillToDisk(openStream, expect, { signal, transform } = {}
     }
     await w.close(); w = null; ok = true;
     const file = await fh.getFile();
-    return { size: file.size, kind: 'disk', slice: (a, b) => file.slice(a, b), async dispose() { try { await dir.removeEntry(name); } catch { /* gone */ } } };
+    return { size: file.size, kind: 'disk', slice: (a, b) => file.slice(a, b), blob: type => file.slice(0, file.size, type || ''), async dispose() { try { await dir.removeEntry(name); } catch { /* gone */ } } };
   } catch (e) {
     if (e?.name === 'AbortError') throw e;
     if (e instanceof BookError) throw e;
@@ -81,7 +81,7 @@ export async function memberSource(file, name, { signal } = {}) {
   const start = e.lho + 30 + u16(h, 26) + u16(h, 28);
   if (start + e.csize > file.size) throw new BookError('corrupt', 'This archive looks damaged or incomplete.');
   const raw = file.slice(start, start + e.csize);
-  if (e.method === 0) return { size: e.csize, kind: 'stored', slice: (a, b) => raw.slice(a, b), dispose() { } };
+  if (e.method === 0) return { size: e.csize, kind: 'stored', slice: (a, b) => raw.slice(a, b), blob: type => raw.slice(0, e.csize, type || ''), dispose() { } };
   const open = () => raw.stream().pipeThrough(new DecompressionStream('deflate-raw'));
   return (await spillToDisk(open, e.usize, { signal })) || cursorSource(open, e.usize);
 }
@@ -102,4 +102,18 @@ export function makeParts(src, start, end, partSize) {
     r = Math.min(r, end); cache.set(k, r); return r;
   }
   return { n, async range(k) { return [await cut(k), await cut(k + 1)]; } };
+}
+
+// A picture / font / page of ANY size as a Blob that lives on disk (or is a plain slice of the book when stored): { blob, dispose() }.
+// null when no disk path exists (no OPFS, no free space): the caller then keeps its old size limit. Call dispose() when the book closes.
+export async function diskBlob(file, name, type, { signal } = {}) {
+  const src = await memberSource(file, name, { signal });
+  if (!src.blob) { src.dispose(); return null; } // forward-only cursor: no random access, so no Blob
+  return { blob: src.blob(type), dispose: () => src.dispose() };
+}
+// Bytes already in memory (a page unpacked by the RAR / 7-Zip reader) moved to a disk temp file in 1 MiB steps, so the buffer can be freed.
+export async function bytesToDiskBlob(scope, u8, type) {
+  const sink = await scope.sink(u8.length); if (!sink) return null;
+  try { for (let o = 0; o < u8.length; o += 1 << 20) await sink.write(u8.subarray(o, Math.min(u8.length, o + (1 << 20)))); return await sink.finish(type || 'application/octet-stream'); }
+  catch { await sink.abort(); return null; }
 }
