@@ -1355,7 +1355,8 @@ function hmpDocEditAttach(session, file) {
             // At once: a small note at the pointer, so the click never looks dead while the tools load (gone when they are ready).
             let note = null;
             if (!ctl) { note = Object.assign(document.createElement('div'), { className: 'hmp-pic-preparing', textContent: 'Preparing pictures…', role: 'status' }); note.style.cssText = `position:fixed;z-index:40;left:${Math.max(4, Math.min(innerWidth - 150, x + 10))}px;top:${Math.max(4, Math.min(innerHeight - 30, y + 14))}px;font:13px system-ui,sans-serif;padding:3px 9px;border-radius:4px;background:#1a3d6e;color:#fff;box-shadow:0 1px 4px #0004;pointer-events:none`; document.body.append(note); setTimeout(() => note?.remove(), 8000); }
-            whenReady(c => c.press(x, y)).catch(() => {}).finally(() => note?.remove());
+            const pp = globalThis.hmpPicPress = { x, y, t: performance.now(), hit: undefined };   // the text editor waits for this verdict before it opens a box for the same click
+            pp.done = whenReady(c => c.press(x, y)).then(h => { pp.hit = !!h; }).catch(() => { pp.hit = false; }).finally(() => note?.remove());
         };
         const pressMain = e => onFirstPress(e);
         document.addEventListener('pointerdown', pressMain, true);
