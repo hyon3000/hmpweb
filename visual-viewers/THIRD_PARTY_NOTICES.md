@@ -84,6 +84,36 @@ Integration (verified): `index_dev.html` loads the viewer scripts in this folder
 - Files: `vendor/fit-curve/fit-curve.mjs` (21,864 bytes). Used by Paint's selection to path and path booleans (`paint/ext/paths/`).
 - Modified by HMP: ES module exports instead of `module.exports`, per the file header. Nothing else is changed.
 
+## Little CMS 2.16 — MIT
+
+- Copyright (c) Marti Maria Saguer. Licence: MIT, `vendor/lcms2/LICENSE` and `../licenses/lcms2-MIT.txt`. Upstream: https://github.com/mm2/Little-CMS.
+- Files: `vendor/lcms2/lcms2.wasm` (165,799 bytes), built from the unmodified sources plus `hmp-lcms2.c` by `vendor/lcms2/build.sh`; `lcms2.mjs` is HMP glue. Used by Paint for ICC profiles and CMYK (loaded on first use).
+
+## Coated FOGRA39 ICC profile (colord `FOGRA39L_coated.icc`) — CC0-1.0
+
+- Files: `vendor/icc/FOGRA39L_coated.icc` (122,044 bytes). Licence: CC0-1.0, `../licenses/CC0-1.0.txt`; see `vendor/icc/README.txt`. Used by Paint's CMYK proofing and export.
+
+## libavif 1.4.2 and libaom 3.15.3 — BSD-2-Clause, AOM Patent License 1.0
+
+- libavif: Copyright 2019 Joe Drago and others, BSD-2-Clause. Its `LICENSE` (`vendor/libavif/LICENSE`, copy `../licenses/libavif-BSD-2-Clause.txt`) also holds the notices of the parts it bundles: dav1d's `src/obu.c` (BSD-2-Clause) and `third_party/libyuv` (BSD-3-Clause). Upstream: https://github.com/AOMediaCodec/libavif.
+- libaom: BSD-2-Clause (`LICENSE.libaom`) with the Alliance for Open Media Patent License 1.0 (`PATENTS.libaom`); its `third_party/fastfeat` (BSD-3-Clause) and `third_party/vector` (MIT) are compiled into the encoder. Copies: `../licenses/libaom-*.txt`. Upstream: https://aomedia.googlesource.com/aom.
+- Files: `vendor/libavif/avif_enc.wasm` (2,366,818 bytes) and `avif_dec.wasm` (1,105,394 bytes), built by `vendor/libavif/build.sh` from the upstream sources plus `hmp-avif.c`.
+- Modified by HMP: `aom-progress.patch` (a progress call, a few lines in libaom's `encodeframe.c`). Used by Paint to open and save AVIF where the browser cannot (loaded on first use).
+
+## libhevc 1.8.8 — Apache-2.0
+
+- Copyright (C) 2012 Ittiam Systems Pvt Ltd. Licence: Apache-2.0 with `NOTICE`, `vendor/libhevc/LICENSE` and `NOTICE`, copy `../licenses/libhevc-Apache-2.0.txt`. Upstream: https://github.com/ittiam-systems/libhevc.
+- Files: `vendor/libhevc/hevc_dec.wasm` (521,336 bytes), built by `vendor/libhevc/build.sh` from the upstream decoder plus `hmp-hevc.c`. Used by Paint to open HEIC still pictures where the browser cannot (loaded on first use).
+- HEVC is covered by patents that are licensed separately from this code licence.
+
+## three.js EXRLoader decompressors — MIT, with OpenEXR / TinyEXR parts under BSD-3-Clause
+
+- Files: `vendor/three-exr/exr-decompress.mjs` (51,869 bytes). Licences: `vendor/three-exr/LICENSE`, `../licenses/three-exr-MIT.txt` and `../licenses/three-exr-BSD-3-Clause.txt`. Upstream: https://github.com/mrdoob/three.js (`examples/jsm/loaders/EXRLoader.js`). Used by Paint's OpenEXR reader.
+
+## GEGL color-to-alpha (port) — GPL-3.0-or-later
+
+- `paint/ext/colour/colour-to-alpha.mjs` is a port of GEGL's color-to-alpha operation (the algorithm of GIMP 2.10's Colors > Color to Alpha), so it carries `SPDX-License-Identifier: GPL-3.0-or-later`. Licence text: `../licenses/GPL-3.0.txt`. Upstream: https://gitlab.gnome.org/GNOME/gegl.
+
 ## Release checklist for this folder
 
 - Keep each license file listed above with the release (`vendor/pdfjs/LICENSE` and its subfolder licenses, `vendor/UTIF.LICENSE`, `vendor/pako*.LICENSE`, `cad-assets/cadview/LICENSE-*.txt`, `cad-assets/libredwg/COPYING`, `vendor/office-wasm/LICENSE` and `licenses/`).
