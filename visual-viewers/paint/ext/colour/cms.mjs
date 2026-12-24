@@ -87,41 +87,43 @@ export const DEFAULT_CMYK_NAME = 'Coated FOGRA39';
 // samples: interleaved Uint8Array / Uint16Array (bits 8 / 16) of width x height pixels in space 'rgb' | 'gray' | 'cmyk' |
 // 'lab' (Lab as ICC stores it: L 0..max = 0..100, a / b with max / 2 for 0), alpha last when alpha is true, CMYK inverted
 // when inverted (0 = full ink, as Photoshop and Adobe JPEGs store it). icc: the file's profile bytes or null.
-// -> { data: Uint8ClampedArray RGBA (16-bit dithered to 8), by: 'lcms' | 'js' | 'none' | 'srgb', note: '' or a sentence }
-export async function toSrgb8({ samples, width, height, space = 'rgb', bits = 8, alpha = false, inverted = false, icc = null, intent = 'relative', bpc = true, dither = true, signal, progress }) {
-  const n = width * height, stride = CHANNELS[space] + (alpha ? 1 : 0);
+// -> { data: Uint8ClampedArray RGBA (16-bit dithered to 8), by: 'lcms' | 'js' | 'none' | 'srgb', note: '' or a sentence,
+//      rgba16 (keep16 and 16-bit samples: the sRGB colours at 16 bits, RGBA; data is exactly toRgba8 of it) }
+export async function toSrgb8({ samples, width, height, space = 'rgb', bits = 8, alpha = false, inverted = false, icc = null, intent = 'relative', bpc = true, dither = true, keep16 = false, signal, progress }) {
+  const n = width * height, stride = CHANNELS[space] + (alpha ? 1 : 0), deep = bits > 8;
   let p = icc ? parseIcc(icc) : null, note = '';
   if (icc && !p) note = "The picture's colour profile is damaged, so its colours are shown as they are.";
   if (p && p.space.toLowerCase() !== (space === 'lab' ? 'lab' : space)) { note = "The picture's colour profile does not fit its colours, so they are shown as they are."; p = null; }
+  const finish = (rgba16, by) => ({ data: toRgba8(rgba16, width, height, { channels: 4, scale: 65535, dither }), by, note, ...(keep16 && deep ? { rgba16 } : {}) });
   // nothing to convert: sRGB (or no profile) RGB, sRGB-curve gray
-  if (space === 'rgb' && (!p || isSrgb(p))) return { data: plain(samples, n, stride, alpha, bits, width, height, dither, false), by: 'srgb', note };
-  if (space === 'gray' && (!p || isSrgbGray(p))) return { data: plain(samples, n, stride, alpha, bits, width, height, dither, true), by: 'srgb', note };
+  const gray = space === 'gray';
+  if ((space === 'rgb' && (!p || isSrgb(p))) || (gray && (!p || isSrgbGray(p)))) {
+    if (deep) return finish(expand16(samples, n, stride, alpha, gray), 'srgb');
+    return { data: plain(samples, n, stride, alpha, gray), by: 'srgb', note };
+  }
   const e = await engine();
   if (e) {
     let inP = 0;
     if (p) inP = e.open(icc);
     else if (space === 'cmyk') { try { inP = e.open(await defaultCmyk()); } catch { inP = 0; } }
     else if (space === 'lab') inP = e.lab();
-    const outP = e.srgb(), deep = bits > 8;
+    const outP = e.srgb();
     const t = inP ? e.transform(inP, pixelFormat(space, { bits, alpha, inverted }), outP, pixelFormat('rgb', { bits: deep ? 16 : 8 }), intentCode(intent), bpc ? BPC : 0) : 0;
     e.close(inP); e.close(outP);
     if (t) {
       try {
         const out = await e.run(t, asBytes(samples), n, stride * (bits / 8), deep ? 6 : 3, { signal, progress });
-        return { data: assemble(out, deep, samples, n, stride, alpha, bits, width, height, dither), by: 'lcms', note };
+        if (!deep) return { data: assemble8(out, samples, n, stride, alpha), by: 'lcms', note };
+        return finish(assemble16(out, samples, n, stride, alpha), 'lcms');
       } finally { e.free(t); }
     }
   }
-  if (p?.matrixShaper) {
-    const rgba16 = shaperToSrgb(p)(samples, n, { bits, stride, alpha: alpha ? stride - 1 : -1 });
-    return { data: toRgba8(rgba16, width, height, { channels: 4, scale: 65535, dither }), by: 'js', note };
-  }
+  if (p?.matrixShaper) return finish(shaperToSrgb(p)(samples, n, { bits, stride, alpha: alpha ? stride - 1 : -1 }), 'js');
   // no way to convert here: a simple formula, and a note
   return { data: naive(samples, n, space, stride, alpha, bits, inverted), by: 'none', note: note || "This picture's colours could not be converted exactly here, so they may look a little different." };
 }
-// sRGB (or untagged) samples to RGBA 8-bit
-function plain(src, n, stride, alpha, bits, w, h, dither, gray) {
-  if (bits > 8) return toRgba8(src, w, h, { channels: stride, scale: 65535, dither, map: gray ? [0, 0, 0, alpha ? 1 : -1] : [0, 1, 2, alpha ? 3 : -1] });
+// sRGB (or untagged) 8-bit samples to RGBA 8-bit
+function plain(src, n, stride, alpha, gray) {
   const out = new Uint8ClampedArray(n * 4);
   for (let i = 0, s = 0, o = 0; i < n; i++, s += stride, o += 4) {
     if (gray) out[o] = out[o + 1] = out[o + 2] = src[s]; else { out[o] = src[s]; out[o + 1] = src[s + 1]; out[o + 2] = src[s + 2]; }
@@ -129,16 +131,26 @@ function plain(src, n, stride, alpha, bits, w, h, dither, gray) {
   }
   return out;
 }
-// lcms output (RGB 8 or 16-bit) + the source's alpha -> RGBA 8-bit
-function assemble(out, deep, src, n, stride, alpha, bits, w, h, dither) {
-  if (!deep) {
-    const rgba = new Uint8ClampedArray(n * 4);
-    for (let i = 0, o = 0, s = 0; i < n; i++, o += 4, s += stride) { rgba[o] = out[i * 3]; rgba[o + 1] = out[i * 3 + 1]; rgba[o + 2] = out[i * 3 + 2]; rgba[o + 3] = alpha ? src[s + stride - 1] : 255; }
-    return rgba;
+// 16-bit gray / RGB samples (alpha last) to RGBA 16-bit
+function expand16(src, n, stride, alpha, gray) {
+  const out = new Uint16Array(n * 4);
+  for (let i = 0, s = 0, o = 0; i < n; i++, s += stride, o += 4) {
+    if (gray) out[o] = out[o + 1] = out[o + 2] = src[s]; else { out[o] = src[s]; out[o + 1] = src[s + 1]; out[o + 2] = src[s + 2]; }
+    out[o + 3] = alpha ? src[s + stride - 1] : 65535;
   }
-  const rgb = new Uint16Array(out.buffer, out.byteOffset, n * 3), rgba16 = new Uint16Array(n * 4), k = bits === 16 ? 1 : 257;
-  for (let i = 0, o = 0, s = 0; i < n; i++, o += 4, s += stride) { rgba16[o] = rgb[i * 3]; rgba16[o + 1] = rgb[i * 3 + 1]; rgba16[o + 2] = rgb[i * 3 + 2]; rgba16[o + 3] = alpha ? src[s + stride - 1] * k : 65535; }
-  return toRgba8(rgba16, w, h, { channels: 4, scale: 65535, dither });
+  return out;
+}
+// lcms output (RGB 8-bit) + the source's 8-bit alpha -> RGBA 8-bit
+function assemble8(out, src, n, stride, alpha) {
+  const rgba = new Uint8ClampedArray(n * 4);
+  for (let i = 0, o = 0, s = 0; i < n; i++, o += 4, s += stride) { rgba[o] = out[i * 3]; rgba[o + 1] = out[i * 3 + 1]; rgba[o + 2] = out[i * 3 + 2]; rgba[o + 3] = alpha ? src[s + stride - 1] : 255; }
+  return rgba;
+}
+// lcms output (RGB 16-bit) + the source's 16-bit alpha -> RGBA 16-bit
+function assemble16(out, src, n, stride, alpha) {
+  const rgb = new Uint16Array(out.buffer, out.byteOffset, n * 3), rgba16 = new Uint16Array(n * 4);
+  for (let i = 0, o = 0, s = 0; i < n; i++, o += 4, s += stride) { rgba16[o] = rgb[i * 3]; rgba16[o + 1] = rgb[i * 3 + 1]; rgba16[o + 2] = rgb[i * 3 + 2]; rgba16[o + 3] = alpha ? src[s + stride - 1] : 65535; }
+  return rgba16;
 }
 // the textbook formulas, for when no profile can be applied (CMYK without Little CMS, Lab without it)
 function naive(src, n, space, stride, alpha, bits, inverted) {
@@ -155,12 +167,13 @@ function naive(src, n, space, stride, alpha, bits, inverted) {
 }
 
 /* ---------- sRGB -> file pixels ---------- */
-// rgba: sRGB RGBA 8-bit of width x height. to: { space 'rgb' | 'gray' | 'cmyk', icc (bytes; null: sRGB for rgb, the sRGB-curve
-// gray for gray, Coated FOGRA39 for cmyk), bits 8 | 16, alpha (keep it as the last channel), inverted (CMYK), intent, bpc }
+// rgba: sRGB RGBA of width x height, 8-bit (Uint8ClampedArray / Uint8Array) or 16-bit (Uint16Array). to: { space 'rgb' |
+// 'gray' | 'cmyk', icc (bytes; null: sRGB for rgb, the sRGB-curve gray for gray, Coated FOGRA39 for cmyk), bits 8 | 16,
+// alpha (keep it as the last channel), inverted (CMYK), intent, bpc }
 // -> { samples (Uint8Array / Uint16Array interleaved), channels, icc (the profile the samples are in), by }
 // Throws a friendly error when the profile can't be used here (the caller then saves sRGB instead).
 export async function fromSrgb8(rgba, width, height, { space = 'rgb', icc = null, bits = 8, alpha = false, inverted = false, intent = 'relative', bpc = true, signal, progress } = {}) {
-  const n = width * height, ch = CHANNELS[space], stride = ch + (alpha ? 1 : 0);
+  const n = width * height, ch = CHANNELS[space], stride = ch + (alpha ? 1 : 0), in16 = rgba instanceof Uint16Array;
   const e = await engine();
   if (!e) throw friendlyError('Colour profiles need a newer browser here, so the picture is saved in sRGB.');
   let profile = icc;
@@ -168,16 +181,17 @@ export async function fromSrgb8(rgba, width, height, { space = 'rgb', icc = null
   const inP = e.srgb(), outP = profile ? e.open(profile) : space === 'gray' ? e.graySrgb() : e.srgb();
   if (!outP) { e.close(inP); throw friendlyError('This colour profile could not be read, so the picture is saved in sRGB.'); }
   if (e.space(outP).toLowerCase() !== space) { e.close(inP); e.close(outP); throw friendlyError('This colour profile is not a ' + (space === 'cmyk' ? 'CMYK' : space === 'gray' ? 'gray' : 'RGB') + ' profile.'); }
-  const t = e.transform(inP, pixelFormat('rgb', { bits: 8, alpha: true }), outP, pixelFormat(space, { bits, inverted }), intentCode(intent), bpc ? BPC : 0);
+  const t = e.transform(inP, pixelFormat('rgb', { bits: in16 ? 16 : 8, alpha: true }), outP, pixelFormat(space, { bits, inverted }), intentCode(intent), bpc ? BPC : 0);
   if (!profile) profile = e.bytes(outP);
   e.close(inP); e.close(outP);
   if (!t) throw friendlyError('This colour profile cannot be used for saving, so the picture is saved in sRGB.');
   let out;
-  try { out = await e.run(t, asBytes(rgba), n, 4, ch * (bits / 8), { signal, progress }); } finally { e.free(t); }
+  try { out = await e.run(t, asBytes(rgba), n, in16 ? 8 : 4, ch * (bits / 8), { signal, progress }); } finally { e.free(t); }
   const colour = bits === 16 ? new Uint16Array(out.buffer, out.byteOffset, n * ch) : out;
   if (!alpha) return { samples: colour, channels: ch, icc: profile, by: 'lcms' };
-  const samples = bits === 16 ? new Uint16Array(n * stride) : new Uint8Array(n * stride), k = bits === 16 ? 257 : 1;
-  for (let i = 0, s = 0, o = 0; i < n; i++, s += ch, o += stride) { for (let j = 0; j < ch; j++) samples[o + j] = colour[s + j]; samples[o + ch] = rgba[i * 4 + 3] * k; }
+  const samples = bits === 16 ? new Uint16Array(n * stride) : new Uint8Array(n * stride);
+  const a = bits === 16 ? (in16 ? v => v : v => v * 257) : (in16 ? v => Math.round(v / 257) : v => v);
+  for (let i = 0, s = 0, o = 0; i < n; i++, s += ch, o += stride) { for (let j = 0; j < ch; j++) samples[o + j] = colour[s + j]; samples[o + ch] = a(rgba[i * 4 + 3]); }
   return { samples, channels: stride, icc: profile, by: 'lcms' };
 }
 const friendlyError = m => Object.assign(new Error(m), { friendly: true });
