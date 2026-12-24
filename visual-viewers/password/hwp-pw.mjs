@@ -13,7 +13,7 @@
 import { desEcbDecrypt } from './des.mjs';
 import { inflate } from '../office-region/flate.mjs?v=7806cbf2';
 import { tidyDeflate, tidyDeflateLength } from './deflate-end.mjs';
-import { streamBlob, SPILL_MIN } from './spill.mjs?v=0';
+import { streamBlob, SPILL_MIN, STEP } from './spill.mjs?v=0';
 import { writeCfb } from './cfb-write.mjs?v=99facb9a';
 import { PwError } from './ooxml.mjs?v=327ebc30';
 import { concat } from './crypto.mjs?v=ea39d5cf';
@@ -58,14 +58,13 @@ export async function unlockHwpPw(ctx, password) {
 async function decryptStreamToDisk(cfb, e, key, temp, signal) {
   const sink = await temp.sink(e.size); if (!sink) return null;
   try {
-    let tail = null;
+    const acc = new Uint8Array(STEP); let fill = 0;
+    const flush = async () => { const n = fill - fill % 8; if (n) { const out = new Uint8Array(n); desEcbDecrypt(key, acc.subarray(0, n), out); await sink.write(out); } if (n < fill) await sink.write(acc.slice(n, fill)); fill = 0; }; // whole DES blocks; a ragged tail (end of the stream only) stays as it is, like in memory
     for await (const c of cfb.bytes(e)) {
       signal?.throwIfAborted();
-      const n = c.length - c.length % 8; // whole DES blocks; a ragged tail (last chunk only) stays as it is, like in memory
-      if (n) { const out = new Uint8Array(n); desEcbDecrypt(key, c.subarray(0, n), out); await sink.write(out); }
-      if (n < c.length) tail = c.slice(n);
+      for (let o = 0; o < c.length;) { const k = Math.min(c.length - o, STEP - fill); acc.set(c.subarray(o, o + k), fill); fill += k; o += k; if (fill === STEP) await flush(); }
     }
-    if (tail) await sink.write(tail);
+    await flush();
     const f = await sink.finish(), len = await tidyDeflateLength(f);
     return len === f.size ? f : f.slice(0, len);
   } catch (err) { await sink.abort(); throw err; }
