@@ -867,6 +867,19 @@
    "kind": "node"
   },
   {
+   "file": "test-paint-e.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-paint-e.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-paint-e-gimp.py",
+   "kind": "selenium",
+   "skip": "needs GIMP 2.10 (gimp-console, script-fu); opens Paint-made XCF files in GIMP; run locally before releases"
+  },
+  {
    "file": "test-paint-io-browser.py",
    "kind": "selenium"
   },
