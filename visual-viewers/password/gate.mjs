@@ -32,7 +32,7 @@ async function detect(file, ext, signal) {
   if (cfbMagic && LEG.has(ext)) { const m = await import('./legacy.mjs?v=1aafb6b9'), c = await m.inspectLegacy(file, signal); if (c) return { kind: 'legacy', m, c }; }
   if (cfbMagic && PPT.has(ext)) { const m = await import('./ppt.mjs?v=84e02726'), c = await m.inspectPpt(file, signal); if (c) return { kind: 'ppt', m, c }; }
   if (zip && ODFX.has(ext)) { const m = await import('./odf.mjs?v=f50bbabf'), c = await m.inspectOdf(file, signal); if (c) return c.distribution ? { kind: 'hwpxdist', c } : { kind: 'odf', m, c }; }
-  if (cfbMagic && ext === 'hwp') { const m = await import('./hwp-dist.mjs?v=43261e1e'), c = await m.inspectHwpDist(file, signal); if (c?.kind === 'dist') return { kind: 'hwpdist', m, c }; if (c?.kind === 'password') return { kind: 'hwppw', m: await import('./hwp-pw.mjs?v=3b7af9c3'), c }; }
+  if (cfbMagic && ext === 'hwp') { const m = await import('./hwp-dist.mjs?v=f3a0972d'), c = await m.inspectHwpDist(file, signal); if (c?.kind === 'dist') return { kind: 'hwpdist', m, c }; if (c?.kind === 'password') return { kind: 'hwppw', m: await import('./hwp-pw.mjs?v=3b7af9c3'), c }; }
   if ((h[0] === 0x52 && h[1] === 0x61) || (h[0] === 0x37 && h[1] === 0x7a)) { const m = await import('./archive.mjs?v=5d668262'), c = await m.inspectArchive(file, signal); if (c) return { kind: 'archive', m, c }; }
   if (zip && (ext === 'cbz' || ext === 'zip')) { const m = await import('./zip.mjs?v=b0dafd27'), c = await m.inspectZip(file, signal); if (c) return { kind: 'zip', m, c }; }
   return null;

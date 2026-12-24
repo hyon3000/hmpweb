@@ -7,7 +7,7 @@ import { CidFontEmbed, parseSfnt } from './sfnt-subset.mjs';
 import { expandText, winAnsi, stdFontName, stdWidth } from './std-metrics.mjs';
 import { PdfDoc, Copier } from './pdf-objs.mjs?v=0366bbd1';
 import { makePicturePlacer } from './pdf-pictures.mjs';
-import { readPage, planPage, renderHybrid, missingChars, pickAddedFont } from './pdf-hybrid.mjs?v=095ab74c';
+import { readPage, planPage, renderHybrid, missingChars, pickAddedFont } from './pdf-hybrid.mjs?v=8a15efd2';
 import { runPieces, hasFmt, lineRects, familyOfName, isCjkName, coreName, FMT_NOTES } from './pdf-fmt.mjs?v=16524b50';
 import { cleanSpans } from '../common/charfmt.mjs?v=a7f94eec';
 import { fonts } from './pdf-fmt.mjs?v=16524b50';

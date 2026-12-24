@@ -2,9 +2,9 @@
 // (doc-edit-xml.mjs), same ids ("<part index>:<paragraph number>"), same ZIP writer. Everything not edited (styles, tables,
 // pictures, layout) is carried over byte for byte, so nothing is lost. save() writes a NEW zip: new local headers and a new
 // central directory; unchanged parts are copied as compressed bytes (no recompression).
-import {FORMATS, scan, applyEdits as patchXml, diffParagraph} from '../../doc-edit-xml.mjs?v=e7348e1b';
+import {FORMATS, scan, applyEdits as patchXml, diffParagraph} from '../../doc-edit-xml.mjs?v=b8506a69';
 import {capsFor} from '../common/charfmt.mjs?v=a7f94eec';
-import {readDirectory, readEntry, writePatched} from '../../doc-edit-zip.mjs?v=5c98d3c5';
+import {readDirectory, readEntry, writePatched} from '../../doc-edit-zip.mjs?v=1b63028d';
 import {openHwpxPackage} from '../../office-region/hwpx-package.mjs?v=b27fa239';
 
 export const outputExt = 'hwpx';
@@ -84,7 +84,7 @@ export function applyEdits(model, edits) {
 }
 export const fmtCaps = capsFor('hwpx');
 let fmtMod = null;
-const fmtModule = async () => fmtMod || (fmtMod = await import('../../doc-edit-fmt.mjs?v=d04315e9'));
+const fmtModule = async () => fmtMod || (fmtMod = await import('../../doc-edit-fmt.mjs?v=4f5cd1a6'));
 // Existing formatting of paragraph `id` as SPANS over its text (shared reader of doc-edit-fmt.mjs).
 export async function baseSpans(model, id) {
   const p = model.paras.find(q => q.id === id); if (!p) return [];
@@ -116,7 +116,7 @@ export async function save(model, {signal, pictures} = {}) {
   });
   if (ex.header && ex.header !== header0) rep.set('Contents/header.xml', enc.encode(ex.header));
   if (pictures?.length) {
-    const {addPictures} = await import('../../doc-picture-xml.mjs?v=00000000');
+    const {addPictures} = await import('../../doc-picture-xml.mjs?v=6c02611c');
     const added = await addPictures('hwpx', async n => rep.get(n) || await readEntry(model.dir, n, limits.maxPartBytes), pictures, {parts: model.parts.map(x => x.name), original: n => readEntry(model.dir, n, limits.maxPartBytes), names: model.dir.entries.map(e => e.name)});
     for (const [n, b] of added) rep.set(n, b);
   }

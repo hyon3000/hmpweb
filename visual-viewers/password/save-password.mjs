@@ -79,7 +79,7 @@ export async function encryptBlob(blob, ext, pw, { onProgress } = {}) {
   if (ext === 'hwp') {
     if (pw === NEED || !pw) throw Object.assign(new Error('Type a password for the distribution document first, or untick "Save as distribution document".'), { hmpFriendly: true });
     const o = hwpOpts || { copyBlock: true, printBlock: true };
-    try { return await (await import('./hwp-dist.mjs?v=43261e1e')).buildHwpDist(blob, { password: pw, copyBlock: o.copyBlock, printBlock: o.printBlock, baseFlags: o.flags }); }
+    try { return await (await import('./hwp-dist.mjs?v=f3a0972d')).buildHwpDist(blob, { password: pw, copyBlock: o.copyBlock, printBlock: o.printBlock, baseFlags: o.flags }); }
     catch (e) { if (e?.name === 'AbortError') throw e; throw Object.assign(new Error('This document could not be saved as a distribution document.'), { hmpFriendly: true }); }
   }
   if (OOXML.has(ext)) return (await import('./ooxml-write.mjs?v=5c5786cf')).encryptOoxml(blob, pw, { onProgress });

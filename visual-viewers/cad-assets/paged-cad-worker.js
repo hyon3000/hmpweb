@@ -1,4 +1,4 @@
-import {parseMesh,parsePly,gcodeSource,parseGcode,parseGcodeBytes,gcodeSniff} from './extra-geometry.mjs?v=3650a76c';
+import {parseMesh,parsePly,gcodeSource,parseGcode,parseGcodeBytes,gcodeSniff} from './extra-geometry.mjs?v=05794199';
 import {GcodeSession} from './gcode-pager.mjs';
 import {displayPrimitives} from './dxf-standard-geometry.mjs?v=3b5e30ab';
 import {openMeshDxf,UnsupportedMesh} from './mesh-dxf-index.mjs?v=70d17a1e';

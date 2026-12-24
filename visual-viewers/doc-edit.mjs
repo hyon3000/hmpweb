@@ -4,11 +4,11 @@
 //    8 bytes per section); only the section on screen is read; edited sections are kept in the overlay.
 //  - Word, PowerPoint, OpenDocument, HWPX: paragraphs are read from the XML parts that hold text (limit below); Save As
 //    rewrites only the changed parts and copies every other part of the package unchanged.
-import { FORMATS, scan, applyEdits, firstDiff } from './doc-edit-xml.mjs?v=e7348e1b';
-import { readDirectory, readEntry, writePatched } from './doc-edit-zip.mjs?v=5c98d3c5';
+import { FORMATS, scan, applyEdits, firstDiff } from './doc-edit-xml.mjs?v=b8506a69';
+import { readDirectory, readEntry, writePatched } from './doc-edit-zip.mjs?v=1b63028d';
 import { sniffEncoding, encodeSource } from './code/encoding.mjs?v=43770277';
-import { exportText, scanUnrepresentable } from './notepad/text-export.mjs?v=0d023ccf';
-import { clampLine, lineOffset } from './notepad/notepad-core.mjs?v=2f1fdf59';
+import { exportText, scanUnrepresentable } from './notepad/text-export.mjs?v=5a2060ca';
+import { clampLine, lineOffset } from './notepad/notepad-core.mjs?v=410d1686';
 import { isPicKey, picturesOf, pictureCount, textKindOf as textKindOfExt } from './doc-picture-keys.mjs';
 
 export const LIMITS = { part: 24 * 1024 * 1024, total: 64 * 1024 * 1024, lines: 400, singleSection: 2 * 1024 * 1024, sectionBytes: 8 * 1024 * 1024, editedSections: 500, editedChars: 64 * 1024 * 1024 };
@@ -137,7 +137,7 @@ async function zipEditor(ctx) {
   const ui = mountParagraphs({ pkg, store });
   const textOf = () => { const lines = []; for (const it of ui.items) lines.push(ui.valueOf(it).replace(/\t/g, ' ')); return lines.join('\n') + '\n'; };
   // Character formatting (store keys 'fmt:<partIdx>:<paraIndex>' = SPANS): written by doc-edit-fmt.mjs; hwpx needs Contents/header.xml, odf reads styles.xml.
-  const F = await import('./doc-edit-fmt.mjs?v=d04315e9'), caps = (await import('./rebuild/common/charfmt.mjs?v=a7f94eec')).capsFor(kind), extra = {};
+  const F = await import('./doc-edit-fmt.mjs?v=4f5cd1a6'), caps = (await import('./rebuild/common/charfmt.mjs?v=a7f94eec')).capsFor(kind), extra = {};
   let extraReady = null;
   const loadExtra = () => extraReady ||= (async () => {
     try {
@@ -487,7 +487,7 @@ export async function startEditing(ctx) {
   // Markdown shown as a rendered page: edit right in the page (md-edit.mjs); other cases use the text editor below.
   if (ctx.mode === 'md') {
     try {
-      let st = null; const a = await (await import('./md-edit.mjs?v=0c428046')).startMdEditing(ctx, cb => (st = makeStore(cb)));
+      let st = null; const a = await (await import('./md-edit.mjs?v=979e0fd0')).startMdEditing(ctx, cb => (st = makeStore(cb)));
       return withPictures(a, st, ctx, { textKind: 'md', encoding: 'utf-8', refresh: () => {} });
     } catch (e) { if (!e?.fallback) throw e; ctx = { ...ctx, mode: 'text' }; }
   }
@@ -500,7 +500,7 @@ export async function startEditing(ctx) {
   let impl;
   try {
     const base = { ...ctx, store, signal: abort.signal, fmtRefresh: () => bar?.refresh(), setStatus: t => ctx.status?.(t), mountParagraphs, attach: ctx.mode === 'text' && !htmlFrame, undo: () => api.undo(), redo: () => api.redo() };
-    impl = ctx.mode === 'pics' ? await pictureOnlyEditor({ ...base, kind: ctx.kind }) : ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=ae64dde3')).rebuildEditor({ ...base, kind: ctx.kind }) : await zipEditor({ ...base, kind: ctx.mode });
+    impl = ctx.mode === 'pics' ? await pictureOnlyEditor({ ...base, kind: ctx.kind }) : ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=a5d4b2f3')).rebuildEditor({ ...base, kind: ctx.kind }) : await zipEditor({ ...base, kind: ctx.mode });
   } catch (e) {
     // A picture was dropped but the text of this file cannot be edited (too large, no text parts, not editable): pictures still work.
     const picKind = ctx.mode === 'rebuild' ? (ctx.kind === 'pdf' ? 'pdf' : null) : ctx.mode in ZIP_KIND_SET ? ctx.mode : null;
@@ -514,11 +514,11 @@ export async function startEditing(ctx) {
   let ov = null; const wantOv = () => !!impl.overlayModel && !!ctx.container.querySelector('[data-hmp-page]');
   if (wantOv()) {
     try {
-      ov = (await import('./doc-overlay.mjs?v=871fc0b8')).attachOverlay({ container: ctx.container, model: impl.overlayModel, ui: { toast: t => ctx.toast?.(t), undo: () => api.undo(), redo: () => api.redo(), onEdit: () => ctx.onChange?.() } });
+      ov = (await import('./doc-overlay.mjs?v=503cc8c2')).attachOverlay({ container: ctx.container, model: impl.overlayModel, ui: { toast: t => ctx.toast?.(t), undo: () => api.undo(), redo: () => api.redo(), onEdit: () => ctx.onChange?.() } });
     } catch (e) { console.debug('in-place editing unavailable', e); ov = null; }
   }
   if (!ov && impl.overlayModel && ctx.container.querySelector('[data-hmp-html-doc]')) { // Word pages drawn as HTML: edit the paragraph where it is drawn
-    try { ov = (await import('./doc-html-overlay.mjs?v=13e2d48d')).attachHtmlOverlay({ container: ctx.container, model: impl.overlayModel, ui: { toast: t => ctx.toast?.(t), onEdit: () => ctx.onChange?.() } }); }
+    try { ov = (await import('./doc-html-overlay.mjs?v=0e8db1e0')).attachHtmlOverlay({ container: ctx.container, model: impl.overlayModel, ui: { toast: t => ctx.toast?.(t), onEdit: () => ctx.onChange?.() } }); }
     catch (e) { console.debug('in-place editing unavailable', e); ov = null; }
   }
   if (!ov && impl.makeOverlay) { // formats saved by rebuilding the file (RTF, HWP, DOC, PPT, PDF): boxes fitted over the drawn text

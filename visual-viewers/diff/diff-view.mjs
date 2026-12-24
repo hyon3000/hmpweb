@@ -461,7 +461,7 @@ export async function mountDiff(file, container, { signal } = {}) {
   const finder = {
     note: 'Searching the whole file',
     async iterate(query, opts, onHit, signal2, onProgress) {
-      const m = await import('../doc-find.mjs?v=4946f02b'); const re = m.makeMatcher(query, opts.matchCase); if (!re) return { total: 0 };
+      const m = await import('../doc-find.mjs?v=abb5810d'); const re = m.makeMatcher(query, opts.matchCase); if (!re) return { total: 0 };
       let n = 0, pos = 0, chunks = 0; const size = file.size, dec2 = new TextDecoder('utf-8', { ignoreBOM: true });
       while (pos < size) {
         if (signal2.aborted) return { total: n };
@@ -476,7 +476,7 @@ export async function mountDiff(file, container, { signal } = {}) {
     async reveal(hit) { flash = null; document.getSelection()?.removeAllRanges(); layer.querySelectorAll('.hit').forEach(x => x.classList.remove('hit')); await gotoOffset(hit.off, { source: hit.src, flags: hit.fl.replace('g', '') }); return true; },
     clear() { flash = null; layer.querySelectorAll('.hit').forEach(x => x.classList.remove('hit')); }
   };
-  import('../doc-find.mjs?v=4946f02b').then(m => { if (!live()) return; try { m.installDocFind(); globalThis.hmpDocFind?.register?.(container, finder); } catch { } }).catch(() => { });
+  import('../doc-find.mjs?v=abb5810d').then(m => { if (!live()) return; try { m.installDocFind(); globalThis.hmpDocFind?.register?.(container, finder); } catch { } }).catch(() => { });
   disposers.push(() => { try { globalThis.hmpDocFind?.unregister?.(container); } catch { } });
 
   // ---- events ----

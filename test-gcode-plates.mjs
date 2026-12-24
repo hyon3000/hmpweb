@@ -2,7 +2,7 @@
 // Usage: node test-gcode-plates.mjs
 import zlib from 'node:zlib';
 import assert from 'node:assert/strict';
-import { gcodeSource, parseGcodeBytes, gcodeHasE } from './visual-viewers/cad-assets/extra-geometry.mjs?v=3650a76c';
+import { gcodeSource, parseGcodeBytes, gcodeHasE } from './visual-viewers/cad-assets/extra-geometry.mjs?v=05794199';
 import { inspectThreeMf } from './visual-viewers/cad-assets/mesh-3mf.mjs?v=9eaa4bb2';
 const crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
 const crc = b => { let c = ~0; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return ~c >>> 0; };

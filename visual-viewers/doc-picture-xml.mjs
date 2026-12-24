@@ -5,7 +5,7 @@
 //
 // Picture = { image: { bytes, mime: 'image/png' | 'image/jpeg', pxWidth, pxHeight, name }, width, height (pt),
 //             at: { kind: 'flow', para, after, page?, x?, y? } | { kind: 'page', page, x, y } | { kind: 'cell', sheet, row, col, dx, dy } }
-import { FORMATS, scan, cloneParagraph } from './doc-edit-xml.mjs?v=e7348e1b';
+import { FORMATS, scan, cloneParagraph } from './doc-edit-xml.mjs?v=b8506a69';
 import { EMU_PER_PT } from './office-region/office-units.mjs?v=effa3dc7';
 import { resolvePart, relPart } from './office-region/ooxml-parts.mjs?v=328752b0';
 import { openHwpxPackage } from './office-region/hwpx-package.mjs?v=b27fa239';

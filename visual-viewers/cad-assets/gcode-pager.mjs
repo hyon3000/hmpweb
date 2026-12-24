@@ -2,7 +2,7 @@
 // LOD1 overview to a second one; the layer index (offset, count, z, time, per-role time / filament / vertex counts) lives in the processor's small tables.
 // Without a handle (no OPFS) rows are kept in memory chunks up to a cap. getWindow() reads one range of layers back with REBASED layer ids.
 import { GcodeProcessor, ROW, ROW_BYTES } from './gcode-processor.mjs';
-import { parseGcodeBytes, gcodeSniff } from './extra-geometry.mjs?v=3650a76c';
+import { parseGcodeBytes, gcodeSniff } from './extra-geometry.mjs?v=05794199';
 
 // handle: {read(u8,{at}), write(u8,{at}), truncate(n), close()} (FileSystemSyncAccessHandle shape) or null for memory.
 export class RowFile {

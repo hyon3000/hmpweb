@@ -34,7 +34,7 @@
 import { RebuildError } from '../common/bytes.mjs?v=2922f7f6';
 import { normalizePictures } from '../common/pictures.mjs';
 import { encodeSource, bomBytes } from '../../code/encoding.mjs?v=43770277';
-import { save as saveDocx } from '../doc/docx-writer.mjs?v=53ff3277';
+import { save as saveDocx } from '../doc/docx-writer.mjs?v=3f42668d';
 import { zipBlob } from '../common/zip-writer.mjs?v=b46d7dd1';
 
 export const limits = Object.freeze({ maxChars: 64 * 1024 * 1024 });

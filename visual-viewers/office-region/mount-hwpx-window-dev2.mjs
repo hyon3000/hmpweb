@@ -9,7 +9,7 @@ export async function mountHwpxWindow(file,container,options={}){
  // Prefer source-cached geometry when it fits the strict metadata budget. This
  // avoids paragraph-window repagination and has no WASM heap requirement.
  // Unsupported/large metadata uses the original bounded rHWP route instead.
- if(!options.workerFactory){try{const [{openHwpxCachedPages},{mountCachedPages}]=await Promise.all([import('./hwpx-cached-pages.mjs?v=670dd09f'),import('./mount-pptx-pages-dev2.mjs?v=8c545094')]);return await mountCachedPages(file,container,{...options,openPages:openHwpxCachedPages,dataset:'hmpHwpxWindow',layoutLabel:'saved-position partial layout'});}catch(e){if(options.signal?.aborted||e.name==='AbortError')throw e;console.warn('HWPX cached page layout unavailable:',e.message);}}
+ if(!options.workerFactory){try{const [{openHwpxCachedPages},{mountCachedPages}]=await Promise.all([import('./hwpx-cached-pages.mjs?v=670dd09f'),import('./mount-pptx-pages-dev2.mjs?v=a5b61281')]);return await mountCachedPages(file,container,{...options,openPages:openHwpxCachedPages,dataset:'hmpHwpxWindow',layoutLabel:'saved-position partial layout'});}catch(e){if(options.signal?.aborted||e.name==='AbortError')throw e;console.warn('HWPX cached page layout unavailable:',e.message);}}
  return mountRhwpWindows(file,container,options);
 }
 async function mountRhwpWindows(file,container,{signal,workerFactory=()=>new Worker(new URL('./hwpx-window-worker.mjs?v=121335a9',import.meta.url),{type:'module'})}={}){

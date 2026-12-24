@@ -1,6 +1,6 @@
 // Spreadsheet save, Excel side: patch an existing .xlsx/.xlsm/.xltx package (cell edits + pictures) or build a new .xlsx from cells.
 // Pure functions over a small package object (ZipPkg = source file + replaced parts, MemPkg = parts held in memory): no worker, no DOM.
-import {readDirectory,readEntry,writePatched,crc32} from './doc-edit-zip.mjs?v=5c98d3c5';
+import {readDirectory,readEntry,writePatched,crc32} from './doc-edit-zip.mjs?v=1b63028d';
 import {deflate} from './office-region/flate.mjs?v=7806cbf2';
 import {resolvePart,relPart} from './office-region/ooxml-parts.mjs?v=328752b0';
 import {zipBlob} from './office-region/zip-build.mjs?v=36bc7e2a';

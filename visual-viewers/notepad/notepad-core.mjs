@@ -2,7 +2,7 @@
 // ONE search engine for the whole app: doc-find.mjs makeMatcher (the same one Ctrl+F in documents uses) builds the pattern; this file only walks it.
 // Sections: a big file is edited 400 lines at a time (doc-edit.mjs), so find / replace walk "sections" through read(k) / write(k, text)
 // callbacks and never hold more than one section. A match that crosses a section border (regular expressions with \\n or \\s) is found and replaced too, up to BORDER characters into the next section.
-import { makeMatcher } from '../doc-find.mjs?v=4946f02b';
+import { makeMatcher } from '../doc-find.mjs?v=abb5810d';
 
 export const ZOOM_MIN = 10, ZOOM_MAX = 500, ZOOM_STEP = 10;
 export const EOLS = { crlf: '\r\n', lf: '\n', cr: '\r' };

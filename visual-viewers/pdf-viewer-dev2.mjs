@@ -83,16 +83,16 @@ export async function mountPdfFile(file, container, {signal}={}) {
   catch (error) { signal?.removeEventListener('abort',abort);viewer.destroy();throw error; }
   hideNavigation();
   // Scanned PDFs: offer text recognition (OCR). Lazy: nothing but this small module is fetched, and the models only after consent.
-  let ocr=null;import('./ocr/ocr-ui.mjs?v=79493b5d').then(m=>{if(!signal?.aborted)ocr=m.attachOcr({frame,root:viewer.element,container,file,signal});}).catch(e=>console.debug('Text recognition unavailable',e));
+  let ocr=null;import('./ocr/ocr-ui.mjs?v=e2fcb393').then(m=>{if(!signal?.aborted)ocr=m.attachOcr({frame,root:viewer.element,container,file,signal});}).catch(e=>console.debug('Text recognition unavailable',e));
   return () => {signal?.removeEventListener('abort',abort);try{ocr?.destroy()}catch{}viewer.destroy()};
 }
 (globalThis.hmpVisualViewers ??= new Map()).set('pdf', mountPdfFile);
 
 import { mountXlsxRegionPreview } from './office-region/mount-region-preview.mjs?v=5628548f';
 import { mountOoxmlPreview } from './office-region/mount-ooxml-preview.mjs?v=bc1b70a0';
-import { mountContinuousOfficeDev2 } from './office-region/mount-continuous-office-dev2.mjs?v=37cb5880';
-import { mountHwpReader } from './office-region/mount-hwp-reader.mjs?v=75db0d4e';
-import { mountHwpxWindow as mountLargeHwpxDev2 } from './office-region/mount-hwpx-window-dev2.mjs?v=e7c87806';
+import { mountContinuousOfficeDev2 } from './office-region/mount-continuous-office-dev2.mjs?v=d0c312fe';
+import { mountHwpReader } from './office-region/mount-hwp-reader.mjs?v=4269caad';
+import { mountHwpxWindow as mountLargeHwpxDev2 } from './office-region/mount-hwpx-window-dev2.mjs?v=3b6a3427';
 import { mountLegacyRegion } from './office-region/mount-legacy-region.mjs?v=8e8349be';
 export const officeExtensions = new Set('hwp hwpx doc docx docm dot dotx odt ott rtf txt html htm fodt xls xlsx xlsm xlt xltx ods ots csv tsv fods ppt pptx pptm pps ppsx odp otp fodp odg otg fodg'.split(' '));
 function extension(file) { return (file.name || '').split('.').at(-1).toLowerCase(); }
@@ -125,7 +125,7 @@ export async function mountOfficeFile(file,container,{signal}={}) {
     return cleanup;
   }
   const legacy=['doc','dot','xls','xlt','ppt','pps'].includes(ext);
-  if(['xlsx','xlsm','xltx','xls','xlt','ods','ots','fods'].includes(ext)){try{return await (await import('./sheet-view.mjs?v=dff6ca80')).mountSheetFile(file,container,{signal})}catch(e){signal?.throwIfAborted();console.debug('Sheet grid unavailable; using the page view:',e)}}
+  if(['xlsx','xlsm','xltx','xls','xlt','ods','ots','fods'].includes(ext)){try{return await (await import('./sheet-view.mjs?v=d5ea4162')).mountSheetFile(file,container,{signal})}catch(e){signal?.throwIfAborted();console.debug('Sheet grid unavailable; using the page view:',e)}}
   let region=null;
   if(['xlsx','xlsm','xltx'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'xlsx',signal});
   else if(['pptx','pptm','ppsx'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'pptx',signal});

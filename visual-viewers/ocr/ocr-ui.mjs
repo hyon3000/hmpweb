@@ -183,7 +183,7 @@ function createController({ app, root, frame, file, container }) {
     const hf = globalThis.hmpDocFind; if (findReg || !hf?.register || !container) return;
     findReg = true; clearInterval(findTimer);
     try {
-      const df = await import('../doc-find.mjs?v=4946f02b'), inner = df.pdfAdapter(frame);
+      const df = await import('../doc-find.mjs?v=abb5810d'), inner = df.pdfAdapter(frame);
       const textOf = (rec) => df.nfc(rec.lines.map((l, k) => l[0] + (k + 1 < rec.lines.length ? (rec.lines[k + 1][7] === 0 ? '\t' : '\n') : '')).join(''));
       hf.register(container, {
         focus: inner.focus,

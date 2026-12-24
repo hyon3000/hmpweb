@@ -3,7 +3,7 @@ import { load as loadModel, limits, paragraphs as paragraphObjects, finalize, TO
 import { applyParagraphEdits, textOf, baseSpansOf, uniqueNames } from '../common/edits.mjs?v=1b445f45';
 import { capsFor, normColor } from '../common/charfmt.mjs?v=a7f94eec';
 import { classifyLoadError, RebuildError } from '../common/bytes.mjs?v=2922f7f6';
-import { saveChunks as chunksDocx, buildDocx } from './docx-writer.mjs?v=53ff3277';
+import { saveChunks as chunksDocx, buildDocx } from './docx-writer.mjs?v=3f42668d';
 import { groupByPara, withPictures, blobOf } from '../common/pictures.mjs';
 
 export { limits, finalize, buildDocx };

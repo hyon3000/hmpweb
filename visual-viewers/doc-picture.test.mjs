@@ -2,7 +2,7 @@
 // writer-missing messages. (The drop / move / resize UI itself is test-doc-picture-ui.py.)
 import { PIC, isPicKey, picturesOf, pictureCount, textKindOf, isImageFile, IMAGE_EXT } from './doc-picture-keys.mjs';
 import { remapLines, zipAddPictures, pdfWithPictures, textWithPictures, MSG_NO_WRITER, LIMITS } from './doc-picture.mjs';
-import { makeStore } from './doc-edit.mjs?v=03c7c6c1';
+import { makeStore } from './doc-edit.mjs?v=ea885bff';
 let fail = 0;
 const ok = (c, m) => { if (!c) { fail++; console.log('FAIL', m); } else console.log('ok  ', m); };
 const eq = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), `${m} (${JSON.stringify(a)})`);

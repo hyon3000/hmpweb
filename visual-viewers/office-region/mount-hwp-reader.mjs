@@ -1,5 +1,5 @@
 // HWP reader. .hwpx files go to mountLargeHwpx (default: the one HWPX window view, mount-hwpx-window-dev2.mjs).
-import {mountHwpxWindow} from './mount-hwpx-window-dev2.mjs?v=e7c87806';
+import {mountHwpxWindow} from './mount-hwpx-window-dev2.mjs?v=3b6a3427';
 import {readSavedHwpPreview} from './hwp-preview.mjs?v=a3728176';
 import {imageToPdf} from './hwp-raster-pdf.mjs';
 import {workerRpc} from './worker-rpc.mjs?v=96ad73ac';
@@ -8,7 +8,7 @@ export {pageSvgSize};
 const SMALL_LIMIT=8*1024*1024;
 export async function mountHwpReader(file,container,{mountPdf,signal,mountLargeHwpx=mountHwpxWindow,workerFactory=()=>new Worker(new URL('./rhwp-body-worker.mjs?v=03dbcde0',import.meta.url),{type:'module'})}={}){
  if(/\.hwpx$/i.test(file.name))return mountLargeHwpx(file,container,{signal}).catch(e=>{if(signal?.aborted||e?.name==='AbortError')throw e;console.debug('HWPX open',e);throw new Error('This HWPX file could not be read. It may be empty, damaged, or not a real HWPX document.')});
- if(!mountPdf){({mountPdfFile:mountPdf}=await import('../pdf-viewer.mjs?v=75db0d4e'))}
+ if(!mountPdf){({mountPdfFile:mountPdf}=await import('../pdf-viewer.mjs?v=4269caad'))}
  const root=document.createElement('section'),bar=document.createElement('div'),holder=document.createElement('div'),status=document.createElement('span');
  Object.assign(root.style,{display:'flex',flexDirection:'column',width:'100%',height:'100%',minHeight:'0',overflow:'hidden'});
  Object.assign(bar.style,{display:'flex',alignItems:'center',flexWrap:'wrap',gap:'6px',padding:'5px'});
