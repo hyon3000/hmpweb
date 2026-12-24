@@ -70,6 +70,7 @@ DRAWN = "return Number((/GCODE · 3D · (\\d+) \\//.exec(document.body.innerText
 def open_file(p):
     d.set_window_size(1280, 800); d.get('http://127.0.0.1:%d/index_dev.html' % PORT); time.sleep(2.5)
     js("window.__errs=[];addEventListener('error',e=>__errs.push(e.message));addEventListener('unhandledrejection',e=>__errs.push('rej '+((e.reason&&e.reason.message)||e.reason)))")
+    js('window.hmpGcodeUi=false')  # this test covers the plain (fallback) viewer; the new UI has its own test (test-gcode-ui.py)
     d.find_element(By.ID, 'midi').send_keys(p)
 def drawn(): return js(CAD + "return c?Number(c.dataset.cadCount):0")
 try:

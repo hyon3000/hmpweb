@@ -6,10 +6,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FORMATS, scan, applyEdits } from '../../doc-edit-xml.mjs?v=e7348e1b';
-import { applyFormats, baseSpans, fonts } from '../../doc-edit-fmt.mjs?v=d04315e9';
-
 const here = path.dirname(fileURLToPath(import.meta.url));
+// The two modules are imported under the SAME ?v= URLs the app uses, read from the app's own import lines, so this test and
+// doc-edit-fmt.mjs share one doc-edit-xml.mjs instance even after tools/version-assets.mjs rewrites the hashes (it skips tests/).
+const tagOf = (file, mod) => (fs.readFileSync(path.join(here, '..', '..', file), 'utf8').match(new RegExp(`['"]\\./${mod.replace(/\./g, '\\.')}(\\?v=[0-9a-f]+)?['"]`)) || [])[1] || '';
+const { FORMATS, scan, applyEdits } = await import('../../doc-edit-xml.mjs' + tagOf('doc-edit-fmt.mjs', 'doc-edit-xml.mjs'));
+const { applyFormats, baseSpans, fonts } = await import('../../doc-edit-fmt.mjs' + tagOf('doc-edit.mjs', 'doc-edit-fmt.mjs'));
 const run = (cmd, args, opt = {}) => spawnSync(cmd, args, { encoding: 'utf8', ...opt });
 const have = c => run('which', [c]).status === 0;
 let n = 0; const ok = (c, m) => { assert.ok(c, m); n++; };

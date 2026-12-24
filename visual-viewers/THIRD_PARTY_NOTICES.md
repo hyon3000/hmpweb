@@ -65,10 +65,18 @@ Integration (verified): `index_dev.html` loads the viewer scripts in this folder
 - **Bundled fonts (`soffice.data`):** 126 font files, including families such as Alef, Amiri, Caladea, Carlito, DavidCLM, DavidLibre, DejaVu (Sans, Serif, Mono and condensed), Liberation (Sans, Sans Narrow, Serif, Mono), LinLibertine, Miriam, Nachlieli, Noto (many scripts), Rubik, ReemKufi and Open Symbol (`opens___`). The bundle contains no license texts for them: **UNVERIFIED** per family. The upstream README says "mostly SIL OFL"; that is not verified on disk. The Liberation fonts here may be a different version from the pdf.js copy and need their own check.
 - **Open question:** `soffice.wasm` contains three GPL-style license-header strings (for example "GNU General Public License for more details"). The component that carries them is not identified; check the upstream LibreOffice third-party list.
 
+## libvgcode 2.9.8 (PrusaSlicer G-code preview engine) — AGPL-3.0-or-later
+
+- Files: `gcode-vg/libvgcode/` (upstream source, patched), `gcode-vg/vg-shim.cpp` (HMP wrapper, MIT OR Beerware), `gcode-vg/vg.wasm` and `gcode-vg/vg.mjs` (build outputs; `vg.mjs` is Emscripten glue, MIT / UIUC), `gcode-vg/LICENSE` (AGPL-3.0 text), `gcode-vg/patches/libvgcode-2.9.8-hmp.patch`, `gcode-vg/README.md`. Build: `build-vgcode-wasm.py` at the repository root.
+- Upstream: https://github.com/prusa3d/PrusaSlicer, tag `version_2.9.8`, commit `ca1c257086565d7260d933e7258591ba7bdbf04e`, `src/libvgcode`. Copyright (c) Prusa Research. Licensed AGPL-3.0-or-later.
+- Modified by HMP: two OpenGL ES / WebAssembly patches (see `gcode-vg/README.md`). Corresponding source: the `gcode-vg/` folder itself. The G-code viewer links to `gcode-vg/README.md` ("Source and licence").
+- Details and obligations: see the root [libvgcode section](../THIRD_PARTY_NOTICES.md#libvgcode-298-agpl-30-or-later-g-code-preview-engine).
+
 ## Release checklist for this folder
 
 - Keep each license file listed above with the release (`vendor/pdfjs/LICENSE` and its subfolder licenses, `vendor/UTIF.LICENSE`, `vendor/pako*.LICENSE`, `cad-assets/cadview/LICENSE-*.txt`, `cad-assets/libredwg/COPYING`, `vendor/office-wasm/LICENSE` and `licenses/`).
 - Add Apache-2.0 section 4(b) change notices to `vendor/pdfjs/build/pdf.worker.mjs` and `vendor/pdfjs/web/viewer.html`.
+- Keep `gcode-vg/LICENSE`, `gcode-vg/patches/` and the `gcode-vg/libvgcode/` source with the AGPL binary `gcode-vg/vg.wasm`.
 - Provide the corresponding source (or a written offer) for LibreDWG and the LibreOffice binaries, as the root GPL and MPL notes describe.
 - Resolve the license of `web/compressed.tracemonkey-pldi-09.pdf` or remove it.
 - Verify the license of each LibreOffice bundled font family.
