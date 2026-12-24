@@ -73,7 +73,11 @@ try:
     def st(): return js("const r=document.querySelector('.hmpcmx');return (r&&r.parentElement.hmpBook&&r.parentElement.hmpBook.state)||null")
     def page_ok(): return wait(lambda: js("const i=document.querySelector('.hmpcmx-page');return !!i&&i.naturalWidth>0"), 40)
     check('no temp files before', temp_files() == 0, str(temp_files()))
+    # the ComicInfo.xml read unpacks the big run while the comic opens: a status box shows the share done, and is gone once the reader shows
+    js("window.__unp=[];new MutationObserver(rs=>{for(const r of rs)for(const n of r.addedNodes)if(n.nodeType===1&&n.getAttribute('role')==='status'&&/Unpacking this big comic/.test(n.textContent))__unp.push(n.textContent)}).observe(document.body,{childList:true,subtree:true})")
     check('big CB7 opens', open_comic(cb7) and (st() or {}).get('pages') == 12, str(st()))
+    check('opening: "Unpacking this big comic… N%" was shown', bool(js("return window.__unp.length")), str(js("return window.__unp")))
+    check('opening: the status box is gone once the reader shows', js("return [...document.querySelectorAll('[role=status]')].filter(n=>!n.closest('.hmpcmx')&&/Unpacking this big comic/.test(n.textContent)).length") == 0)
     check('first page shows', page_ok() is not None)
     check('the page comes from a disk file (blob URL)', js("return document.querySelector('.hmpcmx-page').src.startsWith('blob:')"))
     check('temp files exist while open', temp_files() > 0, str(temp_files()))

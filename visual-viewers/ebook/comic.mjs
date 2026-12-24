@@ -28,7 +28,9 @@ export async function mountComic(file, container, { signal, sniff } = {}) {
   const s = sniff || {};
   let arc;
   const kind = s.kind === 'rar' || s.kind === '7z' ? 'rar' : s.kind === 'tar' ? 'tar' : 'zip'; // 'rar' here means: RAR or 7-Zip (the shared reader sniffs which)
-  let progress = null; // set once the page is on screen: a big archive is unpacked to disk the first time a page is needed
+  // A big solid run is unpacked to disk the first time one of its members is needed. While the comic opens (ComicInfo.xml inside the run)
+  // the share done shows in a plain status box; once the reader is on screen, in its footer and page area.
+  let early = null, progress = p => { if (!early) { early = el('div'); early.style.cssText = 'height:100%;display:flex;align-items:center;justify-content:center;padding:24px;background:#1b1d22;color:#e6e6e6;font:15px "Segoe UI",system-ui,sans-serif;text-align:center'; early.setAttribute('role', 'status'); container.append(early); } early.textContent = 'Unpacking this big comic… ' + Math.round(clamp(p, 0, 1) * 100) + '%'; };
   arc = kind === 'rar' ? await openRarArchive(file, { signal, onProgress: p => progress?.(p) }) : kind === 'tar' ? await openTarArchive(file, { signal }) : await openZipArchive(file, { signal });
   if (arc.packed) throw new BookError('rar-packed', 'This comic uses RAR compression.');
   const pages = arc.entries.filter(e => IMG[extOf(e.name)] && !/(^|\/)(__MACOSX\/|\.)/.test(e.name)).map(e => e.name).sort(naturalCompare);
@@ -36,6 +38,7 @@ export async function mountComic(file, container, { signal, sniff } = {}) {
   const N = pages.length;
   let info = {}; const infoName = arc.entries.find(e => /(^|\/)ComicInfo\.xml$/i.test(e.name))?.name;
   if (infoName) { try { const x = parseXml(decodeText(await arc.bytes(infoName))), g = k => clean(textOf(find(x, k) || '')); info = { title: g('Title'), series: g('Series'), number: g('Number'), writer: g('Writer'), manga: g('Manga') }; } catch { /* metadata is optional */ } }
+  early?.remove(); early = null;
   const title = [info.series, info.number && '#' + info.number, info.title].filter(Boolean).join(' ') || file.name.replace(/\.[^.]+$/, '');
 
   if (!document.getElementById('hmpcmx-css')) document.head.append(el('style', { id: 'hmpcmx-css', textContent: CSS }));
