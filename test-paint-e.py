@@ -1084,6 +1084,113 @@ def _():
         dlg_btn('Cancel'); wait(lambda: js('return __E.done'), 20)
         check(f'phone: Cancel in {title} saves nothing', js('return __E.res') is None)
 
+RAW_TEST = 'visual-viewers/paint/ext/files/test/camera-raw.mjs?v=0'
+def raw_files():
+    """Synthetic raw files from the camera raw node test's own builders, kept in the page as __RAW."""
+    return ajs("""import(new URL(arguments[0], location.href).href).then(async m => {
+      window.__RAW = { chart: await m.makeDng({ w: 640, h: 440, scene: m.chart }), tall: await m.makeDng({ w: 480, h: 330, scene: m.chart, orientation: 6 }),
+        lj: await m.makeDng({ w: 256, h: 176, scene: m.chart, compression: 7, tiles: [64, 64] }),
+        nef: m.previewRaw('tiff'), none: m.previewRaw('none') };
+      window.__RAWP = m.chartPatch; window.__RAWNO = (await import(new URL('visual-viewers/paint/ext/files/raw-import.mjs?v=0', location.href).href)).NO_PREVIEW;
+      done(Object.values(window.__RAW).map(b => b.length));
+    }, e => done('ERR ' + e))""", RAW_TEST)
+def raw_open(name, key):
+    """Starts opening __RAW[key] without waiting for it (the Camera Raw window waits for an answer)."""
+    js("window.__rawDone = null; __T.app.openFile(new File([__RAW[arguments[1]]], arguments[0])).then(() => { window.__rawDone = 'ok'; }, e => { window.__rawDone = 'ERR ' + e; })", name, key)
+def raw_worker():
+    """[started, ready, broken] of Paint's queue for raw-worker.mjs, or None when there is none."""
+    return js("const q = [...__T.app.ext.queues.entries()].find(([k]) => k.includes('raw-worker.mjs')); return q ? [!!q[1].w, !!q[1].ready, !!q[1].broken] : null")
+def raw_canvas_px(i, j):
+    """The Camera Raw preview's pixel at the centre of chart patch (i, j)."""
+    return js("""const c = __T.topDlg()?.querySelector('canvas'); if (!c || !c.width) return null; const [fx, fy] = __RAWP(arguments[0], arguments[1]);
+      return Array.from(c.getContext('2d').getImageData(Math.floor(fx * c.width), Math.floor(fy * c.height), 1, 1).data)""", i, j)
+def raw_doc_px(i, j, turned=False):
+    """The opened picture's pixel at the centre of chart patch (i, j) (turned: the chart was stored with orientation 6)."""
+    return js("""const a = __T.app, [fx, fy] = __RAWP(arguments[0], arguments[1]), W = a.doc.width, H = a.doc.height;
+      return arguments[2] ? __T.lp((1 - fy) * W, fx * H) : __T.lp(fx * W, fy * H)""", i, j, turned)
+def raw_ready(t=40): return wait(lambda: (raw_canvas_px(3, 3) or [0, 0, 0, 0])[3] == 255, t)
+def raw_dlg_text(): return js("return __T.topDlg()?.textContent || ''")
+neutral = lambda p, tol=8: p is not None and abs(p[0] - p[1]) <= tol and abs(p[2] - p[1]) <= tol
+
+@part('camera raw')
+def _():
+    check('camera raw: test files made', isinstance(raw_files(), list))
+    before = st()
+    raw_open('chart.dng', 'chart')
+    if not check('camera raw: a DNG opens the Camera Raw window', dlg_wait('Camera Raw', 40), str(js('return __T.dlgTitle()'))): return
+    check('camera raw: the preview is drawn', raw_ready())
+    g0, red = raw_canvas_px(3, 3), raw_canvas_px(2, 2)
+    check('camera raw: preview gray patch is neutral (as shot)', neutral(g0), str(g0))
+    check('camera raw: preview red patch is red', red and red[0] > red[1] + 60 and red[0] > red[2] + 50, str(red))
+    check('camera raw: the as-shot white balance is shown', 'As shot: 6,5' in raw_dlg_text(), raw_dlg_text()[:200])
+    dlg_field('White balance', 'tungsten')
+    check('camera raw: Tungsten white balance makes the daylight preview blue', wait(lambda: (lambda p: p and p[2] > p[0] + 25)(raw_canvas_px(3, 3)), 30), str(raw_canvas_px(3, 3)))
+    check('camera raw: the new white balance is shown', 'Now: 2,850 K' in raw_dlg_text(), raw_dlg_text()[:200])
+    dlg_field('White balance', 'as-shot')
+    check('camera raw: back to As shot', wait(lambda: neutral(raw_canvas_px(3, 3)), 30), str(raw_canvas_px(3, 3)))
+    dlg_field('Exposure', '1')
+    check('camera raw: Exposure +1 EV brightens the preview', wait(lambda: (lambda p: p and p[1] > g0[1] + 25 and neutral(p))(raw_canvas_px(3, 3)), 30), f'{g0} -> {raw_canvas_px(3, 3)}')
+    shot('e-raw-camera-raw', 'Camera Raw window at 1280x800: synthetic colour chart DNG, Exposure +1 EV')
+    check('camera raw: Open', dlg_btn('Open'))
+    check('camera raw: the DNG is developed', wait(lambda: js('return __rawDone') == 'ok', 60) and idle(), str(js('return __rawDone')))
+    s = st()
+    check('camera raw: full size picture opened', [s['w'], s['h'], s['file']] == [640, 440, 'chart.dng'], str(s))
+    g, r, wh = raw_doc_px(3, 3), raw_doc_px(2, 2), raw_doc_px(0, 3)
+    check('camera raw: gray patch neutral and brighter with +1 EV', neutral(g) and g[1] > 190, str(g))
+    check('camera raw: red patch red', r[0] > r[1] + 60 and r[0] > r[2] + 50, str(r))
+    check('camera raw: white patch white', min(wh[:3]) >= 250, str(wh))
+    wk = raw_worker()
+    check('camera raw: the work ran in the raw worker', wk is not None and wk[1] and not wk[2], str(wk))
+    shot('e-raw-opened', 'the developed colour chart DNG in Paint at 1280x800')
+    r2 = ajs("__T.app.openFile(new File([__RAW.nef], 'camera.nef')).then(() => done(__T.state()), e => done('ERR ' + e))")
+    check("camera raw: a NEF opens the camera's preview, turned upright", isinstance(r2, dict) and [r2['w'], r2['h']] == [32, 48], str(r2))
+    check("camera raw: the note says how to get the raw data", 'Adobe DNG Converter' in js('return __T.status()'), js('return __T.status()'))
+    idle(); time.sleep(.5)
+    lp = js('return __T.lp(3, 44)')
+    check('camera raw: the preview is turned by its orientation', lp[0] > 200 and lp[2] > 200, str(lp))
+    shot('e-raw-preview-note', "a NEF opened as the camera's preview, with the note in the status bar")
+    r3 = ajs("__T.app.openFile(new File([__RAW.none], 'nothing.orf')).then(() => done(__T.state()), e => done('ERR ' + e))")
+    check('camera raw: a raw without any picture gets a friendly message', js('return __T.status()') == js('return __RAWNO'), js('return __T.status()'))
+    check('camera raw: and the open picture stays', isinstance(r3, dict) and [r3['w'], r3['h']] == [32, 48], str(r3))
+    raw_open('lossless.dng', 'lj')
+    if check('camera raw: a lossless JPEG DNG opens the Camera Raw window', dlg_wait('Camera Raw', 40)):
+        check('camera raw: its preview is drawn (UTIF in the worker)', raw_ready())
+        dlg_btn('Open')
+        check('camera raw: the lossless JPEG DNG is developed', wait(lambda: js('return __rawDone') == 'ok', 60) and idle() and [st()['w'], st()['h']] == [256, 176], str(st()))
+        g, r = raw_doc_px(3, 3), raw_doc_px(2, 2)
+        check('camera raw: lossless JPEG DNG colours (gray neutral, red red)', neutral(g) and r[0] > r[1] + 60, f'{g} {r}')
+        wk = raw_worker()
+        check('camera raw: the raw worker is still working', wk is not None and wk[1] and not wk[2], str(wk))
+    before = st()
+    raw_open('chart.dng', 'chart')
+    if check('camera raw: the Camera Raw window opens again', dlg_wait('Camera Raw', 40)):
+        dlg_btn('Cancel')
+        check('camera raw: Cancel while the preview is being made ends the opening', wait(lambda: js('return __rawDone') == 'ok', 20), str(js('return __rawDone')))
+        s = st()
+        check('camera raw: and changes nothing', [s['w'], s['h'], s['file'], s['steps']] == [before['w'], before['h'], before['file'], before['steps']], f'{before} -> {s}')
+
+@part('camera raw', 390)
+def _():
+    check('phone: camera raw test files made', isinstance(raw_files(), list))
+    before = st()
+    raw_open('tall.dng', 'tall')
+    if not check('phone: the Camera Raw window opens', dlg_wait('Camera Raw', 40)): return
+    check('phone: the Camera Raw preview is drawn', raw_ready())
+    c = js("const c = __T.topDlg().querySelector('canvas'); return [c.width, c.height]")
+    check('phone: the preview is upright (orientation 6)', c[1] > c[0], str(c))
+    phone_fit('Camera Raw')
+    shot('e-raw-camera-raw-390', 'Camera Raw window at phone width (390 px): a portrait DNG (orientation 6)')
+    dlg_btn('Cancel')
+    check('phone: Cancel ends the opening', wait(lambda: js('return __rawDone') == 'ok', 20), str(js('return __rawDone')))
+    s = st()
+    check('phone: Cancel in Camera Raw changes nothing', [s['w'], s['h'], s['file'], s['steps']] == [before['w'], before['h'], before['file'], before['steps']], f'{before} -> {s}')
+    raw_open('tall.dng', 'tall')
+    if dlg_wait('Camera Raw', 40):
+        dlg_btn('Open')
+        check('phone: a portrait DNG opens upright', wait(lambda: js('return __rawDone') == 'ok', 60) and idle() and [st()['w'], st()['h']] == [330, 480], str(st()))
+        g = raw_doc_px(3, 3, True)
+        check('phone: its gray patch is neutral', neutral(g), str(g))
+
 def main(page='index_dev.html', only=None):
     only = set(only or ONLY)
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(1))
