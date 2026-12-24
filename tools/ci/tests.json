@@ -919,6 +919,14 @@
   {
    "file": "test-paint.py",
    "kind": "selenium"
+  },
+  {
+   "file": "test-storage-fetch.cjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-storage-429.py",
+   "kind": "selenium"
   }
  ]
 }
