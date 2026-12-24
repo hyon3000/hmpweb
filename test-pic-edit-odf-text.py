@@ -169,11 +169,33 @@ def overtext():
     check('overText: a click on the same text OUTSIDE the picture still opens the text box', js("const a=document.activeElement;return !!(a&&a.classList.contains('hmp-ov'))||document.querySelectorAll('.hmp-ov').length>arguments[0]", n0))
     shot('odfui-overtext-2-text-box-1280')
 
+BOXM = """const a=document.activeElement;if(!a||!a.classList.contains('hmp-ov'))return null;const tn=(function w(n){for(const c of n.childNodes){if(c.nodeType===3&&c.textContent.trim())return c;const r=c.nodeType===1&&w(c);if(r)return r}return null})(a);if(!tn)return null;
+ const rg=document.createRange();rg.setStart(tn,0);rg.setEnd(tn,1);const r=rg.getBoundingClientRect();const cs=getComputedStyle(a);
+ return {l:r.left,cy:(r.top+r.bottom)/2,h:r.height,font:cs.fontSize+' '+cs.fontFamily,lh:cs.lineHeight}"""
+def box():
+    print('===== np.odt: the edit box text lies over the drawn text (x and vertical centre of the first line)', flush=True)
+    launch(1280, 800); check('box: opens', open_file(tmp / 'np.odt', 'odt'))
+    check('box: text layer', wait(lambda: js("return document.querySelectorAll('.hmpTextLayer span').length>10"), 15))
+    for n in (0, 2, 4):   # drawn lines 0, 2, 4 are the first lines of paragraphs 1, 2, 3
+        L = js(DRAWN); ln = L[n]; w0 = ln['words'][0]
+        cr = js("const c=document.querySelector('#hmp-visual-stage [data-hmp-page] canvas').getBoundingClientRect();return {l:c.left,t:c.top}")
+        click(w0['l'] + 4, (ln['top'] + ln['bottom']) / 2); time.sleep(1.2)
+        ok = wait(lambda: js("return !!document.activeElement&&document.activeElement.classList.contains('hmp-ov')"), 10)
+        m = js(BOXM) if ok else None
+        check(f'box paragraph {n // 2 + 1}: a box opens', bool(m))
+        if m:
+            dx = m['l'] - w0['l']; dy = m['cy'] - (ln['top'] + ln['bottom']) / 2
+            print(f"MEASURE paragraph {n // 2 + 1}: drawn x={w0['l']:.1f} ink-centre y={(ln['top'] + ln['bottom']) / 2:.1f} | box x={m['l']:.1f} centre y={m['cy']:.1f} (dx={dx:+.1f}, dy={dy:+.1f}) font={m['font'][:40]} lh={m['lh']}", flush=True)
+            check(f'box paragraph {n // 2 + 1}: the box text starts where the drawn text starts (within 3 px) and on the same line (within 3 px)', abs(dx) <= 3 and abs(dy) <= 3, f'dx={dx:+.1f} dy={dy:+.1f}')
+        if n == 4: shot('odfui-box-3-1280')
+        click(1180, 300); time.sleep(.5)
+
 try:
     if not only or 'align' in only: align()
     if not only or 'lines' in only: wrapped()
     if not only or 'select' in only: select()
     if not only or 'overtext' in only: overtext()
+    if not only or 'box' in only: box()
 finally:
     quit_()
     if not fails: shutil.rmtree(tmp, ignore_errors=True)

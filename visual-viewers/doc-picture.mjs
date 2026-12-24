@@ -599,8 +599,9 @@ export async function zipAddPictures(kind, rep, readOriginal, pictures, { parts,
   const m = await writer('./doc-picture-xml.mjs'); if (typeof m.addPictures !== 'function') throw friendlyErr(MSG_NO_WRITER);
   const original = async name => { try { return (await readOriginal(name)) ?? null; } catch { return null; } };
   const whole = async fn => { const out = []; let n = 0; for await (const c of fn()) { out.push(c); n += c.length; } const b = new Uint8Array(n); let o = 0; for (const c of out) { b.set(c, o); o += c.length; } return b; };
+  const had = new Set(rep.keys());   // what the text edits replaced BEFORE this save: a part's streamed bytes come from the package only while rep held nothing for it (a replacement set by this very save is read through its own `prev`)
   const getPart = async name => { if (!rep.has(name)) return await original(name); const v = rep.get(name); return typeof v === 'function' ? await whole(v) : v; };
-  let more; try { more = await m.addPictures(kind, getPart, pictures, { ...(parts ? { parts } : {}), ...(edits ? { edits } : {}), ...(chunks ? { chunks: name => (rep.has(name) ? null : chunks(name)) } : {}), ...(names ? { names: [...new Set([...names, ...rep.keys()])] } : {}), original }); } catch (e) { console.debug('addPictures failed', e); throw friendlyErr(e?.friendly || e?.hmpFriendly || e?.code ? e.message : 'The pictures could not be added to this file.'); }
+  let more; try { more = await m.addPictures(kind, getPart, pictures, { ...(parts ? { parts } : {}), ...(edits ? { edits } : {}), ...(chunks ? { chunks: name => (had.has(name) ? null : chunks(name)) } : {}), ...(names ? { names: [...new Set([...names, ...rep.keys()])] } : {}), original }); } catch (e) { console.debug('addPictures failed', e); throw friendlyErr(e?.friendly || e?.hmpFriendly || e?.code ? e.message : 'The pictures could not be added to this file.'); }
   for (const [k, v] of more) rep.set(k, v);
 }
 export async function flatOdfAddPictures(xmlText, pictures, { edits } = {}) {

@@ -163,11 +163,150 @@ export async function eachTopParagraph(stream, visit) {
     }
   } finally { try { await reader.cancel(); } catch { /* already closed */ } }
 }
-export async function applyEdits({ kind = 'hwpx', getPart, setPart, removePart, names, parts, edits, added = [], original }) {
-  const pics = edits?.pictures || [], ops = edits?.zorder || [];
+
+// ---- huge parts: the same edits as a stream --------------------------------------------------------------------------------------------------
+// A section of hundreds of MB is never held as one string. Two passes over the part's bytes (ctx.partChunks), then the edited part is produced as a stream
+// (ctx.setPartStream): pass 1 finds the targeted pictures (by ordinal), every zOrder value and every picture-file reference; the edits and the stacking
+// order are worked out on those small lists; pass 2 copies the part and swaps only the targeted pictures and the changed zOrder values.
+// Supported: resize, crop, delete, move (the picture stays on its own page, contract item 6: its place on the page changes, its anchor paragraph does not) and the
+// stacking commands. Memory: one picture element plus one chunk, plus the list of zOrder values (a few bytes per picture).
+export const STREAM_MIN = 24 * 1024 * 1024;
+async function* texts(chunksFn, meta) {
+  let dec = null, carry = '';
+  for await (const c of chunksFn()) {
+    if (!dec) {
+      if (c.length > 1 && ((c[0] === 0xff && c[1] === 0xfe) || (c[0] === 0xfe && c[1] === 0xff) || (c[0] === 0x3c && c[1] === 0))) { meta.wide = true; return; }
+      dec = new TextDecoder('utf-8');
+    }
+    meta.bytes += c.length;
+    carry += dec.decode(c, { stream: true });
+    const cut = carry.lastIndexOf('<');
+    if (cut > 0) { yield carry.slice(0, cut); carry = carry.slice(cut); }
+  }
+  if (dec) carry += dec.decode();
+  if (carry) yield carry;
+}
+const endOfPicOr = (xml, a) => {
+  const re = /<(\/?)hp:pic\b[^>]*?(\/?)>/g; re.lastIndex = a; let d = 0, m;
+  while ((m = re.exec(xml))) { if (m[2] === '/') continue; d += m[1] ? -1 : 1; if (d === 0) return m.index + m[0].length; }
+  return -1;
+};
+// items: { s } text between pictures, { el, ord, n } a picture element (n = pictures in it, itself and nested)
+async function* pictureItems(chunksFn, meta) {
+  let buf = '', ord = 0;
+  for await (const seg of texts(chunksFn, meta)) {
+    buf += seg;
+    let pos = 0;
+    for (;;) {
+      const re = /<hp:pic\b[^>]*?(\/?)>/g; re.lastIndex = pos; let m;
+      while ((m = re.exec(buf)) && m[1] === '/') { /* a self-closing one is no picture element */ }
+      if (!m) { if (pos < buf.length) yield { s: buf.slice(pos) }; buf = ''; break; }
+      const end = endOfPicOr(buf, m.index);
+      if (end < 0) { if (m.index > pos) yield { s: buf.slice(pos, m.index) }; buf = buf.slice(m.index); if (buf.length > 256 * 1024 * 1024) fail('too-big', 'A picture element in this document is too large to edit.'); break; }
+      if (m.index > pos) yield { s: buf.slice(pos, m.index) };
+      const el = buf.slice(m.index, end), n = listPics(el).length || 1;
+      yield { el, ord, n }; ord += n; pos = end;
+    }
+  }
+  if (buf) yield { s: buf };
+}
+const zRe = /(\szOrder=")(-?\d+)(")/g;
+const count = (s, re) => { let n = 0; for (const _ of s.matchAll(re)) n++; return n; };
+// part: name; chunksFn: () => async iterable of Uint8Array; pics / ops: the edits whose ids are in this part; returns null when the part is small (or not UTF-8): use the text route.
+export async function streamPart({ name, chunksFn, pics, ops, minBytes = STREAM_MIN, added = [] }) {
+  const meta = { bytes: 0, wide: false };
+  const idOrd = id => { const m = /^(.*)#(\d+)$/.exec(String(id)); return m && m[1] === name ? +m[2] : null; };
+  const want = new Set(); for (const e of pics) want.add(idOrd(e.id)); for (const o of ops) { want.add(idOrd(o.id)); if (o.to?.above != null) want.add(idOrd(o.to.above)); if (o.to?.below != null) want.add(idOrd(o.to.below)); }
+  want.delete(null);
+  // pass 1
+  const zs = [], found = new Map(), refs = new Map(); let zi = 0;
+  const seeRefs = (str, into) => { for (const m of str.matchAll(/binaryItemIDRef="([^"]*)"/g)) into.set(m[1], (into.get(m[1]) || 0) + 1); };
+  for await (const it of pictureItems(chunksFn, meta)) {
+    const str = it.s ?? it.el;
+    if (it.el && want.has(it.ord)) found.set(it.ord, { el: it.el, zi, noZ: !/^<hp:pic\b[^>]*\szOrder="/.test(it.el), n: it.n });
+    for (const m of str.matchAll(zRe)) { zs.push(+m[2]); zi++; }
+    seeRefs(str, refs);
+  }
+  if (meta.wide || meta.bytes < minBytes) return null;
+  for (const o of want) if (!found.has(o)) fail('pic-missing', 'A picture could not be found in the saved file, so its change was not saved.');
+  for (const a of added) if (a.part === name && ops.some(o => o.id === a.key || o.to?.above === a.key || o.to?.below === a.key)) fail('too-big', 'This document is too large to change the stacking order of a picture added just now. Save it first, then reopen it.');
+  // the edits on the small lists
+  const out = new Map();   // ord -> { del } | { el }
+  const deleted = new Set(), dead = new Set();   // dead: zOrder indexes of removed pictures
+  const zMax = () => { let m = 0; for (let i = 0; i < zs.length; i++) if (!dead.has(i) && zs[i] > m) m = zs[i]; return m; };   // (no spread: the list can hold hundreds of thousands of values)
+  const zMin = () => { let m = 0; for (let i = 0; i < zs.length; i++) if (!dead.has(i) && zs[i] < m) m = zs[i]; return m; };
+  const moves = [], deletedBins = [], deletedRefs = new Map();
+  for (const e of pics) {
+    const ord = idOrd(e.id), f = found.get(ord); if (ord == null || !f) continue;
+    if (e.deleted) { const b = readPic(f.el).bin; if (b) deletedBins.push(b); deleted.add(ord); seeRefs(f.el, deletedRefs); for (let k = 0; k < count(f.el, zRe); k++) dead.add(f.zi + k); out.set(ord, { del: true }); continue; }
+    const cur = readPic(f.el);
+    const dw = e.width != null && !near(e.width, cur.w, 0.02), dh = e.height != null && !near(e.height, cur.h, 0.02), dc = e.crop && !sameCrop(e.crop, cur.crop);
+    let el = f.el;
+    if (dw || dh || dc) el = placeSizeCrop(el, { w: dw || dc ? e.width : null, h: dh || dc ? e.height : null, crop: dc ? e.crop : null });
+    if (e.at) moves.push({ ord, e, wasInline: cur.treatAsChar });
+    out.set(ord, { el });
+  }
+  if (moves.length) {
+    let top = zMax();
+    for (const mv of moves) {
+      const { x, y } = mv.e.at; if (!Number.isFinite(x) || !Number.isFinite(y)) fail('bad-place', 'Please drop the picture on a page.');
+      const f = found.get(mv.ord);
+      if (mv.wasInline) { if (f.noZ) fail('too-big', 'This picture cannot be moved in such a large document.'); zs[f.zi] = ++top; }
+      out.get(mv.ord).el = placeFloat(out.get(mv.ord).el, x, y, null);
+    }
+  }
+  for (const op of ops) {
+    const ord = idOrd(op.id), f = found.get(ord); if (ord == null || !f || deleted.has(ord)) continue;
+    if (f.noZ) fail('too-big', 'The stacking order of this picture cannot be changed in such a large document.');
+    const rel = op.to?.above ?? op.to?.below, ro = rel != null ? idOrd(rel) : null, rf = ro != null ? found.get(ro) : null;
+    let newZ, shift = null;
+    if (op.to === 'front') newZ = zMax() + 1;
+    else if (op.to === 'back') newZ = zMin() - 1;
+    else if (rf && !deleted.has(ro) && !rf.noZ) { const target = zs[rf.zi]; if (op.to.above != null) { shift = { from: target + 1, by: 1 }; newZ = target + 1; } else { shift = { from: target, by: 1 }; newZ = target; } }
+    else continue;
+    if (shift) for (let i = 0; i < zs.length; i++) if (!dead.has(i) && zs[i] >= shift.from) zs[i] += shift.by;
+    zs[f.zi] = newZ;
+    if (newZ < 0) for (let i = 0; i < zs.length; i++) if (!dead.has(i)) zs[i] -= newZ;
+    if (!out.has(ord)) out.set(ord, { el: f.el });
+  }
+  // the picture files still in use: references in this part minus those of the removed pictures
+  const users = new Set(); for (const [b, n] of refs) if (n - (deletedRefs.get(b) || 0) > 0) users.add(b);
+  const orig = zs.slice();   // placeholder so the final list is compared with what pass 2 reads
+  const fn = async function* (prev) {   // prev: the part as it was before this replacement was set (core's setPartStream passes it)
+    const m2 = { bytes: 0, wide: false }; let k = 0, batch = '', enc = new TextEncoder();
+    const mapZ = str => str.replace(zRe, (all, a, v, c) => { const i = k++; return dead.has(i) ? all : (zs[i] !== +v ? a + zs[i] + c : all); });
+    const flush = function* (force) { if (batch.length >= 262144 || (force && batch)) { yield enc.encode(batch); batch = ''; } };
+    for await (const it of pictureItems(prev || chunksFn, m2)) {
+      if (it.s != null) { batch += mapZ(it.s); yield* flush(false); continue; }
+      const o = out.get(it.ord);
+      if (!o) { batch += mapZ(it.el); yield* flush(false); continue; }
+      if (o.del) { k += count(it.el, zRe); continue; }
+      const before = k; batch += mapZ(o.el);
+      if (k - before !== count(it.el, zRe)) fail('internal', 'A picture could not be saved.');
+      yield* flush(false);
+    }
+    yield* flush(true);
+  };
+  void orig;
+  return { bytes: meta.bytes, fn, deletedBins, users, handled: { pics: new Set(pics.filter(e => idOrd(e.id) != null)), ops: new Set(ops.filter(o => idOrd(o.id) != null)) } };
+}
+
+export async function applyEdits({ kind = 'hwpx', getPart, setPart, removePart, names, parts, edits, added = [], original, partChunks, setPartStream, streamMin = STREAM_MIN }) {
+  let pics = edits?.pictures || [], ops = edits?.zorder || [];
   if (!pics.length && !ops.length) return;
   const all = names ? [...names] : [];
   const secs = parts?.length ? parts : sectionNames(all.length ? all : await probeSections(getPart));
+  // a huge section is edited as a stream (streamPart); the other parts and small sections take the text route below
+  const streamed = new Map();
+  if (partChunks && setPartStream) {
+    const inPart = (id, part) => { const m = /^(.*)#(\d+)$/.exec(String(id)); return !!m && m[1] === part; };
+    const targeted = new Set(); for (const id of [...pics.map(p => p.id), ...ops.map(o => o.id)]) { const m = /^(.*)#(\d+)$/.exec(String(id)); if (m) targeted.add(m[1]); }
+    for (const part of targeted) {
+      const plan = await streamPart({ name: part, chunksFn: () => partChunks(part), pics: pics.filter(e => inPart(e.id, part)), ops: ops.filter(o => inPart(o.id, part)), minBytes: streamMin, added });
+      if (plan) { streamed.set(part, plan); setPartStream(part, plan.fn); }
+    }
+    if (streamed.size) { const hp = new Set(), ho = new Set(); for (const pl of streamed.values()) { pl.handled.pics.forEach(x => hp.add(x)); pl.handled.ops.forEach(x => ho.add(x)); } pics = pics.filter(e => !hp.has(e)); ops = ops.filter(o => !ho.has(o)); }
+  }
   const cache = new Map(), dirty = new Set();
   const text = async n => { if (cache.has(n)) return cache.get(n); const t = asText(await getPart(n)); cache.set(n, t); return t; };
   const put = (n, t) => { cache.set(n, t); dirty.add(n); };
@@ -219,7 +358,7 @@ export async function applyEdits({ kind = 'hwpx', getPart, setPart, removePart, 
   const replaceAt = (loc, text) => { const xml = cache.get(loc.part); put(loc.part, xml.slice(0, loc.a) + text + xml.slice(loc.b)); };
 
   // 2. the edits of each picture
-  const deletedBins = new Set();
+  const deletedBins = new Set(); for (const pl of streamed.values()) pl.deletedBins.forEach(b => deletedBins.add(b));
   const moves = [];
   for (const e of pics) {
     const key = keyFor(e.id); const loc = key && await locate(key);
@@ -304,8 +443,8 @@ export async function applyEdits({ kind = 'hwpx', getPart, setPart, removePart, 
   if (deletedBins.size) {
     const hpfName = all.find(n => /(^|\/)content\.hpf$/i.test(n)) || 'Contents/content.hpf';
     const hpf = await text(hpfName);
-    const users = new Set();
-    for (const n of all.length ? all : secs) if (/\.xml$/i.test(n) && !/^META-INF\//i.test(n) && n !== hpfName) { const x = await text(n); if (x) for (const m of x.matchAll(/binaryItemIDRef="([^"]*)"/g)) users.add(m[1]); }
+    const users = new Set(); for (const pl of streamed.values()) pl.users.forEach(b => users.add(b));
+    for (const n of all.length ? all : secs) if (/\.xml$/i.test(n) && !/^META-INF\//i.test(n) && n !== hpfName && !streamed.has(n)) { const x = await text(n); if (x) for (const m of x.matchAll(/binaryItemIDRef="([^"]*)"/g)) users.add(m[1]); }
     let h = hpf;
     for (const b of deletedBins) {
       if (users.has(b) || h == null) continue;

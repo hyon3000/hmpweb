@@ -386,9 +386,11 @@
     //  dyadic   tiled TIFF: power-of-two strides on fixed source tiles, as before, kept within the zoom band below;
     //  adaptive bigger pictures: levels made at the view's scale (native pixels from 100% up). A level stays in use while it
     //           holds 1/ZOOM_IN_KEEP .. ZOOM_OUT_KEEP times the detail the view needs, so small zooms re-render nothing.
+    // While the view moves, tiles may be drawn up to ZOOM_IN_KEEP times enlarged; once it has been still for SHARPEN_IDLE ms,
+    // tiles enlarged more than SHARPEN_AT times are decoded again at the view's detail (the old ones stay until replaced).
     // Cached tiles up to TOO_FINE times finer than the view needs still count for it (zooming out re-renders nothing they
     // cover); tiles finer than that only fill gaps, and that area is rendered again for the view.
-    const RASTER_TILE=256,RASTER_RUN=16,EXACT_MAX_PX=16e6,ZOOM_IN_KEEP=1.4,ZOOM_OUT_KEEP=1.5,TOO_FINE=4,MiB=1048576;
+    const RASTER_TILE=256,RASTER_RUN=16,EXACT_MAX_PX=16e6,ZOOM_IN_KEEP=1.4,ZOOM_OUT_KEEP=1.5,TOO_FINE=4,SHARPEN_AT=1.15,SHARPEN_IDLE=250,MiB=1048576;
     const rectHit=(a,b)=>a.x<b.x2&&b.x<a.x2&&a.y<b.y2&&b.y<a.y2;
     const rectAnd=(a,b)=>({x:Math.max(a.x,b.x),y:Math.max(a.y,b.y),x2:Math.min(a.x2,b.x2),y2:Math.min(a.y2,b.y2)});
     const rectEmpty=r=>r.x2<=r.x||r.y2<=r.y;
@@ -459,7 +461,7 @@
         const W=info.width,H=info.height,policy=info.tiled?'dyadic':W*H<=EXACT_MAX_PX?'exact':'adaptive';
         const cache=createRasterTileCache(),levels=new Map(),picture={x:0,y:0,x2:W,y2:H};
         let x=0,y=0,scale=0,drag=null,timer=0,preview=null,previewKind='',firstDone=false,frameDone=false,complete=false;
-        let level=null,levelSeq=0,changedAt=0,pumping=false,running=Promise.resolve(),job=null,previewTried=false,paintFrame=0;
+        let level=null,levelSeq=0,changedAt=0,pumping=false,running=Promise.resolve(),job=null,previewTried=false,paintFrame=0,sharpenTimer=0;
         const view=()=>({x,y,x2:x+cv.width/scale,y2:y+cv.height/scale});
         const need=()=>Math.min(1,scale);
         const cancelPaint=()=>{if(paintFrame){cancelAnimationFrame(paintFrame);paintFrame=0;}};
@@ -485,13 +487,14 @@
         }
         function chooseLevel(){
             if(policy==='exact')return exactLevel();
-            const n=need();
+            // moving: the wide zoom-in margin; still: tiles at most SHARPEN_AT times enlarged
+            const n=need(),keep=performance.now()-changedAt>=SHARPEN_IDLE-1?SHARPEN_AT:ZOOM_IN_KEEP;
             if(policy==='dyadic'){
-                if(level&&level.d>=n/ZOOM_IN_KEEP*(1-1e-9)&&level.d<2*n)return level;
+                if(level&&level.d>=n/keep*(1-1e-9)&&level.d<2*n)return level;
                 return originLevel('dyadic',1/2**Math.max(0,Math.floor(Math.log2(1/scale))));
             }
             if(scale>=1)return originLevel('adaptive',1);
-            const inBand=L=>L.kind==='adaptive'&&L.d>=n/ZOOM_IN_KEEP*(1-1e-9)&&L.d<=n*ZOOM_OUT_KEEP*(1+1e-9);
+            const inBand=L=>L.kind==='adaptive'&&L.d>=n/keep*(1-1e-9)&&L.d<=n*ZOOM_OUT_KEEP*(1+1e-9);
             if(level&&inBand(level))return level;
             let best=null;for(const L of levels.values())if(inBand(L)&&(!best||Math.abs(Math.log(L.d/n))<Math.abs(Math.log(best.d/n))))best=L;
             if(best)return best;
@@ -730,7 +733,7 @@
         // Every view change: pick the level, cancel a decode that no longer helps, repaint from the cache at once, and
         // let the pump plan again after a short pause in the gesture.
         function request(initial){
-            clearTimeout(timer);
+            clearTimeout(timer);clearTimeout(sharpenTimer);
             if(lifetime.signal.aborted||!size())return;
             changedAt=initial===true?0:performance.now();
             pickLevel();complete=false;
@@ -738,6 +741,18 @@
             if(firstDone){cv.dataset.hmpRasterFrame='preview';cv.dataset.hmpRasterPreview='cached-original';}
             cancelPaint();paint();
             timer=setTimeout(pump,initial===true?0:30);
+            if(initial!==true)sharpenTimer=setTimeout(sharpen,SHARPEN_IDLE+10);
+        }
+        // The view has been still for SHARPEN_IDLE ms: if its tiles are drawn enlarged more than SHARPEN_AT times and the
+        // picture holds more detail, decode the sharper level now; the current tiles stay on screen until it arrives.
+        function sharpen(){
+            sharpenTimer=0;
+            if(lifetime.signal.aborted||!level||policy==='exact')return;
+            const wait=changedAt+SHARPEN_IDLE-performance.now();if(wait>0){sharpenTimer=setTimeout(sharpen,wait+10);return;}
+            const was=level;pickLevel();if(level===was)return;
+            complete=false;if(job&&job.level!==level.id)job.ac.abort();
+            if(firstDone){cv.dataset.hmpRasterFrame='preview';cv.dataset.hmpRasterPreview='cached-original';}
+            pump();
         }
         const xy=e=>{const r=cv.getBoundingClientRect();return [(e.clientX-r.left)*cv.width/r.width,(e.clientY-r.top)*cv.height/r.height];};
         cv.addEventListener('wheel',e=>{e.preventDefault();if(!scale)return;const [px,py]=xy(e),ax=x+px/scale,ay=y+py/scale;scale=Math.max(Math.min(cv.width/W,cv.height/H)/8,Math.min(64,scale*Math.exp(-e.deltaY*.0015)));x=ax-px/scale;y=ay-py/scale;request();},{passive:false});
@@ -748,7 +763,7 @@
         cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
         let lastW=0,lastH=0;const ro=new ResizeObserver(()=>{const r=cv.getBoundingClientRect();if(r.width<1||r.height<1)return;if(Math.abs(r.width-lastW)<1&&Math.abs(r.height-lastH)<1)return;lastW=r.width;lastH=r.height;request()});
         const initial=cv.getBoundingClientRect();lastW=initial.width;lastH=initial.height;ro.observe(cv);request(true);const layoutTimer=setTimeout(()=>{if(!firstDone&&!scale)firstReject(Error('Image viewport has no visible size'))},10000);
-        let disposed=false;const dispose=()=>{if(disposed)return;disposed=true;offPinch?.();lifetime.abort();job?.ac.abort();clearTimeout(timer);cancelPaint();cache.clear();levels.clear();tmp.width=tmp.height=0;ro.disconnect();void running.finally(()=>info.close?.()).catch(()=>{});cv.remove();infoEl.remove();status.remove();};
+        let disposed=false;const dispose=()=>{if(disposed)return;disposed=true;offPinch?.();lifetime.abort();job?.ac.abort();clearTimeout(timer);clearTimeout(sharpenTimer);cancelPaint();cache.clear();levels.clear();tmp.width=tmp.height=0;ro.disconnect();void running.finally(()=>info.close?.()).catch(()=>{});cv.remove();infoEl.remove();status.remove();};
         try{await first;return dispose}catch(e){dispose();throw e}finally{clearTimeout(layoutTimer);lifetime.signal.removeEventListener('abort',firstAbort)}
     }
 
