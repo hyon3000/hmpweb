@@ -650,6 +650,10 @@
    "kind": "selenium"
   },
   {
+   "file": "test-pic-edit-pdf-ui.py",
+   "kind": "selenium"
+  },
+  {
    "file": "test-playlist-autoadvance.py",
    "kind": "selenium"
   },
