@@ -5,6 +5,8 @@ Ctrl+C / X / V; Delete; Undo / Redo; Save As -> reopen in HMP -> LibreOffice whe
 Run: taskset -c 0-15 nice -n 10 python3.12 test-pic-edit-flow-ui.py [index_dev.html] [shots_dir] [only,types]
 Modeled on test-pic-edit-core.py. The documents are made by visual-viewers/rebuild/tests/pic-flow-make.mjs (synthetic)."""
 import base64, functools, http.server, json, os, pathlib, re, shutil, struct, subprocess, sys, tempfile, threading, time, zipfile, zlib
+import signal
+signal.signal(signal.SIGTERM, lambda *a: sys.exit(1))   # a timeout kill still runs the finally block that quits the browser
 from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
@@ -292,7 +294,7 @@ try:
             except Exception as ex: check(f'{k} phone: ran without an error', False, repr(ex)[:300])
 finally:
     quit_()
-    if not fails: shutil.rmtree(tmp, ignore_errors=True)
+    if not fails and not os.environ.get("KEEP"): shutil.rmtree(tmp, ignore_errors=True)
     else: print('kept', tmp)
 print(f'{"FAILED" if fails else "ALL PASSED"}: {len(fails)} failed')
 sys.exit(1 if fails else 0)

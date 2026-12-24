@@ -36,9 +36,14 @@ const unzip = async (blob) => { const dir = await readDirectory(blob); return as
     ok(pics.length === 2 && pics.every((p) => p.id && p.picture.width > 0), 'doc: the .doc holds two inline pictures with run ids ' + pics.map((p) => p.id));
     const [a, b] = pics;
     const before = JSON.stringify(m.blocks);
-    // resize + crop + move (inline becomes floating at the page place), delete the other
-    const out = await doc.save(m, { edits: { pictures: [{ id: a.id, width: 100, height: 60, crop: { l: 0.5, t: 0, r: 0, b: 0 }, at: { kind: 'flow', para: 'p3', after: true, page: 0, x: 300, y: 400 } }, { id: b.id, deleted: true }], zorder: [] } });
+    // resize + crop + move (a page move makes it float at the page place), delete the other
+    const out = await doc.save(m, { edits: { pictures: [{ id: a.id, width: 100, height: 60, crop: { l: 0.5, t: 0, r: 0, b: 0 }, at: { kind: 'page', para: 'p3', after: true, page: 0, x: 300, y: 400 } }, { id: b.id, deleted: true }], zorder: [] } });
     ok(JSON.stringify(m.blocks) === before, 'doc: the model is unchanged after saving with edits');
+    { // an inline picture moved by the flow kind stays inline (in the paragraph at the drop point)
+      const o2 = await doc.save(m, { edits: { pictures: [{ id: a.id, at: { kind: 'flow', para: 'p3', after: true, page: 0, x: 300, y: 400 } }] } });
+      const x2 = dec(await (await unzip(o2))('word/document.xml'));
+      ok(!/<wp:anchor/.test(x2) && (x2.match(/<wp:inline/g) || []).length === 2, 'doc: a picture moved in the flow stays in a line of text, no floating anchor');
+    }
     const z = await unzip(out), xml = dec(await z('word/document.xml'));
     ok((xml.match(/<wp:anchor/g) || []).length === 1 && !/<wp:inline/.test(xml), 'doc: moved picture floats, deleted one is gone');
     ok(/<a:srcRect l="50000" t="0" r="0" b="0"\/>/.test(xml) && /<wp:extent cx="1270000" cy="762000"\/>/.test(xml), 'doc: crop written as a:srcRect, size 100 x 60 pt');

@@ -3,7 +3,7 @@
 // and taken back by `undo` (common/pictures.mjs Undo), so the model is unchanged afterwards.
 //
 // An existing picture is named by its run id ('p3.r1', doc-model.mjs finalize). edits = { pictures: [{id, width, height, crop, at?, deleted?}], zorder: [{page, id, to}] }.
-// Sizes arrive in pt; the model keeps twips. A moved picture floats (wp:anchor, page-relative, in front of the text) in the paragraph at.para.
+// Sizes arrive in pt; the model keeps twips. A moved floating picture keeps floating (wp:anchor, page-relative); a moved inline picture stays inline and goes to the paragraph at.para.
 import { RebuildError } from '../common/bytes.mjs?v=2922f7f6';
 import { hasPlace, normCrop } from '../common/pictures.mjs?v=0b19a581';
 
@@ -46,12 +46,14 @@ export function applyExisting(model, list, undo) {
     if (Number.isFinite(e.width) && e.width > 0 && Number.isFinite(e.height) && e.height > 0) { run.picture.width = tw(e.width); run.picture.height = tw(e.height); }
     const crop = normCrop(e.crop); if (crop) run.picture.crop = crop; else delete run.picture.crop;
     if (e.at && hasPlace(e.at)) {
-      run.picture.float = { x: Math.round(e.at.x * 20), y: Math.round(e.at.y * 20) };
+      // A picture that sits in a line of text stays in a line of text: it goes to the paragraph at the drop point. A floating one keeps its page place.
+      const inlineMove = e.at.kind === 'flow' && !snap.float;
+      if (!inlineMove) run.picture.float = { x: Math.round(e.at.x * 20), y: Math.round(e.at.y * 20) };
       const dest = e.at.para != null ? ix.paras.get(paraKey(e.at.para)) : null;
       if (dest && dest.para !== para) {
         const i = para.runs.indexOf(run);
         if (i >= 0) para.runs.splice(i, 1);
-        dest.para.runs.push(run);
+        if (inlineMove && e.at.after === false) dest.para.runs.unshift(run); else dest.para.runs.push(run);
         undo.add(() => { const j = dest.para.runs.indexOf(run); if (j >= 0) dest.para.runs.splice(j, 1); para.runs.splice(Math.min(i, para.runs.length), 0, run); });
       }
     } else if (e.at) throw bad('This picture could not be moved to that place.', 'range');

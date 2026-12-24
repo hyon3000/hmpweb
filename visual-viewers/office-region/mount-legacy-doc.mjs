@@ -68,9 +68,10 @@ export async function mountLegacyDoc(file, container, {signal, fallback}) {
       if (stopped || c.state !== 'loading') return;
       if (!c.near) { c.state = 'idle'; return; }   // scrolled past while waiting in the line: do not read it
       try {
-        const a = c.i * CHUNK, b = Math.min(info.ccp, a + CHUNK);
+        const a = c.i * CHUNK, b = Math.min(info.ccp, a + CHUNK), t0 = performance.now();
         const r = (await rpc.request('drange', {a, b: c.i === total - 1 ? info.ccp : b})).result;
         if (stopped) return;
+        const tRead = performance.now() - t0;
         const blobs = await blobsOf(r.media);
         if (stopped || !c.near && chunks.filter((k) => k.state === 'ready').length >= MAX_LIVE) { c.state = 'idle'; return; }
         const before = c.el.offsetHeight, rr = root.getBoundingClientRect(), above = c.el.getBoundingClientRect().bottom <= rr.top;
@@ -83,6 +84,7 @@ export async function mountLegacyDoc(file, container, {signal, fallback}) {
         measured += c.h; measuredCp += Math.max(1, r.b - r.a); perCp = measured / measuredCp;
         for (const k of chunks) if (k.state !== 'ready' && k.i > firstNear() && k.h === null) k.el.style.height = estimate() + 'px';
         evict();
+        try { performance.mark('hmp-doc-part', { detail: { part: c.i, readMs: Math.round(tRead), totalMs: Math.round(performance.now() - t0), at: Math.round(performance.now()) } }); } catch { /* timing is optional */ }
         changed();
       } catch (e) {
         c.state = 'idle'; c.failed = (c.failed || 0) + 1;
