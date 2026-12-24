@@ -5,6 +5,7 @@
 // Nothing is re-encoded: resize = svg:width/height, move = svg:x/y (an inline frame becomes an "in front of text" frame anchored to the page),
 // crop = fo:clip in the frame's graphic style (a shared or common style is copied first), z = draw:z-index.
 import { parseOdf, assignIds, findById, effectiveClip, stackOrder, setAttrs, xmlEsc, ptStr, imageDims, cropFromClip, clipFromCrop, parseClip } from './odf-frames.mjs?v=0';
+import { imageDpi } from '../doc-picture-xml.mjs?v=0';
 
 const friendly = (code, msg) => Object.assign(new Error(msg), { code, friendly: true });
 const MSG_MISSING = 'One of the pictures could not be found in the file any more, so it was left as it is.';
@@ -35,13 +36,18 @@ function editXml(xml, edits, added, bytesOf, common = null) {
 
   const ops = [];                       // { a, b, text } on the ORIGINAL offsets
   const tagEdits = new Map();           // shape/frame open-tag start -> { oe, tag, changes }
+  // A picture inside a hyperlink (draw:a) that holds nothing else: the link goes with it when it moves, and disappears with it when it is deleted.
+  const unitOf = f => {
+    const w = f.wrap; if (w && w.b && !xml.slice(w.oe, f.a).trim() && !xml.slice(f.b, w.b - 9).trim() && xml.slice(w.b - 9, w.b) === '</draw:a>') return { a: w.a, b: w.b, prefix: xml.slice(w.a, f.a), suffix: xml.slice(f.b, w.b) };
+    return { a: f.a, b: f.b, prefix: '', suffix: '' };
+  };
   const tagOf = (obj) => { let t = tagEdits.get(obj.a); if (!t) tagEdits.set(obj.a, t = { oe: obj.oe, tag: obj.tag ?? xml.slice(obj.a, obj.oe), changes: {} }); return t; };
   const styleWant = new Map();          // frame -> { attrs }
   const deleted = new Set(), moves = [];
 
   for (const e of edits?.pictures || []) {
     const f = frameOfId(e.id); if (!f) throw friendly('picture-missing', MSG_MISSING);
-    if (e.deleted) { deleted.add(f); ops.push({ a: f.a, b: f.b, text: '' }); continue; }
+    if (e.deleted) { deleted.add(f); const u = unitOf(f); ops.push({ a: u.a, b: u.b, text: '' }); continue; }
     const t = tagOf(f);
     if (Number.isFinite(e.width) && Number.isFinite(e.height) && (f.w == null || Math.abs(e.width - f.w) > 0.01 || f.h == null || Math.abs(e.height - f.h) > 0.01)) { t.changes['svg:width'] = ptStr(e.width); t.changes['svg:height'] = ptStr(e.height); }
     if (e.at && Number.isFinite(e.at.x) && Number.isFinite(e.at.y)) {
@@ -66,7 +72,7 @@ function editXml(xml, edits, added, bytesOf, common = null) {
       }
     }
     if (e.crop) {
-      const bytes = bytesOf(f), d = bytes && imageDims(bytes);
+      const bytes = bytesOf(f), d = bytes && imageDims(bytes, imageDpi);
       const cur = cropFromClip(clipOf(f), d), want = e.crop, same = ['l', 't', 'r', 'b'].every(k => Math.abs((cur[k] || 0) - (want[k] || 0)) < 0.0005);
       if (!same) {
         if (!d) throw friendly('crop-unsupported', "This picture's format cannot be cropped here. Try a PNG or JPEG copy of it.");
@@ -125,8 +131,8 @@ function editXml(xml, edits, added, bytesOf, common = null) {
   // ---- frames that go to another slide or paragraph: out of the old place, into the new one (several into the same place: one insertion) -----
   const into = new Map();
   for (const mv of moves) {
-    const t = tagEdits.get(mv.f.a); const text = (t ? setAttrs(mv.f.tag, t.changes) : mv.f.tag) + xml.slice(mv.f.oe, mv.f.b); tagEdits.delete(mv.f.a);
-    ops.push({ a: mv.f.a, b: mv.f.b, text: '' });
+    const t = tagEdits.get(mv.f.a), u = unitOf(mv.f); const text = u.prefix + (t ? setAttrs(mv.f.tag, t.changes) : mv.f.tag) + xml.slice(mv.f.oe, mv.f.b) + u.suffix; tagEdits.delete(mv.f.a);
+    ops.push({ a: u.a, b: u.b, text: '' });
     const d = into.get(mv.dst.key) || into.set(mv.dst.key, { dst: mv.dst, text: '' }).get(mv.dst.key); d.text += text;
   }
   for (const { dst, text } of into.values()) {

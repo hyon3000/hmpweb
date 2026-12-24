@@ -790,6 +790,10 @@
   {
    "file": "test-pic-edit-odf.py",
    "kind": "selenium"
+  },
+  {
+   "file": "test-pic-edit-odf-ui.py",
+   "kind": "selenium"
   }
  ]
 }
