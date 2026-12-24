@@ -227,6 +227,10 @@
    "kind": "node"
   },
   {
+   "file": "visual-viewers/paint/fx/pack-tone.test.mjs",
+   "kind": "node"
+  },
+  {
    "file": "visual-viewers/paint/fx/textures.test.mjs",
    "kind": "node"
   },
