@@ -107,6 +107,7 @@ async function renderPreview(kind,result,v){
    outH=H;
   }
   const jpg=await canvas.convertToBlob({type:'image/jpeg',quality:.92});
+  v.drawSize={w,h:outH/scale}; // the space the text runs are in (the PDF page is this times PT_PER_PX)
   return jpegPdf(new Uint8Array(await jpg.arrayBuffer()),pw,outH,w*PT_PER_PX,outH/scale*PT_PER_PX);
  }finally{canvas.width=canvas.height=1}
 }
@@ -137,12 +138,12 @@ self.onmessage=async ({data})=>{
    // a deck with pictures is drawn on the slide's real size (the page layout of its master page)
    const rv=r.realSize?{...v,x:0,y:0,w:r.realSize.w,h:r.realSize.h,scale:Math.min(v.scale??1,4096/Math.max(r.realSize.w,r.realSize.h))}:v;
    runsKey=rv; // the text runs are recorded under the viewport object that renderPreview gets
-   pdf=await renderPreview(kind,r,rv);details={unsupported:r.unsupported,complete:false,slide:r.size??null,slideReal:!!r.realSize};
+   pdf=await renderPreview(kind,r,rv);details={unsupported:r.unsupported,complete:false,slide:r.size??null,slideReal:!!r.realSize,drawSize:r.realSize?rv.drawSize:null};
   }else if(kind==='odt'){
    const r=await readOdfText(file,v.first,v.last,{signal:ac.signal});
    const rv=r.layout&&v.realWidth?{...v,w:r.layout.textW+56}:v; // documents with pictures: the real text width of the page layout
    runsKey=rv; // the text runs are recorded under the viewport object that renderPreview gets (the text layer and the editing boxes need them)
-   pdf=await renderPreview(kind,r,rv);details={paragraphs:r.paragraphs.map(p=>p.number),unsupported:r.unsupported,complete:false,boxes:r.boxes??[],tops:r.tops??[],textLeft:r.textLeft??48,layout:r.layout??null};
+   pdf=await renderPreview(kind,r,rv);details={paragraphs:r.paragraphs.map(p=>p.number),unsupported:r.unsupported,complete:false,boxes:r.boxes??[],tops:r.tops??[],textLeft:r.textLeft??48,layout:r.layout??null,drawSize:r.layout&&v.realWidth?rv.drawSize:null};
   }else if(kind==='hwpx'){
    const r=await readHwpxRange(file,v.section,v.first,v.last,{signal:ac.signal});
    pdf=await renderPreview(kind,r,v);details={section:r.section,paragraphs:r.paragraphs.map(p=>p.number),unsupported:r.unsupported,complete:false};
