@@ -316,7 +316,7 @@ async function twoStage(file, pictures, opts) {
   const R = await import('./pdf-rebuild.mjs?v=91b5e94b'), m = await R.load(a.blob, opts.password ? { docParams: { password: opts.password } } : {});
   try {
     if (!m.editable) throw friendly('too-big', m.note || 'This PDF cannot be edited here.');
-    const want = [...runEditsOf(opts.model), ...(opts.textEdits || [])], byId = new Map(); for (const p of m.pages) for (const r of p.runs) byId.set(r.id, [p, r]);
+    const want = [...runEditsOf(opts.model), ...(Array.isArray(opts.textEdits) ? opts.textEdits : [])], byId = new Map(); for (const p of m.pages) for (const r of p.runs) byId.set(r.id, [p, r]);
     const mapped = [];
     for (const e of want) {
       if (e.add) { mapped.push(e); continue; }

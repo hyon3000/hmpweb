@@ -21,6 +21,7 @@ export function checkPictures(pictures){
  for(const p of pictures||[]){
   const m=p?.image?.mime;
   if(!(p.image.bytes instanceof Uint8Array)||(m!=='image/png'&&m!=='image/jpeg'))throw new Error('Only PNG and JPEG pictures can be added.');
+  const c=p.crop;if(c&&!(['l','t','r','b'].every(k=>c[k]>=0&&c[k]<1)&&c.l+c.r<=0.951&&c.t+c.b<=0.951))throw new Error('This crop is not valid.');
   if(!(p.width>0&&p.height>0)||p.at?.kind!=='cell'||!(p.at.sheet>=0&&p.at.row>=0&&p.at.col>=0))throw new Error('This picture has no valid place in the sheet.');
  }
 }
@@ -28,20 +29,20 @@ const bySheet=list=>{const m=new Map();for(const o of list||[]){if(!m.has(o.s))m
 // opts: {file, ext (extension of the open file), pictures, overlay:[{s,r,c,kind,v,f,fmt,text,cached}] (s 0-based, r/c 1-based),
 //        sheets:[{name,rows,cols,colW}] and readCells(s,r1,r2,c1,c2) (needed for xls/csv/tsv sources), write, signal, onProgress}
 export async function saveSheetFile(opts){
- const {file,pictures=[],overlay=[],write,signal}=opts,plan=savePlan(opts.ext);
+ const {file,pictures=[],overlay=[],write,signal}=opts,plan=savePlan(opts.ext),picEdits=opts.edits||null;
  checkPictures(pictures);const edits=bySheet(overlay);
  let bytes;
  if(plan.mode==='xlsx'){
   const pkg=await ZipPkg.open(file),list=await discoverSheets(file);
-  await patchXlsx(pkg,{sheetParts:list.map(x=>x.sheetPart),edits,pictures});bytes=await pkg.flush(write,signal);
+  await patchXlsx(pkg,{sheetParts:list.map(x=>x.sheetPart),edits,pictures,picEdits});bytes=await pkg.flush(write,signal);
  }else if(plan.mode==='ods'){
-  const pkg=await ZipPkg.open(file);await patchOds(pkg,{edits,pictures});bytes=await pkg.flush(write,signal);
+  const pkg=await ZipPkg.open(file);await patchOds(pkg,{edits,pictures,picEdits});bytes=await pkg.flush(write,signal);
  }else if(plan.mode==='fods'){
-  const pkg=await openFlat(file);await patchOds(pkg,{edits,pictures,flat:true});bytes=await pkg.flush(write,signal);
+  const pkg=await openFlat(file);await patchOds(pkg,{edits,pictures,flat:true,picEdits});bytes=await pkg.flush(write,signal);
  }else{
   const pkg=new MemPkg();
   await buildXlsx(pkg,{sheets:opts.sheets,readCells:opts.readCells,signal,onProgress:opts.onProgress});
-  await patchXlsx(pkg,{sheetParts:builtSheetParts(opts.sheets.length),edits:new Map(),pictures});
+  await patchXlsx(pkg,{sheetParts:builtSheetParts(opts.sheets.length),edits:new Map(),pictures,picEdits:{pictures:[],zorder:picEdits?.zorder||[]}});
   bytes=await pkg.flush(write,signal);
  }
  return {bytes,ext:plan.ext,note:plan.note};

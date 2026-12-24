@@ -50,14 +50,20 @@ export function parseClip(v) {
 }
 
 // Pixel size and dpi of a PNG / JPEG (the dpi LibreOffice uses for the picture's own size); others: null.
-export function imageDims(b) {
+// `dpiOf` (optional): the core's imageDpi(bytes) -> { x, y }; the scanner and the writer pass it so the whole app has ONE density rule. Without it (the
+// preview worker, which must stay small) the same rule is applied here: density in the file, usable range 1..100000, else 96.
+export function imageDims(b, dpiOf) {
+  const o = imageDims0(b); if (o && dpiOf) { const d = dpiOf(b); if (d && d.x > 0 && d.y > 0) { o.dpiX = d.x; o.dpiY = d.y; } } return o;
+}
+const okDpi = v => Number.isFinite(v) && v >= 1 && v < 100000;
+function imageDims0(b) {
   if (!b || b.length < 24) return null;
   const dv = new DataView(b.buffer, b.byteOffset, b.byteLength), n = b.length;
   if (dv.getUint32(0) === 0x89504e47 && dv.getUint32(4) === 0x0d0a1a0a) {
     const o = { mime: 'image/png', w: dv.getUint32(16), h: dv.getUint32(20), dpiX: 96, dpiY: 96 };
     for (let p = 8; p + 12 <= n;) {
       const len = dv.getUint32(p), t = String.fromCharCode(b[p + 4], b[p + 5], b[p + 6], b[p + 7]);
-      if (t === 'pHYs' && b[p + 16] === 1 && dv.getUint32(p + 8) > 0 && dv.getUint32(p + 12) > 0) { o.dpiX = dv.getUint32(p + 8) * 0.0254; o.dpiY = dv.getUint32(p + 12) * 0.0254; break; }
+      if (t === 'pHYs' && len >= 9 && b[p + 16] === 1) { const x = dv.getUint32(p + 8) * 0.0254, y = dv.getUint32(p + 12) * 0.0254; o.dpiX = okDpi(x) ? x : 96; o.dpiY = okDpi(y) ? y : 96; break; }
       if (t === 'IDAT' || t === 'IEND') break;
       p += 12 + len;
     }
@@ -71,7 +77,7 @@ export function imageDims(b) {
       if (p + 2 > n) break; const len = dv.getUint16(p);
       if (m === 0xe0 && len >= 16 && b[p + 2] === 0x4a && b[p + 3] === 0x46 && b[p + 4] === 0x49 && b[p + 5] === 0x46) {   // JFIF
         const u = b[p + 9], x = dv.getUint16(p + 10), y = dv.getUint16(p + 12);
-        if (x > 0 && y > 0) { if (u === 1) { o.dpiX = x; o.dpiY = y; } else if (u === 2) { o.dpiX = x * 2.54; o.dpiY = y * 2.54; } }
+        const k = u === 1 ? 1 : u === 2 ? 2.54 : 0; if (k && okDpi(x * k) && okDpi(y * k)) { o.dpiX = x * k; o.dpiY = y * k; }
       }
       if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc && len >= 8) { o.h = dv.getUint16(p + 3); o.w = dv.getUint16(p + 5); }
       p += len;
@@ -107,6 +113,7 @@ export function parseOdf(xml, opts = {}) {
   const frames = [], shapes = [], styles = new Map(), stack = [], pageList = [], paraList = [], shapeAt = new Map();
   let kind = opts.fragment ?? null, bodyAt = -1, autoEnd = -1, autoEmptyAt = -1, pages = opts.pageBase ?? 0, paras = opts.paraBase ?? 0, page = null, inBody = !!opts.fragment, skip = 0, paraDepth = -1;
   function close(e, endPos, closeAt) {
+    e.b = endPos;
     if (e.name === 'office:automatic-styles' && !e.self && !inBody) autoEnd = closeAt;
     if (SKIP_BODY.has(e.name) && !e.self) skip--;
     if (e.name === 'office:body') inBody = false;
@@ -120,7 +127,7 @@ export function parseOdf(xml, opts = {}) {
       const fr = { idx: frames.length, a: e.a, b: endPos, oe: e.oe, tag: xml.slice(e.a, e.oe), name: at['draw:name'] ?? '', styleName: at['draw:style-name'] ?? null, anchor: at['text:anchor-type'] ?? null,
         pageNum: at['text:anchor-page-number'] != null ? +at['text:anchor-page-number'] : null,
         x: lenPt(at['svg:x']), y: lenPt(at['svg:y']), w: lenPt(at['svg:width']), h: lenPt(at['svg:height']), z: /^\d+$/.test(at['draw:z-index'] ?? '') ? +at['draw:z-index'] : null,
-        page: f.page, para: f.para, href: f.href, bin: f.bin, transform: at['draw:transform'] ?? null, nested: f.nested, grouped: f.grouped, linked: f.linked, shape: null };
+        page: f.page, para: f.para, href: f.href, bin: f.bin, transform: at['draw:transform'] ?? null, nested: f.nested, grouped: f.grouped, linked: f.linked, wrap: f.wrapEl, shape: null };
       // the shape entry that starts at this frame (a frame inside draw:a / draw:g has its own entry only when it is top level)
       fr.shape = shapeAt.get(e.a) ?? null; if (fr.shape) fr.shape.frame = fr;
       frames.push(fr);
@@ -155,7 +162,7 @@ export function parseOdf(xml, opts = {}) {
       const par = stack[stack.length - 1];
       if (name === 'draw:frame') {
         const anc = stack.filter(e => e.name === 'draw:frame'), gp = stack.some(e => e.name === 'draw:g');
-        el.frame = { nested: anc.length > 0, grouped: gp, linked: !!stack.length && stack[stack.length - 1].name === 'draw:a', page, para: paraDepth >= 0 ? paras : null, hasImage: false, bad: false, href: null, bin: null };
+        el.frame = { nested: anc.length > 0, grouped: gp, linked: !!stack.length && stack[stack.length - 1].name === 'draw:a', wrapEl: stack.length && stack[stack.length - 1].name === 'draw:a' ? stack[stack.length - 1] : null, page, para: paraDepth >= 0 ? paras : null, hasImage: false, bad: false, href: null, bin: null };
         if (anc.length) anc[anc.length - 1].frame.bad = true;   // a frame holding a frame is a text frame
       }
       if (name === 'draw:image' && par?.name === 'draw:frame' && par.frame) { par.frame.hasImage = true; par.frame.href = attrsOf(m[3])['xlink:href'] ?? null; }

@@ -4,6 +4,8 @@
 // Save As: root.hmpSheet.picturePlan() says which file type the sheet becomes when it holds pictures (and what to tell the user first),
 // root.hmpSheet.exportTo({pictures}) writes it (sheet-pictures.mjs: xlsx / ods / fods in place, .xls .csv .tsv as .xlsx).
 import { picturesOf, pictureCount, pictureEditCount, pictureWork, pictureNoteFor, editsOf, hasEdits } from './doc-picture-keys.mjs?v=a9f103c9';
+import { picId } from './sheet-pic-xlsx.mjs?v=0';
+import { odsId } from './sheet-pic-ods.mjs?v=0';
 
 export const SHEET_EXT = /^(xlsx|xlsm|xltx|xltm|xls|xlt|ods|ots|fods|csv|tsv)$/i;
 const friendly = m => Object.assign(new Error(m), { friendly: true, hmpFriendly: true });
@@ -50,4 +52,36 @@ export function makeSheetAdapter({ container }) {
     },
     viewport() { const r = container.querySelector('.hsg')?.getBoundingClientRect() || container.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; },
   };
+}
+
+// ---- scanner (picture-editing.md section 2, family 'sheet'): the pictures a sheet file holds, as the grid shows them.
+// Deviation from the page coordinates of the contract: a picture belongs to a cell, so every Existing also has
+//   at = { kind: 'cell', sheet, row, col, dx, dy }   (the cell it is anchored to + the offset in pt, as the adapter's locate() gives)
+// x, y (pt from the top-left of the sheet's cell area) and width, height (pt) are the SEEN box; page = the sheet index.
+const CROPPABLE = /^image\/(png|jpeg|gif|bmp|webp|svg\+xml)$/;
+const XLSX_EXT = /^(xlsx|xlsm|xltx|xltm)$/i, ODS_EXT = /^(ods|ots|fods)$/i;
+export const supports = (ext, container) => (XLSX_EXT.test(ext || '') || ODS_EXT.test(ext || '')) && !!container?.querySelector?.('.hsg');
+export async function scan(ctx) {
+  const { container, ext } = ctx, g = container.querySelector('.hsg')?.hmpSheet;
+  if (!g?.pictures) return [];
+  const xlsx = XLSX_EXT.test(ext || ''), list = await g.pictures(), out = [];
+  for (const it of list) {
+    const m = it.meta, id = xlsx ? picId(it.sheet, m.drawing, m.index) : odsId(it.sheet, m.index);
+    const inChar = !xlsx && /as-char/.test(m.anchor || '');
+    const can = { move: !inChar, resize: true, crop: xlsx || CROPPABLE.test(m.mime || ''), z: !inChar, delete: true, copy: true }, why = {};
+    if (inChar) why.move = why.z = 'This picture is part of the text in its cell, so it cannot be moved or stacked here.';
+    if (!can.crop) why.crop = 'This kind of picture cannot be cropped in this kind of sheet.';
+    out.push({
+      id, page: it.sheet, part: xlsx ? m.drawing : undefined, x: it.x, y: it.y, width: it.w, height: it.h,
+      at: it.at,
+      crop: { l: 0, t: 0, r: 0, b: 0, ...(m.crop || {}) }, z: m.z ?? it.k, kind: 'cell', can, why, el: it.el || undefined,
+      async image() {
+        const r = await g.pictureImage(it.k); if (!r) throw friendly('This picture could not be read.');
+        const { prepareImage } = await import('./doc-picture-image.mjs?v=0');
+        const name = m.name || 'picture', res = await prepareImage(new File([r.data], name, { type: r.mime }), name);
+        return res.image;
+      },
+    });
+  }
+  return out;
 }

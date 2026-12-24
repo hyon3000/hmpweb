@@ -9,7 +9,7 @@ const NOCOMP = new Set(['png', 'jpeg', 'jpg', 'gif']);
 const hasCS = () => typeof CompressionStream !== 'undefined';   // checked at call time, the same way flate.deflate checks it
 const tooBig = () => Object.assign(new Error('This document is too large to save: one of its parts is over 4 GB.'), { friendly: true, code: 'too-big' });
 // Streams an async iterable of Uint8Array through raw DEFLATE, yielding compressed chunks.
-async function* deflateStream(iter) {
+export async function* deflateStream(iter) {
   const it = iter[Symbol.asyncIterator]();
   const src = new ReadableStream({ async pull(c) { const { value, done } = await it.next(); if (done) c.close(); else c.enqueue(value); } });
   const reader = src.pipeThrough(new CompressionStream('deflate-raw')).getReader();

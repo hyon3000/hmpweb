@@ -136,10 +136,12 @@ self.onmessage=async ({data})=>{
    const r=await readOdfSlide(file,v.slide,v,{signal:ac.signal,real:!!v.realSize});
    // a deck with pictures is drawn on the slide's real size (the page layout of its master page)
    const rv=r.realSize?{...v,x:0,y:0,w:r.realSize.w,h:r.realSize.h,scale:Math.min(v.scale??1,4096/Math.max(r.realSize.w,r.realSize.h))}:v;
+   runsKey=rv; // the text runs are recorded under the viewport object that renderPreview gets
    pdf=await renderPreview(kind,r,rv);details={unsupported:r.unsupported,complete:false,slide:r.size??null,slideReal:!!r.realSize};
   }else if(kind==='odt'){
    const r=await readOdfText(file,v.first,v.last,{signal:ac.signal});
    const rv=r.layout&&v.realWidth?{...v,w:r.layout.textW+56}:v; // documents with pictures: the real text width of the page layout
+   runsKey=rv; // the text runs are recorded under the viewport object that renderPreview gets (the text layer and the editing boxes need them)
    pdf=await renderPreview(kind,r,rv);details={paragraphs:r.paragraphs.map(p=>p.number),unsupported:r.unsupported,complete:false,boxes:r.boxes??[],tops:r.tops??[],textLeft:r.textLeft??48,layout:r.layout??null};
   }else if(kind==='hwpx'){
    const r=await readHwpxRange(file,v.section,v.first,v.last,{signal:ac.signal});
