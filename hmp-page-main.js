@@ -1290,10 +1290,12 @@ function hmpDocEditAttach(session, file) {
         let ctl = null, loading = null, kmod = null;
         const wire = () => loading ||= (async () => {
             if (info.pics.unsupported) { say(info.no); return null; }
+            // The picture module and everything it needs load side by side with the text editor (they only need the file), not after it.
+            const modP = import(new URL('visual-viewers/doc-picture.mjs?v=6670fd3a', location.href).href); modP.then(m => m.warm?.(hmpRawExt(file))).catch(() => {});
             const de = session.docEdit || await hmpDocEditBegin({ pics: true });
             if (!de) { say(session.editMessage || "Pictures can't be added to this file."); return null; }
             if (!live()) return null;
-            const m = await import(new URL('visual-viewers/doc-picture.mjs?v=6670fd3a', location.href).href);
+            const m = await modP;
             ctl = session.pics = de.pics = await m.attachDocPictures({ session, de, file, ext: hmpRawExt(file), toast: say, onChange: sync });
             return ctl;
         })().finally(() => { loading = null; });
@@ -1346,7 +1348,10 @@ function hmpDocEditAttach(session, file) {
         const onFirstPress = (e, ox = 0, oy = 0) => {
             if (ctl || loading || !live() || info.pics.unsupported || (e.button != null && e.button !== 0) || e.target?.closest?.('dialog,.hmp-editbar')) return;
             const x = e.clientX + ox, y = e.clientY + oy; if (!inView(x, y) || document.querySelector('dialog[open]:not(#playlist):not(.hmp-offline-banner)')) return;
-            whenReady(c => c.press(x, y)).catch(() => {});
+            // At once: a small note at the pointer, so the click never looks dead while the tools load (gone when they are ready).
+            let note = null;
+            if (!ctl) { note = Object.assign(document.createElement('div'), { className: 'hmp-pic-preparing', textContent: 'Preparing pictures…', role: 'status' }); note.style.cssText = `position:fixed;z-index:40;left:${Math.max(4, Math.min(innerWidth - 150, x + 10))}px;top:${Math.max(4, Math.min(innerHeight - 30, y + 14))}px;font:13px system-ui,sans-serif;padding:3px 9px;border-radius:4px;background:#1a3d6e;color:#fff;box-shadow:0 1px 4px #0004;pointer-events:none`; document.body.append(note); setTimeout(() => note?.remove(), 8000); }
+            whenReady(c => c.press(x, y)).catch(() => {}).finally(() => note?.remove());
         };
         const pressMain = e => onFirstPress(e);
         document.addEventListener('pointerdown', pressMain, true);

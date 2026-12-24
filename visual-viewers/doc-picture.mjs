@@ -587,6 +587,12 @@ export async function writer(path) {
 // Zip packages (docx pptx odf hwpx odg): pictures go into the parts that the text edits already changed. rep = Map(part -> bytes).
 // `parts` = the editor's own part list (names in the order the editor numbers them: a paragraph id is '<index in parts>:<n>'), so ids
 // survive split / merged / removed paragraphs; `names` = every part name of the package (saves probing for missing parts).
+// Warm-up: start every module the picture tools need at once, so they load side by side instead of one level after the other (the first press calls this
+// while the text editor is still loading). The imports use the same URLs as the ones that follow, so the browser reuses them.
+export function warm(ext) {
+  return Promise.allSettled([import('./pic-geom.mjs?v=0'), import('./pic-bar.mjs?v=0'), import('./pic-clipboard.mjs?v=0'), import('./doc-picture-dom.mjs?v=f99757c6'),
+    import('./pic-scan/index.mjs?v=0').then(m => m.scannerFor(ext))]);
+}
 export async function zipAddPictures(kind, rep, readOriginal, pictures, { parts, names, edits, chunks } = {}) {
   const m = await writer('./doc-picture-xml.mjs'); if (typeof m.addPictures !== 'function') throw friendlyErr(MSG_NO_WRITER);
   const original = async name => { try { return (await readOriginal(name)) ?? null; } catch { return null; } };
