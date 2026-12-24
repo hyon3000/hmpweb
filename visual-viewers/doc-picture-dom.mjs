@@ -129,7 +129,7 @@ export function makeDomAdapter({ container, api, file, ext, readText }) {
   }
 
   const pageList = () => pagesNow();
-  const ratioOf = (list, p, cy) => { const n = Math.max(1, Math.max(...list.map(q => q.index)) + 1); return (p.index + Math.min(1, Math.max(0, (cy - p.rect.top) / Math.max(1, p.rect.height)))) / n; };
+  const ratioOf = (list, p, cy) => { const n = Math.max(1, list.length), pos = Math.max(0, [...list].sort((a, b) => a.index - b.index).findIndex(q => q.index === p.index)); /* page numbers may skip (a lazy view numbers part*1000+n) */ return (pos + Math.min(1, Math.max(0, (cy - p.rect.top) / Math.max(1, p.rect.height)))) / n; };
 
   const A = {
     flowOnly,

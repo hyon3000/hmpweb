@@ -124,10 +124,20 @@ export function createFormatBar({ container, caps = {}, fonts, onApply, getState
   function place(rect) { // the bar sits on top; when the text being edited is under it, it moves to the bottom
     bar.dataset.pos = 'top';
     const c = container.getBoundingClientRect(), bh = bar.offsetHeight;
-    if (rect && rect.top < c.top + bh + 4 && rect.bottom > c.top) bar.dataset.pos = 'bottom';
+    // The bottom edge of the room below: the container's, or the top of the highest strip floating over it (the edit chip, the picture hint).
+    let limit = c.bottom - 4;
+    for (const o of document.querySelectorAll('.hmp-editbar:not(.hmp-fmtbar),.hmp-pic-status')) {
+      if (o.hidden || !o.offsetParent && getComputedStyle(o).position !== 'fixed') continue;
+      const r = o.getBoundingClientRect(); if (r.width && r.height && r.bottom > c.top && r.top < c.bottom && r.right > c.left && r.left < c.right) limit = Math.min(limit, r.top - 6);
+    }
+    const textUnderTop = !!rect && rect.top < c.top + bh + 4 && rect.bottom > c.top;
+    if (textUnderTop) {
+      if (rect.bottom > limit - bh - 2 && rect.top < limit) { container.scrollTop -= Math.max(0, c.top + bh + 8 - rect.top); }   // no room below the text: keep the bar on top and bring the text down under it
+      else bar.dataset.pos = 'bottom';
+    }
     // Only `top` is ever set (never top and bottom together): a bottom bar is measured from what is on screen now, so it stays put while scrolling.
     bar.style.bottom = 'auto';
-    bar.style.top = Math.max(0, bar.dataset.pos === 'bottom' ? container.scrollTop + container.clientHeight - bh - 44 : container.scrollTop) + 'px';
+    bar.style.top = Math.max(0, bar.dataset.pos === 'bottom' ? container.scrollTop + (limit - c.top) - bh : container.scrollTop) + 'px';
   }
   function refresh(keepSize) {
     let st = null; try { st = getState(); } catch { st = null; }
