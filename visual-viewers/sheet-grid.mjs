@@ -219,7 +219,9 @@ export function mountGrid(container,provider,{signal,title='Sheet'}={}){
  }
  function dropPic(key){const im=picImgs.get(key);if(im){im.remove();picImgs.delete(key)}const u=picUrls.get(key);if(u){URL.revokeObjectURL(u);picUrls.delete(key)}}
  function clearPics(){for(const k of [...picImgs.keys(),...picUrls.keys()])dropPic(k)}
- async function loadPictures(i){
+ let picLoad=Promise.resolve();
+ function loadPictures(i){return picLoad=loadPictures0(i)}
+ async function loadPictures0(i){
   picList=[];picR=picC=0;clearPics();
   if(!provider.pictures)return;
   let l;try{l=await provider.pictures(i)}catch{return}
@@ -239,6 +241,7 @@ export function mountGrid(container,provider,{signal,title='Sheet'}={}){
     if(have)im.src=have;else{const sh=sheet;provider.picture(sheet,k).then(res=>{if(!res||destroyed||!picImgs.has(key)||sh!==sheet){return}const u=URL.createObjectURL(new Blob([res.data],{type:res.mime}));picUrls.set(key,u);im.src=u}).catch(()=>{})}
    }
    im.style.cssText=`left:${x}px;top:${y}px;width:${r.w}px;height:${r.h}px`;
+   {const c=p.crop;if(c&&(c.l||c.t||c.r||c.b))im.style.objectViewBox=`inset(${c.t*100}% ${c.r*100}% ${c.b*100}% ${c.l*100}%)`}
   });
   for(const [key,im] of picImgs)if(!keep.has(key)){im.style.display='none';if(picImgs.size>40)dropPic(key)}else im.style.display='';
  }
@@ -542,6 +545,11 @@ export function mountGrid(container,provider,{signal,title='Sheet'}={}){
  const warn=e=>{if(editCount>0){e.preventDefault();e.returnValue='You have unsaved edits.';return e.returnValue}};addEventListener('beforeunload',warn);
  // hit test for the picture placement box (see pictureTarget / cellBoxRect at the end of the file)
  const api={
+  async pictures(){
+   await picLoad;const sh=sheet;
+   return picList.map((p,k)=>{const r=picRect(p),im=picImgs.get(sh+':'+k);return {k,sheet:sh,meta:p,x:r.x/(PXPT*z),y:r.y/(PXPT*z),w:r.w/(PXPT*z),h:r.h/(PXPT*z),el:im||null}});
+  },
+  image:k=>provider.picture(sheet,k),
   hit(cx,cy){
    const b=body.getBoundingClientRect();if(!b.width||!root.isConnected)return null;
    const x=cx-b.left-hdrW,y=cy-b.top-HDR_H;if(x<0||y<0||x>=vw||y>=vh)return null;
@@ -557,7 +565,7 @@ export function mountGrid(container,provider,{signal,title='Sheet'}={}){
  root.hmpSheet={dirty:()=>editCount,
   // Save As: {pictures:[Picture], native:true} writes the sheet in its own kind of format (xlsx/ods/fods; an .xls or .csv becomes .xlsx) and resolves {bytes, ext, note};
   // otherwise {format:'csv'|'tsv'} writes the current sheet as text. picturePlan() resolves {ext, note} for the open file: show note before saving.
-  exportTo:o=>(o&&(o.pictures?.length||o.native)&&provider.saveFile)?provider.saveFile(o):provider.exportSheet(sheet,o),picturePlan:()=>provider.savePlan?.(),hit:api.hit,box:api.box,name:()=>provider.sheets[sheet]?.name||'Sheet'};
+  exportTo:o=>(o&&(o.pictures?.length||o.native||o.edits)&&provider.saveFile)?provider.saveFile(o):provider.exportSheet(sheet,o),picturePlan:()=>provider.savePlan?.(),hit:api.hit,box:api.box,pictures:api.pictures,pictureImage:api.image,name:()=>provider.sheets[sheet]?.name||'Sheet'};
  root.hmpGrid={startEdit,applyEdits,pasteText,undo,redo,revertAll,get state(){return {z,sx,sy,rows,cols,dRows,dCols,sel:{...sel},rh,hdrW,vw,vh,wins:wins.length,domCells:cells.childElementCount,final}},setSel,scrollTo,setZoom,colName,ready};
  return {ready,cleanup,root};
 }
