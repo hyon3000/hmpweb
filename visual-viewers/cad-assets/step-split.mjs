@@ -6,6 +6,7 @@
 //     mesh it, moves the triangles to their placements and appends them to a binary STL (same colour marker as the normal path).
 // Memory: the file is never read as a whole; what stays is ~12 bytes per entity (or nothing, on disk) plus a few ids per part.
 'use strict';
+const KERNEL_RESET = 24 * 1024 * 1024; // mini-STEP bytes meshed before a fresh kernel instance replaces the old one
 const SLICE = 8 * 1024 * 1024, HEAD_MAX = 200, MEM_INDEX_BYTES = 32 * 1024 * 1024, PAGE = 65536;
 const ROOT_TYPES = new Set(['MANIFOLD_SOLID_BREP', 'BREP_WITH_VOIDS', 'FACETED_BREP', 'SHELL_BASED_SURFACE_MODEL']);
 const dec = new TextDecoder('latin1');
@@ -291,7 +292,7 @@ export async function splitStepToStl({ file, indexed, plan, styleMap, openKernel
       miss = again;
     }
     skipped += miss.length;
-    if (occtBytes > 24 * 1024 * 1024) { occt = null; occt = await openKernel(); occtBytes = 0; } // new kernel instance: the heap of the old one is released
+    if (occtBytes > KERNEL_RESET) { occt = null; occt = await openKernel(); occtBytes = 0; } // new kernel instance: the heap of the old one is released
   };
   const mk = () => ({ roots: [], texts: new Map(), seen: new Set(), bytes: 0, ctxRef: null, inst: r => { const a = plan.instances.get(r); const out = []; for (let i = 0; i < a.length; i += 12) out.push(a.slice(i, i + 12)); return out; } });
   // the representation context entity: one per file in practice; found through the first representation of each root

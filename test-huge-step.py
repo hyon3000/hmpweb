@@ -26,14 +26,14 @@ def check(c, msg):
     if c: n_ok += 1
     else: bad.append(msg)
 def tree_rss(pid):
-    tot = 0; stack = [pid]
+    rows = {}
+    for l in subprocess.run(['ps', '-eo', 'pid=,ppid=,rss='], capture_output=True, text=True).stdout.splitlines():
+        a, b, c = l.split(); rows[int(a)] = (int(b), int(c))
+    kids = {}
+    for k, (pp, r) in rows.items(): kids.setdefault(pp, []).append(k)
+    tot, stack = 0, [pid]
     while stack:
-        p = stack.pop()
-        try:
-            for l in open('/proc/%d/status' % p):
-                if l.startswith('VmRSS:'): tot += int(l.split()[1]) * 1024
-            stack += [int(x) for x in open('/proc/%d/task/%d/children' % (p, p)).read().split()]
-        except Exception: pass
+        p = stack.pop(); tot += rows.get(p, (0, 0))[1] * 1024; stack += kids.get(p, [])
     return tot
 WORKER = """const [name, force, done] = [arguments[0], arguments[1], arguments[arguments.length-1]];
 (async () => { try {
@@ -64,7 +64,7 @@ try:
         check(all(abs(a['mn'][k] - b['mn'][k]) < diag * 1e-4 and abs(a['mx'][k] - b['mx'][k]) < diag * 1e-4 for k in range(3)), 'bounding box equal: %s %s / %s %s' % (a['mn'], a['mx'], b['mn'], b['mx']))
         check(a['marker'] == b['marker'] == 'HMPSTLCOLOR1', 'file colours kept in both paths')
     # 2: the viewer
-    d.execute_script("globalThis.hmpCadExchangeQuality={splitStep:true}")
+    d.execute_script("window.hmpCadExchangeQuality={splitStep:true}")
     d.find_element(By.ID, 'midi').send_keys(small)
     ok = False
     for _ in range(120):
@@ -83,7 +83,7 @@ try:
         subprocess.check_call([sys.executable, GEN, f, '--mb', mb], stdout=subprocess.DEVNULL); print('generated %s MB in %.0fs' % (mb, time.time() - t0), flush=True); bigs.append(f)
     for f in bigs:
         d.get('http://127.0.0.1:%d/index_dev.html?x=%d' % (PORT, time.time())); time.sleep(3)
-        d.execute_script("globalThis.hmpCadExchangeQuality=" + ("{splitStep:true}" if os.path.getsize(f) < 90 * 1048576 else "undefined"))
+        d.execute_script("window.hmpCadExchangeQuality=" + ("{splitStep:true}" if os.path.getsize(f) < 90 * 1048576 else "undefined"))
         pid = svc.process.pid; idle = tree_rss(pid); peak = [idle]; stop = [False]
         def poll():
             while not stop[0]: peak[0] = max(peak[0], tree_rss(pid)); time.sleep(0.4)
@@ -91,6 +91,7 @@ try:
         d.find_element(By.ID, 'midi').send_keys(f); ok = False
         while time.time() - t0 < 3 * 3600:
             time.sleep(2)
+            if int(time.time() - t0) % 20 < 2: print('  %.0fs: %s | rss %.0fMB' % (time.time() - t0, d.execute_script("return [...document.querySelectorAll('p')].map(p=>p.textContent).filter(t=>/^(Showing|Reading|Working|Loading CAD|Restoring)/.test(t)).join(' / ').slice(0,120)"), tree_rss(pid) / 1e6), flush=True)
             if d.execute_script("const c=document.querySelector('canvas[data-cad-count]');return !!c&&Number(c.dataset.cadCount)>1000"): ok = True; break
         secs = time.time() - t0; stop[0] = True; th.join(); time.sleep(3)
         cnt = d.execute_script("return document.querySelector('canvas[data-cad-count]')?.dataset.cadCount")
