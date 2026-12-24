@@ -62,7 +62,7 @@ function unzip(buf) {
 // ---- limits / damaged input ----
 {
   check(doc.canEdit(30 * 1024 * 1024).ok === false && /too large/.test(doc.canEdit(30 * 1024 * 1024).reason), 'doc: size limit message');
-  check(ppt.canEdit(60 * 1024 * 1024).ok === false, 'ppt: size limit');
+  check(ppt.canEdit(600 * 1024 * 1024).ok === true, 'ppt: the file size is no limit (pictures are read one at a time)');
   let e1; try { await doc.load(new Blob([new Uint8Array(30 * 1024 * 1024)])); } catch (e) { e1 = e; }
   check(e1?.code === 'too-big' && e1.tooBigNote, 'doc: oversized file refused before parsing (code too-big)');
   const good = fs.readFileSync(path.join(dir, 't1.doc'));
@@ -90,6 +90,7 @@ function unzip(buf) {
   check(s0.bg === '#223344', 'ppt: slide background colour');
   const t0 = s0.shapes[0].paragraphs[0].runs;
   check(t0[0].text.startsWith('Deck Title') && t0[0].bold && t0[0].points === 28 && t0[0].color === '#ffffff' && t0[1].text === '한글', 'ppt: title runs (bold/size/colour/Korean)');
+  await m.media[0].ready();   // pictures are read from the file when needed: the type is known after ready()
   check(s0.shapes.some((s) => s.kind === 'picture') && m.media.length === 1 && m.media[0].mime === 'image/png', 'ppt: picture kept');
   check(s0.shapes.some((s) => s.geom === 'ellipse') && s0.shapes.some((s) => s.geom === 'roundRect'), 'ppt: autoshape geometry');
   check(Math.abs(s0.shapes[0].x - 454) < 3 && Math.abs(s0.shapes[0].y - 227) < 3, 'ppt: shape position (2cm,1cm in 1/576 in)');
