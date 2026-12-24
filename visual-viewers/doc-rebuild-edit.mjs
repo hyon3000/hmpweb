@@ -8,6 +8,7 @@
 import { norm, realAt, firstDiff } from './doc-edit-xml.mjs?v=e7348e1b';
 import { FMT, makeFmt, paintBlock, readSpans, commitTyping, shiftBase, basePtOf, setSelection, spansSig } from './doc-fmt-dom.mjs?v=e67635b8';
 import { capsFor } from './rebuild/common/charfmt.mjs?v=a7f94eec';
+import { isPicKey, picturesOf } from './doc-picture-keys.mjs';
 const MODS = { rtf: './rebuild/rtf/rtf-rebuild.mjs?v=2cd1684e', hwp: './rebuild/hwp/hwp-rebuild.mjs?v=04b94734', doc: './rebuild/doc/doc-rebuild.mjs?v=3797a634', ppt: './rebuild/ppt/ppt-rebuild.mjs?v=dac9c0b9', pdf: './rebuild/pdf/pdf-rebuild.mjs?v=8d0b6927' };
 const friendly = (e, fallback) => (e && (e.code || e.friendly) && e.message ? e.message : fallback || 'This file could not be prepared for text editing. You can still read it.');
 const cssDone = new WeakSet();
@@ -282,6 +283,16 @@ export async function rebuildEditor(ctx) {
     return true;
   }
   const locate = h => locateAsync(h);
+  // Picture placing: the paragraph (id as named here) nearest to a point, without opening a box. rect = the drawn text (client px).
+  async function paraAt(h = {}) {
+    let g = null;
+    if ((kind === 'rtf' || kind === 'doc' || kind === 'ppt') && !(h.node?.nodeType === 3 && container.contains(h.node))) h = nearNode(h);
+    try { g = kind === 'rtf' ? fromRtf(h) : kind === 'doc' || kind === 'ppt' ? fromPlain(h) : kind === 'hwp' ? (h.x == null ? null : await fromHwp(h)) : null; } catch (e) { console.debug('paraAt failed', e); }
+    const m = g && (g.forced ? { i: byKey.get(g.forced.key) } : pick(g.text, g.ratio));
+    const it = m && items[m.i];
+    if (it) { const r = g.u?.rect; return { key: it.key, rect: r ? { top: r.top, bottom: r.top + r.height, height: r.height } : null }; }
+    const f = items[Math.min(items.length - 1, Math.max(0, Math.round((h.ratio ?? 0) * (items.length - 1))))]; return f ? { key: f.key, rect: null } : null;
+  }
   const fmt = makeFmt({
     store, onChange: () => ctx.onChange?.(), kind, caps: capsFor(kind), fonts: () => mod.fonts?.(model),
     find() {
@@ -295,7 +306,7 @@ export async function rebuildEditor(ctx) {
     },
   });
   const ov = {
-    fmt, locate,
+    fmt, locate, paraAt,
     refresh(u) {
       reapply();
       const k = u && typeof u.key === 'string' ? u.key : null, b = k && boxes.get(k);
@@ -314,6 +325,7 @@ export async function rebuildEditor(ctx) {
   function syncModel() {
     const byId = new Map(), get = id => byId.get(id) || byId.set(id, { id }).get(id);
     for (const [key, v] of store.edits) {
+      if (isPicKey(key)) continue; // pictures are written by their own writer (see exportTo)
       if (key.startsWith(FMT)) { get(key.slice(FMT.length + 2)).fmt = Array.isArray(v) ? v : []; continue; }
       const t = typeof v === 'string' ? v : v?.gone ? '' : (v?.parts || []).join(' '), id = key.slice(2), o = get(id);
       if (kind === 'pdf' && v?.gone) o.remove = true; else o.text = t;
@@ -345,6 +357,11 @@ export async function rebuildEditor(ctx) {
     hint: 'Click in any text and type. The preview keeps your wording until you save. Save As writes a new ' + mod.outputExt.toUpperCase() + ' file; the original is not changed.',
     async exportTo(format, onChunk, signal, onProgress) {
       syncModel(); onProgress?.(5);
+      const pictures = picturesOf(store), textEdits = [...store.edits.keys()].some(k => !isPicKey(k));
+      if (kind === 'pdf' && pictures.length) { // the PDF writer adds the pictures to the original file; the rebuilt model is only given when the words were changed too
+        const r = await (await import('./doc-picture.mjs')).pdfWithPictures(file, pictures, textEdits ? { model, textEdits: true } : {});
+        signal?.throwIfAborted(); await onChunk(r.blob); if (r.note) ui.toast(r.note); onProgress?.(100); return;
+      }
       if (kind === 'pdf') {
         let opts = {};
         let miss = ''; try { miss = (await mod.checkFonts?.(model))?.missing || ''; } catch { miss = ''; }
@@ -357,8 +374,8 @@ export async function rebuildEditor(ctx) {
         signal?.throwIfAborted(); await onChunk(r.blob);
         if (r.notice) ui.toast(r.notice); else if (r.warnings?.length) ui.toast(r.warnings[0]);
       } else if (mod.saveChunks) {
-        for await (const c of mod.saveChunks(model, { signal, format: format === 'hwp' ? 'hwp' : undefined })) { signal?.throwIfAborted(); await onChunk(c); }
-      } else await onChunk(await mod.save(model));
+        for await (const c of mod.saveChunks(model, { signal, format: format === 'hwp' ? 'hwp' : undefined, ...(pictures.length ? { pictures } : {}) })) { signal?.throwIfAborted(); await onChunk(c); }
+      } else await onChunk(await mod.save(model, pictures.length ? { pictures } : undefined));
       onProgress?.(100);
     },
     canTxt: false,

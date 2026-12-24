@@ -83,6 +83,7 @@ export async function mountOdg(file, container, opts = {}) {
   }
   function place(s) {
     const [w, h] = dimOf(s.n);
+    s.pg.dataset.hmpPxW = String(w); s.pg.dataset.hmpPxH = String(h); // page size in CSS px at 96 dpi (picture placing reads it, doc-picture-dom.mjs)
     const x = Math.max(0, (colW() - w * z) / 2);
     Object.assign(s.pg.style, { left: x + 'px', top: top(s.n) + 'px', width: w * z + 'px', height: h * z + 'px' });
     if (s.win) Object.assign(s.canvas.style, { left: s.win.x * z + 'px', top: s.win.y * z + 'px', width: s.win.w * z + 'px', height: s.win.h * z + 'px' });

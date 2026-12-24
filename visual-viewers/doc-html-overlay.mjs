@@ -70,6 +70,13 @@ export function attachHtmlOverlay({ container, model, ui }) {
   const root = container.querySelector('[data-hmp-html-doc]'); if (root) mo.observe(root, { childList: true, subtree: true });
   return {
     fmt,
+    // Picture placing: the nearest paragraph (store key) and its drawn rectangle; no box is opened. Far from any text: estimated from h.ratio.
+    async paraAt(h = {}) {
+      const el = paraAt(h), it = el && byI.get(+el.dataset.i);
+      if (it) { const r = el.getBoundingClientRect(); return { key: it.key, part: model.partOf?.(it) || undefined, rect: { top: r.top, bottom: r.bottom, height: r.height } }; }
+      const all = items.filter(x => x.pi === 0); if (!all.length) return null;
+      const f = all[Math.min(all.length - 1, Math.max(0, Math.round((h.ratio ?? 0) * (all.length - 1))))]; return { key: f.key, part: model.partOf?.(f) || undefined, rect: null };
+    },
     async locate(h = {}) {
       const el = paraAt(h); if (!el) return false;
       const it = byI.get(+el.dataset.i);

@@ -9,9 +9,11 @@ import { readDirectory, readEntry, writePatched } from './doc-edit-zip.mjs?v=5c9
 import { sniffEncoding, encodeSource } from './code/encoding.mjs?v=43770277';
 import { exportText, scanUnrepresentable } from './notepad/text-export.mjs?v=0d023ccf';
 import { clampLine, lineOffset } from './notepad/notepad-core.mjs?v=2f1fdf59';
+import { isPicKey, picturesOf, pictureCount, textKindOf as textKindOfExt } from './doc-picture-keys.mjs';
 
 export const LIMITS = { part: 24 * 1024 * 1024, total: 64 * 1024 * 1024, lines: 400, singleSection: 2 * 1024 * 1024, sectionBytes: 8 * 1024 * 1024, editedSections: 500, editedChars: 64 * 1024 * 1024 };
 export const ZIP_KINDS = { docx: 'docx', docm: 'docx', dotx: 'docx', dotm: 'docx', pptx: 'pptx', pptm: 'pptx', ppsx: 'pptx', ppsm: 'pptx', potx: 'pptx', potm: 'pptx', odt: 'odf', ott: 'odf', odp: 'odf', otp: 'odf', hwpx: 'hwpx' };
+const ZIP_KIND_SET = { docx: 1, pptx: 1, odf: 1, hwpx: 1 };
 const FRIENDLY = 'This file could not be prepared for text editing. You can still read it.';
 
 let cssDone = false;
@@ -151,7 +153,7 @@ async function zipEditor(ctx) {
   };
   return {
     refresh: ui.refresh, locate: ui.locate, fmt,
-    overlayModel: { items: ui.items, store, scopeOf: (it, page) => (kind === 'pptx' ? (+/slide(\d+)\.xml$/.exec(pkg.parts[it.pi].name)?.[1] === page) : null) },
+    overlayModel: { items: ui.items, store, partOf: it => pkg.parts[it.pi]?.name, scopeOf: (it, page) => (kind === 'pptx' ? (+/slide(\d+)\.xml$/.exec(pkg.parts[it.pi].name)?.[1] === page) : null) },
     hint: 'Click in any text and type. Layout and pictures stay as they are; the preview shows the original until you save.',
     async exportTo(format, onChunk, signal, onProgress) {
       if (format === 'txt') { await onChunk(new Blob([textOf()], { type: 'text/plain' })); return; }
@@ -164,6 +166,8 @@ async function zipEditor(ctx) {
         else if (m.size) { const out = applyEdits(part.xml, part.cfg, m, part.paras); if (out !== part.xml) rep.set(part.name, enc.encode(out)); }
       });
       if (ex.header && ex.header !== extra.header) rep.set('Contents/header.xml', enc.encode(ex.header));
+      const pics = picturesOf(store);  // pictures go into the same parts, after this save's text edits (doc-picture-xml.mjs)
+      if (pics.length) await (await import('./doc-picture.mjs')).zipAddPictures(kind, rep, name => readEntry(pkg.dir, name, LIMITS.part), pics);
       await writePatched(pkg.dir, rep, onChunk, signal);
       onProgress?.(100);
     },
@@ -369,7 +373,7 @@ async function textEditor(ctx) {
     needsTranscode,
     checkEncoding: (encoding, onProgress) => { commit(); store.flush(); return scanUnrepresentable(exportArgs(), { encoding }, onProgress); },
     // Unsaved changes survive a reload: the edited sections as plain data (the caller bounds the size).
-    dump: () => { commit(); store.flush(); return [...store.edits].map(([k, v]) => [k, v.text, v.endsNl, v.eol]); },
+    dump: () => { commit(); store.flush(); return [...store.edits].filter(([k]) => typeof k === 'number').map(([k, v]) => [k, v.text, v.endsNl, v.eol]); },
     async restore(list) { const ch = list.filter(x => Number.isInteger(x[0]) && x[0] >= 0 && x[0] < n && typeof x[1] === 'string').map(x => ({ key: x[0], before: store.edits.get(x[0]), after: { text: x[1], endsNl: !!x[2], eol: x[3] || fileEol } })); if (ch.length) { store.group(ch); tracking = null; await show(cur); } return ch.length; },
   };
   return {
@@ -403,7 +407,7 @@ async function textEditor(ctx) {
         await exportText({ ...exportArgs(), signal }, { ...saveOpts, eol: saveOpts.eolSet ? saveOpts.eol : null }, onChunk, p => onProgress?.(33 + Math.round(p * .67))); return;
       }
       let run = 0;
-      const ks = [...store.edits.keys()].sort((a, b) => a - b);
+      const ks = [...store.edits.keys()].filter(k => typeof k === 'number').sort((a, b) => a - b);
       for (let i = 0; i < ks.length; i++) {
         signal?.throwIfAborted();
         const k = ks[i];
@@ -419,14 +423,73 @@ async function textEditor(ctx) {
   };
 }
 
+// ---- pictures ---------------------------------------------------------------------------------------------------------
+// Formats with no text editing today (drawings, flat ODF, ...) or whose text editor cannot open the file: a picture-only editor. It has
+// no text boxes; the pictures (store keys 'pic:<n>', see doc-picture.mjs) are written by the writer of the file type at Save As.
+// ctx.kind: 'odg' | 'docx' | 'pptx' | 'odf' | 'hwpx' (zip packages) | 'flatodf' | 'pdf' | 'dvi'
+async function pictureOnlyEditor(ctx) {
+  const { file, kind, store } = ctx, friendly = m => Object.assign(new Error(m), { friendly: true, hmpFriendly: true });
+  const pdf = kind === 'pdf';
+  return {
+    hint: 'Drag a picture file onto the page to add it. Save As writes a new file; the original is not changed.',
+    outputExt: pdf ? 'pdf' : undefined, canTxt: false, pictureOnly: true,
+    async exportTo(format, onChunk, signal, onProgress) {
+      const pics = picturesOf(store); if (!pics.length) throw friendly('Add a picture first, then save.');
+      const P = await import('./doc-picture.mjs'); onProgress?.(10);
+      if (pdf) { const r = await P.pdfWithPictures(file, pics, {}); await onChunk(r.blob); if (r.note) ctx.toast?.(r.note); }
+      else if (kind === 'flatodf') {
+        if (file.size > LIMITS.part) throw friendly('This document is too large to add pictures to here.');
+        const out = await P.flatOdfAddPictures(await file.text(), pics); await onChunk(new Blob([out], { type: 'application/xml' }));
+      } else if (kind === 'tex') { // the LaTeX source goes through the text writer
+        if (file.size > P.LIMITS.textBytes) throw friendly('This file is too large to add pictures to here. Pictures can be added to text files under 8 MB.');
+        const text = await file.text(), r = await P.textWithPictures('tex', text, P.remapLines(text, pics), { name: file.name, encoding: 'utf-8' });
+        await onChunk(r.blob); if (r.note) ctx.toast?.(r.note);
+      } else if (kind === 'dvi') throw friendly(P.MSG_NO_WRITER);
+      else {
+        let dir; try { dir = await readDirectory(file); } catch { throw friendly('This file could not be prepared for saving. You can still read it.'); }
+        const rep = new Map(); await P.zipAddPictures(kind, rep, name => readEntry(dir, name, LIMITS.part).catch(() => null), pics);
+        await writePatched(dir, rep, onChunk, signal);
+      }
+      onProgress?.(100);
+    },
+  };
+}
+// Text family (txt, html, md, tex): the whole edited text goes to saveTextWithPictures (rebuild/text/text-pictures.mjs). `inner` writes
+// the file with its text edits as it always did; `limit` keeps this to documents of a sane size.
+async function exportTextWithPictures({ inner, store, file, kind, encoding, signal, onChunk, onProgress, toast }) {
+  const P = await import('./doc-picture.mjs'), pics = picturesOf(store);
+  if (file.size > P.LIMITS.textBytes) throw Object.assign(new Error('This file is too large to add pictures to here. Pictures can be added to text files under 8 MB.'), { friendly: true, hmpFriendly: true });
+  const parts = []; await inner('same', c => { parts.push(c); }, signal, p => onProgress?.(Math.round(p * 0.6)));
+  const decoded = /^utf-?16/i.test(encoding) ? new TextDecoder(encoding).decode(await new Blob(parts).arrayBuffer()) : await new Blob(parts).text();
+  signal?.throwIfAborted();
+  const r = await P.textWithPictures(kind, decoded, P.remapLines(decoded, pics), { name: file.name, encoding });
+  await onChunk(r.blob); if (r.note) toast?.(r.note); onProgress?.(100);
+}
+
+// Markdown's own editor (md-edit.mjs) returns its api directly: give it the same picture hooks as the other editors.
+function withPictures(api, store, ctx, { textKind, encoding }) {
+  for (const name of ['undo', 'redo', 'revert']) { const f = api[name]; api[name] = (...a) => { const r = f.apply(api, a); api.pics?.refresh(); return r; }; }
+  const exp = api.exportTo, fmts = api.formats;
+  Object.assign(api, { store, pictureCount: () => pictureCount(store), pics: null, textKind, pictureOnly: false, paraAt: async () => null });
+  api.formats = () => (pictureCount(store) && api.pictureExt ? [{ value: api.pictureExt, label: 'Save as ' + api.pictureExt.toUpperCase() + ' (with pictures)' }] : null) ?? fmts();
+  api.exportTo = async ({ format, onChunk, signal, onProgress }) => {
+    if (format !== 'txt' && pictureCount(store)) return exportTextWithPictures({ inner: (f, c, sg, pr) => exp.call(api, { format: f, onChunk: c, signal: sg, onProgress: pr }), store, file: ctx.file, kind: textKind, encoding, signal, onChunk, onProgress, toast: ctx.toast });
+    return exp.call(api, { format, onChunk, signal, onProgress });
+  };
+  Object.defineProperty(api, 'rebuildNote', { get() { const n = pictureCount(store); return n ? n + (n === 1 ? ' picture will be added where you placed it.' : ' pictures will be added where you placed them.') : ''; } });
+  return api;
+}
+
 // ---- entry ---------------------------------------------------------------------------------------------------------
 // ctx: { file, mode: 'text' | 'docx' | 'pptx' | 'odf' | 'hwpx', ext, container, bar, status(text), onChange() }
 export async function startEditing(ctx) {
   { const { recall } = await import('./password/unlocked.mjs'); const plain = recall(ctx.file); if (plain) ctx = { ...ctx, file: plain }; } // a password-protected file the user already unlocked: edit its plain copy
   // Markdown shown as a rendered page: edit right in the page (md-edit.mjs); other cases use the text editor below.
   if (ctx.mode === 'md') {
-    try { return await (await import('./md-edit.mjs?v=0c428046')).startMdEditing(ctx, makeStore); }
-    catch (e) { if (!e?.fallback) throw e; ctx = { ...ctx, mode: 'text' }; }
+    try {
+      let st = null; const a = await (await import('./md-edit.mjs?v=0c428046')).startMdEditing(ctx, cb => (st = makeStore(cb)));
+      return withPictures(a, st, ctx, { textKind: 'md', encoding: 'utf-8', refresh: () => {} });
+    } catch (e) { if (!e?.fallback) throw e; ctx = { ...ctx, mode: 'text' }; }
   }
   css();
   if (getComputedStyle(ctx.container).position === 'static') ctx.container.style.position = 'relative';
@@ -437,8 +500,13 @@ export async function startEditing(ctx) {
   let impl;
   try {
     const base = { ...ctx, store, signal: abort.signal, fmtRefresh: () => bar?.refresh(), setStatus: t => ctx.status?.(t), mountParagraphs, attach: ctx.mode === 'text' && !htmlFrame, undo: () => api.undo(), redo: () => api.redo() };
-    impl = ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=ae64dde3')).rebuildEditor({ ...base, kind: ctx.kind }) : await zipEditor({ ...base, kind: ctx.mode });
-  } catch (e) { abort.abort(); throw e; }
+    impl = ctx.mode === 'pics' ? await pictureOnlyEditor({ ...base, kind: ctx.kind }) : ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=ae64dde3')).rebuildEditor({ ...base, kind: ctx.kind }) : await zipEditor({ ...base, kind: ctx.mode });
+  } catch (e) {
+    // A picture was dropped but the text of this file cannot be edited (too large, no text parts, not editable): pictures still work.
+    const picKind = ctx.mode === 'rebuild' ? (ctx.kind === 'pdf' ? 'pdf' : null) : ctx.mode in ZIP_KIND_SET ? ctx.mode : null;
+    if (ctx.picturesFallback && picKind) { try { impl = await pictureOnlyEditor({ ...base, kind: picKind }); impl.fallbackNote = e?.friendly ? e.message : ''; } catch { impl = null; } }
+    if (!impl) { abort.abort(); throw e; }
+  }
   // Editing is always in place: pages drawn as canvas + text layer get boxes over the drawn paragraphs (doc-overlay.mjs),
   // rebuilt formats fit boxes over the drawn text, web pages are edited inside their own frame, plain text / code use a
   // typing surface laid exactly over the viewer's text. There is no separate list or section editor.
@@ -466,6 +534,7 @@ export async function startEditing(ctx) {
     if (impl.hint) impl.hint += ' Select text to change its bold, size or colour.';
   }
   const textSurface = ctx.mode === 'text' && !htmlFrame;
+  const textKind = ctx.mode === 'text' ? textKindOfExt(ctx.ext) : null; // txt / html / tex files carry pictures through the text writer
   const upperExt = (ctx.ext || '').toUpperCase();
   const api = {
     mode: ctx.mode, ext: ctx.ext, nav: impl.nav || null,
@@ -477,6 +546,7 @@ export async function startEditing(ctx) {
     // Start editing where the user clicked. A click that hits no paragraph exactly goes to the nearest one; if there is no text
     // there at all, a small hint says so (never a dead end, never a separate editor).
     async locate(h) {
+      if (impl.pictureOnly) { ctx.toast?.(impl.fallbackNote || 'Text cannot be changed in this file, but you can add pictures.'); return; }
       if (htmlFrame) return;
       if (ov) { if (await ov.locate(h)) return; ctx.toast?.('Click on text to edit it'); return; }
       if (textSurface) return impl.locate?.(h);
@@ -485,11 +555,18 @@ export async function startEditing(ctx) {
     flush() { if (impl.commit) impl.commit(); store.flush(); },
     dirty: () => (store.dirty() && store.size > 0) || !!impl.nav?.optsDirty,
     count: () => store.size, canUndo: () => store.canUndo(), canRedo: () => store.canRedo(),
-    undo() { const u = store.undo(); if (u) { if (textSurface || htmlFrame) impl.refresh(u); ov?.refresh(u); } }, redo() { const u = store.redo(); if (u) { if (textSurface || htmlFrame) impl.refresh(u); ov?.refresh(u); } },
-    revert() { store.revertAll(); if (textSurface || htmlFrame) impl.refresh(); ov?.refresh(); },
-    rebuildNote: impl.note || '',
-    formats: () => impl.formats?.() ?? (impl.outputExt ? [{ value: impl.outputExt, label: 'Save as ' + impl.outputExt.toUpperCase() + ' (new file)' }] : [{ value: '__same__', label: 'Save as ' + upperExt }]).concat(impl.canTxt ? [{ value: 'txt', label: 'Save as TXT (text only)' }] : []),
-    async exportTo({ format, onChunk, signal, onProgress }) { api.flush(); await impl.exportTo(format === 'txt' || format === 'hwp' ? format : 'same', onChunk, signal, onProgress); },
+    undo() { const u = store.undo(); if (u) { if (textSurface || htmlFrame) impl.refresh(u); ov?.refresh(u); api.pics?.refresh(); } }, redo() { const u = store.redo(); if (u) { if (textSurface || htmlFrame) impl.refresh(u); ov?.refresh(u); api.pics?.refresh(); } },
+    revert() { store.revertAll(); if (textSurface || htmlFrame) impl.refresh(); ov?.refresh(); api.pics?.refresh(); },
+    // Pictures (doc-picture.mjs): the store holds them as 'pic:<n>'; the views ask the editors for the paragraph nearest to a point.
+    store, pictureCount: () => pictureCount(store), pics: null, textKind: textKind || null, pictureOnly: !!impl.pictureOnly,
+    paraAt: h => (ov?.paraAt ? ov.paraAt(h) : Promise.resolve(null)),
+    get rebuildNote() { const n = pictureCount(store), base = impl.note || ''; return n ? (base ? base + ' ' : '') + n + (n === 1 ? ' picture will be added where you placed it.' : ' pictures will be added where you placed them.') : base; },
+    formats: () => (textKind && pictureCount(store) && api.pictureExt ? [{ value: api.pictureExt, label: 'Save as ' + api.pictureExt.toUpperCase() + ' (with pictures)' }] : null) ?? impl.formats?.() ?? (impl.outputExt ? [{ value: impl.outputExt, label: 'Save as ' + impl.outputExt.toUpperCase() + ' (new file)' }] : [{ value: '__same__', label: 'Save as ' + upperExt }]).concat(impl.canTxt ? [{ value: 'txt', label: 'Save as TXT (text only)' }] : []),
+    async exportTo({ format, onChunk, signal, onProgress }) {
+      api.flush(); const fmtArg = format === 'txt' || format === 'hwp' ? format : 'same';
+      if (textKind && fmtArg === 'same' && pictureCount(store)) return exportTextWithPictures({ inner: (f, c, sg, pr) => impl.exportTo(f, c, sg, pr), store, file: ctx.file, kind: textKind, encoding: impl.nav?.sourceEncoding?.encoding || 'utf-8', signal, onChunk, onProgress, toast: ctx.toast });
+      await impl.exportTo(fmtArg, onChunk, signal, onProgress);
+    },
     markSaved: () => { store.markSaved(); if (impl.nav) impl.nav.optsDirty = false; },
     destroy() { bar?.destroy(); ov?.destroy(); impl.destroy?.(); abort.abort(); },
   };

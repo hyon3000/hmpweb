@@ -422,7 +422,7 @@ export async function startMdEditing(ctx, makeStore) {
     async exportTo({ onChunk, signal, onProgress }) {
       api2.flush();
       const starts = api.starts.a, lens = api.lens.a; let run = 0;
-      const ks = [...edits.keys()].sort((a, b) => a - b);
+      const ks = [...edits.keys()].filter(k => typeof k === 'number').sort((a, b) => a - b); // (pictures are keys 'pic:<n>', handled by the caller)
       for (let n = 0; n < ks.length; n++) {
         signal?.throwIfAborted(); const k = ks[n], a = starts[k], b = a + lens[k];
         if (a > run) await onChunk(file.slice(run, a));
