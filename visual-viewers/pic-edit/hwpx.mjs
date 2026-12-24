@@ -138,6 +138,31 @@ const sectionNames = names => [...names].filter(n => SECTION.test(n)).map(n => [
 // original(name) (optional): the part's bytes before this save's text edits. at.para numbers the paragraphs as the editor showed them, so with it a paragraph typed in
 // before the drop target does not shift the drop. The core's own paragraph matcher (doc-picture-xml.mjs `alignParagraphs`) is used when it exports one;
 // otherwise paragraphs are matched by their text, in order.
+// Reads an XML stream (a section part, as inflated chunk by chunk) and hands every top-level <hp:p> paragraph, as text, to visit(text, number from 1).
+// Memory stays at one paragraph plus one chunk, whatever the size of the part. visit may return false to stop early.
+export async function eachTopParagraph(stream, visit) {
+  const reader = stream.getReader(), re = /<(\/?)hp:p\b[^>]*?(\/?)>/g;
+  let dec = null, buf = '', depth = 0, start = 0, scanned = 0, n = 0, done = false;
+  try {
+    while (!done) {
+      const r = await reader.read(); done = r.done;
+      if (!dec) { const b = r.value || new Uint8Array(); dec = new TextDecoder(b.length > 1 && ((b[0] === 0xff && b[1] === 0xfe) || (b[0] === 0x3c && b[1] === 0)) ? 'utf-16le' : 'utf-8'); }
+      buf += dec.decode(r.value || new Uint8Array(), { stream: !done });
+      for (;;) {
+        re.lastIndex = scanned; const m = re.exec(buf);
+        if (!m) { scanned = Math.max(scanned, buf.lastIndexOf('<')); break; }
+        scanned = m.index + m[0].length;
+        if (m[2] === '/') continue;
+        if (m[1] !== '/') { if (depth++ === 0) start = m.index; continue; }
+        if (--depth === 0) {
+          const span = buf.slice(start, scanned); buf = buf.slice(scanned); scanned = 0; start = 0; n++;
+          if ((await visit(span, n)) === false) return;
+        }
+      }
+      if (depth === 0 && buf.length > 65536) { buf = buf.slice(buf.lastIndexOf('<')); scanned = 0; }   // text between paragraphs is never needed
+    }
+  } finally { try { await reader.cancel(); } catch { /* already closed */ } }
+}
 async function alignParas(O, E) {
   if (O.length === E.length && O.every((o, k) => o.i === E[k].i)) return new Map(O.map((o, k) => [o.i, E[k]]));
   try { const core = await import('../doc-picture-xml.mjs?v=0'); if (typeof core.alignParagraphs === 'function') return core.alignParagraphs(O, E); } catch { /* core not there: match by text */ }

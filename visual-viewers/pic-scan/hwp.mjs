@@ -7,9 +7,9 @@
 // (and by file size when sizes tie); pictures that cannot be told apart are shown but not editable.
 //
 // Ids: "<section part>#<ordinal>" (see pic-edit/hwpx.mjs); for a binary HWP "Contents/section<N>.xml#<ordinal>" counted the way the HWPX writer writes them (rebuild/hwp/hwp-pic-edit.mjs).
-import { readDirectory, readEntry } from '../doc-edit-zip.mjs?v=0';
+import { openZip } from '../office-region/xlsx-region.mjs?v=0';
 import { openHwpxPackage } from '../office-region/hwpx-package.mjs?v=0';
-import { listPics, readPic } from '../pic-edit/hwpx.mjs?v=0';
+import { listPics, readPic, eachTopParagraph } from '../pic-edit/hwpx.mjs?v=0';
 import { prepareImage } from '../doc-picture-image.mjs?v=0';
 
 const PT = 0.75;   // CSS px -> pt
@@ -31,20 +31,21 @@ export const supports = (ext, container) => /^hwpx?$/i.test(ext || '') && !!cont
 // ---- the package (HWPX) ----------------------------------------------------------------------------------------------------------------------
 const packages = new WeakMap();
 function pkgOf(file) {
+  // the package is read through the same chunked, size-free zip reader as the page views: an entry is inflated as a stream, never as one buffer
   if (!packages.has(file)) packages.set(file, (async () => {
-    const dir = await readDirectory(file);
-    const zip = {
-      async find(paths) { const m = new Map(); for (const p of paths) { const e = dir.byName.get(p); if (e) m.set(p, e); } return m; },
-      async stream(e) { return new Blob([await readEntry(dir, e.name)]).stream(); },
-    };
-    return { dir, pkg: await openHwpxPackage(zip) };
+    const zip = await openZip(file);
+    return { zip, pkg: await openHwpxPackage(zip) };
   })().catch((e) => { packages.delete(file); throw e; }));
   return packages.get(file);
 }
-async function hwpxBin(file, bin) {
-  const { dir, pkg } = await pkgOf(file), item = pkg.manifest.get(bin); if (!item) throw new Error('missing');
-  const path = await pkg.resolve(item);
-  return { bytes: await readEntry(dir, path, 96 * 1024 * 1024), name: path.split('/').pop() };
+async function hwpxEntry(file, bin) {
+  const { zip, pkg } = await pkgOf(file), item = pkg.manifest.get(bin); if (!item) throw new Error('missing');
+  const path = await pkg.resolve(item), e = (await zip.find([path])).get(path);
+  return { zip, e, name: path.split('/').pop() };
+}
+async function hwpxBin(file, bin) {   // the picture file, whole (only when one picture is copied)
+  const { zip, e, name } = await hwpxEntry(file, bin);
+  return { bytes: new Uint8Array(await new Response(await zip.stream(e)).arrayBuffer()), name };
 }
 const OK_COPY = /\.(png|jpe?g|gif|bmp|webp|tiff?)$/i;
 async function toImage(bytes, name) {   // PNG / JPEG as stored; other types become PNG (doc-picture-image.mjs)
@@ -182,31 +183,30 @@ async function fromSvg(file, ext, page, img, ctx) {
   return out;
 }
 // HWPX window: the pictures of the top-level paragraphs first..last of the window's section
-async function hwpxCandidates(file, win) {
+export async function hwpxCandidates(file, win) {
   if (!win) return [];
-  const { dir, pkg } = await pkgOf(file), sec = pkg.sections[win.section - 1]; if (!sec) return [];
-  const part = await pkg.resolve(sec), en = dir.byName.get(part);
-  if (!en || en.usize > 24 * 1024 * 1024) throw new Error('big');
-  const xml = new TextDecoder().decode(await readEntry(dir, part, 25 * 1024 * 1024));
+  const { zip, pkg } = await pkgOf(file), sec = pkg.sections[win.section - 1]; if (!sec) return [];
+  const part = await pkg.resolve(sec), en = (await zip.find([part])).get(part); if (!en) return [];
   const first = win.first, last = win.last ?? first + (win.count || 32) - 1;
-  // top-level paragraphs: depth 0 -> 1 of <hp:p>
-  const re = /<(\/?)hp:p\b[^>]*?(\/?)>/g, spans = []; let depth = 0, m, start = 0;
-  while ((m = re.exec(xml))) { if (m[2] === '/') continue; if (m[1] === '/') { if (--depth === 0) spans.push([start, m.index + m[0].length]); } else if (depth++ === 0) start = m.index; }
-  const lo = spans[first - 1]?.[0] ?? 0, hi = spans[last - 1]?.[1] ?? xml.length;
-  const out = [];
-  const sizes = new Map();
-  // page body origin (pt), for page relative pictures: left / top + header margin (as the saved-position view takes it)
-  const pm = /<hp:pagePr\b[^>]*>\s*<hp:margin\b[^>]*>/.exec(xml)?.[0] || '', mg = (k) => { const m2 = new RegExp(`\\s${k}="(\\d+)"`).exec(pm); return m2 ? +m2[1] / 100 : 0; };
-  const margin = { l: mg('left'), t: mg('top') + mg('header'), r: mg('right'), b: mg('bottom') + mg('footer') };
-  for (const [ord, p] of listPics(xml).entries()) {
-    if (p.a < lo || p.a >= hi) continue;
-    const r = readPic(xml.slice(p.a, p.b));
-    let size = sizes.get(r.bin);
-    if (size === undefined) { try { size = (await hwpxBin(file, r.bin)).bytes.length; } catch { size = 0; } sizes.set(r.bin, size); }
-    const ext = await binExt(file, r.bin);
-    out.push({ id: `${part}#${ord}`, part, w: r.w, h: r.h, size, pos: { hrel: r.horzRelTo, vrel: r.vertRelTo, h: r.horzOffset / 100, v: r.vertOffset / 100, halign: r.horzAlign, valign: r.vertAlign, margin }, crop: r.crop, z: r.z, inline: r.treatAsChar, inGroup: p.inGroup, inHF: p.inHF, rotation: r.angle, bin: r.bin, copy: !ext || OK_COPY.test('x.' + ext),
-      image: async () => { const { bytes, name } = await hwpxBin(file, r.bin); return toImage(bytes, name); } });
-  }
+  const out = [], sizes = new Map(); let ord = 0, margin = { l: 0, t: 0, r: 0, b: 0 }, gotMargin = false;
+  // the part is streamed paragraph by paragraph; pictures are numbered over the whole part, kept only inside the window
+  await eachTopParagraph(await zip.stream(en), async (xml, k) => {
+    if (!gotMargin) {   // page body origin (pt), for page relative pictures: left / top + header margin (as the saved-position view takes it)
+      const pm = /<hp:pagePr\b[^>]*>\s*<hp:margin\b[^>]*>/.exec(xml)?.[0];
+      if (pm) { const mg = (kk) => { const m2 = new RegExp(`\\s${kk}="(\\d+)"`).exec(pm); return m2 ? +m2[1] / 100 : 0; }; margin = { l: mg('left'), t: mg('top') + mg('header'), r: mg('right'), b: mg('bottom') + mg('footer') }; gotMargin = true; }
+    }
+    for (const p of listPics(xml)) {
+      const my = ord++;
+      if (k < first || k > last) continue;
+      const r = readPic(xml.slice(p.a, p.b));
+      let size = sizes.get(r.bin);
+      if (size === undefined) { try { size = (await hwpxEntry(file, r.bin)).e.usize; } catch { size = 0; } sizes.set(r.bin, size); }
+      const ext = await binExt(file, r.bin);
+      out.push({ id: `${part}#${my}`, part, w: r.w, h: r.h, size, pos: { hrel: r.horzRelTo, vrel: r.vertRelTo, h: r.horzOffset / 100, v: r.vertOffset / 100, halign: r.horzAlign, valign: r.vertAlign, margin }, crop: r.crop, z: r.z, inline: r.treatAsChar, inGroup: p.inGroup, inHF: p.inHF, rotation: r.angle, bin: r.bin, copy: !ext || OK_COPY.test('x.' + ext),
+        image: async () => { const { bytes, name } = await hwpxBin(file, r.bin); return toImage(bytes, name); } });
+    }
+    return k < last;
+  });
   return out;
 }
 // Binary HWP: the pictures of the rebuild model, numbered the way the HWPX writer writes them
