@@ -70,7 +70,7 @@ export async function mountHwpReader(file,container,{mountPdf,signal,mountLargeH
    try{
     const img=new Image();img.alt='Original document page';img.src=url;await img.decode();
     if(dead)return;
-    s.w=size.width;s.h=size.height;layoutSlot(s);Object.assign(img.style,{display:'block',width:'100%',height:'auto'});
+    s.w=size.width;s.h=size.height;layoutSlot(s);Object.assign(img.style,{display:'block',width:'100%',height:'auto'});img.hmpSvg=svg;img.hmpPage=i+1;   // the page SVG text stays on the picture so picture editing can read the drawn pictures from it
     if(s.url)URL.revokeObjectURL(s.url);s.url=url;url=null;s.state=2;live.add(i);s.el.replaceChildren(img);
     if(i+1===page)setCurrent(page);
    }finally{if(url)URL.revokeObjectURL(url)}

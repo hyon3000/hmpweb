@@ -111,9 +111,10 @@ function para(p, level) {
     }
   }
   if (p.pic) {
-    out.push(...rec(0x47, level + 1, [...ctrlId('gso '), ...u32(0), ...u32(0), ...u32(0), ...u32(p.pic.w), ...u32(p.pic.h), ...new Array(24).fill(0)]));
+    out.push(...rec(0x47, level + 1, [...ctrlId('gso '), ...u32(p.pic.attr ?? 1), ...u32(p.pic.voff || 0), ...u32(p.pic.hoff || 0), ...u32(p.pic.w), ...u32(p.pic.h), ...u32(p.pic.z || 0), ...new Array(20).fill(0)]));   // attr bit 0 = as a character (default); see hwp-reader pictureOf
     out.push(...rec(0x4c, level + 2, new Array(20).fill(0)));
     const pd = new Array(90).fill(0); pd[71] = p.pic.bin & 255; pd[72] = p.pic.bin >> 8;
+    if (p.pic.crop) p.pic.crop.forEach((n, k) => { pd[44 + k * 4] = n & 255; pd[45 + k * 4] = (n >> 8) & 255; pd[46 + k * 4] = (n >> 16) & 255; pd[47 + k * 4] = (n >> 24) & 255; });   // crop rectangle l, t, r, b
     out.push(...rec(0x55, level + 3, pd));
   }
   if (p.obj) {

@@ -83,7 +83,10 @@ export function* sectionXml(m, si, ids) {
   }
   function picture(p, name) {
     const fl = p.float; // a picture the user placed on the page (p.float = {x, y} in HWPUNIT from the paper's top-left): in front of the text
-    return hwpPicXml({ id: ++objId, bin: name, w: p.w || 8000, h: p.h || 6000, floating: !!fl, x: fl?.x, y: fl?.y });
+    // a picture read from a binary HWP keeps its placement (place), crop (cropRect, in the picture's own units) and stacking value (z)
+    const cr = p.cropRect, W = p.w || 8000, H = p.h || 6000;
+    const crop = p.crop || (cr ? { l: cr.l / cr.r, t: cr.t / cr.b, r: 0, b: 0 } : null);
+    return hwpPicXml({ id: ++objId, bin: name, w: W, h: H, floating: !!fl, x: fl?.x, y: fl?.y, crop, zOrder: p.z != null ? p.z : null, place: p.place || null });
   }
   function* table(t) {
     const id = ++objId;
