@@ -424,12 +424,14 @@ export async function renderHybrid(env, mp, pe, rp, plan, compress) {
     // emitRun switches fonts only for fallbacks; the chosen page font must be selected first
     parts.push(latin1(`q ${env.hex2rgb(r.color).map(pdfNum).join(' ')} rg BT ${pick ? '/' + pick.name + ' ' + pdfNum(size) + ' Tf ' : ''}${pdfNum(r.x)} ${pdfNum(r.y)} Td ${body}ET Q\n`));
   }
+  let picXo = null; if (env.picturesFor) { const pp = await env.picturesFor(mp, Number(doc.resolve(pe.dict.UserUnit)) || 1); if (pp) { parts.push(latin1('q\n' + pp.content + 'Q\n')); picXo = pp.xo; } }   // pictures dropped onto the page (pdf-pictures.mjs)
   let n = 0; for (const p of parts) n += p.length; const all = new Uint8Array(n); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
   // resources: original graph, plus the fallback fonts
   let rs = '<<'; const res = rp.res;
   for (const k in res) {
-    if (k === 'Font') continue; rs += ` /${k} ${copier.ser(res[k])}`;
+    if (k === 'Font' || (picXo && k === 'XObject')) continue; rs += ` /${k} ${copier.ser(res[k])}`;
   }
+  if (picXo) { const xr = doc.resolve(res.XObject) || {}, mine = new Set(picXo.map(x => x[0])); let xs = '<<'; for (const k in xr) if (!mine.has(k)) xs += ` /${k} ${copier.ser(xr[k])}`; for (const [k, id] of picXo) xs += ` /${k} ${id} 0 R`; rs += ' /XObject ' + xs + ' >>'; }
   const fr = doc.resolve(res.Font) || {}; let fs = '<<'; for (const k in fr) fs += ` /${k} ${copier.ser(fr[k])}`; for (const [k, id] of extraFonts) fs += ` /${k} ${id} 0 R`;
   rs += ' /Font ' + fs + ' >> >>';
   const d = pe.dict, inh = pe.inh; let pg = `<< /Type /Page /Parent ${env.pagesId} 0 R /Resources ${rs}`;

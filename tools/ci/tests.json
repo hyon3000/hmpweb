@@ -249,6 +249,10 @@
    "kind": "node"
   },
   {
+   "file": "visual-viewers/rebuild/pdf/tests/test-pdf-pictures.mjs",
+   "kind": "node"
+  },
+  {
    "file": "visual-viewers/rebuild/tests/charfmt.test.mjs",
    "kind": "node"
   },
