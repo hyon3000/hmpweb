@@ -111,7 +111,10 @@ try:
         cnt = d.execute_script("return document.querySelector('canvas[data-cad-count]')?.dataset.cadCount")
         print('BIG %s: ok=%s open=%.0fs triangles=%s idleRSS=%.0fMB peakRSS=%.0fMB delta=%.0fMB' % (os.path.basename(f), ok, secs, cnt, idle / 1e6, peak[0] / 1e6, (peak[0] - idle) / 1e6), flush=True)
         check(ok, 'big file %s opens' % os.path.basename(f))
-        if OUT: d.save_screenshot(os.path.join(OUT, 'huge-step-%s.png' % os.path.basename(f)))
+        if OUT:
+            from selenium.webdriver import ActionChains
+            c = d.find_element(By.CSS_SELECTOR, 'canvas[data-cad-count]'); time.sleep(15); ActionChains(d).double_click(c).perform(); time.sleep(8)   # double click = fit the whole model
+            d.save_screenshot(os.path.join(OUT, 'huge-step-%s.png' % os.path.basename(f)))
         if not os.environ.get('KEEP') and f.startswith(BIGDIR) and os.path.basename(f).startswith('big-'): os.remove(f)
 finally:
     cleanup()
