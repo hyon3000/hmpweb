@@ -25,6 +25,20 @@ window.paintIoRun = async () => {
   for (const f of ['psd', 'ora']) { const d = await io.readLayered(await io.writeLayered(low, f), f); let diff = 0; for (let i = 0; i < 64; i++) if (i % 4 !== 3) diff = Math.max(diff, Math.abs(d.layers[0].data[i] - low.layers[0].data[i])); out['low_' + f] = diff; }
   // GIMP-made files
   for (const f of ['xcf', 'psd']) { const r = await fetch('/tests/fixtures/paint/fixture.' + f); const d = await io.readLayered(await r.blob(), f); out['gimp_' + f] = { layers: d.layers.length, folder: JSON.stringify(d.layers[3].group), notes: d.notes.length }; }
+  // the PSD viewer readers use the same shared parser: raster-region.js (page and worker) loads psd-parse.js by itself
+  await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = '/visual-viewers/raster-region.js'; sc.onload = res; sc.onerror = rej; document.head.append(sc); });
+  const psdBlob = await (await fetch('/tests/fixtures/paint/fixture.psd')).blob();
+  delete globalThis.HMPPsdParse; out.hadParserBefore = !!globalThis.HMPPsdParse;
+  const info = await HMPRasterRegion.openPSD(psdBlob, new AbortController().signal);
+  const px = await info.render({ x: 0, y: 0, w: info.width, h: info.height, cols: info.width, rows: info.height }, new AbortController().signal);
+  out.region = { w: info.width, h: info.height, format: info.format, nonBlack: px.some((v, i) => i % 4 < 3 && v > 0), parserLoaded: !!globalThis.HMPPsdParse };
+  await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = '/hmp-psd-viewer.js'; sc.onload = res; sc.onerror = rej; document.head.append(sc); });
+  delete globalThis.HMPPsdParse;
+  const v = await globalThis.hmpPsd.open(psdBlob), vp = await v.render({ x: 0, y: 0, w: 64, h: 48, cols: 64, rows: 48 });
+  out.viewer = { w: v.width, h: v.height, sameAsRegion: vp.length === px.length && vp.every((x, i) => x === px[i] || i % 4 === 3), parser: !!globalThis.HMPPsdParse };
+  const wk = new Worker('/visual-viewers/raster-worker.js');
+  out.worker = await new Promise((res) => { wk.onmessage = (e) => res(e.data.meta ? { w: e.data.meta.width, h: e.data.meta.height } : e.data); wk.onerror = (e) => res({ error: String(e.message) }); wk.postMessage({ id: 1, type: 'open', kind: 'psd', file: psdBlob }); });
+  wk.terminate();
   // friendly failure
   try { await io.readLayered(new Blob([new Uint8Array(40)]), 'psd'); out.bad = 'no error'; } catch (e) { out.bad = e.message; }
   try { await io.writeLayered({ width: 40000, height: 5, layers: [] }, 'psd'); out.big = 'no error'; } catch (e) { out.big = e.message; }

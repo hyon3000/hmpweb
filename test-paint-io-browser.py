@@ -37,6 +37,9 @@ try:
         check(r['low_ora'] == 0, 'ORA keeps colours of nearly transparent pixels exactly (largest error %s)' % r['low_ora'])
         check(r['gimp_xcf']['layers'] == 16 and r['gimp_psd']['layers'] == 16 and r['gimp_xcf']['folder'] == '["Folder A","Sub B"]', 'GIMP XCF and PSD open in the page with 16 layers and folders')
         check('not a Photoshop picture' in r['bad'] and 'at most 30,000' in r['big'], 'friendly messages in the page: "%s" / "%s"' % (r['bad'][:50], r['big'][:50]))
+        check(r['region']['w'] == 64 and r['region']['format'] == 'PSD' and r['region']['nonBlack'] and r['region']['parserLoaded'] and not r['hadParserBefore'], 'raster-region.js (the picture viewer reader) loads the shared PSD parser by itself and shows the picture')
+        check(r['worker'] == {'w': 64, 'h': 48}, 'the viewer worker opens the PSD through the shared parser: %s' % r['worker'])
+        check(r['viewer'] == {'w': 64, 'h': 48, 'sameAsRegion': True, 'parser': True}, 'hmp-psd-viewer.js loads the shared parser by itself and draws the same pixels as raster-region.js: %s' % r['viewer'])
 finally:
     d.quit(); shutil.rmtree(prof, ignore_errors=True)
 print('\n%d ok, %d failed' % (good, bad)); sys.exit(1 if bad else 0)
