@@ -103,6 +103,17 @@ try:
     check('.hwp opens in the rHWP view (no text fallback)', ok)
     txt = d.execute_script("return document.body.innerText")
     check('no raw error text on the page', not any(s in txt for s in ('429', 'Too Many', 'TypeError', 'NetworkError', 'Failed to fetch', 'HTTP ')), '')
+    # (3) the same helper from the PAGE thread (not a worker): fetchStorage directly and through the asset layer (hmpFetchAsset)
+    d.get(base + 'index_dev.html'); time.sleep(3); d.set_script_timeout(90); n429 = log['raw429']
+    r = d.execute_async_script("""const done=arguments[arguments.length-1];(async()=>{const o={};
+      try{await import(new URL('hmp-storage-fetch.js?v=0',location.href).href)}catch(e){}   // a module import runs the helper a second time (as the TeX engine module does)
+      try{const r=await hmpStorage.fetchStorage('onnx-community/whisper-large-v3-turbo/resolve/main/preprocessor_config.json',{bytes:340});o.a=[r.status,(await r.arrayBuffer()).byteLength,r.url]}catch(e){o.a='ERR '+e}
+      try{const r=await hmpFetchAsset('onnx-community/whisper-large-v3-turbo/resolve/main/config.json');o.b=[r.status,(await r.arrayBuffer()).byteLength,r.url]}catch(e){o.b='ERR '+e}
+      done(o)})()""")
+    a, b = r.get('a'), r.get('b')
+    check('page thread: hmpStorage.fetchStorage returns 200, 340 bytes, via jsDelivr', isinstance(a, list) and a[0] == 200 and a[1] == 340 and 'cdn.jsdelivr.net' in a[2], str(a))
+    check('page thread: hmpFetchAsset returns 200, 1332 bytes, via jsDelivr', isinstance(b, list) and b[0] == 200 and b[1] == 1332 and 'cdn.jsdelivr.net' in b[2], str(b))
+    check('raw answered 429 for the page-thread reads', log['raw429'] > n429, 'raw429 +%d' % (log['raw429'] - n429))
     # A TeX compile under 429 is not part of this test: every TeX Live file is a separate request (about 0.7 s each through jsDelivr), so one
     # compile takes minutes. The TeX file reads are covered by test-storage-fetch-sync.cjs.
 finally:
