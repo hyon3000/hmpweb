@@ -547,7 +547,7 @@
   {
    "file": "test-pic-edit-slides-bigdoc.py",
    "kind": "selenium",
-   "skip": "builds a PPT whose document stream is over 48 MB with soffice (many minutes) and measures browser RSS; run by hand: HMP_BIG_DIR=<scratch> python3.12 test-pic-edit-slides-bigdoc.py 2600"
+   "skip": "builds a PPT whose document stream is over 48 MB with soffice (many minutes) and measures browser RSS; run by hand: HMP_BIG_DIR=<scratch> python3.12 test-pic-edit-slides-bigdoc.py 1500"
   },
   {
    "file": "test-pic-edit-slides-big.py",

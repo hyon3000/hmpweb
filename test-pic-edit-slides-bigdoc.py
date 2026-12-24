@@ -1,7 +1,7 @@
 #!/usr/bin/env python3.12
 """Binary PPT whose 'PowerPoint Document' stream is over 48 MB (thousands of text-heavy slides, a few pictures): opens as slides in pieces.
 Needs soffice (builds the deck from a generated PPTX; minutes), olefile and psutil; not run in CI (skip-listed in tools/ci/tests.json).
-Run: HMP_BIG_DIR=/some/scratch taskset -c 0-15 nice -n 10 python3.12 test-pic-edit-slides-bigdoc.py [slides=2600]
+Run: HMP_BIG_DIR=/some/scratch taskset -c 0-15 nice -n 10 python3.12 test-pic-edit-slides-bigdoc.py [slides=1500]
 Prints: size of the document stream, time to the first slide, RSS (peak minus idle) opening and scrolling."""
 import functools, http.server, json, os, pathlib, subprocess, sys, tempfile, threading, time, zipfile, shutil
 import numpy as np, olefile, psutil
@@ -11,8 +11,8 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
 
-N = int(sys.argv[1]) if len(sys.argv) > 1 else 2600
-BOXES = 100
+N = int(sys.argv[1]) if len(sys.argv) > 1 else 1500
+BOXES = 10   # text boxes per slide; each holds about 3000 characters (6 KB in the PPT), so the document stream passes 48 MB without LibreOffice drowning in shapes
 root = pathlib.Path(__file__).resolve().parent
 work = pathlib.Path(os.environ.get('HMP_BIG_DIR', tempfile.mkdtemp(prefix='hmp-bigdoc-'))); work.mkdir(parents=True, exist_ok=True)
 shots = pathlib.Path(os.environ.get('HMP_SHOTS', str(work)))
@@ -33,8 +33,10 @@ if not ppt.exists():
         z.writestr('ppt/presentation.xml', XH + f'<p:presentation {NS}><p:sldIdLst>' + ''.join(f'<p:sldId id="{256+i}" r:id="rId{i+1}"/>' for i in range(N)) + '</p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>')
         z.writestr('ppt/_rels/presentation.xml.rels', rels([(f'rId{i+1}', 'slide', f'slides/slide{i+1}.xml') for i in range(N)]))
         rng = np.random.default_rng(3)
+        WORDS = ['lorem', 'ipsum', 'dolor', 'sit', 'amet', 'consectetur', 'adipiscing', 'elit', 'sed', 'do', 'eiusmod', 'tempor']
+        TEXT = lambda i, k: f'S{i+1} box {k} ' + ' '.join(WORDS[(i * 7 + k * 3 + j) % 12] for j in range(520))
         for i in range(N):
-            boxes = ''.join(f'<p:sp><p:nvSpPr><p:cNvPr id="{10+k}" name="b{k}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="{300000+(k%10)*850000}" y="{300000+(k//10)*600000}"/><a:ext cx="800000" cy="500000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en-US" sz="900"/><a:t>S{i+1} box {k} lorem ipsum dolor</a:t></a:r></a:p></p:txBody></p:sp>' for k in range(BOXES))
+            boxes = ''.join(f'<p:sp><p:nvSpPr><p:cNvPr id="{10+k}" name="b{k}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="300000" y="{300000+k*550000}"/><a:ext cx="8000000" cy="500000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en-US" sz="600"/><a:t>{TEXT(i, k)}</a:t></a:r></a:p></p:txBody></p:sp>' for k in range(BOXES))
             pic = ''
             if i in pics:
                 im = work / 'tmp.jpg'; Image.fromarray(rng.integers(0, 256, (600, 800, 3), dtype=np.uint8)).save(im, quality=85); z.write(im, f'ppt/media/img{i+1}.jpg'); im.unlink()
@@ -79,7 +81,7 @@ try:
     check('first slide shown as a slide', first, f'{tf:.1f}s after choosing the file')
     st = js("return document.querySelector('#hmp-visual-stage [data-hmp-pptx-pages] > div')?.textContent||''"); check(f'status line counts all {N} slides', f'/{N}' in st, st)
     d.save_screenshot(str(shots / 'bigdoc-first.png'))
-    pn = (N // 50) * 25 + 1 if False else 1251   # a slide with a picture, in the middle (slides 1, 51, 101, ... hold pictures)
+    pn = 751   # a slide with a picture, in the middle (slides 1, 51, 101, ... hold pictures)
     js(f"document.querySelector('#hmp-visual-stage [data-hmp-page=\"{pn}\"]').scrollIntoView({{block:'start'}})")
     okm = wait(lambda: js(f"return !!document.querySelector('#hmp-visual-stage [data-hmp-page=\"{pn}\"] canvas')"), 120, .2); check(f'slide {pn} (middle, with a picture) is drawn', okm)
     time.sleep(1.5); d.save_screenshot(str(shots / 'bigdoc-middle.png'))
