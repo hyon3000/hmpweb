@@ -13,6 +13,8 @@ import { toSrgb8, DEFAULT_CMYK_NAME as DEFAULT_CMYK } from '../colour/cms.mjs?v=
 import { parseIcc, isSrgb, isSrgbGray, buildProfile, SRGB } from '../colour/icc.mjs?v=0';
 import { MODE_KEY, SOURCE_KEY } from '../colour/modes.mjs?v=0';
 import { keepOriginal } from './raster-deep.mjs?v=0';
+import { orient } from './orient.mjs?v=0';
+export { orient };
 import { decodePng, dpiFromPhys, PNG_LIMITS } from './png-codec.mjs?v=0';
 import { readJpegMeta, readWebpMeta, writeJpegMeta, writeWebpMeta } from './jpeg-meta.mjs?v=0';
 import { parseExif, buildExif, TAG } from './exif.mjs?v=0';
@@ -132,27 +134,6 @@ async function bitmapPixels(blob, raw) {
     c.width = 0;
     return img;
   } finally { bmp.close?.(); }
-}
-
-/** A picture turned upright by EXIF orientation o (2..8; 1 = as it is). */
-export function orient(img, o) {
-  if (!(o >= 2 && o <= 8)) return img;
-  const { width: W, height: H, data: s } = img, swap = o >= 5, w = swap ? H : W, h = swap ? W : H, out = new Uint8ClampedArray(W * H * 4);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    let X, Y;
-    switch (o) {
-      case 2: X = W - 1 - x; Y = y; break;
-      case 3: X = W - 1 - x; Y = H - 1 - y; break;
-      case 4: X = x; Y = H - 1 - y; break;
-      case 5: X = y; Y = x; break;
-      case 6: X = H - 1 - y; Y = x; break;
-      case 7: X = H - 1 - y; Y = W - 1 - x; break;
-      default: X = y; Y = W - 1 - x; // 8
-    }
-    const i = (y * W + x) * 4, j = (Y * w + X) * 4;
-    out[j] = s[i]; out[j + 1] = s[i + 1]; out[j + 2] = s[i + 2]; out[j + 3] = s[i + 3];
-  }
-  return { width: w, height: h, data: out };
 }
 
 /* ---------- documents ---------- */
