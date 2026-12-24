@@ -6,7 +6,8 @@
    Canvases above 64 MP (full resolution would need over 256 MB) are played at reduced size: the working canvas is scaled down to
    about 16 MP and every frame is decoded straight to its reduced size (createImageBitmap resize), so memory stays flat at any canvas size. */
 (function(g){'use strict';
-const MiB=1048576,WIN=MiB,MAX_PIXELS=64*MiB,WORK_PIXELS=16*MiB,BAND=4*MiB;
+const BASE=(g.document&&g.document.currentScript&&g.document.currentScript.src)||(g.location&&g.location.href)||'';
+const MiB=1048576,WIN=MiB,MAX_PIXELS=64*MiB,WORK_PIXELS=16*MiB,BAND=4*MiB,ROW_DECODE_PIXELS=16*MiB; // in reduced mode a frame over 16 MP is decoded by the row decoders in a worker
 const fail=m=>{throw Object.assign(Error(m),{friendly:true})};
 const friendly=e=>e?.name==='AbortError'?e:(e?.friendly?e:Object.assign(Error('This animated WebP could not be read safely.'),{friendly:true,cause:e}));
 const u24=(b,o)=>b[o]|(b[o+1]<<8)|(b[o+2]<<16);
@@ -66,6 +67,14 @@ async function open(file,signal){
  const ac=new AbortController(),sig=ac.signal;
  const onAbort=()=>ac.abort(signal?.reason);if(signal){if(signal.aborted)onAbort();else signal.addEventListener('abort',onAbort,{once:true})}
  let due=0;
+ // One worker for the huge frames of this animation (made on first use, ended on close).
+ let worker=null,jobId=0;const jobs=new Map();
+ function recycle(buf){if(worker&&!closed)try{worker.postMessage({give:buf},[buf])}catch{}}   // the result buffer goes back to the worker for the next frame (no new 64 MB allocation per frame)
+ function rowDecode(blob,w,h,rw,rh){
+  if(!worker){worker=new Worker(new URL('./raster-webp-frame-worker.js?v=0',BASE));
+   worker.onmessage=({data:m})=>{const j=jobs.get(m.id);if(!j)return;jobs.delete(m.id);m.rgba?j.res(m.rgba):j.rej(Object.assign(Error(m.error||'frame'),{friendly:true}))};
+   worker.onerror=()=>{for(const j of jobs.values())j.rej(Error('worker'));jobs.clear()}}
+  return new Promise((res,rej)=>{const id=++jobId;jobs.set(id,{res,rej});worker.postMessage({id,blob,w,h,rw,rh})})}
  // One standalone WebP per frame; a VP8X header is only needed when an ALPH chunk precedes a lossy VP8 bitstream.
  async function bitmapOf(k){const off=ix.off[k],sz=ix.size[k],w=ix.fw[k],h=ix.fh[k],rr=f===1?null:rectOf(k);
   const data=new Uint8Array(await file.slice(off,off+sz).arrayBuffer());
@@ -73,6 +82,9 @@ async function open(file,signal){
   if(x){const v=new Uint8Array(18);v.set([86,80,56,88,10,0,0,0,0x10,0,0,0,(w-1)&255,((w-1)>>8)&255,((w-1)>>16)&255,(h-1)&255,((h-1)>>8)&255,((h-1)>>16)&255]);parts.push(v);total+=18}
   const hd=new Uint8Array(12);hd.set([82,73,70,70,total&255,(total>>8)&255,(total>>16)&255,(total>>>24)&255,87,69,66,80]);
   const blob=new Blob([hd,...parts,data],{type:'image/webp'});
+  if(rr&&w*h>ROW_DECODE_PIXELS){ // a huge frame: never decoded whole by the browser; rows are averaged down inside the worker
+   const buf=await rowDecode(blob,w,h,rr[2],rr[3]);
+   return {rgba:new Uint32Array(buf),w:rr[2],close(){recycle(buf)}}}
   return createImageBitmap(blob,rr?{premultiplyAlpha:'none',colorSpaceConversion:'none',resizeWidth:rr[2],resizeHeight:rr[3],resizeQuality:'medium'}:{premultiplyAlpha:'none',colorSpaceConversion:'none'})}
  function prefetch(k){if(f!==1)return;/* reduced mode: one huge decode at a time */if(pre&&pre.k===k)return;dropPre();if(k<ix.n&&!closed){const p=bitmapOf(k);p.catch(()=>{});pre={k,p}}}
  function dropPre(){if(pre){const p=pre.p;pre=null;p.then(b=>b.close?.(),()=>{})}}
@@ -90,12 +102,14 @@ async function open(file,signal){
    if(key)c32.fill(0);else if(k>0&&(ix.fl[k-1]&1)){[px,py,pw,ph]=rectOf(k-1);zeroRect(px,py,pw,ph)}
    const doBlend=!key&&!(fl&2),rows=Math.max(1,Math.floor(BAND/fw));
    const cw=Math.min(fw,CW-fx),chh=Math.min(fh,CH-fy);
-   if(!scratch||scratch.width!==cw||scratch.height<1){scratch=new OffscreenCanvas(cw,Math.min(rows,chh));sctx=scratch.getContext('2d',{willReadFrequently:true})}
+   if(!bmp.rgba&&(!scratch||scratch.width!==cw||scratch.height<1)){scratch=new OffscreenCanvas(cw,Math.min(rows,chh));sctx=scratch.getContext('2d',{willReadFrequently:true})}
    for(let r0=0;r0<chh;r0+=rows){const rh=Math.min(rows,chh-r0);
-    if(scratch.height!==rh){scratch.height=rh}
-    sctx.globalCompositeOperation='copy';sctx.drawImage(bmp,0,r0,cw,rh,0,0,cw,rh);
-    const src=new Uint32Array(sctx.getImageData(0,0,cw,rh).data.buffer);
-    for(let r=0;r<rh;r++){const Y=fy+r0+r,drow=Y*CW+fx,srow=r*cw;
+    let src,st=cw,off=0;
+    if(bmp.rgba){src=bmp.rgba;st=bmp.w;off=r0}   // huge frame: already reduced RGBA rows from the worker, no canvas round trip
+    else{if(scratch.height!==rh){scratch.height=rh}
+     sctx.globalCompositeOperation='copy';sctx.drawImage(bmp,0,r0,cw,rh,0,0,cw,rh);
+     src=new Uint32Array(sctx.getImageData(0,0,cw,rh).data.buffer)}
+    for(let r=0;r<rh;r++){const Y=fy+r0+r,drow=Y*CW+fx,srow=(r+off)*st;
      if(!doBlend){c32.set(src.subarray(srow,srow+cw),drow);continue}
      const inPrevRow=Y>=py&&Y<py+ph;
      for(let c=0;c<cw;c++){const sp=src[srow+c];
@@ -137,7 +151,7 @@ async function open(file,signal){
    const o32=new Uint32Array(out.buffer);
    for(let j=0;j<r.rows;j++){const Y=ys[j];if(Y<0)continue;for(let i=0;i<r.cols;i++){const X=xs[i];if(X<0)continue;o32[j*r.cols+i]=c32[Y*CW+X]}}
    return out},
-  async close(){if(closed)return;closed=true;ac.abort();try{await chain}catch{}dropPre();scratch=null}};
+  async close(){if(closed)return;closed=true;ac.abort();if(worker){worker.terminate();worker=null;for(const j of jobs.values())j.rej(Object.assign(new Error('closed'),{name:'AbortError'}));jobs.clear()}try{await chain}catch{}dropPre();scratch=null}};
  return info}
 g.HMPWebpAnim={isAnimated,open:async(file,signal)=>{try{return await open(file,signal)}catch(e){throw friendly(e)}}};
 })(globalThis);

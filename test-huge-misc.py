@@ -1,6 +1,8 @@
 #!/usr/bin/env python3.12
 """Headless Firefox: the small huge-file caps (animated WebP, e-book pictures, comic pages) with generated, sparse fixtures.
   webp-canvas : animated WebP, 10000 x 10000 canvas (100 MP), full-canvas frames  -> plays (reduced size), seeking works
+  webp-lossy  : the same with lossy (VP8 + alpha) frames                         -> plays through the lossy row decoder
+  webp-16k    : animated WebP, 16383 x 16383 canvas (268 MP)                      -> plays (reduced size), bounded memory
   webp-file   : animated WebP of 2.5 GB (sparse JUNK chunks between frames)       -> plays, the last frame is reachable
   epub-pic    : EPUB with a 120 MB deflated picture and a 70 MB font             -> the picture shows
   djvu-page   : DjVu page of 20000 x 10000 (200 MP)                              -> shows at reduced size with a note
@@ -51,6 +53,19 @@ def write_webp(path, W, H, parts):
 COLORS = [(230, 30, 30, 255), (30, 200, 40, 255), (40, 60, 230, 255), (240, 220, 30, 255), (200, 40, 200, 255), (30, 210, 210, 255)]
 def make_webp_canvas(path, W=10000, H=10000):
     write_webp(path, W, H, [anmf(0, 0, W, H, 200, webp_payload(W, H, COLORS[i % 6])) for i in range(12)])
+def lossy_payload(w, h, rgba):  # ALPH + VP8 chunks of a lossy WebP with alpha
+    from PIL import Image
+    b = io.BytesIO(); Image.new('RGBA', (w, h), rgba).save(b, 'WEBP', lossless=False, quality=60, method=0)
+    d = b.getvalue(); pos = 12; out = b''
+    while pos + 8 <= len(d):
+        tag = d[pos:pos + 4]; n = struct.unpack('<I', d[pos + 4:pos + 8])[0]; end = pos + 8 + n + (n & 1)
+        if tag in (b'ALPH', b'VP8 '): out += d[pos:end]
+        pos = end
+    return out
+def make_webp_lossy(path, W=10000, H=10000):
+    write_webp(path, W, H, [anmf(0, 0, W, H, 200, lossy_payload(W, H, COLORS[i % 6])) for i in range(6)])
+def make_webp_16k(path, W=16383, H=16383):
+    write_webp(path, W, H, [anmf(0, 0, W, H, 200, webp_payload(W, H, COLORS[i % 6])) for i in range(4)])
 def make_webp_file(path):  # 60 small frames (200x200), 1 GB + 1.4 GB of sparse JUNK in between: about 2.4 GB
     fr = [anmf(0, 0, 200, 200, 100, webp_payload(200, 200, COLORS[i % 6])) for i in range(60)]
     write_webp(path, 200, 200, fr[:20] + [1 << 30] + fr[20:40] + [1400 << 20] + fr[40:])
@@ -121,7 +136,11 @@ class Peak:
     def start(self):
         self.base = rss(); self.m = self.base; self.run = True
         def loop():
-            while self.run: self.m = max(self.m, rss()); time.sleep(.2)
+            n = 0
+            while self.run:
+                v = rss(); self.m = max(self.m, v); n += 1
+                if os.environ.get('HMP_TL') and (v - self.base > 250 or n % 10 == 0): print('   t', round(n / 5, 1), 's', v - self.base, flush=True)
+                time.sleep(.2)
         threading.Thread(target=loop, daemon=True).start()
     def stop(self): self.run = False; time.sleep(.3); return {'idle': self.base, 'peak': self.m, 'delta': self.m - self.base}
 def shot(name):
@@ -155,6 +174,11 @@ def case_webp(name, make):
     check(name + ': it plays (several colours)', len(seen) >= 3, str(seen[:5]))
     check(name + ': frame controls exist', slider)
     shot(name + '-playing')
+    if os.environ.get('HMP_PROCS'):
+        import psutil
+        r = psutil.Process(d.service.process.pid)
+        print('   procs:', [(q.pid, ' '.join(q.cmdline()[1:4])[:30], q.memory_info().rss >> 20) for q in r.children(recursive=True) if q.memory_info().rss > (60 << 20)], flush=True)
+    print('   worker used:', js("return performance.getEntriesByType('resource').filter(e=>/frame-worker|wasm/.test(e.name)).map(e=>e.name.split('/').pop())"), flush=True)
     last = js("const s=document.querySelector('input[type=range][aria-label=Frame]');return s?+s.max:-1")
     if slider:
         js("for(const b of document.querySelectorAll('[aria-label=\"Animation controls\"] button'))if(b.textContent==='Pause')b.click()"); time.sleep(.5)
@@ -202,6 +226,8 @@ def case_djvu():
 try:
     if want('djvu-page'): case_djvu()
     if want('webp-canvas'): case_webp('webp-canvas', make_webp_canvas)
+    if want('webp-lossy'): case_webp('webp-lossy', make_webp_lossy)
+    if want('webp-16k'): case_webp('webp-16k', make_webp_16k)
     if want('webp-file'): case_webp('webp-file', make_webp_file)
     if want('epub-pic'): case_epub_pic()
     if want('cbz-page'): case_cbz()

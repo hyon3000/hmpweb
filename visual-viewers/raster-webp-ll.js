@@ -53,10 +53,11 @@ function makeSrc(file,start,end){
  S.over=()=>(S.bp-(S.nb>>3))>S.len;   // consumed more than the data we have
  return S}
 
+// opts.sink={write(u8,{at}),close?()} (not with alpha): rows go to the sink instead of an OPFS file (the animated-WebP player reduces them on the fly); open() then returns {width,height,close}.
 // opts.alpha={off,size,W,H}: headerless VP8L stream of an ALPH chunk; only the green channel is kept (1 byte/pixel) and the
 // session offers readRow(y,out) instead of render().
 async function open(file,signal,opts){
- const A8=!!opts?.alpha;
+ const A8=!!opts?.alpha,SINK=!A8&&opts?.sink||null;
  const loc=A8?{off:opts.alpha.off-1,size:opts.alpha.size+1}:await findChunk(file);if(!loc)return null;
  const W0=file.size;signal?.throwIfAborted();
  const src=makeSrc(file,loc.off+1,loc.off+loc.size);
@@ -73,18 +74,19 @@ async function open(file,signal,opts){
  const W=hw,H=hh;
  // ---------- store ----------
  const total=W*H*(A8?1:4);
- const nav=g.navigator;if(!nav?.storage?.getDirectory)fail('no OPFS');
- const est=await nav.storage.estimate?.().catch(()=>null);
+ const nav=g.navigator;if(!SINK&&!nav?.storage?.getDirectory)fail('no OPFS');
+ const est=SINK?null:await nav.storage.estimate?.().catch(()=>null);
  if(est&&Number.isFinite(est.quota)&&Number.isFinite(est.usage)&&est.quota-est.usage<total*1.05+64*MiB)fail('not enough temporary storage');
- const root=await nav.storage.getDirectory();const name='hmp-webp-'+g.crypto.randomUUID();
- const dir=await root.getDirectoryHandle(name,{create:true});
- const remove=async()=>{try{await root.removeEntry(name,{recursive:true})}catch{}};
+ const root=SINK?null:await nav.storage.getDirectory();const name='hmp-webp-'+g.crypto.randomUUID();
+ const dir=SINK?null:await root.getDirectoryHandle(name,{create:true});
+ const remove=async()=>{if(root)try{await root.removeEntry(name,{recursive:true})}catch{}};
  let handle=null;
  try{
-  const fh=await dir.getFileHandle('d.bin',{create:true});if(!fh.createSyncAccessHandle)fail('no sync access handle');
-  handle=await fh.createSyncAccessHandle();
+  if(SINK)handle=SINK;else{const fh=await dir.getFileHandle('d.bin',{create:true});if(!fh.createSyncAccessHandle)fail('no sync access handle');
+  handle=await fh.createSyncAccessHandle()}
   await decodeAll();K=null;
- }catch(e){try{handle?.close()}catch{}await remove();throw e}
+ }catch(e){if(!SINK)try{handle?.close()}catch{}await remove();throw e}
+ if(SINK)return {width:W,height:H,async close(){}};
  // no handle.flush(): temporary store read back through the same handle; an fsync of hundreds of MB only costs seconds
  if(A8){let ac=false;return {readRow(y,out){handle.read(out.subarray(0,W),{at:y*W})},async close(){if(ac)return;ac=true;try{handle.close()}catch{}await remove()}}}
 

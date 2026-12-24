@@ -340,7 +340,8 @@ function unfilterer(W,filter,raw){
   else{let top=prev[0],tl=top,left=top;for(let i=0;i<W;i++){top=prev[i];const pr=left+top-tl;left=(cur[i]+(pr<0?0:pr>255?255:pr))&255;tl=top;out[i]=left}}
   first=false;prev.set(out)}}
 
-async function open(file,signal){
+async function open(file,signal,opts){
+ const SINK=opts?.sink||null;   // rows go to the sink instead of an OPFS file (the animated-WebP player reduces them on the fly)
  const loc=await findLossy(file);if(!loc)return null;
  if(!g.HMPVp8Wasm&&typeof importScripts==='function'){try{importScripts('./hmp-vp8-wasm.js')}catch{}}
  signal?.throwIfAborted();
@@ -351,17 +352,17 @@ async function open(file,signal){
  const hd=rs(loc.off,10);if(hd.length<10||hd[3]!==0x9d||hd[4]!==1||hd[5]!==0x2a)fail('bad frame header');
  const W=(hd[6]|(hd[7]<<8))&0x3fff,H=(hd[8]|(hd[9]<<8))&0x3fff;if(!W||!H)fail('bad size');
  const total=W*H*4;
- const nav=g.navigator;if(!nav?.storage?.getDirectory)fail('no OPFS');
+ const nav=g.navigator;if(!SINK&&!nav?.storage?.getDirectory)fail('no OPFS');
  const est=await nav.storage.estimate?.().catch(()=>null);
- if(est&&Number.isFinite(est.quota)&&Number.isFinite(est.usage)&&est.quota-est.usage<total*1.05+(loc.alpha?W*H:0)+64*MiB)fail('not enough temporary storage');
- const root=await nav.storage.getDirectory();const name='hmp-webp-'+g.crypto.randomUUID();
- const dir=await root.getDirectoryHandle(name,{create:true});
- const remove=async()=>{try{await root.removeEntry(name,{recursive:true})}catch{}};
+ if(est&&Number.isFinite(est.quota)&&Number.isFinite(est.usage)&&est.quota-est.usage<(SINK?0:total*1.05)+(loc.alpha?W*H:0)+64*MiB)fail('not enough temporary storage');
+ const root=SINK&&!nav?.storage?.getDirectory?null:await nav.storage.getDirectory();const name='hmp-webp-'+g.crypto.randomUUID();
+ const dir=SINK?null:await root.getDirectoryHandle(name,{create:true});
+ const remove=async()=>{if(dir)try{await root.removeEntry(name,{recursive:true})}catch{}};
  let handle=null,asess=null;
  const tick=()=>{signal?.throwIfAborted();return new Promise(r=>setTimeout(r,0))};
  try{
-  const fh=await dir.getFileHandle('d.bin',{create:true});if(!fh.createSyncAccessHandle)fail('no sync access handle');
-  handle=await fh.createSyncAccessHandle();
+  if(SINK)handle=SINK;else{const fh=await dir.getFileHandle('d.bin',{create:true});if(!fh.createSyncAccessHandle)fail('no sync access handle');
+  handle=await fh.createSyncAccessHandle()}
   // ---- alpha provider (unfilter exactly like libwebp) ----
   let alphaRow=null;
   if(loc.alpha){
@@ -379,7 +380,8 @@ async function open(file,signal){
    onRows(u8,n){const len=n*W*4;let o=0;while(o<len)o+=handle.write(u8.subarray(o,len),{at:written+o});written+=len}});
   if(written!==total)fail('incomplete image');
   try{asess?.close()}catch{}asess=null;
- }catch(e){try{handle?.close()}catch{}try{await asess?.close()}catch{}await remove();throw e}
+ }catch(e){if(!SINK)try{handle?.close()}catch{}try{await asess?.close()}catch{}await remove();throw e}
+ if(SINK)return {width:W,height:H,async close(){}};
  // no handle.flush(): the store is temporary and read back through the same handle (an fsync of hundreds of MB only costs time)
  let closed=false;const render=g.HMPRasterWebpLL.storeRender(handle,W,H,()=>closed,fail);
  return {width:W,height:H,format:'WebP (lossy)',compression:'WebP lossy',warnings:[],tiled:false,thumbnail:null,colorManaged:false,render,
