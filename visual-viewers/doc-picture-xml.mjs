@@ -170,7 +170,11 @@ function makeCtx(kind, getPart, opts) {
       const it = opts.chunks?.(name); if (it) { yield* it; return; }
       const b = await getPart(name); if (b) yield b;
     },
-    setPartStream(name, fn) { cache.delete(name); wide.delete(name); out.set(name, fn); },   // a part removed by a picture edit is null in `out`
+    setPartStream(name, fn) {   // fn(original): original() gives the part as it was before this call, in pieces
+      const had = out.has(name), prev = had ? out.get(name) : undefined, opts_ = opts, first = had ? null : (opts_.chunks?.(name) ?? null);   // the source is fixed now, before anything replaces the part
+      const original = () => (had ? (prev === null ? (async function* () {})() : typeof prev === 'function' ? prev() : (async function* () { yield prev; })()) : (first ?? (async function* () { const b = await getPart(name); if (b) yield b; })()));
+      cache.delete(name); wide.delete(name); out.set(name, () => fn(original));
+    },   // a part removed by a picture edit is null in `out`
     async text(name) {   // current text of a part (after text edits and after our own changes), null when missing
       if (cache.has(name)) return cache.get(name);
       const b = await ctx.bytes(name); if (!b) return null;

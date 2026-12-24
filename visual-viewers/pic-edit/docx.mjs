@@ -52,12 +52,50 @@ function setMove(x, at, inline, height) {
 }
 const blipRid = x => /<a:blip\b[^>]*\sr:(?:embed|link)="([^"]+)"/.exec(x)?.[1] || null;
 
-export async function applyEdits({ getPart, setPart, removePart, names = [], edits, added = [] }) {
+// ---- Huge parts: a part that does not fit in memory as one string is read twice in pieces (partChunks): the first pass finds the pictures, the second writes the part
+// again with only those pictures changed (setPartStream). Memory stays at a few pieces plus the pictures' own XML. ----
+// Splits the text of a part into { t: 'text' | 'drawing', s, boxed }: a top-level <w:drawing>…</w:drawing> is one piece (boxed = inside a text box, never edited here).
+async function* pieces(chunks) {
+  const td = new TextDecoder('utf-8', { ignoreBOM: true }), re = /<w:txbxContent\b[^>]*>|<\/w:txbxContent>|<w:drawing\b[^>]*>|<\/w:drawing>/g;
+  let buf = '', box = 0, dd = 0, boxed = false, segStart = 0, from = 0;
+  const run = function* (final) {
+    const lt = buf.lastIndexOf('<'), limit = final || lt < 0 || buf.indexOf('>', lt) >= 0 ? buf.length : lt;
+    re.lastIndex = from; let m;
+    while ((m = re.exec(buf)) && m.index + m[0].length <= limit) {
+      const i = m.index, close = m[0][1] === '/', end = i + m[0].length;
+      if (/txbxContent/.test(m[0])) { box += close ? -1 : 1; continue; }
+      if (!close) { if (dd++ === 0) { if (i > segStart) yield { t: 'text', s: buf.slice(segStart, i) }; segStart = i; boxed = box > 0; } }
+      else if (--dd === 0) { yield { t: 'drawing', s: buf.slice(segStart, end), boxed }; segStart = end; }
+    }
+    if (dd === 0) { if (limit > segStart) yield { t: 'text', s: buf.slice(segStart, limit) }; buf = buf.slice(limit); segStart = 0; from = 0; }
+    else { buf = buf.slice(segStart); const keep = Math.max(0, limit - segStart); segStart = 0; from = keep; }
+  };
+  for await (const c of chunks) { buf += td.decode(c, { stream: true }); yield* run(false); }
+  buf += td.decode(); yield* run(true);
+}
+const ridCount = (s, into) => { for (const m of s.matchAll(/\sr:(?:embed|link|id)="([^"]+)"/g)) into.set(m[1], (into.get(m[1]) || 0) + 1); };
+async function streamLoad(chunks) {
+  const list = [], rids = new Map(), seen = new Map(); let idx = 0, any = false;
+  for await (const pc of pieces(chunks)) {
+    any = true;
+    if (pc.t !== 'drawing') { ridCount(pc.s, rids); continue; }
+    ridCount(pc.s, rids);
+    if (pc.boxed) continue;
+    const piece = idx++, d = drawingsOf(pc.s)[0]; if (!d) continue;
+    const n = (seen.get(d.id) || 0) + 1; seen.set(d.id, n); d.n = n; d.piece = piece; list.push(d);
+  }
+  return any ? { list, rids } : null;
+}
+export async function applyEdits({ getPart, setPart, removePart, names = [], edits, added = [], partChunks, setPartStream }) {
   const pics = (edits?.pictures || []).filter(Boolean), ops = edits?.zorder || [];
   if (!pics.length && !ops.length) return;
   const partNames = ['word/document.xml', ...names.filter(n => /^word\/(header|footer)\d*\.xml$/.test(n))];
   const parts = new Map(); // name -> { xml, list, changed }
-  for (const n of partNames) { const t = textOf(await getPart(n)); if (t != null) parts.set(n, { xml: t, list: drawingsOf(t), changed: false }); }
+  for (const n of partNames) {
+    const t = textOf(await getPart(n));
+    if (t != null) { parts.set(n, { xml: t, list: drawingsOf(t), changed: false }); continue; }
+    if (n === 'word/document.xml' && partChunks && setPartStream) { const s = await streamLoad(partChunks(n)); if (s) parts.set(n, { xml: null, stream: true, list: s.list, rids: s.rids, changed: false }); }   // too big for one string
+  }
   if (!parts.size) throw friendly('This document has no body to change pictures in.');
   const byKey = new Map(); // scanner id -> { name, d }
   for (const [name, p] of parts) for (const d of p.list) byKey.set(keyOf(d), { name, d });
@@ -94,8 +132,18 @@ export async function applyEdits({ getPart, setPart, removePart, names = [], edi
     if (e.at) { x = setMove(x, e.at, d.inline && !/<wp:anchor\b/.test(x)); if (/@@Z@@/.test(x)) { const top = Math.max(251658240, ...[...parts.values()].flatMap(q => q.list.map(z => +attr(/<wp:anchor\b[^>]*>/.exec(z.xml)?.[0] || '', 'relativeHeight') || 0))); x = x.replace('@@Z@@', String(top + 2)); } }
     if (x !== d.xml) { d.out = x; p.changed = true; }
   }
+  const finalXml = (name, d) => {
+    let x = d.out ?? d.xml; const h = heights.get(name + '|' + keyOf(d));
+    if (h != null && /<wp:anchor\b/.test(x)) x = x.replace(/(<wp:anchor\b[^>]*?)\srelativeHeight="[^"]*"/, `$1 relativeHeight="${h}"`).replace(/<wp:anchor\b(?![^>]*relativeHeight)/, `<wp:anchor relativeHeight="${h}"`);
+    return x;
+  };
   for (const [name, p] of parts) {
     if (!p.changed && ![...p.list].some(d => heights.has(name + '|' + keyOf(d)))) continue;
+    if (p.stream) {   // the second pass: the part again, in pieces, with only the changed pictures replaced
+      const byPiece = new Map(p.list.map(d => [d.piece, d]));
+      setPartStream(name, async function* (original) { let idx = 0; for await (const pc of pieces(original())) { if (pc.t === 'drawing' && !pc.boxed) { const d = byPiece.get(idx++); if (d) { yield enc.encode(finalXml(name, d)); continue; } } yield enc.encode(pc.s); } });
+      continue;
+    }
     let out = '', pos = 0;
     for (const d of p.list) {
       out += p.xml.slice(pos, d.a); pos = d.b;
@@ -110,6 +158,7 @@ export async function applyEdits({ getPart, setPart, removePart, names = [], edi
 function deleteVml(parts, id) {
   const sid = id.slice(4);
   for (const [name, p] of parts) {
+    if (p.stream) throw friendly('This picture cannot be removed from such a large document yet. You can still move, resize and crop pictures, or remove it in your word processor.');
     const re = /<w:pict\b[\s\S]*?<\/w:pict>/g; let m, out = p.xml, hit = false;
     while ((m = re.exec(p.xml))) if (m[0].includes(` id="${sid}"`) || new RegExp(`r:id="${sid}"`).test(m[0])) { out = out.replace(m[0], ''); hit = true; break; }
     if (hit) { p.xml = out; p.changed = true; p.vml = true; return; }
@@ -118,7 +167,9 @@ function deleteVml(parts, id) {
 const resolveTarget = (from, target) => { if (/^[a-z]+:/i.test(target)) return null; if (target.startsWith('/')) return target.slice(1); const dir = from.split('/').slice(0, -1); for (const s of target.split('/')) { if (s === '..') dir.pop(); else if (s && s !== '.') dir.push(s); } return dir.join('/'); };
 // The relationship and the image part of a removed picture go when nothing else in the package uses them.
 async function dropMedia(partName, rid, parts, { getPart, setPart, removePart, names }) {
-  const p = parts.get(partName); if (p && new RegExp(`["']${rid}["']`).test(p.xml)) return; // another drawing in the part still uses it
+  const p = parts.get(partName);
+  if (p?.stream) { const gone = new Map(); for (const d of p.list) if (d.out === '') ridCount(d.xml, gone); if ((p.rids.get(rid) || 0) > (gone.get(rid) || 0)) return; }   // a huge part: counted in the first pass
+  else if (p && new RegExp(`["']${rid}["']`).test(p.xml)) return; // another drawing in the part still uses it
   const relName = partName.replace(/([^/]+)$/, '_rels/$1.rels'), rels = textOf(await getPart(relName)); if (rels == null) return;
   const rm = new RegExp(`<Relationship\\b[^>]*\\sId="${rid}"[^>]*/?>(?:</Relationship>)?`).exec(rels); if (!rm) return;
   const target = resolveTarget(partName, attr(rm[0], 'Target') || ''); if (!target) return;

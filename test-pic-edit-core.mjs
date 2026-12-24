@@ -113,6 +113,27 @@ const rh = (doc, id) => +/relativeHeight="(\d+)"/.exec(drawingOf(doc, id))?.[1];
     ok(a.includes('<wp:inline') && !a.includes('<wp:anchor'), 'at.inline: the copy is put inline', a.slice(-300));
     ok(b.includes('<wp:anchor') && !b.includes('<wp:inline'), 'without at.inline a dropped picture at x/y floats as before');
   }
+  { // a part too big for one string is edited in pieces and gives the same document as the whole-string path
+    const enc = new TextEncoder(), dec = new TextDecoder();
+    const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+    const anc = (id, h) => `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${h}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>1270000</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>1270000</wp:posOffset></wp:positionV><wp:extent cx="1905000" cy="1270000"/><wp:wrapNone/><wp:docPr id="${id}" name="P${id}"/><a:graphic><a:graphicData uri="x"><pic:pic><pic:blipFill><a:blip r:embed="rId${id}"/></pic:blipFill><pic:spPr><a:xfrm><a:ext cx="1905000" cy="1270000"/></a:xfrm></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`;
+    const doc = `<?xml version="1.0"?><w:document ${W}><w:body><w:p><w:r><w:t>héllo wörld</w:t></w:r>${anc(1, 100)}</w:p><w:p><w:r><w:t>second</w:t></w:r>${anc(2, 200)}</w:p><w:p><w:txbxContent><w:p>${anc(9, 5)}</w:p></w:txbxContent></w:p>` + '<w:p><w:r><w:t>tail text</w:t></w:r></w:p>'.repeat(50) + '</w:body></w:document>';
+    const rels = `<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="x/image" Target="media/a.png"/><Relationship Id="rId2" Type="x/image" Target="media/b.png"/></Relationships>`;
+    const mk = () => ({ 'word/document.xml': enc.encode(doc), 'word/_rels/document.xml.rels': enc.encode(rels), 'word/media/a.png': new Uint8Array(3), 'word/media/b.png': new Uint8Array(3) });
+    const ref = { page: 0, part: 'word/document.xml', x: 100, y: 100, width: 150, height: 100, crop: { l: 0, t: 0, r: 0, b: 0 }, kind: 'float' };
+    const edits = { pictures: [{ id: '1', ref, width: 300, height: 200, crop: { l: 0.2, t: 0, r: 0, b: 0 }, at: { kind: 'page', page: 0, x: 50, y: 60 } }, { id: '2', ref, width: 150, height: 100, crop: ref.crop, deleted: true }], zorder: [{ page: 0, id: '1', to: 'front' }] };
+    const names = ['word/document.xml', 'word/_rels/document.xml.rels', 'word/media/a.png', 'word/media/b.png'];
+    const f1 = mk(), whole = await addPictures('docx', async n => f1[n] ?? null, [], { names, edits });
+    const f2 = mk(), pieceSize = 7;
+    const chunks = n => (async function* () { const b = f2[n]; if (!b) return; for (let i = 0; i < b.length; i += pieceSize) yield b.subarray(i, i + pieceSize); })();
+    const streamed = await addPictures('docx', async n => (n === 'word/document.xml' ? null : f2[n] ?? null), [], { names, edits, chunks });
+    const v = streamed.get('word/document.xml'); const collect = async it => { let o = ''; const d = new TextDecoder(); for await (const c of it) o += d.decode(c, { stream: true }); return o + d.decode(); };
+    ok(typeof v === 'function', 'a part too big for one string is written as a stream');
+    const a = dec.decode(whole.get('word/document.xml')), b = v ? await collect(v()) : '';
+    ok(a === b, 'the streamed result equals the whole-string result (pieces of 7 bytes, accented text, a text-box picture left alone)', a === b ? '' : a.slice(0, 200) + ' ## ' + b.slice(0, 200));
+    ok(whole.has('word/media/b.png') && whole.get('word/media/b.png') === null && streamed.get('word/media/b.png') === null, 'the removed picture\'s image part goes in both');
+    ok(dec.decode(streamed.get('word/_rels/document.xml.rels')) === dec.decode(whole.get('word/_rels/document.xml.rels')), 'and so does its relationship');
+  }
   { // streaming primitives in the applyEdits ctx (contract item 19)
     const enc = new TextEncoder(), dec = new TextDecoder(), parts = { 'a.xml': enc.encode('<a>hello</a>') };
     const col = async it => { let o = ''; for await (const c of it) o += dec.decode(c); return o; };
