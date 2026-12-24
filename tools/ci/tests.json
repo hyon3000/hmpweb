@@ -929,6 +929,14 @@
    "kind": "node"
   },
   {
+   "file": "test-paint-f.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-paint-f.py",
+   "kind": "selenium"
+  },
+  {
    "file": "test-paint-color-parity.mjs",
    "kind": "node"
   },
@@ -942,6 +950,10 @@
   },
   {
    "file": "test-paint.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-paint-start.py",
    "kind": "selenium"
   },
   {
