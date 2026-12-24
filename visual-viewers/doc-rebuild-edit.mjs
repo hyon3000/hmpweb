@@ -8,7 +8,7 @@
 import { norm, realAt, firstDiff } from './doc-edit-xml.mjs?v=b8506a69';
 import { FMT, makeFmt, paintBlock, readSpans, commitTyping, shiftBase, basePtOf, setSelection, spansSig } from './doc-fmt-dom.mjs?v=e67635b8';
 import { capsFor } from './rebuild/common/charfmt.mjs?v=a7f94eec';
-import { isPicKey, picturesOf } from './doc-picture-keys.mjs?v=a9f103c9';
+import { isPicKey, isPicWorkKey, picturesOf, editsOf, hasEdits, pictureWork } from './doc-picture-keys.mjs?v=a9f103c9';
 const MODS = { rtf: './rebuild/rtf/rtf-rebuild.mjs?v=50facbf3', hwp: './rebuild/hwp/hwp-rebuild.mjs?v=528377bd', doc: './rebuild/doc/doc-rebuild.mjs?v=8f710e9c', ppt: './rebuild/ppt/ppt-rebuild.mjs?v=e134033f', pdf: './rebuild/pdf/pdf-rebuild.mjs?v=91b5e94b' };
 const friendly = (e, fallback) => (e && (e.code || e.friendly) && e.message ? e.message : fallback || 'This file could not be prepared for text editing. You can still read it.');
 const cssDone = new WeakSet();
@@ -319,7 +319,9 @@ export async function rebuildEditor(ctx) {
   const api = { undo: () => ctx.api?.undo(), redo: () => ctx.api?.redo() };
 
   // ---- saving ----
-  const hasPictures = () => { for (const k of store.edits.keys()) if (isPicKey(k)) return true; return false; };
+  const hasPictures = () => pictureWork(store);
+  // The password the user typed when the PDF was opened (kept in memory by the PDF reader's window, for Save As of an encrypted PDF).
+  const pdfPassword = () => { try { for (const f of container.querySelectorAll('iframe')) { const p = f.contentWindow?.__hmpPdfPw; if (p) return p; } } catch {} return ''; };
   let pictureIds = null; // doc-picture.mjs, loaded when the first save has pictures
   let fontChoice; // undefined: not asked yet; Uint8Array: chosen; null: continue without
   const applied = new Set();
@@ -327,7 +329,7 @@ export async function rebuildEditor(ctx) {
   function syncModel() {
     const byId = new Map(), get = id => byId.get(id) || byId.set(id, { id }).get(id);
     for (const [key, v] of store.edits) {
-      if (isPicKey(key)) continue; // pictures are written by their own writer (see exportTo)
+      if (isPicWorkKey(key)) continue; // pictures are written by their own writer (see exportTo)
       if (key.startsWith(FMT)) { get(key.slice(FMT.length + 2)).fmt = Array.isArray(v) ? v : []; continue; }
       const t = typeof v === 'string' ? v : v?.gone ? '' : (v?.parts || []).join(' '), id = key.slice(2), o = get(id);
       if (kind === 'pdf' && v?.gone) o.remove = true; else o.text = t;
@@ -360,9 +362,9 @@ export async function rebuildEditor(ctx) {
     async exportTo(format, onChunk, signal, onProgress) {
       if (format === 'hwp' && hasPictures()) throw Object.assign(new Error('Pictures can be added when saving as HWPX. Choose HWPX to keep them.'), { friendly: true, hmpFriendly: true });
       syncModel(); onProgress?.(5);
-      const raw = picturesOf(store), P = raw.length ? (pictureIds ||= await import('./doc-picture.mjs?v=6670fd3a')) : null, pictures = P ? P.rebuildPlaces(raw) : [], textEdits = [...store.edits.keys()].some(k => !isPicKey(k));
-      if (kind === 'pdf' && pictures.length) { // the PDF writer adds the pictures to the original file; the rebuilt model is only given when the words were changed too
-        const r = await P.pdfWithPictures(file, pictures, textEdits ? { model, textEdits: true } : {});
+      const raw = picturesOf(store), edits = editsOf(store), withEdits = hasEdits(edits), P = raw.length || withEdits ? (pictureIds ||= await import('./doc-picture.mjs?v=6670fd3a')) : null, pictures = P ? P.rebuildPlaces(raw) : [], textEdits = [...store.edits.keys()].some(k => !isPicWorkKey(k));
+      if (kind === 'pdf' && (pictures.length || withEdits)) { // the PDF writer adds the pictures to the original file; the rebuilt model is only given when the words were changed too
+        const r = await P.pdfWithPictures(file, pictures, { ...(textEdits ? { model, textEdits: true } : {}), ...(withEdits ? { edits } : {}), ...(pdfPassword() ? { password: pdfPassword() } : {}) });
         signal?.throwIfAborted(); await onChunk(r.blob); if (r.note) ui.toast(r.note); onProgress?.(100); return;
       }
       if (kind === 'pdf') {
@@ -377,8 +379,8 @@ export async function rebuildEditor(ctx) {
         signal?.throwIfAborted(); await onChunk(r.blob);
         if (r.notice) ui.toast(r.notice); else if (r.warnings?.length) ui.toast(r.warnings[0]);
       } else if (mod.saveChunks) {
-        for await (const c of mod.saveChunks(model, { signal, format: format === 'hwp' ? 'hwp' : undefined, ...(pictures.length ? { pictures } : {}) })) { signal?.throwIfAborted(); await onChunk(c); }
-      } else await onChunk(await mod.save(model, pictures.length ? { pictures } : undefined));
+        for await (const c of mod.saveChunks(model, { signal, format: format === 'hwp' ? 'hwp' : undefined, ...(pictures.length ? { pictures } : {}), ...(withEdits ? { edits } : {}) })) { signal?.throwIfAborted(); await onChunk(c); }
+      } else await onChunk(await mod.save(model, pictures.length || withEdits ? { ...(pictures.length ? { pictures } : {}), ...(withEdits ? { edits } : {}) } : undefined));
       onProgress?.(100);
     },
     canTxt: false,

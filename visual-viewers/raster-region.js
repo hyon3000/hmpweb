@@ -128,21 +128,22 @@ function rgbProfile(b){try{
  }catch{return null}}
 // Photoshop image resources (TIFF tag 34377 or PSD resource section). Bounded JPEG only.
 function jpegDimensions(b){if(b[0]!==255||b[1]!==216)return null;const v=dv(b);for(let p=2;p+4<=b.length;){if(b[p++]!==255)return null;while(b[p]===255)p++;const m=b[p++];if(m===0xda||m===0xd9)return null;if(m===0x01||(m>=0xd0&&m<=0xd7))continue;if(p+2>b.length)return null;const n=v.getUint16(p);if(n<2||p+n>b.length)return null;if([0xc0,0xc1,0xc2].includes(m)&&n>=8)return {width:v.getUint16(p+5),height:v.getUint16(p+3)};p+=n}return null}
-async function photoshopResources(src,p,n,signal){let thumbnail=null,icc=null,at=p,end=add(p,n),count=0;ok(end<=src.size,'Photoshop resource bounds');while(at+12<=end&&count++<100000){const a=dv(await src.read(at,7,signal));if(a.getUint32(0)!==0x3842494d)break;const id=a.getUint16(4),nameLen=a.getUint8(6),lp=at+6+((1+nameLen+1)&~1);if(lp+4>end)break;const z=dv(await src.read(lp,4,signal)).getUint32(0),payload=lp+4;if(payload+z>end)break;
+async function photoshopResources(src,p,n,signal){let thumbnail=null,icc=null;ok(add(p,n)<=src.size,'Photoshop resource bounds');
+ await (await psdParser()).walkResources((a,m)=>src.read(a,m,signal),p,n,async(id,payload,z)=>{
  if(id===1039){icc={offset:payload,size:z}}
  if(id===1036&&z>=28&&z<=MiB+28){const h=dv(await src.read(payload,28,signal)),w=h.getUint32(4),hgt=h.getUint32(8),length=h.getUint32(20);if(h.getUint32(0)===1&&w>0&&hgt>0&&w*hgt<=MiB&&w<=2048&&hgt<=2048&&h.getUint16(24)===24&&h.getUint16(26)===1&&length<=z-28&&length<=MiB){const bytes=await range(src,payload+28,length,signal),d=jpegDimensions(bytes);if(d?.width===w&&d?.height===hgt)thumbnail={width:w,height:hgt,bytes}}}
- at=payload+z+(z&1)
- }return {thumbnail,icc}}
+ });return {thumbnail,icc}}
 function validThumbnail(t,w,h,orient=1){return orient===1&&t&&Math.abs(t.width/t.height-w/h)<=Math.max(2/t.height,0.02*w/h)?t:null}
-async function openPSD(file,life){await rasterWasm();const src=source(file,life),h=dv(await src.read(0,26)),version=h.getUint16(4),psb=version===2;
- ok(h.getUint32(0)===0x38425053&&(version===1||psb),'Invalid PSD/PSB header');const channels=h.getUint16(12),height=h.getUint32(14),width=h.getUint32(18),depth=h.getUint16(22),mode=h.getUint16(24),baseChannels=({0:1,1:1,2:1,3:3,4:4,8:1})[mode];
+// The PSD structure parser is the one shared module visual-viewers/psd-parse.js (loaded here on first use when the page did not load it).
+async function psdParser(){if(g.HMPPsdParse)return g.HMPPsdParse;if(typeof importScripts==='function')importScripts('./psd-parse.js');else if(RBASE)await new Promise((res,rej)=>{const s=document.createElement('script');s.src=new URL('./psd-parse.js',RBASE).href;s.onload=res;s.onerror=rej;document.head.append(s)});ok(g.HMPPsdParse,'PSD parser module is missing');return g.HMPPsdParse}
+async function openPSD(file,life){await rasterWasm();const PP=await psdParser(),src=source(file,life);let ph;try{ph=PP.parseHeader(await src.read(0,26))}catch{throw Error('Invalid PSD/PSB header')}
+ const psb=ph.psb,channels=ph.channels,height=ph.height,width=ph.width,depth=ph.depth,mode=ph.mode,baseChannels=({0:1,1:1,2:1,3:3,4:4,8:1})[mode];
  ok(width>0&&height>0&&width<=(psb?300000:30000)&&height<=(psb?300000:30000)&&channels>=baseChannels&&channels<=56&&[1,8,16,32].includes(depth)&&baseChannels&&((depth===1)===(mode===0))&&(mode!==2||depth===8),'Unsupported PSD dimensions, bit depth or color mode');
- let p=26,palette=null,alpha=false,icc=null,thumbnail=null;for(let s=0;s<3;s++){const nlen=psb&&s===2?8:4,v=dv(await src.read(p,nlen));const n=nlen===8?safe(v.getBigUint64(0)):v.getUint32(0);p=add(p,nlen);ok(add(p,n)<=src.size,'PSD section outside file');
-  if(s===0&&mode===2){ok(n>=768,'Invalid PSD palette');palette=await src.read(p,768)}
-  if(s===1){({thumbnail,icc}=await photoshopResources(src,p,n,life))}
-  if(s===2&&n>=nlen+2){const v=dv(await src.read(p,nlen+2));const inner=nlen===8?safe(v.getBigUint64(0)):v.getUint32(0);if(inner>=2&&inner<=n-nlen)alpha=v.getInt16(nlen)<0}
-  p+=n;
- }
+ let palette=null,alpha=false,icc=null,thumbnail=null;const where=await PP.locate((a,n)=>src.read(a,n),src.size,ph).catch(()=>{throw Error('PSD section outside file')});
+ if(mode===2){ok(where.colorMode.len>=768,'Invalid PSD palette');palette=await src.read(where.colorMode.off,768)}
+ ({thumbnail,icc}=await photoshopResources(src,where.resources.off,where.resources.len,life));
+ {const L=where.layers,nlen=L.lenSize;if(L.len>=nlen+2){const v=dv(await src.read(L.off,nlen+2));const inner=nlen===8?safe(v.getBigUint64(0)):v.getUint32(0);if(inner>=2&&inner<=L.len-nlen)alpha=v.getInt16(nlen)<0}}
+ let p=where.imageData;
  const compression=dv(await src.read(p,2)).getUint16(0);p+=2;ok(compression<=3,'Unsupported PSD composite compression');const bytes=depth/8,rowBytes=Math.ceil(width*depth/8),totalRows=mul(channels,height),expected=mul(totalRows,rowBytes);ok(rowBytes<=SMALL,'PSD row exceeds bounded decoder limit');
  const store=storage(life),tableStart=p,entry=psb?4:2,tableEnd=add(p,mul(totalRows,entry));
  let stride=Math.max(1,Math.ceil(totalRows/8192)),points=new Float64Array(Math.ceil(totalRows/stride)+1),built=0,offset=tableEnd;
