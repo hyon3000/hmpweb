@@ -5,6 +5,7 @@ throw-away self-signed certificate (the profile accepts it) and answers 429 + Re
 the real server. A proxy, not a fetch wrapper, so module workers and the service worker are affected exactly like the page.
 Checks: (1) a module worker importing rhwp-loader.mjs boots the 11.8 MB rHWP wasm; (2) opening a real .hwp shows the rHWP view (not the text
 fallback) with no raw error text on the page; (3) the proxy saw 429s for raw and a tunnel to jsDelivr.
+SKIPs (exit 0, one SKIP line) when cdn.jsdelivr.net / raw.githubusercontent.com cannot be reached (CI without network).
 Run: taskset -c 0-15 nice -n 10 python3.12 test-storage-429.py   (needs network for jsDelivr)"""
 import functools, http.server, os, pathlib, select, shutil, signal, socket, socketserver, ssl, subprocess, sys, tempfile, threading, time
 signal.signal(signal.SIGTERM, lambda *a: sys.exit(1))
@@ -13,6 +14,8 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
 
+try: socket.create_connection(('cdn.jsdelivr.net', 443), 5).close(); socket.create_connection(('raw.githubusercontent.com', 443), 5).close()
+except OSError: print('SKIP test-storage-429.py: no network to cdn.jsdelivr.net / raw.githubusercontent.com (the hosted engines are fetched for real)'); sys.exit(0)
 root = pathlib.Path(__file__).resolve().parent
 GECKO = '/home/a/.cache/selenium/geckodriver/linux64/0.37.1/geckodriver'
 tmp = pathlib.Path(tempfile.mkdtemp(prefix='hmp-429-'))
@@ -100,6 +103,19 @@ try:
     check('.hwp opens in the rHWP view (no text fallback)', ok)
     txt = d.execute_script("return document.body.innerText")
     check('no raw error text on the page', not any(s in txt for s in ('429', 'Too Many', 'TypeError', 'NetworkError', 'Failed to fetch', 'HTTP ')), '')
+    # (3) the same helper from the PAGE thread (not a worker): fetchStorage directly and through the asset layer (hmpFetchAsset)
+    d.get(base + 'index_dev.html'); time.sleep(3); d.set_script_timeout(90); n429 = log['raw429']
+    r = d.execute_async_script("""const done=arguments[arguments.length-1];(async()=>{const o={};
+      try{await import(new URL('hmp-storage-fetch.js?v=0',location.href).href)}catch(e){}   // a module import runs the helper a second time (as the TeX engine module does)
+      try{const r=await hmpStorage.fetchStorage('onnx-community/whisper-large-v3-turbo/resolve/main/preprocessor_config.json',{bytes:340});o.a=[r.status,(await r.arrayBuffer()).byteLength,r.url]}catch(e){o.a='ERR '+e}
+      try{const r=await hmpFetchAsset('onnx-community/whisper-large-v3-turbo/resolve/main/config.json');o.b=[r.status,(await r.arrayBuffer()).byteLength,r.url]}catch(e){o.b='ERR '+e}
+      done(o)})()""")
+    a, b = r.get('a'), r.get('b')
+    check('page thread: hmpStorage.fetchStorage returns 200, 340 bytes, via jsDelivr', isinstance(a, list) and a[0] == 200 and a[1] == 340 and 'cdn.jsdelivr.net' in a[2], str(a))
+    check('page thread: hmpFetchAsset returns 200, 1332 bytes, via jsDelivr', isinstance(b, list) and b[0] == 200 and b[1] == 1332 and 'cdn.jsdelivr.net' in b[2], str(b))
+    check('raw answered 429 for the page-thread reads', log['raw429'] > n429, 'raw429 +%d' % (log['raw429'] - n429))
+    # A TeX compile under 429 is not part of this test: every TeX Live file is a separate request (about 0.7 s each through jsDelivr), so one
+    # compile takes minutes. The TeX file reads are covered by test-storage-fetch-sync.cjs.
 finally:
     if d:
         try: d.quit()

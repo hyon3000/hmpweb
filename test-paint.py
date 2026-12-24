@@ -78,7 +78,8 @@ def launch(w, h):
         if ih < h: d.set_window_size(ww, hh + round((h - ih) * z)); time.sleep(.6)
     js("""window.__errs=[];addEventListener('error',e=>__errs.push('error: '+e.message+' @'+(e.filename||'')+':'+e.lineno));
       addEventListener('unhandledrejection',e=>__errs.push('rejection: '+String(e.reason&&(e.reason.stack||e.reason.message)||e.reason)));
-      const ce=console.error;console.error=(...a)=>{__errs.push('console.error: '+a.map(x=>x&&x.stack||String(x)).join(' '));ce(...a)};""")
+      const ce=console.error;console.error=(...a)=>{__errs.push('console.error: '+a.map(x=>x&&x.stack||String(x)).join(' '));ce(...a)};
+      window.__warns=[];const cw=console.warn;console.warn=(...a)=>{if(String(a[0]).startsWith('[paint'))__warns.push(a.map(x=>x&&x.stack||String(x)).join(' '));cw(...a)};""")
 def js(s, *a): return d.execute_script(s, *a)
 def wait(cond, t=20, step=.25):
     end = time.time() + t
@@ -295,6 +296,43 @@ try:
         check('a new shape is still editable (not yet on the picture)', js('return !!__T.app._tool.s'))
         js("__T.app._tool.restyle({ width: 9 })"); keys(Keys.ENTER)
         check('  and its new outline size is used', js('return __T.count(556,16,626,86,"dark")') >= 600, str(js('return __T.count(556,16,626,86,"dark")')))
+
+    @part('tool marks and feature tools')
+    def _():
+        js("__T.app.newImage(400, 300, [255,255,255,255])"); time.sleep(.3); js("__T.app.view.actual()"); time.sleep(.3)
+        OV = """const v=__T.app.view,c=v.ov.getContext('2d'),d=v.dpr;v.paintOverlay();
+          const at=(x,y)=>{const p=v.toScreen(x,y);return Array.from(c.getImageData(Math.round(p.x*d),Math.round(p.y*d),1,1).data)};"""
+        # the brush outline follows the pointer (the tool's own marks are drawn on the overlay)
+        js("__T.app.setOpt('size', 40); __T.app.setTool('pencil'); __T.app.setTool('brush'); __T.app.view.cursor={x:200,y:150}")
+        ring = js(OV + "return [at(220,150)[3]||at(219,150)[3]||at(221,150)[3], at(200,150)[3]]")
+        check('the brush outline is drawn around the pointer', ring[0] > 0 and ring[1] == 0, str(ring))
+        js("__T.app.view.cursor=null; __T.app.setOpt('size', 8)")
+        # the crop tool darkens what will be cut away and shows its handles
+        js("__T.app.setTool('crop')"); time.sleep(.2)
+        cm = js(OV + "return {outside: at(-8,150)[3], inside: at(50,50)[3], corner: at(400,300)[3]}")
+        check('the crop tool shades outside the crop box and shows its handles', 90 <= cm['outside'] <= 140 and cm['inside'] == 0 and cm['corner'] > 200, str(cm))
+        gesture([(400, 300), (350, 260), (300, 220)]); time.sleep(.2)
+        cm2 = js(OV + "return {cut: at(350,260)[3], kept: at(150,120)[3], box: __T.app._tool.c}")
+        check('  dragging a corner handle makes the box smaller and the shading follows', 90 <= cm2['cut'] <= 140 and cm2['kept'] == 0 and cm2['box']['w'] == 300 and cm2['box']['h'] == 220, str(cm2))
+        shot('04b-crop-marks-1280', 'Crop tool: outside the crop box is darkened, with handles, thirds and the size')
+        keys(Keys.ESCAPE); js("__T.app.setTool('brush')")
+        # the colour picker and the magnifier are features now (ext/tools/): their keys, ribbon buttons and toolbox places
+        js("__T.app.focusCanvas()"); keys('i'); time.sleep(.2)
+        check('I chooses the colour picker (a feature tool)', st()['tool'] == 'picker', str(st()['tool']))
+        keys('z'); time.sleep(.2)
+        check('Z chooses the magnifier (a feature tool)', st()['tool'] == 'magnifier', str(st()['tool']))
+        check('  with its zoom cursor', js("return getComputedStyle(__T.app.view.stage).cursor") == 'zoom-in', js("return getComputedStyle(__T.app.view.stage).cursor"))
+        keys('b'); time.sleep(.2)
+        check('B still chooses the brush', st()['tool'] == 'brush', str(st()['tool']))
+        rb = js("return [...document.querySelectorAll('#dlg-paint .pt-ribbon [data-tool]')].map(b=>b.dataset.tool)")
+        check('the ribbon has the Picker and Zoom buttons', 'picker' in rb and 'magnifier' in rb, str(rb))
+        js("document.querySelector('#dlg-paint .pt-ribbon [data-tool=magnifier]').click()"); time.sleep(.2)
+        check('  and they work', st()['tool'] == 'magnifier' and js("return document.querySelector('#dlg-paint .pt-ribbon [data-tool=magnifier]').classList.contains('on')"), str(st()['tool']))
+        tb = js("return [...document.querySelectorAll('#dlg-paint .pt-toolbox .pt-tool')].map(b=>b.dataset.tool)")
+        check('the toolbox keeps them in their places', tb.index('magnifier') == tb.index('hand') + 1 and tb.index('picker') == tb.index('crop') + 1, str(tb))
+        opt = js("return document.querySelector('#dlg-paint .pt-optbar')?.textContent || ''")
+        check('the magnifier\'s options are in the options bar', 'Zoom in' in opt and 'Fit' in opt, opt[:200])
+        js("__T.app.setTool('brush')")
 
     @part('selection move rotate scale')
     def _():
@@ -580,6 +618,9 @@ try:
         errs = js('return __errs') or []
         print('NOTE page errors during the 1280 run:', len(errs), *errs[:12], sep='\n  ', flush=True)
         check('no page errors during the 1280 run', not [e for e in errs if 'paint' in e.lower()], str(errs[:8]))
+        warns = js('return __warns') or []
+        print('NOTE Paint console notes during the 1280 run:', len(warns), *[w[:300] for w in warns[:12]], sep='\n  ', flush=True)
+        check('no tool marks, overlay, layer type or feature failed to draw or start', not [w for w in warns if any(k in w for k in ('tool overlay', '] overlay', 'layer type', 'feature', 'paint ext'))], str(warns[:6]))
 
     # ================= phone width =================
     if not ONLY or 'phone' in ONLY: launch(390, 844)

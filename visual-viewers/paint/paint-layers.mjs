@@ -7,6 +7,7 @@ import { pathPolygon, pathCommands } from './paint-tools.mjs?v=0';
 import { Stroke } from './paint-brush.mjs?v=0';
 import { h, openDialog, numberField, paramControls } from './paint-ui.mjs?v=0';
 import { STILL_ADDING } from './paint-adjust.mjs?v=0';
+import { WorkerQueue } from './paint-jobs.mjs?v=0';
 
 const canvasImage = cv => ({ width: cv.width, height: cv.height, data: cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data });
 let layersLib = null, layersTried = null;
@@ -140,30 +141,17 @@ export function installLayerCommands(app) {
 
 /* ===================== separate, select and combine (the layer library) ===================== */
 const friendlyErr = m => Object.assign(new Error(m), { friendly: true });
-let opWorker = null, opSeq = 0;
-function worker() {
-  if (opWorker) return opWorker;
-  try { opWorker = new Worker(new URL('./paint-worker.mjs?v=0', import.meta.url), { type: 'module' }); } catch { opWorker = null; }
-  return opWorker;
-}
+// One worker runs the operations one after another (paint-jobs.mjs): cancelling one never ends another.
+const opJobs = new WorkerQueue(() => typeof Worker === 'undefined' ? null : new Worker(new URL('./paint-worker.mjs?v=0', import.meta.url), { type: 'module' }));
 // Runs a heavy operation with a progress bar and Cancel: in the worker, or here when no worker can start.
 export async function runOp(app, op, args, title) {
   const ac = new AbortController(), bar = app.progress(title + '…', () => ac.abort(), { now: true });
   try {
-    const w = worker();
-    if (w) {
-      try {
-        return await new Promise((resolve, reject) => {
-          const n = ++opSeq;
-          const done = (fn, v) => { w.removeEventListener('message', onMsg); w.removeEventListener('error', onErr); ac.signal.removeEventListener('abort', onAbort); fn(v); };
-          const onMsg = ev => { const m = ev.data || {}; if (m.n !== n) return; if (m.progress !== undefined) { bar.set(m.progress); return; } if (m.error) done(reject, friendlyErr(m.error)); else done(resolve, m.res); };
-          const onErr = ev => { ev.preventDefault?.(); try { w.terminate(); } catch { /* gone */ } opWorker = null; done(reject, Object.assign(new Error('worker'), { fallback: true })); };
-          const onAbort = () => { try { w.terminate(); } catch { /* gone */ } opWorker = null; done(reject, Object.assign(new Error('Cancelled'), { name: 'AbortError' })); };
-          w.addEventListener('message', onMsg); w.addEventListener('error', onErr); ac.signal.addEventListener('abort', onAbort);
-          w.postMessage({ n, op, args });
-        });
-      } catch (e) { if (!e.fallback) throw e; }
-    }
+    try {
+      const m = await opJobs.run({ op, args }, { onProgress: v => bar.set(v), signal: ac.signal });
+      if (m.error) throw friendlyErr(m.error);
+      return m.res;
+    } catch (e) { if (!e.fallback) throw e; }
     await new Promise(r => setTimeout(r, 40)); // let the progress bar show first
     const [L, ops] = await Promise.all([loadLayersLib(), import('./paint-ops.mjs?v=0')]);
     if (!L) throw friendlyErr(STILL_ADDING);
@@ -359,15 +347,18 @@ export async function layerStyleDialog(app) {
 }
 
 /* ===================== panels ===================== */
+const safeCall = fn => { try { fn(); return true; } catch (e) { console.warn('[paint] layer type thumbnail', e); return false; } };
 export function buildPanels(app, host) {
   const tabs = [['layers', 'Layers'], ['history', 'History'], ['channels', 'Channels'], ['paths', 'Paths'], ['histogram', 'Histogram'], ['adjust', 'Adjustments'], ['filters', 'Filters']];
+  for (const p of app.ext?.panels() || []) { const k = p.after ? tabs.findIndex(t => t[0] === p.after) : -1; tabs.splice(k < 0 ? tabs.length : k + 1, 0, [p.id, p.name]); } // the features' panels
   const bar = h('div', { class: 'pt-tabs', role: 'tablist' }), body = h('div', { class: 'pt-panel-body' });
   let cur = 'layers';
   const show = id => { cur = id; for (const b of bar.children) b.setAttribute('aria-selected', String(b.dataset.id === id)); render(); };
   for (const [id, name] of tabs) { const b = h('button', { type: 'button', role: 'tab', dataset: { id }, textContent: name }); b.addEventListener('click', () => show(id)); bar.append(b); }
   host.append(bar, body);
   let pending = 0;
-  const render = () => { pending = 0; if (host.hidden || !app.advanced) return; body.replaceChildren(({ layers: layersPanel, history: historyPanel, channels: channelsPanel, paths: pathsPanel, histogram: histogramPanel, adjust: adjustPanel, filters: filtersPanel })[cur](app)); };
+  const own = { layers: layersPanel, history: historyPanel, channels: channelsPanel, paths: pathsPanel, histogram: histogramPanel, adjust: adjustPanel, filters: filtersPanel };
+  const render = () => { pending = 0; if (host.hidden || !app.advanced) return; body.replaceChildren(own[cur] ? own[cur](app) : app.ext.renderPanel(cur)); };
   app.refreshPanels = () => { if (!pending) pending = requestAnimationFrame(render); };
   app.showPanel = show;
   show('layers');
@@ -399,13 +390,15 @@ function layersPanel(app) {
     const row = h('div', { class: 'pt-layerrow' + (i === app.active ? ' on' : '') + (app.picked.has(x) ? ' picked' : '') + (g ? ' ingroup' : ''), role: 'option', 'aria-selected': String(i === app.active), draggable: true, dataset: { i } });
     const eye = h('button', { type: 'button', class: 'pt-eye' + (x.visible ? ' on' : ''), title: x.visible ? 'Hide this layer' : 'Show this layer', 'aria-label': (x.visible ? 'Hide ' : 'Show ') + x.name, textContent: x.visible ? '👁︎' : '·' });
     eye.addEventListener('click', e => { e.stopPropagation(); app.toggleVisible(x); });
-    const th = h('canvas', { width: 40, height: 30, class: 'pt-lthumb' }); drawLayerThumb(app, th, x);
+    const lt = x.ext?.type ? app.ext?.layerType(x.ext.type) : null; // a feature's layer type: its own thumbnail and mark, double-click changes it
+    const th = h('canvas', { width: 40, height: 30, class: 'pt-lthumb' }); if (!lt?.thumb || !safeCall(() => lt.thumb(th, x, lt.api))) drawLayerThumb(app, th, x);
+    if (lt?.edit) { th.title = 'Double-click to change'; th.addEventListener('dblclick', e => { e.stopPropagation(); Promise.resolve().then(() => lt.edit(x, lt.api)).catch(err => app.fail(err)); }); }
     const parts = [eye, x.clip ? h('span', { class: 'pt-clipmark', title: 'Clipped to the layer below', textContent: '↳' }) : null, th];
     if (x.mask) { const mt = h('canvas', { width: 30, height: 30, class: 'pt-mthumb' + (app.editMask && i === app.active ? ' on' : '') + (x.mask.enabled === false ? ' off' : ''), title: 'Layer mask: click to paint on it' }); drawMaskThumb(mt, x.mask); mt.addEventListener('click', e => { e.stopPropagation(); app.setActive(i); app.editMask = !(app.editMask && i === app.active) || i !== app.active; app.refreshPanels(); app.onLayers?.(); }); parts.push(mt); }
     const name = h('span', { class: 'pt-lname', textContent: x.name });
     name.addEventListener('dblclick', e => { e.stopPropagation(); const inp = h('input', { type: 'text', value: x.name, class: 'pt-lrename', 'aria-label': 'Layer name' }); name.replaceWith(inp); inp.focus(); inp.select(); const done = () => { app.renameLayer(x, inp.value.trim()); app.refreshPanels(); }; inp.addEventListener('blur', done); inp.addEventListener('keydown', ev => { ev.stopPropagation(); if (ev.key === 'Enter') inp.blur(); if (ev.key === 'Escape') { inp.value = x.name; inp.blur(); } }); });
     parts.push(name);
-    const marks = [x.locked ? '🔒︎' : x.lockPixels ? '✎' : x.lockPosition ? '✥' : x.lockAlpha ? '▦' : '', x.link ? '🔗︎' : '', app.hasStyles(x) ? 'fx' : '', x.text ? 'T' : ''].filter(Boolean).join(' ');
+    const marks = [x.locked ? '🔒︎' : x.lockPixels ? '✎' : x.lockPosition ? '✥' : x.lockAlpha ? '▦' : '', x.link ? '🔗︎' : '', app.hasStyles(x) ? 'fx' : '', x.text ? 'T' : '', lt?.mark || ''].filter(Boolean).join(' ');
     if (marks) parts.push(h('span', { class: 'pt-lmarks', textContent: marks }));
     row.append(...parts.filter(Boolean));
     row.addEventListener('click', e => { if (e.shiftKey || e.ctrlKey || e.metaKey) { app.picked.has(x) ? app.picked.delete(x) : app.picked.add(x); app.picked.add(app.layer); } else { app.picked.clear(); app.editMask = false; } app.setActive(i); });

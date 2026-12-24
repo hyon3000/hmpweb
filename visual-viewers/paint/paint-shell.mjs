@@ -13,13 +13,17 @@ import { groupsOf } from './paint-effects.mjs?v=0';
 
 const SEP = '-';
 const isNarrow = app => app.shell.root.clientWidth < 640;
-const TOOLBOX = [
+// Paint's own tools; the features' tools (ext/features.mjs, e.g. the colour picker and the magnifier) go in their places.
+export const TOOLBOX = [
   ['move', '✥', 'V'], ['select-rect', '⬚', 'M'], ['select-ellipse', '◯', 'Shift+M'], ['select-free', '➰', 'L'], ['select-poly', '⬠', 'Shift+L'], ['wand', '✨', 'W'],
-  ['crop', '⌗', 'C'], ['picker', '💧', 'I'], ['brush', '🖌', 'B'], ['pencil', '✏', 'N'], ['eraser', '⌫', 'E'], ['fill', '🪣', 'K'], ['gradient', '▤', 'G'],
+  ['crop', '⌗', 'C'], ['brush', '🖌', 'B'], ['pencil', '✏', 'N'], ['eraser', '⌫', 'E'], ['fill', '🪣', 'K'], ['gradient', '▤', 'G'],
   ['clone', '⎘', 'S'], ['heal', '✚', 'J'], ['smudge', '☝', ''], ['blur', '💧︎', 'R'], ['sharpen', '△', ''], ['dodge', '◐', 'O'], ['burn', '◑', 'Shift+O'], ['sponge', '◍', ''],
-  ['text', 'T', 'T'], ['line', '╱', ''], ['curve', '∿', ''], ['shape', '⬟', 'U'], ['pen', '✒', 'P'], ['hand', '✋', 'H'], ['magnifier', '🔍', 'Z'],
+  ['text', 'T', 'T'], ['line', '╱', ''], ['curve', '∿', ''], ['shape', '⬟', 'U'], ['pen', '✒', 'P'], ['hand', '✋', 'H'],
 ];
 const ICON = Object.fromEntries(TOOLBOX.map(([id, i]) => [id, i]));
+const iconOf = (app, id) => app.ext?.tool(id)?.icon || ICON[id] || '';
+const nameOf = (app, id) => app.ext?.tool(id)?.name || TOOL_NAMES[id] || '';
+const hasTool = (app, id) => !!(ICON[id] || app.ext?.tool(id));
 
 export function buildShell(app) {
   const root = app.dialog;
@@ -41,9 +45,10 @@ export function buildShell(app) {
   panelToggle.addEventListener('click', () => { appEl.classList.toggle('pt-panels-open'); panelToggle.textContent = appEl.classList.contains('pt-panels-open') ? '✕ Close panels' : 'Layers ▸'; app.view.resize(); app.refreshPanels(); });
   const status = h('div', { class: 'pt-statusbar' });
   const progress = h('div', { class: 'pt-progress', hidden: true, role: 'status' });
-  const appEl = h('div', { class: 'pt-app' }, titlebar, menubar, ribbon, optbar, h('div', { class: 'pt-body' }, toolbox, wrap, panels, panelToggle), status, progress);
+  const slots = { top: h('div', { class: 'pt-slot pt-slot-top' }), status: h('span', { class: 'pt-slot pt-slot-status' }) }; // empty places for the features' own bars
+  const appEl = h('div', { class: 'pt-app' }, titlebar, menubar, ribbon, optbar, slots.top, h('div', { class: 'pt-body' }, toolbox, wrap, panels, panelToggle), status, progress);
   root.append(appEl);
-  const shell = { root: appEl, wrap, stage };
+  const shell = { root: appEl, wrap, stage, slot: name => slots[name] || null };
   app.shell = shell;
 
   /* ----- status bar ----- */
@@ -55,7 +60,7 @@ export function buildShell(app) {
   zSlider.addEventListener('input', () => app.view.zoomTo(Math.exp(lz0 + (lz1 - lz0) * zSlider.value / 1000)));
   zOut.addEventListener('click', () => app.view.zoomStep(-1)); zIn.addEventListener('click', () => app.view.zoomStep(1));
   zPct.addEventListener('click', () => app.view.fit());
-  status.append(sCursor, sSel, sSize, sMsg, h('span', { class: 'pt-zoom' }, zOut, zSlider, zIn, zPct));
+  status.append(sCursor, sSel, sSize, sMsg, slots.status, h('span', { class: 'pt-zoom' }, zOut, zSlider, zIn, zPct));
   let msgTimer = 0;
   shell.message = (text, kind) => { sMsg.textContent = text || ''; sMsg.className = 'pt-s-msg' + (kind === 'error' ? ' pt-err' : ''); sMsg.title = text || ''; clearTimeout(msgTimer); if (text) msgTimer = setTimeout(() => { if (sMsg.textContent === text) sMsg.textContent = ''; }, kind === 'error' ? 12000 : 7000); };
   const syncStatus = () => {
@@ -65,7 +70,7 @@ export function buildShell(app) {
     const z = app.view?.zoom || 1; zPct.textContent = Math.round(z * 1000) / 10 + '%'; zSlider.value = String(Math.round((Math.log(z) - lz0) / (lz1 - lz0) * 1000));
   };
   app.onCursor = p => { sCursor.textContent = p ? `✛ ${fmtUnit(Math.floor(p.x), app.units, app.doc.resolution || 96)}, ${fmtUnit(Math.floor(p.y), app.units, app.doc.resolution || 96)}` : ''; };
-  app.onView = () => { syncStatus(); app._tool?.place?.(); };
+  app.onView = () => { syncStatus(); app._tool?.place?.(); app.ext?.emit('view'); };
   app.onSelDrag = r => { sSel.textContent = r ? `▭ ${r.w} × ${r.h}` : ''; };
 
   /* ----- progress bar with Cancel ----- */
@@ -85,11 +90,12 @@ export function buildShell(app) {
   const closeFrom = n => { while (levels.length > n) levels.pop()?.remove(); };
   const closeMenus = () => { closeFrom(0); openBtn?.setAttribute('aria-expanded', 'false'); openBtn = null; };
   shell.closeMenus = closeMenus;
-  const runItem = it => { closeMenus(); app.focusCanvas(); Promise.resolve().then(() => it.run()).catch(e => app.fail(e)); };
+  // path: the menu names down to the item, e.g. ['Image', 'Rotate 90° right'] (features can record and replay it)
+  const runItem = (it, path) => { closeMenus(); app.focusCanvas(); app.ext?.emit('command', { path, label: it.label }); Promise.resolve().then(() => it.run()).catch(e => app.fail(e)); };
   const place = (el, x, y) => { const pr = appEl.getBoundingClientRect(), w = el.offsetWidth, hh = el.offsetHeight; Object.assign(el.style, { left: Math.max(0, Math.min(x, pr.width - w)) + 'px', top: Math.max(0, Math.min(y, pr.height - hh)) + 'px' }); };
-  const renderMenu = async (items, host, back, level = 0) => {
+  const renderMenu = async (items, host, back, level = 0, path = []) => {
     host.replaceChildren();
-    if (back) { const b = h('button', { type: 'button', class: 'pt-mi pt-back', role: 'menuitem', textContent: '‹ ' + back.label }); b.addEventListener('click', () => renderMenu(back.items, host, back.back, level)); host.append(b); }
+    if (back) { const b = h('button', { type: 'button', class: 'pt-mi pt-back', role: 'menuitem', textContent: '‹ ' + back.label }); b.addEventListener('click', () => renderMenu(back.items, host, back.back, level, back.path)); host.append(b); }
     if (typeof items === 'function') { host.append(h('div', { class: 'pt-mi pt-dim', textContent: 'Loading…' })); items = await items(); host.replaceChildren(...[...host.children].filter(c => c.classList.contains('pt-back'))); }
     for (const it of items) {
       if (!it) continue;
@@ -100,19 +106,19 @@ export function buildShell(app) {
       if (it.sub) {
         const open = () => {
           if (!host.isConnected) return;
-          if (isNarrow(app)) { renderMenu(it.sub, host, { label: it.label, items, back }, level).then(() => host.querySelector('.pt-mi:not([disabled])')?.focus({ preventScroll: true })); return; } // phones: the submenu replaces the menu, with a way back
+          if (isNarrow(app)) { renderMenu(it.sub, host, { label: it.label, items, back, path }, level, [...path, it.label]).then(() => host.querySelector('.pt-mi:not([disabled])')?.focus({ preventScroll: true })); return; } // phones: the submenu replaces the menu, with a way back
           if (levels[level + 1]?._owner === b) return;
           closeFrom(level + 1);
           const sub = h('div', { class: 'pt-menu pt-submenu', role: 'menu', 'aria-label': it.label });
           sub._owner = b; appEl.append(sub); levels[level + 1] = sub;
           const r = b.getBoundingClientRect(), pr = appEl.getBoundingClientRect();
-          renderMenu(it.sub, sub, null, level + 1).then(() => { const w = sub.offsetWidth; let x = r.right - pr.left - 2; if (x + w > pr.width) x = r.left - pr.left - w + 2; place(sub, x, r.top - pr.top - 4); });
+          renderMenu(it.sub, sub, null, level + 1, [...path, it.label]).then(() => { const w = sub.offsetWidth; let x = r.right - pr.left - 2; if (x + w > pr.width) x = r.left - pr.left - w + 2; place(sub, x, r.top - pr.top - 4); });
         };
         b.addEventListener('click', open);
         b.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') { clearTimeout(b._t); b._t = setTimeout(open, 120); } });
         b.addEventListener('pointerleave', () => clearTimeout(b._t));
       } else {
-        b.addEventListener('click', () => runItem(it));
+        b.addEventListener('click', () => runItem(it, [...path, it.label]));
         b.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse' && !isNarrow(app)) closeFrom(level + 1); });
       }
       host.append(b);
@@ -122,7 +128,7 @@ export function buildShell(app) {
     closeMenus();
     const m = h('div', { class: 'pt-menu', role: 'menu' });
     appEl.append(m); levels = [m]; openBtn = btn; btn.setAttribute('aria-expanded', 'true');
-    renderMenu(items, m).then(() => { if (levels[0] !== m) return; const r = btn.getBoundingClientRect(), pr = appEl.getBoundingClientRect(); place(m, r.left - pr.left, r.bottom - pr.top); m.querySelector('.pt-mi:not([disabled])')?.focus({ preventScroll: true }); });
+    renderMenu(items, m, null, 0, [btn.dataset.menu || (btn.title || btn.textContent).replace(/\s*▾$/, '').trim()]).then(() => { if (levels[0] !== m) return; const r = btn.getBoundingClientRect(), pr = appEl.getBoundingClientRect(); place(m, r.left - pr.left, r.bottom - pr.top); m.querySelector('.pt-mi:not([disabled])')?.focus({ preventScroll: true }); });
   };
   shell.openMenu = openMenu;
   appEl.addEventListener('pointerdown', e => { if (levels.length && !e.target.closest('.pt-menu') && !e.target.closest('.pt-menubtn') && !e.target.closest('.pt-ddbtn')) closeMenus(); }, true);
@@ -134,7 +140,8 @@ export function buildShell(app) {
     if (e.key === 'ArrowRight' && cur?.classList.contains('pt-hassub')) { e.preventDefault(); cur.click(); setTimeout(() => levels.at(-1)?.querySelector('.pt-mi:not([disabled])')?.focus(), 200); }
     if (e.key === 'ArrowLeft' && level > 0) { e.preventDefault(); const owner = levels[level]._owner; closeFrom(level); owner?.focus(); }
   });
-  const MENUS = menuDefs(app);
+  const MENUS = app.ext ? app.ext.menus(menuDefs(app)) : menuDefs(app); // with the features' menu items
+  shell.menus = MENUS;
   for (const [name, items] of MENUS) {
     const b = h('button', { type: 'button', class: 'pt-menubtn', role: 'menuitem', 'aria-haspopup': 'menu', 'aria-expanded': 'false', textContent: name, dataset: { menu: name } });
     b.addEventListener('click', () => openBtn === b ? closeMenus() : openMenu(b, items));
@@ -145,8 +152,8 @@ export function buildShell(app) {
   /* ----- ribbon (simple view, like Windows Paint) ----- */
   buildRibbon(app, ribbon, openMenu);
   /* ----- toolbox (Advanced) ----- */
-  for (const [id, icon, key] of TOOLBOX) {
-    const b = h('button', { type: 'button', class: 'pt-tool', dataset: { tool: id }, title: TOOL_NAMES[id] + (key ? ' (' + key + ')' : ''), 'aria-label': TOOL_NAMES[id], textContent: icon });
+  for (const [id, icon, key] of app.ext ? app.ext.toolbox(TOOLBOX) : TOOLBOX) {
+    const b = h('button', { type: 'button', class: 'pt-tool', dataset: { tool: id }, title: nameOf(app, id) + (key ? ' (' + key + ')' : ''), 'aria-label': nameOf(app, id), textContent: icon });
     b.addEventListener('click', () => app.setTool(id));
     toolbox.append(b);
   }
@@ -185,7 +192,8 @@ export function buildShell(app) {
 
 /* ===================== menus ===================== */
 const M = (label, run, o = {}) => ({ label, run, ...o });
-function menuDefs(app) {
+// Paint's own menus (no DOM is made here, so tests can read them); the features' items are merged in by app.ext.menus().
+export function menuDefs(app) {
   const noSel = () => !app.sel, noFloat = () => !app.float, one = () => app.doc.layers.length < 2;
   const lib = async group => { const ops = await libOperations(); const list = ops.filter(o => o.group === group).map(o => M(o.name, () => runLibOp(app, o))); return list.length ? list : [M('This part of Paint is still being added.', () => {}, { disabled: () => true })]; };
   const effectsOf = async group => { const all = await app.effectList(); const list = all.filter(e => e.group === group); if (group === 'Sharpen') list.sort((a, b) => (/blurry/i.test(b.name) ? 1 : 0) - (/blurry/i.test(a.name) ? 1 : 0)); return list.map(e => M(e.name + (e.params?.length ? '…' : ''), () => app.openEffect(e))); };
@@ -253,7 +261,7 @@ function buildRibbon(app, ribbon, openMenu) {
   const big = (icon, label, run, title) => { const b = h('button', { type: 'button', class: 'pt-rbig', title: title || label }, h('span', { class: 'pt-ricon', textContent: icon }), h('span', { textContent: label })); b.addEventListener('click', run); return b; };
   const small = (icon, label, run, title, data) => { const b = h('button', { type: 'button', class: 'pt-rsmall', title: title || label, 'aria-label': label, dataset: data || {} }, h('span', { class: 'pt-ricon', textContent: icon }), h('span', { class: 'pt-rlabel', textContent: label })); b.addEventListener('click', run); return b; };
   const dd = (icon, label, items, title) => { const b = h('button', { type: 'button', class: 'pt-rbig pt-ddbtn', title: title || label, 'aria-haspopup': 'menu' }, h('span', { class: 'pt-ricon', textContent: icon }), h('span', { textContent: label + ' ▾' })); b.addEventListener('click', () => openMenu(b, typeof items === 'function' ? items() : items)); return b; };
-  const T = (id, label) => small(ICON[id], label || TOOL_NAMES[id], () => app.setTool(id), TOOL_NAMES[id], { tool: id });
+  const T = (id, label) => hasTool(app, id) ? small(iconOf(app, id), label || nameOf(app, id), () => app.setTool(id), nameOf(app, id), { tool: id }) : null;
   // clipboard
   ribbon.append(grp('Clipboard', dd('📋', 'Paste', [M('Paste', () => app.paste(), { key: 'Ctrl+V' }), M('Paste from file…', () => app.pasteFromFile()), M('Paste as new layer', () => app.paste(true))]), h('div', { class: 'pt-rcol' }, small('✂', 'Cut', () => app.cut(), 'Cut (Ctrl+X)'), small('⧉', 'Copy', () => app.copy(), 'Copy (Ctrl+C)'))));
   // image
@@ -323,7 +331,7 @@ function buildOptions(app, bar) {
   const sel = (label, key, choices, after) => { const s = h('select', { 'aria-label': label }, choices.map(([v, n]) => h('option', { value: v, textContent: n }))); s.value = String(o[key]); s.addEventListener('change', () => { app.setOpt(key, s.value); after?.(s.value); }); return h('label', { class: 'pt-opt pt-field' }, h('span', { class: 'pt-label', textContent: label }), s); };
   const chk = (label, key, after, title) => { const c = h('input', { type: 'checkbox', checked: !!o[key] }); c.addEventListener('change', () => { app.setOpt(key, c.checked); after?.(c.checked); }); return h('label', { class: 'pt-opt pt-check', title: title || label }, c, h('span', { textContent: label })); };
   const btn = (label, run, title, cls = '') => { const b = h('button', { type: 'button', class: 'pt-opt pt-obtn ' + cls, title: title || label, textContent: label }); b.addEventListener('click', run); return b; };
-  kids.push(h('span', { class: 'pt-optname', textContent: (ICON[id] || '') + ' ' + (TOOL_NAMES[id] || '') }));
+  kids.push(h('span', { class: 'pt-optname', textContent: iconOf(app, id) + ' ' + nameOf(app, id) }));
   if (app.float) {
     const f = app.float, field = (label, key, v, unit, apply, step = 0.1) => { const inp = h('input', { type: 'number', step, value: String(v), class: 'pt-num', 'aria-label': label, dataset: { f: key } }); inp.addEventListener('input', () => { const x = parseFloat(inp.value); if (Number.isFinite(x)) { apply(x); app.onFloatChange(); } }); return h('label', { class: 'pt-opt pt-field' }, h('span', { class: 'pt-label', textContent: label }), inp, unit ? h('span', { class: 'pt-unit', textContent: unit }) : null); };
     let keep = true;
@@ -385,9 +393,8 @@ function buildOptions(app, bar) {
     kids.push(h('label', { class: 'pt-opt pt-field' }, h('span', { class: 'pt-label', textContent: 'Angle' }), ang, h('span', { class: 'pt-unit', textContent: '°' })), btn('✔ Crop', () => app._tool?.apply?.(), 'Crop (Enter)', 'pt-primary'), btn('Reset', () => app._tool?.activate?.()));
   }
   if (id === 'move') kids.push(chk('Auto-select layer', 'autoSelect', null, 'Clicking picks the layer under the pointer (or hold Ctrl)'), btn('Free transform (Ctrl+T)', () => app.freeTransform()));
-  if (id === 'picker') kids.push(sel('Sample', 'pickSize', [['1', 'Point'], ['3', '3 × 3 average'], ['5', '5 × 5 average']], v => { app.opts.pickSize = +v; }), chk('All layers', 'sampleAll'), typeof globalThis.EyeDropper === 'function' ? btn('Pick from the screen', async () => { try { const r = await new globalThis.EyeDropper().open(); const c = parseHex(r.sRGBHex); if (c) app.setColor('fg', c); } catch { /* cancelled */ } }) : null);
   if (id === 'pen') kids.push(btn('Make selection', () => app.pathToSelection(app.currentPath || app.paths.at(-1))), btn('Fill', () => app.fillPath(app.currentPath || app.paths.at(-1))), btn('Stroke with brush', () => app.strokePath(app.currentPath || app.paths.at(-1))));
-  if (id === 'magnifier') kids.push(btn('Zoom in', () => app.view.zoomStep(1)), btn('Zoom out', () => app.view.zoomStep(-1)), btn('100%', () => app.view.actual()), btn('Fit', () => app.view.fit()));
+  if (app.ext) kids.push(...app.ext.options(id)); // a feature tool's options, and options features add to any tool
   if (app.editMask && app.layer?.mask) kids.push(h('span', { class: 'pt-maskbadge', textContent: '◐ Painting on the layer mask' }));
   if (app.quickMask) kids.push(h('span', { class: 'pt-maskbadge', textContent: '◘ Quick mask' }));
   bar.replaceChildren(...kids.filter(Boolean));
@@ -559,6 +566,7 @@ function shortcutsDialog(app) {
   const rows = [['Ctrl+Z / Ctrl+Y', 'Undo / redo (Ctrl+Shift+Z also redoes)'], ['Ctrl+C / X / V', 'Copy / cut / paste (Shift+Ctrl+V: paste as a new layer)'], ['Ctrl+A / Ctrl+D / Shift+Ctrl+I', 'Select all / deselect / invert'], ['Ctrl+T', 'Free transform (any angle, scale, skew, perspective)'],
     ['Enter / Esc', 'Put down / cancel the floating picture'], ['Ctrl+S / Shift+Ctrl+S', 'Save / save as'], ['Ctrl+O / Ctrl+N', 'Open / new'], ['Ctrl+P', 'Print'], ['Ctrl+J / Shift+Ctrl+J', 'New layer via copy / via cut'], ['Ctrl+E / Shift+Ctrl+E', 'Merge down / merge visible'], ['Ctrl+Alt+Shift+E', 'Stamp visible'],
     ['Ctrl+G / Shift+Ctrl+G', 'Group / ungroup layers'], ['Ctrl+F / Shift+Ctrl+F', 'Repeat / fade the last effect'], ['Ctrl+R / Ctrl+\'', 'Rulers / gridlines'], ['Ctrl+0 / Ctrl+1 / Ctrl+ + −', 'Fit / 100% / zoom'], ['Space + drag', 'Move the view (also the middle mouse button, two fingers)'],
-    ['B N E', 'Brush, pencil, eraser'], ['V M L W', 'Move, rectangle / ellipse (Shift), lasso / polygon (Shift), magic wand'], ['C I T G K', 'Crop, colour picker, text, gradient, fill'], ['U P H Z', 'Shapes, pen, hand, zoom'], ['S J O R', 'Clone, healing, dodge (Shift: burn), blur'], ['[ ]', 'Smaller / bigger brush'], ['X / D', 'Swap colours / black and white'], ['Q', 'Quick mask'], ['0–9', 'Brush opacity'], ['Shift / Alt while drawing', 'Straight, square or from the centre; add / take away from a selection']];
+    ['B N E', 'Brush, pencil, eraser'], ['V M L W', 'Move, rectangle / ellipse (Shift), lasso / polygon (Shift), magic wand'], ['C T G K', 'Crop, text, gradient, fill'], ['U P H', 'Shapes, pen, hand'], ['S J O R', 'Clone, healing, dodge (Shift: burn), blur'], ['[ ]', 'Smaller / bigger brush'], ['X / D', 'Swap colours / black and white'], ['Q', 'Quick mask'], ['0–9', 'Brush opacity'], ['Shift / Alt while drawing', 'Straight, square or from the centre; add / take away from a selection']];
+  rows.push(...(app.ext?.shortcutRows() || [])); // the features' tools and commands
   return openDialog(app, 'Keyboard shortcuts', { body: h('table', { class: 'pt-keys' }, rows.map(([k, v]) => h('tr', {}, h('td', {}, h('kbd', { textContent: k })), h('td', { textContent: v })))), buttons: [['OK', 'ok', { primary: true }]], wide: true });
 }

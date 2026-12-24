@@ -105,7 +105,7 @@ def open_sel(p, selector, t=60):
     d.find_element(By.ID, 'midi').send_keys(str(p))
     return wait(lambda: js("return !!document.querySelector(arguments[0])", selector), t, .5)
 def recs():
-    return js("const c=hmpVisualSessionNow().pics;return c?c.existing.map(r=>({id:r.id,x:r.x,y:r.y,w:r.width,h:r.height,page:r.page,kind:r.kind,can:r.can,why:r.why,crop:r.crop})):[]") or []
+    return js("const c=hmpVisualSessionNow().pics;return c?c.existing.map(r=>({id:r.id,x:r.x,y:r.y,w:r.width,h:r.height,page:r.page,kind:r.kind,overText:!!r.overText,can:r.can,why:r.why,crop:r.crop})):[]") or []
 def rect(selector, i=0):
     return js("const e=document.querySelectorAll(arguments[0])[arguments[1]];if(!e)return null;const r=e.getBoundingClientRect();return {l:r.left,t:r.top,w:r.width,h:r.height}", selector, i)
 def frame_rect(rec):   # a picture inside the sandboxed page frame (HTML): the frame's place plus the record's place (pt -> css px)
@@ -123,7 +123,7 @@ def target(selector, html, i=0):
         rs = recs(); return frame_rect(rs[i]) if len(rs) > i else None
     return rect(selector, i)
 
-def exercise(name, file, selector, *, html=False, floating=False, reopen=None, ext=None, shotname=None, move_dy=90, can_crop=True, new_picture=False, ready=None, paste_kind=None):
+def exercise(name, file, selector, *, html=False, floating=False, reopen=None, ext=None, shotname=None, move_dy=90, can_crop=True, new_picture=False, ready=None, paste_kind=None, over_text=None):
     """One format through the core's UI. `reopen(bytes) -> info` reads the saved file again (separate launch)."""
     print('=====', name, flush=True)
     launch(1280, 800)
@@ -160,6 +160,7 @@ def exercise(name, file, selector, *, html=False, floating=False, reopen=None, e
     if floating: check(f'{name}: order buttons are on (floating picture)', bool(btn) and not btn['front']['off'], str(btn.get('front')))
     else: check(f'{name}: order buttons are greyed with the reason as title', bool(btn) and btn['front']['off'] and len(btn['front']['t']) > 20, str(btn.get('front')))
     shot(f'{shotname or name}-selected-1280')
+    if over_text is not None: check(f'{name}: pictures in front of text are marked overText (click selects the picture, not the text): {over_text}', bool(recs()) and all(r['overText'] == over_text for r in recs()), str([(r['id'], r['overText']) for r in recs()]))
     # ---- resize ----
     h = handle(key, 'se'); drag(h['x'], h['y'], h['x'] + 45, h['y'] + 30); time.sleep(.8)
     e = edits().get(key); w0 = L['w']
@@ -272,8 +273,8 @@ def phone(name, file, selector, html=False, ready=None, new_picture=False):
     barclick('crop'); time.sleep(.6); check(f'{name} phone: Crop button starts cropping', cropping()); shot(f'{name}-phone-crop-390')
 
 CASES = {
- 'doc': lambda: exercise('doc inline', FX / 'a.doc', '#hmp-visual-stage [data-hmp-doc-run]', ext='docx', reopen=reopen_docx(2, 0), shotname='doc', paste_kind='inline'),
- 'docfloat': lambda: exercise('doc floating', FX / 'float.doc', '#hmp-visual-stage [data-hmp-doc-float]', floating=True, ext='docx', reopen=reopen_docx(2), shotname='doc-float', move_dy=60, paste_kind='floating'),
+ 'doc': lambda: exercise('doc inline', FX / 'a.doc', '#hmp-visual-stage [data-hmp-doc-run]', ext='docx', reopen=reopen_docx(2, 0), shotname='doc', paste_kind='inline', over_text=False),
+ 'docfloat': lambda: exercise('doc floating', FX / 'float.doc', '#hmp-visual-stage [data-hmp-doc-float]', floating=True, ext='docx', reopen=reopen_docx(2), shotname='doc-float', move_dy=60, paste_kind='floating', over_text=True),
  'rtf': lambda: exercise('rtf', FX / 'a.rtf', '#hmp-visual-stage .rtf-paper [data-rtf-pic]', ext='rtf', reopen=reopen_rtf(2), shotname='rtf'),
  'rtfemf': lambda: exercise('rtf emf', FX / 'emf.rtf', '#hmp-visual-stage .rtf-paper [data-rtf-pic]', ext='rtf', reopen=reopen_rtf(1), shotname='rtf-emf'),
  'html': lambda: exercise('html', FX / 'a.html', '#hmp-visual-stage iframe', html=True, ext='html', reopen=reopen_text(r'<img\b', 2, '#hmp-visual-stage iframe', 'html', dom_n=1), shotname='html'),

@@ -4,6 +4,7 @@ import { META as BASE_META, effectMargin } from './meta.mjs?v=0';
 import { PACK_META, PACK_MODS } from './packs.mjs?v=0';
 import { stripped } from './strips.mjs?v=0';
 import { mixMask, clone, parseColor, clamp } from './core.mjs?v=0';
+import { WorkerQueue } from '../paint-jobs.mjs?v=0';
 
 const META = [...BASE_META, ...PACK_META];
 export { META };
@@ -56,36 +57,20 @@ export async function get(id) {
 }
 
 // ---- worker side of run() ----
-let worker = null, workerFactory = null, seq = 0;
-export function useWorkerFactory(fn) { workerFactory = fn; dropWorker(); }   // tests and special hosts
-function dropWorker() { if (worker) { try { worker.terminate(); } catch (e) { /* already gone */ } } worker = null; }
+// One worker runs the filters one after another (paint-jobs.mjs): cancelling one run never ends the others.
+let workerFactory = null;
 function makeWorker() {
   if (workerFactory) return workerFactory();
   if (typeof Worker === 'undefined') return null;
-  try { return new Worker(new URL('./worker.js?v=0', import.meta.url), { type: 'module' }); } catch (e) { return null; }
+  return new Worker(new URL('./worker.js?v=0', import.meta.url), { type: 'module' });
 }
-function viaWorker(id, img, params, opts) {
-  return new Promise((resolve, reject) => {
-    if (!worker) worker = makeWorker();
-    if (!worker) return reject(Object.assign(new Error('no worker'), { fallback: true }));
-    const w = worker, n = ++seq;
-    let done = false;
-    const finish = (fn, v) => { if (done) return; done = true; w.removeEventListener('message', onMsg); w.removeEventListener('error', onErr); if (opts.signal) opts.signal.removeEventListener('abort', onAbort); fn(v); };
-    const onMsg = ev => {
-      const m = ev.data || {};
-      if (m.n !== n) return;
-      if (m.progress !== undefined) { if (opts.onProgress) opts.onProgress(m.progress); return; }
-      if (m.error) return finish(reject, Object.assign(new Error(m.error), { name: m.aborted ? 'AbortError' : 'Error' }));
-      finish(resolve, { width: m.width, height: m.height, data: new Uint8ClampedArray(m.buffer) });
-    };
-    const onErr = () => { if (worker === w) dropWorker(); finish(reject, Object.assign(new Error('worker failed'), { fallback: true })); };
-    const onAbort = () => { if (worker === w) dropWorker(); finish(reject, Object.assign(new Error('Cancelled'), { name: 'AbortError' })); };
-    w.addEventListener('message', onMsg); w.addEventListener('error', onErr);
-    if (opts.signal) { if (opts.signal.aborted) return onAbort(); opts.signal.addEventListener('abort', onAbort); }
-    const buffer = img.data.slice().buffer, mask = opts.mask ? opts.mask.slice() : null;     // copies: the caller's picture stays intact
-    try { w.postMessage({ n, id, width: img.width, height: img.height, buffer, params, mask: mask && mask.buffer }, mask ? [buffer, mask.buffer] : [buffer]); }
-    catch (e) { onErr(); }
-  });
+const jobs = new WorkerQueue(makeWorker);
+export function useWorkerFactory(fn) { workerFactory = fn; jobs.reset(); }   // tests and special hosts
+async function viaWorker(id, img, params, opts) {
+  const buffer = img.data.slice().buffer, mask = opts.mask ? opts.mask.slice().buffer : null;     // copies: the caller's picture stays intact
+  const m = await jobs.run({ id, width: img.width, height: img.height, buffer, params, mask }, { transfer: mask ? [buffer, mask] : [buffer], onProgress: opts.onProgress, signal: opts.signal });
+  if (m.error) throw Object.assign(new Error(m.error), { name: m.aborted ? 'AbortError' : 'Error' });
+  return { width: m.width, height: m.height, data: new Uint8ClampedArray(m.buffer) };
 }
 
 export async function run(id, img, params, opts = {}) {

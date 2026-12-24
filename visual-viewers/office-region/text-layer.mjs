@@ -43,11 +43,12 @@ export function addRunsTextLayer(runs, width, height, wrap) {
   layer.className = 'hmpTextLayer';
   layer.style.cssText = `width:${width}px;height:${height}px`;
   const frag = document.createDocumentFragment();
+  // (a run with nm:true is never merged with its neighbours: the paragraph numbers of the text previews are their own clickable text)
   // Glyph-by-glyph painters: merge neighbours on the same line with the same font into one run so copied text stays readable.
   const merged = [];
   for (const r of runs) {
     const p = merged.at(-1), fs0 = parseFloat(/(\d+(?:\.\d+)?)px/.exec(r.font || '')?.[1] || 14) * (r.s || 1);
-    if (p && p.font === r.font && p.s === r.s && !r.rot && !p.rot && Math.abs(p.y - r.y) < fs0 * 0.3 && r.x >= p.ex - fs0 * 0.3 && r.x - p.ex < fs0 * 2.5 && p.t.length < 4000) {
+    if (p && !p.nm && !r.nm && p.font === r.font && p.s === r.s && !r.rot && !p.rot && Math.abs(p.y - r.y) < fs0 * 0.3 && r.x >= p.ex - fs0 * 0.3 && r.x - p.ex < fs0 * 2.5 && p.t.length < 4000) {
       p.t += (r.x - p.ex > fs0 * 0.35 && !/\s$/.test(p.t) ? ' ' : '') + r.t; p.ex = Math.max(p.ex, r.x + (r.w || fs0 * 0.55 * r.t.length));
     } else merged.push({ ...r, ex: r.x + (r.w || fs0 * 0.55 * r.t.length) });
   }
@@ -56,7 +57,8 @@ export function addRunsTextLayer(runs, width, height, wrap) {
     const r = runs[i], nx = runs[i + 1];
     const sp = document.createElement('span'), m = /(\d+(?:\.\d+)?)px\s+(.*)$/.exec(r.font || '');
     const fs = (m ? parseFloat(m[1]) : 14) * (r.s || 1);
-    sp.textContent = r.t + (!nx || Math.abs(nx.y - r.y) > fs * 0.5 ? '\n' : (nx.x > r.x + (r.w || 0) + fs * 0.15 ? ' ' : ''));
+    sp.textContent = r.t + (!nx || r.nm || Math.abs(nx.y - r.y) > fs * 0.5 ? '\n' :   // (a paragraph number is its own line: no trailing space, so the click-to-edit box does not take it for the start of the paragraph)
+       (nx.x > r.x + (r.w || 0) + fs * 0.15 ? ' ' : ''));
     sp.style.cssText = `left:${r.x}px;top:${r.y - (r.base === 'middle' ? fs * 0.5 : r.base === 'alphabetic' || r.base === 'bottom' || r.base === 'ideographic' ? fs * 0.85 : 0)}px;font:${fs}px ${m ? m[2] : 'sans-serif'};line-height:1;transform:rotate(${r.rot || 0}rad)`;
     frag.append(sp);
   }

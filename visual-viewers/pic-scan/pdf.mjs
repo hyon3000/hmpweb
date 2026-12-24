@@ -25,16 +25,40 @@ const meet = (c, r) => (c === 'x' || r === 'x' || r === null) ? 'x' : !c ? r : [
 
 /** { fnArray, argsArray } of PDF.js -> [{ k, ctm, clip: null | [x0,y0,x1,y1] | 'x'(a clip that is not a rectangle), objId?, inline?, w, h, mask, skip }] in painting order. */
 export function paintsFromOps(ol, OPS) {
-  const out = [], st = []; let ctm = IDENT, clip = null, pending = false, k = 0;
-  const push = (o) => out.push({ k: k++, ctm, clip, ...o });
+  const out = [], st = []; let ctm = IDENT, clip = null, pending = false, k = 0, tmode = 0;
+  // approximate boxes of the visible glyphs (render modes 3 = invisible OCR text and 7 = clip only never count), in page user space, with their place in painting order
+  let tm = IDENT, tlm = IDENT, fs = 10, lead = 0, seq = 0; const glyphs = [];
+  const moveText = (tx, ty) => { tlm = mul([1, 0, 0, 1, tx, ty], tlm); tm = tlm; };
+  const showGlyphs = (arr) => {
+    let adv = 0;
+    for (const g of arr || []) { if (typeof g === 'number') adv -= g * fs / 1000; else if (g && g.isSpace !== undefined || g?.width !== undefined) adv += (g.width ?? 500) * fs / 1000; else adv += fs * 0.5; }
+    if (tmode !== 3 && tmode !== 7 && adv > 0) {
+      const M = mul(tm, ctm), c = [[0, -0.2 * fs], [adv, -0.2 * fs], [adv, 0.8 * fs], [0, 0.8 * fs]].map(([x, y]) => apply(M, x, y));
+      glyphs.push({ n: seq++, x0: Math.min(...c.map(q => q[0])), y0: Math.min(...c.map(q => q[1])), x1: Math.max(...c.map(q => q[0])), y1: Math.max(...c.map(q => q[1])) });
+    }
+    tm = mul([1, 0, 0, 1, adv, 0], tm);
+  };
+  const push = (o) => out.push({ k: k++, ctm, clip, n: seq++, ...o });
   for (let i = 0; i < ol.fnArray.length; i++) {
     const fn = ol.fnArray[i], a = ol.argsArray[i];
     switch (fn) {
-      case OPS.save: st.push([ctm, clip]); break;
-      case OPS.restore: if (st.length) [ctm, clip] = st.pop(); break;
+      case OPS.save: st.push([ctm, clip, tmode]); break;
+      case OPS.restore: if (st.length) [ctm, clip, tmode] = st.pop(); break;
+      case OPS.setTextRenderingMode: tmode = a?.[0] | 0; break;
+      case OPS.beginText: tm = tlm = IDENT; break;
+      case OPS.setFont: fs = Math.abs(+a?.[1]) || fs; break;
+      case OPS.setLeading: lead = +a?.[0] || 0; break;
+      case OPS.setTextMatrix: tm = tlm = a; break;
+      case OPS.moveText: moveText(a[0], a[1]); break;
+      case OPS.setLeadingMoveText: lead = -a[1]; moveText(a[0], a[1]); break;
+      case OPS.nextLine: moveText(0, -lead); break;
+      case OPS.showText: showGlyphs(a?.[0]); break;
+      case OPS.showSpacedText: showGlyphs(a?.[0]); break;
+      case OPS.nextLineShowText: moveText(0, -lead); showGlyphs(a?.[0]); break;
+      case OPS.nextLineSetSpacingShowText: moveText(0, -lead); showGlyphs(a?.[2]); break;
       case OPS.transform: ctm = mul(a, ctm); break;
-      case OPS.paintFormXObjectBegin: st.push([ctm, clip]); if (a?.[0]) ctm = mul(a[0], ctm); if (a?.[1]) { const r = rectIn(ctm, [a[1][0], a[1][1], a[1][2], a[1][3]]); clip = meet(clip, r); } break;
-      case OPS.paintFormXObjectEnd: if (st.length) [ctm, clip] = st.pop(); break;
+      case OPS.paintFormXObjectBegin: st.push([ctm, clip, tmode]); if (a?.[0]) ctm = mul(a[0], ctm); if (a?.[1]) { const r = rectIn(ctm, [a[1][0], a[1][1], a[1][2], a[1][3]]); clip = meet(clip, r); } break;
+      case OPS.paintFormXObjectEnd: if (st.length) [ctm, clip, tmode] = st.pop(); break;
       case OPS.clip: case OPS.eoClip: pending = true; break;
       case OPS.constructPath:
         if (pending) { pending = false; const buf = a[1]?.[0], mm = a[2]; clip = meet(clip, isRectPath(buf, mm) ? rectIn(ctm, mm) : null); }
@@ -49,6 +73,15 @@ export function paintsFromOps(ol, OPS) {
       case OPS.paintImageMaskXObjectGroup: for (let n = a[0].length; n > 0; n--) push({ w: 0, h: 0, mask: true, skip: true }); break;
       default: break;
     }
+  }
+  // overText (contract item 18): some visible glyph painted BEFORE the picture overlaps it, and none painted AFTER it does
+  const hit = (g, b) => Math.min(g.x1, b[2]) - Math.max(g.x0, b[0]) > 0.5 && Math.min(g.y1, b[3]) - Math.max(g.y0, b[1]) > 0.5;
+  if (glyphs.length) for (const p of out) {
+    if (p.mask || p.skip) continue;
+    const c = [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => apply(p.ctm, x, y)), b = [Math.min(...c.map(q => q[0])), Math.min(...c.map(q => q[1])), Math.max(...c.map(q => q[0])), Math.max(...c.map(q => q[1]))];
+    if (Array.isArray(p.clip)) { b[0] = Math.max(b[0], p.clip[0]); b[1] = Math.max(b[1], p.clip[1]); b[2] = Math.min(b[2], p.clip[2]); b[3] = Math.min(b[3], p.clip[3]); }
+    let before = false, after = false; for (const g of glyphs) if (hit(g, b)) { if (g.n < p.n) before = true; else after = true; }
+    if (before && !after) p.over = true;
   }
   return out;
 }
@@ -73,7 +106,7 @@ export function existingFromPaints(paints, g, pageIndex) {
     let can = { move: true, resize: true, crop: true, z: true, delete: true, copy: true }, why;
     if (unknownClip) { can = { ...can, move: false, resize: false, crop: false, z: false }; why = { move: 'This picture is cut to a shape. It can be copied or deleted, but not moved or resized here.' }; why.resize = why.crop = why.z = why.move; }
     else if (!F.upright) { const t = 'This picture is turned or mirrored in the PDF, so it cannot be resized or cropped here. It can be moved, copied, deleted or put in front of or behind other pictures.', t2 = 'This picture is turned or mirrored and cut by the page, so it can only be copied or deleted here.'; can = { ...can, move: !clipped, resize: false, crop: false, z: !clipped }; why = { resize: t, crop: t }; if (clipped) why.move = why.z = t2; }
-    out.push({ id: `${pageIndex}:${p.k}:${p.w}x${p.h}`, page: pageIndex, x: V.x, y: V.y, width: V.w, height: V.h, crop, z: p.k, kind: 'page', ...(F.upright ? {} : { rotation: F.rotation }), can, ...(why ? { why } : {}), cover: '#fff', _p: p });
+    out.push({ id: `${pageIndex}:${p.k}:${p.w}x${p.h}`, page: pageIndex, x: V.x, y: V.y, width: V.w, height: V.h, crop, z: p.k, kind: 'page', ...(F.upright ? {} : { rotation: F.rotation }), can, ...(why ? { why } : {}), cover: '#fff', ...(p.over ? { overText: true } : {}), _p: p });
   }
   return out;
 }

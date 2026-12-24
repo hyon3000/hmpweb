@@ -10,8 +10,12 @@ import { attachPointer, makeTool, Float, selHandles } from './paint-tools.mjs?v=
 import { h, openDialog } from './paint-ui.mjs?v=0';
 import { installLayerCommands, installPathCommands, addLayers } from './paint-layers.mjs?v=0';
 import { effectList, effectDialog, gallery, repeatLast, fadeLast } from './paint-effects.mjs?v=0';
-import { decodeFile, docFromImage, viewerPicture, encode, writeFile, saveAsDialog, writeClipboard, readClipboard, printPicture, maxPixels, extOf, baseName, imageOfCanvas } from './paint-files.mjs?v=0';
+import { decodeFile, docFromImage, viewerPicture, encode, writeFile, saveAsDialog, saveFormats, writeClipboard, readClipboard, printPicture, maxPixels, extOf, baseName, imageOfCanvas } from './paint-files.mjs?v=0';
 import { buildShell } from './paint-shell.mjs?v=0';
+import { loadFeatures, Ext } from './ext/index.mjs?v=0';
+
+// The features listed in ext/features.mjs (tools, menus, panels, filters, formats... added through ext/index.mjs).
+const FEATURES = await loadFeatures();
 
 export const DEFAULT_OPTS = {
   brush: 'brush', size: 8, pencilSize: 1, opacity: 100, flow: 100, hardness: 80, hardnessSet: false, spacing: 25, spacingSet: false,
@@ -58,6 +62,7 @@ export class App {
     this.active = 0;
     this.history = this.makeHistory();
     installLayerCommands(this); installPathCommands(this);
+    this.ext = new Ext(this, FEATURES); // before the window: the features' tools, menus and panels are part of it
     this.shell = buildShell(this); // the window: builds .pt-stage, the view's canvases, menus and panels
     this.view = new View(this, this.shell.wrap);
     attachPointer(this);
@@ -84,7 +89,7 @@ export class App {
     this.savedStep = null; this.trimmed = false;
     return H;
   }
-  afterHistory() { this.shell?.sync(); this.refreshPanels(); }
+  afterHistory() { this.shell?.sync(); this.refreshPanels(); this.ext?.emit('history'); }
 
   /* ---------- opening and closing ---------- */
   async onOpen() {
@@ -102,7 +107,7 @@ export class App {
     }
     this.focusCanvas();
   }
-  onClose() { this.removePageGuards(); this._tool?.deactivate?.(); }
+  onClose() { this.removePageGuards(); this._tool?.deactivate?.(); this.ext?.emit('close'); }
   async confirmClose() {
     await this.commitPending();
     if (!this.dirty) { this.closing = true; return true; }
@@ -180,14 +185,17 @@ export class App {
     this._tool?.deactivate?.();
     if (id !== 'picker') this.prevTool = this.toolId;
     this.toolId = id; this._tool = makeTool(this, id); this._tool.activate?.();
-    this.view.stage.style.cursor = '';
-    this.view.stage.dataset.tool = id;
+    const st = this.view.stage, cur = this.ext.tool(id)?.cursor;
+    st.style.cursor = '';
+    if (cur) st.style.setProperty('--pt-cursor', cur); else st.style.removeProperty('--pt-cursor');
+    st.dataset.tool = id;
     this.shell.sync(); this.view.drawOverlay();
+    this.ext.emit('tool', id);
   }
   // Finishes text being typed, a shape being edited and a floating picture. Resolves when all is in the picture.
   commitPending() { if (this.editingTool()) this._tool.commit?.(); return this.float ? this.commitFloat() : Promise.resolve(); }
-  // the text tool with a text box open, or a shape / line / curve still being edited
-  editingTool() { const t = this._tool; return !!t && typeof t.cancel === 'function' && ((t.box && typeof t.box === 'object') || !!t.s); }
+  // the text tool with a text box open, a shape / line / curve still being edited, or a feature's tool with unfinished work (editing: true)
+  editingTool() { const t = this._tool; return !!t && typeof t.cancel === 'function' && ((t.box && typeof t.box === 'object') || !!t.s || t.editing === true); }
 
   /* ---------- history ---------- */
   beginStep(name, selectionStep) {
@@ -229,6 +237,8 @@ export class App {
     if (this.quickMask) { const m = this.sel ? cloneMask(this.sel) : makeMask(this.doc.width, this.doc.height); this.pendingSelTarget = m; return { kind: 'selection', target: m }; }
     const l = this.layer; if (!l) return null;
     if (this.editMask && l.mask) return { kind: 'mask', target: l.mask };
+    const lt = l.ext?.type ? this.ext.layerType(l.ext.type) : null; // a feature's layer without pixels (an adjustment layer): only its mask can be painted
+    if (lt && lt.pixels === false) { this.status(lt.note || 'This layer has no pixels to paint on. Pick a picture layer, or paint on its mask.'); return null; }
     if (l.locked || l.lockPixels) { this.lockedNote(); return null; }
     if (!l.visible) { this.status('This layer is hidden. Show it (the eye in the Layers panel) to paint on it.'); return null; }
     if (l.text || l.shape) { this.rasterizeLayer(l, true); }
@@ -434,7 +444,7 @@ export class App {
     if (this.clip) return this.pasteImage(this.clip.img, 'Paste', asLayer, this.clipPos);
     this.status('There is no picture to paste. Copy a picture first, or use "Paste from file".');
   }
-  async pasteFromFile() { const f = await this.pickFile('image/*,.psd,.ora,.xcf,.tif,.tiff,.bmp,.svg'); if (f) this.pasteFile(f); }
+  async pasteFromFile() { const f = await this.pickFile(this.openAccept()); if (f) this.pasteFile(f); }
   async pasteFile(file, asLayer = false) {
     await this.commitPending();
     try {
@@ -705,8 +715,31 @@ export class App {
     if (doc.layers.length > 1 && !this.advanced) this.status(`This picture has ${doc.layers.length} layers. Turn on Advanced to see them.`);
     if (notes?.length) this.status(notes.join(' '));
     this.shell.sync(); this.refreshPanels();
+    this.ext.emit('doc');
   }
-  async open() { await this.commitPending(); if (this.dirty && !await this.confirmDiscard()) return; const f = await this.pickFile('image/*,.psd,.psb,.ora,.xcf,.tif,.tiff,.bmp,.ico,.svg,.webp,.avif,.heic,.jxl,.tga,.pcx'); if (f) await this.openFile(f); }
+  // Several documents (a feature keeps the others): everything that belongs to the open picture, and switching to another.
+  docState() {
+    const v = this.view;
+    return { doc: this.doc, history: this.history, active: this.active, sel: this.sel, lastSel: this.lastSel, paths: this.paths, currentPath: this.currentPath, picked: new Set(this.picked),
+      fileName: this.fileName, fileHandle: this.fileHandle, openedAs: this.openedAs, savedStep: this.savedStep, trimmed: this.trimmed, lastEffect: this.lastEffect,
+      styleCache: this.styleCache, editMask: this.editMask, docGen: this.docGen, zoom: v.zoom, px: v.px, py: v.py, fitted: v.fitted };
+  }
+  async setDocState(s) {
+    await this.commitPending();
+    this._tool?.deactivate?.();
+    Object.assign(this, { doc: s.doc, history: s.history, active: s.active, sel: s.sel, lastSel: s.lastSel, paths: s.paths, currentPath: s.currentPath, picked: new Set(s.picked || []),
+      fileName: s.fileName, fileHandle: s.fileHandle, openedAs: s.openedAs, savedStep: s.savedStep, trimmed: s.trimmed, lastEffect: s.lastEffect, styleCache: s.styleCache || new WeakMap(), editMask: !!s.editMask, docGen: s.docGen, quickMask: false });
+    this.fixActive();
+    this._tool = makeTool(this, this.toolId); this._tool.activate?.();
+    const v = this.view; v.caches = new WeakMap(); v.maskCaches = new WeakMap(); v.extras.clear();
+    if (s.zoom) { v.zoom = s.zoom; v.px = s.px; v.py = s.py; v.fitted = s.fitted; v.clampPan(); } else v.fit();
+    v.invalidateAll(); v.invalidate(); v.selChanged();
+    this.shell.sync(); this.refreshPanels(); this.onView?.();
+    this.ext.emit('doc');
+  }
+  // what Open, drop and Paste from file accept: the browser's pictures, the io library's files and the features' formats
+  openAccept(more = '') { return 'image/*,.psd,.psb,.ora,.xcf,.tif,.tiff,.bmp,.ico,.svg,.webp,.avif,.heic,.jxl,.tga,.pcx' + more + this.ext.openExtensions().map(e => ',' + e).join(''); }
+  async open() { await this.commitPending(); if (this.dirty && !await this.confirmDiscard()) return; const f = await this.pickFile(this.openAccept()); if (f) await this.openFile(f); }
   async confirmDiscard() { const r = await openDialog(this, 'Paint', { body: h('p', { class: 'pt-msg', textContent: `Save changes to ${this.fileName} first?` }), buttons: [['Save', 'save', { primary: true }], ["Don't save", 'discard'], ['Cancel', 'cancel']] }).result; if (r === 'cancel') return false; if (r === 'save') return this.save(); return true; }
   async openFile(file) {
     if (!file) return;
@@ -721,7 +754,7 @@ export class App {
     } catch (e) { bar.done(); this.fail(e, "Paint can't open this picture."); }
   }
   async openAsLayers(files) {
-    if (!files) files = await this.pickFile('image/*,.psd,.ora,.xcf,.tif,.tiff,.bmp', true);
+    if (!files) files = await this.pickFile(this.openAccept(), true);
     if (!files?.length) return;
     const list = [];
     for (const f of files) {
@@ -731,7 +764,8 @@ export class App {
     if (list.length) { addLayers(this, list, files.length > 1 ? 'Open as layers' : 'Place picture'); this.status(`${list.length} layer${list.length > 1 ? 's' : ''} added.`); }
   }
   async dropFiles(files) {
-    const pics = files.filter(f => /^image\//.test(f.type) || /\.(psd|psb|ora|xcf|tiff?|bmp|ico|svg|webp|avif|heic|jxl|tga|pcx)$/i.test(f.name));
+    const own = this.ext.openExtensions().map(e => e.slice(1));
+    const pics = files.filter(f => /^image\//.test(f.type) || /\.(psd|psb|ora|xcf|tiff?|bmp|ico|svg|webp|avif|heic|jxl|tga|pcx)$/i.test(f.name) || own.includes(extOf(f.name)));
     if (!pics.length) { this.status('Drop a picture file to open it in Paint.'); return; }
     if (this.isBlank() && pics.length === 1) return this.openFile(pics[0]);
     if (this.advanced || pics.length > 1) return this.openAsLayers(pics);
@@ -740,9 +774,9 @@ export class App {
   isBlank() { return !this.dirty && this.openedAs === 'New picture' && this.history.steps.length === 0; }
   async save() {
     await this.commitPending();
-    const ext = extOf(this.fileName);
-    if (!this.fileHandle || !['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'tif', 'tiff', 'psd', 'ora'].includes(ext)) return this.saveAs();
-    return this.writeAs(ext === 'jpeg' ? 'jpg' : ext === 'tiff' ? 'tif' : ext, baseName(this.fileName), 0.92, this.fileHandle);
+    const ext = extOf(this.fileName), type = ext === 'jpeg' ? 'jpg' : ext === 'tiff' ? 'tif' : ext;
+    if (!this.fileHandle || !saveFormats(this).some(f => f[0] === type)) return this.saveAs();
+    return this.writeAs(type, baseName(this.fileName), 0.92, this.fileHandle);
   }
   async saveAs() {
     await this.commitPending();
@@ -753,6 +787,7 @@ export class App {
     const bar = this.progress('Saving…', null);
     try {
       const r = await encode(this, ext, { quality });
+      if (!r) { bar.done(); return false; } // a format's own options window was cancelled
       const outExt = r.ext || ext, out = await writeFile(this, r.blob, name + '.' + outExt, outExt, handle);
       bar.done();
       if (!out) return false;
@@ -769,7 +804,7 @@ export class App {
     const s = this.selectionImage(false); if (!s) return;
     const o = await saveAsDialog(this, { selectionOnly: true }); if (!o) return;
     const cv = document.createElement('canvas'); cv.width = s.img.width; cv.height = s.img.height; cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(s.img.data), s.img.width, s.img.height), 0, 0);
-    try { const r = await encode(this, o.ext, { quality: o.quality, canvas: cv }); const out = await writeFile(this, r.blob, o.name + '.' + (r.ext || o.ext), r.ext || o.ext, null); if (out) this.status(`Saved the selection as ${out.name}.`); }
+    try { const r = await encode(this, o.ext, { quality: o.quality, canvas: cv }); if (!r) return; const out = await writeFile(this, r.blob, o.name + '.' + (r.ext || o.ext), r.ext || o.ext, null); if (out) this.status(`Saved the selection as ${out.name}.`); }
     catch (e) { this.fail(e, 'The selection could not be saved.'); }
   }
   print() { this.commitPending().then(() => printPicture(this)); }
@@ -791,33 +826,38 @@ export class App {
       if (typing && !(ctrl && ['s', 'o', 'n'].includes(k))) return;
       if (this._tool?.key?.(e)) { e.preventDefault(); return; }
       const run = fn => { e.preventDefault(); e.stopPropagation(); Promise.resolve().then(fn).catch(err => this.fail(err)); };
+      const extKey = override => { if (!this.ext.key(e, override)) return false; e.preventDefault(); e.stopPropagation(); return true; };
+      if (extKey(true)) return; // shortcuts a feature puts before Paint's own (custom shortcuts)
       if (k === ' ' && !ctrl) { e.preventDefault(); if (!e.repeat) { this.setSpace?.(true); const up = ev => { if (ev.key === ' ') { this.setSpace?.(false); root.removeEventListener('keyup', up); } }; root.addEventListener('keyup', up); } return; }
       if (ctrl) {
+        if (e.altKey && this.ext.menuKey(e)) { e.preventDefault(); e.stopPropagation(); return; } // Ctrl+Alt+C canvas size, Ctrl+Alt+I resize, Alt+Ctrl+G clipping mask...
         const map = {
           z: () => e.shiftKey ? this.redo() : this.undo(), y: () => this.redo(), a: () => this.selectAll(), d: () => this.deselect(), c: () => this.copy(e.shiftKey), x: () => this.cut(),
           v: () => this.paste(e.shiftKey), s: () => e.shiftKey ? this.saveAs() : this.save(), o: () => this.open(), n: () => e.shiftKey ? this.newLayer() : this.shell.newDialog(), t: () => this.freeTransform(),
           j: () => this.layerVia(e.shiftKey), e: () => e.shiftKey && e.altKey ? this.stampVisible() : e.shiftKey ? this.mergeVisible() : this.mergeDown(), g: () => e.shiftKey ? this.ungroupLayers() : this.groupLayers(),
-          f: () => e.shiftKey ? this.fadeEffect() : this.repeatEffect(), r: () => this.view.setRulers(!this.view.showRulers), "'": () => { this.view.showGrid = !this.view.showGrid; this.view.drawOverlay(); }, i: () => e.shiftKey ? this.invertSelection() : null,
+          f: () => e.shiftKey ? this.fadeEffect() : this.repeatEffect(), r: () => this.view.setRulers(!this.view.showRulers), "'": () => { this.view.showGrid = !this.view.showGrid; this.view.drawOverlay(); }, i: e.shiftKey ? () => this.invertSelection() : null, // Ctrl+I alone is free for a feature (Photoshop: invert colours)
           0: () => this.view.fit(), 1: () => this.view.actual(), '=': () => this.view.zoomStep(1), '+': () => this.view.zoomStep(1), '-': () => this.view.zoomStep(-1), w: () => this.requestClose(), e2: null,
           pageup: null,
         };
         const f = map[k]; if (f) run(f);
         else if (k === 'PageUp' || k === 'PageDown') run(() => this.view.zoomStep(k === 'PageUp' ? 1 : -1));
+        else extKey(false);
         return;
       }
       if (k === 'Escape') { e.preventDefault(); if (this.pointPick) { this.pointPick = null; this.view.stage.classList.remove('pt-picking'); return; } if (this.float) return this.cancelFloat(); if (this.sel) return this.deselect(); return; }
       if (k === 'Enter') { if (this.float) run(() => this.commitFloat()); return; }
       if (k === 'Delete' || k === 'Backspace') { run(() => this.float ? this.cancelFloat() : this.clearSelection()); return; }
       if (k === 'F11') { run(() => this.shell.fullScreen()); return; }
-      const tools = { b: 'brush', n: 'pencil', e: 'eraser', v: 'move', m: e.shiftKey ? 'select-ellipse' : 'select-rect', l: e.shiftKey ? 'select-poly' : 'select-free', w: 'wand', c: 'crop', t: 'text', g: e.shiftKey ? 'fill' : 'gradient', i: 'picker', u: 'shape', p: 'pen', h: 'hand', z: 'magnifier', s: 'clone', j: 'heal', o: e.shiftKey ? 'burn' : 'dodge', r: 'blur', k: 'fill' };
+      const tools = { b: 'brush', n: 'pencil', e: 'eraser', v: 'move', m: e.shiftKey ? 'select-ellipse' : 'select-rect', l: e.shiftKey ? 'select-poly' : 'select-free', w: 'wand', c: 'crop', t: 'text', g: e.shiftKey ? 'fill' : 'gradient', u: 'shape', p: 'pen', h: 'hand', s: 'clone', j: 'heal', o: e.shiftKey ? 'burn' : 'dodge', r: 'blur', k: 'fill' }; // I and Z: the picker and magnifier features
       if (tools[k] && !e.altKey) { run(() => this.setTool(tools[k])); return; }
       if (k === 'x') { run(() => { const f = this.colors.fg; this.colors.fg = this.colors.bg; this.colors.bg = f; this.shell.sync(); }); return; }
       if (k === 'd') { run(() => { this.colors.fg = [0, 0, 0, 255]; this.colors.bg = [255, 255, 255, 255]; this.shell.sync(); }); return; }
       if (k === 'q') { run(() => this.setQuickMask(!this.quickMask)); return; }
       if (k === '[' || k === ']') { run(() => { const key = this.toolId === 'pencil' ? 'pencilSize' : this.toolId === 'shape' || this.toolId === 'line' || this.toolId === 'curve' ? 'shapeSize' : 'size'; const v = this.opts[key]; this.setOpt(key, Math.max(1, Math.min(1000, Math.round(k === ']' ? v * 1.2 + 1 : v / 1.2 - (v > 1 ? 1 : 0))))); this.view.drawOverlay(); }); return; }
       if (/^[0-9]$/.test(k) && this._tool && ['brush', 'eraser', 'clone', 'heal'].includes(this.toolId)) { run(() => this.setOpt('opacity', k === '0' ? 100 : +k * 10)); return; }
-      if (k === '+' || k === '=') run(() => this.view.zoomStep(1));
-      if (k === '-') run(() => this.view.zoomStep(-1));
+      if (k === '+' || k === '=') { run(() => this.view.zoomStep(1)); return; }
+      if (k === '-') { run(() => this.view.zoomStep(-1)); return; }
+      extKey(false); // the features' tools and shortcuts (Paint's own keys come first)
     };
     root.addEventListener('keydown', this.onKey);
   }

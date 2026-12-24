@@ -218,6 +218,8 @@ async function testOdt() {
   check(f.length === 2 && f[0].anchor === 'page' && f[0].page === '1' && near(f[0].x, 150) && near(f[0].y, 200) && near(f[0].w, 100) && near(f[0].h, 75), 'odt: page-anchored frame at (150, 200), 100x75 pt');
   check(f[1].anchor === 'as-char' && near(f[1].w, 60), 'odt: as-char frame in its own paragraph');
   check(new RegExp(`style:name="${f[0].style}"[^>]*style:family="graphic"[\\s\\S]*?style:wrap="run-through" style:run-through="foreground"`).test(c), 'odt: automatic graphic style run-through / foreground');
+  { const r2 = await save(odt(), 'odf', [{ image: PNG, width: 100, height: 75, at: { kind: 'flow', para: '0:1', after: true, page: 0, x: 150, y: 200, inline: true } }]), c2 = dec.decode(await r2.o.get('content.xml')), g = frames(c2);
+    check(g.length === 1 && g[0].anchor === 'as-char' && !/svg:x=/.test(c2.slice(c2.indexOf('<draw:frame'), c2.indexOf('</draw:frame>'))), 'item 20 odt: a pasted copy of an inline picture (at.inline) is written as-char, not floating'); }
   const mf = dec.decode(await o.get('META-INF/manifest.xml'));
   check(f.every(x => mf.includes(`manifest:full-path="${x.href}"`) && o.dir.byName.has(x.href)), 'odt: manifest lists every picture and the part exists');
   check(textsOf(c, FORMATS.odf).join('|') === 'Alpha one|Beta two|Gamma three', 'odt: text unchanged');
@@ -238,6 +240,14 @@ async function testOdpOdg(kind, make, label) {
     const s = await readOdfSlide(r.out, 2, { x: 0, y: 0, w: 2000, h: 2000 }), box = s.shapes.map(x => x.box).find(b => Math.abs(b.w - 100 * 4 / 3) < 1.4);
     check(!!box && near(box.x, 120.5 * 4 / 3, 1.4) && near(box.y, 80 * 4 / 3, 1.4), 'odp: readOdfSlide finds the picture frame at the right place (within 1 pt)');
   }
+}
+async function testHwpxInlinePaste() {   // contract item 20: a pasted copy of an inline picture stays a character in the paragraph at the paste point
+  const r = await save(hwpx(), 'hwpx', [{ image: PNG, width: 60, height: 45, at: { kind: 'flow', para: '0:1', after: true, inline: true, page: 0, x: 150, y: 200 } }]);
+  const s = dec.decode(await r.o.get('Contents/section0.xml')), pp = [...s.matchAll(/<hp:pic\b[\s\S]*?<\/hp:pic>/g)].map(m => m[0]);
+  check(pp.length === 1 && /treatAsChar="1"/.test(pp[0]) && !/IN_FRONT_OF_TEXT/.test(pp[0]), 'hwpx: pasted inline picture is treatAsChar=1, not floating');
+  const pa = scan(s, FORMATS.hwpx).find(p => p.text === 'Beta two'); check(!!pa && s.slice(pa.a, pa.b).includes('<hp:pic'), 'hwpx: the inline picture sits in the "Beta two" paragraph (no new paragraph)');
+  check(scan(s, FORMATS.hwpx).length === 3, 'hwpx: no paragraph added');
+  await allWellFormed(r.o, 'hwpx-inline');
 }
 async function testHwpx() {
   const pics = [{ image: PNG, width: 100, height: 75, at: { kind: 'flow', para: '0:1', after: true, page: 0, x: 150, y: 200 } }, { image: JPG, width: 60, height: 45, at: { kind: 'flow', para: '0:2', after: false } }];
@@ -337,5 +347,5 @@ async function testLibreOffice() {
   }
 }
 
-await testDocx(); await testPptx(); await testOdt(); await testOdpOdg('odf', odp, 'odp'); await testOdpOdg('odg', odg, 'odg'); await testHwpx(); await testHwpxRebuild(); await testFlat(); await testErrors(); await testLibreOffice();
+await testDocx(); await testPptx(); await testOdt(); await testOdpOdg('odf', odp, 'odp'); await testOdpOdg('odg', odg, 'odg'); await testHwpx(); await testHwpxInlinePaste(); await testHwpxRebuild(); await testFlat(); await testErrors(); await testLibreOffice();
 console.log(`\n${good} passed, ${bad} failed`); process.exit(bad ? 1 : 0);

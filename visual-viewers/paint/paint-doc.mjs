@@ -58,6 +58,7 @@ export function copyLayer(l, name = l.name + ' copy') {
   if (l.group) c.group = [...l.group];
   if (l.text) c.text = structuredCloneSafe(l.text);
   if (l.shape) c.shape = structuredCloneSafe(l.shape);
+  if (l.ext) c.ext = structuredCloneSafe(l.ext); // features' data on the layer (ext/index.mjs)
   ids.delete(c); layerId(c);
   return c;
 }
@@ -312,17 +313,19 @@ function swapTile(t) {
   putTile(t, t.data); t.data = now;
 }
 // A history step's view of the document: sizes, the layer list and each layer's settings and buffers (by reference).
-const LAYER_KEYS = ['name', 'x', 'y', 'width', 'height', 'data', 'opacity', 'visible', 'blend', 'locked', 'mask', 'group', 'text', 'shape', 'lockAlpha', 'lockPixels', 'lockPosition', 'fill', 'clip', 'link', 'styles', 'hi16'];
+const LAYER_KEYS = ['name', 'x', 'y', 'width', 'height', 'data', 'opacity', 'visible', 'blend', 'locked', 'mask', 'group', 'text', 'shape', 'lockAlpha', 'lockPixels', 'lockPosition', 'fill', 'clip', 'link', 'styles', 'hi16', 'ext'];
+// doc.ext and layer.ext: features' data (ext/index.mjs), replaced as a whole object on each change so undo can keep the old one
 function snapshot(doc) {
-  return { width: doc.width, height: doc.height, resolution: doc.resolution, layers: doc.layers.slice(),
+  return { width: doc.width, height: doc.height, resolution: doc.resolution, ext: doc.ext, layers: doc.layers.slice(),
     props: doc.layers.map(l => { const o = {}; for (const k of LAYER_KEYS) o[k] = l[k]; if (l.mask) o.maskProps = { ...l.mask }; return o; }) };
 }
 function restore(doc, s) {
   doc.width = s.width; doc.height = s.height; doc.resolution = s.resolution; doc.layers = s.layers.slice();
+  if (s.ext === undefined) delete doc.ext; else doc.ext = s.ext;
   s.layers.forEach((l, i) => { const p = s.props[i]; for (const k of LAYER_KEYS) { if (p[k] === undefined) delete l[k]; else l[k] = p[k]; } if (p.maskProps) l.mask = { ...p.maskProps }; });
 }
 function sameStructure(a, b) {
-  if (a.width !== b.width || a.height !== b.height || a.resolution !== b.resolution || a.layers.length !== b.layers.length) return false;
+  if (a.width !== b.width || a.height !== b.height || a.resolution !== b.resolution || a.ext !== b.ext || a.layers.length !== b.layers.length) return false;
   for (let i = 0; i < a.layers.length; i++) {
     if (a.layers[i] !== b.layers[i]) return false;
     for (const k of LAYER_KEYS) if (a.props[i][k] !== b.props[i][k]) return false;

@@ -87,17 +87,20 @@ const plain = m => Math.abs(m[1]) < 1e-9 && Math.abs(m[2]) < 1e-9 && m[0] > 0 &&
 export function parseSlide(xml) {
   const root = parseXml(xml), sld = root.kids.find(k => local(k) === 'sld' || local(k) === 'sldLayout' || local(k) === 'sldMaster') ?? null;
   const tree = path(sld, 'cSld', 'spTree');
-  const pics = [];
+  const pics = [], texts = [];   // texts: the shapes that carry words, with their place in the drawing order (`order` counts every drawn shape, pictures too)
+  let order = 0;
   const visit = (parent, groups, m, broken) => {
     for (const n of parent.kids) {
       const k = local(n);
+      if (k === 'sp' || k === 'pic' || k === 'cxnSp' || k === 'graphicFrame') order++;
+      if (k === 'sp') { const tb = kid(n, 'txBody'); if (tb && /<a:t(?:\s[^>]*)?>[^<]*\S/.test(xml.slice(tb.s, tb.e))) texts.push({ node: n, order, groups, m, ph: path(n, 'nvSpPr', 'nvPr', 'ph'), xf: xfrmInfo(path(n, 'spPr', 'xfrm')) }); }
       if (k === 'grpSp') {
         const gm = groupMatrix(n);
         visit(n, [...groups, n], gm ? mul(m, gm) : m, broken || !gm);
       } else if (k === 'pic') {
         const c = path(n, 'nvPicPr', 'cNvPr'), blip = path(n, 'blipFill', 'blip');
         pics.push({
-          node: n, id: attr(c, 'id'), name: attr(c, 'name') ?? '', descr: attr(c, 'descr') ?? '', hidden: /^(1|true)$/.test(attr(c, 'hidden') ?? ''),
+          order, node: n, id: attr(c, 'id'), name: attr(c, 'name') ?? '', descr: attr(c, 'descr') ?? '', hidden: /^(1|true)$/.test(attr(c, 'hidden') ?? ''),
           rid: blip ? rattr(blip, 'embed') : null, link: blip ? rattr(blip, 'link') : null, blip,
           groups, m, brokenGroup: broken, plainGroups: !broken && plain(m), xf: xfrmInfo(path(n, 'spPr', 'xfrm')), ph: path(n, 'nvPicPr', 'nvPr', 'ph'),
         });
@@ -105,7 +108,7 @@ export function parseSlide(xml) {
     }
   };
   if (tree) visit(tree, [], ID, false);
-  return { root, sld, tree, pics };
+  return { root, sld, tree, pics, texts };
 }
 export function srcRect(blipFill) {   // the file's own crop as shares of the full picture: { l, t, r, b }
   const r = kid(blipFill, 'srcRect'), g = k => (r ? num(attr(r, k)) / 100000 : 0);

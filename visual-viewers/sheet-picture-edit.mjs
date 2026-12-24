@@ -74,7 +74,7 @@ export async function scan(ctx) {
     out.push({
       id, page: it.sheet, part: xlsx ? m.drawing : undefined, x: it.x, y: it.y, width: it.w, height: it.h,
       at: it.at,
-      crop: { l: 0, t: 0, r: 0, b: 0, ...(m.crop || {}) }, z: m.z ?? it.k, kind: 'cell', can, why, el: it.el || undefined,
+      crop: { l: 0, t: 0, r: 0, b: 0, ...(m.crop || {}) }, z: m.z ?? it.k, kind: 'cell', can, why, el: it.el || undefined, overText: true,
       async image() {
         const r = await g.pictureImage(it.k); if (!r) throw friendly('This picture could not be read.');
         const { prepareImage } = await import('./doc-picture-image.mjs?v=0');

@@ -37,7 +37,7 @@ A_BOX, B_BOX, D_BOX, Y_BOX = (500000 / E, 900000 / E, 3000000 / E, 2000000 / E),
 def make_deck(path):
     for n, c in {'red': (255, 0, 0), 'green': (0, 200, 0), 'blue': (0, 0, 255), 'yellow': (255, 255, 0)}.items(): F.make_png(tmp / f'{n}.png', 160, 120, c)
     s1 = pic(4, 'rId2', 500000, 900000, 3000000, 2000000) + pic(5, 'rId3', 1500000, 1400000, 3000000, 2000000) + pic(9, 'rId4', 6500000, 900000, 1500000, 1000000, rot=5400000) + text(2, 'Slide one')
-    s2 = pic(4, 'rId2', 5000000, 3500000, 2000000, 1500000) + text(2, 'Slide two')
+    s2 = text(3, 'Covered text goes here', x=4600000, y=3700000) + pic(4, 'rId2', 5000000, 3500000, 2000000, 1500000) + text(2, 'Slide two')
     sl = lambda b: XH + f'<p:sld {NS}><p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{b}</p:spTree></p:cSld></p:sld>'
     with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
         z.writestr('[Content_Types].xml', XH + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/><Override PartName="/ppt/slides/slide2.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/></Types>')
@@ -53,6 +53,31 @@ PPT = None
 if shutil.which('soffice'):
     subprocess.run(['taskset', '-c', '0-15', 'nice', '-n', '10', 'soffice', '--headless', f'-env:UserInstallation=file://{tmp}/lo-profile0', '--convert-to', 'ppt', '--outdir', str(tmp), str(DECK)], capture_output=True, timeout=240)
     PPT = tmp / 'deck.ppt' if (tmp / 'deck.ppt').exists() else None
+
+def make_ph_deck(path):
+    """one slide: a title PLACEHOLDER with no position of its own (the layout gives it), a picture drawn over it"""
+    F.make_png(tmp / 'red.png', 160, 120, (255, 0, 0))
+    tree = lambda inner: f'<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{inner}</p:spTree></p:cSld>'
+    ph = '<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title"/><p:cNvSpPr/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr><a:xfrm><a:off x="500000" y="100000"/><a:ext cx="4000000" cy="500000"/></a:xfrm></p:spPr></p:sp>'
+    title = '<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title 1"/><p:cNvSpPr/><p:nvPr><p:ph type="title"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="en-US" sz="2400"/><a:t>Placeholder title</a:t></a:r></a:p></p:txBody></p:sp>'
+    sld = XH + f'<p:sld {NS}>' + tree(title + pic(3, 'rId2', 1400000, 150000, 1000000, 800000)) + '</p:sld>'
+    with zipfile.ZipFile(path, 'w', zipfile.ZIP_DEFLATED) as z:
+        z.writestr('[Content_Types].xml', XH + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/ppt/presentation.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml"/><Override PartName="/ppt/slides/slide1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slide+xml"/><Override PartName="/ppt/slideLayouts/slideLayout1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/><Override PartName="/ppt/slideMasters/slideMaster1.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml"/></Types>')
+        z.writestr('_rels/.rels', rels([('rId1', 'officeDocument', 'ppt/presentation.xml')]))
+        z.writestr('ppt/presentation.xml', XH + f'<p:presentation {NS}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId2"/></p:sldMasterIdLst><p:sldIdLst><p:sldId id="256" r:id="rId1"/></p:sldIdLst><p:sldSz cx="9144000" cy="6858000"/></p:presentation>')
+        z.writestr('ppt/_rels/presentation.xml.rels', rels([('rId1', 'slide', 'slides/slide1.xml'), ('rId2', 'slideMaster', 'slideMasters/slideMaster1.xml')]))
+        z.writestr('ppt/slideMasters/slideMaster1.xml', XH + f'<p:sldMaster {NS}>' + tree('') + '<p:clrMap bg1="lt1" tx1="dk1" bg2="lt2" tx2="dk2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"/><p:sldLayoutIdLst><p:sldLayoutId id="2147483649" r:id="rId1"/></p:sldLayoutIdLst></p:sldMaster>')
+        z.writestr('ppt/slideMasters/_rels/slideMaster1.xml.rels', rels([('rId1', 'slideLayout', '../slideLayouts/slideLayout1.xml')]))
+        z.writestr('ppt/slideLayouts/slideLayout1.xml', XH + f'<p:sldLayout {NS} type="title">' + tree(ph) + '</p:sldLayout>')
+        z.writestr('ppt/slideLayouts/_rels/slideLayout1.xml.rels', rels([('rId1', 'slideMaster', '../slideMasters/slideMaster1.xml')]))
+        z.writestr('ppt/slides/slide1.xml', sld)
+        z.writestr('ppt/slides/_rels/slide1.xml.rels', rels([('rId1', 'slideLayout', '../slideLayouts/slideLayout1.xml'), ('rId2', 'image', '../media/red.png')]))
+        z.write(tmp / 'red.png', 'ppt/media/red.png')
+PHDECK = tmp / 'ph.pptx'; make_ph_deck(PHDECK)
+PHPPT = None
+if shutil.which('soffice'):
+    subprocess.run(['taskset', '-c', '0-15', 'nice', '-n', '10', 'soffice', '--headless', f'-env:UserInstallation=file://{tmp}/lo-profile0', '--convert-to', 'ppt', '--outdir', str(tmp), str(PHDECK)], capture_output=True, timeout=240)
+    PHPPT = tmp / 'ph.ppt' if (tmp / 'ph.ppt').exists() else None
 
 class H(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a, **k): pass
@@ -128,7 +153,7 @@ EXPORT = """const cb=arguments[arguments.length-1];const de=hmpVisualSessionNow(
 def export(keep=True): return d.execute_async_script(EXPORT, keep)
 SCAN = """const cb=arguments[arguments.length-1];(async()=>{const c=hmpVisualSessionNow();const reg=await import('/visual-viewers/pic-scan/index.mjs?v=0');
   const pages=[...document.querySelectorAll('#hmp-visual-stage [data-hmp-page]')].map(el=>{const r=el.getBoundingClientRect();return{index:+el.dataset.hmpPage-1,el,rect:{left:r.left,top:r.top,width:r.width,height:r.height},ptW:+el.dataset.hmpPxW*.75,ptH:+el.dataset.hmpPxH*.75}}).filter(p=>p.rect.width);
-  const l=await reg.scanPictures({container:c.container,ext:arguments[0],file:c.file||c.docEdit.file,api:c.docEdit,pages});cb(l.map(p=>({id:p.id,page:p.page,x:p.x,y:p.y,w:p.width,h:p.height,z:p.z,rot:p.rotation||0,crop:p.crop})))})().catch(e=>cb({error:String(e)}))"""
+  const l=await reg.scanPictures({container:c.container,ext:arguments[0],file:c.file||c.docEdit.file,api:c.docEdit,pages});cb(l.map(p=>({id:p.id,page:p.page,x:p.x,y:p.y,w:p.width,h:p.height,z:p.z,rot:p.rotation||0,crop:p.crop,overText:!!p.overText})))})().catch(e=>cb({error:String(e)}))"""
 def scan(ext): return d.execute_async_script(SCAN, ext)
 def near(a, b, t=2.5): return a is not None and abs(a - b) <= t
 
@@ -151,8 +176,15 @@ def run_deck(kind, path):
     check(T + 'overlapping pictures: the one on top is selected', bool(kb) and kb != ka, str(kb))
     t = at_pt(1, 40, 20, False); click(*t); time.sleep(.7)
     check(T + 'a click on empty slide deselects', sel() is None, str(sel()))
+    # ---- over text (contract item 18): a picture in front of text is selected by a click; text beside it opens the text box ----
+    OT = at_pt(2, Y_BOX[0] + 60, 307); click(*OT); ko = wait(lambda: sel() is not None, 25) and sel()
+    check(T + 'overText: a click on the picture lying over text selects the picture', bool(ko) and ko.startswith('img:'), str(ko))
+    click(*at_pt(2, 600, 307, False)); time.sleep(1.2)
+    check(T + 'overText: a click on the text not covered by the picture does not select it', sel() is None, str(sel()))
+    check(T + 'overText: ... and opens the text box', wait(lambda: js("const a=document.activeElement;return !!(a&&a.closest&&a.closest('.hmp-rb,.hmp-ov'))"), 8))
+    shot(f'{kind}-00-over-text-1280'); press(Keys.ESCAPE); js('document.activeElement && document.activeElement.blur()'); time.sleep(.4)
     # ---- arrows ----
-    click(*at_pt(1, A_BOX[0] + 8, A_BOX[1] + 8, False)); wait(lambda: sel() == ka)
+    click(*at_pt(1, A_BOX[0] + 8, A_BOX[1] + 8)); wait(lambda: sel() == ka)
     press(Keys.ARROW_RIGHT); press(Keys.ARROW_RIGHT); press(Keys.ARROW_DOWN, mods=(SHIFT,)); time.sleep(.6)
     e = edits().get(ka)
     check(T + 'arrows nudge 1 pt, Shift+arrow 10 pt', bool(e) and e.get('at') and near(e['at']['x'], A_BOX[0] + 2, 1.5) and near(e['at']['y'], A_BOX[1] + 10, 1.5) and e['at'].get('page') == 0, str(e and e.get('at')))
@@ -187,11 +219,11 @@ def run_deck(kind, path):
     barclick('front'); time.sleep(.6); z = edits().get('zorder'); check(T + 'toolbar: To front', z and z[-1]['to'] == 'front', str(z))
     # ---- copy, paste onto slide 2, cut ----
     press('c', mods=(CTRL,)); time.sleep(.5)
-    click(*at_pt(2, 40, 300)); time.sleep(.7)   # an empty place on slide 2: deselects, slide 2 in view
+    click(*at_pt(2, 40, 480)); js('document.activeElement && document.activeElement.blur()'); time.sleep(.7)   # an empty place on slide 2: deselects, slide 2 in view
     press('v', mods=(CTRL,)); ok_p = wait(lambda: any(k_.startswith('pic:') for k_ in edits()), 10); ed = edits()
     pk = next((k_ for k_ in ed if k_.startswith('pic:')), None); P = ed.get(pk)
     check(T + 'Ctrl+C, then Ctrl+V on slide 2 pastes a new picture of the same size with the crop', ok_p and near(P['w'], e4['w'], .6) and near(P['h'], e4['h'], .6) and P['crop'] and abs(P['crop']['l'] - e3['crop']['l']) < 1e-3, str(P))
-    if not ok_p: print('DEBUG paste', sel(), list(ed), js("return [...document.querySelectorAll('[class*=toast],.hmp-pic-status')].map(e=>e.textContent).slice(-3)"))
+    if not ok_p: print('DEBUG paste', sel(), list(ed), js("const a=document.activeElement;return a.tagName+'.'+a.className+' '+(hmpVisualSessionNow().docEdit.pictureEditCount())"), js("return [...document.querySelectorAll('[class*=toast],.hmp-pic-status')].map(e=>e.textContent).slice(-3)"))
     check(T + 'the pasted picture is on slide 2', P and P['at'].get('page') == 1, str(P and P['at']))
     check(T + 'the pasted picture is selected', sel() == pk, str(sel()))
     shot(f'{kind}-05-pasted-slide2-1280')
@@ -268,6 +300,19 @@ def run_deck(kind, path):
     shutil.copy(pngs[0], shots / f'{kind}-08-libreoffice-slide1.png'); print('SHOT', shots / f'{kind}-08-libreoffice-slide1.png', flush=True)
 
 HIDE = "document.querySelectorAll('.hmp-fmtbar').forEach(e=>e.style.setProperty('display','none','important'))"
+def run_ph(kind, path):
+    """a picture over a layout-positioned title placeholder: the click selects the picture; the title text beside it opens the text box"""
+    T = kind + ' placeholder: '
+    launch(1280, 900); check(T + 'deck opens as slides', open_file(path)); time.sleep(1)
+    r = scan('pptx' if kind == 'pptx' else 'ppt'); pic0 = r[0] if isinstance(r, list) and r else None
+    check(T + 'the scanner finds the picture and marks it overText (the title box comes from the layout)', bool(pic0) and pic0['overText'] is True, str(r)[:200])
+    click(*at_pt(1, 150, 40)); ko = wait(lambda: sel() is not None, 25) and sel()
+    check(T + 'a click on the picture over the title text selects the picture', bool(ko) and ko.startswith('img:'), str(ko))
+    click(*at_pt(1, 60, 27, False)); time.sleep(1.2)
+    check(T + 'a click on the title text outside the picture does not select it', sel() is None, str(sel()))
+    check(T + '... and opens the text box', wait(lambda: js("const a=document.activeElement;return !!(a&&a.closest&&a.closest('.hmp-rb,.hmp-ov'))"), 8))
+    shot(f'{kind}-ph-over-title-1280')
+
 def run_phone(path, tag):
     launch(450, 844, dpp=round(450 / 390, 4))
     check(f'phone {tag}: css viewport is 390 px wide', abs(js("return window.innerWidth") - 390) <= 1, str(js("return window.innerWidth")))
@@ -314,6 +359,8 @@ try:
     run_deck('pptx', DECK)
     if PPT: run_deck('ppt', PPT)
     else: print('SKIP ppt: soffice not installed or could not make the .ppt')
+    run_ph('pptx', PHDECK)
+    if PHPPT: run_ph('ppt', PHPPT)
     run_phone(DECK, 'pptx')
     if PPT: run_phone(PPT, 'ppt')
     if os.environ.get('BIG'): run_big(os.environ['BIG'], int(os.environ.get('BIGSLIDE', '35')))

@@ -1,7 +1,7 @@
 // Picture edits in OpenDocument files (visual-viewers/pic-edit/odf.mjs + odf-frames.mjs): synthetic odt / odp / odg and flat fodt / fodp / fodg.
 // Edits are applied, the result is re-read, untouched parts are compared, and (when soffice + pdftoppm exist) LibreOffice draws the file and pixels are probed.
 // Run: node test-pic-edit-odf.mjs
-import { parseOdf, assignIds, imageDims, cropFromClip, parseClip } from './visual-viewers/pic-edit/odf-frames.mjs?v=0';
+import { parseOdf, assignIds, imageDims, cropFromClip, parseClip, overTextSet, runsThrough } from './visual-viewers/pic-edit/odf-frames.mjs?v=0';
 import { applyEdits, applyEditsFlat } from './visual-viewers/pic-edit/odf.mjs?v=0';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -267,6 +267,20 @@ else {
     }
   }
 }
+}
+
+// ---- contract item 18: overText (a picture drawn in front of text) -----------------------------------------------------
+{
+  const NS = 'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0"';
+  const pic = (n, x, y) => `<draw:frame draw:name="${n}" svg:x="${x}cm" svg:y="${y}cm" svg:width="3cm" svg:height="2cm"><draw:image xlink:href="Pictures/a.png"/></draw:frame>`;
+  const box = `<draw:frame draw:name="T" svg:x="1cm" svg:y="1cm" svg:width="10cm" svg:height="3cm"><draw:text-box><text:p>Some words</text:p></draw:text-box></draw:frame>`;
+  const names = (xml, scope) => { const p = parseOdf(xml); return [...overTextSet(p.shapes, p.frames, scope)].map(f => f.name).sort().join(); };
+  const odp = body => `<office:document-content ${NS}><office:body><office:presentation><draw:page draw:name="p1">${body}</draw:page></office:presentation></office:body></office:document-content>`;
+  check(names(odp(box + pic('Over', 2, 1.5) + pic('Away', 14, 8)), 0) === 'Over', 'item 18 odp: a picture stacked above a text box and over it is overText; a picture away from the text is not');
+  check(names(odp(pic('Under', 2, 1.5) + box), 0) === '', 'item 18 odp: a picture BELOW the text box (drawn behind it) is not overText');
+  const st = (wrap, rt) => name => ({ gp: { tag: `<style:graphic-properties style:wrap="${wrap}"${rt ? ` style:run-through="${rt}"` : ''}/>` }, parent: null, name });
+  check(runsThrough(st('run-through', 'foreground'), 'x') === true && runsThrough(st('run-through', 'background'), 'x') === false && runsThrough(st('parallel'), 'x') === false && runsThrough(st('none'), 'x') === false,
+    'item 18 odt: wrap run-through in the foreground = overText; background, parallel and none = not');
 }
 console.log(`\n${good} passed, ${bad} failed`);
 process.exit(bad ? 1 : 0);

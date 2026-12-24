@@ -1,4 +1,5 @@
 // Runs one Paint filter off the main thread. Messages: in { n, id, width, height, buffer, params, mask }, out { n, progress } / { n, width, height, buffer } / { n, error }.
+// The page (paint-jobs.mjs) sends one job at a time and posts the next one when this one has answered; { ready: true } says it loaded.
 import { get } from './index.mjs?v=0';
 
 let port = typeof self !== 'undefined' && typeof self.postMessage === 'function' && typeof window === 'undefined' ? self : null;
@@ -18,3 +19,4 @@ const onMsg = async ev => {
 };
 if (typeof self !== 'undefined' && port === self) self.addEventListener('message', onMsg);
 else if (port) port.on('message', onMsg);
+if (port) reply({ ready: true });

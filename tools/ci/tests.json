@@ -589,6 +589,10 @@
    "kind": "node"
   },
   {
+   "file": "visual-viewers/pic-edit/tests/hwpx-stream.test.mjs",
+   "kind": "node"
+  },
+  {
    "file": "test-pic-edit-hwp-ui.py",
    "kind": "selenium"
   },
@@ -905,6 +909,10 @@
    "kind": "selenium"
   },
   {
+   "file": "test-pic-edit-odf-text.py",
+   "kind": "selenium"
+  },
+  {
    "file": "test-paint-core.mjs",
    "kind": "node"
   },
@@ -921,6 +929,10 @@
    "kind": "node"
   },
   {
+   "file": "test-paint-ext.mjs",
+   "kind": "node"
+  },
+  {
    "file": "test-paint.py",
    "kind": "selenium"
   },
@@ -931,6 +943,10 @@
   {
    "file": "test-storage-429.py",
    "kind": "selenium"
+  },
+  {
+   "file": "test-storage-fetch-sync.cjs",
+   "kind": "node"
   }
  ]
 }

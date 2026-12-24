@@ -7,6 +7,7 @@
 // pictures keeps the plain text view, so supports() is false there.
 import { openPackage } from '../office-region/ooxml-parts.mjs?v=0';
 import { imageInfo } from '../rebuild/common/bytes.mjs?v=0';
+import { matchPlaceholder } from '../office-region/pptx-placeholder.mjs?v=0';
 import { parseSlide, parseXml, kid, path, local, attr, srcRect, EMU_PT } from '../pic-edit/pptx.mjs?v=0';
 
 const EXT = /^(pptx|pptm|ppsx|ppsm|potx|potm)$/i;
@@ -28,19 +29,22 @@ async function open(file) {   // no signal: the package is cached for later scan
 }
 const rel = (c, part, pred) => c.pkg.relationship(part, pred).catch(() => null);
 
-async function layoutBox(c, slidePart, pic) {   // a picture placeholder without its own position takes the layout's, then the master's
-  if (!pic.ph) return null;
-  const idx = attr(pic.ph, 'idx') ?? '0', type = attr(pic.ph, 'type') ?? 'obj';
-  const lp = await rel(c, slidePart, (_, t) => t?.endsWith('/slideLayout')), parts = [lp];
-  if (lp) parts.push(await rel(c, lp, (_, t) => t?.endsWith('/slideMaster')));
-  for (const part of parts.filter(Boolean)) {
-    let s = c.layout.get(part); if (!s) c.layout.set(part, s = parseSlide(await c.read(part)));
-    const sh = s.tree?.kids.find(k => { const ph = path(k, 'nvSpPr', 'nvPr', 'ph') ?? path(k, 'nvPicPr', 'nvPr', 'ph'); return ph && (attr(ph, 'idx') ?? '0') === idx && (attr(ph, 'type') ?? 'obj') === type; });
-    const xf = sh && (path(sh, 'spPr', 'xfrm')); const off = kid(xf, 'off'), ext = kid(xf, 'ext');
+// A placeholder without its own position (most titles and bodies) takes the layout's box, then the master's: the same lookup as the slide drawing
+// (office-region/pptx-placeholder.mjs, the same function the slide drawing calls; the master is matched by what the layout shape says).
+async function placeholderBox(c, slidePart, ph) {
+  if (!ph) return null;
+  const lp = await rel(c, slidePart, (_, t) => t?.endsWith('/slideLayout')), mp = lp ? await rel(c, lp, (_, t) => t?.endsWith('/slideMaster')) : null;
+  const shapesOf = async part => { let s = c.layout.get(part); if (!s) c.layout.set(part, s = parseSlide(await c.read(part))); return (s.tree?.kids ?? []).filter(k => local(k) === 'sp' && phOf(k)); };
+  const find = (shapes, p) => matchPlaceholder({ type: attr(p, 'type'), idx: attr(p, 'idx') }, shapes.map(k => ({ type: attr(phOf(k), 'type'), idx: attr(phOf(k), 'idx'), ref: k })));
+  const l = lp ? find(await shapesOf(lp), ph) : null, m = mp ? find(await shapesOf(mp), l ? phOf(l) : ph) : null;
+  for (const sh of [l, m]) {
+    const xf = sh && path(sh, 'spPr', 'xfrm'), off = kid(xf, 'off'), ext = kid(xf, 'ext');
     if (off && ext) return { x: +attr(off, 'x'), y: +attr(off, 'y'), w: +attr(ext, 'cx'), h: +attr(ext, 'cy'), rot: 0, flipH: false, flipV: false };
   }
   return null;
 }
+const phOf = k => path(k, 'nvSpPr', 'nvPr', 'ph') ?? path(k, 'nvPicPr', 'nvPr', 'ph');
+const layoutBox = (c, slidePart, pic) => placeholderBox(c, slidePart, pic.ph);   // a picture placeholder without its own position
 async function background(c, slidePart, slideXml) {   // a plain colour only; anything else is white
   const find = x => { const bg = path(parseSlide(x).sld, 'cSld', 'bg'), sf = path(bg, 'bgPr', 'solidFill'), clr = sf?.kids[0]; return clr && local(clr) === 'srgbClr' ? '#' + attr(clr, 'val') : null; };
   return find(slideXml) || '#fff';
@@ -77,6 +81,9 @@ export async function scan(ctx) {
       const xml = await c.read(part); rec = { xml, s: parseSlide(xml), rels: new Map(), cover: await background(c, part, xml) }; c.parsed.set(part, rec);
       if (c.parsed.size > 24) c.parsed.delete(c.parsed.keys().next().value);
     }
+    // overText (contract item 18): the picture is drawn after (in front of) a text shape whose frame it overlaps, so a click on it selects the picture, not the text
+    const frames = []; for (const t of rec.s.texts) { const xf = t.xf ?? await placeholderBox(c, part, t.ph); if (!xf) continue; const m = t.m, cx = xf.x + xf.w / 2, cy = xf.y + xf.h / 2, X = m[0] * cx + m[2] * cy + m[4], Y = m[1] * cx + m[3] * cy + m[5], w = xf.w * Math.hypot(m[0], m[1]), h = xf.h * Math.hypot(m[2], m[3]); frames.push({ order: t.order, x: X - w / 2, y: Y - h / 2, w, h }); }
+    const over = (p, b) => frames.some(f => f.order < p.order && f.x < b.x + b.w && f.x + f.w > b.x && f.y < b.y + b.h && f.y + f.h > b.y);
     const ids = new Map(); for (const p of rec.s.pics) ids.set(p.id, (ids.get(p.id) || 0) + 1);
     let z = 0;
     for (const p of rec.s.pics) {
@@ -105,7 +112,7 @@ export async function scan(ctx) {
       const nameOf = (target || 'picture.png').split('/').pop();
       out.push({
         id: asPpt ? `s${pg.index}.sh${+p.id - 2}` : `${part}#${p.id}`, page: pg.index, part, x: (X - w / 2) / EMU_PT, y: (Y - h / 2) / EMU_PT, width: w / EMU_PT, height: h / EMU_PT,
-        crop, z, kind: 'page', ...(rotated ? { rotation } : {}), can, ...(Object.keys(why).length ? { why } : {}), inherited,
+        crop, z, kind: 'page', overText: over(p, { x: (X - w / 2), y: (Y - h / 2), w, h }), ...(rotated ? { rotation } : {}), can, ...(Object.keys(why).length ? { why } : {}), inherited,
         cover: rec.cover, hide: on => hideOn(pg.index, p.id, !!on), image: () => toImage(c, target, nameOf),
       });
     }
