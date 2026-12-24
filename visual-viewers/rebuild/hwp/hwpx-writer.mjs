@@ -2,6 +2,7 @@
 // the public KS X 6101 element names. Nothing of the original bytes is reused.
 import {zipChunks} from '../common/zip-writer.mjs?v=b46d7dd1';
 import {xmlText} from '../common/bytes.mjs?v=2922f7f6';
+import {hwpPicXml} from './hwpx-pic.mjs';
 
 const NS = 'xmlns:ha="http://www.hancom.co.kr/hwpml/2011/app" xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph" xmlns:hp10="http://www.hancom.co.kr/hwpml/2016/paragraph" xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section" xmlns:hc="http://www.hancom.co.kr/hwpml/2011/core" xmlns:hh="http://www.hancom.co.kr/hwpml/2011/head" xmlns:hhs="http://www.hancom.co.kr/hwpml/2011/history" xmlns:hm="http://www.hancom.co.kr/hwpml/2011/master-page" xmlns:hpf="http://www.hancom.co.kr/schema/2011/hpf" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf/"';
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>\n';
@@ -81,13 +82,8 @@ export function* sectionXml(m, si, ids) {
     yield '</hp:p>';
   }
   function picture(p, name) {
-    const id = ++objId, w = p.w || 8000, h = p.h || 6000;
-    // A picture the user placed on the page (p.float = {x, y} in HWPUNIT from the paper's top-left): not in the text line, in front of the text.
-    const fl = p.float;
-    const pos = fl
-      ? `<hp:pos treatAsChar="0" affectLSpacing="0" flowWithText="0" allowOverlap="1" holdAnchorAndSO="0" vertRelTo="PAPER" horzRelTo="PAPER" vertAlign="TOP" horzAlign="LEFT" vertOffset="${Math.max(0, fl.y | 0)}" horzOffset="${Math.max(0, fl.x | 0)}"/>`
-      : '<hp:pos treatAsChar="1" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/>';
-    return `<hp:pic id="${id}" zOrder="${fl ? id : 0}" numberingType="PICTURE" textWrap="${fl ? 'IN_FRONT_OF_TEXT' : 'TOP_AND_BOTTOM'}" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" href="" groupLevel="0" instid="${id}" reverse="0"><hp:offset x="0" y="0"/><hp:orgSz width="${w}" height="${h}"/><hp:curSz width="${w}" height="${h}"/><hp:flip horizontal="0" vertical="0"/><hp:rotationInfo angle="0" centerX="${w >> 1}" centerY="${h >> 1}" rotateimage="1"/><hp:renderingInfo><hc:transMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/><hc:scaMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/><hc:rotMatrix e1="1" e2="0" e3="0" e4="0" e5="1" e6="0"/></hp:renderingInfo><hp:imgRect><hc:pt0 x="0" y="0"/><hc:pt1 x="${w}" y="0"/><hc:pt2 x="${w}" y="${h}"/><hc:pt3 x="0" y="${h}"/></hp:imgRect><hp:imgClip left="0" right="${w}" top="0" bottom="${h}"/><hp:inMargin left="0" right="0" top="0" bottom="0"/><hp:imgDim dimwidth="${w}" dimheight="${h}"/><hc:img binaryItemIDRef="${name}" bright="0" contrast="0" effect="REAL_PIC" alpha="0"/><hp:effects/><hp:sz width="${w}" height="${h}" widthRelTo="ABSOLUTE" heightRelTo="ABSOLUTE" protect="0"/>${pos}<hp:outMargin left="0" right="0" top="0" bottom="0"/></hp:pic>`;
+    const fl = p.float; // a picture the user placed on the page (p.float = {x, y} in HWPUNIT from the paper's top-left): in front of the text
+    return hwpPicXml({ id: ++objId, bin: name, w: p.w || 8000, h: p.h || 6000, floating: !!fl, x: fl?.x, y: fl?.y });
   }
   function* table(t) {
     const id = ++objId;

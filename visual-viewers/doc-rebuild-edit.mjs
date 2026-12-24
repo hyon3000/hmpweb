@@ -319,6 +319,8 @@ export async function rebuildEditor(ctx) {
   const api = { undo: () => ctx.api?.undo(), redo: () => ctx.api?.redo() };
 
   // ---- saving ----
+  const hasPictures = () => { for (const k of store.edits.keys()) if (isPicKey(k)) return true; return false; };
+  let pictureIds = null; // doc-picture.mjs, loaded when the first save has pictures
   let fontChoice; // undefined: not asked yet; Uint8Array: chosen; null: continue without
   const applied = new Set();
   const appliedFmt = new Set();
@@ -353,13 +355,14 @@ export async function rebuildEditor(ctx) {
   return {
     fmt: { kind, base: it => baseOf(it), fonts: () => (mod.fonts?.(model) || []).map(f => (typeof f === 'string' ? f : f?.name)).filter(Boolean), caps: capsFor(kind) },
     refresh: panelUi.refresh, locate: panelUi.locate, makeOverlay: parent => { ctx.api = parent; return ov; },
-    note, outputExt: mod.outputExt, rebuild: true, formats: mod.formatList ? () => mod.formatList(model) : undefined, // extra Save As formats (HWP: .hwpx or .hwp)
+    note, outputExt: mod.outputExt, rebuild: true, formats: mod.formatList ? () => mod.formatList(model).filter(f => !(f.value === 'hwp' && hasPictures())) : undefined, // extra Save As formats (HWP: .hwpx or .hwp; the binary .hwp cannot hold pictures)
     hint: 'Click in any text and type. The preview keeps your wording until you save. Save As writes a new ' + mod.outputExt.toUpperCase() + ' file; the original is not changed.',
     async exportTo(format, onChunk, signal, onProgress) {
+      if (format === 'hwp' && hasPictures()) throw Object.assign(new Error('Pictures can be added when saving as HWPX. Choose HWPX to keep them.'), { friendly: true, hmpFriendly: true });
       syncModel(); onProgress?.(5);
-      const pictures = picturesOf(store), textEdits = [...store.edits.keys()].some(k => !isPicKey(k));
+      const raw = picturesOf(store), P = raw.length ? (pictureIds ||= await import('./doc-picture.mjs')) : null, pictures = P ? P.rebuildPlaces(raw) : [], textEdits = [...store.edits.keys()].some(k => !isPicKey(k));
       if (kind === 'pdf' && pictures.length) { // the PDF writer adds the pictures to the original file; the rebuilt model is only given when the words were changed too
-        const r = await (await import('./doc-picture.mjs')).pdfWithPictures(file, pictures, textEdits ? { model, textEdits: true } : {});
+        const r = await P.pdfWithPictures(file, pictures, textEdits ? { model, textEdits: true } : {});
         signal?.throwIfAborted(); await onChunk(r.blob); if (r.note) ui.toast(r.note); onProgress?.(100); return;
       }
       if (kind === 'pdf') {

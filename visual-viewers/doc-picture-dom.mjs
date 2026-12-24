@@ -150,6 +150,7 @@ export function makeDomAdapter({ container, api, file, ext, readText }) {
         let src = ''; try { src = await (srcCache ||= (readText ? readText() : file.text())); } catch { src = ''; }
         const lines = src.split('\n'); let L = lines.length - 1; while (L > 0 && !lines[L].trim()) L--;
         at.para = L; at.after = !/\\end\s*\{document\}/.test(lines[L] || ''); at.anchor = lineAnchor(lines[L]);
+        at.hint = 'Picture added. In a LaTeX file it goes at the end of the document, before \\end{document}.';
       }
       if (hit?.part) at.part = hit.part;
       return at;

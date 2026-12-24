@@ -551,13 +551,13 @@ export function mountGrid(container,provider,{signal,title='Sheet'}={}){
   box(sh,r,c){
    if(sh!==sheet||!root.isConnected||r<0||c<0||c>=dCols||r>=dRows)return null;
    const b=body.getBoundingClientRect();
-   return new DOMRect(b.left+hdrW+lz[c]-sx,b.top+HDR_H+r*rh-sy,lz[c+1]-lz[c],rh);
+   return Object.assign(new DOMRect(b.left+hdrW+lz[c]-sx,b.top+HDR_H+r*rh-sy,lz[c+1]-lz[c],rh),{k:z*PXPT});   // k = screen px per pt
   },
  };live.add(api);
  root.hmpSheet={dirty:()=>editCount,
   // Save As: {pictures:[Picture], native:true} writes the sheet in its own kind of format (xlsx/ods/fods; an .xls or .csv becomes .xlsx) and resolves {bytes, ext, note};
   // otherwise {format:'csv'|'tsv'} writes the current sheet as text. picturePlan() resolves {ext, note} for the open file: show note before saving.
-  exportTo:o=>(o&&(o.pictures?.length||o.native)&&provider.saveFile)?provider.saveFile(o):provider.exportSheet(sheet,o),picturePlan:()=>provider.savePlan?.(),name:()=>provider.sheets[sheet]?.name||'Sheet'};
+  exportTo:o=>(o&&(o.pictures?.length||o.native)&&provider.saveFile)?provider.saveFile(o):provider.exportSheet(sheet,o),picturePlan:()=>provider.savePlan?.(),hit:api.hit,box:api.box,name:()=>provider.sheets[sheet]?.name||'Sheet'};
  root.hmpGrid={startEdit,applyEdits,pasteText,undo,redo,revertAll,get state(){return {z,sx,sy,rows,cols,dRows,dCols,sel:{...sel},rh,hdrW,vw,vh,wins:wins.length,domCells:cells.childElementCount,final}},setSel,scrollTo,setZoom,colName,ready};
  return {ready,cleanup,root};
 }

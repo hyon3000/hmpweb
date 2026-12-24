@@ -1,0 +1,53 @@
+// Pictures on a spreadsheet: the picture editor of the Documents group for xlsx xlsm xltx xltm xls xlt ods ots fods csv tsv.
+// It gives doc-edit.mjs's startEditing the same small interface a document editor has (store, count, undo, formats, exportTo ...), and
+// doc-picture.mjs's attachPictures its adapter (locate / boxRect) built on the grid's own hit test (root.hmpSheet.hit / .box).
+// Save As: root.hmpSheet.picturePlan() says which file type the sheet becomes when it holds pictures (and what to tell the user first),
+// root.hmpSheet.exportTo({pictures}) writes it (sheet-pictures.mjs: xlsx / ods / fods in place, .xls .csv .tsv as .xlsx).
+import { picturesOf, pictureCount } from './doc-picture-keys.mjs';
+
+export const SHEET_EXT = /^(xlsx|xlsm|xltx|xltm|xls|xlt|ods|ots|fods|csv|tsv)$/i;
+const friendly = m => Object.assign(new Error(m), { friendly: true, hmpFriendly: true });
+
+export async function startSheetPictures(ctx, store) {
+  const { container } = ctx, grid = () => container.querySelector('.hsg')?.hmpSheet;
+  if (!grid()) throw friendly('Pictures can be added once the sheet has finished opening.');
+  let plan = null;
+  try { plan = await grid().picturePlan(); } catch { plan = null; }
+  const out = (plan && plan.ext) || 'xlsx';
+  const api = {
+    mode: 'sheet', ext: ctx.ext, store, pics: null, textKind: null, pictureOnly: false, overlay: false, nav: null,
+    pictureExt: out, pictureCount: () => pictureCount(store),
+    count: () => store.size, canUndo: () => store.canUndo(), canRedo: () => store.canRedo(),
+    dirty: () => store.dirty() && store.size > 0,
+    flush() { store.flush(); },
+    undo() { if (store.undo()) api.pics?.refresh(); }, redo() { if (store.redo()) api.pics?.refresh(); },
+    revert() { store.revertAll(); api.pics?.refresh(); },
+    paraAt: async () => null, locate() {}, begin() {}, splice: () => Promise.resolve(false),
+    get rebuildNote() { const n = pictureCount(store); return n ? [plan?.note, n + (n === 1 ? ' picture will be added where you placed it.' : ' pictures will be added where you placed them.')].filter(Boolean).join(' ') : ''; },
+    formats: () => [{ value: out, label: 'Save as ' + out.toUpperCase() + ' (with pictures)' }],
+    async exportTo({ onChunk, onProgress }) {
+      const g = grid(); if (!g) throw friendly('The open file changed. Reopen Save As for the current file.');
+      store.flush(); const pictures = picturesOf(store); if (!pictures.length) throw friendly('Add a picture first, then save.');
+      let r;
+      try { r = await g.exportTo({ pictures, onChunk: async u => { await onChunk(u); }, onProgress }); }
+      catch (e) { console.debug('sheet save with pictures', e); if (e?.name === 'AbortError') throw e; throw friendly(e?.friendly || e?.hmpFriendly ? e.message : 'The pictures could not be saved into this sheet. Try saving without them, or as another file type.'); }
+      if (r?.note) ctx.toast?.(r.note);
+    },
+    markSaved: () => store.markSaved(),
+    destroy() {},
+  };
+  return api;
+}
+
+// attachPictures adapter: the grid knows cells; the picture's place is (sheet, row, col) plus a point inside that cell in pt.
+export function makeSheetAdapter({ container }) {
+  const g = () => container.querySelector('.hsg')?.hmpSheet;
+  return {
+    async locate(x, y) { return g()?.hit?.(x, y) || null; },
+    boxRect(at, w, h) {
+      const r = g()?.box?.(at.sheet, at.row, at.col); if (!r) return null;
+      const k = r.k || 1; return { left: r.left + (at.dx || 0) * k, top: r.top + (at.dy || 0) * k, width: w * k, height: h * k };
+    },
+    viewport() { const r = container.querySelector('.hsg')?.getBoundingClientRect() || container.getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; },
+  };
+}

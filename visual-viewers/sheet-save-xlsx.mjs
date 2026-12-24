@@ -4,6 +4,7 @@ import {readDirectory,readEntry,writePatched,crc32} from './doc-edit-zip.mjs?v=1
 import {deflate} from './office-region/flate.mjs?v=7806cbf2';
 import {resolvePart,relPart} from './office-region/ooxml-parts.mjs?v=328752b0';
 import {zipBlob} from './office-region/zip-build.mjs?v=36bc7e2a';
+import {dmlPicXml} from './doc-picture-xml.mjs';
 
 const td=new TextDecoder(),te=new TextEncoder();
 export const MAXPART=160*1048576;   // one decompressed part (a sheet) that may be held as text while it is patched
@@ -143,14 +144,12 @@ function insertDrawingRef(xml,rid){
 /* ------------------------------------------------------------------ pictures */
 export const EMU_PER_PT=12700;
 const emu=pt=>Math.max(0,Math.round(pt*EMU_PER_PT));
-// TODO("use doc-picture-xml builder after merge"): one oneCellAnchor holding a pic, DrawingML only.
+// One oneCellAnchor holding a picture (the picture element itself is doc-picture-xml.mjs's one builder).
 function anchorXml(p,id,rid,n){
  const at=p.at,cx=emu(p.width),cy=emu(p.height);
  return `<xdr:oneCellAnchor xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">`+
   `<xdr:from><xdr:col>${at.col}</xdr:col><xdr:colOff>${emu(at.dx||0)}</xdr:colOff><xdr:row>${at.row}</xdr:row><xdr:rowOff>${emu(at.dy||0)}</xdr:rowOff></xdr:from><xdr:ext cx="${cx}" cy="${cy}"/>`+
-  `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${id}" name="Picture ${n}" descr="${esc(xmlText(p.image.name||''))}"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr>`+
-  `<xdr:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill>`+
-  `<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:oneCellAnchor>`;
+  dmlPicXml({style:'xdr',id,name:`Picture ${n}`,descr:xmlText(p.image.name||''),rid,cx,cy})+`<xdr:clientData/></xdr:oneCellAnchor>`;
 }
 const imgExt=m=>m==='image/png'?'png':'jpg';
 async function addPictures(pkg,ct,sheetPart,list,counters){

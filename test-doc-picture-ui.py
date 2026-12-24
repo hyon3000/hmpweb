@@ -2,8 +2,8 @@
 """Headless Firefox test: dropping / pasting / choosing a picture on a document, placing it, and handing it to the writer at Save As.
 Run: taskset -c 0-15 nice -n 10 python3.12 test-doc-picture-ui.py [index_dev.html] [only,formats]
 Documents are generated here (tests/doc_picture_fixtures.py) or taken from the repo's own rebuild tests; nothing from user folders.
-The picture writers (doc-picture-xml.mjs, rebuild/pdf/pdf-pictures.mjs, rebuild/text/text-pictures.mjs) are written by other work: while a file is
-missing, a tiny recording stub from tests/doc-picture-stubs/ is served in its place (never shipped), and Save As is checked against it."""
+The REAL writers (doc-picture-xml.mjs, rebuild/pdf/pdf-pictures.mjs, rebuild/text/text-pictures.mjs, the rebuild modules) are used; Save As is checked by what comes out.
+test-doc-picture-e2e.py is the full end-to-end test (every format, saved files read again, LibreOffice)."""
 import base64, functools, http.server, json, os, pathlib, shutil, sys, tempfile, threading, time, zipfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / 'tests'))
 import doc_picture_fixtures as F
@@ -38,16 +38,8 @@ shutil.copy(root / 'visual-viewers/rebuild/tests/out.hwpx', tmp / 'a.hwpx'); DOC
 PAGE = {'docx': (595.3, 841.9), 'odt': (612, 792), 'hwpx': (595.3, 841.9), 'pdf': (612, 792), 'pptx': (720, 540), 'rtf': (612, None)}
 FLOW_PARA = {'docx', 'odt', 'hwpx'}  # flow documents with pages: `para` is the editor's id ('<part>:<n>')
 
-STUB = {'visual-viewers/doc-picture-xml.mjs': 'doc-picture-xml.mjs', 'visual-viewers/rebuild/pdf/pdf-pictures.mjs': 'pdf-pictures.mjs', 'visual-viewers/rebuild/text/text-pictures.mjs': 'text-pictures.mjs'}
-stubbed = {k for k in STUB if not (root / k).exists()}
 class H(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a, **k): pass
-    def do_GET(self):
-        path = self.path.split('?')[0].lstrip('/')
-        if path in stubbed:
-            data = (root / 'tests/doc-picture-stubs' / STUB[path]).read_bytes()
-            self.send_response(200); self.send_header('Content-Type', 'text/javascript'); self.send_header('Content-Length', str(len(data))); self.end_headers(); self.wfile.write(data); return
-        return super().do_GET()
     def handle(self):
         try: super().handle()
         except (BrokenPipeError, ConnectionResetError): pass
@@ -86,7 +78,6 @@ def page_rects():
       return out""")
 def reset_session():
     d.get(url); time.sleep(3)
-def writer_calls(): return js("return JSON.parse(JSON.stringify(window.__picCalls||[]))")
 def export_async():
     return d.execute_async_script("""const cb=arguments[arguments.length-1];const de=hmpVisualSessionNow().docEdit;const parts=[];
       de.exportTo({format:'same',onChunk:async c=>{parts.push(new Uint8Array(await (c instanceof Blob?c.arrayBuffer():c)))},signal:undefined,onProgress(){}}).then(()=>{let n=0;for(const p of parts)n+=p.length;const o=new Uint8Array(n);let k=0;for(const p of parts){o.set(p,k);k+=p.length}cb({ok:true,data:Array.from(o)})},e=>cb({ok:false,msg:String(e&&e.message||e),friendly:!!(e&&(e.friendly||e.hmpFriendly))}))""")
@@ -223,19 +214,15 @@ try:
                     rr = [q for q in page_rects() if q['t'] <= r2['t'] + 140 <= q['t'] + q['h']]
                     check(f'{ext}: x / y within 2 pt at the other zoom level', abs(a3['x'] - e3x) <= 2 and abs(a3['y'] - e3y) <= 2 or bool(rr) and False, f'at={a3} expected=({e3x:.1f},{e3y:.1f})')
             d.set_window_size(1280, 900); time.sleep(2)
-        # ---- Save As hands the pictures to the writer ----
+        # ---- Save As with the REAL writer: the file comes out and carries the picture ----
         res = export_async()
-        calls = writer_calls() if stubbed else []
+        check(f'{ext}: Save As succeeds with pictures', bool(res.get('ok')) and len(res.get('data', [])) > 100, str(res)[:200] if not res.get('ok') else f"{len(res['data'])} bytes")
         if res.get('ok'):
-            check(f'{ext}: Save As succeeds with pictures', ext == 'rtf' or len(res['data']) > 0, f"{len(res['data'])} bytes")
-            if ext == 'rtf':  # saved by rebuild/rtf (not stubbed): the picture is checked once that writer has landed
-                body = bytes(res['data'])
-                if b'\\pict' in body: check('rtf: the saved RTF carries the picture', True)
-                else: print('SKIP rtf: the saved file has no picture yet (the RTF picture writer is not merged in this branch)', flush=True)
-            elif stubbed:
-                check(f'{ext}: the writer stub received the pictures with their places', any(c.get('pictures') for c in calls), json.dumps(calls)[:300])
-        else:
-            check(f'{ext}: Save As gives a friendly message when no writer is there yet', res.get('friendly') and "can't be saved" in res.get('msg', ''), res.get('msg', ''))
+            body = bytes(res['data'])
+            if ext == 'rtf': check('rtf: the saved RTF carries the picture', b'\\pict' in body)
+            elif body[:2] == b'PK': check(f'{ext}: the saved package holds a picture file', any(n.lower().endswith(('.png', '.jpg', '.jpeg')) for n in zipfile.ZipFile(__import__('io').BytesIO(body)).namelist()))
+            elif ext == 'pdf': check('pdf: the saved PDF is a PDF with an image', body[:5] == b'%PDF-' and b'/Image' in body)
+            elif ext in ('html', 'txt'): check(f'{ext}: the picture is in the saved file', b'data:image' in body or body[:2] == b'PK')
         d.set_window_size(1280, 900)
     # ================= more inputs on a Word document: button, paste, web-page drags, text edits together with pictures =================
     def toast(): return js("const t=document.querySelector('.hde-toast');return t&&!t.hidden?t.textContent:''")
@@ -260,9 +247,11 @@ try:
             txt_in = tmp / 'notes2.txt'; txt_in.write_text('hello')
             js("arguments[0].setAttribute('multiple','')", inp); inp.send_keys(str(txt_in)); time.sleep(1.5)
             check('button: a non-picture file gives a friendly line and adds nothing', len(pics()) == 0 and 'not a picture' in toast(), toast())
-            # Ctrl+V of a picture (a synthetic paste event; skipped when this browser cannot build one)
+            # Ctrl+V of a picture. Firefox's ClipboardEvent constructor drops `clipboardData`, so the event is a plain Event of type "paste" that carries
+            # the clipboardData (a DataTransfer with the picture file) as an own property: the page's paste handler reads e.clipboardData.files exactly as
+            # it does for a real Ctrl+V. (What cannot be tested headless: the browser filling the real clipboard.)
             made = js("""const dt=new DataTransfer();const bin=atob(arguments[0]),a=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)a[i]=bin.charCodeAt(i);dt.items.add(new File([a],'clip.png',{type:'image/png'}));
-              const ev=new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true});if(!ev.clipboardData||!ev.clipboardData.files.length)return false;document.body.dispatchEvent(ev);return true""", PNG_B64)
+              const ev=new Event('paste',{bubbles:true,cancelable:true});Object.defineProperty(ev,'clipboardData',{value:dt});if(!ev.clipboardData||!ev.clipboardData.files.length)return false;document.body.dispatchEvent(ev);return true""", PNG_B64)
             if made: check('paste: Ctrl+V of a picture places it', wait(lambda: len(pics()) == 1, 30), str(state()))
             else: print('SKIP paste: this browser cannot build a paste event with a picture file', flush=True)
             js("hmpVisualSessionNow().docEdit.revert()"); time.sleep(.3)
@@ -275,12 +264,11 @@ try:
             # text edits and pictures together: the writer gets the part as changed by the text edit
             drop(px, py); wait(lambda: len(pics()) == 1, 20)
             js("hmpVisualSessionNow().docEdit.store.typing('0:0','Edited first paragraph text');hmpVisualSessionNow().docEdit.flush()")
-            res = export_async(); calls = writer_calls() if stubbed else []
-            if stubbed and res.get('ok'):
-                zf = zipfile.ZipFile(__import__('io').BytesIO(bytes(res['data'])))
-                orig_len = len(zipfile.ZipFile(DOCS['docx']).read('word/document.xml')); got = zf.read('stub/pictures.txt').decode()
-                n = int(got.rsplit('part=', 1)[1]); check('text + pictures: the writer sees the part after this save\'s text edits', n != orig_len and b'Edited first paragraph text' in zf.read('word/document.xml'), f'orig={orig_len} seen={n}')
-            else: check('text + pictures: Save As works', res.get('ok') or res.get('friendly'), str(res)[:200])
+            res = export_async()
+            if res.get('ok'):
+                zf = zipfile.ZipFile(__import__('io').BytesIO(bytes(res['data']))); doc_xml = zf.read('word/document.xml')
+                check('text + pictures: the saved Word file has the edited text AND the picture', b'Edited first paragraph text' in doc_xml and b'<w:drawing' in doc_xml and any(n.startswith('word/media/') for n in zf.namelist()), str(len(doc_xml)))
+            else: check('text + pictures: Save As works', False, str(res)[:200])
 
     if not only or 'pdf2' in only:
         print('===== pdf: second page', flush=True)
@@ -298,11 +286,12 @@ try:
             drop(vr[0] + 200, vr[1] + 90); wait(lambda: len(pics()) == 1, 20)
             k0 = list(pics().values())[0]['at']['para']
             js("const t=document.querySelector('textarea.hde-text');t.focus();t.value='NEW FIRST LINE\\nANOTHER\\n'+t.value;t.dispatchEvent(new Event('input',{bubbles:true}));hmpVisualSessionNow().docEdit.flush()"); time.sleep(.5)
-            res = export_async(); calls = [c for c in (writer_calls() if stubbed else []) if c.get('name') == 'a.txt']
-            if stubbed and calls:
-                pa = calls[-1]['pictures'][0]['at']; lines = calls[-1]['text'].split('\n')
-                check('txt: the picture stays with its line after lines were added above (line numbers follow the final text)', pa['para'] == k0 + 2 and 'anchor' not in pa and lines[pa['para']].startswith('Paragraph number'), f"before={k0} at={pa}")
-            else: check('txt: Save As works with text edits and pictures', res.get('ok') or res.get('friendly'), str(res)[:200])
+            res = export_async()
+            if res.get('ok'):
+                dx = zipfile.ZipFile(__import__('io').BytesIO(bytes(res['data']))).read('word/document.xml').decode()
+                i_pic = dx.find('<w:drawing'); first_para = dx.find('NEW FIRST LINE'); before = dx[:i_pic]
+                check('txt: the picture stays with its line after lines were added above, and the new lines are there', first_para >= 0 and first_para < i_pic and before.count('Paragraph number') == k0, f'{k0} paragraphs before the picture: {before.count("Paragraph number")}')
+            else: check('txt: Save As works with text edits and pictures', False, str(res)[:200])
 
     # ================= formats with picture-only editing (text stays view-only) and the older binary formats =================
     EXTRA = [('odg', F.make_odg, (), (595.3, 841.9), 'page'), ('fodg', F.make_fodg, (), (595.3, 841.9), 'page'), ('fodt', F.make_fodt, (paras,), None, 'flow')]
@@ -319,9 +308,7 @@ try:
         check(f'{ext}: the box is at the drop point and at.kind is {want}', bool(b) and abs(b[0]['l'] - x) < 3 and at['kind'] == want, f'{b} {at}')
         if pg and r:
             k = r['w'] / pg[0]; check(f'{ext}: at.page / x / y are in points of the page (within 2 pt)', at.get('page') == 0 and abs(at['x'] - (x - r['l']) / k) <= 2 and abs(at['y'] - (y - r['t']) / k) <= 2, f"{at} expected=({(x - r['l']) / k:.1f},{(y - r['t']) / k:.1f})")
-        res = export_async(); calls = writer_calls() if stubbed else []
-        if stubbed: check(f'{ext}: Save As calls the writer with the picture', res.get('ok') and any(c.get('pictures') for c in calls), json.dumps(calls)[:250])
-        else: check(f'{ext}: Save As works', res.get('ok') or res.get('friendly'), str(res)[:200])
+        res = export_async(); check(f'{ext}: Save As works with the real writer', bool(res.get('ok')) and len(res.get('data', [])) > 100, str(res)[:200])
     for ext, f in (('doc', root / 'visual-viewers/rebuild/tests/fixtures/t1.doc'), ('ppt', root / 'visual-viewers/rebuild/tests/fixtures/t1.ppt')):
         if only and ext not in only and 'extras' not in only: continue
         print('=====', ext, '(older binary format)', flush=True)
