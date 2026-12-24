@@ -3,7 +3,7 @@
 imported in the page and scan() is called with ctx.pages built the way doc-picture-dom.mjs pagesNow() does. Each box is checked
 against the colours the viewer really painted on the slide canvas.
 Run: taskset -c 0-15 nice -n 10 python3.12 test-pic-edit-slides.py [index_dev.html]"""
-import base64, functools, http.server, pathlib, shutil, sys, tempfile, threading, time, zipfile
+import base64, functools, http.server, os, pathlib, shutil, subprocess, sys, tempfile, threading, time, zipfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / 'tests'))
 import doc_picture_fixtures as F
 from selenium import webdriver
@@ -62,21 +62,26 @@ def wait(cond, t=40, step=.5):
 SCAN = """const done=arguments[arguments.length-1];(async()=>{
  const c=document.querySelector('#hmp-visual-stage'),mod=await import('/visual-viewers/pic-scan/slides.mjs?v=0');
  const PT=0.75,pages=[];for(const el of c.querySelectorAll('[data-hmp-page]')){const r=el.getBoundingClientRect();if(!r.width)continue;const ds=el.dataset;pages.push({index:+ds.hmpPage-1,el,rect:{left:r.left,top:r.top,width:r.width,height:r.height},ptW:+ds.hmpPxW*PT,ptH:+ds.hmpPxH*PT})}
- const bytes=Uint8Array.from(atob(arguments[0]),ch=>ch.charCodeAt(0)),file=new File([bytes],'deck.pptx');
- const sup=mod.supports('pptx',c),supPpt=mod.supports('ppt',c);
- const list=await mod.scan({container:c,ext:'pptx',file,pages});
+ const bytes=Uint8Array.from(atob(arguments[0]),ch=>ch.charCodeAt(0)),EXT=arguments[1],file=new File([bytes],'deck.'+EXT);
+ const sup=mod.supports(EXT,c),supPpt=mod.supports('ppt',c);
+ const list=await mod.scan({container:c,ext:EXT,file,pages});
  // what the viewer painted: the colour at a point of the slide, in pt
  const cv=pages[0].el.querySelector('canvas'),ctx=cv.getContext('2d'),k=cv.width/pages[0].ptW;
  const at=(x,y)=>Array.from(ctx.getImageData(Math.round(x*k),Math.round(y*k),1,1).data).slice(0,3);
  const out=list.map(p=>({id:p.id,x:p.x,y:p.y,w:p.width,h:p.height,z:p.z,rot:p.rotation||0,can:p.can,corner:at(p.x+4,p.y+4),center:at(p.x+p.width/2,p.y+p.height/2),outside:at(p.x-6,p.y+p.height/2),crop:p.crop}));
- done({sup,supPpt,out,ptW:pages[0].ptW});
+ // hide(): the slide is redrawn without that picture (and with it again)
+ const byId=k=>list.find(p=>p.id.endsWith(k)),B=byId(EXT==='ppt'?'.sh1':'#5'),A=byId(EXT==='ppt'?'.sh0':'#4');
+ const cB=[B.x+B.width/2,B.y+B.height/2],cA=[A.x+4,A.y+4];
+ const hasHide=typeof B.hide==='function';let hid=null,shown=null,hidA=null;
+ if(hasHide){await B.hide(true);hid=at(...cB);await B.hide(false);shown=at(...cB);await A.hide(true);hidA=at(...cA);await A.hide(false)}
+ done({sup,supPpt,out,ptW:pages[0].ptW,hasHide,hid,shown,hidA,ids:list.map(p=>p.id)});
 })().catch(e=>done({error:String(e&&e.stack||e)}))"""
 try:
     d.get(url); time.sleep(3)
     d.find_element(By.ID, 'midi').send_keys(str(f))
     ok = wait(lambda: js("return !!document.querySelector('#hmp-visual-stage [data-hmp-page] canvas')")); check('deck is shown', ok)
     time.sleep(2)
-    r = d.execute_async_script(SCAN, base64.b64encode(f.read_bytes()).decode())
+    r = d.execute_async_script(SCAN, base64.b64encode(f.read_bytes()).decode(), 'pptx')
     check('scan ran', 'error' not in r, str(r.get('error', ''))[:400])
     if 'error' not in r:
         check('supports(): pptx slide view yes, binary ppt no', r['sup'] is True and r['supPpt'] is False)
@@ -93,6 +98,37 @@ try:
         check('z order follows drawing order', P['4']['z'] < P['5']['z'] < P['11']['z'] < P['8']['z'] < P['9']['z'])
         check('overlap: A\'s box and B\'s box share area and B is on top', P['4']['x'] + P['4']['w'] > P['5']['x'] and P['5']['z'] > P['4']['z'])
         check('tools: group picture has no z, rotated has no resize', not P['11']['can']['z'] and not P['9']['can']['resize'] and P['4']['can']['resize'])
+        check('hide(): hiding the top picture shows the one under it, showing it again restores it', r['hasHide'] and near(r['hid'], (255, 0, 0)) and near(r['shown'], (0, 200, 0)), f"{r['hid']} {r['shown']}")
+        check('hide(): a hidden picture leaves white behind (no flat cover over other things)', near(r['hidA'], (255, 255, 255)), str(r['hidA']))
+
+    # ---- the same deck as a binary .ppt (made by LibreOffice) ----
+    lo = tmp / 'lo'; lo.mkdir()
+    subprocess.run(['taskset', '-c', '0-15', 'nice', '-n', '10', 'soffice', '--headless', f'-env:UserInstallation=file://{tmp}/lo-profile', '--convert-to', 'ppt', '--outdir', str(lo), str(f)], capture_output=True, timeout=240)
+    ppt = lo / 'deck.ppt'
+    check('LibreOffice made the .ppt fixture', ppt.exists())
+    if ppt.exists():
+        d.get(url); time.sleep(3)
+        d.find_element(By.ID, 'midi').send_keys(str(ppt))
+        ok = wait(lambda: js("return !!document.querySelector('#hmp-visual-stage [data-hmp-page] canvas')")); check('ppt with pictures is shown as slides', ok)
+        time.sleep(2)
+        r = d.execute_async_script(SCAN, base64.b64encode(ppt.read_bytes()).decode(), 'ppt')
+        check('ppt scan ran', 'error' not in r, str(r.get('error', ''))[:400])
+        if 'error' not in r:
+            check('supports(ppt) is true for the slide view of a deck with pictures', r['sup'] is True)
+            check('ppt ids are the ones the PPT save resolves: s<slide>.sh<n>', all(__import__('re').fullmatch(r's0\.sh\d+', i) for i in r['ids']) and len(r['ids']) == 5, str(r['ids']))
+            P = list(r['out'])
+            check('ppt: 5 pictures, painted at their scanned boxes', len(P) == 5 and all(p['w'] > 5 and p['corner'] != [255, 255, 255] for p in P if p['rot'] == 0 and p['can']['crop']), str([(p['id'], p['corner']) for p in P]))
+            check('ppt: hide() redraws the slide without the picture and with it again', r['hasHide'] and near(r['hid'], (255, 0, 0)) and near(r['shown'], (0, 200, 0)) and near(r['hidA'], (255, 255, 255)), f"{r['hid']} {r['shown']} {r['hidA']}")
+        # a deck without pictures keeps the plain text view it always had
+        plain = tmp / 'plain.pptx'
+        with zipfile.ZipFile(plain, 'w') as z:
+            F.make_pptx(tmp / 'plain0.pptx', [['Only text here', 'second line']])
+        subprocess.run(['taskset', '-c', '0-15', 'nice', '-n', '10', 'soffice', '--headless', f'-env:UserInstallation=file://{tmp}/lo-profile', '--convert-to', 'ppt', '--outdir', str(lo), str(tmp / 'plain0.pptx')], capture_output=True, timeout=240)
+        if (lo / 'plain0.ppt').exists():
+            d.get(url); time.sleep(3)
+            d.find_element(By.ID, 'midi').send_keys(str(lo / 'plain0.ppt'))
+            ok = wait(lambda: js("return /Only text here/.test(document.querySelector('#hmp-visual-stage')?.textContent||'')"))
+            check('ppt without pictures: text view as before (no slide canvas)', ok and not js("return !!document.querySelector('#hmp-visual-stage [data-hmp-pptx-pages]')"))
 finally:
     try: d.quit()
     except Exception: pass

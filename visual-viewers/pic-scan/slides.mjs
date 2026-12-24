@@ -1,15 +1,19 @@
 // Scanner for the slide views (pptx pptm ppsx ppsm potx potm): the pictures a slide already holds, as the picture editor needs them.
 // Contract: docs/picture-editing.md section 2. The parsing is shared with the writer (pic-edit/pptx.mjs).
 //
-// Binary .ppt / .pps / .pot: the viewer shows them as plain text blocks (visual-viewers/office-region/legacy-region.mjs), with no
-// pictures drawn, so there is nothing to click: supports() is false for them. Their saves still keep every picture (rebuild/ppt).
+// Binary .ppt / .pps / .pot: a deck that holds pictures is shown as slides (office-region/mount-ppt-pictures.mjs builds the slides from the
+// PPT model as an in-memory PPTX and the PPTX slide view draws them). That view's root carries `hmpPptx = { file }`; the scan reads that PPTX
+// and gives each picture the id the PPT save resolves: 's<slide>.sh<n>' (the writer numbers shapes: p:cNvPr id = n + 2). A deck without
+// pictures keeps the plain text view, so supports() is false there.
 import { openPackage } from '../office-region/ooxml-parts.mjs?v=0';
 import { imageInfo } from '../rebuild/common/bytes.mjs?v=0';
 import { parseSlide, parseXml, kid, path, local, attr, srcRect, EMU_PT } from '../pic-edit/pptx.mjs?v=0';
 
 const EXT = /^(pptx|pptm|ppsx|ppsm|potx|potm)$/i;
 const dec = new TextDecoder();
-export const supports = (ext, container) => EXT.test(ext || '') && !!container?.querySelector?.('[data-hmp-pptx-pages]');
+const PPT = /^(ppt|pps|pot)$/i;
+const rootOf = container => container?.querySelector?.('[data-hmp-pptx-pages]') ?? null;
+export const supports = (ext, container) => { const r = rootOf(container); return !!r && (EXT.test(ext || '') || (PPT.test(ext || '') && !!r.hmpPptx)); };
 
 const cache = new WeakMap();   // file -> { pkg, slides: [part], size, text: Map }
 async function open(file, signal) {
@@ -57,7 +61,12 @@ async function toImage(c, media, name) {
 }
 
 export async function scan(ctx) {
-  const { file, pages = [], signal } = ctx, c = await open(file, signal), out = [];
+  const root = rootOf(ctx.container), asPpt = PPT.test(ctx.ext || '') && !!root?.hmpPptx;
+  const { pages = [], signal } = ctx, file = asPpt ? root.hmpPptx.file : ctx.file, c = await open(file, signal), out = [];
+  const hideOn = async (page, cid, on) => {   // the set lives on the view, so a second scan sees what is hidden
+    const set = new Set(root?.hmpSlideSkips?.get(page + 1) ?? []); on ? set.add(String(cid)) : set.delete(String(cid));
+    if (root?.hmpRedrawSlide) await root.hmpRedrawSlide(page + 1, set);
+  };
   for (const pg of pages) {
     const part = c.slides[pg.index]; if (!part) continue;
     let rec = c.parsed.get(part);
@@ -92,9 +101,9 @@ export async function scan(ctx) {
       if (!target) { off('copy', 'The picture could not be read from the file.'); }
       const nameOf = (target || 'picture.png').split('/').pop();
       out.push({
-        id: `${part}#${p.id}`, page: pg.index, part, x: (X - w / 2) / EMU_PT, y: (Y - h / 2) / EMU_PT, width: w / EMU_PT, height: h / EMU_PT,
+        id: asPpt ? `s${pg.index}.sh${+p.id - 2}` : `${part}#${p.id}`, page: pg.index, part, x: (X - w / 2) / EMU_PT, y: (Y - h / 2) / EMU_PT, width: w / EMU_PT, height: h / EMU_PT,
         crop, z, kind: 'page', ...(rotated ? { rotation } : {}), can, ...(Object.keys(why).length ? { why } : {}), inherited,
-        cover: rec.cover, image: () => toImage(c, target, nameOf),
+        cover: rec.cover, hide: on => hideOn(pg.index, p.id, !!on), image: () => toImage(c, target, nameOf),
       });
     }
   }
