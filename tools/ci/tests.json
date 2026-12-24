@@ -657,6 +657,10 @@
   {
    "file": "test-psd-viewer-same-pixels.mjs",
    "kind": "node"
+  },
+  {
+   "file": "test-paint-io-roundtrip.mjs",
+   "kind": "node"
   }
  ]
 }
