@@ -11,6 +11,7 @@ from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
+import signal as _signal; _signal.signal(_signal.SIGTERM, lambda *a: sys.exit(143))   # `timeout` or a kill ends the run through the finally block, so the browser is always closed
 
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 40
 root = pathlib.Path(__file__).resolve().parent

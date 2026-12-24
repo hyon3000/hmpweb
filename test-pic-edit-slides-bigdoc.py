@@ -10,6 +10,7 @@ from selenium import webdriver
 from selenium.webdriver.common.by import By
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
+import signal as _signal; _signal.signal(_signal.SIGTERM, lambda *a: sys.exit(143))   # `timeout` or a kill ends the run through the finally block, so the browser is always closed
 
 N = int(sys.argv[1]) if len(sys.argv) > 1 else 1500
 BOXES = 10   # text boxes per slide; each holds about 3000 characters (6 KB in the PPT), so the document stream passes 48 MB without LibreOffice drowning in shapes
