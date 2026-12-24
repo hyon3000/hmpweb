@@ -39,7 +39,8 @@ export function applyExisting(model, list, undo) {
     if (Number.isFinite(e.width) && e.width > 0 && Number.isFinite(e.height) && e.height > 0) setSeen(run, e.width, e.height, e.crop);
     if (e.at) {
       const dest = home.get(key(e.at.para));
-      if (dest) {
+      if (!dest) throw err('This place in the document could not be found any more. Reopen the file and try again.', 'id');
+      {
         removeRun(para, arr, run, undo, model);
         const np = { t: 'p', a: 0, rs: [run] };
         const i = dest[0].indexOf(dest[1]) + (e.at.after ? 1 : 0);
