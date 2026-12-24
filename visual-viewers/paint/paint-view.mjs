@@ -447,19 +447,24 @@ export function drawLayers(view, c, layers, m, o) {
     const clipped = [];
     for (let j = i + 1; j < layers.length && layers[j].clip; j++) clipped.push(layers[j]);
     if (!l.visible || l.opacity <= 0) continue;
-    const type = l.ext?.type ? view.app.ext?.layerType(l.ext.type) : null; // a feature's layer type draws itself (e.g. an adjustment layer)
-    if (type) { try { type.draw(c, l, m, o, view); } catch (e) { console.warn('[paint] layer type ' + l.ext.type, e); } c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; continue; }
     const live = clipped.filter(x => x.visible && x.opacity > 0);
-    if (!live.length) { drawLayer(view, c, l, m, o); continue; }
+    if (!live.length) { drawAny(view, c, l, m, o); continue; }
     const g = o.grp.getContext('2d');
     g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, o.grp.width, o.grp.height);
     g.imageSmoothingEnabled = c.imageSmoothingEnabled;
-    drawLayer(view, g, l, m, o, { opacity: 1, op: 'source-over' });
-    for (const x of live) drawLayer(view, g, x, m, o, { op: 'source-atop' });
+    drawAny(view, g, l, m, o, { opacity: 1, op: 'source-over' });
+    for (const x of live) drawAny(view, g, x, m, o, { op: 'source-atop' });
     c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = l.opacity; c.globalCompositeOperation = compositeOp(l.blend);
     c.drawImage(o.grp, 0, 0);
     c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
   }
+}
+// A feature's layer type draws itself (an adjustment layer, a smart object), also inside a clipping group (force: the group's op)
+function drawAny(view, c, l, m, o, force) {
+  const type = l.ext?.type ? view.app.ext?.layerType(l.ext.type) : null;
+  if (!type) return drawLayer(view, c, l, m, o, force);
+  try { type.draw(c, l, m, o, view, force || {}); } catch (e) { console.warn('[paint] layer type ' + l.ext.type, e); }
+  c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
 }
 export function drawLayer(view, c, l, m, o, force = {}) {
   const op = force.op || compositeOp(l.blend), opacity = force.opacity ?? l.opacity;
