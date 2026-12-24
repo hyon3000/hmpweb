@@ -102,14 +102,22 @@ try:
     check('encrypted docx: prompt', type_pw('secret'))
     check('encrypted docx (12 MB): opens', body_has('HMPBIGDOCX', 90))
     check('encrypted docx: temp file in OPFS', temp_files() >= 1)
-    for kind, pw in PWDOCS:
+    for kind, pw in [x for x in PWDOCS if x[0] in os.environ.get('KINDS', 'xls,doc,ppt,hwp,odf').split(',')]:
         f = tmp / ('big-' + kind + '.' + EXT[kind])
         subprocess.run([NODE, os.environ.get('MAKEBIG', str(root / 'visual-viewers/password/tests/make-big.mjs')), kind, str(f), str(PMB)], check=True, stdout=subprocess.DEVNULL)
         mb = f.stat().st_size // 1048576
         fresh(); pk.start()
         d.find_element(By.ID, 'midi').send_keys(str(f))
         check(f'{kind}: prompt', type_pw(pw))
-        okk = body_has('Decrypted view', 900)
+        seen = False; at_unlock = None
+        for _ in range(3600):  # poll: the peak while the 'Unlocking' text is shown is the decrypt step, what comes after is the normal viewer opening the result
+            t = js('return document.body.innerText')
+            if 'Unlocking' in t: seen = True
+            elif seen and at_unlock is None: at_unlock = pk.m - pk.base
+            if 'Decrypted view' in t: break
+            time.sleep(.25)
+        okk = 'Decrypted view' in js('return document.body.innerText')
+        if at_unlock is not None: print(f'RSS {kind}: while unlocking (before the viewer opens the result) +{at_unlock} MB', flush=True)
         check(f'password {kind} ({mb} MB{" > 1 GiB" if mb > 1024 else ""}): unlocked', okk)
         check(f'{kind}: temp file in OPFS', temp_files() >= 1)
         m = pk.stop(); print(f'RSS {kind}: file {mb} MB, peak minus idle +{m} MB', flush=True)

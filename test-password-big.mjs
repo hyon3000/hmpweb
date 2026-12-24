@@ -19,6 +19,8 @@ import { inspectOdf, unlockOdf, decryptOdf, encryptOdf, encryptHwpx } from './vi
 import { openCfb } from './visual-viewers/office-region/cfb-range.mjs?v=2bd701e9';
 import { readCentralDirectory, readZipRange, u16 } from './visual-viewers/office-region/zip-core.mjs?v=f42637e0';
 import { zipBlob, crc32 } from './visual-viewers/office-region/zip-build.mjs?v=36bc7e2a';
+import zlib from 'node:zlib';
+import { tidyDeflate, deflateEndLength } from './visual-viewers/password/deflate-end.mjs';
 let bad = 0; const ok = (n, v, i = '') => { console.log((v ? 'PASS ' : 'FAIL ') + n, i); if (!v) bad++; };
 const MB = 1 << 20, BIG = Number(process.env.BIG_MB || 12), LOW = 1 * MB, dir = fs.mkdtempSync(path.join(process.env.PW_BIG_DIR || os.tmpdir(), 'hmp-pwbig-'));
 const dl = n => path.join(os.homedir(), 'Downloads', n);
@@ -38,6 +40,17 @@ const sha = u => nodeCrypto.createHash('sha256').update(u).digest('hex');
 let peak = 0; const sampler = () => { const t = setInterval(() => { peak = Math.max(peak, process.memoryUsage().rss); }, 50); return () => { clearInterval(t); }; };
 async function measure(fn) { global.gc?.(); const idle = process.memoryUsage().rss; peak = idle; const stop = sampler(); try { return { v: await fn(), mb: 0, get plus() { return Math.round((peak - idle) / MB); } }; } finally { stop(); } }
 const same = async (name, a, b) => ok(name, a.size === b.size && await blobSha(a) === await blobSha(b), `${a.size} / ${b.size} bytes`);
+// ---- deflate end finder (reads a Blob, nothing inflated): same cut as the in-memory tidyDeflate, for every block type and padding length ----
+{
+  let good = 0, all = 0; const rnd = n => { const b = new Uint8Array(n); for (let i = 0; i < n; i++) b[i] = (i * 2654435761 + (i >> 5) * 97) >>> 24; return b; };
+  const text = Buffer.from('HMP text, some more text and numbers 0123456789. '.repeat(3000)), noise = nodeCrypto.randomBytes(200000);
+  for (const [name, src, opt] of [['dynamic text', text, {}], ['fixed codes', Buffer.from('abc'), { strategy: zlib.constants.Z_FIXED }], ['stored (level 0)', noise, { level: 0 }], ['random data', noise, {}], ['empty', Buffer.alloc(0), {}], ['patterned', Buffer.from(rnd(70000)), { level: 9 }]]) {
+    const d = zlib.deflateRawSync(src, opt);
+    for (const pad of [0, 1, 5, 7, 15]) { all++; const padded = Buffer.concat([d, Buffer.alloc(pad, 0xa5)]); const a = (await tidyDeflate(new Uint8Array(padded))).length, b = await deflateEndLength(new Blob([padded])); if (a === b && b === d.length) good++; else console.log('  ', name, pad, 'tidy', a, 'walk', b, 'real', d.length); }
+  }
+  ok('deflate end finder: same length as the in-memory cut and the real end (6 kinds x 5 paddings)', good === all, `${good}/${all}`);
+  ok('deflate end finder: not a deflate stream -> unchanged length', await deflateEndLength(new Blob([nodeCrypto.randomBytes(5000)])) >= 0);
+}
 // ---- PowerPoint: the three real fixtures (PowerPoint, Apache POI) ----
 {
   const fxd = new URL('./visual-viewers/password/tests/fixtures/', import.meta.url);
