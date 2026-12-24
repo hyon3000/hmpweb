@@ -9,12 +9,12 @@ export default {
   id: 'text.character',
   name: 'Character options (outline, spacing, warp, path)',
   setup(paint) {
-    const ui = paint.ui, { h } = ui, app = () => paint.app;
-    const box = () => { const t = app()._tool; return t && app().toolId === 'text' && t.box ? t : null; };
-    const get = () => normFx(box()?.box.fx || app().opts.textFx);
+    const ui = paint.ui, { h } = ui;
+    const box = () => { const t = paint.activeTool; return t && paint.tool === 'text' && t.box ? t : null; };
+    const get = () => normFx(box()?.box.fx || paint.option('textFx'));
     function set(mut) {
       const fx = structuredClone(get()); mut(fx);
-      const a = app(); a.opts.textFx = { ...structuredClone(fx), path: null }; a.savePrefs?.(); // the defaults of the next text (a path belongs to one text)
+      paint.setOption('textFx', { ...structuredClone(fx), path: null }); // the defaults of the next text (a path belongs to one text)
       const t = box(); if (t) t.setStyle({ fx });
     }
     const field = (label, min, max, step, unit, read, write) => { const f = ui.numberField({ label, min, max, step, value: read(get()), unit, slider: true, onInput: v => set(fx => write(fx, v)) }); f.classList.add('pt-opt'); return f; };
@@ -50,7 +50,7 @@ export default {
         p ? check('Other side', f => !!f.path?.reverse, (f, v) => { if (f.path) f.path.reverse = v; }) : null,
         p ? ui.button({ label: 'Take off the path', run: () => { set(fx => { fx.path = null; }); const t2 = box(); if (t2?.box.fx) t2.box.fx.path = null; t2?.setStyle({}); } }) : null);
     };
-    const reset = () => ui.button({ label: 'Reset character options', run: () => { const a = app(); a.opts.textFx = undefined; a.savePrefs?.(); const t = box(); if (t) t.setStyle({ fx: { ...defaultFx(), path: t.box.fx?.path || null } }); } });
+    const reset = () => ui.button({ label: 'Reset character options', run: () => { paint.setOption('textFx', undefined); const t = box(); if (t) t.setStyle({ fx: { ...defaultFx(), path: t.box.fx?.path || null } }); } });
     const all = () => h('div', { class: 'pt-char' }, spacing(), outline(), warp(), onPath(), reset());
 
     function window_(title, build) {
