@@ -1,10 +1,10 @@
 // Paint: files. Opening any picture HMP can read (the browser's decoders, then HMP's own raster readers, layered PSD / ORA /
 // XCF through the io library, or the picture already open in HMP's viewer), saving (PNG, JPEG, WebP, BMP, GIF, TIFF, and
 // layered PSD / ORA), the clipboard and printing. Very big pictures open as a smaller copy so memory never runs out.
-import { createLayer, fromContract, toContract } from './paint-doc.mjs';
-import { resize } from './paint-geom.mjs';
-import { composite } from './paint-view.mjs';
-import { h, openDialog } from './paint-ui.mjs';
+import { createLayer, fromContract, toContract } from './paint-doc.mjs?v=0';
+import { resize } from './paint-geom.mjs?v=0';
+import { composite } from './paint-view.mjs?v=0';
+import { h, openDialog } from './paint-ui.mjs?v=0';
 
 const friendly = m => Object.assign(new Error(m), { friendly: true });
 export const extOf = name => (/\.([a-z0-9]+)$/i.exec(name || '') || [])[1]?.toLowerCase() || '';

@@ -312,7 +312,7 @@ function swapTile(t) {
   putTile(t, t.data); t.data = now;
 }
 // A history step's view of the document: sizes, the layer list and each layer's settings and buffers (by reference).
-const LAYER_KEYS = ['name', 'x', 'y', 'width', 'height', 'data', 'opacity', 'visible', 'blend', 'locked', 'mask', 'group', 'text', 'shape', 'lockAlpha'];
+const LAYER_KEYS = ['name', 'x', 'y', 'width', 'height', 'data', 'opacity', 'visible', 'blend', 'locked', 'mask', 'group', 'text', 'shape', 'lockAlpha', 'lockPixels', 'lockPosition', 'fill', 'clip', 'link', 'styles', 'hi16'];
 function snapshot(doc) {
   return { width: doc.width, height: doc.height, resolution: doc.resolution, layers: doc.layers.slice(),
     props: doc.layers.map(l => { const o = {}; for (const k of LAYER_KEYS) o[k] = l[k]; if (l.mask) o.maskProps = { ...l.mask }; return o; }) };

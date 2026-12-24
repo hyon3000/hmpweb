@@ -7,7 +7,7 @@
 // (healing, smudge, blur, sharpen, dodge, burn, sponge) change the pixels under each stamp directly.
 // Pure: no DOM. The caller makes sure the buffer covers the area being painted (layers grow before a stroke starts).
 
-import { TILE } from './paint-doc.mjs';
+import { TILE } from './paint-doc.mjs?v=0';
 
 // Brush styles (the Windows Paint set) with their stamp settings. alpha: the style's own strength; accumulate 'max' means
 // paint does not build up inside one stroke (marker, watercolour).

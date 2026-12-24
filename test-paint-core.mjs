@@ -1,9 +1,9 @@
 // Node test for Paint's pure core: any-angle rotation, scale, skew, perspective, flood fill with tolerance, selection
 // masks, the layered document, compositing and the tile history.
 // Run: node test-paint-core.mjs   (exit code 1 on failure)
-import * as G from './visual-viewers/paint/paint-geom.mjs';
-import * as M from './visual-viewers/paint/paint-mask.mjs';
-import * as D from './visual-viewers/paint/paint-doc.mjs';
+import * as G from './visual-viewers/paint/paint-geom.mjs?v=0';
+import * as M from './visual-viewers/paint/paint-mask.mjs?v=0';
+import * as D from './visual-viewers/paint/paint-doc.mjs?v=0';
 
 let pass = 0, fail = 0;
 const check = (name, ok, info = '') => { if (ok) pass++; else fail++; console.log((ok ? 'PASS ' : 'FAIL ') + name + (info ? ' ' + info : '')); };

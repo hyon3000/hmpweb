@@ -1,9 +1,9 @@
 // Paint: adjustments and effects. One list made from HMP's own adjustments (paint-adjust.mjs) and the filter library
 // (fx/index.mjs, which also brings in the effect packs), shown as menus and as an effects gallery with thumbnails, search,
 // recent effects and a live preview on the picture. Effects work on the active layer, limited by the selection (soft mask).
-import { hmpList, runHmp, defaultsOf, blendByMask, loadFx, STILL_ADDING } from './paint-adjust.mjs';
-import { readRegion, writeRegion, layerRect, intersect, compositeInto, BLENDS } from './paint-doc.mjs';
-import { h, openDialog, paramControls } from './paint-ui.mjs';
+import { hmpList, runHmp, defaultsOf, blendByMask, loadFx, STILL_ADDING } from './paint-adjust.mjs?v=0';
+import { readRegion, writeRegion, layerRect, intersect, compositeInto, BLENDS } from './paint-doc.mjs?v=0';
+import { h, openDialog, paramControls } from './paint-ui.mjs?v=0';
 
 const RECENT_KEY = 'hmp-paint-recent-effects';
 const GROUP_ORDER = ['Adjust', 'Sharpen', 'Blur', 'Noise', 'Artistic', 'Sketch', 'Brush strokes', 'Comic', 'Photo looks', 'Stylize', 'Texture', 'Distort', 'Lens', 'Light', 'Render', 'Edge', 'Pixelate', 'Glitch', 'Weather', 'Frame', 'Other'];
@@ -279,7 +279,7 @@ export async function effectDialog(app, e, initial) {
   const row = previewRow(app, pv, () => params);
   const body = h('div', { class: 'pt-effect' }, controls, row, app.sel && !e.sizeChange ? h('p', { class: 'pt-hint', textContent: 'Only the selected part changes.' }) : null, sizeNote(app, e));
   pv.update(params);
-  const d = openDialog(app, e.name, { body, cls: 'pt-effect-dlg', buttons: [['Reset', 'reset'], ['OK', 'ok', { primary: true }], ['Cancel', 'cancel']], onButton: v => { if (v === 'reset') { Object.assign(params, defaults(e)); const fresh = paramControls(app, e.params || [], params, refresh, { pickPoint }); controls.replaceWith(fresh); controls = fresh; pv.update(params, true); return false; } } });
+  const d = openDialog(app, e.name, { body, cls: 'pt-effect-dlg pt-side', modal: false, buttons: [['Reset', 'reset'], ['OK', 'ok', { primary: true }], ['Cancel', 'cancel']], onButton: v => { if (v === 'reset') { Object.assign(params, defaults(e)); const fresh = paramControls(app, e.params || [], params, refresh, { pickPoint }); controls.replaceWith(fresh); controls = fresh; pv.update(params, true); return false; } } });
   app.effectDialogOpen = { e, pv, params, dialog: d.dlg };
   const r = await d.result;
   app.effectDialogOpen = null;
@@ -354,7 +354,7 @@ export async function gallery(app, startGroup) {
   search.addEventListener('input', fill);
   search.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); const first = shown()[0]; if (first) choose(first); } });
   const body = h('div', { class: 'pt-gallery' }, h('div', { class: 'pt-gal-left' }, search, side), grid, right);
-  const d = openDialog(app, 'Effects', { body, wide: true, cls: 'pt-gallery-dlg', buttons: [['Apply', 'ok', { primary: true }], ['Cancel', 'cancel']] });
+  const d = openDialog(app, 'Effects', { body, wide: true, cls: 'pt-gallery-dlg', modal: false, buttons: [['Apply', 'ok', { primary: true }], ['Cancel', 'cancel']] });
   fill(); choose(cur);
   const r = await d.result;
   closed = true; app.effectDialogOpen = null;

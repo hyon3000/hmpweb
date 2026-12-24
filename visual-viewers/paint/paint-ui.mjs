@@ -22,8 +22,8 @@ export const clampN = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
 /* ---------- sub-windows ---------- */
 // Opens a dialog inside Paint. buttons: [label, value, {primary}] ... Resolves with the value of the button (or 'cancel').
-export function openDialog(app, title, { body, buttons = [['OK', 'ok', { primary: true }], ['Cancel', 'cancel']], wide = false, cls = '', onButton, onOpen } = {}) {
-  const dlg = h('dialog', { class: 'pt-dlg ' + (wide ? 'pt-wide ' : '') + cls, 'aria-label': title });
+export function openDialog(app, title, { body, buttons = [['OK', 'ok', { primary: true }], ['Cancel', 'cancel']], wide = false, cls = '', onButton, onOpen, modal = true } = {}) {
+  const dlg = h('dialog', { class: 'pt-dlg ' + (wide ? 'pt-wide ' : '') + (modal ? '' : 'pt-modeless ') + cls, 'aria-label': title });
   const x = h('button', { type: 'button', class: 'pt-dlg-x', 'aria-label': 'Close', textContent: '×' });
   const actions = h('div', { class: 'pt-dlg-actions' });
   dlg.append(h('div', { class: 'caption' }, h('span', { textContent: title }), x), h('div', { class: 'pt-dlg-body' }, body), actions);
@@ -37,9 +37,9 @@ export function openDialog(app, title, { body, buttons = [['OK', 'ok', { primary
   }
   x.addEventListener('click', () => finish('cancel'));
   dlg.addEventListener('cancel', e => { e.preventDefault(); finish('cancel'); });
-  dlg.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter' && !e.shiftKey && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'BUTTON' && e.target.tagName !== 'SELECT') { const p = actions.querySelector('.pt-primary'); if (p) { e.preventDefault(); p.click(); } } });
+  dlg.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape' && !modal) { e.preventDefault(); finish('cancel'); return; } if (e.key === 'Enter' && !e.shiftKey && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'BUTTON' && e.target.tagName !== 'SELECT') { const p = actions.querySelector('.pt-primary'); if (p) { e.preventDefault(); p.click(); } } });
   app.dialog.append(dlg);
-  dlg.showModal();
+  if (modal) dlg.showModal(); else dlg.show(); // modeless: the picture stays usable (zoom, scroll, pick a point)
   onOpen?.(dlg);
   setTimeout(() => { const f = dlg.querySelector('[autofocus]') || dlg.querySelector('input:not([type=range]):not([type=checkbox]):not([type=radio]),select,textarea') || actions.querySelector('.pt-primary'); f?.focus(); f?.select?.(); }, 0);
   return { dlg, result, close: finish };
@@ -199,4 +199,4 @@ export async function editColours(app, which = 'fg') {
 /* ---------- unit conversion (px, cm, inches) ---------- */
 export const toPx = (v, unit, dpi) => unit === 'in' ? v * dpi : unit === 'cm' ? v * dpi / 2.54 : v;
 export const fromPx = (px, unit, dpi) => unit === 'in' ? px / dpi : unit === 'cm' ? px * 2.54 / dpi : px;
-export const fmtUnit = (v, unit) => unit === 'px' ? String(Math.round(v)) : String(+v.toFixed(2));
+export const fmtUnit = (px, unit, dpi = 96) => unit === 'px' ? String(Math.round(px)) : String(+fromPx(px, unit, dpi).toFixed(2)); // pixels shown in the chosen unit

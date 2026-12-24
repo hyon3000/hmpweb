@@ -1,8 +1,8 @@
 // Paint: the picture on screen. Layers are drawn from their pixel data through one cached canvas per layer (only the
 // changed rectangles are uploaded), blended with canvas compositing, then the overlay (selection outline, handles, grid,
 // guides) is drawn on a second canvas so it can animate without redrawing the layers. Rulers sit above and left.
-import { compositeOp } from './paint-doc.mjs';
-import { outline } from './paint-mask.mjs';
+import { compositeOp } from './paint-doc.mjs?v=0';
+import { outline } from './paint-mask.mjs?v=0';
 
 export const ZOOMS = [0.01, 0.02, 0.03, 0.05, 0.0625, 0.1, 0.125, 0.167, 0.25, 0.333, 0.5, 0.667, 1, 1.5, 2, 3, 4, 5, 6, 8, 12, 16, 24, 32];
 const BACKDROP = '#c9d3e2';

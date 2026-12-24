@@ -1,12 +1,12 @@
 // Paint: the tools. Each tool gets pointer events in document pixels and works on the active layer (or the selection in
 // quick-mask mode, or the layer mask when "Edit mask" is on). Pixels that are being moved, scaled, rotated or skewed live in
 // a Float until it is put down (committed); shapes and text stay editable until they are committed too.
-import { Stroke } from './paint-brush.mjs';
-import { floodMask, rectMask, ellipseMask, polygonMask, combine, maskBounds, featherMask, makeMask } from './paint-mask.mjs';
-import { flattenRegion, createLayer, getPixel } from './paint-doc.mjs';
-import { affine, perspective, chain, translate, scaling, rotation, skewing, apply } from './paint-geom.mjs';
-import { shapePath, toPath2D, flatten as flattenPath, SHAPES } from './paint-shapes.mjs';
-import { putThrough, solidImage, patternImage, makePattern } from './paint-fill.mjs';
+import { Stroke } from './paint-brush.mjs?v=0';
+import { floodMask, rectMask, ellipseMask, polygonMask, combine, maskBounds, featherMask, makeMask } from './paint-mask.mjs?v=0';
+import { flattenRegion, createLayer, getPixel } from './paint-doc.mjs?v=0';
+import { affine, perspective, chain, translate, scaling, rotation, skewing, apply } from './paint-geom.mjs?v=0';
+import { shapePath, toPath2D, flatten as flattenPath, SHAPES } from './paint-shapes.mjs?v=0';
+import { putThrough, solidImage, patternImage, makePattern } from './paint-fill.mjs?v=0';
 
 const HANDLE = 5; // handle half size, CSS px
 const docRect = d => ({ x: 0, y: 0, w: d.width, h: d.height });
@@ -199,8 +199,9 @@ export class Float {
     v.overlays.delete(this.overlayFn); v.invalidate();
   }
   // The transformed pixels: { img, x, y } in document pixels.
-  async render(onProgress) {
-    const filter = this.app.opts.filter || 'bicubic', big = this.w * this.h > 2e6;
+  // sync: compute now and return the result (not a promise); otherwise big pictures are done in slices with progress.
+  render(onProgress, sync = false) {
+    const filter = this.app.opts.filter || 'bicubic', big = !sync && this.w * this.h > 2e6;
     if (this.quad) return perspective(this.img, this.quad, { filter, async: big, onProgress });
     const m = this.matrix();
     if (this.sx === 1 && this.sy === 1 && !this.angle && !this.skx && !this.sky && Number.isInteger(m[4]) && Number.isInteger(m[5])) return { img: this.img, x: m[4], y: m[5] };

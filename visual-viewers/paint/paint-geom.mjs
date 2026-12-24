@@ -61,13 +61,13 @@ export function rotate90(img, turns) {
 
 /* ---------- matrices ---------- */
 export const IDENTITY = Object.freeze([1, 0, 0, 1, 0, 0]);
-// m1 first, then m2.
-export const then = (m1, m2) => [
+// m1 first, then m2. (Not named `then`: a module exporting `then` cannot be loaded with `await import()`.)
+export const andThen = (m1, m2) => [
   m2[0] * m1[0] + m2[2] * m1[1], m2[1] * m1[0] + m2[3] * m1[1],
   m2[0] * m1[2] + m2[2] * m1[3], m2[1] * m1[2] + m2[3] * m1[3],
   m2[0] * m1[4] + m2[2] * m1[5] + m2[4], m2[1] * m1[4] + m2[3] * m1[5] + m2[5]];
 // chain(a, b, c): a first, then b, then c.
-export const chain = (...ms) => ms.reduce((acc, m) => then(acc, m), IDENTITY);
+export const chain = (...ms) => ms.reduce((acc, m) => andThen(acc, m), IDENTITY);
 export const translate = (x, y) => [1, 0, 0, 1, x, y];
 export const scaling = (sx, sy = sx) => [sx, 0, 0, sy, 0, 0];
 export function rotation(deg) {
@@ -237,8 +237,8 @@ export function resize(img, w, h, opts = {}) {
 export function skew(img, degX, degY, opts = {}) {
   const W = img.width, H = img.height;
   let m = chain(translate(-W / 2, -H / 2), skewing(degX, degY)), rect;
-  if (opts.grow === false) { m = then(m, translate(W / 2, H / 2)); rect = { x: 0, y: 0, w: W, h: H }; }
-  else { const b = bounds(W, H, m); m = then(m, translate(-b.x0, -b.y0)); rect = pixelBox({ x0: 0, y0: 0, x1: b.x1 - b.x0, y1: b.y1 - b.y0 }); }
+  if (opts.grow === false) { m = andThen(m, translate(W / 2, H / 2)); rect = { x: 0, y: 0, w: W, h: H }; }
+  else { const b = bounds(W, H, m); m = andThen(m, translate(-b.x0, -b.y0)); rect = pixelBox({ x0: 0, y0: 0, x1: b.x1 - b.x0, y1: b.y1 - b.y0 }); }
   const r = affine(img, m, { ...opts, rect });
   return r.then ? r.then(x => x.img) : r.img;
 }

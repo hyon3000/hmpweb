@@ -1,5 +1,5 @@
 // Node test for visual-viewers/paint/paint-shapes.mjs: `node test-paint-shapes.mjs`
-import * as S from './visual-viewers/paint/paint-shapes.mjs';
+import * as S from './visual-viewers/paint/paint-shapes.mjs?v=0';
 
 let pass = 0, fail = 0;
 function check(name, ok, details = '') {

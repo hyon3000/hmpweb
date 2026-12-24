@@ -1,12 +1,12 @@
 // Paint: layer commands and the panels of the Advanced view (Layers, History, Channels, Paths, Histogram, Adjustments,
 // Filters). Separating a picture into layers and combining layers use the layer library (layers/index.mjs) when it is there.
-import { createLayer, copyLayer, readRegion, writeRegion, layerRect, contentBounds, mergeDown as docMergeDown, applyMask, BLENDS, intersect, union } from './paint-doc.mjs';
-import { makeMask, combine, maskBounds, invertMask, polygonMask, isEmpty } from './paint-mask.mjs';
-import { composite } from './paint-view.mjs';
-import { pathPolygon, pathCommands } from './paint-tools.mjs';
-import { Stroke } from './paint-brush.mjs';
-import { h, openDialog, numberField, paramControls } from './paint-ui.mjs';
-import { STILL_ADDING } from './paint-adjust.mjs';
+import { createLayer, copyLayer, readRegion, writeRegion, layerRect, contentBounds, mergeDown as docMergeDown, applyMask, BLENDS, intersect, union } from './paint-doc.mjs?v=0';
+import { makeMask, combine, maskBounds, invertMask, polygonMask, isEmpty } from './paint-mask.mjs?v=0';
+import { composite } from './paint-view.mjs?v=0';
+import { pathPolygon, pathCommands } from './paint-tools.mjs?v=0';
+import { Stroke } from './paint-brush.mjs?v=0';
+import { h, openDialog, numberField, paramControls } from './paint-ui.mjs?v=0';
+import { STILL_ADDING } from './paint-adjust.mjs?v=0';
 
 const canvasImage = cv => ({ width: cv.width, height: cv.height, data: cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data });
 let layersLib = null, layersTried = null;
@@ -138,51 +138,201 @@ export function installLayerCommands(app) {
   }
 }
 
-/* ===================== separate and combine (layer library) ===================== */
-const LIB = [
-  ['separateColors', 'Separate into layers by colours…', 'separate'], ['separateTones', 'Separate into layers by tones…', 'separate'], ['separateObjects', 'Separate objects into layers', 'separate'],
-  ['separateTiles', 'Cut into tiles (layers)…', 'separate'], ['decompose', 'Channels to layers…', 'separate'], ['compose', 'Compose channels from layers', 'combine'],
-  ['extractSubject', 'Select subject', 'select'], ['decontaminate', 'Decontaminate colours', 'separate'],
-  ['align', 'Auto-align layers', 'combine'], ['focusStack', 'Auto-blend focus stack', 'combine'], ['exposureFusion', 'Merge exposures (HDR)', 'combine'],
-  ['stackMedian', 'Stack: median (removes moving things)', 'combine'], ['stackMean', 'Stack: mean (less noise)', 'combine'],
-];
-export const LIB_MENU = LIB;
-export async function runLib(app, fn) {
-  const L = await loadLayersLib();
-  if (!L || typeof L[fn] !== 'function') { app.status(STILL_ADDING); return; }
-  const d = app.doc, l = app.layer, full = { x: 0, y: 0, w: d.width, h: d.height };
-  const imgOf = x => readRegion(x, full), active = l ? imgOf(l) : null;
-  const visible = d.layers.filter(x => x.visible).map(imgOf);
-  const asLayers = res => (Array.isArray(res) ? res : res?.layers || []).filter(x => x && x.data);
-  const stop = app.progress('Working…', null);
-  try {
-    let res;
-    if (fn === 'extractSubject') {
-      res = await L.extractSubject(active, {});
-      const m = res?.data ? res : res?.mask;
-      if (!m) { app.status('No subject was found.'); return; }
-      const sel = makeMask(d.width, d.height); sel.data.set(m.data.subarray(0, sel.data.length));
-      app.setSelection(sel, 'Select subject'); return;
-    }
-    if (fn === 'align') { const moves = await L.align(visible, {}); const out = L.applyAlign ? await L.applyAlign(visible, moves) : moves; return addLayers(app, asLayers(out).map((x, k) => ({ ...x, name: x.name || 'Aligned ' + (k + 1) })), 'Auto-align layers'); }
-    const one = ['separateColors', 'separateTones', 'separateObjects', 'separateTiles', 'decompose', 'decontaminate'].includes(fn);
-    res = await L[fn](one ? active : visible, {});
-    const list = res?.data ? [res] : asLayers(res);
-    if (!list.length) { app.status('Nothing came out of this.'); return; }
-    addLayers(app, list.map((x, k) => ({ x: 0, y: 0, ...x, name: x.name || LIB.find(e => e[0] === fn)[1].replace(/[….]+$/, '') + ' ' + (k + 1) })), LIB.find(e => e[0] === fn)[1].replace(/[….]+$/, ''));
-  } catch (e) { app.fail(e, 'This could not be done for this picture.'); } finally { stop.done(); }
+/* ===================== separate, select and combine (the layer library) ===================== */
+const friendlyErr = m => Object.assign(new Error(m), { friendly: true });
+let opWorker = null, opSeq = 0;
+function worker() {
+  if (opWorker) return opWorker;
+  try { opWorker = new Worker(new URL('./paint-worker.mjs?v=0', import.meta.url), { type: 'module' }); } catch { opWorker = null; }
+  return opWorker;
 }
-export function addLayers(app, list, name) {
-  if (!list.length) return;
+// Runs a heavy operation with a progress bar and Cancel: in the worker, or here when no worker can start.
+export async function runOp(app, op, args, title) {
+  const ac = new AbortController(), bar = app.progress(title + '…', () => ac.abort(), { now: true });
+  try {
+    const w = worker();
+    if (w) {
+      try {
+        return await new Promise((resolve, reject) => {
+          const n = ++opSeq;
+          const done = (fn, v) => { w.removeEventListener('message', onMsg); w.removeEventListener('error', onErr); ac.signal.removeEventListener('abort', onAbort); fn(v); };
+          const onMsg = ev => { const m = ev.data || {}; if (m.n !== n) return; if (m.progress !== undefined) { bar.set(m.progress); return; } if (m.error) done(reject, friendlyErr(m.error)); else done(resolve, m.res); };
+          const onErr = ev => { ev.preventDefault?.(); try { w.terminate(); } catch { /* gone */ } opWorker = null; done(reject, Object.assign(new Error('worker'), { fallback: true })); };
+          const onAbort = () => { try { w.terminate(); } catch { /* gone */ } opWorker = null; done(reject, Object.assign(new Error('Cancelled'), { name: 'AbortError' })); };
+          w.addEventListener('message', onMsg); w.addEventListener('error', onErr); ac.signal.addEventListener('abort', onAbort);
+          w.postMessage({ n, op, args });
+        });
+      } catch (e) { if (!e.fallback) throw e; }
+    }
+    await new Promise(r => setTimeout(r, 40)); // let the progress bar show first
+    const [L, ops] = await Promise.all([loadLayersLib(), import('./paint-ops.mjs?v=0')]);
+    if (!L) throw friendlyErr(STILL_ADDING);
+    return ops.plain(ops.dispatch(L, op, args, { signal: ac.signal, onProgress: v => bar.set(v) }));
+  } finally { bar.done(); }
+}
+const LABELS = { count: 'Number of colours', method: 'Method', smoothEdges: 'Smooth edges', minArea: 'Smallest area (pixels)', bands: 'Tone bands', base: 'Base', alphaThreshold: 'See-through below', background: 'Background', tolerance: 'Tolerance', rows: 'Rows', cols: 'Columns', overlap: 'Overlap (pixels)', mode: 'Channels', iterations: 'Passes', edgeRefine: 'Refine soft edges (hair)', amount: 'Amount', fuzziness: 'Fuzziness', range: 'Range', allow: 'Allow', radius: 'Detail radius', smoothness: 'Smoothness', contrast: 'Contrast weight', saturation: 'Colour weight', exposure: 'Exposure weight', format: 'Type', loop: 'Repeat (0 = for ever)', trim: 'Trim empty edges' };
+const CHOICE_NAMES = { 'median-cut': 'Median cut (fast)', 'k-means': 'K-means (closer colours)', auto: 'Find it', none: 'Colours only', shadows: 'Shadows', midtones: 'Midtones', highlights: 'Highlights', skin: 'Skin tones', move: 'Move', 'move+rotate': 'Move and turn', 'move+rotate+scale': 'Move, turn and scale', gif: 'GIF', apng: 'APNG (more colours)', rgb: 'RGB', rgba: 'RGBA', hsv: 'HSV', hsl: 'HSL', lab: 'Lab', cmyk: 'CMYK', ycbcr: 'YCbCr', alpha: 'Transparency' };
+export const opParams = op => (op.params || []).map(([key, type, def, a, b]) => {
+  const label = LABELS[key] || key.replace(/([A-Z])/g, ' $1').replace(/^./, c => c.toUpperCase());
+  if (type === 'choice') return { key, label, type, default: def, choices: a.map(c => [c, CHOICE_NAMES[c] || c]) };
+  if (type === 'bool') return { key, label, type, default: def };
+  return { key, label, type: type === 'int' ? 'int' : 'number', default: def, min: a, max: b, step: type === 'int' ? 1 : (b - a) / 100 };
+});
+export async function libOperations() { const L = await loadLayersLib(); return L?.OPERATIONS ? [...L.OPERATIONS] : []; }
+const picked = app => { const s = app.selectedLayers(); return s.length > 1 ? s : app.doc.layers.filter(l => l.visible); };
+const docRect = app => ({ x: 0, y: 0, w: app.doc.width, h: app.doc.height });
+const visiblePicture = app => { const cv = composite(app.view, app.doc.layers, docRect(app)); return canvasImage(cv); };
+const toLib = l => ({ name: l.name, x: l.x, y: l.y, width: l.width, height: l.height, data: new Uint8ClampedArray(l.data), opacity: l.opacity, visible: l.visible, blend: l.blend, ...(l.hi16?.length === l.width * l.height ? { hi16: new Uint16Array(l.hi16) } : {}) });
+// Inserts layers from the library above the active layer, as they are, at their x/y (+ dx, dy), as one undo step.
+export function addLayers(app, list, name, { dx = 0, dy = 0, group = null, hide = null } = {}) {
+  if (!list.length) return [];
   app.commitPending(); app.beginStep(name, false); app.history.saveStructure();
-  for (const x of list) { const n = createLayer(x.width, x.height, { name: x.name, x: x.x || 0, y: x.y || 0, data: new Uint8ClampedArray(x.data) }); n.opacity = x.opacity ?? 1; n.visible = x.visible !== false; n.blend = x.blend || 'normal'; app.doc.layers.splice(app.active + 1, 0, n); app.active++; }
+  const made = [];
+  for (const x of list) {
+    const n = createLayer(x.width, x.height, { name: x.name || name, x: (x.x || 0) + dx, y: (x.y || 0) + dy, data: x.data instanceof Uint8ClampedArray ? x.data : new Uint8ClampedArray(x.data) });
+    n.opacity = x.opacity ?? 1; n.visible = x.visible !== false; n.blend = x.blend || 'normal';
+    if (x.hi16) n.hi16 = x.hi16; // exact channel values (the library uses them only where the pixel is unchanged)
+    if (group) n.group = [...group];
+    app.doc.layers.splice(app.active + 1, 0, n); app.active++; made.push(n);
+  }
+  if (hide) hide.visible = false;
   app.endStep(); app.view.invalidateAll();
+  return made;
+}
+// Layer > Separate, Select, Layer > Combine, File (animation): one entry of OPERATIONS.
+export async function runLibOp(app, opOrId) {
+  const ops = await libOperations();
+  const op = typeof opOrId === 'string' ? ops.find(o => o.id === opOrId) : opOrId;
+  if (!op) { app.status(STILL_ADDING); return; }
+  const params = Object.fromEntries(opParams(op).map(p => [p.key, p.default]));
+  app.commitPending();
+  if (['framesToLayers'].includes(op.id)) return openFrames(app);
+  if (op.id === 'colorRange') return colorRangeDialog(app, op, params);
+  const needsDialog = opParams(op).length && !['extractSubject', 'decontaminate'].includes(op.id);
+  if (needsDialog) {
+    const res = await openDialog(app, op.name.replace(/…$/, ''), { body: h('div', {}, paramControls(app, opParams(op), params, () => {}), opHint(app, op)), buttons: [['OK', 'ok', { primary: true }], ['Cancel', 'cancel']] }).result;
+    if (res !== 'ok') return;
+  }
+  const l = app.layer, title = op.name.replace(/…$/, '');
+  try {
+    if (op.group === 'Separate') {
+      if (!l) return;
+      const img = readRegion(l, layerRect(l));
+      const res = await runOp(app, op.id, op.id === 'decompose' ? { img, mode: params.mode } : { img, o: params }, title);
+      const list = res.layers || [];
+      if (!list.length) { app.status('Nothing came out of this picture.'); return; }
+      const folder = (op.id === 'decompose' ? 'Channels (' + String(params.mode).toUpperCase() + ')' : title) + ' of ' + l.name;
+      addLayers(app, list, title, { dx: l.x, dy: l.y, group: [...(l.group || []), folder], hide: l });
+      app.status(`${list.length} layers made in the folder "${folder}". The original layer is hidden, not deleted.` + (res.notes?.length ? ' ' + res.notes.join(' ') : ''));
+    } else if (op.id === 'compose') {
+      const src = picked(app);
+      const res = await runOp(app, 'compose', { layers: src.map(toLib), mode: params.mode }, title);
+      addLayers(app, [{ ...res, name: 'Joined channels (' + String(params.mode).toUpperCase() + ')', x: src[0].x, y: src[0].y }], title);
+    } else if (op.id === 'extractSubject') {
+      const d = app.doc, b = app.sel ? app.selBounds() : null;
+      const res = await runOp(app, 'extractSubject', { img: visiblePicture(app), o: { ...params, ...(b ? { rect: { x0: b.x, y0: b.y, x1: b.x + b.w, y1: b.y + b.h } } : {}) } }, 'Finding the subject');
+      const m = makeMask(d.width, d.height); m.data.set(res.mask.subarray(0, m.data.length));
+      if (isEmpty(m)) { app.status('No subject was found. Draw a box around it with the rectangle selection and try again.'); return; }
+      app.setSelection(m, 'Select subject');
+      app.status('The subject is selected.' + (res.notes?.length ? ' ' + res.notes.join(' ') : '') + ' Layer > Layer mask > Reveal selection keeps only it.');
+    } else if (op.id === 'decontaminate') {
+      if (!l) return;
+      if (!app.sel) { app.status('Select the subject first (Select > Select subject), then clean its edge colours.'); return; }
+      const r = layerRect(l), img = readRegion(l, r), mask = app.selCut(r);
+      const res = await runOp(app, 'decontaminate', { img, mask, o: params }, title);
+      addLayers(app, [{ ...res, name: l.name + ' cut-out', x: r.x, y: r.y }], title, { hide: l });
+      app.status('The cut-out is on a new layer; the original layer is hidden.');
+    } else if (op.id === 'align') {
+      const src = picked(app);
+      if (src.length < 2) { app.status('Show (or pick) two or more photos of the same scene to line them up.'); return; }
+      const res = await runOp(app, 'align', { layers: src.map(toLib), o: params }, title);
+      app.beginStep(title, false); app.history.saveStructure();
+      src.forEach((x, i) => { const y = res.layers[i]; if (y && y.data && y.width === x.width && y.height === x.height) { x.data = y.data instanceof Uint8ClampedArray ? y.data : new Uint8ClampedArray(y.data); } });
+      app.endStep(); app.view.invalidateAll();
+      app.status('The photos are lined up with the lowest one.');
+    } else if (op.group === 'Combine') {
+      const src = picked(app);
+      if (src.length < 2) { app.status('Show (or pick) two or more photos of the same scene first.'); return; }
+      const res = await runOp(app, op.id, { layers: src.map(toLib), o: params }, title);
+      app.active = app.doc.layers.indexOf(src.at(-1));
+      addLayers(app, [{ ...res, name: title, x: src[0].x, y: src[0].y }], title);
+    } else if (op.id === 'layersToAnimation') await saveAnimation(app, params);
+    else if (op.id === 'exportLayers') await exportAll(app, params);
+    else app.status(STILL_ADDING);
+  } catch (e) {
+    if (e?.name === 'AbortError') { app.status('Stopped. Nothing was changed.'); return; }
+    app.fail(e, 'This could not be done for this picture.');
+  }
+}
+function opHint(app, op) {
+  const t = { separateColors: 'Each colour goes to its own layer, like a screen print. Together they look like the picture.', separateTones: 'Shadows, midtones and highlights each go to their own layer.', separateObjects: 'Each separate thing on a plain or transparent background goes to its own layer.', separateTiles: 'The layer is cut into a grid of tiles, one layer each.', decompose: 'Each channel becomes a grey layer. Join channels puts them back exactly.', compose: 'Uses the picked layers (or all visible ones), from the bottom up, as the channels.', align: 'Lines up all visible (or picked) photos with the lowest one.', focusStack: 'Takes the sharpest part of each photo.', exposureFusion: 'Mixes dark, normal and bright photos into one with detail everywhere.', layersToAnimation: 'Every visible layer becomes one frame, from the bottom up.', exportLayers: 'Every layer is saved as its own PNG picture, all in one zip file.' }[op.id];
+  return t ? h('p', { class: 'pt-hint', textContent: t }) : null;
+}
+// Select > Colour range: colours (colour 1 to start, or picked on the picture) or a tone range, with a fuzziness.
+async function colorRangeDialog(app, op, params) {
+  const colors = [hexOf(app.colors.fg)];
+  const list = h('div', { class: 'pt-swatches' });
+  const drawList = () => list.replaceChildren(...colors.map((c, k) => { const b = h('button', { type: 'button', class: 'pt-swatch', style: `background:${c}`, title: 'Remove this colour', 'aria-label': 'Remove colour ' + c }); b.addEventListener('click', () => { colors.splice(k, 1); drawList(); }); return b; }));
+  drawList();
+  const add = h('button', { type: 'button', class: 'pt-mini', textContent: 'Add a colour from the picture' });
+  add.addEventListener('click', () => app.pickPointOnce(p => { const c = app.sampleColor(p); if (c) { colors.push(hexOf(c)); drawList(); } }));
+  const body = h('div', {}, h('div', { class: 'pt-field' }, h('span', { class: 'pt-label', textContent: 'Colours' }), list, add), paramControls(app, opParams(op), params, () => {}), h('p', { class: 'pt-hint', textContent: 'Selects every pixel near these colours, all over the picture (the magic wand only grows from where you click).' }));
+  const res = await openDialog(app, 'Colour range', { body, buttons: [['OK', 'ok', { primary: true }], ['Cancel', 'cancel']] }).result;
+  if (res !== 'ok') return;
+  try {
+    const d = app.doc, out = await runOp(app, 'colorRange', { img: visiblePicture(app), o: { ...params, range: params.range === 'none' ? undefined : params.range, colors: params.range === 'none' ? colors : [] } }, 'Colour range');
+    const m = makeMask(d.width, d.height); m.data.set(out.subarray ? out.subarray(0, m.data.length) : out.mask.subarray(0, m.data.length));
+    if (isEmpty(m)) { app.status('No pixels match. Raise the fuzziness or pick another colour.'); return; }
+    app.applySelection(m, app.selMode || 'new');
+  } catch (e) { if (e?.name !== 'AbortError') app.fail(e, 'This could not be done for this picture.'); }
+}
+const hexOf = c => '#' + [0, 1, 2].map(k => Math.round(c[k]).toString(16).padStart(2, '0')).join('');
+// File > Open animation frames as layers (GIF, APNG, animated WebP): a new picture, one layer per frame.
+export async function openFrames(app, file) {
+  if (!file) file = await app.pickFile('.gif,.png,.apng,.webp,image/gif,image/png,image/webp');
+  if (!file) return;
+  const L = await loadLayersLib(); if (!L?.framesToLayers) { app.status(STILL_ADDING); return; }
+  const ac = new AbortController(), bar = app.progress('Opening the frames…', () => ac.abort(), { now: true });
+  try {
+    const ext = (/\.([a-z0-9]+)$/i.exec(file.name) || [])[1]?.toLowerCase() || '';
+    const res = await L.framesToLayers(file, ext, { signal: ac.signal, onProgress: v => bar.set(v) });
+    bar.done();
+    const W = Math.max(...res.layers.map(l => l.x + l.width)), H = Math.max(...res.layers.map(l => l.y + l.height));
+    const doc = { width: W, height: H, resolution: 96, layers: res.layers.map(x => { const n = createLayer(x.width, x.height, { name: x.name, x: x.x || 0, y: x.y || 0, data: new Uint8ClampedArray(x.data) }); n.visible = x.visible !== false; n.opacity = x.opacity ?? 1; return n; }), animation: { delays: res.delays, loop: res.loop } };
+    await app.openDoc(doc, file.name, res.notes);
+    app.status(`${doc.layers.length} frames opened as layers.` + (res.notes?.length ? ' ' + res.notes.join(' ') : ''));
+  } catch (e) { if (e?.name !== 'AbortError') app.fail(e, 'This file could not be opened as an animation.'); } finally { bar.done(); }
+}
+// File > Save layers as animation: every visible layer is a frame, bottom first.
+async function saveAnimation(app, params) {
+  const L = await loadLayersLib(); if (!L?.layersToAnimation) { app.status(STILL_ADDING); return; }
+  const vis = app.doc.layers.filter(l => l.visible);
+  if (vis.length < 2) { app.status('Show two or more layers: each visible layer becomes one frame.'); return; }
+  const a = app.doc.animation, delays = a?.delays?.length === app.doc.layers.length ? app.doc.layers.map((l, k) => a.delays[k]).filter((_, k) => app.doc.layers[k].visible) : (params.delay || 100);
+  const ac = new AbortController(), bar = app.progress('Making the animation…', () => ac.abort(), { now: true });
+  try {
+    const blob = await L.layersToAnimation(app.doc.layers.map(toLib), { format: params.format, loop: params.loop ?? a?.loop ?? 0, delays, width: app.doc.width, height: app.doc.height, signal: ac.signal, onProgress: v => bar.set(v) });
+    bar.done();
+    const ext = params.format === 'apng' ? 'png' : 'gif';
+    const out = await app.saveBlob(new Blob([blob], { type: params.format === 'apng' ? 'image/apng' : 'image/gif' }), app.baseName() + ' animation.' + ext, ext);
+    if (out) app.status(`Saved ${vis.length} frames as ${out.name}.`);
+  } catch (e) { if (e?.name !== 'AbortError') app.fail(e, 'The animation could not be made.'); } finally { bar.done(); }
+}
+async function exportAll(app, params) {
+  const L = await loadLayersLib(); if (!L?.exportLayers) { app.status(STILL_ADDING); return; }
+  const ac = new AbortController(), bar = app.progress('Saving the layers…', () => ac.abort(), { now: true });
+  try {
+    const blob = await L.exportLayers(app.doc.layers.map(toLib), { trim: !!params.trim, signal: ac.signal, onProgress: v => bar.set(v) });
+    bar.done();
+    const out = await app.saveBlob(new Blob([blob], { type: 'application/zip' }), app.baseName() + ' layers.zip', 'zip');
+    if (out) app.status(`Saved ${app.doc.layers.length} layers in ${out.name}.`);
+  } catch (e) { if (e?.name !== 'AbortError') app.fail(e, 'The layers could not be saved.'); } finally { bar.done(); }
 }
 
 /* ===================== layer styles (kept on the layer, drawn from their own render) ===================== */
 export async function layerStyleDialog(app) {
   const l = app.layer; if (!l) return;
-  const fx = app.fxModule || await (await import('./paint-adjust.mjs')).loadFx();
+  const fx = app.fxModule || await (await import('./paint-adjust.mjs?v=0')).loadFx();
   if (!fx?.list) { app.status(STILL_ADDING); return; }
   const light = fx.list().filter(m => m.group === 'Light');
   const styles = structuredClone(l.styles || []);
@@ -305,8 +455,8 @@ function channelsPanel(app) {
     r.append(load, del); box.append(r);
   }
   const save = h('button', { type: 'button', textContent: 'Save the selection' }); save.addEventListener('click', () => app.saveSelectionChannel());
-  const split = h('button', { type: 'button', textContent: 'Channels to layers' }); split.addEventListener('click', () => runLib(app, 'decompose'));
-  const join = h('button', { type: 'button', textContent: 'Layers to channels' }); join.addEventListener('click', () => runLib(app, 'compose'));
+  const split = h('button', { type: 'button', textContent: 'Split channels into layers' }); split.addEventListener('click', () => runLibOp(app, 'decompose'));
+  const join = h('button', { type: 'button', textContent: 'Join channels' }); join.addEventListener('click', () => runLibOp(app, 'compose'));
   box.append(h('div', { class: 'pt-row' }, save, split, join));
   return box;
 }
@@ -330,7 +480,7 @@ function histogramPanel(app) {
   const box = h('div', { class: 'pt-histo' }), cv = h('canvas', { width: 256, height: 120, class: 'pt-histcv', 'aria-label': 'Histogram' }), sel = h('select', { 'aria-label': 'Channel' }, ['luma', 'r', 'g', 'b', 'a'].map(k => h('option', { value: k, textContent: { luma: 'Brightness', r: 'Red', g: 'Green', b: 'Blue', a: 'Transparency' }[k] })));
   const stats = h('p', { class: 'pt-hint' });
   const draw = async () => {
-    const fx = app.fxModule || await (await import('./paint-adjust.mjs')).loadFx();
+    const fx = app.fxModule || await (await import('./paint-adjust.mjs?v=0')).loadFx();
     if (!fx?.histogram) { stats.textContent = STILL_ADDING; return; }
     const l = app.layer, d = app.doc, full = { x: 0, y: 0, w: d.width, h: d.height };
     let img = readRegion(l, full); const k = Math.min(1, Math.sqrt(1e6 / (d.width * d.height)));

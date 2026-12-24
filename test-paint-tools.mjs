@@ -1,8 +1,8 @@
 // Paint: brushes, retouch tools, gradients, patterns and fills (pure functions, no browser).  Run: node test-paint-tools.mjs
-import { Stroke, BRUSHES, PENCIL, brushById } from './visual-viewers/paint/paint-brush.mjs';
-import { gradientT, stopColor, renderGradient, makePattern, patternImage, solidImage, putThrough, GRADIENTS, PATTERNS } from './visual-viewers/paint/paint-fill.mjs';
-import { createLayer, createDoc, History, getPixel } from './visual-viewers/paint/paint-doc.mjs';
-import { makeMask, rectMask } from './visual-viewers/paint/paint-mask.mjs';
+import { Stroke, BRUSHES, PENCIL, brushById } from './visual-viewers/paint/paint-brush.mjs?v=0';
+import { gradientT, stopColor, renderGradient, makePattern, patternImage, solidImage, putThrough, GRADIENTS, PATTERNS } from './visual-viewers/paint/paint-fill.mjs?v=0';
+import { createLayer, createDoc, History, getPixel } from './visual-viewers/paint/paint-doc.mjs?v=0';
+import { makeMask, rectMask } from './visual-viewers/paint/paint-mask.mjs?v=0';
 
 let pass = 0, fail = 0;
 const check = (ok, msg) => { if (ok) pass++; else { fail++; console.log('FAIL', msg); } };
