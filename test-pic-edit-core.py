@@ -139,7 +139,7 @@ try:
     b = bar(); check('toolbar shows over the picture without covering the handles', bool(b) and (b['t'] + b['h'] <= L['t'] - 4 or b['t'] >= L['t'] + L['h'] + 4), str(b))
     check('toolbar has Crop, 4 order buttons, Copy, Cut, Delete', bool(b) and [x['c'] for x in b['btn']][:8] == ['crop', 'front', 'forward', 'backward', 'back', 'copy', 'cut', 'del'], str(b and [x['c'] for x in b['btn']]))
     shot('02-A-selected-1280')
-    check('a picture selected: the text-format bar is hidden (no text selection)', js("const b=document.querySelector('.hmp-fmtbar');return !b||b.hidden||getComputedStyle(b).display==='none'"))
+    check('a picture selected: the text-format bar is hidden (no text selection)', wait(lambda: js("const b=document.querySelector('.hmp-fmtbar');return !b||b.hidden||getComputedStyle(b).display==='none'"), 5, .1) and js("return !!document.querySelector('.hmp-pic[data-sel]')") and js("const b=document.querySelector('.hmp-fmtbar');return !b||b.getBoundingClientRect().height===0"))
     click(A['l'] + 30, A['t'] + 30); time.sleep(.3)   # first free the selection ...
     js("hmpVisualSessionNow().pics.deselect()"); time.sleep(.3)
     click(A['l'] + 3, A['t'] + 3); check('a tap 3 px inside the corner of a picture selects it', wait(lambda: sel() == 'img:2', 10), str(sel()))
@@ -151,6 +151,7 @@ try:
     click(tx['x'], tx['y']); time.sleep(.6)
     check('a click on text deselects the picture', sel() is None, str(sel()))
     check('and the click still reaches the text (caret as before)', js("return window.__pd") > n0)
+    if os.environ.get('HMP_CORE_FIRST_ONLY'): raise SystemExit   # repeat runs of the first scenario (flake hunting)
     # ---- keys: arrows nudge ----
     click(A['l'] + 10, A['t'] + 10); wait(lambda: sel() == 'img:2')
     press(Keys.ARROW_RIGHT); press(Keys.ARROW_RIGHT); press(Keys.ARROW_DOWN, mods=(SHIFT,)); time.sleep(.5)
