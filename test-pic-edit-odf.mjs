@@ -9,7 +9,7 @@ import path from 'node:path';
 
 let good = 0, bad = 0; const check = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); c ? good++ : bad++; };
 const SCR = process.env.PIC_ODF_SCRATCH || '/tmp/claude-1000/s/820384823152/scratchpad/pic-odf'; fs.mkdirSync(SCR, { recursive: true });
-import { makeZip, readZip, makeFile, flatXml, contentXml, frame, P1, P2, P3, RED, BLUE, GREEN, MAG, MIME, dec } from './tests/odf_pic_fixtures.mjs';
+import { makeZip, readZip, makeFile, flatXml, contentXml, frame, P1, P2, P3, RED, BLUE, GREEN, MAG, MIME, dec, enc } from './tests/odf_pic_fixtures.mjs';
 async function editZip(ext, edits, added = []) {
   const files = readZip(makeFile(ext)), outParts = new Map();
   await applyEdits({ kind: ext === 'odt' ? 'odf' : ext === 'odp' ? 'odf' : 'odg', getPart: async n => files.get(n) ?? null, setPart: (n, v) => outParts.set(n, v), edits, added });
@@ -93,6 +93,51 @@ check(applyEditsFlat({ xml: flatXml('odt'), edits: { pictures: [], zorder: [] },
   check(out.by.HmpImage1.z < out.by.A.z && out.by.HmpImage1.z === 0, 'z op on a new picture (added mark)');
 }
 
+// ---- 2b. more writer cases ---------------------------------------------------------------------------------------------
+{ // removing the picture part: only when nothing else uses it
+  const files = readZip(makeFile('odt')), outParts = new Map(), removed = [];
+  await applyEdits({ kind: 'odf', getPart: async n => files.get(n) ?? null, setPart: (n, v) => outParts.set(n, v), removePart: n => removed.push(n), edits: { pictures: [E('|A', { width: 1, height: 1, deleted: true })], zorder: [] }, added: [] });
+  check(removed.join() === 'Pictures/p2.png', 'delete A removes its picture part, and only that one: ' + removed);
+  check(!/Pictures\/p2\.png/.test(outParts.get('META-INF/manifest.xml')) && /Pictures\/p3\.png/.test(outParts.get('META-INF/manifest.xml')), 'its manifest entry is gone, the others stay');
+  const entries = [['mimetype', 'application/vnd.oasis.opendocument.text', true]]; for (const [n, b] of files) if (n !== 'mimetype' && !removed.includes(n)) entries.push([n, outParts.has(n) ? outParts.get(n) : b]);
+  const zipOut = makeZip(entries), names = [...readZip(zipOut).keys()];
+  check(!names.includes('Pictures/p2.png') && !Buffer.from(zipOut).includes(P2.subarray(40, 90)), 'the deleted picture bytes are not in the saved file');
+  // a picture used twice stays
+  const shared = dec.decode(files.get('content.xml')).replace('Pictures/p3.png', 'Pictures/p2.png'), f2 = new Map(files); f2.set('content.xml', shared);
+  const rem2 = []; await applyEdits({ kind: 'odf', getPart: async n => f2.get(n) ?? null, setPart() {}, removePart: n => rem2.push(n), edits: { pictures: [E('|A', { width: 1, height: 1, deleted: true })], zorder: [] }, added: [] });
+  check(rem2.length === 0, 'a picture file still used by another frame is not removed');
+  const rem3 = []; await applyEdits({ kind: 'odf', getPart: async n => files.get(n) ?? null, setPart() {}, edits: { pictures: [E('|A', { width: 1, height: 1, deleted: true })], zorder: [] }, added: [] });
+  check(rem3.length === 0, 'without removePart nothing breaks');
+}
+{ // crop kept in a COMMON style (styles.xml)
+  const files = readZip(makeFile('odt')); const sx = dec.decode(files.get('styles.xml')).replace('<style:style style:name="Graphics" style:family="graphic"/>', '<style:style style:name="Graphics" style:family="graphic"><style:graphic-properties fo:clip="rect(0.1in, 0in, 0in, 0.2in)"/></style:style>'); files.set('styles.xml', enc.encode(sx));
+  const get = async n => files.get(n) ?? null, parts = new Map();
+  await applyEdits({ kind: 'odf', getPart: get, setPart: (n, v) => parts.set(n, v), edits: { pictures: [E('|A', { width: 90, height: 60, crop: { l: 0, t: 0, r: 0, b: 0 } })], zorder: [] }, added: [] });
+  const r = rows(parts.get('content.xml')), st = r.p.styles.get(r.by.A.styleName);
+  check(st && /fo:clip="rect\(0in, 0in, 0in, 0in\)"/.test(st.gp.tag) && st.parent === 'Graphics', 'resetting a crop that comes from a common style writes an explicit zero crop in a new style');
+  const none = new Map(); await applyEdits({ kind: 'odf', getPart: get, setPart: (n, v) => none.set(n, v), edits: { pictures: [E('|A', { width: 90, height: 60, crop: cropFromClip(parseClip('rect(0.1in, 0in, 0in, 0.2in)'), imageDims(P2)) })], zorder: [] }, added: [] });
+  check(rows(none.get('content.xml')).by.A.styleName === rows(contentXml('odt')).by.A.styleName, 'the same crop as the common style is not rewritten');
+}
+{ // two frames moved into the same empty (self-closing) slide
+  const xml = contentXml('odp').replace('<draw:page draw:name="page2" draw:master-page-name="Default"></draw:page>', '<draw:page draw:name="page2" draw:master-page-name="Default"/>');
+  const flat = flatXml('odp');
+  for (const [tag, x0, run] of [['zip', null, async e => { const files = readZip(makeFile('odp')); files.set('content.xml', enc.encode(xml)); const o = new Map(); await applyEdits({ kind: 'odf', getPart: async n => files.get(n) ?? null, setPart: (n, v) => o.set(n, v), edits: e, added: [] }); return o.get('content.xml'); }], ['flat', null, async e => applyEditsFlat({ xml: flat, edits: e, added: [] })]]) {
+    const out = rows(await run({ pictures: [E('|A', { width: 170, height: 127, at: { kind: 'page', page: 1, x: 10, y: 10 } }), E('|B', { width: 170, height: 127, at: { kind: 'page', page: 1, x: 50, y: 50 } })], zorder: [] }));
+    check(out.by.A.page === 1 && out.by.B.page === 1 && out.by.C.page === 0 && out.p.frames.length === 3, `odp/${tag}: two moves into the same slide both land there`);
+  }
+}
+{ // text preview move: the frame is anchored to the paragraph under the drop point
+  const part = { tops: [[1, 0], [2, 20], [3, 60]], textLeft: 36 };
+  const E2 = (id, at) => ({ ...E(id, { width: 100, height: 70, at }), ref: { part } });
+  for (const [tag, run] of [['zip', async e => editZip('odt', e)], ['flat', async e => applyEditsFlat({ xml: flatXml('odt'), edits: e, added: [] })]]) {
+    const out = rows(await run({ pictures: [E2('|A', { kind: 'flow', page: 0, x: 136, y: 30 }), E2('|Inline', { kind: 'flow', page: 0, x: 90, y: 10 })], zorder: [] }));
+    const A = out.by.A, I = out.by.Inline;
+    check(A.para === 2 && A.anchor === 'paragraph' && near(A.x, 100, 0.01) && near(A.y, 10, 0.01), `odt/${tag}: A re-anchored to paragraph 2 at 100, 10 from it`);
+    check(I.para === 1 && I.anchor === 'paragraph' && near(I.x, 54, 0.01) && near(I.y, 10, 0.01) && I.z > out.by.B.z, `odt/${tag}: the inline picture floats in paragraph 1 in front of everything`);
+    const g = out.p.styles.get(I.styleName).gp.tag; check(/horizontal-rel="paragraph"/.test(g) && /run-through/.test(g), `odt/${tag}: with a front-of-text, paragraph-relative style`);
+  }
+}
+
 // ---- 3. LibreOffice draws the results ----------------------------------------------------------------------------------
 const hasSoffice = spawnSync('soffice', ['--version']).status === 0 && spawnSync('pdftoppm', ['-v']).status === 0;
 if (!hasSoffice) console.log('skip LibreOffice checks (soffice / pdftoppm not installed)');
@@ -141,12 +186,39 @@ else {
     const zf = await lo('odp', { pictures: [], zorder: [{ page: 0, id: '|A', to: 'front' }] }, 'odp-front');
     check(is(zf.px(7 * CM, 6 * CM), GREEN), 'odp: A brought to front covers B');
     const zb = await lo('odp', { pictures: [], zorder: [{ page: 0, id: '|B', to: { below: '|A' } }] }, 'odp-below');
-    check(is(zb.px(7 * CM, 6 * CM), MAG) === false || true, 'odp: below op renders');
+    check(is(zb.px(7 * CM, 6 * CM), GREEN), 'odp: B sent below A, A (green) is on top at the overlap');
     const cr = await lo('odp', { pictures: [E('|A', { width: 3 * CM, height: 4.5 * CM, crop: { l: 0, t: 0, r: 0.5, b: 0 } })], zorder: [] }, 'odp-crop');
     check(is(cr.px(2 * CM + 10, 2 * CM + 10), GREEN) && !is(cr.px(2 * CM + 3.5 * CM, 2 * CM + 10), GREEN, 40), 'odp: crop shows a 3 cm wide picture');
     const mv = await lo('odp', { pictures: [E('|A', { width: 6 * CM, height: 4.5 * CM, at: { kind: 'page', page: 0, x: 20 * CM, y: 10 * CM } })], zorder: [] }, 'odp-move');
     check(is(mv.px(20 * CM + 5, 10 * CM + 5), GREEN), 'odp: move A');
   }
+  // saved odg, the flat files, and paragraph-anchored moves, all drawn again by LibreOffice
+  async function loFlat(ext, edits, tag) { const f = path.join(SCR, `${tag}.fod${ext[2]}`); fs.writeFileSync(f, applyEditsFlat({ xml: flatXml(ext), edits, added: [] })); return render(f); }
+  const og = await lo('odg', { pictures: [], zorder: [] }, 'odg-base');
+  check(!!og && is(og.px(3 * CM, 2.5 * CM), GREEN) && is(og.px(7 * CM, 6 * CM), MAG), 'LibreOffice renders the unedited odg: A under B');
+  if (og) {
+    const f = await lo('odg', { pictures: [], zorder: [{ page: 0, id: '|A', to: 'front' }] }, 'odg-front'); check(is(f.px(7 * CM, 6 * CM), GREEN), 'odg: A to front covers B');
+    const c = await lo('odg', { pictures: [E('|A', { width: 3 * CM, height: 4.5 * CM, crop: { l: 0, t: 0, r: 0.5, b: 0 } })], zorder: [] }, 'odg-crop'); check(is(c.px(2 * CM + 10, 2 * CM + 10), GREEN) && !is(c.px(2 * CM + 3.5 * CM, 2 * CM + 10), GREEN, 40), 'odg: crop');
+    const m = await lo('odg', { pictures: [E('|A', { width: 6 * CM, height: 4.5 * CM, at: { kind: 'page', page: 0, x: 20 * CM, y: 10 * CM } })], zorder: [] }, 'odg-move'); check(is(m.px(20 * CM + 5, 10 * CM + 5), GREEN), 'odg: move');
+    const d = await lo('odg', { pictures: [E('|B', { width: 1, height: 1, deleted: true })], zorder: [] }, 'odg-del'); check(is(d.px(7 * CM, 6 * CM), GREEN), 'odg: B deleted, A shows');
+  }
+  const ft = await loFlat('odt', { pictures: [E('|A', { width: 4 * CM, height: 3 * CM, at: { kind: 'page', page: 0, x: 100, y: 500 } }), E('|B', { width: 1, height: 1, deleted: true })], zorder: [] }, 'fodt-edit');
+  check(ft && is(ft.px(108, 508), GREEN) && !is(ft.px(11 * CM + 20, 16 * CM + 20), MAG, 40), 'fodt: move A and delete B, drawn by LibreOffice');
+  const fc = await loFlat('odt', { pictures: [E('|A', { width: 2 * CM, height: 3 * CM, crop: { l: 0, t: 0, r: 0.5, b: 0 } })], zorder: [] }, 'fodt-crop');
+  check(fc && is(fc.px(10 * CM + 8, 15 * CM + 8), GREEN) && !is(fc.px(10 * CM + 2 * CM + 25, 15 * CM + 8), GREEN, 40), 'fodt: crop');
+  const fp = await loFlat('odp', { pictures: [], zorder: [{ page: 0, id: '|A', to: 'front' }] }, 'fodp-front');
+  check(fp && is(fp.px(7 * CM, 6 * CM), GREEN), 'fodp: A to front');
+  const fg = await loFlat('odg', { pictures: [E('|A', { width: 6 * CM, height: 4.5 * CM, at: { kind: 'page', page: 0, x: 20 * CM, y: 10 * CM } })], zorder: [{ page: 0, id: '|B', to: 'front' }] }, 'fodg-edit');
+  check(fg && is(fg.px(20 * CM + 5, 10 * CM + 5), GREEN) && is(fg.px(7 * CM, 6 * CM), MAG), 'fodg: move A, B to front');
+  // text document: the frame goes to the paragraph under the drop; x / y from the paragraph; z between floats
+  const part = { tops: [[1, 0]], textLeft: 0 }, E2 = (id, x, y) => ({ ...E(id, { width: 4 * CM, height: 3 * CM, at: { kind: 'flow', page: 0, x, y } }), ref: { part } });
+  const m1 = await lo('odt', { pictures: [E2('|A', 100, 20), E2('|B', 110, 30)], zorder: [] }, 'odt-para-move');
+  const px0 = 2 * CM, py0 = 2 * CM;
+  check(m1 && is(m1.px(px0 + 100 + 8, py0 + 20 + 8), GREEN) && is(m1.px(px0 + 110 + 30, py0 + 30 + 30), MAG) && !is(m1.px(10 * CM + 8, 15 * CM + 8), GREEN, 40), 'odt: A and B re-anchored to paragraph 1 stand where the drop said, B on top (LibreOffice)');
+  const m2 = await lo('odt', { pictures: [E2('|A', 100, 20), E2('|B', 110, 30)], zorder: [{ page: 0, id: '|A', to: 'front' }] }, 'odt-para-front');
+  check(m2 && is(m2.px(px0 + 110 + 30, py0 + 30 + 30), GREEN), 'odt: z change on paragraph-anchored pictures (A to front) shows in LibreOffice');
+  const m3 = await lo('odt', { pictures: [E2('|Inline', 150, 40)], zorder: [] }, 'odt-para-inline');
+  check(m3 && is(m3.px(px0 + 150 + 5, py0 + 40 + 5), RED), 'odt: an inline picture dropped into paragraph 1 floats there in front of the text (LibreOffice)');
 }
 console.log(`\n${good} passed, ${bad} failed`);
 process.exit(bad ? 1 : 0);
