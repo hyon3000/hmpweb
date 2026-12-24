@@ -28,13 +28,17 @@ export async function mountComic(file, container, { signal, sniff } = {}) {
   const s = sniff || {};
   let arc;
   const kind = s.kind === 'rar' || s.kind === '7z' ? 'rar' : s.kind === 'tar' ? 'tar' : 'zip'; // 'rar' here means: RAR or 7-Zip (the shared reader sniffs which)
-  arc = kind === 'rar' ? await openRarArchive(file, { signal }) : kind === 'tar' ? await openTarArchive(file, { signal }) : await openZipArchive(file, { signal });
+  // A big solid run is unpacked to disk the first time one of its members is needed. While the comic opens (ComicInfo.xml inside the run)
+  // the share done shows in a plain status box; once the reader is on screen, in its footer and page area.
+  let early = null, progress = p => { if (!early) { early = el('div'); early.style.cssText = 'height:100%;display:flex;align-items:center;justify-content:center;padding:24px;background:#1b1d22;color:#e6e6e6;font:15px "Segoe UI",system-ui,sans-serif;text-align:center'; early.setAttribute('role', 'status'); container.append(early); } early.textContent = 'Unpacking this big comic… ' + Math.round(clamp(p, 0, 1) * 100) + '%'; };
+  arc = kind === 'rar' ? await openRarArchive(file, { signal, onProgress: p => progress?.(p) }) : kind === 'tar' ? await openTarArchive(file, { signal }) : await openZipArchive(file, { signal });
   if (arc.packed) throw new BookError('rar-packed', 'This comic uses RAR compression.');
   const pages = arc.entries.filter(e => IMG[extOf(e.name)] && !/(^|\/)(__MACOSX\/|\.)/.test(e.name)).map(e => e.name).sort(naturalCompare);
   if (!pages.length) throw new BookError('empty', 'No pictures were found in this comic archive.');
   const N = pages.length;
   let info = {}; const infoName = arc.entries.find(e => /(^|\/)ComicInfo\.xml$/i.test(e.name))?.name;
   if (infoName) { try { const x = parseXml(decodeText(await arc.bytes(infoName))), g = k => clean(textOf(find(x, k) || '')); info = { title: g('Title'), series: g('Series'), number: g('Number'), writer: g('Writer'), manga: g('Manga') }; } catch { /* metadata is optional */ } }
+  early?.remove(); early = null;
   const title = [info.series, info.number && '#' + info.number, info.title].filter(Boolean).join(' ') || file.name.replace(/\.[^.]+$/, '');
 
   if (!document.getElementById('hmpcmx-css')) document.head.append(el('style', { id: 'hmpcmx-css', textContent: CSS }));
@@ -54,6 +58,7 @@ export async function mountComic(file, container, { signal, sniff } = {}) {
   const footL = el('span'), footR = el('span', { textContent: [info.writer, N + ' pages'].filter(Boolean).join(' - ') }); footL.setAttribute('role', 'status');
   root.append(bar, stage, el('div', { className: 'hmpcmx-foot' }, footL, footR)); container.append(root);
   selFit.value = prefs.fit; selMode.value = prefs.mode;
+  progress = p => { if (!disposed) { const t = 'Unpacking this big comic… ' + Math.round(clamp(p, 0, 1) * 100) + '%'; footL.textContent = t; if (!stage.firstChild || stage.firstChild.className === 'hmpcmx-msg') stage.replaceChildren(el('div', { className: 'hmpcmx-msg', textContent: t })); } };
   const save = () => store.set(PREF, { fit: prefs.fit, spread: prefs.spread, mode: prefs.mode, rtl: prefs.rtl });
   const savePos = () => { const all = store.get(POS) || {}; delete all[key]; all[key] = { pg: cur }; for (const k of Object.keys(all).slice(0, Math.max(0, Object.keys(all).length - 300))) delete all[k]; store.set(POS, all); };
 
@@ -79,9 +84,9 @@ export async function mountComic(file, container, { signal, sniff } = {}) {
     if (prefs.mode === 'scroll') return renderScroll(my);
     let group = spreadAt(cur); // two-page pairs are (1,2) (3,4)... the cover (page 0) is alone
     if (group.length === 2 && cur % 2 === 0) { cur = Math.max(1, cur - 1); group = spreadAt(cur); }
-    const vs = await Promise.all(group.map(urlFor).map(p => p.catch(() => null)));
+    let why = ''; const vs = await Promise.all(group.map(urlFor).map(p => p.catch(e => { why = ['no-disk', 'window-too-big', 'too-big'].includes(e?.code) ? e.message : why; return null; })));
     if (my !== token || disposed) return;
-    const sp = el('div', { className: 'hmpcmx-spread' }), imgs = vs.map((v, k) => v ? pageImg(v, group[k]) : el('div', { className: 'hmpcmx-msg', textContent: 'This page could not be shown.' }));
+    const sp = el('div', { className: 'hmpcmx-spread' }), imgs = vs.map((v, k) => v ? pageImg(v, group[k]) : el('div', { className: 'hmpcmx-msg', textContent: why || 'This page could not be shown.' }));
     if (group.length === 2 && isRtl()) imgs.reverse();
     sp.append(...imgs); stage.replaceChildren(sp); stage.scrollTop = 0; stage.scrollLeft = 0;
     // landscape first page of a pair: show it alone
@@ -98,7 +103,7 @@ export async function mountComic(file, container, { signal, sniff } = {}) {
     io = new IntersectionObserver(async es => {
       for (const e of es) {
         const sl = e.target, i = Number(sl.dataset.i);
-        if (e.isIntersecting) { if (sl.firstChild) continue; try { const v = await urlFor(i); if (disposed || my !== token) return; const im = pageImg(v, i); im.addEventListener('load', () => { sl.style.minHeight = ''; }, { once: true }); sl.replaceChildren(im); } catch { sl.textContent = 'This page could not be shown.'; } }
+        if (e.isIntersecting) { if (sl.firstChild) continue; try { const v = await urlFor(i); if (disposed || my !== token) return; const im = pageImg(v, i); im.addEventListener('load', () => { sl.style.minHeight = ''; }, { once: true }); sl.replaceChildren(im); } catch (e) { sl.textContent = ['no-disk', 'window-too-big', 'too-big'].includes(e?.code) ? e.message : 'This page could not be shown.'; } }
         else if (sl.firstChild) { sl.style.minHeight = sl.offsetHeight + 'px'; sl.replaceChildren(); const p = urls.get(i); urls.delete(i); p?.then(v => URL.revokeObjectURL(v.url)).catch(() => { }); }
       }
       const mid = stage.getBoundingClientRect(), vis = slots.find(sl => { const r = sl.getBoundingClientRect(); return r.bottom > mid.top + mid.height / 3; }); if (vis) { cur = Number(vis.dataset.i); ui(true); }
