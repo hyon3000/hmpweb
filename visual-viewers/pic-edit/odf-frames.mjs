@@ -165,6 +165,7 @@ export function parseOdf(xml, opts = {}) {
         el.frame = { nested: anc.length > 0, grouped: gp, linked: !!stack.length && stack[stack.length - 1].name === 'draw:a', wrapEl: stack.length && stack[stack.length - 1].name === 'draw:a' ? stack[stack.length - 1] : null, page, para: paraDepth >= 0 ? paras : null, hasImage: false, bad: false, href: null, bin: null };
         if (anc.length) anc[anc.length - 1].frame.bad = true;   // a frame holding a frame is a text frame
       }
+      if (name === 'text:p' || name === 'text:h') { const sh = stack.find(e => e.shape); if (sh) sh.shape.hasText = true; }   // a shape (text box, rectangle ...) that holds text
       if (name === 'draw:image' && par?.name === 'draw:frame' && par.frame) { par.frame.hasImage = true; par.frame.href = attrsOf(m[3])['xlink:href'] ?? null; }
       if (par?.frame && (name === 'draw:text-box' || name === 'draw:object' || name === 'draw:object-ole' || name === 'draw:applet' || name === 'draw:plugin' || name === 'draw:floating-frame')) par.frame.bad = true;
       if (name === 'office:binary-data' && par?.name === 'draw:image') { const fr = stack[stack.length - 2]; if (fr?.frame) el.binFor = fr.frame; }
@@ -187,6 +188,26 @@ export function effectiveClip(get, name) {
   }
   return null;
 }
+// One attribute of the graphic properties of a style, looking through the parent styles: get(name) -> style entry of parseOdf().styles.
+export function styleProp(get, name, attr) {
+  const re = new RegExp('\\s' + attr.replace(/[:.]/g, '\\$&') + '\\s*=\\s*"([^"]*)"');
+  for (let st = name && get(name), n = 0; st && n < 8; st = st.parent && get(st.parent), n++) { const m = st.gp && re.exec(st.gp.tag); if (m) return m[1]; }
+  return null;
+}
+// odt: a frame whose text wrap is "run-through" and that is not set to the background is drawn in front of the text under it.
+export const runsThrough = (get, name) => styleProp(get, name, 'style:wrap') === 'run-through' && styleProp(get, name, 'style:run-through') !== 'background';
+// Shapes of a slide / drawing page that are drawn in front of text: for each picture frame, does a shape holding text lie below it in the stacking order and overlap it?
+export function overTextSet(shapes, frames, scope) {
+  const order = stackOrder(shapes, scope), pos = new Map(order.map((s, i) => [s, i])), out = new Set();
+  const box = s => { const a = attrsOf(s.tag); return { x: lenPt(a['svg:x']), y: lenPt(a['svg:y']), w: lenPt(a['svg:width']), h: lenPt(a['svg:height']) }; };
+  const texts = order.filter(s => s.hasText).map(s => ({ s, b: box(s) })).filter(t => [t.b.x, t.b.y, t.b.w, t.b.h].every(Number.isFinite));
+  for (const f of frames) {
+    if (!f.shape || f.x == null || f.w == null) continue; const fp = pos.get(f.shape);
+    for (const t of texts) if (pos.get(t.s) < fp && f.x < t.b.x + t.b.w && f.x + f.w > t.b.x && f.y < t.b.y + t.b.h && f.y + f.h > t.b.y) { out.add(f); break; }
+  }
+  return out;
+}
+
 // A picture's id: where it is + its draw:name. Slides / drawings: "s<page>:<k>|<name>" (k = its number among the pictures of that page);
 // text: "p<paragraph>:<k>|<name>". The place lets a scanner that reads one page at a time give the same id as the writer; the name keeps the
 // id valid when paragraphs were added or removed by text edits. Frames named in `exclude` (pictures added by this very save) are not counted.

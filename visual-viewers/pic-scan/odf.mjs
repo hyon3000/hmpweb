@@ -5,7 +5,7 @@
 //    mount-continuous-office-dev2.mjs); a move there re-anchors the picture to the paragraph under the drop (pic-edit/odf.mjs, ref.part.tops);
 //  - text documents in the full page view (LibreOffice layout shown as PDF pages): only pictures anchored to a page, at their svg:x / y.
 // The file is read in pieces (streamChildren): one slide / paragraph at a time is parsed, only for the pages on screen, so memory stays small at any size.
-import { parseOdf, assignIds, imageDims, cropFromClip, effectiveClip, streamChildren, textPieces } from '../pic-edit/odf-frames.mjs?v=0';
+import { parseOdf, assignIds, imageDims, cropFromClip, effectiveClip, runsThrough, overTextSet, streamChildren, textPieces } from '../pic-edit/odf-frames.mjs?v=0';
 import { imageDpi } from '../doc-picture-xml.mjs?v=0';
 
 const EXT = /^(odt|ott|fodt|odp|otp|fodp|odg|otg|fodg)$/i, FLAT = /^fod[tpg]$/i, DRAW = /^(odp|otp|fodp|odg|otg|fodg)$/i;
@@ -87,7 +87,7 @@ function keep(p, text, m, page, by) {
   for (const [k, v] of p.styles) m.styles.set(k, v);
   const groups = new Map();
   for (const f of p.frames) { if (f.bin) f.b64 = text.slice(f.bin.from, f.bin.to); f.uid = ++m.uid; const key = by === 'page' ? f.page : f.para; if (key == null) continue; (groups.get(key) || groups.set(key, []).get(key)).push(f); }
-  if (by === 'page') { if (!groups.has(page)) groups.set(page, []); }
+  if (by === 'page') { if (!groups.has(page)) groups.set(page, []); const ot = overTextSet(p.shapes, p.frames, page); for (const f of p.frames) if (ot.has(f)) f.overText = true; }
   for (const [k, list] of groups) { const ids = assignIds(list); for (const f of list) f.id = ids.get(f); m.unit.set(k, list); }
 }
 const styleGet = m => name => m.styles.get(name) ?? m.common.get(name) ?? null;
@@ -118,6 +118,7 @@ function imageFn(m, f, signal) {
     const o = await toPng(b); return { ...o, name: (f.name || 'picture') + '.png' };
   };
 }
+const inFront = (m, f) => runsThrough(styleGet(m), f.styleName);
 const relOf = (m, f) => { const g = styleGet(m)(f.styleName)?.gp?.tag || ''; return { h: /horizontal-rel="([^"]*)"/.exec(g)?.[1] ?? null, v: /vertical-rel="([^"]*)"/.exec(g)?.[1] ?? null }; };
 
 export async function scan(ctx) {
@@ -134,7 +135,7 @@ export async function scan(ctx) {
     if (!bytes) why.copy = "This picture can't be copied because its file could not be read.";
     for (const [k, v] of Object.entries(extra?.why || {})) why[k] = v;
     for (const k of ['move', 'resize', 'crop', 'z']) if (can[k]) delete why[k];
-    out.push({ id: f.id, page: pageIdx, part: extra?.part ?? 'content.xml', x: box.x, y: box.y, width: box.w, height: box.h, crop: cropFromClip(clip, dims), z: extra?.z ?? f.z ?? f.uid, kind: extra?.kind || 'page', can, why, image: imageFn(m, f, signal) });
+    out.push({ id: f.id, page: pageIdx, part: extra?.part ?? 'content.xml', x: box.x, y: box.y, width: box.w, height: box.h, crop: cropFromClip(clip, dims), z: extra?.z ?? f.z ?? f.uid, kind: extra?.kind || 'page', can, why, ...(extra?.overText || f.overText ? { overText: true } : {}), image: imageFn(m, f, signal) });
   };
 
   if (view.kind === 'preview-odt') {
@@ -151,7 +152,7 @@ export async function scan(ctx) {
         const why = {}; if (!part) why.move = 'Moving a picture needs the full page view of this document.';
         if (!float) why.z = 'A picture in a line of text cannot overlap other pictures. Move it first to put it in front.';
         if (scaled) why.resize = why.crop = 'This picture is shown smaller in this preview, so it can only be copied or deleted here.';
-        await make(f, pg.index, { x: b.x * 0.75, y: b.y * 0.75, w: b.w * 0.75, h: b.h * 0.75 }, { kind: float ? 'float' : 'inline', part, z: float ? (b.z ?? f.idx) : f.idx, can: { move: !!part, z: float, ...(scaled ? { resize: false, crop: false } : {}) }, why });
+        await make(f, pg.index, { x: b.x * 0.75, y: b.y * 0.75, w: b.w * 0.75, h: b.h * 0.75 }, { kind: float ? 'float' : 'inline', overText: float && inFront(m, f), part, z: float ? (b.z ?? f.idx) : f.idx, can: { move: !!part, z: float, ...(scaled ? { resize: false, crop: false } : {}) }, why });
       }
     }
     return out;
@@ -171,7 +172,7 @@ export async function scan(ctx) {
   for (const pg of live) for (const f of m.unit.get('pg' + (pg.index + 1)) || []) {
     if (f.x == null || f.y == null || f.w == null || f.h == null) continue;
     const rel = relOf(m, f); if ((rel.h && rel.h !== 'page') || (rel.v && rel.v !== 'page')) continue;
-    await make(f, pg.index, { x: f.x, y: f.y, w: f.w, h: f.h }, { kind: 'float' });
+    await make(f, pg.index, { x: f.x, y: f.y, w: f.w, h: f.h }, { kind: 'float', overText: inFront(m, f) });
   }
   return out;
 }

@@ -151,10 +151,29 @@ def select():
         check(f'select {name}: dragging over the word "{word}" selects exactly that word', got == word or box == word, f'selection={got!r} box={box!r}')
         shot(f'odfui-select-{name.replace(".", "-")}-1280')
 
+def overtext():
+    print('===== ov.odp: a picture drawn in front of text is selected by a click on the text under it (contract item 18)', flush=True)
+    launch(1280, 800); check('overText: opens', open_file(tmp / 'ov.odp', 'odp'))
+    check('overText: text layer', wait(lambda: js("return document.querySelectorAll('.hmpTextLayer span').length>0"), 15))
+    g = js("""const s=[...document.querySelectorAll('.hmpTextLayer span')].find(x=>x.textContent.includes('Title of'));const r=s.getBoundingClientRect();
+      const pg=document.querySelector('#hmp-visual-stage [data-hmp-page]').getBoundingClientRect();const k=pg.width/28;return {sl:r.left,sr:r.right,sy:(r.top+r.bottom)/2,bl:pg.left+4*k,pk:k}""")
+    check('overText: the title text runs under picture B', g['bl'] < g['sr'] - 8, str(g))
+    x, y = (g['bl'] + g['sr']) / 2, g['sy']
+    n0 = js("return document.querySelectorAll('.hmp-ov').length")
+    click(x, y); time.sleep(1.5)
+    sl = js("const c=hmpVisualSessionNow().pics;return c?c.selected:null"); box = js("const a=document.activeElement;return !!(a&&a.classList.contains('hmp-ov'))||document.querySelectorAll('.hmp-ov').length>arguments[0]", n0)
+    check('overText: a click on the text under the picture selects the picture', bool(sl) and str(sl).startswith('img:'), f'selected={sl}')
+    print('INFO overText: a text box also opened under the selected picture:', box, '(core: doc-overlay does not look at the picture hit)', flush=True)
+    shot('odfui-overtext-1-picture-selected-1280')
+    click(g['sl'] + 6, g['sy']); time.sleep(1.5)
+    check('overText: a click on the same text OUTSIDE the picture still opens the text box', js("const a=document.activeElement;return !!(a&&a.classList.contains('hmp-ov'))||document.querySelectorAll('.hmp-ov').length>arguments[0]", n0))
+    shot('odfui-overtext-2-text-box-1280')
+
 try:
     if not only or 'align' in only: align()
     if not only or 'lines' in only: wrapped()
     if not only or 'select' in only: select()
+    if not only or 'overtext' in only: overtext()
 finally:
     quit_()
     if not fails: shutil.rmtree(tmp, ignore_errors=True)
