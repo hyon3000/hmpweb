@@ -7,10 +7,11 @@ averaged over each screen pixel (1 = perfect, a blurry thumbnail scores about 0)
   jpg-16k    JPEG 16000 x 12000 (bounded JPEG decoder)          | huge cases: zoom 3% while the first frame is still
   png-16k    PNG 16000 x 12000 (bounded PNG reader, disk store) | being drawn, then on the full frame zoom 3% twice,
   tif-tiled  tiled TIFF 2048 x 1536 (power-of-two tile levels)  | zoom in 4x, go to 100%, zoom out to half the fit, drag
+  webp-8k    still WebP 8000 x 6000 (bounded WebP decoder; only with --only webp-8k, it is slow)
   exact      normal pictures (PNG x3, BMP, stripped TIFF, PSD; tiled TIFF with --compare-root only): at fit and at 100%
              the screen equals the view strips the viewer has always drawn, 0 different pixels. --compare-root OLD also
              compares the same views pixel by pixel with another copy of the app (for example the previous version).
-Checks: every frame after a small zoom keeps the detail shown before over the parts that were sharp (at least half of what
+Checks (besides no page or console errors): every frame after a small zoom keeps the detail shown before over the parts that were sharp (at least half of what
 the frame had over a thumbnail of itself), nothing there is blank and no new decoding starts (tile level kept); big zooms
 get sharper tiles; zooming out and dragging never show blank picture area; RSS of the browser process tree (peak - idle,
 measured in a fresh browser without the per-frame scoring) stays within a budget. HMP_BZ_DEBUG=1 prints the frames of the
@@ -204,13 +205,16 @@ HELP = r"""(() => {
   // background frame log for gestures driven from outside (drag)
   startLog() { B.log = []; B.logging = true; (async () => { const t0 = performance.now(); while (B.logging) { await raf(); const f = B.frame(null, 2); if (f) { f.t = Math.round(performance.now() - t0); B.log.push(f); } } })(); },
   stopLog() { B.logging = false; return B.log; },
-  // the view strips the viewer has always drawn for pictures of normal size: screen pixels that differ from them
+  // the view strips the viewer has always drawn for pictures of normal size: screen pixels that differ from them (each
+  // strip goes through a canvas as the viewer always put it on screen, so half-covered edge pixels round the same way)
   async strips() {
     const c = B.cv(), v = B.view(), cw = c.width, ch = c.height, ctx = c.getContext('2d'), step = Math.min(ch, Math.max(1, Math.floor(262144 / cw)));
+    const sc = document.createElement('canvas'); sc.width = cw; sc.height = step; const sx = sc.getContext('2d');
     let diff = 0, first = null;
     for (let top = 0; top < ch; top += step) {
       const th = Math.min(step, ch - top), got = ctx.getImageData(0, top, cw, th).data;
-      const want = await c.hmpSaveAsRaster.render({ x: v.x + 0 / v.scale, y: v.y + top / v.scale, w: cw / v.scale, h: th / v.scale, cols: cw, rows: th, colorSpace: 'srgb' });
+      const raw = await c.hmpSaveAsRaster.render({ x: v.x + 0 / v.scale, y: v.y + top / v.scale, w: cw / v.scale, h: th / v.scale, cols: cw, rows: th, colorSpace: 'srgb' });
+      sx.clearRect(0, 0, cw, step); sx.putImageData(new ImageData(new Uint8ClampedArray(raw.buffer, raw.byteOffset, cw * th * 4), cw, th), 0, 0); const want = sx.getImageData(0, 0, cw, th).data;
       for (let i = 0; i < got.length; i += 4) if (got[i] !== want[i] || got[i + 1] !== want[i + 1] || got[i + 2] !== want[i + 2] || got[i + 3] !== want[i + 3]) { diff++; if (!first) first = [(i >> 2) % cw, top + ((i >> 2) / cw | 0), [...got.slice(i, i + 4)], [...want.slice(i, i + 4)]]; }
     }
     return { diff, first, policy: v.policy, scale: v.scale };
@@ -267,8 +271,11 @@ def load(u, W, H):
     d.switch_to.frame(d.find_element(By.ID, 'bzf'))
     wait(lambda: js("return !!document.getElementById('midi')"), 30); time.sleep(1.5)
     js(HELP); js(f'__bz.W={W};__bz.H={H}')
+    js("window.__errs=[];addEventListener('error',e=>__errs.push(String(e.message)));addEventListener('unhandledrejection',e=>__errs.push('rejected: '+(e.reason&&e.reason.message||e.reason)));"
+       "const ce=console.error;console.error=(...a)=>{__errs.push('console: '+a.join(' '));ce.apply(console,a)}")
     vw = js('return [innerWidth, innerHeight]')
     if vw != [w, h]: check(f'app viewport is {w}x{h}', False, vw)
+def page_errors(): return js('return (window.__errs||[]).slice(0, 5)')
 def run(body):  # async page script; body ends by calling done(value)
     return d.execute_async_script('const done=arguments[arguments.length-1];(async()=>{const B=__bz;' + body + '})().catch(e=>done({error:String(e&&e.stack||e)}))')
 def open_file(p):
@@ -301,13 +308,17 @@ def kept(lo, before, thumb):
 
 # ---------------- huge pictures ----------------
 def settle(t=120):
-    """Wait until the view is final (complete) and the screen stops changing."""
-    end = time.time() + t; last = None
+    """Wait until the view is final (complete) and the screen stops changing. An app without hmpRasterView (an older
+    copy given with --compare-root) keeps saying "final" while it draws a later view, so there the screen must also stay
+    the same for 3 s."""
+    end = time.time() + t; last = None; since = time.time()
+    quiet = .35 if js('return !!__bz.cv()?.hmpRasterView') else 3
     while time.time() < end:
         time.sleep(.4)
         fin = js("const v=__bz.view();return !!(v&&v.complete)")
         h = js('return __bz.hash()')
-        if fin and h == last: return True
+        if not fin or h != last: since = time.time()
+        if fin and h == last and time.time() - since >= quiet: return True
         last = h if fin else None
     return False
 def drag(frac=40, steps=12):
@@ -381,8 +392,10 @@ def scored_pass(name, path, W, H, tag, label, during):
         wb = max(f['whole']['blank'] for f in r['log']); first = r['log'][0]['whole']['match']; last = r['after']['match']
         lv, lv0 = r['v1'].get('level') or {'d': 0}, r['v0'].get('level') or {'d': 1}; need = min(1, r['v1']['scale'])
         info['zoom_in_4x'] = {'first': r3(first), 'final': r3(last), 'max_blank': r3(wb), 'frames': len(r['log']), 'level_d': r3(lv['d']), 'need': r3(need), 'ms': r['log'][-1]['t']}
-        # (a tile level can already hold some detail of the bigger view, so "right after" is not always blurry)
-        check(label + ': zoom in 4x gets sharper tiles', r['log'][-1]['complete'] and wb == 0 and last >= first - .01 and last >= .85 and lv['d'] > lv0['d'] and lv['d'] >= need / 1.4 - 1e-9,
+        # sharper when done: a clear gain, or already very sharp (a tile level can hold some detail of the bigger view, so
+        # "right after" is not always blurry); PNG is point sampled, so its fine checkerboard stays a little noisy
+        sharper = last >= first - .01 and (last >= first + .15 or last >= .9)
+        check(label + ': zoom in 4x gets sharper tiles', r['log'][-1]['complete'] and wb == 0 and sharper and lv['d'] > lv0['d'] and lv['d'] >= need / 1.4 - 1e-9,
               f"match {first:.3f} right after -> {last:.3f} when done ({r['log'][-1]['t']} ms), tiles {lv0['d']:.4f} -> {lv['d']:.4f} px/px for {need:.4f}, blank {wb:.3f}")
     shot(f'{name}-{tag}-3-zoomed-in')
     # 100%: native pixels
@@ -409,18 +422,22 @@ def scored_pass(name, path, W, H, tag, label, during):
     wb = max(f['blank'] for f in log) if log else 1
     info['drag'] = {'frames': len(log), 'max_blank': r3(wb), 'final': r3(fin['match'])}
     check(label + ': drag never shows blank picture area, then sharpens', bool(log) and wb == 0 and fin['complete'] and fin['match'] >= .7, f"{len(log)} frames, blank {wb:.3f}, match when done {fin['match']:.3f}")
+    errs = page_errors(); check(label + ': no page errors or console errors', not errs, str(errs)[:300])
 
 
 # ---------------- normal pictures: exactly as before ----------------
 def grab():
     w, h, b = js('return __bz.pixels()'); return w, h, base64.b64decode(b)
-def views_of(u, path, W, H, new):
-    """Screen pixels at fit and at 100% (one wheel step), plus the strip self-check on the new app."""
+def views_of(u, path, W, H, new, stripped=True):
+    """Screen pixels at fit and at 100% (one wheel step), plus the strip self-check on the new app. An older app keeps
+    saying "final" while it draws a later view, so for it (pictures drawn in view strips) the screen is read once it
+    equals the view strips (at most 90 s), or when it stays the same."""
     load(u, W, H)
     if not open_file(path): return None
     out = {}
     for view in ('fit', '100%'):
         if view == '100%': js('const B=__bz,c=B.cv();B.wheel(c.width/2,c.height/2,Math.log(B.fitScale())/.0015)')
+        if not new and stripped: wait(lambda: run('done(await B.strips())')['diff'] == 0, 90, .5)
         if not settle(30): return None
         out[view] = {'pixels': grab()}
         if new: out[view]['strips'] = run('done(await B.strips())')
@@ -433,13 +450,14 @@ def exact_cases(tag, files):
         label = f'exact {name} {tag}'
         new = views_of(url, path, W, H, True)
         if not new: check(label + ': opens and settles', False); continue
+        errs = page_errors(); check(label + ': no page errors or console errors', not errs, str(errs)[:300])
         for view in ('fit', '100%'):
             s = new[view]['strips']
             if s.get('error'): check(f'{label} at {view}', False, s['error']); continue
             if s['policy'] == 'exact':
                 check(f'{label} at {view}: the screen equals the view strips drawn before (0 different pixels)', s['diff'] == 0, f"{s['diff']} differ, scale {s['scale']:.6f}" + (f", first {s['first']}" if s['first'] else ''))
         if old_url:
-            old = views_of(old_url, path, W, H, False)
+            old = views_of(old_url, path, W, H, False, not name.startswith('tif-tiled'))
             if not old: check(label + ': opens in the compared app', False); continue
             for view in ('fit', '100%'):
                 n = diff_pixels(new[view]['pixels'], old[view]['pixels'])
@@ -452,6 +470,7 @@ try:
     if want('jpg-16k'): p = tmp / 'pattern-16k.jpg'; write_pil(p, HW, HH, 'JPEG', quality=88, subsampling=2); huge.append(('jpg-16k', p, HW, HH))
     if want('png-16k'): p = tmp / 'pattern-16k.png'; write_png(p, HW, HH); huge.append(('png-16k', p, HW, HH))
     if want('tif-tiled'): p = tmp / 'pattern-tiled.tif'; write_tiled_tiff(p, 2048, 1536); huge.append(('tif-tiled', p, 2048, 1536))
+    if 'webp-8k' in only: p = tmp / 'pattern-8k.webp'; write_pil(p, 8000, 6000, 'WEBP', quality=90, method=0); huge.append(('webp-8k', p, 8000, 6000))
     exact = []
     if want('exact'):
         for name, ext, W, H in (('png-1600', 'png', 1600, 1000), ('png-640', 'png', 640, 400), ('png-1280', 'png', 1280, 400), ('bmp-1200', 'bmp', 1200, 900),
