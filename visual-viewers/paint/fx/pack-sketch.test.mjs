@@ -51,7 +51,7 @@ const px = (im, x, y) => Array.from(im.data.slice((y * im.width + x) * 4, (y * i
 const mean = (im, x0 = 0, x1 = im.width, y0 = 0, y1 = im.height) => { let s = 0, n = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * im.width + x) * 4; s += (im.data[i] + im.data[i + 1] + im.data[i + 2]) / 3; n++; } return s / n; };
 const same = (a, b) => a.data.length === b.data.length && a.data.every((v, i) => v === b.data[i]);
 const flat = (v, w = 48, h = 36) => mk(w, h, () => [v, v, v]);
-const IDS = fx.list().filter(m => m.group === 'Sketch').map(m => m.id);
+const IDS = (await import('./pack-sketch.meta.mjs')).META.map(m => m.id);   // this pack's own list (other packs may also use the Sketch group)
 const EXPECT = ['bas-relief', 'chalk-charcoal', 'charcoal', 'chrome', 'conte-crayon', 'graphic-pen', 'note-paper', 'photocopy', 'plaster', 'reticulation', 'stamp', 'torn-edges', 'water-paper', 'pencil-sketch', 'color-sketch', 'ink-drawing', 'blueprint', 'engraving'];
 for (const id of EXPECT) ok(IDS.includes(id), 'listed: ' + id);
 ok(IDS.length === EXPECT.length, 'only the planned effects are listed (' + IDS.length + ')');
