@@ -101,9 +101,11 @@ export function clipFromCrop(c, d) {
 //   shapes: [{ a, oe, tag, z, scope, order, frame|null }]   // every top-level drawn object, in document order (the stacking order space)
 //   styles: Map(name -> { name, a, b, oe, tag, selfClose, gp: { a, oe, tag, selfClose } | null, parent }),
 //   autoEnd: offset of </office:automatic-styles> (or -1), bodyAt: offset of <office:body>, pages: count of draw:page in the body }
-export function parseOdf(xml) {
-  const frames = [], shapes = [], styles = new Map(), stack = [], pageList = [];
-  let kind = null, bodyAt = -1, autoEnd = -1, autoEmptyAt = -1, pages = 0, paras = 0, page = null, inBody = false, skip = 0, paraDepth = -1;
+// opts.fragment ('text' | 'presentation' | 'drawing'): xml is a piece of the body (one paragraph / table / slide): pages and paragraphs are counted from
+// opts.pageBase / opts.paraBase, so frames get their numbers in the whole document.
+export function parseOdf(xml, opts = {}) {
+  const frames = [], shapes = [], styles = new Map(), stack = [], pageList = [], paraList = [], shapeAt = new Map();
+  let kind = opts.fragment ?? null, bodyAt = -1, autoEnd = -1, autoEmptyAt = -1, pages = opts.pageBase ?? 0, paras = opts.paraBase ?? 0, page = null, inBody = !!opts.fragment, skip = 0, paraDepth = -1;
   function close(e, endPos, closeAt) {
     if (e.name === 'office:automatic-styles' && !e.self && !inBody) autoEnd = closeAt;
     if (SKIP_BODY.has(e.name) && !e.self) skip--;
@@ -111,7 +113,7 @@ export function parseOdf(xml) {
     if (e.name === 'style:style') { const st = styles.get(attrsOf(e.raw)['style:name']); if (st && !st.b) st.b = endPos; }
     if (e.name === 'draw:page' && !stack.some(x => x.name === 'draw:page') && inBody) pageList.push({ a: e.a, oe: e.oe, close: closeAt, b: endPos, self: e.self });
     if (e.name === 'draw:page' && page != null && !stack.some(x => x.name === 'draw:page')) page = null;
-    if ((e.name === 'text:p' || e.name === 'text:h') && e.depth === paraDepth) paraDepth = -1;
+    if ((e.name === 'text:p' || e.name === 'text:h') && e.depth === paraDepth) { paraDepth = -1; paraList[e.paraN] = { n: e.paraN, a: e.a, oe: e.oe, close: closeAt, b: endPos, self: e.self, name: e.name }; }
     if (e.binFor) e.binFor.bin = { from: e.oe, to: closeAt };
     if (e.frame && e.frame.hasImage && !e.frame.bad) {
       const at = attrsOf(e.raw), f = e.frame;
@@ -120,7 +122,7 @@ export function parseOdf(xml) {
         x: lenPt(at['svg:x']), y: lenPt(at['svg:y']), w: lenPt(at['svg:width']), h: lenPt(at['svg:height']), z: /^\d+$/.test(at['draw:z-index'] ?? '') ? +at['draw:z-index'] : null,
         page: f.page, para: f.para, href: f.href, bin: f.bin, transform: at['draw:transform'] ?? null, nested: f.nested, grouped: f.grouped, linked: f.linked, shape: null };
       // the shape entry that starts at this frame (a frame inside draw:a / draw:g has its own entry only when it is top level)
-      fr.shape = shapes.find(s => s.a === e.a) ?? null; if (fr.shape) fr.shape.frame = fr;
+      fr.shape = shapeAt.get(e.a) ?? null; if (fr.shape) fr.shape.frame = fr;
       frames.push(fr);
     }
   }
@@ -141,7 +143,7 @@ export function parseOdf(xml) {
     if (inBody && !skip) {
       if (name === 'office:text' || name === 'office:presentation' || name === 'office:drawing' || name === 'office:spreadsheet') kind = name.slice(7);
       if (name === 'draw:page' && (kind === 'presentation' || kind === 'drawing') && !stack.some(e => e.name === 'draw:page')) { page = pages++; }
-      if ((name === 'text:p' || name === 'text:h') && paraDepth < 0) { paras++; paraDepth = stack.length; }
+      if ((name === 'text:p' || name === 'text:h') && paraDepth < 0) { paras++; paraDepth = stack.length; el.paraN = paras; }
     }
     if (SKIP_BODY.has(name) && !el.self) skip++;
     // style elements (content.xml automatic styles, or flat ODF office:automatic-styles / office:styles)
@@ -162,29 +164,106 @@ export function parseOdf(xml) {
       if (SHAPES.has(name) && !stack.some(e => SHAPES.has(e.name))) {
         const at = attrsOf(m[3]);
         el.shape = { a: m.index, oe: end, tag: m[0], name, z: at['draw:z-index'] != null && /^\d+$/.test(at['draw:z-index']) ? +at['draw:z-index'] : null, scope: kind === 'presentation' || kind === 'drawing' ? page : 'doc', order: shapes.length, frame: null };
-        shapes.push(el.shape);
+        shapes.push(el.shape); shapeAt.set(m.index, el.shape);
       }
     }
     if (el.self) { close(el, end, end); } else stack.push(el);
 
   }
-  return { kind, frames, shapes, styles, pageList, autoEnd, autoEmptyAt, bodyAt, pages };
+  return { kind, frames, shapes, styles, pageList, paraList, autoEnd, autoEmptyAt, bodyAt, pages };
 }
 
-// unique draw:name -> 'n:<name>', else 'i:<index among picture frames>'
+// A picture's id: where it is + its draw:name. Slides / drawings: "s<page>:<k>|<name>" (k = its number among the pictures of that page);
+// text: "p<paragraph>:<k>|<name>". The place lets a scanner that reads one page at a time give the same id as the writer; the name keeps the
+// id valid when paragraphs were added or removed by text edits. Frames named in `exclude` (pictures added by this very save) are not counted.
 export function assignIds(frames, exclude = null) {
-  const count = new Map(); for (const f of frames) if (f.name) count.set(f.name, (count.get(f.name) || 0) + 1);
-  let k = 0; const out = new Map();
+  const out = new Map(), seen = new Map();
   for (const f of frames) {
-    const skipIt = exclude?.has(f.name);
-    const id = f.name && count.get(f.name) === 1 ? 'n:' + f.name : 'i:' + (skipIt ? 'x' + f.idx : k);
-    if (!skipIt) k++;
-    out.set(f, id);
+    const key = f.page != null ? 's' + f.page : f.para != null ? 'p' + f.para : 'o';
+    if (exclude?.has(f.name)) { out.set(f, key + ':x' + f.idx + '|' + f.name); continue; }
+    const k = seen.get(key) ?? 0; seen.set(key, k + 1);
+    out.set(f, `${key}:${key === 'o' ? f.idx : k}|${f.name}`);
   }
   return out;
+}
+// the frame an id belongs to: the same place and name; else the only frame with that name; else the same place
+export function findById(frames, ids, id) {
+  let place = null, named = [];
+  for (const f of frames) { const x = ids.get(f); if (x === id) return f; }
+  const bar = String(id).indexOf('|'), name = bar >= 0 ? id.slice(bar + 1) : '', loc = bar >= 0 ? id.slice(0, bar) : id;
+  if (name) named = frames.filter(f => f.name === name);
+  if (named.length === 1) return named[0];
+  for (const f of frames) if (ids.get(f).startsWith(loc + '|')) place = f;
+  return place;
 }
 // Effective stacking value of a shape in its scope (explicit z-index, else document order inside the scope)
 export function stackOrder(shapes, scope) {
   const list = shapes.filter(s => s.scope === scope);
   return list.map((s, i) => ({ s, i, z: s.z ?? i })).sort((p, q) => p.z - q.z || p.i - q.i).map(e => e.s);
+}
+
+// ---- reading in pieces ---------------------------------------------------------------------------------------------------
+// streamChildren(chunks, { want, onChild, maxFragment }): walks a content.xml (or flat ODF) given as an async iterable of text pieces and hands over the
+// "children" one at a time: every element that is not office:body / office:text / office:presentation / office:drawing / office:spreadsheet, whose
+// ancestors are only those (or the root). So the style blocks of the document and then each paragraph / table / list / slide, one by one.
+// Memory stays at one child plus one piece. want({name, parent, paras, pages}) -> false: the child is only counted (paragraphs, pages), never kept.
+// A child bigger than maxFragment is dropped (it is reported with `big: true`, no text) so one huge element cannot use all memory.
+// onChild({ text|null, name, parent, parasBefore, pagesBefore, paras, big }) may return false to stop reading.
+const TRANSPARENT = new Set(['office:body', 'office:text', 'office:presentation', 'office:drawing', 'office:spreadsheet']);
+export async function streamChildren(chunks, { want = () => true, onChild, maxFragment = 64 * 1048576 }) {
+  let buf = '', pos = 0, stack = [], cur = null, parasBefore = 0, pagesBefore = 0, pDepth = -1;
+  const re = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<![A-Za-z][^>]*>|<(\/?)([A-Za-z_][\w:.-]*)((?:"[^"]*"|'[^']*'|[^>"'])*?)(\/?)>/g;
+  const flush = async (final) => {
+    const limit = final ? buf.length : buf.lastIndexOf('>') + 1; if (limit <= 0) return true;
+    re.lastIndex = pos; let m, lastEnd = pos;
+    while (re.lastIndex < limit && (m = re.exec(buf))) {
+      if (m.index + m[0].length > limit) break;
+      lastEnd = m.index + m[0].length;
+      if (m[2] === undefined) continue;
+      const name = m[2], self = !!m[4], end = m.index + m[0].length;
+      if (m[1]) {   // close
+        const top = stack.pop(); if (!top) continue;
+        if (top.name === 'text:p' || top.name === 'text:h') { if (stack.length === pDepth) pDepth = -1; }
+        if (cur && stack.length === cur.depth) {
+          const c = cur; cur = null;
+          const paras = c.paras;
+          if (c.keep && !c.big) { const text = buf.slice(c.at, end); if ((await onChild({ text, name: c.name, parent: c.parent, parasBefore: c.parasBefore, pagesBefore: c.pagesBefore, paras, big: false })) === false) return false; }
+          else if (c.big) { if ((await onChild({ text: null, name: c.name, parent: c.parent, parasBefore: c.parasBefore, pagesBefore: c.pagesBefore, paras, big: true })) === false) return false; }
+          else if ((await onChild({ text: null, name: c.name, parent: c.parent, parasBefore: c.parasBefore, pagesBefore: c.pagesBefore, paras, big: false, skipped: true })) === false) return false;
+          parasBefore += paras; if (c.name === 'draw:page') pagesBefore++;
+        }
+        continue;
+      }
+      // open
+      const depth = stack.length;
+      const transparentPath = stack.every((e, i) => i === 0 || TRANSPARENT.has(e.name));
+      if (!cur && depth >= 1 && transparentPath && !TRANSPARENT.has(name)) {
+        const parent = stack[depth - 1].name, keep = want({ name, parent, parasBefore, pagesBefore }) !== false;
+        cur = { depth, name, parent, at: m.index, keep, big: false, paras: 0, parasBefore, pagesBefore };
+      }
+      if (cur && (name === 'text:p' || name === 'text:h') && pDepth < 0 && !self) { cur.paras++; pDepth = depth; }
+      else if (cur && (name === 'text:p' || name === 'text:h') && pDepth < 0 && self) cur.paras++;
+      if (cur && cur.name === name && cur.depth === depth && self) {   // a self-closing child
+        const c = cur; cur = null;
+        if ((await onChild({ text: c.keep ? buf.slice(m.index, end) : null, name, parent: c.parent, parasBefore: c.parasBefore, pagesBefore: c.pagesBefore, paras: c.paras, big: false, skipped: !c.keep })) === false) return false;
+        parasBefore += c.paras; if (name === 'draw:page') pagesBefore++;
+        continue;
+      }
+      if (!self) stack.push({ name });
+    }
+    // keep only what is still needed
+    pos = lastEnd;
+    let cut = cur && cur.keep ? cur.at : pos;
+    if (cur && cur.keep && buf.length - cur.at > maxFragment) { cur.keep = false; cur.big = true; cut = pos; }
+    buf = buf.slice(cut); pos -= cut; if (cur && cur.keep) cur.at -= cut;
+    return true;
+  };
+  for await (const piece of chunks) { buf += piece; if ((await flush(false)) === false) return; }
+  await flush(true);
+}
+// a file / zip entry as text pieces
+export async function* textPieces(stream) {
+  const dec = new TextDecoder('utf-8'), r = stream.getReader();
+  try { for (;;) { const { value, done } = await r.read(); if (done) break; const t = dec.decode(value, { stream: true }); if (t) yield t; } const t = dec.decode(); if (t) yield t; }
+  finally { try { r.releaseLock(); } catch {} }
 }

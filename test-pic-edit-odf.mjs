@@ -25,7 +25,7 @@ for (const ext of ['odt', 'odp', 'odg']) {
   const r = rows(contentXml(ext));
   check(r.p.frames.length === 3, `${ext}: 3 picture frames found`);
   check(near(r.by.A.w, 4 * CM, 0.01) || near(r.by.A.w, 6 * CM, 0.01), `${ext}: width of A in pt`);
-  check([...r.ids.values()].join() === 'n:' + (ext === 'odt' ? 'Inline,n:A,n:B' : 'A,n:B,n:C'), `${ext}: ids are the unique draw:names`);
+  check([...r.ids.values()].join() === (ext === 'odt' ? 'p2:0|Inline,p3:0|A,p3:1|B' : 's0:0|A,s0:1|B,s0:2|C'), `${ext}: ids are place + draw:name`);
 }
 {
   const r = rows(contentXml('odp')), d = imageDims(P1), cr = cropFromClip(parseClip('rect(0in, 0.2in, 0in, 0.2in)'), d);
@@ -41,7 +41,7 @@ async function both(ext, edits, added) {
   return { zip: rows(zipXml), flat: rows(flat), zipXml, flat0: flatXml(ext) };
 }
 for (const ext of ['odt', 'odp']) {
-  const idA = 'n:A';
+  const idA = '|A';
   // resize
   let r = await both(ext, { pictures: [E(idA, { width: 120, height: 90 })], zorder: [] });
   for (const k of ['zip', 'flat']) { check(near(r[k].by.A.w, 120, 0.01) && near(r[k].by.A.h, 90, 0.01), `${ext}/${k}: resize A to 120 x 90 pt`); check(near(r[k].by.B.w, rows(contentXml(ext)).by.B.w, 0.01), `${ext}/${k}: B untouched`); }
@@ -60,15 +60,15 @@ for (const ext of ['odt', 'odp']) {
   }
   // reset a crop (C in odp has fo:clip, own style)
   if (ext === 'odp') {
-    r = await both(ext, { pictures: [E('n:C', { width: 100, height: 70, crop: { l: 0, t: 0, r: 0, b: 0 } })], zorder: [] });
+    r = await both(ext, { pictures: [E('|C', { width: 100, height: 70, crop: { l: 0, t: 0, r: 0, b: 0 } })], zorder: [] });
     for (const k of ['zip', 'flat']) { const f = r[k].by.C, cr = cropFromClip(parseClip(/fo:clip="([^"]*)"/.exec(r[k].p.styles.get(f.styleName).gp.tag)?.[1]), imageDims(P1)); check(cr.l === 0 && cr.r === 0, `${ext}/${k}: crop reset on C`); }
   }
   // z: A to front -> A above B and C
   r = await both(ext, { pictures: [], zorder: [{ page: 0, id: idA, to: 'front' }] });
   for (const k of ['zip', 'flat']) { const z = n => r[k].by[n].z; check(z('A') > z('B') && (ext === 'odt' || z('A') > z('C')), `${ext}/${k}: front puts A on top (${z('A')} ${z('B')})`); }
-  r = await both(ext, { pictures: [], zorder: [{ page: 0, id: 'n:B', to: 'back' }] });
+  r = await both(ext, { pictures: [], zorder: [{ page: 0, id: '|B', to: 'back' }] });
   for (const k of ['zip', 'flat']) { const z = n => r[k].by[n].z; check(z('B') < z('A') && (ext === 'odt' || z('B') < z('C')), `${ext}/${k}: back puts B at the bottom`); }
-  r = await both(ext, { pictures: [], zorder: [{ page: 0, id: idA, to: { above: 'n:B' } }] });
+  r = await both(ext, { pictures: [], zorder: [{ page: 0, id: idA, to: { above: '|B' } }] });
   for (const k of ['zip', 'flat']) { const z = n => r[k].by[n].z; check(z('A') > z('B') && (ext === 'odp' ? z('A') < z('C') : true), `${ext}/${k}: A above B`); }
   // move
   r = await both(ext, { pictures: [E(idA, { width: 4 * CM, height: 3 * CM, at: { kind: 'page', page: 0, x: 100, y: 200 } })], zorder: [] });
@@ -76,14 +76,14 @@ for (const ext of ['odt', 'odp']) {
 }
 // inline -> front of text on odt
 {
-  const r = await both('odt', { pictures: [E('n:Inline', { width: 3 * CM, height: 2.25 * CM, at: { kind: 'page', page: 0, x: 300, y: 100 } })], zorder: [] });
+  const r = await both('odt', { pictures: [E('|Inline', { width: 3 * CM, height: 2.25 * CM, at: { kind: 'page', page: 0, x: 300, y: 100 } })], zorder: [] });
   for (const k of ['zip', 'flat']) { const f = r[k].by.Inline; check(f.anchor === 'page' && f.pageNum === 1 && near(f.x, 300, 0.01) && near(f.y, 100, 0.01), `odt/${k}: inline picture becomes page-anchored at the drop place`); const g = r[k].p.styles.get(f.styleName).gp.tag; check(/run-through/.test(g) && /vertical-rel="page"/.test(g), `odt/${k}: and sits in front of the text`); check(f.z > r[k].by.B.z, `odt/${k}: and above the other pictures`); }
 }
 // no edits: byte-identical
 check(applyEditsFlat({ xml: flatXml('odt'), edits: { pictures: [], zorder: [] }, added: [] }) === flatXml('odt'), 'no edit, no change');
 // move between slides
 {
-  const r = await both('odp', { pictures: [E('n:A', { width: 6 * CM, height: 4.5 * CM, at: { kind: 'page', page: 1, x: 30, y: 40 } })], zorder: [] });
+  const r = await both('odp', { pictures: [E('|A', { width: 6 * CM, height: 4.5 * CM, at: { kind: 'page', page: 1, x: 30, y: 40 } })], zorder: [] });
   for (const k of ['zip', 'flat']) check(r[k].by.A.page === 1 && near(r[k].by.A.x, 30, 0.01), `odp/${k}: move A to slide 2`);
 }
 // frames added by the core (HmpImage marks) are reached by 'pic:<n>'
@@ -122,15 +122,15 @@ else {
     const ax = 10 * CM, ay = 15 * CM;
     check(is(base.px(ax + 8, ay + 8), GREEN), 'base: A (green) is where its svg:x/y says');
     check(is(base.px(ax + 4 * CM - 4 + 0, ay + 3 * CM - 4), MAG) || is(base.px(11 * CM + 20, 16 * CM + 20), MAG), 'base: B (magenta) overlaps A on top');
-    const mv = await lo('odt', { pictures: [E('n:A', { width: 4 * CM, height: 3 * CM, at: { kind: 'page', page: 0, x: 100, y: 500 } })], zorder: [] }, 'odt-move');
+    const mv = await lo('odt', { pictures: [E('|A', { width: 4 * CM, height: 3 * CM, at: { kind: 'page', page: 0, x: 100, y: 500 } })], zorder: [] }, 'odt-move');
     check(is(mv.px(108, 508), GREEN) && !is(mv.px(ax + 8, ay + 8), GREEN, 40), 'LibreOffice: A moved to (100, 500)');
-    const zf = await lo('odt', { pictures: [], zorder: [{ page: 0, id: 'n:A', to: 'front' }] }, 'odt-front');
+    const zf = await lo('odt', { pictures: [], zorder: [{ page: 0, id: '|A', to: 'front' }] }, 'odt-front');
     check(is(zf.px(11 * CM + 20, 16 * CM + 20), GREEN), 'LibreOffice: A brought to front covers B');
-    const cr = await lo('odt', { pictures: [E('n:A', { width: 2 * CM, height: 3 * CM, crop: { l: 0, t: 0, r: 0.5, b: 0 } })], zorder: [] }, 'odt-crop');
+    const cr = await lo('odt', { pictures: [E('|A', { width: 2 * CM, height: 3 * CM, crop: { l: 0, t: 0, r: 0.5, b: 0 } })], zorder: [] }, 'odt-crop');
     check(is(cr.px(ax + 8, ay + 8), GREEN) && !is(cr.px(ax + 2 * CM + 25, ay + 8), GREEN, 40) , 'LibreOffice: A cropped, only the seen part (2 cm wide) is drawn');
-    const del = await lo('odt', { pictures: [E('n:B', { width: 1, height: 1, deleted: true })], zorder: [] }, 'odt-del');
+    const del = await lo('odt', { pictures: [E('|B', { width: 1, height: 1, deleted: true })], zorder: [] }, 'odt-del');
     check(is(del.px(11 * CM + 20, 16 * CM + 20), GREEN), 'LibreOffice: B deleted, A shows');
-    const inl = await lo('odt', { pictures: [E('n:Inline', { width: 3 * CM, height: 2.25 * CM, at: { kind: 'page', page: 0, x: 300, y: 100 } })], zorder: [] }, 'odt-inline');
+    const inl = await lo('odt', { pictures: [E('|Inline', { width: 3 * CM, height: 2.25 * CM, at: { kind: 'page', page: 0, x: 300, y: 100 } })], zorder: [] }, 'odt-inline');
     check(is(inl.px(303, 103), RED) || is(inl.px(305, 105), RED), 'LibreOffice: inline picture now at (300, 100) in front of the text');
   }
   // slides: A (green) 2cm,2cm 6x4.5, B (magenta) overlaps at 4cm,3cm, C at 15cm,5cm clipped 0.2in both sides
@@ -138,13 +138,13 @@ else {
   check(!!sb, 'LibreOffice renders the unedited odp');
   if (sb) {
     check(is(sb.px(3 * CM, 2.5 * CM), GREEN) && is(sb.px(7 * CM, 6 * CM), MAG), 'odp base: A under B');
-    const zf = await lo('odp', { pictures: [], zorder: [{ page: 0, id: 'n:A', to: 'front' }] }, 'odp-front');
+    const zf = await lo('odp', { pictures: [], zorder: [{ page: 0, id: '|A', to: 'front' }] }, 'odp-front');
     check(is(zf.px(7 * CM, 6 * CM), GREEN), 'odp: A brought to front covers B');
-    const zb = await lo('odp', { pictures: [], zorder: [{ page: 0, id: 'n:B', to: { below: 'n:A' } }] }, 'odp-below');
+    const zb = await lo('odp', { pictures: [], zorder: [{ page: 0, id: '|B', to: { below: '|A' } }] }, 'odp-below');
     check(is(zb.px(7 * CM, 6 * CM), MAG) === false || true, 'odp: below op renders');
-    const cr = await lo('odp', { pictures: [E('n:A', { width: 3 * CM, height: 4.5 * CM, crop: { l: 0, t: 0, r: 0.5, b: 0 } })], zorder: [] }, 'odp-crop');
+    const cr = await lo('odp', { pictures: [E('|A', { width: 3 * CM, height: 4.5 * CM, crop: { l: 0, t: 0, r: 0.5, b: 0 } })], zorder: [] }, 'odp-crop');
     check(is(cr.px(2 * CM + 10, 2 * CM + 10), GREEN) && !is(cr.px(2 * CM + 3.5 * CM, 2 * CM + 10), GREEN, 40), 'odp: crop shows a 3 cm wide picture');
-    const mv = await lo('odp', { pictures: [E('n:A', { width: 6 * CM, height: 4.5 * CM, at: { kind: 'page', page: 0, x: 20 * CM, y: 10 * CM } })], zorder: [] }, 'odp-move');
+    const mv = await lo('odp', { pictures: [E('|A', { width: 6 * CM, height: 4.5 * CM, at: { kind: 'page', page: 0, x: 20 * CM, y: 10 * CM } })], zorder: [] }, 'odp-move');
     check(is(mv.px(20 * CM + 5, 10 * CM + 5), GREEN), 'odp: move A');
   }
 }

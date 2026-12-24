@@ -4,10 +4,11 @@
 // edits = { pictures: [{ id, ref, at?, width, height, crop, deleted? }], zorder: [{ page, id, to }] }
 // Nothing is re-encoded: resize = svg:width/height, move = svg:x/y (an inline frame becomes an "in front of text" frame anchored to the page),
 // crop = fo:clip in the frame's graphic style (a shared or common style is copied first), z = draw:z-index.
-import { parseOdf, assignIds, stackOrder, setAttrs, xmlEsc, ptStr, imageDims, cropFromClip, clipFromCrop, parseClip } from './odf-frames.mjs?v=0';
+import { parseOdf, assignIds, findById, stackOrder, setAttrs, xmlEsc, ptStr, imageDims, cropFromClip, clipFromCrop, parseClip } from './odf-frames.mjs?v=0';
 
 const friendly = (code, msg) => Object.assign(new Error(msg), { code, friendly: true });
 const MSG_MISSING = 'One of the pictures could not be found in the file any more, so it was left as it is.';
+const FRONT_PARA = { 'style:wrap': 'run-through', 'style:run-through': 'foreground', 'style:number-wrapped-paragraphs': 'no-limit', 'style:vertical-pos': 'from-top', 'style:vertical-rel': 'paragraph', 'style:horizontal-pos': 'from-left', 'style:horizontal-rel': 'paragraph' };
 const FRONT_TEXT = { 'style:wrap': 'run-through', 'style:run-through': 'foreground', 'style:number-wrapped-paragraphs': 'no-limit', 'style:vertical-pos': 'from-top', 'style:vertical-rel': 'page', 'style:horizontal-pos': 'from-left', 'style:horizontal-rel': 'page' };
 
 const dec8 = new TextDecoder('utf-8'), enc8 = new TextEncoder();
@@ -23,12 +24,13 @@ function resolve(xml, added) {
   const p = parseOdf(xml), addedNames = new Set((added || []).map(a => (typeof a === 'string' ? a : a?.mark)).filter(Boolean));
   const ids = assignIds(p.frames, addedNames), byId = new Map(); for (const [f, id] of ids) byId.set(id, f);
   const keyToName = new Map(); for (const a of added || []) if (a && typeof a === 'object' && a.key && a.mark) keyToName.set(a.key, a.mark);
-  const frameOfId = id => byId.get(id) ?? (keyToName.has(id) ? p.frames.find(f => f.name === keyToName.get(id)) : null) ?? (/^pic:/.test(id) ? p.frames.find(f => f.name === 'HmpImage' + id.slice(4)) : null);
+  const frameOfId = id => (keyToName.has(id) ? p.frames.find(f => f.name === keyToName.get(id)) : null) ?? (/^pic:/.test(id) ? p.frames.find(f => f.name === 'HmpImage' + id.slice(4)) : null) ?? findById(p.frames, ids, id);
   return { p, frameOfId };
 }
 // bytesOf(frame) -> Uint8Array | null (synchronous: the callers read the pictures they need first)
-function editXml(xml, edits, added, bytesOf) {
+function editXml(xml, edits, added, bytesOf, common = null) {
   const { p, frameOfId } = resolve(xml, added);
+  const styleOf = name => p.styles.get(name) ?? common?.get(name) ?? null;
 
   const ops = [];                       // { a, b, text } on the ORIGINAL offsets
   const tagEdits = new Map();           // shape/frame open-tag start -> { oe, tag, changes }
@@ -45,7 +47,16 @@ function editXml(xml, edits, added, bytesOf) {
       const inDraw = f.page != null;
       if (inDraw) {
         t.changes['svg:x'] = ptStr(e.at.x); t.changes['svg:y'] = ptStr(e.at.y);
-        if (e.at.page != null && e.at.page !== f.page && p.pageList[e.at.page]) moves.push({ f, to: e.at.page });
+        if (e.at.page != null && e.at.page !== f.page && p.pageList[e.at.page]) { const d = p.pageList[e.at.page]; moves.push({ f, dst: { key: 'g' + e.at.page, self: d.self, a: d.a, b: d.b, oe: d.oe, pos: d.close, closeTag: '</draw:page>' } }); }
+      } else if (e.ref?.part?.tops?.length) {   // text preview: the frame is anchored to the paragraph under the drop point, x / y measured from that paragraph
+        const tops = e.ref.part.tops, left = e.ref.part.textLeft ?? 0; let pick = tops[0];
+        for (const tp of tops) if (tp[1] <= e.at.y + 0.01) pick = tp;
+        const para = p.paraList[pick[0]]; if (!para) throw friendly('para-missing', 'The paragraph for this picture was not found. Please try moving it again.');
+        t.changes['svg:x'] = ptStr(e.at.x - left); t.changes['svg:y'] = ptStr(e.at.y - pick[1]);
+        t.changes['text:anchor-type'] = 'paragraph'; t.changes['text:anchor-page-number'] = null;
+        const w = styleWant.get(f) || styleWant.set(f, { attrs: {} }).get(f); Object.assign(w.attrs, FRONT_PARA);
+        if (f.anchor === 'as-char' || f.anchor === 'char') t.frontOfText = true;
+        moves.push({ f, dst: { key: 'p' + para.n, self: para.self, a: para.a, b: para.b, oe: para.oe, pos: para.oe, closeTag: '</' + para.name + '>' } });
       } else {
         t.changes['svg:x'] = ptStr(e.at.x); t.changes['svg:y'] = ptStr(e.at.y);
         t.changes['text:anchor-type'] = 'page'; t.changes['text:anchor-page-number'] = String((e.at.page ?? 0) + 1);
@@ -63,8 +74,10 @@ function editXml(xml, edits, added, bytesOf) {
     }
   }
   function clipOf(f) {
-    const st = f.styleName && p.styles.get(f.styleName); if (!st?.gp) return null;
-    const m = /\sfo:clip\s*=\s*"([^"]*)"/.exec(st.gp.tag); return m ? parseClip(m[1]) : null;
+    for (let st = f.styleName && styleOf(f.styleName), n = 0; st && n < 8; st = st.parent && styleOf(st.parent), n++) {
+      const m = st.gp && /\sfo:clip\s*=\s*"([^"]*)"/.exec(st.gp.tag); if (m) return parseClip(m[1]);
+    }
+    return null;
   }
 
   // ---- z-order ----------------------------------------------------------------------------------------------------
@@ -115,8 +128,17 @@ function editXml(xml, edits, added, bytesOf) {
   }
   function attrsText(a) { return Object.entries(a).map(([k, v]) => ` ${k}="${xmlEsc(v)}"`).join(''); }
 
-  // ---- frames that change page (slides / drawing pages) -------------------------------------------------------------
-  for (const mv of moves) { const dst = p.pageList[mv.to]; if (dst.self) dst.tag0 = xml.slice(dst.a, dst.oe).replace(/\s*\/>$/, '>'); const t = tagEdits.get(mv.f.a); const text = (t ? setAttrs(mv.f.tag, t.changes) : mv.f.tag) + xml.slice(mv.f.oe, mv.f.b); tagEdits.delete(mv.f.a); ops.push({ a: mv.f.a, b: mv.f.b, text: '' }, dst.self ? { a: dst.a, b: dst.b, text: dst.tag0 + text + '</draw:page>' } : { a: dst.close, b: dst.close, text }); }
+  // ---- frames that go to another slide or paragraph: out of the old place, into the new one (several into the same place: one insertion) -----
+  const into = new Map();
+  for (const mv of moves) {
+    const t = tagEdits.get(mv.f.a); const text = (t ? setAttrs(mv.f.tag, t.changes) : mv.f.tag) + xml.slice(mv.f.oe, mv.f.b); tagEdits.delete(mv.f.a);
+    ops.push({ a: mv.f.a, b: mv.f.b, text: '' });
+    const d = into.get(mv.dst.key) || into.set(mv.dst.key, { dst: mv.dst, text: '' }).get(mv.dst.key); d.text += text;
+  }
+  for (const { dst, text } of into.values()) {
+    if (dst.self) ops.push({ a: dst.a, b: dst.b, text: xml.slice(dst.a, dst.oe).replace(/\s*\/>$/, '>') + text + dst.closeTag });
+    else ops.push({ a: dst.pos, b: dst.pos, text });
+  }
 
   for (const [a, t] of tagEdits) { const keys = Object.keys(t.changes); if (keys.length) ops.push({ a, b: t.oe, text: setAttrs(t.tag, t.changes) }); }
   if (newStyles.length) {
@@ -145,11 +167,12 @@ export async function applyEdits({ kind, getPart, setPart, names, parts, edits, 
   if (!edits || (!edits.pictures?.length && !edits.zorder?.length)) return;
   const xml = asText(await getPart('content.xml')); if (xml == null) throw friendly('bad-package', 'This document has no content to change.');
   const read = async f => { if (f.bin) return b64bytes(xml.slice(f.bin.from, f.bin.to)); if (!f.href || /^[a-z]+:/i.test(f.href)) return null; const b = await getPart(sameHref(f.href)); return b == null ? null : typeof b === 'string' ? enc8.encode(b) : b; };
-  const r = editXml(xml, edits, added, await prefetch(xml, edits, added, read));
+  const sx = asText(await getPart('styles.xml')), common = sx ? parseOdf(sx).styles : null;   // common styles (a crop may live there)
+  const r = editXml(xml, edits, added, await prefetch(xml, edits, added, read), common);
   setPart('content.xml', r.xml);
   // Pictures that nothing uses any more: removed only where the caller can remove a part (never a shared one).
   if (typeof removePart === 'function' && r.deleted.length) {
-    const styles = asText(await getPart('styles.xml')) || '';
+    const styles = sx || '';
     for (const f of r.deleted) {
       const h = f.href && !f.bin && !/^[a-z]+:/i.test(f.href) ? sameHref(f.href) : null; if (!h || hrefUsed(r.xml, h) || hrefUsed(styles, h)) continue;
       removePart(h);
