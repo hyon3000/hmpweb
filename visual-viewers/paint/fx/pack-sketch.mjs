@@ -88,26 +88,38 @@ const edgePlane = (img, sigma, gain, opts) => {            // edge strength 0..1
 };
 const DIRS = { 'Right diagonal': -45, 'Left diagonal': 45, 'Horizontal': 0, 'Vertical': 90 };
 
-// pencil drawing core: darkness-free tone 0..1 (1 = bare paper), shared by pencil-sketch and color-sketch
-function pencilTone(img, p, opts) {
-  const { width: w, height: h } = img, t = tonePlane(img);
-  const soft = blurPlane(t, w, h, 0.6 + p.line * 0.5, opts);                 // the "inverted blur" of the classic dodge trick
-  const hard = p.hardness / 100, expo = 1.6 + p.line * 0.2 + hard * 1.2, sh = p.shading / 100;
-  const out = new Float32Array(w * h);
-  for (let q = 0; q < out.length; q++) {
-    const dodge = t[q] / Math.max(0.03, soft[q]);                                  // colour dodge against the blurred picture: t / blur(t)
-    let v = Math.pow(clamp01(dodge), expo);
-    v *= 1 - sh * 1.1 * Math.pow(1 - soft[q], 1.1) * (0.5 + hard * 0.6);              // soft graphite shading in the shadows
-    out[q] = v;
+// pencil drawing core, shared by pencil-sketch and color-sketch. Returns graphite amounts 0..1 (0 = bare paper):
+// ink = lines + hatching + smudge, line = only the contour lines, tint = light hatching that follows colour (for the coloured pencil)
+function pencilInk(img, p, tex, wantTint, opts) {
+  const { width: w, height: h } = img, n = w * h, t = tonePlane(img), hard = p.hardness / 100, sh = p.shading / 100;
+  const soft = blurPlane(t, w, h, 0.8 + p.line * 0.35, opts), big = blurPlane(t, w, h, 2.5, opts);
+  const gain = 2.2 + p.line * 0.55, line = new Float32Array(n), dark = new Float32Array(n), ink = new Float32Array(n);
+  for (let q = 0; q < n; q++) {
+    const dodge = t[q] / Math.max(0.03, soft[q]);                                // colour dodge against the blurred picture
+    const pressure = 0.55 + 0.9 * (0.5 * tex[q] + 0.5 * hash2(q % w, (q / w) | 0, 17)) * (0.6 + hard * 0.6);   // pencil lifts and presses
+    line[q] = sstep(0.02, 0.4, clamp01(1 - dodge) * gain) * clamp01(pressure) * (0.65 + 0.35 * hard);
+    dark[q] = sstep(0.6, 0.12, big[q]) * sh;                                       // where soft shading goes
   }
-  return out;
+  const smudge = new Float32Array(dark);                                           // soft tone in the darkest parts
+  lineScreen(dark, w, h, { angle: -45, spacing: 3 + (1 - hard) * 1.5, seg: 26, seed: 9, gain: 1.15 }, opts);
+  let cross = null;
+  if (sh > 0) { cross = new Float32Array(n); for (let q = 0; q < n; q++) cross[q] = clamp01((big[q] < 0.3 ? (0.3 - big[q]) * 3.5 : 0) * sh); lineScreen(cross, w, h, { angle: -80, spacing: 3.4, seg: 18, seed: 4, gain: 1.1 }, opts); }
+  for (let q = 0; q < n; q++) {
+    const grain = 0.55 + 0.9 * tex[q];                                             // graphite catches the paper tooth
+    let v = Math.max(line[q], dark[q] * 0.6 * grain, cross ? cross[q] * 0.55 * grain : 0) + smudge[q] * 0.22 * (1 - big[q]) * grain;
+    ink[q] = clamp01(v) * (0.7 + 0.3 * hard);
+    line[q] = line[q];
+  }
+  let tint = null;
+  if (wantTint) {                                                                  // light coloured hatching on flat areas: stronger where the picture is dark or saturated
+    tint = new Float32Array(n);
+    const d = img.data;
+    for (let q = 0, i = 0; q < n; q++, i += 4) { const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]); tint[q] = clamp01((1 - big[q]) * 0.55 + (mx - mn) / 255 * 0.6) * 0.8; }
+    lineScreen(tint, w, h, { angle: 40, spacing: 3.2, seg: 30, seed: 21, gain: 0.95 }, opts);
+    for (let q = 0; q < n; q++) tint[q] *= 0.5 + 0.6 * tex[q];
+  }
+  return { ink, line, tint };
 }
-function paperRelief(res, w, h, amount, opts) {
-  if (amount <= 0) return res;
-  check(opts);
-  return relief(res, texture('paper', w, h, { scale: 100, seed: 3 }), { amount: Math.min(100, amount * 1.1), angle: 135 });
-}
-
 export const impl = {
   'bas-relief'(img, p, opts) {
     const { width: w, height: h } = img, t = tonePlane(img), H = blurPlane(t, w, h, 0.9 + p.smoothness * 0.6, opts);
@@ -248,21 +260,27 @@ export const impl = {
     return { width: w, height: h, data: out };
   },
   'pencil-sketch'(img, p, opts) {
-    const { width: w, height: h } = img, v = pencilTone(img, p, opts);
-    return paperRelief(compose(img, v, p.ink, p.paperColor), w, h, p.paper, opts);
+    const { width: w, height: h } = img, tex = texture('paper', w, h, { scale: 100, seed: 3 }), { ink } = pencilInk(img, p, tex, false, opts);
+    for (let q = 0; q < ink.length; q++) ink[q] = 1 - ink[q];
+    const flat = compose(img, ink, p.ink, p.paperColor);
+    return p.paper > 0 ? relief(flat, tex, { amount: Math.min(100, p.paper * 0.8), angle: 135 }) : flat;
   },
   'color-sketch'(img, p, opts) {
-    const { width: w, height: h, data: d } = img, v = pencilTone(img, { ...p, hardness: 40 }, opts), out = new Uint8ClampedArray(d.length), k = p.color / 100;
-    const sat = blurRGBA(img, 1.5, 1.5, opts);
-    for (let q = 0, i = 0; q < v.length; q++, i += 4) {
+    const { width: w, height: h, data: d } = img, tex = texture('paper', w, h, { scale: 100, seed: 3 }), { ink, line, tint } = pencilInk(img, { ...p, hardness: 50 }, tex, true, opts);
+    const sat = blurRGBA(img, 1.2, 1.2, opts), out = new Uint8ClampedArray(d.length), k = p.color / 100;
+    for (let q = 0, i = 0; q < ink.length; q++, i += 4) {
       const l = luma(sat[i], sat[i + 1], sat[i + 2]);
       for (let c = 0; c < 3; c++) {
-        const col = Math.min(255, Math.max(0, l + (sat[i + c] - l) * 1.3)), base = 255 + (col - 255) * (0.9 * k);   // pastel tint of the picture's colour
-        out[i + c] = base * (0.12 + 0.88 * v[q]);
+        const col = clamp01((l + (sat[i + c] - l) * 1.4) / 255) * 255, pen = col * 0.62 * k + 40 * (1 - k), lead = pen * 0.6;    // coloured pencil, darker for the outline
+        let v = 251;
+        const ta = tint[q] * k; v += (col * 0.9 + 25 - v) * ta;                          // light colour hatching
+        const ia = ink[q]; v += ((line[q] > 0.4 ? lead : pen) - v) * ia;                 // strokes and shading in colour
+        out[i + c] = v;
       }
       out[i + 3] = d[i + 3];
     }
-    return paperRelief({ width: w, height: h, data: out }, w, h, p.paper, opts);
+    const flat = { width: w, height: h, data: out };
+    return p.paper > 0 ? relief(flat, tex, { amount: Math.min(100, p.paper * 0.8), angle: 135 }) : flat;
   },
   'ink-drawing'(img, p, opts) {
     const { width: w, height: h } = img, e = edgePlane(img, p.detail, p.strength, opts), t = tonePlane(img);
