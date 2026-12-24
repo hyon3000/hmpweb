@@ -290,7 +290,12 @@ export async function load(fileOrBytes, { signal } = {}) {
     // picture
     if (props.has(0x104)) {
       const idx = await pictureFor(props.get(0x104));
-      if (idx !== null) { shape.kind = 'picture'; shape.media = idx; delete shape.geom; }
+      if (idx !== null) {
+        shape.kind = 'picture'; shape.media = idx; delete shape.geom;
+        // the picture's own crop: 16.16 fractions of the full picture (top, bottom, left, right)
+        const cf = (id) => ((props.get(id) ?? 0) | 0) / 65536, crop = { t: cf(0x100), b: cf(0x101), l: cf(0x102), r: cf(0x103) };
+        if ((crop.t || crop.b || crop.l || crop.r) && crop.l + crop.r < 0.99 && crop.t + crop.b < 0.99 && Math.min(crop.t, crop.b, crop.l, crop.r) >= 0) shape.crop = crop;
+      }
     }
     if (shape.kind === 'shape' && shape.geom === 'rect' && !shape.fill && !shape.line && !shape.paragraphs && !shape.defaultedBox) return null;
     if (shape.kind === 'shape' && !shape.fill && !shape.line && !shape.paragraphs) return null;
