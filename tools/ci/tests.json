@@ -859,6 +859,14 @@
    "kind": "node"
   },
   {
+   "file": "test-paint-e.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-paint-e.py",
+   "kind": "selenium"
+  },
+  {
    "file": "test-paint-io-browser.py",
    "kind": "selenium"
   },
