@@ -360,19 +360,19 @@ def run_format(ext):
 
 try:
     for ext in formats: run_format(ext)
-    if 'xlsx' in formats:   # phone width: browser zoom makes the css viewport 390 px wide (headless Firefox is never narrower than 450)
+    for pf in formats:   # phone width: browser zoom makes the css viewport 390 px wide (headless Firefox is never narrower than 450)
         launch(450, 844, dpp=round(450 / 390, 4))
-        ok = open_file(tmp / 'pics.xlsx', 1); check('phone width: the sheet opens with its pictures', ok)
+        ok = open_file(tmp / ('pics.' + pf), 1); check(pf + ' phone width: the sheet opens with its pictures', ok)
         if ok:
             r = img('A'); click(*corner(r)); wait(lambda: sel() is not None, 15)
-            w = js("return innerWidth"); check('phone width: a picture can be selected (css width %s)' % w, w <= 392 and sel() is not None, str(sel()))
+            w = js("return innerWidth"); check(pf + ' phone width: a picture can be selected (css width %s)' % w, w <= 392 and sel() is not None, str(sel()))
             L = layer(sel()) if sel() else None; b = bar()
-            check('phone width: the tools show and stay on the screen', bool(b) and js("const b=document.querySelector('.hmp-pic-bar').getBoundingClientRect();return b.left>=-1&&b.right<=innerWidth+1"), str(b))
+            check(pf + ' phone width: the tools show and stay on the screen', bool(b) and js("const b=document.querySelector('.hmp-pic-bar').getBoundingClientRect();return b.left>=-1&&b.right<=innerWidth+1"), str(b))
             if L:   # a resize with a finger-sized drag
                 h = handle(sel(), 'se'); k0 = sel(); drag(h['x'], h['y'], h['x'] + 20, h['y'] + 10); time.sleep(.6); e = store().get(k0)
-                check('phone width: the corner handle resizes', e and e['width'] > e['ref']['width'] + 4, str(e and (e['width'], e['ref']['width'])))
-            furniture_clear('phone 390 (innerWidth %s)' % js('return innerWidth'))
-            shot('xlsx-6-phone-390')
+                check(pf + ' phone width: the corner handle resizes', e and e['width'] > e['ref']['width'] + 4, str(e and (e['width'], e['ref']['width'])))
+            furniture_clear(pf + ' phone 390 (innerWidth %s)' % js('return innerWidth'))
+            shot(pf + '-6-phone-390')
 finally:
     quit_(); shutil.rmtree(tmp, ignore_errors=True)
 print('FAILED ' + ', '.join(fails) if fails else 'all passed'); sys.exit(1 if fails else 0)

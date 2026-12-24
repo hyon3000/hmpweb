@@ -32,6 +32,16 @@ export const FEATURES = [
   () => import('./files/avif-heic.mjs?v=0'),
   // (end of E)
   // F app
+  () => import('./app/tabs.mjs?v=0'),
+  () => import('./app/shortcuts.mjs?v=0'),
+  () => import('./app/actions.mjs?v=0'),
+  () => import('./app/batch.mjs?v=0'),
+  () => import('./app/script.mjs?v=0'),
+  () => import('./app/recovery.mjs?v=0'),
+  () => import('./app/share.mjs?v=0'),
+  () => import('./app/prefs.mjs?v=0'),
+  () => import('./app/theme.mjs?v=0'),
+  () => import('./app/measure.mjs?v=0'),
   // (end of F)
   // G AI models
   // (end of G)
