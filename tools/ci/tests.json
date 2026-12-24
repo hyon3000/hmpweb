@@ -993,6 +993,10 @@
    "kind": "node"
   },
   {
+   "file": "visual-viewers/paint/ext/retouch/history-brush.test.mjs",
+   "kind": "node"
+  },
+  {
    "file": "test-storage-fetch.cjs",
    "kind": "node"
   },

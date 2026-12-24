@@ -9,6 +9,7 @@ export const FEATURES = [
   () => import('./brushes/tips.mjs?v=0'),
   () => import('./brushes/dynamics.mjs?v=0'),
   () => import('./retouch/erasers.mjs?v=0'),
+  () => import('./retouch/history-brush.mjs?v=0'),
   () => import('./retouch/persp-clone.mjs?v=0'),
   () => import('./retouch/red-eye.mjs?v=0'),
   () => import('./retouch/patch.mjs?v=0'),

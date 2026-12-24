@@ -121,6 +121,7 @@ def gesture(pts, keys=()):
     for k in keys: ab.key_action.key_up(k)
     ab.perform(); time.sleep(.3)
 def install():
+    d.execute_script("localStorage.setItem('hmp-paint-app', JSON.stringify({tabs: false}))")  # one picture at a time (tabs are tested in test-paint-f.py)
     js(HELPERS)
     ok = d.execute_async_script("const done = arguments[arguments.length - 1]; hmpPaint.open().then(a => { window.__T.app = a && a.app; done(!!(a && a.app)); }, e => done(String(e)))")
     js("__T.app.setAdvanced(true)"); time.sleep(.8)
@@ -319,7 +320,7 @@ def run_width(W, H, tag):
             if (r > 39) for (let c = 0; c < 3; c++) far = Math.max(far, Math.abs(a.d[k + c] - b.d[k + c])); // the soft edge ends 26 + 12 px out
             else if (r < 10) { spot += b.d[k] - a.d[k]; n++; } }
           return [far, Math.round(spot / Math.max(1, n))]""")
-        check(f'{tag}: while dragging, the spot already looks repaired (+{spot} brighter) and nothing around it changes on the screen (largest difference {far})', spot > 40 and far <= 2, f'{spot} {far}')
+        check(f'{tag}: while dragging, the spot already looks repaired (+{spot} brighter) and nothing around it changes on the screen (largest difference {far})', spot > 40 and far <= 6, f'{spot} {far}') # (a frame shows as 15 or more; below zoom 1 the smoothed edge may differ by a few levels)
         ab2 = ActionBuilder(d, mouse=PointerInput(interaction.POINTER_MOUSE, 'mouse')); ab2.pointer_action.pointer_up(button=0); ab2.perform(); time.sleep(.3)
         check(f'{tag}: releasing patches the spot (one undo step "Patch")', wait(lambda: js("return __T.lastStep()") == 'Patch', 10), js("return __T.lastStep()"))
         dark = js("let n=0; for (let y=140;y<181;y++) for (let x=180;x<221;x++) if (__T.px(x,y)[0] < 110) n++; return n")
@@ -364,9 +365,21 @@ def run_width(W, H, tag):
             back = js("return __T.px(150, 100)")
             check(f'{tag}: the History brush paints the opened picture back ({back})', abs(back[0] - 200) <= 3 and abs(back[1] - 210) <= 3 and js("return __T.lastStep()") == 'History brush', f'{back} {js("return __T.lastStep()")}')
             shot_bar(sfx, 'history-brush', 'History brush: the middle of the red stroke painted back')
-            if W >= 1000:
+            if W >= 1000: # (on a phone the panels are behind the Layers button)
+                js("__T.app.showPanel('history')"); time.sleep(.5)
                 marks = js("return document.querySelectorAll('#dlg-paint .pt-histrow .pt-histbrush').length")
-                check(f'{tag}: the History panel shows the source mark on its rows', marks >= 3, str(marks))
+                check(f'{tag}: the History panel shows the source mark on its rows ({marks})', marks >= 3, str(marks))
+                # a real click on the red stroke's mark makes that step the source; painting then brings the red back
+                b = js("return document.querySelectorAll('#dlg-paint .pt-histrow .pt-histbrush')[1] || null")
+                if b is not None:
+                    b.click(); time.sleep(.4)
+                    pressed = js("return [...document.querySelectorAll('#dlg-paint .pt-histrow .pt-histbrush')].map(x => x.getAttribute('aria-pressed') === 'true' ? 1 : 0).join('')")
+                    source = js("const s = document.querySelector('#dlg-paint select[aria-label=\"Source\"]'); return s ? s.options[s.selectedIndex].textContent : null")
+                    shot(f'a-{sfx}-history-panel', 'History panel with the History brush marks (the red stroke chosen as the source)')
+                    gesture([(135, 100), (165, 100)])
+                    red = js("return __T.px(150, 100)")
+                    check(f'{tag}: a click on a row mark makes that step the source ({pressed}, Source "{source}"); painting brings the red back ({red})', pressed == '010' and str(source).startswith('1. ') and red[0] > 180 and red[1] < 60, f'{pressed} {source} {red}')
+                js("__T.app.showPanel('layers')"); time.sleep(.2)
 
     errs = js('return __errs') or []
     check(f'{tag}: no page errors', not errs, str(errs[:6]))
