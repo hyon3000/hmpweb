@@ -41,6 +41,7 @@ const remember = id => { try { const r = [id, ...recent().filter(x => x !== id)]
 const defaults = e => e.source === 'hmp' ? defaultsOf(e) : Object.fromEntries((e.params || []).map(p => [p.key, typeof p.default === 'object' && p.default ? JSON.parse(JSON.stringify(p.default)) : p.default]));
 
 // Runs one effect on img (a copy is made; img is not changed). mask: Uint8Array of img's size or null.
+// Filters from the library run in its worker (cancel with signal); HMP's own adjustments run here, as in HMP.
 export async function runEffect(app, e, img, params, { mask = null, signal, onProgress } = {}) {
   if (e.source === 'hmp') {
     const copy = { width: img.width, height: img.height, data: new Uint8ClampedArray(img.data) };
@@ -51,8 +52,37 @@ export async function runEffect(app, e, img, params, { mask = null, signal, onPr
   if (!fx?.run) throw Object.assign(new Error(STILL_ADDING), { friendly: true });
   return fx.run(e.id, img, params, { mask: e.sizeChange ? null : mask, signal, onProgress });
 }
+// Thumbnails: tiny pictures, made here one at a time (a few milliseconds each) so they never queue behind the preview.
+async function runThumb(app, e, img) {
+  if (e.source === 'hmp') return runEffect(app, e, img, defaults(e));
+  const fx = app.fxModule || await loadFx();
+  const f = await fx.get(e.id);
+  return f.apply(img, defaults(e), {});
+}
 
-// The region an effect works on: the selection's box on the active layer, or the whole layer.
+// Effects that look at the whole picture (positions, frames, grids, random patterns, picture-wide statistics) get a
+// preview of the whole region; the others may preview just the part on screen at full detail.
+const LOCAL_GROUPS = new Set(['Adjust', 'Blur', 'Sharpen', 'Noise', 'Artistic', 'Sketch', 'Brush strokes', 'Stylize', 'Edge']);
+export const isLocal = e => !e.sizeChange && LOCAL_GROUPS.has(e.group) && !(e.params || []).some(p => p.type === 'point' || p.key === 'seed' || p.type === 'seed')
+  && !/^(auto-|equalize|hmp:(vignette|pixelate|look))/.test(e.id);
+// Sizes in pixels follow a smaller preview copy, so a 10-pixel blur looks the same on it.
+const SPATIAL = new Set(['radius', 'size', 'distance', 'width', 'length', 'spread', 'thickness', 'lineThickness', 'dotSize', 'wavelength', 'spacing', 'blur', 'line', 'height', 'scale', 'cell', 'cellSize']);
+export function scaleParams(e, params, k) {
+  if (k >= 1) return params;
+  const out = { ...params };
+  for (const p of e.params || []) {
+    if (p.type !== 'number' && p.type !== 'int') continue;
+    const lab = String(p.label || '');
+    if (!(/\bpx\b/.test(lab) || (SPATIAL.has(p.key) && !lab.includes('%')))) continue;
+    const v = Number(out[p.key] ?? p.default); if (!Number.isFinite(v)) continue;
+    let x = v * k; if (p.type === 'int') x = Math.round(x);
+    out[p.key] = Math.min(p.max ?? x, Math.max(p.min ?? x, x));
+  }
+  return out;
+}
+
+// The region an effect works on: the selection's box on the active layer, or the whole layer. Effects that change the
+// picture's size always work on the whole layer (the library cannot limit them to a selection).
 function target(app, e) {
   const l = app.layer;
   if (!l) return null;
@@ -66,37 +96,62 @@ function selMask(app, r) {
   for (let j = 0; j < r.h; j++) { const Y = r.y + j; if (Y < 0 || Y >= s.height) continue; for (let i = 0; i < r.w; i++) { const X = r.x + i; if (X >= 0 && X < s.width) m[j * r.w + i] = s.data[Y * s.width + X]; } }
   return m;
 }
+const sides = m => typeof m === 'number' ? { left: m, right: m, top: m, bottom: m } : { left: 0, right: 0, top: 0, bottom: 0, ...(m || {}) };
+// Where the old picture sits inside a bigger result (frames add room around it, a reflection adds room below).
+export function placeOf(src, out) {
+  const W = out.width, H = out.height, w = src.width, h = src.height;
+  const c = [[(W - w) / 2, (H - h) / 2], [0, 0], [(W - w) / 2, 0], [0, (H - h) / 2], [(W - w) / 2, (W - w) / 2], [(H - h) / 2, (H - h) / 2], [W - w, H - h]]
+    .map(([x, y]) => [Math.round(x), Math.round(y)]).filter(([x, y]) => x >= 0 && y >= 0 && x + w <= W && y + h <= H);
+  if (!c.length) return [0, 0];
+  let best = c[0], bestErr = Infinity;
+  for (const [ox, oy] of c) {
+    let err = 0;
+    for (let k = 1; k <= 800; k++) {
+      const x = Math.floor(((k * 0.6180339887) % 1) * w), y = Math.floor(((k * 0.7548776662) % 1) * h), a = (y * w + x) * 4, b = ((y + oy) * W + x + ox) * 4;
+      err += Math.abs(src.data[a] - out.data[b]) + Math.abs(src.data[a + 1] - out.data[b + 1]) + Math.abs(src.data[a + 2] - out.data[b + 2]) + Math.abs(src.data[a + 3] - out.data[b + 3]);
+    }
+    if (err < bestErr) { bestErr = err; best = [ox, oy]; }
+  }
+  return best;
+}
 
-// Applies an effect to the active layer (inside a history step). Returns true when done.
+// Applies an effect to the active layer (one history step, with a progress bar and Cancel for big pictures).
 export async function applyEffect(app, e, params) {
   const t = target(app, e);
   if (!t) { app.status(app.sel ? 'The selection is empty.' : 'There is no layer to work on.'); return false; }
-  if (t.l.locked) { app.lockedNote(); return false; }
+  if (t.l.locked || t.l.lockPixels) { app.lockedNote(); return false; }
   let { l, r } = t;
-  const margin = e.source === 'fx' && app.fxModule?.margin ? Math.ceil(app.fxModule.margin(e.id, params) || 0) : 0;
-  if (margin > 0 && !app.sel) { // layer effects (shadow, glow, stroke) need room around the picture
-    app.beginStep(e.name); app.padLayer(l, margin); r = layerRect(l);
-  } else app.beginStep(e.name);
-  const before = readRegion(l, r), mask = selMask(app, r);
-  const ac = new AbortController(), big = r.w * r.h > 1.5e6;
-  const stop = big ? app.progress('Applying ' + e.name + '…', () => ac.abort()) : null;
+  app.beginStep(e.name);
+  if (l.text || l.shape) app.rasterizeLayer(l);
+  const pad = sides(e.source === 'fx' && app.fxModule?.margin ? app.fxModule.margin(e.id, params) : 0);
+  if (!app.sel && !e.sizeChange && (pad.left || pad.right || pad.top || pad.bottom)) { app.padLayer(l, pad); r = layerRect(l); } // shadows and glows need room
+  const before = readRegion(l, r), mask = e.sizeChange ? null : selMask(app, r);
+  const ac = new AbortController(), slow = r.w * r.h > 1.5e6 || (e.preview === false && r.w * r.h > 4e5);
+  const bar = slow ? app.progress('Applying ' + e.name + '…', () => ac.abort()) : null;
   try {
-    const out = await runEffect(app, e, before, params, { mask, signal: ac.signal, onProgress: v => stop?.set(v) });
-    if (e.sizeChange && (out.width !== r.w || out.height !== r.h)) {
+    const out = await runEffect(app, e, before, params, { mask, signal: ac.signal, onProgress: v => bar?.set(v) });
+    let grown = false;
+    if (out.width !== r.w || out.height !== r.h) { // the effect made the picture bigger: the layer grows, and the canvas with it
+      const [ox, oy] = placeOf(before, out);
       app.history.saveStructure();
-      Object.assign(l, { width: out.width, height: out.height, data: new Uint8ClampedArray(out.data) });
-    } else { app.history.touch(l, r); writeRegion(l, { width: r.w, height: r.h, data: out.data }, r.x, r.y); }
-    app.view.invalidate(l, r);
+      Object.assign(l, { x: r.x - ox, y: r.y - oy, width: out.width, height: out.height, data: new Uint8ClampedArray(out.data) });
+      grown = app.fitCanvasTo(layerRect(l));
+      app.view.invalidateAll();
+    } else {
+      app.history.touch(l, r); writeRegion(l, { width: r.w, height: r.h, data: out.data }, r.x, r.y);
+      app.view.invalidate(l, r);
+    }
     app.endStep();
-    app.lastEffect = { e, params: JSON.parse(JSON.stringify(params)), layer: l, r, before };
+    if (e.sizeChange) app.status(grown ? `The picture is now ${app.doc.width} × ${app.doc.height} pixels. Undo (Ctrl+Z) puts it back.` : `${e.name} is done. Undo (Ctrl+Z) puts it back.`);
+    app.lastEffect = { e, params: JSON.parse(JSON.stringify(params)), layer: l, r: out.width === r.w && out.height === r.h ? r : null, before, data: l.data };
     remember(e.id);
     return true;
   } catch (err) {
-    app.cancelStep();
-    if (err?.name === 'AbortError') { app.status('Stopped.'); return false; }
+    app.cancelStep(); app.view.invalidateAll();
+    if (err?.name === 'AbortError') { app.status('Stopped. The picture was not changed.'); return false; }
     app.fail(err, 'This effect could not be applied to this picture.');
     return false;
-  } finally { stop?.done(); }
+  } finally { bar?.done(); }
 }
 
 // Ctrl+F: the last effect again with the same settings.
@@ -106,56 +161,87 @@ export async function repeatLast(app) {
 }
 // Fade the last effect: mixes it with the picture before it, with an opacity and a blend mode.
 export async function fadeLast(app) {
-  const L = app.lastEffect;
-  if (!L || !app.doc.layers.includes(L.layer) || L.layer.width < L.r.x - L.layer.x + L.r.w) { app.status('Fade works right after an effect.'); return; }
-  const after = readRegion(L.layer, L.r);
+  const L = app.lastEffect, r = L?.r, cut = r && L && intersect(layerRect(L.layer), r);
+  const ok = r && app.doc.layers.includes(L.layer) && L.layer.data === L.data && cut && cut.w === r.w && cut.h === r.h;
+  if (!ok) { app.status(L?.e.sizeChange ? 'Fade does not work after an effect that changes the picture size.' : 'Fade works right after an effect.'); return; }
+  const after = readRegion(L.layer, r);
   let opacity = 100, blend = 'normal';
   const show = () => {
-    const base = { width: L.r.w, height: L.r.h, data: new Uint8ClampedArray(L.before.data) };
+    const base = { width: r.w, height: r.h, data: new Uint8ClampedArray(L.before.data) };
     compositeInto(base, after, blend, opacity / 100);
-    writeRegion(L.layer, base, L.r.x, L.r.y); app.view.invalidate(L.layer, L.r);
+    writeRegion(L.layer, base, r.x, r.y); app.view.invalidate(L.layer, r);
   };
   const sel = h('select', { 'aria-label': 'Blend mode' }, BLENDS.map(([id, name]) => h('option', { value: id, textContent: name })));
   sel.addEventListener('change', () => { blend = sel.value; show(); });
   const body = h('div', {}, paramControls(app, [{ key: 'o', label: 'Opacity', type: 'int', min: 0, max: 100, step: 1, default: 100, unit: '%' }], { o: 100 }, v => { opacity = v.o; show(); }), h('label', { class: 'pt-field' }, h('span', { class: 'pt-label', textContent: 'Blend mode' }), sel));
-  app.beginStep('Fade ' + L.e.name); app.history.touch(L.layer, L.r);
-  const r = await openDialog(app, 'Fade ' + L.e.name, { body }).result;
-  if (r === 'ok') { show(); app.endStep(); } else { writeRegion(L.layer, after, L.r.x, L.r.y); app.view.invalidate(L.layer, L.r); app.cancelStep(); }
+  app.beginStep('Fade ' + L.e.name); app.history.touch(L.layer, r);
+  const res = await openDialog(app, 'Fade ' + L.e.name, { body }).result;
+  if (res === 'ok') { show(); app.endStep(); app.lastEffect = null; } else { writeRegion(L.layer, after, r.x, r.y); app.view.invalidate(L.layer, r); app.cancelStep(); }
 }
 
 /* ---------- live preview on the picture ---------- */
-class Preview {
+// Runs on a copy about the size of the view. A run that takes longer than about a quarter of a second switches the
+// effect to "Preview now" for the rest of the dialog; runs never overlap (the newest settings wait for the running one).
+const warm = new Set();
+export const SLOW_MS = 250;
+export class Preview {
   constructor(app, e) {
     this.app = app; this.e = e; this.t = target(app, e); this.seq = 0; this.canvas = document.createElement('canvas');
+    this.manual = false; this.running = false; this.pending = null; this.times = [];
     if (!this.t) return;
-    const { l, r } = this.t, v = app.view;
-    // big regions: the preview covers what is on screen (at full detail), or a smaller copy when zoomed far out
-    let pr = r;
-    if (r.w * r.h > 2e6) {
-      const vis = intersect(r, { x: Math.floor(-v.px / v.zoom), y: Math.floor(-v.py / v.zoom), w: Math.ceil(v.W / v.zoom) + 1, h: Math.ceil(v.H / v.zoom) + 1 });
-      pr = vis && vis.w * vis.h <= 2e6 ? vis : r;
-    }
-    this.pr = pr; this.k = pr.w * pr.h > 2e6 ? Math.sqrt(2e6 / (pr.w * pr.h)) : 1;
-    this.src = readRegion(l, pr);
-    if (this.k < 1) this.src = shrink(this.src, this.k);
-    this.mask = selMask(app, pr); if (this.mask && this.k < 1) this.mask = shrinkMask(this.mask, pr.w, pr.h, this.src.width, this.src.height);
-    this.fn = ctx => { if (!this.ready) return; ctx.clearRect(this.pr.x, this.pr.y, this.pr.w, this.pr.h); ctx.imageSmoothingEnabled = true; ctx.drawImage(this.canvas, this.pr.x, this.pr.y, this.pr.w, this.pr.h); };
-    const list = v.extras.get(l) || []; list.push(this.fn); v.extras.set(l, list);
+    this.fn = ctx => { if (!this.ready || !this.pr) return; ctx.clearRect(this.pr.x, this.pr.y, this.pr.w, this.pr.h); ctx.imageSmoothingEnabled = true; ctx.drawImage(this.canvas, this.pr.x, this.pr.y, this.pr.w, this.pr.h); };
+    const v = app.view, list = v.extras.get(this.t.l) || []; list.push(this.fn); v.extras.set(this.t.l, list);
   }
-  async update(params) {
-    if (!this.t) return;
-    const n = ++this.seq;
-    this.ac?.abort(); this.ac = new AbortController();
+  // the copy the preview works on: the whole region when it is small enough, else the part on screen, else a smaller copy
+  source() {
+    const { l, r } = this.t, v = this.app.view, key = [v.zoom, Math.round(v.px), Math.round(v.py), v.W, v.H].join();
+    if (this.src && this.key === key) return;
+    this.key = key;
+    const cap = Math.max(0.8e6, Math.min(2.5e6, v.W * v.H * Math.min(2, v.dpr) ** 2));
+    let pr = r, k = 1;
+    if (r.w * r.h > cap) {
+      const pad = 48, vis = isLocal(this.e) ? intersect(r, { x: Math.floor(-v.px / v.zoom) - pad, y: Math.floor(-v.py / v.zoom) - pad, w: Math.ceil(v.W / v.zoom) + 2 * pad, h: Math.ceil(v.H / v.zoom) + 2 * pad }) : null;
+      if (vis) pr = vis;
+      if (pr.w * pr.h > cap) k = Math.sqrt(cap / (pr.w * pr.h));
+    }
+    this.pr = pr; this.k = k;
+    this.src = readRegion(l, pr);
+    if (k < 1) this.src = shrink(this.src, k);
+    this.mask = selMask(this.app, pr); if (this.mask && k < 1) this.mask = shrinkMask(this.mask, pr.w, pr.h, this.src.width, this.src.height);
+  }
+  async update(params, force = false) {
+    if (!this.t || this.stopped) return;
+    if (this.manual && !force) return;
+    if (this.running) { this.pending = { params: JSON.parse(JSON.stringify(params)), force: force || !!this.pending?.force }; return; }
+    this.running = true;
+    const n = ++this.seq, ac = this.ac = new AbortController(), t0 = performance.now(), limit = warm.has(this.e.id) ? SLOW_MS : 1500; // the first run also loads the effect's code
+    const timer = force ? 0 : setTimeout(() => { if (this.running && n === this.seq) this.goManual(); }, limit);
+    this.onBusy?.(true);
     try {
-      const out = await runEffect(this.app, this.e, this.src, params, { mask: this.mask, signal: this.ac.signal });
-      if (n !== this.seq) return;
-      if (this.e.sizeChange && (out.width !== this.src.width || out.height !== this.src.height)) { this.ready = false; this.app.view.invalidate(); return; }
+      this.source();
+      const out = await runEffect(this.app, this.e, this.src, scaleParams(this.e, params, this.k), { mask: this.mask, signal: ac.signal });
+      warm.add(this.e.id);
+      const dt = performance.now() - t0; this.times.push(Math.round(dt));
+      if (n !== this.seq || this.stopped) return;
       this.canvas.width = out.width; this.canvas.height = out.height;
       this.canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(out.data), out.width, out.height), 0, 0);
       this.ready = true; this.app.view.invalidate();
-    } catch (err) { if (err?.name !== 'AbortError' && n === this.seq) this.app.status(err?.friendly || err?.message === STILL_ADDING ? err.message : 'The preview could not be made for these settings.'); }
+      if (this.manual && dt <= SLOW_MS) { this.manual = false; this.onMode?.(false); } // quick after all: live again
+    } catch (err) {
+      if (err?.name !== 'AbortError' && n === this.seq && !this.stopped) this.app.status(err?.friendly || err?.message === STILL_ADDING ? err.message : 'The preview could not be made for these settings.');
+    } finally {
+      clearTimeout(timer); this.running = false; this.onBusy?.(false);
+      const q = this.pending; this.pending = null;
+      if (q && !this.stopped) this.update(q.params, q.force);
+    }
   }
-  stop() { this.seq++; this.ac?.abort(); if (!this.t) return; const v = this.app.view, list = (v.extras.get(this.t.l) || []).filter(f => f !== this.fn); if (list.length) v.extras.set(this.t.l, list); else v.extras.delete(this.t.l); v.invalidate(); }
+  goManual() {
+    if (this.manual) return;
+    this.manual = true; this.onMode?.(true);
+    if (this.pending && !this.pending.force) { this.pending = null; this.ac?.abort(); } // settings changed meanwhile: that run is out of date
+  }
+  hide() { this.ready = false; this.app.view.invalidate(); }
+  stop() { this.stopped = true; this.seq++; this.ac?.abort(); if (!this.t) return; const v = this.app.view, list = (v.extras.get(this.t.l) || []).filter(f => f !== this.fn); if (list.length) v.extras.set(this.t.l, list); else v.extras.delete(this.t.l); v.invalidate(); }
 }
 function shrink(img, k) {
   const w = Math.max(1, Math.round(img.width * k)), hh = Math.max(1, Math.round(img.height * k));
@@ -165,106 +251,114 @@ function shrink(img, k) {
 }
 function shrinkMask(m, W, H, w, hh) { const out = new Uint8Array(w * hh); for (let j = 0; j < hh; j++) for (let i = 0; i < w; i++) out[j * w + i] = m[Math.min(H - 1, Math.floor(j * H / hh)) * W + Math.min(W - 1, Math.floor(i * W / w))]; return out; }
 
+// The preview row under an effect's settings: "Preview on the picture", "Preview now", and the hint when it is slow.
+function previewRow(app, pv, getParams) {
+  const live = h('input', { type: 'checkbox', checked: true });
+  const now = h('button', { type: 'button', class: 'pt-mini pt-previewnow', textContent: 'Preview now' });
+  const busy = h('span', { class: 'pt-busy', textContent: 'Making the preview…', hidden: true });
+  const hint = h('p', { class: 'pt-hint pt-slowhint', textContent: 'This effect takes a moment, so the preview runs when you press "Preview now".', hidden: true });
+  now.addEventListener('click', () => { live.checked = true; pv.update(getParams(), true); });
+  live.addEventListener('change', () => { if (live.checked) pv.update(getParams(), true); else pv.hide(); });
+  pv.onMode = manual => { hint.hidden = !manual; now.classList.toggle('pt-primary', manual); };
+  pv.onBusy = b => { busy.hidden = !b; };
+  const row = h('div', { class: 'pt-previewbox' }, h('div', { class: 'pt-previewrow' }, h('label', { class: 'pt-check' }, live, h('span', { textContent: 'Preview on the picture' })), now, busy), hint);
+  row.live = live;
+  return row;
+}
+const sizeNote = (app, e) => e.sizeChange ? h('p', { class: 'pt-hint', textContent: app.sel ? 'This effect makes the picture bigger, so it works on the whole layer, not only the selection.' : 'This effect makes the picture bigger; the canvas grows to fit it.' }) : null;
+
 /* ---------- one effect with its settings (menus open this) ---------- */
 export async function effectDialog(app, e, initial) {
   if (!app.layer) { app.status('There is no layer to work on.'); return; }
   const params = { ...defaults(e), ...(initial || {}) };
-  if (!e.params?.length) { await applyEffect(app, e, params); return; }
-  const pv = new Preview(app, e), live = h('input', { type: 'checkbox', checked: e.preview !== false });
-  let timer = 0;
-  const refresh = () => { clearTimeout(timer); if (live.checked) timer = setTimeout(() => pv.update(params), 60); };
+  if (!e.params?.length && !e.sizeChange) { await applyEffect(app, e, params); return; }
+  const pv = new Preview(app, e);
+  const refresh = () => { if (row.live.checked) pv.update(params); };
   const pickPoint = cb => app.pickPointOnce(p => { const l = app.layer; cb({ x: Math.min(1, Math.max(0, (p.x - l.x) / l.width)), y: Math.min(1, Math.max(0, (p.y - l.y) / l.height)) }); });
-  const controls = paramControls(app, e.params, params, refresh, { pickPoint });
-  const previewBtn = h('button', { type: 'button', class: 'pt-mini', textContent: 'Preview now' });
-  previewBtn.addEventListener('click', () => pv.update(params));
-  live.addEventListener('change', () => { if (live.checked) pv.update(params); else { pv.ready = false; app.view.invalidate(); } });
-  const body = h('div', {}, controls, h('div', { class: 'pt-previewrow' }, h('label', { class: 'pt-check' }, live, h('span', { textContent: 'Preview on the picture' })), previewBtn),
-    app.sel ? h('p', { class: 'pt-hint', textContent: 'Only the selected part changes.' }) : null,
-    e.preview === false ? h('p', { class: 'pt-hint', textContent: 'This effect takes a moment, so the preview runs when you press "Preview now".' }) : null);
-  if (live.checked) pv.update(params);
-  const d = openDialog(app, e.name, { body, buttons: [['Reset', 'reset'], ['OK', 'ok', { primary: true }], ['Cancel', 'cancel']], onButton: v => { if (v === 'reset') { Object.assign(params, defaults(e)); const fresh = paramControls(app, e.params, params, refresh, { pickPoint }); controls.replaceWith(fresh); refresh(); return false; } } });
+  let controls = e.params?.length ? paramControls(app, e.params, params, refresh, { pickPoint }) : h('p', { class: 'pt-hint', textContent: 'This effect has no settings.' });
+  const row = previewRow(app, pv, () => params);
+  const body = h('div', { class: 'pt-effect' }, controls, row, app.sel && !e.sizeChange ? h('p', { class: 'pt-hint', textContent: 'Only the selected part changes.' }) : null, sizeNote(app, e));
+  pv.update(params);
+  const d = openDialog(app, e.name, { body, cls: 'pt-effect-dlg', buttons: [['Reset', 'reset'], ['OK', 'ok', { primary: true }], ['Cancel', 'cancel']], onButton: v => { if (v === 'reset') { Object.assign(params, defaults(e)); const fresh = paramControls(app, e.params || [], params, refresh, { pickPoint }); controls.replaceWith(fresh); controls = fresh; pv.update(params, true); return false; } } });
+  app.effectDialogOpen = { e, pv, params, dialog: d.dlg };
   const r = await d.result;
+  app.effectDialogOpen = null;
   pv.stop();
   if (r === 'ok') await applyEffect(app, e, params);
 }
 
-/* ---------- the effects gallery ---------- */
+/* ---------- the effects gallery: groups, search, thumbnails, settings, live preview ---------- */
 export async function gallery(app, startGroup) {
   if (!app.layer) { app.status('There is no layer to work on.'); return; }
   const list = await effectList(app);
   if (!list.length) { app.status(STILL_ADDING); return; }
   const groups = groupsOf(list), feats = featured(list);
-  let cur = feats[0] || list[0], params = defaults(cur), pv = null, timer = 0, group = startGroup || (feats.length ? 'Popular' : groups[0]);
-  const search = h('input', { type: 'search', placeholder: 'Search effects', class: 'pt-search', 'aria-label': 'Search effects' });
-  const side = h('div', { class: 'pt-gal-groups', role: 'list' }), grid = h('div', { class: 'pt-gal-grid' }), right = h('div', { class: 'pt-gal-params' });
-  const title = h('div', { class: 'pt-gal-title' });
-  const live = h('input', { type: 'checkbox', checked: true });
-  const thumbSrc = makeThumbSource(app);
-  const thumbs = new Map();
-  const groupBtn = (name, label = name) => { const b = h('button', { type: 'button', class: 'pt-gal-group' + (name === group ? ' on' : ''), textContent: label, role: 'listitem' }); b.addEventListener('click', () => { group = name; search.value = ''; fill(); }); return b; };
-  const fillGroups = () => { side.replaceChildren(...(feats.length ? [groupBtn('Popular', '★ Popular')] : []), ...(recent().length ? [groupBtn('Recent', 'Recent')] : []), ...groups.map(g => groupBtn(g))); };
+  let group = startGroup && (groups.includes(startGroup) || startGroup === 'Recent') ? startGroup : (feats.length ? 'Popular' : groups[0]);
+  let cur = (group === 'Popular' ? feats[0] : list.find(e => e.group === group)) || list[0], params = defaults(cur), pv = null;
+  const search = h('input', { type: 'search', placeholder: 'Search ' + list.length + ' effects', class: 'pt-search', 'aria-label': 'Search effects' });
+  const side = h('div', { class: 'pt-gal-groups', role: 'tablist', 'aria-label': 'Effect groups' }), grid = h('div', { class: 'pt-gal-grid', role: 'listbox', 'aria-label': 'Effects' }), right = h('div', { class: 'pt-gal-params' });
+  const thumbSrc = makeThumbSource(app), thumbs = new Map();
+  const groupBtn = (name, label = name) => { const b = h('button', { type: 'button', role: 'tab', class: 'pt-gal-group' + (name === group && !search.value ? ' on' : ''), 'aria-selected': String(name === group), textContent: label, dataset: { group: name } }); b.addEventListener('click', () => { group = name; search.value = ''; fill(); }); return b; };
+  const fillGroups = () => side.replaceChildren(...(feats.length ? [groupBtn('Popular', '★ Popular')] : []), ...(recent().length ? [groupBtn('Recent', 'Recent')] : []), ...groups.map(g => groupBtn(g, g + ' ' + list.filter(e => e.group === g).length)));
   const shown = () => {
     const q = search.value.trim().toLowerCase();
-    if (q) return list.filter(e => e.name.toLowerCase().includes(q) || e.group.toLowerCase().includes(q));
+    if (q) { const words = q.split(/\s+/); return list.filter(e => words.every(w => (e.name + ' ' + e.group).toLowerCase().includes(w))); }
     if (group === 'Popular') return feats;
     if (group === 'Recent') return recent().map(id => list.find(e => e.id === id)).filter(Boolean);
     const g = list.filter(e => e.group === group);
     if (group === 'Sharpen') g.sort((a, b) => (/blurry/i.test(b.name) ? 1 : 0) - (/blurry/i.test(a.name) ? 1 : 0)); // "Fix blurry photo" first
     return g;
   };
-  const queue = [];
-  let running = false;
-  const pump = async () => {
-    if (running) return; running = true;
-    while (queue.length) {
+  let queue = [], pumping = false, closed = false;
+  const pump = async () => { // thumbnails, one per frame
+    if (pumping) return; pumping = true;
+    while (queue.length && !closed) {
       const [e, cv] = queue.shift();
-      if (!cv.isConnected || thumbs.get(e.id)) continue;
-      try {
-        const out = await runEffect(app, e, thumbSrc, defaults(e), {});
-        thumbs.set(e.id, out);
-        drawThumb(cv, out);
-      } catch { const g = cv.getContext('2d'); g.fillStyle = '#eee'; g.fillRect(0, 0, cv.width, cv.height); }
+      if (!cv.isConnected || thumbs.has(e.id)) { if (thumbs.has(e.id) && cv.isConnected) drawThumb(cv, thumbs.get(e.id)); continue; }
+      try { const out = await runThumb(app, e, thumbSrc); thumbs.set(e.id, out); drawThumb(cv, out); }
+      catch { thumbs.set(e.id, null); const g = cv.getContext('2d'); g.fillStyle = '#eee'; g.fillRect(0, 0, cv.width, cv.height); }
       await new Promise(r => setTimeout(r, 0));
     }
-    running = false;
+    pumping = false;
   };
   const fill = () => {
     fillGroups();
     const items = shown();
+    queue = [];
     grid.replaceChildren(...items.map(e => {
       const cv = h('canvas', { width: 88, height: 66, class: 'pt-thumb' });
-      const b = h('button', { type: 'button', class: 'pt-gal-item' + (e === cur ? ' on' : ''), title: e.name }, cv, h('span', { textContent: e.name }));
+      const b = h('button', { type: 'button', role: 'option', class: 'pt-gal-item' + (e === cur ? ' on' : ''), title: e.name + (e.group ? ' (' + e.group + ')' : ''), dataset: { id: e.id } }, cv, h('span', { textContent: e.name }));
       b.addEventListener('click', () => choose(e));
       b.addEventListener('dblclick', () => choose(e, true));
       const done = thumbs.get(e.id);
       if (done) drawThumb(cv, done); else { drawThumb(cv, thumbSrc, true); queue.push([e, cv]); }
       return b;
     }));
-    if (!items.length) grid.append(h('p', { class: 'pt-hint', textContent: 'No effect has that name.' }));
+    if (!items.length) grid.append(h('p', { class: 'pt-hint', textContent: 'No effect has that name. Try another word.' }));
     pump();
   };
-  const refresh = () => { clearTimeout(timer); if (live.checked && cur.preview !== false) timer = setTimeout(() => pv?.update(params), 80); };
   const pickPoint = cb => app.pickPointOnce(p => { const l = app.layer; cb({ x: Math.min(1, Math.max(0, (p.x - l.x) / l.width)), y: Math.min(1, Math.max(0, (p.y - l.y) / l.height)) }); });
+  let row = null;
   const choose = (e, applyNow) => {
     cur = e; params = defaults(e);
     pv?.stop(); pv = new Preview(app, e);
-    title.textContent = e.name;
-    const previewBtn = h('button', { type: 'button', class: 'pt-mini', textContent: 'Preview now' });
-    previewBtn.addEventListener('click', () => pv.update(params));
-    right.replaceChildren(title, e.params?.length ? paramControls(app, e.params, params, refresh, { pickPoint }) : h('p', { class: 'pt-hint', textContent: 'This effect has no settings.' }),
-      h('div', { class: 'pt-previewrow' }, h('label', { class: 'pt-check' }, live, h('span', { textContent: 'Preview on the picture' })), previewBtn),
-      e.preview === false ? h('p', { class: 'pt-hint', textContent: 'This effect takes a moment: press "Preview now" to see it.' }) : null);
-    for (const b of grid.querySelectorAll('.pt-gal-item')) b.classList.toggle('on', b.title === e.name);
-    if (live.checked && e.preview !== false) pv.update(params);
+    const wasLive = row ? row.live.checked : true;
+    row = previewRow(app, pv, () => params); row.live.checked = wasLive;
+    const refresh = () => { if (row.live.checked) pv.update(params); };
+    right.replaceChildren(h('div', { class: 'pt-gal-title', textContent: e.name }), e.params?.length ? paramControls(app, e.params, params, refresh, { pickPoint }) : h('p', { class: 'pt-hint', textContent: 'This effect has no settings.' }), row, sizeNote(app, e));
+    for (const b of grid.querySelectorAll('.pt-gal-item')) { const on = b.dataset.id === e.id; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); }
+    if (row.live.checked) pv.update(params);
+    app.effectDialogOpen = { e, pv, params, dialog: d.dlg };
     if (applyNow) d.close('ok');
   };
-  live.addEventListener('change', () => { if (live.checked) pv?.update(params); else if (pv) { pv.ready = false; app.view.invalidate(); } });
   search.addEventListener('input', fill);
+  search.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); ev.stopPropagation(); const first = shown()[0]; if (first) choose(first); } });
   const body = h('div', { class: 'pt-gallery' }, h('div', { class: 'pt-gal-left' }, search, side), grid, right);
   const d = openDialog(app, 'Effects', { body, wide: true, cls: 'pt-gallery-dlg', buttons: [['Apply', 'ok', { primary: true }], ['Cancel', 'cancel']] });
   fill(); choose(cur);
   const r = await d.result;
-  pv?.stop(); queue.length = 0;
+  closed = true; app.effectDialogOpen = null;
+  pv?.stop(); queue = [];
   if (r === 'ok') await applyEffect(app, cur, params);
 }
 // A small copy of the active layer (or the selected part) for the thumbnails.
@@ -276,6 +370,7 @@ function makeThumbSource(app) {
 function drawThumb(cv, img, dim) {
   const g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height);
   g.fillStyle = '#fff'; g.fillRect(0, 0, cv.width, cv.height);
+  if (!img) return;
   const t = document.createElement('canvas'); t.width = img.width; t.height = img.height;
   t.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(img.data), img.width, img.height), 0, 0);
   const k = Math.min(cv.width / img.width, cv.height / img.height), w = img.width * k, hh = img.height * k;

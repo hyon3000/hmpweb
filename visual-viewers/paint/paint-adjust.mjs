@@ -47,7 +47,7 @@ export function hmpList() {
     { id: 'hmp:look', name: 'Looks (vintage, warm, cool...)', menu: 'adjust', kind: 'look', params: [{ key: 'preset', label: 'Look', type: 'choice', choices: presetChoices, default: presetChoices[0]?.[0] || 'grayscale' }] },
     { id: 'hmp:blur', name: 'Blur', menu: 'filter', group: 'Blur', kind: 'look', params: lookParams(['blur']).map(p => ({ ...p, default: 6 })) },
     { id: 'hmp:sharpen', name: 'Sharpen', menu: 'filter', group: 'Sharpen', kind: 'look', params: lookParams(['sharpen']).map(p => ({ ...p, default: 50 })) },
-    { id: 'hmp:pixelate', name: 'Pixelate', menu: 'filter', group: 'Stylize', kind: 'look', params: lookParams(['pixelate']).map(p => ({ ...p, default: 8 })) },
+    { id: 'hmp:pixelate', name: 'Pixelate', menu: 'filter', group: 'Pixelate', kind: 'look', params: lookParams(['pixelate']).map(p => ({ ...p, default: 8 })) },
     { id: 'hmp:vignette', name: 'Vignette', menu: 'filter', group: 'Light', kind: 'look', params: lookParams(['vignette']).map(p => ({ ...p, default: 50 })) },
   ];
   return list.map(a => ({ ...a, source: 'hmp', preview: true, available: a.kind === 'color' ? !!still() : !!L }));

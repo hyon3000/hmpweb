@@ -68,9 +68,15 @@ export function paramControls(app, params, values, onChange, extra = {}) {
   const fire = () => onChange?.(values);
   for (const p of params) {
     const v = values[p.key] ?? p.default;
-    if (p.type === 'number' || p.type === 'int' || p.type === 'angle') {
-      const min = p.type === 'angle' ? (p.min ?? -360) : p.min, max = p.type === 'angle' ? (p.max ?? 360) : p.max;
-      box.append(numberField({ label: p.label, min, max, step: p.step ?? (p.type === 'int' ? 1 : (max - min) / 200), value: v, unit: p.unit || (p.type === 'angle' ? '°' : ''), onInput: x => { values[p.key] = p.type === 'int' ? Math.round(x) : x; fire(); } }));
+    if (p.type === 'number' || p.type === 'int' || p.type === 'angle' || p.type === 'seed') {
+      const min = p.type === 'angle' ? (p.min ?? -360) : p.min ?? 0, max = p.type === 'angle' ? (p.max ?? 360) : p.max ?? 99999, whole = p.type === 'int' || p.type === 'seed';
+      const f = numberField({ label: p.label, min, max, step: p.step ?? (whole ? 1 : (max - min) / 200), value: v, unit: p.unit || (p.type === 'angle' ? '°' : ''), onInput: x => { values[p.key] = whole ? Math.round(x) : x; fire(); } });
+      box.append(f);
+      if (p.type === 'seed' || p.key === 'seed') { // a new random pattern
+        const dice = h('button', { type: 'button', class: 'pt-mini', textContent: 'New pattern', title: 'Try another random pattern' });
+        dice.addEventListener('click', () => { const x = Math.floor(Math.random() * (max - min + 1)) + min; f.set(x); values[p.key] = x; fire(); });
+        f.append(dice);
+      }
     } else if (p.type === 'bool') {
       const c = h('input', { type: 'checkbox', checked: !!v });
       c.addEventListener('change', () => { values[p.key] = c.checked; fire(); });
