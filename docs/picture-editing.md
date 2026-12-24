@@ -68,12 +68,12 @@ The registry is `visual-viewers/pic-scan/index.mjs` (core). It maps the file ext
 | family | types |
 |---|---|
 | `docx` | docx dotx docm dotm (core) |
-| `pdf` | pdf |
+| `pdf` | pdf, dvi (DVI is saved as a PDF by `saveDviAsPdf`; its own pictures are not visible, so only new-picture crop applies) |
 | `hwp` | hwp hwpx |
 | `slides` | ppt pptx pptm pps ppsx pot potx potm |
 | `sheet` | all sheet types (may live in sheet-picture-edit.mjs instead) |
 | `odf` | odt ott fodt odp otp fodp odg otg fodg |
-| `flow` | doc dot rtf html htm xhtml md txt tex ltx latex dvi |
+| `flow` | doc dot rtf html htm xhtml md txt tex ltx latex |
 
 A family module exports:
 
@@ -145,7 +145,7 @@ Every writer entry point gets one more option, `edits = { pictures: ExistingEdit
 | writer | entry point | family |
 |---|---|---|
 | zip packages | doc-picture.mjs `zipAddPictures(kind, rep, readOriginal, pictures, { parts, names, edits })` → doc-picture-xml.mjs `addPictures(kind, getPart, pictures, { …, edits })` → `visual-viewers/pic-edit/<kind>.mjs` `applyEdits(ctx)` | docx: core · pptx: slides · odf/odg: odf · hwpx: hwp |
-| flat ODF | `addPicturesFlatOdf(xml, pictures, { edits })` | odf |
+| flat ODF | `addPicturesFlatOdf(xml, pictures, { edits })` (doc-picture-xml.mjs, core) → `pic-edit/odf.mjs` `applyEditsFlat({ xml, edits, added }) -> xml` | odf |
 | PDF | `savePdfWithPictures(file, pictures, { …, edits })` (also `saveDviAsPdf` for new-picture crop) | pdf |
 | text | `saveTextWithPictures(kind, text, pictures, { …, edits })` | flow |
 | rebuild (doc, ppt, hwp, rtf) | `save(model, { pictures, edits })` / `saveChunks(model, { …, pictures, edits })` | flow: doc, rtf · slides: ppt · hwp: hwp |
@@ -194,12 +194,12 @@ export async function applyEdits({ kind, getPart, setPart, names, parts, edits, 
   - pic-scan/index.mjs, pic-scan/docx.mjs, pic-edit/docx.mjs, the new clipboard module;
   - the page wiring;
   - office-region/docx-html.mjs and mount-docx-html.mjs (only what the Word-view scanner needs).
-- **pdf**: pic-scan/pdf.mjs, rebuild/pdf/pdf-pictures.mjs and the PDF helpers it needs, the PDF viewer files when needed.
+- **pdf**: pic-scan/pdf.mjs, rebuild/pdf/pdf-pictures.mjs (also `saveDviAsPdf`) and the PDF helpers it needs, the PDF viewer files when needed.
 - **hwp**: pic-scan/hwp.mjs, pic-edit/hwpx.mjs, rebuild/hwp/*, the office-region hwp* / hwpx* renderers.
 - **slides**: pic-scan/slides.mjs, pic-edit/pptx.mjs, rebuild/ppt/*, office-region mount-pptx-pages-dev2.mjs, pptx-page-renderer.mjs, slide-objects.mjs.
 - **sheet**: the picture parts of sheet-picture-edit.mjs, sheet-pictures.mjs, sheet-save-xlsx.mjs, sheet-save-ods.mjs and sheet-view.mjs.
 - **odf**: pic-scan/odf.mjs, pic-edit/odf.mjs, the flat-ODF edits, the ODF views (odf-region.mjs and friends).
-- **flow**: pic-scan/flow.mjs, rebuild/doc/*, rebuild/rtf/*, rebuild/text/text-pictures.mjs, the legacy DOC, RTF, HTML, Markdown and TeX/DVI views.
+- **flow**: pic-scan/flow.mjs, rebuild/doc/*, rebuild/rtf/*, rebuild/text/text-pictures.mjs, the legacy DOC, RTF, HTML, Markdown and TeX views.
 
 Tests:
 - Each family uses its own files: node tests, plus `test-pic-edit-<family>.py` for the browser.
