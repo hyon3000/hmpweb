@@ -68,7 +68,7 @@ export async function toGrayscale(paint) {
 }
 
 /* ---------- indexed colour ---------- */
-export const PALETTES = [['from picture', 'Optimum palette (from the picture)'], ['web-safe', 'Web-safe (216 colours)'], ['16 colours', '16 colours (classic)'], ['8 colours', '8 colours'], ['4 greys', '4 grays'], ['black and white', 'Black and white (1 bit)']];
+export const PALETTES = [['from picture', 'Optimum palette'], ['web-safe', 'Web-safe (216)'], ['16 colours', '16 colours'], ['8 colours', '8 colours'], ['4 greys', '4 grays'], ['black and white', 'Black and white']];
 export const DITHERS = [['none', 'None'], ['floyd-steinberg', 'Floyd–Steinberg (normal)'], ['atkinson', 'Atkinson (less colour bleeding)'], ['bayer 8x8', 'Positioned (ordered)'], ['blue noise', 'Blue noise']];
 // The palette for the picture and the conversion of RGBA data to it (the shared quantiser and dithering engine of the
 // effects library: fx/pack-geometry-quantize.mjs)
@@ -88,7 +88,7 @@ async function toIndexed(paint) {
   ];
   const ui = paint.ui, box = ui.paramControls(params, values, () => { count.style.display = values.palette === 'from picture' ? '' : 'none'; });
   const count = box.children[1]; count.style.display = values.palette === 'from picture' ? '' : 'none';
-  const body = ui.h('div', {}, box, ui.hint('Every layer gets the same palette. Saving as PNG or GIF then writes a palette picture.'));
+  const body = ui.h('div', {}, box, ui.hint('The optimum palette is made from the colours of the picture. Every layer gets the same palette; saving as PNG or GIF then writes a palette picture.'));
   const r = await paint.dialog('Indexed colour', { body, buttons: [['Convert', 'ok', { primary: true }], ['Cancel', 'cancel']] }).result;
   if (r !== 'ok') return;
   st.set('palette', values.palette); st.set('colours', values.colours); st.set('dither', values.dither);

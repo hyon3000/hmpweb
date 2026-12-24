@@ -198,6 +198,114 @@ def part(name, width=1280):
 def _():
     check('test hooks ready', True)
 
+def picture(w, h, fn, name='test.png'):
+    """A new document from fn(x, y) -> [r, g, b, a]."""
+    data = []
+    for y in range(h):
+        for x in range(w): data += fn(x, y)
+    return js('return __T.setPicture(arguments[0], arguments[1], arguments[2], arguments[3])', w, h, data, name)
+def visible_rows():
+    """Labels of the setting rows that show in the top dialog."""
+    return js("""const d = __T.topDlg(); if (!d) return null; const b = d.querySelector('.pt-params'); if (!b) return null;
+      return [...b.children].filter(r => getComputedStyle(r).display !== 'none').map(r => (r.querySelector('.pt-label')?.textContent || r.textContent || '').trim())""")
+def overlay_px(x, y):
+    """The overlay canvas pixel over picture point x, y (the proof is drawn there)."""
+    return js("const v = __T.app.view, o = v.ov.getContext('2d').getImageData(Math.round(v.sx(arguments[0])), Math.round(v.sy(arguments[1])), 1, 1).data; return Array.from(o)", x, y)
+
+@part('colour to alpha')
+def _():
+    picture(40, 30, lambda x, y: [255, 255, 255, 255] if x < 20 else [40, 120, 200, 255])
+    menu('Adjustments', 'Colour to alpha…')
+    check('Colour to alpha window opens', dlg_wait('Colour to alpha'))
+    check('Colour to alpha has GIMP\'s settings', visible_rows() == ['Colour', 'Transparency threshold', 'Opacity threshold'], str(visible_rows()))
+    shot('e-colour-to-alpha-1280', 'Adjustments > Colour to alpha: colour, transparency and opacity thresholds, live preview')
+    dlg_btn('OK'); no_dlg(); idle()
+    check('white became transparent', js('return __T.lp(5, 5)') == [255, 255, 255, 0], str(js('return __T.lp(5, 5)')))
+    check('blue stays (partly) as it looks on white', js('return __T.lp(30, 5)') == [0, 95, 190, 215], str(js('return __T.lp(30, 5)')))
+
+@part('colour to alpha', 390)
+def _():
+    picture(40, 30, lambda x, y: [255, 255, 255, 255] if x < 20 else [40, 120, 200, 255])
+    menu('Adjustments', 'Colour to alpha…')
+    check('phone: Colour to alpha opens', dlg_wait('Colour to alpha'))
+    phone_fit('Colour to alpha'); shot('e-colour-to-alpha-390', 'Colour to alpha at phone width')
+
+@part('selective colour')
+def _():
+    picture(30, 20, lambda x, y: [180, 100, 50, 255])
+    menu('Adjustments', 'Selective colour…')
+    check('Selective colour window opens', dlg_wait('Selective colour'))
+    rows = visible_rows()
+    check('only the four sliders of the chosen colour show', rows == ['Colours', 'Reds: Cyan', 'Reds: Magenta', 'Reds: Yellow', 'Reds: Black', 'Method'], str(rows))
+    dlg_field('Colours', 'neutrals'); time.sleep(.3)
+    rows = visible_rows()
+    check('another colour shows its own sliders', rows[1:5] == ['Neutrals: Cyan', 'Neutrals: Magenta', 'Neutrals: Yellow', 'Neutrals: Black'], str(rows))
+    dlg_field('Colours', 'reds'); dlg_field('Reds: Cyan', 60); dlg_field('Method', 'absolute'); time.sleep(.5)
+    shot('e-selective-colour-1280', 'Adjustments > Selective colour: Colours, four sliders, Method (Reds, cyan +60%, absolute)')
+    dlg_btn('OK'); no_dlg(); idle()
+    check('cyan +60% in the reds takes 48 from red (Photoshop)', js('return __T.lp(3, 3)') == [132, 100, 50, 255], str(js('return __T.lp(3, 3)')))
+
+@part('selective colour', 390)
+def _():
+    picture(30, 20, lambda x, y: [180, 100, 50, 255])
+    menu('Adjustments', 'Selective colour…')
+    check('phone: Selective colour opens', dlg_wait('Selective colour'))
+    phone_fit('Selective colour'); shot('e-selective-colour-390', 'Selective colour at phone width')
+
+@part('colour modes')
+def _():
+    picture(48, 32, lambda x, y: [255, 0, 0, 255] if x < 16 else [0, 0, 255, 255] if x < 32 else [10, 200, 30, 255])
+    js("__T.app.shell.closeMenus()")
+    d.find_element(By.CSS_SELECTOR, '#dlg-paint .pt-menubtn[data-menu="Image"]').click(); time.sleep(.3)
+    js("""const ms = [...document.querySelectorAll('#dlg-paint .pt-menu')], m = ms[ms.length - 1]; [...m.querySelectorAll(':scope > .pt-mi')].find(b => (b.querySelector('.pt-mlabel')?.textContent || '').trim() === 'Mode')?.click()""")
+    time.sleep(.4); shot('e-mode-menu-1280', 'Image > Mode: RGB colour (ticked), Grayscale, Indexed colour, Lab colour, CMYK colour')
+    js("__T.app.shell.closeMenus()")
+    menu('Image', 'Mode', 'Grayscale'); idle()
+    check('Grayscale: GIMP 2.10 grays (red 130, blue 70, green 173)', [js('return __T.lp(2, 2)'), js('return __T.lp(20, 2)'), js('return __T.lp(40, 2)')] == [[130, 130, 130, 255], [70, 70, 70, 255], [173, 173, 173, 255]], str([js('return __T.lp(2, 2)'), js('return __T.lp(20, 2)'), js('return __T.lp(40, 2)')]))
+    check('the mode is kept with the picture', js("return __T.app.doc.ext?.['colour.mode']?.mode") == 'gray')
+    js('__T.app.undo()'); idle()
+    check('Undo brings the colours back', js('return __T.lp(2, 2)') == [255, 0, 0, 255])
+    menu('Image', 'Mode', 'Indexed colour…')
+    check('Indexed colour window opens', dlg_wait('Indexed colour'))
+    shot('e-indexed-1280', 'Image > Mode > Indexed colour: palette, number of colours, dithering')
+    dlg_field('Palette', 'web-safe'); dlg_field('Dithering', 'none'); dlg_btn('Convert'); no_dlg(); idle()
+    px = js('return __T.lp(40, 2)')
+    check('Indexed (web-safe, no dithering): colours on the 216-colour grid', all(v % 51 == 0 for v in px[:3]), str(px))
+    check('the palette is kept for saving', js("return __T.app.doc.ext?.['colour.mode']?.palette?.length") == 216)
+    js('__T.app.undo()'); idle()
+    menu('Image', 'Mode', 'CMYK colour…')
+    check('CMYK colour window opens', dlg_wait('CMYK colour'))
+    shot('e-cmyk-1280', 'Image > Mode > CMYK colour: profile (Coated FOGRA39 or loaded), rendering intent, black point compensation')
+    dlg_btn('OK'); no_dlg(); idle()
+    ok = wait(lambda: overlay_px(24, 16)[3] == 255, 20)
+    blue = overlay_px(24, 16)
+    check('CMYK proof: pure blue shows as it prints (duller)', ok and blue[2] < 235 and blue[0] > 30, str(blue))
+    shot('e-cmyk-proof-1280', 'CMYK colour with proof colours on: red, blue and green as Coated FOGRA39 prints them')
+    menu('View', 'Gamut warning')
+    check('Gamut warning: blue cannot be printed, it turns grey', wait(lambda: overlay_px(24, 16)[:3] == [128, 128, 128], 20), str(overlay_px(24, 16)))
+    shot('e-gamut-1280', 'View > Gamut warning: colours outside the CMYK profile in grey')
+    menu('View', 'Gamut warning'); menu('View', 'Proof setup…')
+    check('Proof setup window opens', dlg_wait('Proof setup'))
+    shot('e-proof-setup-1280', 'View > Proof setup: proof with CMYK printing or 8-bit Lab')
+    dlg_btn('Cancel'); no_dlg()
+    menu('Image', 'Mode', 'RGB colour'); idle()
+    check('RGB colour: the proof goes away', wait(lambda: overlay_px(24, 16)[3] == 0, 10), str(overlay_px(24, 16)))
+    menu('File', 'Image properties…')
+    check('Image properties opens', dlg_wait('Image properties'))
+    info = js("return document.querySelector('#dlg-paint .pt-colour-info')?.textContent || ''")
+    check('Image properties tells the colour mode', 'Colour mode: RGB colour' in info, info)
+    shot('e-properties-1280', 'Image properties with the colour mode line')
+
+@part('colour modes', 390)
+def _():
+    picture(48, 32, lambda x, y: [255, 0, 0, 255] if x < 16 else [0, 0, 255, 255])
+    menu('Image', 'Mode', 'Indexed colour…')
+    check('phone: Indexed colour opens', dlg_wait('Indexed colour')); phone_fit('Indexed colour'); shot('e-indexed-390', 'Indexed colour at phone width'); close_dialogs()
+    menu('Image', 'Mode', 'CMYK colour…')
+    check('phone: CMYK colour opens', dlg_wait('CMYK colour')); phone_fit('CMYK colour'); shot('e-cmyk-390', 'CMYK colour at phone width'); close_dialogs()
+    menu('View', 'Proof setup…')
+    check('phone: Proof setup opens', dlg_wait('Proof setup')); phone_fit('Proof setup'); shot('e-proof-setup-390', 'Proof setup at phone width')
+
 def main(page='index_dev.html', only=None):
     only = set(only or ONLY)
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(1))

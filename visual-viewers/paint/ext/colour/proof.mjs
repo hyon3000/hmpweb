@@ -80,7 +80,7 @@ export async function cmykDialog(paint, title, cur, { extra = null } = {}) {
   const s = { name: cur?.name || DEFAULT_CMYK_NAME, icc: cur?.icc || null, intent: cur?.intent || 'relative', bpc: cur?.bpc !== false };
   if (s.icc && !loaded.some(p => p.icc === s.icc)) loaded.push({ name: s.name, icc: s.icc });
   const pick = h('select', { 'aria-label': 'CMYK profile' });
-  const fill = () => { pick.replaceChildren(h('option', { value: '-1', textContent: DEFAULT_CMYK_NAME + ' (ISO 12647-2, coated paper)' }), ...loaded.map((p, i) => h('option', { value: String(i), textContent: p.name }))); const k = loaded.findIndex(p => p.icc === s.icc); pick.value = String(s.icc ? k : -1); };
+  const fill = () => { pick.replaceChildren(h('option', { value: '-1', textContent: DEFAULT_CMYK_NAME }), ...loaded.map((p, i) => h('option', { value: String(i), textContent: p.name }))); const k = loaded.findIndex(p => p.icc === s.icc); pick.value = String(s.icc ? k : -1); };
   fill();
   pick.addEventListener('change', () => { const k = +pick.value; if (k < 0) { s.name = DEFAULT_CMYK_NAME; s.icc = null; } else { s.name = loaded[k].name; s.icc = loaded[k].icc; } });
   const load = h('button', { type: 'button', class: 'pt-mini', textContent: 'Load a profile…', title: 'Use a CMYK profile (.icc) from your printer or print shop' });
@@ -103,7 +103,7 @@ export async function cmykDialog(paint, title, cur, { extra = null } = {}) {
     { key: 'bpc', label: 'Black point compensation', type: 'bool', default: true },
   ], values, () => {});
   const body = h('div', {}, extra, h('label', { class: 'pt-field' }, h('span', { class: 'pt-label', textContent: 'Profile' }), pick, load), note, box,
-    ui.hint('Ask your print shop which profile to use; ' + DEFAULT_CMYK_NAME + ' suits most offset printing on coated paper.'));
+    ui.hint('Ask your print shop which profile to use; ' + DEFAULT_CMYK_NAME + ' (ISO 12647-2) suits most offset printing on coated paper.'));
   const r = await paint.dialog(title, { body, buttons: [['OK', 'ok', { primary: true }], ['Cancel', 'cancel']] }).result;
   if (r !== 'ok') return null;
   return { name: s.name, icc: s.icc, intent: values.intent, bpc: !!values.bpc, kind: extra?.querySelector?.('select')?.value || 'cmyk' };
