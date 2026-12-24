@@ -235,8 +235,10 @@ async function closeOver(reader, roots, styleMap, seen, texts, limitBytes) {
   while (frontier.length) {
     frontier = [...new Set(frontier)].filter(i => !seen.has(i));
     if (!frontier.length) break;
-    if (bytes > limitBytes) { for (const id of added) { seen.delete(id); texts.delete(id); } return -1; }
+    let est = 0; for (const id of frontier) if (reader.index.get(id)) est += reader.index.len; // never read a level that already breaks the limit
+    if (bytes + est > limitBytes) { for (const id of added) { seen.delete(id); texts.delete(id); } return -1; }
     frontier = await take(frontier);
+    if (bytes > limitBytes) { for (const id of added) { seen.delete(id); texts.delete(id); } return -1; }
   }
   return bytes;
 }

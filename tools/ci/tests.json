@@ -106,6 +106,10 @@
    "kind": "node"
   },
   {
+   "file": "visual-viewers/cad-assets/tests/step-split.test.mjs",
+   "kind": "node"
+  },
+  {
    "file": "visual-viewers/cad-assets/tests/step-exchange.test.mjs",
    "kind": "node"
   },
