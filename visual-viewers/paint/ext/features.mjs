@@ -15,6 +15,9 @@ export const FEATURES = [
   // D1 selection and paths
   // (end of D1)
   // D2 text and shapes
+  () => import('./text/fonts.mjs?v=0'),
+  () => import('./text/text-controls.mjs?v=0'),
+  () => import('./shapes/shapes-ui.mjs?v=0'),
   // (end of D2)
   // E colour and files
   // (end of E)

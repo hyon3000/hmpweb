@@ -589,6 +589,10 @@
    "kind": "node"
   },
   {
+   "file": "visual-viewers/pic-edit/tests/hwpx-stream.test.mjs",
+   "kind": "node"
+  },
+  {
    "file": "test-pic-edit-hwp-ui.py",
    "kind": "selenium"
   },
@@ -855,6 +859,10 @@
    "kind": "node"
   },
   {
+   "file": "test-raster-box.mjs",
+   "kind": "node"
+  },
+  {
    "file": "test-paint-io-roundtrip.mjs",
    "kind": "node"
   },
@@ -929,7 +937,19 @@
    "kind": "node"
   },
   {
+   "file": "test-paint-d2.mjs",
+   "kind": "node"
+  },
+  {
    "file": "test-paint.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-paint-d2.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-paint-optbar.py",
    "kind": "selenium"
   },
   {

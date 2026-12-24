@@ -57,7 +57,8 @@ export function addRunsTextLayer(runs, width, height, wrap) {
     const r = runs[i], nx = runs[i + 1];
     const sp = document.createElement('span'), m = /(\d+(?:\.\d+)?)px\s+(.*)$/.exec(r.font || '');
     const fs = (m ? parseFloat(m[1]) : 14) * (r.s || 1);
-    sp.textContent = r.t + (!nx || Math.abs(nx.y - r.y) > fs * 0.5 ? '\n' : (nx.x > r.x + (r.w || 0) + fs * 0.15 ? ' ' : ''));
+    sp.textContent = r.t + (!nx || r.nm || Math.abs(nx.y - r.y) > fs * 0.5 ? '\n' :   // (a paragraph number is its own line: no trailing space, so the click-to-edit box does not take it for the start of the paragraph)
+       (nx.x > r.x + (r.w || 0) + fs * 0.15 ? ' ' : ''));
     sp.style.cssText = `left:${r.x}px;top:${r.y - (r.base === 'middle' ? fs * 0.5 : r.base === 'alphabetic' || r.base === 'bottom' || r.base === 'ideographic' ? fs * 0.85 : 0)}px;font:${fs}px ${m ? m[2] : 'sans-serif'};line-height:1;transform:rotate(${r.rot || 0}rad)`;
     frag.append(sp);
   }

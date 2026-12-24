@@ -3,9 +3,10 @@
    BMP: CORE, OS/2 16/64-byte, INFOHEADER, V2-V5; 1/4/8/16/24/32 bpp; BI_BITFIELDS; RLE4/RLE8; top-down.
    Compressed pictures are decoded once, streamed, into a row store read back by range: RAM for small
    pictures, a temporary OPFS file (deleted on close) for large ones. Without OPFS a large picture gets a
-   bounded reduced preview. Uncompressed BMP is read by range directly and needs no store. */
+   bounded reduced preview. Uncompressed BMP is read by range directly and needs no store.
+   Above 16 MP a view smaller than 100% averages the source pixels under each output pixel (see "huge pictures"). */
 (function(g){'use strict';
-const MiB=1048576, RAM_LIMIT=32*MiB, WINDOW=65536, PREVIEW_MAX=2048, ROW_LIMIT=512*MiB;
+const MiB=1048576, RAM_LIMIT=32*MiB, WINDOW=65536, PREVIEW_MAX=2048, ROW_LIMIT=512*MiB, HUGE_PX=16e6, CHUNK=4*MiB, COPY_MAX=2048;
 const dv=b=>new DataView(b.buffer,b.byteOffset,b.byteLength);
 const fail=m=>{throw Object.assign(Error(m),{friendly:true})};
 const ascii=(b,o)=>String.fromCharCode(b[o],b[o+1],b[o+2],b[o+3]);
@@ -15,8 +16,11 @@ async function wasmKernel(){try{if(!g.HMPRasterWasm){if(typeof importScripts==='
 let WK=null;
 const crcJs=(c,a)=>g.HmpCrc32.update(c,a);   // the one CRC-32: hmp-crc32.js (loaded before this file by image-viewer-dev2.js)
 const crcOf=(c,a)=>{if(WK&&a.length>=64){let o=0;while(o<a.length){const m=Math.min(a.length-o,WK.scrCap);WK.u8.set(a.subarray(o,o+m),WK.scrA);c=WK.x.crc32(c,WK.scrA,m);o+=m}return c}return crcJs(c,a)};
-// Exactly n bytes from the file. A range past the end reads as zeros (truncated files stay viewable).
-async function bytes(file,off,n,signal){signal?.throwIfAborted();const out=new Uint8Array(n);let o=0;
+// Exactly n bytes from the file. A range past the end reads as zeros (truncated files stay viewable). Up to 4 MiB
+// inside the file is one read with no copy; longer ranges are read in pieces of 1 MiB.
+async function bytes(file,off,n,signal){signal?.throwIfAborted();
+ if(n<=CHUNK&&off+n<=file.size)return new Uint8Array(await file.slice(off,off+n).arrayBuffer());
+ const out=new Uint8Array(n);let o=0;
  while(o<n&&off+o<file.size){const m=Math.min(MiB,n-o,file.size-off-o);out.set(new Uint8Array(await file.slice(off+o,off+o+m).arrayBuffer()),o);o+=m}
  return out}
 // Row store: sequential writes, then random reads by range. RAM when small; otherwise OPFS.
@@ -53,6 +57,7 @@ function sampleGrid(x,y,w,h,cols,rows,W,H){const xs=new Int32Array(cols),ys=new 
  return {xs,ys}}
 function checkRect(r){if(!Number.isInteger(r.cols)||!Number.isInteger(r.rows)||r.cols<1||r.rows<1||r.cols*r.rows>1048576||![r.x,r.y,r.w,r.h].every(Number.isFinite)||r.w<=0||r.h<=0)fail('This view of the picture is not valid')}
 const friendly=e=>e?.name==='AbortError'?e:(e?.friendly?e:Object.assign(Error('This picture could not be read safely.'),{friendly:true,cause:e}));
+const byte=x=>Math.min(255,Math.max(0,Math.round(x)));
 
 // ---------------- PNG ----------------
 const PASSES=[[0,0,8,8],[4,0,8,8],[0,4,4,8],[2,0,4,4],[0,2,2,4],[1,0,2,2],[0,1,1,2]];
@@ -302,17 +307,131 @@ async function openBMP(file,signal){
    sess.emit=(yy,row)=>{sess.rows++;const Y=bmp.flip?bmp.h-1-yy:yy;if(Y%G.S)return;const oy=Y/G.S;
     for(let ox=0;ox<G.OW;ox++)bmpPixel(row,0,ox*G.S,bmp.bits,bmp.pal,bmp.M,G.px,(oy*G.OW+ox)*4)}}}
  return sess}
+// ---------------- huge pictures shown smaller: area average ----------------
+// Above 16 MP (where the viewer stops drawing exact view strips) a view smaller than 100% averages every source pixel
+// under each output pixel with the shared box filter of raster-region.js, instead of picking one pixel, so fine
+// patterns do not turn into moiré. While the rows stream by once (PNG and RLE decode, or one read of an uncompressed
+// BMP), averaged copies at 1/4, 1/16, ... of the size are written to extra row stores; a view reads the coarsest copy
+// whose pixels are at most half an output pixel (the full picture below 8x smaller), so an output pixel never needs
+// more than 64 stored pixels. Pictures up to 16 MP, views at 100% and closer, and Adam7 PNG keep the picked pixels.
+// How a row's pixels enter the box filter: 3-byte pixels as stored (8-bit RGB PNG, 24-bit BMP), others as RGBA.
+function boxInput(sess){
+ if(sess.bmp){const {bits,pal,M}=sess.bmp;if(bits===24)return {ch:3,bpp:3,bgr:true};
+  return {ch:4,bits,conv(raw,b0,x0,x1,out){for(let X=x0;X<x1;X++)bmpPixel(raw,b0,X,bits,pal,M,out,(X-x0)*4)}}}
+ const {type,depth,ch,P}=sess;
+ if(depth===8&&type===2&&!P.keyRGB)return {ch:3,bpp:3};
+ if(depth===8&&type===6)return {ch:4,bpp:4};
+ return {ch:4,bits:ch*depth,conv:pngRowRGBA(sess)};
+}
+// Pixels x0..x1-1 of a PNG row (raw starts at byte b0 of the row) as RGBA: the values pngPixel gives, for every colour
+// type and bit depth, in one loop per row (pngPixel makes functions on each call, too slow for every pixel).
+function pngRowRGBA(sess){
+ const {type,depth,ch,P}=sess,M=(1<<depth)-1,s8=scaleTo8(M),lut=depth<=8?Uint8Array.from({length:M+1},(_,v)=>s8(v)):null;
+ const S=depth===8?(raw,b0,s)=>raw[s-b0]:depth===16?(raw,b0,s)=>(raw[2*s-b0]<<8)|raw[2*s-b0+1]:(raw,b0,s)=>{const bit=s*depth;return (raw[(bit>>3)-b0]>>(8-depth-(bit&7)))&M};
+ const sc=lut?v=>lut[v]:s8,key0=P.key0,kr=P.keyRGB,pal=P.pal,trns=P.trns;
+ return (raw,b0,x0,x1,out)=>{
+  for(let X=x0,q=0;X<x1;X++,q+=4){const k=X*ch,v0=S(raw,b0,k);
+   if(type===0){const gv=sc(v0);out[q]=out[q+1]=out[q+2]=gv;out[q+3]=key0!==null&&v0===key0?0:255}
+   else if(type===2){const gg=S(raw,b0,k+1),b=S(raw,b0,k+2);out[q]=sc(v0);out[q+1]=sc(gg);out[q+2]=sc(b);out[q+3]=kr&&v0===kr[0]&&gg===kr[1]&&b===kr[2]?0:255}
+   else if(type===3){if(pal&&v0*3+2<pal.length){out[q]=pal[3*v0];out[q+1]=pal[3*v0+1];out[q+2]=pal[3*v0+2];out[q+3]=trns&&v0<trns.length?trns[v0]:255}else{out[q]=out[q+1]=out[q+2]=0;out[q+3]=255}}
+   else if(type===4){const gv=sc(v0);out[q]=out[q+1]=out[q+2]=gv;out[q+3]=sc(S(raw,b0,k+1))}
+   else{out[q]=sc(v0);out[q+1]=sc(S(raw,b0,k+1));out[q+2]=sc(S(raw,b0,k+2));out[q+3]=sc(S(raw,b0,k+3))}}};
+}
+// Bytes b0..b1 of row Y of rows stored one after another (bottom-up when flip). When a view needs most of each row,
+// whole rows are read several at a time.
+function rowAccess(rd,base,rowBytes,nRows,flip,b0,b1){
+ const span=b1-b0,whole=span*2>=rowBytes,per=whole?Math.max(1,Math.floor(CHUNK/rowBytes)):1;let c0=0,c1=0,buf=null;
+ return async Y=>{const fi=flip?nRows-1-Y:Y;
+  if(!buf||fi<c0||fi>=c1){if(whole){c0=flip?Math.max(0,fi-per+1):fi;c1=Math.min(nRows,c0+per);buf=await rd.read(base+c0*rowBytes,(c1-c0)*rowBytes)}else{c0=fi;c1=fi+1;buf=await rd.read(base+fi*rowBytes+b0,span)}}
+  return whole?buf.subarray((fi-c0)*rowBytes+b0,(fi-c0)*rowBytes+b1):buf}}
+// The averaged copies. push(Y,row) takes the source rows in order (top-down or bottom-up), finish() after the last.
+// They are optional: a failure (no room for a store, a write error) only drops them, views then pick pixels again.
+async function makeCopies(sess,signal){
+ const RR=g.HMPRasterRegion?.boxReducer;if(!RR)return null;
+ const W=sess.w,H=sess.h,flip=!!sess.bmp?.flip,levels=[];
+ // (without room for the 1/4 copy, for example without OPFS, the coarser ones that fit in memory are still made)
+ try{for(let R=4;;R*=4){const w=Math.ceil(W/R),h=Math.ceil(H/R),store=await createStore(w*h*4,signal);
+   if(store)levels.push({R,w,h,flip,store,reader:null,blk:-1,rows:0,sums:null,row:new Uint8Array(w*4)});else if(levels.length)break;
+   if(Math.max(w,h)<=COPY_MAX)break}}
+ catch(e){for(const L of levels)await L.store.remove();throw e}
+ if(!levels.length)return null;
+ let inp=null,box=null,scratch=null,done=false,broken=false,resolve;const ready=new Promise(r=>resolve=r);
+ const drop=()=>{broken=true;for(const L of levels)L.reader=null;resolve()};
+ async function flush(k){
+  const L=levels[k],S=k?L.sums:box.sums,ch=inp.ch,o=L.row,R=inp.bgr?2:0,B=inp.bgr?0:2;
+  for(let i=0;i<L.w;i++){const area=(Math.min(W,(i+1)*L.R)-i*L.R)*L.rows,q=i*4,s=i*ch;
+   if(ch===3){o[q]=byte(S[s+R]/area);o[q+1]=byte(S[s+1]/area);o[q+2]=byte(S[s+B]/area);o[q+3]=255;continue}
+   const a=S[s+3];if(a>0){o[q]=byte(S[s]/a);o[q+1]=byte(S[s+1]/a);o[q+2]=byte(S[s+2]/a);o[q+3]=byte(a/area)}else o[q]=o[q+1]=o[q+2]=o[q+3]=0}
+  await L.store.write(o);
+  const N=levels[k+1];if(!N)return;
+  const nb=Math.floor(L.blk/4);if(nb!==N.blk){if(N.blk>=0)await flush(k+1);N.sums.fill(0);N.blk=nb;N.rows=0}
+  for(let i=0;i<L.w;i++){const d=(i>>2)*ch,s=i*ch;for(let c=0;c<ch;c++)N.sums[d+c]+=S[s+c]}N.rows+=L.rows}
+ return {levels,ready,get done(){return done},
+  async push(Y,raw){if(broken)return;const L=levels[0];
+   try{if(!inp){inp=boxInput(sess);box=RR(W,0,L.w*L.R,L.w,inp.ch,inp.ch===3?g.HMPRasterWasm:null);scratch=inp.conv?new Uint8Array(W*4):null;for(const N of levels.slice(1))N.sums=new Float64Array(N.w*inp.ch)}
+    const b=Math.floor(Y/L.R);if(b!==L.blk){if(L.blk>=0)await flush(0);box.clear();L.blk=b;L.rows=0}
+    if(scratch){inp.conv(raw,0,0,W,scratch);box.line(scratch)}else box.line(raw);
+    box.add(1);L.rows++}
+   catch{drop()}},
+  async finish(){if(broken)return;
+   try{if(inp)for(let k=0;k<levels.length;k++)if(levels[k].blk>=0)await flush(k);
+    for(const L of levels)L.reader=await L.store.finish();done=true;resolve()}
+   catch{drop()}},
+  fail:drop,
+  async remove(){const was=done;drop();for(const L of levels)await(was?L.store.remove():L.store.abort())}};
+}
+// One read of an uncompressed BMP, in file order, for the averaged copies. It starts when a view needs them, or once
+// the views have been quiet for a moment (so it does not slow the first view, which reads the file itself).
+async function scanBMP(sess,signal){const b=sess.bmp,C=sess.copies,per=Math.max(1,Math.floor(CHUNK/b.stride));
+ try{for(let f0=0;f0<b.h;f0+=per){const n=Math.min(per,b.h-f0),buf=await bytes(sess.file,b.off+f0*b.stride,n*b.stride,signal);
+   for(let k=0;k<n;k++){const fi=f0+k;await C.push(b.flip?b.h-1-fi:fi,buf.subarray(k*b.stride,(k+1)*b.stride))}}
+  await C.finish()}
+ catch{C.fail()}}
+const until=(p,signal)=>signal?new Promise((res,rej)=>{if(signal.aborted)return rej(signal.reason);const f=()=>rej(signal.reason);signal.addEventListener('abort',f,{once:true});p.then(v=>{signal.removeEventListener('abort',f);res(v)},rej)}):p;
+// A huge picture shown smaller: false when this view keeps the picked pixels.
+async function renderBox(sess,r,out,signal){
+ const RR=g.HMPRasterRegion?.boxReducer,f=Math.min(r.w/r.cols,r.h/r.rows);
+ if(!RR||!(f>1)||!sess.huge||(sess.layout&&sess.layout.length>1))return false;
+ const C=sess.copies;let L=null;
+ if(f>=8){if(!C)return false;
+  if(!C.done){if(r.quality==='preview')return false;sess.scanStart?.();await until(C.ready,signal)}
+  for(const c of C.levels)if(c.reader&&2*c.R<=f)L=c;
+  if(!L)return false}
+ const R=L?L.R:1,width=sess.w/R,height=sess.h/R,x=r.x/R,y=r.y/R,w=r.w/R,h=r.h/R,cols=r.cols,rows=r.rows,dy=h/rows;
+ const left=Math.max(0,Math.floor(x)),right=Math.min(Math.ceil(width),Math.ceil(x+w));if(right<=left)return true;
+ // JavaScript only here: a WASM instance per view would cost 8 MB each until collected (the copies use one per picture)
+ const inp=L?{ch:4,bpp:4}:(sess.boxIn??=boxInput(sess)),box=RR(width,x,w,cols,inp.ch,null);
+ let rd,base=0,rowBytes,nRows,flip=false;
+ if(L){rd=L.reader;rowBytes=L.w*4;nRows=L.h;flip=L.flip}
+ else if(sess.bmp){const b=sess.bmp;rd=sess.reader??{read:(o,n)=>bytes(sess.file,o,n,signal)};base=sess.reader?0:b.off;rowBytes=b.stride;nRows=b.h;flip=b.flip}
+ else{const P0=sess.layout[0];rd=sess.reader;base=P0.base;rowBytes=P0.rb;nRows=sess.h}
+ const bits=inp.bpp?inp.bpp*8:inp.bits,b0=Math.floor(left*bits/8),row=rowAccess(rd,base,rowBytes,nRows,flip,b0,Math.ceil(right*bits/8));
+ const scratch=inp.conv?new Uint8Array((right-left)*4):null;let prevY=-1;
+ for(let j=0;j<rows;j++){signal?.throwIfAborted();const a=Math.max(0,y+j*dy),b=Math.min(height,y+(j+1)*dy);if(b<=a)continue;box.clear();
+  for(let iy=Math.floor(a);iy<Math.ceil(b);iy++){
+   if(iy!==prevY){const raw=await row(iy);if(scratch){inp.conv(raw,b0,left,right,scratch);box.line(scratch)}else box.line(raw);prevY=iy}
+   box.add(Math.min(b,iy+1)-Math.max(a,iy))}
+  box.put(out,j*cols*4,b-a,dy,!!inp.bgr)}
+ sess.boxed++;return true}
 // ---------------- session and public API ----------------
 async function open(file,signal){
  const a=await bytes(file,0,8,signal);
  let sess,kind;
- if(a[0]===66&&a[1]===77){kind='bmp';sess=await openBMP(file,signal)}
+ if(a[0]===66&&a[1]===77){kind='bmp';sess=await openBMP(file,signal);if(sess.w*sess.h>HUGE_PX)await wasmKernel()}
  else if(a[0]===137&&a[1]===80&&a[2]===78&&a[3]===71){kind='png';WK=await wasmKernel();sess=await openPNG(file,a,signal);sess.wasm=!!WK;WK=WK?WK.get():null}
  else fail('This picture format is not supported by the bounded viewer');
  const warnings=[];let closed=false;const ac=new AbortController();
  const onAbort=()=>ac.abort(signal?.reason);if(signal){if(signal.aborted)onAbort();else signal.addEventListener('abort',onAbort,{once:true})}
  const sig=ac.signal;
  if(sess.grid)warnings.push('Showing a reduced preview of this very large picture');
+ // huge pictures: averaged copies made while the rows stream by (not for Adam7 PNG or without a full-size store)
+ sess.huge=sess.w*sess.h>HUGE_PX;sess.boxed=0;
+ if(sess.huge&&!sess.grid&&(kind==='bmp'||sess.layout.length===1)){
+  try{sess.copies=await makeCopies(sess,sig)}catch(e){if(e?.name==='AbortError')throw e;sess.copies=null}
+  const C=sess.copies;
+  if(C&&sess.emit){const emit=sess.emit;sess.emit=kind==='png'?async(L,i,row)=>{await emit(L,i,row);await C.push(i,row)}:async(yy,row)=>{await emit(yy,row);await C.push(sess.bmp.flip?sess.h-1-yy:yy,row)}}
+  else if(C)sess.scanStart=()=>{clearTimeout(sess.scanTimer);return sess.scan??=scanBMP(sess,sig)};
+ }
  const decode=async()=>{
   if(kind==='png'){ // Decode once, streaming; partial results stay viewable.
    try{await decodePNG(sess,sig)}
@@ -322,11 +441,12 @@ async function open(file,signal){
    catch(e){if(e?.name==='AbortError')throw e;if(sess.rows===0)throw e;warnings.push('The picture is damaged after part of it: the rest is shown blank')}
   }
   if(sess.store)sess.reader=await sess.store.finish();
+  if(sess.copies&&sess.emit)await sess.copies.finish();
  };
- const ready=decode().catch(e=>{if(e?.name!=='AbortError')sess.failure=friendly(e)});
+ const ready=decode().catch(e=>{if(e?.name!=='AbortError')sess.failure=friendly(e);sess.copies?.fail()});
  if(kind==='bmp'&&!sess.bmp.rle&&(sess.bmp.off+sess.bmp.stride*sess.bmp.h>file.size))warnings.push('The picture data is shorter than its header says: missing rows are shown blank');
  const info={width:sess.w,height:sess.h,kind,format:kind==='png'?'PNG':'BMP',warnings,thumbnail:null,tiled:false,colorManaged:false,
-  stats:()=>({mode:sess.grid?'preview':sess.store?'store':'direct',rows:sess.rows,wasm:sess.usedWasm?(sess.simd?'simd':'scalar'):'js'})};
+  stats:()=>({mode:sess.grid?'preview':sess.store?'store':'direct',rows:sess.rows,wasm:sess.usedWasm?(sess.simd?'simd':'scalar'):'js',copies:sess.copies?.done?sess.copies.levels.map(L=>L.R).join(','):'',boxed:sess.boxed})};
  info.render=async(r,abort)=>{
   checkRect(r);if(closed)fail('This picture was closed');
   await ready;if(sess.failure)throw friendly(sess.failure);
@@ -334,9 +454,11 @@ async function open(file,signal){
   if(sess.grid){const G=sess.grid,{xs,ys}=sampleGrid(r.x,r.y,r.w,r.h,r.cols,r.rows,sess.w,sess.h);
    for(let j=0;j<r.rows;j++){const Y=ys[j];if(Y<0)continue;for(let i=0;i<r.cols;i++){const X=xs[i];if(X<0)continue;const q=(Math.floor(Y/G.S)*G.OW+Math.floor(X/G.S))*4,o=(j*r.cols+i)*4;out[o]=G.px[q];out[o+1]=G.px[q+1];out[o+2]=G.px[q+2];out[o+3]=G.px[q+3]}}
    return out}
-  if(kind==='png'){if(!sess.reader)fail('This picture is not ready yet');return renderPNG(sess,r,out,abort)}
-  return renderBMP(sess,r,out,abort)};
- info.close=async()=>{if(closed)return;closed=true;ac.abort();try{await ready}catch{}if(sess.store)await sess.store.remove();sess.reader=null};
+  if(kind==='png'&&!sess.reader)fail('This picture is not ready yet');
+  try{if(sess.huge&&await renderBox(sess,r,out,abort))return out;
+   return await (kind==='png'?renderPNG(sess,r,out,abort):renderBMP(sess,r,out,abort))}
+  finally{if(sess.scanStart&&!sess.scan&&!closed){clearTimeout(sess.scanTimer);sess.scanTimer=setTimeout(sess.scanStart,300)}}};
+ info.close=async()=>{if(closed)return;closed=true;clearTimeout(sess.scanTimer);ac.abort();try{await ready}catch{}if(sess.store)await sess.store.remove();try{await sess.scan}catch{}await sess.copies?.remove();sess.reader=null};
  return info}
 g.HMPRasterStore={createStore};
 g.HMPPngBmp={open:async(file,signal)=>{try{return await open(file,signal)}catch(e){throw friendly(e)}}};

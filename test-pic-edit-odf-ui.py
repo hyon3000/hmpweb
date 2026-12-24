@@ -303,7 +303,7 @@ def text_story():
     launch(1280, 800); check('text: opens', open_file(tmp / 'fx.odt', 'odt'))
     pr = js("const p=document.querySelector('#hmp-visual-stage [data-hmp-page]');const r=p.getBoundingClientRect();return {l:r.left,t:r.top}")
     check('text: the text layer is there', wait(lambda: js("return document.querySelectorAll('.hmpTextLayer span').length>0"), 15))
-    pt = js("const s=document.querySelector('.hmpTextLayer span');const r=s.getBoundingClientRect();return {x:r.left+Math.min(60,r.width/2),y:r.top+r.height/2}")
+    pt = js("const s=[...document.querySelectorAll('.hmpTextLayer span')].find(x=>x.textContent.trim().length>2);const r=s.getBoundingClientRect();return {x:r.left+Math.min(60,r.width/2),y:r.top+r.height/2}")
     click(pt['x'], pt['y']); time.sleep(1.5)
     check('text: a click on the paragraph opens the text box', wait(lambda: js("return document.activeElement&&document.activeElement.classList.contains('hmp-ov')&&document.activeElement.isContentEditable"), 15))
     act().send_keys(' EDITED').perform(); time.sleep(.8)
@@ -342,7 +342,7 @@ def edit_story():
               for(const s of document.querySelectorAll('.hmpTextLayer span')){const r=s.getBoundingClientRect();const x=Math.max(0,Math.floor((r.left-cr.left)*k)),y=Math.max(0,Math.floor((r.top-cr.top)*k)),w=Math.max(1,Math.floor(r.width*k)),h=Math.max(1,Math.floor(r.height*k));const d=g.getImageData(x,y,Math.min(w,c.width-x),Math.min(h,c.height-y)).data;let n=0;for(let i=0;i<d.length;i+=4)if(d[i]<200&&d[i+1]<200&&d[i+2]<200)n++;out.push(n/(d.length/4))}return out""")
             check(f'edit {name}: every clickable line lies over drawn text (not shifted)', len(dark) >= 3 and all(q > 0.03 for q in dark), str(dark))
         if can is None: continue   # decks: the text layer (selectable text) is the check here
-        pt = js("const s=document.querySelector('.hmpTextLayer span');if(!s)return null;const r=s.getBoundingClientRect();return {x:r.left+Math.min(60,r.width/2),y:r.top+r.height/2}")
+        pt = js("const s=[...document.querySelectorAll('.hmpTextLayer span')].find(x=>x.textContent.trim().length>2);if(!s)return null;const r=s.getBoundingClientRect();return {x:r.left+Math.min(60,r.width/2),y:r.top+r.height/2}")
         if not pt: continue
         click(pt['x'], pt['y']); time.sleep(1.5)
         if can:
@@ -360,8 +360,8 @@ def odp_text_story():
     print('===== odp: click a text box, type, save, reopen', flush=True)
     launch(1280, 800); check('odp text: opens', open_file(tmp / 'fx.odp', 'odp'))
     check('odp text: the text layer is there', wait(lambda: js("return document.querySelectorAll('.hmpTextLayer span').length>0"), 15))
-    pt = js("const s=document.querySelector('.hmpTextLayer span');if(!s)return null;s.scrollIntoView({block:'center'});const r=s.getBoundingClientRect();return {x:r.left+Math.min(40,r.width/2),y:r.top+r.height/2}"); time.sleep(.6)
-    pt = js("const s=document.querySelector('.hmpTextLayer span');const r=s.getBoundingClientRect();return {x:r.left+Math.min(40,r.width/2),y:r.top+r.height/2}")
+    pt = js("const s=[...document.querySelectorAll('.hmpTextLayer span')].find(x=>x.textContent.trim().length>2);if(!s)return null;s.scrollIntoView({block:'center'});const r=s.getBoundingClientRect();return {x:r.left+Math.min(40,r.width/2),y:r.top+r.height/2}"); time.sleep(.6)
+    pt = js("const s=[...document.querySelectorAll('.hmpTextLayer span')].find(x=>x.textContent.trim().length>2);const r=s.getBoundingClientRect();return {x:r.left+Math.min(40,r.width/2),y:r.top+r.height/2}")
     click(pt['x'], pt['y']); time.sleep(1.5)
     check('odp text: a click on the text box opens the text box', wait(lambda: js("return document.activeElement&&document.activeElement.classList.contains('hmp-ov')&&document.activeElement.isContentEditable"), 15))
     act().send_keys('ZZ').perform(); time.sleep(.8)
