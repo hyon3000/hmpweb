@@ -17,7 +17,7 @@ import { mixResult, diffBox, unite, historyKey, copyImage, cutImage, loadRunner 
 import { KINDS, resolveKind, kindRunner, defaultParams } from './visual-viewers/paint/ext/live/adjust-kinds.mjs?v=0';
 import { runChainSync, maskAt, pointFilter, activeFilters } from './visual-viewers/paint/ext/live/live-render.mjs?v=0';
 import { effective, floatParams, renderSmart, contentImage } from './visual-viewers/paint/ext/live/smart.mjs?v=0';
-import { writeProject, readProject, MIME } from './visual-viewers/paint/ext/live/hmpaint-io.mjs?v=0';
+import { writeProject, readProject, MIME, KEPT } from './visual-viewers/paint/ext/live/hmpaint-io.mjs?v=0';
 import { snapshotsOf, setSnapshots } from './visual-viewers/paint/ext/live/snapshots.mjs?v=0';
 import { readDirectory } from './visual-viewers/doc-edit-zip.mjs?v=0';
 
@@ -219,6 +219,22 @@ const sameValue = (a, b, path = '') => {
   const newer = await zipBlob([{ name: 'mimetype', data: new TextEncoder().encode(MIME), store: true }, { name: 'document.json', data: new TextEncoder().encode(JSON.stringify({ format: 'hmpaint', version: 99, doc: { width: 1, height: 1, layers: [{ name: 'a', x: 0, y: 0, width: 1, height: 1, data: { $bin: 'data/0001.bin', type: 'Uint8ClampedArray' }, opacity: 1, visible: true }] }, hologram: { depth: 3 } })) }, { name: 'data/0001.bin', data: new Uint8Array([1, 2, 3, 4]) }], MIME);
   const nb = await readProject(newer);
   check(nb.notes.length === 1 && /newer/.test(nb.notes[0]) && nb.extra.hologram?.depth === 3 && nb.doc.layers[0].data[2] === 3, 'a project of a newer Paint opens with a note and keeps what it does not know');
+  check(Array.isArray(back.kept) && back.kept.length === 0, 'a project of this Paint has no files it does not use');
+  // a newer Paint's own kind of value (a "$" tag this version does not know) and files: written back exactly as they were read
+  const tag = { $hologram: 'pictures/0001.png', depth: [1, 2, { $$plain: 1 }], inner: { $png: 'pictures/0001.png', type: 'Uint8ClampedArray' } };
+  const pngA = new Uint8Array([137, 80, 78, 71, 1, 2, 3]), orphan = new Uint8Array([9, 8, 7]);
+  const man3 = { format: 'hmpaint', version: 7, doc: { width: 1, height: 1, ext: { deep: tag }, layers: [{ name: 'a', x: 0, y: 0, width: 1, height: 1, data: { $bin: 'data/0001.bin', type: 'Uint8ClampedArray' }, opacity: 1, visible: true, ext: { future: tag } }] }, laser: { $beam: 'data/0009.bin' } };
+  const newer3 = await zipBlob([{ name: 'mimetype', data: new TextEncoder().encode(MIME), store: true }, { name: 'document.json', data: new TextEncoder().encode(JSON.stringify(man3)) },
+    { name: 'data/0001.bin', data: new Uint8Array([5, 6, 7, 8]) }, { name: 'pictures/0001.png', data: pngA, store: true }, { name: 'data/0009.bin', data: orphan }, { name: 'extra/notes.txt', data: new TextEncoder().encode('kept') }], MIME);
+  const n3 = await readProject(newer3);
+  check(n3.doc.layers[0].data[1] === 6 && !sameValue(n3.doc.layers[0].ext.future, { [KEPT]: tag }), 'a value of a kind this Paint does not know is kept as it was read');
+  const again = await writeProject({ ...n3, doc: n3.doc }), dir3 = await readDirectory(again), { readEntry: re } = await import('./visual-viewers/doc-edit-zip.mjs?v=0');
+  const man4 = JSON.parse(td.decode(await re(dir3, 'document.json')));
+  check(JSON.stringify(man4.doc.layers[0].ext.future) === JSON.stringify(tag) && JSON.stringify(man4.doc.ext.deep) === JSON.stringify(tag) && JSON.stringify(man4.laser) === JSON.stringify(man3.laser), 'written again: the newer Paint\'s values are exactly as they were');
+  const f1 = await re(dir3, 'pictures/0001.png'), f2 = await re(dir3, 'data/0009.bin'), f3 = await re(dir3, 'extra/notes.txt'), own = man4.doc.layers[0].data.$png || man4.doc.layers[0].data.$bin;
+  check(f1 && f1.join() === pngA.join() && f2 && f2.join() === orphan.join() && f3 && td.decode(f3) === 'kept', 'the files those values name, and files this Paint does not use, are kept under their own names');
+  const n4 = await readProject(again);
+  check(n4.doc.layers[0].data.join() === '5,6,7,8' && own && own !== 'pictures/0001.png' && own !== 'data/0009.bin' && n4.kept.length === 3, 'this Paint\'s own pixels get a file name of their own (no clash with kept files), and it all reads back the same');
 }
 
 /* ---------- snapshots per document ---------- */

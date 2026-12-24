@@ -214,18 +214,42 @@ export async function convert(paint) {
 }
 const unite = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.max(a.x + a.w, b.x + b.w) - Math.min(a.x, b.x), h: Math.max(a.y + a.h, b.y + b.h) - Math.min(a.y, b.y) });
 
+// Pictures in tabs (group F, ext/app/docs.mjs, made for other features to use), when that feature is there and switched on
+async function tabsOf(paint) {
+  if (!paint.app.ext?.features?.some(f => f.feature?.id === 'app.tabs')) return null;
+  try { const d = (await import('../app/docs.mjs?v=0')).docsFor(paint); return d.tabsOn() ? d : null; } catch { return null; }
+}
+// Edit contents: the original opens as its own picture (in a tab of its own when Paint has tabs, else in place of the
+// picture, which comes back afterwards). "Save to smart object" (or Ctrl+S) puts it back, Cancel leaves it.
 export async function editContents(paint, l = paint.layer) {
   if (typeOf(l) !== SMART) return;
-  const st = stateOf(paint);
-  if (st.editing) { paint.toast('The contents of a smart object are open already: save them or cancel first.'); return; }
+  const st = stateOf(paint), e0 = st.editing;
+  if (e0?.tab && !e0.docs.tab(e0.tab)) endEditing(paint); // its tab was closed
+  else if (e0) {
+    if (e0.tab) { await e0.docs.switchTo(e0.tab); return; }
+    paint.toast('The contents of a smart object are open already: save them or cancel first.'); return;
+  }
   await paint.app.commitPending?.();
-  const c = l.ext.smart.content, back = paint.documentState();
+  const c = l.ext.smart.content, back = paint.documentState(), docs = await tabsOf(paint), from = docs?.active ?? null;
   const doc = { width: c.width, height: c.height, resolution: c.resolution || paint.doc.resolution, layers: c.layers.map(x => { const y = copyLayer(x, x.name); y.data = new Uint8ClampedArray(x.data); return y; }) };
-  st.editing = { back, l, doc, name: l.name, opening: true };
+  const e = st.editing = { back, l, doc, name: l.name, opening: true, docs, from, tab: null, off: null };
   paint.openDocument(doc, l.name + ' (smart object contents)');
-  st.editing.opening = false;
-  st.editing.doc = paint.doc;
+  e.opening = false;
+  e.doc = paint.doc;
+  if (docs && docs.active !== from) { // a tab of its own: the picture with the smart object stays in its tab
+    e.tab = docs.active;
+    e.off = docs.onChange(() => { if (st.editing === e && !docs.tab(e.tab)) endEditing(paint); });
+  }
   showBar(paint);
+}
+function endEditing(paint) { const st = stateOf(paint), e = st.editing; if (!e) return; e.bar?.remove(); e.off?.(); st.editing = null; }
+// Back to the picture with the smart object; false when it is not open any more
+async function goBack(paint, e) {
+  if (!e.tab) { await paint.switchDocument(e.back); return true; }
+  const docs = e.docs; if (!docs.tab(e.from)) return false;
+  await docs.switchTo(e.from);
+  if (docs.tab(e.tab)) await docs.drop(e.tab); // (its changes went into the smart object, or were given up with Cancel)
+  return true;
 }
 function showBar(paint) {
   const st = stateOf(paint), e = st.editing, slot = paint.slot('top'); if (!e || !slot) return;
@@ -240,13 +264,14 @@ function showBar(paint) {
 function closeBar(paint) { const st = stateOf(paint); st.editing?.bar?.remove(); }
 export async function saveContents(paint) {
   const st = stateOf(paint), e = st.editing; if (!e || paint.doc !== e.doc) return;
+  if (e.tab && !e.docs.tab(e.from)) { paint.toast('The picture with the smart object was closed, so these contents cannot be put back. Save them as a file if you want to keep them.'); return; }
   await paint.app.commitPending?.();
   const d = paint.doc;
   await settle(paint.app, d.layers);
   const content = { width: d.width, height: d.height, resolution: d.resolution, layers: d.layers.map(x => { const y = copyLayer(x, x.name); y.data = new Uint8ClampedArray(x.data); return y; }) };
   contentImage(paint, content); // drawn now, while its own picture is open
-  closeBar(paint); st.editing = null;
-  await paint.switchDocument(e.back);
+  endEditing(paint);
+  if (!await goBack(paint, e)) return;
   const l = e.l;
   if (!paint.layers.includes(l) || typeOf(l) !== SMART) { paint.toast('The smart object is not in the picture any more, so the edited contents were not put back.'); return; }
   await paint.step('Edit smart object contents', () => {
@@ -266,8 +291,9 @@ async function leaveContents(paint, ask = false) {
     const r = await paint.dialog('Go back', { body: paint.ui.h('p', { class: 'pt-msg', textContent: 'This picture has changes that are not saved. Leave it and go back to the picture with the smart object?' }), buttons: [['Go back', 'ok', { primary: true }], ['Stay here', 'cancel']] }).result;
     if (r !== 'ok') return;
   }
-  closeBar(paint); st.editing = null;
-  await paint.switchDocument(e.back);
+  endEditing(paint);
+  if (e.tab && !e.docs.tab(e.from)) return; // (the picture with the smart object was closed: these contents stay open)
+  await goBack(paint, e);
 }
 export async function rasterize(paint, l = paint.layer) {
   if (typeOf(l) !== SMART) return;
@@ -327,7 +353,11 @@ export default {
     paint.on('history', () => sync(paint));
     paint.on('doc', () => {
       const st = stateOf(paint), e = st.editing;
-      if (e && !e.opening) { if (paint.doc === e.back.doc) { closeBar(paint); st.editing = null; } else showBar(paint); }
+      if (e && !e.opening) {
+        if (e.tab) { if (!e.docs.tab(e.tab)) endEditing(paint); else if (paint.doc === e.doc) showBar(paint); else closeBar(paint); } // the bar shows on the contents' own tab
+        else if (paint.doc === e.back.doc) endEditing(paint);
+        else showBar(paint);
+      }
       sync(paint, true);
     });
     paint.on('command', ({ path } = {}) => { // the crop box of "Crop to selection" and "Trim", for smart objects (see cropMatrix)
