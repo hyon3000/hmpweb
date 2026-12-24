@@ -1,6 +1,6 @@
 // Node test (no browser): window planning of the G-code preview UI (visual-viewers/gcode-ui/window-plan.mjs).
 import assert from 'node:assert/strict';
-import { pickBudget, planRequest, needsReload, simplifiedNote, rowsOf } from './visual-viewers/gcode-ui/window-plan.mjs';
+import { pickBudget, planRequest, needsReload, simplifiedNote, rowsOf } from './visual-viewers/gcode-ui/window-plan.mjs?v=e0146ba6';
 let ok = 0; const t = (c, m) => { assert.ok(c, m); ok++; console.log('ok   ' + m); };
 t(pickBudget({}) === 1500000, 'default budget is 1.5 M vertices');
 t(pickBudget({ deviceMemory: 8 }) > 1500000, 'more memory -> larger budget');

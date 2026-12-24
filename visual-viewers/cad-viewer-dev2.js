@@ -192,7 +192,7 @@ async function mountCad(file,container,{signal,plate,solid}={}){
  const input=format==='dwg'&&!directDwg?await convertDwg(file,signal):{file};cacheName=input.cacheName;
  if(!container.isConnected)throw Error('Viewer closed.');
  const lib=await libPromise;if(closed)throw new DOMException('Cancelled','AbortError');
- if(format==='gcode'&&!directDwg&&globalThis.hmpGcodeUi!==false){try{gui=await (await import(new URL('../gcode-ui/mount.mjs',assets).href)).prepareGcodeUi(container);}catch{gui=null;}if(closed){gui?.dispose();throw new DOMException('Cancelled','AbortError');}}
+ if(format==='gcode'&&!directDwg&&globalThis.hmpGcodeUi!==false){try{gui=await (await import(new URL('../gcode-ui/mount.mjs?v=09b1b227',assets).href)).prepareGcodeUi(container);}catch{gui=null;}if(closed){gui?.dispose();throw new DOMException('Cancelled','AbortError');}}
  worker=new Worker(new URL(directDwg?'dwg-direct-worker.mjs?v=47db0380':'paged-cad-worker.js?v=0fcf4c56',assets),{type:'module'});
  const initial=new Promise((resolve,reject)=>{resolveReady=resolve;rejectReady=reject;});
  worker.onmessage=({data:m})=>{

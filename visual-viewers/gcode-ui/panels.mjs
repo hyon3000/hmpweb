@@ -1,5 +1,5 @@
 // Legend (colours, line types, options) and statistics panels. Pure DOM + the gmeta object; the renderer is reached through callbacks.
-import { h } from './sliders.mjs';
+import { h } from './sliders.mjs?v=69a87761';
 
 export const fmtTime = s => { if (!(s > 0)) return '–'; s = Math.round(s); const d = Math.floor(s / 86400), hh = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60; return [d && d + 'd', (hh || d) && hh + 'h', (m || hh || d) && m + 'm', !d && !hh && ss + 's'].filter(Boolean).join(' '); };
 export const fmtLen = mm => (mm >= 1000 ? (mm / 1000).toFixed(2) + ' m' : mm.toFixed(0) + ' mm');

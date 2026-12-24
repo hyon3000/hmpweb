@@ -2,22 +2,20 @@
 // Entry: prepareGcodeUi(container) -> null (no WebGL2 / renderer: the caller keeps the old viewer) or {start(bus, hooks), dispose()}.
 //   bus = {last: latest gmeta or null, fn: set by us -> called with every gmeta / gwindow message, post(msg)} (the worker connection, owned by the caller).
 // The renderer comes from globalThis.hmpGcodeRendererFactory (tests) or visual-viewers/gcode-vg/vg-api.mjs (createGcodeRenderer(canvas, {})).
-import { Camera, attachCameraInput } from './camera.mjs';
-import { pickBudget, isMobile, planRequest, needsReload, simplifiedNote } from './window-plan.mjs';
-import { createLayerSlider, createMoveBar, h } from './sliders.mjs';
-import { createLegend, createStats } from './panels.mjs';
-import { CSS } from './ui-style.mjs';
-import { defaultFeatureColor } from './feature-colors.mjs';
-import { fmtTime } from './panels.mjs';
+import { Camera, attachCameraInput } from './camera.mjs?v=fe0a6332';
+import { pickBudget, isMobile, planRequest, needsReload, simplifiedNote } from './window-plan.mjs?v=e0146ba6';
+import { createLayerSlider, createMoveBar, h } from './sliders.mjs?v=69a87761';
+import { createLegend, createStats, fmtTime } from './panels.mjs?v=9e3719ef';
+import { CSS } from './ui-style.mjs?v=bfe40e0c';
+import { defaultFeatureColor } from './feature-colors.mjs?v=7e21305a';
 
 const LS_COLORS = 'hmp.gcode.roleColors';
 const DEFAULT_TOOLS = ['#ff8a00', '#2f8cff', '#35c759', '#ff3b6b', '#c05cff', '#ffd60a', '#00c7be', '#a2845e'];
-const ORIGIN = new URL('../gcode-vg/', import.meta.url);
 
 async function makeRenderer(canvas) {
   const f = globalThis.hmpGcodeRendererFactory;
   if (f) return await f(canvas, {});
-  const mod = await import(new URL('vg-api.mjs', ORIGIN).href);
+  const mod = await import(new URL('../gcode-vg/vg-api.mjs?v=d5f341ed', import.meta.url).href);
   return await mod.createGcodeRenderer(canvas, {});
 }
 
