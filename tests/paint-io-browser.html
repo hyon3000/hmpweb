@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Paint io browser test page</title></head><body>test page for test-paint-io-browser.py
+<script type="module">
+// The test code lives in the page itself: modules imported from a Selenium script run in a different JavaScript realm.
+window.paintIoRun = async () => {
+  const out = {};
+  const io = await import('/visual-viewers/paint/io/index.mjs?v=0');
+  const bl = await import('/visual-viewers/paint/io/blend.mjs?v=0');
+  const { makeSample } = await import('/tests/paint-io-sample.mjs?v=0');
+  const s = makeSample();
+  out.formats = io.formats();
+  const eq = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+  for (const f of ['psd', 'ora']) {
+    const blob = await io.writeLayered(s, f), bytes = new Uint8Array(await blob.arrayBuffer());
+    const d = await io.readLayered(blob, f);
+    out[f] = { size: bytes.length, layers: d.layers.length, names: d.layers.slice(0, 3).map(l => l.name), blend: d.layers.map(l => l.blend).join(),
+      pixelsSame: d.layers.filter((l, i) => eq(l.data, f === 'ora' && s.layers[i].mask ? l.data : s.layers[i].data)).length, groups: JSON.stringify(d.layers[2].group), mask: !!d.layers[2].mask, magic: String.fromCharCode(...bytes.slice(0, 4)) };
+  }
+  // canvas compositor against the JS compositor
+  const a = bl.flattenCanvas(s), b = bl.flattenJS(s); let sum = 0, max = 0;
+  for (let i = 0; i < a.length; i++) { const e = Math.abs(a[i] - b[i]); sum += e; if (e > max) max = e; }
+  out.compose = { mean: sum / a.length, max };
+  // exact colours under low alpha survive a PSD round trip and an ORA round trip (PNG written by HMPStreamPNG, decoded through the canvas)
+  const low = { width: 4, height: 4, layers: [{ name: 'low', x: 0, y: 0, width: 4, height: 4, data: new Uint8ClampedArray(64).map((_, i) => i % 4 === 3 ? 3 : (i * 37) % 256), opacity: 1, visible: true, blend: 'normal' }] };
+  for (const f of ['psd', 'ora']) { const d = await io.readLayered(await io.writeLayered(low, f), f); let diff = 0; for (let i = 0; i < 64; i++) if (i % 4 !== 3) diff = Math.max(diff, Math.abs(d.layers[0].data[i] - low.layers[0].data[i])); out['low_' + f] = diff; }
+  // GIMP-made files
+  for (const f of ['xcf', 'psd']) { const r = await fetch('/tests/fixtures/paint/fixture.' + f); const d = await io.readLayered(await r.blob(), f); out['gimp_' + f] = { layers: d.layers.length, folder: JSON.stringify(d.layers[3].group), notes: d.notes.length }; }
+  // the PSD viewer readers use the same shared parser: raster-region.js (page and worker) loads psd-parse.js by itself
+  await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = '/visual-viewers/raster-region.js'; sc.onload = res; sc.onerror = rej; document.head.append(sc); });
+  const psdBlob = await (await fetch('/tests/fixtures/paint/fixture.psd')).blob();
+  delete globalThis.HMPPsdParse; out.hadParserBefore = !!globalThis.HMPPsdParse;
+  const info = await HMPRasterRegion.openPSD(psdBlob, new AbortController().signal);
+  const px = await info.render({ x: 0, y: 0, w: info.width, h: info.height, cols: info.width, rows: info.height }, new AbortController().signal);
+  out.region = { w: info.width, h: info.height, format: info.format, nonBlack: px.some((v, i) => i % 4 < 3 && v > 0), parserLoaded: !!globalThis.HMPPsdParse };
+  await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = '/hmp-psd-viewer.js'; sc.onload = res; sc.onerror = rej; document.head.append(sc); });
+  delete globalThis.HMPPsdParse;
+  const v = await globalThis.hmpPsd.open(psdBlob), vp = await v.render({ x: 0, y: 0, w: 64, h: 48, cols: 64, rows: 48 });
+  out.viewer = { w: v.width, h: v.height, sameAsRegion: vp.length === px.length && vp.every((x, i) => x === px[i] || i % 4 === 3), parser: !!globalThis.HMPPsdParse };
+  const wk = new Worker('/visual-viewers/raster-worker.js');
+  out.worker = await new Promise((res) => { wk.onmessage = (e) => res(e.data.meta ? { w: e.data.meta.width, h: e.data.meta.height } : e.data); wk.onerror = (e) => res({ error: String(e.message) }); wk.postMessage({ id: 1, type: 'open', kind: 'psd', file: psdBlob }); });
+  wk.terminate();
+  // friendly failure
+  try { await io.readLayered(new Blob([new Uint8Array(40)]), 'psd'); out.bad = 'no error'; } catch (e) { out.bad = e.message; }
+  try { await io.writeLayered({ width: 40000, height: 5, layers: [] }, 'psd'); out.big = 'no error'; } catch (e) { out.big = e.message; }
+  return out;
+};
+</script></body></html>
