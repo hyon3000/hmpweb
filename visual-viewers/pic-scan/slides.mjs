@@ -16,9 +16,9 @@ const rootOf = container => container?.querySelector?.('[data-hmp-pptx-pages]') 
 export const supports = (ext, container) => { const r = rootOf(container); return !!r && (EXT.test(ext || '') || (PPT.test(ext || '') && !!r.hmpPptx?.fileFor)); };
 
 const cache = new WeakMap();   // file -> { pkg, slides: [part], size, text: Map }
-async function open(file, signal) {
+async function open(file) {   // no signal: the package is cached for later scans, so one scan being cancelled must not break it
   let c = cache.get(file); if (c) return c;
-  const pkg = await openPackage(file, signal), read = async n => dec.decode(await pkg.readPart(n, 8 * 1024 * 1024));
+  const pkg = await openPackage(file), read = async n => dec.decode(await pkg.readPart(n, 8 * 1024 * 1024));
   const pres = await read(pkg.main), root = parseXml(pres), p = kid(root.kids.find(k => local(k) === 'presentation'), 'sldIdLst');
   const sz = kid(root.kids.find(k => local(k) === 'presentation'), 'sldSz');
   const slides = [];
@@ -67,8 +67,10 @@ export async function scan(ctx) {
     const set = new Set(root?.hmpSlideSkips?.get(page + 1) ?? []); on ? set.add(String(cid)) : set.delete(String(cid));
     if (root?.hmpRedrawSlide) await root.hmpRedrawSlide(page + 1, set);
   };
-  for (const pg of pages) {
-    const c = await open(asPpt ? await root.hmpPptx.fileFor(pg.index) : ctx.file, signal);   // a PPT slide is a small PPTX of its own: its only slide is slide 0
+  // only the slides on screen and one screen around them (a deck of hundreds of slides: the slide view keeps a few alive; the view asks again when it is scrolled)
+  const vh = globalThis.innerHeight || 800, near = pg => !pg.rect || (pg.rect.top < vh * 2.5 && pg.rect.top + pg.rect.height > -vh * 1.5);
+  for (const pg of pages.filter(near)) {
+    const c = await open(asPpt ? await root.hmpPptx.fileFor(pg.index) : ctx.file); signal?.throwIfAborted();   // a PPT slide is a small PPTX of its own: its only slide is slide 0
     const part = c.slides[asPpt ? 0 : pg.index]; if (!part) continue;
     let rec = c.parsed.get(part);
     if (!rec) {
