@@ -2,10 +2,11 @@
 import { load as loadModel, limits, paragraphs as paragraphObjects, finalize, TOO_BIG } from './doc-model.mjs?v=8bf5580d';
 import { applyParagraphEdits, textOf, baseSpansOf, uniqueNames } from '../common/edits.mjs?v=1b445f45';
 import { capsFor, normColor } from '../common/charfmt.mjs?v=a7f94eec';
-import { classifyLoadError } from '../common/bytes.mjs?v=2922f7f6';
-import { save as saveDocx, saveChunks, buildDocx } from './docx-writer.mjs?v=53ff3277';
+import { classifyLoadError, RebuildError } from '../common/bytes.mjs?v=2922f7f6';
+import { saveChunks as chunksDocx, buildDocx } from './docx-writer.mjs?v=53ff3277';
+import { groupByPara, withPictures, blobOf } from '../common/pictures.mjs';
 
-export { limits, finalize, saveChunks, buildDocx };
+export { limits, finalize, buildDocx };
 export { RebuildError } from '../common/bytes.mjs?v=2922f7f6';
 export const inputExts = ['doc', 'dot']; // same list the viewer's legacy reader accepts
 export const outputExt = 'docx';
@@ -53,4 +54,36 @@ export function baseSpans(model, id) {
   }, 'text');
 }
 export const fonts = (model) => uniqueNames([...paragraphObjects(model)].flatMap((p) => p.runs.map((r) => r.font)));
-export function save(model) { return saveDocx(model); }
+
+/**
+ * Pictures added by the user: save(model, {pictures}) / saveChunks(model, {pictures}) (see ../common/pictures.mjs).
+ * at = {kind:'flow', para:'p<N>', after, page?, x?, y?}: with page/x/y the picture floats (wp:anchor, relativeFrom=page, in front of the text, no wrap)
+ * on the anchor paragraph at x/y pt from the page's top-left (Word puts it on the page where that paragraph is, so `page` is not needed);
+ * without them it is inline in a new paragraph before / after the anchor paragraph. The model is left unchanged.
+ */
+function addPictures(model, pics, undo) {
+  const groups = groupByPara(pics);
+  const home = new Map();
+  const walk = (arr) => { for (const b of arr) { if (b.kind === 'paragraph') home.set(b.id, [arr, b]); else if (b.kind === 'table') for (const r of b.rows) for (const c of r.cells) walk(c.paragraphs); } };
+  walk(model.blocks);
+  const n0 = model.media.length;
+  undo.add(() => { model.media.length = n0; });
+  const run = (p, float) => {
+    const media = model.media.push({ id: `m${model.media.length}`, mime: p.mime, ext: p.ext, bytes: p.bytes, pixels: p.pxW * p.pxH }) - 1;
+    return { picture: { media, width: Math.round(p.w * 20), height: Math.round(p.h * 20), name: p.name, ...(float ? { float: { x: p.at.x * 20, y: p.at.y * 20 } } : {}) } };
+  };
+  for (const [para, g] of groups) {
+    const h = home.get(para);
+    if (!h) throw new RebuildError('id', 'Unknown paragraph ' + para + '.');
+    const mk = (p) => ({ kind: 'paragraph', style: {}, runs: [run(p, false)] });
+    if (g.before.length) undo.insert(h[0], h[1], false, g.before.map(mk));
+    if (g.after.length) undo.insert(h[0], h[1], true, g.after.map(mk));
+    if (g.float.length) {
+      const added = g.float.map((p) => run(p, true));
+      h[1].runs.push(...added);
+      undo.add(() => { for (const r of added) { const i = h[1].runs.indexOf(r); if (i >= 0) h[1].runs.splice(i, 1); } });
+    }
+  }
+}
+export async function* saveChunks(model, opts = {}) { yield* withPictures(model, opts.pictures, addPictures, () => chunksDocx(model)); }
+export const save = (model, opts) => blobOf(saveChunks(model, opts), outputMime);

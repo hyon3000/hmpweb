@@ -9,6 +9,7 @@ import {newTables} from '../../rtf/rtf-tables.mjs';
 import {toBlob as anyBlob} from '../common/bytes.mjs?v=2922f7f6';
 import {applyRunEdits, replaceRunRange, baseSpansOf, uniqueNames} from '../common/edits.mjs?v=1b445f45';
 import {capsFor, normColor, ptToHalf} from '../common/charfmt.mjs?v=a7f94eec';
+import {groupByPara, withPictures, blobOf} from '../common/pictures.mjs';
 
 export const outputExt = 'rtf';
 export const outputMime = 'application/rtf';
@@ -160,7 +161,31 @@ const BLIP = {png: '\\pngblip', jpeg: '\\jpegblip', emf: '\\emfblip', wmf: '\\wm
 const hex = u8 => { let s = ''; for (let i = 0; i < u8.length; i++) s += (u8[i] < 16 ? '0' : '') + u8[i].toString(16); return s; };
 
 // Async generator of string chunks (ASCII). Memory: the model plus one chunk.
-export async function* saveChunks(model, {signal} = {}) {
+// opts.pictures: pictures the user added (common/pictures.mjs). Each is written as {\pict\pngblip|\jpegblip ...} in its own
+// paragraph before / after the paragraph `at.para` ('p<N>'); the model itself is left unchanged.
+export async function* saveChunks(model, opts = {}) {
+  yield* withPictures(model, opts.pictures, addPictures, () => saveChunks0(model, opts));
+}
+function addPictures(model, pics, undo) {
+  const groups = groupByPara(pics, {floating: false});
+  const home = new Map();   // paragraph -> array holding it
+  const walk = (arr) => { for (const b of arr) { if (b.t === 'p') home.set(b.id, [arr, b]); else if (b.t === 'row') for (const c of b.cells) walk(c.bl); } };
+  walk(model.blocks);
+  const n0 = model.blobs.length;
+  undo.add(() => { model.blobs.length = n0; });
+  for (const [para, g] of groups) {
+    const h = home.get(para);
+    if (!h) throw new RebuildError('id', 'Unknown paragraph ' + para + '.');
+    const mk = (p) => {
+      const idx = model.blobs.push({blob: new Blob([p.bytes], {type: p.mime}), kind: p.ext}) - 1;
+      const pw = p.pxW ? Math.round(p.pxW * 2540 / 96) : 0, ph = p.pxH ? Math.round(p.pxH * 2540 / 96) : 0;
+      return {t: 'p', a: 0, rs: [{img: idx, gw: Math.round(p.w * 20), gh: Math.round(p.h * 20), pw, ph, w: Math.round(p.w * 96 / 72), h: Math.round(p.h * 96 / 72)}]};
+    };
+    if (g.before.length) undo.insert(h[0], h[1], false, g.before.map(mk));
+    if (g.after.length) undo.insert(h[0], h[1], true, g.after.map(mk));
+  }
+}
+async function* saveChunks0(model, {signal} = {}) {
   const {fonts, colors} = collectTables(model);
   const d = model.doc;
   let h = '{\\rtf1\\ansi\\ansicpg1252\\uc1\\deff0\n{\\fonttbl';
@@ -193,8 +218,12 @@ export async function* saveChunks(model, {signal} = {}) {
         const tag = bl && BLIP[bl.kind];
         if (!tag || bl.blob.size > limits.maxImageBytes) { dropped.images++; continue; }
         let hd = '{\\pict' + tag;
-        if (r.w) hd += `\\picwgoal${Math.round(r.w * 15)}`;
-        if (r.h) hd += `\\pichgoal${Math.round(r.h * 15)}`;
+        if (r.pw && r.ph) hd += `\\picw${r.pw}\\pich${r.ph}`;   // natural size, HIMETRIC (pictures added by the user)
+        if (r.gw && r.gh) hd += `\\picwgoal${r.gw}\\pichgoal${r.gh}`;   // shown size, twips
+        else {
+          if (r.w) hd += `\\picwgoal${Math.round(r.w * 15)}`;
+          if (r.h) hd += `\\pichgoal${Math.round(r.h * 15)}`;
+        }
         yield hd + '\n';
         for (let o = 0; o < bl.blob.size; o += 32768) {
           const u8 = new Uint8Array(await bl.blob.slice(o, o + 32768).arrayBuffer());
@@ -263,8 +292,4 @@ export async function* saveChunks(model, {signal} = {}) {
   model.saveReport = {droppedImages: dropped.images};
 }
 
-export async function save(model, opts) {
-  const parts = [];
-  for await (const c of saveChunks(model, opts)) parts.push(c);
-  return new Blob(parts, {type: outputMime});
-}
+export const save = (model, opts) => blobOf(saveChunks(model, opts), outputMime);

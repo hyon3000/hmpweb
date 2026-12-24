@@ -90,7 +90,14 @@ export function buildDocx(model) {
   const picture = (pic) => {
     const rel = mediaRel(pic.media); if (!rel) return '';
     const cx = clampInt(pic.width * 635, 9525, 12e6, 1e6), cy = clampInt(pic.height * 635, 9525, 12e6, 1e6);
-    return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${rel.n}" name="Picture ${rel.n}"/><wp:cNvGraphicFramePr/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${rel.n}" name="image${rel.n}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rel.id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+    const gfx = `<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${rel.n}" name="image${rel.n}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rel.id}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`;
+    // A floating picture (pic.float = {x, y} in twips from the page's top-left): anchored to the paragraph, in front of the text, no wrapping.
+    if (pic.float) {
+      const ox = clampInt(pic.float.x * 635, -12e6, 1.2e8, 0), oy = clampInt(pic.float.y * 635, -12e6, 1.2e8, 0);
+      const name = xmlEsc(pic.name || `Picture ${rel.n}`);
+      return `<w:r><w:drawing><wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${251659264 + rel.n * 1024}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="page"><wp:posOffset>${ox}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="page"><wp:posOffset>${oy}</wp:posOffset></wp:positionV><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/><wp:docPr id="${rel.n}" name="${name}" descr="${name}"/><wp:cNvGraphicFramePr/>${gfx}</wp:anchor></w:drawing></w:r>`;
+    }
+    return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${rel.n}" name="Picture ${rel.n}"/><wp:cNvGraphicFramePr/>${gfx}</wp:inline></w:drawing></w:r>`;
   };
   const para = (p, extra = '') => {
     let body = '';

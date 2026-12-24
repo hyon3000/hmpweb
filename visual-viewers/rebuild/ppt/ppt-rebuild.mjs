@@ -1,11 +1,12 @@
 // Public API of the .ppt -> .pptx rebuild module. See ../README.md.
 import { load as loadModel, limits, paragraphs as paragraphObjects, finalize, TOO_BIG } from './ppt-model.mjs?v=98d6d65d';
-import { save as savePptx, saveChunks, buildPptx } from './pptx-writer.mjs?v=702ca632';
+import { saveChunks as chunksPptx, buildPptx } from './pptx-writer.mjs?v=702ca632';
+import { withPictures, blobOf } from '../common/pictures.mjs';
 import { applyParagraphEdits, textOf, baseSpansOf, uniqueNames } from '../common/edits.mjs?v=1b445f45';
 import { capsFor, normColor } from '../common/charfmt.mjs?v=a7f94eec';
-import { classifyLoadError } from '../common/bytes.mjs?v=2922f7f6';
+import { classifyLoadError, RebuildError } from '../common/bytes.mjs?v=2922f7f6';
 
-export { limits, finalize, saveChunks, buildPptx };
+export { limits, finalize, buildPptx };
 export { RebuildError, friendlyError } from '../common/bytes.mjs?v=2922f7f6';
 export const inputExts = ['ppt', 'pps']; // same list the viewer's legacy reader accepts
 export const outputExt = 'pptx';
@@ -49,4 +50,33 @@ export function baseSpans(model, id) {
   }, 'text');
 }
 export const fonts = (model) => uniqueNames([...paragraphObjects(model)].flatMap((p) => p.runs.map((r) => r.font)));
-export const save = savePptx;
+
+/**
+ * Pictures added by the user: save(model, {pictures}) / saveChunks(model, {pictures}) (see ../common/pictures.mjs).
+ * at = {kind:'page', page, x, y}: a picture shape on slide `page` (0-based), top-left x/y pt from the slide's top-left, drawn on top of the
+ * slide's other shapes. at = {kind:'flow', para:'s<slide>.sh<n>.p<m>', after} is also accepted: the picture goes on that slide, with its top-left
+ * at the shape's top-left (before) or just below the shape (after), unless page/x/y are given. The model is left unchanged.
+ */
+function addPictures(model, pics, undo) {
+  const n0 = model.media.length;
+  undo.add(() => { model.media.length = n0; });
+  for (const p of pics) {
+    let si, x, y;
+    if (p.at.kind === 'page') { si = p.at.page; x = p.at.x; y = p.at.y; }
+    else if (p.at.kind === 'flow') {
+      const m = /^s(\d+)\.sh(\d+)(?:\.|$)/.exec(p.at.para || '');
+      if (!m && !Number.isInteger(p.at.page)) throw new RebuildError('id', 'Unknown paragraph ' + p.at.para + '.');
+      si = Number.isInteger(p.at.page) && Number.isFinite(p.at.x) && Number.isFinite(p.at.y) ? p.at.page : +m[1];
+      if (Number.isFinite(p.at.x) && Number.isFinite(p.at.y)) { x = p.at.x; y = p.at.y; }
+      else { const sh = model.slides[si]?.shapes[+m[2]]; if (!sh) throw new RebuildError('id', 'Unknown paragraph ' + p.at.para + '.'); x = sh.x / 8; y = (sh.y + (p.at.after ? sh.h : 0)) / 8; }
+    } else throw new RebuildError('range', 'Slides take pictures placed on a slide.');
+    const slide = model.slides[si];
+    if (!slide || !Number.isFinite(x) || !Number.isFinite(y)) throw new RebuildError('range', 'There is no slide ' + (si + 1) + '.');
+    const media = model.media.push({ id: `m${model.media.length}`, mime: p.mime, ext: p.ext, bytes: p.bytes, pixels: p.pxW * p.pxH }) - 1;
+    const shape = { kind: 'picture', media, x: x * 8, y: y * 8, w: p.w * 8, h: p.h * 8 };   // slide units are 1/576 inch = 1/8 pt
+    slide.shapes.push(shape);
+    undo.add(() => { const i = slide.shapes.indexOf(shape); if (i >= 0) slide.shapes.splice(i, 1); });
+  }
+}
+export async function* saveChunks(model, opts = {}) { yield* withPictures(model, opts.pictures, addPictures, () => chunksPptx(model)); }
+export const save = (model, opts) => blobOf(saveChunks(model, opts), outputMime);
