@@ -31,6 +31,13 @@ class CageTool extends MeshTool {
     this.update();
     return true;
   }
+  // the first point clicked again (or Enter): the cage is closed and its inside lifted
+  closeCage() {
+    this.remember(); this.closed = true;
+    if (!this.lift()) return;
+    this.paint.settings.set('mode', 'deform'); syncOptions();
+    this.paint.toast('Now drag the cage\'s points (Shift+click picks several); the inside follows. Enter applies.');
+  }
   snapshot() { return { src: this.src.slice(), dst: this.dst.slice(), closed: this.closed }; }
   restore(s) {
     const reopen = s.closed !== this.closed || s.src.some((v, i) => v !== this.src[i]);
@@ -57,7 +64,7 @@ class CageTool extends MeshTool {
     if (!this.D || this.applying) return;
     const k = this.pointAt(p);
     if (!this.closed) {
-      if (k === 0 && this.src.length >= 6) { this.remember(); this.closed = true; this.lift(); this.paint.settings.set('mode', 'deform'); syncOptions(); this.paint.toast('Now drag the cage\'s points; the inside follows. Enter applies.'); return; }
+      if (k === 0 && this.src.length >= 6) { this.closeCage(); return; }
       if (k >= 0) { this.remember(); this.drag = { what: 'adjust', k: [k], last: p }; return; }
       this.remember(); this.src.push(p.x, p.y); this.dst.push(p.x, p.y); this.editing = true; this.paint.view.redrawOverlay(); return;
     }
@@ -90,7 +97,7 @@ class CageTool extends MeshTool {
   cancelDrag() { if (this.drag) { this.drag = null; if (this.steps.length) this.cancel(); } }
   hover(p) { if (!this.D) return; const k = this.pointAt(p); this.hoverPt = p; this.paint.setCursor?.(k >= 0 ? (this.closed || k !== 0 ? 'move' : 'pointer') : this.closed ? null : 'crosshair'); this.paint.view.redrawOverlay(); }
   key(e) {
-    if (!this.closed && e.key === 'Enter' && this.src.length >= 6) { this.remember(); this.closed = true; this.lift(); this.paint.settings.set('mode', 'deform'); syncOptions(); return true; }
+    if (!this.closed && e.key === 'Enter' && this.src.length >= 6) { this.closeCage(); return true; }
     if (!this.closed && (e.key === 'Backspace' || e.key === 'Delete') && this.src.length) { this.remember(); this.src.splice(-2); this.dst.splice(-2); this.editing = this.src.length > 0; this.paint.view.redrawOverlay(); return true; }
     if (this.closed && (e.key === 'a' || e.key === 'A') && (e.ctrlKey || e.metaKey)) { this.picked = new Set(Array.from({ length: this.dst.length / 2 }, (_, i) => i)); this.paint.view.redrawOverlay(); return true; }
     return super.key(e);
@@ -123,7 +130,7 @@ export default {
       options: ui => [
         ui.choice({ label: 'Mode', key: 'mode', default: 'deform', choices: [['create', 'Make or adjust the cage'], ['deform', 'Move the cage to bend the picture']] }),
         ui.check({ label: 'Fill the original place with colour 2', key: 'fill', onChange: () => { const t = current; if (t?.closed && t.ses?.active) t.lift(); } }),
-        qualityChoice(ui), ...applyButtons(ui, () => current), ui.hint('Close the cage on its first point; Shift+click picks several points.'),
+        qualityChoice(ui), ...applyButtons(ui, () => current),
       ],
     });
     paint.addMenuItem({ menu: 'Edit/Transform', label: 'Cage', after: 'Puppet warp', run: p => p.setTool('cage') });

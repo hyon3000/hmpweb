@@ -186,7 +186,7 @@ try:
     @part('start')
     def _():
         check('Paint opens', install_helpers() is True)
-        check('the group B features loaded', wait(lambda: js("return ['view.turn','view.navigator','view.views'].every(id => __T.app.ext.features.some(f => f.feature.id === id))"), 10),
+        check('the group B features loaded', wait(lambda: js("return ['view.turn','view.navigator','view.views','transform.warp','transform.puppet','transform.cage','transform.cubism'].every(id => __T.app.ext.features.some(f => f.feature.id === id))"), 10),
               str(js("return __T.app.ext.features.map(f => f.feature.id)")))
         js("__T.app.setAdvanced(false)")
 
