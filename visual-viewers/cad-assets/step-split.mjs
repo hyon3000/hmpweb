@@ -137,6 +137,18 @@ export class EntityReader {
     }
     return out;
   }
+  // Calls cb(id, text) for every id, in file order, reading the file in one forward sweep (never holds more than one window).
+  async each(ids, cb) {
+    const items = []; for (const id of ids) if (this.index.get(id)) items.push([this.index.off, this.index.len, id]);
+    items.sort((x, y) => x[0] - y[0]); let i = 0;
+    while (i < items.length) {
+      let j = i, end = items[i][0] + items[i][1];
+      while (j + 1 < items.length && items[j + 1][0] - end < 262144 && items[j + 1][0] + items[j + 1][1] - items[i][0] < 8 * 1024 * 1024) { j++; end = Math.max(end, items[j][0] + items[j][1]); }
+      const buf = await readSlice(this.file, items[i][0], end);
+      for (let k = i; k <= j; k++) cb(items[k][2], dec.decode(buf.subarray(items[k][0] - items[i][0], items[k][0] - items[i][0] + items[k][1])));
+      i = j + 1;
+    }
+  }
   remember(id, t) { if (this.hot.size > 30000) this.hot.clear(); this.hot.set(id, t); }
 }
 
@@ -174,57 +186,65 @@ async function unitScale(reader, ctxId, cache) {
   cache.set(ctxId, s); return s;
 }
 
+// One forward sweep over every skeleton entity (representations, links, styled items): keeps small parsed facts, never the texts.
+async function loadSkeleton(file, indexed) {
+  if (indexed.skeleton) return indexed.skeleton;
+  const { index, lists } = indexed, reader = new EntityReader(file, index), rootSet = new Set(lists.roots);
+  const sk = { reader, items: new Map(), ctxOf: new Map(), rootCtx: new Map(), pdsTarget: new Map(), pdRep: new Map(), nauoPds: new Map(), cdsr: [], styleMap: new Map(), fallbackCtx: null };
+  const sdr = [], k2 = new Map();
+  for (const [k, ids] of [['rep', lists.reps], ['sdr', lists.sdr], ['pds', lists.pds], ['nauo', lists.nauo], ['cdsr', lists.cdsr], ['sty', lists.styled]]) for (const id of ids) k2.set(id, k);
+  const all = new Uint32Array(k2.size); let n = 0; for (const id of k2.keys()) all[n++] = id;
+  await reader.each(all, (id, t) => {
+    const k = k2.get(id), r = argRefs(t);
+    if (k === 'rep') { const c = r.at(-1); sk.ctxOf.set(id, c); if (sk.fallbackCtx === null) sk.fallbackCtx = c; const it = r.slice(0, -1).filter(x => rootSet.has(x)); sk.items.set(id, it); for (const x of it) sk.rootCtx.set(x, c); }
+    else if (k === 'sdr') sdr.push(r); else if (k === 'pds') sk.pdsTarget.set(id, r.at(-1)); else if (k === 'nauo') sk.nauoPds.set(id, [r.at(-2), r.at(-1)]);
+    else if (k === 'cdsr') sk.cdsr.push(r); else { const item = r.at(-1); let a = sk.styleMap.get(item); if (!a) sk.styleMap.set(item, a = []); a.push(id); }
+  });
+  k2.clear();
+  for (const r of sdr) { const pd = sk.pdsTarget.get(r[0]); if (pd !== undefined) sk.pdRep.set(pd, r[1]); }
+  sk.pdsOfNauo = new Map(); for (const [id, tgt] of sk.pdsTarget) if (sk.nauoPds.has(tgt)) sk.pdsOfNauo.set(id, tgt);
+  return indexed.skeleton = sk;
+}
+
 // Returns {instances: Map(rootId -> number[] of 12*k), roots: Uint32Array}
 export async function planInstances(file, indexed) {
-  const { index, lists } = indexed, reader = new EntityReader(file, index);
-  const roots = lists.roots, rootSet = new Set(roots);
-  const instances = new Map();
+  const { lists } = indexed, roots = lists.roots, instances = new Map();
   const add = (r, m) => { let a = instances.get(r); if (!a) instances.set(r, a = []); a.push(...m); };
-  if (!lists.cdsr.length || !lists.reps.length) { for (const r of roots) add(r, I12); return { instances, roots, assembly: false }; }
-  const tx = async ids => { const m = new Map(); for (let i = 0; i < ids.length; i += 20000) await reader.read(ids.subarray(i, i + 20000), m); return m; };
-  const cacheReader = new Map();
-  const repText = await tx(lists.reps), sdrText = await tx(lists.sdr), pdsText = await tx(lists.pds), nauoText = await tx(lists.nauo), cdsrText = await tx(lists.cdsr);
-  const pdsTarget = new Map(); for (const [id, t] of pdsText) pdsTarget.set(id, argRefs(t).at(-1));
-  const pdRep = new Map(); for (const [, t] of sdrText) { const r = argRefs(t); const pd = pdsTarget.get(r[0]); if (pd !== undefined) pdRep.set(pd, r[1]); }
-  const nauoPds = new Map(); for (const [id, t] of nauoText) { const r = argRefs(t); nauoPds.set(id, [r.at(-2), r.at(-1)]); }
-  const pdsOfNauo = new Map(); for (const [id, tgt] of pdsTarget) if (nauoPds.has(tgt)) pdsOfNauo.set(id, tgt);
-  const items = new Map(); const ctxOf = new Map(); // rep -> own roots, ctx
-  for (const [id, t] of repText) { const r = argRefs(t); ctxOf.set(id, r.at(-1)); items.set(id, r.slice(0, -1).filter(x => rootSet.has(x))); }
-  // edges parent -> [child, T(child->parent) in mm]
-  const edges = new Map(), isChild = new Set();
-  for (const [, t] of cdsrText) {
-    const [rr, pds] = argRefs(t); const rrm = await reader.read([rr]); const rt = rrm.get(rr); if (!rt) continue;
+  const sk = await loadSkeleton(file, indexed), reader = sk.reader;
+  if (!sk.cdsr.length || !sk.items.size) { for (const r of roots) add(r, I12); return { instances, roots, assembly: false }; }
+  const unitCache = new Map();
+  // level 1: the relation entities, level 2: the transformations, level 3: placements, level 4: points and directions (each one sweep)
+  const rrText = new Map(); await reader.each(sk.cdsr.map(r => r[0]), (id, t) => rrText.set(id, t));
+  const info = sk.cdsr.map(([rr, pds]) => {
+    const rt = rrText.get(rr); if (!rt) return null;
     let reps = groupRefs(rt, 'REPRESENTATION_RELATIONSHIP').slice(0, 2); if (reps.length < 2) reps = argRefs(rt).slice(0, 2);
-    const trans = groupRefs(rt, 'REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION')[0]; let child = reps[0], parent = reps[1];
-    const nauoId = pdsOfNauo.get(pds);
-    if (nauoId !== undefined) { const [ppd, cpd] = nauoPds.get(nauoId), pr = pdRep.get(ppd), cr = pdRep.get(cpd); if (pr !== undefined && cr !== undefined) { parent = pr; child = cr; } }
-    let M = I12;
-    if (trans !== undefined) {
-      const tm = await reader.read([trans]), tt = tm.get(trans);
-      if (tt && /ITEM_DEFINED_TRANSFORMATION/.test(tt)) {
-        const [a1, a2] = argRefs(tt).slice(0, 2), ax = await reader.read([a1, a2]), place = async id => { const at = ax.get(id); if (!at) return I12; const [p, z, x] = argRefs(at); const g = await reader.read([p, z, x]), v = (i, d) => { const n = g.has(i) ? nums(g.get(i)) : []; return n.length === 3 && n.every(Number.isFinite) ? n : d; }; return frame(v(p, [0, 0, 0]), v(z, [0, 0, 1]), v(x, [1, 0, 0])); };
-        const F1 = await place(a1), F2 = await place(a2); M = mul(F2, inv(F1));
-      }
-    }
-    const sc = await unitScale(reader, ctxOf.get(parent) ?? ctxOf.get(child), cacheReader); M = M.slice(); M[3] *= sc; M[7] *= sc; M[11] *= sc;
-    let e = edges.get(parent); if (!e) edges.set(parent, e = []); e.push([child, M]); isChild.add(child);
+    let child = reps[0], parent = reps[1]; const nauoId = sk.pdsOfNauo.get(pds);
+    if (nauoId !== undefined) { const [ppd, cpd] = sk.nauoPds.get(nauoId), pr = sk.pdRep.get(ppd), cr = sk.pdRep.get(cpd); if (pr !== undefined && cr !== undefined) { parent = pr; child = cr; } }
+    return { child, parent, trans: groupRefs(rt, 'REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION')[0] };
+  }).filter(Boolean); rrText.clear();
+  const idt = new Map(); await reader.each(info.map(x => x.trans).filter(x => x !== undefined), (id, t) => { if (/ITEM_DEFINED_TRANSFORMATION/.test(t)) idt.set(id, argRefs(t).slice(0, 2)); });
+  const axes = new Map(); { const ids = new Set(); for (const v of idt.values()) for (const a of v) ids.add(a); await reader.each(ids, (id, t) => axes.set(id, argRefs(t))); }
+  const vec = new Map(); { const ids = new Set(); for (const v of axes.values()) for (const a of v) ids.add(a); await reader.each(ids, (id, t) => vec.set(id, nums(t))); }
+  const frameOf = id => { const a = axes.get(id); if (!a) return I12; const v = (i, d) => { const n = vec.get(i); return n && n.length === 3 && n.every(Number.isFinite) ? n : d; }; return frame(v(a[0], [0, 0, 0]), v(a[1], [0, 0, 1]), v(a[2], [1, 0, 0])); };
+  const edges = new Map(), isChild = new Set();
+  for (const e of info) {
+    let M = I12; const tr = e.trans !== undefined ? idt.get(e.trans) : null;
+    if (tr) M = mul(frameOf(tr[1]), inv(frameOf(tr[0])));
+    const ctx = sk.ctxOf.get(e.parent) ?? sk.ctxOf.get(e.child), sc = ctx === undefined ? 1 : await unitScale(reader, ctx, unitCache); M = M.slice(); M[3] *= sc; M[7] *= sc; M[11] *= sc;
+    let l = edges.get(e.parent); if (!l) edges.set(e.parent, l = []); l.push([e.child, M]); isChild.add(e.child);
   }
   const visit = (rep, M, depth) => {
-    for (const r of items.get(rep) || []) add(r, M);
+    for (const r of sk.items.get(rep) || []) add(r, M);
     if (depth > 64) return;
     for (const [c, T] of edges.get(rep) || []) visit(c, mul(M, T), depth + 1);
   };
-  for (const rep of items.keys()) if (!isChild.has(rep)) visit(rep, I12, 0);
+  for (const rep of sk.items.keys()) if (!isChild.has(rep)) visit(rep, I12, 0);
   for (const r of roots) if (!instances.has(r)) add(r, I12);
   return { instances, roots, assembly: true };
 }
 
 // ---- mini STEP ------------------------------------------------------------------------------------------------------------
-export async function buildStyleMap(file, indexed) {
-  const reader = new EntityReader(file, indexed.index), map = new Map(), ids = indexed.lists.styled;
-  for (let i = 0; i < ids.length; i += 20000) { const got = await reader.read(ids.subarray(i, i + 20000)); for (const [id, t] of got) { const r = argRefs(t); const item = r.at(-1); let a = map.get(item); if (!a) map.set(item, a = []); a.push(id); } }
-  return map;
-}
+export async function buildStyleMap(file, indexed) { return (await loadSkeleton(file, indexed)).styleMap; }
 const NAME_RE = /^(\s*#\d+\s*=\s*[A-Z_0-9]+\s*\(\s*)'(?:[^']|'')*'/;
 
 // Add one root (and what it needs) to a batch; returns false when it alone is bigger than limit (nothing kept).
@@ -298,7 +318,7 @@ export async function splitStepToStl({ file, indexed, plan, styleMap, openKernel
   };
   const mk = () => ({ roots: [], texts: new Map(), seen: new Set(), bytes: 0, ctxRef: null, inst: r => { const a = plan.instances.get(r); const out = []; for (let i = 0; i < a.length; i += 12) out.push(a.slice(i, i + 12)); return out; } });
   // the representation context entity: one per file in practice; found through the first representation of each root
-  const ctxFor = await rootContexts(file, indexed, reader);
+  const ctxFor = await rootContexts(file, indexed);
   let batch = mk();
   for (const r of order) {
     if (!index.get(r)) continue; if (!reader.inWin(index.off, index.len)) await reader.window(index.off);
@@ -326,11 +346,7 @@ export async function splitStepToStl({ file, indexed, plan, styleMap, openKernel
 }
 
 // root id -> context entity id (through the representation that lists it)
-async function rootContexts(file, indexed, reader) {
-  const map = new Map(), reps = indexed.lists.reps; let fallback = null;
-  for (let i = 0; i < reps.length; i += 20000) { const got = await reader.read(reps.subarray(i, i + 20000)); for (const [, t] of got) { const r = argRefs(t), c = r.at(-1); if (fallback === null) fallback = c; for (const x of r.slice(0, -1)) map.set(x, c); } }
-  return r => map.get(r) ?? fallback;
-}
+async function rootContexts(file, indexed) { const sk = await loadSkeleton(file, indexed); return r => sk.rootCtx.get(r) ?? sk.fallbackCtx; }
 
 // ---- binary STL output (same layout and colour marker as the normal path) -------------------------------------------------------
 // write(u8) receives pages of whole 50-byte facets. add(mesh, M) moves an OCCT mesh by the 3x4 matrix M and returns the facet count.

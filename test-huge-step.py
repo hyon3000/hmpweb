@@ -16,6 +16,16 @@ tmp = tempfile.mkdtemp(prefix='hugestep'); BIGDIR = os.environ.get('BIGDIR') or 
 small = os.path.join(tmp, 'assembly small.step')
 subprocess.check_call([sys.executable, GEN, small, '--parts', '300'], stdout=subprocess.DEVNULL)
 srv = subprocess.Popen([sys.executable, '-m', 'http.server', str(PORT), '--bind', '127.0.0.1', '-d', ROOT], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); time.sleep(1.2)
+d = None; svc = None
+def cleanup():   # server, browser and temp files are always released, also after a failed start or a timeout
+    try:
+        if d: d.quit()
+    except Exception: pass
+    try:
+        if svc and svc.process: svc.stop()
+    except Exception: pass
+    srv.kill(); shutil.rmtree(tmp, ignore_errors=True)
+import atexit; atexit.register(cleanup)
 o = Options(); o.add_argument('-headless'); o.binary_location = '/usr/bin/firefox'; o.add_argument('-profile'); o.add_argument(tempfile.mkdtemp(prefix='stepff'))
 svc = Service(os.environ.get('GECKO', '/home/a/.cache/selenium/geckodriver/linux64/0.37.1/geckodriver'))
 d = webdriver.Firefox(options=o, service=svc)
@@ -77,7 +87,7 @@ try:
     if OUT: d.save_screenshot(os.path.join(OUT, 'huge-step-small-split.png'))
     # 3: big files (not in CI)
     bigs = []
-    if os.environ.get('BIGFILE'): bigs = [os.environ['BIGFILE']]
+    if os.environ.get('BIGFILE'): bigs = os.environ['BIGFILE'].split(',')
     for mb in [x for x in os.environ.get('BIG', '').split(',') if x]:
         f = os.path.join(BIGDIR, 'big-%s.step' % mb); t0 = time.time()
         subprocess.check_call([sys.executable, GEN, f, '--mb', mb], stdout=subprocess.DEVNULL); print('generated %s MB in %.0fs' % (mb, time.time() - t0), flush=True); bigs.append(f)
@@ -93,12 +103,16 @@ try:
             time.sleep(2)
             if int(time.time() - t0) % 20 < 2: print('  %.0fs: %s | rss %.0fMB' % (time.time() - t0, d.execute_script("return [...document.querySelectorAll('p')].map(p=>p.textContent).filter(t=>/^(Showing|Reading|Working|Loading CAD|Restoring)/.test(t)).join(' / ').slice(0,120)"), tree_rss(pid) / 1e6), flush=True)
             if d.execute_script("const c=document.querySelector('canvas[data-cad-count]');return !!c&&Number(c.dataset.cadCount)>1000"): ok = True; break
-        secs = time.time() - t0; stop[0] = True; th.join(); time.sleep(3)
+        secs = time.time() - t0
+        for _ in range(180):   # the viewer draws pages after it knows the total
+            if d.execute_script("return /\\b[1-9][0-9]* \\/ [0-9]+ primitives/.test(document.body.innerText)"): break
+            time.sleep(1)
+        stop[0] = True; th.join(); time.sleep(2)
         cnt = d.execute_script("return document.querySelector('canvas[data-cad-count]')?.dataset.cadCount")
         print('BIG %s: ok=%s open=%.0fs triangles=%s idleRSS=%.0fMB peakRSS=%.0fMB delta=%.0fMB' % (os.path.basename(f), ok, secs, cnt, idle / 1e6, peak[0] / 1e6, (peak[0] - idle) / 1e6), flush=True)
         check(ok, 'big file %s opens' % os.path.basename(f))
         if OUT: d.save_screenshot(os.path.join(OUT, 'huge-step-%s.png' % os.path.basename(f)))
         if not os.environ.get('KEEP') and f.startswith(BIGDIR) and os.path.basename(f).startswith('big-'): os.remove(f)
 finally:
-    d.quit(); srv.kill(); shutil.rmtree(tmp, ignore_errors=True)
+    cleanup()
 print('%d ok, %d failed' % (n_ok, len(bad))); sys.exit(1 if bad else 0)
