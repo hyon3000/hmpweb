@@ -8,7 +8,7 @@
 import { FORMATS, scan, cloneParagraph } from './doc-edit-xml.mjs?v=b8506a69';
 import { EMU_PER_PT } from './office-region/office-units.mjs?v=effa3dc7';
 import { resolvePart, relPart } from './office-region/ooxml-parts.mjs?v=328752b0';
-import { hwpPicXml } from './rebuild/hwp/hwpx-pic.mjs';
+import { hwpPicXml } from './rebuild/hwp/hwpx-pic.mjs?v=ff5ed76d';
 import { openHwpxPackage } from './office-region/hwpx-package.mjs?v=b27fa239';
 
 export class PictureError extends Error { constructor(code, message) { super(message); this.code = code; } }

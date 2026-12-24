@@ -4,7 +4,7 @@ import { applyParagraphEdits, textOf, baseSpansOf, uniqueNames } from '../common
 import { capsFor, normColor } from '../common/charfmt.mjs?v=a7f94eec';
 import { classifyLoadError, RebuildError } from '../common/bytes.mjs?v=2922f7f6';
 import { saveChunks as chunksDocx, buildDocx } from './docx-writer.mjs?v=3f42668d';
-import { groupByPara, withPictures, blobOf } from '../common/pictures.mjs';
+import { groupByPara, withPictures, blobOf } from '../common/pictures.mjs?v=0b19a581';
 
 export { limits, finalize, buildDocx };
 export { RebuildError } from '../common/bytes.mjs?v=2922f7f6';

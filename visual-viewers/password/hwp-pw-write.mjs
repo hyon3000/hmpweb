@@ -7,7 +7,7 @@
 // Same password as the source file: a stream whose content is unchanged keeps the source's own encrypted bytes (byte for byte).
 import { desEcbEncrypt, desEcbDecrypt } from './des.mjs';
 import { deriveKey, unlockHwpPw } from './hwp-pw.mjs?v=3b7af9c3';
-import { inspectHwpDist } from './hwp-dist.mjs?v=f3a0972d';
+import { inspectHwpDist } from './hwp-dist.mjs?v=6d215bb8';
 import { openCfb } from '../office-region/cfb-range.mjs?v=2bd701e9';
 import { inflate, deflate } from '../office-region/flate.mjs?v=7806cbf2';
 import { tidyDeflate } from './deflate-end.mjs';

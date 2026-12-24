@@ -3,7 +3,7 @@
 // history, cursor and encoding; a tab of a huge file holds only its own 400-line window). It drives the text editor of doc-edit.mjs (the typing surface
 // laid over the viewer) through its `nav` object; the logic lives in notepad-core.mjs (find / replace / position / line endings) and
 // code/encoding.mjs (encodings). Loaded only when a text or code file is opened; nothing here grows with the file.
-import * as C from './notepad-core.mjs?v=410d1686';
+import * as C from './notepad-core.mjs?v=9c7c5756';
 import { encodingNames, sourceEncodings } from '../code/encoding.mjs?v=43770277';
 
 const KEY = 'hmp.notepad.v1', DRAFTS = 'hmp.notepad.drafts.v1', TABS = 'hmp.notepad.tabs.v1', MAX_DRAFT = 1000000, AUTO_BEGIN = 32 * 1024 * 1024, MODAL = 'dialog[open]:not(#playlist):not(.hmp-offline-banner)';
@@ -374,7 +374,7 @@ export function attachNotepad({ session, stage, begin, getEdit, saveAs, openFile
   }
   const stepTab = dir => { if (tabs.length > 1) activate(tabs[(tabs.indexOf(active) + dir + tabs.length) % tabs.length]); };
   async function startTab(t, extra = {}) {
-    const m = await import('../doc-edit.mjs?v=ea885bff');
+    const m = await import('../doc-edit.mjs?v=7eaa3677');
     const de = await m.startEditing({ file: t.file, mode: 'text', kind: 'text', ext: rawExt(t.file.name), container: t.host, status: () => {}, toast: x => say(x, 4000), onChange: () => {}, ...extra });
     if (dead || !tabs.includes(t)) { de.destroy(); return null; }
     t.de = de; if (t === active) session.docEdit = de; return de;

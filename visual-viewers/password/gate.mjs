@@ -4,7 +4,7 @@
 // format's own verifier, rebuilds the file as an ordinary one (original untouched) and hands it to the normal viewer.
 import { askPassword } from '../password-prompt.mjs?v=5019913a';
 import { tempScope, opfsAvailable } from '../opfs-temp.mjs';
-import { remember, rememberDist, rememberPwSource } from './unlocked.mjs';
+import { remember, rememberDist, rememberPwSource } from './unlocked.mjs?v=07e223bd';
 export const GATED = new Set('docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm doc dot xls xlt ppt pps pot odt ott ods ots odp otp hwp hwpx cbz zip rar 7z cbr cb7'.split(' '));
 const OOX = new Set('docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm'.split(' ')), LEG = new Set(['doc', 'dot', 'xls', 'xlt']), PPT = new Set(['ppt', 'pps', 'pot']), ODFX = new Set('odt ott ods ots odp otp hwpx'.split(' '));
 export const SIZE_LIMIT = 1 << 30; // in-memory path; OOXML / ZIP / RAR / 7z stream to a disk temp file (opfs-temp.mjs) and have no limit while there is free disk
@@ -32,7 +32,7 @@ async function detect(file, ext, signal) {
   if (cfbMagic && LEG.has(ext)) { const m = await import('./legacy.mjs?v=1aafb6b9'), c = await m.inspectLegacy(file, signal); if (c) return { kind: 'legacy', m, c }; }
   if (cfbMagic && PPT.has(ext)) { const m = await import('./ppt.mjs?v=84e02726'), c = await m.inspectPpt(file, signal); if (c) return { kind: 'ppt', m, c }; }
   if (zip && ODFX.has(ext)) { const m = await import('./odf.mjs?v=f50bbabf'), c = await m.inspectOdf(file, signal); if (c) return c.distribution ? { kind: 'hwpxdist', c } : { kind: 'odf', m, c }; }
-  if (cfbMagic && ext === 'hwp') { const m = await import('./hwp-dist.mjs?v=f3a0972d'), c = await m.inspectHwpDist(file, signal); if (c?.kind === 'dist') return { kind: 'hwpdist', m, c }; if (c?.kind === 'password') return { kind: 'hwppw', m: await import('./hwp-pw.mjs?v=3b7af9c3'), c }; }
+  if (cfbMagic && ext === 'hwp') { const m = await import('./hwp-dist.mjs?v=6d215bb8'), c = await m.inspectHwpDist(file, signal); if (c?.kind === 'dist') return { kind: 'hwpdist', m, c }; if (c?.kind === 'password') return { kind: 'hwppw', m: await import('./hwp-pw.mjs?v=3b7af9c3'), c }; }
   if ((h[0] === 0x52 && h[1] === 0x61) || (h[0] === 0x37 && h[1] === 0x7a)) { const m = await import('./archive.mjs?v=5d668262'), c = await m.inspectArchive(file, signal); if (c) return { kind: 'archive', m, c }; }
   if (zip && (ext === 'cbz' || ext === 'zip')) { const m = await import('./zip.mjs?v=b0dafd27'), c = await m.inspectZip(file, signal); if (c) return { kind: 'zip', m, c }; }
   return null;

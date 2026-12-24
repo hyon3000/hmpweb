@@ -4,7 +4,7 @@ import {readDirectory,readEntry,writePatched,crc32} from './doc-edit-zip.mjs?v=1
 import {deflate} from './office-region/flate.mjs?v=7806cbf2';
 import {resolvePart,relPart} from './office-region/ooxml-parts.mjs?v=328752b0';
 import {zipBlob} from './office-region/zip-build.mjs?v=36bc7e2a';
-import {dmlPicXml} from './doc-picture-xml.mjs?v=6c02611c';
+import {dmlPicXml} from './doc-picture-xml.mjs?v=dec7fd42';
 
 const td=new TextDecoder(),te=new TextEncoder();
 export const MAXPART=160*1048576;   // one decompressed part (a sheet) that may be held as text while it is patched

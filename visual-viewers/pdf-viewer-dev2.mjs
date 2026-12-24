@@ -83,7 +83,7 @@ export async function mountPdfFile(file, container, {signal}={}) {
   catch (error) { signal?.removeEventListener('abort',abort);viewer.destroy();throw error; }
   hideNavigation();
   // Scanned PDFs: offer text recognition (OCR). Lazy: nothing but this small module is fetched, and the models only after consent.
-  let ocr=null;import('./ocr/ocr-ui.mjs?v=e2fcb393').then(m=>{if(!signal?.aborted)ocr=m.attachOcr({frame,root:viewer.element,container,file,signal});}).catch(e=>console.debug('Text recognition unavailable',e));
+  let ocr=null;import('./ocr/ocr-ui.mjs?v=4331ad79').then(m=>{if(!signal?.aborted)ocr=m.attachOcr({frame,root:viewer.element,container,file,signal});}).catch(e=>console.debug('Text recognition unavailable',e));
   return () => {signal?.removeEventListener('abort',abort);try{ocr?.destroy()}catch{}viewer.destroy()};
 }
 (globalThis.hmpVisualViewers ??= new Map()).set('pdf', mountPdfFile);
@@ -125,7 +125,7 @@ export async function mountOfficeFile(file,container,{signal}={}) {
     return cleanup;
   }
   const legacy=['doc','dot','xls','xlt','ppt','pps'].includes(ext);
-  if(['xlsx','xlsm','xltx','xls','xlt','ods','ots','fods'].includes(ext)){try{return await (await import('./sheet-view.mjs?v=d5ea4162')).mountSheetFile(file,container,{signal})}catch(e){signal?.throwIfAborted();console.debug('Sheet grid unavailable; using the page view:',e)}}
+  if(['xlsx','xlsm','xltx','xls','xlt','ods','ots','fods'].includes(ext)){try{return await (await import('./sheet-view.mjs?v=5bf76526')).mountSheetFile(file,container,{signal})}catch(e){signal?.throwIfAborted();console.debug('Sheet grid unavailable; using the page view:',e)}}
   let region=null;
   if(['xlsx','xlsm','xltx'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'xlsx',signal});
   else if(['pptx','pptm','ppsx'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'pptx',signal});

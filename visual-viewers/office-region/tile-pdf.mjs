@@ -1,6 +1,6 @@
 // A single viewport-sized PDF, raster image only. NOT a faithful Office page export.
 import {recordText} from './text-record.mjs';
-import {PdfWriter,latin1} from '../rebuild/pdf/pdf-writer.mjs';
+import {PdfWriter,latin1} from '../rebuild/pdf/pdf-writer.mjs?v=ead3f090';
 // Fixed-point number for PDF syntax: 6 decimals, trailing zeros (and a bare '.') removed, e.g. 30 -> "30", 100 -> "100", 12.5 -> "12.5".
 export const pdfFixed=n=>n.toFixed(6).replace(/\.?0+$/,'');
 export function jpegPdf(jpeg,w,h,widthPt=w*0.75,heightPt=h*0.75){

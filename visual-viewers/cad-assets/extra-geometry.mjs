@@ -61,7 +61,7 @@ export async function gcodeSource(file, wrap, entry) {
         return { stream: () => file.stream().pipeThrough(new DecompressionStream('gzip')), enc: 'utf-8', size: (t[0] | t[1] << 8 | t[2] << 16 | t[3] << 24) >>> 0, name: file.name };
     }
     if (wrap === 'zip') return zipGcodeEntry(file, entry);
-    { const h = new Uint8Array(await file.slice(0, 4).arrayBuffer()); if (h[0] === 0x47 && h[1] === 0x43 && h[2] === 0x44 && h[3] === 0x45) return (await import('./gcode-bgcode.mjs')).bgcodeSource(file); }   // binary G-code (.bgcode)
+    { const h = new Uint8Array(await file.slice(0, 4).arrayBuffer()); if (h[0] === 0x47 && h[1] === 0x43 && h[2] === 0x44 && h[3] === 0x45) return (await import('./gcode-bgcode.mjs?v=c89a5efd')).bgcodeSource(file); }   // binary G-code (.bgcode)
     return { stream: () => file.stream(), enc: await gcodeEncoding(file), size: file.size, name: file.name };
 }
 // Physical lines split at CR, LF or CRLF; a line longer than GC_PIECE is cut at a space (end:false = same logical line continues).

@@ -1,7 +1,7 @@
 // HMP font reader + subsetter (MIT, HMP-written from the public OpenType / TrueType / CFF (Adobe TN 5176) / PDF specs).
 // Reads TTF, OTF (CFF) and TTC. Produces PDF-ready CID font subsets that KEEP original glyph numbering
 // (unused glyphs are emptied), so page content can be written before the final subset is known.
-import { PdfWriter, pdfNum, pdfName, latin1, utf16hex } from './pdf-writer.mjs';
+import { PdfWriter, pdfNum, pdfName, latin1, utf16hex } from './pdf-writer.mjs?v=ead3f090';
 
 const tag = (dv, o) => String.fromCharCode(dv.getUint8(o), dv.getUint8(o + 1), dv.getUint8(o + 2), dv.getUint8(o + 3));
 

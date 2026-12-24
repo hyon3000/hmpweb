@@ -2,7 +2,7 @@
 // object streams, Flate + PNG predictors, content-stream tokens). Read-only, lazy (objects are parsed when asked for), no decryption:
 // encrypted files are reported (`doc.encrypted`) and the caller falls back to its old path. Used by pdf-hybrid.mjs to reuse the original
 // font programs and original content streams when a PDF is rebuilt.
-import { latin1, pdfName as nameStr } from './pdf-writer.mjs';
+import { latin1, pdfName as nameStr } from './pdf-writer.mjs?v=ead3f090';
 import { inflate as flateInflate } from '../../office-region/flate.mjs?v=7806cbf2';
 
 export class Name { constructor(n) { this.n = n; } }

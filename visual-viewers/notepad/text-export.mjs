@@ -2,7 +2,7 @@
 // memory stays the size of one section (or one 1 MiB slice of a very long section), never the size of the file.
 // The encoders are the app's only ones (code/encoding.mjs); line endings come from notepad-core.mjs.
 import { bomBytes, encodeSource, unrepresentable } from '../code/encoding.mjs?v=43770277';
-import { eolConverter } from './notepad-core.mjs?v=410d1686';
+import { eolConverter } from './notepad-core.mjs?v=9c7c5756';
 
 const SLICE = 1 << 20, legacy = e => e !== 'utf-8' && e !== 'utf-16le' && e !== 'utf-16be';
 // src: {encoding, bom}; sections: offs[k] .. end(k) in the file; getEdit(k) -> {text, endsNl, eol} | undefined (text uses \n);

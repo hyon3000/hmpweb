@@ -3,8 +3,8 @@
 //   saveSheetFile(opts)       -> {bytes, ext, note} writes the saved workbook through opts.write (Blob | Uint8Array parts, awaited in order)
 //   readSheetPictures(file, ext, sheetIndex) -> pictures already in the file (cell, offset and size in pt)
 // Picture = {image:{bytes,mime:'image/png'|'image/jpeg',pxWidth,pxHeight,name}, width, height (pt), at:{kind:'cell',sheet,row,col,dx,dy}}  (row/col 0-based, dx/dy pt inside the cell)
-import {ZipPkg,MemPkg,patchXlsx,buildXlsx,builtSheetParts,readXlsxPictures,SaveLimit} from './sheet-save-xlsx.mjs';
-import {patchOds,openFlat,readOdsPictures} from './sheet-save-ods.mjs';
+import {ZipPkg,MemPkg,patchXlsx,buildXlsx,builtSheetParts,readXlsxPictures,SaveLimit} from './sheet-save-xlsx.mjs?v=6c134737';
+import {patchOds,openFlat,readOdsPictures} from './sheet-save-ods.mjs?v=bb4bb1e3';
 import {discoverSheets} from './office-region/xlsx-region.mjs?v=328752b0';
 
 const NOTE_XLS="Pictures can't be added to old .xls files, so this copy is saved as .xlsx.";

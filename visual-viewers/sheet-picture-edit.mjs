@@ -3,7 +3,7 @@
 // doc-picture.mjs's attachPictures its adapter (locate / boxRect) built on the grid's own hit test (root.hmpSheet.hit / .box).
 // Save As: root.hmpSheet.picturePlan() says which file type the sheet becomes when it holds pictures (and what to tell the user first),
 // root.hmpSheet.exportTo({pictures}) writes it (sheet-pictures.mjs: xlsx / ods / fods in place, .xls .csv .tsv as .xlsx).
-import { picturesOf, pictureCount } from './doc-picture-keys.mjs';
+import { picturesOf, pictureCount } from './doc-picture-keys.mjs?v=a9f103c9';
 
 export const SHEET_EXT = /^(xlsx|xlsm|xltx|xltm|xls|xlt|ods|ots|fods|csv|tsv)$/i;
 const friendly = m => Object.assign(new Error(m), { friendly: true, hmpFriendly: true });

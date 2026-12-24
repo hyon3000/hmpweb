@@ -15,7 +15,7 @@ export async function mountTextWithHint(textMount, file, container, opts) {
       const mk = (txt, fn) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = txt; b.style.cssText = 'font:inherit;padding:2px 10px;border-radius:6px;border:1px solid #fff;background:transparent;color:#fff;cursor:pointer'; b.onclick = fn; return b; };
       bar.append(t, mk('View as changes', async () => {
         done(); try { cleanup?.(); } catch { } cleanup = null;
-        const m = await import('./diff-view.mjs?v=d84159d2'); const name = /\.diff$/i.test(file.name) ? file.name : file.name.replace(/\.[^.\\/]*$/, '') + '.diff';
+        const m = await import('./diff-view.mjs?v=aa839e4e'); const name = /\.diff$/i.test(file.name) ? file.name : file.name.replace(/\.[^.\\/]*$/, '') + '.diff';
         diffCleanup = await m.mountDiff(file, container, opts);
       }), mk('No thanks', done));
       if (getComputedStyle(container).position === 'static') container.style.position = 'relative'; container.append(bar);

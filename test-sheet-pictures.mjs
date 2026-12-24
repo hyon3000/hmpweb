@@ -4,7 +4,7 @@ import {deflateRawSync} from 'node:zlib';
 import {deflateSync} from 'node:zlib';
 import {spawnSync} from 'node:child_process';
 import {mkdirSync,writeFileSync,readFileSync,existsSync,readdirSync,rmSync} from 'node:fs';
-import {saveSheetFile,readSheetPictures,savePlan} from './visual-viewers/sheet-pictures.mjs';
+import {saveSheetFile,readSheetPictures,savePlan} from './visual-viewers/sheet-pictures.mjs?v=d5d8f17e';
 import {readDirectory,readEntry} from './visual-viewers/doc-edit-zip.mjs?v=1b63028d';
 import {discoverSheets,readRegion} from './visual-viewers/office-region/xlsx-region.mjs?v=328752b0';
 import {discoverOdfSheets,readOdfCells} from './visual-viewers/office-region/odf-region.mjs?v=9d154f7f';

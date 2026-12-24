@@ -10,7 +10,7 @@
 //   para = {t:'p', id, ps, cs0, runs:[ {s, cs} | {tbl} | {pic} ]}
 //   tbl  = {rows:[[cell]], cols, w, h}   cell = {col,row,cs,rs,w,h,paras:[para]}
 //   pic  = {bin, w, h}
-import {recall, distOf} from '../../password/unlocked.mjs';
+import {recall, distOf} from '../../password/unlocked.mjs?v=07e223bd';
 import {openCfb} from '../../office-region/cfb-range.mjs?v=2bd701e9';
 import {placeholderPng} from './hwp-placeholder.mjs?v=cfab4c31';
 import {colorFromBgr} from '../common/bytes.mjs?v=2922f7f6';

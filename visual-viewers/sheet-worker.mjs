@@ -7,7 +7,7 @@ import {scanXml} from './office-region/ooxml-parts.mjs?v=328752b0';
 import {discoverOdfSheets,readOdfCells} from './office-region/odf-region.mjs?v=9d154f7f';
 import {openLegacyRegion} from './office-region/legacy-region.mjs?v=c4160ff2';
 import {createEngine,PENDING} from './sheet-formula.mjs?v=dcf6a02d';
-import {saveSheetFile,readSheetPictures,savePlan} from './sheet-pictures.mjs';
+import {saveSheetFile,readSheetPictures,savePlan} from './sheet-pictures.mjs?v=d5d8f17e';
 import {bindPrefixCache,createPrefixCache,openOpfsPrefixStore,removePrefixSession,prefixBudget} from './office-region/zip-prefix-cache.mjs?v=6db3cd95';
 // Disk-backed (OPFS) store of the decompressed sheet, so any row can be reached without re-inflating from the start. RAM use stays bounded.
 let prefixSession=null;

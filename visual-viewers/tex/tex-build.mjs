@@ -183,7 +183,7 @@ export async function mountTexFile(file, container, { signal } = {}) {
   return cleanup;
 }
 
-// DVI is a compiled page format that no browser engine here can draw; point to the source instead of a raw dump.
+// The friendly DVI note: shown when the DVI page viewer (dvi-view.mjs) cannot read a file (damaged, or an XDV / other engine variant); points to the source.
 export async function mountDviNote(file, container, { signal } = {}) {
   const box = el('div', 'padding:28px;max-width:560px;margin:40px auto;font:14px/1.5 system-ui,sans-serif;color:#222;background:#fff;border:1px solid #c9d0dc;border-radius:6px');
   box.append(el('div', 'font-weight:600;margin-bottom:8px', 'This is a compiled TeX page file (DVI).'), el('div', '', `${file.name} holds typeset pages in a format meant for printing tools. To read it here, open the LaTeX source (.tex) that produced it: HMP Web builds the pages for you.`));

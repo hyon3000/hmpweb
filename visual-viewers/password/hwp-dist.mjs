@@ -137,7 +137,7 @@ function noticeSection(recs) {
 }
 export async function buildHwpDist(plain, { password, copyBlock = true, printBlock = true, baseFlags = KEEP_FLAGS, signal } = {}) {
   if (!password) throw new PwError('need-password');
-  const { records } = await import('../rebuild/hwp/hwp-reader.mjs?v=7dac4857');
+  const { records } = await import('../rebuild/hwp/hwp-reader.mjs?v=f5205dc6');
   const cfb = await openCfb(plain, signal), streams = [];
   const walk = async (parent, prefix) => {
     for await (const e of cfb.children(parent)) {

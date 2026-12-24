@@ -162,8 +162,10 @@ export async function mountDvi(file, container, { signal } = {}) {
   let observer = null;
   try { dvi = await openDvi(file); }
   catch (e) {
-    root.append(el('div', 'padding:28px;max-width:560px;margin:40px auto;color:#222;background:#fff;border:1px solid #c9d0dc;border-radius:6px', e?.friendly ? e.message : 'This DVI file could not be shown. It may be damaged.'));
-    signal?.addEventListener('abort', cleanup, { once: true }); return cleanup;
+    // Not a DVI this viewer can draw (damaged, or another engine's variant such as XeTeX's XDV): fall back to the friendly DVI note
+    // that points to the LaTeX source, instead of a bare error.
+    console.debug('dvi open', e); root.remove();
+    return (await import('./tex-build.mjs?v=3efa2ab0')).mountDviNote(file, container, { signal });
   }
   const { w, h } = await dvi.pageSizePt(0), PX = 96 / 72;
   root.append(el('div', 'text-align:center;color:#e5e7eb;margin:0 0 10px', 'Letters are drawn with a plain font here; the layout is exactly as TeX set it.'));

@@ -7,9 +7,9 @@
 import { FORMATS, scan, applyEdits, firstDiff } from './doc-edit-xml.mjs?v=b8506a69';
 import { readDirectory, readEntry, writePatched } from './doc-edit-zip.mjs?v=1b63028d';
 import { sniffEncoding, encodeSource } from './code/encoding.mjs?v=43770277';
-import { exportText, scanUnrepresentable } from './notepad/text-export.mjs?v=5a2060ca';
-import { clampLine, lineOffset } from './notepad/notepad-core.mjs?v=410d1686';
-import { isPicKey, picturesOf, pictureCount, textKindOf as textKindOfExt } from './doc-picture-keys.mjs';
+import { exportText, scanUnrepresentable } from './notepad/text-export.mjs?v=851aea74';
+import { clampLine, lineOffset } from './notepad/notepad-core.mjs?v=9c7c5756';
+import { isPicKey, picturesOf, pictureCount, textKindOf as textKindOfExt } from './doc-picture-keys.mjs?v=a9f103c9';
 
 export const LIMITS = { part: 24 * 1024 * 1024, total: 64 * 1024 * 1024, lines: 400, singleSection: 2 * 1024 * 1024, sectionBytes: 8 * 1024 * 1024, editedSections: 500, editedChars: 64 * 1024 * 1024 };
 export const ZIP_KINDS = { docx: 'docx', docm: 'docx', dotx: 'docx', dotm: 'docx', pptx: 'pptx', pptm: 'pptx', ppsx: 'pptx', ppsm: 'pptx', potx: 'pptx', potm: 'pptx', odt: 'odf', ott: 'odf', odp: 'odf', otp: 'odf', hwpx: 'hwpx' };
@@ -167,7 +167,7 @@ async function zipEditor(ctx) {
       });
       if (ex.header && ex.header !== extra.header) rep.set('Contents/header.xml', enc.encode(ex.header));
       const pics = picturesOf(store);  // pictures go into the same parts, after this save's text edits (doc-picture-xml.mjs)
-      if (pics.length) await (await import('./doc-picture.mjs')).zipAddPictures(kind, rep, name => readEntry(pkg.dir, name, LIMITS.part), pics, { parts: pkg.parts.map(p => p.name), names: pkg.dir.entries.map(e => e.name) });
+      if (pics.length) await (await import('./doc-picture.mjs?v=6670fd3a')).zipAddPictures(kind, rep, name => readEntry(pkg.dir, name, LIMITS.part), pics, { parts: pkg.parts.map(p => p.name), names: pkg.dir.entries.map(e => e.name) });
       await writePatched(pkg.dir, rep, onChunk, signal);
       onProgress?.(100);
     },
@@ -432,14 +432,14 @@ async function pictureOnlyEditor(ctx) {
   const pdf = kind === 'pdf', dvi = kind === 'dvi', tex = kind === 'tex';
   // What the saved file is, when it is not the same type as the original (shown in the Save As dialog before saving).
   let note = '';
-  if (dvi) note = (await import('./rebuild/pdf/pdf-pictures.mjs')).DVI_NOTE;
-  else if (tex) note = await (await import('./doc-picture.mjs')).textPictureExt('tex', 'note');
+  if (dvi) note = (await import('./rebuild/pdf/pdf-pictures.mjs?v=24f9be11')).DVI_NOTE;
+  else if (tex) note = await (await import('./doc-picture.mjs?v=6670fd3a')).textPictureExt('tex', 'note');
   return {
     hint: 'Drag a picture file onto the page to add it. Save As writes a new file; the original is not changed.',
     outputExt: pdf || dvi ? 'pdf' : tex ? 'zip' : undefined, canTxt: false, pictureOnly: true, note,
     async exportTo(format, onChunk, signal, onProgress) {
       const pics = picturesOf(store); if (!pics.length) throw friendly('Add a picture first, then save.');
-      const P = await import('./doc-picture.mjs'); onProgress?.(10);
+      const P = await import('./doc-picture.mjs?v=6670fd3a'); onProgress?.(10);
       if (pdf) { const r = await P.pdfWithPictures(file, pics, {}); await onChunk(r.blob); if (r.note) ctx.toast?.(r.note); }
       else if (kind === 'flatodf') {
         if (file.size > LIMITS.part) throw friendly('This document is too large to add pictures to here.');
@@ -450,7 +450,7 @@ async function pictureOnlyEditor(ctx) {
         await onChunk(r.blob); if (r.note) ctx.toast?.(r.note);
       } else if (dvi) { // pages are drawn by the DVI viewer's own renderer, then written as a PDF with the pictures on top
         if (file.size > P.LIMITS.textBytes * 4) throw friendly('This file is too large to add pictures to here.');
-        const D = await import('./tex/dvi-view.mjs'), src = await D.openDvi(file);
+        const D = await import('./tex/dvi-view.mjs?v=5df86764'), src = await D.openDvi(file);
         try { const r = await P.dviAsPdf(src, pics); await onChunk(r.blob); if (r.note) ctx.toast?.(r.note); } finally { src.close?.(); }
       } else {
         let dir; try { dir = await readDirectory(file); } catch { throw friendly('This file could not be prepared for saving. You can still read it.'); }
@@ -464,7 +464,7 @@ async function pictureOnlyEditor(ctx) {
 // Text family (txt, html, md, tex): the whole edited text goes to saveTextWithPictures (rebuild/text/text-pictures.mjs). `inner` writes
 // the file with its text edits as it always did; `limit` keeps this to documents of a sane size.
 async function exportTextWithPictures({ inner, store, file, kind, encoding, signal, onChunk, onProgress, toast }) {
-  const P = await import('./doc-picture.mjs'), pics = picturesOf(store);
+  const P = await import('./doc-picture.mjs?v=6670fd3a'), pics = picturesOf(store);
   if (file.size > P.LIMITS.textBytes) throw Object.assign(new Error('This file is too large to add pictures to here. Pictures can be added to text files under 8 MB.'), { friendly: true, hmpFriendly: true });
   const parts = []; await inner('same', c => { parts.push(c); }, signal, p => onProgress?.(Math.round(p * 0.6)));
   const decoded = /^utf-?16/i.test(encoding) ? new TextDecoder(encoding).decode(await new Blob(parts).arrayBuffer()) : await new Blob(parts).text();
@@ -490,7 +490,7 @@ function withPictures(api, store, ctx, { textKind, encoding }) {
 // ---- entry ---------------------------------------------------------------------------------------------------------
 // ctx: { file, mode: 'text' | 'docx' | 'pptx' | 'odf' | 'hwpx', ext, container, bar, status(text), onChange() }
 export async function startEditing(ctx) {
-  { const { recall } = await import('./password/unlocked.mjs'); const plain = recall(ctx.file); if (plain) ctx = { ...ctx, file: plain }; } // a password-protected file the user already unlocked: edit its plain copy
+  { const { recall } = await import('./password/unlocked.mjs?v=07e223bd'); const plain = recall(ctx.file); if (plain) ctx = { ...ctx, file: plain }; } // a password-protected file the user already unlocked: edit its plain copy
   // Markdown shown as a rendered page: edit right in the page (md-edit.mjs); other cases use the text editor below.
   if (ctx.mode === 'md') {
     try {
@@ -498,7 +498,7 @@ export async function startEditing(ctx) {
       return withPictures(a, st, ctx, { textKind: 'md', encoding: 'utf-8', refresh: () => {} });
     } catch (e) { if (!e?.fallback) throw e; ctx = { ...ctx, mode: 'text' }; }
   }
-  if (ctx.mode === 'sheet') return (await import('./sheet-picture-edit.mjs')).startSheetPictures(ctx, makeStore(() => ctx.onChange?.()));
+  if (ctx.mode === 'sheet') return (await import('./sheet-picture-edit.mjs?v=7971b25e')).startSheetPictures(ctx, makeStore(() => ctx.onChange?.()));
   css();
   if (getComputedStyle(ctx.container).position === 'static') ctx.container.style.position = 'relative';
   const store = makeStore(() => ctx.onChange?.());
@@ -508,7 +508,7 @@ export async function startEditing(ctx) {
   let impl;
   try {
     const base = { ...ctx, store, signal: abort.signal, fmtRefresh: () => bar?.refresh(), setStatus: t => ctx.status?.(t), mountParagraphs, attach: ctx.mode === 'text' && !htmlFrame, undo: () => api.undo(), redo: () => api.redo() };
-    impl = ctx.mode === 'pics' ? await pictureOnlyEditor({ ...base, kind: ctx.kind }) : ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=a5d4b2f3')).rebuildEditor({ ...base, kind: ctx.kind }) : await zipEditor({ ...base, kind: ctx.mode });
+    impl = ctx.mode === 'pics' ? await pictureOnlyEditor({ ...base, kind: ctx.kind }) : ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=0ea98c7f')).rebuildEditor({ ...base, kind: ctx.kind }) : await zipEditor({ ...base, kind: ctx.mode });
   } catch (e) {
     // A picture was dropped but the text of this file cannot be edited (too large, no text parts, not editable): pictures still work.
     const picKind = ctx.mode === 'rebuild' ? (ctx.kind === 'pdf' ? 'pdf' : null) : ctx.mode in ZIP_KIND_SET ? ctx.mode : null;

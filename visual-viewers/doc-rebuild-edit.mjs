@@ -8,8 +8,8 @@
 import { norm, realAt, firstDiff } from './doc-edit-xml.mjs?v=b8506a69';
 import { FMT, makeFmt, paintBlock, readSpans, commitTyping, shiftBase, basePtOf, setSelection, spansSig } from './doc-fmt-dom.mjs?v=e67635b8';
 import { capsFor } from './rebuild/common/charfmt.mjs?v=a7f94eec';
-import { isPicKey, picturesOf } from './doc-picture-keys.mjs';
-const MODS = { rtf: './rebuild/rtf/rtf-rebuild.mjs?v=cc886908', hwp: './rebuild/hwp/hwp-rebuild.mjs?v=ff258c47', doc: './rebuild/doc/doc-rebuild.mjs?v=f1565f55', ppt: './rebuild/ppt/ppt-rebuild.mjs?v=14848e3a', pdf: './rebuild/pdf/pdf-rebuild.mjs?v=09fd83af' };
+import { isPicKey, picturesOf } from './doc-picture-keys.mjs?v=a9f103c9';
+const MODS = { rtf: './rebuild/rtf/rtf-rebuild.mjs?v=50facbf3', hwp: './rebuild/hwp/hwp-rebuild.mjs?v=528377bd', doc: './rebuild/doc/doc-rebuild.mjs?v=8f710e9c', ppt: './rebuild/ppt/ppt-rebuild.mjs?v=e134033f', pdf: './rebuild/pdf/pdf-rebuild.mjs?v=24f9be11' };
 const friendly = (e, fallback) => (e && (e.code || e.friendly) && e.message ? e.message : fallback || 'This file could not be prepared for text editing. You can still read it.');
 const cssDone = new WeakSet();
 function css(doc) {
@@ -360,7 +360,7 @@ export async function rebuildEditor(ctx) {
     async exportTo(format, onChunk, signal, onProgress) {
       if (format === 'hwp' && hasPictures()) throw Object.assign(new Error('Pictures can be added when saving as HWPX. Choose HWPX to keep them.'), { friendly: true, hmpFriendly: true });
       syncModel(); onProgress?.(5);
-      const raw = picturesOf(store), P = raw.length ? (pictureIds ||= await import('./doc-picture.mjs')) : null, pictures = P ? P.rebuildPlaces(raw) : [], textEdits = [...store.edits.keys()].some(k => !isPicKey(k));
+      const raw = picturesOf(store), P = raw.length ? (pictureIds ||= await import('./doc-picture.mjs?v=6670fd3a')) : null, pictures = P ? P.rebuildPlaces(raw) : [], textEdits = [...store.edits.keys()].some(k => !isPicKey(k));
       if (kind === 'pdf' && pictures.length) { // the PDF writer adds the pictures to the original file; the rebuilt model is only given when the words were changed too
         const r = await P.pdfWithPictures(file, pictures, textEdits ? { model, textEdits: true } : {});
         signal?.throwIfAborted(); await onChunk(r.blob); if (r.note) ui.toast(r.note); onProgress?.(100); return;

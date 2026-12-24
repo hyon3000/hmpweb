@@ -2,12 +2,12 @@
 // builds an editable text-run model, and writes a NEW PDF from scratch with our own writer (pdf-writer.mjs).
 // Vector graphics and images are re-emitted from PDF.js's operator list; all text is re-typeset from the model
 // (standard-14 fonts for Latin, an embedded CID TrueType/CFF subset for everything else). See ../README.md.
-import { PdfWriter, pdfNum, pdfName, pdfTextString, latin1, deflate } from './pdf-writer.mjs';
+import { PdfWriter, pdfNum, pdfName, pdfTextString, latin1, deflate } from './pdf-writer.mjs?v=ead3f090';
 import { CidFontEmbed, parseSfnt } from './sfnt-subset.mjs';
 import { expandText, winAnsi, stdFontName, stdWidth } from './std-metrics.mjs';
-import { PdfDoc, Copier } from './pdf-objs.mjs?v=0366bbd1';
-import { makePicturePlacer } from './pdf-pictures.mjs';
-import { readPage, planPage, renderHybrid, missingChars, pickAddedFont } from './pdf-hybrid.mjs?v=8a15efd2';
+import { PdfDoc, Copier } from './pdf-objs.mjs?v=d7a6faf0';
+import { makePicturePlacer } from './pdf-pictures.mjs?v=24f9be11';
+import { readPage, planPage, renderHybrid, missingChars, pickAddedFont } from './pdf-hybrid.mjs?v=fdcb0d13';
 import { runPieces, hasFmt, lineRects, familyOfName, isCjkName, coreName, FMT_NOTES } from './pdf-fmt.mjs?v=16524b50';
 import { cleanSpans } from '../common/charfmt.mjs?v=a7f94eec';
 import { fonts } from './pdf-fmt.mjs?v=16524b50';

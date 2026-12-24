@@ -5,7 +5,7 @@
 // written here. A picture is held in memory as one canvas at most MAX_SIDE pixels on its longest side.
 export const MAX_SIDE = 4096;
 export const MAX_BYTES = 40 * 1024 * 1024; // one picture file; larger files are refused with a friendly note
-import { isImageFile } from './doc-picture-keys.mjs';
+import { isImageFile } from './doc-picture-keys.mjs?v=a9f103c9';
 import { imageInfo } from './rebuild/common/bytes.mjs?v=2922f7f6'; // the shared PNG / JPEG header reader
 export { isImageFile };
 

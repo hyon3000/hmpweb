@@ -22,10 +22,10 @@
 //           deselect(), count(), destroy() }
 //   A spreadsheet grid: locate() returns {kind:'cell', sheet, row, col, dx, dy} from its own cell hit-test, boxRect() the cell's
 //   rectangle plus (dx, dy) scaled to screen pixels; pt are 1/72 inch at 100% zoom.
-import { prepareImage } from './doc-picture-image.mjs';
-import { isImageFile } from './doc-picture-keys.mjs';
+import { prepareImage } from './doc-picture-image.mjs?v=c81773d3';
+import { isImageFile } from './doc-picture-keys.mjs?v=a9f103c9';
 
-import { PIC, isPicKey, picturesOf, textKindOf, PICK_ACCEPT } from './doc-picture-keys.mjs';
+import { PIC, isPicKey, picturesOf, textKindOf, PICK_ACCEPT } from './doc-picture-keys.mjs?v=a9f103c9';
 export { PIC, isPicKey, picturesOf, textKindOf };
 export const LIMITS = { count: 60, bytes: 96 * 1024 * 1024, textBytes: 8 * 1024 * 1024 };
 export const HINT_SAVE_FIRST = 'Save the picture to your computer first, then drag the file here.';
@@ -257,7 +257,7 @@ export function textPlaces(text, pictures) {
   });
 }
 export async function textWithPictures(kind, text, pictures, opt) {
-  const m = await writer('./rebuild/text/text-pictures.mjs'); if (typeof m.saveTextWithPictures !== 'function') throw friendlyErr(MSG_NO_WRITER);
+  const m = await writer('./rebuild/text/text-pictures.mjs?v=55d03ece'); if (typeof m.saveTextWithPictures !== 'function') throw friendlyErr(MSG_NO_WRITER);
   try { return await m.saveTextWithPictures(kind, text, textPlaces(text, pictures), opt); } catch (e) { console.debug('saveTextWithPictures failed', e); throw friendlyErr(e?.friendly || e?.code ? e.message : 'The pictures could not be added to this file.'); }
 }
 // The rebuilt formats (RTF, HWP, DOC, PPT) name a paragraph 'p<N>' / '<section>:<n>' / 's<slide>.sh<n>.p<m>'; the editor's store key adds a
@@ -284,7 +284,7 @@ export async function textPictureExt(kind, want = 'ext') {
   if (!extCache.has(kind)) {
     let r = null;
     try {
-      const m = await import('./rebuild/text/text-pictures.mjs'), png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
+      const m = await import('./rebuild/text/text-pictures.mjs?v=55d03ece'), png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
       r = await m.saveTextWithPictures(kind, 'x\n', [{ image: { bytes: png, mime: 'image/png', pxWidth: 1, pxHeight: 1, name: 'x.png' }, width: 1, height: 1, at: { kind: 'flow', para: 'line:0', after: true } }], { name: 'x', encoding: 'utf-8' });
     } catch { r = null; }
     extCache.set(kind, r ? { ext: r.ext || null, note: r.note || '' } : { ext: null, note: '' });
@@ -294,8 +294,8 @@ export async function textPictureExt(kind, want = 'ext') {
 
 // The glue the page uses: the picture UI for a document view that is being edited (de = the api of doc-edit.mjs startEditing).
 export async function attachDocPictures({ session, de, file, ext, toast, onChange }) {
-  const adapter = de.mode === 'sheet' ? (await import('./sheet-picture-edit.mjs')).makeSheetAdapter({ container: session.container })
-    : (await import('./doc-picture-dom.mjs')).makeDomAdapter({ container: session.container, api: de, file, ext });
+  const adapter = de.mode === 'sheet' ? (await import('./sheet-picture-edit.mjs?v=7971b25e')).makeSheetAdapter({ container: session.container })
+    : (await import('./doc-picture-dom.mjs?v=f99757c6')).makeDomAdapter({ container: session.container, api: de, file, ext });
   const ctl = attachPictures(session.container, { ...adapter, store: de.store, toast, onChange });
   if (de.textKind) Promise.all([textPictureExt(de.textKind), textPictureExt(de.textKind, 'note')]).then(([e, n]) => { if (e) de.pictureExt = e; de.pictureNote = n || ''; });
   return ctl;

@@ -5,7 +5,7 @@
 //   PNG   -> without alpha: the IDAT data is re-wrapped as /FlateDecode with /Predictor 15 (no pixel is decoded);
 //            with alpha, interlaced or palette+transparency: decoded once to 8-bit RGB + an /SMask.
 // `enc(objNum, bytes) -> bytes` (optional) encrypts a stream for a protected file. Everything works in Node and in browsers.
-import { latin1, deflate } from './pdf-writer.mjs';
+import { latin1, deflate } from './pdf-writer.mjs?v=ead3f090';
 import { inflate } from '../../office-region/flate.mjs?v=7806cbf2';
 
 const friendly = (code, msg) => Object.assign(new Error(msg), { code, friendly: true });

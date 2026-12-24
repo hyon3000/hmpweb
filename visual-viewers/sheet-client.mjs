@@ -3,7 +3,7 @@
 // (the grid numbers its reads itself and cancels them by that number). ext: latest known extent per sheet {rows, cols, final}.
 // A worker that fails (error / undecodable message) rejects everything pending and every later call instead of leaving it waiting.
 export function sheetClient(file, kind) {
- const worker=new Worker(new URL('./sheet-worker.mjs?v=6afd803c',import.meta.url),{type:'module'});
+ const worker=new Worker(new URL('./sheet-worker.mjs?v=e86d4739',import.meta.url),{type:'module'});
  let n=0,closed=false,dead=null,onExtent=null,onRecalc=null;const pending=new Map(),exp=new Map(),alias=new Map(),ext=new Map();
  const fail=(e)=>{for(const [,p] of pending)p.reject(e);pending.clear();alias.clear()};
  const die=(e)=>{dead=e;fail(e)};

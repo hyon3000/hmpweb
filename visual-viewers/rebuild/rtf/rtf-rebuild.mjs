@@ -9,7 +9,7 @@ import {newTables} from '../../rtf/rtf-tables.mjs';
 import {toBlob as anyBlob} from '../common/bytes.mjs?v=2922f7f6';
 import {applyRunEdits, replaceRunRange, baseSpansOf, uniqueNames} from '../common/edits.mjs?v=1b445f45';
 import {capsFor, normColor, ptToHalf} from '../common/charfmt.mjs?v=a7f94eec';
-import {groupByPara, withPictures, blobOf} from '../common/pictures.mjs';
+import {groupByPara, withPictures, blobOf} from '../common/pictures.mjs?v=0b19a581';
 
 export const outputExt = 'rtf';
 export const outputMime = 'application/rtf';

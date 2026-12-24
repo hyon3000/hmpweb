@@ -1,8 +1,8 @@
 // Per-layer paging for the G-code processor (gcode-processor.mjs): rows are written to one sync-access handle (OPFS in the worker) in layer order, the
 // LOD1 overview to a second one; the layer index (offset, count, z, time, per-role time / filament / vertex counts) lives in the processor's small tables.
 // Without a handle (no OPFS) rows are kept in memory chunks up to a cap. getWindow() reads one range of layers back with REBASED layer ids.
-import { GcodeProcessor, ROW, ROW_BYTES } from './gcode-processor.mjs';
-import { parseGcodeBytes, gcodeSniff } from './extra-geometry.mjs?v=05794199';
+import { GcodeProcessor, ROW, ROW_BYTES } from './gcode-processor.mjs?v=6d8b5151';
+import { parseGcodeBytes, gcodeSniff } from './extra-geometry.mjs?v=039d8c39';
 
 // handle: {read(u8,{at}), write(u8,{at}), truncate(n), close()} (FileSystemSyncAccessHandle shape) or null for memory.
 export class RowFile {

@@ -9,7 +9,7 @@ import {openCfb} from '../../office-region/cfb-range.mjs?v=2bd701e9';
 import {inflate} from '../../office-region/flate.mjs?v=7806cbf2';
 import {tidyDeflate} from '../../password/deflate-end.mjs';
 import {writeCfb} from '../../password/cfb-write.mjs?v=99facb9a';
-import {records, HwpError, LIMITS} from './hwp-reader.mjs?v=7dac4857';
+import {records, HwpError, LIMITS} from './hwp-reader.mjs?v=f5205dc6';
 import {encodeRecords, packStream} from './hwp-records.mjs';
 
 const EXT = new Set([1, 2, 3, 11, 12, 14, 15, 16, 17, 18, 21, 22, 23]);

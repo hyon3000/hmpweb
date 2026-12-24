@@ -116,7 +116,7 @@ export async function save(model, {signal, pictures} = {}) {
   });
   if (ex.header && ex.header !== header0) rep.set('Contents/header.xml', enc.encode(ex.header));
   if (pictures?.length) {
-    const {addPictures} = await import('../../doc-picture-xml.mjs?v=6c02611c');
+    const {addPictures} = await import('../../doc-picture-xml.mjs?v=dec7fd42');
     const added = await addPictures('hwpx', async n => rep.get(n) || await readEntry(model.dir, n, limits.maxPartBytes), pictures, {parts: model.parts.map(x => x.name), original: n => readEntry(model.dir, n, limits.maxPartBytes), names: model.dir.entries.map(e => e.name)});
     for (const [n, b] of added) rep.set(n, b);
   }

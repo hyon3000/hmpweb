@@ -1,6 +1,6 @@
 // Lossless RGB PDF; transparent pixels composite over white. No OCR or text layer.
 // PDF structure comes from the shared writer (rebuild/pdf/pdf-writer.mjs); zlib from office-region/flate.mjs.
-import {PdfWriter,latin1} from '../rebuild/pdf/pdf-writer.mjs';
+import {PdfWriter,latin1} from '../rebuild/pdf/pdf-writer.mjs?v=ead3f090';
 import {deflate} from './flate.mjs?v=7806cbf2';
 const MAXPIX=4194304;
 // {data, filter}: zlib-compressed RGB, or raw RGB (no filter) when the browser cannot compress.

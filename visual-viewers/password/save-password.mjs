@@ -75,16 +75,16 @@ export function clear(host) { pwMode = ''; const c = host.querySelector('#save-a
 // Encrypts a finished plain file; returns a Blob.
 export async function encryptBlob(blob, ext, pw, { onProgress } = {}) {
   if (pw === NEED && (ext !== 'hwp' || pwMode === 'hwp-pw')) throw Object.assign(new Error('The original .hwp was password-protected. Type a password for the saved file, or tick "Save without a password".'), { hmpFriendly: true });
-  if (ext === 'hwp' && pwMode === 'hwp-pw' && pw && pw !== NEED) { const { pwSourceFile } = await import('./unlocked.mjs'); try { return await (await import('./hwp-pw-write.mjs')).buildHwpPw(blob, { password: pw, source: { file: pwSourceFile() } }); } catch (e) { if (e?.name === 'AbortError') throw e; throw Object.assign(new Error('This document could not be saved with an .hwp password. Try HWPX instead.'), { hmpFriendly: true }); } }
+  if (ext === 'hwp' && pwMode === 'hwp-pw' && pw && pw !== NEED) { const { pwSourceFile } = await import('./unlocked.mjs?v=07e223bd'); try { return await (await import('./hwp-pw-write.mjs')).buildHwpPw(blob, { password: pw, source: { file: pwSourceFile() } }); } catch (e) { if (e?.name === 'AbortError') throw e; throw Object.assign(new Error('This document could not be saved with an .hwp password. Try HWPX instead.'), { hmpFriendly: true }); } }
   if (ext === 'hwp') {
     if (pw === NEED || !pw) throw Object.assign(new Error('Type a password for the distribution document first, or untick "Save as distribution document".'), { hmpFriendly: true });
     const o = hwpOpts || { copyBlock: true, printBlock: true };
-    try { return await (await import('./hwp-dist.mjs?v=f3a0972d')).buildHwpDist(blob, { password: pw, copyBlock: o.copyBlock, printBlock: o.printBlock, baseFlags: o.flags }); }
+    try { return await (await import('./hwp-dist.mjs?v=6d215bb8')).buildHwpDist(blob, { password: pw, copyBlock: o.copyBlock, printBlock: o.printBlock, baseFlags: o.flags }); }
     catch (e) { if (e?.name === 'AbortError') throw e; throw Object.assign(new Error('This document could not be saved as a distribution document.'), { hmpFriendly: true }); }
   }
   if (OOXML.has(ext)) return (await import('./ooxml-write.mjs?v=5c5786cf')).encryptOoxml(blob, pw, { onProgress });
   if (ODF.has(ext)) return (await import('./odf.mjs?v=f50bbabf')).encryptOdf(blob, pw, { onProgress });
   if (ext === 'hwpx') return (await import('./odf.mjs?v=f50bbabf')).encryptHwpx(blob, pw, { onProgress });
-  if (ext === 'pdf') return (await import('./pdf-encrypt.mjs?v=2a4808be')).encryptPdf(blob, pw, { onProgress });
+  if (ext === 'pdf') return (await import('./pdf-encrypt.mjs?v=b09fcb4f')).encryptPdf(blob, pw, { onProgress });
   throw new Error('no writer');
 }
