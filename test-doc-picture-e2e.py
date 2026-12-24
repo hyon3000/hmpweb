@@ -66,8 +66,10 @@ class H(http.server.SimpleHTTPRequestHandler):
         except (BrokenPipeError, ConnectionResetError): pass
 srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(H, directory=str(root))); threading.Thread(target=srv.serve_forever, daemon=True).start()
 url = f'http://127.0.0.1:{srv.server_address[1]}/{page}'
+profiles = []  # fresh Firefox profiles of this run, removed at the end
 def new_driver():
-    o = Options(); o.add_argument('-headless'); o.add_argument('-profile'); o.add_argument(tempfile.mkdtemp(prefix='ffp-')); o.add_argument('--width=1280'); o.add_argument('--height=900')
+    p = tempfile.mkdtemp(prefix='ffp-'); profiles.append(p)
+    o = Options(); o.add_argument('-headless'); o.add_argument('-profile'); o.add_argument(p); o.add_argument('--width=1280'); o.add_argument('--height=900')
     return webdriver.Firefox(options=o, service=Service(GECKO))
 d = new_driver(); js = d.execute_script
 
@@ -343,6 +345,7 @@ try:
 finally:
     try: d.quit()
     except Exception: pass
+    for p in profiles: shutil.rmtree(p, ignore_errors=True)
 cols = ['placed', 'saved as', 'reopened OK', 'position check', 'LibreOffice check']
 print('\nformat | placed | saved as | reopened OK | position check | LibreOffice check')
 for ext in FORMATS:
