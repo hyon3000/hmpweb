@@ -120,6 +120,74 @@ export function polygonMask(W, H, points, smooth = true) {
   return m;
 }
 
+// The same filled polygon, made only over its own box (cut to W x H): { x, y, w, h, data } or null when it covers nothing.
+export function polygonMaskBox(W, H, points, smooth = true) {
+  if (points.length < 3) return null;
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [x, y] of points) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  const bx = Math.max(0, Math.floor(x0)), by = Math.max(0, Math.floor(y0)), bw = Math.min(W, Math.ceil(x1)) - bx, bh = Math.min(H, Math.ceil(y1)) - by;
+  if (bw <= 0 || bh <= 0) return null;
+  const m = polygonMask(bw, bh, points.map(([x, y]) => [x - bx, y - by]), smooth);
+  return { x: bx, y: by, w: bw, h: bh, data: m.data };
+}
+
+/* ---------- contours (selection to path) ---------- */
+// The outlines of the selected area (>= threshold) as closed polylines with sub-pixel corners: marching squares on the
+// values at the pixel centres, the edge placed where the value crosses threshold - 0.5 (a soft edge gives the true outline,
+// a hard edge runs along the pixel borders with 45° cuts at the corners). Returns [{ points: [[x, y], ...], area }]:
+// area > 0 for an outer outline (the selection is on its left when walking it on screen), < 0 for a hole.
+const MS = (() => { // for each case (corners a b c d = top-left, top-right, bottom-right, bottom-left, bits 8 4 2 1) and
+  // saddle choice: the segments as [from edge, to edge] with the inside on the left. Edges 0 top, 1 right, 2 bottom, 3 left.
+  const C = [[0, 0], [1, 0], [1, 1], [0, 1]], E = [[0, 1], [1, 2], [3, 2], [0, 3]], mid = e => [(C[E[e][0]][0] + C[E[e][1]][0]) / 2, (C[E[e][0]][1] + C[E[e][1]][1]) / 2];
+  const shared = (e1, e2) => E[e1].find(c => E[e2].includes(c));
+  const orient = (e1, e2, p, left) => { const s = mid(e1), t = mid(e2), cr = (t[0] - s[0]) * (p[1] - s[1]) - (t[1] - s[1]) * (p[0] - s[0]); return (cr < 0) === left ? [e1, e2] : [e2, e1]; };
+  const table = [];
+  for (let cs = 0; cs < 16; cs++) for (const centre of [false, true]) {
+    const inside = [8, 4, 2, 1].map(b => (cs & b) !== 0), cross = [0, 1, 2, 3].filter(e => inside[E[e][0]] !== inside[E[e][1]]);
+    let pairs;
+    if (cross.length === 2) pairs = [cross];
+    else if (cross.length === 4) { // saddle: either the two inside corners are joined through the centre or they are not
+      const cutIn = !centre; // centre outside: each inside corner gets its own segment
+      pairs = [[0, 3], [1, 2], [0, 1], [2, 3]].filter(([e1, e2]) => inside[shared(e1, e2)] === cutIn);
+    } else pairs = [];
+    table[cs * 2 + (centre ? 1 : 0)] = pairs.map(([e1, e2]) => {
+      const q = shared(e1, e2);
+      if (q !== undefined) return orient(e1, e2, C[q], inside[q]);
+      return orient(e1, e2, C[inside.indexOf(true)], true);
+    });
+  }
+  return table;
+})();
+export function maskContours(m, threshold = 128) {
+  const b = maskBounds(m, threshold); if (!b) return [];
+  const W = m.width, src = m.data, GW = b.w + 2, GH = b.h + 2, ox = b.x - 1, oy = b.y - 1, L = threshold - 0.5;
+  const g = new Uint8Array(GW * GH); // the box with one empty sample on every side
+  for (let j = 0; j < b.h; j++) g.set(src.subarray((b.y + j) * W + b.x, (b.y + j) * W + b.x + b.w), (j + 1) * GW + 1);
+  const next = new Int32Array(GW * GH * 2).fill(-1); // edge id -> the edge the outline goes on to
+  const eid = (i, j, e) => e === 0 ? (j * GW + i) * 2 : e === 1 ? (j * GW + i + 1) * 2 + 1 : e === 2 ? ((j + 1) * GW + i) * 2 : (j * GW + i) * 2 + 1;
+  for (let j = 0; j < GH - 1; j++) for (let i = 0; i < GW - 1; i++) {
+    const a = g[j * GW + i], bb = g[j * GW + i + 1], c = g[(j + 1) * GW + i + 1], d = g[(j + 1) * GW + i];
+    const cs = (a >= threshold ? 8 : 0) | (bb >= threshold ? 4 : 0) | (c >= threshold ? 2 : 0) | (d >= threshold ? 1 : 0);
+    if (cs === 0 || cs === 15) continue;
+    const segs = MS[cs * 2 + ((cs === 5 || cs === 10) && (a + bb + c + d) / 4 >= L ? 1 : 0)];
+    for (const [e1, e2] of segs) next[eid(i, j, e1)] = eid(i, j, e2);
+  }
+  const point = id => { // where the outline crosses edge id (document pixels; sample (i, j) sits at the centre of pixel (ox + i, oy + j))
+    const v = id >> 1, i = v % GW, j = (v - i) / GW, vert = id & 1, a = g[v], c = vert ? g[v + GW] : g[v + 1], t = (L - a) / (c - a);
+    return vert ? [ox + i + 0.5, oy + j + 0.5 + t] : [ox + i + 0.5 + t, oy + j + 0.5];
+  };
+  const out = [];
+  for (let start = 0; start < next.length; start++) {
+    if (next[start] < 0) continue;
+    const pts = [];
+    let id = start, area = 0, guard = next.length;
+    while (id >= 0 && guard--) { pts.push(point(id)); const n = next[id]; next[id] = -1; id = n === start ? -1 : n; }
+    for (let k = 0, n = pts.length; k < n; k++) { const p = pts[k], q = pts[(k + 1) % n]; area += p[0] * q[1] - q[0] * p[1]; }
+    if (pts.length >= 3) out.push({ points: pts, area: -area / 2 });
+  }
+  return out;
+}
+
 /* ---------- combining ---------- */
 // mode: 'replace' | 'add' | 'subtract' | 'intersect'. a may be null (no selection = nothing selected yet).
 export function combine(a, b, mode = 'replace') {

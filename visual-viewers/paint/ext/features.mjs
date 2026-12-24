@@ -18,6 +18,13 @@ export const FEATURES = [
   // C non-destructive editing
   // (end of C)
   // D1 selection and paths
+  () => import('./paths/from-selection.mjs?v=0'),
+  () => import('./paths/direct-select.mjs?v=0'),
+  () => import('./paths/combine.mjs?v=0'),
+  () => import('./paths/show-path.mjs?v=0'),
+  () => import('./select/paste-into.mjs?v=0'),
+  () => import('./select/magnetic-lasso.mjs?v=0'),
+  () => import('./select/quick-select.mjs?v=0'),
   // (end of D1)
   // D2 text and shapes
   () => import('./text/fonts.mjs?v=0'),
