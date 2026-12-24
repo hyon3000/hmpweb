@@ -14,6 +14,8 @@ export const FEATURES = [
   () => import('./transform/puppet.mjs?v=0'),
   () => import('./transform/cage.mjs?v=0'),
   () => import('./transform/cubism.mjs?v=0'),
+  () => import('./transform/cas.mjs?v=0'),
+  () => import('./transform/liquify.mjs?v=0'),
   // (end of B)
   // C non-destructive editing
   // (end of C)

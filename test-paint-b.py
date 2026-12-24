@@ -103,6 +103,16 @@ T.twoLayers = (w, h, draw) => { const a = T.app, bg = new Uint8ClampedArray(w * 
   draw((x0, y0, x1, y1, c) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) top.set(c, (y * w + x) * 4); });
   a.openDoc({ width: w, height: h, resolution: 96, layers: [{ name: 'Background', x: 0, y: 0, width: w, height: h, data: bg, opacity: 1, visible: true, blend: 'normal' }, { name: 'Shapes', x: 0, y: 0, width: w, height: h, data: top, opacity: 1, visible: true, blend: 'normal' }] }, 'test-layers.png');
   a.active = 1; a.refreshPanels?.(); return a.doc.layers.length; };
+// a blue-green textured picture (no reds, no skin tones) with a flat red disc of radius rr at (cx, cy)
+T.discPicture = (w, h, cx, cy, rr) => { const d = new Uint8ClampedArray(w * h * 4); let s = 7; const r = () => { s = (s * 1103515245 + 12345) >>> 0; return (s >>> 8) / 16777216; };
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = (y * w + x) * 4, g = 0.5 + 0.5 * Math.sin(x * 0.37 + Math.sin(y * 0.11) * 3) * Math.cos(y * 0.23);
+    d[o] = 20 + 60 * r(); d[o + 1] = 90 + 90 * g + 40 * r(); d[o + 2] = 150 + 70 * g + 30 * r(); d[o + 3] = 255; if (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= rr) d.set([230, 20, 20, 255], o); }
+  T.app.openDoc({ width: w, height: h, resolution: 96, layers: [{ name: 'Background', x: 0, y: 0, width: w, height: h, data: d, opacity: 1, visible: true, blend: 'normal' }] }, 'test-disc.png'); T.app.view.fit(); };
+// white with grey lines every 50 px and a black square from (960, 710) to (1040, 790)
+T.gridPicture = (w, h) => { const d = new Uint8ClampedArray(w * h * 4).fill(255);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = (y * w + x) * 4; if (x % 50 < 2 || y % 50 < 2) d.set([150, 160, 180, 255], o); if (x >= 960 && x < 1040 && y >= 710 && y < 790) d.set([0, 0, 0, 255], o); }
+  T.app.openDoc({ width: w, height: h, resolution: 96, layers: [{ name: 'Background', x: 0, y: 0, width: w, height: h, data: d, opacity: 1, visible: true, blend: 'normal' }] }, 'test-grid.png'); T.app.view.fit(); };
+T.setNum = (sel, v) => { const i = T.topDlg().querySelector(sel); i.value = String(v); i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); };
 T.newPicture = (w, h, kind = 'marks') => {
   const a = T.app, data = new Uint8ClampedArray(w * h * 4); let s = 7; const rnd = () => (s = (s * 1103515245 + 12345) >>> 0) / 4294967296;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = (y * w + x) * 4; let c = [255, 255, 255];
@@ -186,7 +196,7 @@ try:
     @part('start')
     def _():
         check('Paint opens', install_helpers() is True)
-        check('the group B features loaded', wait(lambda: js("return ['view.turn','view.navigator','view.views','transform.warp','transform.puppet','transform.cage','transform.cubism'].every(id => __T.app.ext.features.some(f => f.feature.id === id))"), 10),
+        check('the group B features loaded', wait(lambda: js("return ['view.turn','view.navigator','view.views','transform.warp','transform.puppet','transform.cage','transform.cubism','transform.cas','transform.liquify'].every(id => __T.app.ext.features.some(f => f.feature.id === id))"), 10),
               str(js("return __T.app.ext.features.map(f => f.feature.id)")))
         js("__T.app.setAdvanced(false)")
 
@@ -442,6 +452,92 @@ try:
         errs = js('return __errs') or []
         check('cubism: no page errors', not errs, str(errs[:6]))
 
+    @part('cas')
+    def _():
+        # the red disc selected; Image > Content-aware scale… 75 %: the picture shrinks, the disc keeps its size and shape
+        js("__T.app.setTool('brush'); __T.app.setAdvanced(true); __T.discPicture(160, 100, 80, 50, 25)"); time.sleep(.4)
+        red0 = js('return __T.count(0, 0, 160, 100, "red", 0)')
+        js("__T.app.setTool('select-ellipse')"); gesture([(50, 20), (80, 50), (110, 80)])
+        check('content-aware scale: the disc is selected', js('return !!__T.app.sel'))
+        menu('Image', 'Content-aware scale…')
+        check('Image > Content-aware scale… opens its window', dlg_wait(None, 15) and js("return !!__T.topDlg()?._cas"), str(js('return __T.dlgTitle()')))
+        pv = jsa("__T.topDlg()._cas.previewReady().then(p => done(p && [p.width, p.height, p.values.protect]))")
+        check('  the preview starts at 80 % by 100 % and protects the selection', pv == [128, 100, 'selection'], str(pv))
+        js("const k=__T.topDlg().querySelector('.pt-cas-keep'); if(!k.checked){k.checked=true; k.dispatchEvent(new Event('change',{bubbles:true}));} __T.setNum('.pt-cas-w input.pt-num', 75)")
+        pv = jsa("__T.topDlg()._cas.previewReady().then(p => done(p && [p.width, p.height]))")
+        check('  75 % with Keep the proportions: the preview is 120 × 75', pv == [120, 75], str(pv))
+        time.sleep(.3); shot('b14-cas-1280', 'Image > Content-aware scale… at 75 %: the selected red disc keeps its shape in the preview')
+        dlg_btn('OK'); no_dlg(30); idle(60); time.sleep(.3)
+        size = js('return [__T.app.doc.width, __T.app.doc.height]')
+        check('content-aware scale: OK makes the picture 120 × 75 as one undo step', size == [120, 75] and st()['names'][-1] == 'Content-aware scale', str([size, st()['names'][-1:]]))
+        red1 = js('return __T.count(0, 0, 120, 75, "red", 0)')
+        box = js("let x0=1e9,y0=1e9,x1=-1,y1=-1; for(let y=0;y<75;y++)for(let x=0;x<120;x++) if(__T.kind(__T.lp(x,y,0),'red')){x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);} return [x1-x0+1,y1-y0+1]")
+        check('  the protected red disc keeps its size and stays round', abs(red1 - red0) <= 0.03 * red0 and abs(box[0] - box[1]) <= 2 and abs(box[0] - 50) <= 2, str([red0, red1, box]))
+        js("__T.app.undo()"); idle()
+        check('  Undo gives back the 160 × 100 picture', js('return [__T.app.doc.width, __T.app.doc.height]') == [160, 100])
+        # Cancel in the window changes nothing
+        s0 = js('return __T.sum()'); menu('Image', 'Content-aware scale…'); dlg_wait(None, 15); dlg_btn('Cancel'); no_dlg(10)
+        check('content-aware scale: Cancel leaves the picture as it was', js('return __T.sum()') == s0 and js('return [__T.app.doc.width, __T.app.doc.height]') == [160, 100])
+        # a big picture: the progress bar's Cancel stops it and the picture stays
+        js("__T.app.deselect(); __T.discPicture(1400, 900, 700, 450, 150)"); time.sleep(.4)
+        s0 = js('return __T.sum()'); menu('Image', 'Content-aware scale…'); dlg_wait(None, 15)
+        jsa("__T.topDlg()._cas.previewReady().then(() => done(1))")
+        dlg_btn('OK'); no_dlg(10)
+        got = wait(lambda: js("const b=document.querySelector('#dlg-paint .pt-progress'); return !!b && !b.hidden && !!b.querySelector('button')"), 15, .05)
+        if got: js("document.querySelector('#dlg-paint .pt-progress button').click()")
+        idle(30); time.sleep(.5)
+        check('content-aware scale on 1.3 MP: the progress bar\'s Cancel stops it and the picture stays', got and js('return __T.sum()') == s0 and js('return [__T.app.doc.width, __T.app.doc.height]') == [1400, 900], str([got, js('return [__T.app.doc.width, __T.app.doc.height]')]))
+        errs = js('return __errs') or []
+        check('content-aware scale: no page errors', not errs, str(errs[:6]))
+
+    @part('liquify')
+    def _():
+        L = '__T.topDlg()._liquify'
+        def lq_drag(pts, tool, size):
+            js(f"{L}.setTool(arguments[0]); {L}.opts.size = arguments[1]", tool, size)
+            xy = [js(f"const p={L}.toClient(arguments[0], arguments[1]); return [p.x, p.y]", x, y) for x, y in pts]
+            gesture_xy(xy, pause=.4)
+        def ctrl(k, shift=False):
+            ac = webdriver.ActionChains(d).key_down(Keys.CONTROL)
+            if shift: ac = ac.key_down(Keys.SHIFT)
+            ac = ac.send_keys(k)
+            if shift: ac = ac.key_up(Keys.SHIFT)
+            ac.key_up(Keys.CONTROL).perform(); time.sleep(.4)
+        js("__T.app.setTool('brush'); __T.app.setAdvanced(true); __T.gridPicture(2000, 1500)"); time.sleep(.5)
+        s0, n0 = js('return __T.sum()'), st()['index']
+        menu('Effects', 'Liquify…')
+        check('Effects > Liquify… opens the Liquify window', dlg_wait(None, 15) and js(f"return !!{L}"), str(js('return __T.dlgTitle()')))
+        time.sleep(.8)
+        r = js("const r=__T.topDlg().getBoundingClientRect(); return [r.left, r.top, r.width, r.height, innerWidth, innerHeight]")
+        check('  the window fills Paint\'s window (1280 × 800)', r[0] <= 10 and r[1] <= 10 and r[2] >= r[4] - 20 and r[3] >= r[5] - 20, str(r))
+        lq_drag([(1000 + 2 * k, 750) for k in range(21)], 'warp', 120)
+        f = js(f"return {L}.field(1040, 750)")
+        check('liquify: Forward warp moves the picture with the brush (field about -40, 0)', abs(f['dx'] + 40) <= 4 and abs(f['dy']) <= 2, str(f))
+        stt = js(f"return {L}.stats()")
+        print(f"  liquify frame times at 1280 x 800 on 2000 x 1500: {stt}", flush=True)
+        check('  the brush draws at a smooth frame rate (95 % of frames under 33 ms)', stt['frames'] > 0 and stt['p95Ms'] < 33, str(stt))
+        ctrl('z')
+        check('liquify: Ctrl+Z in the window takes the stroke back', abs(js(f"return {L}.field(1040, 750)")['dx']) < 0.5, str(js(f"return {L}.field(1040, 750)")))
+        ctrl('z', shift=True)
+        check('  and Ctrl+Shift+Z brings it again', abs(js(f"return {L}.field(1040, 750)")['dx'] + 40) <= 4, str(js(f"return {L}.field(1040, 750)")))
+        lq_drag([(900 + 10 * k, 1000) for k in range(21)], 'freeze', 30)
+        check('liquify: Freeze paints a frozen strip', js(f"return {L}.freezeAt(1000, 1000)") > 0.9, str(js(f"return {L}.freezeAt(1000, 1000)")))
+        lq_drag([(1000 + 2 * k, 1000) for k in range(21)], 'warp', 120)
+        check('  a warp over the frozen strip leaves it where it was', abs(js(f"return {L}.field(1040, 1000)")['dx']) < 1, str(js(f"return {L}.field(1040, 1000)")))
+        lq_drag([(700, 500)] * 12, 'twirl', 200)
+        time.sleep(.3); shot('b15-liquify-1280', 'Effects > Liquify…: the black square pushed right (Forward warp), a twirl, a frozen strip (red); tools left, settings right')
+        keys(Keys.ENTER); no_dlg(15); idle(60); time.sleep(.3)
+        check('liquify: OK puts it into the picture as one undo step "Liquify"', st()['names'][-1] == 'Liquify' and st()['index'] == n0 + 1, str([st()['names'][-2:], st()['index'], n0]))
+        check('  the black square was pushed right', js('return __T.kind(__T.lp(1060, 750, 0), "dark")') and not js('return __T.kind(__T.lp(1060, 700, 0), "dark")'), str([js('return __T.lp(1060, 750, 0)'), js('return __T.lp(1060, 700, 0)')]))
+        js("__T.app.undo()"); idle()
+        check('  Undo gives back the exact picture', js('return __T.sum()') == s0)
+        menu('Effects', 'Liquify…'); dlg_wait(None, 15); time.sleep(.6)
+        lq_drag([(1000 + 2 * k, 750) for k in range(21)], 'warp', 120)
+        keys(Keys.ESCAPE); no_dlg(10); idle()
+        check('liquify: Esc closes the window and leaves the picture as it was', js('return __T.sum()') == s0 and st()['index'] == n0 and not js('return !!__T.topDlg()'), str([st()['index'], n0]))
+        errs = js('return __errs') or []
+        check('liquify: no page errors', not errs, str(errs[:6]))
+
     @part('morebox')
     def _():
         # the options bar's "More" box opens under the bar, in the same place, also when the view is turned
@@ -503,6 +599,21 @@ try:
         time.sleep(1.2); shot('b26-cubism-390', 'Cubism window at 390 px')
         fit = js("const d=__T.topDlg(); if(!d) return null; const r=d.getBoundingClientRect(); return [r.left>=-1, r.right<=innerWidth+1]")
         check('phone: the Cubism window fits the screen', fit == [True, True], str(fit))
+        dlg_btn('Cancel'); no_dlg(10)
+        js("__T.discPicture(160, 100, 80, 50, 25)"); time.sleep(.3)
+        menu('Image', 'Content-aware scale…')
+        check('phone: the Content-aware scale window opens', dlg_wait(None, 15))
+        jsa("__T.topDlg()._cas.previewReady().then(() => done(1))"); time.sleep(.3)
+        shot('b27-cas-390', 'Content-aware scale window at 390 px')
+        fit = js("const d=__T.topDlg(); if(!d) return null; const r=d.getBoundingClientRect(), ok=[...d.querySelectorAll('button')].filter(b=>b.getClientRects().length).every(b=>{const q=b.getBoundingClientRect(); return q.left>=-1&&q.right<=innerWidth+1;}); return [r.left>=-1, r.right<=innerWidth+1, ok]")
+        check('phone: the Content-aware scale window and its buttons fit the screen', fit == [True, True, True], str(fit))
+        dlg_btn('Cancel'); no_dlg(10)
+        js("__T.newPicture(400, 300, 'photo')"); time.sleep(.3)
+        menu('Effects', 'Liquify…')
+        check('phone: the Liquify window opens', dlg_wait(None, 15) and js("return !!__T.topDlg()._liquify"))
+        time.sleep(.8); shot('b28-liquify-390', 'Liquify window at 390 px')
+        fit = js("const d=__T.topDlg(); const ok=[...d.querySelectorAll('.pt-dlg-actions button')].every(b=>{const q=b.getBoundingClientRect(); return q.width>0&&q.left>=-1&&q.right<=innerWidth+1&&q.bottom<=innerHeight+1;}); const r=d.getBoundingClientRect(); return [r.left>=-1, r.right<=innerWidth+1, ok]")
+        check('phone: the Liquify window fits and OK / Cancel can be pressed', fit == [True, True, True], str(fit))
         dlg_btn('Cancel'); no_dlg(10)
         errs = js('return __errs') or []
         check('phone: no page errors', not errs, str(errs[:6]))

@@ -961,6 +961,14 @@
    "kind": "selenium"
   },
   {
+   "file": "test-paint-b-cas.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-paint-b-liquify.mjs",
+   "kind": "node"
+  },
+  {
    "file": "test-storage-fetch.cjs",
    "kind": "node"
   },
