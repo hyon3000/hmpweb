@@ -1,7 +1,7 @@
 // Spreadsheet save, OpenDocument side: patch content.xml of an .ods/.ots package or a flat .fods (cell edits + pictures).
 // A picture is a draw:frame INSIDE the table:table-cell it is anchored to; svg:x / svg:y are offsets from that cell's top-left corner.
 import {ZipPkg,txt,esc,xmlText,SaveLimit,mimeOfName} from './sheet-save-xlsx.mjs';
-import {odfFrameXml} from './doc-picture-xml.mjs';
+import {odfFrameXml} from './doc-picture-xml.mjs?v=6c02611c';
 
 const T_NS='urn:oasis:names:tc:opendocument:xmlns';
 const NEED_NS={office:`${T_NS}:office:1.0`,table:`${T_NS}:table:1.0`,text:`${T_NS}:text:1.0`,draw:`${T_NS}:drawing:1.0`,svg:`${T_NS}:svg-compatible:1.0`,xlink:'http://www.w3.org/1999/xlink'};
