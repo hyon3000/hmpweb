@@ -98,7 +98,8 @@ export function unsafeEdits(model) {
   for (const [id, text] of model.edits) { const p = model.paras.find(q => q.id === id); const d = diffParagraph(p.para, text); if (d === null) bad.push(id); }
   return bad;
 }
-export async function save(model, {signal} = {}) {
+// opts.pictures: Picture[] (visual-viewers/doc-picture-xml.mjs contract); written after the text edits, paragraph ids are this model's "<part>:<n>".
+export async function save(model, {signal, pictures} = {}) {
   const rep = new Map(), enc = new TextEncoder();
   const fm = model.fmts?.size ? await fmtModule() : null;
   let ex = {};
@@ -114,6 +115,11 @@ export async function save(model, {signal} = {}) {
     }
   });
   if (ex.header && ex.header !== header0) rep.set('Contents/header.xml', enc.encode(ex.header));
+  if (pictures?.length) {
+    const {addPictures} = await import('../../doc-picture-xml.mjs?v=00000000');
+    const added = await addPictures('hwpx', async n => rep.get(n) || await readEntry(model.dir, n, limits.maxPartBytes), pictures, {parts: model.parts.map(x => x.name), original: n => readEntry(model.dir, n, limits.maxPartBytes), names: model.dir.entries.map(e => e.name)});
+    for (const [n, b] of added) rep.set(n, b);
+  }
   const chunks = [];
   await writePatched(model.dir, rep, async c => { chunks.push(c); }, signal);
   return new Blob(chunks, {type: outputMime});
