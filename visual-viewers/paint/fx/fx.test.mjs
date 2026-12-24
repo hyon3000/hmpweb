@@ -47,9 +47,11 @@ for (const m of metas) {
   const a = f.apply(photo, {}), b = f.apply(photo, {});
   ok(same(before, photo.data), m.id + ' leaves its input alone');
   ok(same(a.data, b.data), m.id + ' is deterministic');
-  ok(a.width === 40 && a.height === 30 && a.data.length === 40 * 30 * 4, m.id + ' keeps the size');
+  const grows = !!m.sizeChange, whole = r => r.width >= 1 && r.height >= 1 && r.data.length === r.width * r.height * 4;   // sizeChange effects (frames, enlarging) return another size
+  ok(grows ? whole(a) : a.width === 40 && a.height === 30 && a.data.length === 40 * 30 * 4, m.id + (grows ? ' gives a whole picture' : ' keeps the size'));
   ok(a !== photo && a.data !== photo.data, m.id + ' returns a new picture');
-  // mask: 0 = untouched, 255 = same as no mask, 128 = between
+  // mask: 0 = untouched, 255 = same as no mask, 128 = between (not for sizeChange effects: the library does not mask those)
+  if (!grows) {
   const zero = f.apply(photo, {}, { mask: new Uint8Array(1200) });
   ok(same(zero.data, photo.data), m.id + ' mask 0 leaves the picture as it was');
   const full = f.apply(photo, {}, { mask: new Uint8Array(1200).fill(255) });
@@ -58,20 +60,21 @@ for (const m of metas) {
   let between = true;
   for (let i = 0; i < a.data.length && between; i++) { const lo = Math.min(photo.data[i], a.data[i]) - 2, hi = Math.max(photo.data[i], a.data[i]) + 2; if (i % 4 !== 3 && (half.data[i] < lo || half.data[i] > hi) && photo.data[i + 3] > 0 && a.data[i + 3] > 0 && Math.abs(photo.data[i + 3] - a.data[i + 3]) < 4) between = false; }
   ok(between, m.id + ' half mask lands between source and result');
+  }
   // tiny and extreme
   const one = img(1, 1, () => [200, 100, 50, 255]);
   for (const p of [{}, hugeParams(m), Object.fromEntries(m.params.filter(d => d.type === 'number' || d.type === 'int').map(d => [d.key, d.min]))]) {
     const t0 = Date.now();
     const r = f.apply(one, p), r2 = f.apply(img(7, 5, (x, y) => [x * 30, y * 40, 99, 255]), p);
-    ok(r.width === 1 && r.height === 1 && r.data.length === 4 && !r.data.some(Number.isNaN), m.id + ' works on 1x1');
-    ok(r2.data.length === 140, m.id + ' works on 7x5 with extreme values');
+    ok((grows ? whole(r) : r.width === 1 && r.height === 1 && r.data.length === 4) && !r.data.some(Number.isNaN), m.id + ' works on 1x1');
+    ok(grows ? whole(r2) : r2.data.length === 140, m.id + ' works on 7x5 with extreme values');
     ok(Date.now() - t0 < 5000, m.id + ' extreme values do not hang (' + (Date.now() - t0) + ' ms)');
   }
   // fully transparent picture must not turn into NaN or colour; alpha stays 0 for filters that do not paint
   const clear = img(9, 9, () => [0, 0, 0, 0]), c = f.apply(clear, {});
-  ok(c.data.length === 324, m.id + ' works on a transparent picture');
-  const painters = new Set(['clouds', 'plasma', 'checkerboard', 'grid', 'lens-flare', 'difference-clouds']);
-  if (!painters.has(m.id) && m.id !== 'bevel-emboss') ok(c.data.every((v, i) => i % 4 !== 3 || v === 0) || ['gradient-map', 'color-balance'].includes(m.id), m.id + ' keeps transparent pixels transparent');
+  ok(grows ? whole(c) : c.data.length === 324, m.id + ' works on a transparent picture');
+  const painters = new Set(['clouds', 'plasma', 'checkerboard', 'grid', 'lens-flare', 'difference-clouds', 'fibers']);   // effects that paint the whole layer
+  if (!grows && !painters.has(m.id) && m.id !== 'bevel-emboss') ok(c.data.every((v, i) => i % 4 !== 3 || v === 0) || ['gradient-map', 'color-balance'].includes(m.id), m.id + ' keeps transparent pixels transparent');
 }
 
 // ---------- no colour bleeding and no dark edges ----------
