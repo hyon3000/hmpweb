@@ -219,7 +219,7 @@ async function hwpxPackage(ctx) {
 }
 // The editor's part list (names in its order). opts.parts, when given, is exactly that list.
 async function partList(ctx) {
-  if (ctx.opts.parts) return ctx.opts.parts;
+  if (ctx.opts.parts?.length) return ctx.opts.parts;
   if (ctx.kind === 'odf' || ctx.kind === 'odg') return ['content.xml'];
   if (ctx.kind === 'hwpx') return (ctx.hwpx ||= await hwpxPackage(ctx)).names;
   if (ctx.kind === 'docx') {
@@ -271,11 +271,18 @@ async function findParagraph(ctx, cfg, pic, cache) {
     const E = scan(xml, cfg); st = { name, xml, E, map: null };
     if (ctx.opts.original) {
       const ob = await ctx.opts.original(name), O = ob ? scan((utf16of(ob) ? new TextDecoder(utf16of(ob)) : dec8).decode(ob), cfg) : null;
-      if (O) st.map = align(O, E);
+      if (O) { st.map = align(O, E); st.same = O.length === E.length; }
     }
     cache.set(name, st);
   }
-  const para = st.map ? st.map.get(pn) : st.E.find(p => p.i === pn);
+  // a paragraph without any text (a picture alone) cannot be matched by its words: when no paragraph was added or removed, the number is still valid
+  const para = (st.map ? st.map.get(pn) : null) ?? (!st.map || st.same ? st.E.find(p => p.i === pn) : null);
+  if (!para && cfg === FORMATS.docx && pic.at.para == null && st.E.length === 0 && !st.synth) {
+    // a document with no text at all (its paragraphs hold only pictures): the picture goes into a new empty paragraph at the end of the body
+    const at = Math.max(st.xml.lastIndexOf('<w:sectPr'), -1) >= 0 ? st.xml.lastIndexOf('<w:sectPr') : st.xml.lastIndexOf('</w:body>');
+    if (at >= 0) { st.xml = st.xml.slice(0, at) + '<w:p></w:p>' + st.xml.slice(at); st.map = null; st.synth = true; st.same = false;
+      const q = { i: 0, text: '', locked: false, parts: [], flags: [], segs: [], a: at, ob: at + 5, b: at + 12, name: 'w:p', openRaw: '<w:p>', rich: false, pprRaw: '', rprRaw: '', runOpen: '', par: -1, sp: -1 }; st.E = [q]; return { st, para: q, pi, name }; }
+  }
   if (!para) fail('para-missing', 'The paragraph for this picture was not found. Please try dropping it again.');
   return { st, para, pi, name };
 }

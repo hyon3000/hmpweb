@@ -507,8 +507,9 @@ export async function startEditing(ctx) {
   let bar = null; // the shared formatting toolbar (doc-format-bar.mjs)
   const htmlFrame = ctx.mode === 'text' && /^x?html?$/i.test(ctx.ext || '') && !!ctx.container.querySelector('iframe');
   let impl;
+  // declared outside the try: the picture-only fallback in the catch below needs it too
+  const base = { ...ctx, store, signal: abort.signal, fmtRefresh: () => bar?.refresh(), setStatus: t => ctx.status?.(t), mountParagraphs, attach: ctx.mode === 'text' && !htmlFrame, undo: () => api.undo(), redo: () => api.redo() };
   try {
-    const base = { ...ctx, store, signal: abort.signal, fmtRefresh: () => bar?.refresh(), setStatus: t => ctx.status?.(t), mountParagraphs, attach: ctx.mode === 'text' && !htmlFrame, undo: () => api.undo(), redo: () => api.redo() };
     impl = ctx.mode === 'pics' ? await pictureOnlyEditor({ ...base, kind: ctx.kind }) : ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=889d54e2')).rebuildEditor({ ...base, kind: ctx.kind }) : await zipEditor({ ...base, kind: ctx.mode });
   } catch (e) {
     // A picture was dropped but the text of this file cannot be edited (too large, no text parts, not editable): pictures still work.
