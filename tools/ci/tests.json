@@ -18,6 +18,10 @@
    "kind": "node"
   },
   {
+   "file": "test-doc-picture-xml.mjs",
+   "kind": "node"
+  },
+  {
    "file": "test-sheet-clef-mode.cjs",
    "kind": "node"
   },

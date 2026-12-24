@@ -1,6 +1,6 @@
 // doc-edit-zip.mjs writePatched: a name the package does not have yet is ADDED as a new entry (pictures put into a document),
 // next to replaced parts and byte-for-byte copied ones. Synthetic package only. Run: node test-zip-add-entry.mjs
-import { readDirectory, readEntry, writePatched } from './visual-viewers/doc-edit-zip.mjs';
+import { readDirectory, readEntry, writePatched } from './visual-viewers/doc-edit-zip.mjs?v=5c98d3c5';
 import { deflateRawSync } from 'node:zlib';
 
 let bad = 0, good = 0; const check = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (c) good++; else bad++; };
