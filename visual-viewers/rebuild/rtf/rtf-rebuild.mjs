@@ -10,6 +10,7 @@ import {toBlob as anyBlob} from '../common/bytes.mjs?v=2922f7f6';
 import {applyRunEdits, replaceRunRange, baseSpansOf, uniqueNames} from '../common/edits.mjs?v=1b445f45';
 import {capsFor, normColor, ptToHalf} from '../common/charfmt.mjs?v=a7f94eec';
 import {groupByPara, withPictures, blobOf} from '../common/pictures.mjs?v=0b19a581';
+import {applyExisting, setSeen} from './rtf-picture-edits.mjs?v=0';
 
 export const outputExt = 'rtf';
 export const outputMime = 'application/rtf';
@@ -164,9 +165,11 @@ const hex = u8 => { let s = ''; for (let i = 0; i < u8.length; i++) s += (u8[i] 
 // opts.pictures: pictures the user added (common/pictures.mjs). Each is written as {\pict\pngblip|\jpegblip ...} in its own
 // paragraph before / after the paragraph `at.para` ('p<N>'); the model itself is left unchanged.
 export async function* saveChunks(model, opts = {}) {
-  yield* withPictures(model, opts.pictures, addPictures, () => saveChunks0(model, opts));
+  const ed = opts.edits;
+  yield* withPictures(model, opts.pictures, (m, p, u) => addPictures(m, p, u, ed), () => saveChunks0(model, opts), {always: !!ed?.pictures?.length});
 }
-function addPictures(model, pics, undo) {
+function addPictures(model, pics, undo, edits) {
+  applyExisting(model, edits?.pictures, undo);
   const groups = groupByPara(pics, {floating: false});
   const home = new Map();   // paragraph -> array holding it
   const walk = (arr) => { for (const b of arr) { if (b.t === 'p') home.set(b.id, [arr, b]); else if (b.t === 'row') for (const c of b.cells) walk(c.bl); } };
@@ -179,7 +182,9 @@ function addPictures(model, pics, undo) {
     const mk = (p) => {
       const idx = model.blobs.push({blob: new Blob([p.bytes], {type: p.mime}), kind: p.ext}) - 1;
       const pw = p.pxW ? Math.round(p.pxW * 2540 / 96) : 0, ph = p.pxH ? Math.round(p.pxH * 2540 / 96) : 0;
-      return {t: 'p', a: 0, rs: [{img: idx, gw: Math.round(p.w * 20), gh: Math.round(p.h * 20), pw, ph, w: Math.round(p.w * 96 / 72), h: Math.round(p.h * 96 / 72)}]};
+      const run = {img: idx, gw: Math.round(p.w * 20), gh: Math.round(p.h * 20), pw, ph, w: Math.round(p.w * 96 / 72), h: Math.round(p.h * 96 / 72)};
+      if (p.crop) setSeen(run, p.w, p.h, p.crop);
+      return {t: 'p', a: 0, rs: [run]};
     };
     if (g.before.length) undo.insert(h[0], h[1], false, g.before.map(mk));
     if (g.after.length) undo.insert(h[0], h[1], true, g.after.map(mk));
@@ -219,7 +224,12 @@ async function* saveChunks0(model, {signal} = {}) {
         if (!tag || bl.blob.size > limits.maxImageBytes) { dropped.images++; continue; }
         let hd = '{\\pict' + tag;
         if (r.pw && r.ph) hd += `\\picw${r.pw}\\pich${r.ph}`;   // natural size, HIMETRIC (pictures added by the user)
-        if (r.gw && r.gh) hd += `\\picwgoal${r.gw}\\pichgoal${r.gh}`;   // shown size, twips
+        if (r.cr) {
+          // Cropped: goal = the whole picture, \piccrop* = the cut parts in twips of that goal, shown = (goal - crop) * scale / 100 (Word's rule).
+          // The scale is 101, not 100: LibreOffice ignores the crop words at exactly 100.
+          const S = 101, gw = Math.round((r.fw || r.w) * 15 * 100 / S), gh = Math.round((r.fh || r.h) * 15 * 100 / S);
+          hd += `\\picscalex${S}\\picscaley${S}\\piccropl${Math.round(r.cr.l * gw)}\\piccropt${Math.round(r.cr.t * gh)}\\piccropr${Math.round(r.cr.r * gw)}\\piccropb${Math.round(r.cr.b * gh)}\\picwgoal${gw}\\pichgoal${gh}`;
+        } else if (r.gw && r.gh) hd += `\\picwgoal${r.gw}\\pichgoal${r.gh}`;   // shown size, twips
         else {
           if (r.w) hd += `\\picwgoal${Math.round(r.w * 15)}`;
           if (r.h) hd += `\\pichgoal${Math.round(r.h * 15)}`;
