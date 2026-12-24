@@ -7,6 +7,9 @@ export const FEATURES = [
   // A retouch and brushes
   // (end of A)
   // B transform and view
+  () => import('./view/turn.mjs?v=0'),
+  () => import('./view/navigator.mjs?v=0'),
+  () => import('./view/views.mjs?v=0'),
   // (end of B)
   // C non-destructive editing
   // (end of C)

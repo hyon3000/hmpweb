@@ -1,0 +1,357 @@
+#!/usr/bin/env python3.12
+"""Headless Firefox test of Paint group B (transform and view) on index_dev.html.
+Run: taskset -c 0-15 nice -n 10 python3.12 test-paint-b.py [index_dev.html]
+     PAINT_SHOTS=/some/folder keeps the screenshots (1280x800 and 390 px); PAINT_ONLY=turn,views runs only those parts.
+Checks: the view turned 30 degrees and mirrored (brush, rectangle selection, colour picker and crop still hit the right
+pixels, the picture on screen is where an independent formula puts it), R + drag turns the view and gives the tool back,
+the navigator follows the view and moves it, a second view of the picture with its own zoom and turn updates as you paint
+in either view; warp (presets and dragging the mesh), cage and puppet warp; content-aware scale keeps a protected disc;
+liquify (frame time of the preview, forward warp, reconstruct, freeze, OK and Cancel); cubism; phone width.
+All pictures are made here; nothing from user folders."""
+import functools, http.server, math, os, pathlib, shutil, signal, sys, tempfile, threading, time, traceback
+from selenium import webdriver
+from selenium.webdriver.common.by import By
+from selenium.webdriver.common.keys import Keys
+from selenium.webdriver.common.actions.action_builder import ActionBuilder
+from selenium.webdriver.common.actions.pointer_input import PointerInput
+from selenium.webdriver.common.actions import interaction
+from selenium.webdriver.firefox.options import Options
+from selenium.webdriver.firefox.service import Service
+
+signal.signal(signal.SIGTERM, lambda *a: sys.exit(1))
+page = sys.argv[1] if len(sys.argv) > 1 else 'index_dev.html'
+root = pathlib.Path(__file__).resolve().parent
+tmp = pathlib.Path(tempfile.mkdtemp(prefix='hmp-paint-b-'))
+keep = os.environ.get('PAINT_SHOTS')
+shots = pathlib.Path(keep) if keep else tmp / 'shots'; shots.mkdir(parents=True, exist_ok=True)
+GECKO = '/home/a/.cache/selenium/geckodriver/linux64/0.37.1/geckodriver'
+fails, passes = [], []
+def check(name, ok, info=''):
+    print(('PASS ' if ok else 'FAIL ') + name, info if not ok or os.environ.get('PAINT_VERBOSE') else '', flush=True)
+    (passes if ok else fails).append(name)
+    return ok
+
+class Q(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a, **k): pass
+    def handle(self):
+        try: super().handle()
+        except (BrokenPipeError, ConnectionResetError): pass
+srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(Q, directory=str(root))); threading.Thread(target=srv.serve_forever, daemon=True).start()
+url = f'http://127.0.0.1:{srv.server_address[1]}/{page}'
+
+d = None; prof = None
+def quit_():
+    global d, prof
+    if d:
+        try: d.quit()
+        except Exception: pass
+        d = None
+    if prof: shutil.rmtree(prof, ignore_errors=True); prof = None
+def launch(w, h):
+    """Firefox at w x h css px. Headless Firefox is never narrower than 450 px: for phones the browser zoom makes the css viewport w px wide."""
+    global d, prof
+    quit_()
+    z = 450 / w if w < 450 else None
+    ww, hh = (450, round(h * z)) if z else (w, h)
+    o = Options(); o.add_argument('-headless'); prof = tempfile.mkdtemp(prefix='ffp-paint-b-'); o.add_argument('-profile'); o.add_argument(prof)
+    o.add_argument(f'--width={ww}'); o.add_argument(f'--height={hh}')
+    d = webdriver.Firefox(options=o, service=Service(GECKO)); d.set_window_size(ww, hh); d.set_script_timeout(180); d.get(url); time.sleep(3)
+    if z:
+        d.set_context('chrome'); d.execute_script("gBrowser.selectedBrowser.browsingContext.fullZoom=arguments[0]", z); d.set_context('content'); time.sleep(1)
+        ih = d.execute_script('return innerHeight')
+        if ih < h: d.set_window_size(ww, hh + round((h - ih) * z)); time.sleep(.6)
+    js("""window.__errs=[];addEventListener('error',e=>__errs.push('error: '+e.message+' @'+(e.filename||'')+':'+e.lineno));
+      addEventListener('unhandledrejection',e=>__errs.push('rejection: '+String(e.reason&&(e.reason.stack||e.reason.message)||e.reason)));
+      const ce=console.error;console.error=(...a)=>{__errs.push('console.error: '+a.map(x=>x&&x.stack||String(x)).join(' '));ce(...a)};
+      window.__warns=[];const cw=console.warn;console.warn=(...a)=>{if(String(a[0]).startsWith('[paint'))__warns.push(a.map(x=>x&&x.stack||String(x)).join(' '));cw(...a)};""")
+def js(s, *a): return d.execute_script(s, *a)
+def jsa(s, *a): return d.execute_async_script("const done = arguments[arguments.length - 1];" + s, *a)
+def wait(cond, t=20, step=.2):
+    end = time.time() + t
+    while time.time() < end:
+        try:
+            if cond(): return True
+        except Exception: pass
+        time.sleep(step)
+    return False
+SHOT_LIST = []
+def shot(name, what):
+    p = shots / f'{name}.png'; d.save_screenshot(str(p)); SHOT_LIST.append((str(p), what))
+
+HELPERS = r"""
+window.__T = window.__T || {};
+const T = window.__T;
+T.xy = (x, y, v) => { v = v || T.app.view; const r = v.stage.getBoundingClientRect(), p = v.toScreen(x, y); return [r.left + p.x, r.top + p.y]; };
+// independent of the view's own code: where document point x, y must be on screen when the view is turned deg about the middle
+T.turnedXY = (x, y, v) => { v = v || T.app.view; const r = v.stage.getBoundingClientRect(), cx = v.W / 2, cy = v.H / 2; let ux = x * v.zoom + v.px - cx; const uy = y * v.zoom + v.py - cy; if (v.flipped) ux = -ux; const a = v.rot * Math.PI / 180; return [r.left + cx + ux * Math.cos(a) - uy * Math.sin(a), r.top + cy + ux * Math.sin(a) + uy * Math.cos(a)]; };
+// the colour the view shows at a page position (its picture canvas)
+T.shown = (X, Y, v) => { v = v || T.app.view; const r = v.stage.getBoundingClientRect(), g = v.cv.getContext('2d'), k = v.dpr; return Array.from(g.getImageData(Math.round((X - r.left) * k), Math.round((Y - r.top) * k), 1, 1).data); };
+T.lp = (x, y, li) => { const a = T.app, l = a.doc.layers[li ?? a.active]; if (!l) return [0, 0, 0, 0]; const X = Math.floor(x) - l.x, Y = Math.floor(y) - l.y; if (X < 0 || Y < 0 || X >= l.width || Y >= l.height) return [0, 0, 0, 0]; const o = (Y * l.width + X) * 4; return Array.from(l.data.subarray(o, o + 4)); };
+T.count = (x0, y0, x1, y1, kind, li) => { let n = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const p = T.lp(x, y, li); if (T.kind(p, kind)) n++; } return n; };
+T.kind = (p, kind) => kind === 'dark' ? p[3] > 128 && p[0] + p[1] + p[2] < 200 : kind === 'red' ? p[0] > 150 && p[1] < 90 && p[2] < 90 : kind === 'blue' ? p[2] > 150 && p[0] < 90 && p[1] < 120 : kind === 'green' ? p[1] > 150 && p[0] < 90 && p[2] < 120 : kind === 'white' ? p[0] > 235 && p[1] > 235 && p[2] > 235 && p[3] > 200 : kind === 'clear' ? p[3] < 10 : false;
+T.bbox = (kind, li) => { const l = T.app.doc.layers[li ?? T.app.active]; let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1; for (let y = l.y; y < l.y + l.height; y++) for (let x = l.x; x < l.x + l.width; x++) if (T.kind(T.lp(x, y, li), kind)) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); } return x1 < 0 ? null : [x0, y0, x1 + 1, y1 + 1]; };
+T.topDlg = () => { const l = [...document.querySelectorAll('#dlg-paint dialog.pt-dlg')].filter(x => x.open); return l[l.length - 1] || null; };
+T.dlgTitle = () => T.topDlg()?.getAttribute('aria-label') || null;
+T.btn = text => { const dlg = T.topDlg(); if (!dlg) return false; const b = [...dlg.querySelectorAll('button')].find(x => x.textContent.trim() === text && !x.disabled); if (!b) return false; b.click(); return true; };
+T.status = () => document.querySelector('#dlg-paint .pt-s-msg')?.textContent || '';
+T.state = () => { const a = T.app, d = a.doc; return { w: d.width, h: d.height, layers: d.layers.length, active: a.active, sel: !!a.sel, tool: a.toolId, zoom: a.view.zoom, rot: a.view.rot, flipped: a.view.flipped, steps: a.history.steps.length, index: a.history.index, names: a.history.steps.map(s => s.name) }; };
+// a new picture: w x h, white, with marks: kind 'marks' (red, blue and green squares), 'photo' (texture), 'subject' (disc on texture)
+T.newPicture = (w, h, kind = 'marks') => {
+  const a = T.app, data = new Uint8ClampedArray(w * h * 4); let s = 7; const rnd = () => (s = (s * 1103515245 + 12345) >>> 0) / 4294967296;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = (y * w + x) * 4; let c = [255, 255, 255];
+    if (kind === 'photo') c = [128 + 90 * Math.sin(x / 23) + rnd() * 30, 128 + 90 * Math.cos(y / 17) + rnd() * 30, (x * 3 + y * 5) % 256];
+    if (kind === 'grid') c = (Math.floor(x / 20) + Math.floor(y / 20)) % 2 ? [40, 60, 200] : [250, 250, 250];
+    data[o] = c[0]; data[o + 1] = c[1]; data[o + 2] = c[2]; data[o + 3] = 255; }
+  const sq = (x0, y0, n, c) => { for (let y = y0; y < y0 + n; y++) for (let x = x0; x < x0 + n; x++) { const o = (y * w + x) * 4; data[o] = c[0]; data[o + 1] = c[1]; data[o + 2] = c[2]; } };
+  if (kind === 'marks') { sq(300, 60, 14, [230, 20, 20]); sq(60, 210, 14, [20, 40, 230]); sq(250, 200, 14, [20, 190, 40]); }
+  a.openDoc({ width: w, height: h, resolution: 96, layers: [{ name: 'Background', x: 0, y: 0, width: w, height: h, data, opacity: 1, visible: true, blend: 'normal' }] }, 'test-' + kind + '.png');
+  return a.doc.width;
+};
+"""
+def install_helpers():
+    js(HELPERS)
+    return jsa("hmpPaint.open().then(a => { window.__T.app = a && a.app; done(!!(a && a.app)); }, e => done(String(e)))")
+def st(): return js('return __T.state()')
+def at(x, y, view='__T.app.view'): return js(f'return __T.xy(arguments[0], arguments[1], {view})', x, y)
+def turned_at(x, y): return js('return __T.turnedXY(arguments[0], arguments[1])', x, y)
+def gesture_xy(xy, button=0, pause=None, hold=None):
+    """Mouse gesture through page positions (real pointer events); hold: a key held down during it."""
+    ab = ActionBuilder(d, mouse=PointerInput(interaction.POINTER_MOUSE, 'mouse'), duration=40)
+    pa = ab.pointer_action
+    pa.move_to_location(int(round(xy[0][0])), int(round(xy[0][1]))); pa.pointer_down(button=button)
+    for X, Y in xy[1:]: pa.move_to_location(int(round(X)), int(round(Y)))
+    pa.pointer_up(button=button)
+    if hold:
+        ac = webdriver.ActionChains(d); ac.key_down(hold).perform(); time.sleep(.15)
+        ab.perform(); time.sleep(.15)
+        webdriver.ActionChains(d).key_up(hold).perform()
+    else: ab.perform()
+    time.sleep(pause or .2)
+def gesture(pts, button=0, view='__T.app.view', pause=None):
+    gesture_xy([at(x, y, view) for x, y in pts], button, pause)
+def keys(*k):
+    ac = webdriver.ActionChains(d)
+    for x in k: ac.send_keys(x)
+    ac.perform(); time.sleep(.2)
+def menu(*path):
+    js("__T.app.shell.closeMenus()")
+    d.find_element(By.CSS_SELECTOR, f'#dlg-paint .pt-menubtn[data-menu="{path[0]}"]').click(); time.sleep(.2)
+    for label in path[1:]:
+        el = None
+        def find():
+            nonlocal el
+            el = js("""const label = arguments[0], ms = [...document.querySelectorAll('#dlg-paint .pt-menu')], m = ms[ms.length - 1]; if (!m) return null;
+              return [...m.querySelectorAll(':scope > .pt-mi')].find(b => (b.querySelector('.pt-mlabel')?.textContent || '').trim() === label && !b.disabled) || null""", label)
+            return el is not None
+        if not wait(find, 15): raise AssertionError('menu item not found: ' + ' > '.join(path) + ' (' + str(js("const ms=[...document.querySelectorAll('#dlg-paint .pt-menu')];return ms.length?[...ms[ms.length-1].querySelectorAll('.pt-mlabel')].map(x=>x.textContent).join(' | '):'no menu'")) + ')')
+        el.click(); time.sleep(.3)
+def dlg_wait(title=None, t=15): return wait(lambda: js('return __T.dlgTitle()') == title if title else js('return !!__T.topDlg()'), t)
+def dlg_btn(text): return js('return __T.btn(arguments[0])', text)
+def no_dlg(t=10): return wait(lambda: not js('return !!__T.topDlg()'), t)
+def idle(t=60):
+    time.sleep(.15)
+    return wait(lambda: js("const p=document.querySelector('#dlg-paint .pt-progress');return (!p||p.hidden)&&!__T.app.committing&&!__T.app.working"), t)
+def near(a, b, tol): return all(abs(x - y) <= tol for x, y in zip(a, b))
+def section(name):
+    class S:
+        def __enter__(self): print(f'--- {name}', flush=True)
+        def __exit__(self, et, ev, tb):
+            if et:
+                check(f'{name}: ran without a test error', False, ''.join(traceback.format_exception_only(et, ev)).strip()[:600])
+                try: shot('error-' + name.replace(' ', '-')[:40], 'state when this part failed: ' + name)
+                except Exception: pass
+                try: js("__T.app.shell.closeMenus();for(const x of document.querySelectorAll('#dlg-paint dialog.pt-dlg'))if(x.open){x.close();x.remove()}")
+                except Exception: pass
+            return True
+    return S()
+ONLY = set(filter(None, os.environ.get('PAINT_ONLY', '').split(',')))
+def part(name):
+    def run(fn):
+        if not ONLY or name in ONLY or name == 'start':
+            with section(name): fn()
+        return fn
+    return run
+
+try:
+    # ================= 1280 x 800 =================
+    launch(1280, 800)
+    @part('start')
+    def _():
+        check('Paint opens', install_helpers() is True)
+        check('the group B features loaded', wait(lambda: js("return ['view.turn','view.navigator','view.views'].every(id => __T.app.ext.features.some(f => f.feature.id === id))"), 10),
+              str(js("return __T.app.ext.features.map(f => f.feature.id)")))
+        js("__T.app.setAdvanced(false)")
+
+    @part('turn')
+    def _():
+        js("__T.newPicture(400, 300, 'marks'); __T.app.view.actual(); __T.app.view.setTurn(30)"); time.sleep(.5)
+        check('the view turns 30 degrees', abs(st()['rot'] - 30) < 1e-6, str(st()))
+        # the picture on screen is where an independent formula puts it
+        for (x, y, kind) in [(307, 67, 'red'), (67, 217, 'blue'), (257, 207, 'green')]:
+            X, Y = turned_at(x, y)
+            check(f'turned 30°: the {kind} square is shown where it belongs', js(f'return __T.kind(__T.shown(arguments[0], arguments[1]), "{kind}")', X, Y), str(js('return __T.shown(arguments[0], arguments[1])', X, Y)))
+        tx = js('const v=__T.app.view; return [v.toScreen(123,45), __T.turnedXY(123,45), v.stage.getBoundingClientRect().left, v.stage.getBoundingClientRect().top]')
+        check('toScreen agrees with the formula', abs(tx[0]['x'] + tx[2] - tx[1][0]) < 0.01 and abs(tx[0]['y'] + tx[3] - tx[1][1]) < 0.01, str(tx))
+        rt = js('const v=__T.app.view, r=v.stage.getBoundingClientRect(), p=__T.turnedXY(211.5, 133.25), q=v.toDoc(p[0], p[1]); return [q.x, q.y]')
+        check('toDoc is the exact inverse', abs(rt[0] - 211.5) < 1e-6 and abs(rt[1] - 133.25) < 1e-6, str(rt))
+        shot('b01-turned-30-1280', 'View turned 30° (Hold R and drag); status bar shows the angle and Reset')
+        # picker: click on the red square
+        js("__T.app.setColor('fg',[0,0,0,255]); __T.app.setTool('picker')")
+        gesture_xy([turned_at(306, 66)])
+        check('picker at 30°: takes the red square', js('return __T.app.colors.fg')[:3] == [230, 20, 20], str(js('return __T.app.colors.fg')))
+        # brush: a stroke along document y = 150 from x 100 to 180 (a slanted line on screen)
+        js("__T.app.setColor('fg',[0,0,0,255]); __T.app.setOpt('brush','brush'); __T.app.setOpt('size', 6); __T.app.setOpt('opacity', 100); __T.app.setTool('brush')")
+        gesture_xy([turned_at(100 + 8 * k, 150) for k in range(11)])
+        on_line = js('return __T.count(100, 146, 181, 155, "dark")'); off_line = js('return __T.count(0, 0, 400, 140, "dark") + __T.count(0, 160, 400, 300, "dark")')
+        check('brush at 30°: paints along the document line it was dragged over', on_line >= 400 and off_line == 0, f'on {on_line}, off {off_line}')
+        # rectangle selection from (50, 40) to (150, 120)
+        js("__T.app.setTool('select-rect')")
+        gesture_xy([turned_at(50, 40), turned_at(100, 80), turned_at(150, 120)])
+        b = js('return __T.app.selBounds()')
+        check('rectangle selection at 30°: the box between the two document points', b and near([b['x'], b['y'], b['w'], b['h']], [50, 40, 100, 80], 1), str(b))
+        js("__T.app.deselect()")
+        shot('b02-turned-30-selection-1280', 'Turned view after a brush stroke along a picture row and a rectangle selection')
+        # crop: drag the top left handle of the crop box to (20, 30) and the bottom right one to (220, 180)
+        js("__T.app.view.zoomTo(0.75); __T.app.view.centerOn(200, 150); __T.app.setTool('crop')"); time.sleep(.3)
+        check('crop at 30°: the corners of the picture are inside the window', js("const r=__T.app.view.stage.getBoundingClientRect(); return [[0,0],[400,300]].every(([x,y])=>{const p=__T.turnedXY(x,y); return p[0]>r.left+10&&p[0]<r.right-10&&p[1]>r.top+10&&p[1]<r.bottom-10})"))
+        gesture_xy([turned_at(0, 0), turned_at(10, 15), turned_at(20, 30)])
+        gesture_xy([turned_at(400, 300), turned_at(300, 240), turned_at(220, 180)])
+        cb = js('return __T.app._tool.c')
+        check('crop at 30°: the handles follow the pointer', cb and near([cb['x'], cb['y'], cb['w'], cb['h']], [20, 30, 200, 150], 1), str(cb))
+        shot('b02b-turned-30-crop-1280', 'Crop box at 30° (the shading of the crop tool is drawn turned with the view)')
+        keys(Keys.ENTER); idle()
+        s = st()
+        check('crop at 30°: the picture becomes the box between the two points', abs(s['w'] - 200) <= 1 and abs(s['h'] - 150) <= 1, str(s))
+        check('  and keeps the right pixels (the stroke is now at y = 120)', js('return __T.count(80, 116, 161, 125, "dark")') >= 400, str(js('return __T.count(80, 116, 161, 125, "dark")')))
+        js("__T.app.undo()"); idle()
+        # mirrored view: the blue square shows on the mirrored side, and a click still finds it
+        js("__T.app.view.setTurn(0, true)"); time.sleep(.4)
+        X, Y = turned_at(67, 217)
+        check('mirrored view: the blue square is shown mirrored', js('return __T.kind(__T.shown(arguments[0], arguments[1]), "blue")', X, Y), str(js('return __T.shown(arguments[0], arguments[1])', X, Y)))
+        js("__T.app.setTool('picker')"); gesture_xy([turned_at(66, 216)])
+        check('picker in a mirrored view takes the blue square', js('return __T.app.colors.fg')[:3] == [20, 40, 230], str(js('return __T.app.colors.fg')))
+        js("__T.app.setColor('fg',[0,0,0,255]); __T.app.setTool('brush')")
+        gesture_xy([turned_at(100 + 8 * k, 250) for k in range(11)])
+        check('brush in a mirrored view paints the document row it was dragged over', js('return __T.count(100, 246, 181, 255, "dark")') >= 400, str(js('return __T.count(100, 246, 181, 255, "dark")')))
+        shot('b03-mirrored-1280', 'Mirrored view (View > Rotate view > Flip the view horizontally)')
+        # the status bar note and its Reset button
+        check('the status bar says the view is mirrored', 'mirrored' in js("return document.querySelector('#dlg-paint .pt-xturn-label')?.textContent || ''") and not js("return document.querySelector('#dlg-paint .pt-xturn').hidden"))
+        js("document.querySelector('#dlg-paint .pt-xturn button').click()"); time.sleep(.3)
+        check('Reset shows the picture upright again', st()['rot'] == 0 and st()['flipped'] is False and js("return document.querySelector('#dlg-paint .pt-xturn').hidden"), str(st()))
+        # the menu
+        menu('View', 'Rotate view', 'Turn 15° right'); time.sleep(.2)
+        check('View > Rotate view > Turn 15° right', abs(st()['rot'] - 15) < 1e-6, str(st()))
+        menu('View', 'Rotate view', 'Reset rotation and flip')
+        # R + drag: turns the view, then the brush comes back
+        js("__T.app.setTool('brush')"); n0 = js('return __T.count(0, 0, 400, 300, "dark")')
+        cx, cy = js('const v=__T.app.view, r=v.stage.getBoundingClientRect(); return [r.left + v.W / 2, r.top + v.H / 2]')
+        pts = [(cx + 150 * math.cos(math.radians(a)), cy + 150 * math.sin(math.radians(a))) for a in range(0, 41, 5)]
+        gesture_xy(pts, hold='r'); time.sleep(.3)
+        s = st()
+        check('hold R and drag: the view turns by the angle dragged', abs(s['rot'] - 40) < 2, str(s))
+        check('  nothing was painted, and the brush is back', js('return __T.count(0, 0, 400, 300, "dark")') == n0 and s['tool'] == 'brush', str([s['tool'], n0, js('return __T.count(0, 0, 400, 300, "dark")')]))
+        pts = [(cx + 150 * math.cos(math.radians(a)), cy + 150 * math.sin(math.radians(a))) for a in range(0, 24, 4)]
+        ac = webdriver.ActionChains(d); ac.key_down(Keys.SHIFT).perform()
+        gesture_xy(pts, hold='r')
+        webdriver.ActionChains(d).key_up(Keys.SHIFT).perform(); time.sleep(.2)
+        check('Shift while turning: steps of 15°', abs(st()['rot'] % 15) < 1e-6, str(st()))
+        js("__T.app.view.setTurn(0, false)")
+        errs = js('return __errs') or []
+        check('turn: no page errors', not errs, str(errs[:6]))
+
+    @part('navigator')
+    def _():
+        js("__T.newPicture(800, 600, 'grid'); __T.app.view.zoomTo(2)"); time.sleep(.3)
+        menu('Window', 'Navigator'); time.sleep(.8)
+        check('Window > Navigator shows the navigator panel', js("return !!document.querySelector('#dlg-paint .pt-nav-cv') && document.querySelector('#dlg-paint .pt-nav-cv').getBoundingClientRect().width > 100"),
+              str(js("const c=document.querySelector('#dlg-paint .pt-nav-cv');return c?c.getBoundingClientRect().toJSON():null")))
+        fr = js("""const c=document.querySelector('#dlg-paint .pt-nav-cv'), v=__T.app.view, r=c.getBoundingClientRect(), k=r.width/__T.app.doc.width, vr=v.visibleRect();
+                   return {k, w: vr.w*k, h: vr.h*k, x: vr.x*k, y: vr.y*k, left: r.left, top: r.top, zoom: v.zoom}""")
+        shot('b04-navigator-1280', 'Window > Navigator: the picture with the part on screen framed in red (zoom 200%)')
+        c0 = js("const v=__T.app.view; return [(v.W/2-v.px)/v.zoom, (v.H/2-v.py)/v.zoom]")
+        sx0, sy0 = fr['left'] + fr['x'] + fr['w'] / 2, fr['top'] + fr['y'] + fr['h'] / 2
+        gesture_xy([(sx0, sy0), (sx0 + 20, sy0 + 10), (sx0 + 40, sy0 + 20)])
+        c1 = js("const v=__T.app.view; return [(v.W/2-v.px)/v.zoom, (v.H/2-v.py)/v.zoom]")
+        check('dragging the frame moves the view by the same part of the picture', abs((c1[0] - c0[0]) - 40 / fr['k']) < 3 and abs((c1[1] - c0[1]) - 20 / fr['k']) < 3, str([c0, c1, fr['k']]))
+        z0 = st()['zoom']
+        js("const s=document.querySelector('#dlg-paint .pt-nav input[type=range]'); s.value=String(+s.value-150); s.dispatchEvent(new Event('input',{bubbles:true}))"); time.sleep(.3)
+        check('the navigator slider zooms out', st()['zoom'] < z0 * 0.8, str([z0, st()['zoom']]))
+        js("__T.app.view.zoomTo(4)"); time.sleep(.4)
+        fr2 = js("const c=document.querySelector('#dlg-paint .pt-nav-cv'), v=__T.app.view, r=c.getBoundingClientRect(); return [document.querySelector('#dlg-paint .pt-nav-pct').textContent, v.visibleRect().w * r.width / __T.app.doc.width]")
+        check('the navigator follows a zoom of the view', fr2[0] == '400%', str(fr2))
+        js("__T.app.view.setTurn(30)"); time.sleep(.3)
+        shot('b05-navigator-turned-1280', 'Navigator while the view is turned 30°: the frame is turned too')
+        js("__T.app.view.setTurn(0); __T.app.view.fit()")
+        errs = js('return __errs') or []
+        check('navigator: no page errors', not errs, str(errs[:6]))
+
+    @part('views')
+    def _():
+        js("__T.newPicture(400, 300, 'marks'); __T.app.setAdvanced(false)"); time.sleep(.3)
+        w0 = js('return __T.app.view.W')
+        menu('Window', 'New view'); time.sleep(.6)
+        M = '__T.app.view.mirrors.values().next().value'
+        check('Window > New view opens a second view beside the first', js(f'return !!{M} && document.querySelector("#dlg-paint .pt-xv-pane") !== null') and js('return __T.app.view.W') < w0 * 0.6, str([w0, js('return __T.app.view.W')]))
+        js(f"{M}.zoomTo(3, 0, 0)"); time.sleep(.3)
+        check('each view has its own zoom', abs(js(f'return {M}.zoom') - 3) < 1e-6 and abs(st()['zoom'] - 3) > 0.5, str([js(f'return {M}.zoom'), st()['zoom']]))
+        js(f"{M}.fit()")
+        # paint in the main view: the second view shows it
+        js("__T.app.setColor('fg',[0,0,0,255]); __T.app.setOpt('size', 8); __T.app.setTool('brush')")
+        gesture([(150, 120), (200, 125), (250, 130)]); time.sleep(.4)
+        X, Y = at(200, 125, M)
+        check('a stroke in the main view shows in the second view', js(f'return __T.kind(__T.shown(arguments[0], arguments[1], {M}), "dark")', X, Y), str(js(f'return __T.shown(arguments[0], arguments[1], {M})', X, Y)))
+        # paint in the second view: the picture changes
+        n0 = js('return __T.count(100, 190, 220, 215, "dark")')
+        gesture([(110, 200), (160, 203), (210, 205)], view=M); time.sleep(.3)
+        check('painting in the second view changes the picture', js('return __T.count(100, 190, 220, 215, "dark")') > n0 + 200, str([n0, js('return __T.count(100, 190, 220, 215, "dark")')]))
+        X, Y = at(160, 203)
+        check('  and the main view shows it', js('return __T.kind(__T.shown(arguments[0], arguments[1]), "dark")', X, Y))
+        js(f"{M}.setTurn(45)"); time.sleep(.3)
+        check('each view has its own turn', abs(js(f'return {M}.rot') - 45) < 1e-6 and st()['rot'] == 0)
+        X, Y = js(f'return __T.turnedXY(307, 67, {M})')
+        check('the turned second view shows the red square where it belongs', js(f'return __T.kind(__T.shown(arguments[0], arguments[1], {M}), "red")', X, Y))
+        shot('b06-two-views-1280', 'Window > New view: two views of one picture side by side, the second one turned 45°')
+        js("__T.app.selectAll()"); time.sleep(.3)
+        check('the selection shows in both views', js(f'return !!{M}.ants') and js('return !!__T.app.view.ants'))
+        js("__T.app.deselect()")
+        menu('Window', 'Views one above the other'); time.sleep(.5)
+        check('Window > Views one above the other', js("return document.querySelector('#dlg-paint .pt-canvaswrap').classList.contains('pt-xv-v')"))
+        menu('Window', 'Close the second view'); time.sleep(.5)
+        check('closing gives the main view its room back', js("return !document.querySelector('#dlg-paint .pt-xv-pane')") and abs(js('return __T.app.view.W') - w0) <= 2 and js('return __T.app.view.mirrors.size') == 0, str(js('return __T.app.view.W')))
+        errs = js('return __errs') or []
+        check('views: no page errors', not errs, str(errs[:6]))
+
+    # ================= phone width =================
+    @part('phone')
+    def _():
+        launch(390, 780)
+        check('Paint opens at 390 px', install_helpers() is True)
+        js("__T.newPicture(400, 300, 'marks'); __T.app.view.setTurn(-20)"); time.sleep(.5)
+        shot('b20-turned-390', 'Turned view at 390 px (status bar: angle and Reset)')
+        X, Y = turned_at(307, 67)
+        check('phone: the turned view shows the red square where it belongs', js('return __T.kind(__T.shown(arguments[0], arguments[1]), "red")', X, Y))
+        rb = js("const b=document.querySelector('#dlg-paint .pt-xturn button'); if(!b) return null; const r=b.getBoundingClientRect(); return [r.right <= innerWidth + 1, r.width > 0]")
+        check('phone: the Reset button of the turned view can be pressed', rb == [True, True], str(rb))
+        js("__T.app.view.setTurn(0)")
+        menu('Window', 'New view'); time.sleep(.6)
+        check('phone: a narrow window puts the second view below the first', js("return document.querySelector('#dlg-paint .pt-canvaswrap').classList.contains('pt-xv-v')"))
+        shot('b21-two-views-390', 'Two views at 390 px, one above the other')
+        bar = js("return [...document.querySelectorAll('#dlg-paint .pt-xv-bar button')].filter(b=>!b.hidden).map(b=>{const r=b.getBoundingClientRect();return r.right<=innerWidth+1&&r.left>=-1&&r.width>=20})")
+        check('phone: every button of the second view can be pressed', bar and all(bar), str(bar))
+        menu('Window', 'Close the second view'); time.sleep(.3)
+        menu('Window', 'Navigator'); time.sleep(.8)
+        shot('b22-navigator-390', 'Navigator at 390 px (the panels slide in over the picture)')
+        nv = js("const c=document.querySelector('#dlg-paint .pt-nav-cv'); if(!c) return null; const r=c.getBoundingClientRect(); return [r.width, r.right <= innerWidth + 1]")
+        check('phone: the navigator fits', nv and nv[0] > 100 and nv[1], str(nv))
+        errs = js('return __errs') or []
+        check('phone: no page errors', not errs, str(errs[:6]))
+finally:
+    try: quit_()
+    finally:
+        srv.shutdown()
+        print('\nScreenshots:', flush=True)
+        for p, what in SHOT_LIST: print(' ', p, '-', what)
+        if not keep: shutil.rmtree(tmp, ignore_errors=True)
+print(f'\n{len(passes)} passed, {len(fails)} failed')
+if fails: print('FAILED:', *fails, sep='\n  ')
+sys.exit(1 if fails else 0)

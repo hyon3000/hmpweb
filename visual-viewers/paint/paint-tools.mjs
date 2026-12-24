@@ -20,31 +20,37 @@ export const TOOL_NAMES = {
 };
 
 /* ===================== pointer plumbing ===================== */
-export function attachPointer(app) {
-  const st = app.view.stage, pointers = new Map();
-  let pan = null, pinch = null, active = null, spaceDown = false, last = null;
+// Pointer events of a view's stage go to the active tool in document pixels. view: the main view, or another view of the
+// same picture (Window > New view); detach() undoes it. Holding R and dragging turns the view (Shift: 15° steps); when R
+// was only held for that, the tool from before comes back on release (R alone still picks the blur tool).
+export function attachPointer(app, view = app.view) {
+  const st = view.stage, pointers = new Map(), main = view === app.view;
+  let pan = null, pinch = null, active = null, spaceDown = false, last = null, turn = null;
   const point = e => {
-    const p = app.view.toDoc(e.clientX, e.clientY);
+    const p = view.toDoc(e.clientX, e.clientY);
     p.pressure = e.pointerType === 'pen' ? (e.pressure || 0.5) : 1;
     p.button = e.button; p.right = e.button === 2 || (e.buttons & 2) === 2; p.shift = e.shiftKey; p.alt = e.altKey; p.ctrl = e.ctrlKey || e.metaKey;
     p.type = e.pointerType; p.clientX = e.clientX; p.clientY = e.clientY;
     return p;
   };
+  const angleAt = e => { const r = st.getBoundingClientRect(); return Math.atan2(e.clientY - r.top - view.H / 2, e.clientX - r.left - view.W / 2) * 180 / Math.PI; };
   const down = e => {
     if (e.target !== st && !e.target.classList?.contains('pt-cv') && !e.target.classList?.contains('pt-ov')) return; // the text box and its grip
     if (e.button === 1 || (e.button === 0 && (spaceDown || app.toolId === 'hand'))) { pan = { x: e.clientX, y: e.clientY, id: e.pointerId }; st.setPointerCapture(e.pointerId); e.preventDefault(); return; }
+    if (e.button === 0 && app.turnKey?.held && e.pointerType !== 'touch') { turn = { id: e.pointerId, a0: angleAt(e), r0: view.rot }; app.turnKey.used = true; try { st.setPointerCapture(e.pointerId); } catch { /* fine */ } e.preventDefault(); return; }
     if (e.pointerType === 'touch') {
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pointers.size === 2) { // a second finger: pinch and pan instead of drawing
         if (active !== null) { app.tool?.cancelDrag?.(); active = null; }
         const [a, b] = [...pointers.values()];
-        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, z: app.view.zoom };
+        pinch = { d: Math.hypot(a.x - b.x, a.y - b.y), cx: (a.x + b.x) / 2, cy: (a.y + b.y) / 2, z: view.zoom };
         return;
       }
       if (pointers.size > 2) return;
     }
     if (e.button !== 0 && e.button !== 2) return;
     e.preventDefault();
+    if (!main && app.toolId === 'text') { app.status('Type text in the main view.'); return; } // its text box lives there
     app.focusCanvas();
     try { st.setPointerCapture(e.pointerId); } catch { /* fine */ }
     active = e.pointerId; last = { x: e.clientX, y: e.clientY };
@@ -52,14 +58,15 @@ export function attachPointer(app) {
   };
   const move = e => {
     const p = point(e);
-    app.view.cursor = p; app.onCursor?.(p);
-    if (pan && e.pointerId === pan.id) { app.view.panBy(e.clientX - pan.x, e.clientY - pan.y); pan.x = e.clientX; pan.y = e.clientY; return; }
+    view.cursor = p; app.onCursor?.(p);
+    if (pan && e.pointerId === pan.id) { view.panBy(e.clientX - pan.x, e.clientY - pan.y); pan.x = e.clientX; pan.y = e.clientY; return; }
+    if (turn && e.pointerId === turn.id) { let a = turn.r0 + angleAt(e) - turn.a0; if (e.shiftKey) a = Math.round(a / 15) * 15; view.setTurn?.(a); return; }
     if (pointers.has(e.pointerId)) {
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pinch && pointers.size === 2) {
         const [a, b] = [...pointers.values()], d = Math.hypot(a.x - b.x, a.y - b.y), cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2, r = st.getBoundingClientRect();
-        app.view.panBy(cx - pinch.cx, cy - pinch.cy); pinch.cx = cx; pinch.cy = cy;
-        app.view.zoomTo(pinch.z * d / (pinch.d || 1), cx - r.left, cy - r.top);
+        view.panBy(cx - pinch.cx, cy - pinch.cy); pinch.cx = cx; pinch.cy = cy;
+        view.zoomTo(pinch.z * d / (pinch.d || 1), cx - r.left, cy - r.top);
         return;
       }
     }
@@ -71,11 +78,12 @@ export function attachPointer(app) {
         else app.tool?.move?.(p, e);
       } catch (err) { app.fail(err); }
     } else app.tool?.hover?.(p, e);
-    if (app.view.showRulers || app.tool?.overlay) app.view.drawOverlay();
+    if (view.showRulers || app.tool?.overlay) app.view.drawOverlay(); // (every view draws the tool's marks)
   };
   const up = e => {
     if (pointers.has(e.pointerId)) { pointers.delete(e.pointerId); if (pointers.size < 2) pinch = null; }
     if (pan && e.pointerId === pan.id) { pan = null; return; }
+    if (turn && e.pointerId === turn.id) { turn = null; return; }
     if (active !== e.pointerId) return;
     active = null;
     try {
@@ -84,20 +92,32 @@ export function attachPointer(app) {
       app.tool?.up?.(point(e), e);
     } catch (err) { app.fail(err); }
   };
-  st.addEventListener('pointerdown', down);
-  st.addEventListener('pointermove', move);
-  st.addEventListener('pointerup', up);
-  st.addEventListener('pointercancel', e => { if (active === e.pointerId) { active = null; app.tool?.cancelDrag?.(); } pointers.delete(e.pointerId); pinch = null; pan = null; });
-  st.addEventListener('pointerleave', () => { app.view.cursor = null; app.onCursor?.(null); app.view.drawOverlay(); });
-  st.addEventListener('contextmenu', e => e.preventDefault());
-  st.addEventListener('dblclick', e => { try { app.tool?.dblclick?.(point(e), e); } catch (err) { app.fail(err); } });
-  st.addEventListener('wheel', e => {
+  const cancel = e => { if (active === e.pointerId) { active = null; app.tool?.cancelDrag?.(); } pointers.delete(e.pointerId); pinch = null; pan = null; turn = null; };
+  const leave = () => { view.cursor = null; app.onCursor?.(null); app.view.drawOverlay(); };
+  const menu = e => e.preventDefault();
+  const dbl = e => { try { app.tool?.dblclick?.(point(e), e); } catch (err) { app.fail(err); } };
+  const wheel = e => {
     e.preventDefault();
     const r = st.getBoundingClientRect();
-    if (e.ctrlKey || e.metaKey) app.view.zoomTo(app.view.zoom * Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015)), e.clientX - r.left, e.clientY - r.top);
-    else { const k = e.deltaMode ? 16 : 1; app.view.panBy(-(e.shiftKey ? e.deltaY : e.deltaX) * k, -(e.shiftKey ? 0 : e.deltaY) * k); }
-  }, { passive: false });
-  app.setSpace = on => { spaceDown = on; st.classList.toggle('pt-panning', on); };
+    if (e.ctrlKey || e.metaKey) view.zoomTo(view.zoom * Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015)), e.clientX - r.left, e.clientY - r.top);
+    else { const k = e.deltaMode ? 16 : 1; view.panBy(-(e.shiftKey ? e.deltaY : e.deltaX) * k, -(e.shiftKey ? 0 : e.deltaY) * k); }
+  };
+  const on = [['pointerdown', down], ['pointermove', move], ['pointerup', up], ['pointercancel', cancel], ['pointerleave', leave], ['contextmenu', menu], ['dblclick', dbl]];
+  for (const [t, f] of on) st.addEventListener(t, f);
+  st.addEventListener('wheel', wheel, { passive: false });
+  const space = flag => { spaceDown = flag; st.classList.toggle('pt-panning', flag); };
+  (app.spaceFns ||= new Set()).add(space);
+  app.setSpace = flag => { for (const f of app.spaceFns) f(flag); };
+  if (main && app.dialog?.addEventListener && !app.turnKey) watchTurnKey(app);
+  return () => { for (const [t, f] of on) st.removeEventListener(t, f); st.removeEventListener('wheel', wheel); app.spaceFns.delete(space); };
+}
+// Keeps app.turnKey.held while R is down (no Ctrl/Alt, not typing). The keys still reach Paint, so R alone picks the blur tool.
+function watchTurnKey(app) {
+  const k = app.turnKey = { held: false, used: false, tool: null }, isR = e => e.key === 'r' || e.key === 'R';
+  const typing = t => /^(INPUT|TEXTAREA|SELECT)$/.test(t?.tagName || '') || t?.isContentEditable || !!t?.closest?.('.pt-dlg');
+  app.dialog.addEventListener('keydown', e => { if (isR(e) && !e.ctrlKey && !e.metaKey && !e.altKey && !typing(e.target) && !k.held) { k.held = true; k.used = false; k.tool = app.toolId; } }, true);
+  app.dialog.addEventListener('keyup', e => { if (!isR(e) || !k.held) return; k.held = false; if (k.used && k.tool && app.toolId !== k.tool) app.setTool(k.tool); k.used = false; }, true);
+  globalThis.addEventListener?.('blur', () => { k.held = false; k.used = false; });
 }
 
 /* ===================== the floating picture (move, scale, rotate, skew, perspective) ===================== */
