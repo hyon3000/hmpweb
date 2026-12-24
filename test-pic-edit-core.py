@@ -139,6 +139,13 @@ try:
     b = bar(); check('toolbar shows over the picture without covering the handles', bool(b) and (b['t'] + b['h'] <= L['t'] - 4 or b['t'] >= L['t'] + L['h'] + 4), str(b))
     check('toolbar has Crop, 4 order buttons, Copy, Cut, Delete', bool(b) and [x['c'] for x in b['btn']][:8] == ['crop', 'front', 'forward', 'backward', 'back', 'copy', 'cut', 'del'], str(b and [x['c'] for x in b['btn']]))
     shot('02-A-selected-1280')
+    check('a picture selected: the text-format bar is hidden (no text selection)', js("const b=document.querySelector('.hmp-fmtbar');return !b||b.hidden||getComputedStyle(b).display==='none'"))
+    click(A['l'] + 30, A['t'] + 30); time.sleep(.3)   # first free the selection ...
+    js("hmpVisualSessionNow().pics.deselect()"); time.sleep(.3)
+    click(A['l'] + 3, A['t'] + 3); check('a tap 3 px inside the corner of a picture selects it', wait(lambda: sel() == 'img:2', 10), str(sel()))
+    js("hmpVisualSessionNow().pics.deselect()"); time.sleep(.3)
+    click(A['l'] - 3, A['t'] - 3); check('a tap 3 px outside the corner still selects it (touch margin)', wait(lambda: sel() == 'img:2', 10), str(sel()))
+    js("hmpVisualSessionNow().pics.deselect()"); time.sleep(.3)
     click(B['l'] + 20, B['t'] + 20); check('overlapping pictures: the topmost one is selected', wait(lambda: sel() == 'img:3', 15), str(sel()))
     n0 = js("return window.__pd"); tx = js("const p=document.querySelector('#hmp-visual-stage .hmp-dxp p');const r=p.getBoundingClientRect();return {x:r.left+20,y:r.top+r.height/2}")
     click(tx['x'], tx['y']); time.sleep(.6)
@@ -324,6 +331,57 @@ try:
     js("document.querySelector('#hmp-visual-stage .hmp-dxp [data-pic=\"3\"]').scrollIntoView({block:'end'})"); time.sleep(.8)
     B3 = doc_pic(3); click(B3['l'] + 20, B3['t'] + B3['h'] / 2); wait(lambda: sel() == 'img:3', 10); time.sleep(.6)
     covered('360 px, picture selected'); shot('13-phone-360-picture-360')
+    # ---- a 16:9 slide at 390 css px: format bar vs picture, crop, corner taps ----
+    def make_deck(path):
+        F.make_png(tmp / 's.png', 120, 80, (230, 120, 20)); F.make_pptx(path, [['Slide one title', 'second line']])
+        zin = zipfile.ZipFile(path); files = {n: zin.read(n) for n in zin.namelist()}; zin.close()
+        files['ppt/presentation.xml'] = files['ppt/presentation.xml'].replace(b'cx="9144000" cy="6858000"', b'cx="12192000" cy="6858000"')
+        pic = ('<p:pic><p:nvPicPr><p:cNvPr id="40" name="Picture 40"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rIdP1"/><a:stretch><a:fillRect/></a:stretch></p:blipFill>'
+               '<p:spPr><a:xfrm><a:off x="7200000" y="3200000"/><a:ext cx="3600000" cy="2400000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>').encode()
+        files['ppt/slides/slide1.xml'] = files['ppt/slides/slide1.xml'].replace(b'</p:spTree>', pic + b'</p:spTree>')
+        files['ppt/slides/_rels/slide1.xml.rels'] = (XH + '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdP1" Type="' + REL + '" Target="../media/s.png"/></Relationships>').encode()
+        files['ppt/media/s.png'] = (tmp / 's.png').read_bytes()
+        files['[Content_Types].xml'] = files['[Content_Types].xml'].replace(b'<Default Extension="xml"', b'<Default Extension="png" ContentType="image/png"/><Default Extension="xml"')
+        F.zipw(path, files)
+    DECK = tmp / 'deck.pptx'; make_deck(DECK)
+    launch(450, 844, dpp=round(450 / 390, 4))
+    d.find_element(By.ID, 'midi').send_keys(str(DECK))
+    check('deck: opens and shows a slide', wait(lambda: js("return document.querySelectorAll('#hmp-visual-stage [data-hmp-page],#hmp-visual-stage .hmp-slide,#hmp-visual-stage svg').length>0"), 60, .5)); time.sleep(3)
+    sc = js("const r=document.querySelector('#hmp-visual-stage [data-hmp-pptx-pages]').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+30}"); click(sc['x'], sc['y'])   # the first press loads the picture tools
+    ids = wait(lambda: js("const c=hmpVisualSessionNow().pics;return !!c&&c.existing.length>0"), 60)
+    check('deck: the picture scanner found the slide picture', ids)
+    pr = None
+    if ids:
+        k_ = js("return 'img:'+hmpVisualSessionNow().pics.existing[0].id"); js("const c=hmpVisualSessionNow().pics;c.select(arguments[0])", k_); time.sleep(.6)
+        pr = layer(k_); js("hmpVisualSessionNow().pics.deselect()"); time.sleep(.4)
+    check('deck: the picture box is on the slide', bool(pr) and pr['w'] > 10, str(pr))
+    if pr:
+        pr['l'], pr['t'] = pr['l'], pr['t']
+        FBH = "const b=document.querySelector('.hmp-fmtbar');return !b||b.hidden||getComputedStyle(b).display==='none'"
+        click(pr['l'] + 3, pr['t'] + 3); check('deck: a tap 3 px inside the picture corner selects it', wait(lambda: str(sel()).startswith('img:'), 40), str(sel()))
+        time.sleep(.5); check('deck: format bar is hidden while the picture is selected', js(FBH))
+        shot('14-deck-picture-selected-390')
+        barclick('crop'); time.sleep(.6); check('deck: crop mode starts', cropping()); check('deck: format bar stays hidden while cropping', js(FBH)); shot('15-deck-crop-390')
+        barclick('done'); time.sleep(.3)
+        # the slide text is drawn on the canvas: its first line sits at the top left of the slide (see 14-deck-picture-selected-390.png)
+        sr = js("const r=document.querySelector('#hmp-visual-stage [data-hmp-pptx-pages]').getBoundingClientRect();return {l:r.left,t:r.top}")
+        click(sr['l'] + 50, sr['t'] + 60); time.sleep(1.2); press('Q'); time.sleep(.8)
+        fb = js("const b=document.querySelector('.hmp-fmtbar');if(!b||b.hidden)return null;const r=b.getBoundingClientRect();return {t:r.top,b:r.bottom}")
+        cr = js("const a=document.activeElement;if(!a||a===document.body)return null;const r=a.getBoundingClientRect();return {t:r.top,b:r.bottom,tag:a.tagName}")
+        check('deck: text editing started and the format bar shows', bool(fb) and bool(cr), str((fb, cr)))
+        check('deck: the edited text is not covered by the format bar', not (fb and cr and cr['t'] < fb['b'] and cr['b'] > fb['t']), str((fb, cr))); shot('16-deck-text-390')
+    # ---- a picture that cannot be resized says why ----
+    VDOC = tmp / 'vml.docx'
+    zi = zipfile.ZipFile(DOC); vf = {n: zi.read(n) for n in zi.namelist()}; zi.close()
+    vf['word/document.xml'] = vf['word/document.xml'].replace(b'<w:body>', b'<w:body><w:p><w:r><w:pict><v:shape xmlns:v="urn:schemas-microsoft-com:vml" style="width:90pt;height:60pt" type="#t"><v:imagedata r:id="rId5"/></v:shape></w:pict></w:r></w:p>', 1)
+    F.zipw(VDOC, vf)
+    launch(1280, 900); check('vml: document opens', open_file(VDOC) or wait(lambda: js("return !!document.querySelector('#hmp-visual-stage .hmp-dxp')"), 30)); time.sleep(2)
+    vp = js("const e=[...document.querySelectorAll('#hmp-visual-stage .hmp-dxp [data-pic]')].find(x=>x.dataset.pk==='vml');if(!e)return null;const r=e.getBoundingClientRect();return {l:r.left,t:r.top,w:r.width,h:r.height}")
+    if vp:
+        click(vp['l'] + vp['w'] / 2, vp['t'] + vp['h'] / 2); wait(lambda: sel() is not None, 30); time.sleep(.5)
+        lt = js("const e=document.querySelector('.hmp-pic[data-sel]');return e?[e.title,e.dataset.fixed||'',document.querySelector('.hmp-pic-status').textContent]:null")
+        check('fixed picture: the layer title and the hint line give the reason', bool(lt) and lt[1] == '1' and len(lt[0]) > 10 and lt[2] == lt[0], str(lt))
+    else: check('vml: the picture is found in the view', False)
 finally:
     quit_()
     if not fails: shutil.rmtree(tmp, ignore_errors=True)
