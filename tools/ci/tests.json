@@ -962,6 +962,10 @@
    "kind": "node"
   },
   {
+   "file": "test-paint-d1.mjs",
+   "kind": "node"
+  },
+  {
    "file": "test-paint.py",
    "kind": "selenium"
   },
@@ -971,6 +975,10 @@
   },
   {
    "file": "test-paint-d2.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-paint-d1.py",
    "kind": "selenium"
   },
   {

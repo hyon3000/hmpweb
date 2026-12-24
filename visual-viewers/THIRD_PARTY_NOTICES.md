@@ -72,6 +72,18 @@ Integration (verified): `index_dev.html` loads the viewer scripts in this folder
 - Modified by HMP: two OpenGL ES / WebAssembly patches (see `gcode-vg/README.md`). Corresponding source: the `gcode-vg/` folder itself. The G-code viewer links to `gcode-vg/README.md` ("Source and licence").
 - Details and obligations: see the root [libvgcode section](../THIRD_PARTY_NOTICES.md#libvgcode-298-agpl-30-or-later-g-code-preview-engine).
 
+## Javascript Clipper 6.4.2.2 (npm `clipper-lib` 6.4.2) — BSL-1.0, includes JSBN (BSD-style)
+
+- Copyright (c) Angus Johnson 2010–2017 (Clipper); JavaScript translation by Timo. It includes JSBN by Tom Wu under a BSD-style licence. Licence texts: `vendor/clipper/LICENSE` and `../licenses/clipper-lib-BSL-1.0.txt`. Upstream: https://github.com/junmer/clipper-lib (fork of http://sourceforge.net/projects/jsclipper/).
+- Files: `vendor/clipper/clipper.mjs` (204,131 bytes). Used by Paint's path boolean operations (`paint/ext/paths/boolean.mjs`).
+- Modified by HMP: made an ES module (`export default`) that sets no globals, per the file header. Nothing else is changed.
+
+## fit-curve 0.2.0 — MIT
+
+- JavaScript implementation of Philip J. Schneider's "An Algorithm for Automatically Fitting Digitized Curves" (Graphics Gems, 1990). Licence: MIT, `vendor/fit-curve/LICENSE` and `../licenses/fit-curve-MIT.txt`. Upstream: https://github.com/soswow/fit-curves.
+- Files: `vendor/fit-curve/fit-curve.mjs` (21,864 bytes). Used by Paint's selection to path and path booleans (`paint/ext/paths/`).
+- Modified by HMP: ES module exports instead of `module.exports`, per the file header. Nothing else is changed.
+
 ## Release checklist for this folder
 
 - Keep each license file listed above with the release (`vendor/pdfjs/LICENSE` and its subfolder licenses, `vendor/UTIF.LICENSE`, `vendor/pako*.LICENSE`, `cad-assets/cadview/LICENSE-*.txt`, `cad-assets/libredwg/COPYING`, `vendor/office-wasm/LICENSE` and `licenses/`).

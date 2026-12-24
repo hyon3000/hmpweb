@@ -229,7 +229,7 @@ export function extractSubject(img, o = {}, opts = o) {
   return { mask, bounds, notes, workSize: { width: sw, height: sh } };
 }
 
-function upsampleMask(img, bin, sw, sh, refine, rgbSmall, opts) {
+export function upsampleMask(img, bin, sw, sh, refine, rgbSmall, opts) { // also used by Paint's Quick selection (ext/select)
   const { width: W, height: H, data } = img, mask = new Uint8Array(W * H), sx = sw / W, sy = sh / H;
   // bilinear scale-up of the 0/1 mask
   const soft = new Float32Array(W * H), xs = new Int32Array(W), xf = new Float32Array(W);
