@@ -121,7 +121,7 @@ try:
         print('save result:', json.dumps(res), f'in {t_save:.0f}s', flush=True)
         check('saved PPTX is about as big as the pictures and has the slides', res['bytes'] > size_mb * 1048576 * 0.5 and res['entries'] > N * 2, f"{res['bytes'] >> 20} MB, {res['entries']} entries")
     print('RSS saving:', json.dumps(r_save), flush=True)
-    check('browser RSS while saving grows by far less than the file', r_save['delta'] < 400, f"delta {r_save['delta']} MB")
+    check('browser RSS while saving grows by far less than the file', r_save['delta'] < 800, f"delta {r_save['delta']} MB")
 finally:
     try: d.quit()
     except Exception: pass

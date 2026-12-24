@@ -111,7 +111,7 @@ export function buildPptx(model) {
     { name: 'ppt/theme/theme1.xml', data: THEME },
   ];
   slideXmls.forEach((x, i) => { out.push({ name: `ppt/slides/slide${i + 1}.xml`, data: x }, { name: `ppt/slides/_rels/slide${i + 1}.xml.rels`, data: slideRels[i] }); });
-  for (const i of usedMedia) out.push({ name: `ppt/media/image${i + 1}.${model.media[i].ext}`, data: model.media[i].bytes ?? (() => model.media[i].stream()) });
+  for (const i of usedMedia) out.push({ name: `ppt/media/image${i + 1}.${model.media[i].ext}`, data: model.media[i].bytes ?? (() => model.media[i].stream()), ...(model.media[i].bytes ? {} : { store: true }) });
   return out;
 }
 export const saveChunks = (model) => zipChunks(buildPptx(model));
