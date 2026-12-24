@@ -7,8 +7,9 @@
 // painted at every zoom and pixel ratio (a div narrower than one device pixel is not painted when both edges round to the same pixel).
 // Run: node test-sheet-staff-images.cjs [index_dev.html]   (no browser needed)
 const fs = require('fs'), path = require('path');
+const { pageSource } = require('./tools/page-source.cjs');
 const root = __dirname, worker = fs.readFileSync(path.join(root, 'workers', 'sheet-worker.js'), 'utf8');
-const html = fs.readFileSync(process.argv[2] || path.join(root, 'index_dev.html'), 'utf8'), lines = html.split('\n');
+const html = pageSource(process.argv[2] || path.join(root, 'index_dev.html')), lines = html.split('\n');
 const wasm = Uint8Array.from(Buffer.from(lines.find(l => l.includes('"wasm/core.wasm":"')).match(/"wasm\/core\.wasm":"([^"]+)"/)[1], 'base64'));
 let bad = 0, good = 0; const check = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (c) good++; else bad++; };
 const vlq = n => { const o = [n & 127]; while (n >>= 7) o.unshift((n & 127) | 128); return o; };

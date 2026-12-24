@@ -1,7 +1,8 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { pageSource } = require('./tools/page-source.cjs');
 const vm = require('node:vm');
-const page = process.argv[2] || 'index_dev.html', html = fs.readFileSync(page,'utf8');   // the released page by default
+const page = process.argv[2] || 'index_dev.html', html = pageSource(page);   // the released page by default
 const start = html.indexOf('const playbackCurveButtons = new Map();');
 const end = html.indexOf("document.addEventListener('DOMContentLoaded'", start);
 assert(start >= 0 && end > start);
