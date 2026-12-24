@@ -1,0 +1,28 @@
+/* Brush settings window, brush tip picker and the options-bar buttons of the brushes features (ext/brushes). */
+#dlg-paint .pt-obtn.pt-bs-on{background:#dbe7fb;border-color:#7da7ec}
+#dlg-paint .pt-tipbtn{display:inline-flex;align-items:center;gap:4px}
+#dlg-paint .pt-tipbtn canvas{width:20px;height:20px;border-radius:3px;flex:none}
+#dlg-paint .pt-dlg.pt-bsdlg{width:min(400px,calc(100vw - 24px))}
+#dlg-paint .pt-bs-head{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:6px}
+#dlg-paint .pt-bs-head .pt-field{margin:0}
+#dlg-paint .pt-bs-for{font-weight:600;margin-right:auto}
+#dlg-paint .pt-bs-cv{display:block;width:100%;height:auto;aspect-ratio:360/104;border:1px solid #dde2eb;border-radius:4px;background:#fff;touch-action:none;cursor:crosshair;box-sizing:border-box}
+#dlg-paint .pt-bs-readout,#dlg-paint .pt-bs-sub{font-size:11px;color:#5a6478;margin:2px 0 6px;white-space:normal}
+#dlg-paint .pt-bs-tabs{margin:4px 0 0;padding:0}
+#dlg-paint .pt-bs-tabs button.pt-bs-dot::after{content:' ●';color:#2a6edb}
+#dlg-paint .pt-bs-panel{padding:6px 2px 2px}
+#dlg-paint .pt-bs-group{border-top:1px solid #eef1f6;padding-top:4px;margin-top:4px}
+#dlg-paint .pt-bs-on{font-weight:600;margin-bottom:2px}
+#dlg-paint .pt-bs-chk{margin:4px 10px 4px 0}
+#dlg-paint .pt-bs-curve{display:flex;gap:8px;align-items:flex-start}
+#dlg-paint .pt-bs-curvecv{border:1px solid #dde2eb;border-radius:4px;background:#fff;touch-action:none;width:180px;height:120px;flex:none;cursor:ns-resize}
+#dlg-paint .pt-tipgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(68px,1fr));gap:6px;max-height:min(52dvh,360px);overflow:auto;padding:2px}
+#dlg-paint .pt-tipcell{display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px;border:1px solid #dde2eb;border-radius:5px;background:#fff;font-size:11px;min-width:0}
+#dlg-paint .pt-tipcell span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#dlg-paint .pt-tipcell.on{border-color:#2a6edb;background:#eaf1fd;box-shadow:0 0 0 1px #2a6edb}
+#dlg-paint .pt-tipcell canvas{width:44px;height:44px}
+#dlg-paint .pt-dlg.pt-tipdlg{width:min(460px,calc(100vw - 16px))}
+#dlg-paint .pt-definetip canvas{width:72px;height:72px;border:1px solid #dde2eb;border-radius:4px;flex:none}
+@media (max-width:700px){
+  #dlg-paint .pt-bs-curve{flex-direction:column}
+}

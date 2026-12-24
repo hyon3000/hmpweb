@@ -933,6 +933,10 @@
    "kind": "selenium"
   },
   {
+   "file": "test-paint-a.mjs",
+   "kind": "node"
+  },
+  {
    "file": "test-storage-fetch.cjs",
    "kind": "node"
   },

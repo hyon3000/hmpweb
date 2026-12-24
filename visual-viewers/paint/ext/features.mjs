@@ -5,6 +5,8 @@ export const FEATURES = [
   () => import('./tools/magnifier.mjs?v=0'),
   () => import('./tools/picker.mjs?v=0'),
   // A retouch and brushes
+  () => import('./brushes/tips.mjs?v=0'),
+  () => import('./brushes/dynamics.mjs?v=0'),
   // (end of A)
   // B transform and view
   // (end of B)
