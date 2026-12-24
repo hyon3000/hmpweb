@@ -24,6 +24,17 @@ env = dict(os.environ, PIC_FLOW_SCRATCH=str(tmp / 'scratch'))
 subprocess.run([NODE, str(root / 'visual-viewers/rebuild/tests/pic-flow-make.mjs'), str(tmp / 'fx')], check=True, env=env)
 FX = tmp / 'fx'
 shutil.copy(root / 'visual-viewers/rebuild/tests/fixtures/t1.doc', FX / 'plain.doc')
+shutil.copy(root / 'visual-viewers/rebuild/tests/fixtures/pic-flow-float.doc', FX / 'float.doc')
+shutil.copy(root / 'visual-viewers/rebuild/tests/fixtures/pic-flow-meta.doc', FX / 'meta.doc')
+
+import struct, zlib
+def tiny_png(w, h, rgb):
+    raw = b''.join(b'\x00' + bytes(rgb) * w for _ in range(h))
+    def ch(t, x): c = struct.pack('>I', len(x)) + t + x; return c + struct.pack('>I', zlib.crc32(t + x) & 0xffffffff)
+    return b'\x89PNG\r\n\x1a\n' + ch(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + ch(b'IDAT', zlib.compress(raw)) + ch(b'IEND', b'')
+DATA = 'data:image/png;base64,' + base64.b64encode(tiny_png(80, 40, (200, 30, 30))).decode()
+(FX / 'script.html').write_text('<!doctype html><body><p>Real picture:</p><img src="%s" width="120" height="60"><script>var i=new Image();i.onload=function(){document.body.appendChild(i)};i.width=70;i.height=35;i.src="%s"</script></body>' % (DATA, DATA))
+(FX / 'cropped.md').write_text('# Cropped\n\nBefore\n\n<span data-hmp-crop="0.25,0,0.25,0" data-hmp-size="40,40" style="display:inline-block;overflow:hidden;vertical-align:bottom;width:40px;height:40px"><img src="%s" width="80" height="40" style="width:80px;height:40px;max-width:none;display:block;margin:0 0 0 -20px"></span>\n\nAfter\n' % DATA)
 
 class H(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *a, **k): pass
@@ -106,10 +117,26 @@ try:
                 check('doc: sizes 200 x 120 pt and 90 x 90 pt', near(a['w'], 200, 4) and near(a['h'], 120, 4) and near(b['w'], 90, 4) and near(b['h'], 90, 4), str([(o['w'], o['h']) for o in out]))
                 pg = r['pages'][0]; k = pg['rect']['width'] / pg['ptW']
                 check('doc: x / y map back onto the picture on screen', near(pg['rect']['left'] + a['x'] * k, a['rect'][0], 2) and near(pg['rect']['top'] + a['y'] * k, a['rect'][1], 2), str((a['x'], a['y'], pg['rect'], a['rect'])))
-                check('doc: inline, page 0, crop zeros, id is a model run id', a['kind'] == 'inline' and a['page'] == 0 and a['crop'] == {'l': 0, 't': 0, 'r': 0, 'b': 0} and a['id'].startswith('p') and '.r' in a['id'], str(a))
+                check('doc: inline, page 0, crop zeros, id is c<character position>', a['kind'] == 'inline' and a['page'] == 0 and a['crop'] == {'l': 0, 't': 0, 'r': 0, 'b': 0} and a['id'].startswith('c') and a['id'][1:].isdigit(), str(a))
                 check('doc: can: move resize crop delete copy yes, z no with a reason', a['can'] == {'move': True, 'resize': True, 'crop': True, 'z': False, 'delete': True, 'copy': True} and a['why'].get('z'), str(a['can']))
                 check('doc: image() gives the original PNG (100 x 60 px)', a['im'].get('mime') == 'image/png' and a['im'].get('png') and a['im'].get('w') == 100 and a['im'].get('h') == 60, str(a['im']))
                 check('doc: ids differ and the picture element is given', a['id'] != b['id'] and a['el'] and b['el'])
+        ok = open_file(FX / 'float.doc', lambda: js("return !!document.querySelector('#hmp-visual-stage img[data-hmp-doc-float]')"))
+        check('doc: floating pictures are drawn', ok)
+        if ok:
+            time.sleep(1.5); shot('doc-float-1280.png')
+            r = scan('doc', FX / 'float.doc'); out = r.get('out', [])
+            check('doc: scan finds the two floating pictures', len(out) == 2 and all(o['kind'] == 'floating' and o['can']['z'] for o in out), str([(o['id'], o['kind'], o['x'], o['y'], o['w'], o['h']) for o in out]))
+            if len(out) == 2:
+                a, b = sorted(out, key=lambda o: o['x'])
+                check('doc: first at 150,100 pt size 100 x 50, second at 300,200 pt size 100 x 100', near(a['x'], 150, 3) and near(a['y'], 100, 3) and near(a['w'], 100, 3) and near(a['h'], 50, 3) and near(b['x'], 300, 3) and near(b['y'], 200, 3) and near(b['w'], 100, 3) and near(b['h'], 100, 3), str([(o['x'], o['y'], o['w'], o['h']) for o in out]))
+                check('doc: the crop of the second floating picture is shown and reported (25 % off left and right)', abs(b['crop']['l'] - .25) < .01 and abs(b['crop']['r'] - .25) < .01 and a['crop']['l'] == 0, str((a['crop'], b['crop'])))
+        ok = open_file(FX / 'meta.doc', lambda: js("return document.querySelectorAll('#hmp-visual-stage img[data-hmp-doc-run]').length>=4"))
+        check('doc: EMF, WMF and bitmap pictures are all drawn', ok)
+        if ok:
+            time.sleep(1.5); shot('doc-meta-1280.png')
+            r = scan('doc', FX / 'meta.doc'); out = r.get('out', [])
+            check('doc: the 4 pictures can be copied, each image() is a PNG', len(out) == 4 and all(o['can']['copy'] and o['im'].get('png') for o in out), str([(o['id'], o['can']['copy'], o['im']) for o in out])[:500])
         # the layout of the page-by-page view (Chrome): the pictures are found in the drawing instructions of a PDF made from the same file
         pdf = subprocess.run(['soffice', '-env:UserInstallation=file://' + str(tmp / 'lo'), '--headless', '--convert-to', 'pdf', '--outdir', str(tmp), str(FX / 'a.doc')], capture_output=True, timeout=240)
         if (tmp / 'a.pdf').exists():
@@ -124,6 +151,14 @@ try:
     # ---------------------------------------------------------------- RTF
     if not only or 'rtf' in only:
         print('===== rtf', flush=True)
+        emf = (root / 'visual-viewers/rebuild/tests/fixtures/pic-flow-tiny.emf').read_bytes()
+        (FX / 'emf.rtf').write_text('{\\rtf1\\ansi Before {\\pict\\emfblip\\picwgoal3000\\pichgoal1500 ' + emf.hex() + '} after.\\par}')
+        ok = open_file(FX / 'emf.rtf', lambda: js("return document.querySelectorAll('#hmp-visual-stage .rtf-paper img,#hmp-visual-stage .rtf-paper canvas').length>=1"))
+        check('rtf: an EMF picture is drawn', ok)
+        if ok:
+            time.sleep(1.0); shot('rtf-emf-1280.png')
+            r = scan('rtf', FX / 'emf.rtf'); out = r.get('out', [])
+            check('rtf: the EMF is found, can be copied, and image() is a PNG made by the metafile renderer', len(out) == 1 and out[0]['can']['copy'] and out[0]['im'].get('png') and out[0]['im'].get('mime') == 'image/png' and out[0]['im'].get('w', 0) > 10, str(r)[:700])
         ok = open_file(FX / 'a.rtf', lambda: js("return document.querySelectorAll('#hmp-visual-stage .rtf-paper img').length>=1"))
         check('rtf: the pictures are drawn', ok)
         if ok:
@@ -159,6 +194,11 @@ try:
                 check('html: a cover colour for the frame', isinstance(a['cover'], str) and len(a['cover']) > 2, str(a['cover']))
                 check('html: x is the body margin (20 css px = 15 pt), in the page\'s own coordinates', near(a['x'], 15, 1.5) and near(b['x'], 15, 1.5), str((a['x'], b['x'])))
     # ---------------------------------------------------------------- MD
+    if not only or 'html' in only:
+        ok = open_file(FX / 'script.html', lambda: js("const f=document.querySelector('#hmp-visual-stage iframe');return !!f"))
+        time.sleep(3.0)
+        r = scan('html', FX / 'script.html'); out = r.get('out', [])
+        check('html: a picture the page makes itself is listed but locked, the real one is not', len(out) == 2 and out[0]['id'].startswith('h') and out[0]['can']['resize'] and out[1]['id'].startswith('x') and not any(out[1]['can'].values()) and 'made by the page itself' in (out[1]['why'].get('resize') or ''), str([(o['id'], o['can'], o['why']) for o in out])[:600])
     if not only or 'md' in only:
         print('===== md', flush=True)
         ok = open_file(FX / 'a.md', lambda: js("return document.querySelectorAll('#hmp-visual-stage .hmpmd-body img').length>=2"))
@@ -166,13 +206,22 @@ try:
         if ok:
             time.sleep(1.5); shot('md-1280.png')
             r = scan('md', FX / 'a.md'); out = r.get('out', [])
-            check('md: scan finds two pictures m0 (![]()) and m1 (<img>)', 'err' not in r and [o['id'] for o in out] == ['m0', 'm1'], str(r.get('err') or [(o['id'], round(o['w']), round(o['h'])) for o in out]))
+            check('md: scan finds two pictures, named by their place in the file (b<byte>)', 'err' not in r and len(out) == 2 and all(o['id'].startswith('b') and o['id'][1:].isdigit() for o in out), str(r.get('err') or [(o['id'], round(o['w']), round(o['h'])) for o in out]))
             if len(out) == 2:
                 a, b = out
-                check('md: m1 has the size of its width / height (90 px = 67.5 pt)', near(b['w'], 67.5, 2) and near(b['h'], 67.5, 2), str((b['w'], b['h'])))
-                check('md: crop is off with a reason, the rest on', a['can']['crop'] is False and a['why'].get('crop') and a['can']['resize'] and a['can']['move'] and a['can']['delete'] and a['can']['copy'], str(a['can']))
+                check('md: the second has the size of its width / height (90 px = 67.5 pt)', near(b['w'], 67.5, 2) and near(b['h'], 67.5, 2), str((b['w'], b['h'])))
+                check('md: every action is on, crop too', a['can']['crop'] is True and a['can']['resize'] and a['can']['move'] and a['can']['delete'] and a['can']['copy'], str(a['can']))
                 check('md: image() is the PNG from the source', a['im'].get('png') and a['im'].get('w') == 100, str(a['im']))
                 check('md: the picture element is given and matches the screen', a['el'] and near(a['rect'][2] * 0.75, a['w'], 1), str((a['rect'], a['w'])))
+    if not only or 'md' in only:
+        ok = open_file(FX / 'cropped.md', lambda: js("return document.querySelectorAll('#hmp-visual-stage .hmpmd-body img').length>=1"))
+        check('md: a cropped picture is shown cropped (HMP crop wrapper read from its attribute)', ok)
+        if ok:
+            time.sleep(1.0); shot('md-cropped-1280.png')
+            vis = js("const i=document.querySelector('#hmp-visual-stage .hmpmd-body img');const w=i.closest('[data-md-crop]');const r=w?w.getBoundingClientRect():null;const q=i.getBoundingClientRect();return {wrap:!!w,ww:r&&r.width,wh:r&&r.height,iw:q.width,il:r?q.left-r.left:0}")
+            check('md: the wrapper is 40 x 40 px with the 80 px wide picture pulled 20 px left', vis['wrap'] and abs(vis['ww'] - 40) < 1.5 and abs(vis['wh'] - 40) < 1.5 and abs(vis['iw'] - 80) < 1.5 and abs(vis['il'] + 20) < 1.5, str(vis))
+            r = scan('md', FX / 'cropped.md'); out = r.get('out', [])
+            check('md: scan reports the crop (25 % left and right) and the seen size 30 x 30 pt', len(out) == 1 and abs(out[0]['crop']['l'] - .25) < .01 and abs(out[0]['crop']['r'] - .25) < .01 and abs(out[0]['w'] - 30) < 1.5 and out[0]['can']['crop'], str(out)[:500])
     d.set_window_size(390, 844); time.sleep(1); shot('md-390.png')
 finally:
     try: d.quit()

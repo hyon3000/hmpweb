@@ -64,9 +64,9 @@ function docImage(model, p) {
 /** A picture of the Word view drawn from the file (office-region/mount-legacy-doc.mjs): its bytes are the ones the page shows, so no model of the whole file is needed. */
 function domImage(img) {
   return async () => {
-    const blob = await (await fetch(img.currentSrc || img.src)).blob(); const bytes = new Uint8Array(await blob.arrayBuffer());
+    const im = img.tagName === 'IMG' ? img : img.querySelector('img'); const blob = await (await fetch(im.currentSrc || im.src)).blob(); const bytes = new Uint8Array(await blob.arrayBuffer());
     const mime = sniff(bytes) || blob.type || 'image/png';
-    const w = img.naturalWidth || (await dims(bytes, mime))[0], h = img.naturalHeight || (await dims(bytes, mime))[1];
+    const w = im.naturalWidth || (await dims(bytes, mime))[0], h = im.naturalHeight || (await dims(bytes, mime))[1];
     return { bytes, mime, pxWidth: w, pxHeight: h, name: 'picture.' + (mime === 'image/jpeg' ? 'jpg' : 'png') };
   };
 }
@@ -75,9 +75,10 @@ async function scanDoc(ctx) {
   const pagesNow = ctx.pages || [];
   for (const pg of pagesNow) { // the Word view drawn page by page from the file: every picture carries the id the editor uses (c<character position>)
     let z = 0;
-    for (const img of pg.el.querySelectorAll('img[data-hmp-doc-run]')) {
+    for (const img of pg.el.querySelectorAll('[data-hmp-doc-run]')) {
       const r = img.getBoundingClientRect(); if (!r.width) continue;
-      out.push({ id: img.dataset.hmpDocRun, page: pg.index, ...toPt(pg, r), crop: ZERO(), z: z++, kind: 'inline', can: { ...ALL }, why: { z: WHY_INLINE_Z }, image: domImage(img), el: img });
+      const fl = img.dataset.hmpDocFloat === '1';   // a floating picture (anchored in the file): it can be put in front of / behind the others
+      out.push({ id: img.dataset.hmpDocRun, page: pg.index, ...toPt(pg, r), crop: (() => { const c = (img.dataset.hmpDocCrop || '').split(',').map(Number); return c.length === 4 && c.every(Number.isFinite) ? { l: c[0], t: c[1], r: c[2], b: c[3] } : ZERO(); })(), z: z++, kind: fl ? 'floating' : 'inline', can: { ...ALL, z: fl }, why: fl ? {} : { z: WHY_INLINE_Z }, image: domImage(img), el: img });
     }
   }
   if (out.length || !pagesNow.length) return out;
@@ -145,13 +146,20 @@ async function scanRtf(ctx) {
     for (const el of pg.el.querySelectorAll('[data-rtf-pic]')) {
       const p = byN.get(+el.dataset.rtfPic); if (!p) continue;
       const r = el.getBoundingClientRect(); if (!r.width) continue;
-      const blob = model.blobs[p.run.img], plain = blob && (blob.kind === 'png' || blob.kind === 'jpeg');
+      const blob = model.blobs[p.run.img], plain = !!blob && ['png', 'jpeg', 'dib', 'emf', 'wmf'].includes(blob.kind);   // EMF / WMF: drawn into a PNG by office-region/emf-render.mjs, DIB: by the browser
       out.push({
         id: 'k' + p.n, page: pg.index, ...toPt(pg, r), crop: p.run.cr ? { ...p.run.cr } : ZERO(), z: z++, kind: 'inline',
         can: { move: true, resize: true, crop: true, z: false, delete: true, copy: !!plain }, why: { z: WHY_INLINE_Z, ...(plain ? {} : { copy: "This kind of picture can't be copied here." }) },
         async image() {
-          const bytes = new Uint8Array(await blob.blob.arrayBuffer()), mime = blob.kind === 'jpeg' ? 'image/jpeg' : 'image/png', [w, h] = await dims(bytes, mime);
-          return { bytes, mime, pxWidth: w, pxHeight: h, name: 'picture.' + (blob.kind === 'jpeg' ? 'jpg' : 'png') };
+          const raw = new Uint8Array(await blob.blob.arrayBuffer());
+          if (blob.kind === 'emf' || blob.kind === 'wmf') {
+            const { renderMetafile } = await import('../office-region/emf-render.mjs?v=c4d20225');
+            const cv = (await renderMetafile(raw, {})).canvas, png = new Uint8Array(await (await new Promise((res) => cv.toBlob(res, 'image/png'))).arrayBuffer());
+            return { bytes: png, mime: 'image/png', pxWidth: cv.width, pxHeight: cv.height, name: 'picture.png' };
+          }
+          if (blob.kind === 'dib') { const a = await asPng(raw, 'image/bmp'), [w, h] = await dims(a.bytes, 'image/png'); return { bytes: a.bytes, mime: 'image/png', pxWidth: w, pxHeight: h, name: 'picture.png' }; }
+          const mime = blob.kind === 'jpeg' ? 'image/jpeg' : 'image/png', [w, h] = await dims(raw, mime);
+          return { bytes: raw, mime, pxWidth: w, pxHeight: h, name: 'picture.' + (blob.kind === 'jpeg' ? 'jpg' : 'png') };
         },
         el,
       });

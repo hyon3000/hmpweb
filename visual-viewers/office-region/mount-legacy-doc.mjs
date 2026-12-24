@@ -18,7 +18,7 @@ async function blobsOf(media) {
     if (m.mime === 'image/x-emf' || m.mime === 'image/x-wmf') {
       try {
         const {renderMetafile} = await import('./emf-render.mjs?v=c4d20225');
-        const canvas = await renderMetafile(new Uint8Array(m.bytes), {});
+        const canvas = (await renderMetafile(new Uint8Array(m.bytes), {})).canvas;
         const blob = await new Promise((res) => canvas.toBlob(res, 'image/png'));
         out.push(blob || PLACEHOLDER);
         canvas.width = canvas.height = 1;

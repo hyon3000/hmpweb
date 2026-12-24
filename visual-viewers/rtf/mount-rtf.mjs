@@ -59,8 +59,8 @@ function imageEl(r, ctx) {
       try {
         const {renderMetafile} = await import('../office-region/emf-render.mjs?v=c4d20225');
         const bytes = new Uint8Array(await item.blob.arrayBuffer());
-        const canvas = await renderMetafile(bytes, {width: r.w || undefined, height: r.h || undefined});
-        canvas.style.maxWidth = '100%';
+        const canvas = (await renderMetafile(bytes, {width: r.w || undefined, height: r.h || undefined})).canvas;   // renderMetafile() returns {canvas, kind, aspect}
+        canvas.style.cssText = 'position:static;inset:auto;display:block;max-width:100%;height:auto';   // the page's own canvas rule would lay it over the whole stage
         if (r.w) canvas.style.width = r.w + 'px';
         holder.replaceChildren(canvas);
       } catch {

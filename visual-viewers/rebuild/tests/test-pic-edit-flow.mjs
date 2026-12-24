@@ -190,6 +190,23 @@ const unzip = async (blob) => { const dir = await readDirectory(blob); return as
   const hz = await unzip(await doc.save(hm, {})), hx = dec(await hz('word/header1.xml') || new Uint8Array());
   ok(/Header words/.test(hx) && /<a:blip /.test(hx) && /Footer words/.test(dec(await hz('word/footer2.xml') || new Uint8Array())), 'doc: header / footer parts are written, the picture is in the header');
   ok(/headerReference/.test(dec(await hz('word/document.xml'))) && (await hz('word/_rels/header1.xml.rels')), 'doc: the section points to them, the picture has its relationship');
+  // floating pictures of a .doc: read (PlcfSpaMom + drawing layer + BStore), saved as anchors, edited
+  const fb = fs.readFileSync(path.join(here, 'fixtures', 'pic-flow-float.doc')), fm = await doc.load(new Blob([fb]));
+  const fruns = []; for (const b of fm.blocks) if (b.kind === 'paragraph') for (const r of b.runs) if (r.picture?.float) fruns.push(r.picture);
+  ok(fruns.length === 2 && fruns[0].float.x === 3000 && fruns[0].float.y === 2000 && fruns[0].float.relH === 'page' && Math.abs(fruns[0].width - 2000) < 5, 'doc: 2 floating pictures read, place 150 pt / 100 pt from the page corner');
+  ok(fruns[1].crop && Math.abs(fruns[1].crop.l - 0.25) < 0.01 && Math.abs(fruns[1].crop.r - 0.25) < 0.01, 'doc: the crop of a floating picture is read');
+  const fx = dec(await (await unzip(await doc.save(fm, {})))('word/document.xml'));
+  ok((fx.match(/<wp:anchor/g) || []).length === 2 && /<wp:posOffset>1905000</.test(fx) && /<a:srcRect l="25000"/.test(fx), 'doc: floating pictures are saved as anchors with place and crop');
+  if (lo) {
+    const f3 = path.join(SCRATCH, 'float.docx'); fs.writeFileSync(f3, await buf(await doc.save(fm, {})));
+    const r = render(soffice(f3, 'pdf'), 1), rd = r.box(RED, 40), bl = r.box(BLUE, 40);
+    ok(rd && near(rd.x0, 150, 2) && near(rd.x1, 250, 2) && near(rd.y0, 100, 2) && near(rd.y1, 150, 2), 'doc: LibreOffice draws the first floating picture at 150,100 size 100 x 50 ' + JSON.stringify(rd));
+    ok(bl && near(bl.x0, 300, 2) && near(bl.x1, 400, 2) && near(bl.y0, 200, 2), 'doc: the second one keeps its crop and place ' + JSON.stringify(bl));
+    const o2 = await doc.save(fm, { edits: { pictures: [{ id: 'c0', width: 50, height: 25, at: { kind: 'flow', page: 0, x: 40, y: 60 } }, { id: 'c25', deleted: true }], zorder: [] } });
+    const f4 = path.join(SCRATCH, 'float2.docx'); fs.writeFileSync(f4, await buf(o2));
+    const r2 = render(soffice(f4, 'pdf'), 1), rd2 = r2.box(RED, 40);
+    ok(rd2 && near(rd2.x0, 40, 2) && near(rd2.x1, 90, 2) && near(rd2.y0, 60, 2) && !r2.box(BLUE, 40), 'doc: a floating picture moved and resized, the other deleted ' + JSON.stringify(rd2));
+  }
   // RTF: a DIB picture is kept
   const dib = Buffer.alloc(40 + 4 * 4 * 3); dib.writeUInt32LE(40, 0); dib.writeInt32LE(4, 4); dib.writeInt32LE(4, 8); dib.writeUInt16LE(1, 12); dib.writeUInt16LE(24, 14); dib.writeUInt32LE(48, 20);
   for (let i = 40; i < dib.length; i += 3) { dib[i] = 255; }

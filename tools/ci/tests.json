@@ -728,6 +728,11 @@
    "kind": "selenium"
   },
   {
+   "file": "test-pic-big-doc.py",
+   "kind": "selenium",
+   "skip": "needs a 300+ MB Word file made with LibreOffice (python3.12 generator in the report) and measures browser RSS; run by hand: python3.12 test-pic-big-doc.py <big.doc> <outdir>"
+  },
+  {
    "file": "test-psd-viewer-same-pixels.mjs",
    "kind": "node"
   },

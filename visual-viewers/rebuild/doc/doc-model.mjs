@@ -8,7 +8,8 @@ import { openDocStyles, applyCharacter } from '../../office-region/legacy-doc-in
 import { openDocSections, readDocPicture } from '../../office-region/legacy-doc-resources.mjs?v=2da809af';
 import { buildLegacyDocBlocks } from '../../office-region/legacy-doc-dom.mjs?v=a3a8f2cb';
 import { grpprlAt, listInfo, readListKinds } from './doc-lists.mjs?v=c323b2fa';
-import { EditLimitError, memPart, readStream, toBlob, u16, u32 } from '../common/bytes.mjs?v=2922f7f6';
+import { Rec, kids, findAll, parseOpt, shapeHead, cropOf, bstore, reader as blipReader, blipSource } from '../common/officeart.mjs?v=0';
+import { EditLimitError, memPart, readStream, toBlob, u16, u32, i32, imageInfo } from '../common/bytes.mjs?v=2922f7f6';
 
 export const limits = Object.freeze({
   maxBytes: Number.MAX_SAFE_INTEGER, // no size cap: big files are read in pieces (streams with random access, one picture at a time)
@@ -159,8 +160,70 @@ export async function openDocReader(file, { signal } = {}) {
     } catch { droppedPictures++; return null; }
   }
 
+
+  // ---- floating pictures (MS-DOC PlcfSpa + MS-ODRAW drawing layer): the shared Office Art reader, rebuild/common/officeart.mjs ----
+  // The anchors (character 0x08 in the text) come from PlcfSpaMom (body) and PlcfSpaHdr (headers), the shapes from the OfficeArtContent at
+  // fcDggInfo of the table stream, the pictures from its BStore: each BLIP is read from the WordDocument stream only when it is needed.
+  let floatsP = null, blipRd = null;
+  const floatMap = () => (floatsP ??= buildFloats().catch((e) => { warnings.push('Some floating pictures could not be read.'); return new Map(); }));
+  async function buildFloats() {
+    const out = new Map(), dgg = fib.pair(50), dfc = u32(dgg, 0), dlen = u32(dgg, 4);
+    if (!dlen || dfc + dlen > tp.size || dlen > 128 * 1024 * 1024) return out;
+    const buf = await readAll(tp, dfc, dlen);
+    const head = new Rec(buf, 0, buf.length);
+    if (head.type !== 0xf000) return out;
+    const store = [...kids(buf, head)].find((r) => r.type === 0xf001), blips = store ? bstore(buf, store) : [];
+    // one drawing per story kind: the first is the body, the second the headers and footers
+    const dgs = []; for (let q = head.end; q + 9 <= buf.length;) { q += 1; let r; try { r = new Rec(buf, q, buf.length); } catch { break; } if (r.type !== 0xf002) break; dgs.push(r); q = r.end; }
+    const shapes = [new Map(), new Map()];
+    dgs.slice(0, 2).forEach((dg, di) => {
+      let z = 0;
+      for (const sp of findAll(buf, dg, 0xf004)) {
+        let id = null, props = null;
+        for (const k of kids(buf, sp)) { if (k.type === 0xf00a) id = shapeHead(buf, k).id; else if (k.type === 0xf00b) props = parseOpt(buf, k); }
+        z++;
+        if (id == null || !props || !props.blip.has(0x104)) continue;
+        const pib = props.get(0x104); if (pib < 1 || !blips[pib - 1]) continue;
+        shapes[di].set(id, { blip: blips[pib - 1], crop: cropOf(props), z, buf });
+      }
+    });
+    if (!shapes[0].size && !shapes[1].size) return out;
+    blipRd = wStream.size <= MEM_STREAM ? wp : blipReader(file, { cfb, entry: await cfb.lookup(cfb.root, 'WordDocument') });
+    const origin = fib.ccpText + fib.ccpFtn;
+    for (const [di, pr] of [[0, fib.pair(40)], [1, fib.pair(41)]]) {
+      const base = u32(pr, 0), len = u32(pr, 4); if (len < 34 || base + len > tp.size) continue;
+      const plc = await readAll(tp, base, len), n = Math.floor((len - 4) / 30);
+      for (let i = 0; i < n; i++) {
+        const cp = u32(plc, 4 * i), o = 4 * (n + 1) + i * 26, spid = u32(plc, o), sh = shapes[di].get(spid); if (!sh) continue;
+        const fl = u16(plc, o + 20), l = i32(plc, o + 4), t = i32(plc, o + 8), r = i32(plc, o + 12), b = i32(plc, o + 16), wr = (fl >> 5) & 15;
+        out.set((di ? origin : 0) + cp, { sh, x: l, y: t, width: r - l, height: b - t, relH: ['column', 'margin', 'page'][(fl >> 1) & 3] ?? 'column', relV: ['paragraph', 'margin', 'page'][(fl >> 3) & 3] ?? 'paragraph', wrap: wr === 1 ? 'topAndBottom' : wr === 3 ? 'none' : 'square', behind: !!(fl & 0x4000) && wr === 3 });
+      }
+    }
+    return out;
+  }
+  async function floatAt(f, charCp) {
+    try {
+      const src = blipSource(blipRd, f.sh.blip.fo, { maxBytes: limits.maxPictureBytes, id: `m${media.length}` });
+      if (f.sh.blip.fo < 0 || !(await src.ready())) { droppedPictures++; return null; }
+      const w = Math.max(20, f.width), h = Math.max(20, f.height);
+      let pixels = [Math.round(w / 15), Math.round(h / 15)];
+      if (lazyMedia) media.push({ id: `m${media.length}`, mime: src.mime, ext: src.ext, bytes: null, size: src.size, pixels, load: async () => { const b = await blipSource(blipRd, f.sh.blip.fo, { maxBytes: limits.maxPictureBytes }).read(); if (!b) throw new Error('picture'); return b.slice(); } });
+      else {
+        const got = await src.read(), bytes = got && got.slice();   // an own copy: the reader may hand out a view of a bigger buffer
+        if (!bytes || st.mediaBytes + bytes.length > limits.maxMediaBytes) { droppedPictures++; return null; }
+        st.mediaBytes += bytes.length;
+        try { const inf = imageInfo(bytes); if (inf?.w > 0 && inf?.h > 0) pixels = [inf.w, inf.h]; } catch { /* the shape's own size stays */ }
+        media.push({ id: `m${media.length}`, mime: src.mime, ext: src.ext, bytes, pixels });
+      }
+      const pic = { media: media.length - 1, width: w, height: h, cp: charCp, float: { x: f.x, y: f.y, relH: f.relH, relV: f.relV }, wrap: f.wrap, z: f.sh.z };
+      if (f.behind) pic.behind = true;
+      if (f.sh.crop) pic.crop = f.sh.crop;
+      return pic;
+    } catch { droppedPictures++; return null; }
+  }
+
   // run state (one range at a time)
-  let runs = [], last = null, blocks = [], lastGeo = -1;
+  let runs = [], last = null, blocks = [], lastGeo = -1, floats = new Map();
   const fields = [];
   // Field state machine (0x13 begin, 0x14 separator, 0x15 end). Field code text is dropped; result text kept.
   const fieldLink = () => { for (let i = fields.length - 1; i >= 0; i--) if (fields[i].link) return fields[i].link; return undefined; };
@@ -230,7 +293,11 @@ export async function openDocReader(file, { signal } = {}) {
         if (pic) { runs.push({ raw: '\x01', picture: pic, paragraph: p, geometry: undefined, ...props }); last = null; }
         continue;
       }
-      if (code === 0x08) { droppedObjects++; continue; }
+      if (code === 0x08) {
+        const fl = floats.get(cp + i);
+        if (fl) { flush(fieldLink()); const pic = await floatAt(fl, cp + i); if (pic) { runs.push({ raw: '\x01', picture: pic, paragraph: p, geometry: undefined, ...props }); last = null; } } else droppedObjects++;
+        continue;
+      }
       if (code === 0x1e) { buf += '-'; continue; }
       // 0x02 footnote ref, 0x05 comment ref, 0x1f optional hyphen and other controls are dropped
     }
@@ -258,6 +325,7 @@ export async function openDocReader(file, { signal } = {}) {
     runs = []; last = null; blocks = []; lastGeo = -1; fields.length = 0;
     media = opts.media ?? []; lazyMedia = !!opts.lazyMedia; st.mediaBytes = 0;
     const lim = opts.beyond ? Infinity : fib.ccpText;
+    floats = await floatMap();
   for (const piece of pieces) {
     const l0 = Math.max(piece.cp0, a, 0), r0 = Math.min(piece.cp1, b, lim);
     if (r0 <= l0) continue;
@@ -335,7 +403,14 @@ export async function openDocReader(file, { signal } = {}) {
     }
     return out;
   }
-  return { ccpText: fib.ccpText, readHeaders, hasData: !!dp && dp.size > 68, readRange, geometryAt, snap, warnings, stats: () => ({ droppedPictures, droppedObjects }), isBig: wStream.size > MEM_STREAM || (dStream?.size ?? 0) > MEM_STREAM };
+  return { ccpText: fib.ccpText, readHeaders, hasPictures: async () => {
+      if ((await floatMap()).size > 0) return true;
+      if (!dp) return false;
+      if (dp.size > MEM_STREAM) return true;   // a big Data stream holds pictures
+      const d = await readAll(dp, 0, dp.size);   // PICF: cbHeader 0x44 and mfpf.mm 0x64 / 0x66 at offset 4..7
+      for (let i = 0; i + 8 <= d.length; i++) if (d[i + 4] === 0x44 && d[i + 5] === 0 && (d[i + 6] === 0x64 || d[i + 6] === 0x66) && d[i + 7] === 0) return true;
+      return false;
+    }, readRange, geometryAt, snap, warnings, stats: () => ({ droppedPictures, droppedObjects }), isBig: wStream.size > MEM_STREAM || (dStream?.size ?? 0) > MEM_STREAM };
 }
 
 export async function load(fileOrBytes, { signal } = {}) {
