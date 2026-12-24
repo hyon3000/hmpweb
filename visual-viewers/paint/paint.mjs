@@ -693,7 +693,7 @@ export class App {
   }
   openDoc(doc, name, notes = []) {
     this._tool?.deactivate?.(); if (this.float) { this.float.remove(); this.float = null; }
-    this.docGen = (this.docGen || 0) + 1;
+    this.docGen = (this.docGen || 0) + 1; this.status(''); // a note about the old picture does not stay under the new one
     for (const l of doc.layers) if (!(l.data instanceof Uint8ClampedArray)) l.data = new Uint8ClampedArray(l.data.buffer || l.data);
     this.doc = doc; this.active = doc.layers.length - 1; this.sel = null; this.lastSel = null; this.paths = []; this.currentPath = null; this.picked.clear(); this.editMask = false; this.quickMask = false;
     this.history = this.makeHistory(); this.lastEffect = null;

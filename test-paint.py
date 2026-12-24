@@ -326,6 +326,12 @@ try:
         dlg_btn('OK'); no_dlg(); time.sleep(.3); keys(Keys.ENTER); idle()
         n = js('return __T.count(180,130,220,170,"dark")')
         check('selection scaled to 150 % (20 x 20 -> 30 x 30)', 820 <= n <= 1000, str(n))
+        # View > Zoom to selection: the selection fills the window, centred
+        js("__T.app.setTool('select-rect')"); gesture([(100, 100), (140, 130)]); time.sleep(.2)
+        z0 = js('return __T.app.view.zoom'); menu('View', 'Zoom to selection'); time.sleep(.3)
+        zs = js('const v=__T.app.view,b=__T.app.selBounds(),c=v.toScreen(b.x+b.w/2,b.y+b.h/2);return [v.zoom,c.x-v.W/2,c.y-v.H/2,b.w*v.zoom/(v.W-24),b.h*v.zoom/(v.H-24)]')
+        check('View > Zoom to selection fills the window with the selection', zs[0] > z0 * 4 and abs(zs[1]) < 2 and abs(zs[2]) < 2 and 0.9 < max(zs[3], zs[4]) <= 1.01, str([z0, zs]))
+        js('__T.app.view.fit()')
 
     @part('rotate whole picture')
     def _():

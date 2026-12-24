@@ -81,6 +81,13 @@ export class View {
     this.fitted = true; this.invalidate(); this.app.onView?.();
   }
   actual() { this.zoomTo(1); }
+  // View > Zoom to selection: rectangle r (document pixels) fills the window, centred
+  fitRect(r) {
+    if (!r || !this.W) return this.fit();
+    this.zoom = Math.max(ZOOMS[0], Math.min(ZOOMS.at(-1), (this.W - 24) / r.w, (this.H - 24) / r.h));
+    this.px = this.W / 2 - (r.x + r.w / 2) * this.zoom; this.py = this.H / 2 - (r.y + r.h / 2) * this.zoom;
+    this.fitted = false; this.clampPan(); this.invalidate(); this.app.onView?.();
+  }
   panBy(dx, dy) { this.px += dx; this.py += dy; this.fitted = false; this.clampPan(); this.invalidate(); }
   // keep at least part of the picture on screen
   clampPan() {
