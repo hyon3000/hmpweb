@@ -7,6 +7,9 @@ import { flattenRegion, createLayer, getPixel } from './paint-doc.mjs?v=0';
 import { affine, perspective, chain, translate, scaling, rotation, skewing, apply } from './paint-geom.mjs?v=0';
 import { shapePath, toPath2D, flatten as flattenPath, SHAPES } from './paint-shapes.mjs?v=0';
 import { putThrough, solidImage, patternImage, makePattern } from './paint-fill.mjs?v=0';
+import { hasAdvanced } from './ext/text/text-layout.mjs?v=0'; // D2: advanced text (outline, spacing, path, warp) and pattern-filled shapes
+import { renderAdvancedText } from './ext/text/text-render.mjs?v=0';
+import { patternFill, resolveShapePattern } from './ext/shapes/shape-fill.mjs?v=0';
 
 const HANDLE = 5; // handle half size, CSS px
 const docRect = d => ({ x: 0, y: 0, w: d.width, h: d.height });
@@ -532,6 +535,7 @@ export function wrapText(ctx, text, width) {
 }
 // The text as pixels: { img, x, y } in document pixels.
 export function renderText(t) {
+  if (hasAdvanced(t)) return renderAdvancedText(t, { fontCss, wrapText, css }); // outline, spacing, scale, path or warp (ext/text)
   const cv = document.createElement('canvas'), g = cv.getContext('2d');
   g.font = fontCss(t);
   const lines = wrapText(g, t.content, t.w), lh = Math.ceil(t.size * 1.25);
@@ -561,7 +565,24 @@ export class TextTool extends Tool {
       const l = app.doc.layers[i];
       if (l.text && l.visible && p.x >= l.x && p.y >= l.y && p.x <= l.x + l.width && p.y <= l.y + l.height) { app.setActive(i); this.open({ ...l.text }, l); return; }
     }
+    const onPath = this.pathAt?.(p); // a click on a pen path types along it (ext/text)
+    if (onPath) { this.open(onPath, null); return; }
     this.drag = { x0: p.x, y0: p.y, x1: p.x, y1: p.y };
+  }
+  // The pen path under the pointer (within 6 screen px) as the start of a text that runs along it, or null.
+  pathAt(p) {
+    const app = this.app, o = app.opts, lim = 6 / app.view.zoom;
+    for (const path of app.paths || []) {
+      const poly = pathPolygon(path); if (poly.length < 2) continue;
+      const pts = path.closed ? poly.concat([poly[0]]) : poly;
+      for (let i = 1; i < pts.length; i++) {
+        const [ax, ay] = pts[i - 1], [bx, by] = pts[i], dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy || 1, k = Math.max(0, Math.min(1, ((p.x - ax) * dx + (p.y - ay) * dy) / L));
+        if (Math.hypot(p.x - (ax + dx * k), p.y - (ay + dy * k)) > lim) continue;
+        return { content: '', x: Math.round(poly[0][0]), y: Math.round(poly[0][1]), w: 240, h: 0, font: o.font, size: o.textSize, bold: !!o.bold, italic: !!o.italic, underline: false, strike: false, align: 'left', color: app.colors.fg.slice(), bg: app.colors.bg.slice(), opaque: false,
+          fx: { ...structuredClone(o.textFx || {}), path: { points: poly.map(q => [q[0], q[1]]), closed: !!path.closed, offset: 0, reverse: false } } };
+      }
+    }
+    return null;
   }
   move(p) { if (this.drag) { this.drag.x1 = p.x; this.drag.y1 = p.y; this.app.view.drawOverlay(); } }
   up() {
@@ -569,7 +590,7 @@ export class TextTool extends Tool {
     const d = this.drag, app = this.app, o = app.opts, z = app.view.zoom; this.drag = null;
     const w = Math.abs(d.x1 - d.x0), h = Math.abs(d.y1 - d.y0);
     this.open({ content: '', x: Math.round(Math.min(d.x0, d.x1)), y: Math.round(Math.min(d.y0, d.y1)), w: w * z > 12 ? Math.round(w) : Math.max(60, Math.round(o.textSize * 12)), h: h * z > 12 ? Math.round(h) : 0,
-      font: o.font, size: o.textSize, bold: !!o.bold, italic: !!o.italic, underline: !!o.underline, strike: !!o.strike, align: o.align || 'left', color: app.colors.fg.slice(), bg: app.colors.bg.slice(), opaque: !!o.textOpaque }, null);
+      font: o.font, size: o.textSize, bold: !!o.bold, italic: !!o.italic, underline: !!o.underline, strike: !!o.strike, align: o.align || 'left', color: app.colors.fg.slice(), bg: app.colors.bg.slice(), opaque: !!o.textOpaque, ...(o.textFx ? { fx: structuredClone(o.textFx) } : {}) }, null);
   }
   open(t, layer) {
     const app = this.app;
@@ -577,7 +598,7 @@ export class TextTool extends Tool {
     if (layer) { layer.visible = false; app.view.invalidate(); }
     const ed = this.ed = document.createElement('textarea');
     ed.className = 'pt-text'; ed.value = t.content; ed.spellcheck = false; ed.setAttribute('aria-label', 'Text');
-    ed.addEventListener('input', () => { t.content = ed.value; this.fit(); });
+    ed.addEventListener('input', () => { t.content = ed.value; this.fit(); this.preview(); });
     ed.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') { e.preventDefault(); this.cancel(); } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); this.commit(); } });
     const grip = this.grip = document.createElement('div'); grip.className = 'pt-text-grip'; grip.title = 'Drag to move the text';
     grip.addEventListener('pointerdown', e => {
@@ -599,9 +620,26 @@ export class TextTool extends Tool {
     const v = this.app.view, s = v.toScreen(t.x, t.y), z = v.zoom;
     this.placing = true;
     Object.assign(ed.style, { left: s.x + 'px', top: s.y + 'px', width: (t.w * z) + 'px', font: fontCss(t, z), lineHeight: (Math.ceil(t.size * 1.25) * z) + 'px', color: css(t.color), background: t.opaque ? css(t.bg) : 'transparent', textDecoration: [t.underline && 'underline', t.strike && 'line-through'].filter(Boolean).join(' ') || 'none', textAlign: t.align || 'left' });
-    this.fit();
+    this.fit(); this.preview();
     Object.assign(this.grip.style, { left: (s.x - 16) + 'px', top: (s.y - 16) + 'px' });
     requestAnimationFrame(() => { this.placing = false; });
+  }
+  // With advanced text options (outline, path, warp, ...) the real result is shown under the transparent editing box while typing.
+  preview() {
+    const t = this.box, ed = this.ed; if (!t || !ed) return;
+    if (!hasAdvanced(t)) { this.pv?.remove(); this.pv = null; ed.style.color = css(t.color); ed.style.caretColor = ''; return; }
+    if (this.pvBusy) return; this.pvBusy = true;
+    requestAnimationFrame(() => {
+      this.pvBusy = false; if (!this.box || this.box !== t) return;
+      try {
+        const r = renderText(t), v = this.app.view, z = v.zoom, s = v.toScreen(r.x, r.y);
+        const cv = this.pv ||= Object.assign(document.createElement('canvas'), { className: 'pt-text-preview' });
+        cv.width = r.img.width; cv.height = r.img.height; cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(r.img.data), r.img.width, r.img.height), 0, 0);
+        Object.assign(cv.style, { position: 'absolute', left: s.x + 'px', top: s.y + 'px', width: r.img.width * z + 'px', height: r.img.height * z + 'px', pointerEvents: 'none' });
+        if (!cv.isConnected) ed.before(cv);
+        ed.style.caretColor = css(t.color); ed.style.color = 'transparent';
+      } catch { /* the preview is only a help */ }
+    });
   }
   fit() { const ed = this.ed; if (!ed) return; const z = this.app.view.zoom, t = this.box; ed.style.height = 'auto'; ed.style.height = Math.max(ed.scrollHeight, (t.h || 0) * z, Math.ceil(t.size * 1.25) * z + 4) + 'px'; }
   setStyle(patch) { if (!this.box) return; Object.assign(this.box, patch); this.place(); }
@@ -620,7 +658,7 @@ export class TextTool extends Tool {
     app.pasteInto(r, 'Text');
   }
   cancel() { const l = this.layer; this.close(); if (l) { l.visible = true; this.app.view.invalidate(); } }
-  close() { this.ro?.disconnect(); this.ed?.remove(); this.grip?.remove(); this.ed = null; this.grip = null; this.box = null; this.layer = null; this.app.onTextEdit?.(false); }
+  close() { this.ro?.disconnect(); this.pv?.remove(); this.pv = null; this.ed?.remove(); this.grip?.remove(); this.ed = null; this.grip = null; this.box = null; this.layer = null; this.app.onTextEdit?.(false); }
   deactivate() { this.commit(); }
   overlay(o, v) { if (!this.drag) return; const d = this.drag; o.strokeStyle = '#555'; o.lineWidth = v.dpr; o.setLineDash([3 * v.dpr, 3 * v.dpr]); o.strokeRect(v.sx(Math.min(d.x0, d.x1)), v.sy(Math.min(d.y0, d.y1)), Math.abs(d.x1 - d.x0) * v.zoom * v.dpr, Math.abs(d.y1 - d.y0) * v.zoom * v.dpr); }
 }
@@ -638,7 +676,8 @@ export function drawShapeOn(ctx, s) {
   const P = toPath2D(cmds);
   ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.imageSmoothingEnabled = true;
   const open = s.id === 'line' || s.id === 'curve' || (s.id === 'polygon' && !s.closed);
-  if (!open && s.fill) { ctx.fillStyle = css(s.fill); ctx.fill(P); }
+  const pat = !open && s.pattern ? patternFill(ctx, s.pattern) : null; // a pattern fill (ext/shapes)
+  if (!open && (s.fill || pat)) { ctx.fillStyle = pat || css(s.fill); ctx.fill(P); }
   if (s.stroke && s.width > 0) {
     ctx.strokeStyle = css(s.stroke); ctx.lineWidth = s.width;
     if (s.dash === 'dash') ctx.setLineDash([s.width * 3, s.width * 2]); else if (s.dash === 'dot') ctx.setLineDash([0.1, s.width * 2]);
@@ -680,7 +719,7 @@ export class ShapeTool extends Tool {
     const color = p.right ? app.colors.bg : app.colors.fg, other = p.right ? app.colors.fg : app.colors.bg;
     const pick = mode => mode === 'fg' ? color.slice() : mode === 'bg' ? other.slice() : null;
     const q = app.view.snapPoint(p), lineLike = id === 'line' || id === 'curve';
-    const base = { id, width: o.shapeSize, dash: o.dash || 'solid', angle: 0, stroke: lineLike ? color.slice() : pick(o.outline ?? 'fg'), fill: lineLike ? null : pick(o.fillMode ?? 'none'), radius: o.radius };
+    const base = { id, width: o.shapeSize, dash: o.dash || 'solid', angle: 0, stroke: lineLike ? color.slice() : pick(o.outline ?? 'fg'), fill: lineLike ? null : pick(o.fillMode ?? 'none'), radius: o.radius, ...(!lineLike && o.shapePattern ? { pattern: resolveShapePattern(o.shapePattern) } : {}) };
     if (!base.stroke && !base.fill) base.stroke = color.slice();
     if (id === 'curve') this.s = { ...base, p: [[q.x, q.y], [q.x, q.y], [q.x, q.y], [q.x, q.y]], phase: 1 };
     else if (id === 'line') this.s = { ...base, p: [[q.x, q.y], [q.x, q.y]], phase: 3 };
@@ -728,7 +767,29 @@ export class ShapeTool extends Tool {
     }
     this.app.view.drawOverlay();
   }
-  dblclick() { const s = this.s; if (s?.id === 'polygon' && !s.closed) { s.p.pop(); if (s.p.length > 2) s.closed = true; this.app.view.invalidate(); this.app.view.drawOverlay(); } }
+  dblclick(p) {
+    const s = this.s;
+    if (s?.id === 'polygon' && !s.closed) { s.p.pop(); if (s.p.length > 2) s.closed = true; this.app.view.invalidate(); this.app.view.drawOverlay(); return; }
+    if (!s && p) { const l = this.shapeLayerAt(p); if (l) this.reedit(l); } // a double click on a shape layer edits it again
+  }
+  // The top shape layer with ink under the point p; else the top one whose box holds p (an outline has no ink inside); else null.
+  shapeLayerAt(p) {
+    const ls = this.app.doc.layers, inBox = l => p.x >= l.x && p.y >= l.y && p.x < l.x + l.width && p.y < l.y + l.height;
+    for (let i = ls.length - 1; i >= 0; i--) { const l = ls[i]; if (l.shape && l.visible && inBox(l) && l.data[((Math.floor(p.y) - l.y) * l.width + (Math.floor(p.x) - l.x)) * 4 + 3] > 8) return l; }
+    for (let i = ls.length - 1; i >= 0; i--) { const l = ls[i]; if (l.shape && l.visible && inBox(l)) return l; }
+    return null;
+  }
+  // Opens the shape of a shape layer for editing again (geometry, fill, stroke); Done puts it back into the same layer.
+  reedit(layer) {
+    const app = this.app; if (!layer?.shape) return false;
+    this.commit();
+    const i = app.doc.layers.indexOf(layer); if (i < 0) return false;
+    app.setActive(i);
+    this.s = JSON.parse(JSON.stringify(layer.shape)); this.editing = layer; app.view.hideLayer = layer;
+    this.attach(); app.view.drawOverlay();
+    return true;
+  }
+  endEditing() { if (this.editing) { this.editing = null; this.app.view.hideLayer = null; } }
   handles() {
     const s = this.s; if (!s) return {};
     if (s.p) return Object.fromEntries(s.p.map((q, k) => ['p' + k, q]));
@@ -748,12 +809,18 @@ export class ShapeTool extends Tool {
   commit() {
     const s = this.s; if (!s) return;
     this.s = null; this.detach(); this.app.onShapeEdit?.(false);
-    if (s.id === 'polygon' && s.p.length < 2) return;
+    if (s.id === 'polygon' && s.p.length < 2) { this.endEditing(); this.app.view.invalidate(); return; }
+    if (this.editing) { // a shape layer being edited again: the same layer gets the new picture and settings, in one undo step
+      const L = this.editing, app = this.app, r = renderShape(s); this.endEditing();
+      app.beginStep('Edit shape', false); app.history.saveStructure();
+      Object.assign(L, { x: r.x, y: r.y, width: r.img.width, height: r.img.height, data: r.img.data, shape: JSON.parse(JSON.stringify(s)) });
+      app.endStep(); app.view.invalidate(); return;
+    }
     const r = renderShape(s), app = this.app, name = SHAPES.find(x => x.id === s.id)?.name || 'Shape';
     if (app.advanced && app.opts.shapeLayers) { app.addLayer(createLayer(r.img.width, r.img.height, { name, x: r.x, y: r.y, data: r.img.data }), { shape: s }, name); return; }
     app.pasteInto(r, name);
   }
-  cancel() { this.s = null; this.detach(); this.app.onShapeEdit?.(false); this.app.view.drawOverlay(); }
+  cancel() { this.s = null; this.detach(); this.endEditing(); this.app.onShapeEdit?.(false); this.app.view.invalidate(); this.app.view.drawOverlay(); }
   key(e) {
     const s = this.s; if (!s) return false;
     if (e.key === 'Enter') { if (s.id === 'polygon' && !s.closed && s.p.length > 2) { s.closed = true; this.app.view.invalidate(); this.app.view.drawOverlay(); } else this.commit(); return true; }
