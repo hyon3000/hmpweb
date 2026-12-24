@@ -16,8 +16,11 @@ async function wasmKernel(){try{if(!g.HMPRasterWasm){if(typeof importScripts==='
 let WK=null;
 const crcJs=(c,a)=>g.HmpCrc32.update(c,a);   // the one CRC-32: hmp-crc32.js (loaded before this file by image-viewer-dev2.js)
 const crcOf=(c,a)=>{if(WK&&a.length>=64){let o=0;while(o<a.length){const m=Math.min(a.length-o,WK.scrCap);WK.u8.set(a.subarray(o,o+m),WK.scrA);c=WK.x.crc32(c,WK.scrA,m);o+=m}return c}return crcJs(c,a)};
-// Exactly n bytes from the file. A range past the end reads as zeros (truncated files stay viewable).
-async function bytes(file,off,n,signal){signal?.throwIfAborted();const out=new Uint8Array(n);let o=0;
+// Exactly n bytes from the file. A range past the end reads as zeros (truncated files stay viewable). Up to 4 MiB
+// inside the file is one read with no copy; longer ranges are read in pieces of 1 MiB.
+async function bytes(file,off,n,signal){signal?.throwIfAborted();
+ if(n<=CHUNK&&off+n<=file.size)return new Uint8Array(await file.slice(off,off+n).arrayBuffer());
+ const out=new Uint8Array(n);let o=0;
  while(o<n&&off+o<file.size){const m=Math.min(MiB,n-o,file.size-off-o);out.set(new Uint8Array(await file.slice(off+o,off+o+m).arrayBuffer()),o);o+=m}
  return out}
 // Row store: sequential writes, then random reads by range. RAM when small; otherwise OPFS.
@@ -318,10 +321,21 @@ function boxInput(sess){
  const {type,depth,ch,P}=sess;
  if(depth===8&&type===2&&!P.keyRGB)return {ch:3,bpp:3};
  if(depth===8&&type===6)return {ch:4,bpp:4};
- if(depth===8&&type===0)return {ch:4,bits:8,conv(raw,b0,x0,x1,out){const k=P.key0;for(let X=x0,q=0;X<x1;X++,q+=4){const v=raw[X-b0];out[q]=out[q+1]=out[q+2]=v;out[q+3]=k!==null&&v===k?0:255}}};
- if(depth===8&&type===3){const pal=P.pal,t=P.trns;return {ch:4,bits:8,conv(raw,b0,x0,x1,out){for(let X=x0,q=0;X<x1;X++,q+=4){const i=raw[X-b0];
-  if(i*3+2<pal.length){out[q]=pal[3*i];out[q+1]=pal[3*i+1];out[q+2]=pal[3*i+2];out[q+3]=t&&i<t.length?t[i]:255}else{out[q]=out[q+1]=out[q+2]=0;out[q+3]=255}}}}}
- return {ch:4,bits:ch*depth,conv(raw,b0,x0,x1,out){for(let X=x0;X<x1;X++)pngPixel(raw,b0,X,ch,depth,P,out,(X-x0)*4)}};
+ return {ch:4,bits:ch*depth,conv:pngRowRGBA(sess)};
+}
+// Pixels x0..x1-1 of a PNG row (raw starts at byte b0 of the row) as RGBA: the values pngPixel gives, for every colour
+// type and bit depth, in one loop per row (pngPixel makes functions on each call, too slow for every pixel).
+function pngRowRGBA(sess){
+ const {type,depth,ch,P}=sess,M=(1<<depth)-1,s8=scaleTo8(M),lut=depth<=8?Uint8Array.from({length:M+1},(_,v)=>s8(v)):null;
+ const S=depth===8?(raw,b0,s)=>raw[s-b0]:depth===16?(raw,b0,s)=>(raw[2*s-b0]<<8)|raw[2*s-b0+1]:(raw,b0,s)=>{const bit=s*depth;return (raw[(bit>>3)-b0]>>(8-depth-(bit&7)))&M};
+ const sc=lut?v=>lut[v]:s8,key0=P.key0,kr=P.keyRGB,pal=P.pal,trns=P.trns;
+ return (raw,b0,x0,x1,out)=>{
+  for(let X=x0,q=0;X<x1;X++,q+=4){const k=X*ch,v0=S(raw,b0,k);
+   if(type===0){const gv=sc(v0);out[q]=out[q+1]=out[q+2]=gv;out[q+3]=key0!==null&&v0===key0?0:255}
+   else if(type===2){const gg=S(raw,b0,k+1),b=S(raw,b0,k+2);out[q]=sc(v0);out[q+1]=sc(gg);out[q+2]=sc(b);out[q+3]=kr&&v0===kr[0]&&gg===kr[1]&&b===kr[2]?0:255}
+   else if(type===3){if(pal&&v0*3+2<pal.length){out[q]=pal[3*v0];out[q+1]=pal[3*v0+1];out[q+2]=pal[3*v0+2];out[q+3]=trns&&v0<trns.length?trns[v0]:255}else{out[q]=out[q+1]=out[q+2]=0;out[q+3]=255}}
+   else if(type===4){const gv=sc(v0);out[q]=out[q+1]=out[q+2]=gv;out[q+3]=sc(S(raw,b0,k+1))}
+   else{out[q]=sc(v0);out[q+1]=sc(S(raw,b0,k+1));out[q+2]=sc(S(raw,b0,k+2));out[q+3]=sc(S(raw,b0,k+3))}}};
 }
 // Bytes b0..b1 of row Y of rows stored one after another (bottom-up when flip). When a view needs most of each row,
 // whole rows are read several at a time.

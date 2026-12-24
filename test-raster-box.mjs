@@ -5,6 +5,8 @@
 //     pixel. Checked against an exact area average computed here: up to 8x smaller (full-size rows) within 1 level,
 //     further out (averaged copies) close to it, never the moire of picked pixels; transparent pixels add no colour;
 //     BMP (bottom-up, read by range) gives the same picture as PNG; 100% still shows the pixels themselves.
+//     Every PNG colour type and bit depth (with tRNS) averages to the same colours the picked pixels show (pictures
+//     made of 2 x 2 blocks, viewed 2x smaller), through a memory stand-in for OPFS; no store is left after closing.
 //  3. Pictures up to 16 MP keep the picked pixels exactly.
 // Run: node test-raster-box.mjs          Re-record the TIFF hashes (only with the old code!): node test-raster-box.mjs --record OLD-raster-region.js
 import vm from 'node:vm';
@@ -15,8 +17,26 @@ const here = new URL('.', import.meta.url).pathname;
 const rec = process.argv[2] === '--record';
 let bad = 0, good = 0; const check = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (c) good++; else bad++; };
 const hash = a => crypto.createHash('sha256').update(a).digest('hex').slice(0, 16);
-function mkCtx(files, wasm) {
+// a memory stand-in for the origin private file system (only what raster-png-bmp.js's row store uses)
+function fakeOpfs() {
+  const dirs = new Map();
+  const dir = () => {
+    const files = new Map();
+    return {
+      async getDirectoryHandle(n, o) { if (!dirs.has(n)) { if (!o?.create) throw new DOMException('missing', 'NotFoundError'); dirs.set(n, dir()); } return dirs.get(n); },
+      async getFileHandle(n) {
+        if (!files.has(n)) files.set(n, { blob: new Blob([]) }); const f = files.get(n);
+        return { async createWritable() { const parts = []; return { async write(b) { parts.push(new Uint8Array(b)); }, async close() { f.blob = new Blob(parts); }, async abort() { } }; }, async getFile() { return new File([f.blob], n); } };
+      },
+      async removeEntry(n) { dirs.delete(n); files.delete(n); },
+    };
+  };
+  const root = dir();
+  return { storage: { getDirectory: async () => root, estimate: async () => ({ quota: 1e12, usage: 0 }) }, stores: () => dirs.size };
+}
+function mkCtx(files, wasm, opfs) {
   const sb = { Blob, File, TextDecoder, TextEncoder, console, ReadableStream, DecompressionStream, CompressionStream, AbortController, DOMException, queueMicrotask, setTimeout, clearTimeout, WebAssembly, atob, btoa, crypto: globalThis.crypto };
+  if (opfs) sb.navigator = opfs;
   sb.document = { currentScript: null }; vm.createContext(sb); sb.globalThis = sb; sb.self = sb;
   if (!wasm) sb.HMP_RASTER_WASM = 'off';
   for (const f of files) vm.runInContext(fs.readFileSync(f, 'utf8'), sb, { filename: f });
@@ -146,6 +166,48 @@ for (const wasm of [true, false]) {
   const n = await P.render({ x: 1000, y: 700, w: 2500, h: 2000, cols: 500, rows: 400 });
   check(same && P.stats().copies === '' && !P.warnings.length && n[3] === 255, `copies that fail to be made: the picture opens, 10x smaller picks pixels, 5x smaller still averages (${JSON.stringify(P.stats())})`);
   await P.close();
+}
+{ // every PNG colour type and bit depth: averaging 2 x 2 blocks of one colour gives the colour the picked pixels show
+  const opfs = fakeOpfs(), ctx = mkCtx([here + 'hmp-crc32.js', here + 'visual-viewers/hmp-raster-wasm.js', here + 'visual-viewers/raster-region.js', here + 'visual-viewers/raster-png-bmp.js'], true, opfs);
+  const W = 4100, H = 3905, CH = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+  function pngAny(type, depth, sample, extra = []) {  // sample(bx, by, c) for the 2 x 2 block (bx, by)
+    const ch = CH[type], rb = Math.ceil(W * ch * depth / 8), raw = Buffer.alloc(H * (rb + 1));
+    for (let y = 0; y < H; y++) {
+      const o = y * (rb + 1) + 1, by = y >> 1;
+      for (let x = 0; x < W; x++) for (let c = 0; c < ch; c++) {
+        const v = sample(x >> 1, by, c), s = x * ch + c;
+        if (depth === 8) raw[o + s] = v; else if (depth === 16) { raw[o + 2 * s] = v >> 8; raw[o + 2 * s + 1] = v & 255; }
+        else { const bit = s * depth; raw[o + (bit >> 3)] |= v << (8 - depth - (bit & 7)); }
+      }
+    }
+    const chunk = (t, d) => { const b = Buffer.alloc(12 + d.length); b.writeUInt32BE(d.length, 0); b.write(t, 4, 'latin1'); d.copy(b, 8); b.writeUInt32BE(zlib.crc32(b.subarray(4, 8 + d.length)), 8 + d.length); return b; };
+    const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(W, 0); ihdr.writeUInt32BE(H, 4); ihdr[8] = depth; ihdr[9] = type;
+    return new File([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), ...extra.map(([t, d]) => chunk(t, d)), chunk('IDAT', zlib.deflateSync(raw, { level: 1 })), chunk('IEND', Buffer.alloc(0))], 'm.png');
+  }
+  const hv = (bx, by, c, m) => ((bx * 7 + by * 13 + c * 5 + ((bx ^ by) & 3) * 11) % (m + 1));
+  const pal = Buffer.alloc(256 * 3).map((_, i) => (i * 37 + 11) & 255), trns = Buffer.from(Array.from({ length: 256 }, (_, i) => i % 3 === 0 ? 0 : (i * 53) & 255));
+  const cases = [];
+  for (const d of [1, 2, 4, 8, 16]) cases.push([`gray ${d}-bit`, 0, d, (bx, by, c) => hv(bx, by, c, (1 << d) - 1)]);
+  cases.push(['gray 8-bit, transparent key', 0, 8, (bx, by) => hv(bx, by, 0, 255) & 0xf0, [['tRNS', Buffer.from([0, 0x30])]]]);
+  cases.push(['RGB 8-bit, transparent key', 2, 8, (bx, by, c) => (hv(bx, by, 0, 7) === 3 ? [10, 20, 30][c] : hv(bx, by, c, 255)), [['tRNS', Buffer.from([0, 10, 0, 20, 0, 30])]]]);
+  cases.push(['RGB 16-bit', 2, 16, (bx, by, c) => hv(bx, by, c, 255) * 257 + ((bx * 31) & 255)]);
+  for (const d of [1, 2, 4, 8]) cases.push([`palette ${d}-bit with transparency`, 3, d, (bx, by) => hv(bx, by, 0, (1 << d) - 1), [['PLTE', pal.subarray(0, 3 << d)], ['tRNS', trns.subarray(0, 1 << d)]]]);
+  cases.push(['gray + alpha 8-bit', 4, 8, (bx, by, c) => (c ? hv(bx, by, 1, 255) : hv(bx, by, 0, 255))]);
+  cases.push(['gray + alpha 16-bit', 4, 16, (bx, by, c) => hv(bx, by, c, 255) * 257]);
+  cases.push(['RGBA 8-bit', 6, 8, (bx, by, c) => hv(bx, by, c, 255)]);
+  cases.push(['RGBA 16-bit', 6, 16, (bx, by, c) => hv(bx, by, c, 255) * 257 + (bx & 255)]);
+  const box = { x: 1000, y: 1000, w: 1024, h: 1024, cols: 512, rows: 512 }, one = { x: 1000, y: 1000, w: 1024, h: 1024, cols: 1024, rows: 1024 };
+  for (const [name, type, depth, sample, extra] of cases) {
+    const t0 = performance.now(), P = await ctx.HMPPngBmp.open(pngAny(type, depth, sample, extra)), a = await P.render(box), p = await P.render(one), st = P.stats();
+    let bad = 0, first = '';
+    for (let j = 0; j < 512; j++) for (let i = 0; i < 512; i++) {
+      const q = (j * 512 + i) * 4, r = ((2 * j) * 1024 + 2 * i) * 4, al = p[r + 3];
+      if (a[q + 3] !== al || (al && (a[q] !== p[r] || a[q + 1] !== p[r + 1] || a[q + 2] !== p[r + 2]))) { if (!bad++) first = `at ${i},${j}: averaged ${a.slice(q, q + 4)} picked ${p.slice(r, r + 4)}`; }
+    }
+    check(!bad && st.boxed === 1 && st.copies === '4', `${name}: averaged 2x smaller = the picked colours (${bad} differ${first ? ', first ' + first : ''}; ${Math.round(performance.now() - t0)} ms, copies ${st.copies})`);
+    await P.close();
+  }
+  check(opfs.stores() === 0, `no store is left after closing (${opfs.stores()})`);
 }
 { // 3. up to 16 MP: picked pixels exactly as before
   const ctx = mkCtx([here + 'hmp-crc32.js', here + 'visual-viewers/hmp-raster-wasm.js', here + 'visual-viewers/raster-region.js', here + 'visual-viewers/raster-png-bmp.js'], true);
