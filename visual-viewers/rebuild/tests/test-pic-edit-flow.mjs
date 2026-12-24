@@ -39,6 +39,21 @@ const unzip = async (blob) => { const dir = await readDirectory(blob); return as
     // resize + crop + move (a page move makes it float at the page place), delete the other
     const out = await doc.save(m, { edits: { pictures: [{ id: a.id, width: 100, height: 60, crop: { l: 0.5, t: 0, r: 0, b: 0 }, at: { kind: 'page', para: 'p3', after: true, page: 0, x: 300, y: 400 } }, { id: b.id, deleted: true }], zorder: [] } });
     ok(JSON.stringify(m.blocks) === before, 'doc: the model is unchanged after saving with edits');
+    { // the scanner marks a floating picture drawn in front of the text (wrap none, not behind) as overText; nothing else
+      const fm = await doc.load(new Blob([fs.readFileSync(path.join(here, 'fixtures', 'pic-flow-float.doc'))])), fr = pictureRuns(fm).filter((p) => p.picture.float);
+      ok(fr.length === 2 && fr.every((p) => p.picture.wrap === 'none' && !p.picture.behind), 'doc: both floating pictures of the fixture sit in front of the text (wrap none, not behind)');
+      ok(pics.every((p) => !p.picture.float), 'doc: inline pictures are never in front of the text');
+    }
+    { // paste keeps the kind: a copied inline picture goes into the paragraph, a copied floating one floats, an outside one floats (v245 rule)
+      const where = { kind: 'flow', para: 'p0', after: true, page: 0, x: 120, y: 140 };
+      const sv = async (at) => dec(await (await unzip(await doc.save(await doc.load(new Blob([fs.readFileSync(docPath)])), { pictures: [newPic(PNG, 80, 60, at)] })))('word/document.xml'));
+      const xi = await sv({ ...where, inline: true }), xf = await sv(where);
+      const cnt = (x, t) => (x.match(new RegExp('<wp:' + t, 'g')) || []).length;
+      ok(cnt(xi, 'anchor') === 0 && cnt(xi, 'inline') === 3, 'doc: a pasted copy of an inline picture is inline, in the paragraph (' + cnt(xi, 'inline') + ' inline, ' + cnt(xi, 'anchor') + ' anchors)');
+      ok(cnt(xf, 'anchor') === 1 && cnt(xf, 'inline') === 2, 'doc: a pasted copy of a floating picture, or a dropped one, floats');
+      const pc = (x) => (x.match(/<w:p[ >]/g) || []).length, xi0 = await sv({ kind: 'flow', para: 'p0', after: true });
+      ok(pc(xi) === pc(xf) && pc(xi0) === pc(xf) + 1, 'doc: the inline paste adds no new paragraph (a plain flow add still does)');
+    }
     { // an inline picture moved by the flow kind stays inline (in the paragraph at the drop point)
       const o2 = await doc.save(m, { edits: { pictures: [{ id: a.id, at: { kind: 'flow', para: 'p3', after: true, page: 0, x: 300, y: 400 } }] } });
       const x2 = dec(await (await unzip(o2))('word/document.xml'));

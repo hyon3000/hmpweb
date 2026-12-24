@@ -51,6 +51,10 @@ try:
         check(r['welcome'], 'welcome card shown on first run')
         check(not r['overflow'] and not r['bodyOverflow'], 'no horizontal overflow')
         check(r['zoneIn'], 'drop zone inside the viewport')
+        # The media editor's sound (createMediaEffects, eqBins from the page script) and its picture looks (hmp-editor-fx.js) share one object: neither may replace the other.
+        fx = js("""const f=globalThis.HMPEditorFx||{};let eq=-1;try{eq=f.eqBins([{x:1000,db:6}],2048,44100).length}catch(e){}
+          return {types:[typeof f.createMediaEffects,typeof f.eqBins,typeof f.process,typeof f.release],eq:eq}""")
+        check(fx['types'] == ['function'] * 4 and fx['eq'] > 0, 'media editor sound and picture effects both present: %s' % fx)
         shot('first-run-%d' % w)
         js(STUB)
         js("document.querySelector('#hmp-first-run .hmp-chip').click()")

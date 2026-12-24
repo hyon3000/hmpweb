@@ -44,13 +44,13 @@ export function normCrop(c) {
 }
 export const hasPlace = (at) => Number.isFinite(at?.x) && Number.isFinite(at?.y) && Number.isInteger(at?.page) && at.page >= 0;
 
-/** Flow pictures grouped by anchor paragraph: Map para -> {before:[pic], after:[pic], float:[pic]} (float = has page/x/y; pass `floating:false` to treat all as inline). */
+/** Flow pictures grouped by anchor paragraph: Map para -> {before:[pic], after:[pic], float:[pic], inline:[pic]} (float = has page/x/y; inline = has page/x/y but at.inline: it goes into the paragraph itself; pass `floating:false` to treat all as before/after). */
 export function groupByPara(pics, { floating = true } = {}) {
   const m = new Map();
   for (const p of pics) {
     if (p.at.kind !== 'flow') throw bad('This document takes pictures placed in the text flow.', 'range');
-    const g = m.get(p.at.para) || m.set(p.at.para, { before: [], after: [], float: [] }).get(p.at.para);
-    (floating && hasPlace(p.at) ? g.float : p.at.after ? g.after : g.before).push(p);
+    const g = m.get(p.at.para) || m.set(p.at.para, { before: [], after: [], float: [], inline: [] }).get(p.at.para);
+    (floating && hasPlace(p.at) ? (p.at.inline ? g.inline : g.float) : p.at.after ? g.after : g.before).push(p);
   }
   return m;
 }

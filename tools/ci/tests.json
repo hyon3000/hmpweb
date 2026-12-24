@@ -536,6 +536,10 @@
    "kind": "selenium"
   },
   {
+   "file": "test-media-editor-sound-fx.py",
+   "kind": "selenium"
+  },
+  {
    "file": "test-editor-ui.py",
    "kind": "selenium"
   },
@@ -578,6 +582,10 @@
   },
   {
    "file": "visual-viewers/pic-edit/tests/hwp-big.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/pic-edit/tests/hwp-slim.test.mjs",
    "kind": "node"
   },
   {
@@ -873,6 +881,10 @@
    "skip": "needs LibreOffice (soffice) to draw the saved Word file; not installed on the CI runner"
   },
   {
+   "file": "test-pic-textless.py",
+   "kind": "selenium"
+  },
+  {
    "file": "test-pic-edit-core.mjs",
    "kind": "node"
   },
@@ -914,6 +926,14 @@
   },
   {
    "file": "test-paint.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-storage-fetch.cjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-storage-429.py",
    "kind": "selenium"
   }
  ]

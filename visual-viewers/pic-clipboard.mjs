@@ -5,8 +5,9 @@ let clip = null; // { image: { bytes, mime, pxWidth, pxHeight, name }, width, he
 export const getClip = () => clip;
 export const hasClip = () => !!clip;
 export const clearClip = () => { clip = null; };
-export function setClip({ image, width, height, crop }) {
-  clip = { image, width, height, crop: crop ? { l: crop.l || 0, t: crop.t || 0, r: crop.r || 0, b: crop.b || 0 } : { l: 0, t: 0, r: 0, b: 0 }, png: 0, stamp: Date.now() };
+export function setClip({ image, width, height, crop, src }) {
+  clip = { image, width, height, src: src || null, // src: the kind of the picture that was copied ('inline' | 'floating'): a paste keeps it
+    crop: crop ? { l: crop.l || 0, t: crop.t || 0, r: crop.r || 0, b: crop.b || 0 } : { l: 0, t: 0, r: 0, b: 0 }, png: 0, stamp: Date.now() };
   return clip;
 }
 // The PNG of the seen part of the picture (crop applied), as a Blob; null when it cannot be drawn.

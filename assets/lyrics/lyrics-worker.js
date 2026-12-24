@@ -65,14 +65,11 @@ globalThis.__hmpWhisperRetryModel = (name,url) => {
   return remaining;
 };
 function hmpWhisperSources(url) {
-  const u=new URL(url);
-  // Only rewrite the known storage repo. Other hosts (e.g. a local test server) are left alone.
-  if(u.hostname==='raw.githubusercontent.com' && u.pathname.startsWith('/hyon3000/hmpweb_storage/main/')) {
-    const tail=u.pathname.slice('/hyon3000/hmpweb_storage/main/'.length);
-    return [
-      'https://media.githubusercontent.com/media/hyon3000/hmpweb_storage/main/'+tail+u.search,
-      'https://huggingface.co/'+tail+u.search
-    ];
+  // Our storage repo: the shared helper (hmp-storage-fetch.js) tries media / raw / jsDelivr with retries; huggingface stays the last resort.
+  // Other hosts (e.g. a local test server) are left alone.
+  if(url.startsWith('https://raw.githubusercontent.com/hyon3000/hmpweb_storage/main/')) {
+    const u=new URL(url);
+    return [url,'https://huggingface.co/'+u.pathname.slice('/hyon3000/hmpweb_storage/main/'.length)+u.search];
   }
   return [url];
 }
@@ -87,7 +84,9 @@ async function hmpWhisperFetch(fetcher,input,init) {
     let res, reader;
     try {
       // Bypass browser HTTP cache, while Transformers' verified Cache API remains enabled.
-      res=await fetcher(source,{...init,cache:'no-store'});
+      res=(self.hmpStorage&&source.startsWith(self.hmpStorage.RAW_BASE))
+        ? await self.hmpStorage.fetchStorage(source,{signal:init?.signal,bytes:spec.size,init:{...init,cache:'no-store'},fetch:fetcher})
+        : await fetcher(source,{...init,cache:'no-store'});
       const lengthHeader=res.headers.get('content-length'), length=lengthHeader===null?null:Number(lengthHeader);
       if(range && res.status===206) {
         const total=Number((res.headers.get('content-range')||'').split('/').pop());
@@ -295,6 +294,8 @@ async function doInit(m) {
   // Only these Q4 weights have a pinned byte length and SHA-256 in this handoff.
   if (dtype === 'auto') dtype = 'q4';
   if (!T) {
+    // Shared hosted-storage fetch (retry + fallback sources); absent helper = plain fetch as before.
+    if (!self.hmpStorage) { try { importScripts(new URL('../../hmp-storage-fetch.js?v=0', cfg.transformersUrl).href); } catch (_) {} }
     if (cfg.ortUrl) { const ort = await import(cfg.ortUrl); globalThis[Symbol.for('onnxruntime')] = ort; }   // transformers.js picks this ORT up instead of its bundled one
     T = await import(cfg.transformersUrl);
     const env = T.env;

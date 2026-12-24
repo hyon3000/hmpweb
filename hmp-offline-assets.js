@@ -215,7 +215,7 @@
     }
     if (network && /s/.test(e.src) && storageUrl(e)) {
       let r = null;
-      try { r = await fetch(storageUrl(e), { signal }); } catch (err) { if (err.name === 'AbortError') throw err; }
+      try { r = (!e.url && globalThis.hmpStorage) ? await hmpStorage.fetchStorage(e.path, { signal, bytes: e.size || undefined }) : await fetch(storageUrl(e), { signal }); } catch (err) { if (err.name === 'AbortError') throw err; }
       if (r && r.ok && r.body) {
         if (keep) {
           const blob = await save(e, await streamToParts(r.body, signal, onBytes));

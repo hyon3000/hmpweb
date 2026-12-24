@@ -203,5 +203,6 @@
     ['fade', 'Faded blacks', [{ x: 0, y: 0.1 }, { x: 1, y: 1 }]]];
   // Frees the blur scratch buffers (they keep the size of the largest picture processed; Paint calls this after big pictures).
   const release = () => { scratch.a = scratch.b = null; };
-  globalThis.HMPEditorFx = { SPEC, KEYS, PRESETS, CURVES, defaults, hasLook, params, active, process, makeLuts, makeMatrix, curveValue, applyPreset, clamp, release };
+  // Added to the object the page script made earlier (createMediaEffects, eqBins for the media editor's sound), never replacing it.
+  globalThis.HMPEditorFx = Object.assign(globalThis.HMPEditorFx || {}, { SPEC, KEYS, PRESETS, CURVES, defaults, hasLook, params, active, process, makeLuts, makeMatrix, curveValue, applyPreset, clamp, release });
 })();

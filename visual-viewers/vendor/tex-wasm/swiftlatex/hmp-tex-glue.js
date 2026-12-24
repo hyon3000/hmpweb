@@ -14,13 +14,18 @@ console.log = console.error = () => {}; // the engine logs every fetched file an
 const here = new URL(self.location.href);
 // The adapter may pass the TeX Live base URL as ?tree= (hosted copy); default is the static tree next to this folder.
 const TREE = new URL(here.searchParams.get('tree') || '../texlive/', here).href;
+// Shared hosted-storage helper (retry + raw / jsDelivr fallback). Without it the glue reads the tree directly, as before.
+try { importScripts(new URL('../../../../hmp-storage-fetch.js?v=0', here).href); } catch (_) {}
+const STORAGE_TREE_PATH = self.hmpStorage && TREE.startsWith(self.hmpStorage.RAW_BASE) ? self.hmpStorage.storagePathOf(TREE) : null;
 let fetchedBytes = 0;
 const RealXHR = self.XMLHttpRequest;
 const realPost = self.postMessage.bind(self);
 let manifest = null, fileCounter = 0, engineReady = null, pending = null;
 
 try {
-  const x = new RealXHR(); x.open('GET', TREE + 'manifest.json', false); x.send();
+  let x;
+  if (STORAGE_TREE_PATH) { const r = self.hmpStorage.fetchStorageSync(STORAGE_TREE_PATH + 'manifest.json', { responseType: 'text' }); x = { status: r.status, responseText: r.responseText }; }
+  else { x = new RealXHR(); x.open('GET', TREE + 'manifest.json', false); x.send(); }
   if (x.status !== 200) throw new Error('no manifest');
   manifest = new Set(JSON.parse(x.responseText));
   if (!manifest.has('10/swiftlatexpdftex.fmt')) throw new Error('no format');
@@ -35,10 +40,10 @@ if (manifest) {
       if (!m) { this.status = 301; return; }
       const name = decodeURIComponent(m[2]);
       if (!manifest.has(m[1] + '/' + name)) { this.status = 301; return; }
-      const x = new RealXHR();
-      x.open('GET', TREE + 'pdftex/' + m[1] + '/' + encodeURIComponent(name), false);
-      x.responseType = 'arraybuffer';
-      x.send();
+      const rel = 'pdftex/' + m[1] + '/' + encodeURIComponent(name);
+      let x;
+      if (STORAGE_TREE_PATH) { const r = self.hmpStorage.fetchStorageSync(STORAGE_TREE_PATH + rel); x = { status: r.status, response: r.response }; }
+      else { x = new RealXHR(); x.open('GET', TREE + rel, false); x.responseType = 'arraybuffer'; x.send(); }
       if (x.status === 200) { this.status = 200; this.response = x.response; if (TREE.indexOf(here.origin) !== 0) { fetchedBytes += x.response.byteLength; realPost({ t: 'download', bytes: fetchedBytes }); } this.id = 'f' + (fileCounter++); } else this.status = 301;
     }
     getResponseHeader() { return this.id; }

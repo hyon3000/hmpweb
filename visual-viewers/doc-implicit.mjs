@@ -17,7 +17,7 @@ export function attachImplicit({ session, begin, getEdit, saveAs, blocked }) {
   chip.onclick = () => saveAs();
   const toast = Object.assign(document.createElement('div'), { className: 'hde-toast', hidden: true });
   toast.setAttribute('role', 'status');
-  toast.style.cssText = 'position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:9;max-width:min(560px,92%);font:13px system-ui,sans-serif;padding:7px 12px;border-radius:4px;background:#222;color:#fff;box-shadow:0 2px 8px #0006';
+  toast.style.cssText = 'position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:13;max-width:min(560px,92%);font:13px system-ui,sans-serif;padding:7px 12px;border-radius:4px;background:#222;color:#fff;box-shadow:0 2px 8px #0006';
   c.append(chip, toast);
   function note(text) { toast.textContent = text; toast.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, 7000); }
   const live = () => !dead && c.isConnected;

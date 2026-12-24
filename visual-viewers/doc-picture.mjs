@@ -195,11 +195,14 @@ export function attachPictures(container, A) {
       if (key === sel) w.dataset.sel = '1'; else delete w.dataset.sel;
       if (key === sel && cropping) w.dataset.crop = '1'; else delete w.dataset.crop;
       const m = model(key); if (key === sel && m && !m.can.resize && !cropping) w.dataset.fixed = '1'; else delete w.dataset.fixed;
+      // A picture that cannot be resized says why (also in the hint line), not only on the greyed Crop button.
+      const why = w.dataset.fixed && m ? (m.why?.resize || m.why?.crop || '') : ''; if (why) w.title = why; else w.removeAttribute('title'); w.dataset.why = why;
     }
+    if (sel) container.setAttribute('data-hmp-pic-sel', '1'); else container.removeAttribute('data-hmp-pic-sel');   // the text-format bar hides while a picture is selected
     const s = sel && els.get(sel);
     const sr = s && s.style.display !== 'none' ? s.getBoundingClientRect() : null, onScreen = !!sr && sr.right > v.left + 8 && sr.left < v.right - 8 && sr.bottom > v.top + 8 && sr.top < v.bottom - 8;
     if (s && onScreen) {
-      status.hidden = false; status.textContent = cropping ? MSG_CROP : MSG_STATUS;
+      status.hidden = false; status.textContent = cropping ? MSG_CROP : (s.dataset.why || MSG_STATUS);
       status.style.left = Math.min(innerWidth - 150, Math.max(150, v.left + v.width / 2)) + 'px'; status.style.top = Math.max(4, Math.min(innerHeight, v.bottom) - 34) + 'px';
       if (!drag) updateBar(s); else bar?.hide();
     } else { status.hidden = true; bar?.hide(); }
@@ -279,16 +282,17 @@ export function attachPictures(container, A) {
     }
     return false;
   }
+  const SLACK = 5;   // a touch target a few px larger than the box: a tap right at the corner still selects
   function hitOld(x, y, doc, ox, oy) {
     const lift = liftedIds(); let best = null, bz = -1;
     const order = orderAll(), pos = new Map(order.map((id, i) => [id, i]));
     for (const [id, r] of recs) {
       if (lift.has(id) && ready(id)) continue; // drawn in the layer: it takes the press itself
       if (store.edits.get(IMG + id)?.deleted) continue;
-      const b = boxOf(IMG + id); if (!b || x < b.left || x > b.left + b.width || y < b.top || y > b.top + b.height) continue;
+      const b = boxOf(IMG + id); if (!b || x < b.left - SLACK || x > b.left + b.width + SLACK || y < b.top - SLACK || y > b.top + b.height + SLACK) continue;
       const z = pos.get(id) ?? 0; if (z >= bz) { best = r; bz = z; }
     }
-    if (best && textWins(best, x, y, doc, ox, oy)) return null;
+    if (best && !best.overText && textWins(best, x, y, doc, ox, oy)) return null;   // overText: the picture is drawn in front of the text under it, so it wins there
     return best;
   }
   function onDocDown(e, doc, ox, oy) {
@@ -414,7 +418,8 @@ export function attachPictures(container, A) {
     if (!m.can.copy) { toast(m.why.copy || "This picture can't be copied."); return false; }
     let image = m.pic?.image; if (!image) { await prefetch(idOf(sel)); image = imgs.get(idOf(sel))?.image; }
     if (!image) { toast("This picture can't be copied here."); return false; }
-    const c = clipMod.setClip({ image, width: m.width, height: m.height, crop: m.crop }); c.owner = owner; c.key = sel; clipMod.toSystem(c);
+    const src = isOld(sel) ? (m.rec?.kind || recs.get(idOf(sel))?.kind || store.edits.get(sel)?.ref?.kind || null) : (m.pic?.at?.inline ? 'inline' : m.pic?.at?.kind === 'flow' ? 'floating' : null);
+    const c = clipMod.setClip({ image, width: m.width, height: m.height, crop: m.crop, src }); c.owner = owner; c.key = sel; clipMod.toSystem(c);
     paint(); return true;
   }
   async function cutSel() { const m = sel && model(sel); if (!m) return; if (!m.can.delete) { toast(m.why.delete || "This picture can't be removed."); return; } if (await copySel()) deleteSel(); }
@@ -439,6 +444,7 @@ export function attachPictures(container, A) {
     }
     if (!at) { toast('Click a page of the document first, then paste.'); return false; }
     at = keepOnPage(at, c.width, c.height);
+    if (c.src === 'inline' && at.kind === 'flow') at = { ...at, inline: true }; // a copied picture that sat in a line of text is pasted into the paragraph at the paste point, not floated
     const key = PIC + nextN(store), pic = { image: c.image, width: c.width, height: c.height, at, ...(G.isCropped(c.crop) ? { crop: { ...c.crop } } : {}) };
     change(key, undefined, pic); select(key); c.owner = owner; c.key = key; return true;
   }
@@ -583,11 +589,18 @@ export async function writer(path) {
 // Zip packages (docx pptx odf hwpx odg): pictures go into the parts that the text edits already changed. rep = Map(part -> bytes).
 // `parts` = the editor's own part list (names in the order the editor numbers them: a paragraph id is '<index in parts>:<n>'), so ids
 // survive split / merged / removed paragraphs; `names` = every part name of the package (saves probing for missing parts).
-export async function zipAddPictures(kind, rep, readOriginal, pictures, { parts, names, edits } = {}) {
+// Warm-up: start every module the picture tools need at once, so they load side by side instead of one level after the other (the first press calls this
+// while the text editor is still loading). The imports use the same URLs as the ones that follow, so the browser reuses them.
+export function warm(ext) {
+  return Promise.allSettled([import('./pic-geom.mjs?v=0'), import('./pic-bar.mjs?v=0'), import('./pic-clipboard.mjs?v=0'), import('./doc-picture-dom.mjs?v=f99757c6'),
+    import('./pic-scan/index.mjs?v=0').then(m => m.scannerFor(ext))]);
+}
+export async function zipAddPictures(kind, rep, readOriginal, pictures, { parts, names, edits, chunks } = {}) {
   const m = await writer('./doc-picture-xml.mjs'); if (typeof m.addPictures !== 'function') throw friendlyErr(MSG_NO_WRITER);
   const original = async name => { try { return (await readOriginal(name)) ?? null; } catch { return null; } };
-  const getPart = async name => (rep.has(name) ? rep.get(name) : await original(name));
-  let more; try { more = await m.addPictures(kind, getPart, pictures, { ...(parts ? { parts } : {}), ...(edits ? { edits } : {}), ...(names ? { names: [...new Set([...names, ...rep.keys()])] } : {}), original }); } catch (e) { console.debug('addPictures failed', e); throw friendlyErr(e?.friendly || e?.hmpFriendly || e?.code ? e.message : 'The pictures could not be added to this file.'); }
+  const whole = async fn => { const out = []; let n = 0; for await (const c of fn()) { out.push(c); n += c.length; } const b = new Uint8Array(n); let o = 0; for (const c of out) { b.set(c, o); o += c.length; } return b; };
+  const getPart = async name => { if (!rep.has(name)) return await original(name); const v = rep.get(name); return typeof v === 'function' ? await whole(v) : v; };
+  let more; try { more = await m.addPictures(kind, getPart, pictures, { ...(parts ? { parts } : {}), ...(edits ? { edits } : {}), ...(chunks ? { chunks: name => (rep.has(name) ? null : chunks(name)) } : {}), ...(names ? { names: [...new Set([...names, ...rep.keys()])] } : {}), original }); } catch (e) { console.debug('addPictures failed', e); throw friendlyErr(e?.friendly || e?.hmpFriendly || e?.code ? e.message : 'The pictures could not be added to this file.'); }
   for (const [k, v] of more) rep.set(k, v);
 }
 export async function flatOdfAddPictures(xmlText, pictures, { edits } = {}) {

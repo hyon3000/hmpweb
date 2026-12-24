@@ -158,11 +158,19 @@ export function odfGraphicStyleXml(name, mode, clip = '') {
 export { hwpPicXml, align as alignParagraphs };
 
 // ---- save context -------------------------------------------------------------------------------------------------------
+async function collect(it) { const parts = []; let n = 0; for await (const c of it) { parts.push(c); n += c.length; } const b = new Uint8Array(n); let o = 0; for (const c of parts) { b.set(c, o); o += c.length; } return b; }
 function makeCtx(kind, getPart, opts) {
   const out = new Map(), wide = new Map(), cache = new Map(), media = new Map(), names = opts.names ? new Set(opts.names) : null;
   const ctx = {
     kind, opts, out, added: [],
-    async bytes(name) { if (out.has(name)) return out.get(name); const b = await getPart(name); return b || null; },   // a part removed by a picture edit is null in `out`
+    async bytes(name) { if (out.has(name)) { const v = out.get(name); return typeof v === 'function' ? await collect(v()) : v; } const b = await getPart(name); return b || null; },
+    // Streaming for huge parts (docs/picture-editing.md section 6, item 19): the bytes of a part in pieces, and a replacement that is produced in pieces.
+    async *partChunks(name) {
+      if (out.has(name)) { const v = out.get(name); if (v === null) return; if (typeof v === 'function') yield* v(); else yield v; return; }
+      const it = opts.chunks?.(name); if (it) { yield* it; return; }
+      const b = await getPart(name); if (b) yield b;
+    },
+    setPartStream(name, fn) { cache.delete(name); wide.delete(name); out.set(name, fn); },   // a part removed by a picture edit is null in `out`
     async text(name) {   // current text of a part (after text edits and after our own changes), null when missing
       if (cache.has(name)) return cache.get(name);
       const b = await ctx.bytes(name); if (!b) return null;
@@ -219,7 +227,7 @@ async function hwpxPackage(ctx) {
 }
 // The editor's part list (names in its order). opts.parts, when given, is exactly that list.
 async function partList(ctx) {
-  if (ctx.opts.parts) return ctx.opts.parts;
+  if (ctx.opts.parts?.length) return ctx.opts.parts;
   if (ctx.kind === 'odf' || ctx.kind === 'odg') return ['content.xml'];
   if (ctx.kind === 'hwpx') return (ctx.hwpx ||= await hwpxPackage(ctx)).names;
   if (ctx.kind === 'docx') {
@@ -271,11 +279,18 @@ async function findParagraph(ctx, cfg, pic, cache) {
     const E = scan(xml, cfg); st = { name, xml, E, map: null };
     if (ctx.opts.original) {
       const ob = await ctx.opts.original(name), O = ob ? scan((utf16of(ob) ? new TextDecoder(utf16of(ob)) : dec8).decode(ob), cfg) : null;
-      if (O) st.map = align(O, E);
+      if (O) { st.map = align(O, E); st.same = O.length === E.length; }
     }
     cache.set(name, st);
   }
-  const para = st.map ? st.map.get(pn) : st.E.find(p => p.i === pn);
+  // a paragraph without any text (a picture alone) cannot be matched by its words: when no paragraph was added or removed, the number is still valid
+  const para = (st.map ? st.map.get(pn) : null) ?? (!st.map || st.same ? st.E.find(p => p.i === pn) : null);
+  if (!para && cfg === FORMATS.docx && pic.at.para == null && st.E.length === 0 && !st.synth) {
+    // a document with no text at all (its paragraphs hold only pictures): the picture goes into a new empty paragraph at the end of the body
+    const at = Math.max(st.xml.lastIndexOf('<w:sectPr'), -1) >= 0 ? st.xml.lastIndexOf('<w:sectPr') : st.xml.lastIndexOf('</w:body>');
+    if (at >= 0) { st.xml = st.xml.slice(0, at) + '<w:p></w:p>' + st.xml.slice(at); st.map = null; st.synth = true; st.same = false;
+      const q = { i: 0, text: '', locked: false, parts: [], flags: [], segs: [], a: at, ob: at + 5, b: at + 12, name: 'w:p', openRaw: '<w:p>', rich: false, pprRaw: '', rprRaw: '', runOpen: '', par: -1, sp: -1 }; st.E = [q]; return { st, para: q, pi, name }; }
+  }
   if (!para) fail('para-missing', 'The paragraph for this picture was not found. Please try dropping it again.');
   return { st, para, pi, name };
 }
@@ -292,7 +307,7 @@ async function addDocx(ctx, pics) {
     const { st, para, name } = await findParagraph(ctx, FORMATS.docx, pic, cache);
     const media = await ctx.addMedia('word/media/', pic.image), rid = await ctx.addRel(name, media);
     await ctx.contentType(extOf(pic.image), pic.image.mime);
-    const cx = emu(pic.width), cy = emu(pic.height), n = ++id, nm = 'Picture ' + n, floating = Number.isFinite(pic.at.x) && Number.isFinite(pic.at.y);
+    const cx = emu(pic.width), cy = emu(pic.height), n = ++id, nm = 'Picture ' + n, floating = !pic.at.inline && Number.isFinite(pic.at.x) && Number.isFinite(pic.at.y);   // a pasted copy of an inline picture stays inline (contract item 20)
     const graphic = `<a:graphic xmlns:a="${NS.a}"><a:graphicData uri="${NS.pic}">${dmlPicXml({ id: n, name: pic.image.name || nm, rid, cx, cy, crop: pic.crop })}</a:graphicData></a:graphic>`;
     const locks = `<wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NS.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr>`;
     const docPr = `<wp:docPr id="${n}" name="${esc(nm)}" descr="${esc(pic.image.name || '')}"/>`;
@@ -556,6 +571,7 @@ export async function addPictures(kind, getPart, pictures, opts = {}) {
         kind, getPart: name => ctx.bytes(name), original: typeof opts.original === 'function' ? name => opts.original(name) : undefined, edits, added: ctx.added, parts: opts.parts, names: [...new Set([...(opts.names || []), ...[...ctx.out].filter(([, v]) => v).map(([k]) => k)])],
         setPart: (name, v) => { if (v === null) { ctx.out.set(name, null); return; } if (typeof v === 'string') ctx.put(name, v); else { ctx.out.set(name, v); } },
         removePart: name => { ctx.out.set(name, null); },
+        partChunks: name => ctx.partChunks(name), setPartStream: (name, fn) => ctx.setPartStream(name, fn),
       });
     } catch (e) {
       if (e instanceof PictureError || e?.friendly || e?.hmpFriendly || e?.code) throw e;
@@ -564,3 +580,4 @@ export async function addPictures(kind, getPart, pictures, opts = {}) {
   }
   return ctx.out;
 }
+export { makeCtx as _makeCtx };   // for the node tests

@@ -80,6 +80,11 @@ function addPictures(model, pics, undo, edits) {
     const mk = (p) => ({ kind: 'paragraph', style: {}, runs: [run(p, false)] });
     if (g.before.length) undo.insert(h[0], h[1], false, g.before.map(mk));
     if (g.after.length) undo.insert(h[0], h[1], true, g.after.map(mk));
+    if (g.inline.length) { // a copied inline picture: a run in the paragraph itself
+      const added = g.inline.map((p) => run(p, false));
+      h[1].runs.push(...added);
+      undo.add(() => { for (const r of added) { const i = h[1].runs.indexOf(r); if (i >= 0) h[1].runs.splice(i, 1); } });
+    }
     if (g.float.length) {
       const added = g.float.map((p) => run(p, true));
       h[1].runs.push(...added);

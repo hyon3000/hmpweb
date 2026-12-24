@@ -1211,13 +1211,15 @@ function hmpDocEditAttach(session, file) {
     if (!document.getElementById('hmp-editbar-css')) {
         const st = document.createElement('style'); st.id = 'hmp-editbar-css';
         st.textContent = '#hmp-visual-stage.hmp-has-editbar{display:flex;flex-direction:column}#hmp-visual-stage.hmp-has-editbar>div:not(.hmp-editbar){flex:1 1 0;min-height:0;height:auto}#hmp-visual-stage.hmp-has-editbar>.hmp-editbar{flex:none;height:auto}.hmp-editbar{display:flex;flex-wrap:wrap;gap:6px 8px;align-items:center;padding:5px 8px;background:#e9edf3;color:#111;font:14px system-ui,sans-serif;border-bottom:1px solid #b9c2d0}.hmp-editbar button{font:inherit;padding:4px 10px;min-height:32px;color:#111}.hmp-editbar button:disabled{color:#7b8496}.hmp-editbar [hidden]{display:none}.hmp-editbar button[aria-pressed=true]{background:#1a6fd6;color:#fff}';
-        st.textContent += '@media (max-width:600px){.hmp-chip{flex-wrap:nowrap;gap:4px;max-width:calc(100% - 24px)}.hmp-editbar.hmp-chip button{font-size:0;min-width:40px;padding:2px 4px}.hmp-editbar.hmp-chip button::before{content:attr(data-ico);font-size:20px;line-height:1}.hmp-editbar.hmp-chip .hde-reason{flex:0 1 auto;font-size:12px}.hmp-editbar.hmp-chip .hde-reason:empty{display:none}.hmp-chip>span:first-child{font-size:13px;white-space:nowrap}.hmp-pic-status{display:none!important}}';
+        st.textContent += '.hmp-chip button svg{display:none}@media (max-width:600px){.hmp-chip{flex-wrap:nowrap;gap:2px;max-width:calc(100% - 128px)}.hmp-editbar.hmp-chip button{font-size:0;min-width:36px;padding:2px 3px}.hmp-chip button svg{display:block}.hmp-editbar.hmp-chip .hde-reason{flex:0 1 auto;font-size:12px}.hmp-editbar.hmp-chip .hde-reason:empty{display:none}.hmp-chip>span:first-child{font-size:12px;white-space:nowrap}.hmp-pic-status{display:none!important}.hde-toast{bottom:68px!important}.hde-chip{font-size:0!important;padding:5px 12px!important}.hde-chip::after{content:"Save as\\2026";font-size:13px}}@media (max-width:380px){.hde-chip{bottom:68px!important}.hde-toast{bottom:112px!important}.hmp-chip{max-width:calc(100% - 32px)}}';
         document.head.append(st);
     }
     const host = $('hmp-visual-stage'), bar = document.createElement('div');
     bar.className = 'hmp-editbar hmp-chip';
-    const ICO = { 'Insert picture…': '🖼', Undo: '↶', Redo: '↷', 'Revert all': '✕' };   // phone width: the label becomes an icon (see the .hmp-chip css), the label stays as title and aria-label
-    const mk = (t, title) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = t; b.title = title || t; b.setAttribute('aria-label', t.replace('…', '')); if (ICO[t]) b.dataset.ico = ICO[t]; return b; };
+    const SVG = d => '<svg viewBox="0 0 16 16" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+    // Phone width: the label becomes an SVG icon (same style as the picture toolbar, no emoji fonts needed); the label stays as title and aria-label.
+    const ICO = { 'Insert picture…': SVG('<rect x="1.5" y="2.5" width="13" height="11" rx="1.5"/><circle cx="5.5" cy="6.5" r="1.3"/><path d="M2 12l4-4 3 3 2-2 3.5 3.5"/>'), Undo: SVG('<path d="M3 8a5 5 0 1 0 1.6-3.7M3 2.5v3h3"/>'), Redo: SVG('<path d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5v3h-3"/>'), 'Revert all': SVG('<path d="M3.5 3.5l9 9M12.5 3.5l-9 9"/>') };
+    const mk = (t, title) => { const b = document.createElement('button'); b.type = 'button'; if (ICO[t]) b.insertAdjacentHTML('afterbegin', ICO[t]); b.append(t); b.title = title || t; b.setAttribute('aria-label', t.replace('…', '')); return b; };
     const count = document.createElement('span'), undo = mk('Undo'), redo = mk('Redo'), revert = mk('Revert all'), reason = document.createElement('span');
     const picOk = !!info.pics && !info.pics.unsupported, insertPic = mk('Insert picture…', 'Add a picture from your computer. You can also drag a picture file onto the page, or paste one.');
     insertPic.hidden = !picOk; insertPic.dataset.hmpInsertPicture = '1';
@@ -1227,6 +1229,22 @@ function hmpDocEditAttach(session, file) {
     bar.style.cssText = 'position:absolute;inset:auto auto 14px 16px;width:auto;height:auto;z-index:12;border:1px solid #b9c2d0;border-radius:6px;box-shadow:0 1px 4px #0003;padding:3px 6px';
     if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
     host.insertBefore(bar, session.container); session.editBar = bar;
+    // The strip floats over the page: when a selected picture or the active cell of a sheet is under it, it fades and lets presses through (so a press meant for a cell never hits Undo).
+    const dodge = () => {
+        if (hmpVisualSession !== session || !bar.isConnected) { clearInterval(dodgeT); return; }
+        let hit = false; const r = bar.getBoundingClientRect();
+        if (bar.style.display !== 'none' && r.width) for (const q of document.querySelectorAll('.hmp-pic[data-sel],.hsg-act')) {
+            if (q.hidden) continue; const x = q.getBoundingClientRect();
+            if (x.width && !(x.right < r.left - 4 || x.left > r.right + 4 || x.bottom < r.top - 4 || x.top > r.bottom + 4)) { hit = true; break; }
+        }
+        if (!hit && bar.style.display !== 'none' && r.width) {   // the text being edited (caret / focused box) under the strip
+            const a = document.activeElement, sel_ = getSelection(); let q = a && a !== document.body && session.container.contains(a) && !bar.contains(a) ? a.getBoundingClientRect() : null;
+            try { if (!q && sel_?.rangeCount && session.container.contains(sel_.anchorNode)) { const g = sel_.getRangeAt(0).getBoundingClientRect(); if (g.height) q = g; } } catch {}
+            if (q && q.width !== undefined && q.height < 160 && !(q.right < r.left - 4 || q.left > r.right + 4 || q.bottom < r.top - 4 || q.top > r.bottom + 4)) hit = true;
+        }
+        bar.style.opacity = hit ? '.3' : ''; bar.style.pointerEvents = hit ? 'none' : '';
+    };
+    const dodgeT = setInterval(dodge, 300); for (const t of ['pointerup', 'keyup']) document.addEventListener(t, () => setTimeout(dodge, 30), true);
     let sync = () => {
         const de = session.docEdit, n = de ? de.count() : 0, np = de?.pictureEditCount?.() ?? de?.pictureCount?.() ?? 0, nt = n - np, pl = (k, w) => k + ' ' + w + (k === 1 ? '' : 's');
         count.textContent = [nt ? pl(nt, 'text edit') : '', np ? pl(np, 'picture') : ''].filter(Boolean).join(' · ');
@@ -1253,7 +1271,7 @@ function hmpDocEditAttach(session, file) {
         if (session.docEdit) { sync(); return session.docEdit; }
         const picOnly = !!(opts?.pics && info.pics && info.pics.mode === 'pics');
         if (info.no && !picOnly) return null;
-        reason.textContent = picOnly ? 'Preparing pictures…' : 'Preparing text editing…'; session.editMessage = null; sync();
+        reason.textContent = picOnly || opts?.pics ? 'Preparing pictures…' : 'Preparing text editing…'; session.editMessage = null; sync();
         try {
             const m = await import(new URL('visual-viewers/doc-edit.mjs?v=a56df4c3', location.href).href);
             const de = await m.startEditing({ file, mode: picOnly ? 'pics' : info.mode, kind: picOnly ? info.pics.kind : info.kind, ext: hmpRawExt(file), container: session.container, picturesFallback: !!opts?.pics, status: t => { reason.textContent = t; }, toast: t => session.implicit?.note(t), onChange: sync });
@@ -1272,10 +1290,12 @@ function hmpDocEditAttach(session, file) {
         let ctl = null, loading = null, kmod = null;
         const wire = () => loading ||= (async () => {
             if (info.pics.unsupported) { say(info.no); return null; }
+            // The picture module and everything it needs load side by side with the text editor (they only need the file), not after it.
+            const modP = import(new URL('visual-viewers/doc-picture.mjs?v=6670fd3a', location.href).href); modP.then(m => m.warm?.(hmpRawExt(file))).catch(() => {});
             const de = session.docEdit || await hmpDocEditBegin({ pics: true });
             if (!de) { say(session.editMessage || "Pictures can't be added to this file."); return null; }
             if (!live()) return null;
-            const m = await import(new URL('visual-viewers/doc-picture.mjs?v=6670fd3a', location.href).href);
+            const m = await modP;
             ctl = session.pics = de.pics = await m.attachDocPictures({ session, de, file, ext: hmpRawExt(file), toast: say, onChange: sync });
             return ctl;
         })().finally(() => { loading = null; });
@@ -1316,7 +1336,7 @@ function hmpDocEditAttach(session, file) {
             const a = document.activeElement; if (a && a !== document.body && !session.container.contains(a) && a.closest?.('input,textarea,select')) return;
             e.preventDefault(); e.stopPropagation(); if (info.pics.unsupported) { say(info.no); return; } whenReady(c => c.pasted(fs));
         };
-        const picInput = Object.assign(document.createElement('input'), { type: 'file', multiple: true, accept: 'image/*', hidden: true });
+        const picInput = Object.assign(document.createElement('input'), { type: 'file', multiple: true, accept: 'image/*', hidden: true }); picInput.style.display = 'none'; picInput.tabIndex = -1; // a rule that sets display on the strip's children must not show the raw file box
         picInput.addEventListener('change', () => { const fs = [...picInput.files]; picInput.value = ''; if (fs.length) whenReady(c => c.pasted(fs)); });
         import('./visual-viewers/doc-picture-keys.mjs?v=a9f103c9').then(m => { kmod = m; picInput.accept = m.PICK_ACCEPT; }); // tiny module: tells a picture file from other files without loading the picture UI
         const isImg = f => (kmod ? kmod.isImageFile(f) : /^image\//.test(f.type || ''));
@@ -1328,7 +1348,10 @@ function hmpDocEditAttach(session, file) {
         const onFirstPress = (e, ox = 0, oy = 0) => {
             if (ctl || loading || !live() || info.pics.unsupported || (e.button != null && e.button !== 0) || e.target?.closest?.('dialog,.hmp-editbar')) return;
             const x = e.clientX + ox, y = e.clientY + oy; if (!inView(x, y) || document.querySelector('dialog[open]:not(#playlist):not(.hmp-offline-banner)')) return;
-            whenReady(c => c.press(x, y)).catch(() => {});
+            // At once: a small note at the pointer, so the click never looks dead while the tools load (gone when they are ready).
+            let note = null;
+            if (!ctl) { note = Object.assign(document.createElement('div'), { className: 'hmp-pic-preparing', textContent: 'Preparing pictures…', role: 'status' }); note.style.cssText = `position:fixed;z-index:40;left:${Math.max(4, Math.min(innerWidth - 150, x + 10))}px;top:${Math.max(4, Math.min(innerHeight - 30, y + 14))}px;font:13px system-ui,sans-serif;padding:3px 9px;border-radius:4px;background:#1a3d6e;color:#fff;box-shadow:0 1px 4px #0004;pointer-events:none`; document.body.append(note); setTimeout(() => note?.remove(), 8000); }
+            whenReady(c => c.press(x, y)).catch(() => {}).finally(() => note?.remove());
         };
         const pressMain = e => onFirstPress(e);
         document.addEventListener('pointerdown', pressMain, true);
@@ -4721,7 +4744,7 @@ $('media-compressor').addEventListener('input', () => clearPlaybackCurve('media-
 // Optional video-color loading must not prevent image/document opening.
 const colorDefaults = globalThis.HMPVideoColor?.defaults ?? Object.freeze({ brightness: 100, contrast: 100, saturation: 100, gamma: 1, hue: 0 });
 globalThis.HMPVideoColor ??= { defaults: colorDefaults, filter: () => '' };
-globalThis.HMPEditorFx = { createMediaEffects: require('./media-effects.js').createMediaEffects, eqBins: require('./media-eq.js').eqBins };
+globalThis.HMPEditorFx = Object.assign(globalThis.HMPEditorFx || {}, { createMediaEffects: require('./media-effects.js').createMediaEffects, eqBins: require('./media-eq.js').eqBins }); // shared with hmp-editor-fx.js, which adds the picture looks to the same object
 function applyVideoColor() { const v = {}; for (const k of Object.keys(colorDefaults)) {
     const id = 'video-' + k, points = playbackCurves.get(playbackCurveFile())?.[id];
     const duration = playbackDuration();
@@ -6005,7 +6028,7 @@ async function getReverseLocalModels(onStage,signal) {
     signal?.addEventListener('abort',abort,{once:true});
     const timer=setTimeout(()=>control.abort(),120000);let bytes;
     try{
-      if(location.protocol==='file:')throw Error('Local HTML requires selecting model files');const response=await fetch(hmpAssetUrl(REVERSE_MODEL_FILES[name]||name),{signal:control.signal,cache:'default'});
+      if(location.protocol==='file:')throw Error('Local HTML requires selecting model files');const response=await (globalThis.hmpFetchAsset?hmpFetchAsset(REVERSE_MODEL_FILES[name]||name,{signal:control.signal}):fetch(hmpAssetUrl(REVERSE_MODEL_FILES[name]||name),{signal:control.signal,cache:'default'}));
       if(!response.ok)throw Error('HTTP '+response.status);bytes=await response.arrayBuffer();
     }catch(e){signal?.throwIfAborted();onStage('Automatic loading unavailable for '+name+': '+e.message);}
     finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
@@ -7893,7 +7916,7 @@ const saved=new Map(),pending=new Map();
 // ONNX Runtime Web 1.23.2 static files (hmpweb/ort/), no longer embedded in the HTML.
 const ORT_SHA256={"ort.webgpu.min.mjs":"8ae8f1340dd86f8aaa5acc0fd5ec2f42ae874ffd7c9cd804281b73fd177c9864","ort-wasm-simd-threaded.asyncify.mjs":"249b4dc791f081d33bd11760bfd669fe85f97289e679bbeb291b874272125dff","ort-wasm-simd-threaded.asyncify.wasm":"babec0bbddb6d3082623b99b7e1391b75e0729bcca076ff8424d7753af97fada","ort.all.min.mjs":"beb21a31851e20bef9f0f329e5dec5429d123193005f81857e5aadb60181e6df","ort-wasm-simd-threaded.jsep.mjs":"c7b70c8003f077c62849e15275d0b1f1d1cf1a6dfc63b967400567c7224bfdbe","ort-wasm-simd-threaded.jsep.wasm":"ac0d8f1cfbf2732420ad78a86072b8507253c63885a61c3fd640b3055256d31d"};
 exports.getLocalOrt=async function(signal,mode="native"){if(saved.has(mode))return saved.get(mode);if(pending.has(mode))return pending.get(mode);const job=(async()=>{
- signal?.throwIfAborted();const loaded={};for(const n of runtimeNames[mode]){let r;try{r=await fetch(hmpAssetUrl('ort/'+n),{signal});}catch(e){signal?.throwIfAborted();throw Error('ONNX Runtime file could not be loaded: ort/'+n+(location.protocol==='file:'?' (open HMP from a web server)':''));}if(!r.ok)throw Error('ONNX Runtime file missing: ort/'+n+' (HTTP '+r.status+')');const buf=await r.arrayBuffer();signal?.throwIfAborted();const verified=await hmpVerifiedRuntimeBytes(buf,ORT_SHA256[n],n.endsWith('.mjs'),'ONNX Runtime file ort/'+n);signal?.throwIfAborted();loaded[n]=new File([verified],n);}saved.set(mode,loaded);return loaded;
+ signal?.throwIfAborted();const loaded={};for(const n of runtimeNames[mode]){let r;try{r=await (globalThis.hmpFetchAsset?hmpFetchAsset('ort/'+n,{signal}):fetch(hmpAssetUrl('ort/'+n),{signal}));}catch(e){signal?.throwIfAborted();throw Error('ONNX Runtime file could not be loaded: ort/'+n+(location.protocol==='file:'?' (open HMP from a web server)':''));}if(!r.ok)throw Error('ONNX Runtime file missing: ort/'+n+' (HTTP '+r.status+')');const buf=await r.arrayBuffer();signal?.throwIfAborted();const verified=await hmpVerifiedRuntimeBytes(buf,ORT_SHA256[n],n.endsWith('.mjs'),'ONNX Runtime file ort/'+n);signal?.throwIfAborted();loaded[n]=new File([verified],n);}saved.set(mode,loaded);return loaded;
  })();pending.set(mode,job);try{return await job;}finally{pending.delete(mode);}};
 },"./ort-worker-local.js":function(module,exports,require){async function loadLocalOrt(files){
  const names=["ort.wasm.min.mjs","ort-wasm-simd-threaded.mjs","ort-wasm-simd-threaded.wasm"];

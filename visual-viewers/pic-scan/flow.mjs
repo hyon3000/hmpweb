@@ -79,7 +79,7 @@ async function scanDoc(ctx) {
     for (const img of pg.el.querySelectorAll('[data-hmp-doc-run]')) {
       const r = img.getBoundingClientRect(); if (!r.width) continue;
       const fl = img.dataset.hmpDocFloat === '1';   // a floating picture (anchored in the file): it can be put in front of / behind the others
-      out.push({ id: img.dataset.hmpDocRun, page: pg.index, ...toPt(pg, r), crop: (() => { const c = (img.dataset.hmpDocCrop || '').split(',').map(Number); return c.length === 4 && c.every(Number.isFinite) ? { l: c[0], t: c[1], r: c[2], b: c[3] } : ZERO(); })(), z: z++, kind: fl ? 'floating' : 'inline', can: { ...ALL, z: fl }, why: fl ? {} : { z: WHY_INLINE_Z }, image: domImage(img), el: img });
+      out.push({ id: img.dataset.hmpDocRun, page: pg.index, ...toPt(pg, r), crop: (() => { const c = (img.dataset.hmpDocCrop || '').split(',').map(Number); return c.length === 4 && c.every(Number.isFinite) ? { l: c[0], t: c[1], r: c[2], b: c[3] } : ZERO(); })(), z: z++, kind: fl ? 'floating' : 'inline', can: { ...ALL, z: fl }, why: fl ? {} : { z: WHY_INLINE_Z }, image: domImage(img), el: img, ...(img.dataset.hmpDocFront === '1' ? { overText: true } : {}) });
     }
   }
   if (out.length || !pagesNow.length) return out;
@@ -98,7 +98,7 @@ async function scanDoc(ctx) {
     taken.add(hit); from = hit + 1;
     const pg = pages.find((q) => q.index === it.page); if (!pg) continue;
     const fl = !!pics[hit].picture.float;
-    out.push(rec(pics[hit], it.page, it, null, it.z, { cover: it.rec.cover || '#fff', kind: fl ? 'floating' : 'inline', can: { ...ALL, z: fl }, why: fl ? {} : { z: WHY_INLINE_Z }, image: it.rec.image }));
+    out.push(rec(pics[hit], it.page, it, null, it.z, { cover: it.rec.cover || '#fff', kind: fl ? 'floating' : 'inline', ...(fl && pics[hit].picture.wrap === 'none' && !pics[hit].picture.behind ? { overText: true } : {}), can: { ...ALL, z: fl }, why: fl ? {} : { z: WHY_INLINE_Z }, image: it.rec.image }));
   }
   return out;
 }

@@ -3,7 +3,7 @@
 import { makeStore } from './visual-viewers/doc-edit.mjs?v=0';
 import { PIC, IMG, ZORDER, isImgKey, isPicKey, isPicWorkKey, picturesOf, editsOf, pictureCount, pictureEditCount, pictureWork, pictureNoteFor } from './visual-viewers/doc-picture-keys.mjs?v=0';
 import { familyOf, scannerFor, scanPictures } from './visual-viewers/pic-scan/index.mjs?v=0';
-import { addPictures, addPicturesFlatOdf, dmlPicXml, odfFrameXml, odfGraphicStyleXml, odfClip, imageDpi, srcRectXml, PictureError } from './visual-viewers/doc-picture-xml.mjs?v=0';
+import { addPictures, addPicturesFlatOdf, dmlPicXml, odfFrameXml, odfGraphicStyleXml, odfClip, imageDpi, _makeCtx, srcRectXml, PictureError } from './visual-viewers/doc-picture-xml.mjs?v=0';
 import { zipAddPictures, MSG_NO_WRITER } from './visual-viewers/doc-picture.mjs?v=0';
 let pass = 0, fail = 0;
 const ok = (c, n, extra = '') => { if (c) pass++; else { fail++; console.log('FAIL', n, extra); } };
@@ -101,6 +101,31 @@ const rh = (doc, id) => +/relativeHeight="(\d+)"/.exec(drawingOf(doc, id))?.[1];
   ok(!/srcRect/.test(dmlPicXml({ id: 1, name: 'x', rid: 'rId1', cx: 1, cy: 1 })), 'no crop: no srcRect');
   eq(srcRectXml({ l: 0, t: 0, r: 0, b: 0 }), '', 'zero crop');
   ok(odfClip({ l: 0.1, t: 0, r: 0.2, b: 0.05 }, 100, 200) === ' fo:clip="rect(0pt, 20pt, 10pt, 10pt)"', 'odf clip in the image\'s own size', odfClip({ l: 0.1, t: 0, r: 0.2, b: 0.05 }, 100, 200));
+  { // a pasted copy of an inline picture stays inline in Word (contract item 20)
+    const enc = new TextEncoder(), dec = new TextDecoder(), W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+    const files = { 'word/document.xml': enc.encode(`<?xml version="1.0"?><w:document ${W}><w:body><w:p><w:r><w:t>hello</w:t></w:r></w:p></w:body></w:document>`),
+      'word/_rels/document.xml.rels': enc.encode('<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>'),
+      '[Content_Types].xml': enc.encode('<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>') };
+    const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
+    const mk = inline => ({ image: { bytes: png, mime: 'image/png', pxWidth: 1, pxHeight: 1, name: 'n.png' }, width: 30, height: 20, at: { kind: 'flow', page: 0, para: '0:0', after: true, x: 20, y: 30, ...(inline ? { inline: true } : {}) }, key: 'pic:1' });
+    const run = async p => dec.decode((await addPictures('docx', async n => files[n] ?? null, [p], { names: Object.keys(files) })).get('word/document.xml'));
+    const a = await run(mk(true)), b = await run(mk(false));
+    ok(a.includes('<wp:inline') && !a.includes('<wp:anchor'), 'at.inline: the copy is put inline', a.slice(-300));
+    ok(b.includes('<wp:anchor') && !b.includes('<wp:inline'), 'without at.inline a dropped picture at x/y floats as before');
+  }
+  { // streaming primitives in the applyEdits ctx (contract item 19)
+    const enc = new TextEncoder(), dec = new TextDecoder(), parts = { 'a.xml': enc.encode('<a>hello</a>') };
+    const col = async it => { let o = ''; for await (const c of it) o += dec.decode(c); return o; };
+    const ctx = _makeCtx('docx', async n => parts[n] ?? null, { names: ['a.xml'], chunks: n => (n === 'big.xml' ? (async function* () { yield enc.encode('<b>'); yield enc.encode('1'); yield enc.encode('</b>'); })() : null) });
+    ok(await col(ctx.partChunks('a.xml')) === '<a>hello</a>', 'partChunks falls back to the whole part');
+    ok(await col(ctx.partChunks('big.xml')) === '<b>1</b>', 'partChunks uses the caller\'s chunk source');
+    ok(await col(ctx.partChunks('none.xml')) === '', 'partChunks of a missing part is empty');
+    ctx.setPartStream('a.xml', async function* () { yield enc.encode('<a>'); yield enc.encode('new'); yield enc.encode('</a>'); });
+    ok(typeof ctx.out.get('a.xml') === 'function', 'setPartStream stores a stream');
+    ok(await col(ctx.partChunks('a.xml')) === '<a>new</a>', 'partChunks reads a streamed replacement');
+    ok(dec.decode(await ctx.bytes('a.xml')) === '<a>new</a>', 'bytes() of a streamed part collects it');
+    ok(await ctx.exists('a.xml'), 'a streamed part exists');
+  }
   { // image density as LibreOffice reads it (measured with real files: 72 dpi -> 1 px = 1 pt, 300 dpi -> 0.24 pt, none -> 96 dpi)
     const u32 = v => [v >>> 24, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
     const png = ppm => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, ...new Array(13).fill(0), 0, 0, 0, 0, ...(ppm ? [...u32(9), 0x70, 0x48, 0x59, 0x73, ...u32(ppm), ...u32(ppm), 1, 0, 0, 0, 0] : []), 0, 0, 0, 0, 0x49, 0x44, 0x41, 0x54, 0, 0, 0, 0, 0, 0, 0, 0]);

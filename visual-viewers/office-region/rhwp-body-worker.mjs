@@ -4,6 +4,7 @@ import {installRhwpWorkerCanvas} from './rhwp-worker-canvas.mjs';
 import {readHwpRegion,openHwpRegion} from './hwp-region.mjs?v=0205451d';
 import {validateFullPdfInput,FULL_PDF_PAGE_SVG_LIMIT} from '../document-pdf-budget.mjs';
 import {loadRhwp} from './rhwp-loader.mjs?v=301077a1';
+import {slimHwp} from './hwp-slim.mjs?v=0';
 const RHWP_LARGE_HEAP_PAGES=768*1024/64;
 let boundedRuntime;
 let doc=null,layout=null,busy=false,regionFile=null,regionSession=null,metrics=null,largePdf=false;
@@ -18,7 +19,7 @@ self.onmessage=async ({data:m})=>{
  try{
   if(m.type==='open'||m.type==='open-full-pdf'){
    if(m.type==='open-full-pdf')validateFullPdfInput(m.file);
-   else checkSmallFile(m.file);
+   else if(!m.file||!Number.isSafeInteger(m.file.size)||m.file.size<1)checkSmallFile(m.file);
    largePdf=m.type==='open-full-pdf'&&m.file.size>MAXFILE;
    if(!metrics)metrics=installRhwpWorkerCanvas();
    const direct=m.type==='open-full-pdf';
@@ -29,9 +30,11 @@ self.onmessage=async ({data:m})=>{
    // The upstream constructor needs a contiguous buffer for both preview and full export.
    if(direct)doc=await HwpDocument.fromFileChunks(m.file);
    else{
-    const bytes=new Uint8Array(m.file.size);
+    // A big file is not loaded as it is: its text and layout go to the engine with every picture swapped for a small marker (hwp-slim.mjs); the page view puts the real pictures back, one page at a time.
+    const src=m.file.size>MAXFILE?(await slimHwp(m.file)).blob:m.file;
+    const bytes=new Uint8Array(src.size);
     const chunk=Math.min(65536,Math.max(1,Math.ceil(bytes.length/2)));
-    for(let p=0;p<bytes.length;p+=chunk)bytes.set(new Uint8Array(await m.file.slice(p,Math.min(p+chunk,bytes.length)).arrayBuffer()),p);
+    for(let p=0;p<bytes.length;p+=chunk)bytes.set(new Uint8Array(await src.slice(p,Math.min(p+chunk,bytes.length)).arrayBuffer()),p);
     doc=new HwpDocument(bytes);
    }
    const pages=doc.pageCount();if(!Number.isSafeInteger(pages)||pages<1)throw new Error('Invalid page count');

@@ -5,7 +5,7 @@
 //  - Word, PowerPoint, OpenDocument, HWPX: paragraphs are read from the XML parts that hold text (limit below); Save As
 //    rewrites only the changed parts and copies every other part of the package unchanged.
 import { FORMATS, scan, applyEdits, firstDiff } from './doc-edit-xml.mjs?v=b8506a69';
-import { readDirectory, readEntry, writePatched } from './doc-edit-zip.mjs?v=1b63028d';
+import { readDirectory, readEntry, entryChunks, writePatched } from './doc-edit-zip.mjs?v=1b63028d';
 import { sniffEncoding, encodeSource } from './code/encoding.mjs?v=43770277';
 import { exportText, scanUnrepresentable } from './notepad/text-export.mjs?v=851aea74';
 import { clampLine, lineOffset } from './notepad/notepad-core.mjs?v=9c7c5756';
@@ -167,7 +167,7 @@ async function zipEditor(ctx) {
       });
       if (ex.header && ex.header !== extra.header) rep.set('Contents/header.xml', enc.encode(ex.header));
       const pics = picturesOf(store), edits = editsOf(store);  // pictures go into the same parts, after this save's text edits (doc-picture-xml.mjs)
-      if (pics.length || hasEdits(edits)) await (await import('./doc-picture.mjs?v=6670fd3a')).zipAddPictures(kind, rep, name => readEntry(pkg.dir, name, LIMITS.part), pics, { parts: pkg.parts.map(p => p.name), names: pkg.dir.entries.map(e => e.name), edits });
+      if (pics.length || hasEdits(edits)) await (await import('./doc-picture.mjs?v=6670fd3a')).zipAddPictures(kind, rep, name => readEntry(pkg.dir, name, LIMITS.part), pics, { parts: pkg.parts.map(p => p.name), names: pkg.dir.entries.map(e => e.name), edits, chunks: name => entryChunks(pkg.dir, name) });
       await writePatched(pkg.dir, rep, onChunk, signal);
       onProgress?.(100);
     },
@@ -455,7 +455,7 @@ async function pictureOnlyEditor(ctx) {
         try { const r = await P.dviAsPdf(src, pics); await onChunk(r.blob); if (r.note) ctx.toast?.(r.note); } finally { src.close?.(); }
       } else {
         let dir; try { dir = await readDirectory(file); } catch { throw friendly('This file could not be prepared for saving. You can still read it.'); }
-        const rep = new Map(); await P.zipAddPictures(kind, rep, name => readEntry(dir, name, LIMITS.part), pics, { names: dir.entries.map(e => e.name), edits });
+        const rep = new Map(); await P.zipAddPictures(kind, rep, name => readEntry(dir, name, LIMITS.part), pics, { names: dir.entries.map(e => e.name), edits, chunks: name => entryChunks(dir, name) });
         await writePatched(dir, rep, onChunk, signal);
       }
       onProgress?.(100);
@@ -507,8 +507,9 @@ export async function startEditing(ctx) {
   let bar = null; // the shared formatting toolbar (doc-format-bar.mjs)
   const htmlFrame = ctx.mode === 'text' && /^x?html?$/i.test(ctx.ext || '') && !!ctx.container.querySelector('iframe');
   let impl;
+  // declared outside the try: the picture-only fallback in the catch below needs it too
+  const base = { ...ctx, store, signal: abort.signal, fmtRefresh: () => bar?.refresh(), setStatus: t => ctx.status?.(t), mountParagraphs, attach: ctx.mode === 'text' && !htmlFrame, undo: () => api.undo(), redo: () => api.redo() };
   try {
-    const base = { ...ctx, store, signal: abort.signal, fmtRefresh: () => bar?.refresh(), setStatus: t => ctx.status?.(t), mountParagraphs, attach: ctx.mode === 'text' && !htmlFrame, undo: () => api.undo(), redo: () => api.redo() };
     impl = ctx.mode === 'pics' ? await pictureOnlyEditor({ ...base, kind: ctx.kind }) : ctx.mode === 'text' ? await textEditor(base) : ctx.mode === 'rebuild' ? await (await import('./doc-rebuild-edit.mjs?v=889d54e2')).rebuildEditor({ ...base, kind: ctx.kind }) : await zipEditor({ ...base, kind: ctx.mode });
   } catch (e) {
     // A picture was dropped but the text of this file cannot be edited (too large, no text parts, not editable): pictures still work.
