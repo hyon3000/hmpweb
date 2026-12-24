@@ -3,7 +3,7 @@
 import { makeStore } from './visual-viewers/doc-edit.mjs?v=0';
 import { PIC, IMG, ZORDER, isImgKey, isPicKey, isPicWorkKey, picturesOf, editsOf, pictureCount, pictureEditCount, pictureWork, pictureNoteFor } from './visual-viewers/doc-picture-keys.mjs?v=0';
 import { familyOf, scannerFor, scanPictures } from './visual-viewers/pic-scan/index.mjs?v=0';
-import { addPictures, addPicturesFlatOdf, dmlPicXml, odfFrameXml, odfGraphicStyleXml, odfClip, srcRectXml, PictureError } from './visual-viewers/doc-picture-xml.mjs?v=0';
+import { addPictures, addPicturesFlatOdf, dmlPicXml, odfFrameXml, odfGraphicStyleXml, odfClip, imageDpi, srcRectXml, PictureError } from './visual-viewers/doc-picture-xml.mjs?v=0';
 import { zipAddPictures, MSG_NO_WRITER } from './visual-viewers/doc-picture.mjs?v=0';
 let pass = 0, fail = 0;
 const ok = (c, n, extra = '') => { if (c) pass++; else { fail++; console.log('FAIL', n, extra); } };
@@ -101,6 +101,19 @@ const rh = (doc, id) => +/relativeHeight="(\d+)"/.exec(drawingOf(doc, id))?.[1];
   ok(!/srcRect/.test(dmlPicXml({ id: 1, name: 'x', rid: 'rId1', cx: 1, cy: 1 })), 'no crop: no srcRect');
   eq(srcRectXml({ l: 0, t: 0, r: 0, b: 0 }), '', 'zero crop');
   ok(odfClip({ l: 0.1, t: 0, r: 0.2, b: 0.05 }, 100, 200) === ' fo:clip="rect(0pt, 20pt, 10pt, 10pt)"', 'odf clip in the image\'s own size', odfClip({ l: 0.1, t: 0, r: 0.2, b: 0.05 }, 100, 200));
+  { // image density as LibreOffice reads it (measured with real files: 72 dpi -> 1 px = 1 pt, 300 dpi -> 0.24 pt, none -> 96 dpi)
+    const u32 = v => [v >>> 24, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
+    const png = ppm => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, ...new Array(13).fill(0), 0, 0, 0, 0, ...(ppm ? [...u32(9), 0x70, 0x48, 0x59, 0x73, ...u32(ppm), ...u32(ppm), 1, 0, 0, 0, 0] : []), 0, 0, 0, 0, 0x49, 0x44, 0x41, 0x54, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const jpg = (u, x, y) => new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46, 0, 1, 1, u, x >> 8, x & 255, y >> 8, y & 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const near = (d, v) => Math.abs(d.x - v) < 0.5 && Math.abs(d.y - v) < 0.5;
+    ok(near(imageDpi(png(2835)), 72), 'png 72 dpi', JSON.stringify(imageDpi(png(2835))));
+    ok(near(imageDpi(png(11811)), 300), 'png 300 dpi');
+    ok(near(imageDpi(png(0)), 96), 'png without a density');
+    ok(near(imageDpi(jpg(1, 300, 300)), 300), 'jpeg jfif 300 dpi');
+    ok(near(imageDpi(jpg(2, 118, 118)), 300), 'jpeg jfif dots per cm');
+    ok(near(imageDpi(jpg(0, 1, 1)), 96), 'jpeg jfif aspect only');
+    ok(near(imageDpi(new Uint8Array(64)), 96) && near(imageDpi(null), 96), 'unknown bytes: 96 dpi');
+  }
   ok(/fo:clip="rect\(/.test(odfGraphicStyleXml('s', 'front', odfClip({ l: 0.5, t: 0, r: 0, b: 0 }, 10, 10))), 'graphic style carries fo:clip');
   const flat = '<?xml version="1.0"?><office:document xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0"><office:body><office:text><text:p>Hi</text:p></office:text></office:body></office:document>';
   const out = addPicturesFlatOdf(flat, [{ key: 'pic:1', image: { bytes: PNG, mime: 'image/png', pxWidth: 40, pxHeight: 40, name: 'a.png' }, width: 20, height: 30, crop: { l: 0.25, t: 0, r: 0, b: 0 }, at: { kind: 'flow', para: '0:0', after: true } }].map(p => ({ ...p, at: { ...p.at, para: 0 } })));
