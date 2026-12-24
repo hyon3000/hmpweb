@@ -427,6 +427,7 @@ async function textEditor(ctx) {
 // Formats with no text editing today (drawings, flat ODF, ...) or whose text editor cannot open the file: a picture-only editor. It has
 // no text boxes; the pictures (store keys 'pic:<n>', see doc-picture.mjs) are written by the writer of the file type at Save As.
 // ctx.kind: 'odg' | 'docx' | 'pptx' | 'odf' | 'hwpx' (zip packages) | 'flatodf' | 'pdf' | 'dvi'
+const pdfPw = c => { try { for (const f of c?.querySelectorAll('iframe') || []) { const p = f.contentWindow?.__hmpPdfPw; if (p) return p; } } catch {} return ''; }; // the password typed when the PDF was opened (in memory, kept by the reader's window)
 async function pictureOnlyEditor(ctx) {
   const { file, kind, store } = ctx, friendly = m => Object.assign(new Error(m), { friendly: true, hmpFriendly: true });
   const pdf = kind === 'pdf', dvi = kind === 'dvi', tex = kind === 'tex';
@@ -440,7 +441,7 @@ async function pictureOnlyEditor(ctx) {
     async exportTo(format, onChunk, signal, onProgress) {
       const pics = picturesOf(store), edits = editsOf(store); if (!pics.length && !hasEdits(edits)) throw friendly('There is nothing to save yet. Add or change a picture first, then save.');
       const P = await import('./doc-picture.mjs?v=6670fd3a'); onProgress?.(10);
-      if (pdf) { const r = await P.pdfWithPictures(file, pics, { edits }); await onChunk(r.blob); if (r.note) ctx.toast?.(r.note); }
+      if (pdf) { const r = await P.pdfWithPictures(file, pics, { edits, ...(pdfPw(ctx.container) ? { password: pdfPw(ctx.container) } : {}) }); await onChunk(r.blob); if (r.note) ctx.toast?.(r.note); }
       else if (kind === 'flatodf') {
         if (file.size > LIMITS.part) throw friendly('This document is too large to add pictures to here.');
         const out = await P.flatOdfAddPictures(await file.text(), pics, { edits }); await onChunk(new Blob([out], { type: 'application/xml' }));

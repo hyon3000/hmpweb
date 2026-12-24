@@ -320,6 +320,8 @@ export async function rebuildEditor(ctx) {
 
   // ---- saving ----
   const hasPictures = () => pictureWork(store);
+  // The password the user typed when the PDF was opened (kept in memory by the PDF reader's window, for Save As of an encrypted PDF).
+  const pdfPassword = () => { try { for (const f of container.querySelectorAll('iframe')) { const p = f.contentWindow?.__hmpPdfPw; if (p) return p; } } catch {} return ''; };
   let pictureIds = null; // doc-picture.mjs, loaded when the first save has pictures
   let fontChoice; // undefined: not asked yet; Uint8Array: chosen; null: continue without
   const applied = new Set();
@@ -362,7 +364,7 @@ export async function rebuildEditor(ctx) {
       syncModel(); onProgress?.(5);
       const raw = picturesOf(store), edits = editsOf(store), withEdits = hasEdits(edits), P = raw.length || withEdits ? (pictureIds ||= await import('./doc-picture.mjs?v=6670fd3a')) : null, pictures = P ? P.rebuildPlaces(raw) : [], textEdits = [...store.edits.keys()].some(k => !isPicWorkKey(k));
       if (kind === 'pdf' && (pictures.length || withEdits)) { // the PDF writer adds the pictures to the original file; the rebuilt model is only given when the words were changed too
-        const r = await P.pdfWithPictures(file, pictures, { ...(textEdits ? { model, textEdits: true } : {}), ...(withEdits ? { edits } : {}) });
+        const r = await P.pdfWithPictures(file, pictures, { ...(textEdits ? { model, textEdits: true } : {}), ...(withEdits ? { edits } : {}), ...(pdfPassword() ? { password: pdfPassword() } : {}) });
         signal?.throwIfAborted(); await onChunk(r.blob); if (r.note) ui.toast(r.note); onProgress?.(100); return;
       }
       if (kind === 'pdf') {

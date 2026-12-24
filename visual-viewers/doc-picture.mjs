@@ -231,7 +231,7 @@ export function attachPictures(container, A) {
   function oldEntry(key, patch) {
     const id = idOf(key), rec = recs.get(id), had = store.edits.get(key), base = had || (rec ? baseEntry(rec) : null); if (!base) return undefined;
     const e = { ...base, ...patch }; if (!e.at) delete e.at; if (!e.deleted) delete e.deleted;
-    const r = base.ref; if (!e.at && !e.deleted && Math.abs(e.width - r.width) < 0.01 && Math.abs(e.height - r.height) < 0.01 && G.sameCrop(e.crop, r.crop)) return undefined;
+    const r = base.ref; if (!e.at && !e.deleted && !zops().some(o => String(o.id) === id) && Math.abs(e.width - r.width) < 0.01 && Math.abs(e.height - r.height) < 0.01 && G.sameCrop(e.crop, r.crop)) return undefined;
     return e;
   }
   // Apply a change (patch of { width, height, crop, at, deleted }) to a picture.
@@ -393,7 +393,10 @@ export function attachPictures(container, A) {
     for (const o of G.overlapping(me, ids, rects)) if (!o.startsWith(PIC)) extraLift.add(o); // the screen must show the true order: the overlapping originals are drawn here too
     if (isOld(key)) extraLift.add(idOf(key));
     await Promise.all([...liftedIds()].filter(id => recs.has(id)).map(prefetch));
-    store.flush(); const before = store.edits.get(ZORDER); change(ZORDER, before, [...(Array.isArray(before) ? before : []), { page: pg ?? null, id: me, to: op.to }]);
+    store.flush(); const before = store.edits.get(ZORDER), changes = [{ key: ZORDER, before, after: [...(Array.isArray(before) ? before : []), { page: pg ?? null, id: me, to: op.to }] }];
+    // an existing picture gets its entry too (ref copied, nothing else changed): the writers need its own crop and box
+    if (isOld(key) && !store.edits.has(key) && recs.get(idOf(key))) changes.push({ key, before: undefined, after: baseEntry(recs.get(idOf(key))) });
+    store.group(changes); A.onChange?.(); paint();
   }
   async function copySel() {
     const m = sel && model(sel); if (!m) return false;

@@ -71,6 +71,7 @@ function installPrompt(app) {
       const { askPassword } = await import('../../../password-prompt.mjs?v=5019913a');
       const pw = await askPassword({ fileName: activeFile?.name || '', wrong: reason === 2, doc: document });
       const c = cb; cb = null; if (!c) return;
+      try { window.__hmpPdfPw = pw ?? undefined; } catch {} // in memory only: Save As of a password PDF with pictures needs it again
       if (pw != null) try { window.frameElement?.parentElement?.parentElement?.setAttribute('data-hmp-decrypted', '1'); } catch {}   // Save As: a password-opened PDF saves without one unless a new one is typed
       if (pw == null) { pwCancelled = true; c(new Error('PasswordPrompt cancelled.')); } else c(pw);
     },
