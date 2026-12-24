@@ -24,7 +24,7 @@ export function mountObjectsUi(X) {
       await X.run(() => spec.apply(r)); X.say((o.done || 'Changed.') + ' You can undo it with Ctrl+Z.'); return true;
     }
   }
-  const select = obj => { if (obj.key) { const e = ed(); if (!e.sel.has(obj.key)) e.select([obj.key]); } };
+  const select = obj => { if (obj.kind === 'barline') { ed().selectBarLine(obj.m); return; } if (obj.key) { const e = ed(); if (!e.sel.has(obj.key)) e.select([obj.key]); } };
   // ------------------------------------------------------------------ one properties entry point per kind
   async function openProps(obj) {
     const e = ed(); if (!e) return; select(obj);
@@ -58,6 +58,7 @@ export function mountObjectsUi(X) {
   function actions(obj) {
     const e = ed(); menu.textContent = ''; menu.append(head(obj.label));
     menu.append(item('Properties…', () => openProps(obj)));
+    if (obj.kind === 'barline') menu.append(item('Delete bar line', () => { e.selectBarLine(obj.m); X.run(() => e.deleteBarLine(obj.m)); }));
     if (obj.ref) {
       const sep = document.createElement('hr'); sep.style.cssText = 'border:0;border-top:1px solid #556;margin:3px 0'; menu.append(sep);
       menu.append(item('Cut', () => { select(obj); X.cut(); }), item('Copy', () => { select(obj); X.copy(); }), item('Paste', () => X.paste()), item('Delete', () => { select(obj); X.run(() => e.deleteSelection()); }));

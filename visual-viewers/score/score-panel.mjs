@@ -532,6 +532,10 @@ export function mountPanel(dlg) {
   function paintSel() {
     if (!selLayer) { selLayer = document.createElement('div'); selLayer.style.cssText = 'position:absolute;left:0;top:0;pointer-events:none;z-index:2'; wrap.append(selLayer); }
     let h = ''; if (ed && ed.sel.size) for (const q of hits.marks || []) if (ed.sel.has(q.key)) h += `<div style="position:absolute;left:${q.x}px;top:${q.y0}px;width:${q.w}px;height:${q.y1 - q.y0}px;border:1px solid #2f6fe0;background:rgba(47,111,224,.22);box-sizing:border-box"></div>`;
+    if (ed && ed.barSel !== null && ed.barSel !== undefined) {   // a selected bar line: highlighted on every staff of its system
+      const hm = hits.measures.find(q => q.m === (ed.barSel < 0 ? 0 : ed.barSel)), bx = hm && (ed.barSel < 0 ? hm.x0 : hm.x1);
+      if (hm) for (const t of hm.staffs) h += `<div class="se-barsel" style="position:absolute;left:${bx - 3}px;top:${t - 3}px;width:6px;height:${4 * sp + 6}px;border:1px solid #2f6fe0;background:rgba(47,111,224,.35);border-radius:2px;box-sizing:border-box"></div>`;
+    }
     selLayer.innerHTML = h;
   }
   // copy / cut / paste: in-memory block plus a text copy on the system clipboard so other score editors can paste it too
@@ -604,7 +608,23 @@ export function mountPanel(dlg) {
     const hm = hits.measures.find(h => x >= h.x0 && x < h.x1 && y >= h.staffs[0] - 3 * sp && y <= h.staffs[h.staffs.length - 1] + 7 * sp);
     setSp(sp * f, hm ? hm.m : null);
   }
-  let drag = null;
+  let drag = null, barHint = false;
+  // The bar line under the pointer: the bar number whose right-hand line it is (-1 = the line that opens the score), or null. A few pixels either side count, at every zoom.
+  const BAR_HIT = 6;
+  function barAt(x, y) {
+    if (!ed) return null;
+    for (const h of hits.measures) {
+      const t0 = h.staffs[0] - 2, t1 = h.staffs[h.staffs.length - 1] + 4 * sp + 2; if (y < t0 || y > t1) continue;
+      if (Math.abs(x - h.x1) <= BAR_HIT && h.m < ed.count) return h.m;
+      if (h.m === 0 && Math.abs(x - h.x0) <= BAR_HIT) return -1;
+    }
+    return null;
+  }
+  function barHover(e) {
+    const r = canvas.getBoundingClientRect(), b = barAt(e.clientX - r.left, e.clientY - r.top), hit = b !== null && !hits.events.some(h => { const x = e.clientX - r.left, y = e.clientY - r.top; return x >= h.x - 4 && x <= h.x + h.w && y >= h.y0 && y <= h.y1; });
+    if (hit) { canvas.style.cursor = 'pointer'; canvas.title = 'Bar line: click to select it, then press Delete to remove it'; barHint = true; }
+    else if (barHint) { canvas.style.cursor = ''; canvas.title = ''; barHint = false; }
+  }
   function bindCanvas() {
     canvas.addEventListener('keydown', onKey);
     canvas.addEventListener('wheel', onWheel, { passive: false });
@@ -616,12 +636,13 @@ export function mountPanel(dlg) {
       const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
       const hitE = hits.events.find(h => x >= h.x - 4 && x <= h.x + h.w && y >= h.y0 && y <= h.y1);
       if (armed && e.button !== 0) return;
-      drag = { id: e.pointerId, x0: x, y0: y, hit: hitE, mode: armed ? 'arm' : null, add: e.ctrlKey || e.shiftKey, steps: 0, type: e.pointerType };
+      drag = { id: e.pointerId, x0: x, y0: y, hit: hitE, bar: !hitE && !armed && e.button === 0 ? barAt(x, y) : null, mode: armed ? 'arm' : null, add: e.ctrlKey || e.shiftKey, steps: 0, type: e.pointerType };
       if (armed) hover(e);   // a note that is not selected yet is selected when the button is released; dragging from it draws the selection box
       try { canvas.setPointerCapture(e.pointerId); } catch { /* ignore */ }
     });
     canvas.addEventListener('pointermove', e => {
       if (armed && (!drag || drag.mode === 'arm')) { if (!drag || e.pointerId === drag.id) hover(e); return; }
+      if (!drag && !armed && !ctl.tool()) barHover(e);
       if (!drag || e.pointerId !== drag.id) return; const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, dx = x - drag.x0, dy = y - drag.y0;
       if (!drag.mode && Math.hypot(dx, dy) > 5) drag.mode = drag.hit && ed.sel.has(drag.hit.key) ? 'move' : ($('se-click').checked || ($('se-pen').checked && e.pointerType === 'pen') ? 'none' : 'band');
       if (drag.mode === 'band') { const b = band(); b.hidden = false; Object.assign(b.style, { left: Math.min(drag.x0, x) + 'px', top: Math.min(drag.y0, y) + 'px', width: Math.abs(dx) + 'px', height: Math.abs(dy) + 'px' }); }
@@ -630,10 +651,15 @@ export function mountPanel(dlg) {
     const finish = e => {
       if (!drag || e.pointerId !== drag.id) return; const d = drag; drag = null; band().hidden = true; const r = canvas.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
       if (e.type === 'pointercancel') { hideGhost(); return; }
+      if (e.button === 2 && !d.hit && ed.barSel != null) return;   // right-click on a bar line: the menu keeps it selected
       if (d.mode === 'arm') { commit(x, y); return; }
       if (d.mode === 'band') { const x1 = Math.min(d.x0, x), x2 = Math.max(d.x0, x), y1 = Math.min(d.y0, y), y2 = Math.max(d.y0, y); const keys = [...hits.events, ...(hits.marks || [])].filter(h => h.x + h.w >= x1 && h.x <= x2 && h.y1 >= y1 && h.y0 <= y2).map(h => h.key); const old = d.add ? [...ed.sel] : []; ed.select([...old, ...keys.filter(k => !old.includes(k))]); say(keys.length ? keys.length + ' selected. Drag them up or down to change pitch, or use the Properties panel.' : 'Nothing in that box.'); return; }
       if (d.mode === 'move') { if (d.steps) { const keys = [...ed.sel], fine = d.fine; run(() => { if (fine) ed.transpose(d.steps); else ed.shiftStep(d.steps); say('Moved ' + Math.abs(d.steps) + (fine ? ' semitone' : ' step') + (Math.abs(d.steps) === 1 ? '' : 's') + (d.steps > 0 ? ' up.' : ' down.')); }).then(() => ed.select(keys)); } return; }
       if (d.mode === 'none') { /* fall through: click-adds mode treats a drag as a click */ }
+      if (!d.hit && d.bar !== null && d.bar !== undefined && !d.add) {   // a click on a bar line selects it (Delete removes it, Esc lets go)
+        if (ed.selectBarLine(d.bar)) { const c = ed.canDeleteBarLine(d.bar); say(c.ok ? 'Bar line selected. Press Delete to join bars ' + (d.bar + 1) + ' and ' + (d.bar + 2) + ', or Esc to let go.' : 'Bar line selected. ' + c.why); }
+        return;
+      }
       const hitE = d.hit;
       if (hitE) { run(() => { ed.setCursor(hitE.m, hitE.s, hitE.v, hitE.i + 1); if (d.add) ed.select([hitE.key], true); else ed.select([hitE.key]); const ev = ed.eventAt([hitE.m, hitE.s, hitE.v, hitE.i]); const p = ev?.k === 'n' ? ev.p : ev?.k === 'c' ? ev.p[0] : null; if (p) preview(midiOf(parsePitch(p))); }); return; }
       const hm = hits.measures.find(h => d.x0 >= h.x0 && d.x0 < h.x1 && d.y0 >= h.staffs[0] - 40 && d.y0 <= h.staffs[h.staffs.length - 1] + 4 * sp + 40);
@@ -719,7 +745,7 @@ export function mountPanel(dlg) {
   new ResizeObserver(() => schedule()).observe(wrap);
   // focus goes back to the score after any popup closes (keyboard users continue where they were)
   new MutationObserver(ms => { if (ms.some(m => [...m.removedNodes].some(n => n.classList?.contains('se-dlg'))) && !dlg.querySelector('dialog.se-dlg[open]')) canvas?.focus(); }).observe(dlg, { childList: true });
-  dlg.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (e.target.closest?.('[role=menu]')) return; if (!popup.hidden && !e.target.closest?.('dialog.se-dlg')) { e.stopPropagation(); closePopup(); return; } /* the object menu closes itself */ e.stopPropagation(); if (drag && drag.mode !== 'arm') { try { canvas.releasePointerCapture(drag.id); } catch { /* ignore */ } drag = null; band().hidden = true; say('Drag cancelled, nothing changed.'); return; } if (ctl.cancelDrag()) return; if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return; if (ctl.tool()) { ctl.disarm(); say('Tool stopped.'); return; } if (armed) disarm(); else if (ed?.sel.size) ed.select([]); else if (e.target.closest?.('dialog') === dlg) void globalThis.hmpTools?.close('score-editor'); /* nothing left to cancel: Esc leaves the editor (asks first when there are unsaved changes) */ }, true);
+  dlg.addEventListener('keydown', e => { if (e.key !== 'Escape') return; if (e.target.closest?.('[role=menu]')) return; if (!popup.hidden && !e.target.closest?.('dialog.se-dlg')) { e.stopPropagation(); closePopup(); return; } /* the object menu closes itself */ e.stopPropagation(); if (drag && drag.mode !== 'arm') { try { canvas.releasePointerCapture(drag.id); } catch { /* ignore */ } drag = null; band().hidden = true; say('Drag cancelled, nothing changed.'); return; } if (ctl.cancelDrag()) return; if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return; if (ctl.tool()) { ctl.disarm(); say('Tool stopped.'); return; } if (armed) disarm(); else if (ed?.sel.size || ed?.barSel != null) ed.select([]); else if (e.target.closest?.('dialog') === dlg) void globalThis.hmpTools?.close('score-editor'); /* nothing left to cancel: Esc leaves the editor (asks first when there are unsaved changes) */ }, true);
   dlg.addEventListener('cancel', e => { if (ed?.dirty) { e.preventDefault(); void confirmClose().then(ok => { if (ok) globalThis.hmpTools.close('score-editor'); }); } });
   window.addEventListener('beforeunload', e => { if (ed?.dirty && dlg.open) { e.preventDefault(); e.returnValue = ''; } });
   // ------------------------------------------------------------ music stand (full-screen performance view, score-stand.mjs)
