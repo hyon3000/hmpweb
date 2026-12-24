@@ -642,6 +642,19 @@
    "kind": "selenium"
   },
   {
+   "file": "test-pic-edit-sheet.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-pic-edit-sheet.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-pic-edit-sheet-lo.py",
+   "kind": "selenium",
+   "skip": "needs LibreOffice (soffice), poppler, Pillow and numpy to render the saved files; run locally"
+  },
+  {
    "file": "test-docx-float-pos.py",
    "kind": "selenium"
   },
