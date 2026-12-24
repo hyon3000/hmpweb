@@ -1226,7 +1226,7 @@ function hmpDocEditAttach(session, file) {
     if (getComputedStyle(host).position === 'static') host.style.position = 'relative';
     host.insertBefore(bar, session.container); session.editBar = bar;
     let sync = () => {
-        const de = session.docEdit, n = de ? de.count() : 0, np = de?.pictureCount?.() || 0, nt = n - np, pl = (k, w) => k + ' ' + w + (k === 1 ? '' : 's');
+        const de = session.docEdit, n = de ? de.count() : 0, np = de?.pictureEditCount?.() ?? de?.pictureCount?.() ?? 0, nt = n - np, pl = (k, w) => k + ' ' + w + (k === 1 ? '' : 's');
         count.textContent = [nt ? pl(nt, 'text edit') : '', np ? pl(np, 'picture') : ''].filter(Boolean).join(' · ');
         undo.hidden = redo.hidden = revert.hidden = !de || !(n || de.canUndo() || de.canRedo());
         undo.disabled = !de?.canUndo(); redo.disabled = !de?.canRedo(); revert.disabled = !n;

@@ -25,8 +25,8 @@
 import { prepareImage } from './doc-picture-image.mjs?v=c81773d3';
 import { isImageFile } from './doc-picture-keys.mjs?v=a9f103c9';
 
-import { PIC, isPicKey, picturesOf, textKindOf, PICK_ACCEPT } from './doc-picture-keys.mjs?v=a9f103c9';
-export { PIC, isPicKey, picturesOf, textKindOf };
+import { PIC, isPicKey, picturesOf, textKindOf, PICK_ACCEPT, editsOf } from './doc-picture-keys.mjs?v=a9f103c9';
+export { PIC, isPicKey, picturesOf, textKindOf, editsOf };
 export const LIMITS = { count: 60, bytes: 96 * 1024 * 1024, textBytes: 8 * 1024 * 1024 };
 export const HINT_SAVE_FIRST = 'Save the picture to your computer first, then drag the file here.';
 export const MSG_STATUS = 'Drag to move · corners to resize · Delete to remove';
@@ -227,16 +227,16 @@ export async function writer(path) {
 // Zip packages (docx pptx odf hwpx odg): pictures go into the parts that the text edits already changed. rep = Map(part -> bytes).
 // `parts` = the editor's own part list (names in the order the editor numbers them: a paragraph id is '<index in parts>:<n>'), so ids
 // survive split / merged / removed paragraphs; `names` = every part name of the package (saves probing for missing parts).
-export async function zipAddPictures(kind, rep, readOriginal, pictures, { parts, names } = {}) {
+export async function zipAddPictures(kind, rep, readOriginal, pictures, { parts, names, edits } = {}) {
   const m = await writer('./doc-picture-xml.mjs'); if (typeof m.addPictures !== 'function') throw friendlyErr(MSG_NO_WRITER);
   const original = async name => { try { return (await readOriginal(name)) ?? null; } catch { return null; } };
-  const getPart = async name => rep.get(name) ?? (await original(name));
-  let more; try { more = await m.addPictures(kind, getPart, pictures, { ...(parts ? { parts } : {}), ...(names ? { names: [...new Set([...names, ...rep.keys()])] } : {}), original }); } catch (e) { console.debug('addPictures failed', e); throw friendlyErr(e?.friendly || e?.code ? e.message : 'The pictures could not be added to this file.'); }
+  const getPart = async name => (rep.has(name) ? rep.get(name) : await original(name));
+  let more; try { more = await m.addPictures(kind, getPart, pictures, { ...(parts ? { parts } : {}), ...(edits ? { edits } : {}), ...(names ? { names: [...new Set([...names, ...rep.keys()])] } : {}), original }); } catch (e) { console.debug('addPictures failed', e); throw friendlyErr(e?.friendly || e?.code ? e.message : 'The pictures could not be added to this file.'); }
   for (const [k, v] of more) rep.set(k, v);
 }
-export async function flatOdfAddPictures(xmlText, pictures) {
+export async function flatOdfAddPictures(xmlText, pictures, { edits } = {}) {
   const m = await writer('./doc-picture-xml.mjs'); if (typeof m.addPicturesFlatOdf !== 'function') throw friendlyErr(MSG_NO_WRITER);
-  try { return m.addPicturesFlatOdf(xmlText, pictures); } catch (e) { console.debug('addPicturesFlatOdf failed', e); throw friendlyErr('The pictures could not be added to this file.'); }
+  try { return await m.addPicturesFlatOdf(xmlText, pictures, edits ? { edits } : {}); } catch (e) { console.debug('addPicturesFlatOdf failed', e); throw friendlyErr(e?.friendly || e?.code ? e.message : 'The pictures could not be added to this file.'); }
 }
 export async function pdfWithPictures(file, pictures, opt) {
   const m = await writer('./rebuild/pdf/pdf-pictures.mjs'); if (typeof m.savePdfWithPictures !== 'function') throw friendlyErr(MSG_NO_WRITER);

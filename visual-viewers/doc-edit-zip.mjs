@@ -40,13 +40,14 @@ function withoutZip64(x) {
 // (a picture and the like), in the order given. write(blobOrBytes) is awaited in order. Returns the number of bytes written.
 export async function writePatched(dir, replacements, write, signal) {
   const order = [...dir.entries].sort((a, b) => a.lho - b.lho);
-  const lhoNew = new Map(), patch = new Map();
+  const lhoNew = new Map(), patch = new Map(), dropped = new Set();
   let pos = 0;
   for (let i = 0; i < order.length; i++) {
     signal?.throwIfAborted();
     const en = order[i], end = i + 1 < order.length ? order[i + 1].lho : dir.cdOffset;
-    lhoNew.set(en, pos);
     const data = replacements.get(en.name);
+    if (data === null) { dropped.add(en); continue; }   // null = remove the entry (a picture's media part nothing uses any more)
+    lhoNew.set(en, pos);
     if (!data) { const blob = dir.file.slice(en.lho, end); await write(blob); pos += blob.size; continue; }
     let method = 8, body = await flateDeflate(data, { raw: true });
     if (!body || body.length >= data.length) { method = 0; body = data; }
@@ -64,7 +65,7 @@ export async function writePatched(dir, replacements, write, signal) {
   const now = new Date(), dosTime = (now.getHours() << 11 | now.getMinutes() << 5 | now.getSeconds() >> 1) & 0xffff;
   const dosDate = (Math.max(0, now.getFullYear() - 1980) << 9 | (now.getMonth() + 1) << 5 | now.getDate()) & 0xffff, added = [];
   for (const [name, data] of replacements) {
-    if (dir.byName.has(name)) continue;
+    if (dir.byName.has(name) || !data) continue;
     signal?.throwIfAborted();
     if (data.length >= Z32) throw new ZipError('This part is too large to save inside the package.');
     let method = 8, body = await flateDeflate(data, { raw: true });
@@ -80,6 +81,7 @@ export async function writePatched(dir, replacements, write, signal) {
   // re-laid-out when a value needs (or already had) a ZIP64 extra field.
   const cdStart = pos, recs = []; let cdLen = 0;
   for (const en of dir.entries) {
+    if (dropped.has(en)) continue;
     let rec = dir.cd.slice(en.cdPos, en.cdPos + en.cdLen), dv = new DataView(rec.buffer);
     const p = patch.get(en), lho = lhoNew.get(en);
     if (p) { dv.setUint16(8, p.flags, true); dv.setUint16(10, p.method, true); dv.setUint32(16, p.crc, true); }
@@ -107,7 +109,7 @@ export async function writePatched(dir, replacements, write, signal) {
     rec.set(a.nameBytes, 46); rec.set(z, 46 + a.nameBytes.length); recs.push(rec); cdLen += rec.length;
   }
   const cdOut = new Uint8Array(cdLen); let o = 0; for (const r of recs) { cdOut.set(r, o); o += r.length; }
-  const eocd = endRecords(dir.entries.length + added.length, cdLen, cdStart);
+  const eocd = endRecords(dir.entries.length - dropped.size + added.length, cdLen, cdStart);
   await write(cdOut); await write(eocd);
   return cdStart + cdOut.length + eocd.length;
 }
