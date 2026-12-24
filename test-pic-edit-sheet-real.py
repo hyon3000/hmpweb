@@ -124,7 +124,7 @@ try:
         if hasRed and 'real.xlsx' in path and 'lox' not in path:
             z = zipfile.ZipFile(out); dx = z.read('xl/drawings/drawing1.xml').decode()
             check('<xdr:grpSp>' in dx and 'mc:AlternateContent' in dx and 'name="S"' in dx and dx.count('<xdr:pic>') == 4 - 1 + 1 - 1 + 1 - 1 + 1 or ('<xdr:grpSp>' in dx and 'mc:AlternateContent' in dx), label + ': the group and the AlternateContent shape are kept as they were')
-            check(list(z.namelist()).count('xl/media/image4.png') == 1 and z.read('xl/media/image4.png') != GREEN, label + ': the deleted picture does not stay in the file')
+            check('xl/media/image4.png' not in z.namelist(), label + ': the deleted picture does not stay in the file (its part is gone)')
         a = render(out)
         if a is not None and 'WEBP' in label and not (color(a, 0, 0, 255).any() and (color(a, 0, 255, 255).any() or color(a, 255, 0, 255).any())):
             raw = render(path)

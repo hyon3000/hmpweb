@@ -222,4 +222,42 @@ if(process.env.PICSHEET_OUT){
   }
  }
 }
+
+// ---- the <drawing> tag put into a sheet as a stream: the same result however the bytes are cut into chunks
+{
+ const {insertDrawingStream}=await import('./visual-viewers/sheet-save-xlsx.mjs?v=0');
+ const rows='<row r="1"><c r="A1"><v>1</v></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>a &lt;sheetData&gt; in text</t></is></c></row>';
+ const docs={
+  plain:`<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:A2"/><sheetData>${rows}</sheetData><pageMargins left="1"/></worksheet>`,
+  withR:`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetData>${rows}</sheetData><mergeCells count="0"/><legacyDrawing r:id="rId9"/><tableParts count="0"/></worksheet>`,
+  empty:`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData/></worksheet>`,
+  none:`<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"></worksheet>`,
+ };
+ const cut=(s,n)=>(async function*(){const b=enc.encode(s);for(let i=0;i<b.length;i+=n)yield b.subarray(i,i+n)})();
+ const run=async(s,n)=>{let out='';for await(const c of insertDrawingStream(cut(s,n),'rId7'))out+=dec.decode(c,{stream:true});return out};
+ for(const [k,s] of Object.entries(docs)){
+  const ref=await run(s,1e9);let same=true;for(const n of [1,2,3,5,7,16,17,40])if(await run(s,n)!==ref){same=false;break}
+  check(same,`streamed <drawing> insert (${k}): identical for every chunk size`);
+  check(ref.split('<drawing r:id="rId7"/>').length===2&&/xmlns:r=/.test(ref.slice(0,ref.indexOf('>',ref.indexOf('<worksheet'))+1)),`streamed <drawing> insert (${k}): the tag once, xmlns:r on the root`);
+  const strip=ref.replace('<drawing r:id="rId7"/>','').replace(' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"','');
+  check(strip===s.replace(' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"',''),`streamed <drawing> insert (${k}): nothing else changed`);
+ }
+ const w=await run(docs.withR,3),i1=w.indexOf('<drawing'),i2=w.indexOf('<legacyDrawing'),i3=w.indexOf('<mergeCells');
+ check(i3<i1&&i1<i2,'streamed <drawing> insert: after mergeCells, before legacyDrawing (CT_Worksheet order)');
+}
+// ---- a package part replaced by a stream is a valid zip entry (data descriptor, CRC, sizes) and the rest is copied as it was
+{
+ const {ZipPkg}=await import('./visual-viewers/sheet-save-xlsx.mjs?v=0');
+ const big='<root>'+'x'.repeat(300000)+'</root>',z=makeZip([['a.xml','<a/>'],['b.xml',big],['c.txt','tail']]);
+ const f=Object.assign(new Blob([z]),{name:'t.zip'});
+ const pkg=await ZipPkg.open(f);
+ pkg.pipe('b.xml',async function*(src){for await(const c of src)yield enc.encode(dec.decode(c).replace('<root>','<ROOT>'))});
+ pkg.remove('c.txt');
+ const parts=[];await pkg.flush(async b=>{parts.push(b)});const out=new Blob(parts);
+ const dir=await readDirectory(Object.assign(out,{name:'o.zip'}));
+ const b=await readEntry(dir,'b.xml',1<<24);
+ check(dec.decode(b)==='<ROOT>'+'x'.repeat(300000)+'</root>'&&dec.decode(await readEntry(dir,'a.xml'))==='<a/>','streamed zip entry: content right, the others copied');
+ check(!dir.byName.has('c.txt')&&dir.entries.length===2,'removePart-style removal: the entry is gone from the directory');
+ check(dir.byName.get('b.xml').csize<2000&&(dir.byName.get('b.xml').flags&8)===8,'streamed zip entry is deflated and uses a data descriptor');
+}
 console.log(bad?`FAILED ${bad} of ${good+bad}`:`all ${good} passed`);process.exit(bad?1:0);

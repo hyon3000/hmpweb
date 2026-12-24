@@ -1,6 +1,6 @@
 // Spreadsheet save, Excel side: patch an existing .xlsx/.xlsm/.xltx package (cell edits + pictures) or build a new .xlsx from cells.
 // Pure functions over a small package object (ZipPkg = source file + replaced parts, MemPkg = parts held in memory): no worker, no DOM.
-import {readDirectory,readEntry,writePatched,crc32} from './doc-edit-zip.mjs?v=1b63028d';
+import {readDirectory,readEntry,entryChunks,writePatched,crc32} from './doc-edit-zip.mjs?v=1b63028d';
 import {deflate} from './office-region/flate.mjs?v=7806cbf2';
 import {resolvePart,relPart} from './office-region/ooxml-parts.mjs?v=328752b0';
 import {zipBlob} from './office-region/zip-build.mjs?v=36bc7e2a';
@@ -21,8 +21,15 @@ export class ZipPkg{
  constructor(dir){this.dir=dir;this.repl=new Map()}
  static async open(file){return new ZipPkg(await readDirectory(file))}
  has(n){return this.repl.has(n)?this.repl.get(n)!==null:this.dir.byName.has(n)}
- async read(n){if(this.repl.has(n))return this.repl.get(n);try{return await readEntry(this.dir,n,MAXPART)}catch(e){if(e?.message==='too large')throw new SaveLimit('This sheet is too large to save with changes here. Please use a smaller sheet.');throw e}}
+ async read(n){if(this.repl.has(n)){const v=this.repl.get(n);if(typeof v==='function'){const parts=[];let size=0;for await(const c of v()){size+=c.length;if(size>MAXPART)throw new SaveLimit('This sheet is too large to save with changes here. Please use a smaller sheet.');parts.push(c)}return new Uint8Array(await new Blob(parts).arrayBuffer())}return v}try{return await readEntry(this.dir,n,MAXPART)}catch(e){if(e?.message==='too large')throw new SaveLimit('This sheet is too large to save with changes here. Please use a smaller sheet.');throw e}}
  write(n,b){this.repl.set(n,typeof b==='string'?te.encode(b):b)}
+ // pipe(name, fn): the part becomes fn(its old bytes as an async iterable) -> async iterable of bytes, run while the file is written (nothing is held whole)
+ pipe(n,fn){
+  const prev=this.repl.get(n);
+  if(prev===null||(prev===undefined&&!this.dir.byName.has(n)))throw new Error('no such part');
+  const src=typeof prev==='function'?prev:prev?async function*(){yield prev}:()=>entryChunks(this.dir,n);
+  this.repl.set(n,()=>fn(src()));
+ }
  remove(n){this.repl.set(n,null)} // a part nothing uses any more: writePatched leaves it out of the saved file
  names(){return [...new Set([...this.dir.byName.keys(),...this.repl.keys()])].filter(n=>this.has(n))}
  flush(write,signal){return writePatched(this.dir,this.repl,write,signal)}
@@ -32,6 +39,7 @@ export class MemPkg{
  has(n){return this.map.has(n)}
  async read(n){return this.map.get(n)||null}
  write(n,b){this.map.set(n,typeof b==='string'?te.encode(b):b)}
+ async pipe(n,fn){const parts=[];async function* one(b){yield b}for await(const c of fn(one(this.map.get(n)||new Uint8Array(0))))parts.push(c);this.map.set(n,new Uint8Array(await new Blob(parts).arrayBuffer()))}
  remove(n){this.map.delete(n)}
  names(){return [...this.map.keys()]}
  // every part deflated; the zip is built as a Blob and handed over in slices
@@ -135,13 +143,45 @@ function updateDimension(xml,maxR,maxC){
 }
 // the schema's slot for <drawing>: before these (CT_Worksheet order), otherwise at the end
 const AFTER_DRAWING=['legacyDrawing','legacyDrawingHF','drawingHF','picture','oleObjects','controls','webPublishItems','tableParts','extLst'];
-function insertDrawingRef(xml,rid){
- let at=-1;for(const n of AFTER_DRAWING){const i=xml.search(new RegExp(`<${n}[\\s>/]`));if(i>=0&&(at<0||i<at))at=i}
- if(at<0)at=xml.lastIndexOf('</worksheet>');
+const R_NS='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const drawingTag=rid=>`<drawing r:id="${rid}"/>`;
+// the tag goes into the text that follows </sheetData> (the head of a worksheet never holds any of these elements)
+function insertDrawingTail(tail,rid){
+ let at=-1;for(const n of AFTER_DRAWING){const i=tail.search(new RegExp(`<${n}[\\s>/]`));if(i>=0&&(at<0||i<at))at=i}
+ if(at<0)at=tail.lastIndexOf('</worksheet>');
  if(at<0)throw new Error('bad worksheet');
- let out=xml.slice(0,at)+`<drawing r:id="${rid}"/>`+xml.slice(at);
- if(!/<worksheet\b[^>]*\sxmlns:r=/.test(out))out=out.replace(/<worksheet\b/,'<worksheet xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"');
- return out;
+ return tail.slice(0,at)+drawingTag(rid)+tail.slice(at);
+}
+const withRNs=head=>/<worksheet\b[^>]*\sxmlns:r=/.test(head)?head:head.replace(/<worksheet\b/,`<worksheet xmlns:r="${R_NS}"`);
+// Streamed: the sheet passes through unchanged up to </sheetData> (only its root tag may gain xmlns:r), and only the small text after it is held.
+export async function* insertDrawingStream(src,rid){
+ const dec=new TextDecoder(),enc=new TextEncoder();let buf='',phase=0,opened=false;const TAILMAX=64*1048576,HEADMAX=16*1048576;let tail='';
+ const tooBig=()=>new SaveLimit('This sheet is too large to save with changes here. Please use a smaller sheet.');
+ const feed=async function*(text){
+  buf+=text;
+  if(phase===0){
+   const m=/<sheetData(?=[\s>/])/.exec(buf);
+   if(!m){if(buf.length>HEADMAX)throw tooBig();return}
+   yield enc.encode(withRNs(buf.slice(0,m.index)));buf=buf.slice(m.index);phase=1;
+  }
+  if(phase===1){
+   if(!opened){
+    const sc=/^<sheetData\b[^>]*?\/>/.exec(buf);
+    if(sc){yield enc.encode(sc[0]);tail=buf.slice(sc[0].length);buf='';phase=2;return}
+    if(!/^<sheetData\b[^>]*>/.test(buf)){if(buf.length<65536)return;throw new Error('bad worksheet')}   // the opening tag itself is not complete yet
+    opened=true;
+   }
+   const e=buf.indexOf('</sheetData>');
+   if(e>=0){const end=e+'</sheetData>'.length;yield enc.encode(buf.slice(0,end));tail=buf.slice(end);buf='';phase=2;return}
+   const keep=Math.min(buf.length,16);yield enc.encode(buf.slice(0,buf.length-keep));buf=buf.slice(buf.length-keep);return;
+  }
+  tail+=buf;buf='';if(tail.length>TAILMAX)throw tooBig();
+ };
+ for await(const c of src)yield*feed(dec.decode(c,{stream:true}));
+ yield*feed(dec.decode());
+ if(phase===0){yield enc.encode(withRNs(insertDrawingTail(buf,rid)));return}   // no sheetData at all: the whole (small) text
+ if(phase===1)throw new Error('bad worksheet');
+ yield enc.encode(insertDrawingTail(tail,rid));
 }
 
 /* ------------------------------------------------------------------ pictures */
@@ -162,7 +202,7 @@ function withCrop(xml,c){
 }
 const imgExt=m=>m==='image/png'?'png':'jpg';
 async function addPictures(pkg,ct,sheetPart,list,counters){
- const relsName=relPart(sheetPart);let sheetRels=txt(await pkg.read(relsName)),sheetXml=null;
+ const relsName=relPart(sheetPart);let sheetRels=txt(await pkg.read(relsName));
  let drawingPart=await drawingPartOf(pkg,sheetPart);
  let dxml;
  if(drawingPart){dxml=txt(await pkg.read(drawingPart))}
@@ -171,10 +211,9 @@ async function addPictures(pkg,ct,sheetPart,list,counters){
   drawingPart=`xl/drawings/drawing${n}.xml`;
   const rid=nextRid(sheetRels);
   sheetRels=relsAdd(sheetRels,rid,T_DRAWING,'../drawings/drawing'+n+'.xml');
-  sheetXml=insertDrawingRef(txt(await pkg.read(sheetPart)),rid);
   ct=ctOverride(ct,drawingPart,'application/vnd.openxmlformats-officedocument.drawing+xml');
   dxml=`${XML_DECL}<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"></xdr:wsDr>`;
-  pkg.write(relsName,sheetRels);pkg.write(sheetPart,sheetXml);
+  pkg.write(relsName,sheetRels);await pkg.pipe(sheetPart,src=>insertDrawingStream(src,rid));
  }
  const dRels=relPart(drawingPart);let drels=txt(await pkg.read(dRels));
  let id=1;for(const m of dxml.matchAll(/<(?:\w+:)?cNvPr\b[^>]*?\bid="(\d+)"/g))id=Math.max(id,+m[1]+1);

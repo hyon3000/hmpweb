@@ -15,7 +15,7 @@ def png(w, h, rgb):
     return b'\x89PNG\r\n\x1a\n' + ch(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0)) + ch(b'IDAT', zlib.compress(raw)) + ch(b'IEND', b'')
 REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'; E = 12700; ROWS = 3000000; AT = (3, 2000000, 2900000)
 def rels(items): return '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + ''.join(f'<Relationship Id="{i}" Type="{REL}/{t}" Target="{g}"/>' for i, t, g in items) + '</Relationships>'
-def make_xlsx(path):
+def make_xlsx(path, drawing=True):
     pic = lambda i: f'<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="{i}" name="P{i}"/><xdr:cNvPicPr/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"/></xdr:spPr></xdr:pic>'
     dr = f'<?xml version="1.0"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="{REL}">'
     for k, r in enumerate(AT): dr += f'<xdr:oneCellAnchor><xdr:from><xdr:col>{k+1}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>{r}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="{40*E}" cy="{40*E}"/>{pic(k+2)}<xdr:clientData/></xdr:oneCellAnchor>'
@@ -28,7 +28,8 @@ def make_xlsx(path):
             f.write(f'<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="{REL}"><sheetData>'.encode())
             for r0 in range(1, ROWS + 1, 10000):
                 f.write(''.join(f'<row r="{r}"><c r="A{r}"><v>{r}</v></c><c r="B{r}" t="inlineStr"><is><t>row number {r} of the big sheet</t></is></c><c r="C{r}"><v>{r*3}</v></c></row>' for r in range(r0, r0 + 10000)).encode())
-            f.write(b'</sheetData><drawing r:id="rId1"/></worksheet>')
+            f.write(b'</sheetData><pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>' + (b'<drawing r:id="rId1"/>' if drawing else b'') + b'</worksheet>')
+        if not drawing: return
         z.writestr('xl/worksheets/_rels/sheet1.xml.rels', rels([('rId1', 'drawing', '../drawings/drawing1.xml')]))
         z.writestr('xl/drawings/drawing1.xml', dr + '</xdr:wsDr>'); z.writestr('xl/drawings/_rels/drawing1.xml.rels', rels([('rId1', 'image', '../media/image1.png')])); z.writestr('xl/media/image1.png', png(40, 40, (255, 0, 0)))
 ODF = 'xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0" xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink"'
@@ -49,7 +50,7 @@ def run(mode, path, ext):
     return (json.loads(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 and r.stdout.strip() else None), int(r.stderr.strip().splitlines()[-1]) // 1024 if r.stderr.strip() else -1, r.stderr
 try:
     if not NODE or not os.path.exists('/usr/bin/time'): print('skip: node or /usr/bin/time is missing'); sys.exit(0)
-    x, o = tmp + '/big.xlsx', tmp + '/big.ods'; make_xlsx(x); make_ods(o)
+    x, o, nd = tmp + '/big.xlsx', tmp + '/big.ods', tmp + '/nodrawing.xlsx'; make_xlsx(x); make_ods(o); make_xlsx(nd, drawing=False)
     zi = zipfile.ZipFile(x).getinfo('xl/worksheets/sheet1.xml'); check(zi.file_size > 400 * 1048576, 'the xlsx sheet is %d MB of XML (the old limit was 160 MB)' % (zi.file_size // 1048576))
     for label, path, ext, mode in (('xlsx scan', x, 'xlsx', 'scan'), ('xlsx edit + save', x, 'xlsx', 'save'), ('ods scan', o, 'ods', 'scan')):
         res, peak, err = run(mode, path, ext)
@@ -57,6 +58,26 @@ try:
         check(res['pictures'] == [r for r in AT], label + ': all three pictures found, including the one at row 2 900 000')
         check(peak < 400, label + ': peak memory %d MB (the sheet XML is not held in memory)' % peak)
         if mode == 'save': check(res['saved'] > 60 * 1048576 and res['saveExt'] == 'xlsx', label + ': the saved workbook is complete (%d MB written)' % (res['saved'] // 1048576))
+    # a new picture on a huge sheet that has no drawing yet: the sheet streams through, the <drawing> tag goes in after </sheetData>
+    out = tmp + '/added.xlsx'
+    r = subprocess.run(['/usr/bin/time', '-f', '%M', 'taskset', '-c', '0-15', 'nice', '-n', '10', NODE, 'test-pic-edit-sheet-big.mjs', 'add', nd, 'xlsx', out], cwd=ROOT, capture_output=True, text=True)
+    peak = int(r.stderr.strip().splitlines()[-1]) // 1024 if r.stderr.strip() else -1
+    ok = r.returncode == 0 and os.path.exists(out)
+    check(ok, 'new picture on a huge sheet without a drawing: saved' + ('' if ok else ' ' + r.stderr[-300:]))
+    check(ok and peak < 400, 'new picture on a huge sheet: peak memory %d MB (the sheet XML is not held in memory)' % peak)
+    if ok:
+        zo, zn = zipfile.ZipFile(nd), zipfile.ZipFile(out)
+        check(zn.testzip() is None, 'the saved workbook passes the zip CRC test (streamed part, data descriptor)')
+        a, b = zo.getinfo('xl/worksheets/sheet1.xml'), zn.getinfo('xl/worksheets/sheet1.xml')
+        check(b.file_size == a.file_size + len('<drawing r:id="rId1"/>'), 'the sheet grew by exactly the drawing tag (%d bytes)' % (b.file_size - a.file_size))
+        data_tail = b''
+        with zn.open('xl/worksheets/sheet1.xml') as f:
+            while True:
+                c = f.read(1 << 24)
+                if not c: break
+                data_tail = (data_tail + c)[-600:]
+        check(b'</sheetData><pageMargins' in data_tail and data_tail.rstrip().endswith(b'<drawing r:id="rId1"/></worksheet>'), 'the tag sits after pageMargins, before </worksheet> (CT_Worksheet order)')
+        check('xl/drawings/drawing1.xml' in zn.namelist() and any(n.startswith('xl/media/') for n in zn.namelist()) and b'xl/drawings/drawing1.xml' in zn.read('xl/worksheets/_rels/sheet1.xml.rels').replace(b'../', b'xl/'), 'the drawing, its picture and the sheet relationship were added')
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
 print('all %d passed' % good if not bad else 'FAILED %d of %d' % (bad, good + bad)); sys.exit(1 if bad else 0)

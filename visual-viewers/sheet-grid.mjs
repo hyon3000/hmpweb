@@ -60,6 +60,7 @@ const CSS=`
 `;
 const live=new Set();
 // Screen point -> {kind:'cell', sheet, row, col, dx, dy} (0-based cell, offset inside it in pt at 100%), or null when the point is not over a cell of a mounted sheet.
+const OVB=typeof CSS!=='undefined'&&!!CSS.supports&&CSS.supports('object-view-box','inset(10%)');   // a crop drawn by the browser itself where it can
 export function pictureTarget(clientX,clientY){for(const g of [...live].reverse()){const r=g.hit(clientX,clientY);if(r)return r}return null}
 // On-screen rectangle of a cell (current zoom and scroll), or null when that sheet is not the one shown.
 export function cellBoxRect(sheet,row,col){for(const g of [...live].reverse()){const r=g.box(sheet,row,col);if(r)return r}return null}
@@ -244,7 +245,13 @@ export function mountGrid(container,provider,{signal,title='Sheet'}={}){
     if(have)im.src=have;else{const sh=sheet;provider.picture(sheet,k).then(res=>{if(!res||destroyed||!picImgs.has(key)||sh!==sheet){return}const u=URL.createObjectURL(new Blob([res.data],{type:res.mime}));picUrls.set(key,u);im.src=u}).catch(()=>{})}
    }
    im.style.cssText=`left:${x}px;top:${y}px;width:${r.w}px;height:${r.h}px`;
-   {const c=p.crop;if(c&&(c.l||c.t||c.r||c.b))im.style.objectViewBox=`inset(${c.t*100}% ${c.r*100}% ${c.b*100}% ${c.l*100}%)`}
+   {const c=p.crop;if(c&&(c.l||c.t||c.r||c.b)){
+    const ins=`inset(${c.t*100}% ${c.r*100}% ${c.b*100}% ${c.l*100}%)`;
+    if(OVB)im.style.objectViewBox=ins;
+    else{ // no object-view-box (Firefox): draw the whole picture, scaled so the kept part fills the box, and clip it to that part
+     const fw=r.w/Math.max(0.05,1-c.l-c.r),fh=r.h/Math.max(0.05,1-c.t-c.b);
+     im.style.cssText=`left:${x-c.l*fw}px;top:${y-c.t*fh}px;width:${fw}px;height:${fh}px;clip-path:${ins}`;
+    }}}
   });
   for(const [key,im] of picImgs)if(!keep.has(key)){im.style.display='none';if(picImgs.size>40)dropPic(key)}else im.style.display='';
  }

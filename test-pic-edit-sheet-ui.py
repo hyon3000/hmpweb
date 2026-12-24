@@ -289,6 +289,10 @@ def run_format(ext):
     if not res.get('ok'): return
     out = tmp / ('edited.' + ext); out.write_bytes(bytes(res['data']))
     if os.environ.get('KEEP'): shutil.copy(out, os.environ['KEEP'] + '/edited.' + ext)
+    if ext != 'fods':
+        nm = zipfile.ZipFile(out).namelist()
+        check(f'{ext}: the deleted picture B\'s file is no longer in the package (not just emptied)', not any(n.endswith('/B.png') for n in nm), str(nm))
+        if ext == 'ods': check('ods: and the manifest no longer lists it', b'B.png' not in zipfile.ZipFile(out).read('META-INF/manifest.xml'))
     launch(1280, 800)
     ok = open_file(out, 4); check(f'{ext}: the saved file opens in HMP', ok)
     names = js("return [...document.querySelectorAll('.hsg-pics img')].map(e=>e.alt)")
@@ -302,15 +306,32 @@ def run_format(ext):
     lz = {p['name']: p for p in l}
     check(f'{ext}: reopened: Z2 is behind Z1 (z order)', 'Z1' in lz and 'Z2' in lz and lz['Z2']['z'] < lz['Z1']['z'], str((lz.get('Z1') and lz['Z1']['z'], lz.get('Z2') and lz['Z2']['z'])))
     shot(f'{ext}-5-reopened-1280')
+    # the grid draws the file's own crop (with object-view-box, or where the browser has none, a scaled and clipped picture): the kept half is cyan, the cut half magenta
+    vis = js("""const out=[];for(const e of document.querySelectorAll('.hsg-pics img')){if(e.alt!=='A'||e.style.display==='none')continue;const r=e.getBoundingClientRect();let l=r.left,t=r.top,w=r.width,h=r.height;
+      const m=/inset\\(([\\d.e-]+)% ([\\d.e-]+)% ([\\d.e-]+)% ([\\d.e-]+)%\\)/.exec(e.style.clipPath||'');if(m){l+=r.width*m[4]/100;t+=r.height*m[1]/100;w=r.width*(1-m[4]/100-m[2]/100);h=r.height*(1-m[1]/100-m[3]/100)}
+      out.push({l:l,t:t,w:w,h:h,crop:!!(m||e.style.objectViewBox)})}return out""")
+    try:
+        from PIL import Image
+        im = Image.open(io.BytesIO(d.get_screenshot_as_png())).convert('RGB')
+        px = lambda v, fx: im.getpixel((int(v['l'] + v['w'] * fx), int(v['t'] + v['h'] / 2)))
+        good = [v for v in vis if v['crop'] and v['l'] > 0 and v['t'] > 0 and v['t'] + v['h'] < im.height]
+        check(f'{ext}: reopened: the grid draws the crop (only the cyan half is seen, two pictures)', len(good) == 2 and all(px(v, .15)[0] < 60 and px(v, .15)[1] > 200 and px(v, .85)[0] < 60 for v in good), str(vis))
+    except ImportError: pass
     probes(out, ext, entries)
 
 try:
     for ext in formats: run_format(ext)
     if 'xlsx' in formats:   # phone width: browser zoom makes the css viewport 390 px wide (headless Firefox is never narrower than 450)
-        launch(1280, 800, dpp=1280 / 390)
-        if open_file(tmp / 'pics.xlsx', 4):
-            r = img('A'); click(*center(r)); wait(lambda: sel() is not None, 15)
-            w = js("return innerWidth"); check('phone width: the sheet is shown and a picture can be selected (css width %s)' % w, w <= 450 and sel() is not None, str(sel()))
+        launch(450, 844, dpp=round(450 / 390, 4))
+        ok = open_file(tmp / 'pics.xlsx', 1); check('phone width: the sheet opens with its pictures', ok)
+        if ok:
+            r = img('A'); click(*corner(r)); wait(lambda: sel() is not None, 15)
+            w = js("return innerWidth"); check('phone width: a picture can be selected (css width %s)' % w, w <= 392 and sel() is not None, str(sel()))
+            L = layer(sel()) if sel() else None; b = bar()
+            check('phone width: the tools show and stay on the screen', bool(b) and js("const b=document.querySelector('.hmp-pic-bar').getBoundingClientRect();return b.left>=-1&&b.right<=innerWidth+1"), str(b))
+            if L:   # a resize with a finger-sized drag
+                h = handle(sel(), 'se'); k0 = sel(); drag(h['x'], h['y'], h['x'] + 20, h['y'] + 10); time.sleep(.6); e = store().get(k0)
+                check('phone width: the corner handle resizes', e and e['width'] > e['ref']['width'] + 4, str(e and (e['width'], e['ref']['width'])))
             shot('xlsx-6-phone-390')
 finally:
     quit_(); shutil.rmtree(tmp, ignore_errors=True)
