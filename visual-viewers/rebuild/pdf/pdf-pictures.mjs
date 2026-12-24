@@ -15,7 +15,7 @@
 import { Lexer, parseValue, Ref, Name, Str, Stream, Op, PdfDoc, serValue } from './pdf-objs.mjs?v=d7a6faf0';
 import { PdfWriter, latin1, pdfNum } from './pdf-writer.mjs?v=ead3f090';
 import { Rd, PdfFile } from './pdf-lazy.mjs?v=34abe89a';
-import { writeImageXObject, writeRgbaXObject, putStream } from './pdf-image.mjs?v=62109816';
+import { writeImageXObject, writeRgbaXObject, putStream, parseJpeg } from './pdf-image.mjs?v=62109816';
 import { walkPage, applySplices, imageShown, inv as invMat, IDENT, friendlyErr } from './pdf-paints.mjs?v=0';
 
 const friendly = (code, msg) => Object.assign(new Error(msg), { code, friendly: true });
@@ -152,7 +152,7 @@ function planEdits(edits) {
           let start = '', end = '';
           for (const [key, b] of buckets) {
             if (!b.list.length) continue; const text = b.list.map(it => it.text(b.ctm)).join('');
-            if (key === 'start') start = text; else if (key === 'end') end = text; else splices.push({ s: b.pos, e: b.pos, text });
+            if (key === 'start') start = text; else if (key === 'end') end = text; else splices.push({ s: b.pos, e: b.pos, text: ' ' + text });
           }
           return { splices, start, end };
         },
@@ -313,6 +313,24 @@ export async function savePdfWithPictures(file, pictures, opts = {}) {
     }
     throw e;
   }
+}
+
+
+// ---------------------------------------------------------------- the stored JPEG of one paint (for Copy)
+/** The JPEG bytes exactly as stored for paint k of a page (a plain DCT image without transparency, gray or RGB), or null (then PDF.js decodes it). Not for protected files. */
+export async function jpegOfPaint(file, pageIndex, k, w, h) {
+  const rd = new Rd(file), pdf = new PdfFile(rd); await pdf.open(); if (pdf.trailer.Encrypt) return null;
+  const pg = await pdf.findPage(pageIndex), r = x => pdf.res(x), dec = new PdfDoc(new Uint8Array(0));
+  const streamBytes = async (ref, obj) => dec.decode(new Stream(obj.dict, await rd.slice(obj.pos, obj.pos + obj.len)));
+  const rc = await r(pg.dict.Contents), co = pg.dict.Contents === undefined ? [] : Array.isArray(rc) ? rc : [pg.dict.Contents], parts = [];
+  for (const c of co) { const obj = await r(c); if (obj?.dict) { parts.push(await streamBytes(c, obj)); parts.push(Uint8Array.of(10)); } }
+  const bytes = concat(...parts), env = { pdf, streamBytes, alloc: () => 0, putForm: async () => {} };
+  const { found } = await walkPage(env, bytes, (await r(pg.inh.Resources)) || {}, new Map([[k, { w, h, remove: false }]]));
+  const f = found.get(k); if (!f?.ref) return null;
+  const obj = await r(f.ref), d = obj?.dict; if (!d || d.SMask !== undefined || d.Mask !== undefined) return null;
+  const flt = await r(d.Filter), n = Array.isArray(flt) ? (flt.length === 1 ? (await r(flt[0]))?.n : '') : flt?.n; if (n !== 'DCTDecode' && n !== 'DCT') return null;
+  const raw = await rd.slice(obj.pos, obj.pos + obj.len), j = parseJpeg(raw); if (![1, 3].includes(j.comps) || !j.width || !j.height) return null;
+  return { bytes: raw, width: j.width, height: j.height };
 }
 
 // ---------------------------------------------------------------- DVI: a new PDF, one picture per page
