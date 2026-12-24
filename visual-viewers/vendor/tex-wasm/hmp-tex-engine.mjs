@@ -13,9 +13,13 @@ const WASM = new URL('./swiftlatex/swiftlatexpdftex.wasm', import.meta.url).href
 // hosted copy in the storage repo (static hosting cannot hold the ~115 MB tree). Only files LaTeX asks for are fetched.
 const LOCAL_TREE = new URL('./texlive/', import.meta.url).href;
 const STORAGE_TREE = 'https://raw.githubusercontent.com/hyon3000/hmpweb_storage/main/visual-viewers/vendor/tex-wasm/texlive/';
+// Shared hosted-storage helper (retry + raw / jsDelivr fallback). This module also works without it (plain fetch).
+try { await import('../../../hmp-storage-fetch.js?v=0'); } catch { /* helper missing: plain fetch */ }
+const readTree = (base, name) => globalThis.hmpStorage && base.startsWith(globalThis.hmpStorage.RAW_BASE)
+  ? globalThis.hmpStorage.fetchStorage(base + name) : fetch(base + name);
 async function hasTree(base) {
   try {
-    const r = await fetch(base + 'manifest.json');
+    const r = await readTree(base, 'manifest.json');
     if (!r.ok) return false;
     const list = JSON.parse(await r.text());
     return Array.isArray(list) && list.includes('10/swiftlatexpdftex.fmt');

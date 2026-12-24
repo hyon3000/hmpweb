@@ -6005,7 +6005,7 @@ async function getReverseLocalModels(onStage,signal) {
     signal?.addEventListener('abort',abort,{once:true});
     const timer=setTimeout(()=>control.abort(),120000);let bytes;
     try{
-      if(location.protocol==='file:')throw Error('Local HTML requires selecting model files');const response=await fetch(hmpAssetUrl(REVERSE_MODEL_FILES[name]||name),{signal:control.signal,cache:'default'});
+      if(location.protocol==='file:')throw Error('Local HTML requires selecting model files');const response=await (globalThis.hmpFetchAsset?hmpFetchAsset(REVERSE_MODEL_FILES[name]||name,{signal:control.signal}):fetch(hmpAssetUrl(REVERSE_MODEL_FILES[name]||name),{signal:control.signal,cache:'default'}));
       if(!response.ok)throw Error('HTTP '+response.status);bytes=await response.arrayBuffer();
     }catch(e){signal?.throwIfAborted();onStage('Automatic loading unavailable for '+name+': '+e.message);}
     finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
@@ -7893,7 +7893,7 @@ const saved=new Map(),pending=new Map();
 // ONNX Runtime Web 1.23.2 static files (hmpweb/ort/), no longer embedded in the HTML.
 const ORT_SHA256={"ort.webgpu.min.mjs":"8ae8f1340dd86f8aaa5acc0fd5ec2f42ae874ffd7c9cd804281b73fd177c9864","ort-wasm-simd-threaded.asyncify.mjs":"249b4dc791f081d33bd11760bfd669fe85f97289e679bbeb291b874272125dff","ort-wasm-simd-threaded.asyncify.wasm":"babec0bbddb6d3082623b99b7e1391b75e0729bcca076ff8424d7753af97fada","ort.all.min.mjs":"beb21a31851e20bef9f0f329e5dec5429d123193005f81857e5aadb60181e6df","ort-wasm-simd-threaded.jsep.mjs":"c7b70c8003f077c62849e15275d0b1f1d1cf1a6dfc63b967400567c7224bfdbe","ort-wasm-simd-threaded.jsep.wasm":"ac0d8f1cfbf2732420ad78a86072b8507253c63885a61c3fd640b3055256d31d"};
 exports.getLocalOrt=async function(signal,mode="native"){if(saved.has(mode))return saved.get(mode);if(pending.has(mode))return pending.get(mode);const job=(async()=>{
- signal?.throwIfAborted();const loaded={};for(const n of runtimeNames[mode]){let r;try{r=await fetch(hmpAssetUrl('ort/'+n),{signal});}catch(e){signal?.throwIfAborted();throw Error('ONNX Runtime file could not be loaded: ort/'+n+(location.protocol==='file:'?' (open HMP from a web server)':''));}if(!r.ok)throw Error('ONNX Runtime file missing: ort/'+n+' (HTTP '+r.status+')');const buf=await r.arrayBuffer();signal?.throwIfAborted();const verified=await hmpVerifiedRuntimeBytes(buf,ORT_SHA256[n],n.endsWith('.mjs'),'ONNX Runtime file ort/'+n);signal?.throwIfAborted();loaded[n]=new File([verified],n);}saved.set(mode,loaded);return loaded;
+ signal?.throwIfAborted();const loaded={};for(const n of runtimeNames[mode]){let r;try{r=await (globalThis.hmpFetchAsset?hmpFetchAsset('ort/'+n,{signal}):fetch(hmpAssetUrl('ort/'+n),{signal}));}catch(e){signal?.throwIfAborted();throw Error('ONNX Runtime file could not be loaded: ort/'+n+(location.protocol==='file:'?' (open HMP from a web server)':''));}if(!r.ok)throw Error('ONNX Runtime file missing: ort/'+n+' (HTTP '+r.status+')');const buf=await r.arrayBuffer();signal?.throwIfAborted();const verified=await hmpVerifiedRuntimeBytes(buf,ORT_SHA256[n],n.endsWith('.mjs'),'ONNX Runtime file ort/'+n);signal?.throwIfAborted();loaded[n]=new File([verified],n);}saved.set(mode,loaded);return loaded;
  })();pending.set(mode,job);try{return await job;}finally{pending.delete(mode);}};
 },"./ort-worker-local.js":function(module,exports,require){async function loadLocalOrt(files){
  const names=["ort.wasm.min.mjs","ort-wasm-simd-threaded.mjs","ort-wasm-simd-threaded.wasm"];
