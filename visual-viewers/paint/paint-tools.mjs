@@ -25,7 +25,8 @@ export const TOOL_NAMES = {
 /* ===================== pointer plumbing ===================== */
 // Pointer events of a view's stage go to the active tool in document pixels. view: the main view, or another view of the
 // same picture (Window > New view); detach() undoes it. Holding R and dragging turns the view (Shift: 15° steps); when R
-// was only held for that, the tool from before comes back on release (R alone still picks the blur tool).
+// was only held for that, the tool from before comes back on release (R alone still picks the blur tool). A tool with
+// turnsView (the Rotate view tool) turns the view with every drag, a finger's too.
 export function attachPointer(app, view = app.view) {
   const st = view.stage, pointers = new Map(), main = view === app.view;
   let pan = null, pinch = null, active = null, spaceDown = false, last = null, turn = null;
@@ -40,7 +41,8 @@ export function attachPointer(app, view = app.view) {
   const down = e => {
     if (e.target !== st && !e.target.classList?.contains('pt-cv') && !e.target.classList?.contains('pt-ov')) return; // the text box and its grip
     if (e.button === 1 || (e.button === 0 && (spaceDown || app.toolId === 'hand'))) { pan = { x: e.clientX, y: e.clientY, id: e.pointerId }; st.setPointerCapture(e.pointerId); e.preventDefault(); return; }
-    if (e.button === 0 && app.turnKey?.held && e.pointerType !== 'touch') { turn = { id: e.pointerId, a0: angleAt(e), r0: view.rot }; app.turnKey.used = true; try { st.setPointerCapture(e.pointerId); } catch { /* fine */ } e.preventDefault(); return; }
+    const turning = (app.turnKey?.held && e.pointerType !== 'touch') || (app.tool?.turnsView && !turn); // R held, or the Rotate view tool
+    if (e.button === 0 && turning) { turn = { id: e.pointerId, a0: angleAt(e), r0: view.rot }; if (app.turnKey?.held) app.turnKey.used = true; try { st.setPointerCapture(e.pointerId); } catch { /* fine */ } e.preventDefault(); return; }
     if (e.pointerType === 'touch') {
       pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       if (pointers.size === 2) { // a second finger: pinch and pan instead of drawing

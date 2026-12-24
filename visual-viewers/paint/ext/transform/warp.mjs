@@ -116,7 +116,7 @@ export default {
   name: 'Warp',
   setup(paint) {
     paint.addTool({
-      id: 'warp', name: 'Warp', icon: '▦',
+      id: 'warp', name: 'Warp', icon: '▦', group: 'move',
       create: p => new WarpTool(p),
       options: ui => {
         const change = () => { const t = current; if (t?.ses?.active) t.optionChanged(); else syncOptions(); };

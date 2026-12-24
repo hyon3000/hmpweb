@@ -112,6 +112,9 @@ T.discPicture = (w, h, cx, cy, rr) => { const d = new Uint8ClampedArray(w * h * 
 T.gridPicture = (w, h) => { const d = new Uint8ClampedArray(w * h * 4).fill(255);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = (y * w + x) * 4; if (x % 50 < 2 || y % 50 < 2) d.set([150, 160, 180, 255], o); if (x >= 960 && x < 1040 && y >= 710 && y < 790) d.set([0, 0, 0, 255], o); }
   T.app.openDoc({ width: w, height: h, resolution: 96, layers: [{ name: 'Background', x: 0, y: 0, width: w, height: h, data: d, opacity: 1, visible: true, blend: 'normal' }] }, 'test-grid.png'); T.app.view.fit(); };
+// is there a blue mark (a path line) on the overlay canvas within 2 px of page point (X, Y)?
+T.ovBlue = (X, Y) => { const ov = T.app.view.ov, r = ov.getBoundingClientRect(), k = ov.width / r.width, x = Math.round((X - r.left) * k), y = Math.round((Y - r.top) * k);
+  const d = ov.getContext('2d').getImageData(x - 2, y - 2, 5, 5).data; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 90 && d[i + 2] > 140 && d[i] < 120) return true; return false; };
 T.setNum = (sel, v) => { const i = T.topDlg().querySelector(sel); i.value = String(v); i.dispatchEvent(new Event('input', { bubbles: true })); i.dispatchEvent(new Event('change', { bubbles: true })); };
 T.newPicture = (w, h, kind = 'marks') => {
   const a = T.app, data = new Uint8ClampedArray(w * h * 4); let s = 7; const rnd = () => (s = (s * 1103515245 + 12345) >>> 0) / 4294967296;
@@ -273,6 +276,27 @@ try:
         gesture_xy(pts, hold='r')
         webdriver.ActionChains(d).key_up(Keys.SHIFT).perform(); time.sleep(.2)
         check('Shift while turning: steps of 15°', abs(st()['rot'] % 15) < 1e-6, str(st()))
+        js("__T.app.view.setTurn(0, false)")
+        # the Rotate view tool (in the hand's group): every drag turns the view; its options follow; Esc puts it upright
+        adv = js("const a=__T.app.advanced; __T.app.setAdvanced(true); __T.app.setTool('rotate-view'); return a"); time.sleep(.4)
+        check('the Rotate view tool is in the toolbox right after the hand', js("const b=document.querySelector('#dlg-paint .pt-tool[data-tool=\"rotate-view\"]'); return !!b && b.getClientRects().length > 0 && b.previousElementSibling?.dataset.tool === 'hand'"))
+        n0 = js('return __T.count(0, 0, 400, 300, "dark")')
+        cx, cy = js("const r=__T.app.view.stage.getBoundingClientRect(); return [r.left + r.width/2, r.top + r.height/2]") # (the panels of the Advanced view moved the middle)
+        gesture_xy([(cx + 150 * math.cos(math.radians(a)), cy + 150 * math.sin(math.radians(a))) for a in range(0, 64, 4)])
+        s = st()
+        check('Rotate view tool: a drag turns the view by the angle dragged and paints nothing', abs(s['rot'] - 60) < 2 and s['tool'] == 'rotate-view' and js('return __T.count(0, 0, 400, 300, "dark")') == n0, str([s['rot'], s['tool']]))
+        ang = js("const f=[...document.querySelectorAll('#dlg-paint .pt-optbar label, #dlg-paint .pt-optpop label')].find(l=>/Angle/.test(l.textContent)); return f ? +f.querySelector('input.pt-num, input[type=number]').value : null")
+        check('  the Angle in the options bar follows the view', ang is not None and abs(ang - round(s['rot'])) <= 1, str([ang, s['rot']]))
+        shot('b16-rotate-tool-1280', 'The Rotate view tool: the view turned 60° by a drag; the compass points to the top of the picture; Angle, Mirror, Reset view in the options bar')
+        keys(Keys.ESCAPE)
+        check('  Esc shows the picture upright again', st()['rot'] == 0)
+        js("__T.app.setAdvanced(arguments[0])", adv); time.sleep(.3)
+        # a path made from a selection stays drawn, turned with the view, while another tool is in use
+        js("__T.app.setTool('select-rect')"); gesture([(50, 40), (100, 80), (150, 120)])
+        js("return __T.app.ext.run('paths.from-selection', { tolerance: 1 })"); time.sleep(.5)
+        js("__T.app.deselect(); __T.app.setTool('brush'); __T.app.view.setTurn(30)"); time.sleep(.5)
+        on = js("const [X, Y] = __T.turnedXY(100, 40); return __T.ovBlue(X, Y)"); off = js("const [X, Y] = __T.turnedXY(100, 80); return __T.ovBlue(X, Y)")
+        check('the current path is drawn turned with the view while the brush is in use', on and not off, str([on, off, js('return __T.app.paths.length')]))
         js("__T.app.view.setTurn(0, false)")
         errs = js('return __errs') or []
         check('turn: no page errors', not errs, str(errs[:6]))
@@ -584,6 +608,18 @@ try:
         rb = js("const b=document.querySelector('#dlg-paint .pt-xturn button'); if(!b) return null; const r=b.getBoundingClientRect(); return [r.right <= innerWidth + 1, r.width > 0]")
         check('phone: the Reset button of the turned view can be pressed', rb == [True, True], str(rb))
         js("__T.app.view.setTurn(0)")
+        # on a phone (no R key) the Rotate view tool turns the view with one finger; the simple view reaches it from the View menu
+        menu('View', 'Rotate view', 'Turn by dragging (Rotate view tool)'); time.sleep(.3)
+        check('phone: View > Rotate view > Turn by dragging picks the Rotate view tool', st()['tool'] == 'rotate-view', str(st()['tool']))
+        r = js("const r=__T.app.view.stage.getBoundingClientRect(); return [r.left + r.width/2, r.top + r.height/2]")
+        ab = ActionBuilder(d, mouse=PointerInput(interaction.POINTER_TOUCH, 'finger'), duration=40); pa = ab.pointer_action
+        pts = [(r[0] + 120 * math.cos(math.radians(a)), r[1] + 120 * math.sin(math.radians(a))) for a in range(0, 48, 4)]
+        pa.move_to_location(int(pts[0][0]), int(pts[0][1])); pa.pointer_down()
+        for X, Y in pts[1:]: pa.move_to_location(int(X), int(Y))
+        pa.pointer_up(); ab.perform(); time.sleep(.4)
+        check('phone: one finger turns the view with the Rotate view tool', abs(st()['rot'] - 44) < 3, str(st()['rot']))
+        shot('b29-rotate-tool-390', 'Rotate view tool at 390 px after a one-finger turn (compass in the middle)')
+        js("__T.app.view.setTurn(0); __T.app.setTool('brush')")
         menu('Window', 'New view'); time.sleep(.6)
         check('phone: a narrow window puts the second view below the first', js("return document.querySelector('#dlg-paint .pt-canvaswrap').classList.contains('pt-xv-v')"))
         shot('b21-two-views-390', 'Two views at 390 px, one above the other')

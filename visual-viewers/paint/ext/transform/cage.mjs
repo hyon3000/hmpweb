@@ -125,7 +125,7 @@ export default {
   name: 'Cage',
   setup(paint) {
     paint.addTool({
-      id: 'cage', name: 'Cage', icon: '⌬',
+      id: 'cage', name: 'Cage', icon: '⌬', group: 'move',
       create: p => new CageTool(p),
       options: ui => [
         ui.choice({ label: 'Mode', key: 'mode', default: 'deform', choices: [['create', 'Make or adjust the cage'], ['deform', 'Move the cage to bend the picture']] }),

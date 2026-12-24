@@ -123,7 +123,7 @@ export default {
   name: 'Puppet warp',
   setup(paint) {
     paint.addTool({
-      id: 'puppet', name: 'Puppet warp', icon: '📌',
+      id: 'puppet', name: 'Puppet warp', icon: '📌', group: 'move',
       create: p => new PuppetTool(p),
       options: ui => [
         ui.choice({ label: 'Mode', key: 'mode', default: 'normal', choices: [['rigid', 'Rigid'], ['normal', 'Normal'], ['distort', 'Distort']], onChange: () => current?.rebuild('mode') }),
