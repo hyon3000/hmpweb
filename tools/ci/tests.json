@@ -847,6 +847,10 @@
    "kind": "node"
   },
   {
+   "file": "test-raster-box.mjs",
+   "kind": "node"
+  },
+  {
    "file": "test-paint-io-roundtrip.mjs",
    "kind": "node"
   },

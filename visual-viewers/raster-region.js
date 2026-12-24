@@ -105,6 +105,40 @@ function renderer(width,height,rowSamples,transform){return async function({x,y,
  }return out}}
 function windows(xs,unit,visit){return (async()=>{for(let i=0;i<xs.length;){const start=xs[i],max=start+Math.max(1,Math.floor(BLOCK/unit))-1;let j=i+1;while(j<xs.length&&xs[j]<=max)j++;await visit(i,j,start,xs[j-1]);i=j}})()}
 const byte=x=>Math.min(255,Math.max(0,Math.round(x)));
+// Box filter (area average): the one implementation for the TIFF strip viewer below and for raster-png-bmp.js.
+// Output column i covers source columns x+i*dx .. x+(i+1)*dx inside 0..width (width may end in a fraction: a reduced
+// copy whose last pixel stands for a narrower strip). Whole pixels weigh 1, the two edge pixels their covered part.
+// A source row arrives as the bytes of columns left..right-1, ch=3: 3-byte pixels in any channel order (opaque), or
+// ch=4: RGBA, averaged with alpha weights so transparent pixels add no colour. Per output row: clear(), then line(raw)
+// for a new source row and add(covered part of that row), then put(). The optional WASM kernel (box_h, acc_row) does
+// the 3-byte case with the same operations in the same order, so both give the same pixels.
+function boxReducer(width,x,w,cols,ch,wasm){
+ const dx=w/cols,left=Math.max(0,Math.floor(x)),right=Math.min(Math.ceil(width),Math.ceil(x+w));
+ const starts=new Int32Array(cols),ends=new Int32Array(cols),lWeights=new Float64Array(cols),rWeights=new Float64Array(cols),coverage=new Float64Array(cols);
+ for(let i=0;i<cols;i++){const a=Math.max(0,x+i*dx),b=Math.min(width,x+(i+1)*dx);if(b<=a)continue;const first=Math.floor(a),last=Math.ceil(b)-1;starts[i]=first-left;ends[i]=last-left;coverage[i]=b-a;lWeights[i]=Math.min(b,first+1)-a;rWeights[i]=b-last}
+ const wk=ch===3&&wasm&&cols<=4096&&(right-left)*3<=1048576?wasm.create():null;let LP=0,SP=0,SA=0,EA=0,WA=0,RA=0,CA=0;
+ if(wk){const al=v=>(v+7)&~7;SA=wk.scrB;EA=al(SA+4*cols);WA=al(EA+4*cols);RA=WA+8*cols;CA=RA+8*cols;LP=CA+8*cols;SP=LP+24*cols;
+  wk.u8.set(new Uint8Array(starts.buffer),SA);wk.u8.set(new Uint8Array(ends.buffer),EA);wk.u8.set(new Uint8Array(lWeights.buffer),WA);wk.u8.set(new Uint8Array(rWeights.buffer),RA);wk.u8.set(new Uint8Array(coverage.buffer),CA)}
+ const n=cols*ch,line=wk?new Float64Array(wk.mem.buffer,LP,n):new Float64Array(n),sums=wk?new Float64Array(wk.mem.buffer,SP,n):new Float64Array(n);
+ return {left,right,dx,coverage,sums,wasm:!!wk,
+  line(raw){
+   if(wk){wk.u8.set(raw.subarray(0,(right-left)*3),wk.scrA);wk.x.box_h(wk.scrA,cols,SA,EA,WA,RA,CA,LP);return}
+   line.fill(0);
+   if(ch===3){for(let i=0;i<cols;i++){if(!coverage[i])continue;const lo=starts[i]*3,hi=ends[i]*3,j=i*3;if(lo===hi){const a=coverage[i];line[j]=raw[lo]*a;line[j+1]=raw[lo+1]*a;line[j+2]=raw[lo+2]*a;continue}
+     const a=lWeights[i],b=rWeights[i];let r=raw[lo]*a+raw[hi]*b,g=raw[lo+1]*a+raw[hi+1]*b,bl=raw[lo+2]*a+raw[hi+2]*b;for(let k=lo+3;k<hi;k+=3){r+=raw[k];g+=raw[k+1];bl+=raw[k+2]}line[j]=r;line[j+1]=g;line[j+2]=bl}return}
+   for(let i=0;i<cols;i++){if(!coverage[i])continue;const lo=starts[i]*4,hi=ends[i]*4,j=i*4;if(lo===hi){const a=coverage[i]*raw[lo+3];line[j]=raw[lo]*a;line[j+1]=raw[lo+1]*a;line[j+2]=raw[lo+2]*a;line[j+3]=a;continue}
+    const a=lWeights[i]*raw[lo+3],b=rWeights[i]*raw[hi+3];let r=raw[lo]*a+raw[hi]*b,g=raw[lo+1]*a+raw[hi+1]*b,bl=raw[lo+2]*a+raw[hi+2]*b,al=a+b;
+    for(let k=lo+4;k<hi;k+=4){const v=raw[k+3];r+=raw[k]*v;g+=raw[k+1]*v;bl+=raw[k+2]*v;al+=v}line[j]=r;line[j+1]=g;line[j+2]=bl;line[j+3]=al}
+  },
+  clear(){sums.fill(0)},
+  add(weight){if(wk)wk.x.acc_row(SP,LP,weight,n);else for(let k=0;k<n;k++)sums[k]+=line[k]*weight},
+  // one output row at out[o..]: vy = source rows it covers, dy = its full height; bgr: 3-byte pixels stored blue first
+  put(out,o,vy,dy,bgr){
+   const R=bgr?2:0,B=bgr?0:2;
+   if(ch===3){for(let i=0;i<cols;i++){const area=coverage[i]*vy;if(!area)continue;const q=o+i*4,k=i*3;out[q]=byte(sums[k+R]/area);out[q+1]=byte(sums[k+1]/area);out[q+2]=byte(sums[k+B]/area);out[q+3]=byte(255*area/(dx*dy))}return}
+   for(let i=0;i<cols;i++){const k=i*4,a=sums[k+3];if(!(a>0))continue;const q=o+i*4;out[q]=byte(sums[k]/a);out[q+1]=byte(sums[k+1]/a);out[q+2]=byte(sums[k+2]/a);out[q+3]=byte(a/(dx*dy))}
+  }};
+}
 function readSample(v,p,bits,le,format=1){if(bits===8)return format===2?(v.getInt8(p)+128):v.getUint8(p);if(bits===16)return format===2?(v.getInt16(p,le)+32768)/257:v.getUint16(p,le)/257;if(format===3)return v.getFloat32(p,le)*255;if(format===2)return (v.getInt32(p,le)+2147483648)/16843009;return v.getUint32(p,le)/16843009}
 // Matrix/TRC RGB profiles (ICC v2/v4), relative colorimetric D50 PCS -> sRGB.
 // Unsupported LUT/CMYK/gray profiles retain explicit warning, never silently claim conversion.
@@ -206,27 +240,18 @@ async function openTIFF(file,life){await rasterWasm();const src=source(file,life
  async function render(rect,signal){
   const {x,y,w,h,cols,rows,quality='final',colorSpace='raw'}=rect;
   if(tiled||planar!==1||orient!==1||photo!==2||bits!==8||format!==1||channels!==3||quality==='preview'||![x,y,w,h].every(Number.isFinite)||!Number.isSafeInteger(cols)||!Number.isSafeInteger(rows)||cols<1||rows<1||cols*rows>MiB||w/cols<2||h/rows<2||w/cols>32||h/rows>32||Math.min(w,width)*Math.min(h,height)>40*MiB)return sampled(rect,signal);
-  const dx=w/cols,dy=h/rows,left=Math.max(0,Math.floor(x)),right=Math.min(width,Math.ceil(x+w));
+  const dy=h/rows,left=Math.max(0,Math.floor(x)),right=Math.min(width,Math.ceil(x+w));
   if(right<=left||(right-left)*3>BLOCK)return sampled(rect,signal);
-  const out=new Uint8ClampedArray(cols*rows*4),starts=new Int32Array(cols),ends=new Int32Array(cols),lWeights=new Float64Array(cols),rWeights=new Float64Array(cols),coverage=new Float64Array(cols);
-  for(let i=0;i<cols;i++){const a=Math.max(0,x+i*dx),b=Math.min(width,x+(i+1)*dx);if(b<=a)continue;const first=Math.floor(a),last=Math.ceil(b)-1;starts[i]=first-left;ends[i]=last-left;coverage[i]=b-a;lWeights[i]=Math.min(b,first+1)-a;rWeights[i]=b-last}
-  const wk=RK&&cols<=4096?RK.create():null;let LP=0,SP=0,SA=0,EA=0,WA=0,RA=0,CA=0;
-  if(wk){const al=v=>(v+7)&~7;SA=wk.scrB;EA=al(SA+4*cols);WA=al(EA+4*cols);RA=WA+8*cols;CA=RA+8*cols;LP=CA+8*cols;SP=LP+24*cols;
-   wk.u8.set(new Uint8Array(starts.buffer),SA);wk.u8.set(new Uint8Array(ends.buffer),EA);wk.u8.set(new Uint8Array(lWeights.buffer),WA);wk.u8.set(new Uint8Array(rWeights.buffer),RA);wk.u8.set(new Uint8Array(coverage.buffer),CA)}
-  const line=wk?new Float64Array(wk.mem.buffer,LP,cols*3):new Float64Array(cols*3),sums=wk?new Float64Array(wk.mem.buffer,SP,cols*3):new Float64Array(cols*3);let prevY=-1;
+  const out=new Uint8ClampedArray(cols*rows*4),box=boxReducer(width,x,w,cols,3,RK);let prevY=-1;
   async function horizontal(iy){if(iy===prevY)return;const ty=Math.floor(iy/th),b=await block(ty,ty,signal);let raw=await b.read((iy-ty*th)*rowBytes+left*3,(right-left)*3,signal);
    if(transform&&colorSpace==='srgb'){raw=raw.slice();transform(raw,3)}
-   if(wk){wk.u8.set(raw,wk.scrA);wk.x.box_h(wk.scrA,cols,SA,EA,WA,RA,CA,LP);prevY=iy;return}
-   line.fill(0);
-   for(let i=0;i<cols;i++){if(!coverage[i])continue;const lo=starts[i]*3,hi=ends[i]*3,j=i*3;if(lo===hi){const a=coverage[i];line[j]=raw[lo]*a;line[j+1]=raw[lo+1]*a;line[j+2]=raw[lo+2]*a;continue}
-    const a=lWeights[i],b=rWeights[i];let r=raw[lo]*a+raw[hi]*b,g=raw[lo+1]*a+raw[hi+1]*b,bl=raw[lo+2]*a+raw[hi+2]*b;for(let k=lo+3;k<hi;k+=3){r+=raw[k];g+=raw[k+1];bl+=raw[k+2]}line[j]=r;line[j+1]=g;line[j+2]=bl;
-   }prevY=iy;
+   box.line(raw);prevY=iy;
   }
-  for(let j=0;j<rows;j++){signal?.throwIfAborted();const a=Math.max(0,y+j*dy),b=Math.min(height,y+(j+1)*dy);if(b<=a)continue;sums.fill(0);for(let iy=Math.floor(a);iy<Math.ceil(b);iy++){await horizontal(iy);const weight=Math.min(b,iy+1)-Math.max(a,iy);if(wk)wk.x.acc_row(SP,LP,weight,line.length);else for(let k=0;k<line.length;k++)sums[k]+=line[k]*weight}
-   for(let i=0;i<cols;i++){const area=coverage[i]*(b-a);if(!area)continue;const q=(j*cols+i)*4,k=i*3;out[q]=byte(sums[k]/area);out[q+1]=byte(sums[k+1]/area);out[q+2]=byte(sums[k+2]/area);out[q+3]=byte(255*area/(dx*dy))}
+  for(let j=0;j<rows;j++){signal?.throwIfAborted();const a=Math.max(0,y+j*dy),b=Math.min(height,y+(j+1)*dy);if(b<=a)continue;box.clear();for(let iy=Math.floor(a);iy<Math.ceil(b);iy++){await horizontal(iy);box.add(Math.min(b,iy+1)-Math.max(a,iy))}
+   box.put(out,j*cols*4,b-a,dy,false);
   }return out;
  }
  return {width,height,big,format:big?'BigTIFF':'TIFF',tiled,compression,warnings,thumbnail:validThumbnail(thumbnail,width,height,orient),colorManaged:!!transform,render,close:()=>store.close(),stats:()=>({...store.stats(),wasmBlocks:fastHits})};
 }
-g.HMPRasterRegion={openPSD,openTIFF};g.HMPViewportTIFF={open:openTIFF};g.hmpPsd={open:openPSD};
+g.HMPRasterRegion={openPSD,openTIFF,boxReducer};g.HMPViewportTIFF={open:openTIFF};g.hmpPsd={open:openPSD};
 })(globalThis);
