@@ -49,6 +49,8 @@ export class MeshTool {
   deactivate() { if (this.editing) this.commit(); else this.close(); }
   key(e) {
     if (e.key === 'Enter') { if (this.ses?.active) { this.apply(); return true; } return false; }
+    // R (held to turn the view with a drag) must not pick another tool and end the edit
+    if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey && (this.ses?.active || this.busy?.())) return true;
     if (e.key === 'Escape') { if (this.ses?.active || this.busy?.()) { this.close(); this.dropped?.(); this.paint.toast(this.name + ' was cancelled; the picture is unchanged.'); return true; } return false; }
     return false;
   }
@@ -59,11 +61,11 @@ export class MeshTool {
 }
 
 // The buttons every one of these tools has in the options bar.
+// Apply and Cancel stay at the right end of the options bar, always visible (like the Transform bar's)
 export function applyButtons(ui, tool) {
-  return [
-    ui.button({ label: 'Apply', primary: true, title: 'Put the change into the picture (Enter)', run: () => tool()?.apply() }),
-    ui.button({ label: 'Cancel', title: 'Drop the change (Esc)', run: () => { const t = tool(); if (t?.ses?.active || t?.busy?.()) { t.close(); t.dropped?.(); } } }),
-  ];
+  const cancel = ui.button({ label: '✖ Cancel', title: 'Drop the change (Esc)', run: () => { const t = tool(); if (t?.ses?.active || t?.busy?.()) { t.close(); t.dropped?.(); } } });
+  cancel.classList.add('pt-pin');
+  return [ui.button({ label: '✔ Apply', primary: true, title: 'Put the change into the picture (Enter)', run: () => tool()?.apply() }), cancel];
 }
 export const qualityChoice = ui => ui.choice({ label: 'Quality', key: 'quality', default: 'bicubic', choices: [['bicubic', 'Smooth (bicubic)'], ['bilinear', 'Fast (bilinear)']] });
 

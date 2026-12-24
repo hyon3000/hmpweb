@@ -370,6 +370,12 @@ try:
         check('warp at 30°: the corner handle follows the pointer', near(net, [r['x'] + r['w'] + 20, r['y'] + r['h'] - 20], 1.5), str([net, r]))
         time.sleep(.3); shot('b09-warp-turned-1280', 'Warp in a view turned 30°: the grid and handles turn with the picture')
         keys(Keys.ESCAPE); js("__T.app.view.setTurn(0)")
+        # holding R and dragging turns the view during a warp; the warp stays open (R does not pick the blur tool)
+        js("__T.app.setTool('brush')"); menu('Edit', 'Transform', 'Warp'); wait(lambda: js("return !!__T.app._tool.ses?.active"), 10)
+        c = js("const r=__T.app.view.stage.getBoundingClientRect(); return [r.left + r.width/2, r.top + r.height/2]")
+        gesture_xy([(c[0] + 150, c[1]), (c[0] + 140, c[1] + 40), (c[0] + 120, c[1] + 80)], hold='r'); time.sleep(.3)
+        check('warp: R + drag turns the view and the warp stays open', abs(js('return __T.app.view.rot')) > 5 and js("return __T.app.toolId==='warp' && !!__T.app._tool.ses?.active"), str([js('return __T.app.view.rot'), st()['tool']]))
+        keys(Keys.ESCAPE); js("__T.app.view.setTurn(0)")
         errs = js('return __errs') or []
         check('warp: no page errors', not errs, str(errs[:6]))
 
@@ -438,11 +444,17 @@ try:
 
     @part('morebox')
     def _():
-        # the options bar's "More" box opens under the bar also when the view is turned
-        js("__T.app.view.setTurn(30); __T.app.setTool('brush')"); time.sleep(.6)
-        mb = js("const b=document.querySelector('#dlg-paint .pt-optmore'); if(!b||b.hidden) return null; b.click(); const p=document.querySelector('#dlg-paint .pt-optpop'), bar=b.closest('.pt-optbar')||b.parentElement; const r=p.getBoundingClientRect(), q=bar.getBoundingClientRect(); return [r.top, q.bottom, r.width, p.hidden]")
-        check('the More box of the options bar opens under the bar while the view is turned', mb is None or (abs(mb[0] - mb[1]) < 12 and mb[2] > 50 and not mb[3]), str(mb))
-        js("const p=document.querySelector('#dlg-paint .pt-optpop'); if(p&&!p.hidden) document.querySelector('#dlg-paint .pt-optmore').click(); __T.app.view.setTurn(0); __T.app.setTool('brush')")
+        # the options bar's "More" box opens under the bar, in the same place, also when the view is turned
+        js("__T.app.setAdvanced(true); __T.twoLayers(400, 300, rect => rect(100, 140, 300, 160, [230, 20, 20, 255])); __T.app.view.fit(); __T.app.setTool('puppet')"); time.sleep(.6)
+        box = "const b=document.querySelector('#dlg-paint .pt-optmore'); if(!b||b.hidden) return null; b.click(); const p=document.querySelector('#dlg-paint .pt-optpop'), bar=b.closest('.pt-optbar')||b.parentElement; const r=p.getBoundingClientRect(), q=bar.getBoundingClientRect(), out=[Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(q.bottom), p.hidden]; b.click(); return out"
+        flat = js(box)
+        js("__T.app.view.setTurn(30)"); time.sleep(.4)
+        turned = js(box)
+        check('the options bar has a More box to open (Puppet warp at 1280)', flat is not None, str(flat))
+        check('the More box opens under the bar while the view is turned, where it opens unturned', turned is not None and turned == flat and abs(turned[1] - turned[3]) < 12 and not turned[4], str([flat, turned]))
+        js("__T.app.view.setTurn(30); document.querySelector('#dlg-paint .pt-optmore').click()"); time.sleep(.3)
+        shot('b13-morebox-turned-1280', 'The » More box of Puppet warp opened while the view is turned 30°: it stays under the bar')
+        keys(Keys.ESCAPE); keys(Keys.ESCAPE); js("__T.app.view.setTurn(0); __T.app.setTool('brush')")
 
     # ================= phone width =================
     @part('phone')
@@ -466,11 +478,11 @@ try:
         shot('b22-navigator-390', 'Navigator at 390 px (the panels slide in over the picture)')
         nv = js("const c=document.querySelector('#dlg-paint .pt-nav-cv'); if(!c) return null; const r=c.getBoundingClientRect(); return [r.width, r.right <= innerWidth + 1]")
         check('phone: the navigator fits', nv and nv[0] > 100 and nv[1], str(nv))
-        js("__T.app.shell.root.classList.remove('pt-panels-open'); __T.app.setAdvanced(false); __T.newPicture(400, 300, 'marks'); __T.app.view.fit()"); time.sleep(.4)
+        js("__T.app.shell.root.classList.remove('pt-panels-open'); __T.app.view.resize(); __T.app.setAdvanced(false); __T.newPicture(400, 300, 'marks'); __T.app.view.fit()"); time.sleep(.4)
         menu('Edit', 'Transform', 'Warp')
         check('phone: warp starts', wait(lambda: js("return !!__T.app._tool.ses?.active"), 10))
         time.sleep(.4); shot('b23-warp-390', 'Warp at 390 px: grid on the picture; Apply stays visible in the options bar')
-        ap = js("const b=[...document.querySelectorAll('#dlg-paint .pt-optbar button')].find(x=>x.textContent.trim()==='Apply'); if(!b) return null; const r=b.getBoundingClientRect(); return [r.left>=0, r.right<=innerWidth+1, r.width>0]")
+        ap = js("const b=[...document.querySelectorAll('#dlg-paint .pt-optbar button')].find(x=>x.textContent.includes('Apply')); if(!b) return null; const r=b.getBoundingClientRect(); return [r.left>=0, r.right<=innerWidth+1, r.width>0]")
         check('phone: the Apply button of Warp can be pressed', ap == [True, True, True], str(ap))
         keys(Keys.ESCAPE)
         js("__T.twoLayers(400, 300, rect => rect(100, 140, 300, 160, [230, 20, 20, 255])); __T.app.view.fit()"); time.sleep(.3)
@@ -479,6 +491,19 @@ try:
         gesture([(290, 150), (290, 120), (290, 100)]); time.sleep(.5)
         shot('b24-puppet-390', 'Puppet warp at 390 px: pins and mesh')
         keys(Keys.ESCAPE)
+        js("__T.app.setTool('brush'); __T.newPicture(400, 300, 'marks'); __T.app.view.fit()"); time.sleep(.3)
+        menu('Edit', 'Transform', 'Cage'); time.sleep(.3)
+        for (x, y) in [(280, 40), (340, 40), (340, 100), (280, 100), (280, 40)]: gesture([(x, y)]); time.sleep(.1)
+        gesture([(340, 100), (360, 120), (380, 140)]); time.sleep(.5)
+        check('phone: the cage closes and bends', js("return __T.app._tool.closed && !!__T.app._tool.ses?.active"))
+        shot('b25-cage-390', 'Cage at 390 px: the cage and its dragged corner')
+        keys(Keys.ESCAPE); js("__T.app.setTool('brush'); __T.newPicture(400, 300, 'photo'); __T.app.view.fit()")
+        menu('Effects', 'Artistic*', 'Cubism*')
+        check('phone: the Cubism window opens', dlg_wait(None, 15))
+        time.sleep(1.2); shot('b26-cubism-390', 'Cubism window at 390 px')
+        fit = js("const d=__T.topDlg(); if(!d) return null; const r=d.getBoundingClientRect(); return [r.left>=-1, r.right<=innerWidth+1]")
+        check('phone: the Cubism window fits the screen', fit == [True, True], str(fit))
+        dlg_btn('Cancel'); no_dlg(10)
         errs = js('return __errs') or []
         check('phone: no page errors', not errs, str(errs[:6]))
 finally:

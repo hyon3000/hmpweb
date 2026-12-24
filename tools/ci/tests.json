@@ -953,6 +953,14 @@
    "kind": "selenium"
   },
   {
+   "file": "test-paint-b.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-paint-b.py",
+   "kind": "selenium"
+  },
+  {
    "file": "test-storage-fetch.cjs",
    "kind": "node"
   },
