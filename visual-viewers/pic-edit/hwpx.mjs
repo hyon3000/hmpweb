@@ -5,6 +5,7 @@
 // Picture ids (the scanner pic-scan/hwp.mjs makes the same ones): "<section part path>#<ordinal>", the ordinal counting every <hp:pic>
 // of that part in document order, NOT counting the pictures added in this very save (`added`).
 import { FORMATS, scan } from '../doc-edit-xml.mjs?v=0';
+import { alignParagraphs } from '../doc-picture-xml.mjs?v=0';   // the core's paragraph matcher (original numbering -> current paragraphs)
 
 export class HwpxEditError extends Error { constructor(code, message) { super(message); this.code = code; } }
 const fail = (code, msg) => { throw new HwpxEditError(code, msg); };
@@ -136,8 +137,7 @@ const asText = b => (b == null ? null : typeof b === 'string' ? b : dec8.decode(
 const sectionNames = names => [...names].filter(n => SECTION.test(n)).map(n => [n, +/(\d+)\.xml$/i.exec(n)?.[1] || 0]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
 
 // original(name) (optional): the part's bytes before this save's text edits. at.para numbers the paragraphs as the editor showed them, so with it a paragraph typed in
-// before the drop target does not shift the drop. The core's own paragraph matcher (doc-picture-xml.mjs `alignParagraphs`) is used when it exports one;
-// otherwise paragraphs are matched by their text, in order.
+// before the drop target does not shift the drop. Paragraphs are matched by the core's matcher (doc-picture-xml.mjs `alignParagraphs`).
 // Reads an XML stream (a section part, as inflated chunk by chunk) and hands every top-level <hp:p> paragraph, as text, to visit(text, number from 1).
 // Memory stays at one paragraph plus one chunk, whatever the size of the part. visit may return false to stop early.
 export async function eachTopParagraph(stream, visit) {
@@ -162,16 +162,6 @@ export async function eachTopParagraph(stream, visit) {
       if (depth === 0 && buf.length > 65536) { buf = buf.slice(buf.lastIndexOf('<')); scanned = 0; }   // text between paragraphs is never needed
     }
   } finally { try { await reader.cancel(); } catch { /* already closed */ } }
-}
-async function alignParas(O, E) {
-  if (O.length === E.length && O.every((o, k) => o.i === E[k].i)) return new Map(O.map((o, k) => [o.i, E[k]]));
-  try { const core = await import('../doc-picture-xml.mjs?v=0'); if (typeof core.alignParagraphs === 'function') return core.alignParagraphs(O, E); } catch { /* core not there: match by text */ }
-  const m = new Map(); let j = 0, prev = null;
-  for (const o of O) {
-    let f = -1; for (let k = j; k < E.length && k < j + 40; k++) if (E[k].text === o.text) { f = k; break; }
-    if (f >= 0) { m.set(o.i, E[f]); j = f + 1; prev = E[f]; } else if (prev) m.set(o.i, prev);
-  }
-  return m;
 }
 export async function applyEdits({ kind = 'hwpx', getPart, setPart, removePart, names, parts, edits, added = [], original }) {
   const pics = edits?.pictures || [], ops = edits?.zorder || [];
@@ -274,7 +264,7 @@ export async function applyEdits({ kind = 'hwpx', getPart, setPart, removePart, 
     const xml = await text(name); if (xml == null) return null;
     const E = scan(xml, FORMATS.hwpx); let para = null;
     const ob = original ? await original(name) : null;
-    if (ob) { const O = scan(asText(ob), FORMATS.hwpx), map = await alignParas(O, E); para = map.get(+m[2]) || null; } else para = E.find(p => p.i === +m[2]);
+    if (ob) { const O = scan(asText(ob), FORMATS.hwpx), map = alignParagraphs(O, E); para = map.get(+m[2]) || null; } else para = E.find(p => p.i === +m[2]);
     if (!para) return null;
     const inTable = q => { const pre = xml.slice(0, q.a); return (pre.match(/<hp:tbl\b/g) || []).length > (pre.match(/<\/hp:tbl>/g) || []).length; };
     if (inTable(para)) { const k = E.indexOf(para), near2 = E.map((q, i) => [q, Math.abs(i - k)]).filter(([q]) => !inTable(q)).sort((p, q) => p[1] - q[1])[0]; if (near2) para = near2[0]; }
