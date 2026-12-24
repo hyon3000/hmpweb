@@ -556,6 +556,14 @@
   {
    "file": "test-step-open.py",
    "kind": "selenium"
+  },
+  {
+   "file": "test-sheet-pictures.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-sheet-pictures-ui.py",
+   "kind": "selenium"
   }
  ]
 }

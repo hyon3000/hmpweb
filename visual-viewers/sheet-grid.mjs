@@ -33,6 +33,8 @@ const CSS=`
 .hsg-corner:after{content:"";position:absolute;right:3px;bottom:3px;border:6px solid transparent;border-right-color:#b4b4b4;border-bottom-color:#b4b4b4}
 .hsg-colclip{box-shadow:0 1px 3px rgba(60,64,67,.25);z-index:2}
 .hsg-rowclip{box-shadow:1px 0 3px rgba(60,64,67,.25);z-index:2}
+.hsg-pics{position:absolute;left:0;top:0;right:0;bottom:0;overflow:hidden;pointer-events:none;z-index:3}
+.hsg-pics img{position:absolute;max-width:none;user-select:none;-webkit-user-drag:none}
 .hsg-sel{position:absolute;pointer-events:none;border:1px solid #1a73e8;background:rgba(26,115,232,.12);z-index:4}
 .hsg-act{position:absolute;pointer-events:none;border:2px solid #1a73e8;z-index:5}
 .hsg-vb,.hsg-hb{position:absolute;background:#f1f3f4;z-index:6}
@@ -56,6 +58,11 @@ const CSS=`
 .hsg-edits button{padding:0 8px;min-height:22px}
 .hsg-kb{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;border:0;padding:0;resize:none;overflow:hidden;pointer-events:none}
 `;
+const live=new Set();
+// Screen point -> {kind:'cell', sheet, row, col, dx, dy} (0-based cell, offset inside it in pt at 100%), or null when the point is not over a cell of a mounted sheet.
+export function pictureTarget(clientX,clientY){for(const g of [...live].reverse()){const r=g.hit(clientX,clientY);if(r)return r}return null}
+// On-screen rectangle of a cell (current zoom and scroll), or null when that sheet is not the one shown.
+export function cellBoxRect(sheet,row,col){for(const g of [...live].reverse()){const r=g.box(sheet,row,col);if(r)return r}return null}
 export function mountGrid(container,provider,{signal,title='Sheet'}={}){
  const el=(t,c,p)=>{const e=document.createElement(t);if(c)e.className=c;if(p)p.append(e);return e};
  const root=el('section','hsg');root.setAttribute('aria-label',title);const style=el('style','',root);style.textContent=CSS;
@@ -67,7 +74,7 @@ export function mountGrid(container,provider,{signal,title='Sheet'}={}){
  const body=el('div','hsg-body',root);body.tabIndex=-1;
  const corner=el('div','hsg-corner',body),colClip=el('div','hsg-clip hsg-colclip',body),rowClip=el('div','hsg-clip hsg-rowclip',body),cellClip=el('div','hsg-clip',body);
  const colLayer=el('div','hsg-layer hsg-hdr',colClip),rowLayer=el('div','hsg-layer hsg-hdr',rowClip),cells=el('div','hsg-layer hsg-cells',cellClip);
- const selEl=el('div','hsg-sel',cellClip),actEl=el('div','hsg-act',cellClip);selEl.hidden=actEl.hidden=true;
+ const picLayer=el('div','hsg-pics',cellClip),selEl=el('div','hsg-sel',cellClip),actEl=el('div','hsg-act',cellClip);selEl.hidden=actEl.hidden=true;
  const vb=el('div','hsg-vb',body),vth=el('div','hsg-th',vb),hb=el('div','hsg-hb',body),hth=el('div','hsg-th',hb);
  const ed=el('input','hsg-ed',cellClip);ed.hidden=true;ed.spellcheck=false;ed.autocomplete='off';ed.setAttribute('aria-label','Edit cell');
  const kb=el('textarea','hsg-kb',body);kb.setAttribute('aria-label','Spreadsheet keyboard input');kb.readOnly=false;kb.spellcheck=false;kb.autocapitalize='off';
@@ -81,12 +88,13 @@ export function mountGrid(container,provider,{signal,title='Sheet'}={}){
  let lz=new Float64Array(2),colW={},defW=64,merges=[],wins=[],gen=0,seq=0,inflight=null,loadTimer=0,raf=0,destroyed=false,toastT=0;
  let sel={ar:0,ac:0,fr:0,fc:0,mode:'cell'},handTool=false,spaceDown=false,drag=null,buf=null,cellsDirty=true,hdrDirty=true,styleCss=[],hover=null;
  const pointers=new Map();let pinch=null,edgeTimer=0,lastPt=null;
+ let picList=[],picR=0,picC=0;const picUrls=new Map(),picImgs=new Map();   // pictures the file already holds (shown lazily)
  const toast=t=>{let n=body.querySelector('.hsg-toast');if(!n)n=el('div','hsg-toast',body);n.textContent=t;clearTimeout(toastT);toastT=setTimeout(()=>n.remove(),2600)};
  // ---- geometry
  const wOf=c=>colW[c]??defW;
  function relayout(){
   rh=Math.max(4,Math.round(RH*z));
-  dRows=Math.max(100,Math.min(maxRows,rows+MARGIN_R));dCols=Math.max(26,Math.min(maxCols,cols+MARGIN_C));
+  dRows=Math.max(100,Math.min(maxRows,Math.max(rows+MARGIN_R,picR+2)));dCols=Math.max(26,Math.min(maxCols,Math.max(cols+MARGIN_C,picC+2)));
   if(lz.length!==dCols+1)lz=new Float64Array(dCols+1);
   for(let c=0;c<dCols;c++)lz[c+1]=lz[c]+Math.max(2,Math.round(wOf(c)*z));
   const digits=String(dRows).length;hdrW=Math.max(36,digits*8+18);
@@ -196,11 +204,44 @@ export function mountGrid(container,provider,{signal,title='Sheet'}={}){
   if(hdrDirty)buildHeaders();
   const tx=lz[buf.C0]-sx,ty=buf.R0*rh-sy;
   cells.style.transform=`translate(${tx}px,${ty}px)`;colLayer.style.transform=`translateX(${tx}px)`;rowLayer.style.transform=`translateY(${ty}px)`;
-  drawSel();drawBars();positionEditor();ensureData();
+  drawSel();drawBars();drawPics();positionEditor();ensureData();
  }
  function schedule(){if(!raf&&!destroyed)raf=requestAnimationFrame(frame)}
  function scrollBy(dx,dy){const ox=sx,oy=sy;sx+=dx;sy+=dy;clamp();if(sx!==ox||sy!==oy)schedule()}
  function scrollTo(x,y){sx=x;sy=y;clamp();schedule()}
+ // ---- pictures that are already in the file: only the ones near the view get an <img>, and their bytes are fetched on demand
+ const PXPT=4/3;   // file px per pt
+ const colX=c=>c<=dCols?lz[c]:lz[dCols]+(c-dCols)*Math.max(2,Math.round(wOf(c)*z));
+ function picRect(p){
+  const x1=colX(p.col)+p.dx*PXPT*z,y1=p.row*rh+p.dy*PXPT*z;
+  if(p.to)return {x:x1,y:y1,w:Math.max(2,colX(p.to.col)+p.to.dx*PXPT*z-x1),h:Math.max(2,p.to.row*rh+p.to.dy*PXPT*z-y1)};
+  return {x:x1,y:y1,w:p.w*PXPT*z,h:p.h*PXPT*z};
+ }
+ function dropPic(key){const im=picImgs.get(key);if(im){im.remove();picImgs.delete(key)}const u=picUrls.get(key);if(u){URL.revokeObjectURL(u);picUrls.delete(key)}}
+ function clearPics(){for(const k of [...picImgs.keys(),...picUrls.keys()])dropPic(k)}
+ async function loadPictures(i){
+  picList=[];picR=picC=0;clearPics();
+  if(!provider.pictures)return;
+  let l;try{l=await provider.pictures(i)}catch{return}
+  if(destroyed||sheet!==i||!l?.length)return;
+  picList=l;for(const p of l){picR=Math.max(picR,(p.to?p.to.row:p.row)+1);picC=Math.max(picC,(p.to?p.to.col:p.col)+1)}
+  const kx=sx,ky=sy;relayout();sx=kx;sy=ky;schedule();
+ }
+ function drawPics(){
+  if(!picList.length){if(picImgs.size)clearPics();return}
+  const keep=new Set();
+  picList.forEach((p,k)=>{
+   const r=picRect(p),x=r.x-sx,y=r.y-sy;if(x>vw||y>vh||x+r.w<0||y+r.h<0)return;
+   const key=sheet+':'+k;keep.add(key);let im=picImgs.get(key);
+   if(!im){
+    im=new Image();im.alt=p.name||'Picture';im.draggable=false;picImgs.set(key,im);picLayer.append(im);
+    const have=picUrls.get(key);
+    if(have)im.src=have;else{const sh=sheet;provider.picture(sheet,k).then(res=>{if(!res||destroyed||!picImgs.has(key)||sh!==sheet){return}const u=URL.createObjectURL(new Blob([res.data],{type:res.mime}));picUrls.set(key,u);im.src=u}).catch(()=>{})}
+   }
+   im.style.cssText=`left:${x}px;top:${y}px;width:${r.w}px;height:${r.h}px`;
+  });
+  for(const [key,im] of picImgs)if(!keep.has(key)){im.style.display='none';if(picImgs.size>40)dropPic(key)}else im.style.display='';
+ }
  // ---- selection helpers
  const addr=()=>{const s=selRange();if(sel.mode==='col')return colName(s.c1)+(s.c1!==s.c2?':'+colName(s.c2):'');if(sel.mode==='row')return (s.r1+1)+(s.r1!==s.r2?':'+(s.r2+1):'');if(sel.mode==='all')return 'A1';const a=colName(s.c1)+(s.r1+1);return s.r1===s.r2&&s.c1===s.c2?a:a+':'+colName(s.c2)+(s.r2+1)};
  function updateContent(){
@@ -460,12 +501,12 @@ export function mountGrid(container,provider,{signal,title='Sheet'}={}){
   tabs.textContent='';provider.sheets.forEach((s,i)=>{const b=el('button','hsg-tab',tabs);b.setAttribute('role','tab');b.textContent=s.name||('Sheet '+(i+1));b.title=b.textContent;b.setAttribute('aria-selected',String(i===sheet));b.onclick=()=>openSheet(i)});
  }
  async function openSheet(i){
-  gen++;wins=[];inflight=null;sheet=i;sel={ar:0,ac:0,fr:0,fc:0,mode:'cell'};sx=sy=0;styleCss=[];merges=[];colW={};rows=cols=0;final=false;
+  gen++;wins=[];inflight=null;sheet=i;picList=[];picR=picC=0;clearPics();sel={ar:0,ac:0,fr:0,fc:0,mode:'cell'};sx=sy=0;styleCss=[];merges=[];colW={};rows=cols=0;final=false;
   renderTabs();setInfo();
   try{meta=await provider.openSheet(i)}catch(e){toast('This sheet could not be opened.');meta={rows:0,cols:0,final:true,colW:{},defW:64,merges:[]}}
   if(destroyed||sheet!==i)return;
   maxRows=provider.maxRows;maxCols=provider.maxCols;rows=meta.rows||0;cols=meta.cols||0;final=!!meta.final;colW=meta.colW||{};defW=meta.defW||64;merges=meta.merges||[];
-  relayout();clamp();nameBox.value=addr();content.value='';setInfo();cellsDirty=true;schedule();
+  relayout();clamp();nameBox.value=addr();content.value='';setInfo();cellsDirty=true;schedule();loadPictures(i);
   tabs.querySelectorAll('.hsg-tab')[i]?.scrollIntoView?.({block:'nearest',inline:'nearest'});
  }
  provider.onRecalc=()=>refreshData();
@@ -493,13 +534,30 @@ export function mountGrid(container,provider,{signal,title='Sheet'}={}){
   for(let r=r1;r<=r2;r++){const y=hh+(r-r1)*RH;g.fillStyle='#f3f3f3';g.fillRect(0,y,hw,RH);g.strokeRect(.5,y+.5,hw,RH);g.fillStyle='#333';g.textAlign='center';g.fillText(String(r),hw/2,y+RH/2);
    let xx=hw;for(let c=1;c<=c2;c++){const w=wOf(c-1);g.strokeRect(xx+.5,y+.5,w,RH);const cell=map.get(r*32768+c);if(cell){g.save();g.beginPath();g.rect(xx+1,y+1,w-2,RH-2);g.clip();g.fillStyle='#000';g.textAlign=cell[3]==='r'?'right':cell[3]==='c'?'center':'left';g.fillText(cell[2],cell[3]==='r'?xx+w-4:cell[3]==='c'?xx+w/2:xx+4,y+RH/2);g.restore()}xx+=w}}
   return cv}};
- const cleanup=()=>{if(destroyed)return;destroyed=true;removeEventListener('beforeunload',warn);cancelAnimationFrame(raf);clearTimeout(loadTimer);clearInterval(edgeTimer);ro.disconnect();signal?.removeEventListener('abort',cleanup);try{provider.close()}catch{}root.remove()};
+ const cleanup=()=>{if(destroyed)return;destroyed=true;live.delete(api);clearPics();removeEventListener('beforeunload',warn);cancelAnimationFrame(raf);clearTimeout(loadTimer);clearInterval(edgeTimer);ro.disconnect();signal?.removeEventListener('abort',cleanup);try{provider.close()}catch{}root.remove()};
  signal?.addEventListener('abort',cleanup,{once:true});
  relayout();zval.textContent='100%';
  const ready=openSheet(0).then(()=>{schedule();kb.focus({preventScroll:true})});
  // test / debugging handle (read-only state)
  const warn=e=>{if(editCount>0){e.preventDefault();e.returnValue='You have unsaved edits.';return e.returnValue}};addEventListener('beforeunload',warn);
- root.hmpSheet={dirty:()=>editCount,exportTo:o=>provider.exportSheet(sheet,o),name:()=>provider.sheets[sheet]?.name||'Sheet'};
+ // hit test for the picture placement box (see pictureTarget / cellBoxRect at the end of the file)
+ const api={
+  hit(cx,cy){
+   const b=body.getBoundingClientRect();if(!b.width||!root.isConnected)return null;
+   const x=cx-b.left-hdrW,y=cy-b.top-HDR_H;if(x<0||y<0||x>=vw||y>=vh)return null;
+   const c=colAt(x+sx),r=rowAt(y+sy);
+   return {kind:'cell',sheet,row:r,col:c,dx:(x+sx-lz[c])/z/PXPT,dy:(y+sy-r*rh)/z/PXPT};
+  },
+  box(sh,r,c){
+   if(sh!==sheet||!root.isConnected||r<0||c<0||c>=dCols||r>=dRows)return null;
+   const b=body.getBoundingClientRect();
+   return new DOMRect(b.left+hdrW+lz[c]-sx,b.top+HDR_H+r*rh-sy,lz[c+1]-lz[c],rh);
+  },
+ };live.add(api);
+ root.hmpSheet={dirty:()=>editCount,
+  // Save As: {pictures:[Picture], native:true} writes the sheet in its own kind of format (xlsx/ods/fods; an .xls or .csv becomes .xlsx) and resolves {bytes, ext, note};
+  // otherwise {format:'csv'|'tsv'} writes the current sheet as text. picturePlan() resolves {ext, note} for the open file: show note before saving.
+  exportTo:o=>(o&&(o.pictures?.length||o.native)&&provider.saveFile)?provider.saveFile(o):provider.exportSheet(sheet,o),picturePlan:()=>provider.savePlan?.(),name:()=>provider.sheets[sheet]?.name||'Sheet'};
  root.hmpGrid={startEdit,applyEdits,pasteText,undo,redo,revertAll,get state(){return {z,sx,sy,rows,cols,dRows,dCols,sel:{...sel},rh,hdrW,vw,vh,wins:wins.length,domCells:cells.childElementCount,final}},setSel,scrollTo,setZoom,colName,ready};
  return {ready,cleanup,root};
 }
