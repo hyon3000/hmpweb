@@ -306,33 +306,16 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
     return out;
   }
 
-  // Optional graphic effects (same CSS filter model as the Save As effects dialog), applied per band.
+  // Optional graphic effects (the still-picture colour of hmp-video-color.js, shared with Save As and Paint), applied per band.
   function fxPlan(fx) {
     if (!fx) return null;
-    const css = globalThis.HMPImageFxCss?.(fx) || '';
-    const needsCSS = fx.brightness !== 100 || fx.contrast !== 100 || fx.saturation !== 100 || fx.hue !== 0;
-    const gamma = 1 / Math.max(0.01, fx.gamma ?? 1);
-    if (!needsCSS && gamma === 1) return null;
-    if (needsCSS && (!css || !document.createElement('canvas').getContext('2d').filter)) throw fail('Canvas color filters are not supported by this browser.');
-    return { css: needsCSS ? css : '', gamma: gamma === 1 ? 0 : gamma };
+    const still = g.HMPVideoColor.still, needsCSS = still.needsCss(fx);
+    if (!needsCSS && !still.gammaTable(fx.gamma)) return null;
+    if (needsCSS && !document.createElement('canvas').getContext('2d').filter) throw fail(still.NO_FILTER);
+    return { fx, scratch: {} };
   }
-  let fxCanvases = null;
   function applyFx(plan, dst, W, n) {
-    if (!plan) return;
-    if (plan.css) {
-      if (!fxCanvases) fxCanvases = [document.createElement('canvas'), document.createElement('canvas')];
-      const [a, b] = fxCanvases;
-      if (a.width !== W || a.height !== n) { a.width = W; a.height = n; b.width = W; b.height = n; }
-      const ca = a.getContext('2d'), cb = b.getContext('2d');
-      ca.putImageData(new ImageData(dst.subarray(0, W * n * 4), W, n), 0, 0);
-      cb.clearRect(0, 0, W, n); cb.filter = plan.css; cb.drawImage(a, 0, 0); cb.filter = 'none';
-      dst.set(cb.getImageData(0, 0, W, n).data.subarray(0, W * n * 4), 0);
-    }
-    if (plan.gamma) {
-      const lut = new Uint8ClampedArray(256);
-      for (let i = 0; i < 256; i++) lut[i] = 255 * Math.pow(i / 255, plan.gamma);
-      for (let i = 0; i < W * n * 4; i += 4) { dst[i] = lut[dst[i]]; dst[i + 1] = lut[dst[i + 1]]; dst[i + 2] = lut[dst[i + 2]]; }
-    }
+    if (plan) g.HMPVideoColor.still.apply(dst, W, n, plan.fx, plan.scratch);
   }
 
   // Writes one raw output chunk; the stream copies bytes at call time, so buffers may be reused.

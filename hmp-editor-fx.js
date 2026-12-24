@@ -201,5 +201,7 @@
   const CURVES = [['none', 'Straight line (no change)', null], ['contrast', 'More contrast (S-curve)', S_CURVE],
     ['lighten', 'Lighten', [{ x: 0, y: 0 }, { x: 0.5, y: 0.65 }, { x: 1, y: 1 }]], ['darken', 'Darken', [{ x: 0, y: 0 }, { x: 0.5, y: 0.35 }, { x: 1, y: 1 }]],
     ['fade', 'Faded blacks', [{ x: 0, y: 0.1 }, { x: 1, y: 1 }]]];
-  globalThis.HMPEditorFx = { SPEC, KEYS, PRESETS, CURVES, defaults, hasLook, params, active, process, makeLuts, makeMatrix, curveValue, applyPreset, clamp };
+  // Frees the blur scratch buffers (they keep the size of the largest picture processed; Paint calls this after big pictures).
+  const release = () => { scratch.a = scratch.b = null; };
+  globalThis.HMPEditorFx = { SPEC, KEYS, PRESETS, CURVES, defaults, hasLook, params, active, process, makeLuts, makeMatrix, curveValue, applyPreset, clamp, release };
 })();
