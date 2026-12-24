@@ -20,3 +20,4 @@ self.addEventListener('message', ev => {
     self.postMessage({ n, error: e?.friendly ? e.message : 'This could not be done for this picture.', friendly: !!e?.friendly });
   }
 });
+self.postMessage({ ready: true }); // paint-jobs.mjs: this worker loaded, so a later failure is that job's, not the browser's

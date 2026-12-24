@@ -10,8 +10,13 @@ const GROUP_ORDER = ['Adjust', 'Sharpen', 'Blur', 'Noise', 'Artistic', 'Sketch',
 const FEATURED = [/blurry/i, /sepia/i, /comic|cartoon/i, /oil/i, /pencil|sketch/i, /water ?colou?r/i, /vintage|old photo/i, /emboss/i, /glow/i, /posterize/i, /black and white/i, /pop art|halftone/i];
 
 let all = null;
-// Every effect: { id, name, group, params, preview, sizeChange, source: 'hmp'|'fx', meta }
+// Every effect: { id, name, group, params, preview, sizeChange, source: 'hmp'|'fx'|'ext', meta } (ext: a feature's filter, ext/index.mjs)
 export async function effectList(app) {
+  const base = await builtinEffects(app);
+  const own = app.ext?.effects(base) || [];
+  return own.length ? base.concat(own) : base;
+}
+async function builtinEffects(app) {
   if (all) return all;
   const fx = await loadFx();
   let fxl = [];
@@ -43,6 +48,7 @@ const defaults = e => e.source === 'hmp' ? defaultsOf(e) : Object.fromEntries((e
 // Runs one effect on img (a copy is made; img is not changed). mask: Uint8Array of img's size or null.
 // Filters from the library run in its worker (cancel with signal); HMP's own adjustments run here, as in HMP.
 export async function runEffect(app, e, img, params, { mask = null, signal, onProgress } = {}) {
+  if (e.source === 'ext') return app.ext.runFilter(e, img, params, { mask, signal, onProgress });
   if (e.source === 'hmp') {
     const copy = { width: img.width, height: img.height, data: new Uint8ClampedArray(img.data) };
     runHmp(e, copy, params, app.scratch);
@@ -54,7 +60,7 @@ export async function runEffect(app, e, img, params, { mask = null, signal, onPr
 }
 // Thumbnails: tiny pictures, made here one at a time (a few milliseconds each) so they never queue behind the preview.
 async function runThumb(app, e, img) {
-  if (e.source === 'hmp') return runEffect(app, e, img, defaults(e));
+  if (e.source === 'hmp' || e.source === 'ext') return runEffect(app, e, img, defaults(e));
   const fx = app.fxModule || await loadFx();
   const f = await fx.get(e.id);
   return f.apply(img, defaults(e), {});
@@ -121,13 +127,15 @@ export async function applyEffect(app, e, params) {
   try { return await applyEffectNow(app, e, params); } finally { app.working--; }
 }
 async function applyEffectNow(app, e, params) {
+  const lt = app.layer?.ext?.type ? app.ext?.layerType(app.layer.ext.type) : null; // a feature's layer without pixels (an adjustment layer)
+  if (lt && lt.pixels === false) { app.status(lt.note || 'This layer has no pixels to change. Pick a picture layer in the Layers panel.'); return false; }
   const t = target(app, e);
   if (!t) { app.status(app.sel ? 'The selection is empty.' : 'There is no layer to work on.'); return false; }
   if (t.l.locked || t.l.lockPixels) { app.lockedNote(); return false; }
   let { l, r } = t;
   app.beginStep(e.name);
   if (l.text || l.shape) app.rasterizeLayer(l);
-  const pad = sides(e.source === 'fx' && app.fxModule?.margin ? app.fxModule.margin(e.id, params) : 0);
+  const pad = sides(e.source === 'fx' && app.fxModule?.margin ? app.fxModule.margin(e.id, params) : e.source === 'ext' && e.margin ? e.margin(params) : 0);
   if (!app.sel && !e.sizeChange && (pad.left || pad.right || pad.top || pad.bottom)) { app.padLayer(l, pad); r = layerRect(l); } // shadows and glows need room
   const before = readRegion(l, r), mask = e.sizeChange ? null : selMask(app, r);
   const ac = new AbortController(), slow = r.w * r.h > 1.5e6 || (e.preview === false && r.w * r.h > 4e5);
@@ -149,6 +157,7 @@ async function applyEffectNow(app, e, params) {
     if (e.sizeChange) app.status(grown ? `The picture is now ${app.doc.width} × ${app.doc.height} pixels. Undo (Ctrl+Z) puts it back.` : `${e.name} is done. Undo (Ctrl+Z) puts it back.`);
     app.lastEffect = { e, params: JSON.parse(JSON.stringify(params)), layer: l, r: out.width === r.w && out.height === r.h ? r : null, before, data: l.data };
     remember(e.id);
+    app.ext?.emit('effect', { id: e.id, name: e.name, params: app.lastEffect.params }); // features can record it (actions)
     return true;
   } catch (err) {
     app.cancelStep(); app.view.invalidateAll();

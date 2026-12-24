@@ -88,7 +88,7 @@ export class View {
     this.px = this.W / 2 - (r.x + r.w / 2) * this.zoom; this.py = this.H / 2 - (r.y + r.h / 2) * this.zoom;
     this.fitted = false; this.clampPan(); this.invalidate(); this.app.onView?.();
   }
-  panBy(dx, dy) { this.px += dx; this.py += dy; this.fitted = false; this.clampPan(); this.invalidate(); }
+  panBy(dx, dy) { this.px += dx; this.py += dy; this.fitted = false; this.clampPan(); this.invalidate(); this.app.onView?.(); }
   // keep at least part of the picture on screen
   clampPan() {
     const d = this.doc; if (!d) return;
@@ -143,7 +143,7 @@ export class View {
     if (!this.raf) this.raf = requestAnimationFrame(() => this.render());
   }
   invalidateAll() { for (const l of this.doc.layers) { this.invalidate(l); if (l.mask) this.invalidate(l.mask); } }
-  selChanged() { this.antsKey = null; this.quickCache = null; this.drawOverlay(); }
+  selChanged() { this.antsKey = null; this.quickCache = null; this.drawOverlay(); this.app.ext?.emit('selection'); }
   /* ---------- drawing ---------- */
   render() {
     this.raf = 0;
@@ -208,6 +208,9 @@ export class View {
       for (const g of this.guides) { o.beginPath(); if (g.axis === 'x') { const x = Math.round(this.sx(g.pos)) + 0.5; o.moveTo(x, 0); o.lineTo(x, this.ov.height); } else { const y = Math.round(this.sy(g.pos)) + 0.5; o.moveTo(0, y); o.lineTo(this.ov.width, y); } o.stroke(); }
       o.restore();
     }
+    // the tool's own marks: the brush outline, the box being dragged, crop and shape handles, the pen path...
+    const t = this.app.tool;
+    if (t?.overlay) { o.save(); try { t.overlay(o, this); } catch (e) { console.warn('[paint] tool overlay', e); } o.restore(); }
     for (const f of this.overlays) { o.save(); try { f(o, this); } catch (e) { console.warn('[paint] overlay', e); } o.restore(); }
     if (this.showRulers) this.drawRulers();
   }
@@ -300,6 +303,8 @@ export function drawLayers(view, c, layers, m, o) {
     const clipped = [];
     for (let j = i + 1; j < layers.length && layers[j].clip; j++) clipped.push(layers[j]);
     if (!l.visible || l.opacity <= 0) continue;
+    const type = l.ext?.type ? view.app.ext?.layerType(l.ext.type) : null; // a feature's layer type draws itself (e.g. an adjustment layer)
+    if (type) { try { type.draw(c, l, m, o, view); } catch (e) { console.warn('[paint] layer type ' + l.ext.type, e); } c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; continue; }
     const live = clipped.filter(x => x.visible && x.opacity > 0);
     if (!live.length) { drawLayer(view, c, l, m, o); continue; }
     const g = o.grp.getContext('2d');

@@ -925,6 +925,10 @@
    "kind": "node"
   },
   {
+   "file": "test-paint-ext.mjs",
+   "kind": "node"
+  },
+  {
    "file": "test-paint.py",
    "kind": "selenium"
   },

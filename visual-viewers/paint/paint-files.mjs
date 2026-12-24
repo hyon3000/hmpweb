@@ -37,9 +37,12 @@ const canvasOf = (w, h) => { const c = document.createElement('canvas'); c.width
 export const imageOfCanvas = c => ({ width: c.width, height: c.height, data: c.getContext('2d').getImageData(0, 0, c.width, c.height).data });
 
 // Decodes a picture file into { doc } (layered) or { img } (one picture); null when the person cancelled.
-// Throws a friendly error when nothing can read it.
-export async function decodeFile(app, file) {
+// Throws a friendly error when nothing can read it. A feature's format for the file's extension reads it first
+// (builtin: true skips the features, so a feature can hand a file on to Paint's own readers).
+export async function decodeFile(app, file, { builtin = false } = {}) {
   const ext = extOf(file.name);
+  const own = !builtin && app.ext?.format(ext, 'open');
+  if (own) return own.open(file);
   const io = await loadIo();
   if (io?.formats && io.formats().read.includes(ext)) {
     let d = null;
@@ -140,9 +143,16 @@ export const SAVE_FORMATS = [
   ['png', 'PNG picture', 'image/png'], ['jpg', 'JPEG picture', 'image/jpeg'], ['webp', 'WebP picture', 'image/webp'], ['bmp', 'BMP picture', 'image/bmp'],
   ['gif', 'GIF picture', 'image/gif'], ['tif', 'TIFF picture', 'image/tiff'], ['psd', 'Photoshop file (keeps layers)', 'image/vnd.adobe.photoshop'], ['ora', 'OpenRaster file (keeps layers)', 'image/openraster'],
 ];
+// The types Save as offers: Paint's own and the features' (ext/index.mjs; one with a built-in's extension takes its place).
+// Rows [ext, name, mime, { layered, quality }?]
+export const saveFormats = app => app?.ext ? app.ext.saveFormats(SAVE_FORMATS) : SAVE_FORMATS;
+const layeredType = f => f[3]?.layered || f[0] === 'psd' || f[0] === 'ora';
 const toBlob = (c, type, q) => new Promise(res => c.toBlob(b => res(b), type, q));
-// The picture (or a given canvas) as a file of type ext. Returns { blob, notes, ext? (when another type had to be used) }.
-export async function encode(app, ext, { quality = 0.92, canvas = null } = {}) {
+// The picture (or a given canvas) as a file of type ext. Returns { blob, notes, ext? (when another type had to be used) },
+// or null when a feature format's own options window was cancelled. builtin: true skips the features' formats.
+export async function encode(app, ext, { quality = 0.92, canvas = null, builtin = false } = {}) {
+  const own = !builtin && app.ext?.format(ext, 'save');
+  if (own) return own.save({ quality, canvas });
   const d = app.doc, rect = { x: 0, y: 0, w: d.width, h: d.height };
   if (ext === 'psd' || ext === 'ora') {
     const io = await loadIo();
@@ -172,7 +182,7 @@ export async function writeFile(app, blob, name, ext, handle) {
   if (handle?.createWritable) { try { const w = await handle.createWritable(); await w.write(blob); await w.close(); return { handle, name: handle.name, where: 'disk' }; } catch (e) { if (e?.name === 'AbortError') return null; } }
   if (typeof globalThis.showSaveFilePicker === 'function') {
     try {
-      const fh = await showSaveFilePicker({ suggestedName: name, types: [{ description: (SAVE_FORMATS.find(f => f[0] === ext) || [0, 'Picture'])[1], accept: { [mime]: ['.' + ext] } }] });
+      const fh = await showSaveFilePicker({ suggestedName: name, types: [{ description: (saveFormats(app).find(f => f[0] === ext) || [0, 'Picture'])[1], accept: { [mime]: ['.' + ext] } }] });
       const w = await fh.createWritable(); await w.write(blob); await w.close();
       return { handle: fh, name: fh.name, where: 'disk' };
     } catch (e) { if (e?.name === 'AbortError') return null; }
@@ -183,18 +193,21 @@ export async function writeFile(app, blob, name, ext, handle) {
   return { name, where: 'download' };
 }
 export async function saveAsDialog(app, { selectionOnly = false } = {}) {
-  const fmt = h('select', { 'aria-label': 'File type' }, SAVE_FORMATS.filter(f => !selectionOnly || !['psd', 'ora'].includes(f[0])).map(([id, name]) => h('option', { value: id, textContent: name + ' (.' + id + ')' })));
+  const types = saveFormats(app), find = id => types.find(f => f[0] === id);
+  const fmt = h('select', { 'aria-label': 'File type' }, types.filter(f => !selectionOnly || !layeredType(f)).map(([id, name]) => h('option', { value: id, textContent: name + ' (.' + id + ')' })));
   const cur = extOf(app.fileName);
   fmt.value = [...fmt.options].some(o => o.value === cur) ? cur : 'png';
   const name = h('input', { type: 'text', value: baseName(app.fileName) + (selectionOnly ? ' selection' : ''), 'aria-label': 'File name', class: 'pt-wideinput' });
   const q = h('input', { type: 'range', min: 10, max: 100, step: 1, value: '92', 'aria-label': 'Quality' }), qv = h('span', { textContent: '92' });
   q.addEventListener('input', () => { qv.textContent = q.value; });
   const qrow = h('label', { class: 'pt-field' }, h('span', { class: 'pt-label', textContent: 'Quality' }), q, qv), hint = h('p', { class: 'pt-hint' });
-  const sync = () => { qrow.hidden = !['jpg', 'webp'].includes(fmt.value); hint.textContent = ['psd', 'ora'].includes(fmt.value) ? 'Keeps every layer, so you can go on editing later.' : app.doc.layers.length > 1 && !selectionOnly ? 'This type keeps one flat picture of all visible layers.' : ''; };
+  const sync = () => { const f = find(fmt.value) || []; qrow.hidden = !(['jpg', 'webp'].includes(fmt.value) || f[3]?.quality); hint.textContent = layeredType(f) ? 'Keeps every layer, so you can go on editing later.' : app.doc.layers.length > 1 && !selectionOnly ? 'This type keeps one flat picture of all visible layers.' : ''; };
   fmt.addEventListener('change', sync); sync();
   const r = await openDialog(app, selectionOnly ? 'Copy to a file' : 'Save as', { body: h('div', {}, h('label', { class: 'pt-field' }, h('span', { class: 'pt-label', textContent: 'File name' }), name), h('label', { class: 'pt-field' }, h('span', { class: 'pt-label', textContent: 'Type' }), fmt), qrow, hint), buttons: [['Save', 'ok', { primary: true }], ['Cancel', 'cancel']] }).result;
   if (r !== 'ok') return null;
-  return { ext: fmt.value, name: (name.value.trim() || 'Untitled').replace(/\.(png|jpe?g|webp|bmp|gif|tiff?|psd|ora)$/i, ''), quality: +q.value / 100 };
+  const typed = (name.value.trim() || 'Untitled'), dot = typed.lastIndexOf('.'), tail = dot > 0 ? typed.slice(dot + 1).toLowerCase() : '';
+  const known = tail && (find(tail) || ['jpeg', 'tiff'].includes(tail)); // "photo.png" typed as the name: the type list decides the extension
+  return { ext: fmt.value, name: known ? typed.slice(0, dot) : typed, quality: +q.value / 100 };
 }
 
 /* ---------- clipboard ---------- */
