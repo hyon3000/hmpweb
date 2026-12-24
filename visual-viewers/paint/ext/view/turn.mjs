@@ -50,7 +50,7 @@ export default {
     // the Rotate view tool (in the hand's group of the toolbox) and its options: the angle, the mirror and Reset
     let angleF = null, flipC = null;
     paint.addTool({
-      id: 'rotate-view', name: 'Rotate view', icon: '↻', group: 'hand', after: 'hand', cursor: 'grab',
+      id: 'rotate-view', name: 'Rotate view', icon: '↻', group: 'hand', after: 'magnifier', cursor: 'grab', // (the magnifier keeps its place after the hand)
       create: p => new RotateViewTool(p),
       options: ui => {
         const view = v();

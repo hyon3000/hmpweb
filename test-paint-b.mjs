@@ -173,7 +173,7 @@ function headlessApp(features, { w = 40, h = 30 } = {}) {
   const app = headlessApp(feats, { w: 60, h: 40 });
   check('group B features load in a headless Paint', app.ext.features.length === feats.length, app.ext.features.map(f => f.feature.id).join());
   check('Warp, Puppet warp and Cage are tools in the Move group of the toolbox', ['warp', 'puppet', 'cage'].every(id => app.ext.tool(id)?.group === 'move'));
-  check('the Rotate view tool is in the Hand group, after the hand', app.ext.tool('rotate-view')?.group === 'hand' && app.ext.tool('rotate-view')?.after === 'hand');
+  check('the Rotate view tool is in the Hand group (placed after the magnifier, which keeps its place after the hand)', app.ext.tool('rotate-view')?.group === 'hand' && app.ext.tool('rotate-view')?.after === 'magnifier');
   { const t = app.ext.tool('rotate-view').create(app.ext.api ?? null); check('  it turns the view with a drag (the pointer code does it for turnsView)', t.turnsView === true); }
   const items = (await app.ext.allMenuItems()).map(m => m.path.join(' > '));
   for (const want of ['Edit > Transform > Warp', 'Edit > Transform > Puppet warp', 'Edit > Transform > Cage', 'Window > New view', 'Window > Navigator', 'View > Rotate view > Turn 15° right'])

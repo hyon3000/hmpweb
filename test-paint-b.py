@@ -279,7 +279,7 @@ try:
         js("__T.app.view.setTurn(0, false)")
         # the Rotate view tool (in the hand's group): every drag turns the view; its options follow; Esc puts it upright
         adv = js("const a=__T.app.advanced; __T.app.setAdvanced(true); __T.app.setTool('rotate-view'); return a"); time.sleep(.4)
-        check('the Rotate view tool is in the toolbox right after the hand', js("const b=document.querySelector('#dlg-paint .pt-tool[data-tool=\"rotate-view\"]'); return !!b && b.getClientRects().length > 0 && b.previousElementSibling?.dataset.tool === 'hand'"))
+        check('the Rotate view tool is in the toolbox with the hand and the magnifier', js("const b=document.querySelector('#dlg-paint .pt-tool[data-tool=\"rotate-view\"]'); return !!b && b.getClientRects().length > 0 && b.previousElementSibling?.dataset.tool === 'magnifier' && b.previousElementSibling.previousElementSibling?.dataset.tool === 'hand'"))
         n0 = js('return __T.count(0, 0, 400, 300, "dark")')
         cx, cy = js("const r=__T.app.view.stage.getBoundingClientRect(); return [r.left + r.width/2, r.top + r.height/2]") # (the panels of the Advanced view moved the middle)
         gesture_xy([(cx + 150 * math.cos(math.radians(a)), cy + 150 * math.sin(math.radians(a))) for a in range(0, 64, 4)])
