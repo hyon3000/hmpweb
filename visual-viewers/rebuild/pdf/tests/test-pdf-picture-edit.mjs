@@ -7,7 +7,8 @@ Math.sumPrecise ??= a => { let s = 0; for (const x of a) s += x; return s; };
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import zlib from 'node:zlib';
 import { spawnSync } from 'node:child_process'; import assert from 'node:assert/strict';
 import * as R from '../pdf-rebuild.mjs';
-import { savePdfWithPictures, pageGeometry } from '../pdf-pictures.mjs';
+import { savePdfWithPictures, saveDviAsPdf, pageGeometry } from '../pdf-pictures.mjs';
+import { encryptPdf } from '../../../password/pdf-encrypt.mjs';
 import { paintsFromOps, existingFromPaints } from '../../../pic-scan/pdf.mjs';
 
 const has = c => spawnSync('which', [c]).status === 0;
@@ -60,8 +61,8 @@ function makeFixture() {
 
 // ---------------------------------------------------------------- helpers: poppler, PDF.js scanner
 const W = (name, bytes) => { const f = path.join(tmp, name); fs.writeFileSync(f, bytes); return f; };
-function render(file, page) {
-  spawnSync('pdftoppm', ['-r', '72', '-cropbox', '-f', String(page), '-l', String(page), file, path.join(tmp, 'r')], { encoding: 'latin1' });
+function render(file, page, pw = '') {
+  spawnSync('pdftoppm', ['-r', '72', '-cropbox', ...(pw ? ['-upw', pw] : []), '-f', String(page), '-l', String(page), file, path.join(tmp, 'r')], { encoding: 'latin1' });
   const f = fs.readdirSync(tmp).filter(n => n.startsWith('r-') && n.endsWith('.ppm')).map(n => path.join(tmp, n)); assert.equal(f.length, 1, 'pdftoppm made one image');
   const b = fs.readFileSync(f[0]); fs.unlinkSync(f[0]); const m = /^P6\s+(\d+)\s+(\d+)\s+255\s/.exec(b.subarray(0, 40).toString('latin1')), Wd = +m[1], o = m[0].length;
   return { w: Wd, h: +m[2], px: (x, y) => { const i = o + (Math.round(y) * Wd + Math.round(x)) * 3; return [b[i], b[i + 1], b[i + 2]]; } };
@@ -187,5 +188,22 @@ await run('new-above-existing', { pictures: [], zorder: [{ page: 0, id: 'pic:0',
   ok(err?.friendly && /text/i.test(err.message), 'text edits + existing picture edits: a friendly line ("' + err?.message?.slice(0, 50) + '…")');
   let err2 = null; try { await save(orig, { pictures: [{ ...entry(A), id: '0:99:100x60', width: 10 }], zorder: [] }); } catch (e) { err2 = e; }
   ok(err2?.friendly, 'a picture that is no longer in the file: a friendly line');
+}
+// ---------------------------------------------------------------- a password-protected PDF keeps its password and its pictures can be edited
+{
+  const enc = new Uint8Array(await (await encryptPdf(new Blob([orig]), 'pw1234')).arrayBuffer());
+  const { blob } = await savePdfWithPictures(new Blob([enc]), [], { password: 'pw1234', edits: { pictures: [entry(A, { deleted: true }), entry(D, { at: { kind: 'page', page: 0, x: 160, y: 120 } })], zorder: [{ page: 0, id: C.id, to: 'front' }] } });
+  const out = new Uint8Array(await blob.arrayBuffer()), f = W('enc-edit.pdf', out);
+  ok(/\/Encrypt/.test(Buffer.from(out.subarray(enc.length)).toString('latin1')), 'protected file: the output keeps its /Encrypt entry');
+  const img = render(f, 1, 'pw1234'); probe(img, 40, 60, 'white', 'protected file: A deleted'); probe(img, 200, 140, 'magenta', 'protected file: D moved'); probe(img, 70, 200, 'yellow', 'protected file: C (form) repainted in front');
+  let bad = null; try { await savePdfWithPictures(new Blob([enc]), [], { password: 'nope', edits: { pictures: [entry(A, { deleted: true })], zorder: [] } }); } catch (e) { bad = e; }
+  ok(bad?.friendly && /password/i.test(bad.message), 'protected file, wrong password: a friendly line about the password');
+}
+// ---------------------------------------------------------------- DVI saved as PDF: the crop of a new picture
+{
+  const dvi = { pageCount: 1, pageSizePt: async () => ({ w: 200, h: 200 }), renderPage: async (i, { widthPx, heightPx }) => ({ width: widthPx, height: heightPx, data: new Uint8ClampedArray(widthPx * heightPx * 4).fill(255) }) };
+  const { blob } = await saveDviAsPdf(dvi, [newPic({ at: { kind: 'page', page: 0, x: 50, y: 50 }, width: 30, height: 40, crop: { l: 0.5, t: 0, r: 0, b: 0 } })], { dpi: 72 });
+  const f = W('dvi-crop.pdf', new Uint8Array(await blob.arrayBuffer())), img = render(f, 1);
+  probe(img, 60, 70, 'cyan', 'DVI -> PDF: cropped picture shows its right half'); probe(img, 40, 70, 'white', 'DVI -> PDF: nothing left of the box'); probe(img, 90, 70, 'white', 'DVI -> PDF: nothing right of the box');
 }
 console.log(`\n${pass} checks passed`); fs.rmSync(tmp, { recursive: true, force: true });
