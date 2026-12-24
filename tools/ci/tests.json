@@ -577,6 +577,19 @@
    "kind": "selenium"
   },
   {
+   "file": "visual-viewers/pic-edit/tests/hwp-big.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-pic-edit-hwp-ui.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-pic-edit-hwp-big.py",
+   "kind": "selenium",
+   "skip": "builds a 400 MB HWPX and a 300 MB HWP and measures browser RSS with psutil (minutes); run by hand: HMP_BIG_DIR=<scratch> python3.12 test-pic-edit-hwp-big.py index_dev.html 400 300"
+  },
+  {
    "file": "test-pic-edit-slides.mjs",
    "kind": "node"
   },
