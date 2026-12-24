@@ -7,16 +7,17 @@ import { makeChpxReader, readDocFonts } from '../../office-region/legacy-doc-sty
 import { openDocStyles, applyCharacter } from '../../office-region/legacy-doc-inheritance.mjs?v=20b5c4d6';
 import { openDocSections, readDocPicture } from '../../office-region/legacy-doc-resources.mjs?v=2da809af';
 import { buildLegacyDocBlocks } from '../../office-region/legacy-doc-dom.mjs?v=a3a8f2cb';
-import { makeRawPapx, listInfo, readListKinds } from './doc-lists.mjs?v=c323b2fa';
+import { grpprlAt, listInfo, readListKinds } from './doc-lists.mjs?v=c323b2fa';
 import { EditLimitError, memPart, readStream, toBlob, u16, u32 } from '../common/bytes.mjs?v=2922f7f6';
 
 export const limits = Object.freeze({
-  maxBytes: 24 * 1024 * 1024,      // source file size accepted for editing
+  maxBytes: Number.MAX_SAFE_INTEGER, // no size cap: big files are read in pieces (streams with random access, one picture at a time)
   maxChars: 16_000_000,            // main-story characters
-  maxMediaBytes: 48 * 1024 * 1024, // decoded pictures kept in the model
+  maxMediaBytes: 48 * 1024 * 1024, // decoded pictures kept in memory (a file over MEM_STREAM bytes keeps none: each picture is read again when it is written)
   maxPictureBytes: 16 * 1024 * 1024,
 });
-export const TOO_BIG = 'This Word file is too large to edit here (limit 24 MB). You can still view it normally.';
+export const TOO_BIG = 'This Word file is too large to edit here. You can still view it normally.';
+const MEM_STREAM = 16 * 1024 * 1024; // a stream up to this size is read into memory once; a bigger one is read in pieces on demand
 
 const DEFAULT_GEOMETRY = { width: 12240, height: 15840, left: 1800, right: 1800, top: 1440, bottom: 1440 };
 const GEO_KEYS = ['width', 'height', 'left', 'right', 'top', 'bottom', 'columnGap', 'columnsMinusOne', 'orientation'];
@@ -62,32 +63,73 @@ function parsePieces(t, clx) {
 
 const cp1252 = new TextDecoder('windows-1252'), utf16 = new TextDecoder('utf-16le');
 
-export async function load(fileOrBytes, { signal } = {}) {
-  const file = toBlob(fileOrBytes);
-  if (file.size > limits.maxBytes) throw new EditLimitError(TOO_BIG);
+/** A stream as a random-access part: small ones from memory, big ones read on demand in 64 KB steps. */
+async function partOf(stream) {
+  if (!stream) return null;
+  if (stream.size <= MEM_STREAM) return memPart(await readStream(stream, MEM_STREAM));
+  return { size: stream.size, async read(p, n) { if (n <= 65536) return stream.read(p, n); const out = new Uint8Array(n); for (let o = 0; o < n; o += 65536) out.set(await stream.read(p + o, Math.min(65536, n - o)), o); return out; } };
+}
+const readAll = async (part, p, n) => (n <= 0 ? new Uint8Array(0) : part.read(p, n));
+const pair2 = (fc, len) => { const b = new Uint8Array(8); new DataView(b.buffer).setUint32(0, fc, true); new DataView(b.buffer).setUint32(4, len, true); return b; };
+// The paragraph-property reader of doc-lists.mjs, on random-access parts: the bin table is read once, the 512-byte pages on demand.
+async function rawPapxOf(wp, tp, pair) {
+  const base = u32(pair, 0), len = u32(pair, 4);
+  if (len < 12 || len % 8 !== 4 || base + len > tp.size) return async () => null;
+  const plc = await readAll(tp, base, len), count = (len - 4) / 8, fc = (i) => u32(plc, 4 * i);
+  let page = null;
+  return async (at) => {
+    if (!(page && at >= page.start && at < page.end)) {
+      let a = 0, b = count;
+      while (a < b) { const m = (a + b) >> 1; if (fc(m + 1) <= at) a = m + 1; else b = m; }
+      if (a >= count || fc(a) > at) return null;
+      const pn = u32(plc, 4 * (count + 1) + 4 * a) & 0x3fffff;
+      if (pn * 512 + 512 > wp.size) return null;
+      const data = await wp.read(pn * 512, 512), n = data[511];
+      if (!n || 4 * (n + 1) + n * 13 > 511) return null;
+      page = { data, n, start: u32(data, 0), end: u32(data, 4 * n) };
+    }
+    return grpprlAt(page, at);
+  };
+}
+
+/**
+ * Opens a .doc for reading by character position: readRange(a, b, {media, lazyMedia}) -> blocks of the model for the characters [a, b).
+ * Streams of the file are read on demand (random access), so the cost of a call depends on the range, not on the size of the file.
+ * load() reads the whole text through it; the page-by-page view (office-region/mount-legacy-doc.mjs) reads one range per page on screen.
+ */
+export async function openDocReader(file, { signal } = {}) {
   const warnings = [];
   const cfb = await openCfb(file, signal);
   const wStream = await cfb.open('WordDocument');
   if (!wStream) throw new Error('This does not look like a Word document.');
-  const w = await readStream(wStream, limits.maxBytes);
-  const fib = fibLayout(w);
-  const tBytes = await readStream(await cfb.open(fib.tableName), limits.maxBytes);
-  if (!tBytes) throw new Error('Word table stream missing');
-  const dBytes = await readStream(await cfb.open('Data'), limits.maxBytes);
-  const wp = memPart(w), tp = memPart(tBytes), dp = dBytes ? memPart(dBytes) : null;
+  const wp = await partOf(wStream);
+  const fib = fibLayout(await wp.read(0, Math.min(wp.size, 8192)));
+  const tStream = await cfb.open(fib.tableName);
+  if (!tStream) throw new Error('Word table stream missing');
+  const tp = await partOf(tStream);
+  const dStream = await cfb.open('Data'), dp = dStream ? await partOf(dStream) : null;
   if (fib.ccpText > limits.maxChars) throw new EditLimitError('This Word file has too much text to edit here. You can still view it normally.');
 
-  const pieces = parsePieces(tBytes, fib.pair(33));
+  const clx = fib.pair(33);
+  const pieces = parsePieces(await readAll(tp, u32(clx, 0), u32(clx, 4)), pair2(0, u32(clx, 4)));
   const styles = await openDocStyles(tp, fib.pair(1));
   const sections = await openDocSections(wp, tp, fib.pair(6));
   const fonts = await readDocFonts(tp, fib.pair(15));
   const chpx = await makeChpxReader(wp, tp, fib.pair(12), {});
   const papx = await makeChpxReader(wp, tp, fib.pair(13), { paragraph: true, dataStream: dp });
   if (!chpx || !papx) warnings.push('Character or paragraph formatting tables are damaged; text kept, formatting lost.');
-
-  const rawPapx = makeRawPapx(w, tBytes, fib.pair(13)), listKinds = readListKinds(tBytes, fib.pair(73), fib.pair(74));
-  const styleMemo = new Map(), media = [];
-  let mediaBytes = 0, droppedPictures = 0, droppedObjects = 0, geometryMemo = null;
+  const rawPapx = await rawPapxOf(wp, tp, fib.pair(13));
+  let listKinds = new Map();
+  { // the list tables: one window of the table stream holds both, offsets shifted
+    const pl = fib.pair(73), pf = fib.pair(74), lb = u32(pl, 0), ll = u32(pl, 4), fb = u32(pf, 0), fl = u32(pf, 4);
+    if (ll && fl) {
+      const lo = Math.min(lb, fb), hi = Math.min(tp.size, Math.max(lb + ll, fb + fl) + 262144);
+      if (hi > lo && hi - lo <= 64 * 1024 * 1024) listKinds = readListKinds(await readAll(tp, lo, hi - lo), pair2(lb - lo, ll), pair2(fb - lo, fl));
+    }
+  }
+  const styleMemo = new Map();
+  const st = { mediaBytes: 0, droppedPictures: 0, droppedObjects: 0 };
+  let droppedPictures = 0, droppedObjects = 0, geometryMemo = null, media = [], lazyMedia = false;
   const para = async (id) => { let v = styleMemo.get(id); if (!v) { v = await styles.resolve(id ?? 0); styleMemo.set(id ?? 0, v); } return v; };
   const geometryAt = async (cp) => {
     const g = await sections.at(cp);
@@ -98,15 +140,34 @@ export async function load(fileOrBytes, { signal } = {}) {
     if (g.orientation === 1 && out.width < out.height) [out.width, out.height] = [out.height, out.width];
     return (geometryMemo = out);
   };
+  const EXT = { 'image/png': 'png', 'image/jpeg': 'jpeg', 'image/x-emf': 'emf', 'image/x-wmf': 'wmf', 'image/bmp': 'bmp' };
+  // One picture of the file: its place in the Data stream is `offset`. lazyMedia: nothing is kept but how to read it again (one picture at a time in memory).
+  async function pictureAt(offset) {
+    try {
+      const read = () => readDocPicture(dp, offset, { maxBytes: limits.maxPictureBytes, maxPixels: 64_000_000 });
+      const r = await read();
+      if (!r) { droppedPictures++; return null; }
+      const mime = r.blob.type, wTw = r.width > 0 && r.width < 31680 ? r.width : r.pixels[0] * 15, hTw = r.height > 0 && r.height < 31680 ? r.height : r.pixels[1] * 15;
+      if (lazyMedia) media.push({ id: `m${media.length}`, mime, ext: EXT[mime] || 'png', bytes: null, size: r.blob.size, pixels: r.pixels, load: async () => new Uint8Array(await (await read()).blob.arrayBuffer()) });
+      else {
+        const bytes = new Uint8Array(await r.blob.arrayBuffer());
+        if (st.mediaBytes + bytes.length > limits.maxMediaBytes) { droppedPictures++; return null; }
+        st.mediaBytes += bytes.length;
+        media.push({ id: `m${media.length}`, mime, ext: EXT[mime] || 'png', bytes, pixels: r.pixels });
+      }
+      return { media: media.length - 1, width: wTw, height: hTw };
+    } catch { droppedPictures++; return null; }
+  }
 
-  // Field state machine (0x13 begin, 0x14 separator, 0x15 end). Field code text is dropped; result text kept.
+  // run state (one range at a time)
+  let runs = [], last = null, blocks = [], lastGeo = -1;
   const fields = [];
+  // Field state machine (0x13 begin, 0x14 separator, 0x15 end). Field code text is dropped; result text kept.
   const fieldLink = () => { for (let i = fields.length - 1; i >= 0; i--) if (fields[i].link) return fields[i].link; return undefined; };
   const inCode = () => fields.some((f) => f.phase === 'code');
   function endCode(f) { const m = /^\s*HYPERLINK\s+(?:\\[a-z]\s+)*"([^"]+)"/i.exec(f.instr); if (m && /^(https?:|mailto:)/i.test(m[1])) f.link = m[1]; }
 
-  const runs = [], pCache = new Map(), cCache = new Map();
-  let last = null;
+  const pCache = new Map(), cCache = new Map();
   async function emit(text, cp, charStyle, paraStyle, list) {
     const ps = await para(paraStyle.styleId);
     let base = ps.character;
@@ -165,21 +226,7 @@ export async function load(fileOrBytes, { signal } = {}) {
       if (inCode()) continue;
       if (code === 0x01) {
         flush(fieldLink());
-        let pic = null;
-        if (c.special && c.pictureOffset !== undefined && dp) {
-          try {
-            const r = await readDocPicture(dp, c.pictureOffset, { maxBytes: limits.maxPictureBytes, maxPixels: 64_000_000 });
-            if (r) {
-              const bytes = new Uint8Array(await r.blob.arrayBuffer());
-              if (mediaBytes + bytes.length <= limits.maxMediaBytes) {
-                mediaBytes += bytes.length;
-                media.push({ id: `m${media.length}`, mime: r.blob.type, ext: r.blob.type === 'image/png' ? 'png' : 'jpeg', bytes, pixels: r.pixels });
-                const wTw = r.width > 0 && r.width < 31680 ? r.width : r.pixels[0] * 15, hTw = r.height > 0 && r.height < 31680 ? r.height : r.pixels[1] * 15;
-                pic = { media: media.length - 1, width: wTw, height: hTw };
-              } else droppedPictures++;
-            } else droppedPictures++;
-          } catch { droppedPictures++; }
-        } else droppedPictures++;
+        const pic = c.special && c.pictureOffset !== undefined && dp ? await pictureAt(c.pictureOffset) : (droppedPictures++, null);
         if (pic) { runs.push({ raw: '\x01', picture: pic, paragraph: p, geometry: undefined, ...props }); last = null; }
         continue;
       }
@@ -193,8 +240,6 @@ export async function load(fileOrBytes, { signal } = {}) {
 
   // The viewer's block builder appends character by character (string ropes), so runs are handed to it in
   // batches ending on a paragraph boundary outside tables; finished blocks are cleaned and flattened at once.
-  const blocks = [];
-  let lastGeo = -1;
   function drain(force) {
     if (!force && runs.length < 4000) return;
     let end = runs.length - 1;
@@ -208,13 +253,17 @@ export async function load(fileOrBytes, { signal } = {}) {
     for (const b of buildLegacyDocBlocks({ runs: batch })) blocks.push(cleanBlock(b));
   }
 
+
+  async function readRange(a, b, opts = {}) {
+    runs = []; last = null; blocks = []; lastGeo = -1; fields.length = 0;
+    media = opts.media ?? []; lazyMedia = !!opts.lazyMedia;
   for (const piece of pieces) {
-    const l0 = Math.max(piece.cp0, 0), r0 = Math.min(piece.cp1, fib.ccpText);
+    const l0 = Math.max(piece.cp0, a, 0), r0 = Math.min(piece.cp1, b, fib.ccpText);
     if (r0 <= l0) continue;
     const step = piece.compressed ? 1 : 2;
     for (let cp = l0; cp < r0;) {
       const n = Math.min(r0 - cp, 1024), fcA = piece.offset + (cp - piece.cp0) * step, fcB = fcA + n * step;
-      if (fcB > w.length) throw new Error('Word text range');
+      if (fcB > wp.size) throw new Error('Word text range');
       let cr = [{ start: fcA, end: fcB, style: {} }], pr = cr;
       try { if (chpx) cr = await chpx.ranges(fcA, fcB, step); } catch { warnings.push('Some character formatting could not be read.'); }
       try { if (papx) pr = await papx.ranges(fcA, fcB, step); } catch { warnings.push('Some paragraph formatting could not be read.'); }
@@ -222,14 +271,14 @@ export async function load(fileOrBytes, { signal } = {}) {
       for (const r of cr) { cuts.add(Math.max(fcA, r.start)); cuts.add(Math.min(fcB, r.end)); }
       for (const r of pr) { cuts.add(Math.max(fcA, r.start)); cuts.add(Math.min(fcB, r.end)); }
       const pts = [...cuts].filter((x) => x >= fcA && x <= fcB).sort((a, b) => a - b);
-      const bytes = w.subarray(fcA, fcB);
+      const bytes = await wp.read(fcA, fcB - fcA);
       const decoded = piece.compressed ? cp1252.decode(bytes) : utf16.decode(bytes);
       for (let i = 0; i + 1 < pts.length; i++) {
         const a = pts[i], b = pts[i + 1];
         if (b <= a) continue;
         const at = (list) => list.find((r) => a >= r.start && a < r.end)?.style ?? {};
         const from = (a - fcA) / step, to = (b - fcA) / step, first = runs.length;
-        await emit(decoded.slice(from, to), cp + from, at(cr), at(pr), listInfo(rawPapx(a)));
+        await emit(decoded.slice(from, to), cp + from, at(cr), at(pr), listInfo(await rawPapx(a)));
         if (runs.length > first) runs[first].geometry = await geometryAt(cp + from);
       }
       drain(false);
@@ -237,12 +286,46 @@ export async function load(fileOrBytes, { signal } = {}) {
     }
   }
 
+
   drain(true);
+  return blocks;
+  }
+  /** The text of [a, b) without formatting (for finding where a paragraph starts). */
+  async function textOf(a, b) {
+    let out = '';
+    for (const piece of pieces) {
+      const l0 = Math.max(piece.cp0, a, 0), r0 = Math.min(piece.cp1, b, fib.ccpText); if (r0 <= l0) continue;
+      const step = piece.compressed ? 1 : 2, fcA = piece.offset + (l0 - piece.cp0) * step, bytes = await wp.read(fcA, (r0 - l0) * step);
+      out += piece.compressed ? cp1252.decode(bytes) : utf16.decode(bytes);
+    }
+    return out;
+  }
+  /** cp itself when a paragraph starts there, else the start of the next paragraph. */
+  async function snap(cp) {
+    if (cp <= 0) return 0;
+    if (cp >= fib.ccpText) return fib.ccpText;
+    for (let from = cp - 1; from < fib.ccpText;) {
+      const to = Math.min(fib.ccpText, from + 2048), t = await textOf(from, to), k = t.search(/[\r\x07]/);
+      if (k >= 0) return from + k + 1;
+      from = to;
+    }
+    return fib.ccpText;
+  }
+  return { ccpText: fib.ccpText, readRange, geometryAt, snap, warnings, stats: () => ({ droppedPictures, droppedObjects }), isBig: wStream.size > MEM_STREAM || (dStream?.size ?? 0) > MEM_STREAM };
+}
+
+export async function load(fileOrBytes, { signal } = {}) {
+  const file = toBlob(fileOrBytes);
+  const rd = await openDocReader(file, { signal });
+  const media = [];
+  const blocks = await rd.readRange(0, rd.ccpText, { media, lazyMedia: rd.isBig });
+  const { droppedPictures, droppedObjects } = rd.stats(), warnings = [...rd.warnings];
   if (droppedPictures) warnings.push(`${droppedPictures} picture(s) could not be kept (unsupported picture type).`);
   if (droppedObjects) warnings.push(`${droppedObjects} floating drawing(s) or text box(es) were left out.`);
   warnings.push('Headers, footers, footnotes, comments and text boxes are not carried over; list numbering is simplified to bullets or 1. 2. 3.');
   return finalize({ format: 'doc', blocks, media, warnings: [...new Set(warnings)] });
 }
+
 
 const RUN_KEYS = ['bold', 'italic', 'underline', 'strike', 'color', 'points', 'script', 'font', 'eastFont', 'link'];
 const PARA_KEYS = ['align', 'left', 'right', 'firstLine', 'before', 'after', 'lineSpacing', 'lineMultiple', 'keepNext', 'keepLines', 'pageBreakBefore', 'heading', 'styleName', 'list'];

@@ -61,10 +61,10 @@ function unzip(buf) {
 }
 // ---- limits / damaged input ----
 {
-  check(doc.canEdit(30 * 1024 * 1024).ok === false && /too large/.test(doc.canEdit(30 * 1024 * 1024).reason), 'doc: size limit message');
+  check(doc.canEdit(300 * 1024 * 1024).ok === true, 'doc: no size cap (big files are read in pieces)');
   check(ppt.canEdit(60 * 1024 * 1024).ok === false, 'ppt: size limit');
   let e1; try { await doc.load(new Blob([new Uint8Array(30 * 1024 * 1024)])); } catch (e) { e1 = e; }
-  check(e1?.code === 'too-big' && e1.tooBigNote, 'doc: oversized file refused before parsing (code too-big)');
+  check(e1 && !e1.tooBigNote, 'doc: a big file that is not a Word file fails as a format error, not as too-big');
   const good = fs.readFileSync(path.join(dir, 't1.doc'));
   let survived = 0, threw = 0, seed = 12345;
   const rnd = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;

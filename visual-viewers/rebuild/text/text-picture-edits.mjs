@@ -16,7 +16,7 @@ export function cropWrap(img, wPt, hPt, crop) {
   if (!c) return sizeTag(img, w, h);
   const fw = Math.round(w / (1 - c.l - c.r)), fh = Math.round(h / (1 - c.t - c.b));
   const tag = restyle(img, { width: fw + 'px', height: fh + 'px', 'max-width': 'none', display: 'block', margin: `${-Math.round(c.t * fh)}px 0 0 ${-Math.round(c.l * fw)}px` }, true);
-  return `<span data-hmp-crop="${q4(c.l)},${q4(c.t)},${q4(c.r)},${q4(c.b)}" style="display:inline-block;overflow:hidden;vertical-align:bottom;width:${w}px;height:${h}px">${tag}</span>`;
+  return `<span data-hmp-crop="${q4(c.l)},${q4(c.t)},${q4(c.r)},${q4(c.b)}" data-hmp-size="${w},${h}" style="display:inline-block;overflow:hidden;vertical-align:bottom;width:${w}px;height:${h}px">${tag}</span>`;
 }
 const ATTR = /([^\s=\/>"']+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s>]*))?/g;
 function parseTag(tag) {
@@ -102,12 +102,19 @@ function cutRange(text, im) {
  * -> { ops: [{pos, end, str, phase}] (replacements / cuts on the original text), moves: [{para, after, str}] (pieces to insert at a place, see text-pictures.mjs) }
  * kind 'html' | 'md'; list = the 'img:' edit values { id, width, height, crop, at?, deleted? } (width / height in pt).
  */
-export function existingOps(kind, text, list) {
+export function existingOps(kind, text, list, { byteToChar } = {}) {
   const ops = [], moves = [];
   if (!list?.length) return { ops, moves };
   const all = kind === 'html' ? htmlImages(text) : mdImages(text), byId = new Map(all.map((i) => [i.id, i]));
+  // md pictures named by their place in the file: 'b<byte offset>' (UTF-8 and other byte encodings) or 'c<character offset>' -> the picture that starts there
+  const byPlace = (id) => {
+    const m = /^([bc])(\d+)$/.exec(id); if (!m || kind !== 'md') return null;
+    const at = m[1] === 'b' ? (byteToChar ? byteToChar(+m[2]) : +m[2]) : +m[2];
+    let best = null; for (const i of all) if (!best || Math.abs(i.start - at) < Math.abs(best.start - at)) best = i;
+    return best && Math.abs(best.start - at) <= 8 ? best : null;
+  };
   for (const e of list) {
-    const im = byId.get(String(e.id));
+    const im = byId.get(String(e.id)) || byPlace(String(e.id));
     if (!im) throw err('id', 'A picture in this file could not be found any more. Reopen the file and try again.');
     const [cs, ce] = cutRange(text, im);
     if (e.deleted) { ops.push({ pos: cs, end: ce, str: '', phase: 0 }); continue; }

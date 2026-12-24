@@ -20,15 +20,20 @@ export function makeRawPapx(w, t, pair) {
       if (!n || 4 * (n + 1) + n * 13 > 511) return null;
       page = { data, n, start: u32(data, 0), end: u32(data, 4 * n) };
     }
-    const { data, n } = page;
-    let i = 0; while (i < n && u32(data, 4 * (i + 1)) <= at) i++;
-    if (i >= n) return null;
-    const off = data[4 * (n + 1) + i * 13] * 2;
-    if (!off || off >= 511) return null;
-    const cb = data[off], start = off + (cb ? 1 : 2), l = cb ? 2 * cb - 1 : 2 * data[off + 1];
-    if (l < 2 || start + l > 511) return null;
-    return data.subarray(start + 2, start + l);
+    return grpprlAt(page, at);
   };
+}
+
+/** The group of sprms of the paragraph at file position `at`, in a PAPX FKP page {data (512 bytes), n}. */
+export function grpprlAt(page, at) {
+  const { data, n } = page;
+  let i = 0; while (i < n && u32(data, 4 * (i + 1)) <= at) i++;
+  if (i >= n) return null;
+  const off = data[4 * (n + 1) + i * 13] * 2;
+  if (!off || off >= 511) return null;
+  const cb = data[off], start = off + (cb ? 1 : 2), l = cb ? 2 * cb - 1 : 2 * data[off + 1];
+  if (l < 2 || start + l > 511) return null;
+  return data.subarray(start + 2, start + l);
 }
 
 export function listInfo(grpprl) {

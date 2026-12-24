@@ -114,7 +114,7 @@ const unzip = async (blob) => { const dir = await readDirectory(blob); return as
   ok(o.includes('width="100" height="60"') && !o.includes('width="200"'), 'html: resized to 100 x 60 px');
   ok(o.replace(/<img src="[^"]*PNG1"/, '') && o.includes('<p>Two</p>') && o.includes('https://example.invalid/x.png'), 'html: the rest of the file stays');
   o = await run([{ id: 'h0', width: 75, height: 45, crop: { l: 0.25, t: 0, r: 0.25, b: 0.5 } }]);
-  ok(/<span data-hmp-crop="0\.25,0,0\.25,0\.5" style="display:inline-block;overflow:hidden;vertical-align:bottom;width:100px;height:60px"><img [^>]*style="[^"]*width:200px;height:120px[^"]*"/.test(o), 'html: crop = overflow-hidden wrapper around the whole picture');
+  ok(/<span data-hmp-crop="0\.25,0,0\.25,0\.5" data-hmp-size="100,60" style="display:inline-block;overflow:hidden;vertical-align:bottom;width:100px;height:60px"><img [^>]*style="[^"]*width:200px;height:120px[^"]*"/.test(o), 'html: crop = overflow-hidden wrapper around the whole picture');
   const re = htmlImages(o); ok(re[0].wrap && near(re[0].wrap.crop.l, 0.25, 0.001), 'html: the wrapper is recognised again (crop read back)');
   o = await run([{ id: 'h0', width: 75, height: 45, crop: { l: 0, t: 0, r: 0, b: 0 } }].map((e) => ({ ...e })), []);
   const o2 = await (async () => { const r = await saveTextWithPictures('html', o, [], { name: 'a.html', edits: { pictures: [{ id: 'h0', width: 120, height: 72, crop: null }] } }); return Buffer.from(await r.blob.arrayBuffer()).toString('utf8'); })();

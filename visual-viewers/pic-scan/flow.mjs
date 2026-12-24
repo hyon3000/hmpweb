@@ -177,47 +177,69 @@ async function imageFromData(src, name) {
   return { bytes: t.bytes, mime: t.mime, pxWidth: w, pxHeight: h, name };
 }
 const WHY_WEB = "This picture lives on the web, not in the file, so it can't be copied.";
+const WHY_PAGE = 'This picture is made by the page itself, so it cannot be changed here.';
+const hash = (str) => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h * 33) ^ str.charCodeAt(i)) >>> 0; return h; };
+const unent = (v) => String(v).replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 async function scanHtml(ctx) {
   const frame = ctx.container.querySelector('iframe'); if (!frame) return [];
   const d = await askFrame(ctx, frame, { hmpHtmlView: 'imgs' }, 'imgs'); if (!d?.list?.length) return [];
   const { htmlImages } = await import('../rebuild/text/text-picture-edits.mjs?v=0');
-  const src = await textOf(ctx.file), tags = htmlImages(src);
-  if (tags.length !== d.list.length) return []; // the page makes pictures with scripts or the source and the page disagree: ids cannot be trusted
-  return d.list.filter((p) => p.w > 1 && p.h > 1).map((p) => {
-    const t = tags[p.n], c = p.crop ? p.crop.split(',').map(Number) : null, copy = p.kind === 'data' || (t.src.startsWith('data:'));
-    return {
-      id: 'h' + p.n, page: null, x: p.l * 0.75, y: p.t * 0.75, width: p.w * 0.75, height: p.h * 0.75,
+  const tags = htmlImages(await textOf(ctx.file));
+  // Each picture of the page is matched to an <img> of the source by its address (src) and order. A picture whose file was a relative address is shown as data: in the
+  // frame (html-iframe.mjs), so the next unmatched relative tag in order is taken for it. Pictures the page makes itself match nothing: they are listed but cannot be changed.
+  let ptr = 0; const sig = tags.map((t) => hash(unent(t.src)));
+  const rel = (t) => !/^(data:|https?:|blob:|\/\/)/i.test(t.src.trim());
+  const out = [];
+  for (const p of d.list) {
+    if (!(p.w > 1 && p.h > 1)) continue;
+    let k = -1;
+    for (let j = ptr; j < tags.length; j++) if (sig[j] === p.hs && unent(tags[j].src).length === p.al) { k = j; break; }
+    if (k < 0 && ptr < tags.length && rel(tags[ptr]) && p.kind === 'data') k = ptr;
+    if (k >= 0) ptr = k + 1;
+    const t = k >= 0 ? tags[k] : null, c = p.crop ? p.crop.split(',').map(Number) : null;
+    const copy = !!t && (p.kind === 'data' || t.src.startsWith('data:'));
+    const none = !t;
+    out.push({
+      id: t ? 'h' + k : 'x' + p.n, page: null, x: p.l * 0.75, y: p.t * 0.75, width: p.w * 0.75, height: p.h * 0.75,
       crop: c && c.length === 4 && c.every(Number.isFinite) ? { l: c[0], t: c[1], r: c[2], b: c[3] } : ZERO(), z: p.n, kind: 'inline',
-      can: { move: true, resize: true, crop: true, z: false, delete: true, copy }, why: { z: WHY_FLOW_Z, ...(copy ? {} : { copy: p.kind === 'http' ? WHY_WEB : "This picture can't be copied here." }) },
+      can: { move: !none, resize: !none, crop: !none, z: false, delete: !none, copy },
+      why: { z: WHY_FLOW_Z, ...(none ? { move: WHY_PAGE, resize: WHY_PAGE, crop: WHY_PAGE, delete: WHY_PAGE, copy: WHY_PAGE } : copy ? {} : { copy: p.kind === 'http' ? WHY_WEB : "This picture can't be copied here." }) },
       cover: p.bg,
       async image() {
-        if (t.src.startsWith('data:')) return imageFromData(t.src, 'picture.png');
+        if (t && t.src.startsWith('data:')) return imageFromData(unent(t.src), 'picture.png');
         const r = await askFrame(ctx, frame, { hmpHtmlView: 'imgsrc', n: p.n }, 'imgsrc');
         return imageFromData(r?.src, 'picture.png');
       },
-    };
-  });
+    });
+  }
+  return out;
 }
 
 // ================================================================== Markdown (md-reader.mjs marks each picture with data-md-src)
 const scrollerOf = (el) => { for (let e = el; e && e !== document.documentElement; e = e.parentElement) if (e.scrollHeight > e.clientHeight + 4 && /auto|scroll/.test(getComputedStyle(e).overflowY)) return e; return null; };
 async function scanMd(ctx) {
-  const body = ctx.container.querySelector('.hmpmd-body'); if (!body || (ctx.file.size || 0) > 5 * 1048576) return [];
+  const body = ctx.container.querySelector('.hmpmd-body'), api = body?.hmpMdEdit; if (!body) return [];
   const imgs = [...body.querySelectorAll('img[data-md-src]')]; if (!imgs.length) return [];
+  // Only the blocks on screen are read: each picture is found inside the source of its own block (md-reader keeps it as _src) and named by its place in the file
+  // ('b<byte offset>' for UTF-8 files, 'c<character offset>' otherwise), so a file of any size is scanned in pieces.
   const { mdImages } = await import('../rebuild/text/text-picture-edits.mjs?v=0');
-  const src = await textOf(ctx.file), tags = mdImages(src), used = new Map();
   const sc = scrollerOf(body) || body, sr = sc.getBoundingClientRect(), ox = sr.left - sc.scrollLeft, oy = sr.top - sc.scrollTop;
-  const out = [];
+  const blocks = new Map(), enc = new TextEncoder(), out = [];
   for (const el of imgs) {
-    const key = el.dataset.mdSrc.trim(), k = used.get(key) || 0; used.set(key, k + 1);
-    const t = tags.filter((x) => x.src.trim() === key)[k]; if (!t) continue;
-    const r = el.getBoundingClientRect(); if (r.width < 2) continue;
-    const wrapped = !!t.wrap, data = key.startsWith('data:');
+    const blk = el.closest('[data-blk]'); if (!blk || typeof blk._src !== 'string') continue;
+    const n = +blk.dataset.blk, start = api?.starts?.a?.[n]; if (!Number.isFinite(start)) continue;
+    let b = blocks.get(blk); if (!b) blocks.set(blk, b = { tags: mdImages(blk._src), used: new Map() });
+    const key = el.dataset.mdSrc.trim(), k = b.used.get(key) || 0; b.used.set(key, k + 1);
+    const t = b.tags.filter((x) => x.src.trim() === key)[k]; if (!t) continue;
+    const wrapEl = el.closest('[data-md-crop]'), box = wrapEl || el, r = box.getBoundingClientRect(); if (r.width < 2) continue;
+    const c = wrapEl ? wrapEl.dataset.mdCrop.split(',').map(Number) : null, data = key.startsWith('data:');
+    const off = api.utf8 ? enc.encode(blk._src.slice(0, t.start)).length : t.start;
     out.push({
-      id: t.id, page: null, x: (r.left - ox) * 0.75, y: (r.top - oy) * 0.75, width: r.width * 0.75, height: r.height * 0.75, crop: ZERO(), z: t.n, kind: 'inline',
-      can: { move: !wrapped, resize: !wrapped, crop: false, z: false, delete: true, copy: data },
-      why: { z: WHY_FLOW_Z, crop: 'A Markdown view cannot show a cropped picture. Crop it in a Word document instead.', ...(wrapped ? { move: 'This picture is cropped in the file; only deleting it works here.', resize: 'This picture is cropped in the file; only deleting it works here.' } : {}), ...(data ? {} : { copy: key.startsWith('http') ? WHY_WEB : "This picture can't be copied here." }) },
-      image: () => imageFromData(key, 'picture.png'), el,
+      id: (api.utf8 ? 'b' : 'c') + (start + off), page: null, x: (r.left - ox) * 0.75, y: (r.top - oy) * 0.75, width: r.width * 0.75, height: r.height * 0.75,
+      crop: c && c.length === 4 ? { l: c[0], t: c[1], r: c[2], b: c[3] } : ZERO(), z: n, kind: 'inline',
+      can: { move: true, resize: true, crop: true, z: false, delete: true, copy: data },
+      why: { z: WHY_FLOW_Z, ...(data ? {} : { copy: key.startsWith('http') ? WHY_WEB : "This picture can't be copied here." }) },
+      image: () => imageFromData(key, 'picture.png'), el: box,
     });
   }
   return out;

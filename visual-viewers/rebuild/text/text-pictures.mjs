@@ -182,8 +182,9 @@ function mdPlan(text, groups, resolve, extra = []) {
   const starts = resolve.starts, eol = eolOf(text), ins = [...extra];
   const lines = starts.map((s, i) => text.slice(s, resolve.end(i)));
   const plain = (p) => `![${String(p.name).replace(/[\\\[\]\r\n]/g, (c) => (/[\r\n]/.test(c) ? ' ' : '\\' + c))}](data:${p.mime};base64,${b64(p.bytes)})`;
-  // Markdown has no size and no crop of its own: a plain picture stays ![](...) (shown at its natural size, as in v245); a cropped one is written as an <img> tag in a wrapper.
-  const mk = (p) => (p.raw !== undefined ? p.raw : p.crop ? cropWrap(`<img src="data:${p.mime};base64,${b64(p.bytes)}" alt="${attrEsc(p.name)}">`, p.w, p.h, p.crop) : plain(p));
+  // Markdown has no size and no crop of its own: a picture at its natural size stays ![](...); a resized one is an <img width height> tag, a cropped one has the wrapper too.
+  const natural = (p) => p.pxW > 0 && p.pxH > 0 && Math.abs(p.pxW * 0.75 - p.w) <= 1 && Math.abs(p.pxH * 0.75 - p.h) <= 1;
+  const mk = (p) => (p.raw !== undefined ? p.raw : p.crop || !natural(p) ? cropWrap(`<img src="data:${p.mime};base64,${b64(p.bytes)}" alt="${attrEsc(p.name)}">`, p.w, p.h, p.crop) : plain(p));
   for (const [para, g] of groups) {
     const [s, e] = mdBlockOf(lines, resolve(para).line);
     if (g.before.length) ins.push({ pos: starts[s], phase: 1, str: g.before.map((p) => mk(p) + eol + eol).join('') });
@@ -274,7 +275,7 @@ export async function saveTextWithPictures(kind, text, pictures, { name = '', en
     resolve(p.at.para);   // unknown place -> friendly error before any work
   }
   // Pictures the file already holds (docs/picture-editing.md): resized, cropped, cut or moved on the same original text, in the same pass.
-  const ex = kind === 'html' || kind === 'md' ? existingOps(kind, text, edits?.pictures) : { ops: [], moves: [] };
+  const ex = kind === 'html' || kind === 'md' ? existingOps(kind, text, edits?.pictures, { byteToChar: (b) => byteToChar(text, b, enc, bomLen) }) : { ops: [], moves: [] };
   for (const mv of ex.moves) {
     const g = groups.get(mv.para) || groups.set(mv.para, { before: [], after: [], float: [] }).get(mv.para);
     (mv.after ? g.after : g.before).push({ raw: mv.str, w: 0, h: 0 });
