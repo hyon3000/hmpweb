@@ -307,7 +307,7 @@ async function addDocx(ctx, pics) {
     const { st, para, name } = await findParagraph(ctx, FORMATS.docx, pic, cache);
     const media = await ctx.addMedia('word/media/', pic.image), rid = await ctx.addRel(name, media);
     await ctx.contentType(extOf(pic.image), pic.image.mime);
-    const cx = emu(pic.width), cy = emu(pic.height), n = ++id, nm = 'Picture ' + n, floating = Number.isFinite(pic.at.x) && Number.isFinite(pic.at.y);
+    const cx = emu(pic.width), cy = emu(pic.height), n = ++id, nm = 'Picture ' + n, floating = !pic.at.inline && Number.isFinite(pic.at.x) && Number.isFinite(pic.at.y);   // a pasted copy of an inline picture stays inline (contract item 20)
     const graphic = `<a:graphic xmlns:a="${NS.a}"><a:graphicData uri="${NS.pic}">${dmlPicXml({ id: n, name: pic.image.name || nm, rid, cx, cy, crop: pic.crop })}</a:graphicData></a:graphic>`;
     const locks = `<wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="${NS.a}" noChangeAspect="1"/></wp:cNvGraphicFramePr>`;
     const docPr = `<wp:docPr id="${n}" name="${esc(nm)}" descr="${esc(pic.image.name || '')}"/>`;
