@@ -72,6 +72,7 @@ def launch(w, h):
                  'browser.helperApps.neverAsk.saveToDisk': 'image/png,image/gif,image/apng,image/jpeg,image/webp,application/zip,application/octet-stream'}.items():
         o.set_preference(k, v)
     d = webdriver.Firefox(options=o, service=Service(GECKO)); d.set_window_size(ww, hh); d.get(url); time.sleep(3)
+    d.execute_script("localStorage.setItem('hmp-paint-app', JSON.stringify({tabs: false}))")  # one picture at a time here: tabs of several pictures are tested in test-paint-f.py
     if z:
         d.set_context('chrome'); d.execute_script("gBrowser.selectedBrowser.browsingContext.fullZoom=arguments[0]", z); d.set_context('content'); time.sleep(1)
         ih = d.execute_script('return innerHeight')

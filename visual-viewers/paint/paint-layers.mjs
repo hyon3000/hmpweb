@@ -358,7 +358,7 @@ export function buildPanels(app, host) {
   host.append(bar, body);
   let pending = 0;
   const own = { layers: layersPanel, history: historyPanel, channels: channelsPanel, paths: pathsPanel, histogram: histogramPanel, adjust: adjustPanel, filters: filtersPanel };
-  const render = () => { pending = 0; if (host.hidden || !app.advanced) return; body.replaceChildren(own[cur] ? own[cur](app) : app.ext.renderPanel(cur)); };
+  const render = () => { pending = 0; if (host.hidden || !app.advanced) return; if (!app.view) { app.refreshPanels(); return; } /* the window is built before the view: a saved Advanced view draws its panels on the next frame */ body.replaceChildren(own[cur] ? own[cur](app) : app.ext.renderPanel(cur)); };
   app.refreshPanels = () => { if (!pending) pending = requestAnimationFrame(render); };
   app.showPanel = show;
   show('layers');

@@ -291,6 +291,20 @@ def text_plus_pictures():
     # reopen: the text edit is there, in HMP
     quit_(); launch(1280, 900); check(f'{L}: saved file reopens', open_doc(out)); time.sleep(1); shot(f'{L}-02-reopened-1280')
 
+def over_text():
+    """a picture in front of text (HWPX, saved-position view; needs no rHWP): a press on a word under it selects the picture and opens no text box; a press on a word outside it opens the box"""
+    launch(1280, 900); L = 'overtext'
+    check(f'{L}: document opens', open_doc(FIX / 'lines.hwpx'))
+    A = boxes(RED); check(f'{L}: picture A (red) is drawn', bool(A))
+    if not A: return
+    a = A[0]; g = geom(); ty = a['t'] + 40   # the "Last paragraph." line runs through the top of A (see hwp-over shots): its word "paragraph." is under A
+    BOXJS = "return [...document.querySelectorAll('.hmp-ov[contenteditable=true],.hmp-rb[contenteditable=true],[contenteditable=true]:not(body)')].map(e=>e.className||e.tagName)"
+    click(a['l'] + 40, ty); check(f'{L}: a press on the text under A selects A', wait(lambda: selected_is(0), 30), str(sel()))
+    time.sleep(1.5); bx = js(BOXJS); check(f'{L}: and no text box or caret opens under it for that press', not bx, str(bx)); shot(f'{L}-1-selected')
+    press(Keys.ESCAPE); click(5, 600); time.sleep(.8)
+    click(a['l'] - 15, ty); time.sleep(2.5); bx2 = js(BOXJS)
+    check(f'{L}: a press on text outside the picture opens the text box and selects no picture', bool(bx2) and not sel(), str((bx2, sel()))); shot(f'{L}-2-outside')
+
 def identical(label, name, rhwp, kind):
     """three identical pictures on one page: each is selectable and the one clicked is the one that is changed"""
     launch(1280, 900); check(f'{label}: document opens', open_doc(FIX / name, rhwp)); g = geom()
@@ -371,6 +385,7 @@ try:
         launch(1280, 900)
         r = full_flow(label, FIX / f, rhwp, None)
         check_reopened(label, r, rhwp)
+    if want('overtext'): over_text()
     if want('textpic'): text_plus_pictures()
     if want('crophwp'): crop_binary()
     for lab, nm, rh, kd in (('samefloat', 'same_float.hwpx', True, 'float'), ('sameinline', 'same_inline.hwpx', True, 'inline'), ('samefloathwp', 'same_float.hwp', True, 'float'), ('sameinlinehwp', 'same_inline.hwp', True, 'inline')):
