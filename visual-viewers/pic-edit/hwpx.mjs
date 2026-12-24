@@ -135,7 +135,7 @@ export function placeFloat(el, x, y, z) {
 const asText = b => (b == null ? null : typeof b === 'string' ? b : dec8.decode(b));
 const sectionNames = names => [...names].filter(n => SECTION.test(n)).map(n => [n, +/(\d+)\.xml$/i.exec(n)?.[1] || 0]).sort((a, b) => a[1] - b[1]).map(x => x[0]);
 
-export async function applyEdits({ kind = 'hwpx', getPart, setPart, names, parts, edits, added = [] }) {
+export async function applyEdits({ kind = 'hwpx', getPart, setPart, removePart, names, parts, edits, added = [] }) {
   const pics = edits?.pictures || [], ops = edits?.zorder || [];
   if (!pics.length && !ops.length) return;
   const all = names ? [...names] : [];
@@ -280,7 +280,7 @@ export async function applyEdits({ kind = 'hwpx', getPart, setPart, names, parts
       if (users.has(b) || h == null) continue;
       const m = new RegExp(`<(\\w+:)?item\\b[^>]*\\sid="${b.replace(/[^\w-]/g, '')}"[^>]*?/?>`).exec(h); if (!m) continue;
       const href = attr(m[0], 'href'); h = h.replace(m[0], '');
-      if (href) setPart(href, null);
+      if (href && removePart) removePart(href);   // the picture file goes with its last picture (ctx.removePart, contract item 14)
     }
     if (h !== hpf) put(hpfName, h);
   }

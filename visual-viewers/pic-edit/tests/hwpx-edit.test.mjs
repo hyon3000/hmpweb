@@ -12,7 +12,7 @@ const S = 'Contents/section0.xml';
 async function run(edits, added = []) {
   const parts = await readParts(await makeHwpx());
   const out = new Map(parts); const removed = [];
-  await applyEdits({ kind: 'hwpx', getPart: async n => out.get(n) ?? null, setPart: (n, v) => { if (v === null) { out.delete(n); removed.push(n); } else out.set(n, typeof v === 'string' ? new TextEncoder().encode(v) : v); }, names: [...parts.keys()], parts: [S], edits, added });
+  await applyEdits({ kind: 'hwpx', getPart: async n => out.get(n) ?? null, setPart: (n, v) => out.set(n, typeof v === 'string' ? new TextEncoder().encode(v) : v), removePart: (n) => { out.delete(n); removed.push(n); }, names: [...parts.keys()], parts: [S], edits, added });
   const xml = dec(out.get(S));
   return { out, xml, pics: listPics(xml).map(p => ({ ...readPic(xml.slice(p.a, p.b)), a: p.a })), removed };
 }
@@ -92,7 +92,7 @@ async function zipOf(map) { const { zipBlob } = await import('../../rebuild/comm
   let s = dec(parts.get(S)); const a = listPics(s)[0]; const copy = s.slice(a.a, a.b).replace('id="1001"', 'id="1009"').replace('instid="1001"', 'instid="1009"');
   s = s.slice(0, a.b) + copy + s.slice(a.b); parts.set(S, new TextEncoder().encode(s));
   const out = new Map(parts);
-  await applyEdits({ kind: 'hwpx', getPart: async n => out.get(n) ?? null, setPart: (n, v) => { if (v === null) out.delete(n); else out.set(n, typeof v === 'string' ? new TextEncoder().encode(v) : v); }, names: [...parts.keys()], parts: [S], edits: { pictures: [{ id: id(0), deleted: true, ref: ref(0, 0, 1, 1), width: 1, height: 1, crop: {} }], zorder: [] }, added: [] });
+  await applyEdits({ kind: 'hwpx', getPart: async n => out.get(n) ?? null, setPart: (n, v) => out.set(n, typeof v === 'string' ? new TextEncoder().encode(v) : v), removePart: (n) => out.delete(n), names: [...parts.keys()], parts: [S], edits: { pictures: [{ id: id(0), deleted: true, ref: ref(0, 0, 1, 1), width: 1, height: 1, crop: {} }], zorder: [] }, added: [] });
   ok(out.has('BinData/imageA.png') && dec(out.get('Contents/content.hpf')).includes('imageA') && listPics(dec(out.get(S))).length === 3, 'delete: a picture file still used by a copy stays');
 }
 // ordinals skip pictures added in the same save

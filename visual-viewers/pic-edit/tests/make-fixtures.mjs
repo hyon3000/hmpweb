@@ -24,7 +24,7 @@ for (const lines of [true, false]) {
   fs.writeFileSync(path.join(dir, `${tag}.hwpx`), base);
   for (const [name, edits] of Object.entries(VARIANTS)) {
     const parts = await readParts(base), out = new Map(parts);
-    await applyEdits({ kind: 'hwpx', getPart: async (n) => out.get(n) ?? null, setPart: (n, v) => { if (v === null) out.delete(n); else out.set(n, typeof v === 'string' ? new TextEncoder().encode(v) : v); }, names: [...parts.keys()], parts: [S], edits, added: [] });
+    await applyEdits({ kind: 'hwpx', getPart: async (n) => out.get(n) ?? null, setPart: (n, v) => out.set(n, typeof v === 'string' ? new TextEncoder().encode(v) : v), removePart: (n) => out.delete(n), names: [...parts.keys()], parts: [S], edits, added: [] });
     fs.writeFileSync(path.join(dir, `${tag}_${name}.hwpx`), await zip(out));
   }
 }
