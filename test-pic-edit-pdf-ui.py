@@ -126,8 +126,9 @@ def center(r): return r['l'] + r['w'] / 2, r['t'] + r['h'] / 2
 def pagebox(n):   # client rectangle of PDF page n (1-based) and px per pt
     r = js("""const f=document.querySelector('#hmp-visual-stage iframe'),fr=f.getBoundingClientRect(),w=f.contentDocument.querySelector('.page[data-page-number="'+arguments[0]+'"] .canvasWrapper');if(!w)return null;const r=w.getBoundingClientRect();return {l:fr.left+f.clientLeft+r.left,t:fr.top+f.clientTop+r.top,w:r.width,h:r.height}""", n)
     return r
+PWIDTH = {2: 200}   # page widths in pt (the rotated page 2 is 200 wide as shown)
 def at(n, box, fx=0.5, fy=0.5):  # client point at a fraction of a shown-pt box on page n
-    p = pagebox(n); pw = 300 if n == 1 else 200; k = p['w'] / pw
+    p = pagebox(n); pw = PWIDTH.get(n, 300); k = p['w'] / pw
     return p['l'] + (box[0] + box[2] * fx) * k, p['t'] + (box[1] + box[3] * fy) * k, k
 def goto_page(n):
     js("document.querySelector('#hmp-visual-stage iframe').contentWindow.PDFViewerApplication.pdfViewer.currentPageNumber=arguments[0]", n)
@@ -170,7 +171,7 @@ SCAN = """const done = arguments[arguments.length-1];
   const frame = container.querySelector('iframe'), file = frame.contentWindow.HMPPdfBridge?.getFile?.();
   const mod = await import('/visual-viewers/pic-scan/pdf.mjs?v=0');
   const res = await mod.scan({ container, ext: 'pdf', file, api: null, pages, signal: new AbortController().signal });
-  done(res.map(e => ({ id: e.id, page: e.page, x: e.x, y: e.y, w: e.width, h: e.height, crop: e.crop, z: e.z, can: e.can })));
+  done(res.map(e => ({ id: e.id, page: e.page, x: e.x, y: e.y, w: e.width, h: e.height, crop: e.crop, z: e.z, can: e.can, over: !!e.overText })));
 })().catch(e => done({ error: String(e && e.stack || e) }));"""
 def scan(): return d.execute_async_script(SCAN)
 def near(a, b, t=1.5): return all(abs(p - q) <= t for p, q in zip(a, b))
@@ -338,18 +339,17 @@ try:
         launch(1280, 800); d.find_element(By.ID, 'midi').send_keys(str(enc))
         check('the protected PDF opens with its password', type_pw()); time.sleep(2.5)
         click(*at(1, A0, .2, .3)[:2]); picsok = wait(lambda: sel() == IDS['A'], 40); msg = sess('s.editMessage || ""')
-        if not picsok:
-            # KNOWN CORE BUG (doc-edit.mjs startEditing): `base` is declared inside the try block but used in the catch that starts the picture-only editor
-            # ("ReferenceError: base is not defined"), so a PDF whose text cannot be opened (password, too large) shows only the text-editor message.
-            print('KNOWN-LIMIT protected PDF in the UI: pictures not selectable; message:', repr(msg))
-            check('protected PDF: no raw error; the friendly line says it can still be viewed', 'still view' in msg or 'still read' in msg, msg)
-            shot('10-protected-1280')
-        else:
-            check('protected PDF: a picture is selected by a click', True)
+        check('protected PDF: a picture is selected by a click (picture tools for a PDF whose text cannot be opened)', picsok, msg)
+        if picsok:
             for _ in range(3): press(Keys.ARROW_DOWN, mods=(SHIFT,))
             press(Keys.ARROW_RIGHT, mods=(SHIFT,)); time.sleep(.8)
             click(*at(1, F0, .5, .5)[:2]); wait(lambda: sel() == IDS['F']); press(Keys.DELETE); time.sleep(.7)
             eP = edits(); check('protected PDF: moved (30 down, 10 right) and a picture deleted', eP.get(IDS['A'], {}).get('at') and abs(eP[IDS['A']]['at']['y'] - 60) < 1.5 and eP.get(IDS['F'], {}).get('deleted') is True, str(eP.get(IDS['A'])))
+            click(*at(1, B0, .5, .5)[:2]); wait(lambda: sel() == IDS['B'])
+            h = handle(IDS['B'], 'se'); drag(h['x'], h['y'], h['x'] + 25, h['y'] + 25); time.sleep(.7)
+            click(*at(1, B0, .1, .5)[:2], double=True); check('protected PDF: double-click starts crop', wait(cropping, 8))
+            h = handle(IDS['B'], 'w'); drag(h['x'], h['y'], h['x'] + 20, h['y']); time.sleep(.5); press(Keys.ENTER); time.sleep(.5)
+            eB = edits().get(IDS['B']); check('protected PDF: a picture is resized and cropped', bool(eB) and eB['width'] > 82 and eB['crop'] and eB['crop']['l'] > 0.05, str(eB))
             res = export_async(); check('protected PDF: Save As works', bool(res.get('ok')) and len(res.get('data', [])) > 2000, str(res)[:200])
             if res.get('ok'):
                 sv = tmp / 'locked-edited.pdf'; sv.write_bytes(bytes(res['data']))
@@ -361,6 +361,7 @@ try:
                 launch(1280, 800); d.find_element(By.ID, 'midi').send_keys(str(sv))
                 check('the saved protected PDF opens with the same password', type_pw()); time.sleep(2.5)
                 sc = [e for e in scan() if e['page'] == 0]
+                check('reopened protected PDF: B keeps its size and crop', any(abs(e['w'] - eB['width']) < 1.5 and abs(e['h'] - eB['height']) < 1.5 and abs(e['crop']['l'] - eB['crop']['l']) < 0.02 for e in sc), str([(e['w'], e['crop']) for e in sc]))
                 check('reopened protected PDF: A is at its new place, F is gone', any(near(box_of(e), (A0[0] + 10, A0[1] + 30, 100, 60), 2.5) for e in sc) and not any(near(box_of(e), F0, 2.5) for e in sc), str([box_of(e) for e in sc]))
                 shot('10-protected-reopened-1280')
     # ---------------- phone width: selected and cropping ----------------
@@ -373,36 +374,63 @@ try:
     click(*at(1, A0, .1, .5)[:2], double=True); check('phone: double-tap starts crop', wait(cropping, 8)); time.sleep(.5)
     b = bar(); check('phone: the crop toolbar is inside the screen', bool(b) and b['l'] >= -1 and b['l'] + b['w'] <= vw[0] + 1 and b['t'] >= 0, str(b and {x: b[x] for x in 'ltwh'}))
     shot('12-phone-crop-390')
+    # ---------------- overText (contract item 18): a picture painted over visible text sets it; invisible OCR text on top of a scan does not ----------------
+    OT = {1: '<< /Type /Catalog /Pages 2 0 R >>', 2: '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>', 31: FONT, 20: OBJS[20],
+          3: '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F1 31 0 R >> /XObject << /ImA 20 0 R >> >> /Contents 6 0 R >>',
+          4: '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F1 31 0 R >> /XObject << /ImA 20 0 R >> >> /Contents 8 0 R >>',
+          6: ('', b'BT /F1 40 Tf 20 240 Td (OVER TEXT) Tj ET q 100 0 0 60 40 230 cm /ImA Do Q\n'),
+          8: ('', b'q 100 0 0 60 40 230 cm /ImA Do Q BT 3 Tr /F1 40 Tf 20 240 Td (SCANNED) Tj ET\n')}
+    (tmp / 'over.pdf').write_bytes(build_pdf(OT))
+    launch(1280, 800); check('overText: the test PDF opens', open_file(tmp / 'over.pdf')); time.sleep(2.5)
+    sc = scan(); o1 = [e for e in sc if e['page'] == 0]; o2 = [e for e in sc if e['page'] == 1]
+    check('overText: a picture painted after visible text carries overText', len(o1) == 1 and o1[0]['over'] is True, str(o1))
+    check('overText: a scan with invisible text painted after the image does not (glyph wins)', len(o2) == 1 and o2[0]['over'] is False, str(o2))
+    click(*at(1, (40, 10, 100, 60), .3, .5)[:2]); check('overText: a click on the picture where the text is under it selects the picture', wait(lambda: sel() is not None and sel().startswith('img:0:'), 40), str(sel()))
     # ---------------- the 954 MB PDF in the browser ----------------
     if os.environ.get('HMP_BIG') != '0':
-        NP = 41; objs = {1: '<< /Type /Catalog /Pages 2 0 R >>', 2: '<< /Type /Pages /Kids [' + ' '.join(f'{100 + i} 0 R' for i in range(NP)) + f'] /Count {NP} >>', 20: OBJS[20], 21: OBJS[21], 31: FONT}
+        NP = 121; objs = {1: '<< /Type /Catalog /Pages 2 0 R >>', 2: '<< /Type /Pages /Kids [' + ' '.join(f'{300 + i} 0 R' for i in range(NP)) + f'] /Count {NP} >>', 20: OBJS[20], 21: OBJS[21], 31: FONT}
         for i in range(NP):
-            objs[100 + i] = f'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F1 31 0 R >> /XObject << /ImA 20 0 R /ImB 21 0 R >> >> /Contents {200 + i} 0 R >>'
-            objs[200 + i] = ('', f'BT /F1 16 Tf 20 280 Td (Page {i + 1} Hello) Tj ET q 100 0 0 60 20 210 cm /ImA Do Q q 80 0 0 80 150 180 cm /ImB Do Q\n'.encode())
+            objs[300 + i] = f'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /Resources << /Font << /F1 31 0 R >> /XObject << /ImA 20 0 R /ImB 21 0 R >> >> /Contents {500 + i} 0 R >>'
+            objs[500 + i] = ('', f'BT /F1 16 Tf 20 280 Td (Page {i + 1} Hello) Tj ET q 100 0 0 60 20 210 cm /ImA Do Q q 80 0 0 80 150 180 cm /ImB Do Q\n'.encode())
         GAP = 954 * 1024 * 1024; headb = b'%PDF-1.5\n1000 0 obj\n<< /Length ' + str(GAP).encode() + b' >>\nstream\n'; tailb = b'\nendstream\nendobj\n'
         bigf = tmp / 'big.pdf'
         with open(bigf, 'wb') as f:
             f.write(headb); f.truncate(len(headb) + GAP); f.seek(len(headb) + GAP); f.write(tailb); f.write(build_pdf(objs, head=b'', base=len(headb) + GAP + len(tailb)))
-        MID = 21; BIGID = f'img:{MID - 1}:0:60x40'
+        PWIDTH = {}; MID = 61; BIGID = f'img:{MID - 1}:0:60x40'; BIGB = f'img:{MID - 1}:1:80x80'
         launch(1280, 800); t0 = time.time(); ok_open = open_file(bigf, t=240); t_open = time.time() - t0
-        check('the 954 MB PDF opens in the viewer', ok_open, f'{t_open:.1f} s'); rss_open = firefox_rss_mb()
+        check('the 954 MB PDF (121 pages) opens in the viewer', ok_open, f'{t_open:.1f} s'); rss_open = firefox_rss_mb()
         goto_page(MID); t1 = time.time(); click(*at(MID, A0, .2, .3)[:2])
-        okc = wait(lambda: sel() == BIGID, 240, .5); t_sel = time.time() - t1
-        if not okc: print('KNOWN-LIMIT big PDF in the UI: same core bug as for the protected PDF (doc-edit.mjs `base`)')
-        em = sess('s.editMessage || ""'); check('big PDF: a picture on a middle page is selected by a click (until the core `base` fix is in: the friendly "too large" line instead)', okc or 'too large' in em, f'{t_sel:.1f} s ' + str(em))
+        okc = wait(lambda: sel() == BIGID, 240, .1); t_sel = time.time() - t1
+        check('big PDF: a picture on a middle page is selected by a click', okc, f'{t_sel:.1f} s ' + str(sess('s.editMessage || ""')))
         shot('13-big-selected-1280')
         if okc:
             press(Keys.ARROW_RIGHT, mods=(SHIFT,)); press(Keys.ARROW_DOWN, mods=(SHIFT,)); time.sleep(1)
             check('big PDF: the picture is moved 10 pt right and down', (edits().get(BIGID) or {}).get('at', {}).get('x') is not None and abs(edits()[BIGID]['at']['x'] - 30) < 1.5, str(edits().get(BIGID)))
+            t3 = time.time(); click(*at(MID, B0, .5, .5)[:2]); ok2 = wait(lambda: sel() == BIGB, 20, .05); t_sel2 = time.time() - t3
+            check('timing: a second click on another picture selects it within 0.5 s', ok2 and t_sel2 < 0.5, f'{t_sel2:.2f} s')
+            h = handle(BIGB, 'se'); drag(h['x'], h['y'], h['x'] + 25, h['y'] + 25); time.sleep(.7)
+            click(*at(MID, B0, .1, .5)[:2], double=True); wait(cropping, 8); h = handle(BIGB, 'w'); drag(h['x'], h['y'], h['x'] + 20, h['y']); time.sleep(.5); press(Keys.ENTER); time.sleep(.5)
+            eBB = edits().get(BIGB); check('big PDF: a second picture is resized and cropped', bool(eBB) and eBB['width'] > 82 and eBB['crop'] and eBB['crop']['l'] > 0.05, str(eBB))
             t2 = time.time()
             r = d.execute_async_script("""const cb=arguments[arguments.length-1];const de=hmpVisualSessionNow().docEdit;let size=0,tail=null;
               de.exportTo({format:'same',onChunk:async c=>{size=c.size;tail=new Uint8Array(await c.slice(c.size-30000).arrayBuffer());},onProgress(){}}).then(()=>cb({ok:true,size,tail:Array.from(tail||[])})).catch(e=>cb({ok:false,err:String(e&&e.message||e)}))""")
             t_save = time.time() - t2; rss_save = firefox_rss_mb()
             check('big PDF: Save As finishes', bool(r.get('ok')), str(r)[:200])
             if r.get('ok'):
-                tl = bytes(r['tail']); check('big PDF: the saved file is the original plus a small update (%.0f MB)' % (r['size'] / 1048576), r['size'] > GAP and r['size'] - (len(headb) + GAP) < 400000, str(r['size']))
+                tl = bytes(r['tail']); check('big PDF: the saved file is the original plus a small update (%.0f MB)' % (r['size'] / 1048576), r['size'] > GAP and r['size'] - bigf.stat().st_size < 400000, str(r['size']))
                 check('big PDF: the update ends like a PDF update', b'%%EOF' in tl[-40:] and b'/Prev' in tl, tl[-80:])
-            print(f'BIG-NUMBERS open {t_open:.1f} s | click->selected {t_sel:.1f} s | save {t_save:.1f} s | Firefox RSS after open {rss_open:.0f} MB, after save {rss_save:.0f} MB', flush=True)
+                add_n = r['size'] - bigf.stat().st_size
+                if 0 < add_n <= len(tl):   # the saved file = the original + the update: rebuild it on disk (sparse copy) and open it again
+                    out2 = tmp / 'big-saved.pdf'; subprocess.run(['cp', '--sparse=always', str(bigf), str(out2)], check=True)
+                    with open(out2, 'ab') as f: f.write(tl[-add_n:])
+                    px = ppm(out2, MID); probe(px, 30 + 10, 40 + 30, 'red', 'big saved: the moved picture is at its new place'); probe(px, 30 + 3, 40 + 30, 'red', 'big saved: its left part is red'); probe(px, 24, 34, 'white', "big saved: the old place of the moved picture is empty")
+                    launch(1280, 800); check('the saved 954 MB PDF opens again', open_file(out2, t=240)); goto_page(MID); time.sleep(2)
+                    sc = [e for e in scan() if e['page'] == MID - 1]
+                    check('big reopened: A moved by (10, 10) pt, same size', any(near(box_of(e), (30, 40, 100, 60), 2) for e in sc), str([box_of(e) for e in sc]))
+                    check('big reopened: B has its new size and crop', any(abs(e['w'] - eBB['width']) < 1.5 and abs(e['crop']['l'] - eBB['crop']['l']) < 0.02 for e in sc), str([(e['w'], e['crop']) for e in sc]))
+                    try: out2.unlink()
+                    except OSError: pass
+            print(f'BIG-NUMBERS open {t_open:.1f} s | click->selected {t_sel:.1f} s | second click {t_sel2:.2f} s | save {t_save:.1f} s | Firefox RSS after open {rss_open:.0f} MB, after save {rss_save:.0f} MB', flush=True)
         try: bigf.unlink()
         except OSError: pass
 finally:

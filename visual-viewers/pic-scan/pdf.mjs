@@ -25,16 +25,18 @@ const meet = (c, r) => (c === 'x' || r === 'x' || r === null) ? 'x' : !c ? r : [
 
 /** { fnArray, argsArray } of PDF.js -> [{ k, ctm, clip: null | [x0,y0,x1,y1] | 'x'(a clip that is not a rectangle), objId?, inline?, w, h, mask, skip }] in painting order. */
 export function paintsFromOps(ol, OPS) {
-  const out = [], st = []; let ctm = IDENT, clip = null, pending = false, k = 0;
-  const push = (o) => out.push({ k: k++, ctm, clip, ...o });
+  const out = [], st = []; let ctm = IDENT, clip = null, pending = false, k = 0, tmode = 0, shown = false;   // shown: a visible glyph was painted before this point (render mode 3 = invisible OCR text, 7 = clip only)
+  const push = (o) => out.push({ k: k++, ctm, clip, ...(shown ? { over: true } : {}), ...o });
   for (let i = 0; i < ol.fnArray.length; i++) {
     const fn = ol.fnArray[i], a = ol.argsArray[i];
     switch (fn) {
-      case OPS.save: st.push([ctm, clip]); break;
-      case OPS.restore: if (st.length) [ctm, clip] = st.pop(); break;
+      case OPS.save: st.push([ctm, clip, tmode]); break;
+      case OPS.restore: if (st.length) [ctm, clip, tmode] = st.pop(); break;
+      case OPS.setTextRenderingMode: tmode = a?.[0] | 0; break;
+      case OPS.showText: case OPS.showSpacedText: case OPS.nextLineShowText: case OPS.nextLineSetSpacingShowText: if (tmode !== 3 && tmode !== 7) shown = true; break;
       case OPS.transform: ctm = mul(a, ctm); break;
-      case OPS.paintFormXObjectBegin: st.push([ctm, clip]); if (a?.[0]) ctm = mul(a[0], ctm); if (a?.[1]) { const r = rectIn(ctm, [a[1][0], a[1][1], a[1][2], a[1][3]]); clip = meet(clip, r); } break;
-      case OPS.paintFormXObjectEnd: if (st.length) [ctm, clip] = st.pop(); break;
+      case OPS.paintFormXObjectBegin: st.push([ctm, clip, tmode]); if (a?.[0]) ctm = mul(a[0], ctm); if (a?.[1]) { const r = rectIn(ctm, [a[1][0], a[1][1], a[1][2], a[1][3]]); clip = meet(clip, r); } break;
+      case OPS.paintFormXObjectEnd: if (st.length) [ctm, clip, tmode] = st.pop(); break;
       case OPS.clip: case OPS.eoClip: pending = true; break;
       case OPS.constructPath:
         if (pending) { pending = false; const buf = a[1]?.[0], mm = a[2]; clip = meet(clip, isRectPath(buf, mm) ? rectIn(ctm, mm) : null); }
@@ -73,7 +75,7 @@ export function existingFromPaints(paints, g, pageIndex) {
     let can = { move: true, resize: true, crop: true, z: true, delete: true, copy: true }, why;
     if (unknownClip) { can = { ...can, move: false, resize: false, crop: false, z: false }; why = { move: 'This picture is cut to a shape. It can be copied or deleted, but not moved or resized here.' }; why.resize = why.crop = why.z = why.move; }
     else if (!F.upright) { const t = 'This picture is turned or mirrored in the PDF, so it cannot be resized or cropped here. It can be moved, copied, deleted or put in front of or behind other pictures.', t2 = 'This picture is turned or mirrored and cut by the page, so it can only be copied or deleted here.'; can = { ...can, move: !clipped, resize: false, crop: false, z: !clipped }; why = { resize: t, crop: t }; if (clipped) why.move = why.z = t2; }
-    out.push({ id: `${pageIndex}:${p.k}:${p.w}x${p.h}`, page: pageIndex, x: V.x, y: V.y, width: V.w, height: V.h, crop, z: p.k, kind: 'page', ...(F.upright ? {} : { rotation: F.rotation }), can, ...(why ? { why } : {}), cover: '#fff', _p: p });
+    out.push({ id: `${pageIndex}:${p.k}:${p.w}x${p.h}`, page: pageIndex, x: V.x, y: V.y, width: V.w, height: V.h, crop, z: p.k, kind: 'page', ...(F.upright ? {} : { rotation: F.rotation }), can, ...(why ? { why } : {}), cover: '#fff', ...(p.over ? { overText: true } : {}), _p: p });
   }
   return out;
 }
