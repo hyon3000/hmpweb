@@ -134,7 +134,7 @@ export function odfGraphicStyleXml(name, mode, clip = '') {
     : 'draw:stroke="none" draw:fill="none"';
   return `<style:style style:name="${esc(name)}" style:family="graphic"><style:graphic-properties ${props}${clip}/></style:style>`;
 }
-export { hwpPicXml };
+export { hwpPicXml, align as alignParagraphs };
 
 // ---- save context -------------------------------------------------------------------------------------------------------
 function makeCtx(kind, getPart, opts) {
@@ -532,7 +532,7 @@ export async function addPictures(kind, getPart, pictures, opts = {}) {
     const m = await editorOf(kind);
     try {
       await m.applyEdits({
-        kind, getPart: name => ctx.bytes(name), edits, added: ctx.added, parts: opts.parts, names: [...new Set([...(opts.names || []), ...[...ctx.out].filter(([, v]) => v).map(([k]) => k)])],
+        kind, getPart: name => ctx.bytes(name), original: typeof opts.original === 'function' ? name => opts.original(name) : undefined, edits, added: ctx.added, parts: opts.parts, names: [...new Set([...(opts.names || []), ...[...ctx.out].filter(([, v]) => v).map(([k]) => k)])],
         setPart: (name, v) => { if (v === null) { ctx.out.set(name, null); return; } if (typeof v === 'string') ctx.put(name, v); else { ctx.out.set(name, v); } },
         removePart: name => { ctx.out.set(name, null); },
       });
