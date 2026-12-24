@@ -12,6 +12,7 @@ import { headlessApp, counter, apiOf, drag, image, rand, tick, valueNoise, setLa
 import cafFeature, { prepare, plan, run as fillRun, mixed, autoBand, aroundBox } from './visual-viewers/paint/ext/retouch/content-aware.mjs?v=0';
 import { inpaint } from './visual-viewers/paint/ext/retouch/inpaint.mjs?v=0';
 import { membrane, seamlessClone } from './visual-viewers/paint/ext/retouch/poisson.mjs?v=0';
+import patchFeature, { patchPixels, outline } from './visual-viewers/paint/ext/retouch/patch.mjs?v=0';
 
 const check = counter('test-paint-a');
 const section = name => console.log('--', name);
@@ -25,6 +26,7 @@ function line(o, pressure = () => 1, W = 160, H = 60) {
   return T;
 }
 const alphaAt = (T, x, y) => T.data[(y * T.width + x) * 4 + 3];
+const workerSelf = { postMessage() {} }; // the retouch worker, run in this process
 const widthAt = (T, x, thr = 128) => { let n = 0; for (let y = 0; y < T.height; y++) if (alphaAt(T, x, y) >= thr) n++; return n; };
 
 /* ===================== 1. the brush engine: plain strokes unchanged ===================== */
@@ -409,7 +411,7 @@ section('content-aware fill: error against the true background, seams, sampling,
   const ts = performance.now(); let progressed = 0; inpaint(S.data, 450, 400, sh, { adapt: true, progress: () => progressed++ }); const tsp = performance.now() - ts;
   check(tsp < 8000 && progressed > 5, `speed: 450 x 400 with a 150 x 100 hole in ${tsp.toFixed(0)} ms (${progressed} progress updates)`);
   // the worker answers with progress and the filled picture
-  const msgs = []; globalThis.self = { postMessage: m => msgs.push(m) };
+  const msgs = []; workerSelf.postMessage = m => msgs.push(m); globalThis.self = workerSelf;
   await import('./visual-viewers/paint/ext/retouch/inpaint-worker.mjs?v=0');
   const small = image(60, 40, (x, y) => [100 + 50 * n(x / 3, y / 3), 120, 80]), smallHole = new Uint8Array(60 * 40); for (let y = 15; y < 25; y++) for (let x = 25; x < 35; x++) smallHole[y * 60 + x] = 1;
   globalThis.self.onmessage({ data: { n: 4, img: small.data, w: 60, h: 40, hole: smallHole, adapt: true } });
@@ -419,6 +421,89 @@ section('content-aware fill: error against the true background, seams, sampling,
   const dst = image(40, 40, () => [100, 100, 100, 255]), srcImg = image(40, 40, (x, y) => [180 + (x % 2) * 10, 180, 180, 255]), reg = new Uint8Array(1600); for (let y = 10; y < 30; y++) for (let x = 10; x < 30; x++) reg[y * 40 + x] = 255;
   const sc = seamlessClone(dst.data, srcImg.data, reg, 40, 40);
   check(near(sc[(20 * 40 + 20) * 4 + 1], 100, 3) && Math.abs(sc[(20 * 40 + 20) * 4] - sc[(20 * 40 + 21) * 4]) >= 8, 'seamless cloning: brightness from around the region, detail from the copied pixels');
+}
+
+/* ===================== 6. the patch tool ===================== */
+section('patch tool: Source and Destination, seamless blending, lasso, undo');
+{
+  const W = 240, H = 160, n = valueNoise(4);
+  const truthF = (x, y) => { const v = n(x / 3, y / 3, 4), l = 0.6 + 0.5 * x / W; return [(170 + 50 * v) * l, (130 + 45 * v) * l, (110 + 40 * v) * l]; }; // skin-like, lit from the right
+  const spot = (x, y) => Math.hypot(x - 90, y - 80) < 14;
+  const truth = image(W, H, truthF), photo = image(W, H, (x, y) => spot(x, y) ? [70, 40, 35] : truthF(x, y));
+  const app = headlessApp([patchFeature], { w: W, h: H }); setLayerImage(app, photo);
+  const P = apiOf(app, 'retouch.patch'), L = app.doc.layers[0];
+  const tools = app.ext.toolSpecs.map(t => t.id);
+  check(tools.includes('patch') && app.ext.options('patch').length >= 2, 'the Patch tool is in the toolbox with Patch (Source/Destination) and Diffusion');
+  // a lasso with the patch tool draws the selection; a click outside deselects
+  app.setTool('patch');
+  await drag(app, [[71, 61], [109, 61], [109, 99], [71, 99], [71, 62]]);
+  const sb = P.selectionBounds();
+  check(!!sb && near(sb.x, 71, 2) && near(sb.w, 38, 3) && near(sb.h, 38, 3) && app.history.names().at(-1) === 'Select', `dragging outside a selection draws one (${sb?.w} x ${sb?.h} at ${sb?.x}, ${sb?.y})`);
+  await drag(app, [[200, 20], [200, 20]]);
+  check(!P.selection && app.history.names().at(-1) === 'Deselect', 'a click outside the selection deselects');
+  // Source: drag the selection onto a good area; the spot goes, the light of the place stays
+  const sel = P.makeMask(); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (Math.hypot(x - 90, y - 80) < 19) sel.data[y * W + x] = 255;
+  P.setSelection(sel); const h0 = app.history.index;
+  await drag(app, [[90, 80], [90, 80]]);
+  check(app.history.index === h0, 'a click inside the selection without dragging changes nothing');
+  const t0 = performance.now();
+  await drag(app, [[90, 80], [120, 80], [150, 80]]);
+  const ms = performance.now() - t0, res = L.data;
+  check(app.history.index === h0 + 1 && app.history.names().at(-1) === 'Patch', `Source: one undo step "Patch" (${ms.toFixed(0)} ms)`);
+  const raw = new Uint8ClampedArray(photo.data); for (let i = 0; i < W * H; i++) if (sel.data[i]) for (let c = 0; c < 3; c++) raw[i * 4 + c] = photo.data[(i + 60) * 4 + c];
+  const err = d => { let e = 0, k = 0, lf = 0, lk = 0; for (let i = 0; i < W * H; i++) if (sel.data[i]) { for (let c = 0; c < 3; c++) e += Math.abs(d[i * 4 + c] - truth.data[i * 4 + c]); k += 3; } for (let y = 4; y < H - 4; y++) for (let x = 4; x < W - 4; x++) { if (!sel.data[y * W + x]) continue; let a = 0, b = 0; for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) { const o = ((y + dy) * W + x + dx) * 4 + 1; a += d[o]; b += truth.data[o]; } lf += Math.abs(a - b) / 81; lk++; } return [e / k, lf / lk]; };
+  const [e1, lf1] = err(res), [e0, lf0] = err(raw);
+  let dark = 0; for (let i = 0; i < W * H; i++) if (sel.data[i] && res[i * 4] < 110) dark++;
+  check(dark === 0, 'the dark spot is gone');
+  check(e1 < 9 && lf1 < 5 && lf0 > 10, `the patch takes the brightness of its place: error ${e1.toFixed(1)} (low frequencies ${lf1.toFixed(1)}) against the true skin; a plain copy would be ${e0.toFixed(1)} (${lf0.toFixed(1)})`);
+  let far = 0; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (sel.data[i]) continue; let nearSel = false; for (let dy = -7; dy <= 7 && !nearSel; dy++) for (let dx = -7; dx <= 7 && !nearSel; dx++) { const X = x + dx, Y = y + dy; if (X >= 0 && Y >= 0 && X < W && Y < H && sel.data[Y * W + X]) nearSel = true; } if (!nearSel && (res[i * 4] !== photo.data[i * 4] || res[i * 4 + 3] !== 255)) far++; }
+  check(far === 0, 'pixels more than the soft edge away from the selection are untouched');
+  check(P.selectionBounds()?.x === 72 && P.selectionBounds()?.y === 62, 'Source: the selection stays where it was');
+  await app.undo();
+  check(L.data.every((v, i) => v === photo.data[i]), 'undo gives back the picture exactly');
+  // Source drags are kept inside the picture: nothing transparent comes in
+  await drag(app, [[90, 80], [400, 300]]);
+  let clear = 0; for (let p = 3; p < L.data.length; p += 4) if (L.data[p] !== 255) clear++;
+  check(app.history.names().at(-1) === 'Patch' && clear === 0, 'dragging past the edge copies from the nearest place inside the picture (nothing transparent)');
+  await app.undo();
+  // Destination: a ring inside the selection is copied 80 px to the right, the selection goes with it
+  const ringF = (x, y) => { const r = Math.hypot(x - 60, y - 60); return r > 6 && r < 10 ? [20, 20, 160] : truthF(x, y); };
+  const ringPic = image(W, H, ringF); setLayerImage(app, ringPic);
+  const s2 = P.makeMask(); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (Math.hypot(x - 60, y - 60) < 14) s2.data[y * W + x] = 255;
+  P.setSelection(s2); P.settings.set('mode', 'destination');
+  await drag(app, [[60, 60], [100, 60], [140, 60]]);
+  let blue = 0; for (let y = 45; y < 76; y++) for (let x = 125; x < 156; x++) { const o = (y * W + x) * 4; if (L.data[o + 2] > L.data[o] + 60) blue++; }
+  let ringAt = 0; for (let y = 45; y < 76; y++) for (let x = 45; x < 76; x++) { const o = (y * W + x) * 4; if (L.data[o + 2] > L.data[o] + 60) ringAt++; }
+  const nb = P.selectionBounds();
+  check(app.history.names().at(-1) === 'Patch' && blue > 150 && ringAt > 150, `Destination: the ring is copied (${blue} blue pixels there) and the original stays (${ringAt})`);
+  check(nb && near(nb.x, 46 + 80, 2), `Destination: the selection moves with the copy (now at x ${nb?.x})`);
+  await app.undo();
+  check(L.data.every((v, i) => v === ringPic.data[i]) && near(P.selectionBounds().x, 46, 2), 'undo puts back the picture and the selection');
+  P.settings.set('mode', 'source');
+  // a locked layer is refused
+  L.locked = true; const hL = app.history.index;
+  await drag(app, [[60, 60], [100, 60]]);
+  check(app.history.index === hL, 'a locked layer is left alone');
+  L.locked = false;
+  // a big area blends through the background job (the worker, or the page when there is none)
+  const BW = 700, BH = 600, big = image(BW, BH, (x, y) => { const v = n(x / 4, y / 4, 3), l = 0.6 + 0.4 * y / BH; return [(150 + 60 * v) * l, (120 + 50 * v) * l, (90 + 40 * v) * l]; });
+  const app2 = headlessApp([patchFeature], { w: BW, h: BH }); setLayerImage(app2, big);
+  const P2 = apiOf(app2, 'retouch.patch'), s3 = P2.makeMask(); for (let y = 40; y < 340; y++) for (let x = 40; x < 640; x++) s3.data[y * BW + x] = 255;
+  P2.setSelection(s3); app2.setTool('patch');
+  const tb = performance.now(); await drag(app2, [[300, 200], [300, 300], [300, 450]]); const tbig = performance.now() - tb;
+  check(app2.history.names().at(-1) === 'Patch', `a 600 x 300 patch blends as a background job (${tbig.toFixed(0)} ms)`);
+  // the worker's clone job
+  const msgs = []; workerSelf.postMessage = m => msgs.push(m); globalThis.self = workerSelf;
+  const dst = image(30, 30, () => [100, 100, 100, 255]), srcI = image(30, 30, (x) => [200 + (x % 2) * 20, 200, 200, 255]), reg = new Uint8Array(900); for (let y = 8; y < 22; y++) for (let x = 8; x < 22; x++) reg[y * 30 + x] = 255;
+  workerSelf.onmessage({ data: { n: 9, op: 'clone', dst: dst.data, src: srcI.data, region: reg, w: 30, h: 30, soft: 0 } });
+  delete globalThis.self;
+  const wimg = msgs.at(-1)?.img;
+  check(msgs.at(-1)?.n === 9 && wimg && near(wimg[(15 * 30 + 15) * 4 + 1], 100, 3), 'the worker blends a patch for big areas');
+  // pieces of the outline (drawn while dragging) follow the selection's edge
+  const sq = P.makeMask(); for (let y = 10; y < 20; y++) for (let x = 10; x < 30; x++) sq.data[y * W + x] = 255;
+  const segs = outline(sq, { x: 10, y: 10, w: 20, h: 10 }), len = segs.reduce((a, [x0, y0, x1, y1]) => a + Math.abs(x1 - x0) + Math.abs(y1 - y0), 0);
+  check(len === 60, `the dragged outline follows the selection's edge (length ${len} for a 20 x 10 box)`);
+  check(patchPixels(image(4, 4, () => [10, 10, 10, 255]), image(4, 4, () => [10, 10, 10, 255]), new Uint8Array(16), 4, 4).data[0] === 10, 'an empty region changes nothing');
 }
 
 process.exit(check.done() ? 1 : 0);

@@ -11,6 +11,7 @@ export const FEATURES = [
   () => import('./retouch/erasers.mjs?v=0'),
   () => import('./retouch/persp-clone.mjs?v=0'),
   () => import('./retouch/red-eye.mjs?v=0'),
+  () => import('./retouch/patch.mjs?v=0'),
   // (end of A)
   // B transform and view
   // (end of B)
