@@ -137,8 +137,8 @@ export async function mountOfficeFile(file,container,{signal}={}) {
   else if(legacy&&(ext==='doc'||ext==='dot')) region=async()=>{const c=await (await import('./office-region/mount-legacy-doc.mjs?v=0')).mountLegacyDoc(file,container,{signal,fallback:()=>mountContinuousOfficeDev2(file,container,{kind:ext,signal})});if(c?.pictures)pictureView=true;return c}; // Word files with pictures: drawn with their pictures; others: text preview
   else if(legacy) region=()=>mountContinuousOfficeDev2(file,container,{kind:ext,signal});
   // These types have no page renderer yet: their text is shown, and the label says so plainly.
-  const textOnly=['odt','ott','fodt','doc','dot'].includes(ext);
-  if(region){try{const cleanup=await region();if(textOnly&&!pictureView)officeNote(container,'Text only: pictures, tables and page layout are not drawn for this file type.');return cleanup}catch(e){
+  const textOnly=['doc','dot'].includes(ext), odfText=['odt','ott','fodt'].includes(ext);
+  if(region){try{const cleanup=await region();if(textOnly&&!pictureView)officeNote(container,'Text only: pictures, tables and page layout are not drawn for this file type.');else if(odfText)officeNote(container,'Pictures are shown under their paragraph; tables and page layout are not drawn for this file type.');return cleanup}catch(e){
     signal?.throwIfAborted();
     console.debug('Office region fallback:',e);
   }}

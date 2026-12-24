@@ -120,6 +120,15 @@ check(by(s0, 3, 1) && by(s0, 3, 1).id === 'ppt/slides/slide2.xml#3', 'scan: id =
   const r2 = await edit(r.blob, { pictures: [{ id: A.id, ref: { page: 0, x: 100, y: 120, width: 150, height: 90, crop: a.crop }, width: 150, height: 90, crop: { l: 0, t: 0, r: 0, b: 0 } }] });
   check(!/srcRect l="10000"/.test(txt(r2.parts, 'ppt/slides/slide1.xml')) && by(await scanOf(r2.blob), 4).crop.l === 0, 'crop reset removes the a:srcRect');
 }
+// ---- turned and flipped pictures can be moved: the turn and the flip stay -------------------------------------------------
+{
+  const z = await readZip(base); z.set('ppt/slides/slide1.xml', enc.encode(txt(z, 'ppt/slides/slide1.xml').replace('rot="5400000"', 'rot="5400000" flipH="1"')));
+  const fb = makeZip([...z]), sc = await scanOf(fb), d = by(sc, 9);
+  check(d.can.move && !d.can.crop && !d.can.resize && d.why.crop, 'flipped + turned picture: move on, crop and resize off with reasons');
+  const r = await edit(fb, { pictures: [{ id: d.id, ref: { page: 0, x: d.x, y: d.y, width: d.width, height: d.height, crop: d.crop }, at: { kind: 'page', page: 0, x: 123, y: 45 }, width: d.width, height: d.height, crop: d.crop }] });
+  const x = txt(r.parts, 'ppt/slides/slide1.xml'), d2 = by(await scanOf(r.blob), 9);
+  check(near(d2.x, 123) && near(d2.y, 45) && /rot="5400000" flipH="1"/.test(x) && near(d2.rotation, 90), 'move keeps rot and flipH in the file');
+}
 // ---- z order -------------------------------------------------------------------------------------------------------------
 {
   const order = async (blob) => (await scanOf(blob)).filter(p => p.page === 0).sort((x, y) => x.z - y.z).map(p => +p.id.split('#')[1]);
@@ -190,6 +199,8 @@ if (spawnSync('which', ['soffice']).status === 0) {
     const m = await ppt.load(new Blob([fs.readFileSync(dir + 'in.ppt')]));
     const out0 = await ppt.save(m, {}), s0 = await scanOf(out0, 2), p1 = s0.filter(p => p.page === 0);
     check(p1.length === 5 && s0.length === 6, 'ppt: saving keeps every picture (' + s0.length + ' found)');
+    const rotd = p1.find(p => p.rotation && near(p.rotation, 90, 0.5));
+    check(rotd && near(rotd.x, 3500000 / 12700, 1) && near(rotd.y, 5000000 / 12700, 1) && near(rotd.width, 1500000 / 12700, 1) && near(rotd.height, 1000000 / 12700, 1), 'ppt: a turned picture keeps its turn and its real frame (width and height not swapped)' + (rotd ? ` ${rotd.x.toFixed(1)},${rotd.y.toFixed(1)} ${rotd.width.toFixed(1)}x${rotd.height.toFixed(1)}` : ''));
     const cropped = p1.filter(p => p.crop.l > 0.2 && p.crop.r > 0.2);
     check(cropped.length === 1, 'ppt: the picture crop survives the .ppt round trip');
     const shapes = m.slides[0].shapes.map((s, i) => [i, s]).filter(([, s]) => s.kind === 'picture');
