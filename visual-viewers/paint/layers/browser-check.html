@@ -1,0 +1,59 @@
+<!doctype html>
+<meta charset="utf-8"><title>Paint layers browser check</title>
+<body><canvas id="sheet"></canvas>
+<script type="module">
+  // Runs in a real page (not execute_script), so typed arrays belong to this page's realm.
+  const R = { ok: false, log: [] }, log = (k, v) => { R.log.push([k, v]); };
+  const t0 = () => performance.now();
+  try {
+    const L = await import('./index.mjs?v=0'), K = await import('./testkit.mjs?v=0'), { gaussBuf } = await import('../fx/core.mjs?v=0');
+    R.realm = { mask: null };
+    // ---- 2 MP subject cut-out ----
+    const big = K.scene(1600, 1250, 'figure', 8);
+    let t = t0(); const sub = L.extractSubject(big.img, {}); R.subject2mp = { ms: Math.round(t0() - t), iou: K.iou(sub.mask, big.truth), isU8: sub.mask instanceof Uint8Array, notes: sub.notes, bounds: sub.bounds };
+    t = t0(); const sub2 = L.extractSubject(big.img, { rect: { x: 300, y: 10, width: 1000, height: 1230 } }); R.subject2mpRect = { ms: Math.round(t0() - t), iou: K.iou(sub2.mask, big.truth) };
+    // ---- frames / animation ----
+    const W = 48, H = 36, mk = k => ({ name: 'f' + k, x: 0, y: 0, width: W, height: H, opacity: 1, visible: true, blend: 'normal', data: K.img(W, H, (x, y) => (x - 10 - k * 12) ** 2 + (y - 18) ** 2 < 100 ? [220, 40 + k * 60, 30] : [20, 30, 120]).data });
+    const frames = [0, 1, 2].map(mk), delays = [100, 250, 400];
+    const gif = await L.layersToAnimation(frames, { format: 'gif', delays }), apng = await L.layersToAnimation(frames, { format: 'apng', delays });
+    const g = await L.framesToLayers(gif, 'gif'), a = await L.framesToLayers(new Uint8Array(await apng.arrayBuffer()), 'png');
+    R.gif = { n: g.layers.length, delays: g.delays, decoder: g.decoder, size: gif.size, diff: g.layers.map((l, k) => K.meanDiff(l.data, frames[k].data)) };
+    R.apng = { n: a.layers.length, delays: a.delays, decoder: a.decoder, size: apng.size, exact: a.layers.every((l, k) => K.maxDiff(l.data, frames[k].data) === 0) };
+    // ---- animated WebP made in the page: still lossless WebP frames wrapped in an ANIM/ANMF container ----
+    try {
+      const chunks = async (cv) => { const b = new Uint8Array(await (await cv.convertToBlob({ type: 'image/webp', quality: 1 })).arrayBuffer()); const out = []; let o = 12; while (o + 8 <= b.length) { const id = String.fromCharCode(...b.subarray(o, o + 4)), n = b[o + 4] | b[o + 5] << 8 | b[o + 6] << 16 | b[o + 7] << 24; if (id !== 'VP8X') out.push(b.subarray(o, o + 8 + n + (n & 1))); o += 8 + n + (n & 1); } return out; };
+      const u32 = v => [v & 255, v >> 8 & 255, v >> 16 & 255, v >> 24 & 255], cat = a => { const o = new Uint8Array(a.reduce((s, x) => s + x.length, 0)); let p = 0; for (const x of a) { o.set(x, p); p += x.length; } return o; };
+      const fourcc = s => [...s].map(c => c.charCodeAt(0)), chunk = (id, d) => cat([Uint8Array.from([...fourcc(id), ...u32(d.length)]), d, new Uint8Array(d.length & 1)]);
+      const anmf = []; for (let k = 0; k < 3; k++) { const cv = new OffscreenCanvas(W, H), cx = cv.getContext('2d'); const id = cx.createImageData(W, H); id.data.set(frames[k].data); cx.putImageData(id, 0, 0); const body = cat(await chunks(cv)); anmf.push(chunk('ANMF', cat([Uint8Array.from([0, 0, 0, 0, 0, 0, ...u32(W - 1).slice(0, 3), ...u32(H - 1).slice(0, 3), ...u32(delays[k]).slice(0, 3), 0b00000010]), body]))); }
+      const vp8x = chunk('VP8X', Uint8Array.from([0b00010010, 0, 0, 0, ...u32(W - 1).slice(0, 3), ...u32(H - 1).slice(0, 3)])), anim = chunk('ANIM', Uint8Array.from([0, 0, 0, 0, 0, 0]));
+      const payload = cat([Uint8Array.from(fourcc('WEBP')), vp8x, anim, ...anmf]), webp = cat([Uint8Array.from([...fourcc('RIFF'), ...u32(payload.length)]), payload]);
+      const w = await L.framesToLayers(new Blob([webp], { type: 'image/webp' }), 'webp');
+      R.webp = { n: w.layers.length, delays: w.delays, decoder: w.decoder, notes: w.notes, diff: w.layers.map((l, k) => K.meanDiff(l.data, frames[k].data)) };
+    } catch (e) { R.webp = { error: String(e && e.stack || e) }; }
+    // ---- export ----
+    const z = await L.exportLayers(frames, { names: ['one', 'two', 'three'] });
+    const zb = new Uint8Array(await z.arrayBuffer()), dv = new DataView(zb.buffer), names = [], offs = [];
+    let eocd = zb.length - 22; while (eocd > 0 && dv.getUint32(eocd, true) !== 0x06054b50) eocd--;
+    const cnt = dv.getUint16(eocd + 10, true); let p = dv.getUint32(eocd + 16, true);
+    for (let i = 0; i < cnt; i++) { const nl = dv.getUint16(p + 28, true), el = dv.getUint16(p + 30, true), cl = dv.getUint16(p + 32, true); names.push(new TextDecoder().decode(zb.subarray(p + 46, p + 46 + nl))); offs.push([dv.getUint32(p + 42, true), dv.getUint32(p + 20, true), dv.getUint16(p + 10, true)]); p += 46 + nl + el + cl; }
+    const decoded = [];
+    for (let i = 0; i < cnt; i++) { const [o, cs, method] = offs[i]; const s = o + 30 + dv.getUint16(o + 26, true) + dv.getUint16(o + 28, true); let bytes = zb.subarray(s, s + cs); if (method === 8) bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()); const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' })); decoded.push([bmp.width, bmp.height]); }
+    R.zip = { names, decoded, blobType: z.type, list: z.files };
+    // ---- other functions run in the page too ----
+    const photo = K.scene(120, 90, 'disc').img;
+    R.misc = { colors: L.separateColors(photo, { count: 4 }).layers.length, tones: L.separateTones(photo, {}).length, tiles: L.separateTiles(photo, { rows: 2, cols: 2 }).length, lab: L.compose(L.decompose(photo, 'lab'), 'lab').data.length === photo.data.length };
+    // ---- sheet ----
+    const sc = K.scene(360, 270, 'figure', 8), sr = L.extractSubject(sc.img, {}), F = K.detail(9), SW = 360, SH = 240;
+    const orig = K.img(SW, SH, (x, y) => F(x * 1.3, y * 1.3).map(c => (c - 128) * 0.6 + 128 + ((x * 7 + y * 13) % 17) + (((x >> 2) + (y >> 2)) & 1) * 30));
+    const blurHalf = left => { const out = new Uint8ClampedArray(orig.data); for (let c = 0; c < 3; c++) { const ch = new Float32Array(SW * SH); for (let i = 0; i < SW * SH; i++) ch[i] = orig.data[i * 4 + c]; const b = gaussBuf(ch, SW, SH, 1, 3, 3); for (let y = 0; y < SH; y++) for (let x = 0; x < SW; x++) if ((x < SW / 2) === left) out[(y * SW + x) * 4 + c] = b[y * SW + x]; } return { width: SW, height: SH, data: out }; };
+    const A = blurHalf(true), B = blurHalf(false), fs = L.focusStack([A, B], {});
+    R.focus = { left: [K.sharpness(A, 8, 0, 172, SH), K.sharpness(B, 8, 0, 172, SH), K.sharpness(fs, 8, 0, 172, SH)], right: [K.sharpness(A, 188, 0, 352, SH), K.sharpness(B, 188, 0, 352, SH), K.sharpness(fs, 188, 0, 352, SH)] };
+    const cvs = document.getElementById('sheet'); cvs.width = 360 * 4; cvs.height = 270 + 240; const cx = cvs.getContext('2d');
+    const put = (im, x, y, mask) => { const id = cx.createImageData(im.width, im.height); for (let yy = 0; yy < im.height; yy++) for (let xx = 0; xx < im.width; xx++) { const i = (yy * im.width + xx) * 4, ch = ((xx >> 3) + (yy >> 3)) & 1 ? 200 : 250, al = mask ? mask[yy * im.width + xx] / 255 : 1; for (let c = 0; c < 3; c++) id.data[i + c] = mask ? im.data[i + c] * al + ch * (1 - al) : im.data[i + c]; id.data[i + 3] = 255; } cx.putImageData(id, x, y); };
+    put(sc.img, 0, 0); const mimg = K.img(360, 270, (x, y) => { const v = sr.mask[y * 360 + x]; return [v, v, v]; }); put(mimg, 360, 0); put(sc.img, 720, 0, sr.mask); put(L.decontaminate(sc.img, sr.mask, {}), 1080, 0, sr.mask);
+    put(A, 0, 270); put(B, 360, 270); put(fs, 720, 270); put(orig, 1080, 270);
+    R.sheet = cvs.toDataURL('image/png');
+    R.ok = true;
+  } catch (e) { R.error = String(e && e.stack || e); }
+  window.RESULT = R;
+</script>
