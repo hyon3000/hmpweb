@@ -77,6 +77,9 @@ export async function scan(ctx) {
       const xml = await c.read(part); rec = { xml, s: parseSlide(xml), rels: new Map(), cover: await background(c, part, xml) }; c.parsed.set(part, rec);
       if (c.parsed.size > 24) c.parsed.delete(c.parsed.keys().next().value);
     }
+    // overText (contract item 18): the picture is drawn after (in front of) a text shape whose frame it overlaps, so a click on it selects the picture, not the text
+    const frames = rec.s.texts.filter(t => t.xf).map(t => { const m = t.m, cx = t.xf.x + t.xf.w / 2, cy = t.xf.y + t.xf.h / 2, X = m[0] * cx + m[2] * cy + m[4], Y = m[1] * cx + m[3] * cy + m[5], w = t.xf.w * Math.hypot(m[0], m[1]), h = t.xf.h * Math.hypot(m[2], m[3]); return { order: t.order, x: X - w / 2, y: Y - h / 2, w, h }; });
+    const over = (p, b) => frames.some(f => f.order < p.order && f.x < b.x + b.w && f.x + f.w > b.x && f.y < b.y + b.h && f.y + f.h > b.y);
     const ids = new Map(); for (const p of rec.s.pics) ids.set(p.id, (ids.get(p.id) || 0) + 1);
     let z = 0;
     for (const p of rec.s.pics) {
@@ -105,7 +108,7 @@ export async function scan(ctx) {
       const nameOf = (target || 'picture.png').split('/').pop();
       out.push({
         id: asPpt ? `s${pg.index}.sh${+p.id - 2}` : `${part}#${p.id}`, page: pg.index, part, x: (X - w / 2) / EMU_PT, y: (Y - h / 2) / EMU_PT, width: w / EMU_PT, height: h / EMU_PT,
-        crop, z, kind: 'page', ...(rotated ? { rotation } : {}), can, ...(Object.keys(why).length ? { why } : {}), inherited,
+        crop, z, kind: 'page', overText: over(p, { x: (X - w / 2), y: (Y - h / 2), w, h }), ...(rotated ? { rotation } : {}), can, ...(Object.keys(why).length ? { why } : {}), inherited,
         cover: rec.cover, hide: on => hideOn(pg.index, p.id, !!on), image: () => toImage(c, target, nameOf),
       });
     }
