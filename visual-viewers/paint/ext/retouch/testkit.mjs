@@ -30,6 +30,7 @@ class FakeEl {
 }
 globalThis.document ??= { createElement: t => new FakeEl(t), createTextNode: t => ({ nodeType: 3, textContent: String(t) }), head: new FakeEl('head') };
 globalThis.requestAnimationFrame ??= f => setTimeout(() => f(Date.now()), 0);
+globalThis.cancelAnimationFrame ??= id => clearTimeout(id);
 // Every element in a fake element tree (for finding buttons in a dialog body).
 export function walk(el, out = []) { if (!el || typeof el !== 'object') return out; out.push(el); for (const k of el.children || []) walk(k, out); return out; }
 export const byText = (root, text) => walk(root).find(e => e.textContent === text || e.children?.some?.(c => c?.textContent === text && c.tagName === 'SPAN' && e.tagName === 'BUTTON'));

@@ -1,14 +1,17 @@
 // Node checks for Paint phase 2, group A (retouch and brushes): the brush engine's plain strokes are unchanged, brush
 // dynamics and pen pressure, brush tips, content-aware fill, the patch tool and the history brush. Synthetic pictures only.
 // Usage: node test-paint-a.mjs   (the red-eye, eraser and perspective-clone tools have their own *.test.mjs files)
-import { Stroke, setStrokeHook, strokeHooks } from './visual-viewers/paint/paint-brush.mjs';
-import { strokeCases, runCase, testTarget, fnv, GOLDEN } from './visual-viewers/paint/ext/brushes/engine-cases.mjs';
-import { makeDabber, normDyn, normPen, dynActive, penActive, curveFn, dabColor, CURVE_PRESETS, PRESETS, DYN_DEFAULTS } from './visual-viewers/paint/ext/brushes/dynamics-core.mjs';
-import { tipFromImage, builtinTip, BUILTIN_TIPS, tipImage, isTip } from './visual-viewers/paint/ext/brushes/tips-core.mjs';
-import { strokeExtras } from './visual-viewers/paint/ext/brushes/hook.mjs';
-import tipsFeature from './visual-viewers/paint/ext/brushes/tips.mjs';
-import dynFeature from './visual-viewers/paint/ext/brushes/dynamics.mjs';
-import { headlessApp, counter, apiOf, drag, image, rand, tick } from './visual-viewers/paint/ext/retouch/testkit.mjs';
+import { Stroke, setStrokeHook, strokeHooks } from './visual-viewers/paint/paint-brush.mjs?v=0';
+import { strokeCases, runCase, testTarget, fnv, GOLDEN } from './visual-viewers/paint/ext/brushes/engine-cases.mjs?v=0';
+import { makeDabber, normDyn, normPen, dynActive, penActive, curveFn, dabColor, CURVE_PRESETS, PRESETS, DYN_DEFAULTS } from './visual-viewers/paint/ext/brushes/dynamics-core.mjs?v=0';
+import { tipFromImage, builtinTip, BUILTIN_TIPS, tipImage, isTip } from './visual-viewers/paint/ext/brushes/tips-core.mjs?v=0';
+import { strokeExtras } from './visual-viewers/paint/ext/brushes/hook.mjs?v=0';
+import tipsFeature from './visual-viewers/paint/ext/brushes/tips.mjs?v=0';
+import dynFeature from './visual-viewers/paint/ext/brushes/dynamics.mjs?v=0';
+import { headlessApp, counter, apiOf, drag, image, rand, tick, valueNoise, setLayerImage, createLayer, walk, byText } from './visual-viewers/paint/ext/retouch/testkit.mjs?v=0';
+import cafFeature, { prepare, plan, run as fillRun, mixed, autoBand, aroundBox } from './visual-viewers/paint/ext/retouch/content-aware.mjs?v=0';
+import { inpaint } from './visual-viewers/paint/ext/retouch/inpaint.mjs?v=0';
+import { membrane, seamlessClone } from './visual-viewers/paint/ext/retouch/poisson.mjs?v=0';
 
 const check = counter('test-paint-a');
 const section = name => console.log('--', name);
@@ -258,6 +261,164 @@ section('brushes features in Paint');
   const blankApp = headlessApp([tipsFeature, dynFeature], { w: 20, h: 20 });
   check(await blankApp.ext.run('brushes.define-tip', { name: 'x' }) === null && blankApp.notes.some(([t]) => /nothing to make a brush tip from/.test(t)), 'an empty picture: a friendly note, no tip');
   await W0.ext.run('brushes.set-tip', { tool: 'brush', tip: null });
+}
+
+/* ===================== 5. content-aware fill ===================== */
+section('content-aware fill: error against the true background, seams, sampling, layers, undo');
+{
+  // quality numbers of a fill res (RGBA) against the true background inside the hole
+  const quality = (res, truth, hole, W, H) => {
+    let e = 0, k = 0, lf = 0, lk = 0, ls = 0, lt = 0, se = 0, sn = 0, oe = 0, on = 0;
+    for (let i = 0; i < W * H; i++) if (hole[i]) { for (let c = 0; c < 3; c++) e += Math.abs(res[i * 4 + c] - truth[i * 4 + c]); k += 3; }
+    for (let y = 4; y < H - 4; y++) for (let x = 4; x < W - 4; x++) { // low frequencies: 9 x 9 means; texture: mean |Laplacian|
+      const q = y * W + x; if (!hole[q]) continue;
+      for (let c = 0; c < 3; c++) { let a = 0, b = 0; for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) { const o = ((y + dy) * W + x + dx) * 4 + c; a += res[o]; b += truth[o]; } lf += Math.abs(a - b) / 81; lk++; }
+      const o = q * 4 + 1, lap = (d) => Math.abs(4 * d[o] - d[o - 4] - d[o + 4] - d[o - W * 4] - d[o + W * 4]); ls += lap(res); lt += lap(truth);
+    }
+    // the seam: the mean step across the hole's edge against the mean step between neighbours just outside it
+    const ring = new Uint8Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (!hole[y * W + x]) for (let d = 1; d <= 10 && !ring[y * W + x]; d++) if ((x + d < W && hole[y * W + x + d]) || (x - d >= 0 && hole[y * W + x - d]) || (y + d < H && hole[(y + d) * W + x]) || (y - d >= 0 && hole[(y - d) * W + x])) ring[y * W + x] = 1;
+    const step = (a, b) => (Math.abs(res[a * 4] - res[b * 4]) + Math.abs(res[a * 4 + 1] - res[b * 4 + 1]) + Math.abs(res[a * 4 + 2] - res[b * 4 + 2])) / 3;
+    for (let y = 0; y < H - 1; y++) for (let x = 0; x < W - 1; x++) { const q = y * W + x; for (const r of [q + 1, q + W]) { if (hole[q] !== hole[r]) { se += step(q, r); sn++; } else if (ring[q] && ring[r]) { oe += step(q, r); on++; } } }
+    return { mae: e / k, lowFreq: lf / lk, texture: ls / lt, seam: se / sn / (oe / on) };
+  };
+  const fmt = m => `error ${m.mae.toFixed(1)}, low-frequency error ${m.lowFreq.toFixed(1)}, texture ${(m.texture * 100).toFixed(0)} % of the truth, seam ${m.seam.toFixed(2)}`;
+  // a photo-like picture: sky, hills, grass lit from the left; a red ball on a stick crossing the hill line is removed
+  const W = 320, H = 200, n = valueNoise(5), n2 = valueNoise(9), hill = x => 80 + 14 * Math.sin(x / 37) + 8 * n2(x / 20, 0.5, 3);
+  const truthF = (x, y) => { const hy = hill(x); if (y < hy) { const t = y / hy; return [120 + 60 * t, 165 + 40 * t, 235 + 10 * t]; } const v = n(x / 3.5, y / 3.5, 4), l = 0.75 + 0.45 * (1 - x / W), d = 0.85 + 0.15 * (y - hy) / (H - hy); return [(55 + 70 * v) * l * d, (105 + 80 * v) * l * d, (30 + 40 * v) * l * d]; };
+  const ball = (x, y) => Math.hypot(x - 170, y - 120) < 26 || (Math.abs(x - 170) < 4 && y > 60 && y < 120);
+  const truth = image(W, H, truthF), photo = image(W, H, (x, y) => ball(x, y) ? [200 + 30 * n(x / 5, y / 5), 30, 35] : truthF(x, y));
+  const app = headlessApp([cafFeature], { w: W, h: H }); setLayerImage(app, photo);
+  const P = apiOf(app, 'retouch.content-aware'), sel = P.makeMask();
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { let on = false; for (let dy = -4; dy <= 4 && !on; dy++) for (let dx = -4; dx <= 4 && !on; dx++) if (dx * dx + dy * dy <= 16 && ball(x + dx, y + dy)) on = true; if (on) sel.data[y * W + x] = 255; }
+  const hole = sel.data.map(v => v ? 1 : 0);
+  // menus: Edit > Content-aware fill… after Stroke the selection…, only with a selection
+  const edit = (await app.shell.menus.find(m => m[0] === 'Edit')[1]).filter(Boolean), item = edit.find(i => i.label === 'Content-aware fill…');
+  check(edit.map(i => i.label).indexOf('Content-aware fill…') === edit.map(i => i.label).indexOf('Stroke the selection…') + 1, 'Edit > Content-aware fill… right after Stroke the selection…');
+  check(item?.disabled?.() === true, 'greyed out without a selection');
+  check(await app.ext.run('retouch.fill', {}) === null && app.notes.some(([t]) => /Select the area to fill first/.test(t)), 'no selection: a friendly note');
+  P.setSelection(sel);
+  check(item?.disabled?.() === false, 'available with a selection');
+  const h0 = app.history.index, lastStep = () => app.history.names()[app.history.index - 1];
+  // the command: one undo step, only the selection changes, measured against the true background
+  const t0 = performance.now();
+  const filled = await app.ext.run('retouch.fill', { seed: 7 });
+  const ms = performance.now() - t0, L = app.doc.layers[0], res = L.data;
+  check(!!filled && app.history.index === h0 + 1 && lastStep() === 'Content-aware fill', `retouch.fill fills the selection as one undo step "Content-aware fill" (${ms.toFixed(0)} ms, 320 x 200)`);
+  let outside = 0, red = 0; for (let i = 0; i < W * H; i++) { if (!hole[i]) { for (let c = 0; c < 4; c++) if (res[i * 4 + c] !== photo.data[i * 4 + c]) { outside++; break; } } else if (res[i * 4] > 150 && res[i * 4 + 1] < 90) red++; }
+  check(outside === 0, 'pixels outside the selection are untouched');
+  check(red === 0, 'nothing of the red ball is left');
+  const q1 = quality(res, truth.data, hole, W, H);
+  console.log('  photo-like fill:', fmt(q1));
+  check(q1.mae < 11 && q1.lowFreq < 7, `close to the true background: ${fmt(q1)}`);
+  check(q1.seam < 1.25, `no visible seam: the step across the selection's edge is ${q1.seam.toFixed(2)} x the usual step beside it`);
+  check(q1.texture > 0.6 && q1.texture < 1.4, `texture, not a smear: ${(q1.texture * 100).toFixed(0)} % of the true texture`);
+  // the hill line continues through the hole (first grass row per column within 3 px of the truth)
+  let off = 0, cols = 0; for (let x = 150; x <= 190; x++) { if (!hole[70 * W + x] && !hole[90 * W + x]) continue; const top = d => { for (let y = 40; y < H; y++) { const o = (y * W + x) * 4; if (d[o + 1] > d[o + 2]) return y; } return H; }; off += Math.abs(top(res) - top(truth.data)); cols++; }
+  check(cols > 0 && off / cols <= 3, `the hill line goes on through the filled part (${(off / cols).toFixed(1)} px from the truth on average)`);
+  // a smooth fill (membrane) has no texture: the fill is measured to be better than that baseline where it matters
+  const v = new Float32Array(W * H * 3); for (let i = 0; i < W * H; i++) for (let c = 0; c < 3; c++) v[i * 3 + c] = photo.data[i * 4 + c];
+  membrane(W, H, hole, v, 3); const smooth = new Uint8ClampedArray(photo.data); for (let i = 0; i < W * H; i++) if (hole[i]) for (let c = 0; c < 3; c++) smooth[i * 4 + c] = v[i * 3 + c];
+  const q0 = quality(smooth, truth.data, hole, W, H);
+  check(q0.texture < 0.3 && q1.texture > 2 * q0.texture, `a smooth fill would lose the grass (texture ${(q0.texture * 100).toFixed(0)} %), this one keeps it`);
+  await app.undo();
+  check(L.data.every((x, i) => x === photo.data[i]), 'undo gives back the picture exactly');
+  // the same seed gives the same fill; colour adaptation off works too
+  const ctx = prepare(P), job = plan(ctx, 'auto');
+  check(job.r.w < W && job.count > 64, `Auto samples a band around the selection (${job.r.w} x ${job.r.h}, band ${ctx.band} px)`);
+  const a1 = await fillRun(P, job, { seed: 3 }), a2 = await fillRun(P, job, { seed: 3 });
+  check(a1.data.every((x, i) => x === a2.data[i]), 'the same picture and seed give the same fill');
+  const plainFill = await fillRun(P, job, { seed: 3, adapt: false });
+  const put = img => { const o = new Uint8ClampedArray(photo.data); for (let y = 0; y < job.r.h; y++) for (let x = 0; x < job.r.w; x++) { const q = (job.r.y + y) * W + job.r.x + x; if (hole[q]) for (let c = 0; c < 4; c++) o[q * 4 + c] = img.data[(y * job.r.w + x) * 4 + c]; } return o; };
+  const qa = quality(put(a1), truth.data, hole, W, H), qp = quality(put(plainFill), truth.data, hole, W, H);
+  check(qa.seam <= qp.seam, `colour adaptation on: seam ${qa.seam.toFixed(2)}, off: ${qp.seam.toFixed(2)}`);
+  // the whole picture as the sampling area
+  const all = plan(ctx, 'all');
+  check(all.r.w === W && all.r.h === H && all.count === W * H - ctx.holes, 'The whole picture: every pixel outside the selection may be copied');
+  // custom: only the sky may be copied, so the fill has no grass at all
+  const sky = ctx.auto.map((_, p) => { const x = p % ctx.A.w, y = (p - x) / ctx.A.w; return y + ctx.A.y < 40 && !ctx.hole[p] ? 1 : 0; });
+  const custom = plan(ctx, 'custom', sky), cf = await fillRun(P, custom, { seed: 3 });
+  let grass = 0; for (let y = 0; y < custom.r.h; y++) for (let x = 0; x < custom.r.w; x++) { const o = (y * custom.r.w + x) * 4; if (custom.hole[y * custom.r.w + x] && cf.data[o + 1] > cf.data[o + 2]) grass++; }
+  check(grass === 0, 'Custom sampling area: only the painted area is copied from (sky only: no grass in the fill)');
+  // Cancel: nothing changes
+  const ac = new AbortController(); ac.abort();
+  let aborted = false; try { await fillRun(P, job, { signal: ac.signal }); } catch (e) { aborted = e?.name === 'AbortError'; }
+  check(aborted && app.history.index === h0 && L.data.every((x, i) => x === photo.data[i]), 'Cancel stops the fill and leaves the picture unchanged');
+  // output to a new layer: the old layer stays, the new one holds the fill inside the selection only
+  await app.ext.run('retouch.fill', { output: 'new', seed: 7 });
+  const NL = app.doc.layers[1];
+  check(app.doc.layers.length === 2 && NL?.name === 'Content-aware fill' && app.history.index === h0 + 1 && L.data.every((x, i) => x === photo.data[i]), 'Output to a new layer: one step, the picture layer untouched');
+  let inA = 0, outA = 0; for (let y = 0; y < NL.height; y++) for (let x = 0; x < NL.width; x++) { const q = (y + NL.y) * W + x + NL.x, a = NL.data[(y * NL.width + x) * 4 + 3]; if (hole[q]) inA += a === 255; else outA += a !== 0; }
+  check(inA === ctx.holes && outA === 0, 'the new layer is opaque where the selection was and clear elsewhere');
+  await app.undo();
+  // sample all layers: an empty layer on top takes the fill of the picture as seen
+  P.setActive(0); await P.step('New layer', () => P.addLayer(P.createLayer(W, H, { name: 'Empty' })));
+  await app.ext.run('retouch.fill', { allLayers: true, seed: 7 });
+  const top = app.doc.layers[1]; let filledTop = 0, clearTop = 0;
+  for (let i = 0; i < W * H; i++) { const a = top.data[i * 4 + 3]; if (hole[i]) filledTop += a === 255; else clearTop += a === 0; }
+  check(filledTop === ctx.holes && clearTop === W * H - ctx.holes && L.data.every((x, i) => x === photo.data[i]), 'Sample all layers fills an empty layer from the picture below it');
+  await app.undo(); await app.undo();
+  // the window: small selections preview at once; OK fills as one step
+  await item.run(P);
+  const dlg = app.dialogs.at(-1);
+  check(!!dlg && /Content-aware fill/.test(dlg.attrs['aria-label'] || ''), 'Edit > Content-aware fill… opens its window');
+  const texts = walk(dlg).map(e => e.textContent).filter(Boolean);
+  check(['Sampling area', 'Colour adaptation', 'Sample all layers', 'Output to', 'Preview', 'OK', 'Cancel'].every(t => texts.includes(t)), 'the window has sampling area, colour adaptation, sample all layers, output, Preview, OK and Cancel');
+  const ok = walk(dlg).find(e => e.tagName === 'BUTTON' && e.textContent === 'OK');
+  ok.click(); for (let i = 0; i < 200 && app.history.index < h0 + 1; i++) await tick(10);
+  check(app.history.index === h0 + 1 && lastStep() === 'Content-aware fill' && dlg.open === false, 'OK fills the selection (one step) and closes the window');
+  await app.undo();
+  // Cancel in the window changes nothing
+  await item.run(P); const dlg2 = app.dialogs.at(-1);
+  walk(dlg2).find(e => e.tagName === 'BUTTON' && e.textContent === 'Cancel').click(); await tick(20);
+  check(app.history.index === h0 && L.data.every((x, i) => x === photo.data[i]), 'Cancel in the window leaves the picture as it was');
+  // the whole picture selected: nothing to fill from
+  const everything = P.makeMask(W, H, 255); P.setSelection(everything);
+  check(await app.ext.run('retouch.fill', {}) === null && app.notes.some(([t]) => /nothing around it to fill from/.test(t)), 'everything selected: a friendly note');
+}
+{
+  // textures: periodic bricks (structure must line up) and a strong brightness gradient (colour adaptation)
+  const W = 220, H = 120, n2 = valueNoise(7), n = valueNoise(3);
+  const scenes = [
+    ['bricks', (x, y) => { const row = Math.floor(y / 14), bx = (x + (row % 2 ? 15 : 0)) % 30, by = y % 14, v = n2(x / 3, y / 3, 2); return bx < 2 || by < 2 ? [200 + 20 * v, 195 + 20 * v, 185 + 20 * v] : [150 + 40 * v, 60 + 25 * v, 45 + 20 * v]; }, (x, y) => Math.hypot(x - 110, (y - 60) * 1.3) < 26, 9],
+    ['light from the left', (x, y) => { const v = n(x / 4, y / 4, 3), l = 0.35 + 0.65 * x / W; return [(120 + 90 * v) * l, (150 + 80 * v) * l, (200 + 50 * v) * l]; }, (x, y) => Math.abs(x - 110) < 22, 10],
+  ];
+  for (const [name, f, inHole, limit] of scenes) {
+    const truth = image(W, H, f), hole = new Uint8Array(W * H); for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (inHole(x, y)) hole[y * W + x] = 1;
+    const src = new Uint8ClampedArray(truth.data); for (let i = 0; i < W * H; i++) if (hole[i]) { src[i * 4] = 255; src[i * 4 + 1] = 0; src[i * 4 + 2] = 0; }
+    const plainRes = inpaint(src, W, H, hole, { seed: 2 }), res = inpaint(src, W, H, hole, { seed: 2, adapt: true });
+    let e = 0, ep = 0, k = 0; for (let i = 0; i < W * H; i++) if (hole[i]) for (let c = 0; c < 3; c++) { e += Math.abs(res[i * 4 + c] - truth.data[i * 4 + c]); ep += Math.abs(plainRes[i * 4 + c] - truth.data[i * 4 + c]); k++; }
+    check(e / k < limit, `${name}: error against the truth ${(e / k).toFixed(1)} (without colour adaptation ${(ep / k).toFixed(1)})`);
+    if (name !== 'bricks') check(e / k < ep / k - 2, `${name}: colour adaptation removes the brightness step (error ${(ep / k).toFixed(1)} -> ${(e / k).toFixed(1)})`);
+  }
+  // transparency: a hole over the edge of a see-through layer keeps the edge
+  const T = image(160, 100, (x, y) => x < 80 ? [90 + 60 * n(x / 4, y / 4), 120, 60, 255] : [0, 0, 0, 0]);
+  const th = new Uint8Array(160 * 100); for (let y = 30; y < 70; y++) for (let x = 60; x < 100; x++) th[y * 160 + x] = 1;
+  const tr = inpaint(T.data, 160, 100, th, { seed: 2, adapt: true });
+  let la = 0, ln = 0, ra = 0, rn = 0; for (let y = 30; y < 70; y++) { for (let x = 60; x < 76; x++) { la += tr[(y * 160 + x) * 4 + 3]; ln++; } for (let x = 84; x < 100; x++) { ra += tr[(y * 160 + x) * 4 + 3]; rn++; } }
+  check(la / ln > 200 && ra / rn < 55, `see-through layer: the fill stays opaque on the opaque side (alpha ${(la / ln).toFixed(0)}) and clear on the clear side (${(ra / rn).toFixed(0)})`);
+  // the soft edge of a selection mixes the fill in
+  const before = image(2, 1, () => [200, 0, 0, 255]), after = image(2, 1, () => [0, 200, 0, 255]), m = mixed(before, after, Uint8Array.from([0, 128]));
+  check(m.data[0] === 200 && near(m.data[4], 100, 1) && near(m.data[5], 100, 1), 'a soft selection edge mixes the fill in (half selected: half the fill)');
+  // the automatic band grows with the hole; big pictures: the part around the selection
+  check(autoBand(5) === 39 && autoBand(100) === 324 && autoBand(1000) === 400, 'Auto band: 39 px for a small hole, 324 px for a 200 px wide one, at most 400 px');
+  const big = aroundBox({ x: 5000, y: 3000, w: 400, h: 300 }, 12000, 8000);
+  check(big.w * big.h <= 4e6 && big.x <= 5000 && big.x + big.w >= 5400 && big.y <= 3000 && big.y + big.h >= 3300, `a 96 MP picture: the fill works on ${big.w} x ${big.h} around the selection`);
+  // speed: a 450 x 400 picture with a 150 x 100 hole
+  const S = image(450, 400, (x, y) => { const v = n(x / 5, y / 5, 4); return [80 + 100 * v, 110 + 80 * v, 70 + 50 * v]; }), sh = new Uint8Array(450 * 400);
+  for (let y = 150; y < 250; y++) for (let x = 150; x < 300; x++) sh[y * 450 + x] = 1;
+  const ts = performance.now(); let progressed = 0; inpaint(S.data, 450, 400, sh, { adapt: true, progress: () => progressed++ }); const tsp = performance.now() - ts;
+  check(tsp < 8000 && progressed > 5, `speed: 450 x 400 with a 150 x 100 hole in ${tsp.toFixed(0)} ms (${progressed} progress updates)`);
+  // the worker answers with progress and the filled picture
+  const msgs = []; globalThis.self = { postMessage: m => msgs.push(m) };
+  await import('./visual-viewers/paint/ext/retouch/inpaint-worker.mjs?v=0');
+  const small = image(60, 40, (x, y) => [100 + 50 * n(x / 3, y / 3), 120, 80]), smallHole = new Uint8Array(60 * 40); for (let y = 15; y < 25; y++) for (let x = 25; x < 35; x++) smallHole[y * 60 + x] = 1;
+  globalThis.self.onmessage({ data: { n: 4, img: small.data, w: 60, h: 40, hole: smallHole, adapt: true } });
+  delete globalThis.self;
+  check(msgs[0]?.ready === true && msgs.some(m => m.n === 4 && m.progress > 0) && msgs.at(-1)?.n === 4 && msgs.at(-1)?.img?.length === 60 * 40 * 4, 'the worker says ready, sends progress, then the filled picture');
+  // seamless cloning (used by the patch tool): a copied patch takes on the brightness around it
+  const dst = image(40, 40, () => [100, 100, 100, 255]), srcImg = image(40, 40, (x, y) => [180 + (x % 2) * 10, 180, 180, 255]), reg = new Uint8Array(1600); for (let y = 10; y < 30; y++) for (let x = 10; x < 30; x++) reg[y * 40 + x] = 255;
+  const sc = seamlessClone(dst.data, srcImg.data, reg, 40, 40);
+  check(near(sc[(20 * 40 + 20) * 4 + 1], 100, 3) && Math.abs(sc[(20 * 40 + 20) * 4] - sc[(20 * 40 + 21) * 4]) >= 8, 'seamless cloning: brightness from around the region, detail from the copied pixels');
 }
 
 process.exit(check.done() ? 1 : 0);
