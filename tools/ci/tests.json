@@ -653,6 +653,14 @@
    "file": "test-doc-picture-e2e.py",
    "kind": "selenium",
    "skip": "needs LibreOffice (soffice), latex, poppler, Pillow and numpy, and takes about 40 minutes for all 40 formats; run locally before releases (optional argument: comma-separated formats)"
+  },
+  {
+   "file": "visual-viewers/rebuild/tests/test-pic-edit-flow.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-pic-edit-flow.py",
+   "kind": "selenium"
   }
  ]
 }

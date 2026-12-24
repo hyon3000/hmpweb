@@ -299,7 +299,7 @@ export async function mountHtmlFrame(file, container, { signal } = {}) {
             if (it) local.openLinked(it).catch(() => { });
         }
         else if (d.hmpHtmlView === 'begin') container.dispatchEvent(new CustomEvent('hmp-html-begin'));
-        else if (d.hmpHtmlView === 'probed' || d.hmpHtmlView === 'scroll' || d.hmpHtmlView === 'imgs' || d.hmpHtmlView === 'imgsrc') container.dispatchEvent(new CustomEvent('hmp-html-msg', { detail: { hmpHtmlView: d.hmpHtmlView, id: d.id, list: d.hmpHtmlView === 'imgs' && Array.isArray(d.list) ? d.list.slice(0, 400) : undefined, src: d.hmpHtmlView === 'imgsrc' && typeof d.src === 'string' ? d.src : undefined, text: typeof d.text === 'string' ? d.text.slice(0, 400) : '', top: +d.top || 0, bottom: +d.bottom || 0, scrollX: +d.scrollX || 0, scrollY: +d.scrollY || 0, x: +d.x || 0, y: +d.y || 0 } }));
+        else if (d.hmpHtmlView === 'probed' || d.hmpHtmlView === 'scroll') container.dispatchEvent(new CustomEvent('hmp-html-msg', { detail: { hmpHtmlView: d.hmpHtmlView, id: d.id, text: typeof d.text === 'string' ? d.text.slice(0, 400) : '', top: +d.top || 0, bottom: +d.bottom || 0, scrollX: +d.scrollX || 0, scrollY: +d.scrollY || 0, x: +d.x || 0, y: +d.y || 0 } }));
         else if (d.hmpHtmlView === 'node' && Number.isSafeInteger(d.id) && Number.isSafeInteger(d.nth) && typeof d.orig === 'string' && typeof d.data === 'string' && d.orig.length < 200000 && d.data.length < 200000) {
             container.dispatchEvent(new CustomEvent('hmp-html-begin'));
             htmlEditor().then(ed => ed?.onNode(d));

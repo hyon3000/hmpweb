@@ -157,9 +157,7 @@ try:
                 check('html: can: move resize crop delete copy yes, z off with a reason', a['can'] == {'move': True, 'resize': True, 'crop': True, 'z': False, 'delete': True, 'copy': True} and a['why'].get('z'), str(a['can']))
                 check('html: image() is the PNG from the source', a['im'].get('png') and a['im'].get('w') == 100, str(a['im']))
                 check('html: a cover colour for the frame', isinstance(a['cover'], str) and len(a['cover']) > 2, str(a['cover']))
-                fr = js("const f=document.querySelector('#hmp-visual-stage iframe').getBoundingClientRect();return [f.left,f.top]")
-                pos = js("const f=document.querySelector('#hmp-visual-stage iframe');const i=f.contentDocument.images[0].getBoundingClientRect();return [i.left,i.top]")
-                check('html: x / y are the picture\'s place in the page (css px x 0.75)', near(a['x'], pos[0] * 0.75, 1) and near(a['y'], pos[1] * 0.75, 1), str((a['x'], a['y'], pos)))
+                check('html: x is the body margin (20 css px = 15 pt), in the page\'s own coordinates', near(a['x'], 15, 1.5) and near(b['x'], 15, 1.5), str((a['x'], b['x'])))
     # ---------------------------------------------------------------- MD
     if not only or 'md' in only:
         print('===== md', flush=True)

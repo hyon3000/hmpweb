@@ -153,13 +153,13 @@ async function scanRtf(ctx) {
 
 // ================================================================== HTML (the page is in a sandboxed frame, see html-iframe.mjs: probes 'imgs' and 'imgsrc')
 let seq = 5e6;
-function askFrame(ctx, frame, msg, want) {
+function askFrame(ctx, frame, msg, want) { // the helper inside the frame answers by postMessage (html-iframe.mjs); the answer is read straight from the window
   return new Promise((res) => {
     const id = ++seq; let done = false;
-    const on = (e) => { const d = e.detail; if (d && d.hmpHtmlView === want && d.id === id) fin(d); };
-    const fin = (d) => { if (done) return; done = true; ctx.container.removeEventListener('hmp-html-msg', on); clearTimeout(t); res(d); };
+    const on = (e) => { const d = e.data; if (e.source === frame.contentWindow && d && d.hmpHtmlView === want && d.id === id) fin(d); };
+    const fin = (d) => { if (done) return; done = true; window.removeEventListener('message', on); clearTimeout(t); res(d); };
     const t = setTimeout(() => fin(null), 2500);
-    ctx.container.addEventListener('hmp-html-msg', on);
+    window.addEventListener('message', on);
     try { frame.contentWindow.postMessage({ ...msg, id }, '*'); } catch { fin(null); }
   });
 }
