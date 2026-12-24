@@ -7,10 +7,11 @@ import { Ext, loadFeatures, parseKey, eventKey, keyLabel } from './visual-viewer
 import { FEATURES } from './visual-viewers/paint/ext/features.mjs?v=0';
 import { createDoc, createLayer, getPixel } from './visual-viewers/paint/paint-doc.mjs?v=0';
 import { makeMask } from './visual-viewers/paint/paint-mask.mjs?v=0';
-import { makeTool } from './visual-viewers/paint/paint-tools.mjs?v=0';
+import { makeTool, clonePath } from './visual-viewers/paint/paint-tools.mjs?v=0';
 import { effectList, applyEffect } from './visual-viewers/paint/paint-effects.mjs?v=0';
 import { decodeFile, encode, saveFormats } from './visual-viewers/paint/paint-files.mjs?v=0';
-import { menuDefs, TOOLBOX } from './visual-viewers/paint/paint-shell.mjs?v=0';
+import { menuDefs, TOOLBOX, TOOL_GROUPS, toolSlots } from './visual-viewers/paint/paint-shell.mjs?v=0';
+import { installPathCommands } from './visual-viewers/paint/paint-layers.mjs?v=0';
 import { WorkerQueue } from './visual-viewers/paint/paint-jobs.mjs?v=0';
 
 let pass = 0, fail = 0;
@@ -480,6 +481,73 @@ function fakeWorker({ ms = 5, crashAtStart = false, crashOn = null } = {}) {
   made = 0; const q4 = new WorkerQueue(() => { made++; return fakeWorker({ crashOn: 2 }); });
   const f4 = await Promise.allSettled([q4.run({ v: 1 }), q4.run({ v: 2 }), q4.run({ v: 3 })]);
   check(f4[0].value?.value === 2 && f4[1].reason?.fallback && f4[2].value?.value === 6 && made === 2, 'a crash ends only the job it happened in: ' + JSON.stringify(f4.map(x => x.value?.value ?? (x.reason?.fallback ? 'fallback' : String(x.reason)))) + ' workers ' + made);
+}
+
+/* ---------- tool groups (Photoshop-style toolbox slots) ---------- */
+{
+  const IDS = ['move', 'marquee', 'lasso', 'quick-select', 'crop', 'eyedropper', 'healing', 'brush', 'clone', 'history', 'eraser', 'fill', 'blur', 'dodge', 'pen', 'type', 'path-select', 'shape', 'hand', 'zoom'];
+  check(Object.values(TOOL_GROUPS).every(g => IDS.includes(g)) && TOOLBOX.every(([id]) => TOOL_GROUPS[id]), 'every built-in tool has one of the agreed group ids');
+  const warn = console.warn; console.warn = () => {};
+  const app = headlessApp([{ id: 'test.groups', setup(p) {
+    p.addTool({ id: 'bg-eraser', name: 'Background eraser', icon: '⌧', group: 'eraser', after: 'eraser', create: () => ({}) });
+    p.addTool({ id: 'lonely', name: 'Lonely', icon: '?', create: () => ({}) });
+  } }, { id: 'test.badgroup', setup(p) { p.addTool({ id: 'bad-group', name: 'Bad', group: 'Not a group', create: () => ({}) }); } }]);
+  console.warn = warn;
+  const slots = toolSlots(app), of = g => slots.find(s => s.group === g)?.tools.map(r => r[0]).join();
+  check(of('eraser') === 'eraser,bg-eraser', 'a feature tool with a group goes into that group\'s slot: ' + of('eraser'));
+  check(of('marquee') === 'select-rect,select-ellipse' && of('lasso') === 'select-free,select-poly' && of('brush') === 'brush,pencil' && of('fill') === 'fill,gradient' && of('blur') === 'blur,sharpen,smudge' && of('dodge') === 'dodge,burn,sponge' && of('shape') === 'line,curve,shape', 'Paint\'s own tools are in their groups, in Photoshop\'s order');
+  check(slots.at(-1).group === null && slots.at(-1).tools.map(r => r[0]).join() === 'lonely', 'a tool without a group has a slot of its own');
+  check(new Set(slots.filter(s => s.group).map(s => s.group)).size === slots.filter(s => s.group).length, 'one slot per group');
+  check(slots.map(s => s.group).slice(0, 5).join() === 'move,marquee,lasso,quick-select,crop', 'the slots start like Photoshop\'s toolbox');
+  check(!app.ext.tool('bad-group'), 'a group that is not a group id is refused (the feature is left out)');
+}
+
+/* ---------- paths follow whole-picture changes (rotate, flip, resize, any angle, skew, canvas size, crop); undo brings them back ---------- */
+{
+  const app = headlessApp([], { w: 40, h: 30 }); installPathCommands(app); await new Promise(r => setTimeout(r, 0));
+  // a red 3 x 3 block centred on the first anchor (10.5, 5.5): after every change that anchor must still be on it
+  const L = app.doc.layers[0]; for (let y = 4; y <= 6; y++) for (let x = 9; x <= 11; x++) L.data.set([255, 0, 0, 255], (y * L.width + x) * 4);
+  const redAt = () => { const l = app.doc.layers[0]; let sx = 0, sy = 0, sw = 0; for (let y = 0; y < l.height; y++) for (let x = 0; x < l.width; x++) { const o = (y * l.width + x) * 4, w = l.data[o + 3] / 255 * Math.max(0, l.data[o] - Math.max(l.data[o + 1], l.data[o + 2])) / 255; sx += w * (l.x + x + 0.5); sy += w * (l.y + y + 0.5); sw += w; } return [sx / sw, sy / sw]; };
+  const mk = () => ({ name: 'Outline', closed: true, points: [{ x: 10.5, y: 5.5, hx: 4, hy: 0 }, { x: 30, y: 5, hx: 0, hy: 0, ix: -2, iy: 3 }, { x: 20, y: 25, hx: 0, hy: 0 }],
+    subs: [{ points: [{ x: 15, y: 10, hx: 1, hy: 1 }, { x: 18, y: 10, hx: 0, hy: 0 }, { x: 16, y: 14, hx: 0, hy: 0 }], closed: true, op: 'subtract' }] });
+  app.pathStep('New path', () => { const p = mk(); app.paths.push(p); app.currentPath = p; });
+  const norm = () => JSON.stringify(app.paths.map(clonePath)), orig = norm(); // (copies have their keys in one order)
+  const q = (k, s = 0) => (s ? app.paths[0].subs[s - 1] : app.paths[0]).points[k];
+  const at = (p, x, y, e = 1e-6) => Math.abs(p.x - x) < e && Math.abs(p.y - y) < e;
+  const hd = (p, hx, hy, ix, iy) => Math.abs(p.hx - hx) < 1e-9 && Math.abs(p.hy - hy) < 1e-9 && (ix === undefined ? p.ix === undefined : Math.abs(p.ix - ix) < 1e-9 && Math.abs(p.iy - iy) < 1e-9);
+  const offRed = (e = 0.6) => { const [x, y] = redAt(), p = q(0); return Math.hypot(p.x - x, p.y - y) < e ? '' : `anchor ${p.x.toFixed(2)},${p.y.toFixed(2)}, red ${x.toFixed(2)},${y.toFixed(2)}`; };
+  const back = async name => { await app.undo(); check(norm() === orig && app.currentPath === app.paths[0] && app.doc.width === 40 && app.doc.height === 30, name + ': undo brings back the picture and the paths of before'); };
+  // quarter turn right: (x, y) -> (H - y, x)
+  await app.rotateImage(90);
+  check(app.doc.width === 30 && app.doc.height === 40 && app.paths.length === 1 && app.currentPath === app.paths[0], 'rotate 90: the path stays (and stays the current path)');
+  check(at(q(0), 24.5, 10.5) && hd(q(0), 0, 4) && at(q(1), 25, 30) && hd(q(1), 0, 0, -3, -2) && at(q(0, 1), 20, 15) && hd(q(0, 1), -1, 1) && app.paths[0].subs[0].op === 'subtract', 'rotate 90: anchors and handles of every sub-path turn with the picture ' + JSON.stringify(app.paths[0].points.slice(0, 2)));
+  check(!offRed(), 'rotate 90: the path is on the same part of the picture ' + offRed());
+  const turned = norm();
+  await back('rotate 90');
+  await app.redo(); check(norm() === turned && app.doc.width === 30, 'rotate 90: redo turns the paths again'); await app.undo();
+  await app.rotateImage(-90); check(at(q(0), 5.5, 29.5) && hd(q(0), 0, -4) && !offRed(), 'rotate 90 left ' + offRed()); await back('rotate left');
+  await app.rotateImage(180); check(at(q(0), 29.5, 24.5) && hd(q(0), -4, 0) && hd(q(1), 0, 0, 2, -3) && !offRed(), 'rotate 180 ' + offRed()); await back('rotate 180');
+  await app.flipImage('h'); check(at(q(0), 29.5, 5.5) && hd(q(0), -4, 0) && hd(q(1), 0, 0, 2, 3) && !offRed(), 'flip horizontal ' + offRed()); await back('flip horizontal');
+  await app.flipImage('v'); check(at(q(0), 10.5, 24.5) && hd(q(0), 4, 0) && hd(q(1), 0, 0, -2, -3) && !offRed(), 'flip vertical ' + offRed()); await back('flip vertical');
+  await app.resizeImage(80, 60); check(app.doc.width === 80 && at(q(0), 21, 11) && hd(q(0), 8, 0) && hd(q(1), 0, 0, -4, 6) && !offRed(1), 'resize to twice the size ' + offRed(1)); await back('resize');
+  const d01 = () => Math.hypot(q(1).x - q(0).x, q(1).y - q(0).y), d0 = d01();
+  await app.rotateImage(30); check(app.doc.width > 40 && Math.abs(d01() - d0) < 1e-9 && Math.abs(Math.hypot(q(0).hx, q(0).hy) - 4) < 1e-9 && !offRed(), 'rotate 30°: the path turns about the picture centre, sizes kept ' + offRed()); await back('rotate 30°');
+  await app.skewImage(15, 0); check(app.doc.width > 40 && !offRed(), 'skew ' + offRed()); await back('skew');
+  await app.canvasSize(50, 40, 'c'); check(app.doc.width === 50 && at(q(0), 15.5, 10.5) && hd(q(0), 4, 0) && !offRed(), 'canvas size (centred) ' + offRed()); await back('canvas size');
+  await app.cropTo({ x: 5, y: 2, w: 30, h: 25, angle: 0 }); check(app.doc.width === 30 && at(q(0), 5.5, 3.5) && !offRed(), 'crop ' + offRed()); await back('crop');
+  await app.cropTo({ x: 4, y: 1, w: 30, h: 25, angle: 12 }); check(app.doc.width === 30 && !offRed(), 'crop with an angle ' + offRed()); await back('crop with an angle');
+  // a path change after a turn, then undo twice
+  await app.rotateImage(90); app.renamePath(app.paths[0], 'Renamed');
+  await app.undo(); check(app.paths[0].name === 'Outline' && at(q(0), 24.5, 10.5), 'undo of a path change after a turn brings back the turned path');
+  await back('rotate, then rename');
+  // the canvas growing to hold an effect's result (fitCanvasTo, inside the effect's step) moves the paths with the picture
+  app.beginStep('Grow'); app.fitCanvasTo({ x: -10, y: -4, w: 20, h: 20 }); app.endStep();
+  check(app.doc.width === 50 && app.doc.height === 34 && at(q(0), 20.5, 9.5) && !offRed(), 'the canvas growing left and up moves the paths ' + offRed());
+  await app.undo(); check(norm() === orig && app.doc.width === 40, 'canvas growth: undo brings back the paths of before');
+  // without paths a whole-picture change keeps no path data
+  const b = headlessApp([], { w: 20, h: 10 }); installPathCommands(b);
+  await b.rotateImage(90); check(b.paths.length === 0 && !b.doc.ext?.paths && b.history.index === 1, 'without paths a turn is a plain step');
+  await b.undo(); check(b.doc.width === 20 && b.paths.length === 0, '  and undo works');
 }
 
 console.log(`paint extension points: ${pass} passed, ${fail} failed`);

@@ -3,7 +3,7 @@
 // builds the window (menus, ribbon, toolbox, panels, status bar) and the dialogs.
 import { createDoc, createLayer, copyLayer, layerRect, intersect, union, readRegion, writeRegion, growLayer, compositeInto, contentBounds, History, getPixel, flattenRegion } from './paint-doc.mjs?v=0';
 import { makeMask, cloneMask, combine, invertMask, isEmpty, maskBounds, featherMask, smoothMask, growMask, shrinkMask, borderMask, floodMask } from './paint-mask.mjs?v=0';
-import { affine, chain, translate, rotation, skewing, bounds as mBounds, pixelBox, rotate90, flipH, flipV, resize as resizeImg } from './paint-geom.mjs?v=0';
+import { affine, chain, translate, rotation, scaling, skewing, bounds as mBounds, pixelBox, rotate90, flipH, flipV, resize as resizeImg } from './paint-geom.mjs?v=0';
 import { renderGradient, putThrough, solidImage, patternImage, makePattern } from './paint-fill.mjs?v=0';
 import { View, composite } from './paint-view.mjs?v=0';
 import { attachPointer, makeTool, Float, selHandles } from './paint-tools.mjs?v=0';
@@ -481,9 +481,13 @@ export class App {
     if (!(w >= 1 && hgt >= 1)) throw friendly('Type a width and height of at least 1 pixel.');
     if (w > MAX_SIDE || hgt > MAX_SIDE || w * hgt > maxPixels()) throw friendly(`That is too big for this device. Keep it under ${Math.round(maxPixels() / 1e6)} million pixels and ${MAX_SIDE} pixels a side.`);
   }
-  // runs fn on every layer (and its mask) inside one step; fn(l) returns { data, width, height, x, y } or null
-  eachLayer(name, fn, { width, height, keepSel = false } = {}) {
-    this.beginStep(name, false); this.history.saveStructure();
+  // runs fn on every layer (and its mask) inside one step; fn(l) returns { data, width, height, x, y } or null.
+  // matrix: the affine change of the picture's points (paint-geom.mjs), which the paths follow; without it the paths go.
+  // Undo brings back the picture and the paths of before.
+  eachLayer(name, fn, { width, height, keepSel = false, matrix = null } = {}) {
+    const paths = this.paths.length > 0;
+    if (paths) this.beginPathStep(name); // (opens the step with the paths of now kept for undo)
+    else { this.beginStep(name, false); this.history.saveStructure(); }
     for (const l of this.doc.layers) {
       const r = fn({ width: l.width, height: l.height, data: l.data, x: l.x, y: l.y }, l, false);
       if (r) Object.assign(l, { width: r.width, height: r.height, data: r.data, x: r.x, y: r.y });
@@ -498,8 +502,8 @@ export class App {
     }
     if (width) { this.doc.width = width; this.doc.height = height; }
     if (!keepSel) this.sel = null;
-    this.paths = []; this.currentPath = null;
-    this.endStep(); this.view.invalidateAll(); this.view.fit(); this.shell.sync();
+    if (paths) { this.transformPaths(matrix); this.endPathStep(); } else this.endStep();
+    this.view.invalidateAll(); this.view.fit(); this.shell.sync();
   }
   async resizeImage(w, hgt, filter = this.opts.filter) {
     await this.commitPending();
@@ -510,7 +514,7 @@ export class App {
       this.eachLayer('Resize', img => {
         const nw = Math.max(1, Math.round(img.width * sx)), nh = Math.max(1, Math.round(img.height * sy));
         return { ...resizeImg(img, nw, nh, { filter }), x: Math.round(img.x * sx), y: Math.round(img.y * sy) };
-      }, { width: w, height: hgt });
+      }, { width: w, height: hgt, matrix: scaling(sx, sy) });
       if (d.resolution) { /* print size changes; resolution stays */ }
     } finally { bar.done(); }
   }
@@ -522,7 +526,7 @@ export class App {
     const S = skewing(dx, dy), b = pixelBox(mBounds(d.width, d.height, S)), M = chain(S, translate(-b.x, -b.y));
     this.checkSize(b.w, b.h);
     const bar = this.progress('Skewing…', null); await new Promise(r => setTimeout(r, 30));
-    try { this.eachLayer('Skew', img => { const o = affine(img, chain(translate(img.x, img.y), M), { filter: this.opts.filter }); return { ...o.img, x: o.x, y: o.y }; }, { width: b.w, height: b.h }); }
+    try { this.eachLayer('Skew', img => { const o = affine(img, chain(translate(img.x, img.y), M), { filter: this.opts.filter }); return { ...o.img, x: o.x, y: o.y }; }, { width: b.w, height: b.h, matrix: M }); }
     finally { bar.done(); }
   }
   // Rotate by any angle (degrees, clockwise). grow: the canvas grows to hold the corners; background: colour 2 or null.
@@ -537,7 +541,7 @@ export class App {
         const x = turns === 1 ? H - (img.y + img.height) : turns === 2 ? W - (img.x + img.width) : img.y;
         const y = turns === 1 ? img.x : turns === 2 ? H - (img.y + img.height) : W - (img.x + img.width);
         return { ...out, x, y };
-      }, { width: nw, height: nh });
+      }, { width: nw, height: nh, matrix: turns === 1 ? [0, 1, -1, 0, H, 0] : turns === 2 ? [-1, 0, 0, -1, W, H] : [0, -1, 1, 0, 0, W] });
     }
     const R = rotation(deg), b = grow ? pixelBox(mBounds(d.width, d.height, chain(translate(-d.width / 2, -d.height / 2), R))) : { x: -d.width / 2, y: -d.height / 2, w: d.width, h: d.height };
     const W = grow ? b.w : d.width, H = grow ? b.h : d.height;
@@ -552,14 +556,14 @@ export class App {
           const base = solidImage({ x: 0, y: 0, w: W, h: H }, background); compositeInto(base, o.img, 'normal', 1, null); return { ...base, x: 0, y: 0 };
         }
         return { ...o.img, x: o.x, y: o.y };
-      }, { width: W, height: H });
+      }, { width: W, height: H, matrix: M });
     } finally { bar.done(); }
   }
   async flipImage(axis) {
     await this.commitPending();
     if (this.sel) { const f = this.liftSelection({}); if (f) { f.flip(axis); this.commitFloat(); } return; }
     const d = this.doc;
-    this.eachLayer(axis === 'h' ? 'Flip horizontal' : 'Flip vertical', img => ({ ...(axis === 'h' ? flipH(img) : flipV(img)), x: axis === 'h' ? d.width - img.x - img.width : img.x, y: axis === 'v' ? d.height - img.y - img.height : img.y }), { keepSel: false });
+    this.eachLayer(axis === 'h' ? 'Flip horizontal' : 'Flip vertical', img => ({ ...(axis === 'h' ? flipH(img) : flipV(img)), x: axis === 'h' ? d.width - img.x - img.width : img.x, y: axis === 'v' ? d.height - img.y - img.height : img.y }), { keepSel: false, matrix: axis === 'h' ? [-1, 0, 0, 1, d.width, 0] : [1, 0, 0, -1, 0, d.height] });
   }
   async rotateSelection(deg) { const f = this.float || this.liftSelection({}); if (!f) return; f.setAngle(deg); this.onFloatChange(); }
   // Canvas size: anchor 'nw' 'n' 'ne' 'w' 'c' 'e' 'sw' 's' 'se'; the background layer grows with colour 2 (or stays clear).
@@ -574,15 +578,18 @@ export class App {
         const base = solidImage({ x: 0, y: 0, w, h: hgt }, background); compositeInto(base, readRegion({ ...img, x: img.x + dx, y: img.y + dy }, { x: 0, y: 0, w, h: hgt }), 'normal', 1, null); return { ...base, x: 0, y: 0 };
       }
       return { ...img, x: img.x + dx, y: img.y + dy };
-    }, { width: w, height: hgt });
+    }, { width: w, height: hgt, matrix: translate(dx, dy) });
   }
   // The canvas grows (never shrinks) to hold rectangle r (document pixels); everything keeps its place on screen.
   fitCanvasTo(r) {
     const d = this.doc, x0 = Math.min(0, r.x), y0 = Math.min(0, r.y), x1 = Math.max(d.width, r.x + r.w), y1 = Math.max(d.height, r.y + r.h);
     if (x0 === 0 && y0 === 0 && x1 === d.width && y1 === d.height) return false;
+    const paths = this.paths.length > 0;
+    if (paths) this.beginPathStep('Canvas size'); // (inside the open step: the paths move with the picture)
     this.history.saveStructure();
     for (const l of d.layers) { l.x -= x0; l.y -= y0; if (l.mask) l.mask = { ...l.mask, x: l.mask.x - x0, y: l.mask.y - y0 }; }
     d.width = x1 - x0; d.height = y1 - y0;
+    if (paths) { this.transformPaths(translate(-x0, -y0)); this.endPathStep(); }
     if (this.sel) this.sel = null;
     this.view.px += x0 * this.view.zoom; this.view.py += y0 * this.view.zoom; this.view.fit();
     return true;
@@ -607,7 +614,7 @@ export class App {
         const o = affine(img, chain(translate(img.x, img.y), M), { filter: this.opts.filter }), cut = intersect({ x: o.x, y: o.y, w: o.img.width, h: o.img.height }, frame);
         if (!cut) return { width: 1, height: 1, data: new Uint8ClampedArray(4), x: 0, y: 0 };
         return { ...readRegion({ ...o.img, x: o.x, y: o.y }, cut), x: cut.x, y: cut.y };
-      }, { width: w, height: hgt });
+      }, { width: w, height: hgt, matrix: M });
     } finally { bar?.done(); }
     if (this.toolId === 'crop') this.setTool(this.prevTool && this.prevTool !== 'crop' ? this.prevTool : 'select-rect');
   }

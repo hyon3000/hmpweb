@@ -928,6 +928,19 @@ export const handleIn = q => q.ix !== undefined ? [q.ix, q.iy] : [-(q.hx || 0), 
 const cloneAnchor = q => { const c = { x: q.x, y: q.y, hx: q.hx || 0, hy: q.hy || 0 }; if (q.ix !== undefined) { c.ix = q.ix; c.iy = q.iy; } return c; };
 const cloneSub = s => { const c = { points: s.points.map(cloneAnchor), closed: !!s.closed }; if (s.op && s.op !== 'add') c.op = s.op; return c; };
 export function clonePath(p) { const c = { name: p.name, ...cloneSub(p) }; if (p.subs?.length) c.subs = p.subs.map(cloneSub); return c; }
+// A copy of path p through the affine matrix m = [a, b, c, d, e, f] (x' = a x + c y + e, y' = b x + d y + f; paint-geom.mjs):
+// the anchors move, the handles (offsets from their anchor) turn and stretch with it. For whole-picture changes (rotate, flip,
+// resize, skew, crop, canvas size), so the paths stay on the same parts of the picture.
+export function transformPath(p, m) {
+  const c = clonePath(p), lin = (x, y) => [m[0] * x + m[2] * y, m[1] * x + m[3] * y];
+  for (const sp of subpathsOf(c)) for (const q of sp.points) {
+    const x = q.x, y = q.y;
+    q.x = m[0] * x + m[2] * y + m[4]; q.y = m[1] * x + m[3] * y + m[5];
+    [q.hx, q.hy] = lin(q.hx, q.hy);
+    if (q.ix !== undefined) [q.ix, q.iy] = lin(q.ix, q.iy);
+  }
+  return c;
+}
 export function newPathName(app, base = 'Path', bare = false) { const have = new Set(app.paths.map(p => p.name)); if (bare && !have.has(base)) return base; let n = bare ? 2 : 1; while (have.has(base + ' ' + n)) n++; return base + ' ' + n; }
 export function removePath(app, path) { const i = app.paths.indexOf(path); if (i >= 0) app.paths.splice(i, 1); if (app.currentPath === path) app.currentPath = null; }
 // The anchor of a path nearest to p within tol (document pixels): { s (sub-path), k (anchor) } or null

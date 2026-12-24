@@ -3,7 +3,7 @@
 import { createLayer, copyLayer, readRegion, writeRegion, layerRect, contentBounds, mergeDown as docMergeDown, applyMask, BLENDS, intersect, union } from './paint-doc.mjs?v=0';
 import { makeMask, combine, maskBounds, invertMask, polygonMaskBox, isEmpty } from './paint-mask.mjs?v=0';
 import { composite } from './paint-view.mjs?v=0';
-import { pathPolygons, subpathsOf, clonePath, removePath, newPathName } from './paint-tools.mjs?v=0';
+import { pathPolygons, subpathsOf, clonePath, transformPath, removePath, newPathName } from './paint-tools.mjs?v=0';
 import { Stroke } from './paint-brush.mjs?v=0';
 import { h, openDialog, numberField, paramControls } from './paint-ui.mjs?v=0';
 import { STILL_ADDING } from './paint-adjust.mjs?v=0';
@@ -582,6 +582,14 @@ export function installPathCommands(app) {
       changed();
     },
     pathStep(name, fn) { app.beginPathStep(name); let r; try { r = fn(); } catch (e) { app.cancelPathStep(); throw e; } app.endPathStep(); return r; },
+    // The paths follow a change of the whole picture: every anchor and handle goes through the affine matrix m (between
+    // beginPathStep and endPathStep, so undo brings back the old paths with the old picture). Without m the paths go.
+    transformPaths(m) {
+      const cur = app.paths.indexOf(app.currentPath);
+      app.paths = m ? app.paths.map(p => transformPath(p, m)) : [];
+      app.currentPath = app.paths[cur] || null;
+      app.onPathsChange?.();
+    },
     // after undo or redo: the paths of that moment (new objects: tools find their anchors again by index)
     syncPathsFromDoc() {
       const s = app.doc.ext?.paths;
@@ -590,7 +598,7 @@ export function installPathCommands(app) {
       app.onPathsChange?.(); app.view?.drawOverlay();
     },
     // another picture: its own paths (a file that keeps the document's data brings them back). Only a picture just opened:
-    // one coming back from a tab brings its paths with it, and paths cleared on purpose (the whole image turned) stay cleared.
+    // one coming back from a tab brings its paths with it, and paths deleted on purpose stay deleted.
     pathsFromDoc() { const s = app.doc.ext?.paths; seen = s || null; if (s && !app.paths.length && !app.history?.steps?.length) { app.paths = s.list.map(clonePath); app.currentPath = null; changed(); } },
     selectPath(path) { app.currentPath = path || null; changed(); app.onPathsChange?.(); },
     deletePath(path) { if (path) app.pathStep('Delete path', () => removePath(app, path)); },
