@@ -2,14 +2,19 @@
 // RAR reader (RAR 5 and RAR 3/4 formats) from the public format descriptions: block headers, encrypted headers, and file data that is stored or
 // compressed (rar5-lz.mjs, rar3-lz.mjs). Encryption: RAR 5 = AES-256-CBC with PBKDF2-HMAC-SHA256 (and its password-check value),
 // RAR 3/4 = AES-128-CBC with a SHA-1 based key derivation. Only for archives whose owner types the password: nothing here guesses.
-// Unpacked data is held in memory per file (a solid run as one buffer), capped at MAX_UNPACKED.
+// Unpacked data is held in memory per file (a solid run as one buffer) up to MAX_UNPACKED; a bigger member or run is decoded as a stream
+// (plan / members / stream below: rar-stream.mjs, sliding window) and the caller puts the members on disk (spill.mjs).
 import { ArchiveError, MAX_UNPACKED, readBytes, u16, u32 } from './common.mjs?v=12678b62';
 import { Sha1 } from './sha.mjs?v=fc918bde';
-import { Rar5State, unpack5, applyFilters5 } from './rar5-lz.mjs?v=c3438b18';
-import { Rar3State, unpack3, applyFilters } from './rar3-lz.mjs?v=014880cd';
+import { Rar5State, unpack5, applyFilters5, core5 } from './rar5-lz.mjs?v=c3438b18';
+import { Rar3State, unpack3, applyFilters, core3 } from './rar3-lz.mjs?v=014880cd';
+import { runStd } from './rar3-vm.mjs?v=8c30e43e';
+import { runStream } from './rar-stream.mjs';
+import { fileChunks, aesStage } from './stream-io.mjs';
 import { pbkdf2, hmac, utf8, utf16le, aesCbcDecrypt, eq } from '../password/crypto.mjs?v=ea39d5cf';
 import { crc32 } from '../office-region/zip-build.mjs?v=36bc7e2a';
 import { sha256 } from './sha.mjs?v=fc918bde';
+const limitedPacked = async function* (it, size) { let left = size; for await (const c of it) { if (left <= 0) return; yield c.length > left ? c.subarray(0, left) : c; left -= c.length; } }; // a stored member: the data, without AES padding
 const L1 = s => String.fromCharCode(...s);
 export async function rarVersion(file) { const h = await readBytes(file, 0, 8); if (L1(h.subarray(0, 6)) !== 'Rar!\x1a\x07') return 0; return h[6] === 0 ? 4 : h[6] === 1 && h[7] === 0 ? 5 : 0; }
 const vint = (b, p) => { let v = 0, n = 0; for (;;) { const c = b[p + n++]; if (c === undefined || n > 10) throw new ArchiveError('corrupt'); v += (c & 0x7f) * 2 ** (7 * (n - 1)); if (!(c & 0x80)) return [v, n]; } };
@@ -17,6 +22,12 @@ class V { constructor(b, p = 0) { this.b = b; this.p = p; } v() { const [x, n] =
 const hexs = b => [...b].map(x => x.toString(16).padStart(2, '0')).join('');
 const pass = pw => { if (pw == null) throw new ArchiveError('password-needed'); return pw; };
 
+// the compressed files of the solid run that file i belongs to, in decoding order: {g: first file, run: [indices]}
+const runOf = (entries, i, isC) => {
+  let g = i; while (entries[g].solid) { let p = g - 1; while (p >= 0 && !isC(p)) p--; if (p < 0) break; g = p; }
+  const run = []; for (let x = g; x < entries.length; x++) { if (!isC(x)) continue; if (x !== g && !entries[x].solid) break; run.push(x); }
+  return { g, run };
+};
 // ---- RAR 5 ----
 async function key5(pw, salt, lg2) { // -> {key, hashKey, check}
   if (lg2 > 24) throw new ArchiveError('unsupported'); const p = utf8(pass(pw)), n = 2 ** lg2;
@@ -60,7 +71,7 @@ async function openRar5(file, password, signal) {
       if (extra) { const ex = new V(hdr, hdr.length - extra); while (ex.p < hdr.length) { const sz = ex.v(), end = ex.p + sz, t = ex.v(); if (t === 1) { ex.v(); const ef = ex.v(), lg2 = ex.byte(), salt = ex.take(16), iv = ex.take(16), chk = ef & 1 ? ex.take(12) : null; enc = { salt, iv, lg2, chk, tweak: !!(ef & 2) }; } ex.p = end; } }
       if (ff & 8) throw new ArchiveError('unsupported');
       const method = (ci >> 7) & 7; if (enc) sawEnc = true;
-      entries.push({ name: new TextDecoder().decode(nm), dir: !!(ff & 1), size, method, ver: ci & 63, solid: !!(ci & 64), at: next, packed: data, crc, enc });
+      entries.push({ name: new TextDecoder().decode(nm), dir: !!(ff & 1), size, method, ci, ver: ci & 63, solid: !!(ci & 64), at: next, packed: data, crc, enc });
     }
     pos = next + data;
   }
@@ -73,12 +84,12 @@ async function openRar5(file, password, signal) {
     if (e.enc) { const k = await entryKey(e); if (d.length % 16) d = d.subarray(0, d.length - (d.length % 16)); d = aesCbcDecrypt(k.key, e.enc.iv, d, d); } // in place: our own copy
     return d;
   };
-  const verify = async (e, out) => {
+  const verifyCrc = async (e, c) => {
     if (e.crc == null) return;
-    let c = crc32(out);
     if (e.enc && e.enc.tweak) { const k = await entryKey(e), raw = new Uint8Array(4); new DataView(raw.buffer).setUint32(0, c, true); const dg = await hmac('sha256', k.hashKey, raw); c = 0; for (let i = 0; i < 32; i++) c = (c ^ (dg[i] << ((i & 3) * 8))) >>> 0; }
     if (c !== e.crc) throw new ArchiveError(e.enc ? 'wrong-password' : 'corrupt');
   };
+  const verify = (e, out) => e.crc == null ? undefined : verifyCrc(e, crc32(out));
   done.stored = i => { const e = entries[i]; return e.method === 0 && !e.enc && !e.dir ? { at: e.at, len: e.size } : null; }; // plain stored data can be sliced straight from the file at any size
   done.readEntry = async (i, sig) => {
     const e = entries[i]; if (e.dir) return new Uint8Array(0);
@@ -86,9 +97,7 @@ async function openRar5(file, password, signal) {
     if (e.method === 0) { const d = (await packedOf(e, sig)).subarray(0, e.size); await verify(e, d); return d; }
     if (e.ver > 1) throw new ArchiveError('unsupported');
     // the compressed files of one solid run share a window: decode the run's files in order
-    let g = i; const isC = x => !entries[x].dir && entries[x].method !== 0;
-    while (entries[g].solid) { let p = g - 1; while (p >= 0 && !isC(p)) p--; if (p < 0) break; g = p; }
-    const run = []; for (let x = g; x < entries.length; x++) { if (!isC(x)) continue; if (x !== g && !entries[x].solid) break; run.push(x); }
+    const { g, run } = runOf(entries, i, x => !entries[x].dir && entries[x].method !== 0);
     if (cache.gStart !== g) { let tot = 0; for (const x of run) tot += entries[x].size; if (tot > MAX_UNPACKED) throw new ArchiveError('too-big'); cache.gStart = g; cache.buf = new Uint8Array(tot); cache.state = new Rar5State(e.ver === 1 ? 80 : 64); cache.upTo = -1; cache.ends = []; cache.filters = []; }
     let start = 0; for (const x of run) { if (x > i) break; const sz = entries[x].size; const idx = run.indexOf(x);
       if (idx > cache.upTo) { const d = await packedOf(entries[x], sig); cache.filters[idx] = unpack5(cache.state, d, cache.buf, start, start + sz); cache.upTo = idx; }
@@ -96,10 +105,29 @@ async function openRar5(file, password, signal) {
       start += sz; }
     throw new ArchiveError('corrupt');
   };
+  // ---- streaming (member / run over MAX_UNPACKED) ----
+  const packedStream = async function* (e, sig) { const src = fileChunks(file, e.at, e.at + e.packed, sig); if (!e.enc) { yield* src; return; } const k = await entryKey(e); yield* aesStage(src, k.key, e.enc.iv, Infinity); };
+  const isC5 = x => !entries[x].dir && entries[x].method !== 0;
+  done.plan = i => { // -> null (nothing to stream) or {big, key, idx: member indices in stream order, total}
+    const e = entries[i]; if (e.dir) return null;
+    if (e.method === 0) return { big: e.size > MAX_UNPACKED, key: 's' + i, idx: [i], total: e.size, stored: true };
+    const { g, run } = runOf(entries, i, isC5); let total = 0; for (const x of run) total += entries[x].size;
+    return { big: total > MAX_UNPACKED, key: 'r' + g, idx: run, total };
+  };
+  done.members = plan => plan.idx.map(x => ({ name: entries[x].name, size: entries[x].size, verify: c => verifyCrc(entries[x], c) }));
+  done.stream = (plan, sig) => {
+    if (plan.stored) { const e = entries[plan.idx[0]]; return limitedPacked(packedStream(e, sig), e.size); }
+    const es = plan.idx.map(x => entries[x]); if (es.some(e => e.ver > 1)) throw new ArchiveError('unsupported');
+    const st = new Rar5State(es[0].ver === 1 ? 80 : 64), dictOf = e => 131072 * 2 ** ((e.ci >> 10) & 31) * (1 + ((e.ci >> 15) & 31) / 32);
+    return runStream({
+      files: es.map(e => ({ size: e.size, packed: () => packedStream(e, sig) })), makeCore: io => core5(io, st), dict: dictOf(es[0]), signal: sig,
+      takeFilters: io => { const from = io.fcur || 0; io.fcur = io.filters.length; return io.filters.slice(from).map(f => ({ start: f.at, len: f.len, apply: (d, off) => { applyFilters5(d, [{ ...f, at: 0 }], -off); return d; } })); },
+    });
+  };
   if (password != null && encrypted && !hdrKey) { // check the password now, with the cheapest test the format offers
     const e = entries.find(x => x.enc && x.enc.chk);
     if (e) await entryKey(e);
-    else { const c = entries.filter(x => x.enc && !x.dir && x.crc != null && x.size > 0).sort((a, b) => a.size - b.size)[0]; if (c) await done.readEntry(entries.indexOf(c), signal); }
+    else { const c = entries.filter(x => x.enc && !x.dir && x.crc != null && x.size > 0).sort((a, b) => a.size - b.size)[0]; if (c && !done.plan(entries.indexOf(c)).big) await done.readEntry(entries.indexOf(c), signal); } // a big one is checked when it is unpacked (its CRC)
   }
   return done;
 }
@@ -151,7 +179,7 @@ async function openRar4(file, password, signal) {
       if (fl & 0x100) { hp = u32(h, o); hu = u32(h, o + 4); o += 8; }
       const raw = h.subarray(o, o + nl); o += nl; const salt = fl & 0x400 ? h.subarray(o, o + 8) : null, enc = !!(fl & 4); if (enc) sawEnc = true;
       const packed = pk + hp * 4294967296;
-      entries.push({ name: name3(raw, !!(fl & 0x200)), dir: (fl & 0xe0) === 0xe0, size: un + hu * 4294967296, method, ver, solid: !!(fl & 0x10), at: next, packed, crc, enc, salt });
+      entries.push({ name: name3(raw, !!(fl & 0x200)), dir: (fl & 0xe0) === 0xe0, size: un + hu * 4294967296, method, ver, dictBits: (fl >> 5) & 7, solid: !!(fl & 0x10), at: next, packed, crc, enc, salt });
       pos = next + packed; continue;
     }
     pos = next + (fl & 0x8000 ? u32(h, 7) : 0);
@@ -159,16 +187,15 @@ async function openRar4(file, password, signal) {
   const encrypted = hdrEnc || sawEnc, done = { kind: 'rar4', encrypted, entries };
   const cache = { gStart: -1, buf: null, state: null, upTo: -1 };
   const packedOf = async (e, sig) => { let d = await readBytes(file, e.at, e.at + e.packed, sig); if (e.enc) { const k = await keyFor(e.salt || new Uint8Array(8)); d = d.subarray(0, d.length - (d.length % 16)); d = aesCbcDecrypt(k.key, k.iv, d, d); } return d; };
-  const verify = (e, out) => { if (crc32(out) !== e.crc) throw new ArchiveError(e.enc ? 'wrong-password' : 'corrupt'); };
+  const verifyCrc = (e, c) => { if (c !== e.crc) throw new ArchiveError(e.enc ? 'wrong-password' : 'corrupt'); };
+  const verify = (e, out) => verifyCrc(e, crc32(out));
   done.stored = i => { const e = entries[i]; return e.method === 0x30 && !e.enc && !e.dir ? { at: e.at, len: e.size } : null; };
   done.readEntry = async (i, sig) => {
     const e = entries[i]; if (e.dir) return new Uint8Array(0);
     if (e.size > MAX_UNPACKED) throw new ArchiveError('too-big');
     if (e.method === 0x30) { const d = (await packedOf(e, sig)).subarray(0, e.size); verify(e, d); return d; }
     if (e.ver !== 29 && e.ver !== 36 && e.ver !== 26 + 3) throw new ArchiveError('unsupported');
-    let g = i; const isC = x => !entries[x].dir && entries[x].method !== 0x30;
-    while (entries[g].solid) { let p = g - 1; while (p >= 0 && !isC(p)) p--; if (p < 0) break; g = p; }
-    const run = []; for (let x = g; x < entries.length; x++) { if (!isC(x)) continue; if (x !== g && !entries[x].solid) break; run.push(x); }
+    const { g, run } = runOf(entries, i, x => !entries[x].dir && entries[x].method !== 0x30);
     if (cache.gStart !== g) { let tot = 0; for (const x of run) tot += entries[x].size; if (tot > MAX_UNPACKED) throw new ArchiveError('too-big'); cache.gStart = g; cache.buf = new Uint8Array(tot); cache.state = new Rar3State(); cache.upTo = -1; }
     let start = 0;
     for (const x of run) { const sz = entries[x].size, idx = run.indexOf(x);
@@ -177,7 +204,27 @@ async function openRar4(file, password, signal) {
       start += sz; }
     throw new ArchiveError('corrupt');
   };
-  if (password != null && sawEnc && !hdrEnc) { const c = entries.filter(x => x.enc && !x.dir && x.size > 0).sort((a, b) => a.size - b.size)[0]; if (c) await done.readEntry(entries.indexOf(c), signal); }
+  // ---- streaming (member / run over MAX_UNPACKED) ----
+  const packedStream = async function* (e, sig) { const src = fileChunks(file, e.at, e.at + e.packed, sig); if (!e.enc) { yield* src; return; } const k = await keyFor(e.salt || new Uint8Array(8)); yield* aesStage(src, k.key, k.iv, Infinity); };
+  const isC4 = x => !entries[x].dir && entries[x].method !== 0x30;
+  done.plan = i => {
+    const e = entries[i]; if (e.dir) return null;
+    if (e.method === 0x30) return { big: e.size > MAX_UNPACKED, key: 's' + i, idx: [i], total: e.size, stored: true };
+    const { g, run } = runOf(entries, i, isC4); let total = 0; for (const x of run) total += entries[x].size;
+    return { big: total > MAX_UNPACKED, key: 'r' + g, idx: run, total };
+  };
+  done.members = plan => plan.idx.map(x => ({ name: entries[x].name, size: entries[x].size, verify: c => verifyCrc(entries[x], c) }));
+  done.stream = (plan, sig) => {
+    if (plan.stored) { const e = entries[plan.idx[0]]; return limitedPacked(packedStream(e, sig), e.size); }
+    const es = plan.idx.map(x => entries[x]); if (es.some(e => e.ver !== 29 && e.ver !== 36 && e.ver !== 26 + 3)) throw new ArchiveError('unsupported');
+    const st = new Rar3State(); let cur = 0, anyEnc = es.some(e => e.enc);
+    const gen = runStream({
+      files: es.map(e => ({ size: e.size, packed: () => packedStream(e, sig) })), makeCore: io => core3(io, st), dict: 65536 * 2 ** Math.min(es[0].dictBits, 6), signal: sig,
+      takeFilters: () => { const b = st.fs.blocks, from = cur; cur = b.length; return b.slice(from).map(x => ({ start: x.start, len: x.len, apply: (d, off) => { if (x.kind === 'vm') throw new ArchiveError('unsupported'); return runStd(x.kind, d, x.R, off); } })); },
+    });
+    return anyEnc ? (async function* () { try { yield* gen; } catch (err) { if (err?.code === 'corrupt') throw new ArchiveError('wrong-password'); throw err; } })() : gen; // garbage after a wrong password
+  };
+  if (password != null && sawEnc && !hdrEnc) { const c = entries.filter(x => x.enc && !x.dir && x.size > 0).sort((a, b) => a.size - b.size)[0]; if (c && !done.plan(entries.indexOf(c)).big) await done.readEntry(entries.indexOf(c), signal); }
   return done;
 }
 // -> {kind, encrypted, entries:[{name,size,dir}], readEntry(index) -> Uint8Array}; throws ArchiveError
