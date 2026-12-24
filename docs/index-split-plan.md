@@ -71,7 +71,7 @@ before the main IIFE, but only modules that do not close over main-IIFE variable
 anything playback-sheet (`sheet-view`, `score-*`) because another task edits that area.
 Also the small self-contained inline blocks (PSD viewer, menu helper) become plain `<script src>` files.
 
-**Stage 3 (not in this task) - CSS.** 15 KB main CSS + 4 KB small blocks into `hmp-main.css` (a `<link>`).
+**Stage 3 - CSS (done, see 4).** 15 KB main CSS + 4 KB small blocks into `hmp-main.css` (a `<link>`).
 Loaded render-blocking, same as inline, so no flash. Low value, low risk.
 
 **Stays inline on purpose**
@@ -96,4 +96,24 @@ page-load time and sheet-worker prepare time before/after.
   free-variable check (a module may only use its own names and page globals; `embeddedFetch`, `makeWorker`, `hmpPrepared`, `hmp*` helpers of the closure
   block a move until they become shared modules). Not moved on purpose: `sheet-view`, `score-*`, `sheet-zoom` (score area owned by another task).
 - index_dev.html: 13,775 -> 11,941 lines, 1.74 MB -> 1.02 MB.
-- Not done: CSS, the PSD block, the menu helper block; the remaining 1.0 MB bundle still holds `app.js` (5.2k lines, closure-bound).
+- Round 2 (branch task-split), all verbatim and at the same position in the page (same execution and cascade order):
+  - CSS: the main `<style>` (15 KB) is `hmp-main.css`; the recorder, subtitle-editor and user-guide `<style>` blocks are one file `hmp-page.css`
+    (linked where the first of them was, after the three other stylesheets). Both are `<link rel="stylesheet">`: render-blocking like inline CSS, no flash.
+  - `hmp-psd-viewer.js` (PSD viewer + the PSB alias after it) and `hmp-menus.js` (menu / dialog helper) are plain `<script src>`.
+  - `hmp-page-main.js`: the former main inline script (embeddedAssets, page glue, the bundle with app.js and the rest), one closure, one classic script
+    at the same position, so closure and execution order are unchanged. Nothing reads `document.currentScript`.
+  - 20 more bundle modules passed the free-variable check and moved to `modules/*.js` (midi-cursor, score-pdf, score-pages, score-repeats, score-notation,
+    sheet-zoom, visual-timeline, subtitles, mev-cursor, pcm-cache, stft, web-midi, extras, tuning, sf2, midi, video-pitch, media-effects, media-stretch, view);
+    the score / sheet modules are no longer reserved. Modules under about 2.5 KB (wasm-engine, eq-editor, media-eq, packed-mev, wav-export, recent, media-balance,
+    midi-devices, ort-worker-local) stay in the bundle: a file per 300 bytes costs a request each. Closure-bound and still in the bundle: `app.js`, `media-view`,
+    `sheet-view`, `reverse-recording`, `large-pcm`, `pcm-progress`, `mev-cache`, `mev-client`, `playlist`, `media-noise`, `external-stream`, `realtime`, `audio-render`,
+    `audio-fallback`, `ort-local`.
+  - Still inline on purpose: the `hmp-app` class (line 2), the COI service-worker gate, the `HMP_STORAGE_*` / fetch-helper block (globals the next scripts use),
+    the tiny `hmpSegSw` / `hmpViewerState` scripts and the four `HMP Web vNN` version labels (the release bumps them in `index_dev.html`).
+  - Tests that matched page text read it through `tools/page-source.cjs` (`pageSource()` puts the split files back inline, in place); `tools/count-extensions.mjs` too.
+    `test-app-modules.cjs` syntax-checks every inline script and every split file, and checks references and the module registry.
+  - `tools/version-assets.mjs` needed no change: it already follows `<link href>` and `<script src>`; the new references carry `?v=0` and `--check` reports exactly those placeholders until the release `--write`.
+  - Free-variable check: parse `hmp-page-main.js` with the TypeScript parser (no lib), and for every identifier in a module function ask the type checker for its symbol;
+    a symbol declared outside the function (in the page closure) blocks the move. A throw-away script was used; the recipe above is enough to redo it.
+- index_dev.html: 1.02 MB -> about 88 KB (hmp-page-main.js is about 0.69 MB, the 20 modules about 0.24 MB).
+- Not done: `app.js` (436 KB), `media-view`, `sheet-view` and the other closure-bound modules still live in `hmp-page-main.js` until `makeWorker`, `embeddedFetch` and the `hmp*` helpers become shared modules.

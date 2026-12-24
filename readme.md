@@ -285,7 +285,10 @@ Repository layout:
 
 ```text
 hmpweb/
-├── index.html               the app: a single page with the MIDI engine
+├── index.html               the app page (a copy of index_dev.html made at release): HTML plus a few early inline scripts
+├── hmp-page-main.js         the main script of the page (one closure); hmp-main.css, hmp-page.css: the page's CSS
+├── modules/                 app modules the page loads before the main script (singing, player, score, midi, ...)
+├── workers/                 worker programs started by the page
 ├── hmp-*.js                 app modules: workers, recorders, media editor, segmented media, MIDI
 ├── hmp-coi-sw.js            service worker that adds isolation headers on static hosts
 ├── visual-viewers/          document, image, CAD and KiCad viewers; vendor/ holds PDF.js, rHWP, LibreOffice files

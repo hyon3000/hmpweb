@@ -2,7 +2,8 @@
 // The setting may only skip special-symbol analysis (articulations, ornaments, fermatas, hairpins, slurs); velocity dynamics and pedal marks are kept (measured cost: noise), never the notes themselves.
 // Run: node test-dense-stems.cjs [index_dev.html]
 const fs = require('fs'), path = require('path');
-const file = process.argv[2] || path.join(__dirname, 'index_dev.html'), src = fs.readFileSync(file, 'utf8');
+const { pageSource } = require('./tools/page-source.cjs');
+const file = process.argv[2] || path.join(__dirname, 'index_dev.html'), src = pageSource(file);
 let bad = 0; const check = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) bad++; };
 const worker = fs.readFileSync(path.join(__dirname, 'workers', 'sheet-worker.js'), 'utf8'), main = src;
 // 1. No dense shortcut may remain in the note path (both the module copy in the page and the worker file workers/sheet-worker.js).
@@ -62,7 +63,7 @@ check(worker.includes('decoration.ornaments=defs.map(()=>[])'), 'dense bars: orn
   const tr = []; let last = 0; for (const [t, b] of ev) { tr.push(...vlq(t - last), ...b); last = t; } tr.push(0, 0xFF, 0x2F, 0);
   const u32 = n => [n >>> 24, n >> 16 & 255, n >> 8 & 255, n & 255];
   const smf = Buffer.from([...Buffer.from('MThd'), ...u32(6), 0, 0, 0, 1, 1, 0xE0, ...Buffer.from('MTrk'), ...u32(tr.length), ...tr]);
-  const html = fs.readFileSync(file, 'utf8').split('\n').find(l => l.includes('"wasm/core.wasm":"'));
+  const html = src.split('\n').find(l => l.includes('"wasm/core.wasm":"'));
   const wasm = Uint8Array.from(Buffer.from(html.match(/"wasm\/core\.wasm":"([^"]+)"/)[1], 'base64'));
   globalThis.self = { postMessage() {} };
   const req = (0, eval)(worker.replace(/return require\("\.\/sheet-worker\.js"\)\}\)\(\)\s*$/, 'return require})()'));

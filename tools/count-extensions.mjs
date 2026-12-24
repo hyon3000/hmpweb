@@ -9,10 +9,13 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createRequire } from 'node:module';
+
+const { pageSource } = createRequire(import.meta.url)('./page-source.cjs');   // index_dev.html with the files moved out of it put back
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const cache = new Map();
-const read = rel => { if (!cache.has(rel)) cache.set(rel, readFileSync(join(ROOT, rel), 'utf8')); return cache.get(rel); };
+const read = rel => { if (!cache.has(rel)) cache.set(rel, rel === 'index_dev.html' ? pageSource(join(ROOT, rel)) : readFileSync(join(ROOT, rel), 'utf8')); return cache.get(rel); };
 const fail = m => { throw new Error('count-extensions: ' + m); };
 const norm = t => t.trim().toLowerCase().replace(/^\./, '');
 const toks = (s, min, label) => { const a = s.split(/[\s,|]+/).map(norm).filter(Boolean); if (a.length < min) fail(label + ': only ' + a.length + ' tokens (expected at least ' + min + ')'); return a; };

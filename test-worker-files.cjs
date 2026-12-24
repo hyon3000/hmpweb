@@ -4,7 +4,7 @@
 //  - the reverse (transcription) worker still carries the rhythm revision the page expects (stale-merge guard).
 // Run: node test-worker-files.cjs
 const fs = require('fs'), path = require('path'), cp = require('child_process');
-const dir = path.join(__dirname, 'workers'), html = fs.readFileSync(path.join(__dirname, 'index_dev.html'), 'utf8');
+const dir = path.join(__dirname, 'workers'), html = require('./tools/page-source.cjs').pageSource(path.join(__dirname, 'index_dev.html'));
 let bad = 0; const check = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); if (!c) bad++; };
 const listed = (html.match(/const HMP_WORKER_VERSION=\{([^}]*)\}/) || [, ''])[1].split(',').map(x => (x.match(/'([^']+)':(\d+)/) || [])[1]).filter(Boolean);
 const files = fs.readdirSync(dir).filter(f => f.endsWith('.js'));

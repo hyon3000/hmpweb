@@ -1,0 +1,44 @@
+
+[data-hmp-record-audio] #stage > :not(#rec-audio-spectrum):not(#info),
+[data-hmp-record-audio] #graphic :is(#midi-graphic-mode, #fall-controls, #sheet-staff-groups),
+[data-hmp-record-audio] .transport-open, [data-hmp-record-audio] #seek,
+[data-hmp-record-audio] #replay, [data-hmp-record-audio] #back, [data-hmp-record-audio] #forward,
+[data-hmp-record-audio] #next, [data-hmp-record-audio] #playlistbutton,
+[data-hmp-record-audio] .transport [data-dialog="bookmarks"],
+[data-hmp-record-audio] .statusbar :is(#pcm, #wav, #cancelwav, #load-progress) { display: none !important; }
+[data-hmp-record-audio] #rec-audio-spectrum { display: block; top: 46px; height: calc(100% - 46px); background: #080a12; }
+[data-hmp-record-audio] #info { color: #fff; background: #151922; text-shadow: 0 1px 2px #000; }
+
+#stage .hmp-subedit-panel[hidden],#hmp-subedit-dialog [hidden]{display:none!important}
+#stage #hmp-subedit-main-reopen{position:absolute;left:12px;top:44px;z-index:29;color:#222;background:#fff;padding:6px 10px;border:1px solid #888}#stage #hmp-subedit-main-reopen[hidden]{display:none!important}
+#stage #hmp-subedit-main{position:absolute;inset:8px;z-index:30;box-sizing:border-box}
+#hmp-subedit-dialog{width:min(960px,96vw);max-width:96vw;height:min(720px,88dvh);max-height:90dvh;padding:0;color:#222;background:#fff}
+#hmp-subedit-dialog::backdrop{background:#0007}
+#hmp-subedit-popup{height:100%;box-sizing:border-box}
+.hmp-subedit-panel{display:flex;flex-direction:column;gap:8px;padding:12px;background:#fff;color:#222;text-align:left;font:13px/1.4 Arial,sans-serif;border:1px solid #999;box-shadow:0 3px 14px #0004;min-height:0}
+.hmp-subedit-panel button,.hmp-subedit-panel input,.hmp-subedit-panel select,.hmp-subedit-panel textarea{font:inherit;color:#222;background:#fff}
+.hmp-subedit-head,.hmp-subedit-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.hmp-subedit-head strong{flex:1;overflow-wrap:anywhere}
+.hmp-subedit-scroll{flex:1;min-height:0;overflow:auto;border:1px solid #ccc;overscroll-behavior:contain}
+.hmp-subedit-table{border-collapse:collapse;width:100%;min-width:400px}
+.hmp-subedit-table th,.hmp-subedit-table td{border-bottom:1px solid #ddd;padding:5px;vertical-align:top}
+.hmp-subedit-table th{position:sticky;top:0;background:#eee;z-index:1;text-align:left}
+.hmp-subedit-table input{width:7em;max-width:100%;box-sizing:border-box}.hmp-subedit-table input[type=text]{width:100%;min-width:7em}
+.hmp-subedit-table textarea{width:100%;min-width:7em;min-height:2.5em;resize:vertical;box-sizing:border-box}
+.hmp-subedit-table td:last-child{white-space:nowrap}
+.hmp-subedit-panel select{max-width:100%}
+.hmp-subedit-notice{color:#555;overflow-wrap:anywhere}
+.hmp-subedit-actions{justify-content:flex-end}
+.hmp-subedit-actions .hmp-subedit-status{flex:1;min-width:100px;white-space:normal}
+@media(max-width:600px){#stage #hmp-subedit-main{inset:2px;padding:6px}.hmp-subedit-table{min-width:330px}.hmp-subedit-table input{width:5.4em}.hmp-subedit-table th,.hmp-subedit-table td{padding:3px}}
+
+#guide p{margin:4px 0;line-height:1.4}
+#guide ol,#guide ul{margin:4px 0;padding-left:20px;line-height:1.4}
+#guide li{margin:3px 0}
+#guide details{margin:6px 0;border:1px solid #b5bfcc;background:#fff}
+#guide summary{cursor:pointer;padding:6px 8px;font-weight:bold;background:#e4ebf4}
+#guide details[open] summary{border-bottom:1px solid #b5bfcc}
+#guide details>div{padding:6px 8px;line-height:1.4}
+#guide table{width:100%;min-width:0;border-collapse:collapse;margin:4px 0;font-size:11px;line-height:1.35}
+#guide th,#guide td{border:1px solid #c4cad3;padding:3px 5px;text-align:left;vertical-align:top;background:#fff}
+#guide th{background:#e4ebf4}

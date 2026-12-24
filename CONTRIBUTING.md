@@ -128,8 +128,15 @@ merged). A name added without a contribution will be removed.
 - Target the latest Chrome, Edge and Firefox.
 - Keep edits small and focused. Check each changed script with `node --check` before you
   push, and load the page to confirm it reaches Ready with no console errors.
-- Develop in `index_dev.html` and the shared modules. `index.html` is the public page and is
-  updated only when a release is deployed.
+- Develop in the page files, not only in `index_dev.html`: the HTML and the few early inline scripts are in
+  `index_dev.html`; the main script is `hmp-page-main.js`; app modules are `modules/*.js`; workers are `workers/*.js`;
+  the CSS is `hmp-main.css` and `hmp-page.css`; the PSD viewer and the menu helper are `hmp-psd-viewer.js` and
+  `hmp-menus.js` (map: docs/index-split-plan.md). Most changes need no edit in `index_dev.html`. `index.html` is the public
+  page and is updated only when a release is deployed (the deploy copies `index_dev.html` over it; the split files are
+  shared by both pages, referenced as `./x?v=...`). The four `HMP Web vNN` labels stay in `index_dev.html`.
+- Code files are plain classic scripts (no `fetch` of code), so a local copy under `file://` works. They are not listed in
+  the offline MANIFEST (`hmp-offline-assets.js` lists large companion assets only). A new `<script src>` / `<link>` is
+  written with `?v=0`; the release run rewrites it.
 - Bump the version label (`vNN`) on every push. Cache-busting `?v=` suffixes on module, worker and
   stylesheet URLs are content hashes: do not edit them by hand. Run `node tools/version-assets.mjs --write`
   at release time (`--check` verifies; see docs/parallel-work.md section 3).
