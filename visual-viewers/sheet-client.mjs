@@ -24,5 +24,8 @@ export function sheetClient(file, kind) {
   cancel:as=>{const id=alias.get(as);if(id===undefined)return;alias.delete(as);worker.postMessage({t:'cancel',target:id});const p=pending.get(id);if(p){pending.delete(id);p.reject(Object.assign(new Error('cancelled'),{aborted:true}))}},
   set onExtent(f){onExtent=f},set onRecalc(f){onRecalc=f},edit:msg=>call({t:'edit',...msg}),
   exportSheet(sheet,{format,bom,onChunk,onProgress}){const id=n+1;exp.set(id,{onChunk,onProgress});return call({t:'export',sheet,format,bom}).finally(()=>exp.delete(id))},
+  // Save As in the file's own kind of format (an .xls / .csv is saved as .xlsx) with pictures; resolves {bytes, ext, note}
+  saveFile({pictures=[],onChunk,onProgress}={}){const id=n+1;exp.set(id,{onChunk,onProgress});return call({t:'save',pictures}).finally(()=>exp.delete(id))},
+  pictures:sheet=>call({t:'pics',sheet}),picture:(sheet,index)=>call({t:'pic',sheet,index}),
   close(){if(closed)return;closed=true;fail(Object.assign(new Error('closed'),{aborted:true}));try{worker.postMessage({t:'close'})}catch{}setTimeout(()=>worker.terminate(),1500)}};
 }

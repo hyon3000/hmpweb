@@ -7,6 +7,7 @@ import {scanXml} from './office-region/ooxml-parts.mjs?v=328752b0';
 import {discoverOdfSheets,readOdfCells} from './office-region/odf-region.mjs?v=9d154f7f';
 import {openLegacyRegion} from './office-region/legacy-region.mjs?v=c4160ff2';
 import {createEngine,PENDING} from './sheet-formula.mjs?v=dcf6a02d';
+import {saveSheetFile,readSheetPictures,savePlan} from './sheet-pictures.mjs';
 import {bindPrefixCache,createPrefixCache,openOpfsPrefixStore,removePrefixSession,prefixBudget} from './office-region/zip-prefix-cache.mjs?v=6db3cd95';
 // Disk-backed (OPFS) store of the decompressed sheet, so any row can be reached without re-inflating from the start. RAM use stays bounded.
 let prefixSession=null;
@@ -229,6 +230,16 @@ class Xls{
  async sheet(i){return {rows:Math.min(65536,this.rowsOf[i]||100),cols:this.colsOf[i]||256,final:true,colW:{},defW:64,merges:[]}}
  async background(i,meta){post({t:'extent',sheet:i,rows:meta.rows,cols:meta.cols,final:true})}
  async block(sec,fb,cb,id){const key=sec+':'+fb+':'+cb;if(this.blocks.has(key)){const v=this.blocks.get(key);this.blocks.delete(key);this.blocks.set(key,v);return v}gone(id);const v=await this.s.range(sec,fb,cb);this.blocks.set(key,v);if(this.blocks.size>48)this.blocks.delete(this.blocks.keys().next().value);return v}
+ // typed cells for Save As (numbers stay numbers, with their number format code)
+ async typed(i,r1,r2,c1,c2,id){
+  const out=[];
+  for(let fb=Math.floor((r1-1)/32)+1;fb<=Math.floor((r2-1)/32)+1&&fb<=2048;fb++)
+   for(let cb=Math.floor((c1-1)/12);cb*12+1<=Math.min(c2,256);cb++){
+    const b=await this.block(i+1,fb,cb*12+1,id);
+    for(const c of b.cells||[]){if(c.row<r1||c.row>r2||c.col<c1||c.col>c2)continue;const v=c.value;if(v===''||v==null)continue;const code=typeof c.fmt==='number'?BUILTIN[c.fmt]:c.fmt;out.push({r:c.row,c:c.col,v:typeof v==='number'||typeof v==='boolean'?v:String(v),fmt:typeof v==='number'&&code&&!/^general$/i.test(code)?{code}:undefined})}
+   }
+  return out;
+ }
  async read(i,r1,r2,c1,c2,id){
   const cells=[];
   for(let fb=Math.floor((r1-1)/32)+1;fb<=Math.floor((r2-1)/32)+1&&fb<=2048;fb++)
@@ -335,13 +346,19 @@ async function finalize(sheet,r1,r2,c1,c2,tuples,noDeadline){
  }
  return [...out.values()];
 }
+// Chunks go to the page one at a time (two in flight at most); the page acknowledges each one.
+function sink(id){
+ let credits=2,waiter=null,bytes=0;
+ back.ackExport=()=>{credits++;if(waiter){const w=waiter;waiter=null;w()}};
+ const send=async u=>{while(credits<=0)await new Promise(r=>waiter=r);credits--;bytes+=u.length;post({t:'chunk',id,data:u.buffer},[u.buffer])};
+ return {send,get bytes(){return bytes}};
+}
 async function doExport(m,id){
  const fmt=m.format==='tsv'?'\t':',',s=m.sheet||0,enc=new TextEncoder();
  if(kind==='csv'||kind==='tsv')while(!back.final&&!back.closed)await sleep(100);
  const ext=await host.extent(s),R=ext.rows,C=Math.max(1,ext.cols),per=Math.max(1,Math.floor(20000/C));
- let buf=m.bom?'﻿':'',bytes=0,credits=2,waiter=null;
- back.ackExport=()=>{credits++;if(waiter){const w=waiter;waiter=null;w()}};
- const flush=async()=>{if(!buf)return;const u=enc.encode(buf);buf='';bytes+=u.length;while(credits<=0)await new Promise(r=>waiter=r);credits--;post({t:'chunk',id,data:u.buffer},[u.buffer])};
+ let buf=m.bom?'\ufeff':'';const out=sink(id);
+ const flush=async()=>{if(!buf)return;const u=enc.encode(buf);buf='';await out.send(u)};
  const q=v=>(v.indexOf(fmt)>=0||/["\r\n]/.test(v))?'"'+v.replace(/"/g,'""')+'"':v;
  for(let a=1;a<=R;a+=per){
   gone(id);const b=Math.min(R,a+per-1);
@@ -353,8 +370,54 @@ async function doExport(m,id){
   post({t:'progress',id,pct:Math.round(b/Math.max(1,R)*100)});
  }
  await flush();
- return {rows:R,bytes};
+ return {rows:R,bytes:out.bytes};
 }
+/* ---------------------------------------------------------------- Save As in the file's own kind of format, with pictures */
+const extOf=()=>String(back.file?.name||'').split('.').pop().toLowerCase();
+const csvTyped=t=>/^-?(0|[1-9]\d{0,14})(\.\d+)?([eE][-+]?\d+)?$/.test(t)?Number(t):t;
+async function doSave(m,id){
+ if(kind==='csv'||kind==='tsv')while(!back.final&&!back.closed)await sleep(100);
+ host.names=back.names||host.names;if(!engine)engine=createEngine(host);
+ // edits with their results: a formula is written with the value it shows now
+ const list=[];
+ for(const o of overlay.values()){
+  gone(id);const e={s:o.s,r:o.r,c:o.c,kind:o.kind,v:o.v,f:o.f,fmt:o.fmt};
+  if(o.f){let v;try{v=await engine.evaluate(o.s,o.r,o.c,o.f,null)}catch{v=null}if(v!=null&&v!==PENDING&&!engine.isError(v)){e.cached=v;e.text=showVal(v,null,o.fmt)[0]}else if(engine.isError(v))e.text=String(v.error)}
+  else if(o.kind==='n'||o.kind==='b')e.text=showVal(o.v,null,o.fmt)[0];
+  list.push(e);
+ }
+ const out=sink(id),plan=savePlan(extOf());let sheets,readCells;
+ if(plan.mode==='build'){
+  sheets=[];for(let s=0;s<back.names.length;s++){const e=await host.extent(s);sheets.push({name:back.names[s],rows:e.rows,cols:e.cols})}
+  const rowsOf=new Map();for(const e of list){const k=e.s*1048577+e.r;if(!rowsOf.has(k))rowsOf.set(k,[]);rowsOf.get(k).push(e)}
+  const csv=kind==='csv'||kind==='tsv';
+  readCells=async(s,r1,r2,c1,c2)=>{
+   gone(id);const map=new Map();
+   if(csv){for(const t of (await back.read(r1,r2,c1,c2,id)).cells)map.set(t[0]*32768+t[1],{r:t[0],c:t[1],v:csvTyped(t[2])})}
+   else for(const x of await back.typed(s,r1,r2,c1,c2,id))map.set(x.r*32768+x.c,x);
+   for(let r=r1;r<=r2;r++){const es=rowsOf.get(s*1048577+r);if(!es)continue;
+    for(const e of es){if(e.c<c1||e.c>c2)continue;const k=r*32768+e.c;
+     if(e.kind==='e')map.delete(k);
+     else map.set(k,{r,c:e.c,v:e.f?(e.cached!==undefined?e.cached:null):e.v,f:e.f,fmt:e.fmt})}}
+   return [...map.values()];
+  };
+ }
+ const write=async b=>{
+  gone(id);
+  if(b instanceof Blob){for(let o=0;o<b.size;o+=4194304)await out.send(new Uint8Array(await b.slice(o,Math.min(b.size,o+4194304)).arrayBuffer()))}
+  else for(let o=0;o<b.length;o+=4194304)await out.send(b.slice(o,Math.min(b.length,o+4194304)));
+ };
+ const r=await saveSheetFile({file:back.file,ext:extOf(),pictures:m.pictures||[],overlay:list,sheets,readCells,write,onProgress:pct=>post({t:'progress',id,pct})});
+ return {bytes:r.bytes,ext:r.ext,note:r.note};
+}
+// pictures already in the file: metadata first, bytes of one picture on request
+const picCache=new Map();
+async function picsOf(i){
+ let l=picCache.get(i);
+ if(!l){const raw=await readSheetPictures(back.file,extOf(),i,{sheetPart:back.list?.[i]?.sheetPart});l=Object.assign(raw.filter(p=>!p.abs),{bytes:raw.bytes});picCache.set(i,l)}
+ return l;
+}
+
 let back=null,kind='',activeSheet=0;
 const friendly=e=>/Protected|encrypt/i.test(e?.message||'')?'This file is protected, so it cannot be shown here.':'This part of the sheet could not be read.';
 self.onmessage=async({data:m})=>{
@@ -398,5 +461,16 @@ self.onmessage=async({data:m})=>{
    const s0=m.changes[0]?.[0]??0;post({id,result:{before,count:overlay.size,ext:ovExt.get(s0)||null}});return;
   }
   if(m.t==='export'){const r=await doExport(m,id);post({id,result:r});return}
- }catch(e){if(id!==undefined&&e?.name!=='AbortError')post({id,error:friendly(e),detail:String(e?.message||e)});else if(id!==undefined)post({id,aborted:true})}
+  if(m.t==='save'){const r=await doSave(m,id);post({id,result:r});return}
+  if(m.t==='pics'){
+   if(kind!=='xlsx'&&kind!=='ods'){post({id,result:[]});return}
+   const l=await picsOf(m.sheet);
+   post({id,result:l.map(p=>({row:p.from.row,col:p.from.col,dx:p.from.dx,dy:p.from.dy,w:p.width,h:p.height,to:p.to,mime:p.mime,name:p.name}))});return;
+  }
+  if(m.t==='pic'){
+   const l=await picsOf(m.sheet),p=l[m.index],u=p&&await l.bytes(p);
+   if(!u){post({id,result:null});return}
+   const b=u.slice();post({id,result:{mime:p.mime,data:b.buffer}},[b.buffer]);return;
+  }
+ }catch(e){if(id!==undefined&&e?.name!=='AbortError')post({id,error:e?.limit?e.message:m.t==='save'?'The spreadsheet could not be saved. Please try a smaller copy.':friendly(e),detail:String(e?.message||e),limit:!!e?.limit||undefined});else if(id!==undefined)post({id,aborted:true})}
 };

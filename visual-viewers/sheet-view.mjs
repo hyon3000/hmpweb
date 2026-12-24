@@ -20,6 +20,7 @@ export async function mountSheetFile(file,container,{signal}={}){
   maxRows:csv?100000000:kind==='xls'?65536:1048576,maxCols:csv?30000:kind==='xls'?256:16384,
   async openSheet(i){const m=await c.sheet(i);return m},
   read:(sheet,r1,r2,c1,c2,id)=>c.read(sheet,r1,r2,c1,c2,id),cancel:id=>c.cancel(id),close:()=>c.close(),
+  pictures:i=>c.pictures(i),picture:(i,k)=>c.picture(i,k),saveFile:o=>c.saveFile(o),async savePlan(){return (await import('./sheet-pictures.mjs')).savePlan(ext)},
   set onExtent(f){c.onExtent=f},set onRecalc(f){c.onRecalc=f},edit:msg=>c.edit(msg),exportSheet:(sh,o)=>c.exportSheet(sh,o),
  };
  const g=mountGrid(container,provider,{signal,title:file.name});

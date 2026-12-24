@@ -18,6 +18,10 @@
    "kind": "node"
   },
   {
+   "file": "test-sheet-pictures.mjs",
+   "kind": "node"
+  },
+  {
    "file": "test-sheet-clef-mode.cjs",
    "kind": "node"
   },
@@ -417,6 +421,10 @@
   },
   {
    "file": "test-doc-find.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-sheet-pictures-ui.py",
    "kind": "selenium"
   },
   {
