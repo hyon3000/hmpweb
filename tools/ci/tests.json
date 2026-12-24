@@ -931,6 +931,10 @@
   {
    "file": "test-storage-429.py",
    "kind": "selenium"
+  },
+  {
+   "file": "test-storage-fetch-sync.cjs",
+   "kind": "node"
   }
  ]
 }

@@ -82,7 +82,7 @@
 
   async function fetchStorage(path, opts = {}) {
     const { signal, bytes, sha256 } = opts;
-    const doFetch = opts.fetch || g.fetch.bind(g), sleep = opts.sleep || defaultSleep, p = storagePathOf(path);
+    const doFetch = opts.fetch || ((u, i) => g.fetch(u, i)), sleep = opts.sleep || defaultSleep, p = storagePathOf(path);
     const init = Object.assign({}, opts.init || {}); if (signal) init.signal = signal;
     let lastResp = null, lastErr = null;
     for (const url of ordered(storageSources(p, { bytes }))) {
