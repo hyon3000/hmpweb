@@ -7,7 +7,8 @@ import { EditLimitError, readStream, toBlob, u16, i16, u32, i32, imageSize, colo
 import { Rec, kids, findAll as findAllRecs, parseOpt as parseOptRec, anchorOf, shapeHead, cropOf, bstore, reader as picReader, blipSource } from '../common/officeart.mjs?v=0';
 
 export const limits = Object.freeze({
-  maxBytes: 48 * 1024 * 1024,
+  maxBytes: 48 * 1024 * 1024,   // kept for the callers that still read it; the 'PowerPoint Document' stream itself has no size limit any more
+  maxContainerBytes: 96 * 1024 * 1024,   // one record (the document container, one slide, one master) read into memory at a time
   maxSlides: 20000,
   maxShapesPerSlide: 2000,
   maxMediaBytes: 64 * 1024 * 1024,
@@ -23,36 +24,54 @@ function colorOf(v, scheme) {
   return colorFromBgr(v);
 }
 
-export async function load(fileOrBytes, { signal } = {}) {
+/**
+ * load(file, {signal, lazy}) -> model. The 'PowerPoint Document' stream is never read whole: the persist directory and the document container
+ * are read first, then each slide's container from its persist offset (random access, any stream size).
+ * lazy: true leaves the slides unparsed ({shapes: null}); await model.ensureSlide(i) parses slide i (the last 12 stay parsed, older ones go back
+ * to {shapes: null}). The slide view of a huge deck uses this; the editor and the saver load every slide (default).
+ */
+export async function load(fileOrBytes, { signal, lazy = false } = {}) {
   const file = toBlob(fileOrBytes);
   const cfb = await openCfb(file, signal);
-  const pd = await readStream(await cfb.open('PowerPoint Document'), limits.maxBytes);
+  const pdEntry = await cfb.lookup(cfb.root, 'PowerPoint Document').then((e) => (e?.type === 2 ? e : null), () => null);
+  let pd = null;   // the record buffer being parsed: the document container, or one slide / master container (the record starts at 0)
   const cu = await readStream(await cfb.open('Current User'), 4096);
-  if (!pd || !cu) throw new Error('This does not look like a PowerPoint presentation.');
+  if (!pdEntry || !cu) throw new Error('This does not look like a PowerPoint presentation.');
   if (cu.length < 20 || u32(cu, 12) !== 0xe391c05f) throw new Error('This PowerPoint file is password protected or uses an unsupported format, so it cannot be edited.');
   const picEntry = await cfb.lookup(cfb.root, 'Pictures').then((e) => (e?.type === 2 ? e : null), () => null);   // never read whole: each picture is read from it when it is needed (media[i].read() / .stream())
   const warnings = [];
+  const pdRd = picReader(file, { cfb, entry: pdEntry });
+  const readRecAt = async (off) => {   // the whole record (header + data) at `off` of the stream, as a buffer
+    if (!Number.isSafeInteger(off) || off < 0 || off + 8 > pdRd.size) throw new Error('PPT record offset');
+    const h = await pdRd.read(off, 8), len = u32(h, 4);
+    if (len > limits.maxContainerBytes || off + 8 + len > pdRd.size) throw new EditLimitError(TOO_BIG);
+    return len ? pdRd.read(off, 8 + len) : h;
+  };
+  let slideGate = Promise.resolve();   // one slide / master is parsed at a time: they share `pd`
+  const gated = (fn) => { const r = slideGate.then(fn); slideGate = r.catch(() => {}); return r; };
 
   // ---- persist directory chain (newest edit wins) ----
   const persist = new Map();
   let editAt = u32(cu, 16), docId = null;
   for (let n = 0; n < 100000 && editAt; n++) {
-    const e = new Rec(pd, editAt, pd.length);
+    signal?.throwIfAborted();
+    const eb = await readRecAt(editAt), e = new Rec(eb, 0, eb.length);
     if (e.type !== 4085 || e.len < 28) throw new Error('PPT edit record');
-    const prev = u32(pd, e.p + 8), dir = new Rec(pd, u32(pd, e.p + 12), pd.length);
-    if (docId === null) docId = u32(pd, e.p + 16);
+    const prev = u32(eb, e.p + 8), db = await readRecAt(u32(eb, e.p + 12)), dir = new Rec(db, 0, db.length);
+    if (docId === null) docId = u32(eb, e.p + 16);
     for (let p = dir.p; p + 4 <= dir.end;) {
-      const x = u32(pd, p); p += 4;
+      const x = u32(db, p); p += 4;
       const first = x & 0xfffff, cnt = x >>> 20;
       if (p + cnt * 4 > dir.end) throw new Error('PPT persist run');
-      for (let i = 0; i < cnt; i++) if (!persist.has(first + i)) persist.set(first + i, u32(pd, p + i * 4));
+      for (let i = 0; i < cnt; i++) if (!persist.has(first + i)) persist.set(first + i, u32(db, p + i * 4));
       p += cnt * 4;
     }
     if (!prev) break;
     if (prev >= editAt) throw new Error('PPT edit cycle');
     editAt = prev;
   }
-  const doc = new Rec(pd, persist.get(docId) ?? -1, pd.length);
+  pd = await readRecAt(persist.get(docId) ?? -1);
+  const doc = new Rec(pd, 0, pd.length);
   if (doc.type !== 1000) throw new Error('PPT document container');
 
   // ---- document-level: slide size, fonts, picture store, slide / master lists ----
@@ -242,6 +261,8 @@ export async function load(fileOrBytes, { signal } = {}) {
       shape.defaultedBox = true;
     }
     Object.assign(shape, { x: box.x, y: box.y, w: box.w, h: box.h });
+    // PowerPoint stores the box of a shape turned about a quarter as it is SEEN; the unrotated frame (what OOXML wants with rot) has width and height swapped about the centre
+    if (shape.rot && ((shape.rot >= 45 && shape.rot < 135) || (shape.rot >= 225 && shape.rot < 315))) { const cx = box.x + box.w / 2, cy = box.y + box.h / 2; Object.assign(shape, { x: cx - box.h / 2, y: cy - box.w / 2, w: box.h, h: box.w }); }
     // fill / line
     const fb = props.get(0x1bf) ?? 0, lb = props.get(0x1ff) ?? 0;
     if (props.has(0x181)) { const c = colorOf(props.get(0x181), slide.scheme); if (c) shape.fill = c; }
@@ -323,19 +344,22 @@ export async function load(fileOrBytes, { signal } = {}) {
     return null;
   }
   const masterCache = new Map();
-  function masterInfo(slideId) {
+  async function masterInfo(slideId) {
     if (masterCache.has(slideId)) return masterCache.get(slideId);
     let info = { scheme: null, bg: null };
     const off = persist.get(masterRefs.get(slideId));
     if (off !== undefined) {
+      const slideBuf = pd;
       try {
-        const m = new Rec(pd, off, pd.length);
+        const mb = await readRecAt(off);
+        pd = mb;   // restored below, before any other await
+        const m = new Rec(pd, 0, pd.length);
         info.scheme = schemeOf(m);
         for (const r of kids(pd, m)) if (r.type === 1036) {
           const tmp = { scheme: info.scheme, bg: null, texts: [], isMaster: true };
           parsePPDrawingBgOnly(r, tmp); info.bg = tmp.bg;
         }
-      } catch { /* master unreadable: defaults */ }
+      } catch { /* master unreadable: defaults */ } finally { pd = slideBuf; }
     }
     masterCache.set(slideId, info);
     return info;
@@ -348,35 +372,60 @@ export async function load(fileOrBytes, { signal } = {}) {
     }
   }
 
-  const slides = [];
   let bad = 0;
-  for (const ref of slideRefs) {
-    signal?.throwIfAborted();
-    const off = persist.get(ref.persist);
+  async function parseOne(ref) {   // one slide from its container (under the gate: `pd` is the slide's buffer while it is parsed)
     const slide = { kind: 'slide', persistId: ref.persist, bg: null, shapes: [], scheme: null, texts: ref.texts };
-    try {
-      const c = new Rec(pd, off ?? -1, pd.length);
-      if (c.type !== 1006) throw new Error('slide');
-      let masterId = null;
-      for (const r of kids(pd, c)) if (r.type === 1007 && r.len >= 16) masterId = u32(pd, r.p + 12);
-      const master = masterId !== null ? masterInfo(masterId) : { scheme: null, bg: null };
-      slide.scheme = schemeOf(c) ?? master.scheme;
-      slide.bg = master.bg;
-      for (const r of kids(pd, c)) if (r.type === 1036) slide.shapes = await parsePPDrawing(r, slide);
-    } catch { bad++; }
+    await gated(async () => {
+      const saved = pd;
+      try {
+        pd = await readRecAt(persist.get(ref.persist) ?? -1);
+        const c = new Rec(pd, 0, pd.length);
+        if (c.type !== 1006) throw new Error('slide');
+        let masterId = null;
+        for (const r of kids(pd, c)) if (r.type === 1007 && r.len >= 16) masterId = u32(pd, r.p + 12);
+        const master = masterId !== null ? await masterInfo(masterId) : { scheme: null, bg: null };
+        slide.scheme = schemeOf(c) ?? master.scheme;
+        slide.bg = master.bg;
+        for (const r of kids(pd, c)) if (r.type === 1036) slide.shapes = await parsePPDrawing(r, slide);
+      } catch { bad++; } finally { pd = saved; }
+    });
     delete slide.scheme; delete slide.texts;
-    slides.push(slide);
+    return slide;
   }
-  if (bad) warnings.push(`${bad} slide(s) could not be read completely.`);
-  if (lostPictures) warnings.push(`${lostPictures} picture(s) could not be kept (unsupported or missing picture).`);
+  const slides = [];
+  const tail = () => {
+    if (bad) warnings.push(`${bad} slide(s) could not be read completely.`);
+    if (lostPictures) warnings.push(`${lostPictures} picture(s) could not be kept (unsupported or missing picture).`);
+  };
   warnings.push('Slide masters, layouts, notes, animations, transitions, charts and embedded objects are not carried over; theme colours and fonts are simplified.');
-  return finalize({ format: 'ppt', size: { w: slideW, h: slideH }, slides, media, warnings: [...new Set(warnings)] });
+  if (!lazy) {
+    for (const ref of slideRefs) { signal?.throwIfAborted(); slides.push(await parseOne(ref)); }
+    tail();
+    return finalize({ format: 'ppt', size: { w: slideW, h: slideH }, slides, media, warnings: [...new Set(warnings)] });
+  }
+  // lazy: the slides are stubs; ensureSlide(i) parses one (the last 12 stay parsed)
+  for (const ref of slideRefs) slides.push({ kind: 'slide', persistId: ref.persist, bg: null, shapes: null, lazy: true });
+  const parsed = [], pending = new Map();
+  const model = { format: 'ppt', size: { w: slideW, h: slideH }, slides, media, warnings,
+    ensureSlide(i) {
+      const st = slides[i]; if (!st) return Promise.reject(new Error('Slide out of range'));
+      if (st.shapes) return Promise.resolve(st);
+      if (pending.has(i)) return pending.get(i);
+      const pr = parseOne(slideRefs[i]).then((sl) => {
+        st.bg = sl.bg; st.shapes = sl.shapes; st.id = `s${i}`; st.shapes.forEach((sh, hi) => { sh.id = `${st.id}.sh${hi}`; (sh.paragraphs ?? []).forEach((pa, pi) => { pa.id = `${sh.id}.p${pi}`; pa.runs.forEach((r, ri) => { r.id = `${pa.id}.r${ri}`; }); }); });
+        parsed.push(i); while (parsed.length > 12) { const old = parsed.shift(); if (old !== i) slides[old].shapes = null; }
+        tail(); return st;
+      }).finally(() => pending.delete(i));
+      pending.set(i, pr); return pr;
+    } };
+  slides.forEach((st, i) => { st.id = `s${i}`; });
+  return model;
 }
 
 export function finalize(model) {
   model.slides.forEach((s, si) => {
     s.id = `s${si}`;
-    s.shapes.forEach((sh, hi) => {
+    (s.shapes ?? []).forEach((sh, hi) => {
       sh.id = `s${si}.sh${hi}`;
       (sh.paragraphs ?? []).forEach((p, pi) => { p.id = `${sh.id}.p${pi}`; p.runs.forEach((r, ri) => { r.id = `${p.id}.r${ri}`; }); });
     });

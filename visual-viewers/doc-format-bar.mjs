@@ -10,7 +10,7 @@ function css() {
   if (cssDone) return; cssDone = true;
   const s = document.createElement('style');
   s.textContent = '.hmp-fmtbar{position:absolute;left:0;right:0;top:0;z-index:8;box-shadow:0 2px 6px #0003;border-bottom:1px solid #b9c2d0}.hmp-fmtbar[hidden]{display:none}'
-    + '.hmp-fmtbar[data-pos=bottom]{top:auto;bottom:44px}.hmp-fmtbar .hmp-fg{display:flex;gap:4px;align-items:center}'
+    + '@media(max-width:600px){.hmp-fmtbar .hde-reason{display:none}}.hmp-fmtbar .hmp-fg{display:flex;gap:4px;align-items:center}'
     + '.hmp-fmtbar button,.hmp-fmtbar select,.hmp-fmtbar input{font:inherit;min-height:32px;box-sizing:border-box}.hmp-fmtbar input[type=color]{width:36px;padding:1px;cursor:pointer}'
     + '.hmp-fmtbar .hmp-fsz{width:4.2em;text-align:center}.hmp-fmtbar .hmp-sw{min-width:22px;width:22px;height:22px;min-height:22px;padding:0;border:1px solid #888;border-radius:3px}'
     + '.hmp-fmtbar button[aria-pressed=mixed]{background:repeating-linear-gradient(135deg,#dbe6f5,#dbe6f5 4px,#fff 4px,#fff 8px);outline:2px dashed #1a6fd6;outline-offset:-3px}'
@@ -96,7 +96,7 @@ export function createFormatBar({ container, caps = {}, fonts, onApply, getState
   }
   drawSwatches();
   const g3 = el('span', { className: 'hmp-fg' }, colour, swatches, auto);
-  const note = el('span', { className: 'hde-reason', textContent: hint }); note.setAttribute('role', 'status'); note.setAttribute('aria-live', 'polite');
+  const note = el('span', { className: 'hde-reason', textContent: hint }); note.title = hint; note.setAttribute('role', 'status'); note.setAttribute('aria-live', 'polite');
   bar.append(g1, font, g2, g3, note);
   container.append(bar);
 
@@ -122,16 +122,19 @@ export function createFormatBar({ container, caps = {}, fonts, onApply, getState
   }
 
   function place(rect) { // the bar sits on top; when the text being edited is under it, it moves to the bottom
-    bar.dataset.pos = 'top'; if (!rect) return;
+    bar.dataset.pos = 'top';
     const c = container.getBoundingClientRect(), bh = bar.offsetHeight;
-    if (rect.top < c.top + bh + 4 && rect.bottom > c.top) bar.dataset.pos = 'bottom';
+    if (rect && rect.top < c.top + bh + 4 && rect.bottom > c.top) bar.dataset.pos = 'bottom';
+    // Only `top` is ever set (never top and bottom together): a bottom bar is measured from what is on screen now, so it stays put while scrolling.
+    bar.style.bottom = 'auto';
+    bar.style.top = Math.max(0, bar.dataset.pos === 'bottom' ? container.scrollTop + container.clientHeight - bh - 44 : container.scrollTop) + 'px';
   }
   function refresh(keepSize) {
     let st = null; try { st = getState(); } catch { st = null; }
     state = st;
     const inBar = bar.contains(document.activeElement);
     if (!st) { if (!inBar) bar.hidden = true; return; }
-    bar.hidden = false; bar.style.top = bar.dataset.pos === 'bottom' ? '' : container.scrollTop + 'px';
+    bar.hidden = false;
     for (const p of ['bold', 'italic', 'underline', 'strike']) { const v = st[p]; toggles[p].setAttribute('aria-pressed', v === MIXED ? 'mixed' : v === true ? 'true' : 'false'); }
     if (document.activeElement !== sizeIn || keepSize) { const v = st.size; sizeIn.value = typeof v === 'number' ? String(v) : ''; sizeIn.placeholder = v === MIXED ? 'Mixed' : 'Size'; }
     const fv = typeof st.font === 'string' ? st.font : ''; fillFonts(fv); font.value = fv; if (!fv) font.selectedIndex = 0; font.options[0].textContent = st.font === MIXED ? 'Mixed' : 'Font';

@@ -128,6 +128,9 @@ try:
     if not all([A, B, C]): raise SystemExit
     check('floating picture A is where the file puts it (200,250 pt)', abs((A['l'] - r0['l']) / k - 200) < 3 and abs((A['t'] - r0['t']) / k - 250) < 3, f"{(A['l']-r0['l'])/k:.1f},{(A['t']-r0['t'])/k:.1f}")
     shot('01-document-1280')
+    click(tx0 := js("const p=document.querySelector('#hmp-visual-stage .hmp-dxp p');const r=p.getBoundingClientRect();return r.left+20")  , js("const p=document.querySelector('#hmp-visual-stage .hmp-dxp p');const r=p.getBoundingClientRect();return r.top+r.height/2")); time.sleep(.8)
+    fb = js("const b=document.querySelector('.hmp-fmtbar');if(!b||b.hidden)return null;const r=b.getBoundingClientRect();return {h:r.height,top:b.style.top,bottom:b.style.bottom}")
+    check('1280: format bar is one row, only top set', bool(fb) and fb['h'] < 60 and fb['bottom'] in ('', 'auto'), str(fb)); shot('01a-text-clicked-1280')
     click(A['l'] + 10, A['t'] + 10)    # A only (B starts 60 pt to the right and 40 pt lower)
     check('first click on a picture selects it (same click that loads the tools)', wait(lambda: sel() == 'img:2', 30), str(sel()))
     check('the picture module is loaded by the first press', js("return performance.getEntriesByType('resource').some(r=>/doc-picture\\.mjs/.test(r.name))"))
@@ -271,7 +274,13 @@ try:
     launch(450, 844, dpp=round(450 / 390, 4))
     check('phone: css viewport is 390 px wide', abs(js("return window.innerWidth") - 390) <= 1, str(js("return window.innerWidth")))
     check('phone: document opens', open_file(DOC))
-    time.sleep(1.5); js("document.querySelectorAll('.hmp-fmtbar').forEach(e=>e.style.setProperty('display','none','important'))")   # the text-format bar fills the whole stage at phone width (not part of this feature): hide it so the picture shows
+    time.sleep(1.5); time.sleep(0.1)
+    tx = js("const p=document.querySelector('#hmp-visual-stage .hmp-dxp p');const r=p.getBoundingClientRect();return {x:r.left+20,y:r.top+r.height/2}"); click(tx['x'], tx['y']); time.sleep(.8)
+    FB = "const b=document.querySelector('.hmp-fmtbar');if(!b||b.hidden)return null;const r=b.getBoundingClientRect();return {h:r.height,top:b.style.top,bottom:b.style.bottom,w:r.width}"
+    fb = js(FB); check('phone: format bar shows and is one or two rows, never the whole page', bool(fb) and fb['h'] < 130 and fb['bottom'] in ('', 'auto'), str(fb))
+    press('Z'); time.sleep(.5); check('phone: typing still works', js("return document.querySelector('#hmp-visual-stage .hmp-dxp').textContent.includes('Z')"))
+    shot('09a-phone-text-clicked-390')
+    js("hmpVisualSessionNow().docEdit.undo()"); time.sleep(.3)
     js("document.querySelector('#hmp-visual-stage .hmp-dxp [data-pic=\"2\"]').scrollIntoView({block:'center'})"); time.sleep(.8)
     A = doc_pic(2); click(A['l'] + 10, A['t'] + 10)
     check('phone: tap selects the picture', wait(lambda: sel() in ('img:2', 'img:3'), 30), str(sel()))
