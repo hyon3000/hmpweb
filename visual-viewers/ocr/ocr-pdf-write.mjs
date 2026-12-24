@@ -7,11 +7,13 @@
 //   * a new copy of the page object whose /Contents is [q, original..., Q + new stream] and whose /Resources lists our fonts.
 // Invisible text uses ONE shared non-embedded Type0 / Identity-H / CIDFontType2 font with a ToUnicode map for the characters used.
 // Edited (visible) words use a subset of an embedded font given by the caller (NanumGothic, SIL OFL, via sfnt-subset.mjs).
+// The original is read through random-access slices (pdf-lazy.mjs: tail, cross-reference data, page tree and the pages that get text),
+// and the result is the original File/Blob plus the appended bytes, so there is no size limit and memory does not grow with the file.
 // Line geometry is in PDF user space (points): {t, x, y, w, h, a(degrees, counter-clockwise), c} with x,y = centre of the line box.
-import { PdfDoc, Ref, serValue } from '../rebuild/pdf/pdf-objs.mjs?v=d7a6faf0';
+import { Ref, serValue } from '../rebuild/pdf/pdf-objs.mjs?v=d7a6faf0';
+import { Rd, PdfFile } from '../rebuild/pdf/pdf-lazy.mjs?v=0';
 import { PdfWriter, latin1, pdfNum, pdfName as nameStr, utf16hex } from '../rebuild/pdf/pdf-writer.mjs?v=ead3f090';
 
-export const SAVE_LIMIT_BYTES = 256 * 1024 * 1024; // the file is read once to find its pages; larger files keep working in the viewer only
 const friendly = (code, msg) => Object.assign(new Error(msg), { code, friendly: true });
 const ser = v => serValue(v);
 // rough advance widths (per 1000 em) so that selection boxes in other readers follow the printed words
@@ -24,34 +26,27 @@ export function guessWidth(ch) {
 
 /** writeOcrText(src, {pageIndices, getPage, includeText, loadEditFont, onProgress, signal})
  *  src: Blob | Uint8Array of the PDF. getPage(i) -> {lines:[...]} | null (called in order, one page at a time).
- *  Returns {blob, written, skipped, notes[]}. Throws friendly errors with .code ('encrypted'|'damaged'|'too-big'|'nothing'). */
+ *  Returns {blob, written, skipped, notes[]}. Throws friendly errors with .code ('encrypted'|'damaged'|'nothing'). */
 export async function writeOcrText(src, { pageIndices, getPage, includeText = true, loadEditFont, onProgress, signal } = {}) {
-  const size = src.size ?? src.length;
-  if (size > SAVE_LIMIT_BYTES) throw friendly('too-big', 'This scanned PDF is too large to add the recognised text into the file (limit ' + (SAVE_LIMIT_BYTES >> 20) + ' MB). The text still works while you read it here.');
-  const bytes = src instanceof Uint8Array ? src : new Uint8Array(await src.arrayBuffer());
-  let doc;
-  try { doc = await PdfDoc.open(bytes); } catch { throw friendly('damaged', 'This PDF could not be prepared for saving the recognised text.'); }
-  if (doc.encrypted) throw friendly('encrypted', 'This PDF is protected, so the recognised text cannot be saved into it.');
-  if (doc.rebuilt) throw friendly('damaged', 'This PDF is damaged, so the recognised text cannot be saved into it.');
-  const pages = doc.pages();
-  // where the previous cross-reference section starts, and which kind it is
-  let prev = -1;
-  { const tail = new TextDecoder('latin1').decode(bytes.subarray(Math.max(0, bytes.length - 2048))); const m = [...tail.matchAll(/startxref\s+(\d+)/g)].pop(); if (m) prev = +m[1]; }
-  if (prev < 0) throw friendly('damaged', 'This PDF could not be prepared for saving the recognised text.');
-  const prevIsStream = String.fromCharCode(...bytes.subarray(prev, prev + 4)) !== 'xref';
-  let maxNum = (doc.trailer.Size | 0); for (const k of doc.xref.keys()) if (k + 1 > maxNum) maxNum = k + 1;
-  const needNl = bytes[bytes.length - 1] !== 10;
-  const w = new PdfWriter({ append: { startNum: maxNum, startPos: bytes.length + (needNl ? 1 : 0) } });   // incremental update: no header
+  const rd = new Rd(src), size = rd.size, damaged = () => friendly('damaged', 'This PDF could not be prepared for saving the recognised text.');
+  const pdf = new PdfFile(rd);
+  try { await pdf.open(); } catch { throw damaged(); }
+  if (pdf.trailer.Encrypt) throw friendly('encrypted', 'This PDF is protected, so the recognised text cannot be saved into it.');
+  const r = x => pdf.res(x);
+  const nPages = await pdf.pageCount();
+  const prev = pdf.prev, prevIsStream = pdf.sections[0].kind === 'stm';
+  const needNl = size > 0 && (await rd.slice(size - 1, size))[0] !== 10;
+  const w = new PdfWriter({ append: { startNum: pdf.maxNum, startPos: size + (needNl ? 1 : 0) - pdf.H } });   // incremental update: no header
   const stubOpen = w.alloc(), stubClose = w.alloc(), fontId = w.alloc();
   await w.stream(stubOpen, '', latin1('q\n'), { compress: false }); await w.stream(stubClose, '', latin1('\nQ\n'), { compress: false });
   const cidOf = new Map(), chars = []; // char -> cid (1..)
   const cidFor = (ch) => { let c = cidOf.get(ch); if (!c) { c = cidOf.size + 1; if (c > 65000) return 0; cidOf.set(ch, c); chars.push(ch); } return c; };
   let editFont = null, editFontId = 0, editFontFailed = false;
   let written = 0; const skipped = [], notes = [];
-  const idx = pageIndices ?? pages.map((_, i) => i);
+  const idx = pageIndices ?? Array.from({ length: nPages }, (_, i) => i);
   for (let n = 0; n < idx.length; n++) {
     signal?.throwIfAborted();
-    const i = idx[n], pg = pages[i]; if (!pg) continue;
+    const i = idx[n]; let pg; try { pg = await pdf.findPage(i); } catch (e) { if (e?.code === 'page') continue; throw damaged(); }
     const rec = await getPage(i); const lines = rec?.lines || [];
     if (!lines.length) continue;
     let out = '';
@@ -88,13 +83,13 @@ export async function writeOcrText(src, { pageIndices, getPage, includeText = tr
     const cid = w.alloc();
     await w.stream(cid, '', latin1('q\n' + out + 'Q\n'));
     // page object copy
-    const d = pg.dict, res0 = doc.resolve(pg.inh.Resources) || {};
-    const fonts0 = doc.resolve(res0.Font) || {};
+    const d = pg.dict, res0 = (await r(pg.inh.Resources)) || {};
+    const fonts0 = (await r(res0.Font)) || {};
     const fonts = {}; for (const k in fonts0) fonts[k] = fonts0[k];
     fonts.HMPOcr = new Ref(fontId, 0);
     if (editFont) fonts.HMPOcrE = new Ref(editFontId, 0);
     const res = {}; for (const k in res0) if (k !== 'Font') res[k] = res0[k]; res.Font = fonts;
-    const rc = doc.resolve(d.Contents), co = d.Contents === undefined ? [] : Array.isArray(rc) ? rc : [d.Contents];
+    const rc = await r(d.Contents), co = d.Contents === undefined ? [] : Array.isArray(rc) ? rc : [d.Contents];
     const contents = [new Ref(stubOpen, 0), ...co, new Ref(stubClose, 0), new Ref(cid, 0)];
     let body = '<<'; for (const k in d) { if (k === 'Contents' || k === 'Resources') continue; body += nameStr(k) + ' ' + ser(d[k]) + ' '; }
     body += '/Contents ' + ser(contents) + ' /Resources ' + ser(res) + '>>';
@@ -123,9 +118,9 @@ export async function writeOcrText(src, { pageIndices, getPage, includeText = tr
     await w.stream(tu, '', latin1(cm));
   }
   // cross-reference section for the new / replaced objects
-  const rootRef = doc.trailer.Root instanceof Ref ? doc.trailer.Root : null;
-  if (!rootRef) throw friendly('damaged', 'This PDF could not be prepared for saving the recognised text.');
-  const idStr = doc.trailer.ID ? ' /ID ' + ser(doc.trailer.ID) : '', infoStr = doc.trailer.Info instanceof Ref ? ' /Info ' + ser(doc.trailer.Info) : '';
+  const rootRef = pdf.trailer.Root instanceof Ref ? pdf.trailer.Root : null;
+  if (!rootRef) throw damaged();
+  const idStr = pdf.trailer.ID ? ' /ID ' + ser(pdf.trailer.ID) : '', infoStr = pdf.trailer.Info instanceof Ref ? ' /Info ' + ser(pdf.trailer.Info) : '';
   const added = await w.finishAppend({ prev, xrefStream: prevIsStream, trailer: `/Root ${ser(rootRef)}${infoStr}${idStr}` });
   const head = needNl ? [src, latin1('\n')] : [src];
   return { blob: new Blob([...head, added], { type: 'application/pdf' }), written, skipped, notes: [...new Set(notes)] };

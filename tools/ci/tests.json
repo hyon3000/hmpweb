@@ -203,6 +203,10 @@
    "kind": "node"
   },
   {
+   "file": "visual-viewers/ocr/tests/ocr-pdf-write.test.mjs",
+   "kind": "node"
+  },
+  {
    "file": "visual-viewers/odg/tests/odg-paint-text.test.mjs",
    "kind": "node"
   },
@@ -220,6 +224,10 @@
    "args": [
     "{fx}/smoke.pdf"
    ]
+  },
+  {
+   "file": "visual-viewers/password/tests/pdf-encrypt-stream.test.mjs",
+   "kind": "node"
   },
   {
    "file": "visual-viewers/password/tests/des-fast.test.mjs",
@@ -522,6 +530,10 @@
   },
   {
    "file": "test-pdf-encrypt-xcheck.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-huge-pdf-save.py",
    "kind": "selenium"
   },
   {
