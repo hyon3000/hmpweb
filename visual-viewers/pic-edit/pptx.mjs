@@ -93,7 +93,7 @@ export function parseSlide(xml) {
     for (const n of parent.kids) {
       const k = local(n);
       if (k === 'sp' || k === 'pic' || k === 'cxnSp' || k === 'graphicFrame') order++;
-      if (k === 'sp') { const tb = kid(n, 'txBody'); if (tb && /<a:t(?:\s[^>]*)?>[^<]*\S/.test(xml.slice(tb.s, tb.e))) texts.push({ node: n, order, groups, m, xf: xfrmInfo(path(n, 'spPr', 'xfrm')) }); }
+      if (k === 'sp') { const tb = kid(n, 'txBody'); if (tb && /<a:t(?:\s[^>]*)?>[^<]*\S/.test(xml.slice(tb.s, tb.e))) texts.push({ node: n, order, groups, m, ph: path(n, 'nvSpPr', 'nvPr', 'ph'), xf: xfrmInfo(path(n, 'spPr', 'xfrm')) }); }
       if (k === 'grpSp') {
         const gm = groupMatrix(n);
         visit(n, [...groups, n], gm ? mul(m, gm) : m, broken || !gm);
