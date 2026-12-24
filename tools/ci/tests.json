@@ -255,6 +255,10 @@
    "kind": "node"
   },
   {
+   "file": "visual-viewers/paint/fx/pack-lens.test.mjs",
+   "kind": "node"
+  },
+  {
    "file": "visual-viewers/ocr/tests/ocr-pdf-write.test.mjs",
    "kind": "node"
   },
