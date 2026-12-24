@@ -957,6 +957,18 @@
    "kind": "node"
   },
   {
+   "file": "visual-viewers/paint/ext/retouch/erasers.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/paint/ext/retouch/persp-clone.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/paint/ext/retouch/red-eye.test.mjs",
+   "kind": "node"
+  },
+  {
    "file": "test-storage-fetch.cjs",
    "kind": "node"
   },

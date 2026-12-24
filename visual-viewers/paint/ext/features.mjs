@@ -8,6 +8,9 @@ export const FEATURES = [
   () => import('./retouch/content-aware.mjs?v=0'),
   () => import('./brushes/tips.mjs?v=0'),
   () => import('./brushes/dynamics.mjs?v=0'),
+  () => import('./retouch/erasers.mjs?v=0'),
+  () => import('./retouch/persp-clone.mjs?v=0'),
+  () => import('./retouch/red-eye.mjs?v=0'),
   // (end of A)
   // B transform and view
   // (end of B)
