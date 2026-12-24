@@ -215,12 +215,13 @@ async function hwpCandidates(file) {
   if (!models.has(file)) models.set(file, (async () => {
     const [{ load }, { picturesOf, picId, cropShares }] = await Promise.all([import('../rebuild/hwp/hwp-rebuild.mjs?v=0'), import('../rebuild/hwp/hwp-pic-edit.mjs?v=0')]);
     const m = await load(file), out = [];
+    for (const b of m.bin.values()) if (b.blob.lazy && file.size < 96 * 1048576) { try { await b.blob.measure(); } catch { /* unreadable: no size, the picture is matched by its place */ } }   // file sizes (inflated one picture at a time; skipped for very big files, where identical pictures are matched by place only) for matching identical pictures
     for (let si = 0; si < m.sections.length; si++) picturesOf(m, si).forEach(({ run }, ord) => {
       const p = run.pic; if (p.placeholder) return;
-      const b = m.bin.get(p.bin); if (!b) return;
+      const b = m.bin.get(p.bin); if (!b) return;   // (size: b.blob.size)
       const pl = p.place, pg = m.sections[si].page || {}, hu = (n) => (n || 0) / 100;
       const pos = pl && !pl.inline ? { vrel: ['PAPER', 'PAGE', 'PARA'][pl.vertRelTo], hrel: ['PAPER', 'PAGE', 'COLUMN', 'PARA'][pl.horzRelTo], v: hu(pl.vertOffset), h: hu(pl.horzOffset), valign: ['TOP', 'CENTER', 'BOTTOM'][pl.vertAlign], halign: ['LEFT', 'CENTER', 'RIGHT'][pl.horzAlign], margin: { l: hu(pg.ml), t: hu(pg.mt) + hu(pg.hd), r: hu(pg.mr), b: hu(pg.mb) + hu(pg.ft) } } : null;
-      out.push({ id: picId(si, ord), part: `Contents/section${si}.xml`, w: p.w / 100, h: p.h / 100, size: b.blob.size, pos, crop: cropShares(p), z: p.z | 0, inline: !p.place || p.place.inline, inGroup: false, inHF: false, rotation: 0, copy: /^(png|jpe?g|gif|bmp)$/.test(b.ext),
+      out.push({ id: picId(si, ord), part: `Contents/section${si}.xml`, w: p.w / 100, h: p.h / 100, size: b.blob.size || 0, pos, crop: cropShares(p), z: p.z | 0, inline: !p.place || p.place.inline, inGroup: false, inHF: false, rotation: 0, copy: /^(png|jpe?g|gif|bmp)$/.test(b.ext),
         image: async () => toImage(new Uint8Array(await b.blob.arrayBuffer()), 'picture.' + b.ext) });
     });
     return out;

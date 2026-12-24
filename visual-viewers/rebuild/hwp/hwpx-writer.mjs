@@ -128,7 +128,7 @@ export async function* hwpxChunks(m, {title = ''} = {}) {
   entries.push({name: 'Contents/content.hpf', data: XML + `<opf:package ${NS} version="" unique-identifier="" id=""><opf:metadata><opf:title>${esc(title)}</opf:title><opf:language>ko</opf:language></opf:metadata><opf:manifest>${items}</opf:manifest><opf:spine>${spine}</opf:spine></opf:package>`});
   entries.push({name: 'Contents/header.xml', data: headerXml(m)});
   m.sections.forEach((_, i) => { entries.push({name: `Contents/section${i}.xml`, data: [...sectionXml(m, i, bin)].join('')}); });
-  for (const b of binEntries) entries.push({name: b.path, data: b.blob, store: true});
+  for (const b of binEntries) entries.push({name: b.path, data: b.blob.lazy ? () => b.blob.chunks() : b.blob, store: true});   // lazy pictures are read from the .hwp one at a time, as the zip is written
   entries.push({name: 'settings.xml', data: XML + '<ha:HWPApplicationSetting xmlns:ha="http://www.hancom.co.kr/hwpml/2011/app" xmlns:config="urn:oasis:names:tc:opendocument:xmlns:config:1.0"><ha:CaretPosition listIDRef="0" paraIDRef="0" pos="0"/></ha:HWPApplicationSetting>'});
   const preview = m.paras.map(p => p.runs.map(r => r.s || '').join('')).filter(Boolean).join('\r\n').slice(0, 1024);
   entries.push({name: 'Preview/PrvText.txt', data: preview});
