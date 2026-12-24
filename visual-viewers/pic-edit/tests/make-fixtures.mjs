@@ -43,4 +43,12 @@ fs.writeFileSync(path.join(dir, 'a.hwp'), bytes);
 const m = await hwp.load(new Blob([bytes]));
 const out = await hwp.save(m, { title: 't', edits: { pictures: [{ id: picId(0, 0), ref: {}, width: 216, height: 162, crop: nocrop }, { id: picId(0, 2), ref: {}, width: 72, height: 72, crop: nocrop, at: { kind: 'page', page: 0, x: 400, y: 100 } }], zorder: [{ page: 0, id: picId(0, 0), to: 'front' }] } });
 fs.writeFileSync(path.join(dir, 'a_edited.hwpx'), new Uint8Array(await out.arrayBuffer()));
+// crop.hwp: two pictures cut on the right / bottom and on all sides (rHWP's own drawing is the reference for the crop rule)
+{
+  const F = 5 << 21, d = { compress: true, fonts: ['Arial'], charShapes: [{ face: 0, height: 1000, color: 0 }], paraShapes: [{ align: 0, line: 160 }], pngs: { 2: IMG.B },
+    sections: [[{ secd: true, ps: 0, text: 'T' },
+      { ps: 0, text: 'a', pic: { bin: 2, w: 4500, h: 6000, attr: F, voff: 5000, hoff: 5000, dim: [6000, 8000], crop: [0, 0, 4500, 6000] } },
+      { ps: 0, text: 'b', pic: { bin: 2, w: 3000, h: 4000, attr: F, voff: 5000, hoff: 20000, dim: [6000, 8000], crop: [1500, 2000, 4500, 6000] } }]] };
+  fs.writeFileSync(path.join(dir, 'crop.hwp'), buildHwp(d));
+}
 console.log('fixtures in', dir);

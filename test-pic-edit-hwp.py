@@ -145,6 +145,13 @@ try:
                 check('hwp: image() gives the PNG', all(p['img'].get('mime') == 'image/png' for p in pics), str([p['img'] for p in pics]))
             check('hwp: drawn pixels: A red, B (z 5, on top) yellow/green, C magenta', color(r['px'][0], RED) and color(r['px'][1], GREEN) and color(r['px'][2], MAG), str(r['px']))
         d.save_screenshot(str(tmp / 'hwp_base.png'))
+    ok = open_doc(tmp / 'crop.hwp'); check('hwp crop: document is shown', ok)
+    if ok:
+        r = scan(tmp / 'crop.hwp', [[60, 70]])
+        P = (find(r, 45, 60) or [None])[0] if 'error' not in r else None; Q = (find(r, 30, 40) or [None])[0] if 'error' not in r else None
+        check('hwp crop: right / bottom cut = 25 % each (as rHWP draws it)', P is not None and near(P['crop']['r'], .25, .01) and near(P['crop']['b'], .25, .01) and P['crop']['l'] < .01, str(P and P['crop']))
+        check('hwp crop: all four sides 25 %', Q is not None and all(near(Q['crop'][k], .25, .01) for k in 'ltrb'), str(Q and Q['crop']))
+        check('hwp crop: both pictures can be edited (same size and file, told apart by place)', P is not None and Q is not None and all(P['can'].values()) and all(Q['can'].values()), str(P and P['can']))
     ok = open_doc(tmp / 'a_edited.hwpx'); check('hwp -> hwpx (with edits): document is shown', ok)
     if ok:
         r = scan(tmp / 'a_edited.hwpx', [[110, 210], [410, 110]])

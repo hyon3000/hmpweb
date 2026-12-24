@@ -17,16 +17,18 @@ const doc = {
     // A: floating, paper relative (attr: wrap in front = 5 << 21), 100 pt / 200 pt, 144 x 108 pt, z 3
     { ps: 0, text: 'First', pic: { bin: 1, w: 14400, h: 10800, attr: 5 << 21, voff: 20000, hoff: 10000, z: 3 } },
     // B: floating, page relative (vertRelTo 1, horzRelTo 1), cropped from the left by 1/4 of its 8000 wide picture, z 5
-    { ps: 0, text: 'Second', pic: { bin: 2, w: 6000, h: 8000, attr: (1 << 3) | (1 << 8) | (5 << 21), voff: 3000, hoff: 4000, z: 5, crop: [2000, 0, 8000, 8000] } },
+    { ps: 0, text: 'Second', pic: { bin: 2, w: 6000, h: 8000, attr: (1 << 3) | (1 << 8) | (5 << 21), voff: 3000, hoff: 4000, z: 5, dim: [8000, 8000], crop: [2000, 0, 8000, 8000] } },
     // C: inline
     { ps: 0, text: '', pic: { bin: 3, w: 7200, h: 7200 } },
     { ps: 0, text: 'Last' },
+    // D: right and bottom cut away (25 % each) of a 6000 x 8000 picture; the size sits in the record (imgDim), as Hancom and rHWP read it
+    { ps: 0, text: 'Fourth', pic: { bin: 3, w: 4500, h: 6000, attr: 5 << 21, voff: 50000, hoff: 5000, z: 2, dim: [6000, 8000], crop: [0, 0, 4500, 6000] } },
   ]],
 };
 const bytes = buildHwp(doc);
 const m = await hwp.load(new Blob([bytes]));
 const pics = picturesOf(m, 0);
-ok(pics.length === 3 && pics[0].run.pic.place?.inline === false && pics[2].run.pic.place?.inline === true, 'reader: 3 pictures, A floating, C inline');
+ok(pics.length === 4 && pics[0].run.pic.place?.inline === false && pics[2].run.pic.place?.inline === true, 'reader: 3 pictures, A floating, C inline');
 ok(pics[1].run.pic.cropRect?.l === 2000 && pics[0].run.pic.z === 3, 'reader: crop rectangle and z');
 
 async function saved(opts) {
@@ -36,12 +38,13 @@ async function saved(opts) {
   return { parts, xml, pics: listPics(xml).map((p) => readPic(xml.slice(p.a, p.b))), raw: listPics(xml).map((p) => xml.slice(p.a, p.b)) };
 }
 const base = await saved({});
-ok(base.pics.length === 3, 'save: 3 pictures in the HWPX');
+ok(base.pics.length === 4, 'save: 4 pictures in the HWPX');
+ok(Math.abs(base.pics[3].crop.r - 0.25) < 0.002 && Math.abs(base.pics[3].crop.b - 0.25) < 0.002 && base.pics[3].crop.l === 0, 'save: D keeps its right / bottom crop (25 % each): ' + JSON.stringify(base.pics[3].crop));
 ok(base.pics[0].treatAsChar === false && base.pics[0].horzRelTo === 'PAPER' && base.pics[0].vertOffset === 20000 && base.pics[0].horzOffset === 10000 && base.pics[0].wrap === 'IN_FRONT_OF_TEXT', 'save: A stays floating on the paper at 100 / 200 pt');
 ok(base.pics[1].horzRelTo === 'PAGE' && base.pics[1].vertRelTo === 'PAGE' && base.pics[1].horzOffset === 4000, 'save: B stays page relative');
 ok(Math.abs(base.pics[1].crop.l - 0.25) < 0.001 && base.pics[1].crop.r === 0, 'save: B keeps its crop (25 % from the left): ' + JSON.stringify(base.pics[1].crop));
 ok(base.pics[2].treatAsChar === true && base.pics[0].z === 3 && base.pics[1].z === 5, 'save: C inline; z values kept');
-ok(base.pics.map((p) => p.w * 100).join() === '14400,6000,7200', 'save: sizes kept');
+ok(base.pics.map((p) => p.w * 100).join() === '14400,6000,7200,4500', 'save: sizes kept');
 
 // edits
 const R = (n) => picId(0, n);
@@ -63,7 +66,7 @@ const e2 = await saved({
   pictures: [{ key: 'pic:7', image: { bytes: png, mime: 'image/png', pxWidth: 40, pxHeight: 40, name: 'n.png' }, width: 50, height: 40, crop: { l: 0.2, t: 0, r: 0, b: 0 }, at: { kind: 'flow', para: '0:0', after: true, page: 0, x: 20, y: 30 } }],
   edits: { pictures: [{ id: R(1), deleted: true, ref: {}, width: 1, height: 1, crop: {} }, { id: R(0), width: 144, height: 108, crop: {}, ref: {}, at: { kind: 'flow', para: '0:4', page: 0, x: 11, y: 22 } }], zorder: [{ page: 0, id: 'pic:7', to: 'back' }] },
 });
-ok(e2.pics.length === 3, 'edit2: B deleted, one picture added: ' + e2.pics.length);
+ok(e2.pics.length === 4, 'edit2: B deleted, one picture added: ' + e2.pics.length);
 ok(!e2.parts.has('BinData/image2.png') || !dec(e2.parts.get('Contents/content.hpf')).includes('BIN') , 'edit2: file list is consistent');
 const bins = [...e2.parts.keys()].filter((k) => k.startsWith('BinData/'));
 ok(bins.length === 3, 'edit2: B\'s picture file is gone, the new one is in: ' + bins.join());

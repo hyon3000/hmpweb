@@ -6,6 +6,14 @@ import { RebuildError } from '../common/bytes.mjs?v=0';
 
 const bad = (msg, code = 'id') => new RebuildError(code, msg);
 
+// The cut-away shares {l, t, r, b} of a picture read from a binary HWP: the crop rectangle against the picture's full size (hwp-reader pictureOf).
+export function cropShares(pic) {
+  if (pic.crop) return pic.crop;
+  const c = pic.cropRect; if (!c) return { l: 0, t: 0, r: 0, b: 0 };
+  const dw = pic.dim?.w || c.r, dh = pic.dim?.h || c.b;
+  const s = { l: Math.max(0, c.l / dw), t: Math.max(0, c.t / dh), r: Math.max(0, 1 - c.r / dw), b: Math.max(0, 1 - c.b / dh) };
+  return s.l + s.r > 0.95 || s.t + s.b > 0.95 ? { l: 0, t: 0, r: 0, b: 0 } : s;
+}
 // Every picture run of a section in writer order: [{ run, arr (the runs array holding it), para }]
 export function picturesOf(model, si) {
   const out = [];
@@ -53,7 +61,7 @@ export function applyPictureEdits(model, edits, undo) {
     const curW = pic.w / 100, curH = pic.h / 100;
     const sized = e.width != null && e.height != null && (!near(e.width, curW) || !near(e.height, curH));
     if (sized) { set(pic, 'w', Math.round(e.width * 100)); set(pic, 'h', Math.round(e.height * 100)); }
-    const oldCrop = pic.crop || (pic.cropRect ? { l: pic.cropRect.l / pic.cropRect.r, t: pic.cropRect.t / pic.cropRect.b, r: 0, b: 0 } : { l: 0, t: 0, r: 0, b: 0 });
+    const oldCrop = cropShares(pic);
     if (e.crop && !sameCrop(e.crop, oldCrop)) { set(pic, 'crop', { l: e.crop.l || 0, t: e.crop.t || 0, r: e.crop.r || 0, b: e.crop.b || 0 }); del(pic, 'cropRect'); }
     if (e.at && Number.isFinite(e.at.x) && Number.isFinite(e.at.y)) {
       const wasInline = !pic.place || pic.place.inline;

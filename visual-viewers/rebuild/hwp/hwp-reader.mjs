@@ -232,9 +232,16 @@ function pictureOf(ctl, pic, v, bin, w, h, ctx) {
     out.z = v.getInt32(24, true);
   }
   if (pic.d.length >= 60) {
-    const p = dv(pic.d), l = p.getInt32(44, true), t = p.getInt32(48, true), r = p.getInt32(52, true), b = p.getInt32(56, true);
-    if (r > l && b > t && (l > 0 || t > 0)) out.cropRect = {l, t, r, b};   // the part of the picture that shows (HWPUNIT of the picture's own size)
-    else if (r > l && b > t) out.fullRect = {r, b};
+    const p = dv(pic.d), l = p.getInt32(44, true), t = p.getInt32(48, true), r = p.getInt32(52, true), bt = p.getInt32(56, true);
+    // The picture's full size (imgDim) sits after the effect flags at the end of the record (border opacity 1, instance id 4, effect flags 4, size 8); rHWP
+    // reads it the same way. The crop rectangle is in those units, so the cut-away shares are rect / size (right and bottom: 1 - rect / size).
+    // Records with picture effects (flags != 0) have the size further on; they fall back to the rectangle's own right / bottom edge below.
+    let dim = null;
+    if (pic.d.length >= 90 && p.getUint32(78, true) === 0) { const dw = p.getUint32(82, true), dh = p.getUint32(86, true); if (dw > 0 && dh > 0 && dw < 1e8 && dh < 1e8) dim = {w: dw, h: dh}; }
+    if (r > l && bt > t) {
+      if (dim) { out.dim = dim; out.cropRect = {l, t, r, b: bt}; }
+      else if (l > 0 || t > 0) out.cropRect = {l, t, r, b: bt};   // size unknown: take the rectangle's right / bottom edge as the full size (only left / top crops are seen)
+    }
   }
   return out;
 }

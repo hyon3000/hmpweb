@@ -177,13 +177,12 @@ async function hwpxCandidates(file, win) {
 const models = new WeakMap();
 async function hwpCandidates(file) {
   if (!models.has(file)) models.set(file, (async () => {
-    const [{ load }, { picturesOf, picId }] = await Promise.all([import('../rebuild/hwp/hwp-rebuild.mjs?v=0'), import('../rebuild/hwp/hwp-pic-edit.mjs?v=0')]);
+    const [{ load }, { picturesOf, picId, cropShares }] = await Promise.all([import('../rebuild/hwp/hwp-rebuild.mjs?v=0'), import('../rebuild/hwp/hwp-pic-edit.mjs?v=0')]);
     const m = await load(file), out = [];
     for (let si = 0; si < m.sections.length; si++) picturesOf(m, si).forEach(({ run }, ord) => {
       const p = run.pic; if (p.placeholder) return;
       const b = m.bin.get(p.bin); if (!b) return;
-      const cr = p.cropRect;
-      out.push({ id: picId(si, ord), part: `Contents/section${si}.xml`, w: p.w / 100, h: p.h / 100, size: b.blob.size, crop: cr ? { l: cr.l / cr.r, t: cr.t / cr.b, r: 0, b: 0 } : { l: 0, t: 0, r: 0, b: 0 }, z: p.z | 0, inline: !p.place || p.place.inline, inGroup: false, inHF: false, rotation: 0, copy: /^(png|jpe?g|gif|bmp)$/.test(b.ext),
+      out.push({ id: picId(si, ord), part: `Contents/section${si}.xml`, w: p.w / 100, h: p.h / 100, size: b.blob.size, crop: cropShares(p), z: p.z | 0, inline: !p.place || p.place.inline, inGroup: false, inHF: false, rotation: 0, copy: /^(png|jpe?g|gif|bmp)$/.test(b.ext),
         image: async () => toImage(new Uint8Array(await b.blob.arrayBuffer()), 'picture.' + b.ext) });
     });
     return out;
