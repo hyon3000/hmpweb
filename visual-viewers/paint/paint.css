@@ -56,9 +56,15 @@ dialog#dlg-paint::backdrop{background:#0006}
 #dlg-paint .pt-pcol{width:17px;height:17px;padding:0;border:1px solid #9aa1ad;border-radius:50%;min-height:0}
 #dlg-paint .pt-pcol:hover{transform:scale(1.15)}
 /* tool options bar */
-#dlg-paint .pt-optbar{display:flex;align-items:center;gap:10px;padding:0 8px;height:40px;box-sizing:border-box;background:#f7f9fc;border-bottom:1px solid #dde2eb;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;flex:none;white-space:nowrap} /* fixed height: the picture must not jump when the options change */
+#dlg-paint .pt-optbar{display:flex;align-items:center;gap:10px;padding:0 8px;height:40px;box-sizing:border-box;background:#f7f9fc;border-bottom:1px solid #dde2eb;overflow:hidden;flex:none;white-space:nowrap} /* fixed height: the picture must not jump when the options change */
+#dlg-paint .pt-optbar>*{flex:none}
 #dlg-paint .pt-optname{font-weight:600;color:#3b4456;flex:none}
 #dlg-paint .pt-opt{flex:none}
+/* Done / Apply / Cancel stay at the right end; what does not fit is in "» More", a box over the picture (paint-shell.mjs fitOptions) */
+#dlg-paint .pt-optend{display:inline-flex;align-items:center;gap:6px;margin-left:auto}
+#dlg-paint .pt-optmore{font-weight:600}
+#dlg-paint .pt-optpop{position:fixed;z-index:45;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 10px;box-sizing:border-box;max-width:min(640px,calc(100vw - 12px));overflow:auto;background:#f7f9fc;border:1px solid #c3cad8;border-radius:6px;box-shadow:0 8px 24px #0003}
+#dlg-paint .pt-optpop>*{flex:none}
 #dlg-paint .pt-field{display:inline-flex;align-items:center;gap:5px}
 #dlg-paint .pt-label{color:#4a5366}
 #dlg-paint .pt-check{display:inline-flex;align-items:center;gap:4px;cursor:pointer}

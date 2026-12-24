@@ -16,6 +16,7 @@ import { h, openDialog, numberField, paramControls } from '../paint-ui.mjs?v=0';
 import { blendByMask, loadFx } from '../paint-adjust.mjs?v=0';
 import { effectDialog } from '../paint-effects.mjs?v=0';
 import { composite as drawComposite } from '../paint-view.mjs?v=0';
+import { FONTS } from '../paint-tools.mjs?v=0';
 
 const SEP = '-';
 const friendly = m => Object.assign(new Error(m), { friendly: true });
@@ -127,6 +128,7 @@ export class Ext {
     this.toolSpecs = []; this.toolOpts = []; this.menuSpecs = []; this.panelSpecs = []; this.filterSpecs = []; this.formatSpecs = [];
     this.commandSpecs = new Map(); this.shortcutSpecs = []; this.layerTypes = new Map(); this.listeners = new Map();
     this.queues = new Map(); this.styles = new Set(); this.features = [];
+    this.drawers = new WeakMap(); this.hooks = new WeakMap(); this.hooked = new Set(); // paint.drawOnLayer: layer -> [fn], layer -> its view hook
     for (const f of features) this.add(f);
   }
   // Runs a feature's setup(); what it registers is kept only when setup() finishes.
@@ -153,7 +155,42 @@ export class Ext {
   }
   listen(name, fn) { if (!this.listeners.has(name)) this.listeners.set(name, new Set()); this.listeners.get(name).add(fn); return () => this.listeners.get(name)?.delete(fn); }
   // Core code tells features what happened: 'doc', 'history', 'view', 'tool', 'selection', 'command', 'effect', 'close'.
-  emit(name, data) { for (const fn of this.listeners.get(name) || []) { try { fn(data); } catch (e) { warn(`a "${name}" handler failed`, e); } } }
+  emit(name, data) {
+    if (name === 'doc' || name === 'history') safe(() => this.syncDrawers());
+    for (const fn of this.listeners.get(name) || []) { try { fn(data); } catch (e) { warn(`a "${name}" handler failed`, e); } }
+  }
+
+  /* ----- screen drawing of layers (paint.drawOnLayer) ----- */
+  // The functions are kept per layer object (they go when the layer goes); the view gets one hook per layer while the layer is in
+  // the open picture, so layers taken away by undo or another document come back with their drawing.
+  addDrawer(layer, fn) {
+    const list = this.drawers.get(layer) || [];
+    const remove = () => { const rest = (this.drawers.get(layer) || []).filter(f => f !== fn); if (rest.length) this.drawers.set(layer, rest); else this.drawers.delete(layer); this.syncDrawers(); this.app.view?.invalidate?.(); };
+    if (list.includes(fn)) return remove;
+    this.drawers.set(layer, [...list, fn]); this.syncDrawers(); this.app.view?.invalidate?.();
+    return remove;
+  }
+  syncDrawers() {
+    const v = this.app.view; if (!v?.extras) return;
+    const inDoc = new Set(this.app.doc?.layers || []);
+    const unhook = l => { const f = this.hooks.get(l), rest = (v.extras.get(l) || []).filter(x => x !== f); if (rest.length) v.extras.set(l, rest); else v.extras.delete(l); this.hooked.delete(l); };
+    for (const l of [...this.hooked]) if (!inDoc.has(l) || !this.drawers.has(l)) unhook(l);
+    for (const l of inDoc) {
+      if (!this.drawers.has(l)) continue;
+      let f = this.hooks.get(l);
+      if (!f) {
+        const failed = new Set();
+        f = (ctx, view) => {
+          const info = { zoom: view.zoom, dpr: view.dpr, layer: l, editing: view.hideLayer === l, styled: !!view.app?.hasStyles?.(l) };
+          for (const fn of this.drawers.get(l) || []) { if (failed.has(fn)) continue; ctx.save(); try { fn(ctx, info); } catch (e) { failed.add(fn); warn('a layer drawing failed; it is left out', e); } ctx.restore(); }
+        };
+        this.hooks.set(l, f);
+      }
+      const list = v.extras.get(l) || [];
+      if (!list.includes(f)) v.extras.set(l, [...list, f]);
+      this.hooked.add(l);
+    }
+  }
 
   /* ----- tools ----- */
   tool(id) { return this.toolSpecs.find(t => t.id === id) || null; }
@@ -557,6 +594,13 @@ export class PaintApi {
   }
   // fn(ctx, view) draws over the picture in screen space (device pixels; use view.sx / view.sy). Returns a remove function.
   addOverlay(fn) { const v = this._app.view; v.overlays.add(fn); v.drawOverlay(); return () => { v.overlays.delete(fn); v.drawOverlay(); }; }
+  // fn(ctx, info) draws a layer's picture on the screen, in picture pixels (ctx is already zoomed and scrolled: draw at the
+  // layer's place, e.g. ctx.fillRect(layer.x, layer.y, ...)). It runs after the layer's pixels and before its mask, opacity and
+  // blend mode, so it is masked and blended like the layer (clear a part first to draw something in its place). info: { zoom,
+  // dpr, layer, editing, styled } (editing: a tool is showing the layer itself, e.g. a shape opened again; styled: the layer has
+  // layer styles, drawn from their own picture). Only the screen uses it: files, copies, effects and thumbnails use the pixels.
+  // It stays with the layer object (also after undo); returns a remove function.
+  drawOnLayer(layer, fn) { if (!layer || typeof fn !== 'function') throw devError('drawOnLayer needs a layer and a function'); return this._ext.addDrawer(layer, fn); }
 
   /* ---------- the view ---------- */
   // zoom (screen px per picture px), dpr, width / height of the picture area (CSS px), pan, cursor (picture point under the
@@ -581,6 +625,18 @@ export class PaintApi {
   get tool() { return this._app.toolId; }
   get previousTool() { return this._app.prevTool; }
   setTool(id) { this._app.setTool(id); }
+  // The object of the chosen tool: one of Paint's tools (the Text tool's box is the text being typed, the Shape tool's s the
+  // shape not yet put down) or a feature tool's object. Paint's tools are internal: check a method before calling it.
+  get activeTool() { return this._app._tool || null; }
+  // Paint's tool options (the values the options bar shows: 'font', 'textSize', 'shapeSize', 'brush', ...), kept between visits
+  option(key, fallback) { const v = this._app.opts?.[key]; return v === undefined ? fallback : v; }
+  setOption(key, value) { const a = this._app; if (a.shell) a.setOpt(key, value); else { a.opts[key] = value; a.savePrefs?.(); } }
+  // Builds the options bar of the chosen tool again, after something it shows has changed
+  refreshOptions() { this._app.shell?.syncOptions?.(true); }
+  // The names in the Font list of the Text tool; addFont adds one (a font of this computer, or one loaded with the FontFace API)
+  // and returns true when it was new (refreshOptions() then shows it in an open options bar)
+  get fonts() { return FONTS.slice(); }
+  addFont(name) { const n = String(name ?? '').trim(); if (!n || FONTS.includes(n)) return false; FONTS.push(n); return true; }
   get advanced() { return !!this._app.advanced; }
   color(which = 'fg') { return this._app.colors[which].slice(); }
   setColor(which, rgba) { this._app.setColor(which, rgba); }
@@ -604,7 +660,8 @@ export class PaintApi {
   get files() {
     const app = this._app;
     return this._files ||= {
-      pick: (accept, multiple) => app.pickFile(accept, multiple),
+      // The browser's file window: one File (null when cancelled), or with multiple: true an array (empty when cancelled)
+      pick: (accept, multiple = false) => app.pickFile(accept, !!multiple),
       // { doc } | { img } | null (cancelled); builtin: true skips feature formats (a format can call Paint's own reader)
       decode: async (file, o) => (await import('../paint-files.mjs?v=0')).decodeFile(app, file, o),
       // { blob, notes, ext? } of the whole picture (or canvas); builtin: true skips feature formats

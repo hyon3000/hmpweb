@@ -9,7 +9,7 @@ let cssDone = false;
 function css() {
   if (cssDone) return; cssDone = true;
   const s = document.createElement('style');
-  s.textContent = '.hmp-fmtbar{position:absolute;left:0;right:0;top:0;z-index:8;box-shadow:0 2px 6px #0003;border-bottom:1px solid #b9c2d0}.hmp-fmtbar[hidden]{display:none}'
+  s.textContent = '.hmp-fmtbar{position:absolute;left:0;right:0;top:0;z-index:8;box-shadow:0 2px 6px #0003;border-bottom:1px solid #b9c2d0}.hmp-fmtbar[hidden]{display:none}[data-hmp-pic-sel] .hmp-fmtbar{display:none!important}'
     + '@media(max-width:600px){.hmp-fmtbar .hde-reason{display:none}}.hmp-fmtbar .hmp-fg{display:flex;gap:4px;align-items:center}'
     + '.hmp-fmtbar button,.hmp-fmtbar select,.hmp-fmtbar input{font:inherit;min-height:32px;box-sizing:border-box}.hmp-fmtbar input[type=color]{width:36px;padding:1px;cursor:pointer}'
     + '.hmp-fmtbar .hmp-fsz{width:4.2em;text-align:center}.hmp-fmtbar .hmp-sw{min-width:22px;width:22px;height:22px;min-height:22px;padding:0;border:1px solid #888;border-radius:3px}'
@@ -126,7 +126,7 @@ export function createFormatBar({ container, caps = {}, fonts, onApply, getState
     const c = container.getBoundingClientRect(), bh = bar.offsetHeight;
     // The bottom edge of the room below: the container's, or the top of the highest strip floating over it (the edit chip, the picture hint).
     let limit = c.bottom - 4;
-    for (const o of document.querySelectorAll('.hmp-editbar:not(.hmp-fmtbar),.hmp-pic-status')) {
+    for (const o of document.querySelectorAll('.hmp-editbar:not(.hmp-fmtbar),.hmp-pic-status,.hde-chip')) {
       if (o.hidden || !o.offsetParent && getComputedStyle(o).position !== 'fixed') continue;
       const r = o.getBoundingClientRect(); if (r.width && r.height && r.bottom > c.top && r.top < c.bottom && r.right > c.left && r.left < c.right) limit = Math.min(limit, r.top - 6);
     }
@@ -143,7 +143,7 @@ export function createFormatBar({ container, caps = {}, fonts, onApply, getState
     let st = null; try { st = getState(); } catch { st = null; }
     state = st;
     const inBar = bar.contains(document.activeElement);
-    if (!st) { if (!inBar) bar.hidden = true; return; }
+    if (!st || container.hasAttribute('data-hmp-pic-sel')) { if (!inBar || st) bar.hidden = true; return; }   // no text selection while a picture is selected
     bar.hidden = false;
     for (const p of ['bold', 'italic', 'underline', 'strike']) { const v = st[p]; toggles[p].setAttribute('aria-pressed', v === MIXED ? 'mixed' : v === true ? 'true' : 'false'); }
     if (document.activeElement !== sizeIn || keepSize) { const v = st.size; sizeIn.value = typeof v === 'number' ? String(v) : ''; sizeIn.placeholder = v === MIXED ? 'Mixed' : 'Size'; }
@@ -156,5 +156,6 @@ export function createFormatBar({ container, caps = {}, fonts, onApply, getState
   document.addEventListener('selectionchange', soon);
   container.addEventListener('keyup', soon); container.addEventListener('pointerup', soon); container.addEventListener('input', soon);
   container.addEventListener('scroll', soon);
-  return { el: bar, refresh, destroy() { document.removeEventListener('selectionchange', soon); container.removeEventListener('keyup', soon); container.removeEventListener('pointerup', soon); container.removeEventListener('input', soon); container.removeEventListener('scroll', soon); cancelAnimationFrame(raf); bar.remove(); } };
+  const picObs = new MutationObserver(() => refresh()); picObs.observe(container, { attributes: true, attributeFilter: ['data-hmp-pic-sel'] });
+  return { el: bar, refresh, destroy() { picObs.disconnect(); document.removeEventListener('selectionchange', soon); container.removeEventListener('keyup', soon); container.removeEventListener('pointerup', soon); container.removeEventListener('input', soon); container.removeEventListener('scroll', soon); cancelAnimationFrame(raf); bar.remove(); } };
 }

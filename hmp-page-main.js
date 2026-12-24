@@ -1232,6 +1232,10 @@ function hmpDocEditAttach(session, file) {
     // The strip floats over the page: when a selected picture or the active cell of a sheet is under it, it fades and lets presses through (so a press meant for a cell never hits Undo).
     const dodge = () => {
         if (hmpVisualSession !== session || !bar.isConnected) { clearInterval(dodgeT); return; }
+        // Furniture at the bottom of the page (a sheet's tab bar and horizontal scrollbar) is never covered: the strip rises above it.
+        { const gb = session.container.querySelector('.hsg-body'), hr = host.getBoundingClientRect(); const want = gb && hr.height ? Math.max(14, Math.round(hr.bottom - gb.getBoundingClientRect().bottom + 22)) : 14; if (bar.dataset.hmpBottom !== String(want)) { bar.dataset.hmpBottom = String(want); bar.style.bottom = want + 'px'; } }
+        // a PDF's page-thumbnail panel (the views manager inside the viewer frame) is never covered either: the strip moves right of it while it is open
+        { let left = 16; try { const fr = session.container.tagName === 'IFRAME' ? session.container : session.container.querySelector('iframe'), sb = fr?.contentDocument?.getElementById('viewsManager'); if (sb && !sb.hidden && sb.getBoundingClientRect().width) { const w = sb.getBoundingClientRect().right + fr.getBoundingClientRect().left - host.getBoundingClientRect().left; if (w > 0) left = Math.round(w) + 16; } } catch {} if (bar.dataset.hmpLeft !== String(left)) { bar.dataset.hmpLeft = String(left); bar.style.left = left + 'px'; } }
         let hit = false; const r = bar.getBoundingClientRect();
         if (bar.style.display !== 'none' && r.width) for (const q of document.querySelectorAll('.hmp-pic[data-sel],.hsg-act')) {
             if (q.hidden) continue; const x = q.getBoundingClientRect();
@@ -1244,7 +1248,7 @@ function hmpDocEditAttach(session, file) {
         }
         bar.style.opacity = hit ? '.3' : ''; bar.style.pointerEvents = hit ? 'none' : '';
     };
-    const dodgeT = setInterval(dodge, 300); for (const t of ['pointerup', 'keyup']) document.addEventListener(t, () => setTimeout(dodge, 30), true);
+    const dodgeT = setInterval(dodge, 300); setTimeout(dodge, 0); addEventListener('resize', dodge); for (const t of ['pointerup', 'keyup']) document.addEventListener(t, () => setTimeout(dodge, 30), true);
     let sync = () => {
         const de = session.docEdit, n = de ? de.count() : 0, np = de?.pictureEditCount?.() ?? de?.pictureCount?.() ?? 0, nt = n - np, pl = (k, w) => k + ' ' + w + (k === 1 ? '' : 's');
         count.textContent = [nt ? pl(nt, 'text edit') : '', np ? pl(np, 'picture') : ''].filter(Boolean).join(' · ');
@@ -1351,7 +1355,8 @@ function hmpDocEditAttach(session, file) {
             // At once: a small note at the pointer, so the click never looks dead while the tools load (gone when they are ready).
             let note = null;
             if (!ctl) { note = Object.assign(document.createElement('div'), { className: 'hmp-pic-preparing', textContent: 'Preparing pictures…', role: 'status' }); note.style.cssText = `position:fixed;z-index:40;left:${Math.max(4, Math.min(innerWidth - 150, x + 10))}px;top:${Math.max(4, Math.min(innerHeight - 30, y + 14))}px;font:13px system-ui,sans-serif;padding:3px 9px;border-radius:4px;background:#1a3d6e;color:#fff;box-shadow:0 1px 4px #0004;pointer-events:none`; document.body.append(note); setTimeout(() => note?.remove(), 8000); }
-            whenReady(c => c.press(x, y)).catch(() => {}).finally(() => note?.remove());
+            const pp = globalThis.hmpPicPress = { x, y, t: performance.now(), hit: undefined };   // the text editor waits for this verdict before it opens a box for the same click
+            pp.done = whenReady(c => c.press(x, y)).then(h => { pp.hit = !!h; }).catch(() => { pp.hit = false; }).finally(() => note?.remove());
         };
         const pressMain = e => onFirstPress(e);
         document.addEventListener('pointerdown', pressMain, true);

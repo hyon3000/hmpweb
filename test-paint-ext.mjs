@@ -329,6 +329,44 @@ const ext = app.ext;
   await keptApi.switchDocument(first);
 }
 
+/* ---------- the tool object, Paint's options, fonts, files.pick, drawing on a layer ---------- */
+{
+  app.setTool('brush');
+  check(keptApi.activeTool && keptApi.activeTool === app._tool, 'activeTool is the object of the chosen tool');
+  keptApi.setOption('shapeSize', 9);
+  check(keptApi.option('shapeSize') === 9 && app.opts.shapeSize === 9 && keptApi.option('nothing', 'x') === 'x', 'option / setOption read and change Paint\'s tool options');
+  let forced = 0; const so = app.shell.syncOptions; app.shell.syncOptions = f => { if (f) forced++; }; keptApi.refreshOptions(); app.shell.syncOptions = so;
+  check(forced === 1, 'refreshOptions builds the options bar again');
+  const f0 = keptApi.fonts.length;
+  check(keptApi.addFont('Test Font') === true && keptApi.addFont('Test Font') === false && keptApi.addFont('  ') === false && keptApi.fonts.length === f0 + 1 && keptApi.fonts.includes('Test Font'), 'addFont adds a font once; fonts lists them');
+  keptApi.fonts.push('Not added'); check(!keptApi.fonts.includes('Not added'), '  fonts is a copy');
+  const pf = app.pickFile; let asked = null; app.pickFile = (a, m) => { asked = [a, m]; return Promise.resolve(m ? [] : null); };
+  check(await keptApi.files.pick('.ttf') === null && asked[1] === false, 'files.pick gives one file (null when cancelled)');
+  check(Array.isArray(await keptApi.files.pick('.png', true)) && asked[1] === true, '  and an array with multiple: true');
+  app.pickFile = pf;
+  // drawing on a layer's screen picture
+  const L = app.layer, seen = [], fn = (ctx, info) => seen.push(info), ctx = { save() {}, restore() {} };
+  const off = keptApi.drawOnLayer(L, fn), hook = app.view.extras.get(L)?.at(-1);
+  check(typeof hook === 'function', 'drawOnLayer hooks into the layer\'s screen drawing');
+  app.view.zoom = 4; app.view.app = app;
+  hook(ctx, app.view);
+  check(seen.length === 1 && seen[0].layer === L && seen[0].zoom === 4 && seen[0].editing === false && seen[0].styled === false, '  the function gets zoom, layer, editing and styled');
+  keptApi.drawOnLayer(L, fn);
+  check(app.view.extras.get(L).filter(x => x === hook).length === 1 && (hook(ctx, app.view), seen.length === 2), '  the same function on the same layer is kept once');
+  keptApi.addLayer(createLayer(8, 8, { name: 'Drawn' })); const D = app.layer; keptApi.drawOnLayer(D, fn);
+  check(app.view.extras.has(D), '  on a new layer too');
+  await app.undo();
+  check(!app.view.extras.has(D), 'a layer taken away by undo loses its hook (nothing keeps it alive)');
+  await app.redo();
+  check(app.view.extras.has(D), '  and gets it back with redo');
+  await app.undo();
+  const offBad = keptApi.drawOnLayer(L, () => { throw new Error('bad drawing'); });
+  const said = await quietly(async () => { const hk = app.view.extras.get(L).at(-1); hk(ctx, app.view); hk(ctx, app.view); });
+  check(said.length === 1 && seen.length === 4, 'a drawing that fails is left out (one console note), the others still draw: ' + said.length + ' ' + seen.length);
+  off(); offBad(); app.view.zoom = 1;
+  check(!app.view.extras.has(L), 'the remove functions take them off');
+}
+
 /* ---------- a feature that breaks is left out, whole ---------- */
 {
   const said = await quietly(async () => {
@@ -380,6 +418,11 @@ const ext = app.ext;
   const sample = popts[0].children.find(c => c.tagName === 'SELECT');
   sample.value = '3'; sample.fire('change');
   check(a3.opts.pickSize === 3, 'its Sample option sets Paint\'s own option (as a number): ' + JSON.stringify(a3.opts.pickSize));
+  // text and shapes (D2): shape layers are drawn from their shape on the screen, through paint.drawOnLayer
+  const sl = createLayer(10, 10, { name: 'Shape' }); sl.shape = { id: 'rect', x0: 0, y0: 0, x1: 10, y1: 10, width: 1, stroke: [0, 0, 0, 255], fill: null };
+  a3.ext.features[0].api.addLayer(sl);
+  check(a3.view.extras.get(sl)?.length === 1, 'a shape layer gets its sharp screen drawing (drawOnLayer)');
+  check(a3.ext.features.find(f => f.feature.id === 'text.fonts')?.api.fonts.length >= 17, 'the fonts feature reads the Font list through paint.fonts');
 }
 
 /* ---------- the shared worker queue ---------- */

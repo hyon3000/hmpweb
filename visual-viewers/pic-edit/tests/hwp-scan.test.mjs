@@ -1,5 +1,6 @@
 // Node test of the SVG reading in pic-scan/hwp.mjs (the page SVG of rHWP): plain image, cropped picture inside a nested <svg>, translated and rotated groups.
-import { svgPictures } from '../../pic-scan/hwp.mjs';
+import { svgPictures, hwpxCandidates } from '../../pic-scan/hwp.mjs';
+import { makeHwpx } from './hwpx-fixture.mjs';
 let pass = 0, fails = 0;
 const ok = (c, m) => { if (c) { pass++; console.log('ok  ', m); } else { fails++; console.log('FAIL', m); } };
 const near = (a, b) => Math.abs(a - b) < 0.01;
@@ -17,4 +18,7 @@ ok(near(p[0].x, 100) && near(p[0].y, 200) && near(p[0].w, 144) && near(p[0].h, 1
 ok(near(p[1].x, 180) && near(p[1].w, 90) && near(p[1].h, 120) && near(p[1].crop.l, 0.25) && near(p[1].crop.r, 0) && near(p[1].crop.t, 0), 'cropped picture: box of the nested svg, crop 25 % from the left');
 ok(near(p[2].x, 7.5) && near(p[2].y, 15) && !p[2].rotation, 'translated group moves the picture');
 ok(p[3].rotation === 30, 'rotated group is reported as rotated');
+// contract item 18: overText = a floating picture in front of the text (the fixture's floating pictures are IN_FRONT_OF_TEXT, its inline ones are not)
+const cands = await hwpxCandidates(new Blob([await makeHwpx({ lines: true })]), { section: 1, first: 1, count: 99 });
+ok(cands.length > 0 && cands.every((c) => c.overText === !c.inline) && cands.some((c) => c.overText) && cands.some((c) => !c.overText), `overText only on floating in-front pictures (${cands.filter((c) => c.overText).length} of ${cands.length})`);
 console.log(`\n${pass} passed, ${fails} failed`); process.exit(fails ? 1 : 0);

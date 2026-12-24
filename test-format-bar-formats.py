@@ -2,7 +2,7 @@
 """Headless Firefox test: the formatting toolbar for pptx / hwpx / odt / rtf / pdf / hwp / doc / ppt (docx is test-format-bar.py).
 Run: taskset -c 0-15 nice -n 10 python3.12 test-format-bar-formats.py [index_dev.html] [screenshot_dir] [format,format..]
 For each format: open, click a word, select it, Bold/Italic/Underline/Strike, size, colour, font -> live preview in the box, save
-(docEdit.exportTo 'same'), inspect the saved file, re-open it and screenshot (round trip). Also: mobile width 390, Ctrl+B/I/U."""
+(docEdit.exportTo 'same'), inspect the saved file, re-open it and screenshot (round trip). Also: mobile width 390 css px (browser zoom, headless Firefox is never narrower than 450), Ctrl+B/I/U."""
 import functools, http.server, io, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, time, zipfile
 from selenium import webdriver
 from selenium.webdriver.common.keys import Keys
@@ -93,8 +93,9 @@ def real_click(x, y):
     a = ActionChains(d); a.w3c_actions.pointer_action.move_to_location(int(x), int(y)); a.w3c_actions.pointer_action.click(); a.perform()
 def dump_text():
     return js("return __docs().map(D=>D.body?D.body.innerText:'').join('|')")[:600]
-def open_file(p, wait=7):
+def open_file(p, wait=7, zoom=None):
     d.get(url); time.sleep(3)
+    if zoom: d.set_context('chrome'); d.execute_script("gBrowser.selectedBrowser.browsingContext.fullZoom=arguments[0]", zoom); d.set_context('content'); time.sleep(1)   # a real 390 css px phone width
     d.find_element(By.ID, 'midi').send_keys(str(p)); time.sleep(wait); lib()
     # a cold start (first wasm compile in a fresh profile) can need longer than `wait`: poll until a page is drawn (image/canvas/text), then let it settle
     t0 = time.time()
@@ -184,7 +185,9 @@ def run_format(ext):
     rt = tmp / ('rt.' + out.suffix[1:]); shutil.copy(out, rt)
     d.get(url); time.sleep(3); d.find_element(By.ID, 'midi').send_keys(str(rt)); time.sleep(8); lib()
     pt = js("return __find(arguments[0])", word) or CLICK.get(ext); check(f'{ext}: reopened file shows "{word}"', pt is not None, dump_text() if pt is None else '')
-    time.sleep(1); shot(f'{ext}-3-reopen.png')
+    t0 = time.time()   # the reopened view needs time on a loaded machine: wait until it is drawn, then let it settle
+    while time.time() - t0 < 60 and not js("return __docs().some(D=>D.querySelector('[data-hmp-page] img,[data-hmp-page] canvas,.hmpTextLayer,p[data-i],.hmp-hwpx-page,svg'))"): time.sleep(.5)
+    time.sleep(2); shot(f'{ext}-3-reopen.png')
     if pt:
         png = shots / f'{ext}-3-reopen.png' if shots else None
         if png:
@@ -241,13 +244,17 @@ try:
         other = js("const e=__box();return e?[...e.querySelectorAll('span[data-f]')].map(x=>x.textContent):null")
         check(f'{ext}: size as first action formats only "{word}"', other == [word], other)
     if not only or 'mobile' in only:
-        d.set_window_size(390, 800); open_file(fx['odt']); pt = js("return __find('brown')")
+        # headless Firefox is never narrower than 450 css px: browser zoom 450/390 makes the css viewport a real 390 px wide (set_window_size(390, ...) does not)
+        d.set_window_size(450, 800)
+        open_file(fx['odt'], zoom=450 / 390); pt = js("return __find('brown')")
+        check('mobile: the page really is 390 css px wide', js("return innerWidth") == 390, js("return innerWidth"))
         if pt:
             real_click(*pt); time.sleep(2.5); js("__select('brown')"); time.sleep(.6)
             shot('mobile-bar.png')
             r = js("const b=document.querySelector('.hmp-fmtbar');if(!b)return null;const q=b.getBoundingClientRect();return [q.left,q.right,q.top,q.bottom,innerWidth,b.scrollWidth,b.clientWidth]")
             check('mobile: toolbar fits the 390px width', r and r[0] >= -1 and r[1] <= r[4] + 1 and r[5] <= r[6] + 1, r)
         else: check('mobile: page opened', False)
+        d.set_context('chrome'); d.execute_script("gBrowser.selectedBrowser.browsingContext.fullZoom=1"); d.set_context('content')
     d.execute_script("hmpVisualSessionNow()?.docEdit && hmpVisualSessionNow().docEdit.flush()")
 finally:
     d.quit(); srv.shutdown(); shutil.rmtree(prof, ignore_errors=True)
