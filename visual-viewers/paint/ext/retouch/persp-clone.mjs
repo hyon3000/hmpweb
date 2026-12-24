@@ -389,7 +389,7 @@ export default {
     paint.addStyle(new URL('./retouch.css?v=0', import.meta.url).href); // the hint's wrapping in the options bar's More panel
     const P = planes(paint);
     paint.addTool({
-      id: TOOL, name: 'Perspective clone', icon: '▱', cursor: 'crosshair', after: 'clone',
+      id: TOOL, name: 'Perspective clone', icon: '▱', cursor: 'crosshair', after: 'clone', group: 'clone',
       create: api => new PerspClone(api, P),
       options: ui => {
         // the setting only remembers the last choice; each picture keeps its own mode with its plane

@@ -426,7 +426,7 @@ export default {
   name: 'Background and magic erasers',
   setup(paint) {
     paint.addTool({
-      id: 'bg-eraser', name: 'Background eraser', icon: '⌦', cursor: 'crosshair', after: 'eraser',
+      id: 'bg-eraser', name: 'Background eraser', icon: '⌦', cursor: 'crosshair', after: 'eraser', group: 'eraser',
       create: p => new BackgroundEraser(p),
       options: ui => [
         ...brushControls(ui, { opacity: false, flow: false }),
@@ -437,7 +437,7 @@ export default {
       ],
     });
     paint.addTool({
-      id: 'magic-eraser', name: 'Magic eraser', icon: '⌧', cursor: 'crosshair', after: 'bg-eraser',
+      id: 'magic-eraser', name: 'Magic eraser', icon: '⌧', cursor: 'crosshair', after: 'bg-eraser', group: 'eraser',
       create: p => new MagicEraser(p),
       options: ui => [
         ui.number({ label: 'Tolerance', key: 'magicTolerance', default: MAGIC.tolerance, min: 0, max: 100, unit: '%' }),

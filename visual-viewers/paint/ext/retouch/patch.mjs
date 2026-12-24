@@ -156,7 +156,7 @@ export default {
   setup(paint) {
     paint.addStyle(new URL('./retouch.css?v=0', import.meta.url).href); // the hint's wrapping in the options bar's More panel
     paint.addTool({
-      id: 'patch', name: 'Patch', icon: '▣', cursor: 'crosshair', after: 'heal',
+      id: 'patch', name: 'Patch', icon: '▣', cursor: 'crosshair', after: 'heal', group: 'healing',
       create: () => new PatchTool(paint),
       options: ui => [
         ui.choice({ label: 'Patch', key: 'mode', default: 'source', choices: [['source', 'Source'], ['destination', 'Destination']] }),

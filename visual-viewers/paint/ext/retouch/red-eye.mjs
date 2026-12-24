@@ -419,7 +419,7 @@ export default {
   setup(paint) {
     paint.addStyle(new URL('./retouch.css?v=0', import.meta.url).href); // the hint's wrapping in the options bar's More panel
     paint.addTool({
-      id: 'red-eye', name: 'Red eye', icon: '👁', cursor: 'crosshair', after: 'heal', // the healing group: heal, patch, red eye (the patch tool registers after this one)
+      id: 'red-eye', name: 'Red eye', icon: '👁', cursor: 'crosshair', after: 'heal', group: 'healing', // the healing group: heal, patch, red eye (the patch tool registers after this one)
       create: () => new RedEyeTool(paint),
       options: ui => [
         ui.number({ label: 'Pupil size', key: 'pupil', default: 50, min: 1, max: 100, unit: '%' }),
