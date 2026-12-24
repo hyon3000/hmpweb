@@ -219,6 +219,10 @@
    "kind": "node"
   },
   {
+   "file": "visual-viewers/paint/fx/fx.test.mjs",
+   "kind": "node"
+  },
+  {
    "file": "visual-viewers/ocr/tests/ocr-pdf-write.test.mjs",
    "kind": "node"
   },
@@ -423,6 +427,10 @@
   {
    "file": "visual-viewers/score/tests/tpq.test.mjs",
    "kind": "node"
+  },
+  {
+   "file": "test-paint-fx-browser.py",
+   "kind": "selenium"
   },
   {
    "file": "test-audio-editor-ui.py",
