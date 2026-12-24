@@ -10,6 +10,10 @@ export const FEATURES = [
   () => import('./view/turn.mjs?v=0'),
   () => import('./view/navigator.mjs?v=0'),
   () => import('./view/views.mjs?v=0'),
+  () => import('./transform/warp.mjs?v=0'),
+  () => import('./transform/puppet.mjs?v=0'),
+  () => import('./transform/cage.mjs?v=0'),
+  () => import('./transform/cubism.mjs?v=0'),
   // (end of B)
   // C non-destructive editing
   // (end of C)

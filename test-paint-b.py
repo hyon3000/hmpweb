@@ -96,6 +96,13 @@ T.btn = text => { const dlg = T.topDlg(); if (!dlg) return false; const b = [...
 T.status = () => document.querySelector('#dlg-paint .pt-s-msg')?.textContent || '';
 T.state = () => { const a = T.app, d = a.doc; return { w: d.width, h: d.height, layers: d.layers.length, active: a.active, sel: !!a.sel, tool: a.toolId, zoom: a.view.zoom, rot: a.view.rot, flipped: a.view.flipped, steps: a.history.steps.length, index: a.history.index, names: a.history.steps.map(s => s.name) }; };
 // a new picture: w x h, white, with marks: kind 'marks' (red, blue and green squares), 'photo' (texture), 'subject' (disc on texture)
+T.api = id => T.app.ext.features.find(f => f.feature.id === id)?.api;
+T.sum = () => { let h = 0; for (const l of T.app.doc.layers) { const d = l.data; for (let i = 0; i < d.length; i += 7) h = (h * 31 + d[i]) >>> 0; } return h; };
+// a picture with a white Background and, on a second layer, shapes on a clear background
+T.twoLayers = (w, h, draw) => { const a = T.app, bg = new Uint8ClampedArray(w * h * 4).fill(255), top = new Uint8ClampedArray(w * h * 4);
+  draw((x0, y0, x1, y1, c) => { for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) top.set(c, (y * w + x) * 4); });
+  a.openDoc({ width: w, height: h, resolution: 96, layers: [{ name: 'Background', x: 0, y: 0, width: w, height: h, data: bg, opacity: 1, visible: true, blend: 'normal' }, { name: 'Shapes', x: 0, y: 0, width: w, height: h, data: top, opacity: 1, visible: true, blend: 'normal' }] }, 'test-layers.png');
+  a.active = 1; a.refreshPanels?.(); return a.doc.layers.length; };
 T.newPicture = (w, h, kind = 'marks') => {
   const a = T.app, data = new Uint8ClampedArray(w * h * 4); let s = 7; const rnd = () => (s = (s * 1103515245 + 12345) >>> 0) / 4294967296;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const o = (y * w + x) * 4; let c = [255, 255, 255];
@@ -141,7 +148,8 @@ def menu(*path):
         def find():
             nonlocal el
             el = js("""const label = arguments[0], ms = [...document.querySelectorAll('#dlg-paint .pt-menu')], m = ms[ms.length - 1]; if (!m) return null;
-              return [...m.querySelectorAll(':scope > .pt-mi')].find(b => (b.querySelector('.pt-mlabel')?.textContent || '').trim() === label && !b.disabled) || null""", label)
+              const t = b => (b.querySelector('.pt-mlabel')?.textContent || '').trim(), ok = b => label.endsWith('*') ? t(b).startsWith(label.slice(0, -1)) : t(b) === label;
+              return [...m.querySelectorAll(':scope > .pt-mi')].find(b => ok(b) && !b.disabled) || null""", label)
             return el is not None
         if not wait(find, 15): raise AssertionError('menu item not found: ' + ' > '.join(path) + ' (' + str(js("const ms=[...document.querySelectorAll('#dlg-paint .pt-menu')];return ms.length?[...ms[ms.length-1].querySelectorAll('.pt-mlabel')].map(x=>x.textContent).join(' | '):'no menu'")) + ')')
         el.click(); time.sleep(.3)
@@ -321,6 +329,121 @@ try:
         errs = js('return __errs') or []
         check('views: no page errors', not errs, str(errs[:6]))
 
+    @part('warp')
+    def _():
+        js("__T.app.setAdvanced(true); __T.newPicture(400, 300, 'marks'); __T.app.view.fit()"); time.sleep(.4)
+        js("const a=__T.app, d=a.doc.layers[0].data, w=400; for (let y=80;y<100;y++) for (let x=100;x<120;x++) d.set([230,20,20,255],(y*w+x)*4); a.view.invalidate()")
+        js("__T.app.setTool('select-rect')"); gesture([(100, 80), (200, 150), (300, 220)])
+        b = js('return __T.app.selBounds()')
+        check('warp: a selection to bend', b and abs(b['x'] - 100) <= 1 and abs(b['w'] - 200) <= 2, str(b))
+        menu('Edit', 'Transform', 'Warp')
+        check('Edit > Transform > Warp starts a warp of the selection', wait(lambda: js("return __T.app.toolId==='warp' && !!__T.app._tool.ses?.active"), 10), str(st()))
+        s0 = js('return __T.sum()')
+        net0 = js('return Array.from(__T.app._tool.net.slice(0,2))')
+        check('  the grid starts on the selection box', near(net0, [b['x'], b['y']], 0.01), str(net0))
+        gesture([(b['x'], b['y']), (80, 65), (60, 50)])
+        net1 = js('return Array.from(__T.app._tool.net.slice(0,2))')
+        check('warp: dragging the top left corner moves it', near(net1, [60, 50], 1.01), str(net1))
+        check('  the live picture shows the change (and the picture is not changed yet)', js('return __T.app.view.extras.size>0') and js('return __T.sum()') == s0)
+        time.sleep(.3); shot('b07-warp-1280', 'Edit > Transform > Warp: the corner of the grid dragged; live preview')
+        keys(Keys.ENTER); idle(30); time.sleep(.3)
+        red = js('return __T.count(60, 50, 85, 75, "red", 0)')
+        check('warp: Enter puts it down (one undo step "Warp")', st()['names'][-1] == 'Warp' and not js('return !!__T.app._tool.ses?.active'), str(st()['names']))
+        check('  the red corner moved with the grid corner', red > 60, str(red))
+        js("__T.app.undo()"); idle()
+        check('  Undo brings back the picture', js('return __T.sum()') == s0 and js('return __T.count(100, 80, 120, 100, "red", 0)') == 400)
+        # a style: Arch, then Esc leaves the picture as it was
+        js("__T.app.setTool('brush'); __T.api('transform.warp').settings.set('style','custom')"); menu('Edit', 'Transform', 'Warp'); wait(lambda: js("return !!__T.app._tool.ses?.active"), 10)
+        sel = js("const s=[...document.querySelectorAll('#dlg-paint select')].find(x=>x.getAttribute('aria-label')==='Warp'); if(!s) return false; s.value='arch'; s.dispatchEvent(new Event('change',{bubbles:true})); return true")
+        time.sleep(.5)
+        top = js("const t=__T.app._tool, m=t.mesh(false); let y=1e9; for (let i=1;i<m.xy.length;i+=2) y=Math.min(y,m.xy[i]); return [y, t.rect.y]")
+        check('warp: the Arch style bends the top up', sel and top[0] < top[1] - 20, str([sel, top]))
+        shot('b08-warp-arch-1280', 'Warp style Arch (Bend 50%) with its bend handle; the options bar shows Bend, H and V')
+        keys(Keys.ESCAPE); time.sleep(.3)
+        check('warp: Esc cancels and leaves the picture unchanged', not js('return !!__T.app._tool.ses?.active') and js('return __T.sum()') == s0)
+        js("__T.api('transform.warp').settings.set('style','custom'); __T.app.deselect()")
+        # in a view turned by 30 degrees the handles are hit where they are shown
+        js("__T.app.view.setTurn(30); __T.app.view.fit(); __T.app.setTool('brush')"); menu('Edit', 'Transform', 'Warp'); wait(lambda: js("return !!__T.app._tool.ses?.active"), 10)
+        r = js('return __T.app._tool.rect')
+        gesture_xy([turned_at(r['x'] + r['w'], r['y'] + r['h']), turned_at(r['x'] + r['w'] + 10, r['y'] + r['h'] - 10), turned_at(r['x'] + r['w'] + 20, r['y'] + r['h'] - 20)])
+        net = js('return Array.from(__T.app._tool.net.slice(30,32))')
+        check('warp at 30°: the corner handle follows the pointer', near(net, [r['x'] + r['w'] + 20, r['y'] + r['h'] - 20], 1.5), str([net, r]))
+        time.sleep(.3); shot('b09-warp-turned-1280', 'Warp in a view turned 30°: the grid and handles turn with the picture')
+        keys(Keys.ESCAPE); js("__T.app.view.setTurn(0)")
+        errs = js('return __errs') or []
+        check('warp: no page errors', not errs, str(errs[:6]))
+
+    @part('puppet')
+    def _():
+        js("__T.twoLayers(400, 300, rect => rect(100, 140, 300, 160, [230, 20, 20, 255])); __T.app.view.fit()"); time.sleep(.4)
+        menu('Edit', 'Transform', 'Puppet warp')
+        check('Edit > Transform > Puppet warp puts a mesh on the layer\'s content', wait(lambda: js("return __T.app.toolId==='puppet' && !!__T.app._tool.ses?.active && __T.app._tool.tris.length > 20"), 10), str(st()))
+        for x in (110, 200, 290): gesture([(x, 150)]); time.sleep(.15)
+        check('puppet: three clicks put three pins', js('return __T.app._tool.pins.length') == 3)
+        gesture([(290, 150), (290, 130), (290, 110), (290, 100)]); time.sleep(.5)
+        tip = js("const t=__T.app._tool, p=t.pins[2]; return [p.x, p.y]")
+        check('puppet: the dragged pin is where it was dragged', near(tip, [290, 100], 1.5), str(tip))
+        shot('b10-puppet-1280', 'Edit > Transform > Puppet warp: the mesh, three pins, the right end dragged up')
+        keys(Keys.ENTER); idle(30); time.sleep(.3)
+        check('puppet: Enter puts it down as one undo step', st()['names'][-1] == 'Puppet warp', str(st()['names']))
+        up = js('return __T.count(280, 92, 300, 110, "red", 1)'); left = js('return __T.count(100, 140, 120, 160, "red", 1)'); mid0 = js('return __T.count(195, 140, 205, 160, "red", 1)')
+        check('  the right end of the bar is up, the left end stays, the middle follows', up > 100 and left > 300 and mid0 > 0, str([up, left, mid0]))
+        check('  the bar bends without tearing (it stays one piece)', js("let n=0; for (let x=110;x<=290;x+=5){ let f=false; for (let y=60;y<200;y++){ const p=__T.lp(x,y,1); if (p[3]>200){f=true;break;} } if(!f) n++; } return n") == 0)
+        js("__T.app.undo()"); idle()
+        errs = js('return __errs') or []
+        check('puppet: no page errors', not errs, str(errs[:6]))
+
+    @part('cage')
+    def _():
+        js("__T.app.setTool('brush'); __T.newPicture(400, 300, 'marks'); __T.app.view.fit()"); time.sleep(.4)
+        s0 = js('return __T.sum()')
+        menu('Edit', 'Transform', 'Cage'); time.sleep(.4)
+        check('Edit > Transform > Cage chooses the cage tool', st()['tool'] == 'cage')
+        for (x, y) in [(280, 40), (340, 40), (340, 100), (280, 100)]: gesture([(x, y)]); time.sleep(.1)
+        gesture([(280, 40)]); time.sleep(.4)
+        check('cage: clicking the first point closes the cage and lifts its inside', js("return __T.app._tool.closed && !!__T.app._tool.ses?.active"), str(js('return [__T.app._tool.closed, __T.app._tool.src]')))
+        gesture([(340, 100), (360, 120), (380, 140)]); time.sleep(.5)
+        shot('b11-cage-1280', 'Edit > Transform > Cage: the cage closed and its corner dragged; the inside follows')
+        check('  the picture is not changed before Enter', js('return __T.sum()') == s0)
+        keys(Keys.ENTER); idle(30); time.sleep(.3)
+        grown = js('return __T.count(316, 76, 345, 105, "red", 0)')
+        check('cage: Enter puts it down; the red square inside is stretched toward the dragged corner', st()['names'][-1] == 'Cage' and grown > 40, str([st()['names'][-1], grown]))
+        js("__T.app.undo()"); idle()
+        check('  Undo brings back the picture', js('return __T.sum()') == s0)
+        # a cage made smaller: without Fill the original shows where the cage left; with Fill that place gets colour 2
+        js("__T.app.setColor('bg', [10, 200, 10, 255])")
+        def shrink(fill):
+            js("__T.api('transform.cage').settings.set('fill', arguments[0]); __T.app.setTool('brush'); __T.app.setTool('cage')", fill); time.sleep(.4)
+            for (x, y) in [(280, 40), (340, 40), (340, 100), (280, 100), (280, 40)]: gesture([(x, y)]); time.sleep(.1)
+            gesture([(340, 100), (325, 85), (310, 70)]); time.sleep(.3); keys(Keys.ENTER); idle(30); time.sleep(.2)
+            v = js('return __T.lp(336, 96, 0)'); js("__T.app.undo()"); idle(); return v
+        keep, filled = shrink(False), shrink(True)
+        check('cage: without Fill the original stays where the cage left (as in GIMP)', keep[:3] == [255, 255, 255], str(keep))
+        check('cage: with Fill that place gets colour 2', filled[:3] == [10, 200, 10], str(filled))
+        js("__T.api('transform.cage').settings.set('fill', false); __T.app.setColor('bg', [255, 255, 255, 255])")
+        errs = js('return __errs') or []
+        check('cage: no page errors', not errs, str(errs[:6]))
+
+    @part('cubism')
+    def _():
+        js("__T.app.setTool('brush'); __T.newPicture(400, 300, 'photo'); __T.app.view.fit()"); time.sleep(.3)
+        s0 = js('return __T.sum()')
+        menu('Effects', 'Artistic*', 'Cubism*')
+        check('Effects > Artistic > Cubism opens its window', dlg_wait(None, 15), str(js('return __T.dlgTitle()')))
+        time.sleep(1.2); shot('b12-cubism-1280', 'Effects > Artistic > Cubism: Tile size, Tile saturation, Background colour, live preview')
+        dlg_btn('OK'); no_dlg(20); idle(30)
+        check('cubism: OK changes the picture as one undo step', js('return __T.sum()') != s0 and 'Cubism' in st()['names'][-1], str(st()['names'][-1:]))
+        errs = js('return __errs') or []
+        check('cubism: no page errors', not errs, str(errs[:6]))
+
+    @part('morebox')
+    def _():
+        # the options bar's "More" box opens under the bar also when the view is turned
+        js("__T.app.view.setTurn(30); __T.app.setTool('brush')"); time.sleep(.6)
+        mb = js("const b=document.querySelector('#dlg-paint .pt-optmore'); if(!b||b.hidden) return null; b.click(); const p=document.querySelector('#dlg-paint .pt-optpop'), bar=b.closest('.pt-optbar')||b.parentElement; const r=p.getBoundingClientRect(), q=bar.getBoundingClientRect(); return [r.top, q.bottom, r.width, p.hidden]")
+        check('the More box of the options bar opens under the bar while the view is turned', mb is None or (abs(mb[0] - mb[1]) < 12 and mb[2] > 50 and not mb[3]), str(mb))
+        js("const p=document.querySelector('#dlg-paint .pt-optpop'); if(p&&!p.hidden) document.querySelector('#dlg-paint .pt-optmore').click(); __T.app.view.setTurn(0); __T.app.setTool('brush')")
+
     # ================= phone width =================
     @part('phone')
     def _():
@@ -343,6 +466,19 @@ try:
         shot('b22-navigator-390', 'Navigator at 390 px (the panels slide in over the picture)')
         nv = js("const c=document.querySelector('#dlg-paint .pt-nav-cv'); if(!c) return null; const r=c.getBoundingClientRect(); return [r.width, r.right <= innerWidth + 1]")
         check('phone: the navigator fits', nv and nv[0] > 100 and nv[1], str(nv))
+        js("__T.app.shell.root.classList.remove('pt-panels-open'); __T.app.setAdvanced(false); __T.newPicture(400, 300, 'marks'); __T.app.view.fit()"); time.sleep(.4)
+        menu('Edit', 'Transform', 'Warp')
+        check('phone: warp starts', wait(lambda: js("return !!__T.app._tool.ses?.active"), 10))
+        time.sleep(.4); shot('b23-warp-390', 'Warp at 390 px: grid on the picture; Apply stays visible in the options bar')
+        ap = js("const b=[...document.querySelectorAll('#dlg-paint .pt-optbar button')].find(x=>x.textContent.trim()==='Apply'); if(!b) return null; const r=b.getBoundingClientRect(); return [r.left>=0, r.right<=innerWidth+1, r.width>0]")
+        check('phone: the Apply button of Warp can be pressed', ap == [True, True, True], str(ap))
+        keys(Keys.ESCAPE)
+        js("__T.twoLayers(400, 300, rect => rect(100, 140, 300, 160, [230, 20, 20, 255])); __T.app.view.fit()"); time.sleep(.3)
+        menu('Edit', 'Transform', 'Puppet warp'); wait(lambda: js("return !!__T.app._tool.ses?.active"), 10)
+        for x in (110, 290): gesture([(x, 150)]); time.sleep(.15)
+        gesture([(290, 150), (290, 120), (290, 100)]); time.sleep(.5)
+        shot('b24-puppet-390', 'Puppet warp at 390 px: pins and mesh')
+        keys(Keys.ESCAPE)
         errs = js('return __errs') or []
         check('phone: no page errors', not errs, str(errs[:6]))
 finally:
