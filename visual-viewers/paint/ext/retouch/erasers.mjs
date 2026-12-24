@@ -307,6 +307,7 @@ class BackgroundEraser {
   wantsAll = true;
   constructor(paint) { this.paint = paint; this.st = null; }
   activate() { this.paint.toast('Background eraser: drag over the background; colours like the one under the centre cross become transparent.'); }
+  deactivate() { if (this.st) this.up(); this.paint.toast(''); } // a stroke in progress ends; the hint is about this tool only
   down(p) {
     const paint = this.paint;
     if (this.st) this.up();
@@ -379,6 +380,7 @@ class BackgroundEraser {
 class MagicEraser {
   constructor(paint) { this.paint = paint; }
   activate() { this.paint.toast('Magic eraser: click a colour to make it and the colours like it transparent.'); }
+  deactivate() { this.paint.toast(''); } // the hint is about this tool only
   async down(p) {
     const paint = this.paint, d = paint.doc;
     if (p.alt) { paint.pickColor(p, p.right ? 'bg' : 'fg'); return; }

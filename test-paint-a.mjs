@@ -456,8 +456,8 @@ section('patch tool: Source and Destination, seamless blending, lasso, undo');
   let dark = 0; for (let i = 0; i < W * H; i++) if (sel.data[i] && res[i * 4] < 110) dark++;
   check(dark === 0, 'the dark spot is gone');
   check(e1 < 9 && lf1 < 5 && lf0 > 10, `the patch takes the brightness of its place: error ${e1.toFixed(1)} (low frequencies ${lf1.toFixed(1)}) against the true skin; a plain copy would be ${e0.toFixed(1)} (${lf0.toFixed(1)})`);
-  let far = 0; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (sel.data[i]) continue; let nearSel = false; for (let dy = -7; dy <= 7 && !nearSel; dy++) for (let dx = -7; dx <= 7 && !nearSel; dx++) { const X = x + dx, Y = y + dy; if (X >= 0 && Y >= 0 && X < W && Y < H && sel.data[Y * W + X]) nearSel = true; } if (!nearSel && (res[i * 4] !== photo.data[i * 4] || res[i * 4 + 3] !== 255)) far++; }
-  check(far === 0, 'pixels more than the soft edge away from the selection are untouched');
+  let far = 0; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (sel.data[i]) continue; let nearSel = false; for (let dy = -13; dy <= 13 && !nearSel; dy++) for (let dx = -13; dx <= 13 && !nearSel; dx++) { const X = x + dx, Y = y + dy; if (X >= 0 && Y >= 0 && X < W && Y < H && sel.data[Y * W + X]) nearSel = true; } if (!nearSel && (res[i * 4] !== photo.data[i * 4] || res[i * 4 + 3] !== 255)) far++; }
+  check(far === 0, 'pixels more than the soft edge (12 px at Diffusion 5) away from the selection are untouched');
   check(P.selectionBounds()?.x === 72 && P.selectionBounds()?.y === 62, 'Source: the selection stays where it was');
   await app.undo();
   check(L.data.every((v, i) => v === photo.data[i]), 'undo gives back the picture exactly');

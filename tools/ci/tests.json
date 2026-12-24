@@ -957,6 +957,10 @@
    "kind": "node"
   },
   {
+   "file": "test-paint-a.py",
+   "kind": "selenium"
+  },
+  {
    "file": "visual-viewers/paint/ext/retouch/erasers.test.mjs",
    "kind": "node"
   },

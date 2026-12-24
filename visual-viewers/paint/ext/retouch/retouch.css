@@ -8,8 +8,9 @@
 #dlg-paint .pt-caf-red::before{background:#e05050}
 #dlg-paint .pt-caf-green::before{background:#5bab5b}
 #dlg-paint .pt-caf-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:2px 0 4px}
-#dlg-paint .pt-caf-tools .pt-numfield{display:inline-flex;margin:0}
-#dlg-paint .pt-caf-tools .pt-num{width:56px}
+#dlg-paint .pt-dlg-body .pt-caf-tools .pt-numfield{display:inline-flex;align-items:center;gap:5px;margin:0 0 0 auto;flex-wrap:nowrap}
+#dlg-paint .pt-dlg-body .pt-caf-tools .pt-numfield>.pt-num{width:60px}
+#dlg-paint .pt-caf select{max-width:min(250px,100%)}
 #dlg-paint .pt-caf .pt-check{display:flex;margin:5px 0}
 #dlg-paint .pt-caf-prog{display:block;width:100%;height:8px;margin-top:6px}
 #dlg-paint .pt-caf-prog[hidden]{display:none}

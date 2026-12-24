@@ -7,6 +7,7 @@
 // allLayers (false), output: 'layer' | 'new', seed }.
 import { distanceToZero } from '../../fx/core.mjs?v=0';
 import { resizeArea } from '../../layers/util.mjs?v=0';
+import { retouchPreview } from './preview.mjs?v=0';
 
 const WORKER = new URL('./inpaint-worker.mjs?v=0', import.meta.url);
 export const MAX_AREA = 4e6;        // the most picture one fill works on (memory and time); bigger pictures: the part around the selection
@@ -236,7 +237,7 @@ export default {
       const show = r => {
         if (!r || closed) return;
         const layer = paint.layer; if (!layer) return;
-        try { pv ||= paint.preview(layer); pv.show(mixed(paint.read(layer, r.job.r), r.img, r.job.soft), r.job.r); }
+        try { pv ||= retouchPreview(paint, layer); pv.show(mixed(paint.read(layer, r.job.r), r.img, r.job.soft), r.job.r); }
         catch { /* the preview is a convenience: OK still fills */ }
       };
       const previewNow = async () => show(await compute());

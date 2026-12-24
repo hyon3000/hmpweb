@@ -231,7 +231,7 @@ const selectIn = el => el?.querySelector?.('select') || (el?.children || []).fin
 class PerspClone {
   constructor(paint, P) { this.paint = paint; this.P = P; this.wantsAll = true; this.stroke = null; this.drag = null; this.last = null; this.dirty = null; this.raf = 0; this.look = null; }
   activate() { const s = this.P.get(); this.P.sync(); this.paint.toast(s.mode === 'plane' ? HINT.plane : s.src ? PAINT_NOW : HINT.clone); this.paint.view.redrawOverlay(); }
-  deactivate() { if (this.stroke) this.up(this.last || {}); this.drag = null; this.setLook(null); }
+  deactivate() { if (this.stroke) this.up(this.last || {}); this.drag = null; this.setLook(null); this.paint.toast(''); }
   setLook(css) { if (css !== this.look) { this.look = css; this.paint.setCursor(css); } }
 
   down(p) {

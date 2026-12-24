@@ -31,7 +31,18 @@ export function openBrushSettings(paint, ctx, toolId) {
   const control = (key, fadeKey, choices = CONTROLS) => [sel('Control', key, choices), d[key] === 'fade' ? num('Fade over', fadeKey, 1, 9999, 'steps') : null, d[key] === 'tilt' && !ctx.tilt() ? hint('Pen tilt needs a pen that reports tilt; with a mouse the brush stays upright.') : null];
   const hint = text => h('div', { class: 'pt-bs-sub', textContent: text });
   const group = (...kids) => h('div', { class: 'pt-bs-group' }, ...kids.flat().filter(Boolean));
-  const onBox = (key, label) => h('div', { class: 'pt-bs-on' }, chk(label, key, true));
+  // a group switched on with all its numbers at zero would change nothing: it starts with a gentle setting instead
+  const STARTERS = { shape: { sizeJitter: 40 }, scatter: { scatterAmt: 120 }, color: { hueJitter: 12, briJitter: 10 }, transfer: { opacityJitter: 40 } };
+  const GROUPS = { shape: ['sizeJitter', 'angleJitter', 'roundJitter', 'flipXJitter', 'flipYJitter', 'sizeControl', 'angleControl', 'roundControl'], scatter: ['scatterAmt', 'countJitter', 'scatterControl', 'countControl'],
+    color: ['fgbgJitter', 'hueJitter', 'satJitter', 'briJitter', 'purity', 'fgbgControl'], transfer: ['opacityJitter', 'flowJitter', 'opacityControl', 'flowControl'] };
+  const onBox = (key, label) => {
+    const c = h('input', { type: 'checkbox', checked: !!d[key] });
+    c.addEventListener('change', () => {
+      if (c.checked && GROUPS[key].every(k => d[k] === DYN_DEFAULTS[k]) && (key !== 'scatter' || d.count === 1)) Object.assign(d, STARTERS[key]);
+      set(key, c.checked, true);
+    });
+    return h('div', { class: 'pt-bs-on' }, h('label', { class: 'pt-check pt-bs-chk', title: label }, c, h('span', { textContent: label })));
+  };
 
   function tipRow() {
     const pick = provided('pickTip'), name = provided('tipName')?.(tool) || 'Round';
@@ -71,7 +82,8 @@ export function openBrushSettings(paint, ctx, toolId) {
     };
     let drag = -1;
     const at = e => { const r = cc.getBoundingClientRect(), m = 8 * r.width / cc.width; return { x: (e.clientX - r.left - m) / (r.width - 2 * m), y: 1 - (e.clientY - r.top - m * r.height / r.width) / (r.height - 2 * m * r.height / r.width) }; };
-    cc.addEventListener('pointerdown', e => { const p = at(e); drag = Math.max(0, Math.min(4, Math.round(p.x * 4))); try { cc.setPointerCapture(e.pointerId); } catch { /* fine */ } move(e); });
+    cc.addEventListener('mousedown', e => e.preventDefault()); // a drag must not select the window's text
+    cc.addEventListener('pointerdown', e => { e.preventDefault(); const p = at(e); drag = Math.max(0, Math.min(4, Math.round(p.x * 4))); try { cc.setPointerCapture(e.pointerId); } catch { /* fine */ } move(e); });
     const move = e => { if (drag < 0) return; const p = at(e), lo = drag ? pen.points[drag - 1] : 0, hi = drag < 4 ? pen.points[drag + 1] : 1; pen.points[drag] = Math.max(lo, Math.min(hi, p.y)); pen.curve = 'custom'; curveSel.value = 'custom'; savePen(); };
     cc.addEventListener('pointermove', move);
     cc.addEventListener('pointerup', () => { drag = -1; });
@@ -137,6 +149,7 @@ export function openBrushSettings(paint, ctx, toolId) {
     readout.textContent = e.pointerType === 'pen' ? `Pen pressure ${(e.pressure || 0).toFixed(2)} · tilt ${Math.round(Math.hypot(e.tiltX || 0, e.tiltY || 0))}°` : 'Mouse or touch: full pressure. Use a pen to see its pressure here.';
     penDraw?.();
   };
+  cv.addEventListener('mousedown', e => e.preventDefault()); // a drag must not select the window's text
   cv.addEventListener('pointerdown', e => { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch { /* fine */ } tell(e); const img = blank(); user = { img, s: newStroke(img) }; const p = padPoint(e); user.s.add(p.x, p.y, p.p); show(img); });
   cv.addEventListener('pointermove', e => { tell(e); if (!user?.s) return; const list = e.getCoalescedEvents?.() || []; for (const ce of list.length ? list : [e]) { const p = padPoint(ce); user.s.add(p.x, p.y, p.p); } show(user.img); });
   const lift = () => { if (user?.s) { user.s.end(); show(user.img); user.s = null; } };
