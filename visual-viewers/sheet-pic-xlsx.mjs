@@ -28,6 +28,17 @@ export function splitDrawing(xml){
  }
  return {head:xml.slice(0,from),tail:xml.slice(endRoot),kids};
 }
+// The drawing part of a sheet from the sheet's own relationships alone (the sheet XML itself is never read: it can be huge).
+export function drawingTarget(sheetPart,relsXml){
+ if(!relsXml)return null;
+ for(const m of relsXml.matchAll(/<Relationship\b[^>]*?>/g)){
+  const ty=/\bType="([^"]*)"/.exec(m[0]),tg=/\bTarget="([^"]*)"/.exec(m[0]);
+  if(ty&&tg&&/\/drawing$/.test(ty[1])&&!/TargetMode="External"/.test(m[0])){try{return resolvePart(sheetPart,tg[1])}catch{return null}}
+ }
+ return null;
+}
+// is the picture a direct child of the anchor (not inside a group)?
+export const picIsDirect=kid=>/^\s*<(?:\w+:)?pic\b/.test(kid.replace(/^<[^>]*>/,'').replace(/<(\w+:)?(from|to)>[\s\S]*?<\/\1\2>/g,'').replace(/<(?:\w+:)?(pos|ext)\b[^>]*?\/>/g,''));
 export const joinDrawing=d=>d.head+d.kids.join('')+d.tail;
 
 const num=(x,t)=>{const m=new RegExp(`<(?:\\w+:)?${t}>\\s*(-?\\d+)\\s*</`).exec(x);return m?+m[1]:0};
@@ -74,6 +85,7 @@ export function editAnchor(xml,e){
   // the second corner depends on column widths a writer does not know: the picture becomes a one-cell anchor with an exact size
   const from=moved?fromXml(pre,e.at):/<(?:\w+:)?from>[\s\S]*?<\/(?:\w+:)?from>/.exec(out)[0];
   const ew=resized?cx:emu(ref.width||w),eh=resized?cy:emu(ref.height||h);
+  if(!(ew>0&&eh>0))throw Object.assign(new Error('The size of this picture is not known, so it cannot be moved here.'),{friendly:true,hmpFriendly:true});
   out=out.replace(/^<(\w+:)?twoCellAnchor\b[^>]*>/,`<${pre}oneCellAnchor>`).replace(/<\/(\w+:)?twoCellAnchor>\s*$/,`</${pre}oneCellAnchor>`)
    .replace(/<(?:\w+:)?from>[\s\S]*?<\/(?:\w+:)?from>/,from+`<${pre}ext cx="${ew}" cy="${eh}"/>`).replace(/<(?:\w+:)?to>[\s\S]*?<\/(?:\w+:)?to>/,'');
   return setXfrmExt(out,ew,eh);

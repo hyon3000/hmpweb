@@ -13,24 +13,38 @@ export const getAttr=(s,n)=>{const m=new RegExp(`(?:^|\\s)${n}="([^"]*)"`).exec(
 const setAttr=(s,n,v)=>{const re=new RegExp(`(\\s)${n}="[^"]*"`);return re.test(s)?s.replace(re,`$1${n}="${v}"`):s+` ${n}="${v}"`};
 const delAttr=(s,n)=>s.replace(new RegExp(`\\s${n}="[^"]*"`),'');
 
-// frames of a table text: [{a,b,open (attribute text),body,self}] in document order (same walk as readOdsPictures)
-export function frames(t){
- const out=[],re=/<draw:frame\b((?:"[^"]*"|'[^']*'|[^>"'])*?)(\/?)>/g;let m;
+// Every drawing element of a table text that has a z position, in document order: draw:frame (pictures, charts, objects), draw:g and the
+// other shapes. { a, openEnd, b (end of the whole element), tag, open (attribute text), self, nested (inside another one), ord (position among
+// all draw:frame elements of the table, nested ones included; -1 for other tags) }.
+const CARRIER=/<(\/?)(draw:(?:frame|g|custom-shape|rect|ellipse|circle|line|path|polygon|polyline|connector|caption|control|measure|plugin|applet))\b((?:"[^"]*"|'[^']*'|[^>"'])*?)(\/?)>/g;
+export function shapeList(t){
+ const out=[],stack=[],re=new RegExp(CARRIER.source,'g');let ord=0,m;
  while((m=re.exec(t))){
-  const self=m[2]==='/';let end=m.index+m[0].length,body='';
-  if(!self){const e=t.indexOf('</draw:frame>',end);if(e<0)break;body=t.slice(end,e);end=e+13;re.lastIndex=end}
-  out.push({a:m.index,b:end,open:m[1],body,self});
+  if(m[1]){for(let i=stack.length-1;i>=0;i--)if(stack[i].tag===m[2]){const it=stack[i];stack.length=i;it.b=m.index+m[0].length;it.bodyEnd=m.index;break}continue}
+  const it={a:m.index,openEnd:m.index+m[0].length,tag:m[2],open:m[3],self:m[4]==='/',nested:stack.length>0,ord:m[2]==='draw:frame'?ord++:-1};
+  if(it.self){it.b=it.openEnd;it.bodyEnd=it.openEnd}else stack.push(it);
+  out.push(it);
  }
- return out;
+ return out.filter(x=>x.b!==undefined);
 }
-const imageBytes=async(f,pkg,unb64)=>{
- const bm=/<office:binary-data>([\s\S]*?)<\/office:binary-data>/.exec(f.body);if(bm)return unb64(bm[1]);
- const hm=/xlink:href="([^"]+)"/.exec(f.body);if(!hm||/^(https?:|file:|\/\/)/.test(hm[1]))return null;
+export const frameBody=(t,f)=>t.slice(f.openEnd,f.bodyEnd);
+const openTag=(f,open)=>`<${f.tag}${open}${f.self?'/':''}>`;
+const imageBytes=async(body,pkg,unb64)=>{
+ const bm=/<office:binary-data>([\s\S]*?)<\/office:binary-data>/.exec(body);if(bm)return unb64(bm[1]);
+ const hm=/xlink:href="([^"]+)"/.exec(body);if(!hm||/^(https?:|file:|\/\/)/.test(hm[1]))return null;
  return pkg.read?await pkg.read(hm[1].replace(/^\.\//,'')):null;
 };
 // natural size of a picture in pt (what fo:clip is measured against: 96 dpi unless the file says otherwise)
+export function svgPt(bytes){
+ const head=new TextDecoder().decode(bytes.subarray(0,Math.min(bytes.length,4096))),tag=/<svg\b[^>]*>/.exec(head);if(!tag)return null;
+ const at=n=>{const m=new RegExp(`\\s${n}\\s*=\\s*["']([^"']*)["']`).exec(tag[0]);return m?m[1].trim():null};
+ const len=v=>{if(!v||/%$/.test(v))return null;const m=/^(-?[\d.]+)\s*([a-z]*)$/.exec(v);if(!m)return null;const k=m[2]===''||m[2]==='px'?0.75:LEN[m[2]];return k?+m[1]*k:null};
+ let w=len(at('width')),h=len(at('height'));
+ if(!(w>0&&h>0)){const vb=(at('viewBox')||'').split(/[\s,]+/).map(Number);if(vb.length===4&&vb[2]>0&&vb[3]>0){w=w>0?w:vb[2]*0.75;h=h>0?h:vb[3]*0.75}}
+ return w>0&&h>0?{w,h}:null;
+}
 export function naturalPt(bytes){
- if(!bytes)return null;const i=imageInfo(bytes);if(!i||!(i.w>0&&i.h>0))return null;
+ if(!bytes)return null;const i=imageInfo(bytes);if(!i)return svgPt(bytes);if(!(i.w>0&&i.h>0))return null;
  let dx=96,dy=96;
  if(i.mime==='image/png'){ // pHYs chunk: pixels per metre
   const dv=new DataView(bytes.buffer,bytes.byteOffset,bytes.length);let p=8;
@@ -80,21 +94,21 @@ export function clippedStyle(ctx,name,clip){
  ctx.styles2.push(xml);ctx.cache.set(key,nn);return nn;
 }
 
-// Pass 1 over one table: tag every frame with its id, apply the edits. Returns {text, moved:[{at, xml}], gone:[hrefs]}.
+// Pass 1 over one table: tag every top-level frame with its id, apply the edits. Returns {text, moved:[{at, xml}], gone:[hrefs]}.
 export async function editTable(t,sheet,list,{styles,ctx,pkg,unb64}){
  const byN=new Map();for(const e of list){const p=parseOdsId(e.id);if(p&&p.sheet===sheet)byN.set(p.n,e)}
- const fr=frames(t),moved=[],gone=[];let out='',last=0;
- for(let n=0;n<fr.length;n++){
-  const f=fr[n],e=byN.get(n);out+=t.slice(last,f.a);last=f.b;
-  let open=f.open;
-  if(!e){out+=`<draw:frame${open} data-hmpid="${odsId(sheet,n)}"${f.self?'/>':'>'}${f.body}${f.self?'':'</draw:frame>'}`;continue}
-  if(e.deleted){const hm=/xlink:href="([^"]+)"/.exec(f.body);if(hm)gone.push(hm[1].replace(/^\.\//,''));continue}
+ const moved=[],gone=[],patches=[];
+ for(const f of shapeList(t)){
+  if(f.nested||f.tag!=='draw:frame')continue;
+  const e=byN.get(f.ord),body=frameBody(t,f);let open=f.open;
+  if(!e){patches.push({a:f.a,b:f.openEnd,text:openTag(f,`${open} data-hmpid="${odsId(sheet,f.ord)}"`)});continue}
+  if(e.deleted){const hm=/xlink:href="([^"]+)"/.exec(body);if(hm)gone.push(hm[1].replace(/^\.\//,''));patches.push({a:f.a,b:f.b,text:''});continue}
   const ref=e.ref||{},w=Number(e.width),h=Number(e.height);
   const resized=w>0&&h>0&&(Math.abs(w-(ref.width??w))>0.01||Math.abs(h-(ref.height??h))>0.01);
   const mv=e.at&&e.at.kind==='cell';
   const crop=e.crop,cropped=crop&&['l','t','r','b'].some(k=>Math.abs((crop[k]||0)-(ref.crop?.[k]||0))>1e-6);
   if(cropped){
-   const nat=naturalPt(await imageBytes(f,pkg,unb64));if(!nat)throw Object.assign(new Error('This picture cannot be cropped here.'),{friendly:true});
+   const nat=naturalPt(await imageBytes(body,pkg,unb64));if(!nat)throw Object.assign(new Error('This picture cannot be cropped here.'),{friendly:true});
    const sn=getAttr(open,'draw:style-name'),clip=hasCrop(crop)?cropToClip(crop,nat):'';
    open=setAttr(open,'draw:style-name',clippedStyle(ctx,sn,clip));
   }
@@ -103,30 +117,33 @@ export async function editTable(t,sheet,list,{styles,ctx,pkg,unb64}){
    if(resized){open=setAttr(open,'svg:width',ptStr(w));open=setAttr(open,'svg:height',ptStr(h))}
    if(mv){open=setAttr(open,'svg:x',ptStr(e.at.dx||0));open=setAttr(open,'svg:y',ptStr(e.at.dy||0));if(!/text:anchor-type="paragraph"/.test(open))open=setAttr(open,'text:anchor-type','paragraph')}
   }
-  const xml=`<draw:frame${open} data-hmpid="${odsId(sheet,n)}"${f.self?'/>':'>'}${f.body}${f.self?'':'</draw:frame>'}`;
-  if(mv)moved.push({at:e.at,xml});else out+=xml;
+  const o2=`${open} data-hmpid="${odsId(sheet,f.ord)}"`;
+  if(mv){moved.push({at:e.at,xml:openTag(f,o2)+(f.self?'':body+`</${f.tag}>`)});patches.push({a:f.a,b:f.b,text:''})}
+  else patches.push({a:f.a,b:f.openEnd,text:openTag(f,o2)});
  }
- return {text:out+t.slice(last),moved,gone};
+ return {text:applyPatches(t,patches),moved,gone};
+}
+function applyPatches(t,patches){
+ patches.sort((p,q)=>p.a-q.a);let out='',last=0;
+ for(const p of patches){out+=t.slice(last,p.a)+p.text;last=p.b}
+ return out+t.slice(last);
 }
 
-// Pass 3 over one table: stacking. ops = z-order ops for this sheet; ids as above ('pic:<n>' for new ones). Strips the temporary ids.
+// Pass 3 over one table: stacking of the top-level drawing elements. ops = z-order ops for this sheet; ids as above ('pic:<n>' for new ones).
+// Strips the temporary ids. Every top-level shape (pictures, charts, groups, shapes) is renumbered, so the order among them stays right.
 export function stackTable(t,ops,renumber){
- const fr=frames(t);if(!fr.length)return t;
- let items=fr.map((f,i)=>{const id=getAttr(f.open,'data-hmpid'),z=getAttr(f.open,'draw:z-index');return {f,id,i,z:z!=null&&z!==''?+z:null}});
+ const all=shapeList(t).filter(f=>!f.nested);if(!all.length)return t;
+ const items=all.map((f,i)=>{const z=getAttr(f.open,'draw:z-index');return {f,i,id:getAttr(f.open,'data-hmpid'),z:z!=null&&z!==''?+z:null}});
+ let order=items;
  if(renumber||ops.length){
-  items.sort((p,q)=>((p.z??p.i)-(q.z??q.i))||p.i-q.i);
+  order=items.slice().sort((p,q)=>((p.z??p.i)-(q.z??q.i))||p.i-q.i);
   for(const op of ops){
-   const i=items.findIndex(x=>x.id===op.id);if(i<0)continue;const [it]=items.splice(i,1);
-   if(op.to==='front')items.push(it);else if(op.to==='back')items.unshift(it);
-   else{const ref=op.to?.above??op.to?.below,j=items.findIndex(x=>x.id===ref);if(j<0){items.splice(i,0,it);continue}items.splice(op.to.above!==undefined?j+1:j,0,it)}
+   const i=order.findIndex(x=>x.id===op.id);if(i<0)continue;const [it]=order.splice(i,1);
+   if(op.to==='front')order.push(it);else if(op.to==='back')order.unshift(it);
+   else{const ref=op.to?.above??op.to?.below,j=order.findIndex(x=>x.id===ref);if(j<0){order.splice(i,0,it);continue}order.splice(op.to.above!==undefined?j+1:j,0,it)}
   }
-  items.forEach((x,k)=>{x.nz=k});
+  order.forEach((x,k)=>{x.nz=k});
  }
- let out='',last=0;
- for(const x of items.slice().sort((p,q)=>p.f.a-q.f.a)){
-  const {f}=x;out+=t.slice(last,f.a);last=f.b;
-  let open=delAttr(f.open,'data-hmpid');if(x.nz!==undefined)open=setAttr(open,'draw:z-index',x.nz);
-  out+=`<draw:frame${open}${f.self?'/>':'>'}${f.body}${f.self?'':'</draw:frame>'}`;
- }
- return out+t.slice(last);
+ const patches=items.map(x=>{let open=delAttr(x.f.open,'data-hmpid');if(x.nz!==undefined)open=setAttr(open,'draw:z-index',x.nz);return {a:x.f.a,b:x.f.openEnd,text:openTag(x.f,open)}});
+ return applyPatches(t,patches);
 }

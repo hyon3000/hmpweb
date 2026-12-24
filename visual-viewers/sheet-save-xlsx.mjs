@@ -5,7 +5,7 @@ import {deflate} from './office-region/flate.mjs?v=7806cbf2';
 import {resolvePart,relPart} from './office-region/ooxml-parts.mjs?v=328752b0';
 import {zipBlob} from './office-region/zip-build.mjs?v=36bc7e2a';
 import {dmlPicXml} from './doc-picture-xml.mjs?v=dec7fd42';
-import {splitDrawing,joinDrawing,picId,parseId,cellPos,cropOf,editAnchor,dropRelAndMedia,applyZ} from './sheet-pic-xlsx.mjs?v=0';
+import {drawingTarget,picIsDirect,splitDrawing,joinDrawing,picId,parseId,cellPos,cropOf,editAnchor,dropRelAndMedia,applyZ} from './sheet-pic-xlsx.mjs?v=0';
 
 const td=new TextDecoder(),te=new TextEncoder();
 export const MAXPART=160*1048576;   // one decompressed part (a sheet) that may be held as text while it is patched
@@ -160,13 +160,8 @@ function withCrop(xml,c){
 }
 const imgExt=m=>m==='image/png'?'png':'jpg';
 async function addPictures(pkg,ct,sheetPart,list,counters){
- const relsName=relPart(sheetPart);let sheetXml=txt(await pkg.read(sheetPart)),sheetRels=txt(await pkg.read(relsName));
- let drawingPart=null;
- const dm=/<drawing\b[^>]*?\b\w+:id="([^"]+)"/.exec(sheetXml);
- if(dm&&sheetRels){
-  const rm=new RegExp(`<Relationship\\b[^>]*\\bId="${dm[1]}"[^>]*>`).exec(sheetRels),tg=rm&&/\bTarget="([^"]+)"/.exec(rm[0]);
-  if(tg){try{const p=resolvePart(sheetPart,tg[1]);if(pkg.has(p))drawingPart=p}catch{}}
- }
+ const relsName=relPart(sheetPart);let sheetRels=txt(await pkg.read(relsName)),sheetXml=null;
+ let drawingPart=await drawingPartOf(pkg,sheetPart);
  let dxml;
  if(drawingPart){dxml=txt(await pkg.read(drawingPart))}
  else{
@@ -174,7 +169,7 @@ async function addPictures(pkg,ct,sheetPart,list,counters){
   drawingPart=`xl/drawings/drawing${n}.xml`;
   const rid=nextRid(sheetRels);
   sheetRels=relsAdd(sheetRels,rid,T_DRAWING,'../drawings/drawing'+n+'.xml');
-  sheetXml=insertDrawingRef(sheetXml,rid);
+  sheetXml=insertDrawingRef(txt(await pkg.read(sheetPart)),rid);
   ct=ctOverride(ct,drawingPart,'application/vnd.openxmlformats-officedocument.drawing+xml');
   dxml=`${XML_DECL}<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"></xdr:wsDr>`;
   pkg.write(relsName,sheetRels);pkg.write(sheetPart,sheetXml);
@@ -202,10 +197,7 @@ async function addPictures(pkg,ct,sheetPart,list,counters){
 
 /* ------------------------------------------------------------------ pictures the file already holds: edits and stacking */
 async function drawingPartOf(pkg,sheetPart){
- const sx=txt(await pkg.read(sheetPart)),rels=txt(await pkg.read(relPart(sheetPart)));if(!sx||!rels)return null;
- const dm=/<drawing\b[^>]*?\b\w+:id="([^"]+)"/.exec(sx);if(!dm)return null;
- const rm=new RegExp(`<Relationship\\b[^>]*\\bId="${dm[1]}"[^>]*>`).exec(rels),tg=rm&&/\bTarget="([^"]+)"/.exec(rm[0]);if(!tg)return null;
- try{const p=resolvePart(sheetPart,tg[1]);return pkg.has(p)?p:null}catch{return null}
+ const p=drawingTarget(sheetPart,txt(await pkg.read(relPart(sheetPart))));return p&&pkg.has(p)?p:null;
 }
 // Runs after the new pictures of the sheet were appended: edits the old anchors (ids by their index in the file), then stacks everything.
 async function finishDrawing(pkg,sheetPart,sheet,{list,ops,newKeys}){
@@ -316,11 +308,7 @@ export const mimeOfName=n=>MIME[(n.split('.').pop()||'').toLowerCase()]||null;
 // -> [{from:{col,row,dx,dy} (0-based cell, pt offsets), width, height (pt) | to:{col,row,dx,dy} for two-cell anchors, part, name}]
 export async function readXlsxPictures(pkgOrFile,sheetPart,{max=2000}={}){
  const pkg=typeof pkgOrFile.read==='function'?pkgOrFile:await ZipPkg.open(pkgOrFile);
- const sx=txt(await pkg.read(sheetPart));if(!sx)return [];
- const dm=/<drawing\b[^>]*?\b\w+:id="([^"]+)"/.exec(sx);if(!dm)return [];
- const rels=txt(await pkg.read(relPart(sheetPart)));if(!rels)return [];
- const rm=new RegExp(`<Relationship\\b[^>]*\\bId="${dm[1]}"[^>]*>`).exec(rels),tg=rm&&/\bTarget="([^"]+)"/.exec(rm[0]);if(!tg)return [];
- let dpart;try{dpart=resolvePart(sheetPart,tg[1])}catch{return []}
+ const dpart=drawingTarget(sheetPart,txt(await pkg.read(relPart(sheetPart))));if(!dpart)return [];
  const dxml=txt(await pkg.read(dpart));if(!dxml)return [];
  const drels=txt(await pkg.read(relPart(dpart)))||'',out=[];
  const attr=(s,n)=>{const m=new RegExp(`\\b${n}="([^"]*)"`).exec(s);return m?m[1]:null};
@@ -329,7 +317,7 @@ export async function readXlsxPictures(pkgOrFile,sheetPart,{max=2000}={}){
  const sp=splitDrawing(dxml);if(!sp)return [];
  sp.kids.forEach((kid,index)=>{
   const am=/^<(?:\w+:)?(oneCellAnchor|twoCellAnchor|absoluteAnchor)\b/.exec(kid);if(!am||out.length>=max)return;
-  const kindA=am[1],body=kid,pm=/<(?:\w+:)?pic\b[\s\S]*?<\/(?:\w+:)?pic>/.exec(body);if(!pm)return;
+  const kindA=am[1],body=kid;if(!picIsDirect(kid))return;const pm=/<(?:\w+:)?pic\b[\s\S]*?<\/(?:\w+:)?pic>/.exec(body);if(!pm)return;
   const em=/<(?:\w+:)?blip\b[^>]*?\b\w+:embed="([^"]+)"/.exec(pm[0]);if(!em)return;
   const rr=new RegExp(`<Relationship\\b[^>]*\\bId="${em[1]}"[^>]*>`).exec(drels),t2=rr&&/\bTarget="([^"]+)"/.exec(rr[0]);if(!t2)return;
   let part;try{part=resolvePart(dpart,t2[1])}catch{return}
@@ -337,7 +325,7 @@ export async function readXlsxPictures(pkgOrFile,sheetPart,{max=2000}={}){
   const nm=/<(?:\w+:)?cNvPr\b([^>]*)>/.exec(pm[0]);
   const fm=/<(?:\w+:)?from>([\s\S]*?)<\/(?:\w+:)?from>/.exec(body);
   const o={part,mime,name:nm?attr(nm[1],'descr')||attr(nm[1],'name')||'':'',index,drawing:dpart,anchor:kindA,crop:cropOf(pm[0]),z:index,locked:/\blocked="1"/.test(nm?nm[0]:''),group:false};
-  if(kindA==='absoluteAnchor'){o.abs=true;const pp=/<(?:\w+:)?pos\b[^>]*>/.exec(body);o.x=pp?+attr(pp[0],'x')/EMU_PER_PT:0;o.y=pp?+attr(pp[0],'y')/EMU_PER_PT:0}
+  if(kindA==='absoluteAnchor'){const pp=/<(?:\w+:)?pos\b[^>]*>/.exec(body);o.abs={x:pp?+attr(pp[0],'x')/EMU_PER_PT:0,y:pp?+attr(pp[0],'y')/EMU_PER_PT:0}}
   else if(!fm)return;else o.from=pos(fm[1]);
   if(kindA==='twoCellAnchor'){const to=/<(?:\w+:)?to>([\s\S]*?)<\/(?:\w+:)?to>/.exec(body);if(!to)return;o.to=pos(to[1])}
   if(kindA!=='twoCellAnchor'){const ex=/<(?:\w+:)?ext\b[^>]*>/.exec(body);if(!ex)return;o.width=+attr(ex[0],'cx')/EMU_PER_PT;o.height=+attr(ex[0],'cy')/EMU_PER_PT}

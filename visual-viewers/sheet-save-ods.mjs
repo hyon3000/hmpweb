@@ -3,7 +3,7 @@
 import {ZipPkg,txt,esc,xmlText,SaveLimit,mimeOfName} from './sheet-save-xlsx.mjs?v=6c134737';
 import {odfFrameXml} from './doc-picture-xml.mjs?v=dec7fd42';
 import {TINY_PNG,TINY_JPG} from './sheet-pic-xlsx.mjs?v=0';
-import {editTable,stackTable,frames,parseOdsId,graphicStyles,cropOfFrame,naturalPt,getAttr,cropToClip,clippedStyle} from './sheet-pic-ods.mjs?v=0';
+import {editTable,stackTable,shapeList,parseOdsId,graphicStyles,cropOfFrame,naturalPt,getAttr,cropToClip,clippedStyle} from './sheet-pic-ods.mjs?v=0';
 
 const T_NS='urn:oasis:names:tc:opendocument:xmlns';
 const NEED_NS={office:`${T_NS}:office:1.0`,table:`${T_NS}:table:1.0`,text:`${T_NS}:text:1.0`,draw:`${T_NS}:drawing:1.0`,svg:`${T_NS}:svg-compatible:1.0`,xlink:'http://www.w3.org/1999/xlink',style:`${T_NS}:style:1.0`,fo:`${T_NS}:xsl-fo-compatible:1.0`};
@@ -63,7 +63,7 @@ function frameXml(p,n,flat,styleName){   // the frame itself is doc-picture-xml.
 
 /* ------------------------------------------------------------------ patch one table */
 function newCell(op,base){
- const style=base&&/table:style-name="[^"]*"/.exec(base.attrs),keepFrames=base?(base.inner.match(/<draw:frame\b[\s\S]*?<\/draw:frame>/g)||[]).join(''):'';
+ const style=base&&/table:style-name="[^"]*"/.exec(base.attrs),keepFrames=base?shapeList(base.inner).filter(f=>!f.nested).map(f=>base.inner.slice(f.a,f.b)).join(''):'';
  const c=op.edit?cellContent(op.edit):null;
  let attrs=style?' '+style[0]:'',inner;
  if(op.edit){attrs+=c.attrs;inner=keepFrames+(op.frames||'')+c.inner}
@@ -185,35 +185,84 @@ export async function openFlat(file){
 }
 
 /* ------------------------------------------------------------------ read pictures */
-// -> [{from:{col,row,dx,dy}, width, height, part, mime, name, data?}]  (0-based cell, pt)
+// -> [{from:{col,row,dx,dy} | abs:{x,y}, width, height, part, mime, name, data?, index, anchor, z, crop}]  (0-based cell, pt)
+// A picture in <table:shapes> is anchored to the sheet, not to a cell: abs = {x, y} in pt from the sheet's top-left corner.
+// Pictures inside a group or inside another frame are not listed (they are not placed on their own) but still count for `index`.
+// The text is read as a stream, a chunk at a time: no size cap, only the current frame (with a picture inside it, in a flat file) is held.
 export async function readOdsPictures(file,sheetIndex,{flat=/\.fod[tsp]$/i.test(file.name||''),max=2000}={}){
- let xml,pkg=null;
- if(flat){if(file.size>FODS_LIMIT)return [];xml=await file.text()}
- else{pkg=await ZipPkg.open(file);const e=pkg.dir.byName.get('content.xml');if(!e||e.usize>128*1048576)return [];xml=txt(await pkg.read('content.xml'))}
- if(!xml.includes('<draw:frame'))return [];
- const sp=tableSpans(xml)[sheetIndex];if(!sp)return [];
- const t=xml.slice(sp[0],sp[1]),out=[];
- let row=1,cur=0,col=1,cstart=0,cellOpen=false,rowAttrs='',cellN=1,fidx=0;const styles=graphicStyles(xml);
- const re=/<(\/?)(table:table-row|table:table-cell|table:covered-table-cell|draw:frame)\b([^>]*?)(\/?)>/g;let m;
- while((m=re.exec(t))){
-  const close=m[1]==='/',self=m[4]==='/',tag=m[2];
-  if(tag==='table:table-row'){if(close||self){row+=close?repN(rowAttrs,'rows'):repN(m[3],'rows')}else{rowAttrs=m[3];cur=row;col=1}}
-  else if(tag==='draw:frame'){
-   if(close)continue;
-   const fi=fidx++;let body='';if(!self){const e=t.indexOf('</draw:frame>',re.lastIndex);if(e<0)break;body=t.slice(re.lastIndex,e);re.lastIndex=e+13}
-   if(!cellOpen||out.length>=max)continue;
-   const hm=/xlink:href="([^"]+)"/.exec(body),bm=/<office:binary-data>([\s\S]*?)<\/office:binary-data>/.exec(body);
-   const w=lenPt(attr(m[3],'svg:width')),h=lenPt(attr(m[3],'svg:height'));if(!(w>0&&h>0))continue;
-   const o={from:{col:cstart-1,row:cur-1,dx:lenPt(attr(m[3],'svg:x')),dy:lenPt(attr(m[3],'svg:y'))},width:w,height:h,name:attr(m[3],'draw:name')||'',index:fi,anchor:attr(m[3],'text:anchor-type')||'',zIndex:attr(m[3],'draw:z-index'),styleName:attr(m[3],'draw:style-name'),open:m[3]};
-   if(hm&&!/^(https?:|file:|\/\/)/.test(hm[1])){o.part=hm[1].replace(/^\.\//,'');o.mime=mimeOfName(o.part)}
-   else if(bm){const d=unb64(bm[1]);o.data=d;o.mime=d[0]===0x89?'image/png':d[0]===0xff?'image/jpeg':d[0]===0x47?'image/gif':null}
-   if(o.mime){o.z=o.zIndex!=null&&o.zIndex!==''?+o.zIndex:fi;o.crop={l:0,t:0,r:0,b:0};if(o.styleName&&styles.get(o.styleName)&&/fo:clip=/.test(styles.get(o.styleName).xml)){const by=o.data||(pkg&&o.part?await pkg.read(o.part):null);o.crop=cropOfFrame(m[3],styles,naturalPt(by))}out.push(o)}
-  }else{ // cell
-   if(close){cellOpen=false;col+=cellN;continue}
-   cstart=col;cellN=repN(m[3],'columns');
-   if(self){col+=cellN;cellOpen=false}else cellOpen=true;
-  }
+ let pkg=null,stream;
+ if(flat)stream=file.stream();
+ else{
+  pkg=await ZipPkg.open(file);const e=pkg.dir.byName.get('content.xml');if(!e)return [];
+  const {openZip}=await import('./office-region/xlsx-region.mjs?v=328752b0');
+  const z=await openZip(file),m=await z.find(['content.xml']);const en=m.get('content.xml');if(!en)return [];
+  stream=await z.stream(en);
  }
+ const out=[],dec=new TextDecoder();let buf='',head='',styles=null,bodyStarted=false;
+ let tIdx=-1,tDepth=0,inShapes=false,row=1,cur=0,col=1,cstart=0,cellOpen=false,rowAttrs='',cellN=1,ord=0,nest=0,done=false;
+ const crops=[];
+ const TOK=/<(\/?)(table:table|table:shapes|table:table-row|table:table-cell|table:covered-table-cell|draw:frame|draw:g)(?=[\s>/])((?:"[^"]*"|'[^']*'|[^>"'])*?)(\/?)>|<office:body\b/g;
+ const target=()=>tIdx===sheetIndex&&tDepth>0;
+ const handle=async(t,final)=>{   // process the complete tokens of t; returns the index from which the text is carried over
+  const re=new RegExp(TOK.source,'g');let m,carry=-1;
+  while((m=re.exec(t))){
+   if(m[0].startsWith('<office:body')){if(!bodyStarted){bodyStarted=true;styles=graphicStyles(head+t.slice(0,m.index))}continue}
+   const close=m[1]==='/',self=m[4]==='/',tag=m[2],attrs=m[3];
+   if(tag==='table:table'){
+    if(close){tDepth--;if(tDepth===0&&tIdx===sheetIndex){done=true;return -1}}
+    else if(self){if(tDepth===0)tIdx++}
+    else{if(tDepth===0){tIdx++;row=1;cur=0;col=1;cellOpen=false;ord=0;nest=0;inShapes=false}tDepth++}
+    continue;
+   }
+   if(!target())continue;
+   if(tag==='table:shapes'){inShapes=!close&&!self;continue}
+   if(tag==='table:table-row'){if(close||self){row+=close?repN(rowAttrs,'rows'):repN(attrs,'rows')}else{rowAttrs=attrs;cur=row;col=1}continue}
+   if(tag==='table:table-cell'||tag==='table:covered-table-cell'){
+    if(close){cellOpen=false;col+=cellN;continue}
+    cstart=col;cellN=repN(attrs,'columns');if(self){col+=cellN;cellOpen=false}else cellOpen=true;continue;
+   }
+   if(tag==='draw:g'){if(close)nest=Math.max(0,nest-1);else if(!self)nest++;continue}
+   // draw:frame
+   if(close){nest=Math.max(0,nest-1);continue}
+   let body='';
+   if(!self){
+    const e=t.indexOf('</draw:frame>',re.lastIndex);
+    if(e<0&&!final){carry=m.index;break}
+    body=t.slice(re.lastIndex,e<0?t.length:e);
+   }
+   const fi=ord++,topLevel=nest===0;
+   if(!self)nest++;
+   if(!topLevel||out.length>=max)continue;
+   if(!inShapes&&!cellOpen)continue;
+   const hm=/xlink:href="([^"]+)"/.exec(body),bm=/<office:binary-data>([\s\S]*?)<\/office:binary-data>/.exec(body);
+   const w=lenPt(attr(attrs,'svg:width')),h=lenPt(attr(attrs,'svg:height'));if(!(w>0&&h>0))continue;
+   const o={width:w,height:h,name:attr(attrs,'draw:name')||'',index:fi,anchor:attr(attrs,'text:anchor-type')||'',zIndex:attr(attrs,'draw:z-index'),styleName:attr(attrs,'draw:style-name'),open:attrs};
+   if(inShapes)o.abs={x:lenPt(attr(attrs,'svg:x')),y:lenPt(attr(attrs,'svg:y'))};
+   else o.from={col:cstart-1,row:cur-1,dx:lenPt(attr(attrs,'svg:x')),dy:lenPt(attr(attrs,'svg:y'))};
+   if(hm&&!/^(https?:|file:|\/\/)/.test(hm[1])){o.part=hm[1].replace(/^\.\//,'');o.mime=mimeOfName(o.part)}
+   else if(bm){const d=unb64(bm[1]);o.data=d;o.mime=d[0]===0x89?'image/png':d[0]===0xff?'image/jpeg':d[0]===0x47?'image/gif':d[0]===0x42?'image/bmp':d[0]===0x52?'image/webp':/^\s*(<\?xml|<svg)/.test(new TextDecoder().decode(d.subarray(0,64)))?'image/svg+xml':null}
+   if(!o.mime)continue;
+   o.z=o.zIndex!=null&&o.zIndex!==''?+o.zIndex:fi;o.crop={l:0,t:0,r:0,b:0};
+   if(o.styleName&&styles?.get(o.styleName)&&/fo:clip=/.test(styles.get(o.styleName).xml))crops.push(o);
+   out.push(o);
+   void final;
+  }
+  if(carry>=0)return carry;
+  // an unfinished tag at the end: carry it over
+  const lt=t.lastIndexOf('<');return lt>=0&&t.indexOf('>',lt)<0?lt:t.length;
+ };
+ const reader=stream.getReader();
+ for(;;){
+  const {done:d,value}=await reader.read();
+  if(d)break;
+  buf+=dec.decode(value,{stream:true});
+  if(!bodyStarted){const i=buf.indexOf('<office:body');if(i<0){head+=buf;buf='';continue}head+=buf.slice(0,i);buf=buf.slice(i)}
+  const keep=await handle(buf,false);
+  if(done){try{await reader.cancel()}catch{}break}
+  buf=buf.slice(keep);
+ }
+ if(!done&&buf)await handle(buf,true);
+ for(const o of crops){const by=o.data||(pkg&&o.part?await pkg.read(o.part):null);o.crop=cropOfFrame(o.open,styles,naturalPt(by))}
  out.bytes=async o=>o.data||(pkg?await pkg.read(o.part):null);
  return out;
 }

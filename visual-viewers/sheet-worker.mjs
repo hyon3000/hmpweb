@@ -414,7 +414,7 @@ async function doSave(m,id){
 const picCache=new Map();
 async function picsOf(i){
  let l=picCache.get(i);
- if(!l){const raw=await readSheetPictures(back.file,extOf(),i,{sheetPart:back.list?.[i]?.sheetPart});l=Object.assign(raw.filter(p=>!p.abs),{bytes:raw.bytes});picCache.set(i,l)}
+ if(!l){const raw=await readSheetPictures(back.file,extOf(),i,{sheetPart:back.list?.[i]?.sheetPart});l=Object.assign(raw.slice(),{bytes:raw.bytes});picCache.set(i,l)}
  return l;
 }
 
@@ -465,7 +465,7 @@ self.onmessage=async({data:m})=>{
   if(m.t==='pics'){
    if(kind!=='xlsx'&&kind!=='ods'){post({id,result:[]});return}
    const l=await picsOf(m.sheet);
-   post({id,result:l.map(p=>({row:p.from.row,col:p.from.col,dx:p.from.dx,dy:p.from.dy,w:p.width,h:p.height,to:p.to,mime:p.mime,name:p.name,index:p.index,drawing:p.drawing,anchor:p.anchor,crop:p.crop,z:p.z,locked:p.locked}))});return;
+   post({id,result:l.map(p=>({abs:p.abs,row:p.from?.row??0,col:p.from?.col??0,dx:p.from?.dx??0,dy:p.from?.dy??0,w:p.width,h:p.height,to:p.to,mime:p.mime,name:p.name,index:p.index,drawing:p.drawing,anchor:p.anchor,crop:p.crop,z:p.z,locked:p.locked}))});return;
   }
   if(m.t==='pic'){
    const l=await picsOf(m.sheet),p=l[m.index],u=p&&await l.bytes(p);

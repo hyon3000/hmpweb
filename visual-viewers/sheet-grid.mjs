@@ -213,6 +213,7 @@ export function mountGrid(container,provider,{signal,title='Sheet'}={}){
  const PXPT=4/3;   // file px per pt
  const colX=c=>c<=dCols?lz[c]:lz[dCols]+(c-dCols)*Math.max(2,Math.round(wOf(c)*z));
  function picRect(p){
+  if(p.abs)return {x:p.abs.x*PXPT*z,y:p.abs.y*PXPT*z,w:Math.max(2,p.w*PXPT*z),h:Math.max(2,p.h*PXPT*z)};   // anchored to the sheet, not to a cell
   const x1=colX(p.col)+p.dx*PXPT*z,y1=p.row*rh+p.dy*PXPT*z;
   if(p.to)return {x:x1,y:y1,w:Math.max(2,colX(p.to.col)+p.to.dx*PXPT*z-x1),h:Math.max(2,p.to.row*rh+p.to.dy*PXPT*z-y1)};
   return {x:x1,y:y1,w:p.w*PXPT*z,h:p.h*PXPT*z};
@@ -226,7 +227,9 @@ export function mountGrid(container,provider,{signal,title='Sheet'}={}){
   if(!provider.pictures)return;
   let l;try{l=await provider.pictures(i)}catch{return}
   if(destroyed||sheet!==i||!l?.length)return;
-  picList=l;for(const p of l){picR=Math.max(picR,(p.to?p.to.row:p.row)+1);picC=Math.max(picC,(p.to?p.to.col:p.col)+1)}
+  picList=l;for(const p of l){
+   if(p.abs){picR=Math.max(picR,Math.ceil((p.abs.y+p.h)*PXPT/RH)+1);let c=0,x=0;const xe=(p.abs.x+p.w)*PXPT;while(x<xe&&c<maxCols){x+=wOf(c);c++}picC=Math.max(picC,c+1);continue}
+   picR=Math.max(picR,(p.to?p.to.row:p.row)+1);picC=Math.max(picC,(p.to?p.to.col:p.col)+1)}
   const kx=sx,ky=sy;relayout();sx=kx;sy=ky;schedule();
  }
  function drawPics(){
@@ -547,7 +550,10 @@ export function mountGrid(container,provider,{signal,title='Sheet'}={}){
  const api={
   async pictures(){
    await picLoad;const sh=sheet;
-   return picList.map((p,k)=>{const r=picRect(p),im=picImgs.get(sh+':'+k);return {k,sheet:sh,meta:p,x:r.x/(PXPT*z),y:r.y/(PXPT*z),w:r.w/(PXPT*z),h:r.h/(PXPT*z),el:im||null}});
+   return picList.map((p,k)=>{const r=picRect(p),im=picImgs.get(sh+':'+k);
+    // the cell a picture is anchored to + the offset in pt (a sheet-anchored picture: the cell under its top-left corner)
+    const c=p.abs?colAt(r.x):p.col,ro=p.abs?rowAt(r.y):p.row,at={kind:'cell',sheet:sh,row:ro,col:c,dx:p.abs?(r.x-lz[c])/z/PXPT:p.dx,dy:p.abs?(r.y-ro*rh)/z/PXPT:p.dy};
+    return {k,sheet:sh,meta:p,at,x:r.x/(PXPT*z),y:r.y/(PXPT*z),w:r.w/(PXPT*z),h:r.h/(PXPT*z),el:im||null}});
   },
   image:k=>provider.picture(sheet,k),
   hit(cx,cy){
