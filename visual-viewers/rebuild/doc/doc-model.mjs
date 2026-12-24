@@ -32,12 +32,12 @@ function fibLayout(w) {
   const csw = u16(w, p); p += 2 + csw * 2;
   const clw = u16(w, p); p += 2;
   ok(clw >= 4, 'Word FIB');
-  const ccpText = u32(w, p + 12);
+  const ccpText = u32(w, p + 12), ccpFtn = u32(w, p + 16), ccpHdd = u32(w, p + 20);
   p += clw * 4;
   const cb = u16(w, p);
   ok(cb >= 34, 'Word FIB pairs');
   const pair = (n) => w.subarray(p + 2 + n * 8, p + 10 + n * 8);
-  return { tableName: flags & 0x200 ? '1Table' : '0Table', ccpText, pair };
+  return { tableName: flags & 0x200 ? '1Table' : '0Table', ccpText, ccpFtn, ccpHdd, pair };
 }
 
 function parsePieces(t, clx) {
@@ -142,7 +142,7 @@ export async function openDocReader(file, { signal } = {}) {
   };
   const EXT = { 'image/png': 'png', 'image/jpeg': 'jpeg', 'image/x-emf': 'emf', 'image/x-wmf': 'wmf', 'image/bmp': 'bmp' };
   // One picture of the file: its place in the Data stream is `offset`. lazyMedia: nothing is kept but how to read it again (one picture at a time in memory).
-  async function pictureAt(offset) {
+  async function pictureAt(offset, charCp) {
     try {
       const read = () => readDocPicture(dp, offset, { maxBytes: limits.maxPictureBytes, maxPixels: 64_000_000 });
       const r = await read();
@@ -155,7 +155,7 @@ export async function openDocReader(file, { signal } = {}) {
         st.mediaBytes += bytes.length;
         media.push({ id: `m${media.length}`, mime, ext: EXT[mime] || 'png', bytes, pixels: r.pixels });
       }
-      return { media: media.length - 1, width: wTw, height: hTw };
+      return { media: media.length - 1, width: wTw, height: hTw, cp: charCp };
     } catch { droppedPictures++; return null; }
   }
 
@@ -226,7 +226,7 @@ export async function openDocReader(file, { signal } = {}) {
       if (inCode()) continue;
       if (code === 0x01) {
         flush(fieldLink());
-        const pic = c.special && c.pictureOffset !== undefined && dp ? await pictureAt(c.pictureOffset) : (droppedPictures++, null);
+        const pic = c.special && c.pictureOffset !== undefined && dp ? await pictureAt(c.pictureOffset, cp + i) : (droppedPictures++, null);
         if (pic) { runs.push({ raw: '\x01', picture: pic, paragraph: p, geometry: undefined, ...props }); last = null; }
         continue;
       }
@@ -256,9 +256,10 @@ export async function openDocReader(file, { signal } = {}) {
 
   async function readRange(a, b, opts = {}) {
     runs = []; last = null; blocks = []; lastGeo = -1; fields.length = 0;
-    media = opts.media ?? []; lazyMedia = !!opts.lazyMedia;
+    media = opts.media ?? []; lazyMedia = !!opts.lazyMedia; st.mediaBytes = 0;
+    const lim = opts.beyond ? Infinity : fib.ccpText;
   for (const piece of pieces) {
-    const l0 = Math.max(piece.cp0, a, 0), r0 = Math.min(piece.cp1, b, fib.ccpText);
+    const l0 = Math.max(piece.cp0, a, 0), r0 = Math.min(piece.cp1, b, lim);
     if (r0 <= l0) continue;
     const step = piece.compressed ? 1 : 2;
     for (let cp = l0; cp < r0;) {
@@ -294,7 +295,7 @@ export async function openDocReader(file, { signal } = {}) {
   async function textOf(a, b) {
     let out = '';
     for (const piece of pieces) {
-      const l0 = Math.max(piece.cp0, a, 0), r0 = Math.min(piece.cp1, b, fib.ccpText); if (r0 <= l0) continue;
+      const l0 = Math.max(piece.cp0, a, 0), r0 = Math.min(piece.cp1, b); if (r0 <= l0) continue;
       const step = piece.compressed ? 1 : 2, fcA = piece.offset + (l0 - piece.cp0) * step, bytes = await wp.read(fcA, (r0 - l0) * step);
       out += piece.compressed ? cp1252.decode(bytes) : utf16.decode(bytes);
     }
@@ -311,19 +312,44 @@ export async function openDocReader(file, { signal } = {}) {
     }
     return fib.ccpText;
   }
-  return { ccpText: fib.ccpText, readRange, geometryAt, snap, warnings, stats: () => ({ droppedPictures, droppedObjects }), isBig: wStream.size > MEM_STREAM || (dStream?.size ?? 0) > MEM_STREAM };
+
+  /**
+   * The header and footer stories of every section (the default and the first-page ones): [{section, kind: 'header'|'footer', type: 'default'|'first', blocks}].
+   * Their pictures go into the same `media` list as the body's. Stories without text or picture are left out.
+   */
+  async function readHeaders(opts = {}) {
+    const pair = fib.pair(11), base = u32(pair, 0), len = u32(pair, 4), out = [];
+    if (!len || len < 8 || base + len > tp.size || !fib.ccpHdd) return out;
+    const plc = await readAll(tp, base, len), n = Math.floor(len / 4), cps = Array.from({ length: n }, (_, i) => u32(plc, 4 * i)), origin = fib.ccpText + fib.ccpFtn;
+    const kinds = [[1, 'header', 'default'], [3, 'footer', 'default'], [4, 'header', 'first'], [5, 'footer', 'first']];
+    for (let sec = 0; 6 + sec * 6 + 5 < n - 1 + 1; sec++) {
+      for (const [t, kind, type] of kinds) {
+        const i = 6 + sec * 6 + t; if (i + 1 >= n) continue;
+        const a = origin + cps[i], b = origin + cps[i + 1];
+        if (!(b > a) || b - a > 1_000_000) continue;
+        const text = await textOf(a, b);
+        if (!/[^\r\x07\s]/.test(text.replace(/[\x13\x14\x15]/g, '')) && !text.includes('\x01')) continue;
+        const blocks = (await readRange(a, b, { media: opts.media, lazyMedia: opts.lazyMedia, beyond: true })).filter((x) => x.kind !== 'section' && x.kind !== 'pageBreak');
+        if (blocks.length) out.push({ section: sec, kind, type, blocks });
+      }
+    }
+    return out;
+  }
+  return { ccpText: fib.ccpText, readHeaders, hasData: !!dp && dp.size > 68, readRange, geometryAt, snap, warnings, stats: () => ({ droppedPictures, droppedObjects }), isBig: wStream.size > MEM_STREAM || (dStream?.size ?? 0) > MEM_STREAM };
 }
 
 export async function load(fileOrBytes, { signal } = {}) {
   const file = toBlob(fileOrBytes);
   const rd = await openDocReader(file, { signal });
-  const media = [];
+  const media = [], warnings0 = [];
   const blocks = await rd.readRange(0, rd.ccpText, { media, lazyMedia: rd.isBig });
-  const { droppedPictures, droppedObjects } = rd.stats(), warnings = [...rd.warnings];
+  let headerFooters = [];
+  try { headerFooters = await rd.readHeaders({ media, lazyMedia: rd.isBig }); } catch { warnings0.push('Headers and footers could not be read.'); }
+  const { droppedPictures, droppedObjects } = rd.stats(), warnings = [...rd.warnings, ...warnings0];
   if (droppedPictures) warnings.push(`${droppedPictures} picture(s) could not be kept (unsupported picture type).`);
   if (droppedObjects) warnings.push(`${droppedObjects} floating drawing(s) or text box(es) were left out.`);
-  warnings.push('Headers, footers, footnotes, comments and text boxes are not carried over; list numbering is simplified to bullets or 1. 2. 3.');
-  return finalize({ format: 'doc', blocks, media, warnings: [...new Set(warnings)] });
+  warnings.push('Footnotes, comments and text boxes are not carried over; list numbering is simplified to bullets or 1. 2. 3.');
+  return finalize({ format: 'doc', blocks, headerFooters, media, warnings: [...new Set(warnings)] });
 }
 
 

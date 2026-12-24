@@ -13,14 +13,14 @@ const tw = (pt) => Math.max(20, Math.round(pt * 20));
 /** Index of the model: paragraph id -> {arr, para}; run id -> {para, run}. */
 export function indexModel(model) {
   const paras = new Map(), runs = new Map();
-  const walk = (arr) => { for (const b of arr) { if (b.kind === 'paragraph') { paras.set(b.id, { arr, para: b }); b.runs.forEach((r) => { if (r.id) runs.set(r.id, { para: b, run: r }); }); } else if (b.kind === 'table') for (const r of b.rows) for (const c of r.cells) walk(c.paragraphs); } };
+  const walk = (arr) => { for (const b of arr) { if (b.kind === 'paragraph') { paras.set(b.id, { arr, para: b }); b.runs.forEach((r) => { if (r.id) runs.set(r.id, { para: b, run: r }); if (r.picture?.cp !== undefined) runs.set('c' + r.picture.cp, { para: b, run: r }); }); } else if (b.kind === 'table') for (const r of b.rows) for (const c of r.cells) walk(c.paragraphs); } };
   walk(model.blocks);
   return { paras, runs };
 }
 /** The picture runs of the model in document order: [{id, run, para, picture}]. */
 export function pictureRuns(model) {
   const out = [];
-  const walk = (arr) => { for (const b of arr) { if (b.kind === 'paragraph') { for (const r of b.runs) if (r.picture) out.push({ id: r.id, run: r, para: b, picture: r.picture }); } else if (b.kind === 'table') for (const r of b.rows) for (const c of r.cells) walk(c.paragraphs); } };
+  const walk = (arr) => { for (const b of arr) { if (b.kind === 'paragraph') { for (const r of b.runs) if (r.picture) out.push({ id: r.picture.cp !== undefined ? 'c' + r.picture.cp : r.id, run: r, para: b, picture: r.picture }); } else if (b.kind === 'table') for (const r of b.rows) for (const c of r.cells) walk(c.paragraphs); } };
   walk(model.blocks);
   return out;
 }

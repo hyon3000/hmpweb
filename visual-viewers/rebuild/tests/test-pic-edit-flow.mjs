@@ -166,5 +166,40 @@ const unzip = async (blob) => { const dir = await readDirectory(blob); return as
   const t2 = await saveTextWithPictures('tex', '\\documentclass{article}\n\\begin{document}\nHello\n\\end{document}\n', [newPic(PNG, 100, 60, { kind: 'flow', para: 'line:2', after: true })], { name: 'a.tex' });
   ok(/\\includegraphics\[width=100pt\]/.test(dec(await (await unzip(t2.blob))('a.tex'))), 'tex: no crop, no trim');
 }
+// ================================================================ every picture survives a save (EMF / WMF / DIB)
+{
+  const bytes = fs.readFileSync(path.join(here, 'fixtures', 'pic-flow-meta.doc'));   // synthetic: an EMF, a WMF and two bitmaps (made with LibreOffice)
+  const m = await doc.load(new Blob([bytes]));
+  const kinds = m.media.map((x) => x.mime).sort().join(',');
+  ok(/image\/x-emf/.test(kinds) && /image\/x-wmf/.test(kinds) && m.media.length === 4, 'doc: EMF and WMF are read (not dropped): ' + kinds);
+  const out = await doc.save(m, {}), z = await unzip(out);
+  const x = dec(await z('word/document.xml')), ct = dec(await z('[Content_Types].xml'));
+  ok((x.match(/<a:blip /g) || []).length === 4, 'doc: all 4 pictures are in the docx');
+  ok(/image\/x-emf/.test(ct) && /image\/x-wmf/.test(ct), 'doc: content types image/x-emf and image/x-wmf');
+  const emf = await z('word/media/' + (x.match(/Target="media\/([^"]+\.emf)"/) || [, ''])[1]) || null;
+  const rels = dec(await z('word/_rels/document.xml.rels')), em = (rels.match(/media\/[^"]+\.emf/) || [''])[0];
+  const eb = em && await z('word/' + em); ok(eb && eb.length > 100 && eb[0] === 1, 'doc: the EMF bytes are carried as they are');
+  // a lazy (big file) model writes the same bytes: the picture is read from the file only when the zip reaches it
+  const lazy = await doc.load(new Blob([bytes]));
+  for (const mm of lazy.media) { const b = mm.bytes; mm.bytes = null; mm.load = async () => b; }
+  const o2 = await doc.save(lazy, {}), z2 = await unzip(o2);
+  ok(dec(await z2('word/document.xml')) === x, 'doc: pictures read on demand give the same document');
+  // headers and footers (with their pictures) are carried over
+  const hm = await doc.load(new Blob([fs.readFileSync(path.join(here, 'fixtures', 'pic-flow-header.doc'))]));
+  ok(hm.headerFooters.length === 2 && hm.media.length === 1, 'doc: header and footer stories are read, with the header picture');
+  const hz = await unzip(await doc.save(hm, {})), hx = dec(await hz('word/header1.xml') || new Uint8Array());
+  ok(/Header words/.test(hx) && /<a:blip /.test(hx) && /Footer words/.test(dec(await hz('word/footer2.xml') || new Uint8Array())), 'doc: header / footer parts are written, the picture is in the header');
+  ok(/headerReference/.test(dec(await hz('word/document.xml'))) && (await hz('word/_rels/header1.xml.rels')), 'doc: the section points to them, the picture has its relationship');
+  // RTF: a DIB picture is kept
+  const dib = Buffer.alloc(40 + 4 * 4 * 3); dib.writeUInt32LE(40, 0); dib.writeInt32LE(4, 4); dib.writeInt32LE(4, 8); dib.writeUInt16LE(1, 12); dib.writeUInt16LE(24, 14); dib.writeUInt32LE(48, 20);
+  for (let i = 40; i < dib.length; i += 3) { dib[i] = 255; }
+  const src = '{\\rtf1\\ansi {\\pict\\dibitmap0\\picw4\\pich4\\picwgoal600\\pichgoal600 ' + dib.toString('hex') + '}\\par end\\par}';
+  const rm = await rtf.load(new Blob([src]));
+  const r1 = rm.blobs.length;
+  const saved = await rtf.save(rm, {}), txt = dec(new Uint8Array(await saved.arrayBuffer()));
+  ok(r1 === 1 && /\\dibitmap0/.test(txt) && txt.includes(dib.toString('hex').slice(0, 80)), 'rtf: a DIB picture is kept on save (bare DIB, same bytes)');
+  const rm2 = await rtf.load(new Blob([txt]));
+  ok(rm2.blobs.length === 1 && rm2.blobs[0].kind === 'dib', 'rtf: the saved DIB reads again');
+}
 console.log(fails ? `${fails} FAILED, ${passed} passed` : `all ${passed} passed`);
 process.exit(fails ? 1 : 0);

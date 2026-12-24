@@ -61,21 +61,30 @@ function docImage(model, p) {
     return { bytes, mime, pxWidth: w, pxHeight: h, name: 'picture.' + (mime === 'image/png' ? 'png' : 'jpg') };
   };
 }
+/** A picture of the Word view drawn from the file (office-region/mount-legacy-doc.mjs): its bytes are the ones the page shows, so no model of the whole file is needed. */
+function domImage(img) {
+  return async () => {
+    const blob = await (await fetch(img.currentSrc || img.src)).blob(); const bytes = new Uint8Array(await blob.arrayBuffer());
+    const mime = sniff(bytes) || blob.type || 'image/png';
+    const w = img.naturalWidth || (await dims(bytes, mime))[0], h = img.naturalHeight || (await dims(bytes, mime))[1];
+    return { bytes, mime, pxWidth: w, pxHeight: h, name: 'picture.' + (mime === 'image/jpeg' ? 'jpg' : 'png') };
+  };
+}
 async function scanDoc(ctx) {
-  const model = await docModel(ctx.file); if (!model) return [];
-  const pics = pictureRuns(model), byId = new Map(pics.map((p) => [p.id, p]));
   const out = [];
-  const rec = (p, pageIdx, box, el, z, extra = {}) => ({ id: p.id, page: pageIdx, x: box.x, y: box.y, width: box.width, height: box.height, crop: ZERO(), z, kind: 'inline', can: { ...ALL }, why: { z: WHY_INLINE_Z }, image: docImage(model, p), el, ...extra });
-  const pages = ctx.pages || [];
-  for (const pg of pages) { // the Word view drawn from the model (office-region/legacy-doc-dom.mjs)
+  const pagesNow = ctx.pages || [];
+  for (const pg of pagesNow) { // the Word view drawn page by page from the file: every picture carries the id the editor uses (c<character position>)
     let z = 0;
     for (const img of pg.el.querySelectorAll('img[data-hmp-doc-run]')) {
-      const p = byId.get(img.dataset.hmpDocRun); if (!p) continue;
       const r = img.getBoundingClientRect(); if (!r.width) continue;
-      out.push(rec(p, pg.index, toPt(pg, r), img, z++));
+      out.push({ id: img.dataset.hmpDocRun, page: pg.index, ...toPt(pg, r), crop: ZERO(), z: z++, kind: 'inline', can: { ...ALL }, why: { z: WHY_INLINE_Z }, image: domImage(img), el: img });
     }
   }
-  if (out.length || !pages.length) return out;
+  if (out.length || !pagesNow.length) return out;
+  const model = await docModel(ctx.file); if (!model) return [];
+  const pics = pictureRuns(model), byId = new Map(pics.map((p) => [p.id, p]));
+  const rec = (p, pageIdx, box, el, z, extra = {}) => ({ id: p.id, page: pageIdx, x: box.x, y: box.y, width: box.width, height: box.height, crop: ZERO(), z, kind: 'inline', can: { ...ALL }, why: { z: WHY_INLINE_Z }, image: docImage(model, p), el, ...extra });
+  const pages = pagesNow;
   // The page-by-page layout (a PDF drawn by pdf.js): look for the pictures in each page's drawing instructions and match them to the file's pictures in order and size.
   const placed = await pdfPlaced(pages);
   const taken = new Set(); let from = 0;

@@ -158,7 +158,7 @@ function collectTables(model) {
   return {fonts, colors};
 }
 
-const BLIP = {png: '\\pngblip', jpeg: '\\jpegblip', emf: '\\emfblip', wmf: '\\wmetafile8'};
+const BLIP = {png: '\\pngblip', jpeg: '\\jpegblip', emf: '\\emfblip', wmf: '\\wmetafile8', dib: '\\dibitmap0'};
 const hex = u8 => { let s = ''; for (let i = 0; i < u8.length; i++) s += (u8[i] < 16 ? '0' : '') + u8[i].toString(16); return s; };
 
 // Async generator of string chunks (ASCII). Memory: the model plus one chunk.
@@ -235,8 +235,9 @@ async function* saveChunks0(model, {signal} = {}) {
           if (r.h) hd += `\\pichgoal${Math.round(r.h * 15)}`;
         }
         yield hd + '\n';
-        for (let o = 0; o < bl.blob.size; o += 32768) {
-          const u8 = new Uint8Array(await bl.blob.slice(o, o + 32768).arrayBuffer());
+        const skip = bl.kind === 'dib' ? 14 : 0;   // the viewer put a BMP file header in front of a DIB; RTF holds the bare DIB
+        for (let o = skip; o < bl.blob.size; o += 32768) {
+          const u8 = new Uint8Array(await bl.blob.slice(o, Math.min(bl.blob.size, o + 32768)).arrayBuffer());
           let t = hex(u8), line = '';
           for (let k = 0; k < t.length; k += 128) line += t.slice(k, k + 128) + '\n';
           yield line;
