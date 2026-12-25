@@ -7,9 +7,11 @@ import { parseIcc } from './icc.mjs?v=0';
 import { viewState, MODE_KEY } from './modes.mjs?v=0';
 
 const loaded = []; // CMYK profiles loaded in this visit: [{ name, icc }]
-let overlay = null, cache = null, tf = null, tfKey = '', busy = false, queued = false, hooked = false, current = null;
+let overlay = null, tf = null, tfKey = '', busy = false, queued = false, upHooked = false, current = null;
+let caches = new WeakMap(); // per view of the picture (Window > New view): { canvas (null: nothing to show), key }
+const hooked = new WeakSet(); // the views whose pointerdown hides the proof
 
-const keyOf = v => [v.zoom, v.px, v.py, v.cv?.width, v.cv?.height, v.dpr].join('|');
+const keyOf = v => [v.zoom, v.px, v.py, v.cv?.width, v.cv?.height, v.dpr, v.rot || 0, v.flipped ? 1 : 0].join('|');
 const setupKey = (s, gamut) => s.kind === 'lab' ? 'lab' : [s.name, s.icc?.length || 0, s.intent, s.bpc, gamut].join('|');
 function setupOf(paint) {
   const v = viewState(paint.doc);
@@ -33,42 +35,59 @@ export async function refresh(paint) {
   if (!on) { stop(paint); return; }
   const s = setupOf(paint), key = setupKey(s, v.gamut);
   if (!tf || tfKey !== key) {
-    tf?.free(); tf = null; tfKey = key; cache = null;
+    tf?.free(); tf = null; tfKey = key; caches = new WeakMap();
     tf = await proofer(s.kind === 'lab' ? { lab: true } : { icc: s.icc, intent: s.intent, bpc: s.bpc, gamut: v.gamut });
     if (!tf) { v.proof = v.gamut = false; paint.toast('Proof colours need a newer browser here.'); stop(paint); return; }
   }
-  if (!overlay) overlay = paint.addOverlay((o, view) => { if (!cache || busy || cache.key !== keyOf(view)) return; o.globalCompositeOperation = 'destination-over'; o.drawImage(cache.canvas, 0, 0); });
-  if (!hooked && app.view?.stage) { // painting: show the live picture while the button is held
-    hooked = true;
-    app.view.stage.addEventListener('pointerdown', () => { busy = true; app.view.drawOverlay(); }, true);
-    const up = () => { if (!busy) return; busy = false; if (current) schedule(current); };
-    addEventListener('pointerup', up, true); addEventListener('pointercancel', up, true);
-  }
+  // the proof is a picture of the screen (the view may be turned: drawn without the overlay's turn); a view whose proof is
+  // out of date (the second view zoomed, say) asks for a new one
+  if (!overlay) overlay = paint.addOverlay((o, view) => {
+    const c = caches.get(view);
+    if (!c || c.key !== keyOf(view)) { if (!busy && current) schedule(current); return; }
+    if (!c.canvas || busy) return;
+    o.setTransform(1, 0, 0, 1, 0, 0); o.globalCompositeOperation = 'destination-over'; o.drawImage(c.canvas, 0, 0);
+  });
+  if (!upHooked) { upHooked = true; const up = () => { if (!busy) return; busy = false; if (current) schedule(current); }; addEventListener('pointerup', up, true); addEventListener('pointercancel', up, true); }
+  hookView(app.view);
   schedule(paint);
 }
 function schedule(paint) { if (queued) return; queued = true; requestAnimationFrame(() => requestAnimationFrame(() => { queued = false; try { compute(paint); } catch (e) { console.warn('[paint] proof', e); } })); }
-function stop(paint) { overlay?.(); overlay = null; cache = null; tf?.free(); tf = null; tfKey = ''; paint.app.view?.drawOverlay(); }
+// painting in a view: show the live picture while the button is held
+function hookView(v) { if (!v?.stage || hooked.has(v.stage)) return; hooked.add(v.stage); v.stage.addEventListener('pointerdown', () => { busy = true; v.drawOverlay(); }, true); }
+function stop(paint) { overlay?.(); overlay = null; caches = new WeakMap(); tf?.free(); tf = null; tfKey = ''; paint.app.view?.drawOverlay(); }
 
-// The proof of what the view shows now: the composite the view drew (read only), through the proof, over the backdrop.
+// The proof of what each view shows now: the composite the view drew (read only), through the proof, over the backdrop.
 function compute(paint) {
-  const v = paint.app.view, d = paint.doc;
+  const main = paint.app.view;
+  for (const v of [main, ...(main?.mirrors || [])]) computeView(paint, v);
+}
+function computeView(paint, v) {
+  const d = paint.doc;
   if (!tf || !v?.comp || !d) return;
-  if (v.channel && v.channel !== 'rgb') { cache = null; v.drawOverlay(); return; } // a single channel is shown: no proof
-  if (v.rotatePreview || paint.app.quickMask) { cache = null; v.drawOverlay(); return; }
-  const cw = v.comp.width, ch = v.comp.height;
-  const x0 = Math.max(0, Math.floor(v.sx(0))), y0 = Math.max(0, Math.floor(v.sy(0))), x1 = Math.min(cw, Math.ceil(v.sx(d.width))), y1 = Math.min(ch, Math.ceil(v.sy(d.height)));
-  if (x1 <= x0 || y1 <= y0) { cache = null; return; }
+  hookView(v);
+  const none = () => { caches.set(v, { canvas: null, key: keyOf(v) }); v.drawOverlay(); };
+  if (v.channel && v.channel !== 'rgb') return none(); // a single channel is shown: no proof
+  if (v.rotatePreview || paint.app.quickMask) return none();
+  // the picture's corners on screen (a turned or mirrored view too) and the box around them
+  const cw = v.comp.width, ch = v.comp.height, m = v.viewMatrix?.() || [v.zoom * v.dpr, 0, 0, v.zoom * v.dpr, v.sx(0), v.sy(0)];
+  const pts = [[0, 0], [d.width, 0], [d.width, d.height], [0, d.height]].map(([x, y]) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]);
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const x0 = Math.max(0, Math.floor(Math.min(...xs))), y0 = Math.max(0, Math.floor(Math.min(...ys))), x1 = Math.min(cw, Math.ceil(Math.max(...xs))), y1 = Math.min(ch, Math.ceil(Math.max(...ys)));
+  if (x1 <= x0 || y1 <= y0) return none();
   const w = x1 - x0, h = y1 - y0, img = v.comp.getContext('2d').getImageData(x0, y0, w, h);
   tf.apply(img.data, w * h);
-  const c = cache?.canvas || document.createElement('canvas');
+  const c = caches.get(v)?.canvas || document.createElement('canvas');
   if (c.width !== cw || c.height !== ch) { c.width = cw; c.height = ch; }
   const g = c.getContext('2d');
   g.clearRect(0, 0, cw, ch);
+  g.save();
+  if (v.turned) { g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.closePath(); g.clip(); } // the paper is the turned picture
   g.fillStyle = '#fff'; g.fillRect(x0, y0, w, h);
   if (v.checker) { g.fillStyle = v.checker; g.fillRect(x0, y0, w, h); }
+  g.restore();
   const t = document.createElement('canvas'); t.width = w; t.height = h; t.getContext('2d').putImageData(img, 0, 0);
   g.drawImage(t, x0, y0); t.width = 0;
-  cache = { canvas: c, key: keyOf(v) };
+  caches.set(v, { canvas: c, key: keyOf(v) });
   v.drawOverlay();
 }
 
