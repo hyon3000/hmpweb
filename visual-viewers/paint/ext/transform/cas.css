@@ -1,0 +1,13 @@
+/* Paint: the Content-aware scale window (cas-dialog.mjs): a preview on top, the settings below it. */
+#dlg-paint .pt-cas-dlg{width:min(440px,calc(100vw - 16px))}
+#dlg-paint .pt-cas{display:flex;flex-direction:column;gap:4px}
+#dlg-paint .pt-cas-view{position:relative;height:200px;background:#e8ecf3;border:1px solid #d4dae5;border-radius:4px;overflow:hidden}
+#dlg-paint .pt-cas-preview{display:block;width:100%;height:100%}
+#dlg-paint .pt-cas-busy{position:absolute;right:6px;bottom:4px;background:rgba(255,255,255,.85);border-radius:3px;padding:0 4px}
+#dlg-paint .pt-cas-busy:empty{display:none}
+#dlg-paint .pt-cas-size{margin:2px 0 4px;font-variant-numeric:tabular-nums}
+#dlg-paint .pt-cas-units{gap:12px}
+#dlg-paint .pt-cas-protect,#dlg-paint .pt-cas-scope{min-width:0;max-width:100%}
+#dlg-paint .pt-cas-note{color:#8a4b00}
+#dlg-paint .pt-cas-note:empty{display:none}
+@media (max-width:700px){#dlg-paint .pt-cas-view{height:150px}}

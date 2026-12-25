@@ -15,6 +15,15 @@ export const FEATURES = [
   () => import('./retouch/patch.mjs?v=0'),
   // (end of A)
   // B transform and view
+  () => import('./view/turn.mjs?v=0'),
+  () => import('./view/navigator.mjs?v=0'),
+  () => import('./view/views.mjs?v=0'),
+  () => import('./transform/warp.mjs?v=0'),
+  () => import('./transform/puppet.mjs?v=0'),
+  () => import('./transform/cage.mjs?v=0'),
+  () => import('./transform/cubism.mjs?v=0'),
+  () => import('./transform/cas.mjs?v=0'),
+  () => import('./transform/liquify.mjs?v=0'),
   // (end of B)
   // C non-destructive editing
   () => import('./live/adjust.mjs?v=0'),
