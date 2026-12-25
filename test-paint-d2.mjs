@@ -83,4 +83,15 @@ ok(familiesOf([{ family: 'Zed' }, { family: 'Arial' }, { family: 'Arial' }, { fa
 ok(filterFonts(['Arial Black', 'Arial', 'Times New Roman'], 'arial bl').join() === 'Arial Black' && filterFonts(['a', 'b', 'c'], '', 2).length === 2, 'font search');
 ok(fontNameFromFile('My_Font-Regular.ttf') === 'My Font' && fontNameFromFile('') === 'My font', 'font name from file');
 
+// the text tool's CSS font always ends in a generic family of the same kind, so a missing font (Segoe UI outside Windows) does not turn into serif
+{
+  const { fontCss } = await import('./visual-viewers/paint/paint-tools.mjs?v=0');
+  ok(fontCss({ font: 'Segoe UI', size: 24 }) === "24px 'Segoe UI', sans-serif", 'default font falls back to sans-serif');
+  ok(fontCss({ font: 'Georgia', size: 10, bold: true, italic: true }) === 'italic bold 10px Georgia, serif', 'a serif font falls back to serif');
+  ok(fontCss({ font: 'Courier New', size: 12 }, 2) === "24px 'Courier New', monospace", 'a fixed-width font falls back to monospace, scale applies');
+  ok(fontCss({ font: 'serif', size: 9 }) === '9px serif' && fontCss({ font: 'sans-serif', size: 9 }) === '9px sans-serif', 'a generic family gets no second one');
+  ok(fontCss({ font: "'Noto Sans KR'", size: 9 }) === "9px 'Noto Sans KR', sans-serif", 'an already quoted name is not quoted twice');
+  ok(fontCss({ font: "'My Font', Arial, sans-serif", size: 9 }) === "9px 'My Font', Arial, sans-serif", 'a font list is used as it is');
+}
+
 console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

@@ -535,7 +535,14 @@ export class MoveTool extends Tool {
 
 /* ----- text ----- */
 export const FONTS = ['Segoe UI', 'Arial', 'Calibri', 'Times New Roman', 'Georgia', 'Courier New', 'Verdana', 'Tahoma', 'Trebuchet MS', 'Comic Sans MS', 'Impact', 'Malgun Gothic', 'Noto Sans KR', 'serif', 'sans-serif', 'monospace', 'cursive'];
-export function fontCss(t, scale = 1) { const f = /[\s]/.test(t.font) && !/^['"]/.test(t.font) ? `'${t.font}'` : t.font; return `${t.italic ? 'italic ' : ''}${t.bold ? 'bold ' : ''}${Math.max(1, t.size * scale)}px ${f}`; }
+const GENERIC_FONTS = /^(serif|sans-serif|monospace|cursive|fantasy|system-ui|ui-serif|ui-sans-serif|ui-monospace)$/i;
+const SERIF_FONTS = /^(times new roman|times|georgia|garamond|cambria|book antiqua|palatino linotype|batang|nanum ?myeongjo|noto serif( kr)?)$/i;
+const MONO_FONTS = /^(courier new|courier|consolas|lucida console|menlo|monaco|d2coding|nanum ?gothic ?coding)$/i;
+// Font name -> CSS font with a generic family after it, so a computer without that font (e.g. 'Segoe UI' outside Windows) falls back to a look of the same kind instead of the browser's serif
+export function fontCss(t, scale = 1) {
+  const name = String(t.font || 'sans-serif').replace(/^['"]|['"]$/g, ''), list = name.includes(','), f = list ? String(t.font) : /\s/.test(name) ? `'${name}'` : name;
+  const generic = list || GENERIC_FONTS.test(name) ? '' : `, ${SERIF_FONTS.test(name) ? 'serif' : MONO_FONTS.test(name) ? 'monospace' : 'sans-serif'}`;
+  return `${t.italic ? 'italic ' : ''}${t.bold ? 'bold ' : ''}${Math.max(1, t.size * scale)}px ${f}${generic}`; }
 // Lines of text wrapped to width (document pixels) with ctx.font already set.
 export function wrapText(ctx, text, width) {
   const out = [];
