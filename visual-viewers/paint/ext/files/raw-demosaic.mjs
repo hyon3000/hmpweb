@@ -1,11 +1,19 @@
 // Camera raw: demosaicing of colour filter array (CFA) data, one output row at a time (so a 50-megapixel photo never needs
 // a full-size floating point colour copy).
-//   - Bayer patterns (any 2 x 2 arrangement with one colour twice on a diagonal): Malvar, He and Cutler, "High-quality
-//     linear interpolation for demosaicing of Bayer-patterned color images" (ICASSP 2004), the 5 x 5 gradient-corrected
-//     filters of the paper
+//   - Bayer patterns (any 2 x 2 arrangement with one colour twice on a diagonal): Hamilton-Adams adaptive colour plane
+//     interpolation, see below
 //   - any other pattern (X-Trans 6 x 6, four-colour 2 x 2, ...): the most frequent colour is interpolated from its
 //     neighbours first, then each other colour as a colour difference to it over a 5 x 5 window (smooth, never blocky)
 //   - superpixels: one output pixel per pattern block (2 x 2, or 3 x 3 blocks of X-Trans), for previews and small copies
+// Hamilton-Adams (Bayer): J. F. Hamilton Jr. and J. E. Adams Jr., "Adaptive color plane interpolation in single sensor color
+// electronic camera", US 5,629,734 (filed 1995) and US 5,652,621 (filed 1996), both Eastman Kodak and both expired; the method
+// is also in the open literature (e.g. Gunturk et al., IEEE Signal Processing Magazine 2005, section on edge-directed
+// interpolation). Green at a red or blue site: the horizontal and the vertical gradient (differences of the two green
+// neighbours plus the Laplacian of the same-colour samples two pixels away) are compared and the smaller one interpolates,
+// both are averaged when they are equal. Red and blue are interpolated as differences to green: at a green site from the
+// two neighbours of that colour on the row (or column), at the opposite colour's site along the diagonal with the smaller
+// gradient (both diagonals averaged when equal). Patent note: the 5 x 5 gradient-corrected linear filters of Microsoft's
+// ICASSP 2004 paper are deliberately not used, a US patent on them is still in force.
 // Input: rowOf(y), the linear values (0..1) of row y (0 .. h - 1) of a w x h area, read in order (the raw is decoded in
 // bands, never as a whole), the pattern { rows, cols, map } (map[r * cols + c] is the colour plane at pattern position
 // r, c) and the pattern phase of the area's top-left pixel. White balance multipliers are applied on the fly and the values
@@ -26,8 +34,9 @@ export class CfaRows {
   constructor({ rowOf, w, h, pat, phaseX = 0, phaseY = 0, planes, mul }) {
     Object.assign(this, { rowOf, w, h, pat, px: phaseX, py: phaseY, planes, mul: Float32Array.from(mul) });
     this.bayer = bayerOf(pat);
-    this.R = this.bayer ? 2 : 3; // rows of context each side
+    this.R = 3;                  // rows of context each side
     this.ring = new Map();       // y -> padded white-balanced row (Float32Array(w + 6))
+    this.gring = new Map();      // y -> Hamilton-Adams green row (Bayer)
     this.lring = new Map();      // y -> padded guide-colour row (general patterns)
     if (!this.bayer) this.prepareGeneral();
   }
@@ -47,30 +56,52 @@ export class CfaRows {
     this.ring.set(y, r);
     return r;
   }
-  drop(y) { for (const k of this.ring.keys()) if (k < y - this.R - 1) this.ring.delete(k); for (const k of this.lring.keys()) if (k < y - 3) this.lring.delete(k); }
+  drop(y) { for (const k of this.ring.keys()) if (k < y - this.R - 1) this.ring.delete(k); for (const k of this.lring.keys()) if (k < y - 3) this.lring.delete(k); for (const k of this.gring.keys()) if (k < y - 1) this.gring.delete(k); }
   row(y, out) {
     this.drop(y);
-    if (this.bayer) this.mhc(y, out); else this.general(y, out);
+    if (this.bayer) this.hamilton(y, out); else this.general(y, out);
   }
-  // Malvar-He-Cutler
-  mhc(y, out) {
-    const { w } = this, { g, a, b } = this.bayer;
-    const m2 = this.wb(y - 2), m1 = this.wb(y - 1), c0 = this.wb(y), p1 = this.wb(y + 1), p2 = this.wb(y + 2);
-    const G = out[g], A = out[a], B = out[b];
-    const rowA = (this.plane(0, y) === a || this.plane(1, y) === a); // does row y hold the A colour?
+  // green plane of row y (padded by 1: index x + 1 for x = -1 .. w), Hamilton-Adams: kept for rows y - 1 .. y + 1
+  greenRow(y) {
+    let r = this.gring.get(y);
+    if (r) return r;
+    const { w, pat, px, py } = this, { g } = this.bayer;
+    const m2 = this.wb(y - 2), m1 = this.wb(y - 1), c0 = this.wb(y), p1 = this.wb(y + 1), p2 = this.wb(y + 2), base = ((y + py) & 1) << 1;
+    r = new Float32Array(w + 2);
+    for (let x = -1; x <= w; x++) {
+      const i = x + 3, c = c0[i];
+      if (pat.map[base | ((x + px) & 1)] === g) { r[x + 1] = c; continue; }
+      const l = c0[i - 1], rt = c0[i + 1], u = m1[i], d = p1[i], c2 = 2 * c;
+      const dh = Math.abs(l - rt) + Math.abs(c2 - c0[i - 2] - c0[i + 2]), dv = Math.abs(u - d) + Math.abs(c2 - m2[i] - p2[i]);
+      const v = dh < dv ? (l + rt) * 0.5 + (c2 - c0[i - 2] - c0[i + 2]) * 0.25
+        : dv < dh ? (u + d) * 0.5 + (c2 - m2[i] - p2[i]) * 0.25
+        : (l + rt + u + d) * 0.25 + (4 * c - c0[i - 2] - c0[i + 2] - m2[i] - p2[i]) * 0.125;
+      r[x + 1] = v < 0 ? 0 : v > 1 ? 1 : v;
+    }
+    this.gring.set(y, r);
+    return r;
+  }
+  hamilton(y, out) {
+    const { w, pat, px, py } = this, { g, a, b } = this.bayer;
+    const m1 = this.wb(y - 1), c0 = this.wb(y), p1 = this.wb(y + 1);
+    const gm = this.greenRow(y - 1), gc = this.greenRow(y), gn = this.greenRow(y + 1);
+    const G = out[g], A = out[a], B = out[b], base = ((y + py) & 1) << 1, rowA = pat.map[base] === a || pat.map[base | 1] === a; // does row y hold the A colour?
+    const cl = v => (v < 0 ? 0 : v > 1 ? 1 : v);
     for (let x = 0; x < w; x++) {
-      const i = x + 3, pl = this.plane(x, y), c = c0[i];
+      const i = x + 3, pl = pat.map[base | ((x + px) & 1)], c = c0[i];
       if (pl === g) {
-        // green site: the colour of this row horizontally, the other vertically
-        const hor = (5 * c + 4 * (c0[i - 1] + c0[i + 1]) - (c0[i - 2] + c0[i + 2]) - (m1[i - 1] + m1[i + 1] + p1[i - 1] + p1[i + 1]) + 0.5 * (m2[i] + p2[i])) * 0.125;
-        const ver = (5 * c + 4 * (m1[i] + p1[i]) - (m2[i] + p2[i]) - (m1[i - 1] + m1[i + 1] + p1[i - 1] + p1[i + 1]) + 0.5 * (c0[i - 2] + c0[i + 2])) * 0.125;
+        // green site: one colour is on the row (left and right), the other in the column (above and below)
+        const hor = (c0[i - 1] + c0[i + 1]) * 0.5 + c - (gc[x] + gc[x + 2]) * 0.5, ver = (m1[i] + p1[i]) * 0.5 + c - (gm[x + 1] + gn[x + 1]) * 0.5;
         G[x] = c;
-        if (rowA) { A[x] = hor; B[x] = ver; } else { B[x] = hor; A[x] = ver; }
+        if (rowA) { A[x] = cl(hor); B[x] = cl(ver); } else { B[x] = cl(hor); A[x] = cl(ver); }
       } else {
-        const gg = (4 * c + 2 * (c0[i - 1] + c0[i + 1] + m1[i] + p1[i]) - (c0[i - 2] + c0[i + 2] + m2[i] + p2[i])) * 0.125;
-        const other = (6 * c + 2 * (m1[i - 1] + m1[i + 1] + p1[i - 1] + p1[i + 1]) - 1.5 * (c0[i - 2] + c0[i + 2] + m2[i] + p2[i])) * 0.125;
+        // site of the colour pl: the other colour comes from the diagonal with the smaller gradient
+        const gg = gc[x + 1], g2 = 2 * gg, ne = m1[i + 1], sw = p1[i - 1], nw = m1[i - 1], se = p1[i + 1];
+        const gne = gm[x + 2], gsw = gn[x], gnw = gm[x], gse = gn[x + 2];
+        const dn = Math.abs(ne - sw) + Math.abs(g2 - gne - gsw), dp = Math.abs(nw - se) + Math.abs(g2 - gnw - gse);
+        const o = dn < dp ? (ne + sw) * 0.5 + (g2 - gne - gsw) * 0.5 : dp < dn ? (nw + se) * 0.5 + (g2 - gnw - gse) * 0.5 : (ne + sw + nw + se) * 0.25 + gg - (gne + gsw + gnw + gse) * 0.25;
         G[x] = gg;
-        if (pl === a) { A[x] = c; B[x] = other; } else { B[x] = c; A[x] = other; }
+        if (pl === a) { A[x] = c; B[x] = cl(o); } else { B[x] = c; A[x] = cl(o); }
       }
     }
   }
