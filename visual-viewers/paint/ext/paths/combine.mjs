@@ -14,7 +14,7 @@ export function combine(paint, op, other) {
   if (!NAMES[op]) throw paint.friendly('This path operation is not available.');
   const subs = combinePaths(path, other, op);
   if (!subs.length) { paint.toast(EMPTY[op]); return null; }
-  app.pathStep(NAMES[op], () => { setSubs(path, subs); app.paths.splice(app.paths.indexOf(other), 1); app.currentPath = path; });
+  paint.pathStep(NAMES[op], () => { setSubs(path, subs); paint.paths.splice(paint.paths.indexOf(other), 1); paint.selectPath(path); });
   paint.toast(`${NAMES[op]}: "${path.name}" now has ${countAnchors(path)} anchor points.`);
   return path;
 }
@@ -23,7 +23,7 @@ export function merge(paint) {
   if (!path) throw paint.friendly('Pick a path in the Paths panel first.');
   const subs = mergePath(path);
   if (!subs.length) { paint.toast('This path does not enclose any area, so there is nothing to merge.'); return null; }
-  app.pathStep('Merge shapes', () => setSubs(path, subs));
+  paint.pathStep('Merge shapes', () => setSubs(path, subs));
   return path;
 }
 

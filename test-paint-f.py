@@ -161,7 +161,7 @@ def tabs_part(tag):
     @part('tabs')
     def _():
         open_file(pic_a)
-        check('Open on the starting picture replaces the blank one (still one picture, no tab bar)', js('return __T.app.fileName') == 'alpha.png' and js("return document.querySelector('#dlg-paint .pt-slot-top').hidden") is True, str(js('return __T.tabs()')))
+        check('Open on the starting picture replaces the blank one (still one picture, no tab bar, the top slot takes no room)', js('return __T.app.fileName') == 'alpha.png' and js("const b = document.querySelector('#dlg-paint .pt-tabs'), s = document.querySelector('#dlg-paint .pt-slot-top'); return (!b || b.hidden) && s.getBoundingClientRect().height === 0") is True, str(js('return __T.tabs()')))
         js("__T.app.setTool('pencil');__T.app.setColor('fg',[250,0,250,255]);")
         js("const a=__T.app;a.beginStep('dot');const l=a.layer;a.history.touch(l,{x:5,y:5,w:3,h:3});for(let y=5;y<8;y++)for(let x=5;x<8;x++){const i=(y*l.width+x)*4;l.data[i]=250;l.data[i+1]=0;l.data[i+2]=250;l.data[i+3]=255}a.endStep();a.view.invalidateAll()")
         open_file(pic_b)
@@ -194,7 +194,7 @@ def tabs_part(tag):
         dlg_btn('Cancel'); no_dlg()
         check('  Cancel keeps it', len(js('return __T.tabs()')) == 2)
         d.find_elements(By.CSS_SELECTOR, '#dlg-paint .pt-tab-x')[0].click(); dlg_wait('Paint'); dlg_btn("Don't save"); no_dlg(); time.sleep(.5)
-        check("  Don't save closes it, the other picture shows", js('return __T.app.fileName') == 'beta.png' and js("return document.querySelector('#dlg-paint .pt-slot-top').hidden") is True, str(js('return __T.tabs()')))
+        check("  Don't save closes it, the other picture shows", js('return __T.app.fileName') == 'beta.png' and js("const b = document.querySelector('#dlg-paint .pt-tabs'), s = document.querySelector('#dlg-paint .pt-slot-top'); return (!b || b.hidden) && s.getBoundingClientRect().height === 0") is True, str(js('return __T.tabs()')))
     @part('memory')
     def _():
         # store is read once per page: set it through the Preferences field instead

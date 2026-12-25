@@ -3,7 +3,7 @@
 // No browser.  Run: node test-paint-f.mjs
 import { readFileSync } from 'node:fs';
 import { App, DEFAULT_OPTS } from './visual-viewers/paint/paint.mjs?v=0';
-import { Ext } from './visual-viewers/paint/ext/index.mjs?v=0';
+import { Ext, PaintApi } from './visual-viewers/paint/ext/index.mjs?v=0';
 import { createDoc, getPixel } from './visual-viewers/paint/paint-doc.mjs?v=0';
 import { makeTool } from './visual-viewers/paint/paint-tools.mjs?v=0';
 import { menuDefs } from './visual-viewers/paint/paint-shell.mjs?v=0';
@@ -15,7 +15,7 @@ import batch from './visual-viewers/paint/ext/app/batch.mjs?v=0';
 import script, { EXAMPLES } from './visual-viewers/paint/ext/app/script.mjs?v=0';
 import recovery from './visual-viewers/paint/ext/app/recovery.mjs?v=0';
 import share, { wallpaperPlacement, screenPixels } from './visual-viewers/paint/ext/app/share.mjs?v=0';
-import prefs, { clampPref, checkerPattern } from './visual-viewers/paint/ext/app/prefs.mjs?v=0';
+import prefs, { clampPref } from './visual-viewers/paint/ext/app/prefs.mjs?v=0';
 import theme from './visual-viewers/paint/ext/app/theme.mjs?v=0';
 import measureF, { measure, inUnit, unitText, straightenAngle } from './visual-viewers/paint/ext/app/measure.mjs?v=0';
 import * as AC from './visual-viewers/paint/ext/app/actions-core.mjs?v=0';
@@ -324,9 +324,12 @@ const touch = (app, x, y, v = 255) => stepFn(app, 'dot', () => { const l = app.l
 /* ---------- preferences, measure, share ---------- */
 {
   check(clampPref('historySteps', 9999) === 500 && clampPref('checker', 1) === 4 && clampPref('autosaveMin', 'abc') === 0 && clampPref('gridStep', 17.4) === 17, 'preferences are kept inside their limits');
-  let made = null; const ctx = { createPattern: (c, r) => ({ c, r }) };
-  const pat = checkerPattern(ctx, 10, () => ({ width: 0, height: 0, getContext: () => ({ fillRect() {}, set fillStyle(v) {} }) }));
-  check(pat.r === 'repeat' && pat.c.width === 20, 'checkerboard tile of the chosen size'); void made;
+  { // grid colour and checkerboard size go through paint.setViewOptions (the view draws them)
+    const a = headlessApp([]), p = new PaintApi(a.ext, { id: 'test.view' }, null); a.view.checker = 'old';
+    p.setViewOptions({ gridColor: '#ff0000', checkerSize: 16 });
+    check(a.view.gridColor === '#ff0000' && a.view.checkerSize === 16 && a.view.checker === null && JSON.stringify(p.viewOptions()) === '{"gridColor":"#ff0000","checkerSize":16}', 'preferences: grid colour and checkerboard size reach the view');
+    p.setViewOptions({ gridColor: '', checkerSize: 1 }); check(a.view.gridColor === '' && a.view.checkerSize === 4, '  back to Paint\'s own grid colour; the size is kept inside its limits');
+  }
   const m = measure({ x: 0, y: 0 }, { x: 3, y: -4 });
   check(m.length === 5 && Math.abs(m.angle - 53.13) < 0.01, 'measure: length and angle (counter-clockwise): ' + JSON.stringify(m));
   check(measure({ x: 1, y: 1 }, { x: 1, y: 1 }).length === 0 && Math.abs(measure({ x: 0, y: 0 }, { x: -5, y: 0 }).angle) === 180, 'measure: zero and straight left');

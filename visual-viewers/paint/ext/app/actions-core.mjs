@@ -50,22 +50,21 @@ export function freeName(list, name) { let n = name, k = 2; while (list.some(a =
 // Plays the enabled steps on the open picture. { signal, onStep(i, n), dialogs: true|false } (dialogs: false runs effects without
 // their windows, for batches). Returns { done, skipped: [text] } and never throws for a step that is not available.
 export async function playSteps(paint, steps, { signal, onStep, dialogs = true } = {}) {
-  const app = paint.app, skipped = [];
+  const skipped = [];
   const list = steps.filter(s => s.on !== false);
-  const effects = list.some(s => s.kind === 'effect') ? await app.effectList() : [];
+  const effects = list.some(s => s.kind === 'effect') ? await paint.effectList() : [];
   const items = list.some(s => s.kind === 'command') ? await paint.menuItems() : [];
-  const { applyEffect } = await import('../../paint-effects.mjs?v=0');
   let done = 0;
   for (let i = 0; i < list.length; i++) {
     if (signal?.aborted) throw paint.abortError();
     const s = list[i];
     onStep?.(i, list.length);
-    await app.commitPending();
+    await paint.commitPending();
     try {
       if (s.kind === 'effect') {
         const e = effects.find(x => x.id === s.id);
         if (!e) { skipped.push(`${s.name} is not available`); continue; }
-        if (s.dialog && dialogs) await paint.openFilter(s.id, s.params); else await applyEffect(app, e, s.params);
+        if (s.dialog && dialogs) await paint.openFilter(s.id, s.params); else await paint.applyEffect(e.id, s.params);
       } else if (s.kind === 'command') {
         const key = s.path.join('\u0001'), it = items.find(x => x.path.join('\u0001') === key) || items.find(x => x.path.map(p => p.replace(/[….]+$/, '')).join('\u0001') === s.path.map(p => p.replace(/[….]+$/, '')).join('\u0001'));
         if (!it) { skipped.push(`${s.path[s.path.length - 1]} is not available`); continue; }

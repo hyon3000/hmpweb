@@ -7,12 +7,6 @@ import { docsFor } from './docs.mjs?v=0';
 // Pure: the settings with their limits (used by the window and by tests).
 export const LIMITS = { gridStep: [0, 1024], checker: [4, 32], historySteps: [5, 500], memoryMp: [0, 400], autosaveMin: [0, 60], scriptSeconds: [5, 600] };
 export const clampPref = (key, v) => { const [lo, hi] = LIMITS[key]; v = Math.round(+v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : lo; };
-// A checkerboard tile pattern of `size` css pixels (canvas pattern made by the caller's canvas factory).
-export function checkerPattern(ctx, size, make = () => document.createElement('canvas')) {
-  const c = make(); c.width = c.height = size * 2;
-  const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, size * 2, size * 2); g.fillStyle = '#d6d6d6'; g.fillRect(0, 0, size, size); g.fillRect(size, size, size, size);
-  return ctx.createPattern(c, 'repeat');
-}
 
 export default {
   id: 'app.prefs',
@@ -23,23 +17,12 @@ export default {
     paint.addMenuItem({ menu: 'Edit', label: 'Preferences…', after: 'Keyboard shortcuts…', run: () => dialog() });
     paint.addCommand({ id: 'app.prefs-open', name: 'Open Preferences', run: () => dialog() });
 
-    let gridPatched = false;
     function applyGrid() {
       const v = app.view; if (!v) return;
       v.gridStep = store.get('gridStep', 0);
-      if (!gridPatched && typeof v.drawGrid === 'function') { // the grid's colour: the same drawing with another stroke colour
-        gridPatched = true;
-        const orig = v.drawGrid.bind(v);
-        v.drawGrid = o => { const col = store.get('gridColor', ''); if (!col) return orig(o); return orig(new Proxy(o, { get: (t, k) => { const x = t[k]; return typeof x === 'function' ? x.bind(t) : x; }, set: (t, k, val) => { t[k] = k === 'strokeStyle' ? col : val; return true; } })); };
-      }
-      v.drawOverlay?.();
+      paint.setViewOptions({ gridColor: store.get('gridColor', '') }); // (redraws the grid)
     }
-    function applyChecker() {
-      const v = app.view, n = store.get('checker', 8); if (!v || typeof document === 'undefined') return;
-      const ctx = document.createElement('canvas').getContext('2d');
-      v.checker = checkerPattern(ctx, Math.round(n * (v.dpr || 1)));
-      v.invalidateAll?.();
-    }
+    function applyChecker() { paint.setViewOptions({ checkerSize: store.get('checker', 8) }); }
     function applyHistory() {
       const n = store.get('historySteps', 100);
       if (app.history) app.history.maxSteps = n;

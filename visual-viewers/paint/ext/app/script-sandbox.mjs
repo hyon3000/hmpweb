@@ -67,20 +67,17 @@ export function makeApi(paint, { maxPixels = 5e7, blocked = ['File'] } = {}) {
       return paint.layers.indexOf(l);
     },
     setActive: ({ layer }) => { layerAt(layer); paint.setActive(layer); return true; },
-    effects: async () => (await paint.app.effectList()).map(e => ({ id: e.id, name: e.name, group: e.group, params: (e.params || []).map(p => p.key) })),
+    effects: async () => (await paint.effectList()).map(e => ({ id: e.id, name: e.name, group: e.group, params: (e.params || []).map(p => p.key) })),
     commands: async () => (await menu()).map(i => i.path.join(' > ')),
     runCommand: async ({ name }) => {
       const want = String(name || '').replace(/\s*>\s*/g, ' > '), it = (await menu()).find(i => i.path.join(' > ') === want || i.path.join(' > ').replace(/[….]+(?= >|$)/g, '') === want.replace(/[….]+(?= >|$)/g, ''));
       if (!it) throw friendly(`There is no menu command "${name}". paint.commands() lists them.`);
       if (!it.enabled()) throw friendly(`"${name}" cannot be used right now.`);
-      await paint.app.commitPending(); await it.run(); return true;
+      await paint.commitPending(); await it.run(); return true;
     },
     applyEffect: async ({ id, params }) => {
-      const e = (await paint.app.effectList()).find(x => x.id === id); if (!e) throw friendly(`There is no effect "${id}". paint.effects() lists them.`);
-      const { applyEffect } = await import('../../paint-effects.mjs?v=0');
-      await paint.app.commitPending();
-      const ok = await applyEffect(paint.app, e, params && typeof params === 'object' ? params : {});
-      return !!ok;
+      const e = (await paint.effectList()).find(x => x.id === id); if (!e) throw friendly(`There is no effect "${id}". paint.effects() lists them.`);
+      return paint.applyEffect(e.id, params && typeof params === 'object' ? params : {});
     },
   };
 }

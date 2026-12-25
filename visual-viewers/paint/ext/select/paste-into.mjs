@@ -14,16 +14,10 @@ async function clipboardPicture(paint) {
   return paint.app.clip?.img || null;
 }
 // A picture floating over a new layer (with an optional layer mask) inside one open undo step: put down, it lands on that
-// layer; cancelled, the layer goes away again. Returns { layer, float }. (A helper for the feature API.)
+// layer; cancelled, the layer goes away again (paint.float). Returns { layer, float }.
 export function floatOnNewLayer(paint, img, { name = 'Layer', mask = null, x = 0, y = 0, stepName = 'Paste' } = {}) {
-  const app = paint.app, d = app.doc;
-  const layer = paint.createLayer(d.width, d.height, { name });
-  if (mask) layer.mask = mask;
-  const float = app.floatImage({ width: img.width, height: img.height, data: new Uint8ClampedArray(img.data) }, x, y, stepName, layer); // opens the step
-  app.history.saveStructure(); // inside that step: cancel and undo remove the layer
-  d.layers.splice(Math.min(d.layers.length, app.active + 1), 0, layer);
-  app.view.invalidateAll(); app.view.invalidate(); app.onLayers?.(); app.refreshPanels?.();
-  return { layer, float };
+  const float = paint.float(img, { x, y, name: stepName, newLayer: name, mask });
+  return { layer: float.layer, float };
 }
 // The selection as a layer mask over the whole picture (Paste outside: the rest of the picture)
 export function selectionMask(sel, outside = false) {
@@ -33,7 +27,7 @@ export function selectionMask(sel, outside = false) {
 }
 export async function pasteInto(paint, { outside = false, img = null } = {}) {
   const app = paint.app;
-  await app.commitPending();
+  await paint.commitPending();
   const sel = paint.selection;
   if (!sel) { paint.toast(outside ? 'Select an area first: the picture is pasted around it.' : 'Select an area first: the picture is pasted inside it.'); return null; }
   img ||= await clipboardPicture(paint);

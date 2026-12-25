@@ -539,6 +539,76 @@ function fakeWorker({ ms = 5, crashAtStart = false, crashOn = null } = {}) {
   check(flattenRegion(app.doc, { x: 0, y: 0, w: 2, h: 2 }).data[0] === 255, '  the hook goes when Paint closes');
 }
 
+/* ---------- helpers promoted into the API (round 3): documents, effects, pixels version, history steps, whole-picture event, guides, floats, picture data ---------- */
+{
+  const app = headlessApp([{ id: 'test.api3', setup(p) { p.addPictureData({ id: 'test.notes', get: doc => doc.__notes, set: (doc, v) => { doc.__notes = v; } }); } }], { w: 40, h: 30 });
+  installPathCommands(app); await new Promise(r => setTimeout(r, 0));
+  const api = app.ext.features[0].api, D = api.documents;
+  // documents without the tabs feature: one picture
+  check(D.list().length === 1 && D.active === 1 && D.tabs === false && D.get(1).width === 40 && D.get(2) === null && await D.switch(1) === true && await D.close(1) === false, 'documents without tabs: one picture, nothing to switch or close');
+  check(api.addDocument(createDoc(8, 6), 'tab.png', { newTab: true }) === null && app.doc.width === 40, '  addDocument({ newTab }) without tabs: null, the open picture stays');
+  const keep = app.doc; check(api.addDocument(createDoc(8, 6), 'new.png', { changed: true }) === 1 && app.doc.width === 8 && app.fileName === 'new.png' && app.dirty, '  addDocument() opens it in place; changed: true counts as unsaved');
+  app.openDoc(keep, 'Untitled.png');
+  // with a provider (the tabs feature)
+  const calls = []; api.provideDocuments({ list: () => [{ id: 1, active: false }, { id: 7, active: true }], active: 7, tabsOn: () => true, switchTo: async id => { calls.push('switch ' + id); return true; }, close: async id => { calls.push('close ' + id); return true; }, drop: async id => { calls.push('drop ' + id); return true; }, addTemp: (doc, name) => { calls.push('temp ' + name); return 9; }, onChange: () => () => {} });
+  const D2 = api.documents;
+  check(D2.tabs && D2.active === 7 && D2.list().length === 2 && api.addDocument(createDoc(4, 4), 'b.png', { newTab: true }) === 9 && await D2.close(7, { discard: true }) && await D2.close(1) && await D2.switch(1), 'documents with tabs go to the tabs feature');
+  check(calls.join() === 'temp b.png,drop 7,close 1,switch 1', '  addTemp, drop (discard), close (asks), switch: ' + calls.join());
+  api.provideDocuments(null); check(api.documents.list().length === 1, '  provideDocuments(null): back to one picture');
+  // pixels version and history steps
+  const v0 = api.pixelsVersion, seen = []; const off = api.on('pixels', e => seen.push(e.version));
+  await api.step('Paint', () => { const L = api.layer; api.touch(L, { x: 2, y: 3, w: 4, h: 2 }); L.data[(3 * L.width + 2) * 4] = 1; });
+  const v1 = api.pixelsVersion, st = api.historyStep();
+  check(v1 !== v0 && seen.includes(v1), 'pixelsVersion changes after a step that changes pixels, with a "pixels" event');
+  check(st.name === 'Paint' && st.layers.length === 1 && st.layers[0].layer === api.layer && !st.layers[0].mask && st.layers[0].rect.x === 0 && st.layers[0].rect.w >= 6 && !st.structure && !st.selection, '  historyStep(): the layer whose pixels it changed, and the box: ' + JSON.stringify({ ...st, layers: st.layers.map(x => x.rect) }));
+  api.pathStep('New path', () => { const pth = { name: 'P', closed: false, points: [{ x: 1, y: 1, hx: 0, hy: 0 }, { x: 9, y: 9, hx: 0, hy: 0 }] }; api.paths.push(pth); api.selectPath(pth); });
+  check(api.pixelsVersion === v1 && api.historyStep().structure === true && api.currentPath === api.paths[0], '  a path step does not change it (and pathStep(name, fn) made the step, selectPath set the current path)');
+  await app.undo(); await app.undo(); check(api.pixelsVersion !== v1, '  undo of a pixel step changes it');
+  await app.redo(); await app.redo(); off();
+  // pathStep(name) for a drag
+  let h = api.pathStep('Move anchor points'); api.paths[0].points[0].x = 5; h.end(); h.end();
+  check(app.history.names().at(-1) === 'Move anchor points' && api.paths[0].points[0].x === 5, 'pathStep(name) opens a step for a drag: end() makes it (once)');
+  h = api.pathStep('Move anchor points'); api.paths[0].points[0].x = 30; h.cancel();
+  check(api.paths[0].points[0].x === 5 && app.history.names().filter(n => n === 'Move anchor points').length === 1, '  cancel() puts the paths back, no step');
+  check(api.subpathsOf(api.paths[0]).length === 1 && api.pathPolygons(api.paths[0])[0].length >= 2 && api.pathMask({ name: 'q', closed: true, points: [{ x: 2, y: 2, hx: 0, hy: 0 }, { x: 12, y: 2, hx: 0, hy: 0 }, { x: 12, y: 12, hx: 0, hy: 0 }, { x: 2, y: 12, hx: 0, hy: 0 }] }).data[7 * 40 + 7] === 255, 'subpathsOf, pathPolygons and pathMask (default: the picture size)');
+  // whole-picture changes carry their matrix; listeners work inside the step
+  const evs = []; const off2 = api.on('picture-transform', e => { evs.push({ ...e, open: app.history.active }); const L = api.layers[0]; api.setLayer(L, { ext: { ...(L.ext || {}), turned: (L.ext?.turned || 0) + 1 } }); });
+  await app.rotateImage(90); off2();
+  check(evs.length === 1 && evs[0].name === 'Rotate right' && JSON.stringify(evs[0].matrix) === '[0,1,-1,0,30,0]' && evs[0].width === 30 && evs[0].height === 40 && evs[0].oldWidth === 40 && evs[0].oldHeight === 30 && evs[0].open, '"picture-transform": name, matrix, sizes, inside the open step: ' + JSON.stringify(evs[0]));
+  check(api.layers[0].ext.turned === 1 && api.paths[0].points[0].x === 30 - 1 && app.history.names().at(-1) === 'Rotate right', '  a listener\'s change and the paths are part of that one step');
+  await app.undo(); check(!api.layers[0].ext?.turned && app.doc.width === 40 && api.paths[0].points[0].x === 5, '  and undo takes it all back');
+  // effects
+  const list = await api.effectList(), inv = list.find(e => e.id === 'threshold');
+  check(list.length > 20 && inv, 'effectList(): Paint\'s effects (' + list.length + '), e.g. ' + inv?.id);
+  check(await api.applyEffect('no-such-effect') === false, '  applyEffect(unknown id): false');
+  const before = api.layer.data.slice(), nSteps = app.history.index;
+  check(await api.applyEffect(inv.id, {}) === true && api.layer.data.some((v, k) => v !== before[k]) && app.history.index === nSteps + 1, '  applyEffect(id) changes the picture as one step: ' + app.history.names().at(-1));
+  const img = { width: 2, height: 1, data: new Uint8ClampedArray([10, 20, 30, 255, 0, 0, 0, 255]) }, out = await api.runEffect(inv.id, img, {});
+  check(out.width === 2 && out.data.some((v, k) => v !== img.data[k]) && img.data[0] === 10 && await api.runEffect('no-such-effect', img) === null, 'runEffect(id, image): a new image (the given one unchanged), null for an unknown effect');
+  let run = api.effectRunner(inv.id, () => {}); for (let k = 0; !run && k < 40; k++) { await new Promise(r => setTimeout(r, 50)); run = api.effectRunner(inv.id); }
+  check(typeof run === 'function' && run(img, {})?.width === 2 && api.effectRunner('no-such-effect') === null, 'effectRunner(id): runs at once (null for an unknown effect)');
+  // guides, selected layers, status
+  api.setGuides([{ axis: 'x', pos: 10 }, { axis: 'y', pos: '5' }, { axis: 'z', pos: 1 }, null]); app.view.guides = app.view.guides || [];
+  check(JSON.stringify(api.guides) === '[{"axis":"x","pos":10},{"axis":"y","pos":5}]', 'guides / setGuides (bad ones left out): ' + JSON.stringify(api.guides));
+  app.notes.length = 0; api.status('Hello.'); api.lockedNote(); check(app.notes[0][0] === 'Hello.' && /locked/.test(app.notes[1][0]) && Array.isArray(api.selectedLayers()), 'status(), lockedNote(), selectedLayers()');
+  check(JSON.stringify(api.files.sniffSize(new Uint8Array([0x89, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 1, 0, 0, 0, 0, 200]))) === '{"w":256,"h":200}', 'files.sniffSize(bytes): a PNG\'s size from its header');
+  // floating pictures (the page's Float is stood in for: it needs a canvas)
+  app.floatImage = function (fimg, x, y, name, layer) { this.beginStep(name); this.float = { img: fimg, x, y, layer, name, quad: null, matrix: () => [2, 0, 0, 2, x, y], remove() {} }; return this.float; };
+  const nLayers = api.layers.length, fl = api.float(red(4, 4), { x: 3, y: 2, name: 'Paste into', newLayer: 'Pasted', mask: { x: 0, y: 0, width: 40, height: 30, data: new Uint8Array(1200).fill(255) } });
+  check(fl.active && api.layers.length === nLayers + 1 && fl.layer.name === 'Pasted' && fl.layer.mask && app.float.layer === fl.layer && app.history.active, 'float(img, { newLayer, mask }): a new layer with its mask, in the float\'s open step');
+  fl.cancel(); check(!fl.active && api.layers.length === nLayers && !app.history.active, '  cancel() takes the layer away again');
+  const pr = api.transformImage(red(4, 4), { x: 5, y: 6, hide: api.layer }); await new Promise(r => setTimeout(r, 0));
+  check(app.float && api.layer.width === 1, 'transformImage(): handles round the picture, hide shows the layer empty meanwhile');
+  await app.commitFloat(); const res = await pr;
+  check(JSON.stringify(res) === '{"matrix":[2,0,0,2,5,6],"quad":null}' && api.layer.width === 40 && !app.history.active && !app.float, '  put down: { matrix, quad }, nothing drawn, the layer as before: ' + JSON.stringify(res));
+  const pr2 = api.transformImage(red(4, 4)); await new Promise(r => setTimeout(r, 0)); await app.undo();
+  check(await pr2 === null && !app.float, '  Undo (or Esc) while it floats: null');
+  // picture data (kept elsewhere by a feature) for copies that keep everything
+  app.doc.__notes = ['a']; check(JSON.stringify(api.pictureData()) === '{"test.notes":["a"]}', 'pictureData(): every feature\'s addPictureData');
+  const d2 = createDoc(2, 2); api.restorePictureData({ 'test.notes': ['b'], other: 1 }, d2); check(d2.__notes[0] === 'b', '  restorePictureData() gives it back');
+  delete app.floatImage;
+}
+
 /* ---------- tool groups (Photoshop-style toolbox slots) ---------- */
 {
   const IDS = ['move', 'marquee', 'lasso', 'quick-select', 'crop', 'eyedropper', 'healing', 'brush', 'clone', 'history', 'eraser', 'fill', 'blur', 'dodge', 'pen', 'type', 'path-select', 'shape', 'hand', 'zoom'];

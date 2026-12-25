@@ -3,7 +3,7 @@
 // builds the window (menus, ribbon, toolbox, panels, status bar) and the dialogs.
 import { createDoc, createLayer, copyLayer, layerRect, intersect, union, readRegion, writeRegion, growLayer, compositeInto, contentBounds, History, getPixel, flattenRegion } from './paint-doc.mjs?v=0';
 import { makeMask, cloneMask, combine, invertMask, isEmpty, maskBounds, featherMask, smoothMask, growMask, shrinkMask, borderMask, floodMask } from './paint-mask.mjs?v=0';
-import { affine, chain, translate, rotation, scaling, skewing, bounds as mBounds, pixelBox, rotate90, flipH, flipV, resize as resizeImg } from './paint-geom.mjs?v=0';
+import { affine, chain, translate, rotation, scaling, skewing, bounds as mBounds, pixelBox, rotate90, flipH, flipV, resize as resizeImg, decompose, apply as applyM } from './paint-geom.mjs?v=0';
 import { renderGradient, putThrough, solidImage, patternImage, makePattern } from './paint-fill.mjs?v=0';
 import { View, composite } from './paint-view.mjs?v=0';
 import { attachPointer, makeTool, Float, selHandles } from './paint-tools.mjs?v=0';
@@ -91,7 +91,9 @@ export class App {
     this.savedStep = null; this.trimmed = false;
     return H;
   }
-  afterHistory() { this.shell?.sync(); this.refreshPanels(); this.ext?.emit('history'); }
+  afterHistory() { this.shell?.sync(); this.refreshPanels(); this.ext?.emit('history'); this.pixelsNow(); }
+  // 'pixels' (paint.on): pixels or layers may have changed (paint.pixelsVersion is new)
+  pixelsNow() { const v = this.history?.version; if (v !== undefined && v !== this.seenPixels) { this.seenPixels = v; this.ext?.emit('pixels', { version: v }); } }
 
   /* ---------- opening and closing ---------- */
   async onOpen() {
@@ -352,9 +354,28 @@ export class App {
     this.shell.sync(); this.onFloatChange();
     return this.float;
   }
+  // paint.float / paint.transformImage: a floating picture with handles in its own open step. newLayer: { name, mask } puts it on
+  // a new layer above the active one (made in the same step: cancel and undo take it away); matrix / quad: where it starts;
+  // hide: a layer shown empty meanwhile; claim(result): put down, nothing is drawn and claim gets { matrix, quad } (the step is
+  // given up, the caller makes its own); cancelled, claim gets null.
+  floatOn(img, { x = 0, y = 0, name = 'Paste', layer = this.layer, newLayer = null, matrix = null, quad = null, hide = null, claim = null } = {}) {
+    const d = this.doc, src = { width: img.width, height: img.height, data: new Uint8ClampedArray(img.data) };
+    let l = layer;
+    if (newLayer) { l = createLayer(d.width, d.height, { name: newLayer.name || 'Layer' }); if (newLayer.mask) l.mask = newLayer.mask; }
+    const f = this.floatImage(src, x, y, name, l);
+    if (newLayer || hide) this.history.saveStructure();
+    if (newLayer) { d.layers.splice(Math.min(d.layers.length, this.active + 1), 0, l); this.onLayers?.(); this.refreshPanels?.(); }
+    if (hide) Object.assign(hide, { width: 1, height: 1, data: new Uint8ClampedArray(4) });
+    if (matrix) { const k = decompose(matrix), c = applyM(matrix, img.width / 2, img.height / 2); Object.assign(f, { cx: c[0], cy: c[1], sx: k.scaleX, sy: k.scaleY, angle: k.angle, skx: k.skewX, sky: 0 }); }
+    if (quad) f.quad = quad.map(p => [p[0], p[1]]);
+    if (claim) f.claim = claim;
+    this.view.invalidateAll(); this.view.invalidate(); this.onFloatChange();
+    return { f, layer: l };
+  }
   onFloatChange() { this.shell?.syncFloat?.(); }
   async commitFloat() {
     const f = this.float; if (!f) return;
+    if (f.claim) { const r = { matrix: f.matrix(), quad: f.quad ? f.quad.map(p => [p[0], p[1]]) : null }; f.remove(); this.float = null; this.cancelStep(); this.view.invalidateAll(); this.shell.sync(); f.claim(r); return; }
     if (this.committing) return this.committing;
     const big = f.w * f.h > 2e6;
     const run = async () => {
@@ -385,7 +406,7 @@ export class App {
     this.committing = run().finally(() => { this.committing = null; });
     return this.committing;
   }
-  cancelFloat() { const f = this.float; if (!f) return; f.remove(); this.float = null; this.cancelStep(); this.shell.sync(); }
+  cancelFloat() { const f = this.float; if (!f) return; f.remove(); this.float = null; this.cancelStep(); this.shell.sync(); if (f.claim) { this.view.invalidateAll(); f.claim(null); } }
   // Ctrl/Alt+drag: leave a copy where the picture is now and go on moving it.
   stampFloat() {
     const f = this.float; if (!f) return;
@@ -488,7 +509,7 @@ export class App {
   // matrix: the affine change of the picture's points (paint-geom.mjs), which the paths follow; without it the paths go.
   // Undo brings back the picture and the paths of before.
   eachLayer(name, fn, { width, height, keepSel = false, matrix = null } = {}) {
-    const paths = this.paths.length > 0;
+    const paths = this.paths.length > 0, W0 = this.doc.width, H0 = this.doc.height;
     if (paths) this.beginPathStep(name); // (opens the step with the paths of now kept for undo)
     else { this.beginStep(name, false); this.history.saveStructure(); }
     for (const l of this.doc.layers) {
@@ -505,8 +526,15 @@ export class App {
     }
     if (width) { this.doc.width = width; this.doc.height = height; }
     if (!keepSel) this.sel = null;
-    if (paths) { this.transformPaths(matrix); this.endPathStep(); } else this.endStep();
+    if (paths) this.transformPaths(matrix);
+    this.pictureMoved(name, matrix, W0, H0);
+    if (paths) this.endPathStep(); else this.endStep();
     this.view.invalidateAll(); this.view.fit(); this.shell.sync();
+  }
+  // A whole-picture change (turn, flip, resize, skew, canvas size, crop) inside its open step: features move their own data
+  // with the picture ('picture-transform' event: matrix maps old picture pixels to new ones; paths are moved by Paint itself).
+  pictureMoved(name, matrix, oldWidth, oldHeight) {
+    if (matrix) this.ext?.emit('picture-transform', { name, matrix: matrix.slice(), width: this.doc.width, height: this.doc.height, oldWidth, oldHeight });
   }
   async resizeImage(w, hgt, filter = this.opts.filter) {
     await this.commitPending();
@@ -587,12 +615,14 @@ export class App {
   fitCanvasTo(r) {
     const d = this.doc, x0 = Math.min(0, r.x), y0 = Math.min(0, r.y), x1 = Math.max(d.width, r.x + r.w), y1 = Math.max(d.height, r.y + r.h);
     if (x0 === 0 && y0 === 0 && x1 === d.width && y1 === d.height) return false;
-    const paths = this.paths.length > 0;
+    const paths = this.paths.length > 0, W0 = d.width, H0 = d.height;
     if (paths) this.beginPathStep('Canvas size'); // (inside the open step: the paths move with the picture)
     this.history.saveStructure();
     for (const l of d.layers) { l.x -= x0; l.y -= y0; if (l.mask) l.mask = { ...l.mask, x: l.mask.x - x0, y: l.mask.y - y0 }; }
     d.width = x1 - x0; d.height = y1 - y0;
-    if (paths) { this.transformPaths(translate(-x0, -y0)); this.endPathStep(); }
+    if (paths) this.transformPaths(translate(-x0, -y0));
+    this.pictureMoved('Canvas size', translate(-x0, -y0), W0, H0);
+    if (paths) this.endPathStep();
     if (this.sel) this.sel = null;
     this.view.px += x0 * this.view.zoom; this.view.py += y0 * this.view.zoom; this.view.fit();
     return true;
@@ -735,7 +765,7 @@ export class App {
     if (doc.layers.length > 1 && !this.advanced) this.status(`This picture has ${doc.layers.length} layers. Turn on Advanced to see them.`);
     if (notes?.length) this.status(notes.join(' '));
     this.shell.sync(); this.refreshPanels();
-    this.ext.emit('doc');
+    this.ext.emit('doc'); this.pixelsNow();
   }
   // Several documents (a feature keeps the others): everything that belongs to the open picture, and switching to another.
   docState() {
@@ -755,7 +785,7 @@ export class App {
     if (s.zoom) { v.zoom = s.zoom; v.px = s.px; v.py = s.py; v.fitted = s.fitted; v.clampPan(); } else v.fit();
     v.invalidateAll(); v.invalidate(); v.selChanged();
     this.shell.sync(); this.refreshPanels(); this.onView?.();
-    this.ext.emit('doc');
+    this.ext.emit('doc'); this.pixelsNow();
   }
   // what Open, drop and Paste from file accept: the browser's pictures, the io library's files and the features' formats
   openAccept(more = '') { return 'image/*,.psd,.psb,.ora,.xcf,.tif,.tiff,.bmp,.ico,.svg,.webp,.avif,.heic,.jxl,.tga,.pcx' + more + this.ext.openExtensions().map(e => ',' + e).join(''); }

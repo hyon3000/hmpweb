@@ -8,14 +8,19 @@ export function packLayer(l) {
   if (l.mask?.data) o.mask = { ...l.mask, data: new Uint8Array(l.mask.data) };
   return o;
 }
-export const packDoc = (doc, name) => ({ name, width: doc.width, height: doc.height, resolution: doc.resolution, layers: doc.layers.map(packLayer) });
+// A picture: its layers, the features' data of the document (doc.ext) and of the picture kept elsewhere (paint.pictureData)
+export const packDoc = (doc, name, extras = null) => {
+  const out = { name, width: doc.width, height: doc.height, resolution: doc.resolution, layers: doc.layers.map(packLayer) };
+  for (const [k, v] of [['ext', doc.ext], ['extras', extras && Object.keys(extras).length ? extras : undefined]]) if (v !== undefined) { try { out[k] = structuredClone(v); } catch { /* not copyable: the picture is kept without it */ } }
+  return out;
+};
 export const bytesOf = docs => docs.reduce((n, d) => n + d.layers.reduce((m, l) => m + (l.data?.length || 0) + (l.mask?.data?.length || 0), 0), 0);
 // Is there room? estimate: { quota, usage } from navigator.storage.estimate(), or null when the browser cannot tell (then: yes, up to 1 GB).
 export function roomFor(bytes, estimate) {
   if (!estimate || !estimate.quota) return bytes < 1e9;
   return estimate.quota - (estimate.usage || 0) > bytes * 1.25 + 5e6;
 }
-export const unpackDoc = d => ({ doc: { width: d.width, height: d.height, resolution: d.resolution, layers: d.layers.map(l => ({ ...l, data: l.data instanceof Uint8ClampedArray ? l.data : new Uint8ClampedArray(l.data) })) }, name: d.name });
+export const unpackDoc = d => ({ doc: { width: d.width, height: d.height, resolution: d.resolution, layers: d.layers.map(l => ({ ...l, data: l.data instanceof Uint8ClampedArray ? l.data : new Uint8ClampedArray(l.data) })), ...(d.ext ? { ext: d.ext } : {}) }, name: d.name, extras: d.extras || null });
 export class Recovery {
   constructor(adapter) { this.db = adapter; }
   async save(docs, { estimate = null, now = Date.now() } = {}) {

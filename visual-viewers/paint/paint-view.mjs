@@ -156,7 +156,7 @@ export class View {
     if (rot) { const [cx, cy] = [this.sx(d.width / 2), this.sy(d.height / 2)]; ctx.translate(cx, cy); ctx.rotate(rot * Math.PI / 180); ctx.translate(-cx, -cy); }
     const x0 = this.sx(0), y0 = this.sy(0), x1 = this.sx(d.width), y1 = this.sy(d.height);
     ctx.shadowColor = 'rgba(0,0,0,.25)'; ctx.shadowBlur = 6 * dpr; ctx.fillStyle = '#fff'; ctx.fillRect(x0, y0, x1 - x0, y1 - y0); ctx.shadowColor = 'transparent';
-    if (!this.checker) this.checker = makeChecker(ctx, Math.round(8 * dpr));
+    if (!this.checker) this.checker = makeChecker(ctx, Math.round((this.checkerSize || 8) * dpr)); // (checkerSize, gridColor: paint.setViewOptions)
     ctx.fillStyle = this.checker; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
     // all layers into the composite (transparent), then onto the checkerboard
     const c = this.comp.getContext('2d');
@@ -224,7 +224,7 @@ export class View {
     const d = this.doc, s = this.gridSpacing(), dpr = this.dpr;
     const x0 = Math.max(0, Math.floor(-this.px / this.zoom / s) * s), x1 = Math.min(d.width, Math.ceil((this.W - this.px) / this.zoom));
     const y0 = Math.max(0, Math.floor(-this.py / this.zoom / s) * s), y1 = Math.min(d.height, Math.ceil((this.H - this.py) / this.zoom));
-    o.save(); o.lineWidth = 1; o.strokeStyle = this.zoom >= 6 && s === 1 ? 'rgba(128,128,128,.45)' : 'rgba(80,120,200,.35)';
+    o.save(); o.lineWidth = 1; o.strokeStyle = this.gridColor || (this.zoom >= 6 && s === 1 ? 'rgba(128,128,128,.45)' : 'rgba(80,120,200,.35)');
     o.beginPath();
     for (let x = x0; x <= x1; x += s) { const X = Math.round(this.sx(x)) + 0.5; o.moveTo(X, Math.max(0, this.sy(0))); o.lineTo(X, Math.min(this.ov.height, this.sy(d.height))); }
     for (let y = y0; y <= y1; y += s) { const Y = Math.round(this.sy(y)) + 0.5; o.moveTo(Math.max(0, this.sx(0)), Y); o.lineTo(Math.min(this.ov.width, this.sx(d.width)), Y); }

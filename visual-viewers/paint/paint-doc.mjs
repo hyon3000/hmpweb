@@ -225,9 +225,13 @@ export function flattenRegion(doc, r = { x: 0, y: 0, w: doc.width, h: doc.height
 }
 
 /* ---------- history ---------- */
+let versions = 0; // History.version numbers, unique across all histories
+// Did step s change pixels or layers (not only the document's feature data, such as paths)?
+const changesPixels = s => s.tiles.length > 0 || (!!s.before && (!s.after || !sameStructure({ ...s.before, ext: null }, { ...s.after, ext: null })));
 export class History {
   constructor(doc, { maxSteps = 100, maxBytes = 768 * 1048576, onChange = () => {} } = {}) {
     this.doc = doc; this.steps = []; this.index = 0; this.cur = null; this.depth = 0;
+    this.version = ++versions; // a new number whenever pixels or layers may have changed (a step done, undone, redone or cancelled)
     this.maxSteps = maxSteps; this.maxBytes = maxBytes; this.onChange = onChange; this.selection = null; this.extra = null;
   }
   // Steps nest: only the outermost begin/end pair makes a history entry.
@@ -269,6 +273,7 @@ export class History {
     if (s.before) s.bytes += retainedBytes(s.before, s.after);
     this.steps.length = this.index;
     this.steps.push(s); this.index++;
+    if (changesPixels(s)) this.version = ++versions;
     this.trim();
     this.onChange();
     return s;
@@ -279,6 +284,7 @@ export class History {
     if (!s) return;
     for (let k = s.tiles.length - 1; k >= 0; k--) putTile(s.tiles[k], s.tiles[k].data);
     if (s.before) restore(this.doc, s.before);
+    if (changesPixels(s)) this.version = ++versions;
   }
   trim() {
     let bytes = this.steps.reduce((n, s) => n + s.bytes, 0);
@@ -294,6 +300,7 @@ export class History {
     const s = this.steps[--this.index];
     for (let k = s.tiles.length - 1; k >= 0; k--) swapTile(s.tiles[k]);
     if (s.before) restore(this.doc, s.before);
+    if (changesPixels(s)) this.version = ++versions;
     this.onChange();
     return s;
   }
@@ -302,6 +309,7 @@ export class History {
     const s = this.steps[this.index++];
     if (s.after) restore(this.doc, s.after);
     for (const t of s.tiles) swapTile(t);
+    if (changesPixels(s)) this.version = ++versions;
     this.onChange();
     return s;
   }

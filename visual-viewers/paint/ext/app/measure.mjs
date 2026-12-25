@@ -28,7 +28,7 @@ export default {
       return `Length ${unitText(m.length, u, dpi)}${u === 'px' ? '' : ` (${Math.round(m.length * 10) / 10} px)`} · Angle ${m.angle}° · Across ${Math.round(Math.abs(m.dx) * 10) / 10}, down ${Math.round(Math.abs(m.dy) * 10) / 10} px`;
     };
     const brief = () => { if (!a || !b) return 'Drag to measure'; const m = measure(a, b); return `${unitText(m.length, paint.app.units || 'px', paint.doc.resolution || 96)} · ${m.angle}°`; };
-    const show = () => { if (readout) readout.textContent = brief(); paint.app.status?.(text()); paint.view.redrawOverlay(); };
+    const show = () => { if (readout) readout.textContent = brief(); paint.status(text()); paint.view.redrawOverlay(); };
     const near = (p, q) => q && Math.hypot(p.x - q.x, p.y - q.y) * paint.view.zoom <= 12;
     paint.addStyle(new URL('./app.css?v=0', import.meta.url));
     paint.on('doc', () => { a = b = drag = null; });
@@ -68,7 +68,7 @@ export default {
       const deg = straightenAngle(a, b);
       if (Math.abs(deg) < 0.01) { paint.toast('The line is already level.'); return; }
       a = b = null; show();
-      await paint.app.rotateImage(deg);
+      await paint.rotate(deg);
       paint.toast(`Turned the picture by ${deg}°. Undo (Ctrl+Z) puts it back.`);
     }
   },
