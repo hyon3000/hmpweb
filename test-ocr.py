@@ -126,6 +126,10 @@ try:
     check('drag selection returns the words (>= 95 %)', acc >= 0.95, f'{acc:.3f}')
     check('Ctrl+C copy event carries the selection', bool(cp) and scangen.accuracy(exp1, [cp]) >= 0.95, repr((cp or '')[:40]))
     check('copy keeps line breaks', (sel or '').count('\n') >= len(exp1) // 2, (sel or '').count('\n'))
+    # that drag was the first press on the page: it loads the picture tools (hmp-page-main.js onFirstPress -> doc-picture.mjs press). A scanned page is one
+    # big picture, but the press was on recognised text, so the verdict must be "no picture" and nothing may be selected (else the next click moves the page picture)
+    pv = wait(lambda: js("const p=globalThis.hmpPicPress;return !p?'no press seen':p.hit===undefined?null:p.hit?'picture':'text'"), 60)
+    check('press on recognised text does not select the scanned page as a picture', pv == 'text' and not js("return !!document.querySelector('.hmp-pic[data-sel]')"), pv)
     # 4. find (only if the document find exists)
     has_find = js("return !!(globalThis.hmpDocFind&&globalThis.hmpDocFind.register)")
     if has_find: check('hmpDocFind registry present (data adapter not needed for DOM find)', True)
@@ -158,9 +162,14 @@ try:
     # 6. save through the viewer's own save path
     before = set(os.listdir(dl))
     in_frame(lambda: js("PDFViewerApplication.downloadOrSave()"))
-    out = wait(lambda: [f for f in os.listdir(dl) if f not in before and f.endswith('.pdf')], 60)
-    check('save produced a PDF named "(searchable)"', bool(out) and 'searchable' in out[0], out)
-    if out:
+    # Firefox first writes a download under a random temporary name (e.g. bQkaBp9U.pdf) and renames it when done: wait for the final name
+    def saved():
+        fs = [f for f in os.listdir(dl) if f not in before]
+        return None if any(f.endswith('.part') for f in fs) else [f for f in fs if f.endswith('.pdf') and 'searchable' in f]
+    out = wait(saved, 60) or [f for f in os.listdir(dl) if f not in before]
+    named = bool(out) and 'searchable' in out[0] and out[0].endswith('.pdf')
+    check('save produced a PDF named "(searchable)"', named, out)
+    if named:
         op = dl / out[0]; txt = subprocess.run(['pdftotext', '-layout', str(op), '-'], capture_output=True, text=True).stdout
         flat = ''.join(txt.split())
         got1 = [l for l in txt.split('\n')]
