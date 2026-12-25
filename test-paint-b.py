@@ -582,6 +582,89 @@ try:
         errs = js('return __errs') or []
         check('tabs: no page errors', not errs, str(errs[:6]))
 
+    @part('featurelayers')
+    def _():
+        # group C's feature layers (an adjustment layer with a mask, a live filter) in a turned view and in the second view
+        js("""__T.app.setTool('brush'); __T.app.setAdvanced(true); const W = 400, H = 300, d = new Uint8ClampedArray(W * H * 4);
+          for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) d.set(x < 200 ? (y < 150 ? [200, 40, 40, 255] : [40, 60, 200, 255]) : (y < 150 ? [40, 160, 60, 255] : [220, 200, 40, 255]), (y * W + x) * 4);
+          __T.app.openDoc({ width: W, height: H, resolution: 96, layers: [{ name: 'Background', x: 0, y: 0, width: W, height: H, data: d, opacity: 1, visible: true, blend: 'normal' }] }, 'test-quarters.png');
+          __T.app.view.setTurn(0, false); __T.app.view.fit();
+          const P = __T.api('view.turn'), m = P.makeMask(); for (let y = 0; y < H; y++) m.data.fill(255, y * W, y * W + 200); P.setSelection(m);""")
+        time.sleep(.3)
+        menu('Adjustments', 'New adjustment layer', 'Invert…')
+        ok = dlg_wait('Invert'); dlg_btn('OK'); no_dlg(); time.sleep(.6)
+        check('an Invert adjustment layer whose mask is the left half', ok and js("const l = __T.app.doc.layers[__T.app.doc.layers.length - 1]; return l.ext?.type === 'adjust' && !!l.mask"))
+        def shown(x, y, mirror=False):
+            v = '__T.app.view.mirrors.values().next().value' if mirror else '__T.app.view'
+            return js(f"const v = {v}, s = v.stage.getBoundingClientRect(), p = v.toScreen(arguments[0], arguments[1]), r = v.cv.getBoundingClientRect(), k = v.cv.width / r.width; return Array.from(v.cv.getContext('2d').getImageData(Math.round((s.left + p.x - r.left) * k), Math.round((s.top + p.y - r.top) * k), 1, 1).data)", x, y)
+        spots = [(100, 75), (300, 75), (100, 225), (300, 225)]
+        # what each spot should look like: the flattened picture (feature layers included) there
+        def want(): return js("const img = __T.api('view.turn').renderImage(), W = __T.app.doc.width; return arguments[0].map(([x, y]) => Array.from(img.data.subarray((y * W + x) * 4, (y * W + x) * 4 + 3)))", [list(p) for p in spots])
+        def same(mirror=False):
+            w = want(); r = [shown(x, y, mirror)[:3] for x, y in spots]
+            return all(near(a, b, 12) for a, b in zip(r, w)), [r, w]
+        w = want()
+        check('upright: the left half is inverted, the right half is not', near(w[0], [55, 215, 215], 3) and near(w[1], [40, 160, 60], 3) and near(w[2], [215, 195, 55], 3) and same()[0], str(same()[1]))
+        js("__T.app.view.setTurn(30)"); time.sleep(.6)
+        ok, r = same(); check('turned 30°: the adjustment layer and its mask lie on the same picture parts', ok, str(r))
+        js("__T.app.view.setTurn(-120, true)"); time.sleep(.6)
+        ok, r = same(); check('turned −120° and mirrored: the same', ok, str(r))
+        shot('b19-adjust-layer-turned-1280', 'an Invert adjustment layer masked to the left half, the view turned −120° and mirrored')
+        js("__T.app.view.setTurn(0, false)"); menu('Window', 'New view'); time.sleep(.5)
+        js("const m = __T.app.view.mirrors.values().next().value; m.setTurn(45); m.fit()"); time.sleep(.8)
+        ok, r = same(True); check('the second view (turned 45°) shows the adjustment layer the same', ok, str(r))
+        # a live filter (Posterize) on the picture layer instead
+        js("const P = __T.api('view.turn'); for (const l of [...__T.app.doc.layers]) if (l.ext?.type === 'adjust') P.removeLayer(l); __T.app.setActive(0);")
+        menu('Layer', 'Live filters', 'Add live filter…')
+        ok = dlg_wait('Add a live filter')
+        js("const g = __T.topDlg(), s = g.querySelector('input[type=search]'); s.value = 'Posterize'; s.dispatchEvent(new Event('input'));"); time.sleep(.3)
+        dlg_btn('Next'); ok = ok and dlg_wait('Live filter: Posterize'); dlg_btn('OK'); no_dlg(); idle(30)
+        live = lambda: js("return __T.app.doc.layers[0].ext?.type || null") == 'live' and not near(want()[1], [40, 160, 60], 2)
+        check('a live Posterize filter on the picture layer', ok and wait(live, 15), str(want()))
+        wait(lambda: same()[0], 10)
+        ok, r = same(); check('upright main view: the picture is shown posterized', ok, str(r))
+        wait(lambda: same(True)[0], 10)
+        ok, r = same(True); check('the second view (turned 45°) shows the live filter too', ok, str(r))
+        js("__T.app.view.setTurn(75)"); time.sleep(.8)
+        ok, r = same(); check('the main view turned 75° shows it too', ok, str(r))
+        shot('b20-live-filter-two-views-1280', 'a live Posterize filter, main view turned 75°, second view turned 45°')
+        menu('Window', 'Close the second view'); js("__T.app.view.setTurn(0, false)")
+        errs = js('return __errs') or []
+        check('feature layers: no page errors', not errs, str(errs[:6]))
+
+    @part('proof')
+    def _():
+        # View > Proof colours (group E) in a turned view and in the second view: the proof lies on the picture where it is shown
+        js("__T.app.setTool('brush'); __T.app.setAdvanced(true); __T.newPicture(400, 300, 'photo'); __T.app.view.setTurn(0, false); __T.app.view.fit()"); time.sleep(.4)
+        menu('View', 'Proof colours'); time.sleep(1.5)
+        # the overlay over a picture point is the proof of the picture shown under it (opaque, and close to the shown colour)
+        probe = """const v = arguments[2] ? __T.app.view.mirrors.values().next().value : __T.app.view, r = v.ov.getBoundingClientRect(), k = v.ov.width / r.width;
+          const x = Math.round((arguments[0] - r.left) * k), y = Math.round((arguments[1] - r.top) * k);
+          const a = Array.from(v.ov.getContext('2d').getImageData(x, y, 1, 1).data), b = Array.from(v.cv.getContext('2d').getImageData(x, y, 1, 1).data); return [a, b];"""
+        def proof_at(x, y, mirror=False):
+            X, Y = js(f"const v = {'__T.app.view.mirrors.values().next().value' if mirror else '__T.app.view'}, r = v.stage.getBoundingClientRect(), p = v.toScreen(arguments[0], arguments[1]); return [r.left + p.x, r.top + p.y]", x, y)
+            return js(probe, X, Y, mirror)
+        # (a colour CMYK cannot print comes out duller, so a turned proof is compared with the upright proof of the same spot)
+        def close(a, b, t=45): return a[3] > 200 and b[3] > 200 and all(abs(a[i] - b[i]) <= t for i in range(3))
+        pts = [(60, 60), (340, 60), (200, 150), (60, 240), (340, 240), (150, 120), (250, 180)]
+        up = [proof_at(x, y) for x, y in pts]
+        a, b = up[2]
+        check('proof colours: the proof covers the picture (upright view)', a[3] > 200 and all(abs(a[i] - b[i]) <= 60 for i in range(3)), str([a, b]))
+        js("__T.app.view.setTurn(30)"); time.sleep(1.5)
+        res = [proof_at(x, y) for x, y in pts[:5]]
+        check('proof colours in a view turned 30°: the proof lies on the picture where it is shown (as the upright proof there)', all(close(r[0], u[0]) for r, u in zip(res, up)), str([(r[0], u[0]) for r, u in zip(res, up)]))
+        out = js("const v=__T.app.view, r=v.ov.getBoundingClientRect(), k=v.ov.width/r.width; const q=v.toScreen(-20, -20); const d=v.ov.getContext('2d').getImageData(Math.round(q.x*k), Math.round(q.y*k), 1, 1).data; return Array.from(d)")
+        check('  and the backdrop beside the turned picture shows no proof paper', out[3] < 30, str(out))
+        shot('b17-proof-turned-1280', 'View > Proof colours with the view turned 30°: the proof lies on the turned picture')
+        js("__T.app.view.setTurn(0)"); menu('Window', 'New view'); time.sleep(.5)
+        js("const m=__T.app.view.mirrors.values().next().value; m.setTurn(45); m.zoomTo(1.5)"); time.sleep(1.5)
+        res = [proof_at(x, y, True) for x, y in pts[5:] + pts[2:3]] # (spots the second view shows)
+        check('proof colours in the second view (turned 45°, zoom 150 %): the proof lies on the picture there too', all(close(r[0], u[0]) for r, u in zip(res, up[5:] + up[2:3])), str([(r[0], u[0]) for r, u in zip(res, up[5:] + up[2:3])]))
+        shot('b18-proof-two-views-1280', 'Proof colours in both views; the second view turned 45°')
+        menu('Window', 'Close the second view'); menu('View', 'Proof colours'); time.sleep(.3)
+        errs = js('return __errs') or []
+        check('proof: no page errors', not errs, str(errs[:6]))
+
     @part('morebox')
     def _():
         # the options bar's "More" box opens under the bar, in the same place, also when the view is turned
