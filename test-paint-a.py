@@ -236,6 +236,9 @@ def run_width(W, H, tag):
         readout = js("return document.querySelector('#dlg-paint .pt-bsdlg .pt-bs-readout').textContent")
         check(f'{tag}: the Pen tab test pad shows the pen pressure and tilt', 'Pen pressure 0.80' in readout and 'tilt 30°' in readout, readout)
         shot(f'a-{sfx}-brush-settings-pen', 'Brush settings: Pen tab after drawing on the test pad with a pen')
+        # the Pen tab is taller than the room under the options bar: the window scrolls inside, ends above the status bar (zoom), its Close button in view
+        fit = js("const d=__T.openDlg('Brush settings'), r=d.getBoundingClientRect(), q=[...d.querySelectorAll('.pt-dlg-actions button')].find(b => b.textContent === 'Close').getBoundingClientRect(), s=document.querySelector('#dlg-paint .pt-statusbar').getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom), Math.round(s.top), innerHeight, q.top >= 0 && q.bottom <= s.top + 1]")
+        check(f'{tag}: Brush settings (Pen tab) fits on the screen above the status bar, its Close button in view', fit[1] <= fit[2] + 1 and fit[4], 'top, bottom, status bar top, innerHeight, Close in view: %s' % fit)
         js("[...__T.openDlg('Brush settings').querySelectorAll('.pt-dlg-actions button')].find(b => b.textContent === 'Close').click()"); time.sleep(.3)
         check(f'{tag}: Brush settings closes', not js("return !!__T.openDlg('Brush settings')"))
 
