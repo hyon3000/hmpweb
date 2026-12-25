@@ -3,7 +3,7 @@
 // (liquify-worker.mjs, with a progress bar and Cancel) and writes it as one undo step. Cancel leaves the picture as it was.
 // The layer keeps its size and place: pixels pushed beyond its edge are cut off there (as at the canvas edge in Photoshop),
 // and with a selection only the selected part changes.
-// No key: Photoshop's Shift+Ctrl+X is Cut in Paint (paint.mjs reads Ctrl+X without looking at Shift).
+// Key: Shift+Ctrl+X, as in Photoshop (Ctrl+X alone cuts).
 const loadDialog = () => import('./liquify-dialog.mjs?v=0');
 const loadEngine = () => import('./liquify-field.mjs?v=0');
 const WORKER = new URL('./liquify-worker.mjs?v=0', import.meta.url);
@@ -75,7 +75,7 @@ export default {
   name: 'Liquify',
   setup(paint) {
     paint.addStyle(new URL('./liquify.css?v=0', import.meta.url));
-    paint.addMenuItem({ menu: 'Effects', label: 'Liquify…', after: 'Fade the last effect…', separator: true, run: () => open(paint) });
+    paint.addMenuItem({ menu: 'Effects', label: 'Liquify…', key: 'Shift+Ctrl+X', after: 'Fade the last effect…', separator: true, run: () => open(paint) });
     paint.addCommand({ id: 'transform.liquify', name: 'Liquify…', run: () => open(paint) });
   },
 };

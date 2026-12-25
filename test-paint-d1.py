@@ -150,9 +150,12 @@ try:
     launch(1280, 800)
     with section('open'):
         check('Paint opens with the test hooks', install() is True)
-        tools = js("return [...document.querySelectorAll('#dlg-paint [data-tool]')].map(b => b.dataset.tool)")
-        check('the toolbox has Direct selection, Magnetic lasso and Quick selection', all(t in tools for t in ['direct-select', 'magnetic-lasso', 'quick-select']), str(tools))
-        check('  in their places (after the Pen, the polygon lasso and the magic wand)', tools.index('direct-select') == tools.index('pen') + 1 and tools.index('magnetic-lasso') == tools.index('select-poly') + 1 and tools.index('quick-select') == tools.index('wand') + 1, str(tools))
+        # the toolbox groups tools like Photoshop: one slot per group, the others in the slot's flyout
+        slots = js("return __T.app.shell.toolSlots().map(s => [s.group, s.tools.map(r => r[0])])")
+        groups = {g: t for g, t in slots if g}
+        check('the toolbox has Direct selection, Magnetic lasso and Quick selection', 'direct-select' in groups.get('path-select', []) and 'magnetic-lasso' in groups.get('lasso', []) and 'quick-select' in groups.get('quick-select', []), str(slots))
+        order = [g for g, _ in slots]
+        check('  in their groups and places (lasso: after the polygon lasso; with the magic wand; Direct selection after the Pen)', groups['lasso'] == ['select-free', 'select-poly', 'magnetic-lasso'] and groups['quick-select'] == ['wand', 'quick-select'] and order.index('path-select') == order.index('pen') + 1, str(slots))
         check('no feature failed to start', not [w for w in (js('return __warns') or []) if 'could not start' in w], str(js('return __warns')))
         js("__T.app.view.actual()"); time.sleep(.3)
 

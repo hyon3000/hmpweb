@@ -16,7 +16,7 @@ function preview(paint) {
 }
 export async function saveProject(paint) {
   await paint.app.commitPending?.();
-  const doc = paint.doc, guides = paint.app.view?.guides;
+  const doc = paint.doc, guides = paint.guides;
   const blob = await paint.job('Saving the project…', () => writeProject({
     doc, active: paint.layers.indexOf(paint.layer), paths: paint.paths, guides: Array.isArray(guides) ? guides : [],
     snapshots: snapshotsOf(doc), extra: extras.get(doc)?.extra, kept: extras.get(doc)?.kept, preview: preview(paint),
@@ -28,8 +28,7 @@ function restore(paint) {
   pending.delete(paint.doc);
   if ((r.extra && Object.keys(r.extra).length) || r.kept?.length) extras.set(paint.doc, { extra: r.extra, kept: r.kept });
   if (Array.isArray(r.paths) && r.paths.length) { paint.paths.push(...r.paths); paint.pathsChanged(); }
-  const g = paint.app.view?.guides; // (no API for guides yet: the view's own list is filled in place)
-  if (Array.isArray(g) && Array.isArray(r.guides) && r.guides.length) { g.splice(0, g.length, ...r.guides.filter(x => x && (x.axis === 'x' || x.axis === 'y' || typeof x.axis === 'string') && Number.isFinite(x.pos))); paint.view.redrawOverlay(); }
+  if (Array.isArray(r.guides) && r.guides.length) paint.setGuides(r.guides);
   if (Array.isArray(r.snapshots)) setSnapshots(paint.doc, r.snapshots);
   if (Number.isInteger(r.active) && r.active >= 0 && r.active < paint.layers.length) paint.setActive(r.active);
   paint.app.refreshPanels?.();

@@ -44,8 +44,6 @@ function cut(data, mx, my, mw, mh, r, fill = 0) {
   if (x1 > x0) for (let y = y0; y < y1; y++) out.set(data.subarray((y - my) * mw + (x0 - mx), (y - my) * mw + (x1 - mx)), (y - r.y) * r.w + (x0 - r.x));
   return out;
 }
-// a layer mask inside r (its background outside its box), whether it is switched on or not
-const maskBytes = (m, r) => cut(m.data, m.x || 0, m.y || 0, m.width, m.height, r, m.background ?? 0);
 
 // The choices of the Protect list: [value, name]. Saved channels of another size (made before a resize) are left out.
 export function protectChoices(paint) {
@@ -57,7 +55,7 @@ export function protectChoices(paint) {
 // The protect mask for rectangle box (0..255 per pixel), or null.
 function protectMask(paint, protect, box) {
   const doc = paint.doc;
-  if (protect === 'selection') { const s = paint.selection; return s ? cut(s.data, 0, 0, s.width, s.height, box) : null; }
+  if (protect === 'selection') return paint.selection ? paint.selectionIn(box) : null;
   const m = /^channel:(\d+)$/.exec(protect || ''), c = m ? doc.channels?.[+m[1]] : null;
   if (!c?.mask || c.mask.width !== doc.width || c.mask.height !== doc.height) return null;
   return cut(c.mask.data, 0, 0, c.mask.width, c.mask.height, box);
@@ -99,15 +97,14 @@ function pictureJobs(paint) {
   for (const l of doc.layers) {
     const covers = l.x <= 0 && l.y <= 0 && l.x + l.width >= r.w && l.y + l.height >= r.h;
     jobs.push({ layer: l, read: () => paint.read(l, r).data, trim: !covers }); // a layer smaller than the canvas stays as small as its pixels
-    if (l.mask) jobs.push({ layer: l, mask: true, one: true, read: () => maskBytes(l.mask, r) });
+    if (l.mask) jobs.push({ layer: l, mask: true, one: true, read: () => paint.maskIn(l, r, { evenIfOff: true }) }); // (a switched-off mask is carved with its layer too)
   }
-  const s = paint.selection;
-  if (s) jobs.push({ sel: true, one: true, read: () => cut(s.data, 0, 0, s.width, s.height, r) });
+  if (paint.selection) jobs.push({ sel: true, one: true, read: () => paint.selectionIn(r) });
   return jobs;
 }
 function layerJobs(paint, sc) {
   const l = sc.layer, jobs = [{ layer: l, read: () => paint.read(l, sc.box).data }];
-  if (l.mask) jobs.push({ layer: l, mask: true, one: true, read: () => maskBytes(l.mask, sc.box) });
+  if (l.mask) jobs.push({ layer: l, mask: true, one: true, read: () => paint.maskIn(l, sc.box, { evenIfOff: true }) });
   return jobs;
 }
 const NOT_TEXT = { text: undefined, shape: undefined, hi16: undefined }; // the pixels are the layer from now on (like Image > Resize)

@@ -986,6 +986,18 @@
    "kind": "selenium"
   },
   {
+   "file": "test-paint-toolbox.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-paint-save.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-paint-fixes.py",
+   "kind": "selenium"
+  },
+  {
    "file": "test-paint-a.mjs",
    "kind": "node"
   },

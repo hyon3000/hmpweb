@@ -65,6 +65,7 @@ dialog#dlg-paint::backdrop{background:#0006}
 #dlg-paint .pt-optmore{font-weight:600}
 #dlg-paint .pt-optpop{position:fixed;z-index:45;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 10px;box-sizing:border-box;max-width:min(640px,calc(100vw - 12px));overflow:auto;background:#f7f9fc;border:1px solid #c3cad8;border-radius:6px;box-shadow:0 8px 24px #0003}
 #dlg-paint .pt-optpop>*{flex:none}
+#dlg-paint .pt-optpop>.pt-hint,#dlg-paint .pt-optpop>[class*="-hint"]{flex:1 1 100%;min-width:0;white-space:normal} /* a long hint (Paint's or a feature's) wraps inside the box */
 #dlg-paint .pt-field{display:inline-flex;align-items:center;gap:5px}
 #dlg-paint .pt-label{color:#4a5366}
 #dlg-paint .pt-check{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
@@ -83,16 +84,28 @@ dialog#dlg-paint::backdrop{background:#0006}
 #dlg-paint .pt-maskbadge{background:#fff3cd;border:1px solid #e6cf7a;border-radius:10px;padding:1px 8px}
 /* body: toolbox, canvas, panels */
 #dlg-paint .pt-body{flex:1;min-height:0;display:flex;position:relative}
-#dlg-paint .pt-toolbox{display:none;grid-template-columns:repeat(2,32px);grid-auto-rows:30px;align-content:start;gap:2px;padding:4px;width:76px;box-sizing:border-box;background:#f7f9fc;border-right:1px solid #dde2eb;overflow-y:auto;flex:none}
+/* the toolbox: --pt-tbbase columns (2, phones 1); the shell sets --pt-tbcols higher when the slots do not fit the height */
+#dlg-paint .pt-toolbox{display:none;--pt-tbbase:2;grid-template-columns:repeat(var(--pt-tbcols,var(--pt-tbbase)),32px);grid-auto-rows:30px;align-content:start;gap:2px;padding:4px;width:calc(var(--pt-tbcols,var(--pt-tbbase)) * 34px + 8px);box-sizing:border-box;background:#f7f9fc;border-right:1px solid #dde2eb;overflow-x:hidden;overflow-y:auto;flex:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+#dlg-paint .pt-tbslots{display:contents}
 #dlg-paint .pt-adv .pt-toolbox{display:grid}
-#dlg-paint .pt-tool{width:32px;height:30px;padding:0;border:1px solid transparent;background:transparent;border-radius:4px;font-size:16px;line-height:1}
+#dlg-paint .pt-tool{position:relative;width:32px;height:30px;padding:0;border:1px solid transparent;background:transparent;border-radius:4px;font-size:16px;line-height:1}
+/* the corner mark of a slot with more tools (a click on it opens the flyout) */
+#dlg-paint .pt-tmark{position:absolute;right:0;bottom:0;width:11px;height:11px;cursor:context-menu}
+#dlg-paint .pt-tmark::after{content:'';position:absolute;right:2px;bottom:2px;border-left:5px solid transparent;border-bottom:5px solid #6b7385}
+#dlg-paint .pt-tool.on .pt-tmark::after{border-bottom-color:#1a5fd0}
+#dlg-paint .pt-flyout{min-width:200px}
 #dlg-paint .pt-tool:hover{background:#e8eef9}
 #dlg-paint .pt-tool.on{background:#dbe7fb;border-color:#7da7ec}
 #dlg-paint .pt-tb-colors{position:relative;grid-column:1/-1;grid-row:span 2;width:66px;height:52px;margin:4px 0 2px}
-#dlg-paint .pt-tb-fg,#dlg-paint .pt-tb-bg{position:absolute;width:30px;height:30px;border:2px solid #fff;outline:1px solid #6b7385;border-radius:3px;padding:0}
+#dlg-paint .pt-tb-fg,#dlg-paint .pt-tb-bg{position:absolute;width:30px;height:30px;min-height:0;border:2px solid #fff;outline:1px solid #6b7385;border-radius:3px;padding:0}
 #dlg-paint .pt-tb-fg{left:4px;top:2px;z-index:1}
 #dlg-paint .pt-tb-bg{left:22px;top:18px}
-#dlg-paint .pt-tb-swap{position:absolute;right:0;top:0;border:0;background:transparent;padding:0;font-size:13px}
+#dlg-paint .pt-tb-swap{position:absolute;right:0;top:0;width:18px;height:18px;min-height:0;border:0;background:transparent;padding:0;font-size:13px;line-height:1}
+/* one column (phones): the colours one under the other, the swap button below them */
+#dlg-paint .pt-tb-1 .pt-tb-colors{width:32px;height:58px;margin:4px 0 0}
+#dlg-paint .pt-tb-1 .pt-tb-fg{left:0;top:0;width:22px;height:22px}
+#dlg-paint .pt-tb-1 .pt-tb-bg{left:10px;top:14px;width:22px;height:22px}
+#dlg-paint .pt-tb-1 .pt-tb-swap{left:0;right:auto;top:40px;width:18px;height:18px}
 #dlg-paint .pt-canvaswrap{flex:1;min-width:0;position:relative;background:#c9d3e2;overflow:hidden}
 #dlg-paint .pt-stage{position:absolute;inset:0;outline:0;overflow:hidden;touch-action:none;cursor:var(--pt-cursor,crosshair)}
 #dlg-paint .pt-stage[data-tool=hand],#dlg-paint .pt-stage.pt-panning{cursor:grab}
@@ -250,11 +263,7 @@ dialog#dlg-paint::backdrop{background:#0006}
   #dlg-paint .pt-adv.pt-panels-open .pt-panels{display:flex!important}
   #dlg-paint .pt-adv .pt-paneltoggle{display:block;position:absolute;right:6px;top:6px;z-index:21;border:1px solid #9aa3b5;background:#fff;border-radius:14px;padding:3px 10px;box-shadow:0 2px 6px #0002}
   #dlg-paint .pt-adv.pt-panels-open .pt-paneltoggle{top:auto;bottom:8px;right:12px}
-  #dlg-paint .pt-toolbox{width:42px;grid-template-columns:32px}
-  #dlg-paint .pt-tb-colors{width:34px;height:46px}
-  #dlg-paint .pt-tb-bg{left:8px;top:16px;width:24px;height:24px}
-  #dlg-paint .pt-tb-fg{left:0;width:24px;height:24px}
-  #dlg-paint .pt-tb-swap{display:none}
+  #dlg-paint .pt-toolbox{--pt-tbbase:1;grid-auto-rows:32px}
   #dlg-paint .pt-s-cursor,#dlg-paint .pt-s-sel{display:none}
   #dlg-paint .pt-zslider{width:70px}
   #dlg-paint .pt-gallery{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(120px,1fr) auto;height:auto;min-height:0}

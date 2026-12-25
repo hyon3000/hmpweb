@@ -3,6 +3,7 @@
 // new document" add a tab instead of replacing the picture. The tab bar is in tabs.mjs; other features (autosave, batch,
 // drag between documents) use the same list through docsFor(paint).
 import { createDoc } from '../../paint-doc.mjs?v=0';
+import { sniffSize, sniffFile } from '../../paint-files.mjs?v=0';
 import { store, mp } from './store.mjs?v=0';
 
 /* ---------- pure helpers (node tests) ---------- */
@@ -13,38 +14,8 @@ export function isDirtyState(s) {
 }
 // Memory a document holds, in pixels (all its layers).
 export const pixelsOf = doc => (doc?.layers || []).reduce((n, l) => n + (l.width || 0) * (l.height || 0), 0) || (doc ? doc.width * doc.height : 0);
-// Picture size from the first bytes of a file (PNG, JPEG, GIF, BMP, WebP, PSD): { w, h } or null. No decoding.
-export function sniffSize(b) {
-  const u16 = i => b[i] << 8 | b[i + 1], u32 = i => (b[i] << 24 | b[i + 1] << 16 | b[i + 2] << 8 | b[i + 3]) >>> 0;
-  const l16 = i => b[i] | b[i + 1] << 8, l32 = i => (b[i] | b[i + 1] << 8 | b[i + 2] << 16 | b[i + 3] << 24) >>> 0;
-  const tag = (i, s) => [...s].every((c, k) => b[i + k] === c.charCodeAt(0));
-  if (b.length < 24) return null;
-  if (b[0] === 0x89 && tag(1, 'PNG')) return { w: u32(16), h: u32(20) };
-  if (tag(0, 'GIF8')) return { w: l16(6), h: l16(8) };
-  if (tag(0, 'BM')) { const w = l32(18), hh = l32(22); return { w, h: hh > 0x7fffffff ? 0x100000000 - hh : hh }; }
-  if (tag(0, '8BPS')) return { w: u32(18), h: u32(14) };
-  if (tag(0, 'RIFF') && tag(8, 'WEBP')) {
-    if (tag(12, 'VP8X')) return { w: 1 + (b[24] | b[25] << 8 | b[26] << 16), h: 1 + (b[27] | b[28] << 8 | b[29] << 16) };
-    if (tag(12, 'VP8L')) { const v = l32(21); return { w: 1 + (v & 0x3fff), h: 1 + (v >> 14 & 0x3fff) }; }
-    if (tag(12, 'VP8 ')) return { w: l16(26) & 0x3fff, h: l16(28) & 0x3fff };
-    return null;
-  }
-  if (b[0] === 0xff && b[1] === 0xd8) {
-    let i = 2;
-    while (i + 9 < b.length) {
-      if (b[i] !== 0xff) { i++; continue; }
-      const m = b[i + 1];
-      if (m === 0xff) { i++; continue; }
-      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { w: u16(i + 7), h: u16(i + 5) };
-      if (m === 0xd8 || m === 0x01 || (m >= 0xd0 && m <= 0xd7)) { i += 2; continue; }
-      i += 2 + u16(i + 2);
-    }
-  }
-  return null;
-}
-export async function sniffFile(file) {
-  try { return sniffSize(new Uint8Array(await file.slice(0, 262144).arrayBuffer())); } catch { return null; }
-}
+// Picture size from a file's first bytes: Paint's own (paint.files.sniffSize / sniffFile), kept here for older callers
+export { sniffSize, sniffFile };
 
 const registry = new WeakMap();
 // The list of documents of a Paint window (made on first use; wraps the window's open/new/close commands once).
@@ -77,6 +48,7 @@ export class Docs {
 
   install() {
     const app = this.app, o = this.orig;
+    this.paint.provideDocuments?.(this); // (paint.documents and paint.addDocument use this list)
     for (const k of ['openDoc', 'confirmDiscard', 'confirmClose', 'openFile', 'newImage']) o[k] = app[k].bind(app);
     Promise.resolve(this.paint.files.maxPixels()).then(n => { if (n > 0) this.one = n; }, () => {});
     app.openDoc = (doc, name, notes) => this.addDoc(doc, name, notes);
@@ -146,6 +118,7 @@ export class Docs {
       const r = await this.paint.dialog('Paint', { body: this.paint.ui.h('p', { class: 'pt-msg', textContent: `Save changes to ${app.fileName}?` }), buttons: [['Save', 'save', { primary: true }], ["Don't save", 'discard'], ['Cancel', 'cancel']] }).result;
       if (r === 'cancel') return false;
       if (r === 'save' && !await app.save()) return false;
+      if (!this.tab(id)) return true; // a feature's own Save closed it already (smart object contents: paint.setSaveHandler)
     }
     return this.drop(id);
   }

@@ -79,7 +79,7 @@ export async function buildSvg(paint, { mode = 'layers', vectors = true, paths =
     body.push(...await pngParts(render(docRect(doc), null), 0, 0));
   } else {
     const live = paint.layers, hasStyles = l => !!app?.hasStyles?.(l), typeOf = l => l.ext?.type ? app?.ext?.layerType?.(l.ext.type) : null;
-    const saved = live.some(hasStyles) ? await app.docForSaving() : null, pix = i => saved ? saved.layers[i] : live[i];
+    const saved = live.some(hasStyles) ? await paint.docForSaving({ ext: 'svg' }) : null, pix = i => saved ? saved.layers[i] : live[i];
     const open = []; let gid = 0, lid = 0, mid = 0, keptAsPixels = 0, clipGroups = 0;
     const enter = path => {
       const st = S.folderSteps(open, path);

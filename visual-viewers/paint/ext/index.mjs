@@ -9,14 +9,16 @@
 // progress and Cancel, live previews, settings, colours, messages and the view. Guide and examples: docs/paint-extensions.md.
 // No DOM is touched at import time (Node tests import this file).
 import { FEATURES } from './features.mjs?v=0';
-import { createLayer, readRegion, writeRegion, growLayer, layerRect, intersect, union, maskRegion, flattenRegion, contentBounds } from '../paint-doc.mjs?v=0';
+import { createLayer, readRegion, writeRegion, growLayer, layerRect, intersect, union, maskRegion, flattenRegion, contentBounds, addFlattenHook } from '../paint-doc.mjs?v=0';
 import { makeMask, isEmpty, maskBounds } from '../paint-mask.mjs?v=0';
 import { WorkerQueue, abortError } from '../paint-jobs.mjs?v=0';
 import { h, openDialog, numberField, paramControls } from '../paint-ui.mjs?v=0';
 import { blendByMask, loadFx } from '../paint-adjust.mjs?v=0';
-import { effectDialog } from '../paint-effects.mjs?v=0';
+import { effectDialog, applyEffect, runEffect, effectsNow, syncRunner } from '../paint-effects.mjs?v=0';
 import { composite as drawComposite } from '../paint-view.mjs?v=0';
-import { FONTS } from '../paint-tools.mjs?v=0';
+import { FONTS, pathPolygons, subpathsOf, drawPaths } from '../paint-tools.mjs?v=0';
+import { pathMask } from '../paint-layers.mjs?v=0';
+import { sniffSize, sniffFile } from '../paint-files.mjs?v=0';
 
 const SEP = '-';
 const friendly = m => Object.assign(new Error(m), { friendly: true });
@@ -127,14 +129,14 @@ export class Ext {
     this.app = app;
     this.toolSpecs = []; this.toolOpts = []; this.menuSpecs = []; this.panelSpecs = []; this.filterSpecs = []; this.formatSpecs = [];
     this.commandSpecs = new Map(); this.shortcutSpecs = []; this.layerTypes = new Map(); this.listeners = new Map();
-    this.queues = new Map(); this.styles = new Set(); this.features = [];
+    this.queues = new Map(); this.styles = new Set(); this.features = []; this.saveTransforms = []; this.pictureDataSpecs = [];
     this.drawers = new WeakMap(); this.hooks = new WeakMap(); this.hooked = new Set(); // paint.drawOnLayer: layer -> [fn], layer -> its view hook
     for (const f of features) this.add(f);
   }
   // Runs a feature's setup(); what it registers is kept only when setup() finishes.
   add(feature) {
     if (this.features.some(x => x.feature.id === feature.id)) { warn(`feature "${feature.id}" is listed twice; the second one is left out.`); return false; }
-    const stage = { tools: [], toolOpts: [], menus: [], panels: [], filters: [], formats: [], commands: [], shortcuts: [], layerTypes: [], listeners: [] };
+    const stage = { tools: [], toolOpts: [], menus: [], panels: [], filters: [], formats: [], commands: [], shortcuts: [], layerTypes: [], listeners: [], saveTransforms: [], flattenHooks: [], pictureData: [] };
     const api = new PaintApi(this, feature, stage);
     try {
       const r = feature.setup(api);
@@ -145,12 +147,21 @@ export class Ext {
     this.toolSpecs.push(...dup(stage.tools, 'id', id => this.toolSpecs.some(t => t.id === id)));
     this.filterSpecs.push(...dup(stage.filters, 'id', id => this.filterSpecs.some(t => t.id === id)));
     this.panelSpecs.push(...dup(stage.panels, 'id', id => this.panelSpecs.some(t => t.id === id)));
-    this.formatSpecs.push(...dup(stage.formats, 'id', id => this.formatSpecs.some(t => t.id === id)));
+    const formats = dup(stage.formats, 'id', id => this.formatSpecs.some(t => t.id === id));
+    for (const f of formats) for (const e of f.ext) for (const k of ['open', 'save']) { // two features for one type: the first one listed in features.mjs keeps it
+      const first = f[k] && this.formatSpec(e, k);
+      if (first) warn(`feature "${feature.id}": "${first.feature}" already ${k === 'open' ? 'opens' : 'saves'} .${e} files and keeps doing so (the first one listed wins). To change what is saved, use paint.addSaveTransform().`);
+    }
+    this.formatSpecs.push(...formats);
+    this.saveTransforms.push(...stage.saveTransforms);
+    this.pictureDataSpecs.push(...dup(stage.pictureData, 'id', id => this.pictureDataSpecs.some(t => t.id === id)));
+    for (const f of stage.flattenHooks) this.listen('close', addFlattenHook(f.fn)); // (taken away when Paint closes)
     for (const c of dup(stage.commands, 'id', id => this.commandSpecs.has(id))) this.commandSpecs.set(c.id, c);
     for (const t of stage.layerTypes) { if (this.layerTypes.has(t.type)) warn(`layer type "${t.type}" is already taken; left out.`); else this.layerTypes.set(t.type, t); }
     this.toolOpts.push(...stage.toolOpts); this.menuSpecs.push(...stage.menus); this.shortcutSpecs.push(...stage.shortcuts);
     for (const [name, fn] of stage.listeners) this.listen(name, fn);
     this.features.push({ feature, api });
+    if (stage.tools.length) safe(() => this.app.shell?.syncTools?.()); // a feature added while Paint is open: its tools join the toolbox
     return true;
   }
   listen(name, fn) { if (!this.listeners.has(name)) this.listeners.set(name, new Set()); this.listeners.get(name).add(fn); return () => this.listeners.get(name)?.delete(fn); }
@@ -309,10 +320,15 @@ export class Ext {
   }
 
   /* ----- file formats ----- */
-  // The feature format for file extension ext that can do what ('open' or 'save'), or null.
-  format(ext, what) {
+  // The feature format spec for file extension ext that can do what ('open' or 'save'), or null. When two features claim a
+  // type, the first one listed in features.mjs wins: for opening, for saving and for its row in Save as alike.
+  formatSpec(ext, what) {
     const e = String(ext || '').toLowerCase().replace(/^\./, '');
-    const s = this.formatSpecs.find(f => f.ext.includes(e) && typeof f[what] === 'function');
+    return this.formatSpecs.find(f => f.ext.includes(e) && typeof f[what] === 'function') || null;
+  }
+  // { spec, open(file) } or { spec, save(options) } for file extension ext, or null.
+  format(ext, what) {
+    const s = this.formatSpec(ext, what);
     if (!s) return null;
     return what === 'open' ? { spec: s, open: file => s.open(file, s.api) } : { spec: s, save: o => s.save(s.api, o) };
   }
@@ -322,6 +338,7 @@ export class Ext {
   saveFormats(base) {
     const out = base.map(r => r.slice());
     for (const f of this.formatSpecs.filter(x => x.save)) {
+      if (this.formatSpec(f.ext[0], 'save') !== f) continue; // another feature that came first saves this type (as in format())
       const row = [f.ext[0], f.name, f.mime || 'application/octet-stream', { layered: !!f.layered, quality: !!f.quality, feature: f.feature }];
       const k = out.findIndex(r => r[0] === f.ext[0]);
       if (k >= 0) out[k] = row; else out.push(row);
@@ -376,8 +393,13 @@ export class PaintApi {
   _needStep(what) { if (!this._app.history.active) throw devError(`${what}() needs an open step: use paint.step() or paint.beginStep()`); }
 
   /* ---------- registering (inside setup) ---------- */
-  // { id, name, icon, key?, cursor?, after?/before? (a tool id), create(paint) -> tool, options?(ui, paint) -> [elements] }
-  addTool(spec) { if (!spec?.id || typeof spec.create !== 'function') throw devError('addTool needs an id and create()'); this._reg('tools', { name: spec.id, icon: '•', key: '', ...spec }); }
+  // { id, name, icon, key?, cursor?, after?/before? (a tool id), group? (a toolbox group id, e.g. 'eraser'), create(paint) -> tool,
+  // options?(ui, paint) -> [elements] }. A tool with a group goes into that group's slot of the toolbox (its flyout).
+  addTool(spec) {
+    if (!spec?.id || typeof spec.create !== 'function') throw devError('addTool needs an id and create()');
+    if (spec.group != null && (typeof spec.group !== 'string' || !/^[a-z][a-z0-9-]*$/.test(spec.group))) throw devError(`addTool "${spec.id}": group must be a group id like 'eraser'`);
+    this._reg('tools', { name: spec.id, icon: '•', key: '', ...spec });
+  }
   // Adds controls to the options bar of tools (built-in or a feature's): build(ui, paint) -> [elements]
   addToolOptions(ids, build) { this._reg('toolOpts', { ids: [].concat(ids), build }); }
   // { menu: 'Image' | 'Edit/Transform' | a new menu, label, run(paint), after?/before? (a label), separator?, key?, enabled?(paint), checked?(paint), sub? }
@@ -400,6 +422,18 @@ export class PaintApi {
     if (!spec?.id || !spec.name || !spec.ext || (!spec.open && !spec.save)) throw devError('addFormat needs an id, a name, ext and open() or save()');
     this._reg('formats', { ...spec, ext: [].concat(spec.ext).map(e => String(e).toLowerCase().replace(/^\./, '')) });
   }
+  // fn(doc, { ext, layered, source(copy), note(text) }): changes the copy of the picture that every layered writer gets
+  // (paint.docForSaving: PSD, ORA, XCF, SVG, ...), for example to turn a feature's layers into the pixels they show.
+  // Keep one copy per layer, in order (writers pair copies with layers by index): replace doc.layers[i] or change it.
+  // source(copy) is the picture's layer it was copied from; a copy whose ext.type is still set is one no transform turned
+  // into pixels. note(text): one plain sentence for the person, shown with "Saved". May be async.
+  addSaveTransform(fn) { if (typeof fn !== 'function') throw devError('addSaveTransform needs a function'); this._reg('saveTransforms', { fn }); }
+  // fn(doc, rect, { layers, background }) -> { width, height, data } or null: the flattened picture where Paint's own flatten
+  // cannot draw a feature's layers (colour picker and bucket with All layers, magic wand, Trim, ...); null: flattened as usual
+  addFlattenHook(fn) { if (typeof fn !== 'function') throw devError('addFlattenHook needs a function'); this._reg('flattenHooks', { fn }); }
+  // Data a feature keeps for a picture outside the picture itself (in a WeakMap, say), so copies that keep everything (crash
+  // recovery) carry it too: { id, get(doc) -> a value structuredClone can copy, or undefined; set(doc, value) }.
+  addPictureData(spec) { if (!spec?.id || typeof spec.get !== 'function' || typeof spec.set !== 'function') throw devError('addPictureData needs an id, get() and set()'); this._reg('pictureData', spec); }
   // { id, name, run(paint, args), key?, enabled?(paint) }: callable by id (menus, shortcuts, actions, scripts)
   addCommand(spec) { if (!spec?.id || typeof spec.run !== 'function') throw devError('addCommand needs an id and run()'); this._reg('commands', { name: spec.id, ...spec }); }
   // Layers whose layer.ext.type is this type are drawn by draw(ctx, layer, matrix, scratch, view) on screen and in saved files.
@@ -477,7 +511,9 @@ export class PaintApi {
   }
   // Layer masks: { x, y, width, height, data: Uint8Array, background (0 hidden / 255 shown outside the box), enabled }
   mask(layer) { return layer.mask || null; }
-  maskIn(layer, r) { return maskRegion(layer, r); }
+  // The layer mask cut to rectangle r (Uint8Array), or null when there is none or it is switched off (it then does not apply).
+  // evenIfOff: true gives the bytes of a switched-off mask too (to move, resize or transform the mask with its layer).
+  maskIn(layer, r, { evenIfOff = false } = {}) { return maskRegion(layer, r, { evenIfOff }); }
   setMask(layer, mask, name = 'Layer mask') { this.setLayer(layer, { mask }, name); }
   // Bytes (one per pixel of rectangle r) into a layer mask, or into the selection copy target() gives in quick-mask mode,
   // inside a step. (To change the selection otherwise, give setSelection() a new mask.)
@@ -504,7 +540,8 @@ export class PaintApi {
   /* ---------- the selection (a soft mask the size of the picture, 0..255) ---------- */
   get selection() { return this._app.sel; }
   selectionBounds() { return this._app.selBounds(); }
-  // The selection cut to rectangle r: Uint8Array(r.w * r.h); all 255 when nothing is selected
+  // The selection cut to rectangle r: Uint8Array(r.w * r.h), 0 outside the picture. All 255 when nothing is selected
+  // (nothing selected means everything, as for effects): check paint.selection first when that difference matters.
   selectionIn(r) { return this._app.selCut(r); }
   makeMask(width = this.doc.width, height = this.doc.height, fill = 0) { return makeMask(width, height, fill); }
   maskBounds(mask) { return maskBounds(mask, 1); }
@@ -552,10 +589,15 @@ export class PaintApi {
   }
   // The shared queue of the worker at url (new URL('./x-worker.mjs?v=0', import.meta.url)); see paint-jobs.mjs for its protocol.
   worker(url) { return this._ext.queue(url); }
-  // Runs message in that worker; when no worker can run here, fallback() does the work on the page instead.
-  async runInWorker(url, message, { transfer = [], signal = null, progress = null, fallback = null } = {}) {
-    try { return await this.worker(url).run(message, { transfer, signal, onProgress: progress }); }
+  // Runs message in that worker; when no worker can run here, fallback() does the work on the page instead. A worker that
+  // answers { error: 'a plain sentence' } makes this throw a friendly error with that sentence (put technical details in
+  // { detail }); keepErrors: true returns such answers instead, for callers that read them (a reason to show, a fallback).
+  async runInWorker(url, message, { transfer = [], signal = null, progress = null, fallback = null, keepErrors = false } = {}) {
+    let r;
+    try { r = await this.worker(url).run(message, { transfer, signal, onProgress: progress }); }
     catch (e) { if (e?.fallback && fallback) return fallback(); throw e; }
+    if (r?.error && !keepErrors) { if (r.detail) console.warn('[paint] worker:', r.detail); throw Object.assign(friendly(String(r.error)), { result: r }); }
+    return r;
   }
   abortError() { return abortError(); }
 
@@ -579,7 +621,16 @@ export class PaintApi {
   preview(layer = this.layer) {
     const v = this._app.view; let rect = null, stopped = false;
     const cv = typeof document !== 'undefined' ? document.createElement('canvas') : null;
-    const fn = ctx => { if (!rect || !cv) return; ctx.clearRect(rect.x, rect.y, rect.w, rect.h); ctx.imageSmoothingEnabled = true; ctx.drawImage(cv, rect.x, rect.y, rect.w, rect.h); };
+    // Clears one screen pixel inside the rectangle and draws the picture over all of it, so no light seam shows where its edges
+    // fall between screen pixels. Smoothing as the view draws the layers (below 100%, or a turned picture), and also when
+    // a scaled-down preview's pixels come out smaller than screen pixels.
+    const fn = ctx => {
+      if (!rect || !cv) return;
+      const T = ctx.getTransform?.(), ix = T ? 1 / (Math.hypot(T.a, T.b) || 1) : 0, iy = T ? 1 / (Math.hypot(T.c, T.d) || 1) : 0;
+      if (rect.w > 2 * ix && rect.h > 2 * iy) ctx.clearRect(rect.x + ix, rect.y + iy, rect.w - 2 * ix, rect.h - 2 * iy);
+      ctx.imageSmoothingEnabled ||= v.zoom * rect.w / cv.width < 1;
+      ctx.drawImage(cv, rect.x, rect.y, rect.w, rect.h);
+    };
     v.extras.set(layer, [...(v.extras.get(layer) || []), fn]);
     return {
       show(img, r = { x: layer.x, y: layer.y, w: img.width, h: img.height }) {
@@ -654,7 +705,104 @@ export class PaintApi {
   // call pathsChanged() after changing them
   get paths() { return this._app.paths; }
   get currentPath() { return this._app.currentPath; }
+  // Makes path the current one (null: none); fine inside pathStep()
+  selectPath(path) { this._app.selectPath(path); }
   pathsChanged() { this._app.onPathsChange?.(); this._app.refreshPanels?.(); this._app.view?.drawOverlay(); }
+  // Path changes as one undo step (paths stay with undo, redo and whole-picture changes): pathStep(name, fn) runs fn, which
+  // changes paint.paths / currentPath, and returns what fn returns; pathStep(name) opens a step for a drag: { end(), cancel() }.
+  pathStep(name, fn) {
+    const app = this._app;
+    if (typeof fn === 'function') return app.pathStep(name, fn);
+    app.beginPathStep(name);
+    let open = true;
+    return { end: () => { if (open) { open = false; app.endPathStep(); } }, cancel: () => { if (open) { open = false; app.cancelPathStep(); } } };
+  }
+  // A path's inside as a selection mask (width x height, default the picture's size); its sub-paths ([path, ...path.subs])
+  // and their outlines as polygons [[[x, y], ...], ...] (tolerance in picture pixels)
+  pathMask(path, width = this.doc.width, height = this.doc.height) { return pathMask(path, width, height); }
+  subpathsOf(path) { return subpathsOf(path); }
+  pathPolygons(path, tolerance) { return pathPolygons(path, tolerance); }
+  // Draws paths like the Paths tools do, in an overlay(ctx, view) of a tool or paint.addOverlay: { current (default: the current
+  // path), handles: 'all' | 'none' | ..., selected (a Set of 's:k' anchor keys), only (only that path), anchors }
+  drawPaths(ctx, opts) { drawPaths(ctx, this._app.view, this._app, opts); }
+
+  /* ---------- the picture: effects, whole-picture changes, history, guides, floating pictures ---------- */
+  // Puts down what is still floating or being typed (a pasted picture, a text, a shape) before a change of the feature's own
+  commitPending() { return this._app.commitPending(); }
+  // Turns the whole picture by deg degrees clockwise (90, 180, -90 exactly; other angles grow the canvas) as one undo step
+  rotate(deg, opts) { return this._app.rotateImage(deg, opts); }
+  // Every effect and adjustment (Paint's own and the features'): [{ id, name, group, params, source }]
+  effectList() { return this._app.effectList(); }
+  // Applies effect id to the selection or the active layer as one undo step, without its window: true when done, false
+  // when there is no such effect or nothing to change. params: its settings (the defaults for any left out).
+  async applyEffect(id, params = {}) {
+    const app = this._app, e = (await app.effectList()).find(x => x.id === id); if (!e) return false;
+    await app.commitPending();
+    return !!(await applyEffect(app, e, params && typeof params === 'object' ? params : {}));
+  }
+  // Runs effect id on an image (not on the picture) -> a new image, or null when there is no such effect. mask: optional,
+  // one byte per pixel of the image, limits it. Library effects may run in a worker; signal cancels.
+  async runEffect(id, img, params = {}, { mask = null, signal = null, onProgress = null } = {}) {
+    const app = this._app, e = (await app.effectList()).find(x => x.id === id); if (!e) return null;
+    return runEffect(app, e, img, params, { mask, signal, onProgress });
+  }
+  // The same at once, for drawing on screen: (img, params) -> image. null while the list or the effect's code still loads
+  // (onReady runs when it is there), for an unknown effect, and for one that only runs asynchronously.
+  effectRunner(id, onReady) { const app = this._app, list = effectsNow(app, onReady); const e = list?.find(x => x.id === id); return e ? syncRunner(app, e, onReady) : null; }
+  // A number that changes whenever pixels or layers may have changed (a step done, undone, redone or cancelled; another
+  // picture), not for a new selection or a path change. The 'pixels' event says so too.
+  get pixelsVersion() { return this._app.history?.version ?? 0; }
+  // What history step i changed (default: the newest one in effect), or null: { name, layers: [{ layer, mask, rect }],
+  // structure, selection }. layers: whose pixels (mask: true for its layer mask) it changed, rect in the layer's own pixels;
+  // structure: layers added, removed or set otherwise, the picture's size or the features' data; selection: it changed the selection.
+  historyStep(i = this._app.history.index - 1) {
+    const H = this._app.history, s = H.steps[i]; if (!s) return null;
+    const boxes = new Map();
+    for (const t of s.tiles) { const r = { x: t.x, y: t.y, w: t.w, h: t.h }, b = boxes.get(t.buf); boxes.set(t.buf, b ? union(b, r) : r); }
+    const owners = [...this.doc.layers.map(l => [l, l]), ...[s.before, s.after].filter(Boolean).flatMap(sn => sn.props.map((p, k) => [p, sn.layers[k]]))];
+    const layers = [];
+    for (const [buf, rect] of boxes) {
+      const hit = owners.find(([o]) => o.data === buf || o.mask?.data === buf);
+      if (hit) layers.push({ layer: hit[1], mask: hit[0].data !== buf, rect });
+    }
+    return { name: s.name, layers, structure: !!s.before, selection: s.selBefore !== undefined && s.selBefore !== s.selAfter };
+  }
+  // The layers chosen together in the Layers panel (Ctrl+click), bottom to top
+  selectedLayers() { return this._app.selectedLayers(); }
+  // A plain line in the status bar ('error' shows red); lockedNote(): the one that says the layer is locked
+  status(text, kind) { this._app.status(text, kind); }
+  lockedNote() { this._app.lockedNote(); }
+  // Guides: [{ axis: 'x' | 'y', pos }] in picture pixels ('x': an upright line at x)
+  get guides() { return (this._app.view?.guides || []).map(g => ({ axis: g.axis, pos: g.pos })); }
+  setGuides(list) { const v = this._app.view; if (!v) return; v.guides = (Array.isArray(list) ? list : []).filter(g => g && (g.axis === 'x' || g.axis === 'y') && Number.isFinite(+g.pos)).map(g => ({ axis: g.axis, pos: +g.pos })); v.drawOverlay?.(); }
+  // gridColor (a CSS colour; '' for Paint's own), checkerSize (CSS pixels of a square of the see-through checkerboard, 4..64)
+  viewOptions() { const v = this._app.view; return { gridColor: v?.gridColor || '', checkerSize: v?.checkerSize || 8 }; }
+  setViewOptions({ gridColor, checkerSize } = {}) {
+    const v = this._app.view; if (!v) return;
+    if (gridColor !== undefined) { v.gridColor = gridColor ? String(gridColor) : ''; v.drawOverlay?.(); }
+    if (checkerSize !== undefined) { const n = Math.max(4, Math.min(64, Math.round(+checkerSize) || 8)); if (n !== (v.checkerSize || 8)) { v.checkerSize = n; v.checker = null; v.invalidateAll?.(); } }
+  }
+  // A floating picture with handles, as after Paste, in its own undo step (call commitPending() first): the person drags,
+  // scales and turns it; Enter or a click outside puts it down on layer (newLayer: true or a name: on a new layer above the
+  // active one, made in the same step, with mask as its layer mask), Esc or Undo take it all back.
+  // -> { layer, active, commit(), cancel() }
+  float(img, { x = 0, y = 0, name = 'Paste', layer = this.layer, newLayer = false, mask = null } = {}) {
+    const app = this._app;
+    const { f, layer: l } = app.floatOn(img, { x, y, name, layer, newLayer: newLayer ? { name: typeof newLayer === 'string' ? newLayer : 'Layer', mask } : null });
+    return { layer: l, get active() { return app.float === f; }, commit: async () => { if (app.float === f) await app.commitFloat(); }, cancel: () => { if (app.float === f) app.cancelFloat(); } };
+  }
+  // Free-transform handles round a picture that is not drawn into the layer: resolves with { matrix, quad } when the person
+  // puts it down (matrix maps the picture's pixels to the document; quad: its four corners after a perspective drag, else
+  // null), or null when cancelled (Esc, Undo). It starts at x, y or at matrix / quad; hide: a layer shown empty meanwhile.
+  // Nothing is changed: make your own step with the result.
+  async transformImage(img, { x = 0, y = 0, matrix = null, quad = null, layer = this.layer, hide = null, name = 'Transform' } = {}) {
+    const app = this._app;
+    await app.commitPending();
+    return new Promise(resolve => { app.floatOn(img, { x, y, name, layer, matrix, quad, hide, claim: resolve }); });
+  }
+  // { id: value } of every feature's addPictureData for doc (default: the open picture); restorePictureData puts it back
+  pictureData(doc = this.doc) { const out = {}; for (const s of this._ext.pictureDataSpecs) { try { const v = s.get(doc); if (v !== undefined) out[s.id] = v; } catch (e) { warn(`picture data "${s.id}" could not be read`, e); } } return out; }
+  restorePictureData(data, doc = this.doc) { if (!data) return; for (const s of this._ext.pictureDataSpecs) if (Object.prototype.hasOwnProperty.call(data, s.id)) { try { s.set(doc, data[s.id]); } catch (e) { warn(`picture data "${s.id}" could not be put back`, e); } } }
 
   /* ---------- files and documents ---------- */
   get files() {
@@ -671,9 +819,49 @@ export class PaintApi {
       maxPixels: async () => (await import('../paint-files.mjs?v=0')).maxPixels(),
       // Asks before opening a smaller copy of a very big picture: { w, h, k } or null
       offerSmaller: async (W, H) => (await import('../paint-files.mjs?v=0')).offerSmaller(app, W, H),
+      // A picture's size from its first bytes (PNG, JPEG, GIF, BMP, WebP, PSD) without decoding: { w, h } or null
+      sniffSize: bytes => sniffSize(bytes),
+      sniffFile: file => sniffFile(file),
     };
   }
   get fileName() { return this._app.fileName; }
+  // The open pictures (more than one with the tabs feature): list() -> [{ id, name, active, dirty, width, height, layers }],
+  // active (its id), tabs (true: pictures open side by side, so a new one does not replace the open one), get(id),
+  // switch(id), close(id, { discard }) (asks about unsaved changes unless discard; false when cancelled), open(file?)
+  // (as File > Open), onChange(fn) -> off.
+  get documents() {
+    const app = this._app, P = () => app.docsProvider || null;
+    const one = () => [{ id: 1, active: true, name: app.fileName, dirty: !!app.dirty, width: app.doc.width, height: app.doc.height, layers: app.doc.layers.length }];
+    const list = () => P() ? P().list() : one();
+    return this._documents ||= {
+      list, get: id => list().find(i => i.id === id) || null,
+      get active() { return P() ? P().active : 1; },
+      get tabs() { return !!P()?.tabsOn(); },
+      switch: async id => P() ? P().switchTo(id) : id === 1,
+      close: async (id, { discard = false } = {}) => P() ? (discard ? P().drop(id) : P().close(id)) : false,
+      open: async file => { if (file) await app.openFile(file); else await app.open(); },
+      onChange: fn => P() ? P().onChange(fn) : () => {},
+    };
+  }
+  // Opens doc ({ width, height, resolution, layers }) as a picture, like Open: in a new tab when Paint has tabs, else in place of
+  // the open picture (keep that first with documentState()). newTab: true always gives it a tab of its own (null without
+  // tabs). changed: true marks it as having unsaved changes (a recovered picture). -> its id, or null.
+  addDocument(doc, name, { newTab = false, changed = false } = {}) {
+    const app = this._app, P = app.docsProvider || null;
+    let id;
+    if (newTab) { if (!P) return null; id = P.addTemp(doc, name); } else { app.openDoc(doc, name); id = P ? P.active : 1; }
+    if (changed) { app.savedStep = { changed: true }; app.shell?.sync(); }
+    return id;
+  }
+  // The feature that keeps several pictures (tabs) gives Paint its list: { list(), active, tabsOn(), switchTo(id), close(id),
+  // drop(id), addTemp(doc, name) -> id, onChange(fn) -> off } (paint.documents and addDocument use it)
+  provideDocuments(impl) { this._app.docsProvider = impl || null; this._documents = null; }
+  // A copy of the picture for a layered file: layer styles drawn into the pixels, masks covering their layer, then the
+  // features' save transforms (addSaveTransform). -> { width, height, resolution, layers, notes }. ext: the type written.
+  docForSaving({ ext = '', layered = true } = {}) { return this._app.docForSaving({ ext, layered }); }
+  // A feature that keeps a picture somewhere else (a smart object's contents) claims File > Save, Ctrl+S and the Save of a
+  // close question for that document: fn() -> true when it was saved. setSaveHandler(doc, null) gives Save back.
+  setSaveHandler(doc, fn) { this._app.setSaveHandler(doc, fn); }
   openDocument(doc, name) { this._app.openDoc(doc, name); }
   // Several documents: the state of the open picture (document, history, selection, file, view) and switching to another one
   documentState() { return this._app.docState(); }

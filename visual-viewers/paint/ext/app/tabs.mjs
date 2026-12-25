@@ -1,13 +1,18 @@
 // Tabs for the open pictures (checklist 4) and dragging a layer or selection to another picture (233).
-// The bar sits in Paint's top slot and shows only when two or more pictures are open, so a single picture looks as before.
+// The bar sits in Paint's top slot and shows only when two or more pictures are open, so a single picture looks as before
+// (only the bar hides: other features' bars in that slot, such as a smart object's, stay).
 import { docsFor } from './docs.mjs?v=0';
 import { later } from './store.mjs?v=0';
 
 const MIME = 'application/x-hmp-paint-drag';
 
-// A layer copy for another picture: the pixels are copied at the start of the drag.
+// A layer copy for another picture: the pixels are copied at the start of the drag, with the layer mask and the features'
+// data (an adjustment layer, live filters, a smart object stay what they are).
 export function layerCopy(l) {
-  return { name: l.name || 'Layer', x: l.x || 0, y: l.y || 0, width: l.width, height: l.height, data: new Uint8ClampedArray(l.data), opacity: l.opacity ?? 1, blend: l.blend || 'normal', visible: l.visible !== false };
+  const c = { name: l.name || 'Layer', x: l.x || 0, y: l.y || 0, width: l.width, height: l.height, data: new Uint8ClampedArray(l.data), opacity: l.opacity ?? 1, blend: l.blend || 'normal', visible: l.visible !== false };
+  if (l.mask?.data) c.mask = { ...l.mask, data: new Uint8Array(l.mask.data) };
+  if (l.ext) { try { c.ext = structuredClone(l.ext); } catch { /* something a copy cannot hold: the pixels go alone */ } }
+  return c;
 }
 // Where a dropped layer goes in the other picture: where it was when it fits there, else in the middle.
 export function dropPosition(l, doc) {
@@ -37,8 +42,8 @@ export default {
       if (s === sig && !force) return;
       const same = list.map(i => i.id).join() === sig.split('|')[0];
       sig = s;
-      slot.hidden = list.length < 2;
       if (!bar) { bar = h('div', { class: 'pt-tabs', role: 'tablist', 'aria-label': 'Open pictures' }); slot.append(bar); }
+      bar.hidden = list.length < 2; // (only the bar: the slot stays for other features' bars)
       if (same && bar.children.length) { // same tabs: only update them, so a drag over a tab is not interrupted
         list.forEach((i, k) => update(bar.children[k], i));
         chip();
@@ -79,16 +84,18 @@ export default {
     const selectionCopy = () => {
       const b = paint.selectionBounds(); if (!b) return null;
       const img = paint.composite(b), m = paint.selectionIn(b);
-      for (let k = 0; k < m.data.length; k++) img.data[k * 4 + 3] = Math.round(img.data[k * 4 + 3] * m.data[k] / 255);
+      for (let k = 0; k < m.length; k++) img.data[k * 4 + 3] = Math.round(img.data[k * 4 + 3] * m[k] / 255); // (selectionIn gives the bytes themselves)
       return { name: 'Selection from ' + paint.fileName, x: b.x, y: b.y, width: b.w, height: b.h, data: img.data, opacity: 1, blend: 'normal', visible: true };
     };
     const dropOn = async id => {
       const c = drag; drag = null; if (!c) return;
       try {
         if (id !== docs.active) await docs.switchTo(id);
-        const pos = dropPosition(c, paint.doc);
-        paint.addLayer(paint.createLayer(c.width, c.height, { name: c.name, x: pos.x, y: pos.y, data: c.data }), { name: 'Drop layer' });
-        const nl = paint.layer; if (nl) { nl.opacity = c.opacity; nl.blend = c.blend; }
+        const pos = dropPosition(c, paint.doc), layer = paint.createLayer(c.width, c.height, { name: c.name, x: pos.x, y: pos.y, data: c.data });
+        layer.opacity = c.opacity; layer.blend = c.blend;
+        if (c.mask) layer.mask = { ...c.mask, x: (c.mask.x || 0) + pos.x - c.x, y: (c.mask.y || 0) + pos.y - c.y }; // (the mask moves with its layer)
+        if (c.ext) layer.ext = c.ext; // (a feature layer stays one: text, adjustment, smart object...)
+        await paint.step('Drop layer', () => paint.addLayer(layer)); // (addLayer's { name } would rename the layer: it keeps its own)
         paint.toast(`Added "${c.name}" as a new layer in ${paint.fileName}.`);
       } catch (e) { paint.fail(e, 'The layer could not be added to that picture.'); }
     };

@@ -197,20 +197,24 @@ export function compositeInto(dst, src, blend = 'normal', alpha = 1, mask = null
   }
 }
 // The layer's mask (or null when it has none or it is turned off) cut to rectangle r, as a Uint8Array of r.w * r.h.
+// evenIfOff: the bytes of a turned-off mask too (for work that moves or resizes the mask with its layer).
 // Outside the mask's own rectangle the mask's background value is used (mask.background; missing = 0 = hidden, as in the io
 // library's files). Masks made in Paint carry background 255 (reveal all) or 0 (hide all).
-export function maskRegion(l, r) {
+export function maskRegion(l, r, { evenIfOff = false } = {}) {
   const m = l.mask;
-  if (!m || m.enabled === false) return null;
+  if (!m || (m.enabled === false && !evenIfOff)) return null;
   const out = new Uint8Array(r.w * r.h).fill(m.background ?? 0), c = intersect(r, { x: m.x, y: m.y, w: m.width, h: m.height });
   if (c) for (let j = c.y; j < c.y + c.h; j++) out.set(m.data.subarray((j - m.y) * m.width + (c.x - m.x), (j - m.y) * m.width + (c.x - m.x) + c.w), (j - r.y) * r.w + (c.x - r.x));
   return out;
 }
-// A feature whose layers this flatten cannot draw (adjustment layers, live filters) can give the region itself, or null.
-let flattenHook = null; export function setFlattenHook(fn) { flattenHook = typeof fn === 'function' ? fn : null; }
+// Features whose layers this flatten cannot draw (adjustment layers, live filters) give the region themselves, or null
+// (paint.addFlattenHook, ext/index.mjs). addFlattenHook returns a function that takes the hook away again.
+const flattenHooks = new Set(); let oneHook = null;
+export function addFlattenHook(fn) { if (typeof fn !== 'function') return () => {}; flattenHooks.add(fn); return () => { flattenHooks.delete(fn); }; }
+export function setFlattenHook(fn) { if (oneHook) flattenHooks.delete(oneHook); oneHook = typeof fn === 'function' ? fn : null; if (oneHook) flattenHooks.add(oneHook); } // (the single hook of before)
 // Composite of the visible layers (or the given list) inside rectangle r, on transparent or on background [r,g,b,a].
 export function flattenRegion(doc, r = { x: 0, y: 0, w: doc.width, h: doc.height }, { layers = doc.layers, background = null } = {}) {
-  const own = flattenHook?.(doc, r, { layers, background }); if (own) return own;
+  for (const f of flattenHooks) { const own = f(doc, r, { layers, background }); if (own) return own; }
   const out = { width: r.w, height: r.h, data: new Uint8ClampedArray(r.w * r.h * 4) };
   if (background && background[3]) for (let o = 0; o < out.data.length; o += 4) out.data.set(background, o);
   for (const l of layers) {
@@ -222,9 +226,13 @@ export function flattenRegion(doc, r = { x: 0, y: 0, w: doc.width, h: doc.height
 }
 
 /* ---------- history ---------- */
+let versions = 0; // History.version numbers, unique across all histories
+// Did step s change pixels or layers (not only the document's feature data, such as paths)?
+const changesPixels = s => s.tiles.length > 0 || (!!s.before && (!s.after || !sameStructure({ ...s.before, ext: null }, { ...s.after, ext: null })));
 export class History {
   constructor(doc, { maxSteps = 100, maxBytes = 768 * 1048576, onChange = () => {} } = {}) {
     this.doc = doc; this.steps = []; this.index = 0; this.cur = null; this.depth = 0;
+    this.version = ++versions; // a new number whenever pixels or layers may have changed (a step done, undone, redone or cancelled)
     this.maxSteps = maxSteps; this.maxBytes = maxBytes; this.onChange = onChange; this.selection = null; this.extra = null;
   }
   // Steps nest: only the outermost begin/end pair makes a history entry.
@@ -266,6 +274,7 @@ export class History {
     if (s.before) s.bytes += retainedBytes(s.before, s.after);
     this.steps.length = this.index;
     this.steps.push(s); this.index++;
+    if (changesPixels(s)) this.version = ++versions;
     this.trim();
     this.onChange();
     return s;
@@ -276,6 +285,7 @@ export class History {
     if (!s) return;
     for (let k = s.tiles.length - 1; k >= 0; k--) putTile(s.tiles[k], s.tiles[k].data);
     if (s.before) restore(this.doc, s.before);
+    if (changesPixels(s)) this.version = ++versions;
   }
   trim() {
     let bytes = this.steps.reduce((n, s) => n + s.bytes, 0);
@@ -291,6 +301,7 @@ export class History {
     const s = this.steps[--this.index];
     for (let k = s.tiles.length - 1; k >= 0; k--) swapTile(s.tiles[k]);
     if (s.before) restore(this.doc, s.before);
+    if (changesPixels(s)) this.version = ++versions;
     this.onChange();
     return s;
   }
@@ -299,6 +310,7 @@ export class History {
     const s = this.steps[this.index++];
     if (s.after) restore(this.doc, s.after);
     for (const t of s.tiles) swapTile(t);
+    if (changesPixels(s)) this.version = ++versions;
     this.onChange();
     return s;
   }
@@ -382,7 +394,7 @@ export function mergeVisible(doc, history) {
 export function applyMask(l, history) {
   if (!l.mask) return;
   history?.saveStructure();
-  const r = layerRect(l), m = maskRegion({ mask: { ...l.mask, enabled: true } }, r), data = new Uint8ClampedArray(l.data);
+  const r = layerRect(l), m = maskRegion(l, r, { evenIfOff: true }), data = new Uint8ClampedArray(l.data); // (a turned-off mask is applied too, as in GIMP)
   for (let p = 0; p < m.length; p++) data[p * 4 + 3] = Math.round(data[p * 4 + 3] * m[p] / 255);
   l.data = data; delete l.mask;
 }

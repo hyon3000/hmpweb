@@ -7,7 +7,9 @@ export const makeMask = (width, height, value = 0) => { const m = { width, heigh
 export const cloneMask = m => ({ width: m.width, height: m.height, data: new Uint8Array(m.data) });
 
 /* ---------- flood fill / magic wand ---------- */
-// Region of pixels similar to the pixel at (x, y): every channel (r, g, b, a) differs by at most tolerance (0..255).
+// Region of pixels similar to the pixel at (x, y): every channel (r, g, b, a) differs by at most tolerance (0..255), and
+// a fading edge of the clicked colour belongs to it (the same colour, less opaque: an anti-aliased or softly erased edge), so
+// filling or erasing a colour leaves no faint outline of it. Fully transparent pixels are all alike.
 // contiguous: only pixels connected to (x, y) (4-neighbour); otherwise every similar pixel of the picture (select by colour).
 // img may be offset inside the mask's frame by (ox, oy) (a layer smaller than the document). Returns a mask (0 or 255).
 export function floodMask(img, x, y, { tolerance = 32, contiguous = true, width, height, ox = 0, oy = 0 } = {}) {
@@ -23,7 +25,10 @@ export function floodMask(img, x, y, { tolerance = 32, contiguous = true, width,
     if (li >= 0 && lj >= 0 && li < IW && lj < IH) { const o = (lj * IW + li) * 4; r = d[o]; g = d[o + 1]; b = d[o + 2]; a = d[o + 3]; }
     // fully transparent pixels are alike whatever their hidden colour
     if (a === 0 && a0 === 0) return true;
-    return Math.abs(r - r0) <= t && Math.abs(g - g0) <= t && Math.abs(b - b0) <= t && Math.abs(a - a0) <= t;
+    const near = Math.abs(r - r0) <= t && Math.abs(g - g0) <= t && Math.abs(b - b0) <= t;
+    // the clicked colour fading out (a click on a nearly transparent pixel compares transparency as usual)
+    if (near && a0 >= 16 && a >= 8 && a < a0) return true;
+    return near && Math.abs(a - a0) <= t;
   };
   const sx = Math.floor(x), sy = Math.floor(y);
   if (sx < 0 || sy < 0 || sx >= W || sy >= H) return out;
@@ -234,11 +239,20 @@ function boxBlur(src, W, H, r) {
   for (let k = 0; k < 3; k++) { pass(a, b, W, H, 1, W); pass(b, a, H, W, W, 1); }
   return a;
 }
+// Soft edges: three box blurs of radius round(radius / 2), a spread (variance) of r (r + 1). Under a pixel (the anti-aliasing
+// of the Fill tool, 0.75, and of the magic wand, 0.6) one [w, 1 - 2w, w] pass each way gives the same spread, so the pixels
+// along the edge get in-between values there too.
 export function featherMask(m, radius) {
-  const r = Math.max(0, Math.round(radius / 2));
-  if (!r) return cloneMask(m);
-  const f = boxBlur(m.data, m.width, m.height, r), out = makeMask(m.width, m.height);
-  for (let i = 0; i < f.length; i++) out.data[i] = Math.round(f[i]);
+  const half = Math.max(0, +radius || 0) / 2, r = Math.round(half);
+  if (r >= 1) {
+    const f = boxBlur(m.data, m.width, m.height, r), out = makeMask(m.width, m.height);
+    for (let i = 0; i < f.length; i++) out.data[i] = Math.round(f[i]);
+    return out;
+  }
+  if (!(half > 0)) return cloneMask(m);
+  const W = m.width, H = m.height, w = half * (half + 1) / 2, c = 1 - 2 * w, a = Float32Array.from(m.data), b = new Float32Array(a.length), out = makeMask(W, H);
+  for (let y = 0; y < H; y++) { const o = y * W; for (let x = 0; x < W; x++) b[o + x] = c * a[o + x] + w * (a[o + Math.max(0, x - 1)] + a[o + Math.min(W - 1, x + 1)]); }
+  for (let y = 0; y < H; y++) { const o = y * W, up = Math.max(0, y - 1) * W, dn = Math.min(H - 1, y + 1) * W; for (let x = 0; x < W; x++) out.data[o + x] = Math.round(c * b[o + x] + w * (b[up + x] + b[dn + x])); }
   return out;
 }
 export function smoothMask(m, radius) {

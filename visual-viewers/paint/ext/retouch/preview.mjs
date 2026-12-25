@@ -31,6 +31,3 @@ export function retouchPreview(paint, layer) {
   };
 }
 
-// A tool hint that wraps when the options bar moves it into its "More" panel (the panel keeps every item on one line, so a long
-// hint would be cut off at the panel's edge). The style is in retouch.css (the tool's setup adds it with paint.addStyle).
-export function wrapHint(el) { el.classList.add('pt-rt-hint'); return el; }

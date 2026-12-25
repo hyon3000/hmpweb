@@ -7,7 +7,6 @@
 //  - Alt+click (or the Whole shape mode) selects a whole sub-path; Delete removes the selected anchors (the path keeps its
 //    shape as well as it can) or, with no anchor selected, the whole path; arrow keys nudge (Shift: 10 pixels)
 // Every change is one undo step (the path history of paint-layers.mjs).
-import { drawPaths } from '../../paint-tools.mjs?v=0';
 import { subpathsOf, segmentCubic, isStraight, hitTest, insidePath, moveHandle, toggleSmooth, pullHandles, insertAnchor, deleteAnchor, dragCubic } from './path-model.mjs?v=0';
 
 const MODES = [['move', 'Move points'], ['add', 'Add point'], ['delete', 'Delete point'], ['convert', 'Convert point'], ['shape', 'Whole shape']];
@@ -73,10 +72,10 @@ class DirectSelect {
     }
     if (mode === 'add') {
       if (hit.type !== 'segment') { this.paint.toast('Click on the line of the path to add an anchor point there.'); return; }
-      app.beginPathStep('Add anchor point');
+      const step = this.paint.pathStep('Add anchor point'); // (one undo step with the drag that follows)
       const k = insertAnchor(sp, hit.k, hit.t);
       this.sel.clear(); this.sel.add(key(hit.s, k));
-      this.startDrag('anchors', p, { orig: this.origOf(), open: true, moved: true });
+      this.startDrag('anchors', p, { orig: this.origOf(), open: true, step, moved: true });
       this.redraw(); return;
     }
     if (mode === 'delete') {
@@ -109,7 +108,7 @@ class DirectSelect {
     const path = this.path; if (!path) return;
     let dx = p.x - d.p0.x, dy = p.y - d.p0.y;
     if (!d.moved) { if (Math.hypot(dx, dy) * this.paint.view.zoom < 3) return; d.moved = true; }
-    if (!d.open) { d.open = true; app.beginPathStep({ anchors: 'Move anchor points', handle: 'Move curve handle', bend: 'Bend segment', pull: 'Convert anchor point' }[d.kind]); }
+    if (!d.open) { d.open = true; d.step = this.paint.pathStep({ anchors: 'Move anchor points', handle: 'Move curve handle', bend: 'Bend segment', pull: 'Convert anchor point' }[d.kind]); }
     const subs = subpathsOf(path);
     if (d.kind === 'anchors') {
       if (p.shift && this.mode !== 'shape') { const a = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * Math.PI / 4, l = Math.hypot(dx, dy) * Math.cos(Math.atan2(dy, dx) - a); dx = Math.cos(a) * l; dy = Math.sin(a) * l; }
@@ -141,20 +140,20 @@ class DirectSelect {
     }
     if (d.kind === 'pull' && !d.moved) { // a click with Convert point: corner <-> smooth
       const sp = subpathsOf(this.path)[d.s];
-      if (sp) app.pathStep('Convert anchor point', () => toggleSmooth(sp, d.k));
+      if (sp) this.paint.pathStep('Convert anchor point', () => toggleSmooth(sp, d.k));
       this.redraw(); return;
     }
-    if (d.open) app.endPathStep();
+    if (d.open) d.step.end();
     this.redraw();
   }
-  cancelDrag() { const d = this.drag; this.drag = null; if (d?.open) this.app.cancelPathStep(); this.redraw(); }
+  cancelDrag() { const d = this.drag; this.drag = null; if (d?.open) d.step.cancel(); this.redraw(); }
   dblclick(p) {
     const path = this.path; if (!path || this.mode !== 'move') return;
     const hit = hitTest(path, p, this.reach(p), new Set());
     if (!hit) return;
     const sp = subpathsOf(path)[hit.s];
-    if (hit.type === 'anchor') { this.app.pathStep('Convert anchor point', () => toggleSmooth(sp, hit.k)); this.sel.clear(); this.sel.add(key(hit.s, hit.k)); }
-    else if (hit.type === 'segment') { let k = 0; this.app.pathStep('Add anchor point', () => { k = insertAnchor(sp, hit.k, hit.t); }); this.sel.clear(); this.sel.add(key(hit.s, k)); }
+    if (hit.type === 'anchor') { this.paint.pathStep('Convert anchor point', () => toggleSmooth(sp, hit.k)); this.sel.clear(); this.sel.add(key(hit.s, hit.k)); }
+    else if (hit.type === 'segment') { let k = 0; this.paint.pathStep('Add anchor point', () => { k = insertAnchor(sp, hit.k, hit.t); }); this.sel.clear(); this.sel.add(key(hit.s, k)); }
     this.redraw();
   }
   hover(p) {
@@ -169,7 +168,7 @@ class DirectSelect {
     const byS = new Map();
     for (const kk of this.sel) { const [s, k] = parse(kk); if (!byS.has(s)) byS.set(s, []); byS.get(s).push(k); }
     if (!byS.size) return;
-    app.pathStep(this.sel.size > 1 ? 'Delete anchor points' : 'Delete anchor point', () => {
+    this.paint.pathStep(this.sel.size > 1 ? 'Delete anchor points' : 'Delete anchor point', () => {
       const subs = subpathsOf(path), keep = [];
       subs.forEach((sp, s) => {
         const ks = (byS.get(s) || []).sort((a, b) => b - a);
@@ -196,7 +195,7 @@ class DirectSelect {
     const step = e.shiftKey ? 10 : 1, mv = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
     if (mv && this.sel.size) {
       const subs = subpathsOf(path);
-      app.pathStep('Nudge anchor points', () => { for (const kk of this.sel) { const [s, k] = parse(kk), q = subs[s]?.points[k]; if (q) { q.x += mv[0]; q.y += mv[1]; } } });
+      this.paint.pathStep('Nudge anchor points', () => { for (const kk of this.sel) { const [s, k] = parse(kk), q = subs[s]?.points[k]; if (q) { q.x += mv[0]; q.y += mv[1]; } } });
       this.redraw(); return true;
     }
     if (e.key === 'Escape') { if (this.sel.size) this.sel.clear(); else app.selectPath(null); this.redraw(); return true; }
@@ -212,7 +211,7 @@ class DirectSelect {
   overlay(o, v) {
     const app = this.app, path = this.path;
     this.prune();
-    drawPaths(o, v, app, { current: path, handles: this.shown(), selected: this.sel });
+    this.paint.drawPaths(o, { current: path, handles: this.shown(), selected: this.sel });
     const h = this.hover;
     if (path && h?.type === 'segment' && !this.drag) { // the segment under the pointer
       const sp = subpathsOf(path)[h.s], a = sp?.points[h.k], b = sp?.points[(h.k + 1) % (sp?.points.length || 1)];
@@ -236,7 +235,7 @@ function setSelectedOp(paint, tool, op) {
   const path = tool?.path, app = paint.app;
   if (!path || !tool.sel.size) { paint.toast('Select a shape first: Alt+click it, or pick the Whole shape mode and click it.'); return false; }
   const subs = subpathsOf(path), ss = new Set([...tool.sel].map(kk => parse(kk)[0]));
-  app.pathStep('Shape operation', () => { for (const s of ss) { const sp = subs[s]; if (!sp) continue; if (op === 'add') delete sp.op; else sp.op = op; } });
+  paint.pathStep('Shape operation', () => { for (const s of ss) { const sp = subs[s]; if (!sp) continue; if (op === 'add') delete sp.op; else sp.op = op; } });
   tool.redraw(); return true;
 }
 

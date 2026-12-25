@@ -21,7 +21,7 @@ export async function selectionToPath(paint, tolerance = 2) {
   if (res?.error) throw paint.friendly(res.error);
   if (!res?.subs?.length) throw paint.friendly('The selection is too small to make a path. Try a lower tolerance.');
   let path = null;
-  app.pathStep('Make work path', () => { path = pathFromSubs(newPathName(app, 'Work path', true), res.subs); app.paths.push(path); app.currentPath = path; });
+  paint.pathStep('Make work path', () => { path = pathFromSubs(newPathName(app, 'Work path', true), res.subs); paint.paths.push(path); paint.selectPath(path); });
   const n = countAnchors(path), k = res.subs.length;
   paint.toast(`Made "${path.name}": ${n} anchor point${n === 1 ? '' : 's'}${k > 1 ? ` in ${k} shapes` : ''}. Edit it with the Direct selection tool (A).`);
   return path;

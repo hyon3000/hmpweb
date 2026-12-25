@@ -161,7 +161,7 @@ def tabs_part(tag):
     @part('tabs')
     def _():
         open_file(pic_a)
-        check('Open on the starting picture replaces the blank one (still one picture, no tab bar)', js('return __T.app.fileName') == 'alpha.png' and js("return document.querySelector('#dlg-paint .pt-slot-top').hidden") is True, str(js('return __T.tabs()')))
+        check('Open on the starting picture replaces the blank one (still one picture, no tab bar, the top slot takes no room)', js('return __T.app.fileName') == 'alpha.png' and js("const b = document.querySelector('#dlg-paint .pt-tabs'), s = document.querySelector('#dlg-paint .pt-slot-top'); return (!b || b.hidden) && s.getBoundingClientRect().height === 0") is True, str(js('return __T.tabs()')))
         js("__T.app.setTool('pencil');__T.app.setColor('fg',[250,0,250,255]);")
         js("const a=__T.app;a.beginStep('dot');const l=a.layer;a.history.touch(l,{x:5,y:5,w:3,h:3});for(let y=5;y<8;y++)for(let x=5;x<8;x++){const i=(y*l.width+x)*4;l.data[i]=250;l.data[i+1]=0;l.data[i+2]=250;l.data[i+3]=255}a.endStep();a.view.invalidateAll()")
         open_file(pic_b)
@@ -194,7 +194,7 @@ def tabs_part(tag):
         dlg_btn('Cancel'); no_dlg()
         check('  Cancel keeps it', len(js('return __T.tabs()')) == 2)
         d.find_elements(By.CSS_SELECTOR, '#dlg-paint .pt-tab-x')[0].click(); dlg_wait('Paint'); dlg_btn("Don't save"); no_dlg(); time.sleep(.5)
-        check("  Don't save closes it, the other picture shows", js('return __T.app.fileName') == 'beta.png' and js("return document.querySelector('#dlg-paint .pt-slot-top').hidden") is True, str(js('return __T.tabs()')))
+        check("  Don't save closes it, the other picture shows", js('return __T.app.fileName') == 'beta.png' and js("const b = document.querySelector('#dlg-paint .pt-tabs'), s = document.querySelector('#dlg-paint .pt-slot-top'); return (!b || b.hidden) && s.getBoundingClientRect().height === 0") is True, str(js('return __T.tabs()')))
     @part('memory')
     def _():
         # store is read once per page: set it through the Preferences field instead
@@ -394,7 +394,7 @@ def measure_part(tag):
     @part('measure')
     def _():
         js("__T.app.view.fit()"); time.sleep(.3)
-        check('the Measure tool is in the toolbox', js("return !!document.querySelector('#dlg-paint [data-tool=measure]')"))
+        check('the Measure tool is in the toolbox (the eyedropper group, with the colour picker)', js("return (__T.app.shell.toolSlots().find(s => s.group === 'eyedropper')?.tools || []).map(r => r[0]).join()") == 'picker,measure')
         js("__T.app.setTool('measure')"); time.sleep(.3)
         xy = lambda x, y: js("const a=__T.app,r=a.view.stage.getBoundingClientRect(),p=a.view.toScreen(arguments[0],arguments[1]);return [r.left+p.x,r.top+p.y]", x, y)
         a, b = xy(10, 10), xy(70, 14)
@@ -479,8 +479,8 @@ except SystemExit: raise
 except Exception as e:
     check('test ran without crashing', False, traceback.format_exc()[-800:])
 finally:
-    quit_(); srv.shutdown()
-    shutil.rmtree(tmp / 'downloads', ignore_errors=True)
+    try: quit_(); srv.shutdown()
+    finally: shutil.rmtree(tmp, ignore_errors=True) # this run's own folder (pictures, downloads, screenshots unless PAINT_SHOTS keeps them elsewhere), by its exact path
 print(f'\n{len(passes)} passed, {len(fails)} failed'); [print('FAILED:', f) for f in fails]
 print('screenshots:', *[p for p, _ in SHOT_LIST], sep='\n  ')
 sys.exit(1 if fails else 0)

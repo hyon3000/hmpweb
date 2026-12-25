@@ -96,12 +96,7 @@ function target(app, e) {
   if (app.sel && !e.sizeChange) { const b = app.selBounds(); if (!b) return null; r = intersect(r, b); if (!r) return null; }
   return { l, r };
 }
-function selMask(app, r) {
-  if (!app.sel) return null;
-  const s = app.sel, m = new Uint8Array(r.w * r.h);
-  for (let j = 0; j < r.h; j++) { const Y = r.y + j; if (Y < 0 || Y >= s.height) continue; for (let i = 0; i < r.w; i++) { const X = r.x + i; if (X >= 0 && X < s.width) m[j * r.w + i] = s.data[Y * s.width + X]; } }
-  return m;
-}
+const selMask = (app, r) => app.sel ? app.selCut(r) : null; // (the selection cut to r; null when nothing is selected)
 const sides = m => typeof m === 'number' ? { left: m, right: m, top: m, bottom: m } : { left: 0, right: 0, top: 0, bottom: 0, ...(m || {}) };
 // Where the old picture sits inside a bigger result (frames add room around it, a reflection adds room below).
 export function placeOf(src, out) {
@@ -397,3 +392,51 @@ function drawThumb(cv, img, dim) {
   const k = Math.min(cv.width / img.width, cv.height / img.height), w = img.width * k, hh = img.height * k;
   g.imageSmoothingQuality = 'high'; g.globalAlpha = dim ? 0.35 : 1; g.drawImage(t, (cv.width - w) / 2, (cv.height - hh) / 2, w, hh); g.globalAlpha = 1;
 }
+
+/* ---------- effects at once (drawing on screen: adjustment layers, live filters; paint.effectRunner) ---------- */
+let listNow = null, listSoon = null;
+const waiting = new Set();
+// The effects list now (null while it loads; onReady runs when it is there)
+export function effectsNow(app, onReady) {
+  if (listNow) return listNow;
+  if (onReady) waiting.add(onReady);
+  listSoon ||= Promise.resolve(app.effectList()).then(l => { listNow = l; for (const f of waiting) { try { f(); } catch { /* a view that is gone */ } } waiting.clear(); return l; }, () => { listSoon = null; return []; });
+  return null;
+}
+export async function effectsSoon(app) { return listNow || (await (listSoon || (effectsNow(app), listSoon))) || []; }
+export function resetEffectsNow() { listNow = null; listSoon = null; waiting.clear(); }
+const copyOf = img => ({ width: img.width, height: img.height, data: new Uint8ClampedArray(img.data) });
+// Synchronous runner of an effect: (img, params) -> new image, or null while its code loads (then onReady runs).
+// HMP's adjustments run here as in HMP; library filters run their own apply() once loaded; a feature's filter only when
+// its apply() answers at once.
+const appliers = new Map();
+function ensureFx(id) {
+  let a = appliers.get(id);
+  if (!a) {
+    a = loadFx().then(fx => fx.get(id)).then(f => { const run = (img, params) => f.apply(img, params, {}); appliers.set(id, run); return run; }, err => { appliers.delete(id); throw err; });
+    appliers.set(id, a);
+  }
+  return a; // the runner, or a promise of it
+}
+export function syncRunner(app, e, onReady) {
+  if (!e) return null;
+  if (e.source === 'hmp') { const scratch = {}; return (img, params) => runHmp(e, copyOf(img), params, scratch); }
+  if (e.source === 'fx') {
+    const a = ensureFx(e.id);
+    if (typeof a === 'function') return a;
+    if (onReady) a.then(() => onReady(), () => {});
+    return null;
+  }
+  if (e.source === 'ext') {
+    const s = app.ext?.filter(e.id); if (!s) return null;
+    return (img, params) => {
+      const fx = app.fxModule, meta = { params: (s.params || []).map(d => d.type === 'choice' ? { ...d, choices: (d.choices || []).map(c => Array.isArray(c) ? c[0] : c) } : d) };
+      const r = s.apply(copyOf(img), fx?.normalize ? fx.normalize(meta, params) : params, { signal: null, onProgress() {}, paint: s.api });
+      return r && typeof r.then !== 'function' && r.data ? r : null;
+    };
+  }
+  return null;
+}
+// Loads a library filter's code so syncRunner() can answer at once
+export async function loadRunner(app, e) { if (e?.source === 'fx') { const a = ensureFx(e.id); if (typeof a !== 'function') await a.catch(() => null); } }
+

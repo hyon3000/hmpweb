@@ -5,11 +5,8 @@ const ids = new WeakMap(); let nextId = 1;
 const idOf = o => { if (!ids.has(o)) ids.set(o, nextId++); return ids.get(o); };
 
 export function pictureKey(paint) {
-  // the last undo step that changed pixels or layers (paint.app: the API has no "pixels changed" counter yet)
-  const H = paint.app.history, steps = H?.steps || [];
-  let k = (paint.historyIndex ?? 0) - 1;
-  while (k >= 0 && !(steps[k]?.tiles?.length || steps[k]?.before)) k--;
-  return [idOf(paint.doc), steps[k] ? idOf(steps[k]) : 0, paint.option('sampleAll', false) ? 'all' : idOf(paint.layer || paint.doc)].join('|');
+  // paint.pixelsVersion: new whenever pixels or layers may have changed (not for a selection or a path)
+  return [idOf(paint.doc), paint.pixelsVersion, paint.option('sampleAll', false) ? 'all' : idOf(paint.layer || paint.doc)].join('|');
 }
 // A copy of that picture, the size of the document: { width, height, data }
 export function pictureImage(paint) {

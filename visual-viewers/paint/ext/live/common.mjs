@@ -1,6 +1,7 @@
 // Group C (non-destructive editing): helpers shared by adjustment layers, live filters, smart objects, the .hmpaint file
 // and snapshots. Pure where possible (Node tests import this file); canvas work only inside functions.
-import { runHmp, loadFx, blendByMask } from '../../paint-adjust.mjs?v=0';
+import { blendByMask } from '../../paint-adjust.mjs?v=0';
+import { effectsNow, effectsSoon, resetEffectsNow, syncRunner, loadRunner } from '../../paint-effects.mjs?v=0';
 import { maskRegion, compositeInto, layerRect, intersect } from '../../paint-doc.mjs?v=0';
 
 /* ---------- what kind of layer ---------- */
@@ -51,18 +52,10 @@ export function mixResult(img, out, { blend = 'normal', opacity = 1, mask = null
 }
 
 /* ---------- the effects (one list for adjustment layers and live filters) ---------- */
-let list = null, listP = null;
-const waiting = new Set();
-// The effects list now (null while it loads; onReady runs when it is there)
-export function effectsNow(app, onReady) {
-  if (list) return list;
-  if (onReady) waiting.add(onReady);
-  listP ||= Promise.resolve(app.effectList()).then(l => { list = l; for (const f of waiting) { try { f(); } catch { /* a view that is gone */ } } waiting.clear(); return l; }, () => { listP = null; return []; });
-  return null;
-}
-export async function effects(app) { return list || (await (listP || (effectsNow(app), listP))) || []; }
+// The list now / soon and the runners that answer at once are Paint's own (paint-effects.mjs; paint.effectRunner)
+export { effectsNow, syncRunner, loadRunner };
+export const effects = effectsSoon, resetEffectsForTests = resetEffectsNow;
 export const effectById = (l, id) => (l || []).find(e => e.id === id) || null;
-export function resetEffectsForTests() { list = null; listP = null; waiting.clear(); }
 
 // Margin an effect needs around the picture (blur, glow, shadow), as { left, right, top, bottom }
 export function marginOf(app, e, params) {
@@ -72,40 +65,6 @@ export function marginOf(app, e, params) {
   } catch { /* no margin */ }
   return sides(0);
 }
-
-// Synchronous runner of an effect: (img, params) -> new image, or null while its code loads (then onReady runs).
-// HMP's adjustments run here as in HMP; library filters run their own apply() once loaded; a feature's filter only when
-// its apply() answers at once.
-const appliers = new Map();
-function ensureFx(id) {
-  let a = appliers.get(id);
-  if (!a) {
-    a = loadFx().then(fx => fx.get(id)).then(f => { const run = (img, params) => f.apply(img, params, {}); appliers.set(id, run); return run; }, err => { appliers.delete(id); throw err; });
-    appliers.set(id, a);
-  }
-  return a; // the runner, or a promise of it
-}
-export function syncRunner(app, e, onReady) {
-  if (!e) return null;
-  if (e.source === 'hmp') { const scratch = {}; return (img, params) => runHmp(e, copyImage(img), params, scratch); }
-  if (e.source === 'fx') {
-    const a = ensureFx(e.id);
-    if (typeof a === 'function') return a;
-    if (onReady) a.then(() => onReady(), () => {});
-    return null;
-  }
-  if (e.source === 'ext') {
-    const s = app.ext?.filter(e.id); if (!s) return null;
-    return (img, params) => {
-      const fx = app.fxModule, meta = { params: (s.params || []).map(d => d.type === 'choice' ? { ...d, choices: (d.choices || []).map(c => Array.isArray(c) ? c[0] : c) } : d) };
-      const r = s.apply(copyImage(img), fx?.normalize ? fx.normalize(meta, params) : params, { signal: null, onProgress() {}, paint: s.api });
-      return r && typeof r.then !== 'function' && r.data ? r : null;
-    };
-  }
-  return null;
-}
-// Loads a library filter's code so syncRunner() can answer at once
-export async function loadRunner(app, e) { if (e?.source === 'fx') { const a = ensureFx(e.id); if (typeof a !== 'function') await a.catch(() => null); } }
 
 /* ---------- canvases (page only) ---------- */
 export const isScreen = (view, c) => !!view && (c.canvas === view.comp || c.canvas === view.grp);

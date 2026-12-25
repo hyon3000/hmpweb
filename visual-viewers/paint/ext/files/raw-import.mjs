@@ -26,7 +26,7 @@ export async function openRawFile(paint, file) {
   let alive = false; // the worker (or the page) holds this file's session
   // the page's answers look like the worker's: an error comes back as { error, unsupported }, a Cancel stays an AbortError
   const onPage = msg => o => rawOp(page, msg, { onProgress: o.progress, signal: o.signal }).catch(e => { if (e?.name === 'AbortError') throw e; return { error: String(e?.message || e), unsupported: e?.unsupported || null }; });
-  const run = (msg, o = {}) => paint.runInWorker(WORKER, msg, { signal: o.signal || null, progress: o.progress || null, fallback: () => onPage(msg)(o) });
+  const run = (msg, o = {}) => paint.runInWorker(WORKER, msg, { signal: o.signal || null, progress: o.progress || null, fallback: () => onPage(msg)(o), keepErrors: true }); // (an { error } answer means: try the next way)
   // a job on the session; a worker stopped by a Cancel lost it, so the file is opened there again first
   const call = async (msg, o) => {
     let r = await run(msg, o);

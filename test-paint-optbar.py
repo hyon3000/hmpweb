@@ -119,7 +119,8 @@ T.reportMore = () => {
   r.needed = !first || last + gap + first.getBoundingClientRect().width + gap + f.end.getBoundingClientRect().width > limit + 0.5;
   return r;
 };
-T.tools = () => [...document.querySelectorAll('#dlg-paint .pt-toolbox .pt-tool[data-tool]')].map(b => b.dataset.tool);
+// every tool of the toolbox: the slots and the tools in their flyouts (tool groups)
+T.tools = () => T.app.shell.toolSlots().flatMap(s => s.tools.map(r => r[0]));
 T.popOpen = () => !T.bar()._fit.pop.hidden;
 T.xy = (x, y) => { const a = T.app, r = a.view.stage.getBoundingClientRect(), p = a.view.toScreen(x, y); return [r.left + p.x, r.top + p.y]; };
 """

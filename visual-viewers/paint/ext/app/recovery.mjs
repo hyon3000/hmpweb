@@ -15,7 +15,7 @@ export default {
     const minutes = () => store.get('autosaveMin', 2);
 
     // what has unsaved changes right now
-    const dirtyDocs = () => docs.tabs.filter(t => docs.info(t).dirty).map(t => { const on = t.id === docs.active; return packDoc(on ? app.doc : t.state.doc, on ? app.fileName : t.state.fileName); });
+    const dirtyDocs = () => docs.tabs.filter(t => docs.info(t).dirty).map(t => { const on = t.id === docs.active, d = on ? app.doc : t.state.doc; return packDoc(d, on ? app.fileName : t.state.fileName, paint.pictureData(d)); });
     async function saveNow() {
       const r = R(); if (!r || busy) return;
       busy = true;
@@ -39,8 +39,7 @@ export default {
     paint.addMenuItem({ menu: 'File', label: 'Save a recovery copy now', before: 'Print…', run: () => saveNow().then(() => paint.toast('A recovery copy was saved on this device.')) });
 
     // after a real save: the copy is not needed any more
-    const wa = app.writeAs?.bind(app);
-    if (wa) app.writeAs = async (...a) => { const ok = await wa(...a); if (ok) await clearIfClean(); return ok; };
+    paint.on('save', () => { clearIfClean(); });
 
     later(() => {
       const root = app.dialog; if (!root) return;
@@ -60,10 +59,9 @@ export default {
       const res = await paint.dialog('Recover your unsaved picture?', { body: h('div', { class: 'pt-msg' }, h('p', { textContent: `Paint found ${rec_.docs.length === 1 ? 'a picture' : rec_.docs.length + ' pictures'} with changes that were not saved (${names}), kept ${ago(Date.now() - rec_.time)}. Maybe Paint or the browser closed unexpectedly.` })), buttons: [['Recover', 'ok', { primary: true }], ['No, throw it away', 'no']] }).result;
       if (res === 'ok') {
         for (const d of rec_.docs) {
-          const { doc, name } = unpackDoc(d);
-          app.openDoc(doc, name.replace(/(\.[^.]+)?$/, ' (recovered)$1'));
-          app.savedStep = { recovered: true }; // so it counts as having changes: closing it asks about saving
-          app.shell.sync();
+          const { doc, name, extras } = unpackDoc(d);
+          paint.addDocument(doc, name.replace(/(\.[^.]+)?$/, ' (recovered)$1'), { changed: true }); // (it counts as having changes: closing it asks about saving)
+          paint.restorePictureData(extras);
         }
         paint.toast('Your picture is back. Save it to keep it.');
         changed = true; soon();

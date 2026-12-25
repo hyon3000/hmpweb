@@ -3,14 +3,15 @@
 // for them where Paint's window and commands look, and check that one undo step takes each change back. Also the shared
 // worker queue (paint-jobs.mjs) with fake workers. No browser.  Run: node test-paint-ext.mjs
 import { App, DEFAULT_OPTS } from './visual-viewers/paint/paint.mjs?v=0';
-import { Ext, loadFeatures, parseKey, eventKey, keyLabel } from './visual-viewers/paint/ext/index.mjs?v=0';
+import { Ext, PaintApi, loadFeatures, parseKey, eventKey, keyLabel } from './visual-viewers/paint/ext/index.mjs?v=0';
 import { FEATURES } from './visual-viewers/paint/ext/features.mjs?v=0';
-import { createDoc, createLayer, getPixel } from './visual-viewers/paint/paint-doc.mjs?v=0';
+import { createDoc, createLayer, getPixel, flattenRegion } from './visual-viewers/paint/paint-doc.mjs?v=0';
 import { makeMask } from './visual-viewers/paint/paint-mask.mjs?v=0';
-import { makeTool } from './visual-viewers/paint/paint-tools.mjs?v=0';
+import { makeTool, clonePath } from './visual-viewers/paint/paint-tools.mjs?v=0';
 import { effectList, applyEffect } from './visual-viewers/paint/paint-effects.mjs?v=0';
 import { decodeFile, encode, saveFormats } from './visual-viewers/paint/paint-files.mjs?v=0';
-import { menuDefs, TOOLBOX } from './visual-viewers/paint/paint-shell.mjs?v=0';
+import { menuDefs, TOOLBOX, TOOL_GROUPS, toolSlots } from './visual-viewers/paint/paint-shell.mjs?v=0';
+import { installPathCommands } from './visual-viewers/paint/paint-layers.mjs?v=0';
 import { WorkerQueue } from './visual-viewers/paint/paint-jobs.mjs?v=0';
 
 let pass = 0, fail = 0;
@@ -480,6 +481,240 @@ function fakeWorker({ ms = 5, crashAtStart = false, crashOn = null } = {}) {
   made = 0; const q4 = new WorkerQueue(() => { made++; return fakeWorker({ crashOn: 2 }); });
   const f4 = await Promise.allSettled([q4.run({ v: 1 }), q4.run({ v: 2 }), q4.run({ v: 3 })]);
   check(f4[0].value?.value === 2 && f4[1].reason?.fallback && f4[2].value?.value === 6 && made === 2, 'a crash ends only the job it happened in: ' + JSON.stringify(f4.map(x => x.value?.value ?? (x.reason?.fallback ? 'fallback' : String(x.reason)))) + ' workers ' + made);
+}
+
+/* ---------- saving: one rule for which format wins, save transforms (paint.docForSaving), save handlers, flatten hooks ---------- */
+{
+  const warns = [], warn = console.warn; console.warn = (...a) => warns.push(a.join(' '));
+  const save1 = () => ({ blob: new Blob(['one']), notes: [] }), save2 = () => ({ blob: new Blob(['two']), notes: [] });
+  const app = headlessApp([
+    { id: 'test.first', setup(p) { p.addFormat({ id: 'first.psd', name: 'First PSD', ext: 'psd', mime: 'image/x-first', layered: true, save: save1 }); } },
+    { id: 'test.second', setup(p) { p.addFormat({ id: 'second.psd', name: 'Second PSD', ext: ['psd', 'psb'], mime: 'image/x-second', open: () => null, save: save2 }); } },
+  ]);
+  console.warn = warn;
+  check(app.ext.format('psd', 'save').spec.id === 'first.psd' && saveFormats(app).find(r => r[0] === 'psd')[1] === 'First PSD' && saveFormats(app).filter(r => r[0] === 'psd').length === 1, 'two features save .psd: the first one listed wins in format() and in the Save as list alike');
+  check(app.ext.format('psd', 'open').spec.id === 'second.psd' && app.ext.format('psb', 'save').spec.id === 'second.psd', '  the second still opens .psd (nobody else does) and saves .psb');
+  check(warns.some(w => /test\.second/.test(w) && /test\.first/.test(w) && /\.psd/.test(w) && /addSaveTransform/.test(w)) && !warns.some(w => /\.psb/.test(w)), '  and a warning names both features and points to addSaveTransform: ' + warns.join(' | '));
+  check(new TextDecoder().decode(await (await encode(app, 'psd')).blob.arrayBuffer()) === 'one', '  Save as PSD uses the first one');
+}
+{
+  const seen = [];
+  const app = headlessApp([
+    { id: 'test.transform', setup(p) {
+      p.addSaveTransform(async (doc, info) => {
+        await null; seen.push([info.ext, info.layered, doc.layers.length]);
+        doc.layers.forEach((c, i) => { const l = info.source(c); if (l?.ext?.type === 'test.special') { doc.layers[i] = { ...c, data: new Uint8ClampedArray(c.data.length).fill(7) }; delete doc.layers[i].ext; info.note('Special layers were saved as pixels.'); info.note('Special layers were saved as pixels.'); } });
+      });
+    } },
+    { id: 'test.broken', setup(p) { p.addSaveTransform(() => { throw new Error('boom'); }); p.addSaveTransform(doc => { doc.layers.pop(); }); } },
+  ]);
+  app.addLayer(createLayer(40, 30, { name: 'Special' }), null, 'Special'); app.doc.layers[1].ext = { type: 'test.special', x: 1 };
+  const warns = [], warn = console.warn; console.warn = (...a) => warns.push(a.join(' '));
+  const d = await app.docForSaving({ ext: 'PSD' });
+  console.warn = warn;
+  check(seen.length === 1 && seen[0][0] === 'psd' && seen[0][1] === true && seen[0][2] === 2, 'a save transform gets the copy, the type written (lower case) and layered: ' + JSON.stringify(seen));
+  check(d.layers[1].data[0] === 7 && !d.layers[1].ext && app.doc.layers[1].ext.type === 'test.special' && app.doc.layers[1].data[0] === 0, '  it changes the copy only (the picture keeps its special layer)');
+  check(d.layers[0].name === 'Background' && d.layers[0] !== app.doc.layers[0] && d.notes.length === 1 && d.notes[0] === 'Special layers were saved as pixels.', '  copies of the other layers, and one note (said once): ' + JSON.stringify(d.notes));
+  check(warns.some(w => /test\.broken/.test(w) && /failed/.test(w)) && warns.some(w => /number of layers/.test(w)), '  a transform that fails, or drops a layer, is left out (and named in a warning): ' + warns.length);
+  const api = app.ext.features[0].api;
+  console.warn = () => {}; const d2 = await api.docForSaving({ ext: 'ora' }); console.warn = warn; check(seen.at(-1)[0] === 'ora' && d2.layers[1].data[0] === 7, 'paint.docForSaving({ ext }) gives the same copy to a feature\'s writer');
+  // a save handler claims Save (Ctrl+S, File > Save, the Save of a close question) for one document
+  let calls = 0, answer = true; const doc = app.doc;
+  api.setSaveHandler(doc, async () => { calls++; return answer; });
+  app.saveAs = async () => { calls += 100; return true; };
+  check(await app.save() === true && calls === 1, 'setSaveHandler: Save on that document runs the handler (true: saved)');
+  answer = undefined; check(await app.save() === false && calls === 2, '  anything but true counts as not saved (a close question stays)');
+  app.saveHandlers.delete(doc); api.setSaveHandler(doc, async () => { throw new Error('boom'); });
+  const cerr = console.error; console.error = () => {}; const failed = await app.save(); console.error = cerr;
+  check(failed === false && app.notes.some(n => /could not be saved/.test(n[0])), '  a handler that fails: not saved, a plain message');
+  api.setSaveHandler(doc, null); calls = 0; await app.save();
+  check(calls === 100, '  setSaveHandler(doc, null) gives Save back to Paint');
+  delete app.saveAs;
+}
+{
+  const app = headlessApp([{ id: 'test.flatten', setup(p) { p.addFlattenHook((doc, r) => doc === p.doc ? { width: r.w, height: r.h, data: new Uint8ClampedArray(r.w * r.h * 4).fill(9) } : null); } }]);
+  const other = createDoc(4, 4);
+  check(flattenRegion(app.doc, { x: 0, y: 0, w: 2, h: 2 }).data[0] === 9 && flattenRegion(other, { x: 0, y: 0, w: 2, h: 2 }).data[0] === 255, 'addFlattenHook: Paint\'s flatten uses the feature\'s picture where it gives one, else its own');
+  app.ext.emit('close');
+  check(flattenRegion(app.doc, { x: 0, y: 0, w: 2, h: 2 }).data[0] === 255, '  the hook goes when Paint closes');
+}
+
+/* ---------- helpers promoted into the API (round 3): documents, effects, pixels version, history steps, whole-picture event, guides, floats, picture data ---------- */
+{
+  const app = headlessApp([{ id: 'test.api3', setup(p) { p.addPictureData({ id: 'test.notes', get: doc => doc.__notes, set: (doc, v) => { doc.__notes = v; } }); } }], { w: 40, h: 30 });
+  installPathCommands(app); await new Promise(r => setTimeout(r, 0));
+  const api = app.ext.features[0].api, D = api.documents;
+  // documents without the tabs feature: one picture
+  check(D.list().length === 1 && D.active === 1 && D.tabs === false && D.get(1).width === 40 && D.get(2) === null && await D.switch(1) === true && await D.close(1) === false, 'documents without tabs: one picture, nothing to switch or close');
+  check(api.addDocument(createDoc(8, 6), 'tab.png', { newTab: true }) === null && app.doc.width === 40, '  addDocument({ newTab }) without tabs: null, the open picture stays');
+  const keep = app.doc; check(api.addDocument(createDoc(8, 6), 'new.png', { changed: true }) === 1 && app.doc.width === 8 && app.fileName === 'new.png' && app.dirty, '  addDocument() opens it in place; changed: true counts as unsaved');
+  app.openDoc(keep, 'Untitled.png');
+  // with a provider (the tabs feature)
+  const calls = []; api.provideDocuments({ list: () => [{ id: 1, active: false }, { id: 7, active: true }], active: 7, tabsOn: () => true, switchTo: async id => { calls.push('switch ' + id); return true; }, close: async id => { calls.push('close ' + id); return true; }, drop: async id => { calls.push('drop ' + id); return true; }, addTemp: (doc, name) => { calls.push('temp ' + name); return 9; }, onChange: () => () => {} });
+  const D2 = api.documents;
+  check(D2.tabs && D2.active === 7 && D2.list().length === 2 && api.addDocument(createDoc(4, 4), 'b.png', { newTab: true }) === 9 && await D2.close(7, { discard: true }) && await D2.close(1) && await D2.switch(1), 'documents with tabs go to the tabs feature');
+  check(calls.join() === 'temp b.png,drop 7,close 1,switch 1', '  addTemp, drop (discard), close (asks), switch: ' + calls.join());
+  api.provideDocuments(null); check(api.documents.list().length === 1, '  provideDocuments(null): back to one picture');
+  // pixels version and history steps
+  const v0 = api.pixelsVersion, seen = []; const off = api.on('pixels', e => seen.push(e.version));
+  await api.step('Paint', () => { const L = api.layer; api.touch(L, { x: 2, y: 3, w: 4, h: 2 }); L.data[(3 * L.width + 2) * 4] = 1; });
+  const v1 = api.pixelsVersion, st = api.historyStep();
+  check(v1 !== v0 && seen.includes(v1), 'pixelsVersion changes after a step that changes pixels, with a "pixels" event');
+  check(st.name === 'Paint' && st.layers.length === 1 && st.layers[0].layer === api.layer && !st.layers[0].mask && st.layers[0].rect.x === 0 && st.layers[0].rect.w >= 6 && !st.structure && !st.selection, '  historyStep(): the layer whose pixels it changed, and the box: ' + JSON.stringify({ ...st, layers: st.layers.map(x => x.rect) }));
+  api.pathStep('New path', () => { const pth = { name: 'P', closed: false, points: [{ x: 1, y: 1, hx: 0, hy: 0 }, { x: 9, y: 9, hx: 0, hy: 0 }] }; api.paths.push(pth); api.selectPath(pth); });
+  check(api.pixelsVersion === v1 && api.historyStep().structure === true && api.currentPath === api.paths[0], '  a path step does not change it (and pathStep(name, fn) made the step, selectPath set the current path)');
+  await app.undo(); await app.undo(); check(api.pixelsVersion !== v1, '  undo of a pixel step changes it');
+  await app.redo(); await app.redo(); off();
+  // pathStep(name) for a drag
+  let h = api.pathStep('Move anchor points'); api.paths[0].points[0].x = 5; h.end(); h.end();
+  check(app.history.names().at(-1) === 'Move anchor points' && api.paths[0].points[0].x === 5, 'pathStep(name) opens a step for a drag: end() makes it (once)');
+  h = api.pathStep('Move anchor points'); api.paths[0].points[0].x = 30; h.cancel();
+  check(api.paths[0].points[0].x === 5 && app.history.names().filter(n => n === 'Move anchor points').length === 1, '  cancel() puts the paths back, no step');
+  check(api.subpathsOf(api.paths[0]).length === 1 && api.pathPolygons(api.paths[0])[0].length >= 2 && api.pathMask({ name: 'q', closed: true, points: [{ x: 2, y: 2, hx: 0, hy: 0 }, { x: 12, y: 2, hx: 0, hy: 0 }, { x: 12, y: 12, hx: 0, hy: 0 }, { x: 2, y: 12, hx: 0, hy: 0 }] }).data[7 * 40 + 7] === 255, 'subpathsOf, pathPolygons and pathMask (default: the picture size)');
+  // whole-picture changes carry their matrix; listeners work inside the step
+  const evs = []; const off2 = api.on('picture-transform', e => { evs.push({ ...e, open: app.history.active }); const L = api.layers[0]; api.setLayer(L, { ext: { ...(L.ext || {}), turned: (L.ext?.turned || 0) + 1 } }); });
+  await app.rotateImage(90); off2();
+  check(evs.length === 1 && evs[0].name === 'Rotate right' && JSON.stringify(evs[0].matrix) === '[0,1,-1,0,30,0]' && evs[0].width === 30 && evs[0].height === 40 && evs[0].oldWidth === 40 && evs[0].oldHeight === 30 && evs[0].open, '"picture-transform": name, matrix, sizes, inside the open step: ' + JSON.stringify(evs[0]));
+  check(api.layers[0].ext.turned === 1 && api.paths[0].points[0].x === 30 - 1 && app.history.names().at(-1) === 'Rotate right', '  a listener\'s change and the paths are part of that one step');
+  await app.undo(); check(!api.layers[0].ext?.turned && app.doc.width === 40 && api.paths[0].points[0].x === 5, '  and undo takes it all back');
+  // effects
+  const list = await api.effectList(), inv = list.find(e => e.id === 'threshold');
+  check(list.length > 20 && inv, 'effectList(): Paint\'s effects (' + list.length + '), e.g. ' + inv?.id);
+  check(await api.applyEffect('no-such-effect') === false, '  applyEffect(unknown id): false');
+  const before = api.layer.data.slice(), nSteps = app.history.index;
+  check(await api.applyEffect(inv.id, {}) === true && api.layer.data.some((v, k) => v !== before[k]) && app.history.index === nSteps + 1, '  applyEffect(id) changes the picture as one step: ' + app.history.names().at(-1));
+  const img = { width: 2, height: 1, data: new Uint8ClampedArray([10, 20, 30, 255, 0, 0, 0, 255]) }, out = await api.runEffect(inv.id, img, {});
+  check(out.width === 2 && out.data.some((v, k) => v !== img.data[k]) && img.data[0] === 10 && await api.runEffect('no-such-effect', img) === null, 'runEffect(id, image): a new image (the given one unchanged), null for an unknown effect');
+  let run = api.effectRunner(inv.id, () => {}); for (let k = 0; !run && k < 40; k++) { await new Promise(r => setTimeout(r, 50)); run = api.effectRunner(inv.id); }
+  check(typeof run === 'function' && run(img, {})?.width === 2 && api.effectRunner('no-such-effect') === null, 'effectRunner(id): runs at once (null for an unknown effect)');
+  // guides, selected layers, status
+  api.setGuides([{ axis: 'x', pos: 10 }, { axis: 'y', pos: '5' }, { axis: 'z', pos: 1 }, null]); app.view.guides = app.view.guides || [];
+  check(JSON.stringify(api.guides) === '[{"axis":"x","pos":10},{"axis":"y","pos":5}]', 'guides / setGuides (bad ones left out): ' + JSON.stringify(api.guides));
+  app.notes.length = 0; api.status('Hello.'); api.lockedNote(); check(app.notes[0][0] === 'Hello.' && /locked/.test(app.notes[1][0]) && Array.isArray(api.selectedLayers()), 'status(), lockedNote(), selectedLayers()');
+  check(JSON.stringify(api.files.sniffSize(new Uint8Array([0x89, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 1, 0, 0, 0, 0, 200]))) === '{"w":256,"h":200}', 'files.sniffSize(bytes): a PNG\'s size from its header');
+  // floating pictures (the page's Float is stood in for: it needs a canvas)
+  app.floatImage = function (fimg, x, y, name, layer) { this.beginStep(name); this.float = { img: fimg, x, y, layer, name, quad: null, matrix: () => [2, 0, 0, 2, x, y], remove() {} }; return this.float; };
+  const nLayers = api.layers.length, fl = api.float(red(4, 4), { x: 3, y: 2, name: 'Paste into', newLayer: 'Pasted', mask: { x: 0, y: 0, width: 40, height: 30, data: new Uint8Array(1200).fill(255) } });
+  check(fl.active && api.layers.length === nLayers + 1 && fl.layer.name === 'Pasted' && fl.layer.mask && app.float.layer === fl.layer && app.history.active, 'float(img, { newLayer, mask }): a new layer with its mask, in the float\'s open step');
+  fl.cancel(); check(!fl.active && api.layers.length === nLayers && !app.history.active, '  cancel() takes the layer away again');
+  const pr = api.transformImage(red(4, 4), { x: 5, y: 6, hide: api.layer }); await new Promise(r => setTimeout(r, 0));
+  check(app.float && api.layer.width === 1, 'transformImage(): handles round the picture, hide shows the layer empty meanwhile');
+  await app.commitFloat(); const res = await pr;
+  check(JSON.stringify(res) === '{"matrix":[2,0,0,2,5,6],"quad":null}' && api.layer.width === 40 && !app.history.active && !app.float, '  put down: { matrix, quad }, nothing drawn, the layer as before: ' + JSON.stringify(res));
+  const pr2 = api.transformImage(red(4, 4)); await new Promise(r => setTimeout(r, 0)); await app.undo();
+  check(await pr2 === null && !app.float, '  Undo (or Esc) while it floats: null');
+  // picture data (kept elsewhere by a feature) for copies that keep everything
+  app.doc.__notes = ['a']; check(JSON.stringify(api.pictureData()) === '{"test.notes":["a"]}', 'pictureData(): every feature\'s addPictureData');
+  const d2 = createDoc(2, 2); api.restorePictureData({ 'test.notes': ['b'], other: 1 }, d2); check(d2.__notes[0] === 'b', '  restorePictureData() gives it back');
+  delete app.floatImage;
+}
+
+/* ---------- core fixes found by the retouch and transform groups (round 4) ---------- */
+{
+  // the bucket with anti-aliasing: a white field left of a black line; the pixels along the edge get in-between values
+  const app = headlessApp([], { w: 12, h: 6 }), L = app.doc.layers[0];
+  for (let y = 0; y < 6; y++) for (let x = 0; x < 12; x++) L.data.set(x === 6 ? [0, 0, 0, 255] : [255, 255, 255, 255], (y * 12 + x) * 4);
+  app.colors.fg = [0, 0, 255, 255]; app.opts.antialias = true; app.opts.tolerance = 25;
+  app.setTool('fill'); app._tool.down({ x: 2.5, y: 2.5 });
+  const row = x => Array.from(getPixel(L, x, 2));
+  check(row(2).join() === '0,0,255,255' && row(9).join() === '255,255,255,255', 'the bucket fills the field: ' + row(2) + ' / ' + row(9));
+  check(row(5)[0] > 0 && row(5)[0] < 255 && row(6)[2] > 0 && row(6)[2] < 255, '  anti-aliased: the pixels on both sides of the edge are mixed (Windows Paint and Photoshop): ' + row(5) + ' | ' + row(6));
+  await app.undo();
+  app.opts.antialias = false; app._tool.down({ x: 2.5, y: 2.5 });
+  check(row(5).join() === '0,0,255,255' && row(6).join() === '0,0,0,255', '  without anti-aliasing: hard edges ' + row(5) + ' | ' + row(6));
+  // the magic wand: a soft selection edge with anti-aliasing on
+  app.opts.antialias = true; app.setTool('wand'); app._tool.down({ x: 9.5, y: 2.5 });
+  const sv = x => app.sel ? app.sel.data[2 * 12 + x] : -1;
+  check(sv(9) === 255 && sv(7) > 0 && sv(7) < 255 && sv(6) > 0 && sv(6) < 255 && sv(2) === 0, 'the magic wand\'s anti-aliasing softens the selection edge: ' + [sv(2), sv(6), sv(7), sv(9)]);
+  // selectionIn: the selection cut to a box; all 255 when nothing is selected (nothing selected = everything, as for effects)
+  const api = app.ext.features.length ? app.ext.features[0].api : new PaintApi(app.ext, { id: 'test.r4' }, null);
+  app.sel = null; check([...api.selectionIn({ x: 0, y: 0, w: 2, h: 1 })].join() === '255,255', 'selectionIn() without a selection: everything (255)');
+  const sm = makeMask(12, 6); sm.data[0] = 9; app.sel = sm;
+  check([...api.selectionIn({ x: -1, y: 0, w: 3, h: 1 })].join() === '0,9,0', '  with one: its values, 0 outside the picture');
+  app.sel = null;
+  // maskIn: null for a layer mask that is switched off (it does not apply), its bytes with evenIfOff (to move or resize it too)
+  L.mask = { x: 1, y: 1, width: 2, height: 1, data: new Uint8Array([7, 8]), background: 255, enabled: false };
+  check(api.maskIn(L, { x: 0, y: 1, w: 4, h: 1 }) === null, 'maskIn(): null while the mask is switched off');
+  check([...api.maskIn(L, { x: 0, y: 1, w: 4, h: 1 }, { evenIfOff: true })].join() === '255,7,8,255', '  evenIfOff: its bytes all the same (the background outside its box)');
+  const shown = flattenRegion(app.doc, { x: 1, y: 1, w: 1, h: 1 }).data[3]; L.mask.enabled = true; const hidden = flattenRegion(app.doc, { x: 1, y: 1, w: 1, h: 1 }).data[3];
+  check(shown === 255 && hidden === 7, '  and the picture ignores a switched-off mask: ' + [shown, hidden]);
+  delete L.mask;
+  // runInWorker: a worker's { error } becomes a friendly error (its plain sentence); keepErrors hands the answer back
+  const api2 = new PaintApi(app.ext, { id: 'test.worker' }, null), realQueue = app.ext.queue;
+  app.ext.queue = () => ({ run: async () => ({ n: 1, error: 'The edges of this picture could not be found.' }) });
+  let err = null; try { await api2.runInWorker('x.mjs', {}); } catch (e) { err = e; }
+  check(err?.friendly === true && err.message === 'The edges of this picture could not be found.', 'runInWorker(): a worker that answers { error } throws a friendly error: ' + err?.message);
+  check((await api2.runInWorker('x.mjs', {}, { keepErrors: true })).error === 'The edges of this picture could not be found.', '  keepErrors: true gives the answer back to read');
+  app.ext.queue = () => ({ run: async () => { throw Object.assign(new Error('no worker'), { fallback: true }); } });
+  check(await api2.runInWorker('x.mjs', {}, { fallback: () => 'on the page' }) === 'on the page', '  no worker: the fallback does the work on the page');
+  app.ext.queue = realQueue;
+}
+
+/* ---------- tool groups (Photoshop-style toolbox slots) ---------- */
+{
+  const IDS = ['move', 'marquee', 'lasso', 'quick-select', 'crop', 'eyedropper', 'healing', 'brush', 'clone', 'history', 'eraser', 'fill', 'blur', 'dodge', 'pen', 'type', 'path-select', 'shape', 'hand', 'zoom'];
+  check(Object.values(TOOL_GROUPS).every(g => IDS.includes(g)) && TOOLBOX.every(([id]) => TOOL_GROUPS[id]), 'every built-in tool has one of the agreed group ids');
+  const warn = console.warn; console.warn = () => {};
+  const app = headlessApp([{ id: 'test.groups', setup(p) {
+    p.addTool({ id: 'bg-eraser', name: 'Background eraser', icon: '⌧', group: 'eraser', after: 'eraser', create: () => ({}) });
+    p.addTool({ id: 'lonely', name: 'Lonely', icon: '?', create: () => ({}) });
+  } }, { id: 'test.badgroup', setup(p) { p.addTool({ id: 'bad-group', name: 'Bad', group: 'Not a group', create: () => ({}) }); } }]);
+  console.warn = warn;
+  const slots = toolSlots(app), of = g => slots.find(s => s.group === g)?.tools.map(r => r[0]).join();
+  check(of('eraser') === 'eraser,bg-eraser', 'a feature tool with a group goes into that group\'s slot: ' + of('eraser'));
+  check(of('marquee') === 'select-rect,select-ellipse' && of('lasso') === 'select-free,select-poly' && of('brush') === 'brush,pencil' && of('fill') === 'fill,gradient' && of('blur') === 'blur,sharpen,smudge' && of('dodge') === 'dodge,burn,sponge' && of('shape') === 'line,curve,shape', 'Paint\'s own tools are in their groups, in Photoshop\'s order');
+  check(slots.at(-1).group === null && slots.at(-1).tools.map(r => r[0]).join() === 'lonely', 'a tool without a group has a slot of its own');
+  check(new Set(slots.filter(s => s.group).map(s => s.group)).size === slots.filter(s => s.group).length, 'one slot per group');
+  check(slots.map(s => s.group).slice(0, 5).join() === 'move,marquee,lasso,quick-select,crop', 'the slots start like Photoshop\'s toolbox');
+  check(!app.ext.tool('bad-group'), 'a group that is not a group id is refused (the feature is left out)');
+}
+
+/* ---------- paths follow whole-picture changes (rotate, flip, resize, any angle, skew, canvas size, crop); undo brings them back ---------- */
+{
+  const app = headlessApp([], { w: 40, h: 30 }); installPathCommands(app); await new Promise(r => setTimeout(r, 0));
+  // a red 3 x 3 block centred on the first anchor (10.5, 5.5): after every change that anchor must still be on it
+  const L = app.doc.layers[0]; for (let y = 4; y <= 6; y++) for (let x = 9; x <= 11; x++) L.data.set([255, 0, 0, 255], (y * L.width + x) * 4);
+  const redAt = () => { const l = app.doc.layers[0]; let sx = 0, sy = 0, sw = 0; for (let y = 0; y < l.height; y++) for (let x = 0; x < l.width; x++) { const o = (y * l.width + x) * 4, w = l.data[o + 3] / 255 * Math.max(0, l.data[o] - Math.max(l.data[o + 1], l.data[o + 2])) / 255; sx += w * (l.x + x + 0.5); sy += w * (l.y + y + 0.5); sw += w; } return [sx / sw, sy / sw]; };
+  const mk = () => ({ name: 'Outline', closed: true, points: [{ x: 10.5, y: 5.5, hx: 4, hy: 0 }, { x: 30, y: 5, hx: 0, hy: 0, ix: -2, iy: 3 }, { x: 20, y: 25, hx: 0, hy: 0 }],
+    subs: [{ points: [{ x: 15, y: 10, hx: 1, hy: 1 }, { x: 18, y: 10, hx: 0, hy: 0 }, { x: 16, y: 14, hx: 0, hy: 0 }], closed: true, op: 'subtract' }] });
+  app.pathStep('New path', () => { const p = mk(); app.paths.push(p); app.currentPath = p; });
+  const norm = () => JSON.stringify(app.paths.map(clonePath)), orig = norm(); // (copies have their keys in one order)
+  const q = (k, s = 0) => (s ? app.paths[0].subs[s - 1] : app.paths[0]).points[k];
+  const at = (p, x, y, e = 1e-6) => Math.abs(p.x - x) < e && Math.abs(p.y - y) < e;
+  const hd = (p, hx, hy, ix, iy) => Math.abs(p.hx - hx) < 1e-9 && Math.abs(p.hy - hy) < 1e-9 && (ix === undefined ? p.ix === undefined : Math.abs(p.ix - ix) < 1e-9 && Math.abs(p.iy - iy) < 1e-9);
+  const offRed = (e = 0.6) => { const [x, y] = redAt(), p = q(0); return Math.hypot(p.x - x, p.y - y) < e ? '' : `anchor ${p.x.toFixed(2)},${p.y.toFixed(2)}, red ${x.toFixed(2)},${y.toFixed(2)}`; };
+  const back = async name => { await app.undo(); check(norm() === orig && app.currentPath === app.paths[0] && app.doc.width === 40 && app.doc.height === 30, name + ': undo brings back the picture and the paths of before'); };
+  // quarter turn right: (x, y) -> (H - y, x)
+  await app.rotateImage(90);
+  check(app.doc.width === 30 && app.doc.height === 40 && app.paths.length === 1 && app.currentPath === app.paths[0], 'rotate 90: the path stays (and stays the current path)');
+  check(at(q(0), 24.5, 10.5) && hd(q(0), 0, 4) && at(q(1), 25, 30) && hd(q(1), 0, 0, -3, -2) && at(q(0, 1), 20, 15) && hd(q(0, 1), -1, 1) && app.paths[0].subs[0].op === 'subtract', 'rotate 90: anchors and handles of every sub-path turn with the picture ' + JSON.stringify(app.paths[0].points.slice(0, 2)));
+  check(!offRed(), 'rotate 90: the path is on the same part of the picture ' + offRed());
+  const turned = norm();
+  await back('rotate 90');
+  await app.redo(); check(norm() === turned && app.doc.width === 30, 'rotate 90: redo turns the paths again'); await app.undo();
+  await app.rotateImage(-90); check(at(q(0), 5.5, 29.5) && hd(q(0), 0, -4) && !offRed(), 'rotate 90 left ' + offRed()); await back('rotate left');
+  await app.rotateImage(180); check(at(q(0), 29.5, 24.5) && hd(q(0), -4, 0) && hd(q(1), 0, 0, 2, -3) && !offRed(), 'rotate 180 ' + offRed()); await back('rotate 180');
+  await app.flipImage('h'); check(at(q(0), 29.5, 5.5) && hd(q(0), -4, 0) && hd(q(1), 0, 0, 2, 3) && !offRed(), 'flip horizontal ' + offRed()); await back('flip horizontal');
+  await app.flipImage('v'); check(at(q(0), 10.5, 24.5) && hd(q(0), 4, 0) && hd(q(1), 0, 0, -2, -3) && !offRed(), 'flip vertical ' + offRed()); await back('flip vertical');
+  await app.resizeImage(80, 60); check(app.doc.width === 80 && at(q(0), 21, 11) && hd(q(0), 8, 0) && hd(q(1), 0, 0, -4, 6) && !offRed(1), 'resize to twice the size ' + offRed(1)); await back('resize');
+  const d01 = () => Math.hypot(q(1).x - q(0).x, q(1).y - q(0).y), d0 = d01();
+  await app.rotateImage(30); check(app.doc.width > 40 && Math.abs(d01() - d0) < 1e-9 && Math.abs(Math.hypot(q(0).hx, q(0).hy) - 4) < 1e-9 && !offRed(), 'rotate 30°: the path turns about the picture centre, sizes kept ' + offRed()); await back('rotate 30°');
+  await app.skewImage(15, 0); check(app.doc.width > 40 && !offRed(), 'skew ' + offRed()); await back('skew');
+  await app.canvasSize(50, 40, 'c'); check(app.doc.width === 50 && at(q(0), 15.5, 10.5) && hd(q(0), 4, 0) && !offRed(), 'canvas size (centred) ' + offRed()); await back('canvas size');
+  await app.cropTo({ x: 5, y: 2, w: 30, h: 25, angle: 0 }); check(app.doc.width === 30 && at(q(0), 5.5, 3.5) && !offRed(), 'crop ' + offRed()); await back('crop');
+  await app.cropTo({ x: 4, y: 1, w: 30, h: 25, angle: 12 }); check(app.doc.width === 30 && !offRed(), 'crop with an angle ' + offRed()); await back('crop with an angle');
+  // a path change after a turn, then undo twice
+  await app.rotateImage(90); app.renamePath(app.paths[0], 'Renamed');
+  await app.undo(); check(app.paths[0].name === 'Outline' && at(q(0), 24.5, 10.5), 'undo of a path change after a turn brings back the turned path');
+  await back('rotate, then rename');
+  // the canvas growing to hold an effect's result (fitCanvasTo, inside the effect's step) moves the paths with the picture
+  app.beginStep('Grow'); app.fitCanvasTo({ x: -10, y: -4, w: 20, h: 20 }); app.endStep();
+  check(app.doc.width === 50 && app.doc.height === 34 && at(q(0), 20.5, 9.5) && !offRed(), 'the canvas growing left and up moves the paths ' + offRed());
+  await app.undo(); check(norm() === orig && app.doc.width === 40, 'canvas growth: undo brings back the paths of before');
+  // without paths a whole-picture change keeps no path data
+  const b = headlessApp([], { w: 20, h: 10 }); installPathCommands(b);
+  await b.rotateImage(90); check(b.paths.length === 0 && !b.doc.ext?.paths && b.history.index === 1, 'without paths a turn is a plain step');
+  await b.undo(); check(b.doc.width === 20 && b.paths.length === 0, '  and undo works');
 }
 
 console.log(`paint extension points: ${pass} passed, ${fail} failed`);

@@ -24,7 +24,6 @@
 import { MaskStroke, Originals, brushSettings, brushControls, mixByCoverage, drawBrushOutline } from './stroke-mask.mjs?v=0';
 import { union } from '../../paint-doc.mjs?v=0';
 import { layerAtState, stateOf } from './history-state.mjs?v=0';
-import { wrapHint } from './preview.mjs?v=0';
 
 const TOOL = 'history-brush';
 export const ICON = '↺';
@@ -262,7 +261,7 @@ export default {
           ...brushControls(ui),
           ui.check({ label: 'Pen pressure: size', opt: 'pressureSize', default: true }),
           ui.check({ label: 'Pen pressure: opacity', opt: 'pressureOpacity', default: false }),
-          wrapHint(ui.hint(HINT)),
+          ui.hint(HINT),
         ];
       },
     });

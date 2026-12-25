@@ -22,7 +22,7 @@ function friendlyError(paint, e, fallback) {
 async function readHdr(paint, file, scale, signal, progress) {
   const C = await codec();
   const r = await paint.runInWorker(WORKER, { op: 'read', file, scale }, {
-    signal, progress,
+    signal, progress, keepErrors: true,
     fallback: () => C.readExr(file, { scale, signal, onProgress: progress, yieldEvery: 8 }), // block by block: a big file is never read whole
   });
   if (r?.error) throw r.friendly ? paint.friendly(r.error) : new Error(r.error);
@@ -85,7 +85,7 @@ export async function saveExr(paint, { canvas = null } = {}) {
   const bytes = await paint.job('Saving EXR…', async ({ signal, progress }) => {
     const copy = new Uint8ClampedArray(img.data); // the worker owns the copy; the page keeps the picture for the fallback
     const r = await paint.runInWorker(WORKER, { op: 'write', width: img.width, height: img.height, data: copy, type: o.type, compression: o.compression, resolution }, {
-      transfer: [copy.buffer], signal, progress,
+      transfer: [copy.buffer], signal, progress, keepErrors: true,
       fallback: async () => ({ bytes: await C.writeExr(img, { type: o.type, compression: o.compression, resolution, signal, onProgress: progress }) }),
     });
     if (r?.error) throw r.friendly ? paint.friendly(r.error) : new Error(r.error);

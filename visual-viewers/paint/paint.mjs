@@ -3,7 +3,7 @@
 // builds the window (menus, ribbon, toolbox, panels, status bar) and the dialogs.
 import { createDoc, createLayer, copyLayer, layerRect, intersect, union, readRegion, writeRegion, growLayer, compositeInto, contentBounds, History, getPixel, flattenRegion } from './paint-doc.mjs?v=0';
 import { makeMask, cloneMask, combine, invertMask, isEmpty, maskBounds, featherMask, smoothMask, growMask, shrinkMask, borderMask, floodMask } from './paint-mask.mjs?v=0';
-import { affine, chain, translate, rotation, skewing, bounds as mBounds, pixelBox, rotate90, flipH, flipV, resize as resizeImg } from './paint-geom.mjs?v=0';
+import { affine, chain, translate, rotation, scaling, skewing, bounds as mBounds, pixelBox, rotate90, flipH, flipV, resize as resizeImg, decompose, apply as applyM } from './paint-geom.mjs?v=0';
 import { renderGradient, putThrough, solidImage, patternImage, makePattern } from './paint-fill.mjs?v=0';
 import { View, composite } from './paint-view.mjs?v=0';
 import { attachPointer, makeTool, Float, selHandles } from './paint-tools.mjs?v=0';
@@ -52,6 +52,8 @@ export class App {
     this.units = loadPrefs().units || 'px';
     this.colors = { fg: [0, 0, 0, 255], bg: [255, 255, 255, 255] };
     this.recent = loadPrefs().recent || []; this.custom = loadPrefs().custom || [];
+    this.toolSlots = loadPrefs().toolSlots || {};
+    this.saveHandlers = new WeakMap(); // document -> a feature's own Save (setSaveHandler) // the tool each toolbox group shows (the one chosen last)
     this.sel = null; this.float = null; this.quickMask = false; this.editMask = false;
     this.paths = []; this.currentPath = null; this.picked = new Set(); this.scratch = {};
     this.toolId = 'brush'; this.prevTool = 'brush'; this.pointPick = null; this.clip = null;
@@ -89,7 +91,9 @@ export class App {
     this.savedStep = null; this.trimmed = false;
     return H;
   }
-  afterHistory() { this.shell?.sync(); this.refreshPanels(); this.ext?.emit('history'); }
+  afterHistory() { this.shell?.sync(); this.refreshPanels(); this.ext?.emit('history'); this.pixelsNow(); }
+  // 'pixels' (paint.on): pixels or layers may have changed (paint.pixelsVersion is new)
+  pixelsNow() { const v = this.history?.version; if (v !== undefined && v !== this.seenPixels) { this.seenPixels = v; this.ext?.emit('pixels', { version: v }); } }
 
   /* ---------- opening and closing ---------- */
   async onOpen() {
@@ -156,7 +160,7 @@ export class App {
     });
   }
   baseName() { return baseName(this.fileName); }
-  savePrefs() { try { localStorage.setItem(PREFS, JSON.stringify({ opts: this.opts, advanced: this.advanced, units: this.units, recent: this.recent.slice(0, 16), custom: this.custom.slice(0, 16) })); } catch { /* private mode */ } }
+  savePrefs() { try { localStorage.setItem(PREFS, JSON.stringify({ opts: this.opts, advanced: this.advanced, units: this.units, recent: this.recent.slice(0, 16), custom: this.custom.slice(0, 16), toolSlots: this.toolSlots })); } catch { /* private mode */ } }
   setColor(which, c) { this.colors[which] = c.slice(); const k = c.slice(0, 3).join(); this.recent = [c.slice(), ...this.recent.filter(x => x.slice(0, 3).join() !== k)].slice(0, 16); this.shell.sync(); this.tool?.setStyle?.(which === 'fg' ? { color: c.slice() } : { bg: c.slice() }); this._tool?.restyle?.(which === 'fg' ? { stroke: c.slice() } : {}); this.savePrefs(); }
   addCustom(c) { this.custom = [c.slice(), ...this.custom].slice(0, 16); this.savePrefs(); }
   setOpt(k, v) { this.opts[k] = v; this.savePrefs(); this.shell.syncOptions?.(); }
@@ -350,9 +354,28 @@ export class App {
     this.shell.sync(); this.onFloatChange();
     return this.float;
   }
+  // paint.float / paint.transformImage: a floating picture with handles in its own open step. newLayer: { name, mask } puts it on
+  // a new layer above the active one (made in the same step: cancel and undo take it away); matrix / quad: where it starts;
+  // hide: a layer shown empty meanwhile; claim(result): put down, nothing is drawn and claim gets { matrix, quad } (the step is
+  // given up, the caller makes its own); cancelled, claim gets null.
+  floatOn(img, { x = 0, y = 0, name = 'Paste', layer = this.layer, newLayer = null, matrix = null, quad = null, hide = null, claim = null } = {}) {
+    const d = this.doc, src = { width: img.width, height: img.height, data: new Uint8ClampedArray(img.data) };
+    let l = layer;
+    if (newLayer) { l = createLayer(d.width, d.height, { name: newLayer.name || 'Layer' }); if (newLayer.mask) l.mask = newLayer.mask; }
+    const f = this.floatImage(src, x, y, name, l);
+    if (newLayer || hide) this.history.saveStructure();
+    if (newLayer) { d.layers.splice(Math.min(d.layers.length, this.active + 1), 0, l); this.onLayers?.(); this.refreshPanels?.(); }
+    if (hide) Object.assign(hide, { width: 1, height: 1, data: new Uint8ClampedArray(4) });
+    if (matrix) { const k = decompose(matrix), c = applyM(matrix, img.width / 2, img.height / 2); Object.assign(f, { cx: c[0], cy: c[1], sx: k.scaleX, sy: k.scaleY, angle: k.angle, skx: k.skewX, sky: 0 }); }
+    if (quad) f.quad = quad.map(p => [p[0], p[1]]);
+    if (claim) f.claim = claim;
+    this.view.invalidateAll(); this.view.invalidate(); this.onFloatChange();
+    return { f, layer: l };
+  }
   onFloatChange() { this.shell?.syncFloat?.(); }
   async commitFloat() {
     const f = this.float; if (!f) return;
+    if (f.claim) { const r = { matrix: f.matrix(), quad: f.quad ? f.quad.map(p => [p[0], p[1]]) : null }; f.remove(); this.float = null; this.cancelStep(); this.view.invalidateAll(); this.shell.sync(); f.claim(r); return; }
     if (this.committing) return this.committing;
     const big = f.w * f.h > 2e6;
     const run = async () => {
@@ -383,7 +406,7 @@ export class App {
     this.committing = run().finally(() => { this.committing = null; });
     return this.committing;
   }
-  cancelFloat() { const f = this.float; if (!f) return; f.remove(); this.float = null; this.cancelStep(); this.shell.sync(); }
+  cancelFloat() { const f = this.float; if (!f) return; f.remove(); this.float = null; this.cancelStep(); this.shell.sync(); if (f.claim) { this.view.invalidateAll(); f.claim(null); } }
   // Ctrl/Alt+drag: leave a copy where the picture is now and go on moving it.
   stampFloat() {
     const f = this.float; if (!f) return;
@@ -482,9 +505,13 @@ export class App {
     if (!(w >= 1 && hgt >= 1)) throw friendly('Type a width and height of at least 1 pixel.');
     if (w > MAX_SIDE || hgt > MAX_SIDE || w * hgt > maxPixels()) throw friendly(`That is too big for this device. Keep it under ${Math.round(maxPixels() / 1e6)} million pixels and ${MAX_SIDE} pixels a side.`);
   }
-  // runs fn on every layer (and its mask) inside one step; fn(l) returns { data, width, height, x, y } or null
-  eachLayer(name, fn, { width, height, keepSel = false } = {}) {
-    this.beginStep(name, false); this.history.saveStructure();
+  // runs fn on every layer (and its mask) inside one step; fn(l) returns { data, width, height, x, y } or null.
+  // matrix: the affine change of the picture's points (paint-geom.mjs), which the paths follow; without it the paths go.
+  // Undo brings back the picture and the paths of before.
+  eachLayer(name, fn, { width, height, keepSel = false, matrix = null } = {}) {
+    const paths = this.paths.length > 0, W0 = this.doc.width, H0 = this.doc.height;
+    if (paths) this.beginPathStep(name); // (opens the step with the paths of now kept for undo)
+    else { this.beginStep(name, false); this.history.saveStructure(); }
     for (const l of this.doc.layers) {
       const r = fn({ width: l.width, height: l.height, data: l.data, x: l.x, y: l.y }, l, false);
       if (r) Object.assign(l, { width: r.width, height: r.height, data: r.data, x: r.x, y: r.y });
@@ -499,8 +526,15 @@ export class App {
     }
     if (width) { this.doc.width = width; this.doc.height = height; }
     if (!keepSel) this.sel = null;
-    this.paths = []; this.currentPath = null;
-    this.endStep(); this.view.invalidateAll(); this.view.fit(); this.shell.sync();
+    if (paths) this.transformPaths(matrix);
+    this.pictureMoved(name, matrix, W0, H0);
+    if (paths) this.endPathStep(); else this.endStep();
+    this.view.invalidateAll(); this.view.fit(); this.shell.sync();
+  }
+  // A whole-picture change (turn, flip, resize, skew, canvas size, crop) inside its open step: features move their own data
+  // with the picture ('picture-transform' event: matrix maps old picture pixels to new ones; paths are moved by Paint itself).
+  pictureMoved(name, matrix, oldWidth, oldHeight) {
+    if (matrix) this.ext?.emit('picture-transform', { name, matrix: matrix.slice(), width: this.doc.width, height: this.doc.height, oldWidth, oldHeight });
   }
   async resizeImage(w, hgt, filter = this.opts.filter) {
     await this.commitPending();
@@ -511,7 +545,7 @@ export class App {
       this.eachLayer('Resize', img => {
         const nw = Math.max(1, Math.round(img.width * sx)), nh = Math.max(1, Math.round(img.height * sy));
         return { ...resizeImg(img, nw, nh, { filter }), x: Math.round(img.x * sx), y: Math.round(img.y * sy) };
-      }, { width: w, height: hgt });
+      }, { width: w, height: hgt, matrix: scaling(sx, sy) });
       if (d.resolution) { /* print size changes; resolution stays */ }
     } finally { bar.done(); }
   }
@@ -523,7 +557,7 @@ export class App {
     const S = skewing(dx, dy), b = pixelBox(mBounds(d.width, d.height, S)), M = chain(S, translate(-b.x, -b.y));
     this.checkSize(b.w, b.h);
     const bar = this.progress('Skewing…', null); await new Promise(r => setTimeout(r, 30));
-    try { this.eachLayer('Skew', img => { const o = affine(img, chain(translate(img.x, img.y), M), { filter: this.opts.filter }); return { ...o.img, x: o.x, y: o.y }; }, { width: b.w, height: b.h }); }
+    try { this.eachLayer('Skew', img => { const o = affine(img, chain(translate(img.x, img.y), M), { filter: this.opts.filter }); return { ...o.img, x: o.x, y: o.y }; }, { width: b.w, height: b.h, matrix: M }); }
     finally { bar.done(); }
   }
   // Rotate by any angle (degrees, clockwise). grow: the canvas grows to hold the corners; background: colour 2 or null.
@@ -538,7 +572,7 @@ export class App {
         const x = turns === 1 ? H - (img.y + img.height) : turns === 2 ? W - (img.x + img.width) : img.y;
         const y = turns === 1 ? img.x : turns === 2 ? H - (img.y + img.height) : W - (img.x + img.width);
         return { ...out, x, y };
-      }, { width: nw, height: nh });
+      }, { width: nw, height: nh, matrix: turns === 1 ? [0, 1, -1, 0, H, 0] : turns === 2 ? [-1, 0, 0, -1, W, H] : [0, -1, 1, 0, 0, W] });
     }
     const R = rotation(deg), b = grow ? pixelBox(mBounds(d.width, d.height, chain(translate(-d.width / 2, -d.height / 2), R))) : { x: -d.width / 2, y: -d.height / 2, w: d.width, h: d.height };
     const W = grow ? b.w : d.width, H = grow ? b.h : d.height;
@@ -553,14 +587,14 @@ export class App {
           const base = solidImage({ x: 0, y: 0, w: W, h: H }, background); compositeInto(base, o.img, 'normal', 1, null); return { ...base, x: 0, y: 0 };
         }
         return { ...o.img, x: o.x, y: o.y };
-      }, { width: W, height: H });
+      }, { width: W, height: H, matrix: M });
     } finally { bar.done(); }
   }
   async flipImage(axis) {
     await this.commitPending();
     if (this.sel) { const f = this.liftSelection({}); if (f) { f.flip(axis); this.commitFloat(); } return; }
     const d = this.doc;
-    this.eachLayer(axis === 'h' ? 'Flip horizontal' : 'Flip vertical', img => ({ ...(axis === 'h' ? flipH(img) : flipV(img)), x: axis === 'h' ? d.width - img.x - img.width : img.x, y: axis === 'v' ? d.height - img.y - img.height : img.y }), { keepSel: false });
+    this.eachLayer(axis === 'h' ? 'Flip horizontal' : 'Flip vertical', img => ({ ...(axis === 'h' ? flipH(img) : flipV(img)), x: axis === 'h' ? d.width - img.x - img.width : img.x, y: axis === 'v' ? d.height - img.y - img.height : img.y }), { keepSel: false, matrix: axis === 'h' ? [-1, 0, 0, 1, d.width, 0] : [1, 0, 0, -1, 0, d.height] });
   }
   async rotateSelection(deg) { const f = this.float || this.liftSelection({}); if (!f) return; f.setAngle(deg); this.onFloatChange(); }
   // Canvas size: anchor 'nw' 'n' 'ne' 'w' 'c' 'e' 'sw' 's' 'se'; the background layer grows with colour 2 (or stays clear).
@@ -575,15 +609,20 @@ export class App {
         const base = solidImage({ x: 0, y: 0, w, h: hgt }, background); compositeInto(base, readRegion({ ...img, x: img.x + dx, y: img.y + dy }, { x: 0, y: 0, w, h: hgt }), 'normal', 1, null); return { ...base, x: 0, y: 0 };
       }
       return { ...img, x: img.x + dx, y: img.y + dy };
-    }, { width: w, height: hgt });
+    }, { width: w, height: hgt, matrix: translate(dx, dy) });
   }
   // The canvas grows (never shrinks) to hold rectangle r (document pixels); everything keeps its place on screen.
   fitCanvasTo(r) {
     const d = this.doc, x0 = Math.min(0, r.x), y0 = Math.min(0, r.y), x1 = Math.max(d.width, r.x + r.w), y1 = Math.max(d.height, r.y + r.h);
     if (x0 === 0 && y0 === 0 && x1 === d.width && y1 === d.height) return false;
+    const paths = this.paths.length > 0, W0 = d.width, H0 = d.height;
+    if (paths) this.beginPathStep('Canvas size'); // (inside the open step: the paths move with the picture)
     this.history.saveStructure();
     for (const l of d.layers) { l.x -= x0; l.y -= y0; if (l.mask) l.mask = { ...l.mask, x: l.mask.x - x0, y: l.mask.y - y0 }; }
     d.width = x1 - x0; d.height = y1 - y0;
+    if (paths) this.transformPaths(translate(-x0, -y0));
+    this.pictureMoved('Canvas size', translate(-x0, -y0), W0, H0);
+    if (paths) this.endPathStep();
     if (this.sel) this.sel = null;
     this.view.px += x0 * this.view.zoom; this.view.py += y0 * this.view.zoom; this.view.fit();
     return true;
@@ -608,7 +647,7 @@ export class App {
         const o = affine(img, chain(translate(img.x, img.y), M), { filter: this.opts.filter }), cut = intersect({ x: o.x, y: o.y, w: o.img.width, h: o.img.height }, frame);
         if (!cut) return { width: 1, height: 1, data: new Uint8ClampedArray(4), x: 0, y: 0 };
         return { ...readRegion({ ...o.img, x: o.x, y: o.y }, cut), x: cut.x, y: cut.y };
-      }, { width: w, height: hgt });
+      }, { width: w, height: hgt, matrix: M });
     } finally { bar?.done(); }
     if (this.toolId === 'crop') this.setTool(this.prevTool && this.prevTool !== 'crop' ? this.prevTool : 'select-rect');
   }
@@ -678,9 +717,11 @@ export class App {
     Object.assign(l, { x: out.x, y: out.y, width: out.img.width, height: out.img.height, data: out.img.data, styles: null });
     this.endStep(); this.styleChanged(l);
   }
-  // A copy for saving as PSD / ORA: styles become pixels, masks cover their layer (outside a mask's box the layer would be hidden).
-  async docForSaving() {
-    const d = this.doc, out = { width: d.width, height: d.height, resolution: d.resolution, layers: [] };
+  // A copy for saving in a layered type (PSD, ORA, XCF, ...): styles become pixels, masks cover their layer (outside a mask's
+  // box the layer would be hidden), then the features' save transforms run (paint.addSaveTransform: an adjustment layer
+  // becomes the pixels it shows). One copy per layer, in order. .notes: sentences for the person about what had to change.
+  async docForSaving({ ext = '', layered = true } = {}) {
+    const d = this.doc, out = { width: d.width, height: d.height, resolution: d.resolution, layers: [] }, from = new Map();
     for (const l of d.layers) {
       const c = copyLayer(l, l.name); c.visible = l.visible; c.opacity = l.opacity; c.blend = l.blend; if (l.group) c.group = [...l.group]; c.locked = !!l.locked;
       if (this.hasStyles(l)) { const s = await this.renderStyles(l); Object.assign(c, { x: s.x, y: s.y, width: s.img.width, height: s.img.height, data: s.img.data }); }
@@ -689,7 +730,14 @@ export class App {
         for (let j = 0; j < m.height; j++) data.set(m.data.subarray(j * m.width, (j + 1) * m.width), (j + m.y - r.y) * r.w + (m.x - r.x));
         c.mask = { x: r.x, y: r.y, width: r.w, height: r.h, data, enabled: m.enabled !== false };
       }
-      out.layers.push(c);
+      out.layers.push(c); from.set(c, l);
+    }
+    out.notes = [];
+    const info = { ext: String(ext || '').toLowerCase(), layered, source: c => from.get(c) || null, note: t => { if (t && !out.notes.includes(t)) out.notes.push(String(t)); } };
+    for (const t of this.ext?.saveTransforms || []) {
+      const before = out.layers.slice(); // (put back when the transform fails or breaks the one-copy-per-layer rule)
+      try { await t.fn(out, info); } catch (e) { console.warn(`[paint] the save transform of "${t.feature}" failed; saved without it`, e); out.layers = before; continue; }
+      if (!Array.isArray(out.layers) || out.layers.length !== before.length) { console.warn(`[paint] the save transform of "${t.feature}" changed the number of layers (keep one copy per layer); saved without it`); out.layers = before; }
     }
     return out;
   }
@@ -717,7 +765,7 @@ export class App {
     if (doc.layers.length > 1 && !this.advanced) this.status(`This picture has ${doc.layers.length} layers. Turn on Advanced to see them.`);
     if (notes?.length) this.status(notes.join(' '));
     this.shell.sync(); this.refreshPanels();
-    this.ext.emit('doc');
+    this.ext.emit('doc'); this.pixelsNow();
   }
   // Several documents (a feature keeps the others): everything that belongs to the open picture, and switching to another.
   docState() {
@@ -737,7 +785,7 @@ export class App {
     if (s.zoom) { v.zoom = s.zoom; v.px = s.px; v.py = s.py; v.fitted = s.fitted; v.clampPan(); } else v.fit();
     v.invalidateAll(); v.invalidate(); v.selChanged();
     this.shell.sync(); this.refreshPanels(); this.onView?.();
-    this.ext.emit('doc');
+    this.ext.emit('doc'); this.pixelsNow();
   }
   // what Open, drop and Paste from file accept: the browser's pictures, the io library's files and the features' formats
   openAccept(more = '') { return 'image/*,.psd,.psb,.ora,.xcf,.tif,.tiff,.bmp,.ico,.svg,.webp,.avif,.heic,.jxl,.tga,.pcx' + more + this.ext.openExtensions().map(e => ',' + e).join(''); }
@@ -774,8 +822,12 @@ export class App {
     return this.pasteFile(pics[0]);
   }
   isBlank() { return !this.dirty && this.openedAs === 'New picture' && this.history.steps.length === 0; }
+  // A feature that keeps this picture elsewhere (a smart object's contents) saves it its own way (paint.setSaveHandler)
+  setSaveHandler(doc, fn) { if (!doc) return; const m = this.saveHandlers ||= new WeakMap(); if (typeof fn === 'function') m.set(doc, fn); else m.delete(doc); }
   async save() {
     await this.commitPending();
+    const own = this.saveHandlers?.get(this.doc);
+    if (own) { try { return (await own()) === true; } catch (e) { this.fail(e, 'The picture could not be saved. Try File > Save as.'); return false; } }
     const ext = extOf(this.fileName), type = ext === 'jpeg' ? 'jpg' : ext === 'tiff' ? 'tif' : ext;
     if (!this.fileHandle || !saveFormats(this).some(f => f[0] === type)) return this.saveAs();
     return this.writeAs(type, baseName(this.fileName), 0.92, this.fileHandle);
@@ -797,6 +849,7 @@ export class App {
       this.savedStep = this.history.index ? this.history.steps[this.history.index - 1] : null; this.trimmed = false;
       this.shell.sync();
       this.status((out.where === 'download' ? `Saved ${out.name} (look in your downloads).` : `Saved ${out.name}.`) + (r.notes?.length ? ' ' + r.notes.join(' ') : ''));
+      this.ext?.emit('save', { name: out.name, ext: outExt, where: out.where || 'file' });
       return true;
     } catch (e) { bar.done(); this.fail(e, 'The picture could not be saved. Try PNG.'); return false; }
   }
@@ -834,7 +887,7 @@ export class App {
       if (ctrl) {
         if (e.altKey && this.ext.menuKey(e)) { e.preventDefault(); e.stopPropagation(); return; } // Ctrl+Alt+C canvas size, Ctrl+Alt+I resize, Alt+Ctrl+G clipping mask...
         const map = {
-          z: () => e.shiftKey ? this.redo() : this.undo(), y: () => this.redo(), a: () => this.selectAll(), d: () => this.deselect(), c: () => this.copy(e.shiftKey), x: () => this.cut(),
+          z: () => e.shiftKey ? this.redo() : this.undo(), y: () => this.redo(), a: () => this.selectAll(), d: () => this.deselect(), c: () => this.copy(e.shiftKey), x: e.shiftKey ? null : () => this.cut(), // (Shift+Ctrl+X: Liquify, as in Photoshop)
           v: () => this.paste(e.shiftKey), s: () => e.shiftKey ? this.saveAs() : this.save(), o: () => this.open(), n: () => e.shiftKey ? this.newLayer() : this.shell.newDialog(), t: () => this.freeTransform(),
           j: () => this.layerVia(e.shiftKey), e: () => e.shiftKey && e.altKey ? this.stampVisible() : e.shiftKey ? this.mergeVisible() : this.mergeDown(), g: () => e.shiftKey ? this.ungroupLayers() : this.groupLayers(),
           f: () => e.shiftKey ? this.fadeEffect() : this.repeatEffect(), r: () => this.view.setRulers(!this.view.showRulers), "'": () => { this.view.showGrid = !this.view.showGrid; this.view.drawOverlay(); }, i: e.shiftKey ? () => this.invertSelection() : null, // Ctrl+I alone is free for a feature (Photoshop: invert colours)
@@ -850,6 +903,8 @@ export class App {
       if (k === 'Enter') { if (this.float) run(() => this.commitFloat()); return; }
       if (k === 'Delete' || k === 'Backspace') { run(() => this.float ? this.cancelFloat() : this.clearSelection()); return; }
       if (k === 'F11') { run(() => this.shell.fullScreen()); return; }
+      // Shift + a tool's letter goes round the tools of its group (Photoshop): Shift+M rectangle -> ellipse -> rectangle ...
+      if (e.shiftKey && !e.altKey && /^[a-z]$/.test(k) && this.shell.cycleTool?.(k)) { e.preventDefault(); e.stopPropagation(); return; }
       const tools = { b: 'brush', n: 'pencil', e: 'eraser', v: 'move', m: e.shiftKey ? 'select-ellipse' : 'select-rect', l: e.shiftKey ? 'select-poly' : 'select-free', w: 'wand', c: 'crop', t: 'text', g: e.shiftKey ? 'fill' : 'gradient', u: 'shape', p: 'pen', h: 'hand', s: 'clone', j: 'heal', o: e.shiftKey ? 'burn' : 'dodge', r: 'blur', k: 'fill' }; // I and Z: the picker and magnifier features
       if (tools[k] && !e.altKey) { run(() => this.setTool(tools[k])); return; }
       if (k === 'x') { run(() => { const f = this.colors.fg; this.colors.fg = this.colors.bg; this.colors.bg = f; this.shell.sync(); }); return; }

@@ -84,5 +84,7 @@ export default {
     paint.addStyle(new URL('./live.css?v=0', import.meta.url));
     paint.addPanel({ id: 'snapshots', name: 'Snapshots', after: 'history', render: p => panel(p) });
     paint.addMenuItem({ menu: 'Edit', label: 'New snapshot', after: 'Redo', run: p => takeSnapshot(p) });
+    // copies that keep everything (crash recovery) keep the snapshots too
+    paint.addPictureData({ id: 'live.snapshots', get: doc => { const l = snapshotsOf(doc); return l.length ? l : undefined; }, set: (doc, list) => setSnapshots(doc, list) });
   },
 };

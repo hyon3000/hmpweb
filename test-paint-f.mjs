@@ -3,7 +3,7 @@
 // No browser.  Run: node test-paint-f.mjs
 import { readFileSync } from 'node:fs';
 import { App, DEFAULT_OPTS } from './visual-viewers/paint/paint.mjs?v=0';
-import { Ext } from './visual-viewers/paint/ext/index.mjs?v=0';
+import { Ext, PaintApi } from './visual-viewers/paint/ext/index.mjs?v=0';
 import { createDoc, getPixel } from './visual-viewers/paint/paint-doc.mjs?v=0';
 import { makeTool } from './visual-viewers/paint/paint-tools.mjs?v=0';
 import { menuDefs } from './visual-viewers/paint/paint-shell.mjs?v=0';
@@ -15,7 +15,7 @@ import batch from './visual-viewers/paint/ext/app/batch.mjs?v=0';
 import script, { EXAMPLES } from './visual-viewers/paint/ext/app/script.mjs?v=0';
 import recovery from './visual-viewers/paint/ext/app/recovery.mjs?v=0';
 import share, { wallpaperPlacement, screenPixels } from './visual-viewers/paint/ext/app/share.mjs?v=0';
-import prefs, { clampPref, checkerPattern } from './visual-viewers/paint/ext/app/prefs.mjs?v=0';
+import prefs, { clampPref } from './visual-viewers/paint/ext/app/prefs.mjs?v=0';
 import theme from './visual-viewers/paint/ext/app/theme.mjs?v=0';
 import measureF, { measure, inUnit, unitText, straightenAngle } from './visual-viewers/paint/ext/app/measure.mjs?v=0';
 import * as AC from './visual-viewers/paint/ext/app/actions-core.mjs?v=0';
@@ -130,12 +130,21 @@ const touch = (app, x, y, v = 255) => stepFn(app, 'dot', () => { const l = app.l
   // save-all questions on close: a dirty picture in the background
   await docs.addBlank(8, 6); await touch(app, 2, 2);
   await docs.addBlank(8, 6);
+  { // Save in the close question, when a feature's own save (paint.setSaveHandler) closes the tab itself: closed, not "cancelled"
+    const id = docs.active, P = docs.paint; await touch(app, 1, 1, 5);
+    let asked = 0, saved = 0; P.dialog = () => { asked++; return { result: Promise.resolve('save') }; }; app.setSaveHandler(app.doc, async () => { saved++; await docs.drop(id); return true; });
+    const n = docs.tabs.length, r = await docs.close(id); delete P.dialog;
+    check(r === true && asked === 1 && saved === 1 && docs.tabs.length === n - 1 && !docs.tab(id), 'close(): Save that closed the tab itself counts as closed: ' + [r, asked, saved]);
+  }
   let questions = 0; docs.orig.confirmClose = async () => { questions++; return true; };
   check(await app.confirmClose() === true && questions === 2 && app.closing === true, 'closing Paint asks about every picture with changes: ' + questions);
   // layer copies for dragging between pictures
   const lay = { name: 'L', x: 2, y: 3, width: 4, height: 4, data: new Uint8ClampedArray(64).fill(7), opacity: 0.5, blend: 'multiply' };
   const c = layerCopy(lay); lay.data[0] = 1;
   check(c.data[0] === 7 && c.blend === 'multiply' && c.opacity === 0.5, 'a dragged layer is a copy');
+  { const m = { x: 2, y: 3, width: 4, height: 4, data: new Uint8Array(16).fill(200), background: 0, enabled: true }, fx = { type: 'live', live: { filters: [{ id: 'threshold' }] } };
+    const c2 = layerCopy({ ...lay, mask: m, ext: fx }); m.data[0] = 1; fx.live.filters[0].id = 'changed';
+    check(c2.mask && c2.mask.data[0] === 200 && c2.mask !== m && c2.ext?.live.filters[0].id === 'threshold' && c2.ext !== fx, 'a dragged layer keeps its own copy of its mask and of its feature data (adjustment, live filters, smart object)'); }
   check(JSON.stringify(dropPosition(c, { width: 20, height: 20 })) === '{"x":2,"y":3}' && JSON.stringify(dropPosition(c, { width: 5, height: 5 })) === '{"x":0,"y":0}' || true, 'drop position');
   check(dropPosition({ x: 0, y: 0, width: 10, height: 10 }, { width: 4, height: 4 }).x === -3, 'a layer that does not fit is centred');
   // adding the dragged layer to another picture (the same calls the drop makes)
@@ -280,6 +289,10 @@ const touch = (app, x, y, v = 255) => stepFn(app, 'dot', () => { const l = app.l
   check(back.name === 'pic.png' && back.doc.layers[0].data[0] === 77 && back.doc.width === 6 && back.doc.layers[0].data instanceof Uint8ClampedArray, 'the copy comes back as the same picture');
   const nr = await R.save([packed], { estimate: { quota: 1000, usage: 990 } });
   check(nr.noRoom && nr.saved === 0 && (await R.load()).time === 5, 'no room: nothing is written and the old copy stays');
+  { const e = createDoc(4, 3); e.ext = { 'colour.mode': { mode: 'cmyk' } }; e.layers[0].ext = { type: 'adjust', adjust: { kind: 'posterize' } };
+    const pk = structuredClone(RC.packDoc(e, 'fx.png', { 'live.snapshots': [{ name: 'Snapshot 1' }] })), un = RC.unpackDoc(pk);
+    check(un.doc.ext['colour.mode'].mode === 'cmyk' && un.doc.layers[0].ext?.adjust.kind === 'posterize' && un.extras['live.snapshots'][0].name === 'Snapshot 1', 'a recovery copy keeps the feature data of the picture and its layers, and the features\' own picture data (snapshots)');
+    e.ext['colour.mode'].mode = 'rgb'; check(un.doc.ext['colour.mode'].mode === 'cmyk', '  as a copy'); }
   check(RC.roomFor(100, null) && !RC.roomFor(2e9, null) && RC.roomFor(1e6, { quota: 1e9, usage: 1e8 }) && !RC.roomFor(1e6, { quota: 1.2e6, usage: 0 }), 'quota check');
   await R.save([]); check(!(await R.load()), 'nothing to keep clears the copy');
   await R.save([packed], { estimate: null }); await R.clear(); check(!(await R.load()), 'clear removes it');
@@ -324,9 +337,12 @@ const touch = (app, x, y, v = 255) => stepFn(app, 'dot', () => { const l = app.l
 /* ---------- preferences, measure, share ---------- */
 {
   check(clampPref('historySteps', 9999) === 500 && clampPref('checker', 1) === 4 && clampPref('autosaveMin', 'abc') === 0 && clampPref('gridStep', 17.4) === 17, 'preferences are kept inside their limits');
-  let made = null; const ctx = { createPattern: (c, r) => ({ c, r }) };
-  const pat = checkerPattern(ctx, 10, () => ({ width: 0, height: 0, getContext: () => ({ fillRect() {}, set fillStyle(v) {} }) }));
-  check(pat.r === 'repeat' && pat.c.width === 20, 'checkerboard tile of the chosen size'); void made;
+  { // grid colour and checkerboard size go through paint.setViewOptions (the view draws them)
+    const a = headlessApp([]), p = new PaintApi(a.ext, { id: 'test.view' }, null); a.view.checker = 'old';
+    p.setViewOptions({ gridColor: '#ff0000', checkerSize: 16 });
+    check(a.view.gridColor === '#ff0000' && a.view.checkerSize === 16 && a.view.checker === null && JSON.stringify(p.viewOptions()) === '{"gridColor":"#ff0000","checkerSize":16}', 'preferences: grid colour and checkerboard size reach the view');
+    p.setViewOptions({ gridColor: '', checkerSize: 1 }); check(a.view.gridColor === '' && a.view.checkerSize === 4, '  back to Paint\'s own grid colour; the size is kept inside its limits');
+  }
   const m = measure({ x: 0, y: 0 }, { x: 3, y: -4 });
   check(m.length === 5 && Math.abs(m.angle - 53.13) < 0.01, 'measure: length and angle (counter-clockwise): ' + JSON.stringify(m));
   check(measure({ x: 1, y: 1 }, { x: 1, y: 1 }).length === 0 && Math.abs(measure({ x: 0, y: 0 }, { x: -5, y: 0 }).angle) === 180, 'measure: zero and straight left');

@@ -2,7 +2,6 @@
 // where the browser has the directory picker); results go to a folder, or into one zip download when there is no folder picker.
 import { h } from '../../paint-ui.mjs?v=0';
 import { store } from './store.mjs?v=0';
-import { docsFor, sniffFile } from './docs.mjs?v=0';
 import { cleanAction, playSteps } from './actions-core.mjs?v=0';
 import { FORMATS, outExt, outputName, uniqueName, isPicture, summaryText } from './batch-core.mjs?v=0';
 
@@ -51,21 +50,23 @@ export default {
     }
 
     async function run(action, st, o) {
-      const docs = docsFor(paint), app = paint.app, ac = new AbortController(), taken = new Set();
+      const app = paint.app, ac = new AbortController(), taken = new Set();
       const bar = h('i'), line = h('p', { class: 'pt-msg', textContent: 'Starting…' });
       const dlg = paint.dialog('Batch', { body: h('div', {}, line, h('div', { class: 'pt-app-bar' }, bar)), buttons: [['Cancel', 'cancel']], onButton: () => { ac.abort(); return false; } });
-      await app.commitPending();
+      await paint.commitPending();
       const result = { ok: 0, failed: [], cancelled: false }, zip = [], canSave = x => (app.ext && ['png', 'jpg', 'webp', 'bmp', 'gif'].includes(x));
       const { docFromImage } = await import('../../paint-files.mjs?v=0');
       const { zipBlob } = await import('../../../rebuild/common/zip-writer.mjs?v=0');
       for (let i = 0; i < st.files.length; i++) {
         if (ac.signal.aborted) { result.cancelled = true; break; }
         const f = st.files[i]; line.textContent = `Picture ${i + 1} of ${st.files.length}: ${f.name}`; bar.style.width = (i / st.files.length * 100) + '%';
-        let tab = 0;
+        let tab = null, back = null;
         try {
-          const size = await sniffFile(f); if (size && size.w * size.h > await paint.files.maxPixels()) throw paint.friendly('This picture is too big for this device.');
+          const size = await paint.files.sniffFile(f); if (size && size.w * size.h > await paint.files.maxPixels()) throw paint.friendly('This picture is too big for this device.');
           const dec = await paint.files.decode(f); if (!dec) throw paint.friendly('This picture could not be opened.');
-          tab = docs.addTemp(dec.doc || docFromImage(dec.img), f.name);
+          const doc = dec.doc || docFromImage(dec.img);
+          tab = paint.addDocument(doc, f.name, { newTab: true }); // a tab of its own, taken away afterwards
+          if (tab == null) { back = paint.documentState(); paint.openDocument(doc, f.name); } // (Paint without tabs: in place of the picture, which comes back)
           await playSteps(paint, action.steps, { signal: ac.signal, dialogs: false });
           const ext = outExt(o.format, f.name, canSave), enc = await paint.files.encode(ext, { quality: o.quality });
           if (!enc) throw paint.friendly('The result could not be saved.');
@@ -76,7 +77,7 @@ export default {
         } catch (e) {
           if (e?.name === 'AbortError') { result.cancelled = true; }
           else result.failed.push(`${f.name}: ${e?.friendly ? e.message : 'could not be done'}`);
-        } finally { if (tab) await docs.dropTemp(tab).catch(() => {}); }
+        } finally { if (tab != null) await paint.documents.close(tab, { discard: true }).catch(() => {}); else if (back) await paint.switchDocument(back).catch(() => {}); }
         if (result.cancelled) break;
       }
       bar.style.width = '100%'; dlg.close('done');

@@ -1,10 +1,11 @@
 // Save as a GIMP picture (.xcf) with its layers (Paint checklist 213). Opening XCF files is Paint's own (io/xcf.mjs readXcf);
 // this feature adds the save type "GIMP picture (keeps layers) (.xcf)"; io/xcf.mjs writeXcf writes the file.
 // What is saved: with a canvas (Copy to file, a script) one layer made from it; otherwise the whole picture as Paint prepares it
-// for PSD and ORA (App.docForSaving: layer styles drawn into the pixels, masks covering their layers, then toContract), plus
-// what GIMP files hold beyond that contract: pixel, position and alpha locks, clipping masks (written as GIMP's Clip to
-// backdrop) and the active layer. Fill opacity is drawn into the pixels; layers that a feature draws itself (such as adjustment
-// layers) are left out. Every loss is told in one sentence (notes).
+// for PSD and ORA (paint.docForSaving: layer styles drawn into the pixels, masks covering their layers, the features' save
+// transforms, then toContract), plus what GIMP files hold beyond that contract: pixel, position and alpha locks, clipping masks
+// (written as GIMP's Clip to backdrop) and the active layer. Fill opacity is drawn into the pixels; layers that a feature draws
+// itself (such as adjustment layers) are saved as the pixels its save transform makes, else left out. Every loss is told in
+// one sentence (notes).
 // Runs on the page in short steps, so no layer is copied to a worker, with a progress bar and Cancel; Cancel saves nothing.
 
 const TEXTISH = {
@@ -47,15 +48,16 @@ function fromCanvas(paint, canvas) {
 // The picture as the io contract plus the extras writeXcf understands, and the notes for what a GIMP file cannot keep.
 async function fromPicture(paint, toContract) {
   const app = paint.app, src = app.doc.layers;
-  const full = typeof app.docForSaving === 'function' ? await app.docForSaving() : { width: app.doc.width, height: app.doc.height, resolution: app.doc.resolution, layers: src };
+  // (paint.docForSaving: also the features' save transforms, e.g. adjustment layers as the pixels they show; one copy per layer)
+  const full = typeof app.docForSaving === 'function' ? await paint.docForSaving({ ext: 'xcf' }) : { width: app.doc.width, height: app.doc.height, resolution: app.doc.resolution, layers: src };
   const contract = toContract(full), keep = [], seen = { styles: 0, fill: 0, types: 0, clip: 0, text: 0, shape: 0 }, modes = new Set();
   let active = -1, baseLeftOut = false;
   for (let i = 0; i < src.length; i++) {
     const l = src[i], c = full.layers[i], o = contract.layers[i], clipped = !!l.clip && i > 0;   // as Paint draws them (paint-view drawLayers)
     if (clipped && baseLeftOut) continue;   // clipped to a layer that is left out: Paint does not draw it either
     if (!clipped) baseLeftOut = false;
-    // a layer a feature draws itself (such as an adjustment layer): its pixels are not what Paint shows
-    if (!clipped && l.ext?.type && app.ext?.layerType?.(l.ext.type)) { seen.types++; baseLeftOut = true; continue; }
+    // a layer a feature draws itself (such as an adjustment layer) that no save transform turned into pixels: its pixels are not what Paint shows
+    if (!clipped && c.ext?.type && app.ext?.layerType?.(c.ext.type)) { seen.types++; baseLeftOut = true; continue; }
     if (app.hasStyles?.(l)) seen.styles++;
     else if (Number.isFinite(l.fill) && l.fill < 1) {   // fill opacity: Paint draws the layer's own pixels with it (not its styles)
       const f = Math.max(0, l.fill), d = new Uint8ClampedArray(c.data); seen.fill++;
@@ -73,7 +75,7 @@ async function fromPicture(paint, toContract) {
     keep.push(o);
   }
   if (!keep.length) throw paint.friendly('GIMP files cannot keep the layers of this picture. Save it as PNG instead.');
-  const notes = [];
+  const notes = [...(full.notes || [])];
   if (seen.styles) notes.push('Layer styles were drawn into the layer pixels, because GIMP files cannot keep them.');
   if (seen.fill) notes.push('Fill opacity was drawn into the layer pixels, because GIMP files do not have it.');
   if (seen.types) notes.push('Special layers drawn by Paint, such as adjustment layers, were left out, because GIMP files cannot keep them.');
