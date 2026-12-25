@@ -10,7 +10,7 @@ import tipsFeature from './visual-viewers/paint/ext/brushes/tips.mjs?v=0';
 import dynFeature from './visual-viewers/paint/ext/brushes/dynamics.mjs?v=0';
 import { headlessApp, counter, apiOf, drag, image, rand, tick, valueNoise, setLayerImage, createLayer, walk, byText } from './visual-viewers/paint/ext/retouch/testkit.mjs?v=0';
 import cafFeature, { prepare, plan, run as fillRun, mixed, autoBand, aroundBox } from './visual-viewers/paint/ext/retouch/content-aware.mjs?v=0';
-import { inpaint } from './visual-viewers/paint/ext/retouch/inpaint.mjs?v=0';
+import { inpaint, KdTree } from './visual-viewers/paint/ext/retouch/inpaint.mjs?v=0';
 import { membrane, seamlessClone } from './visual-viewers/paint/ext/retouch/poisson.mjs?v=0';
 import patchFeature, { patchPixels, outline } from './visual-viewers/paint/ext/retouch/patch.mjs?v=0';
 
@@ -391,6 +391,7 @@ section('content-aware fill: error against the true background, seams, sampling,
     let e = 0, ep = 0, k = 0; for (let i = 0; i < W * H; i++) if (hole[i]) for (let c = 0; c < 3; c++) { e += Math.abs(res[i * 4 + c] - truth.data[i * 4 + c]); ep += Math.abs(plainRes[i * 4 + c] - truth.data[i * 4 + c]); k++; }
     check(e / k < limit, `${name}: error against the truth ${(e / k).toFixed(1)} (without colour adaptation ${(ep / k).toFixed(1)})`);
     if (name !== 'bricks') check(e / k < ep / k - 2, `${name}: colour adaptation removes the brightness step (error ${(ep / k).toFixed(1)} -> ${(e / k).toFixed(1)})`);
+    if (name === 'bricks') check(inpaint(src, W, H, hole, { seed: 99, adapt: true }).every((x, i) => x === res[i]), 'bricks: nothing random: another seed gives the very same fill');
   }
   // transparency: a hole over the edge of a see-through layer keeps the edge
   const T = image(160, 100, (x, y) => x < 80 ? [90 + 60 * n(x / 4, y / 4), 120, 60, 255] : [0, 0, 0, 0]);
@@ -398,6 +399,14 @@ section('content-aware fill: error against the true background, seams, sampling,
   const tr = inpaint(T.data, 160, 100, th, { seed: 2, adapt: true });
   let la = 0, ln = 0, ra = 0, rn = 0; for (let y = 30; y < 70; y++) { for (let x = 60; x < 76; x++) { la += tr[(y * 160 + x) * 4 + 3]; ln++; } for (let x = 84; x < 100; x++) { ra += tr[(y * 160 + x) * 4 + 3]; rn++; } }
   check(la / ln > 200 && ra / rn < 55, `see-through layer: the fill stays opaque on the opaque side (alpha ${(la / ln).toFixed(0)}) and clear on the clear side (${(ra / rn).toFixed(0)})`);
+  // a hole over nearly the whole picture (known only along the top and left edges): filled from those edges, not black
+  {
+    const W2 = 120, H2 = 100, B = image(W2, H2, (x, y) => { const v = n(x / 4, y / 4, 3); return [90 + 90 * v, 120 + 60 * v, 70 + 40 * v]; }), bh = new Uint8Array(W2 * H2);
+    for (let y = 10; y < H2; y++) for (let x = 12; x < W2; x++) bh[y * W2 + x] = 1;
+    const out = inpaint(B.data, W2, H2, bh, { adapt: true });
+    let e = 0, k = 0, dark = 0; for (let i = 0; i < W2 * H2; i++) if (bh[i]) { for (let c = 0; c < 3; c++) e += Math.abs(out[i * 4 + c] - B.data[i * 4 + c]); k += 3; if (out[i * 4] + out[i * 4 + 1] + out[i * 4 + 2] < 60) dark++; }
+    check(dark === 0 && e / k < 20, `a hole over 90 % of the picture is filled from its edges (error ${(e / k).toFixed(1)}, ${dark} black pixels)`);
+  }
   // the soft edge of a selection mixes the fill in
   const before = image(2, 1, () => [200, 0, 0, 255]), after = image(2, 1, () => [0, 200, 0, 255]), m = mixed(before, after, Uint8Array.from([0, 128]));
   check(m.data[0] === 200 && near(m.data[4], 100, 1) && near(m.data[5], 100, 1), 'a soft selection edge mixes the fill in (half selected: half the fill)');
@@ -410,6 +419,20 @@ section('content-aware fill: error against the true background, seams, sampling,
   for (let y = 150; y < 250; y++) for (let x = 150; x < 300; x++) sh[y * 450 + x] = 1;
   const ts = performance.now(); let progressed = 0; inpaint(S.data, 450, 400, sh, { adapt: true, progress: () => progressed++ }); const tsp = performance.now() - ts;
   check(tsp < 8000 && progressed > 5, `speed: 450 x 400 with a 150 x 100 hole in ${tsp.toFixed(0)} ms (${progressed} progress updates)`);
+  // the nearest-patch search: the k-d tree's exact search finds the same nearest points as comparing with every point
+  {
+    let sd = 5; const rnd = () => ((sd = (sd * 1103515245 + 12345) >>> 0) / 4294967296);
+    const np = 1500, d = 8, pts = new Float32Array(np * d); for (let i = 0; i < np * d; i++) pts[i] = (rnd() - 0.5) * 100 * (1 + (i % d));
+    const tree = new KdTree(pts, np, d), oi = new Int32Array(4), od = new Float64Array(4); let same = 0;
+    for (let t = 0; t < 100; t++) {
+      const q = Float32Array.from({ length: d }, (_, j) => (rnd() - 0.5) * 120 * (1 + j)), all = [];
+      for (let i = 0; i < np; i++) { let e = 0; for (let j = 0; j < d; j++) e += (q[j] - pts[i * d + j]) ** 2; all.push(e); }
+      all.sort((x, y) => x - y);
+      tree.query(q, 0, 4, 1, Infinity, oi, od);
+      if ([0, 1, 2, 3].every(c => Math.abs(od[c] - all[c]) <= 1e-6 * (1 + all[c]))) same++;
+    }
+    check(same === 100, `k-d tree: the exact search finds the true 4 nearest points (${same}/100 queries)`);
+  }
   // the worker answers with progress and the filled picture
   const msgs = []; workerSelf.postMessage = m => msgs.push(m); globalThis.self = workerSelf;
   await import('./visual-viewers/paint/ext/retouch/inpaint-worker.mjs?v=0');

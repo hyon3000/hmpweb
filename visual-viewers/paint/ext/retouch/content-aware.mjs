@@ -1,5 +1,5 @@
 // Paint feature: Edit > Content-aware fill… (Photoshop's name): fills the selection with picture made from what is around
-// it, so an object disappears. PatchMatch inpainting (inpaint.mjs) runs in a worker with progress and Cancel.
+// it, so an object disappears. The patch-based fill (inpaint.mjs) runs in a worker with progress and Cancel.
 // Window: a small view of the area (red: to fill, green: copied from), sampling area Auto (around the selection) / The
 // whole picture / Custom (painted on the view with Add and Remove), colour adaptation, sample all layers, output to the
 // current layer or a new layer. Small selections preview at once on the picture; bigger ones with Preview.
