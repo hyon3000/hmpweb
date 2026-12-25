@@ -214,11 +214,8 @@ export async function load(fileOrBytes, { signal, lazy = false } = {}) {
     for (const r of kids(pd, sp)) {
       if (r.type === 0xf00a) { kind = r.inst; flags = u32(pd, r.p + 4); isGroup = !!(flags & 1); }
       else if (r.type === 0xf00b) for (const [k, v] of parseOpt(r)) props.set(k, v);
-      else if (r.type === 0xf00f && r.len >= 16) anchor = { l: i32(pd, r.p), t: i32(pd, r.p + 4), r: i32(pd, r.p + 8), b: i32(pd, r.p + 12) };
-      else if (r.type === 0xf010) {
-        if (r.len >= 16) anchor = { t: i32(pd, r.p), l: i32(pd, r.p + 4), r: i32(pd, r.p + 8), b: i32(pd, r.p + 12) };
-        else if (r.len >= 8) anchor = { t: i16(pd, r.p), l: i16(pd, r.p + 2), r: i16(pd, r.p + 4), b: i16(pd, r.p + 6) };
-      } else if (r.type === 0xf011) {
+      else if (r.type === 0xf00f || r.type === 0xf010) anchor = anchorOf(pd, r) ?? anchor;   // child / client anchor (common/officeart.mjs knows both layouts)
+      else if (r.type === 0xf011) {
         for (const c of kids(pd, r)) { if (c.type === 3011) placeholder = pd[c.p + 4]; }
       } else if (r.type === 0xf00d) textbox = r;
     }
@@ -299,9 +296,8 @@ export async function load(fileOrBytes, { signal, lazy = false } = {}) {
             if (depth > 0) {
               let child = null, anchor = null;
               for (const c of kids(pd, r)) {
-                if (c.type === 0xf009 && c.len >= 16) child = { l: i32(pd, c.p), t: i32(pd, c.p + 4), r: i32(pd, c.p + 8), b: i32(pd, c.p + 12) };
-                else if (c.type === 0xf00f && c.len >= 16) anchor = { l: i32(pd, c.p), t: i32(pd, c.p + 4), r: i32(pd, c.p + 8), b: i32(pd, c.p + 12) };
-                else if (c.type === 0xf010) anchor = c.len >= 16 ? { t: i32(pd, c.p), l: i32(pd, c.p + 4), r: i32(pd, c.p + 8), b: i32(pd, c.p + 12) } : { t: i16(pd, c.p), l: i16(pd, c.p + 2), r: i16(pd, c.p + 4), b: i16(pd, c.p + 6) };
+                if (c.type === 0xf009) child = anchorOf(pd, c) ?? child;
+                else if (c.type === 0xf00f || c.type === 0xf010) anchor = anchorOf(pd, c) ?? anchor;
               }
               if (child && anchor && child.r !== child.l && child.b !== child.t) {
                 const sx = ((anchor.r - anchor.l) / (child.r - child.l)) * tf.sx, sy = ((anchor.b - anchor.t) / (child.b - child.t)) * tf.sy;

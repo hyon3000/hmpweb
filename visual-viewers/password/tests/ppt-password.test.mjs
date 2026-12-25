@@ -35,4 +35,17 @@ for (const [fn, pw, bits] of cases) {
     ok(`${fn}: pictures decrypted (PNG data inflates)`, good > 0, 'pictures ' + good);
   }
 }
+// The decrypted POI deck has a picture, so the page draws it as a slide (rebuild/ppt, lazily as the slide view loads it). Its shape positions
+// are 16-byte ClientAnchors (l t r b, unlike the 8-byte t l r b): read in the other order the text box got a negative height, its text was
+// not drawn at all, and the picture was squashed.
+{
+  const fn = 'ppt-poi-png-rc4capi-40.ppt', f = blob(fn), c = await inspectPpt(f), out = await decryptPpt(f, c, await unlockLegacy(c, 'password'));
+  const ppt = await import('../../rebuild/ppt/ppt-rebuild.mjs?v=0');
+  const m = await ppt.load(out, { lazy: true }); await m.ensureSlide(0);
+  const sh = m.slides[0].shapes, box = s => [s.x, s.y, s.w, s.h], pic = sh.find(s => s.kind === 'picture');
+  const txt = sh.find(s => (s.paragraphs ?? []).some(p => p.runs.some(r => r.text.includes('Here is a PNG image'))));
+  ok(`${fn}: slide view: every shape has a real box on the slide`, sh.length === 2 && sh.every(s => s.w > 0 && s.h > 0 && s.x >= 0 && s.y >= 0 && s.x + s.w <= m.size.w && s.y + s.h <= m.size.h), JSON.stringify(sh.map(box)));
+  ok(`${fn}: slide view: the picture is in the middle of the slide with its own shape (253 x 237 px)`, !!pic && Math.abs(pic.x + pic.w / 2 - m.size.w / 2) < 2 && Math.abs(pic.y + pic.h / 2 - m.size.h / 2) < 2 && Math.abs(pic.w / pic.h - 253 / 237) < 0.01, pic && JSON.stringify(box(pic)));
+  ok(`${fn}: slide view: "Here is a PNG image:" sits just above the picture`, !!txt && !!pic && txt.y + txt.h <= pic.y && pic.y - (txt.y + txt.h) < 200, txt && JSON.stringify(box(txt)));
+}
 process.exit(bad ? 1 : 0);
