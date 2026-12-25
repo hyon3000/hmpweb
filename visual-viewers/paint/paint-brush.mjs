@@ -6,8 +6,23 @@
 // and crossing your own stroke does not darken it (as in Photoshop and GIMP). Clone also works this way. The retouch tools
 // (healing, smudge, blur, sharpen, dodge, burn, sponge) change the pixels under each stamp directly.
 // Pure: no DOM. The caller makes sure the buffer covers the area being painted (layers grow before a stroke starts).
+//
+// Dynamics and sampled tips (ext/brushes): a feature hook (setStrokeHook) may add options to every stroke. With o.dabs (a
+// function giving the dabs of each spacing step: size, angle, roundness, scatter, colour, opacity, flow) or o.tip (a
+// grey-level picture used as the brush tip), the stroke lays dabs instead of plain stamps. Each dab raises the stroke's
+// coverage towards its own opacity ("alpha darken"), so opacity can change from dab to dab, and each dab may bring its own
+// colour. Without those options nothing below changes: the plain stamps give exactly the pixels they always gave.
 
 import { TILE } from './paint-doc.mjs?v=0';
+
+// Features (ext/brushes) add dynamics, sampled tips and pen settings to strokes: fn(o) returns extra options or null.
+// One hook per name; returns a function that removes it. Strokes made with o.noHooks are left alone.
+const HOOKS = new Map();
+export function setStrokeHook(name, fn) {
+  if (fn) HOOKS.set(name, fn); else HOOKS.delete(name);
+  return () => { if (HOOKS.get(name) === fn) HOOKS.delete(name); };
+}
+export const strokeHooks = () => [...HOOKS.keys()];
 
 // Brush styles (the Windows Paint set) with their stamp settings. alpha: the style's own strength; accumulate 'max' means
 // paint does not build up inside one stroke (marker, watercolour).
@@ -42,8 +57,13 @@ export class Stroke {
   //   spacing (fraction of the size), color [r,g,b,a] (for masks only r is used as the grey level), sel (document mask or
   //   null), lockAlpha, eraseTo ([r,g,b,a] to paint instead of erasing), source [dx, dy] (clone / heal: source = point +
   //   offset), range 'shadows'|'midtones'|'highlights' and exposure 0..1 (dodge / burn), mode 'saturate'|'desaturate'
-  //   (sponge), strength 0..1 (smudge, blur, sharpen), pressureSize, pressureOpacity, seed }
+  //   (sponge), strength 0..1 (smudge, blur, sharpen), pressureSize, pressureOpacity, seed,
+  //   dabs (st) -> { step, list: [dab] } (dynamics: st = { x, y, pressure, dirX, dirY, index, length, size, tilt, random };
+  //   step: the size spacing is measured from; dab = { x, y, size, angle (degrees), roundness 0..1, flipX, flipY,
+  //   color [r, g, b] or null, opacity 0..1 (the most this dab may cover), flow 0..1 }), tip ({ width, height, data } grey
+  //   levels 0..255: the sampled tip; its longer side spans the size), tilt () -> { x, y } (pen tilt in degrees) or null }
   constructor(o) {
+    if (HOOKS.size && !o.noHooks) for (const fn of HOOKS.values()) { let extra = null; try { extra = fn(o); } catch (e) { console.warn('[paint] a brush hook failed', e); } if (extra) o = { ...o, ...extra }; }
     this.o = o; this.t = o.target; this.style = brushById(o.tool === 'paint' || o.tool === 'erase' ? o.brush || 'brush' : 'brush');
     if (o.nib) this.style = { ...this.style, nib: o.nib };
     this.bpp = this.t.data.length === this.t.width * this.t.height ? 1 : 4;
@@ -52,6 +72,10 @@ export class Stroke {
     this.direct = !['paint', 'erase', 'clone'].includes(o.tool);
     if (this.style.nib === 'bristle') this.makeBristles();
     this.pickup = null; // smudge colour carried along
+    // dynamics and sampled tips: dabs instead of plain stamps (see the top of the file)
+    this.tip = o.tip ? prepareTip(o.tip) : null;
+    this.dyn = typeof o.dabs === 'function' || !!this.tip;
+    if (this.dyn) { this.drand = rng(o.seed !== undefined ? (o.seed ^ 0x9e3779b9) >>> 0 : Math.random() * 4294967296); this.nDabs = 0; this.step = 0; this.colors = o.tool === 'paint' && this.bpp === 4; }
   }
   get size() { return Math.max(1, (this.o.size || 1) * (this.style.sizeScale || 1)); }
   makeBristles() {
@@ -60,6 +84,7 @@ export class Stroke {
   }
   // The stroke moves to (x, y) (document pixels); pressure 0..1.
   add(x, y, pressure = 1) {
+    if (this.dyn) return this.addDabs(x, y, pressure);
     if (!this.last) { this.last = { x, y, p: pressure }; this.stamp(x, y, pressure); return; }
     const L = this.last, dx = x - L.x, dy = y - L.y, dist = Math.hypot(dx, dy);
     if (!dist) return;
@@ -71,7 +96,105 @@ export class Stroke {
     this.last = { x, y, p: pressure };
   }
   // Airbrush keeps spraying while the pointer stands still.
-  tick() { if (this.last && this.style.nib === 'spray') this.stamp(this.last.x, this.last.y, this.last.p); }
+  tick() { if (this.last && this.style.nib === 'spray') { if (this.dyn) this.dabStep(this.last.x, this.last.y, this.last.p); else this.stamp(this.last.x, this.last.y, this.last.p); } }
+  /* ---------- dabs: dynamics and sampled tips ---------- */
+  // Like add(), but the distance to the next dab follows the size of the last one (spacing is a fraction of the size).
+  addDabs(x, y, pressure) {
+    if (!this.last) { this.last = { x, y, p: pressure }; this.dabStep(x, y, pressure); return; }
+    const L = this.last, dx = x - L.x, dy = y - L.y, dist = Math.hypot(dx, dy);
+    if (!dist) return;
+    let t = this.step - this.residual;
+    while (t <= dist) { const f = t / dist; this.dabStep(L.x + dx * f, L.y + dy * f, L.p + (pressure - L.p) * f, dx / dist, dy / dist, this.length + t); t += this.step; }
+    this.residual = dist - (t - this.step);
+    this.length += dist;
+    this.last = { x, y, p: pressure };
+  }
+  // The dabs of one spacing step at (x, y): from o.dabs (dynamics) or the plain settings (size, flow, pen pressure).
+  dabStep(x, y, pressure, dirX, dirY, along = this.length) {
+    const o = this.o, st = this.dst ||= {};
+    st.x = x; st.y = y; st.pressure = pressure; st.dirX = dirX; st.dirY = dirY; st.index = this.nDabs; st.length = along; st.size = this.size;
+    st.tilt = o.tilt ? o.tilt() : null; st.random = this.drand; st.tool = o.tool;
+    let r = o.dabs ? o.dabs(st) : this.plainDabs(st);
+    if (Array.isArray(r)) r = { list: r };
+    const list = r?.list || [];
+    this.step = this.style.nib === 'pixel' && o.spacing === undefined ? 0.5 : Math.max(0.5, (r?.step ?? this.size) * (o.spacing ?? this.style.spacing));
+    for (const d of list) this.dab(d, dirX, dirY, pressure);
+    this.nDabs++;
+  }
+  plainDabs(st) {
+    const o = this.o, p = clamp01(st.pressure), ps = o.pressureSize === false ? 1 : 0.15 + 0.85 * p;
+    return { step: this.size, list: [{ x: st.x, y: st.y, size: this.size * ps, flow: (o.flow ?? this.style.flow ?? 1) * (o.pressureOpacity ? p : 1), opacity: 1 }] };
+  }
+  // Coverage (0..1) of local pixel (i, j) for a dab with an angle, a roundness, flips or a sampled tip: a function of (i, j).
+  shapedCoverage(d, cx, cy, R, hardness) {
+    const s = this.style, a = (d.angle || 0) * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a), rho = Math.max(0.02, Math.min(1, d.roundness ?? 1));
+    const fx = d.flipX ? -1 : 1, fy = d.flipY ? -1 : 1, hard = s.nib === 'pixel';
+    if (this.tip) {
+      // the tip picture, scaled so its longer side spans the dab size, from the mip level closest to that scale
+      const tip = this.tip, scale = Math.max(1e-6, (d.size || 1) / tip.max), L = Math.max(0, Math.min(tip.levels.length - 1, Math.round(Math.log2(1 / scale))));
+      const lev = tip.levels[L], kx = scale * tip.levels[0].w / lev.w, ky = scale * tip.levels[0].h / lev.h, hw = lev.w / 2 - 0.5, hh = lev.h / 2 - 0.5;
+      return (i, j) => {
+        const dx = i + 0.5 - cx, dy = j + 0.5 - cy, u = (dx * ca + dy * sa) * fx, v = (-dx * sa + dy * ca) / rho * fy;
+        const c = sampleLevel(lev, u / kx + hw, v / ky + hh);
+        return hard ? (c >= 0.5 ? 1 : 0) : c;
+      };
+    }
+    if (s.nib === 'flat') {
+      const b = (s.angle + (d.angle || 0)) * Math.PI / 180, cb = Math.cos(b), sb = Math.sin(b), rv = Math.max(0.75, R * s.ratio * rho);
+      return (i, j) => { const dx = i + 0.5 - cx, dy = j + 0.5 - cy, u = dx * cb + dy * sb, v = -dx * sb + dy * cb, q = Math.sqrt((u / R) ** 2 + (v / rv) ** 2); return clamp01((1 - q) * rv + 0.5); };
+    }
+    if (s.nib === 'square') {
+      const Rv = Math.max(0.5, R * rho);
+      return (i, j) => { const dx = i + 0.5 - cx, dy = j + 0.5 - cy, u = dx * ca + dy * sa, v = -dx * sa + dy * ca; return edge(R - Math.abs(u), hardness, R) * edge(Rv - Math.abs(v), hardness, Rv); };
+    }
+    if (hard) { // pencil: a hard ellipse
+      const half = this.size <= 2.5 ? Math.max(0.5, d.size / 2) : d.size / 2, hv = Math.max(0.5, half * rho);
+      return (i, j) => { const dx = i + 0.5 - cx, dy = j + 0.5 - cy, u = dx * ca + dy * sa, v = -dx * sa + dy * ca; return (u / half) ** 2 + (v / hv) ** 2 <= 1 ? 1 : 0; };
+    }
+    // round (and the airbrush and bristle styles once they are turned or squashed): an ellipse with the hardness edge
+    const Rv = Math.max(0.5, R * rho);
+    return (i, j) => {
+      const dx = i + 0.5 - cx, dy = j + 0.5 - cy, u = dx * ca + dy * sa, v = -dx * sa + dy * ca, off = Math.hypot(u, v);
+      if (off < 1e-9) return edge(Rv, hardness, Rv);
+      const rt = 1 / Math.sqrt((u / off / R) ** 2 + (v / off / Rv) ** 2); // the ellipse's radius in this pixel's direction
+      return edge(rt - off, hardness, rt);
+    };
+  }
+  // Lays one dab d (see the constructor) onto the stroke.
+  dab(d, dirX, dirY, pressure) {
+    const o = this.o, T = this.t, s = this.style;
+    const R = Math.max(0.5, (d.size || 1) / 2), cx = d.x - T.x, cy = d.y - T.y;
+    const hardness = o.hardness ?? s.hardness;
+    let amount = d.flow ?? 1;
+    if (s.nib === 'bristle') amount *= Math.max(0.35, 1 - this.length / (this.size * 60));
+    const shaped = !!this.tip || !!d.angle || (d.roundness ?? 1) !== 1 || !!d.flipX || !!d.flipY;
+    const ext = this.tip ? R * this.tip.diag : R, pad = s.nib === 'pixel' ? 1 : 1.5;
+    const i0 = Math.max(0, Math.floor(cx - ext - pad)), j0 = Math.max(0, Math.floor(cy - ext - pad));
+    const i1 = Math.min(T.width, Math.ceil(cx + ext + pad)), j1 = Math.min(T.height, Math.ceil(cy + ext + pad));
+    if (i1 <= i0 || j1 <= j0) return;
+    const cf = shaped ? this.shapedCoverage(d, cx, cy, R, hardness) : null;
+    if (this.direct) return this.directStamp(i0, j0, i1, j1, cx, cy, R, hardness, amount * (d.opacity ?? 1), cf);
+    const spray = s.nib === 'spray' && !this.tip ? this.sprayDots(cx, cy, R) : null;
+    const max = s.accumulate === 'max', grain = s.grain ? s.grain : 0, ceil = d.opacity ?? 1;
+    const col = this.colors && d.color ? d.color : null;
+    for (let ty = Math.floor(j0 / TILE); ty * TILE < j1; ty++) for (let tx = Math.floor(i0 / TILE); tx * TILE < i1; tx++) {
+      const t = this.tile(tx, ty);
+      if (col && !t.col) { t.col = new Float32Array(t.w * t.h * 3); const b = o.color || [0, 0, 0]; for (let q = 0; q < t.col.length; q += 3) { t.col[q] = b[0]; t.col[q + 1] = b[1]; t.col[q + 2] = b[2]; } }
+      const tc = col ? t.col : null;
+      const a0 = Math.max(i0, t.x), a1 = Math.min(i1, t.x + t.w), b0 = Math.max(j0, t.y), b1 = Math.min(j1, t.y + t.h);
+      for (let j = b0; j < b1; j++) for (let i = a0; i < a1; i++) {
+        let c = spray ? spray(i, j) : cf ? cf(i, j) : this.nibCoverage(i, j, cx, cy, R, hardness, dirX, dirY);
+        if (c <= 0) continue;
+        if (grain) { const g = grainAt(i + T.x, j + T.y); c *= clamp01((g - grain * (1 - 0.5 * pressure) + 0.25) * 2.2); if (c <= 0) continue; }
+        const k = (j - t.y) * t.w + (i - t.x), v = c * amount, old = t.cov[k];
+        if (max) { const vr = v * ceil; t.cov[k] = vr > old ? vr : old; }
+        else t.cov[k] = old < ceil ? old + v * (ceil - old) : old;
+        if (tc) { const q = k * 3, w = v * ceil; if (old <= 0) { tc[q] = col[0]; tc[q + 1] = col[1]; tc[q + 2] = col[2]; } else { tc[q] += (col[0] - tc[q]) * w; tc[q + 1] += (col[1] - tc[q + 1]) * w; tc[q + 2] += (col[2] - tc[q + 2]) * w; } }
+      }
+      this.recompose(t, a0, b0, a1, b1);
+    }
+    this.mark(T.x + i0, T.y + j0, T.x + i1, T.y + j1);
+  }
   end() {
     if (this.style.wet && !this.direct) this.wetEdges();
     const d = this.dirty; this.tiles.clear();
@@ -187,6 +310,7 @@ export class Stroke {
       if (a <= 0) { D[p] = dr; D[p + 1] = dg; D[p + 2] = db; D[p + 3] = t.orig[q + 3]; continue; }
       if (erase) { D[p] = dr; D[p + 1] = dg; D[p + 2] = db; D[p + 3] = Math.round(da * (1 - a) * 255); continue; }
       let sr = col[0], sg = col[1], sb = col[2], sa = col[3] / 255;
+      if (t.col) { const c3 = k * 3; sr = t.col[c3]; sg = t.col[c3 + 1]; sb = t.col[c3 + 2]; } // colour dynamics
       if (clone) { this.origPixel(i + dx, j + dy, src); sr = src[0]; sg = src[1]; sb = src[2]; sa = src[3] / 255; }
       sa *= a;
       if (o.lockAlpha) { D[p] = dr + (sr - dr) * sa; D[p + 1] = dg + (sg - dg) * sa; D[p + 2] = db + (sb - db) * sa; D[p + 3] = t.orig[q + 3]; continue; }
@@ -211,14 +335,14 @@ export class Stroke {
     }
   }
   /* ---------- retouch tools ---------- */
-  directStamp(i0, j0, i1, j1, cx, cy, R, hardness, amount) {
+  directStamp(i0, j0, i1, j1, cx, cy, R, hardness, amount, cf = null) {
     const o = this.o, T = this.t, D = T.data, sel = o.sel, tool = o.tool, bpp = this.bpp;
     if (bpp !== 4) return;
     for (let ty = Math.floor(j0 / TILE); ty * TILE < j1; ty++) for (let tx = Math.floor(i0 / TILE); tx * TILE < i1; tx++) this.tile(tx, ty);
     const w = i1 - i0, h = j1 - j0, strength = clamp01(o.strength ?? 0.5) * amount;
     const cov = new Float32Array(w * h);
     for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
-      let c = this.nibCoverage(i, j, cx, cy, R, hardness);
+      let c = cf ? cf(i, j) : this.nibCoverage(i, j, cx, cy, R, hardness);
       if (sel && c > 0) { const X = i + T.x, Y = j + T.y; c *= X >= 0 && Y >= 0 && X < sel.width && Y < sel.height ? sel.data[Y * sel.width + X] / 255 : 0; }
       cov[(j - j0) * w + (i - i0)] = c;
     }
@@ -295,6 +419,34 @@ function edge(dist, hardness, R) {
   if (dist <= -0.5) return 0;
   const t = clamp01((dist + 0.5) / (soft + 0.5));
   return t * t * (3 - 2 * t);
+}
+// Sampled tips: grey levels 0..255 -> coverage 0..1 at several sizes (each half the last), kept with the tip picture.
+const TIPS = new WeakMap();
+function prepareTip(tip) {
+  let p = TIPS.get(tip);
+  if (p) return p;
+  const w0 = Math.max(1, tip.width | 0), h0 = Math.max(1, tip.height | 0), src = tip.data, d0 = new Float32Array(w0 * h0);
+  for (let k = 0; k < d0.length; k++) d0[k] = (src[k] || 0) / 255;
+  const levels = [{ w: w0, h: h0, d: d0 }];
+  for (let l = levels[0]; l.w > 2 || l.h > 2;) {
+    const w = Math.max(1, l.w >> 1), h = Math.max(1, l.h >> 1), d = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const x0 = Math.min(l.w - 1, 2 * x), x1 = Math.min(l.w - 1, 2 * x + 1), y0 = Math.min(l.h - 1, 2 * y), y1 = Math.min(l.h - 1, 2 * y + 1);
+      d[y * w + x] = (l.d[y0 * l.w + x0] + l.d[y0 * l.w + x1] + l.d[y1 * l.w + x0] + l.d[y1 * l.w + x1]) / 4;
+    }
+    l = { w, h, d }; levels.push(l);
+  }
+  p = { levels, max: Math.max(w0, h0), diag: Math.hypot(w0, h0) / Math.max(w0, h0) };
+  TIPS.set(tip, p);
+  return p;
+}
+// Bilinear sample of a tip level at (x, y) (pixel centres at whole numbers); 0 outside.
+function sampleLevel(l, x, y) {
+  const x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0, w = l.w, h = l.h, d = l.d;
+  if (x0 < -1 || y0 < -1 || x0 >= w || y0 >= h) return 0;
+  const at = (i, j) => i < 0 || j < 0 || i >= w || j >= h ? 0 : d[j * w + i];
+  const a = at(x0, y0), b = at(x0 + 1, y0), c = at(x0, y0 + 1), e = at(x0 + 1, y0 + 1);
+  return (a + (b - a) * fx) * (1 - fy) + (c + (e - c) * fx) * fy;
 }
 // Box blur (2 passes) of a region of an RGBA buffer, edges clamped; returns Float32 RGBA of w x h.
 function boxBlurRegion(D, W, H, x0, y0, w, h, r) {
