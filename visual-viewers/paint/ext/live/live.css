@@ -17,4 +17,3 @@
 #dlg-paint .pt-snaprow small{color:#6b7385}
 #dlg-paint .pt-smartbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:4px 8px;background:#fff7d6;border-bottom:1px solid #e8d690;font-size:13px}
 #dlg-paint .pt-smartbar span{flex:1;min-width:160px}
-/* the top slot is hidden while only one picture is open (tabs, group F): the smart object bar still shows there, alone */

@@ -118,6 +118,7 @@ export class Docs {
       const r = await this.paint.dialog('Paint', { body: this.paint.ui.h('p', { class: 'pt-msg', textContent: `Save changes to ${app.fileName}?` }), buttons: [['Save', 'save', { primary: true }], ["Don't save", 'discard'], ['Cancel', 'cancel']] }).result;
       if (r === 'cancel') return false;
       if (r === 'save' && !await app.save()) return false;
+      if (!this.tab(id)) return true; // a feature's own Save closed it already (smart object contents: paint.setSaveHandler)
     }
     return this.drop(id);
   }

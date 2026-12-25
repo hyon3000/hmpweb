@@ -96,8 +96,22 @@ pixels. Colours are `[r, g, b, a]` (0..255).
 | `addLayerType({ type, draw(ctx, layer, matrix, scratch, view, force), pixels?, note?, mark?, thumb?(canvas, layer, paint), edit?(layer, paint), rows?(layer, paint), effect?(layer, effect, params, paint), transform?(layer, paint) })` | Layers with `layer.ext.type === type` are drawn by `draw` on screen and in flattened pictures (adjustment layers, smart objects); layered files get them through a save transform (`addSaveTransform`). `ctx` already holds the layers below; `matrix` maps picture to target pixels; `scratch` has spare canvases (`tmp`, `matte`, `grp`) of the target size; `force` is `{}` or, inside a clipping group, `{ op, opacity }` to draw with instead of the layer's own blend and opacity. `pixels: false`: painting and filters say `note` instead (its mask can still be painted). `mark`: a short sign after the layer name; `thumb`: draws the Layers panel thumbnail; `edit`: runs on a double-click on it; `rows`: extra rows under the layer in the Layers panel (its live filters, say); `effect`: Effects and Adjustments on such a layer call this instead of changing pixels (return true when done); `transform`: Ctrl+T / Free transform on such a layer calls this instead. |
 | `addSaveTransform(fn(doc, { ext, layered, source(copy), note(text) }))` | Changes the copy of the picture that every layered writer gets (`paint.docForSaving`: Paint's PSD and ORA, the PSD with CMYK and profiles, XCF, SVG, ...), e.g. turns adjustment layers into the pixels they show. Keep one copy per layer, in order (writers pair copies with layers by index): replace `doc.layers[i]` or change it, never the picture's own layers. `source(copy)`: the layer it was copied from; a copy whose `ext.type` is still set is one no transform turned into pixels. `note(text)`: one plain sentence shown with "Saved". May be async. A transform that fails or changes the number of layers is left out. |
 | `addFlattenHook(fn(doc, rect, { layers, background }))` | Returns `{ width, height, data }` for the flattened picture where Paint's own flatten cannot draw the feature's layers (the colour picker and bucket with All layers, the magic wand, Trim, Channel to selection), or null to let Paint flatten as usual. Taken away when Paint closes. |
-| `on(event, fn)` | `'doc'` (another picture or document), `'history'` (any change, undo, redo), `'view'` (zoom, scroll), `'tool'` (id), `'selection'`, `'command'` (`{ path, label }` of a menu item, or `{ id, args }` of a command), `'effect'` (`{ id, name, params }` after an effect or adjustment was applied), `'close'`. |
+| `on(event, fn)` | `'doc'` (another picture or document), `'history'` (any change, undo, redo), `'view'` (zoom, scroll), `'tool'` (id), `'selection'`, `'command'` (`{ path, label }` of a menu item, or `{ id, args }` of a command), `'effect'` (`{ id, name, params }` after an effect or adjustment was applied), `'save'` (`{ name, ext, where }` after the picture was saved to a file), `'pixels'` (`{ version }`: pixels or layers may have changed, see `pixelsVersion`), `'picture-transform'` (see 3.10), `'close'`. |
+| `addPictureData({ id, get(doc), set(doc, value) })` | Data the feature keeps for a picture outside the picture (in a WeakMap, say), so copies that keep everything, such as the crash-recovery copy, carry it too. `get` returns a value `structuredClone` can copy, or undefined. |
 | `addStyle(url)` | A style sheet (`new URL('./x.css?v=0', import.meta.url)`); rules start with `#dlg-paint`. |
+
+**Toolbox groups.** The Advanced toolbox has one slot per group, as in Photoshop: the slot shows the group's tool chosen
+last and a small corner mark; a long press, a right-click or a click on the mark opens a flyout with the group's tools,
+their names and keys. A tool's own key still chooses it; Shift + that key goes round the tools of its group. The window
+grows the toolbox by a column when it is short, so every tool, both colours, the swap button and quick mask stay visible.
+Group ids (use exactly these; in brackets the tools in them now): `move`; `marquee` (rectangle and ellipse select);
+`lasso` (free and polygon select, magnetic lasso); `quick-select` (quick selection, magic wand); `crop`; `eyedropper`
+(colour picker, measure); `healing` (heal); `brush` (brush, pencil); `clone`; `history` (for a history brush); `eraser`;
+`fill` (bucket, gradient); `blur` (blur, sharpen, smudge); `dodge` (dodge, burn, sponge); `pen`; `type` (text);
+`path-select` (direct selection); `shape` (line, curve, shapes); `hand`; `zoom` (magnifier). Paint's own tools and the
+tools above have their group already. A group's slot stands where its first tool is in the toolbox order (`after` /
+`before` place a tool); a tool without a group gets a slot of its own. Groups are for the Advanced toolbox: the simple
+view keeps its Windows Paint ribbon.
 
 ### 3.2 Document and layers
 
@@ -137,6 +151,13 @@ for each change; never change `selection.data` in place.
 - Code that writes into `layer.data` itself calls `touch(layer, r)` first (`write` does it for you); code that changes
   the layer list or layer settings itself calls `saveStructure()` first.
 - `undo()`, `redo()`, `historyNames`, `historyIndex`.
+- `historyStep(i = historyIndex - 1)`: what a step changed, `{ name, layers: [{ layer, mask, rect }], structure,
+  selection }` or null. `layers`: whose pixels it changed (`mask: true`: the layer mask), `rect` in the layer's own
+  pixels; `structure`: layers added, removed or set otherwise, the picture size or the features' data; `selection`: the
+  selection changed.
+- `pixelsVersion`: a number that changes whenever pixels or layers may have changed (a step done, undone, redone or
+  cancelled, another picture), but not for a new selection or a path. Use it as a cache key; the `'pixels'` event says
+  the same.
 
 ### 3.5 Long work, workers, Cancel
 
@@ -181,6 +202,9 @@ position to a picture point), `toScreen(x, y)` (picture point to CSS px in the p
 to device px on the overlay), `zoomTo(z, cx, cy)`, `zoomStep(±1, cx, cy)`, `panBy(dx, dy)`, `fit()`, `fitRect(r)`,
 `actual()`, `invalidate(layer, r)` (after changing pixels outside `write`), `redraw()`, `redrawOverlay()`,
 `thumbnail(maxSide)`. `paint.setCursor(css)` changes the pointer's look for now (null: the tool's own).
+`paint.guides` (`[{ axis: 'x' | 'y', pos }]` in picture pixels; `'x'` is an upright line) and `setGuides(list)`.
+`paint.viewOptions()` / `setViewOptions({ gridColor, checkerSize })`: the grid's CSS colour (`''`: Paint's own) and the
+size of a square of the see-through checkerboard (CSS px, 4..64).
 
 ### 3.8 Tools, colours, messages, paths
 
@@ -194,7 +218,18 @@ was new; then `refreshOptions()`), `advanced` (the Advanced view is on), `color(
 `sampleColor(p)` (honours the picker's Sample and All layers options), `pickColor(p, which)`, `toast(text, kind)` (status
 bar; `'error'` shows red), `fail(err, fallbackText)`, `friendly(message)` (an Error whose message people may see),
 `settings.get(key, fallback)` / `settings.set(key, value)` / `settings.all()` (kept between visits, per feature),
-`paths` (`[{ name, points: [{ x, y, hx, hy }], closed }]`), `currentPath`, `pathsChanged()`.
+`status(text, kind)` (the same as `toast`), `lockedNote()` (the message that the layer is locked), `selectedLayers()`
+(the layers chosen together in the Layers panel with Ctrl+click, bottom to top).
+
+Paths: `paths` (`[{ name, points, closed, op?, subs? }]`; an anchor is `{ x, y, hx, hy, ix?, iy? }`: `hx, hy` the
+outgoing handle as an offset from the anchor, `ix, iy` the incoming one when it is not the mirror of the outgoing one;
+`subs`: more sub-paths `{ points, closed, op }` with `op` 'add', 'subtract', 'intersect' or 'exclude'), `currentPath`,
+`selectPath(path)`, `pathStep(name, fn)` (fn changes `paths` / the current path; one undo step, returns what fn returns)
+and `pathStep(name)` for a drag (`{ end(), cancel() }`), `pathsChanged()` (after changing them outside a step: redraws),
+`pathMask(path, width?, height?)` (its inside as a selection mask, the picture's size by default), `subpathsOf(path)`,
+`pathPolygons(path, tolerance?)` (outlines as `[[[x, y], ...], ...]`), `drawPaths(ctx, { current, handles, selected,
+only, anchors })` (draws them as the path tools do, in a tool's or `addOverlay`'s overlay). Paths move with the picture
+on whole-picture changes (turns, flips, resize, skew, canvas size, crop), and undo brings back the paths of before.
 
 ### 3.9 Files, documents, window
 
@@ -203,12 +238,56 @@ bar; `'error'` shows red), `fail(err, fallbackText)`, `friendly(message)` (an Er
   `builtin: true` skips feature formats, so a format can hand a file to Paint's own readers), `encode(ext, { quality,
   canvas, builtin })` (`{ blob, notes, ext? }`), `save(blob, name, ext)` (the browser's save window or a download),
   `maxPixels()`, `offerSmaller(W, H)`.
+- `docForSaving({ ext })`: the copy of the picture for a layered file (layer styles drawn into the pixels, masks covering
+  their layer, then the features' save transforms: `{ width, height, resolution, layers, notes }`, one copy per layer, in
+  order). Every layered writer uses it, so add a save transform rather than a second format for a type.
+- `setSaveHandler(doc, fn)`: the feature saves that document its own way (a smart object's contents go back into their
+  layer): File > Save, Ctrl+S and Save in a close question call `fn()`, which returns true when it saved; Save as still
+  writes a file. `setSaveHandler(doc, null)` gives Save back. `on('save', ...)` hears every save to a file.
+- `paint.files.sniffSize(bytes)` / `sniffFile(file)`: a picture's size from its first bytes (PNG, JPEG, GIF, BMP, WebP,
+  PSD) without decoding, `{ w, h }` or null.
+- `paint.documents`: the open pictures, more than one with the tabs feature. `list()` (`[{ id, name, active, dirty, width,
+  height, layers }]`), `active` (its id), `tabs` (true: pictures open side by side), `get(id)`, `switch(id)`, `close(id,
+  { discard })` (asks about unsaved changes unless `discard`; false when cancelled), `open(file?)` (as File > Open),
+  `onChange(fn)` (returns a function that stops it). `addDocument(doc, name, { newTab, changed })` opens a document as
+  Open does (a new tab with tabs, else in place of the open picture); `newTab: true` always gives it a tab of its own
+  (null without tabs: then keep the open picture with `documentState()`); `changed: true` makes it count as unsaved.
+  Returns its id. `provideDocuments(impl)` is for the one feature that keeps several pictures (tabs).
+- `pictureData(doc?)` / `restorePictureData(data, doc?)`: every feature's `addPictureData` values for a picture as one
+  plain object, and back (for features that keep whole pictures elsewhere, such as the crash-recovery copy).
 - `fileName`, `openDocument(doc, name)` (replaces the open picture without asking about unsaved changes: keep it first with
   `documentState()`), `documentState()` and `switchDocument(state)` (for several documents: everything that belongs to the
   open picture, including its history, selection, file name and view).
 - `root` (Paint's window element), `slot('top' | 'status')` (empty places for a feature's own bar: above the picture, in
   the status bar), `runCommand(id, args)`, `commands()`, `menuItems()` (every menu command as `{ path, label, key, run,
   enabled() }`, for shortcuts, actions and scripts).
+
+### 3.10 Effects, floating pictures, whole-picture changes
+
+- `effectList()` (every effect and adjustment, Paint's own and the features': `[{ id, name, group, params, source }]`),
+  `applyEffect(id, params)` (on the selection or the active layer as one undo step, without its window; true when done,
+  false for an unknown id), `runEffect(id, img, params, { mask, signal, onProgress })` (on an image, not on the picture:
+  a new image, or null for an unknown id; library effects may run in a worker), `effectRunner(id, onReady)` (the same at
+  once, for drawing on screen: `(img, params) => image`, or null while the list or the effect's code still loads (then
+  `onReady` runs) and for effects that only run asynchronously).
+- `rotate(deg, { grow, background, filter })`: turns the whole picture clockwise as one undo step: quarter turns exactly,
+  other angles resampled with `filter` on a canvas that grows to hold the turned picture (`grow: false` keeps its size).
+  `commitPending()` puts down what is still floating or being typed.
+- `float(img, { x, y, name, layer, newLayer, mask })`: a floating picture with handles in its own undo step, as after
+  Paste (call `commitPending()` first). Enter or a click outside puts it down on `layer`, or with `newLayer` (true or a
+  name) on a new layer above the active one made in the same step, `mask` being that layer's mask; Esc or Undo take it
+  all back. Returns `{ layer, active, commit(), cancel() }`.
+- `await transformImage(img, { x, y, matrix, quad, layer, hide, name })`: free-transform handles round a picture that is
+  not drawn into the layer. Resolves with `{ matrix, quad }` when the person puts it down (`matrix` maps the picture's
+  pixels to the document; `quad` its four corners after a perspective drag, else null), or null when cancelled. It
+  starts at `x, y` or at `matrix` / `quad`; `hide` is a layer shown empty meanwhile. Nothing is changed: make your own
+  step with the result (a smart object keeps the matrix and draws itself from its original).
+- `on('picture-transform', ({ name, matrix, width, height, oldWidth, oldHeight }) => ...)`: a whole-picture change
+  (turn, any-angle turn, flip, resize, skew, canvas size, crop, the canvas growing for an effect). `matrix`
+  (`[a, b, c, d, e, f]`, a point goes to `[a x + c y + e, b x + d y + f]`) maps old picture pixels to new ones. It runs
+  inside the change's open undo step, after the pixels moved: move your own data on layers or the document there, by
+  replacing `layer.ext` / `doc.ext` values (`setLayerData`, `setDocData`), never by changing them in place, so undo can
+  bring back the old ones. Paint moves the paths itself. Text and shape layers still become pixels on such changes.
 
 ## 4. Tool objects
 
@@ -240,8 +319,10 @@ L M U, F-keys other than F11 (avoid F5 and F12, the browser's).
 - `save(paint, { quality, canvas })` returns `{ blob, notes: [] }` (notes: one-line messages such as "Layers were
   merged."), or null when the person cancelled the format's own options window. `canvas` is given when only a part is
   saved (Copy the selection to a file); otherwise save the whole picture (`paint.renderCanvas()` for a flat picture,
-  `paint.layers` for layered formats). `layered: true` marks types that keep layers; `quality: true` shows the quality
-  slider in Save as.
+  `paint.docForSaving({ ext })` for layered formats, so styles, masks and the features' layers come out as on screen).
+  `layered: true` marks types that keep layers; `quality: true` shows the quality slider in Save as.
+- Two features for one type: the first one listed in `features.mjs` wins for opening, saving and the Save as row (Paint
+  warns in the console). A feature that only changes what goes into layered files adds a save transform instead.
 
 ## 6. Examples
 

@@ -990,6 +990,10 @@
    "kind": "selenium"
   },
   {
+   "file": "test-paint-save.py",
+   "kind": "selenium"
+  },
+  {
    "file": "test-storage-fetch.cjs",
    "kind": "node"
   },
