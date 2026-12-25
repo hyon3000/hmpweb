@@ -764,7 +764,7 @@ finally:
         srv.shutdown()
         print('\nScreenshots:', flush=True)
         for p, what in SHOT_LIST: print(' ', p, '-', what)
-        if not keep: shutil.rmtree(tmp, ignore_errors=True)
+        shutil.rmtree(tmp, ignore_errors=True) # this run's own folder, by its exact path (PAINT_SHOTS keeps the screenshots elsewhere)
 print(f'\n{len(passes)} passed, {len(fails)} failed')
 if fails: print('FAILED:', *fails, sep='\n  ')
 sys.exit(1 if fails else 0)
