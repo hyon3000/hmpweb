@@ -222,6 +222,9 @@ try:
         # pattern
         js("__T.obtn('Pattern…')"); check('Pattern window opens', dlg_wait('Pattern fill for shapes'))
         cells = js("return document.querySelectorAll('.pt-patcell').length"); check('it offers built-in patterns', cells >= 14, str(cells)); shot('d2-07-pattern-window-1280', 'Pattern fill window')
+        # a side window that is taller than the room under the options bar scrolls inside; it ends above the status bar (zoom), its Close button in view
+        fit = js("const d=__T.topDlg(), r=d.getBoundingClientRect(), q=d.querySelector('.pt-dlg-actions .pt-primary').getBoundingClientRect(), s=document.querySelector('#dlg-paint .pt-statusbar').getBoundingClientRect(); return [Math.round(r.top), Math.round(r.bottom), Math.round(s.top), innerHeight, q.top >= 0 && q.bottom <= s.top + 1]")
+        check('  it fits on the screen at 1280x800 above the status bar, its Close button in view', fit[1] <= fit[2] + 1 and fit[4], 'top, bottom, status bar top, innerHeight, Close in view: %s' % fit)
         js("[...document.querySelectorAll('.pt-patcell')].find(b=>b.title==='Checkerboard').click()"); time.sleep(.3)
         check('choosing a pattern sets the next shapes', js("return __T.app.opts.shapePattern && __T.app.opts.shapePattern.id") == 'checker')
         js('__T.closeDlgs()')
@@ -289,7 +292,7 @@ finally:
         srv.shutdown()
         print('\nScreenshots:', flush=True)
         for p, what in SHOT_LIST: print(' ', p, '-', what)
-        if not keep: shutil.rmtree(tmp, ignore_errors=True)
+        shutil.rmtree(tmp, ignore_errors=True) # this run's own folder, by its exact path (PAINT_SHOTS keeps the screenshots elsewhere)
 print(f'\n{len(passes)} passed, {len(fails)} failed')
 if fails: print('FAILED:', *fails, sep='\n  ')
 sys.exit(1 if fails else 0)

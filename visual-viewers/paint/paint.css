@@ -180,7 +180,7 @@ dialog#dlg-paint::backdrop{background:#0006}
 #dlg-paint .pt-dlg.pt-coldlg{max-width:min(720px,calc(100vw - 16px))}
 #dlg-paint .pt-dlg::backdrop{background:#0002}
 #dlg-paint .pt-dlg.pt-modeless{position:fixed;z-index:40;margin:0}
-#dlg-paint .pt-dlg.pt-side{right:12px;top:110px;left:auto;bottom:auto;width:min(380px,calc(100vw - 24px))}
+#dlg-paint .pt-dlg.pt-side{right:12px;top:110px;left:auto;bottom:auto;width:min(380px,calc(100vw - 24px));max-height:calc(100dvh - 150px)} /* top + status bar (about 30px) + 10px: a taller window scrolls inside, its Close button and the zoom stay on screen */
 #dlg-paint .pt-dlg.pt-gallery-dlg{left:50%;top:70px;transform:translateX(-50%);height:min(620px,calc(100dvh - 120px))}
 #dlg-paint .pt-dlg .caption{background:#f3f5f9;border-bottom:1px solid #dde2eb;padding:6px 10px;font-size:13px;font-weight:600;border-radius:8px 8px 0 0}
 #dlg-paint .pt-dlg-x{border:0;background:transparent;font-size:19px;padding:0 6px;min-height:24px}
