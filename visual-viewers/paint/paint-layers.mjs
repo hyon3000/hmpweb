@@ -47,7 +47,7 @@ export function installLayerCommands(app) {
       const i = app.active; if (i <= 0) { app.status('There is no layer below to merge with.'); return; }
       app.commitPending(); app.beginStep('Merge down', false); app.history.saveStructure();
       const top = doc().layers[i], bottom = doc().layers[i - 1];
-      if (!top.mask && !top.clip && !app.hasStyles(top) && (top.fill ?? 1) === 1 && !bottom.mask && !app.hasStyles(bottom)) docMergeDown(doc(), i); // pixel-exact merge
+      if (!top.mask && !top.clip && !app.hasStyles(top) && (top.fill ?? 1) === 1 && !bottom.mask && !app.hasStyles(bottom) && !top.ext?.type && !bottom.ext?.type) docMergeDown(doc(), i); // pixel-exact merge (a feature's layer type is drawn by its own code: below)
       else { const r = union(layerRect(bottom), app.drawnRect(top)), cv = composite(app.view, [{ ...bottom, opacity: 1, blend: 'normal', mask: null, styles: null }, top].map(x => x), r); replaceLayers([bottom, top], { name: bottom.name, x: r.x, y: r.y, ...canvasImage(cv), opacity: bottom.opacity, blend: bottom.blend }); }
       app.active = Math.max(0, i - 1); app.endStep(); app.view.invalidateAll();
     },
@@ -407,6 +407,7 @@ function layersPanel(app) {
     row.addEventListener('dragleave', () => row.classList.remove('pt-dropto'));
     row.addEventListener('drop', e => { e.preventDefault(); e.stopPropagation(); row.classList.remove('pt-dropto'); const from = +e.dataTransfer.getData('text/x-paint-layer'); if (Number.isFinite(from)) app.moveLayer(from, i); });
     list.append(row);
+    if (lt?.rows) { try { list.append(...(lt.rows(x, lt.api) || [])); } catch (e) { console.warn('[paint] layer type rows', e); } } // e.g. a layer's live filters
   }
   const btn = (label, title, fn) => { const b = h('button', { type: 'button', class: 'pt-iconbtn', title, 'aria-label': title, textContent: label }); b.addEventListener('click', fn); return b; };
   const tools = h('div', { class: 'pt-layertools' },

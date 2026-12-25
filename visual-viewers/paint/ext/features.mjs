@@ -17,6 +17,12 @@ export const FEATURES = [
   // B transform and view
   // (end of B)
   // C non-destructive editing
+  () => import('./live/adjust.mjs?v=0'),
+  () => import('./live/filters.mjs?v=0'),
+  () => import('./live/smart.mjs?v=0'),
+  () => import('./live/snapshots.mjs?v=0'),
+  () => import('./live/hmpaint.mjs?v=0'),
+  () => import('./live/export.mjs?v=0'),
   // (end of C)
   // D1 selection and paths
   () => import('./paths/from-selection.mjs?v=0'),
