@@ -1,12 +1,24 @@
 // Paint: the picture on screen. Layers are drawn from their pixel data through one cached canvas per layer (only the
 // changed rectangles are uploaded), blended with canvas compositing, then the overlay (selection outline, handles, grid,
 // guides) is drawn on a second canvas so it can animate without redrawing the layers. Rulers sit above and left.
+//
+// The view can be turned (rotated about the middle of the picture area) and mirrored without changing the picture. Three
+// spaces: document pixels; view space (CSS px of the picture area before the turn: x * zoom + px); and the screen (CSS px
+// of the picture area as shown). toDoc() and toScreen() go all the way, so tools never see the turn. sx() / sy() give view
+// space in device pixels: the overlay context a tool draws on is already turned (and viewMatrix() includes the turn), so
+// marks land in the right place. Other views of the same picture (Window > New view) are Views registered in `mirrors`:
+// they share the layer caches and redraw when the picture changes.
 import { compositeOp } from './paint-doc.mjs?v=0';
 import { outline } from './paint-mask.mjs?v=0';
 
 export const ZOOMS = [0.01, 0.02, 0.03, 0.05, 0.0625, 0.1, 0.125, 0.167, 0.25, 0.333, 0.5, 0.667, 1, 1.5, 2, 3, 4, 5, 6, 8, 12, 16, 24, 32];
 const BACKDROP = '#c9d3e2';
 const RULER = 18;
+const mul = (m1, m2) => [ // m1 first, then m2 (canvas setTransform order)
+  m2[0] * m1[0] + m2[2] * m1[1], m2[1] * m1[0] + m2[3] * m1[1], m2[0] * m1[2] + m2[2] * m1[3], m2[1] * m1[2] + m2[3] * m1[3],
+  m2[0] * m1[4] + m2[2] * m1[5] + m2[4], m2[1] * m1[4] + m2[3] * m1[5] + m2[5]];
+const at = (m, x, y) => [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
+export const normDeg = a => { a = ((a + 180) % 360 + 360) % 360 - 180; return Math.abs(a) < 1e-9 ? 0 : a === -180 ? 180 : a; };
 
 export class View {
   constructor(app, wrap) {
@@ -24,6 +36,8 @@ export class View {
     this.overlays = new Set(); // fn(octx, view) in screen space (device pixels; use view.sx / view.sy)
     this.hideLayer = null; // a layer drawn only through its extras (while it is being transformed)
     this.rotatePreview = 0; // whole-picture rotation preview (degrees) while the Rotate dialog is open
+    this.rot = 0; this.flipped = false; // the view turned (degrees, clockwise) and mirrored; the picture itself is unchanged
+    this.mirrors = new Set(); // other views of this picture (they redraw when it changes)
     this.ants = null; this.antsKey = null; this.antsPhase = 0;
     this.cursor = null; // document point under the pointer (rulers mark it)
     this.raf = 0; this.oraf = 0;
@@ -35,6 +49,10 @@ export class View {
   }
   destroy() { this.ro.disconnect(); clearInterval(this.antsTimer); cancelAnimationFrame(this.raf); cancelAnimationFrame(this.oraf); }
   get doc() { return this.app.doc; }
+  // The zoom, the scroll position or the turn changed (the status bar, the navigator and the text box follow).
+  changed() { this.app.onView?.(); }
+  // A redraw of this view only (zoom, scroll, turn); invalidate() is for changes of the picture and redraws every view.
+  schedule() { if (!this.raf) this.raf = requestAnimationFrame(() => this.render()); }
   resize() {
     const r = this.stage.getBoundingClientRect(), dpr = Math.min(3, window.devicePixelRatio || 1);
     const W = Math.max(1, Math.round(r.width)), H = Math.max(1, Math.round(r.height));
@@ -44,7 +62,7 @@ export class View {
     for (const c of [this.cv, this.ov, this.comp, this.tmp, this.matte, this.grp]) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
     if (this.showRulers) this.sizeRulers();
     if (first || this.fitted) this.fit(); else this.clampPan();
-    this.invalidate();
+    this.schedule();
   }
   sizeRulers() {
     const r = this.stage.getBoundingClientRect(), d = this.dpr;
@@ -53,21 +71,68 @@ export class View {
   }
   setRulers(on) { this.showRulers = on; this.wrap.classList.toggle('pt-rulers-on', on); requestAnimationFrame(() => { this.resize(); this.sizeRulers(); this.drawOverlay(); }); }
   /* ---------- coordinates ---------- */
+  get turned() { return !!(this.rot || this.flipped); }
+  // screen (CSS px in the picture area) -> view space, and back: the view turns about the middle of the picture area,
+  // mirrored first (screen = centre + turn(mirror(view - centre)))
+  toView(x, y) {
+    if (!this.turned) return { x, y };
+    const cx = this.W / 2, cy = this.H / 2, r = -this.rot * Math.PI / 180, c = Math.cos(r), s = Math.sin(r), dx = x - cx, dy = y - cy;
+    const u = dx * c - dy * s, v = dx * s + dy * c;
+    return { x: cx + (this.flipped ? -u : u), y: cy + v };
+  }
+  fromView(x, y) {
+    if (!this.turned) return { x, y };
+    const cx = this.W / 2, cy = this.H / 2, r = this.rot * Math.PI / 180, c = Math.cos(r), s = Math.sin(r), u = this.flipped ? cx - x : x - cx, v = y - cy;
+    return { x: cx + u * c - v * s, y: cy + u * s + v * c };
+  }
   toDoc(clientX, clientY) {
     const r = this.stage.getBoundingClientRect();
-    return { x: (clientX - r.left - this.px) / this.zoom, y: (clientY - r.top - this.py) / this.zoom };
+    if (!this.turned) return { x: (clientX - r.left - this.px) / this.zoom, y: (clientY - r.top - this.py) / this.zoom };
+    const v = this.toView(clientX - r.left, clientY - r.top);
+    return { x: (v.x - this.px) / this.zoom, y: (v.y - this.py) / this.zoom };
   }
-  toScreen(x, y) { return { x: x * this.zoom + this.px, y: y * this.zoom + this.py }; }
-  // device-pixel screen position of a document point (for overlay drawing)
+  toScreen(x, y) { return this.turned ? this.fromView(x * this.zoom + this.px, y * this.zoom + this.py) : { x: x * this.zoom + this.px, y: y * this.zoom + this.py }; }
+  // view-space position of a document point in device pixels (for overlay drawing: the overlay context is turned with the view)
   sx(x) { return (x * this.zoom + this.px) * this.dpr; }
   sy(y) { return (y * this.zoom + this.py) * this.dpr; }
-  viewMatrix() { const z = this.zoom * this.dpr; return [z, 0, 0, z, this.px * this.dpr, this.py * this.dpr]; }
+  // view space -> screen in device pixels (identity unless the view is turned)
+  turnMatrix() {
+    if (!this.turned) return [1, 0, 0, 1, 0, 0];
+    const r = this.rot * Math.PI / 180, c = Math.cos(r), s = Math.sin(r), f = this.flipped ? -1 : 1, cx = this.W * this.dpr / 2, cy = this.H * this.dpr / 2;
+    const a = c * f, b = s * f, cc = -s, d = c;
+    return [a, b, cc, d, cx - a * cx - cc * cy, cy - b * cx - d * cy];
+  }
+  // document -> screen in device pixels
+  viewMatrix() { const z = this.zoom * this.dpr, m = [z, 0, 0, z, this.px * this.dpr, this.py * this.dpr]; return this.turned ? mul(m, this.turnMatrix()) : m; }
+  // The part of the picture on screen (document pixels, a box around it when the view is turned).
+  visibleRect() {
+    const pts = [[0, 0], [this.W, 0], [this.W, this.H], [0, this.H]].map(([x, y]) => { const v = this.toView(x, y); return [(v.x - this.px) / this.zoom, (v.y - this.py) / this.zoom]; });
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]), x = Math.min(...xs), y = Math.min(...ys);
+    return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y, corners: pts };
+  }
+  /* ---------- turning the view ---------- */
+  // Turns the view to deg (clockwise) and mirrors it or not; the picture point in the middle of the window stays there.
+  setTurn(deg, flipped = this.flipped) {
+    deg = normDeg(Number(deg) || 0); flipped = !!flipped;
+    if (deg === this.rot && flipped === this.flipped) return;
+    this.rot = deg; this.flipped = flipped; // the zoom stays (as in Photoshop); the picture keeps its place in the middle
+    this.clampPan(); this.schedule(); this.drawOverlay(); this.changed();
+  }
+  // Puts document point (x, y) in the middle of the window.
+  centerOn(x, y) {
+    this.px = this.W / 2 - x * this.zoom; this.py = this.H / 2 - y * this.zoom; this.fitted = false;
+    this.clampPan(); this.schedule(); this.changed();
+  }
+  // size of a w x h box on screen when the view is turned
+  turnedSize(w, h) { if (!this.rot) return [w, h]; const r = this.rot * Math.PI / 180, c = Math.abs(Math.cos(r)), s = Math.abs(Math.sin(r)); return [w * c + h * s, w * s + h * c]; }
   /* ---------- zoom and pan ---------- */
+  // cx, cy: the point that stays put (screen CSS px in the picture area; the middle by default)
   zoomTo(z, cx = this.W / 2, cy = this.H / 2) {
     z = Math.max(ZOOMS[0], Math.min(ZOOMS.at(-1), z));
+    if (this.turned) ({ x: cx, y: cy } = this.toView(cx, cy));
     const dx = (cx - this.px) / this.zoom, dy = (cy - this.py) / this.zoom;
     this.zoom = z; this.px = cx - dx * z; this.py = cy - dy * z; this.fitted = false;
-    this.clampPan(); this.invalidate(); this.app.onView?.();
+    this.clampPan(); this.schedule(); this.changed();
   }
   zoomStep(dir, cx, cy) {
     const z = this.zoom;
@@ -76,26 +141,43 @@ export class View {
   }
   fit() {
     const d = this.doc; if (!d || !this.W) return;
-    const z = Math.min(1, (this.W - 24) / d.width, (this.H - 24) / d.height);
+    const [w, h] = this.turnedSize(d.width, d.height);
+    const z = Math.min(1, (this.W - 24) / w, (this.H - 24) / h);
     this.zoom = Math.max(ZOOMS[0], z); this.px = (this.W - d.width * this.zoom) / 2; this.py = (this.H - d.height * this.zoom) / 2;
-    this.fitted = true; this.invalidate(); this.app.onView?.();
+    this.fitted = true; this.schedule(); this.changed();
   }
   actual() { this.zoomTo(1); }
   // View > Zoom to selection: rectangle r (document pixels) fills the window, centred
   fitRect(r) {
     if (!r || !this.W) return this.fit();
-    this.zoom = Math.max(ZOOMS[0], Math.min(ZOOMS.at(-1), (this.W - 24) / r.w, (this.H - 24) / r.h));
+    const [w, h] = this.turnedSize(r.w, r.h);
+    this.zoom = Math.max(ZOOMS[0], Math.min(ZOOMS.at(-1), (this.W - 24) / w, (this.H - 24) / h));
     this.px = this.W / 2 - (r.x + r.w / 2) * this.zoom; this.py = this.H / 2 - (r.y + r.h / 2) * this.zoom;
-    this.fitted = false; this.clampPan(); this.invalidate(); this.app.onView?.();
+    this.fitted = false; this.clampPan(); this.schedule(); this.changed();
   }
-  panBy(dx, dy) { this.px += dx; this.py += dy; this.fitted = false; this.clampPan(); this.invalidate(); this.app.onView?.(); }
+  // dx, dy: screen CSS px (the picture follows the pointer also when the view is turned)
+  panBy(dx, dy) {
+    if (this.turned) { const v = this.toView(this.W / 2 + dx, this.H / 2 + dy); dx = v.x - this.W / 2; dy = v.y - this.H / 2; }
+    this.px += dx; this.py += dy; this.fitted = false; this.clampPan(); this.schedule(); this.changed();
+  }
   // keep at least part of the picture on screen
   clampPan() {
     const d = this.doc; if (!d) return;
+    if (this.turned) return this.clampTurned();
     const w = d.width * this.zoom, h = d.height * this.zoom, m = 40;
     // smaller than the view: stays fully inside it; bigger: its edges may come in by a margin only
     this.px = w <= this.W ? Math.min(Math.max(this.px, 0), this.W - w) : Math.min(m, Math.max(this.W - w - m, this.px));
     this.py = h <= this.H ? Math.min(Math.max(this.py, 0), this.H - h) : Math.min(m, Math.max(this.H - h - m, this.py));
+  }
+  // the same rule for the turned picture's box on screen
+  clampTurned() {
+    const d = this.doc, m = 40, pts = [[0, 0], [d.width, 0], [d.width, d.height], [0, d.height]].map(([x, y]) => this.fromView(x * this.zoom + this.px, y * this.zoom + this.py));
+    const x0 = Math.min(...pts.map(p => p.x)), x1 = Math.max(...pts.map(p => p.x)), y0 = Math.min(...pts.map(p => p.y)), y1 = Math.max(...pts.map(p => p.y)), w = x1 - x0, h = y1 - y0;
+    const nx = w <= this.W ? Math.min(Math.max(x0, 0), this.W - w) : Math.min(m, Math.max(this.W - w - m, x0));
+    const ny = h <= this.H ? Math.min(Math.max(y0, 0), this.H - h) : Math.min(m, Math.max(this.H - h - m, y0));
+    if (Math.abs(nx - x0) < 1e-9 && Math.abs(ny - y0) < 1e-9) return;
+    const v = this.toView(this.W / 2 + nx - x0, this.H / 2 + ny - y0);
+    this.px += v.x - this.W / 2; this.py += v.y - this.H / 2;
   }
   /* ---------- caches ---------- */
   cacheOf(l) {
@@ -129,7 +211,8 @@ export class View {
     }
     return c;
   }
-  // Marks a changed rectangle (document pixels) of a layer, a layer mask or the selection, and schedules a redraw.
+  // Marks a changed rectangle (document pixels) of a layer, a layer mask or the selection, and schedules a redraw (of every
+  // view of the picture: the other views share the caches).
   invalidate(target, r) {
     if (target) {
       const isMask = target.data && target.data.length === target.width * target.height && target !== this.app.sel;
@@ -141,13 +224,15 @@ export class View {
       if (target === this.app.sel) this.selChanged();
     }
     if (!this.raf) this.raf = requestAnimationFrame(() => this.render());
+    for (const m of this.mirrors) m.schedule();
   }
   invalidateAll() { for (const l of this.doc.layers) { this.invalidate(l); if (l.mask) this.invalidate(l.mask); } }
-  selChanged() { this.antsKey = null; this.quickCache = null; this.drawOverlay(); this.app.ext?.emit('selection'); }
+  selChanged() { this.antsKey = null; this.quickCache = null; this.drawOverlay(); this.app.ext?.emit('selection'); for (const m of this.mirrors) m.selChanged(); }
   /* ---------- drawing ---------- */
   render() {
     this.raf = 0;
     const d = this.doc; if (!d || !this.W) return;
+    if (this.turned) return this.renderTurned();
     const ctx = this.ctx, dpr = this.dpr, z = this.zoom, cw = this.cv.width, ch = this.cv.height;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     ctx.fillStyle = BACKDROP; ctx.fillRect(0, 0, cw, ch);
@@ -172,6 +257,33 @@ export class View {
     ctx.restore();
     this.drawOverlay();
   }
+  // The same with the view turned or mirrored: the layers are drawn straight through the turned matrix (so the corners of
+  // the window show the picture too), the paper and the checkerboard are the turned picture rectangle.
+  renderTurned() {
+    const d = this.doc, ctx = this.ctx, dpr = this.dpr, z = this.zoom, cw = this.cv.width, ch = this.cv.height;
+    ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+    ctx.fillStyle = BACKDROP; ctx.fillRect(0, 0, cw, ch);
+    let m = this.viewMatrix();
+    if (this.rotatePreview) { const r = this.rotatePreview * Math.PI / 180, c = Math.cos(r), s = Math.sin(r), hx = d.width / 2, hy = d.height / 2; m = mul([c, s, -s, c, hx - c * hx + s * hy, hy - s * hx - c * hy], m); }
+    // the picture rectangle on screen, k device pixels inside (k < 0: outside). The paper and checkerboard stay a pixel
+    // inside and the layers are clipped a pixel outside, so the slanting edges show the picture over the backdrop only.
+    const rect = k => { const e = k / (z * dpr), p = new Path2D(), pts = [[e, e], [d.width - e, e], [d.width - e, d.height - e], [e, d.height - e]].map(([x, y]) => at(m, x, y)); pts.forEach(([x, y], i) => i ? p.lineTo(x, y) : p.moveTo(x, y)); p.closePath(); return { p, pts }; };
+    const paper = rect(Math.min(1, d.width * z * dpr / 4, d.height * z * dpr / 4)).p, q = rect(0).pts;
+    ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.25)'; ctx.shadowBlur = 6 * dpr; ctx.fillStyle = '#fff'; ctx.fill(paper); ctx.restore();
+    if (!this.checker) this.checker = makeChecker(ctx, Math.round(8 * dpr));
+    ctx.fillStyle = this.checker; ctx.fill(paper);
+    const c = this.comp.getContext('2d');
+    c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1; c.globalCompositeOperation = 'source-over'; c.clearRect(0, 0, cw, ch);
+    c.save(); c.clip(rect(-1).p);
+    const smooth = z < 1 || (this.rot % 90 !== 0 && z < 3); // a turned picture is drawn smooth until its pixels are big squares
+    c.imageSmoothingEnabled = smooth; if (smooth) c.imageSmoothingQuality = 'high';
+    drawLayers(this, c, d.layers, m, { tmp: this.tmp, matte: this.matte, grp: this.grp, w: cw, h: ch, hide: this.hideLayer, extras: this.extras });
+    c.restore();
+    if (this.channel !== 'rgb') { const xs = q.map(p => p[0]), ys = q.map(p => p[1]); showChannel(c, Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys), cw, ch, this.channel); }
+    ctx.drawImage(this.comp, 0, 0);
+    if (this.app.quickMask) this.drawQuickMask(ctx);
+    this.drawOverlay();
+  }
   drawQuickMask(ctx) {
     const s = this.app.sel, d = this.doc;
     if (!this.quickCache) {
@@ -183,12 +295,15 @@ export class View {
     ctx.save(); ctx.setTransform(...this.viewMatrix()); ctx.imageSmoothingEnabled = this.zoom < 1; ctx.drawImage(this.quickCache, 0, 0); ctx.restore();
   }
   drawOverlay() {
+    for (const m of this.mirrors) m.drawOverlay();
     if (this.oraf) return;
     this.oraf = requestAnimationFrame(() => { this.oraf = 0; this.paintOverlay(); });
   }
   paintOverlay() {
     const o = this.octx, d = this.doc, dpr = this.dpr; if (!d) return;
     o.setTransform(1, 0, 0, 1, 0, 0); o.clearRect(0, 0, this.ov.width, this.ov.height);
+    const turned = this.turned;
+    if (turned) o.setTransform(...this.turnMatrix()); // marks are drawn in view space; the context turns them with the picture
     if (this.showGrid) this.drawGrid(o);
     // selection outline (marching ants)
     const s = this.app.sel;
@@ -205,14 +320,34 @@ export class View {
     // guides
     if (this.guides.length) {
       o.save(); o.strokeStyle = '#00b7ff'; o.lineWidth = dpr;
-      for (const g of this.guides) { o.beginPath(); if (g.axis === 'x') { const x = Math.round(this.sx(g.pos)) + 0.5; o.moveTo(x, 0); o.lineTo(x, this.ov.height); } else { const y = Math.round(this.sy(g.pos)) + 0.5; o.moveTo(0, y); o.lineTo(this.ov.width, y); } o.stroke(); }
+      const far = turned ? Math.hypot(this.ov.width, this.ov.height) : 0; // turned: long enough to cross the whole window
+      for (const g of this.guides) { o.beginPath(); if (g.axis === 'x') { const x = Math.round(this.sx(g.pos)) + 0.5; o.moveTo(x, -far); o.lineTo(x, this.ov.height + far); } else { const y = Math.round(this.sy(g.pos)) + 0.5; o.moveTo(-far, y); o.lineTo(this.ov.width + far, y); } o.stroke(); }
       o.restore();
     }
     // the tool's own marks: the brush outline, the box being dragged, crop and shape handles, the pen path...
-    const t = this.app.tool;
-    if (t?.overlay) { o.save(); try { t.overlay(o, this); } catch (e) { console.warn('[paint] tool overlay', e); } o.restore(); }
-    for (const f of this.overlays) { o.save(); try { f(o, this); } catch (e) { console.warn('[paint] overlay', e); } o.restore(); }
+    const t = this.app.tool, oc = turned ? this.turnedContext() : o;
+    if (t?.overlay) { o.save(); try { t.overlay(oc, this); } catch (e) { console.warn('[paint] tool overlay', e); } o.restore(); }
+    for (const f of this.overlays) { o.save(); try { f(oc, this); } catch (e) { console.warn('[paint] overlay', e); } o.restore(); }
     if (this.showRulers) this.drawRulers();
+  }
+  // The overlay context for marks while the view is turned: a rectangle over the whole overlay canvas (the crop tool's
+  // shade, for one) still covers the whole window, whose corners lie outside that rectangle in view space.
+  turnedContext() {
+    if (this._tctx) return this._tctx;
+    const o = this.octx, ov = this.ov, fns = new Map(), view = this;
+    const whole = f => (x, y, w, h) => {
+      if (x !== 0 || y !== 0 || w !== ov.width || h !== ov.height) return f.call(o, x, y, w, h);
+      const a = view.rot * Math.PI / 180, c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a)), hw = (c * w + s * h) / 2 + 2, hh = (s * w + c * h) / 2 + 2;
+      return f.call(o, w / 2 - hw, h / 2 - hh, 2 * hw, 2 * hh);
+    };
+    return (this._tctx = new Proxy(o, {
+      get(t, k) {
+        const v = t[k]; if (typeof v !== 'function') return v;
+        let f = fns.get(k); if (!f) fns.set(k, f = ['rect', 'fillRect', 'strokeRect', 'clearRect'].includes(k) ? whole(v) : v.bind(t));
+        return f;
+      },
+      set(t, k, v) { t[k] = v; return true; },
+    }));
   }
   gridSpacing() {
     if (this.gridStep) return this.gridStep;
@@ -222,6 +357,15 @@ export class View {
   }
   drawGrid(o) {
     const d = this.doc, s = this.gridSpacing(), dpr = this.dpr;
+    if (this.turned) { // the lines of the part on screen, across the whole picture height / width (the context turns them)
+      const v = this.visibleRect(), x0 = Math.max(0, Math.floor(v.x / s) * s), x1 = Math.min(d.width, Math.ceil(v.x + v.w)), y0 = Math.max(0, Math.floor(v.y / s) * s), y1 = Math.min(d.height, Math.ceil(v.y + v.h));
+      o.save(); o.lineWidth = 1; o.strokeStyle = this.zoom >= 6 && s === 1 ? 'rgba(128,128,128,.45)' : 'rgba(80,120,200,.35)';
+      o.beginPath();
+      for (let x = x0; x <= x1; x += s) { const X = this.sx(x); o.moveTo(X, this.sy(Math.max(0, y0))); o.lineTo(X, this.sy(y1)); }
+      for (let y = y0; y <= y1; y += s) { const Y = this.sy(y); o.moveTo(this.sx(Math.max(0, x0)), Y); o.lineTo(this.sx(x1), Y); }
+      o.stroke(); o.restore();
+      return;
+    }
     const x0 = Math.max(0, Math.floor(-this.px / this.zoom / s) * s), x1 = Math.min(d.width, Math.ceil((this.W - this.px) / this.zoom));
     const y0 = Math.max(0, Math.floor(-this.py / this.zoom / s) * s), y1 = Math.min(d.height, Math.ceil((this.H - this.py) / this.zoom));
     o.save(); o.lineWidth = 1; o.strokeStyle = this.gridColor || (this.zoom >= 6 && s === 1 ? 'rgba(128,128,128,.45)' : 'rgba(80,120,200,.35)');

@@ -5,8 +5,25 @@ export const FEATURES = [
   () => import('./tools/magnifier.mjs?v=0'),
   () => import('./tools/picker.mjs?v=0'),
   // A retouch and brushes
+  () => import('./retouch/content-aware.mjs?v=0'),
+  () => import('./brushes/tips.mjs?v=0'),
+  () => import('./brushes/dynamics.mjs?v=0'),
+  () => import('./retouch/erasers.mjs?v=0'),
+  () => import('./retouch/history-brush.mjs?v=0'),
+  () => import('./retouch/persp-clone.mjs?v=0'),
+  () => import('./retouch/red-eye.mjs?v=0'),
+  () => import('./retouch/patch.mjs?v=0'),
   // (end of A)
   // B transform and view
+  () => import('./view/turn.mjs?v=0'),
+  () => import('./view/navigator.mjs?v=0'),
+  () => import('./view/views.mjs?v=0'),
+  () => import('./transform/warp.mjs?v=0'),
+  () => import('./transform/puppet.mjs?v=0'),
+  () => import('./transform/cage.mjs?v=0'),
+  () => import('./transform/cubism.mjs?v=0'),
+  () => import('./transform/cas.mjs?v=0'),
+  () => import('./transform/liquify.mjs?v=0'),
   // (end of B)
   // C non-destructive editing
   () => import('./live/adjust.mjs?v=0'),

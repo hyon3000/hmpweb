@@ -1,0 +1,59 @@
+/* Paint: the Liquify window (liquify-dialog.mjs). It fills the window: tools | the picture | settings; OK and Cancel stay
+   at the bottom. On a phone the tools become a scrolling row above the picture and the settings fold away below it. */
+#dlg-paint .pt-dlg.pt-liquify-dlg{position:fixed;inset:6px;margin:0;width:auto;height:auto;min-width:0;max-width:none;max-height:none}
+#dlg-paint .pt-dlg.pt-liquify-dlg[open]>.pt-dlg-body{display:flex;padding:8px;overflow:hidden}
+#dlg-paint .pt-lq{flex:1 1 auto;min-width:0;min-height:0;display:grid;grid-template-columns:auto minmax(0,1fr) 272px;grid-template-rows:minmax(0,1fr);gap:8px}
+
+/* the tools */
+#dlg-paint .pt-lq-tools{display:flex;flex-direction:column;gap:3px;overflow-y:auto;overflow-x:hidden;min-height:0;padding:1px}
+#dlg-paint .pt-lq-tool{flex:none;display:grid;place-items:center;width:40px;height:40px;min-height:0;padding:0;border:1px solid transparent;border-radius:6px;background:transparent;color:#1d2330;cursor:pointer}
+#dlg-paint .pt-lq-tool:hover{background:#eef3fb;border-color:#c9d3e2}
+#dlg-paint .pt-lq-tool.on{background:#dbe8fd;border-color:#1a73e8;color:#0b4fb3}
+#dlg-paint .pt-lq-tool:focus-visible{outline:2px solid #1a73e8;outline-offset:1px}
+#dlg-paint .pt-lq-tool[data-tool=freeze],#dlg-paint .pt-lq-tool[data-tool=hand]{margin-top:9px}
+
+/* the picture: the view and, on top, the brush outline and the mesh */
+#dlg-paint .pt-lq-stage{position:relative;min-width:0;min-height:0;overflow:hidden;background:#c9d3e2;border:1px solid #b9c1d0;border-radius:4px;touch-action:none;user-select:none;-webkit-user-select:none;cursor:crosshair;outline:none}
+#dlg-paint .pt-lq-stage:focus-visible{box-shadow:inset 0 0 0 2px #1a73e8}
+#dlg-paint .pt-lq-stage.pt-lq-grab,#dlg-paint .pt-lq-stage[data-tool=hand]{cursor:grab}
+#dlg-paint .pt-lq-stage.pt-lq-panning{cursor:grabbing}
+#dlg-paint .pt-lq-stage[data-tool=zoom]{cursor:zoom-in}
+#dlg-paint .pt-lq-stage[data-tool=zoom].pt-lq-zoomout{cursor:zoom-out}
+#dlg-paint .pt-lq-cv,#dlg-paint .pt-lq-ov{position:absolute;left:0;top:0;width:100%;height:100%;display:block}
+#dlg-paint .pt-lq-ov{pointer-events:none}
+
+/* the settings */
+#dlg-paint .pt-lq-side{min-width:0;min-height:0;overflow-y:auto;overflow-x:hidden;padding-right:2px}
+#dlg-paint .pt-lq-tip{margin:0 0 6px;min-height:2.6em}
+#dlg-paint .pt-lq-quick{display:flex;flex-wrap:wrap;align-items:center;gap:5px;margin-bottom:4px}
+#dlg-paint .pt-lq-quick .pt-mini{padding:2px 7px}
+#dlg-paint .pt-lq-quick .pt-mini:disabled{opacity:.45;cursor:default}
+#dlg-paint .pt-lq-zoom{display:inline-flex;align-items:center;gap:3px}
+#dlg-paint .pt-lq-zpct{min-width:46px;text-align:center;font-variant-numeric:tabular-nums;font-size:12px}
+#dlg-paint .pt-lq-qsize{display:none;align-items:center;gap:4px;font-size:12px}
+#dlg-paint .pt-lq-qsize .pt-num{width:62px}
+#dlg-paint .pt-lq-more>summary{cursor:pointer;font-weight:600;padding:4px 0;color:#3b4456}
+#dlg-paint .pt-lq-sec{border-top:1px solid #eef0f4;margin-top:4px}
+#dlg-paint .pt-lq-sec .pt-sub{margin:6px 0 2px}
+#dlg-paint .pt-dlg-body .pt-lq-side .pt-numfield{grid-template-columns:minmax(0,1fr) 64px 26px;row-gap:1px;margin:3px 0}
+#dlg-paint .pt-dlg-body .pt-lq-side .pt-numfield>.pt-label{grid-column:1/-1}
+#dlg-paint .pt-dlg-body .pt-lq-side .pt-numfield>input[type=range]{grid-column:1}
+#dlg-paint .pt-dlg-body .pt-lq-side .pt-numfield>.pt-num{grid-column:2}
+#dlg-paint .pt-dlg-body .pt-lq-side .pt-numfield>.pt-unit{grid-column:3}
+#dlg-paint .pt-lq-side .pt-field.pt-check{justify-content:flex-start;margin:4px 0}
+#dlg-paint .pt-lq-layer{margin-top:10px}
+
+/* phones and narrow windows: tools in a row on top, the picture, then the quick bar and the folded settings */
+@media (max-width:700px){
+  #dlg-paint .pt-dlg.pt-liquify-dlg{inset:2px}
+  #dlg-paint .pt-dlg.pt-liquify-dlg[open]>.pt-dlg-body{padding:4px 6px}
+  #dlg-paint .pt-dlg.pt-liquify-dlg .pt-dlg-actions{padding:6px 8px 8px}
+  #dlg-paint .pt-lq{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(120px,1fr) auto;gap:5px}
+  #dlg-paint .pt-lq-tools{flex-direction:row;overflow-x:auto;overflow-y:hidden;gap:2px;scrollbar-width:thin}
+  #dlg-paint .pt-lq-tool{width:42px;height:42px}
+  #dlg-paint .pt-lq-tool[data-tool=freeze],#dlg-paint .pt-lq-tool[data-tool=hand]{margin-top:0;margin-left:8px}
+  #dlg-paint .pt-lq-side{max-height:42dvh;padding-right:0}
+  #dlg-paint .pt-lq-tip{min-height:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:3px}
+  #dlg-paint .pt-lq-qsize{display:inline-flex}
+  #dlg-paint .pt-lq-quick{gap:4px}
+}

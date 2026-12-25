@@ -1,0 +1,36 @@
+/* Paint view features: the navigator panel, the turned-view note in the status bar, and a second view of the picture. */
+/* navigator */
+#dlg-paint .pt-nav{display:flex;flex-direction:column;gap:6px}
+#dlg-paint .pt-nav-box{position:relative;display:flex;align-items:center;justify-content:center;background:#e8ecf3;border:1px solid #d4dae5;border-radius:4px;min-height:120px;padding:6px}
+#dlg-paint .pt-nav-cv{display:block;max-width:100%;touch-action:none;cursor:grab}
+#dlg-paint .pt-nav-cv.pt-dragging{cursor:grabbing}
+#dlg-paint .pt-nav-row{display:flex;align-items:center;gap:4px}
+#dlg-paint .pt-nav-row input[type=range]{flex:1;min-width:60px;width:auto}
+#dlg-paint .pt-nav-pct{min-width:52px;text-align:right;font-variant-numeric:tabular-nums}
+#dlg-paint .pt-nav-btn{min-width:26px;min-height:26px;padding:1px 7px;border:1px solid #b9c1d0;background:#fff;border-radius:4px}
+#dlg-paint .pt-nav-btn:hover{background:#eef3fb}
+/* the turned view, in the status bar */
+#dlg-paint .pt-xturn{display:inline-flex;align-items:center;gap:4px;flex:none}
+#dlg-paint .pt-xturn[hidden]{display:none}
+#dlg-paint .pt-xturn button{border:1px solid #cdd3df;background:#fff;border-radius:3px;padding:0 6px;min-height:22px}
+#dlg-paint .pt-xturn button:hover{background:#eef3fb}
+@media (max-width:700px){#dlg-paint .pt-statusbar:has(.pt-xturn:not([hidden])) .pt-s-size{display:none}}
+/* a second view of the picture (Window > New view): the main stage gives up part of the picture area */
+#dlg-paint .pt-canvaswrap.pt-xv-h>.pt-stage{right:calc(100% - var(--pt-xv,50%) + 3px)}
+#dlg-paint .pt-canvaswrap.pt-xv-v>.pt-stage{bottom:calc(100% - var(--pt-xv,50%) + 3px)}
+#dlg-paint .pt-canvaswrap.pt-rulers-on.pt-xv-h>.pt-ruler-h{width:calc(var(--pt-xv,50%) - 21px)}
+#dlg-paint .pt-canvaswrap.pt-rulers-on.pt-xv-v>.pt-ruler-v{height:calc(var(--pt-xv,50%) - 21px)}
+#dlg-paint .pt-xv-pane{position:absolute;overflow:hidden;background:#c9d3e2;z-index:2}
+#dlg-paint .pt-xv-h>.pt-xv-pane{top:0;bottom:0;right:0;left:calc(var(--pt-xv,50%) + 3px)}
+#dlg-paint .pt-xv-v>.pt-xv-pane{left:0;right:0;bottom:0;top:calc(var(--pt-xv,50%) + 3px)}
+#dlg-paint .pt-canvaswrap .pt-xv-pane>.pt-stage{left:0;top:0;right:0;bottom:0}
+#dlg-paint .pt-xv-split{position:absolute;z-index:3;background:#8e9bb1;touch-action:none}
+#dlg-paint .pt-xv-split:hover,#dlg-paint .pt-xv-split.pt-dragging{background:#1a73e8}
+#dlg-paint .pt-xv-h>.pt-xv-split{top:0;bottom:0;width:6px;left:calc(var(--pt-xv,50%) - 3px);cursor:col-resize}
+#dlg-paint .pt-xv-v>.pt-xv-split{left:0;right:0;height:6px;top:calc(var(--pt-xv,50%) - 3px);cursor:row-resize}
+#dlg-paint .pt-xv-bar{position:absolute;top:4px;right:4px;left:4px;z-index:5;display:flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:3px;pointer-events:none}
+#dlg-paint .pt-xv-bar>*{pointer-events:auto}
+#dlg-paint .pt-xv-name{margin-right:auto;background:rgba(255,255,255,.85);border-radius:10px;padding:1px 8px;font-size:12px;color:#33405a;pointer-events:none}
+#dlg-paint .pt-xv-bar button{min-width:26px;min-height:26px;padding:0 6px;border:1px solid #9aa3b5;background:rgba(255,255,255,.92);border-radius:4px;font-size:12px}
+#dlg-paint .pt-xv-bar button:hover{background:#eef3fb}
+#dlg-paint .pt-xv-pct{min-width:44px;text-align:center}
