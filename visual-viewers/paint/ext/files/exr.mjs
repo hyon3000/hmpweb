@@ -5,10 +5,10 @@
 // Save: an options window (bit depth 16-bit Half / 32-bit Float, compression ZIP / None, like Photoshop and GIMP), then
 // the worker writes linear light from the picture's sRGB colours, so opening the file gives the same pixels back.
 // The codec is exr-codec.mjs (pure, also used on the page when no worker can run); tone mapping is colour/tonemap.mjs.
-import { flatPixels, layersNote } from './exr-flat.mjs?v=0';
+import { flatPixels, layersNote } from './exr-flat.mjs?v=af4a7033';
 
-const WORKER = new URL('./exr-worker.mjs?v=0', import.meta.url);
-const codec = () => import('./exr-codec.mjs?v=0');
+const WORKER = new URL('./exr-worker.mjs?v=5a96a26f', import.meta.url);
+const codec = () => import('./exr-codec.mjs?v=6b549d77');
 const DAMAGED = 'This EXR file is damaged or incomplete, so it cannot be opened.';
 
 // friendly words for any error (the codec's own errors already have them)
@@ -43,7 +43,7 @@ export async function openExr(file, paint) {
   let hdr;
   try { hdr = await paint.job(`Opening ${file.name}…`, ({ signal, progress }) => readHdr(paint, file, scale, signal, progress)); }
   catch (e) { throw friendlyError(paint, e, DAMAGED); }
-  const { toneMapDialog } = await import('../colour/tonemap.mjs?v=0');
+  const { toneMapDialog } = await import('../colour/tonemap.mjs?v=0c848f2b');
   const img = await toneMapDialog(paint, hdr, { title: 'HDR toning', fileName: file.name });
   if (!img) return null;
   const layer = paint.createLayer(img.width, img.height, { name: hdr.info?.layer || 'Background', data: img.data, x: hdr.x || 0, y: hdr.y || 0 });

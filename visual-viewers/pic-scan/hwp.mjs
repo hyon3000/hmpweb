@@ -7,11 +7,11 @@
 // (and by file size when sizes tie); pictures that cannot be told apart are shown but not editable.
 //
 // Ids: "<section part>#<ordinal>" (see pic-edit/hwpx.mjs); for a binary HWP "Contents/section<N>.xml#<ordinal>" counted the way the HWPX writer writes them (rebuild/hwp/hwp-pic-edit.mjs).
-import { openZip } from '../office-region/xlsx-region.mjs?v=0';
-import { openHwpxPackage } from '../office-region/hwpx-package.mjs?v=0';
-import { listPics, readPic, eachTopParagraph } from '../pic-edit/hwpx.mjs?v=0';
-import { prepareImage } from '../doc-picture-image.mjs?v=0';
-import { markerName } from '../office-region/hwp-slim.mjs?v=0';
+import { openZip } from '../office-region/xlsx-region.mjs?v=328752b0';
+import { openHwpxPackage } from '../office-region/hwpx-package.mjs?v=b27fa239';
+import { listPics, readPic, eachTopParagraph } from '../pic-edit/hwpx.mjs?v=4a4b4283';
+import { prepareImage } from '../doc-picture-image.mjs?v=ca51e963';
+import { markerName } from '../office-region/hwp-slim.mjs?v=f470de5d';
 
 const PT = 0.75;   // CSS px -> pt
 const near = (a, b, t = 1.5) => Math.abs((a || 0) - (b || 0)) <= t;
@@ -217,7 +217,7 @@ export async function hwpxCandidates(file, win) {
 const models = new WeakMap();
 async function hwpCandidates(file) {
   if (!models.has(file)) models.set(file, (async () => {
-    const [{ load }, { picturesOf, picId, cropShares }] = await Promise.all([import('../rebuild/hwp/hwp-rebuild.mjs?v=0'), import('../rebuild/hwp/hwp-pic-edit.mjs?v=0')]);
+    const [{ load }, { picturesOf, picId, cropShares }] = await Promise.all([import('../rebuild/hwp/hwp-rebuild.mjs?v=f9f4eb3d'), import('../rebuild/hwp/hwp-pic-edit.mjs?v=13f4c415')]);
     const m = await load(file), out = [];
     for (const b of m.bin.values()) if (b.blob.lazy && file.size < 96 * 1048576) { try { await b.blob.measure(); } catch { /* unreadable: no size, the picture is matched by its place */ } }   // file sizes (inflated one picture at a time; skipped for very big files, where identical pictures are matched by place only) for matching identical pictures
     for (let si = 0; si < m.sections.length; si++) picturesOf(m, si).forEach(({ run }, ord) => {

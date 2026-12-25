@@ -1,5 +1,5 @@
 // Small private steps shared by the scene pack files: smoothstep, screen blending, a smooth noise grid, a transposed copy.
-import { makeNoise, clamp } from './core.mjs?v=0';
+import { makeNoise, clamp } from './core.mjs?v=7a922d3f';
 
 export const sm = (a, b, x) => { const t = clamp((x - a) / (b - a || 1e-9), 0, 1); return t * t * (3 - 2 * t); };
 // "Screen" light (r,g,b 0..255) onto the straight pixel at i with strength k (0..1); transparent pixels stay transparent.

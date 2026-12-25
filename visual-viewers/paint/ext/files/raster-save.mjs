@@ -12,13 +12,13 @@
 // - TIFF: RGB, gray or CMYK (Image > Mode > CMYK colour's profile), 8 or 16 bits, with the profile and metadata
 //   (tiff-codec.mjs).
 // The options window shows only what matters for the picture, once per picture and type (again after File > Save as).
-import { fromSrgb8 } from '../colour/cms.mjs?v=0';
-import { srgbProfile, graySrgbProfile, parseIcc } from '../colour/icc.mjs?v=0';
-import { MODE_KEY, SOURCE_KEY, grayOf } from '../colour/modes.mjs?v=0';
-import { compare, merge16, putBack } from './raster-deep.mjs?v=0';
-import { decodePng, encodePng, insertPngChunks, physFromDpi } from './png-codec.mjs?v=0';
-import { writeJpegMeta, writeWebpMeta } from './jpeg-meta.mjs?v=0';
-import { editExif, dropXmpGps } from './exif.mjs?v=0';
+import { fromSrgb8 } from '../colour/cms.mjs?v=d1c07f41';
+import { srgbProfile, graySrgbProfile, parseIcc } from '../colour/icc.mjs?v=90be4d52';
+import { MODE_KEY, SOURCE_KEY, grayOf } from '../colour/modes.mjs?v=3d7f29fc';
+import { compare, merge16, putBack } from './raster-deep.mjs?v=d0843907';
+import { decodePng, encodePng, insertPngChunks, physFromDpi } from './png-codec.mjs?v=96f13283';
+import { writeJpegMeta, writeWebpMeta } from './jpeg-meta.mjs?v=d90ff5b0';
+import { editExif, dropXmpGps } from './exif.mjs?v=4623bfad';
 
 export const KIND_NAMES = { png: 'PNG', jpg: 'JPEG', webp: 'WebP', gif: 'GIF', tif: 'TIFF', psd: 'Photoshop' };
 const chosen = new WeakMap(); // doc -> { kind: options }
@@ -262,7 +262,7 @@ function deep16(img, cmp, notes) {
 const sameBytes = (a, b) => a === b || (!!a && !!b && a.length === b.length && a.every((v, i) => v === b[i]));
 
 async function saveTiff(paint, doc, pixels, { src, mode, opts, meta, useOriginal, notes, canvas }) {
-  const { writeTiff } = await import('./tiff-codec.mjs?v=0');
+  const { writeTiff } = await import('./tiff-codec.mjs?v=a903b772');
   const img = await pixels(), { width, height } = img, n = width * height, alpha = !allOpaque(img.data);
   const deep = opts.bits === '16', bits = deep ? 16 : 8, out = opts.colours || (mode === 'cmyk' ? 'cmyk' : 'rgb');
   const cmp = (deep || useOriginal || out === 'cmyk') && !canvas ? await compare(doc, img) : null;
@@ -329,7 +329,7 @@ async function savePsdRgb(paint, { quality, canvas }, notes) {
 
 // A CMYK Photoshop file of the flat picture (psd-flat.mjs), with the file's own inks where nothing changed
 async function savePsdCmyk(paint, doc, pixels, { notes, canvas }) {
-  const { writeFlatPsd } = await import('./psd-flat.mjs?v=0');
+  const { writeFlatPsd } = await import('./psd-flat.mjs?v=118d5495');
   const img = await pixels(), { width, height } = img, alpha = !allOpaque(img.data), cm = paint.docData(MODE_KEY)?.cmyk || {};
   const cmp = canvas ? null : await compare(doc, img);
   const bits = cmp?.rec?.space === 'cmyk' && cmp.rec.bits === 16 ? 16 : 8;
@@ -367,7 +367,7 @@ async function saveGif(paint, base, pixels, { mode, notes }) {
     const r = await paint.files.encode('gif', { builtin: true });
     return { blob: r.blob, notes: [...(r.notes || [])] };
   }
-  const { writeGif } = await import('../../layers/gif-writer.mjs?v=0');
+  const { writeGif } = await import('../../layers/gif-writer.mjs?v=875de81f');
   const blob = writeGif(img.width, img.height, [{ data: img.data, delayMs: 0 }], { loops: 1, dither: false });
   if (!fits) notes.push('GIF pictures have at most 255 colours, so some colours were changed to the nearest one.');
   if (someHalf(img.data)) notes.push('GIF has no partly see-through pixels, so they became either solid or clear.');

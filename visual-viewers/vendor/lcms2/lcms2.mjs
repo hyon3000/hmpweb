@@ -7,7 +7,7 @@ let cache = null;
 export function loadLcms2({ load } = {}) { return cache ||= instantiate(load).catch(e => { cache = null; throw e; }); }
 
 async function instantiate(load = defaultLoad) {
-  const url = new URL('./lcms2.wasm?v=0', import.meta.url);
+  const url = new URL('./lcms2.wasm?v=eecc3c7f', import.meta.url);
   let mem = null, views = {};
   const view = (T, k) => { if (!views[k] || views[k].buffer !== mem.buffer) views[k] = new T(mem.buffer); return views[k]; };
   const ENOSYS = 52, EBADF = 8;

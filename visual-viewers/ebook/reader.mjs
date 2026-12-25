@@ -266,7 +266,7 @@ export async function mountBook(book, file, container, { signal, onClose } = {})
   const finder = {
     note: 'Searching the whole book',
     async iterate(query, opts, onHit, sig, onProgress) {
-      const dfm = await import('../doc-find.mjs?v=02e14391'); const re = dfm.makeMatcher(query, opts.matchCase); if (!re) return { total: 0 }; hlMatcher = { query, matchCase: opts.matchCase };
+      const dfm = await import('../doc-find.mjs?v=34b30e57'); const re = dfm.makeMatcher(query, opts.matchCase); if (!re) return { total: 0 }; hlMatcher = { query, matchCase: opts.matchCase };
       let n = 0;
       for (let i = 0; i < N; i++) {
         if (sig.aborted || disposed) return { total: n };
@@ -279,7 +279,7 @@ export async function mountBook(book, file, container, { signal, onClose } = {})
       return { total: n };
     },
     async reveal(hit) {
-      const dfm = await import('../doc-find.mjs?v=02e14391');
+      const dfm = await import('../doc-find.mjs?v=34b30e57');
       if (hit.ch !== cur || !readyCh) await show(hit.ch, { focus: false });
       const d = D(); if (!d) return false;
       const re = dfm.makeMatcher(hlMatcher.query, hlMatcher.matchCase); if (!re) return false;
@@ -290,10 +290,10 @@ export async function mountBook(book, file, container, { signal, onClose } = {})
       const e = r.startContainer.nodeType === 1 ? r.startContainer : r.startContainer.parentElement; if (e) scrollToElm(e);
       return true;
     },
-    clear() { const d = D(); if (d) { try { import('../doc-find.mjs?v=02e14391').then(m => m.unpaint(d)); } catch { /* ok */ } } },
+    clear() { const d = D(); if (d) { try { import('../doc-find.mjs?v=34b30e57').then(m => m.unpaint(d)); } catch { /* ok */ } } },
     focus() { try { frame.contentWindow.focus(); } catch { root.focus(); } }
   };
-  import('../doc-find.mjs?v=02e14391').then(m => { if (disposed) return; m.installDocFind(); globalThis.hmpDocFind?.register?.(container, finder); }).catch(() => { });
+  import('../doc-find.mjs?v=34b30e57').then(m => { if (disposed) return; m.installDocFind(); globalThis.hmpDocFind?.register?.(container, finder); }).catch(() => { });
 
   // ---- printing: the chapter on screen, as flowing text ----
   container.hmpPrintNow = async () => {

@@ -1,10 +1,10 @@
 // node test-pic-edit-core.mjs -> the picture editing core without a browser: store keys, the scanner registry, the writer plumbing
 // and the Word writer (visual-viewers/pic-edit/docx.mjs) on synthetic packages built here.
-import { makeStore } from './visual-viewers/doc-edit.mjs?v=0';
-import { PIC, IMG, ZORDER, isImgKey, isPicKey, isPicWorkKey, picturesOf, editsOf, pictureCount, pictureEditCount, pictureWork, pictureNoteFor } from './visual-viewers/doc-picture-keys.mjs?v=0';
-import { familyOf, scannerFor, scanPictures } from './visual-viewers/pic-scan/index.mjs?v=0';
-import { addPictures, addPicturesFlatOdf, dmlPicXml, odfFrameXml, odfGraphicStyleXml, odfClip, imageDpi, _makeCtx, srcRectXml, PictureError } from './visual-viewers/doc-picture-xml.mjs?v=0';
-import { zipAddPictures, MSG_NO_WRITER } from './visual-viewers/doc-picture.mjs?v=0';
+import { makeStore } from './visual-viewers/doc-edit.mjs?v=214d5a4d';
+import { PIC, IMG, ZORDER, isImgKey, isPicKey, isPicWorkKey, picturesOf, editsOf, pictureCount, pictureEditCount, pictureWork, pictureNoteFor } from './visual-viewers/doc-picture-keys.mjs?v=2b61863c';
+import { familyOf, scannerFor, scanPictures } from './visual-viewers/pic-scan/index.mjs?v=e1ad3389';
+import { addPictures, addPicturesFlatOdf, dmlPicXml, odfFrameXml, odfGraphicStyleXml, odfClip, imageDpi, _makeCtx, srcRectXml, PictureError } from './visual-viewers/doc-picture-xml.mjs?v=4a4b4283';
+import { zipAddPictures, MSG_NO_WRITER } from './visual-viewers/doc-picture.mjs?v=ff310b78';
 let pass = 0, fail = 0;
 const ok = (c, n, extra = '') => { if (c) pass++; else { fail++; console.log('FAIL', n, extra); } };
 const eq = (a, b, n) => ok(JSON.stringify(a) === JSON.stringify(b), n, JSON.stringify(a) + ' vs ' + JSON.stringify(b));

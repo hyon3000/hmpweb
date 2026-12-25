@@ -10,8 +10,8 @@
 //   wide: true. Built as Blob parts, never as one big array; yields to the page every 30 ms (signal: Cancel, AbortError).
 //   Doc = the contract of io/index.mjs; also understood when present: layer.lockPixels / lockPosition / lockAlpha /
 //   clip, mask.background (value outside the mask box, 0 when missing), doc.active (index of the active layer).
-import { inflate } from '../../office-region/flate.mjs?v=0';
-import { friendly, checkBudget } from './codec.mjs?v=0';
+import { inflate } from '../../office-region/flate.mjs?v=7806cbf2';
+import { friendly, checkBudget } from './codec.mjs?v=582f2b55';
 
 const BAD = 'This GIMP file is damaged or is not a GIMP picture, so it could not be opened.';
 // GIMP 2.10 layer mode numbers -> canvas blend names. null = not available in Paint (Normal is used, with a note).

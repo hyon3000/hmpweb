@@ -3,10 +3,10 @@
 // plane the copy shrinks by the ratio the homography predicts; Aligned; the selection; crossed planes refused; Modify-plane
 // drags; one undo step; locked, hidden and quick-mask refusals; the grid drawn in perspective. Synthetic pictures only.
 // Run: node visual-viewers/paint/ext/retouch/persp-clone.test.mjs
-import feature, { fullQuad, goodQuad, planeMap, planeDelta, sourceMap, samplesFor, imageSampler, sampleBilinear, copyThrough, StrokeCopy, planeState } from './persp-clone.mjs?v=0';
-import { headlessApp, apiOf, drag, px, counter, image, valueNoise, setLayerImage, tick, createDoc } from './testkit.mjs?v=0';
-import { makeMask } from '../../paint-mask.mjs?v=0';
-import { TOOLBOX } from '../../paint-shell.mjs?v=0';
+import feature, { fullQuad, goodQuad, planeMap, planeDelta, sourceMap, samplesFor, imageSampler, sampleBilinear, copyThrough, StrokeCopy, planeState } from './persp-clone.mjs?v=d9ab240e';
+import { headlessApp, apiOf, drag, px, counter, image, valueNoise, setLayerImage, tick, createDoc } from './testkit.mjs?v=8fcd655a';
+import { makeMask } from '../../paint-mask.mjs?v=f048b3f6';
+import { TOOLBOX } from '../../paint-shell.mjs?v=72c8d443';
 
 globalThis.requestAnimationFrame ??= f => setTimeout(f, 0); // frames: the tool puts changes in once per frame, and so does
 globalThis.cancelAnimationFrame ??= id => clearTimeout(id); // Paint's own clone stamp (compared below)

@@ -1,5 +1,5 @@
 // The scene effect pack: its list (code in pack-scene.mjs). Build entries with F(id, name, group, 'pack-scene', tier, preview, params).
-import { F, num, int, angle, color, bool, choice, point, seed } from './meta.mjs?v=0';
+import { F, num, int, angle, color, bool, choice, point, seed } from './meta.mjs?v=ea152cd8';
 const M = 'pack-scene';
 export const META = [
   // ---- Render and light ----

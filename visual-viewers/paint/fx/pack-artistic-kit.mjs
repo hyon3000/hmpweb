@@ -1,5 +1,5 @@
 // Private helpers of the artistic pack: transparent-area fill, small plane tools and the stroke painter that several effects share.
-import { gaussBuf, blurRGBA, clamp, hash2, rng, makeNoise, check, eachRow } from './core.mjs?v=0';
+import { gaussBuf, blurRGBA, clamp, hash2, rng, makeNoise, check, eachRow } from './core.mjs?v=7a922d3f';
 
 export const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 export const LIGHTS = ['top left', 'top', 'top right', 'left', 'right', 'bottom left', 'bottom', 'bottom right'];

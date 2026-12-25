@@ -2,7 +2,7 @@
 // from (uv, picture pixels) and where it goes (xy). renderMesh fills every output pixel inside a moved triangle with the
 // source at the same place in the triangle (an affine map per triangle), bilinear or bicubic, with extra samples where the
 // triangle is squeezed so shrunk parts do not flicker. No DOM: runs on the page, in Node and in a worker.
-import { tapInto, putAcc, overPx, check } from '../../fx/core.mjs?v=0';
+import { tapInto, putAcc, overPx, check } from '../../fx/core.mjs?v=7a922d3f';
 
 // Catmull-Rom weights for the 4 taps around a fraction t
 function cubicW(t, w) {

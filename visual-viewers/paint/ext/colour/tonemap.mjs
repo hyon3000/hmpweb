@@ -21,7 +21,7 @@
 // Cutting to 8 bits uses the dither of depth.mjs, with a small dead zone (DEAD) around each 8-bit level: a value that
 // sits on a level within the precision of a half float stays exactly on it, other values keep their average.
 // Pure maths and no DOM at import time: the functions run in pages, workers and Node.
-import { noise } from './depth.mjs?v=0';
+import { noise } from './depth.mjs?v=4914c719';
 
 export const METHODS = Object.freeze([
   ['exposure-gamma', 'Exposure and gamma'],

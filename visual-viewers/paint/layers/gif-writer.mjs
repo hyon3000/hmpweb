@@ -1,8 +1,8 @@
 // Animated GIF writer. HMP's own GIF encoder (hmp-convert-img.js writeGif) writes one frame with a fixed 216-colour palette, so the multi-frame framing
 // (logo screen, looping extension, graphic control blocks, frame rectangles) and the LZW packer are built here, with one shared 255-colour palette
 // chosen from all the frames (median cut, paint/layers/quantize.mjs).
-import { check, fail } from './util.mjs?v=0';
-import { quantize } from './quantize.mjs?v=0';
+import { check, fail } from './util.mjs?v=f3f2b050';
+import { quantize } from './quantize.mjs?v=cf527279';
 
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 class Bytes { constructor() { this.b = new Uint8Array(4096); this.n = 0; } push(...v) { for (const x of v) this.one(x); } one(x) { if (this.n === this.b.length) { const t = new Uint8Array(this.n * 2); t.set(this.b); this.b = t; } this.b[this.n++] = x; } addAll(a) { for (let i = 0; i < a.length; i++) this.one(a[i]); } done() { return this.b.subarray(0, this.n); } }

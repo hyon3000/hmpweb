@@ -78,7 +78,7 @@ check(nullSame === gammas.length, `no table exactly when the old code skipped ga
 }
 
 // 4. Paint's adjustments = HMPEditorFx.process with the same parameters, pixel for pixel.
-const adjust = await import('./visual-viewers/paint/paint-adjust.mjs?v=0');
+const adjust = await import('./visual-viewers/paint/paint-adjust.mjs?v=f7dce328');
 const list = adjust.hmpList();
 check(list.length >= 18 && list.every(a => a.available), `HMP adjustments listed and available (${list.length})`);
 const W = 37, H = 23;

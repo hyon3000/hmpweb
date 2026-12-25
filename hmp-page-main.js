@@ -106,28 +106,28 @@ globalThis.hmpVisualViewers ??= new Map();
 const hmpDev2PageMounts = new Map([
     ['txt', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-text-region.mjs?v=cf8711b3')).mountTextRegion(file, container, opts)],
     // LaTeX opens as the built (typeset) document; the source stays one click away. DVI gets a friendly note.
-    ['tex', async (file, container, opts) => (await import('./visual-viewers/tex/tex-build.mjs?v=47144f2e')).mountTexFile(file, container, opts)],
-    ['dvi', async (file, container, opts) => (await import('./visual-viewers/tex/dvi-view.mjs?v=9b3e02b5')).mountDvi(file, container, opts)],
-    ['rtf', async (file, container, opts) => (await import('./visual-viewers/rtf/mount-rtf.mjs?v=d8caf146')).mountRtf(file, container, opts)],
-    ['html', async (file, container, opts) => (await import('./visual-viewers/html-iframe.mjs?v=8b515a56')).mountHtmlFrame(file, container, opts)],
+    ['tex', async (file, container, opts) => (await import('./visual-viewers/tex/tex-build.mjs?v=91d64414')).mountTexFile(file, container, opts)],
+    ['dvi', async (file, container, opts) => (await import('./visual-viewers/tex/dvi-view.mjs?v=450eb313')).mountDvi(file, container, opts)],
+    ['rtf', async (file, container, opts) => (await import('./visual-viewers/rtf/mount-rtf.mjs?v=7d9b7d96')).mountRtf(file, container, opts)],
+    ['html', async (file, container, opts) => (await import('./visual-viewers/html-iframe.mjs?v=47ac8d18')).mountHtmlFrame(file, container, opts)],
     // CSV/TSV are text tables; bypass whole-office WASM and use bounded row/column reads.
-    ['csv', async (file, container, opts) => (await import('./visual-viewers/sheet-view.mjs?v=5bf76526')).mountSheetFile(file, container, opts)],
-    ['tsv', async (file, container, opts) => (await import('./visual-viewers/sheet-view.mjs?v=5bf76526')).mountSheetFile(file, container, opts)],
-    ['hwpx', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-hwpx-window-dev2.mjs?v=3b6a3427')).mountHwpxWindow(file, container, opts)],
-    ['pptx', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-continuous-office-dev2.mjs?v=d0c312fe')).mountContinuousOfficeDev2(file, container, {...opts, kind: 'pptx'})]
+    ['csv', async (file, container, opts) => (await import('./visual-viewers/sheet-view.mjs?v=956dc741')).mountSheetFile(file, container, opts)],
+    ['tsv', async (file, container, opts) => (await import('./visual-viewers/sheet-view.mjs?v=956dc741')).mountSheetFile(file, container, opts)],
+    ['hwpx', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-hwpx-window-dev2.mjs?v=e3ad6047')).mountHwpxWindow(file, container, opts)],
+    ['pptx', async (file, container, opts) => (await import('./visual-viewers/office-region/mount-continuous-office-dev2.mjs?v=618266f9')).mountContinuousOfficeDev2(file, container, {...opts, kind: 'pptx'})]
 ]);
 // OpenDocument drawings (HMP drawing renderer): odg, otg and flat fodg, streamed page by page.
 for(const extension of ['odg','otg','fodg'])hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/odg/mount-odg.mjs?v=2de6e354')).mountOdg(file,container,opts));
 // E-books and comics (visual-viewers/ebook/): EPUB, MOBI/AZW/AZW3/KF8, FB2 (.fb2, .fb2.zip, .fbz), CBZ/CBR/CB7/CBT. Palm .pdb/.prc books are recognised by content (hmpSniff).
-for(const extension of 'epub mobi azw azw3 kf8 fb2 fbz cbz cbr cb7 cbt htmlz djvu djv'.split(' '))hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/ebook/mount.mjs?v=9fcf360e')).mountEbook(file,container,opts));
+for(const extension of 'epub mobi azw azw3 kf8 fb2 fbz cbz cbr cb7 cbt htmlz djvu djv'.split(' '))hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/ebook/mount.mjs?v=9555b802')).mountEbook(file,container,opts));
 // RAR and 7-Zip archives: a list of the files inside with a preview (password-protected ones are unlocked first by the password gate).
 for(const extension of ['rar','7z'])hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/archive/viewer.mjs?v=0d7c2ef8')).mountArchive(file,container,opts));
 // Music scores: .hmpscore opens in the docked score editor; the other score types are routed to the optional converter (visual-viewers/vendor/score-convert/).
 for(const extension of 'hmpscore nwc nwctxt mxl musicxml mscx mscz gp gp3 gp4 gp5 gpx mus musx'.split(' '))hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/score/mount-score.mjs?v=73903f48')).mountScore(file,container,opts));
 for(const extension of HMP_CODE_EXT)hmpDev2PageMounts.set(extension,async(file,container,opts)=>(await import('./visual-viewers/code/viewer.mjs?v=d81ec623')).mountCodeFile(file,container,opts));
 // Diffs and patches (unified, git, format-patch, context, normal, combined) open as a paper-like list of changes; plain .txt/.log files that look like a diff get a small 'View as changes?' bar.
-hmpDev2PageMounts.set('diff',async(file,container,opts)=>(await import('./visual-viewers/diff/diff-view.mjs?v=aa839e4e')).mountDiff(file,container,opts));
-{const t0=hmpDev2PageMounts.get('txt');if(t0)hmpDev2PageMounts.set('txt',async(file,container,opts)=>(await import('./visual-viewers/diff/diff-hint.mjs?v=01840340')).mountTextWithHint(t0,file,container,opts));}
+hmpDev2PageMounts.set('diff',async(file,container,opts)=>(await import('./visual-viewers/diff/diff-view.mjs?v=130bb58d')).mountDiff(file,container,opts));
+{const t0=hmpDev2PageMounts.get('txt');if(t0)hmpDev2PageMounts.set('txt',async(file,container,opts)=>(await import('./visual-viewers/diff/diff-hint.mjs?v=ea964d2d')).mountTextWithHint(t0,file,container,opts));}
 {const dIn=document.getElementById('midi');if(dIn)for(const x of ['.diff','.patch','.rej'])if(!dIn.accept.toLowerCase().includes(x))dIn.accept+=','+x;}
 // Executable viewer (PE, ELF, Mach-O, ar archives, object files, firmware images, Java .class files). Programs are only displayed, never run.
 const HMP_EXE_EXT=new Set('exe dll sys ocx scr efi cpl drv mui so elf o ko axf dylib bundle macho obj a lib ar hex ihx srec s19 s28 s37 mot bin rom fw class pyc pyo wasm'.split(' '));
@@ -159,7 +159,7 @@ for (const [extension, mount] of hmpDev2PageMounts) globalThis.hmpVisualViewers.
 globalThis.hmpViewersReady?.then(() => { for (const [extension, mount] of hmpDev2PageMounts) globalThis.hmpVisualViewers.set(extension, mount); });
 // Markdown (.md etc.) is rendered like a Markdown reader; it still counts as plain text for routing (View source switches back).
 const HMP_MD_EXT = new Set('md markdown mdown mkd mkdn'.split(' '));
-const hmpMdMount = async (file, container, opts) => (await import('./visual-viewers/md-reader.mjs?v=3793fb8b')).mountMdReader(file, container, opts);
+const hmpMdMount = async (file, container, opts) => (await import('./visual-viewers/md-reader.mjs?v=ce9e772b')).mountMdReader(file, container, opts);
 const HMP_PW_EXT = new Set('docx docm dotx dotm xlsx xlsm xltx xltm pptx pptm ppsx ppsm potx potm doc dot xls xlt odt ott ods ots odp otp cbz zip ppt pps pot hwp hwpx rar 7z cbr cb7'.split(' '));
 function hmpVisualMountFor(file) {
     if (HMP_MD_EXT.has(hmpRawExt(file)) && !hmpKnownText.has(file)) return hmpMdMount;
@@ -167,7 +167,7 @@ function hmpVisualMountFor(file) {
     if(HMP_CODE_EXT.has(extension)&&hmpCodeAmbiguous(extension)&&(hmpForcedCodecs.get(file)==='video'||(!hmpForcedCodecs.has(file)&&/^video\//i.test(file.type||''))))return null;
     const mount = globalThis.hmpVisualViewers.get(extension);
     // Password-protected documents: ask for the password, decrypt in memory, open the plain copy (visual-viewers/password/gate.mjs).
-    const hmpPwWrap=m=>{const raw=hmpRawExt(file);return (HMP_PW_EXT.has(extension)||HMP_PW_EXT.has(raw))?(f,c,o)=>import('./visual-viewers/password/gate.mjs?v=57d3e3b6').then(g=>g.openWithPassword(m,f,c,o,HMP_PW_EXT.has(raw)?raw:extension)):m;};
+    const hmpPwWrap=m=>{const raw=hmpRawExt(file);return (HMP_PW_EXT.has(extension)||HMP_PW_EXT.has(raw))?(f,c,o)=>import('./visual-viewers/password/gate.mjs?v=c6ba4770').then(g=>g.openWithPassword(m,f,c,o,HMP_PW_EXT.has(raw)?raw:extension)):m;};
     return typeof mount === 'function' ? hmpPwWrap(hmpRawExt(file)===extension?mount:(f,c,o)=>mount(hmpAliasFile(f,extension),c,o)) : null;
 }
 // Documents whose extension is also an everyday text file are opened only when chosen explicitly (Open / drop), never picked up by folder scans.
@@ -1259,7 +1259,7 @@ function hmpDocEditAttach(session, file) {
     // Click-to-edit is the only way to edit: clicking in the text (or typing after selecting some) puts the caret in place.
     session.editInfo = info;
     const implicitSync = () => session.implicit?.update();
-    if (!info.sheet) import('./visual-viewers/doc-implicit.mjs?v=9f50bf35').then(m => {
+    if (!info.sheet) import('./visual-viewers/doc-implicit.mjs?v=d3bad464').then(m => {
         if (hmpVisualSession !== session) return;
         session.implicit = m.attachImplicit({ session, begin: () => hmpDocEditBegin(), getEdit: () => session.docEdit, saveAs: () => $('file-save-as').click(), blocked: () => !!document.querySelector('dialog[open]:not(#playlist):not(.hmp-offline-banner)') });
         implicitSync();
@@ -1277,7 +1277,7 @@ function hmpDocEditAttach(session, file) {
         if (info.no && !picOnly) return null;
         reason.textContent = picOnly || opts?.pics ? 'Preparing pictures…' : 'Preparing text editing…'; session.editMessage = null; sync();
         try {
-            const m = await import(new URL('visual-viewers/doc-edit.mjs?v=a56df4c3', location.href).href);
+            const m = await import(new URL('visual-viewers/doc-edit.mjs?v=214d5a4d', location.href).href);
             const de = await m.startEditing({ file, mode: picOnly ? 'pics' : info.mode, kind: picOnly ? info.pics.kind : info.kind, ext: hmpRawExt(file), container: session.container, picturesFallback: !!opts?.pics, status: t => { reason.textContent = t; }, toast: t => session.implicit?.note(t), onChange: sync });
             if (hmpVisualSession !== session) { de.destroy(); return null; }
             session.docEdit = de; reason.textContent = picOnly ? info.no : ''; return de;
@@ -1295,7 +1295,7 @@ function hmpDocEditAttach(session, file) {
         const wire = () => loading ||= (async () => {
             if (info.pics.unsupported) { say(info.no); return null; }
             // The picture module and everything it needs load side by side with the text editor (they only need the file), not after it.
-            const modP = import(new URL('visual-viewers/doc-picture.mjs?v=6670fd3a', location.href).href); modP.then(m => m.warm?.(hmpRawExt(file))).catch(() => {});
+            const modP = import(new URL('visual-viewers/doc-picture.mjs?v=ff310b78', location.href).href); modP.then(m => m.warm?.(hmpRawExt(file))).catch(() => {});
             const de = session.docEdit || await hmpDocEditBegin({ pics: true });
             if (!de) { say(session.editMessage || "Pictures can't be added to this file."); return null; }
             if (!live()) return null;
@@ -1342,7 +1342,7 @@ function hmpDocEditAttach(session, file) {
         };
         const picInput = Object.assign(document.createElement('input'), { type: 'file', multiple: true, accept: 'image/*', hidden: true }); picInput.style.display = 'none'; picInput.tabIndex = -1; // a rule that sets display on the strip's children must not show the raw file box
         picInput.addEventListener('change', () => { const fs = [...picInput.files]; picInput.value = ''; if (fs.length) whenReady(c => c.pasted(fs)); });
-        import('./visual-viewers/doc-picture-keys.mjs?v=a9f103c9').then(m => { kmod = m; picInput.accept = m.PICK_ACCEPT; }); // tiny module: tells a picture file from other files without loading the picture UI
+        import('./visual-viewers/doc-picture-keys.mjs?v=2b61863c').then(m => { kmod = m; picInput.accept = m.PICK_ACCEPT; }); // tiny module: tells a picture file from other files without loading the picture UI
         const isImg = f => (kmod ? kmod.isImageFile(f) : /^image\//.test(f.type || ''));
         bar.append(picInput);
         insertPic.onclick = () => { if (info.pics.unsupported) { say(info.no); return; } picInput.click(); }; // the file chooser opens right away (it needs this very click)
@@ -1370,7 +1370,7 @@ function hmpDocEditAttach(session, file) {
     }
     if (info.no) { if (!info.pics) { reason.textContent = info.no; } sync(); return; }
     // Notepad-style menus, Find/Replace, Go To, status bar, save with encoding (visual-viewers/notepad/): plain text and code files
-    if (info.mode === 'text' && !/^x?html?$/i.test(hmpRawExt(file))) import('./visual-viewers/notepad/notepad-ui.mjs?v=5ee25dae').then(m => {
+    if (info.mode === 'text' && !/^x?html?$/i.test(hmpRawExt(file))) import('./visual-viewers/notepad/notepad-ui.mjs?v=94e00ada').then(m => {
         if (hmpVisualSession !== session) return;
         m.attachNotepad({ session, stage: host, begin: () => hmpDocEditBegin(), getEdit: () => session.docEdit, saveAs: () => $('file-save-as').click(), openFile: f => globalThis.hmpOpenLocalFile?.(f), note: (t, ms) => session.implicit?.note(t, ms), autoBegin: hmpExtOf(file) === 'txt' });
     }).catch(e => console.warn('[HMP] Notepad tools unavailable', e));
@@ -1453,7 +1453,7 @@ globalThis.hmpDocFindKey = e => {
     if (!s || s.kind !== 'document' || !s.container.isConnected || document.querySelector('dialog[open]:not(#playlist):not(.hmp-offline-banner)')) return;
     if (t?.closest && !t.closest('#hmp-docfind') && ((t.closest('input,textarea,select') && !t.closest('.hsg-kb')) || (t.isContentEditable && !t.closest('#hmp-visual-stage')))) return;
     e.preventDefault(); e.stopImmediatePropagation();
-    import('./visual-viewers/doc-find.mjs?v=02e14391').then(m => m.installDocFind().open(s)).catch(() => {});
+    import('./visual-viewers/doc-find.mjs?v=34b30e57').then(m => m.installDocFind().open(s)).catch(() => {});
 };
 document.addEventListener('keydown', globalThis.hmpDocFindKey, true);
 document.addEventListener('keydown', e => {
@@ -5268,7 +5268,7 @@ async function hmpRenderScorePdf(signal) {
             const budget = await import(new URL('visual-viewers/document-pdf-budget.mjs', location.href).href);
         const staged = file.size > budget.FULL_PDF_BUFFER_LIMIT;
         if (originalExt === 'hwp' || originalExt === 'hwpx') {
-            const { exportHwpPdf } = await import(new URL('visual-viewers/office-region/hwp-save-as.mjs?v=4aa5f081', location.href).href);
+            const { exportHwpPdf } = await import(new URL('visual-viewers/office-region/hwp-save-as.mjs?v=4d0c361e', location.href).href);
             const render = write => exportHwpPdf(file, signal, (page, pages) => {
                 message.textContent = 'Rendering PDF page ' + page + ' of ' + pages + '…';
             }, write);
@@ -5284,7 +5284,7 @@ async function hmpRenderScorePdf(signal) {
     function updateFormat() {
         $('save-as-suffix').textContent = '.' + format.value;
         // Password box (shared component, merged into this dialog): only for formats that can be written with a password.
-        { const host = $('save-as-pw'); if (source?.kind === 'docedit') import('./visual-viewers/password/save-password.mjs?v=7706af9b').then(m => m.sync(host, { ext: format.value, decrypted: !!source.visual?.container?.dataset?.hmpDecrypted })); else host.hidden = true; }
+        { const host = $('save-as-pw'); if (source?.kind === 'docedit') import('./visual-viewers/password/save-password.mjs?v=5e2eb4bd').then(m => m.sync(host, { ext: format.value, decrypted: !!source.visual?.container?.dataset?.hmpDecrypted })); else host.hidden = true; }
         if (source.kind === 'docedit') {
             $('save-as-bom-row').hidden = true; saveMode.disabled = true;
             if (source.visual?.docEdit?.rebuildNote && !(format.value === 'txt' && source.visual.docEdit.mode !== 'text')) { message.textContent = source.visual.docEdit.rebuildNote; return; }
@@ -5424,7 +5424,7 @@ async function hmpRenderScorePdf(signal) {
                     catch (e) { if (e.name === 'AbortError') throw e; }
                 }
                 const parts = [];
-                const pwHost = $('save-as-pw'); let pwText = (await import('./visual-viewers/password/save-password.mjs?v=7706af9b')).value(pwHost);
+                const pwHost = $('save-as-pw'); let pwText = (await import('./visual-viewers/password/save-password.mjs?v=5e2eb4bd')).value(pwHost);
                 if (dest && !pwText) stream = await dest.createWritable();
                 try {
                     await de.exportTo({ format: ext === 'txt' && hmpRawExt(source.file) !== 'txt' || ext === 'txt' && de.mode !== 'text' ? 'txt' : ext === 'hwp' ? 'hwp' : 'same', signal, onProgress: p => { message.textContent = 'Saving… ' + p + '%'; }, onChunk: async u => { signal.throwIfAborted(); if (stream) await stream.write(u); else parts.push(u); } });
@@ -5432,7 +5432,7 @@ async function hmpRenderScorePdf(signal) {
                     if (stream) { await stream.close(); stream = null; de.markSaved(); source.visual?.onSavedAs?.(dest); dialog.close(); status('Saved: ' + dest.name); return; }
                 } finally { if (stream) await stream.abort().catch(() => {}); }
                 blob = new Blob(parts, { type: 'application/octet-stream' });
-                if (pwText) { message.textContent = 'Protecting the file with your password…'; try { blob = await (await import('./visual-viewers/password/save-password.mjs?v=7706af9b')).encryptBlob(blob, ext, pwText, { onProgress: p => { message.textContent = 'Protecting… ' + Math.round(p * 100) + '%'; } }); } finally { pwText = ''; (await import('./visual-viewers/password/save-password.mjs?v=7706af9b')).clear(pwHost); } }
+                if (pwText) { message.textContent = 'Protecting the file with your password…'; try { blob = await (await import('./visual-viewers/password/save-password.mjs?v=5e2eb4bd')).encryptBlob(blob, ext, pwText, { onProgress: p => { message.textContent = 'Protecting… ' + Math.round(p * 100) + '%'; } }); } finally { pwText = ''; (await import('./visual-viewers/password/save-password.mjs?v=5e2eb4bd')).clear(pwHost); } }
                 if (dest) { const w = await dest.createWritable(); try { await w.write(blob); await w.close(); } catch (e) { await w.abort().catch(() => {}); throw e; } de.markSaved(); source.visual?.onSavedAs?.(dest); dialog.close(); status('Saved: ' + dest.name); return; }
                 hmpDownloadBlob(blob, outputName); browserDownload = true;
                 de.markSaved(); dialog.close(); status('Download requested: ' + outputName);
@@ -6210,7 +6210,7 @@ async function transcribeLyrics(a16, { signal, onStage = () => { }, language = '
   signal?.throwIfAborted();
   // Transformers.js appends the requested filename itself.  Including {path}
   // here makes it request .../{path}/config.json literally.
-  const lt = new LyricsTranscriber({ baseUrl: new URL('assets/lyrics/', document.baseURI).href, useBlob: false, workerUrl: new URL('assets/lyrics/lyrics-worker.js?v=330a66b7',document.baseURI).href, transformersUrl: new URL('assets/lyrics/transformers.min.js?v=06b48714',document.baseURI).href, wasmBase: location.protocol==='file:' ? new URL('assets/lyrics/', document.baseURI).href : HMP_STORAGE_BASE+'ort/', wasmFiles: { mjs: 'ort-wasm-simd-threaded.asyncify.mjs', wasm: 'ort-wasm-simd-threaded.asyncify.wasm' }, device, dtype: 'q4', remoteHost: LYRICS_MODEL_ROOT.replace(/onnx-community\/whisper-large-v3-turbo\/resolve\/main\/$/, ''), remotePathTemplate: '{model}/resolve/{revision}/', retries: 0, fallbackToWasm: false });
+  const lt = new LyricsTranscriber({ baseUrl: new URL('assets/lyrics/', document.baseURI).href, useBlob: false, workerUrl: new URL('assets/lyrics/lyrics-worker.js?v=4c51d496',document.baseURI).href, transformersUrl: new URL('assets/lyrics/transformers.min.js?v=06b48714',document.baseURI).href, wasmBase: location.protocol==='file:' ? new URL('assets/lyrics/', document.baseURI).href : HMP_STORAGE_BASE+'ort/', wasmFiles: { mjs: 'ort-wasm-simd-threaded.asyncify.mjs', wasm: 'ort-wasm-simd-threaded.asyncify.wasm' }, device, dtype: 'q4', remoteHost: LYRICS_MODEL_ROOT.replace(/onnx-community\/whisper-large-v3-turbo\/resolve\/main\/$/, ''), remotePathTemplate: '{model}/resolve/{revision}/', retries: 0, fallbackToWasm: false });
   const t0 = performance.now(), est = (40 + dur * 1.5) * 1000, WATCHDOG = 15 * 60000;
   const st = { stage: 'vad', loaded: 0, total: 0, dl: t0, runStart: 0, f: 0, evAt: 0 };
   let last = t0, dead = false, timedOut = false, timer = 0;

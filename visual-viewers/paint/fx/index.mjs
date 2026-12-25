@@ -1,15 +1,15 @@
 // HMP Paint filter library. list() / get(id) / run(id, img, params, opts) / histogram(img, mask) / margin(id, params).
 // img = { width, height, data: Uint8ClampedArray RGBA, straight alpha }.  Filters never change their input.
-import { META as BASE_META, effectMargin } from './meta.mjs?v=0';
-import { PACK_META, PACK_MODS } from './packs.mjs?v=0';
-import { stripped } from './strips.mjs?v=0';
-import { mixMask, clone, parseColor, clamp } from './core.mjs?v=0';
-import { WorkerQueue } from '../paint-jobs.mjs?v=0';
+import { META as BASE_META, effectMargin } from './meta.mjs?v=ea152cd8';
+import { PACK_META, PACK_MODS } from './packs.mjs?v=41b35e4d';
+import { stripped } from './strips.mjs?v=89dc21cd';
+import { mixMask, clone, parseColor, clamp } from './core.mjs?v=7a922d3f';
+import { WorkerQueue } from '../paint-jobs.mjs?v=82fe5375';
 
 const META = [...BASE_META, ...PACK_META];
 export { META };
 const byId = new Map(META.map(m => [m.id, m]));
-const MODS = { ...PACK_MODS, adjust: () => import('./adjust.mjs?v=0'), blur: () => import('./blur.mjs?v=0'), sharpen: () => import('./sharpen.mjs?v=0'), noise: () => import('./noise.mjs?v=0'), distort: () => import('./distort.mjs?v=0'), stylize: () => import('./stylize.mjs?v=0'), render: () => import('./render.mjs?v=0'), light: () => import('./light.mjs?v=0') };
+const MODS = { ...PACK_MODS, adjust: () => import('./adjust.mjs?v=c688261e'), blur: () => import('./blur.mjs?v=8f40336d'), sharpen: () => import('./sharpen.mjs?v=e603cdd0'), noise: () => import('./noise.mjs?v=b7103246'), distort: () => import('./distort.mjs?v=5f22a69b'), stylize: () => import('./stylize.mjs?v=a5154a5a'), render: () => import('./render.mjs?v=5751a4f6'), light: () => import('./light.mjs?v=8ea51e16') };
 const cache = new Map();
 
 const publicMeta = m => ({ id: m.id, name: m.name, group: m.group, params: m.params, preview: m.preview, ...(m.sizeChange ? { sizeChange: true } : {}), tier: m.tier });
@@ -62,7 +62,7 @@ let workerFactory = null;
 function makeWorker() {
   if (workerFactory) return workerFactory();
   if (typeof Worker === 'undefined') return null;
-  return new Worker(new URL('./worker.js?v=0', import.meta.url), { type: 'module' });
+  return new Worker(new URL('./worker.js?v=de288e9c', import.meta.url), { type: 'module' });
 }
 const jobs = new WorkerQueue(makeWorker);
 export function useWorkerFactory(fn) { workerFactory = fn; jobs.reset(); }   // tests and special hosts

@@ -1,5 +1,5 @@
 // Speed check: node visual-viewers/paint/fx/bench.mjs   (4000 x 3000 picture)
-import * as fx from './index.mjs';
+import * as fx from './index.mjs?v=de288e9c';
 const w = 4000, h = 3000, d = new Uint8ClampedArray(w * h * 4);
 for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = (y * w + x) * 4; d[i] = (x * 255 / w) | 0; d[i + 1] = (y * 255 / h) | 0; d[i + 2] = ((x * 7 + y * 13) & 255); d[i + 3] = 255; }
 const img = { width: w, height: h, data: d };

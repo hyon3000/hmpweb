@@ -1,8 +1,8 @@
 // Preferences (checklist 241): Edit > Preferences… One window for units, rulers, grid, checkerboard, history, memory,
 // autosave, theme and the shortcuts. Everything is kept in settings and applied at once (and again at the next start).
-import { store, later, mp } from './store.mjs?v=0';
-import { MODES } from './theme.mjs?v=0';
-import { docsFor } from './docs.mjs?v=0';
+import { store, later, mp } from './store.mjs?v=70f6a263';
+import { MODES } from './theme.mjs?v=1e2fa035';
+import { docsFor } from './docs.mjs?v=da8ea3ac';
 
 // Pure: the settings with their limits (used by the window and by tests).
 export const LIMITS = { gridStep: [0, 1024], checker: [4, 32], historySteps: [5, 500], memoryMp: [0, 400], autosaveMin: [0, 60], scriptSeconds: [5, 600] };
@@ -13,7 +13,7 @@ export default {
   name: 'Preferences',
   setup(paint) {
     const h = paint.ui.h, app = paint.app;
-    paint.addStyle(new URL('./app.css?v=0', import.meta.url));
+    paint.addStyle(new URL('./app.css?v=53fddc41', import.meta.url));
     paint.addMenuItem({ menu: 'Edit', label: 'Preferences…', after: 'Keyboard shortcuts…', run: () => dialog() });
     paint.addCommand({ id: 'app.prefs-open', name: 'Open Preferences', run: () => dialog() });
 

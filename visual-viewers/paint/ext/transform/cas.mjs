@@ -9,9 +9,9 @@ export default {
   id: 'transform.cas',
   name: 'Content-aware scale',
   setup(paint) {
-    paint.addStyle(new URL('./cas.css?v=0', import.meta.url));
+    paint.addStyle(new URL('./cas.css?v=58a5c3ff', import.meta.url));
     const go = async args => {
-      const m = await import('./cas-dialog.mjs?v=0');
+      const m = await import('./cas-dialog.mjs?v=6a71c895');
       return args && typeof args === 'object' ? m.applyCas(paint, args) : m.openCasDialog(paint);
     };
     // the key sits on the menu item: Ctrl+Alt keys go to the menus before Paint's own Shift+Ctrl+C (Copy merged) is looked at

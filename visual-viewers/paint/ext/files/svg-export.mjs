@@ -44,7 +44,7 @@ async function askOptions(paint) {
 // know about it would not.) Draws it again the way Paint did and compares; without a page (Node tests) the size check is enough.
 async function sameAsPixels(l) {
   if (typeof document === 'undefined') return true;
-  const T = await import('../../paint-tools.mjs?v=0');
+  const T = await import('../../paint-tools.mjs?v=6ff4752f');
   let r; try { r = l.shape ? T.renderShape(l.shape) : T.renderText(l.text); } catch { return false; }
   const a = r.img.data, b = l.data;
   if (r.img.width !== l.width || r.img.height !== l.height || a.length !== b.length) return false;
@@ -57,8 +57,8 @@ async function sameAsPixels(l) {
  *  deps (tests): encodePng(w, h, rgba), render(rect, layers) -> image, measure (a 2D-context-like text measurer), verify(layer),
  *  fonts (the fonts the page loaded itself, like document.fonts). */
 export async function buildSvg(paint, { mode = 'layers', vectors = true, paths = true, canvas = null, signal = null, progress = null } = {}, deps = {}) {
-  const S = await import('./svg-write.mjs?v=0'), T = await import('../../paint-tools.mjs?v=0'), { hasAdvanced } = await import('../text/text-layout.mjs?v=0');
-  const encodePng = deps.encodePng || (await import('../../io/codec.mjs?v=0')).encodePng;
+  const S = await import('./svg-write.mjs?v=e38b923e'), T = await import('../../paint-tools.mjs?v=6ff4752f'), { hasAdvanced } = await import('../text/text-layout.mjs?v=fac0f6d8');
+  const encodePng = deps.encodePng || (await import('../../io/codec.mjs?v=582f2b55')).encodePng;
   const app = paint.app, doc = paint.doc, notes = [], defs = [], body = [];
   const W = canvas ? canvas.width : doc.width, H = canvas ? canvas.height : doc.height;
   const title = String(paint.fileName || '').replace(/\.[^.]+$/, '');

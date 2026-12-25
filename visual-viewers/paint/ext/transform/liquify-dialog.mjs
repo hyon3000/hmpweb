@@ -10,8 +10,8 @@
 // For tests the window carries a small hidden object, dlg._liquify: setTool(id), opts (size, density, pressure, rate),
 // toClient(x, y) (picture point -> page position on the view), stats() -> { frames, avgMs, maxMs, p95Ms }, field(x, y) ->
 // { dx, dy } and freezeAt(x, y) at a picture point.
-import { LiquifyField, Stroke, TOOLS, DEFAULTS, buildLevels, renderView, viewRect, falloff, tool as toolInfo } from './liquify-field.mjs?v=0';
-import { ZOOMS } from '../../paint-view.mjs?v=0';
+import { LiquifyField, Stroke, TOOLS, DEFAULTS, buildLevels, renderView, viewRect, falloff, tool as toolInfo } from './liquify-field.mjs?v=5bc15cc2';
+import { ZOOMS } from '../../paint-view.mjs?v=559e5be6';
 
 const svg = inner => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${inner}</svg>`;
 const CW_ARROW = '<path d="M19 12a7 7 0 1 1-3-5.7"/><path d="M14.8 3 16 6.3h-3.5"/>';

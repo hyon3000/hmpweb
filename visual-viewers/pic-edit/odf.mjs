@@ -4,8 +4,8 @@
 // edits = { pictures: [{ id, ref, at?, width, height, crop, deleted? }], zorder: [{ page, id, to }] }
 // Nothing is re-encoded: resize = svg:width/height, move = svg:x/y (an inline frame becomes an "in front of text" frame anchored to the page),
 // crop = fo:clip in the frame's graphic style (a shared or common style is copied first), z = draw:z-index.
-import { parseOdf, assignIds, findById, effectiveClip, stackOrder, setAttrs, xmlEsc, ptStr, imageDims, cropFromClip, clipFromCrop, parseClip } from './odf-frames.mjs?v=0';
-import { imageDpi } from '../doc-picture-xml.mjs?v=0';
+import { parseOdf, assignIds, findById, effectiveClip, stackOrder, setAttrs, xmlEsc, ptStr, imageDims, cropFromClip, clipFromCrop, parseClip } from './odf-frames.mjs?v=f7331d3c';
+import { imageDpi } from '../doc-picture-xml.mjs?v=4a4b4283';
 
 const friendly = (code, msg) => Object.assign(new Error(msg), { code, friendly: true });
 const MSG_MISSING = 'One of the pictures could not be found in the file any more, so it was left as it is.';

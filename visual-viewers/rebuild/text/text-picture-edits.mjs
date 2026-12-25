@@ -3,7 +3,7 @@
 // Nothing is parsed with a DOM: the source text is scanned once, and every change is a text replacement on the ORIGINAL text, so a file keeps its
 // encoding, line endings and every byte that is not part of an edited picture. New pictures (text-pictures.mjs) are inserted in the same pass.
 import { RebuildError } from '../common/bytes.mjs?v=2922f7f6';
-import { normCrop } from '../common/pictures.mjs?v=0b19a581';
+import { normCrop } from '../common/pictures.mjs?v=dcad9cdb';
 
 const err = (code, msg) => new RebuildError(code, msg);
 const px = (pt) => Math.max(1, Math.round(pt * 96 / 72));

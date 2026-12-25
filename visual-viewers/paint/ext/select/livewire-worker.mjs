@@ -1,6 +1,6 @@
 // Paint: the edge map of the Magnetic lasso off the page (livewire.mjs). In { n, width, height, data, contrast }; out
 // { n, progress } and { n, width, height, scale, cost, dir } (or { n, error }). The picture comes in as a copy.
-import { edgeCost } from './livewire.mjs?v=0';
+import { edgeCost } from './livewire.mjs?v=d1f33fa4';
 
 self.addEventListener('message', ev => {
   const { n, width, height, data, contrast } = ev.data || {};

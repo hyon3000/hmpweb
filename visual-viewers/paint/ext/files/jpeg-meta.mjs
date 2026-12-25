@@ -12,7 +12,7 @@
 // part 3 and the WebP container specification (RFC 9649). Pure module: no DOM; works in workers and in Node.
 // Not reused: rebuild/pdf/pdf-image.mjs parseJpeg (the frame header only, throws on other JPEG kinds) and the WebP size
 // probes of raster-webp.js / rebuild/common/bytes.mjs (they read only the first chunk).
-import { editExif, unwrapExif } from './exif.mjs?v=0';
+import { editExif, unwrapExif } from './exif.mjs?v=4623bfad';
 
 const u8 = x => x instanceof Uint8Array ? x : ArrayBuffer.isView(x) ? new Uint8Array(x.buffer, x.byteOffset, x.byteLength) : new Uint8Array(x);
 const ascii = (b, o, n) => { let s = ''; for (let i = 0; i < n && o + i < b.length; i++) s += String.fromCharCode(b[o + i]); return s; };

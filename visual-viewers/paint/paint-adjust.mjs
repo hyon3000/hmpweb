@@ -105,7 +105,7 @@ export function blendByMask(orig, adjusted, mask) {
 let fxModule = null, fxTried = null;
 export async function loadFx() {
   if (fxModule) return fxModule;
-  fxTried ||= import('./fx/index.mjs?v=0').then(m => (fxModule = m), () => null);
+  fxTried ||= import('./fx/index.mjs?v=de288e9c').then(m => (fxModule = m), () => null);
   return fxTried;
 }
 export const STILL_ADDING = 'This part of Paint is still being added.';

@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { makeT } from './visual-viewers/paint/ext/colour/test/kit.mjs?v=0';
+import { makeT } from './visual-viewers/paint/ext/colour/test/kit.mjs?v=f3e6f886';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), only = process.argv[2] || '';
 const dirs = ['visual-viewers/paint/ext/colour/test', 'visual-viewers/paint/ext/files/test'];

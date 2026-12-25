@@ -1,5 +1,5 @@
 // node visual-viewers/pic-geom.test.mjs -> the maths of the picture editing UI (resize, crop, stacking commands)
-import { resizeBox, cropBy, clampCrop, imageInBox, applyOps, zCommand, canZ, overlapping, isCropped, sameCrop } from './pic-geom.mjs?v=0';
+import { resizeBox, cropBy, clampCrop, imageInBox, applyOps, zCommand, canZ, overlapping, isCropped, sameCrop } from './pic-geom.mjs?v=276631fc';
 let pass = 0, fail = 0;
 const ok = (c, n) => { if (c) pass++; else { fail++; console.log('FAIL', n); } };
 const eq = (a, b, n) => ok(JSON.stringify(a) === JSON.stringify(b), n + ' ' + JSON.stringify(a) + ' vs ' + JSON.stringify(b));

@@ -3,16 +3,16 @@
 //  - A shape put down as a layer ("As a new layer") stays a shape layer: double-click it with the Shape tool (or Layer > Edit
 //    shape) to change its geometry, fill, pattern and stroke again; Layer > Rasterize > Text or shape makes it pixels.
 //  - On screen a shape layer is drawn from its shape, so it stays sharp when zoomed in (the layer's pixels are used for files).
-import { hex, parseHex } from '../../paint-ui.mjs?v=0';
-import { drawShapeOn } from '../../paint-tools.mjs?v=0';
-import { BUILTIN_PATTERNS, defaultPattern, patternTile, encodeTile, limitTile, customTiles, resolveShapePattern } from './shape-fill.mjs?v=0';
+import { hex, parseHex } from '../../paint-ui.mjs?v=ff480f9c';
+import { drawShapeOn } from '../../paint-tools.mjs?v=6ff4752f';
+import { BUILTIN_PATTERNS, defaultPattern, patternTile, encodeTile, limitTile, customTiles, resolveShapePattern } from './shape-fill.mjs?v=2183617a';
 
 export default {
   id: 'shapes.vector',
   name: 'Pattern fill and editable shape layers',
   setup(paint) {
     const ui = paint.ui, { h } = ui;
-    paint.addStyle(new URL('./shapes.css?v=0', import.meta.url));
+    paint.addStyle(new URL('./shapes.css?v=512b09e5', import.meta.url));
     const own = () => paint.settings.get('patterns', []);
     const loadOwn = () => { for (const p of own()) customTiles.set(p.name, { w: p.w, h: p.h, b64: p.b64 }); };
     loadOwn();

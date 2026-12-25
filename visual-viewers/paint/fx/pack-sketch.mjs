@@ -1,9 +1,9 @@
 // The sketch effect pack: the code of the effects listed in pack-sketch.meta.mjs.
 // Reused: gaussBuf, makeNoise, hash2, rng, parseColor, eachRow, check (core), texture/relief (textures), sobel-edges (stylize).
 // Private steps (nothing else gives them): tone plane, gradient plane, lit height field, line screen, streak noise, ink/paper compose.
-import { gaussBuf, blurRGBA, makeNoise, hash2, parseColor, eachRow, check, luma } from './core.mjs?v=0';
-import { texture, relief } from './textures.mjs?v=0';
-import { impl as STY } from './stylize.mjs?v=0';
+import { gaussBuf, blurRGBA, makeNoise, hash2, parseColor, eachRow, check, luma } from './core.mjs?v=7a922d3f';
+import { texture, relief } from './textures.mjs?v=3396e62b';
+import { impl as STY } from './stylize.mjs?v=a5154a5a';
 
 const clamp01 = v => (v < 0 ? 0 : v > 1 ? 1 : v);
 const sstep = (a, b, x) => { if (a === b) return x < a ? 0 : 1; const t = clamp01((x - a) / (b - a)); return t * t * (3 - 2 * t); };

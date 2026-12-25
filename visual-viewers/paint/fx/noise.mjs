@@ -1,7 +1,7 @@
 // Noise filters: add noise, reduce noise, despeckle, dust and scratches. Random parts take a seed so results repeat.
-import { rng, clamp8, clone, eachRow, clamp } from './core.mjs?v=0';
-import { medianData } from './blur.mjs?v=0';
-import { impl as blurImpl } from './blur.mjs?v=0';
+import { rng, clamp8, clone, eachRow, clamp } from './core.mjs?v=7a922d3f';
+import { medianData } from './blur.mjs?v=8f40336d';
+import { impl as blurImpl } from './blur.mjs?v=8f40336d';
 
 // replace a pixel by the median only when it differs from it by more than the threshold (any colour channel)
 function spotClean(img, radius, threshold, opts) {

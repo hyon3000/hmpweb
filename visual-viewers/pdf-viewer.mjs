@@ -75,10 +75,10 @@ export async function mountPdfFile(file, container) {
 
 // Office conversions execute inside a same-origin browser WASM engine.
 import { openOfficeSession, OFFICE_LAYOUT_LIMIT } from './office-wasm.mjs';
-import { mountXlsxRegionPreview } from './office-region/mount-region-preview.mjs?v=5628548f';
-import { mountOoxmlPreview } from './office-region/mount-ooxml-preview.mjs?v=bc1b70a0';
-import { mountHwpReader } from './office-region/mount-hwp-reader.mjs?v=4269caad';
-import { mountLegacyRegion } from './office-region/mount-legacy-region.mjs?v=8e8349be';
+import { mountXlsxRegionPreview } from './office-region/mount-region-preview.mjs?v=99ec1e98';
+import { mountOoxmlPreview } from './office-region/mount-ooxml-preview.mjs?v=21447f61';
+import { mountHwpReader } from './office-region/mount-hwp-reader.mjs?v=3c495373';
+import { mountLegacyRegion } from './office-region/mount-legacy-region.mjs?v=4face1d1';
 export const officeExtensions = new Set('hwp hwpx doc docx docm dot dotx odt ott rtf txt wps wpd html htm fodt xls xlsx xlsm xlsb xlt xltx ods ots csv tsv fods ppt pptx pptm pps ppsx odp otp fodp odg otg fodg vsd vsdx pub'.split(' '));
 function extension(file) { return (file.name || '').split('.').at(-1).toLowerCase(); }
 export async function mountOfficeWholeLayoutFile(file, container, { signal } = {}) {
@@ -201,7 +201,7 @@ export async function mountOfficeFile(file,container,{signal}={}) {
   else if(['ods','ots','fods'].includes(ext)) region=()=>mountXlsxRegionPreview(file,container,{kind:'ods'});
   else if(['odp','otp','fodp'].includes(ext)) region=()=>mountOoxmlPreview(file,container,'odp',{awaitFirst:true});
   else if(['docx','docm','dotx'].includes(ext)) region=()=>mountOoxmlPreview(file,container,'docx',{awaitFirst:true});
-  else if(legacy&&(ext==='doc'||ext==='dot')) region=async()=>(await import('./office-region/mount-legacy-doc.mjs?v=0')).mountLegacyDoc(file,container,{signal,fallback:()=>mountLegacyRegion(file,container)}); // Word files with pictures: drawn with their pictures
+  else if(legacy&&(ext==='doc'||ext==='dot')) region=async()=>(await import('./office-region/mount-legacy-doc.mjs?v=49c82a79')).mountLegacyDoc(file,container,{signal,fallback:()=>mountLegacyRegion(file,container)}); // Word files with pictures: drawn with their pictures
   else if(legacy) region=()=>mountLegacyRegion(file,container);
   let note='',oomCause=false;
   const lowMemory=typeof navigator.deviceMemory==='number'&&navigator.deviceMemory<=2;

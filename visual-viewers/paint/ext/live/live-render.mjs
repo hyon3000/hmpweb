@@ -2,10 +2,10 @@
 // another, and the result is what is shown and saved. The result is kept: painting on other layers never runs the
 // filters again, and painting on this layer runs them again only for the changed part (colour filters) or once in the
 // background (filters that look at neighbouring pixels: the last result stays on screen until the new one is ready).
-import { drawLayer } from '../../paint-view.mjs?v=0';
-import { runEffect, placeOf } from '../../paint-effects.mjs?v=0';
-import { readRegion } from '../../paint-doc.mjs?v=0';
-import { liveFilters, effectsNow, effectById, marginOf, syncRunner, mixResult, maskCut, padImage, pasteImage, cutImage, isScreen, historyKey, openTiles, diffBox, unite } from './common.mjs?v=0';
+import { drawLayer } from '../../paint-view.mjs?v=559e5be6';
+import { runEffect, placeOf } from '../../paint-effects.mjs?v=c1786244';
+import { readRegion } from '../../paint-doc.mjs?v=87b894ff';
+import { liveFilters, effectsNow, effectById, marginOf, syncRunner, mixResult, maskCut, padImage, pasteImage, cutImage, isScreen, historyKey, openTiles, diffBox, unite } from './common.mjs?v=983fb691';
 
 /* ---------- the filter list of a layer ---------- */
 export const activeFilters = l => liveFilters(l).filter(f => f && f.on !== false);

@@ -1,7 +1,7 @@
 // Paint: content-aware scale off the page (protocol of paint-jobs.mjs). In: { n, op: 'plan' | 'apply' | 'preview', ... }
 // (see runJob in seams.mjs). Out: { n, progress } now and then, then { n, ...result } (buffers handed over, not copied) or
 // { n, error } with a plain sentence. The page runs the same seams.mjs code when no worker can start (cas-dialog.mjs).
-import { runJob, runSync } from './seams.mjs?v=0';
+import { runJob, runSync } from './seams.mjs?v=11788d44';
 
 // One message; post(message, transfer) answers. Exported so tests can call it without a worker.
 export function onJob(msg, post) {

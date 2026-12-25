@@ -1,7 +1,7 @@
 // Paint: fills. Gradients (linear, radial, angle, reflected, diamond) with colour and transparency stops, built-in
 // patterns, and putting any fill picture into a layer through a soft mask (the selection or a flood-fill region).
 // Pure: no DOM.
-import { readRegion, writeRegion, compositeInto, intersect, layerRect } from './paint-doc.mjs?v=0';
+import { readRegion, writeRegion, compositeInto, intersect, layerRect } from './paint-doc.mjs?v=87b894ff';
 
 export const GRADIENTS = Object.freeze([['linear', 'Linear'], ['radial', 'Radial'], ['angle', 'Angle'], ['reflected', 'Reflected'], ['diamond', 'Diamond']]);
 

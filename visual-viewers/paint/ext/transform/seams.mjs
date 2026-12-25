@@ -17,9 +17,9 @@
 // carved exactly on a reduced copy (about SMALL_MAX pixels) and each of its seams then becomes as many full-size seams,
 // found by the same dynamic programming in a narrow corridor around the reduced seam (see orderLarge), so full-size seams
 // stay true 8-connected seams that follow the picture's own detail and never jump between rows.
-import { colorRange } from '../../layers/select.mjs?v=0';
-import { alphaBounds, cropData } from '../../layers/util.mjs?v=0';
-import { resize } from '../../paint-geom.mjs?v=0';
+import { colorRange } from '../../layers/select.mjs?v=cd80cfc7';
+import { alphaBounds, cropData } from '../../layers/util.mjs?v=f3f2b050';
+import { resize } from '../../paint-geom.mjs?v=30277c2e';
 
 export const KEPT = 0xFFFF;        // removal order value of pixels no seam takes
 export const EXACT_MAX = 1e6;      // pixels: carved exactly at full size up to this (1 MP, 30 % narrower: about 1.5 s)

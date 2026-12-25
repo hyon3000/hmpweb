@@ -1,8 +1,8 @@
 // Worker of the retouch features (paint-jobs.mjs protocol). Content-aware fill: gets { n, img, w, h, hole, exclude, adapt,
 // seed, patch }, answers { n, progress } while it works and then { n, img } (or { n, error, detail }: a plain sentence for
 // the person, the technical message for the console). Patch tool: { n, op: 'clone', dst, src, region, w, h, soft } -> { n, img }.
-import { inpaint } from './inpaint.mjs?v=0';
-import { patchPixels } from './patch.mjs?v=0';
+import { inpaint } from './inpaint.mjs?v=4da1b06c';
+import { patchPixels } from './patch.mjs?v=ce362d5a';
 
 const memory = err => err instanceof RangeError || /memory|allocation/i.test(String(err?.message || ''));
 const failed = (n, err, [noMemory, other]) => self.postMessage({ n, error: memory(err) ? noMemory : other, detail: String(err?.message || err) });

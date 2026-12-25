@@ -2,10 +2,10 @@
 // cage (click the first point, or Enter); then drag the cage's points and the inside follows smoothly (mean value
 // coordinates). Shift+click picks several points, a box drag picks the points inside it. "Fill the original place" puts
 // colour 2 where the part was (otherwise the original stays under it, as in GIMP). Enter applies, Esc cancels, Ctrl+Z steps back.
-import { MeshTool, applyButtons, qualityChoice, square, polyline, BLUE } from './mesh-tool.mjs?v=0';
+import { MeshTool, applyButtons, qualityChoice, square, polyline, BLUE } from './mesh-tool.mjs?v=9492d2d7';
 
 let current = null, deform = null;
-const loadDeform = () => (deform ||= import('./deform.mjs?v=0'));
+const loadDeform = () => (deform ||= import('./deform.mjs?v=46c60227'));
 
 class CageTool extends MeshTool {
   constructor(paint) { super(paint, 'Cage'); this.D = null; this.reset(); }

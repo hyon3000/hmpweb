@@ -1,5 +1,5 @@
 'use strict';
-importScripts('./psd-parse.js','./raster-region.js');
+importScripts('./psd-parse.js?v=69539854','./raster-region.js');
 let info=null,life=new AbortController(),tail=Promise.resolve(),jobs=new Map();
 self.onmessage=({data:m})=>{
  if(m.type==='cancel'){jobs.get(m.id)?.abort();return}

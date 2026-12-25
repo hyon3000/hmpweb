@@ -9,8 +9,8 @@
 // letters stay as they are; with a selection it looks a little beyond it, so a pupil the selection cuts is seen whole, and
 // the fix is mixed into the selection (soft edges). Each fix is one undo step; transparency is kept.
 // Pure functions (for the tests): redness, findPupil, findPupilInBox, findRedEyes, searchLayer, pupilMask, fixPupil.
-import { distanceToZero, check, clamp } from '../../fx/core.mjs?v=0';
-import { intersect } from '../../paint-doc.mjs?v=0';
+import { distanceToZero, check, clamp } from '../../fx/core.mjs?v=7a922d3f';
+import { intersect } from '../../paint-doc.mjs?v=87b894ff';
 
 const MSG = {
   notLayer: 'This tool works on picture layers. Switch off quick mask or mask painting first.',
@@ -416,7 +416,7 @@ export default {
   id: 'retouch.red-eye',
   name: 'Red-eye removal',
   setup(paint) {
-    paint.addStyle(new URL('./retouch.css?v=0', import.meta.url).href); // the hint's wrapping in the options bar's More panel
+    paint.addStyle(new URL('./retouch.css?v=c23e1da6', import.meta.url).href); // the hint's wrapping in the options bar's More panel
     paint.addTool({
       id: 'red-eye', name: 'Red eye', icon: '👁', cursor: 'crosshair', after: 'heal', group: 'healing', // the healing group: heal, patch, red eye (the patch tool registers after this one)
       create: () => new RedEyeTool(paint),

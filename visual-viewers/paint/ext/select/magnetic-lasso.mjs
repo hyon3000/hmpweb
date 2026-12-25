@@ -4,11 +4,11 @@
 // it (along the edge back to the start); Esc cancels. Shift / Alt at the first click add to / take from the selection.
 // On a touch screen: drag along the edge and lift to add an anchor; tap the first anchor or press Close to finish.
 // The edge map is made in a worker when the tool is picked (livewire-worker.mjs); until it is ready the lines are straight.
-import { LassoTrace, edgeCost } from './livewire.mjs?v=0';
-import { polygonMask } from '../../paint-mask.mjs?v=0';
-import { pictureKey, pictureImage } from './picture-source.mjs?v=0';
+import { LassoTrace, edgeCost } from './livewire.mjs?v=d1f33fa4';
+import { polygonMask } from '../../paint-mask.mjs?v=f048b3f6';
+import { pictureKey, pictureImage } from './picture-source.mjs?v=af954527';
 
-const WORKER = new URL('./livewire-worker.mjs?v=0', import.meta.url);
+const WORKER = new URL('./livewire-worker.mjs?v=d34c60e1', import.meta.url);
 // screen pixels between automatic anchors for a Frequency (Photoshop: 0..100, 57 by default)
 export const spacingFor = freq => { const f = Math.max(0, Math.min(100, +freq || 0)); return f <= 0 ? 250 : 15 + 160 * (1 - f / 100) ** 2; };
 

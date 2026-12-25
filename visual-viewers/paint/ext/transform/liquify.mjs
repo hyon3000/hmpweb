@@ -4,9 +4,9 @@
 // The layer keeps its size and place: pixels pushed beyond its edge are cut off there (as at the canvas edge in Photoshop),
 // and with a selection only the selected part changes.
 // Key: Shift+Ctrl+X, as in Photoshop (Ctrl+X alone cuts).
-const loadDialog = () => import('./liquify-dialog.mjs?v=0');
-const loadEngine = () => import('./liquify-field.mjs?v=0');
-const WORKER = new URL('./liquify-worker.mjs?v=0', import.meta.url);
+const loadDialog = () => import('./liquify-dialog.mjs?v=870560d5');
+const loadEngine = () => import('./liquify-field.mjs?v=5bc15cc2');
+const WORKER = new URL('./liquify-worker.mjs?v=ca7bc1cc', import.meta.url);
 
 let busy = false;
 let last = null; // the changes of the last Liquify (OK or Cancel) for "Load last mesh": { w, h, s, gw, gh, d, fu }
@@ -74,7 +74,7 @@ export default {
   id: 'transform.liquify',
   name: 'Liquify',
   setup(paint) {
-    paint.addStyle(new URL('./liquify.css?v=0', import.meta.url));
+    paint.addStyle(new URL('./liquify.css?v=62f3ddf5', import.meta.url));
     paint.addMenuItem({ menu: 'Effects', label: 'Liquify…', key: 'Shift+Ctrl+X', after: 'Fade the last effect…', separator: true, run: () => open(paint) });
     paint.addCommand({ id: 'transform.liquify', name: 'Liquify…', run: () => open(paint) });
   },

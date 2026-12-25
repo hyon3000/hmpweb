@@ -7,7 +7,7 @@
 //  - Alt+click (or the Whole shape mode) selects a whole sub-path; Delete removes the selected anchors (the path keeps its
 //    shape as well as it can) or, with no anchor selected, the whole path; arrow keys nudge (Shift: 10 pixels)
 // Every change is one undo step (the path history of paint-layers.mjs).
-import { subpathsOf, segmentCubic, isStraight, hitTest, insidePath, moveHandle, toggleSmooth, pullHandles, insertAnchor, deleteAnchor, dragCubic } from './path-model.mjs?v=0';
+import { subpathsOf, segmentCubic, isStraight, hitTest, insidePath, moveHandle, toggleSmooth, pullHandles, insertAnchor, deleteAnchor, dragCubic } from './path-model.mjs?v=3b02e9c6';
 
 const MODES = [['move', 'Move points'], ['add', 'Add point'], ['delete', 'Delete point'], ['convert', 'Convert point'], ['shape', 'Whole shape']];
 const OPS = [['add', 'Combine shapes'], ['subtract', 'Subtract front shape'], ['intersect', 'Intersect shape areas'], ['exclude', 'Exclude overlapping shapes']];

@@ -1,6 +1,6 @@
 // Colour quantiser of the geometry pack, kept once: median cut, ready-made palettes, nearest-colour lookup and the dithering engine
 // (Floyd-Steinberg, Atkinson, Bayer 2/4/8, blue noise). Used by Pixel art and Dithering (and anyone else in the pack).
-import { rng, check, luma, clamp } from './core.mjs?v=0';
+import { rng, check, luma, clamp } from './core.mjs?v=7a922d3f';
 
 // ---- median cut: n colours that stand for the opaque pixels of an RGBA array ----
 export function medianCut(data, n, opts) {

@@ -3,8 +3,8 @@
 // found where the outline turns sharply in a short stretch and placed where the straight edges on both sides meet, the
 // stretches between corners become straight segments or Bézier curves fitted within the tolerance (fit-curve, MIT,
 // visual-viewers/vendor/fit-curve), holes become sub-paths that subtract. Pure: also runs in trace-worker.mjs.
-import { maskContours } from '../../paint-mask.mjs?v=0';
-import { fitCubic } from '../../../vendor/fit-curve/fit-curve.mjs?v=0';
+import { maskContours } from '../../paint-mask.mjs?v=f048b3f6';
+import { fitCubic } from '../../../vendor/fit-curve/fit-curve.mjs?v=8bcaa0d4';
 
 const DEG = Math.PI / 180;
 const norm = (x, y) => { const l = Math.hypot(x, y); return l > 1e-12 ? [x / l, y / l] : [0, 0]; };

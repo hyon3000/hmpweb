@@ -10,7 +10,7 @@
 //     24 and 32 bits; both origins. input: File, Blob or bytes; a file is read in windows, row by row, so a big one is never
 //     read whole; scale < 1 makes a smaller copy on the way (area average).
 // Format: Truevision TGA File Format Specification 2.0 (1989).
-import { sourceOf } from './exr-source.mjs?v=0'; // windowed reading of a File, Blob or bytes (shared with the EXR reader)
+import { sourceOf } from './exr-source.mjs?v=6b7a604d'; // windowed reading of a File, Blob or bytes (shared with the EXR reader)
 
 const friendly = (m, code = 'tga') => Object.assign(new Error(m), { friendly: true, hmpFriendly: true, code });
 const abort = () => Object.assign(new Error('Cancelled'), { name: 'AbortError' });

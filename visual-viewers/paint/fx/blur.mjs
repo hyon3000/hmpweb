@@ -1,6 +1,6 @@
 // Blur filters. HMP's media editor already has a fixed 3-box "Blur (px)" that ignores alpha; these are the full set
 // (any radius, premultiplied so colours never bleed out of transparent areas, edges extended, not black).
-import { blurRGBA, toPremul, fromPremul, boxBlurBuf, tapInto, putAcc, clone, eachRow, check, clamp } from './core.mjs?v=0';
+import { blurRGBA, toPremul, fromPremul, boxBlurBuf, tapInto, putAcc, clone, eachRow, check, clamp } from './core.mjs?v=7a922d3f';
 
 function rgbaOf(img, data) { return { width: img.width, height: img.height, data }; }
 

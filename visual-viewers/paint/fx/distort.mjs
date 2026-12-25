@@ -1,5 +1,5 @@
 // Distort filters: every one asks "where does this output pixel come from" and samples the picture smoothly with edges extended.
-import { warp, clone } from './core.mjs?v=0';
+import { warp, clone } from './core.mjs?v=7a922d3f';
 
 const TAU = Math.PI * 2;
 const wave = (shape, t) => (shape === 'triangle' ? (2 / Math.PI) * Math.asin(Math.sin(t)) : shape === 'square' ? Math.tanh(6 * Math.sin(t)) : Math.sin(t));

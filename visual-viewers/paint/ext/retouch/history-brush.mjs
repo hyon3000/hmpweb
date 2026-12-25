@@ -21,9 +21,9 @@
 //   state kept, said once.
 // No DOM at import time. The History panel marks are a small, guarded decoration of the core panel (a MutationObserver on the
 // panels, removed when Paint closes).
-import { MaskStroke, Originals, brushSettings, brushControls, mixByCoverage, drawBrushOutline } from './stroke-mask.mjs?v=0';
-import { union } from '../../paint-doc.mjs?v=0';
-import { layerAtState, stateOf } from './history-state.mjs?v=0';
+import { MaskStroke, Originals, brushSettings, brushControls, mixByCoverage, drawBrushOutline } from './stroke-mask.mjs?v=c1fdcdee';
+import { union } from '../../paint-doc.mjs?v=87b894ff';
+import { layerAtState, stateOf } from './history-state.mjs?v=1f77836f';
 
 const TOOL = 'history-brush';
 export const ICON = '↺';
@@ -245,7 +245,7 @@ export default {
   id: 'retouch.history-brush',
   name: 'History brush',
   setup(paint) {
-    paint.addStyle(new URL('./retouch.css?v=0', import.meta.url).href); // the History panel marks (shared with the other retouch tools; loaded once)
+    paint.addStyle(new URL('./retouch.css?v=c23e1da6', import.meta.url).href); // the History panel marks (shared with the other retouch tools; loaded once)
     const S = sources(paint), marks = panelMarks(paint, S);
     S.marks = marks;
     S.onChange = () => marks.decorate();

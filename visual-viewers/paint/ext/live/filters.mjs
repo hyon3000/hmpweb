@@ -2,10 +2,10 @@
 // and Adjustments menus can sit on a layer as an entry that can be turned off, moved, changed again (its own settings
 // window with the saved values), limited to a selection, and mixed with a blend mode and an opacity. The entries are
 // listed under the layer in the Layers panel. Layer > Live filters > Apply puts them into the pixels.
-import { BLENDS } from '../../paint-doc.mjs?v=0';
-import { groupsOf } from '../../paint-effects.mjs?v=0';
-import { LIVE, SMART, liveFilters, effects, effectById, typeOf } from './common.mjs?v=0';
-import { drawLive, runChain, maskAt, forget } from './live-render.mjs?v=0';
+import { BLENDS } from '../../paint-doc.mjs?v=87b894ff';
+import { groupsOf } from '../../paint-effects.mjs?v=c1786244';
+import { LIVE, SMART, liveFilters, effects, effectById, typeOf } from './common.mjs?v=983fb691';
+import { drawLive, runChain, maskAt, forget } from './live-render.mjs?v=5a8b5697';
 
 const defaultsOf = e => Object.fromEntries((e.params || []).map(p => [p.key, p.default && typeof p.default === 'object' ? JSON.parse(JSON.stringify(p.default)) : p.default]));
 const clone = v => JSON.parse(JSON.stringify(v));
@@ -147,7 +147,7 @@ export default {
   id: 'live.filters',
   name: 'Live filters',
   setup(paint) {
-    paint.addStyle(new URL('./live.css?v=0', import.meta.url));
+    paint.addStyle(new URL('./live.css?v=3600acf1', import.meta.url));
     paint.addLayerType({ type: LIVE, mark: 'ƒ', draw: drawLive, rows: (l, p) => rows(l, p) });
     paint.addMenuItem({ menu: 'Layer', label: 'Live filters', after: 'Layer style (shadow, glow, stroke, bevel)…', sub: [
       { label: 'Add live filter…', run: p => addLiveFilter(p) },

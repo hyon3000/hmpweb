@@ -1,8 +1,8 @@
 /* HMP hosted-storage fetch (hmp-storage-fetch.js).
  * ONE small, DOM-free helper that reads the companion files of the public repo hyon3000/hmpweb_storage.
  * Plain classic script, so every kind of caller can load it:
- *   page / classic script   <script src="hmp-storage-fetch.js?v=0">
- *   module / module worker  import './hmp-storage-fetch.js?v=0';  (side-effect import, then use globalThis.hmpStorage)
+ *   page / classic script   a <script> tag with this file name and its ?v tag
+ *   module / module worker  a side-effect import of this file (with its ?v tag), then use globalThis.hmpStorage
  *   classic worker / SW     importScripts('.../hmp-storage-fetch.js');
  *   node (tests)            require('./hmp-storage-fetch.js')
  * API (globalThis.hmpStorage):

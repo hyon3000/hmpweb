@@ -8,8 +8,8 @@
 import { norm, realAt, firstDiff } from './doc-edit-xml.mjs?v=b8506a69';
 import { FMT, makeFmt, paintBlock, readSpans, commitTyping, shiftBase, basePtOf, setSelection, spansSig } from './doc-fmt-dom.mjs?v=e67635b8';
 import { capsFor } from './rebuild/common/charfmt.mjs?v=a7f94eec';
-import { isPicKey, isPicWorkKey, picturesOf, editsOf, hasEdits, pictureWork } from './doc-picture-keys.mjs?v=a9f103c9';
-const MODS = { rtf: './rebuild/rtf/rtf-rebuild.mjs?v=50facbf3', hwp: './rebuild/hwp/hwp-rebuild.mjs?v=528377bd', doc: './rebuild/doc/doc-rebuild.mjs?v=8f710e9c', ppt: './rebuild/ppt/ppt-rebuild.mjs?v=e134033f', pdf: './rebuild/pdf/pdf-rebuild.mjs?v=91b5e94b' };
+import { isPicKey, isPicWorkKey, picturesOf, editsOf, hasEdits, pictureWork } from './doc-picture-keys.mjs?v=2b61863c';
+const MODS = { rtf: './rebuild/rtf/rtf-rebuild.mjs?v=0daa7ea4', hwp: './rebuild/hwp/hwp-rebuild.mjs?v=f9f4eb3d', doc: './rebuild/doc/doc-rebuild.mjs?v=6a924f04', ppt: './rebuild/ppt/ppt-rebuild.mjs?v=88aac6f0', pdf: './rebuild/pdf/pdf-rebuild.mjs?v=d75dced2' };
 const friendly = (e, fallback) => (e && (e.code || e.friendly) && e.message ? e.message : fallback || 'This file could not be prepared for text editing. You can still read it.');
 const cssDone = new WeakSet();
 function css(doc) {
@@ -363,7 +363,7 @@ export async function rebuildEditor(ctx) {
     async exportTo(format, onChunk, signal, onProgress) {
       if (format === 'hwp' && hasPictures()) throw Object.assign(new Error('Pictures can be added when saving as HWPX. Choose HWPX to keep them.'), { friendly: true, hmpFriendly: true });
       syncModel(); onProgress?.(5);
-      const raw = picturesOf(store), edits = editsOf(store), withEdits = hasEdits(edits), P = raw.length || withEdits ? (pictureIds ||= await import('./doc-picture.mjs?v=6670fd3a')) : null, pictures = P ? P.rebuildPlaces(raw) : [], textEdits = [...store.edits.keys()].some(k => !isPicWorkKey(k));
+      const raw = picturesOf(store), edits = editsOf(store), withEdits = hasEdits(edits), P = raw.length || withEdits ? (pictureIds ||= await import('./doc-picture.mjs?v=ff310b78')) : null, pictures = P ? P.rebuildPlaces(raw) : [], textEdits = [...store.edits.keys()].some(k => !isPicWorkKey(k));
       if (kind === 'pdf' && (pictures.length || withEdits)) { // the PDF writer adds the pictures to the original file; the rebuilt model is only given when the words were changed too
         const r = await P.pdfWithPictures(file, pictures, { ...(textEdits ? { model, textEdits: true } : {}), ...(withEdits ? { edits } : {}), ...(pdfPassword() ? { password: pdfPassword() } : {}) });
         signal?.throwIfAborted(); await onChunk(r.blob); if (r.note) ui.toast(r.note); onProgress?.(100); return;

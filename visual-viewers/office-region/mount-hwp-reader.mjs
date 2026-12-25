@@ -1,15 +1,15 @@
 // HWP reader. .hwpx files go to mountLargeHwpx (default: the one HWPX window view, mount-hwpx-window-dev2.mjs).
-import {mountHwpxWindow} from './mount-hwpx-window-dev2.mjs?v=3b6a3427';
-import {readSavedHwpPreview} from './hwp-preview.mjs?v=a3728176';
+import {mountHwpxWindow} from './mount-hwpx-window-dev2.mjs?v=e3ad6047';
+import {readSavedHwpPreview} from './hwp-preview.mjs?v=757c8b48';
 import {imageToPdf} from './hwp-raster-pdf.mjs';
 import {workerRpc} from './worker-rpc.mjs?v=96ad73ac';
 import {pageSvgSize} from './page-svg-size.mjs?v=64fc4681';
-import {pictureRestorer} from './hwp-slim.mjs?v=0';
+import {pictureRestorer} from './hwp-slim.mjs?v=f470de5d';
 export {pageSvgSize};
 const SMALL_LIMIT=8*1024*1024;   // up to here the saved first-page preview is shown while the document loads; bigger files are drawn from a slim copy (hwp-slim.mjs)
-export async function mountHwpReader(file,container,{mountPdf,signal,mountLargeHwpx=mountHwpxWindow,workerFactory=()=>new Worker(new URL('./rhwp-body-worker.mjs?v=03dbcde0',import.meta.url),{type:'module'})}={}){
+export async function mountHwpReader(file,container,{mountPdf,signal,mountLargeHwpx=mountHwpxWindow,workerFactory=()=>new Worker(new URL('./rhwp-body-worker.mjs?v=37c090f1',import.meta.url),{type:'module'})}={}){
  if(/\.hwpx$/i.test(file.name))return mountLargeHwpx(file,container,{signal}).catch(e=>{if(signal?.aborted||e?.name==='AbortError')throw e;console.debug('HWPX open',e);throw new Error('This HWPX file could not be read. It may be empty, damaged, or not a real HWPX document.')});
- if(!mountPdf){({mountPdfFile:mountPdf}=await import('../pdf-viewer.mjs?v=4269caad'))}
+ if(!mountPdf){({mountPdfFile:mountPdf}=await import('../pdf-viewer.mjs?v=3c495373'))}
  const root=document.createElement('section'),bar=document.createElement('div'),holder=document.createElement('div'),status=document.createElement('span');
  Object.assign(root.style,{display:'flex',flexDirection:'column',width:'100%',height:'100%',minHeight:'0',overflow:'hidden'});
  Object.assign(bar.style,{display:'flex',alignItems:'center',flexWrap:'wrap',gap:'6px',padding:'5px'});

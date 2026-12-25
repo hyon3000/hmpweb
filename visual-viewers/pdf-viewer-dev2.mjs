@@ -83,17 +83,17 @@ export async function mountPdfFile(file, container, {signal}={}) {
   catch (error) { signal?.removeEventListener('abort',abort);viewer.destroy();throw error; }
   hideNavigation();
   // Scanned PDFs: offer text recognition (OCR). Lazy: nothing but this small module is fetched, and the models only after consent.
-  let ocr=null;import('./ocr/ocr-ui.mjs?v=87ab15b3').then(m=>{if(!signal?.aborted)ocr=m.attachOcr({frame,root:viewer.element,container,file,signal});}).catch(e=>console.debug('Text recognition unavailable',e));
+  let ocr=null;import('./ocr/ocr-ui.mjs?v=08805b78').then(m=>{if(!signal?.aborted)ocr=m.attachOcr({frame,root:viewer.element,container,file,signal});}).catch(e=>console.debug('Text recognition unavailable',e));
   return () => {signal?.removeEventListener('abort',abort);try{ocr?.destroy()}catch{}viewer.destroy()};
 }
 (globalThis.hmpVisualViewers ??= new Map()).set('pdf', mountPdfFile);
 
-import { mountXlsxRegionPreview } from './office-region/mount-region-preview.mjs?v=5628548f';
-import { mountOoxmlPreview } from './office-region/mount-ooxml-preview.mjs?v=bc1b70a0';
-import { mountContinuousOfficeDev2 } from './office-region/mount-continuous-office-dev2.mjs?v=d0c312fe';
-import { mountHwpReader } from './office-region/mount-hwp-reader.mjs?v=4269caad';
-import { mountHwpxWindow as mountLargeHwpxDev2 } from './office-region/mount-hwpx-window-dev2.mjs?v=3b6a3427';
-import { mountLegacyRegion } from './office-region/mount-legacy-region.mjs?v=8e8349be';
+import { mountXlsxRegionPreview } from './office-region/mount-region-preview.mjs?v=99ec1e98';
+import { mountOoxmlPreview } from './office-region/mount-ooxml-preview.mjs?v=21447f61';
+import { mountContinuousOfficeDev2 } from './office-region/mount-continuous-office-dev2.mjs?v=618266f9';
+import { mountHwpReader } from './office-region/mount-hwp-reader.mjs?v=3c495373';
+import { mountHwpxWindow as mountLargeHwpxDev2 } from './office-region/mount-hwpx-window-dev2.mjs?v=e3ad6047';
+import { mountLegacyRegion } from './office-region/mount-legacy-region.mjs?v=4face1d1';
 export const officeExtensions = new Set('hwp hwpx doc docx docm dot dotx odt ott rtf txt html htm fodt xls xlsx xlsm xlt xltx ods ots csv tsv fods ppt pptx pptm pps ppsx odp otp fodp odg otg fodg'.split(' '));
 function extension(file) { return (file.name || '').split('.').at(-1).toLowerCase(); }
 function officeNote(container,text) {
@@ -105,7 +105,7 @@ function officeNote(container,text) {
 // Word documents: page view with real formatting, tables, pictures and equations (any size: pages are streamed). If it cannot
 // draw the document, the text is still shown automatically, clearly labelled as text only.
 async function mountDocxPageView(file,container,signal) {
-  try { return await (await import('./office-region/mount-docx-html.mjs?v=c14f8128')).mountDocxPages(file,container,{signal}); }
+  try { return await (await import('./office-region/mount-docx-html.mjs?v=4663b23e')).mountDocxPages(file,container,{signal}); }
   catch(e) { signal?.throwIfAborted(); console.debug('Word page view unavailable; showing text only:',e); }
   const cleanup=await mountContinuousOfficeDev2(file,container,{kind:'docx',signal});
   officeNote(container,'Text only: the page layout of this document could not be drawn, so only its text is shown.');
@@ -125,8 +125,8 @@ export async function mountOfficeFile(file,container,{signal}={}) {
     return cleanup;
   }
   const legacy=['doc','dot','xls','xlt','ppt','pps'].includes(ext);
-  if(['xlsx','xlsm','xltx','xls','xlt','ods','ots','fods'].includes(ext)){try{return await (await import('./sheet-view.mjs?v=5bf76526')).mountSheetFile(file,container,{signal})}catch(e){signal?.throwIfAborted();console.debug('Sheet grid unavailable; using the page view:',e)}}
-  if(['ppt','pps','pot'].includes(ext)){try{const v=await (await import('./office-region/mount-ppt-pictures.mjs?v=0')).mountPptWithPictures(file,container,{signal});if(v)return v}catch(e){signal?.throwIfAborted();console.debug('PPT slide view unavailable; using the text view:',e)}}   // decks with pictures: slides (pictures can be clicked)
+  if(['xlsx','xlsm','xltx','xls','xlt','ods','ots','fods'].includes(ext)){try{return await (await import('./sheet-view.mjs?v=956dc741')).mountSheetFile(file,container,{signal})}catch(e){signal?.throwIfAborted();console.debug('Sheet grid unavailable; using the page view:',e)}}
+  if(['ppt','pps','pot'].includes(ext)){try{const v=await (await import('./office-region/mount-ppt-pictures.mjs?v=cc1112ae')).mountPptWithPictures(file,container,{signal});if(v)return v}catch(e){signal?.throwIfAborted();console.debug('PPT slide view unavailable; using the text view:',e)}}   // decks with pictures: slides (pictures can be clicked)
   let region=null,pictureView=false;
   if(['xlsx','xlsm','xltx'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'xlsx',signal});
   else if(['pptx','pptm','ppsx'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'pptx',signal});
@@ -134,7 +134,7 @@ export async function mountOfficeFile(file,container,{signal}={}) {
   else if(['ods','ots','fods'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'ods',signal});
   else if(['odp','otp','fodp'].includes(ext)) region=()=>mountContinuousOfficeDev2(file,container,{kind:'odp',signal});
   else if(['docx','docm','dotx'].includes(ext)) region=()=>mountDocxPageView(file,container,signal);
-  else if(legacy&&(ext==='doc'||ext==='dot')) region=async()=>{const c=await (await import('./office-region/mount-legacy-doc.mjs?v=0')).mountLegacyDoc(file,container,{signal,fallback:()=>mountContinuousOfficeDev2(file,container,{kind:ext,signal})});if(c?.pictures)pictureView=true;return c}; // Word files with pictures: drawn with their pictures; others: text preview
+  else if(legacy&&(ext==='doc'||ext==='dot')) region=async()=>{const c=await (await import('./office-region/mount-legacy-doc.mjs?v=49c82a79')).mountLegacyDoc(file,container,{signal,fallback:()=>mountContinuousOfficeDev2(file,container,{kind:ext,signal})});if(c?.pictures)pictureView=true;return c}; // Word files with pictures: drawn with their pictures; others: text preview
   else if(legacy) region=()=>mountContinuousOfficeDev2(file,container,{kind:ext,signal});
   // These types have no page renderer yet: their text is shown, and the label says so plainly.
   const textOnly=['doc','dot'].includes(ext), odfText=['odt','ott','fodt'].includes(ext);

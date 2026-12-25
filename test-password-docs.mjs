@@ -3,12 +3,12 @@
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import * as c from './visual-viewers/password/crypto.mjs?v=ea39d5cf';
-import { inspectOoxml, deriveKey, decryptPackage } from './visual-viewers/password/ooxml.mjs?v=327ebc30';
-import { encryptOoxml } from './visual-viewers/password/ooxml-write.mjs?v=bb54e3c9';
+import { inspectOoxml, deriveKey, decryptPackage } from './visual-viewers/password/ooxml.mjs?v=de6990de';
+import { encryptOoxml } from './visual-viewers/password/ooxml-write.mjs?v=10d9ab57';
 import { encryptStandard } from './tools/gen-password-fixtures.mjs';
-import { inspectZip, unlockZip, decryptZip, encryptZipAes } from './visual-viewers/password/zip.mjs?v=b0dafd27';
-import { inspectOdf, unlockOdf, decryptOdf, encryptOdf } from './visual-viewers/password/odf.mjs?v=10d6416d';
-import { inspectLegacy, unlockLegacy, decryptLegacy } from './visual-viewers/password/legacy.mjs?v=c3fa63ac';
+import { inspectZip, unlockZip, decryptZip, encryptZipAes } from './visual-viewers/password/zip.mjs?v=1c243b73';
+import { inspectOdf, unlockOdf, decryptOdf, encryptOdf } from './visual-viewers/password/odf.mjs?v=decc76a6';
+import { inspectLegacy, unlockLegacy, decryptLegacy } from './visual-viewers/password/legacy.mjs?v=a61b9d14';
 let bad = 0; const ok = (n, v, i = '') => { console.log((v ? 'PASS ' : 'FAIL ') + n, i); if (!v) bad++; };
 const hex = u => Buffer.from(u).toString('hex'), fromHex = s => Uint8Array.from(s.match(/../g) || [], x => parseInt(x, 16)), same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
 // --- known vectors ---

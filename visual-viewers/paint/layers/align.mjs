@@ -3,9 +3,9 @@
 // contrast) makes the match ignore brightness and exposure differences; a robust weight ignores things that moved.
 // A transform { dx, dy, angle, scale } moves a picture onto the reference:  p' = scale * R(angle) * (p - c) + c + (dx, dy),  c = the picture's centre,
 // R = the usual rotation (angle in degrees, positive = clockwise on screen).
-import { check, checkImg, resizeArea, makeLayer, fail, progress } from './util.mjs?v=0';
-import { reduce } from './pyramid.mjs?v=0';
-import { gaussBuf } from '../fx/core.mjs?v=0';
+import { check, checkImg, resizeArea, makeLayer, fail, progress } from './util.mjs?v=f3f2b050';
+import { reduce } from './pyramid.mjs?v=5f707777';
+import { gaussBuf } from '../fx/core.mjs?v=7a922d3f';
 
 const RAD = Math.PI / 180;
 function grayOf(l, maxSide) {

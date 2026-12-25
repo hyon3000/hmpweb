@@ -2,7 +2,7 @@
    Used by: the PSD viewer (hmp-psd-viewer.js), the bounded raster reader (visual-viewers/raster-region.js, also inside its worker)
    and Paint (visual-viewers/paint/io/psd.mjs, read and write).
    It is a plain script (no import/export) so a classic page script, a worker (importScripts) and an ES module can all use it:
-     browser page / worker:  globalThis.HMPPsdParse      node / ES module:  require() or import './psd-parse.js' then globalThis.HMPPsdParse
+     browser page / worker:  globalThis.HMPPsdParse      node / ES module:  require() or a side-effect import of this file, then globalThis.HMPPsdParse
    Everything reads through  read(position, length) -> Promise<Uint8Array>  so a file is never loaded as a whole.
    Pure structure code: header, section locations, image resources, layer records, PackBits, channel decoding, blend keys. */
 (function (g) {

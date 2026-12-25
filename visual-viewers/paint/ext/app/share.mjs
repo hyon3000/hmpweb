@@ -1,6 +1,6 @@
 // Share (checklist 245) and "Save at screen size for a wallpaper" (checklist 240), both in the File menu.
 // A browser cannot set the desktop wallpaper, so Paint saves a copy at the screen's pixel size and says how to set it.
-import { h } from '../../paint-ui.mjs?v=0';
+import { h } from '../../paint-ui.mjs?v=ff480f9c';
 
 // Pure: the size and placement of a picture on a wallpaper. mode 'fill' covers the screen (crops), 'fit' shows it all (bars).
 export function wallpaperPlacement(pw, ph, sw, sh, mode) {
@@ -14,7 +14,7 @@ export default {
   id: 'app.share',
   name: 'Share and wallpaper',
   setup(paint) {
-    paint.addStyle(new URL('./app.css?v=0', import.meta.url));
+    paint.addStyle(new URL('./app.css?v=53fddc41', import.meta.url));
     paint.addMenuItem({ menu: 'File', label: 'Share…', before: 'Print…', run: () => share() });
     paint.addMenuItem({ menu: 'File', label: 'Save at screen size for a wallpaper…', before: 'Print…', run: () => wallpaper() });
 

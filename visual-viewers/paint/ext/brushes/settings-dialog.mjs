@@ -1,9 +1,9 @@
 // The Brush settings window (loaded when first opened): Photoshop's Brush Settings panel for the current brush tool, with a
 // live preview stroke drawn by Paint's own brush engine, and the pen settings with a pressure curve and a pad to try the pen.
 // It stays open while you paint (it follows the tool you pick).
-import { Stroke } from '../../paint-brush.mjs?v=0';
-import { strokeExtras, provided, TOOL_NAMES } from './hook.mjs?v=0';
-import { DYN_DEFAULTS, CONTROLS, ANGLE_CONTROLS, CURVE_PRESETS, PRESETS, normDyn, dynActive, curveFn } from './dynamics-core.mjs?v=0';
+import { Stroke } from '../../paint-brush.mjs?v=d354ff1a';
+import { strokeExtras, provided, TOOL_NAMES } from './hook.mjs?v=a2ead4cb';
+import { DYN_DEFAULTS, CONTROLS, ANGLE_CONTROLS, CURVE_PRESETS, PRESETS, normDyn, dynActive, curveFn } from './dynamics-core.mjs?v=a4cd430a';
 
 const TABS = [['tip', 'Tip shape'], ['shape', 'Shape dynamics', 'shape'], ['scatter', 'Scattering', 'scatter'], ['color', 'Colour dynamics', 'color'], ['transfer', 'Transfer', 'transfer'], ['pen', 'Pen']];
 

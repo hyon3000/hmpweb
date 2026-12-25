@@ -1,9 +1,9 @@
 // Tests of the strokes effect pack (node, no browser). Run: node visual-viewers/paint/fx/pack-strokes.test.mjs
 // Extra: `--dump <dir> [photo|still]` writes every effect with its defaults as raw RGBA files + manifest.json (for contact sheets).
-import * as fx from './index.mjs';
+import * as fx from './index.mjs?v=de288e9c';
 import fs from 'node:fs';
 import path from 'node:path';
-import { PACK_META } from './packs.mjs';
+import { PACK_META } from './packs.mjs?v=41b35e4d';
 
 let pass = 0, fail = 0;
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('FAIL ' + msg); } };

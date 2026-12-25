@@ -1,8 +1,8 @@
 // Paint: path operations. Paths panel: Unite / Subtract / Intersect / Exclude the current path with another one (the result
 // replaces the current path and the other one is used up, like Inkscape's Path menu; undo brings both back), and Merge
 // shapes (the sub-paths of one path worked out with their own operations, Photoshop's Merge Shape Components).
-import { combinePaths, mergePath } from './boolean.mjs?v=0';
-import { setSubs, countAnchors } from './path-model.mjs?v=0';
+import { combinePaths, mergePath } from './boolean.mjs?v=6a93196c';
+import { setSubs, countAnchors } from './path-model.mjs?v=3b02e9c6';
 
 const NAMES = { unite: 'Unite paths', subtract: 'Subtract path', intersect: 'Intersect paths', exclude: 'Exclude paths' };
 const EMPTY = { unite: 'There is nothing to unite.', subtract: 'Nothing is left: the other path covers this one.', intersect: 'These paths do not overlap, so nothing is left.', exclude: 'Nothing is left: the paths cover each other exactly.' };

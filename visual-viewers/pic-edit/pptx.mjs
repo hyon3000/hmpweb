@@ -5,7 +5,7 @@
 //
 // Everything is text surgery on the slide XML with a small tag tree (offsets into the original text), so nothing else in a part changes:
 // no DOM, no re-serialising, works in Node and in the page.
-import { resolvePart, relPart } from '../office-region/ooxml-parts.mjs?v=0';
+import { resolvePart, relPart } from '../office-region/ooxml-parts.mjs?v=328752b0';
 
 export const EMU_PT = 12700;
 const dec = new TextDecoder(), enc = new TextEncoder();

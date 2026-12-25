@@ -12,9 +12,9 @@
 // comes. UTIF does not do the rest because its LZW never ends on a strip cut short (no end code), its whole-file reader
 // follows directory loops forever, and it handles neither planar files, 32-bit byte order nor the floating-point predictor.
 // raster-region.js (HMP's TIFF viewer) gives 8-bit screen pixels only. Pure module: no DOM; works in workers and in Node.
-import { tiffHeader, readIfd, encodeIfd, ifdSize, parseExif, buildExif, rational, TAG, DESCRIPTIVE_IFD0, TYPE_SIZE } from './exif.mjs?v=0';
-import { inflate, deflate } from '../../../office-region/flate.mjs?v=0';
-import { friendly } from '../../io/codec.mjs?v=0';
+import { tiffHeader, readIfd, encodeIfd, ifdSize, parseExif, buildExif, rational, TAG, DESCRIPTIVE_IFD0, TYPE_SIZE } from './exif.mjs?v=4623bfad';
+import { inflate, deflate } from '../../../office-region/flate.mjs?v=7806cbf2';
+import { friendly } from '../../io/codec.mjs?v=582f2b55';
 
 /** Default memory budget of readTiff: decoded sample bytes. */
 export const TIFF_LIMITS = { maxPixels: 300e6, maxBytes: 512 * 1024 * 1024 };

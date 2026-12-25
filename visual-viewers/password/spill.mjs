@@ -3,7 +3,7 @@
 // hwp-pw.mjs, odf.mjs. The crypto stays where it is; this file only moves bytes: copy the original into the temp file in steps, then patch
 // the decrypted stream bytes in place (same sizes, a CFB stream is addressed through its sector runs), or pipe a stream through a sink.
 import { SPILL_MIN } from '../opfs-temp.mjs';
-import { PwError } from './ooxml.mjs?v=327ebc30';
+import { PwError } from './ooxml.mjs?v=de6990de';
 export { SPILL_MIN };
 export const STEP = 1 << 20;
 // A sink for `size` bytes, or null (no temp scope given, file below the spill size, no OPFS, no free disk) -> the caller keeps its memory path.

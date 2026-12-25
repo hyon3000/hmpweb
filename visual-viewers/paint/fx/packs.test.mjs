@@ -1,7 +1,7 @@
 // Checks the effect-pack registry: every listed effect has a unique id, a known file, working code, friendly names and
 // well-formed parameters. Runs every effect once on a small picture. Run: node visual-viewers/paint/fx/packs.test.mjs
-import * as fx from './index.mjs';
-import { PACK_META, PACK_MODS } from './packs.mjs';
+import * as fx from './index.mjs?v=de288e9c';
+import { PACK_META, PACK_MODS } from './packs.mjs?v=41b35e4d';
 
 let pass = 0, fail = 0;
 const ok = (cond, msg) => { if (cond) pass++; else { fail++; console.log('FAIL', msg); } };

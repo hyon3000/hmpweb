@@ -1,9 +1,9 @@
 // Autosave and crash recovery (checklist 239): every few minutes and when the page is hidden, the pictures with unsaved
 // changes are copied into IndexedDB (after a quota check). When Paint opens and a copy is there, it asks "Recover your unsaved
 // picture?". The copy is removed after a successful save or a close that was confirmed.
-import { store, later, mp } from './store.mjs?v=0';
-import { docsFor } from './docs.mjs?v=0';
-import { Recovery, idbAdapter, packDoc, unpackDoc, ago, bytesOf } from './recovery-core.mjs?v=0';
+import { store, later, mp } from './store.mjs?v=70f6a263';
+import { docsFor } from './docs.mjs?v=da8ea3ac';
+import { Recovery, idbAdapter, packDoc, unpackDoc, ago, bytesOf } from './recovery-core.mjs?v=db5d05de';
 
 export default {
   id: 'app.recovery',

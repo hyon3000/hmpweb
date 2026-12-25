@@ -1,7 +1,7 @@
 // Separate a picture into layers: by colour (screen-print style), by tone, by object, or into tiles.
 // Every function returns layers bottom to top; putting them on top of each other gives the picture back.
-import { check, makeLayer, trimmedLayer, checkImg, fail, progress, parseColor, cropData } from './util.mjs?v=0';
-import { histogram, medianCut, kmeans, hex } from './quantize.mjs?v=0';
+import { check, makeLayer, trimmedLayer, checkImg, fail, progress, parseColor, cropData } from './util.mjs?v=f3f2b050';
+import { histogram, medianCut, kmeans, hex } from './quantize.mjs?v=cf527279';
 
 const clampInt = (v, lo, hi, d) => { v = Math.round(Number(v)); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; };
 

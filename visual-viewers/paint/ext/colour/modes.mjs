@@ -3,7 +3,7 @@
 // Image properties. Paint keeps editing in 8-bit sRGB: Grayscale and Indexed change the pixels for real (and saving can
 // then write 8-bit gray PNG, palette PNG / GIF); Lab and CMYK keep the pixels and show how they come out through Little CMS
 // (a soft proof), and TIFF / PSD can be saved in CMYK (files/raster-formats.mjs reads the mode).
-import { srgbDecode, srgbEncode, SRGB_Y } from './icc.mjs?v=0';
+import { srgbDecode, srgbEncode, SRGB_Y } from './icc.mjs?v=90be4d52';
 
 export const MODE_KEY = 'colour.mode';     // { mode: 'rgb' | 'gray' | 'indexed' | 'lab' | 'cmyk', palette?, dither?, cmyk? }
 export const SOURCE_KEY = 'files.source';  // what the opened file was (files/raster-formats.mjs): { format, bits, space, profile, ... }
@@ -73,10 +73,10 @@ export const DITHERS = [['none', 'None'], ['floyd-steinberg', 'Floyd–Steinberg
 // The palette for the picture and the conversion of RGBA data to it (the shared quantiser and dithering engine of the
 // effects library: fx/pack-geometry-quantize.mjs)
 export async function indexedPalette(img, { palette = 'from picture', colours = 256 } = {}, opts) {
-  const q = await import('../../fx/pack-geometry-quantize.mjs?v=0');
+  const q = await import('../../fx/pack-geometry-quantize.mjs?v=285449aa');
   return q.makePalette(palette, img, colours, opts);
 }
-export async function ditherTo(data, w, h, pal, method, opts) { const q = await import('../../fx/pack-geometry-quantize.mjs?v=0'); return q.ditherPixels(data, w, h, pal, method, opts); }
+export async function ditherTo(data, w, h, pal, method, opts) { const q = await import('../../fx/pack-geometry-quantize.mjs?v=285449aa'); return q.ditherPixels(data, w, h, pal, method, opts); }
 
 async function toIndexed(paint) {
   const st = paint.settings;
@@ -95,7 +95,7 @@ async function toIndexed(paint) {
   await paint.job('Indexed colour', async ({ signal, progress }) => {
     const img = paint.composite();
     const pal = await indexedPalette(img, values, { signal });
-    const q = await import('../../fx/pack-geometry-quantize.mjs?v=0'), nn = q.makeNearest(pal.colors);
+    const q = await import('../../fx/pack-geometry-quantize.mjs?v=285449aa'), nn = q.makeNearest(pal.colors);
     const colourFn = (r, g, b) => pal.colors[nn(r, g, b)];
     await convertAll(paint, 'Indexed colour', { mode: 'indexed', palette: pal.colors.map(c => c.slice(0, 3)), dither: values.dither, kind: values.palette },
       async (data, l) => { data.set(await ditherTo(data, l.width, l.height, pal, values.dither, { signal })); }, colourFn, { signal, progress });
@@ -107,7 +107,7 @@ async function toIndexed(paint) {
 const view = new WeakMap(); // per picture: { proof, gamut, setup: { kind: 'cmyk' | 'lab', name, icc, intent, bpc } } (not undone)
 export const viewState = doc => { let v = view.get(doc); if (!v) view.set(doc, v = { proof: false, gamut: false, setup: null }); return v; };
 let proofLoaded = false;
-const proofModule = () => import('./proof.mjs?v=0').then(m => { proofLoaded = true; return m; });
+const proofModule = () => import('./proof.mjs?v=3d7f29fc').then(m => { proofLoaded = true; return m; });
 
 async function setLab(paint) {
   await paint.step('Lab colour', async () => paint.setDocData(MODE_KEY, { mode: 'lab' }, 'Lab colour'));

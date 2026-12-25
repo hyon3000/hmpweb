@@ -1,6 +1,6 @@
 // Small private helpers of the strokes pack: line (stroke) smoothing in four directions, streak textures, luma planes.
 // Everything else comes from core.mjs, textures.mjs and the other filter files.
-import { hash2, gaussBuf, check } from './core.mjs?v=0';
+import { hash2, gaussBuf, check } from './core.mjs?v=7a922d3f';
 
 export const smooth = (a, b, x) => { const t = x <= a ? 0 : x >= b ? 1 : (x - a) / (b - a); return t * t * (3 - 2 * t); };
 // stroke directions as (dx, dy) in picture coordinates (y points down): '/' rises to the right

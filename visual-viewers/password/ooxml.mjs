@@ -3,7 +3,7 @@
 // streams "EncryptionInfo" and "EncryptedPackage" (MS-OFFCRYPTO). Supports Agile encryption (version 4.4: AES-128/192/256-CBC,
 // SHA-1/256/384/512) and Standard encryption (versions 2.2/3.2/4.2: AES-128/192/256-ECB). The package is decrypted in 4 KiB segments
 // straight from the file in ~1 MiB steps and returned as a Blob; the password is only used to derive keys and is never kept.
-import { openCfb } from '../office-region/cfb-range.mjs?v=2bd701e9';
+import { openCfb } from '../office-region/cfb-range.mjs?v=580cb335';
 import { SPILL_MIN } from '../opfs-temp.mjs';
 import { utf16le, concat, eq, hash, hashLen, aesCbcDecrypt, aesEcbDecrypt, wipe } from './crypto.mjs?v=ea39d5cf';
 export class PwError extends Error { constructor(code, message) { super(message || code); this.name = 'PwError'; this.code = code; } }

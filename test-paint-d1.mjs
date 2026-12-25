@@ -3,26 +3,26 @@
 // the Magnetic lasso (live-wire) and the Quick selection brush. Synthetic pictures only; no browser and no workers (the
 // features then do the work on the page, with the same code the workers run).
 // Run: node test-paint-d1.mjs
-import { App, DEFAULT_OPTS } from './visual-viewers/paint/paint.mjs?v=0';
-import { Ext } from './visual-viewers/paint/ext/index.mjs?v=0';
-import { FEATURES } from './visual-viewers/paint/ext/features.mjs?v=0';
-import { createDoc, getPixel } from './visual-viewers/paint/paint-doc.mjs?v=0';
-import { makeMask, rectMask, ellipseMask, polygonMask, combine, maskContours, polygonMaskBox } from './visual-viewers/paint/paint-mask.mjs?v=0';
-import { makeTool, pathCommands, pathPolygon, pathPolygons, handleIn, clonePath } from './visual-viewers/paint/paint-tools.mjs?v=0';
-import { installPathCommands, pathMask } from './visual-viewers/paint/paint-layers.mjs?v=0';
-import { menuDefs, TOOLBOX } from './visual-viewers/paint/paint-shell.mjs?v=0';
-import { traceMask, fitOutline } from './visual-viewers/paint/ext/paths/trace.mjs?v=0';
-import * as PM from './visual-viewers/paint/ext/paths/path-model.mjs?v=0';
-import { combinePaths, mergePath } from './visual-viewers/paint/ext/paths/boolean.mjs?v=0';
-import { edgeCost, LassoTrace, LiveWire } from './visual-viewers/paint/ext/select/livewire.mjs?v=0';
-import { quickSelect, planLevel, FINAL_PX } from './visual-viewers/paint/ext/select/quick-select-core.mjs?v=0';
-import magnetic, { spacingFor, edgeMaps } from './visual-viewers/paint/ext/select/magnetic-lasso.mjs?v=0';
-import fromSelection from './visual-viewers/paint/ext/paths/from-selection.mjs?v=0';
-import directSelect from './visual-viewers/paint/ext/paths/direct-select.mjs?v=0';
-import combineFeature from './visual-viewers/paint/ext/paths/combine.mjs?v=0';
-import pasteInto from './visual-viewers/paint/ext/select/paste-into.mjs?v=0';
-import quick from './visual-viewers/paint/ext/select/quick-select.mjs?v=0';
-import showPath from './visual-viewers/paint/ext/paths/show-path.mjs?v=0';
+import { App, DEFAULT_OPTS } from './visual-viewers/paint/paint.mjs?v=a2235004';
+import { Ext } from './visual-viewers/paint/ext/index.mjs?v=fb98e9f9';
+import { FEATURES } from './visual-viewers/paint/ext/features.mjs?v=fb98e9f9';
+import { createDoc, getPixel } from './visual-viewers/paint/paint-doc.mjs?v=87b894ff';
+import { makeMask, rectMask, ellipseMask, polygonMask, combine, maskContours, polygonMaskBox } from './visual-viewers/paint/paint-mask.mjs?v=f048b3f6';
+import { makeTool, pathCommands, pathPolygon, pathPolygons, handleIn, clonePath } from './visual-viewers/paint/paint-tools.mjs?v=6ff4752f';
+import { installPathCommands, pathMask } from './visual-viewers/paint/paint-layers.mjs?v=fec5ddf4';
+import { menuDefs, TOOLBOX } from './visual-viewers/paint/paint-shell.mjs?v=72c8d443';
+import { traceMask, fitOutline } from './visual-viewers/paint/ext/paths/trace.mjs?v=47733ede';
+import * as PM from './visual-viewers/paint/ext/paths/path-model.mjs?v=3b02e9c6';
+import { combinePaths, mergePath } from './visual-viewers/paint/ext/paths/boolean.mjs?v=6a93196c';
+import { edgeCost, LassoTrace, LiveWire } from './visual-viewers/paint/ext/select/livewire.mjs?v=d1f33fa4';
+import { quickSelect, planLevel, FINAL_PX } from './visual-viewers/paint/ext/select/quick-select-core.mjs?v=30e65593';
+import magnetic, { spacingFor, edgeMaps } from './visual-viewers/paint/ext/select/magnetic-lasso.mjs?v=a9bc2f97';
+import fromSelection from './visual-viewers/paint/ext/paths/from-selection.mjs?v=a3620699';
+import directSelect from './visual-viewers/paint/ext/paths/direct-select.mjs?v=03c98df8';
+import combineFeature from './visual-viewers/paint/ext/paths/combine.mjs?v=433e462d';
+import pasteInto from './visual-viewers/paint/ext/select/paste-into.mjs?v=af6c1fcc';
+import quick from './visual-viewers/paint/ext/select/quick-select.mjs?v=a2a6e277';
+import showPath from './visual-viewers/paint/ext/paths/show-path.mjs?v=358aa734';
 
 let pass = 0, fail = 0;
 const check = (ok, msg) => { if (ok) pass++; else { fail++; console.log("FAIL", msg); } if (process.env.D1_VERBOSE) console.log(ok ? "ok  " : "FAIL", msg); };

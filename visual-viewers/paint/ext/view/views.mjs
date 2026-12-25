@@ -2,9 +2,9 @@
 // view splits the picture area in two: the second view has its own zoom, scroll and turn (hold R and drag in it), shows
 // the same layers, selection, floating pictures and tool marks, and is redrawn as you paint in either view. Side by side
 // or one above the other (narrow windows start with one above the other); drag the bar between them to share the room.
-import { View } from '../../paint-view.mjs?v=0';
-import { attachPointer } from '../../paint-tools.mjs?v=0';
-import { viewOf, viewArea, appOf } from './view-api.mjs?v=0';
+import { View } from '../../paint-view.mjs?v=559e5be6';
+import { attachPointer } from '../../paint-tools.mjs?v=6ff4752f';
+import { viewOf, viewArea, appOf } from './view-api.mjs?v=bbe3c53b';
 
 // A View of the main view's picture with its own zoom, scroll and turn. It uses the main view's layer caches (so a change is
 // uploaded once), its floating pictures and previews (extras), feature marks (overlays), guides, grid and channel; the main
@@ -105,7 +105,7 @@ export default {
   id: 'view.views',
   name: 'Several views of one picture',
   setup(paint) {
-    paint.addStyle(new URL('./view.css?v=0', import.meta.url));
+    paint.addStyle(new URL('./view.css?v=2cc93ffc', import.meta.url));
     const v = new Views(paint);
     paint.addMenuItem({ menu: 'Window', label: 'New view', run: () => v.newView(), enabled: () => !v.open });
     paint.addMenuItem({ menu: 'Window', label: 'Views side by side', run: () => v.arrange('h'), enabled: () => v.open, checked: () => v.open && v.orient === 'h' });

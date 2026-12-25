@@ -1,18 +1,18 @@
 // Paint (File > Tools > Paint): Windows Paint, with the layers, selections, transforms, adjustments and effects of
 // Photoshop and GIMP. This module holds the picture, the history, the selection and every command; paint-shell.mjs
 // builds the window (menus, ribbon, toolbox, panels, status bar) and the dialogs.
-import { createDoc, createLayer, copyLayer, layerRect, intersect, union, readRegion, writeRegion, growLayer, compositeInto, contentBounds, History, getPixel, flattenRegion } from './paint-doc.mjs?v=0';
-import { makeMask, cloneMask, combine, invertMask, isEmpty, maskBounds, featherMask, smoothMask, growMask, shrinkMask, borderMask, floodMask } from './paint-mask.mjs?v=0';
-import { affine, chain, translate, rotation, scaling, skewing, bounds as mBounds, pixelBox, rotate90, flipH, flipV, resize as resizeImg, decompose, apply as applyM } from './paint-geom.mjs?v=0';
-import { renderGradient, putThrough, solidImage, patternImage, makePattern } from './paint-fill.mjs?v=0';
-import { View, composite } from './paint-view.mjs?v=0';
-import { attachPointer, makeTool, Float, selHandles } from './paint-tools.mjs?v=0';
-import { h, openDialog } from './paint-ui.mjs?v=0';
-import { installLayerCommands, installPathCommands, addLayers } from './paint-layers.mjs?v=0';
-import { effectList, effectDialog, gallery, repeatLast, fadeLast } from './paint-effects.mjs?v=0';
-import { decodeFile, docFromImage, viewerPicture, encode, writeFile, saveAsDialog, saveFormats, writeClipboard, readClipboard, printPicture, maxPixels, extOf, baseName, imageOfCanvas } from './paint-files.mjs?v=0';
-import { buildShell } from './paint-shell.mjs?v=0';
-import { loadFeatures, Ext } from './ext/index.mjs?v=0';
+import { createDoc, createLayer, copyLayer, layerRect, intersect, union, readRegion, writeRegion, growLayer, compositeInto, contentBounds, History, getPixel, flattenRegion } from './paint-doc.mjs?v=87b894ff';
+import { makeMask, cloneMask, combine, invertMask, isEmpty, maskBounds, featherMask, smoothMask, growMask, shrinkMask, borderMask, floodMask } from './paint-mask.mjs?v=f048b3f6';
+import { affine, chain, translate, rotation, scaling, skewing, bounds as mBounds, pixelBox, rotate90, flipH, flipV, resize as resizeImg, decompose, apply as applyM } from './paint-geom.mjs?v=30277c2e';
+import { renderGradient, putThrough, solidImage, patternImage, makePattern } from './paint-fill.mjs?v=ef2b0380';
+import { View, composite } from './paint-view.mjs?v=559e5be6';
+import { attachPointer, makeTool, Float, selHandles } from './paint-tools.mjs?v=6ff4752f';
+import { h, openDialog } from './paint-ui.mjs?v=ff480f9c';
+import { installLayerCommands, installPathCommands, addLayers } from './paint-layers.mjs?v=fec5ddf4';
+import { effectList, effectDialog, gallery, repeatLast, fadeLast } from './paint-effects.mjs?v=c1786244';
+import { decodeFile, docFromImage, viewerPicture, encode, writeFile, saveAsDialog, saveFormats, writeClipboard, readClipboard, printPicture, maxPixels, extOf, baseName, imageOfCanvas } from './paint-files.mjs?v=6e038783';
+import { buildShell } from './paint-shell.mjs?v=72c8d443';
+import { loadFeatures, Ext } from './ext/index.mjs?v=fb98e9f9';
 
 // The features listed in ext/features.mjs (tools, menus, panels, filters, formats... added through ext/index.mjs).
 const FEATURES = await loadFeatures();
@@ -698,7 +698,7 @@ export class App {
     return entry.out;
   }
   async renderStyles(l) {
-    const fx = this.fxModule || await (await import('./paint-adjust.mjs?v=0')).loadFx(); this.fxModule ||= fx;
+    const fx = this.fxModule || await (await import('./paint-adjust.mjs?v=f7dce328')).loadFx(); this.fxModule ||= fx;
     let img = { width: l.width, height: l.height, data: new Uint8ClampedArray(l.data) }, x = l.x, y = l.y;
     for (const s of l.styles.filter(s => s.on)) {
       const m = fx.margin(s.id, s.params) || {}, L = Math.ceil(m.left || 0), T = Math.ceil(m.top || 0), R = Math.ceil(m.right || 0), B = Math.ceil(m.bottom || 0);

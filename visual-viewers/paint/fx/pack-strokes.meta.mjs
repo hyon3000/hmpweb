@@ -1,5 +1,5 @@
 // The strokes effect pack: its list (code in pack-strokes.mjs). Build entries with F(id, name, group, 'pack-strokes', tier, preview, params).
-import { F, num, int, angle, color, bool, choice, point, levels, seed, text } from './meta.mjs?v=0';
+import { F, num, int, angle, color, bool, choice, point, levels, seed, text } from './meta.mjs?v=ea152cd8';
 const M = 'pack-strokes', B = 'Brush strokes', T = 'Texture', D = 'Distort';
 export const META = [
   F('accented-edges', 'Accented edges', B, M, 1, true, [int('width', 'Edge width', 1, 14, 2), int('brightness', 'Edge brightness', 0, 50, 38), int('smoothness', 'Smoothness', 1, 15, 5)]),

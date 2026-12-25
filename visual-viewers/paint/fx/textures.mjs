@@ -3,7 +3,7 @@
 //   texture(kind, w, h, { scale = 100, seed = 1 }) -> Float32Array of w*h heights, 0..1 (scale in %, 100 = natural size)
 //   relief(img, heights, { amount = 50, angle = 135, invert = false }) -> new img, lit as if printed on that surface
 //     amount 0..100 %, angle = light direction in degrees (0 = from the right, 90 = from the top, counter-clockwise)
-import { makeNoise, hash2 } from './core.mjs?v=0';
+import { makeNoise, hash2 } from './core.mjs?v=7a922d3f';
 
 export const TEXTURES = Object.freeze(['canvas', 'burlap', 'brick', 'sandstone', 'paper']);
 

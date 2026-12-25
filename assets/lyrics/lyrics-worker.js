@@ -295,7 +295,7 @@ async function doInit(m) {
   if (dtype === 'auto') dtype = 'q4';
   if (!T) {
     // Shared hosted-storage fetch (retry + fallback sources); absent helper = plain fetch as before.
-    if (!self.hmpStorage) { try { importScripts(new URL('../../hmp-storage-fetch.js?v=0', cfg.transformersUrl).href); } catch (_) {} }
+    if (!self.hmpStorage) { try { importScripts(new URL('../../hmp-storage-fetch.js?v=aab2be74', cfg.transformersUrl).href); } catch (_) {} }
     if (cfg.ortUrl) { const ort = await import(cfg.ortUrl); globalThis[Symbol.for('onnxruntime')] = ort; }   // transformers.js picks this ORT up instead of its bundled one
     T = await import(cfg.transformersUrl);
     const env = T.env;

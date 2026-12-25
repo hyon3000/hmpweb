@@ -1,7 +1,7 @@
 // Channels: decompose a picture into grey layers (GIMP: Colors > Components > Decompose) and compose them back.
 // Every layer is an opaque grey picture. A picture that is not fully opaque gets one more layer, "Alpha", so nothing is lost.
 // Layers made here also carry a 16-bit copy (layer.hi16) so that an untouched set comes back exact; once a layer is edited its 8-bit pixels are used.
-import { check, makeLayer, checkImg, fail, progress } from './util.mjs?v=0';
+import { check, makeLayer, checkImg, fail, progress } from './util.mjs?v=f3f2b050';
 
 export const MODES = Object.freeze(['rgb', 'rgba', 'hsv', 'hsl', 'lab', 'cmyk', 'ycbcr', 'alpha']);
 const NAMES = {

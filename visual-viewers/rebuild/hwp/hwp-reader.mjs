@@ -11,8 +11,8 @@
 //   tbl  = {rows:[[cell]], cols, w, h}   cell = {col,row,cs,rs,w,h,paras:[para]}
 //   pic  = {bin, w, h}
 import {recall, distOf} from '../../password/unlocked.mjs?v=07e223bd';
-import {openCfb} from '../../office-region/cfb-range.mjs?v=2bd701e9';
-import {placeholderPng} from './hwp-placeholder.mjs?v=cfab4c31';
+import {openCfb} from '../../office-region/cfb-range.mjs?v=580cb335';
+import {placeholderPng} from './hwp-placeholder.mjs?v=f4319678';
 import {colorFromBgr} from '../common/bytes.mjs?v=2922f7f6';
 import {inflateRaw as flateRaw} from '../../office-region/flate.mjs?v=7806cbf2';
 import {checkHwpHeader, recordAt} from '../../office-region/hwp-cfb-header.mjs?v=3996efbf';

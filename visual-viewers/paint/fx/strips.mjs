@@ -1,7 +1,7 @@
 // Bounded memory: filters that need big working buffers (premultiplied float copies, distance maps, edge planes) are run
 // on overlapping bands of rows. Each band carries enough extra rows around it (its "reach") that the pixels kept from it
 // are exactly the pixels whole-picture processing gives. Picture edges are the real edges, so edge handling is unchanged.
-import { gaussSupport, check } from './core.mjs?v=0';
+import { gaussSupport, check } from './core.mjs?v=7a922d3f';
 
 export const DEFAULT_BUDGET = 128 * 1024 * 1024;   // bytes of working memory, not counting the picture and its result
 const gs = s => gaussSupport(s);

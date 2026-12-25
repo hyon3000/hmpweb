@@ -1,17 +1,17 @@
 // Paint: layer commands and the panels of the Advanced view (Layers, History, Channels, Paths, Histogram, Adjustments,
 // Filters). Separating a picture into layers and combining layers use the layer library (layers/index.mjs) when it is there.
-import { createLayer, copyLayer, readRegion, writeRegion, layerRect, contentBounds, mergeDown as docMergeDown, applyMask, BLENDS, intersect, union } from './paint-doc.mjs?v=0';
-import { makeMask, combine, maskBounds, invertMask, polygonMaskBox, isEmpty } from './paint-mask.mjs?v=0';
-import { composite } from './paint-view.mjs?v=0';
-import { pathPolygons, subpathsOf, clonePath, transformPath, removePath, newPathName } from './paint-tools.mjs?v=0';
-import { Stroke } from './paint-brush.mjs?v=0';
-import { h, openDialog, numberField, paramControls } from './paint-ui.mjs?v=0';
-import { STILL_ADDING } from './paint-adjust.mjs?v=0';
-import { WorkerQueue } from './paint-jobs.mjs?v=0';
+import { createLayer, copyLayer, readRegion, writeRegion, layerRect, contentBounds, mergeDown as docMergeDown, applyMask, BLENDS, intersect, union } from './paint-doc.mjs?v=87b894ff';
+import { makeMask, combine, maskBounds, invertMask, polygonMaskBox, isEmpty } from './paint-mask.mjs?v=f048b3f6';
+import { composite } from './paint-view.mjs?v=559e5be6';
+import { pathPolygons, subpathsOf, clonePath, transformPath, removePath, newPathName } from './paint-tools.mjs?v=6ff4752f';
+import { Stroke } from './paint-brush.mjs?v=d354ff1a';
+import { h, openDialog, numberField, paramControls } from './paint-ui.mjs?v=ff480f9c';
+import { STILL_ADDING } from './paint-adjust.mjs?v=f7dce328';
+import { WorkerQueue } from './paint-jobs.mjs?v=82fe5375';
 
 const canvasImage = cv => ({ width: cv.width, height: cv.height, data: cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data });
 let layersLib = null, layersTried = null;
-export async function loadLayersLib() { if (layersLib) return layersLib; layersTried ||= import('./layers/index.mjs?v=0').then(m => (layersLib = m), () => null); return layersTried; }
+export async function loadLayersLib() { if (layersLib) return layersLib; layersTried ||= import('./layers/index.mjs?v=0d84e39a').then(m => (layersLib = m), () => null); return layersTried; }
 
 /* ===================== layer commands ===================== */
 export function installLayerCommands(app) {
@@ -142,7 +142,7 @@ export function installLayerCommands(app) {
 /* ===================== separate, select and combine (the layer library) ===================== */
 const friendlyErr = m => Object.assign(new Error(m), { friendly: true });
 // One worker runs the operations one after another (paint-jobs.mjs): cancelling one never ends another.
-const opJobs = new WorkerQueue(() => typeof Worker === 'undefined' ? null : new Worker(new URL('./paint-worker.mjs?v=0', import.meta.url), { type: 'module' }));
+const opJobs = new WorkerQueue(() => typeof Worker === 'undefined' ? null : new Worker(new URL('./paint-worker.mjs?v=c4ec3a8c', import.meta.url), { type: 'module' }));
 // Runs a heavy operation with a progress bar and Cancel: in the worker, or here when no worker can start.
 export async function runOp(app, op, args, title) {
   const ac = new AbortController(), bar = app.progress(title + '…', () => ac.abort(), { now: true });
@@ -153,7 +153,7 @@ export async function runOp(app, op, args, title) {
       return m.res;
     } catch (e) { if (!e.fallback) throw e; }
     await new Promise(r => setTimeout(r, 40)); // let the progress bar show first
-    const [L, ops] = await Promise.all([loadLayersLib(), import('./paint-ops.mjs?v=0')]);
+    const [L, ops] = await Promise.all([loadLayersLib(), import('./paint-ops.mjs?v=a41fbefc')]);
     if (!L) throw friendlyErr(STILL_ADDING);
     return ops.plain(ops.dispatch(L, op, args, { signal: ac.signal, onProgress: v => bar.set(v) }));
   } finally { bar.done(); }
@@ -325,7 +325,7 @@ async function exportAll(app, params) {
 /* ===================== layer styles (kept on the layer, drawn from their own render) ===================== */
 export async function layerStyleDialog(app) {
   const l = app.layer; if (!l) return;
-  const fx = app.fxModule || await (await import('./paint-adjust.mjs?v=0')).loadFx();
+  const fx = app.fxModule || await (await import('./paint-adjust.mjs?v=f7dce328')).loadFx();
   if (!fx?.list) { app.status(STILL_ADDING); return; }
   const light = fx.list().filter(m => m.group === 'Light');
   const styles = structuredClone(l.styles || []);
@@ -500,7 +500,7 @@ function histogramPanel(app) {
   const box = h('div', { class: 'pt-histo' }), cv = h('canvas', { width: 256, height: 120, class: 'pt-histcv', 'aria-label': 'Histogram' }), sel = h('select', { 'aria-label': 'Channel' }, ['luma', 'r', 'g', 'b', 'a'].map(k => h('option', { value: k, textContent: { luma: 'Brightness', r: 'Red', g: 'Green', b: 'Blue', a: 'Transparency' }[k] })));
   const stats = h('p', { class: 'pt-hint' });
   const draw = async () => {
-    const fx = app.fxModule || await (await import('./paint-adjust.mjs?v=0')).loadFx();
+    const fx = app.fxModule || await (await import('./paint-adjust.mjs?v=f7dce328')).loadFx();
     if (!fx?.histogram) { stats.textContent = STILL_ADDING; return; }
     const l = app.layer, d = app.doc, full = { x: 0, y: 0, w: d.width, h: d.height };
     let img = readRegion(l, full); const k = Math.min(1, Math.sqrt(1e6 / (d.width * d.height)));

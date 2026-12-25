@@ -12,11 +12,11 @@
 //                            (colour/depth.mjs), DefaultScale and Orientation
 //   session.render({ preview: true, maxSide })   the same from a small copy kept after the first pass (fast previews)
 // Used by raw-worker.mjs and, when no worker can start, on the page. No DOM.
-import { ByteSource, readTiff, parseTiff, T } from './raw-tiff.mjs?v=0';
-import { inflate } from '../../../office-region/flate.mjs?v=0';
-import { colourModel, rows, mmul, diag, mvec, XYZ_D50_TO_SRGB, XYZ_D50_TO_RIMM, D55, tempToXy, xyToTemp, illuminantTemp, toneCurve, cubicSpline, table, srgbEncode } from './raw-colour.mjs?v=0';
-import { CfaRows, blockOf, superRow } from './raw-demosaic.mjs?v=0';
-import { noise } from '../colour/depth.mjs?v=0';
+import { ByteSource, readTiff, parseTiff, T } from './raw-tiff.mjs?v=e1288471';
+import { inflate } from '../../../office-region/flate.mjs?v=7806cbf2';
+import { colourModel, rows, mmul, diag, mvec, XYZ_D50_TO_SRGB, XYZ_D50_TO_RIMM, D55, tempToXy, xyToTemp, illuminantTemp, toneCurve, cubicSpline, table, srgbEncode } from './raw-colour.mjs?v=f068bf91';
+import { CfaRows, blockOf, superRow } from './raw-demosaic.mjs?v=d7de9997';
+import { noise } from '../colour/depth.mjs?v=4914c719';
 
 export const unsupported = reason => Object.assign(new Error('Unsupported DNG: ' + reason), { unsupported: reason });
 const aborted = () => Object.assign(new Error('Cancelled'), { name: 'AbortError' });
@@ -337,7 +337,7 @@ export class RawSession {
   }
   async init() {
     const P = this.plan;
-    if (P.comp === 7 || P.comp === 34892) this.UT = await (await import('./tiff-codec.mjs?v=0')).loadUtif(); // UTIF.js, shared with the TIFF reader
+    if (P.comp === 7 || P.comp === 34892) this.UT = await (await import('./tiff-codec.mjs?v=a903b772')).loadUtif(); // UTIF.js, shared with the TIFF reader
     this.ops = {};
     for (const k of [1, 2, 3]) {
       const r = P.ops[k];

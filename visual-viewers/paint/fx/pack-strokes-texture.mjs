@@ -1,8 +1,8 @@
 // Strokes pack, Texture: craquelure, grain, mosaic tiles, patchwork, stained glass, texturizer.
-import { check, eachRow, hash2, makeNoise, blurRGBA, distanceToZero, toPremul } from './core.mjs?v=0';
-import { impl as stylize } from './stylize.mjs?v=0';
-import { texture, relief } from './textures.mjs?v=0';
-import { smooth, blurPlane, lineBlur } from './pack-strokes-util.mjs?v=0';
+import { check, eachRow, hash2, makeNoise, blurRGBA, distanceToZero, toPremul } from './core.mjs?v=7a922d3f';
+import { impl as stylize } from './stylize.mjs?v=a5154a5a';
+import { texture, relief } from './textures.mjs?v=3396e62b';
+import { smooth, blurPlane, lineBlur } from './pack-strokes-util.mjs?v=7dbcba63';
 
 const out4 = img => ({ width: img.width, height: img.height, data: new Uint8ClampedArray(img.data.length) });
 

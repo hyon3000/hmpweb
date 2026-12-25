@@ -9,9 +9,9 @@
 // are written with one more "$", so a key with one "$" is always such a tag. A tag of a newer Paint is kept as it was read
 // (with the files it names, under their own names), and so are files this version does not use. No canvas is used, so
 // colours under low alpha are kept exactly.
-import { readDirectory, readEntry } from '../../../doc-edit-zip.mjs?v=0';
-import { zipBlob } from '../../../rebuild/common/zip-writer.mjs?v=0';
-import { encodePng, decodePng, blobBytes, friendly } from '../../io/codec.mjs?v=0';
+import { readDirectory, readEntry } from '../../../doc-edit-zip.mjs?v=677f8fd7';
+import { zipBlob } from '../../../rebuild/common/zip-writer.mjs?v=0c7a7ca7';
+import { encodePng, decodePng, blobBytes, friendly } from '../../io/codec.mjs?v=582f2b55';
 
 export const MIME = 'application/x-hmpaint', VERSION = 1;
 const KNOWN = new Set(['format', 'version', 'app', 'doc', 'active', 'paths', 'guides', 'snapshots']);

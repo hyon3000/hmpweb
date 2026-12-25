@@ -16,7 +16,7 @@ export const HEIC_NOTE = "This HEIC photo can't be opened in this browser. Open 
 // Switches for tests (also reachable as the feature's .switches through Paint's feature list): browser false skips the
 // browser's own decoder, worker false runs the codecs on the page, codecs false acts as if HMP's codecs could not run here.
 export const switches = { browser: true, worker: true, codecs: true };
-const workerUrl = () => new URL('./avif-worker.mjs?v=0', import.meta.url);
+const workerUrl = () => new URL('./avif-worker.mjs?v=c6c0798f', import.meta.url);
 const extOf = name => (String(name || '').match(/\.([^.]+)$/)?.[1] || '').toLowerCase();
 
 export default {
@@ -35,7 +35,7 @@ export async function openPicture(paint, file) {
     try { return await paint.files.decode(file, { builtin: true }); } // null: the person cancelled (e.g. a very big picture)
     catch (e) { if (e?.name === 'AbortError') return null; } // the browser can't: HMP's own decoders below
   }
-  const ext = extOf(file.name), C = await import('./avif-codec.mjs?v=0');
+  const ext = extOf(file.name), C = await import('./avif-codec.mjs?v=b79c92bc');
   const bytes = new Uint8Array(await file.arrayBuffer());
   const info = C.probe(bytes);
   if (!info.kind) throw openFailure(paint, { reason: 'not-heif' }, ext);
@@ -64,12 +64,12 @@ export async function openPicture(paint, file) {
   }
   let { img, hdr, notes = [] } = out;
   if (hdr) { // PQ / HLG: Paint's HDR toning window (as for 32-bit files), on a smaller copy when one was asked for
-    const T = await import('../colour/tonemap.mjs?v=0');
+    const T = await import('../colour/tonemap.mjs?v=0c848f2b');
     if (k < 1) hdr = T.shrinkHdr(hdr, Math.max(1, Math.round(hdr.width * k)), Math.max(1, Math.round(hdr.height * k)));
     img = await T.toneMapDialog(paint, hdr, { title: 'HDR toning', fileName: file.name });
     if (!img) return null;
   } else if (k < 1) {
-    const { resize } = await import('../../paint-geom.mjs?v=0');
+    const { resize } = await import('../../paint-geom.mjs?v=30277c2e');
     img = await resize(img, Math.max(1, Math.round(img.width * k)), Math.max(1, Math.round(img.height * k)));
   }
   if (!notes.length) return { img };
@@ -95,7 +95,7 @@ export function openFailure(paint, why = {}, ext = '') {
 
 /* ---------- save ---------- */
 export async function savePicture(paint, { canvas = null } = {}) {
-  const [C, W] = await Promise.all([import('./avif-codec.mjs?v=0'), import('./avif-wasm.mjs?v=0')]);
+  const [C, W] = await Promise.all([import('./avif-codec.mjs?v=b79c92bc'), import('./avif-wasm.mjs?v=d03abbb2')]);
   if (!switches.codecs || !W.canRunAvif()) return pngInstead(paint, canvas, "This browser can't make AVIF files, so a PNG file was made instead.");
   const o = await askOptions(paint);
   if (!o) return null;

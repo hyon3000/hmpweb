@@ -5,8 +5,8 @@
 //    mount-continuous-office-dev2.mjs); a move there re-anchors the picture to the paragraph under the drop (pic-edit/odf.mjs, ref.part.tops);
 //  - text documents in the full page view (LibreOffice layout shown as PDF pages): only pictures anchored to a page, at their svg:x / y.
 // The file is read in pieces (streamChildren): one slide / paragraph at a time is parsed, only for the pages on screen, so memory stays small at any size.
-import { parseOdf, assignIds, imageDims, cropFromClip, effectiveClip, runsThrough, overTextSet, streamChildren, textPieces } from '../pic-edit/odf-frames.mjs?v=0';
-import { imageDpi } from '../doc-picture-xml.mjs?v=0';
+import { parseOdf, assignIds, imageDims, cropFromClip, effectiveClip, runsThrough, overTextSet, streamChildren, textPieces } from '../pic-edit/odf-frames.mjs?v=f7331d3c';
+import { imageDpi } from '../doc-picture-xml.mjs?v=4a4b4283';
 
 const EXT = /^(odt|ott|fodt|odp|otp|fodp|odg|otg|fodg)$/i, FLAT = /^fod[tpg]$/i, DRAW = /^(odp|otp|fodp|odg|otg|fodg)$/i;
 const MAX_IMG = 32 * 1048576;

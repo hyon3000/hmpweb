@@ -1,8 +1,8 @@
 // Paint feature: brush dynamics (Photoshop's Brush Settings: tip shape, shape dynamics, scattering, colour dynamics,
 // transfer) for every brush tool, and the pen settings (pressure curve; pressure on size, opacity and flow; pen tilt).
 // Settings are kept per tool; the pen settings are shared. Options bar: "Brush settings…"; also Edit > Brush settings….
-import { provide, provided, BRUSH_TOOLS, settingsTool } from './hook.mjs?v=0';
-import { DYN_DEFAULTS, normDyn, normPen, dynActive } from './dynamics-core.mjs?v=0';
+import { provide, provided, BRUSH_TOOLS, settingsTool } from './hook.mjs?v=a2ead4cb';
+import { DYN_DEFAULTS, normDyn, normPen, dynActive } from './dynamics-core.mjs?v=a4cd430a';
 
 export default {
   id: 'brushes.dynamics',
@@ -38,7 +38,7 @@ export default {
     const openSettings = async (toolId = paint.tool) => {
       const id = settingsTool(toolId);
       if (open?.isOpen()) { open.show(id); return; }
-      const { openBrushSettings } = await import('./settings-dialog.mjs?v=0');
+      const { openBrushSettings } = await import('./settings-dialog.mjs?v=8507cc40');
       open = openBrushSettings(paint, ctx, id);
     };
     ctx.openSettings = openSettings;
@@ -51,6 +51,6 @@ export default {
     });
     paint.addMenuItem({ menu: 'Edit', label: 'Brush settings…', after: 'Define brush preset…', run: () => openSettings() });
     paint.addCommand({ id: 'brushes.settings', name: 'Brush settings', run: (p, args) => openSettings(args?.tool) });
-    paint.addStyle(new URL('./brushes.css?v=0', import.meta.url).href);
+    paint.addStyle(new URL('./brushes.css?v=c1430c7d', import.meta.url).href);
   },
 };

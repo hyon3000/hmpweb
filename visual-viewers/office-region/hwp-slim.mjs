@@ -3,7 +3,7 @@
 //   slimHwp(file)         -> a small .hwp with the same text and layout (DocInfo, BodyText, ...) where every BinData picture is a tiny marker PNG that names the real picture stream;
 //   restorePictures(svg)  -> the page SVG rHWP drew from it, with each marker replaced by the real picture (read from the original file when this page is shown, shrunk to the size it is drawn at).
 // The original file is never copied and nothing is written back: pictures are read on demand with the bounded CFB reader (cfb-range.mjs), one at a time.
-import {openCfb} from './cfb-range.mjs?v=2bd701e9';
+import {openCfb} from './cfb-range.mjs?v=580cb335';
 import {writeCfb} from '../password/cfb-write.mjs?v=2c524455';
 import {crc32} from './zip-build.mjs?v=36bc7e2a';
 import {deflate, inflate, inflateRaw} from './flate.mjs?v=7806cbf2';

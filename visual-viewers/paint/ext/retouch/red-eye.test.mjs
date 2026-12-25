@@ -3,10 +3,10 @@
 // red square badge, a red L-shaped patch and red lips. Pure functions with measured numbers, then the tool and the effect
 // in a Paint window without a browser (one undo step, undo/redo, selection, locked layer, messages).
 // Run: node visual-viewers/paint/ext/retouch/red-eye.test.mjs
-import feature, { redness, findPupil, findPupilInBox, findRedEyes, pupilMask, fixPupil } from './red-eye.mjs?v=0';
-import { headlessApp, apiOf, drag, counter, image, valueNoise, rand, setLayerImage, tick, createLayer } from './testkit.mjs?v=0';
-import { effectList, applyEffect } from '../../paint-effects.mjs?v=0';
-import { makeMask } from '../../paint-mask.mjs?v=0';
+import feature, { redness, findPupil, findPupilInBox, findRedEyes, pupilMask, fixPupil } from './red-eye.mjs?v=8879ec42';
+import { headlessApp, apiOf, drag, counter, image, valueNoise, rand, setLayerImage, tick, createLayer } from './testkit.mjs?v=8fcd655a';
+import { effectList, applyEffect } from '../../paint-effects.mjs?v=c1786244';
+import { makeMask } from '../../paint-mask.mjs?v=f048b3f6';
 
 const check = counter('red eye');
 const t0 = Date.now();

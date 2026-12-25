@@ -6,8 +6,8 @@
 // on top with 'source-atop' (the picture keeps its transparency). On screen the adjusted copy is kept, and the next frame
 // redoes only the rectangle that changed below (painting on a lower layer stays fast). Saved files and merges get the full
 // picture adjusted at full size.
-import { ADJUST, isAdjust, effectsNow, effects, loadRunner, copyImage, isScreen, targetRect, canvasOf, resetCtx, drawMatte, diffBox, historyKey, openTiles } from './common.mjs?v=0';
-import { KINDS, KIND, resolveKind, kindRunner, defaultParams } from './adjust-kinds.mjs?v=0';
+import { ADJUST, isAdjust, effectsNow, effects, loadRunner, copyImage, isScreen, targetRect, canvasOf, resetCtx, drawMatte, diffBox, historyKey, openTiles } from './common.mjs?v=983fb691';
+import { KINDS, KIND, resolveKind, kindRunner, defaultParams } from './adjust-kinds.mjs?v=cac34fbf';
 
 const previews = new WeakMap(); // layer -> { params, ver } while its settings window is open (not in the history)
 // layer -> { by: canvas -> what that screen showed last, last } (see screenAdjusted): one entry per view, so a second view
@@ -180,7 +180,7 @@ export default {
   id: 'live.adjust',
   name: 'Adjustment layers',
   setup(paint) {
-    paint.addStyle(new URL('./live.css?v=0', import.meta.url));
+    paint.addStyle(new URL('./live.css?v=3600acf1', import.meta.url));
     paint.addLayerType({
       type: ADJUST, pixels: false, mark: '◐',
       note: 'This is an adjustment layer: it has no pixels. Paint on its mask (the white thumbnail) to choose where it changes the picture, or pick a picture layer.',

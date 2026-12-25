@@ -1,7 +1,7 @@
 // Tests of the scene effect pack (lighting, light rays, rainbow, fibres, bokeh, sparkles, water, fog, rain, snow, frames).
 // Run: node visual-viewers/paint/fx/pack-scene.test.mjs   Set SCENE_SHEETS=<folder> to also write one PNG per effect for contact sheets.
-import * as fx from './index.mjs';
-import { PACK_META } from './packs.mjs';
+import * as fx from './index.mjs?v=de288e9c';
+import { PACK_META } from './packs.mjs?v=41b35e4d';
 import { deflateSync } from 'node:zlib';
 import { writeFileSync, mkdirSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';

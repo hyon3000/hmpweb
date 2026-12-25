@@ -1,12 +1,12 @@
 // The artistic effect pack: the code of the effects listed in pack-artistic.meta.mjs. Helpers come from core.mjs and the other filter files.
 // Private steps (nothing in the library gave them): paintStrokes, solid, finish, vnoise, lumaPlane, blurPlane (all in pack-artistic-kit.mjs).
-import { blurRGBA, gaussBuf, clamp, hash2, makeNoise, parseColor, eachRow, check, warp, rgb2hsl, hsl2rgb } from './core.mjs?v=0';
-import { impl as stylize } from './stylize.mjs?v=0';
-import { impl as adjust } from './adjust.mjs?v=0';
-import { impl as sharpen } from './sharpen.mjs?v=0';
-import { medianData } from './blur.mjs?v=0';
-import { texture, relief } from './textures.mjs?v=0';
-import { smoothstep, lightDeg, lumaPlane, blurPlane, solid, finish, asImg, vnoise, paintStrokes } from './pack-artistic-kit.mjs?v=0';
+import { blurRGBA, gaussBuf, clamp, hash2, makeNoise, parseColor, eachRow, check, warp, rgb2hsl, hsl2rgb } from './core.mjs?v=7a922d3f';
+import { impl as stylize } from './stylize.mjs?v=a5154a5a';
+import { impl as adjust } from './adjust.mjs?v=c688261e';
+import { impl as sharpen } from './sharpen.mjs?v=e603cdd0';
+import { medianData } from './blur.mjs?v=8f40336d';
+import { texture, relief } from './textures.mjs?v=3396e62b';
+import { smoothstep, lightDeg, lumaPlane, blurPlane, solid, finish, asImg, vnoise, paintStrokes } from './pack-artistic-kit.mjs?v=f4a34381';
 
 const oil = (data, w, h, radius, detail, opts) => stylize['oil-paint'](asImg(w, h, data), { radius: clamp(Math.round(radius), 1, 30), detail }, opts).data;
 const gauss = (data, w, h, s, opts) => (s > 0.3 ? blurRGBA(asImg(w, h, data), s, s, opts) : data);

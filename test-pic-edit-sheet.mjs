@@ -3,11 +3,11 @@
 // Set PICSHEET_OUT=<dir> to also keep the saved files there (the LibreOffice check in test-pic-edit-sheet-lo.py reads them).
 import {deflateRawSync,deflateSync} from 'node:zlib';
 import {mkdirSync,writeFileSync} from 'node:fs';
-import {saveSheetFile,readSheetPictures} from './visual-viewers/sheet-pictures.mjs?v=0';
-import {readDirectory,readEntry} from './visual-viewers/doc-edit-zip.mjs?v=1b63028d';
+import {saveSheetFile,readSheetPictures} from './visual-viewers/sheet-pictures.mjs?v=6f0f93f9';
+import {readDirectory,readEntry} from './visual-viewers/doc-edit-zip.mjs?v=677f8fd7';
 import {crc32} from './visual-viewers/office-region/zip-build.mjs?v=36bc7e2a';
-import {picId} from './visual-viewers/sheet-pic-xlsx.mjs?v=0';
-import {odsId} from './visual-viewers/sheet-pic-ods.mjs?v=0';
+import {picId} from './visual-viewers/sheet-pic-xlsx.mjs?v=039290f0';
+import {odsId} from './visual-viewers/sheet-pic-ods.mjs?v=cf91b527';
 
 let bad=0,good=0;const check=(c,m)=>{console.log((c?'ok   ':'FAIL ')+m);if(c)good++;else bad++};
 const enc=new TextEncoder(),dec=new TextDecoder(),near=(a,b,t=0.6)=>Math.abs(a-b)<=t;
@@ -225,7 +225,7 @@ if(process.env.PICSHEET_OUT){
 
 // ---- the <drawing> tag put into a sheet as a stream: the same result however the bytes are cut into chunks
 {
- const {insertDrawingStream}=await import('./visual-viewers/sheet-save-xlsx.mjs?v=0');
+ const {insertDrawingStream}=await import('./visual-viewers/sheet-save-xlsx.mjs?v=d10b1a04');
  const rows='<row r="1"><c r="A1"><v>1</v></c></row><row r="2"><c r="A2" t="inlineStr"><is><t>a &lt;sheetData&gt; in text</t></is></c></row>';
  const docs={
   plain:`<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><dimension ref="A1:A2"/><sheetData>${rows}</sheetData><pageMargins left="1"/></worksheet>`,
@@ -247,7 +247,7 @@ if(process.env.PICSHEET_OUT){
 }
 // ---- a package part replaced by a stream is a valid zip entry (data descriptor, CRC, sizes) and the rest is copied as it was
 {
- const {ZipPkg}=await import('./visual-viewers/sheet-save-xlsx.mjs?v=0');
+ const {ZipPkg}=await import('./visual-viewers/sheet-save-xlsx.mjs?v=d10b1a04');
  const big='<root>'+'x'.repeat(300000)+'</root>',z=makeZip([['a.xml','<a/>'],['b.xml',big],['c.txt','tail']]);
  const f=Object.assign(new Blob([z]),{name:'t.zip'});
  const pkg=await ZipPkg.open(f);

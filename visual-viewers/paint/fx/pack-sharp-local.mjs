@@ -1,7 +1,7 @@
 // Local-contrast effects of the sharp pack: Sharpen edges only, Clarity, Texture, Enhance details, Dehaze.
 // They work on the luminance (colours keep their chroma) except Dehaze, which needs all three colours.
-import { clone, gaussBuf, boxBlurBuf } from './core.mjs?v=0';
-import { lumaPlane, applyLuma, noiseSigma, smooth } from './pack-sharp-core.mjs?v=0';
+import { clone, gaussBuf, boxBlurBuf } from './core.mjs?v=7a922d3f';
+import { lumaPlane, applyLuma, noiseSigma, smooth } from './pack-sharp-core.mjs?v=025af77b';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);

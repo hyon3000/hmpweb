@@ -1,8 +1,8 @@
 // Tests of the tone pack ("Photo looks"): measured known-pattern checks, seeds, alpha, 1x1, extreme params, timing table.
 // Run: node visual-viewers/paint/fx/pack-tone.test.mjs      Contact sheet tiles: node ... --tiles <dir> [1|2]
-import * as fx from './index.mjs';
-import { META } from './pack-tone.meta.mjs';
-import { makeNoise, rng, luma } from './core.mjs';
+import * as fx from './index.mjs?v=de288e9c';
+import { META } from './pack-tone.meta.mjs?v=3d6582eb';
+import { makeNoise, rng, luma } from './core.mjs?v=7a922d3f';
 import zlib from 'node:zlib';
 import fs from 'node:fs';
 

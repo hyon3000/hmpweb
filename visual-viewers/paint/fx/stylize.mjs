@@ -1,5 +1,5 @@
 // Stylize, edge and artistic filters.
-import { clamp, clamp8, clone, eachRow, rng, hash2, blurRGBA, check } from './core.mjs?v=0';
+import { clamp, clamp8, clone, eachRow, rng, hash2, blurRGBA, check } from './core.mjs?v=7a922d3f';
 
 function lumaPlane(d, n) { const L = new Float32Array(n); for (let p = 0, i = 0; p < n; p++, i += 4) L[p] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]; return L; }
 const at = (L, w, h, x, y) => L[(y < 0 ? 0 : y >= h ? h - 1 : y) * w + (x < 0 ? 0 : x >= w ? w - 1 : x)];

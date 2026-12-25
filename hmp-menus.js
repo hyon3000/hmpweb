@@ -65,7 +65,7 @@ const msg=document.createElement('p');msg.className='pt-loading';msg.setAttribut
 const shut=document.createElement('button');shut.type='button';shut.textContent='Close';shut.hidden=true;shut.onclick=()=>globalThis.hmpTools?.close?.('paint');
 d.append(msg,shut);document.body.append(d);
 let api=null,loading=null;
-const load=()=>loading||=Promise.all([new Promise(res=>{const l=document.createElement('link');l.rel='stylesheet';l.href='./visual-viewers/paint/paint.css?v=0';l.onload=l.onerror=res;document.head.append(l)}),import('./visual-viewers/paint/paint.mjs?v=0')]).then(([,m])=>api=m.mount(d)).catch(e=>{console.error('[paint]',e);loading=null;msg.textContent='Paint could not start. Reload the page and try again.';shut.hidden=false;return null});
+const load=()=>loading||=Promise.all([new Promise(res=>{const l=document.createElement('link');l.rel='stylesheet';l.href='./visual-viewers/paint/paint.css?v=7fe98f55';l.onload=l.onerror=res;document.head.append(l)}),import('./visual-viewers/paint/paint.mjs?v=a2235004')]).then(([,m])=>api=m.mount(d)).catch(e=>{console.error('[paint]',e);loading=null;msg.textContent='Paint could not start. Reload the page and try again.';shut.hidden=false;return null});
 const reg=()=>globalThis.hmpTools?.register('paint',{open(){load().then(a=>{if(a&&d.open)a.onOpen()})},close(){api?.onClose()},beforeClose:()=>api?api.confirmClose():true});
 if(!reg())addEventListener('DOMContentLoaded',reg,{once:true});
 // other parts of HMP can open a picture file in Paint: hmpPaint.open(file)

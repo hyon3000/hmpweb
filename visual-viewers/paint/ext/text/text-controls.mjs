@@ -2,8 +2,8 @@
 // warp and text-on-path, kept on the text layer (layer.text.fx) so it stays editable. The same controls are in the Character
 // panel (Advanced view) and in small windows opened from the options bar. While a text is being typed they change it; without
 // one they set the defaults of the next text.
-import { normFx, defaultFx, WARP_STYLES } from './text-layout.mjs?v=0';
-import { hex, parseHex } from '../../paint-ui.mjs?v=0';
+import { normFx, defaultFx, WARP_STYLES } from './text-layout.mjs?v=fac0f6d8';
+import { hex, parseHex } from '../../paint-ui.mjs?v=ff480f9c';
 
 export default {
   id: 'text.character',

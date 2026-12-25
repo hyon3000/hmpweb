@@ -2,7 +2,7 @@
 // In: { n, src: { width, height, data } (the layer with a clear border of pad pixels), pad, w, h, field: { s, gw, gh, d } }.
 // Out: { n, progress } now and then, then { n, img: { width, height, data } } (the buffer is handed over, not copied), or
 // { n, error } with a plain sentence. The page fallback runs the same engine (liquify-field.mjs renderFullAsync).
-import { renderFull } from './liquify-field.mjs?v=0';
+import { renderFull } from './liquify-field.mjs?v=5bc15cc2';
 
 // One job; post(message, transfer) answers. Exported so tests can call it without a worker.
 export function onJob(msg, post) {

@@ -1,5 +1,5 @@
 // The lens effect pack: its list (code in pack-lens.mjs). Build entries with F(id, name, group, 'pack-lens', tier, preview, params).
-import { F, num, int, angle, color, bool, choice, point, levels, seed, text } from './meta.mjs?v=0';
+import { F, num, int, angle, color, bool, choice, point, levels, seed, text } from './meta.mjs?v=ea152cd8';
 const M = 'pack-lens';
 export const META = [
   F('tilt-shift', 'Tilt-shift (miniature)', 'Blur', M, 1, false, [

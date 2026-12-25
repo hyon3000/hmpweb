@@ -2,7 +2,7 @@
 // HMP's adjustments (paint-adjust.mjs: HMPVideoColor.still, HMPEditorFx) or the filter library (fx/adjust.mjs). No colour
 // maths here. Every kind is a point operation (each pixel's new colour depends only on its old colour), so a part of the
 // picture gives the same pixels as the whole: the screen can redo only the part that changed.
-import { effectById, syncRunner, mixResult } from './common.mjs?v=0';
+import { effectById, syncRunner, mixResult } from './common.mjs?v=983fb691';
 
 const isSelective = e => /selective[-_ .]?colou?r/i.test(e.id) || /^selective colou?r/i.test(e.name || '');
 // [kind, name, effect id or finder, extra]; null = a separator in the menu

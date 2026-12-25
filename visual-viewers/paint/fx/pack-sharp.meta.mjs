@@ -1,5 +1,5 @@
 // The sharp effect pack: its list (code in pack-sharp.mjs and the pack-sharp-*.mjs files beside it).
-import { F, num, int, angle, color, bool, choice, point, levels, seed, text } from './meta.mjs?v=0';
+import { F, num, int, angle, color, bool, choice, point, levels, seed, text } from './meta.mjs?v=ea152cd8';
 export const META = [
   F('focus-fix', 'Fix blurry photo', 'Sharpen', 'pack-sharp', 1, false, [
     num('strength', 'Strength %', 0, 200, 100), num('blur', 'Blur size in pixels (0 = find it automatically)', 0, 30, 0, 0.1),

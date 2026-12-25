@@ -3,7 +3,7 @@
 //
 // makeDabber(cfg) gives the function the brush engine (paint-brush.mjs, option "dabs") calls for each spacing step of a
 // stroke; it answers the dabs to lay there: [{ x, y, size, angle, roundness, flipX, flipY, color, opacity, flow }].
-import { rgb2hsl, hsl2rgb } from '../../fx/core.mjs?v=0';
+import { rgb2hsl, hsl2rgb } from '../../fx/core.mjs?v=7a922d3f';
 
 // What can steer a setting (Photoshop's "Control"): the last two only for the angle.
 export const CONTROLS = Object.freeze([['off', 'Off'], ['fade', 'Fade'], ['pressure', 'Pen pressure'], ['tilt', 'Pen tilt']]);

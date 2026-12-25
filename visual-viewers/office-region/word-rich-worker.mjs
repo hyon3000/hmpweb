@@ -1,6 +1,6 @@
 // Worker for the .docx page view: one open file, pages on request (see word-rich-region.mjs).
 import {bindPrefixCache,openOpfsPrefixStore,createPrefixCache} from './zip-prefix-cache.mjs?v=6db3cd95';
-import {openWordRich,readWordPage,walkWordPages} from './word-rich-region.mjs?v=9db21f0d';
+import {openWordRich,readWordPage,walkWordPages} from './word-rich-region.mjs?v=1c0b9126';
 let ctx=null,file=null,active=null;
 self.onmessage=async({data})=>{
  if(data?.type==='cancel'){active?.abort();return}

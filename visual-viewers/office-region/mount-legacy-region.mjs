@@ -5,7 +5,7 @@ export async function mountLegacyRegion(file,container){
  const button=t=>{const e=document.createElement('button');e.textContent=t;bar.append(e);return e},number=(label,value)=>{const e=document.createElement('input');e.type='number';e.min='1';e.value=value;e.style.width='72px';e.setAttribute('aria-label',label);bar.append(e);return e};
  const prev=button('Previous'),page=number('Range number','1'),next=button('Next'),sheet=number('Sheet number','1'),col=number('First column number','1'),go=button('Go');bar.append(status);
  // One worker request helper (worker-rpc.mjs): id-checked replies, 2 min timeout that terminates the worker.
- const rpc=workerRpc(()=>new Worker(new URL('./legacy-worker.mjs?v=01a9f587',import.meta.url),{type:'module'}),{timeout:120000,name:'Document'});let closed=false,busy=false,last=null;
+ const rpc=workerRpc(()=>new Worker(new URL('./legacy-worker.mjs?v=4100061d',import.meta.url),{type:'module'}),{timeout:120000,name:'Document'});let closed=false,busy=false,last=null;
  const ext=file.name.split('.').pop().toLowerCase(),isXls=['xls','xlt'].includes(ext);sheet.hidden=col.hidden=!isXls;
  function cleanup(){closed=true;rpc.close();root.remove()}
  async function request(type,params){if(closed)throw Error('Closed');return (await rpc.request(type,params)).result}

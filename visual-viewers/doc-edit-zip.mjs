@@ -4,7 +4,7 @@
 // only where a value does not fit the classic 16/32-bit fields.
 import {crc32,zip64Extra,endRecords,Z32} from './office-region/zip-build.mjs?v=36bc7e2a';
 import {readCentralDirectory} from './office-region/zip-core.mjs?v=f42637e0';
-import {deflateStream} from './rebuild/common/zip-writer.mjs?v=0';
+import {deflateStream} from './rebuild/common/zip-writer.mjs?v=0c7a7ca7';
 import {inflate as flateInflate,deflate as flateDeflate,FlateLimit} from './office-region/flate.mjs?v=7806cbf2';
 const u16 = (b, o) => b[o] | b[o + 1] << 8, u32 = (b, o) => (b[o] | b[o + 1] << 8 | b[o + 2] << 16 | b[o + 3] << 24) >>> 0;
 export {crc32};

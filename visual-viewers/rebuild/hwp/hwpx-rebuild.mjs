@@ -4,7 +4,7 @@
 // central directory; unchanged parts are copied as compressed bytes (no recompression).
 import {FORMATS, scan, applyEdits as patchXml, diffParagraph} from '../../doc-edit-xml.mjs?v=b8506a69';
 import {capsFor} from '../common/charfmt.mjs?v=a7f94eec';
-import {readDirectory, readEntry, writePatched} from '../../doc-edit-zip.mjs?v=1b63028d';
+import {readDirectory, readEntry, writePatched} from '../../doc-edit-zip.mjs?v=677f8fd7';
 import {openHwpxPackage} from '../../office-region/hwpx-package.mjs?v=b27fa239';
 
 export const outputExt = 'hwpx';
@@ -116,7 +116,7 @@ export async function save(model, {signal, pictures} = {}) {
   });
   if (ex.header && ex.header !== header0) rep.set('Contents/header.xml', enc.encode(ex.header));
   if (pictures?.length) {
-    const {addPictures} = await import('../../doc-picture-xml.mjs?v=dec7fd42');
+    const {addPictures} = await import('../../doc-picture-xml.mjs?v=4a4b4283');
     const added = await addPictures('hwpx', async n => rep.get(n) || await readEntry(model.dir, n, limits.maxPartBytes), pictures, {parts: model.parts.map(x => x.name), original: n => readEntry(model.dir, n, limits.maxPartBytes), names: model.dir.entries.map(e => e.name)});
     for (const [n, b] of added) rep.set(n, b);
   }

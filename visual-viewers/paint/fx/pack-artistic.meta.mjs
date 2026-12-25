@@ -1,5 +1,5 @@
 // The artistic effect pack: its list (code in pack-artistic.mjs). Build entries with F(id, name, group, 'pack-artistic', tier, preview, params).
-import { F, num, int, angle, color, bool, choice, point, levels, seed, text } from './meta.mjs?v=0';
+import { F, num, int, angle, color, bool, choice, point, levels, seed, text } from './meta.mjs?v=ea152cd8';
 const A = (id, name, preview, params) => F(id, name, 'Artistic', 'pack-artistic', 1, preview, params);
 const SURFACES = ['canvas', 'brick', 'burlap', 'sandstone'];
 const LIGHTS = ['top left', 'top', 'top right', 'left', 'right', 'bottom left', 'bottom', 'bottom right'];

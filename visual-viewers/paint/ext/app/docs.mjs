@@ -2,9 +2,9 @@
 // picture; this keeps the others as saved states (paint.documentState / switchDocument) and makes Open, New and "open as
 // new document" add a tab instead of replacing the picture. The tab bar is in tabs.mjs; other features (autosave, batch,
 // drag between documents) use the same list through docsFor(paint).
-import { createDoc } from '../../paint-doc.mjs?v=0';
-import { sniffSize, sniffFile } from '../../paint-files.mjs?v=0';
-import { store, mp } from './store.mjs?v=0';
+import { createDoc } from '../../paint-doc.mjs?v=87b894ff';
+import { sniffSize, sniffFile } from '../../paint-files.mjs?v=6e038783';
+import { store, mp } from './store.mjs?v=70f6a263';
 
 /* ---------- pure helpers (node tests) ---------- */
 // Does a saved state have changes that are not saved?

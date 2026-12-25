@@ -272,7 +272,7 @@ export function docxAdapter(container, file) {
 // Whole-document adapters (doc-find-adapters.mjs) are loaded on first use; until they are ready, or if none fits, the old adapter answers.
 function lazyAdapter(session, fallback) {
   let real = null, loading = null;
-  const get = () => loading ||= import('./doc-find-adapters.mjs?v=02e14391').then(m => { real = m.adapterFor(session) || fallback; return real; }).catch(() => (real = fallback));
+  const get = () => loading ||= import('./doc-find-adapters.mjs?v=34b30e57').then(m => { real = m.adapterFor(session) || fallback; return real; }).catch(() => (real = fallback));
   return {
     get note() { return (real || fallback).note; },
     async iterate(...a) { return (await get()).iterate(...a); },

@@ -1,15 +1,15 @@
 // Batch processing (checklist 237): run a saved action on many pictures. File > Batch… Pictures are picked (or a folder,
 // where the browser has the directory picker); results go to a folder, or into one zip download when there is no folder picker.
-import { h } from '../../paint-ui.mjs?v=0';
-import { store } from './store.mjs?v=0';
-import { cleanAction, playSteps } from './actions-core.mjs?v=0';
-import { FORMATS, outExt, outputName, uniqueName, isPicture, summaryText } from './batch-core.mjs?v=0';
+import { h } from '../../paint-ui.mjs?v=ff480f9c';
+import { store } from './store.mjs?v=70f6a263';
+import { cleanAction, playSteps } from './actions-core.mjs?v=e0a72cbc';
+import { FORMATS, outExt, outputName, uniqueName, isPicture, summaryText } from './batch-core.mjs?v=f845e3e2';
 
 export default {
   id: 'app.batch',
   name: 'Batch processing',
   setup(paint) {
-    paint.addStyle(new URL('./app.css?v=0', import.meta.url));
+    paint.addStyle(new URL('./app.css?v=53fddc41', import.meta.url));
     paint.addMenuItem({ menu: 'File', label: 'Batch (run an action on many pictures)…', after: 'Open as layers…', run: () => dialog() });
     const dirPicker = () => typeof globalThis.showDirectoryPicker === 'function';
 
@@ -55,8 +55,8 @@ export default {
       const dlg = paint.dialog('Batch', { body: h('div', {}, line, h('div', { class: 'pt-app-bar' }, bar)), buttons: [['Cancel', 'cancel']], onButton: () => { ac.abort(); return false; } });
       await paint.commitPending();
       const result = { ok: 0, failed: [], cancelled: false }, zip = [], canSave = x => (app.ext && ['png', 'jpg', 'webp', 'bmp', 'gif'].includes(x));
-      const { docFromImage } = await import('../../paint-files.mjs?v=0');
-      const { zipBlob } = await import('../../../rebuild/common/zip-writer.mjs?v=0');
+      const { docFromImage } = await import('../../paint-files.mjs?v=6e038783');
+      const { zipBlob } = await import('../../../rebuild/common/zip-writer.mjs?v=0c7a7ca7');
       for (let i = 0; i < st.files.length; i++) {
         if (ac.signal.aborted) { result.cancelled = true; break; }
         const f = st.files[i]; line.textContent = `Picture ${i + 1} of ${st.files.length}: ${f.name}`; bar.style.width = (i / st.files.length * 100) + '%';

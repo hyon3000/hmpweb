@@ -5,10 +5,10 @@
 // PPT model as an in-memory PPTX and the PPTX slide view draws them). That view's root carries `hmpPptx = { fileFor }`; the scan reads the small PPTX of each slide (`hmpPptx.fileFor(i)`)
 // and gives each picture the id the PPT save resolves: 's<slide>.sh<n>' (the writer numbers shapes: p:cNvPr id = n + 2). A deck without
 // pictures keeps the plain text view, so supports() is false there.
-import { openPackage } from '../office-region/ooxml-parts.mjs?v=0';
-import { imageInfo } from '../rebuild/common/bytes.mjs?v=0';
-import { matchPlaceholder } from '../office-region/pptx-placeholder.mjs?v=0';
-import { parseSlide, parseXml, kid, path, local, attr, srcRect, EMU_PT } from '../pic-edit/pptx.mjs?v=0';
+import { openPackage } from '../office-region/ooxml-parts.mjs?v=328752b0';
+import { imageInfo } from '../rebuild/common/bytes.mjs?v=2922f7f6';
+import { matchPlaceholder } from '../office-region/pptx-placeholder.mjs?v=74444e8c';
+import { parseSlide, parseXml, kid, path, local, attr, srcRect, EMU_PT } from '../pic-edit/pptx.mjs?v=9593ad7e';
 
 const EXT = /^(pptx|pptm|ppsx|ppsm|potx|potm)$/i;
 const dec = new TextDecoder();
@@ -55,12 +55,12 @@ async function toImage(c, media, name) {
   if (info && (info.mime === 'image/png' || info.mime === 'image/jpeg')) return { bytes, mime: info.mime, pxWidth: info.w, pxHeight: info.h, name };
   const ext = media.split('.').pop().toLowerCase(), pngName = name.replace(/\.[A-Za-z0-9]+$/, '') + '.png';
   if (ext === 'emf' || ext === 'wmf') {   // Windows metafiles: drawn by the viewer's own renderer, then kept as PNG
-    const { renderMetafile } = await import('../office-region/emf-render.mjs?v=0');
+    const { renderMetafile } = await import('../office-region/emf-render.mjs?v=c4d20225');
     const r = await renderMetafile(bytes, { width: 1600, height: 1200 }), cv = r.canvas;
     const blob = await new Promise((res, rej) => cv.toBlob(b => (b ? res(b) : rej(new Error('png'))), 'image/png'));
     return { bytes: new Uint8Array(await blob.arrayBuffer()), mime: 'image/png', pxWidth: cv.width, pxHeight: cv.height, name: pngName };
   }
-  const { prepareImage } = await import('../doc-picture-image.mjs?v=0');   // GIF, BMP, TIFF, WebP...
+  const { prepareImage } = await import('../doc-picture-image.mjs?v=ca51e963');   // GIF, BMP, TIFF, WebP...
   const r = await prepareImage(new Blob([bytes]), pngName); return r.image;
 }
 

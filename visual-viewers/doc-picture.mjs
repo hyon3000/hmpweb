@@ -22,10 +22,10 @@
 //           deselect(), count(), destroy() }
 //   A spreadsheet grid: locate() returns {kind:'cell', sheet, row, col, dx, dy} from its own cell hit-test, boxRect() the cell's
 //   rectangle plus (dx, dy) scaled to screen pixels; pt are 1/72 inch at 100% zoom.
-import { prepareImage } from './doc-picture-image.mjs?v=c81773d3';
-import { isImageFile } from './doc-picture-keys.mjs?v=a9f103c9';
+import { prepareImage } from './doc-picture-image.mjs?v=ca51e963';
+import { isImageFile } from './doc-picture-keys.mjs?v=2b61863c';
 
-import { PIC, IMG, ZORDER, isPicKey, isImgKey, picturesOf, textKindOf, PICK_ACCEPT, editsOf } from './doc-picture-keys.mjs?v=a9f103c9';
+import { PIC, IMG, ZORDER, isPicKey, isImgKey, picturesOf, textKindOf, PICK_ACCEPT, editsOf } from './doc-picture-keys.mjs?v=2b61863c';
 export { PIC, isPicKey, picturesOf, textKindOf, editsOf };
 export const LIMITS = { count: 60, bytes: 96 * 1024 * 1024, textBytes: 8 * 1024 * 1024 };
 export const HINT_SAVE_FIRST = 'Save the picture to your computer first, then drag the file here.';
@@ -565,7 +565,7 @@ export function attachPictures(container, A) {
     select(IMG + r.id); return true;
   }
 
-  const bootP = Promise.all([import('./pic-geom.mjs?v=0'), import('./pic-bar.mjs?v=0'), import('./pic-clipboard.mjs?v=0')]).then(([g, b, c]) => {
+  const bootP = Promise.all([import('./pic-geom.mjs?v=276631fc'), import('./pic-bar.mjs?v=c93706c2'), import('./pic-clipboard.mjs?v=aaae156c')]).then(([g, b, c]) => {
     if (dead) return; G = g; clipMod = c; bar = b.makeBar(cmd => run(cmd)); hookFrames(); paint(); return rescan();
   }).catch(e => console.debug('picture tools unavailable', e));
   paint();
@@ -597,8 +597,8 @@ export async function writer(path) {
 // Warm-up: start every module the picture tools need at once, so they load side by side instead of one level after the other (the first press calls this
 // while the text editor is still loading). The imports use the same URLs as the ones that follow, so the browser reuses them.
 export function warm(ext) {
-  return Promise.allSettled([import('./pic-geom.mjs?v=0'), import('./pic-bar.mjs?v=0'), import('./pic-clipboard.mjs?v=0'), import('./doc-picture-dom.mjs?v=f99757c6'),
-    import('./pic-scan/index.mjs?v=0').then(m => m.scannerFor(ext))]);
+  return Promise.allSettled([import('./pic-geom.mjs?v=276631fc'), import('./pic-bar.mjs?v=c93706c2'), import('./pic-clipboard.mjs?v=aaae156c'), import('./doc-picture-dom.mjs?v=b06e7e75'),
+    import('./pic-scan/index.mjs?v=e1ad3389').then(m => m.scannerFor(ext))]);
 }
 export async function zipAddPictures(kind, rep, readOriginal, pictures, { parts, names, edits, chunks } = {}) {
   const m = await writer('./doc-picture-xml.mjs'); if (typeof m.addPictures !== 'function') throw friendlyErr(MSG_NO_WRITER);
@@ -632,7 +632,7 @@ export function textPlaces(text, pictures) {
   });
 }
 export async function textWithPictures(kind, text, pictures, opt) {
-  const m = await writer('./rebuild/text/text-pictures.mjs?v=55d03ece'); if (typeof m.saveTextWithPictures !== 'function') throw friendlyErr(MSG_NO_WRITER);
+  const m = await writer('./rebuild/text/text-pictures.mjs?v=46f64a88'); if (typeof m.saveTextWithPictures !== 'function') throw friendlyErr(MSG_NO_WRITER);
   try { return await m.saveTextWithPictures(kind, text, textPlaces(text, pictures), opt); } catch (e) { console.debug('saveTextWithPictures failed', e); throw friendlyErr(e?.friendly || e?.hmpFriendly || e?.code ? e.message : 'The pictures could not be added to this file.'); }
 }
 // The rebuilt formats (RTF, HWP, DOC, PPT) name a paragraph 'p<N>' / '<section>:<n>' / 's<slide>.sh<n>.p<m>'; the editor's store key adds a
@@ -659,7 +659,7 @@ export async function textPictureExt(kind, want = 'ext') {
   if (!extCache.has(kind)) {
     let r = null;
     try {
-      const m = await import('./rebuild/text/text-pictures.mjs?v=55d03ece'), png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
+      const m = await import('./rebuild/text/text-pictures.mjs?v=46f64a88'), png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='), c => c.charCodeAt(0));
       r = await m.saveTextWithPictures(kind, 'x\n', [{ image: { bytes: png, mime: 'image/png', pxWidth: 1, pxHeight: 1, name: 'x.png' }, width: 1, height: 1, at: { kind: 'flow', para: 'line:0', after: true } }], { name: 'x', encoding: 'utf-8' });
     } catch { r = null; }
     extCache.set(kind, r ? { ext: r.ext || null, note: r.note || '' } : { ext: null, note: '' });
@@ -669,12 +669,12 @@ export async function textPictureExt(kind, want = 'ext') {
 
 // The glue the page uses: the picture UI for a document view that is being edited (de = the api of doc-edit.mjs startEditing).
 export async function attachDocPictures({ session, de, file, ext, toast, onChange }) {
-  const adapter = de.mode === 'sheet' ? (await import('./sheet-picture-edit.mjs?v=7971b25e')).makeSheetAdapter({ container: session.container })
-    : (await import('./doc-picture-dom.mjs?v=f99757c6')).makeDomAdapter({ container: session.container, api: de, file, ext });
+  const adapter = de.mode === 'sheet' ? (await import('./sheet-picture-edit.mjs?v=d29c3576')).makeSheetAdapter({ container: session.container })
+    : (await import('./doc-picture-dom.mjs?v=b06e7e75')).makeDomAdapter({ container: session.container, api: de, file, ext });
   // Existing pictures: the scanner of the file's format family (pic-scan/index.mjs), lazily and only for what is on screen. No scanner: new pictures only.
   let reg = null, ac = null;
   const scan = async () => {
-    reg ||= await import('./pic-scan/index.mjs?v=0'); ac?.abort(); ac = new AbortController();
+    reg ||= await import('./pic-scan/index.mjs?v=e1ad3389'); ac?.abort(); ac = new AbortController();
     return reg.scanPictures({ container: session.container, ext, file, api: de, pages: adapter.pages ? adapter.pages() : [], signal: ac.signal });
   };
   const ctl = attachPictures(session.container, { ...adapter, scan, store: de.store, toast, onChange });

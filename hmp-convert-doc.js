@@ -322,7 +322,7 @@
   async function convertDoc(file, ext, originalExt, o) {
     const M = await mods();
     if (ext === 'txt' && originalExt === 'rtf') {
-      const { writeRtfText } = await import(new URL('visual-viewers/rtf/rtf-text.mjs?v=80a6b5c2', document.baseURI).href);
+      const { writeRtfText } = await import(new URL('visual-viewers/rtf/rtf-text.mjs?v=644d999e', document.baseURI).href);
       const rtfSink = sinkFor(o.out);
       await writeRtfText(file, async s => { rtfSink.add(s); await rtfSink.drain(); }, o.signal);
       return { notes: [] };

@@ -1,8 +1,8 @@
 // Deblurring effects of the sharp pack: Fix blurry photo, Smart sharpen, Shake reduction, Deconvolve (expert).
 // All of them work on the luminance (colours keep their chroma), through the FFT deconvolution engine in pack-sharp-core.mjs.
-import { clone, check, gaussBuf } from './core.mjs?v=0';
-import { guidedFilter } from './pack-sharp-local.mjs?v=0';
-import { lumaPlane, applyLuma, makeKernel, gaussKernel, motionKernel, deconvolve, noiseSigma, edgeProfiles, estimateBlurSigma, estimateMotion, affordableIters, smooth, fitKernelSize } from './pack-sharp-core.mjs?v=0';
+import { clone, check, gaussBuf } from './core.mjs?v=7a922d3f';
+import { guidedFilter } from './pack-sharp-local.mjs?v=31d45aef';
+import { lumaPlane, applyLuma, makeKernel, gaussKernel, motionKernel, deconvolve, noiseSigma, edgeProfiles, estimateBlurSigma, estimateMotion, affordableIters, smooth, fitKernelSize } from './pack-sharp-core.mjs?v=025af77b';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 

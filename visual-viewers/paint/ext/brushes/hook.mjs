@@ -1,8 +1,8 @@
 // The link between the brushes features (dynamics, tips) and Paint's brush engine: one stroke hook that adds a tool's
 // brush tip, dynamics and pen settings to each stroke. Each feature provides its part (provide('dyn' | 'pen' | 'tip' |
 // 'tilt' | 'pickTip' | 'setTip' | 'tipName', fn)); whichever is set up first installs the hook. Not a feature itself.
-import { setStrokeHook, brushById } from '../../paint-brush.mjs?v=0';
-import { makeDabber, dynActive, penActive } from './dynamics-core.mjs?v=0';
+import { setStrokeHook, brushById } from '../../paint-brush.mjs?v=d354ff1a';
+import { makeDabber, dynActive, penActive } from './dynamics-core.mjs?v=a4cd430a';
 
 // Tools whose strokes take brush settings; other strokes (for example Edit > Stroke the selection, Paths > Stroke with
 // brush) use the brush's settings, as Photoshop strokes paths with the brush.

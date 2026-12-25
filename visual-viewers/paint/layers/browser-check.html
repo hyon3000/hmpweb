@@ -6,7 +6,7 @@
   const R = { ok: false, log: [] }, log = (k, v) => { R.log.push([k, v]); };
   const t0 = () => performance.now();
   try {
-    const L = await import('./index.mjs?v=0'), K = await import('./testkit.mjs?v=0'), { gaussBuf } = await import('../fx/core.mjs?v=0');
+    const L = await import('./index.mjs?v=0d84e39a'), K = await import('./testkit.mjs?v=b579dc9e'), { gaussBuf } = await import('../fx/core.mjs?v=7a922d3f');
     R.realm = { mask: null };
     // ---- 2 MP subject cut-out ----
     const big = K.scene(1600, 1250, 'figure', 8);

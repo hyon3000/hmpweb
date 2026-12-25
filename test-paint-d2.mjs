@@ -1,7 +1,7 @@
 // Paint phase 2, group D2 (text and shapes): the pure parts. Run: node test-paint-d2.mjs
-import { normFx, defaultFx, hasAdvanced, parseKernPairs, layoutLine, pathSampler, glyphsOnPath, warpPoint, warpImage, WARP_STYLES } from './visual-viewers/paint/ext/text/text-layout.mjs?v=0';
-import { encodeTile, decodeTile, limitTile, patternTile, BUILTIN_PATTERNS, resolveShapePattern, customTiles } from './visual-viewers/paint/ext/shapes/shape-fill.mjs?v=0';
-import { familiesOf, filterFonts, fontNameFromFile } from './visual-viewers/paint/ext/text/fonts.mjs?v=0';
+import { normFx, defaultFx, hasAdvanced, parseKernPairs, layoutLine, pathSampler, glyphsOnPath, warpPoint, warpImage, WARP_STYLES } from './visual-viewers/paint/ext/text/text-layout.mjs?v=fac0f6d8';
+import { encodeTile, decodeTile, limitTile, patternTile, BUILTIN_PATTERNS, resolveShapePattern, customTiles } from './visual-viewers/paint/ext/shapes/shape-fill.mjs?v=2183617a';
+import { familiesOf, filterFonts, fontNameFromFile } from './visual-viewers/paint/ext/text/fonts.mjs?v=7fc111db';
 let pass = 0, fail = 0;
 const ok = (c, name) => { if (c) pass++; else { fail++; console.log('FAIL', name); } };
 const near = (a, b, e = 1e-6) => Math.abs(a - b) <= e;
@@ -85,7 +85,7 @@ ok(fontNameFromFile('My_Font-Regular.ttf') === 'My Font' && fontNameFromFile('')
 
 // the text tool's CSS font always ends in a generic family of the same kind, so a missing font (Segoe UI outside Windows) does not turn into serif
 {
-  const { fontCss } = await import('./visual-viewers/paint/paint-tools.mjs?v=0');
+  const { fontCss } = await import('./visual-viewers/paint/paint-tools.mjs?v=6ff4752f');
   ok(fontCss({ font: 'Segoe UI', size: 24 }) === "24px 'Segoe UI', sans-serif", 'default font falls back to sans-serif');
   ok(fontCss({ font: 'Georgia', size: 10, bold: true, italic: true }) === 'italic bold 10px Georgia, serif', 'a serif font falls back to serif');
   ok(fontCss({ font: 'Courier New', size: 12 }, 2) === "24px 'Courier New', monospace", 'a fixed-width font falls back to monospace, scale applies');

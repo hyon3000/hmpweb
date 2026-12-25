@@ -1,7 +1,7 @@
 // Test pictures made in code (photo-like: sky gradient, soft shapes, a simple face, text-like strokes, fine detail, a little noise) and a tiny PNG writer. Used by the artistic tests and contact sheets.
 import zlib from 'node:zlib';
 import fs from 'node:fs';
-import { hash2, makeNoise } from './core.mjs?v=0';
+import { hash2, makeNoise } from './core.mjs?v=7a922d3f';
 
 export function makePhoto(w, h, variant = 0) {
   const d = new Uint8ClampedArray(w * h * 4), n = makeNoise(40 + variant), s = Math.min(w, h);

@@ -1,11 +1,11 @@
 // Paint: selection to path (Select > Selection to path…, Paths panel > From selection…). The outline of the selection
 // becomes a new path; holes become sub-paths that subtract (Photoshop: Make Work Path, tolerance 0.5 to 10 pixels, 2 by
 // default; GIMP: Selection to Path). The tracing runs in a worker (trace-worker.mjs) with a progress bar and Cancel.
-import { traceMask } from './trace.mjs?v=0';
-import { pathFromSubs, countAnchors } from './path-model.mjs?v=0';
-import { newPathName } from '../../paint-tools.mjs?v=0';
+import { traceMask } from './trace.mjs?v=47733ede';
+import { pathFromSubs, countAnchors } from './path-model.mjs?v=3b02e9c6';
+import { newPathName } from '../../paint-tools.mjs?v=6ff4752f';
 
-const WORKER = new URL('./trace-worker.mjs?v=0', import.meta.url);
+const WORKER = new URL('./trace-worker.mjs?v=e2309014', import.meta.url);
 const NO_SEL = 'Select an area first: its outline becomes the path.';
 
 // Traces the selection into a new path (one undo step) and returns it; null when cancelled

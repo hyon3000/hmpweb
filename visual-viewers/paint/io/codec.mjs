@@ -12,8 +12,8 @@ export function setCodecs(c) { injected = c || {}; }
 const base = (rel) => new URL(rel, import.meta.url);
 async function classic(rel, test) { if (test()) return; await import(base(rel).href); }
 async function pngEncoder() {
-  await classic('../../../hmp-crc32.js?v=0', () => globalThis.HmpCrc32);
-  await classic('../../../hmp-stream-png.js?v=0', () => globalThis.HMPStreamPNG);
+  await classic('../../../hmp-crc32.js?v=8886fe34', () => globalThis.HmpCrc32);
+  await classic('../../../hmp-stream-png.js?v=5571598b', () => globalThis.HMPStreamPNG);
   return globalThis.HMPStreamPNG;
 }
 // RGBA (not premultiplied) -> PNG bytes. Exact: no canvas round trip, so colours under low alpha survive.
@@ -27,7 +27,7 @@ export async function encodePng(width, height, data) {
 // The page's own bounded PNG decoder (raster-png-bmp.js) is tried first: it keeps the colour of nearly transparent pixels exactly.
 // The canvas is the fallback (it multiplies colour by alpha, which loses precision where alpha is small).
 async function exactPng(blob) {
-  await classic('../../../visual-viewers/raster-png-bmp.js?v=0', () => globalThis.HMPPngBmp);
+  await classic('../../../visual-viewers/raster-png-bmp.js?v=a1103166', () => globalThis.HMPPngBmp);
   const B = globalThis.HMPPngBmp; if (!B) return null;
   const info = await B.open(blob);
   try {

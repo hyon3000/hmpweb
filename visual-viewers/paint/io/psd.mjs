@@ -1,7 +1,7 @@
 // Photoshop PSD / PSB: layers read and written. The file structure code is the shared parser visual-viewers/psd-parse.js.
-import '../../psd-parse.js?v=0';
-import { friendly, checkBudget, MAX_LAYER_BYTES, TOO_BIG } from './codec.mjs?v=0';
-import { flatten, isBlend } from './blend.mjs?v=0';
+import '../../psd-parse.js?v=69539854';
+import { friendly, checkBudget, MAX_LAYER_BYTES, TOO_BIG } from './codec.mjs?v=582f2b55';
+import { flatten, isBlend } from './blend.mjs?v=e63ca072';
 
 const P = () => globalThis.HMPPsdParse;
 const NOT_PSD = 'This file is not a Photoshop picture, or it is damaged.';

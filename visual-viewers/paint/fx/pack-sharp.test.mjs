@@ -1,12 +1,12 @@
 // Tests of the sharp pack: FFT helper, blur estimation, measured deblurring on synthetic charts (known blur + slight noise),
 // local-contrast effects, enlarging, and a timing table on 4000x3000. Run: node visual-viewers/paint/fx/pack-sharp.test.mjs
 // Set SHARP_SHEET=/some/dir to also write before/after PNGs there (used for the contact sheets).
-import * as fx from './index.mjs';
+import * as fx from './index.mjs?v=de288e9c';
 import * as T from './pack-sharp-testpics.mjs';
-import * as C from './pack-sharp-core.mjs';
-import * as FFT from './fft.mjs';
-import * as E from './pack-sharp-enlarge.mjs';
-import { minFilter, guidedFilter } from './pack-sharp-local.mjs';
+import * as C from './pack-sharp-core.mjs?v=025af77b';
+import * as FFT from './fft.mjs?v=7fbfdee9';
+import * as E from './pack-sharp-enlarge.mjs?v=154dce1f';
+import { minFilter, guidedFilter } from './pack-sharp-local.mjs?v=31d45aef';
 
 let pass = 0, fail = 0;
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('FAIL ' + msg); } };
@@ -183,7 +183,7 @@ const prof = {};
   await save('clarity-up', up); await save('clarity-down', dn);
 }
 function FFT_blur(Y, w, h, s) { return C_gauss(Y, w, h, s); }
-import { gaussBuf } from './core.mjs?v=0';
+import { gaussBuf } from './core.mjs?v=7a922d3f';
 function C_gauss(Y, w, h, s) { return gaussBuf(Float32Array.from(Y), w, h, 1, s, s); }
 
 // ---------- Texture ----------

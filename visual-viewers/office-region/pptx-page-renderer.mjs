@@ -4,7 +4,7 @@ import {openPackage} from './ooxml-parts.mjs?v=328752b0';
 import {paintRichText,layoutRichText} from './slide-rich-text.mjs?v=0e4c3e8d';
 import {EMU_PER_PX,HUNDREDTH_PT_PER_PX} from './office-units.mjs?v=effa3dc7';
 import {BoundedMap} from './bounded-seek.mjs';
-import {matchPlaceholder} from './pptx-placeholder.mjs?v=0';
+import {matchPlaceholder} from './pptx-placeholder.mjs?v=74444e8c';
 const K=EMU_PER_PX, XML=4*1048576, IMAGE=24*1048576;
 const P='http://schemas.openxmlformats.org/presentationml/2006/main',A='http://schemas.openxmlformats.org/drawingml/2006/main';
 const children=(n,k)=>Array.from(n?.children??[]).filter(x=>!k||x.localName===k),c=(n,k)=>children(n,k)[0],path=(n,...ks)=>ks.reduce(c,n),a=(n,k,d)=>n?.getAttribute(k)??d,N=(n,k,d=0)=>{const v=Number(a(n,k,d));return Number.isFinite(v)?v:d},px=(n,k,d=0)=>N(n,k,d*K)/K;

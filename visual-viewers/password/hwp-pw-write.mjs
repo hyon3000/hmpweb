@@ -6,13 +6,13 @@
 //   This format has NO seed and no per-stream header (unlike distribution documents): the only secret is the 8-byte key from the password.
 // Same password as the source file: a stream whose content is unchanged keeps the source's own encrypted bytes (byte for byte).
 import { desEcbEncrypt, desEcbDecrypt } from './des.mjs';
-import { deriveKey, unlockHwpPw } from './hwp-pw.mjs?v=67bd29f3';
-import { inspectHwpDist } from './hwp-dist.mjs?v=69e31a1a';
-import { openCfb } from '../office-region/cfb-range.mjs?v=2bd701e9';
+import { deriveKey, unlockHwpPw } from './hwp-pw.mjs?v=feef4754';
+import { inspectHwpDist } from './hwp-dist.mjs?v=f2ae5404';
+import { openCfb } from '../office-region/cfb-range.mjs?v=580cb335';
 import { inflate, deflate } from '../office-region/flate.mjs?v=7806cbf2';
 import { tidyDeflate } from './deflate-end.mjs';
 import { writeCfb } from './cfb-write.mjs?v=2c524455';
-import { PwError } from './ooxml.mjs?v=327ebc30';
+import { PwError } from './ooxml.mjs?v=de6990de';
 import { concat } from './crypto.mjs?v=ea39d5cf';
 import { crc32 } from '../rebuild/hwp/hwp-records.mjs';
 const LIMIT = 1 << 29, ENC = /^(DocInfo|BodyText\/Section\d+|Scripts\/(JScriptVersion|DefaultJScript))$/;

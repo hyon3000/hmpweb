@@ -6,11 +6,11 @@
 //     note on how to get the full raw data
 //   - a file with neither: a friendly message
 // Loaded on first use by camera-raw.mjs.
-import { rawOp, makeState } from './raw-ops.mjs?v=0';
-import { fitSize, baseName } from '../../paint-files.mjs?v=0';
-import { orient } from './orient.mjs?v=0';
+import { rawOp, makeState } from './raw-ops.mjs?v=3f3ae22c';
+import { fitSize, baseName } from '../../paint-files.mjs?v=6e038783';
+import { orient } from './orient.mjs?v=4e3a6c4e';
 
-const WORKER = new URL('./raw-worker.mjs?v=0', import.meta.url);
+const WORKER = new URL('./raw-worker.mjs?v=8db4adad', import.meta.url);
 export const WB_CHOICES = [['as-shot', 'As shot'], ['auto', 'Auto'], ['daylight', 'Daylight'], ['cloudy', 'Cloudy'], ['shade', 'Shade'], ['tungsten', 'Tungsten'], ['fluorescent', 'Fluorescent'], ['flash', 'Flash']];
 export const NO_PREVIEW = "This raw photo can't be opened here: it has no picture Paint can read. Convert it to DNG with the free Adobe DNG Converter, then open the DNG.";
 const CANCELLED = Symbol('cancelled');

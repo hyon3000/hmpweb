@@ -1,8 +1,8 @@
 // HMP picture scanner for PDF (family "pdf" of docs/picture-editing.md): finds the pictures a PDF page shows, from PDF.js' operator list of
 // the page that the viewer already holds. The writer (rebuild/pdf/pdf-pictures.mjs, walkPage in pdf-paints.mjs) finds the same paint in the
 // file with the id "<page>:<k>:<w>x<h>": k counts the image paints of the page in painting order (forms entered at their Do, image masks counted).
-import { imageShown, userToShown, mul, apply, IDENT } from '../rebuild/pdf/pdf-paints.mjs?v=0';
-import { pageGeometry } from '../rebuild/pdf/pdf-pictures.mjs?v=0';
+import { imageShown, userToShown, mul, apply, IDENT } from '../rebuild/pdf/pdf-paints.mjs?v=a1cdf2f6';
+import { pageGeometry } from '../rebuild/pdf/pdf-pictures.mjs?v=d75dced2';
 
 const MIN_PT = 6;   // about 8 px: smaller things are decorations
 export const supports = (ext, container) => /^pdf$/i.test(ext || '') && !!container?.querySelector?.('iframe');
@@ -127,7 +127,7 @@ function pngOf(d) { // PDF.js image data -> PNG bytes through a canvas
 }
 async function imageOf(file, pdfPage, p, pageIndex, OPS) {
   if (file && p.objId) { // a JPEG stays exactly as stored
-    try { const { jpegOfPaint } = await import('../rebuild/pdf/pdf-pictures.mjs?v=0'); const j = await jpegOfPaint(file, pageIndex, p.k, p.w, p.h); if (j) return { bytes: j.bytes, mime: 'image/jpeg', pxWidth: j.width, pxHeight: j.height, name: 'picture.jpg' }; } catch { /* decoded below */ }
+    try { const { jpegOfPaint } = await import('../rebuild/pdf/pdf-pictures.mjs?v=d75dced2'); const j = await jpegOfPaint(file, pageIndex, p.k, p.w, p.h); if (j) return { bytes: j.bytes, mime: 'image/jpeg', pxWidth: j.width, pxHeight: j.height, name: 'picture.jpg' }; } catch { /* decoded below */ }
   }
   let d = p.inline;
   if (p.objId) { // PDF.js decoded it (JPX, CCITT, masks, transparency ... included); after the viewer cleans a page up, ask for it again

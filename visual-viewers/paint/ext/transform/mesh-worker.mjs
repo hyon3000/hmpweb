@@ -1,6 +1,6 @@
 // Paint: renders Warp, Cage and Puppet warp results at full size off the page (protocol of paint-jobs.mjs).
 // In: { n, piece, px, py, mesh, out, base, quality }. Out: { n, progress } ..., then { n, img } or { n, error }.
-import { renderJob } from './mesh.mjs?v=0';
+import { renderJob } from './mesh.mjs?v=25150d24';
 
 self.addEventListener('message', ev => {
   const { n, ...msg } = ev.data || {};

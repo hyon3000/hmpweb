@@ -8,18 +8,18 @@
 //   kept unchanged, damaged files give a friendly message
 // - snapshots kept per document
 // Synthetic data only.  Run: node test-paint-c.mjs
-import { setCodecs } from './visual-viewers/paint/io/codec.mjs?v=0';
+import { setCodecs } from './visual-viewers/paint/io/codec.mjs?v=582f2b55';
 import { decodePngNode } from './tests/png-node.mjs';
-import * as fx from './visual-viewers/paint/fx/index.mjs?v=0';
-import { createLayer } from './visual-viewers/paint/paint-doc.mjs?v=0';
-import { chain, translate, scaling, skewing, rotation, flipH as geomFlipH } from './visual-viewers/paint/paint-geom.mjs?v=0';
-import { mixResult, diffBox, unite, historyKey, copyImage, cutImage, loadRunner } from './visual-viewers/paint/ext/live/common.mjs?v=0';
-import { KINDS, resolveKind, kindRunner, defaultParams } from './visual-viewers/paint/ext/live/adjust-kinds.mjs?v=0';
-import { runChainSync, maskAt, pointFilter, activeFilters } from './visual-viewers/paint/ext/live/live-render.mjs?v=0';
-import { effective, floatParams, renderSmart, contentImage } from './visual-viewers/paint/ext/live/smart.mjs?v=0';
-import { writeProject, readProject, MIME, KEPT } from './visual-viewers/paint/ext/live/hmpaint-io.mjs?v=0';
-import { snapshotsOf, setSnapshots } from './visual-viewers/paint/ext/live/snapshots.mjs?v=0';
-import { readDirectory } from './visual-viewers/doc-edit-zip.mjs?v=0';
+import * as fx from './visual-viewers/paint/fx/index.mjs?v=de288e9c';
+import { createLayer } from './visual-viewers/paint/paint-doc.mjs?v=87b894ff';
+import { chain, translate, scaling, skewing, rotation, flipH as geomFlipH } from './visual-viewers/paint/paint-geom.mjs?v=30277c2e';
+import { mixResult, diffBox, unite, historyKey, copyImage, cutImage, loadRunner } from './visual-viewers/paint/ext/live/common.mjs?v=983fb691';
+import { KINDS, resolveKind, kindRunner, defaultParams } from './visual-viewers/paint/ext/live/adjust-kinds.mjs?v=cac34fbf';
+import { runChainSync, maskAt, pointFilter, activeFilters } from './visual-viewers/paint/ext/live/live-render.mjs?v=5a8b5697';
+import { effective, floatParams, renderSmart, contentImage } from './visual-viewers/paint/ext/live/smart.mjs?v=dd2345c0';
+import { writeProject, readProject, MIME, KEPT } from './visual-viewers/paint/ext/live/hmpaint-io.mjs?v=5096d1f6';
+import { snapshotsOf, setSnapshots } from './visual-viewers/paint/ext/live/snapshots.mjs?v=30a4bfda';
+import { readDirectory } from './visual-viewers/doc-edit-zip.mjs?v=677f8fd7';
 
 setCodecs({ decodePng: decodePngNode }); // (PNG writing is the real HMPStreamPNG)
 let pass = 0, fail = 0;
@@ -205,8 +205,8 @@ const sameValue = (a, b, path = '') => {
   check(back.doc.layers[0].data instanceof Uint8ClampedArray && back.doc.layers[2].mask.data instanceof Uint8Array, 'pixels and masks come back as Paint keeps them');
   // written again: the same document.json (nothing changed on the way)
   const blob2 = await writeProject({ ...back, extra: back.extra });
-  const td = new TextDecoder(), j1 = td.decode(await (await import('./visual-viewers/doc-edit-zip.mjs?v=0')).readEntry(dir, 'document.json')), dir2 = await readDirectory(blob2);
-  const j2 = td.decode(await (await import('./visual-viewers/doc-edit-zip.mjs?v=0')).readEntry(dir2, 'document.json'));
+  const td = new TextDecoder(), j1 = td.decode(await (await import('./visual-viewers/doc-edit-zip.mjs?v=677f8fd7')).readEntry(dir, 'document.json')), dir2 = await readDirectory(blob2);
+  const j2 = td.decode(await (await import('./visual-viewers/doc-edit-zip.mjs?v=677f8fd7')).readEntry(dir2, 'document.json'));
   check(j1 === j2, 'saved again without changes: the same document.json');
   // damaged and newer files
   let msg = '';
@@ -215,7 +215,7 @@ const sameValue = (a, b, path = '') => {
   const bytes = new Uint8Array(await blob.arrayBuffer());
   try { await readProject(new Blob([bytes.subarray(0, bytes.length - 200)])); msg = 'opened'; } catch (e) { msg = e.friendly ? e.message : 'not friendly: ' + e.message; }
   check(/damaged/.test(msg), 'a cut-off file: a friendly message');
-  const { zipBlob } = await import('./visual-viewers/rebuild/common/zip-writer.mjs?v=0');
+  const { zipBlob } = await import('./visual-viewers/rebuild/common/zip-writer.mjs?v=0c7a7ca7');
   const newer = await zipBlob([{ name: 'mimetype', data: new TextEncoder().encode(MIME), store: true }, { name: 'document.json', data: new TextEncoder().encode(JSON.stringify({ format: 'hmpaint', version: 99, doc: { width: 1, height: 1, layers: [{ name: 'a', x: 0, y: 0, width: 1, height: 1, data: { $bin: 'data/0001.bin', type: 'Uint8ClampedArray' }, opacity: 1, visible: true }] }, hologram: { depth: 3 } })) }, { name: 'data/0001.bin', data: new Uint8Array([1, 2, 3, 4]) }], MIME);
   const nb = await readProject(newer);
   check(nb.notes.length === 1 && /newer/.test(nb.notes[0]) && nb.extra.hologram?.depth === 3 && nb.doc.layers[0].data[2] === 3, 'a project of a newer Paint opens with a note and keeps what it does not know');
@@ -228,7 +228,7 @@ const sameValue = (a, b, path = '') => {
     { name: 'data/0001.bin', data: new Uint8Array([5, 6, 7, 8]) }, { name: 'pictures/0001.png', data: pngA, store: true }, { name: 'data/0009.bin', data: orphan }, { name: 'extra/notes.txt', data: new TextEncoder().encode('kept') }], MIME);
   const n3 = await readProject(newer3);
   check(n3.doc.layers[0].data[1] === 6 && !sameValue(n3.doc.layers[0].ext.future, { [KEPT]: tag }), 'a value of a kind this Paint does not know is kept as it was read');
-  const again = await writeProject({ ...n3, doc: n3.doc }), dir3 = await readDirectory(again), { readEntry: re } = await import('./visual-viewers/doc-edit-zip.mjs?v=0');
+  const again = await writeProject({ ...n3, doc: n3.doc }), dir3 = await readDirectory(again), { readEntry: re } = await import('./visual-viewers/doc-edit-zip.mjs?v=677f8fd7');
   const man4 = JSON.parse(td.decode(await re(dir3, 'document.json')));
   check(JSON.stringify(man4.doc.layers[0].ext.future) === JSON.stringify(tag) && JSON.stringify(man4.doc.ext.deep) === JSON.stringify(tag) && JSON.stringify(man4.laser) === JSON.stringify(man3.laser), 'written again: the newer Paint\'s values are exactly as they were');
   const f1 = await re(dir3, 'pictures/0001.png'), f2 = await re(dir3, 'data/0009.bin'), f3 = await re(dir3, 'extra/notes.txt'), own = man4.doc.layers[0].data.$png || man4.doc.layers[0].data.$bin;

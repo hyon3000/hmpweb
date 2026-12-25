@@ -1,7 +1,7 @@
 // Save every layer as its own PNG file in one zip (HMP's zip writer and PNG writer).
-import { check, checkImg, fail, alphaBounds, cropData, progress } from './util.mjs?v=0';
-import { encodePng } from '../io/codec.mjs?v=0';
-import { zipBlob } from '../../rebuild/common/zip-writer.mjs?v=0';
+import { check, checkImg, fail, alphaBounds, cropData, progress } from './util.mjs?v=f3f2b050';
+import { encodePng } from '../io/codec.mjs?v=582f2b55';
+import { zipBlob } from '../../rebuild/common/zip-writer.mjs?v=0c7a7ca7';
 
 export function safeName(name, fallback = 'layer') {
   let s = String(name ?? '').normalize('NFC').replace(/[\u0000-\u001f\u007f\\/:*?"<>|#%&{}$!'`@+=^~[\];,]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^[. ]+|[. ]+$/g, '').replace(/ /g, '-');

@@ -4,10 +4,10 @@
 import {CsvRows} from './office-region/csv-rows.mjs?v=3b9a1761';
 import {openZip,discoverSheets,readRegion} from './office-region/xlsx-region.mjs?v=328752b0';
 import {scanXml} from './office-region/ooxml-parts.mjs?v=328752b0';
-import {discoverOdfSheets,readOdfCells} from './office-region/odf-region.mjs?v=9d154f7f';
-import {openLegacyRegion} from './office-region/legacy-region.mjs?v=c4160ff2';
+import {discoverOdfSheets,readOdfCells} from './office-region/odf-region.mjs?v=0f4b2987';
+import {openLegacyRegion} from './office-region/legacy-region.mjs?v=e4c3dc80';
 import {createEngine,PENDING} from './sheet-formula.mjs?v=dcf6a02d';
-import {saveSheetFile,readSheetPictures,savePlan} from './sheet-pictures.mjs?v=d5d8f17e';
+import {saveSheetFile,readSheetPictures,savePlan} from './sheet-pictures.mjs?v=6f0f93f9';
 import {bindPrefixCache,createPrefixCache,openOpfsPrefixStore,removePrefixSession,prefixBudget} from './office-region/zip-prefix-cache.mjs?v=6db3cd95';
 // Disk-backed (OPFS) store of the decompressed sheet, so any row can be reached without re-inflating from the start. RAM use stays bounded.
 let prefixSession=null;

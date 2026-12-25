@@ -32,11 +32,11 @@
 // (it would only wear down the soft edge of an area erased before) and says so.
 //
 // A layer with locked transparency is not changed by either tool (one sentence says why). Pure helpers are exported for tests.
-import { MaskStroke, Originals, brushSettings, brushControls, drawBrushOutline } from './stroke-mask.mjs?v=0';
-import { floodMask, combine, maskBounds, growMask, makeMask } from '../../paint-mask.mjs?v=0';
-import { intersect, layerRect, TILE } from '../../paint-doc.mjs?v=0';
-import { rgb2lab } from '../../layers/channels.mjs?v=0';
-import { boxBlurBuf } from '../../fx/core.mjs?v=0';
+import { MaskStroke, Originals, brushSettings, brushControls, drawBrushOutline } from './stroke-mask.mjs?v=c1fdcdee';
+import { floodMask, combine, maskBounds, growMask, makeMask } from '../../paint-mask.mjs?v=f048b3f6';
+import { intersect, layerRect, TILE } from '../../paint-doc.mjs?v=87b894ff';
+import { rgb2lab } from '../../layers/channels.mjs?v=6690c8be';
+import { boxBlurBuf } from '../../fx/core.mjs?v=7a922d3f';
 
 const NOT_LAYER = 'This tool works on picture layers. Switch off quick mask or mask painting first.';
 const ALPHA_LOCKED = 'The transparency of this layer is locked, so nothing can be erased; turn off "Lock transparency" in the Layers panel first.';

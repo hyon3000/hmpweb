@@ -2,8 +2,8 @@
 // part on screen outlined in red: drag the outline, or click anywhere on the copy, to move the view there; the slider,
 // − / +, Fit and 100% zoom. It follows every zoom, scroll and turn of the view, and the picture after every change.
 // It is a tab of the Advanced panels; Window > Navigator opens it.
-import { ZOOMS } from '../../paint-view.mjs?v=0';
-import { viewOf, showPanel } from './view-api.mjs?v=0';
+import { ZOOMS } from '../../paint-view.mjs?v=559e5be6';
+import { viewOf, showPanel } from './view-api.mjs?v=bbe3c53b';
 
 const LZ0 = Math.log(ZOOMS[0]), LZ1 = Math.log(ZOOMS.at(-1));
 // zoom <-> slider position 0..1000 (logarithmic, like the zoom slider in the status bar)
@@ -106,7 +106,7 @@ export default {
   id: 'view.navigator',
   name: 'Navigator',
   setup(paint) {
-    paint.addStyle(new URL('./view.css?v=0', import.meta.url));
+    paint.addStyle(new URL('./view.css?v=2cc93ffc', import.meta.url));
     const nav = new Navigator(paint);
     paint.addPanel({ id: 'navigator', name: 'Navigator', after: 'history', render: () => nav.element() });
     paint.addMenuItem({ menu: 'Window', label: 'Navigator', run: () => nav.show() });

@@ -1,5 +1,5 @@
 // Colour quantizers: median cut and a k-means polish, working on a histogram of the picture's colours (so cost does not grow with picture size).
-import { check } from './util.mjs?v=0';
+import { check } from './util.mjs?v=f3f2b050';
 
 // Histogram of up to ~maxSamples opaque pixels: { cols: Uint8Array(3n), counts: Float64Array(n) }.
 export function histogram(data, w, h, { maxSamples = 600000, alphaMin = 128 } = {}, opts) {

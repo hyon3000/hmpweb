@@ -1,11 +1,11 @@
 // Public API of the .doc -> .docx rebuild module. See ../README.md.
-import { load as loadModel, limits, paragraphs as paragraphObjects, finalize, TOO_BIG } from './doc-model.mjs?v=8bf5580d';
+import { load as loadModel, limits, paragraphs as paragraphObjects, finalize, TOO_BIG } from './doc-model.mjs?v=e4693b86';
 import { applyParagraphEdits, textOf, baseSpansOf, uniqueNames } from '../common/edits.mjs?v=1b445f45';
 import { capsFor, normColor } from '../common/charfmt.mjs?v=a7f94eec';
 import { classifyLoadError, RebuildError } from '../common/bytes.mjs?v=2922f7f6';
-import { saveChunks as chunksDocx, buildDocx } from './docx-writer.mjs?v=3f42668d';
-import { groupByPara, withPictures, blobOf } from '../common/pictures.mjs?v=0b19a581';
-import { applyExisting, applyZ } from './doc-picture-edits.mjs?v=0';
+import { saveChunks as chunksDocx, buildDocx } from './docx-writer.mjs?v=ac6c4bc2';
+import { groupByPara, withPictures, blobOf } from '../common/pictures.mjs?v=dcad9cdb';
+import { applyExisting, applyZ } from './doc-picture-edits.mjs?v=148328d3';
 
 export { limits, finalize, buildDocx };
 export { RebuildError } from '../common/bytes.mjs?v=2922f7f6';

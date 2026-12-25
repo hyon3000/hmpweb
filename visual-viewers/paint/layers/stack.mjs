@@ -3,9 +3,9 @@
 //   exposureFusion  an HDR-like merge of dark / normal / bright shots, with no tone-mapping step (Mertens, Kautz & Van Reeth)
 //   stackMedian / stackMean   remove people walking through, or noise, from a series
 // Focus stacking and fusion blend through Laplacian pyramids, so there are no visible seams. Work is done one photo at a time to keep memory low.
-import { check, checkImg, fail, progress } from './util.mjs?v=0';
-import { levelsFor, laplacianPyramid, gaussPyramid, collapse } from './pyramid.mjs?v=0';
-import { gaussBuf } from '../fx/core.mjs?v=0';
+import { check, checkImg, fail, progress } from './util.mjs?v=f3f2b050';
+import { levelsFor, laplacianPyramid, gaussPyramid, collapse } from './pyramid.mjs?v=5f707777';
+import { gaussBuf } from '../fx/core.mjs?v=7a922d3f';
 
 function checkSet(layers, min = 2, what = 'photos') {
   if (!Array.isArray(layers) || layers.length < min) throw fail(`Choose at least ${min} ${what} to combine.`, 'few-layers');

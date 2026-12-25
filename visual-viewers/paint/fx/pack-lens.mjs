@@ -1,8 +1,8 @@
 // The lens effect pack: the code of the effects listed in pack-lens.meta.mjs. Helpers come from core.mjs and the other filter files.
 // Private helpers here (nothing existing gives them): shrink/grow/gblur (Gaussian at 1/k size for big radii), varBlur (per-pixel blur radius
 // from a map, blended between blur levels), lens kernel (polygon/disc convolution with row prefix sums), shifted bilinear copy, small tone mix.
-import { gaussBuf, toPremul, fromPremul, clamp, luma, rng, hash2, makeNoise, eachRow, check, clone, parseColor, warp, rgb2hsl } from './core.mjs?v=0';
-import { impl as noiseImpl } from './noise.mjs?v=0';
+import { gaussBuf, toPremul, fromPremul, clamp, luma, rng, hash2, makeNoise, eachRow, check, clone, parseColor, warp, rgb2hsl } from './core.mjs?v=7a922d3f';
+import { impl as noiseImpl } from './noise.mjs?v=b7103246';
 
 const SM = t => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 const RAD = Math.PI / 180;

@@ -1,7 +1,7 @@
 // Customisable keyboard shortcuts (checklist 235): Edit > Keyboard shortcuts… gives every menu command a key of your own,
 // shows clashes and resets to the defaults. The choices are kept in Paint's settings.
-import { parseKey, eventKey, keyLabel } from '../index.mjs?v=0';
-import { store, later } from './store.mjs?v=0';
+import { parseKey, eventKey, keyLabel } from '../index.mjs?v=fb98e9f9';
+import { store, later } from './store.mjs?v=70f6a263';
 
 /* ---------- pure helpers (node tests) ---------- */
 export const idOf = item => item.path.join(' > ');
@@ -35,7 +35,7 @@ export default {
       items = list.filter(i => i.path[0] !== 'Help'); byId = new Map(items.map(i => [idOf(i), i]));
     }).catch(() => { items = []; })));
 
-    paint.addStyle(new URL('./app.css?v=0', import.meta.url));
+    paint.addStyle(new URL('./app.css?v=53fddc41', import.meta.url));
     paint.addMenuItem({ menu: 'Edit', label: 'Keyboard shortcuts…', separator: 'before', run: () => dialog() });
     paint.addCommand({ id: 'app.shortcuts-open', name: 'Open the keyboard shortcuts window', run: () => dialog() });
     paint.addCommand({ id: 'app.shortcuts-reset', name: 'Put all keyboard shortcuts back to the defaults', run: () => { store.del('shortcuts'); } });

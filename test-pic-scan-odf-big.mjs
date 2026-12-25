@@ -1,8 +1,8 @@
 // The ODF picture scanner reads a file in pieces: a big synthetic deck (flat: ~200 MB with a picture on every slide; package: ~100 MB content.xml) is scanned at
 // a slide far from the start with bounded memory, and the ids match the writer's. Run: node test-pic-scan-odf-big.mjs   (needs python3 for the zip)
 import fs from 'node:fs'; import path from 'node:path'; import { spawnSync } from 'node:child_process';
-import { scan } from './visual-viewers/pic-scan/odf.mjs?v=0';
-import { applyEditsFlat } from './visual-viewers/pic-edit/odf.mjs?v=0';
+import { scan } from './visual-viewers/pic-scan/odf.mjs?v=56b76616';
+import { applyEditsFlat } from './visual-viewers/pic-edit/odf.mjs?v=4a4b4283';
 import { P1 } from './tests/odf_pic_fixtures.mjs';
 const SCR = process.env.PIC_ODF_SCRATCH || '/tmp/claude-1000/s/820384823152/scratchpad/pic-odf'; fs.mkdirSync(SCR, { recursive: true });
 let good = 0, bad = 0; const check = (c, m) => { console.log((c ? 'ok   ' : 'FAIL ') + m); c ? good++ : bad++; };

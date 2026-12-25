@@ -1,9 +1,9 @@
 // Paint: adjustments and effects. One list made from HMP's own adjustments (paint-adjust.mjs) and the filter library
 // (fx/index.mjs, which also brings in the effect packs), shown as menus and as an effects gallery with thumbnails, search,
 // recent effects and a live preview on the picture. Effects work on the active layer, limited by the selection (soft mask).
-import { hmpList, runHmp, defaultsOf, blendByMask, loadFx, STILL_ADDING } from './paint-adjust.mjs?v=0';
-import { readRegion, writeRegion, layerRect, intersect, compositeInto, BLENDS } from './paint-doc.mjs?v=0';
-import { h, openDialog, paramControls } from './paint-ui.mjs?v=0';
+import { hmpList, runHmp, defaultsOf, blendByMask, loadFx, STILL_ADDING } from './paint-adjust.mjs?v=f7dce328';
+import { readRegion, writeRegion, layerRect, intersect, compositeInto, BLENDS } from './paint-doc.mjs?v=87b894ff';
+import { h, openDialog, paramControls } from './paint-ui.mjs?v=ff480f9c';
 
 const RECENT_KEY = 'hmp-paint-recent-effects';
 const GROUP_ORDER = ['Adjust', 'Sharpen', 'Blur', 'Noise', 'Artistic', 'Sketch', 'Brush strokes', 'Comic', 'Photo looks', 'Stylize', 'Texture', 'Distort', 'Lens', 'Light', 'Render', 'Edge', 'Pixelate', 'Glitch', 'Weather', 'Frame', 'Other'];

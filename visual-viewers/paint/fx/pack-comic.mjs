@@ -1,9 +1,9 @@
 // The comic effect pack: cartoon looks, pop art, manga, cel shading, speed lines (+ the dot effects of pack-comic-dots.mjs).
 // Reuses: surface blur (edge-keeping smoothing), posterize (inside flatten), the Gaussian of core.mjs. Private pieces live in pack-comic-util.mjs / -screen.mjs.
-import { clamp, eachRow, gaussBuf, hash2, parseColor, rgb2hsl, hsl2rgb } from './core.mjs?v=0';
-import { dots } from './pack-comic-dots.mjs?v=0';
-import { reduceField, mapField, sampleField, fieldStep, makeScreen, locate, inkAt } from './pack-comic-screen.mjs?v=0';
-import { smoothImg, resizeImg, flatten, lumaPlane, inkLines, smoothstep, bandPick, BAND_T, slope } from './pack-comic-util.mjs?v=0';
+import { clamp, eachRow, gaussBuf, hash2, parseColor, rgb2hsl, hsl2rgb } from './core.mjs?v=7a922d3f';
+import { dots } from './pack-comic-dots.mjs?v=90446f23';
+import { reduceField, mapField, sampleField, fieldStep, makeScreen, locate, inkAt } from './pack-comic-screen.mjs?v=2ad49fcc';
+import { smoothImg, resizeImg, flatten, lumaPlane, inkLines, smoothstep, bandPick, BAND_T, slope } from './pack-comic-util.mjs?v=dd265767';
 
 const INK = [22, 18, 30];
 const lineT = amount => 96 - amount * 0.8;                    // line amount 0..100 -> edge contrast where a line starts

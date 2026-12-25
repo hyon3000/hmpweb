@@ -1,10 +1,10 @@
 // Paint: Puppet warp (Edit > Transform > Puppet warp, like Photoshop's). A mesh covers the selection, or the layer's
 // content; click to put pins on it and drag a pin: the rest bends as rigidly as it can (Rigid, Normal, Distort). Alt+click
 // a pin (or Delete) removes it; Shift+click picks several. Enter applies (one undo step), Esc cancels, Ctrl+Z steps back.
-import { MeshTool, applyButtons, qualityChoice, dot } from './mesh-tool.mjs?v=0';
+import { MeshTool, applyButtons, qualityChoice, dot } from './mesh-tool.mjs?v=9492d2d7';
 
 let current = null, deform = null;
-const loadDeform = () => (deform ||= import('./deform.mjs?v=0'));
+const loadDeform = () => (deform ||= import('./deform.mjs?v=46c60227'));
 const DENSITY = { fewer: 350, normal: 1000, more: 2800 }; // about how many mesh points
 
 class PuppetTool extends MeshTool {

@@ -1,7 +1,7 @@
 // Scene pack, frames: border, rounded corners, instant photo frame, film strip, deckled edge.
-import { clamp, hash2, clone, check, parseColor, makeNoise } from './core.mjs?v=0';
-import { texture, relief } from './textures.mjs?v=0';
-import { sm, transpose, unit } from './pack-scene-util.mjs?v=0';
+import { clamp, hash2, clone, check, parseColor, makeNoise } from './core.mjs?v=7a922d3f';
+import { texture, relief } from './textures.mjs?v=3396e62b';
+import { sm, transpose, unit } from './pack-scene-util.mjs?v=f0cba998';
 
 const fillRect = (o, W, x0, y0, x1, y1, c, a = 255) => { for (let y = y0; y < y1; y++) for (let x = x0, i = (y * W + x0) * 4; x < x1; x++, i += 4) { o[i] = c[0]; o[i + 1] = c[1]; o[i + 2] = c[2]; o[i + 3] = a; } };
 function paste(o, W, img, ox, oy) { const { width: w, height: h, data: d } = img; for (let y = 0; y < h; y++) o.set(d.subarray(y * w * 4, (y + 1) * w * 4), ((y + oy) * W + ox) * 4); }

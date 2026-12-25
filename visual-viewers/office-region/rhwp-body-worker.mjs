@@ -1,10 +1,10 @@
 // Optional locally bundled @rhwp/core. No network other than same-origin static assets.
 // This upstream engine parses a complete *small* document. It is not a streaming engine.
 import {installRhwpWorkerCanvas} from './rhwp-worker-canvas.mjs';
-import {readHwpRegion,openHwpRegion} from './hwp-region.mjs?v=0205451d';
+import {readHwpRegion,openHwpRegion} from './hwp-region.mjs?v=cbc97d05';
 import {validateFullPdfInput,FULL_PDF_PAGE_SVG_LIMIT} from '../document-pdf-budget.mjs';
-import {loadRhwp} from './rhwp-loader.mjs?v=301077a1';
-import {slimHwp} from './hwp-slim.mjs?v=0';
+import {loadRhwp} from './rhwp-loader.mjs?v=0a33ae7b';
+import {slimHwp} from './hwp-slim.mjs?v=f470de5d';
 const RHWP_LARGE_HEAP_PAGES=768*1024/64;
 let boundedRuntime;
 let doc=null,layout=null,busy=false,regionFile=null,regionSession=null,metrics=null,largePdf=false;

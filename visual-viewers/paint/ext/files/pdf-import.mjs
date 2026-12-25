@@ -115,7 +115,7 @@ async function chooseDialog(paint, R, doc, sizes, fileName, limits) {
 }
 
 async function openPdfFile(paint, file) {
-  const R = await import('./pdf-render.mjs?v=0');
+  const R = await import('./pdf-render.mjs?v=5a952eab');
   const name = file?.name || 'document.pdf';
   const doc = await paint.job('Reading the PDF…', ({ signal }) => R.openPdf(file, { askPassword, fileName: name, signal }));
   if (!doc) return null;                                                     // the password question was cancelled

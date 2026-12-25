@@ -1,9 +1,9 @@
 // Writes a NEW HWPX (KS X 6101: ZIP of XML parts) from the HWP document model of hwp-reader.mjs. Own MIT code written from
 // the public KS X 6101 element names. Nothing of the original bytes is reused.
-import {zipChunks} from '../common/zip-writer.mjs?v=b46d7dd1';
+import {zipChunks} from '../common/zip-writer.mjs?v=0c7a7ca7';
 import {xmlText} from '../common/bytes.mjs?v=2922f7f6';
-import {hwpPicXml} from './hwpx-pic.mjs?v=ff5ed76d';
-import {cropShares} from './hwp-pic-edit.mjs?v=0';
+import {hwpPicXml} from './hwpx-pic.mjs?v=9d964a0f';
+import {cropShares} from './hwp-pic-edit.mjs?v=13f4c415';
 
 const NS = 'xmlns:ha="http://www.hancom.co.kr/hwpml/2011/app" xmlns:hp="http://www.hancom.co.kr/hwpml/2011/paragraph" xmlns:hp10="http://www.hancom.co.kr/hwpml/2016/paragraph" xmlns:hs="http://www.hancom.co.kr/hwpml/2011/section" xmlns:hc="http://www.hancom.co.kr/hwpml/2011/core" xmlns:hh="http://www.hancom.co.kr/hwpml/2011/head" xmlns:hhs="http://www.hancom.co.kr/hwpml/2011/history" xmlns:hm="http://www.hancom.co.kr/hwpml/2011/master-page" xmlns:hpf="http://www.hancom.co.kr/schema/2011/hpf" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf/"';
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes" ?>\n';

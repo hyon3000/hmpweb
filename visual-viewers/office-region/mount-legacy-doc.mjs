@@ -38,12 +38,12 @@ export async function mountLegacyDoc(file, container, {signal, fallback}) {
     rpc?.close(); rpc = null; root?.remove(); root = null;
   };
   try {
-    rpc = workerRpc(() => new Worker(new URL('./legacy-worker.mjs?v=01a9f587', import.meta.url), {type: 'module'}), {timeout: 120000, name: 'Document'});
+    rpc = workerRpc(() => new Worker(new URL('./legacy-worker.mjs?v=4100061d', import.meta.url), {type: 'module'}), {timeout: 120000, name: 'Document'});
     signal?.throwIfAborted();
     await rpc.request('open', {file, section: 1, first: 1, col: 1}); // the worker's session must exist (it also rejects protected or damaged files)
     const info = (await rpc.request('dopen', {file})).result;
     if (!info?.hasData || !(info.ccp > 0)) { stop(); return await fallback(); }
-    const {renderLegacyDocRange} = await import('./legacy-doc-dom.mjs?v=0');
+    const {renderLegacyDocRange} = await import('./legacy-doc-dom.mjs?v=24e1d1fc');
     const total = Math.ceil(info.ccp / CHUNK);
 
     root = document.createElement('div');

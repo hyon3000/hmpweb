@@ -4,8 +4,8 @@
 //   rtf         id = 'k<N>' (N = the picture's number among all \pict groups of the file, rtf-parser picCount). Writer: rebuild/rtf/rtf-picture-edits.mjs.
 //   html htm xhtml   id = 'h<N>' (N-th <img> of the page in document order). Writer: rebuild/text/text-pictures.mjs applyHtmlEdits.
 //   md          id = 'm<N>' (N-th picture of the markdown source). Writer: rebuild/text/text-pictures.mjs applyMdEdits.
-import { scrollerOf } from '../doc-picture-dom.mjs?v=0';
-import { pictureRuns } from '../rebuild/doc/doc-picture-edits.mjs?v=0';
+import { scrollerOf } from '../doc-picture-dom.mjs?v=b06e7e75';
+import { pictureRuns } from '../rebuild/doc/doc-picture-edits.mjs?v=148328d3';
 
 const DOC = /^(doc|dot)$/i, RTF = /^rtf$/i, HTML = /^x?html?$/i, MD = /^(md|markdown|mkd|mdown)$/i;
 const ZERO = () => ({ l: 0, t: 0, r: 0, b: 0 });
@@ -52,7 +52,7 @@ const ALL = { move: true, resize: true, crop: true, z: false, delete: true, copy
 const models = new WeakMap();
 /** The rebuild model of the .doc (loaded once per file); null when the file is too big or cannot be read. */
 export function docModel(file) {
-  if (!models.has(file)) models.set(file, import('../rebuild/doc/doc-model.mjs?v=0').then(async (md) => (file.size > md.limits.maxBytes ? null : md.load(file))).catch(() => null));
+  if (!models.has(file)) models.set(file, import('../rebuild/doc/doc-model.mjs?v=e4693b86').then(async (md) => (file.size > md.limits.maxBytes ? null : md.load(file))).catch(() => null));
   return models.get(file);
 }
 function docImage(model, p) {
@@ -89,7 +89,7 @@ async function scanDoc(ctx) {
   const pages = pagesNow;
   // The page-by-page layout (a PDF drawn by pdf.js): look for the pictures in each page's drawing instructions and match them to the file's pictures in order and size.
   // The PDF family's scanner (pic-scan/pdf.mjs: paintsFromOps / existingFromPaints) finds the pictures on the pdf.js pages; ids come from the file's own pictures.
-  const placed = (await (await import('./pdf.mjs?v=0')).scan({ ...ctx, file: null, pages })).map((e) => ({ page: e.page, x: e.x, y: e.y, width: e.width, height: e.height, z: e.z, rec: e }));
+  const placed = (await (await import('./pdf.mjs?v=cc71ae95')).scan({ ...ctx, file: null, pages })).map((e) => ({ page: e.page, x: e.x, y: e.y, width: e.width, height: e.height, z: e.z, rec: e }));
   const taken = new Set(); let from = 0;
   for (const it of placed) {
     let hit = -1;
@@ -105,12 +105,12 @@ async function scanDoc(ctx) {
 // ================================================================== RTF
 const rtfModels = new WeakMap();
 function rtfModel(file) {
-  if (!rtfModels.has(file)) rtfModels.set(file, import('../rebuild/rtf/rtf-rebuild.mjs?v=0').then((m) => m.load(file)).catch(() => null));
+  if (!rtfModels.has(file)) rtfModels.set(file, import('../rebuild/rtf/rtf-rebuild.mjs?v=0daa7ea4').then((m) => m.load(file)).catch(() => null));
   return rtfModels.get(file);
 }
 async function scanRtf(ctx) {
   const model = await rtfModel(ctx.file); if (!model) return [];
-  const { pictureRuns: runsOf } = await import('../rebuild/rtf/rtf-picture-edits.mjs?v=0');
+  const { pictureRuns: runsOf } = await import('../rebuild/rtf/rtf-picture-edits.mjs?v=59a13694');
   const byN = new Map(runsOf(model).map((p) => [p.n, p]));
   const pages = ctx.pages?.length ? ctx.pages : [], out = [];
   for (const pg of pages) {
@@ -172,7 +172,7 @@ const unent = (v) => String(v).replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, 
 async function scanHtml(ctx) {
   const frame = ctx.container.querySelector('iframe'); if (!frame) return [];
   const d = await askFrame(ctx, frame, { hmpHtmlView: 'imgs' }, 'imgs'); if (!d?.list?.length) return [];
-  const { htmlImages } = await import('../rebuild/text/text-picture-edits.mjs?v=0');
+  const { htmlImages } = await import('../rebuild/text/text-picture-edits.mjs?v=b719910a');
   const tags = htmlImages(await textOf(ctx.file));
   // Each picture of the page is matched to an <img> of the source by its address (src) and order. A picture whose file was a relative address is shown as data: in the
   // frame (html-iframe.mjs), so the next unmatched relative tag in order is taken for it. Pictures the page makes itself match nothing: they are listed but cannot be changed.
@@ -210,7 +210,7 @@ async function scanMd(ctx) {
   const imgs = [...body.querySelectorAll('img[data-md-src]')]; if (!imgs.length) return [];
   // Only the blocks on screen are read: each picture is found inside the source of its own block (md-reader keeps it as _src) and named by its place in the file
   // ('b<byte offset>' for UTF-8 files, 'c<character offset>' otherwise), so a file of any size is scanned in pieces.
-  const { mdImages } = await import('../rebuild/text/text-picture-edits.mjs?v=0');
+  const { mdImages } = await import('../rebuild/text/text-picture-edits.mjs?v=b719910a');
   const sc = scrollerOf(body) || body, sr = sc.getBoundingClientRect(), ox = sr.left - sc.scrollLeft, oy = sr.top - sc.scrollTop;
   const blocks = new Map(), enc = new TextEncoder(), out = [];
   for (const el of imgs) {

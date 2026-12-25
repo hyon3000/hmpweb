@@ -5,10 +5,10 @@
 // this layer only (its pixels change size around their centre; the canvas stays). The live preview is made from a small
 // copy in seams-worker.mjs; OK makes the full-size result there too, with a progress bar and Cancel, and changes the
 // picture only when everything is ready (Cancel leaves it as it was).
-import { runJob, runAsync, contentSize, downMax, EXACT_MAX, MAX_PIXELS, MAX_GROW } from './seams.mjs?v=0';
-import { resizeArea } from '../../layers/util.mjs?v=0';
+import { runJob, runAsync, contentSize, downMax, EXACT_MAX, MAX_PIXELS, MAX_GROW } from './seams.mjs?v=11788d44';
+import { resizeArea } from '../../layers/util.mjs?v=f3f2b050';
 
-const WORKER = new URL('./seams-worker.mjs?v=0', import.meta.url);
+const WORKER = new URL('./seams-worker.mjs?v=39bc3c8c', import.meta.url);
 const PREVIEW_MAX = 0.12e6; // pixels of the preview's copy of the picture
 const MAX_SIDE = 16384;     // Paint's biggest picture side (paint.mjs)
 let session = 0;

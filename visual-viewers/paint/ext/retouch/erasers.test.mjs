@@ -1,10 +1,10 @@
 // Node test of the background eraser and the magic eraser (ext/retouch/erasers.mjs, checklist 73) on synthetic pictures:
 // the pure parts with measured numbers, then both tools in a headless Paint window (pixels, one undo step, undo and redo,
 // the selection, locked layers). Run: node visual-viewers/paint/ext/retouch/erasers.test.mjs
-import feature, { colourDistance, similarity, decontaminate, erasePixel, protectRange, meanColour, segmentMask, backgroundEraseStep, softenEdge, magicEraserMask, eraseByMask } from './erasers.mjs?v=0';
-import { counter, headlessApp, apiOf, drag, px, image, rand, setLayerImage, createLayer } from './testkit.mjs?v=0';
-import { makeMask } from '../../paint-mask.mjs?v=0';
-import { TOOLBOX } from '../../paint-shell.mjs?v=0';
+import feature, { colourDistance, similarity, decontaminate, erasePixel, protectRange, meanColour, segmentMask, backgroundEraseStep, softenEdge, magicEraserMask, eraseByMask } from './erasers.mjs?v=b0652bdb';
+import { counter, headlessApp, apiOf, drag, px, image, rand, setLayerImage, createLayer } from './testkit.mjs?v=8fcd655a';
+import { makeMask } from '../../paint-mask.mjs?v=f048b3f6';
+import { TOOLBOX } from '../../paint-shell.mjs?v=72c8d443';
 
 const check = counter('erasers (background eraser, magic eraser)');
 const started = performance.now();

@@ -1,18 +1,18 @@
 // Node checks for Paint phase 2, group A (retouch and brushes): the brush engine's plain strokes are unchanged, brush
 // dynamics and pen pressure, brush tips, content-aware fill, the patch tool and the history brush. Synthetic pictures only.
 // Usage: node test-paint-a.mjs   (the red-eye, eraser and perspective-clone tools have their own *.test.mjs files)
-import { Stroke, setStrokeHook, strokeHooks } from './visual-viewers/paint/paint-brush.mjs?v=0';
-import { strokeCases, runCase, testTarget, fnv, GOLDEN } from './visual-viewers/paint/ext/brushes/engine-cases.mjs?v=0';
-import { makeDabber, normDyn, normPen, dynActive, penActive, curveFn, dabColor, CURVE_PRESETS, PRESETS, DYN_DEFAULTS } from './visual-viewers/paint/ext/brushes/dynamics-core.mjs?v=0';
-import { tipFromImage, builtinTip, BUILTIN_TIPS, tipImage, isTip } from './visual-viewers/paint/ext/brushes/tips-core.mjs?v=0';
-import { strokeExtras } from './visual-viewers/paint/ext/brushes/hook.mjs?v=0';
-import tipsFeature from './visual-viewers/paint/ext/brushes/tips.mjs?v=0';
-import dynFeature from './visual-viewers/paint/ext/brushes/dynamics.mjs?v=0';
-import { headlessApp, counter, apiOf, drag, image, rand, tick, valueNoise, setLayerImage, createLayer, walk, byText } from './visual-viewers/paint/ext/retouch/testkit.mjs?v=0';
-import cafFeature, { prepare, plan, run as fillRun, mixed, autoBand, aroundBox } from './visual-viewers/paint/ext/retouch/content-aware.mjs?v=0';
-import { inpaint, KdTree } from './visual-viewers/paint/ext/retouch/inpaint.mjs?v=0';
-import { membrane, seamlessClone } from './visual-viewers/paint/ext/retouch/poisson.mjs?v=0';
-import patchFeature, { patchPixels, outline } from './visual-viewers/paint/ext/retouch/patch.mjs?v=0';
+import { Stroke, setStrokeHook, strokeHooks } from './visual-viewers/paint/paint-brush.mjs?v=d354ff1a';
+import { strokeCases, runCase, testTarget, fnv, GOLDEN } from './visual-viewers/paint/ext/brushes/engine-cases.mjs?v=b16ec28f';
+import { makeDabber, normDyn, normPen, dynActive, penActive, curveFn, dabColor, CURVE_PRESETS, PRESETS, DYN_DEFAULTS } from './visual-viewers/paint/ext/brushes/dynamics-core.mjs?v=a4cd430a';
+import { tipFromImage, builtinTip, BUILTIN_TIPS, tipImage, isTip } from './visual-viewers/paint/ext/brushes/tips-core.mjs?v=eb5ff718';
+import { strokeExtras } from './visual-viewers/paint/ext/brushes/hook.mjs?v=a2ead4cb';
+import tipsFeature from './visual-viewers/paint/ext/brushes/tips.mjs?v=d2d99d74';
+import dynFeature from './visual-viewers/paint/ext/brushes/dynamics.mjs?v=c1ce916c';
+import { headlessApp, counter, apiOf, drag, image, rand, tick, valueNoise, setLayerImage, createLayer, walk, byText } from './visual-viewers/paint/ext/retouch/testkit.mjs?v=8fcd655a';
+import cafFeature, { prepare, plan, run as fillRun, mixed, autoBand, aroundBox } from './visual-viewers/paint/ext/retouch/content-aware.mjs?v=1f692118';
+import { inpaint, KdTree } from './visual-viewers/paint/ext/retouch/inpaint.mjs?v=4da1b06c';
+import { membrane, seamlessClone } from './visual-viewers/paint/ext/retouch/poisson.mjs?v=1d094d52';
+import patchFeature, { patchPixels, outline } from './visual-viewers/paint/ext/retouch/patch.mjs?v=ce362d5a';
 
 const check = counter('test-paint-a');
 const section = name => console.log('--', name);
@@ -435,7 +435,7 @@ section('content-aware fill: error against the true background, seams, sampling,
   }
   // the worker answers with progress and the filled picture
   const msgs = []; workerSelf.postMessage = m => msgs.push(m); globalThis.self = workerSelf;
-  await import('./visual-viewers/paint/ext/retouch/inpaint-worker.mjs?v=0');
+  await import('./visual-viewers/paint/ext/retouch/inpaint-worker.mjs?v=ce362d5a');
   const small = image(60, 40, (x, y) => [100 + 50 * n(x / 3, y / 3), 120, 80]), smallHole = new Uint8Array(60 * 40); for (let y = 15; y < 25; y++) for (let x = 25; x < 35; x++) smallHole[y * 60 + x] = 1;
   globalThis.self.onmessage({ data: { n: 4, img: small.data, w: 60, h: 40, hole: smallHole, adapt: true } });
   delete globalThis.self;

@@ -1,7 +1,7 @@
 // Scripting (checklist 238): File > Scripts… A window to write and run your own JavaScript against a small, documented API.
 // The script runs in a separate worker (script-sandbox.mjs), never in the page. Scripts can be saved and run again.
-import { store } from './store.mjs?v=0';
-import { runScript } from './script-sandbox.mjs?v=0';
+import { store } from './store.mjs?v=70f6a263';
+import { runScript } from './script-sandbox.mjs?v=9716612e';
 
 export const EXAMPLES = [
   ['Count the layers', `const layers = await paint.layers();\nconsole.log('This picture has ' + layers.length + ' layers:');\nfor (const l of layers) console.log(l.index + ': ' + l.name + ' (' + l.width + ' x ' + l.height + ')');`],
@@ -28,7 +28,7 @@ export default {
   name: 'Scripts',
   setup(paint) {
     const h = paint.ui.h;
-    paint.addStyle(new URL('./app.css?v=0', import.meta.url));
+    paint.addStyle(new URL('./app.css?v=53fddc41', import.meta.url));
     paint.addMenuItem({ menu: 'File', label: 'Scripts…', after: 'Batch (run an action on many pictures)…', run: () => window_() });
     paint.addCommand({ id: 'app.script-run', name: 'Run a script', run: (p, args) => run(String(args?.code || ''), () => {}) });
     const timeout = () => Math.max(5, store.get('scriptSeconds', 60)) * 1000;

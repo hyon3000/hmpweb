@@ -1,8 +1,8 @@
 // Picture edits in OpenDocument files (visual-viewers/pic-edit/odf.mjs + odf-frames.mjs): synthetic odt / odp / odg and flat fodt / fodp / fodg.
 // Edits are applied, the result is re-read, untouched parts are compared, and (when soffice + pdftoppm exist) LibreOffice draws the file and pixels are probed.
 // Run: node test-pic-edit-odf.mjs
-import { parseOdf, assignIds, imageDims, cropFromClip, parseClip, overTextSet, runsThrough } from './visual-viewers/pic-edit/odf-frames.mjs?v=0';
-import { applyEdits, applyEditsFlat } from './visual-viewers/pic-edit/odf.mjs?v=0';
+import { parseOdf, assignIds, imageDims, cropFromClip, parseClip, overTextSet, runsThrough } from './visual-viewers/pic-edit/odf-frames.mjs?v=f7331d3c';
+import { applyEdits, applyEditsFlat } from './visual-viewers/pic-edit/odf.mjs?v=4a4b4283';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -238,7 +238,7 @@ else {
   check(m3 && is(m3.px(px0 + 150 + 5, py0 + 40 + 5), RED), 'odt: an inline picture dropped into paragraph 1 floats there in front of the text (LibreOffice)');
 // ---- 4. crop and the picture's own density (core rule: imageDpi; LibreOffice sizes the clip area by the file's density) ----------------------------------
 {
-  const { imageDpi } = await import('./visual-viewers/doc-picture-xml.mjs?v=0');
+  const { imageDpi } = await import('./visual-viewers/doc-picture-xml.mjs?v=4a4b4283');
   const crcT = new Uint32Array(256).map((_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
   const crc = b => { let c = ~0; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return ~c >>> 0; };
   const withPhys = (png, ppm) => { // a pHYs chunk right after IHDR (unit: metre)

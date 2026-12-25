@@ -8,8 +8,8 @@
 // space in device pixels: the overlay context a tool draws on is already turned (and viewMatrix() includes the turn), so
 // marks land in the right place. Other views of the same picture (Window > New view) are Views registered in `mirrors`:
 // they share the layer caches and redraw when the picture changes.
-import { compositeOp } from './paint-doc.mjs?v=0';
-import { outline } from './paint-mask.mjs?v=0';
+import { compositeOp } from './paint-doc.mjs?v=87b894ff';
+import { outline } from './paint-mask.mjs?v=f048b3f6';
 
 export const ZOOMS = [0.01, 0.02, 0.03, 0.05, 0.0625, 0.1, 0.125, 0.167, 0.25, 0.333, 0.5, 0.667, 1, 1.5, 2, 3, 4, 5, 6, 8, 12, 16, 24, 32];
 const BACKDROP = '#c9d3e2';

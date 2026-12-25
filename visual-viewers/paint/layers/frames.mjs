@@ -1,9 +1,9 @@
 // Animation <-> layers. framesToLayers opens an animated GIF / APNG / animated WebP with HMP's own decoders (raster-gif.js, raster-webp-anim.js,
 // raster-png-bmp.js through paint/io/codec.mjs); layersToAnimation writes layers as the frames of a GIF or APNG.
-import { check, makeLayer, fail, progress } from './util.mjs?v=0';
-import { readApng, composeApng, writeApng, isPngBytes } from './apng.mjs?v=0';
-import { writeGif } from './gif-writer.mjs?v=0';
-import { decodePng, blobBytes } from '../io/codec.mjs?v=0';
+import { check, makeLayer, fail, progress } from './util.mjs?v=f3f2b050';
+import { readApng, composeApng, writeApng, isPngBytes } from './apng.mjs?v=ba8efa12';
+import { writeGif } from './gif-writer.mjs?v=875de81f';
+import { decodePng, blobBytes } from '../io/codec.mjs?v=582f2b55';
 
 const MAX_BYTES = 1.0 * 1024 * 1024 * 1024;
 const classic = async (rel, test) => { if (test()) return; await import(new URL(rel, import.meta.url).href); };
@@ -27,7 +27,7 @@ export async function framesToLayers(fileOrBytes, ext, opts = {}) {
   const layers = [], delays = []; let decoder = '', loop = 0;
   const add = (data, W, H, ms) => { layers.push(makeLayer(`Frame ${layers.length + 1} (${ms} ms)`, 0, 0, W, H, data)); delays.push(ms); };
   if (kind === 'gif') {
-    await classic('../../raster-gif.js?v=0', () => globalThis.HMPGif);
+    await classic('../../raster-gif.js?v=59ac2b8a', () => globalThis.HMPGif);
     decoder = 'HMPGif (raster-gif.js)';
     const info = await globalThis.HMPGif.open(blob, opts.signal);
     try {
@@ -43,7 +43,7 @@ export async function framesToLayers(fileOrBytes, ext, opts = {}) {
       }
     } finally { await info.close?.(); }
   } else if (kind === 'webp') {
-    await classic('../../raster-webp-anim.js?v=0', () => globalThis.HMPWebpAnim);
+    await classic('../../raster-webp-anim.js?v=c52ff48f', () => globalThis.HMPWebpAnim);
     decoder = 'HMPWebpAnim (raster-webp-anim.js)';
     let info = null; try { info = await globalThis.HMPWebpAnim.open(blob, opts.signal); } catch { info = null; }
     if (info) {

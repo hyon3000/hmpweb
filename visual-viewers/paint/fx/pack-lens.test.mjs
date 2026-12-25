@@ -1,7 +1,7 @@
 // Tests of the lens effect pack (node, no browser): measured known-pattern checks, seeds, alpha, tiny pictures, extreme values, timing table.
 // Run: node visual-viewers/paint/fx/pack-lens.test.mjs [--fast] [--dump=<folder>]   (--dump writes every effect as a PNG for a contact sheet)
-import * as fx from './index.mjs';
-import { META } from './pack-lens.meta.mjs';
+import * as fx from './index.mjs?v=de288e9c';
+import { META } from './pack-lens.meta.mjs?v=ad9c2c7a';
 import zlib from 'node:zlib';
 import fs from 'node:fs';
 

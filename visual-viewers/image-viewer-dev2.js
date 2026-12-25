@@ -93,7 +93,7 @@
     const rasterScripts=new Map();
     function loadRasterScript(name,globalName){
         if(globalThis[globalName])return Promise.resolve(globalThis[globalName]);
-        if(!rasterScripts.has(name))rasterScripts.set(name,(globalThis.HmpCrc32||name!=='raster-png-bmp.js?v=6fe3fda5'?Promise.resolve():new Promise(done=>{
+        if(!rasterScripts.has(name))rasterScripts.set(name,(globalThis.HmpCrc32||name!=='raster-png-bmp.js?v=a1103166'?Promise.resolve():new Promise(done=>{
             // the one CRC-32 (hmp-crc32.js) is normally already on the page; load it first if this viewer runs without it
             const dep=document.createElement('script');dep.src=new URL('../hmp-crc32.js?v=8886fe34',viewerScript||location.href).href;dep.onload=dep.onerror=()=>done();document.head.append(dep);
         })).then(()=>new Promise((resolve,reject)=>{
@@ -176,7 +176,7 @@
             const abort=()=>lifetime.abort(outerSignal?.reason);
             outerSignal?.addEventListener('abort',abort,{once:true});
             try {
-                await loadRasterScript('raster-png-bmp.js?v=6fe3fda5','HMPPngBmp');
+                await loadRasterScript('raster-png-bmp.js?v=a1103166','HMPPngBmp');
                 const gif=await loadRasterScript('raster-gif.js','HMPGif');
                 const info=await gif.open(file,lifetime.signal);
                 const dispose=gif.mount(info,container,lifetime,file);
@@ -189,7 +189,7 @@
             const abort=()=>lifetime.abort(outerSignal?.reason);
             outerSignal?.addEventListener('abort',abort,{once:true});
             try {
-                const reader=await loadRasterScript('raster-png-bmp.js?v=6fe3fda5','HMPPngBmp');
+                const reader=await loadRasterScript('raster-png-bmp.js?v=a1103166','HMPPngBmp');
                 const info=await reader.open(file,lifetime.signal);
                 const dispose=await mountBoundedRaster(info,container,lifetime,file);
                 return ()=>{outerSignal?.removeEventListener('abort',abort);dispose()};

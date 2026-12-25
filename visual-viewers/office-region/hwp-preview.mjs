@@ -1,7 +1,7 @@
 // HMP: read the saved first-page thumbnail, not the body layout.
 // HWP 5 CFB v3/v4, root streams only. Bound output.
 import {openZip} from './xlsx-region.mjs?v=328752b0';
-import {openCfb} from './cfb-range.mjs?v=2bd701e9';
+import {openCfb} from './cfb-range.mjs?v=580cb335';
 import {checkHwpHeader} from './hwp-cfb-header.mjs?v=3996efbf';
 import {imageInfo} from '../rebuild/common/bytes.mjs?v=2922f7f6';
 const MAX=4*1024*1024;

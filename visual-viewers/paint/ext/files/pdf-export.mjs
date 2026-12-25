@@ -119,7 +119,7 @@ function jpegEncoder(paint, M) {
 }
 
 async function savePdf(paint, { canvas = null } = {}) {
-  const M = await import('./pdf-pages.mjs?v=0');
+  const M = await import('./pdf-pages.mjs?v=b3a2ecc8');
   const { units, skipped } = canvas ? { units: [], skipped: 0 } : pageUnits(paint);
   const o = canvas ? { ...remembered(paint), pages: 'flat' } : await askOptions(paint, M, units);
   if (!o) return null;

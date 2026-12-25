@@ -2,8 +2,8 @@
 // content, or a cage's inside), shows the moved part live over the picture, and puts it down as one undo step (full size,
 // in a worker with progress and Cancel) or drops it. The place it came from becomes see-through, or colour 2 where Paint
 // fills holes with colour 2 (simple view, and the Background layer), like Paint's own Move.
-import { renderMesh, renderJob, padImage, meshBounds } from './mesh.mjs?v=0';
-import { shrinkImg } from '../../fx/pack-comic-util.mjs?v=0';
+import { renderMesh, renderJob, padImage, meshBounds } from './mesh.mjs?v=25150d24';
+import { shrinkImg } from '../../fx/pack-comic-util.mjs?v=dd265767';
 
 const PAD = 2; // clear pixels around the lifted part (its edge is drawn smooth)
 const inter = (a, b) => { const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y), X = Math.min(a.x + a.w, b.x + b.w), Y = Math.min(a.y + a.h, b.y + b.h); return X > x && Y > y ? { x, y, w: X - x, h: Y - y } : null; };
@@ -115,7 +115,7 @@ export class MeshSession {
     if (!msg) { this.end(); return true; }
     let res;
     try {
-      res = await paint.job(this.name + '…', ({ signal, progress }) => paint.runInWorker(new URL('./mesh-worker.mjs?v=0', import.meta.url), msg, {
+      res = await paint.job(this.name + '…', ({ signal, progress }) => paint.runInWorker(new URL('./mesh-worker.mjs?v=d1313acc', import.meta.url), msg, {
         signal, progress, transfer: [msg.base.data.buffer], fallback: () => ({ img: renderJob(msg.base.data.byteLength ? msg : this.job(mesh, quality), { signal, onProgress: progress }) }),
       }));
     } catch (e) { if (e?.name === 'AbortError') return false; throw e; }

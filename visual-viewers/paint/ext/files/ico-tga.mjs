@@ -4,9 +4,9 @@
 // as 32-bit bitmaps with their mask, as Windows expects. Opening .ico files stays with the browser's own reader.
 // TGA: opens types 1, 2, 3, 9, 10 and 11 (big files are read in parts, as a smaller copy when needed); saves 32-bit with
 // alpha (24-bit when every pixel is opaque), top-left origin, optional RLE (the TGA options window), TGA 2.0 footer.
-import { flatPixels, layersNote } from './exr-flat.mjs?v=0';
+import { flatPixels, layersNote } from './exr-flat.mjs?v=af4a7033';
 
-const codec = () => import('./ico-tga-codec.mjs?v=0');
+const codec = () => import('./ico-tga-codec.mjs?v=a5b7b150');
 export const ICO_SIZES = [16, 24, 32, 48, 64, 128, 256];
 const ICO_DEFAULT = [16, 32, 48, 256];
 
@@ -68,7 +68,7 @@ export async function saveIco(paint, { canvas = null } = {}) {
   const W = canvas ? canvas.width : paint.doc.width, H = canvas ? canvas.height : paint.doc.height;
   const sizes = await icoSizes(paint, W, H);
   if (!sizes) return null;
-  const [C, util, geom, png] = await Promise.all([codec(), import('../../layers/util.mjs?v=0'), import('../../paint-geom.mjs?v=0'), import('../../io/codec.mjs?v=0')]);
+  const [C, util, geom, png] = await Promise.all([codec(), import('../../layers/util.mjs?v=f3f2b050'), import('../../paint-geom.mjs?v=30277c2e'), import('../../io/codec.mjs?v=582f2b55')]);
   const img = await flatPixels(paint, canvas);
   const bytes = await paint.job('Making the icon…', async ({ signal, progress }) => {
     let sq = squared(img);

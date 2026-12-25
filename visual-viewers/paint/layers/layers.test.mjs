@@ -1,10 +1,10 @@
 // Tests of the Paint layer library (node, no browser, synthetic pictures only).  Run: node visual-viewers/paint/layers/layers.test.mjs
-import * as L from './index.mjs?v=0';
-import { setCodecs } from '../io/codec.mjs?v=0';
+import * as L from './index.mjs?v=0d84e39a';
+import { setCodecs } from '../io/codec.mjs?v=582f2b55';
 import { decodePngNode } from '../../../tests/png-node.mjs';
-import { readDirectory, readEntry } from '../../doc-edit-zip.mjs?v=1b63028d';
-import { img, scene, iou, maxDiff, meanDiff, sharpness, detail } from './testkit.mjs?v=0';
-import { gaussBuf } from '../fx/core.mjs?v=0';
+import { readDirectory, readEntry } from '../../doc-edit-zip.mjs?v=677f8fd7';
+import { img, scene, iou, maxDiff, meanDiff, sharpness, detail } from './testkit.mjs?v=b579dc9e';
+import { gaussBuf } from '../fx/core.mjs?v=7a922d3f';
 
 setCodecs({ decodePng: decodePngNode });
 let pass = 0, fail = 0;
@@ -257,7 +257,7 @@ section('frames <-> layers');
   ok(ab.layers.every((l, k) => maxDiff(l.data, frames[k].data) === 0), 'APNG: every frame is pixel-exact');
   ok(ab.decoder.includes('PNG'), 'APNG: decoder reported: ' + ab.decoder);
   // an APNG whose frames are only the changed rectangle, with dispose = background (made by hand): exercises the compositing
-  const { composeApng } = await import('./apng.mjs?v=0');
+  const { composeApng } = await import('./apng.mjs?v=ba8efa12');
   const rect = (x, y, w, h, c, dispose, blend) => ({ x, y, width: w, height: h, dispose, blend, delayMs: 50, data: new Uint8ClampedArray(w * h * 4).map((_, i) => i % 4 === 3 ? 255 : c[i % 4]) });
   const comp = composeApng({ width: 10, height: 10, frames: [rect(0, 0, 10, 10, [10, 10, 10], 0, 0), rect(2, 2, 4, 4, [200, 0, 0], 1, 0), rect(5, 5, 3, 3, [0, 200, 0], 2, 0), rect(0, 0, 2, 2, [0, 0, 200], 0, 0)] });
   const at = (k, x, y) => Array.from(comp[k].slice((y * 10 + x) * 4, (y * 10 + x) * 4 + 3)).join();

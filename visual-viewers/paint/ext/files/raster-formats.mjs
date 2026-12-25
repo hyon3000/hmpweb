@@ -10,8 +10,8 @@ export default {
   id: 'files.raster-formats',
   name: 'Colour profiles, metadata and 16 bits in PNG, JPEG, WebP, TIFF, PSD and GIF',
   setup(paint) {
-    const open = kind => (file, p) => import('./raster-open.mjs?v=0').then(m => m.openRaster(p, file, kind));
-    const save = kind => (p, o) => import('./raster-save.mjs?v=0').then(m => { const askNow = askNext; askNext = false; return m.saveRaster(p, o || {}, kind, { askNow }); });
+    const open = kind => (file, p) => import('./raster-open.mjs?v=b780ee9b').then(m => m.openRaster(p, file, kind));
+    const save = kind => (p, o) => import('./raster-save.mjs?v=2e8113b2').then(m => { const askNow = askNext; askNext = false; return m.saveRaster(p, o || {}, kind, { askNow }); });
     paint.addFormat({ id: 'files.png', name: 'PNG picture', ext: ['png'], mime: 'image/png', open: open('png'), save: save('png') });
     paint.addFormat({ id: 'files.jpg', name: 'JPEG picture', ext: ['jpg', 'jpeg', 'jpe', 'jfif'], mime: 'image/jpeg', quality: true, open: open('jpeg'), save: save('jpg') });
     paint.addFormat({ id: 'files.webp', name: 'WebP picture', ext: ['webp'], mime: 'image/webp', quality: true, open: open('webp'), save: save('webp') });

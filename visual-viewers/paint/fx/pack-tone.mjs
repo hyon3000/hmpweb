@@ -1,9 +1,9 @@
 // The tone effect pack: photo looks. Built from the existing filters (black-white, gradient-map, add-noise, gaussian-blur, levels)
 // plus a few private grading steps in pack-tone-lib.mjs.
-import { clamp, luma, parseColor, clone, eachRow, boxBlurBuf } from './core.mjs?v=0';
-import { impl as adj } from './adjust.mjs?v=0';
-import { impl as blur } from './blur.mjs?v=0';
-import { smooth, hexOf, hslColor, rgb2hsl, hueOf, grain, mixInto, matchLuma, grade, vignette, scanlines, dust } from './pack-tone-lib.mjs?v=0';
+import { clamp, luma, parseColor, clone, eachRow, boxBlurBuf } from './core.mjs?v=7a922d3f';
+import { impl as adj } from './adjust.mjs?v=c688261e';
+import { impl as blur } from './blur.mjs?v=8f40336d';
+import { smooth, hexOf, hslColor, rgb2hsl, hueOf, grain, mixInto, matchLuma, grade, vignette, scanlines, dust } from './pack-tone-lib.mjs?v=f8ba86cd';
 
 const gmap = (img, stops, opts) => adj['gradient-map'](img, { stops, reverse: false, from: '#000000', mid: '#808080', to: '#ffffff', useMid: false }, opts);
 const GREY_W = { reds: 40, yellows: 60, greens: 40, cyans: 60, blues: 20, magentas: 80, tint: false, tintColor: '#000000' };

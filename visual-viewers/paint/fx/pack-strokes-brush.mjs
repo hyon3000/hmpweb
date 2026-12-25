@@ -1,7 +1,7 @@
 // Strokes pack, Brush strokes: accented edges, angled strokes, crosshatch, dark strokes, ink outlines, spatter, sprayed strokes, sumi-e.
-import { toPremul, fromPremul, blurRGBA, check, eachRow, hash2, clone } from './core.mjs?v=0';
-import { impl as stylize } from './stylize.mjs?v=0';
-import { smooth, DIRS, lumaPlane, blurPlane, lineBlur, streak, sobelMag } from './pack-strokes-util.mjs?v=0';
+import { toPremul, fromPremul, blurRGBA, check, eachRow, hash2, clone } from './core.mjs?v=7a922d3f';
+import { impl as stylize } from './stylize.mjs?v=a5154a5a';
+import { smooth, DIRS, lumaPlane, blurPlane, lineBlur, streak, sobelMag } from './pack-strokes-util.mjs?v=7dbcba63';
 
 const clamp255 = v => (v < 0 ? 0 : v > 255 ? 255 : v);
 const out4 = img => ({ width: img.width, height: img.height, data: new Uint8ClampedArray(img.data.length) });

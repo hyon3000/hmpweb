@@ -32,11 +32,11 @@
 //          txt -> .docx (the text file cannot hold a picture) with a `note`; tex -> .zip with the .tex and the picture files, with a `note`.
 // Errors are RebuildError with .code 'too-big' (over 64 M characters: view-only), 'id' (unknown place), 'format' (bad picture / unsupported kind) and a friendly .message.
 import { RebuildError } from '../common/bytes.mjs?v=2922f7f6';
-import { normalizePictures } from '../common/pictures.mjs?v=0b19a581';
+import { normalizePictures } from '../common/pictures.mjs?v=dcad9cdb';
 import { encodeSource, bomBytes } from '../../code/encoding.mjs?v=43770277';
-import { save as saveDocx } from '../doc/docx-writer.mjs?v=3f42668d';
-import { zipBlob } from '../common/zip-writer.mjs?v=b46d7dd1';
-import { existingOps, cropWrap, attrEsc } from './text-picture-edits.mjs?v=0';
+import { save as saveDocx } from '../doc/docx-writer.mjs?v=ac6c4bc2';
+import { zipBlob } from '../common/zip-writer.mjs?v=0c7a7ca7';
+import { existingOps, cropWrap, attrEsc } from './text-picture-edits.mjs?v=b719910a';
 
 export const limits = Object.freeze({ maxChars: 64 * 1024 * 1024 });
 export const tooBigNote = 'This file is too large to add pictures to here, but you can still read it.';

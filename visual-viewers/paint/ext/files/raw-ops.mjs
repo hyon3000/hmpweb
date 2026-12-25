@@ -8,9 +8,9 @@
 //     jpeg / rgb { file, preview }  one preview decoded here (UTIF's JPEG decoder; used when the browser's cannot)
 //     close { token }               forget the session
 // The file is a File / Blob, read in pieces; pictures come back as { width, height, data (RGBA Uint8ClampedArray) }.
-import { RawSession } from './raw-dng.mjs?v=0';
-import { findPreviews } from './raw-preview.mjs?v=0';
-import { ByteSource } from './raw-tiff.mjs?v=0';
+import { RawSession } from './raw-dng.mjs?v=b6a957df';
+import { findPreviews } from './raw-preview.mjs?v=7f99b2c7';
+import { ByteSource } from './raw-tiff.mjs?v=e1288471';
 
 export const makeState = () => ({ token: null, session: null });
 
@@ -41,7 +41,7 @@ export async function rawOp(state, m, ctx = {}) {
 }
 
 async function decodeJpeg(file, pv) {
-  const UT = await (await import('./tiff-codec.mjs?v=0')).loadUtif(), b = await ByteSource.of(file).read(pv.offset, pv.length);
+  const UT = await (await import('./tiff-codec.mjs?v=a903b772')).loadUtif(), b = await ByteSource.of(file).read(pv.offset, pv.length);
   const d = new UT.JpegDecoder();
   d.parse(b);
   const W = d.width, H = d.height;

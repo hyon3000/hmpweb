@@ -14,10 +14,10 @@
 //                      where it lies in the canvas (the display window); scale < 1 gives a smaller copy (area average)
 //   writeExr({ width, height, data }, { type: 'half' | 'float', compression: 'zip' | 'none', resolution })
 //                   -> Uint8Array. 8-bit sRGB in, linear light out: the exact inverse of tonemap.mjs's default path.
-import { inflate as zInflate, deflate as zDeflate } from '../../../office-region/flate.mjs?v=0';
-import { srgb8ToLinear } from '../colour/tonemap.mjs?v=0';
-import { HALF, numSamples, modp, predictor, interleaveScalar, uncompressPIZ, uncompressB44, uncompressDWA } from '../../../vendor/three-exr/exr-decompress.mjs?v=0';
-import { sourceOf, WINDOW } from './exr-source.mjs?v=0';
+import { inflate as zInflate, deflate as zDeflate } from '../../../office-region/flate.mjs?v=7806cbf2';
+import { srgb8ToLinear } from '../colour/tonemap.mjs?v=0c848f2b';
+import { HALF, numSamples, modp, predictor, interleaveScalar, uncompressPIZ, uncompressB44, uncompressDWA } from '../../../vendor/three-exr/exr-decompress.mjs?v=5a76c775';
+import { sourceOf, WINDOW } from './exr-source.mjs?v=6b7a604d';
 export { sourceOf };
 
 export const COMPRESSIONS = ['NONE', 'RLE', 'ZIPS', 'ZIP', 'PIZ', 'PXR24', 'B44', 'B44A', 'DWAA', 'DWAB', 'HTJ2K256', 'HTJ2K32', 'LJ2K', 'ZSTD'];

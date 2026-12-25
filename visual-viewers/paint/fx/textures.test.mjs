@@ -1,6 +1,6 @@
 // Checks the shared procedural surfaces: repeatable, inside 0..1, real relief, a flat surface leaves the picture alone.
 // Run: node visual-viewers/paint/fx/textures.test.mjs
-import { texture, relief, TEXTURES } from './textures.mjs';
+import { texture, relief, TEXTURES } from './textures.mjs?v=3396e62b';
 let pass = 0, fail = 0;
 const ok = (c, m) => { if (c) pass++; else { fail++; console.log('FAIL', m); } };
 for (const k of TEXTURES) for (const scale of [25, 100, 400]) {

@@ -4,9 +4,9 @@
 //   fromSrgb8(...)  sRGB RGBA 8-bit -> pixels for a file in another profile (the original one, CMYK, gray), 8 or 16-bit
 //   proofer(...)    soft proof: how sRGB colours come out through a CMYK profile (or Lab), for View > Proof colours
 //   defaultCmyk()   the CMYK profile used when none is given: Coated FOGRA39 (colord's FOGRA39L_coated.icc, CC0)
-import { loadLcms2 } from '../../../vendor/lcms2/lcms2.mjs?v=0';
-import { parseIcc, isSrgb, isSrgbGray, shaperToSrgb, colorants, inv3, SRGB, D50, srgbDecode, srgbEncode } from './icc.mjs?v=0';
-import { toRgba8 } from './depth.mjs?v=0';
+import { loadLcms2 } from '../../../vendor/lcms2/lcms2.mjs?v=a27eab7c';
+import { parseIcc, isSrgb, isSrgbGray, shaperToSrgb, colorants, inv3, SRGB, D50, srgbDecode, srgbEncode } from './icc.mjs?v=90be4d52';
+import { toRgba8 } from './depth.mjs?v=4914c719';
 
 export const INTENTS = [['perceptual', 'Perceptual', 0], ['relative', 'Relative colorimetric', 1], ['saturation', 'Saturation', 2], ['absolute', 'Absolute colorimetric', 3]];
 export const intentCode = name => (INTENTS.find(i => i[0] === name) || INTENTS[1])[2];

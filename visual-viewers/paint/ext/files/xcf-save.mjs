@@ -27,7 +27,7 @@ export default {
 export async function save(paint, { canvas = null } = {}) {
   return paint.job('Saving as a GIMP picture…', async ({ signal, progress }) => {
     try {
-      const [{ writeXcf }, { toContract }] = await Promise.all([import('../../io/xcf.mjs?v=0'), import('../../paint-doc.mjs?v=0')]);
+      const [{ writeXcf }, { toContract }] = await Promise.all([import('../../io/xcf.mjs?v=fe748915'), import('../../paint-doc.mjs?v=87b894ff')]);
       const { doc, notes } = canvas ? fromCanvas(paint, canvas) : await fromPicture(paint, toContract);
       if (signal.aborted) throw paint.abortError();
       return { blob: await writeXcf(doc, { signal, onProgress: progress }), notes };

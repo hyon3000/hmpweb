@@ -9,10 +9,10 @@
 //   encodeAvif(rgba, width, height, options) -> Uint8Array (the .avif file)
 // Errors are Errors with friendly: true, a plain message and reason: 'damaged' | 'unsupported' | 'unavailable' (the codec can't
 // run here) | 'memory' | 'not-heif'.
-import { loadCodec, dropCodec, canRunAvif } from './avif-wasm.mjs?v=0';
-import { sniff, parseHeif, planPicture, codedNodes, annexB, colourOf, yuvToRgba, applyTransforms, unpremultiply } from './avif-heif.mjs?v=0';
-import { SRGB, colorants, inv3, buildProfile, parseIcc } from '../colour/icc.mjs?v=0';
-import { abortError } from '../../paint-jobs.mjs?v=0';
+import { loadCodec, dropCodec, canRunAvif } from './avif-wasm.mjs?v=d03abbb2';
+import { sniff, parseHeif, planPicture, codedNodes, annexB, colourOf, yuvToRgba, applyTransforms, unpremultiply } from './avif-heif.mjs?v=8cef3836';
+import { SRGB, colorants, inv3, buildProfile, parseIcc } from '../colour/icc.mjs?v=90be4d52';
+import { abortError } from '../../paint-jobs.mjs?v=82fe5375';
 
 export const LIMIT_PIXELS = 120e6; // bigger pictures are refused (decoded whole, they would not fit in memory)
 const BIG_MEMORY = 512 * 1024 * 1024; // a codec that grew past this is let go after the job, so its memory comes back
@@ -312,7 +312,7 @@ export async function toSrgb(pic, { progress, signal } = {}) {
     for (let i = 0; i < n; i++) { g[i * 2] = samples[i * 4]; g[i * 2 + 1] = samples[i * 4 + 3]; }
     samples = g;
   }
-  const { toSrgb8 } = await import('../colour/cms.mjs?v=0');
+  const { toSrgb8 } = await import('../colour/cms.mjs?v=d1c07f41');
   const r = await toSrgb8({ samples, width, height, space, bits, alpha: true, icc, signal, progress });
   if (r.note) notes.push(r.note);
   return { img: { width, height, data: r.data }, notes };

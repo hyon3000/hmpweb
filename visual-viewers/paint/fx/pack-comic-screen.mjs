@@ -1,7 +1,7 @@
 // The one halftone screen of the comic pack (colour halftone, halftone pattern, comic book and manga screentone use it).
 // A screen is a rotated grid of cells. For a tone (ink share 0..1) a dot (or line, or ring) is drawn in each cell with exactly the
 // area the tone asks for, antialiased. Tone is read at the cell centre from a reduced copy of the picture (a field).
-import { clamp, eachRow } from './core.mjs?v=0';
+import { clamp, eachRow } from './core.mjs?v=7a922d3f';
 
 // ---- field: area-averaged reduced copy with nch float channels (straight colour, alpha-weighted) ----
 export function reduceField(img, f, opts) {

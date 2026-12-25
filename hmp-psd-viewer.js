@@ -5,7 +5,7 @@
   'use strict';
   // The shared PSD parser is loaded on first use (works from any page that has this script, next to visual-viewers/).
   const BASE=globalThis.document?.currentScript?.src||'';
-  const needParser=async()=>{if(globalThis.HMPPsdParse)return globalThis.HMPPsdParse;if(!BASE)throw Error('PSD parser module is missing: visual-viewers/psd-parse.js');await new Promise((res,rej)=>{const s=document.createElement('script');s.src=new URL('./visual-viewers/psd-parse.js?v=0',BASE).href;s.onload=res;s.onerror=()=>rej(Error('PSD parser module could not be loaded'));document.head.append(s)});return globalThis.HMPPsdParse};
+  const needParser=async()=>{if(globalThis.HMPPsdParse)return globalThis.HMPPsdParse;if(!BASE)throw Error('PSD parser module is missing: visual-viewers/psd-parse.js');await new Promise((res,rej)=>{const s=document.createElement('script');s.src=new URL('./visual-viewers/psd-parse.js?v=69539854',BASE).href;s.onload=res;s.onerror=()=>rej(Error('PSD parser module could not be loaded'));document.head.append(s)});return globalThis.HMPPsdParse};
   const psdRead=async(file,p,n,signal)=>{signal?.throwIfAborted();if(!Number.isSafeInteger(p)||!Number.isSafeInteger(n)||n<0||p<0||p+n>file.size||n>8*1024*1024)throw Error('PSD range is invalid or too large');const b=await file.slice(p,p+n).arrayBuffer();signal?.throwIfAborted();if(b.byteLength!==n)throw Error('Truncated PSD');return new Uint8Array(b)};
   const u16=(b,o)=>b[o]*256+b[o+1];
   async function openPsd(file,signal){

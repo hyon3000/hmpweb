@@ -4,7 +4,7 @@
   // counts how many real Workers the library starts
   let made = 0; const Real = window.Worker; window.Worker = class extends Real { constructor(...a) { super(...a); made++; } };
   try {
-    const fx = await import('./index.mjs?v=0'), { synth, checksum, CASES } = await import('./checksum.mjs');
+    const fx = await import('./index.mjs?v=de288e9c'), { synth, checksum, CASES } = await import('./checksum.mjs');
     const img = synth(), out = {};
     for (const [id, p] of CASES) {
       const viaWorker = await fx.run(id, img, p);

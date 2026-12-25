@@ -3,11 +3,11 @@
 // with Destination, drag it to copy the selected part there. The copied pixels keep their detail while their colour and
 // brightness bend to meet the picture around them (seamless cloning, poisson.mjs), so no edge shows. Diffusion (1-7)
 // widens the soft edge that mixes the patch in. The drag previews on the picture; the patch is one undo step.
-import { polygonMask, featherMask, maskBounds } from '../../paint-mask.mjs?v=0';
-import { seamlessClone } from './poisson.mjs?v=0';
-import { retouchPreview } from './preview.mjs?v=0';
+import { polygonMask, featherMask, maskBounds } from '../../paint-mask.mjs?v=f048b3f6';
+import { seamlessClone } from './poisson.mjs?v=1d094d52';
+import { retouchPreview } from './preview.mjs?v=58663dc8';
 
-const WORKER = new URL('./inpaint-worker.mjs?v=0', import.meta.url);
+const WORKER = new URL('./inpaint-worker.mjs?v=ce362d5a', import.meta.url);
 const NOT_LAYER = 'This tool works on picture layers. Switch off quick mask or mask painting first.';
 const LIVE_PIXELS = 60000;   // bigger areas preview as a plain copy while dragging (the blend comes on release)
 const WORKER_PIXELS = 250000; // bigger areas blend in the worker, with progress and Cancel
@@ -153,7 +153,7 @@ export default {
   id: 'retouch.patch',
   name: 'Patch tool',
   setup(paint) {
-    paint.addStyle(new URL('./retouch.css?v=0', import.meta.url).href); // the hint's wrapping in the options bar's More panel
+    paint.addStyle(new URL('./retouch.css?v=c23e1da6', import.meta.url).href); // the hint's wrapping in the options bar's More panel
     paint.addTool({
       id: 'patch', name: 'Patch', icon: '▣', cursor: 'crosshair', after: 'heal', group: 'healing',
       create: () => new PatchTool(paint),

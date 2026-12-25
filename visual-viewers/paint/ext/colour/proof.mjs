@@ -2,9 +2,9 @@
 // (or as 8-bit Lab), computed by Little CMS from what is on screen. Loaded by modes.mjs when a proof is first used.
 // The proof is drawn on the overlay, under the selection outline, guides and tool marks; while a button is held on the
 // picture (painting) the normal colours show, and the proof comes back when it is let go.
-import { proofer, INTENTS, DEFAULT_CMYK_NAME } from './cms.mjs?v=0';
-import { parseIcc } from './icc.mjs?v=0';
-import { viewState, MODE_KEY } from './modes.mjs?v=0';
+import { proofer, INTENTS, DEFAULT_CMYK_NAME } from './cms.mjs?v=d1c07f41';
+import { parseIcc } from './icc.mjs?v=90be4d52';
+import { viewState, MODE_KEY } from './modes.mjs?v=3d7f29fc';
 
 const loaded = []; // CMYK profiles loaded in this visit: [{ name, icc }]
 let overlay = null, tf = null, tfKey = '', busy = false, queued = false, upHooked = false, current = null;

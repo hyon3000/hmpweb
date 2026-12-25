@@ -2,11 +2,11 @@
 // Synthetic packages only. Checks: our own readers find the picture (size and place within 1 pt), text and unrelated parts are untouched,
 // the XML is well formed with declared prefixes, relationships / content types / manifests resolve, and (if soffice is installed)
 // LibreOffice puts the picture on the expected page. Run: node test-doc-picture-xml.mjs
-import { readDirectory, readEntry, writePatched } from './visual-viewers/doc-edit-zip.mjs?v=1b63028d';
-import { addPictures, addPicturesFlatOdf, canPlace, PictureError } from './visual-viewers/doc-picture-xml.mjs?v=dec7fd42';
+import { readDirectory, readEntry, writePatched } from './visual-viewers/doc-edit-zip.mjs?v=677f8fd7';
+import { addPictures, addPicturesFlatOdf, canPlace, PictureError } from './visual-viewers/doc-picture-xml.mjs?v=4a4b4283';
 import { FORMATS, scan, applyEdits, TOKEN } from './visual-viewers/doc-edit-xml.mjs?v=b8506a69';
-import { openWordRich, readWordPage } from './visual-viewers/office-region/word-rich-region.mjs?v=9db21f0d';
-import { readOdfSlide } from './visual-viewers/office-region/odf-region.mjs?v=9d154f7f';
+import { openWordRich, readWordPage } from './visual-viewers/office-region/word-rich-region.mjs?v=1c0b9126';
+import { readOdfSlide } from './visual-viewers/office-region/odf-region.mjs?v=0f4b2987';
 import { readHwpxRange } from './visual-viewers/office-region/hwpx-region.mjs?v=d34e752f';
 import { deflateRawSync, deflateSync } from 'node:zlib';
 import { spawnSync } from 'node:child_process';

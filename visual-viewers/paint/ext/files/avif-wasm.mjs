@@ -7,9 +7,9 @@
 // loadCodec(name, { load }) -> { x: the exported functions, u8() / u16() / u32(): views of the memory (renewed after growth),
 //   cstr(ptr), put(bytes) -> ptr, onProgress (set by the caller; the AVIF encoder reports 0..1 while it works), name }
 const URLS = {
-  'avif-enc': () => new URL('../../../vendor/libavif/avif_enc.wasm?v=0', import.meta.url),
-  'avif-dec': () => new URL('../../../vendor/libavif/avif_dec.wasm?v=0', import.meta.url),
-  hevc: () => new URL('../../../vendor/libhevc/hevc_dec.wasm?v=0', import.meta.url),
+  'avif-enc': () => new URL('../../../vendor/libavif/avif_enc.wasm?v=f466e43f', import.meta.url),
+  'avif-dec': () => new URL('../../../vendor/libavif/avif_dec.wasm?v=994ab76b', import.meta.url),
+  hevc: () => new URL('../../../vendor/libhevc/hevc_dec.wasm?v=d2bdc805', import.meta.url),
 };
 const cache = new Map();
 

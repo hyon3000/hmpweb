@@ -1,6 +1,6 @@
 // Paint text: draws text that uses the advanced options (outline, spacing, scale, baseline, path, warp) into pixels.
 // Called by renderText() in paint-tools.mjs only when hasAdvanced(t); plain text keeps Paint's own simple drawing.
-import { normFx, layoutLine, pathSampler, glyphsOnPath, warpImage } from './text-layout.mjs?v=0';
+import { normFx, layoutLine, pathSampler, glyphsOnPath, warpImage } from './text-layout.mjs?v=fac0f6d8';
 
 // helpers = { fontCss, wrapText, css } of paint-tools.mjs (passed in so this file imports nothing from it)
 export function renderAdvancedText(t, { fontCss, wrapText, css }) {

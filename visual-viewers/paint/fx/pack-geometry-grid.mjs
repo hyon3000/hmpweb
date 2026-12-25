@@ -1,6 +1,6 @@
 // Grid helpers of the geometry pack: average a picture in blocks (cells) and blow a small picture back up to full size.
 // Used by Pixel art, Dithering (dot size) and Text art, so it exists once.
-import { eachRow } from './core.mjs?v=0';
+import { eachRow } from './core.mjs?v=7a922d3f';
 
 // Mean colour of every sx x sy block (alpha-weighted, so transparent pixels never tint a cell). Result is ceil(w/sx) x ceil(h/sy), straight alpha.
 export function blockMean(img, sx, sy = sx, opts) {

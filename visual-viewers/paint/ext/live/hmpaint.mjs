@@ -1,7 +1,7 @@
 // Group C, checklist 215: open and save Paint project files (.hmpaint, see hmpaint-io.mjs). Saving keeps everything; opening
 // brings back the layers, the paths, the guides, the snapshots and the active layer.
-import { MIME, writeProject, readProject } from './hmpaint-io.mjs?v=0';
-import { snapshotsOf, setSnapshots } from './snapshots.mjs?v=0';
+import { MIME, writeProject, readProject } from './hmpaint-io.mjs?v=5096d1f6';
+import { snapshotsOf, setSnapshots } from './snapshots.mjs?v=30a4bfda';
 
 const pending = new WeakMap(); // document just read -> what goes back after it is open
 const extras = new WeakMap(); // document -> { extra, kept }: values and files of a newer Paint (written back as they were)

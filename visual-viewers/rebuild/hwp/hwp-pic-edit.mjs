@@ -2,7 +2,7 @@
 // The save writes a new HWPX from the model, so the edit is made on the model and taken back by the caller's Undo afterwards.
 // Picture ids: "Contents/section<N>.xml#<ordinal>", the ordinal counting every picture of that section in the order the HWPX writer
 // writes them (document order; table cells in row order; grey placeholders for drawings count too). The scanner pic-scan/hwp.mjs numbers them the same way.
-import { RebuildError } from '../common/bytes.mjs?v=0';
+import { RebuildError } from '../common/bytes.mjs?v=2922f7f6';
 
 const bad = (msg, code = 'id') => new RebuildError(code, msg);
 

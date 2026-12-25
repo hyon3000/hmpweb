@@ -2,8 +2,8 @@
 // Checks: boxes / crop / rotation / z / can, every edit re-read from the saved package, well-formed XML, relationships and content types,
 // animation references of a deleted picture, and (when soffice is installed) LibreOffice's own picture of the result.
 // Run: node test-pic-edit-slides.mjs
-import { scan } from './visual-viewers/pic-scan/slides.mjs?v=0';
-import { applyEdits, parseXml, parseSlide } from './visual-viewers/pic-edit/pptx.mjs?v=0';
+import { scan } from './visual-viewers/pic-scan/slides.mjs?v=08d6514b';
+import { applyEdits, parseXml, parseSlide } from './visual-viewers/pic-edit/pptx.mjs?v=9593ad7e';
 import { deflateRawSync, deflateSync } from 'node:zlib';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -221,7 +221,7 @@ if (spawnSync('which', ['soffice']).status === 0) {
   spawnSync('taskset', ['-c', '0-15', 'nice', '-n', '10', 'soffice', '--headless', '-env:UserInstallation=file://' + dir + 'profile', '--convert-to', 'ppt', '--outdir', dir, dir + 'in.pptx'], { encoding: 'utf8', timeout: 240000 });
   if (!fs.existsSync(dir + 'in.ppt')) check(false, 'LibreOffice made a .ppt fixture');
   else {
-    const ppt = await import('./visual-viewers/rebuild/ppt/ppt-rebuild.mjs?v=0');
+    const ppt = await import('./visual-viewers/rebuild/ppt/ppt-rebuild.mjs?v=88aac6f0');
     const m = await ppt.load(new Blob([fs.readFileSync(dir + 'in.ppt')]));
     const out0 = await ppt.save(m, {}), s0 = await scanOf(out0, 2), p1 = s0.filter(p => p.page === 0);
     check(p1.length === 5 && s0.length === 6, 'ppt: saving keeps every picture (' + s0.length + ' found)');

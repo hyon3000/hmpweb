@@ -1,7 +1,7 @@
 // Tests of the sketch effect pack: known patterns, seeds, alpha, 1x1, extreme parameters and a timing table (never fails on time).
 // Run: node visual-viewers/paint/fx/pack-sketch.test.mjs   (SKETCH_SIZE=1000x700 shrinks the timing picture)
-import * as fx from './index.mjs';
-import { rng } from './core.mjs?v=0';
+import * as fx from './index.mjs?v=de288e9c';
+import { rng } from './core.mjs?v=7a922d3f';
 function makePic(w, h, variant = 0, seed = 7) {
   const d = new Uint8ClampedArray(w * h * 4), r = rng(seed), s = Math.min(w, h);
   const ell = (x, y, cx, cy, rx, ry) => ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2;
@@ -51,7 +51,7 @@ const px = (im, x, y) => Array.from(im.data.slice((y * im.width + x) * 4, (y * i
 const mean = (im, x0 = 0, x1 = im.width, y0 = 0, y1 = im.height) => { let s = 0, n = 0; for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * im.width + x) * 4; s += (im.data[i] + im.data[i + 1] + im.data[i + 2]) / 3; n++; } return s / n; };
 const same = (a, b) => a.data.length === b.data.length && a.data.every((v, i) => v === b.data[i]);
 const flat = (v, w = 48, h = 36) => mk(w, h, () => [v, v, v]);
-const IDS = (await import('./pack-sketch.meta.mjs')).META.map(m => m.id);   // this pack's own list (other packs may also use the Sketch group)
+const IDS = (await import('./pack-sketch.meta.mjs?v=4f5e0e74')).META.map(m => m.id);   // this pack's own list (other packs may also use the Sketch group)
 const EXPECT = ['bas-relief', 'chalk-charcoal', 'charcoal', 'chrome', 'conte-crayon', 'graphic-pen', 'note-paper', 'photocopy', 'plaster', 'reticulation', 'stamp', 'torn-edges', 'water-paper', 'pencil-sketch', 'color-sketch', 'ink-drawing', 'blueprint', 'engraving'];
 for (const id of EXPECT) ok(IDS.includes(id), 'listed: ' + id);
 ok(IDS.length === EXPECT.length, 'only the planned effects are listed (' + IDS.length + ')');

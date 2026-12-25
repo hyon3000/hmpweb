@@ -8,9 +8,9 @@ import { readCentralDirectory, readZipRange, u16 } from '../office-region/zip-co
 import { zipBlob, crc32 } from '../office-region/zip-build.mjs?v=36bc7e2a';
 import { inflate, deflate, FlateLimit } from '../office-region/flate.mjs?v=7806cbf2';
 import { utf8, hash, pbkdf2, aesCbcDecrypt, aesCbcEncrypt, eq } from './crypto.mjs?v=ea39d5cf';
-import { PwError } from './ooxml.mjs?v=327ebc30';
+import { PwError } from './ooxml.mjs?v=de6990de';
 import { tidyDeflate, tidyDeflateLength } from './deflate-end.mjs';
-import { STEP, SPILL_MIN } from './spill.mjs?v=6889043f';
+import { STEP, SPILL_MIN } from './spill.mjs?v=74d5f051';
 const b64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const toB64 = u => btoa(String.fromCharCode(...u));
 const attr = (s, n) => new RegExp('(?:^|\\s)(?:\\w+:)?' + n + '="([^"]*)"').exec(s)?.[1];

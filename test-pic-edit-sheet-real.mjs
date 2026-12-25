@@ -2,9 +2,9 @@
 // sees them, applies one fixed set of picture edits and saves. Prints one JSON line: {before:[...], after:[...]}.
 // Usage: node test-pic-edit-sheet-real.mjs <in> <ext> <out>   (pictures are found by their name P2 P3 P4 P8)
 import {readFileSync,writeFileSync} from 'node:fs';
-import {saveSheetFile,readSheetPictures} from './visual-viewers/sheet-pictures.mjs?v=0';
-import {picId} from './visual-viewers/sheet-pic-xlsx.mjs?v=0';
-import {odsId} from './visual-viewers/sheet-pic-ods.mjs?v=0';
+import {saveSheetFile,readSheetPictures} from './visual-viewers/sheet-pictures.mjs?v=6f0f93f9';
+import {picId} from './visual-viewers/sheet-pic-xlsx.mjs?v=039290f0';
+import {odsId} from './visual-viewers/sheet-pic-ods.mjs?v=cf91b527';
 const [,, inp, ext, outp]=process.argv;
 const file=Object.assign(new Blob([readFileSync(inp)]),{name:'in.'+ext});
 const isX=/^xl/.test(ext),brief=l=>l.map(p=>({name:p.name,index:p.index,anchor:p.anchor||null,abs:p.abs||null,from:p.from||null,w:p.width??null,h:p.height??null,z:p.z,crop:p.crop,drawing:p.drawing||null}));

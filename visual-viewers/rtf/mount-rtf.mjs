@@ -351,7 +351,7 @@ export async function mountRtf(file, container, {signal} = {}) {
   };
   pageInput.onkeydown = (e) => { if (e.key === 'Enter') pageInput.onchange(); };
 
-  worker = new Worker(new URL('./rtf-window-worker.mjs?v=03bca078', import.meta.url), {type: 'module'});
+  worker = new Worker(new URL('./rtf-window-worker.mjs?v=64076e5a', import.meta.url), {type: 'module'});
   worker.onmessage = onWorkerMessage;
   worker.onerror = onWorkerError;
   setStatus('Opening...');

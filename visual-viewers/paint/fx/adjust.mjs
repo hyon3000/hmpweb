@@ -1,6 +1,6 @@
 // Adjust filters. Brightness, contrast, saturation, hue, gamma, exposure, temperature, tint, curve, grayscale, sepia, invert,
 // vibrance, highlights and shadows already exist in HMP (hmp-editor-fx.js and the picture dialog) and are NOT repeated here.
-import { clamp, clamp8, luma, parseColor, rgb2hsl, hsl2rgb, eachRow, clone } from './core.mjs?v=0';
+import { clamp, clamp8, luma, parseColor, rgb2hsl, hsl2rgb, eachRow, clone } from './core.mjs?v=7a922d3f';
 
 // Run fn(r, g, b, o) for every pixel; o is [r, g, b] to fill. Alpha is kept.
 function px(img, opts, fn) {

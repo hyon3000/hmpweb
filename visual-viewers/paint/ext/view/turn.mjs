@@ -3,7 +3,7 @@
 // tool (next to the hand; on a phone one finger turns the view); the pointer code in paint-tools.mjs does the drag.
 // View > Rotate view has steps, the mirror and Reset; while the view is turned the status bar shows the angle with a Reset
 // button. Every tool keeps hitting the right pixels: the view maps pointer positions back.
-import { viewOf } from './view-api.mjs?v=0';
+import { viewOf } from './view-api.mjs?v=bbe3c53b';
 
 // The Rotate view tool: a drag turns the view about the middle of the window (the pointer code turns the view for a tool
 // with turnsView); a compass in the middle points to the top of the picture. Esc or a double click: upright again.
@@ -26,7 +26,7 @@ export default {
   id: 'view.turn',
   name: 'Rotate or flip the view',
   setup(paint) {
-    paint.addStyle(new URL('./view.css?v=0', import.meta.url));
+    paint.addStyle(new URL('./view.css?v=2cc93ffc', import.meta.url));
     const v = () => viewOf(paint);
     const tip = () => { if (!paint.settings.get('tipShown', false)) { paint.settings.set('tipShown', true); paint.toast('Tip: hold R and drag on the picture to turn the view freely (Shift: 15° steps).'); } };
     const turnBy = d => { v().setTurn(v().rot + d); tip(); };

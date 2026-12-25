@@ -1,7 +1,7 @@
 // Group C, checklist 228: named snapshots (Photoshop's History snapshots). "New snapshot" keeps the whole picture as it is
 // now under a name; clicking a snapshot brings that picture back (one step, so Undo returns to where you were); snapshots
 // can be renamed and deleted. As in Photoshop they are not undone by Undo. They are kept in .hmpaint project files.
-import { copyLayer } from '../../paint-doc.mjs?v=0';
+import { copyLayer } from '../../paint-doc.mjs?v=87b894ff';
 
 const lists = new WeakMap(); // document -> [{ name, time, doc: { width, height, resolution, layers, ext } }]
 const thumbs = new WeakMap(); // snapshot -> canvas
@@ -81,7 +81,7 @@ export default {
   id: 'live.snapshots',
   name: 'Snapshots',
   setup(paint) {
-    paint.addStyle(new URL('./live.css?v=0', import.meta.url));
+    paint.addStyle(new URL('./live.css?v=3600acf1', import.meta.url));
     paint.addPanel({ id: 'snapshots', name: 'Snapshots', after: 'history', render: p => panel(p) });
     paint.addMenuItem({ menu: 'Edit', label: 'New snapshot', after: 'Redo', run: p => takeSnapshot(p) });
     // copies that keep everything (crash recovery) keep the snapshots too

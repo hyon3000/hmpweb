@@ -3,12 +3,12 @@
 // Doc   = { width, height, resolution?, layers: Layer[] /* bottom -> top */, notes?: string[] }
 // Layer = { name, x, y, width, height, data /* RGBA, not premultiplied */, opacity 0..1, visible, blend, locked?, group?, text?, mask? }
 // mask  = { x, y, width, height, data: Uint8Array 0..255, enabled } in document coordinates; outside the rectangle the layer is hidden.
-import { readPsd, writePsd } from './psd.mjs?v=0';
-import { readOra, writeOra } from './ora.mjs?v=0';
-import { readXcf } from './xcf.mjs?v=0';
-import { friendly } from './codec.mjs?v=0';
-export { setCodecs } from './codec.mjs?v=0';
-export { flatten } from './blend.mjs?v=0';
+import { readPsd, writePsd } from './psd.mjs?v=b92ac4f7';
+import { readOra, writeOra } from './ora.mjs?v=77ebfca9';
+import { readXcf } from './xcf.mjs?v=fe748915';
+import { friendly } from './codec.mjs?v=582f2b55';
+export { setCodecs } from './codec.mjs?v=582f2b55';
+export { flatten } from './blend.mjs?v=e63ca072';
 
 const READ = ['psd', 'psb', 'ora', 'xcf'], WRITE = ['psd', 'ora'];
 export function formats() { return { read: READ.slice(), write: WRITE.slice() }; }

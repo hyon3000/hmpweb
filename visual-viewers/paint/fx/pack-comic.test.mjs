@@ -1,11 +1,11 @@
 // Tests of the comic effect pack (node). Measures each effect on known patterns, checks alpha / 1x1 / extreme params / seeds,
 // prints a timing table on 4000x3000. Set COMIC_SHEET_DIR=<folder> to also write one PNG per effect (for the contact sheets).
 // Run: node visual-viewers/paint/fx/pack-comic.test.mjs
-import * as fx from './index.mjs';
-import { META } from './pack-comic.meta.mjs';
+import * as fx from './index.mjs?v=de288e9c';
+import { META } from './pack-comic.meta.mjs?v=c637b57e';
 import zlib from 'node:zlib';
 import fs from 'node:fs';
-import { hash2 } from './core.mjs';
+import { hash2 } from './core.mjs?v=7a922d3f';
 
 let pass = 0, fail = 0;
 const ok = (c, msg) => { if (c) pass++; else { fail++; console.log('FAIL ' + msg); } };

@@ -5,7 +5,7 @@
 // An existing picture is named by its run id ('p3.r1', doc-model.mjs finalize). edits = { pictures: [{id, width, height, crop, at?, deleted?}], zorder: [{page, id, to}] }.
 // Sizes arrive in pt; the model keeps twips. A moved floating picture keeps floating (wp:anchor, page-relative); a moved inline picture stays inline and goes to the paragraph at.para.
 import { RebuildError } from '../common/bytes.mjs?v=2922f7f6';
-import { hasPlace, normCrop } from '../common/pictures.mjs?v=0b19a581';
+import { hasPlace, normCrop } from '../common/pictures.mjs?v=dcad9cdb';
 
 const bad = (msg, code = 'id') => new RebuildError(code, msg);
 const tw = (pt) => Math.max(20, Math.round(pt * 20));

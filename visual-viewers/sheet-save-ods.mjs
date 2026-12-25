@@ -1,8 +1,8 @@
 // Spreadsheet save, OpenDocument side: patch content.xml of an .ods/.ots package or a flat .fods (cell edits + pictures).
 // A picture is a draw:frame INSIDE the table:table-cell it is anchored to; svg:x / svg:y are offsets from that cell's top-left corner.
-import {ZipPkg,txt,esc,xmlText,SaveLimit,mimeOfName} from './sheet-save-xlsx.mjs?v=6c134737';
-import {odfFrameXml} from './doc-picture-xml.mjs?v=dec7fd42';
-import {editTable,stackTable,shapeList,parseOdsId,graphicStyles,cropOfFrame,naturalPt,getAttr,cropToClip,clippedStyle} from './sheet-pic-ods.mjs?v=0';
+import {ZipPkg,txt,esc,xmlText,SaveLimit,mimeOfName} from './sheet-save-xlsx.mjs?v=d10b1a04';
+import {odfFrameXml} from './doc-picture-xml.mjs?v=4a4b4283';
+import {editTable,stackTable,shapeList,parseOdsId,graphicStyles,cropOfFrame,naturalPt,getAttr,cropToClip,clippedStyle} from './sheet-pic-ods.mjs?v=cf91b527';
 
 const T_NS='urn:oasis:names:tc:opendocument:xmlns';
 const NEED_NS={office:`${T_NS}:office:1.0`,table:`${T_NS}:table:1.0`,text:`${T_NS}:text:1.0`,draw:`${T_NS}:drawing:1.0`,svg:`${T_NS}:svg-compatible:1.0`,xlink:'http://www.w3.org/1999/xlink',style:`${T_NS}:style:1.0`,fo:`${T_NS}:xsl-fo-compatible:1.0`};

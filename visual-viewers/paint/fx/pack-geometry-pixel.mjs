@@ -1,9 +1,9 @@
 // Geometry pack, part 2: pixel and retro looks and the "stylize" effects built on cells and triangles.
 // Pixel art, Dithering, Facet, Fragment, Text art (ASCII), Low poly, Trace contour, Extrude.
-import { clone, rng, hash2, luma, clamp, eachRow, check } from './core.mjs?v=0';
-import { medianData } from './blur.mjs?v=0';
-import { blockMean, blockExpand } from './pack-geometry-grid.mjs?v=0';
-import { medianCut, makePalette, ditherPixels } from './pack-geometry-quantize.mjs?v=0';
+import { clone, rng, hash2, luma, clamp, eachRow, check } from './core.mjs?v=7a922d3f';
+import { medianData } from './blur.mjs?v=8f40336d';
+import { blockMean, blockExpand } from './pack-geometry-grid.mjs?v=877441a4';
+import { medianCut, makePalette, ditherPixels } from './pack-geometry-quantize.mjs?v=285449aa';
 
 const rgbaOf = (img, data) => ({ width: img.width, height: img.height, data });
 

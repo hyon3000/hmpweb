@@ -1,7 +1,7 @@
 // Tests of the artistic effect pack (node, no browser): measured known-pattern checks, seeds, alpha, tiny and extreme values, and a timing table.
 // Run: node visual-viewers/paint/fx/pack-artistic.test.mjs     Contact sheets: ARTISTIC_SHEET=<folder> node ... (writes one PNG per effect, source first)
-import * as fx from './index.mjs';
-import { META } from './pack-artistic.meta.mjs';
+import * as fx from './index.mjs?v=de288e9c';
+import { META } from './pack-artistic.meta.mjs?v=9697f370';
 import { makePhoto, writePng } from './pack-artistic-samples.mjs';
 import fs from 'node:fs';
 

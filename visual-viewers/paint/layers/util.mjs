@@ -1,6 +1,6 @@
 // Shared helpers of the Paint layer library: layer objects, trimming, area resize, colour spaces, pyramids, guided filter.
 // Nothing here changes its input. Pictures are { width, height, data: Uint8ClampedArray } RGBA, straight alpha.
-import { check, clamp, parseColor, boxBlurBuf } from '../fx/core.mjs?v=0';
+import { check, clamp, parseColor, boxBlurBuf } from '../fx/core.mjs?v=7a922d3f';
 export { check, clamp, parseColor, boxBlurBuf };
 
 export const NOTE_BIG = 'This picture is very large, so it was worked on at a smaller size and the result was scaled back up.';

@@ -1,7 +1,7 @@
 // Select by colour range, like Photoshop's Select > Color Range: every pixel of the picture (not only the ones touching a seed) that is near a chosen colour,
 // or in the shadows / midtones / highlights, or skin-coloured. Paint's flood fill (paint-mask.mjs floodMask) only grows from one clicked pixel, so this is a different job.
-import { check, checkImg, parseColor, progress } from './util.mjs?v=0';
-import { rgb2lab } from './channels.mjs?v=0';
+import { check, checkImg, parseColor, progress } from './util.mjs?v=f3f2b050';
+import { rgb2lab } from './channels.mjs?v=6690c8be';
 
 const sstep = (a, b, x) => { const t = x <= a ? 0 : x >= b ? 1 : (x - a) / (b - a); return t * t * (3 - 2 * t); };
 export const RANGES = Object.freeze(['shadows', 'midtones', 'highlights', 'skin']);

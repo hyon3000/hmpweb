@@ -4,8 +4,8 @@
 //
 // Picture ids (the scanner pic-scan/hwp.mjs makes the same ones): "<section part path>#<ordinal>", the ordinal counting every <hp:pic>
 // of that part in document order, NOT counting the pictures added in this very save (`added`).
-import { FORMATS, scan } from '../doc-edit-xml.mjs?v=0';
-import { alignParagraphs } from '../doc-picture-xml.mjs?v=0';   // the core's paragraph matcher (original numbering -> current paragraphs)
+import { FORMATS, scan } from '../doc-edit-xml.mjs?v=b8506a69';
+import { alignParagraphs } from '../doc-picture-xml.mjs?v=4a4b4283';   // the core's paragraph matcher (original numbering -> current paragraphs)
 
 export class HwpxEditError extends Error { constructor(code, message) { super(message); this.code = code; } }
 const fail = (code, msg) => { throw new HwpxEditError(code, msg); };

@@ -7,7 +7,7 @@ import { FULL_PDF_PAGE_SVG_LIMIT } from '../document-pdf-budget.mjs';
 export async function exportHwpPdf(file, signal, progress = () => {}, write) {
     signal.throwIfAborted();
     // One worker request helper (worker-rpc.mjs); aborting rejects with signal.reason and stops the worker.
-    const rpc = workerRpc(() => new Worker(new URL('./rhwp-body-worker.mjs?v=03dbcde0', import.meta.url), { type: 'module' }), { name: 'rHWP' });
+    const rpc = workerRpc(() => new Worker(new URL('./rhwp-body-worker.mjs?v=37c090f1', import.meta.url), { type: 'module' }), { name: 'rHWP' });
     const request = (type, args) => type === 'open-full-pdf'
         ? rpc.request(type, args, { signal, timeout: 90000, timeoutMessage: 'rHWP took too long to load the full document.' })
         : rpc.request(type, args, { signal, timeout: 30000, timeoutMessage: 'rHWP took too long to render a page.' });

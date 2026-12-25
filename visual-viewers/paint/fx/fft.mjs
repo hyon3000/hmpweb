@@ -4,7 +4,7 @@
 //  - big pictures go through overlapping tiles (planTiles / gatherTile / blendTile): memory stays bounded and the
 //    tiles are blended with linear ramps across their overlap, so there are no seams
 //  - two real tiles share one complex FFT (one in re, one in im), which halves the work for any real kernel
-import { check } from './core.mjs?v=0';
+import { check } from './core.mjs?v=7a922d3f';
 
 export const fastLen = n => { let p = 2; while (p < n) p <<= 1; return p; };
 

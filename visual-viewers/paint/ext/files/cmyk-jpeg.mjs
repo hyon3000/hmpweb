@@ -3,8 +3,8 @@
 // the Adobe marker) store 0 for full ink, Photoshop's YCCK included, the way libjpeg reads them. The inks go to sRGB through
 // the file's CMYK profile, or Coated FOGRA39 (colour/cms.mjs). Pure module (no DOM): runs in cmyk-jpeg-worker.mjs, or on
 // the page when no worker starts.
-import { loadUtif } from './tiff-codec.mjs?v=0';
-import { toSrgb8 } from '../colour/cms.mjs?v=0';
+import { loadUtif } from './tiff-codec.mjs?v=a903b772';
+import { toSrgb8 } from '../colour/cms.mjs?v=d1c07f41';
 
 /**
  * bytes: the whole JPEG; width, height: its frame size; inverted: true for Adobe files; icc: its CMYK profile or null.

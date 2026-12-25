@@ -15,7 +15,7 @@ const here = new URL(self.location.href);
 // The adapter may pass the TeX Live base URL as ?tree= (hosted copy); default is the static tree next to this folder.
 const TREE = new URL(here.searchParams.get('tree') || '../texlive/', here).href;
 // Shared hosted-storage helper (retry + raw / jsDelivr fallback). Without it the glue reads the tree directly, as before.
-try { importScripts(new URL('../../../../hmp-storage-fetch.js?v=0', here).href); } catch (_) {}
+try { importScripts(new URL('../../../../hmp-storage-fetch.js?v=aab2be74', here).href); } catch (_) {}
 const STORAGE_TREE_PATH = self.hmpStorage && TREE.startsWith(self.hmpStorage.RAW_BASE) ? self.hmpStorage.storagePathOf(TREE) : null;
 let fetchedBytes = 0;
 const RealXHR = self.XMLHttpRequest;

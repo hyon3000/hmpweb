@@ -9,7 +9,7 @@ import { zipBlob, crc32 } from '../office-region/zip-build.mjs?v=36bc7e2a';
 import { inflate } from '../office-region/flate.mjs?v=7806cbf2';
 import { utf8, pbkdf2, hmac, AES, aesCtrLE, newCtr, concat, eq } from './crypto.mjs?v=ea39d5cf';
 import { SPILL_MIN } from '../opfs-temp.mjs';
-import { PwError } from './ooxml.mjs?v=327ebc30';
+import { PwError } from './ooxml.mjs?v=de6990de';
 const STEP = 1 << 20;
 const CT = Uint32Array.from({ length: 256 }, (_, i) => { let c = i; for (let j = 0; j < 8; j++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
 const crcb = (c, b) => (CT[(c ^ b) & 255] ^ (c >>> 8)) >>> 0;

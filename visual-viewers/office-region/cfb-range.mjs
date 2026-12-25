@@ -3,7 +3,7 @@
 const END=0xfffffffe,FREE=0xffffffff,CHUNK=65536;
 const check=(v,m)=>{if(!v)throw new Error(m)};
 const dv=b=>new DataView(b.buffer,b.byteOffset,b.byteLength),u16=(b,p)=>dv(b).getUint16(p,true),u32=(b,p)=>dv(b).getUint32(p,true);
-import {cachedFile} from './cached-file.mjs?v=0';
+import {cachedFile} from './cached-file.mjs?v=e86194f9';
 const RUN=4*1024*1024;   // a stream's contiguous sectors are read with one slice each, up to this much
 export async function openCfb(file,signal){
  file=cachedFile(file);

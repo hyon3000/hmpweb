@@ -2,7 +2,7 @@
 //   { op: 'read', file | bytes, scale }                         -> { width, height, x, y, canvasWidth, canvasHeight, data, notes, info }
 //   { op: 'write', width, height, data, type, compression, resolution } -> { bytes }
 // Errors come back as { error, friendly, code } (friendly: the message can be shown as it is).
-import { readExr, writeExr } from './exr-codec.mjs?v=0';
+import { readExr, writeExr } from './exr-codec.mjs?v=6b549d77';
 
 self.onmessage = async ev => {
   const m = ev.data || {}, n = m.n;

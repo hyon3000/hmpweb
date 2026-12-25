@@ -8,17 +8,17 @@
 // object (the feature API): the document and its layers, the selection, one undo step for any change, worker jobs with
 // progress and Cancel, live previews, settings, colours, messages and the view. Guide and examples: docs/paint-extensions.md.
 // No DOM is touched at import time (Node tests import this file).
-import { FEATURES } from './features.mjs?v=0';
-import { createLayer, readRegion, writeRegion, growLayer, layerRect, intersect, union, maskRegion, flattenRegion, contentBounds, addFlattenHook } from '../paint-doc.mjs?v=0';
-import { makeMask, isEmpty, maskBounds } from '../paint-mask.mjs?v=0';
-import { WorkerQueue, abortError } from '../paint-jobs.mjs?v=0';
-import { h, openDialog, numberField, paramControls } from '../paint-ui.mjs?v=0';
-import { blendByMask, loadFx } from '../paint-adjust.mjs?v=0';
-import { effectDialog, applyEffect, runEffect, effectsNow, syncRunner } from '../paint-effects.mjs?v=0';
-import { composite as drawComposite } from '../paint-view.mjs?v=0';
-import { FONTS, pathPolygons, subpathsOf, drawPaths } from '../paint-tools.mjs?v=0';
-import { pathMask } from '../paint-layers.mjs?v=0';
-import { sniffSize, sniffFile } from '../paint-files.mjs?v=0';
+import { FEATURES } from './features.mjs?v=fb98e9f9';
+import { createLayer, readRegion, writeRegion, growLayer, layerRect, intersect, union, maskRegion, flattenRegion, contentBounds, addFlattenHook } from '../paint-doc.mjs?v=87b894ff';
+import { makeMask, isEmpty, maskBounds } from '../paint-mask.mjs?v=f048b3f6';
+import { WorkerQueue, abortError } from '../paint-jobs.mjs?v=82fe5375';
+import { h, openDialog, numberField, paramControls } from '../paint-ui.mjs?v=ff480f9c';
+import { blendByMask, loadFx } from '../paint-adjust.mjs?v=f7dce328';
+import { effectDialog, applyEffect, runEffect, effectsNow, syncRunner } from '../paint-effects.mjs?v=c1786244';
+import { composite as drawComposite } from '../paint-view.mjs?v=559e5be6';
+import { FONTS, pathPolygons, subpathsOf, drawPaths } from '../paint-tools.mjs?v=6ff4752f';
+import { pathMask } from '../paint-layers.mjs?v=fec5ddf4';
+import { sniffSize, sniffFile } from '../paint-files.mjs?v=6e038783';
 
 const SEP = '-';
 const friendly = m => Object.assign(new Error(m), { friendly: true });
@@ -587,7 +587,7 @@ export class PaintApi {
     try { return await work({ signal: ac.signal, progress: v => bar.set(v) }); }
     finally { bar.done(); app.working--; }
   }
-  // The shared queue of the worker at url (new URL('./x-worker.mjs?v=0', import.meta.url)); see paint-jobs.mjs for its protocol.
+  // The shared queue of the worker at url (a new URL of the worker file next to the caller, with its ?v tag); see paint-jobs.mjs for its protocol.
   worker(url) { return this._ext.queue(url); }
   // Runs message in that worker; when no worker can run here, fallback() does the work on the page instead. A worker that
   // answers { error: 'a plain sentence' } makes this throw a friendly error with that sentence (put technical details in
@@ -811,14 +811,14 @@ export class PaintApi {
       // The browser's file window: one File (null when cancelled), or with multiple: true an array (empty when cancelled)
       pick: (accept, multiple = false) => app.pickFile(accept, !!multiple),
       // { doc } | { img } | null (cancelled); builtin: true skips feature formats (a format can call Paint's own reader)
-      decode: async (file, o) => (await import('../paint-files.mjs?v=0')).decodeFile(app, file, o),
+      decode: async (file, o) => (await import('../paint-files.mjs?v=6e038783')).decodeFile(app, file, o),
       // { blob, notes, ext? } of the whole picture (or canvas); builtin: true skips feature formats
-      encode: async (ext, o) => (await import('../paint-files.mjs?v=0')).encode(app, ext, o),
+      encode: async (ext, o) => (await import('../paint-files.mjs?v=6e038783')).encode(app, ext, o),
       // Saves a blob through the browser's save window or as a download: { name, where } or null when cancelled
-      save: async (blob, name, ext) => (await import('../paint-files.mjs?v=0')).writeFile(app, blob, name, ext, null),
-      maxPixels: async () => (await import('../paint-files.mjs?v=0')).maxPixels(),
+      save: async (blob, name, ext) => (await import('../paint-files.mjs?v=6e038783')).writeFile(app, blob, name, ext, null),
+      maxPixels: async () => (await import('../paint-files.mjs?v=6e038783')).maxPixels(),
       // Asks before opening a smaller copy of a very big picture: { w, h, k } or null
-      offerSmaller: async (W, H) => (await import('../paint-files.mjs?v=0')).offerSmaller(app, W, H),
+      offerSmaller: async (W, H) => (await import('../paint-files.mjs?v=6e038783')).offerSmaller(app, W, H),
       // A picture's size from its first bytes (PNG, JPEG, GIF, BMP, WebP, PSD) without decoding: { w, h } or null
       sniffSize: bytes => sniffSize(bytes),
       sniffFile: file => sniffFile(file),

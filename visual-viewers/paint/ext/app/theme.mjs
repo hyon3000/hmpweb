@@ -1,8 +1,8 @@
 // Dark and light theme for Paint's own window (checklist 242): follows the system by default, with a switch in Preferences
 // (Automatic / Light / Dark). Only #dlg-paint changes, never the rest of HMP. The dark CSS is made from Paint's style sheets
 // (theme-core.mjs) and uses CSS variables.
-import { store, later } from './store.mjs?v=0';
-import { parseCss, darkCss } from './theme-core.mjs?v=0';
+import { store, later } from './store.mjs?v=70f6a263';
+import { parseCss, darkCss } from './theme-core.mjs?v=30301fa7';
 
 export const MODES = [['auto', 'Automatic (like the system)'], ['light', 'Light'], ['dark', 'Dark']];
 export default {

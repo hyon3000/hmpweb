@@ -1,5 +1,5 @@
 // Render filters: they paint onto the picture (clouds replace it, the others lay over it). Seeded, so they repeat.
-import { clamp, clamp8, parseColor, makeNoise, eachRow, overPx, clone } from './core.mjs?v=0';
+import { clamp, clamp8, parseColor, makeNoise, eachRow, overPx, clone } from './core.mjs?v=7a922d3f';
 
 function cloudValue(noise, x, y, scale, detail) { return clamp(0.5 + noise.fbm(x / scale, y / scale, detail) * 1.15, 0, 1); }
 

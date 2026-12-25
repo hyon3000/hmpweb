@@ -1,8 +1,8 @@
 // Paint shapes: pattern fills. A shape keeps `pattern: { id, scale (%), ox, oy (px), fg, bg, tile? }` and is filled by repeating
 // one tile. Built-in tiles come from paint-fill.mjs (11 patterns) and fx/textures.mjs (canvas weave, bricks); a "custom" one
 // is a picture defined from a selection, kept in the shape as base64 so it is saved with the layer.
-import { PATTERNS, makePattern } from '../../paint-fill.mjs?v=0';
-import { texture } from '../../fx/textures.mjs?v=0';
+import { PATTERNS, makePattern } from '../../paint-fill.mjs?v=ef2b0380';
+import { texture } from '../../fx/textures.mjs?v=3396e62b';
 
 export const TEXTURE_PATTERNS = Object.freeze([['tex-canvas', 'Canvas weave'], ['tex-brick', 'Stone bricks']]);
 export const BUILTIN_PATTERNS = Object.freeze([...PATTERNS, ...TEXTURE_PATTERNS]);

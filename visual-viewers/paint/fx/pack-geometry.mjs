@@ -1,8 +1,8 @@
 // The geometry effect pack: the code of the effects listed in pack-geometry.meta.mjs.
 // Distortions here; pixel / retro / cell looks in pack-geometry-pixel.mjs; palettes and dithering in pack-geometry-quantize.mjs.
 // Helpers come from core.mjs (warp, makeNoise, gaussBuf, ...) and blur.mjs (medianData).
-import { warp, clone, gaussBuf, makeNoise, luma, clamp, eachRow, check } from './core.mjs?v=0';
-import { impl as pixel } from './pack-geometry-pixel.mjs?v=0';
+import { warp, clone, gaussBuf, makeNoise, luma, clamp, eachRow, check } from './core.mjs?v=7a922d3f';
+import { impl as pixel } from './pack-geometry-pixel.mjs?v=3919f0ef';
 
 const TAU = Math.PI * 2, rad = d => d * Math.PI / 180, mod = (a, n) => ((a % n) + n) % n;
 // 32-bit view of a picture's pixels (copies first when the array does not start on a 4-byte boundary)

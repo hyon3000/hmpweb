@@ -1,5 +1,5 @@
 // The sketch effect pack: its list (code in pack-sketch.mjs). Build entries with F(id, name, group, 'pack-sketch', tier, preview, params).
-import { F, num, int, angle, color, bool, choice, seed } from './meta.mjs?v=0';
+import { F, num, int, angle, color, bool, choice, seed } from './meta.mjs?v=ea152cd8';
 const G = 'Sketch', M = 'pack-sketch';
 const ink = (def = '#000000') => color('ink', 'Ink colour', def);
 const paper = (def = '#ffffff') => color('paper', 'Paper colour', def);

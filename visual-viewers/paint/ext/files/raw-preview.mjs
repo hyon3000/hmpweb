@@ -9,7 +9,7 @@
 //     complete JPEG found by scanning (SOI .. EOI). Lossless JPEG (the raw data itself in CR2 / DNG) is never taken.
 //   jpegFrame(bytes)     the frame header of a JPEG from its first bytes
 // The file is read in pieces (a Blob, or bytes in memory). No DOM; works in pages, workers and Node.
-import { ByteSource, readTiff, parseTiff, T } from './raw-tiff.mjs?v=0';
+import { ByteSource, readTiff, parseTiff, T } from './raw-tiff.mjs?v=e1288471';
 
 const CHUNK = 4 << 20;
 const aborted = () => Object.assign(new Error('Cancelled'), { name: 'AbortError' });

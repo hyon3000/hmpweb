@@ -1,6 +1,6 @@
 // Scene pack, weather: fog, rain, snow.
-import { clamp, rng, clone, eachRow, check, parseColor } from './core.mjs?v=0';
-import { sm, noiseGrid, unit } from './pack-scene-util.mjs?v=0';
+import { clamp, rng, clone, eachRow, check, parseColor } from './core.mjs?v=7a922d3f';
+import { sm, noiseGrid, unit } from './pack-scene-util.mjs?v=f0cba998';
 
 // Mix a colour over the picture by a coverage buffer (0..1 per pixel); transparent pixels stay transparent.
 function mixCover(res, cov, col, k) {

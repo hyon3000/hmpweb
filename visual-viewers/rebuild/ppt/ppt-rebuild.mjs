@@ -1,7 +1,7 @@
 // Public API of the .ppt -> .pptx rebuild module. See ../README.md.
-import { load as loadModel, limits, paragraphs as paragraphObjects, finalize, TOO_BIG } from './ppt-model.mjs?v=98d6d65d';
-import { saveChunks as chunksPptx, buildPptx, save as savePptx } from './pptx-writer.mjs?v=702ca632';
-import { withPictures, blobOf, normalizePictures, Undo } from '../common/pictures.mjs?v=0b19a581';
+import { load as loadModel, limits, paragraphs as paragraphObjects, finalize, TOO_BIG } from './ppt-model.mjs?v=d7347092';
+import { saveChunks as chunksPptx, buildPptx, save as savePptx } from './pptx-writer.mjs?v=51b3306e';
+import { withPictures, blobOf, normalizePictures, Undo } from '../common/pictures.mjs?v=dcad9cdb';
 import { applyParagraphEdits, textOf, baseSpansOf, uniqueNames } from '../common/edits.mjs?v=1b445f45';
 import { capsFor, normColor } from '../common/charfmt.mjs?v=a7f94eec';
 import { classifyLoadError, RebuildError } from '../common/bytes.mjs?v=2922f7f6';

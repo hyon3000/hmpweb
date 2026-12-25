@@ -12,9 +12,9 @@
 // errors (paint/io/codec.mjs). Not reused: pdf-image.mjs decodePng (8-bit RGB out, no metadata, throws on any damage),
 // raster-png-bmp.js and hmp-convert-img.js (8-bit viewers / converters inside closed scripts, no 16-bit samples or chunks).
 // Pure module: no DOM; works in workers and in Node.
-import '../../../../hmp-crc32.js?v=0';
-import { inflate, deflate } from '../../../office-region/flate.mjs?v=0';
-import { friendly } from '../../io/codec.mjs?v=0';
+import '../../../../hmp-crc32.js?v=8886fe34';
+import { inflate, deflate } from '../../../office-region/flate.mjs?v=7806cbf2';
+import { friendly } from '../../io/codec.mjs?v=582f2b55';
 
 const SIG = Uint8Array.of(137, 80, 78, 71, 13, 10, 26, 10);
 const CHANNELS = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };

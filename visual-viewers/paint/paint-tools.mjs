@@ -1,15 +1,15 @@
 // Paint: the tools. Each tool gets pointer events in document pixels and works on the active layer (or the selection in
 // quick-mask mode, or the layer mask when "Edit mask" is on). Pixels that are being moved, scaled, rotated or skewed live in
 // a Float until it is put down (committed); shapes and text stay editable until they are committed too.
-import { Stroke } from './paint-brush.mjs?v=0';
-import { floodMask, rectMask, ellipseMask, polygonMask, combine, maskBounds, featherMask, makeMask } from './paint-mask.mjs?v=0';
-import { flattenRegion, createLayer, getPixel } from './paint-doc.mjs?v=0';
-import { affine, perspective, chain, translate, scaling, rotation, skewing, apply } from './paint-geom.mjs?v=0';
-import { shapePath, toPath2D, flatten as flattenPath, SHAPES } from './paint-shapes.mjs?v=0';
-import { putThrough, solidImage, patternImage, makePattern } from './paint-fill.mjs?v=0';
-import { hasAdvanced } from './ext/text/text-layout.mjs?v=0'; // D2: advanced text (outline, spacing, path, warp) and pattern-filled shapes
-import { renderAdvancedText } from './ext/text/text-render.mjs?v=0';
-import { patternFill, resolveShapePattern } from './ext/shapes/shape-fill.mjs?v=0';
+import { Stroke } from './paint-brush.mjs?v=d354ff1a';
+import { floodMask, rectMask, ellipseMask, polygonMask, combine, maskBounds, featherMask, makeMask } from './paint-mask.mjs?v=f048b3f6';
+import { flattenRegion, createLayer, getPixel } from './paint-doc.mjs?v=87b894ff';
+import { affine, perspective, chain, translate, scaling, rotation, skewing, apply } from './paint-geom.mjs?v=30277c2e';
+import { shapePath, toPath2D, flatten as flattenPath, SHAPES } from './paint-shapes.mjs?v=967ea750';
+import { putThrough, solidImage, patternImage, makePattern } from './paint-fill.mjs?v=ef2b0380';
+import { hasAdvanced } from './ext/text/text-layout.mjs?v=fac0f6d8'; // D2: advanced text (outline, spacing, path, warp) and pattern-filled shapes
+import { renderAdvancedText } from './ext/text/text-render.mjs?v=e88e1779';
+import { patternFill, resolveShapePattern } from './ext/shapes/shape-fill.mjs?v=2183617a';
 
 const HANDLE = 5; // handle half size, CSS px
 const docRect = d => ({ x: 0, y: 0, w: d.width, h: d.height });

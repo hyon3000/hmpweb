@@ -25,7 +25,7 @@
 //    from the copy it saved before changing it, so the stroke never sees its own pixels.
 // Nothing is copied ahead of time: the saved copies are used as they are (undo and redo replace a step's copy with a new array
 // and never write into the old one), and a tile of B that has to come from B itself is copied the first time it is read.
-import { TILE, intersect } from '../../paint-doc.mjs?v=0';
+import { TILE, intersect } from '../../paint-doc.mjs?v=87b894ff';
 
 // The state an entry of the history leads to: k + 1 for history.steps[k], 0 for null (the start); -1 when the step is no
 // longer in the history (dropped from the start, or removed when the picture was changed after going back).

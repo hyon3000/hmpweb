@@ -2,8 +2,8 @@
 // new layer whose layer mask is the selection (Paste outside: everything but the selection), so only that part shows. Until
 // it is put down it floats: drag it, or scale and turn it with its handles, and it stays clipped to the mask while it moves;
 // Enter or a click outside puts it down, Esc (or Undo) takes it all back. The whole paste is one undo step.
-import { readClipboard } from '../../paint-files.mjs?v=0';
-import { flattenRegion } from '../../paint-doc.mjs?v=0';
+import { readClipboard } from '../../paint-files.mjs?v=6e038783';
+import { flattenRegion } from '../../paint-doc.mjs?v=87b894ff';
 
 // The picture on the clipboard (the system's, then Paint's own copy), or null
 async function clipboardPicture(paint) {

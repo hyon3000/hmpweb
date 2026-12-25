@@ -6,7 +6,7 @@ import { PdfWriter, pdfNum, pdfName, pdfTextString, latin1, deflate } from './pd
 import { CidFontEmbed, parseSfnt } from './sfnt-subset.mjs';
 import { expandText, winAnsi, stdFontName, stdWidth } from './std-metrics.mjs';
 import { PdfDoc, Copier } from './pdf-objs.mjs?v=d7a6faf0';
-import { makePicturePlacer } from './pdf-pictures.mjs?v=91b5e94b';
+import { makePicturePlacer } from './pdf-pictures.mjs?v=d75dced2';
 import { readPage, planPage, renderHybrid, missingChars, pickAddedFont } from './pdf-hybrid.mjs?v=fdcb0d13';
 import { runPieces, hasFmt, lineRects, familyOfName, isCjkName, coreName, FMT_NOTES } from './pdf-fmt.mjs?v=16524b50';
 import { cleanSpans } from '../common/charfmt.mjs?v=a7f94eec';

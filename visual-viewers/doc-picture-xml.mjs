@@ -8,7 +8,7 @@
 import { FORMATS, scan, cloneParagraph } from './doc-edit-xml.mjs?v=b8506a69';
 import { EMU_PER_PT } from './office-region/office-units.mjs?v=effa3dc7';
 import { resolvePart, relPart } from './office-region/ooxml-parts.mjs?v=328752b0';
-import { hwpPicXml } from './rebuild/hwp/hwpx-pic.mjs?v=ff5ed76d';
+import { hwpPicXml } from './rebuild/hwp/hwpx-pic.mjs?v=9d964a0f';
 import { openHwpxPackage } from './office-region/hwpx-package.mjs?v=b27fa239';
 
 export class PictureError extends Error { constructor(code, message) { super(message); this.code = code; } }
@@ -547,7 +547,7 @@ async function addHwpx(ctx, pics) {
 // opts (all optional): parts = the editor's own part-name list (exact paragraph numbering), original(name) = part bytes before this save's
 // text edits (so ids of split / merged paragraphs still resolve), names = every part name of the package (skips probing).
 // Picture edits (docs/picture-editing.md section 4): the family writers live in pic-edit/<kind>.mjs, imported when a save has edits.
-const EDITORS = { docx: () => import('./pic-edit/docx.mjs?v=0'), pptx: () => import('./pic-edit/pptx.mjs?v=0'), odf: () => import('./pic-edit/odf.mjs?v=0'), hwpx: () => import('./pic-edit/hwpx.mjs?v=0') };
+const EDITORS = { docx: () => import('./pic-edit/docx.mjs?v=cc0d159f'), pptx: () => import('./pic-edit/pptx.mjs?v=9593ad7e'), odf: () => import('./pic-edit/odf.mjs?v=4a4b4283'), hwpx: () => import('./pic-edit/hwpx.mjs?v=4a4b4283') };
 export const MSG_EDIT_NO_WRITER = "Changes to existing pictures can't be saved in this file type yet. You can still add new pictures.";
 export const hasPicEdits = e => !!(e && ((e.pictures && e.pictures.length) || (e.zorder && e.zorder.length)));
 async function editorOf(kind) {

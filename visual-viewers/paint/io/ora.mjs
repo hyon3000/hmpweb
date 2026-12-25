@@ -1,8 +1,8 @@
 // OpenRaster (.ora): a ZIP with mimetype (first, stored), stack.xml, data/*.png, mergedimage.png and Thumbnails/thumbnail.png.
-import { readDirectory, readEntry } from '../../doc-edit-zip.mjs?v=0';
-import { zipBlob } from '../../rebuild/common/zip-writer.mjs?v=0';
-import { friendly, encodePng, decodePng, checkBudget, blobBytes } from './codec.mjs?v=0';
-import { flatten, thumbnail, isBlend, maskAt } from './blend.mjs?v=0';
+import { readDirectory, readEntry } from '../../doc-edit-zip.mjs?v=677f8fd7';
+import { zipBlob } from '../../rebuild/common/zip-writer.mjs?v=0c7a7ca7';
+import { friendly, encodePng, decodePng, checkBudget, blobBytes } from './codec.mjs?v=582f2b55';
+import { flatten, thumbnail, isBlend, maskAt } from './blend.mjs?v=e63ca072';
 
 const OPS = { 'svg:src-over': 'normal', 'svg:multiply': 'multiply', 'svg:screen': 'screen', 'svg:overlay': 'overlay', 'svg:darken': 'darken', 'svg:lighten': 'lighten', 'svg:color-dodge': 'color-dodge', 'svg:color-burn': 'color-burn', 'svg:hard-light': 'hard-light', 'svg:soft-light': 'soft-light', 'svg:difference': 'difference', 'svg:exclusion': 'exclusion', 'svg:hue': 'hue', 'svg:saturation': 'saturation', 'svg:color': 'color', 'svg:luminosity': 'luminosity' };
 const OP_OF = Object.fromEntries(Object.entries(OPS).map(([k, v]) => [v, k]));

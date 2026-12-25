@@ -8,8 +8,8 @@
 //                             indexed, duotone, multichannel, bitmap) with its transparency, profile and resolution.
 // The file structure code is the shared parser visual-viewers/psd-parse.js (header, sections, resources, PackBits, rows).
 // paint/io/psd.mjs keeps doing layered 8-bit documents; this module is the full-depth flat path. Pure module: no DOM.
-import '../../../psd-parse.js?v=0';
-import { friendly } from '../../io/codec.mjs?v=0';
+import '../../../psd-parse.js?v=69539854';
+import { friendly } from '../../io/codec.mjs?v=582f2b55';
 
 const P = () => globalThis.HMPPsdParse;
 const NOT_PSD = 'This file is not a Photoshop picture, or it is damaged.';

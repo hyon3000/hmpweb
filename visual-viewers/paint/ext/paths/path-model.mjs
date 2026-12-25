@@ -1,9 +1,9 @@
 // Paint: path geometry for the path features (Direct selection tool, path operations, selection to path). No DOM, no
 // Paint state: plain functions over the path model of paint-tools.mjs (a path is its first sub-path plus path.subs; an
 // anchor is { x, y, hx, hy, ix?, iy? } with handles stored as offsets from the anchor).
-import { subpathsOf, handleIn } from '../../paint-tools.mjs?v=0';
-import { fitCubic } from '../../../vendor/fit-curve/fit-curve.mjs?v=0';
-import { fitCubicWithin } from './trace.mjs?v=0';
+import { subpathsOf, handleIn } from '../../paint-tools.mjs?v=6ff4752f';
+import { fitCubic } from '../../../vendor/fit-curve/fit-curve.mjs?v=8bcaa0d4';
+import { fitCubicWithin } from './trace.mjs?v=47733ede';
 
 export { subpathsOf, handleIn };
 const EPS = 1e-9;

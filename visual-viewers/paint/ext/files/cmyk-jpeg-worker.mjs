@@ -1,7 +1,7 @@
 // Paint's CMYK JPEG worker (a module worker, the protocol of paint-jobs.mjs):
 //   { n, bytes, width, height, inverted, icc } -> { n, result: { samples, data, by, note } | null }   (see cmyk-jpeg.mjs)
 // with { n, progress } on the way, or { n, error } when it fails.
-import { cmykJpegPixels } from './cmyk-jpeg.mjs?v=0';
+import { cmykJpegPixels } from './cmyk-jpeg.mjs?v=03b91dd8';
 
 self.addEventListener('message', async ev => {
   const m = ev.data || {}, n = m.n;

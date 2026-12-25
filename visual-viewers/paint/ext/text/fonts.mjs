@@ -55,7 +55,7 @@ export default {
       const r = paint.dialog('Fonts', { body: h('div', { class: 'pt-fonts' }, search, list, h('div', { class: 'pt-fontbtns' }, localBtn, fileBtn), note), buttons: [['Close', 'cancel']] });
       dlg = r; draw();
     }
-    paint.addStyle(new URL('./text.css?v=0', import.meta.url));
+    paint.addStyle(new URL('./text.css?v=c76ed5b6', import.meta.url));
     paint.addToolOptions(['text'], ui => [ui.button({ label: 'Fonts…', title: 'Search the fonts, or use fonts from this computer', run: open })]);
     paint.addCommand({ id: 'text.fonts', name: 'Choose a font', run: open });
   },

@@ -14,13 +14,13 @@ export const familyOf = ext => FAMILY_OF[String(ext || '').toLowerCase().replace
 
 // Literal import paths (so the page's cache tags can be found in them).
 const LOADERS = {
-  docx: () => import('./docx.mjs?v=0'),
-  pdf: () => import('./pdf.mjs?v=0'),
-  hwp: () => import('./hwp.mjs?v=0'),
-  slides: () => import('./slides.mjs?v=0'),
-  sheet: () => import('./sheet.mjs?v=0'),
-  odf: () => import('./odf.mjs?v=0'),
-  flow: () => import('./flow.mjs?v=0'),
+  docx: () => import('./docx.mjs?v=3db3cdd6'),
+  pdf: () => import('./pdf.mjs?v=cc71ae95'),
+  hwp: () => import('./hwp.mjs?v=3c4ed933'),
+  slides: () => import('./slides.mjs?v=08d6514b'),
+  sheet: () => import('./sheet.mjs?v=3e3abd47'),
+  odf: () => import('./odf.mjs?v=56b76616'),
+  flow: () => import('./flow.mjs?v=889340da'),
 };
 const cache = new Map();
 export function scannerFor(ext) {

@@ -7,8 +7,8 @@
 //   on each move: const r = s.add(p); if (r) { const before = orig.read(r), cov = s.coverageIn(r); ...; paint.write(layer, out, r.x, r.y); }
 //
 // The coverage already includes the opacity and the selection (soft edges too). Pure apart from drawBrushOutline (a canvas).
-import { Stroke } from '../../paint-brush.mjs?v=0';
-import { TILE, intersect } from '../../paint-doc.mjs?v=0';
+import { Stroke } from '../../paint-brush.mjs?v=d354ff1a';
+import { TILE, intersect } from '../../paint-doc.mjs?v=87b894ff';
 
 // The brush settings Paint's brush tools share (options bar: Size, Hardness, Opacity, Flow, pen pressure).
 export function brushSettings(paint) {

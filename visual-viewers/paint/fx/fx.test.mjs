@@ -1,5 +1,5 @@
 // Tests of the Paint filter library (node, no browser).
-import * as fx from './index.mjs';
+import * as fx from './index.mjs?v=de288e9c';
 import { Worker } from 'node:worker_threads';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -259,7 +259,7 @@ for (const m of metas) {
 
 // ---------- bands: processing in strips gives exactly the same pixels as the whole picture ----------
 {
-  const { STRIP } = await import('./strips.mjs');
+  const { STRIP } = await import('./strips.mjs?v=89dc21cd');
   const tall = img(37, 150, (x, y) => { const inside = Math.hypot(x - 18, y - 70) < 14 || (x > 5 && x < 12 && y > 100 && y < 140); return [x * 6 + (y & 7) * 3, (y * 3) & 255, ((x ^ y) * 5) & 255, inside ? 255 : (x + y) % 11 === 0 ? 120 : 0]; });
   const variants = { 'gaussian-blur': [{ radius: 7 }, { radius: 0.5 }], 'box-blur': [{ radius: 9 }], 'unsharp-mask': [{ radius: 4, amount: 200 }], 'high-pass': [{ radius: 6 }], 'reduce-noise': [{}, { strength: 90 }], 'dust-scratches': [{ radius: 5 }], emboss: [{ height: 9 }], 'glowing-edges': [{ width: 6, smoothness: 9 }], 'drop-shadow': [{ distance: 12, size: 8, spread: 50 }, { angle: 300, distance: 9, size: 5, spread: -50 }], 'inner-shadow': [{ distance: 6, size: 6 }], 'outer-glow': [{ size: 9, spread: 4 }], 'inner-glow': [{ size: 8 }, { size: 8, source: 'center' }], stroke: [{ size: 5, position: 'center' }, { size: 6, position: 'inside' }], 'bevel-emboss': [{ size: 9 }] };
   let n = 0;

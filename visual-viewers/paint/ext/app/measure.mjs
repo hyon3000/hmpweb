@@ -30,7 +30,7 @@ export default {
     const brief = () => { if (!a || !b) return 'Drag to measure'; const m = measure(a, b); return `${unitText(m.length, paint.app.units || 'px', paint.doc.resolution || 96)} · ${m.angle}°`; };
     const show = () => { if (readout) readout.textContent = brief(); paint.status(text()); paint.view.redrawOverlay(); };
     const near = (p, q) => q && Math.hypot(p.x - q.x, p.y - q.y) * paint.view.zoom <= 12;
-    paint.addStyle(new URL('./app.css?v=0', import.meta.url));
+    paint.addStyle(new URL('./app.css?v=53fddc41', import.meta.url));
     paint.on('doc', () => { a = b = drag = null; });
     paint.addTool({
       id: 'measure', name: 'Measure', icon: '📏', key: 'Alt+R', cursor: 'crosshair', after: 'picker',

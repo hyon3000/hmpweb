@@ -1,6 +1,6 @@
 // Comic pack, dot effects: Colour halftone, Halftone pattern, Mezzotint, Pointillize.
-import { clamp, eachRow, hash2, parseColor } from './core.mjs?v=0';
-import { reduceField, mapField, sampleField, fieldStep, makeScreen, locate, inkAt } from './pack-comic-screen.mjs?v=0';
+import { clamp, eachRow, hash2, parseColor } from './core.mjs?v=7a922d3f';
+import { reduceField, mapField, sampleField, fieldStep, makeScreen, locate, inkAt } from './pack-comic-screen.mjs?v=2ad49fcc';
 
 const out4 = img => new Uint8ClampedArray(img.data.length);
 

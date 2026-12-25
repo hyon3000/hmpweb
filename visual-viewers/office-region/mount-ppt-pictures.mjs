@@ -6,7 +6,7 @@
 //   - The view's root gets `hmpPptx = { fileFor(slideIndex) }` for the picture scanner (pic-scan/slides.mjs).
 //   - A deck without pictures, a protected or damaged file: returns null and the caller keeps the plain text view it always had.
 //   - Text editing in the PPT editor (doc-rebuild-edit.mjs, kind 'ppt') reads the drawn text of the page, so it works on this view too.
-import { openCfb } from './cfb-range.mjs?v=0';
+import { openCfb } from './cfb-range.mjs?v=580cb335';
 
 export async function hasPictureStream(file, signal) {
   const cfb = await openCfb(file, signal), s = await cfb.open('Pictures');
@@ -17,11 +17,11 @@ export async function mountPptWithPictures(file, container, { signal } = {}) {
   signal?.throwIfAborted();
   let ppt, model;
   try {
-    ppt = await import('../rebuild/ppt/ppt-rebuild.mjs?v=0');
+    ppt = await import('../rebuild/ppt/ppt-rebuild.mjs?v=88aac6f0');
     model = await ppt.load(file, { signal, lazy: true });   // slides are parsed one at a time, when shown (a deck of any size)
     if (!model.slides.length) return null;
   } catch (e) { if (signal?.aborted || e?.name === 'AbortError') throw e; console.debug('PPT slide view unavailable; showing text:', e); return null; }
-  const { mountCachedPages, openPptxPages } = await import('./mount-pptx-pages-dev2.mjs?v=0');
+  const { mountCachedPages, openPptxPages } = await import('./mount-pptx-pages-dev2.mjs?v=15962ec1');
   const name = file.name.replace(/\.[^.]+$/, '') + '.pptx', files = new Map();
   const fileFor = i => {   // the small PPTX of one slide (kept for a while: drawing and the picture scan share it)
     let p = files.get(i);

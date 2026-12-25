@@ -3,7 +3,7 @@
 // rebuild/pdf/pdf-rebuild.mjs), and the bundled decoders (wasm), CMaps, ICC profiles and standard fonts. A password-protected file
 // asks with HMP's one password dialog (password-prompt.mjs, passed in as askPassword). Big files are read in parts (range reads).
 // The planning helpers (which pages, their pixel sizes at a resolution, the memory budget) are pure and run in Node too.
-import { abortError } from '../../paint-jobs.mjs?v=0';
+import { abortError } from '../../paint-jobs.mjs?v=82fe5375';
 
 export const DPI_CHOICES = Object.freeze([72, 150, 300]);
 export const MAX_SIDE = 16384;          // the longest side a picture may have (the canvas limit of most browsers)
@@ -70,7 +70,7 @@ let libPromise = null;
 export function loadPdfjs() {
   return libPromise ??= (async () => {
     await import('../../../pdfjs-compat.mjs');   // Map.getOrInsert, Math.sumPrecise (AES-256 passwords) where the browser lacks them
-    return (await import('../../../rebuild/pdf/pdf-rebuild.mjs?v=91b5e94b')).loadPdfjs();
+    return (await import('../../../rebuild/pdf/pdf-rebuild.mjs?v=d75dced2')).loadPdfjs();
   })().catch(e => { libPromise = null; throw e; });
 }
 // The bundled PDF.js resources: JPEG 2000 / JBIG2 decoders, CJK CMaps, ICC profiles, the standard 14 fonts (as the PDF tools use).

@@ -1,5 +1,5 @@
 // Gaussian / Laplacian pyramids on interleaved float buffers, plus the guided filter. Used by focus stacking, exposure fusion and the subject cut-out.
-import { check, boxBlurBuf } from './util.mjs?v=0';
+import { check, boxBlurBuf } from './util.mjs?v=f3f2b050';
 
 export const levelsFor = (w, h, max = 9) => Math.max(1, Math.min(max, Math.floor(Math.log2(Math.min(w, h) / 4)) + 1));
 

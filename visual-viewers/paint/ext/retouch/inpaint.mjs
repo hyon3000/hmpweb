@@ -23,8 +23,8 @@
 // smoothly instead of in a step.
 // Also: an alpha channel (premultiplied colour) when the picture has transparency, progress and cancelling.
 // Pure: no DOM; runs in a worker (inpaint-worker.mjs) or on the page.
-import { membrane } from './poisson.mjs?v=0';
-import { distanceToZero } from '../../fx/core.mjs?v=0';
+import { membrane } from './poisson.mjs?v=1d094d52';
+import { distanceToZero } from '../../fx/core.mjs?v=7a922d3f';
 
 const MAXSQ = 255 * 255;   // the largest squared difference of one channel
 const MAXPTS = 250000;     // the most source patches one k-d tree holds (bigger areas: every 2nd or 3rd position)

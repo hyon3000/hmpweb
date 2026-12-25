@@ -1,7 +1,7 @@
 // ONE boot of the bundled rHWP engine for the rHWP workers (rhwp-body-worker, hwpx-window-worker).
 // The .wasm comes from the same folder when the app runs from file:, otherwise from the project's asset mirror (as before).
 import {capRhwpMemory} from './rhwp-memory-limit.mjs';
-import '../../hmp-storage-fetch.js?v=0';   // globalThis.hmpStorage: retry + raw / jsDelivr fallback for the hosted .wasm
+import '../../hmp-storage-fetch.js?v=aab2be74';   // globalThis.hmpStorage: retry + raw / jsDelivr fallback for the hosted .wasm
 const RHWP_STORAGE_PATH='visual-viewers/vendor/rhwp/rhwp_bg.wasm',RHWP_WASM_BYTES=11821756;
 export const rhwpWasmUrl=()=>location.protocol==='file:'?new URL('../vendor/rhwp/rhwp_bg.wasm',import.meta.url):new URL(hmpStorage.RAW_BASE+RHWP_STORAGE_PATH);
 // loadRhwp(heapPages) -> {wasm, HwpDocument}

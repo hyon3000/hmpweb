@@ -2,7 +2,7 @@
 // A picture is named 'k<N>': N = the picture's number among the \pict groups of the file (the parser's `pi`, see visual-viewers/rtf/rtf-parser.mjs).
 // Applied to the in-memory model for one save and taken back by `undo` (common/pictures.mjs Undo).
 // RTF keeps pictures in the text flow: a moved picture goes on its own line before / after the paragraph at the drop point; stacking does not apply.
-import { normCrop } from '../common/pictures.mjs?v=0b19a581';
+import { normCrop } from '../common/pictures.mjs?v=dcad9cdb';
 
 const PX = 96 / 72; // pt -> CSS px, the unit the model keeps picture sizes in
 const err = (msg, code) => Object.assign(new Error(msg), { code });

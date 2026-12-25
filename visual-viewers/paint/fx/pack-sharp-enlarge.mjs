@@ -1,7 +1,7 @@
 // Enlarge with sharp edges: bicubic enlargement, then a light deconvolution of the enlargement blur and a shock filter that
 // steepens every edge along its own direction (so edges come out crisp, not staircased or ringing).
-import { check, gaussBuf } from './core.mjs?v=0';
-import { lumaPlane, applyLuma } from './pack-sharp-core.mjs?v=0';
+import { check, gaussBuf } from './core.mjs?v=7a922d3f';
+import { lumaPlane, applyLuma } from './pack-sharp-core.mjs?v=025af77b';
 
 // Catmull-Rom weights for the fractional position t
 const cr = (t, o) => { const t2 = t * t, t3 = t2 * t; o[0] = -0.5 * t3 + t2 - 0.5 * t; o[1] = 1.5 * t3 - 2.5 * t2 + 1; o[2] = -1.5 * t3 + 2 * t2 + 0.5 * t; o[3] = 0.5 * t3 - 0.5 * t2; };

@@ -2,15 +2,15 @@
 // Reuses the viewer's own readers: cfb-range (container), legacy-doc-style (CHPX/PAPX + sprm decoding),
 // legacy-doc-inheritance (style sheet), legacy-doc-resources (sections, pictures) and legacy-doc-dom
 // (paragraph / table block builder). Everything above the byte level is new code.
-import { openCfb } from '../../office-region/cfb-range.mjs?v=2bd701e9';
+import { openCfb } from '../../office-region/cfb-range.mjs?v=580cb335';
 import { makeChpxReader, readDocFonts } from '../../office-region/legacy-doc-style.mjs?v=eb2326e8';
 import { openDocStyles, applyCharacter } from '../../office-region/legacy-doc-inheritance.mjs?v=20b5c4d6';
-import { openDocSections, readDocPicture } from '../../office-region/legacy-doc-resources.mjs?v=2da809af';
-import { buildLegacyDocBlocks } from '../../office-region/legacy-doc-dom.mjs?v=a3a8f2cb';
-import { grpprlAt, listInfo, readListKinds } from './doc-lists.mjs?v=c323b2fa';
-import { Rec, kids, findAll, parseOpt, shapeHead, cropOf, bstore, reader as blipReader, blipSource } from '../common/officeart.mjs?v=0';
+import { openDocSections, readDocPicture } from '../../office-region/legacy-doc-resources.mjs?v=57438e38';
+import { buildLegacyDocBlocks } from '../../office-region/legacy-doc-dom.mjs?v=24e1d1fc';
+import { grpprlAt, listInfo, readListKinds } from './doc-lists.mjs?v=024ec325';
+import { Rec, kids, findAll, parseOpt, shapeHead, cropOf, bstore, reader as blipReader, blipSource } from '../common/officeart.mjs?v=d46f34be';
 import { EditLimitError, memPart, readStream, toBlob, u16, u32, i32, imageInfo } from '../common/bytes.mjs?v=2922f7f6';
-import { cachedFile } from '../../office-region/cached-file.mjs?v=0';
+import { cachedFile } from '../../office-region/cached-file.mjs?v=e86194f9';
 
 export const limits = Object.freeze({
   maxBytes: Number.MAX_SAFE_INTEGER, // no size cap: big files are read in pieces (streams with random access, one picture at a time)

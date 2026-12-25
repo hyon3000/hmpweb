@@ -1,8 +1,8 @@
 // Group C (non-destructive editing): helpers shared by adjustment layers, live filters, smart objects, the .hmpaint file
 // and snapshots. Pure where possible (Node tests import this file); canvas work only inside functions.
-import { blendByMask } from '../../paint-adjust.mjs?v=0';
-import { effectsNow, effectsSoon, resetEffectsNow, syncRunner, loadRunner } from '../../paint-effects.mjs?v=0';
-import { maskRegion, compositeInto, layerRect, intersect } from '../../paint-doc.mjs?v=0';
+import { blendByMask } from '../../paint-adjust.mjs?v=f7dce328';
+import { effectsNow, effectsSoon, resetEffectsNow, syncRunner, loadRunner } from '../../paint-effects.mjs?v=c1786244';
+import { maskRegion, compositeInto, layerRect, intersect } from '../../paint-doc.mjs?v=87b894ff';
 
 /* ---------- what kind of layer ---------- */
 export const ADJUST = 'adjust', LIVE = 'live', SMART = 'smart';

@@ -4,16 +4,16 @@
 // in the view of a 1280 x 800 window, and the whole window in a headless Paint with a small stand-in for the page (menu item,
 // drawing, keys, undo inside the window, OK as one undo step, Cancel, Load last mesh, locked / hidden / no-pixel layers,
 // the selection, text layers, layers with locked transparency). No browser.  Run: node test-paint-b-liquify.mjs
-import { App, DEFAULT_OPTS } from './visual-viewers/paint/paint.mjs?v=0';
-import { Ext, loadFeatures } from './visual-viewers/paint/ext/index.mjs?v=0';
-import { FEATURES } from './visual-viewers/paint/ext/features.mjs?v=0';
-import { createDoc, createLayer } from './visual-viewers/paint/paint-doc.mjs?v=0';
-import { makeMask } from './visual-viewers/paint/paint-mask.mjs?v=0';
-import { makeTool } from './visual-viewers/paint/paint-tools.mjs?v=0';
-import { menuDefs } from './visual-viewers/paint/paint-shell.mjs?v=0';
-import liquify, { whyNot, renderLayer } from './visual-viewers/paint/ext/transform/liquify.mjs?v=0';
-import { LiquifyField, Stroke, TOOLS, fieldSpacing, buildLevels, renderView, viewRect, renderFull, renderFullAsync } from './visual-viewers/paint/ext/transform/liquify-field.mjs?v=0';
-import { onJob } from './visual-viewers/paint/ext/transform/liquify-worker.mjs?v=0';
+import { App, DEFAULT_OPTS } from './visual-viewers/paint/paint.mjs?v=a2235004';
+import { Ext, loadFeatures } from './visual-viewers/paint/ext/index.mjs?v=fb98e9f9';
+import { FEATURES } from './visual-viewers/paint/ext/features.mjs?v=fb98e9f9';
+import { createDoc, createLayer } from './visual-viewers/paint/paint-doc.mjs?v=87b894ff';
+import { makeMask } from './visual-viewers/paint/paint-mask.mjs?v=f048b3f6';
+import { makeTool } from './visual-viewers/paint/paint-tools.mjs?v=6ff4752f';
+import { menuDefs } from './visual-viewers/paint/paint-shell.mjs?v=72c8d443';
+import liquify, { whyNot, renderLayer } from './visual-viewers/paint/ext/transform/liquify.mjs?v=ce90934a';
+import { LiquifyField, Stroke, TOOLS, fieldSpacing, buildLevels, renderView, viewRect, renderFull, renderFullAsync } from './visual-viewers/paint/ext/transform/liquify-field.mjs?v=5bc15cc2';
+import { onJob } from './visual-viewers/paint/ext/transform/liquify-worker.mjs?v=ca7bc1cc';
 
 let pass = 0, fail = 0;
 const check = (ok, msg) => { if (ok) pass++; else { fail++; console.log('FAIL', msg); } };

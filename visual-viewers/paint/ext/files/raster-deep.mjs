@@ -6,7 +6,7 @@
 // "Unchanged" is found by making the opening picture again from the kept samples (the same conversion and dithering,
 // colour/cms.mjs toSrgb8) and comparing it with the picture being saved, so nothing but the file's own samples is kept.
 // A picture whose size changed keeps nothing (its pixels moved). Pure module (no DOM).
-import { toSrgb8 } from '../colour/cms.mjs?v=0';
+import { toSrgb8 } from '../colour/cms.mjs?v=d1c07f41';
 
 const store = new WeakMap(); // doc -> { w, h, samples, space: 'rgb' | 'gray' | 'cmyk' | 'lab', bits, alpha, icc }
 const COLOURS = { gray: 1, rgb: 3, cmyk: 4, lab: 3 };

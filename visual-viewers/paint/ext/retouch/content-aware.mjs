@@ -5,11 +5,11 @@
 // current layer or a new layer. Small selections preview at once on the picture; bigger ones with Preview.
 // Command retouch.fill fills the current selection without the window: args { sampling: 'auto' | 'all', adapt (true),
 // allLayers (false), output: 'layer' | 'new', seed }.
-import { distanceToZero } from '../../fx/core.mjs?v=0';
-import { resizeArea } from '../../layers/util.mjs?v=0';
-import { retouchPreview } from './preview.mjs?v=0';
+import { distanceToZero } from '../../fx/core.mjs?v=7a922d3f';
+import { resizeArea } from '../../layers/util.mjs?v=f3f2b050';
+import { retouchPreview } from './preview.mjs?v=58663dc8';
 
-const WORKER = new URL('./inpaint-worker.mjs?v=0', import.meta.url);
+const WORKER = new URL('./inpaint-worker.mjs?v=ce362d5a', import.meta.url);
 export const MAX_AREA = 4e6;        // the most picture one fill works on (memory and time); bigger pictures: the part around the selection
 export const MAX_HOLE = 2.5e6;      // the biggest selection box
 const LIVE_HOLE = 40000;            // selections up to this many pixels preview at once (about a second)
@@ -81,7 +81,7 @@ export async function run(paint, job, { allLayers = false, adapt = true, seed = 
   const res = await paint.runInWorker(WORKER, msg, {
     transfer: [msg.img.buffer, msg.hole.buffer, msg.exclude.buffer], signal, progress,
     fallback: async () => {
-      const { inpaint } = await import('./inpaint.mjs?v=0');
+      const { inpaint } = await import('./inpaint.mjs?v=4da1b06c');
       return { img: inpaint(img, r.w, r.h, job.hole, { exclude: job.exclude, adapt, seed, patch: 4, progress, aborted: () => !!signal?.aborted }) };
     },
   }); // (a worker that cannot finish makes runInWorker throw its plain sentence)
@@ -257,6 +257,6 @@ export default {
     }
     paint.addMenuItem({ menu: 'Edit', label: 'Content-aware fill…', after: 'Stroke the selection…', run: () => openWindow(), enabled: p => !!p.selection });
     paint.addCommand({ id: 'retouch.fill', name: 'Content-aware fill', run: (p, args) => fillNow(args || {}) });
-    paint.addStyle(new URL('./retouch.css?v=0', import.meta.url).href);
+    paint.addStyle(new URL('./retouch.css?v=c23e1da6', import.meta.url).href);
   },
 };

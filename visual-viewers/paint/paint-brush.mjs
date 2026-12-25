@@ -13,7 +13,7 @@
 // coverage towards its own opacity ("alpha darken"), so opacity can change from dab to dab, and each dab may bring its own
 // colour. Without those options nothing below changes: the plain stamps give exactly the pixels they always gave.
 
-import { TILE } from './paint-doc.mjs?v=0';
+import { TILE } from './paint-doc.mjs?v=87b894ff';
 
 // Features (ext/brushes) add dynamics, sampled tips and pen settings to strokes: fn(o) returns extra options or null.
 // One hook per name; returns a function that removes it. Strokes made with o.noHooks are left alone.

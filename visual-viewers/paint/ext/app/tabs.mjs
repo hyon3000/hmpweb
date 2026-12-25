@@ -1,8 +1,8 @@
 // Tabs for the open pictures (checklist 4) and dragging a layer or selection to another picture (233).
 // The bar sits in Paint's top slot and shows only when two or more pictures are open, so a single picture looks as before
 // (only the bar hides: other features' bars in that slot, such as a smart object's, stay).
-import { docsFor } from './docs.mjs?v=0';
-import { later } from './store.mjs?v=0';
+import { docsFor } from './docs.mjs?v=da8ea3ac';
+import { later } from './store.mjs?v=70f6a263';
 
 const MIME = 'application/x-hmp-paint-drag';
 
@@ -27,7 +27,7 @@ export default {
     const docs = docsFor(paint), h = paint.ui.h;
     let drag = null, bar = null, sig = '', timer = 0, hoverTimer = 0, hoverId = 0;
 
-    paint.addStyle(new URL('./app.css?v=0', import.meta.url));
+    paint.addStyle(new URL('./app.css?v=53fddc41', import.meta.url));
     paint.addMenuItem({ menu: 'File', label: 'New picture in a new tab', after: 'New…', run: () => docs.addBlank() });
     paint.addMenuItem({ menu: 'File', label: 'Close this picture', before: 'Close Paint', enabled: () => docs.tabs.length > 1, run: () => docs.close(docs.active) });
     const step = d => { const k = docs.tabs.findIndex(t => t.id === docs.active), n = docs.tabs.length; return docs.switchTo(docs.tabs[(k + d + n) % n].id); };

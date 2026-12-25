@@ -1,10 +1,10 @@
 // Paint: Warp (Edit > Transform > Warp, like Photoshop's). Bends the selection, or the whole layer, with a grid: drag the
 // corners, their handles or anywhere inside; or pick a style (Arc, Arch, Bulge, Flag, Wave, Fish, Rise, Fisheye, Inflate,
 // Squeeze, Twist...) and set Bend and the distortions. Enter applies (one undo step), Esc cancels, Ctrl+Z steps back.
-import { MeshTool, applyButtons, qualityChoice, square, dot, polyline, BLUE } from './mesh-tool.mjs?v=0';
+import { MeshTool, applyButtons, qualityChoice, square, dot, polyline, BLUE } from './mesh-tool.mjs?v=9492d2d7';
 
 let current = null, model = null;
-const loadModel = () => (model ||= import('./warp-model.mjs?v=0'));
+const loadModel = () => (model ||= import('./warp-model.mjs?v=6866bb2c'));
 const STYLE_NAMES = [['custom', 'Custom'], ['arc', 'Arc'], ['arc-lower', 'Arc lower'], ['arc-upper', 'Arc upper'], ['arch', 'Arch'], ['bulge', 'Bulge'], ['shell-lower', 'Shell lower'], ['shell-upper', 'Shell upper'], ['flag', 'Flag'], ['wave', 'Wave'], ['fish', 'Fish'], ['rise', 'Rise'], ['fisheye', 'Fisheye'], ['inflate', 'Inflate'], ['squeeze', 'Squeeze'], ['twist', 'Twist']];
 
 class WarpTool extends MeshTool {

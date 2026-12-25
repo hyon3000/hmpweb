@@ -3,8 +3,8 @@
 // (low on edges: strong colour gradient, a Laplacian zero crossing; the walking direction should follow the edge); it is
 // heavy and runs in livewire-worker.mjs. LiveWire finds the cheapest pixel path between two points inside a corridor
 // around where the pointer went (Width), which keeps it fast and keeps it on the edge the person is tracing. Pure.
-import { gaussBuf } from '../../fx/core.mjs?v=0';
-import { resizeArea } from '../../layers/util.mjs?v=0';
+import { gaussBuf } from '../../fx/core.mjs?v=7a922d3f';
+import { resizeArea } from '../../layers/util.mjs?v=f3f2b050';
 
 export const MAX_MAP = 12e6; // bigger pictures get a smaller edge map (the lasso still works in picture pixels)
 const WZ = 0.3, WG = 0.45, WD = 0.25, EPS = 0.04; // weights: zero crossing, gradient, direction; and a little for length

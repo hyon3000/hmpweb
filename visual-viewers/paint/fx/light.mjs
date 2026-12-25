@@ -1,6 +1,6 @@
 // Light = layer effects. They work on the layer's own transparency (alpha): shadows, glows, strokes, bevel.
 // They never grow the picture: leave transparent room around the layer (see margin() in index.mjs).
-import { clamp, parseColor, gaussBuf, distanceToZero, overPx, clone, check } from './core.mjs?v=0';
+import { clamp, parseColor, gaussBuf, distanceToZero, overPx, clone, check } from './core.mjs?v=7a922d3f';
 
 const alphaPlane = d => { const n = d.length >> 2, A = new Float32Array(n); for (let p = 0; p < n; p++) A[p] = d[p * 4 + 3] / 255; return A; };
 // grow (e>0) or shrink (e<0) a soft shape by e pixels, edges anti-aliased

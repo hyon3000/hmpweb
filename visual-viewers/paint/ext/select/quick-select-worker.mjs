@@ -6,7 +6,7 @@
 //        -> preview: { change, sw, sh, x, y, w, h } (what would change, on the small working copy of picture part x, y, w, h)
 //        -> else:    { mask } (the new selection, full size)
 // A job for a picture or base it does not have answers { missing: true }; errors answer { error }.
-import { planLevel, prepare, shrinkSelection, segmentLevel, finalMask, PREVIEW_PX, FINAL_PX } from './quick-select-core.mjs?v=0';
+import { planLevel, prepare, shrinkSelection, segmentLevel, finalMask, PREVIEW_PX, FINAL_PX } from './quick-select-core.mjs?v=30e65593';
 
 let img = null, key = '', levels = new Map(), base = { id: -1, sel: null, low: new Map() };
 // the working copy for these strokes: the whole picture (kept for the next strokes) or a part near them (made each time)

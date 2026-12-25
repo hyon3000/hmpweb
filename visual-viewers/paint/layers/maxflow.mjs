@@ -2,7 +2,7 @@
 // Nodes are the pixels (the grid is padded by one empty pixel on each side so every neighbour index exists).
 // cap(s->p) = src[p] (cost of labelling p background), cap(p->t) = snk[p] (cost of labelling p foreground).
 // nlink(p, k) gives the symmetric capacity between p and its neighbour in direction k (0..7, see DIRS). Returns Uint8Array(W*H): 1 = source side (foreground).
-import { check } from './util.mjs?v=0';
+import { check } from './util.mjs?v=f3f2b050';
 
 export const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [-1, 1], [1, -1]];   // k and k^1 are opposite
 const NONE = -1, TERM = -2, ORPH = -3;

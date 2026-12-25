@@ -1,7 +1,7 @@
 // Actions: record and play back (checklist 236). Edit > Actions. Menu commands and effects (with their settings) are recorded
 // through Paint's 'command' and 'effect' events; named actions are kept in settings, can be edited and exported as JSON.
-import { store, later } from './store.mjs?v=0';
-import { stepFromCommand, stepFromEffect, describeStep, removeStep, moveStep, patchStep, exportActions, importActions, freeName, playSteps, cleanAction } from './actions-core.mjs?v=0';
+import { store, later } from './store.mjs?v=70f6a263';
+import { stepFromCommand, stepFromEffect, describeStep, removeStep, moveStep, patchStep, exportActions, importActions, freeName, playSteps, cleanAction } from './actions-core.mjs?v=e0a72cbc';
 
 export default {
   id: 'app.actions',
@@ -12,7 +12,7 @@ export default {
     const saved = () => store.get('actions', []).map(cleanAction).filter(Boolean);
     const keep = list => store.set('actions', list);
 
-    paint.addStyle(new URL('./app.css?v=0', import.meta.url));
+    paint.addStyle(new URL('./app.css?v=53fddc41', import.meta.url));
     paint.addMenuItem({ menu: 'Edit', label: 'Actions', sub: () => {
       const list = saved();
       return [{ label: 'Actions window…', run: () => manage() }, rec ? { label: 'Stop recording', run: () => stop() } : { label: 'Record a new action…', run: () => start() }, ...(list.length ? ['-'] : []), ...list.map(a => ({ label: 'Play: ' + a.name, run: () => play(a), enabled: () => !rec }))];

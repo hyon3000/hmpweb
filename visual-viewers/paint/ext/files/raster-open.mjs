@@ -9,15 +9,15 @@
 // PNGs are decoded here (png-codec.mjs keeps 16-bit samples and every chunk); JPEG and WebP by the browser, told to leave
 // the colours alone (createImageBitmap colorSpaceConversion 'none') when a quick test shows it does. Anything else, and
 // anything too big, goes to Paint's own readers (paint.files.decode builtin) with the metadata still kept.
-import { toSrgb8, DEFAULT_CMYK_NAME as DEFAULT_CMYK } from '../colour/cms.mjs?v=0';
-import { parseIcc, isSrgb, isSrgbGray, buildProfile, SRGB } from '../colour/icc.mjs?v=0';
-import { MODE_KEY, SOURCE_KEY } from '../colour/modes.mjs?v=0';
-import { keepOriginal } from './raster-deep.mjs?v=0';
-import { orient } from './orient.mjs?v=0';
+import { toSrgb8, DEFAULT_CMYK_NAME as DEFAULT_CMYK } from '../colour/cms.mjs?v=d1c07f41';
+import { parseIcc, isSrgb, isSrgbGray, buildProfile, SRGB } from '../colour/icc.mjs?v=90be4d52';
+import { MODE_KEY, SOURCE_KEY } from '../colour/modes.mjs?v=3d7f29fc';
+import { keepOriginal } from './raster-deep.mjs?v=d0843907';
+import { orient } from './orient.mjs?v=4e3a6c4e';
 export { orient };
-import { decodePng, dpiFromPhys, PNG_LIMITS } from './png-codec.mjs?v=0';
-import { readJpegMeta, readWebpMeta, writeJpegMeta, writeWebpMeta } from './jpeg-meta.mjs?v=0';
-import { parseExif, buildExif, TAG } from './exif.mjs?v=0';
+import { decodePng, dpiFromPhys, PNG_LIMITS } from './png-codec.mjs?v=96f13283';
+import { readJpegMeta, readWebpMeta, writeJpegMeta, writeWebpMeta } from './jpeg-meta.mjs?v=d90ff5b0';
+import { parseExif, buildExif, TAG } from './exif.mjs?v=4623bfad';
 
 const P3 = { white: [0.3127, 0.3290], r: [0.680, 0.320], g: [0.265, 0.690], b: [0.150, 0.060] };
 const near = (a, b, e) => Math.abs(a - b) <= e;
@@ -235,8 +235,8 @@ export async function openCmykJpeg(paint, bytes, meta, source, { W, H, o = 1, re
   let out;
   try {
     out = await paint.job(`Opening ${name}…`, async ({ signal, progress }) => {
-      const page = async () => ({ result: await (await import('./cmyk-jpeg.mjs?v=0')).cmykJpegPixels(job.bytes, { ...job, signal, progress }) });
-      const r = await paint.runInWorker(new URL('./cmyk-jpeg-worker.mjs?v=0', import.meta.url), job, { transfer: [job.bytes.buffer], signal, progress, fallback: page, keepErrors: true });
+      const page = async () => ({ result: await (await import('./cmyk-jpeg.mjs?v=03b91dd8')).cmykJpegPixels(job.bytes, { ...job, signal, progress }) });
+      const r = await paint.runInWorker(new URL('./cmyk-jpeg-worker.mjs?v=2bb42189', import.meta.url), job, { transfer: [job.bytes.buffer], signal, progress, fallback: page, keepErrors: true });
       if (r?.error) throw new Error(r.error);
       return r?.result || null;
     });
@@ -282,7 +282,7 @@ function unpremultiply(s, n, ch, max) {
  * HDR toning window (colour/tonemap.mjs). Gray / palette / CMYK / Lab files open in that colour mode.
  */
 export async function openTiff(paint, file) {
-  const { readTiff } = await import('./tiff-codec.mjs?v=0');
+  const { readTiff } = await import('./tiff-codec.mjs?v=a903b772');
   let t;
   try { t = await readTiff(file, { maxPixels: await paint.files.maxPixels() }); }
   catch (e) { if (e?.code === 'too-big' || e?.code === 'unsupported') return builtin(paint, file, { format: 'tiff', bits: 8, space: 'rgb' }); throw e; }
@@ -305,7 +305,7 @@ export async function openTiff(paint, file) {
       for (let c = 0; c < 3; c++) { const v = t.samples[s + (ph === 'gray' ? 0 : c)] * k; hdr[i * 4 + c] = gammaCoded ? (v > 0 ? lin(v) : v) : v; }
       hdr[i * 4 + 3] = alpha ? Math.min(1, Math.max(0, a)) : 1;
     }
-    const { toneMapDialog } = await import('../colour/tonemap.mjs?v=0');
+    const { toneMapDialog } = await import('../colour/tonemap.mjs?v=0c848f2b');
     const img = await toneMapDialog(paint, { width: W, height: H, data: hdr }, { title: 'HDR toning', fileName: file.name });
     if (!img) return null;
     data = img.data;
@@ -355,7 +355,7 @@ export async function openTiff(paint, file) {
 // What a PSD / PSB file says about itself, without its pixels: header, profile (resource 1039), EXIF (1058), XMP (1060) and
 // resolution (1005), through the shared parser visual-viewers/psd-parse.js.
 export async function psdInfo(file) {
-  await import('./psd-flat.mjs?v=0'); // brings the shared parser (HMPPsdParse)
+  await import('./psd-flat.mjs?v=118d5495'); // brings the shared parser (HMPPsdParse)
   const P = globalThis.HMPPsdParse, read = async (at, n) => new Uint8Array(await file.slice(at, at + n).arrayBuffer());
   const hdr = P.parseHeader(await read(0, 26)), where = await P.locate(read, file.size, hdr), out = { hdr, icc: null, exif: null, xmp: null, resolution: null, layers: 0 };
   try { out.layers = (await P.readLayerInfo(read, file.size, hdr, where.layers)).records.filter(r => !r.divider).length; } catch { out.layers = 0; }
@@ -406,7 +406,7 @@ export async function openPsd(paint, file) {
     return { doc: r.doc, notes: [...notes.filter(x => !/16 bits per colour/.test(x)), ...sourceNotes(source)] };
   }
   if (kind === 'multichannel') return builtin(paint, file, source);
-  const { readPsdComposite } = await import('./psd-flat.mjs?v=0');
+  const { readPsdComposite } = await import('./psd-flat.mjs?v=118d5495');
   let c;
   try { c = await readPsdComposite(file, { maxPixels: await paint.files.maxPixels() }); }
   catch (e) { if (e?.code === 'too-big' || e?.code === 'unsupported') return builtin(paint, file, source); throw e; }
@@ -421,7 +421,7 @@ export async function openPsd(paint, file) {
       for (let k = 0; k < 3; k++) { const v = c.samples[i * ch + (kind === 'gray' ? 0 : k)]; hdr32[i * 4 + k] = gammaCoded && v > 0 ? lin(v) : v; }
       hdr32[i * 4 + 3] = alpha ? Math.min(1, Math.max(0, c.samples[i * ch + ch - 1])) : 1;
     }
-    const { toneMapDialog } = await import('../colour/tonemap.mjs?v=0');
+    const { toneMapDialog } = await import('../colour/tonemap.mjs?v=0c848f2b');
     const img = await toneMapDialog(paint, { width: W, height: H, data: hdr32 }, { title: 'HDR toning', fileName: file.name });
     if (!img) return null;
     data = img.data;

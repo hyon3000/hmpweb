@@ -11,9 +11,9 @@
 // were before the stroke (bilinear on premultiplied colour, several samples per pixel where the copy gets smaller) and mixed
 // in by coverage. The plane belongs to the picture (kept per document, reset when the picture size changes); changing it is
 // not an undo step, as in GIMP. Each stroke is one undo step. No DOM at import time.
-import { homography, convex } from '../../paint-geom.mjs?v=0';
-import { TILE, union } from '../../paint-doc.mjs?v=0';
-import { brushSettings, brushControls, MaskStroke, Originals, mixByCoverage, drawBrushOutline } from './stroke-mask.mjs?v=0';
+import { homography, convex } from '../../paint-geom.mjs?v=30277c2e';
+import { TILE, union } from '../../paint-doc.mjs?v=87b894ff';
+import { brushSettings, brushControls, MaskStroke, Originals, mixByCoverage, drawBrushOutline } from './stroke-mask.mjs?v=c1fdcdee';
 
 const TOOL = 'persp-clone';
 const HANDLE = 5; // corner handle half size, CSS px (as Paint's transform handles)
@@ -385,7 +385,7 @@ export default {
   id: 'retouch.persp-clone',
   name: 'Perspective clone',
   setup(paint) {
-    paint.addStyle(new URL('./retouch.css?v=0', import.meta.url).href); // the hint's wrapping in the options bar's More panel
+    paint.addStyle(new URL('./retouch.css?v=c23e1da6', import.meta.url).href); // the hint's wrapping in the options bar's More panel
     const P = planes(paint);
     paint.addTool({
       id: TOOL, name: 'Perspective clone', icon: '▱', cursor: 'crosshair', after: 'clone', group: 'clone',

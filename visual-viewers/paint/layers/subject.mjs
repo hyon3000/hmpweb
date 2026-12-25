@@ -1,10 +1,10 @@
 // Cut the main subject out of a picture (like Photoshop's Select Subject / GIMP's Foreground Select) and clean the colours at its edge.
 // GrabCut: a Gaussian mixture colour model for the subject and the background, and a graph cut (min-cut) on a reduced copy of the picture;
 // then the mask is scaled back up and its edge band is refined with a guided filter, so hair and soft edges get partial alpha.
-import { check, checkImg, resizeArea, fail, progress, NOTE_BIG } from './util.mjs?v=0';
-import { guidedFilter } from './pyramid.mjs?v=0';
-import { minCut, DIRS } from './maxflow.mjs?v=0';
-import { gaussBuf } from '../fx/core.mjs?v=0';
+import { check, checkImg, resizeArea, fail, progress, NOTE_BIG } from './util.mjs?v=f3f2b050';
+import { guidedFilter } from './pyramid.mjs?v=5f707777';
+import { minCut, DIRS } from './maxflow.mjs?v=6ee015ae';
+import { gaussBuf } from '../fx/core.mjs?v=7a922d3f';
 
 const BG = 0, FG = 1, PBG = 2, PFG = 3;
 const REG = 8;           // added to the colour variances: keeps flat colours from giving a singular model

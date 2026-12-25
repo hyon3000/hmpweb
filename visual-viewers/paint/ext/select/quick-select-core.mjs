@@ -5,9 +5,9 @@
 // The result is scaled back up and, with Auto-enhance, its edge is refined with a guided filter (layers/subject.mjs).
 // A small brush on a big picture works near the stroke at a finer scale (planLevel), so fixing an edge zoomed in works.
 // Alt (subtract) works the other way round: the brushed area and what is like it next to it leave the selection.
-import { minCut } from '../../layers/maxflow.mjs?v=0';
-import { resizeArea } from '../../layers/util.mjs?v=0';
-import { upsampleMask } from '../../layers/subject.mjs?v=0';
+import { minCut } from '../../layers/maxflow.mjs?v=6ee015ae';
+import { resizeArea } from '../../layers/util.mjs?v=f3f2b050';
+import { upsampleMask } from '../../layers/subject.mjs?v=f9f85c89';
 
 export const PREVIEW_PX = 90000, FINAL_PX = 250000;
 const KAPPA = 60, GAMMA = 50;

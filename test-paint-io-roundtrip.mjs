@@ -3,12 +3,12 @@
 // Run: node test-paint-io-roundtrip.mjs
 import fs from 'node:fs';
 import crypto from 'node:crypto';
-import * as io from './visual-viewers/paint/io/index.mjs?v=0';
-import { flattenJS, thumbnail, BLENDS, maskAt } from './visual-viewers/paint/io/blend.mjs?v=0';
-import { PSD_TOO_LARGE } from './visual-viewers/paint/io/psd.mjs?v=0';
-import { TOO_BIG } from './visual-viewers/paint/io/codec.mjs?v=0';
-import { parseXml } from './visual-viewers/paint/io/ora.mjs?v=0';
-import { readDirectory } from './visual-viewers/doc-edit-zip.mjs?v=1b63028d';
+import * as io from './visual-viewers/paint/io/index.mjs?v=2cdeeeff';
+import { flattenJS, thumbnail, BLENDS, maskAt } from './visual-viewers/paint/io/blend.mjs?v=e63ca072';
+import { PSD_TOO_LARGE } from './visual-viewers/paint/io/psd.mjs?v=b92ac4f7';
+import { TOO_BIG } from './visual-viewers/paint/io/codec.mjs?v=582f2b55';
+import { parseXml } from './visual-viewers/paint/io/ora.mjs?v=77ebfca9';
+import { readDirectory } from './visual-viewers/doc-edit-zip.mjs?v=677f8fd7';
 import { decodePngNode } from './tests/png-node.mjs';
 import { makeSample, pixels } from './tests/paint-io-sample.mjs';
 import { makePsd } from './tests/psd-synth.mjs';
@@ -65,7 +65,7 @@ const flat = flattenJS(sample);
   check(dir.entries[0].name === 'mimetype' && dir.entries[0].method === 0, 'ORA: mimetype is the first entry and is stored uncompressed');
   const names = dir.entries.map(e => e.name);
   check(names.includes('stack.xml') && names.includes('mergedimage.png') && names.includes('Thumbnails/thumbnail.png') && names.some(n => /^data\/.+\.png$/.test(n)), 'ORA: stack.xml, data/*.png, mergedimage.png, Thumbnails/thumbnail.png are present');
-  const rd = async (n) => { const { readEntry } = await import('./visual-viewers/doc-edit-zip.mjs?v=1b63028d'); return readEntry(dir, n); };
+  const rd = async (n) => { const { readEntry } = await import('./visual-viewers/doc-edit-zip.mjs?v=677f8fd7'); return readEntry(dir, n); };
   check(new TextDecoder().decode(await rd('mimetype')) === 'image/openraster', 'ORA: mimetype content is image/openraster');
   const xml = new TextDecoder().decode(await rd('stack.xml')), root = parseXml(xml), st = root.kids[0].kids[0];
   check(root.kids[0].attrs.w === '48' && root.kids[0].attrs.h === '32' && st.name === 'stack', 'ORA: stack.xml has the image size and a top stack');

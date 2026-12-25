@@ -16,7 +16,7 @@ import { Lexer, parseValue, Ref, Name, Str, Stream, Op, PdfDoc, serValue } from 
 import { PdfWriter, latin1, pdfNum } from './pdf-writer.mjs?v=ead3f090';
 import { Rd, PdfFile } from './pdf-lazy.mjs?v=34abe89a';
 import { writeImageXObject, writeRgbaXObject, putStream, parseJpeg } from './pdf-image.mjs?v=62109816';
-import { walkPage, applySplices, imageShown, shownDeltaToUser, inv as invMat, IDENT, friendlyErr } from './pdf-paints.mjs?v=0';
+import { walkPage, applySplices, imageShown, shownDeltaToUser, inv as invMat, IDENT, friendlyErr } from './pdf-paints.mjs?v=a1cdf2f6';
 
 const friendly = (code, msg) => Object.assign(new Error(msg), { code, friendly: true });
 const BAD_PDF = () => friendly('damaged', 'This PDF could not be prepared for adding pictures.');
@@ -285,7 +285,7 @@ async function incremental(src, pictures, { password, edits } = {}) {
 // ---------------------------------------------------------------- text edits (or a fallback): the rebuild writer draws the pictures too
 const hasTextEdits = m => !!m?.pages?.some(p => p.runs.some(r => r.edited || r.removed));
 async function viaRebuild(file, pictures, { model, textEdits, password } = {}, why = '') {
-  const R = await import('./pdf-rebuild.mjs?v=91b5e94b'); let m = model, own = false;
+  const R = await import('./pdf-rebuild.mjs?v=d75dced2'); let m = model, own = false;
   if (!m) { if ((file.size ?? file.length) > LIMIT_REBUILD) throw friendly('too-big', 'This PDF is too large to add pictures to here (limit for this kind of file: 25 MB). Pictures can be added to smaller PDFs.'); m = await R.load(file, password ? { docParams: { password } } : {}); own = true; }
   try {
     if (!m.editable) throw friendly('too-big', m.note || 'This PDF cannot get pictures added here.');
@@ -313,7 +313,7 @@ async function twoStage(file, pictures, opts) {
   let src = file; try { const { recall } = await import('../../password/unlocked.mjs?v=07e223bd'); const plain = recall(file); if (plain) src = plain; } catch { /* no unlocked copy */ }
   const a = await incremental(src, pictures, opts);
   if (a.blob.size > LIMIT_REBUILD) throw friendly('too-big', 'This PDF is too large to change its text and its pictures in one save (limit: 25 MB). Save the text first, then the pictures.');
-  const R = await import('./pdf-rebuild.mjs?v=91b5e94b'), m = await R.load(a.blob, opts.password ? { docParams: { password: opts.password } } : {});
+  const R = await import('./pdf-rebuild.mjs?v=d75dced2'), m = await R.load(a.blob, opts.password ? { docParams: { password: opts.password } } : {});
   try {
     if (!m.editable) throw friendly('too-big', m.note || 'This PDF cannot be edited here.');
     const want = [...runEditsOf(opts.model), ...(Array.isArray(opts.textEdits) ? opts.textEdits : [])], byId = new Map(); for (const p of m.pages) for (const r of p.runs) byId.set(r.id, [p, r]);

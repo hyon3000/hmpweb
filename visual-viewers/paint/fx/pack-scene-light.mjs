@@ -1,7 +1,7 @@
 // Scene pack, render and light: lighting effects, light rays, rainbow, fibres, bokeh lights, sparkles, water reflection.
-import { clamp, luma, rng, clone, eachRow, check, parseColor, makeNoise, gaussBuf, hsl2rgb, warp, blurRGBA } from './core.mjs?v=0';
-import { texture } from './textures.mjs?v=0';
-import { sm, screenPx, mixPx, unit } from './pack-scene-util.mjs?v=0';
+import { clamp, luma, rng, clone, eachRow, check, parseColor, makeNoise, gaussBuf, hsl2rgb, warp, blurRGBA } from './core.mjs?v=7a922d3f';
+import { texture } from './textures.mjs?v=3396e62b';
+import { sm, screenPx, mixPx, unit } from './pack-scene-util.mjs?v=f0cba998';
 
 // ---------- lighting effects ----------
 function heights(img, p, opts) {

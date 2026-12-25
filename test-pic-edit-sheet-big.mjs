@@ -1,9 +1,9 @@
 // Helper for test-pic-edit-sheet-big.py: scan (and with "save", edit + save) the pictures of a big workbook. Prints one JSON line.
 // Usage: node test-pic-edit-sheet-big.mjs <scan|save> <file> <ext>
 import {openAsBlob,openSync,writeSync,closeSync} from 'node:fs';
-import {saveSheetFile,readSheetPictures} from './visual-viewers/sheet-pictures.mjs?v=0';
-import {picId} from './visual-viewers/sheet-pic-xlsx.mjs?v=0';
-import {odsId} from './visual-viewers/sheet-pic-ods.mjs?v=0';
+import {saveSheetFile,readSheetPictures} from './visual-viewers/sheet-pictures.mjs?v=6f0f93f9';
+import {picId} from './visual-viewers/sheet-pic-xlsx.mjs?v=039290f0';
+import {odsId} from './visual-viewers/sheet-pic-ods.mjs?v=cf91b527';
 const [,, mode, path, ext, outPath]=process.argv, file=Object.assign(await openAsBlob(path),{name:'big.'+ext});
 const rss=()=>Math.round(process.memoryUsage().rss/1048576);
 const t0=Date.now(),l=await readSheetPictures(file,ext,0),res={pictures:l.map(p=>p.from.row),scanMs:Date.now()-t0,rssAfterScan:rss()};

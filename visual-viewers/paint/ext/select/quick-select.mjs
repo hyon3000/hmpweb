@@ -3,11 +3,11 @@
 // Alt takes away. Auto-enhance smooths the edge and lets it follow the picture's edges more closely. While painting, the
 // part that will change is shown; when the stroke ends the selection changes (one undo step per stroke). [ and ] change
 // the brush size. The work runs in a worker (quick-select-worker.mjs) that keeps the picture between strokes.
-import { quickSelect } from './quick-select-core.mjs?v=0';
-import { maskContours } from '../../paint-mask.mjs?v=0';
-import { pictureKey, pictureImage } from './picture-source.mjs?v=0';
+import { quickSelect } from './quick-select-core.mjs?v=30e65593';
+import { maskContours } from '../../paint-mask.mjs?v=f048b3f6';
+import { pictureKey, pictureImage } from './picture-source.mjs?v=af954527';
 
-const WORKER = new URL('./quick-select-worker.mjs?v=0', import.meta.url);
+const WORKER = new URL('./quick-select-worker.mjs?v=e303b951', import.meta.url);
 const SIZE = 30; // brush diameter in picture pixels, as in Photoshop
 const shared = new WeakMap(); // the feature's paint object -> what its worker holds { key, baseId, page }
 const sameSelection = (sel, mask) => { if (!sel) { for (let k = 0; k < mask.length; k++) if (mask[k]) return false; return true; } const a = sel.data; if (a.length !== mask.length) return false; for (let k = 0; k < a.length; k++) if (a[k] !== mask[k]) return false; return true; };

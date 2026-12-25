@@ -1,5 +1,5 @@
 // Sharpen filters. HMP's media editor has a single-amount "Sharpen" over a small box blur; these add radius and threshold.
-import { blurRGBA, clone, eachRow, clamp8 } from './core.mjs?v=0';
+import { blurRGBA, clone, eachRow, clamp8 } from './core.mjs?v=7a922d3f';
 
 export const impl = {
   'unsharp-mask'(img, p, opts) {

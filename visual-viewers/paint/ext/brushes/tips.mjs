@@ -1,8 +1,8 @@
 // Paint feature: brush tips. Edit > Define brush preset… makes a tip from the selection (or the whole picture), like
 // Photoshop; tips are kept in this browser (IndexedDB) and picked under "Tip" in the options bar of every brush tool,
 // the eraser included. Built-in tips: chalk, dry brush, splatter, star, heart, leaf, grass.
-import { provide, provided, BRUSH_TOOLS, settingsTool, TOOL_NAMES } from './hook.mjs?v=0';
-import { BUILTIN_TIPS, builtinTip, tipFromImage, tipImage, isTip, MAX_TIP } from './tips-core.mjs?v=0';
+import { provide, provided, BRUSH_TOOLS, settingsTool, TOOL_NAMES } from './hook.mjs?v=a2ead4cb';
+import { BUILTIN_TIPS, builtinTip, tipFromImage, tipImage, isTip, MAX_TIP } from './tips-core.mjs?v=eb5ff718';
 
 /* ---------- storage: one IndexedDB store; in memory when the browser does not allow it ---------- */
 const DB = 'hmp-paint-tips', STORE = 'tips';
@@ -152,6 +152,6 @@ export default {
     paint.addMenuItem({ menu: 'Edit', label: 'Define brush preset…', after: 'Stroke the selection…', separator: 'before', run: () => definePreset() });
     paint.addCommand({ id: 'brushes.define-tip', name: 'Define brush preset', run: (p, args) => definePreset(args || {}) });
     paint.addCommand({ id: 'brushes.set-tip', name: 'Set the brush tip', run: (p, args) => setTip(args?.tool || 'brush', args?.tip || null) });
-    paint.addStyle(new URL('./brushes.css?v=0', import.meta.url).href);
+    paint.addStyle(new URL('./brushes.css?v=c1430c7d', import.meta.url).href);
   },
 };

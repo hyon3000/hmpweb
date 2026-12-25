@@ -5,9 +5,9 @@
 //   the file types themselves stay with whoever writes them (Paint, or group E's Photoshop with CMYK and profiles).
 // - The colour picker with "All layers", the magic wand and the bucket with "All layers", Channel to selection and Trim
 //   use Paint's flattened picture: while the picture has such layers it is drawn the way the screen shows it.
-import { contentBounds, readRegion } from '../../paint-doc.mjs?v=0';
-import { ADJUST, typeOf } from './common.mjs?v=0';
-import { resultFor, settle, activeFilters } from './live-render.mjs?v=0';
+import { contentBounds, readRegion } from '../../paint-doc.mjs?v=87b894ff';
+import { ADJUST, typeOf } from './common.mjs?v=983fb691';
+import { resultFor, settle, activeFilters } from './live-render.mjs?v=5a8b5697';
 
 const special = l => !!l?.ext?.type && (typeOf(l) === ADJUST || activeFilters(l).length > 0);
 const featureLayer = l => !!l?.ext?.type;

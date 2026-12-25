@@ -14,7 +14,7 @@ export default {
   setup(paint) {
     paint.addFormat({
       id: 'files.raw', name: 'Camera raw photo', ext: RAW_EXT,
-      open: async file => (await import('./raw-import.mjs?v=0')).openRawFile(paint, file),
+      open: async file => (await import('./raw-import.mjs?v=4d7b5e77')).openRawFile(paint, file),
     });
   },
 };

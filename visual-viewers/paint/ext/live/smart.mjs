@@ -11,11 +11,11 @@
 // Moving the layer (Move tool, Canvas size) changes only layer.x/y; the transform follows (see effective()).
 // Whole-picture changes (flip, rotate, resize, crop) are turned into a new transform of the original; a change made to
 // the pixels themselves (painting, Delete, a paste into it) is not allowed, as in Photoshop: it is undone at once.
-import { createLayer, copyLayer, contentBounds, readRegion, flattenRegion, layerRect, intersect } from '../../paint-doc.mjs?v=0';
-import { affine, perspective, chain, translate, scaling, rotation, apply, bounds, pixelBox, decompose } from '../../paint-geom.mjs?v=0';
-import { SMART, ADJUST, typeOf, liveFilters, tellOnce, effects } from './common.mjs?v=0';
-import { drawLive, runChain, forget, settle } from './live-render.mjs?v=0';
-import { filterRows, addFilterEntry } from './filters.mjs?v=0';
+import { createLayer, copyLayer, contentBounds, readRegion, flattenRegion, layerRect, intersect } from '../../paint-doc.mjs?v=87b894ff';
+import { affine, perspective, chain, translate, scaling, rotation, apply, bounds, pixelBox, decompose } from '../../paint-geom.mjs?v=30277c2e';
+import { SMART, ADJUST, typeOf, liveFilters, tellOnce, effects } from './common.mjs?v=983fb691';
+import { drawLive, runChain, forget, settle } from './live-render.mjs?v=5a8b5697';
+import { filterRows, addFilterEntry } from './filters.mjs?v=25c0a9d5';
 
 const link = new WeakMap(); // layer pixels -> { smart } (the smart state these pixels show), { ext } (made a plain layer), full?: pixels to show instead
 const mine = new WeakSet(); // history steps made here
@@ -334,7 +334,7 @@ export default {
   id: 'live.smart',
   name: 'Smart objects',
   setup(paint) {
-    paint.addStyle(new URL('./live.css?v=0', import.meta.url));
+    paint.addStyle(new URL('./live.css?v=3600acf1', import.meta.url));
     paint.addLayerType({
       type: SMART, pixels: false, mark: '▣',
       note: 'This is a smart object: it keeps its original picture. Use Layer > Smart object > Edit contents to paint in it, or Rasterize it.',

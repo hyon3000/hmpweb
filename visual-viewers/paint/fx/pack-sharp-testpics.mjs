@@ -1,5 +1,5 @@
 // Synthetic pictures and measuring helpers for the sharp pack's tests (made in code; no files). Test-side only.
-import { rng } from './core.mjs?v=0';
+import { rng } from './core.mjs?v=7a922d3f';
 
 const cl = (v, a, b) => (v < a ? a : v > b ? b : v);
 const cov = d => cl(0.5 - d, 0, 1);                         // antialiased coverage from a signed distance in pixels

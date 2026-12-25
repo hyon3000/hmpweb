@@ -2,9 +2,9 @@
 // Container access reuses the viewer's cfb-range.mjs. The record walker, persist-directory resolution,
 // OfficeArt (Escher) shape parsing and text-style decoding are new, written from the public MS-PPT / MS-ODRAWING
 // layouts and checked against files produced by LibreOffice.
-import { openCfb } from '../../office-region/cfb-range.mjs?v=2bd701e9';
+import { openCfb } from '../../office-region/cfb-range.mjs?v=580cb335';
 import { EditLimitError, readStream, toBlob, u16, i16, u32, i32, imageSize, colorFromBgr } from '../common/bytes.mjs?v=2922f7f6';
-import { Rec, kids, findAll as findAllRecs, parseOpt as parseOptRec, anchorOf, shapeHead, cropOf, bstore, reader as picReader, blipSource } from '../common/officeart.mjs?v=0';
+import { Rec, kids, findAll as findAllRecs, parseOpt as parseOptRec, anchorOf, shapeHead, cropOf, bstore, reader as picReader, blipSource } from '../common/officeart.mjs?v=d46f34be';
 
 export const limits = Object.freeze({
   maxContainerBytes: 96 * 1024 * 1024,   // one record (the document container, one slide, one master) read into memory at a time

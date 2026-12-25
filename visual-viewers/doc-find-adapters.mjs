@@ -4,8 +4,8 @@
 // a 1 MB chunk of a text file), each unit is matched and dropped, and only a tiny record per hit is kept (capped by doc-find.mjs).
 // Text that flows (plain text, RTF parts, old Word pages) is cut into chunks with a short overlap, so a match that crosses a chunk
 // boundary is still found exactly once. The matcher (NFC, case-insensitive, whitespace-run-insensitive) is the one from doc-find.mjs.
-import { makeMatcher, matchesIn, domAdapter, paint, unpaint, rangesInDom, scrollToRange, tick, nfc } from './doc-find.mjs?v=02e14391';
-import { sheetClient } from './sheet-client.mjs?v=72109561';
+import { makeMatcher, matchesIn, domAdapter, paint, unpaint, rangesInDom, scrollToRange, tick, nfc } from './doc-find.mjs?v=34b30e57';
+import { sheetClient } from './sheet-client.mjs?v=0b675e2e';
 
 const SEP = '\u0001', ROW_END = '\u0003';                       // cell separator inside one spreadsheet row string; it is not whitespace, so a match never spans two cells
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -271,7 +271,7 @@ async function* hwpxUnits(file, signal, progress) {
 }
 async function* hwpUnits(file, signal, progress) {
   // Same reader and the same paragraph numbering (body + table-cell paragraphs) as the viewer and the editor, one kept session: sequential ranges are O(1) each.
-  const { openHwpRegion, readHwpRegion } = await import('./office-region/hwp-region.mjs?v=0205451d');
+  const { openHwpRegion, readHwpRegion } = await import('./office-region/hwp-region.mjs?v=cbc97d05');
   const session = await openHwpRegion(file, signal), B = 128;
   try {
     for (let section = 1; ; section++) {
@@ -288,7 +288,7 @@ async function* hwpUnits(file, signal, progress) {
   } finally { await session.close(); }
 }
 async function* legacyUnits(file, signal, progress) {
-  const { openLegacyRegion } = await import('./office-region/legacy-region.mjs?v=c4160ff2');
+  const { openLegacyRegion } = await import('./office-region/legacy-region.mjs?v=e4c3dc80');
   const rd = await openLegacyRegion(file, signal), total = rd.total || 1;
   if (rd.kind === 'ppt') {
     for (let n = 1; n <= total; n++) {
@@ -311,8 +311,8 @@ async function* legacyUnits(file, signal, progress) {
 
 // ---------------------------------------------------------------------------------------------------------------- RTF (its own window worker, one part at a time)
 async function* rtfUnits(file, signal, progress) {
-  const { blockText } = await import('./rtf/rtf-parser.mjs?v=e30dcb81');
-  const worker = new Worker(new URL('./rtf/rtf-window-worker.mjs?v=03bca078', import.meta.url), { type: 'module' });
+  const { blockText } = await import('./rtf/rtf-parser.mjs?v=0e5c560c');
+  const worker = new Worker(new URL('./rtf/rtf-window-worker.mjs?v=64076e5a', import.meta.url), { type: 'module' });
   let waiter = null; const q = [];
   worker.onmessage = ({ data }) => { q.push(data); waiter?.(); };
   worker.onerror = () => { q.push({ type: 'fatal' }); waiter?.(); };

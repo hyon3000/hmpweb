@@ -1,7 +1,7 @@
 // Paint "Save as SVG": the pieces of the SVG file (MIT, HMP-written from SVG 1.1, CSS Compositing (mix-blend-mode) and CSS Masking).
 // Shape layers and text layers become SVG elements that draw like Paint draws them (paint-tools.mjs: shapeCommands / drawShapeOn,
 // renderText / wrapText); pen paths (pathCommands) become <path d>. Pictures are PNG data URIs. Pure: no DOM, runs in Node.
-import { shapeCommands, pathCommands, wrapText, fontCss } from '../../paint-tools.mjs?v=0';
+import { shapeCommands, pathCommands, wrapText, fontCss } from '../../paint-tools.mjs?v=6ff4752f';
 
 // XML text and attribute values: escaped, without the characters XML 1.0 does not allow.
 const BAD_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g;

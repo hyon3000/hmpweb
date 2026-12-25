@@ -1,5 +1,5 @@
 // The comic effect pack: its list (code in pack-comic.mjs). Build entries with F(id, name, group, 'pack-comic', tier, preview, params).
-import { F, num, int, angle, color, bool, choice, point, levels, seed, text } from './meta.mjs?v=0';
+import { F, num, int, angle, color, bool, choice, point, levels, seed, text } from './meta.mjs?v=ea152cd8';
 const M = 'pack-comic';
 const lines = (th, am) => [num('lineThickness', 'Line thickness', 0.5, 10, th, 0.5), num('lineAmount', 'Line amount', 0, 100, am)];
 

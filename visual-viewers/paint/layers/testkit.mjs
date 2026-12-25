@@ -1,5 +1,5 @@
 // Synthetic pictures and small measuring helpers shared by the node test, the browser test and the sheet maker. Not part of the library.
-import { rng } from '../fx/core.mjs?v=0';
+import { rng } from '../fx/core.mjs?v=7a922d3f';
 
 export const img = (w, h, f) => { const d = new Uint8ClampedArray(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const c = f(x, y), i = (y * w + x) * 4; d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = c.length > 3 ? c[3] : 255; } return { width: w, height: h, data: d }; };
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };

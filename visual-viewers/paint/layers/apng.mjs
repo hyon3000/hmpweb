@@ -1,12 +1,12 @@
 // APNG reading and writing. HMP's PNG reader only shows the first frame of an animated PNG, so the smallest missing piece is built here:
 // the chunk framing (acTL / fcTL / fdAT) and the frame compositing. The pixels themselves are always decoded / encoded by HMP's own PNG code
 // (the PNG reader through paint/io/codec.mjs, and the HMPStreamPNG writer).
-import { fail } from './util.mjs?v=0';
-import { decodePng, encodePng, blobBytes } from '../io/codec.mjs?v=0';
+import { fail } from './util.mjs?v=f3f2b050';
+import { decodePng, encodePng, blobBytes } from '../io/codec.mjs?v=582f2b55';
 
 let crcReady = null;
 async function crcLib() {
-  if (!crcReady) crcReady = (async () => { if (!globalThis.HmpCrc32) await import(new URL('../../../hmp-crc32.js?v=0', import.meta.url).href); return globalThis.HmpCrc32; })();
+  if (!crcReady) crcReady = (async () => { if (!globalThis.HmpCrc32) await import(new URL('../../../hmp-crc32.js?v=8886fe34', import.meta.url).href); return globalThis.HmpCrc32; })();
   return crcReady;
 }
 const u32 = (b, o) => ((b[o] << 24) | (b[o + 1] << 16) | (b[o + 2] << 8) | b[o + 3]) >>> 0;

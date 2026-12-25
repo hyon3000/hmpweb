@@ -1,9 +1,9 @@
 // Paint: boolean operations on paths (unite, subtract, intersect, exclude). The curves are flattened finely, the areas are
 // worked out with Clipper (integer coordinates, robust: visual-viewers/vendor/clipper, Boost licence), and the outlines that
 // come out are fitted with Bézier curves again (trace.mjs), corners kept sharp. Pure: no DOM, no Paint state.
-import ClipperLib from '../../../vendor/clipper/clipper.mjs?v=0';
-import { fitOutline } from './trace.mjs?v=0';
-import { subpathsOf, flattenSub } from './path-model.mjs?v=0';
+import ClipperLib from '../../../vendor/clipper/clipper.mjs?v=dcbe9c0b';
+import { fitOutline } from './trace.mjs?v=47733ede';
+import { subpathsOf, flattenSub } from './path-model.mjs?v=3b02e9c6';
 
 const SCALE = 1000; // Clipper works on integers: thousandths of a pixel
 const C = ClipperLib;

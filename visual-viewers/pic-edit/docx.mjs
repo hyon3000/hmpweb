@@ -4,7 +4,7 @@
 //   z order -> relativeHeight of the anchors (behindDoc is never touched)
 //   delete  -> the drawing goes; its image part and relationship go too when nothing else uses them
 // Works on the XML text only (no DOM), so the node tests run it. Pictures are found by their wp:docPr id (the id the scanner gives).
-import { applyOps } from '../pic-geom.mjs?v=0';
+import { applyOps } from '../pic-geom.mjs?v=276631fc';
 const EMU = 12700, dec = new TextDecoder('utf-8', { ignoreBOM: true }), enc = new TextEncoder();
 const friendly = m => Object.assign(new Error(m), { friendly: true, hmpFriendly: true });
 const emu = pt => Math.round(pt * EMU);

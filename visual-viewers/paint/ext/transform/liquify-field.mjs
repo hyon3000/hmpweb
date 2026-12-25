@@ -17,9 +17,9 @@
 //
 // Coordinates here put pixel centres on whole numbers (pixel i at x = i, like fx/core.mjs tapInto); node (i, j) is at
 // (i * s, j * s). Paint's own coordinates (pixel i covers [i, i + 1)) are these plus 0.5.
-import { tapInto, putAcc } from '../../fx/core.mjs?v=0';
-import { shrinkImg } from '../../fx/pack-comic-util.mjs?v=0';
-import { tapCubic } from './mesh.mjs?v=0';
+import { tapInto, putAcc } from '../../fx/core.mjs?v=7a922d3f';
+import { shrinkImg } from '../../fx/pack-comic-util.mjs?v=dd265767';
+import { tapCubic } from './mesh.mjs?v=25150d24';
 
 export const NODES = 1.5e6;
 // Grid spacing for a w x h layer: 1 up to 1.5 megapixels, 2 up to 6, ...

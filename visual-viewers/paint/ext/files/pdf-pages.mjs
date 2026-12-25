@@ -6,7 +6,7 @@
 // output in Blobs), so memory stays bounded however big the picture is. Pure: runs in Node (tests) and in browsers.
 import { PdfWriter, latin1, pdfNum, pdfTextString } from '../../../rebuild/pdf/pdf-writer.mjs?v=ead3f090';
 import { writeRgbaXObject, writeImageXObject, putStream, parseJpeg } from '../../../rebuild/pdf/pdf-image.mjs?v=62109816';
-import { abortError } from '../../paint-jobs.mjs?v=0';
+import { abortError } from '../../paint-jobs.mjs?v=82fe5375';
 
 export const PAPER = Object.freeze({ a4: Object.freeze({ w: 595.276, h: 841.89, name: 'A4' }), letter: Object.freeze({ w: 612, h: 792, name: 'Letter' }) });
 export const MARGIN = 36;               // pt: half an inch around a picture fitted on A4 or Letter

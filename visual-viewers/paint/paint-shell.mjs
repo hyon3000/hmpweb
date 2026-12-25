@@ -1,15 +1,15 @@
 // Paint's window: title bar, menus, the Windows Paint ribbon (simple view), the toolbox and panels (Advanced), the tool
 // options bar, the status bar with zoom, the progress bar, and the dialogs for whole-picture changes.
-import { h, openDialog, numberField, PALETTE, editColours, hex, parseHex, toPx, fromPx, fmtUnit } from './paint-ui.mjs?v=0';
-import { BRUSHES } from './paint-brush.mjs?v=0';
-import { SHAPES, shapePath, toPath2D } from './paint-shapes.mjs?v=0';
-import { GRADIENTS, PATTERNS } from './paint-fill.mjs?v=0';
-import { FILTERS } from './paint-geom.mjs?v=0';
-import { BLENDS } from './paint-doc.mjs?v=0';
-import { TOOL_NAMES, FONTS, css } from './paint-tools.mjs?v=0';
-import { ZOOMS } from './paint-view.mjs?v=0';
-import { buildPanels, layerStyleDialog, libOperations, runLibOp, openFrames } from './paint-layers.mjs?v=0';
-import { groupsOf } from './paint-effects.mjs?v=0';
+import { h, openDialog, numberField, PALETTE, editColours, hex, parseHex, toPx, fromPx, fmtUnit } from './paint-ui.mjs?v=ff480f9c';
+import { BRUSHES } from './paint-brush.mjs?v=d354ff1a';
+import { SHAPES, shapePath, toPath2D } from './paint-shapes.mjs?v=967ea750';
+import { GRADIENTS, PATTERNS } from './paint-fill.mjs?v=ef2b0380';
+import { FILTERS } from './paint-geom.mjs?v=30277c2e';
+import { BLENDS } from './paint-doc.mjs?v=87b894ff';
+import { TOOL_NAMES, FONTS, css } from './paint-tools.mjs?v=6ff4752f';
+import { ZOOMS } from './paint-view.mjs?v=559e5be6';
+import { buildPanels, layerStyleDialog, libOperations, runLibOp, openFrames } from './paint-layers.mjs?v=fec5ddf4';
+import { groupsOf } from './paint-effects.mjs?v=c1786244';
 
 const SEP = '-';
 const isNarrow = app => app.shell.root.clientWidth < 640;
@@ -351,7 +351,7 @@ export function menuDefs(app) {
 }
 const rot = (app, deg) => { const f = app.float || app.liftSelection({}); if (!f) return; f.setAngle((f.angle || 0) + deg); app.onFloatChange(); };
 async function editViewerPicture(app) {
-  const { viewerPicture, docFromImage } = await import('./paint-files.mjs?v=0');
+  const { viewerPicture, docFromImage } = await import('./paint-files.mjs?v=6e038783');
   const v = await viewerPicture(app);
   if (!v) { app.status('No picture is open in HMP. Open one with File > Open first.'); return; }
   if (v.cancelled) return;

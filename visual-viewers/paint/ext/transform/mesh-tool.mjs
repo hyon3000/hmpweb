@@ -6,7 +6,7 @@ export const HANDLE = 5; // handle half size, CSS px (as Paint's own handles)
 export const BLUE = '#1a73e8';
 
 let engine = null;
-export const loadEngine = () => (engine ||= Promise.all([import('./mesh-session.mjs?v=0'), import('./mesh.mjs?v=0')]).then(([s, m]) => ({ ...s, ...m })));
+export const loadEngine = () => (engine ||= Promise.all([import('./mesh-session.mjs?v=4b796d60'), import('./mesh.mjs?v=25150d24')]).then(([s, m]) => ({ ...s, ...m })));
 
 export class MeshTool {
   constructor(paint, name) { this.paint = paint; this.name = name; this.editing = false; this.steps = []; this.ses = null; this.E = null; this.applying = false; }

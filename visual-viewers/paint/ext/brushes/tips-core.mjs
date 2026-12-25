@@ -1,7 +1,7 @@
 // Brush tips: grey-level pictures (0..255 = how much paint a pixel of the tip lays) used by the brush engine instead of a
 // round nib. Pure (no DOM): turning a picture into a tip the way Photoshop's "Define Brush Preset" does, the built-in tips,
 // and a picture of a tip for thumbnails.
-import { resizeArea } from '../../layers/util.mjs?v=0';
+import { resizeArea } from '../../layers/util.mjs?v=f3f2b050';
 
 export const MAX_TIP = 512; // longer side of a kept tip (bigger pictures are scaled down)
 

@@ -1,8 +1,8 @@
 // node doc-picture.test.mjs -> the pieces of the picture placing UI that need no browser: store keys, the text-family line remap,
 // writer-missing messages. (The drop / move / resize UI itself is test-doc-picture-ui.py.)
-import { PIC, isPicKey, picturesOf, pictureCount, textKindOf, isImageFile, IMAGE_EXT } from './doc-picture-keys.mjs?v=a9f103c9';
-import { remapLines, zipAddPictures, pdfWithPictures, textWithPictures, MSG_NO_WRITER, LIMITS } from './doc-picture.mjs?v=6670fd3a';
-import { makeStore } from './doc-edit.mjs?v=a56df4c3';
+import { PIC, isPicKey, picturesOf, pictureCount, textKindOf, isImageFile, IMAGE_EXT } from './doc-picture-keys.mjs?v=2b61863c';
+import { remapLines, zipAddPictures, pdfWithPictures, textWithPictures, MSG_NO_WRITER, LIMITS } from './doc-picture.mjs?v=ff310b78';
+import { makeStore } from './doc-edit.mjs?v=214d5a4d';
 let fail = 0;
 const ok = (c, m) => { if (!c) { fail++; console.log('FAIL', m); } else console.log('ok  ', m); };
 const eq = (a, b, m) => ok(JSON.stringify(a) === JSON.stringify(b), `${m} (${JSON.stringify(a)})`);

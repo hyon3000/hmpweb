@@ -3,7 +3,7 @@
 // the squares start from; Tile saturation how big they grow (low: small squares with the background between them,
 // high: big overlapping squares). Each square fades from one side to the other and has a crisp edge. Written from what
 // GIMP's filter does when you use it (not from its code).
-import { clamp, parseColor, rng, overPx, check } from '../../fx/core.mjs?v=0';
+import { clamp, parseColor, rng, overPx, check } from '../../fx/core.mjs?v=7a922d3f';
 
 // img: { width, height, data } RGBA (not premultiplied). p: { tileSize, saturation, background, transparent, seed }.
 export function cubism(img, p = {}, opts = {}) {

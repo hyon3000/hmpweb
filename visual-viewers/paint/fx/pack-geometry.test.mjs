@@ -2,11 +2,11 @@
 // and a timing table on 4000 x 3000 (printed, never a failure).
 // Run: node visual-viewers/paint/fx/pack-geometry.test.mjs
 //   GEOM_SHEET=<folder>  also writes every effect's result as a PNG there (for a contact sheet);  GEOM_NOTIME=1 skips the timing table.
-import * as fx from './index.mjs';
-import { medianCut, makePalette, blueNoise, bayerMatrix, PALETTE_NAMES } from './pack-geometry-quantize.mjs';
-import { parseKernel } from './pack-geometry.mjs';
-import { RAMP } from './pack-geometry-pixel.mjs';
-import { blockMean } from './pack-geometry-grid.mjs';
+import * as fx from './index.mjs?v=de288e9c';
+import { medianCut, makePalette, blueNoise, bayerMatrix, PALETTE_NAMES } from './pack-geometry-quantize.mjs?v=285449aa';
+import { parseKernel } from './pack-geometry.mjs?v=e8f172db';
+import { RAMP } from './pack-geometry-pixel.mjs?v=3919f0ef';
+import { blockMean } from './pack-geometry-grid.mjs?v=877441a4';
 import zlib from 'node:zlib';
 import fs from 'node:fs';
 

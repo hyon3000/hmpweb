@@ -2,27 +2,27 @@
 // view helpers (navigator, second view), the mesh engine (render, warp shapes, mean value coordinates, as-rigid-as-possible),
 // the Warp / Cage / Puppet warp sessions on a headless Paint, the worker of the mesh tools, and the Cubism filter.
 // Run: node test-paint-b.mjs   (prints "N passed, M failed"; exit 1 on failure)
-import { App, DEFAULT_OPTS } from './visual-viewers/paint/paint.mjs?v=0';
-import { Ext } from './visual-viewers/paint/ext/index.mjs?v=0';
-import { createDoc, createLayer } from './visual-viewers/paint/paint-doc.mjs?v=0';
-import { makeMask } from './visual-viewers/paint/paint-mask.mjs?v=0';
-import { makeTool } from './visual-viewers/paint/paint-tools.mjs?v=0';
-import { menuDefs } from './visual-viewers/paint/paint-shell.mjs?v=0';
-import { normDeg } from './visual-viewers/paint/paint-view.mjs?v=0';
-import { thumbSize, sliderOf, zoomOf, clipPoly, insidePoly, viewCentre } from './visual-viewers/paint/ext/view/navigator.mjs?v=0';
-import { splitAt } from './visual-viewers/paint/ext/view/views.mjs?v=0';
-import { renderMesh, gridMesh, compactMesh, meshBounds, padImage, renderJob, tapCubic } from './visual-viewers/paint/ext/transform/mesh.mjs?v=0';
-import * as W from './visual-viewers/paint/ext/transform/warp-model.mjs?v=0';
-import { mvc, mvcTable, applyTable, insidePolygon, polygonMask, Band, Arap, MODES, findTriangle } from './visual-viewers/paint/ext/transform/deform.mjs?v=0';
-import { MeshSession } from './visual-viewers/paint/ext/transform/mesh-session.mjs?v=0';
-import { cubism } from './visual-viewers/paint/ext/transform/cubism.mjs?v=0';
-import turnFeature from './visual-viewers/paint/ext/view/turn.mjs?v=0';
-import navFeature from './visual-viewers/paint/ext/view/navigator.mjs?v=0';
-import viewsFeature from './visual-viewers/paint/ext/view/views.mjs?v=0';
-import warpFeature from './visual-viewers/paint/ext/transform/warp.mjs?v=0';
-import puppetFeature from './visual-viewers/paint/ext/transform/puppet.mjs?v=0';
-import cageFeature from './visual-viewers/paint/ext/transform/cage.mjs?v=0';
-import cubismFeature from './visual-viewers/paint/ext/transform/cubism.mjs?v=0';
+import { App, DEFAULT_OPTS } from './visual-viewers/paint/paint.mjs?v=a2235004';
+import { Ext } from './visual-viewers/paint/ext/index.mjs?v=fb98e9f9';
+import { createDoc, createLayer } from './visual-viewers/paint/paint-doc.mjs?v=87b894ff';
+import { makeMask } from './visual-viewers/paint/paint-mask.mjs?v=f048b3f6';
+import { makeTool } from './visual-viewers/paint/paint-tools.mjs?v=6ff4752f';
+import { menuDefs } from './visual-viewers/paint/paint-shell.mjs?v=72c8d443';
+import { normDeg } from './visual-viewers/paint/paint-view.mjs?v=559e5be6';
+import { thumbSize, sliderOf, zoomOf, clipPoly, insidePoly, viewCentre } from './visual-viewers/paint/ext/view/navigator.mjs?v=c705c14d';
+import { splitAt } from './visual-viewers/paint/ext/view/views.mjs?v=8a6658c4';
+import { renderMesh, gridMesh, compactMesh, meshBounds, padImage, renderJob, tapCubic } from './visual-viewers/paint/ext/transform/mesh.mjs?v=25150d24';
+import * as W from './visual-viewers/paint/ext/transform/warp-model.mjs?v=6866bb2c';
+import { mvc, mvcTable, applyTable, insidePolygon, polygonMask, Band, Arap, MODES, findTriangle } from './visual-viewers/paint/ext/transform/deform.mjs?v=46c60227';
+import { MeshSession } from './visual-viewers/paint/ext/transform/mesh-session.mjs?v=4b796d60';
+import { cubism } from './visual-viewers/paint/ext/transform/cubism.mjs?v=23029bd4';
+import turnFeature from './visual-viewers/paint/ext/view/turn.mjs?v=ac58336d';
+import navFeature from './visual-viewers/paint/ext/view/navigator.mjs?v=c705c14d';
+import viewsFeature from './visual-viewers/paint/ext/view/views.mjs?v=8a6658c4';
+import warpFeature from './visual-viewers/paint/ext/transform/warp.mjs?v=5aad3d08';
+import puppetFeature from './visual-viewers/paint/ext/transform/puppet.mjs?v=61b10572';
+import cageFeature from './visual-viewers/paint/ext/transform/cage.mjs?v=6ee2ea77';
+import cubismFeature from './visual-viewers/paint/ext/transform/cubism.mjs?v=23029bd4';
 
 let passed = 0, failed = 0;
 const check = (name, ok, info = '') => { if (ok) passed++; else { failed++; console.log('FAIL ' + name + (info ? ' — ' + info : '')); } if (ok && process.env.VERBOSE) console.log('ok   ' + name); };
@@ -207,7 +207,7 @@ function headlessApp(features, { w = 40, h = 30 } = {}) {
   const job = s3.job(m3, 'bicubic'), pageImg = renderJob({ ...job, base: { ...job.base, data: new Uint8ClampedArray(job.base.data) } });
   const posted = []; let handler = null;
   globalThis.self = { addEventListener: (t, f) => { if (t === 'message') handler = f; }, postMessage: m => posted.push(m) };
-  await import('./visual-viewers/paint/ext/transform/mesh-worker.mjs?v=0');
+  await import('./visual-viewers/paint/ext/transform/mesh-worker.mjs?v=d1313acc');
   check('mesh worker says it is ready', posted[0]?.ready === true);
   handler({ data: { n: 7, ...job } });
   const last = posted.at(-1);

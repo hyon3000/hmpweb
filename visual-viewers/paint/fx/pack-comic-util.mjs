@@ -1,8 +1,8 @@
 // Private helpers of the comic pack: area shrink / bilinear grow, edge-keeping smoothing at a working size,
 // ink-line coverage from edges, soft tone bands. Everything else comes from core.mjs and the existing filters.
-import { clamp, eachRow, gaussBuf, tapInto, putAcc, check, rgb2hsl, hsl2rgb } from './core.mjs?v=0';
-import { impl as adjustImpl } from './adjust.mjs?v=0';
-import { impl as blurImpl } from './blur.mjs?v=0';
+import { clamp, eachRow, gaussBuf, tapInto, putAcc, check, rgb2hsl, hsl2rgb } from './core.mjs?v=7a922d3f';
+import { impl as adjustImpl } from './adjust.mjs?v=c688261e';
+import { impl as blurImpl } from './blur.mjs?v=8f40336d';
 
 export const smoothstep = (a, b, x) => { if (x <= a) return 0; if (x >= b) return 1; const t = (x - a) / (b - a); return t * t * (3 - 2 * t); };
 const WORK = 900;                                   // longest side the heavy edge-keeping smoothing works at

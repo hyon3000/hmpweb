@@ -3,7 +3,7 @@
 //   { n, op: 'encode', rgba, width, height, options }  -> { n, file: Uint8Array }
 // with { n, progress } on the way, or { n, error, why } when it fails (why: the error's friendly / reason / container / codec).
 // Cancel ends the worker; the queue starts a new one for the next job.
-import { decodeForPaint, encodeAvif } from './avif-codec.mjs?v=0';
+import { decodeForPaint, encodeAvif } from './avif-codec.mjs?v=b79c92bc';
 
 const why = e => ({ friendly: !!e?.friendly, reason: e?.reason || '', container: !!e?.container, codec: e?.codec || '', detail: String(e?.detail || '') });
 self.addEventListener('message', async ev => {

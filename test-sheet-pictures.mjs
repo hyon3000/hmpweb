@@ -4,10 +4,10 @@ import {deflateRawSync} from 'node:zlib';
 import {deflateSync} from 'node:zlib';
 import {spawnSync} from 'node:child_process';
 import {mkdirSync,writeFileSync,readFileSync,existsSync,readdirSync,rmSync} from 'node:fs';
-import {saveSheetFile,readSheetPictures,savePlan} from './visual-viewers/sheet-pictures.mjs?v=d5d8f17e';
-import {readDirectory,readEntry} from './visual-viewers/doc-edit-zip.mjs?v=1b63028d';
+import {saveSheetFile,readSheetPictures,savePlan} from './visual-viewers/sheet-pictures.mjs?v=6f0f93f9';
+import {readDirectory,readEntry} from './visual-viewers/doc-edit-zip.mjs?v=677f8fd7';
 import {discoverSheets,readRegion} from './visual-viewers/office-region/xlsx-region.mjs?v=328752b0';
-import {discoverOdfSheets,readOdfCells} from './visual-viewers/office-region/odf-region.mjs?v=9d154f7f';
+import {discoverOdfSheets,readOdfCells} from './visual-viewers/office-region/odf-region.mjs?v=0f4b2987';
 import {crc32} from './visual-viewers/office-region/zip-build.mjs?v=36bc7e2a';
 
 let bad=0,good=0;const check=(c,m)=>{console.log((c?'ok   ':'FAIL ')+m);if(c)good++;else bad++};

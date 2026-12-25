@@ -1,7 +1,7 @@
 // Strokes pack, Distort: diffuse glow, glass, ocean ripple.
-import { blurRGBA, eachRow, hash2, makeNoise, warp } from './core.mjs?v=0';
-import { texture } from './textures.mjs?v=0';
-import { smooth, blurPlane, lumaPlane } from './pack-strokes-util.mjs?v=0';
+import { blurRGBA, eachRow, hash2, makeNoise, warp } from './core.mjs?v=7a922d3f';
+import { texture } from './textures.mjs?v=3396e62b';
+import { smooth, blurPlane, lumaPlane } from './pack-strokes-util.mjs?v=7dbcba63';
 
 // height maps for glass: planes with spread about 0.25
 function glassHeights(kind, w, h, scale, seed, opts) {

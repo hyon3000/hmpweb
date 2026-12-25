@@ -2,7 +2,7 @@
 const version='v0.2.0';
 const base=new URL('./',self.location.href);
 // Shared hosted-storage fetch (retry + fallback sources). A missing helper must never stop the worker from installing.
-try{importScripts(new URL('../../../hmp-storage-fetch.js?v=0',self.location.href).href);}catch{}
+try{importScripts(new URL('../../../hmp-storage-fetch.js?v=aab2be74',self.location.href).href);}catch{}
 // Hosted pages pass ?storage=<hmpweb_storage office-wasm folder>: used only when a bin/*.gz is missing from the Pages build.
 const storageBase=new URL(self.location.href).searchParams.get('storage');
 const types={'soffice.js':'text/javascript','soffice.wasm':'application/wasm','soffice.data':'application/octet-stream','soffice.data.js.metadata':'application/json'};
