@@ -627,7 +627,7 @@ try:
         ok, r = same(True); check('the second view (turned 45°) shows the live filter too', ok, str(r))
         js("__T.app.view.setTurn(75)"); time.sleep(.8)
         ok, r = same(); check('the main view turned 75° shows it too', ok, str(r))
-        shot('b20-live-filter-two-views-1280', 'a live Posterize filter, main view turned 75°, second view turned 45°')
+        shot('b19b-live-filter-two-views-1280', 'a live Posterize filter, main view turned 75°, second view turned 45°')
         menu('Window', 'Close the second view'); js("__T.app.view.setTurn(0, false)")
         errs = js('return __errs') or []
         check('feature layers: no page errors', not errs, str(errs[:6]))
