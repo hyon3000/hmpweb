@@ -110,6 +110,13 @@ T.lastStep = () => T.app.history.names()[T.app.history.index - 1] || '';
 T.openDlg = label => [...document.querySelectorAll('#dlg-paint dialog.pt-dlg')].find(x => x.open && (!label || x.getAttribute('aria-label') === label)) || null;
 T.closeDlgs = () => { for (const x of document.querySelectorAll('#dlg-paint dialog.pt-dlg')) if (x.open) x.querySelector('.pt-dlg-x')?.click(); };
 T.tools = () => [...document.querySelectorAll('#dlg-paint .pt-toolbox .pt-tool[data-tool]')].map(b => b.dataset.tool);
+// The toolbox's slots (Photoshop-style groups) as [group, [tool ids in flyout order]], read from the page's own toolbox module
+// (an import() of the test gets a separate copy in Firefox's script sandbox; an inline module script shares the page's)
+T.groups = async () => {
+  if (!window.__pm_shell) { const s = document.createElement('script'); s.type = 'module'; s.textContent = "import * as m from './visual-viewers/paint/paint-shell.mjs?v=0'; window.__pm_shell = m;"; document.head.append(s); }
+  for (let i = 0; i < 100 && !window.__pm_shell; i++) await new Promise(r => setTimeout(r, 50));
+  return window.__pm_shell ? window.__pm_shell.toolSlots(T.app).map(s => [s.group, s.tools.map(r => r[0])]) : null;
+};
 """
 def gesture(pts, keys=()):
     xy = [js('return __T.xy(arguments[0], arguments[1])', x, y) for x, y in pts]
@@ -158,11 +165,18 @@ def run_width(W, H, tag):
     launch(W, H)
     with section(f'{tag}: open'):
         check(f'{tag}: Paint opens with the test hooks', install() is True)
-        tools = js('return __T.tools()')
-        def after(a, b): return a in tools and b in tools and tools.index(b) == tools.index(a) + 1
-        check(f'{tag}: eraser group: Eraser, Background eraser, Magic eraser', after('eraser', 'bg-eraser') and after('bg-eraser', 'magic-eraser'), str(tools))
-        check(f'{tag}: healing group: Healing brush, Patch, Red eye', after('heal', 'patch') and after('patch', 'red-eye'), str(tools))
-        check(f'{tag}: clone group: Clone stamp, Perspective clone (then the History brush when present)', after('clone', 'persp-clone') and ('history-brush' not in tools or after('persp-clone', 'history-brush')), str(tools))
+        # the toolbox has one slot per group (the slot shows the group's last tool, its flyout lists the group in this order)
+        slots = ajs('return await __T.groups()')
+        if not isinstance(slots, list): print('  toolbox slots could not be read:', slots, flush=True); slots = []
+        groups = {g: ids for g, ids in slots if g}
+        def in_group(g, ids):
+            t = groups.get(g) or []
+            return all(x in t for x in ids) and [t.index(x) for x in ids] == list(range(t.index(ids[0]), t.index(ids[0]) + len(ids)))
+        order = [g for g, _ in slots]
+        check(f'{tag}: eraser group: Eraser, Background eraser, Magic eraser', in_group('eraser', ['eraser', 'bg-eraser', 'magic-eraser']), str(slots))
+        check(f'{tag}: healing group: Healing brush, Patch, Red eye', in_group('healing', ['heal', 'patch', 'red-eye']), str(groups.get('healing')))
+        check(f'{tag}: clone group: Clone stamp, Perspective clone (then the History brush in the next slot, as in Photoshop)', in_group('clone', ['clone', 'persp-clone'])
+              and ('history-brush' not in groups.get('history', []) or ('clone' in order and order.index('history') == order.index('clone') + 1)), str(slots))
         d.find_element(By.CSS_SELECTOR, '#dlg-paint .pt-menubtn[data-menu="Edit"]').click(); time.sleep(.4)
         items = js("return [...document.querySelectorAll('#dlg-paint .pt-mi')].map(b => b.textContent.trim())")
         shot(f'a-{sfx}-edit-menu', 'Edit menu with Content-aware fill, Define brush preset and Brush settings')
