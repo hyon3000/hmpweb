@@ -555,9 +555,13 @@ export function attachPictures(container, A) {
     }
   }
   // A press the page saw before this module was loaded: select the picture under it (the same click).
+  // Over the PDF reader the text under the pointer lives in the reader's frame, so the hit test looks there (as onDocDown does): a press on text,
+  // also recognised text over a scanned page, must not select the picture behind it.
   async function press(cx, cy) {
     await bootP; if (!G) return false; if (!recs.size) await rescan();
-    const r = hitOld(cx, cy, document, 0, 0); if (!r) return false;
+    let at = { doc: document, ox: 0, oy: 0 };
+    for (const f of (typeof A.frameDocs === 'function' ? A.frameDocs() : [])) { const r = f.doc.defaultView?.frameElement?.getBoundingClientRect(); if (r && cx >= r.left && cx <= r.right && cy >= r.top && cy <= r.bottom) { at = f; break; } }
+    const r = hitOld(cx, cy, at.doc, at.ox, at.oy); if (!r) return false;
     select(IMG + r.id); return true;
   }
 

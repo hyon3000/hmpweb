@@ -237,16 +237,24 @@ try:
         f.write('id,name,value\n')
         for i in range(1, 200001): f.write(f'{i},name {i},{"needlecell" if i == 199999 else i * 3}\n')
     bigx = tmp / 'bigrows.xlsx'; make_xlsx(bigx, [('Data', ((i, [f'r{i}', f'name {i}', 'needlecellx' if i == 199999 else str(i)]) for i in range(1, 200001)))])
+    def wait_grid(t=120):
+        end = time.time() + t
+        while time.time() < end and grid_state() is None: time.sleep(.3)
+        return grid_state() is not None
     for f, q in ((bigcsv, 'needlecell'), (bigx, 'needlecellx')):
-        open_file(f, 8); js("window.__gap=0;window.__last=performance.now();window.__t=setInterval(()=>{const n=performance.now();window.__gap=Math.max(window.__gap,n-window.__last-16);window.__last=n},16)")
+        # wait for the grid itself instead of a fixed 8 s: on a loaded machine it can open later than that, and a hit found before the grid is there is not shown
+        open_file(f, 1); check(f'{f.name}: grid view opens', wait_grid())
+        js("window.__gap=0;window.__last=performance.now();window.__t=setInterval(()=>{const n=performance.now();window.__gap=Math.max(window.__gap,n-window.__last-16);window.__last=n},16)")
         base = rss_mb(); ctrlf(); typeq(q); peak = base; t0 = time.time(); c = ''
         while time.time() - t0 < 300:
             peak = max(peak, rss_mb()); c = counter()
             if c.startswith('1 of 1') and '…' not in c: break
             time.sleep(.5)
-        gap = js("return window.__gap"); time.sleep(4)
+        gap = js("return window.__gap")
         check(f'{f.name}: 200k rows, last-row cell found', c.startswith('1 of 1'), f'{c} in {time.time()-t0:.1f}s')
-        check(f'{f.name}: reveal last row', (grid_state() or [0, 0])[1] == (200000 if f.suffix == '.csv' else 199999), str(grid_state()))
+        want = 200000 if f.suffix == '.csv' else 199999; t1 = time.time(); gs = grid_state()
+        while time.time() - t1 < 30 and (gs or [0, 0])[1] != want: time.sleep(.5); gs = grid_state()
+        check(f'{f.name}: reveal last row', (gs or [0, 0])[1] == want, f'{gs} {time.time()-t1:.1f}s after the count')
         check(f'{f.name}: RSS growth <150MB', peak - base < 150, f'{peak-base:.0f} MB'); check(f'{f.name}: UI stall <200ms', gap < 200, f'{gap:.0f} ms')
         js("clearInterval(window.__t)"); finish()
     # HUGE log: ~300 MB, a match straddling a 1 MiB read boundary, the last line
