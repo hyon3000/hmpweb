@@ -47,12 +47,14 @@ export function parseOpt(buf, rec) {
 }
 /**
  * The position record of a shape as { l, t, r, b }, or null: ChildAnchor 0xF00F (4 x int32, l t r b), the PowerPoint ClientAnchor 0xF010
- * (int32 t l r b when 16 bytes, int16 t l r b when 8), and the group child rectangle 0xF009 (l t r b). Units are the host format's own.
+ * (int32 l t r b when 16 bytes, int16 t l r b when 8), and the group child rectangle 0xF009 (l t r b). Units are the host format's own.
+ * The two ClientAnchor sizes really differ in order (LibreOffice reads them the same way): only read so do the 16-byte anchors of the
+ * POI deck in password/tests/fixtures put its placeholders on PowerPoint's default title-slide boxes and its picture in its own shape.
  */
 export function anchorOf(buf, rec) {
   if (rec.type === 0xf00f || rec.type === 0xf009) return rec.len >= 16 ? { l: i32(buf, rec.p), t: i32(buf, rec.p + 4), r: i32(buf, rec.p + 8), b: i32(buf, rec.p + 12) } : null;
   if (rec.type === 0xf010) {
-    if (rec.len >= 16) return { t: i32(buf, rec.p), l: i32(buf, rec.p + 4), r: i32(buf, rec.p + 8), b: i32(buf, rec.p + 12) };
+    if (rec.len >= 16) return { l: i32(buf, rec.p), t: i32(buf, rec.p + 4), r: i32(buf, rec.p + 8), b: i32(buf, rec.p + 12) };
     if (rec.len >= 8) return { t: i16(buf, rec.p), l: i16(buf, rec.p + 2), r: i16(buf, rec.p + 4), b: i16(buf, rec.p + 6) };
   }
   return null;
