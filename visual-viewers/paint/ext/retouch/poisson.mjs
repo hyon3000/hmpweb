@@ -19,7 +19,7 @@ export function membrane(w, h, inside, val, C, { aborted = null, rhs = null } = 
       for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) { const X = 2 * x + dx, Y = 2 * y + dy; if (X >= w || Y >= h) continue; const p = Y * w + X; if (inside[p]) continue; n++; for (let c = 0; c < C; c++) sum[c] += val[p * C + c]; }
       const q = y * cw + x;
       if (n) for (let c = 0; c < C; c++) cval[q * C + c] = sum[c] / n;
-      else { cin[q] = 1; if (crhs) for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) { const p = (2 * y + dy) * w + 2 * x + dx; for (let c = 0; c < C; c++) crhs[q * C + c] += rhs[p * C + c]; } } // spacing 2: four times the source
+      else { cin[q] = 1; if (crhs) for (let dy = 0; dy < 2; dy++) for (let dx = 0; dx < 2; dx++) { const X = 2 * x + dx, Y = 2 * y + dy; if (X >= w || Y >= h) continue; const p = Y * w + X; for (let c = 0; c < C; c++) crhs[q * C + c] += rhs[p * C + c]; } } // spacing 2: four times the source
     }
     membrane(cw, ch, cin, cval, C, { aborted, rhs: crhs });
     // bilinear start values from the small solution
