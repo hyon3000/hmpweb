@@ -236,7 +236,7 @@ export async function openCmykJpeg(paint, bytes, meta, source, { W, H, o = 1, re
   try {
     out = await paint.job(`Opening ${name}…`, async ({ signal, progress }) => {
       const page = async () => ({ result: await (await import('./cmyk-jpeg.mjs?v=0')).cmykJpegPixels(job.bytes, { ...job, signal, progress }) });
-      const r = await paint.runInWorker(new URL('./cmyk-jpeg-worker.mjs?v=0', import.meta.url), job, { transfer: [job.bytes.buffer], signal, progress, fallback: page });
+      const r = await paint.runInWorker(new URL('./cmyk-jpeg-worker.mjs?v=0', import.meta.url), job, { transfer: [job.bytes.buffer], signal, progress, fallback: page, keepErrors: true });
       if (r?.error) throw new Error(r.error);
       return r?.result || null;
     });

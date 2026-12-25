@@ -84,16 +84,18 @@ export default {
     const selectionCopy = () => {
       const b = paint.selectionBounds(); if (!b) return null;
       const img = paint.composite(b), m = paint.selectionIn(b);
-      for (let k = 0; k < m.data.length; k++) img.data[k * 4 + 3] = Math.round(img.data[k * 4 + 3] * m.data[k] / 255);
+      for (let k = 0; k < m.length; k++) img.data[k * 4 + 3] = Math.round(img.data[k * 4 + 3] * m[k] / 255); // (selectionIn gives the bytes themselves)
       return { name: 'Selection from ' + paint.fileName, x: b.x, y: b.y, width: b.w, height: b.h, data: img.data, opacity: 1, blend: 'normal', visible: true };
     };
     const dropOn = async id => {
       const c = drag; drag = null; if (!c) return;
       try {
         if (id !== docs.active) await docs.switchTo(id);
-        const pos = dropPosition(c, paint.doc);
-        paint.addLayer(paint.createLayer(c.width, c.height, { name: c.name, x: pos.x, y: pos.y, data: c.data }), { name: 'Drop layer' });
-        const nl = paint.layer; if (nl) { nl.opacity = c.opacity; nl.blend = c.blend; }
+        const pos = dropPosition(c, paint.doc), layer = paint.createLayer(c.width, c.height, { name: c.name, x: pos.x, y: pos.y, data: c.data });
+        layer.opacity = c.opacity; layer.blend = c.blend;
+        if (c.mask) layer.mask = { ...c.mask, x: (c.mask.x || 0) + pos.x - c.x, y: (c.mask.y || 0) + pos.y - c.y }; // (the mask moves with its layer)
+        if (c.ext) layer.ext = c.ext; // (a feature layer stays one: text, adjustment, smart object...)
+        await paint.step('Drop layer', () => paint.addLayer(layer)); // (addLayer's { name } would rename the layer: it keeps its own)
         paint.toast(`Added "${c.name}" as a new layer in ${paint.fileName}.`);
       } catch (e) { paint.fail(e, 'The layer could not be added to that picture.'); }
     };

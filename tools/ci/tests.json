@@ -994,6 +994,10 @@
    "kind": "selenium"
   },
   {
+   "file": "test-paint-fixes.py",
+   "kind": "selenium"
+  },
+  {
    "file": "test-paint-a.mjs",
    "kind": "node"
   },

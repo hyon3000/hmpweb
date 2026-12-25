@@ -5,7 +5,7 @@
 // widens the soft edge that mixes the patch in. The drag previews on the picture; the patch is one undo step.
 import { polygonMask, featherMask, maskBounds } from '../../paint-mask.mjs?v=0';
 import { seamlessClone } from './poisson.mjs?v=0';
-import { retouchPreview, wrapHint } from './preview.mjs?v=0';
+import { retouchPreview } from './preview.mjs?v=0';
 
 const WORKER = new URL('./inpaint-worker.mjs?v=0', import.meta.url);
 const NOT_LAYER = 'This tool works on picture layers. Switch off quick mask or mask painting first.';
@@ -115,7 +115,6 @@ class PatchTool {
         img = await paint.job('Patch', async ({ signal }) => {
           const msg = { op: 'clone', dst: dst.data.slice(), src: src.data.slice(), region: region.slice(), w: to.w, h: to.h, soft: d.soft };
           const res = await paint.runInWorker(WORKER, msg, { transfer: [msg.dst.buffer, msg.src.buffer, msg.region.buffer], signal, fallback: () => patchPixels(dst, src, region, to.w, to.h, { soft: d.soft, aborted: () => !!signal?.aborted }) });
-          if (res?.error) throw new Error(res.error);
           return res.data ? res : { width: to.w, height: to.h, data: new Uint8ClampedArray(res.img) };
         });
       } else img = patchPixels(dst, src, region, to.w, to.h, { soft: d.soft });
@@ -161,7 +160,7 @@ export default {
       options: ui => [
         ui.choice({ label: 'Patch', key: 'mode', default: 'source', choices: [['source', 'Source'], ['destination', 'Destination']] }),
         ui.number({ label: 'Diffusion', key: 'diffusion', default: 5, min: 1, max: 7 }),
-        wrapHint(ui.hint('Draw around the area to repair, then drag it onto a good area (Source). Destination copies the selected part to where you drag it.')),
+        ui.hint('Draw around the area to repair, then drag it onto a good area (Source). Destination copies the selected part to where you drag it.'),
       ],
     });
   },

@@ -1,6 +1,4 @@
 /* Windows and marks of the retouch features (ext/retouch): content-aware fill, patch tool, history brush. */
-/* tool hints wrap inside the options bar's "More" panel (preview.mjs wrapHint) */
-#dlg-paint .pt-optpop>.pt-rt-hint{flex:1 1 100%;min-width:0;white-space:normal}
 #dlg-paint .pt-dlg.pt-cafdlg{width:min(400px,calc(100vw - 16px))}
 #dlg-paint .pt-caf-view{display:flex;justify-content:center;background:#f3f5f9;border:1px solid #dde2eb;border-radius:4px;padding:4px}
 #dlg-paint .pt-caf-cv{display:block;max-width:100%;height:auto;image-rendering:auto;touch-action:none}

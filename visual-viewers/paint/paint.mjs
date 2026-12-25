@@ -887,7 +887,7 @@ export class App {
       if (ctrl) {
         if (e.altKey && this.ext.menuKey(e)) { e.preventDefault(); e.stopPropagation(); return; } // Ctrl+Alt+C canvas size, Ctrl+Alt+I resize, Alt+Ctrl+G clipping mask...
         const map = {
-          z: () => e.shiftKey ? this.redo() : this.undo(), y: () => this.redo(), a: () => this.selectAll(), d: () => this.deselect(), c: () => this.copy(e.shiftKey), x: () => this.cut(),
+          z: () => e.shiftKey ? this.redo() : this.undo(), y: () => this.redo(), a: () => this.selectAll(), d: () => this.deselect(), c: () => this.copy(e.shiftKey), x: e.shiftKey ? null : () => this.cut(), // (Shift+Ctrl+X: Liquify, as in Photoshop)
           v: () => this.paste(e.shiftKey), s: () => e.shiftKey ? this.saveAs() : this.save(), o: () => this.open(), n: () => e.shiftKey ? this.newLayer() : this.shell.newDialog(), t: () => this.freeTransform(),
           j: () => this.layerVia(e.shiftKey), e: () => e.shiftKey && e.altKey ? this.stampVisible() : e.shiftKey ? this.mergeVisible() : this.mergeDown(), g: () => e.shiftKey ? this.ungroupLayers() : this.groupLayers(),
           f: () => e.shiftKey ? this.fadeEffect() : this.repeatEffect(), r: () => this.view.setRulers(!this.view.showRulers), "'": () => { this.view.showGrid = !this.view.showGrid; this.view.drawOverlay(); }, i: e.shiftKey ? () => this.invertSelection() : null, // Ctrl+I alone is free for a feature (Photoshop: invert colours)

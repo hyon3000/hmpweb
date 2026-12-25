@@ -3,7 +3,7 @@
 // for them where Paint's window and commands look, and check that one undo step takes each change back. Also the shared
 // worker queue (paint-jobs.mjs) with fake workers. No browser.  Run: node test-paint-ext.mjs
 import { App, DEFAULT_OPTS } from './visual-viewers/paint/paint.mjs?v=0';
-import { Ext, loadFeatures, parseKey, eventKey, keyLabel } from './visual-viewers/paint/ext/index.mjs?v=0';
+import { Ext, PaintApi, loadFeatures, parseKey, eventKey, keyLabel } from './visual-viewers/paint/ext/index.mjs?v=0';
 import { FEATURES } from './visual-viewers/paint/ext/features.mjs?v=0';
 import { createDoc, createLayer, getPixel, flattenRegion } from './visual-viewers/paint/paint-doc.mjs?v=0';
 import { makeMask } from './visual-viewers/paint/paint-mask.mjs?v=0';
@@ -607,6 +607,47 @@ function fakeWorker({ ms = 5, crashAtStart = false, crashOn = null } = {}) {
   app.doc.__notes = ['a']; check(JSON.stringify(api.pictureData()) === '{"test.notes":["a"]}', 'pictureData(): every feature\'s addPictureData');
   const d2 = createDoc(2, 2); api.restorePictureData({ 'test.notes': ['b'], other: 1 }, d2); check(d2.__notes[0] === 'b', '  restorePictureData() gives it back');
   delete app.floatImage;
+}
+
+/* ---------- core fixes found by the retouch and transform groups (round 4) ---------- */
+{
+  // the bucket with anti-aliasing: a white field left of a black line; the pixels along the edge get in-between values
+  const app = headlessApp([], { w: 12, h: 6 }), L = app.doc.layers[0];
+  for (let y = 0; y < 6; y++) for (let x = 0; x < 12; x++) L.data.set(x === 6 ? [0, 0, 0, 255] : [255, 255, 255, 255], (y * 12 + x) * 4);
+  app.colors.fg = [0, 0, 255, 255]; app.opts.antialias = true; app.opts.tolerance = 25;
+  app.setTool('fill'); app._tool.down({ x: 2.5, y: 2.5 });
+  const row = x => Array.from(getPixel(L, x, 2));
+  check(row(2).join() === '0,0,255,255' && row(9).join() === '255,255,255,255', 'the bucket fills the field: ' + row(2) + ' / ' + row(9));
+  check(row(5)[0] > 0 && row(5)[0] < 255 && row(6)[2] > 0 && row(6)[2] < 255, '  anti-aliased: the pixels on both sides of the edge are mixed (Windows Paint and Photoshop): ' + row(5) + ' | ' + row(6));
+  await app.undo();
+  app.opts.antialias = false; app._tool.down({ x: 2.5, y: 2.5 });
+  check(row(5).join() === '0,0,255,255' && row(6).join() === '0,0,0,255', '  without anti-aliasing: hard edges ' + row(5) + ' | ' + row(6));
+  // the magic wand: a soft selection edge with anti-aliasing on
+  app.opts.antialias = true; app.setTool('wand'); app._tool.down({ x: 9.5, y: 2.5 });
+  const sv = x => app.sel ? app.sel.data[2 * 12 + x] : -1;
+  check(sv(9) === 255 && sv(7) > 0 && sv(7) < 255 && sv(6) > 0 && sv(6) < 255 && sv(2) === 0, 'the magic wand\'s anti-aliasing softens the selection edge: ' + [sv(2), sv(6), sv(7), sv(9)]);
+  // selectionIn: the selection cut to a box; all 255 when nothing is selected (nothing selected = everything, as for effects)
+  const api = app.ext.features.length ? app.ext.features[0].api : new PaintApi(app.ext, { id: 'test.r4' }, null);
+  app.sel = null; check([...api.selectionIn({ x: 0, y: 0, w: 2, h: 1 })].join() === '255,255', 'selectionIn() without a selection: everything (255)');
+  const sm = makeMask(12, 6); sm.data[0] = 9; app.sel = sm;
+  check([...api.selectionIn({ x: -1, y: 0, w: 3, h: 1 })].join() === '0,9,0', '  with one: its values, 0 outside the picture');
+  app.sel = null;
+  // maskIn: null for a layer mask that is switched off (it does not apply), its bytes with evenIfOff (to move or resize it too)
+  L.mask = { x: 1, y: 1, width: 2, height: 1, data: new Uint8Array([7, 8]), background: 255, enabled: false };
+  check(api.maskIn(L, { x: 0, y: 1, w: 4, h: 1 }) === null, 'maskIn(): null while the mask is switched off');
+  check([...api.maskIn(L, { x: 0, y: 1, w: 4, h: 1 }, { evenIfOff: true })].join() === '255,7,8,255', '  evenIfOff: its bytes all the same (the background outside its box)');
+  const shown = flattenRegion(app.doc, { x: 1, y: 1, w: 1, h: 1 }).data[3]; L.mask.enabled = true; const hidden = flattenRegion(app.doc, { x: 1, y: 1, w: 1, h: 1 }).data[3];
+  check(shown === 255 && hidden === 7, '  and the picture ignores a switched-off mask: ' + [shown, hidden]);
+  delete L.mask;
+  // runInWorker: a worker's { error } becomes a friendly error (its plain sentence); keepErrors hands the answer back
+  const api2 = new PaintApi(app.ext, { id: 'test.worker' }, null), realQueue = app.ext.queue;
+  app.ext.queue = () => ({ run: async () => ({ n: 1, error: 'The edges of this picture could not be found.' }) });
+  let err = null; try { await api2.runInWorker('x.mjs', {}); } catch (e) { err = e; }
+  check(err?.friendly === true && err.message === 'The edges of this picture could not be found.', 'runInWorker(): a worker that answers { error } throws a friendly error: ' + err?.message);
+  check((await api2.runInWorker('x.mjs', {}, { keepErrors: true })).error === 'The edges of this picture could not be found.', '  keepErrors: true gives the answer back to read');
+  app.ext.queue = () => ({ run: async () => { throw Object.assign(new Error('no worker'), { fallback: true }); } });
+  check(await api2.runInWorker('x.mjs', {}, { fallback: () => 'on the page' }) === 'on the page', '  no worker: the fallback does the work on the page');
+  app.ext.queue = realQueue;
 }
 
 /* ---------- tool groups (Photoshop-style toolbox slots) ---------- */

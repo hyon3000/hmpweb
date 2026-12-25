@@ -65,6 +65,7 @@ dialog#dlg-paint::backdrop{background:#0006}
 #dlg-paint .pt-optmore{font-weight:600}
 #dlg-paint .pt-optpop{position:fixed;z-index:45;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 10px;box-sizing:border-box;max-width:min(640px,calc(100vw - 12px));overflow:auto;background:#f7f9fc;border:1px solid #c3cad8;border-radius:6px;box-shadow:0 8px 24px #0003}
 #dlg-paint .pt-optpop>*{flex:none}
+#dlg-paint .pt-optpop>.pt-hint,#dlg-paint .pt-optpop>[class*="-hint"]{flex:1 1 100%;min-width:0;white-space:normal} /* a long hint (Paint's or a feature's) wraps inside the box */
 #dlg-paint .pt-field{display:inline-flex;align-items:center;gap:5px}
 #dlg-paint .pt-label{color:#4a5366}
 #dlg-paint .pt-check{display:inline-flex;align-items:center;gap:4px;cursor:pointer}

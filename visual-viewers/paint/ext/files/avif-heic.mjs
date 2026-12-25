@@ -54,7 +54,7 @@ export async function openPicture(paint, file) {
   try {
     out = await paint.job(`Opening ${file.name}…`, async ({ signal, progress }) => {
       const page = () => decodeOnPage(file, C, signal, progress);
-      const r = switches.worker ? await paint.runInWorker(workerUrl(), { op: 'decode', bytes }, { transfer: [bytes.buffer], signal, progress, fallback: page }) : await page();
+      const r = switches.worker ? await paint.runInWorker(workerUrl(), { op: 'decode', bytes }, { transfer: [bytes.buffer], signal, progress, fallback: page, keepErrors: true }) : await page();
       if (r.error) throw Object.assign(new Error(r.error), { why: { ...r.why, codec: r.why?.codec || info.codec } });
       return r.result;
     });
@@ -109,7 +109,7 @@ export async function savePicture(paint, { canvas = null } = {}) {
     const file = await paint.job('Saving as AVIF…', async ({ signal, progress }) => {
       const img = picture(), options = { ...optionsFor(o), transparent: C.hasTransparency(img.data) };
       const page = () => encodeOnPage(C, img.data.byteLength ? img : picture(), options, progress);
-      const r = switches.worker ? await paint.runInWorker(workerUrl(), { op: 'encode', rgba: img.data, width: img.width, height: img.height, options }, { transfer: [img.data.buffer], signal, progress, fallback: page }) : await page();
+      const r = switches.worker ? await paint.runInWorker(workerUrl(), { op: 'encode', rgba: img.data, width: img.width, height: img.height, options }, { transfer: [img.data.buffer], signal, progress, fallback: page, keepErrors: true }) : await page();
       if (r.error) throw Object.assign(new Error(r.error), { why: r.why });
       return r.file;
     });

@@ -10,7 +10,11 @@ import { ADJUST, isAdjust, effectsNow, effects, loadRunner, copyImage, isScreen,
 import { KINDS, KIND, resolveKind, kindRunner, defaultParams } from './adjust-kinds.mjs?v=0';
 
 const previews = new WeakMap(); // layer -> { params, ver } while its settings window is open (not in the history)
-const screens = new WeakMap(); // layer -> what the screen showed last (see screenAdjusted)
+// layer -> { by: canvas -> what that screen showed last, last } (see screenAdjusted): one entry per view, so a second view
+// (Window > New view) does not make the other one work the adjustment out again at every redraw
+const screens = new WeakMap();
+const screenOf = (l, canvas) => screens.get(l)?.by.get(canvas) || null;
+function keepScreen(l, canvas, s) { let e = screens.get(l); if (!e) screens.set(l, e = { by: new WeakMap(), last: null }); e.by.set(canvas, s); e.last = s; }
 export const settingsOf = l => { const a = l?.ext?.adjust; const pv = previews.get(l); return a ? { kind: a.kind, params: pv ? pv.params : a.params, key: pv ? 'p' + pv.ver : a } : null; };
 
 function runnerFor(view, l) {
@@ -28,16 +32,17 @@ function opaqueAdjusted(run, img) {
   return out;
 }
 function screenAdjusted(l, c, R, m, a, below) {
-  let s = screens.get(l);
+  let s = screenOf(l, c.canvas);
   const mk = m.join(',');
   if (!s || s.canvas !== c.canvas || s.R.x !== R.x || s.R.y !== R.y || s.R.w !== R.w || s.R.h !== R.h || s.mk !== mk || s.key !== a.key) {
     const out = opaqueAdjusted(a.run, below);
     const T = canvasOf(R.w, R.h, s?.T), tg = T.getContext('2d'), adj = new ImageData(out.data, R.w, R.h);
     tg.putImageData(adj, 0, 0);
     s = { canvas: c.canvas, R: { ...R }, mk, key: a.key, T, tg, adj, prev: new Uint32Array(below.data.slice().buffer), full: (s?.full || 0) + 1, part: s?.part || 0, T2: s?.T2, MC: s?.MC, S: s?.S, changed: 'all' };
-    screens.set(l, s);
+    keepScreen(l, c.canvas, s);
     return s;
   }
+  screens.get(l).last = s;
   const cur = new Uint32Array(below.data.buffer), box = diffBox(cur, s.prev, R.w, R.h);
   s.changed = box;
   if (box) { // only the part that changed below is adjusted again
@@ -105,7 +110,7 @@ export function drawAdjustment(c, l, m, o, view, force = {}) {
   }
   if (blend === 'normal') { c.globalAlpha = opacity; c.globalCompositeOperation = 'source-atop'; c.drawImage(src, R.x, R.y); }
   else { // blend modes: mix on an opaque copy of the picture below, then put the colours back with its own transparency
-    const S = canvasOf(R.w, R.h, screen ? (screens.get(l).S ||= document.createElement('canvas')) : null), g = S.getContext('2d');
+    const S = canvasOf(R.w, R.h, screen ? (screenOf(l, c.canvas).S ||= document.createElement('canvas')) : null), g = S.getContext('2d');
     const op = new Uint8ClampedArray(below.data); for (let i = 3; i < op.length; i += 4) op[i] = 255;
     resetCtx(g); g.putImageData(new ImageData(op, R.w, R.h), 0, 0);
     g.globalAlpha = opacity; g.globalCompositeOperation = blend; g.drawImage(src, 0, 0); resetCtx(g);
@@ -115,8 +120,9 @@ export function drawAdjustment(c, l, m, o, view, force = {}) {
   resetCtx(c);
   for (const t of temp) t.width = 0;
 }
-// For tests and the timing check: how often the screen redid everything and how often only a part
-export const screenStats = l => { const s = screens.get(l); return s ? { full: s.full, part: s.part } : null; };
+// For tests and the timing check: how often a screen (canvas: that view's; default: the one drawn last) redid everything and
+// how often only a part
+export const screenStats = (l, canvas) => { const s = canvas ? screenOf(l, canvas) : screens.get(l)?.last; return s ? { full: s.full, part: s.part } : null; };
 
 // The thumbnail: Photoshop's half-black circle (the name says which adjustment it is)
 function thumb(cv) {

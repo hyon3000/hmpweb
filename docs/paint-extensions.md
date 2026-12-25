@@ -129,14 +129,15 @@ view keeps its Windows Paint ribbon.
 | `addLayer(layer, { name })`, `removeLayer(layer)`, `setLayer(layer, props, stepName)` | Structure changes; each its own undo step, or part of the open one. |
 | `layerData(layer, key)`, `setLayerData(layer, key, value, stepName)` | A feature's data on a layer (`layer.ext[key]`), kept by undo and by layer copies. Always give a new value object. |
 | `docData(key)`, `setDocData(key, value, stepName)` | A feature's data on the document (`doc.ext[key]`), kept by undo. Files keep it only if a format writes it. |
-| `mask(layer)`, `maskIn(layer, r)`, `setMask(layer, mask, stepName)`, `writeMask(mask, bytes, r)` | Layer masks `{ x, y, width, height, data: Uint8Array, background, enabled }`. `writeMask` writes one byte per pixel of `r`, inside a step. |
+| `mask(layer)`, `maskIn(layer, r, { evenIfOff })`, `setMask(layer, mask, stepName)`, `writeMask(mask, bytes, r)` | Layer masks `{ x, y, width, height, data: Uint8Array, background, enabled }`. `maskIn` cuts the mask to `r` (its `background` outside its box); null when the layer has none or it is switched off (`enabled: false`: it does not apply then, on screen or in files). `evenIfOff: true` gives a switched-off mask's bytes too, for work that moves, resizes or transforms the mask with its layer. `writeMask` writes one byte per pixel of `r`, inside a step. |
 | `target()` | Where painting goes now: `{ kind: 'layer' \| 'mask' \| 'selection', target }` (the mask when "Paint on the mask" is on, a copy of the selection in quick-mask mode), or null with a note to the person (locked or hidden layer). Call it before `beginStep(name, { selection: true })` or inside a step. |
 | `coverDoc(layer)`, `fitCanvasTo(r)`, `canvasSize(w, h, anchor, background)` | Grow a layer to the canvas, grow the canvas to a rectangle (inside a step), change the canvas size (its own step). |
 
 ### 3.3 Selection
 
 `selection` is `null` or a soft mask `{ width, height, data: Uint8Array }` the size of the picture (0 = out, 255 = in).
-`selectionBounds()`, `selectionIn(r)` (the selection cut to `r`; all 255 without a selection), `makeMask(w, h, fill)`,
+`selectionBounds()`, `selectionIn(r)` (the selection cut to `r`, 0 outside the picture; all 255 without a selection, since
+nothing selected means everything, as for effects: check `paint.selection` first when that matters), `makeMask(w, h, fill)`,
 `maskBounds(mask)`, `setSelection(mask | null, stepName)` (replace; one undo step), `applySelection(mask, op)` (op
 `'new' | 'add' | 'subtract' | 'intersect'`, with the Feather option, like the selection tools). Give a new mask object
 for each change; never change `selection.data` in place.
@@ -163,11 +164,14 @@ for each change; never change `selection.data` in place.
 
 - `await paint.job('Healing…', async ({ signal, progress }) => { ... })`: a progress bar with Cancel. Cancel aborts
   `signal`; throw `paint.abortError()` (or let a worker job reject) and Paint says "Stopped." with nothing changed.
-- `await paint.runInWorker(url, message, { transfer, signal, progress, fallback })`: runs `message` in the worker at
-  `url` (`new URL('./x-worker.mjs?v=0', import.meta.url)`). Jobs for one worker run one after another; cancelling one
-  never ends the others. `fallback()` runs on the page when no worker can start. Worker side: answer
+- `await paint.runInWorker(url, message, { transfer, signal, progress, fallback, keepErrors })`: runs `message` in the
+  worker at `url` (`new URL('./x-worker.mjs?v=0', import.meta.url)`). Jobs for one worker run one after another;
+  cancelling one never ends the others. `fallback()` runs on the page when no worker can start. Worker side: answer
   `{ n, progress }` any number of times, then one `{ n, ...result }`; post `{ ready: true }` once loaded (see
-  `paint-jobs.mjs`). `paint.worker(url)` gives the queue itself.
+  `paint-jobs.mjs`). A worker that cannot do the job answers `{ n, error: 'a plain sentence for the person', detail }`
+  (`detail`: the technical message, for the console): `runInWorker` then throws a friendly error with that sentence.
+  `keepErrors: true` returns such answers instead, for code that reads them (a reason to show, another way to try).
+  `paint.worker(url)` gives the queue itself.
 
 ### 3.6 Dialogs and previews
 
@@ -176,7 +180,9 @@ for each change; never change `selection.data` in place.
 - `paint.filterDialog(spec, initial)`: Paint's effect window (settings from `spec.params`, live preview, OK applies as one
   undo step) for a filter that is not in the menus. `paint.openFilter(id, initial)` opens any effect by id.
 - `paint.preview(layer)` returns `{ show(img, r), hide(), stop() }`: draws `img` over the layer at `r` until `stop()`, for
-  previews of your own work (e.g. a liquify drag).
+  previews of your own work (e.g. a liquify drag). The preview covers the layer's pixels under `r` with no light seam at
+  its edges, at any zoom or turn, and is smoothed when the view smooths the layers (below 100%, or a turned picture) or its
+  pixels come out smaller than screen pixels.
 - `paint.addOverlay(fn(ctx, view))` returns a remove function: draws over the picture in device pixels (use `view.sx`,
   `view.sy`, `view.zoom * view.dpr`).
 - `paint.drawOnLayer(layer, fn(ctx, info))` returns a remove function: `fn` draws the layer's picture on the screen, in

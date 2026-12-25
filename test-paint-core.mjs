@@ -138,6 +138,28 @@ function redCentre(img) {
   const small = G.makeImage(2, 2, RED), off = M.floodMask(small, 0, 0, { tolerance: 0, width: 6, height: 6, ox: 2, oy: 2 });
   check('flood on an offset layer (seed outside it)', count(off) === 32 && !off.data[2 * 6 + 2]);
 }
+/* ---------- anti-aliased edges and fading edges ---------- */
+{
+  const step = M.makeMask(10, 4); for (let y = 0; y < 4; y++) for (let x = 0; x < 5; x++) step.data[y * 10 + x] = 255;
+  for (const [rad, who] of [[0.75, 'the Fill tool'], [0.6, 'the magic wand']]) {
+    const row = [...M.featherMask(step, rad).data.subarray(10, 20)];
+    check(`featherMask(${rad}), the anti-aliasing of ${who}, gives the edge pixels in-between values`, row[4] > 128 && row[4] < 255 && row[5] > 0 && row[5] < 128 && row[3] === 255 && row[6] === 0, row.join(','));
+  }
+  check('featherMask(0) changes nothing', M.featherMask(step, 0).data.every((v, i) => v === step.data[i]));
+  const f2 = [...M.featherMask(step, 2).data.subarray(10, 20)], f1 = [...M.featherMask(step, 1).data.subarray(10, 20)];
+  check('featherMask(1) and (2): the three box blurs of before (radius 1)', f1.join() === f2.join() && f1[4] < 255 && f1[3] < 255 && f1[6] > 0, f1.join(','));
+  // a red patch whose edge fades out (the same red, less opaque), then transparent pixels, then another colour fading out
+  const img = G.makeImage(9, 1), al = [255, 255, 255, 128, 40, 0, 0, 0, 0];
+  al.forEach((a, x) => set(img, x, 0, a ? [255, 0, 0, a] : [0, 0, 0, 0]));
+  const on = m => [...m.data].map(v => v ? 1 : 0).join('');
+  check('the flood takes the fading edge of the clicked colour (filling or erasing it leaves no faint outline)', on(M.floodMask(img, 0, 0, { tolerance: 32 })) === '111110000', on(M.floodMask(img, 0, 0, { tolerance: 32 })));
+  check('  also when it selects by colour', on(M.floodMask(img, 1, 0, { tolerance: 32, contiguous: false })) === '111110000');
+  check('  a click on the transparent part does not take the faded red', on(M.floodMask(img, 7, 0, { tolerance: 32 })) === '000001111');
+  const two = G.makeImage(5, 1); [[255, 0, 0, 255], [255, 0, 0, 255], [0, 0, 255, 128], [255, 0, 0, 5], [255, 0, 0, 100]].forEach((c, x) => set(two, x, 0, c));
+  check('  another colour fading out, and an almost invisible pixel, stay out', on(M.floodMask(two, 0, 0, { tolerance: 32 })) === '11000');
+  const half = G.makeImage(3, 1); [[255, 0, 0, 128], [255, 0, 0, 255], [255, 0, 0, 120]].forEach((c, x) => set(half, x, 0, c));
+  check('  a click on a half-transparent pixel: more opaque pixels of its colour count as different (as before), fainter ones belong', on(M.floodMask(half, 0, 0, { tolerance: 32, contiguous: false })) === '101');
+}
 {
   const r = M.rectMask(10, 10, 2, 3, 6, 8);
   check('rect mask', r.data.reduce((n, v) => n + v, 0) === 4 * 5 * 255);

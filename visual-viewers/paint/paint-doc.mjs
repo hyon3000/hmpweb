@@ -197,11 +197,12 @@ export function compositeInto(dst, src, blend = 'normal', alpha = 1, mask = null
   }
 }
 // The layer's mask (or null when it has none or it is turned off) cut to rectangle r, as a Uint8Array of r.w * r.h.
+// evenIfOff: the bytes of a turned-off mask too (for work that moves or resizes the mask with its layer).
 // Outside the mask's own rectangle the mask's background value is used (mask.background; missing = 0 = hidden, as in the io
 // library's files). Masks made in Paint carry background 255 (reveal all) or 0 (hide all).
-export function maskRegion(l, r) {
+export function maskRegion(l, r, { evenIfOff = false } = {}) {
   const m = l.mask;
-  if (!m || m.enabled === false) return null;
+  if (!m || (m.enabled === false && !evenIfOff)) return null;
   const out = new Uint8Array(r.w * r.h).fill(m.background ?? 0), c = intersect(r, { x: m.x, y: m.y, w: m.width, h: m.height });
   if (c) for (let j = c.y; j < c.y + c.h; j++) out.set(m.data.subarray((j - m.y) * m.width + (c.x - m.x), (j - m.y) * m.width + (c.x - m.x) + c.w), (j - r.y) * r.w + (c.x - r.x));
   return out;
@@ -393,7 +394,7 @@ export function mergeVisible(doc, history) {
 export function applyMask(l, history) {
   if (!l.mask) return;
   history?.saveStructure();
-  const r = layerRect(l), m = maskRegion({ mask: { ...l.mask, enabled: true } }, r), data = new Uint8ClampedArray(l.data);
+  const r = layerRect(l), m = maskRegion(l, r, { evenIfOff: true }), data = new Uint8ClampedArray(l.data); // (a turned-off mask is applied too, as in GIMP)
   for (let p = 0; p < m.length; p++) data[p * 4 + 3] = Math.round(data[p * 4 + 3] * m[p] / 255);
   l.data = data; delete l.mask;
 }

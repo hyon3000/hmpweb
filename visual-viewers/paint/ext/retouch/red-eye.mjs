@@ -11,7 +11,6 @@
 // Pure functions (for the tests): redness, findPupil, findPupilInBox, findRedEyes, searchLayer, pupilMask, fixPupil.
 import { distanceToZero, check, clamp } from '../../fx/core.mjs?v=0';
 import { intersect } from '../../paint-doc.mjs?v=0';
-import { wrapHint } from './preview.mjs?v=0';
 
 const MSG = {
   notLayer: 'This tool works on picture layers. Switch off quick mask or mask painting first.',
@@ -425,7 +424,7 @@ export default {
         ui.number({ label: 'Pupil size', key: 'pupil', default: 50, min: 1, max: 100, unit: '%' }),
         ui.number({ label: 'Darken amount', key: 'darken', default: 50, min: 1, max: 100, unit: '%' }),
         ui.button({ label: 'Fix all red eyes in the selection', title: 'Finds and fixes every red eye in the selection, or in the whole layer when nothing is selected. Red clothes and lips are left alone.', run: () => fixAll(paint) }),
-        wrapHint(ui.hint(MSG.hint)),
+        ui.hint(MSG.hint),
       ],
     });
     paint.addFilter({

@@ -511,7 +511,9 @@ export class PaintApi {
   }
   // Layer masks: { x, y, width, height, data: Uint8Array, background (0 hidden / 255 shown outside the box), enabled }
   mask(layer) { return layer.mask || null; }
-  maskIn(layer, r) { return maskRegion(layer, r); }
+  // The layer mask cut to rectangle r (Uint8Array), or null when there is none or it is switched off (it then does not apply).
+  // evenIfOff: true gives the bytes of a switched-off mask too (to move, resize or transform the mask with its layer).
+  maskIn(layer, r, { evenIfOff = false } = {}) { return maskRegion(layer, r, { evenIfOff }); }
   setMask(layer, mask, name = 'Layer mask') { this.setLayer(layer, { mask }, name); }
   // Bytes (one per pixel of rectangle r) into a layer mask, or into the selection copy target() gives in quick-mask mode,
   // inside a step. (To change the selection otherwise, give setSelection() a new mask.)
@@ -538,7 +540,8 @@ export class PaintApi {
   /* ---------- the selection (a soft mask the size of the picture, 0..255) ---------- */
   get selection() { return this._app.sel; }
   selectionBounds() { return this._app.selBounds(); }
-  // The selection cut to rectangle r: Uint8Array(r.w * r.h); all 255 when nothing is selected
+  // The selection cut to rectangle r: Uint8Array(r.w * r.h), 0 outside the picture. All 255 when nothing is selected
+  // (nothing selected means everything, as for effects): check paint.selection first when that difference matters.
   selectionIn(r) { return this._app.selCut(r); }
   makeMask(width = this.doc.width, height = this.doc.height, fill = 0) { return makeMask(width, height, fill); }
   maskBounds(mask) { return maskBounds(mask, 1); }
@@ -586,10 +589,15 @@ export class PaintApi {
   }
   // The shared queue of the worker at url (new URL('./x-worker.mjs?v=0', import.meta.url)); see paint-jobs.mjs for its protocol.
   worker(url) { return this._ext.queue(url); }
-  // Runs message in that worker; when no worker can run here, fallback() does the work on the page instead.
-  async runInWorker(url, message, { transfer = [], signal = null, progress = null, fallback = null } = {}) {
-    try { return await this.worker(url).run(message, { transfer, signal, onProgress: progress }); }
+  // Runs message in that worker; when no worker can run here, fallback() does the work on the page instead. A worker that
+  // answers { error: 'a plain sentence' } makes this throw a friendly error with that sentence (put technical details in
+  // { detail }); keepErrors: true returns such answers instead, for callers that read them (a reason to show, a fallback).
+  async runInWorker(url, message, { transfer = [], signal = null, progress = null, fallback = null, keepErrors = false } = {}) {
+    let r;
+    try { r = await this.worker(url).run(message, { transfer, signal, onProgress: progress }); }
     catch (e) { if (e?.fallback && fallback) return fallback(); throw e; }
+    if (r?.error && !keepErrors) { if (r.detail) console.warn('[paint] worker:', r.detail); throw Object.assign(friendly(String(r.error)), { result: r }); }
+    return r;
   }
   abortError() { return abortError(); }
 
@@ -613,7 +621,16 @@ export class PaintApi {
   preview(layer = this.layer) {
     const v = this._app.view; let rect = null, stopped = false;
     const cv = typeof document !== 'undefined' ? document.createElement('canvas') : null;
-    const fn = ctx => { if (!rect || !cv) return; ctx.clearRect(rect.x, rect.y, rect.w, rect.h); ctx.imageSmoothingEnabled = true; ctx.drawImage(cv, rect.x, rect.y, rect.w, rect.h); };
+    // Clears one screen pixel inside the rectangle and draws the picture over all of it, so no light seam shows where its edges
+    // fall between screen pixels. Smoothing as the view draws the layers (below 100%, or a turned picture), and also when
+    // a scaled-down preview's pixels come out smaller than screen pixels.
+    const fn = ctx => {
+      if (!rect || !cv) return;
+      const T = ctx.getTransform?.(), ix = T ? 1 / (Math.hypot(T.a, T.b) || 1) : 0, iy = T ? 1 / (Math.hypot(T.c, T.d) || 1) : 0;
+      if (rect.w > 2 * ix && rect.h > 2 * iy) ctx.clearRect(rect.x + ix, rect.y + iy, rect.w - 2 * ix, rect.h - 2 * iy);
+      ctx.imageSmoothingEnabled ||= v.zoom * rect.w / cv.width < 1;
+      ctx.drawImage(cv, rect.x, rect.y, rect.w, rect.h);
+    };
     v.extras.set(layer, [...(v.extras.get(layer) || []), fn]);
     return {
       show(img, r = { x: layer.x, y: layer.y, w: img.width, h: img.height }) {

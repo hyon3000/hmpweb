@@ -84,8 +84,7 @@ export async function run(paint, job, { allLayers = false, adapt = true, seed = 
       const { inpaint } = await import('./inpaint.mjs?v=0');
       return { img: inpaint(img, r.w, r.h, job.hole, { exclude: job.exclude, adapt, seed, patch: 4, progress, aborted: () => !!signal?.aborted }) };
     },
-  });
-  if (res?.error) throw new Error(res.error);
+  }); // (a worker that cannot finish makes runInWorker throw its plain sentence)
   return { width: r.w, height: r.h, data: res.img instanceof Uint8ClampedArray ? res.img : new Uint8ClampedArray(res.img) };
 }
 

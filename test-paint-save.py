@@ -77,6 +77,14 @@ T.topDlg = () => { const l = [...document.querySelectorAll('#dlg-paint dialog.pt
 T.dialogTitle = () => T.topDlg()?.getAttribute('aria-label') || null;
 T.btn = text => { const g = T.topDlg(), b = g && [...g.querySelectorAll('button')].find(x => x.textContent.trim() === text && !x.disabled); if (!b) return false; b.click(); return true; };
 T.diff = (a, b) => { let m = 0; for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i] - b[i])); return m; };
+// A module as the page itself has it (the test's own import() gets separate copies in Firefox's script sandbox, so module
+// state such as live-render's pending work is not shared): an inline module script leaves it in a page global.
+T.pageModule = async path => {
+  const k = '__pm_' + path.replace(/\W+/g, '_');
+  if (!window[k]) { const s = document.createElement('script'); s.type = 'module'; s.textContent = `import * as m from ${JSON.stringify(path)}; window[${JSON.stringify(k)}] = m;`; document.head.append(s); }
+  for (let i = 0; i < 100 && !window[k]; i++) await new Promise(r => setTimeout(r, 50));
+  return window[k] || null;
+};
 """
 
 try:
@@ -95,12 +103,12 @@ try:
         r = run(A + """A.setAdvanced(true); A.newImage(160, 120, [255, 255, 255, 255]); await new Promise(r => setTimeout(r, 300));
           const L = A.doc.layers[0]; for (let y = 0; y < L.height; y++) for (let x = 0; x < L.width; x++) L.data.set([x * 1.5, y * 2, 255 - x, 255], (y * L.width + x) * 4);
           A.view.invalidateAll();
-          const adj = await import('./visual-viewers/paint/ext/live/adjust.mjs?v=0'), made = adj.newAdjustment(P, 'posterize');
+          const adj = await __T.pageModule('./visual-viewers/paint/ext/live/adjust.mjs?v=0'), made = adj.newAdjustment(P, 'posterize');
           await new Promise(r => setTimeout(r, 500)); __T.btn('OK'); await made;
           return A.doc.layers.map(l => l.ext?.type || 'pixels');""")
         check('a picture with a posterize adjustment layer', r == ['pixels', 'adjust'], str(r))
         shot('save-adjust-1280', 'the picture with the posterize adjustment layer that is saved as PSD')
-        r = run(A + """const lr = await import('./visual-viewers/paint/ext/live/live-render.mjs?v=0'); await lr.settle(A, A.doc.layers);
+        r = run(A + """const lr = await __T.pageModule('./visual-viewers/paint/ext/live/live-render.mjs?v=0'); await lr.settle(A, A.doc.layers);
           const screen = P.renderImage(), pf = await import('./visual-viewers/paint/paint-files.mjs?v=0'), io = await import('./visual-viewers/paint/io/index.mjs?v=0');
           const s = await pf.encode(A, 'psd'), back = await io.readLayered(new File([s.blob], 'x.psd'), 'psd'), f = io.flatten(back);
           const flat = await import('./visual-viewers/paint/ext/files/psd-flat.mjs?v=0'), icc = await import('./visual-viewers/paint/ext/colour/icc.mjs?v=0');

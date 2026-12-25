@@ -96,12 +96,7 @@ function target(app, e) {
   if (app.sel && !e.sizeChange) { const b = app.selBounds(); if (!b) return null; r = intersect(r, b); if (!r) return null; }
   return { l, r };
 }
-function selMask(app, r) {
-  if (!app.sel) return null;
-  const s = app.sel, m = new Uint8Array(r.w * r.h);
-  for (let j = 0; j < r.h; j++) { const Y = r.y + j; if (Y < 0 || Y >= s.height) continue; for (let i = 0; i < r.w; i++) { const X = r.x + i; if (X >= 0 && X < s.width) m[j * r.w + i] = s.data[Y * s.width + X]; } }
-  return m;
-}
+const selMask = (app, r) => app.sel ? app.selCut(r) : null; // (the selection cut to r; null when nothing is selected)
 const sides = m => typeof m === 'number' ? { left: m, right: m, top: m, bottom: m } : { left: 0, right: 0, top: 0, bottom: 0, ...(m || {}) };
 // Where the old picture sits inside a bigger result (frames add room around it, a reflection adds room below).
 export function placeOf(src, out) {
