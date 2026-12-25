@@ -220,7 +220,8 @@ async function tabsOf(paint) {
   try { const d = (await import('../app/docs.mjs?v=0')).docsFor(paint); return d.tabsOn() ? d : null; } catch { return null; }
 }
 // Edit contents: the original opens as its own picture (in a tab of its own when Paint has tabs, else in place of the
-// picture, which comes back afterwards). "Save to smart object" (or Ctrl+S) puts it back, Cancel leaves it.
+// picture, which comes back afterwards). "Save to smart object" puts it back, and so does Save in any form while the contents
+// are open (File > Save, Ctrl+S, Save in a close question: paint.setSaveHandler); Cancel leaves it.
 export async function editContents(paint, l = paint.layer) {
   if (typeOf(l) !== SMART) return;
   const st = stateOf(paint), e0 = st.editing;
@@ -236,13 +237,14 @@ export async function editContents(paint, l = paint.layer) {
   paint.openDocument(doc, l.name + ' (smart object contents)');
   e.opening = false;
   e.doc = paint.doc;
+  paint.setSaveHandler(e.doc, () => saveContents(paint));
   if (docs && docs.active !== from) { // a tab of its own: the picture with the smart object stays in its tab
     e.tab = docs.active;
     e.off = docs.onChange(() => { if (st.editing === e && !docs.tab(e.tab)) endEditing(paint); });
   }
   showBar(paint);
 }
-function endEditing(paint) { const st = stateOf(paint), e = st.editing; if (!e) return; e.bar?.remove(); e.off?.(); st.editing = null; }
+function endEditing(paint) { const st = stateOf(paint), e = st.editing; if (!e) return; e.bar?.remove(); e.off?.(); if (e.doc) paint.setSaveHandler(e.doc, null); st.editing = null; }
 // Back to the picture with the smart object; false when it is not open any more
 async function goBack(paint, e) {
   if (!e.tab) { await paint.switchDocument(e.back); return true; }
@@ -262,18 +264,19 @@ function showBar(paint) {
   slot.append(e.bar);
 }
 function closeBar(paint) { const st = stateOf(paint); st.editing?.bar?.remove(); }
+// -> true when the contents went back into the smart object
 export async function saveContents(paint) {
-  const st = stateOf(paint), e = st.editing; if (!e || paint.doc !== e.doc) return;
-  if (e.tab && !e.docs.tab(e.from)) { paint.toast('The picture with the smart object was closed, so these contents cannot be put back. Save them as a file if you want to keep them.'); return; }
+  const st = stateOf(paint), e = st.editing; if (!e || paint.doc !== e.doc) return false;
+  if (e.tab && !e.docs.tab(e.from)) { paint.toast('The picture with the smart object was closed, so these contents cannot be put back. Save them as a file if you want to keep them.'); return false; }
   await paint.app.commitPending?.();
   const d = paint.doc;
   await settle(paint.app, d.layers);
   const content = { width: d.width, height: d.height, resolution: d.resolution, layers: d.layers.map(x => { const y = copyLayer(x, x.name); y.data = new Uint8ClampedArray(x.data); return y; }) };
   contentImage(paint, content); // drawn now, while its own picture is open
   endEditing(paint);
-  if (!await goBack(paint, e)) return;
+  if (!await goBack(paint, e)) return false;
   const l = e.l;
-  if (!paint.layers.includes(l) || typeOf(l) !== SMART) { paint.toast('The smart object is not in the picture any more, so the edited contents were not put back.'); return; }
+  if (!paint.layers.includes(l) || typeOf(l) !== SMART) { paint.toast('The smart object is not in the picture any more, so the edited contents were not put back.'); return false; }
   await paint.step('Edit smart object contents', () => {
     mine.add(paint.app.history.cur);
     const E = effective(l), S = { content, m: E.m, quad: E.quad, at: { x: l.x, y: l.y } };
@@ -284,6 +287,7 @@ export async function saveContents(paint) {
     linkPixels(l, S);
   });
   paint.toast('The smart object shows the edited contents.');
+  return true;
 }
 async function leaveContents(paint, ask = false) {
   const st = stateOf(paint), e = st.editing; if (!e) return;
@@ -349,7 +353,6 @@ export default {
       { label: 'Rasterize smart object', run: p => rasterize(p), enabled: isSO },
     ] });
     paint.addMenuItem({ menu: 'Layer/Rasterize', label: 'Smart object', run: p => rasterize(p), enabled: isSO });
-    paint.addShortcut('Ctrl+S', p => saveContents(p), { label: 'Save to smart object', override: true, enabled: p => { const e = stateOf(p).editing; return !!e && p.doc === e.doc; } });
     paint.on('history', () => sync(paint));
     paint.on('doc', () => {
       const st = stateOf(paint), e = st.editing;

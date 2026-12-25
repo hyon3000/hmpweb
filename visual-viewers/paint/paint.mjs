@@ -52,7 +52,8 @@ export class App {
     this.units = loadPrefs().units || 'px';
     this.colors = { fg: [0, 0, 0, 255], bg: [255, 255, 255, 255] };
     this.recent = loadPrefs().recent || []; this.custom = loadPrefs().custom || [];
-    this.toolSlots = loadPrefs().toolSlots || {}; // the tool each toolbox group shows (the one chosen last)
+    this.toolSlots = loadPrefs().toolSlots || {};
+    this.saveHandlers = new WeakMap(); // document -> a feature's own Save (setSaveHandler) // the tool each toolbox group shows (the one chosen last)
     this.sel = null; this.float = null; this.quickMask = false; this.editMask = false;
     this.paths = []; this.currentPath = null; this.picked = new Set(); this.scratch = {};
     this.toolId = 'brush'; this.prevTool = 'brush'; this.pointPick = null; this.clip = null;
@@ -686,9 +687,11 @@ export class App {
     Object.assign(l, { x: out.x, y: out.y, width: out.img.width, height: out.img.height, data: out.img.data, styles: null });
     this.endStep(); this.styleChanged(l);
   }
-  // A copy for saving as PSD / ORA: styles become pixels, masks cover their layer (outside a mask's box the layer would be hidden).
-  async docForSaving() {
-    const d = this.doc, out = { width: d.width, height: d.height, resolution: d.resolution, layers: [] };
+  // A copy for saving in a layered type (PSD, ORA, XCF, ...): styles become pixels, masks cover their layer (outside a mask's
+  // box the layer would be hidden), then the features' save transforms run (paint.addSaveTransform: an adjustment layer
+  // becomes the pixels it shows). One copy per layer, in order. .notes: sentences for the person about what had to change.
+  async docForSaving({ ext = '', layered = true } = {}) {
+    const d = this.doc, out = { width: d.width, height: d.height, resolution: d.resolution, layers: [] }, from = new Map();
     for (const l of d.layers) {
       const c = copyLayer(l, l.name); c.visible = l.visible; c.opacity = l.opacity; c.blend = l.blend; if (l.group) c.group = [...l.group]; c.locked = !!l.locked;
       if (this.hasStyles(l)) { const s = await this.renderStyles(l); Object.assign(c, { x: s.x, y: s.y, width: s.img.width, height: s.img.height, data: s.img.data }); }
@@ -697,7 +700,14 @@ export class App {
         for (let j = 0; j < m.height; j++) data.set(m.data.subarray(j * m.width, (j + 1) * m.width), (j + m.y - r.y) * r.w + (m.x - r.x));
         c.mask = { x: r.x, y: r.y, width: r.w, height: r.h, data, enabled: m.enabled !== false };
       }
-      out.layers.push(c);
+      out.layers.push(c); from.set(c, l);
+    }
+    out.notes = [];
+    const info = { ext: String(ext || '').toLowerCase(), layered, source: c => from.get(c) || null, note: t => { if (t && !out.notes.includes(t)) out.notes.push(String(t)); } };
+    for (const t of this.ext?.saveTransforms || []) {
+      const before = out.layers.slice(); // (put back when the transform fails or breaks the one-copy-per-layer rule)
+      try { await t.fn(out, info); } catch (e) { console.warn(`[paint] the save transform of "${t.feature}" failed; saved without it`, e); out.layers = before; continue; }
+      if (!Array.isArray(out.layers) || out.layers.length !== before.length) { console.warn(`[paint] the save transform of "${t.feature}" changed the number of layers (keep one copy per layer); saved without it`); out.layers = before; }
     }
     return out;
   }
@@ -782,8 +792,12 @@ export class App {
     return this.pasteFile(pics[0]);
   }
   isBlank() { return !this.dirty && this.openedAs === 'New picture' && this.history.steps.length === 0; }
+  // A feature that keeps this picture elsewhere (a smart object's contents) saves it its own way (paint.setSaveHandler)
+  setSaveHandler(doc, fn) { if (!doc) return; const m = this.saveHandlers ||= new WeakMap(); if (typeof fn === 'function') m.set(doc, fn); else m.delete(doc); }
   async save() {
     await this.commitPending();
+    const own = this.saveHandlers?.get(this.doc);
+    if (own) { try { return (await own()) === true; } catch (e) { this.fail(e, 'The picture could not be saved. Try File > Save as.'); return false; } }
     const ext = extOf(this.fileName), type = ext === 'jpeg' ? 'jpg' : ext === 'tiff' ? 'tif' : ext;
     if (!this.fileHandle || !saveFormats(this).some(f => f[0] === type)) return this.saveAs();
     return this.writeAs(type, baseName(this.fileName), 0.92, this.fileHandle);
@@ -805,6 +819,7 @@ export class App {
       this.savedStep = this.history.index ? this.history.steps[this.history.index - 1] : null; this.trimmed = false;
       this.shell.sync();
       this.status((out.where === 'download' ? `Saved ${out.name} (look in your downloads).` : `Saved ${out.name}.`) + (r.notes?.length ? ' ' + r.notes.join(' ') : ''));
+      this.ext?.emit('save', { name: out.name, ext: outExt, where: out.where || 'file' });
       return true;
     } catch (e) { bar.done(); this.fail(e, 'The picture could not be saved. Try PNG.'); return false; }
   }

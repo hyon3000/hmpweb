@@ -5,7 +5,7 @@
 import { App, DEFAULT_OPTS } from './visual-viewers/paint/paint.mjs?v=0';
 import { Ext, loadFeatures, parseKey, eventKey, keyLabel } from './visual-viewers/paint/ext/index.mjs?v=0';
 import { FEATURES } from './visual-viewers/paint/ext/features.mjs?v=0';
-import { createDoc, createLayer, getPixel } from './visual-viewers/paint/paint-doc.mjs?v=0';
+import { createDoc, createLayer, getPixel, flattenRegion } from './visual-viewers/paint/paint-doc.mjs?v=0';
 import { makeMask } from './visual-viewers/paint/paint-mask.mjs?v=0';
 import { makeTool, clonePath } from './visual-viewers/paint/paint-tools.mjs?v=0';
 import { effectList, applyEffect } from './visual-viewers/paint/paint-effects.mjs?v=0';
@@ -481,6 +481,62 @@ function fakeWorker({ ms = 5, crashAtStart = false, crashOn = null } = {}) {
   made = 0; const q4 = new WorkerQueue(() => { made++; return fakeWorker({ crashOn: 2 }); });
   const f4 = await Promise.allSettled([q4.run({ v: 1 }), q4.run({ v: 2 }), q4.run({ v: 3 })]);
   check(f4[0].value?.value === 2 && f4[1].reason?.fallback && f4[2].value?.value === 6 && made === 2, 'a crash ends only the job it happened in: ' + JSON.stringify(f4.map(x => x.value?.value ?? (x.reason?.fallback ? 'fallback' : String(x.reason)))) + ' workers ' + made);
+}
+
+/* ---------- saving: one rule for which format wins, save transforms (paint.docForSaving), save handlers, flatten hooks ---------- */
+{
+  const warns = [], warn = console.warn; console.warn = (...a) => warns.push(a.join(' '));
+  const save1 = () => ({ blob: new Blob(['one']), notes: [] }), save2 = () => ({ blob: new Blob(['two']), notes: [] });
+  const app = headlessApp([
+    { id: 'test.first', setup(p) { p.addFormat({ id: 'first.psd', name: 'First PSD', ext: 'psd', mime: 'image/x-first', layered: true, save: save1 }); } },
+    { id: 'test.second', setup(p) { p.addFormat({ id: 'second.psd', name: 'Second PSD', ext: ['psd', 'psb'], mime: 'image/x-second', open: () => null, save: save2 }); } },
+  ]);
+  console.warn = warn;
+  check(app.ext.format('psd', 'save').spec.id === 'first.psd' && saveFormats(app).find(r => r[0] === 'psd')[1] === 'First PSD' && saveFormats(app).filter(r => r[0] === 'psd').length === 1, 'two features save .psd: the first one listed wins in format() and in the Save as list alike');
+  check(app.ext.format('psd', 'open').spec.id === 'second.psd' && app.ext.format('psb', 'save').spec.id === 'second.psd', '  the second still opens .psd (nobody else does) and saves .psb');
+  check(warns.some(w => /test\.second/.test(w) && /test\.first/.test(w) && /\.psd/.test(w) && /addSaveTransform/.test(w)) && !warns.some(w => /\.psb/.test(w)), '  and a warning names both features and points to addSaveTransform: ' + warns.join(' | '));
+  check(new TextDecoder().decode(await (await encode(app, 'psd')).blob.arrayBuffer()) === 'one', '  Save as PSD uses the first one');
+}
+{
+  const seen = [];
+  const app = headlessApp([
+    { id: 'test.transform', setup(p) {
+      p.addSaveTransform(async (doc, info) => {
+        await null; seen.push([info.ext, info.layered, doc.layers.length]);
+        doc.layers.forEach((c, i) => { const l = info.source(c); if (l?.ext?.type === 'test.special') { doc.layers[i] = { ...c, data: new Uint8ClampedArray(c.data.length).fill(7) }; delete doc.layers[i].ext; info.note('Special layers were saved as pixels.'); info.note('Special layers were saved as pixels.'); } });
+      });
+    } },
+    { id: 'test.broken', setup(p) { p.addSaveTransform(() => { throw new Error('boom'); }); p.addSaveTransform(doc => { doc.layers.pop(); }); } },
+  ]);
+  app.addLayer(createLayer(40, 30, { name: 'Special' }), null, 'Special'); app.doc.layers[1].ext = { type: 'test.special', x: 1 };
+  const warns = [], warn = console.warn; console.warn = (...a) => warns.push(a.join(' '));
+  const d = await app.docForSaving({ ext: 'PSD' });
+  console.warn = warn;
+  check(seen.length === 1 && seen[0][0] === 'psd' && seen[0][1] === true && seen[0][2] === 2, 'a save transform gets the copy, the type written (lower case) and layered: ' + JSON.stringify(seen));
+  check(d.layers[1].data[0] === 7 && !d.layers[1].ext && app.doc.layers[1].ext.type === 'test.special' && app.doc.layers[1].data[0] === 0, '  it changes the copy only (the picture keeps its special layer)');
+  check(d.layers[0].name === 'Background' && d.layers[0] !== app.doc.layers[0] && d.notes.length === 1 && d.notes[0] === 'Special layers were saved as pixels.', '  copies of the other layers, and one note (said once): ' + JSON.stringify(d.notes));
+  check(warns.some(w => /test\.broken/.test(w) && /failed/.test(w)) && warns.some(w => /number of layers/.test(w)), '  a transform that fails, or drops a layer, is left out (and named in a warning): ' + warns.length);
+  const api = app.ext.features[0].api;
+  console.warn = () => {}; const d2 = await api.docForSaving({ ext: 'ora' }); console.warn = warn; check(seen.at(-1)[0] === 'ora' && d2.layers[1].data[0] === 7, 'paint.docForSaving({ ext }) gives the same copy to a feature\'s writer');
+  // a save handler claims Save (Ctrl+S, File > Save, the Save of a close question) for one document
+  let calls = 0, answer = true; const doc = app.doc;
+  api.setSaveHandler(doc, async () => { calls++; return answer; });
+  app.saveAs = async () => { calls += 100; return true; };
+  check(await app.save() === true && calls === 1, 'setSaveHandler: Save on that document runs the handler (true: saved)');
+  answer = undefined; check(await app.save() === false && calls === 2, '  anything but true counts as not saved (a close question stays)');
+  app.saveHandlers.delete(doc); api.setSaveHandler(doc, async () => { throw new Error('boom'); });
+  const cerr = console.error; console.error = () => {}; const failed = await app.save(); console.error = cerr;
+  check(failed === false && app.notes.some(n => /could not be saved/.test(n[0])), '  a handler that fails: not saved, a plain message');
+  api.setSaveHandler(doc, null); calls = 0; await app.save();
+  check(calls === 100, '  setSaveHandler(doc, null) gives Save back to Paint');
+  delete app.saveAs;
+}
+{
+  const app = headlessApp([{ id: 'test.flatten', setup(p) { p.addFlattenHook((doc, r) => doc === p.doc ? { width: r.w, height: r.h, data: new Uint8ClampedArray(r.w * r.h * 4).fill(9) } : null); } }]);
+  const other = createDoc(4, 4);
+  check(flattenRegion(app.doc, { x: 0, y: 0, w: 2, h: 2 }).data[0] === 9 && flattenRegion(other, { x: 0, y: 0, w: 2, h: 2 }).data[0] === 255, 'addFlattenHook: Paint\'s flatten uses the feature\'s picture where it gives one, else its own');
+  app.ext.emit('close');
+  check(flattenRegion(app.doc, { x: 0, y: 0, w: 2, h: 2 }).data[0] === 255, '  the hook goes when Paint closes');
 }
 
 /* ---------- tool groups (Photoshop-style toolbox slots) ---------- */

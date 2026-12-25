@@ -157,7 +157,8 @@ export async function encode(app, ext, { quality = 0.92, canvas = null, builtin 
   if (ext === 'psd' || ext === 'ora') {
     const io = await loadIo();
     if (!io?.writeLayered) throw friendly('This part of Paint is still being added.');
-    return { blob: await io.writeLayered(toContract(await app.docForSaving()), ext), notes: [] };
+    const doc = await app.docForSaving({ ext, layered: true });
+    return { blob: await io.writeLayered(toContract(doc), ext), notes: doc.notes || [] };
   }
   const opaque = ext === 'jpg' || ext === 'bmp', notes = [];
   let cv = canvas || composite(app.view, d.layers, rect, { background: opaque ? [255, 255, 255, 255] : null });

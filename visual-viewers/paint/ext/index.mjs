@@ -9,7 +9,7 @@
 // progress and Cancel, live previews, settings, colours, messages and the view. Guide and examples: docs/paint-extensions.md.
 // No DOM is touched at import time (Node tests import this file).
 import { FEATURES } from './features.mjs?v=0';
-import { createLayer, readRegion, writeRegion, growLayer, layerRect, intersect, union, maskRegion, flattenRegion, contentBounds } from '../paint-doc.mjs?v=0';
+import { createLayer, readRegion, writeRegion, growLayer, layerRect, intersect, union, maskRegion, flattenRegion, contentBounds, addFlattenHook } from '../paint-doc.mjs?v=0';
 import { makeMask, isEmpty, maskBounds } from '../paint-mask.mjs?v=0';
 import { WorkerQueue, abortError } from '../paint-jobs.mjs?v=0';
 import { h, openDialog, numberField, paramControls } from '../paint-ui.mjs?v=0';
@@ -127,14 +127,14 @@ export class Ext {
     this.app = app;
     this.toolSpecs = []; this.toolOpts = []; this.menuSpecs = []; this.panelSpecs = []; this.filterSpecs = []; this.formatSpecs = [];
     this.commandSpecs = new Map(); this.shortcutSpecs = []; this.layerTypes = new Map(); this.listeners = new Map();
-    this.queues = new Map(); this.styles = new Set(); this.features = [];
+    this.queues = new Map(); this.styles = new Set(); this.features = []; this.saveTransforms = [];
     this.drawers = new WeakMap(); this.hooks = new WeakMap(); this.hooked = new Set(); // paint.drawOnLayer: layer -> [fn], layer -> its view hook
     for (const f of features) this.add(f);
   }
   // Runs a feature's setup(); what it registers is kept only when setup() finishes.
   add(feature) {
     if (this.features.some(x => x.feature.id === feature.id)) { warn(`feature "${feature.id}" is listed twice; the second one is left out.`); return false; }
-    const stage = { tools: [], toolOpts: [], menus: [], panels: [], filters: [], formats: [], commands: [], shortcuts: [], layerTypes: [], listeners: [] };
+    const stage = { tools: [], toolOpts: [], menus: [], panels: [], filters: [], formats: [], commands: [], shortcuts: [], layerTypes: [], listeners: [], saveTransforms: [], flattenHooks: [] };
     const api = new PaintApi(this, feature, stage);
     try {
       const r = feature.setup(api);
@@ -145,7 +145,14 @@ export class Ext {
     this.toolSpecs.push(...dup(stage.tools, 'id', id => this.toolSpecs.some(t => t.id === id)));
     this.filterSpecs.push(...dup(stage.filters, 'id', id => this.filterSpecs.some(t => t.id === id)));
     this.panelSpecs.push(...dup(stage.panels, 'id', id => this.panelSpecs.some(t => t.id === id)));
-    this.formatSpecs.push(...dup(stage.formats, 'id', id => this.formatSpecs.some(t => t.id === id)));
+    const formats = dup(stage.formats, 'id', id => this.formatSpecs.some(t => t.id === id));
+    for (const f of formats) for (const e of f.ext) for (const k of ['open', 'save']) { // two features for one type: the first one listed in features.mjs keeps it
+      const first = f[k] && this.formatSpec(e, k);
+      if (first) warn(`feature "${feature.id}": "${first.feature}" already ${k === 'open' ? 'opens' : 'saves'} .${e} files and keeps doing so (the first one listed wins). To change what is saved, use paint.addSaveTransform().`);
+    }
+    this.formatSpecs.push(...formats);
+    this.saveTransforms.push(...stage.saveTransforms);
+    for (const f of stage.flattenHooks) this.listen('close', addFlattenHook(f.fn)); // (taken away when Paint closes)
     for (const c of dup(stage.commands, 'id', id => this.commandSpecs.has(id))) this.commandSpecs.set(c.id, c);
     for (const t of stage.layerTypes) { if (this.layerTypes.has(t.type)) warn(`layer type "${t.type}" is already taken; left out.`); else this.layerTypes.set(t.type, t); }
     this.toolOpts.push(...stage.toolOpts); this.menuSpecs.push(...stage.menus); this.shortcutSpecs.push(...stage.shortcuts);
@@ -310,10 +317,15 @@ export class Ext {
   }
 
   /* ----- file formats ----- */
-  // The feature format for file extension ext that can do what ('open' or 'save'), or null.
-  format(ext, what) {
+  // The feature format spec for file extension ext that can do what ('open' or 'save'), or null. When two features claim a
+  // type, the first one listed in features.mjs wins: for opening, for saving and for its row in Save as alike.
+  formatSpec(ext, what) {
     const e = String(ext || '').toLowerCase().replace(/^\./, '');
-    const s = this.formatSpecs.find(f => f.ext.includes(e) && typeof f[what] === 'function');
+    return this.formatSpecs.find(f => f.ext.includes(e) && typeof f[what] === 'function') || null;
+  }
+  // { spec, open(file) } or { spec, save(options) } for file extension ext, or null.
+  format(ext, what) {
+    const s = this.formatSpec(ext, what);
     if (!s) return null;
     return what === 'open' ? { spec: s, open: file => s.open(file, s.api) } : { spec: s, save: o => s.save(s.api, o) };
   }
@@ -323,6 +335,7 @@ export class Ext {
   saveFormats(base) {
     const out = base.map(r => r.slice());
     for (const f of this.formatSpecs.filter(x => x.save)) {
+      if (this.formatSpec(f.ext[0], 'save') !== f) continue; // another feature that came first saves this type (as in format())
       const row = [f.ext[0], f.name, f.mime || 'application/octet-stream', { layered: !!f.layered, quality: !!f.quality, feature: f.feature }];
       const k = out.findIndex(r => r[0] === f.ext[0]);
       if (k >= 0) out[k] = row; else out.push(row);
@@ -406,6 +419,15 @@ export class PaintApi {
     if (!spec?.id || !spec.name || !spec.ext || (!spec.open && !spec.save)) throw devError('addFormat needs an id, a name, ext and open() or save()');
     this._reg('formats', { ...spec, ext: [].concat(spec.ext).map(e => String(e).toLowerCase().replace(/^\./, '')) });
   }
+  // fn(doc, { ext, layered, source(copy), note(text) }): changes the copy of the picture that every layered writer gets
+  // (paint.docForSaving: PSD, ORA, XCF, SVG, ...), for example to turn a feature's layers into the pixels they show.
+  // Keep one copy per layer, in order (writers pair copies with layers by index): replace doc.layers[i] or change it.
+  // source(copy) is the picture's layer it was copied from; a copy whose ext.type is still set is one no transform turned
+  // into pixels. note(text): one plain sentence for the person, shown with "Saved". May be async.
+  addSaveTransform(fn) { if (typeof fn !== 'function') throw devError('addSaveTransform needs a function'); this._reg('saveTransforms', { fn }); }
+  // fn(doc, rect, { layers, background }) -> { width, height, data } or null: the flattened picture where Paint's own flatten
+  // cannot draw a feature's layers (colour picker and bucket with All layers, magic wand, Trim, ...); null: flattened as usual
+  addFlattenHook(fn) { if (typeof fn !== 'function') throw devError('addFlattenHook needs a function'); this._reg('flattenHooks', { fn }); }
   // { id, name, run(paint, args), key?, enabled?(paint) }: callable by id (menus, shortcuts, actions, scripts)
   addCommand(spec) { if (!spec?.id || typeof spec.run !== 'function') throw devError('addCommand needs an id and run()'); this._reg('commands', { name: spec.id, ...spec }); }
   // Layers whose layer.ext.type is this type are drawn by draw(ctx, layer, matrix, scratch, view) on screen and in saved files.
@@ -680,6 +702,12 @@ export class PaintApi {
     };
   }
   get fileName() { return this._app.fileName; }
+  // A copy of the picture for a layered file: layer styles drawn into the pixels, masks covering their layer, then the
+  // features' save transforms (addSaveTransform). -> { width, height, resolution, layers, notes }. ext: the type written.
+  docForSaving({ ext = '', layered = true } = {}) { return this._app.docForSaving({ ext, layered }); }
+  // A feature that keeps a picture somewhere else (a smart object's contents) claims File > Save, Ctrl+S and the Save of a
+  // close question for that document: fn() -> true when it was saved. setSaveHandler(doc, null) gives Save back.
+  setSaveHandler(doc, fn) { this._app.setSaveHandler(doc, fn); }
   openDocument(doc, name) { this._app.openDoc(doc, name); }
   // Several documents: the state of the open picture (document, history, selection, file, view) and switching to another one
   documentState() { return this._app.docState(); }
