@@ -986,6 +986,30 @@
    "kind": "selenium"
   },
   {
+   "file": "test-paint-a.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-paint-a.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "visual-viewers/paint/ext/retouch/erasers.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/paint/ext/retouch/persp-clone.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/paint/ext/retouch/red-eye.test.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "visual-viewers/paint/ext/retouch/history-brush.test.mjs",
+   "kind": "node"
+  },
+  {
    "file": "test-paint-b.mjs",
    "kind": "node"
   },
