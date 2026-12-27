@@ -6,11 +6,21 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { registerHooks } from 'node:module';
 import { makeT } from './visual-viewers/paint/ext/colour/test/kit.mjs?v=f3e6f886';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), only = process.argv[2] || '';
 const dirs = ['visual-viewers/paint/ext/colour/test', 'visual-viewers/paint/ext/files/test'];
 const files = dirs.flatMap(d => fs.existsSync(path.join(here, d)) ? fs.readdirSync(path.join(here, d)).filter(f => f.endsWith('.mjs') && f !== 'kit.mjs').sort().map(f => path.join(here, d, f)) : []);
+// One module per file, as in the browser, where every reference to a file carries the same ?v tag. The test modules (in test/
+// folders, which tools/version-assets.mjs skips) import with ?v=0 while the product's own imports carry ?v=<hash> after a release;
+// two copies of one module do not share state (a codec dropped in one copy stays loaded in the other).
+registerHooks({ resolve(specifier, context, next) {
+  const r = next(specifier, context), u = new URL(r.url);
+  if (u.protocol !== 'file:' || !u.searchParams.has('v')) return r;
+  u.searchParams.delete('v');
+  return { ...r, url: u.href };
+} });
 let pass = 0, fail = 0;
 const failed = [];
 for (const f of files) {

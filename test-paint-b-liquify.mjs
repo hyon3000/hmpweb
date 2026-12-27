@@ -313,7 +313,7 @@ let said = [];
     const at = labels.indexOf('Liquify…');
     check(at > 0 && labels[at - 1] === '-' && labels[at - 2] === 'Fade the last effect…', 'Effects > Liquify… comes after Fade the last effect…, after a line: ' + labels.slice(0, 6).join(' | '));
     check(app.ext.commands().some(c => c.id === 'transform.liquify'), 'it is also a command (transform.liquify)');
-    check([...document.head.walk()].some(e => /liquify\.css\?v=0$/.test(e.attrs.href || e.href || '')), 'its style sheet is added');
+    check([...document.head.walk()].some(e => /liquify\.css\?v=[0-9a-f]+$/.test(e.attrs.href || e.href || '')), 'its style sheet is added');
     // the layer: white with a black square
     const L = app.doc.layers[0];
     L.data.set(squarePic(300, 200, 60, 60, 20).data);
