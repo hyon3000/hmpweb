@@ -1,6 +1,7 @@
 /* promotion safety: a page that does not list hmp-wav-header.js yet (older index.html) still gets it while the parser is running */
 if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpWavHeader)document.write('<script src="hmp-wav-header.js?v=5a8dee67"><\/script>');
 if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpEditorIcons)document.write('<script src="hmp-editor-icons.js?v=23f80476"><\/script>');
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HMPEditorSnap)document.write('<script src="hmp-editor-snap.js?v=0"><\/script>');
 /* Local browser media editor for HMP. */
 (() => {
   'use strict';
@@ -2341,6 +2342,32 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       }
     }
 
+    // Magnetic snapping of the picture area to the thirds and quarters of the frame (output: the project canvas; source: the source picture).
+    // Switched off by the Snap checkbox (key N) or by holding Alt. Guides are DOM lines over the canvas, never part of any picture.
+    const SNAP_REACH = 8; // CSS pixels
+    const snapOn = event => !!$('ed-snap')?.checked && !event?.altKey;
+    const snapGuides = { box: null, key: '' };
+    function showSnapGuides(target, w, h, hitX = null, hitY = null) {
+      const rect = target.getBoundingClientRect();
+      if (!snapGuides.box) { snapGuides.box = element('div', { className: 'ed-snapguides', 'aria-hidden': 'true' }); dialog.append(snapGuides.box); }
+      const key = [rect.left, rect.top, rect.width, rect.height, w, h, hitX, hitY].join();
+      if (key === snapGuides.key) return;
+      snapGuides.key = key; snapGuides.box.replaceChildren();
+      for (const [vertical, size, hit] of [[true, w, hitX], [false, h, hitY]]) {
+        for (const line of HMPEditorSnap.lines(size)) {
+          const on = line === hit;
+          if (!on && (line === 0 || line === size)) continue;
+          const a = element('i', { className: 'ed-snapguide ' + (vertical ? 'v' : 'h') + (on ? ' on' : '') });
+          if (vertical) Object.assign(a.style, { left: rect.left + line / w * rect.width + 'px', top: rect.top + 'px', height: rect.height + 'px' });
+          else Object.assign(a.style, { top: rect.top + line / h * rect.height + 'px', left: rect.left + 'px', width: rect.width + 'px' });
+          snapGuides.box.append(a);
+        }
+      }
+    }
+    function hideSnapGuides() { snapGuides.box?.replaceChildren(); snapGuides.key = ''; }
+    // Snap one value on one axis of a frame of `size` that is `shown` CSS pixels long; returns { value, line }.
+    const snapAxis = (value, size, shown, offsets, on) => on && shown ? HMPEditorSnap.snap(value, size, SNAP_REACH * size / shown, offsets) : { value, line: null };
+
     function dragArea(target, isSource) {
       let drag = null;
       const point = (event, rect, w, h) => ({ x: (event.clientX - rect.left) / rect.width * w,
@@ -2387,21 +2414,35 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
         }
         if (drag.pointer !== event.pointerId) return;
         const { clip, p, w, h, bounds, initial } = drag;
-        const current = point(event, rect, w, h);
-        const dx = current.x - p.x, dy = current.y - p.y;
+        let current = point(event, rect, w, h);
+        const on = snapOn(event);
+        let hitX = null, hitY = null;
         if (isSource) {
           if (drag.edge) {
             const horizontal = drag.edge === 'left' || drag.edge === 'right';
-            trimCrop(clip, drag.edge, horizontal ? current.x : current.y);
+            const s = snapAxis(horizontal ? current.x : current.y, horizontal ? w : h, horizontal ? rect.width : rect.height, [0], on);
+            if (horizontal) hitX = s.line; else hitY = s.line;
+            trimCrop(clip, drag.edge, s.value);
           } else {
+            const sx = snapAxis(current.x, w, rect.width, [0], on), sy = snapAxis(current.y, h, rect.height, [0], on);
+            hitX = sx.line; hitY = sy.line; current = { x: sx.value, y: sy.value };
             const x = clamp(Math.round(Math.min(p.x, current.x)), 0, w - 1);
             const y = clamp(Math.round(Math.min(p.y, current.y)), 0, h - 1);
-            clip.crop = { x, y, w: clamp(Math.round(Math.abs(dx)), 1, w - x),
-              h: clamp(Math.round(Math.abs(dy)), 1, h - y) };
+            clip.crop = { x, y, w: clamp(Math.round(Math.abs(current.x - p.x)), 1, w - x),
+              h: clamp(Math.round(Math.abs(current.y - p.y)), 1, h - y) };
           }
           drawSource();
         } else {
+          let dx = current.x - p.x, dy = current.y - p.y;
           Object.assign(clip, { x: initial.x, y: initial.y, w: initial.w, h: initial.h, curves: initial.curves });
+          // The edge(s) the pointer is moving, measured on the unrotated box (the same box the handles use).
+          const east = drag.edge === 'right' || drag.corner?.includes('e'), west = drag.edge === 'left' || drag.corner?.includes('w');
+          const south = drag.edge === 'bottom' || drag.corner?.includes('s'), north = drag.edge === 'top' || drag.corner?.includes('n');
+          const moveBox = !drag.edge && !drag.corner;
+          const ox = moveBox ? [0, bounds.w / 2, bounds.w] : [0], oy = moveBox ? [0, bounds.h / 2, bounds.h] : [0];
+          const baseX = moveBox || west ? bounds.x : bounds.x + bounds.w, baseY = moveBox || north ? bounds.y : bounds.y + bounds.h;
+          if (moveBox || east || west) { const s = snapAxis(baseX + dx, canvas.width, rect.width, ox, on); dx = s.value - baseX; hitX = s.line; }
+          if (moveBox || south || north) { const s = snapAxis(baseY + dy, canvas.height, rect.height, oy, on); dy = s.value - baseY; hitY = s.line; }
           if (drag.edge) dragOutputCrop(drag, dx, dy);
           else if (drag.corner) dragOutputCorner(drag, dx, dy);
           else {
@@ -2409,18 +2450,69 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
             if (dy) editGeometry(clip, 'y', drag.position, Math.round(bounds.y + dy));
           }
         }
+        showSnapGuides(target, w, h, hitX, hitY);
         drawScene(playableTime(project.time), true);
         showProperties();
       });
       const finish = event => {
         if (drag?.pointer !== event.pointerId) return;
         drag = null;
+        hideSnapGuides();
         if (!isSource) target.style.cursor = '';
+        checkpoint();
       };
       target.addEventListener('pointerup', finish);
       target.addEventListener('pointercancel', finish);
       target.addEventListener('lostpointercapture', finish);
       if (!isSource) target.addEventListener('pointerleave', () => { if (!drag) target.style.cursor = ''; });
+      if (!isSource) {
+        // Scrolling over the selected clip scales it around the pointer (aspect ratio kept); edges stick to the thirds and quarters.
+        let gesture = null;
+        const endGesture = () => { if (!gesture) return; clearTimeout(gesture.timer); gesture = null; hideSnapGuides(); checkpoint(); };
+        target.addEventListener('wheel', event => {
+          const clip = project.selected;
+          if (drag || busy() || !clip?.crop) return;
+          const rect = target.getBoundingClientRect();
+          const raw = event.deltaY || event.deltaX;
+          if (!raw) return;
+          const time = playableTime(project.time), at0 = point(event, rect, canvas.width, canvas.height);
+          if (!gesture) {
+            const b = outputBounds(clip, time);
+            if (at0.x < b.x || at0.x > b.x + b.w || at0.y < b.y || at0.y > b.y + b.h || !at(clip, time)) return; // elsewhere: unchanged
+            gesture = { clip, b, anchor: at0, scale: 1, position: clamp(fraction(clip, time), 0, 1),
+              initial: { x: clip.x, y: clip.y, w: clip.w, h: clip.h, curves: clip.curves } };
+          } else if (gesture.clip !== clip) { endGesture(); return; }
+          event.preventDefault();
+          clearTimeout(gesture.timer); gesture.timer = setTimeout(endGesture, 400);
+          const dy = event.deltaMode === 1 ? raw * 16 : raw;
+          gesture.scale = clamp(gesture.scale * Math.exp(-dy * (event.ctrlKey || event.shiftKey ? 0.0002 : 0.0008)), 0.02, 50);
+          const { b, anchor } = gesture;
+          let scale = gesture.scale, hitX = null, hitY = null;
+          if (snapOn(event) && rect.width) {
+            // Each moving edge is a function of the scale; take the edge nearest to a line (in CSS pixels) and solve for the scale that lands on it.
+            let best = null;
+            const edges = [[true, b.x, canvas.width, rect.width], [true, b.x + b.w, canvas.width, rect.width],
+              [false, b.y, canvas.height, rect.height], [false, b.y + b.h, canvas.height, rect.height]];
+            for (const [horizontal, edge, size, shown] of edges) {
+              const a = horizontal ? anchor.x : anchor.y, now = a + (edge - a) * scale, arm = edge - a;
+              if (Math.abs(arm) < 1e-6) continue;
+              const s = HMPEditorSnap.snap(now, size, SNAP_REACH * size / shown, [0]);
+              if (s.line === null) continue;
+              const gap = Math.abs(s.value - now) * shown / size;
+              if (!best || gap < best.gap) best = { gap, scale: (s.value - a) / arm, horizontal, line: s.line };
+            }
+            if (best && best.scale > 0) { scale = best.scale; if (best.horizontal) hitX = best.line; else hitY = best.line; }
+          }
+          const w = clamp(Math.round(b.w * scale), 1, MAX_SIZE * 2), h = clamp(Math.round(b.h * scale), 1, MAX_SIZE * 2);
+          const x = Math.round(anchor.x - (anchor.x - b.x) * w / b.w), y = Math.round(anchor.y - (anchor.y - b.y) * h / b.h);
+          Object.assign(clip, gesture.initial);
+          const pos = gesture.position;
+          editGeometry(clip, 'w', pos, w); editGeometry(clip, 'h', pos, h); editGeometry(clip, 'x', pos, x); editGeometry(clip, 'y', pos, y);
+          showSnapGuides(target, canvas.width, canvas.height, hitX, hitY);
+          drawScene(time, true);
+          showProperties();
+        }, { passive: false });
+      }
     }
 
     function pauseVideoElements() {
