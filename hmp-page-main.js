@@ -1768,8 +1768,8 @@ async function load(file) { hmpLoadName = file.name; { const rt = hmpRouteExt(fi
             }
             let converted;try{converted=await decodeFallback(file,true,controller.signal);}
             catch(videoError){if(videoError.name==='AbortError')throw videoError;controller.signal.throwIfAborted();
-                // An Ogg file whose stream headers name a picture codec (Theora/VP8) IS a video: a slow or failed decoder start must not turn it into "audio". Try the decoder once more, then report the failure.
-                if(await hmpOggHasVideo(file)){try{converted=await decodeFallback(file,true,controller.signal);}catch(again){if(again.name==='AbortError')throw again;controller.signal.throwIfAborted();URL.revokeObjectURL(videoURL);videoURL=null;if(videoLoadAbort===controller)videoLoadAbort=null;clearVideo();throw again;}}
+                // An Ogg file whose stream headers name a picture codec (Theora/VP8) IS a video: a slow or failed decoder start must not turn it into "audio" at once. Try the decoder once more; if the picture still cannot be shown, the sound alone is better than nothing.
+                if(await hmpOggHasVideo(file)){try{converted=await decodeFallback(file,true,controller.signal);}catch(again){if(again.name==='AbortError')throw again;controller.signal.throwIfAborted();}}
                 if(!converted){
                 // No usable video stream: open the same file as audio through FFmpeg.
                 URL.revokeObjectURL(videoURL);videoURL=null;if(videoLoadAbort===controller)videoLoadAbort=null;clearVideo();{const sg=await hmpSegTry(file,true,token,'rescue');if(sg)return sg===true;}hmpForcedCodecs.set(file,'audio');return load(file);}}
@@ -4939,12 +4939,17 @@ async function hmpRenderScorePdf(signal) {
     }
     // Firefox can report readyState 4 with a 0x0 picture for a moment (busy machine, Ogg/Theora): that is not proof of "no picture".
     // Before Save As decides video or audio, give the size a moment to appear; a file whose Ogg headers declare Theora/VP8 is video regardless.
-    const hmpKnownVideo = new WeakSet();
+    // Each file waits at most once (a real sound-only video then opens Save As at once), and Ogg headers answer without waiting.
+    const hmpKnownVideo = new WeakSet(), hmpSettledKind = new WeakSet();
+    let hmpSettling = false;
     async function hmpSettleVideoKind() {
         const v = player.video, file = playlist.items.find(item => item.id === loadedEntry)?.file;
-        if (!file || !v || v.readyState < 2 || v.videoWidth > 0 || player.segmentedMedia?.video) return;
+        if (!file || !v || v.readyState < 2 || v.videoWidth > 0 || player.segmentedMedia?.video || hmpSettledKind.has(file)) return;
+        if (await hmpOggHasVideo(file)) { hmpKnownVideo.add(file); hmpSettledKind.add(file); return; }
         for (let i = 0; i < 20 && v.videoWidth === 0 && player.video === v; i++) await new Promise(r => setTimeout(r, 100));
-        if (v.videoWidth > 0 || await hmpOggHasVideo(file)) hmpKnownVideo.add(file);
+        if (player.video !== v) return; // another file was opened meanwhile
+        if (v.videoWidth > 0) hmpKnownVideo.add(file);
+        hmpSettledKind.add(file);
     }
     function currentSource() {
         if (recAudioMode.controls) return null;
@@ -5331,8 +5336,10 @@ async function hmpRenderScorePdf(signal) {
     }
 
     $('file-save-as').onclick = async () => {
-        await hmpSettleVideoKind();
         for (const menu of document.querySelectorAll('details.menu')) menu.open = false;
+        if (hmpSettling) return; // a second click while the picture size settles
+        hmpSettling = true;
+        try { await hmpSettleVideoKind(); } finally { hmpSettling = false; }
         if (globalThis.hmpScoreEdit?.isOpen()) { globalThis.hmpScoreEdit.saveAs(); return; } // score editor open: save the score itself
         source = currentSource();
         if (!source) {
