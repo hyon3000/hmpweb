@@ -497,6 +497,11 @@
    "kind": "selenium"
   },
   {
+   "file": "test-ogv-stays-video.py",
+   "kind": "selenium",
+   "skip": "needs the FFmpeg main core .wasm (not in the repository; taken from git history, the test skips itself when missing) and the system ffmpeg with libtheora; run locally"
+  },
+  {
    "file": "test-save-animation.py",
    "kind": "selenium",
    "skip": "needs the FFmpeg main core .wasm (not in the repository; taken from git history, the test skips itself when missing) and the system ffmpeg; run locally"

@@ -108,6 +108,7 @@ def plays(b, mime):
     js("document.getElementById('anim-probe')?.remove()")
     r['distinct'] = len(set(shots)); return r
 
+reopen = []
 try:
     d.get(base + '/index_dev.html'); time.sleep(4)
     # 1) format list for every video extension
@@ -142,7 +143,7 @@ try:
         check(f'{fmt}: more than one frame', inf['frames'] > 1, inf)
         check(f'{fmt}: loops forever', (inf.get('loop') == 0) or (inf.get('plays') == 0), inf)
         pl = plays(data, mime); check(f'{fmt}: plays in Firefox as <img>', pl.get('distinct', 0) > 1 and pl.get('w', 0) > 0, pl)
-        (tmp / f'out.{ext}').write_bytes(data)
+        (tmp / f'out.{ext}').write_bytes(data); reopen.append(tmp / f'out.{ext}')
         if fmt == 'apng':
             check('apng: also a valid PNG signature', data[:8] == b'\x89PNG\r\n\x1a\n')
     # 4) effects mode (half speed -> longer is not allowed beyond the limit, frames still > 1)
@@ -160,7 +161,32 @@ try:
     time.sleep(1)
     check('cancel: nothing downloaded, dialog usable again', js("return !window.__dl") and not js("return document.getElementById('save-as-submit').disabled"), (state_before, js("return document.getElementById('save-as-status').textContent")))
     js("document.getElementById('dlg-save-as').open&&document.getElementById('save-as-cancel').click()")
-    # 6) measurement on 1280x720
+    # 6) the media editor's real export button: one synthetic clip, WebP and APNG (same converter as Save As)
+    js("document.getElementById('dlg-save-as').open&&document.getElementById('save-as-cancel').click()")
+    d.get(base + '/index_dev.html'); time.sleep(4)
+    js(HOOK); js("hmpTools.open('media-editor')"); time.sleep(1.5)
+    d.find_element(By.ID, 'ed-files').send_keys(str(tmp / 'clip.mp4')); time.sleep(3)
+    for fmt, mime, ext in (('webp', 'image/webp', 'webp'), ('apng', 'image/apng', 'apng')):
+        js("window.__dl=null;const f=document.getElementById('ed-format');f.value=arguments[0];f.dispatchEvent(new Event('change',{bubbles:true}))", fmt); time.sleep(.5)
+        est = js("return document.getElementById('ed-exp-estimate').textContent")
+        check(f'editor {fmt}: estimate mentions the animation limits', 'Animations keep up to' in est, est)
+        t0 = time.time(); js("document.getElementById('ed-export').click()")
+        ok = wait(lambda: js("return !!window.__dl"), 240, .5)
+        check(f'editor {fmt}: export finished', ok, js("return document.getElementById('ed-status')?.textContent||document.body.innerText.slice(-200)"))
+        if not ok: continue
+        data, n = get_download(); inf = info_of(fmt, data); print(f'  editor {fmt}: {len(data)} bytes, {time.time()-t0:.1f}s, {inf} {n}')
+        check(f'editor {fmt}: file name ends .{ext}', n.endswith('.' + ext), n)
+        check(f'editor {fmt}: more than one frame and loops', inf['frames'] > 1 and (inf.get('loop') == 0 or inf.get('plays') == 0), inf)
+        (tmp / f'editor.{ext}').write_bytes(data); reopen.append(tmp / f'editor.{ext}')
+    # 7) every saved file reopens animated in HMP's own viewer (frame controls with more than one frame)
+    d.get(base + '/index_dev.html'); time.sleep(4)
+    for p in reopen:
+        js("document.getElementById('stop')?.click()")
+        d.find_element(By.ID, 'midi').send_keys(str(p))
+        ok = wait(lambda: js("const s=document.querySelector('input[type=range][aria-label=Frame]');return !!s&&+s.max>0"), 30)
+        check(f'viewer: {p.name} reopens animated', ok, js("const s=document.querySelector('input[type=range][aria-label=Frame]');return s?s.max:'no frame slider'"))
+        js("document.getElementById('stop')?.click();const l=document.getElementById('playlist');if(l&&l.open)l.close()"); time.sleep(1)
+    # 8) measurement on 1280x720
     if os.environ.get('MEASURE'):
         for label, src in (('mandelbrot', 'mandelbrot=size=1280x720:rate=10'), ('noisy', 'testsrc2=size=1280x720:rate=10,noise=alls=20:allf=t')):
             load(make('m.mp4', size='1280x720', secs=30, extra=H264, src=src)); time.sleep(3)

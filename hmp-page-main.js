@@ -1140,6 +1140,8 @@ function hmpMCPump(t){
         const len=Math.min(2048,target-s.cursor),data=m.planes.map(p=>p.slice(s.cursor,s.cursor+len));
         spectrum.feed(data,s.cursor-s.base);s.cursor+=len;}
 }
+// True when the first Ogg pages declare a picture stream (Theora or VP8): the file is a video whatever a decoder start-up does.
+async function hmpOggHasVideo(file){try{const b=new Uint8Array(await file.slice(0,8192).arrayBuffer());if(String.fromCharCode(...b.subarray(0,4))!=='OggS')return false;const t=String.fromCharCode(...b);return t.includes('\x80theora')||t.includes('OVP80');}catch{return false;}}
 async function readVideoMetadata(v,url,signal){
     signal.throwIfAborted();
     await new Promise((resolve,reject)=>{
@@ -1766,8 +1768,11 @@ async function load(file) { hmpLoadName = file.name; { const rt = hmpRouteExt(fi
             }
             let converted;try{converted=await decodeFallback(file,true,controller.signal);}
             catch(videoError){if(videoError.name==='AbortError')throw videoError;controller.signal.throwIfAborted();
+                // An Ogg file whose stream headers name a picture codec (Theora/VP8) IS a video: a slow or failed decoder start must not turn it into "audio". Try the decoder once more, then report the failure.
+                if(await hmpOggHasVideo(file)){try{converted=await decodeFallback(file,true,controller.signal);}catch(again){if(again.name==='AbortError')throw again;controller.signal.throwIfAborted();URL.revokeObjectURL(videoURL);videoURL=null;if(videoLoadAbort===controller)videoLoadAbort=null;clearVideo();throw again;}}
+                if(!converted){
                 // No usable video stream: open the same file as audio through FFmpeg.
-                URL.revokeObjectURL(videoURL);videoURL=null;if(videoLoadAbort===controller)videoLoadAbort=null;clearVideo();{const sg=await hmpSegTry(file,true,token,'rescue');if(sg)return sg===true;}hmpForcedCodecs.set(file,'audio');return load(file);}
+                URL.revokeObjectURL(videoURL);videoURL=null;if(videoLoadAbort===controller)videoLoadAbort=null;clearVideo();{const sg=await hmpSegTry(file,true,token,'rescue');if(sg)return sg===true;}hmpForcedCodecs.set(file,'audio');return load(file);}}
             controller.signal.throwIfAborted();URL.revokeObjectURL(videoURL);videoURL=URL.createObjectURL(converted);
             await readVideoMetadata(v,videoURL,controller.signal);
         }
@@ -4932,11 +4937,20 @@ async function hmpRenderScorePdf(signal) {
             color:Object.fromEntries(Object.keys(colorDefaults).map(k=>[k,Number($('video-'+k).value)])),
             rotation:Number($('video-rotation')?.value??0),scaleX:Number($('video-scale-x')?.value??100),scaleY:Number($('video-scale-y')?.value??100)};
     }
+    // Firefox can report readyState 4 with a 0x0 picture for a moment (busy machine, Ogg/Theora): that is not proof of "no picture".
+    // Before Save As decides video or audio, give the size a moment to appear; a file whose Ogg headers declare Theora/VP8 is video regardless.
+    const hmpKnownVideo = new WeakSet();
+    async function hmpSettleVideoKind() {
+        const v = player.video, file = playlist.items.find(item => item.id === loadedEntry)?.file;
+        if (!file || !v || v.readyState < 2 || v.videoWidth > 0 || player.segmentedMedia?.video) return;
+        for (let i = 0; i < 20 && v.videoWidth === 0 && player.video === v; i++) await new Promise(r => setTimeout(r, 100));
+        if (v.videoWidth > 0 || await hmpOggHasVideo(file)) hmpKnownVideo.add(file);
+    }
     function currentSource() {
         if (recAudioMode.controls) return null;
         const file = playlist.items.find(item => item.id === loadedEntry)?.file;
         const mediaKind = hmpMediaKind();
-        const audioOnlyElement = player.video?.readyState >= 2 && player.video.videoWidth === 0 && !player.segmentedMedia?.video;
+        const audioOnlyElement = player.video?.readyState >= 2 && player.video.videoWidth === 0 && !player.segmentedMedia?.video && !hmpKnownVideo.has(file);
         let kind = mediaKind === 'video' && audioOnlyElement ? 'audio' : mediaKind;
         // Spreadsheets shown in the grid can be saved as CSV/TSV with the user's edits applied.
         // A sheet that holds dropped pictures is saved by its picture editor (docedit path); otherwise as CSV / TSV by the grid.
@@ -5316,7 +5330,8 @@ async function hmpRenderScorePdf(signal) {
         if (avNote) message.textContent = saveMode.value === 'effects' && message.textContent ? message.textContent + ' ' + avNote : avNote;
     }
 
-    $('file-save-as').onclick = () => {
+    $('file-save-as').onclick = async () => {
+        await hmpSettleVideoKind();
         for (const menu of document.querySelectorAll('details.menu')) menu.open = false;
         if (globalThis.hmpScoreEdit?.isOpen()) { globalThis.hmpScoreEdit.saveAs(); return; } // score editor open: save the score itself
         source = currentSource();
