@@ -2672,8 +2672,8 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
     // MP4, MKV, GIF and MP3 are made in two steps: the composition is rendered to a temporary WebM/WAV file on disk
     // (the same drawScene frames as the preview), then the Save As converter worker re-encodes it with bounded memory.
     const CONVERT = { mp4: { media: 'video', label: 'MP4 video' }, mkv: { media: 'video', label: 'MKV video' },
-      gif: { media: 'video', label: 'GIF animation' }, mp3: { media: 'audio', label: 'MP3 audio' } };
-    for (const [value, text] of [['mp4', 'Video (MP4)'], ['mkv', 'Video (MKV)'], ['gif', 'Animation (GIF, no sound)'], ['mp3', 'Audio (MP3)']])
+      gif: { media: 'video', label: 'GIF animation' }, webp: { media: 'video', label: 'WebP animation' }, apng: { media: 'video', label: 'APNG animation' }, mp3: { media: 'audio', label: 'MP3 audio' } };
+    for (const [value, text] of [['mp4', 'Video (MP4)'], ['mkv', 'Video (MKV)'], ['gif', 'Animation (GIF, no sound)'], ['webp', 'Animation (WebP, small, no sound)'], ['apng', 'Animation (APNG, best quality, no sound)'], ['mp3', 'Audio (MP3)']])
       $('ed-format').append(element('option', { value, textContent: text }));
     const eta = (t0, fraction) => {
       if (!(fraction > 0.03)) return '';
@@ -4392,18 +4392,19 @@ if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.H
       const kind = $('ed-format').value, s = exportSettings();
       const span = validRange() && $('ed-export-range').checked ? Math.max(0, Math.min(validRange().end, duration()) - validRange().start) : duration();
       const audioOnly = kind === 'audio' || kind === 'mp3';
+      const animated = !!globalThis.HMPConvertAV?.animated(kind);
       let bytes;
       if (kind === 'photo') bytes = s.w * s.h * 1.5;
       else if (kind === 'audio') bytes = span * RATE * 4;
       else if (kind === 'mp3') bytes = span * 192000 / 8;
-      else if (kind === 'gif') bytes = span * s.fps * s.w * s.h * 0.2;
+      else if (animated) { const a = HMPConvertAV.ANIM[kind], w = Math.min(a.width, s.w), h = s.h * w / s.w; bytes = Math.min(span, a.seconds) * a.fps * w * h * a.bpp; }
       else bytes = span * (s.kbps + 160) * 125;
       const rate = Number(localStorage.getItem(EXPORT_KEY + '-speed')) || 0.07;
       const eta = audioOnly ? span * 0.05 : kind === 'photo' ? 1 : span * s.fps * (s.w * s.h / 1e6) * rate;
       const secs = Math.max(1, Math.round(eta));
       $('ed-exp-estimate').textContent = span <= 0 ? 'Add clips to see the size and time of the export.' :
         'Estimated size: about ' + C.fmtSize(bytes) + '. Estimated time: about ' + (secs >= 90 ? Math.round(secs / 60) + ' min' : secs + ' s') + '.' +
-        (kind === 'video' || kind === 'mkv' || kind === 'mp4' || kind === 'gif' ? ' Output: ' + s.w + ' x ' + s.h + ' at ' + s.fps + ' frames per second' + (kind === 'gif' ? '.' : ', about ' + Math.round(s.kbps / 100) / 10 + ' Mbit/s.') : '');
+        (animated ? ' Animations keep up to ' + HMPConvertAV.ANIM[kind].seconds + ' s at ' + HMPConvertAV.ANIM[kind].fps + ' pictures per second, no sound.' : kind === 'video' || kind === 'mkv' || kind === 'mp4' ? ' Output: ' + s.w + ' x ' + s.h + ' at ' + s.fps + ' frames per second' + ( ', about ' + Math.round(s.kbps / 100) / 10 + ' Mbit/s.') : '');
     }
     function saveExportPrefs() {
       try { localStorage.setItem(EXPORT_KEY, JSON.stringify({ res: exportEls.res.value, fps: exportEls.fps.value, quality: exportEls.quality.value, kbps: exportEls.kbps.value, format: $('ed-format').value })); } catch {}

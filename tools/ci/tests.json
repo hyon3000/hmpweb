@@ -2,6 +2,10 @@
  "_doc": "Every test file of the repository must be listed here (tools/ci/run-tests.mjs fails on a test that is missing). kind: node = plain node, no browser (job node); selenium = python3 + selenium + headless Firefox (job browsers). skip = not run in CI, with the reason; there are no silent skips. args: {fx} is replaced by a folder of generated fixtures (tools/ci/make-fixtures.mjs).",
  "tests": [
   {
+   "file": "test-convert-av-animation.cjs",
+   "kind": "node"
+  },
+  {
    "file": "test-audio-curves-all.cjs",
    "kind": "node"
   },
@@ -491,6 +495,16 @@
   {
    "file": "test-audio-long-ui.py",
    "kind": "selenium"
+  },
+  {
+   "file": "test-ogv-stays-video.py",
+   "kind": "selenium",
+   "skip": "needs the FFmpeg main core .wasm (not in the repository; taken from git history, the test skips itself when missing) and the system ffmpeg with libtheora; run locally"
+  },
+  {
+   "file": "test-save-animation.py",
+   "kind": "selenium",
+   "skip": "needs the FFmpeg main core .wasm (not in the repository; taken from git history, the test skips itself when missing) and the system ffmpeg; run locally"
   },
   {
    "file": "test-save-av1-ivf-reverse.py",
