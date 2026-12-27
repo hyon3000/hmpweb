@@ -544,6 +544,14 @@
    "kind": "selenium"
   },
   {
+   "file": "test-editor-snap.py",
+   "kind": "selenium"
+  },
+  {
+   "file": "test-editor-snap.cjs",
+   "kind": "node"
+  },
+  {
    "file": "test-first-run.py",
    "kind": "selenium"
   },
