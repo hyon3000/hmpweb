@@ -206,7 +206,7 @@ document.addEventListener('DOMContentLoaded',()=>{
       <div class="ed-panel-head"><h3>Timeline</h3><span id="ed-scale" class="ed-dim"></span></div>
       <div id="ed-empty"></div><p id="ed-trim-hint" class="ed-dim hmp-hint" hidden title="Drag a clip to move it (up or down to change track). Drag either side grip to trim (Shift = ripple, Ctrl = roll, Alt = slip), the white dots to fade, or the lower-right square to stretch time. S splits, Ctrl+D duplicates, M adds a marker, Delete removes the selected clip.">Drag a clip to move it, its side grips to trim. Right-click a clip for more. S splits, Delete removes.</p>
       <div class="ed-actions">
-        <label title="Snap to edges, markers and the playhead while dragging; in the picture, to thirds and quarters (hold Alt to skip)"><input id="ed-snap" type="checkbox" data-ed-mutate> Snap</label>
+        <label title="Snap to edges, markers and the playhead while dragging; in the picture, to thirds and quarters (hold Alt to skip)"><input id="ed-snap" type="checkbox" data-ed-mutate checked> Snap</label>
         <label>Transition (s) <input id="ed-transition-time" type="number" min="0.01" max="60" step="0.01" value="0.5" data-ed-mutate></label>
         <button id="ed-add-title" type="button" data-ed-mutate>Add title</button>
         <button id="ed-add-subtitle" type="button" data-ed-mutate>Add subtitle</button>

@@ -57,6 +57,7 @@ def fresh():
     d.get('http://127.0.0.1:%d/index_dev.html' % PORT); time.sleep(3)
     js("hmpTools.open('media-editor')"); time.sleep(1.5)
     d.find_element(By.ID, 'ed-files').send_keys(PNG); time.sleep(2.5)
+    check(js("return document.getElementById('ed-snap').checked") is True, 'Snap is on by default (the user asked for the pull to the thirds and quarters)')
     js("const b=document.getElementById('ed-snap');b.checked=true;b.dispatchEvent(new Event('change',{bubbles:true}))")
     setup()
 def run(w, h):
