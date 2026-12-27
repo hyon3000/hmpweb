@@ -4852,7 +4852,7 @@ async function hmpRenderScorePdf(signal) {
     const formats = {
         midi: ['mid', 'wav', 'pdf'],
         audio: ['wav', 'mp3', 'webm', 'flac', 'ogg', 'opus', 'm4a', 'aiff', 'wma'],
-        video: ['avi', 'mp4', 'webm', 'mkv', 'mov', 'gif', 'mp3', 'wav', 'flac', 'opus', 'm4a'],
+        video: ['avi', 'mp4', 'webm', 'mkv', 'mov', 'gif', 'webp', 'apng', 'mp3', 'wav', 'flac', 'opus', 'm4a'],
         document: ['pdf'],
         sheet: ['csv', 'tsv'],
         docedit: [],
