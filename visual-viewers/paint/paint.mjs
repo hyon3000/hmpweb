@@ -8,11 +8,11 @@ import { renderGradient, putThrough, solidImage, patternImage, makePattern } fro
 import { View, composite } from './paint-view.mjs?v=559e5be6';
 import { attachPointer, makeTool, Float, selHandles } from './paint-tools.mjs?v=6ff4752f';
 import { h, openDialog } from './paint-ui.mjs?v=ff480f9c';
-import { installLayerCommands, installPathCommands, addLayers } from './paint-layers.mjs?v=fec5ddf4';
+import { installLayerCommands, installPathCommands, addLayers } from './paint-layers.mjs?v=9926d576';
 import { effectList, effectDialog, gallery, repeatLast, fadeLast } from './paint-effects.mjs?v=c1786244';
 import { decodeFile, docFromImage, viewerPicture, encode, writeFile, saveAsDialog, saveFormats, writeClipboard, readClipboard, printPicture, maxPixels, extOf, baseName, imageOfCanvas } from './paint-files.mjs?v=6e038783';
-import { buildShell } from './paint-shell.mjs?v=72c8d443';
-import { loadFeatures, Ext } from './ext/index.mjs?v=fb98e9f9';
+import { buildShell } from './paint-shell.mjs?v=65df186c';
+import { loadFeatures, Ext } from './ext/index.mjs?v=1ca16861';
 
 // The features listed in ext/features.mjs (tools, menus, panels, filters, formats... added through ext/index.mjs).
 const FEATURES = await loadFeatures();

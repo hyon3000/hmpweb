@@ -2,16 +2,16 @@
 // tool, a filter, menu items, shortcuts, a panel, a file format, a command, a layer type and event handlers; the checks look
 // for them where Paint's window and commands look, and check that one undo step takes each change back. Also the shared
 // worker queue (paint-jobs.mjs) with fake workers. No browser.  Run: node test-paint-ext.mjs
-import { App, DEFAULT_OPTS } from './visual-viewers/paint/paint.mjs?v=a2235004';
-import { Ext, PaintApi, loadFeatures, parseKey, eventKey, keyLabel } from './visual-viewers/paint/ext/index.mjs?v=fb98e9f9';
-import { FEATURES } from './visual-viewers/paint/ext/features.mjs?v=fb98e9f9';
+import { App, DEFAULT_OPTS } from './visual-viewers/paint/paint.mjs?v=666ec6ff';
+import { Ext, PaintApi, loadFeatures, parseKey, eventKey, keyLabel } from './visual-viewers/paint/ext/index.mjs?v=1ca16861';
+import { FEATURES } from './visual-viewers/paint/ext/features.mjs?v=1ca16861';
 import { createDoc, createLayer, getPixel, flattenRegion } from './visual-viewers/paint/paint-doc.mjs?v=87b894ff';
 import { makeMask } from './visual-viewers/paint/paint-mask.mjs?v=f048b3f6';
 import { makeTool, clonePath } from './visual-viewers/paint/paint-tools.mjs?v=6ff4752f';
 import { effectList, applyEffect } from './visual-viewers/paint/paint-effects.mjs?v=c1786244';
 import { decodeFile, encode, saveFormats } from './visual-viewers/paint/paint-files.mjs?v=6e038783';
-import { menuDefs, TOOLBOX, TOOL_GROUPS, toolSlots } from './visual-viewers/paint/paint-shell.mjs?v=72c8d443';
-import { installPathCommands } from './visual-viewers/paint/paint-layers.mjs?v=fec5ddf4';
+import { menuDefs, TOOLBOX, TOOL_GROUPS, toolSlots } from './visual-viewers/paint/paint-shell.mjs?v=65df186c';
+import { installPathCommands } from './visual-viewers/paint/paint-layers.mjs?v=9926d576';
 import { WorkerQueue } from './visual-viewers/paint/paint-jobs.mjs?v=82fe5375';
 
 let pass = 0, fail = 0;

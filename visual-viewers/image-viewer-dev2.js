@@ -178,8 +178,8 @@
             outerSignal?.addEventListener('abort',abort,{once:true});
             try{
                 const gif=await loadRasterScript('raster-gif.js','HMPGif');
-                await loadRasterScript('apng-core.js?v=0','HmpApng');
-                const mod=await loadRasterScript('raster-apng.js?v=0','HMPApng');
+                await loadRasterScript('apng-core.js?v=e8d308bf','HmpApng');
+                const mod=await loadRasterScript('raster-apng.js?v=3c7b0ec1','HMPApng');
                 if(await mod.isAnimated(file)){
                     anim=await mod.open(file,lifetime.signal);
                     if(anim){const dispose=gif.mount(anim,container,lifetime,file);return ()=>{outerSignal?.removeEventListener('abort',abort);dispose()};}

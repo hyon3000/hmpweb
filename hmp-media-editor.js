@@ -1,7 +1,7 @@
 /* promotion safety: a page that does not list hmp-wav-header.js yet (older index.html) still gets it while the parser is running */
 if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpWavHeader)document.write('<script src="hmp-wav-header.js?v=5a8dee67"><\/script>');
 if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HmpEditorIcons)document.write('<script src="hmp-editor-icons.js?v=23f80476"><\/script>');
-if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HMPEditorSnap)document.write('<script src="hmp-editor-snap.js?v=0"><\/script>');
+if(typeof document!=='undefined'&&document.readyState==='loading'&&!globalThis.HMPEditorSnap)document.write('<script src="hmp-editor-snap.js?v=247b8659"><\/script>');
 /* Local browser media editor for HMP. */
 (() => {
   'use strict';

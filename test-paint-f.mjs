@@ -2,14 +2,14 @@
 // recovery store, theme colours (with a contrast check on Paint's real style sheet), preferences, measure, share/wallpaper.
 // No browser.  Run: node test-paint-f.mjs
 import { readFileSync } from 'node:fs';
-import { App, DEFAULT_OPTS } from './visual-viewers/paint/paint.mjs?v=a2235004';
-import { Ext, PaintApi } from './visual-viewers/paint/ext/index.mjs?v=fb98e9f9';
+import { App, DEFAULT_OPTS } from './visual-viewers/paint/paint.mjs?v=666ec6ff';
+import { Ext, PaintApi } from './visual-viewers/paint/ext/index.mjs?v=1ca16861';
 import { createDoc, getPixel } from './visual-viewers/paint/paint-doc.mjs?v=87b894ff';
 import { makeTool } from './visual-viewers/paint/paint-tools.mjs?v=6ff4752f';
-import { menuDefs } from './visual-viewers/paint/paint-shell.mjs?v=72c8d443';
+import { menuDefs } from './visual-viewers/paint/paint-shell.mjs?v=65df186c';
 import { docsFor, sniffSize, isDirtyState, pixelsOf } from './visual-viewers/paint/ext/app/docs.mjs?v=da8ea3ac';
 import tabs, { layerCopy, dropPosition } from './visual-viewers/paint/ext/app/tabs.mjs?v=18c54d00';
-import shortcuts, { effectiveKeys, findClashes, normKey, idOf } from './visual-viewers/paint/ext/app/shortcuts.mjs?v=fb98e9f9';
+import shortcuts, { effectiveKeys, findClashes, normKey, idOf } from './visual-viewers/paint/ext/app/shortcuts.mjs?v=1ca16861';
 import actions from './visual-viewers/paint/ext/app/actions.mjs?v=72d87747';
 import batch from './visual-viewers/paint/ext/app/batch.mjs?v=f627d32f';
 import script, { EXAMPLES } from './visual-viewers/paint/ext/app/script.mjs?v=6ffca2ae';

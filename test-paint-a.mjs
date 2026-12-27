@@ -8,7 +8,7 @@ import { tipFromImage, builtinTip, BUILTIN_TIPS, tipImage, isTip } from './visua
 import { strokeExtras } from './visual-viewers/paint/ext/brushes/hook.mjs?v=a2ead4cb';
 import tipsFeature from './visual-viewers/paint/ext/brushes/tips.mjs?v=d2d99d74';
 import dynFeature from './visual-viewers/paint/ext/brushes/dynamics.mjs?v=c1ce916c';
-import { headlessApp, counter, apiOf, drag, image, rand, tick, valueNoise, setLayerImage, createLayer, walk, byText } from './visual-viewers/paint/ext/retouch/testkit.mjs?v=8fcd655a';
+import { headlessApp, counter, apiOf, drag, image, rand, tick, valueNoise, setLayerImage, createLayer, walk, byText } from './visual-viewers/paint/ext/retouch/testkit.mjs?v=67e957ed';
 import cafFeature, { prepare, plan, run as fillRun, mixed, autoBand, aroundBox } from './visual-viewers/paint/ext/retouch/content-aware.mjs?v=1f692118';
 import { inpaint, KdTree } from './visual-viewers/paint/ext/retouch/inpaint.mjs?v=4da1b06c';
 import { membrane, seamlessClone } from './visual-viewers/paint/ext/retouch/poisson.mjs?v=1d094d52';

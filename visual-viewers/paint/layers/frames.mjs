@@ -1,7 +1,7 @@
 // Animation <-> layers. framesToLayers opens an animated GIF / APNG / animated WebP with HMP's own decoders (raster-gif.js, raster-webp-anim.js,
 // raster-png-bmp.js through paint/io/codec.mjs); layersToAnimation writes layers as the frames of a GIF or APNG.
 import { check, makeLayer, fail, progress } from './util.mjs?v=f3f2b050';
-import { readApng, composeApng, writeApng, isPngBytes } from './apng.mjs?v=ba8efa12';
+import { readApng, composeApng, writeApng, isPngBytes } from './apng.mjs?v=9f0dbecb';
 import { writeGif } from './gif-writer.mjs?v=875de81f';
 import { decodePng, blobBytes } from '../io/codec.mjs?v=582f2b55';
 
@@ -27,7 +27,7 @@ export async function framesToLayers(fileOrBytes, ext, opts = {}) {
   const layers = [], delays = []; let decoder = '', loop = 0;
   const add = (data, W, H, ms) => { layers.push(makeLayer(`Frame ${layers.length + 1} (${ms} ms)`, 0, 0, W, H, data)); delays.push(ms); };
   if (kind === 'gif') {
-    await classic('../../raster-gif.js?v=59ac2b8a', () => globalThis.HMPGif);
+    await classic('../../raster-gif.js?v=6df6d619', () => globalThis.HMPGif);
     decoder = 'HMPGif (raster-gif.js)';
     const info = await globalThis.HMPGif.open(blob, opts.signal);
     try {

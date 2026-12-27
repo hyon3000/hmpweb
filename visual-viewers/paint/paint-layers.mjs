@@ -11,7 +11,7 @@ import { WorkerQueue } from './paint-jobs.mjs?v=82fe5375';
 
 const canvasImage = cv => ({ width: cv.width, height: cv.height, data: cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data });
 let layersLib = null, layersTried = null;
-export async function loadLayersLib() { if (layersLib) return layersLib; layersTried ||= import('./layers/index.mjs?v=0d84e39a').then(m => (layersLib = m), () => null); return layersTried; }
+export async function loadLayersLib() { if (layersLib) return layersLib; layersTried ||= import('./layers/index.mjs?v=e0daed1b').then(m => (layersLib = m), () => null); return layersTried; }
 
 /* ===================== layer commands ===================== */
 export function installLayerCommands(app) {
@@ -142,7 +142,7 @@ export function installLayerCommands(app) {
 /* ===================== separate, select and combine (the layer library) ===================== */
 const friendlyErr = m => Object.assign(new Error(m), { friendly: true });
 // One worker runs the operations one after another (paint-jobs.mjs): cancelling one never ends another.
-const opJobs = new WorkerQueue(() => typeof Worker === 'undefined' ? null : new Worker(new URL('./paint-worker.mjs?v=c4ec3a8c', import.meta.url), { type: 'module' }));
+const opJobs = new WorkerQueue(() => typeof Worker === 'undefined' ? null : new Worker(new URL('./paint-worker.mjs?v=10b4dabd', import.meta.url), { type: 'module' }));
 // Runs a heavy operation with a progress bar and Cancel: in the worker, or here when no worker can start.
 export async function runOp(app, op, args, title) {
   const ac = new AbortController(), bar = app.progress(title + '…', () => ac.abort(), { now: true });

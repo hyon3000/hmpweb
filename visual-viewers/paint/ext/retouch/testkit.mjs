@@ -1,11 +1,11 @@
 // Shared by the node tests of the retouch and brush features (group A): a Paint window without a browser (the App's own code
 // with stand-ins for the window, the view and the stage, as in test-paint-ext.mjs), a check counter and synthetic pictures.
 // Not part of Paint: only tests import it.
-import { App, DEFAULT_OPTS } from '../../paint.mjs?v=a2235004';
-import { Ext } from '../index.mjs?v=fb98e9f9';
+import { App, DEFAULT_OPTS } from '../../paint.mjs?v=666ec6ff';
+import { Ext } from '../index.mjs?v=1ca16861';
 import { createDoc, createLayer, getPixel } from '../../paint-doc.mjs?v=87b894ff';
 import { makeTool } from '../../paint-tools.mjs?v=6ff4752f';
-import { menuDefs } from '../../paint-shell.mjs?v=72c8d443';
+import { menuDefs } from '../../paint-shell.mjs?v=65df186c';
 
 // just enough of a page for the option controls (paint-ui.mjs h() and numberField)
 class FakeEl {

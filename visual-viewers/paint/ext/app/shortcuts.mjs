@@ -1,6 +1,6 @@
 // Customisable keyboard shortcuts (checklist 235): Edit > Keyboard shortcuts… gives every menu command a key of your own,
 // shows clashes and resets to the defaults. The choices are kept in Paint's settings.
-import { parseKey, eventKey, keyLabel } from '../index.mjs?v=fb98e9f9';
+import { parseKey, eventKey, keyLabel } from '../index.mjs?v=1ca16861';
 import { store, later } from './store.mjs?v=70f6a263';
 
 /* ---------- pure helpers (node tests) ---------- */

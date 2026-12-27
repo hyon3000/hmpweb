@@ -63,7 +63,7 @@ export const FEATURES = [
   // (end of E)
   // F app
   () => import('./app/tabs.mjs?v=18c54d00'),
-  () => import('./app/shortcuts.mjs?v=fb98e9f9'),
+  () => import('./app/shortcuts.mjs?v=1ca16861'),
   () => import('./app/actions.mjs?v=72d87747'),
   () => import('./app/batch.mjs?v=f627d32f'),
   () => import('./app/script.mjs?v=6ffca2ae'),

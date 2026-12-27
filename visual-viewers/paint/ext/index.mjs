@@ -8,7 +8,7 @@
 // object (the feature API): the document and its layers, the selection, one undo step for any change, worker jobs with
 // progress and Cancel, live previews, settings, colours, messages and the view. Guide and examples: docs/paint-extensions.md.
 // No DOM is touched at import time (Node tests import this file).
-import { FEATURES } from './features.mjs?v=fb98e9f9';
+import { FEATURES } from './features.mjs?v=1ca16861';
 import { createLayer, readRegion, writeRegion, growLayer, layerRect, intersect, union, maskRegion, flattenRegion, contentBounds, addFlattenHook } from '../paint-doc.mjs?v=87b894ff';
 import { makeMask, isEmpty, maskBounds } from '../paint-mask.mjs?v=f048b3f6';
 import { WorkerQueue, abortError } from '../paint-jobs.mjs?v=82fe5375';
@@ -17,7 +17,7 @@ import { blendByMask, loadFx } from '../paint-adjust.mjs?v=f7dce328';
 import { effectDialog, applyEffect, runEffect, effectsNow, syncRunner } from '../paint-effects.mjs?v=c1786244';
 import { composite as drawComposite } from '../paint-view.mjs?v=559e5be6';
 import { FONTS, pathPolygons, subpathsOf, drawPaths } from '../paint-tools.mjs?v=6ff4752f';
-import { pathMask } from '../paint-layers.mjs?v=fec5ddf4';
+import { pathMask } from '../paint-layers.mjs?v=9926d576';
 import { sniffSize, sniffFile } from '../paint-files.mjs?v=6e038783';
 
 const SEP = '-';

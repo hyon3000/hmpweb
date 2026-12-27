@@ -1,8 +1,8 @@
 // Node test of the pure APNG module (visual-viewers/apng-core.js): chunk walk, fcTL / acTL, delay rule, standalone frame
 // wrapper and the compositing rules on synthetic chunks.   Run: node test-apng-core.mjs
 import zlib from 'node:zlib';
-await import('./hmp-crc32.js');
-await import('./visual-viewers/apng-core.js');
+await import('./hmp-crc32.js?v=8886fe34');
+await import('./visual-viewers/apng-core.js?v=e8d308bf');
 const A = globalThis.HmpApng;
 let pass = 0, bad = 0;
 const ok = (c, m) => { if (c) pass++; else { bad++; console.log('FAIL ' + m); } };

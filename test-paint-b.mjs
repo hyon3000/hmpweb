@@ -2,12 +2,12 @@
 // view helpers (navigator, second view), the mesh engine (render, warp shapes, mean value coordinates, as-rigid-as-possible),
 // the Warp / Cage / Puppet warp sessions on a headless Paint, the worker of the mesh tools, and the Cubism filter.
 // Run: node test-paint-b.mjs   (prints "N passed, M failed"; exit 1 on failure)
-import { App, DEFAULT_OPTS } from './visual-viewers/paint/paint.mjs?v=a2235004';
-import { Ext } from './visual-viewers/paint/ext/index.mjs?v=fb98e9f9';
+import { App, DEFAULT_OPTS } from './visual-viewers/paint/paint.mjs?v=666ec6ff';
+import { Ext } from './visual-viewers/paint/ext/index.mjs?v=1ca16861';
 import { createDoc, createLayer } from './visual-viewers/paint/paint-doc.mjs?v=87b894ff';
 import { makeMask } from './visual-viewers/paint/paint-mask.mjs?v=f048b3f6';
 import { makeTool } from './visual-viewers/paint/paint-tools.mjs?v=6ff4752f';
-import { menuDefs } from './visual-viewers/paint/paint-shell.mjs?v=72c8d443';
+import { menuDefs } from './visual-viewers/paint/paint-shell.mjs?v=65df186c';
 import { normDeg } from './visual-viewers/paint/paint-view.mjs?v=559e5be6';
 import { thumbSize, sliderOf, zoomOf, clipPoly, insidePoly, viewCentre } from './visual-viewers/paint/ext/view/navigator.mjs?v=c705c14d';
 import { splitAt } from './visual-viewers/paint/ext/view/views.mjs?v=8a6658c4';

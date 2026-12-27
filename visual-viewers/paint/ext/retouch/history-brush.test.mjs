@@ -15,11 +15,11 @@ import { createHash } from 'node:crypto';
 import feature, { decorateHistoryRows, ICON, HINT } from './history-brush.mjs?v=96b21a66';
 import { layerAtState, structureAt, stateOf } from './history-state.mjs?v=1f77836f';
 import { mixByCoverage } from './stroke-mask.mjs?v=c1fdcdee';
-import { headlessApp, apiOf, drag, counter, image, valueNoise, rand, setLayerImage, tick, createLayer, createDoc } from './testkit.mjs?v=8fcd655a';
+import { headlessApp, apiOf, drag, counter, image, valueNoise, rand, setLayerImage, tick, createLayer, createDoc } from './testkit.mjs?v=67e957ed';
 import { makeMask, featherMask } from '../../paint-mask.mjs?v=f048b3f6';
 import { applyEffect } from '../../paint-effects.mjs?v=c1786244';
 import { mergeDown } from '../../paint-doc.mjs?v=87b894ff';
-import { TOOLBOX } from '../../paint-shell.mjs?v=72c8d443';
+import { TOOLBOX } from '../../paint-shell.mjs?v=65df186c';
 import { h } from '../../paint-ui.mjs?v=ff480f9c';
 
 const check = counter('history brush');

@@ -8,7 +8,7 @@ import { decodePng, encodePng, blobBytes } from '../io/codec.mjs?v=582f2b55';
 // Plain side-effect imports of the two classic scripts, as ext/files/png-codec.mjs does for the CRC: a top-level `await import()`
 // here left Paint's worker (paint-worker.mjs loads this file through layers/index.mjs) hanging, so separate / select subject never ended.
 import '../../../hmp-crc32.js?v=8886fe34';
-import '../../apng-core.js?v=0';
+import '../../apng-core.js?v=e8d308bf';
 const A = globalThis.HmpApng, { u32, put32, pngChunks, concat, SIG } = A;
 export const isPngBytes = A.isPngBytes;
 export { pngChunks };

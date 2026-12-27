@@ -7,7 +7,7 @@ export { extractSubject, decontaminate } from './subject.mjs?v=f9f85c89';
 export { colorRange, RANGES as COLOR_RANGES } from './select.mjs?v=cd80cfc7';
 export { align, applyAlign } from './align.mjs?v=28f2121c';
 export { focusStack, exposureFusion, stackMedian, stackMean } from './stack.mjs?v=f57cb220';
-export { framesToLayers, layersToAnimation } from './frames.mjs?v=dbdcecd3';
+export { framesToLayers, layersToAnimation } from './frames.mjs?v=b2119b8a';
 export { exportLayers, safeName } from './export.mjs?v=2fe88959';
 
 // What Paint can show in its menus (Layer > Separate / Combine). `needs` says what the user must give; `out` what comes back.

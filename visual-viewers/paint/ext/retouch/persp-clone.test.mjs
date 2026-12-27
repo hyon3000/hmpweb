@@ -4,9 +4,9 @@
 // drags; one undo step; locked, hidden and quick-mask refusals; the grid drawn in perspective. Synthetic pictures only.
 // Run: node visual-viewers/paint/ext/retouch/persp-clone.test.mjs
 import feature, { fullQuad, goodQuad, planeMap, planeDelta, sourceMap, samplesFor, imageSampler, sampleBilinear, copyThrough, StrokeCopy, planeState } from './persp-clone.mjs?v=d9ab240e';
-import { headlessApp, apiOf, drag, px, counter, image, valueNoise, setLayerImage, tick, createDoc } from './testkit.mjs?v=8fcd655a';
+import { headlessApp, apiOf, drag, px, counter, image, valueNoise, setLayerImage, tick, createDoc } from './testkit.mjs?v=67e957ed';
 import { makeMask } from '../../paint-mask.mjs?v=f048b3f6';
-import { TOOLBOX } from '../../paint-shell.mjs?v=72c8d443';
+import { TOOLBOX } from '../../paint-shell.mjs?v=65df186c';
 
 globalThis.requestAnimationFrame ??= f => setTimeout(f, 0); // frames: the tool puts changes in once per frame, and so does
 globalThis.cancelAnimationFrame ??= id => clearTimeout(id); // Paint's own clone stamp (compared below)

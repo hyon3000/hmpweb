@@ -6,13 +6,13 @@
 // undo step, Cancel, layers smaller than the canvas, masks, hidden layers, "this layer only", the size limits, and timings
 // of 2 MP and 12 MP pictures made 30 % narrower.
 // Run: node test-paint-b-cas.mjs   (prints "N passed, M failed"; exit 1 on failure; QUICK=1 skips the 2 MP / 12 MP timings)
-import { App, DEFAULT_OPTS } from './visual-viewers/paint/paint.mjs?v=a2235004';
-import { Ext, loadFeatures } from './visual-viewers/paint/ext/index.mjs?v=fb98e9f9';
-import { FEATURES } from './visual-viewers/paint/ext/features.mjs?v=fb98e9f9';
+import { App, DEFAULT_OPTS } from './visual-viewers/paint/paint.mjs?v=666ec6ff';
+import { Ext, loadFeatures } from './visual-viewers/paint/ext/index.mjs?v=1ca16861';
+import { FEATURES } from './visual-viewers/paint/ext/features.mjs?v=1ca16861';
 import { createDoc, createLayer } from './visual-viewers/paint/paint-doc.mjs?v=87b894ff';
 import { makeMask } from './visual-viewers/paint/paint-mask.mjs?v=f048b3f6';
 import { makeTool } from './visual-viewers/paint/paint-tools.mjs?v=6ff4752f';
-import { menuDefs } from './visual-viewers/paint/paint-shell.mjs?v=72c8d443';
+import { menuDefs } from './visual-viewers/paint/paint-shell.mjs?v=65df186c';
 import { resize } from './visual-viewers/paint/paint-geom.mjs?v=30277c2e';
 import * as S from './visual-viewers/paint/ext/transform/seams.mjs?v=11788d44';
 import { onJob } from './visual-viewers/paint/ext/transform/seams-worker.mjs?v=39bc3c8c';

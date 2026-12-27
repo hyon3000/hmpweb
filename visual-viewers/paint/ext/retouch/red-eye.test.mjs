@@ -4,7 +4,7 @@
 // in a Paint window without a browser (one undo step, undo/redo, selection, locked layer, messages).
 // Run: node visual-viewers/paint/ext/retouch/red-eye.test.mjs
 import feature, { redness, findPupil, findPupilInBox, findRedEyes, pupilMask, fixPupil } from './red-eye.mjs?v=8879ec42';
-import { headlessApp, apiOf, drag, counter, image, valueNoise, rand, setLayerImage, tick, createLayer } from './testkit.mjs?v=8fcd655a';
+import { headlessApp, apiOf, drag, counter, image, valueNoise, rand, setLayerImage, tick, createLayer } from './testkit.mjs?v=67e957ed';
 import { effectList, applyEffect } from '../../paint-effects.mjs?v=c1786244';
 import { makeMask } from '../../paint-mask.mjs?v=f048b3f6';
 

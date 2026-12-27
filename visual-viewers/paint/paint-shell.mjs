@@ -8,7 +8,7 @@ import { FILTERS } from './paint-geom.mjs?v=30277c2e';
 import { BLENDS } from './paint-doc.mjs?v=87b894ff';
 import { TOOL_NAMES, FONTS, css } from './paint-tools.mjs?v=6ff4752f';
 import { ZOOMS } from './paint-view.mjs?v=559e5be6';
-import { buildPanels, layerStyleDialog, libOperations, runLibOp, openFrames } from './paint-layers.mjs?v=fec5ddf4';
+import { buildPanels, layerStyleDialog, libOperations, runLibOp, openFrames } from './paint-layers.mjs?v=9926d576';
 import { groupsOf } from './paint-effects.mjs?v=c1786244';
 
 const SEP = '-';
