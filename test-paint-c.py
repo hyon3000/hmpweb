@@ -12,6 +12,7 @@
 # Run: python3 test-paint-c.py [page]
 import functools, http.server, json, os, pathlib, shutil, signal, sys, tempfile, threading, time, traceback
 from selenium import webdriver
+import os as _os, sys as _sys; _sys.path.append(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'tests')); import page_modules  # in-page import() gets the page's own copy of each module (same ?v tag)
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.firefox.options import Options
@@ -56,7 +57,7 @@ def launch(w, h):
     ww, hh = (450, round(h * z)) if z else (w, h)
     o = Options(); o.add_argument('-headless'); prof = tempfile.mkdtemp(prefix='ffp-paint-c-'); o.add_argument('-profile'); o.add_argument(prof)
     o.add_argument(f'--width={ww}'); o.add_argument(f'--height={hh}')
-    d = webdriver.Firefox(options=o, service=Service(GECKO)); d.set_window_size(ww, hh); d.get(url); time.sleep(3)
+    d = page_modules.install(webdriver.Firefox(options=o, service=Service(GECKO))); d.set_window_size(ww, hh); d.get(url); time.sleep(3)
     d.execute_script("localStorage.setItem('hmp-paint-app', JSON.stringify({tabs: false}))")  # one picture at a time, as in test-paint.py (Edit contents with tabs is tested on its own below)
     if z:
         d.set_context('chrome'); d.execute_script("gBrowser.selectedBrowser.browsingContext.fullZoom=arguments[0]", z); d.set_context('content'); time.sleep(1)

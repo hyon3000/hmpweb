@@ -23,6 +23,13 @@ const seen = new Map();
     }
   }
 })(root);
+// --tags: print {module: query} (the query most files use, '' for none) for tests that import a page module inside the page
+// and must get the page's own copy (tests/page_modules.py).
+if (process.argv.includes('--tags')) {
+  const page = files => [...files].filter(f => !/^test-/.test(path.basename(f))).length;   // the page never loads the node test files
+  const tags = Object.fromEntries([...seen].map(([k, by]) => [k, [...by].sort((a, b) => page(b[1]) - page(a[1]) || b[1].size - a[1].size)[0][0].replace('(none)', '')]));
+  process.stdout.write(JSON.stringify(tags)); process.exit(0);
+}
 const bad = [...seen].filter(([, by]) => by.size > 1);
 for (const [k, by] of bad) console.error('MIXED', k, JSON.stringify(Object.fromEntries([...by].map(([q, s]) => [q, [...s]]))));
 if (bad.length) { console.error(bad.length + ' module(s) referenced with more than one query string'); process.exit(1); }

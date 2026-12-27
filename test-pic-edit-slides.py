@@ -7,6 +7,7 @@ import base64, functools, http.server, os, pathlib, shutil, subprocess, sys, tem
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / 'tests'))
 import doc_picture_fixtures as F
 from selenium import webdriver
+import os as _os, sys as _sys; _sys.path.append(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'tests')); import page_modules  # in-page import() gets the page's own copy of each module (same ?v tag)
 from selenium.webdriver.common.by import By
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
@@ -50,7 +51,7 @@ srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(H, dir
 url = f'http://127.0.0.1:{srv.server_address[1]}/{page}'
 prof = tempfile.mkdtemp(prefix='ffp-')
 o = Options(); o.add_argument('-headless'); o.add_argument('-profile'); o.add_argument(prof); o.add_argument('--width=1280'); o.add_argument('--height=900')
-d = webdriver.Firefox(options=o, service=Service('/home/a/.cache/selenium/geckodriver/linux64/0.37.1/geckodriver'))
+d = page_modules.install(webdriver.Firefox(options=o, service=Service('/home/a/.cache/selenium/geckodriver/linux64/0.37.1/geckodriver')))
 js = d.execute_script
 def wait(cond, t=40, step=.5):
     end = time.time() + t

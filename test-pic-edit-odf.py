@@ -5,6 +5,7 @@ and the scan boxes are checked against the pixels the view really painted.
 Run: taskset -c 0-15 nice -n 10 python3.12 test-pic-edit-odf.py [index_dev.html] [ext,ext]"""
 import functools, http.server, json, os, pathlib, shutil, subprocess, sys, tempfile, threading, time
 from selenium import webdriver
+import os as _os, sys as _sys; _sys.path.append(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'tests')); import page_modules  # in-page import() gets the page's own copy of each module (same ?v tag)
 from selenium.webdriver.common.by import By
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
@@ -30,7 +31,7 @@ srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(H, dir
 url = f'http://127.0.0.1:{srv.server_address[1]}/{page}'
 prof = tempfile.mkdtemp(prefix='ffp-')
 o = Options(); o.add_argument('-headless'); o.add_argument('-profile'); o.add_argument(prof); o.add_argument('--width=%d' % int(os.environ.get('W', 1280))); o.add_argument('--height=%d' % int(os.environ.get('H', 800)))
-d = webdriver.Firefox(options=o, service=Service('/home/a/.cache/selenium/geckodriver/linux64/0.37.1/geckodriver'))
+d = page_modules.install(webdriver.Firefox(options=o, service=Service('/home/a/.cache/selenium/geckodriver/linux64/0.37.1/geckodriver')))
 js = d.execute_script
 def wait(cond, t=40, step=.4):
     end = time.time() + t

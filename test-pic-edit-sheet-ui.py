@@ -7,6 +7,7 @@ Run: taskset -c 0-15 nice -n 10 python3.12 test-pic-edit-sheet-ui.py [xlsx,ods,f
 Synthetic files only. Needs soffice + poppler + Pillow + numpy for the LibreOffice part (skipped when missing)."""
 import functools, glob, http.server, io, json, os, pathlib, shutil, struct, subprocess, sys, tempfile, threading, time, zipfile, zlib
 from selenium import webdriver
+import os as _os, sys as _sys; _sys.path.append(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'tests')); import page_modules  # in-page import() gets the page's own copy of each module (same ?v tag)
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
@@ -105,7 +106,7 @@ def launch(w=1280, h=800, dpp=None):
     global d, prof
     quit_()
     o = Options(); o.add_argument('-headless'); prof = tempfile.mkdtemp(prefix='ffp-'); o.add_argument('-profile'); o.add_argument(prof); o.add_argument(f'--width={w}'); o.add_argument(f'--height={h}')
-    d = webdriver.Firefox(options=o, service=Service(GECKO)); d.set_window_size(w, h); d.get(url); time.sleep(3)
+    d = page_modules.install(webdriver.Firefox(options=o, service=Service(GECKO))); d.set_window_size(w, h); d.get(url); time.sleep(3)
     if dpp:
         d.set_context('chrome'); d.execute_script("gBrowser.selectedBrowser.browsingContext.fullZoom=arguments[0]", dpp); d.set_context('content'); time.sleep(1)
 def js(s, *a): return d.execute_script(s, *a)

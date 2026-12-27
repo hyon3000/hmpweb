@@ -6,6 +6,7 @@ an odt text edit together with picture edits in one save, and a hyperlinked pict
 Synthetic fixtures (tests/odf_pic_fixtures.mjs). Run: taskset -c 0-15 nice -n 10 python3.12 test-pic-edit-odf-ui.py [index_dev.html] [odt,odp,odg,fodt,fodp,fodg,phone,text]"""
 import functools, http.server, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, time, zipfile
 from selenium import webdriver
+import os as _os, sys as _sys; _sys.path.append(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'tests')); import page_modules  # in-page import() gets the page's own copy of each module (same ?v tag)
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.common.action_chains import ActionChains
@@ -45,7 +46,7 @@ def launch(w=1280, h=800, dpp=None):
     global d, prof
     quit_()
     o = Options(); o.add_argument('-headless'); prof = tempfile.mkdtemp(prefix='ffp-'); o.add_argument('-profile'); o.add_argument(prof); o.add_argument(f'--width={w}'); o.add_argument(f'--height={h}')
-    d = webdriver.Firefox(options=o, service=Service(GECKO)); d.set_window_size(w, h); d.get(url); time.sleep(3)
+    d = page_modules.install(webdriver.Firefox(options=o, service=Service(GECKO))); d.set_window_size(w, h); d.get(url); time.sleep(3)
     if dpp:   # headless Firefox is never narrower than 450 css px: browser zoom makes the css viewport 390 px wide
         d.set_context('chrome'); d.execute_script("gBrowser.selectedBrowser.browsingContext.fullZoom=arguments[0]", dpp); d.set_context('content'); time.sleep(1)
 def js(s, *a): return d.execute_script(s, *a)

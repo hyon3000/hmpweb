@@ -4,6 +4,7 @@ is called directly: ids, boxes (pt), crop, z, can/why, image(). Synthetic files 
 Run: taskset -c 0-15 nice -n 10 python3.12 test-pic-edit-sheet.py"""
 import sys, base64, functools, http.server, os, pathlib, shutil, struct, tempfile, threading, time, zipfile, zlib
 from selenium import webdriver
+import os as _os, sys as _sys; _sys.path.append(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'tests')); import page_modules  # in-page import() gets the page's own copy of each module (same ?v tag)
 from selenium.webdriver.common.by import By
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
@@ -60,7 +61,7 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 prof = tempfile.mkdtemp(prefix='ffp-')
 o = Options(); o.add_argument('-headless'); o.add_argument('-profile'); o.add_argument(prof); o.add_argument('--width=1280'); o.add_argument('--height=800')
 gd = '/home/a/.cache/selenium/geckodriver/linux64/0.37.1/geckodriver'
-d = webdriver.Firefox(options=o, service=Service(gd) if os.path.exists(gd) else None)
+d = page_modules.install(webdriver.Firefox(options=o, service=Service(gd) if os.path.exists(gd) else None))
 def wait(js, t=20):
     end = time.time() + t
     while time.time() < end:

@@ -10,6 +10,7 @@ Run: taskset -c 0-15 nice -n 10 python3.12 test-paint-save.py [index_dev.html]
 PAINT_SHOTS=/some/folder keeps the screenshots."""
 import functools, http.server, os, pathlib, shutil, signal, sys, tempfile, threading, time, traceback
 from selenium import webdriver
+import os as _os, sys as _sys; _sys.path.append(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'tests')); import page_modules  # in-page import() gets the page's own copy of each module (same ?v tag)
 from selenium.webdriver.firefox.options import Options
 from selenium.webdriver.firefox.service import Service
 
@@ -90,7 +91,7 @@ T.pageModule = async path => {
 try:
     o = Options(); o.add_argument('-headless'); prof = tempfile.mkdtemp(prefix='ffp-paint-save-'); o.add_argument('-profile'); o.add_argument(prof)
     o.add_argument('--width=1280'); o.add_argument('--height=800')
-    d = webdriver.Firefox(options=o, service=Service(GECKO)); d.set_window_size(1280, 800); d.set_script_timeout(120); d.get(url); time.sleep(3)
+    d = page_modules.install(webdriver.Firefox(options=o, service=Service(GECKO))); d.set_window_size(1280, 800); d.set_script_timeout(120); d.get(url); time.sleep(3)
     js(HELPERS)
     ok = run("const a = await hmpPaint.open(); __T.app = a && a.app; return !!__T.app;")
     check('Paint opens', ok is True, str(ok))

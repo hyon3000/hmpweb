@@ -78,8 +78,19 @@ try:
         s = st(); check(s['flag'] == '' and s['playShown'], 'dialog removed -> flag cleared, bar back')
         # real Escape key on the score editor
         d.get('http://127.0.0.1:%d/index_dev.html' % PORT); time.sleep(3)
-        d.execute_script("hmpTools.open('score-editor')"); time.sleep(2)
-        d.find_element(By.CSS_SELECTOR, '#dlg-score-editor button').send_keys(Keys.ESCAPE); time.sleep(1.5)
+        # wait for the page and the (large) score editor instead of fixed sleeps: a busy machine needs longer than 2 s
+        for _ in range(60):
+            if d.execute_script("return !!globalThis.hmpTools"): break
+            time.sleep(0.5)
+        d.execute_script("hmpTools.open('score-editor')")
+        found = []
+        for _ in range(80):
+            found = d.find_elements(By.CSS_SELECTOR, '#dlg-score-editor button')
+            if found: break
+            time.sleep(0.5)
+        check(bool(found), 'score editor opened')
+        time.sleep(1)
+        if found: found[0].send_keys(Keys.ESCAPE); time.sleep(1.5)
         s = st(); check(s['flag'] == '' and s['playShown'], 'Esc in score editor closes it and restores the bar (%s)' % s['flag'])
         # modal tools keep the main bar
         d.execute_script("hmpTools.open('rec-audio')"); time.sleep(1)
