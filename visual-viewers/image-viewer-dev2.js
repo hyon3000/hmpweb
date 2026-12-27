@@ -170,6 +170,27 @@
             try {const info=await openRaster(file,mime==='image/tiff'?'tiff':'psd',lifetime);const dispose=await mountBoundedRaster(info,container,lifetime,file);return ()=>{outerSignal?.removeEventListener('abort',abort);dispose()};}
             catch(e){outerSignal?.removeEventListener('abort',abort);lifetime.abort();throw e;}
         }
+        if (mime === 'image/png' || mime === 'image/apng') {
+            // Animated PNG (acTL with more than one frame before the first IDAT, whatever the extension): bounded player (raster-apng.js)
+            // on the GIF controls. A single-frame APNG, a plain PNG or any failure continues on the paths below.
+            let anim=null;
+            const lifetime=new AbortController(),abort=()=>lifetime.abort(outerSignal?.reason);
+            outerSignal?.addEventListener('abort',abort,{once:true});
+            try{
+                const gif=await loadRasterScript('raster-gif.js','HMPGif');
+                await loadRasterScript('apng-core.js?v=0','HmpApng');
+                const mod=await loadRasterScript('raster-apng.js?v=0','HMPApng');
+                if(await mod.isAnimated(file)){
+                    anim=await mod.open(file,lifetime.signal);
+                    if(anim){const dispose=gif.mount(anim,container,lifetime,file);return ()=>{outerSignal?.removeEventListener('abort',abort);dispose()};}
+                }
+            }catch(e){
+                if(anim){const a=anim;anim=null;Promise.resolve().then(()=>a.close?.()).catch(()=>{});}
+                if(outerSignal?.aborted){outerSignal.removeEventListener('abort',abort);lifetime.abort();throw e;}
+                console.warn('Animated PNG player unavailable; showing the first frame:',e);
+            }
+            outerSignal?.removeEventListener('abort',abort);lifetime.abort();
+        }
         if (mime === 'image/gif') {
             // Bounded GIF reader: animates RAM canvases, shows huge canvases' first frame from a store (raster-gif.js).
             const lifetime=new AbortController();

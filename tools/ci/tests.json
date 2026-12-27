@@ -1065,6 +1065,15 @@
   {
    "file": "test-paint-c.py",
    "kind": "selenium"
+  },
+  {
+   "file": "test-apng-core.mjs",
+   "kind": "node"
+  },
+  {
+   "file": "test-apng.py",
+   "kind": "selenium",
+   "timeoutSec": 900
   }
  ]
 }

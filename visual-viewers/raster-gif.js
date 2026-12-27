@@ -9,7 +9,7 @@ const friendly=e=>e?.name==='AbortError'?e:(e?.friendly?e:Object.assign(Error('T
 // Macrotask yield every few window loads so the browser collects 1 MiB buffers as they are dropped.
 const tick=()=>new Promise(z=>{const c=new MessageChannel();c.port1.onmessage=()=>{c.port1.close();z()};c.port2.postMessage(0)});
 function reader(file,signal){let base=0,buf=new Uint8Array(0),loads=0;
- return {async get(p,n){if(p<0||n<0||p+n>file.size)fail('This GIF ends early');signal?.throwIfAborted();
+ return {async get(p,n){if(p<0||n<0||p+n>file.size)fail('This picture ends early');signal?.throwIfAborted();
    if(p<base||p+n>base+buf.length){base=p;const m=Math.max(n,Math.min(WIN,file.size-p));buf=new Uint8Array(await file.slice(p,p+m).arrayBuffer());if(++loads%8===0)await tick()}
    return buf.subarray(p-base,p-base+n)}}}
 async function skipSub(rd,q){for(;;){const n=(await rd.get(q,1))[0];if(n===0)return q+1;q+=n+1}}
@@ -137,7 +137,7 @@ function mountGif(info,container,lifetime,file){
  container.style.position='relative';
  const cv=document.createElement('canvas');Object.assign(cv.style,{width:'100%',height:'100%',display:'block',touchAction:'none',cursor:'grab'});container.append(cv);
  const ctx=cv.getContext('2d');
- const label=document.createElement('div');label.textContent=`${file.name} · ${info.width.toLocaleString()}×${info.height.toLocaleString()} · ${file.size.toLocaleString()} bytes${info.note?' · '+info.note:''}`;
+ const labelText=()=>`${file.name} · ${info.width.toLocaleString()}×${info.height.toLocaleString()} · ${file.size.toLocaleString()} bytes${info.note?' · '+info.note:''}`;const label=document.createElement('div');label.textContent=labelText();
  Object.assign(label.style,{position:'absolute',top:'6px',left:'8px',zIndex:'4',padding:'3px 6px',background:'#18212dcc',color:'#fff',font:'12px Segoe UI,sans-serif',pointerEvents:'none'});container.append(label);
  let scale=0,x=0,y=0,drag=null,timer=0,busy=false,again=false,disposed=false;
  async function paint(){if(busy){again=true;return}busy=true;
@@ -165,7 +165,7 @@ function mountGif(info,container,lifetime,file){
  function togglePlay(){if(disposed)return;if(paused){paused=false;if(info.animated)schedule(info.holdMs());else goTo(0)}else{paused=true;clearTimeout(timer);timer=0}sync()}
  function sync(){if(!ctl)return;const n=Math.max(1,info.frameCount),cur=Math.max(0,Math.min(n-1,info.frameIndex));
   ctl.play.textContent=paused?'Play':'Pause';ctl.slider.max=n-1;if(!scrub)ctl.slider.value=cur;
-  ctl.count.textContent=(cur+1)+' / '+n+(info.scanned?'':'+')}
+  ctl.count.textContent=(cur+1)+' / '+n+(info.scanned?'':'+');if(info.note){const t=labelText();if(label.textContent!==t)label.textContent=t}}   // a note that appears later (a cut-off animation found while indexing)
  function stepBy(d){const k=info.frameIndex+d;if(k<0||(info.scanned&&k>=info.frameCount))return;goTo(k)}
  function mediaLoaded(){return [...document.querySelectorAll('audio,video')].some(m=>m.getAttribute('src')||m.currentSrc)}
  // Keys only when the viewer itself has focus (a click on the picture focuses it). Player shortcuts stay untouched otherwise.
@@ -204,5 +204,5 @@ function mountGif(info,container,lifetime,file){
  lifetime.signal.addEventListener('abort',()=>{stop();info.close()},{once:true});
  paint().then(()=>schedule(info.delayMs()));if(info.canAnimate)info.indexTo(2).then(()=>{if(!disposed&&info.frameCount>1)buildBar()},()=>{});
  return ()=>{stop();cv.remove();label.remove();info.close()}}
-g.HMPGif={open:async(file,signal,opts)=>{try{return await open(file,signal,opts)}catch(e){throw friendly(e)}},mount:mountGif};
+g.HMPGif={open:async(file,signal,opts)=>{try{return await open(file,signal,opts)}catch(e){throw friendly(e)}},mount:mountGif,reader};
 })(globalThis);
